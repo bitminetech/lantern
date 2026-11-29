@@ -5827,7 +5827,7 @@ static void p2p_open_record(fc_node *n, struct p2p_net *net, const uint8_t *reco
     s->room[4] = 4;       /* streams */
     if (s->room[5] < 8192) s->room[5] = 8192;      /* request bytes */
     if (s->room[6] < (1u << 20)) s->room[6] = 1u << 20; /* queued libp2p events */
-    if (s->room[7] < 16) s->room[7] = 16;               /* gossip messages */
+    if (s->room[7] < 4096) s->room[7] = 4096;           /* gossip messages, as the app's NodeRoom */
     if (s->room[8] < 1024) s->room[8] = 1024;           /* blob sidecars: NODE_SYNC_BATCH * 9 free, and more */
     if (s->room[17] < 8) s->room[17] = 8;               /* NodeResponse entries: the node's requests but Status and GetMetaData */
     if (s->room[18] < (1u << 18)) s->room[18] = 1u << 18; /* response bytes: a block's chunk, past the request bytes */
@@ -5857,8 +5857,8 @@ static void p2p_open_record(fc_node *n, struct p2p_net *net, const uint8_t *reco
     net->scratch = buffer(P2P_SCRATCH_SIZE);
     wr64(net->scratch, P2P_SCRATCH_SIZE);
     net->actions = buffer(P2P_PEER_ACTIONS);
-    if (s->actions_size < (8u << 20)) {
-        s->actions_size = 8u << 20;
+    if (s->actions_size < 256) { /* as the app: room from what the steps ask for */
+        s->actions_size = 256;
         free(s->actions);
         s->actions = buffer(s->actions_size);
         wr64(s->actions, s->actions_size);
@@ -5930,6 +5930,7 @@ static int shell_entry(const struct node_shell *s, const char *key, const uint8_
 }
 
 static void p2p_op_events(fc_node *n, struct p2p_net *net, tv parts, const char **why);
+static void gossip_burst_check(fc_node *n, struct p2p_net *net, const char **why);
 
 static void p2p_settle(fc_node *n, struct p2p_net *net, const char **why);
 static void record_of(const uint8_t *gvr, uint64_t epoch, int seed, int64_t cgc, uint8_t *out, const char **why);
@@ -6198,6 +6199,7 @@ static void run_node_p2p(const char *file, case_file *f) {
         if (!why) custody_check(&n, &net, status, slen, &why);
 #endif
         if (!why) p2p_op_events(&n, &net, parts, &why);
+        if (!why) gossip_burst_check(&n, &net, &why);
         if (!why) status_refresh_check(&n, &net, &why);
 #if FORK >= FORK_FULU
         if (!why) column_room_check(&n, &net, &why);
@@ -7251,6 +7253,39 @@ static void p2p_op_events(fc_node *n, struct p2p_net *net, tv parts, const char 
         s->ev[0].gone = 1;
         p2p_settle(n, net, why);
     }
+}
+
+/*
+ * A burst of gossip (node.md, lantern_node_step: the notices of the first libp2p_step keep the
+ * room of the node's events): the peer publishes rounds of messages whose bytes Snappy makes far
+ * smaller, so that their uncompressed copies fill the actions the libp2p actions left; the works
+ * of each round end in the steps that read the next. Every step must stay inside its actions,
+ * and the node must keep reading messages.
+ */
+static void gossip_burst_check(fc_node *n, struct p2p_net *net, const char **why) {
+    struct node_shell *s = n->shell;
+    uint8_t gvr[32], ncfg[CONFIG_SIZE], topic[24] = {0}, list[24 + 128];
+    memcpy(gvr, n->anchor + field_offset("BeaconState", 1), 32);
+    node_config(ncfg);
+    uint64_t epoch = rd64(s->node + 216) / SLOTS_PER_EPOCH_RUNNER; /* Node_earliest_slot: the anchor's */
+    wr64(list, sizeof list);
+    CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), topic);
+    wr64(topic + 8, 5); /* GOSSIP_PROPOSER_SLASHING */
+    if (CALL(lantern_gossip_topic, topic, list) != 0) *why = "gossip_topic status";
+    enum { BURST = 64, BURST_BYTES = 32 << 10, ROUNDS = 8 };
+    uint8_t *msg = xmalloc(BURST_BYTES);
+    for (int round = 0; round < ROUNDS && !*why; round++) {
+        for (int k = 0; k < BURST && !*why; k++) {
+            memset(msg, 0, BURST_BYTES);
+            wr64(msg, (uint64_t)(round * BURST + k + 1)); /* each message its own bytes, and message-id */
+            p2p_publish(net, list + 24, rd64(list + 16), msg, BURST_BYTES, why);
+        }
+        if (!*why) shell_step(n, why); /* one exchange: the works of a round end while the next one arrives */
+        if (!*why) p2p_peer_step(net, why);
+        net->now += 10;
+    }
+    free(msg);
+    if (!*why) p2p_settle(n, net, why);
 }
 
 static const uint8_t *gossip_root; /* the block p2p_imported waits for */
