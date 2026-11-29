@@ -6617,17 +6617,20 @@ LOCAL_FUNCTION lantern_node_drop_message
 1:  UNFRAME 0
 END_FUNCTION lantern_node_drop_message
 
-/* rax = 1 when the actions have room for rdi bytes and 4096 more, else 0. Uses rcx. */
+/* rax = 1 when the actions have room for rdi bytes and 4096 more, else 0; 0 when the room is below 0. Uses rcx. */
 LOCAL_FUNCTION lantern_node_room
     UNWIND_END_PROLOGUE
+    xor     %eax, %eax
     mov     (%r15), %rcx
     sub     8(%r15), %rcx
+    jb      1f
     sub     16(%r15), %rcx
+    jb      1f
     lea     4096(%rdi), %rax
     cmp     %rax, %rcx
     setae   %al
     movzx   %al, %eax
-    ret
+1:  ret
 END_FUNCTION lantern_node_room
 
 /* A VALIDATION of the libp2p message handle rdi with the result rsi. */
@@ -10902,10 +10905,14 @@ FUNCTION lantern_node_step
     sub     %rdx, 16(%rax)
     mov     (L + 88)(%rsp), %rdi            # the ones taken from its front
     call    lantern_node_out_consume
-29: mov     (L + 96)(%rsp), %rdi
+29: mov     (L + 72)(%rsp), %rax            # the notices keep the room of the step's events
+    sub     %rax, (%r15)
+    mov     (L + 96)(%rsp), %rdi
     mov     (L + 16)(%rsp), %rsi
     call    lantern_node_p2p_notices
     mov     %rax, (L + 80)(%rsp)
+    mov     (L + 72)(%rsp), %rax
+    add     %rax, (%r15)
 30: call    lantern_node_prune                      # at a new finalized epoch, the prune; then each event, in order
     mov     (%r14), %rax
     add     %r14, %rax

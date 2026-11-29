@@ -6607,16 +6607,20 @@ LOCAL_FUNCTION lantern_node_drop_message
 1:  UNFRAME 16
 END_FUNCTION lantern_node_drop_message
 
-/* x0 = 1 when the actions have room for x0 bytes and 4096 more, else 0. Uses x9-x12. */
+/* x0 = 1 when the actions have room for x0 bytes and 4096 more, else 0; 0 when the room is below 0. Uses x9-x12. */
 LOCAL_FUNCTION lantern_node_room
     UNWIND_END_PROLOGUE
     ldp     x9, x10, [x24, #8]
     ldr     x11, [x24]
-    sub     x11, x11, x9
-    sub     x11, x11, x10
+    subs    x11, x11, x9
+    b.lo    1f
+    subs    x11, x11, x10
+    b.lo    1f
     add     x12, x0, #4096
     cmp     x11, x12
     cset    x0, hs
+    ret
+1:  mov     x0, #0
     ret
 END_FUNCTION lantern_node_room
 
@@ -10831,10 +10835,18 @@ FUNCTION lantern_node_step
     str     x9, [x27, #16]
     ldr     x0, [sp, #(L + 88)]             /* the ones taken from its front */
     bl      lantern_node_out_consume
-29: ldr     x0, [sp, #(L + 96)]
+29: ldr     x9, [sp, #(L + 72)]             /* the notices keep the room of the step's events */
+    ldr     x10, [x24]
+    sub     x10, x10, x9
+    str     x10, [x24]
+    ldr     x0, [sp, #(L + 96)]
     ldr     x1, [sp, #(L + 16)]
     bl      lantern_node_p2p_notices
     str     x0, [sp, #(L + 80)]
+    ldr     x9, [sp, #(L + 72)]
+    ldr     x10, [x24]
+    add     x10, x10, x9
+    str     x10, [x24]
 30: bl      lantern_node_prune                      /* at a new finalized epoch, the prune; then each event, in order */
     ldr     x9, [x23]
     add     x28, x23, x9
