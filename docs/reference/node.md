@@ -11771,6 +11771,30 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_node_sig_input`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_attestation_sig`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 | ✅ | ✅ | ✅ |  |
+| ARM64 | ✅ | ✅ | ✅ |  |
+| RISC-V | ✅ |  |  |  |
+
+### `lantern_node_seen_keys`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_node_blob_sidecar`
 
 | ISA | Linux | Windows | macOS | `equal` |
