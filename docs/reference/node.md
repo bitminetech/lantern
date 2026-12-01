@@ -12108,6 +12108,14 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_node_early`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_node_children`
 
 | ISA | Linux | Windows | macOS | `equal` |
