@@ -954,6 +954,17 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     NEED_SCRATCH x24, x23, 3, 9f
     ldr     x27, [x24]
     LDQ     x28, x23, BeaconState_validators + 8
+    mov     x0, x20                         /* the time checks first (networking.md): [IGNORE] not from a future slot */
+    ldr     x1, [x21, #(SingleAttestation_data + AttestationData_slot)]
+    mov     x2, x22
+    bl      lantern_is_future_slot
+    cbnz    x0, 4f
+    mov     x0, x20                         /* [IGNORE] the current or previous epoch */
+    ldr     x1, [x21, #(SingleAttestation_data + AttestationData_slot)]
+    lsr     x1, x1, #LOG2_SLOTS_PER_EPOCH
+    mov     x2, x22
+    bl      lantern_is_current_or_previous_epoch
+    cbz     x0, 4f
     mov     x0, x19                         /* [IGNORE] no attestation seen for (target epoch, attester) */
     mov     x1, #SEEN_ATTESTATION
     ldr     x2, [x21, #(SingleAttestation_data + AttestationData_target + Checkpoint_epoch)]
@@ -989,17 +1000,6 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     and     x11, x11, #(ATTESTATION_SUBNET_COUNT - 1)
     cmp     x11, x26
     b.ne    5f
-    mov     x0, x20                         /* [IGNORE] not from a future slot */
-    ldr     x1, [x21, #(SingleAttestation_data + AttestationData_slot)]
-    mov     x2, x22
-    bl      lantern_is_future_slot
-    cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] the current or previous epoch */
-    ldr     x1, [x21, #(SingleAttestation_data + AttestationData_slot)]
-    lsr     x1, x1, #LOG2_SLOTS_PER_EPOCH
-    mov     x2, x22
-    bl      lantern_is_current_or_previous_epoch
-    cbz     x0, 4f
     ldr     x9, [x21, #(SingleAttestation_data + AttestationData_slot)]    /* [REJECT] the epoch matches the target */
     lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
     ldr     x10, [x21, #(SingleAttestation_data + AttestationData_target + Checkpoint_epoch)]
@@ -1277,6 +1277,26 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     PART    x26, x10, x9, AggregateAndProof_aggregate
     ldr     x9, [x26, #(Attestation_data + AttestationData_target + Checkpoint_epoch)]
     str     x9, [sp, #(L + 136)]
+.if FORK >= FORK_DENEB
+    mov     x0, x20                         /* the time checks first (networking.md): [IGNORE] not from a future slot */
+    ldr     x1, [x26, #(Attestation_data + AttestationData_slot)]
+    mov     x2, x22
+    bl      lantern_is_future_slot
+    cbnz    x0, 4f
+    mov     x0, x20                         /* [IGNORE] the current or previous epoch */
+    ldr     x1, [x26, #(Attestation_data + AttestationData_slot)]
+    lsr     x1, x1, #LOG2_SLOTS_PER_EPOCH
+    mov     x2, x22
+    bl      lantern_is_current_or_previous_epoch
+    cbz     x0, 4f
+.else
+    mov     x0, x20                         /* the time check first (networking.md): [IGNORE] the slot is within ATTESTATION_PROPAGATION_SLOT_RANGE */
+    ldr     x1, [x26, #(Attestation_data + AttestationData_slot)]
+    LDQ     x2, x20, Store_config + CONFIG_ATTESTATION_PROPAGATION_SLOT_RANGE
+    mov     x3, x22
+    bl      lantern_is_within_slot_range
+    cbz     x0, 4f
+.endif
 .if FORK >= FORK_ELECTRA
     ldr     x9, [x26, #(Attestation_data + AttestationData_index)]     /* [REJECT] data.index is zero */
     cbnz    x9, 5f
@@ -1317,7 +1337,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
 .else
     mov     x3, #0                          /* the key: the data root */
 .endif
-    ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_archive */
+    ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_prune */
     bl      lantern_seen_superset
     cbnz    x0, 4f
     mov     x0, x19                         /* [IGNORE] the first valid aggregate for (target epoch, aggregator) */
@@ -1346,26 +1366,6 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     ldp     x9, x10, [sp, #L]
     cmp     x9, x10
     b.hs    5f
-.if FORK >= FORK_DENEB
-    mov     x0, x20                         /* [IGNORE] not from a future slot */
-    ldr     x1, [x26, #(Attestation_data + AttestationData_slot)]
-    mov     x2, x22
-    bl      lantern_is_future_slot
-    cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] the current or previous epoch */
-    ldr     x1, [x26, #(Attestation_data + AttestationData_slot)]
-    lsr     x1, x1, #LOG2_SLOTS_PER_EPOCH
-    mov     x2, x22
-    bl      lantern_is_current_or_previous_epoch
-    cbz     x0, 4f
-.else
-    mov     x0, x20                         /* [IGNORE] the slot is within ATTESTATION_PROPAGATION_SLOT_RANGE */
-    ldr     x1, [x26, #(Attestation_data + AttestationData_slot)]
-    LDQ     x2, x20, Store_config + CONFIG_ATTESTATION_PROPAGATION_SLOT_RANGE
-    mov     x3, x22
-    bl      lantern_is_within_slot_range
-    cbz     x0, 4f
-.endif
     ldr     x9, [x26, #(Attestation_data + AttestationData_slot)]  /* [REJECT] the epoch matches the target */
     lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
     ldr     x10, [sp, #(L + 136)]
@@ -1509,7 +1509,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
 .else
     mov     x3, #0
 .endif
-    ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_archive */
+    ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_prune */
     bl      lantern_seen_add_bits
     b       8f
 4:  mov     x0, #LANTERN_GOSSIP_IGNORE
@@ -2590,6 +2590,27 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 
 .if FORK >= FORK_DENEB
 /*
+ * The time checks of a sidecar before its Seen check (networking.md): x0 = 1 when the BeaconBlockHeader at x0
+ * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes x20 store, x22
+ * current_time_ms. Locals: sp+16 the slot.
+ */
+LOCAL_FUNCTION lantern_sidecar_time
+    FRAME 16
+    ldr     x1, [x0, #BeaconBlockHeader_slot]
+    str     x1, [sp, #16]
+    mov     x0, x20
+    mov     x2, x22
+    bl      lantern_is_future_slot
+    cbnz    x0, 1f
+    mov     x0, x20
+    bl      lantern_finalized_slot
+    ldr     x1, [sp, #16]
+    cmp     x1, x0
+    cset    x0, ls
+1:  UNFRAME 16
+END_FUNCTION lantern_sidecar_time
+
+/*
  * The checks of a block header shared by the sidecar topics, from lantern_is_future_slot to the finalized ancestor:
  * x0 = status, x1 = LANTERN_VALID, LANTERN_GOSSIP_IGNORE or LANTERN_GOSSIP_REJECT, x2 = the parent node.
  * Takes x19 seen, x20 store, x22 current_time_ms, x23 head state, x25 scratch, and x0 the SignedBeaconBlockHeader.
@@ -2747,6 +2768,9 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     NEED_SCRATCH x25, x24, 2, 9f            /* get_beacon_proposer_index of the proposer state takes S(2) */
     ldr     x28, [x25]
     ADDQ    x27, x21, BlobSidecar_signed_block_header + SignedBeaconBlockHeader_message
+    mov     x0, x27                         /* the time checks first (networking.md) */
+    bl      lantern_sidecar_time
+    cbnz    x0, 4f
     mov     x0, x19                         /* [IGNORE] the first sidecar for (slot, proposer, index) */
     mov     x1, #SEEN_BLOB_SIDECAR
     ldr     x2, [x27, #BeaconBlockHeader_slot]
@@ -2846,6 +2870,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     str     xzr, [x26]
     NEED_SCRATCH x25, x23, 0, 9f
     add     x27, x21, #(DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)
+    mov     x0, x27                         /* the time checks first (networking.md) */
+    bl      lantern_sidecar_time
+    cbnz    x0, 4f
     mov     x0, x19                         /* [IGNORE] the first sidecar for (slot, proposer, index) */
     mov     x1, #SEEN_DATA_COLUMN
     ldr     x2, [x27, #BeaconBlockHeader_slot]
