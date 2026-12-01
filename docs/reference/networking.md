@@ -3757,6 +3757,14 @@ A partial data column header that `Seen` keeps.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_seen_prune`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 | ✅ | ✅ | ✅ |  |
+| ARM64 | ✅ | ✅ | ✅ |  |
+| RISC-V | ✅ |  |  |  |
+
 ### `lantern_seen_floors`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -3902,6 +3910,14 @@ A partial data column header that `Seen` keeps.
 | RISC-V |  |  |  |  |
 
 ### `lantern_finalized_slot`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_sidecar_time`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
