@@ -959,7 +959,7 @@
 .set NodeBlock_retry, 128              /* the slot from which its engine_newPayload may go again */
 .set NodeBlock_length, 136             /* the bytes of its SSZ bytes */
 .set NodeBlock__mem, 144
-.set NODE_BLOCK_WAITING, 1             /* its parent is not imported yet */
+.set NODE_BLOCK_WAITING, 1             /* its parent is not imported yet, or its slot has not begun */
 .set NODE_BLOCK_IMPORTING, 2           /* an IMPORT_BLOCK work is queued */
 .set NODE_BLOCK_IMPORTED, 3
 .set NODE_BLOCK_INVALID, 4

@@ -1481,7 +1481,8 @@ LOCAL_FUNCTION lantern_node_try_import
     bltu    a0, t0, 1f
     li      t0, NODE_BLOCK_PAYLOAD
     sd      t0, NodeBlock_status(s4)
-    sd      zero, NodeBlock_retry(s4)
+    ld      t0, NodeBlock_slot(s4)          # its engine_newPayload from its slot: on_block delays a block of a later slot
+    sd      t0, NodeBlock_retry(s4)
     LEAVE 0
 1:  ld      t0, Node_flags(s1)              # VALID, or NOT_VALIDATED with NODE_FLAG_OPTIMISTIC
     andi    t0, t0, NODE_FLAG_OPTIMISTIC
@@ -1509,7 +1510,14 @@ LOCAL_FUNCTION lantern_node_import_now
     mul     t0, s3, t0
     add     s4, s4, t0
     sd      a1, NodeBlock_payload_status(s4)
-    addi    a0, s4, NodeBlock_parent_root
+    mv      a0, s2                          # a slot after the store's: it waits for a tick of its slot (lantern_node_early)
+    call    lantern_node_store_slot
+    ld      t0, NodeBlock_slot(s4)
+    bgeu    a0, t0, 1f
+    li      t0, NODE_BLOCK_WAITING
+    sd      t0, NodeBlock_status(s4)
+    LEAVE 0
+1:  addi    a0, s4, NodeBlock_parent_root
     call    lantern_node_find_block
     li      t0, -1
     beq     a0, t0, 9f
@@ -2303,6 +2311,45 @@ LOCAL_FUNCTION lantern_node_engine_read
     sd      zero, 16(t0)
     LEAVE 160
 END_FUNCTION lantern_node_engine_read
+
+/*
+ * At a tick (node.md, NODE_EV_TICK): when the store's slot is after the slot of the time a0, the node's
+ * time before the tick, the import of each waiting block whose slot is the store's slot or before
+ * (phase0 fork-choice.md, on_block: a block of a later slot is delayed until it is in the past).
+ * s3 index, s4 the store's slot.
+ */
+LOCAL_FUNCTION lantern_node_early
+    ENTER 0
+    ld      t1, Store_genesis_time_ms(s2)   # the slot of the time before the tick, 0 before genesis
+    sub     t2, a0, t1
+    sltu    t0, a0, t1
+    addi    t0, t0, -1
+    and     t0, t2, t0
+    LDQ     t1, s2, Store_config + CONFIG_SLOT_DURATION_MS
+    beqz    t1, 9f
+    divu    s3, t0, t1
+    mv      a0, s2
+    call    lantern_node_store_slot
+    bgeu    s3, a0, 9f                      # no new slot
+    mv      s4, a0
+    li      s3, 0
+2:  ld      t0, (Node_blocks + 8)(s1)
+    bgeu    s3, t0, 9f
+    PART    t0, t1, s1, Node_blocks
+    li      t1, NodeBlock__mem
+    mul     t1, s3, t1
+    add     t0, t0, t1
+    ld      t1, NodeBlock_status(t0)
+    li      t2, NODE_BLOCK_WAITING
+    bne     t1, t2, 3f
+    ld      t1, NodeBlock_slot(t0)
+    bltu    s4, t1, 3f
+    mv      a0, s3
+    call    lantern_node_try_import
+3:  addi    s3, s3, 1
+    j       2b
+9:  LEAVE 0
+END_FUNCTION lantern_node_early
 
 /* The import of each waiting block whose parent is the block of the entry a0. s3 the root, s4 index. */
 LOCAL_FUNCTION lantern_node_children
@@ -4518,7 +4565,9 @@ LOCAL_FUNCTION lantern_node_event
     ld      t0, 8(s3)
     li      t1, NODE_EV_TICK
     bne     t0, t1, 10f
-    ld      t0, 16(s3)                      # TICK: on_tick of the fork of the new slot
+    ld      t0, Node_time_ms(s1)            # TICK: the time before it, for lantern_node_early
+    sd      t0, (L + 40)(sp)
+    ld      t0, 16(s3)                      # on_tick of the fork of the new slot
     sd      t0, Node_time_ms(s1)
     ld      t1, Store_genesis_time_ms(s2)
     sub     t2, t0, t1
@@ -4536,7 +4585,11 @@ LOCAL_FUNCTION lantern_node_event
     addi    a1, s3, 16
     addi    a2, sp, L + 32
     FORK_CALL on_tick
-    LEAVE 48
+    bnez    a0, 9f
+    ld      a0, (L + 40)(sp)                # the waiting blocks of the slots that began
+    call    lantern_node_early
+    li      a0, LANTERN_OK
+9:  LEAVE 48
 10: li      t1, NODE_EV_BLOCK
     bne     t0, t1, 20f
     ld      t0, 0(s9)                       # BLOCK: its root entry from the step's first pass
@@ -4761,8 +4814,11 @@ LOCAL_FUNCTION lantern_node_event
     mv      a0, s4
     call    lantern_node_children
     LEAVE 48
-52: li      t0, NODE_BLOCK_INVALID          # invalid: its state copy is freed
-    sd      t0, NodeBlock_status(s4)
+52: li      t0, NODE_BLOCK_INVALID          # invalid, or of a slot after the store's: waiting (lantern_node_early); its state copy is freed
+    li      t2, LANTERN_INVALID_FUTURE_SLOT
+    bne     t1, t2, 53f
+    li      t0, NODE_BLOCK_WAITING
+53: sd      t0, NodeBlock_status(s4)
     li      a0, NODE_ACT_STATE_FREE
     ld      a1, NodeBlock_state_id(s4)
     li      a2, 0

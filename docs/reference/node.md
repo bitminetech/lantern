@@ -88,6 +88,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_body_item`](#function-lantern_node_body_item): an item of a list of a block's body.
 - [`lantern_node_checkpoint_state`](#function-lantern_node_checkpoint_state): the state id of a checkpoint state.
 - [`lantern_node_children`](#function-lantern_node_children): imports the blocks that wait for a block.
+- [`lantern_node_early`](#function-lantern_node_early): imports the waiting blocks whose slot began at a tick.
 - [`lantern_node_column_count`](#function-lantern_node_column_count): the columns the node samples.
 - [`lantern_node_column_raise_topics`](#function-lantern_node_column_raise_topics): subscribes to the column topics of newly custodied columns.
 - [`lantern_node_columns_held`](#function-lantern_node_columns_held): whether the node holds every column it samples of a root.
@@ -497,7 +498,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - With `NODE_FLAG_DB`, after the backfill's blocks: the sidecars the node no longer serves go (deneb and fulu `p2p-interface.md`: a node serves the sidecars of the blob window and the column window; it may drop older ones). The drop slot: the first slot of the earlier of the blob window's and the column window's first epochs, at most the `Db`'s `end_slot`, rounded down to a multiple of `DB_SEGMENT_SLOTS`, and at most 16 segments above `sidecar_floor`. When it is above `sidecar_floor`: a `NODE_ACT_DB_DROP` of each sidecar segment from that of `sidecar_floor` below it, lantern_db_drop_sidecars of the `Db` to the drop slot, `sidecar_floor` takes it, and `db_sidecar_segment` and `backfill_sidecar_segment` below it take 2^64 - 1. A sidecar below `sidecar_floor` gets no record.
 - With `NODE_FLAG_DB`, before any change: the `Db` has room for twice its blocks and the `NodeBlock` entries in its root table, with a store's finalized epoch above `pruned_epoch` for the slots up to the finalized epoch's first slot, and with `backfill_start` not 2^64 - 1 (a backfill request open or not weighed) for the slots below `backfill_slot`; else `LANTERN_BUFFER_TOO_SMALL` with `NODE_SHORT_NODE` and `room` the offset of `db_slots` or `db_roots`.
 - A block whose parent is imported with no post-state is no descendant of the finalized block: it becomes `NODE_BLOCK_INVALID`, and its bytes are freed.
-- `NODE_EV_TICK`: sets `time_ms` of the node, then on_tick of the fork of the new slot.
+- `NODE_EV_TICK`: sets `time_ms` of the node, then on_tick of the fork of the new slot. Then, when the store's slot is after the slot of the node's `time_ms` before the tick, the import of each `NODE_BLOCK_WAITING` block whose slot is the store's slot or before (lantern_node_early): a block that waited for its slot imports at a tick of it.
 - `NODE_EV_BLOCK`: for a root the node does not know, a `NODE_ACT_BYTES_PUT` of the bytes and a `NodeBlock` in `NODE_BLOCK_WAITING`. Bytes that are no `SignedBeaconBlock` are dropped.
 - After the head, the post-states the node can rebuild go: each imported block above F's slot with a post-state, other than the head and the justified root, with an imported child, gets a `NODE_ACT_STATE_FREE` and `state_id` 0, when its slot is not the first of its epoch, its slot + `NODE_STATE_KEEP_SLOTS` (4) is at most the store's slot, and every imported child is of its epoch; with `NODE_FLAG_FEW_STATES`, with no rule of the last slots. So the node keeps the post-states of the blocks a checkpoint names, of the last slots (but with `NODE_FLAG_FEW_STATES`), and of the blocks with no child: a justified root keeps its post-state, which on_attester_slashing reads. Then a head with no post-state above F's slot gets it again.
 - Then the proposer states of gossip that no work uses go: each `gossip_states` entry with a state, `uses` 0 and a slot + 2 at most the store's slot, when the actions have room for a `NODE_ACT_STATE_FREE`, gets one, and the entry becomes zero.
@@ -519,15 +520,15 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - `NODE_EV_WORK_DONE` of `NODE_WORK_RECONSTRUCT`: `LANTERN_VALID`, `recon_state` 2 and `recon_next` 0; else a `NODE_ACT_BYTES_FREE` of `recon_buffer`, `recon_failed` the root and `recon_state` 0.
   - `recon_state` 2, at the same point: the first column c from `recon_next` with no `NODE_BLOB_VALID` entry of `recon_root`: a `NODE_WORK_PUBLISH_SIDECAR` of `recon_buffer` as `state_b`, `arg` c and `target` 2^64 - 1; `recon_next` c + 1, `recon_state` 3. With none left: a `NODE_ACT_BYTES_FREE` of `recon_buffer` and `recon_state` 0.
   - `NODE_EV_WORK_DONE` of a `NODE_WORK_PUBLISH_SIDECAR` of `target` 2^64 - 1, `LANTERN_VALID`: a `NODE_ACT_BYTES_PUT` of its bytes as a `NodeBlob` in `NODE_BLOB_VALID` of `recon_root`, its index and `recon_slot`, when the blobs part has room; with `NODE_FLAG_SUBSCRIBED`, a column of `columns` and `recon_slot` above F's slot, the publish of them on the topic of its subnet (the publish of SSZ bytes, below). `recon_state` 2.
-- A waiting block whose parent is imported: a `NODE_ACT_STATE_COPY` of the parent's post-state and a `NODE_WORK_IMPORT_BLOCK`; the block is `NODE_BLOCK_IMPORTING`. A parent with no post-state above F's slot gets it again first; one at or below F's slot is an ancestor of F, as below. When the fork of the block's slot is later than that of the parent's slot, the copy first crosses each fork boundary between them, and the import gets the last state.
+- A waiting block whose parent is imported and whose slot is the store's slot or before: a `NODE_ACT_STATE_COPY` of the parent's post-state and a `NODE_WORK_IMPORT_BLOCK`; the block is `NODE_BLOCK_IMPORTING`. One of a later slot stays `NODE_BLOCK_WAITING` until a tick of its slot (`NODE_EV_TICK`): phase0 `fork-choice.md`, on_block, "Blocks cannot be in the future. If they are, their consideration must be delayed until they are in the past", and the beacon_block topic lets a block come `MAXIMUM_GOSSIP_CLOCK_DISPARITY` early. A parent with no post-state above F's slot gets it again first; one at or below F's slot is an ancestor of F, as below. When the fork of the block's slot is later than that of the parent's slot, the copy first crosses each fork boundary between them, and the import gets the last state.
 - The crossing of a fork boundary by a state copy `a` of a fork to the next fork: a `NODE_WORK_SLOTS` of `a` to the next fork's first slot, when `a` is before it; a `NODE_ACT_STATE_COPY` of the copied state as `b`, a buffer for the upgrade; a `NODE_WORK_UPGRADE` of `a` into `b` with the next fork as `arg`; a `NODE_ACT_STATE_FREE` of `a`. Then `b` is the copy. The shell does the actions in order, so a work reads what the works before it wrote. A waiting block whose parent is invalid becomes `NODE_BLOCK_INVALID`.
-- With `NODE_FLAG_ENGINE`, a waiting block of bellatrix or later whose parent is imported takes `NODE_BLOCK_PAYLOAD` instead, with `retry` 0: its import waits for the execution engine's answer.
+- With `NODE_FLAG_ENGINE`, a waiting block of bellatrix or later whose parent is imported takes `NODE_BLOCK_PAYLOAD` instead, with `retry` its slot: its import waits for the execution engine's answer, and its engine_newPayload for its slot.
 - `NODE_EV_ATTESTATION`: a `NODE_ACT_BYTES_PUT` of the bytes and a `NODE_WORK_ATTESTATION` with the target checkpoint state, or 0 when the node has none.
 - `NODE_EV_ATTESTER_SLASHING`: a `NODE_ACT_BYTES_PUT` of the bytes and a `NODE_WORK_ATTESTER_SLASHING` with the post-state of the justified root.
 - The votes of an imported block (phase0 `fork-choice.md`: on_attestation and on_attester_slashing run whenever an attestation or an attester slashing is received, those of a block too): for each attestation of its body, by index, a `NODE_WORK_BLOCK_ATTESTATION` with the block's bytes and the index as `arg`; then for each attester slashing of its body, by index, a `NODE_WORK_BLOCK_SLASHING` with the block's bytes, the index as `arg` and the post-state of the justified root. The counts are those of the import's event: attestations at `NodeEvent_index`, attester slashings at `NodeEvent_root`. Each of these works adds 1 to `event_votes`, and its `NODE_EV_WORK_DONE` takes 1 off.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_BLOCK_ATTESTATION` with `LANTERN_NEED_TARGET_STATE`: the target checkpoint state, then the same work again with it. The block's bytes stay.
 - `NODE_EV_POW_BLOCK`: adds the `PowBlock` to the node.
-- `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_BLOCK`: valid, the block is `NODE_BLOCK_IMPORTED`, a block event goes (the events, below), a `NODE_WORK_LC_BLOCK` of its post-state as `state_a`, its bytes as `data` and the light client store (`BufferId` 2) as `state_c` (light-client.md: lantern_lc_on_block at each import), its votes go to fork choice, and its waiting children are imported; `LANTERN_NEED_JUSTIFIED_STATE`, a `NODE_WORK_JUSTIFIED_STATE` and the same import again; else `NODE_BLOCK_INVALID` and a `NODE_ACT_STATE_FREE` of its state.
+- `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_BLOCK`: valid, the block is `NODE_BLOCK_IMPORTED`, a block event goes (the events, below), a `NODE_WORK_LC_BLOCK` of its post-state as `state_a`, its bytes as `data` and the light client store (`BufferId` 2) as `state_c` (light-client.md: lantern_lc_on_block at each import), its votes go to fork choice, and its waiting children are imported; `LANTERN_NEED_JUSTIFIED_STATE`, a `NODE_WORK_JUSTIFIED_STATE` and the same import again; `LANTERN_INVALID_FUTURE_SLOT` (on_block before the block's slot), `NODE_BLOCK_WAITING` and a `NODE_ACT_STATE_FREE` of its state: it imports at a tick of its slot; else `NODE_BLOCK_INVALID` and a `NODE_ACT_STATE_FREE` of its state.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_ATTESTATION` with `LANTERN_NEED_TARGET_STATE`: the target checkpoint state, then the same attestation again with it.
 - A checkpoint state the node does not have: a `NODE_ACT_STATE_COPY` of the post-state of the checkpoint's root, a `NodeCheckpoint`, and a `NODE_WORK_TARGET_STATE`. A root's block with no post-state above F's slot gets it again first. When the fork of the checkpoint epoch's first slot is later than that of the root's slot, the copy first crosses each fork boundary between them, and the `NodeCheckpoint` and the work get the last state.
 - An attestation or slashing done: a `NODE_ACT_BYTES_FREE` of its bytes.
@@ -4384,6 +4385,44 @@ lantern_node_checkpoint_state(epoch, root) -> id
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `epoch`, `root`.
 
+## Function `lantern_node_early`
+
+Imports the waiting blocks whose slot began at a tick.
+
+### Signature
+
+```
+lantern_node_early(time_ms)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `time_ms` | input | u64 in a register: the node's `time_ms` before the tick |
+
+### Function does
+
+- When the store's slot is after the slot of `time_ms` (0 before genesis): the import of each `NODE_BLOCK_WAITING` block whose slot is the store's slot or before (lantern_node_try_import). Its parent may still not be imported; then it waits on.
+- Nothing when the store's slot is not after it.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Time: the `NodeBlock` entries, at a tick of a new slot.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_early`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the store in x20, rbp, s2.
+- Argument order: `time_ms`.
+
 ## Function `lantern_node_children`
 
 Imports the blocks that wait for a block.
@@ -6290,6 +6329,7 @@ lantern_node_import_now(index, status)
 
 ### Function does
 
+- A block whose slot is after the store's slot takes `NODE_BLOCK_WAITING`, with its payload status, and nothing more: it imports at a tick of its slot (lantern_node_early).
 - A copy of the parent's post-state, across the forks to the block's (lantern_node_cross), and an IMPORT_BLOCK work; the block takes `NODE_BLOCK_IMPORTING`.
 - A parent with no post-state above F's slot is rebuilt first (lantern_node_rebuild).
 - A parent at or below F's slot makes the block `NODE_BLOCK_INVALID` and frees its bytes.
@@ -6308,7 +6348,7 @@ lantern_node_import_now(index, status)
 - Symbol: `lantern_node_import_now`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the scratch in x23, r14, s5; the actions in x24, r15, s6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the store in x20, rbp, s2.
 - Argument order: `index`, `status`.
 
 ## Function `lantern_node_json_decode`
@@ -9372,7 +9412,7 @@ lantern_node_try_import(index)
 
 - Calls lantern_node_import_now when the block's parent has a post-state.
 - A block whose parent is invalid becomes invalid.
-- With `NODE_FLAG_ENGINE` a block of bellatrix or later takes `NODE_BLOCK_PAYLOAD` instead: its import waits for engine_newPayload.
+- With `NODE_FLAG_ENGINE` a block of bellatrix or later takes `NODE_BLOCK_PAYLOAD` instead, with `retry` its slot: its import waits for engine_newPayload, which waits for its slot.
 
 ### Function never
 
@@ -10862,7 +10902,7 @@ A block the node knows: its root, slot, parent, post-state and status.
 | 104 | `result` | u64 | The result of its last import |
 | 112 | `blobs` | u64 | For a block from the network: the length of its body's `blob_kzg_commitments`, 0 before deneb |
 | 120 | `payload_status` | u64 | With `NODE_FLAG_ENGINE`: `PAYLOAD_STATUS_*` of the execution engine's answer, for its import |
-| 128 | `retry` | u64 | The slot from which its engine_newPayload may go again |
+| 128 | `retry` | u64 | The slot from which its engine_newPayload may go: its slot at first, a later one after a failed call |
 | 136 | `length` | u64 | The bytes of its SSZ bytes |
 
 ### Rules
@@ -11241,6 +11281,7 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 - The transition/core files of [fork-upgrades.md](fork-upgrades.md#test-vectors), a second time, through the node, as the fork_choice files are: each case reports a second time with ` (node)` after its name.
   - The node's anchor is lantern_node_anchor of the fork before, of the case's `pre`; its config sets each fork before the runner's to 0 and the runner's fork to the case's `fork_epoch`. A `pre` that lantern_node_anchor refuses runs only directly.
   - Each block of the case goes in a `NODE_EV_BLOCK` after a `NODE_EV_TICK` of its slot. Each must be `NODE_BLOCK_IMPORTED`, the head must be the last block, and the post-state the node keeps for it must be the case's `post`.
+  - Every second block (the second, the fourth, ...) goes in after a `NODE_EV_TICK` 300 ms before its slot instead, within `MAXIMUM_GOSSIP_CLOCK_DISPARITY`: it must be `NODE_BLOCK_WAITING`, then after a `NODE_EV_TICK` of its slot `NODE_BLOCK_IMPORTED`.
   - The node has no `NODE_FLAG_ENGINE`; the runner's shell grows a state with the copy of the fork of its slot: `state_a` of a `NODE_WORK_SLOTS`, `state_b` of a `NODE_WORK_UPGRADE`.
   - A `pre` past the slot of its latest block header is no anchor (get_forkchoice_store needs that block's post-state): such a case runs only directly.
   - Bellatrix: before a block of the new fork whose payload's `parent_hash` differs from the last one given, the runner gives the node, in two `NODE_EV_POW_BLOCK` events, a PowBlock of the payload's `parent_hash` with total difficulty `TERMINAL_TOTAL_DIFFICULTY` and its parent with one less, as the fork_choice files' `pow_block` steps do, so that validate_merge_block holds for the merge transition block; the case gives none.

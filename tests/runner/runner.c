@@ -5095,7 +5095,10 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
         if (ssz_hash_tree_root(desc, msg, scr, root) != 0) *why = "a block's root: status";
         free(scr);
         free(msg);
-        shell_event(s, EV_TICK, genesis * 1000 + slot * slot_ms, NULL, 0);
+        /* node.md, a block of a later slot: every second block comes 300 ms before its slot (the beacon_block
+           topic lets it come MAXIMUM_GOSSIP_CLOCK_DISPARITY early); it waits, then imports at a tick of its slot. */
+        int early = b % 2 == 1;
+        shell_event(s, EV_TICK, genesis * 1000 + slot * slot_ms - (early ? 300 : 0), NULL, 0);
         shell_settle(&n, why);
 #if FORK == FORK_BELLATRIX
         /*
@@ -5132,6 +5135,18 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
         if (!*why) {
             shell_event(s, EV_BLOCK, 1, enc, blen);
             shell_settle(&n, why);
+        }
+        if (!*why && early) {
+            const uint8_t *w = shell_block(s, root);
+            if (!w || rd64(w + NB_STATUS) != NB_WAITING) {
+                static char msg3[96];
+                snprintf(msg3, sizeof msg3, "block %llu, 300 ms early: not waiting, node status %llu", (unsigned long long)b,
+                         w ? (unsigned long long)rd64(w + NB_STATUS) : 0ull);
+                *why = msg3;
+            } else {
+                shell_event(s, EV_TICK, genesis * 1000 + slot * slot_ms, NULL, 0);
+                shell_settle(&n, why);
+            }
         }
         const uint8_t *e = *why ? NULL : shell_block(s, root);
         if (!*why && (!e || rd64(e + NB_STATUS) != NB_IMPORTED)) {
