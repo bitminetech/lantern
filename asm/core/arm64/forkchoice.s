@@ -1903,8 +1903,8 @@ SPEC_FUNCTION get_forkchoice_store
     add     x9, x28, #(BlockNode_unrealized_justified_checkpoint + Checkpoint_root)
     add     x10, sp, #(L + 32)
     COPY32  x9, x10
-    add     x0, x28, #BlockNode_timeliness_set  /* payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE */
-    mov     x1, #(PTC_SIZE / 2)
+    add     x0, x28, #BlockNode_gas_limit   /* gas_limit 0, payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE */
+    mov     x1, #(8 + PTC_SIZE / 2)
     bl      lantern_zero
 .if FORK >= FORK_GLOAS
     mov     x9, #((1 << ATTESTATION_TIMELINESS_INDEX) | (1 << PTC_TIMELINESS_INDEX))   /* block_timeliness: [True, True] */
@@ -1918,6 +1918,8 @@ SPEC_FUNCTION get_forkchoice_store
     add     x10, x9, #ExecutionPayloadBid_parent_block_hash
     add     x11, x28, #BlockNode_parent_block_hash
     COPY32  x11, x10
+    ldr     x10, [x9, #ExecutionPayloadBid_gas_limit]
+    str     x10, [x28, #BlockNode_gas_limit]
     str     xzr, [x28, #BlockNode_payload_verified]     /* payloads = {} */
     mov     x9, #PAYLOAD_STATUS_VALID
 .else
@@ -2928,8 +2930,8 @@ SPEC_FUNCTION on_block
     COPY40  x9, x10
     ldr     x9, [sp, #(L + 280)]            /* block_timeliness[block_root] */
     str     x9, [x28, #BlockNode_timely]
-    add     x0, x28, #BlockNode_timeliness_set  /* payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE */
-    mov     x1, #(PTC_SIZE / 2)
+    add     x0, x28, #BlockNode_gas_limit   /* gas_limit 0, payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE */
+    mov     x1, #(8 + PTC_SIZE / 2)
     bl      lantern_zero
 .if FORK >= FORK_GLOAS
     PART    x9, x10, x25, BeaconBlock_body  /* the hashes of its bid: of the payload it commits to, and its parent's */
@@ -2941,6 +2943,8 @@ SPEC_FUNCTION on_block
     add     x10, x9, #ExecutionPayloadBid_parent_block_hash
     add     x11, x28, #BlockNode_parent_block_hash
     COPY32  x11, x10
+    ldr     x10, [x9, #ExecutionPayloadBid_gas_limit]
+    str     x10, [x28, #BlockNode_gas_limit]
     ldr     x9, [sp, #(L + 304)]            /* get_parent_payload_status */
     str     x9, [x28, #BlockNode_parent_payload]
     mov     x10, x27                        /* the node whose payload its payload builds on */

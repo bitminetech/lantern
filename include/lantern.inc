@@ -532,11 +532,12 @@
 .set BlockNode_parent_payload, 256     /* PAYLOAD_STATUS_EMPTY or FULL: get_parent_payload_status */
 .set BlockNode_payload_parent, 264     /* the node whose payload the block's payload builds on, or NODE_NONE */
 .set BlockNode_payload_verified, 272   /* 1: is_payload_verified */
-.set BlockNode_timeliness_set, 280     /* payload_timeliness_vote: a bit for each PTC position with a vote */
-.set BlockNode_timeliness_value, 280 + PTC_SIZE / 8                  /* and its value */
-.set BlockNode_availability_set, 280 + 2 * (PTC_SIZE / 8)            /* payload_data_availability_vote */
-.set BlockNode_availability_value, 280 + 3 * (PTC_SIZE / 8)
-.set BlockNode__mem, 280 + PTC_SIZE / 2
+.set BlockNode_gas_limit, 280          /* gloas: the bid's gas_limit; 0 before gloas */
+.set BlockNode_timeliness_set, 288     /* payload_timeliness_vote: a bit for each PTC position with a vote */
+.set BlockNode_timeliness_value, 288 + PTC_SIZE / 8                  /* and its value */
+.set BlockNode_availability_set, 288 + 2 * (PTC_SIZE / 8)            /* payload_data_availability_vote */
+.set BlockNode_availability_value, 288 + 3 * (PTC_SIZE / 8)
+.set BlockNode__mem, 288 + PTC_SIZE / 2
 
 /* StoreValidator */
 .set StoreValidator_latest_epoch, 0   /* gloas: the latest message's slot */
@@ -573,7 +574,8 @@
 .set Seen_headers, 56                  /* PartRef of SeenHeader, back to back */
 .set Seen_header_bytes, 72             /* bytes of the headers part in use */
 .set Seen_index, 80                    /* PartRef of u32 slots: the hash index of keys */
-.set SEEN_FIXED, 96
+.set Seen_roots, 96                    /* PartRef of SeenRoot */
+.set SEEN_FIXED, 112
 .set SEEN_HASH_M, -0x61C8864F          /* 0xFFFFFFFF9E3779B1: the multiplier of the index hash */
 .set SEEN_KEYS_MAX, 1 << 31            /* most keys of a Seen: a slot holds a position + 1 in a u32 */
 .set SEEN_EPOCHS, 4                    /* lantern_seen_prune keeps the epoch keys of this many epochs, the current one included */
@@ -583,6 +585,8 @@
 .set SeenRoom_bits, 8
 .set SeenRoom_blocks, 16
 .set SeenRoom_header_bytes, 24
+.set SeenRoom_roots, 32
+.set SeenRoom__mem, 40
 
 /* SeenKey: the sets of the spec's Seen whose entries are numbers */
 .set SeenKey_kind, 0
@@ -601,6 +605,7 @@
 .set SEEN_BLS_CHANGE, 9                /* bls_to_execution_change_indices */
 .set SEEN_DATA_COLUMN, 10              /* data_column_sidecar_tuples: (slot, proposer index, column index) */
 .set SEEN_BLOB_SIDECAR, 11             /* blob_sidecar_tuples: (slot, proposer index, blob index) */
+.set SEEN_PAYLOAD_ATTESTATION, 12      /* gloas payload_attestation_validators: (slot, validator index) */
 
 /* SeenBits: aggregate_data_roots and sync_contribution_data */
 .set SeenBits_kind, 0
@@ -618,6 +623,24 @@
 .set SeenBlock_root, 0
 .set SeenBlock_payload_status, 32
 .set SeenBlock__mem, 40
+
+/* SeenRoot: the gloas sets keyed by roots and hashes; the key is the 88 bytes from offset 0 */
+.set SeenRoot_kind, 0
+.set SeenRoot_slot, 8
+.set SeenRoot_index, 16
+.set SeenRoot_root, 24
+.set SeenRoot_hash, 56
+.set SeenRoot_keep, 88                 /* the slot lantern_seen_prune reads */
+.set SeenRoot_value, 96
+.set SeenRoot_fee_recipient, 104       /* 20 bytes, then 4 zero bytes */
+.set SeenRoot__mem, 128
+.set SEEN_ROOT_KEY, 88                 /* bytes of the key */
+.set SEEN_ROOT_COLUMN, 1               /* data_column_sidecar_tuples: (root, column index) */
+.set SEEN_ROOT_ENVELOPE, 2             /* execution_payload_envelopes: (root, builder index) */
+.set SEEN_ROOT_PAYLOAD, 3              /* execution_payloads: block hash; value the gas_limit */
+.set SEEN_ROOT_BID_COUNT, 4            /* execution_payload_bid_counts: (slot, parent hash, parent root, builder index); value the count */
+.set SEEN_ROOT_BEST_BID, 5             /* best_execution_payload_bid: (slot, parent hash, parent root); value the bid value */
+.set SEEN_ROOT_PREFERENCES, 6          /* proposer_preferences: (slot, dependent root); value the target_gas_limit */
 
 /* SeenHeader: partial_data_column_headers */
 .set SeenHeader_block_root, 0

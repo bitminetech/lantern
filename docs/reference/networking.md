@@ -36,6 +36,7 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_seen_restore`](#function-lantern_seen_restore): gives the parts of a `Seen` back the counts they had.
 - [`lantern_seen_prune`](#function-lantern_seen_prune): drops the entries of past epochs and slots from a `Seen`.
 - [`lantern_seen_floors`](#function-lantern_seen_floors): the bounds lantern_seen_prune drops entries below.
+- [`lantern_seen_known`](#function-lantern_seen_known): whether the store or seen knows the root or hash of a `SeenRoot` below the finalized slot.
 - [`lantern_validate_beacon_block_gossip`](#function-lantern_validate_beacon_block_gossip): topic `beacon_block`.
 - [`lantern_validate_blinded_block_gossip`](#function-lantern_validate_blinded_block_gossip): the checks of topic `beacon_block` on a blinded block (beacon-api.md, publishBlindedBlockV2), from bellatrix.
 - [`lantern_validate_beacon_aggregate_and_proof_gossip`](#function-lantern_validate_beacon_aggregate_and_proof_gossip): topic `beacon_aggregate_and_proof`.
@@ -86,6 +87,7 @@ Gossip rules, subnets, custody, topics.
 - [`SeenBits`](#type-seenbits): | Offset | Field | Type | Meaning |.
 - [`SeenBlock`](#type-seenblock): | Offset | Field | Type | Meaning |.
 - [`SeenHeader`](#type-seenheader): | Offset | Field | Type | Meaning |.
+- [`SeenRoot`](#type-seenroot): one entry of a gloas set of `Seen` keyed by roots or hashes.
 
 ## Spec
 
@@ -1136,7 +1138,7 @@ lantern_seen_size(room, size) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `size` holds `SEEN_FIXED` + the bytes of the `index` + `room.keys` * `SeenKey__mem` + `room.bits` * `SeenBits__mem` + `room.blocks` * `SeenBlock__mem` + `room.header_bytes`.
+- `LANTERN_OK`: `size` holds `SEEN_FIXED` + the bytes of the `index` + `room.keys` * `SeenKey__mem` + `room.bits` * `SeenBits__mem` + `room.blocks` * `SeenBlock__mem` + `room.roots` * `SeenRoot__mem` + `room.header_bytes`.
 - `LANTERN_INVALID_OVERFLOW`: `room.keys` is `SEEN_KEYS_MAX` or more, or the size does not fit in a u64.
 
 ### Function never
@@ -1290,7 +1292,7 @@ lantern_seen_restore(seen, counts) -> status
 | Name | Role | Type |
 |---|---|---|
 | `seen` | state | [`Seen`](#type-seen) |
-| `counts` | input | 5 u64: the counts of `keys`, `bits` and `blocks`, the count of `headers` and `header_bytes` |
+| `counts` | input | 6 u64: the counts of `keys`, `bits` and `blocks`, the count of `headers`, `header_bytes`, the count of `roots` |
 
 ### Returns
 
@@ -1353,10 +1355,14 @@ lantern_seen_prune(seen, store) -> status
 - With s the current slot of `store.time_ms` (0 before genesis) and f the first slot of the store's finalized epoch:
   - drops a `SEEN_ATTESTATION` or `SEEN_AGGREGATOR_EPOCH` key, and a `SEEN_AGGREGATE` entry of `bits`, whose epoch is below e - (`SEEN_EPOCHS` - 1), with e the epoch of s (0 below 0): it keeps the epoch keys of `SEEN_EPOCHS` (4) epochs, the current one included, as Lighthouse does;
   - drops a `SEEN_PROPOSER_SLOT`, `SEEN_DATA_COLUMN` or `SEEN_BLOB_SIDECAR` key whose slot is f or below;
-  - drops a `SEEN_SYNC_CONTRIBUTION` or `SEEN_SYNC_MESSAGE` key, and a `SEEN_CONTRIBUTION` entry of `bits`, whose slot is below s - 1;
+  - drops a `SEEN_SYNC_CONTRIBUTION`, `SEEN_SYNC_MESSAGE` or `SEEN_PAYLOAD_ATTESTATION` key, and a `SEEN_CONTRIBUTION` entry of `bits`, whose slot is below s - 1;
+  - drops a `SEEN_ROOT_BID_COUNT`, `SEEN_ROOT_BEST_BID` or `SEEN_ROOT_PREFERENCES` entry of `roots` whose `keep` is below s - 1;
+  - drops a `SEEN_ROOT_COLUMN` or `SEEN_ROOT_ENVELOPE` entry whose `keep` is below f and whose `root` is neither the root of a node of the store nor a root of `blocks`;
+  - drops a `SEEN_ROOT_PAYLOAD` entry whose `keep` is below f and whose `hash` is neither the `block_hash` nor the `parent_block_hash` of a node of the store;
   - keeps the keys by validator index (`SEEN_VOLUNTARY_EXIT`, `SEEN_PROPOSER_SLASHING`, `SEEN_ATTESTER_SLASHING`, `SEEN_BLS_CHANGE`), `blocks` and `headers`.
 - Moves the entries kept down over the dropped ones, zeroes the bytes after them, and makes the `index` of the keys kept (lantern_seen_index).
 - A message of a dropped key gets the result of the spec's other checks: the validation of these topics makes its time checks before its seen check (the validation functions below, Function does). A message whose time checks hold has an epoch or slot the kept entries cover.
+- Gloas: is_current_slot holds for no slot below s - 1, nor is_current_or_next_slot, so no bid of a dropped entry's slot, and no bid that reads dropped preferences, gets past its time check; is_past_slot holds for the preferences message of such a slot. A message of a dropped column or envelope key gets [IGNORE]: its block is not in `store.blocks`, and the column validation checks its block first. A bid whose parent block hash is a dropped payload's gets [IGNORE] from is_bid_compatible_with_head, as no node of the store has that hash, and the checks between are [IGNORE] checks.
 - The epochs kept hold the current and previous epoch of is_current_or_previous_epoch, the slots of is_within_slot_range with `ATTESTATION_PROPAGATION_SLOT_RANGE`, both with `MAXIMUM_GOSSIP_CLOCK_DISPARITY`, and the epochs lantern_node_liveness reads.
 - Reads the config values of the store's copy.
 
@@ -1368,7 +1374,7 @@ lantern_seen_prune(seen, store) -> status
 ### Limits
 
 - Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
-- Time: the entries of `keys` and `bits`, then the `index`.
+- Time: the entries of `keys`, `bits` and `roots`, then the `index`; a `roots` entry below f, the nodes of the store and the entries of `blocks`.
 
 ### ABI
 
@@ -1416,6 +1422,54 @@ lantern_seen_floors(store) -> (first epoch, first sync slot, finalized slot)
 - Symbol: `lantern_seen_floors`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - A leaf.
+
+## Function `lantern_seen_known`
+
+Whether the store or seen knows the root or hash of a `SeenRoot` below the finalized slot.
+
+### Signature
+
+```
+lantern_seen_known(store, seen, entry) -> known
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `seen` | input | [`Seen`](#type-seen) |
+| `entry` | input | [`SeenRoot`](#type-seenroot) |
+
+### Returns
+
+- Nonzero when known, else 0.
+
+### Function does
+
+- `SEEN_ROOT_COLUMN` and `SEEN_ROOT_ENVELOPE`: known when `root` is the `root` of a node of the store or the root of a [`SeenBlock`](#type-seenblock) of seen (lantern_seen_find_block).
+- `SEEN_ROOT_PAYLOAD`: known when `hash` is the `block_hash` or the `parent_block_hash` of a node of the store.
+- Other kinds: as `SEEN_ROOT_COLUMN`; lantern_seen_prune asks only for the three kinds above.
+
+### Function never
+
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Time: the nodes of the store, then the entries of `blocks`.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_known`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- A leaf but its tail call of lantern_seen_find_block.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x12; rax, rcx, rdx, rsi, rdi, r8, r9, r11, xmm0 to xmm2; a0 to a7, t0, t1.
+- Argument order: `store`, `seen`, `entry`.
 
 ## Function `lantern_validate_beacon_block_gossip`
 
@@ -3352,7 +3406,7 @@ A gossip topic: its fork digest, its name and its subnet.
 
 ## Type `Seen`
 
-The spec's `Seen` of every fork, and the blocks of `store.blocks` that have no post-state: a value with four parts.
+The spec's `Seen` of every fork, and the blocks of `store.blocks` that have no post-state: a value with five parts of entries and an index.
 
 ### Layout
 
@@ -3365,10 +3419,12 @@ The spec's `Seen` of every fork, and the blocks of `store.blocks` that have no p
 | 56 | `headers` | PartRef | `SeenHeader` entries, back to back: `partial_data_column_headers` |
 | 72 | `header_bytes` | u64 | Bytes of the `headers` part in use |
 | 80 | `index` | PartRef | u32 slots: the hash index of `keys` |
+| 96 | `roots` | PartRef | `SeenRoot` entries: the gloas sets keyed by roots and hashes |
 
 ### Rules
 
-- `SEEN_FIXED` (96) bytes of fixed fields; the parts follow in the order `index`, `keys`, `bits`, `blocks`, `headers`, and `headers` runs to the end of the buffer.
+- `SEEN_FIXED` (112) bytes of fixed fields; the parts follow in the order `index`, `keys`, `bits`, `blocks`, `roots`, `headers`, and `headers` runs to the end of the buffer.
+- The layout is the same in every fork; `roots` holds entries in gloas only.
 - The `index` has as its count the slots: the smallest power of two at or above 2 * the capacity of `keys`; its bytes are 4 a slot, up to a whole number of words.
 - A slot is 0 (empty) or the position of a key in `keys` + 1.
 - The hash of a key (`kind`, `a`, `b`, `c`), all words mod 2^64, with M = `SEEN_HASH_M` (0xFFFFFFFF9E3779B1): h = `kind`, then h = h * M + `c`, h = h * M + `b`, h = h * M + `a`, then h = h xor (h >> 29).
@@ -3392,6 +3448,11 @@ The capacities of the parts of a `Seen`.
 | 8 | `bits` | u64 | Capacity of `bits` |
 | 16 | `blocks` | u64 | Capacity of `blocks` |
 | 24 | `header_bytes` | u64 | Bytes of `headers` |
+| 32 | `roots` | u64 | Capacity of `roots` |
+
+### Rules
+
+- `SeenRoom__mem` (40) bytes.
 
 ## Type `SeenKey`
 
@@ -3419,6 +3480,7 @@ One entry of a set of `Seen` keyed by numbers.
 - `SEEN_BLS_CHANGE` (9): the spec's `bls_to_execution_change_indices`, keyed by (validator index).
 - `SEEN_DATA_COLUMN` (10): the spec's `data_column_sidecar_tuples`, keyed by (slot, proposer index, column index).
 - `SEEN_BLOB_SIDECAR` (11): the spec's `blob_sidecar_tuples`, keyed by (slot, proposer index, blob index).
+- `SEEN_PAYLOAD_ATTESTATION` (12): the spec's `payload_attestation_validators` (gloas), keyed by (slot, validator index).
 - `SeenKey__mem` (32) bytes.
 
 ## Type `SeenBits`
@@ -3468,6 +3530,35 @@ A partial data column header that `Seen` keeps.
 | 64 | `header` | `PartialDataColumnHeader` | The header's value; its size is the entry's size minus 64 |
 
 
+## Type `SeenRoot`
+
+One entry of a gloas set of `Seen` keyed by roots or hashes.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `kind` | u64 | `SEEN_ROOT_*` of include/lantern.inc: the spec's set |
+| 8 | `slot` | u64 | The slot of the key, or 0 |
+| 16 | `index` | u64 | The column index or builder index of the key, or 0 |
+| 24 | `root` | Root | The root of the key, or zero bytes |
+| 56 | `hash` | Hash32 | The hash of the key, or zero bytes |
+| 88 | `keep` | u64 | The slot lantern_seen_prune reads |
+| 96 | `value` | u64 | The value the set maps the key to, or 0 |
+| 104 | `fee_recipient` | ExecutionAddress | The preferences' fee recipient, or zero bytes |
+| 124 | `zero` | 4 bytes | Zero |
+
+### Rules
+
+- The key is the `SEEN_ROOT_KEY` (88) bytes from offset 0: two entries match when those bytes match.
+- `SEEN_ROOT_COLUMN` (1): the spec's gloas `data_column_sidecar_tuples`, keyed by (`root` the block root, `index` the column index); `keep` is the sidecar's slot.
+- `SEEN_ROOT_ENVELOPE` (2): the spec's `execution_payload_envelopes`, keyed by (`root` the block root, `index` the builder index); `keep` is the payload's `slot_number`.
+- `SEEN_ROOT_PAYLOAD` (3): the spec's `execution_payloads`, keyed by `hash`, the payload's `block_hash`; `value` is the payload's `gas_limit`, the one field of the payload that a check reads; `keep` is the payload's `slot_number`.
+- `SEEN_ROOT_BID_COUNT` (4): the spec's `execution_payload_bid_counts`, keyed by (`slot`, `hash` the parent block hash, `root` the parent block root, `index` the builder index); `value` is the count; `keep` is the slot.
+- `SEEN_ROOT_BEST_BID` (5): the spec's `best_execution_payload_bid`, keyed by (`slot`, `hash` the parent block hash, `root` the parent block root); `value` is the bid value; `keep` is the slot.
+- `SEEN_ROOT_PREFERENCES` (6): the spec's `proposer_preferences`, keyed by (`slot` the proposal slot, `root` the dependent root); `value` is the `target_gas_limit` and `fee_recipient` the `fee_recipient`, the fields of the preferences that a check reads; `keep` is the slot.
+- `SeenRoot__mem` (128) bytes.
+
 ## Test vectors
 
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/networking/<handler>/` of phase0 to fulu, for mainnet and minimal.
@@ -3477,7 +3568,7 @@ A partial data column header that `Seen` keeps.
   - Bellatrix: the runner passes as `justified_state` the state it keeps for the root of the store's `justified_checkpoint`.
   - Before each message the runner runs lantern_seen_prune with the store's `time_ms` at the earliest `current_time_ms` of the messages from it on, as the app prunes at each new slot: every result stays the case's.
   - Electra and fulu, after a valid `beacon_attestation`: the runner prunes a copy of seen at a time past the window of its target epoch, checks that the key is gone, and checks that the message with `data.index` 1 then gets [IGNORE] (the time checks first).
-- Lantern's case of lantern_seen_prune, in every gossip file: a `Seen` with a key of each kind and a bits entry of each kind at each value around its bound. The entries kept, in their order, are those the rules keep, zero bytes follow them, the `index` names every kept key and no dropped one (the hash of the Rules of `Seen`, worked out by the runner), and a second prune changes nothing.
+- Lantern's case of lantern_seen_prune, in every gossip file: a `Seen` with a key of each kind, a bits entry of each kind and a roots entry of each kind at each value around its bound, a store of two nodes and a `Seen` of one block; below the finalized slot, roots entries whose root or hash a node or the block names, and ones whose other field does. The entries kept, in their order, are those the rules keep, zero bytes follow them, the `index` names every kept key and no dropped one (the hash of the Rules of `Seen`, worked out by the runner), `blocks` and `headers` stay, and a second prune changes nothing.
   - The runner applies the `config` part of a gossip case over the preset's config.
 - Lantern's cases of the p2p helpers, `<preset>-<fork>-p2p-<function>.bin` of phase0 to fulu, made by tests/generator/p2p.py: no official cases test these functions.
   - The expected results of the spec functions come from the spec modules of consensus-specs v1.7.0-beta.5 (36888ee), which the generator builds: each case runs the function with the case's `config` part over the preset's config. A null `output` is where the spec raises; the runner then expects the error the function documents.

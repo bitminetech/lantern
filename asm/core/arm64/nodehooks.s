@@ -6679,14 +6679,14 @@ SPEC_END node_publish_decode
 /*
  * (seen, store, gossip, head, proposer, justified, settings, config, block, sidecars, level,
  * scratch): node.md, lantern_node_publish_check. x19 its inputs, in a table of its own: a
- * NodeGossip at L+112,
+ * NodeGossip at L+128,
  * x20 block, x21 sidecars, x22 level, x23 scratch, x24 a sidecar, x25 their end, x26 the scratch
  * size. Locals: L a Result, L+8 a root (32), L+40 an index, L+48 execution_valid 1, L+64 the
- * counts of seen's parts (40).
+ * counts of seen's parts (48).
  */
 SPEC_FUNCTION node_publish_check
-    ENTER 192
-    add     x19, sp, #(L + 112)             /* its inputs, in a table of its own */
+    ENTER 208
+    add     x19, sp, #(L + 128)             /* its inputs, in a table of its own */
     stp     x0, x1, [x19, #NodeGossip_seen]
     ldp     x9, x10, [x2]                   /* the values: time_ms, topic, subnet */
     stp     x9, x10, [x19, #NodeGossip_time_ms]
@@ -6695,8 +6695,8 @@ SPEC_FUNCTION node_publish_check
     stp     x3, x4, [x19, #NodeGossip_head]
     stp     x5, x6, [x19, #NodeGossip_justified]
     str     x7, [x19, #NodeGossip_config]
-    ldp     x20, x21, [sp, #(96 + 192)]     /* the ninth to twelfth arguments: block, sidecars, level, scratch */
-    ldp     x22, x23, [sp, #(96 + 192 + 16)]
+    ldp     x20, x21, [sp, #(96 + 208)]     /* the ninth to twelfth arguments: block, sidecars, level, scratch */
+    ldp     x22, x23, [sp, #(96 + 208 + 16)]
     ldr     x26, [x23]
     ldr     x9, [x19, #NodeGossip_seen]     /* the counts of seen's parts, for a check that fails */
     ldr     x10, [x9, #(Seen_keys + 8)]
@@ -6706,7 +6706,8 @@ SPEC_FUNCTION node_publish_check
     ldr     x11, [x9, #(Seen_headers + 8)]
     stp     x10, x11, [sp, #(L + 80)]
     ldr     x10, [x9, #Seen_header_bytes]
-    str     x10, [sp, #(L + 96)]
+    ldr     x11, [x9, #(Seen_roots + 8)]
+    stp     x10, x11, [sp, #(L + 96)]
 .if FORK >= FORK_BELLATRIX
     tbnz    x22, #8, 60f                    /* a blinded block */
 .endif
@@ -6797,7 +6798,7 @@ SPEC_FUNCTION node_publish_check
     b       9f
 7:  str     x26, [x23]
     mov     x0, #LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 6:  str     x26, [x23]
     mov     x0, #LANTERN_BUFFER_TOO_SMALL
     b       9f
@@ -6826,7 +6827,7 @@ SPEC_FUNCTION node_publish_check
     add     x1, sp, #(L + 64)
     CALL_GLOBAL lantern_seen_restore
     mov     x0, x24
-    LEAVE 192
+    LEAVE 208
 SPEC_END node_publish_check
 
 /*

@@ -1909,8 +1909,8 @@ SPEC_FUNCTION get_forkchoice_store
     lea     (BlockNode_unrealized_justified_checkpoint + Checkpoint_root)(%rax), %rdx
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rdx, %rcx
-    lea     (STORE_FIXED + BlockNode_timeliness_set)(%r15), %rdi    # payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE
-    mov     $(PTC_SIZE / 2), %esi
+    lea     (STORE_FIXED + BlockNode_gas_limit)(%r15), %rdi    # gas_limit 0, payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE
+    mov     $(8 + PTC_SIZE / 2), %esi
     call    lantern_zero
     lea     STORE_FIXED(%r15), %rax
 .if FORK >= FORK_GLOAS
@@ -1924,6 +1924,8 @@ SPEC_FUNCTION get_forkchoice_store
     lea     ExecutionPayloadBid_parent_block_hash(%rdx), %rsi
     lea     BlockNode_parent_block_hash(%rax), %rcx
     COPY32  %rcx, %rsi
+    mov     ExecutionPayloadBid_gas_limit(%rdx), %rcx
+    mov     %rcx, BlockNode_gas_limit(%rax)
     movq    $0, BlockNode_payload_verified(%rax)    # payloads = {}
 .else
     movq    $0, BlockNode_timely(%rax)
@@ -2992,8 +2994,8 @@ SPEC_FUNCTION on_block
     mov     (L + 280)(%rsp), %rcx           # block_timeliness[block_root]
     mov     %rcx, BlockNode_timely(%rax)
     mov     %rax, S10(%rsp)
-    lea     BlockNode_timeliness_set(%rax), %rdi    # payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE
-    mov     $(PTC_SIZE / 2), %esi
+    lea     BlockNode_gas_limit(%rax), %rdi # gas_limit 0, payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE
+    mov     $(8 + PTC_SIZE / 2), %esi
     call    lantern_zero
     mov     S10(%rsp), %rax
     mov     S7(%rsp), %rsi
@@ -3007,6 +3009,8 @@ SPEC_FUNCTION on_block
     lea     ExecutionPayloadBid_parent_block_hash(%rdx), %rdi
     lea     BlockNode_parent_block_hash(%rax), %rcx
     COPY32  %rcx, %rdi
+    mov     ExecutionPayloadBid_gas_limit(%rdx), %rcx
+    mov     %rcx, BlockNode_gas_limit(%rax)
     mov     (L + 304)(%rsp), %rcx           # get_parent_payload_status
     mov     %rcx, BlockNode_parent_payload(%rax)
     mov     S9(%rsp), %rdx                  # the node whose payload its payload builds on

@@ -6904,13 +6904,13 @@ SPEC_END node_publish_decode
 /*
  * (seen, store, gossip, head, proposer, justified, settings, config, block, sidecars, level,
  * scratch): node.md, lantern_node_publish_check. s1 its inputs, in a table of its own: a
- * NodeGossip at L+112, s2
+ * NodeGossip at L+128, s2
  * block, s3 sidecars, s4 level, s5 scratch, s6 a sidecar, s7 their end, s8 the scratch size.
- * Locals: L a Result, L+8 a root (32), L+48 execution_valid 1, L+64 the counts of seen's parts (40).
+ * Locals: L a Result, L+8 a root (32), L+48 execution_valid 1, L+64 the counts of seen's parts (48).
  */
 SPEC_FUNCTION node_publish_check
-    ENTER 192
-    addi    s1, sp, L + 112                 # its inputs, in a table of its own
+    ENTER 208
+    addi    s1, sp, L + 128                 # its inputs, in a table of its own
     sd      a0, NodeGossip_seen(s1)
     sd      a1, NodeGossip_store(s1)
     ld      t0, 0(a2)                       # the values: time_ms, topic, subnet
@@ -6924,10 +6924,10 @@ SPEC_FUNCTION node_publish_check
     sd      a5, NodeGossip_justified(s1)
     sd      a6, NodeGossip_settings(s1)
     sd      a7, NodeGossip_config(s1)
-    ld      s2, (192 + 96)(sp)              # the ninth to twelfth arguments: block, sidecars, level, scratch
-    ld      s3, (192 + 96 + 8)(sp)
-    ld      s4, (192 + 96 + 16)(sp)
-    ld      s5, (192 + 96 + 24)(sp)
+    ld      s2, (208 + 96)(sp)              # the ninth to twelfth arguments: block, sidecars, level, scratch
+    ld      s3, (208 + 96 + 8)(sp)
+    ld      s4, (208 + 96 + 16)(sp)
+    ld      s5, (208 + 96 + 24)(sp)
     ld      s8, 0(s5)
     ld      t0, NodeGossip_seen(s1)         # the counts of seen's parts, for a check that fails
     ld      t1, (Seen_keys + 8)(t0)
@@ -6940,6 +6940,8 @@ SPEC_FUNCTION node_publish_check
     sd      t1, (L + 88)(sp)
     ld      t1, Seen_header_bytes(t0)
     sd      t1, (L + 96)(sp)
+    ld      t1, (Seen_roots + 8)(t0)
+    sd      t1, (L + 104)(sp)
 .if FORK >= FORK_BELLATRIX
     andi    t0, s4, 256                     # a blinded block
     bnez    t0, 60f
@@ -7024,7 +7026,7 @@ SPEC_FUNCTION node_publish_check
     j       99f
 7:  sd      s8, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 6:  sd      s8, 0(s5)
     li      a0, LANTERN_BUFFER_TOO_SMALL
     j       99f
@@ -7035,7 +7037,7 @@ SPEC_FUNCTION node_publish_check
     addi    a1, sp, L + 64
     CALL_GLOBAL lantern_seen_restore
     mv      a0, s6
-    LEAVE 192
+    LEAVE 208
 .if FORK >= FORK_BELLATRIX
 60: andi    s4, s4, 255                     # blinded: the checks of beacon_block on it, then its transition; seen as it was
     li      t0, GOSSIP_BLINDED_BLOCK

@@ -1031,7 +1031,7 @@ LOCAL_FUNCTION lantern_app_start
 14:
     add     x0, x19, #APP_SEEN_ROOM         /* the Seen */
     ADDRESS x1, app_seen_room
-    mov     x2, #32
+    mov     x2, #SeenRoom__mem
     bl      lantern_copy
     add     x0, x19, #APP_SEEN_ROOM
     add     x1, sp, #L
@@ -1405,7 +1405,7 @@ LOCAL_FUNCTION lantern_app_grow
     b.ne    2f
     mov     x9, #APP_SEEN
     mov     x10, #APP_SEEN_ROOM
-    mov     x23, #4
+    mov     x23, #(SeenRoom__mem / 8)
 2:  add     x21, x19, x9
     add     x22, x19, x10
     cmn     x1, #1                          /* one field: its offset, below the fields and a multiple of 8 */

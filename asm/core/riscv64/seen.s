@@ -3,7 +3,7 @@
  * Requirements: docs/reference/networking.md.
  */
 
-.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
+.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SeenRoot__mem != 128 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
@@ -58,6 +58,13 @@ LEAF lantern_seen_size
     bltu    t6, t4, 9f
     add     t5, t6, t3
     bltu    t5, t6, 9f
+    ld      t2, SeenRoom_roots(a0)          # roots * 128
+    srli    t6, t2, (64 - 7)
+    bnez    t6, 9f
+    slli    t2, t2, 7
+    add     t6, t5, t2
+    bltu    t6, t5, 9f
+    mv      t5, t6
     sd      t5, 0(a1)
     li      a0, LANTERN_OK
     ret
@@ -103,6 +110,11 @@ FUNCTION lantern_seen_init
     li      t2, SeenBlock__mem
     mul     t1, t1, t2
     add     t0, t0, t1
+    sd      t0, Seen_roots(a1)
+    sd      zero, (Seen_roots + 8)(a1)
+    ld      t1, SeenRoom_roots(a0)
+    slli    t1, t1, 7
+    add     t0, t0, t1
     sd      t0, Seen_headers(a1)
     sd      zero, (Seen_headers + 8)(a1)
     sd      zero, Seen_header_bytes(a1)
@@ -134,6 +146,9 @@ FUNCTION lantern_seen_copy
     ld      t0, SeenRoom_header_bytes(s2)
     ld      t1, Seen_header_bytes(s1)
     bltu    t0, t1, 9f
+    ld      t0, SeenRoom_roots(s2)
+    ld      t1, (Seen_roots + 8)(s1)
+    bltu    t0, t1, 9f
     mv      a0, s2
     mv      a1, s3
     call    lantern_seen_init
@@ -141,6 +156,7 @@ FUNCTION lantern_seen_copy
     SEEN_PART_COPY Seen_keys, SeenKey__mem
     SEEN_PART_COPY Seen_bits, SeenBits__mem
     SEEN_PART_COPY Seen_blocks, SeenBlock__mem
+    SEEN_PART_COPY Seen_roots, SeenRoot__mem
     SEEN_PART_COPY Seen_headers, 0
     ld      a1, Seen_headers(s1)            # the headers: their bytes in use
     add     a1, s1, a1
@@ -168,7 +184,7 @@ FUNCTION lantern_seen_add_block
     ld      a0, 0(sp)
     ld      a1, 8(sp)
     PART    t0, t1, a0, Seen_blocks         # room for one more
-    ld      t2, Seen_headers(a0)
+    ld      t2, Seen_roots(a0)
     ld      t3, Seen_blocks(a0)
     sub     t2, t2, t3
     li      t3, SeenBlock__mem
@@ -222,12 +238,13 @@ LOCAL_FUNCTION lantern_seen_floors
 END_FUNCTION lantern_seen_floors
 
 /*
- * (seen, store): networking.md. s1 seen, s4 the first epoch kept, s5 the first sync slot kept, s6 the
- * finalized slot; t3 the entry read, a2 the entry written, t4 the entries left.
+ * (seen, store): networking.md. s1 seen, s2 store, s4 the first epoch kept, s5 the first sync slot kept, s6
+ * the finalized slot; t3 the entry read, a2 the entry written, t4 the entries left; for roots s7, s9, s8.
  */
 FUNCTION lantern_seen_prune
     ENTER 0
     mv      s1, a0
+    mv      s2, a1
     call    lantern_seen_floors
     mv      s4, a5
     mv      s5, a6
@@ -249,9 +266,11 @@ FUNCTION lantern_seen_prune
     beq     t0, t2, 12f
     li      t2, SEEN_SYNC_CONTRIBUTION
     beq     t0, t2, 13f
+    li      t2, SEEN_PAYLOAD_ATTESTATION
+    beq     t0, t2, 13f
     li      t2, SEEN_SYNC_MESSAGE
     bne     t0, t2, 15f
-13: bltu    t1, s5, 16f                     # a sync slot: kept from s - 1
+13: bltu    t1, s5, 16f                     # a sync or payload attestation slot: kept from s - 1
     j       15f
 11: bltu    t1, s4, 16f                     # an epoch: kept from the first epoch kept
     j       15f
@@ -320,9 +339,88 @@ FUNCTION lantern_seen_prune
     mul     a1, a1, t2
     mv      a0, a2
     call    lantern_zero
+    PART    s7, s8, s1, Seen_roots          # the roots that stay, moved down; zero after them
+    mv      s9, s7
+3:  beqz    s8, 39f
+    ld      t0, SeenRoot_kind(s7)
+    ld      t1, SeenRoot_keep(s7)
+    li      t2, SEEN_ROOT_PAYLOAD
+    bleu    t0, t2, 31f
+    bltu    t1, s5, 36f                     # a bid count, best bid or preferences: kept from s - 1
+    j       35f
+31: bgeu    t1, s6, 35f                     # a column, envelope or payload: kept from f,
+    mv      a0, s2                          # and below while the store knows its root or hash
+    mv      a1, s1
+    mv      a2, s7
+    call    lantern_seen_known
+    beqz    a0, 36f
+35: beq     s7, s9, 37f
+    li      t5, 0
+34: add     t0, s7, t5
+    ld      t1, 0(t0)
+    ld      t2, 8(t0)
+    add     t0, s9, t5
+    sd      t1, 0(t0)
+    sd      t2, 8(t0)
+    addi    t5, t5, 16
+    li      t0, SeenRoot__mem
+    bltu    t5, t0, 34b
+37: addi    s9, s9, SeenRoot__mem
+36: addi    s7, s7, SeenRoot__mem
+    addi    s8, s8, -1
+    j       3b
+39: ld      t0, Seen_roots(s1)
+    add     t0, s1, t0
+    sub     t1, s9, t0
+    srli    t1, t1, 7
+    ld      t2, (Seen_roots + 8)(s1)
+    sd      t1, (Seen_roots + 8)(s1)
+    sub     a1, t2, t1
+    slli    a1, a1, 7
+    mv      a0, s9
+    call    lantern_zero
     li      a0, LANTERN_OK
     LEAVE 0
 END_FUNCTION lantern_seen_prune
+
+/*
+ * a0 = nonzero when store a0 or seen a1 knows the SeenRoot at a2: for a column or an envelope, its root is
+ * the root of a node or of a block of seen; for a payload, its hash is the block_hash or parent_block_hash
+ * of a node. Uses a3-a7, t0-t3.
+ */
+LOCAL_FUNCTION lantern_seen_known
+    UNWIND_END_PROLOGUE
+    PART    a3, a4, a0, Store_blocks
+    ld      t0, SeenRoot_kind(a2)
+    li      t1, SEEN_ROOT_PAYLOAD
+    beq     t0, t1, 5f
+    addi    a5, a2, SeenRoot_root
+1:  beqz    a4, 3f                          # the nodes' roots
+    addi    t0, a3, BlockNode_root
+    NE32    t0, a5, 2f
+    j       9f
+2:  addi    a3, a3, BlockNode__mem
+    addi    a4, a4, -1
+    j       1b
+3:  mv      a0, a1                          # the roots of seen's blocks
+    mv      a1, a5
+    tail    lantern_seen_find_block
+5:  addi    a5, a2, SeenRoot_hash
+6:  beqz    a4, 8f                          # the nodes' block hashes and parent block hashes
+    addi    t0, a3, BlockNode_block_hash
+    NE32    t0, a5, 7f
+    j       9f
+7:  addi    t0, a3, BlockNode_parent_block_hash
+    NE32    t0, a5, 71f
+    j       9f
+71: addi    a3, a3, BlockNode__mem
+    addi    a4, a4, -1
+    j       6b
+8:  li      a0, 0
+    ret
+9:  li      a0, 1
+    ret
+END_FUNCTION lantern_seen_known
 
 /* Part ref of seen s1 takes the count at s2 + at; zero the bytes of the entries past it, of size bytes each. */
 .macro SEEN_RESTORE ref, at, size
@@ -355,6 +453,7 @@ FUNCTION lantern_seen_restore
 1:
     SEEN_RESTORE Seen_bits, 8, SeenBits__mem
     SEEN_RESTORE Seen_blocks, 16, SeenBlock__mem
+    SEEN_RESTORE Seen_roots, 40, SeenRoot__mem
     ld      t0, 24(s2)                      # the headers: their count, and zero after their bytes
     sd      t0, (Seen_headers + 8)(s1)
     ld      t0, 32(s2)

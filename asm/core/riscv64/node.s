@@ -12551,6 +12551,7 @@ FUNCTION lantern_node_run
     sd      zero, (L + 24)(sp)
     sd      zero, (L + 32)(sp)
     sd      zero, (L + 40)(sp)
+    sd      zero, (L + 48)(sp)
     addi    a0, sp, L + 16
     addi    a1, sp, L
     call    lantern_seen_size

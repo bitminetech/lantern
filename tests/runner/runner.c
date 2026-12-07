@@ -421,7 +421,32 @@ ABI uint64_t LF(validate_blob_sidecar_gossip)(void *seen, const void *store, con
 #else
 #define GOSSIP_BLOBS(X)
 #endif
-#if FORK >= FORK_FULU
+#if FORK >= FORK_GLOAS
+ABI uint64_t LF(validate_data_column_sidecar_gossip)(void *seen, const void *store, const void *sidecar, const void *now,
+                                                         const void *subnet_id, const void *block_state, const void *settings,
+                                                         void *scratch, void *result);
+ABI uint64_t LF(validate_partial_data_column_sidecar_gossip)(const void *store, const void *sidecar, const void *group_id,
+                                                                 const void *column_index, const void *block_state,
+                                                                 const void *settings, void *scratch, void *result);
+ABI uint64_t LF(validate_execution_payload_envelope_gossip)(void *seen, const void *store, const void *envelope,
+                                                                const void *block_state, void *scratch, void *result);
+ABI uint64_t LF(validate_payload_attestation_message_gossip)(void *seen, const void *store, const void *message,
+                                                                 const void *now, const void *head_state, void *scratch,
+                                                                 void *result);
+ABI uint64_t LF(validate_execution_payload_bid_gossip)(void *seen, const void *store, const void *bid, const void *now,
+                                                           const void *head, const void *parent_state, const void *bid_state,
+                                                           const void *parent_envelope, void *scratch, void *result);
+ABI uint64_t LF(validate_proposer_preferences_gossip)(void *seen, const void *store, const void *preferences, const void *now,
+                                                          const void *head, const void *dependent_state, void *scratch,
+                                                          void *result);
+#define GOSSIP_COLUMNS(X)                                                                                      \
+    X(data_column_sidecar, DataColumnSidecar)                                                                  \
+    X(partial_data_column_sidecar, PartialDataColumnSidecar)                                                   \
+    X(execution_payload_envelope, SignedExecutionPayloadEnvelope)                                              \
+    X(execution_payload_bid, SignedExecutionPayloadBid)                                                        \
+    X(payload_attestation_message, PayloadAttestationMessage)                                                  \
+    X(proposer_preferences, SignedProposerPreferences)
+#elif FORK >= FORK_FULU
 ABI uint64_t LF(validate_data_column_sidecar_gossip)(void *seen, const void *store, const void *sidecar, const void *now,
                                                          const void *subnet_id, const void *head_state, const void *proposer_state,
                                                          const void *settings, void *scratch, void *result);
@@ -2201,12 +2226,13 @@ static void run_rewards(const char *file, case_file *f) {
 #define STORE_VALIDATORS 280
 #define STORE_CONFIG 296 /* include/lantern.inc: Store_config */
 #define PTC_SIZE_RUNNER (strcmp(PRESET, "minimal") ? 512u : 16u)
-#define NODE_BYTES (280u + PTC_SIZE_RUNNER / 2) /* BlockNode__mem: 280 + PTC_SIZE / 2 */
+#define NODE_BYTES (288u + PTC_SIZE_RUNNER / 2) /* BlockNode__mem: 288 + PTC_SIZE / 2 */
 #define NODE_PARENT_PAYLOAD 256
-#define NODE_VOTES 280 /* timeliness_set, timeliness_value, availability_set, availability_value: PTC_SIZE bits each */
+#define NODE_VOTES 288 /* timeliness_set, timeliness_value, availability_set, availability_value: PTC_SIZE bits each */
 #define NODE_FINALIZED_EPOCH 216
 #define NODE_PARENT 80
 #define NODE_BLOCK_HASH 176
+#define NODE_PARENT_BLOCK_HASH 224
 #define NODE_PAYLOAD_STATUS 208
 enum { PAYLOAD_VALID = 0, PAYLOAD_INVALIDATED = 1, PAYLOAD_NOT_VALIDATED = 2 };
 #define NODE_SLOT 64
@@ -3209,7 +3235,7 @@ struct node_shell {
     struct p2p_net *net; /* node-p2p: the network of the node's libp2p state */
     uint8_t *seen;       /* the Seen of the node's gossip */
     uint64_t prune_slot; /* the slot of its last lantern_seen_prune + 1, or 0 */
-    uint64_t seen_size, seen_room[4];
+    uint64_t seen_size, seen_room[5];
     uint8_t *node, *actions;
     uint64_t node_size, room[NODE_ROOM_FIELDS], actions_size;
     shell_buf *bufs;
@@ -4029,7 +4055,7 @@ static void shell_work(fc_node *n, const uint8_t *work, const char **why) {
             free(ev);
             ev_size *= 4;
             ev = buffer(ev_size);
-            for (int i = 0; i < 4; i++) s->seen_room[i] *= 2;
+            for (int i = 0; i < 5; i++) s->seen_room[i] *= 2;
             shell_seen(s, why);
         } else if (kind == WORK_POOL_CHECK || kind == WORK_PRODUCE_CHECK || kind == WORK_PRODUCE_FOLD) {
             *why = "lantern_node_run: POOL_CHECK, PRODUCE_CHECK or PRODUCE_FOLD asks for room";
@@ -4044,7 +4070,7 @@ static void shell_work(fc_node *n, const uint8_t *work, const char **why) {
                NUMBER_OF_COLUMNS sidecars add (the check restores the Seen it asks room of), else the parent's state */
             uint64_t keys_room = (rd64(s->seen + 24) - rd64(s->seen + 8)) / 32 - rd64(s->seen + 16);
             if (keys_room < 1 + 128) {
-                for (int i = 0; i < 4; i++) s->seen_room[i] *= 2;
+                for (int i = 0; i < 5; i++) s->seen_room[i] *= 2;
                 shell_seen(s, why);
             } else if (a) {
                 a->b = regrow_slot(s, a->b, &a->size, growth, why);
@@ -4054,7 +4080,7 @@ static void shell_work(fc_node *n, const uint8_t *work, const char **why) {
         } else if (kind == WORK_PUBLISH_SIDECARS) {
             *why = "lantern_node_run: PUBLISH_SIDECARS asks for room";
         } else if (kind == WORK_GOSSIP) { /* the Seen, and the proposer state's lists */
-            for (int i = 0; i < 4; i++) s->seen_room[i] *= 2;
+            for (int i = 0; i < 5; i++) s->seen_room[i] *= 2;
             shell_seen(s, why);
             if (b) {
                 b->b = regrow(b->b, &b->size, growth, why);
@@ -4933,7 +4959,7 @@ static struct node_shell *shell_open(fc_node *n, tv parts, uint8_t **anchor_bloc
             wr64(anchor + 216, strlen(BUILDER_HOST));
             memcpy(anchor + 224, BUILDER_HOST, strlen(BUILDER_HOST));
         }
-        s->seen_room[0] = s->seen_room[1] = s->seen_room[2] = 1;
+        s->seen_room[0] = s->seen_room[1] = s->seen_room[2] = s->seen_room[4] = 1;
         s->seen_room[3] = 64;
         shell_seen(s, why);
         root_of("BeaconBlock", *anchor_block, anchor, why);
@@ -5338,7 +5364,7 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
         s->room[9] = 4096;
         s->room[13] = 16;
         memset(anchor + 72, 0x42, 32);
-        s->seen_room[0] = s->seen_room[1] = s->seen_room[2] = 1;
+        s->seen_room[0] = s->seen_room[1] = s->seen_room[2] = s->seen_room[4] = 1;
         s->seen_room[3] = 64;
         shell_seen(s, why);
         scr = scratch_for(pblock, &scsize);
@@ -9209,12 +9235,13 @@ static void case_config(tv parts) {
 #define SEEN_KEYS 8
 #define SEEN_HEADERS 56
 #define SEEN_HEADER_BYTES 72
+#define SEEN_ROOTS 96
 #define GOSSIP_IGNORE 44
 #define GOSSIP_REJECT 45
 
 typedef struct {
     uint8_t *b;
-    uint64_t size, room[4]; /* keys, bits, blocks, header_bytes */
+    uint64_t size, room[5]; /* keys, bits, blocks, header_bytes, roots */
 } seen_buf;
 
 /* A Seen with the capacities of s->room. */
@@ -9237,7 +9264,7 @@ static void seen_make(seen_buf *s, const char **why) {
 
 /* The resize step for seen: twice each capacity. */
 static void seen_grow(seen_buf *s, const char **why) {
-    for (int i = 0; i < 4; i++) s->room[i] *= 2;
+    for (int i = 0; i < 5; i++) s->room[i] *= 2;
     seen_make(s, why);
 }
 
@@ -9263,18 +9290,20 @@ static int seen_index_has(const uint8_t *seen, const uint8_t *k) {
 }
 
 /*
- * networking.md, lantern_seen_prune: a Seen with a key of each kind, and a bits entry of each kind, at
- * each value around its bound, pruned at a store's slot and finalized epoch. The entries kept, in their
- * order, are those the rules keep, and zero bytes follow them; every kept key is found through the
- * index and no dropped one is; a second prune changes nothing; blocks and headers stay.
+ * networking.md, lantern_seen_prune: a Seen with a key of each kind, a bits entry of each kind and a roots
+ * entry of each kind, at each value around its bound, pruned at a store's slot and finalized epoch; the
+ * store has two nodes and seen one block, whose roots and hashes some roots entries below the bound name.
+ * The entries kept, in their order, are those the rules keep, and zero bytes follow them; every kept key
+ * is found through the index and no dropped one is; a second prune changes nothing; blocks and headers stay.
  */
 static void seen_prune_check(const char **why) {
     const uint64_t spe = SLOTS_PER_EPOCH_RUNNER, slot_ms = rd64(config + 120);
     const uint64_t s = 9 * spe + 3, fe = 2, f = fe * spe;
     const uint64_t first_epoch = s / spe - 3, sync_first = s - 1;
-    seen_buf seen = {NULL, 0, {64, 16, 4, 64}};
+    seen_buf seen = {NULL, 0, {64, 16, 4, 64, 32}};
     seen_make(&seen, why);
-    uint8_t *store = calloc(1, STORE_CONFIG + CONFIG_SIZE);
+    const uint64_t nodes_at = (STORE_CONFIG + CONFIG_SIZE + 7) & ~7ull;
+    uint8_t *store = calloc(1, nodes_at + 2 * NODE_BYTES);
     if (*why || !store) {
         free(seen.b);
         free(store);
@@ -9285,11 +9314,24 @@ static void seen_prune_check(const char **why) {
     wr64(store + STORE_GENESIS_TIME_MS, 1000);
     wr64(store + STORE_TIME_MS, 1000 + s * slot_ms + slot_ms / 2);
     wr64(store + STORE_FINALIZED, fe);
-    uint8_t want[64 * 32], gone[64 * 32], wbits[16 * 320];
-    uint64_t nk = 0, nw = 0, ng = 0, nb = 0, nwb = 0;
+    wr64(store + STORE_BLOCKS, nodes_at);
+    wr64(store + STORE_BLOCKS + 8, 2);
+    wr64(store + STORE_VALIDATORS, nodes_at + 2 * NODE_BYTES);
+    for (int i = 0; i < 2; i++) { /* the nodes' roots, block hashes and parent block hashes */
+        uint8_t *nd = store + nodes_at + NODE_BYTES * (uint64_t)i;
+        memset(nd, 0xa1 + i, 32);
+        memset(nd + NODE_BLOCK_HASH, 0xb1 + i, 32);
+        memset(nd + NODE_PARENT_BLOCK_HASH, 0xc1 + i, 32);
+    }
+    uint8_t *sblock = seen.b + rd64(seen.b + 40); /* a block of seen */
+    memset(sblock, 0xd1, 32);
+    wr64(sblock + 32, PAYLOAD_VALID);
+    wr64(seen.b + 40 + 8, 1);
+    uint8_t want[64 * 32], gone[64 * 32], wbits[16 * 320], wroots[32 * 128];
+    uint64_t nk = 0, nw = 0, ng = 0, nb = 0, nwb = 0, nr = 0, nwr = 0;
     uint8_t *keys = seen.b + rd64(seen.b + SEEN_KEYS), *bits = seen.b + rd64(seen.b + 24);
-    for (uint64_t kind = 1; kind <= 11; kind++) {
-        int epoch = kind == 2 || kind == 6, slot = kind == 1 || kind == 10 || kind == 11, sync = kind == 7 || kind == 8;
+    for (uint64_t kind = 1; kind <= 12; kind++) {
+        int epoch = kind == 2 || kind == 6, slot = kind == 1 || kind == 10 || kind == 11, sync = kind == 7 || kind == 8 || kind == 12;
         uint64_t bound = epoch ? first_epoch : slot ? f + 1 : sync ? sync_first : 6;
         for (uint64_t v = bound - 1; v <= bound + 1; v++, nk++) {
             uint8_t *k = keys + nk * 32;
@@ -9315,19 +9357,54 @@ static void seen_prune_check(const char **why) {
             if (v >= bound) memcpy(wbits + 320 * nwb++, b, 320);
         }
     }
+    /* roots: kinds 4 to 6 kept from s - 1; kinds 1 to 3 kept from f, and below it while a node or seen's block names their root or hash */
+    uint8_t *roots = seen.b + rd64(seen.b + SEEN_ROOTS);
+    for (uint64_t kind = 1; kind <= 6; kind++) {
+        uint64_t bound = kind >= 4 ? sync_first : f;
+        for (uint64_t v = bound - 1; v <= bound + 1; v++) {
+            int tries = v == bound - 1 && kind <= 3 ? 3 : 1;
+            for (int t = 0; t < tries; t++, nr++) {
+                uint8_t *r = roots + nr * 128;
+                memset(r, 0, 128);
+                wr64(r, kind);
+                wr64(r + 8, kind >= 4 ? v : 0);
+                wr64(r + 16, nr);
+                memset(r + 24, (int)(0x10 + nr), 32);
+                memset(r + 56, (int)(0x50 + nr), 32);
+                wr64(r + 88, v);
+                wr64(r + 96, 1000 + nr);
+                memset(r + 104, (int)(0x70 + nr), 20);
+                int kept = v >= bound;
+                if (t == 0 && !kept && kind <= 2) memset(r + 56, 0xb1, 32); /* a hash a node names: the root decides */
+                if (t == 0 && !kept && kind == 3) memset(r + 24, 0xa1, 32); /* a root a node names: the hash decides */
+                if (t == 1 && kind <= 2) memset(r + 24, 0xa2, 32), kept = 1; /* a node's root */
+                if (t == 2 && kind <= 2) memset(r + 24, 0xd1, 32), kept = 1; /* the root of seen's block */
+                if (t == 1 && kind == 3) memset(r + 56, 0xb1, 32), kept = 1; /* a node's block_hash */
+                if (t == 2 && kind == 3) memset(r + 56, 0xc2, 32), kept = 1; /* a node's parent_block_hash */
+                if (kept) memcpy(wroots + 128 * nwr++, r, 128);
+            }
+        }
+    }
+    wr64(seen.b + SEEN_ROOTS + 8, nr);
     wr64(seen.b + SEEN_KEYS + 8, nk);
     wr64(seen.b + 24 + 8, nb);
+    uint8_t sblock_before[40];
+    memcpy(sblock_before, sblock, 40);
     uint64_t room_keys = rd64(seen.b + 24) / 32 - rd64(seen.b + SEEN_KEYS) / 32, room_bits = (rd64(seen.b + 40) - rd64(seen.b + 24)) / 320;
+    uint64_t room_roots = (rd64(seen.b + SEEN_HEADERS) - rd64(seen.b + SEEN_ROOTS)) / 128;
     if (CALL(lantern_seen_prune, seen.b, store) != 0) *why = "seen_prune status";
     else if (!guard_ok(seen.b, seen.size)) *why = "seen_prune wrote past seen";
     else if (rd64(seen.b + SEEN_KEYS + 8) != nw || memcmp(keys, want, (size_t)(32 * nw))) *why = "seen_prune: the keys kept differ";
     else if (rd64(seen.b + 24 + 8) != nwb || memcmp(bits, wbits, (size_t)(320 * nwb))) *why = "seen_prune: the bits kept differ";
-    else if (rd64(seen.b + 40 + 8) != 0 || rd64(seen.b + SEEN_HEADERS + 8) != 0) *why = "seen_prune changed blocks or headers";
+    else if (rd64(seen.b + SEEN_ROOTS + 8) != nwr || memcmp(roots, wroots, (size_t)(128 * nwr))) *why = "seen_prune: the roots kept differ";
+    else if (rd64(seen.b + 40 + 8) != 1 || memcmp(sblock, sblock_before, 40) || rd64(seen.b + SEEN_HEADERS + 8) != 0) *why = "seen_prune changed blocks or headers";
     else {
         for (uint64_t i = 32 * nw; i < 32 * room_keys && !*why; i++)
             if (keys[i]) *why = "seen_prune: a nonzero byte after the keys";
         for (uint64_t i = 320 * nwb; i < 320 * room_bits && !*why; i++)
             if (bits[i]) *why = "seen_prune: a nonzero byte after the bits";
+        for (uint64_t i = 128 * nwr; i < 128 * room_roots && !*why; i++)
+            if (roots[i]) *why = "seen_prune: a nonzero byte after the roots";
         for (uint64_t i = 0; i < nw && !*why; i++) {
             const uint8_t *k = want + 32 * i;
             if (!seen_index_has(seen.b, k))
@@ -9429,7 +9506,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
         tv meta = tv_get(parts, "meta");
         fc_node n;
         memset(&n, 0, sizeof n);
-        seen_buf seen = {NULL, 0, {1, 1, 1, 64}};
+        seen_buf seen = {NULL, 0, {1, 1, 1, 64, 1}};
         seen_make(&seen, &why);
         n.anchor = load_state(tv_bytes(tv_get(parts, "state"), &slen), slen, &n.anchor_size, &why);
         tv blocks = tv_get(meta, "blocks"), b = blocks + 9;

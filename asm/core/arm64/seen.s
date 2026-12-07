@@ -3,7 +3,7 @@
  * Requirements: docs/reference/networking.md.
  */
 
-.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
+.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SeenRoot__mem != 128 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
@@ -55,6 +55,11 @@ LEAF lantern_seen_size
     b.cs    9f
     adds    x6, x6, x5
     b.cs    9f
+    ldr     x4, [x0, #SeenRoom_roots]
+    lsr     x8, x4, #(64 - 7)               /* roots * 128 */
+    cbnz    x8, 9f
+    adds    x6, x6, x4, lsl #7
+    b.cs    9f
     str     x6, [x1]
     RETURN_OK
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
@@ -91,6 +96,9 @@ FUNCTION lantern_seen_init
     ldr     x10, [x0, #SeenRoom_blocks]
     mov     x11, #SeenBlock__mem
     madd    x9, x10, x11, x9
+    stp     x9, xzr, [x1, #Seen_roots]
+    ldr     x10, [x0, #SeenRoom_roots]
+    add     x9, x9, x10, lsl #7
     stp     x9, xzr, [x1, #Seen_headers]
     str     xzr, [x1, #Seen_header_bytes]
     ldr     x9, [x1]                        /* every byte of the parts zero */
@@ -126,6 +134,10 @@ FUNCTION lantern_seen_copy
     ldr     x10, [x19, #Seen_header_bytes]
     cmp     x9, x10
     b.lo    9f
+    ldr     x9, [x20, #SeenRoom_roots]
+    ldr     x10, [x19, #(Seen_roots + 8)]
+    cmp     x9, x10
+    b.lo    9f
     mov     x0, x20
     mov     x1, x21
     bl      lantern_seen_init
@@ -133,6 +145,7 @@ FUNCTION lantern_seen_copy
     SEEN_PART_COPY Seen_keys, SeenKey__mem
     SEEN_PART_COPY Seen_bits, SeenBits__mem
     SEEN_PART_COPY Seen_blocks, SeenBlock__mem
+    SEEN_PART_COPY Seen_roots, SeenRoot__mem
     SEEN_PART_COPY Seen_headers, 0
     LDQ     x1, x19, Seen_headers           /* the headers: their bytes in use */
     add     x1, x19, x1
@@ -158,7 +171,7 @@ FUNCTION lantern_seen_add_block
     cbnz    x0, 2f
     ldp     x0, x1, [sp, #16]
     PART    x9, x10, x0, Seen_blocks        /* room for one more */
-    ldr     x11, [x0, #Seen_headers]
+    ldr     x11, [x0, #Seen_roots]
     ldr     x12, [x0, #Seen_blocks]
     sub     x11, x11, x12
     mov     x12, #SeenBlock__mem
@@ -205,12 +218,13 @@ LOCAL_FUNCTION lantern_seen_floors
 END_FUNCTION lantern_seen_floors
 
 /*
- * (seen, store): networking.md. x19 seen, x22 the first epoch kept, x23 the first sync slot kept, x24 the
- * finalized slot; x4 the entry read, x6 the entry written, x5 the entries left.
+ * (seen, store): networking.md. x19 seen, x20 store, x22 the first epoch kept, x23 the first sync slot kept,
+ * x24 the finalized slot; x4 the entry read, x6 the entry written, x5 the entries left; for roots x25, x27, x26.
  */
 FUNCTION lantern_seen_prune
     ENTER 0
     mov     x19, x0
+    mov     x20, x1
     bl      lantern_seen_floors
     mov     x22, x8
     mov     x23, x9
@@ -231,9 +245,11 @@ FUNCTION lantern_seen_prune
     b.eq    12f
     cmp     x11, #SEEN_SYNC_CONTRIBUTION
     b.eq    13f
+    cmp     x11, #SEEN_PAYLOAD_ATTESTATION
+    b.eq    13f
     cmp     x11, #SEEN_SYNC_MESSAGE
     b.ne    15f
-13: cmp     x12, x23                        /* a sync slot: kept from s - 1 */
+13: cmp     x12, x23                        /* a sync or payload attestation slot: kept from s - 1 */
     b.lo    16f
     b       15f
 11: cmp     x12, x22                        /* an epoch: kept from the first epoch kept */
@@ -303,9 +319,103 @@ FUNCTION lantern_seen_prune
     mul     x1, x1, x13
     mov     x0, x6
     bl      lantern_zero
+    PART    x25, x26, x19, Seen_roots       /* the roots that stay, moved down; zero after them */
+    mov     x27, x25
+3:  cbz     x26, 39f
+    ldr     x11, [x25, #SeenRoot_kind]
+    ldr     x12, [x25, #SeenRoot_keep]
+    cmp     x11, #SEEN_ROOT_PAYLOAD
+    b.ls    31f
+    cmp     x12, x23                        /* a bid count, best bid or preferences: kept from s - 1 */
+    b.lo    36f
+    b       35f
+31: cmp     x12, x24                        /* a column, envelope or payload: kept from f, */
+    b.hs    35f
+    mov     x0, x20                         /* and below while the store knows its root or hash */
+    mov     x1, x19
+    mov     x2, x25
+    bl      lantern_seen_known
+    cbz     x0, 36f
+35: cmp     x25, x27
+    b.eq    37f
+    mov     x7, #0
+34: add     x13, x25, x7
+    ldp     x11, x12, [x13]
+    add     x14, x27, x7
+    stp     x11, x12, [x14]
+    add     x7, x7, #16
+    cmp     x7, #SeenRoot__mem
+    b.lo    34b
+37: add     x27, x27, #SeenRoot__mem
+36: add     x25, x25, #SeenRoot__mem
+    sub     x26, x26, #1
+    b       3b
+39: ldr     x11, [x19, #Seen_roots]
+    add     x11, x19, x11
+    sub     x12, x27, x11
+    lsr     x12, x12, #7
+    ldr     x14, [x19, #(Seen_roots + 8)]
+    str     x12, [x19, #(Seen_roots + 8)]
+    sub     x1, x14, x12
+    lsl     x1, x1, #7
+    mov     x0, x27
+    bl      lantern_zero
     mov     x0, #LANTERN_OK
     LEAVE 0
 END_FUNCTION lantern_seen_prune
+
+/*
+ * x0 = nonzero when store x0 or seen x1 knows the SeenRoot at x2: for a column or an envelope, its root is
+ * the root of a node or of a block of seen; for a payload, its hash is the block_hash or parent_block_hash
+ * of a node. Uses x3-x12.
+ */
+LOCAL_FUNCTION lantern_seen_known
+    UNWIND_END_PROLOGUE
+    PART    x3, x4, x0, Store_blocks
+    ldr     x5, [x2, #SeenRoot_kind]
+    cmp     x5, #SEEN_ROOT_PAYLOAD
+    b.eq    5f
+    ldp     x5, x6, [x2, #SeenRoot_root]
+    ldp     x7, x8, [x2, #(SeenRoot_root + 16)]
+1:  cbz     x4, 3f                          /* the nodes' roots */
+    ldp     x9, x10, [x3, #BlockNode_root]
+    cmp     x9, x5
+    ccmp    x10, x6, #0, eq
+    b.ne    2f
+    ldp     x9, x10, [x3, #(BlockNode_root + 16)]
+    cmp     x9, x7
+    ccmp    x10, x8, #0, eq
+    b.eq    9f
+2:  add     x3, x3, #BlockNode__mem
+    sub     x4, x4, #1
+    b       1b
+3:  mov     x0, x1                          /* the roots of seen's blocks */
+    add     x1, x2, #SeenRoot_root
+    b       lantern_seen_find_block
+5:  ldp     x5, x6, [x2, #SeenRoot_hash]
+    ldp     x7, x8, [x2, #(SeenRoot_hash + 16)]
+6:  cbz     x4, 8f                          /* the nodes' block hashes and parent block hashes */
+    mov     x11, #BlockNode_block_hash
+7:  add     x12, x3, x11
+    ldp     x9, x10, [x12]
+    cmp     x9, x5
+    ccmp    x10, x6, #0, eq
+    b.ne    71f
+    ldp     x9, x10, [x12, #16]
+    cmp     x9, x7
+    ccmp    x10, x8, #0, eq
+    b.eq    9f
+71: cmp     x11, #BlockNode_parent_block_hash
+    mov     x11, #BlockNode_parent_block_hash
+    b.ne    7b
+    add     x3, x3, #BlockNode__mem
+    sub     x4, x4, #1
+    b       6b
+8:  mov     x0, #0
+    ret
+9:  mov     x0, #1
+    ret
+END_FUNCTION lantern_seen_known
 
 /* Part ref of seen x19 takes the count at x20 + at; zero the bytes of the entries past it, of size bytes each. */
 .macro SEEN_RESTORE ref, at, size
@@ -338,6 +448,7 @@ FUNCTION lantern_seen_restore
 1:
     SEEN_RESTORE Seen_bits, 8, SeenBits__mem
     SEEN_RESTORE Seen_blocks, 16, SeenBlock__mem
+    SEEN_RESTORE Seen_roots, 40, SeenRoot__mem
     ldr     x9, [x20, #24]                  /* the headers: their count, and zero after their bytes */
     str     x9, [x19, #(Seen_headers + 8)]
     ldr     x9, [x20, #32]

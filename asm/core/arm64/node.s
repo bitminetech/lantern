@@ -12407,6 +12407,7 @@ FUNCTION lantern_node_run
     add     x9, x9, #1
     stp     x9, xzr, [sp, #(L + 16)]
     stp     xzr, xzr, [sp, #(L + 32)]
+    str     xzr, [sp, #(L + 48)]
     add     x0, sp, #(L + 16)
     add     x1, sp, #L
     bl      lantern_seen_size

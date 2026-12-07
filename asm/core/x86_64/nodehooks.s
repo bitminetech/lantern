@@ -6988,14 +6988,14 @@ SPEC_END node_publish_decode
 /*
  * (seen, store, gossip, head, proposer, justified, settings, config, block, sidecars, level,
  * scratch): node.md, lantern_node_publish_check. rbx its inputs, in a table of its own: a
- * NodeGossip at L+112,
+ * NodeGossip at L+128,
  * rbp block, r12 sidecars, r13 level, r14 scratch, r15 a sidecar. Locals: L a Result, L+8 a root
  * (32), L+40 the sidecars' end, L+48 execution_valid 1, L+56 the scratch size, L+64 the counts
- * of seen's parts (40).
+ * of seen's parts (48).
  */
 SPEC_FUNCTION node_publish_check
-    ENTER 192
-    lea     (L + 112)(%rsp), %rbx           # its inputs, in a table of its own
+    ENTER 208
+    lea     (L + 128)(%rsp), %rbx           # its inputs, in a table of its own
     mov     %rdi, NodeGossip_seen(%rbx)
     mov     %rsi, NodeGossip_store(%rbx)
     mov     (%rdx), %rax                    # the values: time_ms, topic, subnet
@@ -7007,14 +7007,14 @@ SPEC_FUNCTION node_publish_check
     mov     %rcx, NodeGossip_head(%rbx)
     mov     %r8, NodeGossip_proposer(%rbx)
     mov     %r9, NodeGossip_justified(%rbx)
-    mov     (192 + 96)(%rsp), %rax          # the seventh and eighth arguments: settings, config
+    mov     (208 + 96)(%rsp), %rax          # the seventh and eighth arguments: settings, config
     mov     %rax, NodeGossip_settings(%rbx)
-    mov     (192 + 96 + 8)(%rsp), %rax
+    mov     (208 + 96 + 8)(%rsp), %rax
     mov     %rax, NodeGossip_config(%rbx)
-    mov     (192 + 96 + 16)(%rsp), %rbp     # block, sidecars, level, scratch
-    mov     (192 + 96 + 24)(%rsp), %r12
-    mov     (192 + 96 + 32)(%rsp), %r13
-    mov     (192 + 96 + 40)(%rsp), %r14
+    mov     (208 + 96 + 16)(%rsp), %rbp     # block, sidecars, level, scratch
+    mov     (208 + 96 + 24)(%rsp), %r12
+    mov     (208 + 96 + 32)(%rsp), %r13
+    mov     (208 + 96 + 40)(%rsp), %r14
     mov     (%r14), %rax
     mov     %rax, (L + 56)(%rsp)
     mov     NodeGossip_seen(%rbx), %rcx     # the counts of seen's parts, for a check that fails
@@ -7028,6 +7028,8 @@ SPEC_FUNCTION node_publish_check
     mov     %rax, (L + 88)(%rsp)
     mov     Seen_header_bytes(%rcx), %rax
     mov     %rax, (L + 96)(%rsp)
+    mov     (Seen_roots + 8)(%rcx), %rax
+    mov     %rax, (L + 104)(%rsp)
 .if FORK >= FORK_BELLATRIX
     bt      $8, %r13                        # a blinded block
     jc      60f
@@ -7120,7 +7122,7 @@ SPEC_FUNCTION node_publish_check
 7:  mov     (L + 56)(%rsp), %rcx
     mov     %rcx, (%r14)
     xor     %eax, %eax
-    LEAVE 192
+    LEAVE 208
 6:  mov     (L + 56)(%rsp), %rcx
     mov     %rcx, (%r14)
     mov     $LANTERN_BUFFER_TOO_SMALL, %eax
@@ -7133,7 +7135,7 @@ SPEC_FUNCTION node_publish_check
     lea     (L + 64)(%rsp), %rsi
     CALL_GLOBAL lantern_seen_restore
     mov     %r15, %rax
-    LEAVE 192
+    LEAVE 208
 .if FORK >= FORK_BELLATRIX
 60: and     $255, %r13                      # blinded: the checks of beacon_block on it, then its transition; seen as it was
     movq    $GOSSIP_BLINDED_BLOCK, NodeGossip_topic(%rbx)

@@ -12643,6 +12643,7 @@ FUNCTION lantern_node_run
     movq    $0, (L + 24)(%rsp)
     movq    $0, (L + 32)(%rsp)
     movq    $0, (L + 40)(%rsp)
+    movq    $0, (L + 48)(%rsp)
     lea     (L + 16)(%rsp), %rdi
     lea     L(%rsp), %rsi
     call    lantern_seen_size

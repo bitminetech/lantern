@@ -3,7 +3,7 @@
  * Requirements: docs/reference/networking.md.
  */
 
-.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
+.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SeenRoot__mem != 128 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
@@ -54,6 +54,13 @@ LEAF lantern_seen_size
     jc      9f
     add     %rax, %r8
     jc      9f
+    mov     SeenRoom_roots(%rdi), %rax      # roots * 128
+    mov     %rax, %rcx
+    shr     $(64 - 7), %rcx
+    jnz     9f
+    shl     $7, %rax
+    add     %rax, %r8
+    jc      9f
     add     SeenRoom_header_bytes(%rdi), %r8
     jc      9f
     mov     %r8, (%r9)
@@ -97,6 +104,11 @@ FUNCTION lantern_seen_init
     movq    $0, (Seen_blocks + 8)(%rsi)
     imul    $SeenBlock__mem, SeenRoom_blocks(%rdi), %rcx
     add     %rcx, %rax
+    mov     %rax, Seen_roots(%rsi)
+    movq    $0, (Seen_roots + 8)(%rsi)
+    mov     SeenRoom_roots(%rdi), %rcx
+    shl     $7, %rcx
+    add     %rcx, %rax
     mov     %rax, Seen_headers(%rsi)
     movq    $0, (Seen_headers + 8)(%rsi)
     movq    $0, Seen_header_bytes(%rsi)
@@ -129,6 +141,9 @@ FUNCTION lantern_seen_copy
     mov     SeenRoom_header_bytes(%rbp), %rax
     cmp     Seen_header_bytes(%rbx), %rax
     jb      9f
+    mov     SeenRoom_roots(%rbp), %rax
+    cmp     (Seen_roots + 8)(%rbx), %rax
+    jb      9f
     mov     %rbp, %rdi
     mov     %r12, %rsi
     call    lantern_seen_init
@@ -137,6 +152,7 @@ FUNCTION lantern_seen_copy
     SEEN_PART_COPY Seen_keys, SeenKey__mem
     SEEN_PART_COPY Seen_bits, SeenBits__mem
     SEEN_PART_COPY Seen_blocks, SeenBlock__mem
+    SEEN_PART_COPY Seen_roots, SeenRoot__mem
     SEEN_PART_COPY Seen_headers, 0
     mov     Seen_headers(%rbx), %rsi        # the headers: their bytes in use
     add     %rbx, %rsi
@@ -165,7 +181,7 @@ FUNCTION lantern_seen_add_block
     jnz     2f
     mov     0(%rsp), %rdi
     mov     8(%rsp), %rsi
-    mov     Seen_headers(%rdi), %rax        # room for one more
+    mov     Seen_roots(%rdi), %rax          # room for one more
     sub     Seen_blocks(%rdi), %rax
     xor     %edx, %edx
     mov     $SeenBlock__mem, %ecx
@@ -225,12 +241,14 @@ LOCAL_FUNCTION lantern_seen_floors
 END_FUNCTION lantern_seen_floors
 
 /*
- * (seen, store): networking.md. rbx seen, r13 the first epoch kept, r14 the first sync slot kept, r15 the
- * finalized slot; rsi the entry read, rdx the entry written, rcx the entries left.
+ * (seen, store): networking.md. rbx seen, rbp store, r13 the first epoch kept, r14 the first sync slot kept,
+ * r15 the finalized slot; rsi the entry read, rdx the entry written, rcx the entries left; for roots r12 the
+ * entry read, r13 the entries left, S7 the entry written.
  */
 FUNCTION lantern_seen_prune
     ENTER 0
     mov     %rdi, %rbx
+    mov     %rsi, %rbp
     call    lantern_seen_floors
     mov     %r8, %r13
     mov     %r9, %r14
@@ -253,9 +271,11 @@ FUNCTION lantern_seen_prune
     je      12f
     cmp     $SEEN_SYNC_CONTRIBUTION, %rax
     je      13f
+    cmp     $SEEN_PAYLOAD_ATTESTATION, %rax
+    je      13f
     cmp     $SEEN_SYNC_MESSAGE, %rax
     jne     15f
-13: cmp     %r14, %r10                      # a sync slot: kept from s - 1
+13: cmp     %r14, %r10                      # a sync or payload attestation slot: kept from s - 1
     jb      16f
     jmp     15f
 11: cmp     %r13, %r10                      # an epoch: kept from the first epoch kept
@@ -324,9 +344,91 @@ FUNCTION lantern_seen_prune
     sub     %rax, %rsi
     imul    $SeenBits__mem, %rsi
     call    lantern_zero
+    PART    %r12, %r13, %rbx, Seen_roots    # the roots that stay, moved down; zero after them
+    mov     %r12, S7(%rsp)
+3:  test    %r13, %r13
+    jz      39f
+    mov     SeenRoot_keep(%r12), %rax
+    cmpq    $SEEN_ROOT_PAYLOAD, SeenRoot_kind(%r12)
+    jbe     31f
+    cmp     %r14, %rax                      # a bid count, best bid or preferences: kept from s - 1
+    jb      36f
+    jmp     35f
+31: cmp     %r15, %rax                      # a column, envelope or payload: kept from f,
+    jae     35f
+    mov     %rbp, %rdi                      # and below while the store knows its root or hash
+    mov     %rbx, %rsi
+    mov     %r12, %rdx
+    call    lantern_seen_known
+    test    %rax, %rax
+    jz      36f
+35: mov     S7(%rsp), %rdx
+    cmp     %r12, %rdx
+    je      37f
+    xor     %ecx, %ecx
+34: movdqu  (%r12,%rcx), %xmm0
+    movdqu  %xmm0, (%rdx,%rcx)
+    add     $16, %rcx
+    cmp     $SeenRoot__mem, %rcx
+    jb      34b
+37: addq    $SeenRoot__mem, S7(%rsp)
+36: add     $SeenRoot__mem, %r12
+    dec     %r13
+    jmp     3b
+39: mov     Seen_roots(%rbx), %rax
+    add     %rbx, %rax
+    mov     S7(%rsp), %rdi
+    mov     %rdi, %rdx
+    sub     %rax, %rdx
+    shr     $7, %rdx
+    mov     (Seen_roots + 8)(%rbx), %rsi
+    mov     %rdx, (Seen_roots + 8)(%rbx)
+    sub     %rdx, %rsi
+    shl     $7, %rsi
+    call    lantern_zero
     xor     %eax, %eax
     LEAVE 0
 END_FUNCTION lantern_seen_prune
+
+/*
+ * rax = nonzero when store rdi or seen rsi knows the SeenRoot at rdx: for a column or an envelope, its root is
+ * the root of a node or of a block of seen; for a payload, its hash is the block_hash or parent_block_hash
+ * of a node. Uses rcx, rsi, rdi, r8, r9, r11, xmm0-xmm2.
+ */
+LOCAL_FUNCTION lantern_seen_known
+    UNWIND_END_PROLOGUE
+    PART    %r8, %rcx, %rdi, Store_blocks
+    cmpq    $SEEN_ROOT_PAYLOAD, SeenRoot_kind(%rdx)
+    je      5f
+    lea     SeenRoot_root(%rdx), %r9
+1:  test    %rcx, %rcx                      # the nodes' roots
+    jz      3f
+    lea     BlockNode_root(%r8), %rax
+    NE32    %rax, %r9, 2f
+    jmp     9f
+2:  add     $BlockNode__mem, %r8
+    dec     %rcx
+    jmp     1b
+3:  mov     %rsi, %rdi                      # the roots of seen's blocks
+    mov     %r9, %rsi
+    jmp     lantern_seen_find_block
+5:  lea     SeenRoot_hash(%rdx), %r9
+6:  test    %rcx, %rcx                      # the nodes' block hashes and parent block hashes
+    jz      8f
+    lea     BlockNode_block_hash(%r8), %rax
+    NE32    %rax, %r9, 7f
+    jmp     9f
+7:  lea     BlockNode_parent_block_hash(%r8), %rax
+    NE32    %rax, %r9, 71f
+    jmp     9f
+71: add     $BlockNode__mem, %r8
+    dec     %rcx
+    jmp     6b
+8:  xor     %eax, %eax
+    ret
+9:  mov     $1, %eax
+    ret
+END_FUNCTION lantern_seen_known
 
 /* Part ref of seen rbx takes the count at rbp + at; zero the bytes of the entries past it, of size bytes each. */
 .macro SEEN_RESTORE ref, at, size
@@ -357,6 +459,7 @@ FUNCTION lantern_seen_restore
 1:
     SEEN_RESTORE Seen_bits, 8, SeenBits__mem
     SEEN_RESTORE Seen_blocks, 16, SeenBlock__mem
+    SEEN_RESTORE Seen_roots, 40, SeenRoot__mem
     mov     24(%rbp), %rax                  # the headers: their count, and zero after their bytes
     mov     %rax, (Seen_headers + 8)(%rbx)
     mov     32(%rbp), %rax

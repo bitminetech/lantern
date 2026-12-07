@@ -1107,7 +1107,7 @@ LOCAL_FUNCTION lantern_app_start
 14:
     ADDQ    a0, s1, APP_SEEN_ROOM           # the Seen
     ADDRESS a1, app_seen_room
-    li      a2, 32
+    li      a2, SeenRoom__mem
     call    lantern_copy
     ADDQ    a0, s1, APP_SEEN_ROOM
     addi    a1, sp, L
@@ -1486,7 +1486,7 @@ LOCAL_FUNCTION lantern_app_grow
     bne     s2, t2, 2f
     li      t0, APP_SEEN
     li      t1, APP_SEEN_ROOM
-    li      s5, 4
+    li      s5, (SeenRoom__mem / 8)
 2:  add     s3, s1, t0
     add     s4, s1, t1
     li      t0, -1                          # one field: its offset, below the fields and a multiple of 8

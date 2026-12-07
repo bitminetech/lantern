@@ -2020,8 +2020,8 @@ SPEC_FUNCTION get_forkchoice_store
     addi    t0, s10, (BlockNode_unrealized_justified_checkpoint + Checkpoint_root)
     addi    t1, sp, (L + 32)
     COPY32  t0, t1
-    addi    a0, s10, BlockNode_timeliness_set   # payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE
-    li      a1, (PTC_SIZE / 2)
+    addi    a0, s10, BlockNode_gas_limit    # gas_limit 0, payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE
+    li      a1, (8 + PTC_SIZE / 2)
     call    lantern_zero
 .if FORK >= FORK_GLOAS
     li      t0, ((1 << ATTESTATION_TIMELINESS_INDEX) | (1 << PTC_TIMELINESS_INDEX))   # block_timeliness: [True, True]
@@ -2035,6 +2035,8 @@ SPEC_FUNCTION get_forkchoice_store
     ADDQ    t1, t0, ExecutionPayloadBid_parent_block_hash
     addi    t2, s10, BlockNode_parent_block_hash
     COPY32  t2, t1
+    LDQ     t1, t0, ExecutionPayloadBid_gas_limit
+    sd      t1, BlockNode_gas_limit(s10)
     sd      zero, BlockNode_payload_verified(s10)   # payloads = {}
 .else
     sd      zero, BlockNode_timely(s10)
@@ -3048,8 +3050,8 @@ SPEC_FUNCTION on_block
     COPY40  t0, t1
     ld      t0, (L + 280)(sp)               # block_timeliness[block_root]
     sd      t0, BlockNode_timely(s10)
-    addi    a0, s10, BlockNode_timeliness_set   # payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE
-    li      a1, (PTC_SIZE / 2)
+    addi    a0, s10, BlockNode_gas_limit    # gas_limit 0, payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE
+    li      a1, (8 + PTC_SIZE / 2)
     call    lantern_zero
 .if FORK >= FORK_GLOAS
     PART    t0, t1, s7, BeaconBlock_body    # the hashes of its bid: of the payload it commits to, and its parent's
@@ -3061,6 +3063,8 @@ SPEC_FUNCTION on_block
     ADDQ    t1, t0, ExecutionPayloadBid_parent_block_hash
     addi    t2, s10, BlockNode_parent_block_hash
     COPY32  t2, t1
+    LDQ     t1, t0, ExecutionPayloadBid_gas_limit
+    sd      t1, BlockNode_gas_limit(s10)
     ld      t0, (L + 304)(sp)               # get_parent_payload_status
     sd      t0, BlockNode_parent_payload(s10)
     mv      t1, s9                          # the node whose payload its payload builds on

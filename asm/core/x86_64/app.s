@@ -1117,7 +1117,7 @@ LOCAL_FUNCTION lantern_app_start
 14:
     lea     APP_SEEN_ROOM(%rbx), %rdi       # the Seen
     ADDRESS %rsi, app_seen_room
-    mov     $32, %edx
+    mov     $SeenRoom__mem, %edx
     call    lantern_copy
     lea     APP_SEEN_ROOM(%rbx), %rdi
     lea     L(%rsp), %rsi
@@ -1500,7 +1500,7 @@ LOCAL_FUNCTION lantern_app_grow
     jne     2f
     mov     $APP_SEEN, %eax
     mov     $APP_SEEN_ROOM, %ecx
-    mov     $4, %r14d
+    mov     $(SeenRoom__mem / 8), %r14d
 2:  lea     (%rbx,%rax), %r12
     lea     (%rbx,%rcx), %r13
     cmp     $-1, %rsi                       # one field: its offset, below the fields and a multiple of 8

@@ -2519,7 +2519,7 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 - A check that does not hold gives seen back the bytes it had (lantern_seen_restore): the checks of a block to publish add nothing to seen unless all hold.
 - Level 3 adds no check: the beacon_block topic's checks already ignore a second block of a proposer and slot.
 - A blinded block: lantern_validate_blinded_block_gossip in place of the beacon_block topic's checks; from level 2 the blinded transition of beacon-api.md (the block with the stand-in payload, in scratch, decoded, then process_block; the state's `latest_block_header.body_root` and `latest_execution_payload_header.transactions_root` then the roots of the blinded block's body and header). The checks leave `seen` as it was in every case, so the full block passes the beacon_block topic's checks when the builder's broadcast brings it.
-- A status or result but `LANTERN_OK` leaves `seen` as it was: the counts of its parts (`keys`, `bits`, `blocks`, `headers`, `header_bytes`) go back to those before the call, so the entries the checks added go. The checks of these topics only add entries.
+- A status or result but `LANTERN_OK` leaves `seen` as it was: the counts of its parts (`keys`, `bits`, `blocks`, `headers`, `header_bytes`, `roots`) go back to those before the call, so the entries the checks added go. The checks of these topics only add entries.
 
 ### Function never
 
@@ -2527,7 +2527,7 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 304 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
 
 ### ABI
 

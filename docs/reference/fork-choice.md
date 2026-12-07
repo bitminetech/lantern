@@ -2480,17 +2480,19 @@ The fields of a block that fork choice reads.
 | 256 | `parent_payload` | u64 | get_parent_payload_status of the block: `PAYLOAD_STATUS_EMPTY` or `PAYLOAD_STATUS_FULL`; `FULL` before gloas and for the anchor |
 | 264 | `payload_parent` | u64 | The node whose payload the block's payload builds on, or `NODE_NONE` |
 | 272 | `payload_verified` | u64 | 1: is_payload_verified; 1 before gloas, 0 for a gloas anchor |
-| 280 | `timeliness_set` | PTC_SIZE bits | `payload_timeliness_vote[root]`: bit k set when position k holds a vote |
-| 280 + PTC_SIZE / 8 | `timeliness_value` | PTC_SIZE bits | Bit k: the vote of position k, when it has one |
-| 280 + PTC_SIZE / 4 | `availability_set` | PTC_SIZE bits | `payload_data_availability_vote[root]`, as `timeliness_set` |
-| 280 + 3 * PTC_SIZE / 8 | `availability_value` | PTC_SIZE bits | As `timeliness_value` |
+| 280 | `gas_limit` | u64 | Gloas: the bid's `gas_limit`, also for the anchor; 0 before gloas |
+| 288 | `timeliness_set` | PTC_SIZE bits | `payload_timeliness_vote[root]`: bit k set when position k holds a vote |
+| 288 + PTC_SIZE / 8 | `timeliness_value` | PTC_SIZE bits | Bit k: the vote of position k, when it has one |
+| 288 + PTC_SIZE / 4 | `availability_set` | PTC_SIZE bits | `payload_data_availability_vote[root]`, as `timeliness_set` |
+| 288 + 3 * PTC_SIZE / 8 | `availability_value` | PTC_SIZE bits | As `timeliness_value` |
 
 ### Rules
 
-- `BlockNode__mem` (280 + PTC_SIZE / 2) bytes: 536 for mainnet, 288 for minimal. Every fork's object has the same layout of its preset.
+- `BlockNode__mem` (288 + PTC_SIZE / 2) bytes: 544 for mainnet, 296 for minimal. Every fork's object has the same layout of its preset.
 - A bit vector holds bit k in bit k % 8 of byte k / 8.
 - `timely` holds `block_timeliness[root]`: bit `ATTESTATION_TIMELINESS_INDEX`, and in gloas bit `PTC_TIMELINESS_INDEX` too; 0 for the anchor before gloas, both bits for a gloas anchor.
 - Gloas: `block_hash` is the bid's `block_hash`, also for the anchor; `payload_status` is the execution engine's answer for the block's own payload, `NOT_VALIDATED` until an envelope gives one.
+- `gas_limit`: verify_execution_payload_envelope asserts that the payload's `gas_limit` is the bid's, so it is `store.payloads[root].payload.gas_limit` once is_payload_verified holds (get_max_payload_gas_limit, networking.md).
 - `payload_parent`: before gloas, `parent`. Gloas: `parent` when `parent_payload` is `FULL`, else the parent's `payload_parent`. `NODE_NONE` for the anchor.
 - Optimistic sync: `payload_status` keeps the execution engine's answer for the payload as a `PayloadValidationStatus` (`PAYLOAD_STATUS_*` of bellatrix p2p-interface.md).
 - Before gloas, an `INVALIDATED` node is removed from fork choice ("Consensus engines MUST support removing blocks from fork choice that transition from `NOT_VALIDATED` to `INVALIDATED`"): it and its subtree are not in the tree of get_filtered_node_tree, so get_head never walks to them, and get_weight counts neither the latest messages for them nor a proposer boost of them.
