@@ -42,11 +42,14 @@ Fork choice and data availability.
 - [`lantern_committee_fraction`](#function-lantern_committee_fraction): calculate_committee_fraction of the justified state, from the store's total balance.
 - [`lantern_filter_tree`](#function-lantern_filter_tree): get_filtered_node_tree as one flag per node.
 - [`lantern_find_node`](#function-lantern_find_node): the node of a block root in the store.
+- [`lantern_is_proposer_equivocation`](#function-lantern_is_proposer_equivocation): is_proposer_equivocation of the fork choice.
+- [`lantern_is_valid_dependent_root`](#function-lantern_is_valid_dependent_root): is_valid_dependent_root of the gloas fork choice.
 - [`lantern_head`](#function-lantern_head): get_head of the store, with the weights of lantern_weights.
 - [`lantern_notify_ptc_messages`](#function-lantern_notify_ptc_messages): notify_ptc_messages of a block body: the checks of its on_payload_attestation_message calls, or their votes.
 - [`lantern_on_tick_per_slot`](#function-lantern_on_tick_per_slot): on_tick_per_slot of the spec.
 - [`lantern_payload_vote`](#function-lantern_payload_vote): payload_timeliness or payload_data_availability of a block node: more than half of the PTC voted the value.
 - [`lantern_ptc_vote`](#function-lantern_ptc_vote): the positions of a validator in a PTC; when asked, each takes the validator's vote.
+- [`lantern_should_build_on_full`](#function-lantern_should_build_on_full): should_build_on_full of the gloas fork choice.
 - [`lantern_should_extend_payload`](#function-lantern_should_extend_payload): should_extend_payload of a node, for get_payload_status_tiebreaker.
 - [`lantern_u256_lo`](#function-lantern_u256_lo): whether one Uint256 is below another.
 - [`lantern_update_checkpoints`](#function-lantern_update_checkpoints): update_checkpoints of the spec.
@@ -1355,7 +1358,8 @@ lantern_is_data_available(beacon_block_root, sidecars, settings, config, scratch
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own, deneb and electra: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own, fulu: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 - Scratch: deneb and electra, `CRYPTO_KZG_SCRATCH` + n * `CRYPTO_KZG_SCRATCH_PER_ENTRY` of asm-crypto, with n the blobs; fulu, `DA_SCRATCH_FIXED` + n * `DA_SCRATCH_PER_BLOB`, with n the most commitments of one sidecar.
 
 ### ABI
@@ -1367,12 +1371,13 @@ lantern_is_data_available(beacon_block_root, sidecars, settings, config, scratch
 
 ## Function `lantern_verify_data_column_sidecar`
 
-The index, the commitment count against the blob limit of the epoch, and the column and proof counts.
+The index, the commitment count against the blob limit of the epoch, and the column and proof counts (fulu); the index and the column count against the bid's commitments and the proofs (gloas).
 
 ### Signature
 
 ```
-lantern_verify_data_column_sidecar(sidecar, config, out) -> status
+lantern_verify_data_column_sidecar(sidecar, config, out) -> status   (fulu)
+lantern_verify_data_column_sidecar(sidecar, bid, out) -> status      (gloas)
 ```
 
 ### Arguments
@@ -1380,7 +1385,8 @@ lantern_verify_data_column_sidecar(sidecar, config, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `sidecar` | input | `DataColumnSidecar` |
-| `config` | input | [`Config`](helpers.md#type-config) |
+| `config` | input | [`Config`](helpers.md#type-config); fulu only |
+| `bid` | input | `ExecutionPayloadBid`: its `blob_kzg_commitments` are the spec's `kzg_commitments`; gloas only |
 | `out` | output | u64: 1 or 0 |
 
 ### Returns
@@ -1389,7 +1395,7 @@ lantern_verify_data_column_sidecar(sidecar, config, out) -> status
 
 ### Caller must
 
-- `config` is the store's copy, made by lantern_get_forkchoice_store.
+- `config` is the store's copy, made by lantern_get_forkchoice_store (fulu).
 
 ### Function never
 
@@ -1398,23 +1404,25 @@ lantern_verify_data_column_sidecar(sidecar, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own, fulu: 64 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own, gloas: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_verify_data_column_sidecar` in the object of fulu, with `_` before it on macOS; `lantern_verify_data_column_sidecar` inside the object.
+- Symbol: `lantern_<fork>_verify_data_column_sidecar` in the object of fulu and gloas, with `_` before it on macOS; `lantern_verify_data_column_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `sidecar`, `config`, `out`.
+- Argument order: `sidecar`, `config`, `out` in fulu; `sidecar`, `bid`, `out` in gloas.
 
 ## Function `lantern_verify_data_column_sidecar_kzg_proofs`
 
-verify_cell_kzg_proof_batch of the commitments, the column index for each cell, the cells and the proofs.
+verify_cell_kzg_proof_batch of the commitments (the sidecar's in fulu, the bid's in gloas), the column index for each cell, the cells and the proofs.
 
 ### Signature
 
 ```
-lantern_verify_data_column_sidecar_kzg_proofs(sidecar, settings, scratch, out) -> status
+lantern_verify_data_column_sidecar_kzg_proofs(sidecar, settings, scratch, out) -> status        (fulu)
+lantern_verify_data_column_sidecar_kzg_proofs(sidecar, bid, settings, scratch, out) -> status   (gloas)
 ```
 
 ### Arguments
@@ -1422,6 +1430,7 @@ lantern_verify_data_column_sidecar_kzg_proofs(sidecar, settings, scratch, out) -
 | Name | Role | Type |
 |---|---|---|
 | `sidecar` | input | `DataColumnSidecar` |
+| `bid` | input | `ExecutionPayloadBid`: its `blob_kzg_commitments` are the spec's `kzg_commitments`; gloas only |
 | `settings` | input | asm-crypto `KzgSettings` of the trusted setup |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `out` | output | u64: 1 or 0 |
@@ -1448,14 +1457,14 @@ lantern_verify_data_column_sidecar_kzg_proofs(sidecar, settings, scratch, out) -
 ### Limits
 
 - Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
-- Scratch: `DA_SCRATCH_FIXED` + n * `DA_SCRATCH_PER_BLOB`, with n the commitments of the sidecar.
+- Scratch: `DA_SCRATCH_FIXED` + n * `DA_SCRATCH_PER_BLOB`, with n the commitments of the sidecar (fulu) or the bid (gloas).
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_verify_data_column_sidecar_kzg_proofs` in the object of fulu, with `_` before it on macOS; `lantern_verify_data_column_sidecar_kzg_proofs` inside the object.
+- Symbol: `lantern_<fork>_verify_data_column_sidecar_kzg_proofs` in the object of fulu and gloas, with `_` before it on macOS; `lantern_verify_data_column_sidecar_kzg_proofs` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `sidecar`, `settings`, `scratch`, `out`.
+- Argument order: `sidecar`, `settings`, `scratch`, `out` in fulu; `sidecar`, `bid`, `settings`, `scratch`, `out` in gloas.
 
 ## Function `lantern_ancestor`
 
@@ -1828,6 +1837,88 @@ lantern_find_node(store, root) -> node
 - Registers it changes, on ARM64: x0, x2 to x11.
 - Argument order: `store`, `root`.
 
+## Function `lantern_is_proposer_equivocation`
+
+is_proposer_equivocation of the fork choice.
+
+### Signature
+
+```
+lantern_is_proposer_equivocation(store, node) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `node` | input | u64 in a register: the index of a node |
+
+### Function does
+
+- Returns 1 when more than one node has the proposer index and the slot of `node`, else 0.
+- The spec scans `store.blocks`; lantern scans the nodes of the store.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_is_proposer_equivocation`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `node`.
+
+## Function `lantern_is_valid_dependent_root`
+
+is_valid_dependent_root of the gloas fork choice.
+
+### Signature
+
+```
+lantern_is_valid_dependent_root(store, node, dependent_slot, head) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `node` | input | u64 in a register: the index of the node of the root |
+| `dependent_slot` | input | u64 in a register |
+| `head` | input | u64 in a register: the index of the node of get_head(store) |
+
+### Function does
+
+- Returns 1 when `node` is `head`, or a node whose parent is `node` has a slot above `dependent_slot`, else 0.
+- The spec scans `store.blocks`; lantern scans the nodes of the store.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_is_valid_dependent_root`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `node`, `dependent_slot`, `head`.
+
 ## Function `lantern_head`
 
 get_head of the store, with the weights of lantern_weights.
@@ -2058,6 +2149,45 @@ lantern_ptc_vote(node, ptc, index, payload_present, blob_data_available, write) 
 - Symbol: `lantern_ptc_vote`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `node`, `ptc`, `index`, `payload_present`, `blob_data_available`, `write`.
+
+## Function `lantern_should_build_on_full`
+
+should_build_on_full of the gloas fork choice.
+
+### Signature
+
+```
+lantern_should_build_on_full(store, head, slot) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `head` | input | [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode), its payload status not `PAYLOAD_STATUS_PENDING` |
+| `slot` | input | u64 in a register |
+
+### Function does
+
+- Returns 1 when a proposer at `slot` builds on the full head, else 0: for a head whose slot + 1 is not `slot`, whether its status is full; else whether it is full and neither payload_timeliness(timely=False) nor payload_data_availability(available=False) holds (lantern_payload_vote).
+
+### Function never
+
+- Writes memory but its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_should_build_on_full`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `head`, `slot`.
 
 ## Function `lantern_should_extend_payload`
 

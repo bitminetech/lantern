@@ -120,7 +120,7 @@ SPEC_END compute_columns_for_custody_group
 
 /* ---------------------------------------------------------------- Seen */
 
-.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
+.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 48 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
@@ -263,6 +263,66 @@ LOCAL_FUNCTION lantern_seen_find_header
 4:  mv      a0, a2
     ret
 END_FUNCTION lantern_seen_find_header
+
+.if FORK >= FORK_GLOAS
+.if SeenRoot__mem != 128 || SEEN_ROOT_KEY % 8
+.error "the gossip code assumes the SeenRoot layout of include/lantern.inc"
+.endif
+
+/* a0 = the free SeenRoot entries of seen a0. A leaf; uses a1, a2. */
+LOCAL_FUNCTION lantern_seen_root_room
+    UNWIND_END_PROLOGUE
+    ld      a1, Seen_roots(a0)
+    ld      a2, Seen_headers(a0)
+    sub     a2, a2, a1
+    srli    a2, a2, 7
+    ld      a1, (Seen_roots + 8)(a0)
+    sub     a0, a2, a1
+    ret
+END_FUNCTION lantern_seen_root_room
+
+/* a0 = the SeenRoot of seen a0 whose first SEEN_ROOT_KEY bytes are those of the SeenRoot at a1, or 0. A leaf; uses a2-a5, t0. */
+LOCAL_FUNCTION lantern_seen_find_root
+    UNWIND_END_PROLOGUE
+    PART    a2, a3, a0, Seen_roots
+1:  beqz    a3, 3f
+    li      a4, 0
+2:  add     a5, a2, a4
+    ld      a5, 0(a5)
+    add     t0, a1, a4
+    ld      t0, 0(t0)
+    bne     a5, t0, 21f
+    addi    a4, a4, 8
+    li      a5, SEEN_ROOT_KEY
+    bltu    a4, a5, 2b
+    mv      a0, a2
+    ret
+21: addi    a2, a2, SeenRoot__mem
+    addi    a3, a3, -1
+    j       1b
+3:  li      a0, 0
+    ret
+END_FUNCTION lantern_seen_find_root
+
+/* Append the SeenRoot at a1 to seen a0, which has room. A leaf; uses a2-a5. */
+LOCAL_FUNCTION lantern_seen_add_root
+    UNWIND_END_PROLOGUE
+    PART    a2, a3, a0, Seen_roots
+    slli    a4, a3, 7
+    add     a2, a2, a4
+    addi    a3, a3, 1
+    sd      a3, (Seen_roots + 8)(a0)
+    li      a4, 0
+1:  add     a5, a1, a4
+    ld      a5, 0(a5)
+    add     a3, a2, a4
+    sd      a5, 0(a3)
+    addi    a4, a4, 8
+    li      a5, SeenRoot__mem
+    bltu    a4, a5, 1b
+    ret
+END_FUNCTION lantern_seen_add_root
+.endif
 
 /* ---------------------------------------------------------------- Gossip helpers */
 
@@ -576,7 +636,8 @@ END_FUNCTION lantern_verify_signed_cached
 
 /*
  * The block of the root at a2, from store a0 and seen a1: a0 = its node or NODE_NONE, a1 = 2 for a node
- * of the store, 1 for a block of seen, 0 when unknown, a2 = its payload status. Locals: store, seen, root.
+ * of the store, 1 for a block of seen, 0 when unknown, a2 = its payload status, a3 = its slot (0 when
+ * unknown). Locals: store, seen, root.
  */
 LOCAL_FUNCTION lantern_block_lookup
     FRAME 32
@@ -590,6 +651,7 @@ LOCAL_FUNCTION lantern_block_lookup
     ld      t1, 0(sp)
     NODE    t2, t1, a0
     ld      a2, BlockNode_payload_status(t2)
+    ld      a3, BlockNode_slot(t2)
     li      a1, 2
     UNFRAME 32
 1:  ld      a0, 8(sp)
@@ -597,12 +659,14 @@ LOCAL_FUNCTION lantern_block_lookup
     call    lantern_seen_find_block
     beqz    a0, 2f
     ld      a2, SeenBlock_payload_status(a0)
+    ld      a3, SeenBlock_slot(a0)
     li      a0, -1
     li      a1, 1
     UNFRAME 32
 2:  li      a0, -1
     li      a1, 0
     li      a2, PAYLOAD_STATUS_NOT_VALIDATED
+    li      a3, 0
     UNFRAME 32
 END_FUNCTION lantern_block_lookup
 
@@ -925,8 +989,13 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     li      a4, 0
     call    lantern_seen_find_key
     bnez    a0, 4f
-    ld      t0, (SingleAttestation_data + AttestationData_index)(s3)   # [REJECT] data.index is zero
-    bnez    t0, 5f
+    ld      t0, (SingleAttestation_data + AttestationData_index)(s3)
+.if FORK >= FORK_GLOAS
+    li      t1, 1                           # [REJECT] data.index is 0 or 1
+    bltu    t1, t0, 5f
+.else
+    bnez    t0, 5f                          # [REJECT] data.index is zero
+.endif
     mv      a0, s2                          # [IGNORE] the block voted for has been seen; [REJECT] it passed validation
     mv      a1, s1
     addi    a2, s3, SingleAttestation_data + AttestationData_beacon_block_root
@@ -1003,6 +1072,13 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     call    lantern_finalized_is_ancestor
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 4f
+.if FORK >= FORK_GLOAS
+    mv      a0, s2                          # verify_attestation_payload_status(store, data, block_payload_statuses)
+    addi    a1, s3, SingleAttestation_data
+    ld      a2, (L + 16)(sp)
+    call    lantern_verify_attestation_payload_status
+    bnez    a0, 6f
+.endif
     mv      a0, s1                          # seen.attestation_validator_epochs.add(...)
     call    lantern_seen_key_room
     beqz    a0, 9f
@@ -1249,8 +1325,13 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     beqz    a0, 4f
 .endif
 .if FORK >= FORK_ELECTRA
-    ld      t0, (Attestation_data + AttestationData_index)(s8)     # [REJECT] data.index is zero
-    bnez    t0, 5f
+    ld      t0, (Attestation_data + AttestationData_index)(s8)
+.if FORK >= FORK_GLOAS
+    li      t1, 1                           # [REJECT] data.index is 0 or 1
+    bltu    t1, t0, 5f
+.else
+    bnez    t0, 5f                          # [REJECT] data.index is zero
+.endif
     li      t0, 0                           # [REJECT] exactly one committee in committee_bits
     li      t1, 0
     addi    t4, s8, Attestation_committee_bits
@@ -1437,6 +1518,13 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     call    lantern_finalized_is_ancestor
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 4f
+.if FORK >= FORK_GLOAS
+    mv      a0, s2                          # verify_attestation_payload_status(store, data, block_payload_statuses)
+    addi    a1, s8, Attestation_data
+    ld      a2, (L + 48)(sp)
+    call    lantern_verify_attestation_payload_status
+    bnez    a0, 6f
+.endif
     mv      a0, s1                          # seen: the aggregator epoch and the bits of the data root
     call    lantern_seen_key_room
     beqz    a0, 9f
@@ -2264,6 +2352,208 @@ SPEC_END \name
 BEACON_BLOCK_GOSSIP validate_beacon_block_gossip, 0, SignedBeaconBlock_message, SignedBeaconBlock_signature, lantern_type_BeaconBlock, BeaconBlockBody_execution_payload, ExecutionPayload_timestamp, BeaconBlockBody_blob_kzg_commitments
 .endif
 
+.if FORK >= FORK_GLOAS
+/*
+ * Gloas: the block carries a bid, not a payload (networking.md). s1 seen, s2 store, s3 signed block,
+ * s4 current_time_ms, s5 head state, s6 proposer state, s7 scratch, s8 result, s9 block, s10 parent node.
+ * Locals: L blob parameters (16), L+16 expected proposer, L+24 epoch, L+32 bid, L+40 is_parent_node_full.
+ */
+SPEC_FUNCTION validate_beacon_block_gossip
+    ENTER 48
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    ld      s4, 0(a3)
+    mv      s5, a4
+    mv      s6, a5
+    mv      s7, a6
+    mv      s8, a7
+    sd      zero, 0(s8)
+    NEED_SCRATCH s7, s5, 0, 9f
+    PART    s9, t0, s3, SignedBeaconBlock_message
+    PART    t0, t1, s9, BeaconBlock_body    # bid = block.body.signed_execution_payload_bid.message
+    PART    t2, t1, t0, BeaconBlockBody_signed_execution_payload_bid
+    PART    t0, t1, t2, SignedExecutionPayloadBid_message
+    sd      t0, (L + 32)(sp)
+    mv      a0, s1                          # [IGNORE] the first block for (slot, proposer)
+    li      a1, SEEN_PROPOSER_SLOT
+    ld      a2, BeaconBlock_slot(s9)
+    ld      a3, BeaconBlock_proposer_index(s9)
+    li      a4, 0
+    call    lantern_seen_find_key
+    bnez    a0, 4f
+    mv      a0, s2                          # [IGNORE] not from a future slot
+    ld      a1, BeaconBlock_slot(s9)
+    mv      a2, s4
+    call    lantern_is_future_slot
+    bnez    a0, 4f
+    mv      a0, s2                          # [IGNORE] after the finalized slot
+    call    lantern_finalized_slot
+    ld      t0, BeaconBlock_slot(s9)
+    bgeu    a0, t0, 4f
+    PART    a0, t0, s9, BeaconBlock_body    # [REJECT] verify_block_body_operation_limits(block.body)
+    call    lantern_verify_block_body_operation_limits
+    bnez    a0, 6f
+    PART    t0, t1, s9, BeaconBlock_body    # [REJECT] verify_execution_requests_limits(block.body.parent_execution_requests)
+    PART    a0, t1, t0, BeaconBlockBody_parent_execution_requests
+    call    lantern_verify_execution_requests_limits
+    bnez    a0, 6f
+    mv      a0, s2                          # [IGNORE] the parent has been seen; [REJECT] it passed validation
+    mv      a1, s1
+    addi    a2, s9, BeaconBlock_parent_root
+    call    lantern_block_lookup
+    beqz    a1, 4f
+    mv      s10, a0
+    li      t0, 2
+    bne     a1, t0, 5f
+    ld      t1, BeaconBlock_proposer_index(s9)  # [REJECT] the proposer index is valid
+    VALIDATOR_AT t2, s5, t1, 5f
+    mv      a0, s5                          # [REJECT] the proposer signature
+    li      a1, DOMAIN_BEACON_PROPOSER
+    ld      a2, BeaconBlock_slot(s9)
+    srli    a2, a2, LOG2_SLOTS_PER_EPOCH
+    ADDRESS a3, lantern_type_BeaconBlock
+    mv      a4, s9
+    addi    a5, t2, Validator_pubkey
+    addi    a6, s3, SignedBeaconBlock_signature
+    mv      a7, s7
+    call    lantern_verify_signed
+    bnez    a0, 7f
+    beqz    a1, 5f
+    sd      zero, (L + 40)(sp)              # is_parent_node_full: the bid's parent_block_hash is the parent's bid block_hash
+    NODE    t0, s2, s10
+    addi    t5, t0, BlockNode_block_hash
+    ld      t6, (L + 32)(sp)
+    addi    t6, t6, ExecutionPayloadBid_parent_block_hash
+    NE32    t5, t6, 1f
+    li      t1, 1
+    sd      t1, (L + 40)(sp)
+    ld      t1, BlockNode_payload_verified(t0)  # [IGNORE] the full parent's payload is verified
+    beqz    t1, 4f
+1:  NODE    t0, s2, s10                     # [REJECT] a higher slot than the parent
+    ld      t0, BlockNode_slot(t0)
+    ld      t1, BeaconBlock_slot(s9)
+    bgeu    t0, t1, 5f
+    mv      a0, s2                          # [REJECT] the finalized checkpoint is an ancestor
+    mv      a1, s10
+    call    lantern_finalized_is_ancestor
+    CHECK_STATUS s8, 7f, 8f
+    beqz    a1, 5f
+    ld      t0, BeaconBlock_slot(s9)        # [REJECT] the bid has at most max_blobs_per_block commitments
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    sd      t0, (L + 24)(sp)
+    addi    a0, sp, L + 24
+    addi    a1, s2, Store_config
+    addi    a2, sp, L
+    call    lantern_get_blob_parameters
+    ld      t2, (L + 8)(sp)
+    ld      t0, (L + 32)(sp)
+    LDQ     t1, t0, ExecutionPayloadBid_blob_kzg_commitments + 8
+    bltu    t2, t1, 5f
+    ld      t5, (L + 32)(sp)                # [REJECT] the bid's parent is the block's parent
+    addi    t5, t5, ExecutionPayloadBid_parent_block_root
+    addi    t6, s9, BeaconBlock_parent_root
+    NE32    t5, t6, 5f
+    mv      a0, s6                          # [REJECT] the expected proposer of the parent state at the slot
+    addi    a1, sp, L + 16
+    call    lantern_get_beacon_proposer_index
+    CHECK_STATUS s8, 7f, 8f
+    ld      t0, (L + 16)(sp)
+    ld      t1, BeaconBlock_proposer_index(s9)
+    bne     t0, t1, 5f
+    ld      t0, (L + 40)(sp)                # [REJECT] a parent that is not full: the bid builds on its execution head
+    bnez    t0, 2f
+    ld      t5, (L + 32)(sp)
+    addi    t5, t5, ExecutionPayloadBid_parent_block_hash
+    ADDQ    t6, s6, BeaconState_latest_block_hash
+    NE32    t5, t6, 5f
+2:  mv      a0, s1                          # seen.proposer_slots.add(...)
+    call    lantern_seen_key_room
+    beqz    a0, 9f
+    mv      a0, s1
+    li      a1, SEEN_PROPOSER_SLOT
+    ld      a2, BeaconBlock_slot(s9)
+    ld      a3, BeaconBlock_proposer_index(s9)
+    li      a4, 0
+    call    lantern_seen_add_key
+    j       8f
+4:  li      a0, LANTERN_GOSSIP_IGNORE
+    j       6f
+5:  li      a0, LANTERN_GOSSIP_REJECT
+6:  sd      a0, 0(s8)
+8:  li      a0, LANTERN_OK
+7:  LEAVE 48
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 48
+SPEC_END validate_beacon_block_gossip
+
+/* Branch to fail when the count of the list at PartRef field of base is above limit. Uses t0, t1, a7. */
+.macro COUNT_AT_MOST base, field, limit, fail
+    LDQ     t0, \base, \field + 8
+    li      t1, \limit
+    bltu    t1, t0, \fail
+.endm
+
+/* a0 = 0 when the operation counts of the gloas BeaconBlockBody a0 are within their limits, else LANTERN_GOSSIP_REJECT. A leaf; uses t0, t1, a7. */
+LOCAL_FUNCTION lantern_verify_block_body_operation_limits
+    UNWIND_END_PROLOGUE
+    COUNT_AT_MOST a0, BeaconBlockBody_proposer_slashings, MAX_PROPOSER_SLASHINGS, 9f
+    COUNT_AT_MOST a0, BeaconBlockBody_attester_slashings, MAX_ATTESTER_SLASHINGS_ELECTRA, 9f
+    COUNT_AT_MOST a0, BeaconBlockBody_attestations, MAX_ATTESTATIONS_ELECTRA, 9f
+    COUNT_AT_MOST a0, BeaconBlockBody_deposits, 0, 9f
+    COUNT_AT_MOST a0, BeaconBlockBody_voluntary_exits, MAX_VOLUNTARY_EXITS, 9f
+    COUNT_AT_MOST a0, BeaconBlockBody_bls_to_execution_changes, MAX_BLS_TO_EXECUTION_CHANGES, 9f
+    COUNT_AT_MOST a0, BeaconBlockBody_payload_attestations, MAX_PAYLOAD_ATTESTATIONS, 9f
+    li      a0, 0
+    ret
+9:  li      a0, LANTERN_GOSSIP_REJECT
+    ret
+END_FUNCTION lantern_verify_block_body_operation_limits
+
+/* a0 = 0 when the request counts of the gloas ExecutionRequests a0 are within their limits, else LANTERN_GOSSIP_REJECT. A leaf; uses t0, t1, a7. */
+LOCAL_FUNCTION lantern_verify_execution_requests_limits
+    UNWIND_END_PROLOGUE
+    COUNT_AT_MOST a0, ExecutionRequests_withdrawals, MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD, 9f
+    COUNT_AT_MOST a0, ExecutionRequests_consolidations, MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD, 9f
+    COUNT_AT_MOST a0, ExecutionRequests_builder_deposits, MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD, 9f
+    COUNT_AT_MOST a0, ExecutionRequests_builder_exits, MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD, 9f
+    li      a0, 0
+    ret
+9:  li      a0, LANTERN_GOSSIP_REJECT
+    ret
+END_FUNCTION lantern_verify_execution_requests_limits
+
+/*
+ * a0 = 0 when the payload status attested by the AttestationData a1 of the block of node a2 of store a0
+ * is consistent (verify_attestation_payload_status), else LANTERN_GOSSIP_IGNORE or LANTERN_GOSSIP_REJECT.
+ * A leaf; uses t0-t3, a6, a7.
+ */
+LOCAL_FUNCTION lantern_verify_attestation_payload_status
+    UNWIND_END_PROLOGUE
+    NODE    t0, a0, a2
+    ld      t1, BlockNode_slot(t0)
+    ld      t2, AttestationData_slot(a1)
+    ld      t3, AttestationData_index(a1)
+    bne     t1, t2, 1f                      # [REJECT] a same-slot attestation attests with index 0
+    bnez    t3, 5f
+1:  li      t1, 1                           # index 1 only:
+    bne     t3, t1, 8f
+    ld      t1, BlockNode_payload_verified(t0)  # [IGNORE] the payload envelope is seen and verified
+    beqz    t1, 4f
+    ld      t1, BlockNode_payload_status(t0)    # block_payload_statuses.get(root, NOT_VALIDATED)
+    li      t2, PAYLOAD_STATUS_NOT_VALIDATED    # [IGNORE] the attested payload is optimistic
+    beq     t1, t2, 4f
+    li      t2, PAYLOAD_STATUS_INVALIDATED      # [REJECT] the attested payload is invalid
+    beq     t1, t2, 5f
+8:  li      a0, 0
+    ret
+4:  li      a0, LANTERN_GOSSIP_IGNORE
+    ret
+5:  li      a0, LANTERN_GOSSIP_REJECT
+    ret
+END_FUNCTION lantern_verify_attestation_payload_status
+.endif
+
 /*
  * The same checks of a SignedBlindedBeaconBlock (networking.md, lantern_validate_blinded_block_gossip):
  * its header's timestamp, its commitments, the root of its BlindedBeaconBlock; execution is enabled.
@@ -2414,6 +2704,9 @@ SPEC_FUNCTION verify_partial_data_column_header_inclusion_proof
 7:  UNFRAME 16
 SPEC_END verify_partial_data_column_header_inclusion_proof
 
+.endif
+
+.if FORK >= FORK_FULU
 /* dst = the set bits of the BitList at PartRef ref of value v. Uses t0-t4. */
 .macro BIT_COUNT dst, v, ref
     PART    t0, t1, \v, \ref
@@ -2434,7 +2727,7 @@ SPEC_END verify_partial_data_column_header_inclusion_proof
 
 /*
  * s1 sidecar, s2 settings, s3 scratch, s4 out, s5 n, s6 commitments, s7 cell indices,
- * s8 cells, s9 proofs, s10 scratch size left. Locals: L valid, L+8 header, L+16 column index.
+ * s8 cells, s9 proofs, s10 scratch size left. Locals: L valid, L+8 header (gloas: the bid), L+16 column index.
  */
 SPEC_FUNCTION verify_partial_data_column_sidecar_kzg_proofs
     ENTER 32
@@ -2465,7 +2758,11 @@ SPEC_FUNCTION verify_partial_data_column_sidecar_kzg_proofs
     DA_LIST s8, CRYPTO_KZG_CELL_SIZE      # cells = sidecar.partial_column
     DA_LIST s9, 48                        # proofs_bytes = sidecar.kzg_proofs
     ld      t0, (L + 8)(sp)
+.if FORK >= FORK_GLOAS
+    PART    t5, t6, t0, ExecutionPayloadBid_blob_kzg_commitments
+.else
     PART    t5, t6, t0, PartialDataColumnHeader_kzg_commitments
+.endif
     PART    t0, t1, s1, PartialDataColumnSidecar_cells_present_bitmap
     addi    a5, s6, LIST_FIXED
     li      t2, 0
@@ -3061,5 +3358,157 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
 7:  LEAVE 112
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 112
+SPEC_END validate_partial_data_column_sidecar_gossip
+.endif
+
+.if FORK >= FORK_GLOAS
+
+/*
+ * s1 seen, s2 store, s3 sidecar, s4 current_time_ms, s5 block state, s6 settings, s7 scratch,
+ * s8 result, s9 the block's node, then the bid. Locals: L subnet_id, L+8 out, L+16 the SeenRoot of the
+ * sidecar key (128).
+ */
+SPEC_FUNCTION validate_data_column_sidecar_gossip
+    ENTER 144
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    ld      s4, 0(a3)
+    ld      t0, 0(a4)
+    sd      t0, L(sp)
+    mv      s5, a5
+    mv      s6, a6
+    mv      s7, a7
+    ld      s8, (144 + 96)(sp)              # the ninth argument
+    sd      zero, 0(s8)
+    mv      a0, s2                          # the block first (networking.md): [IGNORE] it has been seen
+    mv      a1, s1
+    addi    a2, s3, DataColumnSidecar_beacon_block_root
+    call    lantern_block_lookup
+    beqz    a1, 4f
+    li      t0, 2                           # [REJECT] it passes validation
+    bne     a1, t0, 5f
+    mv      s9, a0
+    addi    a0, sp, L + 16                  # [IGNORE] the first sidecar for (beacon_block_root, index)
+    li      a1, SeenRoot__mem
+    call    lantern_zero
+    li      t0, SEEN_ROOT_COLUMN
+    sd      t0, (L + 16 + SeenRoot_kind)(sp)
+    ld      t0, DataColumnSidecar_index(s3)
+    sd      t0, (L + 16 + SeenRoot_index)(sp)
+    ld      t0, DataColumnSidecar_slot(s3)
+    sd      t0, (L + 16 + SeenRoot_keep)(sp)
+    addi    t5, sp, L + 16 + SeenRoot_root
+    addi    t6, s3, DataColumnSidecar_beacon_block_root
+    COPY32  t5, t6
+    mv      a0, s1
+    addi    a1, sp, L + 16
+    call    lantern_seen_find_root
+    bnez    a0, 4f
+    addi    a0, s3, DataColumnSidecar_index # [REJECT] the subnet: compute_subnet_for_data_column_sidecar
+    addi    a1, s2, Store_config
+    addi    a2, sp, L + 8
+    call    lantern_compute_subnet_for_data_column_sidecar
+    CHECK_STATUS s8, 7f, 8f
+    ld      t0, L(sp)
+    ld      t1, (L + 8)(sp)
+    bne     t0, t1, 5f
+    mv      a0, s2                          # [IGNORE] not from a future slot
+    ld      a1, DataColumnSidecar_slot(s3)
+    mv      a2, s4
+    call    lantern_is_future_slot
+    bnez    a0, 4f
+    NODE    t0, s2, s9                      # [REJECT] the slot of the block
+    ld      t0, BlockNode_slot(t0)
+    ld      t1, DataColumnSidecar_slot(s3)
+    bne     t0, t1, 5f
+    PART    s9, t0, s5, BeaconState_latest_execution_payload_bid  # bid = block.body.signed_execution_payload_bid.message
+    mv      a0, s3                          # [REJECT] verify_data_column_sidecar
+    mv      a1, s9
+    addi    a2, sp, L + 8
+    call    lantern_verify_data_column_sidecar
+    bnez    a0, 7f
+    ld      t0, (L + 8)(sp)
+    beqz    t0, 5f
+    mv      a0, s3                          # [REJECT] verify_data_column_sidecar_kzg_proofs
+    mv      a1, s9
+    mv      a2, s6
+    mv      a3, s7
+    addi    a4, sp, L + 8
+    call    lantern_verify_data_column_sidecar_kzg_proofs
+    bnez    a0, 7f
+    ld      t0, (L + 8)(sp)
+    beqz    t0, 5f
+    mv      a0, s1                          # seen.data_column_sidecar_tuples.add(sidecar_key)
+    call    lantern_seen_root_room
+    beqz    a0, 9f
+    mv      a0, s1
+    addi    a1, sp, L + 16
+    call    lantern_seen_add_root
+    j       8f
+4:  li      a0, LANTERN_GOSSIP_IGNORE
+    j       6f
+5:  li      a0, LANTERN_GOSSIP_REJECT
+6:  sd      a0, 0(s8)
+8:  li      a0, LANTERN_OK
+7:  LEAVE 144
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 144
+SPEC_END validate_data_column_sidecar_gossip
+
+/*
+ * s1 seen, s2 store, s3 sidecar, s4 group_id, s5 column_index, s6 block state, s7 scratch,
+ * s8 result, s9 settings, s10 the cells present. Locals: L out.
+ */
+SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
+    ENTER 16
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    mv      s4, a3
+    mv      s5, a4
+    mv      s6, a5
+    mv      s9, a6
+    mv      s7, a7
+    ld      s8, (16 + 96)(sp)               # the ninth argument
+    sd      zero, 0(s8)
+    BIT_COUNT s10, s3, PartialDataColumnSidecar_cells_present_bitmap
+    beqz    s10, 5f                         # [REJECT] at least one cell
+    LDQ     t0, s3, PartialDataColumnSidecar_partial_column + 8    # [REJECT] one cell per set bit
+    bne     t0, s10, 5f
+    LDQ     t0, s3, PartialDataColumnSidecar_kzg_proofs + 8        # [REJECT] one proof per set bit
+    bne     t0, s10, 5f
+    mv      a0, s2                          # [IGNORE] the group ID's block has been seen
+    mv      a1, s1
+    addi    a2, s4, PartialDataColumnGroupID_beacon_block_root
+    call    lantern_block_lookup
+    beqz    a1, 4f
+    li      t0, 2                           # [REJECT] it passes validation
+    bne     a1, t0, 5f
+    NODE    t0, s2, a0                      # [REJECT] the group ID's slot is the block's
+    ld      t0, BlockNode_slot(t0)
+    ld      t1, PartialDataColumnGroupID_slot(s4)
+    bne     t0, t1, 5f
+    PART    t2, t0, s6, BeaconState_latest_execution_payload_bid  # bid = block.body.signed_execution_payload_bid.message
+    LDQ     t0, s3, PartialDataColumnSidecar_cells_present_bitmap + 8  # [REJECT] one bit per bid commitment
+    LDQ     t1, t2, ExecutionPayloadBid_blob_kzg_commitments + 8
+    bne     t0, t1, 5f
+    mv      a0, s3                          # [REJECT] verify_partial_data_column_sidecar_kzg_proofs
+    mv      a1, t2
+    mv      a2, s5
+    mv      a3, s9
+    mv      a4, s7
+    addi    a5, sp, L
+    call    lantern_verify_partial_data_column_sidecar_kzg_proofs
+    bnez    a0, 7f
+    ld      t0, L(sp)
+    beqz    t0, 5f
+    j       8f
+4:  li      a0, LANTERN_GOSSIP_IGNORE
+    j       6f
+5:  li      a0, LANTERN_GOSSIP_REJECT
+6:  sd      a0, 0(s8)
+8:  li      a0, LANTERN_OK
+7:  LEAVE 16
 SPEC_END validate_partial_data_column_sidecar_gossip
 .endif

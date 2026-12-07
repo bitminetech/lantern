@@ -490,6 +490,69 @@ LOCAL_FUNCTION lantern_should_extend_payload
 END_FUNCTION lantern_should_extend_payload
 
 /*
+ * rax = should_build_on_full(store rdi, ForkChoiceNode rsi, slot rdx), for a node whose status is not
+ * PAYLOAD_STATUS_PENDING. Locals: rsp+0 the BlockNode.
+ */
+LOCAL_FUNCTION lantern_should_build_on_full
+    FRAME 16
+    mov     (%rsi), %rcx                    # the node's index and payload status
+    mov     8(%rsi), %r8
+    NODE    %r9, %rdi, %rcx
+    mov     BlockNode_slot(%r9), %rax       # store.blocks[head.root].slot + 1 != slot: whether it is full
+    inc     %rax
+    cmp     %rdx, %rax
+    je      1f
+    xor     %eax, %eax
+    cmp     $PAYLOAD_STATUS_FULL, %r8
+    sete    %al
+    UNFRAME 16
+1:  cmp     $PAYLOAD_STATUS_EMPTY, %r8
+    je      8f
+    mov     %r9, (%rsp)
+    mov     %r9, %rdi                       # payload_timeliness(store, head.root, timely=False)
+    xor     %esi, %esi
+    xor     %edx, %edx
+    call    lantern_payload_vote
+    test    %rax, %rax
+    jnz     8f
+    mov     (%rsp), %rdi                    # payload_data_availability(store, head.root, available=False)
+    mov     $1, %esi
+    xor     %edx, %edx
+    call    lantern_payload_vote
+    test    %rax, %rax
+    jnz     8f
+    mov     $1, %eax
+    UNFRAME 16
+8:  xor     %eax, %eax
+    UNFRAME 16
+END_FUNCTION lantern_should_build_on_full
+
+/*
+ * rax = is_valid_dependent_root(store rdi, node rsi, dependent_slot rdx) with rcx the node of get_head(store):
+ * 1 when node rsi is the head, or a node whose parent is rsi has a slot above dependent_slot. A leaf;
+ * uses r8, r9.
+ */
+LOCAL_FUNCTION lantern_is_valid_dependent_root
+    UNWIND_END_PROLOGUE
+    cmp     %rcx, %rsi
+    je      9f
+    PART    %r8, %r9, %rdi, Store_blocks
+1:  test    %r9, %r9
+    jz      8f
+    cmp     BlockNode_parent(%r8), %rsi
+    jne     2f
+    cmp     BlockNode_slot(%r8), %rdx
+    jb      9f
+2:  add     $BlockNode__mem, %r8
+    dec     %r9
+    jmp     1b
+8:  xor     %eax, %eax
+    ret
+9:  mov     $1, %eax
+    ret
+END_FUNCTION lantern_is_valid_dependent_root
+
+/*
  * should_apply_proposer_boost after its first two checks: the parent of the boosted node rsi is from the
  * previous slot, and rdx is get_attestation_score of the parent's pending node. rax = status, rdx = 1 when
  * the boost applies. rbx store, rbp the boosted node, r12 head weight, r13 the parent, r14 threshold.
@@ -2297,6 +2360,33 @@ SPEC_END on_attester_slashing
 /* ---------------------------------------------------------------- get_proposer_head */
 
 /*
+ * rax = is_proposer_equivocation(store rdi, node rsi): 1 when more than one node has the proposer index
+ * and the slot of node rsi, else 0. A leaf; uses rcx, rdx, rsi, r8, r9, r11.
+ */
+LOCAL_FUNCTION lantern_is_proposer_equivocation
+    UNWIND_END_PROLOGUE
+    NODE    %rax, %rdi, %rsi
+    mov     BlockNode_proposer_index(%rax), %rcx
+    mov     BlockNode_slot(%rax), %rdx
+    PART    %rsi, %r9, %rdi, Store_blocks
+    xor     %r8d, %r8d
+1:  test    %r9, %r9
+    jz      2f
+    cmp     BlockNode_proposer_index(%rsi), %rcx
+    jne     11f
+    cmp     BlockNode_slot(%rsi), %rdx
+    jne     11f
+    inc     %r8
+11: add     $BlockNode__mem, %rsi
+    dec     %r9
+    jmp     1b
+2:  xor     %eax, %eax
+    cmp     $1, %r8
+    seta    %al
+    ret
+END_FUNCTION lantern_is_proposer_equivocation
+
+/*
  * rbx store, rbp head node, r12 slot, r13 head state, r14 scratch, r15 out; S7 parent node,
  * S8 the conditions, S9 scratch size, S10 head weight.
  * Locals: L committee count, L+8 index, L+16 epoch, L+24 committee, L+32 reorg threshold, L+40 gloas:
@@ -2472,23 +2562,11 @@ SPEC_FUNCTION get_proposer_head
     cmp     S10(%rsp), %rdx
     jbe     62f
     orq     $64, S8(%rsp)
-62: NODE    %rax, %rbx, %rbp                # is_proposer_equivocation
-    mov     BlockNode_proposer_index(%rax), %rcx
-    mov     BlockNode_slot(%rax), %rdx
-    PART    %rsi, %rdi, %rbx, Store_blocks
-    xor     %r8d, %r8d
-63: test    %rdi, %rdi
-    jz      64f
-    cmp     BlockNode_proposer_index(%rsi), %rcx
-    jne     631f
-    cmp     BlockNode_slot(%rsi), %rdx
-    jne     631f
-    inc     %r8
-631: add    $BlockNode__mem, %rsi
-    dec     %rdi
-    jmp     63b
-64: cmp     $1, %r8
-    jbe     65f
+62: mov     %rbx, %rdi                      # is_proposer_equivocation
+    mov     %rbp, %rsi
+    call    lantern_is_proposer_equivocation
+    test    %rax, %rax
+    jz      65f
     orq     $256, S8(%rsp)
 65:
 .if FORK >= FORK_FULU
@@ -3623,6 +3701,25 @@ SPEC_FUNCTION is_data_available
 SPEC_END is_data_available
 .endif
 
+.if FORK >= FORK_GLOAS
+/* Gloas (sidecar rdi, bid rsi, out rdx): the bid's blob_kzg_commitments are the commitments. */
+SPEC_LEAF verify_data_column_sidecar
+    movq    $0, (%rdx)
+    cmpq    $NUMBER_OF_COLUMNS, DataColumnSidecar_index(%rdi)   # sidecar.index < NUMBER_OF_COLUMNS
+    jae     8f
+    mov     (DataColumnSidecar_column + 8)(%rdi), %rax
+    test    %rax, %rax                      # a sidecar for zero blobs is invalid
+    jz      8f
+    cmp     (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rsi), %rax  # as many cells as commitments
+    jne     8f
+    cmp     (DataColumnSidecar_kzg_proofs + 8)(%rdi), %rax  # as many cells as proofs
+    jne     8f
+    movq    $1, (%rdx)
+8:  RETURN_OK
+SPEC_END verify_data_column_sidecar
+.endif
+
+.if FORK >= FORK_FULU
 .if FORK == FORK_FULU
 
 /* Locals: rsp+0 epoch, rsp+8 blob parameters (16), rsp+24 sidecar, rsp+32 out. */
@@ -3654,6 +3751,7 @@ SPEC_FUNCTION verify_data_column_sidecar
 8:  xor     %eax, %eax
     UNFRAME 48
 SPEC_END verify_data_column_sidecar
+.endif
 
 /* A list of r14 entries of stride bytes at the end of scratch r12, below r15: its address to slot. Uses rax, rcx. */
 .macro DA_LIST slot, stride
@@ -3670,16 +3768,26 @@ SPEC_END verify_data_column_sidecar
 /*
  * rbx sidecar, rbp settings, r12 scratch, r13 out, r14 n, r15 scratch size left;
  * S7 the seventh argument of the KZG call, S8 commitments, S9 cell indices, S10 cells,
- * L proofs, L+8 valid.
+ * L proofs, L+8 valid; gloas: the bid at L+8 until its commitments are copied.
+ * Fulu (sidecar, settings, scratch, out); gloas (sidecar, bid, settings, scratch, out).
  */
 SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
     ENTER 16
     mov     %rdi, %rbx
+.if FORK >= FORK_GLOAS
+    mov     %rsi, (L + 8)(%rsp)
+    mov     %rdx, %rbp
+    mov     %rcx, %r12
+    mov     %r8, %r13
+    movq    $0, (%r13)
+    mov     (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rsi), %r14
+.else
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     %rcx, %r13
     movq    $0, (%r13)
     mov     (DataColumnSidecar_kzg_commitments + 8)(%rbx), %r14
+.endif
     mov     %r14, %rax
     MOVQ    %rcx, DA_SCRATCH_PER_BLOB
     mul     %rcx
@@ -3690,13 +3798,18 @@ SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
     mov     (%r12), %r15
     cmp     %rax, %r15
     jb      9f
-    DA_LIST S8, 48                          # commitments_bytes = sidecar.kzg_commitments
+    DA_LIST S8, 48                          # commitments_bytes = sidecar.kzg_commitments; gloas: the bid's
     DA_LIST S9, 8                           # cell_indices = [sidecar.index] * len(sidecar.column)
     DA_LIST S10, CRYPTO_KZG_CELL_SIZE       # cells = sidecar.column
     DA_LIST L, 48                           # proofs_bytes = sidecar.kzg_proofs
     mov     S8(%rsp), %rdi
     add     $LIST_FIXED, %rdi
+.if FORK >= FORK_GLOAS
+    mov     (L + 8)(%rsp), %rax
+    PART    %rsi, %rdx, %rax, ExecutionPayloadBid_blob_kzg_commitments
+.else
     PART    %rsi, %rdx, %rbx, DataColumnSidecar_kzg_commitments
+.endif
     imul    $48, %rdx, %rdx
     call    lantern_copy
     mov     DataColumnSidecar_index(%rbx), %rax
@@ -3735,6 +3848,9 @@ SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 16
 SPEC_END verify_data_column_sidecar_kzg_proofs
+.endif
+
+.if FORK == FORK_FULU
 
 /*
  * rbx sidecar, rbp settings, r12 config, r13 scratch, r14 out, r15 sidecars left; S7 scratch size,

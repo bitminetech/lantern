@@ -1889,7 +1889,7 @@ lantern_node_sync_subnets(state, slot, validator_index, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_subnets` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_subnets` inside the object.
+- Symbol: `lantern_<fork>_node_sync_subnets` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_sync_subnets` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `slot`, `validator_index`, `out`.
 
@@ -1931,7 +1931,7 @@ lantern_node_sync_positions(state, slot, validator_index, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_positions` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_positions` inside the object.
+- Symbol: `lantern_<fork>_node_sync_positions` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_sync_positions` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `slot`, `validator_index`, `out`.
 

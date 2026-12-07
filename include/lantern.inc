@@ -622,7 +622,8 @@
 /* SeenBlock: a root of store.blocks without a post-state */
 .set SeenBlock_root, 0
 .set SeenBlock_payload_status, 32
-.set SeenBlock__mem, 40
+.set SeenBlock_slot, 40
+.set SeenBlock__mem, 48
 
 /* SeenRoot: the gloas sets keyed by roots and hashes; the key is the 88 bytes from offset 0 */
 .set SeenRoot_kind, 0

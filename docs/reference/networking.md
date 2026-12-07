@@ -50,6 +50,10 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_validate_blob_sidecar_gossip`](#function-lantern_validate_blob_sidecar_gossip): topic `blob_sidecar_{subnet_id}`.
 - [`lantern_validate_data_column_sidecar_gossip`](#function-lantern_validate_data_column_sidecar_gossip): topic `data_column_sidecar_{subnet_id}`.
 - [`lantern_validate_partial_data_column_sidecar_gossip`](#function-lantern_validate_partial_data_column_sidecar_gossip): partial messages of `data_column_sidecar_{subnet_id}`.
+- [`lantern_validate_execution_payload_envelope_gossip`](#function-lantern_validate_execution_payload_envelope_gossip): topic `execution_payload`, gloas.
+- [`lantern_validate_payload_attestation_message_gossip`](#function-lantern_validate_payload_attestation_message_gossip): topic `payload_attestation_message`, gloas.
+- [`lantern_validate_execution_payload_bid_gossip`](#function-lantern_validate_execution_payload_bid_gossip): topic `execution_payload_bid`, gloas.
+- [`lantern_validate_proposer_preferences_gossip`](#function-lantern_validate_proposer_preferences_gossip): topic `proposer_preferences`, gloas.
 - [`lantern_block_lookup`](#function-lantern_block_lookup): where a block root is known: as a node of the store, as a block of seen, or not at all.
 - [`lantern_checkpoint_is`](#function-lantern_checkpoint_is): whether get_checkpoint_block of a node is a root.
 - [`lantern_commitments_in_body`](#function-lantern_commitments_in_body): is_valid_merkle_branch of a list of KZG commitments against a body root.
@@ -61,6 +65,15 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_is_future_epoch`](#function-lantern_is_future_epoch): is_future_epoch of the p2p spec.
 - [`lantern_is_future_slot`](#function-lantern_is_future_slot): is_future_slot of the p2p spec.
 - [`lantern_is_within_slot_range`](#function-lantern_is_within_slot_range): is_within_slot_range of the p2p spec.
+- [`lantern_is_current_or_next_slot`](#function-lantern_is_current_or_next_slot): is_current_or_next_slot of the gloas p2p spec.
+- [`lantern_is_past_slot`](#function-lantern_is_past_slot): is_past_slot of the gloas p2p spec.
+- [`lantern_is_gas_limit_target_compatible`](#function-lantern_is_gas_limit_target_compatible): is_gas_limit_target_compatible of the gloas p2p spec.
+- [`lantern_get_builder_bid_limit`](#function-lantern_get_builder_bid_limit): get_builder_bid_limit of the gloas p2p spec.
+- [`lantern_get_max_payload_gas_limit`](#function-lantern_get_max_payload_gas_limit): get_max_payload_gas_limit of the gloas p2p spec.
+- [`lantern_is_bid_compatible_with_head`](#function-lantern_is_bid_compatible_with_head): is_bid_compatible_with_head of the gloas p2p spec.
+- [`lantern_verify_block_body_operation_limits`](#function-lantern_verify_block_body_operation_limits): verify_block_body_operation_limits of the gloas p2p spec.
+- [`lantern_verify_execution_requests_limits`](#function-lantern_verify_execution_requests_limits): verify_execution_requests_limits of the gloas p2p spec.
+- [`lantern_verify_attestation_payload_status`](#function-lantern_verify_attestation_payload_status): verify_attestation_payload_status of the gloas p2p spec.
 - [`lantern_seen_add_bits`](#function-lantern_seen_add_bits): appends a SeenBits entry to seen.
 - [`lantern_seen_add_key`](#function-lantern_seen_add_key): appends a SeenKey entry to seen.
 - [`lantern_seen_bits_room`](#function-lantern_seen_bits_room): the free SeenBits entries of seen.
@@ -70,12 +83,27 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_seen_index`](#function-lantern_seen_index): the index of seen from its keys.
 - [`lantern_seen_key_room`](#function-lantern_seen_key_room): the free SeenKey entries of seen.
 - [`lantern_seen_superset`](#function-lantern_seen_superset): is_non_strict_superset of the SeenBits of a key, for some bits.
+- [`lantern_seen_find_root`](#function-lantern_seen_find_root): the SeenRoot entry of seen with the key of an entry.
+- [`lantern_seen_add_root`](#function-lantern_seen_add_root): appends a SeenRoot entry to seen.
+- [`lantern_seen_root_room`](#function-lantern_seen_root_room): the free SeenRoot entries of seen.
 - [`lantern_verify_signed`](#function-lantern_verify_signed): lantern_verify_with_domain with get_domain of a state.
 - [`lantern_sig_find`](#function-lantern_sig_find): the SigTable's answer for a check of keys, a message and a signature.
 - [`lantern_verify_signed_cached`](#function-lantern_verify_signed_cached): lantern_verify_signed, with the answer of a SigTable when it holds the check.
 - [`lantern_verify_with_domain`](#function-lantern_verify_with_domain): bls.Verify of a public key, the signing root of an object under a domain, and a signature.
 - [`lantern_compressed_len`](#function-lantern_compressed_len): the most bytes of the Snappy frames of a payload, by the spec's formula.
 - [`lantern_next_fork_epoch`](#function-lantern_next_fork_epoch): next_fork_epoch after an epoch, for the ENR.
+- [`lantern_compute_execution_block_hash`](#function-lantern_compute_execution_block_hash): compute_execution_block_hash of the gloas p2p spec.
+- [`lantern_compute_ordered_trie_root`](#function-lantern_compute_ordered_trie_root): compute_ordered_trie_root of the gloas p2p spec.
+- [`lantern_trie_node`](#function-lantern_trie_node): the RLP of one node of an ordered trie.
+- [`lantern_trie_key`](#function-lantern_trie_key): the key at a sorted position of an ordered trie.
+- [`lantern_trie_hp`](#function-lantern_trie_hp): the RLP of the hex-prefix encoding of some nibbles of a key.
+- [`lantern_rlp_head`](#function-lantern_rlp_head): the RLP header of a string or a list.
+- [`lantern_rlp_prefix`](#function-lantern_rlp_prefix): the RLP header, written before a payload in place.
+- [`lantern_rlp_uint`](#function-lantern_rlp_uint): the RLP of an integer.
+- [`lantern_rlp_uint256`](#function-lantern_rlp_uint256): the RLP of a 256-bit integer.
+- [`lantern_rlp_string`](#function-lantern_rlp_string): the RLP of a byte string.
+- [`lantern_keccak_at`](#function-lantern_keccak_at): crypto_keccak256 of bytes in a buffer.
+- [`lantern_sha256_at`](#function-lantern_sha256_at): crypto_sha256 of bytes in a buffer.
 
 ### Types
 
@@ -91,8 +119,8 @@ Gossip rules, subnets, custody, topics.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), each function at its latest definition from phase0 to fulu.
-- Section: `fulu/das-core.md`, Custody; `p2p-interface.md` of phase0, altair, bellatrix, capella, deneb, electra and fulu, and `fulu/partial-columns/p2p-interface.md`: Helpers, Maximum message sizes, The gossip domain, ENR structure, Attestation subnet subscription; `fulu/beacon-chain.md`, compute_fork_digest; the helpers they call from `validator.md` of phase0, altair, deneb and electra.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), each function at its latest definition from phase0 to gloas.
+- Section: `fulu/das-core.md`, Custody; `p2p-interface.md` of phase0, altair, bellatrix, capella, deneb, electra, fulu and gloas, and `partial-columns/p2p-interface.md` of fulu and gloas: Helpers, Maximum message sizes, The gossip domain, ENR structure, Attestation subnet subscription; `fulu/beacon-chain.md`, compute_fork_digest; the helpers they call from `validator.md` of phase0, altair, deneb and electra.
 
 ## Function `lantern_get_custody_groups`
 
@@ -142,7 +170,7 @@ lantern_get_custody_groups(node_id, custody_group_count, config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_custody_groups` in the object of fulu, with `_` before it on macOS; `lantern_get_custody_groups` inside the object.
+- Symbol: `lantern_<fork>_get_custody_groups` in the object of fulu and gloas, with `_` before it on macOS; `lantern_get_custody_groups` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `node_id`, `custody_group_count`, `config`, `out`.
 
@@ -186,7 +214,7 @@ lantern_compute_columns_for_custody_group(custody_group, config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_columns_for_custody_group` in the object of fulu, with `_` before it on macOS; `lantern_compute_columns_for_custody_group` inside the object.
+- Symbol: `lantern_<fork>_compute_columns_for_custody_group` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_columns_for_custody_group` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `custody_group`, `config`, `out`.
 
@@ -229,7 +257,7 @@ lantern_compute_subnet_for_data_column_sidecar(column_index, config, out) -> sta
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_subnet_for_data_column_sidecar` in the object of fulu, with `_` before it on macOS; `lantern_compute_subnet_for_data_column_sidecar` inside the object.
+- Symbol: `lantern_<fork>_compute_subnet_for_data_column_sidecar` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_subnet_for_data_column_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `column_index`, `config`, `out`.
 
@@ -357,7 +385,7 @@ lantern_verify_partial_data_column_sidecar_kzg_proofs(sidecar, header, column_in
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_verify_partial_data_column_sidecar_kzg_proofs` in the object of fulu, with `_` before it on macOS; `lantern_verify_partial_data_column_sidecar_kzg_proofs` inside the object.
+- Symbol: `lantern_<fork>_verify_partial_data_column_sidecar_kzg_proofs` in the object of fulu and gloas, with `_` before it on macOS; `lantern_verify_partial_data_column_sidecar_kzg_proofs` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `sidecar`, `header`, `column_index`, `settings`, `scratch`, `out`.
 
@@ -489,7 +517,7 @@ lantern_compute_fork_version(epoch, config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_fork_version` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_fork_version` inside the object.
+- Symbol: `lantern_<fork>_compute_fork_version` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_fork_version` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `epoch`, `config`, `out`.
 
@@ -538,7 +566,7 @@ lantern_compute_fork_digest(genesis_validators_root, epoch, config, scratch, out
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_fork_digest` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_fork_digest` inside the object.
+- Symbol: `lantern_<fork>_compute_fork_digest` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_fork_digest` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `genesis_validators_root`, `epoch`, `config`, `scratch`, `out`.
 
@@ -580,7 +608,7 @@ lantern_compute_attestation_subnet_prefix_bits(config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_attestation_subnet_prefix_bits` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_attestation_subnet_prefix_bits` inside the object.
+- Symbol: `lantern_<fork>_compute_attestation_subnet_prefix_bits` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_attestation_subnet_prefix_bits` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
 
@@ -622,7 +650,7 @@ lantern_compute_min_epochs_for_block_requests(config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_min_epochs_for_block_requests` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_min_epochs_for_block_requests` inside the object.
+- Symbol: `lantern_<fork>_compute_min_epochs_for_block_requests` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_min_epochs_for_block_requests` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
 
@@ -660,7 +688,7 @@ lantern_max_compressed_len(n, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_max_compressed_len` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_max_compressed_len` inside the object.
+- Symbol: `lantern_<fork>_max_compressed_len` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_max_compressed_len` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `n`, `out`.
 
@@ -702,7 +730,7 @@ lantern_max_message_size(config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_max_message_size` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_max_message_size` inside the object.
+- Symbol: `lantern_<fork>_max_message_size` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_max_message_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
 
@@ -753,7 +781,7 @@ lantern_compute_subscribed_subnet(node_id, epoch, index, config, scratch, out) -
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_subscribed_subnet` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_subscribed_subnet` inside the object.
+- Symbol: `lantern_<fork>_compute_subscribed_subnet` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_subscribed_subnet` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `node_id`, `epoch`, `index`, `config`, `scratch`, `out`.
 
@@ -799,7 +827,7 @@ lantern_compute_subscribed_subnets(node_id, epoch, config, scratch, out) -> stat
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_subscribed_subnets` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_subscribed_subnets` inside the object.
+- Symbol: `lantern_<fork>_compute_subscribed_subnets` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_subscribed_subnets` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `node_id`, `epoch`, `config`, `scratch`, `out`.
 
@@ -883,7 +911,7 @@ lantern_compute_max_request_data_column_sidecars(config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_max_request_data_column_sidecars` in the object of fulu, with `_` before it on macOS; `lantern_compute_max_request_data_column_sidecars` inside the object.
+- Symbol: `lantern_<fork>_compute_max_request_data_column_sidecars` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_max_request_data_column_sidecars` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
 
@@ -934,7 +962,7 @@ lantern_compute_enr_fork_id(genesis_validators_root, current_epoch, config, scra
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_compute_enr_fork_id` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_enr_fork_id` inside the object.
+- Symbol: `lantern_<fork>_compute_enr_fork_id` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_enr_fork_id` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `genesis_validators_root`, `current_epoch`, `config`, `scratch`, `out`.
 
@@ -979,7 +1007,7 @@ lantern_compute_next_fork_digest(genesis_validators_root, current_epoch, config,
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_compute_next_fork_digest` in the object of fulu, with `_` before it on macOS; `lantern_compute_next_fork_digest` inside the object.
+- Symbol: `lantern_<fork>_compute_next_fork_digest` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_next_fork_digest` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `genesis_validators_root`, `current_epoch`, `config`, `scratch`, `out`.
 
@@ -1115,7 +1143,7 @@ lantern_compute_message_id(topic, data, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_compute_message_id` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_message_id` inside the object.
+- Symbol: `lantern_<fork>_compute_message_id` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_message_id` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `topic`, `data`, `config`, `scratch`, `out`.
 
@@ -1240,12 +1268,12 @@ lantern_seen_copy(seen, room, out) -> status
 
 ## Function `lantern_seen_add_block`
 
-Records root as a block of `store.blocks` with no post-state, and its payload status: a block that failed its state transition, or waits to be imported.
+Records root as a block of `store.blocks` with no post-state, with its payload status and slot: a block that failed its state transition, or waits to be imported.
 
 ### Signature
 
 ```
-lantern_seen_add_block(seen, root, payload_status) -> status
+lantern_seen_add_block(seen, root, payload_status, slot) -> status
 ```
 
 ### Arguments
@@ -1255,10 +1283,11 @@ lantern_seen_add_block(seen, root, payload_status) -> status
 | `seen` | state | `Seen` |
 | `root` | input | Root |
 | `payload_status` | input | u64: `PAYLOAD_STATUS_*`; `NOT_VALIDATED` when the execution engine has given no answer |
+| `slot` | input | u64: the block's slot |
 
 ### Returns
 
-- `LANTERN_OK`: root is in `seen.blocks` with payload_status; a root already there takes the new status.
+- `LANTERN_OK`: root is in `seen.blocks` with payload_status and slot; a root already there takes the new status and slot.
 - `LANTERN_BUFFER_TOO_SMALL`: `blocks` is full. Nothing is changed.
 
 ### Function never
@@ -1275,7 +1304,7 @@ lantern_seen_add_block(seen, root, payload_status) -> status
 - Role: L0.
 - Symbol: `lantern_seen_add_block`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `seen`, `root`, `payload_status`.
+- Argument order: `seen`, `root`, `payload_status`, `slot`.
 
 ## Function `lantern_seen_restore`
 
@@ -1512,6 +1541,7 @@ lantern_validate_beacon_block_gossip(seen, store, signed_beacon_block, current_t
 - `beacon_block`, a parent with no post-state: phase0 and altair give `LANTERN_GOSSIP_REJECT`. Bellatrix decides by is_execution_enabled(justified_state, block.body), then the parent's payload status. Capella and later decide by the parent's payload status.
 - `beacon_block`, bellatrix: the payload timestamp check and the `INVALIDATED` parent check run only when is_execution_enabled(head_state, block.body) holds. Capella and later run them always.
 - `beacon_block`, the commitment limit: `MAX_BLOBS_PER_BLOCK` (deneb), `MAX_BLOBS_PER_BLOCK_ELECTRA` (electra), the `max_blobs_per_block` of get_blob_parameters at the block's epoch (fulu).
+- `beacon_block`, gloas: the block carries a bid, not a payload. The checks of the gloas spec replace those of the payload and the commitments: verify_block_body_operation_limits and verify_execution_requests_limits before the parent checks; a full parent (the bid's `parent_block_hash` is the parent's bid `block_hash`) whose payload is not verified gives [IGNORE]; the bid holds at most the `max_blobs_per_block` of get_blob_parameters at the block's epoch; the bid's `parent_block_root` is the block's parent; a parent that is not full gives [REJECT] unless the bid's `parent_block_hash` is the `latest_block_hash` of proposer_state.
 - Reads the config values of the store's copy.
 
 ### Function never
@@ -1520,14 +1550,15 @@ lantern_validate_beacon_block_gossip(seen, store, signed_beacon_block, current_t
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
-- Scratch, fulu: S(0), with n the validator count of head_state.
+- Stack of its own, phase0 to fulu: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own, gloas: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Scratch, fulu and gloas: S(0), with n the validator count of head_state.
 - Scratch, phase0 to electra: S(2), with n the validator count of proposer_state: get_beacon_proposer_index.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_beacon_block_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_beacon_block_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_beacon_block_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_beacon_block_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_beacon_block`, `current_time_ms`, `head_state`, `proposer_state`, `scratch`, `result` in phase0, altair, capella and later; bellatrix adds `justified_state` after `proposer_state`.
@@ -1590,7 +1621,7 @@ lantern_validate_blinded_block_gossip(seen, store, signed_blinded_beacon_block, 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_validate_blinded_block_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_blinded_block_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_blinded_block_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_blinded_block_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_blinded_beacon_block`, `current_time_ms`, `head_state`, `proposer_state`, `scratch`, `result` in phase0, altair, capella and later; bellatrix adds `justified_state` after `proposer_state`.
@@ -1634,6 +1665,7 @@ lantern_validate_beacon_aggregate_and_proof_gossip(seen, store, signed_aggregate
 - is_non_strict_superset skips a seen bitfield of another length, where the spec's `zip(strict=True)` raises.
 - `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, phase0 to capella: the slot is within `ATTESTATION_PROPAGATION_SLOT_RANGE` of the current slot (is_within_slot_range). Deneb and later: the slot is not in the future and its epoch is the current or previous epoch.
 - `beacon_aggregate_and_proof`, phase0 to deneb: the committee index is `data.index`, and `aggregate_data_roots` is keyed by the data root alone. Electra and later key it by the data root and the committee index.
+- `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, gloas: `data.index` is 0 or 1, and verify_attestation_payload_status runs after the finalized checkpoint check; `block_payload_statuses` is the node's `payload_status`.
 - `beacon_aggregate_and_proof`: the `SeenBits` entry holds the target epoch in `b`, for lantern_seen_prune; the data root fixes the target epoch, so an entry matches the same messages.
 - `beacon_attestation`: the attester's signature check takes the answer of the SigTable of the store's config's PubkeyCache when it holds the same key, signing root and signature (lantern_verify_signed_cached).
 - Reads the config values of the store's copy.
@@ -1651,7 +1683,7 @@ lantern_validate_beacon_aggregate_and_proof_gossip(seen, store, signed_aggregate
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_beacon_aggregate_and_proof_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_beacon_aggregate_and_proof_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_beacon_aggregate_and_proof_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_beacon_aggregate_and_proof_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_aggregate_and_proof`, `current_time_ms`, `head_state`, `scratch`, `result`.
@@ -1695,6 +1727,7 @@ lantern_validate_beacon_attestation_gossip(seen, store, attestation, current_tim
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
 - `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, phase0 to capella: the slot is within `ATTESTATION_PROPAGATION_SLOT_RANGE` of the current slot (is_within_slot_range). Deneb and later: the slot is not in the future and its epoch is the current or previous epoch.
 - `beacon_attestation_{subnet_id}`, phase0 to deneb: the message is an `Attestation`. It has exactly one aggregation bit set and as many bits as the committee; the participant is the committee member at the set bit, and is_valid_indexed_attestation checks its one signature.
+- `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, gloas: `data.index` is 0 or 1, and verify_attestation_payload_status runs after the finalized checkpoint check; `block_payload_statuses` is the node's `payload_status`.
 - Reads the config values of the store's copy.
 
 ### Function never
@@ -1704,13 +1737,14 @@ lantern_validate_beacon_attestation_gossip(seen, store, attestation, current_tim
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own, phase0 to deneb: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own, electra to gloas: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 - Scratch: S(3), with n the validator count of head_state.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_beacon_attestation_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_beacon_attestation_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_beacon_attestation_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_beacon_attestation_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `attestation`, `current_time_ms`, `subnet_id`, `head_state`, `scratch`, `result`.
@@ -1767,7 +1801,7 @@ lantern_validate_voluntary_exit_gossip(seen, store, signed_voluntary_exit, curre
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_voluntary_exit_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_voluntary_exit_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_voluntary_exit_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_voluntary_exit_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_voluntary_exit`, `current_time_ms`, `head_state`, `scratch`, `result`.
@@ -1820,7 +1854,7 @@ lantern_validate_proposer_slashing_gossip(seen, store, proposer_slashing, head_s
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_proposer_slashing_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_proposer_slashing_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_proposer_slashing_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_proposer_slashing_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `seen`, `store`, `proposer_slashing`, `head_state`, `scratch`, `result`.
 
@@ -1873,7 +1907,7 @@ lantern_validate_attester_slashing_gossip(seen, store, attester_slashing, head_s
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_attester_slashing_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_attester_slashing_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_attester_slashing_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_attester_slashing_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `seen`, `store`, `attester_slashing`, `head_state`, `scratch`, `result`.
 
@@ -1929,7 +1963,7 @@ lantern_validate_sync_committee_contribution_and_proof_gossip(seen, store, signe
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_sync_committee_contribution_and_proof_gossip` in the object of altair to fulu, with `_` before it on macOS; `lantern_validate_sync_committee_contribution_and_proof_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_sync_committee_contribution_and_proof_gossip` in the object of altair to gloas, with `_` before it on macOS; `lantern_validate_sync_committee_contribution_and_proof_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_contribution_and_proof`, `current_time_ms`, `head_state`, `scratch`, `result`.
@@ -1985,7 +2019,7 @@ lantern_validate_sync_committee_message_gossip(seen, store, sync_committee_messa
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_sync_committee_message_gossip` in the object of altair to fulu, with `_` before it on macOS; `lantern_validate_sync_committee_message_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_sync_committee_message_gossip` in the object of altair to gloas, with `_` before it on macOS; `lantern_validate_sync_committee_message_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `sync_committee_message`, `current_time_ms`, `subnet_id`, `head_state`, `scratch`, `result`.
@@ -2040,7 +2074,7 @@ lantern_validate_bls_to_execution_change_gossip(seen, store, signed_bls_to_execu
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_bls_to_execution_change_gossip` in the object of capella to fulu, with `_` before it on macOS; `lantern_validate_bls_to_execution_change_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_bls_to_execution_change_gossip` in the object of capella to gloas, with `_` before it on macOS; `lantern_validate_bls_to_execution_change_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_bls_to_execution_change`, `current_time_ms`, `head_state`, `scratch`, `result`.
@@ -2114,7 +2148,8 @@ The spec's validate_data_column_sidecar_gossip for one message of `data_column_s
 ### Signature
 
 ```
-lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_ms, subnet_id, head_state, proposer_state, settings, scratch, result) -> status
+lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_ms, subnet_id, head_state, proposer_state, settings, scratch, result) -> status   (fulu)
+lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_ms, subnet_id, block_state, settings, scratch, result) -> status                 (gloas)
 ```
 
 ### Arguments
@@ -2126,8 +2161,9 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 | `sidecar` | input | `DataColumnSidecar`, or `PartialDataColumnSidecar` for the partial check |
 | `current_time_ms` | input | u64 |
 | `subnet_id` | input | u64 |
-| `head_state` | input | `BeaconState`: `store.block_states[get_head(store).root]` |
-| `proposer_state` | input | `BeaconState`: a copy of `store.block_states` of the message's parent block after process_slots to the message's slot; read only when the parent is a node of the store and the message's slot is after the parent's |
+| `head_state` | input | `BeaconState`: `store.block_states[get_head(store).root]`; fulu only |
+| `proposer_state` | input | `BeaconState`: a copy of `store.block_states` of the message's parent block after process_slots to the message's slot; read only when the parent is a node of the store and the message's slot is after the parent's; fulu only |
+| `block_state` | input | `BeaconState`: `store.block_states[sidecar.beacon_block_root]`, read only when the root is a node of the store; gloas only |
 | `settings` | input | asm-crypto `KzgSettings` |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
@@ -2139,14 +2175,15 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 
 ### Caller must
 
-- Pass the head state and the proposer state of the spec's steps. The spec copies `store.block_states[block.parent_root]` and runs process_slots on it; the caller does that once for each parent and slot.
+- Pass the head state and the proposer state of the spec's steps (fulu), or the post-state of the sidecar's block (gloas). The spec copies `store.block_states[block.parent_root]` and runs process_slots on it; the caller does that once for each parent and slot.
 
 ### Function does
 
 - Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
 - Writes to seen only after the last check: "If the result is `valid`, update the store as the validation function would".
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
-- `prior_header != header` compares the two headers: their hash_tree_root, then, when those are equal, their decoded bytes, so that a hash collision cannot pass.
+- Gloas: the checks of the sidecar's block (it has been seen, it passed validation) come first, before the seen check, so a sidecar whose key lantern_seen_prune dropped gets [IGNORE]. The bid of the spec's steps is `block_state.latest_execution_payload_bid`: the post-state of a block holds the bid of its body.
+- Fulu: `prior_header != header` compares the two headers: their hash_tree_root, then, when those are equal, their decoded bytes, so that a hash collision cannot pass.
 - Reads the config values of the store's copy.
 
 ### Function never
@@ -2156,16 +2193,18 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
-- Scratch: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
+- Stack of its own, fulu: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own, gloas: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
+- Scratch, gloas: what the KZG check of the sidecar needs.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_data_column_sidecar_gossip` in the object of fulu, with `_` before it on macOS; `lantern_validate_data_column_sidecar_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_data_column_sidecar_gossip` in the object of fulu and gloas, with `_` before it on macOS; `lantern_validate_data_column_sidecar_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the eighth (the sixth on x86-64) is on the stack, as the core ABI says.
-- Argument order: `seen`, `store`, `sidecar`, `current_time_ms`, `subnet_id`, `head_state`, `proposer_state`, `settings`, `scratch`, `result`.
+- Argument order: `seen`, `store`, `sidecar`, `current_time_ms`, `subnet_id`, `head_state`, `proposer_state`, `settings`, `scratch`, `result` in fulu; gloas has `block_state` in place of `head_state` and `proposer_state`.
 
 ## Function `lantern_validate_partial_data_column_sidecar_gossip`
 
@@ -2174,7 +2213,8 @@ The spec's validate_partial_data_column_sidecar_gossip for one message of partia
 ### Signature
 
 ```
-lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, current_time_ms, group_id, column_index, head_state, proposer_state, settings, scratch, result) -> status
+lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, current_time_ms, group_id, column_index, head_state, proposer_state, settings, scratch, result) -> status   (fulu)
+lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, group_id, column_index, block_state, settings, scratch, result) -> status                                (gloas)
 ```
 
 ### Arguments
@@ -2184,11 +2224,12 @@ lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, curren
 | `seen` | state | [`Seen`](#type-seen) |
 | `store` | input | [`Store`](fork-choice.md#type-store) |
 | `sidecar` | input | `DataColumnSidecar`, or `PartialDataColumnSidecar` for the partial check |
-| `current_time_ms` | input | u64 |
+| `current_time_ms` | input | u64; fulu only |
 | `group_id` | input | `PartialDataColumnGroupID` |
 | `column_index` | input | u64 |
-| `head_state` | input | `BeaconState`: `store.block_states[get_head(store).root]` |
-| `proposer_state` | input | `BeaconState`: a copy of `store.block_states` of the message's parent block after process_slots to the message's slot; read only when the parent is a node of the store and the message's slot is after the parent's |
+| `head_state` | input | `BeaconState`: `store.block_states[get_head(store).root]`; fulu only |
+| `proposer_state` | input | `BeaconState`: a copy of `store.block_states` of the message's parent block after process_slots to the message's slot; read only when the parent is a node of the store and the message's slot is after the parent's; fulu only |
+| `block_state` | input | `BeaconState`: `store.block_states[group_id.beacon_block_root]`, read only when the root is a node of the store; gloas only |
 | `settings` | input | asm-crypto `KzgSettings` |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
@@ -2200,13 +2241,14 @@ lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, curren
 
 ### Caller must
 
-- Pass the head state and the proposer state of the spec's steps. The spec copies `store.block_states[block.parent_root]` and runs process_slots on it; the caller does that once for each parent and slot.
+- Pass the head state and the proposer state of the spec's steps (fulu), or the post-state of the group's block (gloas). The spec copies `store.block_states[block.parent_root]` and runs process_slots on it; the caller does that once for each parent and slot.
 
 ### Function does
 
 - Makes the checks in spec order, and writes to seen only after the last one: "If the result is `valid`, update the store as the validation function would".
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
-- `prior_header != header` compares the two headers: their hash_tree_root, then, when those are equal, their decoded bytes, so that a hash collision cannot pass.
+- Gloas: the sidecar carries no header, and the spec's gloas function keeps nothing in seen; seen gives the blocks of `store.blocks` that have no post-state. The bid of the spec's steps is `block_state.latest_execution_payload_bid`.
+- Fulu: `prior_header != header` compares the two headers: their hash_tree_root, then, when those are equal, their decoded bytes, so that a hash collision cannot pass.
 - With cells, checks that scratch holds what the KZG check needs before it records a new header, so a short scratch changes no byte of seen.
 - Reads the config values of the store's copy.
 
@@ -2217,16 +2259,252 @@ lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, curren
 
 ### Limits
 
-- Stack of its own: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
-- Scratch: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
+- Stack of its own, fulu: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own, gloas: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
+- Scratch, gloas: what the KZG check of the sidecar needs.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_partial_data_column_sidecar_gossip` in the object of fulu, with `_` before it on macOS; `lantern_validate_partial_data_column_sidecar_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_partial_data_column_sidecar_gossip` in the object of fulu and gloas, with `_` before it on macOS; `lantern_validate_partial_data_column_sidecar_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the eighth (the sixth on x86-64) is on the stack, as the core ABI says.
-- Argument order: `seen`, `store`, `sidecar`, `current_time_ms`, `group_id`, `column_index`, `head_state`, `proposer_state`, `settings`, `scratch`, `result`.
+- Argument order: `seen`, `store`, `sidecar`, `current_time_ms`, `group_id`, `column_index`, `head_state`, `proposer_state`, `settings`, `scratch`, `result` in fulu; `seen`, `store`, `sidecar`, `group_id`, `column_index`, `block_state`, `settings`, `scratch`, `result` in gloas.
+
+## Function `lantern_validate_execution_payload_envelope_gossip`
+
+The spec's validate_execution_payload_envelope_gossip for one message of `execution_payload`.
+
+### Signature
+
+```
+lantern_validate_execution_payload_envelope_gossip(seen, store, signed_execution_payload_envelope, block_state, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | state | [`Seen`](#type-seen) |
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `signed_execution_payload_envelope` | input | `SignedExecutionPayloadEnvelope` |
+| `block_state` | input | `BeaconState`: `store.block_states[envelope.beacon_block_root]`; read only when the root is a node of the store |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when every check holds and seen holds the message, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT` for the first failed check of the spec, or the code of a spec failure that raises another exception (then the spec gives no answer for gossip). Only `LANTERN_VALID` changes seen.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short, or the `roots` part of seen has room for fewer than two entries when every check held. Nothing is changed: the caller grows seen with lantern_seen_copy and calls again.
+
+### Caller must
+
+- Pass the block state of the spec's steps.
+
+### Function does
+
+- Makes the checks in spec order, and writes to seen only after the last one: "If the result is `valid`, update the store as the validation function would".
+- The spec's `block.body.signed_execution_payload_bid.message` is `block_state.latest_execution_payload_bid`: process_execution_payload_bid of the block writes its bid there, and no later step of the block changes it.
+- get_max_payload_gas_limit: lantern_get_max_payload_gas_limit. A full ancestor whose payload is not verified, where the spec's `store.payloads` read raises, gives `result` `LANTERN_INVALID_PARENT_PAYLOAD`.
+- compute_execution_block_hash: lantern_compute_execution_block_hash.
+- Adds a `SEEN_ROOT_ENVELOPE` entry for (block root, builder index) and a `SEEN_ROOT_PAYLOAD` entry for the payload's `block_hash` with its `gas_limit`: the spec's `seen.execution_payloads` keeps the whole payload, and `gas_limit` is the one field a check reads.
+- Reads the config values of the store's copy.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
+- Scratch: the larger of `LANTERN_SCRATCH_FIXED` + 24 + `Withdrawal__mem` × the count of the longer of `payload.withdrawals` and `block_state.payload_expected_withdrawals`, and what lantern_compute_execution_block_hash needs for the payload.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_validate_execution_payload_envelope_gossip` in the object of gloas, with `_` before it on macOS; `lantern_validate_execution_payload_envelope_gossip` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Argument order: `seen`, `store`, `signed_execution_payload_envelope`, `block_state`, `scratch`, `result`.
+
+## Function `lantern_validate_payload_attestation_message_gossip`
+
+The spec's validate_payload_attestation_message_gossip for one message of `payload_attestation_message`.
+
+### Signature
+
+```
+lantern_validate_payload_attestation_message_gossip(seen, store, payload_attestation_message, current_time_ms, head_state, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | state | [`Seen`](#type-seen) |
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `payload_attestation_message` | input | `PayloadAttestationMessage` |
+| `current_time_ms` | input | u64 |
+| `head_state` | input | `BeaconState`: `store.block_states[get_head(store).root]` |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when every check holds and seen holds the message, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT` for the first failed check of the spec, or the code of a spec failure that raises another exception (then the spec gives no answer for gossip). Only `LANTERN_VALID` changes seen.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short, or a part of seen is full when every check held. Nothing is changed: the caller grows seen with lantern_seen_copy and calls again.
+
+### Caller must
+
+- Pass the head state of the spec's steps.
+
+### Function does
+
+- Makes the checks in spec order, and writes to seen only after the last one: "If the result is `valid`, update the store as the validation function would".
+- The seen key is a `SEEN_PAYLOAD_ATTESTATION` key of (`data.slot`, validator index); lantern_seen_prune keeps it while is_current_slot can hold, so a message whose key was dropped gets [IGNORE] from is_current_slot, as from the spec's seen check.
+- get_ptc: lantern_get_ptc of head_state.
+- The signature check: lantern_verify_signed with `DOMAIN_PTC_ATTESTER` at the epoch of `data.slot`.
+- Reads the config values of the store's copy.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(0), with n the validator count of head_state.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_validate_payload_attestation_message_gossip` in the object of gloas, with `_` before it on macOS; `lantern_validate_payload_attestation_message_gossip` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- An argument after the sixth is on the stack on x86-64, as the core ABI says.
+- Argument order: `seen`, `store`, `payload_attestation_message`, `current_time_ms`, `head_state`, `scratch`, `result`.
+
+## Function `lantern_validate_execution_payload_bid_gossip`
+
+The spec's validate_execution_payload_bid_gossip for one message of `execution_payload_bid`.
+
+### Signature
+
+```
+lantern_validate_execution_payload_bid_gossip(seen, store, signed_execution_payload_bid, current_time_ms, head, parent_state, bid_state, parent_envelope, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | state | [`Seen`](#type-seen) |
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `signed_execution_payload_bid` | input | `SignedExecutionPayloadBid` |
+| `current_time_ms` | input | u64 |
+| `head` | input | [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode): get_head(store) |
+| `parent_state` | input | `BeaconState`: `store.block_states[bid.parent_block_root]`; read only when the root is a node of the store |
+| `bid_state` | input | `BeaconState`: a copy of `parent_state` after process_slots to `bid.slot`; read only when the checks before the builder index check hold |
+| `parent_envelope` | input | `SignedExecutionPayloadEnvelope` whose message is `store.payloads[bid.parent_block_root]`, or a null pointer when the store holds none |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when every check holds and seen holds the message, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT` for the first failed check of the spec, or the code of a spec failure that raises another exception (then the spec gives no answer for gossip). Only `LANTERN_VALID` changes seen.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short, or the `roots` part of seen has room for fewer than two entries when every check held. Nothing is changed: the caller grows seen with lantern_seen_copy and calls again.
+
+### Caller must
+
+- Pass the head, the states and the envelope of the spec's steps. The spec copies `store.block_states[bid.parent_block_root]` and runs process_slots on it; the caller does that once for each parent and slot.
+
+### Function does
+
+- Makes the checks in spec order, and writes to seen only after the last one: "If the result is `valid`, update the store as the validation function would".
+- A `bid.slot` of 0 gives `result` `LANTERN_INVALID_OVERFLOW`: the spec's `slot - 1` raises.
+- get_shuffling_dependent_root: the ancestor of the parent's node at compute_shuffling_dependent_slot(proposal_epoch) (lantern_ancestor); a chain that ends above that slot, where the spec's `store.blocks` read raises, gives its status as `result`.
+- `seen.proposer_preferences`, `seen.execution_payloads`, `seen.execution_payload_bid_counts` and `seen.best_execution_payload_bid` are the `SeenRoot` entries of their kinds (lantern_seen_find_root); a bid count key with no entry reads 0, as the spec's `Counter`.
+- is_bid_compatible_with_head: lantern_is_bid_compatible_with_head with `head`.
+- The builder exit check reads the `builder_exits` of `parent_envelope`'s message. A null `parent_envelope` there, where the spec's `store.payloads` read raises, gives `result` `LANTERN_INVALID_PARENT_PAYLOAD`.
+- Adds 1 to the bid count entry, or adds one with count 1, and sets the best bid entry to `bid.value`, or adds one.
+- Reads the config values of the store's copy.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 448 bytes on x86-64 (return address included), 448 bytes on ARM64, 448 bytes on RISC-V.
+- Scratch: `LANTERN_SCRATCH_FIXED` bytes.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_validate_execution_payload_bid_gossip` in the object of gloas, with `_` before it on macOS; `lantern_validate_execution_payload_bid_gossip` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- An argument after the eighth (the sixth on x86-64) is on the stack, as the core ABI says.
+- Argument order: `seen`, `store`, `signed_execution_payload_bid`, `current_time_ms`, `head`, `parent_state`, `bid_state`, `parent_envelope`, `scratch`, `result`.
+
+## Function `lantern_validate_proposer_preferences_gossip`
+
+The spec's validate_proposer_preferences_gossip for one message of `proposer_preferences`.
+
+### Signature
+
+```
+lantern_validate_proposer_preferences_gossip(seen, store, signed_proposer_preferences, current_time_ms, head, dependent_state, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | state | [`Seen`](#type-seen) |
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `signed_proposer_preferences` | input | `SignedProposerPreferences` |
+| `current_time_ms` | input | u64 |
+| `head` | input | [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode): get_head(store) |
+| `dependent_state` | input | `BeaconState`: a copy of `store.block_states[preferences.dependent_root]`, after process_slots to compute_shuffling_lookahead_start_slot of the proposal epoch when its slot is below that slot; read only when the root is a node of the store |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when every check holds and seen holds the message, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT` for the first failed check of the spec, or the code of a spec failure that raises another exception (then the spec gives no answer for gossip). Only `LANTERN_VALID` changes seen.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short, or the `roots` part of seen is full when every check held. Nothing is changed: the caller grows seen with lantern_seen_copy and calls again.
+
+### Caller must
+
+- Pass the head and the state of the spec's steps.
+
+### Function does
+
+- Makes the checks in spec order, and writes to seen only after the last one: "If the result is `valid`, update the store as the validation function would".
+- is_valid_dependent_root: lantern_is_valid_dependent_root. Its scan of `store.blocks` reads the nodes of the store; a block that seen knows with no post-state is not a node, so it does not count.
+- The signature domain: compute_domain of `DOMAIN_PROPOSER_PREFERENCES`, lantern_compute_fork_version of the proposal epoch and the `genesis_validators_root` of dependent_state.
+- Adds a `SEEN_ROOT_PREFERENCES` entry for (proposal slot, dependent root) with the `target_gas_limit` and the `fee_recipient`: the spec's `seen.proposer_preferences` keeps the whole message, and those are the fields a check reads.
+- Reads the config values of the store's copy.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Scratch: `LANTERN_SCRATCH_FIXED` bytes.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_validate_proposer_preferences_gossip` in the object of gloas, with `_` before it on macOS; `lantern_validate_proposer_preferences_gossip` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- An argument after the sixth is on the stack on x86-64, as the core ABI says.
+- Argument order: `seen`, `store`, `signed_proposer_preferences`, `current_time_ms`, `head`, `dependent_state`, `scratch`, `result`.
 
 ## Function `lantern_block_lookup`
 
@@ -2235,7 +2513,7 @@ Where a block root is known: as a node of the store, as a block of seen, or not 
 ### Signature
 
 ```
-lantern_block_lookup(store, seen, root) -> (node, where, payload_status)
+lantern_block_lookup(store, seen, root) -> (node, where, payload_status, slot)
 ```
 
 ### Arguments
@@ -2251,6 +2529,7 @@ lantern_block_lookup(store, seen, root) -> (node, where, payload_status)
 - Returns the node of the root, or `NODE_NONE`.
 - Returns as its second value 2 for a node of the store, 1 for a block of seen, 0 when the root is unknown.
 - Returns as its third value the block's payload status.
+- Returns as its fourth value the block's slot: the node's slot, or the `slot` of the block of seen.
 - Reads the config values of the store's copy.
 
 ### Function never
@@ -2268,7 +2547,7 @@ lantern_block_lookup(store, seen, root) -> (node, where, payload_status)
 - Role: L0.
 - Symbol: `lantern_block_lookup`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0, x1, x2 on ARM64; rax, rdx, rcx on x86-64; a0, a1, a2 on RISC-V.
+- It returns four values: x0, x1, x2, x3 on ARM64; rax, rdx, rcx, r8 on x86-64; a0, a1, a2, a3 on RISC-V.
 - Argument order: `store`, `seen`, `root`.
 
 ## Function `lantern_checkpoint_is`
@@ -2700,6 +2979,380 @@ lantern_is_within_slot_range(store, slot, slot_range, current_time_ms) -> flag
 - Registers it changes, on ARM64 and x86-64: x0, x4 to x6, x16, x17; rax, r8, r9.
 - Argument order: `store`, `slot`, `slot_range`, `current_time_ms`.
 
+## Function `lantern_is_current_or_next_slot`
+
+is_current_or_next_slot of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_is_current_or_next_slot(store, slot, current_time_ms) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `slot` | input | u64 in a register, not 0 |
+| `current_time_ms` | input | u64 in a register |
+
+### Caller must
+
+- Pass a slot that is not 0: the spec's `slot - 1` raises for slot 0.
+
+### Function does
+
+- Returns 1 when is_current_slot holds for `slot` or for `slot` - 1 (lantern_is_within_slot_range with range 0), else 0.
+- Reads the config values of the store's copy.
+
+### Function never
+
+- Writes memory but its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_is_current_or_next_slot`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `slot`, `current_time_ms`.
+
+## Function `lantern_is_past_slot`
+
+is_past_slot of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_is_past_slot(store, slot, current_time_ms) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `slot` | input | u64 in a register |
+| `current_time_ms` | input | u64 in a register |
+
+### Function does
+
+- Returns 1 when `current_time_ms` is after the start of `slot` + `MAXIMUM_GOSSIP_CLOCK_DISPARITY`, else 0.
+- A slot whose start time + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` does not fit in a u64 is not past.
+- Reads the config values of the store's copy.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_is_past_slot`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `slot`, `current_time_ms`.
+
+## Function `lantern_is_gas_limit_target_compatible`
+
+is_gas_limit_target_compatible of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_limit) -> (status, flag)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `parent_gas_limit` | input | u64 in a register |
+| `gas_limit` | input | u64 in a register |
+| `target_gas_limit` | input | u64 in a register |
+
+### Returns
+
+- `LANTERN_OK`: the second value is 1 when `gas_limit` is the gas limit the EIP-1559 rule moves `parent_gas_limit` to for `target_gas_limit`, else 0.
+- `LANTERN_INVALID_OVERFLOW`: `parent_gas_limit` + the largest step does not fit in a u64, where the spec's `Uint64` raises.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_is_gas_limit_target_compatible`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `parent_gas_limit`, `gas_limit`, `target_gas_limit`.
+
+## Function `lantern_get_builder_bid_limit`
+
+get_builder_bid_limit of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_get_builder_bid_limit(state, builder_index) -> (status, limit)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` of gloas |
+| `builder_index` | input | u64 in a register, below the count of `state.builders` |
+
+### Returns
+
+- `LANTERN_OK`: the second value is saturating_sub(the builder's balance, get_pending_balance_to_withdraw_for_builder) // `ETH_TO_GWEI`.
+- The statuses of lantern_get_pending_balance_to_withdraw_for_builder.
+
+### Function never
+
+- Writes memory but its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_get_builder_bid_limit`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `state`, `builder_index`.
+
+## Function `lantern_get_max_payload_gas_limit`
+
+get_max_payload_gas_limit of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_get_max_payload_gas_limit(store, node) -> (status, limit)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `node` | input | u64 in a register: the index of the block's node |
+
+### Returns
+
+- `LANTERN_OK`: the second value is the gas limit of the payload of the closest full ancestor, P, + saturating_sub(P // 1024, 1); or the `gas_limit` of the node's bid when no ancestor in the store is full.
+- `LANTERN_INVALID_PARENT_PAYLOAD`: the closest full ancestor's payload is not verified, where the spec's `store.payloads` read raises.
+- `LANTERN_INVALID_OVERFLOW`: the limit does not fit in a u64.
+
+### Function does
+
+- Walks the nodes from `node` while the parent is a node; is_parent_node_full is the node's `parent_payload`; P is the parent's `gas_limit`, which is its payload's once the payload is verified.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_get_max_payload_gas_limit`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `store`, `node`.
+
+## Function `lantern_is_bid_compatible_with_head`
+
+is_bid_compatible_with_head of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_is_bid_compatible_with_head(store, bid, head) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `bid` | input | `ExecutionPayloadBid` |
+| `head` | input | [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode): get_head(store) |
+
+### Function does
+
+- Returns 1 when the bid builds on the head branch, else 0, by the steps of the spec.
+- The head's bid fields are those of its node: `block_hash` and `parent_block_hash`.
+- is_head_late: the attestation bit of the node's `timely` is 0. is_proposer_equivocation: lantern_is_proposer_equivocation. should_build_on_full: lantern_should_build_on_full.
+
+### Function never
+
+- Writes memory but its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_is_bid_compatible_with_head`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `bid`, `head`.
+
+## Function `lantern_verify_block_body_operation_limits`
+
+verify_block_body_operation_limits of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_verify_block_body_operation_limits(body) -> result
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `body` | input | `BeaconBlockBody` of gloas |
+
+### Function does
+
+- Returns 0 when each operation count of the body is within its limit and the body has no deposits, else `LANTERN_GOSSIP_REJECT`.
+- The limits: `MAX_PROPOSER_SLASHINGS`, `MAX_ATTESTER_SLASHINGS_ELECTRA`, `MAX_ATTESTATIONS_ELECTRA`, no deposit, `MAX_VOLUNTARY_EXITS`, `MAX_BLS_TO_EXECUTION_CHANGES`, `MAX_PAYLOAD_ATTESTATIONS`.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_verify_block_body_operation_limits`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `body`.
+
+## Function `lantern_verify_execution_requests_limits`
+
+verify_execution_requests_limits of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_verify_execution_requests_limits(execution_requests) -> result
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `execution_requests` | input | `ExecutionRequests` of gloas |
+
+### Function does
+
+- Returns 0 when each request count is within its limit, else `LANTERN_GOSSIP_REJECT`.
+- The limits: `MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD`, `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD`, `MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD`, `MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD`.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_verify_execution_requests_limits`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `execution_requests`.
+
+## Function `lantern_verify_attestation_payload_status`
+
+verify_attestation_payload_status of the gloas p2p spec.
+
+### Signature
+
+```
+lantern_verify_attestation_payload_status(store, data, node) -> result
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `data` | input | `AttestationData` |
+| `node` | input | u64 in a register: the index of the node of `data.beacon_block_root` |
+
+### Function does
+
+- Returns 0 when the attested payload status is consistent with the block's payload, else `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT` for the first failed check, in spec order.
+- `block_payload_statuses[root]` is the node's `payload_status`: on_execution_payload_envelope writes the payload's status there, and lantern_store_payload_status an `INVALIDATED` one; a node with no verified payload fails the check before it.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_verify_attestation_payload_status`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `data`, `node`.
+
 ## Function `lantern_seen_add_bits`
 
 Appends a SeenBits entry to seen.
@@ -3086,6 +3739,125 @@ lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
 - Registers it changes, on ARM64 and x86-64: x0, x7 to x13; rax, rdi, r10, r11, xmm0 to xmm2.
 - Argument order: `seen`, `kind`, `root`, `a`, `b`, `bits`, `length`.
 
+## Function `lantern_seen_find_root`
+
+The `SeenRoot` entry of seen with the key of an entry.
+
+### Signature
+
+```
+lantern_seen_find_root(seen, entry) -> found
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | input | [`Seen`](#type-seen) |
+| `entry` | input | [`SeenRoot`](#type-seenroot): its first `SEEN_ROOT_KEY` bytes are the key |
+
+### Function does
+
+- Returns the address of the entry of seen whose first `SEEN_ROOT_KEY` bytes are those of `entry`, or 0.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_find_root`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `seen`, `entry`.
+
+## Function `lantern_seen_add_root`
+
+Appends a `SeenRoot` entry to seen.
+
+### Signature
+
+```
+lantern_seen_add_root(seen, entry)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | state | [`Seen`](#type-seen) |
+| `entry` | input | [`SeenRoot`](#type-seenroot) |
+
+### Caller must
+
+- Make sure the `roots` part has room for the entry.
+
+### Function does
+
+- Copies the `SeenRoot__mem` bytes of `entry` after the last entry of the `roots` part, and adds 1 to its count.
+
+### Function never
+
+- Calls another function.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_add_root`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `seen`, `entry`.
+
+## Function `lantern_seen_root_room`
+
+The free `SeenRoot` entries of seen.
+
+### Signature
+
+```
+lantern_seen_root_room(seen) -> count
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `seen` | input | [`Seen`](#type-seen) |
+
+### Function does
+
+- Returns the count of `SeenRoot` entries the `roots` part has room for after its last entry.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_root_room`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `seen`.
+
 ## Function `lantern_verify_signed`
 
 lantern_verify_with_domain with get_domain of a state.
@@ -3367,6 +4139,537 @@ lantern_next_fork_epoch(epoch, config) -> epoch
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x2 to x7; rax, rcx, rdx, r8, r9; a0, a2 to a5, t0, t1.
 - Argument order: `epoch`, `config`.
 
+## Function `lantern_compute_execution_block_hash`
+
+compute_execution_block_hash of the gloas p2p spec: the keccak256 of the RLP of the execution block header that a payload describes.
+
+### Signature
+
+```
+lantern_compute_execution_block_hash(payload, parent_beacon_block_root, execution_requests, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `payload` | input | `ExecutionPayload` of gloas |
+| `parent_beacon_block_root` | input | Bytes32 |
+| `execution_requests` | input | `ExecutionRequests` of gloas |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | Bytes32 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the hash.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch has fewer bytes than Limits gives.
+
+### Function does
+
+- The 23 header fields in the spec's order: integers as RLP integers (big-endian with no leading zero byte, 0 as the empty string), byte fields as RLP strings, difficulty 0, nonce 8 zero bytes, `base_fee_per_gas` as a 256-bit integer.
+- `ommers_hash` is keccak256 of `0xc0`, the RLP of the empty list.
+- The transactions root and the withdrawals root: lantern_compute_ordered_trie_root; a withdrawal's value is the RLP of [index, validator_index, address, amount].
+- `requests_hash`: SHA-256 of the SHA-256 of each element of get_execution_requests_list, joined.
+- The block access list hash: keccak256 of its bytes.
+- Hashes with `crypto_keccak256` and `crypto_sha256` of asm-crypto.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
+- Scratch: the largest of 192 bytes; 32 + 16 × t + `TRIE_SCRATCH_FIXED` + the bytes of the longest transaction; 96 + 80 × w + `TRIE_SCRATCH_FIXED`; 192 + the size of the list lantern_get_execution_requests_list writes; 32 + the bytes of the block access list; 1074 + the bytes of `extra_data`; with t the transactions and w the withdrawals of the payload.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_compute_execution_block_hash`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer.
+- Argument order: `payload`, `parent_beacon_block_root`, `execution_requests`, `scratch`, `out`.
+
+## Function `lantern_compute_ordered_trie_root`
+
+compute_ordered_trie_root of the gloas p2p spec: the root of the Merkle Patricia Trie that maps `rlp(index)` to each value.
+
+### Signature
+
+```
+lantern_compute_ordered_trie_root(items, count, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `items` | input | `count` pairs of u64: the address of a value's bytes and their count |
+| `count` | input | u64 in a register, below 2^32 |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | Bytes32 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the root.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch has fewer bytes than Limits gives.
+
+### Function does
+
+- Takes the keys in their byte order with no sort: `rlp(i)` for i from 1 to 127, then 0, then 128 and up, as each key of one byte is below `0x80`, `rlp(0)` is `0x80`, and a longer key starts with `0x81` and up.
+- Builds each node of the trie as the Ethereum Yellow Paper (appendix D) defines it: a leaf or an extension holds the hex-prefix of its key nibbles; a branch holds 16 child references and an empty value, as no key is a prefix of another. A child of fewer than 32 bytes is its RLP; a larger one is the keccak256 of its RLP.
+- The root is keccak256 of the root node's RLP; with no value, it is keccak256 of `0x80`.
+- Builds the nodes with lantern_trie_node, from the root down.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V, and lantern_trie_node at most `TRIE_DEPTH_MAX` (11) levels deep for fewer than 2^32 values.
+- Scratch: `TRIE_SCRATCH_FIXED` + the bytes of the largest value.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_compute_ordered_trie_root`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `items`, `count`, `scratch`, `out`.
+
+## Function `lantern_trie_node`
+
+The RLP of one node of the ordered trie of lantern_compute_ordered_trie_root: a leaf, an extension or a branch.
+
+### Signature
+
+```
+lantern_trie_node(context, lo, hi, depth, at) -> (status, start, length)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `context` | input | the trie context on the stack of lantern_compute_ordered_trie_root: the items, the keys of one byte (min(count, 128)), the hash header in scratch, the end of scratch |
+| `lo` | input | u64 in a register: the first sorted key of the node |
+| `hi` | input | u64 in a register: one past the last sorted key of the node, above `lo` |
+| `depth` | input | u64 in a register: the nibbles the node's keys share above it |
+| `at` | output | the scratch bytes from which the node's RLP is written, up to the end of scratch |
+
+### Returns
+
+- `LANTERN_OK`: the second value is the address of the node's RLP, at or after `at`, and the third its length.
+- `LANTERN_BUFFER_TOO_SMALL`: fewer than `TRIE_NODE_ROOM` bytes are left at `at`, or a leaf's value does not fit.
+
+### Function does
+
+- One key: a leaf, [the hex-prefix of the key's nibbles past `depth` with flag 2, the RLP of the value].
+- More keys that share nibbles past `depth`: an extension, [the hex-prefix of those nibbles with flag 0, the reference of the node below them].
+- Else a branch: the reference of the node of each nibble at `depth` (the empty string for a nibble with no key), then the empty string as its value.
+- A child's reference is its RLP when it has fewer than 32 bytes, else `0xa0` and keccak256 of its RLP.
+- Writes each child at the write position of its parent, so siblings use the same bytes.
+- Calls itself for each child, at most `TRIE_DEPTH_MAX` levels.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V, for each level.
+- Scratch: `TRIE_NODE_ROOM` bytes for each level below it, and 32 + the bytes of the largest value for a leaf.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_trie_node`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns three values: x0, x1, x2 on ARM64; rax, rdx, rcx on x86-64; a0, a1, a2 on RISC-V.
+- Argument order: `context`, `lo`, `hi`, `depth`, `at`.
+
+## Function `lantern_trie_key`
+
+The key at a sorted position of the ordered trie: `rlp(i)` for the index i.
+
+### Signature
+
+```
+lantern_trie_key(position, m) -> (key, nibbles, index)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `position` | input | u64 in a register: the position in the byte order of the keys |
+| `m` | input | u64 in a register: min(count, 128), the keys of one byte |
+
+### Function does
+
+- Returns the key's bytes from bit 63 down, its count of nibbles, and its index i.
+- The byte order of the keys: i from 1 to 127 (each the byte itself), then 0 (`0x80`), then 128 and up (`0x80` + n, then the n big-endian bytes of i).
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_trie_key`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns three values: x0, x1, x2 on ARM64; rax, rdx, rcx on x86-64; a0, a1, a2 on RISC-V.
+- Argument order: `position`, `m`.
+
+## Function `lantern_trie_hp`
+
+The RLP string of the hex-prefix encoding of some nibbles of a key (Ethereum Yellow Paper, appendix C).
+
+### Signature
+
+```
+lantern_trie_hp(out, key, first, end, flag) -> end_of_out
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | the bytes of the RLP string: 1 + (end - first) / 2 + 1 at most |
+| `key` | input | u64 in a register: the key's bytes from bit 63 down |
+| `first` | input | u64 in a register: the first nibble |
+| `end` | input | u64 in a register: one past the last nibble, at or above `first` |
+| `flag` | input | u64 in a register: 2 for a leaf, 0 for an extension |
+
+### Function does
+
+- An odd count of nibbles puts the first nibble in the low half of the first byte, after the flag + 1.
+- An even count gives a first byte of the flag alone.
+- One byte below `0x40` is its own RLP; more bytes get a `0x80` + n header.
+- Returns the address after the last byte written.
+
+### Function never
+
+- Calls another function.
+- Writes memory but `out`.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_trie_hp`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `out`, `key`, `first`, `end`, `flag`.
+
+## Function `lantern_rlp_head`
+
+The RLP header of a string or a list of a payload length.
+
+### Signature
+
+```
+lantern_rlp_head(out, length, base) -> end_of_out
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | 9 bytes at most |
+| `length` | input | u64 in a register: the payload length |
+| `base` | input | u64 in a register: `0x80` for a string, `0xc0` for a list |
+
+### Function does
+
+- A length of 55 or less: the byte `base` + length.
+- A longer one: the byte `base` + 55 + n, then the n big-endian bytes of the length.
+- Returns the address after the last byte written.
+
+### Function never
+
+- Calls another function.
+- Writes memory but `out`.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_rlp_head`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `out`, `length`, `base`.
+
+## Function `lantern_rlp_prefix`
+
+The RLP header of lantern_rlp_head, written just before a payload that is already in place.
+
+### Signature
+
+```
+lantern_rlp_prefix(payload, length, base) -> start
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `payload` | state | the payload's first byte; the 9 bytes before it are free |
+| `length` | input | u64 in a register: the payload length |
+| `base` | input | u64 in a register: `0x80` for a string, `0xc0` for a list |
+
+### Function does
+
+- Writes the header of lantern_rlp_head in the bytes that end at `payload`.
+- Returns the address of the header's first byte.
+
+### Function never
+
+- Calls another function.
+- Writes memory but the 9 bytes before `payload`.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_rlp_prefix`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `payload`, `length`, `base`.
+
+## Function `lantern_rlp_uint`
+
+The RLP of an integer.
+
+### Signature
+
+```
+lantern_rlp_uint(out, value) -> end_of_out
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | 9 bytes at most |
+| `value` | input | u64 in a register |
+
+### Function does
+
+- 0: the empty string `0x80`.
+- 1 to 127: the byte itself.
+- Larger: `0x80` + n, then the n big-endian bytes with no leading zero byte.
+- Returns the address after the last byte written.
+
+### Function never
+
+- Calls another function.
+- Writes memory but `out`.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_rlp_uint`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `out`, `value`.
+
+## Function `lantern_rlp_uint256`
+
+The RLP of a 256-bit integer.
+
+### Signature
+
+```
+lantern_rlp_uint256(out, value) -> end_of_out
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | 33 bytes at most |
+| `value` | input | Uint256: 32 bytes, little-endian |
+
+### Function does
+
+- The rules of lantern_rlp_uint for an integer of up to 32 bytes.
+- Returns the address after the last byte written.
+
+### Function never
+
+- Calls another function.
+- Writes memory but `out`.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_rlp_uint256`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `out`, `value`.
+
+## Function `lantern_rlp_string`
+
+The RLP of a byte string.
+
+### Signature
+
+```
+lantern_rlp_string(out, bytes, length) -> end_of_out
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | `length` + 9 bytes at most, not overlapping `bytes` |
+| `bytes` | input | `length` bytes |
+| `length` | input | u64 in a register |
+
+### Function does
+
+- One byte below `0x80`: the byte itself.
+- Else the header of lantern_rlp_head with base `0x80`, then the bytes (lantern_copy).
+- Returns the address after the last byte written.
+
+### Function never
+
+- Writes memory but `out` and its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_rlp_string`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `out`, `bytes`, `length`.
+
+## Function `lantern_keccak_at`
+
+crypto_keccak256 of bytes in a buffer, with the ByteList header it reads written in the same buffer.
+
+### Signature
+
+```
+lantern_keccak_at(header, bytes, length, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `header` | output | 24 bytes, at least 24 bytes before `bytes` in the same buffer |
+| `bytes` | input | `length` bytes |
+| `length` | input | u64 in a register |
+| `out` | output | Bytes32 |
+
+### Returns
+
+- The status of `crypto_keccak256` of asm-crypto.
+
+### Function does
+
+- Writes at `header` a ByteList header of size, offset and count whose bytes are `bytes`, then calls `crypto_keccak256` with it.
+
+### Function never
+
+- Writes memory but `header`, `out` and its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_keccak_at`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `header`, `bytes`, `length`, `out`.
+
+## Function `lantern_sha256_at`
+
+crypto_sha256 of bytes in a buffer, with the ByteList header it reads written in the same buffer.
+
+### Signature
+
+```
+lantern_sha256_at(header, bytes, length, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `header` | output | 24 bytes, at least 24 bytes before `bytes` in the same buffer |
+| `bytes` | input | `length` bytes |
+| `length` | input | u64 in a register |
+| `out` | output | Bytes32 |
+
+### Returns
+
+- The status of `crypto_sha256` of asm-crypto.
+
+### Function does
+
+- Writes at `header` a ByteList header of size, offset and count whose bytes are `bytes`, then calls `crypto_sha256` with it.
+
+### Function never
+
+- Writes memory but `header`, `out` and its own stack.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sha256_at`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `header`, `bytes`, `length`, `out`.
+
 ## Type `NodeID`
 
 A Uint256: 32 bytes, little endian.
@@ -3512,10 +4815,11 @@ A block of `store.blocks` with no post-state.
 |---|---|---|---|
 | 0 | `root` | Root | hash_tree_root of the block |
 | 32 | `payload_status` | u64 | `PAYLOAD_STATUS_*` |
+| 40 | `slot` | u64 | The block's slot: the gloas bid check reads `store.blocks[bid.parent_block_root].slot` |
 
 ### Rules
 
-- `SeenBlock__mem` (40) bytes.
+- `SeenBlock__mem` (48) bytes.
 
 ## Type `SeenHeader`
 
@@ -3561,10 +4865,12 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/networking/<handler>/` of phase0 to fulu, for mainnet and minimal.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/networking/<handler>/` of phase0 to gloas, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - Handlers `get_custody_groups` and `compute_columns_for_custody_group` (fulu): the runner compares `result` with the output list.
   - Handlers `gossip_<topic>`: the runner follows `tests/formats/networking/gossip_validation.md` of the spec. It builds the store with lantern_get_forkchoice_store and lantern_on_block, records a `failed` or `pending` block with lantern_seen_add_block, sets a block's `payload_status` with lantern_store_payload_status, writes `finalized_checkpoint` into the store and, for fulu, `seen_partial_data_column_headers` into `seen`, then validates each message in order and compares `valid`, `ignore` or `reject`.
+  - Gloas: the runner picks each message's type by the prefix of its file name (`execution_payload_bid_`, `execution_payload_envelope_`, `proposer_preferences_`, else the handler's type), as one case holds messages of several types. After lantern_on_block of a block with `late`, it clears the node's timeliness; with `payload`, it decodes the envelope and records it with lantern_on_execution_payload_envelope, as `NOT_VALIDATED` when the meta's status is `INVALIDATED`, then sets that status with lantern_store_payload_status. After the blocks it puts back the store's anchor time, clears `proposer_boost_root`, and writes `finalized_checkpoint` into each state it keeps as well as into the store: the format records the blocks with no on_tick and no boost.
+  - Gloas states: the runner passes the post-state of the message's block as `block_state`; for a bid, the parent's post-state as `parent_state` and a copy after process_slots to the bid's slot as `bid_state`, with the parent's recorded envelope; for preferences, the dependent block's state, after process_slots to the lookahead start when it is behind it; `head` is get_head with its payload status.
   - Bellatrix: the runner passes as `justified_state` the state it keeps for the root of the store's `justified_checkpoint`.
   - Before each message the runner runs lantern_seen_prune with the store's `time_ms` at the earliest `current_time_ms` of the messages from it on, as the app prunes at each new slot: every result stays the case's.
   - Electra and fulu, after a valid `beacon_attestation`: the runner prunes a copy of seen at a time past the window of its target epoch, checks that the key is gone, and checks that the message with `data.index` 1 then gets [IGNORE] (the time checks first).

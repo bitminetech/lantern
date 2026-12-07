@@ -57,7 +57,7 @@ Engine API requests and responses.
 - Use: the node calls four methods: engine_exchangeCapabilities, engine_newPayload, engine_forkchoiceUpdated (with null payload attributes, or with them for a payload it builds for a proposer) and engine_getPayload; and through the same connection eth_getBlockByNumber and eth_getLogs for the eth1 follower (eth1.md).
 ## Function `lantern_get_execution_requests_list`
 
-request_type + ssz_serialize(requests) for the deposits, the withdrawals and the consolidations of execution_requests, in that order, each list that is not empty.
+request_type + ssz_serialize(requests) for the deposits, the withdrawals and the consolidations of execution_requests, then in gloas its builder deposits and builder exits, in that order, each list that is not empty.
 
 ### Signature
 
@@ -89,7 +89,7 @@ lantern_get_execution_requests_list(execution_requests, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_execution_requests_list` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_execution_requests_list` inside the object.
+- Symbol: `lantern_<fork>_get_execution_requests_list` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_execution_requests_list` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `execution_requests`, `out`.
 

@@ -1,0 +1,674 @@
+/*
+ * compute_execution_block_hash of the gloas p2p spec, with the RLP and the ordered trie it needs, ARM64.
+ * Requirements: docs/reference/networking.md.
+ */
+
+.if FORK >= FORK_GLOAS
+
+/* ---------------------------------------------------------------- RLP */
+
+/* x0 = the end of the RLP header of a string (x2 0x80) or a list (x2 0xc0) of payload length x1, written at x0. A leaf; uses x3-x5. */
+LOCAL_FUNCTION lantern_rlp_head
+    UNWIND_END_PROLOGUE
+    cmp     x1, #55
+    b.hi    1f
+    add     x3, x2, x1
+    strb    w3, [x0], #1
+    ret
+1:  clz     x3, x1                          /* n: the bytes of the length */
+    mov     x4, #71
+    sub     x3, x4, x3
+    lsr     x3, x3, #3
+    add     x4, x2, #55
+    add     x4, x4, x3
+    strb    w4, [x0], #1
+2:  sub     x3, x3, #1                      /* the length, big-endian */
+    lsl     x4, x3, #3
+    lsr     x5, x1, x4
+    strb    w5, [x0], #1
+    cbnz    x3, 2b
+    ret
+END_FUNCTION lantern_rlp_head
+
+/*
+ * x0 = the start of the RLP header of a string (x2 0x80) or a list (x2 0xc0) whose payload of length x1
+ * starts at x0: the header is written just before it. A leaf; uses x3, x4.
+ */
+LOCAL_FUNCTION lantern_rlp_prefix
+    UNWIND_END_PROLOGUE
+    cmp     x1, #55
+    b.hi    1f
+    add     x3, x2, x1
+    strb    w3, [x0, #-1]!
+    ret
+1:  mov     x3, x1                          /* the length, big-endian, from its last byte */
+    mov     x4, #0
+2:  strb    w3, [x0, #-1]!
+    add     x4, x4, #1
+    lsr     x3, x3, #8
+    cbnz    x3, 2b
+    add     x4, x4, x2
+    add     x4, x4, #55
+    strb    w4, [x0, #-1]!
+    ret
+END_FUNCTION lantern_rlp_prefix
+
+/* x0 = the end of the RLP of the integer x1, written at x0: big-endian with no leading zero byte. A leaf; uses x2-x4. */
+LOCAL_FUNCTION lantern_rlp_uint
+    UNWIND_END_PROLOGUE
+    cbz     x1, 1f
+    cmp     x1, #0x80
+    b.hs    2f
+    strb    w1, [x0], #1                    /* below 0x80: the byte itself */
+    ret
+1:  mov     w2, #0x80                       /* 0: the empty string */
+    strb    w2, [x0], #1
+    ret
+2:  clz     x2, x1                          /* n: the bytes of the integer */
+    mov     x3, #71
+    sub     x2, x3, x2
+    lsr     x2, x2, #3
+    add     x3, x2, #0x80
+    strb    w3, [x0], #1
+3:  sub     x2, x2, #1
+    lsl     x3, x2, #3
+    lsr     x4, x1, x3
+    strb    w4, [x0], #1
+    cbnz    x2, 3b
+    ret
+END_FUNCTION lantern_rlp_uint
+
+/* x0 = the end of the RLP of the little-endian Uint256 at x1, written at x0. A leaf; uses x2-x4. */
+LOCAL_FUNCTION lantern_rlp_uint256
+    UNWIND_END_PROLOGUE
+    mov     x2, #32                         /* x2: the bytes up to the highest one that is not 0 */
+1:  cbz     x2, 2f
+    sub     x3, x2, #1
+    ldrb    w4, [x1, x3]
+    cbnz    w4, 3f
+    mov     x2, x3
+    b       1b
+2:  mov     w3, #0x80                       /* 0: the empty string */
+    strb    w3, [x0], #1
+    ret
+3:  cmp     x2, #1
+    b.ne    4f
+    cmp     w4, #0x80
+    b.hs    4f
+    strb    w4, [x0], #1                    /* below 0x80: the byte itself */
+    ret
+4:  add     x3, x2, #0x80
+    strb    w3, [x0], #1
+5:  sub     x2, x2, #1                      /* the bytes, big-endian */
+    ldrb    w3, [x1, x2]
+    strb    w3, [x0], #1
+    cbnz    x2, 5b
+    ret
+END_FUNCTION lantern_rlp_uint256
+
+/* x0 = the end of the RLP of the string of x2 bytes at x1, written at x0. Locals: sp+16 the source, sp+24 the length. */
+LOCAL_FUNCTION lantern_rlp_string
+    FRAME 16
+    cmp     x2, #1
+    b.ne    1f
+    ldrb    w3, [x1]
+    cmp     w3, #0x80
+    b.hs    1f
+    strb    w3, [x0], #1                    /* one byte below 0x80: the byte itself */
+    UNFRAME 16
+1:  stp     x1, x2, [sp, #16]
+    mov     x1, x2
+    mov     x2, #0x80
+    bl      lantern_rlp_head
+    ldp     x1, x2, [sp, #16]
+    add     x9, x0, x2
+    str     x9, [sp, #16]
+    bl      lantern_copy
+    ldr     x0, [sp, #16]
+    UNFRAME 16
+END_FUNCTION lantern_rlp_string
+
+/*
+ * x0 = the status of hash function fn of the x2 bytes at x1, to x3, with the ByteList header at x0, which is
+ * at least 24 bytes below x1 in the same buffer.
+ */
+.macro HASH_AT name, fn
+LOCAL_FUNCTION \name
+    FRAME 0
+    sub     x4, x1, x0
+    add     x5, x4, x2
+    stp     x5, x4, [x0]
+    str     x2, [x0, #16]
+    mov     x1, x3
+    CALL_GLOBAL \fn
+    UNFRAME 0
+END_FUNCTION \name
+.endm
+
+HASH_AT lantern_keccak_at, crypto_keccak256
+HASH_AT lantern_sha256_at, crypto_sha256
+
+/* ---------------------------------------------------------------- compute_ordered_trie_root */
+
+/* The context of one trie, on the stack of lantern_compute_ordered_trie_root. */
+.set TRIE_CTX_ITEMS, 0                  /* count pairs: the address of a value's bytes and their count */
+.set TRIE_CTX_M, 8                      /* the keys of one byte: min(count, 128) */
+.set TRIE_CTX_HEADER, 16                /* the ByteList header for each hash: scratch + 8 */
+.set TRIE_CTX_LIMIT, 24                 /* the end of scratch */
+.set TRIE_NODE_ROOM, 9 + 16 * 33 + 1    /* the bytes a node writes before a child's: a list header, 16 references and the value */
+.set TRIE_DEPTH_MAX, 11                 /* the nodes on a path: 2 nibbles a byte of a key of 5 bytes at most, and the leaf */
+.set TRIE_SCRATCH_FIXED, 32 + TRIE_DEPTH_MAX * TRIE_NODE_ROOM + 32  /* and the largest value */
+
+/* dst = nibble d of the key at k, whose bytes are big-endian from bit 63. Uses t. */
+.macro NIBBLE dst, k, d, t
+    mov     \t, #60
+    sub     \t, \t, \d, lsl #2
+    lsr     \dst, \k, \t
+    and     \dst, \dst, #15
+.endm
+
+/*
+ * The key at sorted position x0 of a trie with m x1: x0 = rlp(i) from bit 63, x1 = its nibbles, x2 = i.
+ * The sorted order is the byte order of the keys: i = 1 to 127, then 0, then 128 and up. A leaf; uses x3, x4.
+ */
+LOCAL_FUNCTION lantern_trie_key
+    UNWIND_END_PROLOGUE
+    sub     x3, x1, #1
+    cmp     x0, x3
+    b.lo    1f
+    b.eq    2f
+    mov     x2, x0                          /* past the keys of one byte: i = p */
+    b       3f
+1:  add     x2, x0, #1                      /* i = p + 1 */
+    b       3f
+2:  mov     x2, #0                          /* rlp(0) = 0x80 */
+    mov     x0, #0x80
+    lsl     x0, x0, #56
+    mov     x1, #2
+    ret
+3:  cmp     x2, #0x80
+    b.hs    4f
+    lsl     x0, x2, #56                     /* below 0x80: the byte itself */
+    mov     x1, #2
+    ret
+4:  clz     x3, x2                          /* 0x80 + n, then the n bytes of i */
+    mov     x4, #71
+    sub     x3, x4, x3
+    lsr     x3, x3, #3
+    add     x4, x3, #0x80
+    lsl     x0, x4, #56
+    mov     x4, #56
+    sub     x4, x4, x3, lsl #3
+    lsl     x4, x2, x4
+    orr     x0, x0, x4
+    add     x1, x3, #1
+    lsl     x1, x1, #1
+    ret
+END_FUNCTION lantern_trie_key
+
+/*
+ * x0 = the end of the RLP of the hex-prefix of nibbles x2 to x3 - 1 of the key x1, written at x0: x4 2 for a
+ * leaf, 0 for an extension. A leaf; uses x5-x9.
+ */
+LOCAL_FUNCTION lantern_trie_hp
+    UNWIND_END_PROLOGUE
+    sub     x5, x3, x2
+    and     x6, x5, #1                      /* an odd count: the first nibble goes with the flag */
+    add     x4, x4, x6
+    lsr     x7, x5, #1
+    add     x7, x7, #1                      /* the bytes */
+    cmp     x7, #1
+    b.eq    1f                              /* one byte, below 0x40: the byte itself */
+    add     x8, x7, #0x80
+    strb    w8, [x0], #1
+1:  lsl     x8, x4, #4
+    cbz     x6, 2f
+    NIBBLE  x9, x1, x2, x5
+    orr     x8, x8, x9
+    add     x2, x2, #1
+2:  strb    w8, [x0], #1
+3:  cmp     x2, x3
+    b.hs    4f
+    NIBBLE  x8, x1, x2, x5
+    add     x2, x2, #1
+    NIBBLE  x9, x1, x2, x5
+    add     x2, x2, #1
+    orr     x8, x9, x8, lsl #4
+    strb    w8, [x0], #1
+    b       3b
+4:  ret
+END_FUNCTION lantern_trie_hp
+
+/*
+ * The reference of the child whose RLP is the x2 bytes at x1, written at x24: the RLP itself below 32 bytes
+ * (x1 is at or after x24), else 0xa0 and its keccak256. x19 the context. A failure goes to 7f.
+ */
+.macro TRIE_REF
+    cmp     x2, #32
+    b.hs    101f
+102: ldrb   w9, [x1], #1
+    strb    w9, [x24], #1
+    subs    x2, x2, #1
+    b.ne    102b
+    b       103f
+101: ldr    x0, [x19, #TRIE_CTX_HEADER]
+    add     x3, sp, #L
+    bl      lantern_keccak_at
+    cbnz    x0, 7f
+    mov     w9, #0xa0
+    strb    w9, [x24], #1
+    add     x9, sp, #L
+    COPY32  x24, x9
+    add     x24, x24, #32
+103:
+.endm
+
+/*
+ * (context x0, lo x1, hi x2, depth x3, at x4) -> x0 status, x1 start, x2 length: the RLP of the node of the
+ * sorted keys lo to hi - 1, which share their first depth nibbles, written at or after at.
+ * x19 context, x20 lo, x21 hi, x22 depth, x23 at, x24 the write position, x25 a key or an index,
+ * x26 a nibble or a position, x27 p, x28 v. Locals: L a hash (32).
+ */
+LOCAL_FUNCTION lantern_trie_node
+    ENTER 32
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    ldr     x9, [x19, #TRIE_CTX_LIMIT]
+    sub     x9, x9, x23
+    cmp     x9, #TRIE_NODE_ROOM
+    b.lo    9f
+    add     x24, x23, #9                    /* the payload, after room for the list header */
+    sub     x9, x21, x20
+    cmp     x9, #1
+    b.ne    20f
+    mov     x0, x20                         /* a leaf: [hex-prefix of the key's nibbles past depth, value] */
+    ldr     x1, [x19, #TRIE_CTX_M]
+    bl      lantern_trie_key
+    mov     x25, x2
+    mov     x3, x1
+    mov     x1, x0
+    mov     x0, x24
+    mov     x2, x22
+    mov     x4, #2
+    bl      lantern_trie_hp
+    mov     x24, x0
+    ldr     x9, [x19, #TRIE_CTX_ITEMS]
+    add     x9, x9, x25, lsl #4
+    ldp     x1, x2, [x9]
+    ldr     x10, [x19, #TRIE_CTX_LIMIT]     /* room for the value and its header */
+    sub     x10, x10, x24
+    subs    x10, x10, #9
+    b.lo    9f
+    cmp     x10, x2
+    b.lo    9f
+    mov     x0, x24
+    bl      lantern_rlp_string
+    mov     x24, x0
+    b       80f
+20: mov     x0, x20                         /* the nibbles the first and the last key share */
+    ldr     x1, [x19, #TRIE_CTX_M]
+    bl      lantern_trie_key
+    mov     x25, x0
+    sub     x0, x21, #1
+    ldr     x1, [x19, #TRIE_CTX_M]
+    bl      lantern_trie_key
+    eor     x9, x0, x25
+    clz     x9, x9
+    lsr     x26, x9, #2                     /* the first nibble where they differ: no key is a prefix of another */
+    cmp     x26, x22
+    b.ls    40f
+    mov     x0, x24                         /* an extension: [hex-prefix of nibbles depth to it, the child below] */
+    mov     x1, x25
+    mov     x2, x22
+    mov     x3, x26
+    mov     x4, #0
+    bl      lantern_trie_hp
+    mov     x24, x0
+    mov     x0, x19
+    mov     x1, x20
+    mov     x2, x21
+    mov     x3, x26
+    mov     x4, x24
+    bl      lantern_trie_node
+    cbnz    x0, 7f
+    TRIE_REF
+    b       80f
+40: mov     x27, x20                        /* a branch: a child for each nibble at depth, then the empty value */
+    mov     x28, #0
+41: mov     x26, x27                        /* the keys of nibble v: x27 to x26 - 1 */
+42: cmp     x26, x21
+    b.hs    43f
+    mov     x0, x26
+    ldr     x1, [x19, #TRIE_CTX_M]
+    bl      lantern_trie_key
+    NIBBLE  x9, x0, x22, x10
+    cmp     x9, x28
+    b.ne    43f
+    add     x26, x26, #1
+    b       42b
+43: cmp     x26, x27
+    b.ne    44f
+    mov     w9, #0x80                       /* no child: the empty string */
+    strb    w9, [x24], #1
+    b       45f
+44: mov     x0, x19
+    mov     x1, x27
+    mov     x2, x26
+    add     x3, x22, #1
+    mov     x4, x24
+    bl      lantern_trie_node
+    cbnz    x0, 7f
+    TRIE_REF
+    mov     x27, x26
+45: add     x28, x28, #1
+    cmp     x28, #16
+    b.lo    41b
+    mov     w9, #0x80
+    strb    w9, [x24], #1
+80: add     x0, x23, #9                     /* the list header before the payload */
+    sub     x1, x24, x0
+    mov     x2, #0xc0
+    bl      lantern_rlp_prefix
+    mov     x1, x0
+    sub     x2, x24, x0
+    mov     x0, #LANTERN_OK
+7:  LEAVE 32
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 32
+END_FUNCTION lantern_trie_node
+
+/*
+ * (items, count, scratch, out): networking.md. x19 out. Locals: L the context (32).
+ */
+LOCAL_FUNCTION lantern_compute_ordered_trie_root
+    ENTER 32
+    mov     x19, x3
+    ldr     x9, [x2]
+    cmp     x9, #33
+    b.lo    9f
+    add     x10, x2, x9                     /* the context */
+    add     x11, x2, #8
+    mov     x12, #128
+    cmp     x1, x12
+    csel    x12, x1, x12, lo
+    stp     x0, x12, [sp, #(L + TRIE_CTX_ITEMS)]
+    stp     x11, x10, [sp, #(L + TRIE_CTX_HEADER)]
+    add     x4, x2, #32
+    cbnz    x1, 1f
+    mov     w9, #0x80                       /* no value: keccak256 of the RLP of the empty string */
+    strb    w9, [x4]
+    mov     x0, x11
+    mov     x1, x4
+    mov     x2, #1
+    mov     x3, x19
+    bl      lantern_keccak_at
+    LEAVE 32
+1:  mov     x2, x1
+    add     x0, sp, #L
+    mov     x1, #0
+    mov     x3, #0
+    bl      lantern_trie_node
+    cbnz    x0, 7f
+    ldr     x0, [sp, #(L + TRIE_CTX_HEADER)]    /* the root: keccak256 of the root node's RLP */
+    mov     x3, x19
+    bl      lantern_keccak_at
+7:  LEAVE 32
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 32
+END_FUNCTION lantern_compute_ordered_trie_root
+
+/* ---------------------------------------------------------------- compute_execution_block_hash */
+
+.set WITHDRAWAL_RLP_ROOM, 64            /* the RLP of one withdrawal: at most 1 + 9 + 9 + 21 + 9 bytes */
+.set BLOCKHASH_HEADER_ROOM, 9 + 1024    /* the RLP of the header: 23 fields, at most 2 * 9 + 13 * 33 + 21 + 259 + 1 + 6 * 9 + 33 + 9 bytes */
+.set REQUEST_KINDS_MAX, 5
+
+/* x27 = the end of the RLP of the 32 bytes at src, written at x27. */
+.macro RLP_B32 src
+    mov     x0, x27
+    mov     x1, \src
+    mov     x2, #32
+    bl      lantern_rlp_string
+    mov     x27, x0
+.endm
+
+/* x27 = the end of the RLP of the integer at offset off of the payload x19, written at x27. */
+.macro RLP_U64 off
+    mov     x0, x27
+    ldr     x1, [x19, #(\off)]
+    bl      lantern_rlp_uint
+    mov     x27, x0
+.endm
+
+/* x0 = scratch x22 with its arena from x25 for a callee: a Scratch at x25 rounded up to 8, its size the rest. Branches to 9f when it has no room. */
+.macro SUB_SCRATCH
+    add     x0, x25, #7
+    and     x0, x0, #-8
+    subs    x9, x24, x0
+    b.ls    9f
+    str     x9, [x0]
+.endm
+
+/*
+ * (payload, parent_beacon_block_root, execution_requests, scratch, out): networking.md.
+ * x19 payload, x20 parent_beacon_block_root, x21 execution_requests, x22 scratch, x23 out, x24 the end of
+ * scratch, x25 its arena, x26 the hash header (scratch + 8), x27 a write position, x28 a count.
+ * Locals: L ommers_hash, L+32 transactions_root, L+64 withdrawals_root, L+96 requests_hash,
+ * L+128 block_access_list_hash.
+ */
+LOCAL_FUNCTION lantern_compute_execution_block_hash
+    ENTER 160
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    ldr     x9, [x22]
+    cmp     x9, #(32 + 32 * REQUEST_KINDS_MAX)
+    b.lo    9f
+    add     x24, x22, x9
+    add     x26, x22, #8
+    add     x25, x22, #32
+    mov     w9, #0xc0                       /* ommers_hash = keccak256(rlp_encode([])) */
+    strb    w9, [x25]
+    mov     x0, x26
+    mov     x1, x25
+    mov     x2, #1
+    add     x3, sp, #L
+    bl      lantern_keccak_at
+    cbnz    x0, 7f
+    PART    x9, x28, x19, ExecutionPayload_transactions     /* transactions_root: an item for each transaction */
+    sub     x10, x24, x25
+    lsr     x10, x10, #4
+    cmp     x28, x10
+    b.hi    9f
+    mov     x10, x25
+    mov     x11, x28
+1:  cbz     x11, 2f
+    ldp     x12, x13, [x9, #8]              /* the transaction's ByteList: its offset and count */
+    add     x12, x9, x12
+    stp     x12, x13, [x10], #16
+    ldr     x12, [x9]
+    add     x9, x9, x12
+    sub     x11, x11, #1
+    b       1b
+2:  mov     x27, x25
+    add     x25, x25, x28, lsl #4
+    SUB_SCRATCH
+    mov     x2, x0
+    mov     x0, x27
+    mov     x1, x28
+    add     x3, sp, #(L + 32)
+    bl      lantern_compute_ordered_trie_root
+    cbnz    x0, 7f
+    add     x25, x22, #32
+    PART    x9, x28, x19, ExecutionPayload_withdrawals  /* withdrawals_root: the RLP of each withdrawal, then its item */
+    sub     x10, x24, x25
+    mov     x11, #(WITHDRAWAL_RLP_ROOM + 16)
+    udiv    x10, x10, x11
+    cmp     x28, x10
+    b.hi    9f
+    stp     x9, xzr, [sp, #(L + 32 + 32)]   /* the withdrawal and the count done, at the room of withdrawals_root */
+3:  ldp     x9, x10, [sp, #(L + 64)]
+    cmp     x10, x28
+    b.hs    4f
+    mov     x11, #WITHDRAWAL_RLP_ROOM
+    madd    x27, x10, x11, x25
+    add     x27, x27, #1                    /* rlp_encode([index, validator_index, address, amount]) */
+    mov     x0, x27
+    ldr     x1, [x9, #Withdrawal_index]
+    bl      lantern_rlp_uint
+    ldp     x9, x10, [sp, #(L + 64)]
+    ldr     x1, [x9, #Withdrawal_validator_index]
+    bl      lantern_rlp_uint
+    ldp     x9, x10, [sp, #(L + 64)]
+    add     x1, x9, #Withdrawal_address
+    mov     x2, #20
+    bl      lantern_rlp_string
+    ldp     x9, x10, [sp, #(L + 64)]
+    ldr     x1, [x9, #Withdrawal_amount]
+    bl      lantern_rlp_uint
+    mov     x14, x0
+    mov     x0, x27
+    sub     x1, x14, x27
+    mov     x2, #0xc0
+    bl      lantern_rlp_prefix
+    ldp     x9, x10, [sp, #(L + 64)]
+    mov     x11, #WITHDRAWAL_RLP_ROOM       /* its item, after the RLP of every withdrawal */
+    madd    x11, x28, x11, x25
+    add     x11, x11, x10, lsl #4
+    sub     x12, x14, x0
+    stp     x0, x12, [x11]
+    add     x9, x9, #Withdrawal__mem
+    add     x10, x10, #1
+    stp     x9, x10, [sp, #(L + 64)]
+    b       3b
+4:  mov     x11, #WITHDRAWAL_RLP_ROOM
+    madd    x27, x28, x11, x25              /* the items */
+    add     x25, x27, x28, lsl #4
+    SUB_SCRATCH
+    mov     x2, x0
+    mov     x0, x27
+    mov     x1, x28
+    add     x3, sp, #(L + 64)
+    bl      lantern_compute_ordered_trie_root
+    cbnz    x0, 7f
+    add     x25, x22, #32                   /* requests_hash: the SHA-256 of each element at x25, then the list */
+    add     x0, x25, #(32 * REQUEST_KINDS_MAX)
+    sub     x9, x24, x0
+    cmp     x9, #24
+    b.lo    9f
+    str     x9, [x0]
+    mov     x27, x0
+    mov     x0, x21
+    mov     x1, x27
+    bl      lantern_get_execution_requests_list
+    cbnz    x0, 7f
+    ldr     x9, [x27, #16]
+    add     x28, x27, #24
+    add     x9, x28, x9
+    str     x9, [sp, #(L + 96)]             /* the end of the elements, at the room of requests_hash */
+    mov     x27, x25
+5:  ldr     x9, [sp, #(L + 96)]
+    cmp     x28, x9
+    b.hs    6f
+    ldr     x2, [x28], #8                   /* request_hashes += sha256(request) */
+    mov     x1, x28
+    add     x28, x28, x2
+    mov     x0, x26
+    mov     x3, x27
+    add     x27, x27, #32
+    bl      lantern_sha256_at
+    cbnz    x0, 7f
+    b       5b
+6:  mov     x0, x26                         /* requests_hash = sha256(request_hashes) */
+    mov     x1, x25
+    sub     x2, x27, x25
+    add     x3, sp, #(L + 96)
+    bl      lantern_sha256_at
+    cbnz    x0, 7f
+    PART    x1, x2, x19, ExecutionPayload_block_access_list     /* block_access_list_hash = keccak256(payload.block_access_list) */
+    sub     x9, x24, x25
+    cmp     x2, x9
+    b.hi    9f
+    str     x2, [sp, #(L + 128)]
+    mov     x0, x25
+    bl      lantern_copy
+    mov     x0, x26
+    mov     x1, x25
+    ldr     x2, [sp, #(L + 128)]
+    add     x3, sp, #(L + 128)
+    bl      lantern_keccak_at
+    cbnz    x0, 7f
+    sub     x9, x24, x25                    /* the header's RLP: room for its fields, extra_data's after them */
+    PART    x10, x11, x19, ExecutionPayload_extra_data
+    add     x11, x11, #(BLOCKHASH_HEADER_ROOM + 9)
+    cmp     x9, x11
+    b.lo    9f
+    add     x27, x25, #9
+    add     x9, x19, #ExecutionPayload_parent_hash
+    RLP_B32 x9
+    add     x9, sp, #L
+    RLP_B32 x9
+    mov     x0, x27                         /* fee_recipient */
+    add     x1, x19, #ExecutionPayload_fee_recipient
+    mov     x2, #20
+    bl      lantern_rlp_string
+    mov     x27, x0
+    add     x9, x19, #ExecutionPayload_state_root
+    RLP_B32 x9
+    add     x9, sp, #(L + 32)
+    RLP_B32 x9
+    add     x9, x19, #ExecutionPayload_receipts_root
+    RLP_B32 x9
+    mov     x0, x27                         /* logs_bloom */
+    add     x1, x19, #ExecutionPayload_logs_bloom
+    mov     x2, #256
+    bl      lantern_rlp_string
+    mov     x1, #0                          /* difficulty 0 */
+    bl      lantern_rlp_uint
+    mov     x27, x0
+    RLP_U64 ExecutionPayload_block_number
+    RLP_U64 ExecutionPayload_gas_limit
+    RLP_U64 ExecutionPayload_gas_used
+    RLP_U64 ExecutionPayload_timestamp
+    mov     x0, x27                         /* extra_data */
+    PART    x1, x2, x19, ExecutionPayload_extra_data
+    bl      lantern_rlp_string
+    mov     x27, x0
+    add     x9, x19, #ExecutionPayload_prev_randao
+    RLP_B32 x9
+    mov     w9, #0x88                       /* nonce: Bytes8() */
+    strb    w9, [x27], #1
+    str     xzr, [x27], #8
+    mov     x0, x27                         /* base_fee_per_gas */
+    add     x1, x19, #ExecutionPayload_base_fee_per_gas
+    bl      lantern_rlp_uint256
+    mov     x27, x0
+    add     x9, sp, #(L + 64)
+    RLP_B32 x9
+    RLP_U64 ExecutionPayload_blob_gas_used
+    RLP_U64 ExecutionPayload_excess_blob_gas
+    RLP_B32 x20
+    add     x9, sp, #(L + 96)
+    RLP_B32 x9
+    add     x9, sp, #(L + 128)
+    RLP_B32 x9
+    RLP_U64 ExecutionPayload_slot_number
+    add     x0, x25, #9                     /* keccak256(rlp_encode([...])) */
+    sub     x1, x27, x0
+    mov     x2, #0xc0
+    bl      lantern_rlp_prefix
+    mov     x1, x0
+    sub     x2, x27, x0
+    mov     x0, x26
+    mov     x3, x23
+    bl      lantern_keccak_at
+7:  LEAVE 160
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 160
+END_FUNCTION lantern_compute_execution_block_hash
+.endif

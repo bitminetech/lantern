@@ -51,7 +51,7 @@
  * steps stay in the file unused, so the unused function warning is off for gloas.
  */
 #if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 5
+#define GLOAS_STEPS_DONE 6
 #pragma GCC diagnostic ignored "-Wunused-function"
 #else
 #define GLOAS_STEPS_DONE 9
@@ -365,7 +365,7 @@ ABI uint64_t LF(verify_partial_data_column_header_inclusion_proof)(const void *h
 ABI uint64_t lantern_seen_size(const void *room, void *size);
 ABI uint64_t lantern_seen_init(const void *room, void *seen);
 ABI uint64_t lantern_seen_copy(const void *seen, const void *room, void *out);
-ABI uint64_t lantern_seen_add_block(void *seen, const void *root, const void *payload_status);
+ABI uint64_t lantern_seen_add_block(void *seen, const void *root, const void *payload_status, const void *slot);
 ABI uint64_t lantern_seen_prune(void *seen, const void *store);
 #if FORK == FORK_BELLATRIX
 ABI uint64_t LF(validate_beacon_block_gossip)(void *seen, const void *store, const void *block, const void *now,
@@ -425,9 +425,10 @@ ABI uint64_t LF(validate_blob_sidecar_gossip)(void *seen, const void *store, con
 ABI uint64_t LF(validate_data_column_sidecar_gossip)(void *seen, const void *store, const void *sidecar, const void *now,
                                                          const void *subnet_id, const void *block_state, const void *settings,
                                                          void *scratch, void *result);
-ABI uint64_t LF(validate_partial_data_column_sidecar_gossip)(const void *store, const void *sidecar, const void *group_id,
-                                                                 const void *column_index, const void *block_state,
-                                                                 const void *settings, void *scratch, void *result);
+ABI uint64_t LF(validate_partial_data_column_sidecar_gossip)(void *seen, const void *store, const void *sidecar,
+                                                                 const void *group_id, const void *column_index,
+                                                                 const void *block_state, const void *settings, void *scratch,
+                                                                 void *result);
 ABI uint64_t LF(validate_execution_payload_envelope_gossip)(void *seen, const void *store, const void *envelope,
                                                                 const void *block_state, void *scratch, void *result);
 ABI uint64_t LF(validate_payload_attestation_message_gossip)(void *seen, const void *store, const void *message,
@@ -2026,7 +2027,7 @@ static int list_equals(const uint8_t *out, tv want) {
 }
 
 /* networking-get_custody_groups and networking-compute_columns_for_custody_group. */
-#if FORK == FORK_FULU
+#if FORK >= FORK_FULU
 static void run_custody(const char *file, const char *handler, case_file *f) {
     int groups = !strcmp(handler, "get_custody_groups");
     for (uint64_t i = 0; i < f->count; i++) {
@@ -2234,6 +2235,7 @@ static void run_rewards(const char *file, case_file *f) {
 #define NODE_BLOCK_HASH 176
 #define NODE_PARENT_BLOCK_HASH 224
 #define NODE_PAYLOAD_STATUS 208
+#define NODE_TIMELY 168 /* BlockNode_timely: bit ATTESTATION_TIMELINESS_INDEX, gloas also bit PTC_TIMELINESS_INDEX */
 enum { PAYLOAD_VALID = 0, PAYLOAD_INVALIDATED = 1, PAYLOAD_NOT_VALIDATED = 2 };
 #define NODE_SLOT 64
 #define NODE_PARENT 80
@@ -5533,6 +5535,7 @@ enum { P2P_ACT_DIAL = 1, P2P_ACT_ADOPT, P2P_ACT_REFUSE, P2P_ACT_SEND, P2P_ACT_CL
 /* The network: side 0 is the node's libp2p state, side 1 the peer's. */
 /* SLOTS_PER_EPOCH of the preset (presets/<preset>/phase0.yaml). */
 #define SLOTS_PER_EPOCH_RUNNER (strcmp(PRESET, "minimal") ? 32u : 8u)
+#define MIN_SEED_LOOKAHEAD_RUNNER 1u /* both presets */
 #define MAX_REQUEST_LIGHT_CLIENT_UPDATES_RUNNER 128 /* MAX_REQUEST_LIGHT_CLIENT_UPDATES, of both presets */
 
 /* A block of a case: its root, parent root, slot and SSZ bytes. */
@@ -9433,7 +9436,7 @@ static void root_of(const char *type, const uint8_t *value, uint8_t root[32], co
     if (CALL(ssz_hash_tree_root, type_by_name(type), value, fresh_scratch(), root) != 0) *why = "hash_tree_root status";
 }
 
-#if FORK >= FORK_ELECTRA && !defined(BLS_OFF)
+#if FORK >= FORK_ELECTRA && !defined(BLS_OFF) && GLOAS_STEP(8)
 /*
  * block-processing.md, SigTable; node.md, lantern_node_attestation_sig: the SingleAttestation value msg (240
  * bytes, its SSZ bytes) gives lantern_node_attestation_sig's entry of head, checked with crypto_bls_verify, as the
@@ -9509,6 +9512,15 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
         seen_buf seen = {NULL, 0, {1, 1, 1, 64, 1}};
         seen_make(&seen, &why);
         n.anchor = load_state(tv_bytes(tv_get(parts, "state"), &slen), slen, &n.anchor_size, &why);
+#if FORK >= FORK_GLOAS
+        /* The envelopes of the blocks' payload entries, by block root: store.payloads for the bid's parent. */
+        struct {
+            uint8_t root[32];
+            uint8_t *env;
+        } envs[16];
+        size_t nenv = 0;
+        uint64_t anchor_time = 0;
+#endif
         tv blocks = tv_get(meta, "blocks"), b = blocks + 9;
         for (uint64_t k = 0, c = rd64(blocks + 1); k < c && !why; k++, b = tv_skip(b)) {
             char key[160];
@@ -9542,10 +9554,14 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 }
                 if (st != 0) why = "get_forkchoice_store status";
                 else keep(&n.blocks, &n.nblocks, node_at(&n, 0), 0, copy_of(n.anchor, n.anchor_size), n.anchor_size);
+#if FORK >= FORK_GLOAS
+                anchor_time = rd64(n.store + STORE_TIME_MS);
+#endif
             } else if ((fl && fl[1]) || (pe && pe[1])) { /* seen, with no post-state */
                 if (!ps) status = PAYLOAD_NOT_VALIDATED;
                 uint64_t st;
-                while ((st = CALL(lantern_seen_add_block, seen.b, root, &status)) == 1 && !why) seen_grow(&seen, &why);
+                uint64_t bslot = rd64(block + field_offset("BeaconBlock", 0));
+                while ((st = CALL(lantern_seen_add_block, seen.b, root, &status, &bslot)) == 1 && !why) seen_grow(&seen, &why);
                 if (st != 0) why = "seen_add_block status";
             } else { /* imported: on_tick to its slot, then on_block */
                 uint64_t slot = rd64(block + field_offset("BeaconBlock", 0)), result = 0;
@@ -9565,13 +9581,47 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                         uint64_t node = node_count(&n) - 1;
                         keep(&n.blocks, &n.nblocks, node_at(&n, node), 0, state, size);
                         state = NULL;
-                        if (status == PAYLOAD_INVALIDATED &&
+                        if (FORK < FORK_GLOAS && status == PAYLOAD_INVALIDATED &&
                             (CALL(lantern_store_payload_status, n.store, &node, &status, &result) != 0 || result != 0))
                             why = "store_payload_status";
                     }
                     free(state);
                 }
             }
+#if FORK >= FORK_GLOAS
+            /* late: record_block_timeliness of a block after its attestation deadline. payload: the envelope
+               through on_execution_payload_envelope, with the block's payload_status as the engine's answer. */
+            tv pl = tv_get(b, "payload"), lt = tv_get(b, "late");
+            if (!why && (pl || (lt && lt[1]))) {
+                uint64_t node = UINT64_MAX;
+                for (uint64_t x = 0; x < node_count(&n); x++)
+                    if (!memcmp(node_at(&n, x), root, 32)) node = x;
+                if (node == UINT64_MAX) why = "a payload or late entry of a block that is not a node";
+                else if (lt && lt[1]) wr64((uint8_t *)(uintptr_t)node_at(&n, node) + NODE_TIMELY, 0);
+            }
+            if (!why && pl) {
+                uint64_t elen;
+                snprintf(key, sizeof key, "%.*s", (int)rd64(pl + 1), (const char *)(pl + 9));
+                uint8_t *env = decode(type_by_name("SignedExecutionPayloadEnvelope"), tv_bytes(tv_get(parts, key), &elen), elen, &vsize, &why);
+                kept_state *bk = kept_of(&n, root);
+                /* INVALIDATED: the envelope is recorded, then the engine's later answer (lantern_store_payload_status). */
+                uint64_t options[29] = {status == PAYLOAD_INVALIDATED ? PAYLOAD_NOT_VALIDATED : status, 1, 0, 0, 0};
+                uint64_t result = 0xA5A5A5A5A5A5A5A5u, node = node_count(&n);
+                uint64_t st = env && bk ? FC_RETRY(&n, &why, CALL(LF(on_execution_payload_envelope), n.store, env, bk->state, options,
+                                                                  fresh_scratch(), &result), break, NULL, 0) : 1;
+                if (!why && (st != 0 || result != 0)) why = "on_execution_payload_envelope of a payload entry";
+                for (uint64_t x = 0; x < node_count(&n); x++)
+                    if (!memcmp(node_at(&n, x), root, 32)) node = x;
+                if (!why && status == PAYLOAD_INVALIDATED &&
+                    (CALL(lantern_store_payload_status, n.store, &node, &status, &result) != 0 || result != 0))
+                    why = "store_payload_status of a payload entry";
+                if (!why && nenv == sizeof envs / sizeof envs[0]) why = "more payload entries than the runner keeps";
+                if (!why) {
+                    memcpy(envs[nenv].root, root, 32);
+                    envs[nenv++].env = env;
+                } else free(env);
+            }
+#endif
             free(signed_block);
         }
         tv fin = tv_get(meta, "finalized_checkpoint");
@@ -9587,6 +9637,17 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 free(sb);
             }
         }
+#if FORK >= FORK_GLOAS
+        /* The gloas cases record their blocks without on_tick or proposer boost (record_block_in_store): the
+           store's time stays the anchor's and its boost root is empty. The finalized checkpoint is also each
+           state's view (activate_builders). */
+        if (!why) {
+            wr64(n.store + STORE_TIME_MS, anchor_time);
+            memset(n.store + STORE_BOOST_ROOT, 0, 32);
+            for (size_t k = 0; fin && k < n.nblocks; k++)
+                memcpy(n.blocks[k].state + field_offset("BeaconState", 20), n.store + STORE_FINALIZED, 40);
+        }
+#endif
 #if FORK == FORK_FULU
         tv hdrs = tv_get(meta, "seen_partial_data_column_headers");
         b = hdrs ? hdrs + 9 : NULL;
@@ -9632,7 +9693,17 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
             char key[160];
             tv mn = tv_get(m, "message");
             snprintf(key, sizeof key, "%.*s", (int)rd64(mn + 1), (const char *)(mn + 9));
-            uint8_t *msg = decode(type_by_name(topics[t].type), tv_bytes(tv_get(parts, key), &blen), blen, &vsize, &why);
+            int mt = t; /* the topic of this message: gloas bid cases also send the preferences and envelopes a bid needs */
+#if FORK >= FORK_GLOAS
+            static const char *const kinds[] = {"proposer_preferences", "execution_payload_envelope", "execution_payload_bid"};
+            for (size_t x = 0; x < sizeof kinds / sizeof kinds[0]; x++) {
+                size_t kl = strlen(kinds[x]);
+                if (strncmp(key, kinds[x], kl) || key[kl] != '_') continue;
+                for (int y = 0; y < (int)(sizeof topics / sizeof topics[0]); y++)
+                    if (!strcmp(kinds[x], topics[y].topic)) mt = y;
+            }
+#endif
+            uint8_t *msg = decode(type_by_name(topics[mt].type), tv_bytes(tv_get(parts, key), &blen), blen, &vsize, &why);
             if (!msg) break;
             uint64_t head = fc_head(&n, &why);
             kept_state *hk = why ? NULL : kept_of(&n, node_at(&n, head));
@@ -9640,7 +9711,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
             tv tm = tv_get(m, "current_time_ms"), sn = tv_get(m, "subnet_id"), ci = tv_get(m, "column_index"), gi = tv_get(m, "group_id");
             uint64_t now = tm ? tv_u64(tm) : 0, subnet = sn ? tv_u64(sn) : 0, column = ci ? tv_u64(ci) : 0;
             uint8_t *group = NULL;
-#if FORK == FORK_FULU
+#if FORK >= FORK_FULU
             if (gi) {
                 snprintf(key, sizeof key, "%.*s", (int)rd64(gi + 1), (const char *)(gi + 9));
                 group = decode(type_by_name("PartialDataColumnGroupID"), tv_bytes(tv_get(parts, key), &blen), blen, &vsize, &why);
@@ -9655,7 +9726,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 const uint8_t *blk = nested(msg, field_offset("SignedBeaconBlock", 0));
                 slotp = blk + field_offset("BeaconBlock", 0);
                 parentp = blk + field_offset("BeaconBlock", 2);
-            } else {
+            } else if (FORK < FORK_GLOAS) {
                 const uint8_t *h = NULL; /* a SignedBeaconBlockHeader: its message first, of fixed size */
                 if (!strcmp(handler, "blob_sidecar")) h = msg + field_offset("BlobSidecar", 4);
                 else if (!strcmp(handler, "data_column_sidecar")) h = msg + field_offset("DataColumnSidecar", 4);
@@ -9672,7 +9743,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
             uint8_t *proposer = slotp && !why ? gossip_proposer_state(&n, parentp, rd64(slotp), &psize, &why) : NULL;
             const uint8_t *head_state = hk ? hk->state : NULL, *pstate = proposer ? proposer : head_state;
             uint64_t result = 0xA5A5A5A5A5A5A5A5u, st = 0;
-#if FORK >= FORK_FULU
+#if FORK == FORK_FULU
             /* networking.md, lantern_validate_partial_data_column_sidecar_gossip, Returns: with a short scratch
                (1 MiB, then up by 256 KiB, past the KZG check's need), a non-zero status leaves every Seen byte
                as it was. Each try starts from the same Seen. */
@@ -9691,9 +9762,44 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 free(snap);
             }
 #endif
+#if FORK >= FORK_GLOAS
+            /* The states and values the gloas validations read (networking.md): the head node, the state of the
+               block a message names, the bid's parent state and its copy after process_slots to bid.slot, the
+               parent's envelope, and the preferences' dependent state after process_slots to the lookahead start. */
+            uint64_t head_node[2] = {head, fc_head_status}, xsize = 0;
+            const uint8_t *named_state = NULL, *parent_env = NULL;
+            uint8_t *extra_state = NULL;
+            if (!why && !strcmp(topics[mt].topic, "data_column_sidecar")) {
+                kept_state *bk = kept_of(&n, msg + field_offset("DataColumnSidecar", 4));
+                named_state = bk ? bk->state : NULL;
+            } else if (!why && !strcmp(topics[mt].topic, "partial_data_column_sidecar")) {
+                kept_state *bk = group ? kept_of(&n, group + field_offset("PartialDataColumnGroupID", 0)) : NULL;
+                named_state = bk ? bk->state : NULL;
+            } else if (!why && !strcmp(topics[mt].topic, "execution_payload_envelope")) {
+                const uint8_t *em = nested(msg, field_offset("SignedExecutionPayloadEnvelope", 0));
+                kept_state *bk = kept_of(&n, em + field_offset("ExecutionPayloadEnvelope", 3));
+                named_state = bk ? bk->state : NULL;
+            } else if (!why && !strcmp(topics[mt].topic, "execution_payload_bid")) {
+                const uint8_t *bid = nested(msg, field_offset("SignedExecutionPayloadBid", 0));
+                const uint8_t *proot = bid + field_offset("ExecutionPayloadBid", 1);
+                kept_state *pk = kept_of(&n, proot);
+                named_state = pk ? pk->state : NULL;
+                extra_state = pk ? gossip_proposer_state(&n, proot, rd64(bid + field_offset("ExecutionPayloadBid", 7)), &xsize, &why) : NULL;
+                for (size_t x = 0; x < nenv; x++)
+                    if (!memcmp(envs[x].root, proot, 32)) parent_env = envs[x].env;
+            } else if (!why && !strcmp(topics[mt].topic, "proposer_preferences")) {
+                const uint8_t *prefs = msg + field_offset("SignedProposerPreferences", 0);
+                const uint8_t *droot = prefs + field_offset("ProposerPreferences", 0);
+                uint64_t spe = SLOTS_PER_EPOCH_RUNNER, epoch = rd64(prefs + field_offset("ProposerPreferences", 1)) / spe;
+                uint64_t start = (epoch > MIN_SEED_LOOKAHEAD_RUNNER ? epoch - MIN_SEED_LOOKAHEAD_RUNNER : 0) * spe;
+                kept_state *dk = kept_of(&n, droot);
+                named_state = dk ? dk->state : NULL;
+                extra_state = dk ? gossip_proposer_state(&n, droot, start, &xsize, &why) : NULL;
+            }
+#endif
             for (int tries = 0; tries < 24 && !why; tries++) {
                 uint8_t *snap = copy_of(seen.b, seen.size);
-                const char *nm = topics[t].topic;
+                const char *nm = topics[mt].topic;
                 void *sb = seen.b, *store = n.store;
                 if (!strcmp(nm, "beacon_block")) {
 #if FORK == FORK_BELLATRIX
@@ -9707,7 +9813,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 else if (!strcmp(nm, "beacon_aggregate_and_proof"))
                     st = CALL(LF(validate_beacon_aggregate_and_proof_gossip), sb, store, msg, &now, head_state, fresh_scratch(), &result);
                 else if (!strcmp(nm, "beacon_attestation")) {
-#if FORK >= FORK_ELECTRA && !defined(BLS_OFF)
+#if FORK >= FORK_ELECTRA && !defined(BLS_OFF) && GLOAS_STEP(8)
                     if (tries == 0) why = sig_table_fill(msg, head_state); /* the check reads the SigTable's entry */
 #endif
                     st = CALL(LF(validate_beacon_attestation_gossip), sb, store, msg, &now, &subnet, head_state, fresh_scratch(), &result);
@@ -9733,7 +9839,24 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                     st = CALL(LF(validate_blob_sidecar_gossip), sb, store, msg, &now, &subnet, head_state, pstate, kzg_settings,
                               fresh_scratch(), &result);
 #endif
-#if FORK >= FORK_FULU
+#if FORK >= FORK_GLOAS
+                else if (!strcmp(nm, "data_column_sidecar"))
+                    st = CALL(LF(validate_data_column_sidecar_gossip), sb, store, msg, &now, &subnet, named_state, kzg_settings,
+                              fresh_scratch(), &result);
+                else if (!strcmp(nm, "partial_data_column_sidecar"))
+                    st = CALL(LF(validate_partial_data_column_sidecar_gossip), sb, store, msg, group, &column, named_state, kzg_settings,
+                              fresh_scratch(), &result);
+                else if (!strcmp(nm, "execution_payload_envelope"))
+                    st = CALL(LF(validate_execution_payload_envelope_gossip), sb, store, msg, named_state, fresh_scratch(), &result);
+                else if (!strcmp(nm, "payload_attestation_message"))
+                    st = CALL(LF(validate_payload_attestation_message_gossip), sb, store, msg, &now, head_state, fresh_scratch(), &result);
+                else if (!strcmp(nm, "execution_payload_bid"))
+                    st = CALL(LF(validate_execution_payload_bid_gossip), sb, store, msg, &now, head_node, named_state,
+                              extra_state ? extra_state : named_state, parent_env, fresh_scratch(), &result);
+                else
+                    st = CALL(LF(validate_proposer_preferences_gossip), sb, store, msg, &now, head_node,
+                              extra_state ? extra_state : named_state, fresh_scratch(), &result);
+#elif FORK >= FORK_FULU
                 else if (!strcmp(nm, "data_column_sidecar"))
                     st = CALL(LF(validate_data_column_sidecar_gossip), sb, store, msg, &now, &subnet, head_state, pstate, kzg_settings,
                               fresh_scratch(), &result);
@@ -9800,6 +9923,9 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
             }
 #endif
             free(proposer);
+#if FORK >= FORK_GLOAS
+            free(extra_state);
+#endif
             free(group);
             free(msg);
         }
@@ -9811,6 +9937,9 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
         free(n.anchor);
         free(seen.b);
         free(prune_ms);
+#if FORK >= FORK_GLOAS
+        for (size_t k = 0; k < nenv; k++) free(envs[k].env);
+#endif
         memcpy(config, base_config, CONFIG_SIZE);
         report(file, name, len, why == NULL, why);
     }
@@ -13778,9 +13907,16 @@ int main(int argc, char **argv) {
         else if (!strncmp(kind, "fork_choice-", 12)) run_fork_choice(file, argv[1], &f, 0);
         else if (!strncmp(kind, "fork_choice_compliance-", 23)) run_fork_choice(file, argv[1], &f, 1);
 #endif
+#if GLOAS_STEP(6)
+        else if (!bls_off && !strncmp(kind, "networking-gossip_", 18)) run_gossip(file, argv[1], kind + 18, &f);
+#if FORK >= FORK_FULU
+        else if (!bls_off && (!strcmp(kind, "networking-get_custody_groups") ||
+                              !strcmp(kind, "networking-compute_columns_for_custody_group")))
+            run_custody(file, kind + 11, &f);
+#endif
+#endif
 #if GLOAS_STEP(9)
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);
-        else if (!bls_off && !strncmp(kind, "networking-gossip_", 18)) run_gossip(file, argv[1], kind + 18, &f);
         else if (!bls_off && !strncmp(kind, "p2p-", 4)) run_p2p(file, kind + 4, &f);
         else if (!bls_off && !strncmp(kind, "reqresp-", 8)) run_reqresp(file, kind + 8, &f);
         else if (!bls_off && !strncmp(kind, "engine-", 7)) run_engine(file, kind + 7, &f);
@@ -13812,11 +13948,6 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "db-index")) run_db_index(file, &f);
         else if (!bls_off && !strcmp(kind, "db-state_diff")) run_db_state_diff(file, &f);
         else if (!bls_off && !strncmp(kind, "eth1-", 5)) run_eth1(file, kind, &f);
-#if FORK == FORK_FULU
-        else if (!bls_off && (!strcmp(kind, "networking-get_custody_groups") ||
-                              !strcmp(kind, "networking-compute_columns_for_custody_group")))
-            run_custody(file, kind + 11, &f);
-#endif
 #if FORK >= FORK_DENEB
         else if (!bls_off && !strcmp(kind, "merkle_proof-single_merkle_proof")) run_merkle_proof(file, &f);
 #endif

@@ -476,6 +476,66 @@ LOCAL_FUNCTION lantern_should_extend_payload
 END_FUNCTION lantern_should_extend_payload
 
 /*
+ * x0 = should_build_on_full(store x0, ForkChoiceNode x1, slot x2), for a node whose status is not
+ * PAYLOAD_STATUS_PENDING. Locals: sp+16 the BlockNode.
+ */
+LOCAL_FUNCTION lantern_should_build_on_full
+    FRAME 16
+    ldp     x3, x4, [x1]                    /* the node's index and payload status */
+    NODE    x5, x0, x3
+    ldr     x6, [x5, #BlockNode_slot]       /* store.blocks[head.root].slot + 1 != slot: whether it is full */
+    add     x6, x6, #1
+    cmp     x6, x2
+    b.eq    1f
+    cmp     x4, #PAYLOAD_STATUS_FULL
+    cset    x0, eq
+    UNFRAME 16
+1:  cmp     x4, #PAYLOAD_STATUS_EMPTY
+    b.eq    8f
+    str     x5, [sp, #16]
+    mov     x0, x5                          /* payload_timeliness(store, head.root, timely=False) */
+    mov     x1, #0
+    mov     x2, #0
+    bl      lantern_payload_vote
+    cbnz    x0, 8f
+    ldr     x0, [sp, #16]                   /* payload_data_availability(store, head.root, available=False) */
+    mov     x1, #1
+    mov     x2, #0
+    bl      lantern_payload_vote
+    cbnz    x0, 8f
+    mov     x0, #1
+    UNFRAME 16
+8:  mov     x0, #0
+    UNFRAME 16
+END_FUNCTION lantern_should_build_on_full
+
+/*
+ * x0 = is_valid_dependent_root(store x0, node x1, dependent_slot x2) with x3 the node of get_head(store):
+ * 1 when node x1 is the head, or a node whose parent is x1 has a slot above dependent_slot. A leaf;
+ * uses x4-x6.
+ */
+LOCAL_FUNCTION lantern_is_valid_dependent_root
+    UNWIND_END_PROLOGUE
+    cmp     x1, x3
+    b.eq    9f
+    PART    x4, x5, x0, Store_blocks
+1:  cbz     x5, 8f
+    ldr     x6, [x4, #BlockNode_parent]
+    cmp     x6, x1
+    b.ne    2f
+    ldr     x6, [x4, #BlockNode_slot]
+    cmp     x6, x2
+    b.hi    9f
+2:  add     x4, x4, #BlockNode__mem
+    sub     x5, x5, #1
+    b       1b
+8:  mov     x0, #0
+    ret
+9:  mov     x0, #1
+    ret
+END_FUNCTION lantern_is_valid_dependent_root
+
+/*
  * should_apply_proposer_boost after its first two checks: the parent of the boosted node x1 is from the
  * previous slot, and x2 is get_attestation_score of the parent's pending node. x0 = status, x1 = 1 when
  * the boost applies. x19 store, x20 the boosted node, x21 head weight, x22 the parent, x23 threshold.
@@ -2275,6 +2335,31 @@ SPEC_END on_attester_slashing
 /* ---------------------------------------------------------------- get_proposer_head */
 
 /*
+ * x0 = is_proposer_equivocation(store x0, node x1): 1 when more than one node has the proposer index
+ * and the slot of node x1, else 0. A leaf; uses x2-x8, x16, x17.
+ */
+LOCAL_FUNCTION lantern_is_proposer_equivocation
+    UNWIND_END_PROLOGUE
+    NODE    x2, x0, x1
+    ldr     x3, [x2, #BlockNode_proposer_index]
+    ldr     x4, [x2, #BlockNode_slot]
+    PART    x5, x6, x0, Store_blocks
+    mov     x7, #0
+1:  cbz     x6, 2f
+    ldr     x8, [x5, #BlockNode_proposer_index]
+    ldr     x2, [x5, #BlockNode_slot]
+    cmp     x8, x3
+    ccmp    x2, x4, #0, eq
+    cinc    x7, x7, eq
+    add     x5, x5, #BlockNode__mem
+    sub     x6, x6, #1
+    b       1b
+2:  cmp     x7, #1
+    cset    x0, hi
+    ret
+END_FUNCTION lantern_is_proposer_equivocation
+
+/*
  * x19 store, x20 head node, x21 slot, x22 head state, x23 scratch, x24 out, x25 parent node,
  * x26 the conditions, x27 scratch size, x28 head weight.
  * Locals: L committee count, L+8 index, L+16 epoch, L+24 committee, L+32 reorg threshold, L+40 gloas:
@@ -2434,22 +2519,10 @@ SPEC_FUNCTION get_proposer_head
     cmp     x1, x28
     b.ls    62f
     orr     x26, x26, #64
-62: NODE    x9, x19, x20                    /* is_proposer_equivocation */
-    ldr     x10, [x9, #BlockNode_proposer_index]
-    ldr     x11, [x9, #BlockNode_slot]
-    PART    x12, x13, x19, Store_blocks
-    mov     x14, #0
-63: cbz     x13, 64f
-    ldr     x15, [x12, #BlockNode_proposer_index]
-    ldr     x16, [x12, #BlockNode_slot]
-    cmp     x15, x10
-    ccmp    x16, x11, #0, eq
-    cinc    x14, x14, eq
-    add     x12, x12, #BlockNode__mem
-    sub     x13, x13, #1
-    b       63b
-64: cmp     x14, #1
-    b.ls    65f
+62: mov     x0, x19                         /* is_proposer_equivocation */
+    mov     x1, x20
+    bl      lantern_is_proposer_equivocation
+    cbz     x0, 65f
     orr     x26, x26, #256
 65:
 .if FORK >= FORK_FULU
@@ -3544,8 +3617,29 @@ SPEC_FUNCTION is_data_available
 SPEC_END is_data_available
 .endif
 
-.if FORK == FORK_FULU
+.if FORK >= FORK_GLOAS
+/* Gloas (sidecar x0, bid x1, out x2): the bid's blob_kzg_commitments are the commitments. */
+SPEC_LEAF verify_data_column_sidecar
+    str     xzr, [x2]
+    ldr     x9, [x0, #DataColumnSidecar_index]      /* sidecar.index < NUMBER_OF_COLUMNS */
+    cmp     x9, #NUMBER_OF_COLUMNS
+    b.hs    8f
+    LDQ     x9, x0, DataColumnSidecar_column + 8
+    cbz     x9, 8f                          /* a sidecar for zero blobs is invalid */
+    LDQ     x10, x1, ExecutionPayloadBid_blob_kzg_commitments + 8
+    cmp     x9, x10                         /* as many cells as commitments */
+    b.ne    8f
+    LDQ     x10, x0, DataColumnSidecar_kzg_proofs + 8
+    cmp     x9, x10                         /* as many cells as proofs */
+    b.ne    8f
+    mov     x9, #1
+    str     x9, [x2]
+8:  RETURN_OK
+SPEC_END verify_data_column_sidecar
+.endif
 
+.if FORK >= FORK_FULU
+.if FORK == FORK_FULU
 /* x19 sidecar, x20 config, x21 out. Locals: L epoch, L+8 blob parameters (16). */
 SPEC_FUNCTION verify_data_column_sidecar
     ENTER 32
@@ -3580,6 +3674,7 @@ SPEC_FUNCTION verify_data_column_sidecar
 8:  mov     x0, #LANTERN_OK
     LEAVE 32
 SPEC_END verify_data_column_sidecar
+.endif
 
 /* A list of x23 entries of stride bytes at the end of scratch x21, below x28: reg = its address. Uses x9, x10. */
 .macro DA_LIST reg, stride
@@ -3595,16 +3690,26 @@ SPEC_END verify_data_column_sidecar
 
 /*
  * x19 sidecar, x20 settings, x21 scratch, x22 out, x23 n, x24 commitments, x25 cell indices,
- * x26 cells, x27 proofs, x28 scratch size left. Locals: L valid.
+ * x26 cells, x27 proofs, x28 scratch size left. Locals: L valid, L+8 gloas: the bid.
+ * Fulu (sidecar, settings, scratch, out); gloas (sidecar, bid, settings, scratch, out).
  */
 SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
     ENTER 16
     mov     x19, x0
+.if FORK >= FORK_GLOAS
+    str     x1, [sp, #(L + 8)]
+    mov     x20, x2
+    mov     x21, x3
+    mov     x22, x4
+    str     xzr, [x22]
+    LDQ     x23, x1, ExecutionPayloadBid_blob_kzg_commitments + 8
+.else
     mov     x20, x1
     mov     x21, x2
     mov     x22, x3
     str     xzr, [x22]
     LDQ     x23, x19, DataColumnSidecar_kzg_commitments + 8
+.endif
     MOVQ    x9, DA_SCRATCH_PER_BLOB
     umulh   x10, x23, x9
     cbnz    x10, 9f
@@ -3615,12 +3720,17 @@ SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
     ldr     x28, [x21]
     cmp     x28, x9
     b.lo    9f
-    DA_LIST x24, 48                         /* commitments_bytes = sidecar.kzg_commitments */
+    DA_LIST x24, 48                         /* commitments_bytes = sidecar.kzg_commitments; gloas: the bid's */
     DA_LIST x25, 8                          /* cell_indices = [sidecar.index] * len(sidecar.column) */
     DA_LIST x26, CRYPTO_KZG_CELL_SIZE       /* cells = sidecar.column */
     DA_LIST x27, 48                         /* proofs_bytes = sidecar.kzg_proofs */
     add     x0, x24, #LIST_FIXED
+.if FORK >= FORK_GLOAS
+    ldr     x9, [sp, #(L + 8)]
+    PART    x1, x2, x9, ExecutionPayloadBid_blob_kzg_commitments
+.else
     PART    x1, x2, x19, DataColumnSidecar_kzg_commitments
+.endif
     mov     x9, #48
     mul     x2, x2, x9
     bl      lantern_copy
@@ -3663,6 +3773,9 @@ SPEC_END verify_data_column_sidecar_kzg_proofs
 .if CRYPTO_KZG_CELL_SIZE != 2048
 .error "lantern_verify_data_column_sidecar_kzg_proofs sizes cells with a shift by 11"
 .endif
+.endif
+
+.if FORK == FORK_FULU
 
 /*
  * x19 sidecar, x20 settings, x21 config, x22 scratch, x23 out, x24 sidecars left, x25 scratch size,

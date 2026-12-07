@@ -1,1 +1,1 @@
-ssz_static operations epoch_processing sanity rewards finality random shuffling fork transition fork_choice fork_choice_compliance
+ssz_static operations epoch_processing sanity rewards finality random shuffling fork transition fork_choice fork_choice_compliance networking

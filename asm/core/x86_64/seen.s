@@ -3,7 +3,7 @@
  * Requirements: docs/reference/networking.md.
  */
 
-.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 40 || SeenRoot__mem != 128 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
+.if SeenKey__mem != 32 || SeenBits__mem != 320 || SeenBlock__mem != 48 || SeenRoot__mem != 128 || SEEN_BITS_BYTES * 8 < MAX_VALIDATORS_PER_COMMITTEE || SEEN_BITS_BYTES * 8 < SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
@@ -169,13 +169,15 @@ FUNCTION lantern_seen_copy
     LEAVE 0
 END_FUNCTION lantern_seen_copy
 
-/* Locals: rsp+0 seen, rsp+8 root, rsp+16 payload_status. */
+/* Locals: rsp+0 seen, rsp+8 root, rsp+16 payload_status, rsp+24 slot. */
 FUNCTION lantern_seen_add_block
     FRAME 32
     mov     (%rdx), %rdx
+    mov     (%rcx), %rcx
     mov     %rdi, 0(%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rdx, 16(%rsp)
+    mov     %rcx, 24(%rsp)
     call    lantern_seen_find_block
     test    %rax, %rax
     jnz     2f
@@ -197,6 +199,8 @@ FUNCTION lantern_seen_add_block
     COPY32  %rax, %rsi
 2:  mov     16(%rsp), %rdx
     mov     %rdx, SeenBlock_payload_status(%rax)
+    mov     24(%rsp), %rdx
+    mov     %rdx, SeenBlock_slot(%rax)
     xor     %eax, %eax
     UNFRAME 32
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax

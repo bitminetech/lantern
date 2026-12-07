@@ -760,3 +760,126 @@ SPEC_FUNCTION process_consolidation_request
     LEAVE 48
 SPEC_END process_consolidation_request
 .endif
+
+/* ---------------------------------------------------------------- get_execution_requests_list */
+
+/* The SSZ bytes of one request of each kind. */
+.set DEPOSIT_REQUEST_SSZ, 48 + 32 + 8 + 96 + 8
+.set WITHDRAWAL_REQUEST_SSZ, 20 + 48 + 8
+.set CONSOLIDATION_REQUEST_SSZ, 20 + 48 + 48
+.set BUILDER_DEPOSIT_REQUEST_SSZ, 48 + 32 + 8 + 96
+.set BUILDER_EXIT_REQUEST_SSZ, 20 + 48
+
+.if FORK >= FORK_ELECTRA
+.if DepositRequest_pubkey != 0 || DepositRequest_withdrawal_credentials != 48 || DepositRequest_amount != 80 || DepositRequest_signature != 88 || DepositRequest_index != 184 || DepositRequest__mem != DEPOSIT_REQUEST_SSZ
+.error "a DepositRequest value is its SSZ bytes"
+.endif
+.if ConsolidationRequest_source_address != 0 || ConsolidationRequest_source_pubkey != 20 || ConsolidationRequest_target_pubkey != 68 || ConsolidationRequest__mem != CONSOLIDATION_REQUEST_SSZ
+.error "a ConsolidationRequest value is its SSZ bytes"
+.endif
+.if WithdrawalRequest_source_address != 0 || WithdrawalRequest_validator_pubkey != 20
+.error "a WithdrawalRequest value starts with its first 68 SSZ bytes"
+.endif
+.if DEPOSIT_REQUEST_TYPE != 0 || WITHDRAWAL_REQUEST_TYPE != 1 || CONSOLIDATION_REQUEST_TYPE != 2
+.error "get_execution_requests_list writes the kind's position as its type"
+.endif
+.if FORK >= FORK_GLOAS
+.if BuilderDepositRequest_pubkey != 0 || BuilderDepositRequest_withdrawal_credentials != 48 || BuilderDepositRequest_amount != 80 || BuilderDepositRequest_signature != 88 || BuilderDepositRequest__mem != BUILDER_DEPOSIT_REQUEST_SSZ
+.error "a BuilderDepositRequest value is its SSZ bytes"
+.endif
+.if BuilderExitRequest_source_address != 0 || BuilderExitRequest_pubkey != 20
+.error "a BuilderExitRequest value starts with its 68 SSZ bytes"
+.endif
+.if BUILDER_DEPOSIT_REQUEST_TYPE != 3 || BUILDER_EXIT_REQUEST_TYPE != 4
+.error "get_execution_requests_list writes the kind's position as its type"
+.endif
+.set REQUEST_KINDS, 5
+.else
+.set REQUEST_KINDS, 3
+.endif
+
+/*
+ * (execution_requests, out): rbx the requests, rbp out, r12 the write position, r13 the type,
+ * r14 the entries, r15 their count, S7 the SSZ bytes of one, S8 the bytes of its value, S9 the bytes
+ * of the value that are SSZ bytes.
+ */
+SPEC_FUNCTION get_execution_requests_list
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    lea     24(%rbp), %r12
+    xor     %r13d, %r13d
+1:  cmp     $REQUEST_KINDS, %r13            # each kind, in type order
+    jae     9f
+    test    %r13, %r13
+    jz      10f
+    cmp     $2, %r13
+    jb      11f
+    je      12f
+.if FORK >= FORK_GLOAS
+    cmp     $3, %r13
+    je      13f
+    PART    %r14, %r15, %rbx, ExecutionRequests_builder_exits
+    movq    $BUILDER_EXIT_REQUEST_SSZ, S7(%rsp)
+    movq    $BuilderExitRequest__mem, S8(%rsp)
+    movq    $BUILDER_EXIT_REQUEST_SSZ, S9(%rsp)
+    jmp     4f
+13: PART    %r14, %r15, %rbx, ExecutionRequests_builder_deposits
+    movq    $BUILDER_DEPOSIT_REQUEST_SSZ, S7(%rsp)
+    movq    $BuilderDepositRequest__mem, S8(%rsp)
+    movq    $BUILDER_DEPOSIT_REQUEST_SSZ, S9(%rsp)
+    jmp     4f
+.endif
+10: PART    %r14, %r15, %rbx, ExecutionRequests_deposits
+    movq    $DEPOSIT_REQUEST_SSZ, S7(%rsp)
+    movq    $DepositRequest__mem, S8(%rsp)
+    movq    $DEPOSIT_REQUEST_SSZ, S9(%rsp)
+    jmp     4f
+11: PART    %r14, %r15, %rbx, ExecutionRequests_withdrawals
+    movq    $WITHDRAWAL_REQUEST_SSZ, S7(%rsp)
+    movq    $WithdrawalRequest__mem, S8(%rsp)
+    movq    $(20 + 48), S9(%rsp)
+    jmp     4f
+12: PART    %r14, %r15, %rbx, ExecutionRequests_consolidations
+    movq    $CONSOLIDATION_REQUEST_SSZ, S7(%rsp)
+    movq    $ConsolidationRequest__mem, S8(%rsp)
+    movq    $CONSOLIDATION_REQUEST_SSZ, S9(%rsp)
+4:  test    %r15, %r15                      # an empty list: no element
+    jz      8f
+    mov     S7(%rsp), %rax                  # the element: its length, the type, the requests
+    imul    %r15, %rax
+    inc     %rax
+    mov     (%rbp), %rcx                    # room: 8 + the element
+    add     %rbp, %rcx
+    sub     %r12, %rcx
+    lea     8(%rax), %rdx
+    cmp     %rdx, %rcx
+    jb      7f
+    mov     %rax, (%r12)
+    mov     %r13b, 8(%r12)
+    add     $9, %r12
+5:  mov     %r12, %rdi                      # each request's SSZ bytes
+    mov     %r14, %rsi
+    mov     S9(%rsp), %rcx
+    rep movsb
+    cmp     $1, %r13                        # a withdrawal request: its amount after a pad of its value
+    jne     6f
+    mov     WithdrawalRequest_amount(%r14), %rax
+    mov     %rax, (%rdi)
+6:  add     S7(%rsp), %r12
+    add     S8(%rsp), %r14
+    dec     %r15
+    jnz     5b
+8:  inc     %r13
+    jmp     1b
+9:  lea     24(%rbp), %rax
+    mov     %r12, %rcx
+    sub     %rax, %rcx
+    movq    $24, 8(%rbp)
+    mov     %rcx, 16(%rbp)
+    xor     %eax, %eax
+    LEAVE 0
+7:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 0
+SPEC_END get_execution_requests_list
+.endif
