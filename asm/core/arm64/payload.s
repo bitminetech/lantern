@@ -458,6 +458,12 @@ SPEC_FUNCTION process_execution_payload_bid
     str     xzr, [x23]
     ldr     x24, [x22]
     PART    x25, x9, x20, SignedExecutionPayloadBid_message
+    ldr     x9, [x25]                       /* room for the bid in state.latest_execution_payload_bid, before any change */
+    LDQ     x10, x19, BeaconState_latest_execution_payload_bid
+    LDQ     x11, x19, BeaconState_payload_expected_withdrawals
+    sub     x11, x11, x10
+    cmp     x9, x11
+    b.hi    9f
     ldr     x26, [x25, #ExecutionPayloadBid_builder_index]
     ldr     x27, [x25, #ExecutionPayloadBid_value]
     mov     x0, #LANTERN_INVALID_PAYLOAD_BID
@@ -578,12 +584,8 @@ SPEC_FUNCTION process_execution_payload_bid
     str     x26, [x9, #(BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_builder_index)]
     ldr     x12, [sp, #(L + 72)]
     str     x12, [x9, #BuilderPendingPayment_proposer_index]
-5:  ldr     x2, [x25]                       /* state.latest_execution_payload_bid = bid */
+5:  ldr     x2, [x25]                       /* state.latest_execution_payload_bid = bid, in the room checked first */
     LDQ     x9, x19, BeaconState_latest_execution_payload_bid
-    LDQ     x10, x19, BeaconState_payload_expected_withdrawals
-    sub     x10, x10, x9
-    cmp     x2, x10
-    b.hi    9f
     add     x0, x19, x9
     mov     x1, x25
     bl      lantern_copy
@@ -593,6 +595,6 @@ SPEC_FUNCTION process_execution_payload_bid
 6:  str     x0, [x23]
     b       8b
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    b       7b
 SPEC_END process_execution_payload_bid
 .endif

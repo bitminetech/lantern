@@ -12,6 +12,7 @@ Apply blocks and advance slots.
 - [`lantern_process_slot`](#function-lantern_process_slot): caches the roots of one slot.
 - [`lantern_slots_room`](#function-lantern_slots_room): whether a state has the room, and a scratch the bytes, to process slots up to a slot.
 - [`lantern_block_room`](#function-lantern_block_room): whether a state has room for the appends of a block body.
+- [`lantern_parent_room`](#function-lantern_parent_room): whether a state has room for the appends of lantern_apply_parent_execution_payload.
 - [`lantern_block_scratch`](#function-lantern_block_scratch): the scratch that lantern_process_block needs for a block body.
 - [`lantern_requests_room`](#function-lantern_requests_room): whether a state has room for the appends of the execution requests of a block body.
 
@@ -180,7 +181,7 @@ lantern_process_slots(state, slot, config, scratch, result) -> status
 
 ## Function `lantern_process_slot`
 
-Stores the state root, fills the latest header's state root when it is zero, and stores the header's root.
+Stores the state root, fills the latest header's state root when it is zero, and stores the header's root; gloas also clears the next slot's payload availability.
 
 ### Signature
 
@@ -208,6 +209,7 @@ lantern_process_slot(state, config, scratch) -> status
 
 ### Function does
 
+- Gloas: then execution_payload_availability[(state.slot + 1) % SLOTS_PER_HISTORICAL_ROOT] = 0.
 - The state root is lantern_state_root with the `StateCache` at `CONFIG_STATE_CACHE` of `config`; the header root, `ssz_hash_tree_root` of asm-ssz.
 
 ### Function never
@@ -259,6 +261,7 @@ lantern_slots_room(state, slot, scratch, extra) -> (status, epochs)
 ### Function does
 
 - Returns the epochs that reaching `slot` crosses as its second value.
+- Gloas: the room also holds SLOTS_PER_EPOCH builder pending withdrawals for each epoch crossed (lantern_process_builder_pending_payments).
 
 ### Function never
 
@@ -308,7 +311,8 @@ lantern_block_room(state, body) -> status
 
 ### Function does
 
-- Counts an eth1 data vote, a validator for each deposit and, in phase0, a PendingAttestation for each attestation in each epoch's list, and the appends of the execution requests (lantern_requests_room).
+- Phase0 to fulu: counts an eth1 data vote, a validator for each deposit and, in phase0, a PendingAttestation for each attestation in each epoch's list, and the appends of the execution requests (lantern_requests_room).
+- Gloas: counts an eth1 data vote, the appends of the parent's execution requests (lantern_parent_room), the bytes of the bid in state.latest_execution_payload_bid, and MAX_WITHDRAWALS_PER_PAYLOAD entries in state.payload_expected_withdrawals, the room a copy gives it (state.md).
 
 ### Function never
 
@@ -325,6 +329,55 @@ lantern_block_room(state, body) -> status
 - Symbol: `lantern_block_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `body`.
+
+## Function `lantern_parent_room`
+
+Whether a state has room for the appends of lantern_apply_parent_execution_payload.
+
+### Signature
+
+```
+lantern_parent_room(state, requests) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `requests` | input | `ExecutionRequests` |
+
+### Returns
+
+- `LANTERN_OK`: the room is there.
+- `LANTERN_BUFFER_TOO_SMALL`: it is not.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+
+### Function does
+
+- Counts a pending deposit for each deposit request and for the excess of each switch to compounding (a consolidation request), a pending partial withdrawal for each withdrawal request, a pending consolidation for each consolidation request, a builder for each builder deposit request, and one builder pending withdrawal.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_parent_room`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `state`, `requests`.
 
 ## Function `lantern_block_scratch`
 
@@ -350,6 +403,7 @@ lantern_block_scratch(body, validators) -> bytes
 ### Function does
 
 - Returns the bytes of scratch, its `size` field included.
+- Gloas: at least the scratch of lantern_process_withdrawals and of lantern_process_payload_attestation.
 
 ### Function never
 

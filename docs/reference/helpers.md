@@ -41,6 +41,7 @@ Shuffling, domains and signing roots.
 - [`lantern_compute_shuffled_index`](#function-lantern_compute_shuffled_index): where one index lands in the shuffle.
 - [`lantern_get_seed`](#function-lantern_get_seed): the seed of an epoch for a domain type.
 - [`lantern_compute_proposer_index`](#function-lantern_compute_proposer_index): picks one proposer, weighted by effective balance.
+- [`lantern_compute_balance_weighted_selection`](#function-lantern_compute_balance_weighted_selection): size candidates drawn by effective balance, with repeats, from indices in order or shuffled.
 - [`lantern_compute_proposer_indices`](#function-lantern_compute_proposer_indices): the proposers of each slot of an epoch.
 - [`lantern_get_beacon_proposer_indices`](#function-lantern_get_beacon_proposer_indices): the proposers of an epoch from the state.
 - [`lantern_compute_fork_data_root`](#function-lantern_compute_fork_data_root): the root of a ForkData.
@@ -1519,13 +1520,70 @@ lantern_compute_proposer_index(state, indices, seed, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_proposer_index` in the object of every fork, with `_` before it on macOS; `lantern_compute_proposer_index` inside the object.
+- Symbol: `lantern_<fork>_compute_proposer_index` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_compute_proposer_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `indices`, `seed`, `scratch`, `out`.
 
+## Function `lantern_compute_balance_weighted_selection`
+
+size candidates drawn by effective balance, with repeats, from indices in order or shuffled.
+
+### Signature
+
+```
+lantern_compute_balance_weighted_selection(state, indices, seed, size, shuffle_indices, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `indices` | input | `IndexList` of validator indices |
+| `seed` | input | Bytes32 |
+| `size` | input | u64 |
+| `shuffle_indices` | input | u64: 1 or 0 |
+| `scratch` | scratch | `Scratch` |
+| `out` | output | `size` u64 validator indices |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the indices.
+- `LANTERN_INVALID_NO_INDICES`: `indices` is empty.
+- `LANTERN_INVALID_OVERFLOW`: an effective balance times 2^16 - 1 passes 2^64 - 1.
+
+### Caller must
+
+- Pass indices below the number of validators.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Draws a 16-bit value for candidate i from sha256(seed + uint_to_bytes(i // 16)) against MAX_EFFECTIVE_BALANCE_ELECTRA, as the spec does.
+- With `shuffle_indices` 1: compute_shuffled_index of each candidate inline, with the pivots of the `SHUFFLE_ROUND_COUNT` rounds once for the seed, as lantern_compute_proposer_index does.
+- Hashes the random bytes once for each 16 candidates.
+- Does not read `scratch`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own with the mainnet preset: 992 bytes on x86-64 (return address included), 992 bytes on ARM64, 992 bytes on RISC-V.
+- Stack of its own with the minimal preset: 992 bytes on x86-64 (return address included), 352 bytes on ARM64, 992 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_compute_balance_weighted_selection` in the object of gloas, with `_` before it on macOS; `lantern_compute_balance_weighted_selection` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `indices`, `seed`, `size`, `shuffle_indices`, `scratch`, `out`.
+
 ## Function `lantern_compute_proposer_indices`
 
-For each slot of epoch, lantern_compute_proposer_index with the seed sha256(seed + uint_to_bytes(slot)).
+For each slot of epoch, lantern_compute_proposer_index with the seed sha256(seed + uint_to_bytes(slot)); gloas: lantern_compute_balance_weighted_selection of size 1, shuffled.
 
 ### Signature
 
@@ -1560,7 +1618,7 @@ lantern_compute_proposer_indices(state, epoch, seed, indices, scratch, out) -> s
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -1571,7 +1629,7 @@ lantern_compute_proposer_indices(state, epoch, seed, indices, scratch, out) -> s
 
 ## Function `lantern_get_beacon_proposer_indices`
 
-lantern_compute_proposer_indices with the active validators and the DOMAIN_BEACON_PROPOSER seed of epoch.
+lantern_compute_proposer_indices with the active validators and the DOMAIN_BEACON_PROPOSER seed of epoch; gloas leaves out slashed validators.
 
 ### Signature
 
@@ -1597,6 +1655,10 @@ lantern_get_beacon_proposer_indices(state, epoch, scratch, out) -> status
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Gloas: drops the slashed validators from the active list in place, in order, before lantern_compute_proposer_indices.
 
 ### Function never
 

@@ -192,6 +192,7 @@ SPEC_FUNCTION get_seed
     UNFRAME 64
 SPEC_END get_seed
 
+.if FORK <= FORK_FULU
 /*
  * rbx state, rbp indices, r12 seed, r13 scratch, r14 out, r15 i, S7 the index, S8 scratch size,
  * S9 candidate, S10 the round. Locals: L the position, L+8 total, L+16 the flip, L+24 message
@@ -341,14 +342,150 @@ SPEC_FUNCTION compute_proposer_index
 8:  mov     $LANTERN_INVALID_NO_INDICES, %eax
     LEAVE 896
 SPEC_END compute_proposer_index
+.else
+/*
+ * (state, indices, seed, size, shuffle_indices, scratch, out): out the seventh argument.
+ * rbx state, rbp indices, r12 seed, r13 out, r14 size, r15 i, S7 the candidate's place, S8
+ * selected, S9 total, S10 the round. Locals: L shuffle_indices, L+8 the position, L+16 the flip,
+ * L+24 message (seed, i // 16), L+64 digest, L+96 the shuffle's message (seed, round, position //
+ * 256), L+136 its digest, L+168 the pivot of each round, when shuffled. compute_shuffled_index
+ * inline, as lantern_compute_proposer_index does before gloas: the pivots of the seed once, then
+ * for each candidate one digest a round; the random bytes once for each 16 candidates. The same
+ * values as the spec's steps.
+ */
+SPEC_FUNCTION compute_balance_weighted_selection
+    ENTER 896
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     (%rcx), %r14
+    mov     (%r8), %rax
+    mov     %rax, L(%rsp)
+    mov     (896 + 96)(%rsp), %r13          # out: the seventh argument
+    mov     LIST_COUNT(%rbp), %rax
+    test    %rax, %rax                      # assert total > 0
+    jz      8f
+    mov     %rax, S9(%rsp)
+    lea     (L + 24)(%rsp), %rax
+    COPY32  %rax, %r12
+    cmpq    $0, L(%rsp)
+    je      3f
+    lea     (L + 96)(%rsp), %rax            # the pivots: bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % total
+    COPY32  %rax, %r12
+    movq    $0, S10(%rsp)
+0:  mov     S10(%rsp), %rax
+    mov     %al, (L + 128)(%rsp)
+    lea     (L + 96)(%rsp), %rdi
+    mov     $33, %esi
+    lea     (L + 136)(%rsp), %rdx
+    call    lantern_sha256_short
+    mov     (L + 136)(%rsp), %rax
+    xor     %edx, %edx
+    divq    S9(%rsp)
+    mov     S10(%rsp), %rcx
+    mov     %rdx, (L + 168)(%rsp,%rcx,8)
+    inc     %rcx
+    mov     %rcx, S10(%rsp)
+    cmp     $SHUFFLE_ROUND_COUNT, %rcx
+    jb      0b
+3:  xor     %r15d, %r15d
+    movq    $0, S8(%rsp)
+1:  cmp     %r14, S8(%rsp)                  # while len(selected) < size
+    jae     2f
+    mov     %r15, %rax                      # next_index = i % total
+    xor     %edx, %edx
+    divq    S9(%rsp)
+    mov     %rdx, S7(%rsp)
+    cmpq    $0, L(%rsp)
+    je      13f
+    movq    $0, S10(%rsp)                   # compute_shuffled_index(next_index, total, seed)
+11: mov     S10(%rsp), %rcx
+    mov     (L + 168)(%rsp,%rcx,8), %rax    # flip = (pivot + total - index) % total
+    add     S9(%rsp), %rax
+    sub     S7(%rsp), %rax
+    cmp     S9(%rsp), %rax
+    jb      12f
+    sub     S9(%rsp), %rax
+12: mov     %rax, (L + 16)(%rsp)
+    mov     S7(%rsp), %rdx                  # position = max(index, flip)
+    cmp     %rax, %rdx
+    cmova   %rdx, %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     %cl, (L + 128)(%rsp)
+    mov     %rax, %rdx
+    shr     $8, %rdx
+    mov     %edx, (L + 129)(%rsp)           # uint_to_bytes(uint32(position // 256))
+    lea     (L + 96)(%rsp), %rdi            # source = sha256(seed + round_bytes + position_bytes)
+    mov     $37, %esi
+    lea     (L + 136)(%rsp), %rdx
+    call    lantern_sha256_short
+    mov     (L + 8)(%rsp), %rax
+    mov     %rax, %rcx                      # source[(position % 256) // 8]
+    shr     $3, %rcx
+    and     $31, %ecx
+    movzbl  (L + 136)(%rsp,%rcx), %edx
+    mov     %eax, %ecx
+    and     $7, %ecx
+    shr     %cl, %edx
+    test    $1, %dl
+    jz      10f
+    mov     (L + 16)(%rsp), %rax            # index = flip if bit else index
+    mov     %rax, S7(%rsp)
+10: mov     S10(%rsp), %rcx
+    inc     %rcx
+    mov     %rcx, S10(%rsp)
+    cmp     $SHUFFLE_ROUND_COUNT, %rcx
+    jb      11b
+13: test    $15, %r15                       # random_bytes = sha256(seed + uint_to_bytes(i // 16)), new each 16
+    jnz     14f
+    mov     %r15, %rax
+    shr     $4, %rax
+    mov     %rax, (L + 56)(%rsp)
+    lea     (L + 24)(%rsp), %rdi
+    mov     $40, %esi
+    lea     (L + 64)(%rsp), %rdx
+    call    lantern_sha256_short
+14: mov     %r15, %rax
+    and     $15, %eax
+    movzwl  (L + 64)(%rsp,%rax,2), %ecx     # random_value
+    mov     S7(%rsp), %rax
+    mov     LIST_FIXED(%rbp,%rax,8), %r8    # indices[next_index]
+    mov     BeaconState_validators(%rbx), %rdx
+    add     %rbx, %rdx
+    mov     %r8, %rax
+    shl     $7, %rax
+    mov     Validator_effective_balance(%rdx,%rax), %rax
+    mov     $0xffff, %edx
+    mul     %rdx                            # weight = effective_balance * MAX_RANDOM_VALUE
+    test    %rdx, %rdx
+    jnz     6f
+    MOVQ    %rdx, MAX_EFFECTIVE_BALANCE_ELECTRA
+    imul    %rcx, %rdx                      # threshold = MAX_EFFECTIVE_BALANCE_ELECTRA * random_value fits
+    cmp     %rdx, %rax
+    jb      15f
+    mov     S8(%rsp), %rcx
+    mov     %r8, (%r13,%rcx,8)              # selected.append(indices[next_index])
+    inc     %rcx
+    mov     %rcx, S8(%rsp)
+15: inc     %r15
+    jmp     1b
+2:  xor     %eax, %eax
+    LEAVE 896
+6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 896
+8:  mov     $LANTERN_INVALID_NO_INDICES, %eax
+    LEAVE 896
+SPEC_END compute_balance_weighted_selection
+.endif
 
 /* Every fork: fulu's spec function, and lantern_node_proposers before fulu (node.md). */
 /*
- * rbx state, rbp seed, r12 indices, r13 scratch, r14 out, r15 slot index, S8 scratch size.
- * Locals: L start slot, L+8 the message (seed, slot), L+48 the slot seed.
+ * rbx state, rbp seed, r12 indices, r13 scratch, r14 out, r15 slot index, S7 the seventh argument
+ * of gloas's call, S8 scratch size. Locals: L start slot, L+8 the message (seed, slot), L+48 the
+ * slot seed, L+80 gloas's size and shuffle_indices.
  */
 SPEC_FUNCTION compute_proposer_indices
-    ENTER 80
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rdx, %rbp
     mov     %rcx, %r12
@@ -379,17 +516,28 @@ SPEC_FUNCTION compute_proposer_indices
     mov     %rbx, %rdi
     mov     %r12, %rsi
     lea     (L + 48)(%rsp), %rdx
+.if FORK >= FORK_GLOAS
+    movq    $1, (L + 80)(%rsp)              # compute_balance_weighted_selection(state, indices, seed, 1, True)[0]
+    movq    $1, (L + 88)(%rsp)
+    lea     (L + 80)(%rsp), %rcx
+    lea     (L + 88)(%rsp), %r8
+    mov     %r13, %r9
+    lea     (%r14,%r15,8), %rax
+    mov     %rax, S7(%rsp)                  # out: the seventh argument, at the stack pointer
+    call    lantern_compute_balance_weighted_selection
+.else
     mov     %r13, %rcx
     lea     (%r14,%r15,8), %r8
     call    lantern_compute_proposer_index
+.endif
     test    %rax, %rax
     jnz     7f
     inc     %r15
     jmp     1b
 2:  xor     %eax, %eax
-7:  LEAVE 80
+7:  LEAVE 96
 6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 80
+    LEAVE 96
 SPEC_END compute_proposer_indices
 
 /* Every fork: fulu's spec function, and lantern_node_proposers before fulu (node.md). */
@@ -414,6 +562,30 @@ SPEC_FUNCTION get_beacon_proposer_indices
     call    lantern_get_active_validator_indices
     test    %rax, %rax
     jnz     7f
+.if FORK >= FORK_GLOAS
+    mov     S7(%rsp), %rax                  # if not state.validators[index].slashed
+    mov     LIST_COUNT(%rax), %rcx
+    lea     LIST_FIXED(%rax), %rsi
+    mov     %rsi, %rdi
+    mov     BeaconState_validators(%rbx), %rdx
+    add     %rbx, %rdx
+31: test    %rcx, %rcx
+    jz      33f
+    mov     (%rsi), %r8
+    add     $8, %rsi
+    mov     %r8, %r9
+    shl     $7, %r9
+    cmpb    $0, Validator_slashed(%rdx,%r9)
+    jne     32f
+    mov     %r8, (%rdi)
+    add     $8, %rdi
+32: dec     %rcx
+    jmp     31b
+33: lea     LIST_FIXED(%rax), %rsi
+    sub     %rsi, %rdi
+    shr     $3, %rdi
+    mov     %rdi, LIST_COUNT(%rax)
+.endif
     movl    $DOMAIN_BEACON_PROPOSER, L(%rsp)
     mov     %rbx, %rdi
     mov     %rbp, %rsi

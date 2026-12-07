@@ -851,6 +851,10 @@ LOCAL_FUNCTION lantern_indexed_attestation_valid
     sd      zero, 0(s4)
     PART    s7, s8, s2, IndexedAttestation_attesting_indices
     beqz    s8, 8f                          # len(indices) == 0: False
+.if FORK >= FORK_GLOAS
+    li      t0, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+    bgtu    s8, t0, 8f                      # or len(indices) > MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+.endif
     li      t0, 1                           # indices sorted and unique
 1:  bgeu    t0, s8, 2f
     slli    t1, t0, 3
@@ -1401,17 +1405,60 @@ LOCAL_FUNCTION lantern_attestation_key_sum
     LEAVE 832
 END_FUNCTION lantern_attestation_key_sum
 
+.if FORK >= FORK_GLOAS
+/* s1 state, s2 data, s3 out. Locals: L data.slot - 1, L+8 its block root (32), L+40 the root at data.slot (32). */
+SPEC_FUNCTION is_attestation_same_slot
+    ENTER 80
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    li      t0, 1
+    sd      t0, 0(s3)
+    ld      t0, AttestationData_slot(s2)
+    beqz    t0, 8f                          # data.slot == 0: True
+    addi    t0, t0, -1
+    sd      t0, L(sp)
+    mv      a0, s1                          # slot_blockroot = get_block_root_at_slot(state, data.slot)
+    addi    a1, s2, AttestationData_slot
+    addi    a2, sp, (L + 40)
+    call    lantern_get_block_root_at_slot
+    bnez    a0, 7f
+    mv      a0, s1                          # prev_blockroot = get_block_root_at_slot(state, data.slot - 1)
+    addi    a1, sp, L
+    addi    a2, sp, (L + 8)
+    call    lantern_get_block_root_at_slot
+    bnez    a0, 7f
+    sd      zero, 0(s3)
+    addi    t0, s2, AttestationData_beacon_block_root
+    addi    t1, sp, (L + 40)
+    NE32    t0, t1, 8f                      # blockroot == slot_blockroot
+    addi    t1, sp, (L + 8)
+    NE32    t0, t1, 6f                      # and blockroot != prev_blockroot
+    j       8f
+6:  li      t0, 1
+    sd      t0, 0(s3)
+8:  li      a0, LANTERN_OK
+7:  LEAVE 80
+SPEC_END is_attestation_same_slot
+.endif
+
 .if FORK >= FORK_ALTAIR
 /*
  * s1 state, s2 data, s3 delay, s4 out, s5 matching source, s6 matching target, s7 matching head.
- * Locals: L current epoch, L+8 target root (32), L+40 head root (32), L+72 SLOTS_PER_EPOCH, L+80 its root.
+ * Locals: L current epoch, L+8 target root (32), L+40 head root (32), L+72 SLOTS_PER_EPOCH, L+80 its root,
+ * L+96 gloas's parent_slot pointer, L+104 is_attestation_same_slot.
  */
 SPEC_FUNCTION get_attestation_participation_flag_indices
-    ENTER 96
+    ENTER 112
     mv      s1, a0
     mv      s2, a1
     ld      s3, 0(a2)
+.if FORK >= FORK_GLOAS
+    sd      a3, (L + 96)(sp)
+    mv      s4, a4
+.else
     mv      s4, a3
+.endif
     mv      a0, s1
     addi    a1, sp, L
     call    lantern_get_current_epoch
@@ -1448,7 +1495,35 @@ SPEC_FUNCTION get_attestation_participation_flag_indices
     addi    t1, sp, (L + 40)
     NE32    t0, t1, 3f
     mv      s7, s6
-3:  li      a0, LANTERN_INVALID_SOURCE      # assert is_matching_source
+3:
+.if FORK >= FORK_GLOAS
+    mv      a0, s1                          # is_attestation_same_slot(state, data)
+    mv      a1, s2
+    addi    a2, sp, (L + 104)
+    call    lantern_is_attestation_same_slot
+    bnez    a0, 7f
+    ld      t0, (L + 104)(sp)
+    ld      t1, AttestationData_index(s2)
+    beqz    t0, 31f
+    li      a0, LANTERN_INVALID_ATTESTATION
+    bnez    t1, 7f                          # assert data.index == 0; payload_matches = True
+    j       32f
+31: ld      t2, (L + 96)(sp)
+    ld      t2, 0(t2)
+    li      t3, (SLOTS_PER_HISTORICAL_ROOT - 1)
+    and     t2, t2, t3                      # slot_index = parent_slot % SLOTS_PER_HISTORICAL_ROOT
+    ADDQ    t3, s1, BeaconState_execution_payload_availability
+    srli    t4, t2, 3
+    add     t4, t3, t4
+    lbu     t4, 0(t4)
+    andi    t5, t2, 7
+    srl     t4, t4, t5
+    andi    t4, t4, 1                       # payload_index
+    beq     t1, t4, 32f
+    li      s7, 0                           # is_matching_head = ... and payload_matches
+32:
+.endif
+    li      a0, LANTERN_INVALID_SOURCE      # assert is_matching_source
     beqz    s5, 7f
     li      t0, SLOTS_PER_EPOCH
     sd      t0, (L + 72)(sp)
@@ -1482,7 +1557,7 @@ SPEC_FUNCTION get_attestation_participation_flag_indices
     srli    t1, t1, 3
     sd      t1, LIST_COUNT(s4)
     li      a0, LANTERN_OK
-7:  LEAVE 96
+7:  LEAVE 112
 SPEC_END get_attestation_participation_flag_indices
 .endif
 
@@ -1678,10 +1753,19 @@ SPEC_END process_attestation
  * attestation, L+152 the attesting list, L+160 the scratch size callees get, L+168 participation,
  * L+176 base reward per increment.
  */
-/* process_attestation of the spec: lantern_attestation_memo with a base reward factor of its own. */
+/*
+ * process_attestation of the spec: lantern_attestation_memo with a base reward factor of its own.
+ * Gloas: (state, attestation, parent_slot, config, scratch, result).
+ */
 SPEC_FUNCTION process_attestation
     ENTER 16
     sd      zero, L(sp)
+.if FORK >= FORK_GLOAS
+    mv      a6, a2
+    mv      a2, a3
+    mv      a3, a4
+    mv      a4, a5
+.endif
     addi    a5, sp, L
     call    lantern_attestation_memo
     LEAVE 16
@@ -1691,10 +1775,20 @@ SPEC_END process_attestation
  * process_attestation, with a5 the address of the block's get_base_reward_per_increment(state):
  * 0 until an attestation finds it, which stores it there. The operations of one block change no
  * effective balance and no active validator of the current epoch, so its attestations share it.
+ * Gloas: a6 the parent_slot pointer. Locals L+192 it, L+200 the payment whose weight attesters
+ * add to (0: none adds), L+208 had_no_participation, L+216 will_set_new_flag.
  */
+.if FORK >= FORK_GLOAS
+.set MEMO_LOCALS, 224
+.else
+.set MEMO_LOCALS, 192
+.endif
 LOCAL_FUNCTION lantern_attestation_memo
-    ENTER 192
+    ENTER MEMO_LOCALS
     sd      a5, (L + 184)(sp)
+.if FORK >= FORK_GLOAS
+    sd      a6, (L + 192)(sp)
+.endif
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1748,9 +1842,16 @@ LOCAL_FUNCTION lantern_attestation_memo
     bltu    t2, t1, 5f
     bgtu    t3, t2, 6f
 .endif
+.if FORK >= FORK_GLOAS
+    ld      t2, (Attestation_data + AttestationData_index)(s2)
+    li      t3, 2
+    bgeu    t2, t3, 6f                      # assert data.index < 2
+.endif
 .if FORK >= FORK_ELECTRA
+.if FORK <= FORK_FULU
     ld      t2, (Attestation_data + AttestationData_index)(s2)
     bnez    t2, 6f                          # assert data.index == 0
+.endif
     addi    a0, s2, Attestation_committee_bits
     mv      a1, s8
     call    lantern_get_committee_indices
@@ -1851,7 +1952,12 @@ LOCAL_FUNCTION lantern_attestation_memo
     mv      a0, s1                          # participation_flag_indices
     addi    a1, s2, Attestation_data
     addi    a2, sp, (L + 32)
+.if FORK >= FORK_GLOAS
+    ld      a3, (L + 192)(sp)
+    addi    a4, sp, (L + 48)
+.else
     addi    a3, sp, (L + 48)
+.endif
     call    lantern_get_attestation_participation_flag_indices
     CHECK_STATUS s5, 7f, 8f
     ld      t0, (L + 160)(sp)
@@ -1884,6 +1990,32 @@ LOCAL_FUNCTION lantern_attestation_memo
     j       32f
 31: PART    t0, t1, s1, BeaconState_previous_epoch_participation
 32: sd      t0, (L + 168)(sp)
+.if FORK >= FORK_GLOAS
+    ld      t0, (Attestation_data + AttestationData_slot)(s2)
+    andi    t0, t0, (SLOTS_PER_EPOCH - 1)
+    ld      t1, (Attestation_data + AttestationData_target + Checkpoint_epoch)(s2)
+    ld      t2, (L + 8)(sp)
+    bne     t1, t2, 33f                     # payment: builder_pending_payments[SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH]
+    addi    t0, t0, SLOTS_PER_EPOCH         # when the target is the current epoch, else [data.slot % SLOTS_PER_EPOCH]
+33: li      t1, BuilderPendingPayment__mem
+    mul     t0, t0, t1
+    ADDQ    t1, s1, BeaconState_builder_pending_payments
+    add     t0, t0, t1
+    sd      t0, (L + 200)(sp)
+    ld      t1, (BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_amount)(t0)
+    bnez    t1, 34f
+    sd      zero, (L + 200)(sp)             # payment.withdrawal.amount > 0
+    j       35f
+34: mv      a0, s1                          # is_attestation_same_slot(state, data)
+    addi    a1, s2, Attestation_data
+    addi    a2, sp, (L + 208)
+    call    lantern_is_attestation_same_slot
+    CHECK_STATUS s5, 7f, 8f
+    ld      t0, (L + 208)(sp)
+    bnez    t0, 35f
+    sd      zero, (L + 200)(sp)
+35:
+.endif
     ld      t0, (L + 160)(sp)
     sd      t0, 0(s4)
     mv      a0, s1                          # for index in get_attesting_indices(state, attestation)
@@ -1920,9 +2052,21 @@ LOCAL_FUNCTION lantern_attestation_memo
     ld      t0, 0(s9)
     addi    s9, s9, 8
     sd      t0, (L + 112)(sp)
+.if FORK >= FORK_GLOAS
+    ld      t1, (L + 168)(sp)               # had_no_participation = epoch_participation[index] == 0
+    add     t1, t1, t0
+    lbu     t1, 0(t1)
+    seqz    t1, t1
+    sd      t1, (L + 208)(sp)
+    sd      zero, (L + 216)(sp)             # will_set_new_flag = False
+.endif
     li      s10, 0                          # for flag_index, weight in enumerate(PARTICIPATION_FLAG_WEIGHTS)
 41: li      t0, 3
+.if FORK >= FORK_GLOAS
+    bgeu    s10, t0, 48f
+.else
     bgeu    s10, t0, 4b
+.endif
     ld      t0, (L + 48 + LIST_COUNT)(sp)   # flag_index in participation_flag_indices
     addi    t1, sp, (L + 48 + LIST_FIXED)
 42: beqz    t0, 44f
@@ -1964,8 +2108,30 @@ LOCAL_FUNCTION lantern_attestation_memo
     add     t1, t1, t0
     bltu    t1, t0, 5f
     sd      t1, (L + 120)(sp)
+.if FORK >= FORK_GLOAS
+    li      t0, 1                           # will_set_new_flag = True
+    sd      t0, (L + 216)(sp)
+.endif
 44: addi    s10, s10, 1
     j       41b
+.if FORK >= FORK_GLOAS
+48: ld      t0, (L + 208)(sp)               # will_set_new_flag and had_no_participation
+    ld      t1, (L + 216)(sp)
+    and     t0, t0, t1
+    beqz    t0, 4b
+    ld      t2, (L + 200)(sp)               # and is_attestation_same_slot and payment.withdrawal.amount > 0
+    beqz    t2, 4b
+    ld      t0, (L + 112)(sp)               # payment.weight += state.validators[index].effective_balance
+    PART    t1, t3, s1, BeaconState_validators
+    slli    t0, t0, 7
+    add     t1, t1, t0
+    ld      t1, Validator_effective_balance(t1)
+    ld      t3, BuilderPendingPayment_weight(t2)
+    add     t4, t3, t1
+    bltu    t4, t3, 5f
+    sd      t4, BuilderPendingPayment_weight(t2)
+    j       4b
+.endif
 45: ld      t0, (L + 120)(sp)               # proposer_reward = numerator // proposer_reward_denominator
     li      t1, ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)
     divu    t0, t0, t1
@@ -1988,14 +2154,381 @@ LOCAL_FUNCTION lantern_attestation_memo
     addi    a2, sp, (L + 120)
     call    lantern_increase_balance
 8:  li      a0, LANTERN_OK
-7:  LEAVE 192
+7:  LEAVE MEMO_LOCALS
 5:  li      a0, LANTERN_INVALID_OVERFLOW
 6:  sd      a0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE MEMO_LOCALS
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE MEMO_LOCALS
 END_FUNCTION lantern_attestation_memo
+.endif
+
+.if FORK >= FORK_GLOAS
+/* ---------------------------------------------------------------- Payload timeliness committees */
+
+/* An IndexedPayloadAttestation of PTC_SIZE indices; the BlsPublicKeyList of PTC_SIZE keys. */
+.set PAYLOAD_INDEXED_BYTES, (IndexedPayloadAttestation__fixed + 8 * PTC_SIZE + 7) / 8 * 8
+.set PAYLOAD_KEYS_BYTES, (24 + 48 * PTC_SIZE + 7) / 8 * 8
+
+/*
+ * s1 state, s2 slot, s3 cache, s4 scratch, s5 out, s6 scratch size, s7 indices, s8 committee,
+ * s9 committee index, s10 n. Locals: L epoch, L+8 domain type, L+16 message (seed, slot), L+56 the
+ * seed (32), L+88 committees per slot, L+96 committee index, L+104 slot, L+112 size, L+120
+ * shuffle_indices.
+ */
+SPEC_FUNCTION compute_ptc
+    ENTER 128
+    mv      s1, a0
+    ld      s2, 0(a1)
+    mv      s3, a2
+    mv      s4, a3
+    mv      s5, a4
+    NEED_SCRATCH s4, s1, 4, 9f
+    ld      s6, 0(s4)
+    LDQ     s10, s1, BeaconState_validators + 8
+    SCRATCH_LIST s7, s4, s6, 0, s10         # indices: the committees of the slot, in order
+    SCRATCH_LIST s8, s4, s6, 1, s10
+    li      t0, LIST_FIXED
+    sd      t0, LIST_OFFSET(s7)
+    sd      zero, LIST_COUNT(s7)
+    sd      s2, (L + 104)(sp)
+    srli    t0, s2, LOG2_SLOTS_PER_EPOCH    # epoch = compute_epoch_at_slot(slot)
+    sd      t0, L(sp)
+    li      t0, DOMAIN_PTC_ATTESTER
+    sw      t0, (L + 8)(sp)
+    mv      a0, s1                          # seed = sha256(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
+    addi    a1, sp, L
+    addi    a2, sp, (L + 8)
+    addi    a3, sp, (L + 16)
+    call    lantern_get_seed
+    bnez    a0, 7f
+    sd      s2, (L + 48)(sp)
+    addi    a0, sp, (L + 16)
+    li      a1, 40
+    addi    a2, sp, (L + 56)
+    call    lantern_sha256_short
+    SCRATCH_GIVE s4, s6, 2, s10
+    mv      a0, s1                          # committees_per_slot = get_committee_count_per_slot(state, epoch)
+    addi    a1, sp, L
+    mv      a2, s3
+    mv      a3, s4
+    addi    a4, sp, (L + 88)
+    call    lantern_get_committee_count_per_slot
+    bnez    a0, 7f
+    li      s9, 0
+1:  ld      t0, (L + 88)(sp)
+    bgeu    s9, t0, 2f
+    sd      s9, (L + 96)(sp)
+    SCRATCH_GIVE s4, s6, 2, s10
+    mv      a0, s1                          # committee = get_beacon_committee(state, slot, CommitteeIndex(i))
+    addi    a1, sp, (L + 104)
+    addi    a2, sp, (L + 96)
+    mv      a3, s3
+    mv      a4, s4
+    mv      a5, s8
+    call    lantern_get_beacon_committee
+    bnez    a0, 7f
+    ld      t0, LIST_COUNT(s7)              # indices.extend(committee)
+    ld      a2, LIST_COUNT(s8)
+    add     t1, t0, a2
+    sd      t1, LIST_COUNT(s7)
+    slli    t0, t0, 3
+    addi    a0, s7, LIST_FIXED
+    add     a0, a0, t0
+    ld      a1, LIST_OFFSET(s8)
+    add     a1, s8, a1
+    slli    a2, a2, 3
+    call    lantern_copy
+    addi    s9, s9, 1
+    j       1b
+2:  SCRATCH_GIVE s4, s6, 2, s10
+    li      t0, PTC_SIZE                    # compute_balance_weighted_selection(state, indices, seed, PTC_SIZE, False)
+    sd      t0, (L + 112)(sp)
+    sd      zero, (L + 120)(sp)
+    mv      a0, s1
+    mv      a1, s7
+    addi    a2, sp, (L + 56)
+    addi    a3, sp, (L + 112)
+    addi    a4, sp, (L + 120)
+    mv      a5, s4
+    mv      a6, s5
+    call    lantern_compute_balance_weighted_selection
+7:  sd      s6, 0(s4)
+    LEAVE 128
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 128
+SPEC_END compute_ptc
+
+/*
+ * a0 = LANTERN_OK and a1 = the address of get_ptc(state a0, slot a1) in state.ptc_window, with the
+ * Config a2; else a0 = LANTERN_INVALID_PTC_SLOT. A leaf; uses t0-t4, a7.
+ */
+LOCAL_FUNCTION lantern_ptc_at
+    UNWIND_END_PROLOGUE
+    srli    t0, a1, LOG2_SLOTS_PER_EPOCH    # epoch = compute_epoch_at_slot(slot)
+    LDQ     t1, a2, CONFIG_GLOAS_FORK_EPOCH
+    bltu    t0, t1, 9f                      # assert epoch >= GLOAS_FORK_EPOCH
+    LDQ     t1, a0, BeaconState_slot
+    srli    t1, t1, LOG2_SLOTS_PER_EPOCH    # state_epoch = get_current_epoch(state)
+    andi    t2, a1, (SLOTS_PER_EPOCH - 1)
+    bgeu    t0, t1, 1f
+    addi    t3, t0, 1                       # epoch < state_epoch: assert epoch + 1 == state_epoch
+    bne     t3, t1, 9f
+    j       2f                              # ptc_window[slot % SLOTS_PER_EPOCH]
+1:  sub     t3, t0, t1
+    li      t4, MIN_SEED_LOOKAHEAD
+    bgtu    t3, t4, 9f                      # assert epoch <= state_epoch + MIN_SEED_LOOKAHEAD
+    addi    t3, t3, 1                       # offset = (epoch - state_epoch + 1) * SLOTS_PER_EPOCH
+    slli    t3, t3, LOG2_SLOTS_PER_EPOCH
+    add     t2, t2, t3
+2:  li      t3, PayloadTimelinessCommittee__mem
+    mul     t2, t2, t3
+    ADDQ    a1, a0, BeaconState_ptc_window
+    add     a1, a1, t2
+    li      a0, LANTERN_OK
+    ret
+9:  li      a0, LANTERN_INVALID_PTC_SLOT
+    ret
+END_FUNCTION lantern_ptc_at
+
+/* s1 out. */
+SPEC_FUNCTION get_ptc
+    ENTER 16
+    mv      s1, a3
+    ld      a1, 0(a1)
+    call    lantern_ptc_at
+    bnez    a0, 7f
+    mv      a0, s1
+    li      a2, PayloadTimelinessCommittee__mem
+    call    lantern_copy
+    li      a0, LANTERN_OK
+7:  LEAVE 16
+SPEC_END get_ptc
+
+/* s1 payload attestation, s2 out, s3 the committee, s4 index, s5 the cursor of attesting_indices. */
+SPEC_FUNCTION get_indexed_payload_attestation
+    ENTER 16
+    mv      s1, a1
+    mv      s2, a3
+    li      t0, IndexedPayloadAttestation__fixed + 8 * PTC_SIZE
+    ld      t1, 0(s2)
+    bltu    t1, t0, 9f
+    ld      a1, (PayloadAttestation_data + PayloadAttestationData_slot)(s1)
+    call    lantern_ptc_at                  # ptc = get_ptc(state, payload_attestation.data.slot)
+    bnez    a0, 7f
+    mv      s3, a1
+    li      t0, IndexedPayloadAttestation__fixed
+    add     s5, s2, t0
+    li      s4, 0
+1:  li      t0, PTC_SIZE                    # validator_index for index, validator_index in enumerate(ptc) if bits[index]
+    bgeu    s4, t0, 2f
+    srli    t0, s4, 3
+    add     t0, s1, t0
+    lbu     t0, PayloadAttestation_aggregation_bits(t0)
+    andi    t1, s4, 7
+    srl     t0, t0, t1
+    andi    t0, t0, 1
+    beqz    t0, 11f
+    slli    t0, s4, 3
+    add     t0, s3, t0
+    ld      t0, 0(t0)
+    sd      t0, 0(s5)
+    addi    s5, s5, 8
+11: addi    s4, s4, 1
+    j       1b
+2:  li      t0, IndexedPayloadAttestation__fixed
+    add     a0, s2, t0
+    sub     a1, s5, a0
+    srli    a1, a1, 3
+    sd      t0, IndexedPayloadAttestation_attesting_indices(s2)
+    sd      a1, (IndexedPayloadAttestation_attesting_indices + 8)(s2)
+    call    lantern_sort_u64                # sorted(attesting_indices)
+    addi    a0, s2, IndexedPayloadAttestation_data
+    addi    a1, s1, PayloadAttestation_data
+    li      a2, PayloadAttestationData__mem
+    call    lantern_copy
+    addi    a0, s2, IndexedPayloadAttestation_signature
+    addi    a1, s1, PayloadAttestation_signature
+    li      a2, 96
+    call    lantern_copy
+    li      a0, LANTERN_OK
+7:  LEAVE 16
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+SPEC_END get_indexed_payload_attestation
+
+/*
+ * s1 state, s2 indexed payload attestation, s3 scratch, s4 out, s5 scratch size, s6 keys (a
+ * BlsPublicKeyList), s7 indices, s8 count, s9 cache: 0 when it has no entry of the largest index.
+ * Locals: L domain type, L+8 epoch, L+16 domain (32), L+48 message (24 + 32, the signing root at L+72).
+ */
+.if IndexedPayloadAttestation_attesting_indices != CRYPTO_BLS_LIST_OFFSET
+.error "an IndexedPayloadAttestation must read as a BlsIndexList of its attesting indices"
+.endif
+SPEC_FUNCTION is_valid_indexed_payload_attestation
+    ENTER 112
+    mv      s1, a0
+    mv      s2, a1
+    mv      s9, a2
+    mv      s3, a3
+    mv      s4, a4
+    sd      zero, 0(s4)
+    PART    s7, s8, s2, IndexedPayloadAttestation_attesting_indices
+    beqz    s8, 8f                          # len(indices) == 0: False
+    li      t0, 1                           # list(indices) != sorted(indices): False
+1:  bgeu    t0, s8, 2f
+    slli    t1, t0, 3
+    add     t1, s7, t1
+    ld      t2, -8(t1)
+    ld      t3, 0(t1)
+    bltu    t3, t2, 8f
+    addi    t0, t0, 1
+    j       1b
+2:  addi    t0, s8, -1                      # the largest index names a validator
+    slli    t0, t0, 3
+    add     t0, s7, t0
+    ld      t0, 0(t0)
+    LDQ     t1, s1, BeaconState_validators + 8
+    bgeu    t0, t1, 6f
+    beqz    s9, 31f                         # with a cache that has an entry of every index: no list of keys
+    ld      t1, CRYPTO_BLS_CACHE_COUNT(s9)
+    bltu    t0, t1, 4f
+    li      s9, 0
+31: li      t0, 48                          # pubkeys: a BlsPublicKeyList at the end of scratch
+    mul     t0, t0, s8
+    addi    t0, t0, (24 + 7)
+    andi    t0, t0, -8
+    ld      s5, 0(s3)
+    li      t1, LANTERN_SCRATCH_FIXED
+    add     t1, t1, t0
+    bltu    s5, t1, 9f
+    sub     t1, s5, t0
+    add     s6, s3, t1
+    sd      t0, 0(s6)
+    li      t2, 24
+    sd      t2, 8(s6)
+    sd      s8, 16(s6)
+    sd      t1, 0(s3)
+    addi    t2, s6, 24
+    PART    t3, t4, s1, BeaconState_validators
+    li      t0, 0
+3:  bgeu    t0, s8, 4f
+    slli    t1, t0, 3
+    add     t1, s7, t1
+    ld      t1, 0(t1)
+    slli    t1, t1, 7
+    add     t1, t3, t1
+    .irp k, 0, 8, 16, 24, 32, 40
+    ld      t4, (Validator_pubkey + \k)(t1)
+    sd      t4, \k(t2)
+    .endr
+    addi    t2, t2, 48
+    addi    t0, t0, 1
+    j       3b
+4:  li      t0, DOMAIN_PTC_ATTESTER         # domain = get_domain(state, DOMAIN_PTC_ATTESTER, compute_epoch_at_slot(data.slot))
+    sw      t0, L(sp)
+    ld      t0, (IndexedPayloadAttestation_data + PayloadAttestationData_slot)(s2)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    sd      t0, (L + 8)(sp)
+    mv      a0, s1
+    addi    a1, sp, L
+    addi    a2, sp, (L + 8)
+    mv      a3, s3
+    addi    a4, sp, (L + 16)
+    call    lantern_get_domain
+    bnez    a0, 7f
+    ADDRESS a0, lantern_type_PayloadAttestationData
+    addi    a1, s2, IndexedPayloadAttestation_data
+    addi    a2, sp, (L + 16)
+    mv      a3, s3
+    addi    a4, sp, (L + 72)
+    call    lantern_compute_signing_root
+    bnez    a0, 7f
+    li      t0, 56
+    sd      t0, (L + 48)(sp)
+    li      t0, 24
+    sd      t0, (L + 56)(sp)
+    li      t0, 32
+    sd      t0, (L + 64)(sp)
+    bnez    s9, 40f
+    mv      a0, s6                          # bls.FastAggregateVerify(pubkeys, signing_root, signature)
+    addi    a1, sp, (L + 48)
+    addi    a2, s2, IndexedPayloadAttestation_signature
+    mv      a3, s3
+    mv      a4, s4
+    CALL_GLOBAL crypto_bls_fast_aggregate_verify
+7:  LEAVE 112
+8:  li      a0, LANTERN_OK
+    LEAVE 112
+6:  li      a0, LANTERN_INVALID_VALIDATOR_INDEX
+    LEAVE 112
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 112
+40: PART    a0, t0, s1, BeaconState_validators      # the keys: the validators' pubkeys
+    addi    a0, a0, Validator_pubkey
+    mv      a1, s2                          # the indices: the indexed payload attestation, as a BlsIndexList
+    mv      a2, s9
+    addi    a3, sp, (L + 48)
+    addi    a4, s2, IndexedPayloadAttestation_signature
+    mv      a5, s3
+    mv      a6, s4
+    CALL_GLOBAL crypto_bls_fast_aggregate_verify_cached
+    LEAVE 112
+SPEC_END is_valid_indexed_payload_attestation
+
+/*
+ * s1 state, s2 payload attestation, s3 config, s4 scratch, s5 result, s6 scratch size,
+ * s7 the indexed payload attestation. Locals: L valid.
+ */
+SPEC_FUNCTION process_payload_attestation
+    ENTER 16
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    mv      s4, a3
+    mv      s5, a4
+    NEED_SCRATCH_B s4, s1, 0, PAYLOAD_INDEXED_BYTES + PAYLOAD_KEYS_BYTES, 9f
+    sd      zero, 0(s5)
+    ld      s6, 0(s4)
+    li      a0, LANTERN_INVALID_PAYLOAD_ATTESTATION
+    addi    t0, s2, (PayloadAttestation_data + PayloadAttestationData_beacon_block_root)
+    ADDQ    t1, s1, BeaconState_latest_block_header + BeaconBlockHeader_parent_root
+    NE32    t0, t1, 6f                      # assert data.beacon_block_root == state.latest_block_header.parent_root
+    ld      t0, (PayloadAttestation_data + PayloadAttestationData_slot)(s2)
+    addi    t0, t0, 1
+    beqz    t0, 6f                          # data.slot + 1 overflows
+    LDQ     t1, s1, BeaconState_slot
+    bne     t0, t1, 6f                      # assert data.slot + 1 == state.slot
+    li      t0, PAYLOAD_INDEXED_BYTES       # the indexed payload attestation: at the end of scratch
+    sub     t1, s6, t0
+    add     s7, s4, t1
+    sd      t0, 0(s7)
+    sd      t1, 0(s4)
+    mv      a0, s1                          # indexed_payload_attestation = get_indexed_payload_attestation(state, payload_attestation)
+    mv      a1, s2
+    mv      a2, s3
+    mv      a3, s7
+    call    lantern_get_indexed_payload_attestation
+    CHECK_STATUS s5, 7f, 8f
+    mv      a0, s1                          # assert is_valid_indexed_payload_attestation(state, indexed_payload_attestation)
+    mv      a1, s7
+    ld      a2, CONFIG_PUBKEY_CACHE(s3)
+    mv      a3, s4
+    addi    a4, sp, L
+    call    lantern_is_valid_indexed_payload_attestation
+    CHECK_STATUS s5, 7f, 8f
+    ld      t0, L(sp)
+    li      a0, LANTERN_INVALID_PAYLOAD_ATTESTATION
+    beqz    t0, 6f
+8:  li      a0, LANTERN_OK
+7:  sd      s6, 0(s4)
+    LEAVE 16
+6:  sd      a0, 0(s5)
+    j       8b
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+SPEC_END process_payload_attestation
 .endif
 
 .if TIMELY_SOURCE_WEIGHT != TIMELY_HEAD_WEIGHT

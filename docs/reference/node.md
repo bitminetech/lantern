@@ -1033,7 +1033,7 @@ lantern_node_import(store, node, data, state, options, scratch, result) -> statu
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_import` in the object of every fork, with `_` before it on macOS; `lantern_node_import` inside the object.
+- Symbol: `lantern_<fork>_node_import` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_import` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `node`, `data`, `state`, `options`, `scratch`, `result`.
 
@@ -1073,7 +1073,7 @@ lantern_node_block_root(data, scratch, root, result, blobs) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_block_root` in the object of every fork, with `_` before it on macOS; `lantern_node_block_root` inside the object.
+- Symbol: `lantern_<fork>_node_block_root` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_block_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `scratch`, `root`, `result`, `blobs`.
 
@@ -1124,7 +1124,7 @@ lantern_node_proposers(state, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_proposers` in the object of every fork, with `_` before it on macOS; `lantern_node_proposers` inside the object.
+- Symbol: `lantern_<fork>_node_proposers` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_proposers` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
@@ -1176,7 +1176,7 @@ lantern_node_attestation_data(state, config, index, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation_data` in the object of every fork, with `_` before it on macOS; `lantern_node_attestation_data` inside the object.
+- Symbol: `lantern_<fork>_node_attestation_data` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation_data` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `index`, `scratch`, `out`.
 
@@ -1228,7 +1228,7 @@ lantern_node_attester_duties(state, config, ids, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attester_duties` in the object of every fork, with `_` before it on macOS; `lantern_node_attester_duties` inside the object.
+- Symbol: `lantern_<fork>_node_attester_duties` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attester_duties` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `ids`, `scratch`, `out`.
 
@@ -1285,7 +1285,7 @@ lantern_node_liveness(state, config, seen, ids, epoch, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_liveness` in the object of every fork, with `_` before it on macOS; `lantern_node_liveness` inside the object.
+- Symbol: `lantern_<fork>_node_liveness` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_liveness` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `seen`, `ids`, `epoch`, `scratch`, `out`.
 
@@ -1339,7 +1339,7 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_block_rewards` in the object of every fork, with `_` before it on macOS; `lantern_node_block_rewards` inside the object.
+- Symbol: `lantern_<fork>_node_block_rewards` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_block_rewards` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `pre`, `block`, `early`, `late`, `config`, `scratch`, `out`.
 
@@ -1389,7 +1389,7 @@ lantern_node_sync_rewards(pre, block, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_rewards` in the object of every fork, with `_` before it on macOS; `lantern_node_sync_rewards` inside the object.
+- Symbol: `lantern_<fork>_node_sync_rewards` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_rewards` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `pre`, `block`, `scratch`, `out`.
 
@@ -1441,7 +1441,7 @@ lantern_node_reward_totals(state, config, mode, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_reward_totals` in the object of every fork, with `_` before it on macOS; `lantern_node_reward_totals` inside the object.
+- Symbol: `lantern_<fork>_node_reward_totals` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_reward_totals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `mode`, `scratch`, `out`.
 
@@ -1497,7 +1497,7 @@ lantern_node_attestation_rewards(state, config, totals, first, count, scratch, o
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation_rewards` in the object of every fork, with `_` before it on macOS; `lantern_node_attestation_rewards` inside the object.
+- Symbol: `lantern_<fork>_node_attestation_rewards` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation_rewards` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `totals`, `first`, `count`, `scratch`, `out`.
 
@@ -1534,7 +1534,7 @@ lantern_node_ideal_reward(totals, effective_balance, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_ideal_reward` in the object of every fork, with `_` before it on macOS; `lantern_node_ideal_reward` inside the object.
+- Symbol: `lantern_<fork>_node_ideal_reward` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_ideal_reward` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `totals`, `effective_balance`, `out`.
 
@@ -1575,7 +1575,7 @@ lantern_node_payload_parent(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_payload_parent` in the object of every fork, with `_` before it on macOS; `lantern_node_payload_parent` inside the object.
+- Symbol: `lantern_<fork>_node_payload_parent` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_payload_parent` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -1620,7 +1620,7 @@ lantern_node_sidecar_root(ssz, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sidecar_root` in the object of every fork, with `_` before it on macOS; `lantern_node_sidecar_root` inside the object.
+- Symbol: `lantern_<fork>_node_sidecar_root` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sidecar_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `ssz`, `scratch`, `out`.
 
@@ -1666,7 +1666,7 @@ lantern_node_randao(state, epoch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_randao` in the object of every fork, with `_` before it on macOS; `lantern_node_randao` inside the object.
+- Symbol: `lantern_<fork>_node_randao` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_randao` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `out`.
 
@@ -1716,7 +1716,7 @@ lantern_node_sync_committee(state, epoch, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_committee` in the object of every fork, with `_` before it on macOS; `lantern_node_sync_committee` inside the object.
+- Symbol: `lantern_<fork>_node_sync_committee` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_committee` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `scratch`, `out`.
 
@@ -1757,7 +1757,7 @@ lantern_node_proposer_lookahead(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of every fork, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
+- Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -1805,7 +1805,7 @@ lantern_node_weights(store, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_weights` in the object of every fork, with `_` before it on macOS; `lantern_node_weights` inside the object.
+- Symbol: `lantern_<fork>_node_weights` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_weights` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `scratch`, `out`.
 
@@ -1847,7 +1847,7 @@ lantern_node_data_root(data, scratch, root) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_data_root` in the object of every fork, with `_` before it on macOS; `lantern_node_data_root` inside the object.
+- Symbol: `lantern_<fork>_node_data_root` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_data_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `scratch`, `root`.
 
@@ -1889,7 +1889,7 @@ lantern_node_sync_subnets(state, slot, validator_index, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_subnets` in the object of every fork, with `_` before it on macOS; `lantern_node_sync_subnets` inside the object.
+- Symbol: `lantern_<fork>_node_sync_subnets` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_subnets` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `slot`, `validator_index`, `out`.
 
@@ -1931,7 +1931,7 @@ lantern_node_sync_positions(state, slot, validator_index, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_positions` in the object of every fork, with `_` before it on macOS; `lantern_node_sync_positions` inside the object.
+- Symbol: `lantern_<fork>_node_sync_positions` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_positions` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `slot`, `validator_index`, `out`.
 
@@ -1984,7 +1984,7 @@ lantern_node_produce_check(state, request, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_check` in the object of every fork, with `_` before it on macOS; `lantern_node_produce_check` inside the object.
+- Symbol: `lantern_<fork>_node_produce_check` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `request`, `scratch`, `out`.
 
@@ -2073,7 +2073,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_fold` in the object of every fork, with `_` before it on macOS; `lantern_node_produce_fold` inside the object.
+- Symbol: `lantern_<fork>_node_produce_fold` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_fold` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `entry`, `draft`, `arg`, `scratch`.
 
@@ -2166,7 +2166,7 @@ lantern_node_custody(state, node, epoch, count) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_custody` in the object of every fork, with `_` before it on macOS; `lantern_node_custody` inside the object.
+- Symbol: `lantern_<fork>_node_custody` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_custody` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `node`, `epoch`, `count`.
 
@@ -2210,7 +2210,7 @@ lantern_node_eth1_check(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_eth1_check` in the object of every fork, with `_` before it on macOS; `lantern_node_eth1_check` inside the object.
+- Symbol: `lantern_<fork>_node_eth1_check` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_eth1_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -2261,7 +2261,7 @@ lantern_node_produce_eth1(state, draft, snapshot, config, scratch) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_eth1` in the object of every fork, with `_` before it on macOS; `lantern_node_produce_eth1` inside the object.
+- Symbol: `lantern_<fork>_node_produce_eth1` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_eth1` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `draft`, `snapshot`, `config`, `scratch`.
 
@@ -2323,7 +2323,7 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_block` in the object of every fork, with `_` before it on macOS; `lantern_node_produce_block` inside the object.
+- Symbol: `lantern_<fork>_node_produce_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `draft`, `request`, `config`, `result`, `bid`, `scratch`, `out`, `values`.
 
@@ -2376,7 +2376,7 @@ lantern_node_produce_bid(state, bid, request, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_bid` in the object of every fork, with `_` before it on macOS; `lantern_node_produce_bid` inside the object.
+- Symbol: `lantern_<fork>_node_produce_bid` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_bid` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `bid`, `request`, `config`, `scratch`, `out`.
 
@@ -2432,7 +2432,7 @@ lantern_node_publish_decode(body, json, scratch, out, facts) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_publish_decode` in the object of every fork, with `_` before it on macOS; `lantern_node_publish_decode` inside the object.
+- Symbol: `lantern_<fork>_node_publish_decode` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_publish_decode` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `body`, `json`, `scratch`, `out`, `facts`.
 
@@ -2532,7 +2532,7 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_publish_check` in the object of every fork, with `_` before it on macOS; `lantern_node_publish_check` inside the object.
+- Symbol: `lantern_<fork>_node_publish_check` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_publish_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `seen`, `store`, `gossip`, `head`, `proposer`, `justified`, `settings`, `config`, `block`, `sidecars`, `level`, `scratch`.
 
@@ -2578,7 +2578,7 @@ lantern_node_pending(state, kind, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_pending` in the object of every fork, with `_` before it on macOS; `lantern_node_pending` inside the object.
+- Symbol: `lantern_<fork>_node_pending` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_pending` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `kind`, `out`.
 
@@ -2623,7 +2623,7 @@ lantern_node_blinded_block(block, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_blinded_block` in the object of every fork, with `_` before it on macOS; `lantern_node_blinded_block` inside the object.
+- Symbol: `lantern_<fork>_node_blinded_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_blinded_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `block`, `scratch`, `out`.
 
@@ -2673,7 +2673,7 @@ lantern_node_event_roots(state, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_event_roots` in the object of every fork, with `_` before it on macOS; `lantern_node_event_roots` inside the object.
+- Symbol: `lantern_<fork>_node_event_roots` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_event_roots` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
@@ -2719,7 +2719,7 @@ lantern_node_attestation(store, data, is_from_block, state, scratch, result, tar
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation` in the object of every fork, with `_` before it on macOS; `lantern_node_attestation` inside the object.
+- Symbol: `lantern_<fork>_node_attestation` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `data`, `is_from_block`, `state`, `scratch`, `result`, `target`.
 
@@ -2763,7 +2763,7 @@ lantern_node_attester_slashing(store, data, state, scratch, result) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attester_slashing` in the object of every fork, with `_` before it on macOS; `lantern_node_attester_slashing` inside the object.
+- Symbol: `lantern_<fork>_node_attester_slashing` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attester_slashing` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `data`, `state`, `scratch`, `result`.
 
@@ -2822,7 +2822,7 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_gossip` in the object of every fork, with `_` before it on macOS; `lantern_node_gossip` inside the object.
+- Symbol: `lantern_<fork>_node_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `seen`, `store`, `gossip`, `head`, `proposer`, `justified`, `settings`, `config`, `data`, `scratch`, `result`, `root`, `index`.
 
@@ -2914,7 +2914,7 @@ lantern_node_attestation_sig(head, data, scratch, entry) -> status, written
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation_sig` in the object of every fork, with `_` before it on macOS; `lantern_node_attestation_sig` inside the object.
+- Symbol: `lantern_<fork>_node_attestation_sig` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation_sig` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - `written` is returned in x1, rdx, a1.
 - Argument order: `head`, `data`, `scratch`, `entry`.
@@ -3110,7 +3110,7 @@ lantern_node_anchor(data, room, scratch, state, block) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_anchor` in the object of every fork, with `_` before it on macOS; `lantern_node_anchor` inside the object.
+- Symbol: `lantern_<fork>_node_anchor` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_anchor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `room`, `scratch`, `state`, `block`.
 
@@ -3162,7 +3162,7 @@ lantern_node_anchor_block(data, room, scratch, state, block) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_anchor_block` in the object of every fork, with `_` before it on macOS; `lantern_node_anchor_block` inside the object.
+- Symbol: `lantern_<fork>_node_anchor_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_anchor_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `room`, `scratch`, `state`, `block`.
 
@@ -3210,7 +3210,7 @@ lantern_node_state_bytes(state, scratch, out, size) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_state_bytes` in the object of every fork, with `_` before it on macOS; `lantern_node_state_bytes` inside the object.
+- Symbol: `lantern_<fork>_node_state_bytes` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_state_bytes` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `scratch`, `out`, `size`.
 
@@ -3256,7 +3256,7 @@ lantern_node_upgrade(pre, room, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_upgrade` in the object of every fork, with `_` before it on macOS; `lantern_node_upgrade` inside the object.
+- Symbol: `lantern_<fork>_node_upgrade` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_upgrade` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `pre`, `room`, `config`, `scratch`, `out`.
 
@@ -3305,7 +3305,7 @@ lantern_node_replay(data, state, config, scratch, result) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_replay` in the object of every fork, with `_` before it on macOS; `lantern_node_replay` inside the object.
+- Symbol: `lantern_<fork>_node_replay` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_replay` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `state`, `config`, `scratch`, `result`.
 
@@ -3356,7 +3356,7 @@ lantern_node_backfill(data, state, config, root, scratch, result) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_backfill` in the object of every fork, with `_` before it on macOS; `lantern_node_backfill` inside the object.
+- Symbol: `lantern_<fork>_node_backfill` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_backfill` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `state`, `config`, `root`, `scratch`, `result`.
 
@@ -3399,7 +3399,7 @@ lantern_node_block_header(data, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_block_header` in the object of every fork, with `_` before it on macOS; `lantern_node_block_header` inside the object.
+- Symbol: `lantern_<fork>_node_block_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_block_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `scratch`, `out`.
 
@@ -3439,7 +3439,7 @@ lantern_node_state_checkpoints(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_state_checkpoints` in the object of every fork, with `_` before it on macOS; `lantern_node_state_checkpoints` inside the object.
+- Symbol: `lantern_<fork>_node_state_checkpoints` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_state_checkpoints` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -3528,7 +3528,7 @@ lantern_node_json(kind, ssz, cursor, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_json` in the object of every fork, with `_` before it on macOS; `lantern_node_json` inside the object.
+- Symbol: `lantern_<fork>_node_json` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_json` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `kind`, `ssz`, `cursor`, `out`.
 
@@ -3926,7 +3926,7 @@ lantern_node_archive_state(bytes, room, scratch, state) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_archive_state` in the object of every fork, with `_` before it on macOS; `lantern_node_archive_state` inside the object.
+- Symbol: `lantern_<fork>_node_archive_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_archive_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `bytes`, `room`, `scratch`, `state`.
 
@@ -6341,7 +6341,7 @@ lantern_node_json_decode(kind, json, scratch, out, fault) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_json_decode` in the object of every fork, with `_` before it on macOS; `lantern_node_json_decode` inside the object.
+- Symbol: `lantern_<fork>_node_json_decode` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_json_decode` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `kind`, `json`, `scratch`, `out`, `fault`.

@@ -362,10 +362,10 @@ SPEC_END add_builder_to_registry
 
 /*
  * x19 state, x20 request, x21 config, x22 scratch, x23 result, x24 the builder.
- * Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION, L+16 the address (20).
+ * Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION.
  */
 SPEC_FUNCTION process_builder_deposit_request
-    ENTER 48
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -420,11 +420,11 @@ SPEC_FUNCTION process_builder_deposit_request
     b.cs    5f
     str     x9, [x24, #Builder_balance]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 48
+7:  LEAVE 16
 5:  mov     x9, #LANTERN_INVALID_OVERFLOW
     str     x9, [x23]
     mov     x0, #LANTERN_OK
-    LEAVE 48
+    LEAVE 16
 SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
@@ -495,6 +495,15 @@ SPEC_FUNCTION process_builder_pending_payments
     mov     x21, x2
     mov     x22, x3
     str     xzr, [x22]
+    LDQ     x10, x19, BeaconState_builder_pending_withdrawals   /* room for SLOTS_PER_EPOCH appends, before any change */
+    LDQ     x11, x19, BeaconState_builder_pending_withdrawals + 8
+    LDQ     x12, x19, BeaconState_latest_execution_payload_bid
+    sub     x12, x12, x10
+    mov     x13, #BuilderPendingWithdrawal__mem
+    udiv    x12, x12, x13
+    sub     x12, x12, x11
+    cmp     x12, #SLOTS_PER_EPOCH
+    b.lt    9f
     mov     x0, x19                         /* quorum = get_builder_payment_quorum_threshold(state) */
     mov     x1, x21
     add     x2, sp, #L
@@ -524,4 +533,6 @@ SPEC_FUNCTION process_builder_pending_payments
     bl      lantern_zero
 8:  mov     x0, #LANTERN_OK
 7:  LEAVE 16
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
 SPEC_END process_builder_pending_payments

@@ -45,11 +45,14 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
           lookup-only: true
-      # gloas: only the spec test runners of the Glamsterdam steps done so far (the gloas runner's handlers).
+      # gloas: only the spec test runners of the Glamsterdam steps done so far (the gloas runner's handlers),
+      # from tests/generator/gloas_runners.txt, which the cache key covers.
       - name: Generate the vectors
         if: steps.restore.outputs.cache-hit != 'true'
         run: |
-          tests/generator/run.sh "$RUNNER_TEMP/generator" ${{ matrix.fork }} ${{ matrix.fork == 'gloas' && 'ssz_static' || '' }}
+          runners=
+          if [ "${{ matrix.fork }}" = gloas ]; then runners=$(cat tests/generator/gloas_runners.txt); fi
+          tests/generator/run.sh "$RUNNER_TEMP/generator" ${{ matrix.fork }} $runners
           mkdir -p vectors
           mv "$RUNNER_TEMP"/generator/*.bin vectors/
           if [ -d "$RUNNER_TEMP/generator/network" ]; then cp -R "$RUNNER_TEMP/generator/network" vectors/; fi

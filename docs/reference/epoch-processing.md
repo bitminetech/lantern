@@ -42,6 +42,8 @@ Every epoch step, for every fork.
 - [`lantern_get_balance_churn_limit`](#function-lantern_get_balance_churn_limit): the balance churn limit.
 - [`lantern_get_activation_exit_churn_limit`](#function-lantern_get_activation_exit_churn_limit): the churn limit of activations and exits.
 - [`lantern_get_consolidation_churn_limit`](#function-lantern_get_consolidation_churn_limit): the churn limit of consolidations.
+- [`lantern_get_exit_churn_limit`](#function-lantern_get_exit_churn_limit): the larger of MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA and the total active balance // CHURN_LIMIT_QUOTIENT_GLOAS, rounded down to EFFECTIVE_BALANCE_INCREMENT.
+- [`lantern_get_activation_churn_limit`](#function-lantern_get_activation_churn_limit): lantern_get_exit_churn_limit, at most MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.
 - [`lantern_process_pending_deposits`](#function-lantern_process_pending_deposits): applies the pending deposits that the churn allows.
 - [`lantern_apply_pending_deposit`](#function-lantern_apply_pending_deposit): credits a deposit, or adds a validator for it.
 - [`lantern_is_valid_deposit_signature`](#function-lantern_is_valid_deposit_signature): checks the proof of possession of a deposit.
@@ -53,6 +55,9 @@ Every epoch step, for every fork.
 - [`lantern_get_next_sync_committee`](#function-lantern_get_next_sync_committee): the next sync committee.
 - [`lantern_get_next_sync_committee_indices`](#function-lantern_get_next_sync_committee_indices): the members of the next sync committee.
 - [`lantern_process_proposer_lookahead`](#function-lantern_process_proposer_lookahead): shifts the proposer lookahead by an epoch.
+- [`lantern_process_builder_pending_payments`](#function-lantern_process_builder_pending_payments): moves the payments of the previous epoch whose weight reaches the quorum to the builder pending withdrawals, then shifts the payments by an epoch.
+- [`lantern_get_builder_payment_quorum_threshold`](#function-lantern_get_builder_payment_quorum_threshold): the total active balance // SLOTS_PER_EPOCH * BUILDER_PAYMENT_THRESHOLD_NUMERATOR // BUILDER_PAYMENT_THRESHOLD_DENOMINATOR.
+- [`lantern_process_ptc_window`](#function-lantern_process_ptc_window): shifts state.ptc_window by one epoch and fills its last epoch with lantern_compute_ptc of each slot.
 - [`lantern_process_epoch`](#function-lantern_process_epoch): every epoch step, in spec order.
 - [`lantern_add_deltas`](#function-lantern_add_deltas): adds the entries of one list to those of another.
 - [`lantern_record_room`](#function-lantern_record_room): whether previous_epoch_attestations can take the current ones.
@@ -445,7 +450,7 @@ lantern_process_inactivity_updates(state, config, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_inactivity_updates` in the object of altair to fulu, with `_` before it on macOS; `lantern_process_inactivity_updates` inside the object.
+- Symbol: `lantern_<fork>_process_inactivity_updates` in the object of altair to gloas, with `_` before it on macOS; `lantern_process_inactivity_updates` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -549,7 +554,7 @@ lantern_get_flag_index_deltas(state, flag_index, scratch, rewards, penalties) ->
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_flag_index_deltas` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_flag_index_deltas` inside the object.
+- Symbol: `lantern_<fork>_get_flag_index_deltas` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_flag_index_deltas` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `flag_index`, `scratch`, `rewards`, `penalties`.
 
@@ -1137,7 +1142,7 @@ lantern_process_pending_consolidations(state, config, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_pending_consolidations` in the object of electra to fulu, with `_` before it on macOS; `lantern_process_pending_consolidations` inside the object.
+- Symbol: `lantern_<fork>_process_pending_consolidations` in the object of electra to gloas, with `_` before it on macOS; `lantern_process_pending_consolidations` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -1382,7 +1387,7 @@ lantern_process_historical_summaries_update(state, config, scratch, result) -> s
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_historical_summaries_update` in the object of capella to fulu, with `_` before it on macOS; `lantern_process_historical_summaries_update` inside the object.
+- Symbol: `lantern_<fork>_process_historical_summaries_update` in the object of capella to gloas, with `_` before it on macOS; `lantern_process_historical_summaries_update` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -1430,7 +1435,7 @@ lantern_process_participation_flag_updates(state, config, scratch, result) -> st
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_participation_flag_updates` in the object of altair to fulu, with `_` before it on macOS; `lantern_process_participation_flag_updates` inside the object.
+- Symbol: `lantern_<fork>_process_participation_flag_updates` in the object of altair to gloas, with `_` before it on macOS; `lantern_process_participation_flag_updates` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -1653,6 +1658,7 @@ lantern_compute_exit_epoch_and_update_churn(state, exit_balance, config, scratch
 
 ### Function does
 
+- The churn per epoch: lantern_get_activation_exit_churn_limit in electra and fulu, lantern_get_exit_churn_limit in gloas.
 - Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
 
 ### Function never
@@ -1668,7 +1674,7 @@ lantern_compute_exit_epoch_and_update_churn(state, exit_balance, config, scratch
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_exit_epoch_and_update_churn` in the object of electra to fulu, with `_` before it on macOS; `lantern_compute_exit_epoch_and_update_churn` inside the object.
+- Symbol: `lantern_<fork>_compute_exit_epoch_and_update_churn` in the object of electra to gloas, with `_` before it on macOS; `lantern_compute_exit_epoch_and_update_churn` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `exit_balance`, `config`, `scratch`, `out`, `result`.
 
@@ -1714,7 +1720,7 @@ lantern_get_balance_churn_limit(state, config, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_balance_churn_limit` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_balance_churn_limit` inside the object.
+- Symbol: `lantern_<fork>_get_balance_churn_limit` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_balance_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
@@ -1760,13 +1766,13 @@ lantern_get_activation_exit_churn_limit(state, config, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_activation_exit_churn_limit` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_activation_exit_churn_limit` inside the object.
+- Symbol: `lantern_<fork>_get_activation_exit_churn_limit` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_activation_exit_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
 ## Function `lantern_get_consolidation_churn_limit`
 
-The balance churn limit minus the activation and exit churn limit.
+The balance churn limit minus the activation and exit churn limit; gloas: the total active balance // CONSOLIDATION_CHURN_LIMIT_QUOTIENT, rounded down to EFFECTIVE_BALANCE_INCREMENT.
 
 ### Signature
 
@@ -1800,13 +1806,109 @@ lantern_get_consolidation_churn_limit(state, config, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V; gloas: 48 bytes on each.
 - Scratch: S(1).
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_consolidation_churn_limit` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_consolidation_churn_limit` inside the object.
+- Symbol: `lantern_<fork>_get_consolidation_churn_limit` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_consolidation_churn_limit` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `config`, `scratch`, `out`.
+
+## Function `lantern_get_exit_churn_limit`
+
+The larger of MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA and the total active balance // CHURN_LIMIT_QUOTIENT_GLOAS, rounded down to EFFECTIVE_BALANCE_INCREMENT.
+
+### Signature
+
+```
+lantern_get_exit_churn_limit(state, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the limit.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Scratch: S(1).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_exit_churn_limit` in the object of gloas, with `_` before it on macOS; `lantern_get_exit_churn_limit` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `config`, `scratch`, `out`.
+
+## Function `lantern_get_activation_churn_limit`
+
+lantern_get_exit_churn_limit, at most MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.
+
+### Signature
+
+```
+lantern_get_activation_churn_limit(state, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the limit.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The spec rounds the same churn down to EFFECTIVE_BALANCE_INCREMENT before the cap, so the exit churn limit is that churn.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Scratch: S(1).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_activation_churn_limit` in the object of gloas, with `_` before it on macOS; `lantern_get_activation_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
@@ -1841,6 +1943,7 @@ lantern_process_pending_deposits(state, config, scratch, result) -> status
 
 ### Function does
 
+- The churn: lantern_get_activation_exit_churn_limit in electra and fulu, lantern_get_activation_churn_limit in gloas.
 - Electra: also stops at a deposit request (slot > GENESIS_SLOT) while eth1_deposit_index < deposit_requests_start_index.
 - Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
 
@@ -1857,7 +1960,7 @@ lantern_process_pending_deposits(state, config, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_pending_deposits` in the object of electra to fulu, with `_` before it on macOS; `lantern_process_pending_deposits` inside the object.
+- Symbol: `lantern_<fork>_process_pending_deposits` in the object of electra to gloas, with `_` before it on macOS; `lantern_process_pending_deposits` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -1904,7 +2007,7 @@ lantern_apply_pending_deposit(state, deposit, config, scratch) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_apply_pending_deposit` in the object of electra to fulu, with `_` before it on macOS; `lantern_apply_pending_deposit` inside the object.
+- Symbol: `lantern_<fork>_apply_pending_deposit` in the object of electra to gloas, with `_` before it on macOS; `lantern_apply_pending_deposit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `deposit`, `config`, `scratch`.
 
@@ -1955,7 +2058,7 @@ lantern_is_valid_deposit_signature(deposit, config, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_valid_deposit_signature` in the object of electra to fulu, with `_` before it on macOS; `lantern_is_valid_deposit_signature` inside the object. The object of phase0 to deneb has only the local label.
+- Symbol: `lantern_<fork>_is_valid_deposit_signature` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_valid_deposit_signature` inside the object. The object of phase0 to deneb has only the local label.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `deposit`, `config`, `scratch`, `out`.
 
@@ -2088,7 +2191,7 @@ lantern_get_index_for_new_validator(state, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_index_for_new_validator` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_index_for_new_validator` inside the object. The object of phase0 has only the local label.
+- Symbol: `lantern_<fork>_get_index_for_new_validator` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_index_for_new_validator` inside the object. The object of phase0 has only the local label.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
 
@@ -2132,7 +2235,7 @@ lantern_set_or_append_list(state, part, index, value) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_set_or_append_list` in the object of altair to fulu, with `_` before it on macOS; `lantern_set_or_append_list` inside the object. The object of phase0 has only the local label.
+- Symbol: `lantern_<fork>_set_or_append_list` in the object of altair to gloas, with `_` before it on macOS; `lantern_set_or_append_list` inside the object. The object of phase0 has only the local label.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `part`, `index`, `value`.
 
@@ -2182,7 +2285,7 @@ lantern_process_sync_committee_updates(state, config, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_sync_committee_updates` in the object of altair to fulu, with `_` before it on macOS; `lantern_process_sync_committee_updates` inside the object.
+- Symbol: `lantern_<fork>_process_sync_committee_updates` in the object of altair to gloas, with `_` before it on macOS; `lantern_process_sync_committee_updates` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -2232,7 +2335,7 @@ lantern_get_next_sync_committee(state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_next_sync_committee` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_next_sync_committee` inside the object.
+- Symbol: `lantern_<fork>_get_next_sync_committee` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_next_sync_committee` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `scratch`, `out`.
 
@@ -2269,6 +2372,7 @@ lantern_get_next_sync_committee_indices(state, scratch, out) -> status
 
 - Altair to deneb: a candidate passes when effective_balance * 255 >= MAX_EFFECTIVE_BALANCE * sha256(seed + uint_to_bytes(i // 32))[i % 32].
 - Electra and later: a candidate passes when effective_balance * 65535 >= MAX_EFFECTIVE_BALANCE_ELECTRA * the two bytes at i % 16 * 2 of sha256(seed + uint_to_bytes(i // 16)).
+- Gloas: the spec calls compute_balance_weighted_selection(state, indices, seed, SYNC_COMMITTEE_SIZE, True). Its draw, shuffle and seed are those of the electra steps, so the electra steps give the same members.
 - The shuffled index of each candidate is its entry of one lantern_compute_shuffled_permutation of the active validator count, in the second list of scratch.
 
 ### Function never
@@ -2284,7 +2388,7 @@ lantern_get_next_sync_committee_indices(state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_next_sync_committee_indices` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_next_sync_committee_indices` inside the object.
+- Symbol: `lantern_<fork>_get_next_sync_committee_indices` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_next_sync_committee_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `scratch`, `out`.
 
@@ -2335,7 +2439,157 @@ lantern_process_proposer_lookahead(state, config, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_proposer_lookahead` in the object of fulu, with `_` before it on macOS; `lantern_process_proposer_lookahead` inside the object.
+- Symbol: `lantern_<fork>_process_proposer_lookahead` in the object of fulu to gloas, with `_` before it on macOS; `lantern_process_proposer_lookahead` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `config`, `scratch`, `result`.
+
+## Function `lantern_process_builder_pending_payments`
+
+Moves the payments of the previous epoch whose weight reaches the quorum to the builder pending withdrawals, then shifts the payments by an epoch.
+
+### Signature
+
+```
+lantern_process_builder_pending_payments(state, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or state.builder_pending_withdrawals has room for fewer than SLOTS_PER_EPOCH new entries.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The quorum: lantern_get_builder_payment_quorum_threshold.
+- builder_pending_payments[:SLOTS_PER_EPOCH] takes [SLOTS_PER_EPOCH:], and [SLOTS_PER_EPOCH:] takes empty payments.
+- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(1).
+- Room: SLOTS_PER_EPOCH more entries in state.builder_pending_withdrawals.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_builder_pending_payments` in the object of gloas, with `_` before it on macOS; `lantern_process_builder_pending_payments` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `config`, `scratch`, `result`.
+
+## Function `lantern_get_builder_payment_quorum_threshold`
+
+The total active balance // SLOTS_PER_EPOCH * BUILDER_PAYMENT_THRESHOLD_NUMERATOR // BUILDER_PAYMENT_THRESHOLD_DENOMINATOR.
+
+### Signature
+
+```
+lantern_get_builder_payment_quorum_threshold(state, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64: Gwei |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the quorum.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_INVALID_OVERFLOW`: the product passes 2^64 - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(1).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_builder_payment_quorum_threshold` in the object of gloas, with `_` before it on macOS; `lantern_get_builder_payment_quorum_threshold` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `scratch`, `out`.
+
+## Function `lantern_process_ptc_window`
+
+Shifts state.ptc_window by one epoch and fills its last epoch with lantern_compute_ptc of each slot.
+
+### Signature
+
+```
+lantern_process_ptc_window(state, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The last epoch is the current epoch + MIN_SEED_LOOKAHEAD + 1; lantern_compute_ptc takes the config's CommitteeCache.
+- Checks the scratch before it changes `state`; when it is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(4).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_ptc_window` in the object of gloas, with `_` before it on macOS; `lantern_process_ptc_window` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
 
@@ -2361,7 +2615,7 @@ lantern_process_epoch(state, config, scratch, result) -> status
 ### Returns
 
 - `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a step; on a failed check the later steps do not run.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or the state lacks the room of a step: MAX_PENDING_DEPOSITS_PER_EPOCH new validators, and one historical summary when one is due. Checked before any step runs.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or the state lacks the room of a step: MAX_PENDING_DEPOSITS_PER_EPOCH new validators, one historical summary when one is due, and in gloas SLOTS_PER_EPOCH builder pending withdrawals. Checked before any step runs.
 
 ### Caller must
 
@@ -2375,6 +2629,7 @@ lantern_process_epoch(state, config, scratch, result) -> status
 - Capella and deneb: the altair steps, with the historical summaries update for the historical roots update.
 - Electra: the capella steps, with pending deposits and pending consolidations after the eth1 data reset.
 - Fulu: the electra steps, then the proposer lookahead.
+- Gloas: the fulu steps, with builder pending payments after pending consolidations, and the PTC window last.
 - Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
 
 ### Function never

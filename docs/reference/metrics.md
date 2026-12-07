@@ -246,7 +246,7 @@ lantern_metrics_state(state, block, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_metrics_state` in the object of every fork, with `_` before it on macOS; `lantern_metrics_state` inside the object.
+- Symbol: `lantern_<fork>_metrics_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_metrics_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `block`, `out`.
 

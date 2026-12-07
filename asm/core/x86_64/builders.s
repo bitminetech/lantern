@@ -1,0 +1,508 @@
+/*
+ * Builders, gloas, x86-64. Requirements: docs/reference/block-processing.md and
+ * docs/reference/epoch-processing.md.
+ */
+
+.if (BuilderDepositRequest_pubkey != DepositData_pubkey) || (BuilderDepositRequest_withdrawal_credentials != DepositData_withdrawal_credentials) || (BuilderDepositRequest_amount != DepositData_amount) || (BuilderDepositRequest_signature != DepositData_signature)
+.error "BuilderDepositRequest does not have the DepositData layout"
+.endif
+.if (BUILDER_INDEX_FLAG != (1 << 40)) || (BUILDER_WITHDRAWAL_PREFIX != 0xb0)
+.error "the builder code tests bit 40 and the prefix 0xb0"
+.endif
+.if FAR_FUTURE_EPOCH != 0xffffffffffffffff
+.error "the builder code writes and compares FAR_FUTURE_EPOCH as -1"
+.endif
+
+/* The builder lists, as PartSpecs: PartRef, next PartRef, stride. */
+    RODATA
+    .p2align 3
+part_builders:
+    .quad BeaconState_builders, BeaconState_builder_pending_withdrawals, Builder__mem
+part_builder_pending_withdrawals:
+    .quad BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid, BuilderPendingWithdrawal__mem
+    .text
+
+/* ---------------------------------------------------------------- Predicates and conversions */
+
+SPEC_LEAF is_builder_index
+    mov     (%rdi), %rax
+    shr     $40, %rax
+    and     $1, %eax                        # validator_index & BUILDER_INDEX_FLAG != 0
+    mov     %rax, (%rsi)
+    RETURN_OK
+SPEC_END is_builder_index
+
+SPEC_LEAF convert_builder_index_to_validator_index
+    mov     (%rdi), %rax
+    bts     $40, %rax
+    mov     %rax, (%rsi)
+    RETURN_OK
+SPEC_END convert_builder_index_to_validator_index
+
+SPEC_LEAF convert_validator_index_to_builder_index
+    mov     (%rdi), %rax
+    btr     $40, %rax
+    mov     %rax, (%rsi)
+    RETURN_OK
+SPEC_END convert_validator_index_to_builder_index
+
+SPEC_LEAF is_builder_withdrawal_credential
+    xor     %eax, %eax
+    cmpb    $BUILDER_WITHDRAWAL_PREFIX, (%rdi)  # withdrawal_credentials[:1] == BUILDER_WITHDRAWAL_PREFIX
+    sete    %al
+    mov     %rax, (%rsi)
+    RETURN_OK
+SPEC_END is_builder_withdrawal_credential
+
+/* r9 = the Builder of state rdi at index rsi (a value); else branch to fail. Uses r9. */
+.macro BUILDER_AT fail
+    cmp     (BeaconState_builders + 8)(%rdi), %rsi
+    jae     \fail
+    imul    $Builder__mem, %rsi, %r9
+    add     BeaconState_builders(%rdi), %r9
+    add     %rdi, %r9
+.endm
+
+SPEC_LEAF is_active_builder
+    mov     (%rsi), %rsi
+    BUILDER_AT 9f
+    movq    $0, (%rdx)
+    mov     Builder_deposit_epoch(%r9), %rax    # builder.deposit_epoch < state.finalized_checkpoint.epoch
+    cmp     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%rdi), %rax
+    jae     1f
+    xor     %eax, %eax
+    cmpq    $-1, Builder_withdrawable_epoch(%r9)    # and builder.withdrawable_epoch == FAR_FUTURE_EPOCH
+    sete    %al
+    mov     %rax, (%rdx)
+1:  RETURN_OK
+9:  mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    ret
+SPEC_END is_active_builder
+
+/* ---------------------------------------------------------------- Balances */
+
+SPEC_LEAF get_pending_balance_to_withdraw_for_builder
+    mov     (%rsi), %rsi
+    xor     %eax, %eax                      # balance
+    PART    %r8, %rcx, %rdi, BeaconState_builder_pending_withdrawals
+1:  test    %rcx, %rcx                      # for withdrawal in state.builder_pending_withdrawals
+    jz      2f
+    cmp     BuilderPendingWithdrawal_builder_index(%r8), %rsi
+    jne     11f
+    add     BuilderPendingWithdrawal_amount(%r8), %rax
+    jc      9f
+11: add     $BuilderPendingWithdrawal__mem, %r8
+    dec     %rcx
+    jmp     1b
+2:  lea     BeaconState_builder_pending_payments(%rdi), %r8
+    mov     $(2 * SLOTS_PER_EPOCH), %ecx    # for payment in state.builder_pending_payments
+3:  cmp     (BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_builder_index)(%r8), %rsi
+    jne     31f
+    add     (BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_amount)(%r8), %rax
+    jc      9f
+31: add     $BuilderPendingPayment__mem, %r8
+    dec     %rcx
+    jnz     3b
+    mov     %rax, (%rdx)
+    RETURN_OK
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+SPEC_END get_pending_balance_to_withdraw_for_builder
+
+/* rbx state, rbp builder index pointer, r12 bid amount pointer, r13 out. Locals: L pending withdrawals amount. */
+SPEC_FUNCTION can_builder_cover_bid
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    movq    $0, (%r13)
+    mov     (%rbp), %rsi
+    BUILDER_AT 6f
+    mov     %rbx, %rdi                      # pending_withdrawals_amount
+    mov     %rbp, %rsi
+    lea     L(%rsp), %rdx
+    call    lantern_get_pending_balance_to_withdraw_for_builder
+    test    %rax, %rax
+    jnz     7f
+    mov     %rbx, %rdi
+    mov     (%rbp), %rsi
+    BUILDER_AT 6f
+    mov     Builder_balance(%r9), %rcx      # builder_balance
+    MOVQ    %rax, MIN_DEPOSIT_AMOUNT
+    add     L(%rsp), %rax                   # min_balance = MIN_DEPOSIT_AMOUNT + pending_withdrawals_amount
+    jc      5f
+    cmp     %rax, %rcx
+    jb      8f                              # builder_balance < min_balance: False
+    sub     %rax, %rcx
+    xor     %eax, %eax
+    cmp     (%r12), %rcx                    # builder_balance - min_balance >= bid_amount
+    setae   %al
+    mov     %rax, (%r13)
+8:  xor     %eax, %eax
+7:  LEAVE 16
+5:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 16
+6:  mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    LEAVE 16
+SPEC_END can_builder_cover_bid
+
+/* rbx out. Locals: L total active balance. */
+SPEC_FUNCTION get_builder_payment_quorum_threshold
+    ENTER 16
+    mov     %rdx, %rbx
+    lea     L(%rsp), %rdx
+    call    lantern_get_total_active_balance
+    test    %rax, %rax
+    jnz     7f
+    mov     L(%rsp), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # per_slot_balance = get_total_active_balance(state) // SLOTS_PER_EPOCH
+    mov     $BUILDER_PAYMENT_THRESHOLD_NUMERATOR, %ecx
+    mul     %rcx                            # quorum = per_slot_balance * BUILDER_PAYMENT_THRESHOLD_NUMERATOR
+    test    %rdx, %rdx
+    jnz     6f
+    mov     $BUILDER_PAYMENT_THRESHOLD_DENOMINATOR, %ecx
+    div     %rcx
+    mov     %rax, (%rbx)
+    xor     %eax, %eax
+7:  LEAVE 16
+6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 16
+SPEC_END get_builder_payment_quorum_threshold
+
+/* ---------------------------------------------------------------- Mutators */
+
+/* (state, builder_index, config, result). */
+SPEC_LEAF initiate_builder_exit
+    movq    $0, (%rcx)
+    mov     (%rsi), %rsi
+    BUILDER_AT 9f
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    add     CONFIG_MIN_BUILDER_WITHDRAWABILITY_DELAY(%rdx), %rax   # get_current_epoch(state) + MIN_BUILDER_WITHDRAWABILITY_DELAY
+    jc      8f
+    mov     %rax, Builder_withdrawable_epoch(%r9)
+    RETURN_OK
+8:  movq    $LANTERN_INVALID_OVERFLOW, (%rcx)
+    RETURN_OK
+9:  movq    $LANTERN_INVALID_VALIDATOR_INDEX, (%rcx)
+    RETURN_OK
+SPEC_END initiate_builder_exit
+
+/* rbx state, rbp the payment. */
+SPEC_FUNCTION settle_builder_payment
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     (%rsi), %rax
+    cmp     $(2 * SLOTS_PER_EPOCH), %rax    # assert payment_index < len(state.builder_pending_payments)
+    jae     6f
+    imul    $BuilderPendingPayment__mem, %rax, %rax
+    lea     BeaconState_builder_pending_payments(%rbx,%rax), %rbp
+    cmpq    $0, (BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_amount)(%rbp)
+    je      1f
+    mov     %rbx, %rdi                      # state.builder_pending_withdrawals.append(payment.withdrawal)
+    ADDRESS %rsi, part_builder_pending_withdrawals
+    lea     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rdx
+    lea     BuilderPendingPayment_withdrawal(%rbp), %rcx
+    call    lantern_set_or_append_list
+    test    %rax, %rax
+    jnz     7f
+1:  mov     %rbp, %rdi                      # state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty()
+    mov     $BuilderPendingPayment__mem, %esi
+    call    lantern_zero
+    xor     %eax, %eax
+7:  LEAVE 0
+6:  mov     $LANTERN_INVALID_INDEX, %eax
+    LEAVE 0
+SPEC_END settle_builder_payment
+
+/* ---------------------------------------------------------------- Builder deposit requests */
+
+/*
+ * (request, config, scratch, valid). rbx request, rbp config, r12 scratch, r13 out. Locals: L domain
+ * type, L+8 the zero root (32), L+40 domain (32), L+72 message (24 + 32, the signing root at L+96).
+ */
+SPEC_FUNCTION is_valid_builder_deposit_signature
+    ENTER 128
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    movl    $DOMAIN_BUILDER_DEPOSIT, L(%rsp)
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, (L + 8)(%rsp)
+    movdqu  %xmm0, (L + 24)(%rsp)
+    lea     L(%rsp), %rdi                   # domain = compute_domain(DOMAIN_BUILDER_DEPOSIT)
+    lea     CONFIG_GENESIS_FORK_VERSION(%rbp), %rsi
+    lea     (L + 8)(%rsp), %rdx
+    mov     %r12, %rcx
+    lea     (L + 40)(%rsp), %r8
+    call    lantern_compute_domain
+    test    %rax, %rax
+    jnz     7f
+    ADDRESS %rdi, lantern_type_DepositMessage   # signing_root = compute_signing_root(deposit_message, domain)
+    mov     %rbx, %rsi
+    lea     (L + 40)(%rsp), %rdx
+    mov     %r12, %rcx
+    lea     (L + 96)(%rsp), %r8
+    call    lantern_compute_signing_root
+    test    %rax, %rax
+    jnz     7f
+    movq    $56, (L + 72)(%rsp)
+    movq    $24, (L + 80)(%rsp)
+    movq    $32, (L + 88)(%rsp)
+    lea     BuilderDepositRequest_pubkey(%rbx), %rdi    # bls.Verify(request.pubkey, signing_root, request.signature)
+    lea     (L + 72)(%rsp), %rsi
+    lea     BuilderDepositRequest_signature(%rbx), %rdx
+    mov     %r12, %rcx
+    mov     %r13, %r8
+    CALL_GLOBAL crypto_bls_verify
+7:  LEAVE 128
+SPEC_END is_valid_builder_deposit_signature
+
+/* rax = the index of the builder of state rdi whose pubkey is the 48 bytes at rsi, or the builder count. A leaf; uses rcx, rdx, r8. */
+LOCAL_FUNCTION lantern_builder_find
+    UNWIND_END_PROLOGUE
+    PART    %rdx, %rcx, %rdi, BeaconState_builders
+    xor     %eax, %eax
+1:  cmp     %rcx, %rax
+    jae     2f
+    .irp o, 0, 8, 16, 24, 32, 40
+    mov     (Builder_pubkey + \o)(%rdx), %r8
+    cmp     \o(%rsi), %r8
+    jne     11f
+    .endr
+    ret
+11: add     $Builder__mem, %rdx
+    inc     %rax
+    jmp     1b
+2:  ret
+END_FUNCTION lantern_builder_find
+
+SPEC_LEAF get_index_for_new_builder
+    mov     BeaconState_slot(%rdi), %r8
+    shr     $LOG2_SLOTS_PER_EPOCH, %r8      # get_current_epoch(state)
+    PART    %rdx, %rcx, %rdi, BeaconState_builders
+    xor     %eax, %eax
+1:  cmp     %rcx, %rax
+    jae     2f
+    cmp     %r8, Builder_withdrawable_epoch(%rdx)   # builder.withdrawable_epoch <= get_current_epoch(state)
+    ja      11f
+    cmpq    $0, Builder_balance(%rdx)       # and builder.balance == 0
+    je      2f
+11: add     $Builder__mem, %rdx
+    inc     %rax
+    jmp     1b
+2:  mov     %rax, (%rsi)                    # else len(state.builders)
+    RETURN_OK
+SPEC_END get_index_for_new_builder
+
+/*
+ * (state, pubkey, version, execution_address, amount, slot): version a Uint8, the others values
+ * of their types. rbx state, rbp pubkey, r12 version, r13 execution address, r14 amount, r15 slot.
+ * Locals: L the Builder (Builder__mem), L+BUILDER_INDEX_AT its index.
+ */
+.set BUILDER_INDEX_AT, (Builder__mem + 15) / 16 * 16
+SPEC_FUNCTION add_builder_to_registry
+    ENTER BUILDER_INDEX_AT + 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    lea     L(%rsp), %rdi
+    mov     $Builder__mem, %esi
+    call    lantern_zero
+    movdqu  (%rbp), %xmm0                   # Builder(pubkey, version, execution_address, balance, deposit_epoch, FAR_FUTURE_EPOCH)
+    movdqu  16(%rbp), %xmm1
+    movdqu  32(%rbp), %xmm2
+    movdqu  %xmm0, (L + Builder_pubkey)(%rsp)
+    movdqu  %xmm1, (L + Builder_pubkey + 16)(%rsp)
+    movdqu  %xmm2, (L + Builder_pubkey + 32)(%rsp)
+    movzbl  (%r12), %eax
+    mov     %al, (L + Builder_version)(%rsp)
+    lea     (L + Builder_execution_address)(%rsp), %rdi
+    mov     %r13, %rsi
+    mov     $20, %edx
+    call    lantern_copy
+    mov     (%r14), %rax
+    mov     %rax, (L + Builder_balance)(%rsp)
+    mov     (%r15), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # compute_epoch_at_slot(slot)
+    mov     %rax, (L + Builder_deposit_epoch)(%rsp)
+    movq    $-1, (L + Builder_withdrawable_epoch)(%rsp)
+    mov     %rbx, %rdi
+    lea     (L + BUILDER_INDEX_AT)(%rsp), %rsi
+    call    lantern_get_index_for_new_builder
+    mov     %rbx, %rdi                      # set_or_append_list(state.builders, get_index_for_new_builder(state), builder)
+    ADDRESS %rsi, part_builders
+    lea     (L + BUILDER_INDEX_AT)(%rsp), %rdx
+    lea     L(%rsp), %rcx
+    call    lantern_set_or_append_list
+    LEAVE BUILDER_INDEX_AT + 16
+SPEC_END add_builder_to_registry
+
+/*
+ * rbx state, rbp request, r12 config, r13 scratch, r14 result, r15 the builder.
+ * Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION.
+ */
+SPEC_FUNCTION process_builder_deposit_request
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    movq    $0, (%r14)
+    lea     BuilderDepositRequest_withdrawal_credentials(%rbp), %rdi
+    lea     L(%rsp), %rsi
+    call    lantern_is_builder_withdrawal_credential
+    cmpq    $0, L(%rsp)
+    je      8f                              # an unexpected prefix: ignored
+    mov     %rbx, %rdi                      # request.pubkey in builder_pubkeys
+    lea     BuilderDepositRequest_pubkey(%rbp), %rsi
+    call    lantern_builder_find
+    cmp     (BeaconState_builders + 8)(%rbx), %rax
+    jb      2f
+    mov     %rbp, %rdi                      # if is_valid_builder_deposit_signature(request):
+    mov     %r12, %rsi
+    mov     %r13, %rdx
+    lea     L(%rsp), %rcx
+    call    lantern_is_valid_builder_deposit_signature
+    test    %rax, %rax
+    jnz     7f
+    cmpq    $0, L(%rsp)
+    je      8f
+    movq    $PAYLOAD_BUILDER_VERSION, (L + 8)(%rsp)
+    mov     %rbx, %rdi                      # add_builder_to_registry(state, pubkey, PAYLOAD_BUILDER_VERSION, withdrawal_credentials[12:], amount, state.slot)
+    lea     BuilderDepositRequest_pubkey(%rbp), %rsi
+    lea     (L + 8)(%rsp), %rdx
+    lea     (BuilderDepositRequest_withdrawal_credentials + 12)(%rbp), %rcx
+    lea     BuilderDepositRequest_amount(%rbp), %r8
+    lea     BeaconState_slot(%rbx), %r9
+    call    lantern_add_builder_to_registry
+    jmp     7f
+2:  imul    $Builder__mem, %rax, %r15       # builder = state.builders[builder_pubkeys.index(request.pubkey)]
+    add     BeaconState_builders(%rbx), %r15
+    add     %rbx, %r15
+    cmpq    $-1, Builder_withdrawable_epoch(%r15)
+    je      3f
+    cmpq    $0, Builder_balance(%r15)
+    jne     3f                              # exited and swept:
+    mov     BeaconState_slot(%rbx), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    add     CONFIG_MIN_BUILDER_WITHDRAWABILITY_DELAY(%r12), %rax   # builder.withdrawable_epoch = epoch + MIN_BUILDER_WITHDRAWABILITY_DELAY
+    jc      5f
+    mov     %rax, Builder_withdrawable_epoch(%r15)
+3:  mov     Builder_balance(%r15), %rax     # builder.balance += request.amount
+    add     BuilderDepositRequest_amount(%rbp), %rax
+    jc      5f
+    mov     %rax, Builder_balance(%r15)
+8:  xor     %eax, %eax
+7:  LEAVE 16
+5:  movq    $LANTERN_INVALID_OVERFLOW, (%r14)
+    xor     %eax, %eax
+    LEAVE 16
+SPEC_END process_builder_deposit_request
+
+/* ---------------------------------------------------------------- Builder exit requests */
+
+/* rbx state, rbp request, r12 config, r13 builder index, r14 result. Locals: L builder index, L+8 the answer. */
+SPEC_FUNCTION process_builder_exit_request
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %r8, %r14
+    movq    $0, (%r14)
+    lea     BuilderExitRequest_pubkey(%rbp), %rsi   # request.pubkey in builder_pubkeys
+    call    lantern_builder_find
+    mov     %rax, %r13
+    cmp     (BeaconState_builders + 8)(%rbx), %r13
+    jae     8f
+    mov     %r13, L(%rsp)
+    mov     %rbx, %rdi                      # if not is_active_builder(state, builder_index): return
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
+    call    lantern_is_active_builder
+    CHECK_STATUS %r14, 7f, 8f
+    cmpq    $0, (L + 8)(%rsp)
+    je      8f
+    imul    $Builder__mem, %r13, %rax       # if builder.execution_address != request.source_address: return
+    add     BeaconState_builders(%rbx), %rax
+    lea     Builder_execution_address(%rbx,%rax), %rax
+    mov     (%rax), %rcx
+    cmp     BuilderExitRequest_source_address(%rbp), %rcx
+    jne     8f
+    mov     8(%rax), %rcx
+    cmp     (BuilderExitRequest_source_address + 8)(%rbp), %rcx
+    jne     8f
+    mov     16(%rax), %ecx
+    cmp     (BuilderExitRequest_source_address + 16)(%rbp), %ecx
+    jne     8f
+    mov     %rbx, %rdi                      # if get_pending_balance_to_withdraw_for_builder(state, builder_index) != 0: return
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
+    call    lantern_get_pending_balance_to_withdraw_for_builder
+    CHECK_STATUS %r14, 7f, 8f
+    cmpq    $0, (L + 8)(%rsp)
+    jne     8f
+    mov     %rbx, %rdi                      # initiate_builder_exit(state, builder_index)
+    lea     L(%rsp), %rsi
+    mov     %r12, %rdx
+    mov     %r14, %rcx
+    call    lantern_initiate_builder_exit
+8:  xor     %eax, %eax
+7:  LEAVE 16
+SPEC_END process_builder_exit_request
+
+/* ---------------------------------------------------------------- Epoch processing */
+
+/* rbx state, rbp config, r12 scratch, r13 result, r14 quorum, r15 payment, S7 payments left. Locals: L quorum. */
+SPEC_FUNCTION process_builder_pending_payments
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    movq    $0, (%r13)
+    mov     BeaconState_latest_execution_payload_bid(%rbx), %rax   # room for SLOTS_PER_EPOCH appends, before any change
+    sub     BeaconState_builder_pending_withdrawals(%rbx), %rax
+    xor     %edx, %edx
+    mov     $BuilderPendingWithdrawal__mem, %ecx
+    div     %rcx
+    sub     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rax
+    cmp     $SLOTS_PER_EPOCH, %rax
+    jl      9f
+    mov     %r12, %rsi                      # quorum = get_builder_payment_quorum_threshold(state)
+    lea     L(%rsp), %rdx
+    call    lantern_get_builder_payment_quorum_threshold
+    CHECK_STATUS %r13, 7f, 8f
+    mov     L(%rsp), %r14
+    lea     BeaconState_builder_pending_payments(%rbx), %r15
+    movq    $SLOTS_PER_EPOCH, S7(%rsp)
+1:  cmp     %r14, BuilderPendingPayment_weight(%r15)    # for payment in state.builder_pending_payments[:SLOTS_PER_EPOCH]
+    jb      2f
+    mov     %rbx, %rdi                      # if payment.weight >= quorum: append(payment.withdrawal)
+    ADDRESS %rsi, part_builder_pending_withdrawals
+    lea     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rdx
+    lea     BuilderPendingPayment_withdrawal(%r15), %rcx
+    call    lantern_set_or_append_list
+    test    %rax, %rax
+    jnz     7f
+2:  add     $BuilderPendingPayment__mem, %r15
+    decq    S7(%rsp)
+    jnz     1b
+    lea     BeaconState_builder_pending_payments(%rbx), %rdi    # [:SLOTS_PER_EPOCH] = [SLOTS_PER_EPOCH:]
+    lea     (BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem)(%rbx), %rsi
+    MOVQ    %rdx, SLOTS_PER_EPOCH * BuilderPendingPayment__mem
+    call    lantern_copy
+    lea     (BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem)(%rbx), %rdi
+    MOVQ    %rsi, SLOTS_PER_EPOCH * BuilderPendingPayment__mem  # [SLOTS_PER_EPOCH:]: empty payments
+    call    lantern_zero
+8:  xor     %eax, %eax
+7:  LEAVE 16
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 16
+SPEC_END process_builder_pending_payments

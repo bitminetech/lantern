@@ -226,6 +226,200 @@ SPEC_END process_eth1_data
 92:
 .endm
 
+.if FORK >= FORK_GLOAS
+/* Branch to 6f with rcx = LANTERN_INVALID_OPERATIONS when list ref of body rbp has more than max entries. Uses rax, rcx. */
+.macro MAX_OPS ref, max
+    mov     $LANTERN_INVALID_OPERATIONS, %ecx
+    MOVQ    %rax, \max
+    cmp     %rax, ((\ref) + 8)(%rbp)
+    ja      6f
+.endm
+
+/*
+ * (state, body, parent_slot, config, scratch, result). rbx state, rbp body, r12 config, r13 scratch,
+ * r14 result, r15 scratch size, S7 entry, S8 left. Locals: L the attestations' base reward factor,
+ * L+8 the parent_slot pointer: lantern_attestation_memo reads it at 8(%r9).
+ */
+SPEC_FUNCTION process_operations
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, (L + 8)(%rsp)
+    mov     %rcx, %r12
+    mov     %r8, %r13
+    mov     %r9, %r14
+    mov     (%r13), %r15
+    movq    $0, (%r14)
+    movq    $0, L(%rsp)                     # the attestations' base reward factor: not found yet
+    mov     $LANTERN_INVALID_DEPOSITS, %ecx
+    cmpq    $0, (BeaconBlockBody_deposits + 8)(%rbp)    # assert len(body.deposits) == 0
+    jne     6f
+    MAX_OPS BeaconBlockBody_proposer_slashings, MAX_PROPOSER_SLASHINGS
+    MAX_OPS BeaconBlockBody_attester_slashings, MAX_ATTESTER_SLASHINGS_ELECTRA
+    MAX_OPS BeaconBlockBody_attestations, MAX_ATTESTATIONS_ELECTRA
+    MAX_OPS BeaconBlockBody_voluntary_exits, MAX_VOLUNTARY_EXITS
+    MAX_OPS BeaconBlockBody_bls_to_execution_changes, MAX_BLS_TO_EXECUTION_CHANGES
+    MAX_OPS BeaconBlockBody_payload_attestations, MAX_PAYLOAD_ATTESTATIONS
+    FOR_FIXED %rbp, BeaconBlockBody_proposer_slashings, ProposerSlashing__mem, lantern_process_proposer_slashing
+    FOR_VARIABLE %rbp, BeaconBlockBody_attester_slashings, lantern_process_attester_slashing
+    FOR_VARIABLE %rbp, BeaconBlockBody_attestations, lantern_attestation_memo, 1
+    FOR_FIXED %rbp, BeaconBlockBody_voluntary_exits, SignedVoluntaryExit__mem, lantern_process_voluntary_exit
+    FOR_FIXED %rbp, BeaconBlockBody_bls_to_execution_changes, SignedBLSToExecutionChange__mem, lantern_process_bls_to_execution_change
+    FOR_FIXED %rbp, BeaconBlockBody_payload_attestations, PayloadAttestation__mem, lantern_process_payload_attestation
+8:  xor     %eax, %eax
+7:  LEAVE 16
+6:  mov     %rcx, (%r14)
+    jmp     8b
+SPEC_END process_operations
+
+/* ---------------------------------------------------------------- The parent's execution payload */
+
+.set APPLY_LOCALS, 16 + ((BuilderPendingWithdrawal__mem + 15) / 16 * 16)
+
+/*
+ * (state, requests, config, scratch, result). rbx state, rbp requests, r12 config, r13 scratch,
+ * r14 result, r15 scratch size, S7 entry, S8 left, S9 the parent bid, S10 parent_slot.
+ * Locals: L payment index, L+16 the BuilderPendingWithdrawal.
+ */
+SPEC_FUNCTION apply_parent_execution_payload
+    ENTER APPLY_LOCALS
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     (%r13), %r15
+    movq    $0, (%r14)
+    PART    %rax, %rcx, %rbx, BeaconState_latest_execution_payload_bid  # parent_bid
+    mov     %rax, S9(%rsp)
+    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax  # parent_slot
+    mov     %rax, S10(%rsp)
+    mov     $LANTERN_INVALID_PARENT_REQUESTS, %ecx
+    cmpq    $MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD, (ExecutionRequests_withdrawals + 8)(%rbp)
+    ja      6f
+    cmpq    $MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD, (ExecutionRequests_consolidations + 8)(%rbp)
+    ja      6f
+    cmpq    $MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD, (ExecutionRequests_builder_deposits + 8)(%rbp)
+    ja      6f
+    cmpq    $MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD, (ExecutionRequests_builder_exits + 8)(%rbp)
+    ja      6f
+    NEED_SCRATCH %r13, %rbx, 1, 9f          # the scratch and the room of the steps, before any change
+    mov     %rbx, %rdi
+    mov     %rbp, %rsi
+    call    lantern_parent_room
+    test    %rax, %rax
+    jnz     7f
+    mov     S10(%rsp), %rax
+    mov     %rax, %rdx
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # parent_epoch
+    mov     BeaconState_slot(%rbx), %rsi
+    shr     $LOG2_SLOTS_PER_EPOCH, %rsi     # get_current_epoch(state)
+    and     $(SLOTS_PER_EPOCH - 1), %edx
+    cmp     %rsi, %rax
+    jne     1f
+    add     $SLOTS_PER_EPOCH, %rdx          # the current epoch: payment_index = SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH
+    jmp     2f
+1:  lea     -1(%rsi), %rdi                  # get_previous_epoch(state)
+    test    %rsi, %rsi
+    cmovz   %rsi, %rdi
+    cmp     %rdi, %rax
+    jne     3f                              # the previous epoch: payment_index = parent_slot % SLOTS_PER_EPOCH
+2:  mov     %rdx, L(%rsp)                   # settle_builder_payment(state, payment_index)
+    mov     %rbx, %rdi
+    lea     L(%rsp), %rsi
+    call    lantern_settle_builder_payment
+    CHECK_STATUS %r14, 7f, 8f
+    jmp     4f
+3:  mov     S9(%rsp), %rsi                  # elif parent_bid.value > 0: append its withdrawal
+    mov     ExecutionPayloadBid_value(%rsi), %rax
+    test    %rax, %rax
+    jz      4f
+    lea     (L + 16)(%rsp), %rdi
+    mov     ExecutionPayloadBid_fee_recipient(%rsi), %rdx
+    mov     %rdx, BuilderPendingWithdrawal_fee_recipient(%rdi)
+    mov     (ExecutionPayloadBid_fee_recipient + 8)(%rsi), %rdx
+    mov     %rdx, (BuilderPendingWithdrawal_fee_recipient + 8)(%rdi)
+    mov     (ExecutionPayloadBid_fee_recipient + 16)(%rsi), %edx
+    mov     %edx, (BuilderPendingWithdrawal_fee_recipient + 16)(%rdi)
+    movl    $0, (BuilderPendingWithdrawal_fee_recipient + 20)(%rdi)     # padding
+    mov     %rax, BuilderPendingWithdrawal_amount(%rdi)
+    mov     ExecutionPayloadBid_builder_index(%rsi), %rdx
+    mov     %rdx, BuilderPendingWithdrawal_builder_index(%rdi)
+    mov     %rbx, %rdi
+    ADDRESS %rsi, part_builder_pending_withdrawals
+    lea     (BeaconState_builder_pending_withdrawals + 8)(%rbx), %rdx
+    lea     (L + 16)(%rsp), %rcx
+    call    lantern_set_or_append_list
+    test    %rax, %rax
+    jnz     7f
+4:  FOR_FIXED %rbp, ExecutionRequests_deposits, DepositRequest__mem, lantern_process_deposit_request
+    FOR_FIXED %rbp, ExecutionRequests_withdrawals, WithdrawalRequest__mem, lantern_process_withdrawal_request
+    FOR_FIXED %rbp, ExecutionRequests_consolidations, ConsolidationRequest__mem, lantern_process_consolidation_request
+    FOR_FIXED %rbp, ExecutionRequests_builder_deposits, BuilderDepositRequest__mem, lantern_process_builder_deposit_request
+    FOR_FIXED %rbp, ExecutionRequests_builder_exits, BuilderExitRequest__mem, lantern_process_builder_exit_request
+    mov     S10(%rsp), %rax                 # execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = True
+    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %eax
+    bts     %rax, BeaconState_execution_payload_availability(%rbx)
+    lea     BeaconState_latest_block_hash(%rbx), %rdi   # state.latest_block_hash = parent_bid.block_hash
+    mov     S9(%rsp), %rsi
+    add     $ExecutionPayloadBid_block_hash, %rsi
+    COPY32  %rdi, %rsi
+8:  xor     %eax, %eax
+7:  mov     %r15, (%r13)
+    LEAVE APPLY_LOCALS
+6:  mov     %rcx, (%r14)
+    jmp     8b
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     7b
+SPEC_END apply_parent_execution_payload
+
+/*
+ * (state, block, config, scratch, result). rbx state, rbp body, r12 config, r13 scratch, r14 result,
+ * r15 the requests. Locals: L hash_tree_root(requests) (32).
+ */
+SPEC_FUNCTION process_parent_execution_payload
+    ENTER 32
+    mov     %rdi, %rbx
+    PART    %rbp, %rax, %rsi, BeaconBlock_body
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    movq    $0, (%r14)
+    PART    %rax, %rcx, %rbp, BeaconBlockBody_signed_execution_payload_bid
+    PART    %rsi, %rcx, %rax, SignedExecutionPayloadBid_message    # bid
+    PART    %r15, %rcx, %rbp, BeaconBlockBody_parent_execution_requests
+    lea     ExecutionPayloadBid_parent_block_hash(%rsi), %rdi
+    PART    %rax, %rcx, %rbx, BeaconState_latest_execution_payload_bid
+    add     $ExecutionPayloadBid_block_hash, %rax
+    NE32    %rdi, %rax, 1f                  # bid.parent_block_hash != parent_bid.block_hash: the parent was empty
+    ADDRESS %rdi, lantern_type_ExecutionRequests    # assert hash_tree_root(requests) == parent_bid.execution_requests_root
+    mov     %r15, %rsi
+    mov     %r13, %rdx
+    lea     L(%rsp), %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     7f
+    lea     L(%rsp), %rdi
+    PART    %rax, %rcx, %rbx, BeaconState_latest_execution_payload_bid
+    add     $ExecutionPayloadBid_execution_requests_root, %rax
+    NE32    %rdi, %rax, 6f
+    mov     %rbx, %rdi                      # apply_parent_execution_payload(state, requests)
+    mov     %r15, %rsi
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    mov     %r14, %r8
+    call    lantern_apply_parent_execution_payload
+    LEAVE 32
+1:  .irp f, deposits, withdrawals, consolidations, builder_deposits, builder_exits
+    cmpq    $0, (ExecutionRequests_\f + 8)(%r15)    # assert requests == ExecutionRequests.empty()
+    jne     6f
+    .endr
+8:  xor     %eax, %eax
+7:  LEAVE 32
+6:  movq    $LANTERN_INVALID_PARENT_REQUESTS, (%r14)
+    jmp     8b
+SPEC_END process_parent_execution_payload
+.else
 /* rbx state, rbp body, r12 config, r13 scratch, r14 result, r15 scratch size, S7 entry, S8 left, S9 requests. Locals: L the attestations' base reward factor. */
 SPEC_FUNCTION process_operations
     ENTER 16
@@ -294,6 +488,7 @@ SPEC_FUNCTION process_operations
 8:  xor     %eax, %eax
 7:  LEAVE 16
 SPEC_END process_operations
+.endif
 
 /* ---------------------------------------------------------------- The block */
 
@@ -308,19 +503,81 @@ SPEC_END process_operations
 .endm
 
 .if FORK >= FORK_ELECTRA
-/* The execution requests of a block body: from gloas, those of the parent's payload. */
 .if FORK >= FORK_GLOAS
-.set BODY_REQUESTS, BeaconBlockBody_parent_execution_requests
+/*
+ * rax = LANTERN_OK when state rdi has room for the appends of apply_parent_execution_payload with
+ * the execution requests rsi, else LANTERN_BUFFER_TOO_SMALL: a pending deposit for each deposit
+ * request and for the excess of each switch to compounding, a pending partial withdrawal for each
+ * withdrawal request, a pending consolidation for each consolidation request, a builder for each
+ * builder deposit request, and a builder pending withdrawal. A leaf; uses rcx, rdx, r8.
+ */
+LOCAL_FUNCTION lantern_parent_room
+    UNWIND_END_PROLOGUE
+    mov     (ExecutionRequests_deposits + 8)(%rsi), %r8
+    add     (ExecutionRequests_consolidations + 8)(%rsi), %r8
+    FREE    BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, PendingDeposit__mem
+    cmp     %r8, %rax                       # deposit requests, and the excess of each switch to compounding
+    jl      9f
+    FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
+    cmp     (ExecutionRequests_withdrawals + 8)(%rsi), %rax
+    jl      9f
+    FREE    BeaconState_pending_consolidations, BeaconState_builders, PendingConsolidation__mem
+    cmp     (ExecutionRequests_consolidations + 8)(%rsi), %rax
+    jl      9f
+    FREE    BeaconState_builders, BeaconState_builder_pending_withdrawals, Builder__mem
+    cmp     (ExecutionRequests_builder_deposits + 8)(%rsi), %rax
+    jl      9f
+    FREE    BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid, BuilderPendingWithdrawal__mem
+    cmp     $1, %rax
+    jl      9f
+    xor     %eax, %eax
+    ret
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+END_FUNCTION lantern_parent_room
+
+/*
+ * rax = LANTERN_OK when state rdi has room for the appends of block body rsi, else
+ * LANTERN_BUFFER_TOO_SMALL: an eth1 data vote, the appends of the parent's execution requests,
+ * the bid, and MAX_WITHDRAWALS_PER_PAYLOAD withdrawals in payload_expected_withdrawals, the room
+ * a copy gives it. rbx state, rbp body.
+ */
+LOCAL_FUNCTION lantern_block_room
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
+    cmp     $1, %rax
+    jl      9f
+    mov     %rbx, %rdi
+    PART    %rsi, %r8, %rbp, BeaconBlockBody_parent_execution_requests
+    call    lantern_parent_room
+    test    %rax, %rax
+    jnz     9f
+    PART    %rsi, %r8, %rbp, BeaconBlockBody_signed_execution_payload_bid
+    PART    %rax, %r8, %rsi, SignedExecutionPayloadBid_message
+    mov     (%rax), %rax                    # the bid's size
+    mov     BeaconState_payload_expected_withdrawals(%rbx), %rcx
+    sub     BeaconState_latest_execution_payload_bid(%rbx), %rcx
+    cmp     %rcx, %rax
+    ja      9f
+    mov     (%rbx), %rcx                    # payload_expected_withdrawals: the last part ends at the end of the value
+    sub     BeaconState_payload_expected_withdrawals(%rbx), %rcx
+    cmp     $(MAX_WITHDRAWALS_PER_PAYLOAD * Withdrawal__mem), %rcx
+    jb      9f
+    xor     %eax, %eax
+    LEAVE 0
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 0
+END_FUNCTION lantern_block_room
 .else
-.set BODY_REQUESTS, BeaconBlockBody_execution_requests
-.endif
 /*
  * rax = LANTERN_OK when state rdi has room for the appends of the execution requests of
  * block body rsi and r10 more pending deposits, else LANTERN_BUFFER_TOO_SMALL. A leaf.
  */
 LOCAL_FUNCTION lantern_requests_room
     UNWIND_END_PROLOGUE
-    PART    %r8, %r9, %rsi, BODY_REQUESTS
+    PART    %r8, %r9, %rsi, BeaconBlockBody_execution_requests
     mov     (ExecutionRequests_deposits + 8)(%r8), %rsi
     mov     (ExecutionRequests_withdrawals + 8)(%r8), %r9
     mov     (ExecutionRequests_consolidations + 8)(%r8), %r8
@@ -346,6 +603,7 @@ LOCAL_FUNCTION lantern_requests_room
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     ret
 END_FUNCTION lantern_requests_room
+.endif
 
 .if FORK == FORK_ELECTRA
 /*
@@ -368,7 +626,7 @@ LOCAL_FUNCTION lantern_block_room
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 0
 END_FUNCTION lantern_block_room
-.else
+.elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
 LOCAL_FUNCTION lantern_block_room
     UNWIND_END_PROLOGUE
@@ -446,6 +704,14 @@ LOCAL_FUNCTION lantern_block_scratch
     cmp     %rax, %rdx
     cmova   %rdx, %rax
 .endif
+.if FORK >= FORK_GLOAS
+    MOVQ    %rdx, (LANTERN_SCRATCH_FIXED + EXPECTED_SCRATCH + EXPECTED_BYTES)   # withdrawals
+    cmp     %rax, %rdx
+    cmova   %rdx, %rax
+    MOVQ    %rdx, (LANTERN_SCRATCH_FIXED + PAYLOAD_INDEXED_BYTES + PAYLOAD_KEYS_BYTES)  # payload attestations
+    cmp     %rax, %rdx
+    cmova   %rdx, %rax
+.endif
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     PART    %r8, %r9, %rsi, BeaconBlockBody_execution_payload     # the payload: its header and transactions
     TX_BYTES %rdx, %r8
@@ -470,7 +736,10 @@ END_FUNCTION lantern_block_scratch
     mov     %rax, (%r13)
 .endm
 
-/* rbx state, rbp block, r12 config, r13 scratch, r14 result, r15 body, S7 execution_valid, S8 scratch size. */
+/*
+ * rbx state, rbp block, r12 config, r13 scratch, r14 result, r15 body, S7 execution_valid, S8 scratch size.
+ * Locals: L execution enabled, or gloas's parent_slot.
+ */
 SPEC_FUNCTION process_block
     ENTER 16
     mov     %rdi, %rbx
@@ -493,6 +762,18 @@ SPEC_FUNCTION process_block
     cmp     %rax, %rcx
     jb      9f
     movq    $0, (%r14)
+.if FORK >= FORK_GLOAS
+    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax
+    mov     %rax, L(%rsp)                   # parent_slot = state.latest_block_header.slot
+    mov     %rbx, %rdi                      # process_parent_execution_payload(state, block)
+    mov     %rbp, %rsi
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    mov     %r14, %r8
+    call    lantern_process_parent_execution_payload
+    BLOCK_STEP
+    SCRATCH_RESET
+.endif
     mov     %rbx, %rdi
     mov     %rbp, %rsi
     mov     %r12, %rdx
@@ -500,6 +781,23 @@ SPEC_FUNCTION process_block
     mov     %r14, %r8
     call    lantern_process_block_header
     BLOCK_STEP
+.if FORK >= FORK_GLOAS
+    SCRATCH_RESET
+    mov     %rbx, %rdi                      # process_withdrawals(state)
+    mov     %r12, %rsi
+    mov     %r13, %rdx
+    mov     %r14, %rcx
+    call    lantern_process_withdrawals
+    BLOCK_STEP
+    SCRATCH_RESET
+    mov     %rbx, %rdi                      # process_execution_payload_bid(state, block.body.signed_execution_payload_bid)
+    PART    %rsi, %rax, %r15, BeaconBlockBody_signed_execution_payload_bid
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    mov     %r14, %r8
+    call    lantern_process_execution_payload_bid
+    BLOCK_STEP
+.endif
 .if FORK >= FORK_CAPELLA && FORK <= FORK_FULU
     SCRATCH_RESET
     mov     %rbx, %rdi
@@ -559,9 +857,16 @@ SPEC_FUNCTION process_block
     SCRATCH_RESET
     mov     %rbx, %rdi
     mov     %r15, %rsi
+.if FORK >= FORK_GLOAS
+    lea     L(%rsp), %rdx                   # process_operations(state, block.body, parent_slot)
+    mov     %r12, %rcx
+    mov     %r13, %r8
+    mov     %r14, %r9
+.else
     mov     %r12, %rdx
     mov     %r13, %rcx
     mov     %r14, %r8
+.endif
     call    lantern_process_operations
     BLOCK_STEP
 .if FORK >= FORK_ALTAIR
@@ -621,6 +926,12 @@ SPEC_FUNCTION process_slot
     lea     BeaconState_block_roots(%rbx,%rax), %rdi
     lea     (L + 32)(%rsp), %rsi
     COPY32  %rdi, %rsi
+.if FORK >= FORK_GLOAS
+    mov     BeaconState_slot(%rbx), %rax    # execution_payload_availability[(state.slot + 1) % SLOTS_PER_HISTORICAL_ROOT] = False
+    inc     %rax
+    and     $(SLOTS_PER_HISTORICAL_ROOT - 1), %eax
+    btr     %rax, BeaconState_execution_payload_availability(%rbx)
+.endif
     xor     %eax, %eax
 7:  LEAVE 64
 SPEC_END process_slot
@@ -657,6 +968,18 @@ LOCAL_FUNCTION lantern_slots_room
     jb      9f
 .else
     movq    $0, 24(%rsp)                    # epochs add no validators
+.endif
+.if FORK >= FORK_GLOAS
+    mov     %rsi, %r9                       # and a builder pending withdrawal of each payment of each epoch
+    shl     $LOG2_SLOTS_PER_EPOCH, %r9
+    mov     BeaconState_latest_execution_payload_bid(%rdi), %rax
+    sub     BeaconState_builder_pending_withdrawals(%rdi), %rax
+    xor     %edx, %edx
+    mov     $BuilderPendingWithdrawal__mem, %ecx
+    div     %rcx
+    sub     (BeaconState_builder_pending_withdrawals + 8)(%rdi), %rax
+    cmp     %r9, %rax
+    jb      9f
 .endif
 .if FORK == FORK_PHASE0
     test    %rsi, %rsi                      # the current epoch's attestations move to the previous list once

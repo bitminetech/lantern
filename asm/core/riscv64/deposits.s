@@ -532,7 +532,11 @@ SPEC_FUNCTION process_pending_deposits
     mv      a1, s2
     mv      a2, s3
     addi    a3, sp, (L + 16)
+.if FORK >= FORK_GLOAS
+    call    lantern_get_activation_churn_limit
+.else
     call    lantern_get_activation_exit_churn_limit
+.endif
     bnez    a0, 7f
     LDQ     t0, s1, BeaconState_deposit_balance_to_consume
     ld      t1, (L + 16)(sp)

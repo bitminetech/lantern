@@ -115,7 +115,7 @@ lantern_get_forkchoice_store(anchor_state, anchor_block, config, room, scratch, 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_forkchoice_store` in the object of every fork, with `_` before it on macOS; `lantern_get_forkchoice_store` inside the object.
+- Symbol: `lantern_<fork>_get_forkchoice_store` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_forkchoice_store` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `anchor_state`, `anchor_block`, `config`, `room`, `scratch`, `store`.
 
@@ -249,7 +249,7 @@ lantern_store_justified_checkpoint_state(store, state) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_store_justified_checkpoint_state` in the object of every fork, with `_` before it on macOS; `lantern_store_justified_checkpoint_state` inside the object.
+- Symbol: `lantern_<fork>_store_justified_checkpoint_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_store_justified_checkpoint_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `state`.
 
@@ -290,7 +290,7 @@ lantern_get_current_slot(store, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_current_slot` in the object of every fork, with `_` before it on macOS; `lantern_get_current_slot` inside the object.
+- Symbol: `lantern_<fork>_get_current_slot` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_current_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
 
@@ -330,7 +330,7 @@ lantern_get_current_store_epoch(store, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_current_store_epoch` in the object of every fork, with `_` before it on macOS; `lantern_get_current_store_epoch` inside the object.
+- Symbol: `lantern_<fork>_get_current_store_epoch` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_current_store_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
 
@@ -374,7 +374,7 @@ lantern_get_ancestor(store, node, slot, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_ancestor` in the object of every fork, with `_` before it on macOS; `lantern_get_ancestor` inside the object.
+- Symbol: `lantern_<fork>_get_ancestor` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_ancestor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `node`, `slot`, `out`.
 
@@ -415,7 +415,7 @@ lantern_get_checkpoint_block(store, root, epoch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_checkpoint_block` in the object of every fork, with `_` before it on macOS; `lantern_get_checkpoint_block` inside the object.
+- Symbol: `lantern_<fork>_get_checkpoint_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_checkpoint_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `root`, `epoch`, `out`.
 
@@ -460,7 +460,7 @@ lantern_get_weight(store, node, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_weight` in the object of every fork, with `_` before it on macOS; `lantern_get_weight` inside the object.
+- Symbol: `lantern_<fork>_get_weight` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_weight` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `node`, `out`.
 
@@ -510,7 +510,7 @@ lantern_get_filtered_node_tree(store, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_filtered_node_tree` in the object of every fork, with `_` before it on macOS; `lantern_get_filtered_node_tree` inside the object.
+- Symbol: `lantern_<fork>_get_filtered_node_tree` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_filtered_node_tree` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `scratch`, `out`.
 
@@ -563,7 +563,7 @@ lantern_get_head(store, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_head` in the object of every fork, with `_` before it on macOS; `lantern_get_head` inside the object.
+- Symbol: `lantern_<fork>_get_head` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_head` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `scratch`, `out`.
 
@@ -606,7 +606,7 @@ lantern_on_tick(store, time_ms, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_tick` in the object of every fork, with `_` before it on macOS; `lantern_on_tick` inside the object.
+- Symbol: `lantern_<fork>_on_tick` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_tick` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `time_ms`, `result`.
 
@@ -673,7 +673,7 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_block` in the object of every fork, with `_` before it on macOS; `lantern_on_block` inside the object.
+- Symbol: `lantern_<fork>_on_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `signed_block`, `state`, `options`, `scratch`, `result`.
 
@@ -803,7 +803,7 @@ lantern_validate_on_attestation(store, attestation, is_from_block) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_on_attestation` in the object of every fork, with `_` before it on macOS; `lantern_validate_on_attestation` inside the object.
+- Symbol: `lantern_<fork>_validate_on_attestation` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_on_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `attestation`, `is_from_block`.
 
@@ -853,7 +853,7 @@ lantern_store_target_checkpoint_state(state, target, config, scratch, result) ->
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_store_target_checkpoint_state` in the object of every fork, with `_` before it on macOS; `lantern_store_target_checkpoint_state` inside the object.
+- Symbol: `lantern_<fork>_store_target_checkpoint_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_store_target_checkpoint_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `target`, `config`, `scratch`, `result`.
 
@@ -906,7 +906,7 @@ lantern_on_attestation(store, attestation, is_from_block, target_state, scratch,
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_attestation` in the object of every fork, with `_` before it on macOS; `lantern_on_attestation` inside the object.
+- Symbol: `lantern_<fork>_on_attestation` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `attestation`, `is_from_block`, `target_state`, `scratch`, `result`.
 
@@ -957,7 +957,7 @@ lantern_on_attester_slashing(store, attester_slashing, state, scratch, result) -
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_attester_slashing` in the object of every fork, with `_` before it on macOS; `lantern_on_attester_slashing` inside the object.
+- Symbol: `lantern_<fork>_on_attester_slashing` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_attester_slashing` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `attester_slashing`, `state`, `scratch`, `result`.
 
@@ -1014,7 +1014,7 @@ lantern_get_proposer_head(store, head, slot, head_state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_proposer_head` in the object of every fork, with `_` before it on macOS; `lantern_get_proposer_head` inside the object.
+- Symbol: `lantern_<fork>_get_proposer_head` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_proposer_head` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `head`, `slot`, `head_state`, `scratch`, `out`.
 

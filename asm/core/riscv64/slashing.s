@@ -2,6 +2,12 @@
  * Slashings, RISC-V. Requirements: docs/reference/block-processing.md.
  */
 
+.if FORK >= FORK_GLOAS
+.if BuilderPendingPayment__mem % 8
+.error "slash_validator empties a BuilderPendingPayment 8 bytes at a time"
+.endif
+.endif
+
 /*
  * s1 state, s2 slashed index, s3 whistleblower pointer, s4 config, s5 scratch, s6 result,
  * s7 validator. Locals: L epoch, L+8 penalty, L+16 proposer, L+24 whistleblower reward,
@@ -107,6 +113,21 @@ SPEC_FUNCTION slash_validator
     addi    a1, sp, (L + 40)
     addi    a2, sp, (L + 24)
     call    lantern_increase_balance
+.if FORK >= FORK_GLOAS
+    ADDQ    t0, s1, BeaconState_builder_pending_payments   # the payments of blocks the slashed validator proposed: empty
+    li      t1, (2 * SLOTS_PER_EPOCH)
+21: ld      t2, (BuilderPendingPayment_proposer_index)(t0)
+    bne     t2, s2, 23f
+    li      t3, 0
+22: add     t4, t0, t3
+    sd      zero, 0(t4)
+    addi    t3, t3, 8
+    li      t4, BuilderPendingPayment__mem
+    bltu    t3, t4, 22b
+23: addi    t0, t0, BuilderPendingPayment__mem
+    addi    t1, t1, -1
+    bnez    t1, 21b
+.endif
 8:  li      a0, LANTERN_OK
 7:  LEAVE 64
 4:  li      t0, LANTERN_INVALID_VALIDATOR_INDEX

@@ -1276,7 +1276,7 @@
 .set LANTERN_NO_BID, 67                /* NODE_WORK_PRODUCE_BID: the builder's answer is not 200 */
 .set LANTERN_INVALID_BID, 68           /* lantern_node_produce_bid: the bid fails a check */
 .set LANTERN_INVALID_DEPOSIT_LOG, 69   /* lantern_eth1_deposit_logs: a log's data is not the deposit contract's encoding */
-.set LANTERN_INVALID_INDEX, 70         /* lantern_deposit_proof: the index is not below the count */
+.set LANTERN_INVALID_INDEX, 70         /* lantern_deposit_proof: the index is not below the count; settle_builder_payment: payment_index past the list */
 .set LANTERN_INVALID_PTC_SLOT, 71      /* get_ptc: the slot is not in the state's window */
 .set LANTERN_INVALID_PAYLOAD_ATTESTATION, 72  /* process_payload_attestation: a check */
 .set LANTERN_INVALID_PAYLOAD_BID, 73   /* process_execution_payload_bid: a check */

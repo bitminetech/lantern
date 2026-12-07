@@ -120,7 +120,7 @@ lantern_state_branch(state, field, cache, scratch, out) -> status
 - Takes the roots of the state's fields as lantern_state_root does, the cache brought up to the state the same way; with `cache` 0, or a tree's capacity passed, the roots of ssz_hash_tree_root of each field.
 - `LC_BRANCH_FINALIZED_ROOT`: the first root is hash_tree_root of `finalized_checkpoint.epoch`; the others are those of the field `finalized_checkpoint`.
 - The others: the siblings of the field's leaf in the tree of the field roots, padded with zero chunks to the next power of two, from the leaf's level up.
-- Phase0 has no light client data: the phase0 object's copy returns `LANTERN_NO_STATE_ANSWER` and writes nothing.
+- The objects of phase0 and gloas return `LANTERN_NO_STATE_ANSWER` and write nothing.
 - The generalized index of `current_sync_committee` of `BeaconState`: 54 in altair to deneb, 86 in electra and fulu; its branch has 5; electra 6 roots.
 - The generalized index of `next_sync_committee` of `BeaconState`: 55 in altair to deneb, 87 in electra and fulu; its branch has 5; electra 6 roots.
 - The generalized index of `finalized_checkpoint.root` of `BeaconState`: 105 in altair to deneb, 169 in electra and fulu; its branch has 6; electra 7 roots.
@@ -187,7 +187,7 @@ lantern_execution_branch(body, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_execution_branch` in the object of every fork, with `_` before it on macOS; `lantern_execution_branch` inside the object.
+- Symbol: `lantern_<fork>_execution_branch` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_execution_branch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `body`, `scratch`, `out`.
 
@@ -234,7 +234,7 @@ lantern_is_better_update(new, old, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_better_update` in the object of every fork, with `_` before it on macOS; `lantern_is_better_update` inside the object.
+- Symbol: `lantern_<fork>_is_better_update` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_is_better_update` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `new`, `old`, `out`.
 
@@ -283,7 +283,7 @@ lantern_block_to_light_client_header(block, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_block_to_light_client_header` in the object of every fork, with `_` before it on macOS; `lantern_block_to_light_client_header` inside the object.
+- Symbol: `lantern_<fork>_block_to_light_client_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_block_to_light_client_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `block`, `scratch`, `out`.
 
@@ -332,7 +332,7 @@ lantern_upgrade_lc_header(header, from, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_upgrade_lc_header` in the object of every fork, with `_` before it on macOS; `lantern_upgrade_lc_header` inside the object.
+- Symbol: `lantern_<fork>_upgrade_lc_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_upgrade_lc_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `header`, `from`, `out`.
 
@@ -389,7 +389,7 @@ lantern_lc_object(kind, header, sync_committee, branch, finalized_header, finali
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_lc_object` in the object of every fork, with `_` before it on macOS; `lantern_lc_object` inside the object.
+- Symbol: `lantern_<fork>_lc_object` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_lc_object` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `kind`, `header`, `sync_committee`, `branch`, `finalized_header`, `finality_branch`, `sync_aggregate`, `counts`, `out`.
 
@@ -434,7 +434,7 @@ lantern_lc_anchor_header(block, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_lc_anchor_header` in the object of every fork, with `_` before it on macOS; `lantern_lc_anchor_header` inside the object.
+- Symbol: `lantern_<fork>_lc_anchor_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_lc_anchor_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `block`, `scratch`, `out`.
 

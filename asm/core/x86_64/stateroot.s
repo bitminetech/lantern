@@ -7,7 +7,17 @@
 .set STATE_ROOT_LEAVES, 41 * 32                     /* the root of each field, then zeros to the width */
 .set STATE_ROOT_HASH, STATE_ROOT_LEAVES + 64 * 32   /* a ByteList of the 64 bytes to hash */
 .set STATE_ROOT_CHUNK, STATE_ROOT_HASH + 24 + 64    /* a last chunk, padded, or a length */
+.set STATE_ROOT_SUB, STATE_ROOT_CHUNK + 32          /* the root of one level of a spine */
 .set STATE_ROOT_AREA, 4096
+
+/* The trees of the StateCache table: gloas has a spine of SR_SPINE_LEVELS trees for each progressive list. */
+.set SR_SPINE_LEVELS, 14
+.if FORK >= FORK_GLOAS
+.set STATE_CACHE_TREES, 10 + 11 * SR_SPINE_LEVELS
+.else
+.set STATE_CACHE_TREES, 16
+.endif
+.set STATE_CACHE_FIXED, StateCache_trees + CacheTree__mem * STATE_CACHE_TREES
 
 # SrCtx: the work of lantern_sr_tree on one tree, or of one job on a range of its leaves.
 .set SrCtx_tree, 0                                  # the CacheTree
@@ -45,6 +55,9 @@
 .set SR_PVEC, 4                                     /* inline vector of basic values: a = the bytes */
 .set SR_PLIST, 5                                    /* list of basic values: a = an element's bytes */
 .set SR_CLIST, 6                                    /* list of containers: a = the element's descriptor */
+.set SR_CVEC, 7                                     /* inline vector of n containers: a = the element's descriptor */
+.set SR_PSPINE, 8                                   /* progressive list of basic values: a = an element's bytes */
+.set SR_CSPINE, 9                                   /* progressive list of containers: a = the element's descriptor */
 
 SSZ_DEPTH SR_D_HROOT, SLOTS_PER_HISTORICAL_ROOT
 SSZ_DEPTH SR_D_MIXES, EPOCHS_PER_HISTORICAL_VECTOR
@@ -58,49 +71,181 @@ SSZ_DEPTH SR_D_DEPOSITS, PENDING_DEPOSITS_LIMIT
 SSZ_DEPTH SR_D_WITHDRAWALS, PENDING_PARTIAL_WITHDRAWALS_LIMIT
 SSZ_DEPTH SR_D_CONSOLIDATIONS, PENDING_CONSOLIDATIONS_LIMIT
 SSZ_DEPTH SR_D_LOOKAHEAD, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4
+.if FORK >= FORK_GLOAS
+SSZ_DEPTH SR_D_PAYMENTS, 2 * SLOTS_PER_EPOCH
+SSZ_DEPTH SR_D_PTC, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH
+.endif
 
     RODATA
     .p2align 3
-/* Each tree of the StateCache table: the divisor of the validators (0: a constant), the constant, the copy bytes. */
+/*
+ * Each tree of the StateCache table: the divisor of the validators (0: a constant), the constant,
+ * the copy bytes, and 0, or k + 1 for level k of a spine.
+ */
+.set SC_COUNT, 0
+.macro SC_TREE div, const, copy
+    .quad \div, \const, \copy, 0
+    .set SC_COUNT, SC_COUNT + 1
+.endm
+/* The SR_SPINE_LEVELS trees of a progressive list: level k takes leaves (4^k - 1) / 3 to (4^(k + 1) - 1) / 3. */
+.macro SC_SPINE div, const, copy
+    .irp k, 1,2,3,4,5,6,7,8,9,10,11,12,13,14
+    .quad \div, \const, \copy, \k
+    .endr
+    .set SC_COUNT, SC_COUNT + SR_SPINE_LEVELS
+.endm
+.if SR_SPINE_LEVELS != 14
+.error "SC_SPINE: its levels are not SR_SPINE_LEVELS"
+.endif
 state_cache_trees:
-    .quad 1, 0, STATE_CACHE_COPY_Validator
-    .quad 4, 0, 0
-    .quad 4, 0, 0
-    .quad 32, 0, 0
-    .quad 32, 0, 0
-    .quad 0, SLOTS_PER_HISTORICAL_ROOT, 0
-    .quad 0, SLOTS_PER_HISTORICAL_ROOT, 0
-    .quad 0, EPOCHS_PER_HISTORICAL_VECTOR, 0
-    .quad 0, EPOCHS_PER_SLASHINGS_VECTOR / 4, 0
-    .quad 0, STATE_CACHE_HISTORICAL_ROOTS, 0
-    .quad 0, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH, STATE_CACHE_COPY_Eth1Data
-    .quad 0, STATE_CACHE_LIST, STATE_CACHE_COPY_HistoricalSummary
-    .quad 0, STATE_CACHE_PENDING_DEPOSITS, STATE_CACHE_COPY_PendingDeposit
-    .quad 0, STATE_CACHE_LIST, STATE_CACHE_COPY_PendingPartialWithdrawal
-    .quad 0, STATE_CACHE_LIST, STATE_CACHE_COPY_PendingConsolidation
-    .quad 0, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4, 0
+.if FORK <= FORK_FULU
+    SC_TREE 1, 0, STATE_CACHE_COPY_Validator
+    SC_TREE 4, 0, 0
+    SC_TREE 4, 0, 0
+    SC_TREE 32, 0, 0
+    SC_TREE 32, 0, 0
+    SC_TREE 0, SLOTS_PER_HISTORICAL_ROOT, 0
+    SC_TREE 0, SLOTS_PER_HISTORICAL_ROOT, 0
+    SC_TREE 0, EPOCHS_PER_HISTORICAL_VECTOR, 0
+    SC_TREE 0, EPOCHS_PER_SLASHINGS_VECTOR / 4, 0
+    SC_TREE 0, STATE_CACHE_HISTORICAL_ROOTS, 0
+    SC_TREE 0, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH, STATE_CACHE_COPY_Eth1Data
+    SC_TREE 0, STATE_CACHE_LIST, STATE_CACHE_COPY_HistoricalSummary
+    SC_TREE 0, STATE_CACHE_PENDING_DEPOSITS, STATE_CACHE_COPY_PendingDeposit
+    SC_TREE 0, STATE_CACHE_LIST, STATE_CACHE_COPY_PendingPartialWithdrawal
+    SC_TREE 0, STATE_CACHE_LIST, STATE_CACHE_COPY_PendingConsolidation
+    SC_TREE 0, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4, 0
+.else
+    SC_TREE 0, SLOTS_PER_HISTORICAL_ROOT, 0
+    SC_TREE 0, SLOTS_PER_HISTORICAL_ROOT, 0
+    SC_TREE 0, EPOCHS_PER_HISTORICAL_VECTOR, 0
+    SC_TREE 0, EPOCHS_PER_SLASHINGS_VECTOR / 4, 0
+    SC_TREE 0, STATE_CACHE_HISTORICAL_ROOTS, 0
+    SC_TREE 0, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH, STATE_CACHE_COPY_Eth1Data
+    SC_TREE 0, STATE_CACHE_LIST, STATE_CACHE_COPY_HistoricalSummary
+    SC_TREE 0, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4, 0
+    SC_TREE 0, 2 * SLOTS_PER_EPOCH, BuilderPendingPayment__mem
+    SC_TREE 0, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH, PayloadTimelinessCommittee__mem
+    SC_SPINE 1, 0, STATE_CACHE_COPY_Validator
+    SC_SPINE 4, 0, 0
+    SC_SPINE 4, 0, 0
+    SC_SPINE 32, 0, 0
+    SC_SPINE 32, 0, 0
+    SC_SPINE 0, STATE_CACHE_PENDING_DEPOSITS, STATE_CACHE_COPY_PendingDeposit
+    SC_SPINE 0, STATE_CACHE_LIST, STATE_CACHE_COPY_PendingPartialWithdrawal
+    SC_SPINE 0, STATE_CACHE_LIST, STATE_CACHE_COPY_PendingConsolidation
+    SC_SPINE 0, STATE_CACHE_LIST, Builder__mem
+    SC_SPINE 0, STATE_CACHE_LIST, BuilderPendingWithdrawal__mem
+    SC_SPINE 0, MAX_WITHDRAWALS_PER_PAYLOAD, Withdrawal__mem
+/* The first tree of each spine. */
+.set SR_T_VALIDATORS, 10
+.set SR_T_BALANCES, SR_T_VALIDATORS + SR_SPINE_LEVELS
+.set SR_T_INACTIVITY, SR_T_BALANCES + SR_SPINE_LEVELS
+.set SR_T_PREVIOUS, SR_T_INACTIVITY + SR_SPINE_LEVELS
+.set SR_T_CURRENT, SR_T_PREVIOUS + SR_SPINE_LEVELS
+.set SR_T_DEPOSITS, SR_T_CURRENT + SR_SPINE_LEVELS
+.set SR_T_WITHDRAWALS, SR_T_DEPOSITS + SR_SPINE_LEVELS
+.set SR_T_CONSOLIDATIONS, SR_T_WITHDRAWALS + SR_SPINE_LEVELS
+.set SR_T_BUILDERS, SR_T_CONSOLIDATIONS + SR_SPINE_LEVELS
+.set SR_T_BUILDER_WITHDRAWALS, SR_T_BUILDERS + SR_SPINE_LEVELS
+.set SR_T_EXPECTED, SR_T_BUILDER_WITHDRAWALS + SR_SPINE_LEVELS
+.endif
+.if SC_COUNT != STATE_CACHE_TREES
+.error "state_cache_trees: not STATE_CACHE_TREES trees"
+.endif
 .include "zero_hashes.inc"
 
 .if FORK > FORK_PHASE0
-/* The fields of the fork's BeaconState, in order: kind, offset, tree, a, the limit's depth. */
+/* The fields of the fork's BeaconState, in order: kind, offset, tree, a, the limit's depth, n. */
 .set SR_COUNT, 0
 .macro SR_FIELD kind, field, tree, a, depth
-    .quad \kind, BeaconState_\field, \tree, \a, \depth
+    .quad \kind, BeaconState_\field, \tree, \a, \depth, 0
     .set SR_COUNT, SR_COUNT + 1
 .endm
 .macro SR_TYPED kind, field, T
-    .quad \kind, BeaconState_\field, 0, lantern_type_\T - state_root_fields, 0
+    .quad \kind, BeaconState_\field, 0, lantern_type_\T - state_root_fields, 0, 0
     .set SR_COUNT, SR_COUNT + 1
 .endm
 .macro SR_LIST field, tree, T, depth
     .if \T\()__mem != STATE_CACHE_COPY_\T
     .error "SR_LIST: the tree's copy is not the element's __mem"
     .endif
-    .quad SR_CLIST, BeaconState_\field, \tree, lantern_type_\T - state_root_fields, \depth
+    .quad SR_CLIST, BeaconState_\field, \tree, lantern_type_\T - state_root_fields, \depth, 0
+    .set SR_COUNT, SR_COUNT + 1
+.endm
+/* An inline vector of n containers T, of a tree whose copy is T__mem. */
+.macro SR_VECTOR field, tree, T, n, depth
+    .if \T\()__mem & 7
+    .error "SR_VECTOR: the element's __mem is not a multiple of 8"
+    .endif
+    .quad SR_CVEC, BeaconState_\field, \tree, lantern_type_\T - state_root_fields, \depth, \n
+    .set SR_COUNT, SR_COUNT + 1
+.endm
+/* A progressive list of basic values of bytes each, or of containers T, from the spine at tree. */
+.macro SR_SPINE field, tree, bytes
+    .quad SR_PSPINE, BeaconState_\field, \tree, \bytes, 0, 0
+    .set SR_COUNT, SR_COUNT + 1
+.endm
+.macro SR_SPINE_LIST field, tree, T
+    .if \T\()__mem & 7
+    .error "SR_SPINE_LIST: the element's __mem is not a multiple of 8"
+    .endif
+    .quad SR_CSPINE, BeaconState_\field, \tree, lantern_type_\T - state_root_fields, 0, 0
     .set SR_COUNT, SR_COUNT + 1
 .endm
 
 state_root_fields:
+.if FORK >= FORK_GLOAS
+    SR_FIELD SR_LEAF, genesis_time, 0, 8, 0
+    SR_FIELD SR_LEAF, genesis_validators_root, 0, 32, 0
+    SR_FIELD SR_LEAF, slot, 0, 8, 0
+    SR_TYPED SR_TYPE, fork, Fork
+    SR_TYPED SR_TYPE, latest_block_header, BeaconBlockHeader
+    SR_FIELD SR_PVEC, block_roots, 0, SLOTS_PER_HISTORICAL_ROOT * 32, SR_D_HROOT
+    SR_FIELD SR_PVEC, state_roots, 1, SLOTS_PER_HISTORICAL_ROOT * 32, SR_D_HROOT
+    SR_FIELD SR_PLIST, historical_roots, 4, 32, SR_D_HISTORICAL
+    SR_TYPED SR_TYPE, eth1_data, Eth1Data
+    SR_LIST eth1_data_votes, 5, Eth1Data, SR_D_VOTES
+    SR_FIELD SR_LEAF, eth1_deposit_index, 0, 8, 0
+    SR_SPINE_LIST validators, SR_T_VALIDATORS, Validator
+    SR_SPINE balances, SR_T_BALANCES, 8
+    SR_FIELD SR_PVEC, randao_mixes, 2, EPOCHS_PER_HISTORICAL_VECTOR * 32, SR_D_MIXES
+    SR_FIELD SR_PVEC, slashings, 3, EPOCHS_PER_SLASHINGS_VECTOR * 8, SR_D_SLASH
+    SR_SPINE previous_epoch_participation, SR_T_PREVIOUS, 1
+    SR_SPINE current_epoch_participation, SR_T_CURRENT, 1
+    SR_FIELD SR_LEAF, justification_bits, 0, 1, 0
+    SR_TYPED SR_TYPE, previous_justified_checkpoint, Checkpoint
+    SR_TYPED SR_TYPE, current_justified_checkpoint, Checkpoint
+    SR_TYPED SR_TYPE, finalized_checkpoint, Checkpoint
+    SR_SPINE inactivity_scores, SR_T_INACTIVITY, 8
+    SR_TYPED SR_TYPE, current_sync_committee, SyncCommittee
+    SR_TYPED SR_TYPE, next_sync_committee, SyncCommittee
+    SR_FIELD SR_LEAF, latest_block_hash, 0, 32, 0
+    SR_FIELD SR_LEAF, next_withdrawal_index, 0, 8, 0
+    SR_FIELD SR_LEAF, next_withdrawal_validator_index, 0, 8, 0
+    SR_LIST historical_summaries, 6, HistoricalSummary, SR_D_HISTORICAL
+    SR_FIELD SR_LEAF, deposit_requests_start_index, 0, 8, 0
+    SR_FIELD SR_LEAF, deposit_balance_to_consume, 0, 8, 0
+    SR_FIELD SR_LEAF, exit_balance_to_consume, 0, 8, 0
+    SR_FIELD SR_LEAF, earliest_exit_epoch, 0, 8, 0
+    SR_FIELD SR_LEAF, consolidation_balance_to_consume, 0, 8, 0
+    SR_FIELD SR_LEAF, earliest_consolidation_epoch, 0, 8, 0
+    SR_SPINE_LIST pending_deposits, SR_T_DEPOSITS, PendingDeposit
+    SR_SPINE_LIST pending_partial_withdrawals, SR_T_WITHDRAWALS, PendingPartialWithdrawal
+    SR_SPINE_LIST pending_consolidations, SR_T_CONSOLIDATIONS, PendingConsolidation
+    SR_FIELD SR_PVEC, proposer_lookahead, 7, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH * 8, SR_D_LOOKAHEAD
+    SR_SPINE_LIST builders, SR_T_BUILDERS, Builder
+    SR_FIELD SR_LEAF, next_withdrawal_builder_index, 0, 8, 0
+    SR_TYPED SR_TYPE, execution_payload_availability, ExecutionPayloadAvailability
+    SR_VECTOR builder_pending_payments, 8, BuilderPendingPayment, 2 * SLOTS_PER_EPOCH, SR_D_PAYMENTS
+    SR_SPINE_LIST builder_pending_withdrawals, SR_T_BUILDER_WITHDRAWALS, BuilderPendingWithdrawal
+    SR_TYPED SR_NESTED, latest_execution_payload_bid, ExecutionPayloadBid
+    SR_SPINE_LIST payload_expected_withdrawals, SR_T_EXPECTED, Withdrawal
+    SR_VECTOR ptc_window, 9, PayloadTimelinessCommittee, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH, SR_D_PTC
+.if SR_COUNT > 64
+.error "state_root_fields: more fields than the area's leaves"
+.endif
+.else
     SR_FIELD SR_LEAF, genesis_time, 0, 8, 0
     SR_FIELD SR_LEAF, genesis_validators_root, 0, 32, 0
     SR_FIELD SR_LEAF, slot, 0, 8, 0
@@ -153,6 +298,7 @@ state_root_fields:
 .set STATE_ROOT_WIDTH, 32
 .endif
 .endif
+.endif
 
     .text
 
@@ -175,7 +321,22 @@ LOCAL_FUNCTION lantern_sr_layout
     lea     -1(%rbx,%rcx), %rax
     xor     %edx, %edx
     div     %rcx
-2:  mov     %rax, S7(%rsp)
+2:  mov     24(%r12), %rcx                  # level k of a spine: k + 1, or 0
+    test    %rcx, %rcx
+    jz      21f
+    dec     %rcx
+    add     %rcx, %rcx
+    mov     $1, %edx
+    shl     %cl, %rdx                       # its 4^k leaves
+    lea     -1(%rdx), %rcx
+    movabs  $0x5555555555555555, %r8
+    and     %r8, %rcx                       # the (4^k - 1) / 3 leaves of the levels before it: k pairs of bits 01
+    xor     %r8d, %r8d
+    sub     %rcx, %rax
+    cmovbe  %r8, %rax                       # the capacity: the leaves after those, at most 4^k
+    cmp     %rdx, %rax
+    cmova   %rdx, %rax
+21: mov     %rax, S7(%rsp)
     mov     16(%r12), %rax
     mov     %rax, S8(%rsp)
     imul    $CacheTree__mem, %r14, %r15
@@ -220,7 +381,7 @@ LOCAL_FUNCTION lantern_sr_layout
 8:  test    %rbp, %rbp
     jz      9f
     mov     %rax, CacheTree_copies(%r15)
-9:  add     $24, %r12
+9:  add     $32, %r12
     inc     %r14
     cmp     $STATE_CACHE_TREES, %r14
     jb      1b
@@ -814,6 +975,198 @@ LOCAL_FUNCTION lantern_sr_clean
 END_FUNCTION lantern_sr_clean
 .endif
 
+.if FORK >= FORK_GLOAS
+/* rax = 4^k and rdx = (4^k - 1) / 3, the leaves of the levels before level k of a spine, for k in register k. Uses rcx. */
+.macro SPINE_LEVEL k
+    mov     \k, %rcx
+    add     %rcx, %rcx
+    mov     $1, %eax
+    shl     %cl, %rax
+    lea     -1(%rax), %rdx
+    movabs  $0x5555555555555555, %rcx
+    and     %rcx, %rdx                      # k pairs of bits 01
+.endm
+
+/*
+ * The root of a progressive list from its spine of trees at rdi, tree k for level k of 4^k
+ * leaves: data rsi, count rdx elements, rcx the bytes of a basic element or the descriptor of a
+ * container type (an address above 4095), the root to r9, rax a ShellPool or 0. From the last
+ * level that holds leaves down to level 0, the level's root from lantern_sr_tree at depth 2k is
+ * hashed on the left of the spine after it, which starts as 32 zero bytes; then the count is
+ * mixed in. rax = 0, 1 when the leaves pass a tree's capacity or need more than SR_SPINE_LEVELS
+ * levels, or a status of ssz_hash_tree_root. rbp the cache, r12 scratch with its front's size
+ * set, r14 the area. rbx the first tree, r13 data, r15 count, S7 the element bytes or 0, S8 rcx,
+ * S9 the level, S10 out. Locals: L the pool, L+8 the leaves.
+ */
+LOCAL_FUNCTION lantern_sr_spine
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %r13
+    mov     %rdx, %r15
+    mov     %rcx, S8(%rsp)
+    mov     %r9, S10(%rsp)
+    mov     %rax, L(%rsp)
+    xor     %eax, %eax
+    cmp     $4096, %rcx
+    jae     1f
+    mov     %rcx, %rax
+1:  mov     %rax, S7(%rsp)
+    pxor    %xmm0, %xmm0                    # the end of the spine
+    movdqu  %xmm0, (%r9)
+    movdqu  %xmm0, 16(%r9)
+    mov     %r15, %rax                      # the leaves: elements, or chunks
+    cmpq    $0, S7(%rsp)
+    je      2f
+    imulq   S7(%rsp), %rax
+    add     $31, %rax
+    shr     $5, %rax
+2:  mov     %rax, (L + 8)(%rsp)
+    movq    $0, S9(%rsp)                    # the levels that hold leaves: (4^k - 1) / 3 below the leaves
+3:  mov     S9(%rsp), %r8
+    SPINE_LEVEL %r8
+    cmp     (L + 8)(%rsp), %rdx
+    jae     4f
+    incq    S9(%rsp)
+    cmpq    $SR_SPINE_LEVELS, S9(%rsp)
+    jbe     3b
+    mov     $1, %eax
+    LEAVE 16
+4:  cmpq    $0, S9(%rsp)                    # each level, the last first
+    je      8f
+    decq    S9(%rsp)
+    mov     S9(%rsp), %r8
+    SPINE_LEVEL %r8                         # rax its 4^k leaves, rdx its first leaf
+    imul    $CacheTree__mem, %r8, %rdi
+    add     %rbx, %rdi                      # its tree
+    mov     S7(%rsp), %rcx
+    test    %rcx, %rcx
+    jz      5f
+    shl     $5, %rdx                        # basic: its first element and its elements
+    lea     (%r13,%rdx), %rsi
+    mov     %rax, %r9
+    shl     $5, %r9
+    mov     %rdx, %rax
+    xor     %edx, %edx
+    div     %rcx
+    mov     %rax, %r10
+    mov     %r9, %rax
+    xor     %edx, %edx
+    div     %rcx
+    mov     %rax, %r9
+    jmp     6f
+5:  mov     %rdx, %r10                      # containers: an element is a leaf
+    mov     %rax, %r9
+    mov     CacheTree_copy(%rdi), %rsi
+    imul    %rdx, %rsi
+    add     %r13, %rsi
+6:  mov     %r15, %rdx                      # its elements: those from its first, at most a level's
+    sub     %r10, %rdx
+    cmp     %r9, %rdx
+    cmova   %r9, %rdx
+    mov     S8(%rsp), %rcx
+    mov     S9(%rsp), %r8
+    add     %r8, %r8                        # depth 2k, no length
+    lea     STATE_ROOT_SUB(%r14), %r9
+    mov     L(%rsp), %rax
+    call    lantern_sr_tree
+    test    %rax, %rax
+    jnz     9f
+    lea     STATE_ROOT_SUB(%r14), %rdi
+    mov     S10(%rsp), %rsi
+    mov     %rsi, %rdx
+    call    lantern_sr_hash
+    jmp     4b
+8:  lea     STATE_ROOT_CHUNK(%r14), %rsi    # mix_in_length
+    mov     %r15, (%rsi)
+    movq    $0, 8(%rsi)
+    movq    $0, 16(%rsi)
+    movq    $0, 24(%rsi)
+    mov     S10(%rsp), %rdi
+    mov     %rdi, %rdx
+    call    lantern_sr_hash
+    xor     %eax, %eax
+9:  LEAVE 16
+END_FUNCTION lantern_sr_spine
+
+/*
+ * The root of the BeaconState, a progressive container whose SR_COUNT fields are all active, from
+ * the roots of its fields in the leaves of the area r14, to rdi. From the last level of the spine
+ * that holds fields down to level 0, the level's 4^k leaves from leaf (4^k - 1) / 3 are hashed in
+ * place up to depth 2k, a node past the fields being the zero hash of its level, and the level's
+ * root is hashed on the left of the spine after it, which starts as 32 zero bytes; then the active
+ * fields word, bit i of field i, is mixed in. rbx out, rbp the level k, r12 its first leaf's
+ * address, r13 its nodes, r15 a pair, S7 the depth of its nodes, S8 the nodes of the level after.
+ */
+LOCAL_FUNCTION lantern_sr_top
+    ENTER 0
+    mov     %rdi, %rbx
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, (%rbx)
+    movdqu  %xmm0, 16(%rbx)
+    xor     %ebp, %ebp                      # the levels that hold fields
+1:  SPINE_LEVEL %rbp
+    cmp     $SR_COUNT, %rdx
+    jae     2f
+    inc     %rbp
+    jmp     1b
+2:  test    %rbp, %rbp                      # each level, the last first
+    jz      8f
+    dec     %rbp
+    SPINE_LEVEL %rbp                        # rax its 4^k leaves, rdx its first
+    mov     %rdx, %rcx
+    shl     $5, %rcx
+    lea     STATE_ROOT_LEAVES(%r14,%rcx), %r12
+    mov     $SR_COUNT, %r13d                # its fields
+    sub     %rdx, %r13
+    cmp     %rax, %r13
+    cmova   %rax, %r13
+    movq    $0, S7(%rsp)
+3:  lea     (%rbp,%rbp), %rax               # up to depth 2k
+    cmp     %rax, S7(%rsp)
+    jae     7f
+    lea     1(%r13), %rax
+    shr     $1, %rax
+    mov     %rax, S8(%rsp)
+    xor     %r15d, %r15d
+4:  cmp     S8(%rsp), %r15
+    jae     6f
+    mov     %r15, %rdi
+    shl     $6, %rdi
+    add     %r12, %rdi
+    lea     32(%rdi), %rsi
+    lea     1(%r15,%r15), %rax
+    cmp     %r13, %rax
+    jb      5f
+    mov     S7(%rsp), %rsi                  # the zero hash of the depth
+    shl     $5, %rsi
+    add     %r14, %rsi
+5:  mov     %r15, %rdx
+    shl     $5, %rdx
+    add     %r12, %rdx
+    call    lantern_sr_hash
+    inc     %r15
+    jmp     4b
+6:  mov     S8(%rsp), %r13
+    incq    S7(%rsp)
+    jmp     3b
+7:  mov     %r12, %rdi
+    mov     %rbx, %rsi
+    mov     %rbx, %rdx
+    call    lantern_sr_hash
+    jmp     2b
+8:  lea     STATE_ROOT_CHUNK(%r14), %rsi    # mix in the active fields word
+    MOVQ    %rax, (1 << SR_COUNT) - 1
+    mov     %rax, (%rsi)
+    movq    $0, 8(%rsi)
+    movq    $0, 16(%rsi)
+    movq    $0, 24(%rsi)
+    mov     %rbx, %rdi
+    mov     %rbx, %rdx
+    call    lantern_sr_hash
+    LEAVE 0
+END_FUNCTION lantern_sr_top
+.endif
+
 # The root of each field of the state into the leaves of the area, in field order: rbx state, rbp cache,
 # r12 scratch, r14 the area, S10 the size of the front; r15, S7 and S8 are its own. To 90f for a tree past
 # its capacity, 98f for a refusal of ssz.
@@ -853,11 +1206,43 @@ END_FUNCTION lantern_sr_clean
     jnz     98f
     jmp     40f
 5:  cmp     $SR_PVEC, %rax
-    jne     6f
+    jne     41f
     mov     24(%r15), %rdx                  # the bytes, as elements of 1 byte; no length
     mov     $(1), %ecx
     mov     32(%r15), %r8
     jmp     8f
+41: cmp     $SR_CVEC, %rax
+    jne     42f
+    mov     40(%r15), %rdx                  # n containers in place; no length
+    ADDRESS %rcx, state_root_fields
+    add     24(%r15), %rcx
+    mov     32(%r15), %r8
+    jmp     8f
+.if FORK >= FORK_GLOAS
+42: cmp     $SR_PSPINE, %rax
+    jb      6f
+    mov     8(%rsi), %rdx                   # a progressive list: its part, and its spine
+    mov     (%rsi), %rsi
+    add     %rbx, %rsi
+    mov     24(%r15), %rcx
+    cmp     $SR_PSPINE, %rax
+    je      43f
+    ADDRESS %rcx, state_root_fields
+    add     24(%r15), %rcx
+43: mov     16(%r15), %rdi
+    imul    $CacheTree__mem, %rdi, %rdi
+    lea     StateCache_trees(%rbp,%rdi), %rdi
+    mov     S8(%rsp), %r9
+.ifc \pool, none
+    xor     %eax, %eax
+.else
+    mov     \pool(%rsp), %rax
+.endif
+    call    lantern_sr_spine
+    jmp     44f
+.else
+42:
+.endif
 6:  mov     8(%rsi), %rdx                   # a list: its part
     mov     (%rsi), %rsi
     add     %rbx, %rsi
@@ -879,11 +1264,11 @@ END_FUNCTION lantern_sr_clean
     mov     \pool(%rsp), %rax
 .endif
     call    lantern_sr_tree
-    cmp     $(1), %rax
+44: cmp     $(1), %rax
     je      90f
     test    %rax, %rax
     jnz     98f
-40: add     $(40), %r15
+40: add     $(48), %r15
     addq    $(32), S8(%rsp)
     decq    S7(%rsp)
     jmp     1b
@@ -935,6 +1320,10 @@ LOCAL_FUNCTION lantern_sr_root
     movq    $64, (STATE_ROOT_HASH + 16)(%r14)
     call    lantern_sr_zeros
     SR_FIELD_ROOTS L
+.if FORK >= FORK_GLOAS
+    mov     %r13, %rdi
+    call    lantern_sr_top
+.else
 50: lea     STATE_ROOT_LEAVES(%r14), %rdi   # zeros to the width, then merkleize
     pxor    %xmm0, %xmm0
     mov     $SR_COUNT, %ecx
@@ -966,6 +1355,7 @@ LOCAL_FUNCTION lantern_sr_root
     jmp     53b
 55: lea     STATE_ROOT_LEAVES(%r14), %rax
     COPY32  %r13, %rax
+.endif
     mov     S9(%rsp), %rax
     mov     %rax, (%r12)
     xor     %eax, %eax
@@ -993,7 +1383,7 @@ END_FUNCTION lantern_sr_root
  */
 SPEC_FUNCTION state_branch
     ENTER 16
-.if FORK == FORK_PHASE0
+.if FORK == FORK_PHASE0 || FORK >= FORK_GLOAS
     mov     $LANTERN_NO_STATE_ANSWER, %eax
     LEAVE 16
 .else

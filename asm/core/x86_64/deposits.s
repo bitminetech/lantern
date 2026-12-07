@@ -536,7 +536,11 @@ SPEC_FUNCTION process_pending_deposits
     mov     %rbp, %rsi
     mov     %r12, %rdx
     lea     (L + 16)(%rsp), %rcx
+.if FORK >= FORK_GLOAS
+    call    lantern_get_activation_churn_limit
+.else
     call    lantern_get_activation_exit_churn_limit
+.endif
     test    %rax, %rax
     jnz     7f
     mov     BeaconState_deposit_balance_to_consume(%rbx), %rax

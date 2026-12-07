@@ -924,7 +924,11 @@ SPEC_END update_next_withdrawal_validator_index
 /* ---------------------------------------------------------------- process_withdrawals */
 
 .if FORK >= FORK_GLOAS
-/* (state, config, scratch, result). x19 state, x21 scratch, x22 result, x23 expected, x24 scratch size. */
+/*
+ * (state, config, scratch, result). x19 state, x21 scratch, x22 result, x23 expected, x24 scratch size.
+ * update_payload_expected_withdrawals runs before apply_withdrawals: it reads only the expected
+ * list, so the order gives the same state, and its room check comes before any change.
+ */
 SPEC_FUNCTION process_withdrawals
     ENTER 16
     mov     x19, x0
@@ -948,6 +952,10 @@ SPEC_FUNCTION process_withdrawals
     mov     x2, x23
     bl      lantern_get_expected_withdrawals
     CHECK_STATUS x22, 7f, 8f
+    mov     x0, x19                         /* update_payload_expected_withdrawals(state, expected.withdrawals) */
+    add     x1, x23, #16
+    bl      lantern_update_payload_expected_withdrawals
+    cbnz    x0, 7f
     mov     x0, x19                         /* apply_withdrawals(state, expected.withdrawals) */
     add     x1, x23, #16
     bl      lantern_apply_withdrawals
@@ -955,10 +963,6 @@ SPEC_FUNCTION process_withdrawals
     mov     x0, x19
     add     x1, x23, #16
     bl      lantern_update_next_withdrawal_index
-    mov     x0, x19
-    add     x1, x23, #16
-    bl      lantern_update_payload_expected_withdrawals
-    cbnz    x0, 7f
     mov     x0, x19
     ADDQ    x1, x23, EXPECTED_BUILDERS      /* processed_builder_withdrawals_count */
     bl      lantern_update_builder_pending_withdrawals

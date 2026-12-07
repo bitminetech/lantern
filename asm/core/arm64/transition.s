@@ -293,6 +293,11 @@ SPEC_FUNCTION apply_parent_execution_payload
     LDQ     x9, x20, ExecutionRequests_builder_exits + 8
     cmp     x9, #MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD
     b.hi    6f
+    NEED_SCRATCH x22, x19, 1, 9f            /* the scratch and the room of the steps, before any change */
+    mov     x0, x19
+    mov     x1, x20
+    bl      lantern_parent_room
+    cbnz    x0, 7f
     lsr     x9, x28, #LOG2_SLOTS_PER_EPOCH  /* parent_epoch */
     LDQ     x10, x19, BeaconState_slot
     lsr     x10, x10, #LOG2_SLOTS_PER_EPOCH /* get_current_epoch(state) */
@@ -354,6 +359,8 @@ SPEC_FUNCTION apply_parent_execution_payload
     LEAVE 16 + ((BuilderPendingWithdrawal__mem + 15) / 16 * 16)
 6:  str     x11, [x23]
     b       8b
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    b       7b
 SPEC_END apply_parent_execution_payload
 
 /*
@@ -486,19 +493,86 @@ SPEC_END process_operations
 .endm
 
 .if FORK >= FORK_ELECTRA
-/* The execution requests of a block body: from gloas, those of the parent's payload. */
 .if FORK >= FORK_GLOAS
-.set BODY_REQUESTS, BeaconBlockBody_parent_execution_requests
+/*
+ * x0 = LANTERN_OK when state x0 has room for the appends of apply_parent_execution_payload with
+ * the execution requests x1, else LANTERN_BUFFER_TOO_SMALL: a pending deposit for each deposit
+ * request and for the excess of each switch to compounding, a pending partial withdrawal for each
+ * withdrawal request, a pending consolidation for each consolidation request, a builder for each
+ * builder deposit request, and a builder pending withdrawal. A leaf.
+ */
+LOCAL_FUNCTION lantern_parent_room
+    UNWIND_END_PROLOGUE
+    LDQ     x3, x1, ExecutionRequests_deposits + 8
+    LDQ     x4, x1, ExecutionRequests_withdrawals + 8
+    LDQ     x5, x1, ExecutionRequests_consolidations + 8
+    LDQ     x6, x1, ExecutionRequests_builder_deposits + 8
+    FREE    BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, PendingDeposit__mem
+    add     x7, x3, x5                      /* deposit requests, and the excess of each switch to compounding */
+    cmp     x9, x7
+    b.lt    9f
+    FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
+    cmp     x9, x4
+    b.lt    9f
+    FREE    BeaconState_pending_consolidations, BeaconState_builders, PendingConsolidation__mem
+    cmp     x9, x5
+    b.lt    9f
+    FREE    BeaconState_builders, BeaconState_builder_pending_withdrawals, Builder__mem
+    cmp     x9, x6
+    b.lt    9f
+    FREE    BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid, BuilderPendingWithdrawal__mem
+    cmp     x9, #1
+    b.lt    9f
+    mov     x0, #LANTERN_OK
+    ret
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
+END_FUNCTION lantern_parent_room
+
+/*
+ * x0 = LANTERN_OK when state x0 has room for the appends of block body x1, else
+ * LANTERN_BUFFER_TOO_SMALL: an eth1 data vote, the appends of the parent's execution requests,
+ * the bid, and MAX_WITHDRAWALS_PER_PAYLOAD withdrawals in payload_expected_withdrawals, the room
+ * a copy gives it. x19 state, x20 body.
+ */
+LOCAL_FUNCTION lantern_block_room
+    ENTER 0
+    mov     x19, x0
+    mov     x20, x1
+    FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
+    cmp     x9, #1
+    b.lt    9f
+    PART    x1, x3, x20, BeaconBlockBody_parent_execution_requests
+    bl      lantern_parent_room
+    cbnz    x0, 9f
+    mov     x0, x19
+    PART    x2, x3, x20, BeaconBlockBody_signed_execution_payload_bid
+    PART    x4, x3, x2, SignedExecutionPayloadBid_message
+    ldr     x4, [x4]                        /* the bid's size */
+    LDQ     x10, x0, BeaconState_latest_execution_payload_bid
+    LDQ     x11, x0, BeaconState_payload_expected_withdrawals
+    sub     x11, x11, x10
+    cmp     x4, x11
+    b.hi    9f
+    ldr     x10, [x0]                       /* payload_expected_withdrawals: the last part ends at the end of the value */
+    LDQ     x11, x0, BeaconState_payload_expected_withdrawals
+    sub     x10, x10, x11
+    MOVQ    x11, MAX_WITHDRAWALS_PER_PAYLOAD * Withdrawal__mem
+    cmp     x10, x11
+    b.lo    9f
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 0
+END_FUNCTION lantern_block_room
 .else
-.set BODY_REQUESTS, BeaconBlockBody_execution_requests
-.endif
 /*
  * x0 = LANTERN_OK when state x0 has room for the appends of the execution requests of
  * block body x1 and x6 more pending deposits, else LANTERN_BUFFER_TOO_SMALL. A leaf.
  */
 LOCAL_FUNCTION lantern_requests_room
     UNWIND_END_PROLOGUE
-    PART    x2, x3, x1, BODY_REQUESTS
+    PART    x2, x3, x1, BeaconBlockBody_execution_requests
     LDQ     x3, x2, ExecutionRequests_deposits + 8
     LDQ     x4, x2, ExecutionRequests_withdrawals + 8
     LDQ     x5, x2, ExecutionRequests_consolidations + 8
@@ -513,16 +587,12 @@ LOCAL_FUNCTION lantern_requests_room
     FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
     cmp     x9, x4
     b.lt    9f
-.if FORK >= FORK_GLOAS
-    FREE    BeaconState_pending_consolidations, BeaconState_builders, PendingConsolidation__mem
-.else
     LDQ     x10, x0, BeaconState_pending_consolidations     /* the last part ends at the value's end */
     LDQ     x11, x0, BeaconState_pending_consolidations + 8
     ldr     x12, [x0]
     sub     x12, x12, x10
     lsr     x12, x12, #4
     sub     x9, x12, x11
-.endif
     cmp     x9, x5
     b.lt    9f
     mov     x0, #LANTERN_OK
@@ -530,43 +600,9 @@ LOCAL_FUNCTION lantern_requests_room
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     ret
 END_FUNCTION lantern_requests_room
+.endif
 
-.if FORK >= FORK_GLOAS
-/*
- * x0 = LANTERN_OK when state x0 has room for the appends of block body x1, else
- * LANTERN_BUFFER_TOO_SMALL: the appends of the parent's execution requests, a builder for each
- * builder deposit request, a builder pending withdrawal, and the bid. x19 state, x20 body.
- */
-LOCAL_FUNCTION lantern_block_room
-    ENTER 0
-    mov     x19, x0
-    mov     x20, x1
-    mov     x6, #0
-    bl      lantern_requests_room
-    cbnz    x0, 9f
-    mov     x0, x19
-    PART    x2, x3, x20, BODY_REQUESTS
-    LDQ     x3, x2, ExecutionRequests_builder_deposits + 8
-    FREE    BeaconState_builders, BeaconState_builder_pending_withdrawals, Builder__mem
-    cmp     x9, x3
-    b.lt    9f
-    FREE    BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid, BuilderPendingWithdrawal__mem
-    cmp     x9, #1
-    b.lt    9f
-    PART    x2, x3, x20, BeaconBlockBody_signed_execution_payload_bid
-    PART    x4, x3, x2, SignedExecutionPayloadBid_message
-    ldr     x4, [x4]                        /* the bid's size */
-    LDQ     x10, x0, BeaconState_latest_execution_payload_bid
-    LDQ     x11, x0, BeaconState_payload_expected_withdrawals
-    sub     x11, x11, x10
-    cmp     x4, x11
-    b.hi    9f
-    mov     x0, #LANTERN_OK
-    LEAVE 0
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
-END_FUNCTION lantern_block_room
-.elseif FORK == FORK_ELECTRA
+.if FORK == FORK_ELECTRA
 /*
  * x0 = LANTERN_OK when state x0 has room for the appends of block body x1, else
  * LANTERN_BUFFER_TOO_SMALL: a validator and a pending deposit for each deposit, and the
@@ -587,7 +623,7 @@ LOCAL_FUNCTION lantern_block_room
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 0
 END_FUNCTION lantern_block_room
-.else
+.elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
 LOCAL_FUNCTION lantern_block_room
     UNWIND_END_PROLOGUE

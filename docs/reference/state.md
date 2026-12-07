@@ -17,6 +17,8 @@ Copies of states, and their hash caches.
 - [`lantern_sr_hash`](#function-lantern_sr_hash): sHA-256 of two 32-byte nodes.
 - [`lantern_sr_layout`](#function-lantern_sr_layout): lays out the trees of a StateCache for a number of validators.
 - [`lantern_sr_tree`](#function-lantern_sr_tree): the root of one field of a state, from its CacheTree.
+- [`lantern_sr_spine`](#function-lantern_sr_spine): the root of a progressive list from its spine of CacheTrees, one for each level.
+- [`lantern_sr_top`](#function-lantern_sr_top): the root of a BeaconState, a progressive container, from the roots of its fields in the work area.
 - [`lantern_sr_job`](#function-lantern_sr_job): a job of lantern_sr_tree: the leaves and lower levels of a range.
 - [`lantern_sr_leaves`](#function-lantern_sr_leaves): the leaves of a range of a CacheTree.
 - [`lantern_sr_levels`](#function-lantern_sr_levels): the parents of dirty nodes, level by level, of a range of a CacheTree.
@@ -288,10 +290,14 @@ lantern_state_root(state, cache, scratch, out) -> status
 ### Function does
 
 - lantern_sr_root with the cache's `pool`, or with none when `cache` is 0: with a pool, the jobs of lantern_state_root_pool, and the same root.
-- With `cache` 0, in phase0, or when a field of a tree has more leaves than the tree's capacity: ssz_hash_tree_root of the state, with the cache left as it is.
-- Else merkleize of the roots of the state's fields:
+- With `cache` 0, in phase0, when a field of a tree has more leaves than the tree's capacity, or in gloas when a progressive list needs more than `SR_SPINE_LEVELS` levels: ssz_hash_tree_root of the state, with the cache left as it is.
+- Else, before gloas, merkleize of the roots of the state's fields:
   - A field of a tree: its leaves are its chunks for a list or vector of basic values, the last padded with zeros, or the hash tree root of each element for a list of containers. With n leaves, a leaf at an index of at least `count`, or whose chunk or element bytes (`copy` bytes) differ from the tree's, takes the new chunk or root, its copy takes the element's bytes, and it is dirty; with n below `count`, leaf n - 1 is dirty too. Level by level, each node with a dirty child takes the hash of its two children, a child past the ceil(n / 2^k) nodes of level k being the zero hash of depth k, and is dirty; the child's bit clears. The node at level ceil(log2(n)), hashed with the zero hash of each depth up to the depth of the field's limit, is the root of a vector; a list's is mixed with its length. With n 0, the zero hash of the limit's depth. `count` takes n.
   - Another field: ssz_hash_tree_root of its type: an inline value (Uint64, Bytes32, JustificationBits, Fork, BeaconBlockHeader, Eth1Data, Checkpoint, SyncCommittee), or the nested value of the part of latest_execution_payload_header.
+- Else, in gloas, where the state is a progressive container: lantern_sr_top of the roots of the state's fields:
+  - A vector or list of a tree: its root as above.
+  - A progressive list (validators, balances, both epoch participations, inactivity_scores, pending_deposits, pending_partial_withdrawals, pending_consolidations, builders, builder_pending_withdrawals, payload_expected_withdrawals): lantern_sr_spine of its spine of trees.
+  - Another field: ssz_hash_tree_root of its type: an inline value (as above, and ExecutionPayloadAvailability), or the nested value of the part of latest_execution_payload_bid.
 - The root is that of ssz_hash_tree_root of the state for any contents an earlier call left in the cache: the cache changes only the time.
 
 ### Function never
@@ -385,7 +391,7 @@ lantern_sr_root(state, cache, scratch, out, pool) -> status
 
 ### Function does
 
-- The steps of lantern_state_root (Function does there); each field of a tree goes to lantern_sr_tree with `pool`.
+- The steps of lantern_state_root (Function does there); each field of a tree goes to lantern_sr_tree with `pool`, and in gloas each progressive list to lantern_sr_spine with `pool`.
 
 ### Function never
 
@@ -534,6 +540,94 @@ lantern_sr_tree(tree, data, count, bytes, descriptor, depth, list, root, pool) -
 - On x86-64, `bytes` and `descriptor` share rcx (a descriptor is an address above 4095), and r8 holds `depth` + 256 for a list; `root` is in r9.
 - `pool` is in x8, rax, t6.
 - Argument order: `tree`, `data`, `count`, `bytes`, `descriptor`, `depth`, `list`, `root`, `pool`.
+
+## Function `lantern_sr_spine`
+
+The root of a progressive list from its spine of CacheTrees, one for each level.
+
+### Signature
+
+```
+lantern_sr_spine(spine, data, count, bytes, descriptor, root, pool) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `spine` | state | [`CacheTree`](#type-cachetree)s: tree k for level k, of 4^k leaves |
+| `data` | input | the elements |
+| `count` | input | u64 in a register: the elements |
+| `bytes` | input | u64 in a register: the bytes of an element of a basic type, or 0 for containers |
+| `descriptor` | input | the asm-ssz type descriptor of the containers |
+| `root` | output | 32 bytes |
+| `pool` | state | `ShellPool`, or 0 |
+
+### Returns
+
+- 0: `root` holds the root.
+- 1: the leaves pass a tree's capacity, or need more than `SR_SPINE_LEVELS` levels.
+- A status of ssz_hash_tree_root of asm-ssz.
+
+### Function does
+
+- From the last level that holds leaves down to level 0: the level's root from lantern_sr_tree at depth 2k, hashed on the left of the spine's root after it, which starts as 32 zero bytes.
+- Then mixes in the count: the root of a ProgressiveList.
+
+### Function never
+
+- Makes an OS call other than through lantern_shell_pool_run.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sr_spine`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the cache in x20, rbp, s2; the scratch, its front's size set, in x21, r12, s3; the work area in x23, r14, s5.
+- On x86-64, `bytes` and `descriptor` share rcx (a descriptor is an address above 4095), and `root` is in r9.
+- `root` is in x7, r9, a7; `pool` is in x8, rax, t6.
+- Argument order: `spine`, `data`, `count`, `bytes`, `descriptor`, `root`, `pool`.
+
+## Function `lantern_sr_top`
+
+The root of a BeaconState, a progressive container, from the roots of its fields in the work area.
+
+### Signature
+
+```
+lantern_sr_top(out)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | 32 bytes |
+
+### Function does
+
+- From the last level of the spine that holds fields down to level 0: the level's 4^k leaves from leaf (4^k - 1) / 3 are hashed in place up to depth 2k, a node past the fields being the zero hash of its level; the level's root is hashed on the left of the spine's root after it, which starts as 32 zero bytes.
+- Then mixes in the active fields word, bit i for field i of the `SR_COUNT` fields.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sr_top`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the work area, with the field roots in its leaves, in x23, r14, s5.
+- Argument order: `out`.
 
 ## Function `lantern_sr_job`
 
@@ -824,22 +918,47 @@ The Merkle trees of the large fields of the last state that lantern_state_root h
 
 ### Rules
 
-- Tree 0, validators: Validator roots, copies of 128 bytes; capacity `validators`.
-- Tree 1, balances: Chunks; capacity ceil(`validators` / 4).
-- Tree 2, inactivity_scores: Chunks; capacity ceil(`validators` / 4).
-- Tree 3, previous_epoch_participation: Chunks; capacity ceil(`validators` / 32).
-- Tree 4, current_epoch_participation: Chunks; capacity ceil(`validators` / 32).
-- Tree 5, block_roots: Chunks; capacity SLOTS_PER_HISTORICAL_ROOT.
-- Tree 6, state_roots: Chunks; capacity SLOTS_PER_HISTORICAL_ROOT.
-- Tree 7, randao_mixes: Chunks; capacity EPOCHS_PER_HISTORICAL_VECTOR.
-- Tree 8, slashings: Chunks; capacity EPOCHS_PER_SLASHINGS_VECTOR / 4.
-- Tree 9, historical_roots: Chunks; capacity `STATE_CACHE_HISTORICAL_ROOTS`.
-- Tree 10, eth1_data_votes: Eth1Data roots, copies of `Eth1Data__mem` bytes; capacity EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH.
-- Tree 11, historical_summaries: HistoricalSummary roots, copies of `HistoricalSummary__mem` bytes; capacity `STATE_CACHE_LIST`.
-- Tree 12, pending_deposits: PendingDeposit roots, copies of `PendingDeposit__mem` bytes; capacity `STATE_CACHE_PENDING_DEPOSITS`.
-- Tree 13, pending_partial_withdrawals: PendingPartialWithdrawal roots, copies of `PendingPartialWithdrawal__mem` bytes; capacity `STATE_CACHE_LIST`.
-- Tree 14, pending_consolidations: PendingConsolidation roots, copies of `PendingConsolidation__mem` bytes; capacity `STATE_CACHE_LIST`.
-- Tree 15, proposer_lookahead: Chunks; capacity (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4.
+- Before gloas, 16 trees:
+  - Tree 0, validators: Validator roots, copies of 128 bytes; capacity `validators`.
+  - Tree 1, balances: Chunks; capacity ceil(`validators` / 4).
+  - Tree 2, inactivity_scores: Chunks; capacity ceil(`validators` / 4).
+  - Tree 3, previous_epoch_participation: Chunks; capacity ceil(`validators` / 32).
+  - Tree 4, current_epoch_participation: Chunks; capacity ceil(`validators` / 32).
+  - Tree 5, block_roots: Chunks; capacity SLOTS_PER_HISTORICAL_ROOT.
+  - Tree 6, state_roots: Chunks; capacity SLOTS_PER_HISTORICAL_ROOT.
+  - Tree 7, randao_mixes: Chunks; capacity EPOCHS_PER_HISTORICAL_VECTOR.
+  - Tree 8, slashings: Chunks; capacity EPOCHS_PER_SLASHINGS_VECTOR / 4.
+  - Tree 9, historical_roots: Chunks; capacity `STATE_CACHE_HISTORICAL_ROOTS`.
+  - Tree 10, eth1_data_votes: Eth1Data roots, copies of `Eth1Data__mem` bytes; capacity EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH.
+  - Tree 11, historical_summaries: HistoricalSummary roots, copies of `HistoricalSummary__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Tree 12, pending_deposits: PendingDeposit roots, copies of `PendingDeposit__mem` bytes; capacity `STATE_CACHE_PENDING_DEPOSITS`.
+  - Tree 13, pending_partial_withdrawals: PendingPartialWithdrawal roots, copies of `PendingPartialWithdrawal__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Tree 14, pending_consolidations: PendingConsolidation roots, copies of `PendingConsolidation__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Tree 15, proposer_lookahead: Chunks; capacity (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4.
+- Gloas, 10 + 11 * `SR_SPINE_LEVELS` (14) trees:
+  - Tree 0, block_roots: Chunks; capacity SLOTS_PER_HISTORICAL_ROOT.
+  - Tree 1, state_roots: Chunks; capacity SLOTS_PER_HISTORICAL_ROOT.
+  - Tree 2, randao_mixes: Chunks; capacity EPOCHS_PER_HISTORICAL_VECTOR.
+  - Tree 3, slashings: Chunks; capacity EPOCHS_PER_SLASHINGS_VECTOR / 4.
+  - Tree 4, historical_roots: Chunks; capacity `STATE_CACHE_HISTORICAL_ROOTS`.
+  - Tree 5, eth1_data_votes: Eth1Data roots, copies of `Eth1Data__mem` bytes; capacity EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH.
+  - Tree 6, historical_summaries: HistoricalSummary roots, copies of `HistoricalSummary__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Tree 7, proposer_lookahead: Chunks; capacity (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH / 4.
+  - Tree 8, builder_pending_payments: BuilderPendingPayment roots, copies of `BuilderPendingPayment__mem` bytes; capacity 2 * SLOTS_PER_EPOCH.
+  - Tree 9, ptc_window: PayloadTimelinessCommittee roots, copies of `PayloadTimelinessCommittee__mem` bytes; capacity (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH.
+  - Trees 10 + 14 i to 23 + 14 i: spine i, the trees of a progressive list, tree k of the spine for its level k.
+  - Level k of a spine holds the list's leaves (4^k - 1) / 3 up to (4^(k + 1) - 1) / 3; its capacity is the spine's capacity less (4^k - 1) / 3, at least 0 and at most 4^k.
+  - Spine 0, validators: Validator roots, copies of 128 bytes; capacity `validators`.
+  - Spine 1, balances: Chunks; capacity ceil(`validators` / 4).
+  - Spine 2, inactivity_scores: Chunks; capacity ceil(`validators` / 4).
+  - Spine 3, previous_epoch_participation: Chunks; capacity ceil(`validators` / 32).
+  - Spine 4, current_epoch_participation: Chunks; capacity ceil(`validators` / 32).
+  - Spine 5, pending_deposits: PendingDeposit roots, copies of `PendingDeposit__mem` bytes; capacity `STATE_CACHE_PENDING_DEPOSITS`.
+  - Spine 6, pending_partial_withdrawals: PendingPartialWithdrawal roots, copies of `PendingPartialWithdrawal__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Spine 7, pending_consolidations: PendingConsolidation roots, copies of `PendingConsolidation__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Spine 8, builders: Builder roots, copies of `Builder__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Spine 9, builder_pending_withdrawals: BuilderPendingWithdrawal roots, copies of `BuilderPendingWithdrawal__mem` bytes; capacity `STATE_CACHE_LIST`.
+  - Spine 10, payload_expected_withdrawals: Withdrawal roots, copies of `Withdrawal__mem` bytes; capacity MAX_WITHDRAWALS_PER_PAYLOAD.
 - 24 + 48 * `STATE_CACHE_TREES` bytes of header, then the bytes of each tree.
 - lantern_state_cache_init sets `pool` to 0; its owner may set it to a pool it started.
 - A tree of a field that the state's fork does not hold keeps its `count`.

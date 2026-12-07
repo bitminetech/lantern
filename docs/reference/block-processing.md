@@ -17,12 +17,27 @@ Every block step, for every fork.
 - [`lantern_update_next_withdrawal_index`](#function-lantern_update_next_withdrawal_index): moves the next withdrawal index.
 - [`lantern_update_pending_partial_withdrawals`](#function-lantern_update_pending_partial_withdrawals): drops processed pending partial withdrawals.
 - [`lantern_update_next_withdrawal_validator_index`](#function-lantern_update_next_withdrawal_validator_index): moves the sweep start.
+- [`lantern_get_builder_withdrawals`](#function-lantern_get_builder_withdrawals): a withdrawal for each builder pending withdrawal, in order, up to MAX_WITHDRAWALS_PER_PAYLOAD - 1 with prior_withdrawals.
+- [`lantern_get_builder_balance_after_withdrawals`](#function-lantern_get_builder_balance_after_withdrawals): a builder's balance less the amounts of withdrawals to it, at least 0.
+- [`lantern_get_builders_sweep_withdrawals`](#function-lantern_get_builders_sweep_withdrawals): the withdrawals of up to MAX_BUILDERS_PER_WITHDRAWALS_SWEEP builders from next_withdrawal_builder_index.
+- [`lantern_update_payload_expected_withdrawals`](#function-lantern_update_payload_expected_withdrawals): writes the withdrawals into state.payload_expected_withdrawals.
+- [`lantern_update_builder_pending_withdrawals`](#function-lantern_update_builder_pending_withdrawals): drops the first processed_builder_withdrawals_count builder pending withdrawals.
+- [`lantern_update_next_withdrawal_builder_index`](#function-lantern_update_next_withdrawal_builder_index): moves the builder sweep start by processed_builders_sweep_count, modulo the builder count, when there are builders.
 - [`lantern_is_fully_withdrawable_validator`](#function-lantern_is_fully_withdrawable_validator): whether all of a balance may be withdrawn.
 - [`lantern_is_partially_withdrawable_validator`](#function-lantern_is_partially_withdrawable_validator): whether the excess of a balance may be withdrawn.
 - [`lantern_has_eth1_withdrawal_credential`](#function-lantern_has_eth1_withdrawal_credential): whether credentials have the 0x01 prefix.
 - [`lantern_has_execution_withdrawal_credential`](#function-lantern_has_execution_withdrawal_credential): whether credentials have the 0x01 or 0x02 prefix.
 - [`lantern_is_eligible_for_partial_withdrawals`](#function-lantern_is_eligible_for_partial_withdrawals): whether a pending partial withdrawal may be paid.
 - [`lantern_get_pending_balance_to_withdraw`](#function-lantern_get_pending_balance_to_withdraw): the pending partial withdrawals of a validator.
+- [`lantern_is_builder_index`](#function-lantern_is_builder_index): whether a validator index has BUILDER_INDEX_FLAG set.
+- [`lantern_convert_builder_index_to_validator_index`](#function-lantern_convert_builder_index_to_validator_index): a builder index with BUILDER_INDEX_FLAG set.
+- [`lantern_convert_validator_index_to_builder_index`](#function-lantern_convert_validator_index_to_builder_index): a validator index with BUILDER_INDEX_FLAG cleared.
+- [`lantern_is_builder_withdrawal_credential`](#function-lantern_is_builder_withdrawal_credential): the first credential byte is BUILDER_WITHDRAWAL_PREFIX.
+- [`lantern_is_active_builder`](#function-lantern_is_active_builder): a builder whose deposit epoch is finalized and who has not started an exit.
+- [`lantern_get_pending_balance_to_withdraw_for_builder`](#function-lantern_get_pending_balance_to_withdraw_for_builder): the amounts of a builder's pending withdrawals and pending payments.
+- [`lantern_can_builder_cover_bid`](#function-lantern_can_builder_cover_bid): whether a builder's balance, less MIN_DEPOSIT_AMOUNT and its pending withdrawals, covers a bid.
+- [`lantern_initiate_builder_exit`](#function-lantern_initiate_builder_exit): sets a builder's withdrawable epoch to the current epoch plus MIN_BUILDER_WITHDRAWABILITY_DELAY.
+- [`lantern_settle_builder_payment`](#function-lantern_settle_builder_payment): moves the withdrawal of a pending payment, when its amount is not 0, to the builder pending withdrawals, and empties the payment.
 - [`lantern_process_execution_payload`](#function-lantern_process_execution_payload): checks the payload and stores its header.
 - [`lantern_is_merge_transition_complete`](#function-lantern_is_merge_transition_complete): whether the state holds a payload header.
 - [`lantern_is_merge_transition_block`](#function-lantern_is_merge_transition_block): whether a body holds the first payload.
@@ -30,6 +45,10 @@ Every block step, for every fork.
 - [`lantern_get_blob_parameters`](#function-lantern_get_blob_parameters): the blob limit of an epoch.
 - [`lantern_kzg_commitment_to_versioned_hash`](#function-lantern_kzg_commitment_to_versioned_hash): the versioned hash of a commitment.
 - [`lantern_compute_time_at_slot`](#function-lantern_compute_time_at_slot): the start time of a slot.
+- [`lantern_verify_execution_payload_bid_signature`](#function-lantern_verify_execution_payload_bid_signature): bls.Verify of the builder's key, the signing root of the bid in the DOMAIN_BEACON_BUILDER domain, and the bid's signature.
+- [`lantern_process_execution_payload_bid`](#function-lantern_process_execution_payload_bid): checks the block's execution payload bid, records its pending payment, and stores it as state.latest_execution_payload_bid.
+- [`lantern_process_parent_execution_payload`](#function-lantern_process_parent_execution_payload): when the bid builds on the parent's payload, checks the parent's execution requests against the parent bid and applies them; else checks that there are none.
+- [`lantern_apply_parent_execution_payload`](#function-lantern_apply_parent_execution_payload): settles the parent's builder payment, applies the parent's execution requests, marks the parent's payload available and takes its block hash.
 - [`lantern_process_randao`](#function-lantern_process_randao): checks the RANDAO reveal and mixes it in.
 - [`lantern_process_eth1_data`](#function-lantern_process_eth1_data): counts the eth1 vote.
 - [`lantern_process_operations`](#function-lantern_process_operations): applies each operation of the body.
@@ -47,7 +66,18 @@ Every block step, for every fork.
 - [`lantern_switch_to_compounding_validator`](#function-lantern_switch_to_compounding_validator): sets the 0x02 prefix and queues the excess balance.
 - [`lantern_queue_excess_active_balance`](#function-lantern_queue_excess_active_balance): moves the balance above MIN_ACTIVATION_BALANCE to a pending deposit.
 - [`lantern_compute_consolidation_epoch_and_update_churn`](#function-lantern_compute_consolidation_epoch_and_update_churn): the consolidation epoch, and the churn update.
+- [`lantern_is_valid_builder_deposit_signature`](#function-lantern_is_valid_builder_deposit_signature): bls.Verify(pubkey, signing root of the DepositMessage in the builder deposit domain, signature).
+- [`lantern_get_index_for_new_builder`](#function-lantern_get_index_for_new_builder): the first builder that has exited and has a balance of 0, else the builder count.
+- [`lantern_add_builder_to_registry`](#function-lantern_add_builder_to_registry): sets or appends a new Builder at lantern_get_index_for_new_builder.
+- [`lantern_process_builder_deposit_request`](#function-lantern_process_builder_deposit_request): adds a builder for a new key with a valid signature, or credits a known builder.
+- [`lantern_process_builder_exit_request`](#function-lantern_process_builder_exit_request): starts the exit of an active builder whose execution address sent the request and who has no pending withdrawals.
 - [`lantern_process_sync_aggregate`](#function-lantern_process_sync_aggregate): checks the sync aggregate and pays its participants.
+- [`lantern_is_attestation_same_slot`](#function-lantern_is_attestation_same_slot): whether an attestation votes for the block proposed at its slot: slot 0, or the slot's block root differs from the slot before's.
+- [`lantern_compute_ptc`](#function-lantern_compute_ptc): the payload timeliness committee of a slot: PTC_SIZE members drawn by balance from the slot's committees.
+- [`lantern_get_ptc`](#function-lantern_get_ptc): the payload timeliness committee of a slot from state.ptc_window.
+- [`lantern_get_indexed_payload_attestation`](#function-lantern_get_indexed_payload_attestation): a payload attestation with the sorted committee members whose bits are set.
+- [`lantern_is_valid_indexed_payload_attestation`](#function-lantern_is_valid_indexed_payload_attestation): non empty and sorted indices, and a valid aggregate signature of their keys.
+- [`lantern_process_payload_attestation`](#function-lantern_process_payload_attestation): checks a payload attestation for the parent block at the slot before, and its signature.
 - [`lantern_slash_validator`](#function-lantern_slash_validator): slashes a validator and pays the whistleblower.
 - [`lantern_is_slashable_attestation_data`](#function-lantern_is_slashable_attestation_data): whether two attestation datas conflict.
 - [`lantern_is_valid_indexed_attestation`](#function-lantern_is_valid_indexed_attestation): checks the indices and signature of an indexed attestation.
@@ -80,8 +110,11 @@ Every block step, for every fork.
 - [`lantern_find_pubkey`](#function-lantern_find_pubkey): the index of the validator with a public key.
 - [`lantern_sync_indices`](#function-lantern_sync_indices): lantern_find_pubkeys, with the SyncIndices of a PubkeyCache.
 - [`lantern_find_pubkeys`](#function-lantern_find_pubkeys): all_pubkeys.index(pubkey) for each key of a sync committee.
+- [`lantern_builder_find`](#function-lantern_builder_find): the index of the builder with a public key, or the builder count.
+- [`lantern_ptc_at`](#function-lantern_ptc_at): the address of the payload timeliness committee of a slot in state.ptc_window.
 - [`lantern_append_pending_deposit`](#function-lantern_append_pending_deposit): appends a PendingDeposit to a state.
 - [`lantern_append_withdrawal`](#function-lantern_append_withdrawal): appends a Withdrawal to a Withdrawals value.
+- [`lantern_append_address_withdrawal`](#function-lantern_append_address_withdrawal): appends a Withdrawal with a given 20-byte address to a Withdrawals value.
 - [`lantern_concat_withdrawals`](#function-lantern_concat_withdrawals): the list all = prior + new, for get_balance_after_withdrawals.
 - [`lantern_all_zero`](#function-lantern_all_zero): whether bytes are all zero.
 - [`lantern_build_payload_header`](#function-lantern_build_payload_header): the ExecutionPayloadHeader of an execution payload, for lantern_process_execution_payload.
@@ -110,7 +143,7 @@ Every block step, for every fork.
 
 ## Function `lantern_process_block`
 
-process_block_header, process_withdrawals, process_execution_payload, process_randao, process_eth1_data, process_operations and process_sync_aggregate; stops at the first failed check.
+process_block_header, process_withdrawals, process_execution_payload, process_randao, process_eth1_data, process_operations and process_sync_aggregate (gloas: process_parent_execution_payload first, and process_execution_payload_bid for process_execution_payload); stops at the first failed check.
 
 ### Signature
 
@@ -139,15 +172,16 @@ lantern_process_block(state, block, execution_valid, config, scratch, result) ->
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - Each block, body and operation argument is a valid asm-ssz Value of its type.
 - `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
-- `execution_valid`: bit 0 is the execution engine's answer to the payload, 1 valid and 0 not. Bit 1 is for block production only (beacon-api.md, produceBlockV3 with `skip_randao_verification`): no check of the RANDAO reveal's signature, and the reveal is mixed in as process_randao does.
+- `execution_valid`: bit 0 is the execution engine's answer to the payload, 1 valid and 0 not; gloas blocks hold no payload and do not read it. Bit 1 is for block production only (beacon-api.md, produceBlockV3 with `skip_randao_verification`): no check of the RANDAO reveal's signature, and the reveal is mixed in as process_randao does.
 
 ### Function does
 
 - Phase0: the header, RANDAO, eth1 data and operations.
 - Altair and later: also the sync aggregate last.
 - Bellatrix: also the execution payload after the header, when lantern_is_execution_enabled.
-- Capella and later: also the withdrawals and the execution payload after the header.
-- Checks the scratch and the room of `state` before any change to `state`.
+- Capella to fulu: also the withdrawals and the execution payload after the header.
+- Gloas: lantern_process_parent_execution_payload, the header, lantern_process_withdrawals of the state alone, lantern_process_execution_payload_bid, RANDAO, eth1 data, the operations with parent_slot (the slot of state.latest_block_header before the header step), and the sync aggregate.
+- Checks the scratch and the room of `state` before any change to `state` (lantern_block_room, lantern_block_scratch).
 
 ### Function never
 
@@ -157,7 +191,7 @@ lantern_process_block(state, block, execution_valid, config, scratch, result) ->
 ### Limits
 
 - Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
-- Scratch: S(10).
+- Scratch: S(10), or the more bytes lantern_block_scratch names.
 
 ### ABI
 
@@ -225,7 +259,8 @@ Checks that the payload's withdrawals are the expected ones, then applies them a
 ### Signature
 
 ```
-lantern_process_withdrawals(state, payload, config, scratch, result) -> status
+lantern_process_withdrawals(state, payload, config, scratch, result) -> status      (capella to fulu)
+lantern_process_withdrawals(state, config, scratch, result) -> status               (gloas)
 ```
 
 ### Arguments
@@ -233,15 +268,15 @@ lantern_process_withdrawals(state, payload, config, scratch, result) -> status
 | Name | Role | Type |
 |---|---|---|
 | `state` | state | `BeaconState` |
-| `payload` | input | `ExecutionPayload` |
+| `payload` | input | `ExecutionPayload`, capella to fulu only |
 | `config` | input | [`Config`](helpers.md#type-config) |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_WITHDRAWALS` when the payload's withdrawals are not the expected ones.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_WITHDRAWALS` when the payload's withdrawals are not the expected ones. Gloas: `LANTERN_VALID`, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short. Gloas: also when state.payload_expected_withdrawals has no room for the withdrawals; the state is unchanged.
 
 ### Caller must
 
@@ -252,6 +287,8 @@ lantern_process_withdrawals(state, payload, config, scratch, result) -> status
 ### Function does
 
 - Electra and later: also drops the processed pending partial withdrawals.
+- Gloas: returns with no change when state.latest_block_hash is not the block hash of state.latest_execution_payload_bid (the parent block is empty). Else the expected withdrawals, lantern_update_payload_expected_withdrawals, lantern_apply_withdrawals, then the next withdrawal index, the builder pending withdrawals, the pending partial withdrawals, the next builder index and the next validator index.
+- Gloas: lantern_update_payload_expected_withdrawals runs before lantern_apply_withdrawals, which the spec runs first. It reads only the expected withdrawals, so the state is the same, and its room check comes before any change.
 - Checks the scratch and the room of `state` before any change to `state`.
 
 ### Function never
@@ -267,13 +304,13 @@ lantern_process_withdrawals(state, payload, config, scratch, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_withdrawals` in the object of capella to fulu, with `_` before it on macOS; `lantern_process_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_process_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_process_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `payload`, `config`, `scratch`, `result`.
+- Argument order: `state`, `payload`, `config`, `scratch`, `result` in capella to fulu; `state`, `config`, `scratch`, `result` in gloas.
 
 ## Function `lantern_get_expected_withdrawals`
 
-The pending partial withdrawals, then the sweep withdrawals, from state.next_withdrawal_index.
+The pending partial withdrawals, then the sweep withdrawals, from state.next_withdrawal_index; gloas adds the builder withdrawals.
 
 ### Signature
 
@@ -303,7 +340,8 @@ lantern_get_expected_withdrawals(state, scratch, out) -> status
 ### Function does
 
 - Capella and deneb: the validator sweep, with processed_partial_withdrawals_count 0.
-- Electra and later: the pending partial withdrawals, then the validator sweep.
+- Electra and fulu: the pending partial withdrawals, then the validator sweep.
+- Gloas: lantern_get_builder_withdrawals, the pending partial withdrawals, lantern_get_builders_sweep_withdrawals, then the validator sweep; `out` also holds processed_builder_withdrawals_count and processed_builders_sweep_count.
 
 ### Function never
 
@@ -317,7 +355,7 @@ lantern_get_expected_withdrawals(state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_expected_withdrawals` in the object of capella to fulu, with `_` before it on macOS; `lantern_get_expected_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_get_expected_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_get_expected_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `scratch`, `out`.
 
@@ -365,7 +403,7 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_pending_partial_withdrawals` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_pending_partial_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_get_pending_partial_withdrawals` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_pending_partial_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawal_index`, `prior_withdrawals`, `scratch`, `out`.
 
@@ -417,7 +455,7 @@ lantern_get_validators_sweep_withdrawals(state, withdrawal_index, prior_withdraw
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_validators_sweep_withdrawals` in the object of capella to fulu, with `_` before it on macOS; `lantern_get_validators_sweep_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_get_validators_sweep_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_get_validators_sweep_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawal_index`, `prior_withdrawals`, `scratch`, `out`.
 
@@ -461,13 +499,13 @@ lantern_get_balance_after_withdrawals(state, validator_index, withdrawals, out) 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_balance_after_withdrawals` in the object of capella to fulu, with `_` before it on macOS; `lantern_get_balance_after_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_get_balance_after_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_get_balance_after_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `validator_index`, `withdrawals`, `out`.
 
 ## Function `lantern_apply_withdrawals`
 
-decrease_balance by each withdrawal.
+decrease_balance by each withdrawal; gloas lowers a builder's balance for a builder withdrawal.
 
 ### Signature
 
@@ -484,11 +522,16 @@ lantern_apply_withdrawals(state, withdrawals) -> status
 
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK`: done.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: gloas only, a builder withdrawal names no builder.
 
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Gloas: a withdrawal whose validator index has BUILDER_INDEX_FLAG takes its amount from that builder's balance, at least 0 (saturating_sub).
 
 ### Function never
 
@@ -502,7 +545,7 @@ lantern_apply_withdrawals(state, withdrawals) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_apply_withdrawals` in the object of capella to fulu, with `_` before it on macOS; `lantern_apply_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_apply_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_apply_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
 
@@ -543,7 +586,7 @@ lantern_update_next_withdrawal_index(state, withdrawals) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_update_next_withdrawal_index` in the object of capella to fulu, with `_` before it on macOS; `lantern_update_next_withdrawal_index` inside the object.
+- Symbol: `lantern_<fork>_update_next_withdrawal_index` in the object of capella to gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
 
@@ -584,7 +627,7 @@ lantern_update_pending_partial_withdrawals(state, processed_partial_withdrawals_
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_update_pending_partial_withdrawals` in the object of electra to fulu, with `_` before it on macOS; `lantern_update_pending_partial_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_update_pending_partial_withdrawals` in the object of electra to gloas, with `_` before it on macOS; `lantern_update_pending_partial_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `processed_partial_withdrawals_count`.
 
@@ -625,9 +668,289 @@ lantern_update_next_withdrawal_validator_index(state, withdrawals) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_update_next_withdrawal_validator_index` in the object of capella to fulu, with `_` before it on macOS; `lantern_update_next_withdrawal_validator_index` inside the object.
+- Symbol: `lantern_<fork>_update_next_withdrawal_validator_index` in the object of capella to gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_validator_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+## Function `lantern_get_builder_withdrawals`
+
+A withdrawal for each builder pending withdrawal, in order, up to MAX_WITHDRAWALS_PER_PAYLOAD - 1 with prior_withdrawals.
+
+### Signature
+
+```
+lantern_get_builder_withdrawals(state, withdrawal_index, prior_withdrawals, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `withdrawal_index` | input | u64 |
+| `prior_withdrawals` | input | `Withdrawals` value |
+| `out` | output | `WithdrawalsSweep` |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the result.
+- `LANTERN_INVALID_WITHDRAWALS_LIMIT`: prior_withdrawals is above MAX_WITHDRAWALS_PER_PAYLOAD - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Each withdrawal has the builder index with BUILDER_INDEX_FLAG as its validator index, the fee recipient as its address and the pending withdrawal's amount.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_builder_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_get_builder_withdrawals` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `withdrawal_index`, `prior_withdrawals`, `out`.
+
+## Function `lantern_get_builder_balance_after_withdrawals`
+
+A builder's balance less the amounts of withdrawals to it, at least 0.
+
+### Signature
+
+```
+lantern_get_builder_balance_after_withdrawals(state, builder_index, withdrawals, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `builder_index` | input | u64 |
+| `withdrawals` | input | `Withdrawals` value |
+| `out` | output | u64: Gwei |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the balance.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder.
+- `LANTERN_INVALID_OVERFLOW`: the withdrawn sum passes 2^64 - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- A withdrawal is to the builder when its validator index is `builder_index` with BUILDER_INDEX_FLAG.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_builder_balance_after_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_get_builder_balance_after_withdrawals` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `builder_index`, `withdrawals`, `out`.
+
+## Function `lantern_get_builders_sweep_withdrawals`
+
+The withdrawals of up to MAX_BUILDERS_PER_WITHDRAWALS_SWEEP builders from next_withdrawal_builder_index.
+
+### Signature
+
+```
+lantern_get_builders_sweep_withdrawals(state, withdrawal_index, prior_withdrawals, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `withdrawal_index` | input | u64 |
+| `prior_withdrawals` | input | `Withdrawals` value |
+| `scratch` | scratch | `Scratch`: 8 + the bytes of a `Withdrawals` value, for the spec's all_withdrawals |
+| `out` | output | `WithdrawalsSweep` |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the result.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: next_withdrawal_builder_index names no builder.
+- `LANTERN_INVALID_WITHDRAWALS_LIMIT`: prior_withdrawals is above MAX_WITHDRAWALS_PER_PAYLOAD - 1.
+- `LANTERN_INVALID_OVERFLOW`: a withdrawn sum passes 2^64 - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- A builder whose withdrawable epoch is at or before the current epoch, with a balance after the withdrawals so far above 0, withdraws that balance to its execution address.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_builders_sweep_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_get_builders_sweep_withdrawals` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `withdrawal_index`, `prior_withdrawals`, `scratch`, `out`.
+
+## Function `lantern_update_payload_expected_withdrawals`
+
+Writes the withdrawals into state.payload_expected_withdrawals.
+
+### Signature
+
+```
+lantern_update_payload_expected_withdrawals(state, withdrawals) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `withdrawals` | input | `Withdrawals` value |
+
+### Returns
+
+- `LANTERN_OK`: done.
+- `LANTERN_BUFFER_TOO_SMALL`: the part has no room for the withdrawals; `state` is unchanged.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+
+### Function does
+
+- payload_expected_withdrawals is the last part of the state: its room runs to the end of the value.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Room: the entries of `withdrawals` in state.payload_expected_withdrawals; a copy gives it MAX_WITHDRAWALS_PER_PAYLOAD (state.md).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_update_payload_expected_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_update_payload_expected_withdrawals` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `withdrawals`.
+
+## Function `lantern_update_builder_pending_withdrawals`
+
+Drops the first processed_builder_withdrawals_count builder pending withdrawals.
+
+### Signature
+
+```
+lantern_update_builder_pending_withdrawals(state, processed_builder_withdrawals_count) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `processed_builder_withdrawals_count` | input | u64 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_update_builder_pending_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_update_builder_pending_withdrawals` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `processed_builder_withdrawals_count`.
+
+## Function `lantern_update_next_withdrawal_builder_index`
+
+Moves the builder sweep start by processed_builders_sweep_count, modulo the builder count, when there are builders.
+
+### Signature
+
+```
+lantern_update_next_withdrawal_builder_index(state, processed_builders_sweep_count) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `processed_builders_sweep_count` | input | u64 |
+
+### Returns
+
+- `LANTERN_OK`: done.
+- `LANTERN_INVALID_OVERFLOW`: the sum passes 2^64 - 1; `state` is unchanged.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_update_next_withdrawal_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_builder_index` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `processed_builders_sweep_count`.
 
 ## Function `lantern_is_fully_withdrawable_validator`
 
@@ -668,7 +991,7 @@ lantern_is_fully_withdrawable_validator(validator, balance, epoch, out) -> statu
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_fully_withdrawable_validator` in the object of capella to fulu, with `_` before it on macOS; `lantern_is_fully_withdrawable_validator` inside the object.
+- Symbol: `lantern_<fork>_is_fully_withdrawable_validator` in the object of capella to gloas, with `_` before it on macOS; `lantern_is_fully_withdrawable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `epoch`, `out`.
 
@@ -710,7 +1033,7 @@ lantern_is_partially_withdrawable_validator(validator, balance, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_partially_withdrawable_validator` in the object of capella to fulu, with `_` before it on macOS; `lantern_is_partially_withdrawable_validator` inside the object.
+- Symbol: `lantern_<fork>_is_partially_withdrawable_validator` in the object of capella to gloas, with `_` before it on macOS; `lantern_is_partially_withdrawable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `out`.
 
@@ -747,7 +1070,7 @@ lantern_has_eth1_withdrawal_credential(validator, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_has_eth1_withdrawal_credential` in the object of capella to fulu, with `_` before it on macOS; `lantern_has_eth1_withdrawal_credential` inside the object.
+- Symbol: `lantern_<fork>_has_eth1_withdrawal_credential` in the object of capella to gloas, with `_` before it on macOS; `lantern_has_eth1_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `out`.
 
@@ -784,7 +1107,7 @@ lantern_has_execution_withdrawal_credential(validator, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_has_execution_withdrawal_credential` in the object of electra to fulu, with `_` before it on macOS; `lantern_has_execution_withdrawal_credential` inside the object.
+- Symbol: `lantern_<fork>_has_execution_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_has_execution_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `out`.
 
@@ -822,7 +1145,7 @@ lantern_is_eligible_for_partial_withdrawals(validator, balance, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_eligible_for_partial_withdrawals` in the object of electra to fulu, with `_` before it on macOS; `lantern_is_eligible_for_partial_withdrawals` inside the object.
+- Symbol: `lantern_<fork>_is_eligible_for_partial_withdrawals` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_eligible_for_partial_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `out`.
 
@@ -865,9 +1188,383 @@ lantern_get_pending_balance_to_withdraw(state, validator_index, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_pending_balance_to_withdraw` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw` inside the object.
+- Symbol: `lantern_<fork>_get_pending_balance_to_withdraw` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `validator_index`, `out`.
+
+## Function `lantern_is_builder_index`
+
+Whether a validator index has BUILDER_INDEX_FLAG set.
+
+### Signature
+
+```
+lantern_is_builder_index(validator_index, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `validator_index` | input | u64 |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_is_builder_index` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `validator_index`, `out`.
+
+## Function `lantern_convert_builder_index_to_validator_index`
+
+A builder index with BUILDER_INDEX_FLAG set.
+
+### Signature
+
+```
+lantern_convert_builder_index_to_validator_index(builder_index, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `builder_index` | input | u64 |
+| `out` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_convert_builder_index_to_validator_index` in the object of gloas, with `_` before it on macOS; `lantern_convert_builder_index_to_validator_index` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `builder_index`, `out`.
+
+## Function `lantern_convert_validator_index_to_builder_index`
+
+A validator index with BUILDER_INDEX_FLAG cleared.
+
+### Signature
+
+```
+lantern_convert_validator_index_to_builder_index(validator_index, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `validator_index` | input | u64 |
+| `out` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_convert_validator_index_to_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_convert_validator_index_to_builder_index` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `validator_index`, `out`.
+
+## Function `lantern_is_builder_withdrawal_credential`
+
+The first credential byte is BUILDER_WITHDRAWAL_PREFIX.
+
+### Signature
+
+```
+lantern_is_builder_withdrawal_credential(withdrawal_credentials, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `withdrawal_credentials` | input | Bytes32 |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_builder_withdrawal_credential` in the object of gloas, with `_` before it on macOS; `lantern_is_builder_withdrawal_credential` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `withdrawal_credentials`, `out`.
+
+## Function `lantern_is_active_builder`
+
+A builder whose deposit epoch is finalized and who has not started an exit.
+
+### Signature
+
+```
+lantern_is_active_builder(state, builder_index, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `builder_index` | input | u64 |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 or 0.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder; `out` is not written.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_active_builder` in the object of gloas, with `_` before it on macOS; `lantern_is_active_builder` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `builder_index`, `out`.
+
+## Function `lantern_get_pending_balance_to_withdraw_for_builder`
+
+The amounts of a builder's pending withdrawals and pending payments.
+
+### Signature
+
+```
+lantern_get_pending_balance_to_withdraw_for_builder(state, builder_index, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `builder_index` | input | u64 |
+| `out` | output | u64: Gwei |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the sum.
+- `LANTERN_INVALID_OVERFLOW`: the sum passes 2^64 - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Adds the amount of each entry of state.builder_pending_withdrawals, then of each of the 2 * SLOTS_PER_EPOCH state.builder_pending_payments, whose builder index is `builder_index`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_pending_balance_to_withdraw_for_builder` in the object of gloas, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw_for_builder` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `builder_index`, `out`.
+
+## Function `lantern_can_builder_cover_bid`
+
+Whether a builder's balance, less MIN_DEPOSIT_AMOUNT and its pending withdrawals, covers a bid.
+
+### Signature
+
+```
+lantern_can_builder_cover_bid(state, builder_index, bid_amount, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `builder_index` | input | u64 |
+| `bid_amount` | input | u64: Gwei |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 or 0.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder.
+- `LANTERN_INVALID_OVERFLOW`: a sum passes 2^64 - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_can_builder_cover_bid` in the object of gloas, with `_` before it on macOS; `lantern_can_builder_cover_bid` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `builder_index`, `bid_amount`, `out`.
+
+## Function `lantern_initiate_builder_exit`
+
+Sets a builder's withdrawable epoch to the current epoch plus MIN_BUILDER_WITHDRAWABILITY_DELAY.
+
+### Signature
+
+```
+lantern_initiate_builder_exit(state, builder_index, config, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `builder_index` | input | u64 |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_VALIDATOR_INDEX` when `builder_index` names no builder, or `LANTERN_INVALID_OVERFLOW` when the epoch passes 2^64 - 1.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_initiate_builder_exit` in the object of gloas, with `_` before it on macOS; `lantern_initiate_builder_exit` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `builder_index`, `config`, `result`.
+
+## Function `lantern_settle_builder_payment`
+
+Moves the withdrawal of a pending payment, when its amount is not 0, to the builder pending withdrawals, and empties the payment.
+
+### Signature
+
+```
+lantern_settle_builder_payment(state, payment_index) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `payment_index` | input | u64 |
+
+### Returns
+
+- `LANTERN_OK`: done.
+- `LANTERN_INVALID_INDEX`: `payment_index` is not below 2 * SLOTS_PER_EPOCH; `state` is unchanged.
+- `LANTERN_BUFFER_TOO_SMALL`: state.builder_pending_withdrawals has no room for the append; `state` is unchanged.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+
+### Function does
+
+- The append is its first change to `state`, so a failure leaves `state` unchanged.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Room: one more entry in state.builder_pending_withdrawals when the payment's amount is not 0.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_settle_builder_payment` in the object of gloas, with `_` before it on macOS; `lantern_settle_builder_payment` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `payment_index`.
 
 ## Function `lantern_process_execution_payload`
 
@@ -1087,7 +1784,7 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_blob_parameters` in the object of fulu, with `_` before it on macOS; `lantern_get_blob_parameters` inside the object.
+- Symbol: `lantern_<fork>_get_blob_parameters` in the object of fulu to gloas, with `_` before it on macOS; `lantern_get_blob_parameters` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `epoch`, `config`, `out`.
 
@@ -1124,7 +1821,7 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_kzg_commitment_to_versioned_hash` in the object of deneb to fulu, with `_` before it on macOS; `lantern_kzg_commitment_to_versioned_hash` inside the object.
+- Symbol: `lantern_<fork>_kzg_commitment_to_versioned_hash` in the object of deneb to gloas, with `_` before it on macOS; `lantern_kzg_commitment_to_versioned_hash` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `kzg_commitment`, `out`.
 
@@ -1167,6 +1864,227 @@ lantern_compute_time_at_slot(genesis_time, slot, config, out) -> status
 - Symbol: `lantern_<fork>_compute_time_at_slot` in the object of every fork, with `_` before it on macOS; `lantern_compute_time_at_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `genesis_time`, `slot`, `config`, `out`.
+
+## Function `lantern_verify_execution_payload_bid_signature`
+
+bls.Verify of the builder's key, the signing root of the bid in the DOMAIN_BEACON_BUILDER domain, and the bid's signature.
+
+### Signature
+
+```
+lantern_verify_execution_payload_bid_signature(state, signed_bid, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `signed_bid` | input | `SignedExecutionPayloadBid` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 for a valid signature, else 0.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: the bid's builder index names no builder.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Takes the domain of the current epoch (get_domain).
+- Verifies with `crypto_bls_verify` of asm-crypto.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Scratch: S(0).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_verify_execution_payload_bid_signature` in the object of gloas, with `_` before it on macOS; `lantern_verify_execution_payload_bid_signature` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `signed_bid`, `config`, `scratch`, `out`.
+
+## Function `lantern_process_execution_payload_bid`
+
+Checks the block's execution payload bid, records its pending payment, and stores it as state.latest_execution_payload_bid.
+
+### Signature
+
+```
+lantern_process_execution_payload_bid(state, signed_bid, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `signed_bid` | input | `SignedExecutionPayloadBid` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_PAYLOAD_BID` for a failed check, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or state.latest_execution_payload_bid has no room for the bid.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- A self build (builder index BUILDER_INDEX_SELF_BUILD): a value of 0 and the G2 point at infinity as signature.
+- Another builder: lantern_is_active_builder, version PAYLOAD_BUILDER_VERSION, lantern_can_builder_cover_bid and lantern_verify_execution_payload_bid_signature.
+- Then the commitments within the epoch's blob limit, the bid's slot the state's slot above GENESIS_SLOT, its parent block hash state.latest_block_hash and not its block hash, its parent block root the root at the slot before, and its prev_randao the current epoch's mix.
+- A value above 0: the BuilderPendingPayment of weight 0 and the proposer of the slot at builder_pending_payments[SLOTS_PER_EPOCH + slot % SLOTS_PER_EPOCH].
+- Checks the scratch and the room of `state` before any change to `state`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Scratch: S(0).
+- Room: the bytes of the bid in state.latest_execution_payload_bid; a copy gives BID_ROOM (state.md).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_execution_payload_bid` in the object of gloas, with `_` before it on macOS; `lantern_process_execution_payload_bid` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `signed_bid`, `config`, `scratch`, `result`.
+
+## Function `lantern_process_parent_execution_payload`
+
+When the bid builds on the parent's payload, checks the parent's execution requests against the parent bid and applies them; else checks that there are none.
+
+### Signature
+
+```
+lantern_process_parent_execution_payload(state, block, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `block` | input | `BeaconBlock` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_PARENT_REQUESTS` for requests that do not match, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or the state lacks the room of lantern_apply_parent_execution_payload.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The parent was full when the bid's parent block hash is the block hash of state.latest_execution_payload_bid: hash_tree_root of block.body.parent_execution_requests must be the parent bid's execution_requests_root, then lantern_apply_parent_execution_payload.
+- Else every list of the requests must be empty.
+- Checks the scratch and the room of `state` before any change to `state`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Scratch: S(1).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_parent_execution_payload` in the object of gloas, with `_` before it on macOS; `lantern_process_parent_execution_payload` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `block`, `config`, `scratch`, `result`.
+
+## Function `lantern_apply_parent_execution_payload`
+
+Settles the parent's builder payment, applies the parent's execution requests, marks the parent's payload available and takes its block hash.
+
+### Signature
+
+```
+lantern_apply_parent_execution_payload(state, requests, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `requests` | input | `ExecutionRequests` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_PARENT_REQUESTS` when a list is above its MAX_*_REQUESTS_PER_PAYLOAD, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or the state lacks the room of lantern_parent_room.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- A parent in the current epoch: lantern_settle_builder_payment of SLOTS_PER_EPOCH + parent_slot % SLOTS_PER_EPOCH; in the previous epoch: of parent_slot % SLOTS_PER_EPOCH; older, with a bid value above 0: appends the bid's BuilderPendingWithdrawal.
+- Then the deposit, withdrawal, consolidation, builder deposit and builder exit requests, in that order, at the state's slot.
+- Then execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT] = 1 and latest_block_hash = the parent bid's block hash.
+- Checks the scratch and the room of `state` before any change to `state`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Scratch: S(1).
+- Room: as lantern_parent_room.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_apply_parent_execution_payload` in the object of gloas, with `_` before it on macOS; `lantern_apply_parent_execution_payload` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `requests`, `config`, `scratch`, `result`.
 
 ## Function `lantern_process_randao`
 
@@ -1277,7 +2195,8 @@ Checks that the body holds no deposits, then applies each list of operations in 
 ### Signature
 
 ```
-lantern_process_operations(state, body, config, scratch, result) -> status
+lantern_process_operations(state, body, config, scratch, result) -> status                (phase0 to fulu)
+lantern_process_operations(state, body, parent_slot, config, scratch, result) -> status   (gloas)
 ```
 
 ### Arguments
@@ -1286,13 +2205,14 @@ lantern_process_operations(state, body, config, scratch, result) -> status
 |---|---|---|
 | `state` | state | `BeaconState` |
 | `body` | input | `BeaconBlockBody` |
+| `parent_slot` | input | u64: the slot of the parent block; gloas only |
 | `config` | input | [`Config`](helpers.md#type-config) |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_DEPOSITS` when the body's deposit count is not the expected one, `LANTERN_INVALID_OVERFLOW`, or the first failed check of an operation.
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_DEPOSITS` when the body's deposit count is not the expected one, `LANTERN_INVALID_OVERFLOW`, `LANTERN_INVALID_OPERATIONS` when a gloas body holds more operations of a kind than its MAX_*, or the first failed check of an operation.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch`, or the room an operation needs in `state`, is short.
 
 ### Caller must
@@ -1306,8 +2226,9 @@ lantern_process_operations(state, body, config, scratch, result) -> status
 - Phase0 to deneb: asserts len(body.deposits) == min(MAX_DEPOSITS, eth1_data.deposit_count - eth1_deposit_index).
 - Electra: with limit = min(eth1_data.deposit_count, deposit_requests_start_index), asserts len(body.deposits) == min(MAX_DEPOSITS, limit - eth1_deposit_index) while eth1_deposit_index < limit, else len(body.deposits) == 0.
 - Phase0 to electra: applies the deposits after the attestations.
-- Fulu: asserts that the body holds no deposits.
-- Capella and later: also the BLS to execution changes; electra and later: also the execution requests.
+- Fulu and gloas: asserts that the body holds no deposits.
+- Capella and later: also the BLS to execution changes; electra and fulu: also the execution requests.
+- Gloas: asserts each list within its MAX_* (the bodies' lists are progressive), then the proposer slashings, attester slashings, attestations with `parent_slot`, voluntary exits, BLS to execution changes and payload attestations. The execution requests are the parent's, applied by lantern_process_parent_execution_payload.
 - Altair and later: get_base_reward_per_increment once for all the attestations of the body. The first attestation that reaches it computes it; the others take that value. No operation of a block changes an effective balance or an active validator of the current epoch, so the value holds for every attestation.
 - Checks the scratch and the room of `state` before any change to `state`.
 
@@ -1326,7 +2247,7 @@ lantern_process_operations(state, body, config, scratch, result) -> status
 - Role: L1.
 - Symbol: `lantern_<fork>_process_operations` in the object of every fork, with `_` before it on macOS; `lantern_process_operations` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `body`, `config`, `scratch`, `result`.
+- Argument order: `state`, `body`, `config`, `scratch`, `result`; gloas: `state`, `body`, `parent_slot`, `config`, `scratch`, `result`.
 
 ## Function `lantern_process_deposit`
 
@@ -1542,7 +2463,8 @@ Checks the attestation's epochs, delay, committees and signature, sets the flags
 ### Signature
 
 ```
-lantern_process_attestation(state, attestation, config, scratch, result) -> status
+lantern_process_attestation(state, attestation, config, scratch, result) -> status                (phase0 to fulu)
+lantern_process_attestation(state, attestation, parent_slot, config, scratch, result) -> status   (gloas)
 ```
 
 ### Arguments
@@ -1551,6 +2473,7 @@ lantern_process_attestation(state, attestation, config, scratch, result) -> stat
 |---|---|---|
 | `state` | state | `BeaconState` |
 | `attestation` | input | `Attestation` |
+| `parent_slot` | input | u64: the slot of the parent block; gloas only |
 | `config` | input | [`Config`](helpers.md#type-config) |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
@@ -1572,7 +2495,9 @@ lantern_process_attestation(state, attestation, config, scratch, result) -> stat
 - Phase0: makes every check, the signature included, and the room check before it changes the state.
 - Altair to deneb: asserts data.index < get_committee_count_per_slot, and len(aggregation_bits) == len(committee) for the committee of data.index.
 - Altair to capella: also asserts state.slot <= data.slot + SLOTS_PER_EPOCH.
-- Electra and later: asserts data.index == 0, and takes the committees of committee_bits, each with an attester.
+- Electra and fulu: asserts data.index == 0, and takes the committees of committee_bits, each with an attester.
+- Gloas: asserts data.index < 2 (the payload status), with the committees as electra. The flags take `parent_slot` (lantern_get_attestation_participation_flag_indices).
+- Gloas: an attester with no flags before that gets a new flag adds its effective balance to the weight of the builder pending payment of data.slot (index SLOTS_PER_EPOCH + data.slot % SLOTS_PER_EPOCH for a current epoch target, else data.slot % SLOTS_PER_EPOCH), when lantern_is_attestation_same_slot and the payment's amount is above 0.
 - Checks the scratch and the room of `state` before any change to `state`.
 
 ### Function never
@@ -1591,7 +2516,7 @@ lantern_process_attestation(state, attestation, config, scratch, result) -> stat
 - Role: L1.
 - Symbol: `lantern_<fork>_process_attestation` in the object of every fork, with `_` before it on macOS; `lantern_process_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `attestation`, `config`, `scratch`, `result`.
+- Argument order: `state`, `attestation`, `config`, `scratch`, `result`; gloas: `state`, `attestation`, `parent_slot`, `config`, `scratch`, `result`.
 
 ## Function `lantern_process_voluntary_exit`
 
@@ -1695,7 +2620,7 @@ lantern_process_bls_to_execution_change(state, signed_address_change, config, sc
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_bls_to_execution_change` in the object of capella to fulu, with `_` before it on macOS; `lantern_process_bls_to_execution_change` inside the object.
+- Symbol: `lantern_<fork>_process_bls_to_execution_change` in the object of capella to gloas, with `_` before it on macOS; `lantern_process_bls_to_execution_change` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `signed_address_change`, `config`, `scratch`, `result`.
 
@@ -1746,7 +2671,7 @@ lantern_process_deposit_request(state, deposit_request, config, scratch, result)
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_deposit_request` in the object of electra to fulu, with `_` before it on macOS; `lantern_process_deposit_request` inside the object.
+- Symbol: `lantern_<fork>_process_deposit_request` in the object of electra to gloas, with `_` before it on macOS; `lantern_process_deposit_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `deposit_request`, `config`, `scratch`, `result`.
 
@@ -1797,7 +2722,7 @@ lantern_process_withdrawal_request(state, withdrawal_request, config, scratch, r
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_withdrawal_request` in the object of electra to fulu, with `_` before it on macOS; `lantern_process_withdrawal_request` inside the object.
+- Symbol: `lantern_<fork>_process_withdrawal_request` in the object of electra to gloas, with `_` before it on macOS; `lantern_process_withdrawal_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawal_request`, `config`, `scratch`, `result`.
 
@@ -1848,7 +2773,7 @@ lantern_process_consolidation_request(state, consolidation_request, config, scra
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_consolidation_request` in the object of electra to fulu, with `_` before it on macOS; `lantern_process_consolidation_request` inside the object.
+- Symbol: `lantern_<fork>_process_consolidation_request` in the object of electra to gloas, with `_` before it on macOS; `lantern_process_consolidation_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `consolidation_request`, `config`, `scratch`, `result`.
 
@@ -1891,7 +2816,7 @@ lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_valid_switch_to_compounding_request` in the object of electra to fulu, with `_` before it on macOS; `lantern_is_valid_switch_to_compounding_request` inside the object.
+- Symbol: `lantern_<fork>_is_valid_switch_to_compounding_request` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_valid_switch_to_compounding_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `consolidation_request`, `out`.
 
@@ -1932,7 +2857,7 @@ lantern_switch_to_compounding_validator(state, index) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_switch_to_compounding_validator` in the object of electra to fulu, with `_` before it on macOS; `lantern_switch_to_compounding_validator` inside the object.
+- Symbol: `lantern_<fork>_switch_to_compounding_validator` in the object of electra to gloas, with `_` before it on macOS; `lantern_switch_to_compounding_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `index`.
 
@@ -1973,7 +2898,7 @@ lantern_queue_excess_active_balance(state, index) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_queue_excess_active_balance` in the object of electra to fulu, with `_` before it on macOS; `lantern_queue_excess_active_balance` inside the object.
+- Symbol: `lantern_<fork>_queue_excess_active_balance` in the object of electra to gloas, with `_` before it on macOS; `lantern_queue_excess_active_balance` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `index`.
 
@@ -2025,9 +2950,261 @@ lantern_compute_consolidation_epoch_and_update_churn(state, consolidation_balanc
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_compute_consolidation_epoch_and_update_churn` in the object of electra to fulu, with `_` before it on macOS; `lantern_compute_consolidation_epoch_and_update_churn` inside the object.
+- Symbol: `lantern_<fork>_compute_consolidation_epoch_and_update_churn` in the object of electra to gloas, with `_` before it on macOS; `lantern_compute_consolidation_epoch_and_update_churn` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `consolidation_balance`, `config`, `scratch`, `out`, `result`.
+
+## Function `lantern_is_valid_builder_deposit_signature`
+
+bls.Verify(pubkey, signing root of the DepositMessage in the builder deposit domain, signature).
+
+### Signature
+
+```
+lantern_is_valid_builder_deposit_signature(request, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `request` | input | `BuilderDepositRequest`: the layout of a `DepositData` |
+| `config` | input | `Config` |
+| `scratch` | scratch | `Scratch` |
+| `out` | output | Boolean |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 for a valid signature, else 0.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+
+### Caller must
+
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Takes the domain of DOMAIN_BUILDER_DEPOSIT with GENESIS_FORK_VERSION and a zero root.
+- Verifies with `crypto_bls_verify` of asm-crypto.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
+- Scratch: S(0).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_valid_builder_deposit_signature` in the object of gloas, with `_` before it on macOS; `lantern_is_valid_builder_deposit_signature` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `request`, `config`, `scratch`, `out`.
+
+## Function `lantern_get_index_for_new_builder`
+
+The first builder that has exited and has a balance of 0, else the builder count.
+
+### Signature
+
+```
+lantern_get_index_for_new_builder(state, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `out` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- A builder has exited when its withdrawable epoch is at or before the current epoch.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_index_for_new_builder` in the object of gloas, with `_` before it on macOS; `lantern_get_index_for_new_builder` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `out`.
+
+## Function `lantern_add_builder_to_registry`
+
+Sets or appends a new Builder at lantern_get_index_for_new_builder.
+
+### Signature
+
+```
+lantern_add_builder_to_registry(state, pubkey, version, execution_address, amount, slot) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `pubkey` | input | BLSPubkey |
+| `version` | input | Uint8 |
+| `execution_address` | input | ExecutionAddress |
+| `amount` | input | u64: Gwei |
+| `slot` | input | u64 |
+
+### Returns
+
+- `LANTERN_OK`: done.
+- `LANTERN_BUFFER_TOO_SMALL`: an append has no room; the state is unchanged.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+
+### Function does
+
+- The Builder: the pubkey, version, execution address and amount as balance, the epoch of `slot` as deposit_epoch, and FAR_FUTURE_EPOCH as withdrawable_epoch.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Room: one more entry in state.builders when no index is free.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_add_builder_to_registry` in the object of gloas, with `_` before it on macOS; `lantern_add_builder_to_registry` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `pubkey`, `version`, `execution_address`, `amount`, `slot`.
+
+## Function `lantern_process_builder_deposit_request`
+
+Adds a builder for a new key with a valid signature, or credits a known builder.
+
+### Signature
+
+```
+lantern_process_builder_deposit_request(state, request, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `request` | input | `BuilderDepositRequest` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_OVERFLOW` when an epoch or a balance passes 2^64 - 1.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or state.builders has no room; the state is unchanged.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Ignores a request whose credentials do not have the BUILDER_WITHDRAWAL_PREFIX.
+- A new key: lantern_add_builder_to_registry with PAYLOAD_BUILDER_VERSION and the last 20 credential bytes as address, when lantern_is_valid_builder_deposit_signature passes.
+- A known key: a builder that exited and was swept (withdrawable epoch set, balance 0) takes the current epoch plus MIN_BUILDER_WITHDRAWABILITY_DELAY as withdrawable epoch; then its balance takes the amount.
+- Checks the scratch and the room of `state` before any change to `state`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(0).
+- Room: one more entry in state.builders.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_builder_deposit_request` in the object of gloas, with `_` before it on macOS; `lantern_process_builder_deposit_request` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `request`, `config`, `scratch`, `result`.
+
+## Function `lantern_process_builder_exit_request`
+
+Starts the exit of an active builder whose execution address sent the request and who has no pending withdrawals.
+
+### Signature
+
+```
+lantern_process_builder_exit_request(state, request, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` |
+| `request` | input | `BuilderExitRequest` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a callee.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+
+### Function does
+
+- Ignores a request for an unknown key, an inactive builder, another source address, or a builder with a pending balance to withdraw.
+- Else lantern_initiate_builder_exit.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_builder_exit_request` in the object of gloas, with `_` before it on macOS; `lantern_process_builder_exit_request` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `request`, `config`, `scratch`, `result`.
 
 ## Function `lantern_process_sync_aggregate`
 
@@ -2083,9 +3260,307 @@ lantern_process_sync_aggregate(state, sync_aggregate, config, scratch, result) -
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_process_sync_aggregate` in the object of altair to fulu, with `_` before it on macOS; `lantern_process_sync_aggregate` inside the object.
+- Symbol: `lantern_<fork>_process_sync_aggregate` in the object of altair to gloas, with `_` before it on macOS; `lantern_process_sync_aggregate` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `sync_aggregate`, `config`, `scratch`, `result`.
+
+## Function `lantern_is_attestation_same_slot`
+
+Whether an attestation votes for the block proposed at its slot: slot 0, or the slot's block root differs from the slot before's.
+
+### Signature
+
+```
+lantern_is_attestation_same_slot(state, data, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `data` | input | `AttestationData` |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 or 0.
+- A `LANTERN_INVALID_*` code: lantern_get_block_root_at_slot failed.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_attestation_same_slot` in the object of gloas, with `_` before it on macOS; `lantern_is_attestation_same_slot` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `data`, `out`.
+
+## Function `lantern_compute_ptc`
+
+The payload timeliness committee of a slot: PTC_SIZE members drawn by balance from the slot's committees.
+
+### Signature
+
+```
+lantern_compute_ptc(state, slot, cache, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `slot` | input | u64 |
+| `cache` | state | [`CommitteeCache`](block-processing.md#type-committeecache), or 0 |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | PTC_SIZE u64 validator indices |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the committee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- A `LANTERN_INVALID_*` code: a callee failed.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The seed: sha256(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot)).
+- The candidates: the members of each committee of the slot, in committee order, at the end of scratch.
+- Then lantern_compute_balance_weighted_selection of them with size PTC_SIZE and no shuffle.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
+- Scratch: S(4).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_compute_ptc` in the object of gloas, with `_` before it on macOS; `lantern_compute_ptc` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `slot`, `cache`, `scratch`, `out`.
+
+## Function `lantern_get_ptc`
+
+The payload timeliness committee of a slot from state.ptc_window.
+
+### Signature
+
+```
+lantern_get_ptc(state, slot, config, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `slot` | input | u64 |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `out` | output | PTC_SIZE u64 validator indices |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the committee.
+- `LANTERN_INVALID_PTC_SLOT`: the slot's epoch is before GLOAS_FORK_EPOCH, before the previous epoch, or after the current epoch plus MIN_SEED_LOOKAHEAD.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_ptc` in the object of gloas, with `_` before it on macOS; `lantern_get_ptc` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `slot`, `config`, `out`.
+
+## Function `lantern_get_indexed_payload_attestation`
+
+A payload attestation with the sorted committee members whose bits are set.
+
+### Signature
+
+```
+lantern_get_indexed_payload_attestation(state, payload_attestation, config, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `payload_attestation` | input | `PayloadAttestation` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `out` | output | `IndexedPayloadAttestation`: its size first |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the value.
+- `LANTERN_BUFFER_TOO_SMALL`: `out` has fewer than the fixed bytes plus 8 * PTC_SIZE bytes.
+- `LANTERN_INVALID_PTC_SLOT`: as lantern_get_ptc.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_get_indexed_payload_attestation` in the object of gloas, with `_` before it on macOS; `lantern_get_indexed_payload_attestation` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `payload_attestation`, `config`, `out`.
+
+## Function `lantern_is_valid_indexed_payload_attestation`
+
+Non empty and sorted indices, and a valid aggregate signature of their keys.
+
+### Signature
+
+```
+lantern_is_valid_indexed_payload_attestation(state, attestation, cache, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `attestation` | input | `IndexedPayloadAttestation` |
+| `cache` | state | [`PubkeyCache`](block-processing.md#type-pubkeycache), or 0 |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 or 0.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: the largest index names no validator.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Indices may repeat: the spec checks only that they are sorted.
+- Takes the domain of DOMAIN_PTC_ATTESTER at the epoch of the data's slot.
+- With a cache whose `count` is above the largest index: crypto_bls_fast_aggregate_verify_cached of the state's validators' keys at the indices; the attestation is the `BlsIndexList` of that call.
+- Else crypto_bls_fast_aggregate_verify of the keys, copied to the end of scratch.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Scratch: S(0), plus 24 + 48 bytes for each index, rounded up to 8, at the end of scratch.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_valid_indexed_payload_attestation` in the object of gloas, with `_` before it on macOS; `lantern_is_valid_indexed_payload_attestation` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `attestation`, `cache`, `scratch`, `out`.
+
+## Function `lantern_process_payload_attestation`
+
+Checks a payload attestation for the parent block at the slot before, and its signature.
+
+### Signature
+
+```
+lantern_process_payload_attestation(state, payload_attestation, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `payload_attestation` | input | `PayloadAttestation` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_PAYLOAD_ATTESTATION` for a failed check, or the failed check of a callee.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The data's beacon block root must be state.latest_block_header.parent_root and its slot + 1 the state's slot.
+- Then lantern_get_indexed_payload_attestation into the end of scratch, and lantern_is_valid_indexed_payload_attestation with the config's PubkeyCache.
+- Changes nothing in `state`.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(0), plus the bytes of an IndexedPayloadAttestation of PTC_SIZE indices and of a BlsPublicKeyList of PTC_SIZE keys.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_process_payload_attestation` in the object of gloas, with `_` before it on macOS; `lantern_process_payload_attestation` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `payload_attestation`, `config`, `scratch`, `result`.
 
 ## Function `lantern_slash_validator`
 
@@ -2123,6 +3598,7 @@ lantern_slash_validator(state, slashed_index, whistleblower_index, config, scrat
 - The penalty quotient is MIN_SLASHING_PENALTY_QUOTIENT in phase0, _ALTAIR in altair, _BELLATRIX from bellatrix to deneb, and _ELECTRA from electra on.
 - The whistleblower quotient is WHISTLEBLOWER_REWARD_QUOTIENT before electra and _ELECTRA from electra on.
 - Phase0: the proposer reward is the whistleblower reward // PROPOSER_REWARD_QUOTIENT; altair and later: * PROPOSER_WEIGHT // WEIGHT_DENOMINATOR.
+- Gloas: then empties each builder pending payment whose proposer_index is the slashed validator.
 - Checks the scratch and the room of `state` before any change to `state`.
 
 ### Function never
@@ -2183,7 +3659,7 @@ lantern_is_slashable_attestation_data(data_1, data_2, out) -> status
 
 ## Function `lantern_is_valid_indexed_attestation`
 
-Non empty, sorted and unique indices, and a valid aggregate signature of their keys.
+Non empty, sorted and unique indices, and a valid aggregate signature of their keys; gloas also bounds the indices.
 
 ### Signature
 
@@ -2214,6 +3690,7 @@ lantern_is_valid_indexed_attestation(state, indexed_attestation, cache, scratch,
 
 ### Function does
 
+- Gloas: `out` is 0 for more than MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT indices, the bound the progressive list no longer gives.
 - `cache` is a `PubkeyCache` or 0. With 0, bls.FastAggregateVerify is crypto_bls_fast_aggregate_verify of the keys, which validates each.
 - With a cache whose `count` is above the largest index: crypto_bls_fast_aggregate_verify_cached of the state's validators' keys at the attesting indices. It is an asm-crypto custom function, functionally equivalent to bls.FastAggregateVerify of those keys.
 - The indexed attestation itself is the `BlsIndexList` of that call: its `attesting_indices` sit at the list's offset and count.
@@ -2280,7 +3757,7 @@ lantern_get_committee_indices(committee_bits, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_committee_indices` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_committee_indices` inside the object.
+- Symbol: `lantern_<fork>_get_committee_indices` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_committee_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `committee_bits`, `out`.
 
@@ -2547,7 +4024,8 @@ The flags of a matching source, target and head within their delays.
 ### Signature
 
 ```
-lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay, out) -> status
+lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay, out) -> status                (altair to fulu)
+lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay, parent_slot, out) -> status   (gloas)
 ```
 
 ### Arguments
@@ -2557,6 +4035,7 @@ lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay,
 | `state` | input | `BeaconState` |
 | `data` | input | `AttestationData` |
 | `inclusion_delay` | input | u64 |
+| `parent_slot` | input | u64: the slot of the parent block; gloas only |
 | `out` | output | [`IndexList`](helpers.md#type-indexlist) of flag indices |
 
 ### Returns
@@ -2564,6 +4043,7 @@ lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay,
 - `LANTERN_OK`: `out` holds the flags as an `IndexList`.
 - `LANTERN_INVALID_SOURCE`: the source is not the justified checkpoint.
 - `LANTERN_INVALID_BLOCK_ROOT_SLOT`: a block root is out of range.
+- `LANTERN_INVALID_ATTESTATION`: gloas only, an attestation for the block of its own slot (lantern_is_attestation_same_slot) has data.index 1.
 
 ### Caller must
 
@@ -2572,6 +4052,7 @@ lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay,
 ### Function does
 
 - Altair to capella: the target flag also needs inclusion_delay <= SLOTS_PER_EPOCH.
+- Gloas: a matching head also needs the payload to match: for an attestation of its own slot's block, data.index 0; else data.index equal to execution_payload_availability[parent_slot % SLOTS_PER_HISTORICAL_ROOT].
 
 ### Function never
 
@@ -2585,9 +4066,9 @@ lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay,
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_attestation_participation_flag_indices` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_attestation_participation_flag_indices` inside the object.
+- Symbol: `lantern_<fork>_get_attestation_participation_flag_indices` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_attestation_participation_flag_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `data`, `inclusion_delay`, `out`.
+- Argument order: `state`, `data`, `inclusion_delay`, `out`; gloas: `state`, `data`, `inclusion_delay`, `parent_slot`, `out`.
 
 ## Function `lantern_get_beacon_proposer_index`
 
@@ -2596,7 +4077,7 @@ The proposer of state.slot: state.proposer_lookahead[state.slot % SLOTS_PER_EPOC
 ### Signature
 
 ```
-lantern_get_beacon_proposer_index(state, out) -> status                 (fulu)
+lantern_get_beacon_proposer_index(state, out) -> status                 (fulu, gloas)
 lantern_get_beacon_proposer_index(state, scratch, out) -> status        (before fulu)
 ```
 
@@ -2610,7 +4091,7 @@ lantern_get_beacon_proposer_index(state, scratch, out) -> status        (before 
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the proposer. Fulu always returns it.
+- `LANTERN_OK`: `out` holds the proposer. Fulu and gloas always return it.
 - `LANTERN_BUFFER_TOO_SMALL`: before fulu, `scratch` has fewer than S(2) bytes.
 - Before fulu, the statuses of lantern_get_seed and lantern_compute_proposer_index.
 
@@ -2638,7 +4119,7 @@ lantern_get_beacon_proposer_index(state, scratch, out) -> status        (before 
 - Role: L1.
 - Symbol: `lantern_<fork>_get_beacon_proposer_index` in the object of every fork, with `_` before it on macOS; `lantern_get_beacon_proposer_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `scratch`, `out` before fulu; `state`, `out` in fulu.
+- Argument order: `state`, `scratch`, `out` before fulu; `state`, `out` in fulu and gloas.
 
 ## Function `lantern_get_set_bit_count`
 
@@ -2881,7 +4362,8 @@ process_attestation, with one get_base_reward_per_increment shared by the attest
 ### Signature
 
 ```
-lantern_attestation_memo(state, attestation, config, scratch, result, memo) -> status
+lantern_attestation_memo(state, attestation, config, scratch, result, memo) -> status                (phase0 to fulu)
+lantern_attestation_memo(state, attestation, config, scratch, result, memo, parent_slot) -> status   (gloas)
 ```
 
 ### Arguments
@@ -2894,6 +4376,7 @@ lantern_attestation_memo(state, attestation, config, scratch, result, memo) -> s
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
 | `memo` | state | u64: get_base_reward_per_increment of `state`, or 0 |
+| `parent_slot` | input | u64: the slot of the parent block; gloas only |
 
 ### Returns
 
@@ -2921,14 +4404,15 @@ lantern_attestation_memo(state, attestation, config, scratch, result, memo) -> s
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 304 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V; gloas: 336 bytes on x86-64, 320 bytes on ARM64, 320 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_attestation_memo`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `state`, `attestation`, `config`, `scratch`, `result`, `memo`.
+- Gloas: `parent_slot` is in x6 on ARM64 and a6 on RISC-V. On x86-64, `memo` points at two u64, the factor and then the address of `parent_slot`, so the arguments stay in six registers.
+- Argument order: `state`, `attestation`, `config`, `scratch`, `result`, `memo`; gloas adds `parent_slot` last.
 
 ## Function `lantern_sig_find_indexed`
 
@@ -3402,6 +4886,95 @@ lantern_find_pubkeys(state, pubkeys, out, table) -> status
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x4 to x7, x9 to x17; rax, rdi, r8 to r11, xmm0 to xmm5; a0, a4 to a7, t0 to t6.
 - Argument order: `state`, `pubkeys`, `out`, `table`.
 
+## Function `lantern_builder_find`
+
+The index of the builder with a public key, or the builder count.
+
+### Signature
+
+```
+lantern_builder_find(state, pubkey) -> index
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `pubkey` | input | 48 bytes |
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Returns the index of the first builder whose pubkey is `pubkey`, else len(state.builders).
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_builder_find`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `state`, `pubkey`.
+
+## Function `lantern_ptc_at`
+
+The address of the payload timeliness committee of a slot in state.ptc_window.
+
+### Signature
+
+```
+lantern_ptc_at(state, slot, config) -> (status, address)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `slot` | input | u64 in a register |
+| `config` | input | [`Config`](helpers.md#type-config) |
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Returns `LANTERN_OK` and the address of ptc_window[slot % SLOTS_PER_EPOCH] for the previous epoch, else of ptc_window[(epoch - state_epoch + 1) * SLOTS_PER_EPOCH + slot % SLOTS_PER_EPOCH].
+- Returns `LANTERN_INVALID_PTC_SLOT` as lantern_get_ptc does.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_ptc_at`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `state`, `slot`, `config`.
+
 ## Function `lantern_append_pending_deposit`
 
 Appends a PendingDeposit to a state.
@@ -3489,6 +5062,51 @@ lantern_append_withdrawal(withdrawals, index, validator_index, validator, amount
 - Symbol: `lantern_append_withdrawal`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `withdrawals`, `index`, `validator_index`, `validator`, `amount`.
+
+## Function `lantern_append_address_withdrawal`
+
+Appends a Withdrawal with a given 20-byte address to a Withdrawals value.
+
+### Signature
+
+```
+lantern_append_address_withdrawal(withdrawals, index, validator_index, address, amount)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `withdrawals` | state | `Withdrawals` value |
+| `index` | input | u64 in a register |
+| `validator_index` | input | u64 in a register |
+| `address` | input | 20 bytes |
+| `amount` | input | u64 in a register |
+
+### Caller must
+
+- `withdrawals` has room for one more entry.
+
+### Function does
+
+- Appends Withdrawal(index, validator_index, address, amount), with the 4 padding bytes after the address zero.
+
+### Function never
+
+- Calls another function.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_append_address_withdrawal`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `withdrawals`, `index`, `validator_index`, `address`, `amount`.
 
 ## Function `lantern_concat_withdrawals`
 
@@ -4172,10 +5790,13 @@ The withdrawals of a payload, with the entries they used up.
 | 0 | `processed_partial_withdrawals_count` | u64 | Pending partial withdrawals used |
 | 8 | `processed_sweep_withdrawals_count` | u64 | Validators swept |
 | 16 | `withdrawals` | `Withdrawals` value | Its own size, PartRef and entries |
+| 40 + MAX_WITHDRAWALS_PER_PAYLOAD * `Withdrawal__mem` | `processed_builder_withdrawals_count` | u64 | Gloas only: builder pending withdrawals used |
+| 48 + MAX_WITHDRAWALS_PER_PAYLOAD * `Withdrawal__mem` | `processed_builders_sweep_count` | u64 | Gloas only: builders swept |
 
 ### Rules
 
-- 16 + 24 + MAX_WITHDRAWALS_PER_PAYLOAD * `Withdrawal__mem` bytes.
+- Before gloas: 16 + 24 + MAX_WITHDRAWALS_PER_PAYLOAD * `Withdrawal__mem` bytes.
+- Gloas: 16 more bytes, for the two builder counts after `withdrawals`.
 
 ## Type `WithdrawalsSweep`
 
