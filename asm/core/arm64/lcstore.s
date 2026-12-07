@@ -358,10 +358,14 @@ END_FUNCTION lantern_lc_participants
 /* x9 = the roots of a sync committee branch, x10 of a finality branch, of the fork x9. */
 .macro LC_COUNTS
     cmp     x9, #FORK_ELECTRA
-    mov     x9, #5
     mov     x10, #6
-    cinc    x9, x9, hs
-    cinc    x10, x10, hs
+    cinc    x10, x10, hs                    /* 6, from electra 7 */
+    cmp     x9, #FORK_GLOAS
+    cset    x9, hs
+    add     x10, x10, x9, lsl #1            /* gloas 9 */
+    add     x9, x9, x9, lsl #1
+    add     x9, x9, x10
+    sub     x9, x9, #1                      /* the finality roots less 1, gloas 11 */
 .endm
 
 /* x0 = 1 when the x2 bytes at x0 and x1 are equal, x2 a multiple of 8; else 0. Uses x9, x10. */
@@ -550,7 +554,7 @@ LOCAL_FUNCTION lantern_lc_make_update
     str     x21, [x26, #LcUpdate_signature_slot]
     add     x0, x26, #LcUpdate_next_branch
     add     x1, x24, #LcBlock_next_branch
-    mov     x2, #192
+    mov     x2, #LC_SYNC_BRANCH_ROOM
     bl      lantern_copy
     add     x0, x26, #LcUpdate_sync_aggregate
     mov     x1, x22
@@ -601,16 +605,16 @@ LOCAL_FUNCTION lantern_lc_make_update
     FORK_CALL upgrade_lc_header
 3:  add     x0, x26, #LcUpdate_finality_branch
     add     x1, x24, #LcBlock_finality_branch
-    mov     x2, #224
+    mov     x2, #LC_FINALITY_BRANCH_ROOM
     bl      lantern_copy
     b       7f
 4:  add     x0, x26, #LcUpdate_finality_branch
     add     x1, x24, #LcBlock_finality_branch
-    mov     x2, #224
+    mov     x2, #LC_FINALITY_BRANCH_ROOM
     bl      lantern_copy
     b       6f
 5:  add     x0, x26, #LcUpdate_finality_branch  /* no finalized block: the empty header, a zero branch */
-    mov     x1, #224
+    mov     x1, #LC_FINALITY_BRANCH_ROOM
     bl      lantern_zero
 6:  mov     x0, x19
     mov     x1, x27
@@ -900,7 +904,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     x2, x23
     mov     x3, x24
     add     x4, x25, #LcBlock_current_branch
-    mov     x9, #192
+    mov     x9, #LC_SYNC_BRANCH_ROOM
     madd    x4, x28, x9, x4
     mov     x15, x26
     FORK_CALL state_branch
@@ -1048,7 +1052,7 @@ LOCAL_FUNCTION lantern_lc_add_bootstrap
     str     x9, [x0, #LcBootstrap_sync_committee]
     add     x0, x0, #LcBootstrap_branch
     add     x1, x23, #LcBlock_current_branch
-    mov     x2, #192
+    mov     x2, #LC_SYNC_BRANCH_ROOM
     bl      lantern_copy
     add     x22, x22, #1
     str     x22, [x19, #LcStore_bootstraps]

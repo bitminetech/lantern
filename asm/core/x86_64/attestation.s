@@ -1425,9 +1425,24 @@ SPEC_END is_attestation_same_slot
 /*
  * rbx state, rbp data, r12 delay, r13 out, r14 matching source, r15 matching target, S7 matching head.
  * Locals: L current epoch, L+8 target root (32), L+40 head root (32), L+72 SLOTS_PER_EPOCH, L+80 its root,
- * L+96 gloas's parent_slot pointer, L+104 is_attestation_same_slot.
+ * L+88 gloas's available bit, L+96 gloas's parent_slot pointer, L+104 is_attestation_same_slot.
  */
+.if FORK >= FORK_GLOAS
+SPEC_LEAF get_attestation_participation_flag_indices
+    xor     %r9d, %r9d                      # the parent's payload availability as the state holds it
+    jmp     lantern_attestation_flags
+SPEC_END get_attestation_participation_flag_indices
+
+/*
+ * (state, data, inclusion_delay, parent_slot, out, r9 available) -> status: gloas
+ * get_attestation_participation_flag_indices with payload_index the OR of r9 (0 or 1) and the state's
+ * execution_payload_availability bit of parent_slot (node.md, lantern_node_block_rewards: the bit
+ * process_parent_execution_payload sets before the block's attestations).
+ */
+LOCAL_FUNCTION lantern_attestation_flags
+.else
 SPEC_FUNCTION get_attestation_participation_flag_indices
+.endif
     ENTER 112
     mov     %rdi, %rbx
     mov     %rsi, %rbp
@@ -1435,6 +1450,7 @@ SPEC_FUNCTION get_attestation_participation_flag_indices
 .if FORK >= FORK_GLOAS
     mov     %rcx, (L + 96)(%rsp)
     mov     %r8, %r13
+    mov     %r9, (L + 88)(%rsp)
 .else
     mov     %rcx, %r13
 .endif
@@ -1502,6 +1518,7 @@ SPEC_FUNCTION get_attestation_participation_flag_indices
     and     $7, %ecx
     shr     %cl, %edx
     and     $1, %edx                        # payload_index
+    or      (L + 88)(%rsp), %rdx
     cmp     %rdx, %r8
     je      32f
     movq    $0, S7(%rsp)                    # is_matching_head = ... and payload_matches
@@ -1540,7 +1557,11 @@ SPEC_FUNCTION get_attestation_participation_flag_indices
     mov     %rcx, LIST_COUNT(%r13)
     xor     %eax, %eax
 7:  LEAVE 112
+.if FORK >= FORK_GLOAS
+END_FUNCTION lantern_attestation_flags
+.else
 SPEC_END get_attestation_participation_flag_indices
+.endif
 .endif
 
 .if FORK == FORK_PHASE0

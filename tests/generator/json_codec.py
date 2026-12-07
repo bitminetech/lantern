@@ -14,11 +14,11 @@ bytes; "json", its JSON.
 
 from random import Random
 
-from ssz.bitfields import BitList, BitVector
+from ssz.bitfields import BitVector, _SSZBitList as BitList  # BitList and ProgressiveBitList
 from ssz.boolean import Boolean
 from ssz.byte_arrays import ByteList, ByteVector
-from ssz.collections import List, Vector
-from ssz.container import Container
+from ssz.collections import Vector, _SSZList as List  # List and ProgressiveList
+from ssz.container import Container as PlainContainer, ProgressiveContainer, _SSZContainer as Container  # both kinds
 from ssz.uint import BaseUint
 
 from eth_consensus_specs.debug.random_value import RandomizationMode, get_random_ssz_object
@@ -47,7 +47,7 @@ def to_json(value):
 def containers(spec):
     for name in sorted(dir(spec)):
         t = getattr(spec, name)
-        if isinstance(t, type) and issubclass(t, Container) and t is not Container and t.__name__ == name:
+        if isinstance(t, type) and issubclass(t, Container) and t not in (PlainContainer, ProgressiveContainer) and t.__name__ == name:
             yield name, t
 
 
@@ -61,7 +61,7 @@ def cases(fork, preset):
                 value = get_random_ssz_object(rng, t, 64, 4, getattr(RandomizationMode, "mode_" + mode), False)
                 text = to_json(value)
             except TypeError:
-                break  # a kind outside phase0 to fulu, such as a progressive type: no case
+                break  # a kind lantern_json_encode has no rule for: no case
             yield f"{name}_{mode}", {"type": name.encode(), "ssz": bytes(value.encode_bytes()), "json": text.encode()}
 
 
@@ -276,8 +276,8 @@ class Decoder:
                         end = j + 1
                         break
                     raise Fault(SYNTAX, j, path)
-            limit = typ.LENGTH if issubclass(typ, Vector) else typ.LIMIT
-            if (issubclass(typ, Vector) and len(starts) != limit) or len(starts) > limit:
+            limit = typ.LENGTH if issubclass(typ, Vector) else typ.LIMIT  # None: a progressive list, of any length
+            if (issubclass(typ, Vector) and len(starts) != limit) or (limit is not None and len(starts) > limit):
                 raise Fault(LENGTH, i, path)
             etype = typ.ELEMENT_TYPE
             encs = [self.decode(etype, s, path + [k])[0] for k, s in enumerate(starts)]
@@ -316,7 +316,7 @@ class Decoder:
             nbits = typ.LENGTH
             ok = len(raw) == (nbits + 7) // 8 and (nbits % 8 == 0 or raw[-1] >> (nbits % 8) == 0)
         else:  # BitList
-            ok = len(raw) >= 1 and raw[-1] != 0 and 8 * (len(raw) - 1) + raw[-1].bit_length() - 1 <= typ.LIMIT
+            ok = len(raw) >= 1 and raw[-1] != 0 and (typ.LIMIT is None or 8 * (len(raw) - 1) + raw[-1].bit_length() - 1 <= typ.LIMIT)
         if not ok:
             raise Fault(HEX, i, path)
         return raw, end

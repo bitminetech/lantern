@@ -255,3 +255,31 @@ j_attr_close_end:
 .if j_attr_close_end - j_attr_close != j_attr_close_len
 .error "the length of j_attr_close is wrong"
 .endif
+j_block_access_list:
+    .ascii  ",\"blockAccessList\":"
+j_block_access_list_end:
+.set j_block_access_list_len, 19
+.if j_block_access_list_end - j_block_access_list != j_block_access_list_len
+.error "the length of j_block_access_list is wrong"
+.endif
+j_slot_number:
+    .ascii  ",\"slotNumber\":"
+j_slot_number_end:
+.set j_slot_number_len, 14
+.if j_slot_number_end - j_slot_number != j_slot_number_len
+.error "the length of j_slot_number is wrong"
+.endif
+j_target_gas_limit:
+    .ascii  ",\"targetGasLimit\":"
+j_target_gas_limit_end:
+.set j_target_gas_limit_len, 18
+.if j_target_gas_limit_end - j_target_gas_limit != j_target_gas_limit_len
+.error "the length of j_target_gas_limit is wrong"
+.endif
+j_fcu_null:
+    .ascii  "},null,"
+j_fcu_null_end:
+.set j_fcu_null_len, 7
+.if j_fcu_null_end - j_fcu_null != j_fcu_null_len
+.error "the length of j_fcu_null is wrong"
+.endif

@@ -48,7 +48,7 @@ LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
     mov     x9, #SLOTS_PER_EPOCH
     udiv    x9, x0, x9
-    mov     x10, #(16 * FORK_FULU)
+    mov     x10, #(16 * FORK_GLOAS)
 1:  cbz     x10, 2f
     ldr     x11, [x1, x10]
     cmp     x9, x11

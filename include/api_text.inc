@@ -631,6 +631,15 @@ api_ev_v2_slot:
 api_ev_full:
     .ascii ",\"payload_status\":\"full\""
 .set api_ev_full_len, 24
+api_ev_empty:
+    .ascii ",\"payload_status\":\"empty\""
+.set api_ev_empty_len, 25
+api_ev_builder_index:
+    .ascii ",\"builder_index\":"
+.set api_ev_builder_index_len, 17
+api_ev_block_hash:
+    .ascii ",\"block_hash\":"
+.set api_ev_block_hash_len, 14
 api_ev_current_epoch:
     .ascii ",\"current_epoch_dependent_root\":"
 .set api_ev_current_epoch_len, 32
@@ -751,6 +760,18 @@ api_pa_amount:
 api_pa_parent:
     .ascii ",\"parent_beacon_block_root\":"
 .set api_pa_parent_len, 28
+api_pa_safe:
+    .ascii ",\"safe_block_hash\":"
+.set api_pa_safe_len, 19
+api_pa_finalized:
+    .ascii ",\"finalized_block_hash\":"
+.set api_pa_finalized_len, 24
+api_pa_slot_number:
+    .ascii ",\"slot_number\":"
+.set api_pa_slot_number_len, 15
+api_pa_gas:
+    .ascii ",\"target_gas_limit\":"
+.set api_pa_gas_len, 20
 api_pa_end:
     .ascii "}}}\n\n"
 .set api_pa_end_len, 5
@@ -878,7 +899,7 @@ api_f_reject:
     .ascii ",\"message\":\"REJECT\"}"
 .set api_f_reject_len, 20
 
-/* The name of each fork, FORK_PHASE0 to FORK_FULU: 16 bytes each, its length, then its bytes. */
+/* The name of each fork, FORK_PHASE0 to FORK_GLOAS: 16 bytes each, its length, then its bytes. */
 .macro API_FORK name
 77: .byte 78f - 77b - 1
     .ascii "\name"
@@ -892,6 +913,7 @@ api_forks:
     API_FORK deneb
     API_FORK electra
     API_FORK fulu
+    API_FORK gloas
 /* produceBlockV3's folds: the pool's entries of each kind in this order (node.md, Block production) */
 api_produce_kinds:
     .byte GOSSIP_PROPOSER_SLASHING, GOSSIP_ATTESTER_SLASHING, GOSSIP_VOLUNTARY_EXIT, GOSSIP_BLS_TO_EXECUTION_CHANGE

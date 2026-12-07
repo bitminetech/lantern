@@ -395,7 +395,7 @@ def main():
                     attrewards.setdefault(fork, []).extend(node.attestation_reward_cases(fork, preset, [(f"{handler}/{name}", parts)]))
                 if runner == "transition" and (not runners or "node" in runners):
                     reads.setdefault(fork, []).extend(node.transition_read_cases(fork, preset, [(name, parts)]))
-                if runner == "operations" and handler in ("execution_payload", "withdrawals") and "pre" in parts:
+                if runner == "operations" and handler in ("execution_payload", "withdrawals", "parent_execution_payload") and "pre" in parts:
                     attributes.setdefault(fork, []).extend(engine.attribute_cases(fork, preset, [(f"{handler}/{name}", parts)]))
         if not runners or "node" in runners:
             for fork in forks:

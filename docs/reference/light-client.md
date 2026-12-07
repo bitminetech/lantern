@@ -2524,13 +2524,14 @@ A block from the finalized one on: the model's `blocks` entry and, from `tail_sl
 | 120 | `finalized_slot` | u64 | |
 | 128 | `latest_signature_slot` | u64 | |
 | 136 | `sync_aggregate` | `LC_AGGREGATE_ROOM` bytes | The SSZ bytes of the body's `SyncAggregate`, from altair |
-| 136 + `LC_AGGREGATE_ROOM` | `current_branch` | 6 roots | `current_sync_committee_branch`, the fork's count first |
-| 328 + `LC_AGGREGATE_ROOM` | `next_branch` | 6 roots | `next_sync_committee_branch` |
-| 520 + `LC_AGGREGATE_ROOM` | `finality_branch` | 7 roots | |
+| 136 + `LC_AGGREGATE_ROOM` | `current_branch` | `LC_SYNC_BRANCH_ROOM` bytes | `current_sync_committee_branch`, the fork's count of roots first |
+| 488 + `LC_AGGREGATE_ROOM` | `next_branch` | `LC_SYNC_BRANCH_ROOM` bytes | `next_sync_committee_branch` |
+| 840 + `LC_AGGREGATE_ROOM` | `finality_branch` | `LC_FINALITY_BRANCH_ROOM` bytes | |
 
 ### Rules
 
-- `LcBlock__mem` (744 + `LC_AGGREGATE_ROOM`) bytes; `LC_AGGREGATE_ROOM` is `SYNC_COMMITTEE_SIZE` / 8 + 96 up to a multiple of 8.
+- `LcBlock__mem` (1128 + `LC_AGGREGATE_ROOM`) bytes; `LC_AGGREGATE_ROOM` is `SYNC_COMMITTEE_SIZE` / 8 + 96 up to a multiple of 8.
+- `LC_SYNC_BRANCH_ROOM` (352) holds the 11 roots of a gloas sync committee branch, the most of any fork; `LC_FINALITY_BRANCH_ROOM` (288) the 9 roots of a gloas finality branch.
 - The branches' fork is that of the header.
 
 ## Type `LcFinalized`
@@ -2576,11 +2577,11 @@ An LcStore record of a light client bootstrap.
 | 32 | `slot` | u64 | |
 | 40 | `header` | u64 | `LcHeader` reference |
 | 48 | `sync_committee` | u64 | `LcCommittee` reference: the current one of the block's post-state |
-| 56 | `branch` | 6 roots | `current_sync_committee_branch` |
+| 56 | `branch` | `LC_SYNC_BRANCH_ROOM` bytes | `current_sync_committee_branch`, the fork's count of roots first |
 
 ### Rules
 
-- `LcBootstrap__mem` (248) bytes.
+- `LcBootstrap__mem` (408) bytes.
 
 ## Type `LcHeader`
 
@@ -2627,13 +2628,13 @@ An update, or a finality update.
 | 24 | `finalized_header` | u64 | `LcHeader` reference, of the same fork |
 | 32 | `next_sync_committee` | u64 | `LcCommittee` reference; 0 in a finality update |
 | 40 | `signature_slot` | u64 | |
-| 48 | `next_branch` | 6 roots | `next_sync_committee_branch`, the fork's count first |
-| 240 | `finality_branch` | 7 roots | |
-| 464 | `sync_aggregate` | `LC_AGGREGATE_ROOM` bytes | |
+| 48 | `next_branch` | `LC_SYNC_BRANCH_ROOM` bytes | `next_sync_committee_branch`, the fork's count of roots first |
+| 400 | `finality_branch` | `LC_FINALITY_BRANCH_ROOM` bytes | |
+| 688 | `sync_aggregate` | `LC_AGGREGATE_ROOM` bytes | |
 
 ### Rules
 
-- `LcUpdate__mem` (464 + `LC_AGGREGATE_ROOM`) bytes.
+- `LcUpdate__mem` (688 + `LC_AGGREGATE_ROOM`) bytes.
 
 ## Test vectors
 

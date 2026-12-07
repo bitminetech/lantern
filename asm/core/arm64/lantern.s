@@ -77,9 +77,7 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 .include "upgrade.s"
 .endif
 .include "forkchoice.s"
-.if FORK <= FORK_FULU                       /* gloas: each module joins at its step of the Glamsterdam work */
 .include "nodehooks.s"
-.endif
 .include "seen_find.s"
 .include "networking.s"
 .include "p2p.s"
@@ -87,10 +85,8 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 .include "blockhash.s"
 .include "gossip_gloas.s"
 .endif
-.if FORK <= FORK_FULU
 .include "enginejson.s"
 .include "metricsstate.s"
-.endif
 
 /* ---------------------------------------------------------------- Read only data */
 

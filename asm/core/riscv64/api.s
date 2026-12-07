@@ -413,7 +413,7 @@ END_FUNCTION lantern_api_spec
 
 /*
  * The body of getForkSchedule (beacon-api.md, lantern_node_api_event), with the config of the view s4:
- * phase0, then each fork to fulu whose epoch is below 2^64 - 1. Locals: the fork, the previous
+ * phase0, then each fork to gloas whose epoch is below 2^64 - 1. Locals: the fork, the previous
  * version, the version, the epoch.
  */
 LOCAL_FUNCTION lantern_api_fork_schedule
@@ -429,7 +429,7 @@ LOCAL_FUNCTION lantern_api_fork_schedule
 1:  ld      t0, 0(sp)                       # the next fork: its version at 16 * fork - 8, its epoch at 16 * fork
     addi    t0, t0, 1
     sd      t0, 0(sp)
-    li      t1, FORK_FULU
+    li      t1, FORK_GLOAS
     bgtu    t0, t1, 9f
     slli    t0, t0, 4
     ld      t1, ApiView_config(s4)
@@ -4197,10 +4197,11 @@ END_FUNCTION lantern_node_api_done
  * NODE_WORK_API_ENCODE of lantern_node_run (node.md): the response at NodeEvent_chunk of the
  * event, whose buffer has room bytes. s1 the node, s2 the store, s3 the work, s4 state_a, s5 data,
  * s6 the scratch, s7 the event, s8 the ApiView at the end of scratch, s9 the operation, s10 the
- * room. Locals: L the scratch's size, L+8 the fork, L+16 a Result, L+24 a blob count, L+32 the seen.
+ * room. Locals: L the scratch's size, L+8 the fork, L+16 a Result, L+24 a blob count, L+32 the seen,
+ * L+40 state_b and state_c, L+64 a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_run
-    ENTER 64
+    ENTER 144
     ld      t1, 0(t0)                       # t0: the seen, state_b and state_c
     sd      t1, (L + 32)(sp)
     ld      t1, 8(t0)
@@ -4302,7 +4303,7 @@ LOCAL_FUNCTION lantern_node_api_run
     beq     a0, t0, 71f
     ld      t0, L(sp)
     sd      t0, 0(s6)
-    LEAVE 64
+    LEAVE 144
 30: li      t2, API_OP_GET_SPEC
     beq     s9, t2, 5f
     li      t2, API_OP_GET_DEBUG_CHAIN_HEADS_V2
@@ -4604,6 +4605,7 @@ LOCAL_FUNCTION lantern_node_api_run
     addi    a2, s8, ApiView_head_root
     addi    a3, sp, (L + 16)
     addi    a4, sp, (L + 24)
+    addi    a5, sp, (L + 64)                # the bid's NODE_BID_BYTES: not kept
     FORK_CALL node_block_root
     li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 71f
@@ -4764,13 +4766,13 @@ LOCAL_FUNCTION lantern_node_api_run
 9:  ld      t0, (L + 0)(sp)
     sd      t0, 0(s6)
     li      a0, LANTERN_OK
-    LEAVE 64
+    LEAVE 144
 8:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 64
+    LEAVE 144
 71: ld      t0, (L + 0)(sp)
     sd      t0, 0(s6)
 7:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 144
 END_FUNCTION lantern_node_api_run
 
 /* ---------------------------------------------------------------- Lookup (beacon-api.md, lantern_node_api_event) */
@@ -5984,6 +5986,9 @@ LOCAL_FUNCTION lantern_node_publish_done
     addi    a0, s4, (NodeApi_cursor + 32)
     li      a2, 32
     call    lantern_copy
+    addi    a0, s4, (NodeApi_cursor + PUBLISH_HASH)
+    addi    a1, s3, NodeEvent_hash
+    COPY_BID a0, a1
     ld      a0, NodeApi_slot(s4)            # a slot of another fork than consensus_version's: 400
     ADDQ    a1, s1, Node_config
     call    lantern_node_fork
@@ -6032,6 +6037,9 @@ LOCAL_FUNCTION lantern_node_publish_done
     addi    a0, s7, NodeBlock_parent_root
     addi    a1, s4, (NodeApi_cursor + 32)
     COPY32  a0, a1
+    addi    a0, s7, NodeBlock_parent_block_hash
+    addi    a1, s4, (NodeApi_cursor + PUBLISH_HASH)
+    COPY_BID a0, a1
     ld      t0, NodeApi_slot(s4)
     sd      t0, NodeBlock_slot(s7)
     ld      t0, NodeApi_filter_slot(s4)
@@ -6049,6 +6057,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     addi    a1, s4, NodeApi_root
     ld      a2, NodeApi_slot(s4)
     li      a3, 0
+    li      a4, 0
     call    lantern_node_api_root_event
     ld      t0, Node_flags(s1)              # subscribed: the block out on beacon_block
     andi    t0, t0, NODE_FLAG_SUBSCRIBED
@@ -7176,7 +7185,7 @@ LOCAL_FUNCTION lantern_api_event_text
     j       3f
 13: li      t0, API_TOPIC_HEAD_V2
     bne     s10, t0, 1f
-    # head_v2: {"version":…,"data":{"slot":…,"block":…,"state":…,"payload_status":"full","epoch_transition":…,"current_epoch_dependent_root":…,"next_epoch_dependent_root":…,"execution_optimistic":…}}
+    # head_v2: {"version":…,"data":{"slot":…,"block":…,"state":…,"payload_status":"full" or "empty","epoch_transition":…,"current_epoch_dependent_root":…,"next_epoch_dependent_root":…,"execution_optimistic":…}}
     API_LIT api_ev_t_head_v2
     API_LIT api_ev_data
     API_LIT api_pa_version
@@ -7193,8 +7202,13 @@ LOCAL_FUNCTION lantern_api_event_text
     addi    a0, s4, ApiView_event_state
     li      a1, 32
     call    lantern_api_qhex
+    ld      t0, ApiView_event_flags(s4)
+    andi    t0, t0, API_EVENT_FULL
+    beqz    t0, 14f
     API_LIT api_ev_full
-    API_LIT api_ev_transition
+    j       15f
+14: API_LIT api_ev_empty
+15: API_LIT api_ev_transition
     ld      a0, ApiView_event_flags(s4)
     andi    a0, a0, 1
     call    lantern_api_bool
@@ -7307,6 +7321,16 @@ LOCAL_FUNCTION lantern_api_event_text
     srli    a0, a0, 1
     andi    a0, a0, 1
     call    lantern_api_bool
+    ld      t0, ApiView_event_flags(s4)
+    andi    t0, t0, API_EVENT_BID
+    beqz    t0, 61f                         # API_EVENT_BID: a gloas block's builder_index and block_hash
+    API_LIT api_ev_builder_index
+    ld      a0, ApiView_event_current(s4)
+    call    lantern_api_qdec
+    API_LIT api_ev_block_hash
+    addi    a0, s4, ApiView_event_previous
+    li      a1, 32
+    call    lantern_api_qhex
 61: API_LIT api_ev_end
     bnez    s9, 9f
     addi    t0, s5, 24
@@ -7406,12 +7430,13 @@ LOCAL_FUNCTION lantern_api_op_event_text
 END_FUNCTION lantern_api_op_event_text
 
 /*
- * (out a0, state a1, attributes a2, proposer a3, head root a4; the fork in t6) -> a0: the text of
- * the payload_attributes event (beacon-api.md, eventstream) of a preparation: event:
- * payload_attributes LF data: {"version":…,"data":{…}} LF LF, into the ByteList out, its count
- * set; LANTERN_OK or LANTERN_BUFFER_TOO_SMALL. The writer's registers; s5 out, s1 the attributes,
- * s2 the state, s3 the proposer, s4 the head root, s10 the fork. Locals: L the parent's block
- * number and hash (40), L+40 a withdrawal's index, L+48 its 44 bytes at an aligned place.
+ * (out a0, state a1, attributes a2, proposer a3, head root a4, ForkchoiceState a5; the fork in
+ * t6) -> a0: the text of the payload_attributes event (beacon-api.md, eventstream) of a
+ * preparation: event: payload_attributes LF data: {"version":…,"data":{…}} LF LF, into the
+ * ByteList out, its count set; LANTERN_OK or LANTERN_BUFFER_TOO_SMALL. The writer's registers; s5
+ * out, s1 the attributes, s2 the state, s3 the proposer, s4 the head root, s10 the fork. Locals:
+ * L the parent's block number and hash (40; gloas: L the ForkchoiceState), L+40 a withdrawal's
+ * index, L+48 its 44 bytes at an aligned place.
  */
 LOCAL_FUNCTION lantern_api_payload_event_text
     ENTER 96
@@ -7421,11 +7446,14 @@ LOCAL_FUNCTION lantern_api_payload_event_text
     mv      s3, a3
     mv      s4, a4
     mv      s10, t6
+    sd      a5, L(sp)
+    li      t0, FORK_GLOAS                  # gloas: the hashes of the ForkchoiceState
+    bgeu    s10, t0, 20f
     mv      a0, s2                          # the parent's block number and hash
     addi    a1, sp, L
     FORK_CALL node_payload_parent
     bnez    a0, 9f
-    li      s7, 1
+20: li      s7, 1
     li      s9, 0
     addi    s6, s5, 24
     ld      t0, 0(s5)
@@ -7442,16 +7470,31 @@ LOCAL_FUNCTION lantern_api_payload_event_text
     API_LIT api_pa_slot
     ld      a0, NODE_STATE_SLOT(s2)
     call    lantern_api_qdec
+    li      t0, FORK_GLOAS                  # parent_block_number: before gloas
+    bgeu    s10, t0, 21f
     API_LIT api_pa_number
     ld      a0, L(sp)
     call    lantern_api_qdec
-    API_LIT api_pa_root
+21: API_LIT api_pa_root
     mv      a0, s4
     li      a1, 32
     call    lantern_api_qhex
     API_LIT api_pa_hash
     addi    a0, sp, L + 8
+    li      t0, FORK_GLOAS
+    bltu    s10, t0, 22f
+    ld      a0, L(sp)                       # gloas: the head, safe and finalized hashes of the ForkchoiceState
     li      a1, 32
+    call    lantern_api_qhex
+    API_LIT api_pa_safe
+    ld      a0, L(sp)
+    addi    a0, a0, 32
+    li      a1, 32
+    call    lantern_api_qhex
+    API_LIT api_pa_finalized
+    ld      a0, L(sp)
+    addi    a0, a0, 64
+22: li      a1, 32
     call    lantern_api_qhex
     # the PayloadAttributes (engine-api.md)
     API_LIT api_pa_time
@@ -7470,7 +7513,7 @@ LOCAL_FUNCTION lantern_api_payload_event_text
     API_LIT api_pa_withdrawals
     sd      zero, (L + 40)(sp)
 1:  ld      t0, (L + 40)(sp)
-    ld      t1, 96(s1)
+    ld      t1, PayloadAttributes_withdrawals(s1)
     bgeu    t0, t1, 2f
     beqz    t0, 11f
     API_LIT api_p_comma
@@ -7478,7 +7521,7 @@ LOCAL_FUNCTION lantern_api_payload_event_text
     li      t1, 44
     mul     t0, t0, t1
     add     a1, s1, t0
-    addi    a1, a1, 104
+    addi    a1, a1, PAYLOAD_ATTRIBUTES_WITHDRAWAL
     addi    a0, sp, L + 48
     li      a2, 44
     call    lantern_copy
@@ -7507,9 +7550,17 @@ LOCAL_FUNCTION lantern_api_payload_event_text
 3:  li      t0, FORK_DENEB                  # from deneb, the parent beacon block root
     bltu    s10, t0, 4f
     API_LIT api_pa_parent
-    addi    a0, s1, 64
+    addi    a0, s1, PayloadAttributes_parent_beacon_block_root
     li      a1, 32
     call    lantern_api_qhex
+    li      t0, FORK_GLOAS                  # from gloas, slot_number and target_gas_limit
+    bltu    s10, t0, 4f
+    API_LIT api_pa_slot_number
+    ld      a0, PayloadAttributes_slot_number(s1)
+    call    lantern_api_qdec
+    API_LIT api_pa_gas
+    ld      a0, PayloadAttributes_target_gas_limit(s1)
+    call    lantern_api_qdec
 4:  API_LIT api_pa_end
     bnez    s9, 9f
     addi    t0, s5, 24
@@ -7898,25 +7949,39 @@ LOCAL_FUNCTION lantern_node_api_events
 9:  LEAVE 0
 END_FUNCTION lantern_node_api_events
 
-/* The block event of the NodeBlock entry a0 (node.md, The events): its slot and root, execution_optimistic from its payload status. */
+/*
+ * The block event of the NodeBlock entry a0 (node.md, The events): its slot and root,
+ * execution_optimistic from its payload status; gloas: its bid's builder_index and block_hash
+ * (beacon-APIs v5). Locals: sp+0 the entry.
+ */
 LOCAL_FUNCTION lantern_node_api_block_event
-    FRAME 0
-    ld      t0, NodeBlock_payload_status(a0)
+    FRAME 16
+    sd      a0, 0(sp)
+    ld      a0, NodeBlock_slot(a0)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    ld      t2, 0(sp)
+    li      a4, 0
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 1f
+    addi    a4, t2, NodeBlock_block_hash
+1:  ld      t0, NodeBlock_payload_status(t2)
     addi    t0, t0, -PAYLOAD_STATUS_NOT_VALIDATED
     seqz    a3, t0
     slli    a3, a3, 1
-    ld      a2, NodeBlock_slot(a0)
-    addi    a1, a0, NodeBlock_root
+    ld      a2, NodeBlock_slot(t2)
+    addi    a1, t2, NodeBlock_root
     li      a0, API_TOPIC_BLOCK
     call    lantern_node_api_root_event
-    UNFRAME 0
+    UNFRAME 16
 END_FUNCTION lantern_node_api_block_event
 
 /*
  * The event of the topic a0 (block or block_gossip) of the block root a1 and slot a2, with the
- * values a3 (node.md, The events), with an entry of the topic: its text in a ByteList at the end of
+ * values a3 (node.md, The events), and a4 0, or a block event's bid fields (block_hash, then
+ * builder_index: API_EVENT_BID), with an entry of the topic: its text in a ByteList at the end of
  * scratch, after the ApiView of its values. s3 the root, s4 the view, s7 the ByteList, s8 the
- * topic, s9 the slot, s10 the values. Locals: L the scratch's size.
+ * topic, s9 the slot, s10 the values. Locals: L the scratch's size, L+8 the bid fields.
  */
 LOCAL_FUNCTION lantern_node_api_root_event
     ENTER 16
@@ -7924,6 +7989,7 @@ LOCAL_FUNCTION lantern_node_api_root_event
     mv      s8, a0
     mv      s9, a2
     mv      s10, a3
+    sd      a4, (L + 8)(sp)
     call    lantern_node_api_subscribed
     beqz    a0, 9f
     ld      t0, 0(s5)
@@ -7943,7 +8009,14 @@ LOCAL_FUNCTION lantern_node_api_root_event
     sd      s9, ApiView_event_slot(s4)
     addi    t0, s4, ApiView_event_block
     COPY32  t0, s3
-    sd      s10, ApiView_event_flags(s4)
+    ld      t1, (L + 8)(sp)                 # gloas: the bid's block_hash and builder_index
+    beqz    t1, 1f
+    ori     s10, s10, API_EVENT_BID
+    addi    t0, s4, ApiView_event_previous
+    COPY32  t0, t1
+    ld      t2, 32(t1)
+    sd      t2, ApiView_event_current(s4)
+1:  sd      s10, ApiView_event_flags(s4)
     mv      a0, s4
     mv      a1, s7
     mv      a2, s8
@@ -8050,7 +8123,7 @@ LOCAL_FUNCTION lantern_node_api_head_events
     addi    t4, t4, 8
     li      t0, 32
     bltu    t4, t0, 0b
-    j       5f
+    j       20f
 1:  addi    a0, s1, Node_head_root
     call    lantern_node_find_block
     li      t0, -1
@@ -8076,6 +8149,9 @@ LOCAL_FUNCTION lantern_node_api_head_events
     seqz    t4, t4
     slli    t4, t4, 1
     or      s4, s4, t4
+    mv      a0, s3                          # API_EVENT_FULL, and event_status
+    call    lantern_node_api_head_full
+    or      s4, s4, a0
     li      a0, API_TOPIC_CHAIN_REORG       # chain_reorg, before the head event: the new head's chain lacks the old head
     call    lantern_node_api_subscribed
     beqz    a0, 12f
@@ -8157,8 +8233,50 @@ LOCAL_FUNCTION lantern_node_api_head_events
     li      a2, 0
     li      a4, 0
     call    lantern_node_work
+    j       9f
+20: addi    a0, s1, Node_head_root          # the same head: head_v2 again when its payload became full (gloas)
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 5b
+    mv      s3, a1
+    mv      a0, a1
+    call    lantern_node_api_head_full
+    beqz    a1, 5b
+    mv      s4, a0
+    ld      t4, NodeBlock_payload_status(s3)
+    addi    t4, t4, -PAYLOAD_STATUS_NOT_VALIDATED
+    seqz    t4, t4
+    slli    t4, t4, 1
+    or      s4, s4, t4
+    j       13b
 9:  LEAVE 0
 END_FUNCTION lantern_node_api_head_events
+
+/*
+ * The head_v2 values of the head block's entry a0 (node.md, The events): a0 API_EVENT_FULL before
+ * gloas, and in gloas when the head node's payload status is PAYLOAD_STATUS_FULL, else 0; a1 1 when
+ * in gloas the head's payload status became PAYLOAD_STATUS_FULL since the last head event, else 0.
+ * event_status takes the head's payload status.
+ */
+LOCAL_FUNCTION lantern_node_api_head_full
+    FRAME 0
+    ld      a0, NodeBlock_slot(a0)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    LDQ     t3, s1, Node_head_status
+    LDQ     t4, s1, Node_event_status
+    STQ     t3, s1, Node_event_status
+    li      a1, 0
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 1f
+    li      a0, 0
+    li      t0, PAYLOAD_STATUS_FULL
+    bne     t3, t0, 2f
+    sub     a1, t4, t0
+    snez    a1, a1
+1:  li      a0, API_EVENT_FULL
+2:  UNFRAME 0
+END_FUNCTION lantern_node_api_head_full
 
 /* NODE_EV_WORK_DONE a0 of a NODE_WORK_API_EVENT: LANTERN_VALID, its text to the entries of its topic. */
 LOCAL_FUNCTION lantern_node_api_event_done
@@ -8176,10 +8294,11 @@ END_FUNCTION lantern_node_api_event_done
  * (node a0, work a1, state_a a2, data a3, scratch a4, event a5, room a6) -> a0: a NODE_WORK_API_EVENT
  * of lantern_node_run (node.md): the event's text at NodeEvent_chunk of the event. s1 the node, s2
  * the work, s3 state_a, s4 data, s5 the scratch, s6 the event, s7 the ApiView at the end of
- * scratch, s8 the topic, s9 the room. Locals: L the scratch's size, L+8 a Result, L+16 a blob count.
+ * scratch, s8 the topic, s9 the room. Locals: L the scratch's size, L+8 a Result, L+16 a blob count,
+ * L+24 state_c, L+32 a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_event_run
-    ENTER 32
+    ENTER 112
     sd      a7, (L + 24)(sp)                # state_c: the light client store
     mv      s1, a0
     mv      s2, a1
@@ -8252,6 +8371,7 @@ LOCAL_FUNCTION lantern_node_api_event_run
     addi    a2, s7, ApiView_event_block
     addi    a3, sp, L + 8
     addi    a4, sp, L + 16
+    addi    a5, sp, (L + 32)                # the bid's NODE_BID_BYTES: not kept
     FORK_CALL node_block_root
     li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 71f
@@ -8315,6 +8435,7 @@ LOCAL_FUNCTION lantern_node_api_event_run
     addi    a2, s7, ApiView_event_old_block
     addi    a3, sp, L + 8
     addi    a4, sp, L + 16
+    addi    a5, sp, (L + 32)                # the bid's NODE_BID_BYTES: not kept
     FORK_CALL node_block_root
     li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 71f
@@ -8412,15 +8533,15 @@ LOCAL_FUNCTION lantern_node_api_event_run
 9:  ld      t0, L(sp)
     sd      t0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 32
+    LEAVE 112
 8:  ld      t0, L(sp)
     sd      t0, 0(s5)
     li      a0, LANTERN_INVALID_EVENT
-    LEAVE 32
+    LEAVE 112
 71: ld      t0, L(sp)
     sd      t0, 0(s5)
 7:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 112
 END_FUNCTION lantern_node_api_event_run
 
 /* NODE_EV_API_CLOSED of the connection a0: its stream ends, or with a chunk or work queued takes API_STREAM_GONE. Locals: F the entry. */
@@ -8528,6 +8649,14 @@ LOCAL_FUNCTION lantern_node_api_stream
     LEAVE 32
 4:  ld      s3, ApiView_look_data(s8)       # getBlockV2: the block's bytes
     beqz    s3, 80f
+    ld      t0, ApiRoute_op(s7)             # getBlindedBlock of a gloas block: 404, as it has no blinded form
+    li      t1, API_OP_GET_BLINDED_BLOCK
+    bne     t0, t1, 6f
+    ld      a0, ApiView_head_slot(s8)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bgeu    a0, t0, 80f
     j       6f
 5:  call    lantern_node_new_id                     # getStateV2: the state's SSZ bytes, as a new id the stream owns
     mv      s3, a0
@@ -12125,10 +12254,10 @@ END_FUNCTION lantern_node_submit_copy
  * s8 its end, s9 the next record, s10 the text's end, then the records left. Locals: L seen, L+8
  * the kind, L+16 the topic, L+24 the fork, L+32 the operations, L+40 1 for a list, L+48 where the
  * text goes on, L+56 an item's start, L+64 a NodeGossip, L+144 a JsonFault, L+272 a root, L+304
- * an index.
+ * an index, then a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_submit_run
-    ENTER 320
+    ENTER 384
     mv      s1, a0
     mv      s2, a1
     sd      a2, (L + 0)(sp)
@@ -12140,7 +12269,7 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     add     s8, a7, t0
     ld      t0, NodeAction_arg(s3)          # the operation's kind and topic; the fork
     srli    t1, t0, 16
-    li      t2, FORK_FULU
+    li      t2, FORK_GLOAS
     bgtu    t1, t2, 98f
     sd      t1, (L + 24)(sp)
     andi    a0, t0, 255
@@ -12636,7 +12765,7 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     sd      t0, 0(s9)
     j       35b
 39: li      a0, LANTERN_OK
-    LEAVE 320
+    LEAVE 384
 50: addi    s9, s7, NodeEvent_chunk + 24    # each subscription valid, else the result LANTERN_INVALID_ENCODING
     ld      s10, (L + 32)(sp)
     ld      t2, NodeAction_arg(s3)          # registrations: 180 bytes each, IGNORE until found eligible
@@ -12716,11 +12845,11 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     li      t0, NODE_EV_WORK_DONE_SIZE
     sd      t0, 0(s7)
     li      a0, LANTERN_OK
-    LEAVE 320
+    LEAVE 384
 97: li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 320
+    LEAVE 384
 98: li      a0, LANTERN_INVALID_EVENT
-99: LEAVE 320
+99: LEAVE 384
 END_FUNCTION lantern_node_api_submit_run
 
 /* a0 = a0 past the JSON white space (space, tab, LF, CR) before s10. Uses t0, t1. */

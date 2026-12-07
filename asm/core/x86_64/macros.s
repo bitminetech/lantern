@@ -113,6 +113,17 @@
     movdqu  %xmm1, 16(\dst)
 .endm
 
+/* The NODE_BID_BYTES (72) of a block's bid fields from src to dst. Uses xmm0, xmm1. */
+.macro COPY_BID dst, src
+    COPY32  \dst, \src
+    movdqu  32(\src), %xmm0
+    movdqu  48(\src), %xmm1
+    movdqu  %xmm0, 32(\dst)
+    movdqu  %xmm1, 48(\dst)
+    movq    64(\src), %xmm0
+    movq    %xmm0, 64(\dst)
+.endm
+
 /* Branch to label when the 32 bytes at a and at b differ. Uses xmm0-xmm2, r11. */
 .macro NE32 a, b, label
     movdqu  (\a), %xmm0
@@ -210,7 +221,7 @@
     lea     \label(%rip), \reg
 .endm
 
-/* Call lantern_<fork>_<name> for the fork in r10 (FORK_PHASE0 to FORK_FULU). */
+/* Call lantern_<fork>_<name> for the fork in r10 (FORK_PHASE0 to FORK_GLOAS). */
 .macro FORK_CALL name
     cmp     $FORK_ALTAIR, %r10
     jae     81f
@@ -236,11 +247,15 @@
     jae     86f
     CALL_GLOBAL lantern_electra_\name
     jmp     89f
-86: CALL_GLOBAL lantern_fulu_\name
+86: cmp     $FORK_GLOAS, %r10
+    jae     87f
+    CALL_GLOBAL lantern_fulu_\name
+    jmp     89f
+87: CALL_GLOBAL lantern_gloas_\name
 89:
 .endm
 
-/* Call lantern_<fork>_<name> for the fork in r10, bellatrix to fulu. */
+/* Call lantern_<fork>_<name> for the fork in r10, bellatrix to gloas. */
 .macro FORK_CALL_BELLATRIX name
     cmp     $FORK_CAPELLA, %r10
     jae     91f
@@ -258,6 +273,10 @@
     jae     94f
     CALL_GLOBAL lantern_electra_\name
     jmp     96f
-94: CALL_GLOBAL lantern_fulu_\name
+94: cmp     $FORK_GLOAS, %r10
+    jae     95f
+    CALL_GLOBAL lantern_fulu_\name
+    jmp     96f
+95: CALL_GLOBAL lantern_gloas_\name
 96:
 .endm

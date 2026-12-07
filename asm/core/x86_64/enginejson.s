@@ -131,22 +131,23 @@ END_FUNCTION lantern_jdecimal
 
 .if FORK >= FORK_ELECTRA
 
+.set REQUESTS_LOCALS, 16 * REQUEST_KINDS
+
 /*
  * (list, out): rbx the list's bytes, rbp their count, r12 out, r13 the item, r14 the items, r15 the
- * lowest type the item may have. Locals: L, L+16, L+32 the data of each type, its address and its
- * bytes.
+ * lowest type the item may have. Locals: L + 16 k the data of type k, its address and its bytes,
+ * for each of the REQUEST_KINDS types.
  */
 SPEC_FUNCTION get_execution_requests
-    ENTER 48
+    ENTER REQUESTS_LOCALS
     mov     8(%rdi), %rax
     mov     16(%rdi), %rbp
     lea     (%rdi,%rax), %rbx
     mov     %rsi, %r12
-    pxor    %xmm0, %xmm0
-    movdqu  %xmm0, L(%rsp)
-    movdqu  %xmm0, (L + 16)(%rsp)
-    movdqu  %xmm0, (L + 32)(%rsp)
-    test    %rbp, %rbp                      # the SSZ list: no item, or the first offset, 4 an item, at most 3
+    lea     L(%rsp), %rdi
+    mov     $REQUESTS_LOCALS, %esi
+    call    lantern_zero
+    test    %rbp, %rbp                      # the SSZ list: no item, or the first offset, 4 an item, at most a type each
     jz      5f
     cmp     $4, %rbp
     jb      9f
@@ -155,7 +156,7 @@ SPEC_FUNCTION get_execution_requests
     jnz     9f
     test    %eax, %eax
     jz      9f
-    cmp     $12, %eax
+    cmp     $(4 * REQUEST_KINDS), %eax
     ja      9f
     cmp     %rbp, %rax
     ja      9f
@@ -179,12 +180,12 @@ SPEC_FUNCTION get_execution_requests
     movzbl  (%rbx,%rax), %edx
     cmp     %r15, %rdx
     jb      9f
-    cmp     $3, %rdx
+    cmp     $REQUEST_KINDS, %rdx
     jae     9f
     lea     1(%rdx), %r15
     dec     %rcx
     lea     1(%rbx,%rax), %rsi
-    mov     $DEPOSIT_REQUEST_SSZ, %r8d      # the data: whole requests of the type, at most its limit
+    mov     $DEPOSIT_REQUEST_SSZ, %r8d      # the data: whole requests of the type, at most its limit (gloas: none)
     mov     $(DEPOSIT_REQUEST_SSZ * MAX_DEPOSIT_REQUESTS_PER_PAYLOAD), %r9d
     cmp     $1, %edx
     jb      6f
@@ -193,8 +194,18 @@ SPEC_FUNCTION get_execution_requests
     je      6f
     mov     $CONSOLIDATION_REQUEST_SSZ, %r8d
     mov     $(CONSOLIDATION_REQUEST_SSZ * MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD), %r9d
-6:  cmp     %r9, %rcx
+.if FORK >= FORK_GLOAS
+    cmp     $3, %edx                        # gloas: a builder deposit or exit request
+    jb      6f
+    mov     $BUILDER_DEPOSIT_REQUEST_SSZ, %r8d
+    je      6f
+    mov     $BUILDER_EXIT_REQUEST_SSZ, %r8d
+.endif
+6:
+.if FORK < FORK_GLOAS
+    cmp     %r9, %rcx
     ja      9f
+.endif
     mov     %rdx, %r10
     mov     %rcx, %rax
     xor     %edx, %edx
@@ -207,10 +218,14 @@ SPEC_FUNCTION get_execution_requests
     inc     %r13
     cmp     %r14, %r13
     jb      1b
-5:  mov     (L + 8)(%rsp), %rax             # ExecutionRequests: three offsets, then the data of each type
-    add     (L + 24)(%rsp), %rax
-    add     (L + 40)(%rsp), %rax
-    add     $12, %rax
+5:  mov     $(4 * REQUEST_KINDS), %eax      # ExecutionRequests: an offset each type, then the data of each type
+    xor     %ecx, %ecx
+51: mov     %rcx, %rdx
+    shl     $4, %rdx
+    add     (L + 8)(%rsp,%rdx), %rax
+    inc     %rcx
+    cmp     $REQUEST_KINDS, %rcx
+    jb      51b
     mov     (%r12), %rcx
     sub     $24, %rcx
     jb      8f
@@ -219,13 +234,16 @@ SPEC_FUNCTION get_execution_requests
     movq    $24, 8(%r12)
     mov     %rax, 16(%r12)
     lea     24(%r12), %rdi
-    mov     $12, %eax
-    mov     %eax, (%rdi)
-    add     (L + 8)(%rsp), %eax
-    mov     %eax, 4(%rdi)
-    add     (L + 24)(%rsp), %eax
-    mov     %eax, 8(%rdi)
-    add     $12, %rdi
+    mov     $(4 * REQUEST_KINDS), %eax
+    xor     %ecx, %ecx
+52: mov     %eax, (%rdi,%rcx,4)
+    mov     %rcx, %rdx
+    shl     $4, %rdx
+    add     (L + 8)(%rsp,%rdx), %eax
+    inc     %rcx
+    cmp     $REQUEST_KINDS, %rcx
+    jb      52b
+    add     $(4 * REQUEST_KINDS), %rdi
     xor     %r13d, %r13d
 7:  mov     %r13, %rax
     shl     $4, %rax
@@ -233,14 +251,14 @@ SPEC_FUNCTION get_execution_requests
     mov     (L + 8)(%rsp,%rax), %rcx
     rep movsb
     inc     %r13
-    cmp     $3, %r13
+    cmp     $REQUEST_KINDS, %r13
     jb      7b
     xor     %eax, %eax
-    LEAVE 48
+    LEAVE REQUESTS_LOCALS
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 48
+    LEAVE REQUESTS_LOCALS
 9:  mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 48
+    LEAVE REQUESTS_LOCALS
 SPEC_END get_execution_requests
 .endif
 
@@ -472,7 +490,227 @@ SPEC_FUNCTION engine_new_payload
 SPEC_END engine_new_payload
 .endif
 
-/* (state, attributes, id, out): rbx state, rbp id, r12 out, r13 attributes, r14 a withdrawal, r15 those left. */
+.if FORK >= FORK_GLOAS
+/*
+ * (envelope, bid, out): the bound of engine-api.md for the engine_newPayloadV5 of the
+ * ExecutionPayloadEnvelope value envelope, with the commitments of the ExecutionPayloadBid value
+ * bid. rax the bound; rcx, r8-r11 work.
+ */
+SPEC_LEAF engine_new_payload_size
+    PART    %r10, %r9, %rdi, ExecutionPayloadEnvelope_payload
+    mov     $4096, %eax
+    PART    %r11, %rcx, %r10, ExecutionPayload_extra_data   # twice the bytes of extra_data and of the block access list
+    lea     (%rax,%rcx,2), %rax
+    PART    %r11, %rcx, %r10, ExecutionPayload_block_access_list
+    lea     (%rax,%rcx,2), %rax
+    PART    %r11, %rcx, %r10, ExecutionPayload_transactions  # 8 + twice the bytes of each transaction
+1:  test    %rcx, %rcx
+    jz      2f
+    mov     16(%r11), %r8
+    lea     8(%rax,%r8,2), %rax
+    add     (%r11), %r11
+    dec     %rcx
+    jmp     1b
+2:  imul    $160, (ExecutionPayload_withdrawals + 8)(%r10), %rcx    # 160 for each withdrawal
+    add     %rcx, %rax
+    imul    $72, (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rsi), %rcx    # 72 for each commitment
+    add     %rcx, %rax
+    PART    %r10, %r9, %rdi, ExecutionPayloadEnvelope_execution_requests    # 8 + twice the bytes of each list
+    imul    $(2 * DEPOSIT_REQUEST_SSZ), (ExecutionRequests_deposits + 8)(%r10), %rcx
+    add     %rcx, %rax
+    imul    $(2 * WITHDRAWAL_REQUEST_SSZ), (ExecutionRequests_withdrawals + 8)(%r10), %rcx
+    add     %rcx, %rax
+    imul    $(2 * CONSOLIDATION_REQUEST_SSZ), (ExecutionRequests_consolidations + 8)(%r10), %rcx
+    add     %rcx, %rax
+    imul    $(2 * BUILDER_DEPOSIT_REQUEST_SSZ), (ExecutionRequests_builder_deposits + 8)(%r10), %rcx
+    add     %rcx, %rax
+    imul    $(2 * BUILDER_EXIT_REQUEST_SSZ), (ExecutionRequests_builder_exits + 8)(%r10), %rcx
+    add     %rcx, %rax
+    add     $(5 * (8 + 2)), %rax
+    mov     %rax, (%rdx)
+    RETURN_OK
+SPEC_END engine_new_payload_size
+
+/*
+ * (envelope, bid, id, scratch, out): engine_newPayloadV5 of the ExecutionPayloadEnvelope value
+ * envelope, the versioned hashes of the bid's blob_kzg_commitments. rbx envelope, rbp id, r12
+ * scratch, r13 out, r14 bid, r15 payload, S7 entries, S8 their count, S9 the write position.
+ * Locals: L the bound, L+16 a versioned hash.
+ */
+SPEC_FUNCTION engine_new_payload
+    ENTER 48
+    mov     %rdi, %rbx
+    mov     %rsi, %r14
+    mov     (%rdx), %rbp
+    mov     %rcx, %r12
+    mov     %r8, %r13
+    mov     %rbx, %rdi                      # room for the bound
+    mov     %r14, %rsi
+    lea     L(%rsp), %rdx
+    call    lantern_engine_new_payload_size
+    mov     (%r13), %rax
+    sub     $24, %rax
+    jb      8f
+    cmp     L(%rsp), %rax
+    jb      8f
+    PART    %r15, %rax, %rbx, ExecutionPayloadEnvelope_payload
+    lea     24(%r13), %rdi
+    # {"jsonrpc":"2.0","id":id,"method":"engine_newPayloadV5","params":[
+    JTEXT   j_open
+    mov     %rbp, %rax
+    call    lantern_jdecimal
+    JTEXT   j_method_np
+    JCHAR   53
+    JTEXT   j_params
+    # the payload: ExecutionPayloadV4
+    JTEXT   j_parent_hash
+    JDATA   %r15, ExecutionPayload_parent_hash, 32
+    JTEXT   j_fee_recipient
+    JDATA   %r15, ExecutionPayload_fee_recipient, 20
+    JTEXT   j_state_root
+    JDATA   %r15, ExecutionPayload_state_root, 32
+    JTEXT   j_receipts_root
+    JDATA   %r15, ExecutionPayload_receipts_root, 32
+    JTEXT   j_logs_bloom
+    JDATA   %r15, ExecutionPayload_logs_bloom, BYTES_PER_LOGS_BLOOM
+    JTEXT   j_prev_randao
+    JDATA   %r15, ExecutionPayload_prev_randao, 32
+    JTEXT   j_block_number
+    JQ64    %r15, ExecutionPayload_block_number
+    JTEXT   j_gas_limit
+    JQ64    %r15, ExecutionPayload_gas_limit
+    JTEXT   j_gas_used
+    JQ64    %r15, ExecutionPayload_gas_used
+    JTEXT   j_timestamp
+    JQ64    %r15, ExecutionPayload_timestamp
+    JTEXT   j_extra_data
+    PART    %rsi, %rcx, %r15, ExecutionPayload_extra_data
+    call    lantern_jdata
+    JTEXT   j_base_fee
+    lea     ExecutionPayload_base_fee_per_gas(%r15), %rsi
+    mov     $32, %ecx
+    call    lantern_jquantity
+    JTEXT   j_block_hash
+    JDATA   %r15, ExecutionPayload_block_hash, 32
+    # each transaction: a nested ByteList value
+    JTEXT   j_transactions
+    PART    %rax, %rcx, %r15, ExecutionPayload_transactions
+    mov     %rax, S7(%rsp)
+    mov     %rcx, S8(%rsp)
+    test    %rcx, %rcx
+    jz      2f
+1:  mov     S7(%rsp), %rax
+    mov     8(%rax), %rsi
+    add     %rax, %rsi
+    mov     16(%rax), %rcx
+    add     (%rax), %rax
+    mov     %rax, S7(%rsp)
+    call    lantern_jdata
+    decq    S8(%rsp)
+    jz      2f
+    JCHAR   44
+    jmp     1b
+2:  JTEXT   j_withdrawals
+    PART    %rax, %rcx, %r15, ExecutionPayload_withdrawals
+    mov     %rax, S7(%rsp)
+    mov     %rcx, S8(%rsp)
+    test    %rcx, %rcx
+    jz      4f
+3:  JTEXT   j_w_index
+    mov     S7(%rsp), %rax
+    JQ64    %rax, Withdrawal_index
+    JTEXT   j_w_validator
+    mov     S7(%rsp), %rax
+    JQ64    %rax, Withdrawal_validator_index
+    JTEXT   j_w_address
+    mov     S7(%rsp), %rax
+    JDATA   %rax, Withdrawal_address, 20
+    JTEXT   j_w_amount
+    mov     S7(%rsp), %rax
+    JQ64    %rax, Withdrawal_amount
+    JCHAR   125
+    addq    $Withdrawal__mem, S7(%rsp)
+    decq    S8(%rsp)
+    jz      4f
+    JCHAR   44
+    jmp     3b
+4:  JTEXT   j_blob_gas_used
+    JQ64    %r15, ExecutionPayload_blob_gas_used
+    JTEXT   j_excess_blob_gas
+    JQ64    %r15, ExecutionPayload_excess_blob_gas
+    JTEXT   j_block_access_list
+    PART    %rsi, %rcx, %r15, ExecutionPayload_block_access_list
+    call    lantern_jdata
+    JTEXT   j_slot_number
+    JQ64    %r15, ExecutionPayload_slot_number
+    JCHAR   125
+    JCHAR   44                              # the versioned hashes of the bid's commitments
+    JCHAR   91
+    PART    %rax, %rcx, %r14, ExecutionPayloadBid_blob_kzg_commitments
+    mov     %rax, S7(%rsp)
+    mov     %rcx, S8(%rsp)
+    test    %rcx, %rcx
+    jz      6f
+5:  mov     %rdi, S9(%rsp)
+    mov     S7(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rsi
+    call    lantern_kzg_commitment_to_versioned_hash
+    mov     S9(%rsp), %rdi
+    JDATA   %rsp, (L + 16), 32
+    addq    $48, S7(%rsp)
+    decq    S8(%rsp)
+    jz      6f
+    JCHAR   44
+    jmp     5b
+6:  JCHAR   93
+    JCHAR   44
+    JDATA   %rbx, ExecutionPayloadEnvelope_parent_beacon_block_root, 32
+    JCHAR   44                              # the request lists, through scratch
+    JCHAR   91
+    mov     %rdi, S9(%rsp)
+    PART    %rdi, %rax, %rbx, ExecutionPayloadEnvelope_execution_requests
+    mov     %r12, %rsi
+    movq    $24, 8(%r12)
+    movq    $0, 16(%r12)
+    call    lantern_get_execution_requests_list
+    test    %rax, %rax
+    jnz     8f
+    mov     S9(%rsp), %rdi
+    lea     24(%r12), %rax
+    mov     %rax, S7(%rsp)
+    add     16(%r12), %rax
+    mov     %rax, S8(%rsp)                  # the end
+7:  mov     S7(%rsp), %rax
+    cmp     S8(%rsp), %rax
+    jae     9f
+    lea     8(%rax), %rsi
+    mov     (%rax), %rcx
+    lea     (%rsi,%rcx), %rax
+    mov     %rax, S7(%rsp)
+    call    lantern_jdata
+    mov     S7(%rsp), %rax
+    cmp     S8(%rsp), %rax
+    jae     9f
+    JCHAR   44
+    jmp     7b
+9:  JCHAR   93
+    JTEXT   j_close
+    lea     24(%r13), %rax
+    sub     %rax, %rdi
+    movq    $24, 8(%r13)
+    mov     %rdi, 16(%r13)
+    xor     %eax, %eax
+    LEAVE 48
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 48
+SPEC_END engine_new_payload
+.endif
+
+/*
+ * (state, attributes, id, out): rbx state, rbp id, r12 out, r13 attributes, r14 a withdrawal, r15
+ * those left. Gloas: state holds the 16 bytes of the custody columns after the three hashes, sent as
+ * custodyColumns when attributes is 0, else null (prepare_execution_payload's custody_columns=None).
+ */
 SPEC_FUNCTION engine_forkchoice_updated
     ENTER 0
     mov     %rdi, %rbx
@@ -498,8 +736,10 @@ SPEC_FUNCTION engine_forkchoice_updated
     JCHAR   49
 .elseif FORK == FORK_CAPELLA
     JCHAR   50
-.else
+.elseif FORK <= FORK_FULU
     JCHAR   51
+.else
+    JCHAR   52
 .endif
     JTEXT   j_params
     JTEXT   j_head
@@ -510,7 +750,14 @@ SPEC_FUNCTION engine_forkchoice_updated
     JDATA   %rbx, 64, 32
     test    %r13, %r13
     jnz     2f
+.if FORK >= FORK_GLOAS
+    # custodyColumns: 16 bytes
+    JTEXT   j_fcu_null
+    JDATA   %rbx, 96, 16
+    JTEXT   j_close
+.else
     JTEXT   j_fcu_close
+.endif
     jmp     7f
     # the PayloadAttributes
 2:  JTEXT   j_attr_open
@@ -546,7 +793,16 @@ SPEC_FUNCTION engine_forkchoice_updated
     JTEXT   j_attr_parent_root
     JDATA   %r13, PayloadAttributes_parent_beacon_block_root, 32
 .endif
+.if FORK >= FORK_GLOAS
+    JTEXT   j_slot_number
+    JQ64    %r13, PayloadAttributes_slot_number
+    JTEXT   j_target_gas_limit
+    JQ64    %r13, PayloadAttributes_target_gas_limit
+    # custodyColumns null
+    JTEXT   j_fcu_close
+.else
     JTEXT   j_attr_close
+.endif
 7:  lea     24(%r12), %rax
     sub     %rax, %rdi
     movq    $24, 8(%r12)
@@ -578,8 +834,10 @@ SPEC_FUNCTION engine_get_payload
     JCHAR   51
 .elseif FORK == FORK_ELECTRA
     JCHAR   52
-.else
+.elseif FORK == FORK_FULU
     JCHAR   53
+.else
+    JCHAR   54
 .endif
     JTEXT   j_params
     JDATA   %rbx, 0, 8
@@ -601,8 +859,9 @@ SPEC_END engine_get_payload
 .endif
 
 /*
- * (state, fee_recipient, config, scratch, out): rbx state, rbp fee_recipient, r12 config, r13
- * scratch, r14 out, r15 the ExpectedWithdrawals. Locals: L the current epoch, L+8 the scratch size.
+ * (state, preferences, config, scratch, out, requests): rbx state, rbp preferences, r12 config, r13
+ * scratch, r14 out, r15 the ExpectedWithdrawals. Locals: L the current epoch, then a result; L+8
+ * requests (gloas), then the scratch size.
  */
 SPEC_FUNCTION get_payload_attributes
     ENTER 16
@@ -611,6 +870,7 @@ SPEC_FUNCTION get_payload_attributes
     mov     %rdx, %r12
     mov     %rcx, %r13
     mov     %r8, %r14
+    mov     %r9, (L + 8)(%rsp)
     lea     BeaconState_genesis_time(%rbx), %rdi
     lea     BeaconState_slot(%rbx), %rsi
     mov     %r12, %rdx
@@ -639,6 +899,14 @@ SPEC_FUNCTION get_payload_attributes
     movdqu  %xmm0, PayloadAttributes_parent_beacon_block_root(%r14)
     movdqu  %xmm0, (PayloadAttributes_parent_beacon_block_root + 16)(%r14)
     movq    $0, PayloadAttributes_withdrawals(%r14)
+    movq    $0, PayloadAttributes_slot_number(%r14)     /* slot_number and target_gas_limit: gloas */
+    movq    $0, PayloadAttributes_target_gas_limit(%r14)
+.if FORK >= FORK_GLOAS
+    mov     BeaconState_slot(%rbx), %rax    # slot_number = state.slot; the preferences' target_gas_limit
+    mov     %rax, PayloadAttributes_slot_number(%r14)
+    mov     24(%rbp), %rax
+    mov     %rax, PayloadAttributes_target_gas_limit(%r14)
+.endif
 .if FORK >= FORK_DENEB
     # parent_beacon_block_root = hash_tree_root(state.latest_block_header)
     ADDRESS %rdi, lantern_type_BeaconBlockHeader
@@ -649,12 +917,29 @@ SPEC_FUNCTION get_payload_attributes
     test    %rax, %rax
     jnz     9f
 .endif
+.if FORK >= FORK_GLOAS
+    mov     (L + 8)(%rsp), %rsi
+    test    %rsi, %rsi
+    jnz     3f
+    PART    %rsi, %rcx, %rbx, BeaconState_payload_expected_withdrawals   # on an empty parent: state.payload_expected_withdrawals
+    jmp     4f
+3:  mov     %rbx, %rdi                      # on a full parent: apply_parent_execution_payload(state, requests)
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    lea     L(%rsp), %r8
+    call    lantern_apply_parent_execution_payload
+    test    %rax, %rax
+    jnz     9f
+    mov     L(%rsp), %rax
+    test    %rax, %rax
+    jnz     9f
+.endif
 .if FORK >= FORK_CAPELLA
     mov     (%r13), %rax                    # get_expected_withdrawals, its value at the end of scratch
     mov     %rax, (L + 8)(%rsp)
-    cmp     $(EXPECTED_SCRATCH + SWEEP_BYTES), %rax
+    cmp     $(EXPECTED_SCRATCH + EXPECTED_BYTES), %rax
     jb      8f
-    sub     $SWEEP_BYTES, %rax
+    sub     $EXPECTED_BYTES, %rax
     lea     (%r13,%rax), %r15
     mov     %rax, (%r13)
     mov     %rbx, %rdi
@@ -666,8 +951,8 @@ SPEC_FUNCTION get_payload_attributes
     test    %rax, %rax
     jnz     9f
     mov     (16 + LIST_COUNT)(%r15), %rcx
-    mov     %rcx, PayloadAttributes_withdrawals(%r14)
     lea     (16 + LIST_FIXED)(%r15), %rsi
+4:  mov     %rcx, PayloadAttributes_withdrawals(%r14)
     lea     PAYLOAD_ATTRIBUTES_WITHDRAWAL(%r14), %rdi
 1:  test    %rcx, %rcx                      # each withdrawal: its 44 SSZ bytes
     jz      2f

@@ -128,11 +128,24 @@ def payload_json(spec, fork, p):
     if f >= FORKS.index("deneb"):
         o["blobGasUsed"] = q(p.blob_gas_used)
         o["excessBlobGas"] = q(p.excess_blob_gas)
+    if f >= FORKS.index("gloas"):
+        o["blockAccessList"] = d(p.block_access_list)
+        o["slotNumber"] = q(p.slot_number)
     return o
 
 
 def rpc(id_, method, params):
     return json.dumps({"jsonrpc": "2.0", "id": id_, "method": method, "params": params}, separators=(",", ":")).encode()
+
+
+def new_payload_json_gloas(spec, fork, envelope, bid, id_):
+    """engine_newPayloadV5 of the ExecutionPayloadEnvelope envelope with the bid's commitments (gloas
+    fork-choice.md, verify_execution_payload_envelope's NewPayloadRequest)."""
+    params = [payload_json(spec, fork, envelope.payload),
+              [d(spec.kzg_commitment_to_versioned_hash(c)) for c in bid.blob_kzg_commitments],
+              d(envelope.parent_beacon_block_root),
+              [d(r) for r in spec.get_execution_requests_list(envelope.execution_requests)]]
+    return rpc(id_, "engine_newPayloadV5", params)
 
 
 def new_payload_json(spec, fork, block, id_):
@@ -158,20 +171,25 @@ def request_cases(fork, preset):
     if f < FORKS.index("bellatrix"):
         return
     rng = random.Random(f"{fork}-{preset}")
-    fcu = 1 if f == FORKS.index("bellatrix") else 2 if f == FORKS.index("capella") else 3
+    gloas = f >= FORKS.index("gloas")
+    fcu = 1 if f == FORKS.index("bellatrix") else 2 if f == FORKS.index("capella") else 4 if gloas else 3
     for k, id_ in enumerate((0, 1, 255, U64)):
         hashes = [bytes(rng.getrandbits(8) for _ in range(32)) for _ in range(3)]
         if k == 0:
             hashes[1] = hashes[2] = bytes(32)
         state = {"headBlockHash": d(hashes[0]), "safeBlockHash": d(hashes[1]), "finalizedBlockHash": d(hashes[2])}
-        yield "forkchoice_updated", f"fcu_{k}", {"input": {"state": b"".join(hashes), "attributes": b"", "id": id_},
-                                                  "output": rpc(id_, f"engine_forkchoiceUpdatedV{fcu}", [state, None])}
+        custody = (bytes(16) if k == 0 else bytes(rng.getrandbits(8) for _ in range(16))) if gloas else b""
+        params = [state, None, d(custody)] if gloas else [state, None]  # gloas: custodyColumns, the node's columns
+        yield "forkchoice_updated", f"fcu_{k}", {"input": {"state": b"".join(hashes) + custody, "attributes": b"", "id": id_},
+                                                  "output": rpc(id_, f"engine_forkchoiceUpdatedV{fcu}", params)}
     for k, (raw, attrs) in enumerate(payload_attributes(spec, fork, rng)):
         hashes = [bytes(rng.getrandbits(8) for _ in range(32)) for _ in range(3)]
         state = {"headBlockHash": d(hashes[0]), "safeBlockHash": d(hashes[1]), "finalizedBlockHash": d(hashes[2])}
         id_ = rng.choice([0, 1, 12345, U64])
-        yield "forkchoice_updated", f"attributes_{k}", {"input": {"state": b"".join(hashes), "attributes": raw, "id": id_},
-                                                         "output": rpc(id_, f"engine_forkchoiceUpdatedV{fcu}", [state, attrs])}
+        custody = bytes(rng.getrandbits(8) for _ in range(16)) if gloas else b""
+        params = [state, attrs, None] if gloas else [state, attrs]  # gloas: custodyColumns null with attributes
+        yield "forkchoice_updated", f"attributes_{k}", {"input": {"state": b"".join(hashes) + custody, "attributes": raw, "id": id_},
+                                                         "output": rpc(id_, f"engine_forkchoiceUpdatedV{fcu}", params)}
     gp = f - FORKS.index("bellatrix") + 1
     for k, id_ in enumerate((0, 1, 255, U64)):
         pid = bytes(rng.getrandbits(8) for _ in range(8)) if k else bytes(8)
@@ -183,6 +201,17 @@ def request_cases(fork, preset):
              rv.RandomizationMode.mode_nil_count, rv.RandomizationMode.mode_one_count, rv.RandomizationMode.mode_max_count]
     for m, mode in enumerate(modes):
         for k in range(3 if m == 0 else 1):
+            if gloas:
+                envelope = rv.get_random_ssz_object(rng, spec.ExecutionPayloadEnvelope, 3000, 3, mode, k == 2)
+                bid = rv.get_random_ssz_object(rng, spec.ExecutionPayloadBid, 3000, 3, mode, k == 2)
+                id_ = rng.choice([0, 1, 12345, U64])
+                yield "new_payload", f"{mode.name}_{k}", {"input": {"envelope": envelope.encode_bytes(), "bid": bid.encode_bytes(), "id": id_},
+                                                          "output": new_payload_json_gloas(spec, fork, envelope, bid, id_)}
+                reqs = spec.get_execution_requests_list(envelope.execution_requests)
+                out = b"".join(len(r).to_bytes(8, "little") + bytes(r) for r in reqs)
+                yield "get_execution_requests_list", f"{mode.name}_{k}", {
+                    "input": {"execution_requests": envelope.execution_requests.encode_bytes()}, "output": out}
+                continue
             block = rv.get_random_ssz_object(rng, spec.BeaconBlock, 3000, 3, mode, k == 2)
             id_ = rng.choice([0, 1, 12345, U64])
             yield "new_payload", f"{mode.name}_{k}", {"input": {"block": block.encode_bytes(), "id": id_},
@@ -213,16 +242,20 @@ def payload_attributes(spec, fork, rng):
             fields["withdrawals"] = withdrawals
         if f >= FORKS.index("deneb"):
             fields["parent_beacon_block_root"] = bytes(rng.getrandbits(8) for _ in range(32))
+        if f >= FORKS.index("gloas"):
+            fields["slot_number"] = rng.choice([0, 1, rng.getrandbits(64), U64])
+            fields["target_gas_limit"] = rng.choice([0, 60000000, rng.getrandbits(64), U64])
         a = pa.PayloadAttributes(**fields)
-        raw = (int(a.timestamp).to_bytes(8, "little") + bytes(a.prev_randao) + bytes(a.suggested_fee_recipient) + bytes(4)
-               + (bytes(a.parent_beacon_block_root) if f >= FORKS.index("deneb") else bytes(32))
-               + len(withdrawals).to_bytes(8, "little") + b"".join(w.encode_bytes() for w in withdrawals))
+        raw = attribute_raw(spec, fork, a)
         o = {"timestamp": q(a.timestamp), "prevRandao": d(a.prev_randao), "suggestedFeeRecipient": d(a.suggested_fee_recipient)}
         if f >= FORKS.index("capella"):
             o["withdrawals"] = [{"index": q(w.index), "validatorIndex": q(w.validator_index), "address": d(w.address),
                                  "amount": q(w.amount)} for w in a.withdrawals]
         if f >= FORKS.index("deneb"):
             o["parentBeaconBlockRoot"] = d(a.parent_beacon_block_root)
+        if f >= FORKS.index("gloas"):
+            o["slotNumber"] = q(a.slot_number)
+            o["targetGasLimit"] = q(a.target_gas_limit)
         yield raw, o
 
 
@@ -242,8 +275,10 @@ def attribute_raw(spec, fork, a):
     """The PayloadAttributes bytes of engine-api.md for the spec's PayloadAttributes a."""
     f = FORKS.index(fork)
     withdrawals = list(a.withdrawals) if f >= FORKS.index("capella") else []
+    gloas = f >= FORKS.index("gloas")
     return (int(a.timestamp).to_bytes(8, "little") + bytes(a.prev_randao) + bytes(a.suggested_fee_recipient) + bytes(4)
             + (bytes(a.parent_beacon_block_root) if f >= FORKS.index("deneb") else bytes(32))
+            + (int(a.slot_number).to_bytes(8, "little") + int(a.target_gas_limit).to_bytes(8, "little") if gloas else bytes(16))
             + len(withdrawals).to_bytes(8, "little") + b"".join(spec.Withdrawal.encode_bytes(w) for w in withdrawals))
 
 
@@ -251,18 +286,25 @@ def attribute_cases(fork, preset, cases):
     """payload_attributes: the attributes that the spec's prepare_execution_payload gives the
     execution engine, for the pre states of the spec's operations cases of execution_payload and
     withdrawals (cases: (name, parts)), each at a block's slot, with random fee recipients. Bellatrix
-    states before the merge are left out: prepare_execution_payload asks the PoW chain there."""
+    states before the merge are left out: prepare_execution_payload asks the PoW chain there.
+    Gloas: the pre states of withdrawals and parent_execution_payload, each on an empty parent and
+    on a full parent (should_build_on_full's answer set; on full, store.payloads[head.root] holds the
+    case block's parent_execution_requests, else ExecutionRequests()), with random target gas limits."""
     import random
     f = FORKS.index(fork)
-    if f < FORKS.index("bellatrix") or fork == "gloas":  # gloas: its payload attributes come with the engine step
+    if f < FORKS.index("bellatrix"):
         return
     spec = __import__(f"eth_consensus_specs.{fork}.{preset}", fromlist=["*"])
     rng = random.Random(f"attributes-{fork}-{preset}")
 
     class Engine:
-        def notify_forkchoice_updated(self, head_block_hash, safe_block_hash, finalized_block_hash, payload_attributes):
+        def notify_forkchoice_updated(self, head_block_hash, safe_block_hash, finalized_block_hash, payload_attributes,
+                                      custody_columns=None):
             self.attributes = payload_attributes
 
+    if f >= FORKS.index("gloas"):
+        yield from gloas_attribute_cases(spec, fork, rng, Engine, cases)
+        return
     for name, parts in cases:
         state = spec.BeaconState.decode_bytes(parts["pre"])
         if f == FORKS.index("bellatrix") and not spec.is_merge_transition_complete(state):
@@ -276,6 +318,35 @@ def attribute_cases(fork, preset, cases):
             yield "payload_attributes", name, {"input": inputs, "output": "invalid"}
             continue
         yield "payload_attributes", name, {"input": inputs, "output": attribute_raw(spec, fork, engine.attributes)}
+
+
+def gloas_attribute_cases(spec, fork, rng, Engine, cases):
+    """The gloas cases of attribute_cases."""
+    import types
+    for name, parts in cases:
+        state = spec.BeaconState.decode_bytes(parts["pre"])
+        requests = spec.ExecutionRequests()
+        if "block" in parts:
+            requests = spec.BeaconBlock.decode_bytes(parts["block"]).body.parent_execution_requests
+        for full in (False, True):
+            fee = spec.ExecutionAddress(bytes(rng.getrandbits(8) for _ in range(20)))
+            target = rng.choice([0, 1, 30000000, 60000000, rng.getrandbits(64), U64])
+            inputs = {"state": parts["pre"], "fee_recipient": bytes(fee), "target_gas_limit": target, "full": int(full),
+                      "requests": requests.encode_bytes()}
+            head = spec.ForkChoiceNode(root=spec.Root(), payload_status=spec.PAYLOAD_STATUS_FULL if full else spec.PAYLOAD_STATUS_EMPTY)
+            store = types.SimpleNamespace(payloads={head.root: types.SimpleNamespace(execution_requests=requests)})
+            engine = Engine()
+            saved = spec.should_build_on_full
+            spec.should_build_on_full = lambda store, head, slot, full=full: full
+            try:
+                spec.prepare_execution_payload(store, head, state.copy(), spec.Hash32(), spec.Hash32(), fee, target, engine)
+            except (AssertionError, ValueError, OverflowError, IndexError):
+                yield "payload_attributes", f"{name}_{'full' if full else 'empty'}", {"input": inputs, "output": "invalid"}
+                continue
+            finally:
+                spec.should_build_on_full = saved
+            yield "payload_attributes", f"{name}_{'full' if full else 'empty'}", {
+                "input": inputs, "output": attribute_raw(spec, fork, engine.attributes)}
 
 
 def ssz_list(items):
@@ -304,6 +375,9 @@ def request_list_cases(spec, rng):
             yield "get_execution_requests", f"{mode.name}_{k}", {"input": {"list": ssz_list(items)}, "output": back.encode_bytes()}
     dep, wd, con = (spec.DepositRequest(), spec.WithdrawalRequest(), spec.ConsolidationRequest())
     one = [b"\x00" + dep.encode_bytes(), b"\x01" + wd.encode_bytes(), b"\x02" + con.encode_bytes()]
+    gloas = hasattr(spec, "BuilderDepositRequest")
+    if gloas:  # gloas: the builder deposit and exit requests, types 3 and 4
+        one += [b"\x03" + spec.BuilderDepositRequest().encode_bytes(), b"\x04" + spec.BuilderExitRequest().encode_bytes()]
     rejected = {
         "type_3": [b"\x03" + con.encode_bytes()],
         "type_255": [b"\xff\x00"],
@@ -318,29 +392,27 @@ def request_list_cases(spec, rng):
         "withdrawals_over_limit": [b"\x01" + wd.encode_bytes() * (int(spec.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD) + 1)],
         "consolidations_over_limit": [b"\x02" + con.encode_bytes() * (int(spec.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD) + 1)],
     }
+    rejected["deposits_over_limit"] = [b"\x00" + dep.encode_bytes() * (int(spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD) + 1)]
+    if gloas:
+        rejected["type_5"] = [b"\x05\x00"]
     for name, items in rejected.items():
         try:
-            spec.get_execution_requests(items)
+            back = spec.get_execution_requests(items)
         except Exception:
-            pass
-        else:
+            yield "get_execution_requests", name, {"input": {"list": ssz_list(items)}, "output": "invalid"}
+            continue
+        if not gloas or not name.endswith("_over_limit"):
             raise RuntimeError(f"the spec takes the request list {name}")
-        yield "get_execution_requests", name, {"input": {"list": ssz_list(items)}, "output": "invalid"}
-    deposits = [b"\x00" + dep.encode_bytes() * (int(spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD) + 1)]
-    try:
-        spec.get_execution_requests(deposits)
-    except Exception:
-        yield "get_execution_requests", "deposits_over_limit", {"input": {"list": ssz_list(deposits)}, "output": "invalid"}
-    else:
-        raise RuntimeError("the spec takes too many deposit requests")
+        # gloas: progressive request lists have no limit (EIP-7916), so the spec takes them
+        yield "get_execution_requests", name, {"input": {"list": ssz_list(items)}, "output": back.encode_bytes()}
     good = ssz_list(one)
     yield "get_execution_requests", "one_each", {"input": {"list": good}, "output": spec.get_execution_requests(one).encode_bytes()}
     yield "get_execution_requests", "empty", {"input": {"list": b""}, "output": spec.ExecutionRequests().encode_bytes()}
-    broken = {  # no SSZ encoding of a list of at most 3 byte lists
+    broken = {  # no SSZ encoding of a list of at most a byte list each type
         "short_offset": good[:3], "offset_not_4": b"\x05\x00\x00\x00" + good[4:], "offset_zero": b"\x00\x00\x00\x00" + good[4:],
         "offset_past_end": (len(good) + 1).to_bytes(4, "little") + good[4:],
         "offsets_descending": good[:4] + (int.from_bytes(good[8:12], "little")).to_bytes(4, "little") + good[4:8] + good[12:],
-        "four_items": ssz_list(one + [b"\x03\x00"]),
+        "one_more_item": ssz_list(one + [bytes([len(one)]) + b"\x00"]),
     }
     for name, data in broken.items():
         yield "get_execution_requests", name, {"input": {"list": data}, "output": "invalid"}
@@ -349,7 +421,8 @@ def request_list_cases(spec, rng):
 STATUSES = ["VALID", "INVALID", "SYNCING", "ACCEPTED", "INVALID_BLOCK_HASH"]
 METHODS = ["engine_newPayloadV1", "engine_newPayloadV2", "engine_newPayloadV3", "engine_newPayloadV4",
            "engine_forkchoiceUpdatedV1", "engine_forkchoiceUpdatedV2", "engine_forkchoiceUpdatedV3",
-           "engine_getPayloadV1", "engine_getPayloadV2", "engine_getPayloadV3", "engine_getPayloadV4", "engine_getPayloadV5"]
+           "engine_getPayloadV1", "engine_getPayloadV2", "engine_getPayloadV3", "engine_getPayloadV4", "engine_getPayloadV5",
+           "engine_newPayloadV5", "engine_forkchoiceUpdatedV4", "engine_getPayloadV6"]
 
 
 def response_cases():

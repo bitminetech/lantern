@@ -333,8 +333,13 @@ END_FUNCTION lantern_lc_participants
     xor     %edx, %edx
     cmp     $FORK_ELECTRA, %rcx
     setae   %dl
-    lea     5(%rdx), %ecx
-    add     $(6), %edx
+    add     $(6), %edx                      # 6, from electra 7
+    cmp     $FORK_GLOAS, %rcx
+    setae   %cl
+    movzbl  %cl, %ecx
+    lea     (%rdx,%rcx,2), %edx             # gloas 9
+    lea     (%rcx,%rcx,2), %ecx
+    lea     -1(%rdx,%rcx), %ecx             # the finality roots less 1, gloas 11
 .endm
 
 # rax = 1 when the rdx bytes at rdi and rsi are equal, rdx a multiple of 8; else 0. Uses rcx.
@@ -522,7 +527,7 @@ LOCAL_FUNCTION lantern_lc_make_update
     mov     %rax, LcUpdate_signature_slot(%r13)
     lea     LcUpdate_next_branch(%r13), %rdi
     lea     LcBlock_next_branch(%rbp), %rsi
-    mov     $192, %edx
+    mov     $LC_SYNC_BRANCH_ROOM, %edx
     call    lantern_copy
     lea     LcUpdate_sync_aggregate(%r13), %rdi
     mov     S9(%rsp), %rsi
@@ -574,16 +579,16 @@ LOCAL_FUNCTION lantern_lc_make_update
     FORK_CALL upgrade_lc_header
 3:  lea     LcUpdate_finality_branch(%r13), %rdi
     lea     LcBlock_finality_branch(%rbp), %rsi
-    mov     $224, %edx
+    mov     $LC_FINALITY_BRANCH_ROOM, %edx
     call    lantern_copy
     jmp     7f
 4:  lea     LcUpdate_finality_branch(%r13), %rdi
     lea     LcBlock_finality_branch(%rbp), %rsi
-    mov     $224, %edx
+    mov     $LC_FINALITY_BRANCH_ROOM, %edx
     call    lantern_copy
     jmp     6f
 5:  lea     LcUpdate_finality_branch(%r13), %rdi  # no finalized block: the empty header, a zero branch
-    mov     $224, %esi
+    mov     $LC_FINALITY_BRANCH_ROOM, %esi
     call    lantern_zero
 6:  mov     %rbx, %rdi
     mov     %r14, %rsi
@@ -873,7 +878,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     %r12, %rdi
     mov     %rcx, %rsi
     mov     %r14, %rdx
-    imul    $192, %rcx, %r8
+    imul    $LC_SYNC_BRANCH_ROOM, %rcx, %r8
     mov     S7(%rsp), %rax
     lea     LcBlock_current_branch(%rax,%r8), %r8
     mov     %r15, %rcx
@@ -1043,7 +1048,7 @@ LOCAL_FUNCTION lantern_lc_add_bootstrap
     mov     %rax, LcBootstrap_sync_committee(%rdi)
     add     $LcBootstrap_branch, %rdi
     lea     LcBlock_current_branch(%r15), %rsi
-    mov     $192, %edx
+    mov     $LC_SYNC_BRANCH_ROOM, %edx
     call    lantern_copy
     incq    LcStore_bootstraps(%rbx)
 9:  LEAVE 0

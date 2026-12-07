@@ -143,6 +143,21 @@
     sd      a7, 24(\dst)
 .endm
 
+/* The NODE_BID_BYTES (72) of a block's bid fields from src to dst, 8-aligned addresses. Uses a6, a7. */
+.macro COPY_BID dst, src
+    COPY32  \dst, \src
+    ld      a6, 32(\src)
+    ld      a7, 40(\src)
+    sd      a6, 32(\dst)
+    sd      a7, 40(\dst)
+    ld      a6, 48(\src)
+    ld      a7, 56(\src)
+    sd      a6, 48(\dst)
+    sd      a7, 56(\dst)
+    ld      a6, 64(\src)
+    sd      a6, 64(\dst)
+.endm
+
 /* reg = the u64 at base + off, a 4-aligned address, read as two words. Uses tmp. */
 .macro LDU64 reg, base, off, tmp
     lwu     \reg, (\off)(\base)
@@ -286,7 +301,7 @@
     lla     \reg, \label
 .endm
 
-/* Call lantern_<fork>_<name> for the fork in t6 (FORK_PHASE0 to FORK_FULU). Uses t5. */
+/* Call lantern_<fork>_<name> for the fork in t6 (FORK_PHASE0 to FORK_GLOAS). Uses t5. */
 .macro FORK_CALL name
     li      t5, FORK_ALTAIR
     bgeu    t6, t5, 81f
@@ -312,7 +327,11 @@
     bgeu    t6, t5, 86f
     CALL_GLOBAL lantern_electra_\name
     j       89f
-86: CALL_GLOBAL lantern_fulu_\name
+86: li      t5, FORK_GLOAS
+    bgeu    t6, t5, 87f
+    CALL_GLOBAL lantern_fulu_\name
+    j       89f
+87: CALL_GLOBAL lantern_gloas_\name
 89:
 .endm
 
@@ -336,7 +355,7 @@
     sw      a7, 28(\dst)
 .endm
 
-/* Call lantern_<fork>_<name> for the fork in t6, bellatrix to fulu. */
+/* Call lantern_<fork>_<name> for the fork in t6, bellatrix to gloas. */
 .macro FORK_CALL_BELLATRIX name
     li      t5, FORK_CAPELLA
     bgeu    t6, t5, 91f
@@ -354,6 +373,10 @@
     bgeu    t6, t5, 94f
     CALL_GLOBAL lantern_electra_\name
     j       96f
-94: CALL_GLOBAL lantern_fulu_\name
+94: li      t5, FORK_GLOAS
+    bgeu    t6, t5, 95f
+    CALL_GLOBAL lantern_fulu_\name
+    j       96f
+95: CALL_GLOBAL lantern_gloas_\name
 96:
 .endm

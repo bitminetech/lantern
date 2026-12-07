@@ -120,6 +120,12 @@ json_methods:
     .ascii  "engine_getPayloadV4"
     .byte   19
     .ascii  "engine_getPayloadV5"
+    .byte   19
+    .ascii  "engine_newPayloadV5"
+    .byte   26
+    .ascii  "engine_forkchoiceUpdatedV4"
+    .byte   19
+    .ascii  "engine_getPayloadV6"
     .byte   0
 .if ENGINE_STATUS_VALID != 1 || ENGINE_STATUS_INVALID_BLOCK_HASH != 5
 .error "json_statuses lists the statuses in ENGINE_STATUS_* order"

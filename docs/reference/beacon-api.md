@@ -159,6 +159,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_node_api_fold`](#function-lantern_node_api_fold): folds a pool attestation into the aggregate of a getAggregatedAttestationV2 stream.
 - [`lantern_node_api_free`](#function-lantern_node_api_free): the free NodeApi entries of the node.
 - [`lantern_node_api_head_events`](#function-lantern_node_api_head_events): queues the head and finalized_checkpoint events at a quiet point.
+- [`lantern_node_api_head_full`](#function-lantern_node_api_head_full): the head_v2 payload status of a head block, and whether it became full.
 - [`lantern_node_api_headers_stream`](#function-lantern_node_api_headers_stream): starts the getBlockHeaders stream.
 - [`lantern_node_api_ids`](#function-lantern_node_api_ids): puts the ids of a validator operation.
 - [`lantern_node_api_lookup`](#function-lantern_node_api_lookup): starts the lookup of a state_id of a root.
@@ -3945,7 +3946,7 @@ The text of a payload_attributes event.
 ### Signature
 
 ```
-lantern_api_payload_event_text(out, state, attributes, proposer, head) -> status
+lantern_api_payload_event_text(out, state, attributes, proposer, head, forkchoice) -> status
 ```
 
 ### Arguments
@@ -3957,6 +3958,7 @@ lantern_api_payload_event_text(out, state, attributes, proposer, head) -> status
 | `attributes` | input | the payload attributes of a preparation |
 | `proposer` | input | u64 in a register: the proposer index |
 | `head` | input | Root: the head root |
+| `forkchoice` | input | `ForkchoiceState` of the preparation's engine_forkchoiceUpdated (engine-api.md); read in gloas |
 
 ### Returns
 
@@ -3966,6 +3968,8 @@ lantern_api_payload_event_text(out, state, attributes, proposer, head) -> status
 ### Function does
 
 - Writes `event: payload_attributes` LF `data: {"version":…,"data":{…}}` LF LF (beacon-APIs eventstream).
+- Before gloas: `parent_block_number` and `parent_block_hash` of lantern_node_payload_parent of `state`.
+- Gloas: no `parent_block_number`; `parent_block_hash`, `safe_block_hash` and `finalized_block_hash` are the head, safe and finalized hashes of `forkchoice`; the attributes add `slot_number` and `target_gas_limit`.
 
 ### Function never
 
@@ -3982,7 +3986,7 @@ lantern_api_payload_event_text(out, state, attributes, proposer, head) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It takes the fork in x15, r10, t6.
 - Registers it changes, on ARM64, x86-64, RISC-V: the registers of the lantern_api_put writer.
-- Argument order: `out`, `state`, `attributes`, `proposer`, `head`.
+- Argument order: `out`, `state`, `attributes`, `proposer`, `head`, `forkchoice`.
 
 ## Function `lantern_api_peer_item`
 
@@ -5361,7 +5365,7 @@ lantern_node_api_block_event(entry)
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
 
 ### ABI
 
@@ -6007,7 +6011,7 @@ lantern_node_api_event(event)
     - Then each of the node's imported blocks, in the order of their `NodeBlock` entries, of the slot `slot` and the `parent_root` `parent_root`, of those given; a block with no bytes and no post-state is left out.
     - `execution_optimistic`: true when an item's block is optimistic; `finalized`: true when the answer has an item and each item's block is finalized; each as getBlockHeader gives them.
     - Streamed, an item a chunk: the items' blocks are each a block's bytes.
-  - getBlindedBlock: the block of `block_id` blinded (lantern_node_blinded_block; with none, 404): `Eth-Consensus-Version` and `version` the fork of the block's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":<SignedBlindedBeaconBlock>}`, or with an SSZ `response` its SSZ bytes.
+  - getBlindedBlock: the block of `block_id` blinded (lantern_node_blinded_block; with none, 404; a gloas block has no blinded form, beacon-APIs v5.0.0-beta.0: 404): `Eth-Consensus-Version` and `version` the fork of the block's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":<SignedBlindedBeaconBlock>}`, or with an SSZ `response` its SSZ bytes.
   - From bellatrix the `SignedBlindedBeaconBlock` of the fork (include/types.inc), whose body has the `ExecutionPayloadHeader` of the block's payload in its place; before bellatrix the block itself, as the spec's `Phase0.SignedBeaconBlock` and `Altair.SignedBeaconBlock` answers.
   - Streamed, as getBlockV2.
   - getBlockAttestationsV2: the `attestations` of the body of the block of `block_id` (with none, 404): `Eth-Consensus-Version` and `version` the fork of the block's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[…]}`, the JSON of the fork's `Attestations` list (include/descriptors.inc).
@@ -6258,6 +6262,7 @@ lantern_node_api_event(event)
     - The topics with events: `block`, `head`, `head_v2`, `finalized_checkpoint`, `chain_reorg`, `block_gossip`, `blob_sidecar`, `data_column_sidecar`, `payload_attributes`, and the operation topics `attestation`, `single_attestation`, `voluntary_exit`, `bls_to_execution_change`, `proposer_slashing`, `attester_slashing` and `contribution_and_proof`.
     - block: a block the node imports: `{"slot":…,"block":…,"execution_optimistic":…}`, the block's slot and root.
     - `execution_optimistic` is true when the payload status the import takes is `PAYLOAD_STATUS_NOT_VALIDATED`.
+    - Gloas (v5.0.0-beta.0): `,"builder_index":…,"block_hash":…` after `execution_optimistic`, those of the block's `signed_execution_payload_bid.message`.
     - head: the node's head when it changes: `{"slot":…,"block":…,"state":…,"epoch_transition":…,"previous_duty_dependent_root":…,"current_duty_dependent_root":…,"execution_optimistic":…}`.
       - `slot` and `block`: the head block's slot and root.
       - `state`: hash_tree_root of its post-state.
@@ -6269,6 +6274,8 @@ lantern_node_api_event(event)
       - `version`: the fork of the head's slot.
       - The other values are the head event's: `current_epoch_dependent_root` its `previous_duty_dependent_root` and `next_epoch_dependent_root` its `current_duty_dependent_root`, the same slots of the spec's description.
       - `payload_status`: `full`, as a block holds its payload in each fork up to fulu; Prysm v7.3.1 sends `full` before gloas too.
+      - Gloas: `full` when the payload status of the head's node of get_head is `PAYLOAD_STATUS_FULL` (`head_status`), else `empty`.
+      - Gloas: a second head_v2 event of the same head block and slot when its `payload_status` changes from `empty` to `full`, as the spec says it should; `epoch_transition` false. No event for other changes (optional in the spec).
     - execution_payload_available (v5.0.0-beta.0): an event of the gloas fork.
     - An entry may name it; its events come from its other topics.
     - chain_reorg: at a head event, when the new head's chain does not have the old head at the old head's slot, or the old head's slot is not below the new head's (the old head is the head of the last head event): `{"slot":…,"depth":…,"old_head_block":…,"new_head_block":…,"old_head_state":…,"new_head_state":…,"epoch":…,"execution_optimistic":…}`.
@@ -6496,7 +6503,7 @@ lantern_node_api_event_run(node, work, state_a, data, scratch, event, room) -> s
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 
@@ -6803,6 +6810,48 @@ lantern_node_api_head_events()
 - Symbol: `lantern_node_api_head_events`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the store in x20, rbp, s2; the actions in x24, r15, s6.
+
+## Function `lantern_node_api_head_full`
+
+The head_v2 payload status of a head block, and whether it became full.
+
+### Signature
+
+```
+lantern_node_api_head_full(entry) -> (full, became_full)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | input | the head's `NodeBlock` entry |
+
+### Returns
+
+- `full`: `API_EVENT_FULL` (4) before gloas, and in gloas when `head_status` is `PAYLOAD_STATUS_FULL`; else 0.
+- `became_full`: 1 when in gloas `head_status` is `PAYLOAD_STATUS_FULL` and `event_status` was not; else 0.
+
+### Function does
+
+- `event_status` takes `head_status`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_api_head_full`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); `full` in x0, rax, a0 and `became_full` in x1, rdx, a1.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `entry`.
+
 
 ## Function `lantern_node_api_headers_stream`
 
@@ -7592,7 +7641,7 @@ lantern_node_api_run(node, store, work, state_a, data, scratch, event, room, see
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -7879,6 +7928,7 @@ lantern_node_api_stream(connection, route, flags, view) -> status
 ### Function does
 
 - Starts the stream of the lookup in the view (node.md, NODE_EV_API).
+- getBlindedBlock of a block of gloas or later: 404, before any entry.
 
 ### Function never
 
@@ -8017,7 +8067,7 @@ lantern_node_api_submit_run(node, store, seen, work, state_a, data, scratch, eve
 
 ### Limits
 
-- Stack of its own: 480 bytes on x86-64 (return address included), 464 bytes on ARM64, 464 bytes on RISC-V.
+- Stack of its own: 544 bytes on x86-64 (return address included), 544 bytes on ARM64, 528 bytes on RISC-V.
 
 ### ABI
 

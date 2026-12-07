@@ -51,7 +51,7 @@
  * steps stay in the file unused, so the unused function warning is off for gloas.
  */
 #if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 7
+#define GLOAS_STEPS_DONE 8
 #pragma GCC diagnostic ignored "-Wunused-function"
 #else
 #define GLOAS_STEPS_DONE 9
@@ -559,11 +559,19 @@ ABI uint64_t lantern_http_parse_response(const void *input, const void *eof, voi
 ABI uint64_t lantern_engine_exchange_capabilities(const void *id, void *out);
 ABI uint64_t lantern_engine_parse_response(const void *body, const void *method, void *out);
 #if FORK >= FORK_BELLATRIX
+#if FORK >= FORK_GLOAS
+ABI uint64_t LF(engine_new_payload_size)(const void *envelope, const void *bid, void *out);
+#else
 ABI uint64_t LF(engine_new_payload_size)(const void *block, void *out);
+#endif
+#if FORK >= FORK_GLOAS
+ABI uint64_t LF(engine_new_payload)(const void *envelope, const void *bid, const void *id, void *scratch, void *out);
+#else
 ABI uint64_t LF(engine_new_payload)(const void *block, const void *id, void *scratch, void *out);
+#endif
 ABI uint64_t LF(engine_forkchoice_updated)(const void *state, const void *attributes, const void *id, void *out);
 ABI uint64_t LF(engine_get_payload)(const void *payload_id, const void *id, void *out);
-ABI uint64_t LF(get_payload_attributes)(const void *state, const void *fee_recipient, const void *config, void *scratch, void *out);
+ABI uint64_t LF(get_payload_attributes)(const void *state, const void *preferences, const void *config, void *scratch, void *out, const void *requests);
 #endif
 #if FORK >= FORK_ELECTRA
 ABI uint64_t LF(get_execution_requests_list)(const void *requests, void *out);
@@ -2900,6 +2908,19 @@ static void fc_viable(fc_node *n, tv want, const char **why) {
                 found = 1;
         if (!found) *why = "check viable_for_head_roots_and_weights";
     }
+    if (!*why) { /* lantern_node_weights: lantern_get_weight of each block's pending node */
+        uint64_t wsize = 8 * (count ? count : 1);
+        uint8_t *ws = buffer(wsize);
+        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws), break, NULL, 0);
+        if (!*why && st != 0) *why = "lantern_node_weights: status not 0";
+        if (!*why && !guard_ok(ws, wsize)) *why = "lantern_node_weights wrote out of bounds";
+        for (uint64_t i = 0; !*why && i < count; i++) {
+            uint64_t node[2] = {i, 2}, weight = 0; /* PAYLOAD_STATUS_PENDING */
+            if (CALL(LF(get_weight), n->store, node, &weight) != 0) *why = "get_weight: status not 0";
+            else if (rd64(ws + 8 * i) != weight) *why = "lantern_node_weights: not lantern_get_weight of a pending node";
+        }
+        free(ws);
+    }
     free(tree);
     free(in);
     free(leaves);
@@ -3151,7 +3172,8 @@ static uint8_t *fc_setup(fc_node *n, tv parts, const char **why) {
 /* include/lantern.inc: Node, NodeBlock, the events, the actions and the work kinds. */
 #define NODE_HEAD_ROOT 24
 #define NODE_BLOCKS 64
-#define NODE_BLOCK_BYTES 144
+#define NODE_BLOCK_BYTES 240
+#define NB_ENVELOPE_ID 216
 #define NB_STATE_ID 80
 #define NB_STATUS 88
 enum { NB_WAITING = 1, NB_IMPORTING, NB_IMPORTED, NB_INVALID, NB_HASHING, NB_BLOBS, NB_PAYLOAD, NB_EXECUTING };
@@ -3182,6 +3204,10 @@ static int force_supernode; /* set: the next node has NODE_FLAG_SUPERNODE */
 #define ACT_BYTES_JOIN 18
 #define ACT_DB_ARCHIVE 17
 #define EV_DB_ARCHIVE 16
+#define EV_ENVELOPE 17
+#define EV_PAYLOAD_ATTESTATION 18
+#define WORK_IMPORT_ENVELOPE 45
+#define WORK_PTC_MESSAGE 46
 #define NODE_ANCHOR_SIZE 312
 #define NODE_DB_SEGMENTS 256 /* the segments one node's runner keeps */
 enum { WORK_IMPORT_BLOCK = 1, WORK_JUSTIFIED_STATE, WORK_TARGET_STATE, WORK_ATTESTATION, WORK_ATTESTER_SLASHING, WORK_SERVE, WORK_GOSSIP,
@@ -3190,7 +3216,7 @@ enum { WORK_IMPORT_BLOCK = 1, WORK_JUSTIFIED_STATE, WORK_TARGET_STATE, WORK_ATTE
        WORK_API_SUBMIT, WORK_POOL_CHECK, WORK_PREPARE_PAYLOAD, WORK_PRODUCE_CHECK, WORK_GET_PAYLOAD, WORK_PRODUCE_FOLD,
        WORK_PRODUCE_BLOCK, WORK_PUBLISH_DECODE, WORK_PUBLISH_SIDECARS, WORK_PUBLISH_CHECK, WORK_PUBLISH_SIDECAR,
        WORK_LC_BLOCK, WORK_LC_HEAD, WORK_LC_SERVE, WORK_LC_GOSSIP, WORK_LC_PUBLISH, WORK_PRODUCE_BID };
-#define EV_API_BYTES (128 + 616) /* NodeEvent_api_bytes: the chunk's ByteList in the WORK_DONE of an API_CHUNK */
+#define EV_API_BYTES (200 + 616) /* NodeEvent_api_bytes: the chunk's ByteList in the WORK_DONE of an API_CHUNK */
 #define NODE_API_CHUNK 65536
 #define NODE_API_PART (728 + CONFIG_SIZE + 936) /* Node_api: the PartRef of the NodeApi entries */
 #define NODE_POOL_PART (NODE_API_PART + 72)    /* Node_pool: the PartRef of the NodePool entries */
@@ -3202,7 +3228,7 @@ static uint64_t node_pool_held(const uint8_t *node) {
     for (uint64_t i = 0; i < count; i++) held += rd64(node + off + NODE_POOL_MEM * i) != 0;
     return held;
 }
-/* The runner buffers the node holds: each NodeBlock's bytes and post-state, each NodeBlob's bytes, each pool entry's. */
+/* The runner buffers the node holds: each NodeBlock's bytes, post-state and envelope's bytes, each NodeBlob's bytes, each pool entry's. */
 static uint64_t node_held_ids(const uint8_t *node) {
     uint64_t held = node_pool_held(node);
     for (int part = 0; part < 2; part++) {
@@ -3210,14 +3236,14 @@ static uint64_t node_held_ids(const uint8_t *node) {
         uint64_t off = rd64(node + at), count = rd64(node + at + 8);
         for (uint64_t i = 0; i < count; i++) {
             const uint8_t *e = node + off + mem * i;
-            held += part ? rd64(e + 48) != 0 : (rd64(e + 72) != 0) + (rd64(e + NB_STATE_ID) != 0); /* data_id; data_id, state_id */
+            held += part ? rd64(e + 48) != 0 : (rd64(e + 72) != 0) + (rd64(e + NB_STATE_ID) != 0) + (rd64(e + NB_ENVELOPE_ID) != 0); /* data_id; data_id, state_id, envelope_id */
         }
     }
     return held;
 }
 static unsigned long node_replays; /* the REPLAY works the nodes ran: post-states they rebuilt */
 #define EV_RESULT 72
-#define EV_WORK_DONE_SIZE 128
+#define EV_WORK_DONE_SIZE 200
 #define LANTERN_NEED_TARGET_STATE 55
 #define SHELL_RESULTS 1024
 #define ENGINE_HOST "localhost:8551" /* the node's execution engine: the runner */
@@ -3247,8 +3273,8 @@ struct node_shell {
     size_t nbufs;
     uint8_t *pending; /* the events of the next step */
     uint64_t pending_len, pending_cap;
-    uint64_t results[2][SHELL_RESULTS]; /* the last results of the ATTESTATION and ATTESTER_SLASHING works */
-    size_t nresults[2];
+    uint64_t results[4][SHELL_RESULTS]; /* the last results of the ATTESTATION, ATTESTER_SLASHING, IMPORT_ENVELOPE and PTC_MESSAGE works */
+    size_t nresults[4];
     struct {             /* the node's NODE_ACT_DISCV5: the last value of each record key it set, and its lookups */
         char key[17];
         uint8_t value[64];
@@ -3360,7 +3386,7 @@ static uint8_t *shell_db_view(struct node_shell *s, uint64_t ref) {
 /* lantern_node_state_bytes of the fork of the state's slot: the runner's, or the fork before. */
 static uint64_t shell_state_bytes(const struct node_shell *s, const uint8_t *state, uint8_t *out, uint64_t *size) {
 #if FORK > FORK_PHASE0
-    uint64_t f = FORK_FULU, per_epoch = strcmp(PRESET, "minimal") ? 32 : 8, slot = rd64(state + 48);
+    uint64_t f = FORK_GLOAS, per_epoch = strcmp(PRESET, "minimal") ? 32 : 8, slot = rd64(state + 48);
     while (f > 0 && slot / per_epoch < rd64(s->ncfg + 16 * f)) f--;
     if (f < FORK) return CALL(LP(node_state_bytes), state, fresh_scratch(), out, size);
 #endif
@@ -3742,7 +3768,11 @@ static const uint8_t *shell_block(const struct node_shell *s, const uint8_t *roo
 }
 
 /* The store node of the node's head root. */
+#define NODE_HEAD_STATUS (728 + CONFIG_SIZE + 936 + 2016 + 8 * (4 + 64)) /* include/lantern.inc: Node_head_status */
 static uint64_t shell_head(fc_node *n, const char **why) {
+#if FORK >= FORK_GLOAS
+    fc_head_status = rd64(n->shell->node + NODE_HEAD_STATUS);
+#endif
     for (uint64_t i = 0; i < node_count(n); i++)
         if (!memcmp(node_at(n, i), n->shell->node + NODE_HEAD_ROOT, 32)) return i;
     *why = "the node's head is not in the store";
@@ -3788,7 +3818,7 @@ static void head_due_check(fc_node *n, const char **why) {
     if (memcmp(node_at(n, head), node + NODE_HEAD_ROOT, 32)) *why = "head_due is 0 but the node's head is not get_head of the store";
 }
 
-#define NODE_METRICS (728 + CONFIG_SIZE + 936 + 2016 + 8 * (4 + 64)) /* include/lantern.inc: Node_metrics; NodeMetrics_reorgs first */
+#define NODE_METRICS (728 + CONFIG_SIZE + 936 + 2032 + 8 * (4 + 64)) /* include/lantern.inc: Node_metrics; NodeMetrics_reorgs first */
 #define NODE_PARENT_ROOT 32 /* BlockNode_parent_root */
 static uint64_t reorg_checks, reorgs_seen;
 
@@ -3839,7 +3869,7 @@ static void reorg_check(fc_node *n, const char **why) {
 #define NODE_API_OFF (728 + CONFIG_SIZE + 936) /* include/lantern.inc: Node_api */
 #define NODE_POOL_OFF (NODE_API_OFF + 72)
 #define NODE_PROPOSERS_OFF (NODE_API_OFF + 104 + 8 * (4 + 64))
-#define NODE_CUSTODY_OFF (NODE_METRICS - 336) /* Node_custody_count */
+#define NODE_CUSTODY_OFF (NODE_METRICS - 352) /* Node_custody_count */
 static uint64_t metrics_node_checks, metrics_node_seen[METRICS_NODE_U64], metrics_node_missed;
 static void metrics_node_check(fc_node *n, const char **why) {
     const uint8_t *node = n->shell->node, *store = n->store;
@@ -3980,7 +4010,7 @@ static void shell_seen(struct node_shell *s, const char **why) {
  */
 static uint8_t *regrow_slot(const struct node_shell *s, uint8_t *state, uint64_t *size, uint64_t growth, const char **why) {
 #if FORK > FORK_PHASE0
-    uint64_t f = FORK_FULU, per_epoch = strcmp(PRESET, "minimal") ? 32 : 8, slot = rd64(state + 48);
+    uint64_t f = FORK_GLOAS, per_epoch = strcmp(PRESET, "minimal") ? 32 : 8, slot = rd64(state + 48);
     while (f > 0 && slot / per_epoch < rd64(s->ncfg + 16 * f)) f--;
     if (f < FORK) return regrow_prev(state, size, growth, why);
 #endif
@@ -4141,7 +4171,8 @@ static void shell_work(fc_node *n, const uint8_t *work, const char **why) {
     if (!*why) {
         uint64_t result = rd64(ev + EV_RESULT);
         int k = kind == WORK_ATTESTATION || kind == WORK_BLOCK_ATTESTATION || kind == WORK_GOSSIP_VOTE ? 0
-                : kind == WORK_ATTESTER_SLASHING || kind == WORK_BLOCK_SLASHING ? 1 : -1;
+                : kind == WORK_ATTESTER_SLASHING || kind == WORK_BLOCK_SLASHING ? 1
+                : kind == WORK_IMPORT_ENVELOPE ? 2 : kind == WORK_PTC_MESSAGE ? 3 : -1;
         if (k >= 0 && !(k == 0 && result == LANTERN_NEED_TARGET_STATE)) {
             if (s->nresults[k] == SHELL_RESULTS) *why = "too many results";
             else s->results[k][s->nresults[k]++] = result;
@@ -4793,8 +4824,12 @@ static void anchor_check(tv parts, const char **why) {
     uint8_t *data = list_of(enc, slen, 0, 0, &lsize), *state = buffer(need), *block = buffer(ANCHOR_BLOCK_BYTES);
     wr64(state, need);
     wr64(block, ANCHOR_BLOCK_BYTES);
-    if (CALL(LF(node_anchor), data, room, fresh_scratch(), state, block) != 0) *why = "lantern_node_anchor: status not 0";
-    else if (!guard_ok(state, need) || !guard_ok(block, ANCHOR_BLOCK_BYTES)) *why = "lantern_node_anchor wrote out of bounds";
+    uint64_t ast = CALL(LF(node_anchor), data, room, fresh_scratch(), state, block);
+    if (ast != 0) {
+        static char msg[64];
+        snprintf(msg, sizeof msg, "lantern_node_anchor: status %llu", (unsigned long long)ast);
+        *why = msg;
+    } else if (!guard_ok(state, need) || !guard_ok(block, ANCHOR_BLOCK_BYTES)) *why = "lantern_node_anchor wrote out of bounds";
     else {
         uint8_t *e = encoded("BeaconState", state, &elen, why);
         if (e && (elen != slen || memcmp(e + 24, enc, (size_t)slen))) *why = "lantern_node_anchor: the state is not the anchor state";
@@ -4891,6 +4926,37 @@ static void shell_block_step(fc_node *n, tv parts, tv step, const char **why) {
     free(signed_block);
 }
 
+#if FORK >= FORK_GLOAS
+/*
+ * An execution_payload or payload_attestation_message step through the node: an ENVELOPE event (data
+ * available) or a PAYLOAD_ATTESTATION event, then the result of its IMPORT_ENVELOPE or PTC_MESSAGE work;
+ * a message the node drops runs no work and is not valid.
+ */
+static void shell_gloas_step(fc_node *n, tv parts, tv step, const char **why) {
+    struct node_shell *s = n->shell;
+    char key[128];
+    uint64_t len;
+    int env = tv_get(step, "execution_payload") != NULL;
+    tv nm = tv_get(step, env ? "execution_payload" : "payload_attestation_message"), v = tv_get(step, "valid");
+    int valid = !v || (*v == T_BOOL && v[1]);
+    snprintf(key, sizeof key, "%.*s", (int)rd64(nm + 1), (const char *)(nm + 9));
+    const uint8_t *bytes = tv_bytes(tv_get(parts, key), &len);
+    size_t r = env ? 2 : 3;
+    s->nresults[r] = 0;
+    shell_event(s, env ? EV_ENVELOPE : EV_PAYLOAD_ATTESTATION, env, bytes, len);
+    shell_settle(n, why);
+    if (*why) return;
+    int ok = s->nresults[r] == 1 && s->results[r][0] == 0;
+    if (s->nresults[r] > 1) *why = env ? "execution_payload: more than one result" : "payload_attestation_message: more than one result";
+    else if (ok != valid) {
+        static char msg[96];
+        snprintf(msg, sizeof msg, "%s: expected %s, %zu results, result %llu", env ? "execution_payload" : "payload_attestation_message",
+                 valid ? "valid" : "not valid", s->nresults[r], s->nresults[r] ? (unsigned long long)s->results[r][0] : 0ull);
+        *why = msg;
+    }
+}
+#endif
+
 /* Whether a case runs in node mode: one with no payload_status step. */
 static int node_mode(tv parts) {
     tv steps = tv_get(parts, "steps");
@@ -4979,7 +5045,7 @@ static struct node_shell *shell_open(fc_node *n, tv parts, uint8_t **anchor_bloc
             /* The node picks the fork of a slot by the fork epochs: this runner's fork and the ones before at genesis. */
             uint8_t ncfg[CONFIG_SIZE];
             memcpy(ncfg, config, CONFIG_SIZE);
-            for (uint64_t f = FORK_ALTAIR; f <= FORK_FULU; f++)
+            for (uint64_t f = FORK_ALTAIR; f <= FORK_GLOAS; f++)
                 wr64(ncfg + 16 * f, f <= FORK ? 0 : f == FORK + 1 ? shell_next_fork_epoch : UINT64_MAX);
             memcpy(s->anchor, anchor, sizeof s->anchor);
             memcpy(s->ncfg, ncfg, CONFIG_SIZE);
@@ -5266,6 +5332,10 @@ static void fc_node_case(tv parts, int serve, const char **why) {
             fc_checks(&n, tv_get(st, "checks"), why);
         } else if (tv_get(st, "payload_status")) {
             fc_payload_step(&n, st, why); /* the runner's execution engine answers with it from now on */
+#if FORK >= FORK_GLOAS
+        } else if (tv_get(st, "execution_payload") || tv_get(st, "payload_attestation_message")) {
+            shell_gloas_step(&n, parts, st, why);
+#endif
         } else {
             *why = "unknown step";
         }
@@ -5286,7 +5356,15 @@ static void fc_node_case(tv parts, int serve, const char **why) {
     if (serve && !*why) api_lookup_checks(&n, parts, why);
     if (serve && !*why) fc_reads_check(&n, why);
     if (serve && !*why) fc_serve_check(&n, parts, why);
+#if FORK >= FORK_GLOAS
+    /* Sync asks for the envelopes of the blocks it imports at step 8c (glamsterdam-design.md, G8); until then a
+     * chain with a block on a full parent does not sync, so its sync check waits for that step. */
+    int full_parent = 0;
+    for (uint64_t i = 1; i < node_count(&n); i++) full_parent |= rd64(node_at(&n, i) + NODE_PARENT_PAYLOAD) == 1;
+    if (serve && !*why && !full_parent) fc_sync_check(parts, why);
+#else
     if (serve && !*why) fc_sync_check(parts, why);
+#endif
     static int dropped; /* once in each process */
     if (serve && !*why && !dropped++) drop_check(parts, why);
     shell_close(&n, anchor_block);
@@ -5329,7 +5407,7 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
     /* The config: each fork before the runner's at epoch 0, the runner's at fork_epoch, the later ones never. */
     uint8_t ncfg[CONFIG_SIZE];
     memcpy(ncfg, config, CONFIG_SIZE);
-    for (uint64_t f = FORK_ALTAIR; f <= FORK_FULU; f++) wr64(ncfg + 16 * f, f < FORK ? 0 : f == FORK ? fork_epoch : UINT64_MAX);
+    for (uint64_t f = FORK_ALTAIR; f <= FORK_GLOAS; f++) wr64(ncfg + 16 * f, f < FORK ? 0 : f == FORK ? fork_epoch : UINT64_MAX);
     fc_node n;
     memset(&n, 0, sizeof n);
     n.anchor = state;
@@ -6122,7 +6200,7 @@ static void p2p_check_response(struct p2p_net *net, int k, const uint8_t *want, 
 /* The node's config, as shell_open gives it: this runner's fork and the ones before at genesis. */
 static void node_config(uint8_t *ncfg) {
     memcpy(ncfg, config, CONFIG_SIZE);
-    for (uint64_t f = FORK_ALTAIR; f <= FORK_FULU; f++) wr64(ncfg + 16 * f, f <= FORK ? 0 : UINT64_MAX);
+    for (uint64_t f = FORK_ALTAIR; f <= FORK_GLOAS; f++) wr64(ncfg + 16 * f, f <= FORK ? 0 : UINT64_MAX);
 }
 
 /* The node's attestation subnets at epoch: bit i for subnet i (lantern_compute_subscribed_subnets of its node ID). */
@@ -8070,6 +8148,22 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
                 shell_event(s, att ? EV_ATTESTATION : pow ? EV_POW_BLOCK : EV_ATTESTER_SLASHING, 0, bytes, olen);
                 p2p_settle(&n, &net, why);
             }
+#if FORK >= FORK_GLOAS
+        } else if (tv_get(st, "execution_payload") || tv_get(st, "payload_attestation_message")) {
+            /* as in node mode: an ENVELOPE or PAYLOAD_ATTESTATION event, then the result of its work */
+            int env = tv_get(st, "execution_payload") != NULL;
+            tv nm = tv_get(st, env ? "execution_payload" : "payload_attestation_message");
+            char key[128];
+            uint64_t olen;
+            snprintf(key, sizeof key, "%.*s", (int)rd64(nm + 1), (const char *)(nm + 9));
+            const uint8_t *bytes = tv_bytes(tv_get(parts, key), &olen);
+            size_t r = env ? 2 : 3;
+            s->nresults[r] = 0;
+            shell_event(s, env ? EV_ENVELOPE : EV_PAYLOAD_ATTESTATION, (uint64_t)env, bytes, olen);
+            p2p_settle(&n, &net, why);
+            if (!*why && (s->nresults[r] > 1 || (s->nresults[r] == 1 && s->results[r][0] == 0) != valid))
+                *why = env ? "execution_payload: not the step's result" : "payload_attestation_message: not the step's result";
+#endif
         } else if (tv_get(st, "checks")) {
             fc_checks(&n, tv_get(st, "checks"), why);
         }
@@ -8230,6 +8324,7 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         free(anchor_block);
         report(file, name, len, why == NULL, why);
         memcpy(config, base_config, CONFIG_SIZE); /* node mode runs on the preset's config */
+        for (uint64_t f = FORK_ALTAIR; f <= FORK; f++) wr64(config + 16 * f, 0); /* its forks to the runner's at genesis, as the node's (shell_open) */
 #if GLOAS_STEP(8)
         if (!compliance && node_mode(parts)) {
             char nname[256];
@@ -11412,7 +11507,7 @@ static void run_node_produce(const char *file, const char *dir, case_file *f) {
         n.pid_len = plen;
         n.result = tv_bytes(tv_get(parts, "result"), &n.result_len);
         if (!why) {
-            for (uint64_t fk = FORK_ALTAIR; fk <= FORK_FULU; fk++)
+            for (uint64_t fk = FORK_ALTAIR; fk <= FORK_GLOAS; fk++)
                 wr64(n.store + STORE_CONFIG + 16 * fk, rd64(s->ncfg + 16 * fk));
             shell_event(s, EV_TICK, tv_u64(tv_get(parts, "time_ms")), NULL, 0);
             shell_settle(&n, &why);
@@ -11678,7 +11773,7 @@ static void run_node_payload(const char *file, case_file *f) {
         n.pid = tv_bytes(tv_get(parts, "payload_id"), &plen);
         n.pid_len = plen;
         if (!why) {
-            for (uint64_t fk = FORK_ALTAIR; fk <= FORK_FULU; fk++)
+            for (uint64_t fk = FORK_ALTAIR; fk <= FORK_GLOAS; fk++)
                 wr64(n.store + STORE_CONFIG + 16 * fk, rd64(s->ncfg + 16 * fk));
             shell_event(s, EV_TICK, tv_u64(tv_get(parts, "time0")), NULL, 0); /* the anchor's forkchoiceUpdated, answered */
             shell_settle(&n, &why);
@@ -11742,7 +11837,7 @@ static void run_node_api(const char *file, case_file *f) {
             why = "the case's lists differ in length";
         if (!why) {
             /* the store's fork epochs: the node's, as the generator's spec has them (the pools' gossip checks read them) */
-            for (uint64_t fk = FORK_ALTAIR; fk <= FORK_FULU; fk++)
+            for (uint64_t fk = FORK_ALTAIR; fk <= FORK_GLOAS; fk++)
                 wr64(n.store + STORE_CONFIG + 16 * fk, rd64(s->ncfg + 16 * fk));
             shell_event(s, EV_TICK, tv_u64(tv_get(parts, "time_ms")), NULL, 0);
             shell_event(s, EV_API_IDENTITY, 0, identity, ilen);
@@ -11900,7 +11995,8 @@ static int body_attestations(const uint8_t *b, uint64_t n, uint64_t *at, uint64_
  * as SSZ, a SignedBlindedBeaconBlock (a SignedBeaconBlock before bellatrix) whose message has the
  * head's root and whose signature is the block's, and as JSON a data that lantern_json_decode
  * gives as those bytes; each in NODE_API_CHUNK and in chunks of 2048 bytes. A head that is the
- * anchor has no block bytes: 404.
+ * anchor has no block bytes: 404. Gloas blocks have no blinded form (beacon-APIs v5.0.0-beta.0): getBlindedBlock
+ * of a gloas head is 404.
  */
 #if FORK >= FORK_BELLATRIX
 #define BLINDED_TYPE "SignedBlindedBeaconBlock"
@@ -11948,7 +12044,9 @@ static void api_streams_head(fc_node *n, const uint8_t *st, const char **why) {
             uint8_t *g = *why ? NULL : api_normalize(s, &glen, why);
             const char *gb = (const char *)g, *end = g ? find_bytes(gb, glen, "\r\n\r\n") : NULL;
             if (*why) break;
-            if ((q < 2 || q >= 4) && anchor) {
+            if (q >= 5 && FORK >= FORK_GLOAS) {
+                if (glen < 13 || memcmp(g, "HTTP/1.1 404 ", 13)) *why = "API getBlindedBlock of a gloas head is not 404";
+            } else if ((q < 2 || q >= 4) && anchor) {
                 if (glen < 13 || memcmp(g, "HTTP/1.1 404 ", 13)) *why = "API getBlockV2 of an anchor head is not 404";
             } else if (!end || glen < 17 || memcmp(g, "HTTP/1.1 200 OK\r\n", 17) || !find_bytes(gb, (uint64_t)(end - gb) + 2, version) ||
                        s->api.lasts != 1 || s->api.late) {
@@ -12065,8 +12163,8 @@ static void api_heads_check(fc_node *n, const char **why) {
 
 /*
  * Node mode, after the steps: getDebugForkChoice must answer the store's justified and finalized checkpoints and
- * each BlockNode in order (beacon-api.md), each weight lantern_get_weight of its node; the error 500 when
- * lantern_get_weight of a node fails.
+ * each BlockNode in order (beacon-api.md), each weight lantern_get_weight of its node (gloas: of its pending
+ * node); the error 500 when lantern_get_weight of a node fails.
  */
 static void api_fork_choice_check(fc_node *n, const char **why) {
     struct node_shell *s = n->shell;
@@ -12085,8 +12183,8 @@ static void api_fork_choice_check(fc_node *n, const char **why) {
     k += (uint64_t)snprintf(want + k, cap - k, ",\"fork_choice_nodes\":[");
     for (uint64_t i = 0; i < cnt; i++) {
         const uint8_t *b = st + off + i * NODE_BYTES;
-        uint64_t node = i, weight = 0, ps = rd64(b + NODE_PAYLOAD_STATUS);
-        if (CALL(LF(get_weight), st, &node, &weight) != 0) fail = 1;
+        uint64_t node[2] = {i, 2}, weight = 0, ps = rd64(b + NODE_PAYLOAD_STATUS); /* gloas: the pending node, PAYLOAD_STATUS_PENDING */
+        if (CALL(LF(get_weight), st, node, &weight) != 0) fail = 1;
         k += (uint64_t)snprintf(want + k, cap - k, "%s{\"slot\":\"%llu\",\"block_root\":\"0x", i ? "," : "",
                                 (unsigned long long)rd64(b + NODE_SLOT));
         for (int j = 0; j < 32; j++) k += (uint64_t)snprintf(want + k, cap - k, "%02x", b[j]);
@@ -13307,19 +13405,34 @@ static void run_engine(const char *file, const char *handler, case_file *f) {
             !strcmp(handler, "get_execution_requests_list") || !strcmp(handler, "get_payload")) {
             uint64_t wl, need = 24 + 512, id = tv_get(in, "id") ? tv_u64(tv_get(in, "id")) : 0, alen = 0;
             const uint8_t *w = tv_bytes(want, &wl), *attributes = NULL;
-            uint8_t *value = NULL;
+            uint8_t *value = NULL, *bid = NULL;
             const char *dwhy = NULL;
             (void)w;
             if (!strcmp(handler, "forkchoice_updated")) {
                 attributes = tv_bytes(tv_get(in, "attributes"), &alen);
-                if (alen) need = 24 + 1024 + 192 * rd64(attributes + 96);
+                if (alen) need = 24 + 1024 + 192 * rd64(attributes + 112);
                 else attributes = NULL;
             } else if (!strcmp(handler, "get_payload")) need = 24 + 256;
             if (!strcmp(handler, "new_payload") || !strcmp(handler, "get_execution_requests_list")) {
                 int np = !strcmp(handler, "new_payload");
-                const uint8_t *enc = tv_bytes(tv_get(in, np ? "block" : "execution_requests"), &blen);
                 uint64_t vsize;
+#if FORK >= FORK_GLOAS
+                /* gloas: engine_newPayloadV5 of an ExecutionPayloadEnvelope with its bid */
+                const uint8_t *enc = tv_bytes(tv_get(in, np ? "envelope" : "execution_requests"), &blen);
+                value = decode(type_by_name(np ? "ExecutionPayloadEnvelope" : "ExecutionRequests"), enc, blen, &vsize, &dwhy);
+                if (value && np) {
+                    uint64_t bsize;
+                    const uint8_t *benc = tv_bytes(tv_get(in, "bid"), &blen);
+                    bid = decode(type_by_name("ExecutionPayloadBid"), benc, blen, &bsize, &dwhy);
+                    if (!bid) {
+                        free(value);
+                        value = NULL;
+                    }
+                }
+#else
+                const uint8_t *enc = tv_bytes(tv_get(in, np ? "block" : "execution_requests"), &blen);
                 value = decode(type_by_name(np ? "BeaconBlock" : "ExecutionRequests"), enc, blen, &vsize, &dwhy);
+#endif
                 if (!value) {
                     report(file, name, len, 0, dwhy);
                     continue;
@@ -13328,7 +13441,11 @@ static void run_engine(const char *file, const char *handler, case_file *f) {
 #if FORK >= FORK_BELLATRIX
                 if (np) {
                     uint64_t bound = 0;
+#if FORK >= FORK_GLOAS
+                    if (CALL(LF(engine_new_payload_size), value, bid, &bound) != 0) why = "size status";
+#else
                     if (CALL(LF(engine_new_payload_size), value, &bound) != 0) why = "size status";
+#endif
                     else if (bound < wl) why = "the size is below the request";
                     need = 24 + bound;
                 }
@@ -13353,8 +13470,13 @@ static void run_engine(const char *file, const char *handler, case_file *f) {
                     st = CALL(LF(engine_get_payload), pid, &id, out);
                     st2 = CALL(LF(engine_get_payload), pid, &id, small);
                 } else if (!strcmp(handler, "new_payload")) {
+#if FORK >= FORK_GLOAS
+                    st = CALL(LF(engine_new_payload), value, bid, &id, fresh_scratch(), out);
+                    st2 = CALL(LF(engine_new_payload), value, bid, &id, fresh_scratch(), small);
+#else
                     st = CALL(LF(engine_new_payload), value, &id, fresh_scratch(), out);
                     st2 = CALL(LF(engine_new_payload), value, &id, fresh_scratch(), small);
+#endif
                 }
 #endif
 #if FORK >= FORK_ELECTRA
@@ -13370,6 +13492,7 @@ static void run_engine(const char *file, const char *handler, case_file *f) {
                 else if (st2 != 1) why = "short out accepted";
             }
             free(value);
+            free(bid);
             free(out);
             free(small);
         } else if (!strcmp(handler, "payload_attributes")) {
@@ -13377,21 +13500,39 @@ static void run_engine(const char *file, const char *handler, case_file *f) {
             uint64_t flen, vsize, wl = 0;
             const uint8_t *enc = tv_bytes(tv_get(in, "state"), &blen), *fee = tv_bytes(tv_get(in, "fee_recipient"), &flen);
             const char *dwhy = NULL;
+            uint8_t prefs[32] = {0}, *requests = NULL; /* the preferences: the fee recipient, 4 zero bytes, gloas: target_gas_limit */
+            memcpy(prefs, fee, flen < 20 ? (size_t)flen : 20);
+#if FORK >= FORK_GLOAS
+            /* gloas: the state with room for apply_parent_execution_payload; requests on a full parent */
+            uint8_t *state = load_state(enc, blen, &vsize, &dwhy);
+            wr64(prefs + 24, tv_u64(tv_get(in, "target_gas_limit")));
+            if (state && tv_u64(tv_get(in, "full"))) {
+                uint64_t rlen, rsize = 0;
+                const uint8_t *renc = tv_bytes(tv_get(in, "requests"), &rlen);
+                requests = decode(type_by_name("ExecutionRequests"), renc, rlen, &rsize, &dwhy);
+                if (!requests) {
+                    free(state);
+                    state = NULL;
+                }
+            }
+#else
             uint8_t *state = decode(type_by_name("BeaconState"), enc, blen, &vsize, &dwhy);
+#endif
             if (!state) {
                 report(file, name, len, 0, dwhy);
                 continue;
             }
             const uint8_t *w = is_text(want, "invalid") ? NULL : tv_bytes(want, &wl);
-            size = w ? wl : 104 + 44 * 16; /* the attributes' bytes: 104 and 44 a withdrawal */
+            size = w ? wl : 120 + 44 * 16; /* the attributes' bytes: 120 and 44 a withdrawal */
             uint8_t *out = buffer(size);
-            st = CALL(LF(get_payload_attributes), state, fee, config, fresh_scratch(), out);
+            st = CALL(LF(get_payload_attributes), state, prefs, config, fresh_scratch(), out, requests);
             if (!w) {
                 if (st < 2) why = "status";
             } else if (st) why = "status";
             else if (memcmp(out, w, (size_t)wl)) why = "attributes differ";
             else if (!guard_ok(out, size)) why = "wrote past out";
             free(state);
+            free(requests);
             free(out);
 #else
             why = "no such handler";
@@ -13401,7 +13542,7 @@ static void run_engine(const char *file, const char *handler, case_file *f) {
             uint64_t lsize, wl = 0;
             uint8_t *list = byte_list(tv_get(in, "list"), &lsize);
             if (!is_text(want, "invalid")) tv_bytes(want, &wl);
-            size = 24 + (wl ? wl : 12 + lsize);
+            size = 24 + (wl ? wl : 20 + lsize); /* 4 bytes an offset, at most 5 types */
             uint8_t *out = buffer(size), *small = buffer(size - 1);
             wr64(out, size);
             wr64(small, size - 1);
@@ -13934,9 +14075,11 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strncmp(kind, "p2p-", 4)) run_p2p(file, kind + 4, &f);
         else if (!bls_off && !strncmp(kind, "reqresp-", 8)) run_reqresp(file, kind + 8, &f);
 #endif
+#if GLOAS_STEP(8)
+        else if (!bls_off && !strncmp(kind, "engine-", 7)) run_engine(file, kind + 7, &f);
+#endif
 #if GLOAS_STEP(9)
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);
-        else if (!bls_off && !strncmp(kind, "engine-", 7)) run_engine(file, kind + 7, &f);
         else if (!bls_off && !strcmp(kind, "node-p2p")) run_node_p2p(file, &f);
         else if (!bls_off && !strcmp(kind, "config-parse")) run_config_parse(file, &f);
         else if (!bls_off && !strcmp(kind, "app-options")) run_app_options(file, &f);

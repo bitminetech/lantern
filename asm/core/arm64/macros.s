@@ -139,6 +139,17 @@
     stp     x16, x17, [\dst, #16]
 .endm
 
+/* The NODE_BID_BYTES (72) of a block's bid fields from src to dst; x16, x17. */
+.macro COPY_BID dst, src
+    COPY32  \dst, \src
+    ldp     x16, x17, [\src, #32]
+    stp     x16, x17, [\dst, #32]
+    ldp     x16, x17, [\src, #48]
+    stp     x16, x17, [\dst, #48]
+    ldr     x16, [\src, #64]
+    str     x16, [\dst, #64]
+.endm
+
 /*
  * A part of a value: base = value + its PartRef's offset, count = the PartRef's count.
  * ref is the offset of the PartRef in the value.
@@ -297,7 +308,7 @@
     b.ne    \label
 .endm
 
-/* Call lantern_<fork>_<name> for the fork in x15 (FORK_PHASE0 to FORK_FULU). */
+/* Call lantern_<fork>_<name> for the fork in x15 (FORK_PHASE0 to FORK_GLOAS). */
 .macro FORK_CALL name
     cmp     x15, #FORK_ALTAIR
     b.hs    81f
@@ -323,11 +334,15 @@
     b.hs    86f
     CALL_GLOBAL lantern_electra_\name
     b       89f
-86: CALL_GLOBAL lantern_fulu_\name
+86: cmp     x15, #FORK_GLOAS
+    b.hs    87f
+    CALL_GLOBAL lantern_fulu_\name
+    b       89f
+87: CALL_GLOBAL lantern_gloas_\name
 89:
 .endm
 
-/* Call lantern_<fork>_<name> for the fork in x15, bellatrix to fulu. */
+/* Call lantern_<fork>_<name> for the fork in x15, bellatrix to gloas. */
 .macro FORK_CALL_BELLATRIX name
     cmp     x15, #FORK_CAPELLA
     b.hs    91f
@@ -345,6 +360,10 @@
     b.hs    94f
     CALL_GLOBAL lantern_electra_\name
     b       96f
-94: CALL_GLOBAL lantern_fulu_\name
+94: cmp     x15, #FORK_GLOAS
+    b.hs    95f
+    CALL_GLOBAL lantern_fulu_\name
+    b       96f
+95: CALL_GLOBAL lantern_gloas_\name
 96:
 .endm

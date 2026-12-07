@@ -90,6 +90,7 @@ Every block step, for every fork.
 - [`lantern_get_attesting_indices`](#function-lantern_get_attesting_indices): the attesters of an attestation.
 - [`lantern_get_indexed_attestation`](#function-lantern_get_indexed_attestation): an attestation with its attesters.
 - [`lantern_get_attestation_participation_flag_indices`](#function-lantern_get_attestation_participation_flag_indices): the flags an attestation earns.
+- [`lantern_attestation_flags`](#function-lantern_attestation_flags): gloas get_attestation_participation_flag_indices with the parent's payload made available first.
 - [`lantern_get_beacon_proposer_index`](#function-lantern_get_beacon_proposer_index): the proposer of the state's slot.
 - [`lantern_get_set_bit_count`](#function-lantern_get_set_bit_count): the set bits of a bit vector.
 - [`lantern_xor`](#function-lantern_xor): the xor of two Bytes32.
@@ -4169,7 +4170,7 @@ lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay,
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V. In gloas it jumps to lantern_attestation_flags with `available` 0, and the stack is that one's.
 
 ### ABI
 
@@ -4177,6 +4178,57 @@ lantern_get_attestation_participation_flag_indices(state, data, inclusion_delay,
 - Symbol: `lantern_<fork>_get_attestation_participation_flag_indices` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_attestation_participation_flag_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `data`, `inclusion_delay`, `out`; gloas: `state`, `data`, `inclusion_delay`, `parent_slot`, `out`.
+
+## Function `lantern_attestation_flags`
+
+Gloas get_attestation_participation_flag_indices with the parent's payload made available first.
+
+### Signature
+
+```
+lantern_attestation_flags(state, data, inclusion_delay, parent_slot, out, available) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `data` | input | `AttestationData` |
+| `inclusion_delay` | input | u64 |
+| `parent_slot` | input | u64: the slot of the parent block |
+| `out` | output | [`IndexList`](helpers.md#type-indexlist) of flag indices |
+| `available` | input | u64 in a register: 1 or 0 |
+
+### Returns
+
+- As lantern_get_attestation_participation_flag_indices of gloas.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- lantern_get_attestation_participation_flag_indices of gloas, with the payload index of the parent the OR of `available` and the state's `execution_payload_availability` bit of `parent_slot`.
+- With `available` 1 it gives the flags of an attestation of a block whose bid builds on its parent's payload, as process_parent_execution_payload sets that bit before the block's attestations; node.md, lantern_node_block_rewards, reads them on the block's pre-state.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_attestation_flags`, local to its object (gloas).
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer but `available`.
+- Argument order: `state`, `data`, `inclusion_delay`, `parent_slot`, `out`, `available`.
+
 
 ## Function `lantern_get_beacon_proposer_index`
 

@@ -118,6 +118,10 @@ def anchor(spec, fork, statuses=False, epoch=ANCHOR_EPOCH, extra=0, recent=False
             state.previous_epoch_participation.append(0)
             state.current_epoch_participation.append(0)
             state.inactivity_scores.append(0)
+    if FORKS.index(fork) >= FORKS.index("gloas"):  # compute_ptc takes a committee member at each slot of the ptc_window's epochs
+        active = min(sum(1 for v in state.validators if spec.is_active_validator(v, spec.Epoch(epoch + d)))
+                     for d in range(int(spec.MIN_SEED_LOOKAHEAD) + 1))
+        extra = max(extra, int(spec.SLOTS_PER_EPOCH) - active)
     for k in range(extra):
         i = len(state.validators)
         state.validators.append(
@@ -152,8 +156,12 @@ def anchor(spec, fork, statuses=False, epoch=ANCHOR_EPOCH, extra=0, recent=False
             state.pending_partial_withdrawals.append(spec.PendingPartialWithdrawal(
                 validator_index=k, amount=spec.Gwei(1_000_000_000 + k), withdrawable_epoch=epoch + 10 + k))
             state.pending_consolidations.append(spec.PendingConsolidation(source_index=1 + k, target_index=4 + k))
-    if fork == "fulu":  # as at genesis and at the fork (fulu fork.md)
-        state.proposer_lookahead = spec.initialize_proposer_lookahead(state)
+    if FORKS.index(fork) >= FORKS.index("fulu"):  # as at genesis (test helpers genesis.py) and at the fork (fulu fork.md)
+        from eth_consensus_specs.test.helpers.fulu.state import initialize_proposer_lookahead
+        state.proposer_lookahead = initialize_proposer_lookahead(spec, state)
+    if FORKS.index(fork) >= FORKS.index("gloas"):  # as at genesis (test helpers genesis.py) and at the fork (gloas fork.md)
+        from eth_consensus_specs.test.helpers.gloas.state import initialize_ptc_window
+        state.ptc_window = initialize_ptc_window(spec, state)
     if statuses and fork != "phase0":  # validators live in the beacon chain, for getLiveness (node.md, node-api)
         state.current_epoch_participation[2] = 1
         state.current_epoch_participation[6] = 4
@@ -294,8 +302,13 @@ def block_rewards(spec, fork, pre, block, early, late):
         flags = {int(spec.get_current_epoch(pre)): list(map(int, pre.current_epoch_participation)),
                  int(spec.get_previous_epoch(pre)): list(map(int, pre.previous_epoch_participation))}
         denominator = (int(spec.WEIGHT_DENOMINATOR) - int(spec.PROPOSER_WEIGHT)) * int(spec.WEIGHT_DENOMINATOR) // int(spec.PROPOSER_WEIGHT)
+        args = ()
+        if FORKS.index(fork) >= FORKS.index("gloas"):  # the flags take parent_slot, on the state after the parent's payload
+            args = (pre.latest_block_header.slot,)
+            pre = pre.copy()
+            spec.process_parent_execution_payload(pre, block)
         for a in body.attestations:
-            indices = spec.get_attestation_participation_flag_indices(pre, a.data, pre.slot - a.data.slot)
+            indices = spec.get_attestation_participation_flag_indices(pre, a.data, pre.slot - a.data.slot, *args)
             part = flags[int(a.data.target.epoch)]
             numerator = 0
             for i in sorted(spec.get_attesting_indices(pre, a)):
@@ -454,6 +467,9 @@ def reward_block(spec, fork, pre, variant):
     if fork != "phase0":
         for k in range(int(spec.SYNC_COMMITTEE_SIZE)):
             body.sync_aggregate.sync_committee_bits[k] = (k * 7 + variant) % 4 != 0
+    if FORKS.index(fork) >= FORKS.index("gloas"):  # variant 0: the parent EMPTY; else FULL, with no requests (reward_pre)
+        bid = body.signed_execution_payload_bid.message
+        bid.parent_block_hash = spec.Hash32(b"\x77" * 32) if variant == 0 else pre.latest_execution_payload_bid.block_hash
     return spec.BeaconBlock(slot=slot, proposer_index=proposer, parent_root=spec.hash_tree_root(pre.latest_block_header),
                             body=body)
 
@@ -480,6 +496,8 @@ def reward_pre(spec, fork, offset, member):
         keys = [bytes(v.pubkey) for v in state.validators]
         member = keys.index(bytes(state.current_sync_committee.pubkeys[3]))
         state.balances[member] = sync_reward_values(spec, state)[0] // 2
+    if FORKS.index(fork) >= FORKS.index("gloas"):  # a FULL parent's payload carries no requests (reward_block)
+        state.latest_execution_payload_bid.execution_requests_root = spec.hash_tree_root(spec.ExecutionRequests())
     return state
 
 
@@ -494,9 +512,13 @@ def rewards_check(spec, fork, pre, block, early, late, want):
             op(s, item)
         assert int(s.balances[proposer]) - before == want[field], "rewards: a slashing part differs from the spec's"
     if fork != "phase0":
+        args = ()
+        if FORKS.index(fork) >= FORKS.index("gloas"):  # on the state after the parent's payload, with parent_slot
+            args = (s.latest_block_header.slot,)
+            spec.process_parent_execution_payload(s, block)
         before = int(s.balances[proposer])
         for a in block.body.attestations:
-            spec.process_attestation(s, a)
+            spec.process_attestation(s, a, *args)
         assert int(s.balances[proposer]) - before == want[2], "rewards: the attestations part differs from the spec's"
         t = pre.copy()
         before = int(t.balances[proposer])
@@ -623,6 +645,8 @@ def cases(fork, preset):
     yield from liveness_cases(fork, preset)
     yield from rewards_cases(fork, preset)
     if fork == "phase0":  # the node runs altair to fulu, as the fork choice cases do
+        return
+    if fork == "gloas":  # the api, payload, produce and p2p cases of gloas join at steps 8c and 8d (glamsterdam-design.md)
         return
     spec = module(fork, preset)
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork))
@@ -1759,6 +1783,7 @@ def replay(spec, fork, parts, keep=None):
     store = spec.get_forkchoice_store(anchor_state, anchor_block)
     spe = int(spec.SLOTS_PER_EPOCH)
     later = FORKS.index(fork) >= FORKS.index("bellatrix")
+    gloas = FORKS.index(fork) >= FORKS.index("gloas")
     statuses = {}   # block_hash: the status of its last payload_status step
     optimistic = {}  # block root: execution_optimistic of its import
     pow_blocks = {}
@@ -1766,6 +1791,10 @@ def replay(spec, fork, parts, keep=None):
     def head_root():
         head = spec.get_head(store)
         return bytes(getattr(head, "root", head))
+
+    def head_full():
+        """Whether the head node's payload status is full: always before gloas (beacon-APIs v5, head_v2)."""
+        return not gloas or int(spec.get_head(store).payload_status) == int(spec.PAYLOAD_STATUS_FULL)
 
     def genesis_root(state):
         if int(state.slot) > 0:
@@ -1787,6 +1816,7 @@ def replay(spec, fork, parts, keep=None):
     if later:
         spec.get_pow_block = lambda h: pow_blocks[bytes(h)]
     last_head = head_root()
+    last_full = head_full()
     last_slot = int(store.blocks[last_head].slot)
     last_epoch = int(store.finalized_checkpoint.epoch)
     out = []
@@ -1799,7 +1829,9 @@ def replay(spec, fork, parts, keep=None):
             block = spec.SignedBeaconBlock.decode_bytes(parts[step["block"]])
             if valid and spec.hash_tree_root(block.message) not in store.blocks:  # the node skips a block it holds
                 patch = {}
-                if "blobs" in step:
+                if gloas:
+                    pass  # gloas on_block checks no data availability: the envelope does
+                elif "blobs" in step:
                     blobs = list(spec.Blobs.decode_bytes(parts[step["blobs"]]))
                     proofs = [spec.KZGProof(bytes.fromhex(p[2:])) for p in step.get("proofs") or []]
                     patch["retrieve_blobs_and_proofs"] = lambda _r, b=blobs, q=proofs: (b, q)
@@ -1824,12 +1856,31 @@ def replay(spec, fork, parts, keep=None):
                     spec.on_attester_slashing(store, slashing)
                 root = bytes(spec.hash_tree_root(block.message))
                 opt = False
-                if later:
+                bid = b""
+                if gloas:  # no payload in the block; the event names its bid (beacon-APIs v5)
+                    m = block.message.body.signed_execution_payload_bid.message
+                    bid = b',"builder_index":' + q(m.builder_index) + b',"block_hash":' + qhex(m.block_hash)
+                elif later:
                     h = bytes(block.message.body.execution_payload.block_hash)
                     opt = h != bytes(32) and statuses.get(h) in ("SYNCING", "ACCEPTED")
                 optimistic[root] = opt
                 texts += sse(b"block", b'{"slot":' + q(block.message.slot) + b',"block":' + qhex(root) +
-                             b',"execution_optimistic":' + flag(opt) + b"}")
+                             b',"execution_optimistic":' + flag(opt) + bid + b"}")
+        elif "execution_payload" in step:
+            if valid:  # the node's envelope events carry data availability (node.md, NODE_EV_ENVELOPE)
+                envelope = spec.SignedExecutionPayloadEnvelope.decode_bytes(parts[step["execution_payload"]])
+                saved = spec.is_data_available
+                spec.is_data_available = lambda _root: True
+                try:
+                    spec.on_execution_payload_envelope(store, envelope)
+                finally:
+                    spec.is_data_available = saved
+                h = bytes(envelope.message.payload.block_hash)
+                optimistic[bytes(envelope.message.beacon_block_root)] = statuses.get(h) in ("SYNCING", "ACCEPTED")
+        elif "payload_attestation_message" in step:
+            if valid:
+                message = spec.PayloadAttestationMessage.decode_bytes(parts[step["payload_attestation_message"]])
+                spec.on_payload_attestation_message(store, message, is_from_block=False)
         elif "attestation" in step:
             if valid:
                 spec.on_attestation(store, spec.Attestation.decode_bytes(parts[step["attestation"]]), is_from_block=False)
@@ -1846,13 +1897,28 @@ def replay(spec, fork, parts, keep=None):
                 want = step["checks"]["head"]
                 assert head_root() == bytes.fromhex(want["root"][2:]), "replay: the head of a checks step"
         head = head_root()
+        full = head_full()
+        if head == last_head and full and not last_full:  # gloas: the head's payload became full, head_v2 again
+            state = store.block_states[head]
+            slot = int(state.slot)
+            epoch = slot // spe
+            texts += sse(b"head_v2", b'{"version":"' + fork.encode() + b'","data":{"slot":' + q(slot) + b',"block":' +
+                         qhex(head) + b',"state":' + qhex(spec.hash_tree_root(state)) + b',"payload_status":"full"' +
+                         b',"epoch_transition":false' +
+                         b',"current_epoch_dependent_root":' + qhex(dependent(state, epoch - 1)) +
+                         b',"next_epoch_dependent_root":' + qhex(dependent(state, epoch)) +
+                         b',"execution_optimistic":' + flag(optimistic.get(head, False)) + b"}}")
+        last_full = full
         if head != last_head:
             state = store.block_states[head]
             slot = int(state.slot)
             epoch = slot // spe
 
             def ancestor(root, at):
-                node = spec.ForkChoiceNode(root=spec.Root(root)) if hasattr(spec, "ForkChoiceNode") else spec.Root(root)
+                if gloas:  # the block's pending node: only the roots of ancestors count here
+                    node = spec.ForkChoiceNode(root=spec.Root(root), payload_status=spec.PAYLOAD_STATUS_PENDING)
+                else:
+                    node = spec.ForkChoiceNode(root=spec.Root(root)) if hasattr(spec, "ForkChoiceNode") else spec.Root(root)
                 a = spec.get_ancestor(store, node, spec.Slot(at))
                 return bytes(getattr(a, "root", a))
             if not (last_slot < slot and ancestor(head, last_slot) == last_head):  # chain_reorg (beacon-api.md)
@@ -1868,7 +1934,8 @@ def replay(spec, fork, parts, keep=None):
                          b',"current_duty_dependent_root":' + qhex(dependent(state, epoch)) +
                          b',"execution_optimistic":' + flag(optimistic.get(head, False)) + b"}")
             texts += sse(b"head_v2", b'{"version":"' + fork.encode() + b'","data":{"slot":' + q(slot) + b',"block":' +
-                         qhex(head) + b',"state":' + qhex(spec.hash_tree_root(state)) + b',"payload_status":"full"' +
+                         qhex(head) + b',"state":' + qhex(spec.hash_tree_root(state)) +
+                         (b',"payload_status":"full"' if full else b',"payload_status":"empty"') +
                          b',"epoch_transition":' + flag(epoch > last_slot // spe) +
                          b',"current_epoch_dependent_root":' + qhex(dependent(state, epoch - 1)) +
                          b',"next_epoch_dependent_root":' + qhex(dependent(state, epoch)) +
@@ -1910,7 +1977,10 @@ def reads_texts(spec, fork, parts):
     finalized = bytes(store.finalized_checkpoint.root)
 
     def ancestor(root, slot):
-        node = spec.ForkChoiceNode(root=spec.Root(root)) if hasattr(spec, "ForkChoiceNode") else spec.Root(root)
+        if FORKS.index(fork) >= FORKS.index("gloas"):  # the block's pending node: only the roots of ancestors count here
+            node = spec.ForkChoiceNode(root=spec.Root(root), payload_status=spec.PAYLOAD_STATUS_PENDING)
+        else:
+            node = spec.ForkChoiceNode(root=spec.Root(root)) if hasattr(spec, "ForkChoiceNode") else spec.Root(root)
         a = spec.get_ancestor(store, node, spec.Slot(slot))
         return bytes(getattr(a, "root", a))
 
@@ -2233,7 +2303,10 @@ def transition_reads_texts(fork, preset, parts):
             x = (e + 2) * spe - 1
             if x > head_slot:
                 break
-            below = [c for c in chain if (int(c[1].slot) if c[1] is not None else int(pre.slot)) <= x][-1]
+            below = [c for c in chain if (int(c[1].slot) if c[1] is not None else int(pre.slot)) <= x]
+            if not below:  # the case starts after the bound: no state of the chain there
+                continue
+            below = below[-1]
             if (int(below[1].slot) if below[1] is not None else int(pre.slot)) < highest * spe:
                 continue
             s = chain_state(x)
@@ -2260,6 +2333,8 @@ def schedule_at(fork, last, epoch):
 def transition_read_cases(fork, preset, cases):
     """cases: (name, parts) of the spec's transition core cases of the fork."""
     for name, parts in cases:
+        if "post" not in parts:  # an invalid block: the runner runs the node on the cases with a post-state only
+            continue
         config = schedule_at(fork, fork, int(parts["meta"]["fork_epoch"]))
         spec_b = module(fork, preset)
         texts = run_strict(spec_b, config, lambda: run_strict(module(FORKS[FORKS.index(fork) - 1], preset), config,
@@ -2499,12 +2574,18 @@ def api_values(spec, fork, state, block):
     def cp(c):
         return b'{"epoch":' + q(c.epoch) + b',"root":' + qhex(c.root) + b"}"
     el_header = getattr(state, "latest_execution_payload_header", None)  # the anchor node's block_hash (fork-choice.md)
+    block_hash = el_header.block_hash if el_header is not None else bytes(32)
+    if FORKS.index(fork) >= FORKS.index("gloas"):  # v1 of gloas: each block's pending node, as beacon-APIs v5 NodeV2 gives it
+        weight = spec.get_weight(store, spec.ForkChoiceNode(root=root, payload_status=spec.PAYLOAD_STATUS_PENDING))
+        block_hash = block.body.signed_execution_payload_bid.message.parent_block_hash
+    else:
+        weight = spec.get_weight(store, root)
     fork_choice_body = (  # the store holds the anchor alone
         b'{"justified_checkpoint":' + cp(store.justified_checkpoint) + b',"finalized_checkpoint":' +
         cp(store.finalized_checkpoint) + b',"fork_choice_nodes":[{"slot":' + q(block.slot) + b',"block_root":' + qhex(root) +
         b',"parent_root":' + qhex(block.parent_root) + b',"justified_epoch":' + q(state.current_justified_checkpoint.epoch) +
-        b',"finalized_epoch":' + q(state.finalized_checkpoint.epoch) + b',"weight":' + q(spec.get_weight(store, root)) +
-        b',"validity":"valid","execution_block_hash":' + qhex(el_header.block_hash if el_header is not None else bytes(32)) + b"}]}")
+        b',"finalized_epoch":' + q(state.finalized_checkpoint.epoch) + b',"weight":' + q(weight) +
+        b',"validity":"valid","execution_block_hash":' + qhex(block_hash) + b"}]}")
     lc_bootstrap = None  # the LcStore's bootstrap of the anchor (light-client.md, lantern_lc_store_init), from altair
     if fork != "phase0":
         lc_header = spec.block_to_light_client_header(spec.SignedBeaconBlock(message=block))

@@ -52,7 +52,7 @@ LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
     li      t0, SLOTS_PER_EPOCH
     divu    t0, a0, t0
-    li      t1, (16 * FORK_FULU)
+    li      t1, (16 * FORK_GLOAS)
 1:  beqz    t1, 2f
     add     t2, a1, t1
     ld      t2, 0(t2)

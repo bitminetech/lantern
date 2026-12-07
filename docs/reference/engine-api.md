@@ -50,6 +50,8 @@ Engine API requests and responses.
 
 - Document: [execution-apis 981aa66](https://github.com/ethereum/execution-apis/tree/981aa66d79364be8322a9c358aaf0a571cca0873/src/engine).
 - Section: `common.md`, `authentication.md`, `paris.md`, `shanghai.md`, `cancun.md`, `prague.md`, `osaka.md`.
+- Document: [execution-apis ea956d3](https://github.com/ethereum/execution-apis/tree/ea956d3/src/engine) (2026-12-05).
+- Section: `amsterdam.md`, the methods of gloas: engine_newPayloadV5 (`ExecutionPayloadV4`), engine_forkchoiceUpdatedV4 (`PayloadAttributesV4`, `custodyColumns`) and engine_getPayloadV6.
 - Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs).
 - Section: `get_execution_requests_list` and `kzg_commitment_to_versioned_hash` of electra and deneb `beacon-chain.md`, and the `NewPayloadRequest` of each fork.
 - Document: [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519) JWT and [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515) JWS with HS256; [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112) HTTP/1.1 messages.
@@ -95,19 +97,22 @@ lantern_get_execution_requests_list(execution_requests, out) -> status
 
 ## Function `lantern_engine_new_payload_size`
 
-The room in bytes that lantern_engine_new_payload needs for block: 4096 + for each transaction 8 + twice its bytes + twice the bytes of extra_data + 160 for each withdrawal + 72 for each blob commitment + for each request list 8 + twice its bytes.
+The room in bytes that lantern_engine_new_payload needs for block: 4096 + for each transaction 8 + twice its bytes + twice the bytes of extra_data + 160 for each withdrawal + 72 for each blob commitment + for each request list 8 + twice its bytes. Gloas: of the payload of an envelope, + twice the bytes of `block_access_list`, the commitments those of the bid, and five request lists.
 
 ### Signature
 
 ```
-lantern_engine_new_payload_size(block, out) -> status
+lantern_engine_new_payload_size(block, out) -> status            (bellatrix to fulu)
+lantern_engine_new_payload_size(envelope, bid, out) -> status    (gloas)
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `block` | input | `BeaconBlock` |
+| `block` | input | `BeaconBlock`; bellatrix to fulu |
+| `envelope` | input | `ExecutionPayloadEnvelope`; gloas |
+| `bid` | input | `ExecutionPayloadBid` of the envelope's block; gloas |
 | `out` | output | u64 |
 
 ### Returns
@@ -126,25 +131,28 @@ lantern_engine_new_payload_size(block, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_engine_new_payload_size` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_engine_new_payload_size` inside the object.
+- Symbol: `lantern_<fork>_engine_new_payload_size` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_engine_new_payload_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `block`, `out`.
+- Argument order: `block`, `out`; gloas: `envelope`, `bid`, `out`.
 
 ## Function `lantern_engine_new_payload`
 
-The JSON-RPC request `{"jsonrpc":"2.0","id":id,"method":"engine_newPayloadVn","params":[...]}` of the execution payload of block.
+The JSON-RPC request `{"jsonrpc":"2.0","id":id,"method":"engine_newPayloadVn","params":[...]}` of the execution payload of block, or in gloas of an envelope.
 
 ### Signature
 
 ```
-lantern_engine_new_payload(block, id, scratch, out) -> status
+lantern_engine_new_payload(block, id, scratch, out) -> status            (bellatrix to fulu)
+lantern_engine_new_payload(envelope, bid, id, scratch, out) -> status    (gloas)
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `block` | input | `BeaconBlock` |
+| `block` | input | `BeaconBlock`; bellatrix to fulu |
+| `envelope` | input | `ExecutionPayloadEnvelope`; gloas |
+| `bid` | input | `ExecutionPayloadBid` of the envelope's block; gloas |
 | `id` | input | u64: the JSON-RPC id |
 | `scratch` | scratch | `Scratch` |
 | `out` | output | `ByteList`, its `size` set by the caller |
@@ -156,8 +164,8 @@ lantern_engine_new_payload(block, id, scratch, out) -> status
 
 ### Function does
 
-- Bellatrix: engine_newPayloadV1 with the `ExecutionPayloadV1`. Capella: V2 with the `ExecutionPayloadV2`, its `withdrawals`. Deneb: V3 with the `ExecutionPayloadV3`, its `blobGasUsed` and `excessBlobGas`, the versioned hashes of `blob_kzg_commitments` and the block's `parent_root`. Electra and fulu: V4, which adds lantern_get_execution_requests_list of `execution_requests`.
-- The versions follow the fork of the block: bellatrix engine_newPayloadV1, engine_forkchoiceUpdatedV1 (`PayloadAttributesV1`) and engine_getPayloadV1; capella V2, V2 (`PayloadAttributesV2`) and V2; deneb V3, V3 (`PayloadAttributesV3`) and V3; electra engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV4; fulu engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV5 (osaka.md: `BlobsBundleV2`).
+- Bellatrix: engine_newPayloadV1 with the `ExecutionPayloadV1`. Capella: V2 with the `ExecutionPayloadV2`, its `withdrawals`. Deneb: V3 with the `ExecutionPayloadV3`, its `blobGasUsed` and `excessBlobGas`, the versioned hashes of `blob_kzg_commitments` and the block's `parent_root`. Electra and fulu: V4, which adds lantern_get_execution_requests_list of `execution_requests`. Gloas: V5 with the `ExecutionPayloadV4` of the envelope's payload (the V3 fields, then `blockAccessList` and `slotNumber`), the versioned hashes of the bid's `blob_kzg_commitments`, the envelope's `parent_beacon_block_root`, and lantern_get_execution_requests_list of the envelope's `execution_requests`.
+- The versions follow the fork of the block: bellatrix engine_newPayloadV1, engine_forkchoiceUpdatedV1 (`PayloadAttributesV1`) and engine_getPayloadV1; capella V2, V2 (`PayloadAttributesV2`) and V2; deneb V3, V3 (`PayloadAttributesV3`) and V3; electra engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV4; fulu engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV5 (osaka.md: `BlobsBundleV2`); gloas engine_newPayloadV5, engine_forkchoiceUpdatedV4 (`PayloadAttributesV4`) and engine_getPayloadV6 (amsterdam.md).
 - Writes JSON compact, with no spaces, in the field order of the spec's lists: a `QUANTITY` is lowercase hex with no leading zeros, `0x0` for zero; `DATA` is lowercase hex, two digits a byte.
 
 ### Function never
@@ -172,13 +180,13 @@ lantern_engine_new_payload(block, id, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_engine_new_payload` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_engine_new_payload` inside the object.
+- Symbol: `lantern_<fork>_engine_new_payload` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_engine_new_payload` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `block`, `id`, `scratch`, `out`.
+- Argument order: `block`, `id`, `scratch`, `out`; gloas: `envelope`, `bid`, `id`, `scratch`, `out`.
 
 ## Function `lantern_engine_forkchoice_updated`
 
-The JSON-RPC request `{"jsonrpc":"2.0","id":id,"method":"engine_forkchoiceUpdatedVn","params":[{"headBlockHash":...,"safeBlockHash":...,"finalizedBlockHash":...},attributes]}`: V1 for bellatrix, V2 for capella, V3 for deneb and later.
+The JSON-RPC request `{"jsonrpc":"2.0","id":id,"method":"engine_forkchoiceUpdatedVn","params":[{"headBlockHash":...,"safeBlockHash":...,"finalizedBlockHash":...},attributes]}`: V1 for bellatrix, V2 for capella, V3 for deneb to fulu, V4 for gloas with a third parameter `custodyColumns`.
 
 ### Signature
 
@@ -190,7 +198,7 @@ lantern_engine_forkchoice_updated(state, attributes, id, out) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `ForkchoiceState` |
+| `state` | input | `ForkchoiceState`: the head, safe and finalized block hashes (96 bytes); gloas: then `custody_columns` (16 bytes) |
 | `attributes` | input | `PayloadAttributes`, or 0 for none |
 | `id` | input | u64 |
 | `out` | output | `ByteList`, its `size` set by the caller |
@@ -200,14 +208,11 @@ lantern_engine_forkchoice_updated(state, attributes, id, out) -> status
 - `LANTERN_OK`: `out` holds the request.
 - `LANTERN_BUFFER_TOO_SMALL`: `out` has room for fewer than 512 bytes, or with `attributes` fewer than 1024 bytes + 192 for each withdrawal.
 
-### Caller must
-
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-
 ### Function does
 
-- With `attributes` 0: `null`. Else `{"timestamp":…,"prevRandao":…,"suggestedFeeRecipient":…}`, from capella with `"withdrawals":[…]` of `WithdrawalV1` objects (`index`, `validatorIndex`, `address`, `amount`), from deneb with `"parentBeaconBlockRoot":…` (paris.md, shanghai.md, cancun.md).
-- The versions follow the fork of the block: bellatrix engine_newPayloadV1, engine_forkchoiceUpdatedV1 (`PayloadAttributesV1`) and engine_getPayloadV1; capella V2, V2 (`PayloadAttributesV2`) and V2; deneb V3, V3 (`PayloadAttributesV3`) and V3; electra engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV4; fulu engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV5 (osaka.md: `BlobsBundleV2`).
+- With `attributes` 0: `null`. Else `{"timestamp":…,"prevRandao":…,"suggestedFeeRecipient":…}`, from capella with `"withdrawals":[…]` of `WithdrawalV1` objects (`index`, `validatorIndex`, `address`, `amount`), from deneb with `"parentBeaconBlockRoot":…`, from gloas with `"slotNumber":…,"targetGasLimit":…` (paris.md, shanghai.md, cancun.md, amsterdam.md).
+- Gloas `custodyColumns`: with `attributes` 0 the 16 bytes of `custody_columns` of `state` as `DATA`; else `null`, as prepare_execution_payload of gloas validator.md passes `custody_columns=None`.
+- The versions follow the fork of the block: bellatrix engine_newPayloadV1, engine_forkchoiceUpdatedV1 (`PayloadAttributesV1`) and engine_getPayloadV1; capella V2, V2 (`PayloadAttributesV2`) and V2; deneb V3, V3 (`PayloadAttributesV3`) and V3; electra engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV4; fulu engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV5 (osaka.md: `BlobsBundleV2`); gloas engine_newPayloadV5, engine_forkchoiceUpdatedV4 (`PayloadAttributesV4`) and engine_getPayloadV6 (amsterdam.md).
 - Writes JSON compact, with no spaces, in the field order of the spec's lists: a `QUANTITY` is lowercase hex with no leading zeros, `0x0` for zero; `DATA` is lowercase hex, two digits a byte.
 
 ### Function never
@@ -222,13 +227,13 @@ lantern_engine_forkchoice_updated(state, attributes, id, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_engine_forkchoice_updated` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_engine_forkchoice_updated` inside the object.
+- Symbol: `lantern_<fork>_engine_forkchoice_updated` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_engine_forkchoice_updated` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `attributes`, `id`, `out`.
 
 ## Function `lantern_engine_get_payload`
 
-The JSON-RPC request `{"jsonrpc":"2.0","id":id,"method":"engine_getPayloadVn","params":["0x<payload id>"]}`: V1 for bellatrix, V2 for capella, V3 for deneb, V4 for electra, V5 for fulu.
+The JSON-RPC request `{"jsonrpc":"2.0","id":id,"method":"engine_getPayloadVn","params":["0x<payload id>"]}`: V1 for bellatrix, V2 for capella, V3 for deneb, V4 for electra, V5 for fulu, V6 for gloas.
 
 ### Signature
 
@@ -251,7 +256,7 @@ lantern_engine_get_payload(payload_id, id, out) -> status
 
 ### Function does
 
-- The versions follow the fork of the block: bellatrix engine_newPayloadV1, engine_forkchoiceUpdatedV1 (`PayloadAttributesV1`) and engine_getPayloadV1; capella V2, V2 (`PayloadAttributesV2`) and V2; deneb V3, V3 (`PayloadAttributesV3`) and V3; electra engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV4; fulu engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV5 (osaka.md: `BlobsBundleV2`).
+- The versions follow the fork of the block: bellatrix engine_newPayloadV1, engine_forkchoiceUpdatedV1 (`PayloadAttributesV1`) and engine_getPayloadV1; capella V2, V2 (`PayloadAttributesV2`) and V2; deneb V3, V3 (`PayloadAttributesV3`) and V3; electra engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV4; fulu engine_newPayloadV4, engine_forkchoiceUpdatedV3 and engine_getPayloadV5 (osaka.md: `BlobsBundleV2`); gloas engine_newPayloadV5, engine_forkchoiceUpdatedV4 (`PayloadAttributesV4`) and engine_getPayloadV6 (amsterdam.md).
 - Writes JSON compact, with no spaces, in the field order of the spec's lists: a `QUANTITY` is lowercase hex with no leading zeros, `0x0` for zero; `DATA` is lowercase hex, two digits a byte.
 
 ### Function never
@@ -266,7 +271,7 @@ lantern_engine_get_payload(payload_id, id, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_engine_get_payload` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_engine_get_payload` inside the object.
+- Symbol: `lantern_<fork>_engine_get_payload` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_engine_get_payload` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `payload_id`, `id`, `out`.
 
@@ -320,7 +325,10 @@ lantern_engine_json_decode(type, json, scratch, out, fault) -> status
 
 ## Function `lantern_get_execution_requests`
 
-get_execution_requests of electra `validator.md`: the `ExecutionRequests` of the request lists of engine_getPayloadV4 and V5.
+get_execution_requests of electra `validator.md` (gloas: of gloas `validator.md`): the `ExecutionRequests` of the request lists of engine_getPayloadV4, V5 and V6.
+
+- Electra and fulu: three types, deposits, withdrawals and consolidations, each list at most its limit.
+- Gloas: five types, builder deposits and builder exits after them; each list is progressive and has no limit.
 
 ### Signature
 
@@ -338,7 +346,7 @@ lantern_get_execution_requests(list, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the requests.
-- `LANTERN_INVALID_ENCODING`: `list` is no SSZ encoding of `ExecutionRequestsList`, or the spec's asserts reject it: a type of no request, a request with no data, types out of ascending order, data that is no SSZ encoding of the type's request list. `out` is not valid.
+- `LANTERN_INVALID_ENCODING`: `list` is no SSZ encoding of `ExecutionRequestsList`, or the spec's asserts reject it: a type of no request of the fork, a request with no data, types out of ascending order, data that is no SSZ encoding of the type's request list. `out` is not valid.
 - `LANTERN_BUFFER_TOO_SMALL`: `out` has room for fewer bytes than the requests.
 
 ### Function never
@@ -348,41 +356,42 @@ lantern_get_execution_requests(list, out) -> status
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V; 176 bytes on each ISA in gloas.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_execution_requests` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_execution_requests` inside the object.
+- Symbol: `lantern_<fork>_get_execution_requests` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_execution_requests` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `list`, `out`.
 
 ## Function `lantern_get_payload_attributes`
 
-The `PayloadAttributes` of prepare_execution_payload (bellatrix `validator.md`, with the changes of capella and deneb), for a state at the slot of the block to propose.
+The `PayloadAttributes` of prepare_execution_payload (bellatrix `validator.md`, with the changes of capella, deneb and gloas), for a state at the slot of the block to propose.
 
 ### Signature
 
 ```
-lantern_get_payload_attributes(state, fee_recipient, config, scratch, out) -> status
+lantern_get_payload_attributes(state, preferences, config, scratch, out, requests) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState`: at the slot of the block |
-| `fee_recipient` | input | `ExecutionAddress`: 20 bytes |
+| `state` | input, gloas: changed | `BeaconState`: at the slot of the block; gloas: a copy the call may change |
+| `preferences` | input | The proposer's preferences: its `ExecutionAddress` (20 bytes), then 4 bytes; gloas: `target_gas_limit` (u64) at 24 |
 | `config` | input | `Config` |
 | `scratch` | scratch | `Scratch` |
 | `out` | output | `PayloadAttributes` |
+| `requests` | input | Gloas: the `ExecutionRequests` of the parent's payload when the payload builds on it (should_build_on_full), else 0; read from gloas only |
 
 ### Returns
 
 - `LANTERN_OK`: `out` holds the attributes.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short for lantern_get_expected_withdrawals.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short for lantern_get_expected_withdrawals; gloas: or for apply_parent_execution_payload, or `state` lacks room for its appends.
 - `LANTERN_INVALID_OVERFLOW`: the time of the slot leaves the Uint64 range.
-- Another `LANTERN_INVALID_*` code: a check of lantern_get_expected_withdrawals failed.
+- Another `LANTERN_INVALID_*` code: a check of lantern_get_expected_withdrawals failed; gloas: or a check of apply_parent_execution_payload (its result).
 
 ### Caller must
 
@@ -392,9 +401,12 @@ lantern_get_payload_attributes(state, fee_recipient, config, scratch, out) -> st
 
 - `timestamp`: compute_time_at_slot of `state.genesis_time` and `state.slot`.
 - `prev_randao`: get_randao_mix of the state's current epoch.
-- `suggested_fee_recipient`: `fee_recipient`, then 4 zero bytes.
+- `suggested_fee_recipient`: the 20 bytes of `preferences`, then 4 zero bytes.
 - From capella, `withdrawals`: the `withdrawals` of get_expected_withdrawals, each its 44 SSZ bytes; in bellatrix none.
+- Gloas, `requests` not 0 (a full parent): apply_parent_execution_payload of `requests` to `state` first, then the `withdrawals` of get_expected_withdrawals of `state`.
+- Gloas, `requests` 0 (an empty parent): the `withdrawals` are `state.payload_expected_withdrawals`.
 - From deneb, `parent_beacon_block_root`: hash_tree_root of `state.latest_block_header`; zero before.
+- Gloas: `slot_number` is `state.slot`, `target_gas_limit` the u64 at 24 in `preferences`; zero before gloas.
 
 ### Function never
 
@@ -408,13 +420,13 @@ lantern_get_payload_attributes(state, fee_recipient, config, scratch, out) -> st
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_get_payload_attributes` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_get_payload_attributes` inside the object.
+- Symbol: `lantern_<fork>_get_payload_attributes` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_get_payload_attributes` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `state`, `fee_recipient`, `config`, `scratch`, `out`.
+- Argument order: `state`, `preferences`, `config`, `scratch`, `out`, `requests`.
 
 ## Function `lantern_engine_exchange_capabilities`
 
-The JSON-RPC request of engine_exchangeCapabilities with the methods lantern calls: engine_newPayloadV1 to V4, engine_forkchoiceUpdatedV1 to V3 and engine_getPayloadV1 to V5.
+The JSON-RPC request of engine_exchangeCapabilities with the methods lantern calls: engine_newPayloadV1 to V5, engine_forkchoiceUpdatedV1 to V4 and engine_getPayloadV1 to V6.
 
 ### Signature
 
@@ -1392,6 +1404,7 @@ The ForkchoiceStateV1 of engine_forkchoiceUpdated.
 | 0 | `head_block_hash` | Hash32 | The payload block hash of the head |
 | 32 | `safe_block_hash` | Hash32 | Of the safe block |
 | 64 | `finalized_block_hash` | Hash32 | Of the finalized block |
+| 96 | `custody_columns` | 16 bytes | Gloas: `custodyColumns` of engine_forkchoiceUpdatedV4, the node's custody columns as a bit array of `CELLS_PER_EXT_BLOB` bits (column i: bit i % 8 of byte i / 8); not read before gloas |
 
 ## Type `PayloadAttributes`
 
@@ -1405,12 +1418,14 @@ The payload attributes of engine_forkchoiceUpdated for a payload to build.
 | 8 | `prev_randao` | Bytes32 | |
 | 40 | `suggested_fee_recipient` | ExecutionAddress | 20 bytes, then 4 zero bytes |
 | 64 | `parent_beacon_block_root` | Root | From deneb |
-| 96 | `withdrawals` | u64 | From capella: the count of withdrawals, at most `MAX_WITHDRAWALS_PER_PAYLOAD` |
-| 104 | the withdrawals | | Each the 44 SSZ bytes of a `Withdrawal` |
+| 96 | `slot_number` | u64 | From gloas |
+| 104 | `target_gas_limit` | u64 | From gloas |
+| 112 | `withdrawals` | u64 | From capella: the count of withdrawals, at most `MAX_WITHDRAWALS_PER_PAYLOAD` |
+| 120 | the withdrawals | | Each the 44 SSZ bytes of a `Withdrawal` |
 
 ### Rules
 
-- `PayloadAttributes__mem` (104 + 44 * `MAX_WITHDRAWALS_PER_PAYLOAD`) bytes.
+- `PayloadAttributes__mem` (120 + 44 * `MAX_WITHDRAWALS_PER_PAYLOAD`) bytes.
 
 ## Type `EngineResponse`
 
@@ -1428,7 +1443,7 @@ What lantern_engine_parse_response reads from a JSON-RPC response.
 | 40 | `latest_valid_hash` | Hash32 | |
 | 72 | `has_payload_id` | u64 | 1 when `payloadId` is not null |
 | 80 | `payload_id` | 8 bytes | |
-| 88 | `capabilities` | u64 | Bits 0 to 3: engine_newPayloadV1 to V4; bits 4 to 6: engine_forkchoiceUpdatedV1 to V3; bits 7 to 11: engine_getPayloadV1 to V5 |
+| 88 | `capabilities` | u64 | Bits 0 to 3: engine_newPayloadV1 to V4; bits 4 to 6: engine_forkchoiceUpdatedV1 to V3; bits 7 to 11: engine_getPayloadV1 to V5; bit 12 engine_newPayloadV5, bit 13 engine_forkchoiceUpdatedV4, bit 14 engine_getPayloadV6 |
 | 96 | `result_offset` | u64 | engine_getPayload: the offset of the `result` object from the body's first byte |
 | 104 | `result_length` | u64 | engine_getPayload: the bytes of the `result` object |
 

@@ -470,10 +470,12 @@
 .set PayloadAttributes_prev_randao, 8
 .set PayloadAttributes_suggested_fee_recipient, 40
 .set PayloadAttributes_parent_beacon_block_root, 64
-.set PayloadAttributes_withdrawals, 96
-.set PAYLOAD_ATTRIBUTES_WITHDRAWAL, 104
+.set PayloadAttributes_slot_number, 96           /* gloas */
+.set PayloadAttributes_target_gas_limit, 104     /* gloas */
+.set PayloadAttributes_withdrawals, 112
+.set PAYLOAD_ATTRIBUTES_WITHDRAWAL, 120
 .set PAYLOAD_ATTRIBUTES_WITHDRAWAL_SIZE, 44
-.set PayloadAttributes__mem, 104 + 44 * MAX_WITHDRAWALS_PER_PAYLOAD
+.set PayloadAttributes__mem, 120 + 44 * MAX_WITHDRAWALS_PER_PAYLOAD
 .set PAYLOAD_ATTRIBUTES_ROOM, (PayloadAttributes__mem + 7) / 8 * 8   /* its bytes in scratch */
 .set FCU_JSON_ATTRIBUTES, 24 + 1024 + 192 * MAX_WITHDRAWALS_PER_PAYLOAD  /* the room of an engine_forkchoiceUpdated with attributes */
 .set ENGINE_STATUS_VALID, 1
@@ -880,6 +882,7 @@
 .set GOSSIP_BLINDED_BLOCK, 64          /* lantern_node_gossip: publishBlindedBlockV2's checks, no gossip topic */
 .set PUBLISH_BLINDED, 64               /* the cursor of a publish entry: 1 for a blinded block */
 .set PUBLISH_CALL, 72                  /* its NODE_BUILDER_SUBMIT call + 1 while in flight, else 0 */
+.set PUBLISH_HASH, 80                  /* its block's bid fields (gloas, NODE_BID_BYTES), zero before gloas */
 .set DOMAIN_APPLICATION_BUILDER, 0x01000000  /* builder-specs bellatrix builder.md: DomainType('0x00000001'), its bytes as a little endian u32 */
 .set BUILDER_PROPOSAL_DELAY_TOLERANCE_MS, 1000  /* builder-specs bellatrix validator.md: 1 second */
 .set BUILDER_FALLBACK_SKIPS, 3         /* the liveness failsafe (beacon-api.md, produceBlockV3): Lighthouse v8.3.3's defaults */
@@ -937,7 +940,9 @@
 .set Node_head_due, Node_base_slot + 1600  /* 1 when the store may have changed since the last get_head */
 .set Node_head_slot, Node_base_slot + 1608  /* the store's slot at the last get_head */
 .set Node_fcu_wait, Node_base_slot + 1616  /* after a failed engine_forkchoiceUpdated, the slot from which the next goes */
-.set Node_metrics, Node_base_slot + 1624  /* NodeMetrics (metrics.md): the counters and delay histograms of the metrics */
+.set Node_head_status, Node_base_slot + 1624  /* gloas: the payload status of the head node (PAYLOAD_STATUS_EMPTY or FULL); 0 before gloas */
+.set Node_event_status, Node_base_slot + 1632  /* gloas: the head's payload status at the last head_v2 event */
+.set Node_metrics, Node_base_slot + 1640  /* NodeMetrics (metrics.md): the counters and delay histograms of the metrics */
 .set NODE_FIXED, Node_metrics + NodeMetrics__mem
 .set Eth1Count_number, 0               /* Eth1Count (node.md) */
 .set Eth1Count_count, 8
@@ -961,7 +966,7 @@
 .set NODE_REQUEST_MS, 10000            /* a request of the node with no response bytes for this long goes (node.md, the request timeout) */
 .set NODE_COLUMN_PEERS, 2              /* a sampled column with fewer peers of its custody is short (node.md); the code counts to 2 with two masks */
 .set NODE_PEER_SPARE_SHIFT, 3          /* the spare room of the peers part: its capacity >> this */
-.set NODE_HEAD_WORKS, (1 << NODE_WORK_IMPORT_BLOCK) | (1 << NODE_WORK_JUSTIFIED_STATE) | (1 << NODE_WORK_ATTESTATION) | (1 << NODE_WORK_ATTESTER_SLASHING) | (1 << NODE_WORK_BLOCK_ATTESTATION) | (1 << NODE_WORK_BLOCK_SLASHING) | (1 << NODE_WORK_GOSSIP_VOTE)  /* the works that write the store */
+.set NODE_HEAD_WORKS, (1 << NODE_WORK_IMPORT_BLOCK) | (1 << NODE_WORK_JUSTIFIED_STATE) | (1 << NODE_WORK_ATTESTATION) | (1 << NODE_WORK_ATTESTER_SLASHING) | (1 << NODE_WORK_BLOCK_ATTESTATION) | (1 << NODE_WORK_BLOCK_SLASHING) | (1 << NODE_WORK_GOSSIP_VOTE) | (1 << NODE_WORK_IMPORT_ENVELOPE) | (1 << NODE_WORK_PTC_MESSAGE)  /* the works that write the store */
 .set NODE_GOSSIP_STATES, 2             /* the shared proposer states of gossip (node.md, NodeGossipState) */
 .set NodeGossipState_state, 0          /* BufferId of the state, 0 for none */
 .set NodeGossipState_root, 8           /* the parent root of its messages */
@@ -990,7 +995,14 @@
 .set NodeBlock_payload_status, 120     /* PAYLOAD_STATUS_* its import takes, from the execution engine's answer */
 .set NodeBlock_retry, 128              /* the slot from which its engine_newPayload may go again */
 .set NodeBlock_length, 136             /* the bytes of its SSZ bytes */
-.set NodeBlock__mem, 144
+.set NodeBlock_parent_block_hash, 144  /* gloas: its bid's parent_block_hash, block_hash and builder_index (NODE_BID_BYTES); zero before gloas */
+.set NodeBlock_block_hash, 176
+.set NodeBlock_builder_index, 208
+.set NodeBlock_envelope_id, 216        /* gloas: its SignedExecutionPayloadEnvelope's SSZ bytes, 0 for none */
+.set NodeBlock_envelope_status, 224    /* gloas: NODE_ENVELOPE_* */
+.set NodeBlock_envelope_length, 232    /* gloas: the bytes of the envelope's SSZ bytes */
+.set NodeBlock__mem, 240
+.set NODE_BID_BYTES, 72                /* a block's bid fields the node keeps: parent_block_hash, block_hash, builder_index */
 .set NODE_BLOCK_WAITING, 1             /* its parent is not imported yet, or its slot has not begun */
 .set NODE_BLOCK_IMPORTING, 2           /* an IMPORT_BLOCK work is queued */
 .set NODE_BLOCK_IMPORTED, 3
@@ -1002,6 +1014,17 @@
 .set NODE_BLOCK_FREE, 9                /* no block: root and parent_root all 0xff bytes, slot 2^64 - 1 */
 .set NODE_BLOCK_BF_CHECKING, 10        /* of the backfill: its BACKFILL work is queued */
 .set NODE_BLOCK_BACKFILL, 11           /* of the backfill: root and signature checked; it waits to join the Db */
+
+/* NODE_ENVELOPE_*: the envelope of a gloas NodeBlock (glamsterdam design G3, G5). In gloas the entry's blobs,
+ * data_available, payload_status and retry are its envelope's. */
+.set NODE_ENVELOPE_NONE, 0
+.set NODE_ENVELOPE_WAITING, 1          /* its block is not imported yet */
+.set NODE_ENVELOPE_BLOBS, 2            /* from the network: it needs column sidecars the node does not hold */
+.set NODE_ENVELOPE_PAYLOAD, 3          /* with NODE_FLAG_ENGINE: its engine_newPayload is due */
+.set NODE_ENVELOPE_EXECUTING, 4        /* its engine_newPayload is queued or sent */
+.set NODE_ENVELOPE_IMPORTING, 5        /* an IMPORT_ENVELOPE work is queued */
+.set NODE_ENVELOPE_IMPORTED, 6         /* in store.payloads */
+.set NODE_ENVELOPE_INVALID, 7
 
 /* NodeBlob: a blob sidecar the node holds */
 .set NodeBlob_block_root, 0            /* hash_tree_root of its signed_block_header.message */
@@ -1150,6 +1173,14 @@
 .set NodeProposer_pubkey, 88            /* BLSPubkey: 48 bytes of the registration */
 .set NodeProposer__mem, 136
 
+/* NodePrepare: a gloas preparation (node.md, lantern_node_payload_attributes). */
+.set NodePrepare_head, 0                /* in: the ForkChoiceNode of the head: its node index, its payload status */
+.set NodePrepare_fee_recipient, 16      /* in: the proposer's ExecutionAddress (20 bytes, then 4 zero bytes); out: its preferences' */
+.set NodePrepare_target_gas_limit, 40   /* out: at fee_recipient + 24, the preferences get_payload_attributes reads */
+.set NodePrepare_seen, 48               /* in: the node's seen */
+.set NodePrepare_full, 56               /* out: 1 on a full parent */
+.set NodePrepare__mem, 64
+
 /* NodeStepResult: the output of lantern_node_step */
 .set NodeStepResult_accepted, 0        /* events handled, from the first */
 .set NodeStepResult_wakeup, 8          /* monotonic ms by which the next step is due; 2^64 - 1 for none */
@@ -1167,7 +1198,7 @@
 .set NODE_EV_ATTESTER_SLASHING, 4      /* 24 a ByteList of the SSZ bytes */
 .set NODE_EV_POW_BLOCK, 5              /* 24 a ByteList of the SSZ bytes */
 .set NODE_EV_PAYLOAD_STATUS, 6         /* 16 block_hash, 48 status, 56 has_latest, 64 latest_valid_hash */
-.set NODE_EV_WORK_DONE, 7              /* the work's fields from 16 (as NodeAction), then 72 result, 80 checkpoint epoch, 88 root, 120 index */
+.set NODE_EV_WORK_DONE, 7              /* the work's fields from 16 (as NodeAction), then 72 result, 80 checkpoint epoch, 88 root, 120 index, 128 hash */
 .set NODE_EV_P2P, 8                    /* 16 a libp2p shell result Event */
 .set NODE_EV_ENGINE, 9                 /* 16 0: 24 a ByteList of bytes the execution engine sent; 16 1: the connection failed */
 .set NODE_EV_ENR, 10                   /* 24 a ByteList of a node record discv5 found */
@@ -1177,11 +1208,13 @@
 .set NODE_EV_API_CLOSED, 14           /* 16 the connection: it closed */
 .set NODE_EV_BUILDER, 15              /* 16 a builder call, + 256 for a failure; 24 a ByteList of the builder's whole answer */
 .set NODE_EV_DB_ARCHIVE, 16            /* 16 a state segment, 24 an offset, 32 the DbRecord written, kind 0 for none */
-.set NODE_EV_LAST, 16
+.set NODE_EV_ENVELOPE, 17              /* gloas: 16 data_available, 24 a ByteList of a SignedExecutionPayloadEnvelope's SSZ bytes */
+.set NODE_EV_PAYLOAD_ATTESTATION, 18   /* gloas: 24 a ByteList of a PayloadAttestationMessage's SSZ bytes, from the wire */
+.set NODE_EV_LAST, 18
 .set NODE_EV_DB_ARCHIVE_SIZE, 112
 .set NodeEvent_result, 72
 .set NodeEvent_checkpoint, 80
-.set NODE_EV_WORK_DONE_SIZE, 128
+.set NODE_EV_WORK_DONE_SIZE, 200
 .set NodeEvent_bytes, 24               /* a ByteList whose bytes start at its offset 24 */
 
 /* NodeAction kinds, after the size and kind header */
@@ -1234,7 +1267,7 @@
 .set NODE_WORK_GOSSIP, 7               /* a: head state; b: proposer state; c: justified state; data: the message; target: its Handle; arg: topic + 256 * subnet */
 .set NODE_WORK_SYNC_BLOCK, 8           /* data: a block's SSZ bytes from a response; target: its NodeBlock index */
 .set NODE_WORK_BLOB, 9                 /* data: a sidecar's SSZ bytes from a response; target: its NodeBlob index; arg: 0 BlobSidecar, 1 DataColumnSidecar */
-.set NODE_WORK_NEW_PAYLOAD, 10         /* data: a block's SSZ bytes; target: its NodeBlock index; arg: the JSON-RPC id */
+.set NODE_WORK_NEW_PAYLOAD, 10         /* data: a block's SSZ bytes, or with a gloas envelope's; a: 0, or the envelope's block's post-state; target: the NodeBlock index; arg: the JSON-RPC id */
 .set NODE_WORK_FORKCHOICE, 11          /* arg: the JSON-RPC id */
 .set NODE_WORK_SLOTS, 12               /* a: a state; arg: the slot to process it to */
 .set NODE_WORK_UPGRADE, 13             /* a: a state at the fork's first slot; b: the buffer for the upgraded state; arg: the fork */
@@ -1276,6 +1309,8 @@
 .set NODE_WORK_ARCHIVE_LOAD, 42        /* a: the state to write; b: with a diff, the full record's NODE_DB_REF; data: the record's NODE_DB_REF */
 .set NODE_WORK_CUSTODY, 43             /* a: F's post-state: the custody group count of the node's validators */
 .set NODE_WORK_RECONSTRUCT, 44         /* b: the sidecars' buffer; data: the held sidecars, joined */
+.set NODE_WORK_IMPORT_ENVELOPE, 45     /* gloas: a: its block's post-state; data: a SignedExecutionPayloadEnvelope; target: its block's NodeBlock index; arg: its payload status */
+.set NODE_WORK_PTC_MESSAGE, 46         /* gloas: a: the post-state of its block; data: a PayloadAttestationMessage from the wire */
 .set NODE_LC_ID, 2                     /* the BufferId of the light client store (lantern_node_init: Caller must) */
 .set NODE_PUBLISH_DECODE, 1            /* NodeApi member of a publishBlockV2: its phase */
 .set NODE_PUBLISH_SIDECARS, 2
@@ -1294,6 +1329,7 @@
 .set NODE_VOTES_MAX, 130               /* MAX_ATTESTATIONS + MAX_ATTESTER_SLASHINGS: the votes of a block the node takes */
 .set NodeEvent_root, NodeEvent_checkpoint + 8  /* GOSSIP of a valid beacon_block, SYNC_BLOCK: its root; of a valid blob_sidecar, BLOB: the root of its block header */
 .set NodeEvent_index, NodeEvent_root + 32      /* GOSSIP of a valid beacon_block, SYNC_BLOCK: its blob commitments; of a valid blob_sidecar: its index */
+.set NodeEvent_hash, NodeEvent_index + 8       /* GOSSIP of a valid beacon_block, SYNC_BLOCK: its bid's NODE_BID_BYTES (gloas), else zero */
 .set NodeEvent_chunk, NODE_EV_WORK_DONE_SIZE   /* SERVE: a ByteList of the response chunk after the WORK_DONE fields; NEW_PAYLOAD, FORKCHOICE: of the HTTP request */
 .set NodeEvent_api, NodeEvent_chunk           /* API_CHUNK: sent, flags, a JsonCursor, after the chunk */
 .set NodeEvent_api_bytes, NodeEvent_api + 616 /* API_CHUNK: a ByteList of the chunk's bytes */
@@ -1410,7 +1446,9 @@
 .set ApiView_duties, 1520               /* getProposerDuties: lantern_node_proposers's out, 32 + 8 * SLOTS_PER_EPOCH bytes */
 .set ApiView_event_slot, ApiView_duties + 32 + 8 * SLOTS_PER_EPOCH  /* an event (beacon-api.md, eventstream): its slot */
 .set ApiView_event_epoch, ApiView_event_slot + 8
-.set ApiView_event_flags, ApiView_event_slot + 16   /* 1 epoch_transition, 2 execution_optimistic */
+.set ApiView_event_flags, ApiView_event_slot + 16   /* 1 epoch_transition, 2 execution_optimistic, API_EVENT_FULL, API_EVENT_BID */
+.set API_EVENT_FULL, 4                  /* head_v2: payload_status "full", else "empty" (gloas) */
+.set API_EVENT_BID, 8                   /* block (gloas): builder_index at event_current, block_hash at event_previous */
 .set ApiView_event_block, ApiView_event_slot + 24   /* lantern_node_event_roots's out: block, state, previous, current */
 .set ApiView_event_state, ApiView_event_slot + 56
 .set ApiView_event_previous, ApiView_event_slot + 88
@@ -1517,7 +1555,9 @@
 .set LC_AGGREGATE_ROOM, (LC_AGGREGATE + 7) & ~7
 .set LC_COMMITTEE, 48 * SYNC_COMMITTEE_SIZE + 48            /* the SSZ bytes of a SyncCommittee */
 .set LC_HEADER_ROOM, 864                   /* a LightClientHeader: 244, a deneb ExecutionPayloadHeader's fixed part, MAX_EXTRA_DATA_BYTES */
-.set LC_UPDATE_ROOM, (4 + LC_COMMITTEE + 192 + 4 + 224 + LC_AGGREGATE + 8 + 2 * LC_HEADER_ROOM + 7) & ~7   /* the most bytes of an update, up to a multiple of 8 */
+.set LC_SYNC_BRANCH_ROOM, 352            /* the most bytes of a sync committee branch: gloas, 11 roots */
+.set LC_FINALITY_BRANCH_ROOM, 288        /* the most bytes of a finality branch: gloas, 9 roots */
+.set LC_UPDATE_ROOM, (4 + LC_COMMITTEE + LC_SYNC_BRANCH_ROOM + 4 + LC_FINALITY_BRANCH_ROOM + LC_AGGREGATE + 8 + 2 * LC_HEADER_ROOM + 7) & ~7   /* the most bytes of an update, up to a multiple of 8 */
 /* The fields of each kind for lantern_lc_object: 3 bits each, the first field lowest. */
 .set LCO_HEADER, 1
 .set LCO_COMMITTEE, 2
@@ -1580,9 +1620,9 @@
 .set LcBlock_latest_signature_slot, 128
 .set LcBlock_sync_aggregate, 136
 .set LcBlock_current_branch, 136 + LC_AGGREGATE_ROOM
-.set LcBlock_next_branch, 328 + LC_AGGREGATE_ROOM
-.set LcBlock_finality_branch, 520 + LC_AGGREGATE_ROOM
-.set LcBlock__mem, 744 + LC_AGGREGATE_ROOM
+.set LcBlock_next_branch, LcBlock_current_branch + LC_SYNC_BRANCH_ROOM
+.set LcBlock_finality_branch, LcBlock_next_branch + LC_SYNC_BRANCH_ROOM
+.set LcBlock__mem, LcBlock_finality_branch + LC_FINALITY_BRANCH_ROOM
 .set LcFinalized_slot, 0
 .set LcFinalized_root, 8
 .set LcFinalized__mem, 40
@@ -1594,7 +1634,7 @@
 .set LcBootstrap_header, 40
 .set LcBootstrap_sync_committee, 48
 .set LcBootstrap_branch, 56
-.set LcBootstrap__mem, 248
+.set LcBootstrap__mem, LcBootstrap_branch + LC_SYNC_BRANCH_ROOM
 .set LcHeader_state, 0
 .set LcHeader_fork, 8
 .set LcHeader_header, 16
@@ -1609,9 +1649,9 @@
 .set LcUpdate_next_sync_committee, 32
 .set LcUpdate_signature_slot, 40
 .set LcUpdate_next_branch, 48
-.set LcUpdate_finality_branch, 240
-.set LcUpdate_sync_aggregate, 464
-.set LcUpdate__mem, 464 + LC_AGGREGATE_ROOM
+.set LcUpdate_finality_branch, LcUpdate_next_branch + LC_SYNC_BRANCH_ROOM
+.set LcUpdate_sync_aggregate, LcUpdate_finality_branch + LC_FINALITY_BRANCH_ROOM
+.set LcUpdate__mem, LcUpdate_sync_aggregate + LC_AGGREGATE_ROOM
 .set LC_UPGRADE_SCRATCH, 4096                /* lantern_upgrade_lc_header: a scratch that suffices */
 .set LC_COMPARE_SCRATCH, 8 + 2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM) + LC_UPGRADE_SCRATCH   /* lantern_lc_on_block: the scratch of a comparison */
 .set API_VALUE_CANONICAL, 1              /* the values of a NODE_WORK_API_ENCODE's arg, times 2^16 */

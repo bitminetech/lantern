@@ -342,8 +342,15 @@ END_FUNCTION lantern_lc_participants
 .macro LC_COUNTS
     sltiu   t1, t0, FORK_ELECTRA
     xori    t1, t1, 1
-    addi    t0, t1, 5
-    addi    t1, t1, 6
+    sltiu   t0, t0, FORK_GLOAS
+    xori    t0, t0, 1
+    addi    t1, t1, 6                       # 6, from electra 7
+    add     t1, t1, t0
+    add     t1, t1, t0                      # gloas 9
+    neg     t0, t0
+    andi    t0, t0, 3
+    add     t0, t0, t1
+    addi    t0, t0, -1                      # the finality roots less 1, gloas 11
 .endm
 
 # a0 = 1 when the a2 bytes at a0 and a1 are equal, a2 a multiple of 8, both 8-aligned; else 0. Uses t0, t1.
@@ -526,7 +533,7 @@ LOCAL_FUNCTION lantern_lc_make_update
     sd      s3, LcUpdate_signature_slot(s8)
     addi    a0, s8, LcUpdate_next_branch
     addi    a1, s6, LcBlock_next_branch
-    li      a2, 192
+    li      a2, LC_SYNC_BRANCH_ROOM
     call    lantern_copy
     addi    a0, s8, LcUpdate_sync_aggregate
     mv      a1, s4
@@ -576,16 +583,16 @@ LOCAL_FUNCTION lantern_lc_make_update
     FORK_CALL upgrade_lc_header
 3:  addi    a0, s8, LcUpdate_finality_branch
     addi    a1, s6, LcBlock_finality_branch
-    li      a2, 224
+    li      a2, LC_FINALITY_BRANCH_ROOM
     call    lantern_copy
     j       7f
 4:  addi    a0, s8, LcUpdate_finality_branch
     addi    a1, s6, LcBlock_finality_branch
-    li      a2, 224
+    li      a2, LC_FINALITY_BRANCH_ROOM
     call    lantern_copy
     j       6f
 5:  addi    a0, s8, LcUpdate_finality_branch  # no finalized block: the empty header, a zero branch
-    li      a1, 224
+    li      a1, LC_FINALITY_BRANCH_ROOM
     call    lantern_zero
 6:  mv      a0, s1
     mv      a1, s9
@@ -868,7 +875,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mv      a1, s10
     mv      a2, s5
     mv      a3, s6
-    li      t0, 192
+    li      t0, LC_SYNC_BRANCH_ROOM
     mul     t0, t0, s10
     add     a4, s7, t0
     addi    a4, a4, LcBlock_current_branch
@@ -1017,7 +1024,7 @@ LOCAL_FUNCTION lantern_lc_add_bootstrap
     sd      t0, LcBootstrap_sync_committee(a0)
     addi    a0, a0, LcBootstrap_branch
     addi    a1, s6, LcBlock_current_branch
-    li      a2, 192
+    li      a2, LC_SYNC_BRANCH_ROOM
     call    lantern_copy
     addi    s4, s4, 1
     sd      s4, LcStore_bootstraps(s1)

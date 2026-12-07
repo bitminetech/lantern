@@ -4,7 +4,7 @@
  * read as words.
  */
 
-.set NODE_ROOT_ENTRY, 40                # lantern_node_step: a flag, then the root of a BLOCK event
+.set NODE_ROOT_ENTRY, 112               # lantern_node_step: a flag, then the root of a BLOCK event, then its bid's NODE_BID_BYTES (gloas)
 
 /* reg = the node s1's ByteList of the libp2p events it queued. */
 .macro P2P_OUT reg
@@ -29,7 +29,7 @@ LOCAL_FUNCTION lantern_node_fork
     UNWIND_END_PROLOGUE
     li      t0, SLOTS_PER_EPOCH
     divu    t0, a0, t0
-    li      t1, 16 * FORK_FULU
+    li      t1, 16 * FORK_GLOAS
 1:  beqz    t1, 2f
     add     t2, a1, t1
     ld      t2, 0(t2)
@@ -1447,8 +1447,11 @@ END_FUNCTION lantern_node_justified
 
 /*
  * The import of the block of index a0 when its parent has a post-state; a block whose parent is
- * invalid becomes invalid. With NODE_FLAG_ENGINE a block of bellatrix or later takes
- * NODE_BLOCK_PAYLOAD instead: its import waits for engine_newPayload. s3 index, s4 entry.
+ * invalid becomes invalid. With NODE_FLAG_ENGINE a block of bellatrix to fulu takes
+ * NODE_BLOCK_PAYLOAD instead: its import waits for engine_newPayload. A gloas block has no
+ * payload; when it builds on its parent's full payload (is_parent_node_full: its
+ * parent_block_hash is the parent node's block_hash) and that payload is not verified, it stays
+ * NODE_BLOCK_WAITING until the parent's envelope is imported. s3 index, s4 entry.
  */
 LOCAL_FUNCTION lantern_node_try_import
     ENTER 0
@@ -1471,12 +1474,24 @@ LOCAL_FUNCTION lantern_node_try_import
     ld      s8, NodeBlock_slot(a1)
     call    lantern_node_f_slot
     bleu    s8, a0, 8f
-2:  ld      t0, Node_flags(s1)
-    andi    t0, t0, NODE_FLAG_ENGINE
-    beqz    t0, 1f
-    ld      a0, NodeBlock_slot(s4)
+2:  ld      a0, NodeBlock_slot(s4)
     addi    a1, s1, Node_config
     call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 3f
+    addi    a0, s4, NodeBlock_parent_root   # gloas: a full parent's payload verified first
+    call    lantern_node_store_find
+    li      t0, -1
+    beq     a0, t0, 1f
+    ADDQ    t3, a1, BlockNode_block_hash
+    addi    t4, s4, NodeBlock_parent_block_hash
+    NE32    t3, t4, 1f
+    LDQ     t0, a1, BlockNode_payload_verified
+    bnez    t0, 1f
+    LEAVE 0
+3:  ld      t0, Node_flags(s1)
+    andi    t0, t0, NODE_FLAG_ENGINE
+    beqz    t0, 1f
     li      t0, FORK_BELLATRIX
     bltu    a0, t0, 1f
     li      t0, NODE_BLOCK_PAYLOAD
@@ -1565,6 +1580,198 @@ LOCAL_FUNCTION lantern_node_import_now
     LEAVE 0
 END_FUNCTION lantern_node_import_now
 
+/*
+ * NODE_EV_ENVELOPE a0 (node.md): its envelope joins the entry of its beacon_block_root, a gloas
+ * block the node holds that is not invalid and has no envelope; else it is dropped. Its bytes
+ * are kept, data_available is the event's, then lantern_node_envelope_go. s3 the ByteList, s4
+ * the entry. Locals: L the event, L+8 the index, L+16 the beacon_block_root (8-aligned).
+ */
+LOCAL_FUNCTION lantern_node_envelope_event
+    ENTER 48
+    sd      a0, L(sp)
+    addi    s3, a0, NodeEvent_bytes
+    ld      t0, 16(s3)                      # SignedExecutionPayloadEnvelope: its message at 100, the message's beacon_block_root 16 on
+    li      t1, 100 + 80
+    bltu    t0, t1, 9f
+    ld      t1, 8(s3)
+    add     t1, s3, t1
+    lwu     t2, 0(t1)
+    li      t0, 100
+    bne     t2, t0, 9f
+    addi    t1, t1, 100 + 16                # the root at 4 mod 8: copied as words
+    addi    t0, sp, L + 16
+    COPY32W t0, t1
+    addi    a0, sp, L + 16
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 9f
+    sd      a0, (L + 8)(sp)
+    mv      s4, a1
+    ld      t0, NodeBlock_envelope_status(s4)
+    bnez    t0, 9f
+    ld      t0, NodeBlock_status(s4)
+    li      t1, NODE_BLOCK_INVALID
+    beq     t0, t1, 9f
+    ld      a0, NodeBlock_slot(s4)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 9f
+    mv      a0, s3
+    call    lantern_node_put
+    sd      a0, NodeBlock_envelope_id(s4)
+    ld      t0, 16(s3)
+    sd      t0, NodeBlock_envelope_length(s4)
+    ld      t0, L(sp)
+    ld      t0, 16(t0)
+    sd      t0, NodeBlock_data_available(s4)
+    li      t0, NODE_ENVELOPE_WAITING
+    sd      t0, NodeBlock_envelope_status(s4)
+    ld      a0, (L + 8)(sp)
+    call    lantern_node_envelope_go
+9:  LEAVE 48
+END_FUNCTION lantern_node_envelope_event
+
+/*
+ * The envelope of the block of index a0, if NODE_ENVELOPE_WAITING and its block imported: with
+ * NODE_FLAG_ENGINE NODE_ENVELOPE_PAYLOAD, its engine_newPayload from the block's slot; else its
+ * import, VALID or NOT_VALIDATED with NODE_FLAG_OPTIMISTIC. s3 index, s4 entry.
+ */
+LOCAL_FUNCTION lantern_node_envelope_go
+    ENTER 0
+    mv      s3, a0
+    PART    s4, t0, s1, Node_blocks
+    bgeu    s3, t0, 9f
+    li      t0, NodeBlock__mem
+    mul     t0, s3, t0
+    add     s4, s4, t0
+    ld      t0, NodeBlock_envelope_status(s4)
+    li      t1, NODE_ENVELOPE_WAITING
+    bne     t0, t1, 9f
+    ld      t0, NodeBlock_status(s4)
+    li      t1, NODE_BLOCK_IMPORTED
+    bne     t0, t1, 9f
+    ld      t0, NodeBlock_state_id(s4)
+    beqz    t0, 9f
+    ld      t0, Node_flags(s1)
+    andi    t0, t0, NODE_FLAG_ENGINE
+    beqz    t0, 1f
+    li      t0, NODE_ENVELOPE_PAYLOAD
+    sd      t0, NodeBlock_envelope_status(s4)
+    ld      t0, NodeBlock_slot(s4)
+    sd      t0, NodeBlock_retry(s4)
+    LEAVE 0
+1:  ld      t0, Node_flags(s1)
+    andi    t0, t0, NODE_FLAG_OPTIMISTIC
+    li      a1, PAYLOAD_STATUS_VALID
+    beqz    t0, 2f
+    li      a1, PAYLOAD_STATUS_NOT_VALIDATED
+2:  mv      a0, s3
+    call    lantern_node_envelope_import
+9:  LEAVE 0
+END_FUNCTION lantern_node_envelope_go
+
+/*
+ * The import of the envelope of the block of index a0 with the payload status a1: an
+ * IMPORT_ENVELOPE work with the block's post-state, NODE_ENVELOPE_IMPORTING. s4 entry.
+ */
+LOCAL_FUNCTION lantern_node_envelope_import
+    ENTER 0
+    PART    s4, t0, s1, Node_blocks
+    li      t0, NodeBlock__mem
+    mul     t0, a0, t0
+    add     s4, s4, t0
+    sd      a1, NodeBlock_payload_status(s4)
+    li      t0, NODE_ENVELOPE_IMPORTING
+    sd      t0, NodeBlock_envelope_status(s4)
+    mv      a4, a0
+    mv      a5, a1
+    li      a0, NODE_WORK_IMPORT_ENVELOPE
+    ld      a1, NodeBlock_state_id(s4)
+    li      a2, 0
+    ld      a3, NodeBlock_envelope_id(s4)
+    call    lantern_node_work
+    LEAVE 0
+END_FUNCTION lantern_node_envelope_import
+
+/*
+ * The IMPORT_ENVELOPE of the block of index a0 is done with the result a1: if
+ * NODE_ENVELOPE_IMPORTING, valid makes it NODE_ENVELOPE_IMPORTED and tries the waiting children
+ * of the block (lantern_node_try_import); else lantern_node_envelope_drop. s3 index, s4 entry.
+ */
+LOCAL_FUNCTION lantern_node_envelope_done
+    ENTER 0
+    mv      s3, a0
+    PART    s4, t0, s1, Node_blocks
+    bgeu    s3, t0, 9f
+    li      t0, NodeBlock__mem
+    mul     t0, s3, t0
+    add     s4, s4, t0
+    ld      t0, NodeBlock_envelope_status(s4)
+    li      t1, NODE_ENVELOPE_IMPORTING
+    bne     t0, t1, 9f
+    bnez    a1, 8f
+    li      t0, NODE_ENVELOPE_IMPORTED
+    sd      t0, NodeBlock_envelope_status(s4)
+    mv      a0, s4
+    call    lantern_node_children
+    LEAVE 0
+8:  mv      a0, s4
+    call    lantern_node_envelope_drop
+9:  LEAVE 0
+END_FUNCTION lantern_node_envelope_done
+
+/* The envelope of the entry a0, if any: NODE_ENVELOPE_INVALID, its bytes freed. s3 the entry. */
+LOCAL_FUNCTION lantern_node_envelope_drop
+    ENTER 0
+    mv      s3, a0
+    ld      t0, NodeBlock_envelope_status(s3)
+    beqz    t0, 9f
+    li      t0, NODE_ENVELOPE_INVALID
+    sd      t0, NodeBlock_envelope_status(s3)
+    ld      a1, NodeBlock_envelope_id(s3)
+    beqz    a1, 9f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+    sd      zero, NodeBlock_envelope_id(s3)
+9:  LEAVE 0
+END_FUNCTION lantern_node_envelope_drop
+
+/*
+ * NODE_EV_PAYLOAD_ATTESTATION a0 (node.md): a PayloadAttestationMessage of a block the node
+ * imported: a PTC_MESSAGE work with the block's post-state; else it is dropped. s3 the ByteList,
+ * s4 the post-state.
+ */
+LOCAL_FUNCTION lantern_node_ptc_event
+    ENTER 0
+    addi    s3, a0, NodeEvent_bytes
+    ld      t0, 16(s3)                      # PayloadAttestationMessage: 146 bytes, data.beacon_block_root at 8
+    li      t1, 146
+    bne     t0, t1, 9f
+    ld      t1, 8(s3)
+    add     t1, s3, t1
+    addi    a0, t1, 8
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 9f
+    ld      t0, NodeBlock_status(a1)
+    li      t1, NODE_BLOCK_IMPORTED
+    bne     t0, t1, 9f
+    ld      s4, NodeBlock_state_id(a1)
+    beqz    s4, 9f
+    mv      a0, s3
+    call    lantern_node_put
+    mv      a3, a0
+    li      a0, NODE_WORK_PTC_MESSAGE
+    mv      a1, s4
+    li      a2, 0
+    li      a4, 0
+    li      a5, 0
+    call    lantern_node_work
+9:  LEAVE 0
+END_FUNCTION lantern_node_ptc_event
+
 /* a0 = the index of the store's node whose root is at a0 (8-aligned), or 2^64 - 1; a1 = its entry. Uses t0-t2, a6, a7. */
 LOCAL_FUNCTION lantern_node_store_find
     UNWIND_END_PROLOGUE
@@ -1607,21 +1814,31 @@ LOCAL_FUNCTION lantern_node_engine_next
 1:  bgeu    s8, s4, 3f
     ld      t0, NodeBlock_status(s3)
     li      t1, NODE_BLOCK_PAYLOAD
+    beq     t0, t1, 11f
+    ld      t0, NodeBlock_envelope_status(s3)   # gloas: an envelope's payload
+    li      t1, NODE_ENVELOPE_PAYLOAD
     bne     t0, t1, 2f
     ld      t0, NodeBlock_retry(s3)
     bgtu    t0, s7, 2f
+    li      t0, NODE_ENVELOPE_EXECUTING
+    sd      t0, NodeBlock_envelope_status(s3)
+    ld      a1, NodeBlock_state_id(s3)      # a: the block's post-state, for its bid
+    ld      a3, NodeBlock_envelope_id(s3)
+    j       12f
+11: ld      t0, NodeBlock_retry(s3)
+    bgtu    t0, s7, 2f
     li      t0, NODE_BLOCK_EXECUTING
     sd      t0, NodeBlock_status(s3)
-    li      t0, ENGINE_METHOD_NEW_PAYLOAD
+    li      a1, 0
+    ld      a3, NodeBlock_data_id(s3)
+12: li      t0, ENGINE_METHOD_NEW_PAYLOAD
     sd      t0, Node_engine_method(s1)
     sd      s8, Node_engine_target(s1)
     ld      a5, Node_engine_id(s1)
     addi    t0, a5, 1
     sd      t0, Node_engine_id(s1)
     li      a0, NODE_WORK_NEW_PAYLOAD
-    li      a1, 0
     li      a2, 0
-    ld      a3, NodeBlock_data_id(s3)
     mv      a4, s8
     call    lantern_node_work
     LEAVE 0
@@ -1802,7 +2019,8 @@ END_FUNCTION lantern_node_produce_engine
  * The preparation of a payload for slot a0 on the head (node.md, Payload preparation), forced
  * with a1 = 1 (a fee recipient of zero bytes when the proposer has none): a copy of the head's
  * post-state at that slot, a PREPARE_PAYLOAD work of it with the next engine id and a1 as its
- * target, and the copy's STATE_FREE; it is the call in flight. a0 = 1 when it went, 0 with no head
+ * target (+ 2 with a payload_attributes entry; gloas: + 4 with the head's payload status FULL, its
+ * envelope the work's data), and the copy's STATE_FREE; it is the call in flight. a0 = 1 when it went, 0 with no head
  * post-state. s3 the head's entry, s4 the copy, s7 forced, s8 the slot, s9 the copy's slot, s10 a
  * fork.
  */
@@ -1867,13 +2085,18 @@ LOCAL_FUNCTION lantern_node_prepare_go
     call    lantern_node_api_subscribed
     slli    a0, a0, 1
     or      s7, s7, a0
-    ld      a5, Node_engine_id(s1)          # the work, of the call's id
+    li      a3, 0                           # gloas: + 4 with the head's payload status FULL, its envelope the data
+    LDQ     t0, s1, Node_head_status
+    li      t1, PAYLOAD_STATUS_FULL
+    bne     t0, t1, 7f
+    ori     s7, s7, 4
+    ld      a3, NodeBlock_envelope_id(s3)
+7:  ld      a5, Node_engine_id(s1)          # the work, of the call's id
     addi    t0, a5, 1
     sd      t0, Node_engine_id(s1)
     li      a0, NODE_WORK_PREPARE_PAYLOAD
     mv      a1, s4
     li      a2, 0
-    li      a3, 0
     mv      a4, s7
     call    lantern_node_work
     li      a0, NODE_ACT_STATE_FREE
@@ -1885,6 +2108,29 @@ LOCAL_FUNCTION lantern_node_prepare_go
 8:  li      a0, 0
     LEAVE 0
 END_FUNCTION lantern_node_prepare_go
+
+/*
+ * The execution block hash of the store's BlockNode a0 to the 32 bytes at a2 (node.md,
+ * NODE_WORK_FORKCHOICE): for a block of a slot before gloas, its block_hash; gloas: its bid's
+ * block_hash with a1 1 (its payload), else its bid's parent_block_hash. s1 node; s2 the
+ * BlockNode, s3 a1, s4 the out.
+ */
+LOCAL_FUNCTION lantern_node_el_hash
+    ENTER 0
+    mv      s2, a0
+    mv      s3, a1
+    mv      s4, a2
+    ld      a0, BlockNode_slot(s2)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    addi    t1, s2, BlockNode_block_hash
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 1f
+    bnez    s3, 1f
+    addi    t1, s2, BlockNode_parent_block_hash
+1:  COPY32  s4, t1
+    LEAVE 0
+END_FUNCTION lantern_node_el_hash
 
 /*
  * The engine call in flight failed: an engine_newPayload's block takes NODE_BLOCK_PAYLOAD with
@@ -2037,7 +2283,10 @@ LOCAL_FUNCTION lantern_node_produce_payload
 9:  LEAVE 128
 END_FUNCTION lantern_node_produce_payload
 
-/* The block of index a0, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD with retry the store's slot + 1. s3 the entry. */
+/*
+ * The block of index a0, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD, or its envelope, if
+ * NODE_ENVELOPE_EXECUTING, takes NODE_ENVELOPE_PAYLOAD; with retry the store's slot + 1. s3 the entry.
+ */
 LOCAL_FUNCTION lantern_node_payload_retry
     ENTER 0
     PART    s3, t0, s1, Node_blocks
@@ -2047,10 +2296,16 @@ LOCAL_FUNCTION lantern_node_payload_retry
     add     s3, s3, t0
     ld      t0, NodeBlock_status(s3)
     li      t1, NODE_BLOCK_EXECUTING
-    bne     t0, t1, 9f
+    bne     t0, t1, 2f
     li      t0, NODE_BLOCK_PAYLOAD
     sd      t0, NodeBlock_status(s3)
-    mv      a0, s2
+    j       3f
+2:  ld      t0, NodeBlock_envelope_status(s3)
+    li      t1, NODE_ENVELOPE_EXECUTING
+    bne     t0, t1, 9f
+    li      t0, NODE_ENVELOPE_PAYLOAD
+    sd      t0, NodeBlock_envelope_status(s3)
+3:  mv      a0, s2
     call    lantern_node_store_slot
     addi    a0, a0, 1
     sd      a0, NodeBlock_retry(s3)
@@ -2210,11 +2465,27 @@ LOCAL_FUNCTION lantern_node_engine_read
     add     s9, s9, t0
     ld      t0, NodeBlock_status(s9)
     li      t1, NODE_BLOCK_EXECUTING
-    bne     t0, t1, 9f
+    bne     t0, t1, 46f
     li      t0, ENGINE_STATUS_VALID
     bne     s10, t0, 20f
     li      a1, PAYLOAD_STATUS_VALID        # VALID: the import
     call    lantern_node_import_now
+    j       9f
+46: ld      t0, NodeBlock_envelope_status(s9)   # gloas: its envelope's payload
+    li      t1, NODE_ENVELOPE_EXECUTING
+    bne     t0, t1, 9f
+    li      a1, PAYLOAD_STATUS_VALID        # VALID: the import; SYNCING, ACCEPTED: an optimistic import
+    li      t0, ENGINE_STATUS_VALID
+    beq     s10, t0, 47f
+    li      a1, PAYLOAD_STATUS_NOT_VALIDATED
+    li      t0, ENGINE_STATUS_SYNCING
+    beq     s10, t0, 47f
+    li      t0, ENGINE_STATUS_ACCEPTED
+    beq     s10, t0, 47f
+    mv      a0, s9                          # INVALID, INVALID_BLOCK_HASH: the envelope is rejected
+    call    lantern_node_envelope_drop
+    j       9f
+47: call    lantern_node_envelope_import
     j       9f
 20: li      t0, ENGINE_STATUS_SYNCING
     beq     s10, t0, 21f
@@ -2597,6 +2868,8 @@ LOCAL_FUNCTION lantern_node_prune
     sd      zero, NodeBlock_state_id(s8)
     li      t0, NODE_BLOCK_FREE
     sd      t0, NodeBlock_status(s8)
+    mv      a0, s8
+    call    lantern_node_free_envelope
 19: addi    s7, s7, 1
     j       3b
 20: li      s7, 0                           # each sidecar at or below the finalized slot and of no kept block
@@ -3042,8 +3315,25 @@ LOCAL_FUNCTION lantern_node_free_block
     sd      zero, NodeBlock_state_id(a0)
     li      t0, NODE_BLOCK_FREE
     sd      t0, NodeBlock_status(a0)
+    call    lantern_node_free_envelope
     UNFRAME 16
 END_FUNCTION lantern_node_free_block
+
+/* The envelope of the NodeBlock entry a0 goes (gloas): its bytes (a BYTES_FREE), NODE_ENVELOPE_NONE. a0 kept. Locals: sp+0 the entry. */
+LOCAL_FUNCTION lantern_node_free_envelope
+    FRAME 16
+    sd      a0, 0(sp)
+    ld      a1, NodeBlock_envelope_id(a0)
+    beqz    a1, 1f
+    li      a0, NODE_ACT_BYTES_FREE
+    li      a2, 0
+    call    lantern_node_ids
+1:  ld      a0, 0(sp)
+    sd      zero, NodeBlock_envelope_id(a0)
+    sd      zero, NodeBlock_envelope_status(a0)
+    sd      zero, NodeBlock_envelope_length(a0)
+    UNFRAME 16
+END_FUNCTION lantern_node_free_envelope
 
 /*
  * With NODE_FLAG_DB, the backfill's blocks join the Db (node.md): while a block in
@@ -3842,6 +4132,8 @@ LOCAL_FUNCTION lantern_node_archive
     li      a2, 0
     call    lantern_node_ids
     sd      zero, NodeBlock_data_id(s8)
+    mv      a0, s8
+    call    lantern_node_free_envelope
     beq     s8, s3, 30f                     # and its entry, but the finalized block's
     li      t0, -1
     sd      t0, 0(s8)
@@ -4438,7 +4730,8 @@ END_FUNCTION lantern_node_lacks_sidecars
  * while it needs sidecars the node does not hold; else data_available 1, NODE_BLOCK_WAITING and
  * its import. Deneb and electra: it needs blobs when its blob count is 1 to the fork's limit and
  * NODE_BLOB_MAX and its epoch is in the blob window. Fulu: it needs columns when its blob count is
- * above 0 and its epoch is in the column window. s3 the index, s4 the entry, s7 the count.
+ * above 0 and its epoch is in the column window. Gloas: its block needs none; its envelope does.
+ * s3 the index, s4 the entry, s7 the count.
  */
 LOCAL_FUNCTION lantern_node_await
     ENTER 0
@@ -4447,6 +4740,11 @@ LOCAL_FUNCTION lantern_node_await
     li      t0, NodeBlock__mem
     mul     t0, s3, t0
     add     s4, s4, t0
+    ld      a0, NodeBlock_slot(s4)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bgeu    a0, t0, 5f
     mv      a0, s4
     call    lantern_node_lacks_sidecars
     beqz    a0, 5f
@@ -4507,7 +4805,11 @@ LOCAL_FUNCTION lantern_node_reorg_count
 9:  UNFRAME 16
 END_FUNCTION lantern_node_reorg_count
 
-/* The head: the root of get_head of the fork of the store's slot into the node, or a JUSTIFIED_STATE work. Locals: L the node. */
+/*
+ * The head: the root of get_head of the fork of the store's slot into the node, or a JUSTIFIED_STATE
+ * work; gloas: the head node's payload status into head_status. A new root or payload status makes a
+ * forkchoiceUpdated due with NODE_FLAG_ENGINE. Locals: L the node (16 bytes).
+ */
 LOCAL_FUNCTION lantern_node_head
     ENTER 16
     mv      a0, s2
@@ -4521,6 +4823,7 @@ LOCAL_FUNCTION lantern_node_head
     addi    a1, s1, Node_config
     call    lantern_node_fork
     mv      t6, a0
+    sd      zero, (L + 8)(sp)               # the payload status: 0 before gloas
     mv      a0, s2
     mv      a1, s5
     addi    a2, sp, L
@@ -4532,7 +4835,17 @@ LOCAL_FUNCTION lantern_node_head
     bne     a0, t0, 9f
     call    lantern_node_justified
     LEAVE 16
-1:  ld      t0, L(sp)
+1:  ld      t3, (L + 8)(sp)                 # gloas: a new payload status of the head makes a forkchoiceUpdated due
+    LDQ     t4, s1, Node_head_status
+    STQ     t3, s1, Node_head_status
+    beq     t3, t4, 10f
+    ld      t3, Node_flags(s1)
+    andi    t4, t3, NODE_FLAG_ENGINE
+    beqz    t4, 10f
+    ori     t3, t3, NODE_FLAG_FCU
+    sd      t3, Node_flags(s1)
+    STQ     zero, s1, Node_fcu_wait
+10: ld      t0, L(sp)
     PART    t1, t2, s2, Store_blocks
     bgeu    t0, t2, 9f
     li      t2, BlockNode__mem
@@ -4613,6 +4926,9 @@ LOCAL_FUNCTION lantern_node_event
     addi    t2, t0, NodeBlock_parent_root   # the message's parent_root
     addi    t3, s7, 116
     COPY32W t2, t3
+    addi    t2, t0, NodeBlock_parent_block_hash # the bid's fields, from the step's first pass
+    addi    t3, s9, 40
+    COPY_BID t2, t3
     LDU64   t2, s7, 100, t3                 # the message's slot
     sd      t2, NodeBlock_slot(t0)
     sd      s8, NodeBlock_data_id(t0)
@@ -4751,9 +5067,19 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_api_sent
     LEAVE 48
 474: li     t1, NODE_EV_API_CLOSED
-    bne     t0, t1, 50f
+    bne     t0, t1, 475f
     ld      a0, 16(s3)                      # API_CLOSED: the connection's stream ends
     call    lantern_node_api_closed
+    LEAVE 48
+475: li     t1, NODE_EV_ENVELOPE
+    bne     t0, t1, 476f
+    mv      a0, s3                          # ENVELOPE: to its block's entry
+    call    lantern_node_envelope_event
+    LEAVE 48
+476: li     t1, NODE_EV_PAYLOAD_ATTESTATION
+    bne     t0, t1, 50f
+    mv      a0, s3                          # PAYLOAD_ATTESTATION: on_payload_attestation_message
+    call    lantern_node_ptc_event
     LEAVE 48
 50: ld      t0, NodeAction_work_kind(s3)    # WORK_DONE
     li      t2, 63                          # a work that writes the store: the head is due
@@ -4815,19 +5141,33 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_votes
     mv      a0, s4
     call    lantern_node_children
+    ld      a0, NodeAction_target(s3)       # gloas: its envelope
+    call    lantern_node_envelope_go
     LEAVE 48
 52: li      t0, NODE_BLOCK_INVALID          # invalid, or of a slot after the store's: waiting (lantern_node_early); its state copy is freed
     li      t2, LANTERN_INVALID_FUTURE_SLOT
     bne     t1, t2, 53f
     li      t0, NODE_BLOCK_WAITING
 53: sd      t0, NodeBlock_status(s4)
-    li      a0, NODE_ACT_STATE_FREE
+    li      t1, NODE_BLOCK_INVALID
+    bne     t0, t1, 521f
+    mv      a0, s4
+    call    lantern_node_envelope_drop
+521: li     a0, NODE_ACT_STATE_FREE
     ld      a1, NodeBlock_state_id(s4)
     li      a2, 0
     call    lantern_node_ids
     sd      zero, NodeBlock_state_id(s4)
 59: LEAVE 48
-60: li      t2, NODE_WORK_LC_HEAD           # the light client events of a new latest update
+60: li      t2, NODE_WORK_IMPORT_ENVELOPE   # IMPORT_ENVELOPE: its entry
+    bne     t0, t2, 600f
+    ld      a0, NodeAction_target(s3)
+    mv      a1, t1
+    call    lantern_node_envelope_done
+    LEAVE 48
+600: li     t2, NODE_WORK_PTC_MESSAGE       # PTC_MESSAGE: its bytes go
+    beq     t0, t2, 71f
+    li      t2, NODE_WORK_LC_HEAD           # the light client events of a new latest update
     bne     t0, t2, 601f
     call    lantern_node_lc_head_done
     LEAVE 48
@@ -5000,6 +5340,7 @@ LOCAL_FUNCTION lantern_node_event
     addi    a1, s3, NodeEvent_root
     ld      a2, NodeMessage_slot(s4)
     li      a3, 0
+    li      a4, 0
     call    lantern_node_api_root_event
 638: mv     a0, s2                          # an operation of the pool keeps its bytes there too
     call    lantern_node_store_slot
@@ -5060,6 +5401,9 @@ LOCAL_FUNCTION lantern_node_event
     addi    t2, t0, NodeBlock_parent_root
     addi    t3, s4, NodeMessage_parent_root
     COPY32  t2, t3
+    addi    t2, t0, NodeBlock_parent_block_hash
+    addi    t3, s3, NodeEvent_hash
+    COPY_BID t2, t3
     ld      t2, NodeMessage_slot(s4)
     sd      t2, NodeBlock_slot(t0)
     ld      t2, NodeAction_data(s3)
@@ -5128,6 +5472,9 @@ LOCAL_FUNCTION lantern_node_event
     bnez    t1, 76f
     addi    t0, s3, NodeEvent_root
     COPY32  s4, t0
+    addi    t0, s3, NodeEvent_hash
+    addi    t1, s4, NodeBlock_parent_block_hash
+    COPY_BID t1, t0
     ld      t0, NodeEvent_index(s3)
     sd      t0, NodeBlock_blobs(s4)
     li      t0, NODE_BLOCK_BACKFILL
@@ -5152,6 +5499,9 @@ LOCAL_FUNCTION lantern_node_event
     bne     a0, t0, 76f
     addi    t0, s3, NodeEvent_root          # the block waits for its blobs, then its parent
     COPY32  s4, t0
+    addi    t0, s3, NodeEvent_hash
+    addi    t1, s4, NodeBlock_parent_block_hash
+    COPY_BID t1, t0
     ld      t0, NodeEvent_index(s3)
     sd      t0, NodeBlock_blobs(s4)
     sd      zero, NodeBlock_data_available(s4)
@@ -5277,7 +5627,7 @@ LOCAL_FUNCTION lantern_node_event
     add     s4, s4, t2
     ld      t2, NodeBlock_status(s4)
     li      t3, NODE_BLOCK_EXECUTING
-    bne     t2, t3, 79f
+    bne     t2, t3, 872f
     li      t2, LANTERN_NO_PAYLOAD
     bne     t1, t2, 88f
     li      a1, PAYLOAD_STATUS_VALID        # no payload: the import
@@ -5290,6 +5640,12 @@ LOCAL_FUNCTION lantern_node_event
     li      a2, 0
     call    lantern_node_ids
     sd      zero, NodeBlock_data_id(s4)
+    LEAVE 48
+872: ld     t2, NodeBlock_envelope_status(s4)   # gloas: an envelope whose request fails is rejected
+    li      t3, NODE_ENVELOPE_EXECUTING
+    bne     t2, t3, 79f
+    mv      a0, s4
+    call    lantern_node_envelope_drop
     LEAVE 48
 701: li     t2, NODE_WORK_API_ENCODE        # API_ENCODE: the response to its connection
     bne     t0, t2, 702f
@@ -6902,7 +7258,7 @@ LOCAL_FUNCTION lantern_node_enr_entries
     addi    a2, s1, Node_config
     mv      a3, s5
     addi    a4, s7, 48
-    CALL_GLOBAL lantern_fulu_compute_next_fork_digest
+    CALL_GLOBAL lantern_gloas_compute_next_fork_digest     # the last fork's: it knows every fork's version
     addi    s7, s7, 56
 8:  addi    t0, s4, 48                      # the events' bytes
     sub     t0, s7, t0
@@ -10308,9 +10664,9 @@ FUNCTION lantern_node_protocols
 END_FUNCTION lantern_node_protocols
 
 /*
- * The root entry at a1 of the BLOCK event a0: its first u64 is 0 and the root follows, or the
- * first u64 is not 0 when the bytes are no SignedBeaconBlock. a0 = the status. s3 the ByteList,
- * s4 the entry.
+ * The root entry at a1 of the BLOCK event a0: its first u64 is 0, the root and the bid's
+ * NODE_BID_BYTES (zero before gloas) follow; or the first u64 is not 0 when the bytes are no
+ * SignedBeaconBlock. a0 = the status. s3 the ByteList, s4 the entry.
  */
 LOCAL_FUNCTION lantern_node_block_entry
     ENTER 16
@@ -10332,6 +10688,7 @@ LOCAL_FUNCTION lantern_node_block_entry
     addi    a2, s4, 8
     mv      a3, s4
     addi    a4, sp, L                       # its blob count: not kept
+    addi    a5, s4, 40
     FORK_CALL node_block_root
     LEAVE 16
 9:  li      a0, LANTERN_OK
@@ -10424,7 +10781,9 @@ FUNCTION lantern_node_step
     li      t4, NODE_EV_DB_ARCHIVE_SIZE
     bltu    t2, t4, 7f
     j       4f
-162: li     t4, NODE_EV_API_SENT            # API_SENT, API_CLOSED: the connection at 16
+162: li     t4, NODE_EV_ENVELOPE            # ENVELOPE, PAYLOAD_ATTESTATION: the ByteList at 24
+    bgeu    t3, t4, 3f
+    li      t4, NODE_EV_API_SENT            # API_SENT, API_CLOSED: the connection at 16
     bltu    t3, t4, 11f
     li      t4, 24
     bltu    t2, t4, 7f
@@ -10638,6 +10997,8 @@ FUNCTION lantern_node_step
     sd      t4, (L + 136)(sp)
 33: li      t4, NODE_EV_API                 # API, API_IDENTITY: their bytes keep their rules
     bltu    t3, t4, 34f
+    li      t4, NODE_EV_API_IDENTITY
+    bgtu    t3, t4, 4f
     sd      t0, (L + 160)(sp)
     sd      t2, (L + 168)(sp)
     sd      t5, (L + 176)(sp)
@@ -11116,7 +11477,9 @@ END_FUNCTION lantern_node_step
  * (node, store, seen, work, state_a, state_b, state_c, data, settings, scratch, event): s1 node,
  * s2 store, s3 work, s4 state_a, s5 data, s6 scratch, s7 event, s8 the event's room, s10 1 for a SERVE of a blob method, s9 a
  * temporary. Locals: L the BlockOptions (32), or a chunk's size, a fork digest and a ChunkHeader
- * (64); L+64 seen, L+72 state_b, L+80 state_c, L+88 settings, L+96 a NodeGossip.
+ * (64); L+64 seen, L+72 state_b, L+80 state_c, L+88 settings (PREPARE_PAYLOAD: the parent's node
+ * index, its BlockNode, the NodePrepare), L+96 a NodeGossip, or a ForkchoiceState (96) and the
+ * custody columns (16).
  */
 # The StateRoom of an upgraded state (node.md, NODE_WORK_UPGRADE): as the binary's anchor has.
     RODATA
@@ -11125,7 +11488,7 @@ node_upgrade_room:
     .quad 1024, 2048, 64, 1024, 64, 64, 4, 4096, 1024, 1024
 
 FUNCTION lantern_node_run
-    ENTER 192
+    ENTER 208
     mv      s1, a0
     mv      s2, a1
     mv      s3, a3
@@ -11134,10 +11497,10 @@ FUNCTION lantern_node_run
     sd      a5, (L + 72)(sp)
     sd      a6, (L + 80)(sp)
     mv      s5, a7
-    ld      t0, (192 + 96)(sp)               # the ninth to eleventh arguments
+    ld      t0, (208 + 96)(sp)               # the ninth to eleventh arguments
     sd      t0, (L + 88)(sp)
-    ld      s6, (192 + 96 + 8)(sp)
-    ld      s7, (192 + 96 + 16)(sp)
+    ld      s6, (208 + 96 + 8)(sp)
+    ld      s7, (208 + 96 + 16)(sp)
     ld      s8, 0(s7)                       # the event's room
     li      t0, NODE_EV_WORK_DONE_SIZE
     bltu    s8, t0, 7f
@@ -11163,7 +11526,7 @@ FUNCTION lantern_node_run
     mv      a5, s7
     mv      a6, s8
     call    lantern_node_run_lc_serve
-    LEAVE 192
+    LEAVE 208
 4:  addi    t1, t0, -NODE_WORK_LC_GOSSIP    # LC_GOSSIP, LC_PUBLISH: the latest update of a topic, in the event's room
     li      t2, NODE_WORK_LC_PUBLISH - NODE_WORK_LC_GOSSIP
     bltu    t2, t1, 41f
@@ -11175,7 +11538,7 @@ FUNCTION lantern_node_run
     mv      a5, s7
     mv      a6, s8
     call    lantern_node_run_lc_gossip
-    LEAVE 192
+    LEAVE 208
 41: addi    t1, t0, -NODE_WORK_LC_BLOCK     # the light client works: of the light client store, state_c
     li      t2, NODE_WORK_LC_HEAD - NODE_WORK_LC_BLOCK
     bltu    t2, t1, 5f
@@ -11188,7 +11551,7 @@ FUNCTION lantern_node_run
     mv      a6, s6
     mv      a7, s7
     call    lantern_node_run_lc
-    LEAVE 192
+    LEAVE 208
 5:  li      t1, NODE_WORK_IMPORT_BLOCK
     bne     t0, t1, 10f
     ld      t0, Node_flags(s1)              # IMPORT_BLOCK: the options, then the fork's on_block
@@ -11250,7 +11613,7 @@ FUNCTION lantern_node_run
     bne     a0, t0, 972f
     sd      a0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 972: bnez   a0, 973f                        # valid: the counts of its votes
     ld      t0, NodeEvent_result(s7)
     bnez    t0, 973f
@@ -11258,16 +11621,53 @@ FUNCTION lantern_node_run
     mv      a1, s7
     call    lantern_node_vote_counts
     li      a0, LANTERN_OK
-973: LEAVE 192
+973: LEAVE 208
 18: li      t0, LANTERN_INVALID_ENCODING
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 19: li      t0, LANTERN_INVALID_SLOT
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
-10: li      t1, NODE_WORK_JUSTIFIED_STATE
+    LEAVE 208
+10: addi    t1, t0, -NODE_WORK_IMPORT_ENVELOPE
+    li      t2, NODE_WORK_PTC_MESSAGE - NODE_WORK_IMPORT_ENVELOPE
+    bgtu    t1, t2, 102f
+    ld      a0, NODE_STATE_SLOT(s4)         # IMPORT_ENVELOPE, PTC_MESSAGE: gloas, with its block's post-state
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 19b
+    ld      t0, NodeAction_work_kind(s3)
+    li      t1, NODE_WORK_PTC_MESSAGE
+    beq     t0, t1, 101f
+    ld      t0, NodeAction_arg(s3)          # IMPORT_ENVELOPE: the options of its entry
+    sd      t0, (L + BlockOptions_payload_status)(sp)
+    li      t2, 0
+    ld      a0, NodeAction_target(s3)
+    PART    t0, t1, s1, Node_blocks
+    bgeu    a0, t1, 1f
+    li      t1, NodeBlock__mem
+    mul     t1, a0, t1
+    add     t0, t0, t1
+    ld      t2, NodeBlock_data_available(t0)
+1:  sd      t2, (L + BlockOptions_data_available)(sp)
+    mv      a0, s2
+    mv      a1, s5
+    mv      a2, s4
+    addi    a3, sp, L
+    mv      a4, s6
+    addi    a5, s7, NodeEvent_result
+    CALL_GLOBAL lantern_gloas_node_import_envelope
+    LEAVE 208
+101: mv     a0, s2                          # PTC_MESSAGE: on_payload_attestation_message from the wire
+    mv      a1, s5
+    mv      a2, s4
+    mv      a3, s6
+    addi    a4, s7, NodeEvent_result
+    CALL_GLOBAL lantern_gloas_node_ptc_message
+    LEAVE 208
+102: li     t1, NODE_WORK_JUSTIFIED_STATE
     bne     t0, t1, 20f
     ld      a0, NODE_STATE_SLOT(s4)         # JUSTIFIED_STATE: the fork of the state's slot
     addi    a1, s1, Node_config
@@ -11276,7 +11676,7 @@ FUNCTION lantern_node_run
     mv      a0, s2
     mv      a1, s4
     FORK_CALL store_justified_checkpoint_state
-    LEAVE 192
+    LEAVE 208
 20: li      t1, NODE_WORK_TARGET_STATE
     bne     t0, t1, 30f
     ld      a0, NODE_STATE_SLOT(s4)         # TARGET_STATE: store_target_checkpoint_state of the checkpoint
@@ -11294,7 +11694,7 @@ FUNCTION lantern_node_run
     mv      a3, s6
     addi    a4, s7, NodeEvent_result
     FORK_CALL store_target_checkpoint_state
-    LEAVE 192
+    LEAVE 208
 30: li      t1, NODE_WORK_ATTESTATION
     bne     t0, t1, 40f
     ld      t0, 16(s5)                      # ATTESTATION: the fork of its slot
@@ -11314,7 +11714,7 @@ FUNCTION lantern_node_run
     addi    a5, s7, NodeEvent_result
     addi    a6, s7, NodeEvent_checkpoint
     FORK_CALL node_attestation
-    LEAVE 192
+    LEAVE 208
 40: li      t1, NODE_WORK_ATTESTER_SLASHING
     bne     t0, t1, 50f
     mv      a0, s2                          # ATTESTER_SLASHING: the fork of the store's slot
@@ -11334,11 +11734,11 @@ FUNCTION lantern_node_run
     mv      a3, s6
     addi    a4, s7, NodeEvent_result
     FORK_CALL node_attester_slashing
-99: LEAVE 192
+99: LEAVE 208
 42: li      t0, LANTERN_NEED_JUSTIFIED_STATE
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 50: li      t1, NODE_WORK_SERVE
     bne     t0, t1, 60f
     ld      t0, NodeAction_arg(s3)          # SERVE: s10 1 for a blob method, 2 for a column method
@@ -11431,7 +11831,7 @@ FUNCTION lantern_node_run
     addi    t0, t0, NodeEvent_chunk
     sd      t0, 0(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 60: li      t1, NODE_WORK_GOSSIP
     bne     t0, t1, 70f
     mv      a0, s2                          # GOSSIP: the fork of the store's slot; a head state of another: IGNORE
@@ -11496,11 +11896,11 @@ FUNCTION lantern_node_run
     ld      a7, NodeGossip_config(t0)
     FORK_CALL node_gossip
     addi    sp, sp, 48
-    LEAVE 192
+    LEAVE 208
 69: li      t0, LANTERN_GOSSIP_IGNORE
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 70: li      t1, NODE_WORK_SYNC_BLOCK
     bne     t0, t1, 80f
     ld      t0, 16(s5)                      # SYNC_BLOCK: node_block_root of the fork of its slot
@@ -11517,8 +11917,9 @@ FUNCTION lantern_node_run
     addi    a2, s7, NodeEvent_root
     addi    a3, s7, NodeEvent_result
     addi    a4, s7, NodeEvent_index
+    addi    a5, s7, NodeEvent_hash
     FORK_CALL node_block_root
-    LEAVE 192
+    LEAVE 208
 80: li      t1, NODE_WORK_BLOB
     bne     t0, t1, 82f
     ld      t0, NodeAction_arg(s3)
@@ -11541,11 +11942,11 @@ FUNCTION lantern_node_run
     li      t0, FORK_DENEB
     bne     t6, t0, 81f
     CALL_GLOBAL lantern_deneb_node_blob_sidecar
-    LEAVE 192
+    LEAVE 208
 81: li      t0, FORK_ELECTRA
     bne     t6, t0, 18b
     CALL_GLOBAL lantern_electra_node_blob_sidecar
-    LEAVE 192
+    LEAVE 208
 88: ld      t0, 16(s5)                      # arg 1: node_column_sidecar, of a slot of fulu
     li      t1, NODE_COLUMN_HEADER + 8
     bltu    t0, t1, 18b
@@ -11563,10 +11964,11 @@ FUNCTION lantern_node_run
     addi    a4, s7, NodeEvent_result
     addi    a5, s7, NodeEvent_root
     CALL_GLOBAL lantern_fulu_node_column_sidecar
-    LEAVE 192
+    LEAVE 208
 82: li      t1, NODE_WORK_NEW_PAYLOAD
     bne     t0, t1, 83f
-    ld      t0, 16(s5)                      # NEW_PAYLOAD: node_new_payload of the fork of the block's slot
+    bnez    s4, 821f                        # gloas: an envelope, with its block's post-state
+    ld      t0, 16(s5)                      # NEW_PAYLOAD: node_new_payload of the fork of the block's slot, bellatrix to fulu
     li      t1, 100 + 84
     bltu    t0, t1, 18b
     ld      t0, 8(s5)
@@ -11577,6 +11979,8 @@ FUNCTION lantern_node_run
     mv      t6, a0
     li      t0, FORK_BELLATRIX
     bltu    t6, t0, 86f
+    li      t0, FORK_GLOAS
+    bgeu    t6, t0, 86f
     li      t0, NodeEvent_chunk + 24
     bltu    s8, t0, 7f
     addi    s9, s7, NodeEvent_chunk         # the request's ByteList after the WORK_DONE fields
@@ -11596,6 +12000,31 @@ FUNCTION lantern_node_run
     ld      t0, NodeEvent_result(s7)
     bnez    t0, 99b
     j       84f
+821: ld     a0, NODE_STATE_SLOT(s4)
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 86f
+    li      t0, NodeEvent_chunk + 24
+    bltu    s8, t0, 7f
+    addi    s9, s7, NodeEvent_chunk
+    addi    t0, s8, -NodeEvent_chunk
+    sd      t0, 0(s9)
+    li      t0, 24
+    sd      t0, 8(s9)
+    sd      zero, 16(s9)
+    mv      a0, s5
+    mv      a1, s1
+    addi    a2, s3, NodeAction_arg
+    mv      a3, s6
+    mv      a4, s9
+    addi    a5, s7, NodeEvent_result
+    mv      a6, s4
+    CALL_GLOBAL lantern_gloas_node_new_payload
+    bnez    a0, 99b
+    ld      t0, NodeEvent_result(s7)
+    bnez    t0, 99b
+    j       84f
 83: li      t1, NODE_WORK_FORKCHOICE
     bne     t0, t1, 830f
     mv      a0, s2                          # FORKCHOICE: of the fork of the store's slot
@@ -11609,23 +12038,32 @@ FUNCTION lantern_node_run
     call    lantern_node_store_find
     li      t0, -1
     beq     a0, t0, 87f
-    addi    t0, sp, L + 96
-    addi    t1, a1, BlockNode_block_hash
-    COPY32  t0, t1
+    mv      a0, a1                          # the head's hash: gloas, of its payload when its status is FULL
+    LDQ     t0, s1, Node_head_status
+    addi    t0, t0, -PAYLOAD_STATUS_FULL
+    seqz    a1, t0
+    addi    a2, sp, L + 96
+    call    lantern_node_el_hash
     addi    a0, s2, Store_justified_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
     beq     a0, t0, 87f
-    addi    t0, sp, L + 128
-    addi    t1, a1, BlockNode_block_hash
-    COPY32  t0, t1
+    mv      a0, a1
+    li      a1, 0
+    addi    a2, sp, L + 128
+    call    lantern_node_el_hash
     addi    a0, s2, Store_finalized_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
     beq     a0, t0, 87f
-    addi    t0, sp, L + 160
-    addi    t1, a1, BlockNode_block_hash
-    COPY32  t0, t1
+    mv      a0, a1
+    li      a1, 0
+    addi    a2, sp, L + 160
+    call    lantern_node_el_hash
+    LDQ     t0, s1, Node_columns            # gloas: the custody columns after it
+    LDQ     t1, s1, Node_columns + 8
+    sd      t0, (L + 192)(sp)
+    sd      t1, (L + 200)(sp)
     ld      t0, (L + 96)(sp)                # a head of no payload: no call
     ld      t1, (L + 104)(sp)
     or      t0, t0, t1
@@ -11727,6 +12165,7 @@ FUNCTION lantern_node_run
     ld      a3, NodeEvent_index(s7)
     li      t0, Node_payload_root
     add     a4, s1, t0
+    addi    a5, sp, L + 96
     mv      t6, s10
     call    lantern_api_payload_event_text
     bnez    a0, 842f
@@ -11739,22 +12178,22 @@ FUNCTION lantern_node_run
     add     t0, t0, t2
     sd      t0, 0(s7)
 841: li     a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 842: li     a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE 208
 85: sd      s9, 0(s6)                       # a status, with the scratch's size back
-    LEAVE 192
+    LEAVE 208
 832: sd     s9, 0(s6)                       # too little room, with the scratch's size back
     li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE 208
 86: li      t0, LANTERN_NO_PAYLOAD
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 87: li      t0, LANTERN_INVALID_UNKNOWN_BLOCK
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 830: li     t1, NODE_WORK_PREPARE_PAYLOAD
     bne     t0, t1, 890f
     beqz    s4, 837f                        # PREPARE_PAYLOAD: of the fork of the state's slot; the state at L+32
@@ -11799,27 +12238,34 @@ FUNCTION lantern_node_run
     addi    t0, sp, (L + 24)
     sd      t0, (L + 24)(sp)
 8336:
-    ADDQ    a0, s1, Node_payload_root       # the ForkchoiceState: the parent hash, safe (justified), finalized
+    ADDQ    a0, s1, Node_payload_root       # the ForkchoiceState: the parent's hash (gloas: below), safe (justified), finalized
     call    lantern_node_store_find
     li      t0, -1
     beq     a0, t0, 839f
-    addi    t0, sp, L + 96
-    addi    t1, a1, BlockNode_block_hash
-    COPY32  t0, t1
+    sd      a0, (L + 72)(sp)                # the parent's node index and BlockNode
+    sd      a1, (L + 80)(sp)
+    mv      a0, a1
+    li      a1, 1
+    addi    a2, sp, L + 96
+    call    lantern_node_el_hash
     addi    a0, s2, Store_justified_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
     beq     a0, t0, 839f
-    addi    t0, sp, L + 128
-    addi    t1, a1, BlockNode_block_hash
-    COPY32  t0, t1
+    mv      a0, a1
+    li      a1, 0
+    addi    a2, sp, L + 128
+    call    lantern_node_el_hash
     addi    a0, s2, Store_finalized_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
     beq     a0, t0, 839f
-    addi    t0, sp, L + 160
-    addi    t1, a1, BlockNode_block_hash
-    COPY32  t0, t1
+    mv      a0, a1
+    li      a1, 0
+    addi    a2, sp, L + 160
+    call    lantern_node_el_hash
+    li      t0, FORK_GLOAS
+    bgeu    s10, t0, 8337f
     ld      t0, (L + 96)(sp)                # a parent of no payload: no call
     ld      t1, (L + 104)(sp)
     or      t0, t0, t1
@@ -11828,40 +12274,90 @@ FUNCTION lantern_node_run
     ld      t1, (L + 120)(sp)
     or      t0, t0, t1
     beqz    t0, 836f
-    ld      s9, 0(s6)                       # the attributes at the end of scratch
-    li      t0, PAYLOAD_ATTRIBUTES_ROOM + 512
+8337: ld    s9, 0(s6)                       # the attributes, then a NodePrepare, at the end of scratch
+    li      t0, PAYLOAD_ATTRIBUTES_ROOM + NodePrepare__mem + 512
     bltu    s9, t0, 832b
-    li      t0, PAYLOAD_ATTRIBUTES_ROOM
+    li      t0, PAYLOAD_ATTRIBUTES_ROOM + NodePrepare__mem
     sub     t0, s9, t0
     sd      t0, 0(s6)
-    add     s5, s6, t0
-    mv      a0, s4
-    ld      a1, (L + 24)(sp)
-    addi    a1, a1, NodeProposer_fee_recipient
+    add     a5, s6, t0                      # a5 the attributes, a1 the NodePrepare
+    li      t0, PAYLOAD_ATTRIBUTES_ROOM
+    add     a1, a5, t0
+    sd      a1, (L + 88)(sp)
+    sd      zero, NodePrepare_full(a1)
+    ld      t0, (L + 24)(sp)                # the proposer's fee recipient, then 4 zero bytes
+    ld      t1, NodeProposer_fee_recipient(t0)
+    sd      t1, NodePrepare_fee_recipient(a1)
+    ld      t1, (NodeProposer_fee_recipient + 8)(t0)
+    sd      t1, (NodePrepare_fee_recipient + 8)(a1)
+    lwu     t1, (NodeProposer_fee_recipient + 16)(t0)
+    sd      t1, (NodePrepare_fee_recipient + 16)(a1)
+    li      t0, FORK_GLOAS
+    bgeu    s10, t0, 8338f
+    mv      a0, s4                          # before gloas: get_payload_attributes(state, preferences, config, scratch, out)
+    addi    a1, a1, NodePrepare_fee_recipient
     addi    a2, s1, Node_config
     mv      a3, s6
-    mv      a4, s5
+    mv      a4, a5
+    li      a5, 0
     mv      t6, s10
     FORK_CALL_BELLATRIX get_payload_attributes
-    beqz    a0, 831b
+    j       8339f
+8338: ld    t0, (L + 72)(sp)                # gloas: lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target
+    sd      t0, NodePrepare_head(a1)
+    ld      t0, NodeAction_target(s3)
+    andi    t0, t0, 4
+    li      t1, PAYLOAD_STATUS_EMPTY
+    beqz    t0, 83381f
+    li      t1, PAYLOAD_STATUS_FULL
+83381: sd   t1, (NodePrepare_head + 8)(a1)
+    ld      t0, (L + 64)(sp)
+    sd      t0, NodePrepare_seen(a1)
+    mv      a0, s2
+    mv      a2, s4
+    mv      a3, s5
+    mv      a4, s6
+    CALL_GLOBAL lantern_gloas_node_payload_attributes
+8339: beqz  a0, 8340f
     li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 835f
     sd      s9, 0(s6)
+    j       838f
+8340: ld    s5, (L + 88)(sp)                # the attributes
+    li      t0, PAYLOAD_ATTRIBUTES_ROOM
+    sub     s5, s5, t0
+    li      t0, FORK_GLOAS
+    bltu    s10, t0, 831b
+    ld      a0, (L + 80)(sp)                # gloas: the parent's hash, of its payload on full
+    ld      a1, (L + 88)(sp)
+    ld      a1, NodePrepare_full(a1)
+    addi    a2, sp, L + 96
+    call    lantern_node_el_hash
+    ld      t0, (L + 96)(sp)
+    ld      t1, (L + 104)(sp)
+    or      t0, t0, t1
+    ld      t1, (L + 112)(sp)
+    or      t0, t0, t1
+    ld      t1, (L + 120)(sp)
+    or      t0, t0, t1
+    bnez    t0, 831b
+    sd      s9, 0(s6)
+    j       836f
 838: sd     a0, NodeEvent_result(s7)        # a failed check: the result
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 836: li     t0, LANTERN_NO_PAYLOAD
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 837: li     a0, LANTERN_INVALID_EVENT
-    LEAVE 192
+    LEAVE 208
 835: sd     s9, 0(s6)                       # a status, with the scratch's size back
-    LEAVE 192
+    LEAVE 208
 839: li     t0, LANTERN_INVALID_UNKNOWN_BLOCK
     sd      t0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 890: li     t1, NODE_WORK_PRODUCE_CHECK
     bne     t0, t1, 8410f
     beqz    s4, 837b                        # PRODUCE_CHECK: lantern_node_produce_check of the request in the entry's cursor
@@ -11884,7 +12380,7 @@ FUNCTION lantern_node_run
     beq     a0, t0, 8401f
     sd      a0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-8401: LEAVE 192
+8401: LEAVE 208
 8410: li    t1, NODE_WORK_GET_PAYLOAD
     bne     t0, t1, 8420f
     ld      t0, NodeAction_target(s3)       # GET_PAYLOAD: engine_getPayload of the fork of the entry's slot
@@ -11952,9 +12448,9 @@ FUNCTION lantern_node_run
     sd      s9, 0(s6)
     j       8441f
 8418: sd    s9, 0(s6)                       # a status, with the scratch's size back
-    LEAVE 192
+    LEAVE 208
 8419: li    a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE 208
 8420: li    t1, NODE_WORK_PRODUCE_FOLD
     bne     t0, t1, 8425f
     beqz    s4, 837b                        # PRODUCE_FOLD: lantern_node_produce_fold of the pool entry in state_b, into the draft in place
@@ -11975,7 +12471,7 @@ FUNCTION lantern_node_run
     beq     a0, t0, 8449f
     sd      a0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8425: li    t1, NODE_WORK_PRODUCE_ETH1
     bne     t0, t1, 8426f
     beqz    s4, 837b                        # PRODUCE_ETH1: lantern_node_produce_eth1 into the draft, from the snapshot in state_b
@@ -11996,7 +12492,7 @@ FUNCTION lantern_node_run
     beq     a0, t0, 8449f
     sd      a0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8426: li    t1, NODE_WORK_ETH1_CHECK
     bne     t0, t1, 8427f
     beqz    s4, 837b                        # ETH1_CHECK: lantern_node_eth1_check, its two words at index and checkpoint
@@ -12012,7 +12508,7 @@ FUNCTION lantern_node_run
     ld      t0, (L + 104)(sp)
     sd      t0, NodeEvent_checkpoint(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8427: li    t1, NODE_WORK_ARCHIVE_LOAD
     bne     t0, t1, 8428f
     beqz    s4, 837b                        # ARCHIVE_LOAD: the state of a Db state record into state_a
@@ -12027,7 +12523,7 @@ FUNCTION lantern_node_run
     beq     a0, t0, 8449f
     sd      a0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8428: li    t1, NODE_WORK_CUSTODY
     bne     t0, t1, 8429f
     beqz    s4, 837b                        # CUSTODY: lantern_node_custody with the store's epoch, its count at NodeEvent_index
@@ -12048,7 +12544,7 @@ FUNCTION lantern_node_run
     ld      t0, (L + 104)(sp)
     sd      t0, NodeEvent_index(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8429: li    t1, NODE_WORK_RECONSTRUCT
     bne     t0, t1, 8430f
     beqz    s5, 837b                        # RECONSTRUCT: lantern_node_reconstruct of data into state_b
@@ -12062,7 +12558,7 @@ FUNCTION lantern_node_run
     beq     a0, t0, 8449f
     sd      a0, NodeEvent_result(s7)
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8430: li    t1, NODE_WORK_PRODUCE_BLOCK
     bne     t0, t1, 8445f
     beqz    s4, 837b                        # PRODUCE_BLOCK: lantern_node_produce_block, as a ByteList at NodeEvent_chunk
@@ -12105,7 +12601,7 @@ FUNCTION lantern_node_run
     beqz    a0, 8441f
     sd      a0, NodeEvent_result(s7)        # a failed check: the result, no bytes
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8441: addi  t1, s7, NodeEvent_chunk         # the sizes of the list and the event
     ld      t0, 16(t1)
     addi    t0, t0, 24 + 7
@@ -12114,7 +12610,7 @@ FUNCTION lantern_node_run
     addi    t0, t0, NodeEvent_chunk
     sd      t0, 0(s7)
     li      a0, LANTERN_OK
-8449: LEAVE 192
+8449: LEAVE 208
 8445: li    t1, NODE_WORK_PRODUCE_BID
     bne     t0, t1, 8450f
     beqz    s4, 837b                        # PRODUCE_BID: the bid's JSON of the answer, lantern_node_produce_bid as a ByteList at NodeEvent_chunk
@@ -12211,6 +12707,7 @@ FUNCTION lantern_node_run
     addi    a2, s7, NodeEvent_root
     addi    a3, sp, (L + 112)
     addi    a4, sp, (L + 120)
+    addi    a5, s7, NodeEvent_hash
     FORK_CALL node_block_root
     li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 8449b
@@ -12219,7 +12716,7 @@ FUNCTION lantern_node_run
     beqz    a0, 8441b
 8458: sd    a0, NodeEvent_result(s7)        # a failed check: the result, no bytes
     li      a0, LANTERN_OK
-    LEAVE 192
+    LEAVE 208
 8460: li    t1, NODE_WORK_PUBLISH_CHECK
     bne     t0, t1, 8470f
     beqz    s4, 837b                        # PUBLISH_CHECK: lantern_node_publish_check, then the block's bytes at NodeEvent_chunk
@@ -12342,7 +12839,7 @@ FUNCTION lantern_node_run
 8473: li    t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 8449b
     bnez    a0, 8458b
-    LEAVE 192
+    LEAVE 208
 8480: li    t1, NODE_WORK_PUBLISH_SIDECAR
     bne     t0, t1, 8490f
     ld      t2, (L + 72)(sp)                # PUBLISH_SIDECAR: the sidecar arg of state_b, as a ByteList at NodeEvent_chunk
@@ -12414,13 +12911,13 @@ FUNCTION lantern_node_run
     mv      a3, s6
     addi    a4, s7, NodeEvent_result
     FORK_CALL process_slots
-    LEAVE 192
+    LEAVE 208
 90: li      t1, NODE_WORK_UPGRADE
     bne     t0, t1, 97f
     ld      t6, NodeAction_arg(s3)          # UPGRADE: node_upgrade of the fork arg, of a state at its first slot
     li      t1, FORK_ALTAIR
     bltu    t6, t1, 19b
-    li      t1, FORK_FULU
+    li      t1, FORK_GLOAS
     bgtu    t6, t1, 19b
     slli    t1, t6, 4
     add     t1, s1, t1
@@ -12437,7 +12934,7 @@ FUNCTION lantern_node_run
     mv      a3, s6
     ld      a4, (L + 72)(sp)
     FORK_CALL node_upgrade
-    LEAVE 192
+    LEAVE 208
 97: li      t1, NODE_WORK_REPLAY
     bne     t0, t1, 971f
     ld      t0, 16(s5)                      # REPLAY: node_replay of the fork of the block's slot, of a state of that fork
@@ -12460,7 +12957,7 @@ FUNCTION lantern_node_run
     mv      a3, s6
     addi    a4, s7, NodeEvent_result
     FORK_CALL node_replay
-    LEAVE 192
+    LEAVE 208
 971: li     t1, NODE_WORK_BLOCK_ATTESTATION
     beq     t0, t1, 975f
     li      t1, NODE_WORK_GOSSIP_VOTE
@@ -12469,7 +12966,7 @@ FUNCTION lantern_node_run
     bne     t0, t1, 974f
 975: mv     a0, t0                          # BLOCK_ATTESTATION, BLOCK_SLASHING
     call    lantern_node_run_vote
-    LEAVE 192
+    LEAVE 208
 974: li     t1, NODE_WORK_BACKFILL
     bne     t0, t1, 975f
     ld      t0, 16(s5)                      # BACKFILL: its root, then the signature with state_a
@@ -12481,7 +12978,7 @@ FUNCTION lantern_node_run
     mv      a2, s6
     mv      a3, s7
     call    lantern_node_run_backfill
-    LEAVE 192
+    LEAVE 208
 975: li     t1, NODE_WORK_API_ENCODE
     bne     t0, t1, 976f
     mv      a0, s1                          # API_ENCODE: the response of an answer; the seen in t0
@@ -12494,7 +12991,7 @@ FUNCTION lantern_node_run
     mv      a7, s8
     addi    t0, sp, L + 64                  # the seen, state_b and state_c
     call    lantern_node_api_run
-    LEAVE 192
+    LEAVE 208
 976: li     t1, NODE_WORK_API_CHUNK
     bne     t0, t1, 977f
     mv      a0, s1                          # API_CHUNK: the next chunk of a stream
@@ -12505,7 +13002,7 @@ FUNCTION lantern_node_run
     mv      a5, s8
     mv      a6, s4
     call    lantern_node_api_chunk_run
-    LEAVE 192
+    LEAVE 208
 977: li     t1, NODE_WORK_API_EVENT
     bne     t0, t1, 978f
     mv      a0, s1                          # API_EVENT: the text of an event
@@ -12517,7 +13014,7 @@ FUNCTION lantern_node_run
     mv      a6, s8
     ld      a7, (L + 80)(sp)
     call    lantern_node_api_event_run
-    LEAVE 192
+    LEAVE 208
 978: li     t1, NODE_WORK_API_SUBMIT
     bne     t0, t1, 979f
     mv      a0, s1                          # API_SUBMIT: the operations of a body, checked
@@ -12530,7 +13027,7 @@ FUNCTION lantern_node_run
     mv      a7, s7
     mv      t0, s8
     call    lantern_node_api_submit_run
-    LEAVE 192
+    LEAVE 208
 979: li     t1, NODE_WORK_POOL_CHECK
     bne     t0, t1, 9780f
     beqz    s4, 8f                          # POOL_CHECK: the gossip validation of the bytes, with an empty Seen
@@ -12625,7 +13122,7 @@ FUNCTION lantern_node_run
 9781: li    t0, LANTERN_GOSSIP_IGNORE
     sd      t0, NodeEvent_result(s7)
 9783: li    a0, LANTERN_OK
-9784: LEAVE 192
+9784: LEAVE 208
 9780: ld    t0, NodeAction_work_kind(s3)
     li      t1, NODE_WORK_API_LOOKUP
     bne     t0, t1, 8f
@@ -12635,11 +13132,11 @@ FUNCTION lantern_node_run
     mv      a3, s6
     mv      a4, s7
     call    lantern_node_api_lookup_run
-    LEAVE 192
+    LEAVE 208
 8:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 192
+    LEAVE 208
 7:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE 208
 END_FUNCTION lantern_node_run
 
 /* The counts of the votes of the block in data a0, at NodeEvent_index and NodeEvent_root of the event a1. Locals: sp+0 data, sp+8 event. */
@@ -12789,6 +13286,7 @@ LOCAL_FUNCTION lantern_node_run_backfill
     addi    a2, s6, NodeEvent_root
     addi    a3, s6, NodeEvent_result
     addi    a4, s6, NodeEvent_index
+    addi    a5, s6, NodeEvent_hash
     FORK_CALL node_block_root
     bnez    a0, 1f
     ld      t0, NodeEvent_result(s6)

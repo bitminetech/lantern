@@ -37,6 +37,22 @@ LOCAL_FUNCTION lantern_node_pow_block
 END_FUNCTION lantern_node_pow_block
 .endif
 
+
+.if FORK >= FORK_GLOAS
+/* The NODE_BID_BYTES at dst of the ExecutionPayloadBid value at bid: parent_block_hash, block_hash, builder_index; xmm0, xmm1, r11. */
+.macro BID_FIELDS dst, bid
+    lea     ExecutionPayloadBid_parent_block_hash(\bid), %r11
+    COPY32  \dst, %r11
+    lea     ExecutionPayloadBid_block_hash(\bid), %r11
+    movdqu  (%r11), %xmm0
+    movdqu  16(%r11), %xmm1
+    movdqu  %xmm0, 32(\dst)
+    movdqu  %xmm1, 48(\dst)
+    mov     ExecutionPayloadBid_builder_index(\bid), %r11
+    mov     %r11, 64(\dst)
+.endm
+.endif
+
 /*
  * (store, node, data, state, options, scratch, result): on_block of the SignedBeaconBlock in
  * data, with a BlockOptions of its own at L: the first 40 bytes of options, then the PowBlocks.
@@ -116,10 +132,212 @@ SPEC_FUNCTION node_import
     LEAVE 240
 SPEC_END node_import
 
+.if FORK >= FORK_GLOAS
 /*
- * (data, scratch, root, result, blobs): hash_tree_root of the message of the SignedBeaconBlock in
- * data, and the length of its body's blob_kzg_commitments (0 before deneb). rbp data, r12
- * scratch, r13 root, r14 result, r15 blobs, S8 the scratch size, restored on return.
+ * (store, data, state, options, scratch, result): on_execution_payload_envelope of the
+ * SignedExecutionPayloadEnvelope in data, with state the post-state of its block and options its
+ * payload_status and data_available (node.md, lantern_node_import_envelope). rbx store, rbp the
+ * envelope, r12 state, r13 options, r14 scratch, r15 result, S8 the scratch size, restored on
+ * return.
+ */
+SPEC_FUNCTION node_import_envelope
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    mov     (%r14), %rax
+    mov     %rax, S8(%rsp)
+    movq    $0, (%r15)
+    ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelope
+    mov     %rbp, %rsi
+    mov     %r14, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      8f
+    ja      9f
+    mov     %rdx, %rsi
+    mov     %rbx, %rdi
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    mov     %r14, %r8
+    mov     %r15, %r9
+    call    lantern_on_execution_payload_envelope
+    jmp     99f
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     99f
+9:  movq    $LANTERN_INVALID_ENCODING, (%r15)
+    xor     %eax, %eax
+99: mov     S8(%rsp), %rcx
+    mov     %rcx, (%r14)
+    LEAVE 0
+SPEC_END node_import_envelope
+
+/*
+ * (store, data, state, scratch, result): on_payload_attestation_message of the
+ * PayloadAttestationMessage in data from the wire, with state the post-state of its block
+ * (node.md, lantern_node_ptc_message). rbx store, rbp data, r12 state, r14 scratch, r15 result,
+ * S8 the scratch size, restored on return. Locals: L is_from_block 0.
+ */
+SPEC_FUNCTION node_ptc_message
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r14
+    mov     %r8, %r15
+    mov     (%r14), %rax
+    mov     %rax, S8(%rsp)
+    movq    $0, (%r15)
+    movq    $0, L(%rsp)
+    ADDRESS %rdi, lantern_type_PayloadAttestationMessage
+    mov     %rbp, %rsi
+    mov     %r14, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      8f
+    ja      9f
+    mov     %rdx, %rsi
+    mov     %rbx, %rdi
+    lea     L(%rsp), %rdx
+    mov     %r12, %rcx
+    mov     %r14, %r8
+    mov     %r15, %r9
+    call    lantern_on_payload_attestation_message
+    jmp     99f
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     99f
+9:  movq    $LANTERN_INVALID_ENCODING, (%r15)
+    xor     %eax, %eax
+99: mov     S8(%rsp), %rcx
+    mov     %rcx, (%r14)
+    LEAVE 16
+SPEC_END node_ptc_message
+
+.set PREPARE_REQUESTS_ROOM, (ExecutionRequests__fixed + 15) / 16 * 16
+
+/*
+ * (store, prepare, state, data, scratch, out): the PayloadAttributes of prepare_execution_payload
+ * (gloas validator.md) at out, of state at the proposal slot (a copy the call changes) and the
+ * NodePrepare prepare (node.md, lantern_node_payload_attributes). rbx store, rbp prepare, r12
+ * state, r13 data, r14 scratch, r15 out, S8 the scratch size, restored on return, S9 requests.
+ * Locals: L a SeenRoot (128), L+128 ExecutionRequests.empty().
+ */
+SPEC_FUNCTION node_payload_attributes
+    ENTER 128 + PREPARE_REQUESTS_ROOM
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    mov     (%r14), %rax
+    mov     %rax, S8(%rsp)
+    movq    $0, S9(%rsp)
+    movq    $0, NodePrepare_full(%rbp)
+    mov     NodePrepare_head(%rbp), %rcx    # a head of a slot before gloas: full, its requests ExecutionRequests.empty()
+    NODE    %rcx, %rbx, %rcx
+    mov     BlockNode_slot(%rcx), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     (Store_config + CONFIG_GLOAS_FORK_EPOCH)(%rbx), %rax
+    jae     1f
+    lea     (L + 128)(%rsp), %rdi
+    mov     $PREPARE_REQUESTS_ROOM, %esi
+    call    lantern_zero
+    mov     $ExecutionRequests__fixed, %eax
+    mov     %rax, (L + 128)(%rsp)
+    .irp f, deposits, withdrawals, consolidations, builder_deposits, builder_exits
+    mov     %rax, (L + 128 + ExecutionRequests_\f)(%rsp)
+    .endr
+    lea     (L + 128)(%rsp), %rax
+    mov     %rax, S9(%rsp)
+    jmp     2f
+1:  mov     %rbx, %rdi                      # should_build_on_full(store, head, state.slot)
+    lea     NodePrepare_head(%rbp), %rsi
+    mov     BeaconState_slot(%r12), %rdx
+    call    lantern_should_build_on_full
+    test    %rax, %rax
+    jz      3f
+    test    %r13, %r13                      # on full: the execution_requests of the head's envelope in data
+    jz      7f
+    ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelope
+    mov     %r13, %rsi
+    mov     %r14, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      8f
+    ja      6f
+    PART    %rcx, %rax, %rdx, SignedExecutionPayloadEnvelope_message
+    PART    %rdx, %rax, %rcx, ExecutionPayloadEnvelope_execution_requests
+    mov     %rdx, S9(%rsp)
+2:  movq    $1, NodePrepare_full(%rbp)
+3:  lea     L(%rsp), %rdi                   # the preferences for (state.slot, get_shuffling_dependent_root(store, head.root, epoch))
+    mov     $SeenRoot__mem, %esi
+    call    lantern_zero
+    movq    $SEEN_ROOT_PREFERENCES, (L + SeenRoot_kind)(%rsp)
+    mov     BeaconState_slot(%r12), %rdx
+    mov     %rdx, (L + SeenRoot_slot)(%rsp)
+    shr     $LOG2_SLOTS_PER_EPOCH, %rdx     # compute_shuffling_dependent_slot(epoch)
+    sub     $MIN_SEED_LOOKAHEAD, %rdx
+    jnc     11f
+    xor     %edx, %edx
+11: shl     $LOG2_SLOTS_PER_EPOCH, %rdx
+    sub     $1, %rdx
+    adc     $0, %rdx
+    mov     %rbx, %rdi
+    mov     NodePrepare_head(%rbp), %rsi
+    mov     $PAYLOAD_STATUS_PENDING, %r9d
+    call    lantern_ancestor
+    test    %rax, %rax
+    jnz     4f                              # an ancestor before the store: no preferences
+    NODE    %rcx, %rbx, %rdx
+    lea     (L + SeenRoot_root)(%rsp), %rax
+    add     $BlockNode_root, %rcx
+    COPY32  %rax, %rcx
+    mov     NodePrepare_seen(%rbp), %rdi
+    lea     L(%rsp), %rsi
+    call    lantern_seen_find_root
+    test    %rax, %rax
+    jz      4f
+    mov     SeenRoot_value(%rax), %rcx      # its target_gas_limit and fee_recipient
+    mov     %rcx, NodePrepare_target_gas_limit(%rbp)
+    mov     SeenRoot_fee_recipient(%rax), %rcx
+    mov     %rcx, NodePrepare_fee_recipient(%rbp)
+    mov     (SeenRoot_fee_recipient + 8)(%rax), %rcx
+    mov     %rcx, (NodePrepare_fee_recipient + 8)(%rbp)
+    mov     (SeenRoot_fee_recipient + 16)(%rax), %ecx
+    mov     %rcx, (NodePrepare_fee_recipient + 16)(%rbp)
+    jmp     5f
+4:  PART    %rcx, %rax, %r12, BeaconState_latest_execution_payload_bid  # else the parent bid's gas_limit
+    mov     ExecutionPayloadBid_gas_limit(%rcx), %rcx
+    mov     %rcx, NodePrepare_target_gas_limit(%rbp)
+5:  mov     %r12, %rdi                      # get_payload_attributes(state, preferences, config, scratch, out, requests)
+    lea     NodePrepare_fee_recipient(%rbp), %rsi
+    lea     Store_config(%rbx), %rdx
+    mov     %r14, %rcx
+    mov     %r15, %r8
+    mov     S9(%rsp), %r9
+    call    lantern_get_payload_attributes
+    jmp     99f
+6:  mov     $LANTERN_INVALID_ENCODING, %eax
+    jmp     99f
+7:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    jmp     99f
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+99: mov     S8(%rsp), %rcx
+    mov     %rcx, (%r14)
+    LEAVE 128 + PREPARE_REQUESTS_ROOM
+SPEC_END node_payload_attributes
+.endif
+
+/*
+ * (data, scratch, root, result, blobs, bid): hash_tree_root of the message of the SignedBeaconBlock
+ * in data, the length of its body's blob_kzg_commitments (0 before deneb; gloas: of the bid's), and
+ * the bid's NODE_BID_BYTES into bid (gloas: parent_block_hash, block_hash, builder_index; zero
+ * bytes before). rbp data, r12 scratch, r13 root, r14 result, r15 blobs, rbx bid, S8 the scratch
+ * size, restored on return.
  */
 SPEC_FUNCTION node_block_root
     ENTER 0
@@ -128,10 +346,17 @@ SPEC_FUNCTION node_block_root
     mov     %rdx, %r13
     mov     %rcx, %r14
     mov     %r8, %r15
+    mov     %r9, %rbx
     mov     (%r12), %rax
     mov     %rax, S8(%rsp)
     movq    $0, (%r14)
     movq    $0, (%r15)
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, (%rbx)
+    movdqu  %xmm0, 16(%rbx)
+    movdqu  %xmm0, 32(%rbx)
+    movdqu  %xmm0, 48(%rbx)
+    movq    $0, 64(%rbx)
     ADDRESS %rdi, lantern_type_SignedBeaconBlock
     mov     %rbp, %rsi
     mov     %r12, %rdx
@@ -140,7 +365,14 @@ SPEC_FUNCTION node_block_root
     je      8f
     ja      9f
     PART    %rsi, %rax, %rdx, SignedBeaconBlock_message
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_GLOAS
+    PART    %rcx, %rax, %rsi, BeaconBlock_body
+    PART    %rdi, %rax, %rcx, BeaconBlockBody_signed_execution_payload_bid
+    PART    %rcx, %rax, %rdi, SignedExecutionPayloadBid_message
+    mov     (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rcx), %rax
+    mov     %rax, (%r15)
+    BID_FIELDS %rbx, %rcx
+.elseif FORK >= FORK_DENEB
     PART    %rcx, %rax, %rsi, BeaconBlock_body
     mov     (BeaconBlockBody_blob_kzg_commitments + 8)(%rcx), %rax
     mov     %rax, (%r15)
@@ -626,11 +858,11 @@ SPEC_END node_attester_duties
 
 /*
  * (state, out) -> rax: the block number and hash of the state's latest_execution_payload_header
- * (node.md, lantern_node_payload_parent).
+ * (node.md, lantern_node_payload_parent). Gloas states have no such header.
  */
 SPEC_FUNCTION node_payload_parent
     ENTER 0
-.if FORK < FORK_BELLATRIX
+.if FORK < FORK_BELLATRIX || FORK >= FORK_GLOAS
     mov     $LANTERN_INVALID_EVENT, %eax
 .else
     MOVQ    %rax, BeaconState_latest_execution_payload_header   # the header value in its part
@@ -984,16 +1216,18 @@ END_FUNCTION lantern_node_sync_values
  * L+16 the next entry of a list and L+24 the count left, L+32 the base reward per increment
  * (phase0: the square root of early's total active balance, L+40 of late's), L+48 the flags
  * (FLAGS_BYTES), L+96 the CommitteeCache, L+104 the inclusion delay, L+112 EFFECTIVE_BALANCE_INCREMENT,
- * L+120 a value, L+128 the attestation, L+136 its E, L+144 its lowest delays, L+152 its bit.
+ * L+120 a value, L+128 the attestation, L+136 its E, L+144 its lowest delays, L+152 its bit; gloas:
+ * L+160 parent_slot, L+168 1 when the block's bid builds on the parent's payload
+ * (process_parent_execution_payload makes it available).
  */
 SPEC_FUNCTION node_block_rewards
-    ENTER 160
+    ENTER 176
     mov     %rdi, %rbx
     mov     %rdx, S8(%rsp)
     mov     %rcx, S9(%rsp)
     mov     %r8, %r12
     mov     %r9, %r13
-    mov     (160 + 96)(%rsp), %rax          # the seventh argument
+    mov     (176 + 96)(%rsp), %rax          # the seventh argument
     mov     %rax, S7(%rsp)
     mov     (%r13), %rax
     mov     %rax, L(%rsp)
@@ -1173,6 +1407,19 @@ SPEC_FUNCTION node_block_rewards
     jnz     99f
     MOVQ    %rax, EFFECTIVE_BALANCE_INCREMENT
     mov     %rax, (L + 112)(%rsp)
+.if FORK >= FORK_GLOAS
+    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax     # parent_slot
+    mov     %rax, (L + 160)(%rsp)
+    PART    %rdx, %rcx, %rbp, BeaconBlockBody_signed_execution_payload_bid   # process_parent_execution_payload: a full parent's payload available
+    PART    %rsi, %rcx, %rdx, SignedExecutionPayloadBid_message
+    lea     ExecutionPayloadBid_parent_block_hash(%rsi), %r8
+    PART    %rsi, %rcx, %rbx, BeaconState_latest_execution_payload_bid
+    lea     ExecutionPayloadBid_block_hash(%rsi), %r9
+    movq    $0, (L + 168)(%rsp)
+    NE32    %r8, %r9, 160f
+    movq    $1, (L + 168)(%rsp)
+160:
+.endif
     PART    %rsi, %rcx, %rbp, BeaconBlockBody_attestations   # attestations: process_attestation's proposer_reward of each
     mov     %rsi, (L + 16)(%rsp)
     mov     %rcx, (L + 24)(%rsp)
@@ -1193,8 +1440,15 @@ SPEC_FUNCTION node_block_rewards
     mov     %rbx, %rdi
     lea     Attestation_data(%rsi), %rsi
     lea     (L + 104)(%rsp), %rdx
+.if FORK >= FORK_GLOAS
+    lea     (L + 160)(%rsp), %rcx
+    lea     (L + 48)(%rsp), %r8
+    mov     (L + 168)(%rsp), %r9
+    call    lantern_attestation_flags
+.else
     lea     (L + 48)(%rsp), %rcx
     call    lantern_get_attestation_participation_flag_indices
+.endif
     test    %rax, %rax
     jnz     99f
     mov     S10(%rsp), %rax
@@ -1385,7 +1639,7 @@ SPEC_FUNCTION node_block_rewards
     xor     %eax, %eax
 99: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 160
+    LEAVE 176
 95: mov     $LANTERN_INVALID_SLOT, %eax
     jmp     99b
 96: mov     $LANTERN_INVALID_ENCODING, %eax
@@ -2256,11 +2510,12 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS %rdi, lantern_type_BeaconBlock
     cmp     $NODE_JSON_BEACON_BLOCK, %r10
     je      9f
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
     ADDRESS %rdi, lantern_type_BlockContents
     cmp     $NODE_JSON_BLOCK_CONTENTS, %r10
     je      9f
 .endif
+.if FORK <= FORK_FULU                           # gloas has no blinded blocks (beacon-APIs v5)
 .if FORK >= FORK_BELLATRIX
     ADDRESS %rdi, lantern_type_SignedBlindedBeaconBlock
 .else
@@ -2268,6 +2523,7 @@ LOCAL_FUNCTION lantern_node_type_of_kind
 .endif
     cmp     $NODE_JSON_BLINDED_BLOCK, %r10
     je      9f
+.endif
 .if FORK >= FORK_ELECTRA
     ADDRESS %rdi, lantern_type_SingleAttestation
     cmp     $NODE_JSON_SINGLE_ATTESTATION, %r10
@@ -2283,6 +2539,7 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     cmp     $NODE_JSON_DATA_COLUMN_SIDECAR, %r10
     je      9f
 .endif
+.if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
 .if FORK >= FORK_BELLATRIX
     ADDRESS %rdi, lantern_type_BlindedBeaconBlock
 .else
@@ -2294,6 +2551,7 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS %rdi, lantern_type_SignedBuilderBid
     cmp     $NODE_JSON_BUILDER_BID, %r10
     je      9f
+.endif
 .endif
     xor     %edi, %edi
 9:  ret
@@ -2433,16 +2691,22 @@ END_FUNCTION lantern_node_ssz_default
 /*
  * (data, room, scratch, state, block): the anchor state and block of the genesis state in data.
  * rbx data, rbp room, r12 scratch, r13 state, r14 block, r15 the decoded state, then the block's
- * SSZ ByteList, S7 the default body's bytes, S8 the scratch size, restored on return. Locals: L
- * SizeBounds or a size, L+16 a root.
+ * SSZ ByteList, S7 the default body's bytes, then a bid's ByteList, S8 the scratch size, restored
+ * on return. Gloas: when the default body is not the header's, the body of the test genesis
+ * (consensus-specs tests/.../helpers/genesis.py): the default body with the state's
+ * latest_execution_payload_bid as its bid's message. Locals: L SizeBounds or a size, L+16 a root,
+ * L+48 the block's room, L+56 1 once the gloas body was tried.
  */
 SPEC_FUNCTION node_anchor
-    ENTER 48
+    ENTER 64
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     %rcx, %r13
     mov     %r8, %r14
+    mov     (%r14), %rax                    # the block's room, for a second decode (gloas)
+    mov     %rax, (L + 48)(%rsp)
+    movq    $0, (L + 56)(%rsp)
     mov     (%r12), %rax
     mov     %rax, S8(%rsp)
     ADDRESS %rdi, lantern_type_BeaconState  # the state, decoded at the end of scratch, then copied with room
@@ -2518,7 +2782,7 @@ SPEC_FUNCTION node_anchor
     mov     SSZ_DESC_ROOT(%rdi), %rsi
     lea     (24 + 84)(%r15), %rdx
     call    lantern_node_ssz_default
-    ADDRESS %rdi, lantern_type_BeaconBlock
+4:  ADDRESS %rdi, lantern_type_BeaconBlock
     mov     %r15, %rsi
     mov     %r12, %rdx
     mov     %r14, %rcx
@@ -2542,14 +2806,65 @@ SPEC_FUNCTION node_anchor
     jb      3b
     xor     %eax, %eax
     jmp     99f
-6:  mov     $LANTERN_INVALID_ANCHOR, %eax
+6:
+.if FORK >= FORK_GLOAS
+    cmpq    $0, (L + 56)(%rsp)              # then the body of the test genesis (genesis.py): its bid the state's latest_execution_payload_bid
+    jne     61f
+    movq    $1, (L + 56)(%rsp)
+    ADDRESS %rdi, lantern_type_ExecutionPayloadBid
+    PART    %rsi, %rax, %r13, BeaconState_latest_execution_payload_bid
+    mov     %r12, %rdx
+    lea     L(%rsp), %rcx
+    CALL_GLOBAL ssz_serialize_size
+    test    %rax, %rax
+    jnz     8f
+    mov     L(%rsp), %rcx                   # the bytes of a bid with no commitments: the default bid's
+    cmp     $(24 + ExecutionPayloadBid_execution_requests_root__ssz + 32), %rcx
+    jne     61f
+    mov     (%r12), %rax
+    lea     8(%rcx), %rdx
+    cmp     %rdx, %rax
+    jb      8f
+    sub     %rcx, %rax
+    and     $-8, %rax
+    mov     %rax, (%r12)
+    lea     (%r12,%rax), %rdx               # its ByteList at the end of scratch
+    mov     %rdx, S7(%rsp)
+    mov     %rcx, (%rdx)
+    movq    $24, 8(%rdx)
+    movq    $0, 16(%rdx)
+    ADDRESS %rdi, lantern_type_ExecutionPayloadBid
+    PART    %rsi, %rax, %r13, BeaconState_latest_execution_payload_bid
+    mov     %r12, %rdx
+    mov     S7(%rsp), %rcx
+    CALL_GLOBAL ssz_serialize
+    test    %rax, %rax
+    jnz     8f
+    lea     (24 + 84)(%r15), %rsi           # into the body's bytes: the bid's message
+    mov     BeaconBlockBody_signed_execution_payload_bid__ssz(%rsi), %eax
+    add     %rax, %rsi
+    mov     (%rsi), %eax
+    lea     (%rsi,%rax), %rdi
+    mov     S7(%rsp), %rax
+    mov     16(%rax), %rdx
+    lea     24(%rax), %rsi
+    call    lantern_copy
+    mov     %r15, %rax                      # the scratch back: up to the block's bytes
+    sub     %r12, %rax
+    mov     %rax, (%r12)
+    mov     (L + 48)(%rsp), %rax
+    mov     %rax, (%r14)
+    jmp     4b
+61:
+.endif
+    mov     $LANTERN_INVALID_ANCHOR, %eax
     jmp     99f
 7:  mov     $LANTERN_INVALID_ENCODING, %eax
     jmp     99f
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
 99: mov     S8(%rsp), %rcx
     mov     %rcx, (%r12)
-    LEAVE 48
+    LEAVE 64
 SPEC_END node_anchor
 
 /*
@@ -2815,6 +3130,8 @@ SPEC_FUNCTION node_upgrade
     call    lantern_upgrade_to_electra
 .elseif FORK == FORK_FULU
     call    lantern_upgrade_to_fulu
+.elseif FORK == FORK_GLOAS
+    call    lantern_upgrade_to_gloas
 .else
     mov     $LANTERN_INVALID_SLOT, %eax
 .endif
@@ -3071,8 +3388,9 @@ SPEC_END node_randao
 
 /*
  * (store, scratch, out) -> status: get_weight of each node of the store, in node order, a u64 a
- * node at out, as lantern_get_head computes them all at once (node.md, lantern_node_weights).
- * rbx store, rbp scratch, r12 out, r13 node count, r14 the flags at the end of scratch.
+ * node at out, as lantern_get_head computes them all at once (node.md, lantern_node_weights); gloas:
+ * the weight of each block's pending node. rbx store, rbp scratch, r12 out, r13 node count, r14 the
+ * flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights.
  */
 SPEC_FUNCTION node_weights
     ENTER 0
@@ -3082,7 +3400,12 @@ SPEC_FUNCTION node_weights
     NEED_BALANCES %rbx, 8f
     mov     (Store_blocks + 8)(%rbx), %r13
     mov     (%rbp), %rax
+.if FORK >= FORK_GLOAS
+    mov     %r13, %rcx
+    shl     $5, %rcx
+.else
     lea     (,%r13,8), %rcx
+.endif
     lea     LANTERN_SCRATCH_FIXED(%rcx), %rdx
     cmp     %rdx, %rax
     jb      9f
@@ -3092,11 +3415,27 @@ SPEC_FUNCTION node_weights
     mov     %rcx, %rsi
     call    lantern_zero
     mov     %rbx, %rdi
+.if FORK >= FORK_GLOAS
+    lea     (%r14,%r13,8), %rsi
+.else
     mov     %r12, %rsi
+.endif
     mov     %r14, %rdx
     call    lantern_weights
     test    %rax, %rax
     jnz     7f
+.if FORK >= FORK_GLOAS
+    lea     (%r14,%r13,8), %rdx             # each pending node's weight: the first of its 24 bytes
+    xor     %ecx, %ecx
+2:  cmp     %r13, %rcx
+    jae     3f
+    mov     (%rdx), %rsi
+    mov     %rsi, (%r12,%rcx,8)
+    add     $24, %rdx
+    inc     %rcx
+    jmp     2b
+3:
+.endif
     xor     %ecx, %ecx                      # a sum past 2^64 - 1
 1:  cmp     %r13, %rcx
     jae     7f
@@ -3164,7 +3503,7 @@ SPEC_FUNCTION node_sync_committee
 SPEC_END node_sync_committee
 
 /* lantern_node_blinded_block: the end of the offsets in a body's fixed part, the last of them that of the last variable field */
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 .if FORK >= FORK_ELECTRA
 .set BLINDED_BODY_OFFSETS_END, BeaconBlockBody_execution_requests__ssz + 4
 .elseif FORK >= FORK_DENEB
@@ -3179,13 +3518,18 @@ SPEC_END node_sync_committee
 /*
  * (block rdi, scratch rsi, out rdx) -> rax: the SSZ bytes of the SignedBlindedBeaconBlock of the
  * SignedBeaconBlock in the ByteList block, in the ByteList out (node.md,
- * lantern_node_blinded_block); before bellatrix the bytes of block. rbx the block's bytes, rbp
+ * lantern_node_blinded_block); before bellatrix the bytes of block; gloas blocks have no blinded
+ * form. rbx the block's bytes, rbp
  * their count, r12 the body's place in them, r13 out, r14 scratch, r15 the payload's place.
  * Locals: L the scratch's size, L+8 the header's SSZ ByteList, L+16 block, L+24 the header's
  * bytes less the payload's, L+32 the payload's end, L+40 the header's value.
  */
 SPEC_FUNCTION node_blinded_block
     ENTER 48
+.if FORK >= FORK_GLOAS
+    mov     $LANTERN_INVALID_EVENT, %eax
+    LEAVE 48
+.endif
     mov     %rdi, (L + 16)(%rsp)
     mov     8(%rdi), %rbx
     add     %rdi, %rbx
@@ -3194,7 +3538,7 @@ SPEC_FUNCTION node_blinded_block
     mov     %rsi, %r14
     mov     (%r14), %rax
     mov     %rax, L(%rsp)
-.if FORK < FORK_BELLATRIX
+.if FORK < FORK_BELLATRIX || FORK >= FORK_GLOAS
     lea     24(%rbp), %rax                  # before bellatrix: the block's bytes
     cmp     (%r13), %rax
     ja      8f
@@ -3449,8 +3793,8 @@ END_FUNCTION lantern_node_gossip_member
  * index): the gossip validation of the topic gossip.topic for
  * the message in data, decoded with the fork's type. For beacon_block, blob_sidecar and
  * data_column_sidecar the proposer state first gets process_slots to the message's slot. A valid
- * beacon_block gives its root and blob count; a valid blob_sidecar the root of its block header
- * and its index. rbx args, rbp the message, r12 scratch, r13 result, r14 root, r15 the topic;
+ * beacon_block gives its root and blob count, and at index + 8 its bid's NODE_BID_BYTES (gloas;
+ * else zero); a valid blob_sidecar the root of its block header and its index. rbx args, rbp the message, r12 scratch, r13 result, r14 root, r15 the topic;
  * S7-S10 the arguments past the sixth. Locals: L a slot, L+8 a result, L+16 the proposer state,
  * L+24 the scratch size, restored on return, L+32 index, L+48 its inputs, in a table of its own
  * (a NodeGossip, in rbx).
@@ -3480,6 +3824,12 @@ SPEC_FUNCTION node_gossip
     mov     (128 + 96 + 48)(%rsp), %r9
     mov     %r9, (L + 32)(%rsp)
     movq    $0, (%r9)
+    pxor    %xmm0, %xmm0                    # the bid fields after index: zero but for a valid gloas block
+    movdqu  %xmm0, 8(%r9)
+    movdqu  %xmm0, 24(%r9)
+    movdqu  %xmm0, 40(%r9)
+    movdqu  %xmm0, 56(%r9)
+    movq    $0, 72(%r9)
     mov     (%r12), %rax
     mov     %rax, (L + 24)(%rsp)
     movq    $0, (%r13)
@@ -3487,7 +3837,7 @@ SPEC_FUNCTION node_gossip
     ADDRESS %rdi, lantern_type_SignedBeaconBlock    # the type of the topic
     cmp     $GOSSIP_BEACON_BLOCK, %r15
     je      1f
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     ADDRESS %rdi, lantern_type_SignedBlindedBeaconBlock # lantern's blinded block: publishBlindedBlockV2's checks
     cmp     $GOSSIP_BLINDED_BLOCK, %r15
     je      1f
@@ -3563,7 +3913,7 @@ SPEC_FUNCTION node_gossip
     jmp     14f
 12:
 .endif
-.if FORK >= FORK_FULU
+.if FORK == FORK_FULU
     cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %r15
     jne     13f
     mov     (DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(%rbp), %rax
@@ -3598,7 +3948,7 @@ SPEC_FUNCTION node_gossip
     mov     %rax, (L + 16)(%rsp)
 21: cmp     $GOSSIP_BEACON_BLOCK, %r15
     je      211f
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     cmp     $GOSSIP_BLINDED_BLOCK, %r15     # the blinded block: its result only
     jne     30f
     mov     %rax, %r8
@@ -3638,7 +3988,16 @@ SPEC_FUNCTION node_gossip
     cmpq    $0, (%r13)                      # a valid block: its root and blob count
     jne     99f
     PART    %rsi, %rax, %rbp, SignedBeaconBlock_message
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_GLOAS
+    PART    %rcx, %rax, %rsi, BeaconBlock_body  # gloas: the commitments of its bid
+    PART    %rdi, %rax, %rcx, BeaconBlockBody_signed_execution_payload_bid
+    PART    %rcx, %rax, %rdi, SignedExecutionPayloadBid_message
+    mov     (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rcx), %rax
+    mov     (L + 32)(%rsp), %rdi
+    mov     %rax, (%rdi)
+    add     $8, %rdi
+    BID_FIELDS %rdi, %rcx
+.elseif FORK >= FORK_DENEB
     PART    %rcx, %rax, %rsi, BeaconBlock_body
     mov     (BeaconBlockBody_blob_kzg_commitments + 8)(%rcx), %rax
     mov     (L + 32)(%rsp), %rcx
@@ -3762,7 +4121,29 @@ SPEC_FUNCTION node_gossip
     jmp     99f
 39:
 .endif
-.if FORK >= FORK_FULU
+.if FORK >= FORK_GLOAS
+    cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %r15   # gloas: the post-state of the sidecar's block, its root
+    jne     40f
+    lea     NodeGossip_subnet(%rbx), %r8
+    mov     NodeGossip_proposer(%rbx), %r9
+    mov     NodeGossip_settings(%rbx), %rax
+    mov     %rax, S7(%rsp)
+    mov     %r12, S8(%rsp)
+    mov     %r13, S9(%rsp)
+    call    lantern_validate_data_column_sidecar_gossip
+    test    %rax, %rax
+    jnz     98f
+    cmpq    $0, (%r13)
+    jne     99f
+    mov     DataColumnSidecar_index(%rbp), %rax
+    mov     (L + 32)(%rsp), %rcx
+    mov     %rax, (%rcx)
+    lea     DataColumnSidecar_beacon_block_root(%rbp), %rsi
+    COPY32  %r14, %rsi
+    xor     %eax, %eax
+    jmp     99f
+40:
+.elseif FORK >= FORK_FULU
     cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %r15
     jne     40f
     lea     NodeGossip_subnet(%rbx), %r8
@@ -3881,7 +4262,71 @@ SPEC_FUNCTION node_blob_sidecar
 SPEC_END node_blob_sidecar
 .endif
 
-.if FORK >= FORK_FULU
+.if FORK >= FORK_GLOAS
+/*
+ * (data, config, settings, scratch, result, root, state): the checks a reader of a column sidecar
+ * response makes in gloas: verify_data_column_sidecar and verify_data_column_sidecar_kzg_proofs
+ * with the commitments of state.latest_execution_payload_bid, state the post-state of the
+ * sidecar's block; then its beacon_block_root. rbx the bid, rbp the sidecar, r12 scratch, r13
+ * result, r14 root, r15 settings. Locals: L an out, L+8 the scratch size, restored on return.
+ */
+SPEC_FUNCTION node_column_sidecar
+    ENTER 16
+    mov     %rdi, %rbp
+    mov     %rdx, %r15
+    mov     %rcx, %r12
+    mov     %r8, %r13
+    mov     %r9, %r14
+    mov     (16 + 96)(%rsp), %rax           # the seventh argument: its bid
+    PART    %rbx, %rcx, %rax, BeaconState_latest_execution_payload_bid
+    mov     (%r12), %rax
+    mov     %rax, (L + 8)(%rsp)
+    movq    $0, (%r13)
+    ADDRESS %rdi, lantern_type_DataColumnSidecar
+    mov     %rbp, %rsi
+    mov     %r12, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      8f
+    ja      9f
+    mov     %rdx, %rbp
+    mov     %rbp, %rdi                      # verify_data_column_sidecar
+    mov     %rbx, %rsi
+    lea     L(%rsp), %rdx
+    call    lantern_verify_data_column_sidecar
+    test    %rax, %rax
+    jnz     99f
+    cmpq    $0, L(%rsp)
+    je      6f
+    mov     %rbp, %rdi                      # verify_data_column_sidecar_kzg_proofs
+    mov     %rbx, %rsi
+    mov     %r15, %rdx
+    mov     %r12, %rcx
+    lea     L(%rsp), %r8
+    call    lantern_verify_data_column_sidecar_kzg_proofs
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      8f
+    test    %rax, %rax
+    jnz     99f
+    cmpq    $0, L(%rsp)
+    je      6f
+    lea     DataColumnSidecar_beacon_block_root(%rbp), %rsi
+    COPY32  %r14, %rsi
+    xor     %eax, %eax
+    jmp     99f
+6:  movq    $LANTERN_INVALID_COLUMN_SIDECAR, (%r13)
+    xor     %eax, %eax
+    jmp     99f
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     99f
+9:  movq    $LANTERN_INVALID_ENCODING, (%r13)
+    xor     %eax, %eax
+99: mov     (L + 8)(%rsp), %rcx
+    mov     %rcx, (%r12)
+    LEAVE 16
+SPEC_END node_column_sidecar
+
+.elseif FORK >= FORK_FULU
 /*
  * (data, config, settings, scratch, result, root): the checks a reader of a column sidecar
  * response makes: verify_data_column_sidecar, verify_data_column_sidecar_inclusion_proof and
@@ -3958,7 +4403,7 @@ SPEC_FUNCTION node_column_sidecar
 SPEC_END node_column_sidecar
 .endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /*
  * (data, node, id, scratch, out, result): the HTTP request of engine_newPayload for the
  * SignedBeaconBlock in data: the JSON of lantern_engine_new_payload, the JWT of the node's secret
@@ -4066,6 +4511,107 @@ SPEC_FUNCTION node_new_payload
 99: mov     S10(%rsp), %rcx
     mov     %rcx, (%r12)
     LEAVE 16
+SPEC_END node_new_payload
+
+.elseif FORK >= FORK_GLOAS
+/*
+ * (data, node, id, scratch, out, result, state): the HTTP request of engine_newPayloadV5 for the
+ * SignedExecutionPayloadEnvelope in data, with the bid of state, the post-state of its block: the
+ * JSON of lantern_engine_new_payload, the JWT of the node's secret at time_ms / 1000,
+ * lantern_http_post to the node's engine_host. rbx node, rbp the envelope, r12 scratch, r13 out,
+ * r14 result, r15 id, S7 the JSON, S8 the token, S9 the host, S10 the scratch size, restored on
+ * return. Locals: L the time in seconds, L+8 the JSON's size, L+16 the bid.
+ */
+SPEC_FUNCTION node_new_payload
+    ENTER 32
+    mov     %rdi, %rbp
+    mov     %rsi, %rbx
+    mov     %rdx, %r15
+    mov     %rcx, %r12
+    mov     %r8, %r13
+    mov     %r9, %r14
+    mov     (32 + 96)(%rsp), %rax           # the seventh argument: the state, for its bid
+    PART    %rcx, %rdx, %rax, BeaconState_latest_execution_payload_bid
+    mov     %rcx, (L + 16)(%rsp)
+    mov     (%r12), %rax
+    mov     %rax, S10(%rsp)
+    movq    $0, (%r14)
+    ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelope
+    mov     %rbp, %rsi
+    mov     %r12, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      8f
+    ja      9f
+    PART    %rbp, %rax, %rdx, SignedExecutionPayloadEnvelope_message
+    mov     %rbp, %rdi                      # the JSON's room, then the three lists at the end of scratch
+    mov     (L + 16)(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
+    call    lantern_engine_new_payload_size
+    test    %rax, %rax
+    jnz     99f
+    mov     (L + 8)(%rsp), %rcx
+    add     $(24 + 7), %rcx
+    and     $-8, %rcx
+    lea     (280 + 88)(%rcx), %rdx
+    mov     (%r12), %rax
+    lea     4096(%rdx), %rsi
+    cmp     %rsi, %rax
+    jb      8f
+    sub     %rdx, %rax
+    mov     %rax, (%r12)
+    lea     (%r12,%rax), %rdi
+    mov     %rdi, S7(%rsp)
+    mov     %rcx, (%rdi)
+    movq    $24, 8(%rdi)
+    movq    $0, 16(%rdi)
+    add     %rcx, %rdi
+    mov     %rdi, S8(%rsp)
+    movq    $280, (%rdi)
+    movq    $24, 8(%rdi)
+    movq    $0, 16(%rdi)
+    add     $280, %rdi
+    mov     %rdi, S9(%rsp)
+    movq    $88, (%rdi)
+    movq    $24, 8(%rdi)
+    mov     Node_engine_host_len(%rbx), %rdx
+    mov     %rdx, 16(%rdi)
+    add     $24, %rdi
+    lea     Node_engine_host(%rbx), %rsi
+    call    lantern_copy
+    mov     %rbp, %rdi                      # the JSON
+    mov     (L + 16)(%rsp), %rsi
+    mov     %r15, %rdx
+    mov     %r12, %rcx
+    mov     S7(%rsp), %r8
+    call    lantern_engine_new_payload
+    test    %rax, %rax
+    jnz     99f
+    mov     Node_time_ms(%rbx), %rax        # the JWT
+    xor     %edx, %edx
+    mov     $1000, %ecx
+    div     %rcx
+    mov     %rax, L(%rsp)
+    lea     Node_jwt_secret(%rbx), %rdi
+    lea     L(%rsp), %rsi
+    mov     %r12, %rdx
+    mov     S8(%rsp), %rcx
+    CALL_GLOBAL lantern_jwt_token
+    test    %rax, %rax
+    jnz     99f
+    mov     S9(%rsp), %rdi                  # the HTTP request
+    mov     S8(%rsp), %rsi
+    mov     S7(%rsp), %rdx
+    mov     %r13, %rcx
+    CALL_GLOBAL lantern_http_post
+    jmp     99f
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     99f
+9:  movq    $LANTERN_INVALID_ENCODING, (%r14)
+    xor     %eax, %eax
+99: mov     S10(%rsp), %rcx
+    mov     %rcx, (%r12)
+    LEAVE 32
 SPEC_END node_new_payload
 .endif
 
@@ -4611,7 +5157,7 @@ END_FUNCTION lantern_produce_add_signature
 
 /* ---------------------------------------------------------------- produceBlockV3: the builder's bid */
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /* BuilderBid's SSZ: value and pubkey after the offsets of its variable fields */
 .if FORK >= FORK_ELECTRA
 .set BID_VALUE, 12
@@ -4834,7 +5380,7 @@ SPEC_FUNCTION node_produce_bid
     LEAVE 336
 SPEC_END node_produce_bid
 .else
-/* Before bellatrix: no bid (node.md, lantern_node_produce_bid). */
+/* Before bellatrix and from gloas: no bid (node.md, lantern_node_produce_bid). */
 SPEC_FUNCTION node_produce_bid
     FRAME 0
     mov     $LANTERN_INVALID_BID, %eax
@@ -4894,17 +5440,17 @@ SPEC_END node_produce_bid
 .set PBL_COMMITMENTS_LEN, 160
 .set PBL_REQUESTS, 168                          /* its requests' bytes and their count (electra) */
 .set PBL_REQUESTS_LEN, 176
-.if FORK >= FORK_CAPELLA
+.if FORK >= FORK_CAPELLA && FORK <= FORK_FULU
 .set PB_STANDIN_ROOM, (EPP_FIXED + MAX_EXTRA_DATA_BYTES + 44 * MAX_WITHDRAWALS_PER_PAYLOAD + 7) & ~7
 .set PB_SWEEP, SWEEP_BYTES                      /* the ExpectedWithdrawals, and the scratch of get_expected_withdrawals */
 .set PB_EXPECTED, EXPECTED_SCRATCH
-.elseif FORK >= FORK_BELLATRIX
+.elseif FORK == FORK_BELLATRIX
 .set PB_STANDIN_ROOM, (EPP_FIXED + MAX_EXTRA_DATA_BYTES + 7) & ~7
 .set PB_SWEEP, 0
 .set PB_EXPECTED, 0
 .endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /*
  * rax = 1 when the bid at 40(r12) wins the choice (beacon-api.md, produceBlockV3): the
  * engine's block_value (0 in bellatrix or with no result) below builder_boost_factor * (the bid's
@@ -5288,6 +5834,7 @@ LOCAL_FUNCTION lantern_produce_blind_root
 END_FUNCTION lantern_produce_blind_root
 .endif
 
+.if FORK <= FORK_FULU
 /*
  * (state, draft, request, config, result, bid, scratch, out, values): node.md,
  * lantern_node_produce_block. rbx state, rbp the draft, r12 its params at L+288: request, config,
@@ -5780,6 +6327,14 @@ SPEC_FUNCTION node_produce_block
     mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 352
 SPEC_END node_produce_block
+.else
+/* Gloas: production is step 8d of glamsterdam-design.md; until then no block. */
+SPEC_FUNCTION node_produce_block
+    FRAME 0
+    mov     $LANTERN_INVALID_EVENT, %eax
+    UNFRAME 0
+SPEC_END node_produce_block
+.endif
 
 /* (state, out): node.md, lantern_node_eth1_check. */
 SPEC_FUNCTION node_eth1_check
@@ -6655,7 +7210,7 @@ LOCAL_FUNCTION lantern_produce_copy_bits
     ret
 END_FUNCTION lantern_produce_copy_bits
 
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 /*
  * (the block's locals rdi) -> rax = 0, or 1 for a short out: out r14 holds the block from
  * offset 24; it becomes the BlockContents: the block moved 12 bytes on, the three offsets, the
@@ -6739,11 +7294,11 @@ SPEC_FUNCTION node_publish_decode
     mov     %r8, (L + 128)(%rsp)
     mov     (%r12), %rax
     mov     %rax, (L + 136)(%rsp)
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     test    $2, %rbp                        # a blinded block
     jnz     50f
 .endif
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
     ADDRESS %r14, lantern_type_SignedBlockContents
 .else
     ADDRESS %r14, lantern_type_SignedBeaconBlock
@@ -6786,7 +7341,7 @@ SPEC_FUNCTION node_publish_decode
     jnz     8f
     lea     24(%r13), %r15
     mov     (L + 128)(%rsp), %r14
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
     mov     (%r15), %esi                    # SignedBlockContents: the block [o0, o1), kzg_proofs [o1, o2), blobs [o2, n)
     mov     4(%r15), %edi
     mov     8(%r15), %r8d
@@ -6841,7 +7396,7 @@ SPEC_FUNCTION node_publish_decode
     movq    $0, 16(%r14)
     xor     %eax, %eax
     LEAVE 144
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 50: and     $1, %ebp                        # blinded: a SignedBlindedBeaconBlock, its root in facts at 24
     ADDRESS %r14, lantern_type_SignedBlindedBeaconBlock
     movq    $24, 8(%r13)
@@ -6982,7 +7537,7 @@ SPEC_FUNCTION node_publish_check
     mov     %rax, (L + 96)(%rsp)
     mov     (Seen_roots + 8)(%rcx), %rax
     mov     %rax, (L + 104)(%rsp)
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     bt      $8, %r13                        # a blinded block
     jc      60f
 .endif
@@ -6993,7 +7548,7 @@ SPEC_FUNCTION node_publish_check
     call    lantern_publish_gossip
     test    %rax, %rax
     jnz     99f
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
     test    %r12, %r12                      # each sidecar's, on its subnet
     jz      5f
     mov     8(%r12), %r15
@@ -7088,7 +7643,7 @@ SPEC_FUNCTION node_publish_check
     CALL_GLOBAL lantern_seen_restore
     mov     %r15, %rax
     LEAVE 208
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 60: and     $255, %r13                      # blinded: the checks of beacon_block on it, then its transition; seen as it was
     movq    $GOSSIP_BLINDED_BLOCK, NodeGossip_topic(%rbx)
     movq    $0, NodeGossip_subnet(%rbx)
@@ -7108,7 +7663,7 @@ SPEC_FUNCTION node_publish_check
 .endif
 SPEC_END node_publish_check
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /*
  * (blinded ByteList rdi, state rsi, scratch rdx) -> rax status, rdx: the SignedBeaconBlock of
  * the blinded block with the stand-in payload of its header (node.md, lantern_node_publish_check),
@@ -7390,11 +7945,12 @@ END_FUNCTION lantern_publish_blinded_transition
 
 /*
  * (data rdi, scratch rsi) -> rax: lantern_node_gossip of the data with the inputs of the table rbx
- * of lantern_node_publish_check, its result, root and index on this frame: LANTERN_OK when the
- * result holds, else its status or its result. Locals: a Result, a root (32), an index.
+ * of lantern_node_publish_check, its result, root and index (then the bid's NODE_BID_BYTES) on
+ * this frame: LANTERN_OK when the result holds, else its status or its result. Locals: a Result,
+ * a root (32), an index, then the bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_publish_gossip
-    FRAME 48
+    FRAME 128
     mov     %rsp, %rax                      # result, root, index on this frame
     sub     $64, %rsp                       # the seventh to thirteenth arguments
     mov     %rdi, 16(%rsp)
@@ -7419,10 +7975,10 @@ LOCAL_FUNCTION lantern_publish_gossip
     test    %rax, %rax
     jnz     9f
     mov     (%rsp), %rax
-9:  UNFRAME 48
+9:  UNFRAME 128
 END_FUNCTION lantern_publish_gossip
 
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 /*
  * (body, json, scratch, out): node.md, lantern_node_publish_sidecars. rbx scratch, rbp out, r12 the
  * SignedBlockContents value, r13 its block's body, r14 the blob count, r15 a counter. Locals: L the

@@ -13,6 +13,9 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_run`](#function-lantern_node_run): does one unit of work on beacon states or stored bytes.
 - [`lantern_node_protocols`](#function-lantern_node_protocols): the req/resp protocol IDs for the libp2p config.
 - [`lantern_node_import`](#function-lantern_node_import): on_block of a block's SSZ bytes, for one fork.
+- [`lantern_node_import_envelope`](#function-lantern_node_import_envelope): on_execution_payload_envelope of an envelope's SSZ bytes, for gloas.
+- [`lantern_node_ptc_message`](#function-lantern_node_ptc_message): on_payload_attestation_message of a message's SSZ bytes from the wire, for gloas.
+- [`lantern_node_payload_attributes`](#function-lantern_node_payload_attributes): the `PayloadAttributes` of a payload preparation with the proposer's preferences, for gloas.
 - [`lantern_node_block_root`](#function-lantern_node_block_root): the root of a block's SSZ bytes, for one fork.
 - [`lantern_node_proposers`](#function-lantern_node_proposers): the proposers of an epoch and its dependent root, from the state at its first slot, for one fork.
 - [`lantern_node_attestation_data`](#function-lantern_node_attestation_data): the `AttestationData` of a state's slot, for one fork.
@@ -88,6 +91,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_checkpoint_state`](#function-lantern_node_checkpoint_state): the state id of a checkpoint state.
 - [`lantern_node_children`](#function-lantern_node_children): imports the blocks that wait for a block.
 - [`lantern_node_early`](#function-lantern_node_early): imports the waiting blocks whose slot began at a tick.
+- [`lantern_node_el_hash`](#function-lantern_node_el_hash): the execution block hash of a store node for engine_forkchoiceUpdated.
 - [`lantern_node_column_count`](#function-lantern_node_column_count): the columns the node samples.
 - [`lantern_node_column_raise_topics`](#function-lantern_node_column_raise_topics): subscribes to the column topics of newly custodied columns.
 - [`lantern_node_columns_held`](#function-lantern_node_columns_held): whether the node holds every column it samples of a root.
@@ -112,6 +116,11 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_enr`](#function-lantern_node_enr): dials the node of a record when it is a peer the node wants.
 - [`lantern_node_enr_entries`](#function-lantern_node_enr_entries): queues the node's record entries for an epoch.
 - [`lantern_node_enr_pair`](#function-lantern_node_enr_pair): the value of a byte string pair of a record.
+- [`lantern_node_envelope_done`](#function-lantern_node_envelope_done): ends the import of a block's envelope.
+- [`lantern_node_envelope_drop`](#function-lantern_node_envelope_drop): rejects the envelope of a block entry.
+- [`lantern_node_envelope_event`](#function-lantern_node_envelope_event): joins the envelope of a `NODE_EV_ENVELOPE` to its block entry.
+- [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
+- [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): queues the import of a block's envelope.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
 - [`lantern_node_eth1_block_add`](#function-lantern_node_eth1_block_add): adds an Eth1Block to the follower's blocks.
 - [`lantern_node_eth1_block_drop`](#function-lantern_node_eth1_block_drop): drops the lowest of the follower's blocks.
@@ -132,6 +141,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_find_stream`](#function-lantern_node_find_stream): the stream entry of a libp2p handle.
 - [`lantern_node_fork`](#function-lantern_node_fork): the fork of a slot.
 - [`lantern_node_free_block`](#function-lantern_node_free_block): frees a block entry.
+- [`lantern_node_free_envelope`](#function-lantern_node_free_envelope): frees the envelope of a block entry.
 - [`lantern_node_free_responses`](#function-lantern_node_free_responses): the count of free NodeResponse entries.
 - [`lantern_node_gossip_member`](#function-lantern_node_gossip_member): the slot, committee and member of a valid beacon_attestation, for lantern_node_gossip.
 - [`lantern_node_gossip_shed`](#function-lantern_node_gossip_shed): frees the proposer states of gossip that no work uses.
@@ -183,6 +193,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_produce_payload`](#function-lantern_node_produce_payload): takes the engine_getPayload result of a produceBlockV3 entry.
 - [`lantern_node_protocol`](#function-lantern_node_protocol): the method and version of a protocol index.
 - [`lantern_node_prune`](#function-lantern_node_prune): prunes the node at a new finalized epoch.
+- [`lantern_node_ptc_event`](#function-lantern_node_ptc_event): queues the check of the message of a `NODE_EV_PAYLOAD_ATTESTATION`.
 - [`lantern_node_put`](#function-lantern_node_put): queues a BYTES_PUT of a ByteList under a new id.
 - [`lantern_node_rebuild`](#function-lantern_node_rebuild): rebuilds the post-state of an imported block.
 - [`lantern_node_recon_count`](#function-lantern_node_recon_count): the valid sidecars of a root.
@@ -259,6 +270,7 @@ The node: events, actions, sync, gossip.
 - [`NodeRoom`](#type-noderoom): the capacities of a `Node`.
 - [`Eth1Count`](#type-eth1count): the deposits of the contract after an eth1 block with deposits (the eth1 follower).
 - [`NodeProposer`](#type-nodeproposer): a validator's fee recipient (beacon-api.md, prepareBeaconProposer).
+- [`NodePrepare`](#type-nodeprepare): the inputs and outputs of lantern_node_payload_attributes.
 - [`ProduceDraft`](#type-producedraft): the body draft of a produceBlockV3 (beacon-api.md), which the fold works fill in place.
 - [`Eth1Snapshot`](#type-eth1snapshot): what the eth1 follower holds for a block to produce (lantern_node_produce_eth1).
 - [`DraftAggregate`](#type-draftaggregate): the aggregate of the pool's attestations of one `AttestationData` and committee.
@@ -528,6 +540,13 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - `NODE_EV_WORK_DONE` of `NODE_WORK_BLOCK_ATTESTATION` with `LANTERN_NEED_TARGET_STATE`: the target checkpoint state, then the same work again with it. The block's bytes stay.
 - `NODE_EV_POW_BLOCK`: adds the `PowBlock` to the node.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_BLOCK`: valid, the block is `NODE_BLOCK_IMPORTED`, a block event goes (the events, below), a `NODE_WORK_LC_BLOCK` of its post-state as `state_a`, its bytes as `data` and the light client store (`BufferId` 2) as `state_c` (light-client.md: lantern_lc_on_block at each import), its votes go to fork choice, and its waiting children are imported; `LANTERN_NEED_JUSTIFIED_STATE`, a `NODE_WORK_JUSTIFIED_STATE` and the same import again; `LANTERN_INVALID_FUTURE_SLOT` (on_block before the block's slot), `NODE_BLOCK_WAITING` and a `NODE_ACT_STATE_FREE` of its state: it imports at a tick of its slot; else `NODE_BLOCK_INVALID` and a `NODE_ACT_STATE_FREE` of its state.
+- Gloas: a block whose bid builds on its parent's payload (is_parent_node_full: its bid's `parent_block_hash` is the `block_hash` of the parent's store node) waits in `NODE_BLOCK_WAITING` while the parent's payload is not verified (no envelope of the parent imported); the import of the parent's envelope tries it again. A gloas block has no payload: it takes no `NODE_BLOCK_PAYLOAD` and waits for no blobs or columns; its envelope carries them.
+- `NODE_EV_ENVELOPE` (gloas): a `SignedExecutionPayloadEnvelope` joins the `NodeBlock` of its `beacon_block_root` when the block's slot is of gloas, the block is not `NODE_BLOCK_INVALID`, and it has no envelope (`NODE_ENVELOPE_NONE`): a `NODE_ACT_BYTES_PUT` of the bytes as `envelope_id`, their count as `envelope_length`, the event's `arg` as `data_available`, and `NODE_ENVELOPE_WAITING`. Other bytes are dropped: fewer than 180, a message offset other than 100, or a root of no such block.
+- An envelope in `NODE_ENVELOPE_WAITING` whose block is `NODE_BLOCK_IMPORTED` with a post-state, at its event and at its block's import: with `NODE_FLAG_ENGINE`, `NODE_ENVELOPE_PAYLOAD` with `retry` the block's slot; else its import with `PAYLOAD_STATUS_VALID` (`PAYLOAD_STATUS_NOT_VALIDATED` with `NODE_FLAG_OPTIMISTIC`).
+- The import of an envelope with a payload status: the entry's `payload_status` takes the status, the envelope `NODE_ENVELOPE_IMPORTING`, and a `NODE_WORK_IMPORT_ENVELOPE` goes with the block's post-state as `state_a`, the envelope as `data`, the block's index as `target` and the status as `arg`.
+- `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_ENVELOPE` of an envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID`, `NODE_ENVELOPE_IMPORTED`, and the waiting children of its block are tried; another result drops the envelope.
+- A dropped envelope: `NODE_ENVELOPE_INVALID` and a `NODE_ACT_BYTES_FREE` of its bytes. A block that becomes `NODE_BLOCK_INVALID` drops its envelope. A block entry that is freed or pruned frees its envelope's bytes, and takes `NODE_ENVELOPE_NONE`.
+- `NODE_EV_PAYLOAD_ATTESTATION` (gloas): a `PayloadAttestationMessage` of 146 bytes whose `data.beacon_block_root` is a `NODE_BLOCK_IMPORTED` block with a post-state: a `NODE_ACT_BYTES_PUT` of the bytes and a `NODE_WORK_PTC_MESSAGE` with that post-state as `state_a`. Other bytes are dropped. `NODE_EV_WORK_DONE` of `NODE_WORK_PTC_MESSAGE`: a `NODE_ACT_BYTES_FREE` of its bytes.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_ATTESTATION` with `LANTERN_NEED_TARGET_STATE`: the target checkpoint state, then the same attestation again with it.
 - A checkpoint state the node does not have: a `NODE_ACT_STATE_COPY` of the post-state of the checkpoint's root, a `NodeCheckpoint`, and a `NODE_WORK_TARGET_STATE`. A root's block with no post-state above F's slot gets it again first. When the fork of the checkpoint epoch's first slot is later than that of the root's slot, the copy first crosses each fork boundary between them, and the `NodeCheckpoint` and the work get the last state.
 - An attestation or slashing done: a `NODE_ACT_BYTES_FREE` of its bytes.
@@ -540,7 +559,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - head and finalized_checkpoint at a quiet point: after the head, once the head's post-state is back (the rule of the post-states the node lets go, above), with `event_votes` 0, so that the votes of each block the node imports are in fork choice first.
   - chain_reorg: at a quiet point, when `head_root` is not `event_head`, before the head event, with an entry of the topic: the walk of the two chains by `parent_root` among the node's `NodeBlock` entries, from the old head (`event_head`) and the new head, the one at the higher slot first, to their common block. With the old head that common block, at a slot below the new head's, no event. Else a `NODE_WORK_API_EVENT` with the new head's post-state as `state_a`, the old head's block bytes as `data`, and as `arg` `API_TOPIC_CHAIN_REORG` + 2^8 times the values (2 `execution_optimistic`) + 2^16 times the depth (beacon-api.md): the old head's slot less the lowest of the two heads' slots, the slot before the old chain's first block after the common block, and the slot before the new chain's. An old head the node no longer holds, or whose walk does not meet the new head's, gives no event.
   - The light client data first: at a quiet point, when `head_root` is not `event_head`, before the head event, a `NODE_WORK_LC_HEAD` with the light client store as `state_c` (light-client.md: lantern_lc_on_head at each new head, with the store's finalized checkpoint).
-  - head: at a quiet point, when `head_root` is not `event_head`: `event_head` and `event_slot` take the head's root and slot; with an entry of the topic, a `NODE_WORK_API_EVENT` with the head's post-state as `state_a` and as `arg` `API_TOPIC_HEAD` + 2^8 times the values: 1 `epoch_transition` (the epoch of the head's slot above that of the old `event_slot`), 2 `execution_optimistic`. Then, with an entry of `head_v2`, a second `NODE_WORK_API_EVENT` of the same state and values with `API_TOPIC_HEAD_V2`.
+  - head: at a quiet point, when `head_root` is not `event_head`: `event_head` and `event_slot` take the head's root and slot; with an entry of the topic, a `NODE_WORK_API_EVENT` with the head's post-state as `state_a` and as `arg` `API_TOPIC_HEAD` + 2^8 times the values: 1 `epoch_transition` (the epoch of the head's slot above that of the old `event_slot`), 2 `execution_optimistic`, 4 `API_EVENT_FULL` (head_v2 `payload_status` `full`: lantern_node_api_head_full, which also sets `event_status`). Then, with an entry of `head_v2`, a second `NODE_WORK_API_EVENT` of the same state and values with `API_TOPIC_HEAD_V2`. Gloas: when `head_root` is `event_head` and lantern_node_api_head_full gives `became_full`, only the `head_v2` event, of the values 2 and 4.
   - finalized_checkpoint: then, when the store's finalized epoch is above `event_epoch`: `event_epoch` takes it; with an entry of the topic, a `NODE_WORK_API_EVENT` with the bytes of the finalized root's block as `data` (its `NODE_DB_REF` when the `Db` holds them), else its post-state as `state_a`, and as `arg` `API_TOPIC_FINALIZED_CHECKPOINT` + 2^8 times the values (2 `execution_optimistic`) + 2^16 times the epoch. A block with neither gives no event.
   - light_client_finality_update and light_client_optimistic_update: when the node publishes or forwards an update on the gossip topic of the same name (the light client gossip, below), with an entry of the topic a `NODE_WORK_API_EVENT` with the light client store as `state_c` and as `arg` the topic.
   - block_gossip: at the `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of `LANTERN_VALID` of beacon_block, its text from the root at `NodeEvent_root` and the message's slot; at the `NODE_EV_WORK_DONE` of a `NODE_WORK_PUBLISH_CHECK` of `LANTERN_VALID`, from the entry's root and slot. Each written as the block event's, with an entry of the topic.
@@ -638,13 +657,13 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - `NODE_EV_WORK_DONE` of `NODE_WORK_BLOB` for an entry in `NODE_BLOB_VERIFYING`: `LANTERN_VALID`, no `NODE_BLOB_VALID` entry of the same root and index, and for a slot whose fork is fulu or later an index that is a column of `columns`, the entry takes the root at `NodeEvent_root` and `NODE_BLOB_VALID`; else a `NODE_ACT_BYTES_FREE` of its bytes, and the entry is free.
 - An entry that becomes `NODE_BLOB_VALID`: the block of its root in `NODE_BLOCK_BLOBS`, if there is one, waits for its blobs again.
 - With `NODE_FLAG_ENGINE`, after the head: with no call in flight (`engine_method` 0) and the store's slot at least `engine_wait`, the first block in `NODE_BLOCK_PAYLOAD` whose `retry` is at most the store's slot gets a `NODE_WORK_NEW_PAYLOAD` with the id `engine_id`, takes `NODE_BLOCK_EXECUTING`, and is the call in flight; with none, and the store's slot at least `fcu_wait`: when the preparation of a payload is due (below) and the head's post-state is held, the preparation; with none, and `NODE_FLAG_FCU`, a `NODE_WORK_FORKCHOICE` when the fork of the store's slot is bellatrix or later. Each call takes the next id.
-- A `head_root` that changes with `NODE_FLAG_ENGINE` sets `NODE_FLAG_FCU` and makes `fcu_wait` 0; a `NODE_WORK_FORKCHOICE` clears `NODE_FLAG_FCU`.
+- A `head_root` that changes, or in gloas a `head_status` that changes (the payload status of the head's node of get_head), with `NODE_FLAG_ENGINE` sets `NODE_FLAG_FCU` and makes `fcu_wait` 0; a `NODE_WORK_FORKCHOICE` clears `NODE_FLAG_FCU`.
 - Payload preparation (bellatrix `validator.md`, ExecutionPayload: a proposer calls prepare_execution_payload as soon as its inputs are known, and again when one changes). With the store's slot S, the preparation of slot S + 1 is due when all of these hold:
   - The fork of S + 1 is bellatrix or later.
   - A `proposers` entry has `until_epoch` above the store's epoch.
   - The slot of the block of `head_root` is S, or `time_ms` is at least the start of slot S plus get_attestation_due_ms (phase0 `validator.md`): genesis_time * 1000 + S * `SLOT_DURATION_MS` + (`SLOT_DURATION_MS` * `ATTESTATION_DUE_BPS` + 5000) / 10000, rounded to the nearest ms.
   - `payload_slot` is not S + 1, or `payload_root` is not `head_root`.
-- The preparation: `payload_slot` takes S + 1, `payload_root` `head_root`, and `payload_status` `NODE_PAYLOAD_PREPARING`; a `NODE_ACT_STATE_COPY` of the head's post-state, the copy across the fork boundaries to S + 1 (the crossing), a `NODE_WORK_SLOTS` of the copy to S + 1 when it is below it, a `NODE_WORK_PREPARE_PAYLOAD` of the copy as `state_a` with the id `engine_id` as `arg` and, as `target`, 2 with an entry of eventstream of payload_attributes (+ 1 for a preparation of produceBlockV3, below), and a `NODE_ACT_STATE_FREE` of the copy. It is the call in flight, `engine_method` `ENGINE_METHOD_FORKCHOICE_UPDATED` with `engine_target` 1 (0 for a `NODE_WORK_FORKCHOICE`), and takes the next id.
+- The preparation: `payload_slot` takes S + 1, `payload_root` `head_root`, and `payload_status` `NODE_PAYLOAD_PREPARING`; a `NODE_ACT_STATE_COPY` of the head's post-state, the copy across the fork boundaries to S + 1 (the crossing), a `NODE_WORK_SLOTS` of the copy to S + 1 when it is below it, a `NODE_WORK_PREPARE_PAYLOAD` of the copy as `state_a` with the id `engine_id` as `arg` and, as `target`, 2 with an entry of eventstream of payload_attributes (+ 1 for a preparation of produceBlockV3, below; + 4 in gloas when `head_status` is `PAYLOAD_STATUS_FULL`, with the head's envelope bytes as `data`), and a `NODE_ACT_STATE_FREE` of the copy. It is the call in flight, `engine_method` `ENGINE_METHOD_FORKCHOICE_UPDATED` with `engine_target` 1 (0 for a `NODE_WORK_FORKCHOICE`), and takes the next id.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_PREPARE_PAYLOAD`: `LANTERN_VALID`, with the text of a payload_attributes event after its request, the text goes to the entries of the topic (the events, below); its request goes out in a `NODE_ACT_ENGINE`, `NODE_FLAG_FCU` clears, `payload_proposer` takes `NodeEvent_index` and `payload_status` `NODE_PAYLOAD_SENT`. Another result ends the call with `payload_status` `NODE_PAYLOAD_NONE`; `payload_slot` and `payload_root` stay, so the same head is not prepared again.
 - Block production (beacon-api.md, produceBlockV3): a `NodeApi` entry of `API_OP_PRODUCE_BLOCK_V3`, its `member` the phase, `slot` the block's slot, `state` its state, `data` its body draft, `filter_index` the engine's result; `cursor` keeps `randao_reveal` (96 bytes), `graffiti` (32 bytes), at byte 128 1 with `skip_randao_verification`, at byte 136 `builder_boost_factor` (100 without it), at byte 152 the index + 1 of its `NODE_BUILDER_HEADER` call while that is in flight (else 0), at byte 160 the id of the builder's answer or bid (else 0), and at byte 168 the fee recipient of the proposer's registration (20 bytes). The phases, in order:
   - `NODE_PRODUCE_STATE` (1): a `NODE_ACT_STATE_COPY` of the head's post-state, the copy across the fork boundaries to `slot` and a `NODE_WORK_SLOTS` of it to `slot` when it is below it (as a lookup does), then a `NODE_WORK_PRODUCE_CHECK` of the copy. With no head post-state: 500.
@@ -674,6 +693,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - `NODE_EV_WORK_DONE` of `NODE_WORK_NEW_PAYLOAD` or `NODE_WORK_FORKCHOICE`: `LANTERN_VALID`, its request goes out in a `NODE_ACT_ENGINE`. Another result ends the call; for engine_newPayload, `LANTERN_NO_PAYLOAD` imports the block with `PAYLOAD_STATUS_VALID`, and any other makes it `NODE_BLOCK_INVALID` with a `NODE_ACT_BYTES_FREE` of its bytes.
 - `NODE_EV_ENGINE` with arg 0: its bytes join `engine_in`. When they hold a whole response of lantern_http_parse_response, the response leaves `engine_in` and lantern_engine_parse_response of the method in flight reads its body. A status other than 200, a body that is no answer of the method, a JSON-RPC error or another id is a failed call. arg 1: the call in flight failed, and `engine_in` empties.
 - A failed engine_newPayload: the block takes `NODE_BLOCK_PAYLOAD` with `retry` the store's slot + 1 (optimistic-sync.md: no optimistic import, the block MAY be queued). A failed engine_forkchoiceUpdated, of a preparation or not, makes `fcu_wait` the store's slot + 1, so only the next forkchoiceUpdated and preparation wait; another failed call makes `engine_wait` the store's slot + 1. A failed engine_forkchoiceUpdated sets `NODE_FLAG_FCU` again, and of a preparation makes `payload_slot` 0 and `payload_status` `NODE_PAYLOAD_NONE`. The call ends.
+- Gloas: an envelope in `NODE_ENVELOPE_PAYLOAD` whose `retry` is at most the store's slot takes `NODE_ENVELOPE_EXECUTING` and a `NODE_WORK_NEW_PAYLOAD` with its block's post-state as `state_a` and the envelope as `data`, as a block in `NODE_BLOCK_PAYLOAD` does. The engine's answer: `VALID`, its import with `PAYLOAD_STATUS_VALID`; `SYNCING` or `ACCEPTED`, its import with `PAYLOAD_STATUS_NOT_VALIDATED` (gloas optimistic-sync.md); another status drops the envelope, and so does a result of the work other than `LANTERN_VALID`. A failed call: `NODE_ENVELOPE_PAYLOAD` with `retry` the store's slot + 1.
 - The reason a failed engine_forkchoiceUpdated holds back no engine_newPayload: Lighthouse v8.3.3, Prysm v7.3.2, Teku 26.10.3, Nimbus v26.10.2 and Lodestar v1.51.0 hold back no call after one. An execution engine MUST answer `-38006: Too deep reorg` to a head deeper than its own limit (execution-apis 981aa66, paris.md, engine_forkchoiceUpdated rule 6), as Geth does past 32 blocks. After a restart the node replays blocks below the engine's head; engine_newPayload of a payload the engine holds answers `VALID` at once, so the replay goes on while the forkchoiceUpdated waits.
 - engine_newPayload answered: `VALID`, the block is imported with `PAYLOAD_STATUS_VALID`. `SYNCING` or `ACCEPTED`, the block is imported with `PAYLOAD_STATUS_NOT_VALIDATED` when it is an optimistic candidate: its parent's `BlockNode.block_hash` is not zero, or its slot + `SAFE_SLOTS_TO_IMPORT_OPTIMISTICALLY` is at most the store's slot; else it takes `NODE_BLOCK_PAYLOAD` with `retry` the store's slot + 1. `INVALID` or `INVALID_BLOCK_HASH`, the block is `NODE_BLOCK_INVALID`, its bytes go, and `latestValidHash` applies from its parent. The call ends.
 - engine_forkchoiceUpdated answered: of a preparation (`engine_target` 1), a `payloadId` sets `payload_id` and `payload_status` `NODE_PAYLOAD_READY`, and a null one `payload_status` `NODE_PAYLOAD_NONE`. `VALID`, lantern_store_payload_status of the head's node with `PAYLOAD_STATUS_VALID`; `INVALID` or `INVALID_BLOCK_HASH`, `latestValidHash` applies from the head, the head included. The call ends.
@@ -837,13 +857,15 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_SLOTS`: lantern_process_slots of the fork of the slot of `state_a`, of `state_a` to the slot `arg`.
 - `NODE_WORK_REPLAY`: lantern_node_replay of the fork of the block's slot, of the block in `data` (its bytes, or a `NODE_DB_REF`) on `state_a`; a `state_a` whose slot's fork is not the block's gives `LANTERN_INVALID_SLOT`.
 - `NODE_WORK_ARCHIVE_LOAD`: the state of a `Db` state record (db.md) into `state_a`. Its bytes: those of `data`, a full state, or with `state_b` the patch of the full state's bytes in `state_b` by the diff in `data` (lantern_db_state_patch, in `scratch`). The state: of the fork of the slot at bytes 40 to 47, decoded as lantern_node_anchor_block decodes its state, with the room of `state_a`. The result: `LANTERN_VALID`; `LANTERN_INVALID_ENCODING` for a diff that breaks a rule or bytes of no state of that fork; `LANTERN_BUFFER_TOO_SMALL` is the status, for a short `state_a` or `scratch`.
-- `NODE_WORK_UPGRADE`: lantern_node_upgrade of the fork `arg`, of `state_a` into `state_b`, with a `StateRoom` of 1024 validators, 2048 eth1_data_votes, 64 historical_summaries, 1024 pending_deposits, 64 pending_partial_withdrawals, 64 pending_consolidations, 4 historical_roots, 4096 pending_attestations, 1024 builders and 1024 builder_pending_withdrawals, as the binary's anchor has, and the node's config. A fork `arg` outside altair to fulu, or a `state_a` not at that fork's first slot, gives the result `LANTERN_INVALID_SLOT`.
+- `NODE_WORK_UPGRADE`: lantern_node_upgrade of the fork `arg`, of `state_a` into `state_b`, with a `StateRoom` of 1024 validators, 2048 eth1_data_votes, 64 historical_summaries, 1024 pending_deposits, 64 pending_partial_withdrawals, 64 pending_consolidations, 4 historical_roots, 4096 pending_attestations, 1024 builders and 1024 builder_pending_withdrawals, as the binary's anchor has, and the node's config. A fork `arg` outside altair to gloas, or a `state_a` not at that fork's first slot, gives the result `LANTERN_INVALID_SLOT`.
 - `NODE_WORK_JUSTIFIED_STATE`: lantern_store_justified_checkpoint_state with `state_a`.
 - `NODE_WORK_TARGET_STATE`: lantern_store_target_checkpoint_state of `state_a` to the `NodeCheckpoint` at index `target`.
 - `NODE_WORK_ATTESTATION`: lantern_node_attestation of the fork of the attestation's slot; `is_from_block` is the work's `arg`.
 - `NODE_WORK_GOSSIP_VOTE`: the aggregate of the `SignedAggregateAndProof` in `data` (the message's offset at byte 0, the aggregate's at byte 8 of the message, to the end of the bytes), as a ByteList at the end of `scratch`, then as `NODE_WORK_ATTESTATION` with `is_from_block` 0. Bytes that do not hold it give `LANTERN_INVALID_ENCODING`.
 - `NODE_WORK_BLOCK_ATTESTATION` and `NODE_WORK_BLOCK_SLASHING`: the attestation or attester slashing at index `arg` of the body of the `SignedBeaconBlock` in `data`, its SSZ bytes as a ByteList at the end of `scratch`, then as `NODE_WORK_ATTESTATION` with `is_from_block` 1, or as `NODE_WORK_ATTESTER_SLASHING`. The body's attester_slashings and attestations are its fields 4 and 5 in every fork: offsets at bytes 204 and 208 of the body, after randao_reveal, eth1_data and graffiti. An index past the list, or bytes that do not hold it, give `LANTERN_INVALID_ENCODING`.
 - `NODE_WORK_IMPORT_BLOCK` of a valid block: the counts of its body's attestations at `NodeEvent_index` and attester slashings at `NodeEvent_root`.
+- `NODE_WORK_IMPORT_ENVELOPE` (gloas): lantern_node_import_envelope of gloas with the `SignedExecutionPayloadEnvelope` in `data`, the block's post-state `state_a`, and options of the payload status `arg` and the `data_available` of the `NodeBlock` at `target`. A `state_a` whose slot's fork is before gloas gives the result `LANTERN_INVALID_SLOT`.
+- `NODE_WORK_PTC_MESSAGE` (gloas): lantern_node_ptc_message of gloas with the `PayloadAttestationMessage` in `data` and its block's post-state `state_a`; `LANTERN_INVALID_SLOT` as for `NODE_WORK_IMPORT_ENVELOPE`.
 - `NODE_WORK_LC_BLOCK`: lantern_lc_on_block of the `LcStore` `state_c` with the node's config, `state_a`, `data` and the `StateCache` of the node's config (the import's state root check brings it up to `state_a`, so the branches need few hashes); its status but `LANTERN_BUFFER_TOO_SMALL` is the result. No `state_a`, `data` or `state_c`: `LANTERN_INVALID_EVENT`.
 - `NODE_WORK_LC_HEAD`: lantern_lc_on_head of the `LcStore` `state_c` with the node's config, `head_root` and the store's finalized checkpoint; its status but `LANTERN_BUFFER_TOO_SMALL` is the result. Then, with a latest finality update in the store: its `finalized_header.beacon.slot` at `NodeEvent_index`, and at `NodeEvent_root` its `attested_header.beacon.slot`, then 1 when its participants times 3 are at least `SYNC_COMMITTEE_SIZE` times 2 (the supermajority of is_better_update), then 1, then its `signature_slot`; else zero. No `state_c`: `LANTERN_INVALID_EVENT`.
 - `NODE_WORK_ATTESTER_SLASHING`: lantern_node_attester_slashing of the fork of the store's slot; a state whose slot's fork is another gives the result `LANTERN_GOSSIP_IGNORE`. With no `state_a` (the justified root had no post-state when the work went), it and `NODE_WORK_BLOCK_SLASHING` give the result `LANTERN_NEED_JUSTIFIED_STATE`, and the store does not change.
@@ -853,8 +875,8 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_SERVE`: the response chunk of the block, blob sidecar or column sidecar in `data`, with lantern_reqresp_write_chunk, as a ByteList at `NodeEvent_chunk` of the event; its context bytes are compute_fork_digest of the epoch of the block's slot (blocks of version 2, and BeaconBlocksByHead) or of the sidecar's block header slot (the blob and column methods), none for blocks of version 1. The event's `size` then covers the chunk.
 - `NODE_WORK_SYNC_BLOCK`: lantern_node_block_root of the fork of the block's slot, its root at `NodeEvent_root` and its blob count at `NodeEvent_index`.
 - `NODE_WORK_BACKFILL`: lantern_node_block_root of the fork of the block's slot, its root at `NodeEvent_root`; then, for `LANTERN_VALID`, lantern_node_backfill of the fork of the slot of `state_a`, of the block in `data` and that root.
-- `NODE_WORK_NEW_PAYLOAD`: lantern_node_new_payload of the fork of the block's slot (bellatrix and later; before it `LANTERN_NO_PAYLOAD`), its request a ByteList at `NodeEvent_chunk`. The event's `size` then covers it.
-- `NODE_WORK_PREPARE_PAYLOAD`: of the fork of the slot of `state_a`: the `proposers` entry of get_beacon_proposer_index of `state_a` whose `until_epoch` is above the epoch of the state's slot, else the result `LANTERN_NO_PAYLOAD`; lantern_get_payload_attributes of `state_a` with its `fee_recipient` and the node's config; then engine_forkchoiceUpdated with those attributes and the id `arg`, its head the `block_hash` of the store's node of `payload_root` (the state's `latest_execution_payload_header.block_hash`, prepare_execution_payload's `parent_hash`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no such node, `LANTERN_NO_PAYLOAD` when it is zero), its safe and finalized hashes as for `NODE_WORK_FORKCHOICE`, as a ByteList at `NodeEvent_chunk` in an HTTP POST as `NODE_WORK_FORKCHOICE` writes it; the proposer's index at `NodeEvent_index`. With 2 in `target`: after the request's ByteList, at its size rounded up to 8, the text of the payload_attributes event (beacon-api.md, eventstream) as a ByteList, its parent block number and hash from lantern_node_payload_parent of the fork of the state's slot. The event's `size` then covers the request and the text. With 1 in `target`, a proposer with no `proposers` entry takes a fee recipient of zero bytes.
+- `NODE_WORK_NEW_PAYLOAD`: with no `state_a`, lantern_node_new_payload of the fork of the block's slot (bellatrix to fulu; before bellatrix and from gloas `LANTERN_NO_PAYLOAD`); with `state_a` (gloas), lantern_node_new_payload of gloas of the envelope in `data` with `state_a` its block's post-state (a `state_a` before gloas: `LANTERN_NO_PAYLOAD`). Its request is a ByteList at `NodeEvent_chunk`. The event's `size` then covers it.
+- `NODE_WORK_PREPARE_PAYLOAD`: of the fork of the slot of `state_a`: the `proposers` entry of get_beacon_proposer_index of `state_a` whose `until_epoch` is above the epoch of the state's slot, else the result `LANTERN_NO_PAYLOAD`; lantern_get_payload_attributes of `state_a` with its `fee_recipient` and the node's config (gloas: lantern_node_payload_attributes of gloas with the store, `state_a`, `data` and a `NodePrepare` of the head the store's node of `payload_root` with the payload status `PAYLOAD_STATUS_FULL` when `target` has 4, else `PAYLOAD_STATUS_EMPTY`, the proposer's `fee_recipient` and the node's seen); then engine_forkchoiceUpdated with those attributes and the id `arg`, its head the `block_hash` of the store's node of `payload_root` (the state's `latest_execution_payload_header.block_hash`, prepare_execution_payload's `parent_hash`; gloas: lantern_node_el_hash of that node with the `full` of the `NodePrepare`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no such node, `LANTERN_NO_PAYLOAD` when it is zero), its safe and finalized hashes as for `NODE_WORK_FORKCHOICE`, as a ByteList at `NodeEvent_chunk` in an HTTP POST as `NODE_WORK_FORKCHOICE` writes it; the proposer's index at `NodeEvent_index`. With 2 in `target`: after the request's ByteList, at its size rounded up to 8, the text of the payload_attributes event (beacon-api.md, eventstream) as a ByteList, its parent block number and hash from lantern_node_payload_parent of the fork of the state's slot (gloas: the hashes of the request's `ForkchoiceState`). The event's `size` then covers the request and the text. With 1 in `target`, a proposer with no `proposers` entry takes a fee recipient of zero bytes.
 - `NODE_WORK_GET_PAYLOAD`: lantern_engine_get_payload of the fork of the slot of the `NodeApi` entry at `target` with `payload_id` and the id `arg`, in an HTTP POST as `NODE_WORK_FORKCHOICE` writes it, as a ByteList at `NodeEvent_chunk`.
 - `NODE_WORK_PRODUCE_CHECK`: lantern_node_produce_check of the fork of the slot of `state_a`, for the `NodeApi` entry at `target`: get_beacon_proposer_index of the state at `NodeEvent_root`, and at byte 8 of it 1 when the chain is healthy, else 0; with `skip_randao_verification` a `randao_reveal` that is not the point at infinity, else one that fails process_randao's check for that proposer: the result `LANTERN_INVALID_RANDAO_REVEAL` (400).
 - `NODE_WORK_ETH1_CHECK`: lantern_node_eth1_check of the fork of the slot of `state_a`: its two u64 at `NodeEvent_index` and `NodeEvent_checkpoint`.
@@ -868,7 +890,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_PUBLISH_SIDECARS`: lantern_node_publish_sidecars of the fork of the entry, of the body in `data`, into the ByteList `state_b` in place: the sidecars of beacon-api.md, each a ByteList, back to back.
 - `NODE_WORK_PUBLISH_CHECK`: lantern_node_publish_check of the fork of the slot of `state_a`: the checks of the level `arg` & 255 (beacon-api.md) of the block `data` and the sidecars `state_b`, with `state_a` the parent's post-state at the slot (process_block runs on it), `state_c` the head's, `seen` and the store, as lantern_node_gossip has them, and with `arg` bit 8 of a blinded block; its result, and with `LANTERN_VALID` the block's bytes as a ByteList at `NodeEvent_chunk`; for a blinded block its JSON there (lantern_node_json of `NODE_JSON_BLINDED_BLOCK`).
 - `NODE_WORK_PUBLISH_SIDECAR`: the sidecar `arg` of the sidecars `state_b`, as a ByteList at `NodeEvent_chunk`, its block root at `NodeEvent_root`, its index at `NodeEvent_index` and its slot at `NodeEvent_checkpoint`; `LANTERN_INVALID_EVENT` past the last. With `target` 2^64 - 1, the block root and slot are `recon_root` and `recon_slot` (the reconstruction).
-- `NODE_WORK_FORKCHOICE`: engine_forkchoiceUpdated of the fork of the store's slot with the `block_hash` of the store's nodes of `head_root`, the justified checkpoint's root (safe) and the finalized checkpoint's root, in an HTTP POST to `engine_host` with a JWT of `jwt_secret` and the time `time_ms` / 1000, a ByteList at `NodeEvent_chunk`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no node of one of those roots, `LANTERN_NO_PAYLOAD` before bellatrix or when the head's `block_hash` is zero (no call).
+- `NODE_WORK_FORKCHOICE`: engine_forkchoiceUpdated of the fork of the store's slot with the `block_hash` of the store's nodes of `head_root`, the justified checkpoint's root (safe) and the finalized checkpoint's root (lantern_node_el_hash of each: the head's with its payload when `head_status` is `PAYLOAD_STATUS_FULL`, the others without), and in gloas the node's `columns` (engine-api.md, ForkchoiceState), in an HTTP POST to `engine_host` with a JWT of `jwt_secret` and the time `time_ms` / 1000, a ByteList at `NodeEvent_chunk`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no node of one of those roots, `LANTERN_NO_PAYLOAD` before bellatrix or when the head's `block_hash` is zero (no call).
 - `NODE_WORK_BLOB`: with `arg` 0, a `BlobSidecar`: lantern_node_blob_sidecar of the fork of its slot when it is deneb or electra; with `arg` 1, a `DataColumnSidecar`: lantern_node_column_sidecar when the fork of its slot is fulu. Each with the node's config and `settings`, the root at `NodeEvent_root`; a slot of another fork gives the result `LANTERN_INVALID_ENCODING`.
 - `NODE_WORK_GOSSIP`: lantern_node_gossip of the fork of the store's slot, with `seen`, the store, a `NodeGossip` of `time_ms` and the topic and subnet of `arg`, `state_a` as head, `state_b` as proposer, `state_c` as justified, `settings` and the node's config, its `root` at `NodeEvent_root` and its `index` at `NodeEvent_index`. A proposer or justified state whose slot's fork is not that of the store's slot is passed as 0; a head state whose slot's fork is not that of the store's slot gives the result `LANTERN_GOSSIP_IGNORE`, as at a fork's first slots, before the node imports a block of the new fork.
 - `NODE_WORK_API_ENCODE`: the response of the operation in `arg` (beacon-api.md, lantern_node_api_event), with the answer flags and the values of `arg`, as a ByteList at `NodeEvent_chunk` of the event; the event's `size` then covers it.
@@ -939,7 +961,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 
 ### Limits
 
-- Stack of its own: 352 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 352 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 
@@ -1033,9 +1055,164 @@ lantern_node_import(store, node, data, state, options, scratch, result) -> statu
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_import` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_import` inside the object.
+- Symbol: `lantern_<fork>_node_import` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_import` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `node`, `data`, `state`, `options`, `scratch`, `result`.
+
+## Function `lantern_node_import_envelope`
+
+Decodes a `SignedExecutionPayloadEnvelope`, then lantern_on_execution_payload_envelope.
+
+### Signature
+
+```
+lantern_node_import_envelope(store, data, state, options, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | state | `Store` |
+| `data` | input | ByteList: the `SignedExecutionPayloadEnvelope`'s SSZ bytes |
+| `state` | input | `BeaconState`: the post-state of the envelope's block |
+| `options` | input | The first 16 bytes of a [`BlockOptions`](fork-choice.md#type-blockoptions): `payload_status`, `data_available` |
+| `scratch` | scratch | `Scratch` |
+| `result` | output | `Result` |
+
+### Returns
+
+- `LANTERN_OK`: `result` is that of lantern_on_execution_payload_envelope, or `LANTERN_INVALID_ENCODING` when `data` is no `SignedExecutionPayloadEnvelope`.
+- `LANTERN_BUFFER_TOO_SMALL`: as lantern_on_execution_payload_envelope, or `scratch` cannot hold the decoded envelope.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Decodes into the end of `scratch` and passes the rest to lantern_on_execution_payload_envelope with `options`; the scratch `size` is restored on return.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_node_import_envelope` in the object of gloas, with `_` before it on macOS; `lantern_node_import_envelope` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Argument order: `store`, `data`, `state`, `options`, `scratch`, `result`.
+
+## Function `lantern_node_ptc_message`
+
+Decodes a `PayloadAttestationMessage` from the wire, then lantern_on_payload_attestation_message.
+
+### Signature
+
+```
+lantern_node_ptc_message(store, data, state, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | state | `Store` |
+| `data` | input | ByteList: the `PayloadAttestationMessage`'s SSZ bytes |
+| `state` | input | `BeaconState`: the post-state of the message's block |
+| `scratch` | scratch | `Scratch` |
+| `result` | output | `Result` |
+
+### Returns
+
+- `LANTERN_OK`: `result` is that of lantern_on_payload_attestation_message, or `LANTERN_INVALID_ENCODING` when `data` is no `PayloadAttestationMessage`.
+- `LANTERN_BUFFER_TOO_SMALL`: as lantern_on_payload_attestation_message, or `scratch` cannot hold the decoded message.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Decodes into the end of `scratch` and passes the rest to lantern_on_payload_attestation_message with `is_from_block` 0; the scratch `size` is restored on return.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_node_ptc_message` in the object of gloas, with `_` before it on macOS; `lantern_node_ptc_message` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Argument order: `store`, `data`, `state`, `scratch`, `result`.
+
+## Function `lantern_node_payload_attributes`
+
+The `PayloadAttributes` of prepare_execution_payload of gloas `validator.md`, for a state at the slot of the block to propose, with the proposer's preferences from the node's seen.
+
+### Signature
+
+```
+lantern_node_payload_attributes(store, prepare, state, data, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | `Store` |
+| `prepare` | state | `NodePrepare` |
+| `state` | state | `BeaconState`: a copy of the head's post-state at the slot of the block to propose; the call changes it |
+| `data` | input | ByteList: the SSZ bytes of the `SignedExecutionPayloadEnvelope` of the head's block, or 0 |
+| `scratch` | scratch | `Scratch` |
+| `out` | output | `PayloadAttributes` (engine-api.md), `PAYLOAD_ATTRIBUTES_ROOM` bytes |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the attributes, and `prepare` its outputs.
+- `LANTERN_INVALID_UNKNOWN_BLOCK`: the head builds on its payload and `data` is 0.
+- `LANTERN_INVALID_ENCODING`: `data` is no `SignedExecutionPayloadEnvelope`.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` cannot hold the decoded envelope, or as lantern_get_payload_attributes.
+- Another status: as lantern_get_payload_attributes.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- The node index of `prepare.head` is a node of `store`.
+
+### Function does
+
+- A head whose block's epoch is before `GLOAS_FORK_EPOCH`: it builds on the payload, with the requests `ExecutionRequests.empty()`.
+- Else should_build_on_full(store, head, state.slot) of gloas `fork-choice.md`; on the payload: the requests are the `execution_requests` of the envelope in `data`.
+- `full` takes 1 when it builds on the payload, else 0.
+- The preferences: the `SeenRoot` of seen (`prepare.seen`) of kind `SEEN_ROOT_PREFERENCES`, its slot `state.slot` and its root get_shuffling_dependent_root(store, head root, the epoch of `state.slot`). With one: `fee_recipient` and `target_gas_limit` take its own. With none, or a dependent slot before the store's oldest node: `target_gas_limit` takes the `gas_limit` of `state.latest_execution_payload_bid`, and `fee_recipient` stays.
+- Then lantern_get_payload_attributes of `state`, the preferences at `prepare.fee_recipient`, the store's config, `scratch`, `out` and the requests when it builds on the payload (else 0).
+- Decodes into the end of `scratch`; the scratch `size` is restored on return.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_node_payload_attributes` in the object of gloas, with `_` before it on macOS; `lantern_node_payload_attributes` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Argument order: `store`, `prepare`, `state`, `data`, `scratch`, `out`.
 
 ## Function `lantern_node_block_root`
 
@@ -1044,7 +1221,7 @@ hash_tree_root of the message of a `SignedBeaconBlock` in SSZ bytes.
 ### Signature
 
 ```
-lantern_node_block_root(data, scratch, root, result, blobs) -> status
+lantern_node_block_root(data, scratch, root, result, blobs, bid) -> status
 ```
 
 ### Arguments
@@ -1056,10 +1233,11 @@ lantern_node_block_root(data, scratch, root, result, blobs) -> status
 | `root` | output | Root |
 | `result` | output | `Result` |
 | `blobs` | output | u64 |
+| `bid` | output | `NODE_BID_BYTES` (72) bytes |
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, `root` holds the root and `blobs` the length of the body's `blob_kzg_commitments` (0 before deneb), or `result` is `LANTERN_INVALID_ENCODING`.
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, `root` holds the root `blobs` the length of the body's `blob_kzg_commitments` (0 before deneb; gloas: of its bid's), and `bid` the bid's `parent_block_hash`, `block_hash` and `builder_index` (gloas; zero bytes before), or `result` is `LANTERN_INVALID_ENCODING`.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` cannot hold the decoded block.
 
 ### Function never
@@ -1073,9 +1251,9 @@ lantern_node_block_root(data, scratch, root, result, blobs) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_block_root` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_block_root` inside the object.
+- Symbol: `lantern_<fork>_node_block_root` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_block_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `data`, `scratch`, `root`, `result`, `blobs`.
+- Argument order: `data`, `scratch`, `root`, `result`, `blobs`, `bid`.
 
 ## Function `lantern_node_proposers`
 
@@ -1124,7 +1302,7 @@ lantern_node_proposers(state, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_proposers` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_proposers` inside the object.
+- Symbol: `lantern_<fork>_node_proposers` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_proposers` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
@@ -1176,7 +1354,7 @@ lantern_node_attestation_data(state, config, index, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation_data` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation_data` inside the object.
+- Symbol: `lantern_<fork>_node_attestation_data` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_attestation_data` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `index`, `scratch`, `out`.
 
@@ -1228,7 +1406,7 @@ lantern_node_attester_duties(state, config, ids, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attester_duties` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attester_duties` inside the object.
+- Symbol: `lantern_<fork>_node_attester_duties` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_attester_duties` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `ids`, `scratch`, `out`.
 
@@ -1285,7 +1463,7 @@ lantern_node_liveness(state, config, seen, ids, epoch, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_liveness` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_liveness` inside the object.
+- Symbol: `lantern_<fork>_node_liveness` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_liveness` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `seen`, `ids`, `epoch`, `scratch`, `out`.
 
@@ -1325,6 +1503,7 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 - A byte for each validator of `pre`, in `scratch`, marks the validators the body's slashings slash, in the body's order: the proposer slashings, then the attester slashings.
 - From altair: a copy of `previous_epoch_participation` and of `current_epoch_participation`, in `scratch`, takes the flags of each attestation in order, as process_attestation sets them.
 - In phase0: a byte for each validator of `pre`, in `scratch`, marks the attesters the block rewarded already; and for each of `early` and `late` that is not 0, a byte for each validator holds the lowest `inclusion_delay` of the attestations of its `previous_epoch_attestations` that have the validator among their attesting indices, or 255 for none.
+- Gloas: the flags of each attestation are those of lantern_attestation_flags, with the block's parent slot (`latest_block_header.slot` of `pre`) and 1 for the parent's payload when the bid's `parent_block_hash` is the `block_hash` of `pre`'s `latest_execution_payload_bid` (process_parent_execution_payload makes it available before the attestations).
 
 ### Function never
 
@@ -1333,13 +1512,13 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 
 ### Limits
 
-- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
+- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
 - Scratch: S(6) of the validator count of `pre`, and in phase0 of each of `early` and `late` that is not 0: S(1) for the bytes of the validators, S(1) for the attesting indices of one attestation, and the S(4) of lantern_get_attesting_indices. The decoded block takes the end of `scratch` first.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_block_rewards` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_block_rewards` inside the object.
+- Symbol: `lantern_<fork>_node_block_rewards` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_block_rewards` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `pre`, `block`, `early`, `late`, `config`, `scratch`, `out`.
 
@@ -1389,7 +1568,7 @@ lantern_node_sync_rewards(pre, block, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_rewards` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_rewards` inside the object.
+- Symbol: `lantern_<fork>_node_sync_rewards` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_sync_rewards` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `pre`, `block`, `scratch`, `out`.
 
@@ -1441,7 +1620,7 @@ lantern_node_reward_totals(state, config, mode, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_reward_totals` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_reward_totals` inside the object.
+- Symbol: `lantern_<fork>_node_reward_totals` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_reward_totals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `mode`, `scratch`, `out`.
 
@@ -1497,7 +1676,7 @@ lantern_node_attestation_rewards(state, config, totals, first, count, scratch, o
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation_rewards` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation_rewards` inside the object.
+- Symbol: `lantern_<fork>_node_attestation_rewards` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_attestation_rewards` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `totals`, `first`, `count`, `scratch`, `out`.
 
@@ -1534,7 +1713,7 @@ lantern_node_ideal_reward(totals, effective_balance, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_ideal_reward` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_ideal_reward` inside the object.
+- Symbol: `lantern_<fork>_node_ideal_reward` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_ideal_reward` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `totals`, `effective_balance`, `out`.
 
@@ -1558,7 +1737,7 @@ lantern_node_payload_parent(state, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds them.
-- `LANTERN_INVALID_EVENT`: a fork before bellatrix.
+- `LANTERN_INVALID_EVENT`: a fork before bellatrix, or gloas, whose state has no `latest_execution_payload_header`.
 
 ### Caller must
 
@@ -1575,7 +1754,7 @@ lantern_node_payload_parent(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_payload_parent` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_payload_parent` inside the object.
+- Symbol: `lantern_<fork>_node_payload_parent` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_payload_parent` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -1620,7 +1799,7 @@ lantern_node_sidecar_root(ssz, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sidecar_root` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sidecar_root` inside the object.
+- Symbol: `lantern_<fork>_node_sidecar_root` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_sidecar_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `ssz`, `scratch`, `out`.
 
@@ -1666,7 +1845,7 @@ lantern_node_randao(state, epoch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_randao` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_randao` inside the object.
+- Symbol: `lantern_<fork>_node_randao` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_randao` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `out`.
 
@@ -1716,7 +1895,7 @@ lantern_node_sync_committee(state, epoch, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_sync_committee` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_sync_committee` inside the object.
+- Symbol: `lantern_<fork>_node_sync_committee` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_sync_committee` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `scratch`, `out`.
 
@@ -1757,7 +1936,7 @@ lantern_node_proposer_lookahead(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
+- Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -1776,12 +1955,12 @@ lantern_node_weights(store, scratch, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | `Store` |
-| `scratch` | scratch | `Scratch`: 8 bytes a node, at its end |
+| `scratch` | scratch | `Scratch`: 8 bytes a node, at its end; gloas: 32 bytes a node |
 | `out` | output | a u64 for each node of the store's `blocks`, in their order |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds get_weight of each node.
+- `LANTERN_OK`: `out` holds get_weight of each node; gloas: of each block's `PAYLOAD_STATUS_PENDING` node.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
 - `LANTERN_NEED_JUSTIFIED_STATE`: the store's balances are not those of its justified checkpoint (fork-choice.md, Store).
 - `LANTERN_INVALID_UNKNOWN_BLOCK`, `LANTERN_INVALID_OVERFLOW`: a failure of the proposer boost's node or get_proposer_score, or a weight past 2^64 - 1.
@@ -1793,6 +1972,7 @@ lantern_node_weights(store, scratch, out) -> status
 ### Function does
 
 - The weights of all nodes at once, as lantern_get_head computes them (fork-choice.md), for every node of the store: each the weight lantern_get_weight gives the node.
+- Gloas: lantern_weights gives 24 bytes a block, the weights of its `PENDING`, `EMPTY` and `FULL` nodes; `out` takes the first of each. A block's pending node holds the weight of every vote for the block (get_weight).
 
 ### Function never
 
@@ -1805,7 +1985,7 @@ lantern_node_weights(store, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_weights` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_weights` inside the object.
+- Symbol: `lantern_<fork>_node_weights` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_weights` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `scratch`, `out`.
 
@@ -1847,7 +2027,7 @@ lantern_node_data_root(data, scratch, root) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_data_root` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_data_root` inside the object.
+- Symbol: `lantern_<fork>_node_data_root` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_data_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `scratch`, `root`.
 
@@ -1984,7 +2164,7 @@ lantern_node_produce_check(state, request, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_check` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_check` inside the object.
+- Symbol: `lantern_<fork>_node_produce_check` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_produce_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `request`, `scratch`, `out`.
 
@@ -2022,7 +2202,7 @@ lantern_node_payload_result(json, scratch, out, fault) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_payload_result` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_node_payload_result` inside the object.
+- Symbol: `lantern_<fork>_node_payload_result` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_node_payload_result` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `json`, `scratch`, `out`, `fault`.
 
@@ -2073,7 +2253,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_fold` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_fold` inside the object.
+- Symbol: `lantern_<fork>_node_produce_fold` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_produce_fold` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `entry`, `draft`, `arg`, `scratch`.
 
@@ -2166,7 +2346,7 @@ lantern_node_custody(state, node, epoch, count) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_custody` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_custody` inside the object.
+- Symbol: `lantern_<fork>_node_custody` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_custody` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `node`, `epoch`, `count`.
 
@@ -2210,7 +2390,7 @@ lantern_node_eth1_check(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_eth1_check` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_eth1_check` inside the object.
+- Symbol: `lantern_<fork>_node_eth1_check` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_eth1_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
@@ -2261,7 +2441,7 @@ lantern_node_produce_eth1(state, draft, snapshot, config, scratch) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_eth1` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_eth1` inside the object.
+- Symbol: `lantern_<fork>_node_produce_eth1` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_produce_eth1` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `draft`, `snapshot`, `config`, `scratch`.
 
@@ -2323,7 +2503,7 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_block` inside the object.
+- Symbol: `lantern_<fork>_node_produce_block` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_produce_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `draft`, `request`, `config`, `result`, `bid`, `scratch`, `out`, `values`.
 
@@ -2352,7 +2532,7 @@ lantern_node_produce_bid(state, bid, request, config, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds a valid bid.
 - `LANTERN_INVALID_JSON`: `bid` is no JSON of the fork's `SignedBuilderBid` (lantern_json_decode).
-- `LANTERN_INVALID_BID`: a check of beacon-api.md fails.
+- `LANTERN_INVALID_BID`: a check of beacon-api.md fails; before bellatrix and from gloas always, with no change (gloas has no builder-specs bids).
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` or `out` is short.
 - Another code: a callee's check failed.
 
@@ -2376,7 +2556,7 @@ lantern_node_produce_bid(state, bid, request, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_produce_bid` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_produce_bid` inside the object.
+- Symbol: `lantern_<fork>_node_produce_bid` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_produce_bid` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `bid`, `request`, `config`, `scratch`, `out`.
 
@@ -2432,7 +2612,7 @@ lantern_node_publish_decode(body, json, scratch, out, facts) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_publish_decode` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_publish_decode` inside the object.
+- Symbol: `lantern_<fork>_node_publish_decode` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_publish_decode` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `body`, `json`, `scratch`, `out`, `facts`.
 
@@ -2532,7 +2712,7 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_publish_check` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_publish_check` inside the object.
+- Symbol: `lantern_<fork>_node_publish_check` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_publish_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `seen`, `store`, `gossip`, `head`, `proposer`, `justified`, `settings`, `config`, `block`, `sidecars`, `level`, `scratch`.
 
@@ -2578,7 +2758,7 @@ lantern_node_pending(state, kind, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_pending` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_pending` inside the object.
+- Symbol: `lantern_<fork>_node_pending` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_pending` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `kind`, `out`.
 
@@ -2604,6 +2784,7 @@ lantern_node_blinded_block(block, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds them, its `count` set.
 - `LANTERN_INVALID_ENCODING`: `block` is no SSZ encoding of the type.
+- `LANTERN_INVALID_EVENT`: gloas, whose blocks have no blinded form (beacon-APIs v5.0.0-beta.0).
 - `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room, or `scratch` fewer bytes than the decoded block, `LANTERN_SCRATCH_FIXED`, the header and its hash lists take.
 
 ### Function does
@@ -2623,7 +2804,7 @@ lantern_node_blinded_block(block, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_blinded_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_blinded_block` inside the object.
+- Symbol: `lantern_<fork>_node_blinded_block` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_blinded_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `block`, `scratch`, `out`.
 
@@ -2673,7 +2854,7 @@ lantern_node_event_roots(state, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_event_roots` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_event_roots` inside the object.
+- Symbol: `lantern_<fork>_node_event_roots` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_event_roots` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `config`, `scratch`, `out`.
 
@@ -2719,7 +2900,7 @@ lantern_node_attestation(store, data, is_from_block, state, scratch, result, tar
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation` inside the object.
+- Symbol: `lantern_<fork>_node_attestation` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `data`, `is_from_block`, `state`, `scratch`, `result`, `target`.
 
@@ -2763,7 +2944,7 @@ lantern_node_attester_slashing(store, data, state, scratch, result) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attester_slashing` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attester_slashing` inside the object.
+- Symbol: `lantern_<fork>_node_attester_slashing` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_attester_slashing` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `data`, `state`, `scratch`, `result`.
 
@@ -2793,7 +2974,7 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 | `scratch` | scratch | `Scratch` |
 | `result` | output | `Result` |
 | `root` | output | Root |
-| `index` | output | u64 |
+| `index` | output | u64, then `NODE_BID_BYTES` (72) bytes |
 
 ### Returns
 
@@ -2802,10 +2983,10 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 
 ### Function does
 
-- The types: beacon_block `SignedBeaconBlock`, beacon_aggregate_and_proof `SignedAggregateAndProof`, beacon_attestation `Attestation` (`SingleAttestation` from electra), voluntary_exit `SignedVoluntaryExit`, proposer_slashing `ProposerSlashing`, attester_slashing `AttesterSlashing`, sync_committee_contribution_and_proof `SignedContributionAndProof`, sync_committee `SyncCommitteeMessage`, bls_to_execution_change `SignedBLSToExecutionChange`, blob_sidecar `BlobSidecar`, data_column_sidecar `DataColumnSidecar`; lantern's `GOSSIP_BLINDED_BLOCK` (64, no gossip topic: publishBlindedBlockV2's checks) `SignedBlindedBeaconBlock` from bellatrix, of lantern_validate_blinded_block_gossip, as beacon_block in every other way, with nothing in `root` and `index`.
-- beacon_block, the blinded block, blob_sidecar and data_column_sidecar: lantern_process_slots of the proposer state to the slot of the message's block header, when the state is before it. With no proposer state, the head state is the proposer state.
+- The types: beacon_block `SignedBeaconBlock`, beacon_aggregate_and_proof `SignedAggregateAndProof`, beacon_attestation `Attestation` (`SingleAttestation` from electra), voluntary_exit `SignedVoluntaryExit`, proposer_slashing `ProposerSlashing`, attester_slashing `AttesterSlashing`, sync_committee_contribution_and_proof `SignedContributionAndProof`, sync_committee `SyncCommitteeMessage`, bls_to_execution_change `SignedBLSToExecutionChange`, blob_sidecar `BlobSidecar`, data_column_sidecar `DataColumnSidecar`; lantern's `GOSSIP_BLINDED_BLOCK` (64, no gossip topic: publishBlindedBlockV2's checks) `SignedBlindedBeaconBlock` from bellatrix to fulu, of lantern_validate_blinded_block_gossip, as beacon_block in every other way, with nothing in `root` and `index`.
+- beacon_block, the blinded block, blob_sidecar and data_column_sidecar (to fulu): lantern_process_slots of the proposer state to the slot of the message's block header, when the state is before it. Gloas data_column_sidecar: the proposer state is the post-state of the sidecar's block, as is; a valid one gives its `beacon_block_root` in `root` and its `index` in `index`. With no proposer state, the head state is the proposer state.
 - Bellatrix beacon_block: the justified state, or the head state with none.
-- A valid beacon_block: hash_tree_root of its message in `root`, the length of its body's `blob_kzg_commitments` (0 before deneb) in `index`.
+- A valid beacon_block: hash_tree_root of its message in `root`, the length of its body's `blob_kzg_commitments` (0 before deneb; gloas: of its bid's) in `index`, and at `index` + 8 its bid's `parent_block_hash`, `block_hash` and `builder_index` (gloas). The 72 bytes after `index` are zero for every other message and fork.
 - A valid blob_sidecar or data_column_sidecar: hash_tree_root of its `signed_block_header.message` in `root`, its `index` in `index`.
 - A valid sync_committee message: in `root` four u64, its `slot`, 2^`subnet`, 0 and 0.
 - A valid beacon_attestation: in `root` four u64, its `data.slot`, its committee index (`data.index` before electra, `committee_index` from electra), its member and 0. The member, from electra: the place of `attester_index` in lantern_get_beacon_committee of the head state, that slot and that committee index (with the `CommitteeCache` of the config) + 2^16 times the committee's length; before electra 0. The spec's validation reads that committee of the head state too.
@@ -2822,7 +3003,7 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_gossip` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_gossip` inside the object.
+- Symbol: `lantern_<fork>_node_gossip` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `seen`, `store`, `gossip`, `head`, `proposer`, `justified`, `settings`, `config`, `data`, `scratch`, `result`, `root`, `index`.
 
@@ -2914,7 +3095,7 @@ lantern_node_attestation_sig(head, data, scratch, entry) -> status, written
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_attestation_sig` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_attestation_sig` inside the object.
+- Symbol: `lantern_<fork>_node_attestation_sig` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_attestation_sig` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - `written` is returned in x1, rdx, a1.
 - Argument order: `head`, `data`, `scratch`, `entry`.
@@ -2972,7 +3153,7 @@ The checks a reader of a DataColumnSidecarsByRange or DataColumnSidecarsByRoot r
 ### Signature
 
 ```
-lantern_node_column_sidecar(data, config, settings, scratch, result, root) -> status
+lantern_node_column_sidecar(data, config, settings, scratch, result, root, state) -> status
 ```
 
 ### Arguments
@@ -2985,15 +3166,17 @@ lantern_node_column_sidecar(data, config, settings, scratch, result, root) -> st
 | `scratch` | scratch | `Scratch` |
 | `result` | output | `Result` |
 | `root` | output | Root |
+| `state` | input | Gloas: `BeaconState`, the post-state of the sidecar's block; not read before gloas |
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID` and `root` holds hash_tree_root of `signed_block_header.message`; `LANTERN_INVALID_ENCODING` when `data` is no `DataColumnSidecar`; or `LANTERN_INVALID_COLUMN_SIDECAR` when a check fails.
+- `LANTERN_OK`: `result` is `LANTERN_VALID` and `root` holds hash_tree_root of `signed_block_header.message` (gloas: its `beacon_block_root`); `LANTERN_INVALID_ENCODING` when `data` is no `DataColumnSidecar`; or `LANTERN_INVALID_COLUMN_SIDECAR` when a check fails.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` cannot hold the decoded sidecar, or the room the checks need after it.
 
 ### Function does
 
 - The checks, in order: lantern_verify_data_column_sidecar with `config`; lantern_verify_data_column_sidecar_inclusion_proof; lantern_verify_data_column_sidecar_kzg_proofs with `settings`.
+- Gloas: lantern_verify_data_column_sidecar, then lantern_verify_data_column_sidecar_kzg_proofs, each with the `blob_kzg_commitments` of `state.latest_execution_payload_bid` (the sidecar has no header, inclusion proof or commitments).
 - Decodes into the end of `scratch`; the scratch `size` is restored on return.
 
 ### Function never
@@ -3007,9 +3190,10 @@ lantern_node_column_sidecar(data, config, settings, scratch, result, root) -> st
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_column_sidecar` in the object of fulu, with `_` before it on macOS; `lantern_node_column_sidecar` inside the object.
+- Symbol: `lantern_<fork>_node_column_sidecar` in the object of fulu to gloas, with `_` before it on macOS; `lantern_node_column_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `data`, `config`, `settings`, `scratch`, `result`, `root`.
+- Argument order: `data`, `config`, `settings`, `scratch`, `result`, `root`, `state`.
+- An argument after the sixth is on the stack on x86-64, as the core ABI says.
 
 ## Function `lantern_node_db_scan`
 
@@ -3087,7 +3271,7 @@ lantern_node_anchor(data, room, scratch, state, block) -> status
 - `LANTERN_OK`: `state` and `block` hold the anchor.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` cannot hold the decoded state and the block's bytes, `state` is below lantern_beacon_state_copy_size of the decoded state and `room`, or `block` cannot hold the block.
 - `LANTERN_INVALID_ENCODING`: `data` is not the SSZ bytes of a `BeaconState` of the fork.
-- `LANTERN_INVALID_ANCHOR`: the `body_root` of the state's `latest_block_header` is not hash_tree_root of the default `BeaconBlockBody` of the fork, so the state is not at a block with the default body, such as genesis.
+- `LANTERN_INVALID_ANCHOR`: the `body_root` of the state's `latest_block_header` is not hash_tree_root of the default `BeaconBlockBody` of the fork (gloas: nor of the body of the test genesis, below), so the state is not at a block with the default body, such as genesis.
 
 ### Caller must
 
@@ -3098,6 +3282,7 @@ lantern_node_anchor(data, room, scratch, state, block) -> status
 - `state`: the decoded state, as lantern_beacon_state_copy gives it with `room`.
 - `block`: the `slot`, `proposer_index` and `parent_root` of the state's `latest_block_header`; its `state_root` when not zero, else hash_tree_root of the state, as process_slot fills it; and the default `BeaconBlockBody` of the fork (the SSZ default value: zero fixed fields and empty lists).
 - Restores the `size` field of `scratch`.
+- Gloas: when the header's `body_root` is not that of the default body, the body of the test genesis of consensus-specs (tests/core/pyspec/eth_consensus_specs/test/helpers/genesis.py): the default body with the state's `latest_execution_payload_bid` as its bid's `message`.
 
 ### Function never
 
@@ -3105,12 +3290,12 @@ lantern_node_anchor(data, room, scratch, state, block) -> status
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_anchor` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_anchor` inside the object.
+- Symbol: `lantern_<fork>_node_anchor` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_anchor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `room`, `scratch`, `state`, `block`.
 
@@ -3162,7 +3347,7 @@ lantern_node_anchor_block(data, room, scratch, state, block) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_anchor_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_anchor_block` inside the object.
+- Symbol: `lantern_<fork>_node_anchor_block` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_anchor_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `room`, `scratch`, `state`, `block`.
 
@@ -3210,7 +3395,7 @@ lantern_node_state_bytes(state, scratch, out, size) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_state_bytes` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_state_bytes` inside the object.
+- Symbol: `lantern_<fork>_node_state_bytes` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_state_bytes` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `scratch`, `out`, `size`.
 
@@ -3256,7 +3441,7 @@ lantern_node_upgrade(pre, room, config, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_upgrade` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_upgrade` inside the object.
+- Symbol: `lantern_<fork>_node_upgrade` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_upgrade` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `pre`, `room`, `config`, `scratch`, `out`.
 
@@ -3305,7 +3490,7 @@ lantern_node_replay(data, state, config, scratch, result) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_replay` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_replay` inside the object.
+- Symbol: `lantern_<fork>_node_replay` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_replay` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `state`, `config`, `scratch`, `result`.
 
@@ -3356,7 +3541,7 @@ lantern_node_backfill(data, state, config, root, scratch, result) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_backfill` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_backfill` inside the object.
+- Symbol: `lantern_<fork>_node_backfill` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_backfill` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `state`, `config`, `root`, `scratch`, `result`.
 
@@ -3399,7 +3584,7 @@ lantern_node_block_header(data, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_block_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_block_header` inside the object.
+- Symbol: `lantern_<fork>_node_block_header` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_block_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `data`, `scratch`, `out`.
 
@@ -3439,39 +3624,40 @@ lantern_node_state_checkpoints(state, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_state_checkpoints` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_state_checkpoints` inside the object.
+- Symbol: `lantern_<fork>_node_state_checkpoints` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_state_checkpoints` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
 
 ## Function `lantern_node_new_payload`
 
-The HTTP/1.1 request of engine_newPayload for the execution payload of a `SignedBeaconBlock` in SSZ bytes.
+The HTTP/1.1 request of engine_newPayload for the execution payload of a `SignedBeaconBlock` in SSZ bytes, or in gloas of a `SignedExecutionPayloadEnvelope`.
 
 ### Signature
 
 ```
-lantern_node_new_payload(data, node, id, scratch, out, result) -> status
+lantern_node_new_payload(data, node, id, scratch, out, result, state) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `data` | input | ByteList |
+| `data` | input | ByteList: a `SignedBeaconBlock`; gloas: a `SignedExecutionPayloadEnvelope` |
 | `node` | input | `Node`: its `jwt_secret`, `engine_host` and `time_ms` |
 | `id` | input | u64: the JSON-RPC id |
 | `scratch` | scratch | `Scratch` |
 | `out` | output | ByteList, its `size` set by the caller |
 | `result` | output | `Result` |
+| `state` | input | Gloas: `BeaconState`, the post-state of the envelope's block; not read before gloas |
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID` and `out` holds the request; `LANTERN_NO_PAYLOAD` when the payload's `block_hash` and `parent_hash` are both zero; or `LANTERN_INVALID_ENCODING` when `data` is no `SignedBeaconBlock`.
+- `LANTERN_OK`: `result` is `LANTERN_VALID` and `out` holds the request; `LANTERN_NO_PAYLOAD` when the payload's `block_hash` and `parent_hash` are both zero; or `LANTERN_INVALID_ENCODING` when `data` is no value of its type.
 - `LANTERN_BUFFER_TOO_SMALL`: `out` or `scratch` has too little room.
 
 ### Function does
 
-- lantern_engine_new_payload of the block with `id`, lantern_jwt_token of `jwt_secret` with the time `time_ms` / 1000, then lantern_http_post to `engine_host`.
+- lantern_engine_new_payload of the block with `id` (gloas: of the envelope, with the bid of `state.latest_execution_payload_bid`, engine_newPayloadV5), lantern_jwt_token of `jwt_secret` with the time `time_ms` / 1000, then lantern_http_post to `engine_host`.
 - A payload with zero `block_hash` and `parent_hash` is the empty payload before the merge, or one that process_execution_payload rejects after it, since `parent_hash` must then be the header's `block_hash`.
 - Decodes into the end of `scratch`; the scratch `size` is restored on return.
 
@@ -3481,14 +3667,15 @@ lantern_node_new_payload(data, node, id, scratch, out, result) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V; gloas: 128 bytes on each.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_new_payload` in the object of bellatrix to fulu, with `_` before it on macOS; `lantern_node_new_payload` inside the object.
+- Symbol: `lantern_<fork>_node_new_payload` in the object of bellatrix to gloas, with `_` before it on macOS; `lantern_node_new_payload` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `data`, `node`, `id`, `scratch`, `out`, `result`.
+- Argument order: `data`, `node`, `id`, `scratch`, `out`, `result`, `state`.
+- An argument after the sixth is on the stack on x86-64, as the core ABI says.
 
 ## Function `lantern_node_json`
 
@@ -3528,7 +3715,7 @@ lantern_node_json(kind, ssz, cursor, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_json` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_json` inside the object.
+- Symbol: `lantern_<fork>_node_json` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_json` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `kind`, `ssz`, `cursor`, `out`.
 
@@ -3926,7 +4113,7 @@ lantern_node_archive_state(bytes, room, scratch, state) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_archive_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_archive_state` inside the object.
+- Symbol: `lantern_<fork>_node_archive_state` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_archive_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `bytes`, `room`, `scratch`, `state`.
 
@@ -4372,6 +4559,45 @@ lantern_node_early(time_ms)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the store in x20, rbp, s2.
 - Argument order: `time_ms`.
+
+## Function `lantern_node_el_hash`
+
+The execution block hash of a store node for engine_forkchoiceUpdated.
+
+### Signature
+
+```
+lantern_node_el_hash(node, payload, out)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `node` | input | `BlockNode` of the store |
+| `payload` | input | u64 in a register: 1 for the hash of the node's payload |
+| `out` | output | 32 bytes |
+
+### Function does
+
+- A block of a slot before gloas: its `block_hash`.
+- Gloas: with `payload` 1 its bid's `block_hash`, else its bid's `parent_block_hash` (gloas validator.md, prepare_execution_payload: `head_block_hash`).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_el_hash`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `node`, `payload`, `out`.
 
 ## Function `lantern_node_children`
 
@@ -5292,6 +5518,194 @@ lantern_node_enr_pair(enr, bytes, key, key_length) -> (value, length)
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x16; rax, rdx, rdi, r8 to r11; a0, a1, t0 to t6.
 - Argument order: `enr`, `bytes`, `key`, `key_length`.
 
+## Function `lantern_node_envelope_done`
+
+Ends the import of a block's envelope.
+
+### Signature
+
+```
+lantern_node_envelope_done(index, result)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `index` | input | u64 in a register: the block's index |
+| `result` | input | u64 in a register: the result of the `NODE_WORK_IMPORT_ENVELOPE` |
+
+### Function does
+
+- With the envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID` makes it `NODE_ENVELOPE_IMPORTED` and calls lantern_node_children of the block; another result calls lantern_node_envelope_drop.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_done`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `index`, `result`.
+
+## Function `lantern_node_envelope_drop`
+
+Rejects the envelope of a block entry.
+
+### Signature
+
+```
+lantern_node_envelope_drop(entry)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | state | the `NodeBlock` entry |
+
+### Function does
+
+- With an envelope (not `NODE_ENVELOPE_NONE`): `NODE_ENVELOPE_INVALID`, and a `NODE_ACT_BYTES_FREE` of its bytes.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_drop`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `entry`.
+
+## Function `lantern_node_envelope_event`
+
+Joins the envelope of a `NODE_EV_ENVELOPE` to its block entry.
+
+### Signature
+
+```
+lantern_node_envelope_event(event)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `event` | input | `NodeEvent` |
+
+### Function does
+
+- The rule of `NODE_EV_ENVELOPE` in lantern_node_step, then lantern_node_envelope_go of the block.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 144 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_event`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `event`.
+
+## Function `lantern_node_envelope_go`
+
+Moves a waiting envelope on once its block is imported.
+
+### Signature
+
+```
+lantern_node_envelope_go(index)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `index` | input | u64 in a register: the block's index |
+
+### Function does
+
+- With the envelope in `NODE_ENVELOPE_WAITING` and the block `NODE_BLOCK_IMPORTED` with a post-state: with `NODE_FLAG_ENGINE`, `NODE_ENVELOPE_PAYLOAD` with `retry` the block's slot; else lantern_node_envelope_import with `PAYLOAD_STATUS_VALID`, or `PAYLOAD_STATUS_NOT_VALIDATED` with `NODE_FLAG_OPTIMISTIC`.
+- An index past the blocks part does nothing.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_go`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `index`.
+
+## Function `lantern_node_envelope_import`
+
+Queues the import of a block's envelope.
+
+### Signature
+
+```
+lantern_node_envelope_import(index, status)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `index` | input | u64 in a register: the block's index |
+| `status` | input | u64 in a register: `PAYLOAD_STATUS_*` |
+
+### Function does
+
+- The entry's `payload_status` takes `status`, the envelope `NODE_ENVELOPE_IMPORTING`; then a `NODE_WORK_IMPORT_ENVELOPE` with the block's post-state as `state_a`, the envelope as `data`, `index` as `target` and `status` as `arg`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_import`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `index`, `status`.
+
 ## Function `lantern_node_eth1_answer`
 
 Handles the answer of the eth1 call in flight.
@@ -6005,6 +6419,42 @@ lantern_node_free_block(entry)
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `entry`.
 
+## Function `lantern_node_free_envelope`
+
+Frees the envelope of a block entry.
+
+### Signature
+
+```
+lantern_node_free_envelope(entry)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | state | the `NodeBlock` entry, kept in its register |
+
+### Function does
+
+- A `NODE_ACT_BYTES_FREE` of its envelope's bytes when it has some; then `envelope_id`, `envelope_status` and `envelope_length` 0 (`NODE_ENVELOPE_NONE`).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_free_envelope`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `entry`.
+
 ## Function `lantern_node_free_responses`
 
 The count of free NodeResponse entries.
@@ -6341,7 +6791,7 @@ lantern_node_json_decode(kind, json, scratch, out, fault) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_json_decode` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_node_json_decode` inside the object.
+- Symbol: `lantern_<fork>_node_json_decode` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_json_decode` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `kind`, `json`, `scratch`, `out`, `fault`.
@@ -7722,6 +8172,7 @@ lantern_node_prepare_go(slot, forced) -> flag
 ### Function does
 
 - A copy of the head's post-state at `slot`, a PREPARE_PAYLOAD work of it with the next engine id and `forced` as its target, and the copy's STATE_FREE; it is the engine call in flight (node.md, Payload preparation).
+- The target adds 2 with an entry of eventstream of payload_attributes, and in gloas 4 when `head_status` is `PAYLOAD_STATUS_FULL`; then the work's data is the head's envelope.
 - Forced, a proposer with no fee recipient gets one of zero bytes.
 - Returns 1 when it went, 0 with no head post-state.
 
@@ -7921,6 +8372,43 @@ lantern_node_prune()
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the actions in x24, r15, s6.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+
+## Function `lantern_node_ptc_event`
+
+Queues the check of the message of a `NODE_EV_PAYLOAD_ATTESTATION`.
+
+### Signature
+
+```
+lantern_node_ptc_event(event)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `event` | input | `NodeEvent` |
+
+### Function does
+
+- The rule of `NODE_EV_PAYLOAD_ATTESTATION` in lantern_node_step: a `NODE_ACT_BYTES_PUT` of its bytes and a `NODE_WORK_PTC_MESSAGE` with its block's post-state, or nothing.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_ptc_event`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `event`.
 
 ## Function `lantern_node_put`
 
@@ -10471,7 +10959,7 @@ lantern_publish_gossip(data, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -10669,11 +11157,13 @@ The state of the node: a value with parts.
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 1992 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `head_due` | u64 | 1 when the store may have changed since the last get_head, else 0 |
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2000 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `head_slot` | u64 | The store's slot at the last get_head |
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2008 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `fcu_wait` | u64 | After a failed engine_forkchoiceUpdated, the slot from which the next forkchoiceUpdated and preparation go; a new head makes it 0 |
-| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2016 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `metrics` | [`NodeMetrics`](metrics.md#type-nodemetrics) | The counters of the metrics; zero at the start: `reorgs` at each head change off the old head's chain, `attestations_published` at each attestation of submitPoolAttestationsV2 that goes out |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2016 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `head_status` | u64 | Gloas: the payload status of the head's node of the last get_head, `PAYLOAD_STATUS_EMPTY` (0) or `PAYLOAD_STATUS_FULL` (1); 0 before gloas |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2024 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `event_status` | u64 | Gloas: `head_status` at the last head_v2 event (beacon-api.md, eventstream) |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `metrics` | [`NodeMetrics`](metrics.md#type-nodemetrics) | The counters of the metrics; zero at the start: `reorgs` at each head change off the old head's chain, `attestations_published` at each attestation of submitPoolAttestationsV2 that goes out |
 
 ### Rules
 
-- `NODE_FIXED` (728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2008 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`)) bytes of fixed fields; the parts follow in the order blocks, checkpoints, pow_blocks, peers, streams, messages, blobs, api, pool, proposers, p2p_out, engine_in, db, eth1_blocks, eth1_deposits, eth1_leaves, eth1_counts, responses.
+- `NODE_FIXED` (728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem`) bytes of fixed fields; the parts follow in the order blocks, checkpoints, pow_blocks, peers, streams, messages, blobs, api, pool, proposers, p2p_out, engine_in, db, eth1_blocks, eth1_deposits, eth1_leaves, eth1_counts, responses.
 - The `Db` has the capacities of the `NodeRoom` fields `db_slots` and `db_roots`, and its `first_slot` is the lowest of the anchor's `history_slot`, its slot and the first slot of the epoch max(0, the epoch of its slot - compute_min_epochs_for_block_requests), rounded down to a multiple of `DB_SEGMENT_SLOTS`: the backfill's blocks fit in it.
 - The backfill at the start: `backfill_root` the anchor's root, `backfill_slot` and `backfill_next` its slot + 1 (the anchor block's bytes come from a peer too), `backfill_segment`, `backfill_sidecar_segment` and `backfill_start` 2^64 - 1, and `backfill_handle`, `backfill_end`, `backfill_ms`, `backfill_peer` and `backfill_got` 0.
 - The capacity of a part is its bytes up to the next part over its entry's bytes; the capacity of `responses`, the last part, is its count.
@@ -10754,6 +11244,25 @@ A validator's fee recipient (beacon-api.md, prepareBeaconProposer).
 
 - `NodeProposer__mem` (136) bytes.
 - A free entry: `until_epoch` at most the store's epoch and `registered` 0.
+
+## Type `NodePrepare`
+
+The inputs and outputs of lantern_node_payload_attributes.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `head` | `ForkChoiceNode` | In: the head's node index, then its payload status |
+| 16 | `fee_recipient` | ExecutionAddress | In: the proposer's, 20 bytes then 4 zero bytes; out: the preferences' when there are some |
+| 40 | `target_gas_limit` | u64 | Out: of the preferences, else the parent bid's `gas_limit` |
+| 48 | `seen` | pointer | In: the node's `Seen` |
+| 56 | `full` | u64 | Out: 1 when the block builds on the head's payload |
+
+### Rules
+
+- `NodePrepare__mem` (64) bytes.
+- `fee_recipient` and `target_gas_limit` are the preferences lantern_get_payload_attributes reads, at 0 and 24 of `fee_recipient`.
 
 ## Type `ProduceDraft`
 
@@ -10854,10 +11363,17 @@ A block the node knows: its root, slot, parent, post-state and status.
 | 120 | `payload_status` | u64 | With `NODE_FLAG_ENGINE`: `PAYLOAD_STATUS_*` of the execution engine's answer, for its import |
 | 128 | `retry` | u64 | The slot from which its engine_newPayload may go: its slot at first, a later one after a failed call |
 | 136 | `length` | u64 | The bytes of its SSZ bytes |
+| 144 | `parent_block_hash` | Hash32 | Gloas: its bid's `parent_block_hash`; zero before gloas |
+| 176 | `block_hash` | Hash32 | Gloas: its bid's `block_hash` |
+| 208 | `builder_index` | u64 | Gloas: its bid's `builder_index` |
+| 216 | `envelope_id` | u64 | Gloas: `BufferId` of its `SignedExecutionPayloadEnvelope`'s SSZ bytes, 0 for none |
+| 224 | `envelope_status` | u64 | Gloas: `NODE_ENVELOPE_*` of its envelope |
+| 232 | `envelope_length` | u64 | Gloas: the bytes of the envelope's SSZ bytes |
 
 ### Rules
 
-- `NodeBlock__mem` (144) bytes.
+- `NodeBlock__mem` (240) bytes. The bid's three fields are `NODE_BID_BYTES` (72) bytes.
+- Gloas: `data_available`, `payload_status` and `retry` are those of its envelope. `envelope_status`: `NODE_ENVELOPE_NONE` (0), `NODE_ENVELOPE_WAITING` (1) until its block is imported, `NODE_ENVELOPE_BLOBS` (2) while it needs column sidecars the node does not hold, `NODE_ENVELOPE_PAYLOAD` (3) while its engine_newPayload is due, `NODE_ENVELOPE_EXECUTING` (4) while it is queued or sent, `NODE_ENVELOPE_IMPORTING` (5) while its `NODE_WORK_IMPORT_ENVELOPE` is queued, `NODE_ENVELOPE_IMPORTED` (6) in `store.payloads`, `NODE_ENVELOPE_INVALID` (7).
 - With `NODE_FLAG_ENGINE`, the status `NODE_BLOCK_PAYLOAD` while its engine_newPayload is due, and `NODE_BLOCK_EXECUTING` while it is queued or sent.
 - A block of the backfill: `NODE_BLOCK_BF_CHECKING` while its `NODE_WORK_BACKFILL` is queued, then `NODE_BLOCK_BACKFILL` with its root until it joins the `Db` or goes. Neither is a block of the store.
 - `NODE_BLOCK_FREE`: an entry the prune freed, with `root` and `parent_root` all 0xff bytes, `slot` 2^64 - 1, and `data_id` and `state_id` 0. A new block takes the first free entry, else the next.
@@ -11113,8 +11629,8 @@ One event of a step.
 |---|---|---|---|
 | 0 | `size` | u64 | Bytes of the event, a multiple of 8 |
 | 8 | `kind` | u64 | `NODE_EV_*` |
-| 16 | `arg` | u64 | `NODE_EV_TICK`: time_ms; `NODE_EV_BLOCK`: data_available; `NODE_EV_ATTESTATION`: is_from_block; `NODE_EV_P2P`: the libp2p event starts here; `NODE_EV_ENGINE`: 0 bytes, 1 the connection failed; `NODE_EV_API`: the connection |
-| 24 | `bytes` | ByteList | `NODE_EV_BLOCK`, `NODE_EV_ATTESTATION`, `NODE_EV_ATTESTER_SLASHING`, `NODE_EV_POW_BLOCK`: the SSZ bytes; `NODE_EV_ENGINE` with arg 0: the bytes of the execution engine's connection; `NODE_EV_ENR`: a node record; `NODE_EV_API`: an `HttpRequest`; `NODE_EV_API_IDENTITY`: an `ApiIdentity`; offset 24 |
+| 16 | `arg` | u64 | `NODE_EV_TICK`: time_ms; `NODE_EV_BLOCK`, `NODE_EV_ENVELOPE`: data_available; `NODE_EV_ATTESTATION`: is_from_block; `NODE_EV_P2P`: the libp2p event starts here; `NODE_EV_ENGINE`: 0 bytes, 1 the connection failed; `NODE_EV_API`: the connection |
+| 24 | `bytes` | ByteList | `NODE_EV_BLOCK`, `NODE_EV_ATTESTATION`, `NODE_EV_ATTESTER_SLASHING`, `NODE_EV_POW_BLOCK`: the SSZ bytes; `NODE_EV_ENGINE` with arg 0: the bytes of the execution engine's connection; `NODE_EV_ENR`: a node record; `NODE_EV_API`: an `HttpRequest`; `NODE_EV_API_IDENTITY`: an `ApiIdentity`; `NODE_EV_ENVELOPE`: a `SignedExecutionPayloadEnvelope`'s SSZ bytes; `NODE_EV_PAYLOAD_ATTESTATION`: a `PayloadAttestationMessage`'s SSZ bytes; offset 24 |
 
 ### Rules
 
@@ -11130,6 +11646,7 @@ One event of a step.
 - `NODE_EV_API`: `arg` the connection, not 0; `bytes` an `HttpRequest` of lantern_http_request, of `LANTERN_OK` or `LANTERN_INVALID_HTTP`: its `size` the ByteList's count, at least `HTTP_REQUEST_FIXED` and a multiple of 8; with `status` 0, each of its parts inside it.
 - `NODE_EV_API_IDENTITY`: `bytes` an `ApiIdentity` of `API_IDENTITY_SIZE` bytes, each text's length at most its room and its bytes as the type says.
 - `NODE_EV_API_SENT`, `NODE_EV_API_CLOSED`: 24 bytes or more; `arg` the connection.
+- `NODE_EV_ENVELOPE` (17) and `NODE_EV_PAYLOAD_ATTESTATION` (18), gloas: the event has `bytes`.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_API_CHUNK` with `LANTERN_VALID`: at `NodeEvent_api` (`NodeEvent_chunk`) the entry's `sent`, at + 8 its `flags`, at + 16 its `JsonCursor`, after the chunk; at `NodeEvent_api_bytes` (`NodeEvent_api` + 616) a ByteList of the chunk's bytes, offset 24, inside the event.
 
 ## Type `NodeActions`
@@ -11163,8 +11680,8 @@ One action of a step.
 | 32 | `state_b` | u64 | `NODE_ACT_WORK`: a `BufferId` |
 | 40 | `state_c` | u64 | `NODE_ACT_WORK`: a `BufferId` |
 | 48 | `data` | u64 | `NODE_ACT_WORK`: a `BufferId` of bytes, or for a SERVE, API_ENCODE or API_CHUNK a `NODE_DB_REF` |
-| 56 | `target` | u64 | `NODE_ACT_WORK`: a `NodeBlock` index (also of a SYNC_BLOCK), a `NodeCheckpoint` index, a `NodeBlob` index, a stream Handle, a message Handle, or the connection of an API_ENCODE or API_CHUNK |
-| 64 | `arg` | u64 | `NODE_ACT_WORK`: `is_from_block` of an attestation, the epoch of a checkpoint, the protocol version + 256 * the method of a SERVE, topic + 256 * subnet of a GOSSIP, the JSON-RPC id of a NEW_PAYLOAD or FORKCHOICE, the slot of a SLOTS, the fork of an UPGRADE, or the `NodeApi` index of an API_CHUNK |
+| 56 | `target` | u64 | `NODE_ACT_WORK`: a `NodeBlock` index (also of a SYNC_BLOCK and an IMPORT_ENVELOPE), a `NodeCheckpoint` index, a `NodeBlob` index, a stream Handle, a message Handle, or the connection of an API_ENCODE or API_CHUNK |
+| 64 | `arg` | u64 | `NODE_ACT_WORK`: `is_from_block` of an attestation, the epoch of a checkpoint, the protocol version + 256 * the method of a SERVE, topic + 256 * subnet of a GOSSIP, the JSON-RPC id of a NEW_PAYLOAD or FORKCHOICE, the payload status of an IMPORT_ENVELOPE, the slot of a SLOTS, the fork of an UPGRADE, or the `NodeApi` index of an API_CHUNK |
 
 ### Rules
 
@@ -12051,6 +12568,14 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 | RISC-V |  |  |  |  |
 
 ### `lantern_node_early`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_el_hash`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

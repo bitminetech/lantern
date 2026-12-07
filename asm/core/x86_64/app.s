@@ -41,7 +41,7 @@ LOCAL_FUNCTION lantern_app_fork
     xor     %edx, %edx
     mov     $SLOTS_PER_EPOCH, %ecx
     div     %rcx                            # the epoch
-    mov     $(16 * FORK_FULU), %ecx
+    mov     $(16 * FORK_GLOAS), %ecx
 1:  test    %rcx, %rcx
     jz      2f
     cmp     (%rsi,%rcx), %rax
