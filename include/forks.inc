@@ -13,7 +13,7 @@
 .ifndef FORK
 .error "assemble lantern.s with --defsym FORK=<FORK_*>"
 .endif
-.if FORK < FORK_PHASE0 || FORK > FORK_FULU
+.if FORK < FORK_PHASE0 || FORK > FORK_GLOAS
 .error "FORK is not a fork of lantern"
 .endif
 
@@ -55,8 +55,10 @@
     \m deneb, \args
 .elseif FORK == FORK_ELECTRA
     \m electra, \args
-.else
+.elseif FORK == FORK_FULU
     \m fulu, \args
+.else
+    \m gloas, \args
 .endif
 .endm
 

@@ -332,7 +332,7 @@ lantern_is_compounding_withdrawal_credential(withdrawal_credentials, out) -> sta
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_compounding_withdrawal_credential` in the object of electra to fulu, with `_` before it on macOS; `lantern_is_compounding_withdrawal_credential` inside the object.
+- Symbol: `lantern_<fork>_is_compounding_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_compounding_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `withdrawal_credentials`, `out`.
 
@@ -369,7 +369,7 @@ lantern_has_compounding_withdrawal_credential(validator, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_has_compounding_withdrawal_credential` in the object of electra to fulu, with `_` before it on macOS; `lantern_has_compounding_withdrawal_credential` inside the object.
+- Symbol: `lantern_<fork>_has_compounding_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_has_compounding_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `out`.
 
@@ -406,7 +406,7 @@ lantern_get_max_effective_balance(validator, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_max_effective_balance` in the object of electra to fulu, with `_` before it on macOS; `lantern_get_max_effective_balance` inside the object.
+- Symbol: `lantern_<fork>_get_max_effective_balance` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_max_effective_balance` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `out`.
 
@@ -1029,7 +1029,7 @@ lantern_has_flag(flags, flag_index, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_has_flag` in the object of altair to fulu, with `_` before it on macOS; `lantern_has_flag` inside the object.
+- Symbol: `lantern_<fork>_has_flag` in the object of altair to gloas, with `_` before it on macOS; `lantern_has_flag` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `flags`, `flag_index`, `out`.
 
@@ -1067,7 +1067,7 @@ lantern_add_flag(flags, flag_index, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_add_flag` in the object of altair to fulu, with `_` before it on macOS; `lantern_add_flag` inside the object.
+- Symbol: `lantern_<fork>_add_flag` in the object of altair to gloas, with `_` before it on macOS; `lantern_add_flag` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `flags`, `flag_index`, `out`.
 
@@ -1237,7 +1237,7 @@ lantern_get_unslashed_participating_indices(state, flag_index, epoch, scratch, o
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_unslashed_participating_indices` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_unslashed_participating_indices` inside the object.
+- Symbol: `lantern_<fork>_get_unslashed_participating_indices` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_unslashed_participating_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `flag_index`, `epoch`, `scratch`, `out`.
 
@@ -1280,7 +1280,7 @@ lantern_get_base_reward_per_increment(state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_base_reward_per_increment` in the object of altair to fulu, with `_` before it on macOS; `lantern_get_base_reward_per_increment` inside the object.
+- Symbol: `lantern_<fork>_get_base_reward_per_increment` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_base_reward_per_increment` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `scratch`, `out`.
 

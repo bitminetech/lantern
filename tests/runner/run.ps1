@@ -22,7 +22,7 @@ try {
     # One work item for each runner and file, the largest files first, so that
     # the longest processes start early. A file <preset>-<fork>-*.bin goes to the
     # two runners of its preset and fork; other files are left out.
-    $forks = 'phase0', 'altair', 'bellatrix', 'capella', 'deneb', 'electra', 'fulu'
+    $forks = 'phase0', 'altair', 'bellatrix', 'capella', 'deneb', 'electra', 'fulu', 'gloas'
     $work = $Files | ForEach-Object { Get-Item (Join-Path $VectorDir $_) } | Sort-Object Length -Descending | ForEach-Object {
         $parts = $_.Name.Split('-')
         $runner = "runner-$($parts[0])-$($parts[1])"

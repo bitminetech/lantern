@@ -33,14 +33,14 @@
     .if FORK >= FORK_CAPELLA
     \m ExecutionBranch, N_Bytes32
     .endif
-    .if FORK >= FORK_DENEB
+    .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     \m BlockContents, F_BlockContents
     \m SignedBlockContents, F_SignedBlockContents
     .endif
     \m SignedBeaconBlock, F_SignedBeaconBlock
     \m BeaconBlock, F_BeaconBlock
     \m BeaconBlockBody, F_BeaconBlockBody
-    .if FORK >= FORK_BELLATRIX
+    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     \m SignedBuilderBid, F_SignedBuilderBid
     \m BuilderBid, F_BuilderBid
     \m SignedBlindedBeaconBlock, F_SignedBlindedBeaconBlock
@@ -48,6 +48,34 @@
     \m BlindedBeaconBlockBody, F_BlindedBeaconBlockBody
     .endif
     \m BeaconState, F_BeaconState
+    .if FORK >= FORK_GLOAS
+    \m SignedExecutionPayloadEnvelopes, N_SignedExecutionPayloadEnvelope
+    \m SignedExecutionPayloadEnvelope, F_SignedExecutionPayloadEnvelope
+    \m ExecutionPayloadEnvelope, F_ExecutionPayloadEnvelope
+    .endif
+    .if FORK >= FORK_BELLATRIX
+    \m NewPayloadRequest, F_NewPayloadRequest
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m SignedExecutionPayloadBid, F_SignedExecutionPayloadBid
+    \m ExecutionPayloadBid, F_ExecutionPayloadBid
+    \m Builders, N_Builder
+    \m Builder, F_Builder
+    \m BuilderPendingPayments, N_BuilderPendingPayment
+    \m BuilderPendingPayment, F_BuilderPendingPayment
+    \m BuilderPendingWithdrawals, N_BuilderPendingWithdrawal
+    \m BuilderPendingWithdrawal, F_BuilderPendingWithdrawal
+    \m PayloadTimelinessCommitteeWindow, N_PayloadTimelinessCommittee
+    \m PayloadTimelinessCommittee, N_Uint64
+    \m PayloadAttestations, N_PayloadAttestation
+    \m PayloadAttestation, F_PayloadAttestation
+    \m PayloadAttestationMessage, F_PayloadAttestationMessage
+    \m IndexedPayloadAttestation, F_IndexedPayloadAttestation
+    \m PayloadAttestationData, F_PayloadAttestationData
+    \m PayloadTimelinessCommitteeIndices, N_Uint64
+    \m SignedProposerPreferences, F_SignedProposerPreferences
+    \m ProposerPreferences, F_ProposerPreferences
+    .endif
     .if FORK == FORK_PHASE0
     \m PendingAttestations, N_PendingAttestation
     \m PendingAttestation, F_PendingAttestation
@@ -81,10 +109,10 @@
     .if FORK >= FORK_FULU
     \m PartialDataColumnSidecar, F_PartialDataColumnSidecar
     .endif
-    .if FORK >= FORK_FULU
+    .if FORK == FORK_FULU
     \m OptionalPartialDataColumnHeader, N_PartialDataColumnHeader
     .endif
-    .if FORK >= FORK_FULU
+    .if FORK == FORK_FULU
     \m PartialDataColumnHeader, F_PartialDataColumnHeader
     .endif
     \m SignedBeaconBlockHeader, F_SignedBeaconBlockHeader
@@ -107,7 +135,7 @@
     .if FORK >= FORK_BELLATRIX
     \m ExecutionPayload, F_ExecutionPayload
     .endif
-    .if FORK >= FORK_BELLATRIX
+    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     \m ExecutionPayloadHeader, F_ExecutionPayloadHeader
     .endif
     .if FORK >= FORK_BELLATRIX
@@ -116,8 +144,12 @@
     .if FORK >= FORK_BELLATRIX
     \m Transactions, N_Transaction
     .endif
-    .if FORK >= FORK_BELLATRIX
+    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     \m Transaction
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m Transaction, N_Uint8
+    \m BlockAccessList, N_Uint8
     .endif
     .if FORK >= FORK_CAPELLA
     \m Withdrawals, N_Withdrawal
@@ -154,6 +186,12 @@
     .endif
     .if FORK >= FORK_ELECTRA
     \m ConsolidationRequest, F_ConsolidationRequest
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m BuilderDepositRequests, N_BuilderDepositRequest
+    \m BuilderDepositRequest, F_BuilderDepositRequest
+    \m BuilderExitRequests, N_BuilderExitRequest
+    \m BuilderExitRequest, F_BuilderExitRequest
     .endif
     \m Eth1DataVotes, N_Eth1Data
     \m Eth1Data, F_Eth1Data
@@ -235,6 +273,10 @@
     .if FORK >= FORK_FULU
     \m BeaconBlocksByHeadRequest, F_BeaconBlocksByHeadRequest
     .endif
+    .if FORK >= FORK_GLOAS
+    \m ExecutionPayloadEnvelopesByRangeRequest, F_ExecutionPayloadEnvelopesByRangeRequest
+    \m ExecutionPayloadEnvelopeRoots, N_Bytes32
+    .endif
     \m ENRForkID, F_ENRForkID
     \m SigningData, F_SigningData
     \m ForkData, F_ForkData
@@ -270,6 +312,7 @@
     \m AttestingIndices, N_Uint64
     .if FORK >= FORK_DENEB
     \m BlobKZGCommitments, N_Bytes48
+    \m VersionedHashes, N_Bytes32
     \m BundleProofs, N_Bytes48
     \m BundleBlobs, N_Blob
     .endif
@@ -279,7 +322,7 @@
     .if FORK >= FORK_FULU
     \m DataColumn, N_Cell
     .endif
-    .if FORK >= FORK_FULU
+    .if FORK == FORK_FULU
     \m KZGCommitmentsInclusionProof, N_Bytes32
     .endif
     .if FORK == FORK_DENEB || FORK == FORK_ELECTRA
@@ -317,6 +360,10 @@
     .if FORK >= FORK_ELECTRA
     \m CommitteeBits
     .endif
+    .if FORK >= FORK_GLOAS
+    \m ExecutionPayloadAvailability
+    \m PayloadTimelinessCommitteeBits
+    .endif
     \m AggregationBits
     .if FORK >= FORK_FULU
     \m CellsBitList
@@ -346,7 +393,7 @@
     \m SignedBeaconBlock
     \m BeaconBlock
     \m BeaconBlockBody
-    .if FORK >= FORK_BELLATRIX
+    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     \m SignedBlindedBeaconBlock
     \m BlindedBeaconBlock
     \m BlindedBeaconBlockBody
@@ -354,6 +401,27 @@
     \m BuilderBid
     .endif
     \m BeaconState
+    .if FORK >= FORK_GLOAS
+    \m SignedExecutionPayloadEnvelopes
+    \m SignedExecutionPayloadEnvelope
+    \m ExecutionPayloadEnvelope
+    .endif
+    .if FORK >= FORK_BELLATRIX
+    \m NewPayloadRequest
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m SignedExecutionPayloadBid
+    \m ExecutionPayloadBid
+    \m Builder
+    \m BuilderPendingPayment
+    \m BuilderPendingWithdrawal
+    \m PayloadAttestation
+    \m PayloadAttestationMessage
+    \m IndexedPayloadAttestation
+    \m PayloadAttestationData
+    \m SignedProposerPreferences
+    \m ProposerPreferences
+    .endif
     .if FORK == FORK_PHASE0
     \m PendingAttestation
     .endif
@@ -382,7 +450,7 @@
     .if FORK >= FORK_FULU
     \m PartialDataColumnSidecar
     .endif
-    .if FORK >= FORK_FULU
+    .if FORK == FORK_FULU
     \m PartialDataColumnHeader
     .endif
     \m SignedBeaconBlockHeader
@@ -400,7 +468,7 @@
     .if FORK >= FORK_BELLATRIX
     \m ExecutionPayload
     .endif
-    .if FORK >= FORK_BELLATRIX
+    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     \m ExecutionPayloadHeader
     .endif
     .if FORK >= FORK_BELLATRIX
@@ -441,6 +509,10 @@
     .endif
     .if FORK >= FORK_ELECTRA
     \m ConsolidationRequest
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m BuilderDepositRequest
+    \m BuilderExitRequest
     .endif
     \m Eth1Data
     \m Fork
@@ -510,6 +582,10 @@
     \m DataColumnsByRootIdentifiers
     \m BeaconBlocksByHeadRequest
     .endif
+    .if FORK >= FORK_GLOAS
+    \m ExecutionPayloadEnvelopesByRangeRequest
+    \m ExecutionPayloadEnvelopeRoots
+    .endif
     \m ENRForkID
     \m SigningData
     \m ForkData
@@ -527,6 +603,8 @@
     \m Uint64
     .if FORK >= FORK_DENEB
     \m BlobKZGCommitments
+    .endif
+    .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     \m BlockContents
     \m SignedBlockContents
     .endif
@@ -633,7 +711,7 @@ lantern_types_names:
 .purgem SSZ_FIELDS
 .purgem SSZ_DFIELD
 .macro SSZ_DFIELD node, T, name
-    .quad \node, \T\()_\name, \T\()_\name\()__ssz, \T\()_\name\()__var
+    .quad \node, \T\()_\name, \T\()_\name\()__ssz, \T\()_\name\()__flags
 .endm
 
 /* ------------------------------------------------------------ Type table for the tests */

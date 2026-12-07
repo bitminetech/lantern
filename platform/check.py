@@ -31,7 +31,7 @@ import re
 import subprocess
 import sys
 
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 ENTRY_POINTS = {"_start", "main", "mainCRTStartup"}
 FORK_NAME = re.compile(r"^lantern_(?:%s)_" % "|".join(FORKS))
 

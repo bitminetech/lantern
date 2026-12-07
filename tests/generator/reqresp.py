@@ -1,6 +1,6 @@
 """Cases of lantern's req/resp encoding (docs/reference/req-resp.md), and the message types.
 
-The message types follow the text of p2p-interface.md of phase0, altair, deneb and fulu at
+The message types follow the text of p2p-interface.md of phase0, altair, deneb, fulu and gloas at
 consensus-specs v1.7.0-beta.5 (36888ee), built from the fork's spec module, which gives the list
 types it defines in code. The chunks follow the Req/Resp domain of phase0 and altair: a result
 byte, the context bytes, the SSZ length as an unsigned protobuf varint, then Snappy frames, made
@@ -22,7 +22,7 @@ from ssz.collections import List, Vector
 from ssz.container import Container
 from ssz.uint import BaseUint
 
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 U64 = (1 << 64) - 1
 
 # Methods (include/lantern.inc REQRESP_*): name and versions.
@@ -89,17 +89,18 @@ def engine_result_types(spec, fork):
         fields += [("blobs_bundle", bundle), ("should_override_builder", Boolean)]
     if f >= FORKS.index("electra"):
         request = limited("RequestBytes", ByteList, 1 + 192 * int(spec.MAX_DEPOSIT_REQUESTS_PER_PAYLOAD))
-        fields += [("execution_requests", limited("ExecutionRequestsList", List[request], 3))]
+        kinds = 5 if f >= FORKS.index("gloas") else 3  # gloas: builder deposits and builder exits too
+        fields += [("execution_requests", limited("ExecutionRequestsList", List[request], kinds))]
     t["GetPayloadResult"] = container(spec, "GetPayloadResult", fields)
     return t
 
 
 def produce_types(spec, fork):
     """Lantern's containers of block production and publishing (node.md, produceBlockV3 and
-    publishBlockV2), by name: from deneb BlockContents, the block with the bundle's proofs and
+    publishBlockV2), by name: from deneb to fulu BlockContents, the block with the bundle's proofs and
     blobs, and SignedBlockContents, the signed block with them."""
     t = {}
-    if FORKS.index(fork) >= FORKS.index("deneb"):
+    if FORKS.index("deneb") <= FORKS.index(fork) <= FORKS.index("fulu"):
         bundle = engine_result_types(spec, fork)["BlobsBundle"].__annotations__
         t["SignedBlockContents"] = container(spec, "SignedBlockContents", [("signed_block", spec.SignedBeaconBlock),
                                                                            ("kzg_proofs", bundle["proofs"]), ("blobs", bundle["blobs"])])
@@ -110,9 +111,9 @@ def produce_types(spec, fork):
 
 def builder_types(spec, fork):
     """The containers of builder-specs v0.6.1 (specs/<fork>/builder.md), by name: ValidatorRegistrationV1,
-    SignedValidatorRegistrationV1 and the registerValidator list of them in every fork; from bellatrix the
-    fork's BuilderBid (header, from deneb blob_kzg_commitments, from electra execution_requests, value,
-    pubkey) and SignedBuilderBid."""
+    SignedValidatorRegistrationV1 and the registerValidator list of them in every fork; from bellatrix to
+    fulu the fork's BuilderBid (header, from deneb blob_kzg_commitments, from electra execution_requests,
+    value, pubkey), SignedBuilderBid and the blinded block. Gloas blocks carry a bid, not a payload."""
     f = FORKS.index(fork)
     registration = container(spec, "ValidatorRegistrationV1", [
         ("fee_recipient", spec.ExecutionAddress), ("gas_limit", spec.Uint64), ("timestamp", spec.Uint64),
@@ -121,7 +122,7 @@ def builder_types(spec, fork):
     t = {"ValidatorRegistrationV1": registration, "SignedValidatorRegistrationV1": signed,
          "SignedValidatorRegistrations": type("SignedValidatorRegistrations", (List[signed],),
                                               {"LIMIT": int(spec.VALIDATOR_REGISTRY_LIMIT), "__module__": spec.__name__})}
-    if f >= FORKS.index("bellatrix"):
+    if FORKS.index("bellatrix") <= f <= FORKS.index("fulu"):
         fields = [("header", spec.ExecutionPayloadHeader)]
         if f >= FORKS.index("deneb"):
             fields.append(("blob_kzg_commitments", spec.BeaconBlockBody.__annotations__["blob_kzg_commitments"]))
@@ -175,6 +176,11 @@ def message_types(spec, fork):
         t["DataColumnsByRootIdentifiers"] = spec.DataColumnsByRootIdentifiers
         t["BeaconBlocksByHeadRequest"] = container(
             spec, "BeaconBlocksByHeadRequest", [("beacon_root", spec.Root), ("count", spec.Uint64)])
+    if f >= FORKS.index("gloas"):
+        t["ExecutionPayloadEnvelopesByRangeRequest"] = container(
+            spec, "ExecutionPayloadEnvelopesByRangeRequest", [("start_slot", spec.Slot), ("count", spec.Uint64)])
+        t["ExecutionPayloadEnvelopeRoots"] = spec.ExecutionPayloadEnvelopeRoots
+        t["SignedExecutionPayloadEnvelopes"] = spec.SignedExecutionPayloadEnvelopes
     t["ENRForkID"] = container(
         spec, "ENRForkID", [("fork_digest", spec.ForkDigest), ("next_fork_version", spec.Version), ("next_fork_epoch", spec.Epoch)])
     return t

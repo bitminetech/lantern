@@ -8,3 +8,4 @@
 .set FORK_DENEB, 4
 .set FORK_ELECTRA, 5
 .set FORK_FULU, 6
+.set FORK_GLOAS, 7

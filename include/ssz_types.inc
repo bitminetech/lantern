@@ -15,7 +15,15 @@
  *   T__basic   1 for Uint and Boolean, else 0
  * A container field F of T also sets T_F (its offset in a value of T),
  * T_F__mem (the bytes it takes in place), T_F__ssz (its offset in the SSZ
- * fixed part) and T_F__var (1 when its type has a variable size).
+ * fixed part), T_F__var (1 when its type has a variable size) and T_F__flags
+ * (its TypeField flags: T_F__var, and in a progressive container the field's
+ * layout position at SSZ_FIELD_POSITION_SHIFT).
+ *
+ * The progressive types (EIP-7916 ProgressiveList and ProgressiveBitList,
+ * EIP-7495 ProgressiveContainer) are asm-ssz's spine types: chunks
+ * SSZ_CHUNKS_SPINE, a list of length 2^64 - 1, a bit list of length 2^64 - 8.
+ * A progressive container here has every field active, in order: field k is
+ * at layout position k, as active_fields(width=n) of the spec gives.
  *
  * The macros SSZ_UINT to SSZ_END define types under the names that the last
  * SSZ_NAMES set: SSZ_NAMES PRE_ puts PRE_ before each type name, so that one
@@ -45,8 +53,20 @@
     .set \T\()__work, 8 + 32 * (\T\()__depth + 2) + 8 + SSZ_LEVEL_SIZE + (\work)
 .endm
 
+/* T__work for a progressive type: a spine level, and the child's work when its leaves are child values. */
+.macro SSZ_WORK_SPINE T, work, children
+    .set \T\()__depth, SSZ_DEPTH_SPINE
+    .if \children
+    .set \T\()__work, 8 + 32 * (SSZ_DEPTH_SPINE + 2) + 8 + SSZ_LEVEL_SIZE + (\work)
+    .else
+    .set \T\()__work, 8 + 32 * (SSZ_DEPTH_SPINE + 2)
+    .endif
+.endm
+
 .set SSZ_LEVEL_SIZE, 96             /* asm-ssz: bytes of a Level */
 .set SSZ_LIST_FIXED, 24             /* asm-ssz: size, then the PartRef */
+.set SSZ_LIST_LENGTH_SPINE, 0xffffffffffffffff      /* asm-ssz: the length of a progressive list node */
+.set SSZ_BIT_LENGTH_SPINE, 0xfffffffffffffff8       /* asm-ssz: the length of a progressive bit list node */
 
 /* Uint of width 1, 4, 8 or 32 bytes. */
 .macro SSZ_DEF_UINT T, width
@@ -129,6 +149,19 @@
     SSZ_WORK_LEAVES \T
 .endm
 
+/* ProgressiveBitList (EIP-7916). */
+.macro SSZ_DEF_PROGRESSIVE_BIT_LIST T
+    .set \T\()__kind, SSZ_KIND_BIT_LIST
+    .set \T\()__len, SSZ_BIT_LENGTH_SPINE
+    .set \T\()__ssz, 0
+    .set \T\()__mem, SSZ_PART_REF_SIZE
+    .set \T\()__align, 8
+    .set \T\()__fixed, SSZ_LIST_FIXED
+    .set \T\()__chunks, SSZ_CHUNKS_SPINE
+    .set \T\()__basic, 0
+    SSZ_WORK_SPINE \T, 0, 0
+.endm
+
 /* Chunks of n entries of E: packed when E is basic, else one per entry. */
 .macro SSZ_ENTRY_CHUNKS T, E, n
     .if \E\()__basic
@@ -171,13 +204,32 @@
     SSZ_ENTRY_CHUNKS \T, \E, \limit
 .endm
 
+/* ProgressiveList[E] (EIP-7916): packed chunks when E is basic, else one per entry, on a spine. */
+.macro SSZ_DEF_PROGRESSIVE_LIST T, E
+    .set \T\()__kind, SSZ_KIND_LIST
+    .set \T\()__len, SSZ_LIST_LENGTH_SPINE
+    .set \T\()__ssz, 0
+    .set \T\()__mem, SSZ_PART_REF_SIZE
+    .set \T\()__align, 8
+    .set \T\()__fixed, SSZ_LIST_FIXED
+    .set \T\()__basic, 0
+    .set \T\()__chunks, SSZ_CHUNKS_SPINE
+    .if \E\()__basic
+    SSZ_WORK_SPINE \T, 0, 0
+    .else
+    SSZ_WORK_SPINE \T, \E\()__work, 1
+    .endif
+.endm
+
 /*
  * Container T: SSZ_CONTAINER T, var; then SSZ_FIELD for each field in spec
  * order; then SSZ_END T. var is 1 when a field has a variable size; SSZ_END
- * checks it.
+ * checks it. SSZ_PROGRESSIVE_CONTAINER T, var starts a ProgressiveContainer
+ * (EIP-7495) of the same fields, each active.
  */
-.macro SSZ_DEF_CONTAINER T, var
+.macro SSZ_DEF_CONTAINER T, var, progressive=0
     .set \T\()__kind, SSZ_KIND_CONTAINER
+    .set \T\()__progressive, \progressive
     .set \T\()__var, \var
     .set \T\()__seen_var, 0
     .set \T\()__at, 8 * (\var)
@@ -202,6 +254,11 @@
     .set \T\()__seen_var, 1
     .set \T\()__ssz_at, \T\()__ssz_at + 4
     .endif
+    .if \T\()__progressive
+    .set \T\()_\name\()__flags, \T\()_\name\()__var | (\T\()__len << SSZ_FIELD_POSITION_SHIFT)
+    .else
+    .set \T\()_\name\()__flags, \T\()_\name\()__var
+    .endif
     .if \F\()__align > \T\()__largest
     .set \T\()__largest, \F\()__align
     .endif
@@ -215,7 +272,11 @@
     .if \T\()__seen_var != \T\()__var
     .error "SSZ_CONTAINER: the variable size flag is wrong"
     .endif
+    .if \T\()__progressive
+    .set \T\()__chunks, SSZ_CHUNKS_SPINE
+    .else
     .set \T\()__chunks, \T\()__len
+    .endif
     .if \T\()__var
     .set \T\()__ssz, 0
     .set \T\()__mem, SSZ_PART_REF_SIZE
@@ -227,7 +288,31 @@
     .set \T\()__mem, (\T\()__at + \T\()__largest - 1) / \T\()__largest * \T\()__largest
     .set \T\()__fixed, \T\()__mem
     .endif
+    .if \T\()__progressive
+    SSZ_WORK_SPINE \T, \T\()__most_work, 1
+    .else
     SSZ_WORK_CHILDREN \T, \T\()__most_work
+    .endif
+.endm
+
+/*
+ * A list or a container that EIP-7688 makes progressive in gloas: SSZ_LIST or SSZ_CONTAINER while
+ * TYPES_FORK (include/types.inc) is before FORK_GLOAS, SSZ_PROGRESSIVE_LIST or
+ * SSZ_PROGRESSIVE_CONTAINER from it on.
+ */
+.macro SSZ_LIST_EIP7688 T, E, limit
+.if TYPES_FORK >= FORK_GLOAS
+    SSZ_PROGRESSIVE_LIST \T, \E
+.else
+    SSZ_LIST \T, \E, \limit
+.endif
+.endm
+.macro SSZ_CONTAINER_EIP7688 T, var
+.if TYPES_FORK >= FORK_GLOAS
+    SSZ_PROGRESSIVE_CONTAINER \T, \var
+.else
+    SSZ_CONTAINER \T, \var
+.endif
 .endm
 
 /* The type macros, with prefix p before each type name. SSZ_NAMES_SET marks a first definition. */
@@ -241,7 +326,10 @@
 .purgem SSZ_BIT_LIST
 .purgem SSZ_VECTOR
 .purgem SSZ_LIST
+.purgem SSZ_PROGRESSIVE_LIST
+.purgem SSZ_PROGRESSIVE_BIT_LIST
 .purgem SSZ_CONTAINER
+.purgem SSZ_PROGRESSIVE_CONTAINER
 .purgem SSZ_FIELD
 .purgem SSZ_END
 .endif
@@ -270,8 +358,17 @@
 .macro SSZ_LIST T, E, limit
     SSZ_DEF_LIST \p\()\T, \p\()\E, \limit
 .endm
+.macro SSZ_PROGRESSIVE_LIST T, E
+    SSZ_DEF_PROGRESSIVE_LIST \p\()\T, \p\()\E
+.endm
+.macro SSZ_PROGRESSIVE_BIT_LIST T
+    SSZ_DEF_PROGRESSIVE_BIT_LIST \p\()\T
+.endm
 .macro SSZ_CONTAINER T, var
     SSZ_DEF_CONTAINER \p\()\T, \var
+.endm
+.macro SSZ_PROGRESSIVE_CONTAINER T, var
+    SSZ_DEF_CONTAINER \p\()\T, \var, 1
 .endm
 .macro SSZ_FIELD T, name, F
     SSZ_DEF_FIELD \p\()\T, \name, \p\()\F
@@ -307,7 +404,7 @@ lantern_type_\T:
 
 /* One TypeField: field name of container T, of the type at node index node. */
 .macro SSZ_DFIELD node, T, name
-    .quad \node, \T\()_\name, \T\()_\name\()__ssz, \T\()_\name\()__var
+    .quad \node, \T\()_\name, \T\()_\name\()__ssz, \T\()_\name\()__flags
 .endm
 
 .macro SSZ_DESC_END T, nodes, fields

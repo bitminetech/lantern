@@ -33,7 +33,7 @@ tests/generator/run.sh ~/.cache/lantern/vectors
 
 | Archive | What it gives |
 |---|---|
-| `mainnet.tar.gz`, `minimal.tar.gz` of consensus-specs v1.7.0-beta.5 | The cases of phase0 to fulu of every runner in scope |
+| `mainnet.tar.gz`, `minimal.tar.gz` of consensus-specs v1.7.0-beta.5 | The cases of phase0 to gloas of every runner in scope |
 | `comptests.tar.gz` of the same release | The fork choice compliance cases of altair to fulu, minimal only |
 | The consensus-specs clone at 36888ee | The type descriptors, the configs, the KZG trusted setup, and the expected results of the p2p helper cases and the node cases |
 | The beacon-APIs clone at 88fc940 (v4.0.0) | The operations and parameters of the Beacon API, for the route cases |
@@ -66,7 +66,7 @@ tests/generator/run.sh ~/.cache/lantern/vectors
 | `manifest.txt` | Each file, its case count and its SHA-256 |
 
 - `<preset>`: `mainnet` or `minimal`.
-- `<fork>`: `phase0`, `altair`, `bellatrix`, `capella`, `deneb`, `electra` or `fulu`.
+- `<fork>`: `phase0`, `altair`, `bellatrix`, `capella`, `deneb`, `electra`, `fulu` or `gloas`.
 - Runners in scope: every runner of the spec tests except `light_client` and `fast_confirmation`.
 - The spec writes the `shuffling` cases for phase0 only. Each fork's `shuffling` file holds them, since every fork keeps those functions.
 

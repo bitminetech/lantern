@@ -32,13 +32,16 @@ SSZ_DFIELD N_Uint64, LightClientOptimisticUpdate, signature_slot
 
 SSZ_FIELDS LightClientHeader
 SSZ_DFIELD N_BeaconBlockHeader, LightClientHeader, beacon
-.if FORK >= FORK_CAPELLA
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_Bytes32, LightClientHeader, execution_block_hash
+SSZ_DFIELD N_ExecutionBranch, LightClientHeader, execution_branch
+.elseif FORK >= FORK_CAPELLA
 SSZ_DFIELD N_ExecutionPayloadHeader, LightClientHeader, execution
 SSZ_DFIELD N_ExecutionBranch, LightClientHeader, execution_branch
 .endif
 .endif
 
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 SSZ_FIELDS BlockContents
 SSZ_DFIELD N_BeaconBlock, BlockContents, block
 SSZ_DFIELD N_BundleProofs, BlockContents, kzg_proofs
@@ -72,20 +75,25 @@ SSZ_DFIELD N_VoluntaryExits, BeaconBlockBody, voluntary_exits
 .if FORK >= FORK_ALTAIR
 SSZ_DFIELD N_SyncAggregate, BeaconBlockBody, sync_aggregate
 .endif
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 SSZ_DFIELD N_ExecutionPayload, BeaconBlockBody, execution_payload
 .endif
 .if FORK >= FORK_CAPELLA
 SSZ_DFIELD N_BLSToExecutionChanges, BeaconBlockBody, bls_to_execution_changes
 .endif
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 SSZ_DFIELD N_BlobKZGCommitments, BeaconBlockBody, blob_kzg_commitments
 .endif
-.if FORK >= FORK_ELECTRA
+.if FORK >= FORK_ELECTRA && FORK <= FORK_FULU
 SSZ_DFIELD N_ExecutionRequests, BeaconBlockBody, execution_requests
 .endif
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_SignedExecutionPayloadBid, BeaconBlockBody, signed_execution_payload_bid
+SSZ_DFIELD N_PayloadAttestations, BeaconBlockBody, payload_attestations
+SSZ_DFIELD N_ExecutionRequests, BeaconBlockBody, parent_execution_requests
+.endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 SSZ_FIELDS SignedBuilderBid
 SSZ_DFIELD N_BuilderBid, SignedBuilderBid, message
 SSZ_DFIELD N_Bytes96, SignedBuilderBid, signature
@@ -170,8 +178,11 @@ SSZ_DFIELD N_SyncCommittee, BeaconState, current_sync_committee
 .if FORK >= FORK_ALTAIR
 SSZ_DFIELD N_SyncCommittee, BeaconState, next_sync_committee
 .endif
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 SSZ_DFIELD N_ExecutionPayloadHeader, BeaconState, latest_execution_payload_header
+.endif
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_Bytes32, BeaconState, latest_block_hash
 .endif
 .if FORK >= FORK_CAPELLA
 SSZ_DFIELD N_Uint64, BeaconState, next_withdrawal_index
@@ -211,6 +222,111 @@ SSZ_DFIELD N_PendingConsolidations, BeaconState, pending_consolidations
 .endif
 .if FORK >= FORK_FULU
 SSZ_DFIELD N_ProposerLookahead, BeaconState, proposer_lookahead
+.endif
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_Builders, BeaconState, builders
+SSZ_DFIELD N_Uint64, BeaconState, next_withdrawal_builder_index
+SSZ_DFIELD N_ExecutionPayloadAvailability, BeaconState, execution_payload_availability
+SSZ_DFIELD N_BuilderPendingPayments, BeaconState, builder_pending_payments
+SSZ_DFIELD N_BuilderPendingWithdrawals, BeaconState, builder_pending_withdrawals
+SSZ_DFIELD N_ExecutionPayloadBid, BeaconState, latest_execution_payload_bid
+SSZ_DFIELD N_Withdrawals, BeaconState, payload_expected_withdrawals
+SSZ_DFIELD N_PayloadTimelinessCommitteeWindow, BeaconState, ptc_window
+.endif
+
+.if FORK >= FORK_GLOAS
+SSZ_FIELDS SignedExecutionPayloadEnvelope
+SSZ_DFIELD N_ExecutionPayloadEnvelope, SignedExecutionPayloadEnvelope, message
+SSZ_DFIELD N_Bytes96, SignedExecutionPayloadEnvelope, signature
+
+SSZ_FIELDS ExecutionPayloadEnvelope
+SSZ_DFIELD N_ExecutionPayload, ExecutionPayloadEnvelope, payload
+SSZ_DFIELD N_ExecutionRequests, ExecutionPayloadEnvelope, execution_requests
+SSZ_DFIELD N_Uint64, ExecutionPayloadEnvelope, builder_index
+SSZ_DFIELD N_Bytes32, ExecutionPayloadEnvelope, beacon_block_root
+SSZ_DFIELD N_Bytes32, ExecutionPayloadEnvelope, parent_beacon_block_root
+.endif
+
+.if FORK >= FORK_BELLATRIX
+SSZ_FIELDS NewPayloadRequest
+SSZ_DFIELD N_ExecutionPayload, NewPayloadRequest, execution_payload
+.if FORK >= FORK_DENEB
+SSZ_DFIELD N_VersionedHashes, NewPayloadRequest, versioned_hashes
+SSZ_DFIELD N_Bytes32, NewPayloadRequest, parent_beacon_block_root
+.endif
+.if FORK >= FORK_ELECTRA
+SSZ_DFIELD N_ExecutionRequests, NewPayloadRequest, execution_requests
+.endif
+.endif
+
+.if FORK >= FORK_GLOAS
+SSZ_FIELDS SignedExecutionPayloadBid
+SSZ_DFIELD N_ExecutionPayloadBid, SignedExecutionPayloadBid, message
+SSZ_DFIELD N_Bytes96, SignedExecutionPayloadBid, signature
+
+SSZ_FIELDS ExecutionPayloadBid
+SSZ_DFIELD N_Bytes32, ExecutionPayloadBid, parent_block_hash
+SSZ_DFIELD N_Bytes32, ExecutionPayloadBid, parent_block_root
+SSZ_DFIELD N_Bytes32, ExecutionPayloadBid, block_hash
+SSZ_DFIELD N_Bytes32, ExecutionPayloadBid, prev_randao
+SSZ_DFIELD N_Bytes20, ExecutionPayloadBid, fee_recipient
+SSZ_DFIELD N_Uint64, ExecutionPayloadBid, gas_limit
+SSZ_DFIELD N_Uint64, ExecutionPayloadBid, builder_index
+SSZ_DFIELD N_Uint64, ExecutionPayloadBid, slot
+SSZ_DFIELD N_Uint64, ExecutionPayloadBid, value
+SSZ_DFIELD N_Uint64, ExecutionPayloadBid, execution_payment
+SSZ_DFIELD N_BlobKZGCommitments, ExecutionPayloadBid, blob_kzg_commitments
+SSZ_DFIELD N_Bytes32, ExecutionPayloadBid, execution_requests_root
+
+SSZ_FIELDS Builder
+SSZ_DFIELD N_Bytes48, Builder, pubkey
+SSZ_DFIELD N_Uint8, Builder, version
+SSZ_DFIELD N_Bytes20, Builder, execution_address
+SSZ_DFIELD N_Uint64, Builder, balance
+SSZ_DFIELD N_Uint64, Builder, deposit_epoch
+SSZ_DFIELD N_Uint64, Builder, withdrawable_epoch
+
+SSZ_FIELDS BuilderPendingPayment
+SSZ_DFIELD N_Uint64, BuilderPendingPayment, weight
+SSZ_DFIELD N_BuilderPendingWithdrawal, BuilderPendingPayment, withdrawal
+SSZ_DFIELD N_Uint64, BuilderPendingPayment, proposer_index
+
+SSZ_FIELDS BuilderPendingWithdrawal
+SSZ_DFIELD N_Bytes20, BuilderPendingWithdrawal, fee_recipient
+SSZ_DFIELD N_Uint64, BuilderPendingWithdrawal, amount
+SSZ_DFIELD N_Uint64, BuilderPendingWithdrawal, builder_index
+
+SSZ_FIELDS PayloadAttestation
+SSZ_DFIELD N_PayloadTimelinessCommitteeBits, PayloadAttestation, aggregation_bits
+SSZ_DFIELD N_PayloadAttestationData, PayloadAttestation, data
+SSZ_DFIELD N_Bytes96, PayloadAttestation, signature
+
+SSZ_FIELDS PayloadAttestationMessage
+SSZ_DFIELD N_Uint64, PayloadAttestationMessage, validator_index
+SSZ_DFIELD N_PayloadAttestationData, PayloadAttestationMessage, data
+SSZ_DFIELD N_Bytes96, PayloadAttestationMessage, signature
+
+SSZ_FIELDS IndexedPayloadAttestation
+SSZ_DFIELD N_PayloadTimelinessCommitteeIndices, IndexedPayloadAttestation, attesting_indices
+SSZ_DFIELD N_PayloadAttestationData, IndexedPayloadAttestation, data
+SSZ_DFIELD N_Bytes96, IndexedPayloadAttestation, signature
+
+SSZ_FIELDS PayloadAttestationData
+SSZ_DFIELD N_Bytes32, PayloadAttestationData, beacon_block_root
+SSZ_DFIELD N_Uint64, PayloadAttestationData, slot
+SSZ_DFIELD N_Boolean, PayloadAttestationData, payload_present
+SSZ_DFIELD N_Boolean, PayloadAttestationData, blob_data_available
+
+SSZ_FIELDS SignedProposerPreferences
+SSZ_DFIELD N_ProposerPreferences, SignedProposerPreferences, message
+SSZ_DFIELD N_Bytes96, SignedProposerPreferences, signature
+
+SSZ_FIELDS ProposerPreferences
+SSZ_DFIELD N_Bytes32, ProposerPreferences, dependent_root
+SSZ_DFIELD N_Uint64, ProposerPreferences, proposal_slot
+SSZ_DFIELD N_Uint64, ProposerPreferences, validator_index
+SSZ_DFIELD N_Bytes20, ProposerPreferences, fee_recipient
+SSZ_DFIELD N_Uint64, ProposerPreferences, target_gas_limit
 .endif
 
 .if FORK == FORK_PHASE0
@@ -298,10 +414,16 @@ SSZ_DFIELD N_Uint64, BlobIdentifier, index
 SSZ_FIELDS DataColumnSidecar
 SSZ_DFIELD N_Uint64, DataColumnSidecar, index
 SSZ_DFIELD N_DataColumn, DataColumnSidecar, column
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_BlobKZGCommitments, DataColumnSidecar, kzg_proofs
+SSZ_DFIELD N_Uint64, DataColumnSidecar, slot
+SSZ_DFIELD N_Bytes32, DataColumnSidecar, beacon_block_root
+.else
 SSZ_DFIELD N_BlobKZGCommitments, DataColumnSidecar, kzg_commitments
 SSZ_DFIELD N_BlobKZGCommitments, DataColumnSidecar, kzg_proofs
 SSZ_DFIELD N_SignedBeaconBlockHeader, DataColumnSidecar, signed_block_header
 SSZ_DFIELD N_KZGCommitmentsInclusionProof, DataColumnSidecar, kzg_commitments_inclusion_proof
+.endif
 .endif
 
 .if FORK >= FORK_FULU
@@ -309,10 +431,12 @@ SSZ_FIELDS PartialDataColumnSidecar
 SSZ_DFIELD N_CellsBitList, PartialDataColumnSidecar, cells_present_bitmap
 SSZ_DFIELD N_DataColumn, PartialDataColumnSidecar, partial_column
 SSZ_DFIELD N_BlobKZGCommitments, PartialDataColumnSidecar, kzg_proofs
+.if FORK == FORK_FULU
 SSZ_DFIELD N_OptionalPartialDataColumnHeader, PartialDataColumnSidecar, header
 .endif
+.endif
 
-.if FORK >= FORK_FULU
+.if FORK == FORK_FULU
 SSZ_FIELDS PartialDataColumnHeader
 SSZ_DFIELD N_BlobKZGCommitments, PartialDataColumnHeader, kzg_commitments
 SSZ_DFIELD N_SignedBeaconBlockHeader, PartialDataColumnHeader, signed_block_header
@@ -399,9 +523,13 @@ SSZ_DFIELD N_Uint64, ExecutionPayload, blob_gas_used
 .if FORK >= FORK_DENEB
 SSZ_DFIELD N_Uint64, ExecutionPayload, excess_blob_gas
 .endif
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_BlockAccessList, ExecutionPayload, block_access_list
+SSZ_DFIELD N_Uint64, ExecutionPayload, slot_number
+.endif
 .endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 SSZ_FIELDS ExecutionPayloadHeader
 SSZ_DFIELD N_Bytes32, ExecutionPayloadHeader, parent_hash
 SSZ_DFIELD N_Bytes20, ExecutionPayloadHeader, fee_recipient
@@ -461,6 +589,10 @@ SSZ_FIELDS ExecutionRequests
 SSZ_DFIELD N_DepositRequests, ExecutionRequests, deposits
 SSZ_DFIELD N_WithdrawalRequests, ExecutionRequests, withdrawals
 SSZ_DFIELD N_ConsolidationRequests, ExecutionRequests, consolidations
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_BuilderDepositRequests, ExecutionRequests, builder_deposits
+SSZ_DFIELD N_BuilderExitRequests, ExecutionRequests, builder_exits
+.endif
 .endif
 
 .if FORK >= FORK_ELECTRA
@@ -484,6 +616,18 @@ SSZ_FIELDS ConsolidationRequest
 SSZ_DFIELD N_Bytes20, ConsolidationRequest, source_address
 SSZ_DFIELD N_Bytes48, ConsolidationRequest, source_pubkey
 SSZ_DFIELD N_Bytes48, ConsolidationRequest, target_pubkey
+.endif
+
+.if FORK >= FORK_GLOAS
+SSZ_FIELDS BuilderDepositRequest
+SSZ_DFIELD N_Bytes48, BuilderDepositRequest, pubkey
+SSZ_DFIELD N_Bytes32, BuilderDepositRequest, withdrawal_credentials
+SSZ_DFIELD N_Uint64, BuilderDepositRequest, amount
+SSZ_DFIELD N_Bytes96, BuilderDepositRequest, signature
+
+SSZ_FIELDS BuilderExitRequest
+SSZ_DFIELD N_Bytes20, BuilderExitRequest, source_address
+SSZ_DFIELD N_Bytes48, BuilderExitRequest, pubkey
 .endif
 
 SSZ_FIELDS Eth1Data
@@ -596,6 +740,9 @@ SSZ_DFIELD N_CellsBitList, PartialDataColumnPartsMetadata, requests
 .if FORK >= FORK_FULU
 SSZ_FIELDS PartialDataColumnGroupID
 SSZ_DFIELD N_Bytes32, PartialDataColumnGroupID, beacon_block_root
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_Uint64, PartialDataColumnGroupID, slot
+.endif
 .endif
 
 .if FORK >= FORK_FULU
@@ -651,6 +798,12 @@ SSZ_DFIELD N_Uint64, BeaconBlocksByRangeRequest, step
 SSZ_FIELDS BeaconBlocksByHeadRequest
 SSZ_DFIELD N_Bytes32, BeaconBlocksByHeadRequest, beacon_root
 SSZ_DFIELD N_Uint64, BeaconBlocksByHeadRequest, count
+.endif
+
+.if FORK >= FORK_GLOAS
+SSZ_FIELDS ExecutionPayloadEnvelopesByRangeRequest
+SSZ_DFIELD N_Uint64, ExecutionPayloadEnvelopesByRangeRequest, start_slot
+SSZ_DFIELD N_Uint64, ExecutionPayloadEnvelopesByRangeRequest, count
 .endif
 
 SSZ_FIELDS ENRForkID

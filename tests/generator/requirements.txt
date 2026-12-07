@@ -17,3 +17,7 @@ setuptools==84.2.1
 ckzg==2.1.8
 # Reads the snappy-compressed SSZ files of the consensus tests (the version its test extra pins).
 python-snappy==0.7.3
+# The gloas spec module imports eth_hash, trie and rlp for compute_execution_block_hash (the
+# versions its test extra pins; trie brings rlp).
+eth-hash[pycryptodome]==0.8.0
+trie==4.0.0

@@ -328,6 +328,7 @@ SPEC_FUNCTION get_execution_requests
 SPEC_END get_execution_requests
 .endif
 
+.if FORK <= FORK_FULU
 /* (block, out): the bound of engine-api.md. rax the bound; rcx, rdx, r8-r11 work. */
 SPEC_LEAF engine_new_payload_size
     PART    %r8, %r9, %rdi, BeaconBlock_body
@@ -553,6 +554,7 @@ SPEC_FUNCTION engine_new_payload
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 48
 SPEC_END engine_new_payload
+.endif
 
 /* (state, attributes, id, out): rbx state, rbp id, r12 out, r13 attributes, r14 a withdrawal, r15 those left. */
 SPEC_FUNCTION engine_forkchoice_updated

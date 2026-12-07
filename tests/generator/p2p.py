@@ -17,7 +17,7 @@ import struct
 
 import snappy
 
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 U64 = (1 << 64) - 1
 FAR_FUTURE_EPOCH = U64
 ROOT = bytes(range(32))

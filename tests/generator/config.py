@@ -28,7 +28,7 @@ HAND = [
      {"FULU_FORK_EPOCH": 0, "FULU_FORK_VERSION": bytes.fromhex("70000038"), "MAX_PAYLOAD_SIZE": 0xA00000}),
     ("unknown_keys",
      b"DEPOSIT_CONTRACT_ADDRESS: 0x4242424242424242424242424242424242424242\nGAS_LIMIT_SCHEDULE: []\n"
-     b"SOME_MAP:\n  A: 1\n  B:\n    - x\n    - {y: 2}\nCONFIG_NAME: testnet\nGLOAS_FORK_EPOCH: 18446744073709551616\n"
+     b"SOME_MAP:\n  A: 1\n  B:\n    - x\n    - {y: 2}\nCONFIG_NAME: testnet\nHEZE_FORK_EPOCH: 18446744073709551616\n"
      b"EJECTION_BALANCE: 16000000000\n",
      {"EJECTION_BALANCE": 16000000000, "DEPOSIT_CONTRACT_ADDRESS": bytes.fromhex("42" * 20), "CONFIG_NAME": "testnet"}),
     ("deposit_and_names",

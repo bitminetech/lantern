@@ -14,8 +14,12 @@
 .set UP_HEADER_EMPTY, 4             /* ExecutionPayloadHeader() */
 .set UP_HEADER, 5                   /* the header of the state before, with the new fields zero */
 .set UP_DEPOSITS, 6                 /* electra: room for s8 entries, appended after the parts */
+.set UP_BID, 7                      /* gloas: the ExecutionPayloadBid of upgrade_to_gloas */
 
-/* The parts of the new state, in field order: name, stride (0: one nested value), StateRoom offset or -1, how. */
+/*
+ * The parts of the new state, in field order: name, stride (0: one nested value), StateRoom offset
+ * or -1 (for one nested value: its least room in bytes), how, the least entries of a list part.
+ */
 .macro UP_PARTS m
     \m historical_roots, Bytes32__mem, 48, UP_COPY
     \m eth1_data_votes, Eth1Data__mem, 8, UP_COPY
@@ -31,11 +35,11 @@
     \m inactivity_scores, 8, 0, UP_COPY
 .endif
 .if FORK == FORK_BELLATRIX
-    \m latest_execution_payload_header, 0, -1, UP_HEADER_EMPTY
+    \m latest_execution_payload_header, 0, HEADER_ROOM, UP_HEADER_EMPTY
 .elseif FORK == FORK_CAPELLA || FORK == FORK_DENEB
-    \m latest_execution_payload_header, 0, -1, UP_HEADER
-.elseif FORK > FORK_DENEB
-    \m latest_execution_payload_header, 0, -1, UP_COPY
+    \m latest_execution_payload_header, 0, HEADER_ROOM, UP_HEADER
+.elseif FORK > FORK_DENEB && FORK <= FORK_FULU
+    \m latest_execution_payload_header, 0, HEADER_ROOM, UP_COPY
 .endif
 .if FORK == FORK_CAPELLA
     \m historical_summaries, HistoricalSummary__mem, 16, UP_EMPTY
@@ -51,18 +55,24 @@
     \m pending_partial_withdrawals, PendingPartialWithdrawal__mem, 32, UP_COPY
     \m pending_consolidations, PendingConsolidation__mem, 40, UP_COPY
 .endif
+.if FORK == FORK_GLOAS
+    \m builders, Builder__mem, 64, UP_EMPTY
+    \m builder_pending_withdrawals, BuilderPendingWithdrawal__mem, 72, UP_EMPTY
+    \m latest_execution_payload_bid, 0, BID_ROOM, UP_BID
+    \m payload_expected_withdrawals, Withdrawal__mem, -1, UP_EMPTY, MAX_WITHDRAWALS_PER_PAYLOAD
+.endif
 .endm
 
 /* Check that the parts above are the parts of STATE_PARTS (state.s), in its order. */
 .set UP_PART_LAST, 0
-.macro UP_PART_ORDER name, stride, room, how
+.macro UP_PART_ORDER name, stride, room, how, least=0
     .if (BeaconState_\name) <= UP_PART_LAST
     .error "UP_PARTS: out of field order"
     .endif
     .set UP_PART_LAST, BeaconState_\name
     .set UP_PART_COUNT, UP_PART_COUNT + 1
 .endm
-.macro STATE_PART_COUNT ref, stride, room
+.macro STATE_PART_COUNT ref, stride, room, least=0
     .set STATE_PART_TOTAL, STATE_PART_TOTAL + 1
 .endm
 .set UP_PART_COUNT, 0
@@ -129,12 +139,15 @@ STATE_PARTS STATE_PART_COUNT
 .elseif (\how) == UP_EMPTY
     li      t0, 0
 .else
-    li      t0, 1                           # one header value
+    li      t0, 1                           # one nested value
 .endif
 .endm
 
-/* t1 = the bytes of a part of t0 entries of stride with the room at room of StateRoom s2, rounded up to 8. Uses t2. */
-.macro UP_CAPACITY stride, room
+/*
+ * t1 = the bytes of a part of t0 entries of stride with the room at room of StateRoom s2, at least
+ * its least entries, rounded up to 8; a nested value: its least room. Uses t2.
+ */
+.macro UP_CAPACITY stride, room, least=0
 .if \stride
     .if (\room) >= 0
     ld      t1, \room(s2)
@@ -142,25 +155,31 @@ STATE_PARTS STATE_PART_COUNT
     .else
     mv      t1, t0
     .endif
+    .if \least
+    li      t2, \least
+    bgeu    t1, t2, 96f
+    mv      t1, t2
+96:
+    .endif
     li      t2, \stride
     mul     t1, t1, t2
     addi    t1, t1, 7
     andi    t1, t1, -8
 .else
-    li      t1, HEADER_ROOM
+    li      t1, \room
 .endif
 .endm
 
-.macro UP_SIZE_PART name, stride, room, how
+.macro UP_SIZE_PART name, stride, room, how, least=0
     UP_COUNT \name, \how
-    UP_CAPACITY \stride, \room
+    UP_CAPACITY \stride, \room, \least
     add     s6, s6, t1
 .endm
 
 /* Write the part name of the new state s5 at cursor s6, from the state before s1, and move the cursor. */
-.macro UP_WRITE_PART name, stride, room, how
+.macro UP_WRITE_PART name, stride, room, how, least=0
     UP_COUNT \name, \how
-    UP_CAPACITY \stride, \room
+    UP_CAPACITY \stride, \room, \least
     STQ     s6, s5, BeaconState_\name
 .if (\how) == UP_DEPOSITS
     STQ     zero, s5, BeaconState_\name + 8

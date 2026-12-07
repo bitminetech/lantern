@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fork: [phase0, altair, bellatrix, capella, deneb, electra, fulu]
+        fork: [phase0, altair, bellatrix, capella, deneb, electra, fulu, gloas]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -45,10 +45,11 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
           lookup-only: true
+      # gloas: only the spec test runners of the Glamsterdam steps done so far (the gloas runner's handlers).
       - name: Generate the vectors
         if: steps.restore.outputs.cache-hit != 'true'
         run: |
-          tests/generator/run.sh "$RUNNER_TEMP/generator" ${{ matrix.fork }}
+          tests/generator/run.sh "$RUNNER_TEMP/generator" ${{ matrix.fork }} ${{ matrix.fork == 'gloas' && 'ssz_static' || '' }}
           mkdir -p vectors
           mv "$RUNNER_TEMP"/generator/*.bin vectors/
           if [ -d "$RUNNER_TEMP/generator/network" ]; then cp -R "$RUNNER_TEMP/generator/network" vectors/; fi
@@ -144,7 +145,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fork: [phase0, altair, bellatrix, capella, deneb, electra, fulu]
+        fork: [phase0, altair, bellatrix, capella, deneb, electra, fulu, gloas]
         isa: [x86_64, arm64, riscv64]
         include:
           - { isa: x86_64,  runs-on: ubuntu-24.04,     qemu: "" }
@@ -440,7 +441,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fork: [phase0, altair, bellatrix, capella, deneb, electra, fulu]
+        fork: [phase0, altair, bellatrix, capella, deneb, electra, fulu, gloas]
         isa: [x86_64, arm64]
         include:
           - { isa: x86_64, runs-on: windows-2025 }
@@ -500,6 +501,8 @@ jobs:
           - { fork: altair,    isa: x86_64, runs-on: macos-15-intel }  # 15.1
           - { fork: bellatrix, isa: x86_64, runs-on: macos-15-intel }  # 12.2
           - { fork: phase0,    isa: x86_64, runs-on: macos-15-intel }  # 12.0
+          - { fork: gloas,     isa: arm64,  runs-on: macos-15 }
+          - { fork: gloas,     isa: x86_64, runs-on: macos-15-intel }
     name: macos (${{ matrix.fork }}, ${{ matrix.isa }})
     runs-on: ${{ matrix.runs-on }}
     steps:

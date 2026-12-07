@@ -281,7 +281,7 @@ SPEC_FUNCTION process_operations
 .if FORK >= FORK_CAPELLA
     FOR_FIXED %rbp, BeaconBlockBody_bls_to_execution_changes, SignedBLSToExecutionChange__mem, lantern_process_bls_to_execution_change
 .endif
-.if FORK >= FORK_ELECTRA
+.if FORK >= FORK_ELECTRA && FORK <= FORK_FULU
     PART    %rax, %rcx, %rbp, BeaconBlockBody_execution_requests
     mov     %rax, S9(%rsp)
     mov     S9(%rsp), %rdx
@@ -308,13 +308,19 @@ SPEC_END process_operations
 .endm
 
 .if FORK >= FORK_ELECTRA
+/* The execution requests of a block body: from gloas, those of the parent's payload. */
+.if FORK >= FORK_GLOAS
+.set BODY_REQUESTS, BeaconBlockBody_parent_execution_requests
+.else
+.set BODY_REQUESTS, BeaconBlockBody_execution_requests
+.endif
 /*
  * rax = LANTERN_OK when state rdi has room for the appends of the execution requests of
  * block body rsi and r10 more pending deposits, else LANTERN_BUFFER_TOO_SMALL. A leaf.
  */
 LOCAL_FUNCTION lantern_requests_room
     UNWIND_END_PROLOGUE
-    PART    %r8, %r9, %rsi, BeaconBlockBody_execution_requests
+    PART    %r8, %r9, %rsi, BODY_REQUESTS
     mov     (ExecutionRequests_deposits + 8)(%r8), %rsi
     mov     (ExecutionRequests_withdrawals + 8)(%r8), %r9
     mov     (ExecutionRequests_consolidations + 8)(%r8), %r8
@@ -440,7 +446,7 @@ LOCAL_FUNCTION lantern_block_scratch
     cmp     %rax, %rdx
     cmova   %rdx, %rax
 .endif
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     PART    %r8, %r9, %rsi, BeaconBlockBody_execution_payload     # the payload: its header and transactions
     TX_BYTES %rdx, %r8
     add     $(LANTERN_SCRATCH_FIXED + HEADER_ROOM + 24 + PAYLOAD_WLIST_BYTES), %rdx
@@ -494,7 +500,7 @@ SPEC_FUNCTION process_block
     mov     %r14, %r8
     call    lantern_process_block_header
     BLOCK_STEP
-.if FORK >= FORK_CAPELLA
+.if FORK >= FORK_CAPELLA && FORK <= FORK_FULU
     SCRATCH_RESET
     mov     %rbx, %rdi
     PART    %rsi, %rax, %r15, BeaconBlockBody_execution_payload

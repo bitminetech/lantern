@@ -102,7 +102,7 @@ def cases(fork, preset):
         yield "http_parse_response", f"bad_{k}", {"input": {"bytes": data, "eof": 1}, "output": "invalid"}
 
 
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 
 
 def q(n):

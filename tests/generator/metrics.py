@@ -713,7 +713,7 @@ def observe_cases():
 
 # ---------------------------------------------------------------- lantern_<fork>_metrics_state
 
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 
 
 def signed_root(root):

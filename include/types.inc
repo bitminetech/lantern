@@ -31,7 +31,10 @@ SSZ_BYTE_VECTOR Bytes96, 96
 
 SSZ_BIT_VECTOR JustificationBits, JUSTIFICATION_BITS_LENGTH
 SSZ_BIT_VECTOR Attnets, ATTESTATION_SUBNET_COUNT
-.if TYPES_FORK >= FORK_ELECTRA
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_PROGRESSIVE_BIT_LIST AggregationBits
+SSZ_BIT_VECTOR CommitteeBits, MAX_COMMITTEES_PER_SLOT
+.elseif TYPES_FORK >= FORK_ELECTRA
 SSZ_BIT_LIST AggregationBits, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
 SSZ_BIT_VECTOR CommitteeBits, MAX_COMMITTEES_PER_SLOT
 .else
@@ -45,14 +48,27 @@ SSZ_BIT_VECTOR Syncnets, SYNC_COMMITTEE_SUBNET_COUNT
 .if TYPES_FORK >= FORK_BELLATRIX
 SSZ_BYTE_VECTOR LogsBloom, BYTES_PER_LOGS_BLOOM
 SSZ_BYTE_LIST ExtraData, MAX_EXTRA_DATA_BYTES
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_PROGRESSIVE_LIST Transaction, Uint8
+.else
 SSZ_BYTE_LIST Transaction, MAX_BYTES_PER_TRANSACTION
+.endif
 .endif
 .if TYPES_FORK >= FORK_DENEB
 SSZ_BYTE_VECTOR Blob, BYTES_PER_FIELD_ELEMENT * FIELD_ELEMENTS_PER_BLOB
 .endif
 .if TYPES_FORK >= FORK_FULU
 SSZ_BYTE_VECTOR Cell, BYTES_PER_FIELD_ELEMENT * FIELD_ELEMENTS_PER_CELL
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_PROGRESSIVE_BIT_LIST CellsBitList
+.else
 SSZ_BIT_LIST CellsBitList, MAX_BLOB_COMMITMENTS_PER_BLOCK
+.endif
+.endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_BIT_VECTOR ExecutionPayloadAvailability, SLOTS_PER_HISTORICAL_ROOT
+SSZ_BIT_VECTOR PayloadTimelinessCommitteeBits, PTC_SIZE
+SSZ_PROGRESSIVE_LIST BlockAccessList, Uint8
 .endif
 
 /* ------------------------------------------------------------ Vectors and lists of basic and byte types */
@@ -61,31 +77,39 @@ SSZ_VECTOR BlockRoots, Bytes32, SLOTS_PER_HISTORICAL_ROOT          /* also State
 SSZ_LIST HistoricalRoots, Bytes32, HISTORICAL_ROOTS_LIMIT
 SSZ_VECTOR RandaoMixes, Bytes32, EPOCHS_PER_HISTORICAL_VECTOR
 SSZ_VECTOR Slashings, Uint64, EPOCHS_PER_SLASHINGS_VECTOR
-SSZ_LIST Balances, Uint64, VALIDATOR_REGISTRY_LIMIT              /* also InactivityScores */
+SSZ_LIST_EIP7688 Balances, Uint64, VALIDATOR_REGISTRY_LIMIT      /* also InactivityScores */
 SSZ_VECTOR DepositProof, Bytes32, DEPOSIT_CONTRACT_TREE_DEPTH + 1
 .if TYPES_FORK >= FORK_ELECTRA
-SSZ_LIST AttestingIndices, Uint64, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+SSZ_LIST_EIP7688 AttestingIndices, Uint64, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
 .else
 SSZ_LIST AttestingIndices, Uint64, MAX_VALIDATORS_PER_COMMITTEE
 .endif
 .if TYPES_FORK >= FORK_ALTAIR
-SSZ_LIST EpochParticipation, Uint8, VALIDATOR_REGISTRY_LIMIT
+SSZ_LIST_EIP7688 EpochParticipation, Uint8, VALIDATOR_REGISTRY_LIMIT
 SSZ_VECTOR SyncCommitteePubkeys, Bytes48, SYNC_COMMITTEE_SIZE
 .endif
 .if TYPES_FORK >= FORK_BELLATRIX
-SSZ_LIST Transactions, Transaction, MAX_TRANSACTIONS_PER_PAYLOAD
+SSZ_LIST_EIP7688 Transactions, Transaction, MAX_TRANSACTIONS_PER_PAYLOAD
 .endif
 .if TYPES_FORK >= FORK_DENEB
-SSZ_LIST BlobKZGCommitments, Bytes48, MAX_BLOB_COMMITMENTS_PER_BLOCK  /* also KZGProofs */
+SSZ_LIST_EIP7688 BlobKZGCommitments, Bytes48, MAX_BLOB_COMMITMENTS_PER_BLOCK  /* also KZGProofs */
+SSZ_LIST VersionedHashes, Bytes32, MAX_BLOB_COMMITMENTS_PER_BLOCK
 .endif
 .if TYPES_FORK == FORK_DENEB || TYPES_FORK == FORK_ELECTRA
 SSZ_VECTOR KZGCommitmentInclusionProof, Bytes32, KZG_COMMITMENT_INCLUSION_PROOF_DEPTH
 .endif
 .if TYPES_FORK >= FORK_FULU
 SSZ_VECTOR ProposerLookahead, Uint64, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
-SSZ_LIST DataColumn, Cell, MAX_BLOB_COMMITMENTS_PER_BLOCK
-SSZ_VECTOR KZGCommitmentsInclusionProof, Bytes32, KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH
+SSZ_LIST_EIP7688 DataColumn, Cell, MAX_BLOB_COMMITMENTS_PER_BLOCK
 SSZ_LIST DataColumnIndices, Uint64, NUMBER_OF_COLUMNS
+.endif
+.if TYPES_FORK == FORK_FULU
+SSZ_VECTOR KZGCommitmentsInclusionProof, Bytes32, KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH
+.endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_VECTOR PayloadTimelinessCommittee, Uint64, PTC_SIZE
+SSZ_LIST PayloadTimelinessCommitteeIndices, Uint64, PTC_SIZE
+SSZ_VECTOR PayloadTimelinessCommitteeWindow, PayloadTimelinessCommittee, (MIN_SEED_LOOKAHEAD + 2) * SLOTS_PER_EPOCH
 .endif
 
 /* ------------------------------------------------------------ Containers of fixed size */
@@ -331,33 +355,111 @@ SSZ_END MatrixEntry
 
 SSZ_CONTAINER PartialDataColumnGroupID, 0
 SSZ_FIELD PartialDataColumnGroupID, beacon_block_root, Bytes32
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD PartialDataColumnGroupID, slot, Uint64
+.endif
 SSZ_END PartialDataColumnGroupID
+.endif
+
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_CONTAINER Builder, 0
+SSZ_FIELD Builder, pubkey, Bytes48
+SSZ_FIELD Builder, version, Uint8
+SSZ_FIELD Builder, execution_address, Bytes20
+SSZ_FIELD Builder, balance, Uint64
+SSZ_FIELD Builder, deposit_epoch, Uint64
+SSZ_FIELD Builder, withdrawable_epoch, Uint64
+SSZ_END Builder
+
+SSZ_CONTAINER BuilderPendingWithdrawal, 0
+SSZ_FIELD BuilderPendingWithdrawal, fee_recipient, Bytes20
+SSZ_FIELD BuilderPendingWithdrawal, amount, Uint64
+SSZ_FIELD BuilderPendingWithdrawal, builder_index, Uint64
+SSZ_END BuilderPendingWithdrawal
+
+SSZ_CONTAINER BuilderPendingPayment, 0
+SSZ_FIELD BuilderPendingPayment, weight, Uint64
+SSZ_FIELD BuilderPendingPayment, withdrawal, BuilderPendingWithdrawal
+SSZ_FIELD BuilderPendingPayment, proposer_index, Uint64
+SSZ_END BuilderPendingPayment
+
+SSZ_CONTAINER BuilderDepositRequest, 0
+SSZ_FIELD BuilderDepositRequest, pubkey, Bytes48
+SSZ_FIELD BuilderDepositRequest, withdrawal_credentials, Bytes32
+SSZ_FIELD BuilderDepositRequest, amount, Uint64
+SSZ_FIELD BuilderDepositRequest, signature, Bytes96
+SSZ_END BuilderDepositRequest
+
+SSZ_CONTAINER BuilderExitRequest, 0
+SSZ_FIELD BuilderExitRequest, source_address, Bytes20
+SSZ_FIELD BuilderExitRequest, pubkey, Bytes48
+SSZ_END BuilderExitRequest
+
+SSZ_CONTAINER PayloadAttestationData, 0
+SSZ_FIELD PayloadAttestationData, beacon_block_root, Bytes32
+SSZ_FIELD PayloadAttestationData, slot, Uint64
+SSZ_FIELD PayloadAttestationData, payload_present, Boolean
+SSZ_FIELD PayloadAttestationData, blob_data_available, Boolean
+SSZ_END PayloadAttestationData
+
+SSZ_PROGRESSIVE_CONTAINER PayloadAttestation, 0
+SSZ_FIELD PayloadAttestation, aggregation_bits, PayloadTimelinessCommitteeBits
+SSZ_FIELD PayloadAttestation, data, PayloadAttestationData
+SSZ_FIELD PayloadAttestation, signature, Bytes96
+SSZ_END PayloadAttestation
+
+SSZ_CONTAINER PayloadAttestationMessage, 0
+SSZ_FIELD PayloadAttestationMessage, validator_index, Uint64
+SSZ_FIELD PayloadAttestationMessage, data, PayloadAttestationData
+SSZ_FIELD PayloadAttestationMessage, signature, Bytes96
+SSZ_END PayloadAttestationMessage
+
+SSZ_CONTAINER ProposerPreferences, 0
+SSZ_FIELD ProposerPreferences, dependent_root, Bytes32
+SSZ_FIELD ProposerPreferences, proposal_slot, Uint64
+SSZ_FIELD ProposerPreferences, validator_index, Uint64
+SSZ_FIELD ProposerPreferences, fee_recipient, Bytes20
+SSZ_FIELD ProposerPreferences, target_gas_limit, Uint64
+SSZ_END ProposerPreferences
+
+SSZ_CONTAINER SignedProposerPreferences, 0
+SSZ_FIELD SignedProposerPreferences, message, ProposerPreferences
+SSZ_FIELD SignedProposerPreferences, signature, Bytes96
+SSZ_END SignedProposerPreferences
 .endif
 
 /* ------------------------------------------------------------ Lists of containers */
 
 SSZ_LIST Eth1DataVotes, Eth1Data, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH
-SSZ_LIST Validators, Validator, VALIDATOR_REGISTRY_LIMIT
-SSZ_LIST ProposerSlashings, ProposerSlashing, MAX_PROPOSER_SLASHINGS
-SSZ_LIST Deposits, Deposit, MAX_DEPOSITS
-SSZ_LIST VoluntaryExits, SignedVoluntaryExit, MAX_VOLUNTARY_EXITS
+SSZ_LIST_EIP7688 Validators, Validator, VALIDATOR_REGISTRY_LIMIT
+SSZ_LIST_EIP7688 ProposerSlashings, ProposerSlashing, MAX_PROPOSER_SLASHINGS
+SSZ_LIST_EIP7688 Deposits, Deposit, MAX_DEPOSITS
+SSZ_LIST_EIP7688 VoluntaryExits, SignedVoluntaryExit, MAX_VOLUNTARY_EXITS
 .if TYPES_FORK >= FORK_CAPELLA
 SSZ_LIST HistoricalSummaries, HistoricalSummary, HISTORICAL_ROOTS_LIMIT
-SSZ_LIST BLSToExecutionChanges, SignedBLSToExecutionChange, MAX_BLS_TO_EXECUTION_CHANGES
-SSZ_LIST Withdrawals, Withdrawal, MAX_WITHDRAWALS_PER_PAYLOAD
+SSZ_LIST_EIP7688 BLSToExecutionChanges, SignedBLSToExecutionChange, MAX_BLS_TO_EXECUTION_CHANGES
+SSZ_LIST_EIP7688 Withdrawals, Withdrawal, MAX_WITHDRAWALS_PER_PAYLOAD
 .endif
 .if TYPES_FORK >= FORK_ELECTRA
-SSZ_LIST PendingDeposits, PendingDeposit, PENDING_DEPOSITS_LIMIT
-SSZ_LIST PendingPartialWithdrawals, PendingPartialWithdrawal, PENDING_PARTIAL_WITHDRAWALS_LIMIT
-SSZ_LIST PendingConsolidations, PendingConsolidation, PENDING_CONSOLIDATIONS_LIMIT
-SSZ_LIST DepositRequests, DepositRequest, MAX_DEPOSIT_REQUESTS_PER_PAYLOAD
-SSZ_LIST WithdrawalRequests, WithdrawalRequest, MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
-SSZ_LIST ConsolidationRequests, ConsolidationRequest, MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
+SSZ_LIST_EIP7688 PendingDeposits, PendingDeposit, PENDING_DEPOSITS_LIMIT
+SSZ_LIST_EIP7688 PendingPartialWithdrawals, PendingPartialWithdrawal, PENDING_PARTIAL_WITHDRAWALS_LIMIT
+SSZ_LIST_EIP7688 PendingConsolidations, PendingConsolidation, PENDING_CONSOLIDATIONS_LIMIT
+SSZ_LIST_EIP7688 DepositRequests, DepositRequest, MAX_DEPOSIT_REQUESTS_PER_PAYLOAD
+SSZ_LIST_EIP7688 WithdrawalRequests, WithdrawalRequest, MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD
+SSZ_LIST_EIP7688 ConsolidationRequests, ConsolidationRequest, MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD
+.endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_PROGRESSIVE_LIST Builders, Builder
+SSZ_PROGRESSIVE_LIST BuilderPendingWithdrawals, BuilderPendingWithdrawal
+SSZ_VECTOR BuilderPendingPayments, BuilderPendingPayment, 2 * SLOTS_PER_EPOCH
+SSZ_PROGRESSIVE_LIST BuilderDepositRequests, BuilderDepositRequest
+SSZ_PROGRESSIVE_LIST BuilderExitRequests, BuilderExitRequest
+SSZ_PROGRESSIVE_LIST PayloadAttestations, PayloadAttestation
 .endif
 
 /* ------------------------------------------------------------ Containers of variable size */
 
-SSZ_CONTAINER IndexedAttestation, 1
+SSZ_CONTAINER_EIP7688 IndexedAttestation, 1
 SSZ_FIELD IndexedAttestation, attesting_indices, AttestingIndices
 SSZ_FIELD IndexedAttestation, data, AttestationData
 SSZ_FIELD IndexedAttestation, signature, Bytes96
@@ -368,7 +470,7 @@ SSZ_FIELD AttesterSlashing, attestation_1, IndexedAttestation
 SSZ_FIELD AttesterSlashing, attestation_2, IndexedAttestation
 SSZ_END AttesterSlashing
 
-SSZ_CONTAINER Attestation, 1
+SSZ_CONTAINER_EIP7688 Attestation, 1
 SSZ_FIELD Attestation, aggregation_bits, AggregationBits
 SSZ_FIELD Attestation, data, AttestationData
 SSZ_FIELD Attestation, signature, Bytes96
@@ -400,6 +502,7 @@ SSZ_LIST PendingAttestations, PendingAttestation, MAX_ATTESTATIONS * SLOTS_PER_E
 .endif
 
 .if TYPES_FORK >= FORK_BELLATRIX
+.if TYPES_FORK <= FORK_FULU
 SSZ_CONTAINER ExecutionPayloadHeader, 1
 SSZ_FIELD ExecutionPayloadHeader, parent_hash, Bytes32
 SSZ_FIELD ExecutionPayloadHeader, fee_recipient, Bytes20
@@ -423,15 +526,15 @@ SSZ_FIELD ExecutionPayloadHeader, blob_gas_used, Uint64
 SSZ_FIELD ExecutionPayloadHeader, excess_blob_gas, Uint64
 .endif
 SSZ_END ExecutionPayloadHeader
-.if TYPES_FORK >= FORK_BELLATRIX
+.endif
+
 SSZ_CONTAINER PowBlock, 0
 SSZ_FIELD PowBlock, block_hash, Bytes32
 SSZ_FIELD PowBlock, parent_hash, Bytes32
 SSZ_FIELD PowBlock, total_difficulty, Uint256
 SSZ_END PowBlock
-.endif
 
-SSZ_CONTAINER ExecutionPayload, 1
+SSZ_CONTAINER_EIP7688 ExecutionPayload, 1
 SSZ_FIELD ExecutionPayload, parent_hash, Bytes32
 SSZ_FIELD ExecutionPayload, fee_recipient, Bytes20
 SSZ_FIELD ExecutionPayload, state_root, Bytes32
@@ -453,24 +556,88 @@ SSZ_FIELD ExecutionPayload, withdrawals, Withdrawals
 SSZ_FIELD ExecutionPayload, blob_gas_used, Uint64
 SSZ_FIELD ExecutionPayload, excess_blob_gas, Uint64
 .endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD ExecutionPayload, block_access_list, BlockAccessList
+SSZ_FIELD ExecutionPayload, slot_number, Uint64
+.endif
 SSZ_END ExecutionPayload
 .endif
 
 .if TYPES_FORK >= FORK_ELECTRA
-SSZ_CONTAINER ExecutionRequests, 1
+SSZ_CONTAINER_EIP7688 ExecutionRequests, 1
 SSZ_FIELD ExecutionRequests, deposits, DepositRequests
 SSZ_FIELD ExecutionRequests, withdrawals, WithdrawalRequests
 SSZ_FIELD ExecutionRequests, consolidations, ConsolidationRequests
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD ExecutionRequests, builder_deposits, BuilderDepositRequests
+SSZ_FIELD ExecutionRequests, builder_exits, BuilderExitRequests
+.endif
 SSZ_END ExecutionRequests
 
-SSZ_LIST AttesterSlashings, AttesterSlashing, MAX_ATTESTER_SLASHINGS_ELECTRA
-SSZ_LIST Attestations, Attestation, MAX_ATTESTATIONS_ELECTRA
+SSZ_LIST_EIP7688 AttesterSlashings, AttesterSlashing, MAX_ATTESTER_SLASHINGS_ELECTRA
+SSZ_LIST_EIP7688 Attestations, Attestation, MAX_ATTESTATIONS_ELECTRA
 .else
 SSZ_LIST AttesterSlashings, AttesterSlashing, MAX_ATTESTER_SLASHINGS
 SSZ_LIST Attestations, Attestation, MAX_ATTESTATIONS
 .endif
 
-SSZ_CONTAINER BeaconBlockBody, 1
+/* ePBS (gloas): the bid in a block, the payload envelope, the payload attestations. */
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_PROGRESSIVE_CONTAINER ExecutionPayloadBid, 1
+SSZ_FIELD ExecutionPayloadBid, parent_block_hash, Bytes32
+SSZ_FIELD ExecutionPayloadBid, parent_block_root, Bytes32
+SSZ_FIELD ExecutionPayloadBid, block_hash, Bytes32
+SSZ_FIELD ExecutionPayloadBid, prev_randao, Bytes32
+SSZ_FIELD ExecutionPayloadBid, fee_recipient, Bytes20
+SSZ_FIELD ExecutionPayloadBid, gas_limit, Uint64
+SSZ_FIELD ExecutionPayloadBid, builder_index, Uint64
+SSZ_FIELD ExecutionPayloadBid, slot, Uint64
+SSZ_FIELD ExecutionPayloadBid, value, Uint64
+SSZ_FIELD ExecutionPayloadBid, execution_payment, Uint64
+SSZ_FIELD ExecutionPayloadBid, blob_kzg_commitments, BlobKZGCommitments
+SSZ_FIELD ExecutionPayloadBid, execution_requests_root, Bytes32
+SSZ_END ExecutionPayloadBid
+
+SSZ_CONTAINER SignedExecutionPayloadBid, 1
+SSZ_FIELD SignedExecutionPayloadBid, message, ExecutionPayloadBid
+SSZ_FIELD SignedExecutionPayloadBid, signature, Bytes96
+SSZ_END SignedExecutionPayloadBid
+
+SSZ_PROGRESSIVE_CONTAINER ExecutionPayloadEnvelope, 1
+SSZ_FIELD ExecutionPayloadEnvelope, payload, ExecutionPayload
+SSZ_FIELD ExecutionPayloadEnvelope, execution_requests, ExecutionRequests
+SSZ_FIELD ExecutionPayloadEnvelope, builder_index, Uint64
+SSZ_FIELD ExecutionPayloadEnvelope, beacon_block_root, Bytes32
+SSZ_FIELD ExecutionPayloadEnvelope, parent_beacon_block_root, Bytes32
+SSZ_END ExecutionPayloadEnvelope
+
+SSZ_CONTAINER SignedExecutionPayloadEnvelope, 1
+SSZ_FIELD SignedExecutionPayloadEnvelope, message, ExecutionPayloadEnvelope
+SSZ_FIELD SignedExecutionPayloadEnvelope, signature, Bytes96
+SSZ_END SignedExecutionPayloadEnvelope
+
+SSZ_PROGRESSIVE_CONTAINER IndexedPayloadAttestation, 1
+SSZ_FIELD IndexedPayloadAttestation, attesting_indices, PayloadTimelinessCommitteeIndices
+SSZ_FIELD IndexedPayloadAttestation, data, PayloadAttestationData
+SSZ_FIELD IndexedPayloadAttestation, signature, Bytes96
+SSZ_END IndexedPayloadAttestation
+.endif
+
+/* NewPayloadRequest (bellatrix beacon-chain.md), the request of verify_and_notify_new_payload. */
+.if TYPES_FORK >= FORK_BELLATRIX
+SSZ_CONTAINER_EIP7688 NewPayloadRequest, 1
+SSZ_FIELD NewPayloadRequest, execution_payload, ExecutionPayload
+.if TYPES_FORK >= FORK_DENEB
+SSZ_FIELD NewPayloadRequest, versioned_hashes, VersionedHashes
+SSZ_FIELD NewPayloadRequest, parent_beacon_block_root, Bytes32
+.endif
+.if TYPES_FORK >= FORK_ELECTRA
+SSZ_FIELD NewPayloadRequest, execution_requests, ExecutionRequests
+.endif
+SSZ_END NewPayloadRequest
+.endif
+
+SSZ_CONTAINER_EIP7688 BeaconBlockBody, 1
 SSZ_FIELD BeaconBlockBody, randao_reveal, Bytes96
 SSZ_FIELD BeaconBlockBody, eth1_data, Eth1Data
 SSZ_FIELD BeaconBlockBody, graffiti, Bytes32
@@ -482,17 +649,22 @@ SSZ_FIELD BeaconBlockBody, voluntary_exits, VoluntaryExits
 .if TYPES_FORK >= FORK_ALTAIR
 SSZ_FIELD BeaconBlockBody, sync_aggregate, SyncAggregate
 .endif
-.if TYPES_FORK >= FORK_BELLATRIX
+.if TYPES_FORK >= FORK_BELLATRIX && TYPES_FORK <= FORK_FULU
 SSZ_FIELD BeaconBlockBody, execution_payload, ExecutionPayload
 .endif
 .if TYPES_FORK >= FORK_CAPELLA
 SSZ_FIELD BeaconBlockBody, bls_to_execution_changes, BLSToExecutionChanges
 .endif
-.if TYPES_FORK >= FORK_DENEB
+.if TYPES_FORK >= FORK_DENEB && TYPES_FORK <= FORK_FULU
 SSZ_FIELD BeaconBlockBody, blob_kzg_commitments, BlobKZGCommitments
 .endif
-.if TYPES_FORK >= FORK_ELECTRA
+.if TYPES_FORK >= FORK_ELECTRA && TYPES_FORK <= FORK_FULU
 SSZ_FIELD BeaconBlockBody, execution_requests, ExecutionRequests
+.endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD BeaconBlockBody, signed_execution_payload_bid, SignedExecutionPayloadBid
+SSZ_FIELD BeaconBlockBody, payload_attestations, PayloadAttestations
+SSZ_FIELD BeaconBlockBody, parent_execution_requests, ExecutionRequests
 .endif
 SSZ_END BeaconBlockBody
 
@@ -513,9 +685,9 @@ SSZ_END SignedBeaconBlock
  * The blinded blocks of beacon-APIs v4.0.0 (Bellatrix to Electra BlindedBeaconBlockBody,
  * BlindedBeaconBlock, SignedBlindedBeaconBlock): BeaconBlockBody's fields in their order, with
  * execution_payload_header in the place of execution_payload, so that a block and its blinded
- * block have one hash_tree_root.
+ * block have one hash_tree_root. Gloas has none: the bid in the block replaces them.
  */
-.if TYPES_FORK >= FORK_BELLATRIX
+.if TYPES_FORK >= FORK_BELLATRIX && TYPES_FORK <= FORK_FULU
 SSZ_CONTAINER BlindedBeaconBlockBody, 1
 SSZ_FIELD BlindedBeaconBlockBody, randao_reveal, Bytes96
 SSZ_FIELD BlindedBeaconBlockBody, eth1_data, Eth1Data
@@ -552,7 +724,7 @@ SSZ_FIELD SignedBlindedBeaconBlock, signature, Bytes96
 SSZ_END SignedBlindedBeaconBlock
 .endif
 
-SSZ_CONTAINER BeaconState, 1
+SSZ_CONTAINER_EIP7688 BeaconState, 1
 SSZ_FIELD BeaconState, genesis_time, Uint64
 SSZ_FIELD BeaconState, genesis_validators_root, Bytes32
 SSZ_FIELD BeaconState, slot, Uint64
@@ -584,8 +756,11 @@ SSZ_FIELD BeaconState, inactivity_scores, Balances
 SSZ_FIELD BeaconState, current_sync_committee, SyncCommittee
 SSZ_FIELD BeaconState, next_sync_committee, SyncCommittee
 .endif
-.if TYPES_FORK >= FORK_BELLATRIX
+.if TYPES_FORK >= FORK_BELLATRIX && TYPES_FORK <= FORK_FULU
 SSZ_FIELD BeaconState, latest_execution_payload_header, ExecutionPayloadHeader
+.endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD BeaconState, latest_block_hash, Bytes32
 .endif
 .if TYPES_FORK >= FORK_CAPELLA
 SSZ_FIELD BeaconState, next_withdrawal_index, Uint64
@@ -606,16 +781,32 @@ SSZ_FIELD BeaconState, pending_consolidations, PendingConsolidations
 .if TYPES_FORK >= FORK_FULU
 SSZ_FIELD BeaconState, proposer_lookahead, ProposerLookahead
 .endif
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD BeaconState, builders, Builders
+SSZ_FIELD BeaconState, next_withdrawal_builder_index, Uint64
+SSZ_FIELD BeaconState, execution_payload_availability, ExecutionPayloadAvailability
+SSZ_FIELD BeaconState, builder_pending_payments, BuilderPendingPayments
+SSZ_FIELD BeaconState, builder_pending_withdrawals, BuilderPendingWithdrawals
+SSZ_FIELD BeaconState, latest_execution_payload_bid, ExecutionPayloadBid
+SSZ_FIELD BeaconState, payload_expected_withdrawals, Withdrawals
+SSZ_FIELD BeaconState, ptc_window, PayloadTimelinessCommitteeWindow
+.endif
 SSZ_END BeaconState
 
 .if TYPES_FORK >= FORK_FULU
 SSZ_CONTAINER DataColumnSidecar, 1
 SSZ_FIELD DataColumnSidecar, index, Uint64
 SSZ_FIELD DataColumnSidecar, column, DataColumn
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_FIELD DataColumnSidecar, kzg_proofs, BlobKZGCommitments
+SSZ_FIELD DataColumnSidecar, slot, Uint64
+SSZ_FIELD DataColumnSidecar, beacon_block_root, Bytes32
+.else
 SSZ_FIELD DataColumnSidecar, kzg_commitments, BlobKZGCommitments
 SSZ_FIELD DataColumnSidecar, kzg_proofs, BlobKZGCommitments
 SSZ_FIELD DataColumnSidecar, signed_block_header, SignedBeaconBlockHeader
 SSZ_FIELD DataColumnSidecar, kzg_commitments_inclusion_proof, KZGCommitmentsInclusionProof
+.endif
 SSZ_END DataColumnSidecar
 
 SSZ_CONTAINER DataColumnsByRootIdentifier, 1
@@ -623,6 +814,7 @@ SSZ_FIELD DataColumnsByRootIdentifier, block_root, Bytes32
 SSZ_FIELD DataColumnsByRootIdentifier, columns, DataColumnIndices
 SSZ_END DataColumnsByRootIdentifier
 
+.if TYPES_FORK == FORK_FULU
 SSZ_CONTAINER PartialDataColumnHeader, 1
 SSZ_FIELD PartialDataColumnHeader, kzg_commitments, BlobKZGCommitments
 SSZ_FIELD PartialDataColumnHeader, signed_block_header, SignedBeaconBlockHeader
@@ -630,12 +822,15 @@ SSZ_FIELD PartialDataColumnHeader, kzg_commitments_inclusion_proof, KZGCommitmen
 SSZ_END PartialDataColumnHeader
 
 SSZ_LIST OptionalPartialDataColumnHeader, PartialDataColumnHeader, 1
+.endif
 
 SSZ_CONTAINER PartialDataColumnSidecar, 1
 SSZ_FIELD PartialDataColumnSidecar, cells_present_bitmap, CellsBitList
 SSZ_FIELD PartialDataColumnSidecar, partial_column, DataColumn
 SSZ_FIELD PartialDataColumnSidecar, kzg_proofs, BlobKZGCommitments
+.if TYPES_FORK == FORK_FULU
 SSZ_FIELD PartialDataColumnSidecar, header, OptionalPartialDataColumnHeader
+.endif
 SSZ_END PartialDataColumnSidecar
 
 SSZ_CONTAINER PartialDataColumnPartsMetadata, 1
@@ -734,6 +929,16 @@ SSZ_FIELD BeaconBlocksByHeadRequest, count, Uint64
 SSZ_END BeaconBlocksByHeadRequest
 .endif
 
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_CONTAINER ExecutionPayloadEnvelopesByRangeRequest, 0
+SSZ_FIELD ExecutionPayloadEnvelopesByRangeRequest, start_slot, Uint64
+SSZ_FIELD ExecutionPayloadEnvelopesByRangeRequest, count, Uint64
+SSZ_END ExecutionPayloadEnvelopesByRangeRequest
+
+SSZ_LIST ExecutionPayloadEnvelopeRoots, Bytes32, REQUEST_PAYLOADS_LIMIT
+SSZ_LIST SignedExecutionPayloadEnvelopes, SignedExecutionPayloadEnvelope, REQUEST_PAYLOADS_LIMIT
+.endif
+
 SSZ_CONTAINER ENRForkID, 0
 SSZ_FIELD ENRForkID, fork_digest, Bytes4
 SSZ_FIELD ENRForkID, next_fork_version, Bytes4
@@ -772,7 +977,7 @@ SSZ_END ProposerPreparation
 /*
  * The builder API (builder-specs v0.6.1, specs/<fork>/builder.md): ValidatorRegistrationV1,
  * SignedValidatorRegistrationV1 and the registerValidator body, a list of them, in every fork; from
- * bellatrix the fork's BuilderBid (header, from deneb blob_kzg_commitments, from electra
+ * bellatrix to fulu the fork's BuilderBid (header, from deneb blob_kzg_commitments, from electra
  * execution_requests, value, pubkey) and SignedBuilderBid.
  */
 SSZ_CONTAINER ValidatorRegistrationV1, 0
@@ -789,7 +994,7 @@ SSZ_END SignedValidatorRegistrationV1
 
 SSZ_LIST SignedValidatorRegistrations, SignedValidatorRegistrationV1, VALIDATOR_REGISTRY_LIMIT
 
-.if TYPES_FORK >= FORK_BELLATRIX
+.if TYPES_FORK >= FORK_BELLATRIX && TYPES_FORK <= FORK_FULU
 SSZ_CONTAINER BuilderBid, 1
 SSZ_FIELD BuilderBid, header, ExecutionPayloadHeader
 .if TYPES_FORK >= FORK_DENEB
@@ -832,7 +1037,11 @@ SSZ_END BlobsBundle
 
 .if TYPES_FORK >= FORK_ELECTRA
 SSZ_BYTE_LIST RequestBytes, 1 + 192 * MAX_DEPOSIT_REQUESTS_PER_PAYLOAD
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_LIST ExecutionRequestsList, RequestBytes, 5
+.else
 SSZ_LIST ExecutionRequestsList, RequestBytes, 3
+.endif
 .endif
 
 .if TYPES_FORK >= FORK_CAPELLA
@@ -849,15 +1058,15 @@ SSZ_FIELD GetPayloadResult, execution_requests, ExecutionRequestsList
 SSZ_END GetPayloadResult
 .endif
 
-/* Block production (node.md, produceBlockV3): from deneb BlockContents, the block with the bundle's proofs and blobs. */
-.if TYPES_FORK >= FORK_DENEB
+/* Block production (node.md, produceBlockV3): deneb to fulu BlockContents, the block with the bundle's proofs and blobs. */
+.if TYPES_FORK >= FORK_DENEB && TYPES_FORK <= FORK_FULU
 SSZ_CONTAINER BlockContents, 1
 SSZ_FIELD BlockContents, block, BeaconBlock
 SSZ_FIELD BlockContents, kzg_proofs, BundleProofs
 SSZ_FIELD BlockContents, blobs, BundleBlobs
 SSZ_END BlockContents
 
-/* Block publishing (node.md, publishBlockV2): from deneb SignedBlockContents, the signed block with its proofs and blobs. */
+/* Block publishing (node.md, publishBlockV2): deneb to fulu SignedBlockContents, the signed block with its proofs and blobs. */
 SSZ_CONTAINER SignedBlockContents, 1
 SSZ_FIELD SignedBlockContents, signed_block, SignedBeaconBlock
 SSZ_FIELD SignedBlockContents, kzg_proofs, BundleProofs
@@ -865,16 +1074,30 @@ SSZ_FIELD SignedBlockContents, blobs, BundleBlobs
 SSZ_END SignedBlockContents
 .endif
 
-/* Light client data (light-client.md): altair's types, with capella's header from capella and electra's branches from electra. */
+/*
+ * Light client data (light-client.md): altair's types, with capella's header from capella,
+ * electra's branches from electra, and gloas's header and branches from gloas.
+ */
 .if TYPES_FORK >= FORK_ALTAIR
-.if TYPES_FORK >= FORK_ELECTRA
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_VECTOR SyncCommitteeBranch, Bytes32, 11                        /* also NextSyncCommitteeBranch */
+SSZ_VECTOR FinalityBranch, Bytes32, 9
+.elseif TYPES_FORK >= FORK_ELECTRA
 SSZ_VECTOR SyncCommitteeBranch, Bytes32, 6                         /* also NextSyncCommitteeBranch */
 SSZ_VECTOR FinalityBranch, Bytes32, 7
 .else
 SSZ_VECTOR SyncCommitteeBranch, Bytes32, 5                         /* also NextSyncCommitteeBranch */
 SSZ_VECTOR FinalityBranch, Bytes32, 6
 .endif
-.if TYPES_FORK >= FORK_CAPELLA
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_VECTOR ExecutionBranch, Bytes32, 11
+SSZ_CONTAINER LightClientHeader, 0
+SSZ_FIELD LightClientHeader, beacon, BeaconBlockHeader
+SSZ_FIELD LightClientHeader, execution_block_hash, Bytes32
+SSZ_FIELD LightClientHeader, execution_branch, ExecutionBranch
+SSZ_END LightClientHeader
+.set LC_VARIABLE, 0
+.elseif TYPES_FORK >= FORK_CAPELLA
 SSZ_VECTOR ExecutionBranch, Bytes32, 4
 SSZ_CONTAINER LightClientHeader, 1
 SSZ_FIELD LightClientHeader, beacon, BeaconBlockHeader

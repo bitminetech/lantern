@@ -10,11 +10,11 @@
 CRYPTO_OBJECTS="sha256 hmac bls12381 chacha20 aes x25519 p256 secp256k1 sha512 ed25519 keccak"
 
 # The forks that lantern's core has an object for (include/forks.inc).
-FORKS="phase0 altair bellatrix capella deneb electra fulu"
+FORKS="phase0 altair bellatrix capella deneb electra fulu gloas"
 fork_number() {
     case $1 in
       phase0) echo 0 ;; altair) echo 1 ;; bellatrix) echo 2 ;; capella) echo 3 ;;
-      deneb) echo 4 ;; electra) echo 5 ;; fulu) echo 6 ;;
+      deneb) echo 4 ;; electra) echo 5 ;; fulu) echo 6 ;; gloas) echo 7 ;;
       *) echo "unknown fork $1" >&2; exit 2 ;;
     esac
 }

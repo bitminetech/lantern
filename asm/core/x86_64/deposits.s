@@ -16,7 +16,9 @@
  * The lists that grow with each validator, as PartSpecs: PartRef, next PartRef (0: the
  * part ends at the end of the value), stride.
  */
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_GLOAS
+.set INACTIVITY_SCORES_NEXT, BeaconState_historical_summaries
+.elseif FORK >= FORK_BELLATRIX
 .set INACTIVITY_SCORES_NEXT, BeaconState_latest_execution_payload_header
 .else
 .set INACTIVITY_SCORES_NEXT, 0

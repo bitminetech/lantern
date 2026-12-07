@@ -1,6 +1,6 @@
 /*
  * The mainnet preset: presets/mainnet/*.yaml of consensus-specs v1.7.0-beta.5
- * (36888ee), phase0 to fulu. The build picks this folder or include/minimal/.
+ * (36888ee), phase0 to gloas. The build picks this folder or include/minimal/.
  */
 .set PRESET_MAINNET, 1
 
@@ -88,3 +88,13 @@
 .set FIELD_ELEMENTS_PER_EXT_BLOB, 8192
 .set CELLS_PER_EXT_BLOB, 128
 .set NUMBER_OF_COLUMNS, 128
+
+/* gloas */
+.set PTC_SIZE, 512
+.set MAX_PAYLOAD_ATTESTATIONS, 4
+.set MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD, 64
+.set MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD, 16
+.set MAX_BUILDERS_PER_WITHDRAWALS_SWEEP, 16384
+.set MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE, 16829
+.set MAX_ATTESTER_SLASHING_SIZE, 2097616
+.set MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE, 196932

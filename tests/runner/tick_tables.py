@@ -11,7 +11,7 @@ Runs from the repo root.
   whether every process that called it passed.
 - A symbol lantern_<fork>_<name> of a fork object counts for lantern_<name>.
 
-An OS cell gets a tick when the target has the results of all 7 forks, and the
+An OS cell gets a tick when the target has the results of all 8 forks, and the
 function is named by at least one FUNCTION line of them and by no FAIL line.
 A function the runners never call (one tested only through its callers) gets no
 tick. The `equal` column stays empty: lantern has no proofs yet.
@@ -24,7 +24,7 @@ import sys
 
 OSES = ("linux", "windows", "macos")
 ISAS = (("x86_64", "x86-64"), ("arm64", "ARM64"), ("riscv64", "RISC-V"))
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 SUPPORTED = {(o, i) for o in OSES for i, _ in ISAS} - {("windows", "riscv64"), ("macos", "riscv64")}
 TICK = "✅"
 MARKER = "<!-- CI generates the tick table for each function here. -->"

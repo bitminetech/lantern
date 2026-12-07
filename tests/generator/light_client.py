@@ -10,7 +10,7 @@ fork to a list of (name, SignedBeaconBlock SSZ bytes).
 
 import node  # schedule and run_strict: a spec module under a fork schedule
 
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 PER_FORK = 6  # the blocks of each fork the upgrade cases take
 
 

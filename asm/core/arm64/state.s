@@ -2,9 +2,13 @@
  * Beacon state buffers, ARM64. Requirements: docs/reference/state.md.
  */
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /* Room of an ExecutionPayloadHeader value with the longest extra_data. */
 .set HEADER_ROOM, (ExecutionPayloadHeader__fixed + MAX_EXTRA_DATA_BYTES + 7) / 8 * 8
+.endif
+.if FORK >= FORK_GLOAS
+/* Room of an ExecutionPayloadBid value with MAX_BLOB_COMMITMENTS_PER_BLOCK commitments. */
+.set BID_ROOM, (ExecutionPayloadBid__fixed + KZGCommitment__mem * MAX_BLOB_COMMITMENTS_PER_BLOCK + 7) / 8 * 8
 .endif
 .if FORK == FORK_PHASE0
 /* Room of a PendingAttestation value with the longest aggregation_bits. */
@@ -16,7 +20,8 @@
 
 /*
  * The parts of a BeaconState of this fork, in field order: PartRef offset, entry stride
- * (0: one nested value; STATE_NESTED: a list of nested values), StateRoom offset or -1.
+ * (0: one nested value; STATE_NESTED: a list of nested values), StateRoom offset or -1 (for
+ * one nested value: its least room in bytes), and the least entries a list part has room for.
  */
 .macro STATE_PARTS m
     \m BeaconState_historical_roots, Bytes32__mem, 48
@@ -31,8 +36,8 @@
     \m BeaconState_current_epoch_participation, 1, 0
     \m BeaconState_inactivity_scores, 8, 0
 .endif
-.if FORK >= FORK_BELLATRIX
-    \m BeaconState_latest_execution_payload_header, 0, -1
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
+    \m BeaconState_latest_execution_payload_header, 0, HEADER_ROOM
 .endif
 .if FORK >= FORK_CAPELLA
     \m BeaconState_historical_summaries, HistoricalSummary__mem, 16
@@ -42,11 +47,17 @@
     \m BeaconState_pending_partial_withdrawals, PendingPartialWithdrawal__mem, 32
     \m BeaconState_pending_consolidations, PendingConsolidation__mem, 40
 .endif
+.if FORK >= FORK_GLOAS
+    \m BeaconState_builders, Builder__mem, 64
+    \m BeaconState_builder_pending_withdrawals, BuilderPendingWithdrawal__mem, 72
+    \m BeaconState_latest_execution_payload_bid, 0, BID_ROOM
+    \m BeaconState_payload_expected_withdrawals, Withdrawal__mem, -1, MAX_WITHDRAWALS_PER_PAYLOAD
+.endif
 .endm
 
 /* Check that the parts above are in field order. */
 .set STATE_PART_LAST, 0
-.macro STATE_PART_ORDER ref, stride, room
+.macro STATE_PART_ORDER ref, stride, room, least=0
     .if (\ref) <= STATE_PART_LAST
     .error "STATE_PARTS: out of field order"
     .endif
@@ -56,10 +67,10 @@ STATE_PARTS STATE_PART_ORDER
 
 /*
  * x9 = the capacity a copy gives one part of state x0 with room x1: its entry
- * bytes plus room, rounded up to 8. Also x10 = its entry bytes, x11 = its count.
- * Uses x12-x15.
+ * bytes plus room, at least its least entries, rounded up to 8. Also x10 = its entry
+ * bytes, x11 = its count. Uses x12-x15.
  */
-.macro PART_CAPACITY ref, stride, room
+.macro PART_CAPACITY ref, stride, room, least=0
     PART    x12, x11, x0, \ref
     .if (\stride) == STATE_NESTED
     mov     x10, #0                         /* the entry bytes: the sum of the nested values' sizes */
@@ -83,11 +94,16 @@ STATE_PARTS STATE_PART_ORDER
     .else
     mov     x9, x10
     .endif
+    .if \least
+    MOVQ    x15, (\least) * (\stride)
+    cmp     x9, x15
+    csel    x9, x9, x15, hi
+    .endif
     .else
     mov     x10, #0                         /* a nested value: its size, when present */
     cbz     x11, 91f
     ldr     x10, [x12]
-91: MOVQ    x9, HEADER_ROOM
+91: MOVQ    x9, \room
     cmp     x10, x9
     csel    x9, x10, x9, hi
     .endif
@@ -95,8 +111,8 @@ STATE_PARTS STATE_PART_ORDER
     and     x9, x9, #-8
 .endm
 
-.macro SIZE_PART ref, stride, room
-    PART_CAPACITY \ref, \stride, \room
+.macro SIZE_PART ref, stride, room, least=0
+    PART_CAPACITY \ref, \stride, \room, \least
     add     x3, x3, x9
 .endm
 
@@ -108,10 +124,10 @@ SPEC_LEAF beacon_state_copy_size
 SPEC_END beacon_state_copy_size
 
 /* x19 state, x20 room, x21 out, x22 cursor. */
-.macro COPY_PART ref, stride, room
+.macro COPY_PART ref, stride, room, least=0
     mov     x0, x19
     mov     x1, x20
-    PART_CAPACITY \ref, \stride, \room
+    PART_CAPACITY \ref, \stride, \room, \least
     STQ     x22, x21, \ref                  /* out's PartRef: offset and count */
     STQ     x11, x21, (\ref) + 8
     add     x0, x21, x22

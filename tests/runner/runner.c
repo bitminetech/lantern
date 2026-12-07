@@ -39,9 +39,24 @@
 #define FORK_DENEB 4
 #define FORK_ELECTRA 5
 #define FORK_FULU 6
+#define FORK_GLOAS 7
 #if !defined(FORK) || !defined(FORK_NAME)
 #error "build with -DFORK=<FORK_* number> -DFORK_NAME=<fork>, for example -DFORK=6 -DFORK_NAME=fulu"
 #endif
+
+/*
+ * The Glamsterdam work (docs/glamsterdam-design.md beside the repos, Order of work): the gloas
+ * object holds the code of the steps done so far, and the gloas runner has the handlers of those
+ * steps only. GLOAS_STEP(n): the runner of this fork has the code of step n. The handlers of later
+ * steps stay in the file unused, so the unused function warning is off for gloas.
+ */
+#if FORK >= FORK_GLOAS
+#define GLOAS_STEPS_DONE 2
+#pragma GCC diagnostic ignored "-Wunused-function"
+#else
+#define GLOAS_STEPS_DONE 9
+#endif
+#define GLOAS_STEP(n) (GLOAS_STEPS_DONE >= (n))
 
 #define STR_(x) #x
 #define STR(x) STR_(x)
@@ -74,8 +89,10 @@ extern const uint8_t LF(types)[];
 #define PREV_FORK_NAME capella
 #elif FORK == FORK_ELECTRA
 #define PREV_FORK_NAME deneb
-#else
+#elif FORK == FORK_FULU
 #define PREV_FORK_NAME electra
+#else
+#define PREV_FORK_NAME fulu
 #endif
 /* LP(name): lantern_<fork before>_<name>. UPGRADE: lantern_<fork>_upgrade_to_<fork>. */
 #define LP(name) CAT(lantern_, PREV_FORK_NAME, _##name)
@@ -303,11 +320,13 @@ ABI uint64_t crypto_bls_sign(const void *secret_key, const void *message, void *
 ABI uint64_t LF(get_attesting_indices)(const void *state, const void *attestation, void *cache, void *scratch, void *out);
 ABI uint64_t LF(get_domain)(const void *state, const void *domain_type, const void *epoch, void *scratch, void *out);
 
-#if FORK == FORK_FULU
+#if FORK >= FORK_FULU
 /* Networking rules: docs/reference/networking.md. */
 ABI uint64_t LF(get_custody_groups)(const void *node_id, const void *custody_group_count, const void *config,
                                         void *out);
 ABI uint64_t LF(compute_columns_for_custody_group)(const void *custody_group, const void *config, void *out);
+#endif
+#if FORK == FORK_FULU
 ABI uint64_t LF(verify_partial_data_column_header_inclusion_proof)(const void *header, void *scratch, void *out);
 #endif
 
@@ -863,12 +882,14 @@ static void run_ssz_static(const char *file, const char *type_name, case_file *f
                     why = "serialize bytes";
                 else if (ssz_hash_tree_root(desc, value, scr, got) != 0 || memcmp(got, root, 32))
                     why = "hash_tree_root";
+#if GLOAS_STEP(8)
                 else if (!strcmp(type_name, "AttestationData")) { /* lantern_node_data_root of the SSZ bytes */
                     memset(got, FILL, sizeof got);
                     if (CALL(LF(node_data_root), enc, fresh_scratch(), got) != 0 || memcmp(got, root, 32))
                         why = "lantern_node_data_root";
                     else if (!guard_ok(got, 32)) why = "lantern_node_data_root wrote out of bounds";
                 }
+#endif
                 free(out);
             }
             free(scr);
@@ -900,70 +921,84 @@ static const struct {
     {"ELECTRA_FORK_EPOCH", 80, 0},
     {"FULU_FORK_VERSION", 88, 1},
     {"FULU_FORK_EPOCH", 96, 0},
-    {"SLOT_DURATION_MS", 104, 0},
-    {"MIN_VALIDATOR_WITHDRAWABILITY_DELAY", 112, 0},
-    {"SHARD_COMMITTEE_PERIOD", 120, 0},
-    {"EJECTION_BALANCE", 128, 0},
-    {"MIN_PER_EPOCH_CHURN_LIMIT", 136, 0},
-    {"CHURN_LIMIT_QUOTIENT", 144, 0},
-    {"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT", 152, 0},
-    {"MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA", 160, 0},
-    {"MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT", 168, 0},
-    {"INACTIVITY_SCORE_BIAS", 176, 0},
-    {"INACTIVITY_SCORE_RECOVERY_RATE", 184, 0},
-    {"MAX_BLOBS_PER_BLOCK_ELECTRA", 192, 0},
-    {"PROPOSER_SCORE_BOOST", 200, 0},
-    {"REORG_HEAD_WEIGHT_THRESHOLD", 208, 0},
-    {"REORG_PARENT_WEIGHT_THRESHOLD", 216, 0},
-    {"REORG_MAX_EPOCHS_SINCE_FINALIZATION", 224, 0},
-    {"PROPOSER_REORG_CUTOFF_BPS", 232, 0},
-    {"ATTESTATION_DUE_BPS", 240, 0},
-    {"AGGREGATE_DUE_BPS", 248, 0},
-    {"SYNC_MESSAGE_DUE_BPS", 256, 0},
-    {"CONTRIBUTION_DUE_BPS", 264, 0},
-    {"SAMPLES_PER_SLOT", 272, 0},
-    {"NUMBER_OF_CUSTODY_GROUPS", 280, 0},
-    {"CUSTODY_REQUIREMENT", 288, 0},
-    {"DATA_COLUMN_SIDECAR_SUBNET_COUNT", 296, 0},
-    {"MAX_REQUEST_BLOCKS_DENEB", 304, 0},
-    {"MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS", 312, 0},
-    {"MAX_PAYLOAD_SIZE", 320, 0},
-    {"MAXIMUM_GOSSIP_CLOCK_DISPARITY", 328, 0},
-    {"SUBNETS_PER_NODE", 336, 0},
-    {"EPOCHS_PER_SUBNET_SUBSCRIPTION", 344, 0},
-    {"ATTESTATION_SUBNET_EXTRA_BITS", 352, 0},
-    {"VALIDATOR_CUSTODY_REQUIREMENT", 360, 0},
-    {"BALANCE_PER_ADDITIONAL_CUSTODY_GROUP", 368, 0},
-    {"MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS", 376, 0},
-    {"MAX_BLOBS_PER_BLOCK", 392 + 16 * 32, 0},
-    {"MIN_GENESIS_TIME", 392 + 16 * 32 + 8, 0},
-    {"MIN_GENESIS_ACTIVE_VALIDATOR_COUNT", 392 + 16 * 32 + 16, 0},
-    {"GENESIS_DELAY", 392 + 16 * 32 + 24, 0},
-    {"TERMINAL_TOTAL_DIFFICULTY", 392 + 16 * 32 + 32, 2},
-    {"TERMINAL_BLOCK_HASH", 392 + 16 * 32 + 64, 3},
-    {"TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH", 392 + 16 * 32 + 96, 0},
-    {"ATTESTATION_PROPAGATION_SLOT_RANGE", 392 + 16 * 32 + 104, 0},
-    {"BLOB_SIDECAR_SUBNET_COUNT", 392 + 16 * 32 + 112, 0},
-    {"BLOB_SIDECAR_SUBNET_COUNT_ELECTRA", 392 + 16 * 32 + 120, 0},
-    {"MAX_REQUEST_BLOCKS", 392 + 16 * 32 + 128, 0},
-    {"MESSAGE_DOMAIN_INVALID_SNAPPY", 392 + 16 * 32 + 136, 1},
-    {"MESSAGE_DOMAIN_VALID_SNAPPY", 392 + 16 * 32 + 144, 1},
-    {"SECONDS_PER_ETH1_BLOCK", 392 + 16 * 32 + 176, 0},
-    {"ETH1_FOLLOW_DISTANCE", 392 + 16 * 32 + 184, 0},
-    {"DEPOSIT_CHAIN_ID", 392 + 16 * 32 + 192, 0},
-    {"DEPOSIT_NETWORK_ID", 392 + 16 * 32 + 200, 0},
-    {"ATTESTATION_SUBNET_COUNT", 392 + 16 * 32 + 208, 0},
-    {"DEPOSIT_CONTRACT_ADDRESS", 392 + 16 * 32 + 216, 4},
-    {"PRESET_BASE", 392 + 16 * 32 + 248, 5},
-    {"CONFIG_NAME", 392 + 16 * 32 + 320, 5},
+    {"GLOAS_FORK_VERSION", 104, 1},
+    {"GLOAS_FORK_EPOCH", 112, 0},
+    {"SLOT_DURATION_MS", 120, 0},
+    {"MIN_VALIDATOR_WITHDRAWABILITY_DELAY", 128, 0},
+    {"SHARD_COMMITTEE_PERIOD", 136, 0},
+    {"EJECTION_BALANCE", 144, 0},
+    {"MIN_PER_EPOCH_CHURN_LIMIT", 152, 0},
+    {"CHURN_LIMIT_QUOTIENT", 160, 0},
+    {"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT", 168, 0},
+    {"MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA", 176, 0},
+    {"MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT", 184, 0},
+    {"INACTIVITY_SCORE_BIAS", 192, 0},
+    {"INACTIVITY_SCORE_RECOVERY_RATE", 200, 0},
+    {"MAX_BLOBS_PER_BLOCK_ELECTRA", 208, 0},
+    {"PROPOSER_SCORE_BOOST", 216, 0},
+    {"REORG_HEAD_WEIGHT_THRESHOLD", 224, 0},
+    {"REORG_PARENT_WEIGHT_THRESHOLD", 232, 0},
+    {"REORG_MAX_EPOCHS_SINCE_FINALIZATION", 240, 0},
+    {"PROPOSER_REORG_CUTOFF_BPS", 248, 0},
+    {"ATTESTATION_DUE_BPS", 256, 0},
+    {"AGGREGATE_DUE_BPS", 264, 0},
+    {"SYNC_MESSAGE_DUE_BPS", 272, 0},
+    {"CONTRIBUTION_DUE_BPS", 280, 0},
+    {"SAMPLES_PER_SLOT", 288, 0},
+    {"NUMBER_OF_CUSTODY_GROUPS", 296, 0},
+    {"CUSTODY_REQUIREMENT", 304, 0},
+    {"DATA_COLUMN_SIDECAR_SUBNET_COUNT", 312, 0},
+    {"MAX_REQUEST_BLOCKS_DENEB", 320, 0},
+    {"MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS", 328, 0},
+    {"MAX_PAYLOAD_SIZE", 336, 0},
+    {"MAXIMUM_GOSSIP_CLOCK_DISPARITY", 344, 0},
+    {"SUBNETS_PER_NODE", 352, 0},
+    {"EPOCHS_PER_SUBNET_SUBSCRIPTION", 360, 0},
+    {"ATTESTATION_SUBNET_EXTRA_BITS", 368, 0},
+    {"VALIDATOR_CUSTODY_REQUIREMENT", 376, 0},
+    {"BALANCE_PER_ADDITIONAL_CUSTODY_GROUP", 384, 0},
+    {"MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS", 392, 0},
+    {"MAX_BLOBS_PER_BLOCK", 408 + 16 * 32, 0},
+    {"MIN_GENESIS_TIME", 408 + 16 * 32 + 8, 0},
+    {"MIN_GENESIS_ACTIVE_VALIDATOR_COUNT", 408 + 16 * 32 + 16, 0},
+    {"GENESIS_DELAY", 408 + 16 * 32 + 24, 0},
+    {"TERMINAL_TOTAL_DIFFICULTY", 408 + 16 * 32 + 32, 2},
+    {"TERMINAL_BLOCK_HASH", 408 + 16 * 32 + 64, 3},
+    {"TERMINAL_BLOCK_HASH_ACTIVATION_EPOCH", 408 + 16 * 32 + 96, 0},
+    {"ATTESTATION_PROPAGATION_SLOT_RANGE", 408 + 16 * 32 + 104, 0},
+    {"BLOB_SIDECAR_SUBNET_COUNT", 408 + 16 * 32 + 112, 0},
+    {"BLOB_SIDECAR_SUBNET_COUNT_ELECTRA", 408 + 16 * 32 + 120, 0},
+    {"MAX_REQUEST_BLOCKS", 408 + 16 * 32 + 128, 0},
+    {"MESSAGE_DOMAIN_INVALID_SNAPPY", 408 + 16 * 32 + 136, 1},
+    {"MESSAGE_DOMAIN_VALID_SNAPPY", 408 + 16 * 32 + 144, 1},
+    {"SECONDS_PER_ETH1_BLOCK", 408 + 16 * 32 + 176, 0},
+    {"ETH1_FOLLOW_DISTANCE", 408 + 16 * 32 + 184, 0},
+    {"DEPOSIT_CHAIN_ID", 408 + 16 * 32 + 192, 0},
+    {"DEPOSIT_NETWORK_ID", 408 + 16 * 32 + 200, 0},
+    {"ATTESTATION_SUBNET_COUNT", 408 + 16 * 32 + 208, 0},
+    {"DEPOSIT_CONTRACT_ADDRESS", 408 + 16 * 32 + 216, 4},
+    {"PRESET_BASE", 408 + 16 * 32 + 248, 5},
+    {"CONFIG_NAME", 408 + 16 * 32 + 320, 5},
+    {"MIN_BUILDER_WITHDRAWABILITY_DELAY", 408 + 16 * 32 + 392, 0},
+    {"ATTESTATION_DUE_BPS_GLOAS", 408 + 16 * 32 + 400, 0},
+    {"AGGREGATE_DUE_BPS_GLOAS", 408 + 16 * 32 + 408, 0},
+    {"SYNC_MESSAGE_DUE_BPS_GLOAS", 408 + 16 * 32 + 416, 0},
+    {"CONTRIBUTION_DUE_BPS_GLOAS", 408 + 16 * 32 + 424, 0},
+    {"PAYLOAD_DUE_BPS", 408 + 16 * 32 + 432, 0},
+    {"PAYLOAD_ATTESTATION_DUE_BPS", 408 + 16 * 32 + 440, 0},
+    {"CHURN_LIMIT_QUOTIENT_GLOAS", 408 + 16 * 32 + 448, 0},
+    {"CONSOLIDATION_CHURN_LIMIT_QUOTIENT", 408 + 16 * 32 + 456, 0},
+    {"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS", 408 + 16 * 32 + 464, 0},
+    {"MAX_REQUEST_PAYLOADS", 408 + 16 * 32 + 472, 0},
+    {"MIN_TRANSACTION_GAS", 408 + 16 * 32 + 480, 0},
 };
-#define CONFIG_BLOB_SCHEDULE_COUNT 384
-#define CONFIG_SUBNETS_PER_NODE 336
-#define CONFIG_BLOB_SCHEDULE 392
-#define CONFIG_STATE_CACHE (392 + 16 * 32 + 152)
-#define CONFIG_COMMITTEE_CACHE (392 + 16 * 32 + 160)
-#define CONFIG_PUBKEY_CACHE (392 + 16 * 32 + 168)
-#define CONFIG_SIZE (392 + 16 * 32 + 392)
+#define CONFIG_BLOB_SCHEDULE_COUNT 400
+#define CONFIG_SUBNETS_PER_NODE 352
+#define CONFIG_BLOB_SCHEDULE 408
+#define CONFIG_STATE_CACHE (408 + 16 * 32 + 152)
+#define CONFIG_COMMITTEE_CACHE (408 + 16 * 32 + 160)
+#define CONFIG_PUBKEY_CACHE (408 + 16 * 32 + 168)
+#define CONFIG_SIZE (408 + 16 * 32 + 496 + 16 * 32)
 
 static uint8_t config[CONFIG_SIZE];
 
@@ -1051,6 +1086,7 @@ static void load_config(const char *dir) {
     const char *cname;
     uint64_t clen;
     config_from_map(next_case(&f, &cname, &clen), 0);
+#if GLOAS_STEP(3)
     /* One StateCache for the process (state.md, Test vectors): every call's config names it. */
     uint64_t validators = 4096, csize = 0;
     CALL(LF(state_cache_size), &validators, &csize);
@@ -1088,6 +1124,7 @@ static void load_config(const char *dir) {
         exit(2);
     }
     wr64(config + CONFIG_PUBKEY_CACHE, (uint64_t)(uintptr_t)pubkey_cache);
+#endif
 #endif
     memcpy(base_config, config, CONFIG_SIZE);
     free(f.data);
@@ -1916,7 +1953,7 @@ static void run_custody(const char *file, const char *handler, case_file *f) {
             st = CALL(LF(compute_columns_for_custody_group), &group, config, out);
         }
         /* NUMBER_OF_CUSTODY_GROUPS (+ 1 for a count) fails the spec's assert. */
-        uint64_t over = rd64(config + 280) + groups, got = 0;
+        uint64_t over = rd64(config + 296) + groups, got = 0;
         uint8_t node0[32] = {0};
         uint64_t bad = groups ? CALL(LF(get_custody_groups), node0, &over, config, &got)
                               : CALL(LF(compute_columns_for_custody_group), &over, config, &got);
@@ -3392,7 +3429,7 @@ static void request_age_check(const struct node_shell *s, const char **why) {
 static void head_due_check(fc_node *n, const char **why) {
     const uint8_t *node = n->shell->node;
     if (rd64(node + NODE_HEAD_DUE)) return;
-    uint64_t now = rd64(n->store + STORE_TIME_MS), g = rd64(n->store + STORE_GENESIS_TIME_MS), d = rd64(n->store + STORE_CONFIG + 104);
+    uint64_t now = rd64(n->store + STORE_TIME_MS), g = rd64(n->store + STORE_GENESIS_TIME_MS), d = rd64(n->store + STORE_CONFIG + 120);
     if ((now >= g && d ? (now - g) / d : 0) != rd64(node + NODE_HEAD_DUE + 8)) return; /* a new slot: the next step computes it */
     uint64_t head = 0;
     if (CALL(LF(get_head), n->store, fresh_scratch(), &head) != 0 || head >= node_count(n)) return;
@@ -3456,7 +3493,7 @@ static uint64_t metrics_node_checks, metrics_node_seen[METRICS_NODE_U64], metric
 static void metrics_node_check(fc_node *n, const char **why) {
     const uint8_t *node = n->shell->node, *store = n->store;
     uint64_t want[METRICS_NODE_U64] = {0}, spe = strcmp(PRESET, "minimal") ? 32u : 8u;
-    uint64_t t = rd64(store + 8), g = rd64(store + 16), d = rd64(store + 296 + 104);
+    uint64_t t = rd64(store + 8), g = rd64(store + 16), d = rd64(store + 296 + 120);
     uint64_t slot = t >= g && d ? (t - g) / d : 0, epoch = slot / spe;
     want[0] = rd64(node + 120 + 8); /* Node_peers */
     if (epoch >= rd64(node + 728 + 96)) want[1] = 1, want[2] = rd64(node + NODE_CUSTODY_OFF);
@@ -4080,7 +4117,7 @@ static void shell_step(fc_node *n, const char **why) {
     free(events);
     /* app.md, lantern_app_loop: at each new slot the Seen's entries of past epochs and slots go */
     if (!*why && s->seen) {
-        uint64_t t0 = rd64(n->store + STORE_TIME_MS), g = rd64(n->store + STORE_GENESIS_TIME_MS), d = rd64(n->store + STORE_CONFIG + 104);
+        uint64_t t0 = rd64(n->store + STORE_TIME_MS), g = rd64(n->store + STORE_GENESIS_TIME_MS), d = rd64(n->store + STORE_CONFIG + 120);
         uint64_t slot = t0 > g && d ? (t0 - g) / d : 0;
         if (slot + 1 != s->prune_slot) {
             s->prune_slot = slot + 1;
@@ -5006,7 +5043,7 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
     }
     tv meta = tv_get(parts, "meta");
     uint64_t blocks = tv_u64(tv_get(meta, "blocks_count")), genesis = rd64(state + field_offset("BeaconState", 0));
-    uint64_t slot_ms = rd64(ncfg + 104), per_epoch = strcmp(PRESET, "minimal") ? 32 : 8;
+    uint64_t slot_ms = rd64(ncfg + 120), per_epoch = strcmp(PRESET, "minimal") ? 32 : 8;
     uint8_t root[32] = {0};
 #if FORK == FORK_BELLATRIX
     uint8_t pow_hash[32];
@@ -5055,7 +5092,7 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
                     uint8_t pow[96], parent[96];
                     memcpy(pow, phash, 32);
                     memset(pow + 32, 0x5a, 32);
-                    memcpy(pow + 64, config + 392 + 16 * 32 + 32, 32); /* TERMINAL_TOTAL_DIFFICULTY, little endian */
+                    memcpy(pow + 64, config + 408 + 16 * 32 + 32, 32); /* TERMINAL_TOTAL_DIFFICULTY, little endian */
                     memcpy(parent, pow + 32, 32);
                     memset(parent + 32, 0, 32);
                     memcpy(parent + 64, pow + 64, 32);
@@ -5975,7 +6012,7 @@ static void column_room_check(fc_node *n, struct p2p_net *net, const char **why)
         shell_step(n, why);
     }
     if (!*why && (rd64(s->node + 432) || net->dials)) *why = "column dials: a record of no short column dials past the open room";
-    if (!*why) record_of(gvr, epoch, 150, (int64_t)rd64(config + 280), rec, why); /* every custody group */
+    if (!*why) record_of(gvr, epoch, 150, (int64_t)rd64(config + 296), rec, why); /* every custody group */
     if (!*why) {
         shell_event(s, EV_ENR, 0, rec + 24, rd64(rec + 16));
         shell_step(n, why);
@@ -5992,7 +6029,7 @@ static void column_room_check(fc_node *n, struct p2p_net *net, const char **why)
         memcpy(p1 + 176, both, 16);
         wr64(p1 + 104, k == 0 ? slot - SLOTS_PER_EPOCH_RUNNER - 1 : slot - SLOTS_PER_EPOCH_RUNNER);
         wr64(p1 + 112, k == 1 ? slot + 1 : 0); /* earliest_slot */
-        record_of(gvr, epoch, (uint64_t)(151 + k), (int64_t)rd64(config + 280), rec, why);
+        record_of(gvr, epoch, (uint64_t)(151 + k), (int64_t)rd64(config + 296), rec, why);
         if (!*why) {
             shell_event(s, EV_ENR, 0, rec + 24, rd64(rec + 16));
             shell_step(n, why);
@@ -6035,7 +6072,7 @@ static void status_refresh_check(fc_node *n, struct p2p_net *net, const char **w
     struct node_shell *s = n->shell;
     static const uint8_t none[16] = {0};
     uint64_t k = rd64(s->node + NODE_PEERS + 8), t = rd64(s->node + NODE_TIME_MS);
-    uint64_t period = SLOTS_PER_EPOCH_RUNNER / 2 * rd64(config + 104), at;
+    uint64_t period = SLOTS_PER_EPOCH_RUNNER / 2 * rd64(config + 120), at;
     if (k != 1) {
         *why = "status refresh: the runner's peer is not the one entry";
         return;
@@ -6137,7 +6174,7 @@ static void run_node_p2p(const char *file, case_file *f) {
             else if (!s->lookups) why = "no lookup";
 #if FORK >= FORK_FULU
             uint8_t cgc[8];
-            uint64_t v = rd64(config + 288), nb = 0; /* CUSTODY_REQUIREMENT, big-endian with no leading zero byte */
+            uint64_t v = rd64(config + 304), nb = 0; /* CUSTODY_REQUIREMENT, big-endian with no leading zero byte */
             for (uint64_t t = v; t; t >>= 8) nb++;
             for (uint64_t b = 0; b < nb; b++) cgc[b] = (uint8_t)(v >> (8 * (nb - 1 - b)));
             if (!why && !shell_entry(s, "cgc", cgc, nb)) why = "the record's cgc";
@@ -6363,7 +6400,7 @@ static void custody_columns(const uint8_t *node_id, uint64_t count, uint8_t *out
         *why = "get_custody_groups status";
         return;
     }
-    uint64_t groups = rd64(config + 280); /* NUMBER_OF_CUSTODY_GROUPS */
+    uint64_t groups = rd64(config + 296); /* NUMBER_OF_CUSTODY_GROUPS */
     for (uint64_t i = 0, n = rd64(list + 16); i < n; i++)
         for (uint64_t j = 0, g = rd64(list + 24 + 8 * i); j < 128 / groups; j++)
             out[(groups * j + g) / 8] |= (uint8_t)(1u << ((groups * j + g) % 8));
@@ -6372,7 +6409,7 @@ static void custody_columns(const uint8_t *node_id, uint64_t count, uint8_t *out
 /* The node's columns: of max(SAMPLES_PER_SLOT, CUSTODY_REQUIREMENT) groups of its node ID, the peer's. */
 static void node_columns(uint8_t *out, const char **why) {
     uint8_t nid[32];
-    uint64_t samples = rd64(config + 272), custody = rd64(config + 288);
+    uint64_t samples = rd64(config + 288), custody = rd64(config + 304);
     peer_node_id(nid, why);
     if (!*why) custody_columns(nid, samples > custody ? samples : custody, out, why);
 }
@@ -6621,14 +6658,14 @@ static void sync_once(tv parts, case_block **chain, size_t nchain, uint64_t last
     force_supernode = 0;
     uint64_t genesis_ms = *why ? 0 : rd64(m.store + STORE_GENESIS_TIME_MS);
     if (!*why) { /* with half the columns, a slot later: the node waits a third of a block's slot before it rebuilds */
-        shell_event(s, EV_TICK, last_ms + (sync_half ? rd64(config + 104) : 0), NULL, 0);
+        shell_event(s, EV_TICK, last_ms + (sync_half ? rd64(config + 120) : 0), NULL, 0);
         shell_settle(&m, why);
     }
     struct p2p_net net;
     uint8_t gvr[32], ncfg[CONFIG_SIZE], status[96] = {0}, digest[8] = {0}, record[24 + 300];
     memcpy(gvr, m.anchor + field_offset("BeaconState", 1), 32);
     node_config(ncfg);
-    uint64_t epoch = last_ms < genesis_ms ? 0 : (last_ms - genesis_ms) / rd64(config + 104) / SLOTS_PER_EPOCH_RUNNER;
+    uint64_t epoch = last_ms < genesis_ms ? 0 : (last_ms - genesis_ms) / rd64(config + 120) / SLOTS_PER_EPOCH_RUNNER;
     CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), digest);
     memcpy(status, digest, 4); /* fork_digest, finalized (0, 0), head_root, head_slot, earliest_available_slot */
     memcpy(status + 44, chain[nchain - 1]->root, 32);
@@ -6649,7 +6686,7 @@ static void sync_once(tv parts, case_block **chain, size_t nchain, uint64_t last
         uint8_t nid[32], cols[16];
         node_columns(cols, why); /* with no sidecars, a peer of CUSTODY_REQUIREMENT groups: the node asks for those */
         if (sync_supernode) memset(cols, 0xFF, 16); /* a supernode: every column */
-        net.peer_cgc = no_blobs && !sync_retry ? rd64(config + 288) : rd64(config + 280);
+        net.peer_cgc = no_blobs && !sync_retry ? rd64(config + 304) : rd64(config + 296);
         if (!*why) peer_node_id(nid, why);
         if (!*why && no_blobs && !sync_retry) custody_columns(nid, net.peer_cgc, net.want_columns, why);
         else if (!*why) memcpy(net.want_columns, cols, 16);
@@ -6723,7 +6760,7 @@ static void sync_once(tv parts, case_block **chain, size_t nchain, uint64_t last
                 net.skip_column = 0;
             }
 #endif
-            uint64_t later = rd64(config + 104) > 4000 ? rd64(config + 104) : 4000; /* NODE_SIDECAR_RETRY_MS */
+            uint64_t later = rd64(config + 120) > 4000 ? rd64(config + 120) : 4000; /* NODE_SIDECAR_RETRY_MS */
             if (!*why) shell_event(s, EV_TICK, last_ms + later, NULL, 0);
             if (!*why) p2p_run(&m, &net, p2p_synced, 0, why);
             if (*why && !strcmp(*why, "the network does not get there"))
@@ -6838,7 +6875,7 @@ static void status_check(tv parts, uint64_t last_ms, const char **why) {
     uint8_t gvr[32], ncfg[CONFIG_SIZE], status[96] = {0}, record[24 + 300];
     memcpy(gvr, m.anchor + field_offset("BeaconState", 1), 32);
     node_config(ncfg);
-    uint64_t epoch = last_ms < genesis_ms ? 0 : (last_ms - genesis_ms) / rd64(config + 104) / SLOTS_PER_EPOCH_RUNNER;
+    uint64_t epoch = last_ms < genesis_ms ? 0 : (last_ms - genesis_ms) / rd64(config + 120) / SLOTS_PER_EPOCH_RUNNER;
     CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), status);
     status[0] ^= 0xFF; /* another fork_digest; finalized (0, 0) */
     if (!*why) peer_record(gvr, epoch, record, why);
@@ -6932,7 +6969,7 @@ static void backfill_once(tv parts, case_block **chain, size_t nchain, uint64_t 
     if (!*why) {
         memcpy(gvr, m.anchor + field_offset("BeaconState", 1), 32);
         node_config(ncfg);
-        uint64_t epoch = last_ms < genesis_ms ? 0 : (last_ms - genesis_ms) / rd64(config + 104) / SLOTS_PER_EPOCH_RUNNER;
+        uint64_t epoch = last_ms < genesis_ms ? 0 : (last_ms - genesis_ms) / rd64(config + 120) / SLOTS_PER_EPOCH_RUNNER;
         CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), status);
         memcpy(status + 44, chain[nchain - 1]->root, 32); /* finalized (0, 0), head the chain's last block */
         wr64(status + 76, chain[nchain - 1]->slot);
@@ -6950,7 +6987,7 @@ static void backfill_once(tv parts, case_block **chain, size_t nchain, uint64_t 
 #if FORK >= FORK_FULU
             uint8_t cols[16];
             node_columns(cols, why);
-            net.peer_cgc = rd64(config + 280);
+            net.peer_cgc = rd64(config + 296);
             memcpy(net.want_columns, cols, 16);
 #endif
             bf_chain = chain;
@@ -6970,7 +7007,7 @@ static void backfill_once(tv parts, case_block **chain, size_t nchain, uint64_t 
                 wr64(net.status + 84, 0);
                 net.column_floor = 0;
                 uint64_t now = rd64(s->node + NODE_TIME_MS);
-                if (!*why) shell_event(s, EV_TICK, now + SLOTS_PER_EPOCH_RUNNER / 2 * rd64(config + 104), NULL, 0);
+                if (!*why) shell_event(s, EV_TICK, now + SLOTS_PER_EPOCH_RUNNER / 2 * rd64(config + 120), NULL, 0);
                 if (!*why) p2p_run(&m, &net, p2p_peer_earliest_zero, 0, why);
                 if (*why && !strcmp(*why, "the network does not get there")) *why = "backfill with a late peer: no Status asked after half an epoch";
                 if (!*why) p2p_run(&m, &net, p2p_backfill_weighed, 0, why); /* a request of that tick, before the new Status, ends */
@@ -7061,9 +7098,9 @@ static void drop_check(tv parts, const char **why) {
     }
     uint8_t *before = *why ? NULL : copy_of(db, rd64(db));
     if (!*why) { /* windows of 0 epochs, at a slot past the last block */
-        wr64(s->node + NODE_CONFIG + 376, 0);
-        wr64(s->node + NODE_CONFIG + 312, 0);
-        shell_event(s, EV_TICK, rd64(m.store + STORE_GENESIS_TIME_MS) + (3 * 8192) * rd64(config + 104), NULL, 0);
+        wr64(s->node + NODE_CONFIG + 392, 0);
+        wr64(s->node + NODE_CONFIG + 328, 0);
+        shell_event(s, EV_TICK, rd64(m.store + STORE_GENESIS_TIME_MS) + (3 * 8192) * rd64(config + 120), NULL, 0);
         shell_settle(&m, why);
     }
     if (!*why && (s->ndrops != 2 || s->drops[0] != (1ull << 63 | 0) || s->drops[1] != (1ull << 63 | 1)))
@@ -7253,9 +7290,9 @@ static int p2p_unsubscribed(struct p2p_net *net, int arg) { return net->untopics
 /* The gossip topics of a fork before fulu (node.md): five, sync_committee_contribution_and_proof and the two light client topics, bls_to_execution_change, blob subnets. */
 /* The topics of a fork the node joins: from phase0 those of its SUBNETS_PER_NODE attestation subnets too. */
 static int fork_topics(uint64_t fork) {
-    int t = 5 + (int)rd64(config + 336) + 3 * (fork >= FORK_ALTAIR) + (fork >= FORK_CAPELLA);
-    if (fork == FORK_DENEB) t += (int)rd64(config + 392 + 16 * 32 + 112);   /* BLOB_SIDECAR_SUBNET_COUNT */
-    if (fork == FORK_ELECTRA) t += (int)rd64(config + 392 + 16 * 32 + 120); /* BLOB_SIDECAR_SUBNET_COUNT_ELECTRA */
+    int t = 5 + (int)rd64(config + 352) + 3 * (fork >= FORK_ALTAIR) + (fork >= FORK_CAPELLA);
+    if (fork == FORK_DENEB) t += (int)rd64(config + 408 + 16 * 32 + 112);   /* BLOB_SIDECAR_SUBNET_COUNT */
+    if (fork == FORK_ELECTRA) t += (int)rd64(config + 408 + 16 * 32 + 120); /* BLOB_SIDECAR_SUBNET_COUNT_ELECTRA */
     return t;
 }
 
@@ -7272,7 +7309,7 @@ static void fc_subscribe_check(tv parts, const char **why) {
     struct node_shell *s = shell_open(&n, parts, &anchor_block, why);
     shell_next_fork_epoch = UINT64_MAX;
     uint64_t genesis_ms = *why ? 0 : rd64(n.store + STORE_GENESIS_TIME_MS);
-    uint64_t epoch_ms = rd64(config + 104) * SLOTS_PER_EPOCH_RUNNER;
+    uint64_t epoch_ms = rd64(config + 120) * SLOTS_PER_EPOCH_RUNNER;
     struct p2p_net net;
     int now = fork_topics(FORK), next = 0;
 #if FORK + 1 < FORK_FULU
@@ -7280,9 +7317,9 @@ static void fc_subscribe_check(tv parts, const char **why) {
 #else
     uint8_t subnets[16] = {0}; /* fulu: the subnets of the columns the node samples, Node_columns at 440 */
     const uint8_t *cols = s->node + 440;
-    for (uint64_t c = 0, sc = rd64(config + 296); c < 128 && sc && !*why; c++) /* DATA_COLUMN_SIDECAR_SUBNET_COUNT */
+    for (uint64_t c = 0, sc = rd64(config + 312); c < 128 && sc && !*why; c++) /* DATA_COLUMN_SIDECAR_SUBNET_COUNT */
         if (cols[c / 8] >> (c % 8) & 1) subnets[(c % sc) / 8] |= (uint8_t)(1u << ((c % sc) % 8));
-    next = 9 + (int)rd64(config + 336); /* SUBNETS_PER_NODE; five, the contribution, the light client and bls_to_execution_change topics */
+    next = 9 + (int)rd64(config + 352); /* SUBNETS_PER_NODE; five, the contribution, the light client and bls_to_execution_change topics */
     for (int c = 0; c < 128; c++) next += subnets[c / 8] >> (c % 8) & 1;
 #endif
     if (!*why) p2p_open(&n, &net, why);
@@ -7332,7 +7369,7 @@ static void p2p_settle(fc_node *n, struct p2p_net *net, const char **why) {
  */
 static int gossip_case(tv parts, uint64_t genesis_ms) {
     tv steps = tv_get(parts, "steps"), st = steps ? steps + 9 : NULL;
-    uint64_t now = 0, slots[256], nslots = 0, slot_ms = rd64(config + 104);
+    uint64_t now = 0, slots[256], nslots = 0, slot_ms = rd64(config + 120);
     for (uint64_t k = 0, c = steps ? rd64(steps + 1) : 0; k < c; k++, st = tv_skip(st)) {
         tv v = tv_get(st, "valid");
         if (tv_get(st, "payload_status")) return 0;
@@ -7525,13 +7562,13 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
     memcpy(gvr, n.anchor + field_offset("BeaconState", 1), 32);
     node_config(ncfg);
     p2p_open(&n, &net, why);
-    int topics = 5 + (int)rd64(config + 336); /* the node's topics reach the peer, its attestation subnets': from fulu, those of its column subnets too */
+    int topics = 5 + (int)rd64(config + 352); /* the node's topics reach the peer, its attestation subnets': from fulu, those of its column subnets too */
 #if FORK >= FORK_FULU
     uint8_t cols[16], subnets[16] = {0};
     node_columns(cols, why);
-    for (uint64_t c = 0, sc = rd64(config + 296); c < 128 && sc && !*why; c++) /* DATA_COLUMN_SIDECAR_SUBNET_COUNT */
+    for (uint64_t c = 0, sc = rd64(config + 312); c < 128 && sc && !*why; c++) /* DATA_COLUMN_SIDECAR_SUBNET_COUNT */
         if (cols[c / 8] >> (c % 8) & 1) subnets[(c % sc) / 8] |= (uint8_t)(1u << ((c % sc) % 8));
-    topics = 9 + (int)rd64(config + 336);
+    topics = 9 + (int)rd64(config + 352);
     for (int c = 0; c < 128; c++) topics += subnets[c / 8] >> (c % 8) & 1;
 #endif
     if (!*why) p2p_run(&n, &net, p2p_subscribed, topics, why);
@@ -7555,7 +7592,7 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
             tv nm = tv_get(st, "attester_slashing");
             snprintf(key, sizeof key, "%.*s", (int)rd64(nm + 1), (const char *)(nm + 9));
             const uint8_t *bytes = tv_bytes(tv_get(parts, key), &olen);
-            uint64_t epoch = now_ms < genesis_ms ? 0 : (now_ms - genesis_ms) / rd64(config + 104) / SLOTS_PER_EPOCH_RUNNER;
+            uint64_t epoch = now_ms < genesis_ms ? 0 : (now_ms - genesis_ms) / rd64(config + 120) / SLOTS_PER_EPOCH_RUNNER;
             uint8_t topic[24] = {0}, list[24 + 128];
             wr64(list, sizeof list);
             CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), topic);
@@ -7621,7 +7658,7 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
                 const uint8_t *cb = (cols[c / 8] >> (c % 8) & 1) ? case_column(parts, tv_get(st, "columns"), c, &len) : NULL;
                 if (!cb) continue;
                 wr64(topic + 8, GOSSIP_DATA_COLUMN_SIDECAR_TOPIC);
-                wr64(topic + 16, c % rd64(config + 296));
+                wr64(topic + 16, c % rd64(config + 312));
                 wr64(list, sizeof list);
                 if (CALL(lantern_gossip_topic, topic, list) != 0) *why = "gossip_topic status";
                 if (!*why) p2p_publish(&net, list + 24, rd64(list + 16), cb, len, why);
@@ -7658,7 +7695,7 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
                 uint64_t glen = 0, before = s->nresults[0];
                 uint8_t *agg = h ? test_aggregate(h->b, bytes, olen, &glen, why) : NULL;
                 if (agg && !*why) {
-                    uint64_t epoch = now_ms < genesis_ms ? 0 : (now_ms - genesis_ms) / rd64(config + 104) / SLOTS_PER_EPOCH_RUNNER;
+                    uint64_t epoch = now_ms < genesis_ms ? 0 : (now_ms - genesis_ms) / rd64(config + 120) / SLOTS_PER_EPOCH_RUNNER;
                     uint8_t topic[24] = {0}, list[24 + 128];
                     wr64(list, sizeof list);
                     CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), topic);
@@ -8483,8 +8520,8 @@ static void p2p_lc_validate_check(fc_node *n, struct p2p_net *net, const uint8_t
     lc_gossip g;
     lc_gossip_open(n, net, gvr, &g, why);
     memset(s->node + NODE_LC_FIELDS, 0, 24);
-    uint64_t genesis_ms = rd64(n->store + STORE_GENESIS_TIME_MS), slot_ms = rd64(config + 104);
-    uint64_t due_ms = rd64(config + 256) * slot_ms / 10000, disparity = rd64(config + 328); /* SYNC_MESSAGE_DUE_BPS, MAXIMUM_GOSSIP_CLOCK_DISPARITY */
+    uint64_t genesis_ms = rd64(n->store + STORE_GENESIS_TIME_MS), slot_ms = rd64(config + 120);
+    uint64_t due_ms = rd64(config + 272) * slot_ms / 10000, disparity = rd64(config + 344); /* SYNC_MESSAGE_DUE_BPS, MAXIMUM_GOSSIP_CLOCK_DISPARITY */
     int late = 1 - early;
     if (!*why && g.goes[early]) {
         uint64_t due = genesis_ms + g.slots[early][2] * slot_ms + due_ms, len = rd64(g.want[early] + 16);
@@ -8890,7 +8927,7 @@ static int seen_index_has(const uint8_t *seen, const uint8_t *k) {
  * index and no dropped one is; a second prune changes nothing; blocks and headers stay.
  */
 static void seen_prune_check(const char **why) {
-    const uint64_t spe = SLOTS_PER_EPOCH_RUNNER, slot_ms = rd64(config + 104);
+    const uint64_t spe = SLOTS_PER_EPOCH_RUNNER, slot_ms = rd64(config + 120);
     const uint64_t s = 9 * spe + 3, fe = 2, f = fe * spe;
     const uint64_t first_epoch = s / spe - 3, sync_first = s - 1;
     seen_buf seen = {NULL, 0, {64, 16, 4, 64}};
@@ -9093,7 +9130,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 if (st != 0) why = "seen_add_block status";
             } else { /* imported: on_tick to its slot, then on_block */
                 uint64_t slot = rd64(block + field_offset("BeaconBlock", 0)), result = 0;
-                uint64_t ms = rd64(n.store + STORE_GENESIS_TIME_MS) + slot * rd64(config + 104);
+                uint64_t ms = rd64(n.store + STORE_GENESIS_TIME_MS) + slot * rd64(config + 120);
                 if (rd64(n.store + STORE_TIME_MS) < ms && CALL(LF(on_tick), n.store, &ms, &result) != 0) why = "on_tick status";
                 kept_state *parent = kept_of(&n, block + field_offset("BeaconBlock", 2));
                 if (!parent) why = "a block's parent is not imported";
@@ -9321,7 +9358,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                    (lantern_seen_prune), and a later message of that key with data.index 1 is IGNORE, as the time
                    check comes before the seen check and the data.index check. */
                 uint64_t target = rd64(msg + field_offset("SingleAttestation", 2) + field_offset("AttestationData", 4));
-                uint64_t spe = SLOTS_PER_EPOCH_RUNNER, range = rd64(config + 392 + 16 * 32 + 104), slot_ms = rd64(config + 104);
+                uint64_t spe = SLOTS_PER_EPOCH_RUNNER, range = rd64(config + 408 + 16 * 32 + 104), slot_ms = rd64(config + 120);
                 uint64_t later = rd64(n.store + STORE_GENESIS_TIME_MS) + ((target + 3) * spe + range + 2) * slot_ms, was = rd64(n.store + STORE_TIME_MS);
                 uint8_t *s2 = copy_of(seen.b, seen.size), *crafted = copy_of(msg, vsize), key[32];
                 uint64_t r3 = 0, st3;
@@ -11735,7 +11772,7 @@ static void api_subscribe(fc_node *n, const char *path, const char *body, uint64
  */
 static void api_subscribe_check(fc_node *n, struct p2p_net *net, const char **why) {
     struct node_shell *s = n->shell;
-    uint64_t slot = 0, genesis_ms = rd64(n->store + STORE_GENESIS_TIME_MS), slot_ms = rd64(config + 104);
+    uint64_t slot = 0, genesis_ms = rd64(n->store + STORE_GENESIS_TIME_MS), slot_ms = rd64(config + 120);
     uint64_t attnets = rd64(s->node + 712), max = strcmp(PRESET, "minimal") ? 64u : 4u, c, at = 0; /* MAX_COMMITTEES_PER_SLOT */
     char body[256];
     if (CALL(LF(get_current_slot), n->store, &slot) != 0) {
@@ -11812,17 +11849,17 @@ static void api_subscribe_check(fc_node *n, struct p2p_net *net, const char **wh
 static unsigned long custody_raises; /* the raises the custody checks saw */
 static void custody_check(fc_node *n, struct p2p_net *net, const uint8_t *status, uint64_t slen, const char **why) {
     struct node_shell *s = n->shell;
-    uint64_t genesis_ms = rd64(n->store + STORE_GENESIS_TIME_MS), slot_ms = rd64(config + 104), slot = 0;
+    uint64_t genesis_ms = rd64(n->store + STORE_GENESIS_TIME_MS), slot_ms = rd64(config + 120), slot = 0;
     if (CALL(LF(get_current_slot), n->store, &slot) != 0) {
         *why = "custody: get_current_slot status";
         return;
     }
     uint64_t epoch = slot / SLOTS_PER_EPOCH_RUNNER, ref = field_offset("BeaconState", 11);
     const uint8_t *st = n->anchor, *vals = st + rd64(st + ref);
-    uint64_t nvals = rd64(st + ref + 8), total = 0, groups_n = rd64(config + 280), samples = rd64(config + 272);
+    uint64_t nvals = rd64(st + ref + 8), total = 0, groups_n = rd64(config + 296), samples = rd64(config + 288);
     for (uint64_t i = 0; i < 10 && i < nvals; i++) total += rd64(vals + 128 * i + 80); /* Validator effective_balance */
-    uint64_t need = rd64(config + 368) ? total / rd64(config + 368) : groups_n;
-    if (need < rd64(config + 360)) need = rd64(config + 360); /* VALIDATOR_CUSTODY_REQUIREMENT */
+    uint64_t need = rd64(config + 384) ? total / rd64(config + 384) : groups_n;
+    if (need < rd64(config + 376)) need = rd64(config + 376); /* VALIDATOR_CUSTODY_REQUIREMENT */
     if (need > groups_n) need = groups_n;
     uint64_t cur = rd64(s->node + NODE_ARCHIVE + 56), want = need > cur ? need : cur, count = want > samples ? want : samples;
     uint8_t before[16], cols[16] = {0}, *gout = buffer(24 + 8 * count);
@@ -11840,7 +11877,7 @@ static void custody_check(fc_node *n, struct p2p_net *net, const uint8_t *status
         free(cout);
     }
     free(gout);
-    uint64_t subnets = rd64(config + 296), k = 0;
+    uint64_t subnets = rd64(config + 312), k = 0;
     for (uint64_t sn = 0; sn < subnets && sn < 128 && !*why; sn++) { /* the subnets of the new columns that the old had not */
         int had = 0, has = 0;
         for (uint64_t c = sn; c < 128; c += subnets) {
@@ -12206,7 +12243,7 @@ static void api_supernode_identity(fc_node *n, const char **why) {
     uint64_t glen = 0;
     uint8_t *g = *why ? NULL : api_normalize(n->shell, &glen, why);
     char want[64];
-    snprintf(want, sizeof want, "\"custody_group_count\":\"%llu\"", (unsigned long long)rd64(config + 280));
+    snprintf(want, sizeof want, "\"custody_group_count\":\"%llu\"", (unsigned long long)rd64(config + 296));
     if (!*why && (glen < 17 || memcmp(g, "HTTP/1.1 200 OK\r\n", 17) || !find_bytes((const char *)g, glen, want)))
         *why = "a supernode's getNetworkIdentity: custody_group_count is not NUMBER_OF_CUSTODY_GROUPS";
     if (!*why) *why = api_clean(n->shell);
@@ -12367,7 +12404,7 @@ static void api_lookup_checks(fc_node *n, tv parts, const char **why) {
         }
         api_lookups++;
     }
-    uint64_t store_slot = (rd64(n->store + STORE_TIME_MS) - rd64(n->store + STORE_GENESIS_TIME_MS)) / rd64(config + 104);
+    uint64_t store_slot = (rd64(n->store + STORE_TIME_MS) - rd64(n->store + STORE_GENESIS_TIME_MS)) / rd64(config + 120);
     uint64_t last = store_slot < head_slot + SLOTS_PER_EPOCH_RUNNER + 1 ? store_slot : head_slot + SLOTS_PER_EPOCH_RUNNER + 1;
     uint64_t size = 0;
     for (size_t b = 0; b < s->nbufs; b++)
@@ -13300,6 +13337,7 @@ int main(int argc, char **argv) {
         /* The signatures-off runner runs only the handlers whose cases can have bls_setting 2. */
         if (!bls_off && !strcmp(kind, "descriptors")) run_descriptors(file, &f);
         else if (!bls_off && !strncmp(kind, "ssz_static-", 11)) run_ssz_static(file, kind + 11, &f);
+#if GLOAS_STEP(9)
         else if (!bls_off && !strncmp(kind, "epoch_processing-", 17)) run_epoch(file, kind + 17, &f);
         else if (!bls_off && !strcmp(kind, "shuffling-core")) run_shuffling(file, &f);
         else if (!strncmp(kind, "operations-", 11)) run_operations(file, kind + 11, &f);
@@ -13363,6 +13401,7 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "light_client-data_collection")) run_lc_data_collection(file, &f);
 #endif
         else if (!bls_off && !strcmp(kind, "lc-header")) run_lc_header(file, &f);
+#endif
         else {
             if (!bls_off) printf("SKIP %s: the runner has no handler for it\n", file);
             free(f.data);

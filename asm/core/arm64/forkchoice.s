@@ -941,7 +941,11 @@ SPEC_FUNCTION get_forkchoice_store
     add     x10, sp, #(L + 32)
     COPY32  x9, x10
     str     xzr, [x28, #BlockNode_timely]
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_GLOAS
+    ADDQ    x9, x19, BeaconState_latest_block_hash      /* the anchor state's payload hash, VALID */
+    add     x10, x28, #BlockNode_block_hash
+    COPY32  x10, x9
+.elseif FORK >= FORK_BELLATRIX
     LDQ     x9, x19, BeaconState_latest_execution_payload_header  /* the anchor state's payload hash, VALID */
     add     x9, x19, x9
     add     x9, x9, #ExecutionPayloadHeader_block_hash
@@ -1791,7 +1795,14 @@ SPEC_FUNCTION on_block
     COPY40  x9, x10
     ldr     x9, [sp, #(L + 280)]            /* block_timeliness[block_root] */
     str     x9, [x28, #BlockNode_timely]
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_GLOAS
+    PART    x9, x10, x25, BeaconBlock_body  /* the hash of the payload its bid commits to */
+    PART    x11, x10, x9, BeaconBlockBody_signed_execution_payload_bid
+    PART    x9, x10, x11, SignedExecutionPayloadBid_message
+    add     x9, x9, #ExecutionPayloadBid_block_hash
+    add     x10, x28, #BlockNode_block_hash
+    COPY32  x10, x9
+.elseif FORK >= FORK_BELLATRIX
     PART    x9, x10, x25, BeaconBlock_body  /* the payload's hash and status */
     PART    x11, x10, x9, BeaconBlockBody_execution_payload
     add     x9, x11, #ExecutionPayload_block_hash
@@ -1879,7 +1890,7 @@ SPEC_FUNCTION is_data_available
 SPEC_END is_data_available
 .endif
 
-.if FORK >= FORK_FULU
+.if FORK == FORK_FULU
 
 /* x19 sidecar, x20 config, x21 out. Locals: L epoch, L+8 blob parameters (16). */
 SPEC_FUNCTION verify_data_column_sidecar

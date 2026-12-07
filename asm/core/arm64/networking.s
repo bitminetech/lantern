@@ -2338,19 +2338,21 @@ SPEC_FUNCTION \name
 SPEC_END \name
 .endm
 
+.if FORK <= FORK_FULU
 BEACON_BLOCK_GOSSIP validate_beacon_block_gossip, 0, SignedBeaconBlock_message, SignedBeaconBlock_signature, lantern_type_BeaconBlock, BeaconBlockBody_execution_payload, ExecutionPayload_timestamp, BeaconBlockBody_blob_kzg_commitments
+.endif
 
 /*
  * The same checks of a SignedBlindedBeaconBlock (networking.md, lantern_validate_blinded_block_gossip):
  * its header's timestamp, its commitments, the root of its BlindedBeaconBlock; execution is enabled.
  */
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 .if (SignedBlindedBeaconBlock_message != SignedBeaconBlock_message) || (BlindedBeaconBlock_slot != BeaconBlock_slot) || (BlindedBeaconBlock_proposer_index != BeaconBlock_proposer_index) || (BlindedBeaconBlock_parent_root != BeaconBlock_parent_root) || (BlindedBeaconBlock_body != BeaconBlock_body)
 .error "the blinded block's fields are not those of the block"
 .endif
 BEACON_BLOCK_GOSSIP validate_blinded_block_gossip, 1, SignedBlindedBeaconBlock_message, SignedBlindedBeaconBlock_signature, lantern_type_BlindedBeaconBlock, BlindedBeaconBlockBody_execution_payload_header, ExecutionPayloadHeader_timestamp, BlindedBeaconBlockBody_blob_kzg_commitments
 .else
-/* Before bellatrix: no blinded block. */
+/* Before bellatrix and from gloas: no blinded block. */
 SPEC_FUNCTION validate_blinded_block_gossip
     FRAME 0
     mov     x0, #LANTERN_INVALID_EVENT
@@ -2381,6 +2383,9 @@ SPEC_LEAF compute_subnet_for_data_column_sidecar
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
     ret
 SPEC_END compute_subnet_for_data_column_sidecar
+.endif
+
+.if FORK == FORK_FULU
 
 /*
  * x0 = status, x1 = is_valid_merkle_branch(hash_tree_root of the x2 commitments at x1, the branch at x3,
@@ -2602,7 +2607,7 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 
 .endif
 
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 /*
  * The time checks of a sidecar before its Seen check (networking.md): x0 = 1 when the BeaconBlockHeader at x0
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes x20 store, x22
@@ -2861,7 +2866,7 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
 SPEC_END validate_blob_sidecar_gossip
 .endif
 
-.if FORK >= FORK_FULU
+.if FORK == FORK_FULU
 
 /*
  * x19 seen, x20 store, x21 sidecar, x22 current_time_ms, x23 head state, x24 proposer state, x25 scratch,

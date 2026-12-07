@@ -50,7 +50,7 @@ docker run --rm -v "$root:/src" -v "$out:/out" lantern-build sh -eu -c '
     fi
     [ -x /out/.venv/bin/python ] || python3 -m venv /out/.venv
     /out/.venv/bin/pip install -q --disable-pip-version-check -r tests/generator/requirements.txt
-    [ -f $spec/tests/core/pyspec/eth_consensus_specs/fulu/mainnet.py ] || (cd $spec && /out/.venv/bin/python -m pysetup.generate_specs --all-forks)
+    [ -f $spec/tests/core/pyspec/eth_consensus_specs/gloas/mainnet.py ] || (cd $spec && /out/.venv/bin/python -m pysetup.generate_specs --all-forks)
     PYTHONPATH=$spec/tests/core/pyspec:$spec:/src/build/deps/asm-ssz/tests/generator CONSENSUS_SPECS=$spec BEACON_APIS=$apis BEACON_APIS_V5=$apis5 BEACON_METRICS=$metrics \
         /out/.venv/bin/python tests/generator/generate.py /out "$@"
 ' sh "$@"

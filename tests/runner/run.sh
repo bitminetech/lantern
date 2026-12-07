@@ -29,7 +29,7 @@ trap 'rm -rf "$logs"' EXIT
 
 # One work line for each runner and file, the largest files first, so that the
 # longest processes start early.
-forks="phase0 altair bellatrix capella deneb electra fulu"
+forks="phase0 altair bellatrix capella deneb electra fulu gloas"
 for file in $(cd "$vectors" && ls -S $files); do
     preset=${file%%-*}
     rest=${file#*-}

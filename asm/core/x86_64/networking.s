@@ -2384,19 +2384,21 @@ SPEC_FUNCTION \name
 SPEC_END \name
 .endm
 
+.if FORK <= FORK_FULU
 BEACON_BLOCK_GOSSIP validate_beacon_block_gossip, 0, SignedBeaconBlock_message, SignedBeaconBlock_signature, lantern_type_BeaconBlock, BeaconBlockBody_execution_payload, ExecutionPayload_timestamp, BeaconBlockBody_blob_kzg_commitments
+.endif
 
 /*
  * The same checks of a SignedBlindedBeaconBlock (networking.md, lantern_validate_blinded_block_gossip):
  * its header's timestamp, its commitments, the root of its BlindedBeaconBlock; execution is enabled.
  */
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 .if (SignedBlindedBeaconBlock_message != SignedBeaconBlock_message) || (BlindedBeaconBlock_slot != BeaconBlock_slot) || (BlindedBeaconBlock_proposer_index != BeaconBlock_proposer_index) || (BlindedBeaconBlock_parent_root != BeaconBlock_parent_root) || (BlindedBeaconBlock_body != BeaconBlock_body)
 .error "the blinded block's fields are not those of the block"
 .endif
 BEACON_BLOCK_GOSSIP validate_blinded_block_gossip, 1, SignedBlindedBeaconBlock_message, SignedBlindedBeaconBlock_signature, lantern_type_BlindedBeaconBlock, BlindedBeaconBlockBody_execution_payload_header, ExecutionPayloadHeader_timestamp, BlindedBeaconBlockBody_blob_kzg_commitments
 .else
-/* Before bellatrix: no blinded block. */
+/* Before bellatrix and from gloas: no blinded block. */
 SPEC_FUNCTION validate_blinded_block_gossip
     FRAME 0
     mov     $LANTERN_INVALID_EVENT, %eax
@@ -2430,6 +2432,9 @@ SPEC_LEAF compute_subnet_for_data_column_sidecar
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret
 SPEC_END compute_subnet_for_data_column_sidecar
+.endif
+
+.if FORK == FORK_FULU
 
 /*
  * rax = status, rdx = is_valid_merkle_branch(hash_tree_root of the rdx commitments at rsi, the branch at rcx,
@@ -2647,7 +2652,7 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 
 .endif
 
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 /*
  * The time checks of a sidecar before its Seen check (networking.md): rax = 1 when the BeaconBlockHeader at rax
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes rbp store, r13
@@ -2919,7 +2924,7 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
 SPEC_END validate_blob_sidecar_gossip
 .endif
 
-.if FORK >= FORK_FULU
+.if FORK == FORK_FULU
 
 /*
  * rbx seen, rbp store, r12 sidecar, r13 current_time_ms, r14 head state, r15 scratch; S9 the block header,

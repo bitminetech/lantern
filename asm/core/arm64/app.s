@@ -365,7 +365,7 @@ END_FUNCTION lantern_app_time_text
 /* The x1 bytes at x0 join the log line, as far as it has room. Uses x0, x1, x9-x12. */
 LOCAL_FUNCTION lantern_app_line_text
     UNWIND_END_PROLOGUE
-    add     x9, x19, #APP_LINE
+    ADDQ     x9, x19, APP_LINE
     ldr     x10, [x9, #16]
     mov     x11, #APP_LINE_MAX
     sub     x11, x11, x10
@@ -445,9 +445,9 @@ LOCAL_FUNCTION lantern_app_line_end
     add     x0, sp, #24
     CALL_GLOBAL lantern_shell_time_ms
     ldr     x0, [sp, #24]
-    add     x1, x19, #(APP_LINE + 24)
+    ADDQ     x1, x19, APP_LINE + 24
     bl      lantern_app_time_text
-    add     x9, x19, #(APP_LINE + 24)
+    ADDQ     x9, x19, APP_LINE + 24
     mov     w10, #0x20
     strb    w10, [x9, #23]
     strb    w10, [x9, #29]
@@ -466,7 +466,7 @@ LOCAL_FUNCTION lantern_app_line_end
     ldr     x12, [sp, #16]                  /* the metrics: the line by its level (0 error to 3 debug) */
     AM_INC_AT log_lines, x12
     add     x0, x19, #APP_STREAM
-    add     x1, x19, #APP_LINE
+    ADDQ     x1, x19, APP_LINE
     CALL_GLOBAL lantern_shell_write
 9:  UNFRAME 32
 END_FUNCTION lantern_app_line_end
@@ -4962,7 +4962,7 @@ END_FUNCTION lantern_app_line_clear
 /* The bytes of the log line go to the text field at x0 of the view (its length, then its bytes, at most x1). */
 LOCAL_FUNCTION lantern_app_line_to
     FRAME 0
-    add     x9, x19, #APP_LINE
+    ADDQ     x9, x19, APP_LINE
     ldr     x2, [x9, #16]
     cmp     x2, x1
     csel    x2, x2, x1, ls
@@ -6661,7 +6661,7 @@ FUNCTION lantern_app_main
     str     x20, [x19, #APP_ARGS]
     MOVQ    x9, 24 + APP_LINE_MAX
     mov     x10, #24
-    add     x11, x19, #APP_LINE
+    ADDQ     x11, x19, APP_LINE
     stp     x9, x10, [x11]
     MOVQ    x9, 24 + APP_PATH_MAX
     ADDQ    x11, x19, APP_PATH

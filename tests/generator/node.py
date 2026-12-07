@@ -699,7 +699,7 @@ def payload_cases(fork, preset):
     state, block = run(spec, schedule(fork), lambda: payload_anchor(spec, fork))
     root = spec.hash_tree_root(block)
     slot_ms = int(spec.config.SLOT_DURATION_MS)
-    due_ms = slot_ms * int(spec.config.ATTESTATION_DUE_BPS) // 10000
+    due_ms = int(spec.get_attestation_due_ms())  # rounded to the nearest millisecond
     start = lambda slot: int(state.genesis_time) * 1000 + int(slot) * slot_ms
     a = int(state.slot)
     fcu = 1 if fork == "bellatrix" else 2 if fork == "capella" else 3
@@ -2417,8 +2417,8 @@ def constants(path):
 
 def config_bodies(fork, preset):
     """The bodies of getSpec, getForkSchedule and getDepositContract (beacon-api.md, lantern_node_api_event): the
-    pinned config with the fork epochs of schedule(fork), the presets, and the constants of the fulu
-    module. The config keys and their kinds: CONFIG_KEYS of include/lantern.inc (config.md)."""
+    pinned config with the fork epochs of schedule(fork), the presets, and the constants of the newest
+    fork's module. The config keys and their kinds: CONFIG_KEYS of include/lantern.inc (config.md)."""
     import re
     from ruamel.yaml import YAML
     root = pathlib.Path(os.environ["CONSENSUS_SPECS"])
@@ -2454,7 +2454,7 @@ def config_bodies(fork, preset):
         for name, v in YAML(typ="safe").load((root / "presets" / preset / f"{f}.yaml").read_text()).items():
             assert isinstance(v, int)
             pairs.append((name.encode(), q(v)))
-    last = module("fulu", preset)
+    last = module(FORKS[-1], preset)
     for f in FORKS:
         for name in constants(root / "specs" / f / "beacon-chain.md"):
             v = getattr(last, name)

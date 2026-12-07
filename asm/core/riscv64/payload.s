@@ -182,7 +182,7 @@ SPEC_FUNCTION is_execution_enabled
 SPEC_END is_execution_enabled
 .endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /*
  * s1 state, s2 body, s3 execution_valid, s4 config, s5 scratch, s6 result,
  * s7 payload, s8 the new header, s9 scratch size.
@@ -280,7 +280,7 @@ SPEC_FUNCTION process_execution_payload
 SPEC_END process_execution_payload
 .endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /*
  * The ExecutionPayloadHeader of payload s7 at a0, with scratch s5 of size s9 whose last
  * HEADER_ROOM bytes hold a0. Uses the callee saved registers of
@@ -372,7 +372,7 @@ LOCAL_FUNCTION lantern_build_payload_header
 END_FUNCTION lantern_build_payload_header
 .endif
 
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 .if (ExecutionPayload_parent_hash != ExecutionPayloadHeader_parent_hash) || (ExecutionPayload_prev_randao != ExecutionPayloadHeader_prev_randao) || (ExecutionPayload_block_number != ExecutionPayloadHeader_block_number)
 .error "build_payload_header copies parent_hash to prev_randao in one block"
 .endif

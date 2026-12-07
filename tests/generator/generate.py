@@ -22,7 +22,7 @@ import urllib.request
 
 import snappy
 from ruamel.yaml import YAML
-from ssz.container import Container
+from ssz.container import Container, ProgressiveContainer
 
 import descriptor  # asm-ssz tests/generator/descriptor.py, at the pin in platform/deps.sh
 import p2p  # lantern's p2p helper cases, from the pinned spec modules
@@ -48,7 +48,7 @@ ARCHIVES = {  # SHA-256 of each archive of consensus-specs v1.7.0-beta.5 (36888e
 # tests/generators/compliance_runners: the minimal preset only.
 COMPTESTS = ("comptests.tar.gz", "minimal", "4d569d66cbffb7df413649e192d4b9cc67ad162db2c2c36b7113b8f95193d4c8")
 # The forks of lantern's core, in order (include/forks.inc).
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
 # Spec test runners outside lantern's scope: it has no fast confirmation.
 SKIP = {"fast_confirmation"}
 # Spec test handlers outside its scope: light_client/sync is the light client's own
@@ -197,7 +197,8 @@ def write_descriptors(path, fork, preset):
     types = {}
     for name in sorted(dir(spec)):
         t = getattr(spec, name)
-        if isinstance(t, type) and issubclass(t, Container) and t is not Container and t.__name__ == name:
+        if (isinstance(t, type) and issubclass(t, (Container, ProgressiveContainer))
+                and t not in (Container, ProgressiveContainer) and t.__name__ == name):
             try:
                 types[name] = descriptor.build(t)
             except ValueError:

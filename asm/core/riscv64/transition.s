@@ -271,7 +271,7 @@ SPEC_FUNCTION process_operations
 .if FORK >= FORK_CAPELLA
     FOR_FIXED s2, BeaconBlockBody_bls_to_execution_changes, SignedBLSToExecutionChange__mem, lantern_process_bls_to_execution_change
 .endif
-.if FORK >= FORK_ELECTRA
+.if FORK >= FORK_ELECTRA && FORK <= FORK_FULU
     PART    s9, t0, s2, BeaconBlockBody_execution_requests
     FOR_FIXED s9, ExecutionRequests_deposits, DepositRequest__mem, lantern_process_deposit_request
     FOR_FIXED s9, ExecutionRequests_withdrawals, WithdrawalRequest__mem, lantern_process_withdrawal_request
@@ -295,13 +295,19 @@ SPEC_END process_operations
 .endm
 
 .if FORK >= FORK_ELECTRA
+/* The execution requests of a block body: from gloas, those of the parent's payload. */
+.if FORK >= FORK_GLOAS
+.set BODY_REQUESTS, BeaconBlockBody_parent_execution_requests
+.else
+.set BODY_REQUESTS, BeaconBlockBody_execution_requests
+.endif
 /*
  * a0 = LANTERN_OK when state a0 has room for the appends of the execution requests of
  * block body a1 and t4 more pending deposits, else LANTERN_BUFFER_TOO_SMALL. A leaf.
  */
 LOCAL_FUNCTION lantern_requests_room
     UNWIND_END_PROLOGUE
-    PART    a2, a3, a1, BeaconBlockBody_execution_requests
+    PART    a2, a3, a1, BODY_REQUESTS
     LDQ     a3, a2, ExecutionRequests_deposits + 8
     LDQ     a4, a2, ExecutionRequests_withdrawals + 8
     LDQ     a5, a2, ExecutionRequests_consolidations + 8
@@ -428,7 +434,7 @@ LOCAL_FUNCTION lantern_block_scratch
     mv      t1, t2
 1:
 .endif
-.if FORK >= FORK_BELLATRIX
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     PART    t3, t4, a1, BeaconBlockBody_execution_payload  # the payload: its header and transactions
     TX_BYTES t4, t3, t5
     li      t2, LANTERN_SCRATCH_FIXED + HEADER_ROOM + 24 + PAYLOAD_WLIST_BYTES
@@ -475,7 +481,7 @@ SPEC_FUNCTION process_block
     mv      a4, s6
     call    lantern_process_block_header
     BLOCK_STEP
-.if FORK >= FORK_CAPELLA
+.if FORK >= FORK_CAPELLA && FORK <= FORK_FULU
     sd      s8, 0(s5)
     mv      a0, s1
     PART    a1, t0, s7, BeaconBlockBody_execution_payload
