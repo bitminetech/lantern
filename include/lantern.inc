@@ -231,8 +231,7 @@
 .set StateCache_size, 0
 .set StateCache_validators, 8
 .set StateCache_pool, 16                       /* a ShellPool whose jobs hash its large trees, or 0 */
-.set StateCache_trees, 24
-.set STATE_CACHE_TREES, 16
+.set StateCache_trees, 24                      /* STATE_CACHE_TREES of them: the fork's stateroot.s */
 .set CacheTree_capacity, 0
 .set CacheTree_count, 8
 .set CacheTree_nodes, 16
@@ -240,7 +239,6 @@
 .set CacheTree_copies, 32
 .set CacheTree_copy, 40
 .set CacheTree__mem, 48
-.set STATE_CACHE_FIXED, 24 + 48 * 16
 .set STATE_CACHE_HISTORICAL_ROOTS, 4096         /* leaves of the historical_roots tree */
 .set STATE_CACHE_LIST, 65536                    /* leaves of the historical_summaries and two pending trees */
 .set STATE_CACHE_PENDING_DEPOSITS, 262144       /* leaves of the pending_deposits tree */
@@ -1279,6 +1277,11 @@
 .set LANTERN_INVALID_BID, 68           /* lantern_node_produce_bid: the bid fails a check */
 .set LANTERN_INVALID_DEPOSIT_LOG, 69   /* lantern_eth1_deposit_logs: a log's data is not the deposit contract's encoding */
 .set LANTERN_INVALID_INDEX, 70         /* lantern_deposit_proof: the index is not below the count */
+.set LANTERN_INVALID_PTC_SLOT, 71      /* get_ptc: the slot is not in the state's window */
+.set LANTERN_INVALID_PAYLOAD_ATTESTATION, 72  /* process_payload_attestation: a check */
+.set LANTERN_INVALID_PAYLOAD_BID, 73   /* process_execution_payload_bid: a check */
+.set LANTERN_INVALID_PARENT_REQUESTS, 74  /* process_parent_execution_payload, apply_parent_execution_payload: the requests */
+.set LANTERN_INVALID_OPERATIONS, 75    /* process_operations: more operations of a kind than its MAX_* */
 .set Eth1Block_number, 0               /* Eth1Block (eth1.md) */
 .set Eth1Block_timestamp, 8
 .set Eth1Block_deposit_count, 16

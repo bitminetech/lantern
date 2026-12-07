@@ -6,6 +6,12 @@
 .set SWEEP_BYTES, 16 + WLIST_BYTES                                              /* a WithdrawalsSweep */
 .set SWEEP_SCRATCH, 8 + WLIST_BYTES                 /* scratch of get_pending_partial_withdrawals and of the sweep */
 .set EXPECTED_SCRATCH, 8 + 2 * SWEEP_BYTES + WLIST_BYTES    /* scratch of get_expected_withdrawals */
+.if FORK >= FORK_GLOAS
+.set EXPECTED_BYTES, SWEEP_BYTES + 16       /* an ExpectedWithdrawals: gloas adds the two builder counts after the list */
+.else
+.set EXPECTED_BYTES, SWEEP_BYTES            /* an ExpectedWithdrawals */
+.endif
+.set EXPECTED_BUILDERS, SWEEP_BYTES         /* processed_builder_withdrawals_count, then processed_builders_sweep_count */
 
 .if Withdrawal__mem != 48
 .error "the withdrawal code takes 48 bytes per Withdrawal"
@@ -215,6 +221,191 @@ LOCAL_FUNCTION lantern_append_withdrawal
     ret
 END_FUNCTION lantern_append_withdrawal
 
+.if FORK >= FORK_GLOAS
+/* Append Withdrawal(index, validator_index, address, amount) to Withdrawals x0. x1 index, x2 validator index, x3 the 20 byte address, x4 amount. */
+LOCAL_FUNCTION lantern_append_address_withdrawal
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #LIST_COUNT]
+    add     x10, x9, #1
+    str     x10, [x0, #LIST_COUNT]
+    mov     x10, #Withdrawal__mem
+    madd    x9, x9, x10, x0
+    add     x9, x9, #LIST_FIXED
+    str     x1, [x9, #Withdrawal_index]
+    str     x2, [x9, #Withdrawal_validator_index]
+    ldr     x10, [x3]
+    str     x10, [x9, #Withdrawal_address]
+    ldr     x10, [x3, #8]
+    str     x10, [x9, #(Withdrawal_address + 8)]
+    ldr     w10, [x3, #16]
+    str     w10, [x9, #(Withdrawal_address + 16)]
+    str     wzr, [x9, #(Withdrawal_address + 20)]                 /* padding */
+    str     x4, [x9, #Withdrawal_amount]
+    ret
+END_FUNCTION lantern_append_address_withdrawal
+
+/* An empty Withdrawals value at x9. Uses x10. */
+.macro EMPTY_WLIST
+    MOVQ    x10, WLIST_BYTES
+    str     x10, [x9, #LIST_SIZE]
+    mov     x10, #LIST_FIXED
+    str     x10, [x9, #LIST_OFFSET]
+    str     xzr, [x9, #LIST_COUNT]
+.endm
+
+/* (state, withdrawal_index, prior_withdrawals, out): out a WithdrawalsSweep. x19 state, x20 withdrawal index, x21 prior, x23 out, x25 entry, x26 entries left, x28 processed. */
+SPEC_FUNCTION get_builder_withdrawals
+    ENTER 16
+    mov     x19, x0
+    ldr     x20, [x1]
+    mov     x21, x2
+    mov     x23, x3
+    ldr     x9, [x21, #LIST_COUNT]
+    cmp     x9, #(MAX_WITHDRAWALS_PER_PAYLOAD - 1)  /* assert len(prior_withdrawals) <= withdrawals_limit */
+    b.hi    8f
+    add     x9, x23, #16                    /* withdrawals = [] */
+    EMPTY_WLIST
+    mov     x28, #0
+    PART    x25, x26, x19, BeaconState_builder_pending_withdrawals
+1:  cbz     x26, 5f                         /* for withdrawal in state.builder_pending_withdrawals */
+    ldr     x9, [x21, #LIST_COUNT]
+    ldr     x10, [x23, #(16 + LIST_COUNT)]
+    add     x9, x9, x10                     /* len(list(prior_withdrawals) + withdrawals) */
+    cmp     x9, #(MAX_WITHDRAWALS_PER_PAYLOAD - 1)
+    b.hs    5f                              /* has_reached_limit */
+    add     x0, x23, #16
+    mov     x1, x20
+    ldr     x2, [x25, #BuilderPendingWithdrawal_builder_index]
+    orr     x2, x2, #BUILDER_INDEX_FLAG     /* convert_builder_index_to_validator_index(builder_index) */
+    add     x3, x25, #BuilderPendingWithdrawal_fee_recipient
+    ldr     x4, [x25, #BuilderPendingWithdrawal_amount]
+    bl      lantern_append_address_withdrawal
+    add     x20, x20, #1
+    add     x28, x28, #1
+    add     x25, x25, #BuilderPendingWithdrawal__mem
+    sub     x26, x26, #1
+    b       1b
+5:  str     x20, [x23]
+    str     x28, [x23, #8]
+    mov     x0, #LANTERN_OK
+    LEAVE 16
+8:  mov     x0, #LANTERN_INVALID_WITHDRAWALS_LIMIT
+    LEAVE 16
+SPEC_END get_builder_withdrawals
+
+/* (state, builder_index, withdrawals, out). */
+SPEC_LEAF get_builder_balance_after_withdrawals
+    ldr     x4, [x1]
+    PART    x5, x6, x0, BeaconState_builders
+    cmp     x4, x6
+    b.hs    5f
+    mov     x6, #Builder__mem
+    madd    x5, x4, x6, x5
+    orr     x4, x4, #BUILDER_INDEX_FLAG     /* validator_index = convert_builder_index_to_validator_index(builder_index) */
+    ldr     x6, [x2, #LIST_COUNT]
+    add     x7, x2, #LIST_FIXED
+    mov     x8, #0                          /* withdrawn */
+1:  cbz     x6, 3f
+    ldr     x9, [x7, #Withdrawal_validator_index]
+    cmp     x9, x4
+    b.ne    2f
+    ldr     x9, [x7, #Withdrawal_amount]
+    adds    x8, x8, x9
+    b.cs    4f
+2:  add     x7, x7, #Withdrawal__mem
+    sub     x6, x6, #1
+    b       1b
+3:  ldr     x9, [x5, #Builder_balance]      /* saturating_sub(state.builders[builder_index].balance, withdrawn) */
+    subs    x9, x9, x8
+    csel    x9, x9, xzr, hs
+    str     x9, [x3]
+    RETURN_OK
+4:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+5:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    ret
+SPEC_END get_builder_balance_after_withdrawals
+
+/*
+ * x19 state, x20 withdrawal index, x21 prior, x22 scratch, x23 out, x24 all,
+ * x25 builders left, x26 builder index, x27 builder count, x28 processed.
+ * Locals: L epoch, L+8 builder index, L+16 balance.
+ */
+SPEC_FUNCTION get_builders_sweep_withdrawals
+    ENTER 32
+    mov     x19, x0
+    ldr     x20, [x1]
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    ldr     x9, [x22]
+    MOVQ    x10, SWEEP_SCRATCH
+    cmp     x9, x10
+    b.lo    9f
+    MOVQ    x10, WLIST_BYTES
+    sub     x9, x9, x10
+    add     x24, x22, x9                    /* all_withdrawals, at the end of scratch */
+    mov     x0, x19
+    add     x1, sp, #L
+    bl      lantern_get_current_epoch
+    LDQ     x27, x19, BeaconState_builders + 8
+    MOVQ    x9, MAX_BUILDERS_PER_WITHDRAWALS_SWEEP
+    cmp     x27, x9
+    csel    x25, x27, x9, lo                /* builders_limit = min(len(state.builders), MAX_BUILDERS_PER_WITHDRAWALS_SWEEP) */
+    ldr     x9, [x21, #LIST_COUNT]
+    cmp     x9, #(MAX_WITHDRAWALS_PER_PAYLOAD - 1)  /* assert len(prior_withdrawals) <= withdrawals_limit */
+    b.hi    8f
+    add     x9, x23, #16                    /* withdrawals = [] */
+    EMPTY_WLIST
+    mov     x28, #0
+    LDQ     x26, x19, BeaconState_next_withdrawal_builder_index
+1:  cbz     x25, 5f
+    mov     x0, x24                         /* all_withdrawals = list(prior_withdrawals) + withdrawals */
+    mov     x1, x21
+    add     x2, x23, #16
+    bl      lantern_concat_withdrawals
+    ldr     x9, [x24, #LIST_COUNT]
+    cmp     x9, #(MAX_WITHDRAWALS_PER_PAYLOAD - 1)  /* has_reached_limit */
+    b.hs    5f
+    str     x26, [sp, #(L + 8)]
+    mov     x0, x19                         /* balance = get_builder_balance_after_withdrawals(state, builder_index, all_withdrawals) */
+    add     x1, sp, #(L + 8)
+    mov     x2, x24
+    add     x3, sp, #(L + 16)
+    bl      lantern_get_builder_balance_after_withdrawals
+    cbnz    x0, 7f
+    PART    x9, x10, x19, BeaconState_builders
+    mov     x10, #Builder__mem
+    madd    x9, x26, x10, x9                /* builder = state.builders[builder_index] */
+    ldr     x10, [x9, #Builder_withdrawable_epoch]
+    ldr     x11, [sp, #L]
+    cmp     x10, x11                        /* builder.withdrawable_epoch <= epoch */
+    b.hi    4f
+    ldr     x4, [sp, #(L + 16)]
+    cbz     x4, 4f                          /* and balance > 0 */
+    add     x0, x23, #16
+    mov     x1, x20
+    orr     x2, x26, #BUILDER_INDEX_FLAG
+    add     x3, x9, #Builder_execution_address
+    bl      lantern_append_address_withdrawal
+    add     x20, x20, #1
+4:  add     x26, x26, #1                    /* builder_index = (builder_index + 1) % len(state.builders) */
+    cmp     x26, x27
+    csel    x26, x26, xzr, lo
+    add     x28, x28, #1
+    sub     x25, x25, #1
+    b       1b
+5:  str     x20, [x23]
+    str     x28, [x23, #8]
+    mov     x0, #LANTERN_OK
+7:  LEAVE 32
+8:  mov     x0, #LANTERN_INVALID_WITHDRAWALS_LIMIT
+    LEAVE 32
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 32
+SPEC_END get_builders_sweep_withdrawals
+.endif
+
 .if FORK >= FORK_ELECTRA
 /*
  * x19 state, x20 withdrawal index, x21 prior, x22 scratch, x23 out, x24 all,
@@ -423,6 +614,97 @@ SPEC_FUNCTION get_validators_sweep_withdrawals
     LEAVE 48
 SPEC_END get_validators_sweep_withdrawals
 
+.if FORK >= FORK_GLOAS
+/*
+ * x19 state, x20 scratch, x21 out, x22 scratch size, x23 sweep A (builder withdrawals, then the
+ * builders sweep), x24 sweep B (partial withdrawals, then the validators sweep). Each next call
+ * takes the withdrawal index the one before returns. Locals: L withdrawal index.
+ */
+SPEC_FUNCTION get_expected_withdrawals
+    ENTER 16
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    ldr     x22, [x20]
+    MOVQ    x9, EXPECTED_SCRATCH
+    cmp     x22, x9
+    b.lo    9f
+    MOVQ    x9, SWEEP_BYTES
+    sub     x10, x22, x9
+    add     x23, x20, x10
+    sub     x10, x10, x9
+    add     x24, x20, x10
+    add     x9, x21, #16                    /* withdrawals = [] */
+    EMPTY_WLIST
+    LDQ     x9, x19, BeaconState_next_withdrawal_index
+    str     x9, [sp, #L]
+    mov     x0, x19                         /* get_builder_withdrawals(state, withdrawal_index, withdrawals) */
+    add     x1, sp, #L
+    add     x2, x21, #16
+    mov     x3, x23
+    bl      lantern_get_builder_withdrawals
+    cbnz    x0, 7f
+    ldr     x9, [x23, #8]
+    STQ     x9, x21, EXPECTED_BUILDERS      /* processed_builder_withdrawals_count */
+    add     x0, x21, #16                    /* withdrawals.extend(builder_withdrawals) */
+    add     x1, x21, #16
+    add     x2, x23, #16
+    bl      lantern_concat_withdrawals
+    MOVQ    x9, 2 * SWEEP_BYTES
+    sub     x9, x22, x9
+    str     x9, [x20]
+    mov     x0, x19                         /* get_pending_partial_withdrawals(state, withdrawal_index, withdrawals) */
+    mov     x1, x23
+    add     x2, x21, #16
+    mov     x3, x20
+    mov     x4, x24
+    bl      lantern_get_pending_partial_withdrawals
+    cbnz    x0, 7f
+    ldr     x9, [x24, #8]
+    str     x9, [x21]                       /* processed_partial_withdrawals_count */
+    add     x0, x21, #16
+    add     x1, x21, #16
+    add     x2, x24, #16
+    bl      lantern_concat_withdrawals
+    MOVQ    x9, 2 * SWEEP_BYTES
+    sub     x9, x22, x9
+    str     x9, [x20]
+    mov     x0, x19                         /* get_builders_sweep_withdrawals(state, withdrawal_index, withdrawals) */
+    mov     x1, x24
+    add     x2, x21, #16
+    mov     x3, x20
+    mov     x4, x23
+    bl      lantern_get_builders_sweep_withdrawals
+    cbnz    x0, 7f
+    ldr     x9, [x23, #8]
+    STQ     x9, x21, EXPECTED_BUILDERS + 8  /* processed_builders_sweep_count */
+    add     x0, x21, #16
+    add     x1, x21, #16
+    add     x2, x23, #16
+    bl      lantern_concat_withdrawals
+    MOVQ    x9, 2 * SWEEP_BYTES
+    sub     x9, x22, x9
+    str     x9, [x20]
+    mov     x0, x19                         /* get_validators_sweep_withdrawals(state, withdrawal_index, withdrawals) */
+    mov     x1, x23
+    add     x2, x21, #16
+    mov     x3, x20
+    mov     x4, x24
+    bl      lantern_get_validators_sweep_withdrawals
+    cbnz    x0, 7f
+    ldr     x9, [x24, #8]
+    str     x9, [x21, #8]                   /* processed_validators_sweep_count */
+    add     x0, x21, #16
+    add     x1, x21, #16
+    add     x2, x24, #16
+    bl      lantern_concat_withdrawals
+    mov     x0, #LANTERN_OK
+7:  str     x22, [x20]
+    LEAVE 16
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+SPEC_END get_expected_withdrawals
+.else
 /* x19 state, x20 scratch, x21 out, x22 scratch size, x23 the partial sweep, x24 the validator sweep. Locals: L withdrawal index. */
 SPEC_FUNCTION get_expected_withdrawals
     ENTER 16
@@ -491,24 +773,45 @@ SPEC_FUNCTION get_expected_withdrawals
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 16
 SPEC_END get_expected_withdrawals
+.endif
 
 /* ---------------------------------------------------------------- Applying withdrawals */
 
-/* x19 state, x20 entry, x21 entries left. */
+/* x19 state, x20 entry, x21 entries left. Gloas: x0 = LANTERN_INVALID_VALIDATOR_INDEX when a builder index names no builder. */
 SPEC_FUNCTION apply_withdrawals
     ENTER 16
     mov     x19, x0
     add     x20, x1, #LIST_FIXED
     ldr     x21, [x1, #LIST_COUNT]
 1:  cbz     x21, 2f
+.if FORK >= FORK_GLOAS
+    ldr     x9, [x20, #Withdrawal_validator_index]
+    tst     x9, #BUILDER_INDEX_FLAG         /* if is_builder_index(withdrawal.validator_index): */
+    b.eq    11f
+    and     x9, x9, #~BUILDER_INDEX_FLAG    /* builder_index = convert_validator_index_to_builder_index(...) */
+    PART    x10, x11, x19, BeaconState_builders
+    cmp     x9, x11
+    b.hs    6f
+    mov     x11, #Builder__mem
+    madd    x10, x9, x11, x10
+    ldr     x11, [x10, #Builder_balance]    /* balance = saturating_sub(balance, withdrawal.amount) */
+    ldr     x12, [x20, #Withdrawal_amount]
+    subs    x11, x11, x12
+    csel    x11, x11, xzr, hs
+    str     x11, [x10, #Builder_balance]
+    b       12f
+11:
+.endif
     mov     x0, x19
     add     x1, x20, #Withdrawal_validator_index
     add     x2, x20, #Withdrawal_amount
     bl      lantern_decrease_balance
-    add     x20, x20, #Withdrawal__mem
+12: add     x20, x20, #Withdrawal__mem
     sub     x21, x21, #1
     b       1b
 2:  mov     x0, #LANTERN_OK
+    LEAVE 16
+6:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
     LEAVE 16
 SPEC_END apply_withdrawals
 
@@ -542,6 +845,62 @@ SPEC_FUNCTION update_pending_partial_withdrawals
 SPEC_END update_pending_partial_withdrawals
 .endif
 
+.if FORK >= FORK_GLOAS
+/* x0 = LANTERN_BUFFER_TOO_SMALL when the state's part has no room for the withdrawals. */
+SPEC_FUNCTION update_payload_expected_withdrawals
+    FRAME 0
+    ldr     x9, [x1, #LIST_COUNT]
+    PART    x10, x11, x0, BeaconState_payload_expected_withdrawals
+    LDQ     x11, x0, BeaconState_payload_expected_withdrawals   /* the last part ends at the end of the value */
+    ldr     x12, [x0]
+    sub     x12, x12, x11
+    mov     x13, #Withdrawal__mem
+    mul     x14, x9, x13
+    cmp     x14, x12
+    b.hi    9f
+    STQ     x9, x0, BeaconState_payload_expected_withdrawals + 8
+    mov     x0, x10                         /* state.payload_expected_withdrawals = Withdrawals(data=withdrawals) */
+    add     x1, x1, #LIST_FIXED
+    mov     x2, x14
+    bl      lantern_copy
+    mov     x0, #LANTERN_OK
+    UNFRAME 0
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    UNFRAME 0
+SPEC_END update_payload_expected_withdrawals
+
+SPEC_FUNCTION update_builder_pending_withdrawals
+    FRAME 0
+    ldr     x9, [x1]
+    cbz     x9, 1f
+    PART    x10, x11, x0, BeaconState_builder_pending_withdrawals
+    sub     x11, x11, x9                    /* state.builder_pending_withdrawals[processed_builder_withdrawals_count:] */
+    STQ     x11, x0, BeaconState_builder_pending_withdrawals + 8
+    mov     x12, #BuilderPendingWithdrawal__mem
+    mov     x0, x10
+    madd    x1, x9, x12, x10
+    mul     x2, x11, x12
+    bl      lantern_copy
+1:  mov     x0, #LANTERN_OK
+    UNFRAME 0
+SPEC_END update_builder_pending_withdrawals
+
+SPEC_LEAF update_next_withdrawal_builder_index
+    LDQ     x4, x0, BeaconState_builders + 8
+    cbz     x4, 1f                          /* if len(state.builders) > 0: */
+    LDQ     x3, x0, BeaconState_next_withdrawal_builder_index
+    ldr     x5, [x1]
+    adds    x3, x3, x5                      /* next_index = state.next_withdrawal_builder_index + processed_builders_sweep_count */
+    b.cs    9f
+    udiv    x5, x3, x4
+    msub    x3, x5, x4, x3
+    STQ     x3, x0, BeaconState_next_withdrawal_builder_index
+1:  RETURN_OK
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+SPEC_END update_next_withdrawal_builder_index
+.endif
+
 SPEC_LEAF update_next_withdrawal_validator_index
     LDQ     x4, x0, BeaconState_validators + 8
     ldr     x2, [x1, #LIST_COUNT]
@@ -564,6 +923,62 @@ SPEC_END update_next_withdrawal_validator_index
 
 /* ---------------------------------------------------------------- process_withdrawals */
 
+.if FORK >= FORK_GLOAS
+/* (state, config, scratch, result). x19 state, x21 scratch, x22 result, x23 expected, x24 scratch size. */
+SPEC_FUNCTION process_withdrawals
+    ENTER 16
+    mov     x19, x0
+    mov     x21, x2
+    mov     x22, x3
+    ldr     x24, [x21]
+    MOVQ    x9, EXPECTED_SCRATCH + EXPECTED_BYTES
+    cmp     x24, x9
+    b.lo    9f
+    str     xzr, [x22]
+    ADDQ    x14, x19, BeaconState_latest_block_hash /* the parent block is empty: return */
+    PART    x15, x11, x19, BeaconState_latest_execution_payload_bid
+    add     x15, x15, #ExecutionPayloadBid_block_hash
+    NE32    x14, x15, 8f
+    MOVQ    x9, EXPECTED_BYTES
+    sub     x9, x24, x9
+    add     x23, x21, x9
+    str     x9, [x21]
+    mov     x0, x19                         /* expected = get_expected_withdrawals(state) */
+    mov     x1, x21
+    mov     x2, x23
+    bl      lantern_get_expected_withdrawals
+    CHECK_STATUS x22, 7f, 8f
+    mov     x0, x19                         /* apply_withdrawals(state, expected.withdrawals) */
+    add     x1, x23, #16
+    bl      lantern_apply_withdrawals
+    CHECK_STATUS x22, 7f, 8f
+    mov     x0, x19
+    add     x1, x23, #16
+    bl      lantern_update_next_withdrawal_index
+    mov     x0, x19
+    add     x1, x23, #16
+    bl      lantern_update_payload_expected_withdrawals
+    cbnz    x0, 7f
+    mov     x0, x19
+    ADDQ    x1, x23, EXPECTED_BUILDERS      /* processed_builder_withdrawals_count */
+    bl      lantern_update_builder_pending_withdrawals
+    mov     x0, x19
+    mov     x1, x23                         /* processed_partial_withdrawals_count */
+    bl      lantern_update_pending_partial_withdrawals
+    mov     x0, x19
+    ADDQ    x1, x23, EXPECTED_BUILDERS + 8  /* processed_builders_sweep_count */
+    bl      lantern_update_next_withdrawal_builder_index
+    CHECK_STATUS x22, 7f, 8f
+    mov     x0, x19
+    add     x1, x23, #16
+    bl      lantern_update_next_withdrawal_validator_index
+8:  mov     x0, #LANTERN_OK
+7:  str     x24, [x21]
+    LEAVE 16
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+SPEC_END process_withdrawals
+.else
 /* x19 state, x20 payload, x21 scratch, x22 result, x23 expected, x24 scratch size. */
 SPEC_FUNCTION process_withdrawals
     ENTER 16
@@ -636,3 +1051,4 @@ SPEC_FUNCTION process_withdrawals
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 16
 SPEC_END process_withdrawals
+.endif

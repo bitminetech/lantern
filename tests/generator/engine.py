@@ -254,7 +254,7 @@ def attribute_cases(fork, preset, cases):
     states before the merge are left out: prepare_execution_payload asks the PoW chain there."""
     import random
     f = FORKS.index(fork)
-    if f < FORKS.index("bellatrix"):
+    if f < FORKS.index("bellatrix") or fork == "gloas":  # gloas: its payload attributes come with the engine step
         return
     spec = __import__(f"eth_consensus_specs.{fork}.{preset}", fromlist=["*"])
     rng = random.Random(f"attributes-{fork}-{preset}")

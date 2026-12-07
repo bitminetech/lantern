@@ -8,7 +8,7 @@
 .endif
 .if FORK >= FORK_GLOAS
 /* Room of an ExecutionPayloadBid value with MAX_BLOB_COMMITMENTS_PER_BLOCK commitments. */
-.set BID_ROOM, (ExecutionPayloadBid__fixed + KZGCommitment__mem * MAX_BLOB_COMMITMENTS_PER_BLOCK + 7) / 8 * 8
+.set BID_ROOM, (ExecutionPayloadBid__fixed + Bytes48__mem * MAX_BLOB_COMMITMENTS_PER_BLOCK + 7) / 8 * 8
 .endif
 .if FORK == FORK_PHASE0
 /* Room of a PendingAttestation value with the longest aggregation_bits. */

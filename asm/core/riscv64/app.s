@@ -910,7 +910,7 @@ LOCAL_FUNCTION lantern_app_start
     STQ     a0, s1, APP_FORK
     ADDQ    a0, s1, APP_STATE_ROOM
     ADDRESS a1, app_state_room
-    li      a2, 64
+    li      a2, 80
     call    lantern_copy
     slli    s4, s3, 1                       # the state: 3 times the file and 16 MiB; scratch: 2 times and 64 MiB
     add     s4, s4, s3
@@ -1567,7 +1567,7 @@ LOCAL_FUNCTION lantern_app_regrow
     sd      t2, 0(t0)
     addi    t0, t0, 8
     addi    t1, t1, 1
-    li      t2, 8
+    li      t2, 10
     bltu    t1, t2, 1b
     ld      t0, 8(s2)                       # the fork of the state's slot
     LDQ     a0, t0, NODE_STATE_SLOT

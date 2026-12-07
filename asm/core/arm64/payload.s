@@ -384,3 +384,215 @@ END_FUNCTION lantern_build_payload_header
 .error "build_payload_header copies parent_hash to prev_randao in one block"
 .endif
 .endif
+
+.if FORK >= FORK_GLOAS
+/* ---------------------------------------------------------------- The execution payload bid */
+
+/*
+ * (state, signed_bid, config, scratch, valid). x19 state, x20 signed bid, x21 scratch, x22 out,
+ * x23 the bid, x24 the builder. Locals: L domain type, L+8 epoch, L+16 domain (32), L+48 message (24 + 32,
+ * the signing root at L+72).
+ */
+SPEC_FUNCTION verify_execution_payload_bid_signature
+    ENTER 112
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x3
+    mov     x22, x4
+    str     xzr, [x22]
+    PART    x23, x9, x20, SignedExecutionPayloadBid_message
+    ldr     x9, [x23, #ExecutionPayloadBid_builder_index]   /* builder = state.builders[signed_bid.message.builder_index] */
+    PART    x24, x10, x19, BeaconState_builders
+    cmp     x9, x10
+    b.hs    6f
+    mov     x10, #Builder__mem
+    madd    x24, x9, x10, x24
+    mov     w9, #DOMAIN_BEACON_BUILDER      /* get_domain(state, DOMAIN_BEACON_BUILDER) */
+    str     w9, [sp, #L]
+    mov     x0, x19
+    add     x1, sp, #(L + 8)
+    bl      lantern_get_current_epoch
+    mov     x0, x19
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
+    mov     x3, x21
+    add     x4, sp, #(L + 16)
+    bl      lantern_get_domain
+    cbnz    x0, 7f
+    ADDRESS x0, lantern_type_ExecutionPayloadBid    /* signing_root = compute_signing_root(signed_bid.message, domain) */
+    mov     x1, x23
+    add     x2, sp, #(L + 16)
+    mov     x3, x21
+    add     x4, sp, #(L + 72)
+    bl      lantern_compute_signing_root
+    cbnz    x0, 7f
+    mov     x9, #56
+    str     x9, [sp, #(L + 48)]
+    mov     x9, #24
+    str     x9, [sp, #(L + 56)]
+    mov     x9, #32
+    str     x9, [sp, #(L + 64)]
+    add     x0, x24, #Builder_pubkey        /* bls.Verify(builder.pubkey, signing_root, signed_bid.signature) */
+    add     x1, sp, #(L + 48)
+    add     x2, x20, #SignedExecutionPayloadBid_signature
+    mov     x3, x21
+    mov     x4, x22
+    CALL_GLOBAL crypto_bls_verify
+7:  LEAVE 112
+6:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    LEAVE 112
+SPEC_END verify_execution_payload_bid_signature
+
+/*
+ * x19 state, x20 signed bid, x21 config, x22 scratch, x23 result, x24 scratch size, x25 the bid,
+ * x26 builder index, x27 amount. Locals: L the answer, L+8 epoch, L+16 BlobParameters (16),
+ * L+32 state.slot - 1, L+40 a root (32), L+72 the payment's proposer index.
+ */
+SPEC_FUNCTION process_execution_payload_bid
+    ENTER 80
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    str     xzr, [x23]
+    ldr     x24, [x22]
+    PART    x25, x9, x20, SignedExecutionPayloadBid_message
+    ldr     x26, [x25, #ExecutionPayloadBid_builder_index]
+    ldr     x27, [x25, #ExecutionPayloadBid_value]
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    cmn     x26, #1                         /* builder_index == BUILDER_INDEX_SELF_BUILD: */
+    b.ne    2f
+    cbnz    x27, 6f                         /* assert amount == 0 */
+    add     x9, x20, #SignedExecutionPayloadBid_signature   /* assert signed_bid.signature == bls.G2_POINT_AT_INFINITY */
+    ldrb    w10, [x9]
+    cmp     w10, #0xc0
+    b.ne    6f
+    mov     x10, #1
+1:  ldrb    w11, [x9, x10]
+    cbnz    w11, 6f
+    add     x10, x10, #1
+    cmp     x10, #96
+    b.lo    1b
+    b       3f
+2:  str     x26, [sp, #(L + 32)]            /* assert is_active_builder(state, builder_index) */
+    mov     x0, x19
+    add     x1, sp, #(L + 32)
+    add     x2, sp, #L
+    bl      lantern_is_active_builder
+    CHECK_STATUS x23, 7f, 8f
+    ldr     x9, [sp, #L]
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    cbz     x9, 6f
+    PART    x9, x10, x19, BeaconState_builders  /* assert state.builders[builder_index].version == PAYLOAD_BUILDER_VERSION */
+    mov     x10, #Builder__mem
+    madd    x9, x26, x10, x9
+    ldrb    w9, [x9, #Builder_version]
+    cmp     w9, #PAYLOAD_BUILDER_VERSION
+    b.ne    6f
+    str     x27, [sp, #(L + 40)]            /* assert can_builder_cover_bid(state, builder_index, amount) */
+    mov     x0, x19
+    add     x1, sp, #(L + 32)
+    add     x2, sp, #(L + 40)
+    add     x3, sp, #L
+    bl      lantern_can_builder_cover_bid
+    CHECK_STATUS x23, 7f, 8f
+    ldr     x9, [sp, #L]
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    cbz     x9, 6f
+    str     x24, [x22]                      /* assert verify_execution_payload_bid_signature(state, signed_bid) */
+    mov     x0, x19
+    mov     x1, x20
+    mov     x2, x21
+    mov     x3, x22
+    add     x4, sp, #L
+    bl      lantern_verify_execution_payload_bid_signature
+    CHECK_STATUS x23, 7f, 8f
+    ldr     x9, [sp, #L]
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    cbz     x9, 6f
+3:  LDQ     x9, x19, BeaconState_slot       /* assert len(bid.blob_kzg_commitments) <= get_blob_parameters(epoch).max_blobs_per_block */
+    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
+    str     x9, [sp, #(L + 8)]
+    add     x0, sp, #(L + 8)
+    mov     x1, x21
+    add     x2, sp, #(L + 16)
+    bl      lantern_get_blob_parameters
+    LDQ     x9, x25, ExecutionPayloadBid_blob_kzg_commitments + 8
+    ldr     x10, [sp, #(L + 24)]
+    cmp     x9, x10
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    b.hi    6f
+    ldr     x9, [x25, #ExecutionPayloadBid_slot]
+    LDQ     x10, x19, BeaconState_slot
+    cmp     x9, x10                         /* assert bid.slot == state.slot */
+    b.ne    6f
+    cbz     x10, 6f                         /* assert state.slot > GENESIS_SLOT */
+    add     x14, x25, #ExecutionPayloadBid_parent_block_hash
+    ADDQ    x15, x19, BeaconState_latest_block_hash
+    NE32    x14, x15, 6f                    /* assert bid.parent_block_hash == state.latest_block_hash */
+    add     x15, x25, #ExecutionPayloadBid_block_hash
+    NE32    x14, x15, 4f                    /* assert bid.block_hash != bid.parent_block_hash */
+    b       6f
+4:  LDQ     x9, x19, BeaconState_slot
+    sub     x9, x9, #1
+    str     x9, [sp, #(L + 32)]
+    mov     x0, x19                         /* assert bid.parent_block_root == get_block_root_at_slot(state, state.slot - 1) */
+    add     x1, sp, #(L + 32)
+    add     x2, sp, #(L + 40)
+    bl      lantern_get_block_root_at_slot
+    CHECK_STATUS x23, 7f, 8f
+    add     x14, x25, #ExecutionPayloadBid_parent_block_root
+    add     x15, sp, #(L + 40)
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    NE32    x14, x15, 6f
+    mov     x0, x19                         /* assert bid.prev_randao == get_randao_mix(state, get_current_epoch(state)) */
+    add     x1, sp, #(L + 8)
+    add     x2, sp, #(L + 40)
+    bl      lantern_get_randao_mix
+    add     x14, x25, #ExecutionPayloadBid_prev_randao
+    add     x15, sp, #(L + 40)
+    mov     x0, #LANTERN_INVALID_PAYLOAD_BID
+    NE32    x14, x15, 6f
+    cbz     x27, 5f                         /* if amount > 0: record the pending payment */
+    mov     x0, x19
+    add     x1, sp, #(L + 72)
+    bl      lantern_get_beacon_proposer_index
+    ldr     x9, [x25, #ExecutionPayloadBid_slot]
+    and     x9, x9, #(SLOTS_PER_EPOCH - 1)
+    add     x9, x9, #SLOTS_PER_EPOCH        /* builder_pending_payments[SLOTS_PER_EPOCH + bid.slot % SLOTS_PER_EPOCH] */
+    mov     x10, #BuilderPendingPayment__mem
+    ADDQ    x11, x19, BeaconState_builder_pending_payments
+    madd    x9, x9, x10, x11
+    str     xzr, [x9, #BuilderPendingPayment_weight]
+    add     x10, x9, #(BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_fee_recipient)
+    add     x11, x25, #ExecutionPayloadBid_fee_recipient
+    ldr     x12, [x11]
+    str     x12, [x10]
+    ldr     x12, [x11, #8]
+    str     x12, [x10, #8]
+    ldr     w12, [x11, #16]
+    str     w12, [x10, #16]
+    str     wzr, [x10, #20]                 /* padding */
+    str     x27, [x9, #(BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_amount)]
+    str     x26, [x9, #(BuilderPendingPayment_withdrawal + BuilderPendingWithdrawal_builder_index)]
+    ldr     x12, [sp, #(L + 72)]
+    str     x12, [x9, #BuilderPendingPayment_proposer_index]
+5:  ldr     x2, [x25]                       /* state.latest_execution_payload_bid = bid */
+    LDQ     x9, x19, BeaconState_latest_execution_payload_bid
+    LDQ     x10, x19, BeaconState_payload_expected_withdrawals
+    sub     x10, x10, x9
+    cmp     x2, x10
+    b.hi    9f
+    add     x0, x19, x9
+    mov     x1, x25
+    bl      lantern_copy
+8:  mov     x0, #LANTERN_OK
+7:  str     x24, [x22]
+    LEAVE 80
+6:  str     x0, [x23]
+    b       8b
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 80
+SPEC_END process_execution_payload_bid
+.endif

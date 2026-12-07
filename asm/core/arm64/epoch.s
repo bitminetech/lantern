@@ -1061,7 +1061,11 @@ SPEC_FUNCTION compute_exit_epoch_and_update_churn
     mov     x1, x21
     mov     x2, x22
     add     x3, sp, #(L + 16)
+.if FORK >= FORK_GLOAS
+    bl      lantern_get_exit_churn_limit    /* per_epoch_churn = get_exit_churn_limit(state) */
+.else
     bl      lantern_get_activation_exit_churn_limit
+.endif
     cbnz    x0, 7f
     ldr     x25, [sp, #(L + 16)]
     LDQ     x9, x19, BeaconState_earliest_exit_epoch
@@ -1140,7 +1144,66 @@ SPEC_FUNCTION get_activation_exit_churn_limit
 SPEC_END get_activation_exit_churn_limit
 .endif
 
-.if FORK >= FORK_ELECTRA
+.if FORK >= FORK_GLOAS
+/* (state, config, scratch, out). */
+SPEC_FUNCTION get_exit_churn_limit
+    FRAME 32
+    stp     x1, x3, [sp, #16]               /* config, out */
+    mov     x1, x2
+    add     x2, sp, #32
+    bl      lantern_get_total_active_balance
+    cbnz    x0, 1f
+    ldp     x1, x3, [sp, #16]
+    ldr     x9, [sp, #32]
+    ldr     x10, [x1, #CONFIG_CHURN_LIMIT_QUOTIENT_GLOAS]
+    udiv    x9, x9, x10
+    ldr     x10, [x1, #CONFIG_MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA]
+    cmp     x9, x10
+    csel    x9, x9, x10, hi                 /* churn = max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, total // CHURN_LIMIT_QUOTIENT_GLOAS) */
+    MOVQ    x10, EFFECTIVE_BALANCE_INCREMENT
+    udiv    x11, x9, x10
+    mul     x9, x11, x10                    /* churn - churn % EFFECTIVE_BALANCE_INCREMENT */
+    str     x9, [x3]
+    mov     x0, #LANTERN_OK
+1:  UNFRAME 32
+SPEC_END get_exit_churn_limit
+
+/* get_exit_churn_limit's churn, capped: the spec's steps compute the same rounded churn first. */
+SPEC_FUNCTION get_activation_churn_limit
+    FRAME 32
+    stp     x1, x3, [sp, #16]
+    add     x3, sp, #32
+    bl      lantern_get_exit_churn_limit
+    cbnz    x0, 1f
+    ldp     x1, x3, [sp, #16]
+    ldr     x9, [sp, #32]
+    ldr     x10, [x1, #CONFIG_MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS]
+    cmp     x9, x10
+    csel    x9, x9, x10, lo                 /* min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS, churn) */
+    str     x9, [x3]
+    mov     x0, #LANTERN_OK
+1:  UNFRAME 32
+SPEC_END get_activation_churn_limit
+
+SPEC_FUNCTION get_consolidation_churn_limit
+    FRAME 32
+    stp     x1, x3, [sp, #16]
+    mov     x1, x2
+    add     x2, sp, #32
+    bl      lantern_get_total_active_balance
+    cbnz    x0, 1f
+    ldp     x1, x3, [sp, #16]
+    ldr     x9, [sp, #32]
+    ldr     x10, [x1, #CONFIG_CONSOLIDATION_CHURN_LIMIT_QUOTIENT]
+    udiv    x9, x9, x10                     /* churn = total // CONSOLIDATION_CHURN_LIMIT_QUOTIENT */
+    MOVQ    x10, EFFECTIVE_BALANCE_INCREMENT
+    udiv    x11, x9, x10
+    mul     x9, x11, x10
+    str     x9, [x3]
+    mov     x0, #LANTERN_OK
+1:  UNFRAME 32
+SPEC_END get_consolidation_churn_limit
+.elseif FORK >= FORK_ELECTRA
 SPEC_FUNCTION get_consolidation_churn_limit
     FRAME 48
     stp     x0, x1, [sp, #16]
@@ -1581,6 +1644,48 @@ SPEC_FUNCTION process_proposer_lookahead
 SPEC_END process_proposer_lookahead
 .endif
 
+.if FORK >= FORK_GLOAS
+/* x19 state, x20 config, x21 scratch, x22 result, x23 slot, x24 slots left, x25 the window entry, x26 scratch size. Locals: L slot. */
+SPEC_FUNCTION process_ptc_window
+    ENTER 16
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    NEED_SCRATCH x21, x19, 4, 9f
+    str     xzr, [x22]
+    ldr     x26, [x21]
+    ADDQ    x0, x19, BeaconState_ptc_window /* ptc_window[:len - SLOTS_PER_EPOCH] = ptc_window[SLOTS_PER_EPOCH:] */
+    ADDQ    x1, x19, BeaconState_ptc_window + SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
+    MOVQ    x2, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
+    bl      lantern_copy
+    LDQ     x23, x19, BeaconState_slot
+    lsr     x23, x23, #LOG2_SLOTS_PER_EPOCH
+    add     x23, x23, #(MIN_SEED_LOOKAHEAD + 1)     /* next_epoch = get_current_epoch(state) + MIN_SEED_LOOKAHEAD + 1 */
+    lsl     x23, x23, #LOG2_SLOTS_PER_EPOCH         /* start_slot = compute_start_slot_at_epoch(next_epoch) */
+    ADDQ    x25, x19, BeaconState_ptc_window + (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
+    mov     x24, #SLOTS_PER_EPOCH
+1:  str     x23, [sp, #L]                   /* ptc_window[len - SLOTS_PER_EPOCH:] = [compute_ptc(state, slot) for each slot] */
+    str     x26, [x21]
+    mov     x0, x19
+    add     x1, sp, #L
+    ldr     x2, [x20, #CONFIG_COMMITTEE_CACHE]
+    mov     x3, x21
+    mov     x4, x25
+    bl      lantern_compute_ptc
+    CHECK_STATUS x22, 7f, 8f
+    add     x23, x23, #1
+    MOVQ    x9, PayloadTimelinessCommittee__mem
+    add     x25, x25, x9
+    subs    x24, x24, #1
+    b.ne    1b
+8:  mov     x0, #LANTERN_OK
+7:  LEAVE 16
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+SPEC_END process_ptc_window
+.endif
+
 /* ---------------------------------------------------------------- The epoch */
 
 .if FORK >= FORK_ELECTRA
@@ -1619,6 +1724,17 @@ SPEC_FUNCTION process_epoch
     mov     x0, x19                         /* room for the deposits of the epoch */
     bl      lantern_validator_room
     cmp     x0, #MAX_PENDING_DEPOSITS_PER_EPOCH
+    b.lo    9f
+.endif
+.if FORK >= FORK_GLOAS
+    LDQ     x9, x19, BeaconState_builder_pending_withdrawals    /* room for a builder withdrawal of each payment */
+    LDQ     x10, x19, BeaconState_builder_pending_withdrawals + 8
+    LDQ     x11, x19, BeaconState_latest_execution_payload_bid
+    sub     x11, x11, x9
+    mov     x12, #BuilderPendingWithdrawal__mem
+    udiv    x11, x11, x12
+    sub     x11, x11, x10
+    cmp     x11, #SLOTS_PER_EPOCH
     b.lo    9f
 .endif
 .if FORK == FORK_PHASE0
@@ -1667,6 +1783,9 @@ SPEC_FUNCTION process_epoch
     EPOCH_STEP lantern_process_pending_deposits
     EPOCH_STEP lantern_process_pending_consolidations
 .endif
+.if FORK >= FORK_GLOAS
+    EPOCH_STEP lantern_process_builder_pending_payments
+.endif
     EPOCH_STEP lantern_process_effective_balance_updates
     EPOCH_STEP lantern_process_slashings_reset
     EPOCH_STEP lantern_process_randao_mixes_reset
@@ -1683,6 +1802,9 @@ SPEC_FUNCTION process_epoch
 .endif
 .if FORK >= FORK_FULU
     EPOCH_STEP lantern_process_proposer_lookahead
+.endif
+.if FORK >= FORK_GLOAS
+    EPOCH_STEP lantern_process_ptc_window
 .endif
 8:  mov     x0, #LANTERN_OK
 7:  LEAVE 16

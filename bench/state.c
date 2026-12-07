@@ -405,7 +405,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     uint64_t have = rd64(small + field_offset("BeaconState", 11) + 8);
-    uint64_t room[8] = {n, 64, 4, 9000, 64, 64, 4, 4096}, need = 0; /* StateRoom: validators first */
+    uint64_t room[10] = {n, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0; /* StateRoom: validators first */
     CALL(LF(beacon_state_copy_size), small, room, &need);
     uint8_t *state = buffer(need);
     wr64(state, need);

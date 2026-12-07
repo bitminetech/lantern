@@ -910,7 +910,7 @@ LOCAL_FUNCTION lantern_app_start
     mov     %rax, APP_FORK(%rbx)
     lea     APP_STATE_ROOM(%rbx), %rdi
     ADDRESS %rsi, app_state_room
-    mov     $64, %edx
+    mov     $80, %edx
     call    lantern_copy
     lea     (%r12,%r12,2), %r13             # the state: 3 times the file and 16 MiB; scratch: 2 times and 64 MiB
     add     $(1 << 24), %r13
@@ -1578,7 +1578,7 @@ LOCAL_FUNCTION lantern_app_regrow
     xor     %ecx, %ecx
 1:  shlq    $1, APP_STATE_ROOM(%rbx,%rcx,8)
     inc     %rcx
-    cmp     $8, %rcx
+    cmp     $10, %rcx
     jb      1b
     mov     8(%rbp), %rax                   # the fork of the state's slot
     mov     NODE_STATE_SLOT(%rax), %rdi

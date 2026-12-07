@@ -834,7 +834,7 @@ LOCAL_FUNCTION lantern_app_start
     str     x0, [x19, #APP_FORK]
     add     x0, x19, #APP_STATE_ROOM
     ADDRESS x1, app_state_room
-    mov     x2, #64
+    mov     x2, #80
     bl      lantern_copy
     add     x22, x21, x21, lsl #1           /* the state: 3 times the file and 16 MiB; scratch: 2 times and 64 MiB */
     MOVQ    x9, 1 << 24
@@ -1483,7 +1483,7 @@ LOCAL_FUNCTION lantern_app_regrow
     lsl     x11, x11, #1
     str     x11, [x9, x10, lsl #3]
     add     x10, x10, #1
-    cmp     x10, #8
+    cmp     x10, #10
     b.lo    1b
     ldr     x9, [x20, #8]                   /* the fork of the state's slot */
     ldr     x0, [x9, #NODE_STATE_SLOT]
@@ -1525,7 +1525,7 @@ END_FUNCTION lantern_app_regrow
  */
 LOCAL_FUNCTION lantern_app_lc_start
     ENTER 0
-    add     x9, x19, #APP_TMP
+    ADDQ    x9, x19, APP_TMP
     mov     x10, #APP_LC_BLOCKS
     mov     x11, #APP_LC_FINALIZED
     stp     x10, x11, [x9]
@@ -1547,7 +1547,7 @@ LOCAL_FUNCTION lantern_app_lc_start
     cbz     x0, 9f
     mov     x20, x0
     str     x21, [x20]
-    add     x0, x19, #APP_TMP
+    ADDQ    x0, x19, APP_TMP
     add     x1, x19, #APP_CONFIG
     ldr     x2, [x19, #APP_STATE]
     ldr     x3, [x19, #APP_BLOCK]
@@ -1574,7 +1574,7 @@ LOCAL_FUNCTION lantern_app_lc_grow
     ENTER 0
     mov     x20, x0
     ldr     x9, [x20, #8]
-    add     x10, x19, #APP_TMP
+    ADDQ    x10, x19, APP_TMP
     mov     x11, #0
 1:  add     x12, x9, #LcStore_room
     ldr     x12, [x12, x11, lsl #3]
@@ -1594,7 +1594,7 @@ LOCAL_FUNCTION lantern_app_lc_grow
     mov     x21, x0
     str     x22, [x21]
     ldr     x0, [x20, #8]
-    add     x1, x19, #APP_TMP
+    ADDQ    x1, x19, APP_TMP
     mov     x2, x21
     CALL_GLOBAL lantern_lc_store_copy
     cbnz    x0, 8f

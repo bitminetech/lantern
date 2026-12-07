@@ -415,6 +415,8 @@
     \m Builder
     \m BuilderPendingPayment
     \m BuilderPendingWithdrawal
+    \m PayloadTimelinessCommittee
+    \m ExecutionPayloadAvailability
     \m PayloadAttestation
     \m PayloadAttestationMessage
     \m IndexedPayloadAttestation

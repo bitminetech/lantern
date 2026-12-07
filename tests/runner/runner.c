@@ -51,7 +51,7 @@
  * steps stay in the file unused, so the unused function warning is off for gloas.
  */
 #if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 2
+#define GLOAS_STEPS_DONE 3
 #pragma GCC diagnostic ignored "-Wunused-function"
 #else
 #define GLOAS_STEPS_DONE 9
@@ -166,16 +166,36 @@ ABI uint64_t LF(get_inactivity_penalty_deltas)(const void *state, const void *co
 
 /* An operation: (state, operation, config, scratch, result). The operations of this runner's fork. */
 typedef ABI uint64_t (*op_fn)(void *state, const void *op, const void *config, void *scratch, void *result);
-#if FORK >= FORK_BELLATRIX
+#if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 ABI uint64_t LF(process_execution_payload)(void *state, const void *body, const void *execution_valid,
                                                const void *config, void *scratch, void *result);
 #endif
-#if FORK >= FORK_CAPELLA
+#if FORK >= FORK_GLOAS
+#define OPS_CAPELLA(X)                                                                                         \
+    X(bls_to_execution_change, bls_to_execution_change, address_change, SignedBLSToExecutionChange)
+#elif FORK >= FORK_CAPELLA
 #define OPS_CAPELLA(X)                                                                                         \
     X(withdrawals, withdrawals, execution_payload, ExecutionPayload)                                           \
     X(bls_to_execution_change, bls_to_execution_change, address_change, SignedBLSToExecutionChange)
 #else
 #define OPS_CAPELLA(X)
+#endif
+/* Gloas: process_attestation takes parent_slot, and process_withdrawals the state alone; run_operations calls them. */
+#if FORK >= FORK_GLOAS
+ABI uint64_t LF(process_attestation)(void *state, const void *attestation, const void *parent_slot, const void *config,
+                                     void *scratch, void *result);
+ABI uint64_t LF(process_withdrawals)(void *state, const void *config, void *scratch, void *result);
+#define OPS_ATTESTATION(X)
+#define OPS_GLOAS(X)                                                                                           \
+    X(execution_payload_bid, execution_payload_bid, execution_payload_bid, SignedExecutionPayloadBid)          \
+    X(parent_execution_payload, parent_execution_payload, block, BeaconBlock)                                  \
+    X(payload_attestation, payload_attestation, payload_attestation, PayloadAttestation)                       \
+    X(builder_deposit_request, builder_deposit_request, builder_deposit_request, BuilderDepositRequest)        \
+    X(builder_exit_request, builder_exit_request, builder_exit_request, BuilderExitRequest)                    \
+    X(voluntary_exit_churn, voluntary_exit, voluntary_exit, SignedVoluntaryExit)
+#else
+#define OPS_ATTESTATION(X) X(attestation, attestation, attestation, Attestation)
+#define OPS_GLOAS(X)
 #endif
 #if FORK >= FORK_ELECTRA
 #define OPS_ELECTRA(X)                                                                                         \
@@ -201,8 +221,7 @@ ABI uint64_t LF(process_execution_payload)(void *state, const void *body, const 
     X(voluntary_exit, voluntary_exit, voluntary_exit, SignedVoluntaryExit)                                     \
     X(proposer_slashing, proposer_slashing, proposer_slashing, ProposerSlashing)                               \
     X(attester_slashing, attester_slashing, attester_slashing, AttesterSlashing)                               \
-    X(attestation, attestation, attestation, Attestation)                                                      \
-    OPS_ALTAIR(X) OPS_CAPELLA(X) OPS_DEPOSIT(X) OPS_ELECTRA(X)
+    OPS_ATTESTATION(X) OPS_ALTAIR(X) OPS_CAPELLA(X) OPS_DEPOSIT(X) OPS_ELECTRA(X) OPS_GLOAS(X)
 OPERATIONS(OP_FN)
 
 ABI uint64_t LF(process_slots)(void *state, const void *slot, const void *config, void *scratch, void *result);
@@ -232,6 +251,11 @@ typedef ABI uint64_t (*epoch_fn)(void *state, const void *config, void *scratch,
 #else
 #define EPOCH_FULU(X)
 #endif
+#if FORK >= FORK_GLOAS
+#define EPOCH_GLOAS(X) X(builder_pending_payments) X(ptc_window)
+#else
+#define EPOCH_GLOAS(X)
+#endif
 #define EPOCH_FUNCTIONS(X)                                                                                     \
     X(justification_and_finalization)                                                                          \
     X(rewards_and_penalties)                                                                                   \
@@ -241,7 +265,7 @@ typedef ABI uint64_t (*epoch_fn)(void *state, const void *config, void *scratch,
     X(effective_balance_updates)                                                                               \
     X(slashings_reset)                                                                                         \
     X(randao_mixes_reset)                                                                                      \
-    EPOCH_ALTAIR(X) EPOCH_HISTORY(X) EPOCH_ELECTRA(X) EPOCH_FULU(X)                                            \
+    EPOCH_ALTAIR(X) EPOCH_HISTORY(X) EPOCH_ELECTRA(X) EPOCH_FULU(X) EPOCH_GLOAS(X)                             \
     X(epoch)
 EPOCH_FUNCTIONS(EPOCH_FN)
 
@@ -1075,6 +1099,7 @@ static void config_from_map(tv map, int overrides) {
 static uint8_t base_config[CONFIG_SIZE];
 static uint8_t *state_cache;
 static unsigned long cached_roots;
+static void case_config(tv parts);
 static void load_config(const char *dir) {
     case_file f;
     char name[64];
@@ -1202,7 +1227,7 @@ static uint8_t *load_state(const uint8_t *enc, uint64_t len, uint64_t *size, con
     uint64_t vsize = 0;
     uint8_t *value = decode(desc, enc, len, &vsize, why);
     if (!value) return NULL;
-    uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}, need = 0; /* StateRoom: docs/reference/state.md */
+    uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0; /* StateRoom: docs/reference/state.md */
     CALL(LF(beacon_state_copy_size), value, room, &need);
     uint8_t *state = buffer(need + 4096);
     wr64(state, need + 4096);
@@ -1225,8 +1250,8 @@ static uint8_t *load_state(const uint8_t *enc, uint64_t len, uint64_t *size, con
  * with each list's room times growth. The old buffer is freed.
  */
 static uint8_t *regrow(uint8_t *state, uint64_t *size, uint64_t growth, const char **why) {
-    uint64_t room[8] = {64 * growth, 2048 * growth, 4 * growth,  9000 * growth,
-                        64 * growth, 64 * growth,   4 * growth, 4096 * growth}, need = 0;
+    uint64_t room[10] = {64 * growth, 2048 * growth, 4 * growth,  9000 * growth,
+                        64 * growth, 64 * growth,   4 * growth, 4096 * growth, 64 * growth, 64 * growth}, need = 0;
     CALL(LF(beacon_state_copy_size), state, room, &need);
     uint8_t *out = buffer(need);
     wr64(out, need);
@@ -1263,7 +1288,7 @@ static int pool_checked;
 static void state_root_pool_check(const uint8_t *small, const uint8_t *desc, const char **why) {
 #if FORK > FORK_PHASE0
     static uint64_t pool[1024]; /* 8192 bytes at a multiple of 8, as the atomics need */
-    uint64_t n = 3 * 4096 + 100, need = 0, room[8] = {3 * 4096 + 100, 64, 4, 9000, 64, 64, 4, 4096}, threads = 4, res[2];
+    uint64_t n = 3 * 4096 + 100, need = 0, room[10] = {3 * 4096 + 100, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, threads = 4, res[2];
     pool_checked = 1;
     if (lantern_shell_pool_start(pool, &threads, res) != 0 || res[0] != 0 || res[1] != 3) {
         *why = "state_root_pool: pool_start";
@@ -1368,6 +1393,7 @@ static const struct {
 
 static void run_epoch(const char *file, const char *handler, case_file *f) {
     int k = 0;
+    if (!strcmp(handler, "pending_deposits_churn")) handler = "pending_deposits"; /* gloas: the activation churn cases */
     while (EPOCH[k].handler && strcmp(EPOCH[k].handler, handler)) k++;
     if (!EPOCH[k].handler) {
         printf("SKIP %s: lantern has no process_%s\n", file, handler);
@@ -1377,6 +1403,7 @@ static void run_epoch(const char *file, const char *handler, case_file *f) {
         const char *name, *why = NULL;
         uint64_t len, plen, size;
         tv parts = next_case(f, &name, &len);
+        case_config(parts); /* the case's config.yaml, as pyspec ran it */
         const uint8_t *pre = tv_bytes(tv_get(parts, "pre"), &plen);
         tv post = tv_get(parts, "post");
         uint8_t *state = load_state(pre, plen, &size, &why);
@@ -1417,6 +1444,7 @@ static void run_epoch(const char *file, const char *handler, case_file *f) {
         }
         report(file, name, len, why == NULL, why);
     }
+    memcpy(config, base_config, CONFIG_SIZE);
 }
 
 /* ---------------------------------------------------------------- Operations */
@@ -1431,27 +1459,42 @@ static const struct {
 
 static void run_operations(const char *file, const char *handler, case_file *f) {
     int k = 0, payload = !strcmp(handler, "execution_payload");
+#if FORK >= FORK_GLOAS
+    int attestation = !strcmp(handler, "attestation"), withdrawals = !strcmp(handler, "withdrawals");
+#else
+    int attestation = 0, withdrawals = 0;
+#endif
     while (OPS[k].handler && strcmp(OPS[k].handler, handler)) k++;
-    if (!payload && !OPS[k].handler) {
+    if (!payload && !attestation && !withdrawals && !OPS[k].handler) {
         printf("SKIP %s: lantern has no handler %s\n", file, handler);
         return;
     }
-    const char *part = payload ? "body" : OPS[k].part, *type = payload ? "BeaconBlockBody" : OPS[k].type;
-    const uint8_t *desc = type_by_name(type);
+    const char *part = payload ? "body" : attestation ? "attestation" : OPS[k].part;
+    const char *type = payload ? "BeaconBlockBody" : attestation ? "Attestation" : OPS[k].type;
+    const uint8_t *desc = withdrawals ? NULL : type_by_name(type);
     for (uint64_t i = 0; i < f->count; i++) {
         const char *name, *why = NULL;
         uint64_t len, plen, olen, size, vsize;
         tv parts = next_case(f, &name, &len);
+        case_config(parts); /* the case's config.yaml, as pyspec ran it */
         if (skip_case(parts)) continue;
         const uint8_t *pre = tv_bytes(tv_get(parts, "pre"), &plen);
-        const uint8_t *enc = tv_bytes(tv_get(parts, part), &olen);
+        const uint8_t *enc = withdrawals ? NULL : tv_bytes(tv_get(parts, part), &olen);
         tv post = tv_get(parts, "post");
         uint8_t *state = load_state(pre, plen, &size, &why), *op = NULL;
-        if (state) op = decode(desc, enc, olen, &vsize, &why);
-        if (state && op) {
+        if (state && !withdrawals) op = decode(desc, enc, olen, &vsize, &why);
+        if (state && (op || withdrawals)) {
             uint64_t result = 0xA5A5A5A5A5A5A5A5u, st;
+#if FORK >= FORK_GLOAS
+            if (attestation) {
+                uint64_t parent_slot = tv_u64(tv_get(tv_get(parts, "meta"), "parent_slot"));
+                st = CALL(LF(process_attestation), state, op, &parent_slot, config, fresh_scratch(), &result);
+            } else if (withdrawals)
+                st = CALL(LF(process_withdrawals), state, config, fresh_scratch(), &result);
+            else
+#endif
             if (payload) {
-#if FORK >= FORK_BELLATRIX
+#if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
                 tv ex = tv_get(tv_get(parts, "execution"), "execution_valid");
                 uint64_t valid = ex && *ex == T_BOOL ? ex[1] : 1;
                 st = CALL(LF(process_execution_payload), state, op, &valid, config, fresh_scratch(), &result);
@@ -1480,6 +1523,7 @@ static void run_operations(const char *file, const char *handler, case_file *f) 
         free(state);
         report(file, name, len, why == NULL, why);
     }
+    memcpy(config, base_config, CONFIG_SIZE);
 }
 
 /* ---------------------------------------------------------------- Sanity, finality, random */
@@ -1490,6 +1534,7 @@ static void run_slots(const char *file, case_file *f) {
         const char *name, *why = NULL;
         uint64_t len, plen, size;
         tv parts = next_case(f, &name, &len);
+        case_config(parts); /* the case's config.yaml, as pyspec ran it */
         const uint8_t *pre = tv_bytes(tv_get(parts, "pre"), &plen);
         uint8_t *state = load_state(pre, plen, &size, &why);
         if (state) {
@@ -1523,6 +1568,7 @@ static void run_slots(const char *file, case_file *f) {
         }
         report(file, name, len, why == NULL, why);
     }
+    memcpy(config, base_config, CONFIG_SIZE);
 }
 
 /* sanity/blocks, finality, random: state_transition of each block in turn. */
@@ -1532,6 +1578,7 @@ static void run_blocks(const char *file, case_file *f) {
         const char *name, *why = NULL;
         uint64_t len, plen, size;
         tv parts = next_case(f, &name, &len);
+        case_config(parts); /* the case's config.yaml, as pyspec ran it */
         if (skip_case(parts)) continue;
         const uint8_t *pre = tv_bytes(tv_get(parts, "pre"), &plen);
         tv post = tv_get(parts, "post");
@@ -1575,6 +1622,7 @@ static void run_blocks(const char *file, case_file *f) {
         free(state);
         report(file, name, len, why == NULL, why);
     }
+    memcpy(config, base_config, CONFIG_SIZE);
 }
 
 /* ---------------------------------------------------------------- Fork upgrades and transitions */
@@ -1589,7 +1637,7 @@ static uint8_t *load_prev_state(const uint8_t *enc, uint64_t len, uint64_t *size
     uint64_t vsize = 0;
     uint8_t *value = decode(desc, enc, len, &vsize, why);
     if (!value) return NULL;
-    uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}, need = 0; /* StateRoom: docs/reference/state.md */
+    uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0; /* StateRoom: docs/reference/state.md */
     CALL(LP(beacon_state_copy_size), value, room, &need);
     uint8_t *state = buffer(need + 4096);
     wr64(state, need + 4096);
@@ -1605,8 +1653,8 @@ static uint8_t *load_prev_state(const uint8_t *enc, uint64_t len, uint64_t *size
 
 /* regrow with the copy of the fork before. */
 static uint8_t *regrow_prev(uint8_t *state, uint64_t *size, uint64_t growth, const char **why) {
-    uint64_t room[8] = {64 * growth, 2048 * growth, 4 * growth,  9000 * growth,
-                        64 * growth, 64 * growth,   4 * growth, 4096 * growth}, need = 0;
+    uint64_t room[10] = {64 * growth, 2048 * growth, 4 * growth,  9000 * growth,
+                        64 * growth, 64 * growth,   4 * growth, 4096 * growth, 64 * growth, 64 * growth}, need = 0;
     CALL(LP(beacon_state_copy_size), state, room, &need);
     uint8_t *out = buffer(need);
     wr64(out, need);
@@ -1622,7 +1670,7 @@ static uint8_t *regrow_prev(uint8_t *state, uint64_t *size, uint64_t growth, con
 
 /* The state of this runner's fork that the upgrade writes from pre, a state of the fork before. NULL with a reason on failure. */
 static uint8_t *upgrade_state(const uint8_t *pre, uint64_t *size, const char **why) {
-    uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}, need = 0;
+    uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0;
     CALL(LF(upgrade_size), pre, room, &need);
     uint8_t *out = buffer(need + 4096);
     wr64(out, need + 4096);
@@ -1830,7 +1878,7 @@ static void run_genesis_init(const char *file, case_file *f) {
         }
         if (!why && hlen != 32) why = "eth1_block_hash: not 32 bytes";
         if (!why) {
-            uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}, need = 0;
+            uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0;
             CALL(LF(initialize_beacon_state_from_eth1_size), &n, room, &need);
             uint8_t *state = buffer(need + 4096);
             wr64(state, need + 4096);
@@ -2047,6 +2095,7 @@ static void run_rewards(const char *file, case_file *f) {
         const char *name, *why = NULL;
         uint64_t len, plen, size;
         tv parts = next_case(f, &name, &len);
+        case_config(parts); /* the case's config.yaml, as pyspec ran it */
         const uint8_t *pre = tv_bytes(tv_get(parts, "pre"), &plen);
         uint8_t *state = load_state(pre, plen, &size, &why);
         if (state) {
@@ -2071,6 +2120,7 @@ static void run_rewards(const char *file, case_file *f) {
             }
             free(rw);
             free(pn);
+#if GLOAS_STEP(8)
             /* lantern_node_attestation_rewards in mode 0: each validator's reward less penalty of each delta (node.md) */
             static const int item_at[5] = {16, 8, 0, 24, 32}; /* source, target, head, inclusion (phase0), inactivity */
             for (uint64_t window = 7; window && !why; window = window == 7 ? 1u << 20 : 0) {
@@ -2094,10 +2144,12 @@ static void run_rewards(const char *file, case_file *f) {
                 }
                 free(items);
             }
+#endif
             free(state);
         }
         report(file, name, len, why == NULL, why);
     }
+    memcpy(config, base_config, CONFIG_SIZE);
 }
 
 
@@ -3175,7 +3227,7 @@ static void shell_db_anchor(const shell_buf *st, const shell_buf *bl, const char
         wr64(data + 24 + first + 8, 24);
         wr64(data + 24 + first + 16, m);
         memcpy(data + 24 + first + 24, bl->b + rd64(bl->b + 8) + 100, (size_t)m);
-        uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}, ssize = 0; /* StateRoom: docs/reference/state.md */
+        uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, ssize = 0; /* StateRoom: docs/reference/state.md */
         CALL(LF(beacon_state_copy_size), st->b, room, &ssize);
         state = buffer(ssize);
         wr64(state, ssize);
@@ -4435,7 +4487,7 @@ static void anchor_check(tv parts, const char **why) {
     for (int k = 0; k < 3 && !*why; k++) /* previous_justified, current_justified, finalized: fields 18 to 20 */
         if (memcmp(cps + 40 * k, value + field_offset("BeaconState", 18 + (uint64_t)k), 40))
             *why = "lantern_node_state_checkpoints: a checkpoint is not the state's";
-    uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}; /* StateRoom: docs/reference/state.md */
+    uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}; /* StateRoom: docs/reference/state.md */
     CALL(LF(beacon_state_copy_size), value, room, &need);
     free(value);
     if (*why) return;
@@ -4955,7 +5007,7 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
     *ran = 0;
     uint8_t *value = decode(pstate, pre, plen, &vsize, why);
     if (!value) return;
-    uint64_t room[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}; /* StateRoom: docs/reference/state.md */
+    uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}; /* StateRoom: docs/reference/state.md */
     CALL(LP(beacon_state_copy_size), value, room, &need);
     free(value);
     need += 4096;
@@ -8147,7 +8199,6 @@ static void run_lc_update_ranking(const char *file, case_file *f) {
 #if FORK >= FORK_ALTAIR
 /* ---------------------------------------------------------------- Light client data collection */
 
-static void case_config(tv parts);
 static void root_of(const char *type, const uint8_t *value, uint8_t root[32], const char **why);
 
 /* The functions of each fork from altair that a case of several forks calls (light-client.md, Test vectors). */
@@ -8194,8 +8245,8 @@ static uint64_t lc_field(uint64_t fork, const char *name, uint64_t i) {
 
 /* A copy of the state s of the fork with each list's room times growth, or NULL. */
 static uint8_t *lc_copy(const uint8_t *s, uint64_t fork, uint64_t growth, uint64_t *size) {
-    uint64_t room[8] = {64 * growth, 2048 * growth, 4 * growth,  9000 * growth,
-                        64 * growth, 64 * growth,   4 * growth, 4096 * growth}, need = 0;
+    uint64_t room[10] = {64 * growth, 2048 * growth, 4 * growth,  9000 * growth,
+                        64 * growth, 64 * growth,   4 * growth, 4096 * growth, 64 * growth, 64 * growth}, need = 0;
     if (CALL(lcf[fork].copy_size, s, room, &need) != 0) return NULL;
     uint8_t *out = buffer(need + 4096);
     wr64(out, need + 4096);
@@ -8587,7 +8638,7 @@ static void lc_new_block(lc_run *r, const uint8_t *enc, uint64_t elen, uint8_t r
                 break;
             }
         }
-        uint64_t sroom[8] = {64, 2048, 4, 9000, 64, 64, 4, 4096}, need = 0;
+        uint64_t sroom[10] = {64, 2048, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0;
         CALL(lcf[f + 1].upgrade_size, state, sroom, &need);
         uint8_t *out = buffer(need + 4096);
         wr64(out, need + 4096);
@@ -8744,7 +8795,7 @@ static void run_lc_data_collection(const char *file, case_file *f) {
         uint8_t *anchor = load_state(enc, slen, &size, &why), *block = NULL;
         if (anchor) memcpy(r.gvr, anchor + 16, 32);
         if (anchor) { /* the anchor block: lantern_node_anchor's value, the model's genesis block */
-            uint64_t sroom[8] = {64, 64, 4, 9000, 64, 64, 4, 4096}, need = 0, lsize;
+            uint64_t sroom[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0, lsize;
             CALL(LF(beacon_state_copy_size), anchor, sroom, &need);
             uint8_t *data = list_of(enc, slen, 0, 0, &lsize), *st2 = buffer(need);
             block = buffer(ANCHOR_BLOCK_BYTES);
@@ -13337,7 +13388,7 @@ int main(int argc, char **argv) {
         /* The signatures-off runner runs only the handlers whose cases can have bls_setting 2. */
         if (!bls_off && !strcmp(kind, "descriptors")) run_descriptors(file, &f);
         else if (!bls_off && !strncmp(kind, "ssz_static-", 11)) run_ssz_static(file, kind + 11, &f);
-#if GLOAS_STEP(9)
+#if GLOAS_STEP(3)
         else if (!bls_off && !strncmp(kind, "epoch_processing-", 17)) run_epoch(file, kind + 17, &f);
         else if (!bls_off && !strcmp(kind, "shuffling-core")) run_shuffling(file, &f);
         else if (!strncmp(kind, "operations-", 11)) run_operations(file, kind + 11, &f);
@@ -13345,6 +13396,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(kind, "sanity-blocks") || !strcmp(kind, "finality-finality") || !strcmp(kind, "random-random"))
             run_blocks(file, &f);
         else if (!bls_off && !strncmp(kind, "rewards-", 8)) run_rewards(file, &f);
+#endif
+#if GLOAS_STEP(9)
 #if FORK > FORK_PHASE0
         else if (!bls_off && !strcmp(kind, "fork-fork")) run_fork(file, &f);
         else if (!strcmp(kind, "transition-core")) run_transition(file, argv[1], &f);

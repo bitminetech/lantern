@@ -11039,7 +11039,7 @@ END_FUNCTION lantern_node_step
     RODATA
     .p2align 3
 node_upgrade_room:
-    .quad 1024, 2048, 64, 1024, 64, 64, 4, 4096
+    .quad 1024, 2048, 64, 1024, 64, 64, 4, 4096, 1024, 1024
 
 FUNCTION lantern_node_run
     ENTER 192

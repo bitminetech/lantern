@@ -60,7 +60,7 @@
 .set APP_STORE_ROOM, APP_NODE_ROOM + 8 * NODE_ROOM_FIELDS  /* StoreRoom */
 .set APP_SEEN_ROOM, APP_STORE_ROOM + 16     /* SeenRoom */
 .set APP_STATE_ROOM, APP_SEEN_ROOM + 32     /* StateRoom */
-.set APP_ANCHOR, APP_STATE_ROOM + 64        /* NodeAnchor */
+.set APP_ANCHOR, APP_STATE_ROOM + 80        /* NodeAnchor */
 .set APP_BUFS, APP_ANCHOR + NodeAnchor__mem   /* the BufferId table: address, count, capacity */
 .set APP_TMP, APP_BUFS + 24                 /* 64 bytes */
 .set APP_LINE, APP_TMP + 64                 /* a ByteList: the log line */
@@ -201,7 +201,7 @@ app_node_room:                              /* NodeRoom; peers from --target-pee
 app_seen_room:                              /* SeenRoom */
     .quad 65536, 65536, 4096, 1 << 20
 app_state_room:                             /* StateRoom */
-    .quad 1024, 2048, 64, 1024, 64, 64, 4, 4096
+    .quad 1024, 2048, 64, 1024, 64, 64, 4, 4096, 1024, 1024
 app_log_rank:                               /* the level of each kind of line: APP_LOG_INFO to APP_LOG_DEBUG */
     .byte 2, 2, 0, 1, 3
 app_work_slots:                             /* the AppMetrics slot of each NODE_WORK_* kind (include/metrics.inc) */

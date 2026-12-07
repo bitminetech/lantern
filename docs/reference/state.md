@@ -801,10 +801,12 @@ The free entries that a copy gives each list of a `BeaconState`.
 | 40 | `pending_consolidations` | u64 | Entries of room in pending_consolidations |
 | 48 | `historical_roots` | u64 | Entries of room in historical_roots |
 | 56 | `pending_attestations` | u64 | Entries of room in each of previous_epoch_attestations and current_epoch_attestations, each the size of a PendingAttestation with the longest aggregation_bits |
+| 64 | `builders` | u64 | Entries of room in builders |
+| 72 | `builder_pending_withdrawals` | u64 | Entries of room in builder_pending_withdrawals |
 
 ### Rules
 
-- 64 bytes.
+- 80 bytes.
 - A copy uses the fields of the lists that its fork's state holds.
 
 ## Type `StateCache`

@@ -530,7 +530,11 @@ SPEC_FUNCTION process_pending_deposits
     mov     x1, x20
     mov     x2, x21
     add     x3, sp, #(L + 16)
+.if FORK >= FORK_GLOAS
+    bl      lantern_get_activation_churn_limit
+.else
     bl      lantern_get_activation_exit_churn_limit
+.endif
     cbnz    x0, 7f
     LDQ     x9, x19, BeaconState_deposit_balance_to_consume
     ldr     x10, [sp, #(L + 16)]

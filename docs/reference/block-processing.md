@@ -70,6 +70,7 @@ Every block step, for every fork.
 - [`lantern_block_sig_keys`](#function-lantern_block_sig_keys): the PubkeyCache entries of some indices, filled.
 - [`lantern_block_sig_entry`](#function-lantern_block_sig_entry): the SigEntry of an indexed attestation's check.
 - [`lantern_block_sig_job`](#function-lantern_block_sig_job): a job of lantern_block_sigs.
+- [`lantern_sig_find_indexed`](#function-lantern_sig_find_indexed): the SigTable's answer for a check of the keys of some validator indices.
 - [`lantern_indexed_attestation_valid`](#function-lantern_indexed_attestation_valid): is_valid_indexed_attestation, with the sum of the keys from the key sums of a committee cache when it can.
 - [`lantern_attestation_key_sum`](#function-lantern_attestation_key_sum): the sum of the public keys of an attestation's attesting validators, from the key sums of a committee cache.
 - [`lantern_key_sum_make`](#function-lantern_key_sum_make): makes the KeySum of a committee.
@@ -2929,6 +2930,48 @@ lantern_attestation_memo(state, attestation, config, scratch, result, memo) -> s
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `attestation`, `config`, `scratch`, `result`, `memo`.
 
+## Function `lantern_sig_find_indexed`
+
+The SigTable's answer for a check of the keys of some validator indices, a message and a signature.
+
+### Signature
+
+```
+lantern_sig_find_indexed(cache, keys, indices, count, message, signature) -> valid
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `cache` | input | [`PubkeyCache`](#type-pubkeycache), or 0 |
+| `keys` | input | key i: the 48 bytes at `keys` + 128 i |
+| `indices` | input | u64 each |
+| `count` | input | u64 |
+| `message` | input | 32 bytes |
+| `signature` | input | 96 bytes |
+
+### Function does
+
+- Returns the `valid` of an entry of the cache's SigTable whose keys are the keys of the indices, in order, whose message and signature are those, byte for byte, and whose `valid` is 0 or 1; else -1, and -1 with no cache.
+
+### Function never
+
+- Makes an OS call.
+- Writes memory.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sig_find_indexed`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- A leaf on ARM64 and RISC-V.
+- Argument order: `cache`, `keys`, `indices`, `count`, `message`, `signature`.
+
 ## Function `lantern_indexed_attestation_valid`
 
 is_valid_indexed_attestation, with the sum of the keys from the key sums of a committee cache when it can.
@@ -4646,6 +4689,14 @@ An epoch and the blob limit from it.
 | RISC-V | ✅ |  |  |  |
 
 ### `lantern_attestation_memo`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_sig_find_indexed`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

@@ -2,6 +2,12 @@
  * Slashings, ARM64. Requirements: docs/reference/block-processing.md.
  */
 
+.if FORK >= FORK_GLOAS
+.if BuilderPendingPayment__mem % 8
+.error "slash_validator empties a BuilderPendingPayment 8 bytes at a time"
+.endif
+.endif
+
 /*
  * x19 state, x20 slashed index, x21 whistleblower pointer, x22 config, x23 scratch, x24 result,
  * x25 validator. Locals: L epoch, L+8 penalty, L+16 proposer, L+24 whistleblower reward,
@@ -105,6 +111,21 @@ SPEC_FUNCTION slash_validator
     add     x1, sp, #(L + 40)
     add     x2, sp, #(L + 24)
     bl      lantern_increase_balance
+.if FORK >= FORK_GLOAS
+    ADDQ    x9, x19, BeaconState_builder_pending_payments   /* the payments of blocks the slashed validator proposed: empty */
+    mov     x10, #(2 * SLOTS_PER_EPOCH)
+21: ldr     x11, [x9, #BuilderPendingPayment_proposer_index]
+    cmp     x11, x20
+    b.ne    23f
+    mov     x12, #0
+22: str     xzr, [x9, x12]
+    add     x12, x12, #8
+    cmp     x12, #BuilderPendingPayment__mem
+    b.lo    22b
+23: add     x9, x9, #BuilderPendingPayment__mem
+    subs    x10, x10, #1
+    b.ne    21b
+.endif
 8:  mov     x0, #LANTERN_OK
 7:  LEAVE 64
 4:  mov     x9, #LANTERN_INVALID_VALIDATOR_INDEX
