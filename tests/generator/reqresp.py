@@ -1,7 +1,7 @@
 """Cases of lantern's req/resp encoding (docs/reference/req-resp.md), and the message types.
 
 The message types follow the text of p2p-interface.md of phase0, altair, deneb and fulu at
-consensus-specs v1.7.0-beta.4 (aa16bb4), built from the fork's spec module, which gives the list
+consensus-specs v1.7.0-beta.5 (36888ee), built from the fork's spec module, which gives the list
 types it defines in code. The chunks follow the Req/Resp domain of phase0 and altair: a result
 byte, the context bytes, the SSZ length as an unsigned protobuf varint, then Snappy frames, made
 here with python-snappy 0.7.3 block compression and the framing format of google/snappy.

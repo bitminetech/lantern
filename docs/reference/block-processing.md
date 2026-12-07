@@ -104,7 +104,7 @@ Every block step, for every fork.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs), each function at its definition in the fork of its object (include/forks.inc).
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), each function at its definition in the fork of its object (include/forks.inc).
 - Section: Block processing of `beacon-chain.md` in phase0, altair, bellatrix, capella, deneb, electra and fulu, with the helpers it calls.
 
 ## Function `lantern_process_block`
@@ -4163,7 +4163,7 @@ An epoch and the blob limit from it.
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.4, `tests/<preset>/<fork>/operations/<handler>/` of each fork, for mainnet and minimal.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/operations/<handler>/` of each fork, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - Cases with `bls_setting` 2 were made with signature checks turned off. `runner-<preset>` skips them; `runner-<preset>-bls-off` runs only them, with the three asm-crypto signature checks replaced by tests/runner/bls_off.c as in the spec's test mode.
 - Each runner process keeps one `PubkeyCache` of lantern_pubkey_cache_size(4096), named at `CONFIG_PUBKEY_CACHE` of every call's config; `runner-<preset>-bls-off` names none, as the spec's tests with signatures off check no key.

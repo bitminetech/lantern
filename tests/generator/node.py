@@ -1,7 +1,7 @@
 """Cases of lantern's node core over libp2p (docs/reference/node.md), made with the pinned spec.
 
 The spec functions run in the fork's spec module that run.sh generates from consensus-specs
-v1.7.0-beta.4 (aa16bb4). The answers follow p2p-interface.md of phase0, altair and fulu, the
+v1.7.0-beta.5 (36888ee). The answers follow p2p-interface.md of phase0, altair and fulu, the
 Req/Resp domain: Status, Ping and MetaData of a node at its anchor, from get_forkchoice_store.
 
 cases(fork, preset) yields (handler, name, parts). The parts of a "p2p" case:
@@ -918,7 +918,7 @@ def produce_cases(fork, preset):
         msgs = [spec.SyncCommitteeMessage(slot=msg_slot, beacon_block_root=parent, validator_index=v,
                                           signature=bls.Sign(KEYS.privkeys[v], sr)) for v in members]
         for m in msgs:
-            subnet = min(spec.compute_subnets_for_sync_committee(state, m.validator_index))
+            subnet = min(spec.compute_subnets_for_sync_committee(state, m.slot, m.validator_index))
             valid("a sync committee message", spec.validate_sync_committee_message_gossip, m, time_ms, subnet)
         reqs.append(post(b"/eth/v1/beacon/pool/sync_committees", ("[" + ",".join(to_json(m) for m in msgs) + "]").encode()))
         sync_bits, sync_sigs = [], []
@@ -3084,7 +3084,7 @@ def pool_requests(spec, fork, v, by_name, add):
         if kind == "sync":  # each subnet of compute_subnets_for_sync_committee, else subnet 0 (beacon-api.md)
             head = spec.get_head(store)
             hs = store.block_states[getattr(head, "root", head)]
-            subnets = sorted(spec.compute_subnets_for_sync_committee(hs, op.validator_index)) \
+            subnets = sorted(spec.compute_subnets_for_sync_committee(hs, op.slot, op.validator_index)) \
                 if op.validator_index < len(hs.validators) else []
             results = [gossip_result(spec, spec.validate_sync_committee_message_gossip, seen, store, op, time_ms, n)
                        for n in subnets or [0]]
@@ -3416,9 +3416,9 @@ def pool_requests(spec, fork, v, by_name, add):
         # subcommittee index past SYNC_COMMITTEE_SUBNET_COUNT (400)
         sub_size = int(spec.SYNC_COMMITTEE_SIZE) // int(spec.SYNC_COMMITTEE_SUBNET_COUNT)
         same_period = spec.compute_sync_committee_period(spec.get_current_epoch(hs)) == \
-            spec.compute_sync_committee_period(spec.compute_epoch_at_slot(hs.slot + 1))
+            spec.compute_sync_committee_period(spec.compute_epoch_at_slot(msg_slot + 1))
         committee = hs.current_sync_committee if same_period else hs.next_sync_committee
-        sc = min(spec.compute_subnets_for_sync_committee(hs, members[0]))
+        sc = min(spec.compute_subnets_for_sync_committee(hs, msg_slot, members[0]))
         cbits = spec.SyncCommitteeContribution().aggregation_bits
         csigs = []
         for m in pool["sync"]:

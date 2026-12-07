@@ -1703,7 +1703,9 @@ LOCAL_FUNCTION lantern_node_prepare
     LDQ     x11, x19, Node_config + CONFIG_ATTESTATION_DUE_BPS
     mul     x10, x25, x9
     mul     x11, x9, x11
-    mov     x12, #10000
+    mov     x12, #(BASIS_POINTS / 2)        /* get_attestation_due_ms(), rounded to the nearest ms */
+    add     x11, x11, x12
+    mov     x12, #BASIS_POINTS
     udiv    x11, x11, x12
     add     x10, x10, x11
     ldr     x12, [x20, #Store_genesis_time_ms]

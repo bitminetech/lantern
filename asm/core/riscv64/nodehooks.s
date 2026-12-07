@@ -7441,6 +7441,8 @@ SPEC_FUNCTION node_publish_sidecars
     bnez    a0, 8f
     LDQ     s7, s6, BeaconBlockBody_blob_kzg_commitments + 8   # the blob count
 .if FORK >= FORK_FULU
+    sd      zero, 16(s4)                    # get_data_column_sidecars: none without commitments
+    beqz    s7, 10f
     li      t0, PUB_CELL_BYTES + 96         # the stride: a ByteList of a column sidecar of the count
     mul     t0, s7, t0
     li      t1, PUB_COLUMN_FIXED + 24 + 7
@@ -7639,7 +7641,7 @@ SPEC_FUNCTION node_publish_sidecars
     mul     t0, s7, t0
     sd      t0, 16(s4)
 .endif
-    sd      s9, 0(s3)
+10: sd      s9, 0(s3)
     li      a0, LANTERN_OK
     LEAVE 400
 8:  sd      s9, 0(s3)

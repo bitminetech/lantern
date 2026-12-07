@@ -58,7 +58,7 @@ Shuffling, domains and signing roots.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs), each function at its definition in the fork of its object (include/forks.inc).
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), each function at its definition in the fork of its object (include/forks.inc).
 - Section: Helper functions of `beacon-chain.md` in phase0, altair, electra and fulu.
 
 ## Function `lantern_integer_squareroot`

@@ -11121,10 +11121,11 @@ LOCAL_FUNCTION lantern_node_api_sync_fold
     lea     8(%rax), %rdi                   # its beacon_block_root: the contribution's, else not in it
     lea     (NodeEvent_api + 16)(%rbp), %rsi
     NE32    %rdi, %rsi, 70f
-    mov     8(%rsp), %rdi                   # its places
+    mov     8(%rsp), %rdi                   # its places, for its slot
     mov     16(%rsp), %rax
-    mov     40(%rax), %rsi
-    lea     32(%rsp), %rdx
+    mov     (%rax), %rsi
+    mov     40(%rax), %rdx
+    lea     32(%rsp), %rcx
     mov     NodeApi_fork(%rbx), %r10
     FORK_CALL node_sync_positions
     test    %rax, %rax
@@ -12480,12 +12481,14 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     mov     %rcx, S9(%rsp)
     decq    (L + 32)(%rsp)
     jmp     31b
-36: mov     $-1, %rsi                       # a sync message: its check on each subnet of compute_subnets_for_sync_committee
+36: xor     %esi, %esi                      # a sync message: its check on each subnet of compute_subnets_for_sync_committee
+    mov     $-1, %rdx
     cmpq    $144, 32(%rcx)
     jne     361f
-    mov     (40 + 40)(%rcx), %rsi           # validator_index
+    mov     40(%rcx), %rsi                  # slot
+    mov     (40 + 40)(%rcx), %rdx           # validator_index
 361: mov    %r13, %rdi
-    lea     (L + 48)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     mov     (L + 24)(%rsp), %r10
     FORK_CALL node_sync_subnets
     test    %rax, %rax

@@ -1698,7 +1698,9 @@ LOCAL_FUNCTION lantern_node_prepare
     ld      t1, (Node_config + CONFIG_ATTESTATION_DUE_BPS)(s1)
     mul     t2, s7, t0
     mul     t1, t0, t1
-    li      t3, 10000
+    li      t3, BASIS_POINTS / 2            # get_attestation_due_ms(), rounded to the nearest ms
+    add     t1, t1, t3
+    li      t3, BASIS_POINTS
     divu    t1, t1, t3
     add     t2, t2, t1
     ld      t3, Store_genesis_time_ms(s2)

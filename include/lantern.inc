@@ -1,6 +1,6 @@
 /*
  * lantern constants, in assembler syntax.
- * Spec constants are those of consensus-specs v1.7.0-beta.4 (aa16bb4) that
+ * Spec constants are those of consensus-specs v1.7.0-beta.5 (36888ee) that
  * are neither preset nor config values. A 4-byte DomainType or prefix is the
  * little endian number of its bytes, so a 4-byte store writes the spec bytes.
  */

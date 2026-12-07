@@ -1329,8 +1329,10 @@ SPEC_FUNCTION get_proposer_head
     mov     (Store_config + CONFIG_PROPOSER_REORG_CUTOFF_BPS)(%rbx), %rax
     mulq    (Store_config + CONFIG_SLOT_DURATION_MS)(%rbx)
     jc      10f
+    add     $(BASIS_POINTS / 2), %rax
+    jc      10f
     mov     $BASIS_POINTS, %ecx
-    div     %rcx                            # get_proposer_reorg_cutoff_ms()
+    div     %rcx                            # get_proposer_reorg_cutoff_ms(), rounded to the nearest ms
     mov     %r8, %rcx
     cmp     %rax, %r9
     ja      3f
@@ -1778,8 +1780,10 @@ SPEC_FUNCTION on_block
     mov     (Store_config + CONFIG_ATTESTATION_DUE_BPS)(%rbx), %rax
     mulq    (Store_config + CONFIG_SLOT_DURATION_MS)(%rbx)
     jc      5f
+    add     $(BASIS_POINTS / 2), %rax
+    jc      5f
     mov     $BASIS_POINTS, %esi
-    div     %rsi                            # get_attestation_due_ms()
+    div     %rsi                            # get_attestation_due_ms(), rounded to the nearest ms
     xor     %edx, %edx
     cmp     %rax, %rcx
     setb    %dl                             # is_before_attesting_interval
@@ -2056,23 +2060,49 @@ SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
     LEAVE 16
 SPEC_END verify_data_column_sidecar_kzg_proofs
 
-/* rbx sidecar, rbp settings, r12 config, r13 scratch, r14 out, r15 sidecars left; S7 scratch size. */
+/*
+ * rbx sidecar, rbp settings, r12 config, r13 scratch, r14 out, r15 sidecars left; S7 scratch size,
+ * S8 beacon_block_root. Locals: L the header's root (32).
+ */
 SPEC_FUNCTION is_data_available
-    ENTER 16
-    PART    %rbx, %r15, %rdi, 8             # a standalone list: its PartRef at 8
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    mov     %rcx, %r13
-    mov     %r8, %r14
+    ENTER 32
+    mov     %rdi, S8(%rsp)
+    PART    %rbx, %r15, %rsi, 8             # a standalone list: its PartRef at 8
+    mov     %rdx, %rbp
+    mov     %rcx, %r12
+    mov     %r8, %r13
+    mov     %r9, %r14
     mov     (%r13), %rax
     mov     %rax, S7(%rsp)
     movq    $1, (%r14)                      # all([]) is True
 1:  test    %r15, %r15
     jz      8f
-    mov     %rbx, %rdi                      # verify_data_column_sidecar(column_sidecar)
+    mov     S7(%rsp), %rax                  # hash_tree_root(column_sidecar.signed_block_header.message) == beacon_block_root
+    mov     %rax, (%r13)
+    ADDRESS %rdi, lantern_type_BeaconBlockHeader
+    lea     (DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)(%rbx), %rsi
+    mov     %r13, %rdx
+    lea     L(%rsp), %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     9f
+    lea     L(%rsp), %rax
+    mov     S8(%rsp), %rcx
+    NE32    %rax, %rcx, 6f
+    mov     %rbx, %rdi                      # and verify_data_column_sidecar(column_sidecar)
     mov     %r12, %rsi
     mov     %r14, %rdx
     call    lantern_verify_data_column_sidecar
+    cmpq    $0, (%r14)
+    je      8f
+    mov     S7(%rsp), %rax                  # and verify_data_column_sidecar_inclusion_proof(column_sidecar)
+    mov     %rax, (%r13)
+    mov     %rbx, %rdi
+    mov     %r13, %rsi
+    mov     %r14, %rdx
+    call    lantern_verify_data_column_sidecar_inclusion_proof
+    test    %rax, %rax
+    jnz     7f
     cmpq    $0, (%r14)
     je      8f
     mov     S7(%rsp), %rax                  # and verify_data_column_sidecar_kzg_proofs(column_sidecar)
@@ -2089,7 +2119,12 @@ SPEC_FUNCTION is_data_available
     add     (%rbx), %rbx
     dec     %r15
     jmp     1b
+6:  movq    $0, (%r14)
 8:  xor     %eax, %eax
-7:  LEAVE 16
+7:  mov     S7(%rsp), %rcx
+    mov     %rcx, (%r13)
+    LEAVE 32
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    jmp     7b
 SPEC_END is_data_available
 .endif

@@ -1,6 +1,6 @@
 /*
- * The minimal preset: presets/minimal/*.yaml of consensus-specs v1.7.0-beta.4
- * (aa16bb4), phase0 to fulu. The build picks this folder or include/mainnet/.
+ * The minimal preset: presets/minimal/*.yaml of consensus-specs v1.7.0-beta.5
+ * (36888ee), phase0 to fulu. The build picks this folder or include/mainnet/.
  */
 .set PRESET_MINIMAL, 1
 

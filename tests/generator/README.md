@@ -33,9 +33,9 @@ tests/generator/run.sh ~/.cache/lantern/vectors
 
 | Archive | What it gives |
 |---|---|
-| `mainnet.tar.gz`, `minimal.tar.gz` of consensus-specs v1.7.0-beta.4 | The cases of phase0 to fulu of every runner in scope |
+| `mainnet.tar.gz`, `minimal.tar.gz` of consensus-specs v1.7.0-beta.5 | The cases of phase0 to fulu of every runner in scope |
 | `comptests.tar.gz` of the same release | The fork choice compliance cases of altair to fulu, minimal only |
-| The consensus-specs clone at aa16bb4 | The type descriptors, the configs, the KZG trusted setup, and the expected results of the p2p helper cases and the node cases |
+| The consensus-specs clone at 36888ee | The type descriptors, the configs, the KZG trusted setup, and the expected results of the p2p helper cases and the node cases |
 | The beacon-APIs clone at 88fc940 (v4.0.0) | The operations and parameters of the Beacon API, for the route cases |
 
 - Each archive's SHA-256 is pinned in `generate.py`.

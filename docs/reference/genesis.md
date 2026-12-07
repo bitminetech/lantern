@@ -15,7 +15,7 @@ The phase0 genesis state.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs/phase0/beacon-chain.md).
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/phase0/beacon-chain.md).
 - Section: Genesis, phase0. The spec defines genesis in phase0 only.
 
 ## Function `lantern_initialize_beacon_state_from_eth1_size`
@@ -277,7 +277,7 @@ lantern_merkle_zeros(zeros)
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.4, `tests/minimal/phase0/genesis/initialization/` and `genesis/validity/`.
+- consensus-spec-tests v1.7.0-beta.5, `tests/minimal/phase0/genesis/initialization/` and `genesis/validity/`.
   - File: `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
 
 ## Results

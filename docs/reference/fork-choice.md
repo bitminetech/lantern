@@ -58,7 +58,7 @@ Fork choice and data availability.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs), `phase0/fork-choice.md` with the changes of `bellatrix`, `capella`, `deneb` and `fulu`, `bellatrix/optimistic-sync.md`, and `fulu/p2p-interface.md` for the column sidecar checks.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `phase0/fork-choice.md` with the changes of `bellatrix`, `capella`, `deneb` and `fulu`, `bellatrix/optimistic-sync.md`, and `fulu/p2p-interface.md` for the column sidecar checks.
 - Section: Fork choice, each function at its definition in the fork of its object, from phase0 to fulu.
 
 ## Function `lantern_get_forkchoice_store`
@@ -1118,13 +1118,13 @@ lantern_store_prune(store, scratch) -> status
 
 ## Function `lantern_is_data_available`
 
-Deneb and electra: whether verify_blob_kzg_proof_batch holds for the blobs and proofs against the commitments. Fulu: whether every column sidecar passes verify_data_column_sidecar and verify_data_column_sidecar_kzg_proofs.
+Deneb and electra: whether verify_blob_kzg_proof_batch holds for the blobs and proofs against the commitments. Fulu: whether every column sidecar is of the block (the hash_tree_root of its `signed_block_header.message` is `beacon_block_root`) and passes verify_data_column_sidecar, verify_data_column_sidecar_inclusion_proof and verify_data_column_sidecar_kzg_proofs.
 
 ### Signature
 
 ```
 lantern_is_data_available(blob_kzg_commitments, blobs, proofs, settings, scratch, out) -> status      (deneb, electra)
-lantern_is_data_available(sidecars, settings, config, scratch, out) -> status                        (fulu)
+lantern_is_data_available(beacon_block_root, sidecars, settings, config, scratch, out) -> status      (fulu)
 ```
 
 ### Arguments
@@ -1134,6 +1134,7 @@ lantern_is_data_available(sidecars, settings, config, scratch, out) -> status   
 | `blob_kzg_commitments` | input | a standalone `BlobKZGCommitments` value of the block's body: an asm-crypto `KzgCommitmentList` |
 | `blobs` | input | asm-crypto `BlobList`: the blobs of retrieve_blobs_and_proofs |
 | `proofs` | input | asm-crypto `KzgProofList`: the proofs of retrieve_blobs_and_proofs |
+| `beacon_block_root` | input | `Root`: the block's root |
 | `sidecars` | input | `ColumnSidecars`: the value of retrieve_column_sidecars |
 | `settings` | input | asm-crypto `KzgSettings` of the trusted setup |
 | `config` | input | `Config` |
@@ -1157,7 +1158,7 @@ lantern_is_data_available(sidecars, settings, config, scratch, out) -> status   
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 - Scratch: deneb and electra, `CRYPTO_KZG_SCRATCH` + n * `CRYPTO_KZG_SCRATCH_PER_ENTRY` of asm-crypto, with n the blobs; fulu, `DA_SCRATCH_FIXED` + n * `DA_SCRATCH_PER_BLOB`, with n the most commitments of one sidecar.
 
 ### ABI
@@ -1165,7 +1166,7 @@ lantern_is_data_available(sidecars, settings, config, scratch, out) -> status   
 - Role: L1.
 - Symbol: `lantern_<fork>_is_data_available` in the object of deneb to fulu, with `_` before it on macOS; `lantern_is_data_available` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `blob_kzg_commitments`, `blobs`, `proofs`, `settings`, `scratch`, `out` in deneb and electra; `sidecars`, `settings`, `config`, `scratch`, `out` in fulu.
+- Argument order: `blob_kzg_commitments`, `blobs`, `proofs`, `settings`, `scratch`, `out` in deneb and electra; `beacon_block_root`, `sidecars`, `settings`, `config`, `scratch`, `out` in fulu.
 
 ## Function `lantern_verify_data_column_sidecar`
 
@@ -1999,12 +2000,12 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.4, `tests/<preset>/<fork>/fork_choice/<handler>/` of altair to fulu, for mainnet and minimal.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork_choice/<handler>/` of altair to fulu, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - The runner follows `tests/formats/fork_choice/README.md` of the spec: it keeps the block states and checkpoint states, runs the attestations and attester slashings of each valid block after it, and checks `head` with lantern_get_head and `get_proposer_head` with lantern_get_proposer_head at the head and the current slot.
   - Bellatrix: the `pow_block` steps are the PowBlocks of get_pow_block; the runner passes the one whose hash is the payload's parent_hash, and its parent, in `BlockOptions`.
   - Deneb and electra: the `blobs` and `proofs` of a block step go to lantern_is_data_available with the body's blob_kzg_commitments. Fulu: the `columns` of a block step go to lantern_is_data_available.
-- consensus-spec-tests v1.7.0-beta.4, `tests/<preset>/<fork>/sync/optimistic/` of bellatrix to fulu: the fork choice format with `payload_status` steps.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/sync/optimistic/` of bellatrix to fulu: the fork choice format with `payload_status` steps.
   - The runner maps `VALID` to `PAYLOAD_STATUS_VALID`, `SYNCING` and `ACCEPTED` to `NOT_VALIDATED`, `INVALID` and `INVALID_BLOCK_HASH` to `INVALIDATED`, and passes it in `BlockOptions`.
   - For `INVALID` with a `latest_valid_hash`, it first sets `INVALIDATED` with lantern_store_payload_status on each ancestor of the block whose `block_hash` is not that hash, as the spec's test helper `add_optimistic_block` does.
 - The fork choice compliance cases of the release, `comptests.tar.gz` with the SHA-256 in tests/generator/generate.py: `tests/minimal/<fork>/fork_choice_compliance/<handler>/` of altair to fulu, as `minimal-<fork>-fork_choice_compliance-<handler>.bin`.

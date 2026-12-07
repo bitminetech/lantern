@@ -400,6 +400,8 @@ LOCAL_FUNCTION lantern_node_lc_due_ms
     UNWIND_END_PROLOGUE
     mov     (Node_config + CONFIG_SYNC_MESSAGE_DUE_BPS)(%rbx), %rax
     mulq    (Node_config + CONFIG_SLOT_DURATION_MS)(%rbx)
+    add     $(BASIS_POINTS / 2), %rax       # rounded to the nearest ms
+    adc     $0, %rdx
     mov     $BASIS_POINTS, %ecx
     div     %rcx
     mov     %rax, %rcx

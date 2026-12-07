@@ -39,14 +39,14 @@ import db  # lantern's database index cases
 import eth1  # lantern's eth1 follower cases
 import json_codec  # lantern_json_encode cases, from the pinned spec's values
 
-RELEASE = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-beta.4/"
-ARCHIVES = {  # SHA-256 of each archive of consensus-specs v1.7.0-beta.4 (aa16bb4)
-    "mainnet": "67762986572372a08d3b182535aa760433c86e174e14e0bbd756f350dd19398c",
-    "minimal": "26d09aea70c62ed235a120a95082d544ab1c2e6fe36bd35ea1bd5da62f3b7b68",
+RELEASE = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-beta.5/"
+ARCHIVES = {  # SHA-256 of each archive of consensus-specs v1.7.0-beta.5 (36888ee)
+    "mainnet": "b11803f2fbbf5a01910c06d37e7001f32e8ce9c16d52ee78d2cb60ddfe52d775",
+    "minimal": "d27cebe9faf09dc688abd6fd046434b45a13687e3b2c7bae18fe750ac58f3bc5",
 }
 # The fork choice compliance cases of the release, made by the spec's
 # tests/generators/compliance_runners: the minimal preset only.
-COMPTESTS = ("comptests.tar.gz", "minimal", "ccb3149d29e4179e852499f1a3d121424dbac22745375908cd9059350aece746")
+COMPTESTS = ("comptests.tar.gz", "minimal", "4d569d66cbffb7df413649e192d4b9cc67ad162db2c2c36b7113b8f95193d4c8")
 # The forks of lantern's core, in order (include/forks.inc).
 FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
 # Spec test runners outside lantern's scope: it has no fast confirmation.

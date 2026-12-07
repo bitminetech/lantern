@@ -6340,7 +6340,7 @@ lantern_node_api_event(event)
     - The answer: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
   - submitPoolSyncCommitteeSignatures, from altair: a JSON array of `SyncCommitteeMessage`.
   - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`.
-    - Each message, in order: the gossip validation of sync_committee of each subnet of compute_subnets_for_sync_committee(the head's post-state, its `validator_index`) (altair validator.md; lantern_node_sync_subnets), with the node's `Seen`; with no such subnet (an index past the validators, or a validator outside the sync committee), that of subnet 0, which rejects it or ignores it.
+    - Each message, in order: the gossip validation of sync_committee of each subnet of compute_subnets_for_sync_committee(the head's post-state, its `slot`, its `validator_index`) (altair validator.md; lantern_node_sync_subnets), with the node's `Seen`; with no such subnet (an index past the validators, or a validator outside the sync committee), that of subnet 0, which rejects it or ignores it.
     - Valid on a subnet: it joins the pool and goes out on each subnet where it is valid (the spec's description: the node "MUST publish that sync committee signature on all applicable subnets").
     - Else rejected on a subnet: a failure.
     - Else nothing more.

@@ -7547,6 +7547,9 @@ SPEC_FUNCTION node_publish_sidecars
     jnz     8f
     mov     (BeaconBlockBody_blob_kzg_commitments + 8)(%r13), %r14   # the blob count
 .if FORK >= FORK_FULU
+    movq    $0, 16(%rbp)                    # get_data_column_sidecars: none without commitments
+    test    %r14, %r14
+    jz      10f
     imul    $(PUB_CELL_BYTES + 96), %r14, %rax  # the stride: a ByteList of a column sidecar of the count
     add     $(PUB_COLUMN_FIXED + 24 + 7), %rax
     and     $-8, %rax
@@ -7732,7 +7735,7 @@ SPEC_FUNCTION node_publish_sidecars
 7:  imul    $(PUB_BLOB_SIDECAR + 24), %r14, %rax
     mov     %rax, 16(%rbp)
 .endif
-    mov     (L + 392)(%rsp), %rax
+10: mov     (L + 392)(%rsp), %rax
     mov     %rax, (%rbx)
     xor     %eax, %eax
     LEAVE 416

@@ -407,6 +407,8 @@ LOCAL_FUNCTION lantern_node_lc_due_ms
     LDQ     t0, s1, Node_config + CONFIG_SLOT_DURATION_MS
     LDQ     t1, s1, Node_config + CONFIG_SYNC_MESSAGE_DUE_BPS
     mul     t1, t1, t0
+    li      t2, BASIS_POINTS / 2            # rounded to the nearest ms
+    add     t1, t1, t2
     li      t2, BASIS_POINTS
     divu    t1, t1, t2
     mul     a0, a0, t0

@@ -1,6 +1,6 @@
 """Cases of lantern's light client functions (docs/reference/light-client.md).
 
-The expected values come from the spec modules of consensus-specs v1.7.0-beta.4 (aa16bb4):
+The expected values come from the spec modules of consensus-specs v1.7.0-beta.5 (36888ee):
 block_to_light_client_header of each fork, run with the forks up to the block's at epoch 0, and upgrade_lc_header_to_capella,
 upgrade_lc_header_to_deneb and upgrade_lc_header_to_electra.
 

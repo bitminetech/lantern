@@ -22,7 +22,7 @@ The upgrade of a state to each fork.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs), `fork.md` of altair, bellatrix, capella, deneb, electra and fulu.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `fork.md` of altair, bellatrix, capella, deneb, electra and fulu.
 - Section: Fork to each fork: upgrade_to_<fork> and the helpers it calls.
 
 ## Function `lantern_upgrade_size`
@@ -686,7 +686,7 @@ lantern_upgrade_header(header, pre)
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.4, `tests/<preset>/<fork>/fork/fork/` of altair to fulu, for mainnet and minimal: `pre` in the fork before, `post` in the fork.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork/fork/` of altair to fulu, for mainnet and minimal: `pre` in the fork before, `post` in the fork.
 - `tests/<preset>/<fork>/transition/core/`: blocks across `fork_epoch`. The runner applies the blocks up to `fork_block` with the fork before, then lantern_process_slots of the fork before to the first slot of `fork_epoch`, then lantern_upgrade_to_<fork>, then the other blocks with the fork.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - Cases with `bls_setting` 2 run in `runner-<preset>-<fork>-bls-off`, as in block-processing.md.

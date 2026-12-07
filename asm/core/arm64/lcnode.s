@@ -435,6 +435,8 @@ LOCAL_FUNCTION lantern_node_lc_due_ms
     LDQ     x9, x19, Node_config + CONFIG_SLOT_DURATION_MS
     LDQ     x10, x19, Node_config + CONFIG_SYNC_MESSAGE_DUE_BPS
     mul     x10, x10, x9
+    mov     x11, #(BASIS_POINTS / 2)        /* rounded to the nearest ms */
+    add     x10, x10, x11
     mov     x11, #BASIS_POINTS
     udiv    x10, x10, x11
     madd    x0, x0, x9, x10

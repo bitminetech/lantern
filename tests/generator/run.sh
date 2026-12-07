@@ -16,7 +16,7 @@ esac
 docker build -q -t lantern-build -f "$root/platform/linux/Dockerfile" "$root/platform/linux" >/dev/null
 docker run --rm -v "$root:/src" -v "$out:/out" lantern-build sh -eu -c '
     platform/deps.sh
-    commit=aa16bb4c156184e9548a997d53efaf2a228a6304    # consensus-specs v1.7.0-beta.4
+    commit=36888ee87b0faa6ad7804b017a0184e8e6e6a1c6    # consensus-specs v1.7.0-beta.5
     spec=/out/consensus-specs
     if [ "$(git -C $spec rev-parse HEAD 2>/dev/null)" != "$commit" ]; then
         rm -rf $spec

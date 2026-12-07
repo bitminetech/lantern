@@ -4,7 +4,7 @@
  * (include/forks.inc). It includes every core module whose code reads a fork's layouts.
  * Requirements: docs/reference/. Layouts: include/.
  *
- * v1: follows the steps and function calls of consensus-specs v1.7.0-beta.4.
+ * v1: follows the steps and function calls of consensus-specs v1.7.0-beta.5.
  * Every function follows AAPCS64: pointer arguments, status in x0.
  * x18 is never used. Every non-leaf function keeps an x29 frame record.
  */

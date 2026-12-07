@@ -287,8 +287,8 @@ ABI uint64_t lantern_node_run(void *node, void *store, void *seen, const void *w
 ABI uint64_t LF(is_data_available)(const void *blob_kzg_commitments, const void *blobs, const void *proofs,
                                        const void *settings, void *scratch, void *out);
 #elif FORK >= FORK_FULU
-ABI uint64_t LF(is_data_available)(const void *sidecars, const void *settings, const void *config, void *scratch,
-                                       void *out);
+ABI uint64_t LF(is_data_available)(const void *beacon_block_root, const void *sidecars, const void *settings,
+                                       const void *config, void *scratch, void *out);
 #endif
 
 /* asm-crypto, at the pin in platform/deps.sh. */
@@ -2410,15 +2410,16 @@ static uint64_t blobs_available(tv parts, tv step, const uint8_t *body, const ch
 }
 #endif
 
-/* is_data_available of the block of a step whose body is body: the blobs or columns of the step, 1 before deneb. */
-static uint64_t step_data_available(tv parts, tv step, const uint8_t *body, const char **why) {
+static void root_of(const char *type, const uint8_t *value, uint8_t root[32], const char **why);
+/* is_data_available of the BeaconBlock block of a step: the blobs or columns of the step, 1 before deneb. */
+static uint64_t step_data_available(tv parts, tv step, const uint8_t *block, const char **why) {
     uint64_t out = 1;
     (void)parts;
     (void)step;
-    (void)body;
+    (void)block;
     (void)why;
 #if FORK == FORK_DENEB || FORK == FORK_ELECTRA
-    out = blobs_available(parts, step, body, why);
+    out = blobs_available(parts, step, nested(block, field_offset("BeaconBlock", 4)), why);
 #endif
 #if FORK == FORK_FULU
     tv columns = tv_get(step, "columns");
@@ -2426,9 +2427,12 @@ static uint64_t step_data_available(tv parts, tv step, const uint8_t *body, cons
         if (rd64(columns + 1) == 0) out = 0; /* retrieve_column_sidecars raises: not enough data */
         else {
             uint64_t lsize;
+            uint8_t root[32];
+            root_of("BeaconBlock", block, root, why);
+            if (*why) return 0;
             uint8_t *list = column_sidecars(parts, columns, &lsize, why);
             if (!list) return 0;
-            if (CALL(LF(is_data_available), list, kzg_settings, config, fresh_scratch(), &out) != 0)
+            if (CALL(LF(is_data_available), root, list, kzg_settings, config, fresh_scratch(), &out) != 0)
                 *why = "is_data_available: status not 0";
             free(list);
         }
@@ -2479,9 +2483,9 @@ static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
     const uint8_t *parent_root = block + field_offset("BeaconBlock", 2);
 
     /* BlockOptions: the engine's answer for the payload (optimistic sync tests), VALID when the case gives none. */
-    const uint8_t *body0 = nested(block, field_offset("BeaconBlock", 4));
     uint64_t options[29] = {PAYLOAD_VALID, 1, 0, 0, 0}; /* BlockOptions: 40 bytes, then two PowBlocks of 96 */
 #if FORK >= FORK_BELLATRIX
+    const uint8_t *body0 = nested(block, field_offset("BeaconBlock", 4));
     const uint8_t *payload = nested(body0, field_offset("BeaconBlockBody", 9));
     const uint8_t *hash = payload + field_offset("ExecutionPayload", 12);
     /* get_pow_block: the PowBlocks of the case's pow_block steps, by hash. */
@@ -2513,7 +2517,7 @@ static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
             break;
         }
     }
-    options[1] = step_data_available(parts, step, body0, why);
+    options[1] = step_data_available(parts, step, block, why);
 
     kept_state *parent = find_kept(n->blocks, n->nblocks, parent_root, 0, 0);
     uint64_t size = parent ? parent->size : n->anchor_size, result = 0xA5A5A5A5A5A5A5A5u, st = 0;
@@ -4467,7 +4471,7 @@ static void shell_block_step(fc_node *n, tv parts, tv step, const char **why) {
     const uint8_t *block = nested(signed_block, field_offset("SignedBeaconBlock", 0));
     const uint8_t *body = nested(block, field_offset("BeaconBlock", 4));
     root_of("BeaconBlock", block, root, why);
-    uint64_t available = step_data_available(parts, step, body, why);
+    uint64_t available = step_data_available(parts, step, block, why);
     s->nresults[0] = s->nresults[1] = 0;
     if (!*why) {
         shell_event(s, EV_BLOCK, available, bytes, blen);

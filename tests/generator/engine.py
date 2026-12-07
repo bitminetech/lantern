@@ -2,7 +2,7 @@
 
 JWTs follow RFC 7519 and RFC 7515 (HS256), made with Python's hmac, hashlib and base64. HTTP
 messages follow RFC 9112. The JSON-RPC requests follow execution-apis 981aa66, with the values
-of the spec modules of consensus-specs v1.7.0-beta.4 (aa16bb4).
+of the spec modules of consensus-specs v1.7.0-beta.5 (36888ee).
 
 cases(fork, preset) yields (handler, name, parts).
 """

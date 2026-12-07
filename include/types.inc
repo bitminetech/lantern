@@ -1,5 +1,5 @@
 /*
- * The SSZ types of one fork, from consensus-specs v1.7.0-beta.4 (aa16bb4):
+ * The SSZ types of one fork, from consensus-specs v1.7.0-beta.5 (36888ee):
  * each type of the fork TYPES_FORK (include/forks.inc) at its latest
  * definition in phase0 to that fork, under the names that SSZ_NAMES sets
  * (include/ssz_types.inc). Types come before the types that hold them. Needs

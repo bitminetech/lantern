@@ -1296,8 +1296,11 @@ SPEC_FUNCTION get_proposer_head
     umulh   x13, x12, x11
     cbnz    x13, 10f
     mul     x12, x12, x11
+    mov     x13, #(BASIS_POINTS / 2)
+    adds    x12, x12, x13
+    b.cs    10f
     mov     x13, #BASIS_POINTS
-    udiv    x12, x12, x13                   /* get_proposer_reorg_cutoff_ms() */
+    udiv    x12, x12, x13                   /* get_proposer_reorg_cutoff_ms(), rounded to the nearest ms */
     cmp     x10, x12
     b.hi    3f
     orr     x26, x26, #8
@@ -1717,8 +1720,11 @@ SPEC_FUNCTION on_block
     umulh   x14, x13, x10
     cbnz    x14, 5f
     mul     x13, x13, x10
+    mov     x14, #(BASIS_POINTS / 2)
+    adds    x13, x13, x14
+    b.cs    5f
     mov     x14, #BASIS_POINTS
-    udiv    x13, x13, x14                   /* get_attestation_due_ms() */
+    udiv    x13, x13, x14                   /* get_attestation_due_ms(), rounded to the nearest ms */
     cmp     x12, x13
     cset    x14, lo                         /* is_before_attesting_interval */
     ldr     x15, [x25, #BeaconBlock_slot]
@@ -1993,22 +1999,43 @@ SPEC_END verify_data_column_sidecar_kzg_proofs
 .error "lantern_verify_data_column_sidecar_kzg_proofs sizes cells with a shift by 11"
 .endif
 
-/* x19 sidecar, x20 settings, x21 config, x22 scratch, x23 out, x24 sidecars left, x25 scratch size. */
+/*
+ * x19 sidecar, x20 settings, x21 config, x22 scratch, x23 out, x24 sidecars left, x25 scratch size,
+ * x26 beacon_block_root. Locals: L the header's root (32).
+ */
 SPEC_FUNCTION is_data_available
-    ENTER 16
-    PART    x19, x24, x0, 8                 /* a standalone list: its PartRef at 8 */
-    mov     x20, x1
-    mov     x21, x2
-    mov     x22, x3
-    mov     x23, x4
+    ENTER 32
+    mov     x26, x0
+    PART    x19, x24, x1, 8                 /* a standalone list: its PartRef at 8 */
+    mov     x20, x2
+    mov     x21, x3
+    mov     x22, x4
+    mov     x23, x5
     ldr     x25, [x22]
     mov     x9, #1                          /* all([]) is True */
     str     x9, [x23]
 1:  cbz     x24, 8f
-    mov     x0, x19                         /* verify_data_column_sidecar(column_sidecar) */
+    str     x25, [x22]                      /* hash_tree_root(column_sidecar.signed_block_header.message) == beacon_block_root */
+    ADDRESS x0, lantern_type_BeaconBlockHeader
+    add     x1, x19, #(DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)
+    mov     x2, x22
+    add     x3, sp, #L
+    CALL_GLOBAL ssz_hash_tree_root
+    cbnz    x0, 9f
+    add     x9, sp, #L
+    NE32    x9, x26, 6f
+    mov     x0, x19                         /* and verify_data_column_sidecar(column_sidecar) */
     mov     x1, x21
     mov     x2, x23
     bl      lantern_verify_data_column_sidecar
+    ldr     x9, [x23]
+    cbz     x9, 8f
+    str     x25, [x22]                      /* and verify_data_column_sidecar_inclusion_proof(column_sidecar) */
+    mov     x0, x19
+    mov     x1, x22
+    mov     x2, x23
+    bl      lantern_verify_data_column_sidecar_inclusion_proof
+    cbnz    x0, 7f
     ldr     x9, [x23]
     cbz     x9, 8f
     str     x25, [x22]                      /* and verify_data_column_sidecar_kzg_proofs(column_sidecar) */
@@ -2024,7 +2051,11 @@ SPEC_FUNCTION is_data_available
     add     x19, x19, x9
     sub     x24, x24, #1
     b       1b
+6:  str     xzr, [x23]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  str     x25, [x22]
+    LEAVE 32
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    b       7b
 SPEC_END is_data_available
 .endif

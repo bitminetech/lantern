@@ -1331,8 +1331,11 @@ SPEC_FUNCTION get_proposer_head
     mulhu   t5, t4, t3
     bnez    t5, 10f
     mul     t4, t4, t3
+    li      t5, BASIS_POINTS / 2
+    add     t4, t4, t5
+    bltu    t4, t5, 10f
     li      t5, BASIS_POINTS
-    divu    t4, t4, t5                      # get_proposer_reorg_cutoff_ms()
+    divu    t4, t4, t5                      # get_proposer_reorg_cutoff_ms(), rounded to the nearest ms
     bltu    t4, t1, 3f
     ori     s8, s8, 8
 3:  ld      t1, BlockNode_slot(t2)          # parent_slot_ok = parent_block.slot + 1 == head_block.slot
@@ -1756,8 +1759,11 @@ SPEC_FUNCTION on_block
     mulhu   t5, t4, t1
     bnez    t5, 5f
     mul     t4, t4, t1
+    li      t5, BASIS_POINTS / 2
+    add     t4, t4, t5
+    bltu    t4, t5, 5f
     li      t5, BASIS_POINTS
-    divu    t4, t4, t5                      # get_attestation_due_ms()
+    divu    t4, t4, t5                      # get_attestation_due_ms(), rounded to the nearest ms
     sltu    t5, t3, t4                      # is_before_attesting_interval
     ld      t6, BeaconBlock_slot(s7)
     beq     t0, t6, 40f
@@ -2028,22 +2034,43 @@ SPEC_FUNCTION verify_data_column_sidecar_kzg_proofs
     LEAVE 16
 SPEC_END verify_data_column_sidecar_kzg_proofs
 
-/* s1 sidecar, s2 settings, s3 config, s4 scratch, s5 out, s6 sidecars left, s7 scratch size. */
+/*
+ * s1 sidecar, s2 settings, s3 config, s4 scratch, s5 out, s6 sidecars left, s7 scratch size,
+ * s8 beacon_block_root. Locals: L the header's root (32).
+ */
 SPEC_FUNCTION is_data_available
-    ENTER 16
-    PART    s1, s6, a0, 8                   # a standalone list: its PartRef at 8
-    mv      s2, a1
-    mv      s3, a2
-    mv      s4, a3
-    mv      s5, a4
+    ENTER 32
+    mv      s8, a0
+    PART    s1, s6, a1, 8                   # a standalone list: its PartRef at 8
+    mv      s2, a2
+    mv      s3, a3
+    mv      s4, a4
+    mv      s5, a5
     ld      s7, 0(s4)
     li      t0, 1                           # all([]) is True
     sd      t0, 0(s5)
 1:  beqz    s6, 8f
-    mv      a0, s1                          # verify_data_column_sidecar(column_sidecar)
+    sd      s7, 0(s4)                       # hash_tree_root(column_sidecar.signed_block_header.message) == beacon_block_root
+    ADDRESS a0, lantern_type_BeaconBlockHeader
+    ADDQ    a1, s1, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message
+    mv      a2, s4
+    addi    a3, sp, L
+    CALL_GLOBAL ssz_hash_tree_root
+    bnez    a0, 9f
+    addi    t0, sp, L
+    NE32    t0, s8, 6f
+    mv      a0, s1                          # and verify_data_column_sidecar(column_sidecar)
     mv      a1, s3
     mv      a2, s5
     call    lantern_verify_data_column_sidecar
+    ld      t0, 0(s5)
+    beqz    t0, 8f
+    sd      s7, 0(s4)                       # and verify_data_column_sidecar_inclusion_proof(column_sidecar)
+    mv      a0, s1
+    mv      a1, s4
+    mv      a2, s5
+    call    lantern_verify_data_column_sidecar_inclusion_proof
+    bnez    a0, 7f
     ld      t0, 0(s5)
     beqz    t0, 8f
     sd      s7, 0(s4)                       # and verify_data_column_sidecar_kzg_proofs(column_sidecar)
@@ -2059,7 +2086,11 @@ SPEC_FUNCTION is_data_available
     add     s1, s1, t0
     addi    s6, s6, -1
     j       1b
+6:  sd      zero, 0(s5)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  sd      s7, 0(s4)
+    LEAVE 32
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    j       7b
 SPEC_END is_data_available
 .endif

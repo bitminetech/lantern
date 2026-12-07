@@ -1,7 +1,7 @@
 """Cases of lantern's p2p helpers (docs/reference/networking.md), made with the pinned spec.
 
 The spec functions run in the fork's spec module that run.sh generates from consensus-specs
-v1.7.0-beta.4 (aa16bb4). The rules that the spec states only in prose follow its text, and
+v1.7.0-beta.5 (36888ee). The rules that the spec states only in prose follow its text, and
 call the spec module for every value the text names:
 - the ENR eth2 value and the ENR nfd value: the "eth2 field" and "Next fork digest" sections
   of phase0 and fulu p2p-interface.md;

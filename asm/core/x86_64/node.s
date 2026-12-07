@@ -1675,7 +1675,8 @@ LOCAL_FUNCTION lantern_node_prepare
     mov     %rax, %r8
     mov     (Node_config + CONFIG_ATTESTATION_DUE_BPS)(%rbx), %rax
     mul     %rcx
-    mov     $10000, %ecx
+    add     $(BASIS_POINTS / 2), %rax       # get_attestation_due_ms(), rounded to the nearest ms
+    mov     $BASIS_POINTS, %ecx
     xor     %edx, %edx
     div     %rcx
     add     %r8, %rax

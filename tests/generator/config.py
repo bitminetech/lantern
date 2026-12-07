@@ -1,7 +1,7 @@
 """Cases of lantern_config_parse (docs/reference/config.md).
 
-The pinned configs/mainnet.yaml and configs/minimal.yaml of consensus-specs v1.7.0-beta.4
-(aa16bb4), with the values the YAML parser of the generator (ruamel.yaml, safe) reads from
+The pinned configs/mainnet.yaml and configs/minimal.yaml of consensus-specs v1.7.0-beta.5
+(36888ee), with the values the YAML parser of the generator (ruamel.yaml, safe) reads from
 them, and hand cases with their values written out here.
 
 cases(spec) yields (name, parts): "text", the bytes of the file, and "config", the values the

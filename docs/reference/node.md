@@ -283,7 +283,7 @@ The node: events, actions, sync, gossip.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs), `fork-choice.md` of phase0 to fulu: the handlers, `store.block_states` and `store.checkpoint_states`.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `fork-choice.md` of phase0 to fulu: the handlers, `store.block_states` and `store.checkpoint_states`.
 - Section: `fork.md` of altair to fulu, Fork transition: the upgrade runs once process_slots has set the slot to the fork's first slot; the block of that slot then goes on from the upgraded state. A state of an older fork crosses each fork boundary in turn.
 - Section: `p2p-interface.md` of phase0, altair and fulu, The Req/Resp domain: Status, Goodbye, Ping and MetaData, their versions, and the result codes.
 - Section: `p2p-interface.md` of phase0, Status: once the handshake completes, the client with the lower `head_slot` requests blocks with BeaconBlocksByRange; after some rounds of it, a client may send Status again to learn of a higher head. Clients SHOULD disconnect on another `fork_digest`, or on a finalized checkpoint not in their chain at its epoch.
@@ -292,7 +292,7 @@ The node: events, actions, sync, gossip.
 - Section: `p2p-interface.md` of deneb, BlobSidecarsByRange v1: the reader checks each sidecar's format, inclusion proof and KZG proof before the next chunk.
 - Section: `p2p-interface.md` of fulu, BeaconBlocksByHead v1: the blocks of the ancestry of `beacon_root`, inclusive, in descending slot order, until `min(count, MAX_REQUEST_BLOCKS_DENEB)` blocks or an ancestor outside the epochs a node must serve; at least one block when the node has the block at `beacon_root`; a ForkDigest context for each chunk.
 - Section: `p2p-interface.md` of deneb, BlobSidecarsByRange v1 and BlobSidecarsByRoot v1: the server sends the sidecars of the head's chain in (slot, index) order, or of the requested identifiers in their order, at most compute_max_request_blob_sidecars; of electra, its limit; of fulu, the deprecation: sidecars before `FULU_FORK_EPOCH`, an empty list at or after it.
-- Section: `fork-choice.md` of fulu, `is_data_available`: every column sidecar the node samples passes verify_data_column_sidecar and verify_data_column_sidecar_kzg_proofs; the network does not promise sidecars outside `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`.
+- Section: `fork-choice.md` of fulu, `is_data_available`: every column sidecar the node samples is of the block (the root of its header is the block's root) and passes verify_data_column_sidecar, verify_data_column_sidecar_inclusion_proof and verify_data_column_sidecar_kzg_proofs; the network does not promise sidecars outside `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`.
 - Section: `das-core.md` of fulu, Custody sampling: the node samples the columns of the groups of get_custody_groups(node_id, max(`SAMPLES_PER_SLOT`, custody_group_count)); its custody groups are the first custody_group_count of them. Column gossip: the node joins the subnets of the columns it samples. A node may custody more than `CUSTODY_REQUIREMENT` groups, "up to `NUMBER_OF_CUSTODY_GROUPS`, indicating a super-full node": with `NODE_FLAG_SUPERNODE`, lantern's custody_group_count is `NUMBER_OF_CUSTODY_GROUPS`, so it samples every column.
 - Section: `p2p-interface.md` of fulu, DataColumnSidecarsByRange v1 and DataColumnSidecarsByRoot v1: the reader checks each sidecar's format, inclusion proof and KZG proofs before the next chunk; the server sends the sidecars of the head's chain in (slot, column index) order, or of the requested identifiers in their order, at most compute_max_request_data_column_sidecars. GetMetaData v3: the peer's `custody_group_count`.
 - Section: `validator.md` of fulu, Validator custody: a node with validators attached custodies get_validators_custody_requirement of the latest finalized state and their indices, advertises that count in its MetaData and record, never advertises a lower one, keeps it across restarts, and its Status v2 `earliest_available_slot` is the slot from which it serves all its sidecars (`p2p-interface.md` of fulu, Status v2).
@@ -572,7 +572,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - `NODE_EV_WORK_DONE` of `NODE_WORK_LC_SERVE`: a `NODE_ACT_BYTES_FREE` of its `data`; `LANTERN_VALID`, the bytes at `NodeEvent_chunk` go out in a `STREAM_WRITE` and a `STREAM_CLOSE`, else a `STREAM_RESET`, or nothing with no room in `p2p_out`; then the stream goes.
 - The light client gossip (altair light-client `p2p-interface.md`, The gossip domain): the topics light_client_finality_update and light_client_optimistic_update, from altair (the topics of a fork, below).
   - New for its topic: an update of finalized slot F, attested slot A and supermajority S (the fields of `NODE_WORK_LC_HEAD`) is new for light_client_finality_update when F is above `lc_finality_slot`, or equal with S 1 and `lc_finality_super` 0; new for light_client_optimistic_update when A is above `lc_optimistic_slot`. These are the IGNORE checks of the slots of each topic: the fields hold the last update the node published or forwarded.
-  - Due: an update may go on gossip from genesis time + its signature slot times `SLOT_DURATION_MS` + get_sync_message_due_ms() (`SYNC_MESSAGE_DUE_BPS` times `SLOT_DURATION_MS` / `BASIS_POINTS`), the IGNORE check of the time of each topic.
+  - Due: an update may go on gossip from genesis time + its signature slot times `SLOT_DURATION_MS` + get_sync_message_due_ms() ((`SYNC_MESSAGE_DUE_BPS` times `SLOT_DURATION_MS` + `BASIS_POINTS` / 2) / `BASIS_POINTS`, rounded to the nearest ms), the IGNORE check of the time of each topic.
   - `NODE_EV_WORK_DONE` of `NODE_WORK_LC_HEAD` of `LANTERN_VALID` with a latest update (`NodeEvent_root` + 16 is 1): the bit of each topic it is new for joins `lc_pending` (1 finality, 2 optimistic), and `lc_due` becomes its due time.
   - After the head, when `lc_pending` is not 0, `time_ms` is at least `lc_due`, and the actions have room for two works and 4096 bytes: a `NODE_WORK_LC_PUBLISH` for each bit, with the light client store as `state_c` and the topic as `arg`; `lc_pending` becomes 0.
   - `NODE_EV_WORK_DONE` of `NODE_WORK_LC_PUBLISH` of `LANTERN_VALID`, of an update new for its topic: it sets the topic's fields; with `NODE_FLAG_SUBSCRIBED` the publish of its bytes at `NodeEvent_chunk` on the topic; its event (The events).
@@ -642,7 +642,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - Payload preparation (bellatrix `validator.md`, ExecutionPayload: a proposer calls prepare_execution_payload as soon as its inputs are known, and again when one changes). With the store's slot S, the preparation of slot S + 1 is due when all of these hold:
   - The fork of S + 1 is bellatrix or later.
   - A `proposers` entry has `until_epoch` above the store's epoch.
-  - The slot of the block of `head_root` is S, or `time_ms` is at least the start of slot S plus get_attestation_due_ms (phase0 `validator.md`): genesis_time * 1000 + S * `SLOT_DURATION_MS` + `SLOT_DURATION_MS` * `ATTESTATION_DUE_BPS` / 10000.
+  - The slot of the block of `head_root` is S, or `time_ms` is at least the start of slot S plus get_attestation_due_ms (phase0 `validator.md`): genesis_time * 1000 + S * `SLOT_DURATION_MS` + (`SLOT_DURATION_MS` * `ATTESTATION_DUE_BPS` + 5000) / 10000, rounded to the nearest ms.
   - `payload_slot` is not S + 1, or `payload_root` is not `head_root`.
 - The preparation: `payload_slot` takes S + 1, `payload_root` `head_root`, and `payload_status` `NODE_PAYLOAD_PREPARING`; a `NODE_ACT_STATE_COPY` of the head's post-state, the copy across the fork boundaries to S + 1 (the crossing), a `NODE_WORK_SLOTS` of the copy to S + 1 when it is below it, a `NODE_WORK_PREPARE_PAYLOAD` of the copy as `state_a` with the id `engine_id` as `arg` and, as `target`, 2 with an entry of eventstream of payload_attributes (+ 1 for a preparation of produceBlockV3, below), and a `NODE_ACT_STATE_FREE` of the copy. It is the call in flight, `engine_method` `ENGINE_METHOD_FORKCHOICE_UPDATED` with `engine_target` 1 (0 for a `NODE_WORK_FORKCHOICE`), and takes the next id.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_PREPARE_PAYLOAD`: `LANTERN_VALID`, with the text of a payload_attributes event after its request, the text goes to the entries of the topic (the events, below); its request goes out in a `NODE_ACT_ENGINE`, `NODE_FLAG_FCU` clears, `payload_proposer` takes `NodeEvent_index` and `payload_status` `NODE_PAYLOAD_SENT`. Another result ends the call with `payload_status` `NODE_PAYLOAD_NONE`; `payload_slot` and `payload_root` stay, so the same head is not prepared again.
@@ -929,7 +929,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
   - getAggregatedAttestationV2: the room of a pool stream's chunk. The aggregate in `cursor`: the root at byte 0, the count at 32, the committee length at 40, `data` at 48, `signature` at 176, the bits from 272.
   - With `API_STREAM_FOLD` and `data`: no bytes, and `API_STREAM_ITEM_DONE`. `data` is the pool entry's: of the fork `sent` from electra a `SingleAttestation` (240 bytes) with its place `member` % 2^16 and its committee's length `member` / 2^16, before electra an `Attestation` (the offset 228, at most 228 + MAX_VALIDATORS_PER_COMMITTEE / 8 + 1 bytes) with its first bit set as its place and its bits' length. The entry joins when lantern_node_data_root of the fork `fork` of its `data` is the root, and, after the first, its length is the aggregate's and its place's bit is clear: the first gives the length, `data` and `signature`; a later one's signature is added by crypto_bls_aggregate of a `BlsSignatureList` of the two at the end of `scratch`. Its place's bit is set and the count goes up. Bytes that are no such attestation, a length above `MAX_VALIDATORS_PER_COMMITTEE`, a place not below the length, and a signature crypto_bls_aggregate rejects give the result `LANTERN_INVALID_ENCODING`.
   - With `API_STREAM_FOLD` and `data` 0: a count of 0, the error 404; `API_STREAM_OPTIMISTIC`, the error 503; each as the whole answer, with `API_STREAM_DONE`. Else the chunk's bytes are the SSZ bytes of the `Attestation` of the fork `fork`: `aggregation_bits` of the length with the aggregate's bits, `data`, `signature`, from electra `committee_bits` with the bit of `filter_index` (one not below `MAX_COMMITTEES_PER_SLOT` gives the result `LANTERN_INVALID_ENCODING`); they fit the first chunk's room (the build checks it).
-  - produceSyncCommitteeContribution, with `API_STREAM_FOLD` and `data`: no bytes, and `API_STREAM_ITEM_DONE`. `data` is a `SyncCommitteeMessage` (144 bytes) whose `beacon_block_root` is that at byte 0 of `cursor`: its places in the subcommittee `filter_index` (lantern_node_sync_positions of the fork `fork` of `state_a` and its `validator_index`), when none is set in the bits at byte 144 of `cursor`, are set there, and for each its `signature` joins the one at byte 48 (the first is copied, a later one added by crypto_bls_aggregate of a `BlsSignatureList` of the two at the end of `scratch`); byte 32 counts the places. Bytes of another size, no `state_a`, and a signature crypto_bls_aggregate rejects give the result `LANTERN_INVALID_ENCODING`. With `data` 0, as for getAggregatedAttestationV2, the bytes of the `SyncCommitteeContribution`: `slot` `filter_slot`, the root, `subcommittee_index` `filter_index`, the bits, the signature.
+  - produceSyncCommitteeContribution, with `API_STREAM_FOLD` and `data`: no bytes, and `API_STREAM_ITEM_DONE`. `data` is a `SyncCommitteeMessage` (144 bytes) whose `beacon_block_root` is that at byte 0 of `cursor`: its places in the subcommittee `filter_index` (lantern_node_sync_positions of the fork `fork` of `state_a`, its `slot` and its `validator_index`), when none is set in the bits at byte 144 of `cursor`, are set there, and for each its `signature` joins the one at byte 48 (the first is copied, a later one added by crypto_bls_aggregate of a `BlsSignatureList` of the two at the end of `scratch`); byte 32 counts the places. Bytes of another size, no `state_a`, and a signature crypto_bls_aggregate rejects give the result `LANTERN_INVALID_ENCODING`. With `data` 0, as for getAggregatedAttestationV2, the bytes of the `SyncCommitteeContribution`: `slot` `filter_slot`, the root, `subcommittee_index` `filter_index`, the bits, the signature.
   - Without `API_STREAM_FOLD`: the answer from `data`, as getBlockV2's: as SSZ its bytes with `Content-Length`; as JSON the head and `{"version":"<fork>","data":`, the JSON by lantern_node_json of the fork `fork` and `NODE_JSON_ATTESTATION` from `cursor`, and `}`; produceSyncCommitteeContribution: `{"data":`, `NODE_JSON_SYNC_CONTRIBUTION`, and no `Eth-Consensus-Version`. `data` 0 gives the result `LANTERN_INVALID_ENCODING`.
 - Bytes too short for their type give the result `LANTERN_INVALID_ENCODING`.
 
@@ -1858,7 +1858,7 @@ compute_subnets_for_sync_committee (altair validator.md) of a validator (beacon-
 ### Signature
 
 ```
-lantern_node_sync_subnets(state, validator_index, out) -> status
+lantern_node_sync_subnets(state, slot, validator_index, out) -> status
 ```
 
 ### Arguments
@@ -1866,12 +1866,13 @@ lantern_node_sync_subnets(state, validator_index, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `state` | input | `BeaconState` |
+| `slot` | input | u64: the message slot |
 | `validator_index` | input | u64 |
 | `out` | output | u64: bit i for subnet i |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the subnets: the sync committee is `current_sync_committee` when the period of the state's epoch is that of the epoch of its slot + 1, else `next_sync_committee`; subnet i for each place p of the validator's public key in its `pubkeys` with p / (SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT) = i. 0 for an index past the validators, and before altair.
+- `LANTERN_OK`: `out` holds the subnets: the sync committee is `current_sync_committee` when the period of the state's epoch is that of the epoch of `slot` + 1, else `next_sync_committee`; subnet i for each place p of the validator's public key in its `pubkeys` with p / (SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT) = i. 0 for an index past the validators, and before altair.
 
 ### Caller must
 
@@ -1890,7 +1891,7 @@ lantern_node_sync_subnets(state, validator_index, out) -> status
 - Role: L0.
 - Symbol: `lantern_<fork>_node_sync_subnets` in the object of every fork, with `_` before it on macOS; `lantern_node_sync_subnets` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `state`, `validator_index`, `out`.
+- Argument order: `state`, `slot`, `validator_index`, `out`.
 
 ## Function `lantern_node_sync_positions`
 
@@ -1899,7 +1900,7 @@ The places of a validator in the sync committee that compute_subnets_for_sync_co
 ### Signature
 
 ```
-lantern_node_sync_positions(state, validator_index, out) -> status
+lantern_node_sync_positions(state, slot, validator_index, out) -> status
 ```
 
 ### Arguments
@@ -1907,6 +1908,7 @@ lantern_node_sync_positions(state, validator_index, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `state` | input | `BeaconState` |
+| `slot` | input | u64: the message slot |
 | `validator_index` | input | u64 |
 | `out` | output | SYNC_COMMITTEE_SIZE / 8 bytes: bit p for place p |
 
@@ -1931,7 +1933,7 @@ lantern_node_sync_positions(state, validator_index, out) -> status
 - Role: L0.
 - Symbol: `lantern_<fork>_node_sync_positions` in the object of every fork, with `_` before it on macOS; `lantern_node_sync_positions` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `state`, `validator_index`, `out`.
+- Argument order: `state`, `slot`, `validator_index`, `out`.
 
 ## Function `lantern_node_produce_check`
 
@@ -2462,7 +2464,7 @@ lantern_node_publish_sidecars(body, json, scratch, out) -> status
 ### Function does
 
 - Deneb and electra: get_blob_sidecars of the block, `blobs` and `kzg_proofs`, each `kzg_commitment_inclusion_proof` by ssz_build_proof of the body.
-- Fulu: get_data_column_sidecars_from_block of the block and, for each blob, crypto_kzg_compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs; `NUMBER_OF_COLUMNS` sidecars.
+- Fulu: get_data_column_sidecars_from_block of the block and, for each blob, crypto_kzg_compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs; `NUMBER_OF_COLUMNS` sidecars, and none for a block without commitments (fulu validator.md, get_data_column_sidecars).
 
 ### Function never
 

@@ -64,7 +64,7 @@ Every epoch step, for every fork.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs), each function at its definition in the fork of its object (include/forks.inc).
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), each function at its definition in the fork of its object (include/forks.inc).
 - Section: Epoch processing of `beacon-chain.md` in phase0, altair, bellatrix, capella, electra and fulu, and the electra helpers it calls.
 - A list of matching attestations is an [`IndexList`](helpers.md#type-indexlist) of the offsets of PendingAttestation values from the start of the state, in the order of the state's list.
 - The phase0 functions that read pending attestations take S(k) plus 24 + 8 * MAX_ATTESTATIONS * SLOTS_PER_EPOCH bytes, the matching attestations of one epoch, at the end of their scratch.
@@ -2538,7 +2538,7 @@ Where a list of a `BeaconState` is, for lantern_set_or_append_list.
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.4, `tests/<preset>/<fork>/epoch_processing/<handler>/` of each fork, for mainnet and minimal.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/epoch_processing/<handler>/` of each fork, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
 
 ## Results

@@ -35,7 +35,7 @@ The stored history and its index.
 ## Spec
 
 - Document: lantern's own record format and index of the history, in this file.
-- Section: the history that `p2p-interface.md` of phase0 and fulu of [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs) asks the node to serve: blocks of `MIN_EPOCHS_FOR_BLOCK_REQUESTS` epochs and column sidecars of `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS` epochs.
+- Section: the history that `p2p-interface.md` of phase0 and fulu of [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs) asks the node to serve: blocks of `MIN_EPOCHS_FOR_BLOCK_REQUESTS` epochs and column sidecars of `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS` epochs.
 - ARCHITECTURE.md section 2: the index and the record format are core; the files are the shell's.
 
 ## Function `lantern_db_size`

@@ -7205,6 +7205,8 @@ SPEC_FUNCTION node_publish_sidecars
     cbnz    x0, 8f
     PART    x9, x25, x24, BeaconBlockBody_blob_kzg_commitments
 .if FORK >= FORK_FULU
+    str     xzr, [x22, #16]                 /* get_data_column_sidecars: none without commitments */
+    cbz     x25, 10f
     MOVQ    x9, PUB_CELL_BYTES + 96         /* the stride: a ByteList of a column sidecar of the count */
     MOVQ    x10, PUB_COLUMN_FIXED + 24 + 7
     madd    x9, x25, x9, x10
@@ -7395,7 +7397,7 @@ SPEC_FUNCTION node_publish_sidecars
     mul     x9, x25, x9
     str     x9, [x22, #16]
 .endif
-    str     x28, [x21]
+10: str     x28, [x21]
     mov     x0, #LANTERN_OK
     LEAVE 400
 8:  str     x28, [x21]

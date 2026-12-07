@@ -193,11 +193,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: The trusted setup of consensus-specs v1.7.0-beta.4
+      - name: The trusted setup of consensus-specs v1.7.0-beta.5
         run: |
           spec="$RUNNER_TEMP/consensus-specs"
           git init -q "$spec"
-          git -C "$spec" fetch -q --depth 1 https://github.com/ethereum/consensus-specs aa16bb4c156184e9548a997d53efaf2a228a6304
+          git -C "$spec" fetch -q --depth 1 https://github.com/ethereum/consensus-specs 36888ee87b0faa6ad7804b017a0184e8e6e6a1c6
           git -C "$spec" checkout -q FETCH_HEAD
           python3 -I tests/app/trusted_setup.py "$spec" --check
 

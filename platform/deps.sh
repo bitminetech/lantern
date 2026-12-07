@@ -26,12 +26,12 @@ fetch() {
         git -C "$dir" checkout -q FETCH_HEAD
     fi
 }
-fetch asm-ssz ade8944b2b78640bc3a12690867b0c11ef64ed8d
-fetch asm-crypto 6df4597fa0c3584d5eef4f89cbc647797316853d
+fetch asm-ssz c2761db2b6eca1758fea5b816dd30e37c92ddcb5
+fetch asm-crypto 160e3959870a236ec4affc7b8c9d89bd58dbb77e
 fetch asm-snappy b84f65a17f51dead69d22a7f6c5a16f7b2975d2a
-fetch asm-libp2p ba62d0a7a406834e751c9fce89a38d7f563bc70a
-fetch asm-quic d12ea4b467050a694ac9125ed1c2a88d9d97b041
-fetch asm-discv5 6b51c0cf16153886d59737c33216aca3570eaaf8
+fetch asm-libp2p f0fc29db8920892b3b342cf5af18a216946a5bbb
+fetch asm-quic c9b2fb8510e67c22743fcd81a4b52f30a032fb96
+fetch asm-discv5 2c292a276c7f814f8a034228edb919e99b0d63c3
 fetch asm-rlp 40cca377a1621ed660a73724192a4a0b2c059a84
 
 # Each library's pin of another must match ours.

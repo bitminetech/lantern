@@ -29,7 +29,7 @@ Deposits from the execution chain.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/specs).
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs).
 - Section: phase0 `deposit-contract.md`, `validator.md` (Eth1 Data, Deposits) and `beacon-chain.md` (`DepositData`, `DEPOSIT_CONTRACT_TREE_DEPTH`, process_deposit's is_valid_merkle_branch); electra `validator.md`.
 - Document: [execution-apis 981aa66](https://github.com/ethereum/execution-apis/tree/981aa66d79364be8322a9c358aaf0a571cca0873/src/engine) `common.md`.
 - Section: the Engine API connection also serves `eth_getBlockByNumber` and `eth_getLogs`, with the same JWT.

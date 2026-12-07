@@ -11183,10 +11183,11 @@ LOCAL_FUNCTION lantern_node_api_sync_fold
     addi    t1, t0, 8                       # its beacon_block_root: the contribution's, else not in it
     addi    t2, s5, (NodeEvent_api + 16)
     NE32W   t1, t2, 70f
-    ld      a0, 8(sp)                       # its places
+    ld      a0, 8(sp)                       # its places, for its slot
     ld      t0, 16(sp)
-    ld      a1, 40(t0)
-    addi    a2, sp, 32
+    ld      a1, 0(t0)
+    ld      a2, 40(t0)
+    addi    a3, sp, 32
     ld      t6, NodeApi_fork(s4)
     FORK_CALL node_sync_positions
     bnez    a0, 71f
@@ -12560,13 +12561,15 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     add     s9, s9, t0
     addi    s10, s10, -1
     j       31b
-36: li      a1, -1                          # a sync message: its check on each subnet of compute_subnets_for_sync_committee
+36: li      a1, 0                           # a sync message: its check on each subnet of compute_subnets_for_sync_committee
+    li      a2, -1
     ld      t0, 32(s9)
     li      t1, 144
     bne     t0, t1, 361f
-    ld      a1, (40 + 40)(s9)               # validator_index
+    ld      a1, 40(s9)                      # slot
+    ld      a2, (40 + 40)(s9)               # validator_index
 361: mv     a0, s4
-    addi    a2, sp, L + 48
+    addi    a3, sp, L + 48
     ld      t6, (L + 24)(sp)
     FORK_CALL node_sync_subnets
     bnez    a0, 99f

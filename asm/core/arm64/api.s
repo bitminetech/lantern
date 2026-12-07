@@ -10970,9 +10970,10 @@ LOCAL_FUNCTION lantern_node_api_sync_fold
     cmp     x11, x13
     ccmp    x12, x14, #0, eq
     b.ne    70f
-    mov     x0, x20                         /* its places */
-    ldr     x1, [x9, #40]
-    add     x2, sp, #32
+    mov     x0, x20                         /* its places, for its slot */
+    ldr     x1, [x9]
+    ldr     x2, [x9, #40]
+    add     x3, sp, #32
     ldr     x15, [x22, #NodeApi_fork]
     FORK_CALL node_sync_positions
     cbnz    x0, 71f
@@ -12212,11 +12213,13 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     b       31b
 36: mov     x0, x22                         /* a sync message: its check on each subnet of compute_subnets_for_sync_committee */
     ldr     x9, [x27, #32]
-    mov     x1, #-1
+    mov     x1, #0
+    mov     x2, #-1
     cmp     x9, #144
     b.ne    361f
-    ldr     x1, [x27, #(40 + 40)]           /* validator_index */
-361: add    x2, sp, #(L + 48)
+    ldr     x1, [x27, #40]                  /* slot */
+    ldr     x2, [x27, #(40 + 40)]           /* validator_index */
+361: add    x3, sp, #(L + 48)
     ldr     x15, [sp, #(L + 24)]
     FORK_CALL node_sync_subnets
     cbnz    x0, 99f

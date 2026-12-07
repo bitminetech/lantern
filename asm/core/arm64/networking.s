@@ -677,6 +677,16 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
     ldr     x10, [sp, #L]
     cmp     x10, x9
     b.lo    5f
+.if FORK >= FORK_ELECTRA
+    str     x27, [sp, #(L + 8)]             /* [IGNORE] no pending partial withdrawals (electra) */
+    mov     x0, x23
+    add     x1, sp, #(L + 8)
+    add     x2, sp, #(L + 16)
+    bl      lantern_get_pending_balance_to_withdraw
+    cbnz    x0, 6f
+    ldr     x9, [sp, #(L + 16)]
+    cbnz    x9, 4f
+.endif
 .if FORK >= FORK_DENEB
     mov     w9, #DOMAIN_VOLUNTARY_EXIT      /* [REJECT] the signature: compute_domain(DOMAIN_VOLUNTARY_EXIT, CAPELLA_FORK_VERSION, gvr) */
     str     w9, [sp, #(L + 16)]
@@ -1534,13 +1544,15 @@ SPEC_END validate_beacon_aggregate_and_proof_gossip
 .endif
 
 /*
- * dst = the sync committee of state st for its next slot: current_sync_committee when the period of the
- * current epoch is that of the next slot's epoch, else next_sync_committee. Uses x9-x14, x16.
+ * dst = the sync committee of state st that signs for the message slot in register slot (altair
+ * p2p-interface.md, get_sync_subcommittee_pubkeys): current_sync_committee when the period of the
+ * state's current epoch is that of the epoch of slot + 1, else next_sync_committee. slot is read
+ * first, so it may be any register. Uses x9-x14, x16.
  */
-.macro SYNC_COMMITTEE_OF dst, st
+.macro SYNC_COMMITTEE_OF dst, st, slot
+    add     x11, \slot, #1
     LDQ     x9, \st, BeaconState_slot
     lsr     x10, x9, #LOG2_SLOTS_PER_EPOCH
-    add     x11, x9, #1
     lsr     x11, x11, #LOG2_SLOTS_PER_EPOCH
     MOVQ    x12, EPOCHS_PER_SYNC_COMMITTEE_PERIOD
     udiv    x10, x10, x12
@@ -1603,7 +1615,8 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     cbz     x0, 4f
     ldr     x9, [x21, #SyncCommitteeMessage_validator_index]   /* [REJECT] the validator index is valid */
     VALIDATOR_AT x27, x23, x9, 5f
-    SYNC_COMMITTEE_OF x15, x23              /* [REJECT] subnet_id in compute_subnets_for_sync_committee */
+    ldr     x15, [x21, #SyncCommitteeMessage_slot]
+    SYNC_COMMITTEE_OF x15, x23, x15         /* [REJECT] subnet_id in compute_subnets_for_sync_committee */
     add     x15, x15, #SyncCommittee_pubkeys
     add     x14, x27, #Validator_pubkey
     mov     x28, #0
@@ -1726,7 +1739,8 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     cbnz    x11, 5f
     ldr     x9, [x21, #(SignedContributionAndProof_message + ContributionAndProof_aggregator_index)]
     VALIDATOR_AT x27, x23, x9, 5f           /* [REJECT] the aggregator index is valid */
-    SYNC_COMMITTEE_OF x28, x23              /* [REJECT] the aggregator is in get_sync_subcommittee_pubkeys */
+    ldr     x28, [x26, #SyncCommitteeContribution_slot]
+    SYNC_COMMITTEE_OF x28, x23, x28         /* [REJECT] the aggregator is in get_sync_subcommittee_pubkeys */
     ldr     x9, [x26, #SyncCommitteeContribution_subcommittee_index]
     MOVQ    x10, 48 * SYNC_SUBCOMMITTEE_SIZE
     madd    x28, x9, x10, x28
@@ -1856,18 +1870,18 @@ SPEC_END validate_sync_committee_contribution_and_proof_gossip
 .endif
 
 /*
- * (state, validator_index, out) -> status: compute_subnets_for_sync_committee of the state for the
- * validator (altair validator.md), bit i of the u64 out for subnet i; 0 for an index past the
- * validators, and before altair.
+ * (state, slot, validator_index, out) -> status: compute_subnets_for_sync_committee of the state for
+ * the message slot and the validator (altair validator.md), bit i of the u64 out for subnet i; 0 for
+ * an index past the validators, and before altair.
  */
 SPEC_LEAF node_sync_subnets
-    str     xzr, [x2]
+    str     xzr, [x3]
 .if FORK >= FORK_ALTAIR
-    SYNC_COMMITTEE_OF x15, x0
+    SYNC_COMMITTEE_OF x15, x0, x1
     add     x15, x15, #SyncCommittee_pubkeys
-    VALIDATOR_AT x14, x0, x1, 9f
+    VALIDATOR_AT x14, x0, x2, 9f
     add     x14, x14, #Validator_pubkey
-    mov     x3, #0
+    mov     x5, #0
     mov     x4, #0
 1:  cmp     x4, #SYNC_COMMITTEE_SIZE
     b.hs    8f
@@ -1879,33 +1893,33 @@ SPEC_LEAF node_sync_subnets
     udiv    x9, x4, x9
     mov     x10, #1
     lsl     x10, x10, x9
-    orr     x3, x3, x10
+    orr     x5, x5, x10
 3:  add     x4, x4, #1
     b       1b
-8:  str     x3, [x2]
+8:  str     x5, [x3]
 .endif
 9:  mov     x0, #LANTERN_OK
     ret
 SPEC_END node_sync_subnets
 
 /*
- * (state, validator_index, out) -> status: the places of the validator's public key in the sync
- * committee that compute_subnets_for_sync_committee reads (altair validator.md): bit p of the
- * SYNC_COMMITTEE_SIZE / 8 bytes at out for place p; none for an index past the validators, and
- * before altair.
+ * (state, slot, validator_index, out) -> status: the places of the validator's public key in the
+ * sync committee that compute_subnets_for_sync_committee reads for the message slot (altair
+ * validator.md): bit p of the SYNC_COMMITTEE_SIZE / 8 bytes at out for place p; none for an index
+ * past the validators, and before altair.
  */
 SPEC_LEAF node_sync_positions
     mov     x9, #0
 1:  cmp     x9, #(SYNC_COMMITTEE_SIZE / 8)
     b.hs    2f
-    strb    wzr, [x2, x9]
+    strb    wzr, [x3, x9]
     add     x9, x9, #1
     b       1b
 2:
 .if FORK >= FORK_ALTAIR
-    SYNC_COMMITTEE_OF x15, x0
+    SYNC_COMMITTEE_OF x15, x0, x1
     add     x15, x15, #SyncCommittee_pubkeys
-    VALIDATOR_AT x14, x0, x1, 9f
+    VALIDATOR_AT x14, x0, x2, 9f
     add     x14, x14, #Validator_pubkey
     mov     x4, #0
 3:  cmp     x4, #SYNC_COMMITTEE_SIZE
@@ -1918,9 +1932,9 @@ SPEC_LEAF node_sync_positions
     and     x10, x4, #7
     mov     x11, #1
     lsl     x11, x11, x10
-    ldrb    w10, [x2, x9]
+    ldrb    w10, [x3, x9]
     orr     w10, w10, w11
-    strb    w10, [x2, x9]
+    strb    w10, [x3, x9]
 5:  add     x4, x4, #1
     b       3b
 .endif
@@ -2950,7 +2964,8 @@ SPEC_END validate_data_column_sidecar_gossip
  * x19 seen, x20 store, x21 sidecar, x22 current_time_ms, x23 head state, x24 proposer state, x25 scratch,
  * x26 result, x27 the header value, or 0, x28 the cells present.
  * Locals: L group_id, L+8 column_index, L+16 settings, L+24 out, L+32 header root (32),
- * L+64 expected proposer, L+72 the block header root (32).
+ * L+64 expected proposer, L+72 the block header root (32), then the epoch at L+72 and the blob
+ * parameters at L+80 (16).
  */
 SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     ENTER 112
@@ -3022,6 +3037,17 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     NE32    x14, x15, 5f
     LDQ     x9, x27, PartialDataColumnHeader_kzg_commitments + 8   /* [REJECT] the header has commitments */
     cbz     x9, 5f
+    ldr     x9, [x27, #(PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)]
+    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH   /* [REJECT] at most get_blob_parameters(epoch).max_blobs_per_block commitments */
+    str     x9, [sp, #(L + 72)]
+    add     x0, sp, #(L + 72)
+    add     x1, x20, #Store_config
+    add     x2, sp, #(L + 80)
+    bl      lantern_get_blob_parameters
+    LDQ     x9, x27, PartialDataColumnHeader_kzg_commitments + 8
+    ldr     x10, [sp, #(L + 88)]
+    cmp     x9, x10
+    b.hi    5f
     add     x0, x27, #PartialDataColumnHeader_signed_block_header  /* the header checks, through the finalized ancestor */
     bl      lantern_header_checks
     cbnz    x0, 7f

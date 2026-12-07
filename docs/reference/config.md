@@ -18,7 +18,7 @@ The network config file.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.4](https://github.com/ethereum/consensus-specs/tree/aa16bb4c156184e9548a997d53efaf2a228a6304/configs/README.md).
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/configs/README.md).
 - Section: Configurations, Format: each configuration is a key and value mapping in YAML; a key is in `UPPER_SNAKE_CASE`; a value is an unsigned integer or a hexadecimal string with the prefix `0x`; comments may describe the values.
 - The pinned `configs/mainnet.yaml` and `configs/minimal.yaml` also hold `TERMINAL_TOTAL_DIFFICULTY` above 64 bits, quoted strings, the list of mappings `BLOB_SCHEDULE`, and the empty list `[]`.
 
