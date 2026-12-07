@@ -73,12 +73,12 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 .include "syncagg.s"
 .endif
 .include "transition.s"
-.if FORK <= FORK_FULU
 .if FORK == FORK_PHASE0
 .include "genesis.s"
 .else
 .include "upgrade.s"
 .endif
+.if FORK <= FORK_FULU
 .include "forkchoice.s"
 .include "nodehooks.s"
 .include "seen_find.s"

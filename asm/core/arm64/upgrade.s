@@ -13,7 +13,7 @@
 .set UP_EMPTY, 3                    /* no entries */
 .set UP_HEADER_EMPTY, 4             /* ExecutionPayloadHeader() */
 .set UP_HEADER, 5                   /* the header of the state before, with the new fields zero */
-.set UP_DEPOSITS, 6                 /* electra: room for x26 entries, appended after the parts */
+.set UP_APPEND, 6                   /* room for x26 entries that the upgrade appends: electra pending deposits, gloas builders */
 .set UP_BID, 7                      /* gloas: the ExecutionPayloadBid of upgrade_to_gloas */
 
 /*
@@ -47,7 +47,7 @@
     \m historical_summaries, HistoricalSummary__mem, 16, UP_COPY
 .endif
 .if FORK == FORK_ELECTRA
-    \m pending_deposits, PendingDeposit__mem, 24, UP_DEPOSITS
+    \m pending_deposits, PendingDeposit__mem, 24, UP_APPEND
     \m pending_partial_withdrawals, PendingPartialWithdrawal__mem, 32, UP_EMPTY
     \m pending_consolidations, PendingConsolidation__mem, 40, UP_EMPTY
 .elseif FORK > FORK_ELECTRA
@@ -56,7 +56,7 @@
     \m pending_consolidations, PendingConsolidation__mem, 40, UP_COPY
 .endif
 .if FORK == FORK_GLOAS
-    \m builders, Builder__mem, 64, UP_EMPTY
+    \m builders, Builder__mem, 64, UP_APPEND
     \m builder_pending_withdrawals, BuilderPendingWithdrawal__mem, 72, UP_EMPTY
     \m latest_execution_payload_bid, 0, BID_ROOM, UP_BID
     \m payload_expected_withdrawals, Withdrawal__mem, -1, UP_EMPTY, MAX_WITHDRAWALS_PER_PAYLOAD
@@ -115,6 +115,9 @@ STATE_PARTS STATE_PART_COUNT
     \m consolidation_balance_to_consume
     \m earliest_consolidation_epoch
 .endif
+.if FORK >= FORK_GLOAS
+    \m proposer_lookahead
+.endif
 .endm
 
 /* Copy the fixed field name of the state before x19 to the new state x23. */
@@ -134,7 +137,7 @@ STATE_PARTS STATE_PART_COUNT
     LDQ     x10, x19, PRE_BeaconState_\name + 8
 .elseif (\how) == UP_ZEROS
     LDQ     x10, x19, PRE_BeaconState_validators + 8
-.elseif (\how) == UP_DEPOSITS
+.elseif (\how) == UP_APPEND
     mov     x10, x26
 .elseif (\how) == UP_EMPTY
     mov     x10, #0
@@ -180,7 +183,7 @@ STATE_PARTS STATE_PART_COUNT
     UP_COUNT \name, \how
     UP_CAPACITY \stride, \room, \least
     STQ     x24, x23, BeaconState_\name
-.if (\how) == UP_DEPOSITS
+.if (\how) == UP_APPEND
     STQ     xzr, x23, BeaconState_\name + 8
 .else
     STQ     x10, x23, BeaconState_\name + 8
@@ -205,6 +208,11 @@ STATE_PARTS STATE_PART_COUNT
 .elseif (\how) == UP_HEADER
     PART    x1, x11, x19, PRE_BeaconState_latest_execution_payload_header
     bl      lantern_upgrade_header
+.elseif (\how) == UP_BID
+    mov     x1, x19
+    mov     x2, x22
+    bl      lantern_upgrade_bid
+    cbnz    x0, 7f
 .endif
 .endm
 
@@ -376,6 +384,9 @@ SPEC_FUNCTION upgrade_size
 .if FORK == FORK_ELECTRA
     bl      lantern_upgrade_deposit_count
     mov     x26, x0
+.elseif FORK == FORK_GLOAS
+    bl      lantern_upgrade_builder_count
+    mov     x26, x0
 .endif
     MOVQ    x24, BeaconState__fixed
     UP_PARTS UP_SIZE_PART
@@ -501,10 +512,243 @@ SPEC_FUNCTION initialize_proposer_lookahead
 SPEC_END initialize_proposer_lookahead
 .endif
 
+.if FORK == FORK_GLOAS
+.if (BeaconState_execution_payload_availability % 8) || (SLOTS_PER_HISTORICAL_ROOT % 64)
+.error "upgrade_to_gloas sets execution_payload_availability 8 bytes at a time"
+.endif
+
+/* x0 = the pending deposits of the state before x0 with a builder withdrawal credential: the builders upgrade_to_gloas may add. A leaf; uses x1-x3. */
+LOCAL_FUNCTION lantern_upgrade_builder_count
+    UNWIND_END_PROLOGUE
+    PART    x1, x2, x0, PRE_BeaconState_pending_deposits
+    mov     x0, #0
+1:  cbz     x2, 3f
+    ldrb    w3, [x1, #PRE_PendingDeposit_withdrawal_credentials]
+    cmp     w3, #BUILDER_WITHDRAWAL_PREFIX
+    cinc    x0, x0, eq
+    add     x1, x1, #PRE_PendingDeposit__mem
+    sub     x2, x2, #1
+    b       1b
+3:  ret
+END_FUNCTION lantern_upgrade_builder_count
+
+/*
+ * The ExecutionPayloadBid of upgrade_to_gloas at x0, from the state before x1, with scratch x2; x0 = a
+ * status of ssz_hash_tree_root. x19 bid, x20 pre, x21 scratch, x22 the header before.
+ * Locals: L ExecutionRequests() (ExecutionRequests__fixed).
+ */
+.set UP_REQUESTS_AT, (ExecutionRequests__fixed + 15) / 16 * 16
+LOCAL_FUNCTION lantern_upgrade_bid
+    ENTER UP_REQUESTS_AT
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    MOVQ    x1, ExecutionPayloadBid__fixed
+    bl      lantern_zero
+    MOVQ    x9, ExecutionPayloadBid__fixed
+    str     x9, [x19]                       /* its size; blob_kzg_commitments empty, after the fixed fields */
+    STQ     x9, x19, ExecutionPayloadBid_blob_kzg_commitments
+    PART    x22, x9, x20, PRE_BeaconState_latest_execution_payload_header
+    ADDQ    x10, x19, ExecutionPayloadBid_parent_block_hash     /* parent_block_hash = header.parent_hash */
+    ADDQ    x11, x22, PRE_ExecutionPayloadHeader_parent_hash
+    COPY32  x10, x11
+    ADDQ    x10, x19, ExecutionPayloadBid_parent_block_root     /* parent_block_root = pre.latest_block_header.parent_root */
+    ADDQ    x11, x20, PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_parent_root
+    COPY32  x10, x11
+    ADDQ    x10, x19, ExecutionPayloadBid_block_hash            /* block_hash = header.block_hash */
+    ADDQ    x11, x22, PRE_ExecutionPayloadHeader_block_hash
+    COPY32  x10, x11
+    ADDQ    x10, x19, ExecutionPayloadBid_prev_randao           /* prev_randao = header.prev_randao */
+    ADDQ    x11, x22, PRE_ExecutionPayloadHeader_prev_randao
+    COPY32  x10, x11
+    LDQ     x9, x22, PRE_ExecutionPayloadHeader_gas_limit       /* gas_limit = header.gas_limit */
+    STQ     x9, x19, ExecutionPayloadBid_gas_limit
+    mov     x9, #BUILDER_INDEX_SELF_BUILD                       /* builder_index = BUILDER_INDEX_SELF_BUILD */
+    STQ     x9, x19, ExecutionPayloadBid_builder_index
+    LDQ     x9, x20, PRE_BeaconState_latest_block_header + PRE_BeaconBlockHeader_slot  /* slot = pre.latest_block_header.slot */
+    STQ     x9, x19, ExecutionPayloadBid_slot
+    add     x0, sp, #L                      /* ExecutionRequests(): each list empty, after the fixed fields */
+    MOVQ    x1, ExecutionRequests__fixed
+    bl      lantern_zero
+    MOVQ    x9, ExecutionRequests__fixed
+    add     x10, sp, #L
+    str     x9, [x10]
+    STQ     x9, x10, ExecutionRequests_deposits
+    STQ     x9, x10, ExecutionRequests_withdrawals
+    STQ     x9, x10, ExecutionRequests_consolidations
+    STQ     x9, x10, ExecutionRequests_builder_deposits
+    STQ     x9, x10, ExecutionRequests_builder_exits
+    ADDRESS x0, lantern_type_ExecutionRequests  /* execution_requests_root = hash_tree_root(ExecutionRequests.empty()) */
+    add     x1, sp, #L
+    mov     x2, x21
+    ADDQ    x3, x19, ExecutionPayloadBid_execution_requests_root
+    CALL_GLOBAL ssz_hash_tree_root
+    LEAVE UP_REQUESTS_AT
+END_FUNCTION lantern_upgrade_bid
+
+/* x19 state, x20 cache, x21 scratch, x22 the window entry, x23 slot, x24 slots left, x25 scratch size. Locals: L slot. */
+SPEC_FUNCTION initialize_ptc_window
+    ENTER 16
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    NEED_SCRATCH x21, x19, 4, 9f
+    ldr     x25, [x21]
+    mov     x0, x22                         /* empty_previous_epoch: SLOTS_PER_EPOCH committees of index 0 */
+    MOVQ    x1, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
+    bl      lantern_zero
+    MOVQ    x9, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
+    add     x22, x22, x9
+    LDQ     x23, x19, BeaconState_slot
+    lsr     x23, x23, #LOG2_SLOTS_PER_EPOCH
+    lsl     x23, x23, #LOG2_SLOTS_PER_EPOCH /* compute_start_slot_at_epoch(get_current_epoch(state)) */
+    mov     x24, #((MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH)
+1:  str     x23, [sp, #L]                   /* ptcs += [compute_ptc(state, start_slot + index) for index in range(SLOTS_PER_EPOCH)], each epoch */
+    str     x25, [x21]
+    mov     x0, x19
+    add     x1, sp, #L
+    mov     x2, x20
+    mov     x3, x21
+    mov     x4, x22
+    bl      lantern_compute_ptc
+    cbnz    x0, 7f
+    MOVQ    x9, PayloadTimelinessCommittee__mem
+    add     x22, x22, x9
+    subs    x24, x24, #1
+    b.eq    8f
+    adds    x23, x23, #1                    /* a start slot past 2^64 - 1 */
+    b.cs    6f
+    b       1b
+8:  mov     x0, #LANTERN_OK
+7:  str     x25, [x21]
+    LEAVE 16
+6:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       7b
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+SPEC_END initialize_ptc_window
+
+/*
+ * x19 state, x20 config, x21 scratch, x22 result, x23 the deposit, x24 deposits left, x25 the next kept
+ * entry, x26 kept count, x27 scratch size. Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION, L+16 kept count.
+ */
+SPEC_FUNCTION onboard_builders_from_pending_deposits
+    ENTER 32
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    NEED_SCRATCH x21, x19, 0, 9f
+    str     xzr, [x22]
+    ldr     x27, [x21]
+    PART    x23, x24, x19, BeaconState_pending_deposits  /* room for a new builder of each builder deposit, before any change */
+    mov     x9, #0
+1:  cbz     x24, 2f
+    ldrb    w10, [x23, #PendingDeposit_withdrawal_credentials]
+    cmp     w10, #BUILDER_WITHDRAWAL_PREFIX
+    cinc    x9, x9, eq
+    add     x23, x23, #PendingDeposit__mem
+    sub     x24, x24, #1
+    b       1b
+2:  LDQ     x10, x19, BeaconState_builders
+    LDQ     x11, x19, BeaconState_builders + 8
+    LDQ     x12, x19, BeaconState_builder_pending_withdrawals
+    sub     x12, x12, x10
+    mov     x13, #Builder__mem
+    udiv    x12, x12, x13
+    sub     x12, x12, x11
+    cmp     x12, x9
+    b.lo    9f
+    PART    x23, x24, x19, BeaconState_pending_deposits
+    mov     x25, x23
+    mov     x26, #0
+3:  cbz     x24, 8f                         /* for deposit in state.pending_deposits */
+    add     x0, x23, #PendingDeposit_withdrawal_credentials
+    add     x1, sp, #L
+    bl      lantern_is_builder_withdrawal_credential
+    ldr     x9, [sp, #L]
+    cbz     x9, 5f                          /* not a builder credential: pending_deposits.append(deposit) */
+    mov     x0, x19                         /* deposit.pubkey in builder_pubkeys, of the builders now */
+    add     x1, x23, #PendingDeposit_pubkey
+    bl      lantern_builder_find
+    PART    x9, x10, x19, BeaconState_builders
+    cmp     x0, x10
+    b.lo    4f
+    str     x27, [x21]
+    mov     x0, x23                         /* is_valid_deposit_signature(pubkey, withdrawal_credentials, amount, signature) */
+    mov     x1, x20
+    mov     x2, x21
+    add     x3, sp, #L
+    bl      lantern_is_valid_deposit_signature
+    cbnz    x0, 7f
+    ldr     x9, [sp, #L]
+    cbnz    x9, 35f
+    mov     x0, x19                         /* not valid: kept when deposit.pubkey in validator_pubkeys */
+    add     x1, x23, #PendingDeposit_pubkey
+    bl      lantern_find_pubkey
+    cmn     x0, #1
+    b.ne    5f
+    str     x26, [sp, #(L + 16)]            /* or is_pending_validator(pending_deposits, deposit.pubkey): the entries kept so far */
+    str     x27, [x21]
+    PART    x0, x9, x19, BeaconState_pending_deposits
+    add     x1, sp, #(L + 16)
+    add     x2, x23, #PendingDeposit_pubkey
+    mov     x3, x20
+    mov     x4, x21
+    add     x5, sp, #L
+    bl      lantern_is_pending_validator
+    cbnz    x0, 7f
+    ldr     x9, [sp, #L]
+    cbnz    x9, 5f
+    b       6f                              /* else dropped */
+35: mov     x9, #PAYLOAD_BUILDER_VERSION
+    str     x9, [sp, #(L + 8)]
+    mov     x0, x19                         /* add_builder_to_registry(state, pubkey, PAYLOAD_BUILDER_VERSION, withdrawal_credentials[12:], amount, slot) */
+    add     x1, x23, #PendingDeposit_pubkey
+    add     x2, sp, #(L + 8)
+    add     x3, x23, #(PendingDeposit_withdrawal_credentials + 12)
+    add     x4, x23, #PendingDeposit_amount
+    add     x5, x23, #PendingDeposit_slot
+    bl      lantern_add_builder_to_registry
+    cbnz    x0, 7f
+    b       6f
+4:  mov     x10, #Builder__mem              /* state.builders[builder_index].balance += deposit.amount */
+    madd    x9, x0, x10, x9
+    ldr     x10, [x9, #Builder_balance]
+    ldr     x11, [x23, #PendingDeposit_amount]
+    adds    x10, x10, x11
+    b.cs    96f
+    str     x10, [x9, #Builder_balance]
+    b       6f
+5:  cmp     x25, x23                        /* pending_deposits.append(deposit): in place, as entry x26 */
+    b.eq    55f
+    mov     x0, x25
+    mov     x1, x23
+    mov     x2, #PendingDeposit__mem
+    bl      lantern_copy
+55: add     x25, x25, #PendingDeposit__mem
+    add     x26, x26, #1
+6:  add     x23, x23, #PendingDeposit__mem
+    sub     x24, x24, #1
+    b       3b
+8:  STQ     x26, x19, BeaconState_pending_deposits + 8  /* state.pending_deposits = pending_deposits */
+    mov     x0, #LANTERN_OK
+7:  str     x27, [x21]
+    LEAVE 32
+96: mov     x9, #LANTERN_INVALID_OVERFLOW
+    str     x9, [x22]
+    mov     x0, #LANTERN_OK
+    b       7b
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 32
+SPEC_END onboard_builders_from_pending_deposits
+.endif
+
 /*
  * The upgrade of the fork, under its spec name.
  * x19 pre, x20 room, x21 config, x22 scratch, x23 out, x24 cursor, x25 validator count,
- * x26 electra: pending deposits, x27 scratch size, x28 entry.
+ * x26 electra: pending deposits, gloas: builder deposits, x27 scratch size, x28 entry.
  * Locals: L size, L+8 epoch, L+16 a number, L+24 index, L+32 PendingDeposit (PendingDeposit__mem).
  */
 .macro UPGRADE_FUNCTION name, version
@@ -528,11 +772,17 @@ SPEC_FUNCTION \name
     NEED_SCRATCH_B x22, x19, 2, SYNC_COMMITTEE_SCRATCH, 9f
 .elseif FORK == FORK_ELECTRA || FORK == FORK_FULU
     NEED_SCRATCH x22, x19, 2, 9f
+.elseif FORK == FORK_GLOAS
+    NEED_SCRATCH x22, x19, 4, 9f
 .endif
     LDQ     x25, x19, PRE_BeaconState_validators + 8
 .if FORK == FORK_ELECTRA
     mov     x0, x19
     bl      lantern_upgrade_deposit_count
+    mov     x26, x0
+.elseif FORK == FORK_GLOAS
+    mov     x0, x19
+    bl      lantern_upgrade_builder_count
     mov     x26, x0
 .endif
     add     x0, x23, #8                     /* the fixed part, after out's own size: zero, then the shared fields */
@@ -686,6 +936,43 @@ SPEC_FUNCTION \name
     ADDQ    x2, x23, BeaconState_proposer_lookahead
     bl      lantern_initialize_proposer_lookahead
     cbnz    x0, 7f
+.elseif FORK == FORK_GLOAS
+    PART    x1, x9, x19, PRE_BeaconState_latest_execution_payload_header   /* latest_block_hash = pre.latest_execution_payload_header.block_hash */
+    ADDQ    x1, x1, PRE_ExecutionPayloadHeader_block_hash
+    ADDQ    x0, x23, BeaconState_latest_block_hash
+    COPY32  x0, x1
+    ADDQ    x9, x23, BeaconState_execution_payload_availability     /* execution_payload_availability: every bit 1 */
+    MOVQ    x10, SLOTS_PER_HISTORICAL_ROOT / 64
+    mov     x11, #-1
+1:  str     x11, [x9], #8
+    subs    x10, x10, #1
+    b.ne    1b
+    LDQ     x9, x23, BeaconState_slot       /* execution_payload_availability[post.slot % SLOTS_PER_HISTORICAL_ROOT] = False */
+    and     x9, x9, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    ADDQ    x10, x23, BeaconState_execution_payload_availability
+    lsr     x11, x9, #3
+    ldrb    w12, [x10, x11]
+    and     x13, x9, #7
+    mov     w14, #1
+    lsl     w14, w14, w13
+    bic     w12, w12, w14
+    strb    w12, [x10, x11]
+    str     x27, [x22]
+    mov     x0, x23                         /* post.ptc_window = initialize_ptc_window(post) */
+    ldr     x1, [x21, #CONFIG_COMMITTEE_CACHE]
+    mov     x2, x22
+    ADDQ    x3, x23, BeaconState_ptc_window
+    bl      lantern_initialize_ptc_window
+    cbnz    x0, 7f
+    str     x27, [x22]
+    mov     x0, x23                         /* onboard_builders_from_pending_deposits(post) */
+    mov     x1, x21
+    mov     x2, x22
+    add     x3, sp, #(L + 16)
+    bl      lantern_onboard_builders_from_pending_deposits
+    cbnz    x0, 7f
+    ldr     x0, [sp, #(L + 16)]             /* an invalid code: the upgrade's status */
+    cbnz    x0, 7f
 .endif
 8:  mov     x0, #LANTERN_OK
 7:  str     x27, [x22]
@@ -709,4 +996,6 @@ UPGRADE_FUNCTION upgrade_to_deneb, CONFIG_DENEB_FORK_VERSION
 UPGRADE_FUNCTION upgrade_to_electra, CONFIG_ELECTRA_FORK_VERSION
 .elseif FORK == FORK_FULU
 UPGRADE_FUNCTION upgrade_to_fulu, CONFIG_FULU_FORK_VERSION
+.elseif FORK == FORK_GLOAS
+UPGRADE_FUNCTION upgrade_to_gloas, CONFIG_GLOAS_FORK_VERSION
 .endif

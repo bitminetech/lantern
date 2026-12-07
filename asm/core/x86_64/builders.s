@@ -260,6 +260,48 @@ SPEC_FUNCTION is_valid_builder_deposit_signature
 7:  LEAVE 128
 SPEC_END is_valid_builder_deposit_signature
 
+/*
+ * (pending_deposits, count, pubkey, config, scratch, out). rbx the deposit, rbp deposits left, r12 pubkey,
+ * r13 config, r14 scratch, r15 out, S7 scratch size.
+ */
+SPEC_FUNCTION is_pending_validator
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     (%rsi), %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    movq    $0, (%r15)
+    mov     (%r14), %rax
+    mov     %rax, S7(%rsp)
+1:  test    %rbp, %rbp                      # for pending_deposit in pending_deposits
+    jz      8f
+    .irp o, 0, 8, 16, 24, 32, 40
+    mov     (PendingDeposit_pubkey + \o)(%rbx), %rax    # pending_deposit.pubkey != pubkey: continue
+    cmp     \o(%r12), %rax
+    jne     2f
+    .endr
+    mov     S7(%rsp), %rax
+    mov     %rax, (%r14)
+    mov     %rbx, %rdi                      # is_valid_deposit_signature(pubkey, withdrawal_credentials, amount, signature): True
+    mov     %r13, %rsi
+    mov     %r14, %rdx
+    mov     %r15, %rcx
+    call    lantern_is_valid_deposit_signature
+    test    %rax, %rax
+    jnz     7f
+    cmpq    $0, (%r15)
+    jne     8f
+2:  add     $PendingDeposit__mem, %rbx
+    dec     %rbp
+    jmp     1b
+8:  xor     %eax, %eax
+7:  mov     S7(%rsp), %rcx
+    mov     %rcx, (%r14)
+    LEAVE 16
+SPEC_END is_pending_validator
+
 /* rax = the index of the builder of state rdi whose pubkey is the 48 bytes at rsi, or the builder count. A leaf; uses rcx, rdx, r8. */
 LOCAL_FUNCTION lantern_builder_find
     UNWIND_END_PROLOGUE

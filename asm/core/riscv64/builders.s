@@ -271,6 +271,43 @@ SPEC_FUNCTION is_valid_builder_deposit_signature
 SPEC_END is_valid_builder_deposit_signature
 
 /*
+ * (pending_deposits, count, pubkey, config, scratch, out). s1 the deposit, s2 deposits left, s3 pubkey,
+ * s4 config, s5 scratch, s6 out, s7 scratch size.
+ */
+SPEC_FUNCTION is_pending_validator
+    ENTER 16
+    mv      s1, a0
+    ld      s2, 0(a1)
+    mv      s3, a2
+    mv      s4, a3
+    mv      s5, a4
+    mv      s6, a5
+    sd      zero, 0(s6)
+    ld      s7, 0(s5)
+1:  beqz    s2, 8f                          # for pending_deposit in pending_deposits
+    .irp o, 0, 8, 16, 24, 32, 40
+    ld      t0, (PendingDeposit_pubkey + \o)(s1)    # pending_deposit.pubkey != pubkey: continue
+    LDU64   t1, s3, \o, t2
+    bne     t0, t1, 2f
+    .endr
+    sd      s7, 0(s5)
+    mv      a0, s1                          # is_valid_deposit_signature(pubkey, withdrawal_credentials, amount, signature): True
+    mv      a1, s4
+    mv      a2, s5
+    mv      a3, s6
+    call    lantern_is_valid_deposit_signature
+    bnez    a0, 7f
+    ld      t0, 0(s6)
+    bnez    t0, 8f
+2:  addi    s1, s1, PendingDeposit__mem
+    addi    s2, s2, -1
+    j       1b
+8:  li      a0, LANTERN_OK
+7:  sd      s7, 0(s5)
+    LEAVE 16
+SPEC_END is_pending_validator
+
+/*
  * a0 = the index of the builder of state a0 whose pubkey is the 48 bytes at a1, a 4-aligned
  * address, or the builder count. A leaf; uses a2-a4, a6, a7.
  */

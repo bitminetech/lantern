@@ -15,14 +15,19 @@ The upgrade of a state to each fork.
 - [`lantern_upgrade_to_electra`](#function-lantern_upgrade_to_electra): a deneb state as an electra state.
 - [`lantern_upgrade_to_fulu`](#function-lantern_upgrade_to_fulu): an electra state as a fulu state.
 - [`lantern_initialize_proposer_lookahead`](#function-lantern_initialize_proposer_lookahead): the proposers of the current and next epochs.
+- [`lantern_upgrade_to_gloas`](#function-lantern_upgrade_to_gloas): a fulu state as a gloas state.
+- [`lantern_initialize_ptc_window`](#function-lantern_initialize_ptc_window): the PTC window at the fork: the committees of the current and next epochs.
+- [`lantern_onboard_builders_from_pending_deposits`](#function-lantern_onboard_builders_from_pending_deposits): applies the pending deposits with a builder credential at the fork.
 - [`lantern_sort_by_eligibility`](#function-lantern_sort_by_eligibility): sorts validator indices by activation eligibility epoch, then index.
 - [`lantern_upgrade_deposit_count`](#function-lantern_upgrade_deposit_count): the pending deposits that upgrade_to_electra appends.
 - [`lantern_upgrade_empty_header`](#function-lantern_upgrade_empty_header): an empty ExecutionPayloadHeader.
 - [`lantern_upgrade_header`](#function-lantern_upgrade_header): the ExecutionPayloadHeader of a fork from that of the fork before.
+- [`lantern_upgrade_builder_count`](#function-lantern_upgrade_builder_count): the most builders that upgrade_to_gloas adds.
+- [`lantern_upgrade_bid`](#function-lantern_upgrade_bid): the ExecutionPayloadBid of upgrade_to_gloas.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `fork.md` of altair, bellatrix, capella, deneb, electra and fulu.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `fork.md` of altair, bellatrix, capella, deneb, electra, fulu and gloas.
 - Section: Fork to each fork: upgrade_to_<fork> and the helpers it calls.
 
 ## Function `lantern_upgrade_size`
@@ -56,6 +61,7 @@ lantern_upgrade_size(pre, room, size) -> status
 
 - Adds the fixed part of the fork's state and, for each part, the bytes of its entries after the upgrade plus the room for its kind, rounded up to 8, as lantern_beacon_state_copy_size.
 - Electra: pending_deposits holds one entry for each validator with activation_epoch FAR_FUTURE_EPOCH, and one for each other validator with a compounding credential and a balance above MIN_ACTIVATION_BALANCE.
+- Gloas: builders holds one entry for each pending deposit of `pre` with a builder credential (lantern_upgrade_builder_count), the most that lantern_onboard_builders_from_pending_deposits adds.
 - Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
 
 ### Function never
@@ -71,7 +77,7 @@ lantern_upgrade_size(pre, room, size) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_upgrade_size` in the object of altair to fulu, with `_` before it on macOS; `lantern_upgrade_size` inside the object.
+- Symbol: `lantern_<fork>_upgrade_size` in the object of altair to gloas, with `_` before it on macOS; `lantern_upgrade_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `pre`, `room`, `size`.
 
@@ -515,9 +521,183 @@ lantern_initialize_proposer_lookahead(state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_initialize_proposer_lookahead` in the object of fulu, with `_` before it on macOS; `lantern_initialize_proposer_lookahead` inside the object.
+- Symbol: `lantern_<fork>_initialize_proposer_lookahead` in the object of fulu and gloas, with `_` before it on macOS; `lantern_initialize_proposer_lookahead` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `scratch`, `out`.
+
+## Function `lantern_upgrade_to_gloas`
+
+The gloas state of a fulu state: the shared fields, latest_block_hash, the first bid, execution_payload_availability, ptc_window, and the builders of the pending deposits with a builder credential.
+
+### Signature
+
+```
+lantern_upgrade_to_gloas(pre, room, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `pre` | input | `BeaconState` of the fork before |
+| `room` | input | [`StateRoom`](state.md#type-stateroom) |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | `BeaconState` of gloas, its `size` set by the caller |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the upgraded state.
+- `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_upgrade_size gives, or `scratch` is short. Checked before `out` is written.
+- A status of ssz_hash_tree_root of asm-ssz, from lantern_upgrade_bid.
+- The statuses of lantern_initialize_ptc_window and lantern_onboard_builders_from_pending_deposits.
+- `LANTERN_INVALID_OVERFLOW`: a builder's balance passes 2^64 - 1 in lantern_onboard_builders_from_pending_deposits.
+
+### Caller must
+
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- `pre` is a valid `BeaconState` value of the fork before.
+- The `size` field of `out` is its buffer size.
+- `out` is apart from `pre`.
+
+### Function does
+
+- fork = Fork(pre.fork.current_version, GLOAS_FORK_VERSION, the current epoch).
+- The lists of `pre` that gloas makes progressive keep their entries; builders, builder_pending_withdrawals, payload_expected_withdrawals, builder_pending_payments and next_withdrawal_builder_index start empty or zero.
+- latest_block_hash = pre.latest_execution_payload_header.block_hash; latest_execution_payload_bid from lantern_upgrade_bid.
+- execution_payload_availability: every bit 1, then the bit of post.slot % SLOTS_PER_HISTORICAL_ROOT 0.
+- ptc_window = lantern_initialize_ptc_window(post), with the committee cache at `CONFIG_COMMITTEE_CACHE` of `config`.
+- Then lantern_onboard_builders_from_pending_deposits(post); an invalid code in its result is the status.
+- The room of builders has one entry for each pending deposit of `pre` with a builder credential, as lantern_upgrade_size gives.
+- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+- Writes into `out` a valid `BeaconState` value of its fork: the fixed part, then the parts in field order, each with the room that `room` ([`StateRoom`](state.md#type-stateroom)) gives, as lantern_beacon_state_copy does; the last part also has the rest of the buffer.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+- Changes `pre`.
+
+### Limits
+
+- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Scratch: S(4).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_upgrade_to_gloas` in the object of gloas, with `_` before it on macOS; `lantern_upgrade_to_gloas` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `pre`, `room`, `config`, `scratch`, `out`.
+
+## Function `lantern_initialize_ptc_window`
+
+The PTC window of the state at the fork: SLOTS_PER_EPOCH empty committees, then the committee of each slot of the current epoch and the MIN_SEED_LOOKAHEAD epochs after it.
+
+### Signature
+
+```
+lantern_initialize_ptc_window(state, cache, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` of gloas |
+| `cache` | state | [`CommitteeCache`](block-processing.md#type-committeecache), or 0 |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | `PayloadTimelinessCommitteeWindow`: (2 + MIN_SEED_LOOKAHEAD) * SLOTS_PER_EPOCH committees of PTC_SIZE u64 validator indices |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the window.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short. Checked before `out` is written.
+- `LANTERN_INVALID_OVERFLOW`: a slot passes 2^64 - 1.
+- The statuses of lantern_compute_ptc.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The first SLOTS_PER_EPOCH committees are zero: the spec's empty_previous_epoch.
+- Then lantern_compute_ptc for each slot from compute_start_slot_at_epoch(get_current_epoch(state)), (1 + MIN_SEED_LOOKAHEAD) * SLOTS_PER_EPOCH slots in order.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(4), the scratch of lantern_compute_ptc.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_initialize_ptc_window` in the object of gloas, with `_` before it on macOS; `lantern_initialize_ptc_window` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `cache`, `scratch`, `out`.
+
+## Function `lantern_onboard_builders_from_pending_deposits`
+
+Applies the pending deposits with a builder credential at the fork: a top up of a builder, a new builder, or a deposit kept for a validator.
+
+### Signature
+
+```
+lantern_onboard_builders_from_pending_deposits(state, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | state | `BeaconState` of gloas |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `result` | output | [`Result`](helpers.md#type-result) |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_OVERFLOW` when a builder's balance passes 2^64 - 1.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or state.builders has no room for a new builder of each pending deposit with a builder credential; `state` is unchanged.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Checks the scratch and the room of `state` before any change to `state`.
+- Keeps each pending deposit without a builder credential, in order, in place.
+- A deposit whose pubkey is a builder's, the builders at that point: the amount goes to that builder's balance.
+- Else, with a valid signature (lantern_is_valid_deposit_signature): lantern_add_builder_to_registry(state, pubkey, PAYLOAD_BUILDER_VERSION, withdrawal_credentials[12:], amount, slot).
+- Else the deposit is kept when its pubkey is a validator's (lantern_find_pubkey), or when lantern_is_pending_validator is true of the deposits kept so far; else it is dropped.
+- Then state.pending_deposits holds the kept deposits.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Scratch: S(0).
+- Room: one more entry in state.builders for each pending deposit with a builder credential.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_onboard_builders_from_pending_deposits` in the object of gloas, with `_` before it on macOS; `lantern_onboard_builders_from_pending_deposits` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `config`, `scratch`, `result`.
 
 ## Function `lantern_sort_by_eligibility`
 
@@ -684,10 +864,110 @@ lantern_upgrade_header(header, pre)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `header`, `pre`.
 
+## Function `lantern_upgrade_builder_count`
+
+The pending deposits of a fulu state with a builder credential: the most builders that upgrade_to_gloas adds.
+
+### Signature
+
+```
+lantern_upgrade_builder_count(pre) -> count
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `pre` | input | `BeaconState` of fulu |
+
+### Caller must
+
+- `pre` is a valid `BeaconState` value of the fork before.
+
+### Function does
+
+- Returns the count of state.pending_deposits whose withdrawal_credentials[0] is BUILDER_WITHDRAWAL_PREFIX.
+- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+- Changes `pre`.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_upgrade_builder_count`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64: x0 to x3.
+- Argument order: `pre`.
+
+## Function `lantern_upgrade_bid`
+
+The ExecutionPayloadBid of upgrade_to_gloas: the self build bid of the last fulu payload.
+
+### Signature
+
+```
+lantern_upgrade_bid(bid, pre, scratch) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `bid` | output | `ExecutionPayloadBid`, BID_ROOM bytes |
+| `pre` | input | `BeaconState` of fulu |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+
+### Returns
+
+- `LANTERN_OK`: `bid` holds the bid.
+- A status of ssz_hash_tree_root of asm-ssz.
+
+### Caller must
+
+- `pre` is a valid `BeaconState` value of the fork before.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- parent_block_hash, block_hash, prev_randao and gas_limit from pre.latest_execution_payload_header (parent_hash, block_hash, prev_randao, gas_limit).
+- parent_block_root and slot from pre.latest_block_header; builder_index BUILDER_INDEX_SELF_BUILD; the other fields zero, and blob_kzg_commitments empty.
+- execution_requests_root = hash_tree_root of an empty ExecutionRequests on its stack, with ssz_hash_tree_root of asm-ssz.
+- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+- Changes `pre`.
+
+### Limits
+
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V. Its locals hold the empty ExecutionRequests: ExecutionRequests__fixed bytes, rounded up to 16.
+- Scratch: the scratch of ssz_hash_tree_root.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_upgrade_bid`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `bid`, `pre`, `scratch`.
+
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork/fork/` of altair to fulu, for mainnet and minimal: `pre` in the fork before, `post` in the fork.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork/fork/` of altair to gloas, for mainnet and minimal: `pre` in the fork before, `post` in the fork.
 - `tests/<preset>/<fork>/transition/core/`: blocks across `fork_epoch`. The runner applies the blocks up to `fork_block` with the fork before, then lantern_process_slots of the fork before to the first slot of `fork_epoch`, then lantern_upgrade_to_<fork>, then the other blocks with the fork.
+  - Config: the runner sets the fork's epoch in the config to the case's `fork_epoch`, as the spec's tests do, and restores it after the case.
+  - A case with no `post`: some block must be invalid. The case passes when a block gives a status of `LANTERN_OK` with an invalid `result`.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - Cases with `bls_setting` 2 run in `runner-<preset>-<fork>-bls-off`, as in block-processing.md.
 

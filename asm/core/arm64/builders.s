@@ -263,6 +263,53 @@ SPEC_FUNCTION is_valid_builder_deposit_signature
 7:  LEAVE 128
 SPEC_END is_valid_builder_deposit_signature
 
+/*
+ * (pending_deposits, count, pubkey, config, scratch, out). x19 the deposit, x20 deposits left, x21 pubkey,
+ * x22 config, x23 scratch, x24 out, x25 scratch size.
+ */
+SPEC_FUNCTION is_pending_validator
+    ENTER 16
+    mov     x19, x0
+    ldr     x20, [x1]
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    mov     x24, x5
+    str     xzr, [x24]
+    ldr     x25, [x23]
+1:  cbz     x20, 8f                         /* for pending_deposit in pending_deposits */
+    ldp     x9, x10, [x19, #PendingDeposit_pubkey]      /* pending_deposit.pubkey != pubkey: continue */
+    ldp     x11, x12, [x21]
+    cmp     x9, x11
+    ccmp    x10, x12, #0, eq
+    b.ne    2f
+    ldp     x9, x10, [x19, #(PendingDeposit_pubkey + 16)]
+    ldp     x11, x12, [x21, #16]
+    cmp     x9, x11
+    ccmp    x10, x12, #0, eq
+    b.ne    2f
+    ldp     x9, x10, [x19, #(PendingDeposit_pubkey + 32)]
+    ldp     x11, x12, [x21, #32]
+    cmp     x9, x11
+    ccmp    x10, x12, #0, eq
+    b.ne    2f
+    str     x25, [x23]
+    mov     x0, x19                         /* is_valid_deposit_signature(pubkey, withdrawal_credentials, amount, signature): True */
+    mov     x1, x22
+    mov     x2, x23
+    mov     x3, x24
+    bl      lantern_is_valid_deposit_signature
+    cbnz    x0, 7f
+    ldr     x9, [x24]
+    cbnz    x9, 8f
+2:  add     x19, x19, #PendingDeposit__mem
+    sub     x20, x20, #1
+    b       1b
+8:  mov     x0, #LANTERN_OK
+7:  str     x25, [x23]
+    LEAVE 16
+SPEC_END is_pending_validator
+
 /* x0 = the index of the builder of state x0 whose pubkey is the 48 bytes at x1, or the builder count. A leaf; uses x2-x8. */
 LOCAL_FUNCTION lantern_builder_find
     UNWIND_END_PROLOGUE

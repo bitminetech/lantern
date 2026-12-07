@@ -51,7 +51,7 @@
  * steps stay in the file unused, so the unused function warning is off for gloas.
  */
 #if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 3
+#define GLOAS_STEPS_DONE 4
 #pragma GCC diagnostic ignored "-Wunused-function"
 #else
 #define GLOAS_STEPS_DONE 9
@@ -1734,30 +1734,35 @@ static uint64_t field_at(const char *name, uint64_t i) {
 
 /*
  * The block on the fork slot: the slots up to it ran before the upgrade, so the state transition
- * runs without process_slots: the signature, process_block, the state root.
+ * runs without process_slots: the signature, process_block, the state root. Returns why the block is
+ * invalid, or NULL; *why is set for a failed status.
  */
-static void block_on_fork_slot(uint8_t **state, uint64_t *size, const uint8_t *signed_block, const char **why) {
+static const char *block_on_fork_slot(uint8_t **state, uint64_t *size, const uint8_t *signed_block, const char **why) {
     const uint8_t *block = signed_block + rd64(signed_block + field_at("SignedBeaconBlock", 0));
     uint64_t valid = 0, execution_valid = 1, result = 0, st = 0;
-    if (CALL(LF(verify_block_signature), *state, signed_block, fresh_scratch(), &valid) != 0 || valid != 1) {
-        *why = "fork slot block: signature";
-        return;
+    if (CALL(LF(verify_block_signature), *state, signed_block, fresh_scratch(), &valid) != 0) {
+        *why = "fork slot block: signature status";
+        return NULL;
     }
+    if (valid != 1) return "fork slot block: signature";
     for (uint64_t growth = 2;; growth *= 2) {
         st = CALL(LF(process_block), *state, block, &execution_valid, config, fresh_scratch(), &result);
         if (st != 1 || growth > 1024) break;
         *state = regrow(*state, size, growth, why);
     }
-    if (st != 0 || result != 0) {
-        *why = "fork slot block: process_block";
-        return;
+    if (st != 0) {
+        *why = "fork slot block: process_block status";
+        return NULL;
     }
+    if (result != 0) return "fork slot block: process_block";
     const uint8_t *desc = type_by_name("BeaconState");
     uint64_t scsize;
+    const char *bad = NULL;
     uint8_t *scr = scratch_for(desc, &scsize), root[32];
     if (ssz_hash_tree_root(desc, *state, scr, root) != 0) *why = "fork slot block: state root status";
-    else if (memcmp(root, block + field_at("BeaconBlock", 3), 32)) *why = "fork slot block: state root differs";
+    else if (memcmp(root, block + field_at("BeaconBlock", 3), 32)) bad = "fork slot block: state root differs";
     free(scr);
+    return bad;
 }
 
 static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const char **why);
@@ -1769,10 +1774,14 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
 static void run_transition(const char *file, const char *dir, case_file *f) {
     const uint8_t *pre_desc = type_in(LP(types), "SignedBeaconBlock"), *post_desc = type_by_name("SignedBeaconBlock");
     case_file reads = {0};
+#if GLOAS_STEP(8)
     if (!read_file(dir, PRESET "-" STR(FORK_NAME) "-node-reads.bin", &reads)) {
         fprintf(stderr, "%s/%s-%s-node-reads.bin: missing\n", dir, PRESET, STR(FORK_NAME));
         exit(2);
     }
+#else
+    (void)dir;
+#endif
     for (uint64_t i = 0; i < f->count; i++) {
         const char *name, *why = NULL;
         uint64_t len, plen, size;
@@ -1790,9 +1799,13 @@ static void run_transition(const char *file, const char *dir, case_file *f) {
         uint64_t blocks = tv_u64(tv_get(meta, "blocks_count")), fork_epoch = tv_u64(tv_get(meta, "fork_epoch"));
         int64_t fork_block = fb ? (int64_t)tv_u64(fb) : -1;
         const uint8_t *pre = tv_bytes(tv_get(parts, "pre"), &plen);
+        /* The fork at fork_epoch: <FORK>_FORK_EPOCH of the config, as pyspec sets it (gloas get_ptc reads it). */
+        memcpy(config, base_config, CONFIG_SIZE);
+        wr64(config + 16 * FORK, fork_epoch);
         uint8_t *state = load_prev_state(pre, plen, &size, &why);
-        int upgraded = 0;
-        for (uint64_t b = 0; state && !why && b < blocks; b++) {
+        tv post = tv_get(parts, "post"); /* none: a block is invalid */
+        int upgraded = 0, invalid = 0;
+        for (uint64_t b = 0; state && !why && !invalid && b < blocks; b++) {
             if (!upgraded && (int64_t)b > fork_block) {
                 state = fork_over(state, &size, fork_epoch, &why);
                 upgraded = 1;
@@ -1807,7 +1820,9 @@ static void run_transition(const char *file, const char *dir, case_file *f) {
             if (upgraded) { /* BeaconBlock.slot: after the message's size */
                 const uint8_t *msg = block + rd64(block + field_at("SignedBeaconBlock", 0));
                 if (rd64(msg + field_at("BeaconBlock", 0)) == rd64(state + 48)) {
-                    block_on_fork_slot(&state, &size, block, &why);
+                    const char *bad = block_on_fork_slot(&state, &size, block, &why);
+                    if (bad && post) why = bad;
+                    else if (bad) invalid = 1;
                     free(block);
                     continue;
                 }
@@ -1819,7 +1834,8 @@ static void run_transition(const char *file, const char *dir, case_file *f) {
                 if (st != 1 || growth > 1024) break;
                 state = upgraded ? regrow(state, &size, growth, &why) : regrow_prev(state, &size, growth, &why);
             }
-            if (st != 0 || result != 0) {
+            if (st == 0 && result != 0 && !post) invalid = 1;
+            else if (st != 0 || result != 0) {
                 static char msg[80];
                 snprintf(msg, sizeof msg, "block %llu: status %llu, result %llu", (unsigned long long)b,
                          (unsigned long long)st, (unsigned long long)result);
@@ -1827,17 +1843,21 @@ static void run_transition(const char *file, const char *dir, case_file *f) {
             }
             free(block);
         }
-        if (state && !why && !upgraded) state = fork_over(state, &size, fork_epoch, &why);
+        if (state && !why && !invalid && !upgraded) state = fork_over(state, &size, fork_epoch, &why);
         if (state && !why) {
-            uint64_t qlen;
-            const uint8_t *want = tv_bytes(tv_get(parts, "post"), &qlen);
-            state_equals(state, want, qlen, &why);
+            if (post) {
+                uint64_t qlen;
+                const uint8_t *want = tv_bytes(post, &qlen);
+                state_equals(state, want, qlen, &why);
+            } else if (!invalid) why = "expected an invalid block";
         }
         free(state);
         report(file, name, len, why == NULL, why);
         int ran = 0;
         const char *nwhy = NULL;
-        transition_node_case(parts, fork_epoch, &ran, &nwhy);
+#if GLOAS_STEP(8)
+        if (post) transition_node_case(parts, fork_epoch, &ran, &nwhy);
+#endif
         case_reads = NULL;
         if (ran) {
             char nname[256];
@@ -1845,6 +1865,7 @@ static void run_transition(const char *file, const char *dir, case_file *f) {
             report(file, nname, (uint64_t)nlen, nwhy == NULL, nwhy);
         }
     }
+    memcpy(config, base_config, CONFIG_SIZE);
     free(reads.data);
 }
 #endif
@@ -13397,7 +13418,7 @@ int main(int argc, char **argv) {
             run_blocks(file, &f);
         else if (!bls_off && !strncmp(kind, "rewards-", 8)) run_rewards(file, &f);
 #endif
-#if GLOAS_STEP(9)
+#if GLOAS_STEP(4)
 #if FORK > FORK_PHASE0
         else if (!bls_off && !strcmp(kind, "fork-fork")) run_fork(file, &f);
         else if (!strcmp(kind, "transition-core")) run_transition(file, argv[1], &f);
@@ -13405,6 +13426,8 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "genesis-initialization")) run_genesis_init(file, &f);
         else if (!bls_off && !strcmp(kind, "genesis-validity")) run_genesis_validity(file, &f);
 #endif
+#endif
+#if GLOAS_STEP(9)
         else if (!strncmp(kind, "fork_choice-", 12)) run_fork_choice(file, argv[1], &f, 0);
         else if (!strncmp(kind, "fork_choice_compliance-", 23)) run_fork_choice(file, argv[1], &f, 1);
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);

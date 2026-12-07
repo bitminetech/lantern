@@ -67,6 +67,7 @@ Every block step, for every fork.
 - [`lantern_queue_excess_active_balance`](#function-lantern_queue_excess_active_balance): moves the balance above MIN_ACTIVATION_BALANCE to a pending deposit.
 - [`lantern_compute_consolidation_epoch_and_update_churn`](#function-lantern_compute_consolidation_epoch_and_update_churn): the consolidation epoch, and the churn update.
 - [`lantern_is_valid_builder_deposit_signature`](#function-lantern_is_valid_builder_deposit_signature): bls.Verify(pubkey, signing root of the DepositMessage in the builder deposit domain, signature).
+- [`lantern_is_pending_validator`](#function-lantern_is_pending_validator): whether a pending deposit for a pubkey has a valid signature.
 - [`lantern_get_index_for_new_builder`](#function-lantern_get_index_for_new_builder): the first builder that has exited and has a balance of 0, else the builder count.
 - [`lantern_add_builder_to_registry`](#function-lantern_add_builder_to_registry): sets or appends a new Builder at lantern_get_index_for_new_builder.
 - [`lantern_process_builder_deposit_request`](#function-lantern_process_builder_deposit_request): adds a builder for a new key with a valid signature, or credits a known builder.
@@ -3003,6 +3004,57 @@ lantern_is_valid_builder_deposit_signature(request, config, scratch, out) -> sta
 - Symbol: `lantern_<fork>_is_valid_builder_deposit_signature` in the object of gloas, with `_` before it on macOS; `lantern_is_valid_builder_deposit_signature` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `request`, `config`, `scratch`, `out`.
+
+## Function `lantern_is_pending_validator`
+
+Whether a pending deposit for a pubkey has a valid signature.
+
+### Signature
+
+```
+lantern_is_pending_validator(pending_deposits, count, pubkey, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `pending_deposits` | input | `PendingDeposit` entries |
+| `count` | input | u64: the entries |
+| `pubkey` | input | BLSPubkey |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 when some entry with `pubkey` has a valid signature, else 0.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+
+### Caller must
+
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- For each entry in order whose pubkey is `pubkey`: lantern_is_valid_deposit_signature; the first valid one gives 1.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: S(0).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_is_pending_validator` in the object of gloas, with `_` before it on macOS; `lantern_is_pending_validator` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `pending_deposits`, `count`, `pubkey`, `config`, `scratch`, `out`.
 
 ## Function `lantern_get_index_for_new_builder`
 
