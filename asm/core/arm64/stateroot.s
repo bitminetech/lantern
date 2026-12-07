@@ -995,35 +995,20 @@ LOCAL_FUNCTION lantern_sr_spine
 END_FUNCTION lantern_sr_spine
 
 /*
- * The root of the BeaconState, a progressive container whose SR_COUNT fields are all active, from
- * the roots of its fields in the leaves of the area x23, to x0. From the last level of the spine
- * that holds fields down to level 0, the level's 4^k leaves from leaf (4^k - 1) / 3 are hashed in
- * place up to depth 2k, a node past the fields being the zero hash of its level, and the level's
- * root is hashed on the left of the spine after it, which starts as 32 zero bytes; then the active
- * fields word, bit i of field i, is mixed in. x19 out, x20 the level k, x21 its first leaf's
- * address, x22 its nodes, x24 a pair, x25 the depth of its nodes, x26 the nodes of the level after.
+ * Level x0 (k) of the state's spine: its 4^k leaves from leaf (4^k - 1) / 3 of the area x23, a
+ * leaf past the fields the zero hash, hashed in place up to depth 2k, so its root is at its first
+ * leaf; with x1 the index in the level of one of its leaves (else all ones), the sibling of each
+ * node on that leaf's path, from the leaf up, to x2 on. x0 = x2 after them, x1 = the level's root.
+ * x19 the leaf, x20 the cursor, x21 the first leaf's address, x22 the level's nodes, x24 a pair,
+ * x25 the depth of its nodes, x26 the nodes of the depth above, x27 2k.
  */
-LOCAL_FUNCTION lantern_sr_top
+LOCAL_FUNCTION lantern_sr_level
     ENTER 0
-    mov     x19, x0
-    stp     xzr, xzr, [x19]
-    stp     xzr, xzr, [x19, #16]
-    mov     x20, #0                         /* the levels that hold fields */
-1:  lsl     x10, x20, #1
+    mov     x19, x1
+    mov     x20, x2
+    lsl     x27, x0, #1
     mov     x11, #1
-    lsl     x11, x11, x10
-    sub     x11, x11, #1
-    mov     x12, #3
-    udiv    x11, x11, x12
-    cmp     x11, #SR_COUNT
-    b.hs    2f
-    add     x20, x20, #1
-    b       1b
-2:  cbz     x20, 8f                         /* each level, the last first */
-    sub     x20, x20, #1
-    lsl     x10, x20, #1
-    mov     x11, #1
-    lsl     x11, x11, x10
+    lsl     x11, x11, x27                   /* 4^k */
     sub     x12, x11, #1
     mov     x13, #3
     udiv    x12, x12, x13
@@ -1034,9 +1019,19 @@ LOCAL_FUNCTION lantern_sr_top
     cmp     x22, x11
     csel    x22, x22, x11, lo
     mov     x25, #0
-3:  cmp     x25, x20, lsl #1                /* up to depth 2k */
+1:  cmp     x25, x27                        /* up to depth 2k */
     b.hs    7f
-    add     x26, x22, #1
+    cmn     x19, #1                         /* the sibling on the path: a node, or the zero hash of the depth */
+    b.eq    3f
+    eor     x9, x19, #1
+    add     x10, x21, x9, lsl #5
+    cmp     x9, x22
+    b.lo    2f
+    add     x10, x23, x25, lsl #5
+2:  COPY32  x20, x10
+    add     x20, x20, #32
+    lsr     x19, x19, #1
+3:  add     x26, x22, #1
     lsr     x26, x26, #1
     mov     x24, #0
 4:  cmp     x24, x26
@@ -1054,12 +1049,54 @@ LOCAL_FUNCTION lantern_sr_top
     b       4b
 6:  mov     x22, x26
     add     x25, x25, #1
-    b       3b
-7:  mov     x0, x21
+    b       1b
+7:  mov     x0, x20
+    mov     x1, x21
+    LEAVE 0
+END_FUNCTION lantern_sr_level
+
+/* x0 = the levels of the state's spine that hold fields. Uses x9-x12. */
+LOCAL_FUNCTION lantern_sr_levels_used
+    UNWIND_END_PROLOGUE
+    mov     x0, #0
+1:  lsl     x10, x0, #1
+    mov     x11, #1
+    lsl     x11, x11, x10
+    sub     x11, x11, #1
+    mov     x12, #3
+    udiv    x11, x11, x12
+    cmp     x11, #SR_COUNT
+    b.hs    2f
+    add     x0, x0, #1
+    b       1b
+2:  ret
+END_FUNCTION lantern_sr_levels_used
+
+/*
+ * The root of the BeaconState, a progressive container whose SR_COUNT fields are all active, from
+ * the roots of its fields in the leaves of the area x23, to x0. From the last level of the spine
+ * that holds fields down to level 0, the level is hashed in place (lantern_sr_level) and its root
+ * hashed on the left of the spine after it, which starts as 32 zero bytes; then the active fields
+ * word, bit i of field i, is mixed in. x19 out, x20 the level k.
+ */
+LOCAL_FUNCTION lantern_sr_top
+    ENTER 0
+    mov     x19, x0
+    stp     xzr, xzr, [x19]
+    stp     xzr, xzr, [x19, #16]
+    bl      lantern_sr_levels_used
+    mov     x20, x0
+1:  cbz     x20, 8f                         /* each level, the last first */
+    sub     x20, x20, #1
+    mov     x0, x20
+    mov     x1, #-1
+    mov     x2, #0
+    bl      lantern_sr_level
+    mov     x0, x1
     mov     x1, x19
     mov     x2, x19
     bl      lantern_sr_hash
-    b       2b
+    b       1b
 8:  add     x1, x23, #STATE_ROOT_CHUNK      /* mix in the active fields word */
     MOVQ    x9, (1 << SR_COUNT) - 1
     stp     x9, xzr, [x1]
@@ -1286,15 +1323,32 @@ LOCAL_FUNCTION lantern_sr_root
     LEAVE 16
 END_FUNCTION lantern_sr_root
 
+/* A Branch for lantern_state_branch: the most roots of a field's, from gloas 11. */
+.if FORK >= FORK_GLOAS
+.set SR_BRANCH_ROOM, 24 + 11 * 32
+.else
+.set SR_BRANCH_ROOM, 24 + 8 * 32
+.endif
+
+/* \dst = (4^\k - 1) / 3, the index of the first leaf of level \k of the state's spine. Uses x9-x11. */
+.macro SR_LEVEL_FIRST dst, k
+    lsl     x9, \k, #1
+    mov     x10, #1
+    lsl     x10, x10, x9
+    sub     x10, x10, #1
+    mov     x11, #3
+    udiv    \dst, x10, x11
+.endm
+
 /*
- * x19 state, x20 cache, then a node, x21 scratch, x22 out, x23 the area at the end of scratch,
- * x24 the leaf's index, x25 the nodes of a level, x26 the next root of out, x27 the scratch size
- * on entry, x28 the size of the front, which callees get. Locals: L the field, L+8 the generalized
- * index.
+ * x19 state, x20 cache, then a node or a level, x21 scratch, x22 out, x23 the area at the end of
+ * scratch, x24 the leaf's index, x25 the nodes of a level, from gloas the field's level k, x26 the
+ * next root of out, x27 the scratch size on entry, x28 the size of the front, which callees get.
+ * Locals: L the field, L+8 the generalized index.
  */
 SPEC_FUNCTION state_branch
     ENTER 16
-.if FORK == FORK_PHASE0 || FORK >= FORK_GLOAS
+.if FORK == FORK_PHASE0
     mov     x0, #LANTERN_NO_STATE_ANSWER
     LEAVE 16
 .else
@@ -1306,11 +1360,19 @@ SPEC_FUNCTION state_branch
     mov     x21, x3
     mov     x22, x4
     ldr     x27, [x21]
+.if FORK >= FORK_GLOAS
+    MOVQ    x9, CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS   /* the generalized index: next_sync_committee's the one after */
+    add     x9, x9, x1
+    cmp     x1, #LC_BRANCH_FINALIZED_ROOT
+    b.ne    1f
+    MOVQ    x9, FINALIZED_ROOT_GINDEX_GLOAS
+.else
     mov     x9, #(STATE_ROOT_WIDTH + 22)    /* the generalized index: current_sync_committee is field 22, next 23 */
     add     x9, x9, x1
     cmp     x1, #LC_BRANCH_FINALIZED_ROOT
     b.ne    1f
     mov     x9, #((STATE_ROOT_WIDTH + 20) * 2 + 1)  /* finalized_checkpoint (field 20), then its root */
+.endif
 1:  str     x9, [sp, #(L + 8)]
     cbz     x20, 90f
     MOVQ    x9, LANTERN_SCRATCH_FIXED
@@ -1326,6 +1388,66 @@ SPEC_FUNCTION state_branch
     str     x11, [x12, #16]
     bl      lantern_sr_zeros
     SR_FIELD_ROOTS none
+.if FORK >= FORK_GLOAS
+    mov     x26, x22                        /* the branch; for the finalized root, the epoch's leaf first */
+    ldr     x9, [sp, #L]
+    add     x24, x9, #22                    /* the field: current_sync_committee 22, next 23, finalized_checkpoint 20 */
+    cmp     x9, #LC_BRANCH_FINALIZED_ROOT
+    b.ne    2f
+    mov     x24, #20
+    LDQ     x10, x19, BeaconState_finalized_checkpoint + Checkpoint_epoch
+    stp     x10, xzr, [x26]
+    stp     xzr, xzr, [x26, #16]
+    add     x26, x26, #32
+2:  mov     x25, #0                         /* its level k: the last whose first leaf is at most the field */
+3:  add     x12, x25, #1
+    SR_LEVEL_FIRST x13, x12
+    cmp     x24, x13
+    b.lo    4f
+    add     x25, x25, #1
+    b       3b
+4:  bl      lantern_sr_levels_used          /* each level hashed to its root, level k with the siblings on the field's path */
+    mov     x20, x0
+5:  cbz     x20, 6f
+    sub     x20, x20, #1
+    mov     x1, #-1
+    cmp     x20, x25
+    b.ne    51f
+    SR_LEVEL_FIRST x13, x25
+    sub     x1, x24, x13
+51: mov     x0, x20
+    mov     x2, x26
+    bl      lantern_sr_level
+    mov     x26, x0
+    b       5b
+6:  stp     xzr, xzr, [x26]                 /* the rest of the spine after level k, from the last level down */
+    stp     xzr, xzr, [x26, #16]
+    bl      lantern_sr_levels_used
+    mov     x20, x0
+61: sub     x20, x20, #1
+    cmp     x20, x25
+    b.ls    62f
+    SR_LEVEL_FIRST x13, x20
+    add     x0, x23, #STATE_ROOT_LEAVES
+    add     x0, x0, x13, lsl #5
+    mov     x1, x26
+    mov     x2, x26
+    bl      lantern_sr_hash
+    b       61b
+62: add     x26, x26, #32
+    mov     x20, x25                        /* the roots of the levels before k, from level k - 1 down */
+63: cbz     x20, 64f
+    sub     x20, x20, #1
+    SR_LEVEL_FIRST x13, x20
+    add     x10, x23, #STATE_ROOT_LEAVES
+    add     x10, x10, x13, lsl #5
+    COPY32  x26, x10
+    add     x26, x26, #32
+    b       63b
+64: MOVQ    x9, (1 << SR_COUNT) - 1         /* the active fields word */
+    stp     x9, xzr, [x26]
+    stp     xzr, xzr, [x26, #16]
+.else
     mov     x25, #SR_COUNT                  /* zeros to the width */
 2:  cmp     x25, #STATE_ROOT_WIDTH
     b.hs    3f
@@ -1365,6 +1487,7 @@ SPEC_FUNCTION state_branch
     b.lo    6b
     lsr     x24, x24, #1
     b       5b
+.endif
 7:  str     x27, [x21]
     mov     x0, #LANTERN_OK
     LEAVE 16
@@ -1375,11 +1498,11 @@ SPEC_FUNCTION state_branch
 97: mov     x0, #LANTERN_INVALID_EVENT
     LEAVE 16
 90: str     x27, [x21]                      /* ssz_build_proof of the state, into a Branch at the end of scratch */
-    subs    x28, x27, #(24 + 8 * 32)
+    subs    x28, x27, #SR_BRANCH_ROOM
     b.lo    99b
     str     x28, [x21]
     add     x26, x21, x28
-    mov     x9, #(24 + 8 * 32)
+    mov     x9, #SR_BRANCH_ROOM
     mov     x10, #24
     stp     x9, x10, [x26]
     str     xzr, [x26, #16]

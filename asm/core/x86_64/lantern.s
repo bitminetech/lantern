@@ -46,9 +46,7 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 .include "helpers.s"
 .include "state.s"
 .include "stateroot.s"
-.if FORK <= FORK_FULU                       /* gloas: each module joins at its step of the Glamsterdam work */
 .include "lightclient.s"
-.endif
 .include "shuffle.s"
 .include "deposits.s"
 .if FORK >= FORK_ALTAIR
@@ -79,7 +77,7 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 .include "upgrade.s"
 .endif
 .include "forkchoice.s"
-.if FORK <= FORK_FULU
+.if FORK <= FORK_FULU                       /* gloas: each module joins at its step of the Glamsterdam work */
 .include "nodehooks.s"
 .endif
 .include "seen_find.s"

@@ -1089,30 +1089,20 @@ LOCAL_FUNCTION lantern_sr_spine
 END_FUNCTION lantern_sr_spine
 
 /*
- * The root of the BeaconState, a progressive container whose SR_COUNT fields are all active, from
- * the roots of its fields in the leaves of the area r14, to rdi. From the last level of the spine
- * that holds fields down to level 0, the level's 4^k leaves from leaf (4^k - 1) / 3 are hashed in
- * place up to depth 2k, a node past the fields being the zero hash of its level, and the level's
- * root is hashed on the left of the spine after it, which starts as 32 zero bytes; then the active
- * fields word, bit i of field i, is mixed in. rbx out, rbp the level k, r12 its first leaf's
- * address, r13 its nodes, r15 a pair, S7 the depth of its nodes, S8 the nodes of the level after.
+ * Level rdi (k) of the state's spine: its 4^k leaves from leaf (4^k - 1) / 3 of the area r14, a
+ * leaf past the fields the zero hash, hashed in place up to depth 2k, so its root is at its first
+ * leaf; with rsi the index in the level of one of its leaves (else all ones), the sibling of each
+ * node on that leaf's path, from the leaf up, to rdx on. rax = rdx after them, rdx = the level's
+ * root. rbx the leaf, rbp the cursor, r12 the first leaf's address, r13 the level's nodes, r15 a
+ * pair, S7 the depth of its nodes, S8 the nodes of the depth above, S9 2k.
  */
-LOCAL_FUNCTION lantern_sr_top
+LOCAL_FUNCTION lantern_sr_level
     ENTER 0
-    mov     %rdi, %rbx
-    pxor    %xmm0, %xmm0
-    movdqu  %xmm0, (%rbx)
-    movdqu  %xmm0, 16(%rbx)
-    xor     %ebp, %ebp                      # the levels that hold fields
-1:  SPINE_LEVEL %rbp
-    cmp     $SR_COUNT, %rdx
-    jae     2f
-    inc     %rbp
-    jmp     1b
-2:  test    %rbp, %rbp                      # each level, the last first
-    jz      8f
-    dec     %rbp
-    SPINE_LEVEL %rbp                        # rax its 4^k leaves, rdx its first
+    mov     %rsi, %rbx
+    mov     %rdx, %rbp
+    lea     (%rdi,%rdi), %rax
+    mov     %rax, S9(%rsp)
+    SPINE_LEVEL %rdi                        # rax its 4^k leaves, rdx its first
     mov     %rdx, %rcx
     shl     $5, %rcx
     lea     STATE_ROOT_LEAVES(%r14,%rcx), %r12
@@ -1121,10 +1111,25 @@ LOCAL_FUNCTION lantern_sr_top
     cmp     %rax, %r13
     cmova   %rax, %r13
     movq    $0, S7(%rsp)
-3:  lea     (%rbp,%rbp), %rax               # up to depth 2k
-    cmp     %rax, S7(%rsp)
+1:  mov     S7(%rsp), %rax                  # up to depth 2k
+    cmp     S9(%rsp), %rax
     jae     7f
-    lea     1(%r13), %rax
+    cmp     $-1, %rbx                       # the sibling on the path: a node, or the zero hash of the depth
+    je      3f
+    mov     %rbx, %rax
+    xor     $1, %rax
+    mov     %rax, %rsi
+    shl     $5, %rsi
+    add     %r12, %rsi
+    cmp     %r13, %rax
+    jb      2f
+    mov     S7(%rsp), %rsi
+    shl     $5, %rsi
+    add     %r14, %rsi
+2:  COPY32  %rbp, %rsi
+    add     $32, %rbp
+    shr     $1, %rbx
+3:  lea     1(%r13), %rax
     shr     $1, %rax
     mov     %rax, S8(%rsp)
     xor     %r15d, %r15d
@@ -1148,12 +1153,52 @@ LOCAL_FUNCTION lantern_sr_top
     jmp     4b
 6:  mov     S8(%rsp), %r13
     incq    S7(%rsp)
-    jmp     3b
-7:  mov     %r12, %rdi
+    jmp     1b
+7:  mov     %rbp, %rax
+    mov     %r12, %rdx
+    LEAVE 0
+END_FUNCTION lantern_sr_level
+
+/* rax = the levels of the state's spine that hold fields. Uses rcx, rdx, rdi. */
+LOCAL_FUNCTION lantern_sr_levels_used
+    UNWIND_END_PROLOGUE
+    xor     %edi, %edi
+1:  SPINE_LEVEL %rdi
+    cmp     $SR_COUNT, %rdx
+    jae     2f
+    inc     %rdi
+    jmp     1b
+2:  mov     %rdi, %rax
+    ret
+END_FUNCTION lantern_sr_levels_used
+
+/*
+ * The root of the BeaconState, a progressive container whose SR_COUNT fields are all active, from
+ * the roots of its fields in the leaves of the area r14, to rdi. From the last level of the spine
+ * that holds fields down to level 0, the level is hashed in place (lantern_sr_level) and its root
+ * hashed on the left of the spine after it, which starts as 32 zero bytes; then the active fields
+ * word, bit i of field i, is mixed in. rbx out, rbp the level k.
+ */
+LOCAL_FUNCTION lantern_sr_top
+    ENTER 0
+    mov     %rdi, %rbx
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, (%rbx)
+    movdqu  %xmm0, 16(%rbx)
+    call    lantern_sr_levels_used
+    mov     %rax, %rbp
+1:  test    %rbp, %rbp                      # each level, the last first
+    jz      8f
+    dec     %rbp
+    mov     %rbp, %rdi
+    mov     $-1, %rsi
+    xor     %edx, %edx
+    call    lantern_sr_level
+    mov     %rdx, %rdi
     mov     %rbx, %rsi
     mov     %rbx, %rdx
     call    lantern_sr_hash
-    jmp     2b
+    jmp     1b
 8:  lea     STATE_ROOT_CHUNK(%r14), %rsi    # mix in the active fields word
     MOVQ    %rax, (1 << SR_COUNT) - 1
     mov     %rax, (%rsi)
@@ -1376,14 +1421,22 @@ LOCAL_FUNCTION lantern_sr_root
     LEAVE 16
 END_FUNCTION lantern_sr_root
 
+/* A Branch for lantern_state_branch: the most roots of a field's, from gloas 11. */
+.if FORK >= FORK_GLOAS
+.set SR_BRANCH_ROOM, 24 + 11 * 32
+.else
+.set SR_BRANCH_ROOM, 24 + 8 * 32
+.endif
+
 /*
- * rbx state, rbp cache, then the nodes of a level, r12 scratch, r13 out, r14 the area at the end of
- * scratch, r15 the leaf's index, S7 a node, S8 the next root of out, S9 the scratch size on entry,
- * S10 the size of the front, which callees get. Locals: L the field, L+8 the generalized index.
+ * rbx state, rbp cache, then the nodes of a level or a level, r12 scratch, r13 out, r14 the area at
+ * the end of scratch, r15 the leaf's index, S7 a node, from gloas the field's level k, S8 the next
+ * root of out, S9 the scratch size on entry, S10 the size of the front, which callees get. Locals:
+ * L the field, L+8 the generalized index.
  */
 SPEC_FUNCTION state_branch
     ENTER 16
-.if FORK == FORK_PHASE0 || FORK >= FORK_GLOAS
+.if FORK == FORK_PHASE0
     mov     $LANTERN_NO_STATE_ANSWER, %eax
     LEAVE 16
 .else
@@ -1396,10 +1449,17 @@ SPEC_FUNCTION state_branch
     mov     %r8, %r13
     mov     (%r12), %rax
     mov     %rax, S9(%rsp)
+.if FORK >= FORK_GLOAS
+    lea     CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS(%rsi), %rcx   # the generalized index: next_sync_committee's the one after
+    cmp     $LC_BRANCH_FINALIZED_ROOT, %rsi
+    jne     1f
+    mov     $FINALIZED_ROOT_GINDEX_GLOAS, %ecx
+.else
     lea     (STATE_ROOT_WIDTH + 22)(%rsi), %rcx # the generalized index: current_sync_committee is field 22, next 23
     cmp     $LC_BRANCH_FINALIZED_ROOT, %rsi
     jne     1f
     mov     $((STATE_ROOT_WIDTH + 20) * 2 + 1), %ecx    # finalized_checkpoint (field 20), then its root
+.endif
 1:  mov     %rcx, (L + 8)(%rsp)
     test    %rbp, %rbp
     jz      90f
@@ -1413,6 +1473,78 @@ SPEC_FUNCTION state_branch
     movq    $64, (STATE_ROOT_HASH + 16)(%r14)
     call    lantern_sr_zeros
     SR_FIELD_ROOTS none
+.if FORK >= FORK_GLOAS
+    mov     %r13, S8(%rsp)                  # the branch; for the finalized root, the epoch's leaf first
+    mov     L(%rsp), %rax
+    lea     22(%rax), %r15                  # the field: current_sync_committee 22, next 23, finalized_checkpoint 20
+    cmp     $LC_BRANCH_FINALIZED_ROOT, %rax
+    jne     2f
+    mov     $20, %r15d
+    mov     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rax
+    mov     %rax, (%r13)
+    movq    $0, 8(%r13)
+    movq    $0, 16(%r13)
+    movq    $0, 24(%r13)
+    addq    $32, S8(%rsp)
+2:  xor     %ebp, %ebp                      # its level k (S7): the last whose first leaf is at most the field
+3:  lea     1(%rbp), %rdi
+    SPINE_LEVEL %rdi
+    cmp     %rdx, %r15
+    jb      4f
+    inc     %rbp
+    jmp     3b
+4:  mov     %rbp, S7(%rsp)
+    call    lantern_sr_levels_used          # each level hashed to its root, level k with the siblings on the field's path
+    mov     %rax, %rbp
+5:  test    %rbp, %rbp
+    jz      6f
+    dec     %rbp
+    mov     $-1, %rsi
+    cmp     S7(%rsp), %rbp
+    jne     51f
+    SPINE_LEVEL %rbp
+    mov     %r15, %rsi
+    sub     %rdx, %rsi
+51: mov     %rbp, %rdi
+    mov     S8(%rsp), %rdx
+    call    lantern_sr_level
+    mov     %rax, S8(%rsp)
+    jmp     5b
+6:  mov     S8(%rsp), %rdi                  # the rest of the spine after level k, from the last level down
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, (%rdi)
+    movdqu  %xmm0, 16(%rdi)
+    call    lantern_sr_levels_used
+    mov     %rax, %rbp
+61: dec     %rbp
+    cmp     S7(%rsp), %rbp
+    jbe     62f
+    SPINE_LEVEL %rbp
+    shl     $5, %rdx
+    lea     STATE_ROOT_LEAVES(%r14,%rdx), %rdi
+    mov     S8(%rsp), %rsi
+    mov     %rsi, %rdx
+    call    lantern_sr_hash
+    jmp     61b
+62: addq    $32, S8(%rsp)
+    mov     S7(%rsp), %rbp                  # the roots of the levels before k, from level k - 1 down
+63: test    %rbp, %rbp
+    jz      64f
+    dec     %rbp
+    SPINE_LEVEL %rbp
+    shl     $5, %rdx
+    lea     STATE_ROOT_LEAVES(%r14,%rdx), %rsi
+    mov     S8(%rsp), %rdi
+    COPY32  %rdi, %rsi
+    addq    $32, S8(%rsp)
+    jmp     63b
+64: mov     S8(%rsp), %rdi                  # the active fields word
+    MOVQ    %rax, (1 << SR_COUNT) - 1
+    mov     %rax, (%rdi)
+    movq    $0, 8(%rdi)
+    movq    $0, 16(%rdi)
+    movq    $0, 24(%rdi)
+.else
     lea     STATE_ROOT_LEAVES(%r14), %rdi   # zeros to the width
     pxor    %xmm0, %xmm0
     mov     $SR_COUNT, %ecx
@@ -1462,6 +1594,7 @@ SPEC_FUNCTION state_branch
     jb      6b
     shr     $1, %r15
     jmp     5b
+.endif
 7:  mov     S9(%rsp), %rax
     mov     %rax, (%r12)
     xor     %eax, %eax
@@ -1475,11 +1608,11 @@ SPEC_FUNCTION state_branch
     LEAVE 16
 90: mov     S9(%rsp), %rax                  # ssz_build_proof of the state, into a Branch at the end of scratch
     mov     %rax, (%r12)
-    sub     $(24 + 8 * 32), %rax
+    sub     $SR_BRANCH_ROOM, %rax
     jb      99b
     mov     %rax, (%r12)
     lea     (%r12,%rax), %r15
-    movq    $(24 + 8 * 32), (%r15)
+    movq    $SR_BRANCH_ROOM, (%r15)
     movq    $24, 8(%r15)
     movq    $0, 16(%r15)
     ADDRESS %rdi, lantern_type_BeaconState

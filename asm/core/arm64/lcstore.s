@@ -468,13 +468,16 @@ END_FUNCTION lantern_lc_beacon_root
 
 /*
  * x0 = a new LcHeader of the fork x1 in the store x0 (reserved before), the empty header of the
- * fork: lantern_upgrade_lc_header of 112 zero bytes from altair. x19 the store, x20 the fork, x21
- * the reference. Locals: L the ByteList of the zero bytes.
+ * fork: lantern_upgrade_lc_header of 112 zero bytes from altair with the config x2 and the scratch
+ * x3. x19 the store, x20 the fork, x21 the reference, x22 config, x23 scratch. Locals: L the
+ * ByteList of the zero bytes.
  */
 LOCAL_FUNCTION lantern_lc_empty_header
     ENTER 144
     mov     x19, x0
     mov     x20, x1
+    mov     x22, x2
+    mov     x23, x3
     add     x0, sp, #L
     mov     x1, #144
     bl      lantern_zero
@@ -494,9 +497,11 @@ LOCAL_FUNCTION lantern_lc_empty_header
     str     x20, [x0, #LcHeader_fork]
     MOVQ    x9, 24 + LC_HEADER_ROOM
     str     x9, [x0, #LcHeader_header]
-    add     x2, x0, #LcHeader_header
+    add     x4, x0, #LcHeader_header
     add     x0, sp, #L
     mov     x1, #FORK_ALTAIR
+    mov     x2, x22
+    mov     x3, x23
     mov     x15, x20
     FORK_CALL upgrade_lc_header
     mov     x0, x21
@@ -506,17 +511,20 @@ END_FUNCTION lantern_lc_empty_header
 /*
  * x0 = a new LcUpdate (reserved before, with one LcHeader) in the store x0: the update of entry
  * x1 (light-client.md, The update of an entry) with the signature slot x2, the sync aggregate at
- * x3 and the LcCommittee x4 (0: a finality update). x19 the store, x20 the entry's reference, x21
- * the signature slot, x22 the aggregate, x23 the committee, x24 the entry, x25 the update's
- * reference, x26 the update, x27 its fork, x28 a finalized entry or header.
+ * x3 and the LcCommittee x4 (0: a finality update); the config x5 and the scratch x6 (at least
+ * LC_UPGRADE_SCRATCH bytes) for lantern_upgrade_lc_header. x19 the store, x20 the entry's
+ * reference, x21 the signature slot, x22 the aggregate, x23 the committee, x24 the entry, x25 the
+ * update's reference, x26 the update, x27 its fork, x28 a finalized entry or header. Locals: L
+ * config, L + 8 scratch.
  */
 LOCAL_FUNCTION lantern_lc_make_update
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
     mov     x22, x3
     mov     x23, x4
+    stp     x5, x6, [sp, #L]
     mov     x1, #LC_PART_BLOCKS
     mov     x2, x20
     bl      lantern_lc_ref
@@ -585,9 +593,10 @@ LOCAL_FUNCTION lantern_lc_make_update
     str     x27, [x0, #LcHeader_fork]
     MOVQ    x9, 24 + LC_HEADER_ROOM
     str     x9, [x0, #LcHeader_header]
-    add     x2, x0, #LcHeader_header
+    add     x4, x0, #LcHeader_header
     add     x0, x28, #LcHeader_header
     ldr     x1, [x28, #LcHeader_fork]
+    ldp     x2, x3, [sp, #L]
     mov     x15, x27
     FORK_CALL upgrade_lc_header
 3:  add     x0, x26, #LcUpdate_finality_branch
@@ -605,10 +614,11 @@ LOCAL_FUNCTION lantern_lc_make_update
     bl      lantern_zero
 6:  mov     x0, x19
     mov     x1, x27
+    ldp     x2, x3, [sp, #L]
     bl      lantern_lc_empty_header
     str     x0, [x26, #LcUpdate_finalized_header]
 7:  mov     x0, x25
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_lc_make_update
 
 /*
@@ -651,15 +661,16 @@ END_FUNCTION lantern_lc_make_update
 /*
  * x0 = 1 when lantern_is_better_update of the LcUpdate x1's fork gives 1 for it and the LcUpdate
  * x2 upgraded to that fork, in the store x0 with the scratch x3 (LC_COMPARE_SCRATCH bytes, checked
- * before); else 0. x19 the store, x20 the new update, x21 the old, x22 the scratch's buffers, x23
- * the new update's fork, x24 the fork of the update in the parts, x25 an update, x26 the parts.
- * Locals: L the parts, L + 72 the answer.
+ * before) and the config x4; else 0. x19 the store, x20 the new update, x21 the old, x22 the
+ * scratch's buffers, x23 the new update's fork, x24 the fork of the update in the parts, x25 an
+ * update, x26 the parts. Locals: L the parts, L + 72 the answer, L + 80 config.
  */
 LOCAL_FUNCTION lantern_lc_better
-    ENTER 80
+    ENTER 96
     mov     x19, x0
     mov     x21, x2
     add     x22, x3, #8
+    str     x4, [sp, #(L + 80)]
     add     x26, sp, #L
     mov     x2, x1
     mov     x1, #LC_PART_UPDATES
@@ -692,22 +703,32 @@ LOCAL_FUNCTION lantern_lc_better
     cmp     x24, x23
     b.eq    1f
     MOVQ    x9, 2 * (24 + LC_UPDATE_ROOM)   /* the headers' buffers, after the two updates' */
-    add     x2, x22, x9
+    add     x4, x22, x9
     mov     x10, #(24 + LC_HEADER_ROOM)
-    str     x10, [x2]
+    str     x10, [x4]
     ldr     x0, [x26, #LcParts_header]
-    str     x2, [x26, #LcParts_header]
+    str     x4, [x26, #LcParts_header]
     mov     x1, x24
+    ldr     x2, [sp, #(L + 80)]
+    MOVQ    x9, 2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM)   /* the upgrade's scratch, after them */
+    add     x3, x22, x9
+    MOVQ    x10, LC_UPGRADE_SCRATCH
+    str     x10, [x3]
     mov     x15, x23
     FORK_CALL upgrade_lc_header
     cbnz    x0, 9f
     MOVQ    x9, 2 * (24 + LC_UPDATE_ROOM) + 24 + LC_HEADER_ROOM
-    add     x2, x22, x9
+    add     x4, x22, x9
     mov     x10, #(24 + LC_HEADER_ROOM)
-    str     x10, [x2]
+    str     x10, [x4]
     ldr     x0, [x26, #LcParts_finalized_header]
-    str     x2, [x26, #LcParts_finalized_header]
+    str     x4, [x26, #LcParts_finalized_header]
     mov     x1, x24
+    ldr     x2, [sp, #(L + 80)]
+    MOVQ    x9, 2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM)
+    add     x3, x22, x9
+    MOVQ    x10, LC_UPGRADE_SCRATCH
+    str     x10, [x3]
     mov     x15, x23
     FORK_CALL upgrade_lc_header
     cbnz    x0, 9f
@@ -733,9 +754,9 @@ LOCAL_FUNCTION lantern_lc_better
     FORK_CALL is_better_update
     cbnz    x0, 9f
     ldr     x0, [sp, #(L + 72)]
-    LEAVE 80
+    LEAVE 96
 9:  mov     x0, #0
-    LEAVE 80
+    LEAVE 96
 END_FUNCTION lantern_lc_better
 
 
@@ -945,6 +966,8 @@ LOCAL_FUNCTION lantern_lc_add_block
     ldr     x2, [sp, #(L + 8)]
     add     x3, x25, #LcBlock_sync_aggregate
     ldr     x4, [x25, #LcBlock_next_sync_committee]
+    mov     x5, x20
+    mov     x6, x24
     bl      lantern_lc_make_update
     str     x0, [sp, #(L + 64)]
     ldr     x2, [x25, #LcBlock_best]
@@ -952,6 +975,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     x1, x0
     mov     x0, x19
     mov     x3, x24
+    mov     x4, x20
     bl      lantern_lc_better
     cbz     x0, 50f
 40: ldr     x9, [sp, #(L + 64)]
@@ -1383,6 +1407,9 @@ FUNCTION lantern_lc_on_head
     ldr     x9, [x19, #LcStore_blocks]
     lsl     x9, x9, #3
     add     x9, x9, #8
+    MOVQ    x11, LC_UPGRADE_SCRATCH          /* and lantern_upgrade_lc_header's */
+    cmp     x9, x11
+    csel    x9, x9, x11, hs
     ldr     x10, [x23]
     cmp     x10, x9
     b.lo    98f
@@ -1537,6 +1564,8 @@ FUNCTION lantern_lc_on_head
     ldr     x2, [sp, #(L + 48)]
     add     x3, x27, #LcBlock_sync_aggregate
     mov     x4, #0
+    mov     x5, x20
+    mov     x6, x23
     bl      lantern_lc_make_update
     str     x0, [x19, #LcStore_latest]
     b       30f

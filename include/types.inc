@@ -501,8 +501,11 @@ SSZ_END PendingAttestation
 SSZ_LIST PendingAttestations, PendingAttestation, MAX_ATTESTATIONS * SLOTS_PER_EPOCH
 .endif
 
+/*
+ * ExecutionPayloadHeader: in gloas, deneb's, whose block_hash upgrade_lc_header proves, with
+ * capella's as CapellaExecutionPayloadHeader (gloas light-client/fork.md).
+ */
 .if TYPES_FORK >= FORK_BELLATRIX
-.if TYPES_FORK <= FORK_FULU
 SSZ_CONTAINER ExecutionPayloadHeader, 1
 SSZ_FIELD ExecutionPayloadHeader, parent_hash, Bytes32
 SSZ_FIELD ExecutionPayloadHeader, fee_recipient, Bytes20
@@ -526,6 +529,24 @@ SSZ_FIELD ExecutionPayloadHeader, blob_gas_used, Uint64
 SSZ_FIELD ExecutionPayloadHeader, excess_blob_gas, Uint64
 .endif
 SSZ_END ExecutionPayloadHeader
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_CONTAINER CapellaExecutionPayloadHeader, 1
+SSZ_FIELD CapellaExecutionPayloadHeader, parent_hash, Bytes32
+SSZ_FIELD CapellaExecutionPayloadHeader, fee_recipient, Bytes20
+SSZ_FIELD CapellaExecutionPayloadHeader, state_root, Bytes32
+SSZ_FIELD CapellaExecutionPayloadHeader, receipts_root, Bytes32
+SSZ_FIELD CapellaExecutionPayloadHeader, logs_bloom, LogsBloom
+SSZ_FIELD CapellaExecutionPayloadHeader, prev_randao, Bytes32
+SSZ_FIELD CapellaExecutionPayloadHeader, block_number, Uint64
+SSZ_FIELD CapellaExecutionPayloadHeader, gas_limit, Uint64
+SSZ_FIELD CapellaExecutionPayloadHeader, gas_used, Uint64
+SSZ_FIELD CapellaExecutionPayloadHeader, timestamp, Uint64
+SSZ_FIELD CapellaExecutionPayloadHeader, extra_data, ExtraData
+SSZ_FIELD CapellaExecutionPayloadHeader, base_fee_per_gas, Uint256
+SSZ_FIELD CapellaExecutionPayloadHeader, block_hash, Bytes32
+SSZ_FIELD CapellaExecutionPayloadHeader, transactions_root, Bytes32
+SSZ_FIELD CapellaExecutionPayloadHeader, withdrawals_root, Bytes32
+SSZ_END CapellaExecutionPayloadHeader
 .endif
 
 SSZ_CONTAINER PowBlock, 0

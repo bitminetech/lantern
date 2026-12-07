@@ -51,7 +51,7 @@
  * steps stay in the file unused, so the unused function warning is off for gloas.
  */
 #if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 6
+#define GLOAS_STEPS_DONE 7
 #pragma GCC diagnostic ignored "-Wunused-function"
 #else
 #define GLOAS_STEPS_DONE 9
@@ -141,7 +141,7 @@ ABI uint64_t LF(execution_branch)(const void *body, void *scratch, void *out);
 ABI uint64_t LF(is_better_update)(const void *new_update, const void *old_update, void *out);
 ABI uint64_t LF(block_to_light_client_header)(const void *block, void *scratch, void *out);
 ABI uint64_t LF(metrics_state)(const void *state, const void *block, void *out);
-ABI uint64_t LF(upgrade_lc_header)(const void *header, uint64_t from, void *out);
+ABI uint64_t LF(upgrade_lc_header)(const void *header, uint64_t from, const void *config, void *scratch, void *out);
 ABI uint64_t LF(committee_cache_size)(const void *validators, void *size);
 ABI uint64_t LF(committee_cache_init)(const void *validators, void *cache);
 ABI uint64_t LF(pubkey_cache_size)(const void *validators, void *size);
@@ -8379,16 +8379,20 @@ static void run_merkle_proof(const char *file, case_file *f) {
 
 /* ---------------------------------------------------------------- Light client data */
 
+#define LC_UPGRADE_SCRATCH 4096 /* include/lantern.inc */
+
 /*
  * lc-header (light-client.md): lantern_block_to_light_client_header of each case's block, and
- * lantern_upgrade_lc_header of each case's header, must give the case's bytes; with an out one
- * byte short, LANTERN_BUFFER_TOO_SMALL.
+ * lantern_upgrade_lc_header of each case's header with the case's config and a scratch of
+ * LC_UPGRADE_SCRATCH bytes, must give the case's bytes; with an out one byte short,
+ * LANTERN_BUFFER_TOO_SMALL.
  */
 static void run_lc_header(const char *file, case_file *f) {
     for (uint64_t i = 0; i < f->count; i++) {
         const char *name, *why = NULL;
         uint64_t len, blen, wlen, lsize;
         tv parts = next_case(f, &name, &len);
+        case_config(parts); /* the fork epochs the case ran with: the upgrade to gloas reads them */
         int upgrade = !strncmp(name, "upgrade/", 8);
         const uint8_t *in = tv_bytes(tv_get(parts, upgrade ? "header" : "block"), &blen);
         const uint8_t *want = tv_bytes(tv_get(parts, upgrade ? "out" : "header"), &wlen);
@@ -8399,14 +8403,17 @@ static void run_lc_header(const char *file, case_file *f) {
             uint64_t room = 24 + wlen - (uint64_t)shy, st;
             uint8_t *out = buffer(room);
             wr64(out, room);
+            uint8_t *us = buffer(LC_UPGRADE_SCRATCH);
+            wr64(us, LC_UPGRADE_SCRATCH);
             for (;;) {
-                st = upgrade ? CALL(LF(upgrade_lc_header), list, (const void *)(uintptr_t)tv_u64(tv_get(parts, "from")), out)
+                st = upgrade ? CALL(LF(upgrade_lc_header), list, (const void *)(uintptr_t)tv_u64(tv_get(parts, "from")), config, us, out)
                              : CALL(LF(block_to_light_client_header), list, sized_scratch(scratch_size), out);
                 if (upgrade || shy || st != 1 || scratch_size >= (uint64_t)1 << 28) break;
                 scratch_size *= 2;
             }
             static char msg[96];
-            if (shy && st != 1) why = "an out a byte short is not BUFFER_TOO_SMALL";
+            if (!guard_ok(us, LC_UPGRADE_SCRATCH)) why = "wrote past the scratch";
+            else if (shy && st != 1) why = "an out a byte short is not BUFFER_TOO_SMALL";
             else if (!shy && st != 0) {
                 snprintf(msg, sizeof msg, "status %llu", (unsigned long long)st);
                 why = msg;
@@ -8418,6 +8425,7 @@ static void run_lc_header(const char *file, case_file *f) {
                 why = msg;
             } else if (!guard_ok(out, room)) why = "wrote past out";
             free(out);
+            free(us);
         }
         free(list);
         report(file, name, len, why == NULL, why);
@@ -8438,10 +8446,10 @@ static void run_lc_merkle_proof(const char *file, case_file *f) {
         tv proof = tv_get(parts, "proof"), branch = tv_get(proof, "branch");
         const uint8_t *obj = tv_bytes(tv_get(parts, "object"), &olen);
         uint64_t depth = branch ? rd64(branch + 1) : 0, gindex = tv_u64(tv_get(proof, "leaf_index"));
-        uint8_t want[32 * 8], got[32 * 8], guard[8];
+        uint8_t want[32 * 11], got[32 * 12], guard[8];
         tv e = branch ? branch + 9 : NULL;
-        for (uint64_t k = 0; k < depth && k < 8; k++, e = tv_skip(e)) memcpy(want + 32 * k, tv_bytes(e, &blen), 32);
-        if (depth < 1 || depth > 8) why = "a branch of no depth lantern knows";
+        for (uint64_t k = 0; k < depth && k < 11; k++, e = tv_skip(e)) memcpy(want + 32 * k, tv_bytes(e, &blen), 32);
+        if (depth < 1 || depth > 11) why = "a branch of no depth lantern knows";
         if (!why && !strncmp(name, "BeaconState/", 12)) {
             uint64_t field = strstr(name, "current_sync_committee") ? 0 : strstr(name, "next_sync_committee") ? 1 :
                              strstr(name, "finality_root") ? 2 : 9;
@@ -8451,7 +8459,7 @@ static void run_lc_merkle_proof(const char *file, case_file *f) {
                 memset(guard, 0xA5, sizeof guard);
                 if (CALL(LF(state_branch), state, (const void *)(uintptr_t)field, cached ? state_cache : NULL, fresh_scratch(), got) != 0) why = "lantern_state_branch: status";
                 else if (memcmp(got, want, (size_t)(32 * depth))) why = cached ? "lantern_state_branch with the StateCache: not the branch" : "lantern_state_branch: not the branch";
-                else if (depth < 8 && got[32 * depth] != 0xA5) why = "lantern_state_branch: wrote past the branch";
+                else if (got[32 * depth] != 0xA5) why = "lantern_state_branch: wrote past the branch";
             }
             if (!why && state) { /* is_valid_merkle_branch: leaf, the branch and leaf_index give the state's root */
                 uint8_t node[32], root[32], bl[24 + 64];
@@ -8472,9 +8480,10 @@ static void run_lc_merkle_proof(const char *file, case_file *f) {
             uint64_t lsize;
             uint8_t *list = list_of(obj, olen, 0, 0, &lsize);
             memset(got, 0xA5, sizeof got);
+            const uint64_t edepth = FORK >= FORK_GLOAS ? 11 : 4; /* execution_branch: from gloas of the bid's parent_block_hash */
             if (CALL(LF(execution_branch), list, fresh_scratch(), got) != 0) why = "lantern_execution_branch: status";
-            else if (depth != 4 || memcmp(got, want, 128)) why = "lantern_execution_branch: not the branch";
-            else if (got[128] != 0xA5) why = "lantern_execution_branch: wrote past the branch";
+            else if (depth != edepth || memcmp(got, want, (size_t)(32 * edepth))) why = "lantern_execution_branch: not the branch";
+            else if (got[32 * edepth] != 0xA5) why = "lantern_execution_branch: wrote past the branch";
             free(list);
         } else if (!why) {
             why = "a suite lantern does not know";
@@ -13960,9 +13969,13 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "merkle_proof-single_merkle_proof")) run_merkle_proof(file, &f);
 #endif
 #if FORK >= FORK_ALTAIR
+        else if (!bls_off && !strcmp(kind, "light_client-data_collection")) run_lc_data_collection(file, &f);
+#endif
+#endif
+#if GLOAS_STEP(7)
+#if FORK >= FORK_ALTAIR
         else if (!bls_off && !strcmp(kind, "light_client-single_merkle_proof")) run_lc_merkle_proof(file, &f);
         else if (!bls_off && !strcmp(kind, "light_client-update_ranking")) run_lc_update_ranking(file, &f);
-        else if (!bls_off && !strcmp(kind, "light_client-data_collection")) run_lc_data_collection(file, &f);
 #endif
         else if (!bls_off && !strcmp(kind, "lc-header")) run_lc_header(file, &f);
 #endif

@@ -529,7 +529,7 @@ SSZ_DFIELD N_Uint64, ExecutionPayload, slot_number
 .endif
 .endif
 
-.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
+.if FORK >= FORK_BELLATRIX
 SSZ_FIELDS ExecutionPayloadHeader
 SSZ_DFIELD N_Bytes32, ExecutionPayloadHeader, parent_hash
 SSZ_DFIELD N_Bytes20, ExecutionPayloadHeader, fee_recipient
@@ -554,6 +554,25 @@ SSZ_DFIELD N_Uint64, ExecutionPayloadHeader, blob_gas_used
 .if FORK >= FORK_DENEB
 SSZ_DFIELD N_Uint64, ExecutionPayloadHeader, excess_blob_gas
 .endif
+.endif
+
+.if FORK >= FORK_GLOAS
+SSZ_FIELDS CapellaExecutionPayloadHeader
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, parent_hash
+SSZ_DFIELD N_Bytes20, CapellaExecutionPayloadHeader, fee_recipient
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, state_root
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, receipts_root
+SSZ_DFIELD N_LogsBloom, CapellaExecutionPayloadHeader, logs_bloom
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, prev_randao
+SSZ_DFIELD N_Uint64, CapellaExecutionPayloadHeader, block_number
+SSZ_DFIELD N_Uint64, CapellaExecutionPayloadHeader, gas_limit
+SSZ_DFIELD N_Uint64, CapellaExecutionPayloadHeader, gas_used
+SSZ_DFIELD N_Uint64, CapellaExecutionPayloadHeader, timestamp
+SSZ_DFIELD N_ExtraData, CapellaExecutionPayloadHeader, extra_data
+SSZ_DFIELD N_Uint256, CapellaExecutionPayloadHeader, base_fee_per_gas
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, block_hash
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, transactions_root
+SSZ_DFIELD N_Bytes32, CapellaExecutionPayloadHeader, withdrawals_root
 .endif
 
 .if FORK >= FORK_BELLATRIX

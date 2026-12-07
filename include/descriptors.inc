@@ -135,8 +135,11 @@
     .if FORK >= FORK_BELLATRIX
     \m ExecutionPayload, F_ExecutionPayload
     .endif
-    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
+    .if FORK >= FORK_BELLATRIX
     \m ExecutionPayloadHeader, F_ExecutionPayloadHeader
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m CapellaExecutionPayloadHeader, F_CapellaExecutionPayloadHeader
     .endif
     .if FORK >= FORK_BELLATRIX
     \m PowBlock, F_PowBlock
@@ -470,8 +473,11 @@
     .if FORK >= FORK_BELLATRIX
     \m ExecutionPayload
     .endif
-    .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
+    .if FORK >= FORK_BELLATRIX
     \m ExecutionPayloadHeader
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m CapellaExecutionPayloadHeader
     .endif
     .if FORK >= FORK_BELLATRIX
     \m PowBlock

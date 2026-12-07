@@ -1498,6 +1498,12 @@
 .set LC_BRANCH_NEXT_SYNC_COMMITTEE, 1
 .set LC_BRANCH_FINALIZED_ROOT, 2
 .set EXECUTION_PAYLOAD_GINDEX, 25          /* capella light-client/sync-protocol.md: execution_payload of BeaconBlockBody */
+.set EXECUTION_BLOCK_HASH_GINDEX_GLOAS, 2856  /* gloas light-client/sync-protocol.md: signed_execution_payload_bid.message.parent_block_hash of BeaconBlockBody */
+.set CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS, 2945  /* gloas light-client/sync-protocol.md: of BeaconState */
+.set NEXT_SYNC_COMMITTEE_GINDEX_GLOAS, 2946
+.set FINALIZED_ROOT_GINDEX_GLOAS, 735          /* finalized_checkpoint.root */
+.set LC_BLOCK_HASH_GINDEX_DENEB, 44            /* gloas light-client/fork.md: block_hash of deneb's ExecutionPayloadHeader */
+.set LC_BLOCK_HASH_GINDEX_CAPELLA, 28          /* of capella's */
 
 /* Light client objects and the LcStore (docs/reference/light-client.md) */
 .set LC_OBJECT_BOOTSTRAP, 0                /* lantern_lc_object, lantern_lc_read: the kind */
@@ -1606,7 +1612,8 @@
 .set LcUpdate_finality_branch, 240
 .set LcUpdate_sync_aggregate, 464
 .set LcUpdate__mem, 464 + LC_AGGREGATE_ROOM
-.set LC_COMPARE_SCRATCH, 8 + 2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM)   /* lantern_lc_on_block: the scratch of a comparison */
+.set LC_UPGRADE_SCRATCH, 4096                /* lantern_upgrade_lc_header: a scratch that suffices */
+.set LC_COMPARE_SCRATCH, 8 + 2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM) + LC_UPGRADE_SCRATCH   /* lantern_lc_on_block: the scratch of a comparison */
 .set API_VALUE_CANONICAL, 1              /* the values of a NODE_WORK_API_ENCODE's arg, times 2^16 */
 .set API_VALUE_FINALIZED, 2
 .set API_VALUE_OPTIMISTIC, 4

@@ -663,3 +663,50 @@ SPEC_FUNCTION get_base_reward
 1:  UNFRAME 32
 SPEC_END get_base_reward
 .endif
+
+/* ---------------------------------------------------------------- SSZ */
+
+/*
+ * Decode the ByteList a1 as the type a0 into the end of the scratch a2, whose size field then
+ * shrinks by the value's room: a0 = 0, 1 (scratch too small) or 2 (not an encoding of the
+ * type); a1 = the value. The caller restores the size field. s1 type, s2 bytes, s3 scratch,
+ * s4 the value's room, s5 the value. Locals: L the size.
+ */
+LOCAL_FUNCTION lantern_node_decode
+    ENTER 16
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    addi    a3, sp, L
+    CALL_GLOBAL ssz_deserialize_size
+    beqz    a0, 1f
+    li      t0, SSZ_BUFFER_TOO_SMALL
+    beq     a0, t0, 8f
+    j       9f
+1:  ld      t0, L(sp)                       # the value at the end of scratch
+    addi    s4, t0, 7
+    andi    s4, s4, -8
+    ld      s5, 0(s3)
+    addi    t1, s4, 8
+    bltu    s5, t1, 8f
+    sub     s5, s5, s4
+    sd      s5, 0(s3)
+    add     s5, s3, s5
+    sd      t0, 0(s5)
+    mv      a0, s1
+    mv      a1, s2
+    mv      a2, s3
+    mv      a3, s5
+    CALL_GLOBAL ssz_deserialize
+    beqz    a0, 2f
+    li      t0, SSZ_BUFFER_TOO_SMALL
+    beq     a0, t0, 8f
+    j       9f
+2:  mv      a1, s5
+    li      a0, 0
+    LEAVE 16
+8:  li      a0, 1
+    LEAVE 16
+9:  li      a0, 2
+    LEAVE 16
+END_FUNCTION lantern_node_decode

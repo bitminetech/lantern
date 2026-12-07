@@ -18,54 +18,6 @@
 .error "BeaconState_genesis_validators_root is not NODE_STATE_GVR"
 .endif
 
-/*
- * Decode the ByteList rsi as the type rdi into the end of the scratch rdx, whose size field
- * then shrinks by the value's room: rax = 0, 1 (scratch too small) or 2 (not an encoding of
- * the type); rdx = the value. The caller restores the size field. rbx type, rbp bytes,
- * r12 scratch, r13 the value's room, r14 the value. Locals: L the size.
- */
-LOCAL_FUNCTION lantern_node_decode
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    lea     L(%rsp), %rcx
-    CALL_GLOBAL ssz_deserialize_size
-    test    %rax, %rax
-    jz      1f
-    cmp     $SSZ_BUFFER_TOO_SMALL, %rax
-    je      8f
-    jmp     9f
-1:  mov     L(%rsp), %rax                   # the value at the end of scratch
-    lea     7(%rax), %r13
-    and     $-8, %r13
-    mov     (%r12), %rcx
-    lea     8(%r13), %rdx
-    cmp     %rdx, %rcx
-    jb      8f
-    sub     %r13, %rcx
-    lea     (%r12,%rcx), %r14
-    mov     %rax, (%r14)
-    mov     %rcx, (%r12)
-    mov     %rbx, %rdi
-    mov     %rbp, %rsi
-    mov     %r12, %rdx
-    mov     %r14, %rcx
-    CALL_GLOBAL ssz_deserialize
-    test    %rax, %rax
-    jz      2f
-    cmp     $SSZ_BUFFER_TOO_SMALL, %rax
-    je      8f
-    jmp     9f
-2:  mov     %r14, %rdx
-    xor     %eax, %eax
-    LEAVE 16
-8:  mov     $1, %eax
-    LEAVE 16
-9:  mov     $2, %eax
-    LEAVE 16
-END_FUNCTION lantern_node_decode
-
 .if FORK == FORK_BELLATRIX
 /* rax = the PowBlock of the node rdi whose block_hash is the 32 bytes at rsi, or 0. Uses rcx, rdx, r8, r11, xmm0-xmm2. */
 LOCAL_FUNCTION lantern_node_pow_block

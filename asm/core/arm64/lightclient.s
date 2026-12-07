@@ -10,7 +10,16 @@
 .set LCU_BRANCH, 32 * 6
 .set LCU_FINALITY, 32 * 7
 .endif
-.if FORK >= FORK_CAPELLA
+.if FORK >= FORK_GLOAS
+.set LCU_BRANCH, 32 * 11
+.set LCU_FINALITY, 32 * 9
+.endif
+.set LC_OFFSETS, 0                           /* 1: a header has a variable part, so an update holds its offsets */
+.if FORK >= FORK_GLOAS
+.set LCH_FIXED, 112 + 32 + 32 * 11           /* beacon, execution_block_hash, execution_branch */
+.set LCU_HEADER, LCH_FIXED
+.elseif FORK >= FORK_CAPELLA
+.set LC_OFFSETS, 1
 .set LCH_FIXED, 112 + 4 + 32 * 4             /* beacon, the offset of execution, execution_branch */
 .set LCU_HEADER, 4                           /* the headers of an update: offsets */
 .else
@@ -39,7 +48,7 @@ LOCAL_FUNCTION lantern_lc_update_fields
     MOVQ    x9, LCU_FIXED
     cmp     x8, x9
     b.lo    9f
-.if FORK >= FORK_CAPELLA
+.if LC_OFFSETS
     ldr     w10, [x7]                       /* the headers: at their offsets, the first at the fixed part */
     MOVQ    x11, LCU_FINALIZED
     ldr     w11, [x7, x11]
@@ -207,10 +216,20 @@ SPEC_FUNCTION is_better_update
 .endif
 SPEC_END is_better_update
 
+/* The branch of block_to_light_client_header: of execution_payload, from gloas of the bid's parent_block_hash. */
+.set LC_EXECUTION_GINDEX, EXECUTION_PAYLOAD_GINDEX
+.set LC_EXECUTION_DEPTH, 4
+.if FORK >= FORK_GLOAS
+.set LC_EXECUTION_GINDEX, EXECUTION_BLOCK_HASH_GINDEX_GLOAS
+.set LC_EXECUTION_DEPTH, 11
+.endif
+.set LC_EXECUTION_BRANCH, 24 + 32 * LC_EXECUTION_DEPTH   /* its Branch */
+
 /*
- * (body, scratch, out) -> status: the branch of execution_payload of a body (light-client.md). x19
- * body, x20 scratch, x21 out, x22 the body's value, x23 a Branch at the end of scratch, x27 the
- * scratch's size on entry. Locals: L the generalized index.
+ * (body, scratch, out) -> status: the branch of execution_payload of a body, from gloas of
+ * signed_execution_payload_bid.message.parent_block_hash (light-client.md). x19 body, x20 scratch,
+ * x21 out, x22 the body's value, x23 a Branch at the end of scratch, x27 the scratch's size on
+ * entry. Locals: L the generalized index.
  */
 SPEC_FUNCTION execution_branch
     ENTER 16
@@ -231,15 +250,15 @@ SPEC_FUNCTION execution_branch
     cbnz    x0, 96f
     mov     x22, x1
     ldr     x9, [x20]
-    subs    x9, x9, #(24 + 8 * 32)
+    subs    x9, x9, #LC_EXECUTION_BRANCH
     b.lo    99f
     str     x9, [x20]
     add     x23, x20, x9
-    mov     x10, #(24 + 8 * 32)
+    mov     x10, #LC_EXECUTION_BRANCH
     mov     x11, #24
     stp     x10, x11, [x23]
     str     xzr, [x23, #16]
-    mov     x9, #EXECUTION_PAYLOAD_GINDEX
+    mov     x9, #LC_EXECUTION_GINDEX
     str     x9, [sp, #L]
     ADDRESS x0, lantern_type_BeaconBlockBody
     mov     x1, x22
@@ -268,6 +287,7 @@ SPEC_FUNCTION execution_branch
 SPEC_END execution_branch
 
 .set LC_EPH_EXTRA, 436                       /* an ExecutionPayloadHeader's SSZ bytes: the offset of extra_data */
+.set LC_EPH_BLOCK_HASH, 472                  /* block_hash */
 .set LC_EPH_CAPELLA, 568                     /* the fixed part of capella's */
 .set LC_EPH_DENEB, 584                       /* of deneb's, electra's and fulu's: blob_gas_used, excess_blob_gas */
 .set LC_EPH_FIXED, LC_EPH_CAPELLA
@@ -292,7 +312,9 @@ SPEC_FUNCTION block_to_light_client_header
     ldr     x9, [x21]                       /* out: room for the beacon header; from capella, the branch and a payload header too */
     sub     x9, x9, #24
     MOVQ    x10, 112
-.if FORK >= FORK_CAPELLA
+.if FORK >= FORK_GLOAS
+    MOVQ    x10, LCH_FIXED
+.elseif FORK >= FORK_CAPELLA
     MOVQ    x10, LC_HEADER_EXECUTION + LC_EPH_FIXED
 .endif
     cmp     x9, x10
@@ -329,16 +351,47 @@ SPEC_FUNCTION block_to_light_client_header
     b.eq    98f
     cbnz    x0, 96f
     mov     x26, #112
-.if FORK >= FORK_CAPELLA
-    subs    x9, x28, #(24 + 8 * 32)         /* execution_branch: ssz_build_proof of the body at 25 */
+.if FORK >= FORK_GLOAS
+    PART    x9, x10, x23, BeaconBlockBody_signed_execution_payload_bid  /* execution_block_hash: the bid's parent_block_hash */
+    PART    x11, x10, x9, SignedExecutionPayloadBid_message
+    add     x10, x11, #ExecutionPayloadBid_parent_block_hash
+    add     x9, x25, #112
+    COPY32  x9, x10
+    subs    x9, x28, #LC_EXECUTION_BRANCH   /* execution_branch: ssz_build_proof of the body at its gindex */
     b.lo    98f
     str     x9, [x20]
     add     x24, x20, x9
-    mov     x10, #(24 + 8 * 32)
+    mov     x10, #LC_EXECUTION_BRANCH
     mov     x11, #24
     stp     x10, x11, [x24]
     str     xzr, [x24, #16]
-    mov     x9, #EXECUTION_PAYLOAD_GINDEX
+    MOVQ    x9, LC_EXECUTION_GINDEX
+    str     x9, [sp, #L]
+    ADDRESS x0, lantern_type_BeaconBlockBody
+    mov     x1, x23
+    add     x2, sp, #L
+    mov     x3, x20
+    mov     x4, x24
+    CALL_GLOBAL ssz_build_proof
+    str     x28, [x20]
+    cmp     x0, #SSZ_BUFFER_TOO_SMALL
+    b.eq    98f
+    cbnz    x0, 96f
+    add     x0, x25, #144
+    add     x1, x24, #24
+    mov     x2, #(32 * LC_EXECUTION_DEPTH)
+    bl      lantern_copy
+    MOVQ    x26, LCH_FIXED
+.elseif FORK >= FORK_CAPELLA
+    subs    x9, x28, #LC_EXECUTION_BRANCH   /* execution_branch: ssz_build_proof of the body at 25 */
+    b.lo    98f
+    str     x9, [x20]
+    add     x24, x20, x9
+    mov     x10, #LC_EXECUTION_BRANCH
+    mov     x11, #24
+    stp     x10, x11, [x24]
+    str     xzr, [x24, #16]
+    mov     x9, #LC_EXECUTION_GINDEX
     str     x9, [sp, #L]
     ADDRESS x0, lantern_type_BeaconBlockBody
     mov     x1, x23
@@ -407,21 +460,191 @@ SPEC_FUNCTION block_to_light_client_header
 SPEC_END block_to_light_client_header
 
 /*
- * (header, from, out) -> status: the header of the fork from as one of the fork (light-client.md).
- * x19 the header's bytes, x20 their count, x21 from, x22 out, x23 the bytes of out. Locals: none.
+ * (header, from, config, scratch, out) -> status: the header of the fork from as one of the fork
+ * (light-client.md). x19 the header's bytes, x20 their count, x21 from, x22 out, x23 the bytes of
+ * out. To gloas: x24 config, then the ByteList of the payload header proved, then its value, x25
+ * scratch, x26 the fixed part of from's payload header (0 before capella), x27 the scratch's size on
+ * entry, x28 the fixed part of the payload header proved, then its Branch. Locals: L the generalized
+ * index, L + 8 the extra_data bytes, then the payload header's type.
  */
 SPEC_FUNCTION upgrade_lc_header
-    ENTER 0
+    ENTER 16
     cmp     x1, #FORK
     b.hi    97f
     ldr     x9, [x0, #8]
     add     x19, x0, x9
     ldr     x20, [x0, #16]
     mov     x21, x1
-    mov     x22, x2
+    mov     x22, x4
     add     x23, x22, #24
     ldr     x9, [x22]
     sub     x9, x9, #24                     /* the room of out */
+.if FORK >= FORK_GLOAS
+    mov     x24, x2
+    mov     x25, x3
+    MOVQ    x10, LCH_FIXED
+    cmp     x9, x10
+    b.lo    98f
+    cmp     x21, #FORK_GLOAS                /* gloas: the same bytes */
+    b.lo    1f
+    cmp     x20, x10
+    b.ne    96f
+    b       7f
+1:  mov     x26, #0                         /* before capella: beacon */
+    cmp     x21, #FORK_CAPELLA
+    b.hs    2f
+    cmp     x20, #112
+    b.ne    96f
+    b       3f
+2:  ldr     w10, [x19, #112]                /* capella or later: its payload header at 244, extra_data after the fixed part */
+    cmp     x10, #LC_HEADER_EXECUTION
+    b.ne    96f
+    MOVQ    x26, LC_EPH_DENEB
+    cmp     x21, #FORK_CAPELLA
+    b.ne    21f
+    MOVQ    x26, LC_EPH_CAPELLA
+21: add     x12, x26, #LC_HEADER_EXECUTION
+    cmp     x20, x12
+    b.lo    96f
+    sub     x13, x20, x12                   /* extra_data: at most MAX_EXTRA_DATA_BYTES */
+    cmp     x13, #MAX_EXTRA_DATA_BYTES
+    b.hi    96f
+    MOVQ    x12, LC_HEADER_EXECUTION + LC_EPH_EXTRA
+    ldr     w12, [x19, x12]
+    cmp     x12, x26
+    b.ne    96f
+3:  mov     x0, x23                         /* out: zero, then pre.beacon */
+    MOVQ    x1, LCH_FIXED
+    bl      lantern_zero
+    mov     x0, x23
+    mov     x1, x19
+    mov     x2, #112
+    bl      lantern_copy
+    mov     x10, #0                         /* pre == electra.LightClientHeader.empty(): no extra_data, every byte zero but the offsets */
+    mov     x11, #0
+    cbz     x26, 4f
+    add     x12, x26, #LC_HEADER_EXECUTION
+    cmp     x20, x12
+    cset    x11, ne
+4:  cmp     x10, x20
+    b.hs    5f
+    ldrb    w12, [x19, x10]
+    cmp     x10, #112                       /* the offset of execution */
+    b.lo    41f
+    cmp     x10, #116
+    b.lo    42f
+    MOVQ    x13, LC_HEADER_EXECUTION + LC_EPH_EXTRA   /* the offset of extra_data */
+    cmp     x10, x13
+    b.lo    41f
+    add     x13, x13, #4
+    cmp     x10, x13
+    b.lo    42f
+41: orr     x11, x11, x12
+42: add     x10, x10, #1
+    b       4b
+5:  cbz     x11, 85f                        /* the empty header: all zero */
+    ldr     x10, [x19]                      /* epoch = compute_epoch_at_slot(pre.beacon.slot) */
+    MOVQ    x11, SLOTS_PER_EPOCH
+    udiv    x10, x10, x11
+    MOVQ    x28, LC_EPH_DENEB               /* from DENEB_FORK_EPOCH: block_hash in deneb's payload header */
+    mov     x9, #LC_BLOCK_HASH_GINDEX_DENEB
+    LDQ     x11, x24, CONFIG_DENEB_FORK_EPOCH
+    cmp     x10, x11
+    b.hs    6f
+    MOVQ    x28, LC_EPH_CAPELLA             /* from CAPELLA_FORK_EPOCH: in capella's */
+    mov     x9, #LC_BLOCK_HASH_GINDEX_CAPELLA
+    LDQ     x11, x24, CONFIG_CAPELLA_FORK_EPOCH
+    cmp     x10, x11
+    b.lo    85f                             /* before: a zero execution_block_hash and execution_branch */
+6:  str     x9, [sp, #L]
+    ldr     x27, [x25]                      /* the payload header proved, from pre.execution, as a ByteList at the end of scratch */
+    mov     x13, #0
+    cbz     x26, 61f
+    add     x13, x26, #LC_HEADER_EXECUTION
+    sub     x13, x20, x13
+61: str     x13, [sp, #(L + 8)]
+    add     x14, x28, x13                   /* its bytes: the fixed part, then extra_data */
+    add     x9, x14, #(24 + 7)
+    and     x9, x9, #~7
+    subs    x10, x27, x9
+    b.lo    99f
+    str     x10, [x25]
+    add     x24, x25, x10
+    mov     x11, #24
+    stp     x9, x11, [x24]
+    str     x14, [x24, #16]
+    add     x0, x24, #24
+    mov     x1, x28
+    bl      lantern_zero
+    cbz     x26, 62f
+    cmp     x26, x28                        /* the fields both have, then extra_data; deneb's blob gas fields 0 from capella */
+    csel    x2, x26, x28, lo
+    add     x0, x24, #24
+    add     x1, x19, #LC_HEADER_EXECUTION
+    bl      lantern_copy
+    add     x0, x24, #24
+    add     x0, x0, x28
+    add     x1, x19, #LC_HEADER_EXECUTION
+    add     x1, x1, x26
+    ldr     x2, [sp, #(L + 8)]
+    bl      lantern_copy
+62: add     x9, x24, #24
+    str     w28, [x9, #LC_EPH_EXTRA]
+    add     x10, x9, #LC_EPH_BLOCK_HASH     /* execution_block_hash = pre.execution.block_hash */
+    add     x9, x23, #112
+    COPY32  x9, x10
+    ADDRESS x0, lantern_type_ExecutionPayloadHeader
+    MOVQ    x9, LC_EPH_DENEB
+    cmp     x28, x9
+    b.eq    63f
+    ADDRESS x0, lantern_type_CapellaExecutionPayloadHeader
+63: str     x0, [sp, #(L + 8)]
+    mov     x1, x24
+    mov     x2, x25
+    bl      lantern_node_decode
+    cmp     x0, #1
+    b.eq    99f
+    cbnz    x0, 95f
+    mov     x24, x1
+    ldr     x9, [x25]                       /* compute_merkle_proof of its block_hash, as a Branch at the end of scratch */
+    subs    x9, x9, #(24 + 32 * 5)
+    b.lo    99f
+    str     x9, [x25]
+    add     x28, x25, x9
+    mov     x10, #(24 + 32 * 5)
+    mov     x11, #24
+    stp     x10, x11, [x28]
+    str     xzr, [x28, #16]
+    ldr     x0, [sp, #(L + 8)]
+    mov     x1, x24
+    add     x2, sp, #L
+    mov     x3, x25
+    mov     x4, x28
+    CALL_GLOBAL ssz_build_proof
+    str     x27, [x25]
+    cmp     x0, #SSZ_BUFFER_TOO_SMALL
+    b.eq    98f
+    cbnz    x0, 96f
+    ldr     x2, [x28, #16]                  /* execution_branch: normalize_merkle_branch of the proof and pre.execution_branch (4 roots), zero roots first */
+    mov     x9, #(LC_EXECUTION_DEPTH - 4)
+    sub     x9, x9, x2
+    add     x0, x23, #144
+    add     x0, x0, x9, lsl #5
+    add     x1, x28, #24
+    lsl     x2, x2, #5
+    bl      lantern_copy
+    cbz     x26, 85f
+    add     x0, x23, #(144 + 32 * (LC_EXECUTION_DEPTH - 4))
+    add     x1, x19, #116
+    mov     x2, #128
+    bl      lantern_copy
+85: MOVQ    x20, LCH_FIXED
+    b       8f
+95: str     x27, [x25]
+    b       96f
+99: str     x27, [x25]
+    b       98f
+.else
 .if FORK >= FORK_CAPELLA
     cmp     x21, #FORK_CAPELLA
     b.hs    2f
@@ -485,6 +708,7 @@ SPEC_FUNCTION upgrade_lc_header
     b       8f
 .endif
 .endif
+.endif
 7:  cmp     x9, x20                         /* the same layout: the same bytes */
     b.lo    98f
     mov     x0, x23
@@ -494,13 +718,13 @@ SPEC_FUNCTION upgrade_lc_header
 8:  mov     x9, #24
     stp     x9, x20, [x22, #8]
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 0
+    LEAVE 16
 97: mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 0
+    LEAVE 16
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 SPEC_END upgrade_lc_header
 
 /* The offsets that the LcStore functions of the common object read in a state of any fork. */
@@ -586,7 +810,7 @@ SPEC_FUNCTION lc_object
 4:  ldr     x12, [x11, #16]                 /* a header: x12 bytes at x13 */
     ldr     x13, [x11, #8]
     add     x13, x11, x13
-.if FORK >= FORK_CAPELLA
+.if LC_OFFSETS
     MOVQ    x14, LC_HEADER_EXECUTION + LC_EPH_FIXED
     cmp     x12, x14
     b.lo    96f
@@ -596,9 +820,9 @@ SPEC_FUNCTION lc_object
     add     x22, x22, #4
     add     x23, x23, x12
 .else
-    cmp     x12, #112
+    cmp     x12, #LCH_FIXED
     b.ne    96f
-    add     x22, x22, #112
+    add     x22, x22, #LCH_FIXED
 .endif
     b       2b
 5:  ldr     x9, [x20]                       /* out: room for both parts */
@@ -663,7 +887,7 @@ SPEC_FUNCTION lc_object
 8:  ldr     x2, [x11, #16]
     ldr     x1, [x11, #8]
     add     x1, x11, x1
-.if FORK >= FORK_CAPELLA
+.if LC_OFFSETS
     sub     x9, x25, x26                    /* its offset, then its bytes after the fixed part */
     str     w9, [x24], #4
     mov     x0, x25

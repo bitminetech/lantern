@@ -18,51 +18,6 @@
 .error "BeaconState_genesis_validators_root is not NODE_STATE_GVR"
 .endif
 
-/*
- * Decode the ByteList x1 as the type x0 into the end of the scratch x2, whose size field
- * then shrinks by the value's room: x0 = 0, 1 (scratch too small) or 2 (not an encoding of
- * the type); x1 = the value. The caller restores the size field. Locals: L the size.
- */
-LOCAL_FUNCTION lantern_node_decode
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    add     x3, sp, #L
-    CALL_GLOBAL ssz_deserialize_size
-    cbz     x0, 1f
-    cmp     x0, #SSZ_BUFFER_TOO_SMALL
-    b.eq    8f
-    b       9f
-1:  ldr     x22, [sp, #L]                   /* the value at the end of scratch */
-    add     x23, x22, #7
-    and     x23, x23, #~7
-    ldr     x24, [x21]
-    add     x9, x23, #8
-    cmp     x24, x9
-    b.lo    8f
-    sub     x24, x24, x23
-    add     x25, x21, x24
-    str     x22, [x25]
-    str     x24, [x21]
-    mov     x0, x19
-    mov     x1, x20
-    mov     x2, x21
-    mov     x3, x25
-    CALL_GLOBAL ssz_deserialize
-    cbz     x0, 2f
-    cmp     x0, #SSZ_BUFFER_TOO_SMALL
-    b.eq    8f
-    b       9f
-2:  mov     x1, x25
-    mov     x0, #0
-    LEAVE 16
-8:  mov     x0, #1
-    LEAVE 16
-9:  mov     x0, #2
-    LEAVE 16
-END_FUNCTION lantern_node_decode
-
 .if FORK == FORK_BELLATRIX
 /* x0 = the PowBlock of the node x0 whose block_hash is the 32 bytes at x1, or 0. Uses x9-x13. */
 LOCAL_FUNCTION lantern_node_pow_block

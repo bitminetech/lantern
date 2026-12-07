@@ -78,8 +78,8 @@ Light client updates and their proofs.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `light-client/full-node.md` and `light-client/sync-protocol.md` of altair, capella, deneb and electra. Fulu has no light-client folder: its light client types and rules are electra's.
-- Section: `block_to_light_client_header` of altair, capella and deneb `full-node.md`; `upgrade_lc_header_to_capella`, `upgrade_lc_header_to_deneb` and `upgrade_lc_header_to_electra` of their `fork.md`; `compute_merkle_proof` and the gindex functions (`current_sync_committee_gindex_at_slot`, `next_sync_committee_gindex_at_slot`, `finalized_root_gindex_at_slot`, `EXECUTION_PAYLOAD_GINDEX`); `is_better_update`, `is_sync_committee_update`, `is_finality_update`.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `light-client/full-node.md` and `light-client/sync-protocol.md` of altair, capella, deneb, electra and gloas. Fulu has no light-client folder: its light client types and rules are electra's.
+- Section: `block_to_light_client_header` of altair, capella, deneb and gloas `full-node.md`; `upgrade_lc_header_to_capella`, `upgrade_lc_header_to_deneb`, `upgrade_lc_header_to_electra` and `upgrade_lc_header_to_gloas` of their `fork.md`; `compute_merkle_proof` and the gindex functions (`current_sync_committee_gindex_at_slot`, `next_sync_committee_gindex_at_slot`, `finalized_root_gindex_at_slot`, `EXECUTION_PAYLOAD_GINDEX`, `EXECUTION_BLOCK_HASH_GINDEX_GLOAS`); `is_better_update`, `is_sync_committee_update`, `is_finality_update`.
 - `compute_merkle_proof` is asm-ssz `ssz_build_proof` (its proofs.md: the spec's name for `build_proof` of ssz-specs v0.1.0).
 - The light client data of a node (the `LcStore` functions): the model of the pinned test helper [tests/core/pyspec/eth_consensus_specs/test/helpers/light_client_data_collection.py](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/tests/core/pyspec/eth_consensus_specs/test/helpers/light_client_data_collection.py), which makes the `light_client/data_collection` vectors: `setup_lc_data_collection_test`, `_process_new_block_for_light_client`, `_create_lc_update`, `_cache_lc_data`, `_create_lc_update_from_lc_data`, `_create_lc_finality_update_from_lc_data`, `select_new_head`, `_process_head_change_for_light_client`, `_process_finalization_for_light_client`, `_create_lc_bootstrap` and the `get_light_client_*` reads. The spec's own rules for this data are `create_light_client_bootstrap`, `create_light_client_update` and the "Deriving light client data" section of altair `full-node.md`; the model applies them.
 
@@ -120,10 +120,12 @@ lantern_state_branch(state, field, cache, scratch, out) -> status
 - Takes the roots of the state's fields as lantern_state_root does, the cache brought up to the state the same way; with `cache` 0, or a tree's capacity passed, the roots of ssz_hash_tree_root of each field.
 - `LC_BRANCH_FINALIZED_ROOT`: the first root is hash_tree_root of `finalized_checkpoint.epoch`; the others are those of the field `finalized_checkpoint`.
 - The others: the siblings of the field's leaf in the tree of the field roots, padded with zero chunks to the next power of two, from the leaf's level up.
-- The objects of phase0 and gloas return `LANTERN_NO_STATE_ANSWER` and write nothing.
+- From gloas the state is a progressive container (its fields in the levels of a spine, light-client.md of asm-ssz progressive merkleization): the branch is the siblings of the field's leaf in its level (4^k leaves from leaf (4^k - 1) / 3 of level k, at depth 2k), then the root of the rest of the spine after level k (32 zero bytes after the last level that holds fields), then the roots of the levels k - 1 down to 0, then the active fields word (bit i of field i). Lantern computes them from the field roots with lantern_sr_level.
+- The object of phase0 returns `LANTERN_NO_STATE_ANSWER` and writes nothing.
 - The generalized index of `current_sync_committee` of `BeaconState`: 54 in altair to deneb, 86 in electra and fulu; its branch has 5; electra 6 roots.
 - The generalized index of `next_sync_committee` of `BeaconState`: 55 in altair to deneb, 87 in electra and fulu; its branch has 5; electra 6 roots.
 - The generalized index of `finalized_checkpoint.root` of `BeaconState`: 105 in altair to deneb, 169 in electra and fulu; its branch has 6; electra 7 roots.
+- From gloas: `current_sync_committee` (field 22) 2945, `next_sync_committee` (field 23) 2946, branches of 11 roots; `finalized_checkpoint.root` (field 20) 735, a branch of 9 roots (`CURRENT_SYNC_COMMITTEE_GINDEX_GLOAS`, `NEXT_SYNC_COMMITTEE_GINDEX_GLOAS`, `FINALIZED_ROOT_GINDEX_GLOAS`).
 
 ### Function never
 
@@ -144,7 +146,7 @@ lantern_state_branch(state, field, cache, scratch, out) -> status
 
 ## Function `lantern_execution_branch`
 
-The branch of the execution payload of a block body, as `compute_merkle_proof(body, EXECUTION_PAYLOAD_GINDEX)` gives it.
+The branch of the execution payload of a block body, as `compute_merkle_proof(body, EXECUTION_PAYLOAD_GINDEX)` gives it; from gloas that of `signed_execution_payload_bid.message.parent_block_hash`, at `EXECUTION_BLOCK_HASH_GINDEX_GLOAS`.
 
 ### Signature
 
@@ -158,7 +160,7 @@ lantern_execution_branch(body, scratch, out) -> status
 |---|---|---|
 | `body` | input | ByteList: the SSZ bytes of a `BeaconBlockBody` of the fork |
 | `scratch` | scratch | `Scratch` |
-| `out` | output | 4 roots, 32 bytes each |
+| `out` | output | 4 roots, 32 bytes each; from gloas 11 |
 
 ### Returns
 
@@ -169,9 +171,10 @@ lantern_execution_branch(body, scratch, out) -> status
 
 ### Function does
 
-- Decodes the body with ssz_decode of the fork's `BeaconBlockBody` at the end of `scratch`, then ssz_build_proof at generalized index 25.
+- Decodes the body with ssz_decode of the fork's `BeaconBlockBody` at the end of `scratch`, then ssz_build_proof at generalized index 25; from gloas at 2856.
 - Phase0 has no light client data: the phase0 object's copy returns `LANTERN_NO_STATE_ANSWER` and writes nothing.
 - The generalized index of `execution_payload` of `BeaconBlockBody`, from capella: 25 in altair to deneb, 25 in electra and fulu; its branch has 4 roots.
+- From gloas the body has no `execution_payload`: the generalized index of `signed_execution_payload_bid.message.parent_block_hash` is 2856 (`EXECUTION_BLOCK_HASH_GINDEX_GLOAS`), a branch of 11 roots.
 - A branch is the sibling of each node on the path from the leaf up to the root, in that order, 32 bytes each, as `compute_merkle_proof` gives it.
 
 ### Function never
@@ -187,7 +190,7 @@ lantern_execution_branch(body, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_execution_branch` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_execution_branch` inside the object.
+- Symbol: `lantern_<fork>_execution_branch` in the object of every fork, with `_` before it on macOS; `lantern_execution_branch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `body`, `scratch`, `out`.
 
@@ -212,7 +215,7 @@ lantern_is_better_update(new, old, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the answer.
-- `LANTERN_INVALID_ENCODING`: either is too short for the type's fixed part, or, from capella, an offset of a header points outside its bytes or before the fixed part. Nothing is written.
+- `LANTERN_INVALID_ENCODING`: either is too short for the type's fixed part, or, in capella to fulu, an offset of a header points outside its bytes or before the fixed part. Nothing is written.
 
 ### Function does
 
@@ -234,7 +237,7 @@ lantern_is_better_update(new, old, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_is_better_update` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_is_better_update` inside the object.
+- Symbol: `lantern_<fork>_is_better_update` in the object of every fork, with `_` before it on macOS; `lantern_is_better_update` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `new`, `old`, `out`.
 
@@ -260,12 +263,13 @@ lantern_block_to_light_client_header(block, scratch, out) -> status
 
 - `LANTERN_OK`: `out` holds them, its `count` set.
 - `LANTERN_INVALID_ENCODING`: `block` is no SSZ encoding of the type.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room, or `scratch` too little for the decoded block, the blinded block and the proof's work.
+- `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room, or `scratch` too little for the decoded block, the blinded block and the proof's work (from gloas the decoded block and the proof's work).
 
 ### Function does
 
 - `beacon`: the block's `slot`, `proposer_index`, `parent_root`, `state_root`, and as `body_root` hash_tree_root of its body.
 - From capella: `execution`, the `ExecutionPayloadHeader` that lantern_node_blinded_block puts in the body's place of the payload (node.md: `transactions_root` and `withdrawals_root` the hash_tree_root of the payload's lists; from deneb `blob_gas_used` and `excess_blob_gas` the payload's); `execution_branch`, lantern_execution_branch of the body.
+- From gloas: `execution_block_hash`, the `parent_block_hash` of the body's `signed_execution_payload_bid.message`; `execution_branch`, its branch at `EXECUTION_BLOCK_HASH_GINDEX_GLOAS` (11 roots). The header is 496 bytes, all fixed.
 - A block of the fork has an epoch of capella or later from capella on, so the spec's branch for an earlier epoch (an empty `execution`) never applies here: an earlier block's header is that of its own fork, then lantern_upgrade_lc_header.
 - Phase0 has no `LightClientHeader`: its header is altair's, the beacon fields alone, as the spec's data collection makes it (`_light_client_header_for_block` takes altair's for a block before altair).
 - Phase0 has no light client data: the phase0 object's copy returns `LANTERN_NO_STATE_ANSWER` and writes nothing.
@@ -283,18 +287,18 @@ lantern_block_to_light_client_header(block, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_block_to_light_client_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_block_to_light_client_header` inside the object.
+- Symbol: `lantern_<fork>_block_to_light_client_header` in the object of every fork, with `_` before it on macOS; `lantern_block_to_light_client_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `block`, `scratch`, `out`.
 
 ## Function `lantern_upgrade_lc_header`
 
-A `LightClientHeader` of the fork `from` as one of the fork: `upgrade_lc_header_to_capella`, `upgrade_lc_header_to_deneb` and `upgrade_lc_header_to_electra`, each that applies, in turn.
+A `LightClientHeader` of the fork `from` as one of the fork: `upgrade_lc_header_to_capella`, `upgrade_lc_header_to_deneb`, `upgrade_lc_header_to_electra` and `upgrade_lc_header_to_gloas`, each that applies, in turn.
 
 ### Signature
 
 ```
-lantern_upgrade_lc_header(header, from, out) -> status
+lantern_upgrade_lc_header(header, from, config, scratch, out) -> status
 ```
 
 ### Arguments
@@ -303,38 +307,43 @@ lantern_upgrade_lc_header(header, from, out) -> status
 |---|---|---|
 | `header` | input | ByteList: the SSZ bytes of a `LightClientHeader` of the fork `from` (altair's for phase0) |
 | `from` | input | u64: `FORK_*`, at most the fork |
+| `config` | input | `Config`: from gloas its `CAPELLA_FORK_EPOCH` and `DENEB_FORK_EPOCH` are read |
+| `scratch` | scratch | `Scratch`: from gloas at least `LC_UPGRADE_SCRATCH` bytes |
 | `out` | output | ByteList: the SSZ bytes of the fork's `LightClientHeader` |
 
 ### Returns
 
 - `LANTERN_OK`: `out` holds them, its `count` set.
 - `LANTERN_INVALID_EVENT`: `from` is above the fork. Nothing is written.
-- `LANTERN_INVALID_ENCODING`: the bytes are no header of the fork `from`: not 112 bytes before capella; from capella an offset of `execution` other than 244, or a payload header shorter than its fixed part, or whose `extra_data` offset is not its fixed size. Nothing is written.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room. Nothing is written.
+- `LANTERN_INVALID_ENCODING`: the bytes are no header of the fork `from`: not 112 bytes before capella; in capella to fulu an offset of `execution` other than 244, or a payload header shorter than its fixed part, or whose `extra_data` offset is not its fixed size, or, to gloas, with more than `MAX_EXTRA_DATA_BYTES` bytes of `extra_data`; from gloas not 496 bytes. Nothing is written.
+- `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room, or, to gloas, `scratch` too little for the payload header's bytes, its value and its proof's work. Nothing is written.
 
 ### Function does
 
 - `from` before capella and the fork capella or later: `beacon`, then an empty `ExecutionPayloadHeader` of the fork (zero bytes, `extra_data` empty) and a zero `execution_branch`.
 - `from` capella and the fork deneb or later: `blob_gas_used` and `excess_blob_gas` 0 join the payload header after `withdrawals_root`.
-- Else the same bytes: deneb, electra and fulu share the layout, as do altair and bellatrix.
+- To gloas from an earlier fork, `upgrade_lc_header_to_gloas` of the header as electra's (the steps before it applied): an empty electra header (every byte zero but the two offsets, no `extra_data`) gives 496 zero bytes. Else `beacon`; with the epoch of `beacon.slot` at least `DENEB_FORK_EPOCH`, `execution_block_hash` the payload header's `block_hash` and `execution_branch` normalize_merkle_branch of compute_merkle_proof of the deneb `ExecutionPayloadHeader` at `block_hash` (generalized index 44, 5 roots) and the header's `execution_branch`; at least `CAPELLA_FORK_EPOCH`, the same with the payload header as capella's (generalized index 28, 4 roots, the deneb fields dropped); else a zero hash and branch.
+- The payload header proved is decoded from its SSZ bytes at the end of `scratch`; the `size` field of `scratch` is restored.
+- Else the same bytes: deneb, electra and fulu share the layout, as do altair and bellatrix, and gloas with itself.
 - Phase0 has no light client data: the phase0 object's copy returns `LANTERN_NO_STATE_ANSWER` and writes nothing.
 
 ### Function never
 
-- Writes outside `out` and its own stack.
+- Writes outside `scratch`, `out` and its own stack.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- `LC_UPGRADE_SCRATCH` (4096) bytes of `scratch` are enough for any header.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_upgrade_lc_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_upgrade_lc_header` inside the object.
+- Symbol: `lantern_<fork>_upgrade_lc_header` in the object of every fork, with `_` before it on macOS; `lantern_upgrade_lc_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `header`, `from`, `out`.
+- Argument order: `header`, `from`, `config`, `scratch`, `out`.
 
 ## Function `lantern_lc_object`
 
@@ -365,12 +374,12 @@ lantern_lc_object(kind, header, sync_committee, branch, finalized_header, finali
 - `LANTERN_OK`: `out` holds them, its `count` set.
 - `LANTERN_NO_STATE_ANSWER`: phase0. Nothing is written.
 - `LANTERN_INVALID_EVENT`: `kind` is above 3, or a branch the kind uses has more roots than the fork's type. Nothing is written.
-- `LANTERN_INVALID_ENCODING`: a header the kind uses is no `LightClientHeader` of the fork: not 112 bytes before capella; from capella fewer bytes than 244 and the fork's payload header fixed part, or an offset of `execution` other than 244. Nothing is written.
+- `LANTERN_INVALID_ENCODING`: a header the kind uses is no `LightClientHeader` of the fork: not 112 bytes before capella, not 496 from gloas; in capella to fulu fewer bytes than 244 and the fork's payload header fixed part, or an offset of `execution` other than 244. Nothing is written.
 - `LANTERN_BUFFER_TOO_SMALL`: `out` has too little room. Nothing is written.
 
 ### Function does
 
-- The fields of the kind's type in order: before capella the headers' bytes in the fixed part; from capella an offset in the fixed part for each header, and the headers' bytes after the fixed part in field order.
+- The fields of the kind's type in order: before capella and from gloas the headers' bytes in the fixed part (the header has a fixed size); in capella to fulu an offset in the fixed part for each header, and the headers' bytes after the fixed part in field order.
 - Each branch with zero roots first, up to the root count of the fork's type: normalize_merkle_branch of electra `fork.md`.
 - `LC_OBJECT_BOOTSTRAP`: `header`, `sync_committee`, `branch`. `LC_OBJECT_UPDATE`: `header`, `sync_committee`, `branch`, `finalized_header`, `finality_branch`, `sync_aggregate`, `signature_slot`. `LC_OBJECT_FINALITY_UPDATE`: `header`, `finalized_header`, `finality_branch`, `sync_aggregate`, `signature_slot`. `LC_OBJECT_OPTIMISTIC_UPDATE`: `header`, `sync_aggregate`, `signature_slot`.
 - Phase0 has no light client data: the phase0 object's copy returns `LANTERN_NO_STATE_ANSWER` and writes nothing.
@@ -389,7 +398,7 @@ lantern_lc_object(kind, header, sync_committee, branch, finalized_header, finali
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_lc_object` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_lc_object` inside the object.
+- Symbol: `lantern_<fork>_lc_object` in the object of every fork, with `_` before it on macOS; `lantern_lc_object` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `kind`, `header`, `sync_committee`, `branch`, `finalized_header`, `finality_branch`, `sync_aggregate`, `counts`, `out`.
 
@@ -434,7 +443,7 @@ lantern_lc_anchor_header(block, scratch, out) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_lc_anchor_header` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_lc_anchor_header` inside the object.
+- Symbol: `lantern_<fork>_lc_anchor_header` in the object of every fork, with `_` before it on macOS; `lantern_lc_anchor_header` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `block`, `scratch`, `out`.
 
@@ -663,7 +672,7 @@ lantern_lc_on_head(lc, config, head, checkpoint, scratch) -> status
 
 - `LANTERN_OK`: the store holds the data of the head and the checkpoint.
 - `LANTERN_INVALID_UNKNOWN_BLOCK`: the store holds no `LcBlock` of `head`, or the checkpoint's epoch is not `GENESIS_EPOCH` and it holds none of its root.
-- `LANTERN_BUFFER_TOO_SMALL`: `periods`, `finalized` or `bootstraps` has too little room for the call, a record part too few free records once those nothing refers to are freed (1 header, 1 update), or `scratch` is below 8 bytes plus 8 for each `LcBlock`.
+- `LANTERN_BUFFER_TOO_SMALL`: `periods`, `finalized` or `bootstraps` has too little room for the call, a record part too few free records once those nothing refers to are freed (1 header, 1 update), or `scratch` is below 8 bytes plus 8 for each `LcBlock`, or below `LC_UPGRADE_SCRATCH` bytes.
 - With each status but `LANTERN_OK` the store holds the same data.
 
 ### Function does
@@ -995,7 +1004,7 @@ Whether a new LcUpdate is better than an old one.
 ### Signature
 
 ```
-lantern_lc_better(store, new, old, scratch) -> flag
+lantern_lc_better(store, new, old, scratch, config) -> flag
 ```
 
 ### Arguments
@@ -1006,10 +1015,12 @@ lantern_lc_better(store, new, old, scratch) -> flag
 | `new` | input | [`LcUpdate`](#type-lcupdate) |
 | `old` | input | [`LcUpdate`](#type-lcupdate) |
 | `scratch` | scratch | `LC_COMPARE_SCRATCH` bytes, checked by the caller |
+| `config` | input | `Config`, for lantern_upgrade_lc_header |
 
 ### Function does
 
 - Returns 1 when lantern_is_better_update of the new update's fork gives 1 for it and the old update upgraded to that fork, else 0.
+- `scratch` holds the two updates' bytes, then the two upgraded headers' (`24 + LC_HEADER_ROOM` bytes each), then the `LC_UPGRADE_SCRATCH` bytes of lantern_upgrade_lc_header.
 
 ### Function never
 
@@ -1017,14 +1028,14 @@ lantern_lc_better(store, new, old, scratch) -> flag
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_lc_better`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `store`, `new`, `old`, `scratch`.
+- Argument order: `store`, `new`, `old`, `scratch`, `config`.
 
 ## Function `lantern_lc_collect`
 
@@ -1106,7 +1117,7 @@ A new LcHeader that holds the empty header of a fork.
 ### Signature
 
 ```
-lantern_lc_empty_header(store, fork) -> reference
+lantern_lc_empty_header(store, fork, config, scratch) -> reference
 ```
 
 ### Arguments
@@ -1115,6 +1126,8 @@ lantern_lc_empty_header(store, fork) -> reference
 |---|---|---|
 | `store` | state | [`LcStore`](#type-lcstore) |
 | `fork` | input | u64 in a register |
+| `config` | input | `Config`, for lantern_upgrade_lc_header |
+| `scratch` | scratch | `Scratch`, for lantern_upgrade_lc_header |
 
 ### Caller must
 
@@ -1137,7 +1150,7 @@ lantern_lc_empty_header(store, fork) -> reference
 - Role: L0.
 - Symbol: `lantern_lc_empty_header`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `store`, `fork`.
+- Argument order: `store`, `fork`, `config`, `scratch`.
 
 ## Function `lantern_lc_equal`
 
@@ -1300,7 +1313,7 @@ A new LcUpdate: the update of an entry with a signature slot, a sync aggregate a
 ### Signature
 
 ```
-lantern_lc_make_update(store, entry, signature_slot, aggregate, committee) -> reference
+lantern_lc_make_update(store, entry, signature_slot, aggregate, committee, config, scratch) -> reference
 ```
 
 ### Arguments
@@ -1312,6 +1325,8 @@ lantern_lc_make_update(store, entry, signature_slot, aggregate, committee) -> re
 | `signature_slot` | input | u64 in a register |
 | `aggregate` | input | `SyncAggregate` |
 | `committee` | input | u64 in a register: an [`LcCommittee`](#type-lccommittee) reference, or 0 for a finality update |
+| `config` | input | `Config`, for lantern_upgrade_lc_header |
+| `scratch` | scratch | `Scratch` of at least `LC_UPGRADE_SCRATCH` bytes, for lantern_upgrade_lc_header |
 
 ### Caller must
 
@@ -1331,14 +1346,15 @@ lantern_lc_make_update(store, entry, signature_slot, aggregate, committee) -> re
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_lc_make_update`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `store`, `entry`, `signature_slot`, `aggregate`, `committee`.
+- Argument order: `store`, `entry`, `signature_slot`, `aggregate`, `committee`, `config`, `scratch`.
+- On x86-64 `scratch`, the seventh argument, is on the stack, as the core ABI says.
 
 ## Function `lantern_lc_mark`
 
@@ -2621,11 +2637,12 @@ An update, or a finality update.
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/light_client/single_merkle_proof/` of altair to fulu, for mainnet and minimal.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/light_client/single_merkle_proof/` of altair to gloas, for mainnet and minimal.
   - `BeaconState`: the runner decodes `object` and checks lantern_state_branch of the case's field (`current_sync_committee_merkle_proof`, `next_sync_committee_merkle_proof`, `finality_root_merkle_proof`) against `branch`, with and without a `StateCache`; is_valid_merkle_branch of `leaf` at `leaf_index` must rebuild hash_tree_root of the state.
-  - `BeaconBlockBody` (capella to fulu, `execution_merkle_proof`): lantern_execution_branch of `object` against `branch`.
-- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/light_client/update_ranking/` of altair to fulu: the generator adds to each case, from `is_better_update` of the spec module, its answer for each ordered pair of the case's updates; lantern_is_better_update must give each.
-- Lantern's cases `<preset>-<fork>-lc-header.bin` of phase0 to fulu, made by tests/generator/light_client.py with the pinned spec from the blocks of the `light_client/data_collection` cases: for each block of the fork, `block_to_light_client_header` of its fork's module (altair's for phase0); and for each header of an earlier fork, its upgrade to the fork by the spec's `upgrade_lc_header_to_*`. The runner checks lantern_block_to_light_client_header and lantern_upgrade_lc_header against them, and each output one byte short.
+  - `BeaconBlockBody` (capella to gloas, `execution_merkle_proof`): lantern_execution_branch of `object` against `branch`.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/light_client/update_ranking/` of altair to gloas: the generator adds to each case, from `is_better_update` of the spec module, its answer for each ordered pair of the case's updates; lantern_is_better_update must give each.
+- Lantern's cases `<preset>-<fork>-lc-header.bin` of phase0 to gloas, made by tests/generator/light_client.py with the pinned spec from the blocks of the `light_client/data_collection` cases and the `sanity/blocks` cases of the forks up to the fork: for each block of the fork, `block_to_light_client_header` of its fork's module (altair's for phase0); and for each header of an earlier fork, its upgrade to the fork by the spec's `upgrade_lc_header_to_*`. The runner checks lantern_block_to_light_client_header and lantern_upgrade_lc_header against them, and each output one byte short.
+  - Gloas cases carry the case's `config` (its fork epochs pick the branch of `upgrade_lc_header_to_gloas`), and add, for the first header of each earlier fork: its upgrade with every fork at epoch 0 (`at_0`), and, from capella, its upgrade with the most `extra_data` bytes (`extra_data`); then the empty header of altair, capella and deneb (`empty`). The runner gives lantern_upgrade_lc_header exactly `LC_UPGRADE_SCRATCH` bytes of scratch and checks the bytes after it are untouched.
 - consensus-spec-tests v1.7.0-beta.5, `tests/minimal/<fork>/light_client/data_collection/` of altair to fulu (the cases of bellatrix and capella cross two forks, with the fork epochs of their `config.yaml`). The runner follows the case's steps:
   - `initial_state`: lantern_node_anchor of it gives the anchor block, the model's genesis block; then lantern_lc_store_init.
   - `new_block`: the block's state transition on its parent's post-state, the state crossing each fork boundary before it (process_slots to the fork's first slot, then lantern_node_upgrade); then lantern_lc_on_block.

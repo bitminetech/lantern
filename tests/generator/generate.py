@@ -120,8 +120,9 @@ def fetch(url, sha256, path):
         fail(f"{url} has SHA-256 {h.hexdigest()}, expected {sha256}")
 
 
-def read_cases(archive, forks, runners):
-    """Yield (fork, runner, handler, suite, case, {file name: bytes}) for the cases of forks in one archive."""
+def read_cases(archive, forks, runners, lc_forks=()):
+    """Yield (fork, runner, handler, suite, case, {file name: bytes}) for the cases of forks in one archive,
+    and the sanity blocks cases of lc_forks (the blocks of light_client.header_cases)."""
     current, files = None, {}
 
     def flush():
@@ -132,9 +133,12 @@ def read_cases(archive, forks, runners):
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
             m = CASE.search(member.name) if member.isfile() else None
-            if not m or m.group(3) in SKIP or (runners and m.group(3) not in runners):
+            if not m or m.group(3) in SKIP:
                 continue
-            if m.group(2) not in forks and (m.group(2), m.group(3)) not in EVERY_FORK:
+            lc_blocks = m.group(2) in lc_forks and (m.group(3), m.group(4)) == ("sanity", "blocks")
+            if runners and m.group(3) not in runners and not lc_blocks:
+                continue
+            if m.group(2) not in forks and (m.group(2), m.group(3)) not in EVERY_FORK and not lc_blocks:
                 continue
             key = m.groups()[1:6]
             if key != current:
@@ -360,14 +364,19 @@ def main():
         attrewards = {}  # the node-attrewards cases of each fork, from the rewards cases
         attributes = {}  # the engine-payload_attributes cases of each fork, from operations pre states
         lc_blocks = {}  # the blocks of the sanity and light client cases of each fork, for light_client.header_cases
+        want_lc = not runners or "light_client" in runners
+        # the upgrade cases take the blocks of every fork up to the last asked for
+        lc_forks = FORKS[: max(FORKS.index(fork) for fork in forks) + 1] if want_lc else ()
         for archive, _ in archives:
-            for fork, runner, handler, suite, case, data in read_cases(sources / archive, forks, runners):
+            for fork, runner, handler, suite, case, data in read_cases(sources / archive, forks, runners, lc_forks):
                 name = f"{suite}/{case}"
-                if (runner, handler) in (("sanity", "blocks"), ("light_client", "data_collection")) and (not runners or "light_client" in runners):
+                if (runner, handler) in (("sanity", "blocks"), ("light_client", "data_collection")) and want_lc:
                     for key in sorted(k for k in data if k.startswith("block")):  # the blocks of lantern's light client cases
                         block = snappy.uncompress(data[key])
                         lc_blocks.setdefault(light_client.block_fork(fork, preset, block), []).append(
                             (f"{runner}/{name}/{key.split('.')[0]}", block))
+                if fork not in forks or (runners and runner not in runners):
+                    continue  # read for the light client's blocks only
                 if (runner, handler) in SKIP_HANDLERS:
                     continue
                 file = f"{preset}-{fork}-{runner}-{handler}.bin"

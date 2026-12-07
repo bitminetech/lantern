@@ -19,6 +19,8 @@ Copies of states, and their hash caches.
 - [`lantern_sr_tree`](#function-lantern_sr_tree): the root of one field of a state, from its CacheTree.
 - [`lantern_sr_spine`](#function-lantern_sr_spine): the root of a progressive list from its spine of CacheTrees, one for each level.
 - [`lantern_sr_top`](#function-lantern_sr_top): the root of a BeaconState, a progressive container, from the roots of its fields in the work area.
+- [`lantern_sr_level`](#function-lantern_sr_level): one level of the spine of a BeaconState, hashed in place to its root, with the siblings on one leaf's path.
+- [`lantern_sr_levels_used`](#function-lantern_sr_levels_used): the levels of the spine of a BeaconState that hold fields.
 - [`lantern_sr_job`](#function-lantern_sr_job): a job of lantern_sr_tree: the leaves and lower levels of a range.
 - [`lantern_sr_leaves`](#function-lantern_sr_leaves): the leaves of a range of a CacheTree.
 - [`lantern_sr_levels`](#function-lantern_sr_levels): the parents of dirty nodes, level by level, of a range of a CacheTree.
@@ -610,7 +612,7 @@ lantern_sr_top(out)
 
 ### Function does
 
-- From the last level of the spine that holds fields down to level 0: the level's 4^k leaves from leaf (4^k - 1) / 3 are hashed in place up to depth 2k, a node past the fields being the zero hash of its level; the level's root is hashed on the left of the spine's root after it, which starts as 32 zero bytes.
+- From the last level of the spine that holds fields (lantern_sr_levels_used) down to level 0: the level is hashed in place to its root (lantern_sr_level); the level's root is hashed on the left of the spine's root after it, which starts as 32 zero bytes.
 - Then mixes in the active fields word, bit i for field i of the `SR_COUNT` fields.
 
 ### Function never
@@ -628,6 +630,79 @@ lantern_sr_top(out)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the work area, with the field roots in its leaves, in x23, r14, s5.
 - Argument order: `out`.
+
+## Function `lantern_sr_level`
+
+One level of the spine of a BeaconState, hashed in place to its root, with the siblings on one leaf's path.
+
+### Signature
+
+```
+lantern_sr_level(k, leaf, out) -> (cursor, root)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `k` | input | u64 in a register: the level, at most the last that holds fields |
+| `leaf` | input | u64 in a register: the index in the level of one of its leaves, or all ones for none |
+| `out` | output | the siblings on that leaf's path, 32 bytes each; 0 with `leaf` all ones |
+
+### Function does
+
+- The level's 4^k leaves are the work area's leaves from leaf (4^k - 1) / 3; those past the `SR_COUNT` fields are the zero hash. Hashes them in place up to depth 2k, a node past the nodes of a depth being the zero hash of that depth, so the level's root ends at its first leaf.
+- With `leaf` not all ones: before each depth is hashed, the sibling of the node on the leaf's path (a node, or the zero hash of the depth) goes to `out` on; 2k roots, from the leaf up.
+- Returns `cursor`, `out` after the roots written, and `root`, the address of the level's root in the work area.
+
+### Function never
+
+- Writes outside the work area's leaves of the level, `out` and its own stack.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sr_level`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the work area, with the field roots in its leaves and the zero hashes, in x23, r14, s5.
+- The values come back on ARM64 in x0 and x1; on x86-64 in rax and rdx; on RISC-V in a0 and a1.
+- Argument order: `k`, `leaf`, `out`.
+
+## Function `lantern_sr_levels_used`
+
+The levels of the spine of a BeaconState that hold fields.
+
+### Signature
+
+```
+lantern_sr_levels_used() -> count
+```
+
+### Function does
+
+- Returns the least n with (4^n - 1) / 3 at least `SR_COUNT`: level k holds the fields from (4^k - 1) / 3 on.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sr_levels_used`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it uses besides the return value: x9 to x12 on ARM64; rcx, rdx and rdi on x86-64; t0 to t2 on RISC-V.
 
 ## Function `lantern_sr_job`
 

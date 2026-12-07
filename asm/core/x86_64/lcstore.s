@@ -442,12 +442,15 @@ LOCAL_FUNCTION lantern_lc_beacon_root
 END_FUNCTION lantern_lc_beacon_root
 
 # rax = a new LcHeader of the fork rsi in the store rdi (reserved before), the empty header of
-# the fork: lantern_upgrade_lc_header of 112 zero bytes from altair. rbx the store, rbp the fork,
-# r12 the reference. Locals: L the ByteList of the zero bytes.
+# the fork: lantern_upgrade_lc_header of 112 zero bytes from altair with the config rdx and the
+# scratch rcx. rbx the store, rbp the fork, r12 the reference, r13 config, r14 scratch. Locals: L
+# the ByteList of the zero bytes.
 LOCAL_FUNCTION lantern_lc_empty_header
     ENTER 144
     mov     %rdi, %rbx
     mov     %rsi, %rbp
+    mov     %rdx, %r13
+    mov     %rcx, %r14
     lea     L(%rsp), %rdi
     mov     $144, %esi
     call    lantern_zero
@@ -464,9 +467,11 @@ LOCAL_FUNCTION lantern_lc_empty_header
     call    lantern_lc_ref
     mov     %rbp, LcHeader_fork(%rax)
     movq    $(24 + LC_HEADER_ROOM), LcHeader_header(%rax)
-    lea     LcHeader_header(%rax), %rdx
+    lea     LcHeader_header(%rax), %r8
     lea     L(%rsp), %rdi
     mov     $FORK_ALTAIR, %esi
+    mov     %r13, %rdx
+    mov     %r14, %rcx
     mov     %rbp, %r10
     FORK_CALL upgrade_lc_header
     mov     %r12, %rax
@@ -475,16 +480,21 @@ END_FUNCTION lantern_lc_empty_header
 
 # rax = a new LcUpdate (reserved before, with one LcHeader) in the store rdi: the update of
 # entry rsi (light-client.md, The update of an entry) with the signature slot rdx, the sync
-# aggregate at rcx and the LcCommittee r8 (0: a finality update). rbx the store, rbp the entry, r12
-# the update's reference, r13 the update, r14 its fork, r15 a finalized entry or header; S7 the
-# entry's reference, S8 the signature slot, S9 the aggregate, S10 the committee.
+# aggregate at rcx and the LcCommittee r8 (0: a finality update); the config r9 and the scratch,
+# the seventh argument (at least LC_UPGRADE_SCRATCH bytes), for lantern_upgrade_lc_header. rbx the
+# store, rbp the entry, r12 the update's reference, r13 the update, r14 its fork, r15 a finalized
+# entry or header; S7 the entry's reference, S8 the signature slot, S9 the aggregate, S10 the
+# committee. Locals: L config, L + 8 scratch.
 LOCAL_FUNCTION lantern_lc_make_update
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, S7(%rsp)
     mov     %rdx, S8(%rsp)
     mov     %rcx, S9(%rsp)
     mov     %r8, S10(%rsp)
+    mov     %r9, L(%rsp)
+    mov     (16 + 96)(%rsp), %rax           # the seventh argument
+    mov     %rax, (L + 8)(%rsp)
     mov     $LC_PART_UPDATES, %esi
     call    lantern_lc_alloc
     mov     %rax, %r12
@@ -555,9 +565,11 @@ LOCAL_FUNCTION lantern_lc_make_update
     call    lantern_lc_ref
     mov     %r14, LcHeader_fork(%rax)
     movq    $(24 + LC_HEADER_ROOM), LcHeader_header(%rax)
-    lea     LcHeader_header(%rax), %rdx
+    lea     LcHeader_header(%rax), %r8
     lea     LcHeader_header(%r15), %rdi
     mov     LcHeader_fork(%r15), %rsi
+    mov     L(%rsp), %rdx
+    mov     (L + 8)(%rsp), %rcx
     mov     %r14, %r10
     FORK_CALL upgrade_lc_header
 3:  lea     LcUpdate_finality_branch(%r13), %rdi
@@ -575,10 +587,12 @@ LOCAL_FUNCTION lantern_lc_make_update
     call    lantern_zero
 6:  mov     %rbx, %rdi
     mov     %r14, %rsi
+    mov     L(%rsp), %rdx
+    mov     (L + 8)(%rsp), %rcx
     call    lantern_lc_empty_header
     mov     %rax, LcUpdate_finalized_header(%r13)
 7:  mov     %r12, %rax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_lc_make_update
 
 
@@ -623,14 +637,15 @@ END_FUNCTION lantern_lc_make_update
 
 # rax = 1 when lantern_is_better_update of the LcUpdate rsi's fork gives 1 for it and the
 # LcUpdate rdx upgraded to that fork, in the store rdi with the scratch rcx (LC_COMPARE_SCRATCH
-# bytes, checked before); else 0. rbx the store, rbp the new update, r12 the old one's reference,
-# r13 the scratch's buffers, r14 the new update's fork, r15 the old one's fork; S7 the old update.
-# Locals: L the parts, L + 72 the answer.
+# bytes, checked before) and the config r8; else 0. rbx the store, rbp the new update, r12 the old
+# one's reference, r13 the scratch's buffers, r14 the new update's fork, r15 the old one's fork; S7
+# the old update. Locals: L the parts, L + 72 the answer, L + 80 config.
 LOCAL_FUNCTION lantern_lc_better
-    ENTER 80
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rdx, %r12
     lea     8(%rcx), %r13
+    mov     %r8, (L + 80)(%rsp)
     mov     %rsi, %rdx
     mov     $LC_PART_UPDATES, %esi
     call    lantern_lc_ref
@@ -664,20 +679,26 @@ LOCAL_FUNCTION lantern_lc_better
     LC_BETTER_PARTS S7(%rsp), %r15
     cmp     %r14, %r15
     je      1f
-    lea     (2 * (24 + LC_UPDATE_ROOM))(%r13), %rdx   # the headers' buffers, after the two updates'
-    movq    $(24 + LC_HEADER_ROOM), (%rdx)
+    lea     (2 * (24 + LC_UPDATE_ROOM))(%r13), %r8  # the headers' buffers, after the two updates'
+    movq    $(24 + LC_HEADER_ROOM), (%r8)
     mov     (L + LcParts_header)(%rsp), %rdi
-    mov     %rdx, (L + LcParts_header)(%rsp)
+    mov     %r8, (L + LcParts_header)(%rsp)
     mov     %r15, %rsi
+    mov     (L + 80)(%rsp), %rdx
+    lea     (2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM))(%r13), %rcx  # the upgrade's scratch, after them
+    movq    $LC_UPGRADE_SCRATCH, (%rcx)
     mov     %r14, %r10
     FORK_CALL upgrade_lc_header
     test    %rax, %rax
     jnz     9f
-    lea     (2 * (24 + LC_UPDATE_ROOM) + 24 + LC_HEADER_ROOM)(%r13), %rdx
-    movq    $(24 + LC_HEADER_ROOM), (%rdx)
+    lea     (2 * (24 + LC_UPDATE_ROOM) + 24 + LC_HEADER_ROOM)(%r13), %r8
+    movq    $(24 + LC_HEADER_ROOM), (%r8)
     mov     (L + LcParts_finalized_header)(%rsp), %rdi
-    mov     %rdx, (L + LcParts_finalized_header)(%rsp)
+    mov     %r8, (L + LcParts_finalized_header)(%rsp)
     mov     %r15, %rsi
+    mov     (L + 80)(%rsp), %rdx
+    lea     (2 * (24 + LC_UPDATE_ROOM) + 2 * (24 + LC_HEADER_ROOM))(%r13), %rcx
+    movq    $LC_UPGRADE_SCRATCH, (%rcx)
     mov     %r14, %r10
     FORK_CALL upgrade_lc_header
     test    %rax, %rax
@@ -709,9 +730,9 @@ LOCAL_FUNCTION lantern_lc_better
     test    %rax, %rax
     jnz     9f
     mov     (L + 72)(%rsp), %rax
-    LEAVE 80
+    LEAVE 96
 9:  xor     %eax, %eax
-    LEAVE 80
+    LEAVE 96
 END_FUNCTION lantern_lc_better
 
 # rax = status: the LcBlock of the block rcx (ByteList) with its post-state rdx in the store
@@ -937,7 +958,11 @@ LOCAL_FUNCTION lantern_lc_add_block
     lea     LcBlock_sync_aggregate(%rcx), %rax
     mov     LcBlock_next_sync_committee(%rcx), %r8
     mov     %rax, %rcx
+    mov     %rbp, %r9
+    sub     $16, %rsp                       # the seventh argument: scratch
+    mov     %r15, (%rsp)
     call    lantern_lc_make_update
+    add     $16, %rsp
     mov     %rax, (L + 64)(%rsp)
     mov     S7(%rsp), %rcx
     mov     LcBlock_best(%rcx), %rdx
@@ -946,6 +971,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     %rbx, %rdi
     mov     %rax, %rsi
     mov     %r15, %rcx
+    mov     %rbp, %r8
     call    lantern_lc_better
     test    %rax, %rax
     jz      50f
@@ -1364,6 +1390,9 @@ FUNCTION lantern_lc_on_head
     jnz     98f
     mov     LcStore_blocks(%rbx), %rax
     lea     8(,%rax,8), %rax
+    mov     $LC_UPGRADE_SCRATCH, %ecx       # and lantern_upgrade_lc_header's
+    cmp     %rcx, %rax
+    cmovb   %rcx, %rax
     cmp     %rax, (%r14)
     jb      98f
     mov     %rbx, %rdi
@@ -1524,7 +1553,11 @@ FUNCTION lantern_lc_on_head
     mov     S9(%rsp), %rcx
     add     $LcBlock_sync_aggregate, %rcx
     xor     %r8d, %r8d
+    mov     %rbp, %r9
+    sub     $16, %rsp                       # the seventh argument: scratch
+    mov     %r14, (%rsp)
     call    lantern_lc_make_update
+    add     $16, %rsp
     mov     %rax, LcStore_latest(%rbx)
     jmp     30f
 12: movq    $0, LcStore_latest(%rbx)
