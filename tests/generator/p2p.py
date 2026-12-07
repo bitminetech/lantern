@@ -22,7 +22,7 @@ U64 = (1 << 64) - 1
 FAR_FUTURE_EPOCH = U64
 ROOT = bytes(range(32))
 
-# A config with every fork two epochs apart and two BPO forks after fulu.
+# A config with every fork two epochs apart, two BPO forks after fulu and gloas between them.
 SCHEDULE = {
     "ALTAIR_FORK_EPOCH": 2,
     "BELLATRIX_FORK_EPOCH": 4,
@@ -30,6 +30,7 @@ SCHEDULE = {
     "DENEB_FORK_EPOCH": 8,
     "ELECTRA_FORK_EPOCH": 10,
     "FULU_FORK_EPOCH": 12,
+    "GLOAS_FORK_EPOCH": 16,
     "BLOB_SCHEDULE": [{"EPOCH": 14, "MAX_BLOBS_PER_BLOCK": 12}, {"EPOCH": 17, "MAX_BLOBS_PER_BLOCK": 20}],
 }
 # Topic names (include/lantern.inc GOSSIP_*), and whether each has a subnet.
@@ -78,10 +79,10 @@ def run(spec, config, f):
 
 
 def fork_epochs(spec, fork):
-    """The fork epochs a client of the fork knows, and the BPO epochs of fulu."""
+    """The fork epochs a client of the fork knows, and from fulu on the BPO epochs."""
     names = FORKS[1 : FORKS.index(fork) + 1]
     epochs = [int(getattr(spec.config, f"{name.upper()}_FORK_EPOCH")) for name in names]
-    if fork == "fulu":
+    if FORKS.index(fork) >= FORKS.index("fulu"):
         epochs += [int(e["EPOCH"]) for e in spec.config.BLOB_SCHEDULE if e["EPOCH"] >= spec.config.FULU_FORK_EPOCH]
     return epochs
 
@@ -143,7 +144,7 @@ def cases(fork, preset):
                 out = run(spec, config, lambda: enr_fork_id(spec, fork, root, epoch))
                 parts = {"config": config, "input": {"genesis_validators_root": root, "current_epoch": epoch}, "output": out}
                 yield "compute_enr_fork_id", f"{cname}_{rname}_{epoch}", parts
-                if fork == "fulu":
+                if FORKS.index(fork) >= FORKS.index("fulu"):
                     out = run(spec, config, lambda: next_fork_digest(spec, fork, root, epoch))
                     yield "compute_next_fork_digest", f"{cname}_{rname}_{epoch}", dict(parts, output=out)
 
@@ -152,10 +153,21 @@ def cases(fork, preset):
         out = run(spec, config, lambda: int(spec.compute_attestation_subnet_prefix_bits()))
         yield "compute_attestation_subnet_prefix_bits", f"extra_{extra}", {"config": config, "input": {}, "output": out}
 
-    for delay, quotient in ((None, None), (0, 0), (5, 11), (U64 - 3, 6), (U64 - 3, 8), (U64, 1), (U64, 2)):
-        config = {} if delay is None else {"MIN_VALIDATOR_WITHDRAWABILITY_DELAY": delay, "CHURN_LIMIT_QUOTIENT": quotient}
-        out = run(spec, config, lambda: int(spec.compute_min_epochs_for_block_requests()))
-        yield "compute_min_epochs_for_block_requests", f"{delay}_{quotient}", {"config": config, "input": {}, "output": out}
+    if fork != "gloas":
+        for delay, quotient in ((None, None), (0, 0), (5, 11), (U64 - 3, 6), (U64 - 3, 8), (U64, 1), (U64, 2)):
+            config = {} if delay is None else {"MIN_VALIDATOR_WITHDRAWABILITY_DELAY": delay, "CHURN_LIMIT_QUOTIENT": quotient}
+            out = run(spec, config, lambda: int(spec.compute_min_epochs_for_block_requests()))
+            yield "compute_min_epochs_for_block_requests", f"{delay}_{quotient}", {"config": config, "input": {}, "output": out}
+    else:  # EIP-8061: each product, sum and quotient a Uint64; a 0 denominator raises
+        rows = [(None, None, None), (0, 0, 0), (5, 11, 13), (256, 1, 0), (256, 0, 1), (U64 - 1, 4, 4), (U64, 4, 4),
+                (0, U64 // 3, 1), (0, U64 // 3, 2), (0, U64 // 3 + 1, 1), (0, 0, U64 // 2 + 1), (0, 0, U64 // 2),
+                (7, 1 << 32, 1 << 30), (7, 1 << 32, 1 << 31)]
+        for delay, quotient, consolidation in rows:
+            config = {} if delay is None else {"MIN_VALIDATOR_WITHDRAWABILITY_DELAY": delay, "CHURN_LIMIT_QUOTIENT_GLOAS": quotient,
+                                               "CONSOLIDATION_CHURN_LIMIT_QUOTIENT": consolidation}
+            out = run(spec, config, lambda: int(spec.compute_min_epochs_for_block_requests()))
+            parts = {"config": config, "input": {}, "output": out}
+            yield "compute_min_epochs_for_block_requests", f"{delay}_{quotient}_{consolidation}", parts
 
     top = (U64 - 32) * 6 // 7  # near the largest n whose length fits
     for n in [0, 1, 5, 6, 7, 12, 100, 65536, 10485760, U64] + list(range(top - 6, top + 7)):
@@ -195,11 +207,24 @@ def cases(fork, preset):
             config = {} if blocks is None else {"MAX_REQUEST_BLOCKS_DENEB": blocks, limit: blobs}
             out = run(spec, config, lambda: int(spec.compute_max_request_blob_sidecars()))
             yield "compute_max_request_blob_sidecars", f"{blocks}_{blobs}", {"config": config, "input": {}, "output": out}
-    if fork == "fulu":
+    if FORKS.index(fork) >= FORKS.index("fulu"):
         for blocks in (None, 0, U64 // spec.NUMBER_OF_COLUMNS, U64 // spec.NUMBER_OF_COLUMNS + 1):
             config = {} if blocks is None else {"MAX_REQUEST_BLOCKS_DENEB": blocks}
             out = run(spec, config, lambda: int(spec.compute_max_request_data_column_sidecars()))
             yield "compute_max_request_data_column_sidecars", f"{blocks}", {"config": config, "input": {}, "output": out}
+    if fork == "gloas":
+        schedules = [
+            ("preset", {}),
+            ("schedule", {"BLOB_SCHEDULE": SCHEDULE["BLOB_SCHEDULE"]}),
+            ("electra_largest", {"MAX_BLOBS_PER_BLOCK_ELECTRA": 30, "BLOB_SCHEDULE": SCHEDULE["BLOB_SCHEDULE"]}),
+            ("empty", {"MAX_BLOBS_PER_BLOCK_ELECTRA": 0, "BLOB_SCHEDULE": []}),
+            ("unsorted", {"MAX_BLOBS_PER_BLOCK_ELECTRA": 1, "BLOB_SCHEDULE": [{"EPOCH": 40, "MAX_BLOBS_PER_BLOCK": 3},
+                                                                             {"EPOCH": 5, "MAX_BLOBS_PER_BLOCK": 64},
+                                                                             {"EPOCH": 9, "MAX_BLOBS_PER_BLOCK": 2}]}),
+        ]
+        for cname, config in schedules:
+            out = run(spec, config, lambda: int(spec.compute_max_data_column_sidecar_size()))
+            yield "compute_max_data_column_sidecar_size", cname, {"config": config, "input": {}, "output": out}
 
     digests = [bytes(4), bytes.fromhex("446a7232"), bytes.fromhex("ff00a0b1")]
     for k, digest in enumerate(digests):

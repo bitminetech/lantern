@@ -81,6 +81,7 @@ SPEC_LEAF compute_attestation_subnet_prefix_bits
     ret
 SPEC_END compute_attestation_subnet_prefix_bits
 
+.if FORK <= FORK_FULU
 SPEC_LEAF compute_min_epochs_for_block_requests
     LDQ     a2, a0, CONFIG_MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     LDQ     a3, a0, CONFIG_CHURN_LIMIT_QUOTIENT
@@ -92,6 +93,69 @@ SPEC_LEAF compute_min_epochs_for_block_requests
 9:  li      a0, LANTERN_INVALID_OVERFLOW
     ret
 SPEC_END compute_min_epochs_for_block_requests
+.else
+/*
+ * MIN_VALIDATOR_WITHDRAWABILITY_DELAY + (numerator // denominator) // 2, with numerator
+ * 3 * CHURN_LIMIT_QUOTIENT_GLOAS * CONSOLIDATION_CHURN_LIMIT_QUOTIENT and denominator
+ * 2 * CONSOLIDATION_CHURN_LIMIT_QUOTIENT + 3 * CHURN_LIMIT_QUOTIENT_GLOAS, each step a Uint64.
+ */
+SPEC_LEAF compute_min_epochs_for_block_requests
+    LDQ     a3, a0, CONFIG_CHURN_LIMIT_QUOTIENT_GLOAS
+    LDQ     a4, a0, CONFIG_CONSOLIDATION_CHURN_LIMIT_QUOTIENT
+    li      a5, 3
+    mulhu   t0, a3, a5                      # 3 * CHURN_LIMIT_QUOTIENT_GLOAS
+    bnez    t0, 9f
+    mul     a3, a3, a5
+    mulhu   t0, a3, a4                      # the numerator
+    bnez    t0, 9f
+    mul     t0, a3, a4
+    add     t1, a4, a4                      # the denominator
+    bltu    t1, a4, 9f
+    add     t2, t1, a3
+    bltu    t2, t1, 9f
+    beqz    t2, 9f                          # a division by 0 raises
+    divu    t0, t0, t2
+    srli    t0, t0, 1
+    LDQ     a2, a0, CONFIG_MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    add     a3, a2, t0
+    bltu    a3, a2, 9f
+    sd      a3, 0(a1)
+    RETURN_OK
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+SPEC_END compute_min_epochs_for_block_requests
+
+/*
+ * The SSZ bytes of a DataColumnSidecar of max_blobs Cells and KZGProofs: max_blobs is the largest of
+ * MAX_BLOBS_PER_BLOCK_ELECTRA and every MAX_BLOBS_PER_BLOCK of BLOB_SCHEDULE; 56 fixed bytes (index,
+ * two offsets, slot, beacon_block_root), then a Cell and a KZGProof for each blob.
+ */
+SPEC_LEAF compute_max_data_column_sidecar_size
+    LDQ     a2, a0, CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA
+    LDQ     a3, a0, CONFIG_BLOB_SCHEDULE_COUNT
+    li      t0, CONFIG_BLOB_SCHEDULE_MAX
+    bleu    a3, t0, 1f
+    mv      a3, t0
+1:  addi    t1, a0, CONFIG_BLOB_SCHEDULE + 8
+2:  beqz    a3, 3f
+    ld      a4, 0(t1)
+    addi    t1, t1, 16
+    addi    a3, a3, -1
+    bgeu    a2, a4, 2b
+    mv      a2, a4
+    j       2b
+3:  li      a3, FIELD_ELEMENTS_PER_CELL * BYTES_PER_FIELD_ELEMENT + 48
+    mulhu   a4, a2, a3
+    bnez    a4, 9f
+    mul     a2, a2, a3
+    addi    a3, a2, 8 + 4 + 4 + 8 + 32
+    bltu    a3, a2, 9f
+    sd      a3, 0(a1)
+    RETURN_OK
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+SPEC_END compute_max_data_column_sidecar_size
+.endif
 
 /* a0 = 32 + a0 + a0 // 6, and a1 = 1 on overflow, else 0. Uses t0, t1. */
 LOCAL_FUNCTION lantern_compressed_len

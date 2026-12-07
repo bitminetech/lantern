@@ -260,17 +260,14 @@ def main():
             file = f"{preset}-{fork}-descriptors.bin"
             count, digest = write_descriptors(out / file, fork, preset)
             manifest.append((file, count, digest))
-        if not runners or "p2p" in runners or "reqresp" in runners or "engine" in runners or "node" in runners:
+        kinds = [(kind, module) for kind, module in (("p2p", p2p), ("reqresp", reqresp), ("engine", engine), ("node", node))
+                 if not runners or kind in runners]  # each kind of lantern's own cases, when asked for
+        if kinds:
             for fork in forks:
                 cases = {}
-                for handler, name, parts in p2p.cases(fork, preset):
-                    cases.setdefault(f"{preset}-{fork}-p2p-{handler}.bin", []).append((name, parts))
-                for handler, name, parts in reqresp.cases(fork, preset):
-                    cases.setdefault(f"{preset}-{fork}-reqresp-{handler}.bin", []).append((name, parts))
-                for handler, name, parts in engine.cases(fork, preset):
-                    cases.setdefault(f"{preset}-{fork}-engine-{handler}.bin", []).append((name, parts))
-                for handler, name, parts in node.cases(fork, preset):
-                    cases.setdefault(f"{preset}-{fork}-node-{handler}.bin", []).append((name, parts))
+                for kind, module in kinds:
+                    for handler, name, parts in module.cases(fork, preset):
+                        cases.setdefault(f"{preset}-{fork}-{kind}-{handler}.bin", []).append((name, parts))
                 for file, items in sorted(cases.items()):
                     count, digest = write_file(out / file, items)
                     manifest.append((file, count, digest))

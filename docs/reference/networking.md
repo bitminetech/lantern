@@ -24,6 +24,7 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_compute_subscribed_subnets`](#function-lantern_compute_subscribed_subnets): the attestation subnets of a node.
 - [`lantern_compute_max_request_blob_sidecars`](#function-lantern_compute_max_request_blob_sidecars): the most blob sidecars of one request.
 - [`lantern_compute_max_request_data_column_sidecars`](#function-lantern_compute_max_request_data_column_sidecars): the most column sidecars of one request.
+- [`lantern_compute_max_data_column_sidecar_size`](#function-lantern_compute_max_data_column_sidecar_size): the most SSZ bytes of a gloas DataColumnSidecar.
 - [`lantern_compute_enr_fork_id`](#function-lantern_compute_enr_fork_id): the value of the ENR `eth2` key.
 - [`lantern_compute_next_fork_digest`](#function-lantern_compute_next_fork_digest): the value of the ENR `nfd` key.
 - [`lantern_gossip_topic`](#function-lantern_gossip_topic): the topic string of a gossip topic.
@@ -614,7 +615,7 @@ lantern_compute_attestation_subnet_prefix_bits(config, out) -> status
 
 ## Function `lantern_compute_min_epochs_for_block_requests`
 
-`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` + `CHURN_LIMIT_QUOTIENT` // 2.
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` + `CHURN_LIMIT_QUOTIENT` // 2 (phase0 to fulu); `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` + (3 * `CHURN_LIMIT_QUOTIENT_GLOAS` * `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` // (2 * `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` + 3 * `CHURN_LIMIT_QUOTIENT_GLOAS`)) // 2 (gloas).
 
 ### Signature
 
@@ -632,7 +633,7 @@ lantern_compute_min_epochs_for_block_requests(config, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the epochs.
-- `LANTERN_INVALID_OVERFLOW`: the sum does not fit in a u64.
+- `LANTERN_INVALID_OVERFLOW`: where the spec raises: a product, a sum or the result does not fit in a u64, or the gloas denominator is 0.
 
 ### Caller must
 
@@ -912,6 +913,48 @@ lantern_compute_max_request_data_column_sidecars(config, out) -> status
 
 - Role: L1.
 - Symbol: `lantern_<fork>_compute_max_request_data_column_sidecars` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_max_request_data_column_sidecars` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Argument order: `config`, `out`.
+
+## Function `lantern_compute_max_data_column_sidecar_size`
+
+The SSZ bytes of a DataColumnSidecar with max_blobs cells and proofs: max_blobs is the largest of `MAX_BLOBS_PER_BLOCK_ELECTRA` and the `MAX_BLOBS_PER_BLOCK` of every `BLOB_SCHEDULE` entry; 56 fixed bytes, then a Cell (`FIELD_ELEMENTS_PER_CELL` * 32 bytes) and a KZGProof (48 bytes) for each blob.
+
+### Signature
+
+```
+lantern_compute_max_data_column_sidecar_size(config, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `out` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the bytes.
+- `LANTERN_INVALID_OVERFLOW`: the size does not fit in a u64.
+
+### Caller must
+
+- The values of `config` are those of [Type Config](helpers.md#type-config); `FIELD_ELEMENTS_PER_CELL` is a preset value.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_compute_max_data_column_sidecar_size` in the object of gloas, with `_` before it on macOS; `lantern_compute_max_data_column_sidecar_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
 

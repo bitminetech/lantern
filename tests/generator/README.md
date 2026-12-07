@@ -28,7 +28,7 @@ tests/generator/run.sh ~/.cache/lantern/vectors
 | `http_request.py` | The cases of lantern_http_request: connection bytes and the request or fault of each |
 | `json_codec.py` | The cases of lantern_json_encode and lantern_json_decode: values of every container type of each fork's spec module and the JSON of each; texts that break one rule each, with their faults |
 | `api_route.py` | The cases of lantern_api_route: requests and the route or fault of each; reads the operations from the beacon-APIs clone |
-| `gloas_runners.txt` | The spec test runners that CI converts for gloas: those of the Glamsterdam steps done so far; part of the vectors' cache key |
+| `gloas_runners.txt` | The spec test runners that CI converts for gloas and the kinds of lantern's own cases it makes for gloas: those of the Glamsterdam steps done so far; part of the vectors' cache key |
 
 ## Sources
 

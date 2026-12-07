@@ -497,6 +497,9 @@ ABI uint64_t LF(compute_max_request_blob_sidecars)(const void *config, void *out
 ABI uint64_t LF(compute_max_request_data_column_sidecars)(const void *config, void *out);
 ABI uint64_t LF(compute_next_fork_digest)(const void *root, const void *epoch, const void *config, void *scratch, void *out);
 #endif
+#if FORK >= FORK_GLOAS
+ABI uint64_t LF(compute_max_data_column_sidecar_size)(const void *config, void *out);
+#endif
 
 /* Req/resp encoding: docs/reference/req-resp.md. */
 ABI uint64_t lantern_reqresp_protocol_parse(const void *id, void *out);
@@ -10000,6 +10003,11 @@ static void run_p2p(const char *file, const char *handler, case_file *f) {
             out = buffer(n = 8);
             st = CALL(LF(compute_max_request_data_column_sidecars), config, out);
 #endif
+#if FORK >= FORK_GLOAS
+        } else if (!strcmp(handler, "compute_max_data_column_sidecar_size")) {
+            out = buffer(n = 8);
+            st = CALL(LF(compute_max_data_column_sidecar_size), config, out);
+#endif
 #if FORK == FORK_DENEB || FORK == FORK_ELECTRA
         } else if (!strcmp(handler, "compute_max_request_blob_sidecars")) {
             out = buffer(n = 8);
@@ -13914,11 +13922,11 @@ int main(int argc, char **argv) {
                               !strcmp(kind, "networking-compute_columns_for_custody_group")))
             run_custody(file, kind + 11, &f);
 #endif
+        else if (!bls_off && !strncmp(kind, "p2p-", 4)) run_p2p(file, kind + 4, &f);
+        else if (!bls_off && !strncmp(kind, "reqresp-", 8)) run_reqresp(file, kind + 8, &f);
 #endif
 #if GLOAS_STEP(9)
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);
-        else if (!bls_off && !strncmp(kind, "p2p-", 4)) run_p2p(file, kind + 4, &f);
-        else if (!bls_off && !strncmp(kind, "reqresp-", 8)) run_reqresp(file, kind + 8, &f);
         else if (!bls_off && !strncmp(kind, "engine-", 7)) run_engine(file, kind + 7, &f);
         else if (!bls_off && !strcmp(kind, "node-p2p")) run_node_p2p(file, &f);
         else if (!bls_off && !strcmp(kind, "config-parse")) run_config_parse(file, &f);

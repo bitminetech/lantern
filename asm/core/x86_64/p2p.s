@@ -80,6 +80,7 @@ SPEC_LEAF compute_attestation_subnet_prefix_bits
     ret
 SPEC_END compute_attestation_subnet_prefix_bits
 
+.if FORK <= FORK_FULU
 SPEC_LEAF compute_min_epochs_for_block_requests
     mov     CONFIG_CHURN_LIMIT_QUOTIENT(%rdi), %rax
     shr     $1, %rax
@@ -90,6 +91,70 @@ SPEC_LEAF compute_min_epochs_for_block_requests
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret
 SPEC_END compute_min_epochs_for_block_requests
+.else
+/*
+ * MIN_VALIDATOR_WITHDRAWABILITY_DELAY + (numerator // denominator) // 2, with numerator
+ * 3 * CHURN_LIMIT_QUOTIENT_GLOAS * CONSOLIDATION_CHURN_LIMIT_QUOTIENT and denominator
+ * 2 * CONSOLIDATION_CHURN_LIMIT_QUOTIENT + 3 * CHURN_LIMIT_QUOTIENT_GLOAS, each step a Uint64.
+ * r8 3 * CHURN_LIMIT_QUOTIENT_GLOAS, r9 CONSOLIDATION_CHURN_LIMIT_QUOTIENT, rcx the denominator.
+ */
+SPEC_LEAF compute_min_epochs_for_block_requests
+    mov     CONFIG_CHURN_LIMIT_QUOTIENT_GLOAS(%rdi), %rax
+    mov     CONFIG_CONSOLIDATION_CHURN_LIMIT_QUOTIENT(%rdi), %r9
+    mov     $3, %ecx
+    mul     %rcx                            # 3 * CHURN_LIMIT_QUOTIENT_GLOAS
+    jc      9f
+    mov     %rax, %r8
+    mul     %r9                             # the numerator
+    jc      9f
+    mov     %r9, %rcx                       # the denominator
+    add     %r9, %rcx
+    jc      9f
+    add     %r8, %rcx
+    jc      9f
+    test    %rcx, %rcx                      # a division by 0 raises
+    jz      9f
+    div     %rcx
+    shr     $1, %rax
+    add     CONFIG_MIN_VALIDATOR_WITHDRAWABILITY_DELAY(%rdi), %rax
+    jc      9f
+    mov     %rax, (%rsi)
+    RETURN_OK
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+SPEC_END compute_min_epochs_for_block_requests
+
+/*
+ * The SSZ bytes of a DataColumnSidecar of max_blobs Cells and KZGProofs: max_blobs is the largest of
+ * MAX_BLOBS_PER_BLOCK_ELECTRA and every MAX_BLOBS_PER_BLOCK of BLOB_SCHEDULE; 56 fixed bytes (index,
+ * two offsets, slot, beacon_block_root), then a Cell and a KZGProof for each blob.
+ */
+SPEC_LEAF compute_max_data_column_sidecar_size
+    mov     CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA(%rdi), %rax
+    mov     CONFIG_BLOB_SCHEDULE_COUNT(%rdi), %rcx
+    mov     $CONFIG_BLOB_SCHEDULE_MAX, %edx
+    cmp     %rdx, %rcx
+    cmova   %rdx, %rcx
+    lea     (CONFIG_BLOB_SCHEDULE + 8)(%rdi), %r8
+1:  test    %rcx, %rcx
+    jz      2f
+    mov     (%r8), %rdx
+    add     $16, %r8
+    dec     %rcx
+    cmp     %rax, %rdx
+    cmova   %rdx, %rax
+    jmp     1b
+2:  mov     $(FIELD_ELEMENTS_PER_CELL * BYTES_PER_FIELD_ELEMENT + 48), %ecx
+    mul     %rcx
+    jc      9f
+    add     $(8 + 4 + 4 + 8 + 32), %rax
+    jc      9f
+    mov     %rax, (%rsi)
+    RETURN_OK
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+SPEC_END compute_max_data_column_sidecar_size
+.endif
 
 /* rax = 32 + rax + rax // 6, with the carry flag set on overflow. Uses rcx, rdx, r8. */
 LOCAL_FUNCTION lantern_compressed_len
