@@ -103,13 +103,13 @@ LEAF lantern_store_payload_status
     b.eq    3f
     cmp     x5, #PAYLOAD_STATUS_INVALIDATED
     b.ne    6f
-    mov     x10, #PAYLOAD_STATUS_INVALIDATED    /* the block and its descendants: children come after parents */
+    mov     x10, #PAYLOAD_STATUS_INVALIDATED    /* the payload and those that build on it: children come after parents */
     str     x10, [x9, #BlockNode_payload_status]
     add     x4, x4, #1
 1:  cmp     x4, x6
     b.hs    6f
     madd    x9, x4, x8, x7
-    ldr     x10, [x9, #BlockNode_parent]
+    ldr     x10, [x9, #BlockNode_payload_parent]
     cmn     x10, #1
     b.eq    2f
     madd    x11, x10, x8, x7
@@ -123,9 +123,9 @@ LEAF lantern_store_payload_status
     str     x11, [x9, #BlockNode_payload_status]
 2:  add     x4, x4, #1
     b       1b
-3:  mov     x10, #PAYLOAD_STATUS_VALID          /* the block and its NOT_VALIDATED ancestors */
+3:  mov     x10, #PAYLOAD_STATUS_VALID          /* the payload and the NOT_VALIDATED payloads it builds on */
 4:  str     x10, [x9, #BlockNode_payload_status]
-    ldr     x4, [x9, #BlockNode_parent]
+    ldr     x4, [x9, #BlockNode_payload_parent]
     cmn     x4, #1
     b.eq    6f
     madd    x9, x4, x8, x7
@@ -209,7 +209,11 @@ FUNCTION lantern_store_prune
     b.eq    61f
     ldr     x12, [x10, #BlockNode_parent]
     ldr     x13, [x20, x12, lsl #3]
-61: cmp     x10, x11
+61: ldr     x12, [x10, #BlockNode_payload_parent]   /* and payload parents, NODE_NONE when dropped */
+    cmn     x12, #1
+    b.eq    611f
+    ldr     x12, [x20, x12, lsl #3]
+611: cmp    x10, x11
     b.eq    64f
     mov     x14, #(BlockNode__mem / 8)
     mov     x15, x10
@@ -219,6 +223,7 @@ FUNCTION lantern_store_prune
     subs    x14, x14, #1
     b.ne    62b
 64: str     x13, [x11, #BlockNode_parent]
+    str     x12, [x11, #BlockNode_payload_parent]
 65: add     x24, x24, #1
     b       6b
 7:  PART    x9, x10, x19, Store_validators  /* each latest_node to its new index */

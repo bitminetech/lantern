@@ -105,12 +105,12 @@ LEAF lantern_store_payload_status
     beqz    a5, 3f
     li      t5, PAYLOAD_STATUS_INVALIDATED
     bne     a5, t5, 6f
-    sd      t5, BlockNode_payload_status(t3)    # the block and its descendants: children come after parents
+    sd      t5, BlockNode_payload_status(t3)    # the payload and those that build on it: children come after parents
     addi    a4, a4, 1
 1:  bgeu    a4, t0, 6f
     mul     t3, a4, t2
     add     t3, t1, t3
-    ld      t4, BlockNode_parent(t3)
+    ld      t4, BlockNode_payload_parent(t3)
     li      a6, -1
     beq     t4, a6, 2f
     mul     t4, t4, t2
@@ -122,8 +122,8 @@ LEAF lantern_store_payload_status
     sd      t5, BlockNode_payload_status(t3)
 2:  addi    a4, a4, 1
     j       1b
-3:  sd      zero, BlockNode_payload_status(t3)  # VALID: the block and its NOT_VALIDATED ancestors
-    ld      a4, BlockNode_parent(t3)
+3:  sd      zero, BlockNode_payload_status(t3)  # VALID: the payload and the NOT_VALIDATED payloads it builds on
+    ld      a4, BlockNode_payload_parent(t3)
     li      a6, -1
     beq     a4, a6, 6f
     mul     t3, a4, t2
@@ -216,7 +216,13 @@ FUNCTION lantern_store_prune
     slli    t4, t4, 3
     add     t4, s2, t4
     ld      t3, 0(t4)
-61: beq     t1, t2, 64f
+61: ld      a2, BlockNode_payload_parent(t1)    # and payload parents, NODE_NONE when dropped
+    li      t4, -1
+    beq     a2, t4, 611f
+    slli    a2, a2, 3
+    add     a2, s2, a2
+    ld      a2, 0(a2)
+611: beq    t1, t2, 64f
     li      t4, BlockNode__mem / 8
     mv      t5, t1
     mv      a6, t2
@@ -227,6 +233,7 @@ FUNCTION lantern_store_prune
     addi    t4, t4, -1
     bnez    t4, 62b
 64: sd      t3, BlockNode_parent(t2)
+    sd      a2, BlockNode_payload_parent(t2)
 65: addi    s6, s6, 1
     j       6b
 7:  PART    t0, t1, s1, Store_validators    # each latest_node to its new index

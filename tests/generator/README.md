@@ -35,7 +35,7 @@ tests/generator/run.sh ~/.cache/lantern/vectors
 | Archive | What it gives |
 |---|---|
 | `mainnet.tar.gz`, `minimal.tar.gz` of consensus-specs v1.7.0-beta.5 | The cases of phase0 to gloas of every runner in scope |
-| `comptests.tar.gz` of the same release | The fork choice compliance cases of altair to fulu, minimal only |
+| `comptests.tar.gz` of the same release | The fork choice compliance cases of altair to gloas, minimal only |
 | The consensus-specs clone at 36888ee | The type descriptors, the configs, the KZG trusted setup, and the expected results of the p2p helper cases and the node cases |
 | The beacon-APIs clone at 88fc940 (v4.0.0) | The operations and parameters of the Beacon API, for the route cases |
 

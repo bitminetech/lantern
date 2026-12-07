@@ -105,13 +105,13 @@ LEAF lantern_store_payload_status
     jz      3f
     cmp     $PAYLOAD_STATUS_INVALIDATED, %rdx
     jne     6f
-    movq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rax)    # the block and its descendants
+    movq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rax)    # the payload and those that build on it: children come after parents
     inc     %rsi
 1:  cmp     %r8, %rsi
     jae     6f
     imul    $BlockNode__mem, %rsi, %rax
     add     %r9, %rax
-    mov     BlockNode_parent(%rax), %rdx
+    mov     BlockNode_payload_parent(%rax), %rdx
     cmp     $-1, %rdx
     je      2f
     imul    $BlockNode__mem, %rdx, %rdx
@@ -122,8 +122,8 @@ LEAF lantern_store_payload_status
     movq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rax)
 2:  inc     %rsi
     jmp     1b
-3:  movq    $PAYLOAD_STATUS_VALID, BlockNode_payload_status(%rax)  # VALID: the block and its NOT_VALIDATED ancestors
-    mov     BlockNode_parent(%rax), %rsi
+3:  movq    $PAYLOAD_STATUS_VALID, BlockNode_payload_status(%rax)  # VALID: the payload and the NOT_VALIDATED payloads it builds on
+    mov     BlockNode_payload_parent(%rax), %rsi
     cmp     $-1, %rsi
     je      6f
     imul    $BlockNode__mem, %rsi, %rax
@@ -213,11 +213,16 @@ FUNCTION lantern_store_prune
     je      61f
     mov     BlockNode_parent(%rsi), %rcx
     mov     (%rbp,%rcx,8), %rdx
-61: cmp     %rsi, %rdi
+61: mov     BlockNode_payload_parent(%rsi), %r10    # and payload parents, NODE_NONE when dropped
+    cmp     $-1, %r10
+    je      611f
+    mov     (%rbp,%r10,8), %r10
+611: cmp    %rsi, %rdi
     je      64f
     mov     $(BlockNode__mem / 8), %ecx
     rep movsq
 64: mov     %rdx, BlockNode_parent(%r9)
+    mov     %r10, BlockNode_payload_parent(%r9)
 65: inc     %r15
     jmp     6b
 7:  PART    %rsi, %rcx, %rbx, Store_validators      # each latest_node to its new index

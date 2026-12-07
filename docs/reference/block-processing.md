@@ -46,6 +46,7 @@ Every block step, for every fork.
 - [`lantern_kzg_commitment_to_versioned_hash`](#function-lantern_kzg_commitment_to_versioned_hash): the versioned hash of a commitment.
 - [`lantern_compute_time_at_slot`](#function-lantern_compute_time_at_slot): the start time of a slot.
 - [`lantern_verify_execution_payload_bid_signature`](#function-lantern_verify_execution_payload_bid_signature): bls.Verify of the builder's key, the signing root of the bid in the DOMAIN_BEACON_BUILDER domain, and the bid's signature.
+- [`lantern_verify_execution_payload_envelope_signature`](#function-lantern_verify_execution_payload_envelope_signature): bls.Verify of the signer's key, the signing root of the envelope in the DOMAIN_BEACON_BUILDER domain, and the envelope's signature.
 - [`lantern_process_execution_payload_bid`](#function-lantern_process_execution_payload_bid): checks the block's execution payload bid, records its pending payment, and stores it as state.latest_execution_payload_bid.
 - [`lantern_process_parent_execution_payload`](#function-lantern_process_parent_execution_payload): when the bid builds on the parent's payload, checks the parent's execution requests against the parent bid and applies them; else checks that there are none.
 - [`lantern_apply_parent_execution_payload`](#function-lantern_apply_parent_execution_payload): settles the parent's builder payment, applies the parent's execution requests, marks the parent's payload available and takes its block hash.
@@ -1919,6 +1920,61 @@ lantern_verify_execution_payload_bid_signature(state, signed_bid, config, scratc
 - Symbol: `lantern_<fork>_verify_execution_payload_bid_signature` in the object of gloas, with `_` before it on macOS; `lantern_verify_execution_payload_bid_signature` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `signed_bid`, `config`, `scratch`, `out`.
+
+## Function `lantern_verify_execution_payload_envelope_signature`
+
+bls.Verify of the signer's key, the signing root of the envelope in the DOMAIN_BEACON_BUILDER domain, and the envelope's signature.
+
+### Signature
+
+```
+lantern_verify_execution_payload_envelope_signature(state, signed_envelope, config, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` |
+| `signed_envelope` | input | `SignedExecutionPayloadEnvelope` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `out` | output | u64: 1 or 0 |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds 1 for a valid signature, else 0.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: the signer is not in the state.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- The signer: for `builder_index` BUILDER_INDEX_SELF_BUILD, the validator of `state.latest_block_header.proposer_index`; else the builder at `builder_index`.
+- Takes the domain of the current epoch (get_domain).
+- Verifies with `crypto_bls_verify` of asm-crypto.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Scratch: S(0).
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_verify_execution_payload_envelope_signature` in the object of gloas, with `_` before it on macOS; `lantern_verify_execution_payload_envelope_signature` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `signed_envelope`, `config`, `scratch`, `out`.
 
 ## Function `lantern_process_execution_payload_bid`
 

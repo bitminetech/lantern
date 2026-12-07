@@ -51,7 +51,7 @@
  * steps stay in the file unused, so the unused function warning is off for gloas.
  */
 #if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 4
+#define GLOAS_STEPS_DONE 5
 #pragma GCC diagnostic ignored "-Wunused-function"
 #else
 #define GLOAS_STEPS_DONE 9
@@ -303,6 +303,13 @@ ABI uint64_t LF(on_attester_slashing)(void *store, const void *attester_slashing
 ABI uint64_t lantern_store_payload_status(void *store, const void *node, const void *payload_status, void *result);
 ABI uint64_t LF(get_proposer_head)(const void *store, const void *head, const void *slot, const void *head_state,
                                        void *scratch, void *out);
+#if FORK >= FORK_GLOAS
+ABI uint64_t LF(get_ptc)(const void *state, const void *slot, const void *config, void *out);
+ABI uint64_t LF(on_payload_attestation_message)(void *store, const void *message, const void *is_from_block,
+                                                const void *state, void *scratch, void *result);
+ABI uint64_t LF(on_execution_payload_envelope)(void *store, const void *signed_envelope, const void *state,
+                                               const void *options, void *scratch, void *result);
+#endif
 
 /* The light client store: docs/reference/light-client.md. */
 ABI uint64_t lantern_lc_store_size(const void *room, void *size);
@@ -2193,7 +2200,10 @@ static void run_rewards(const char *file, case_file *f) {
 #define STORE_BLOCKS 264
 #define STORE_VALIDATORS 280
 #define STORE_CONFIG 296 /* include/lantern.inc: Store_config */
-#define NODE_BYTES 224
+#define PTC_SIZE_RUNNER (strcmp(PRESET, "minimal") ? 512u : 16u)
+#define NODE_BYTES (280u + PTC_SIZE_RUNNER / 2) /* BlockNode__mem: 280 + PTC_SIZE / 2 */
+#define NODE_PARENT_PAYLOAD 256
+#define NODE_VOTES 280 /* timeliness_set, timeliness_value, availability_set, availability_value: PTC_SIZE bits each */
 #define NODE_FINALIZED_EPOCH 216
 #define NODE_PARENT 80
 #define NODE_BLOCK_HASH 176
@@ -2576,7 +2586,129 @@ static void fc_payload_step(fc_node *n, tv step, const char **why) {
     n->npayloads++;
 }
 
+/* Gloas: the store has fewer validator entries than state has validators (on_block keeps an entry for each). */
+static int store_short(const fc_node *n, const uint8_t *state) {
+#if FORK >= FORK_GLOAS
+    return rd64(n->store + STORE_VALIDATORS + 8) < rd64(state + field_offset("BeaconState", 11) + 8);
+#else
+    (void)n;
+    (void)state;
+    return 0;
+#endif
+}
+
+#if FORK >= FORK_GLOAS
+/* store.block_states[root], or the anchor state when the store has none: the call checks the root first. */
+static const uint8_t *state_or_anchor(fc_node *n, const uint8_t *root) {
+    kept_state *k = find_kept(n->blocks, n->nblocks, root, 0, 0);
+    return k ? k->state : n->anchor;
+}
+
+/* on_payload_attestation_message(store, msg, is_from_block) through the retry rule: its result. */
+static uint64_t fc_ptc_message(fc_node *n, const uint8_t *msg, uint64_t from_block, const char **why) {
+    const uint8_t *root = msg + field_offset("PayloadAttestationMessage", 1) + field_offset("PayloadAttestationData", 0);
+    uint64_t result = 0xA5A5A5A5A5A5A5A5u;
+    uint64_t st = FC_RETRY(n, why, CALL(LF(on_payload_attestation_message), n->store, msg, &from_block, state_or_anchor(n, root),
+                                        fresh_scratch(), &result), break, NULL, 0);
+    if (!*why && st != 0) *why = "on_payload_attestation_message: status not 0";
+    return result;
+}
+
+/*
+ * The fork choice tests' harness after a valid block: each PayloadAttestationMessage of the body's payload
+ * attestations, with the PTC of the block's post-state, through on_payload_attestation_message(is_from_block=True).
+ */
+static void fc_block_ptc(fc_node *n, const uint8_t *block, const char **why) {
+    uint8_t root[32];
+    root_of("BeaconBlock", block, root, why);
+    if (*why) return;
+    kept_state *k = find_kept(n->blocks, n->nblocks, root, 0, 0);
+    if (!k) {
+        *why = "no state for the block";
+        return;
+    }
+    const uint8_t *body = nested(block, field_offset("BeaconBlock", 4));
+    uint64_t ref = field_offset("BeaconBlockBody", 11), stride = rd64(root_node(type_by_name("PayloadAttestation")) + 32);
+    const uint8_t *pa = body + rd64(body + ref);
+    uint64_t count = rd64(body + ref + 8), ptc_size = PTC_SIZE_RUNNER, vsize;
+    uint8_t *ptc = buffer(8 * ptc_size);
+    uint64_t dref = field_offset("PayloadAttestation", 1);
+    for (uint64_t i = 0; i < count && !*why; i++, pa += stride) {
+        const uint8_t *bits = pa + field_offset("PayloadAttestation", 0), *data = pa + dref;
+        uint64_t slot = rd64(data + field_offset("PayloadAttestationData", 1));
+        if (CALL(LF(get_ptc), k->state, &slot, config, ptc) != 0) {
+            *why = "get_ptc: status not 0";
+            break;
+        }
+        for (uint64_t j = 0; j < ptc_size && !*why; j++) {
+            if (!((bits[j / 8] >> (j % 8)) & 1)) continue;
+            uint8_t enc[146] = {0}; /* PayloadAttestationMessage: validator_index, data (42 bytes), a zero signature */
+            wr64(enc, rd64(ptc + 8 * j));
+            memcpy(enc + 8, data + field_offset("PayloadAttestationData", 0), 32);
+            wr64(enc + 40, slot);
+            enc[48] = data[field_offset("PayloadAttestationData", 2)];
+            enc[49] = data[field_offset("PayloadAttestationData", 3)];
+            uint8_t *msg = decode(type_by_name("PayloadAttestationMessage"), enc, sizeof enc, &vsize, why);
+            if (!msg) break;
+            if (fc_ptc_message(n, msg, 1, why) != 0 && !*why) *why = "a block payload attestation is not valid";
+            free(msg);
+        }
+    }
+    free(ptc);
+}
+
+/* An execution_payload step: on_execution_payload_envelope with the state of the envelope's block. */
+static void fc_envelope(fc_node *n, tv parts, tv step, const char **why) {
+    char key[128];
+    uint64_t elen, vsize;
+    tv nm = tv_get(step, "execution_payload"), v = tv_get(step, "valid");
+    int valid = !v || (*v == T_BOOL && v[1]);
+    snprintf(key, sizeof key, "%.*s", (int)rd64(nm + 1), (const char *)(nm + 9));
+    uint8_t *env = decode(type_by_name("SignedExecutionPayloadEnvelope"), tv_bytes(tv_get(parts, key), &elen), elen, &vsize, why);
+    if (!env) return;
+    const uint8_t *msg = nested(env, field_offset("SignedExecutionPayloadEnvelope", 0));
+    const uint8_t *root = msg + field_offset("ExecutionPayloadEnvelope", 3);
+    const uint8_t *payload = nested(msg, field_offset("ExecutionPayloadEnvelope", 0));
+    const uint8_t *hash = payload + field_offset("ExecutionPayload", 12);
+    uint64_t options[29] = {PAYLOAD_VALID, 1, 0, 0, 0}, result = 0xA5A5A5A5A5A5A5A5u;
+    for (size_t k = 0; k < n->npayloads; k++)
+        if (!memcmp(n->payloads[k].block_hash, hash, 32)) options[0] = n->payloads[k].status;
+    uint64_t st = FC_RETRY(n, why, CALL(LF(on_execution_payload_envelope), n->store, env, state_or_anchor(n, root), options,
+                                        fresh_scratch(), &result), break, NULL, 0);
+    if (*why) {
+    } else if (st != 0) *why = "on_execution_payload_envelope: status not 0";
+    else if ((result == 0) != valid) {
+        static char msg2[80];
+        snprintf(msg2, sizeof msg2, "on_execution_payload_envelope: result %llu", (unsigned long long)result);
+        *why = msg2;
+    }
+    free(env);
+}
+
+/* A payload_attestation_message step: from the wire. */
+static void fc_ptc_step(fc_node *n, tv parts, tv step, const char **why) {
+    char key[128];
+    uint64_t mlen, vsize;
+    tv nm = tv_get(step, "payload_attestation_message"), v = tv_get(step, "valid");
+    int valid = !v || (*v == T_BOOL && v[1]);
+    snprintf(key, sizeof key, "%.*s", (int)rd64(nm + 1), (const char *)(nm + 9));
+    uint8_t *msg = decode(type_by_name("PayloadAttestationMessage"), tv_bytes(tv_get(parts, key), &mlen), mlen, &vsize, why);
+    if (!msg) return;
+    uint64_t result = fc_ptc_message(n, msg, 0, why);
+    if (!*why && (result == 0) != valid) {
+        static char msg2[80];
+        snprintf(msg2, sizeof msg2, "on_payload_attestation_message: result %llu", (unsigned long long)result);
+        *why = msg2;
+    }
+    free(msg);
+}
+#endif
+
+#if GLOAS_STEP(8)
 static void header_check(const uint8_t *enc, uint64_t len, const char **why);
+#else
+static void header_check(const uint8_t *enc, uint64_t len, const char **why) { (void)enc, (void)len, (void)why; }
+#endif
 static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
     char key[128];
     uint64_t blen, vsize;
@@ -2594,7 +2726,7 @@ static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
 
     /* BlockOptions: the engine's answer for the payload (optimistic sync tests), VALID when the case gives none. */
     uint64_t options[29] = {PAYLOAD_VALID, 1, 0, 0, 0}; /* BlockOptions: 40 bytes, then two PowBlocks of 96 */
-#if FORK >= FORK_BELLATRIX
+#if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     const uint8_t *body0 = nested(block, field_offset("BeaconBlock", 4));
     const uint8_t *payload = nested(body0, field_offset("BeaconBlockBody", 9));
     const uint8_t *hash = payload + field_offset("ExecutionPayload", 12);
@@ -2633,9 +2765,9 @@ static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
     uint64_t size = parent ? parent->size : n->anchor_size, result = 0xA5A5A5A5A5A5A5A5u, st = 0;
     uint8_t *state = copy_of(parent ? parent->state : n->anchor, size);
     uint64_t before = node_count(n), growth = 2;
-    /* BUFFER_TOO_SMALL: the store when it is full, else the state's lists. */
+    /* BUFFER_TOO_SMALL: the store when it is full (gloas: or has fewer validator entries than the state), else the state's lists. */
     st = FC_RETRY(n, why, CALL(LF(on_block), n->store, signed_block, state, options, fresh_scratch(), &result),
-                  if (node_count(n) == node_capacity(n->store)) grow_store(n, why);
+                  if (node_count(n) == node_capacity(n->store) || store_short(n, state)) grow_store(n, why);
                   else { state = regrow(state, &size, growth, why); growth *= 2; }, state, size);
     if (*why) {
     } else if (st != 0) {
@@ -2663,6 +2795,9 @@ static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
         for (uint64_t i = 0, c = rd64(body + ref + 8); i < c && !*why; i++, a += rd64(a))
             if (fc_attester_slashing(n, a, why) != 0 && !*why && !n->compliance)
                 *why = "a block attester slashing is not valid";
+#if FORK >= FORK_GLOAS
+        if (!*why) fc_block_ptc(n, block, why);
+#endif
     }
     free(signed_block);
 }
@@ -2670,13 +2805,17 @@ static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
 static uint64_t shell_head(fc_node *n, const char **why);
 static const uint8_t *shell_state_of(fc_node *n, const uint8_t *root);
 
-/* The head node, through the retry rule. Node mode: the node's head. */
+/* The head node, through the retry rule; gloas: its payload status in fc_head_status. Node mode: the node's head. */
+static uint64_t fc_head_status;
 static uint64_t fc_head(fc_node *n, const char **why) {
+#if GLOAS_STEP(8)
     if (n->shell) return shell_head(n, why);
-    uint64_t head = 0;
-    uint64_t st = FC_RETRY(n, why, CALL(LF(get_head), n->store, fresh_scratch(), &head), break, NULL, 0);
+#endif
+    uint64_t head[2] = {0, 0};
+    uint64_t st = FC_RETRY(n, why, CALL(LF(get_head), n->store, fresh_scratch(), head), break, NULL, 0);
     if (!*why && st != 0) *why = "get_head: status not 0";
-    return head;
+    fc_head_status = head[1];
+    return head[0];
 }
 
 static int hex_root_equals(tv v, const uint8_t *root) {
@@ -2685,6 +2824,75 @@ static int hex_root_equals(tv v, const uint8_t *root) {
     return len == 32 && !memcmp(b, root, 32);
 }
 
+#if FORK >= FORK_GLOAS
+/*
+ * Gloas viable_for_head_roots_and_weights (the tests' get_viable_for_head_checks): from (justified, PENDING),
+ * the nodes none of whose get_node_children are in get_filtered_node_tree, each with get_weight. The check is
+ * a set of {root, weight, payload_status}.
+ */
+static void fc_viable(fc_node *n, tv want, const char **why) {
+    uint64_t count = node_count(n), lsize = 24 + 48 * count, nleaves = 0, sp = 0, jnode = UINT64_MAX;
+    uint8_t *tree = buffer(lsize), *in = xmalloc(3 * count + 1);
+    uint64_t *leaves = xmalloc(sizeof *leaves * (6 * count + 2)), *stack = xmalloc(sizeof *stack * (6 * count + 2));
+    wr64(tree, lsize);
+    memset(in, 0, 3 * count + 1);
+    if (CALL(LF(get_filtered_node_tree), n->store, fresh_scratch(), tree) != 0) *why = "get_filtered_node_tree status";
+    for (uint64_t k = 0; !*why && k < rd64(tree + 16); k++) in[3 * rd64(tree + 24 + 16 * k) + rd64(tree + 32 + 16 * k)] = 1;
+    for (uint64_t i = 0; i < count; i++)
+        if (!memcmp(node_at(n, i), n->store + STORE_JUSTIFIED + 8, 32)) jnode = i;
+    if (!*why && jnode == UINT64_MAX) *why = "no node for the justified root";
+    if (!*why) stack[sp++] = 3 * jnode + 2;
+    while (!*why && sp) {
+        uint64_t e = stack[--sp], i = e / 3, ps = e % 3, children = 0;
+        if (ps == 2) { /* a pending node: its empty and full nodes */
+            for (uint64_t c = 0; c < 2; c++)
+                if (in[3 * i + c]) stack[sp++] = 3 * i + c, children++;
+        } else /* an empty or full node: the pending nodes of the children built on it */
+            for (uint64_t c = i + 1; c < count; c++)
+                if (rd64(node_at(n, c) + NODE_PARENT) == i && rd64(node_at(n, c) + NODE_PARENT_PAYLOAD) == ps && in[3 * c + 2])
+                    stack[sp++] = 3 * c + 2, children++;
+        if (!children) leaves[nleaves++] = e;
+    }
+    if (!*why && (*want != T_LIST || rd64(want + 1) != nleaves)) *why = "check viable_for_head_roots_and_weights: count";
+    for (uint64_t k = 0; !*why && k < nleaves; k++) {
+        uint64_t node[2] = {leaves[k] / 3, leaves[k] % 3}, weight = 0, found = 0;
+        uint64_t st = FC_RETRY(n, why, CALL(LF(get_weight), n->store, node, &weight), break, NULL, 0);
+        if (*why) break;
+        if (st != 0) {
+            *why = "get_weight: status not 0";
+            break;
+        }
+        tv e = want + 9;
+        for (uint64_t j = 0; j < nleaves; j++, e = tv_skip(e))
+            if (hex_root_equals(tv_get(e, "root"), node_at(n, node[0])) && tv_u64(tv_get(e, "weight")) == weight &&
+                tv_u64(tv_get(e, "payload_status")) == node[1])
+                found = 1;
+        if (!found) *why = "check viable_for_head_roots_and_weights";
+    }
+    free(tree);
+    free(in);
+    free(leaves);
+    free(stack);
+}
+
+/* payload_timeliness_vote or payload_data_availability_vote (which 0 or 1): {block_root, votes}, null where a position has none. */
+static void fc_votes(fc_node *n, tv v, int which, const char **why) {
+    uint64_t ptc = PTC_SIZE_RUNNER, at = UINT64_MAX;
+    for (uint64_t i = 0; i < node_count(n); i++)
+        if (hex_root_equals(tv_get(v, "block_root"), node_at(n, i))) at = i;
+    tv votes = tv_get(v, "votes");
+    if (at == UINT64_MAX || !votes || *votes != T_LIST || rd64(votes + 1) != ptc) {
+        *why = "check payload votes: block_root or votes";
+        return;
+    }
+    const uint8_t *set = node_at(n, at) + NODE_VOTES + which * (ptc / 4), *val = set + ptc / 8;
+    tv e = votes + 9;
+    for (uint64_t k = 0; k < ptc && !*why; k++, e = tv_skip(e)) {
+        int has = (set[k / 8] >> (k % 8)) & 1, bit = (val[k / 8] >> (k % 8)) & 1;
+        if (*e == T_NULL ? has : (*e != T_BOOL || !has || bit != e[1])) *why = which ? "check payload_data_availability_vote" : "check payload_timeliness_vote";
+    }
+}
+#else
 /*
  * viable_for_head_roots_and_weights: the leaves of get_filtered_node_tree below
  * the justified node, or the justified node when the tree is empty, each with
@@ -2740,6 +2948,23 @@ static void fc_viable(fc_node *n, tv want, const char **why) {
     free(parent_of);
     free(leaves);
 }
+#endif
+
+/*
+ * Checks of the pinned release that the release's own runner fails, each with its upstream fix: the runner
+ * skips only that check of that step and names it in a NOTE (fork-choice.md, Test vectors).
+ */
+static const struct {
+    const char *file, *name, *check;
+    uint64_t step;
+} FC_UPSTREAM_FAULTS[] = {
+    /* consensus-specs PR 5873, after v1.7.0-beta.5: the comptest scheduler applied a block's queued children
+     * before the block's own messages, so step 119 expects no proposer boost where the spec boosts. */
+    {"minimal-gloas-fork_choice_compliance-block_tree_test.bin", "pyspec_tests/block_tree_test_5_196133628_1",
+     "proposer_boost_root", 119},
+};
+static const char *fc_skip_check; /* the check of this step that FC_UPSTREAM_FAULTS names, or NULL */
+static unsigned long fc_upstream_skips;
 
 static void fc_checks(fc_node *n, tv checks, const char **why) {
     uint64_t count = rd64(checks + 1);
@@ -2750,24 +2975,36 @@ static void fc_checks(fc_node *n, tv checks, const char **why) {
         snprintf(key, sizeof key, "%.*s", (int)klen, (const char *)(p + 8));
         tv v = p + 8 + klen;
         p = tv_skip(v);
+        if (fc_skip_check && !strcmp(key, fc_skip_check)) {
+            fc_upstream_skips++;
+            continue;
+        }
         if (!strcmp(key, "head")) {
             uint64_t head = fc_head(n, why);
             if (*why) break;
             const uint8_t *node = node_at(n, head);
             if (rd64(node + NODE_SLOT) != tv_u64(tv_get(v, "slot")) || !hex_root_equals(tv_get(v, "root"), node))
                 *why = "check head";
+#if FORK >= FORK_GLOAS
+            if (!*why && (!tv_get(v, "payload_status") || tv_u64(tv_get(v, "payload_status")) != fc_head_status))
+                *why = "check head: payload_status";
+            const uint64_t ew = 16, per = 3; /* gloas: (node, payload status) entries, up to three a node */
+#else
+            const uint64_t ew = 8, per = 1;
+#endif
             /* The head is in get_filtered_node_tree, or is the justified node when the tree is empty. */
-            uint64_t lsize = 24 + 8 * node_count(n);
+            uint64_t lsize = 24 + ew * per * node_count(n);
             uint8_t *tree = buffer(lsize);
             wr64(tree, lsize);
             if (!*why && CALL(LF(get_filtered_node_tree), n->store, fresh_scratch(), tree) != 0)
                 *why = "get_filtered_node_tree: status not 0";
             else if (!*why) {
                 uint64_t count = rd64(tree + 16), found = 0;
-                for (uint64_t k = 0; k < count; k++) {
-                    uint64_t e = rd64(tree + 24 + 8 * k);
-                    if (e >= node_count(n) || (k && e <= rd64(tree + 16 + 8 * k))) *why = "filtered tree: bad entry";
-                    if (e == head) found = 1;
+                for (uint64_t k = 0; k < count; k++) { /* ascending by node, then payload status */
+                    uint64_t e = rd64(tree + 24 + ew * k), es = ew == 16 ? rd64(tree + 32 + ew * k) : 0;
+                    uint64_t key = 3 * e + es, prev = k ? 3 * rd64(tree + 24 + ew * (k - 1)) + (ew == 16 ? rd64(tree + 32 + ew * (k - 1)) : 0) : 0;
+                    if (e >= node_count(n) || es > 2 || (k && key <= prev)) *why = "filtered tree: bad entry";
+                    if (e == head && (ew == 8 || es == fc_head_status)) found = 1;
                 }
                 if (!*why && !found && (count || memcmp(node, n->store + STORE_JUSTIFIED + 8, 32)))
                     *why = "filtered tree: head missing";
@@ -2794,16 +3031,26 @@ static void fc_checks(fc_node *n, tv checks, const char **why) {
                 break;
             }
             kept_state *k = find_kept(n->blocks, n->nblocks, node_at(n, head), 0, 0);
+#if GLOAS_STEP(8)
             const uint8_t *head_state = n->shell ? shell_state_of(n, node_at(n, head)) : k ? k->state : NULL;
+#else
+            const uint8_t *head_state = k ? k->state : NULL;
+#endif
             if (!head_state) {
                 *why = "no state for the head";
                 break;
             }
-            uint64_t st = FC_RETRY(n, why, CALL(LF(get_proposer_head), n->store, &head, &slot, head_state, fresh_scratch(), &out),
+            uint64_t hnode[2] = {head, fc_head_status}, onode[2] = {0, 0}; /* gloas: ForkChoiceNode of 16 bytes */
+            uint64_t st = FC_RETRY(n, why, CALL(LF(get_proposer_head), n->store, hnode, &slot, head_state, fresh_scratch(), onode),
                                    break, NULL, 0);
+            out = onode[0];
             if (*why) break;
             if (st != 0) *why = "get_proposer_head: status not 0";
             else if (!hex_root_equals(v, node_at(n, out))) *why = "check get_proposer_head";
+#if FORK >= FORK_GLOAS
+        } else if (!strcmp(key, "payload_timeliness_vote") || !strcmp(key, "payload_data_availability_vote")) {
+            fc_votes(n, v, key[8] == 'd', why);
+#endif
         } else {
             static char msg[96];
             snprintf(msg, sizeof msg, "unknown check %s", key);
@@ -4545,6 +4792,7 @@ static void anchor_check(tv parts, const char **why) {
  * bytes 4 to 100, and a header whose hash_tree_root is the block's root.
  */
 #define SIGNED_HEADER_BYTES 208
+#if GLOAS_STEP(8)
 static void header_check(const uint8_t *enc, uint64_t len, const char **why) {
     uint64_t lsize, vsize;
     uint8_t *data = list_of(enc, len, 0, 0, &lsize), *out = buffer(SIGNED_HEADER_BYTES), hroot[32], broot[32];
@@ -4566,6 +4814,7 @@ static void header_check(const uint8_t *enc, uint64_t len, const char **why) {
     free(data);
     free(out);
 }
+#endif
 
 /* A block step through the node; a valid block's attestations and attester slashings go to fork choice by the node's own works. */
 static void shell_block_step(fc_node *n, tv parts, tv step, const char **why) {
@@ -7821,6 +8070,9 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         exit(2);
     }
 #endif
+#if !GLOAS_STEP(8)
+    serve = 0; /* the node joins gloas at its step */
+#endif
     case_file reads = {0}; /* the node-reads cases, named as the node-events cases */
     if (serve && !read_file(dir, PRESET "-" STR(FORK_NAME) "-node-reads.bin", &reads)) {
         fprintf(stderr, "%s/%s-%s-node-reads.bin: missing\n", dir, PRESET, STR(FORK_NAME));
@@ -7866,9 +8118,12 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         fc_node n;
         memset(&n, 0, sizeof n);
         n.compliance = compliance;
+        case_config(parts); /* the case's config.yaml, as pyspec ran it (gloas get_ptc reads GLOAS_FORK_EPOCH) */
         uint8_t *anchor_block = fc_setup(&n, parts, &why);
         if (anchor_block) keep(&n.blocks, &n.nblocks, node_at(&n, 0), 0, copy_of(n.anchor, n.anchor_size), n.anchor_size);
+#if GLOAS_STEP(8)
         if (anchor_block && !why && !compliance) anchor_check(parts, &why);
+#endif
         tv steps = tv_get(parts, "steps");
         tv s = steps ? steps + 9 : NULL;
         for (uint64_t k = 0, c = steps ? rd64(steps + 1) : 0; k < c && !why; k++, s = tv_skip(s)) {
@@ -7895,7 +8150,13 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
                     free(op);
                 }
             } else if (tv_get(s, "checks")) {
+                fc_skip_check = NULL;
+                for (size_t e = 0; e < sizeof FC_UPSTREAM_FAULTS / sizeof FC_UPSTREAM_FAULTS[0]; e++)
+                    if (FC_UPSTREAM_FAULTS[e].step == k && strstr(file, FC_UPSTREAM_FAULTS[e].file) &&
+                        strlen(FC_UPSTREAM_FAULTS[e].name) == len && !memcmp(name, FC_UPSTREAM_FAULTS[e].name, (size_t)len))
+                        fc_skip_check = FC_UPSTREAM_FAULTS[e].check;
                 fc_checks(&n, tv_get(s, "checks"), &why);
+                fc_skip_check = NULL;
             } else if (tv_get(s, "pow_block")) {
 #if FORK >= FORK_BELLATRIX
                 tv nm = tv_get(s, "pow_block");
@@ -7910,6 +8171,12 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
 #endif
             } else if (tv_get(s, "payload_status")) {
                 fc_payload_step(&n, s, &why);
+#if FORK >= FORK_GLOAS
+            } else if (tv_get(s, "execution_payload")) {
+                fc_envelope(&n, parts, s, &why);
+            } else if (tv_get(s, "payload_attestation_message")) {
+                fc_ptc_step(&n, parts, s, &why);
+#endif
             } else {
                 why = "unknown step";
             }
@@ -7930,6 +8197,8 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         free(n.anchor);
         free(anchor_block);
         report(file, name, len, why == NULL, why);
+        memcpy(config, base_config, CONFIG_SIZE); /* node mode runs on the preset's config */
+#if GLOAS_STEP(8)
         if (!compliance && node_mode(parts)) {
             char nname[256];
             int nlen = snprintf(nname, sizeof nname, "%.*s (node)", (int)len, name);
@@ -7958,6 +8227,7 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
                 report(file, nname, (uint64_t)nlen, gwhy == NULL, gwhy);
             }
         }
+#endif
     }
     case_blobs = NULL;
     case_events = NULL;
@@ -13427,9 +13697,11 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "genesis-validity")) run_genesis_validity(file, &f);
 #endif
 #endif
-#if GLOAS_STEP(9)
+#if GLOAS_STEP(5)
         else if (!strncmp(kind, "fork_choice-", 12)) run_fork_choice(file, argv[1], &f, 0);
         else if (!strncmp(kind, "fork_choice_compliance-", 23)) run_fork_choice(file, argv[1], &f, 1);
+#endif
+#if GLOAS_STEP(9)
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);
         else if (!bls_off && !strncmp(kind, "networking-gossip_", 18)) run_gossip(file, argv[1], kind + 18, &f);
         else if (!bls_off && !strncmp(kind, "p2p-", 4)) run_p2p(file, kind + 4, &f);
@@ -13535,6 +13807,7 @@ int main(int argc, char **argv) {
     if (gossip_votes) printf("NOTE: %lu of %lu valid attestations went to fork choice as gossip aggregates\n", gossip_votes_applied, gossip_votes);
     if (drop_ran) printf("NOTE: the sidecar drop check passed\n");
     if (json_types_skipped) printf("NOTE: %lu JSON cases of types lantern does not define\n", json_types_skipped);
+    if (fc_upstream_skips) printf("NOTE: %lu fork choice checks skipped as upstream faults (FC_UPSTREAM_FAULTS)\n", fc_upstream_skips);
     if (cached_roots) printf("NOTE: %lu post states hashed alike with and without the state cache\n", cached_roots);
 #if FORK > FORK_PHASE0
     if (node_transitions) printf("NOTE: %lu transition cases through the node\n", node_transitions);

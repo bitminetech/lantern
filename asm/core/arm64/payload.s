@@ -444,6 +444,72 @@ SPEC_FUNCTION verify_execution_payload_bid_signature
 SPEC_END verify_execution_payload_bid_signature
 
 /*
+ * (state, signed_envelope, config, scratch, valid). x19 state, x20 signed envelope, x21 scratch, x22 out,
+ * x23 the envelope, x24 the signer's pubkey. Locals: L domain type, L+8 epoch, L+16 domain (32),
+ * L+48 message (24 + 32, the signing root at L+72).
+ */
+SPEC_FUNCTION verify_execution_payload_envelope_signature
+    ENTER 112
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x3
+    mov     x22, x4
+    str     xzr, [x22]
+    PART    x23, x9, x20, SignedExecutionPayloadEnvelope_message
+    ldr     x9, [x23, #ExecutionPayloadEnvelope_builder_index]
+    cmn     x9, #1                          /* builder_index == BUILDER_INDEX_SELF_BUILD: */
+    b.ne    1f
+    ADDQ    x10, x19, BeaconState_latest_block_header   /* state.validators[latest_block_header.proposer_index].pubkey */
+    ldr     x9, [x10, #BeaconBlockHeader_proposer_index]
+    PART    x24, x10, x19, BeaconState_validators
+    cmp     x9, x10
+    b.hs    6f
+    add     x24, x24, x9, lsl #7
+    add     x24, x24, #Validator_pubkey
+    b       2f
+1:  PART    x24, x10, x19, BeaconState_builders /* else state.builders[builder_index].pubkey */
+    cmp     x9, x10
+    b.hs    6f
+    mov     x10, #Builder__mem
+    madd    x24, x9, x10, x24
+    add     x24, x24, #Builder_pubkey
+2:  mov     w9, #DOMAIN_BEACON_BUILDER      /* get_domain(state, DOMAIN_BEACON_BUILDER) */
+    str     w9, [sp, #L]
+    mov     x0, x19
+    add     x1, sp, #(L + 8)
+    bl      lantern_get_current_epoch
+    mov     x0, x19
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
+    mov     x3, x21
+    add     x4, sp, #(L + 16)
+    bl      lantern_get_domain
+    cbnz    x0, 7f
+    ADDRESS x0, lantern_type_ExecutionPayloadEnvelope   /* signing_root = compute_signing_root(signed_envelope.message, domain) */
+    mov     x1, x23
+    add     x2, sp, #(L + 16)
+    mov     x3, x21
+    add     x4, sp, #(L + 72)
+    bl      lantern_compute_signing_root
+    cbnz    x0, 7f
+    mov     x9, #56
+    str     x9, [sp, #(L + 48)]
+    mov     x9, #24
+    str     x9, [sp, #(L + 56)]
+    mov     x9, #32
+    str     x9, [sp, #(L + 64)]
+    mov     x0, x24                         /* bls.Verify(pubkey, signing_root, signed_envelope.signature) */
+    add     x1, sp, #(L + 48)
+    add     x2, x20, #SignedExecutionPayloadEnvelope_signature
+    mov     x3, x21
+    mov     x4, x22
+    CALL_GLOBAL crypto_bls_verify
+7:  LEAVE 112
+6:  mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    LEAVE 112
+SPEC_END verify_execution_payload_envelope_signature
+
+/*
  * x19 state, x20 signed bid, x21 config, x22 scratch, x23 result, x24 scratch size, x25 the bid,
  * x26 builder index, x27 amount. Locals: L the answer, L+8 epoch, L+16 BlobParameters (16),
  * L+32 state.slot - 1, L+40 a root (32), L+72 the payment's proposer index.

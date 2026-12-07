@@ -401,7 +401,7 @@
 .set LANTERN_NEED_JUSTIFIED_STATE, 41
 
 .set LANTERN_INVALID_CUSTODY_GROUP, 42          /* get_custody_groups, compute_columns_for_custody_group: above NUMBER_OF_CUSTODY_GROUPS */
-.set LANTERN_INVALID_PARENT_PAYLOAD, 43         /* on_block: the parent's payload is INVALIDATED (bellatrix optimistic-sync.md) */
+.set LANTERN_INVALID_PARENT_PAYLOAD, 43         /* on_block: the parent's payload is INVALIDATED (bellatrix optimistic-sync.md); gloas: the parent's full payload is not verified, or an envelope's parent payload is INVALIDATED */
 .set LANTERN_GOSSIP_IGNORE, 44                  /* a gossip validation function: an [IGNORE] check fails (GossipIgnore) */
 .set LANTERN_GOSSIP_REJECT, 45                  /* a gossip validation function: a [REJECT] check fails (GossipReject) */
 .set LANTERN_INVALID_DEPOSIT, 46                /* process_deposit: the deposit's Merkle proof */
@@ -524,14 +524,22 @@
 .set BlockNode_parent, 80
 .set BlockNode_justified_checkpoint, 88
 .set BlockNode_unrealized_justified_checkpoint, 128
-.set BlockNode_timely, 168
-.set BlockNode_block_hash, 176         /* body.execution_payload.block_hash */
+.set BlockNode_timely, 168           /* bit ATTESTATION_TIMELINESS_INDEX; gloas also bit PTC_TIMELINESS_INDEX */
+.set BlockNode_block_hash, 176         /* body.execution_payload.block_hash; gloas: the bid's block_hash */
 .set BlockNode_payload_status, 208     /* PAYLOAD_STATUS_*: the execution engine's answer for the payload */
 .set BlockNode_finalized_epoch, 216    /* finalized_checkpoint.epoch of the block's post-state */
-.set BlockNode__mem, 224
+.set BlockNode_parent_block_hash, 224  /* payload.parent_hash; gloas: the bid's parent_block_hash */
+.set BlockNode_parent_payload, 256     /* PAYLOAD_STATUS_EMPTY or FULL: get_parent_payload_status */
+.set BlockNode_payload_parent, 264     /* the node whose payload the block's payload builds on, or NODE_NONE */
+.set BlockNode_payload_verified, 272   /* 1: is_payload_verified */
+.set BlockNode_timeliness_set, 280     /* payload_timeliness_vote: a bit for each PTC position with a vote */
+.set BlockNode_timeliness_value, 280 + PTC_SIZE / 8                  /* and its value */
+.set BlockNode_availability_set, 280 + 2 * (PTC_SIZE / 8)            /* payload_data_availability_vote */
+.set BlockNode_availability_value, 280 + 3 * (PTC_SIZE / 8)
+.set BlockNode__mem, 280 + PTC_SIZE / 2
 
 /* StoreValidator */
-.set StoreValidator_latest_epoch, 0
+.set StoreValidator_latest_epoch, 0   /* gloas: the latest message's slot */
 .set StoreValidator_latest_node, 8
 .set StoreValidator_effective_balance, 16
 .set StoreValidator_flags, 24
@@ -539,6 +547,8 @@
 .set STORE_ACTIVE_UNSLASHED, 1         /* active at the justified state's epoch and not slashed */
 .set STORE_EQUIVOCATING, 2             /* in store.equivocating_indices */
 .set STORE_IN_REGISTRY, 4              /* below the justified state's validator count */
+.set STORE_PAYLOAD_PRESENT, 8          /* gloas: the latest message's payload_present */
+.set STORE_BOOST_COMMITTEE, 16         /* gloas: in a committee of the slot of the boosted block's parent */
 
 /* StoreRoom */
 .set StoreRoom_nodes, 0
@@ -1282,6 +1292,7 @@
 .set LANTERN_INVALID_PAYLOAD_BID, 73   /* process_execution_payload_bid: a check */
 .set LANTERN_INVALID_PARENT_REQUESTS, 74  /* process_parent_execution_payload, apply_parent_execution_payload: the requests */
 .set LANTERN_INVALID_OPERATIONS, 75    /* process_operations: more operations of a kind than its MAX_* */
+.set LANTERN_INVALID_ENVELOPE, 76      /* verify_execution_payload_envelope: a check other than the execution engine's */
 .set Eth1Block_number, 0               /* Eth1Block (eth1.md) */
 .set Eth1Block_timestamp, 8
 .set Eth1Block_deposit_count, 16

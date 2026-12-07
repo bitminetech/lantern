@@ -1,6 +1,6 @@
 /*
  * Fork choice, x86-64. Requirements: docs/reference/fork-choice.md.
- * A ForkChoiceNode is the index of its BlockNode in the store.
+ * A ForkChoiceNode is the index of its BlockNode in the store; in gloas, the index and a payload status.
  * A helper returns its status in rax and its value in rdx.
  */
 
@@ -12,14 +12,25 @@
 .set F_VIABLE, 4           # in get_filtered_node_tree
 .set F_CHILD_VIABLE, 8     # has a child in get_filtered_node_tree
 .set F_OVERFLOW, 16        # its weight passed 2^64 - 1
+/* Gloas: F_CHILD is a child on the empty node, F_CHILD_VIABLE such a child in the tree, F_VIABLE the pending node in the tree. */
+.set F_HAS_F, 32           # gloas: a child on the full node
+.set F_FCHILD_VIABLE, 64   # gloas: such a child in the tree
+.set F_VIABLE_E, 128       # gloas: the empty node in the tree
+.set F_VIABLE_F, 256       # gloas: the full node in the tree
+.set F_FULLOK, 512         # gloas: the full node exists: payload verified and not INVALIDATED
+.set F_OVERFLOW_E, 1024    # gloas: the weight of the empty node passed 2^64 - 1
+.set F_OVERFLOW_F, 2048    # gloas: the weight of the full node passed 2^64 - 1
 
-.if BlockNode__mem != 224 || StoreValidator__mem != 32 || Checkpoint__mem != 40 || Checkpoint_root != 8
+.if StoreValidator__mem != 32 || Checkpoint__mem != 40 || Checkpoint_root != 8
 .error "the fork choice code assumes the layouts of include/lantern.inc"
+.endif
+.if PAYLOAD_STATUS_EMPTY != 0 || PAYLOAD_STATUS_FULL != 1 || PAYLOAD_STATUS_PENDING != 2 || PTC_SIZE % 16 != 0
+.error "the gloas fork choice code tests the payload statuses by value and reads the votes by byte"
 .endif
 .if PAYLOAD_STATUS_VALID != 0 || PAYLOAD_STATUS_INVALIDATED != 1
 .error "the fork choice code tests PAYLOAD_STATUS_VALID as 0"
 .endif
-.if STORE_ACTIVE_UNSLASHED != 1 || STORE_EQUIVOCATING != 2 || STORE_IN_REGISTRY != 4
+.if STORE_ACTIVE_UNSLASHED != 1 || STORE_EQUIVOCATING != 2 || STORE_IN_REGISTRY != 4 || STORE_PAYLOAD_PRESENT != 8 || STORE_BOOST_COMMITTEE != 16
 .error "the fork choice code tests the StoreValidator flags by bit number"
 .endif
 .if CRYPTO_KZG_CELL_SIZE != BYTES_PER_FIELD_ELEMENT * FIELD_ELEMENTS_PER_CELL || CRYPTO_KZG_CELL_SIZE != 2048
@@ -147,7 +158,10 @@ LOCAL_FUNCTION lantern_find_node
     ret
 END_FUNCTION lantern_find_node
 
-/* rax = status, rdx = get_ancestor(store rdi, node rsi, slot rdx). A leaf; uses rcx, rsi, r8. */
+/*
+ * rax = status, rdx = get_ancestor(store rdi, node rsi, slot rdx); gloas: r9 the payload status of node rsi in,
+ * of the ancestor out (the parent's status is the child's parent_payload). A leaf; uses rcx, rsi, r8; gloas r9.
+ */
 LOCAL_FUNCTION lantern_ancestor
     UNWIND_END_PROLOGUE
     mov     Store_blocks(%rdi), %rcx
@@ -156,6 +170,9 @@ LOCAL_FUNCTION lantern_ancestor
     add     %rcx, %r8
     cmp     %rdx, BlockNode_slot(%r8)
     jbe     2f
+.if FORK >= FORK_GLOAS
+    mov     BlockNode_parent_payload(%r8), %r9      # get_parent_payload_status
+.endif
     mov     BlockNode_parent(%r8), %rsi     # the parent, when it is in the store
     cmp     $-1, %rsi
     jne     1b
@@ -198,6 +215,9 @@ SPEC_END get_current_store_epoch
 SPEC_FUNCTION get_ancestor
     FRAME 16
     mov     %rcx, (%rsp)
+.if FORK >= FORK_GLOAS
+    mov     8(%rsi), %r9                    # the node's payload status
+.endif
     mov     (%rsi), %rsi
     mov     (%rdx), %rdx
     call    lantern_ancestor
@@ -205,6 +225,9 @@ SPEC_FUNCTION get_ancestor
     jnz     1f
     mov     (%rsp), %rcx
     mov     %rdx, (%rcx)
+.if FORK >= FORK_GLOAS
+    mov     %r9, 8(%rcx)
+.endif
 1:  UNFRAME 16
 SPEC_END get_ancestor
 
@@ -236,6 +259,83 @@ SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */
 
+.if FORK >= FORK_GLOAS
+/*
+ * rax = status, rdx = get_attestation_score(store rdi, node (rsi, payload status rdx)) with the store's
+ * balances. Uses rcx, r8-r10. An overflow is reported after the sum, as the spec's Gwei does.
+ * r8 nodes, r9 the node's slot, rcx entry, r13 entries left, r14 sum, r15 carries, rbx flags, rax m,
+ * rdx its node, rbp the status of the supported node on the way, r12 the node's status.
+ */
+LOCAL_FUNCTION lantern_attestation_score
+    ENTER 0
+    mov     Store_blocks(%rdi), %r8
+    add     %rdi, %r8                       # the nodes
+    imul    $BlockNode__mem, %rsi, %r9
+    mov     BlockNode_slot(%r8,%r9), %r9    # store.blocks[node.root].slot
+    mov     %rdx, %r12
+    PART    %rcx, %r13, %rdi, Store_validators
+    xor     %r14d, %r14d                    # the sum
+    xor     %r15d, %r15d                    # carries
+1:  test    %r13, %r13
+    jz      5f
+    dec     %r13
+    mov     StoreValidator_flags(%rcx), %rbx
+    mov     %ebx, %eax
+    and     $(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING), %eax
+    cmp     $STORE_ACTIVE_UNSLASHED, %eax   # unslashed and active, not equivocating
+    jne     4f
+    mov     StoreValidator_latest_node(%rcx), %rax
+    cmp     $-1, %rax                       # index in store.latest_messages
+    je      4f
+    imul    $BlockNode__mem, %rax, %rdx
+    add     %r8, %rdx
+    mov     $PAYLOAD_STATUS_PENDING, %ebp   # get_supported_node: FULL or EMPTY when the block is before the message's slot
+    mov     StoreValidator_latest_epoch(%rcx), %r10
+    cmp     %r10, BlockNode_slot(%rdx)
+    jae     11f
+    mov     %ebx, %ebp
+    shr     $3, %ebp                        # STORE_PAYLOAD_PRESENT: FULL, else EMPTY
+    and     $1, %ebp
+11: mov     BlockNode_payload_parent(%rdx), %r10    # optimistic sync: not below a removed full node
+    cmp     $-1, %r10
+    je      12f
+    imul    $BlockNode__mem, %r10, %r10
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%r8,%r10)
+    je      4f
+12: cmp     $PAYLOAD_STATUS_FULL, %ebp      # nor the full node of an INVALIDATED payload
+    jne     2f
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rdx)
+    je      4f
+2:  cmp     %r9, BlockNode_slot(%rdx)       # is_ancestor(supported node, node): get_ancestor to the node's slot
+    jbe     3f
+    mov     BlockNode_parent_payload(%rdx), %rbp
+    mov     BlockNode_parent(%rdx), %rax
+    cmp     $-1, %rax
+    je      9f
+    imul    $BlockNode__mem, %rax, %rdx
+    add     %r8, %rdx
+    jmp     2b
+3:  cmp     %rsi, %rax                      # the same root, and the same status or a pending node
+    jne     4f
+    cmp     $PAYLOAD_STATUS_PENDING, %r12
+    je      31f
+    cmp     %r12, %rbp
+    jne     4f
+31: add     StoreValidator_effective_balance(%rcx), %r14
+    adc     $0, %r15
+4:  add     $StoreValidator__mem, %rcx
+    jmp     1b
+5:  test    %r15, %r15
+    jnz     8f
+    mov     %r14, %rdx
+    xor     %eax, %eax
+    LEAVE 0
+8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 0
+9:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    LEAVE 0
+END_FUNCTION lantern_attestation_score
+.else
 /*
  * rax = status, rdx = get_attestation_score(store rdi, node rsi) with the store's balances.
  * A leaf; uses rcx, rdi, r8-r11. An overflow is reported after the sum, as the spec's Gwei does.
@@ -285,6 +385,7 @@ LOCAL_FUNCTION lantern_attestation_score
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret
 END_FUNCTION lantern_attestation_score
+.endif
 
 /*
  * rax = status, rdx = calculate_committee_fraction(justified state, percent rsi), from the
@@ -305,6 +406,286 @@ LOCAL_FUNCTION lantern_committee_fraction
     ret
 END_FUNCTION lantern_committee_fraction
 
+.if FORK >= FORK_GLOAS
+/*
+ * rax = 1 when payload_timeliness (rsi 0) or payload_data_availability (rsi 1) of the BlockNode at rdi
+ * holds for the value rdx (1 timely or available, 0 not). A leaf; uses rcx, rsi, r8, r9.
+ */
+LOCAL_FUNCTION lantern_payload_vote
+    UNWIND_END_PROLOGUE
+    cmpq    $0, BlockNode_payload_verified(%rdi)
+    jne     1f
+    mov     %rdx, %rax
+    xor     $1, %rax                        # not verified: not timely, whatever the votes
+    ret
+1:  imul    $(PTC_SIZE / 4), %rsi, %rsi
+    lea     BlockNode_timeliness_set(%rdi,%rsi), %rsi   # the bits of the votes, then their values
+    xor     %r8d, %r8d                      # the votes equal to rdx
+    xor     %ecx, %ecx
+2:  cmp     $PTC_SIZE, %rcx
+    jae     3f
+    bt      %rcx, (%rsi)                    # None
+    jnc     21f
+    bt      %rcx, (PTC_SIZE / 8)(%rsi)
+    setc    %r9b
+    movzbl  %r9b, %r9d
+    cmp     %rdx, %r9
+    jne     21f
+    inc     %r8
+21: inc     %rcx
+    jmp     2b
+3:  xor     %eax, %eax
+    cmp     $(PTC_SIZE / 2), %r8            # PAYLOAD_TIMELY_THRESHOLD, DATA_AVAILABILITY_TIMELY_THRESHOLD
+    seta    %al
+    ret
+END_FUNCTION lantern_payload_vote
+
+/*
+ * rax = status, rdx = should_extend_payload(store rdi, node rsi), for a node from the previous slot.
+ * rbx store, rbp the node, r12 timely and available.
+ */
+LOCAL_FUNCTION lantern_should_extend_payload
+    ENTER 0
+    mov     %rdi, %rbx
+    NODE    %rbp, %rbx, %rsi
+    cmpq    $0, BlockNode_payload_verified(%rbp)
+    je      60f                             # not is_payload_verified: False
+    mov     %rbp, %rdi                      # payload_timeliness(store, root, timely=True)
+    xor     %esi, %esi
+    mov     $1, %edx
+    call    lantern_payload_vote
+    mov     %rax, %r12
+    mov     %rbp, %rdi                      # payload_data_availability(store, root, available=True)
+    mov     $1, %esi
+    mov     $1, %edx
+    call    lantern_payload_vote
+    and     %rax, %r12
+    jnz     61f
+    lea     Store_proposer_boost_root(%rbx), %rsi   # proposer_root == Root()
+    mov     (%rsi), %rax
+    or      8(%rsi), %rax
+    or      16(%rsi), %rax
+    or      24(%rsi), %rax
+    jz      61f
+    mov     %rbx, %rdi                      # store.blocks[proposer_root]
+    call    lantern_find_node
+    cmp     $-1, %rax
+    je      8f
+    NODE    %rcx, %rbx, %rax
+    lea     BlockNode_parent_root(%rcx), %rsi   # its parent_root != root
+    NE32    %rsi, %rbp, 61f
+    xor     %edx, %edx                      # is_parent_node_full of the boosted block
+    cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)
+    sete    %dl
+    xor     %eax, %eax
+    LEAVE 0
+60: xor     %edx, %edx
+    xor     %eax, %eax
+    LEAVE 0
+61: mov     $1, %edx
+    xor     %eax, %eax
+    LEAVE 0
+8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    LEAVE 0
+END_FUNCTION lantern_should_extend_payload
+
+/*
+ * should_apply_proposer_boost after its first two checks: the parent of the boosted node rsi is from the
+ * previous slot, and rdx is get_attestation_score of the parent's pending node. rax = status, rdx = 1 when
+ * the boost applies. rbx store, rbp the boosted node, r12 head weight, r13 the parent, r14 threshold.
+ */
+LOCAL_FUNCTION lantern_boost_applies
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    NODE    %rax, %rbx, %rbp
+    mov     BlockNode_parent(%rax), %r13
+    mov     %rbx, %rdi                      # is_head_weak(store, parent_root): reorg_threshold
+    mov     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+    call    lantern_committee_fraction
+    test    %rax, %rax
+    jnz     7f
+    mov     %rdx, %r14
+    PART    %rcx, %r8, %rbx, Store_validators   # the equivocating members of the parent slot's committees
+1:  test    %r8, %r8
+    jz      3f
+    dec     %r8
+    mov     StoreValidator_flags(%rcx), %rax
+    mov     %eax, %edx
+    and     $(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE), %edx
+    cmp     $(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE), %edx
+    jne     2f
+    test    $STORE_IN_REGISTRY, %al
+    jz      10f                             # justified_state.validators[index] does not exist
+    add     StoreValidator_effective_balance(%rcx), %r12
+    jc      9f
+2:  add     $StoreValidator__mem, %rcx
+    jmp     1b
+3:  cmp     %r14, %r12                      # head_weight < reorg_threshold: weak
+    jb      4f
+    mov     $1, %edx                        # not weak: apply
+    xor     %eax, %eax
+    LEAVE 0
+4:  NODE    %rax, %rbx, %r13                # weak: apply when no early equivocation
+    mov     BlockNode_proposer_index(%rax), %r9
+    NODE    %rax, %rbx, %rbp
+    mov     BlockNode_slot(%rax), %r10
+    dec     %r10                            # block.slot + 1 == slot
+    PART    %rcx, %r8, %rbx, Store_blocks
+    xor     %esi, %esi
+41: cmp     %r8, %rsi
+    jae     5f
+    cmp     %r13, %rsi                      # root != parent_root
+    je      42f
+    testq   $(1 << PTC_TIMELINESS_INDEX), BlockNode_timely(%rcx)
+    jz      42f
+    cmp     %r9, BlockNode_proposer_index(%rcx)
+    jne     42f
+    cmp     %r10, BlockNode_slot(%rcx)
+    jne     42f
+    xor     %edx, %edx
+    xor     %eax, %eax
+    LEAVE 0
+42: add     $BlockNode__mem, %rcx
+    inc     %rsi
+    jmp     41b
+5:  mov     $1, %edx
+    xor     %eax, %eax
+7:  LEAVE 0
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 0
+10: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    LEAVE 0
+END_FUNCTION lantern_boost_applies
+
+/*
+ * The positions of validator rdx in the PTC at rsi (PTC_SIZE u64): rax = their number; with r9 1, each
+ * takes the vote of rcx (payload_present) and r8 (blob_data_available) in the BlockNode at rdi.
+ * A leaf; uses r10.
+ */
+LOCAL_FUNCTION lantern_ptc_vote
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+    xor     %r10d, %r10d
+1:  cmp     $PTC_SIZE, %r10
+    jae     9f
+    cmp     %rdx, (%rsi,%r10,8)
+    jne     3f
+    inc     %rax
+    test    %r9, %r9
+    jz      3f
+    bts     %r10, BlockNode_timeliness_set(%rdi)
+    bts     %r10, BlockNode_availability_set(%rdi)
+    btr     %r10, BlockNode_timeliness_value(%rdi)
+    test    %rcx, %rcx
+    jz      2f
+    bts     %r10, BlockNode_timeliness_value(%rdi)
+2:  btr     %r10, BlockNode_availability_value(%rdi)
+    test    %r8, %r8
+    jz      3f
+    bts     %r10, BlockNode_availability_value(%rdi)
+3:  inc     %r10
+    jmp     1b
+9:  ret
+END_FUNCTION lantern_ptc_vote
+
+/*
+ * rax = status, rdx = get_weight(store rdi, node (rsi, payload status rdx)) with the store's balances.
+ * rbx store, rbp node, r12 status, r13 score, r14 the boosted node.
+ */
+LOCAL_FUNCTION lantern_weight
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    cmp     $PAYLOAD_STATUS_PENDING, %r12   # is_previous_slot_payload_decision: 0
+    je      1f
+    STORE_SLOT %rbx, 9f
+    NODE    %rcx, %rbx, %rbp
+    mov     BlockNode_slot(%rcx), %rcx
+    inc     %rcx
+    jz      9f
+    cmp     %rax, %rcx
+    jne     1f
+    xor     %edx, %edx
+    xor     %eax, %eax
+    LEAVE 0
+1:  mov     %rbx, %rdi                      # get_attestation_score(store, node, state)
+    mov     %rbp, %rsi
+    mov     %r12, %rdx
+    call    lantern_attestation_score
+    test    %rax, %rax
+    jnz     7f
+    mov     %rdx, %r13
+    lea     Store_proposer_boost_root(%rbx), %rsi   # should_apply_proposer_boost: a boost root
+    mov     (%rsi), %rax
+    or      8(%rsi), %rax
+    or      16(%rsi), %rax
+    or      24(%rsi), %rax
+    jz      6f
+    mov     %rbx, %rdi
+    call    lantern_find_node
+    cmp     $-1, %rax
+    je      8f
+    mov     %rax, %r14
+    NODE    %rcx, %rbx, %r14                # no boost from a removed node (optimistic sync)
+    mov     BlockNode_payload_parent(%rcx), %rax
+    cmp     $-1, %rax
+    je      2f
+    NODE    %rdx, %rbx, %rax
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rdx)
+    je      6f
+2:  mov     BlockNode_parent(%rcx), %rsi
+    cmp     $-1, %rsi
+    je      8f
+    NODE    %rdx, %rbx, %rsi
+    mov     BlockNode_slot(%rdx), %rax
+    inc     %rax
+    cmp     BlockNode_slot(%rcx), %rax
+    jb      3f                              # parent.slot + 1 < slot: apply
+    mov     %rbx, %rdi                      # else is_head_weak of the parent, with its pending score
+    mov     $PAYLOAD_STATUS_PENDING, %edx
+    call    lantern_attestation_score
+    test    %rax, %rax
+    jnz     7f
+    mov     %rbx, %rdi
+    mov     %r14, %rsi
+    call    lantern_boost_applies
+    test    %rax, %rax
+    jnz     7f
+    test    %rdx, %rdx
+    jz      6f
+3:  mov     %rbx, %rdi                      # is_ancestor(store, (proposer_boost_root, PENDING), node)
+    mov     %r14, %rsi
+    NODE    %rcx, %rbx, %rbp
+    mov     BlockNode_slot(%rcx), %rdx
+    mov     $PAYLOAD_STATUS_PENDING, %r9d
+    call    lantern_ancestor
+    test    %rax, %rax
+    jnz     7f
+    cmp     %rbp, %rdx
+    jne     6f
+    cmp     $PAYLOAD_STATUS_PENDING, %r12
+    je      31f
+    cmp     %r12, %r9
+    jne     6f
+31: mov     %rbx, %rdi                      # get_proposer_score(store)
+    mov     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    call    lantern_committee_fraction
+    test    %rax, %rax
+    jnz     7f
+    add     %rdx, %r13
+    jc      9f
+6:  mov     %r13, %rdx
+    xor     %eax, %eax
+7:  LEAVE 0
+8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    LEAVE 0
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 0
+END_FUNCTION lantern_weight
+.else
 /* rax = status, rdx = get_weight(store rdi, node rsi) with the store's balances. rbx store, rbp node, r12 score. */
 LOCAL_FUNCTION lantern_weight
     ENTER 0
@@ -351,11 +732,15 @@ LOCAL_FUNCTION lantern_weight
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     LEAVE 0
 END_FUNCTION lantern_weight
+.endif
 
 SPEC_FUNCTION get_weight
     FRAME 16
     mov     %rdx, (%rsp)
     NEED_BALANCES %rdi, 8f
+.if FORK >= FORK_GLOAS
+    mov     8(%rsi), %rdx                   # the node and its payload status
+.endif
     mov     (%rsi), %rsi
     call    lantern_weight
     test    %rax, %rax
@@ -369,6 +754,531 @@ SPEC_END get_weight
 
 /* ---------------------------------------------------------------- get_head */
 
+.if FORK >= FORK_GLOAS
+.if F_OVERFLOW_E != 1024 || F_OVERFLOW_F != 2048
+.error "the gloas weights set F_OVERFLOW_E or F_OVERFLOW_F as (status + 1) << 10"
+.endif
+
+/* dst = F_FULLOK when the full node of the BlockNode at nd exists: its payload is verified and not INVALIDATED. Uses r10. */
+.macro FULL_OK dst, nd
+    xor     %r10d, %r10d
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(\nd)
+    setne   %r10b
+    mov     BlockNode_payload_verified(\nd), \dst
+    and     %r10, \dst
+    shl     $9, \dst                        # F_FULLOK
+.endm
+
+/*
+ * rax = status, rdx = 1 when the leaf node rsi of store rdi has correct_justified and correct_finalized
+ * (filter_node_tree), with current epoch rdx. rbx store, rbp node, r12 epoch, r13 correct_justified.
+ */
+LOCAL_FUNCTION lantern_viable_leaf
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    NODE    %rcx, %rbx, %rbp
+    mov     BlockNode_slot(%rcx), %rdx      # voting_source = get_voting_source(store, node.root)
+    shr     $LOG2_SLOTS_PER_EPOCH, %rdx
+    lea     BlockNode_justified_checkpoint(%rcx), %rsi
+    lea     BlockNode_unrealized_justified_checkpoint(%rcx), %rdi
+    cmp     %rdx, %r12                      # current_epoch > block_epoch: the pulled up source
+    cmova   %rdi, %rsi
+    mov     Checkpoint_epoch(%rsi), %rsi
+    mov     $1, %r13d                       # correct_justified
+    mov     (Store_justified_checkpoint + Checkpoint_epoch)(%rbx), %rdx
+    test    %rdx, %rdx                      # store.justified_checkpoint.epoch == GENESIS_EPOCH
+    jz      1f
+    cmp     %rdx, %rsi
+    je      1f
+    add     $2, %rsi                        # voting_source.epoch + 2 >= current_epoch
+    jc      9f
+    cmp     %r12, %rsi
+    jae     1f
+    xor     %r13d, %r13d
+1:  mov     %rbx, %rdi                      # finalized_checkpoint_block
+    mov     %rbp, %rsi
+    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rdx
+    call    lantern_checkpoint_block
+    test    %rax, %rax
+    jnz     7f
+    cmpq    $0, (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx)
+    je      2f                              # correct_finalized
+    NODE    %rcx, %rbx, %rdx
+    lea     (Store_finalized_checkpoint + Checkpoint_root)(%rbx), %rsi
+    NE32    %rcx, %rsi, 3f
+2:  mov     %r13, %rdx
+    xor     %eax, %eax
+    LEAVE 0
+3:  xor     %edx, %edx
+    xor     %eax, %eax
+7:  LEAVE 0
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 0
+END_FUNCTION lantern_viable_leaf
+
+/*
+ * get_filtered_node_tree(store rdi) from (justified, PENDING), with scratch rsi of S(1) for the node
+ * count: rax = status, rdx = the flags of each node at the end of scratch (F_VIABLE: its pending node is
+ * in the tree, F_VIABLE_E and F_VIABLE_F: its empty and full nodes), rcx = the justified node.
+ * rbx store, rbp flags, r12 node count, r13 nodes, r14 i, r15 the leaf check of node i (-1 before it
+ * is made); S7 justified node, S8 current epoch.
+ */
+LOCAL_FUNCTION lantern_filter_tree
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     (Store_blocks + 8)(%rbx), %r12
+    mov     (%rsi), %rax                    # scratch: the flags at its end
+    lea     (,%r12,8), %rcx
+    lea     LIST_FIXED(%rcx), %rdx
+    MOVQ    %r8, LANTERN_SCRATCH_FIXED
+    add     %r8, %rdx
+    cmp     %rdx, %rax
+    jb      9f
+    sub     %rcx, %rax
+    lea     (%rsi,%rax), %rbp
+    mov     Store_blocks(%rbx), %r13
+    add     %rbx, %r13
+    mov     %rbx, %rdi
+    lea     (Store_justified_checkpoint + Checkpoint_root)(%rbx), %rsi
+    call    lantern_find_node
+    cmp     $-1, %rax
+    je      8f
+    mov     %rax, S7(%rsp)
+    STORE_SLOT %rbx, 10f
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # get_current_store_epoch(store)
+    mov     %rax, S8(%rsp)
+    mov     %rbp, %rdi
+    lea     (,%r12,8), %rsi
+    call    lantern_zero
+    mov     S7(%rsp), %rax                  # the nodes below (justified, PENDING): parents come first
+    imul    $BlockNode__mem, %rax, %rcx
+    add     %r13, %rcx
+    FULL_OK %rdx, %rcx
+    or      $F_SUBTREE, %rdx
+    mov     %rdx, (%rbp,%rax,8)
+    lea     1(%rax), %r14
+1:  cmp     %r12, %r14
+    jae     2f
+    imul    $BlockNode__mem, %r14, %rcx
+    add     %r13, %rcx
+    mov     BlockNode_parent(%rcx), %rdx
+    cmp     $-1, %rdx
+    je      15f
+    mov     (%rbp,%rdx,8), %rax             # the parent's flags
+    test    $F_SUBTREE, %al
+    jz      15f
+    cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)    # get_node_children of the parent's empty or full node
+    jne     11f
+    test    $F_FULLOK, %eax
+    jz      15f                             # no full node: verified, and not removed (optimistic sync)
+    or      $F_HAS_F, %rax
+    jmp     12f
+11: or      $F_CHILD, %rax
+12: mov     %rax, (%rbp,%rdx,8)
+    FULL_OK %rax, %rcx
+    or      $F_SUBTREE, %rax
+    mov     %rax, (%rbp,%r14,8)
+15: inc     %r14
+    jmp     1b
+2:  lea     -1(%r12), %r14                  # filter_node_tree: children come before their parent
+3:  cmp     S7(%rsp), %r14
+    jl      6f
+    mov     (%rbp,%r14,8), %rax
+    test    $F_SUBTREE, %al
+    jz      5f
+    mov     $-1, %r15
+    test    $F_CHILD, %al                   # the empty node: viable when a child is, or a viable leaf
+    jz      31f
+    test    $F_CHILD_VIABLE, %al
+    jz      33f
+    jmp     32f
+31: mov     %rbx, %rdi
+    mov     %r14, %rsi
+    mov     S8(%rsp), %rdx
+    call    lantern_viable_leaf
+    test    %rax, %rax
+    jnz     7f
+    mov     %rdx, %r15
+    mov     (%rbp,%r14,8), %rax
+    test    %r15, %r15
+    jz      33f
+32: or      $F_VIABLE_E, %rax
+33: test    $F_FULLOK, %eax                 # the full node, when it exists: the same
+    jz      36f
+    test    $F_HAS_F, %al
+    jz      34f
+    test    $F_FCHILD_VIABLE, %al
+    jz      36f
+    jmp     35f
+34: cmp     $-1, %r15
+    jne     341f
+    mov     %rax, (%rbp,%r14,8)
+    mov     %rbx, %rdi
+    mov     %r14, %rsi
+    mov     S8(%rsp), %rdx
+    call    lantern_viable_leaf
+    test    %rax, %rax
+    jnz     7f
+    mov     %rdx, %r15
+    mov     (%rbp,%r14,8), %rax
+341: test   %r15, %r15
+    jz      36f
+35: or      $F_VIABLE_F, %rax
+36: test    $(F_VIABLE_E | F_VIABLE_F), %eax    # the pending node: viable when one of its two is; so is the parent's
+    jz      4f
+    or      $F_VIABLE, %rax
+    cmp     S7(%rsp), %r14
+    je      4f
+    imul    $BlockNode__mem, %r14, %rcx
+    add     %r13, %rcx
+    mov     BlockNode_parent(%rcx), %rdx
+    mov     $F_CHILD_VIABLE, %esi
+    mov     $F_FCHILD_VIABLE, %edi
+    cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)
+    cmove   %rdi, %rsi
+    or      %rsi, (%rbp,%rdx,8)
+4:  mov     %rax, (%rbp,%r14,8)
+5:  dec     %r14
+    jmp     3b
+6:  mov     %rbp, %rdx
+    mov     S7(%rsp), %rcx
+    xor     %eax, %eax
+7:  LEAVE 16
+8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    LEAVE 16
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 16
+10: mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 16
+END_FUNCTION lantern_filter_tree
+
+/*
+ * The weights of all nodes at once (fork-choice.md, lantern_get_head): store rdi, weights rsi (24 bytes a
+ * node: the get_weight of its pending, empty and full nodes, before is_previous_slot_payload_decision)
+ * and flags rdx: rax = the status of the proposer boost. A sum past 2^64 - 1 sets F_OVERFLOW, F_OVERFLOW_E
+ * or F_OVERFLOW_F in the node's flags. rbx store, rbp flags, r12 node count, r13 nodes, r14 i,
+ * r15 the weights; S7 the boosted node. Locals: L the status of the boost.
+ */
+LOCAL_FUNCTION lantern_weights
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %r15
+    mov     %rdx, %rbp
+    mov     (Store_blocks + 8)(%rbx), %r12
+    mov     Store_blocks(%rbx), %r13
+    add     %rbx, %r13
+    mov     %r15, %rdi
+    imul    $24, %r12, %rsi
+    call    lantern_zero
+    PART    %rcx, %r8, %rbx, Store_validators   # each counted latest message, on its supported node
+1:  test    %r8, %r8
+    jz      3f
+    dec     %r8
+    mov     StoreValidator_flags(%rcx), %r9
+    mov     %r9d, %eax
+    and     $(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING), %eax
+    cmp     $STORE_ACTIVE_UNSLASHED, %eax   # unslashed and active, not equivocating
+    jne     2f
+    mov     StoreValidator_latest_node(%rcx), %rax
+    cmp     $-1, %rax
+    je      2f
+    imul    $BlockNode__mem, %rax, %rdx
+    add     %r13, %rdx
+    mov     $PAYLOAD_STATUS_PENDING, %esi   # get_supported_node
+    mov     StoreValidator_latest_epoch(%rcx), %r10
+    cmp     %r10, BlockNode_slot(%rdx)
+    jae     11f
+    mov     %r9d, %esi
+    shr     $3, %esi
+    and     $1, %esi
+11: mov     BlockNode_payload_parent(%rdx), %r10    # not below a removed full node (optimistic sync)
+    cmp     $-1, %r10
+    je      12f
+    imul    $BlockNode__mem, %r10, %r10
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%r13,%r10)
+    je      2f
+12: cmp     $PAYLOAD_STATUS_FULL, %esi      # nor the full node of an INVALIDATED payload
+    jne     13f
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rdx)
+    je      2f
+13: mov     StoreValidator_effective_balance(%rcx), %r9
+    imul    $24, %rax, %r10
+    add     %r15, %r10
+    add     %r9, (%r10)                     # the pending node
+    jnc     14f
+    orq     $F_OVERFLOW, (%rbp,%rax,8)
+14: cmp     $PAYLOAD_STATUS_PENDING, %esi   # and the empty or full node
+    je      2f
+    add     %r9, 8(%r10,%rsi,8)
+    jnc     2f
+    lea     1(%rsi), %r9
+    shl     $10, %r9                        # F_OVERFLOW_E or F_OVERFLOW_F
+    or      %r9, (%rbp,%rax,8)
+2:  add     $StoreValidator__mem, %rcx
+    jmp     1b
+3:  lea     -1(%r12), %r14                  # from the last node to the first: onto the parent's nodes
+31: test    %r14, %r14
+    jz      4f
+    imul    $BlockNode__mem, %r14, %rcx
+    add     %r13, %rcx
+    mov     BlockNode_parent(%rcx), %rdx
+    cmp     $-1, %rdx
+    je      35f
+    imul    $24, %r14, %rsi
+    mov     (%r15,%rsi), %rsi               # the subtree's sum
+    mov     (%rbp,%r14,8), %r9
+    and     $F_OVERFLOW, %r9d
+    imul    $24, %rdx, %r10
+    add     %r15, %r10
+    or      %r9, (%rbp,%rdx,8)
+    add     %rsi, (%r10)
+    jnc     32f
+    orq     $F_OVERFLOW, (%rbp,%rdx,8)
+32: mov     BlockNode_parent_payload(%rcx), %rax    # the parent's empty or full node
+    add     %rsi, 8(%r10,%rax,8)
+    jc      33f
+    test    %r9, %r9
+    jz      35f
+33: lea     1(%rax), %r9
+    shl     $10, %r9                        # F_OVERFLOW_E or F_OVERFLOW_F
+    or      %r9, (%rbp,%rdx,8)
+35: dec     %r14
+    jmp     31b
+4:  movq    $0, L(%rsp)                     # the proposer boost: should_apply_proposer_boost
+    lea     Store_proposer_boost_root(%rbx), %rsi
+    mov     (%rsi), %rax
+    or      8(%rsi), %rax
+    or      16(%rsi), %rax
+    or      24(%rsi), %rax
+    jz      60f
+    mov     %rbx, %rdi
+    call    lantern_find_node
+    cmp     $-1, %rax
+    je      59f
+    mov     %rax, S7(%rsp)
+    NODE    %rcx, %rbx, %rax                # no boost from a removed node (optimistic sync)
+    mov     BlockNode_payload_parent(%rcx), %rdx
+    cmp     $-1, %rdx
+    je      41f
+    NODE    %rsi, %rbx, %rdx
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rsi)
+    je      60f
+41: mov     BlockNode_parent(%rcx), %rdx
+    cmp     $-1, %rdx
+    je      59f
+    NODE    %rsi, %rbx, %rdx
+    mov     BlockNode_slot(%rsi), %rax
+    inc     %rax
+    cmp     BlockNode_slot(%rcx), %rax
+    jb      45f                             # parent.slot + 1 < slot: apply
+    testq   $F_OVERFLOW, (%rbp,%rdx,8)      # else is_head_weak, with the parent's pending score
+    jz      43f
+    movq    $LANTERN_INVALID_OVERFLOW, L(%rsp)
+    jmp     60f
+43: imul    $24, %rdx, %rdx
+    mov     (%r15,%rdx), %rdx
+    mov     %rbx, %rdi
+    mov     S7(%rsp), %rsi
+    call    lantern_boost_applies
+    test    %rax, %rax
+    jz      44f
+    mov     %rax, L(%rsp)
+    jmp     60f
+44: test    %rdx, %rdx
+    jz      60f
+45: mov     %rbx, %rdi                      # get_proposer_score(store)
+    mov     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    call    lantern_committee_fraction
+    test    %rax, %rax
+    jz      46f
+    mov     %rax, L(%rsp)
+    jmp     60f
+46: mov     S7(%rsp), %r14                  # the boosted pending node, and each node it descends from
+    imul    $24, %r14, %rax
+    add     %rdx, (%r15,%rax)
+    jnc     48f
+    orq     $F_OVERFLOW, (%rbp,%r14,8)
+48: imul    $BlockNode__mem, %r14, %rcx
+    add     %r13, %rcx
+    mov     BlockNode_parent(%rcx), %rsi
+    cmp     $-1, %rsi
+    je      60f
+    mov     BlockNode_parent_payload(%rcx), %r9
+    imul    $24, %rsi, %r10
+    add     %r15, %r10
+    add     %rdx, (%r10)
+    jnc     481f
+    orq     $F_OVERFLOW, (%rbp,%rsi,8)
+481: add    %rdx, 8(%r10,%r9,8)
+    jnc     482f
+    lea     1(%r9), %rax
+    shl     $10, %rax                       # F_OVERFLOW_E or F_OVERFLOW_F
+    or      %rax, (%rbp,%rsi,8)
+482: mov    %rsi, %r14
+    jmp     48b
+59: movq    $LANTERN_INVALID_UNKNOWN_BLOCK, L(%rsp)
+60: mov     L(%rsp), %rax
+    LEAVE 16
+END_FUNCTION lantern_weights
+
+/*
+ * For node (r15, status s) of lantern_head: rdx = get_weight, rcx = get_payload_status_tiebreaker; a
+ * failure goes to 7f with rax set, an overflow to 8f.
+ */
+.macro EF_KEY s
+    imul    $BlockNode__mem, %r15, %rax
+    mov     BlockNode_slot(%r13,%rax), %rax
+    inc     %rax
+    jz      10f
+    cmp     (L + 8)(%rsp), %rax
+    jne     91f
+    xor     %edx, %edx                      # is_previous_slot_payload_decision: weight 0
+    .if \s == PAYLOAD_STATUS_EMPTY
+    mov     $1, %ecx
+    .else
+    mov     %rbx, %rdi                      # FULL: 2 when should_extend_payload, else 0
+    mov     %r15, %rsi
+    call    lantern_should_extend_payload
+    test    %rax, %rax
+    jnz     7f
+    lea     (%rdx,%rdx), %rcx
+    xor     %edx, %edx
+    .endif
+    jmp     92f
+91: mov     L(%rsp), %rax                   # a failure of the boost
+    test    %rax, %rax
+    jnz     7f
+    testq   $(F_OVERFLOW_E << \s), (%rbp,%r15,8)
+    jnz     8f
+    imul    $24, %r15, %rax
+    add     S8(%rsp), %rax
+    mov     (8 + 8 * \s)(%rax), %rdx
+    mov     $\s, %ecx
+92:
+.endm
+
+/*
+ * get_head(store rdi) with scratch rsi of S(4) for the node count: rax = status, rdx = the head node, rcx its
+ * payload status, with the weights of lantern_weights. rbx store, rbp flags, r12 node count, r13 nodes,
+ * r14 i, r15 head; S7 justified node, S8 the weights, S9 the best child, S10 the head's payload status.
+ * Locals: L the status of the boost, L+8 current slot, L+16 the best key (weight, tiebreaker).
+ */
+LOCAL_FUNCTION lantern_head
+    ENTER 32
+    mov     %rdi, %rbx
+    mov     (Store_blocks + 8)(%rbx), %r12
+    mov     (%rsi), %rax                    # the weights: 24 bytes a node, before lantern_filter_tree's flags
+    mov     %r12, %rcx
+    shl     $5, %rcx
+    lea     (LIST_FIXED + LANTERN_SCRATCH_FIXED)(%rcx), %rdx
+    cmp     %rdx, %rax
+    jb      9f
+    sub     %rcx, %rax
+    add     %rsi, %rax
+    mov     %rax, S8(%rsp)
+    mov     %rbx, %rdi
+    call    lantern_filter_tree             # nodes = get_filtered_node_tree(store)
+    test    %rax, %rax
+    jnz     7f
+    mov     %rdx, %rbp
+    mov     %rcx, S7(%rsp)
+    mov     Store_blocks(%rbx), %r13
+    add     %rbx, %r13
+    testq   $F_VIABLE, (%rbp,%rcx,8)
+    jnz     1f
+    mov     %rcx, %rdx                      # no viable node: the justified node's empty node
+    mov     $PAYLOAD_STATUS_EMPTY, %ecx
+    xor     %eax, %eax
+    LEAVE 32
+1:  STORE_SLOT %rbx, 10f
+    mov     %rax, (L + 8)(%rsp)
+    mov     %rbx, %rdi                      # the weights of all nodes at once
+    mov     S8(%rsp), %rsi
+    mov     %rbp, %rdx
+    call    lantern_weights
+    mov     %rax, L(%rsp)
+    mov     S7(%rsp), %r15                  # head = (justified, PENDING)
+    movq    $PAYLOAD_STATUS_PENDING, S10(%rsp)
+60: cmpq    $PAYLOAD_STATUS_PENDING, S10(%rsp)
+    jne     70f
+    movq    $-1, S9(%rsp)                   # a pending head: its empty, then its full node, in nodes
+    testq   $F_VIABLE_E, (%rbp,%r15,8)
+    jz      61f
+    EF_KEY  PAYLOAD_STATUS_EMPTY
+    movq    $PAYLOAD_STATUS_EMPTY, S9(%rsp)
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+61: testq   $F_VIABLE_F, (%rbp,%r15,8)
+    jz      63f
+    EF_KEY  PAYLOAD_STATUS_FULL
+    cmpq    $-1, S9(%rsp)
+    je      62f
+    cmp     (L + 16)(%rsp), %rdx            # max by (weight, root, tiebreaker): the first of equal keys
+    ja      62f
+    jb      63f
+    cmp     (L + 24)(%rsp), %rcx
+    jbe     63f
+62: movq    $PAYLOAD_STATUS_FULL, S9(%rsp)
+63: mov     S9(%rsp), %rax
+    cmp     $-1, %rax
+    je      66f
+    mov     %rax, S10(%rsp)
+    jmp     60b
+70: movq    $-1, S9(%rsp)                   # an empty or full head: the pending children on it, in nodes
+    lea     1(%r15), %r14
+71: cmp     %r12, %r14
+    jae     75f
+    imul    $BlockNode__mem, %r14, %rcx
+    add     %r13, %rcx
+    cmp     %r15, BlockNode_parent(%rcx)
+    jne     74f
+    mov     S10(%rsp), %rax
+    cmp     %rax, BlockNode_parent_payload(%rcx)
+    jne     74f
+    mov     (%rbp,%r14,8), %r8
+    test    $F_VIABLE, %r8b
+    jz      74f
+    mov     L(%rsp), %rax                   # its weight: a failure of the boost, or a sum past 2^64 - 1
+    test    %rax, %rax
+    jnz     7f
+    test    $F_OVERFLOW, %r8b
+    jnz     8f
+    imul    $24, %r14, %rdx
+    add     S8(%rsp), %rdx
+    mov     (%rdx), %rdx
+    cmpq    $-1, S9(%rsp)
+    je      73f
+    cmp     (L + 16)(%rsp), %rdx            # max by (weight, root)
+    ja      73f
+    jb      74f
+    mov     S9(%rsp), %rsi
+    imul    $BlockNode__mem, %rsi, %rsi
+    add     %r13, %rsi
+    ROOT_GT %rcx, %rsi, 73f, 74f
+73: mov     %r14, S9(%rsp)
+    mov     %rdx, (L + 16)(%rsp)
+74: inc     %r14
+    jmp     71b
+75: mov     S9(%rsp), %rax
+    cmp     $-1, %rax
+    je      66f
+    mov     %rax, %r15
+    movq    $PAYLOAD_STATUS_PENDING, S10(%rsp)
+    jmp     60b
+66: mov     %r15, %rdx
+    mov     S10(%rsp), %rcx
+    xor     %eax, %eax
+7:  LEAVE 32
+8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 32
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 32
+10: mov     $LANTERN_INVALID_OVERFLOW, %eax
+    LEAVE 32
+END_FUNCTION lantern_head
+.else
 /*
  * get_filtered_node_tree(store rdi), with scratch rsi of S(1) for the node count: rax = status,
  * rdx = the flags of each node at the end of scratch (F_VIABLE: in the tree), rcx = the justified node.
@@ -653,6 +1563,7 @@ LOCAL_FUNCTION lantern_head
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 16
 END_FUNCTION lantern_head
+.endif
 
 /* rbx store, rbp out. */
 SPEC_FUNCTION get_filtered_node_tree
@@ -668,12 +1579,32 @@ SPEC_FUNCTION get_filtered_node_tree
 1:  cmp     %rcx, %r9
     jae     2f
     mov     (%rdx,%r9,8), %rax
+.if FORK >= FORK_GLOAS
+    mov     %rax, %rsi                      # its pending, empty and full nodes
+    shr     $2, %rsi
+    and     $1, %esi
+    add     %rsi, %r8
+    mov     %rax, %rsi
+    shr     $7, %rsi
+    and     $1, %esi
+    add     %rsi, %r8
+    shr     $8, %rax
+    and     $1, %eax
+    add     %rax, %r8
+.else
     and     $F_VIABLE, %eax
     shr     $2, %eax
     add     %rax, %r8
+.endif
     inc     %r9
     jmp     1b
+.if FORK >= FORK_GLOAS
+2:  mov     %r8, %rax                       # 16 bytes a ForkChoiceNode
+    shl     $4, %rax
+    add     $LIST_FIXED, %rax
+.else
 2:  lea     LIST_FIXED(,%r8,8), %rax
+.endif
     cmp     %rax, (%rbp)
     jb      9f
     movq    $LIST_FIXED, LIST_OFFSET(%rbp)
@@ -682,10 +1613,29 @@ SPEC_FUNCTION get_filtered_node_tree
     xor     %r9d, %r9d
 3:  cmp     %rcx, %r9
     jae     4f
+.if FORK >= FORK_GLOAS
+    mov     (%rdx,%r9,8), %rax
+    test    $F_VIABLE_E, %eax               # by (node, payload status): empty, full, pending
+    jz      32f
+    mov     %r9, (%rsi)
+    movq    $PAYLOAD_STATUS_EMPTY, 8(%rsi)
+    add     $16, %rsi
+32: test    $F_VIABLE_F, %eax
+    jz      33f
+    mov     %r9, (%rsi)
+    movq    $PAYLOAD_STATUS_FULL, 8(%rsi)
+    add     $16, %rsi
+33: test    $F_VIABLE, %eax
+    jz      31f
+    mov     %r9, (%rsi)
+    movq    $PAYLOAD_STATUS_PENDING, 8(%rsi)
+    add     $16, %rsi
+.else
     testq   $F_VIABLE, (%rdx,%r9,8)
     jz      31f
     mov     %r9, (%rsi)
     add     $8, %rsi
+.endif
 31: inc     %r9
     jmp     3b
 4:  xor     %eax, %eax
@@ -701,8 +1651,14 @@ SPEC_FUNCTION get_head
     call    lantern_head
     test    %rax, %rax
     jnz     7f
+.if FORK >= FORK_GLOAS
+    mov     (%rsp), %rsi
+    mov     %rdx, (%rsi)                    # the node and its payload status
+    mov     %rcx, 8(%rsi)
+.else
     mov     (%rsp), %rcx
     mov     %rdx, (%rcx)
+.endif
 7:  UNFRAME 16
 8:  mov     $LANTERN_NEED_JUSTIFIED_STATE, %eax
     UNFRAME 16
@@ -819,7 +1775,7 @@ SPEC_FUNCTION store_justified_checkpoint_state
 3:  cmp     %r13, %rdx
     jae     5f
     mov     StoreValidator_flags(%r12), %rsi
-    and     $STORE_EQUIVOCATING, %esi
+    and     $(STORE_EQUIVOCATING | STORE_PAYLOAD_PRESENT | STORE_BOOST_COMMITTEE), %esi   # the flags of the store
     xor     %eax, %eax
     cmp     %r15, %rdx
     jae     4f
@@ -953,22 +1909,45 @@ SPEC_FUNCTION get_forkchoice_store
     lea     (BlockNode_unrealized_justified_checkpoint + Checkpoint_root)(%rax), %rdx
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rdx, %rcx
-    movq    $0, BlockNode_timely(%rax)
+    lea     (STORE_FIXED + BlockNode_timeliness_set)(%r15), %rdi    # payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE
+    mov     $(PTC_SIZE / 2), %esi
+    call    lantern_zero
+    lea     STORE_FIXED(%r15), %rax
 .if FORK >= FORK_GLOAS
-    lea     BeaconState_latest_block_hash(%rbx), %rsi       # the anchor state's payload hash, VALID
-    lea     BlockNode_block_hash(%rax), %rdx
-    COPY32  %rdx, %rsi
-.elseif FORK >= FORK_BELLATRIX
+    movq    $((1 << ATTESTATION_TIMELINESS_INDEX) | (1 << PTC_TIMELINESS_INDEX)), BlockNode_timely(%rax)  # block_timeliness: [True, True]
+    PART    %rdx, %rcx, %rbp, BeaconBlock_body      # the hashes of the anchor block's bid
+    PART    %rdi, %rcx, %rdx, BeaconBlockBody_signed_execution_payload_bid
+    PART    %rdx, %rcx, %rdi, SignedExecutionPayloadBid_message
+    lea     ExecutionPayloadBid_block_hash(%rdx), %rsi
+    lea     BlockNode_block_hash(%rax), %rcx
+    COPY32  %rcx, %rsi
+    lea     ExecutionPayloadBid_parent_block_hash(%rdx), %rsi
+    lea     BlockNode_parent_block_hash(%rax), %rcx
+    COPY32  %rcx, %rsi
+    movq    $0, BlockNode_payload_verified(%rax)    # payloads = {}
+.else
+    movq    $0, BlockNode_timely(%rax)
+.if FORK >= FORK_BELLATRIX
     mov     BeaconState_latest_execution_payload_header(%rbx), %rsi    # the anchor state's payload hash, VALID
     lea     ExecutionPayloadHeader_block_hash(%rbx,%rsi), %rsi
     lea     BlockNode_block_hash(%rax), %rdx
     COPY32  %rdx, %rsi
+    PART    %rdx, %rcx, %rbp, BeaconBlock_body      # and the parent hash of the anchor block's payload
+    PART    %rdi, %rcx, %rdx, BeaconBlockBody_execution_payload
+    lea     ExecutionPayload_parent_hash(%rdi), %rsi
+    lea     BlockNode_parent_block_hash(%rax), %rdx
+    COPY32  %rdx, %rsi
 .else
     .irp k, 0, 8, 16, 24
-    movq    $0, (BlockNode_block_hash + \k)(%rax)  # no payload before bellatrix: a zero hash
+    movq    $0, (BlockNode_block_hash + \k)(%rax)  # no payload before bellatrix: zero hashes
+    movq    $0, (BlockNode_parent_block_hash + \k)(%rax)
     .endr
 .endif
+    movq    $1, BlockNode_payload_verified(%rax)
+.endif
     movq    $PAYLOAD_STATUS_VALID, BlockNode_payload_status(%rax)
+    movq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rax)
+    movq    $-1, BlockNode_payload_parent(%rax)
     PART    %rax, %rcx, %r15, Store_validators      # latest_messages = {}
 2:  test    %rcx, %rcx
     jz      3f
@@ -1033,6 +2012,18 @@ LOCAL_FUNCTION lantern_validate_attestation
     mov     BlockNode_slot(%rax), %rax
     cmp     AttestationData_slot(%rbp), %rax
     ja      5f
+.if FORK >= FORK_GLOAS
+    mov     AttestationData_index(%rbp), %rcx
+    cmp     $1, %rcx
+    ja      3f                              # data.index in [0, 1]
+    jne     2f
+    cmp     AttestationData_slot(%rbp), %rax
+    je      3f                              # block_slot == data.slot: index 0
+    NODE    %rcx, %rbx, %r13                # index 1: is_payload_verified(beacon_block_root)
+    cmpq    $0, BlockNode_payload_verified(%rcx)
+    je      3f
+2:
+.endif
     mov     %rbx, %rdi                      # target.root == get_checkpoint_block(beacon_block_root, target.epoch)
     mov     %r13, %rsi
     mov     (AttestationData_target + Checkpoint_epoch)(%rbp), %rdx
@@ -1060,6 +2051,10 @@ LOCAL_FUNCTION lantern_validate_attestation
     LEAVE 0
 10: mov     $LANTERN_INVALID_OVERFLOW, %eax
     LEAVE 0
+.if FORK >= FORK_GLOAS
+3:  mov     $LANTERN_INVALID_ATTESTATION, %eax
+    LEAVE 0
+.endif
 END_FUNCTION lantern_validate_attestation
 
 SPEC_FUNCTION validate_on_attestation
@@ -1152,7 +2147,15 @@ SPEC_FUNCTION on_attestation
     mov     -8(%rsi,%rcx,8), %rax           # the indices ascend: the last needs an entry
     cmp     %rdx, %rax
     jae     9f
+.if FORK >= FORK_GLOAS
+    mov     (Attestation_data + AttestationData_slot)(%rbp), %r8
+    xor     %r10d, %r10d
+    cmpq    $1, (Attestation_data + AttestationData_index)(%rbp)
+    sete    %r10b                           # payload_present = attestation.data.index == 1
+    shl     $3, %r10                        # as STORE_PAYLOAD_PRESENT
+.else
     mov     (Attestation_data + AttestationData_target + Checkpoint_epoch)(%rbp), %r8
+.endif
     mov     S9(%rsp), %r9
 1:  test    %rcx, %rcx
     jz      8f
@@ -1164,10 +2167,16 @@ SPEC_FUNCTION on_attestation
     jnz     2f
     cmpq    $-1, StoreValidator_latest_node(%rax)
     je      3f
-    cmp     StoreValidator_latest_epoch(%rax), %r8  # target.epoch > latest_messages[i].epoch
+    cmp     StoreValidator_latest_epoch(%rax), %r8  # target.epoch > latest_messages[i].epoch; gloas: slot > its slot
     jbe     2f
 3:  mov     %r8, StoreValidator_latest_epoch(%rax)
     mov     %r9, StoreValidator_latest_node(%rax)
+.if FORK >= FORK_GLOAS
+    mov     StoreValidator_flags(%rax), %r11
+    and     $~STORE_PAYLOAD_PRESENT, %r11
+    or      %r10, %r11
+    mov     %r11, StoreValidator_flags(%rax)
+.endif
 2:  dec     %rcx
     jmp     1b
 8:  xor     %eax, %eax
@@ -1288,13 +2297,18 @@ SPEC_END on_attester_slashing
 /*
  * rbx store, rbp head node, r12 slot, r13 head state, r14 scratch, r15 out; S7 parent node,
  * S8 the conditions, S9 scratch size, S10 head weight.
- * Locals: L committee count, L+8 index, L+16 epoch, L+24 committee, L+32 reorg threshold.
+ * Locals: L committee count, L+8 index, L+16 epoch, L+24 committee, L+32 reorg threshold, L+40 gloas:
+ * the head node's payload status.
  * Condition bits: 1 head_late, 2 ffg_competitive, 4 finalization_ok, 8 proposing_on_time,
  * 16 single_slot_reorg, 32 head_weak, 64 parent_strong, 128 current_time_ok, 256 proposer_equivocation.
  */
 SPEC_FUNCTION get_proposer_head
     ENTER 48
     mov     %rdi, %rbx
+.if FORK >= FORK_GLOAS
+    mov     8(%rsi), %rax
+    mov     %rax, (L + 40)(%rsp)
+.endif
     mov     (%rsi), %rbp
     mov     (%rdx), %r12
     mov     %rcx, %r13
@@ -1311,7 +2325,7 @@ SPEC_FUNCTION get_proposer_head
     mov     %rax, S7(%rsp)
     NODE    %rdi, %rbx, %rax
     xor     %ecx, %ecx
-    cmpq    $0, BlockNode_timely(%rsi)      # head_late = is_head_late(store, head_node.root)
+    testq   $(1 << ATTESTATION_TIMELINESS_INDEX), BlockNode_timely(%rsi)   # head_late = is_head_late(store, head_node.root)
     sete    %cl
     lea     BlockNode_unrealized_justified_checkpoint(%rsi), %r8   # ffg_competitive
     lea     BlockNode_unrealized_justified_checkpoint(%rdi), %r9
@@ -1372,6 +2386,9 @@ SPEC_FUNCTION get_proposer_head
     mov     %rdx, (L + 32)(%rsp)
     mov     %rbx, %rdi                      # head_weight = get_attestation_score(store, head_node, justified_state)
     mov     %rbp, %rsi
+.if FORK >= FORK_GLOAS
+    mov     $PAYLOAD_STATUS_PENDING, %edx   # gloas: the head's pending node
+.endif
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
@@ -1444,6 +2461,9 @@ SPEC_FUNCTION get_proposer_head
     mov     %rdx, S10(%rsp)
     mov     %rbx, %rdi
     mov     S7(%rsp), %rsi
+.if FORK >= FORK_GLOAS
+    mov     $PAYLOAD_STATUS_PENDING, %edx   # gloas: the parent's pending node
+.endif
     call    lantern_attestation_score
     test    %rax, %rax
     jnz     7f
@@ -1485,10 +2505,22 @@ SPEC_FUNCTION get_proposer_head
     and     $(32 | 128 | 256), %rax         # head_weak, current_time_ok and proposer_equivocation
     cmp     $(32 | 128 | 256), %rax
     je      66f
+.if FORK >= FORK_GLOAS
+    mov     (L + 40)(%rsp), %rax            # the head node
+    mov     %rbp, (%r15)
+    mov     %rax, 8(%r15)
+    jmp     67f
+66: NODE    %rax, %rbx, %rbp                # the parent node: (parent_root, get_parent_payload_status)
+    mov     BlockNode_parent_payload(%rax), %rax
+    mov     S7(%rsp), %rcx
+    mov     %rcx, (%r15)
+    mov     %rax, 8(%r15)
+.else
     mov     %rbp, (%r15)
     jmp     67f
 66: mov     S7(%rsp), %rax                  # the parent node
     mov     %rax, (%r15)
+.endif
 67: xor     %eax, %eax
 7:  LEAVE 48
 4:  mov     $LANTERN_NEED_JUSTIFIED_STATE, %eax
@@ -1596,14 +2628,21 @@ SPEC_END validate_merge_block
 
 /*
  * rbx store, rbp signed block, r12 state, r13 options, r14 scratch, r15 result; S7 block,
- * S8 scratch size, S9 parent node, S10 dependent slot, then the new node.
+ * S8 scratch size for callees, S9 parent node, S10 dependent slot, then the new node.
  * Locals: L block root (32), L+32 transition options (24, then L+48 the head), L+56 current slot,
  * L+64 pulled up justified (40), L+104 pulled up finalized (40), L+144 saved justification bits,
  * L+152 saved previous justified (40), L+192 saved current justified (40), L+232 saved finalized (40),
- * L+272 its result, L+280 timely, L+288 head dependent node, then the boost, L+296 bellatrix: is_merge_transition_block.
+ * L+272 its result, L+280 timely (gloas: both bits), L+288 head dependent node, then the boost,
+ * L+296 bellatrix: is_merge_transition_block. Gloas: L+304 get_parent_payload_status, L+312 the full
+ * scratch size, L+320 the members of the boost committees, or 0.
  */
+.if FORK >= FORK_GLOAS
+.set ON_BLOCK_LOCALS, 336
+.else
+.set ON_BLOCK_LOCALS, 304
+.endif
 SPEC_FUNCTION on_block
-    ENTER 304
+    ENTER ON_BLOCK_LOCALS
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1635,11 +2674,32 @@ SPEC_FUNCTION on_block
     cmp     $-1, %rax
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
     je      6f
+.if FORK >= FORK_GLOAS
+    mov     S7(%rsp), %rax                  # get_parent_payload_status(store, block)
+    PART    %rdx, %rcx, %rax, BeaconBlock_body
+    PART    %rdi, %rcx, %rdx, BeaconBlockBody_signed_execution_payload_bid
+    PART    %rdx, %rcx, %rdi, SignedExecutionPayloadBid_message
+    lea     ExecutionPayloadBid_parent_block_hash(%rdx), %rdx
+    mov     S9(%rsp), %rcx
+    NODE    %rcx, %rbx, %rcx
+    lea     BlockNode_block_hash(%rcx), %rsi
+    mov     $PAYLOAD_STATUS_EMPTY, %eax
+    NE32    %rdx, %rsi, 1f
+    mov     $PAYLOAD_STATUS_FULL, %eax
+1:  mov     %rax, (L + 304)(%rsp)
+    cmp     $PAYLOAD_STATUS_FULL, %rax      # is_parent_node_full: assert is_payload_verified(store, block.parent_root)
+    jne     2f
+    cmpq    $0, BlockNode_payload_verified(%rcx)
+    mov     $LANTERN_INVALID_PARENT_PAYLOAD, %eax
+    je      6f
+2:
+.else
     mov     S9(%rsp), %rcx                  # the parent's payload is not INVALIDATED (optimistic sync)
     NODE    %rcx, %rbx, %rcx
     cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rcx)
     mov     $LANTERN_INVALID_PARENT_PAYLOAD, %eax
     je      6f
+.endif
     STORE_SLOT %rbx, 5f                     # assert get_current_slot(store) >= block.slot
     mov     %rax, (L + 56)(%rsp)
     mov     S7(%rsp), %rcx
@@ -1665,7 +2725,7 @@ SPEC_FUNCTION on_block
     lea     (Store_finalized_checkpoint + Checkpoint_root)(%rbx), %rsi
     mov     $LANTERN_INVALID_NOT_FINALIZED, %eax
     NE32    %rcx, %rsi, 6f
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
     mov     $LANTERN_INVALID_DATA_UNAVAILABLE, %eax     # assert is_data_available(block_root)
     cmpq    $0, BlockOptions_data_available(%r13)
     je      6f
@@ -1677,13 +2737,51 @@ SPEC_FUNCTION on_block
     div     %rcx
     cmp     %rax, (Store_blocks + 8)(%rbx)
     jae     9f
+.if FORK >= FORK_GLOAS
+    mov     (BeaconState_validators + 8)(%r12), %rcx    # an entry for each validator of the pre-state, for the marks
+    cmp     %rcx, (Store_validators + 8)(%rbx)
+    jb      9f
+    lea     LIST_FIXED(,%rcx,8), %rcx       # scratch: S(4) for them, for lantern_boost_committee
+    lea     (,%rcx,4), %rax
+    MOVQ    %rdx, LANTERN_SCRATCH_FIXED
+    add     %rdx, %rax
+    cmp     %rax, S8(%rsp)
+    jb      9f
+    mov     S8(%rsp), %rax
+    mov     %rax, (L + 312)(%rsp)
+    sub     %rcx, S8(%rsp)                  # callees get scratch without its last list, the members
+.endif
     NEED_BALANCES %rbx, 4f                  # the justified checkpoint state, for get_head
-    mov     (Store_blocks + 8)(%rbx), %rax  # scratch for get_head
+    mov     (Store_blocks + 8)(%rbx), %rax  # scratch for get_head: S(2) for the nodes; gloas S(4)
     lea     LIST_FIXED(,%rax,8), %rax
+.if FORK >= FORK_GLOAS
+    shl     $2, %rax
+.else
+    shl     $1, %rax
+.endif
     MOVQ    %rcx, LANTERN_SCRATCH_FIXED
     add     %rcx, %rax
     cmp     %rax, S8(%rsp)
     jb      9f
+.if FORK >= FORK_GLOAS
+    movq    $0, (L + 320)(%rsp)             # the members of the parent slot's committees, when it is the previous slot
+    mov     S9(%rsp), %rax
+    NODE    %rax, %rbx, %rax
+    mov     BlockNode_slot(%rax), %rdx
+    lea     1(%rdx), %rax
+    mov     S7(%rsp), %rcx
+    cmp     BeaconBlock_slot(%rcx), %rax
+    jne     3f
+    mov     (L + 312)(%rsp), %rax
+    mov     %rax, (%r14)
+    mov     %rbx, %rdi
+    mov     %r12, %rsi
+    mov     %r14, %rcx
+    call    lantern_boost_committee
+    CHECK_STATUS %r15, 7f, 8f
+    mov     %rdx, (L + 320)(%rsp)
+3:
+.endif
 .if FORK == FORK_BELLATRIX
     mov     %r12, %rdi                      # is_merge_transition_block(pre_state, block.body), before the state changes
     mov     S7(%rsp), %rax
@@ -1698,6 +2796,8 @@ SPEC_FUNCTION on_block
     mov     %rax, (L + 40)(%rsp)
     mov     BlockOptions_slots_done(%r13), %rax
     mov     %rax, (L + 48)(%rsp)
+    mov     S8(%rsp), %rax
+    mov     %rax, (%r14)
     mov     %r12, %rdi
     mov     %rbp, %rsi
     lea     (L + 32)(%rsp), %rdx
@@ -1776,12 +2876,38 @@ SPEC_FUNCTION on_block
     mov     (L + 272)(%rsp), %rax
     test    %rax, %rax
     jnz     6f
+.if FORK >= FORK_GLOAS
+    mov     %rbx, %rdi                      # the checks of notify_ptc_messages(store, state, block.body.payload_attestations)
+    mov     %r12, %rsi
+    mov     S7(%rsp), %rax
+    PART    %rdx, %rcx, %rax, BeaconBlock_body
+    xor     %ecx, %ecx
+    call    lantern_notify_ptc_messages
+    test    %rax, %rax
+    jnz     6f
+.endif
     mov     (L + 56)(%rsp), %rax            # record_block_timeliness
     mulq    (Store_config + CONFIG_SLOT_DURATION_MS)(%rbx)
     add     Store_genesis_time_ms(%rbx), %rax
     mov     Store_time_ms(%rbx), %rcx
     sub     %rax, %rcx                      # time_into_slot_ms
+.if FORK >= FORK_GLOAS
+    mov     (Store_config + CONFIG_PAYLOAD_ATTESTATION_DUE_BPS)(%rbx), %rax    # gloas: get_payload_attestation_due_ms()
+    mulq    (Store_config + CONFIG_SLOT_DURATION_MS)(%rbx)
+    jc      5f
+    add     $(BASIS_POINTS / 2), %rax
+    jc      5f
+    mov     $BASIS_POINTS, %esi
+    div     %rsi
+    xor     %r8d, %r8d
+    cmp     %rax, %rcx
+    setb    %r8b
+    shl     $PTC_TIMELINESS_INDEX, %r8
+    mov     (Store_config + CONFIG_ATTESTATION_DUE_BPS_GLOAS)(%rbx), %rax
+.else
+    xor     %r8d, %r8d
     mov     (Store_config + CONFIG_ATTESTATION_DUE_BPS)(%rbx), %rax
+.endif
     mulq    (Store_config + CONFIG_SLOT_DURATION_MS)(%rbx)
     jc      5f
     add     $(BASIS_POINTS / 2), %rax
@@ -1791,11 +2917,13 @@ SPEC_FUNCTION on_block
     xor     %edx, %edx
     cmp     %rax, %rcx
     setb    %dl                             # is_before_attesting_interval
+    shl     $ATTESTATION_TIMELINESS_INDEX, %rdx
+    or      %r8, %rdx
     mov     (L + 56)(%rsp), %rax
     mov     S7(%rsp), %rsi
     cmp     BeaconBlock_slot(%rsi), %rax
-    je      40f
-    xor     %edx, %edx                      # is_timely
+    je      40f                             # gloas: is_current_slot
+    xor     %edx, %edx                      # is_timely; gloas: both bits
 40: mov     %rdx, (L + 280)(%rsp)
     shr     $LOG2_SLOTS_PER_EPOCH, %rax     # update_proposer_boost_root: the dependent slot of the current epoch
     xor     %ecx, %ecx
@@ -1827,7 +2955,9 @@ SPEC_FUNCTION on_block
 41: xor     %eax, %eax
     cmp     (L + 288)(%rsp), %rcx
     sete    %al                             # is_same_dependent_root
-    and     (L + 280)(%rsp), %rax
+    mov     (L + 280)(%rsp), %rdx           # block_timeliness[root][ATTESTATION_TIMELINESS_INDEX]
+    shr     $ATTESTATION_TIMELINESS_INDEX, %rdx
+    and     %rdx, %rax
     mov     Store_proposer_boost_root(%rbx), %rcx   # is_first_block
     or      (Store_proposer_boost_root + 8)(%rbx), %rcx
     or      (Store_proposer_boost_root + 16)(%rbx), %rcx
@@ -1861,25 +2991,54 @@ SPEC_FUNCTION on_block
     COPY40  %rdx, %rcx
     mov     (L + 280)(%rsp), %rcx           # block_timeliness[block_root]
     mov     %rcx, BlockNode_timely(%rax)
+    mov     %rax, S10(%rsp)
+    lea     BlockNode_timeliness_set(%rax), %rdi    # payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE
+    mov     $(PTC_SIZE / 2), %esi
+    call    lantern_zero
+    mov     S10(%rsp), %rax
+    mov     S7(%rsp), %rsi
 .if FORK >= FORK_GLOAS
-    PART    %rdx, %rcx, %rsi, BeaconBlock_body      # the hash of the payload its bid commits to
+    PART    %rdx, %rcx, %rsi, BeaconBlock_body      # the hashes of its bid: of the payload it commits to, and its parent's
     PART    %rdi, %rcx, %rdx, BeaconBlockBody_signed_execution_payload_bid
     PART    %rdx, %rcx, %rdi, SignedExecutionPayloadBid_message
     lea     ExecutionPayloadBid_block_hash(%rdx), %rdi
-    lea     BlockNode_block_hash(%rax), %rdx
-    COPY32  %rdx, %rdi
-.elseif FORK >= FORK_BELLATRIX
-    PART    %rdx, %rcx, %rsi, BeaconBlock_body      # the payload's hash and status
+    lea     BlockNode_block_hash(%rax), %rcx
+    COPY32  %rcx, %rdi
+    lea     ExecutionPayloadBid_parent_block_hash(%rdx), %rdi
+    lea     BlockNode_parent_block_hash(%rax), %rcx
+    COPY32  %rcx, %rdi
+    mov     (L + 304)(%rsp), %rcx           # get_parent_payload_status
+    mov     %rcx, BlockNode_parent_payload(%rax)
+    mov     S9(%rsp), %rdx                  # the node whose payload its payload builds on
+    cmp     $PAYLOAD_STATUS_FULL, %rcx
+    je      45f
+    NODE    %rdx, %rbx, %rdx
+    mov     BlockNode_payload_parent(%rdx), %rdx
+45: mov     %rdx, BlockNode_payload_parent(%rax)
+    movq    $0, BlockNode_payload_verified(%rax)    # not in store.payloads: its envelope comes apart
+    mov     $PAYLOAD_STATUS_NOT_VALIDATED, %ecx
+.else
+.if FORK >= FORK_BELLATRIX
+    PART    %rdx, %rcx, %rsi, BeaconBlock_body      # the payload's hash and parent hash
     PART    %rdi, %rcx, %rdx, BeaconBlockBody_execution_payload
-    add     $ExecutionPayload_block_hash, %rdi
-    lea     BlockNode_block_hash(%rax), %rdx
-    COPY32  %rdx, %rdi
+    lea     ExecutionPayload_block_hash(%rdi), %rdx
+    lea     BlockNode_block_hash(%rax), %rcx
+    COPY32  %rcx, %rdx
+    lea     ExecutionPayload_parent_hash(%rdi), %rdx
+    lea     BlockNode_parent_block_hash(%rax), %rcx
+    COPY32  %rcx, %rdx
 .else
     .irp k, 0, 8, 16, 24
-    movq    $0, (BlockNode_block_hash + \k)(%rax)  # no payload before bellatrix: a zero hash
+    movq    $0, (BlockNode_block_hash + \k)(%rax)  # no payload before bellatrix: zero hashes
+    movq    $0, (BlockNode_parent_block_hash + \k)(%rax)
     .endr
 .endif
-    mov     BlockOptions_payload_status(%r13), %rcx
+    movq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rax)
+    mov     S9(%rsp), %rcx
+    mov     %rcx, BlockNode_payload_parent(%rax)
+    movq    $1, BlockNode_payload_verified(%rax)
+    mov     BlockOptions_payload_status(%r13), %rcx     # the payload's status
+.endif
     mov     %rcx, BlockNode_payload_status(%rax)
     test    %rcx, %rcx
     jnz     92f                             # VALID: so are its NOT_VALIDATED ancestors
@@ -1893,11 +3052,42 @@ SPEC_FUNCTION on_block
     mov     BlockNode_parent(%rdx), %rcx
     jmp     91b
 92:
+.if FORK >= FORK_GLOAS
+    mov     %rbx, %rdi                      # notify_ptc_messages(store, state, block.body.payload_attestations)
+    mov     %r12, %rsi
+    mov     S7(%rsp), %rax
+    PART    %rdx, %rcx, %rax, BeaconBlock_body
+    mov     $1, %ecx
+    call    lantern_notify_ptc_messages
+.endif
     cmpq    $0, (L + 288)(%rsp)             # proposer_boost_root = block_root
     je      42f
     lea     Store_proposer_boost_root(%rbx), %rdx
     lea     L(%rsp), %rcx
     COPY32  %rdx, %rcx
+.if FORK >= FORK_GLOAS
+    PART    %rax, %rcx, %rbx, Store_validators      # STORE_BOOST_COMMITTEE: the members of the committees of its parent's slot
+46: test    %rcx, %rcx
+    jz      47f
+    andq    $~STORE_BOOST_COMMITTEE, StoreValidator_flags(%rax)
+    add     $StoreValidator__mem, %rax
+    dec     %rcx
+    jmp     46b
+47: mov     (L + 320)(%rsp), %rsi
+    test    %rsi, %rsi
+    jz      42f
+    PART    %rdi, %rax, %rbx, Store_validators
+    mov     LIST_COUNT(%rsi), %rcx
+    add     $LIST_FIXED, %rsi
+48: test    %rcx, %rcx
+    jz      42f
+    mov     (%rsi), %rdx
+    add     $8, %rsi
+    shl     $5, %rdx
+    orq     $STORE_BOOST_COMMITTEE, StoreValidator_flags(%rdi,%rdx)
+    dec     %rcx
+    jmp     48b
+.endif
 42: mov     %rbx, %rdi                      # lantern_update_checkpoints(store, state.current_justified, state.finalized)
     lea     BeaconState_current_justified_checkpoint(%r12), %rsi
     lea     BeaconState_finalized_checkpoint(%r12), %rdx
@@ -1918,17 +3108,488 @@ SPEC_FUNCTION on_block
     lea     (L + 104)(%rsp), %rdx
     call    lantern_update_checkpoints
 8:  xor     %eax, %eax
-7:  LEAVE 304
+7:  LEAVE ON_BLOCK_LOCALS
 6:  mov     %rax, (%r15)
     xor     %eax, %eax
-    LEAVE 304
+    LEAVE ON_BLOCK_LOCALS
 5:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     jmp     6b
 4:  mov     $LANTERN_NEED_JUSTIFIED_STATE, %eax
-    LEAVE 304
+    LEAVE ON_BLOCK_LOCALS
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 304
+    LEAVE ON_BLOCK_LOCALS
 SPEC_END on_block
+
+.if FORK >= FORK_GLOAS
+/* ---------------------------------------------------------------- Gloas: payloads and the PTC */
+
+/*
+ * The members of the committees of slot rdx in state rsi, for is_head_weak of should_apply_proposer_boost
+ * (STORE_BOOST_COMMITTEE): rax = status, rdx = an IndexList of them, the last list of scratch rcx, which is
+ * S(4) for the state's validators; store rdi gives the CommitteeCache. rbx store, rbp state, r12 scratch,
+ * r13 scratch size, r14 the members, r15 a committee. Locals: L slot, L+8 epoch, L+16 count, L+24 index.
+ */
+LOCAL_FUNCTION lantern_boost_committee
+    ENTER 32
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, L(%rsp)
+    shr     $LOG2_SLOTS_PER_EPOCH, %rdx     # epoch = compute_epoch_at_slot(head_block.slot)
+    mov     %rdx, (L + 8)(%rsp)
+    mov     %rcx, %r12
+    mov     (%r12), %r13
+    mov     (BeaconState_validators + 8)(%rbp), %rax
+    SCRATCH_LIST %r14, %r12, %r13, 0, %rax  # the members: committees of one slot are disjoint, so at most n
+    movq    $LIST_FIXED, LIST_OFFSET(%r14)
+    movq    $0, LIST_COUNT(%r14)
+    SCRATCH_LIST %r15, %r12, %r13, 1, %rax
+    SCRATCH_GIVE %r12, %r13, 2, %rax
+    mov     %rbp, %rdi                      # get_committee_count_per_slot(head_state, epoch)
+    lea     (L + 8)(%rsp), %rsi
+    mov     (Store_config + CONFIG_COMMITTEE_CACHE)(%rbx), %rdx
+    mov     %r12, %rcx
+    lea     (L + 16)(%rsp), %r8
+    call    lantern_get_committee_count_per_slot
+    test    %rax, %rax
+    jnz     7f
+    movq    $0, (L + 24)(%rsp)
+1:  mov     (L + 24)(%rsp), %rax
+    cmp     (L + 16)(%rsp), %rax
+    jae     3f
+    mov     (BeaconState_validators + 8)(%rbp), %rax
+    SCRATCH_GIVE %r12, %r13, 2, %rax
+    lea     LIST_FIXED(,%rax,8), %rax
+    mov     %rax, (%r15)
+    mov     %rbp, %rdi                      # get_beacon_committee(head_state, head_block.slot, index)
+    lea     L(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rdx
+    mov     (Store_config + CONFIG_COMMITTEE_CACHE)(%rbx), %rcx
+    mov     %r12, %r8
+    mov     %r15, %r9
+    call    lantern_get_beacon_committee
+    test    %rax, %rax
+    jnz     7f
+    mov     LIST_COUNT(%r15), %rcx
+    lea     LIST_FIXED(%r15), %rsi
+    mov     LIST_COUNT(%r14), %rax
+    lea     LIST_FIXED(%r14,%rax,8), %rdi
+    add     %rcx, %rax
+    mov     %rax, LIST_COUNT(%r14)
+2:  test    %rcx, %rcx
+    jz      21f
+    mov     (%rsi), %rax
+    add     $8, %rsi
+    mov     %rax, (%rdi)
+    add     $8, %rdi
+    dec     %rcx
+    jmp     2b
+21: incq    (L + 24)(%rsp)
+    jmp     1b
+3:  mov     %r14, %rdx
+    xor     %eax, %eax
+7:  LEAVE 32
+END_FUNCTION lantern_boost_committee
+
+/*
+ * notify_ptc_messages(store rdi, state rsi, body rdx): with rcx 0, the checks of its on_payload_attestation_message
+ * calls, as a status (LANTERN_OK, or the spec failure of the first that fails); with rcx 1, their votes.
+ * rbx store, rbp state, r12 payload attestation, r13 left, r14 write, r15 PTC; S7 the node, S8 k.
+ */
+LOCAL_FUNCTION lantern_notify_ptc_messages
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rcx, %r14
+    PART    %r12, %r13, %rdx, BeaconBlockBody_payload_attestations
+    cmpq    $0, BeaconState_slot(%rbp)      # state.slot == 0: return
+    je      6f
+1:  test    %r13, %r13
+    jz      6f
+    mov     %rbp, %rdi                      # get_indexed_payload_attestation: ptc = get_ptc(state, data.slot)
+    mov     (PayloadAttestation_data + PayloadAttestationData_slot)(%r12), %rsi
+    lea     Store_config(%rbx), %rdx
+    call    lantern_ptc_at
+    test    %rax, %rax
+    jnz     7f
+    mov     %rsi, %r15
+    xor     %eax, %eax                      # an attesting index: on_payload_attestation_message
+    xor     %ecx, %ecx
+11: movzbl  PayloadAttestation_aggregation_bits(%r12,%rcx), %edx
+    or      %edx, %eax
+    inc     %rcx
+    cmp     $(PTC_SIZE / 8), %rcx
+    jb      11b
+    test    %eax, %eax
+    jz      5f
+    mov     %rbx, %rdi                      # assert data.beacon_block_root in store.block_states
+    lea     (PayloadAttestation_data + PayloadAttestationData_beacon_block_root)(%r12), %rsi
+    call    lantern_find_node
+    cmp     $-1, %rax
+    je      8f
+    NODE    %rax, %rbx, %rax
+    mov     %rax, S7(%rsp)
+    mov     BlockNode_slot(%rax), %rax      # data.slot != state.slot: return early
+    cmp     (PayloadAttestation_data + PayloadAttestationData_slot)(%r12), %rax
+    jne     5f
+    test    %r14, %r14                      # each index is in the PTC: it has a position
+    jz      5f
+    movq    $0, S8(%rsp)
+2:  mov     S8(%rsp), %rax
+    bt      %rax, PayloadAttestation_aggregation_bits(%r12)
+    jnc     3f
+    mov     S7(%rsp), %rdi                  # each position of validator ptc[k] takes the vote
+    mov     %r15, %rsi
+    mov     (%r15,%rax,8), %rdx
+    movzbl  (PayloadAttestation_data + PayloadAttestationData_payload_present)(%r12), %ecx
+    movzbl  (PayloadAttestation_data + PayloadAttestationData_blob_data_available)(%r12), %r8d
+    mov     $1, %r9d
+    call    lantern_ptc_vote
+3:  incq    S8(%rsp)
+    cmpq    $PTC_SIZE, S8(%rsp)
+    jb      2b
+5:  add     $PayloadAttestation__mem, %r12
+    dec     %r13
+    jmp     1b
+6:  xor     %eax, %eax
+7:  LEAVE 0
+8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    LEAVE 0
+END_FUNCTION lantern_notify_ptc_messages
+
+/* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
+.set PAM_OWN, (IndexedPayloadAttestation__fixed + 8 + 7) / 8 * 8
+/* Its scratch: that and is_valid_indexed_payload_attestation's for one index. */
+.set PAM_SCRATCH, LANTERN_SCRATCH_FIXED + PAM_OWN + (24 + 48 + 7) / 8 * 8
+
+/*
+ * rbx store, rbp message, r12 is_from_block, r13 state, r14 scratch, r15 result; S7 the node, S8 PTC,
+ * S9 the IndexedPayloadAttestation, S10 scratch size. Locals: L valid.
+ */
+SPEC_FUNCTION on_payload_attestation_message
+    ENTER 16
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     (%rdx), %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    movq    $0, (%r15)
+    mov     (%r14), %rax
+    mov     %rax, S10(%rsp)
+    MOVQ    %rcx, PAM_SCRATCH
+    cmp     %rcx, %rax
+    jb      9f
+    mov     %rbx, %rdi                      # assert data.beacon_block_root in store.block_states
+    lea     (PayloadAttestationMessage_data + PayloadAttestationData_beacon_block_root)(%rbp), %rsi
+    call    lantern_find_node
+    cmp     $-1, %rax
+    mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %ecx
+    je      6f
+    NODE    %rax, %rbx, %rax
+    mov     %rax, S7(%rsp)
+    mov     (PayloadAttestationMessage_data + PayloadAttestationData_slot)(%rbp), %rsi
+    cmp     %rsi, BlockNode_slot(%rax)      # data.slot != state.slot: return early
+    jne     8f
+    mov     %r13, %rdi                      # ptc = get_ptc(state, data.slot)
+    lea     Store_config(%rbx), %rdx
+    call    lantern_ptc_at
+    mov     %rax, %rcx
+    test    %rax, %rax
+    jnz     6f
+    mov     %rsi, S8(%rsp)
+    mov     S7(%rsp), %rdi                  # assert len(ptc_indices) > 0
+    mov     PayloadAttestationMessage_validator_index(%rbp), %rdx
+    xor     %r9d, %r9d
+    call    lantern_ptc_vote
+    mov     $LANTERN_INVALID_PAYLOAD_ATTESTATION, %ecx
+    test    %rax, %rax
+    jz      6f
+    test    %r12, %r12
+    jnz     5f
+    STORE_SLOT %rbx, 10f                    # not from a block: assert data.slot == get_current_slot(store)
+    mov     $LANTERN_INVALID_PAYLOAD_ATTESTATION, %ecx
+    cmp     (PayloadAttestationMessage_data + PayloadAttestationData_slot)(%rbp), %rax
+    jne     6f
+    mov     S10(%rsp), %rax                 # the IndexedPayloadAttestation of the one index, at the end of scratch
+    sub     $PAM_OWN, %rax
+    add     %r14, %rax
+    mov     %rax, S9(%rsp)
+    movq    $PAM_OWN, (%rax)
+    movq    $IndexedPayloadAttestation__fixed, IndexedPayloadAttestation_attesting_indices(%rax)
+    movq    $1, (IndexedPayloadAttestation_attesting_indices + 8)(%rax)
+    mov     PayloadAttestationMessage_validator_index(%rbp), %rcx
+    mov     %rcx, IndexedPayloadAttestation__fixed(%rax)
+    lea     IndexedPayloadAttestation_data(%rax), %rdi
+    lea     PayloadAttestationMessage_data(%rbp), %rsi
+    mov     $PayloadAttestationData__mem, %edx
+    call    lantern_copy
+    mov     S9(%rsp), %rax
+    lea     IndexedPayloadAttestation_signature(%rax), %rdi
+    lea     PayloadAttestationMessage_signature(%rbp), %rsi
+    mov     $96, %edx
+    call    lantern_copy
+    mov     S10(%rsp), %rax                 # assert is_valid_indexed_payload_attestation(state, ...)
+    sub     $PAM_OWN, %rax
+    mov     %rax, (%r14)
+    mov     %r13, %rdi
+    mov     S9(%rsp), %rsi
+    mov     (Store_config + CONFIG_PUBKEY_CACHE)(%rbx), %rdx
+    mov     %r14, %rcx
+    lea     L(%rsp), %r8
+    call    lantern_is_valid_indexed_payload_attestation
+    CHECK_STATUS %r15, 7f, 8f
+    mov     $LANTERN_INVALID_PAYLOAD_ATTESTATION, %ecx
+    cmpq    $0, L(%rsp)
+    je      6f
+5:  mov     S7(%rsp), %rdi                  # each position takes payload_present and blob_data_available
+    mov     S8(%rsp), %rsi
+    mov     PayloadAttestationMessage_validator_index(%rbp), %rdx
+    movzbl  (PayloadAttestationMessage_data + PayloadAttestationData_payload_present)(%rbp), %ecx
+    movzbl  (PayloadAttestationMessage_data + PayloadAttestationData_blob_data_available)(%rbp), %r8d
+    mov     $1, %r9d
+    call    lantern_ptc_vote
+8:  xor     %eax, %eax
+7:  LEAVE 16
+6:  mov     %rcx, (%r15)
+    xor     %eax, %eax
+    LEAVE 16
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 16
+10: mov     $LANTERN_INVALID_OVERFLOW, %ecx
+    jmp     6b
+SPEC_END on_payload_attestation_message
+
+/* dst = the larger of the Withdrawal counts of payload p and state st. Uses r11. */
+.macro ENV_WCOUNT dst, p, st
+    mov     (ExecutionPayload_withdrawals + 8)(\p), \dst
+    mov     (BeaconState_payload_expected_withdrawals + 8)(\st), %r11
+    cmp     %r11, \dst
+    cmovb   %r11, \dst
+.endm
+
+/*
+ * Local out = hash_tree_root of the Withdrawals of part ref of value; at the end of scratch r14 of size S10,
+ * as a standalone value, its address at local L+160. A failure goes to 7f.
+ */
+.macro ENV_WROOT value, ref, out
+    PART    %rsi, %rcx, \value, \ref
+    imul    $Withdrawal__mem, %rcx, %rdx
+    lea     LIST_FIXED(%rdx), %r8
+    mov     S10(%rsp), %rax
+    sub     %r8, %rax
+    mov     %rax, (%r14)
+    lea     (%r14,%rax), %rdi
+    mov     %rdi, (L + 160)(%rsp)
+    mov     %r8, LIST_SIZE(%rdi)
+    movq    $LIST_FIXED, LIST_OFFSET(%rdi)
+    mov     %rcx, LIST_COUNT(%rdi)
+    add     $LIST_FIXED, %rdi
+    call    lantern_copy
+    ADDRESS %rdi, lantern_type_Withdrawals
+    mov     (L + 160)(%rsp), %rsi
+    mov     %r14, %rdx
+    lea     (\out)(%rsp), %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     7f
+.endm
+
+/*
+ * rbx state, rbp signed envelope, r12 options, r13 config, r14 scratch, r15 result; S7 envelope,
+ * S8 payload, S9 the bid, S10 scratch size. Locals: L valid, L+8 header (BeaconBlockHeader__mem), L+120 a root,
+ * L+152 time, L+160 a withdrawal list.
+ */
+SPEC_FUNCTION verify_execution_payload_envelope
+    ENTER 176
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    movq    $0, (%r15)
+    mov     (%r14), %rax
+    mov     %rax, S10(%rsp)
+    PART    %rax, %rcx, %rbp, SignedExecutionPayloadEnvelope_message
+    mov     %rax, S7(%rsp)
+    PART    %rdx, %rcx, %rax, ExecutionPayloadEnvelope_payload
+    mov     %rdx, S8(%rsp)
+    PART    %rax, %rcx, %rbx, BeaconState_latest_execution_payload_bid
+    mov     %rax, S9(%rsp)
+    ENV_WCOUNT %rax, %rdx, %rbx             # scratch: the larger withdrawal list at its end, before any check
+    mov     $Withdrawal__mem, %ecx
+    mul     %rcx
+    jc      9f
+    MOVQ    %rcx, LANTERN_SCRATCH_FIXED + LIST_FIXED
+    add     %rcx, %rax
+    jc      9f
+    cmp     %rax, S10(%rsp)
+    jb      9f
+    mov     %rbx, %rdi                      # assert verify_execution_payload_envelope_signature(state, signed_envelope)
+    mov     %rbp, %rsi
+    mov     %r13, %rdx
+    mov     %r14, %rcx
+    lea     L(%rsp), %r8
+    call    lantern_verify_execution_payload_envelope_signature
+    CHECK_STATUS %r15, 7f, 8f
+    cmpq    $0, L(%rsp)
+    je      5f
+    lea     (L + 8)(%rsp), %rdi             # header = state.latest_block_header.copy()
+    lea     BeaconState_latest_block_header(%rbx), %rsi
+    mov     $BeaconBlockHeader__mem, %edx
+    call    lantern_copy
+    mov     S10(%rsp), %rax                 # header.state_root = hash_tree_root(state)
+    mov     %rax, (%r14)
+    mov     %rbx, %rdi
+    mov     CONFIG_STATE_CACHE(%r13), %rsi
+    mov     %r14, %rdx
+    lea     (L + 8 + BeaconBlockHeader_state_root)(%rsp), %rcx
+    call    lantern_state_root
+    test    %rax, %rax
+    jnz     7f
+    mov     S10(%rsp), %rax                 # assert envelope.beacon_block_root == hash_tree_root(header)
+    mov     %rax, (%r14)
+    ADDRESS %rdi, lantern_type_BeaconBlockHeader
+    lea     (L + 8)(%rsp), %rsi
+    mov     %r14, %rdx
+    lea     (L + 120)(%rsp), %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     7f
+    mov     S7(%rsp), %r8
+    mov     S8(%rsp), %r9
+    mov     S9(%rsp), %r10
+    lea     ExecutionPayloadEnvelope_beacon_block_root(%r8), %rsi
+    lea     (L + 120)(%rsp), %rdi
+    NE32    %rsi, %rdi, 5f
+    lea     ExecutionPayloadEnvelope_parent_beacon_block_root(%r8), %rsi   # == latest_block_header.parent_root
+    lea     (L + 8 + BeaconBlockHeader_parent_root)(%rsp), %rdi
+    NE32    %rsi, %rdi, 5f
+    mov     ExecutionPayloadEnvelope_builder_index(%r8), %rax  # consistency with the committed bid
+    cmp     ExecutionPayloadBid_builder_index(%r10), %rax
+    jne     5f
+    lea     ExecutionPayload_prev_randao(%r9), %rsi
+    lea     ExecutionPayloadBid_prev_randao(%r10), %rdi
+    NE32    %rsi, %rdi, 5f
+    mov     ExecutionPayload_gas_limit(%r9), %rax
+    cmp     ExecutionPayloadBid_gas_limit(%r10), %rax
+    jne     5f
+    lea     ExecutionPayload_block_hash(%r9), %rsi
+    lea     ExecutionPayloadBid_block_hash(%r10), %rdi
+    NE32    %rsi, %rdi, 5f
+    mov     S10(%rsp), %rax                 # hash_tree_root(envelope.execution_requests) == bid.execution_requests_root
+    mov     %rax, (%r14)
+    ADDRESS %rdi, lantern_type_ExecutionRequests
+    PART    %rsi, %rcx, %r8, ExecutionPayloadEnvelope_execution_requests
+    mov     %r14, %rdx
+    lea     (L + 120)(%rsp), %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     7f
+    mov     S9(%rsp), %rsi
+    lea     ExecutionPayloadBid_execution_requests_root(%rsi), %rsi
+    lea     (L + 120)(%rsp), %rdi
+    NE32    %rsi, %rdi, 5f
+    mov     S8(%rsp), %r9
+    mov     ExecutionPayload_slot_number(%r9), %rax     # payload.slot_number == state.slot
+    cmp     BeaconState_slot(%rbx), %rax
+    jne     5f
+    lea     ExecutionPayload_parent_hash(%r9), %rsi     # payload.parent_hash == state.latest_block_hash
+    lea     BeaconState_latest_block_hash(%rbx), %rdi
+    NE32    %rsi, %rdi, 5f
+    lea     BeaconState_genesis_time(%rbx), %rdi        # payload.timestamp == compute_time_at_slot(state.genesis_time, state.slot)
+    lea     BeaconState_slot(%rbx), %rsi
+    mov     %r13, %rdx
+    lea     (L + 152)(%rsp), %rcx
+    call    lantern_compute_time_at_slot
+    test    %rax, %rax
+    jnz     6f
+    mov     S8(%rsp), %r9
+    mov     ExecutionPayload_timestamp(%r9), %rax
+    cmp     (L + 152)(%rsp), %rax
+    jne     5f
+    ENV_WROOT %r9, ExecutionPayload_withdrawals, L + 120    # hash_tree_root(payload.withdrawals)
+    ENV_WROOT %rbx, BeaconState_payload_expected_withdrawals, L + 8     # == hash_tree_root(state.payload_expected_withdrawals)
+    lea     (L + 8)(%rsp), %rsi
+    lea     (L + 120)(%rsp), %rdi
+    NE32    %rsi, %rdi, 5f
+    mov     $LANTERN_INVALID_PAYLOAD, %eax  # assert execution_engine.verify_and_notify_new_payload(...)
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockOptions_payload_status(%r12)
+    je      6f
+8:  xor     %eax, %eax
+7:  LEAVE 176
+5:  mov     $LANTERN_INVALID_ENVELOPE, %eax
+6:  mov     %rax, (%r15)
+    xor     %eax, %eax
+    LEAVE 176
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 176
+SPEC_END verify_execution_payload_envelope
+
+/* rbx store, rbp signed envelope, r12 state, r13 options, r14 scratch, r15 result; S7 the node. */
+SPEC_FUNCTION on_execution_payload_envelope
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     %r8, %r14
+    mov     %r9, %r15
+    movq    $0, (%r15)
+    PART    %rsi, %rcx, %rbp, SignedExecutionPayloadEnvelope_message
+    mov     %rbx, %rdi                      # assert envelope.beacon_block_root in store.block_states
+    add     $ExecutionPayloadEnvelope_beacon_block_root, %rsi
+    call    lantern_find_node
+    cmp     $-1, %rax
+    mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %ecx
+    je      6f
+    NODE    %rax, %rbx, %rax
+    mov     %rax, S7(%rsp)
+    mov     BlockNode_payload_parent(%rax), %rdx    # the payload it builds on is not INVALIDATED (optimistic sync)
+    cmp     $-1, %rdx
+    je      1f
+    NODE    %rdx, %rbx, %rdx
+    mov     $LANTERN_INVALID_PARENT_PAYLOAD, %ecx
+    cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%rdx)
+    je      6f
+1:  mov     $LANTERN_INVALID_DATA_UNAVAILABLE, %ecx     # assert is_data_available(envelope.beacon_block_root)
+    cmpq    $0, BlockOptions_data_available(%r13)
+    je      6f
+    mov     %r12, %rdi                      # verify_execution_payload_envelope(state, signed_envelope, EXECUTION_ENGINE)
+    mov     %rbp, %rsi
+    mov     %r13, %rdx
+    lea     Store_config(%rbx), %rcx
+    mov     %r14, %r8
+    mov     %r15, %r9
+    call    lantern_verify_execution_payload_envelope
+    test    %rax, %rax
+    jnz     7f
+    cmpq    $0, (%r15)
+    jne     8f
+    mov     S7(%rsp), %rax
+    movq    $1, BlockNode_payload_verified(%rax)    # store.payloads[envelope.beacon_block_root] = envelope
+    cmpq    $PAYLOAD_STATUS_NOT_VALIDATED, BlockNode_payload_status(%rax)
+    jne     8f
+    mov     BlockOptions_payload_status(%r13), %rcx     # the execution engine's answer
+    mov     %rcx, BlockNode_payload_status(%rax)
+    test    %rcx, %rcx
+    jnz     8f                              # VALID: so are the NOT_VALIDATED payloads it builds on
+    mov     BlockNode_payload_parent(%rax), %rcx
+2:  cmp     $-1, %rcx
+    je      8f
+    NODE    %rdx, %rbx, %rcx
+    cmpq    $PAYLOAD_STATUS_NOT_VALIDATED, BlockNode_payload_status(%rdx)
+    jne     8f
+    movq    $PAYLOAD_STATUS_VALID, BlockNode_payload_status(%rdx)
+    mov     BlockNode_payload_parent(%rdx), %rcx
+    jmp     2b
+8:  xor     %eax, %eax
+7:  LEAVE 0
+6:  mov     %rcx, (%r15)
+    xor     %eax, %eax
+    LEAVE 0
+SPEC_END on_execution_payload_envelope
+.endif
 
 /* ---------------------------------------------------------------- Data availability */
 

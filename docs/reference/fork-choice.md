@@ -19,6 +19,9 @@ Fork choice and data availability.
 - [`lantern_get_head`](#function-lantern_get_head): the head of LMD GHOST over the viable branches.
 - [`lantern_on_tick`](#function-lantern_on_tick): moves the store's time forward.
 - [`lantern_on_block`](#function-lantern_on_block): adds a block to the store.
+- [`lantern_on_execution_payload_envelope`](#function-lantern_on_execution_payload_envelope): records a verified execution payload envelope.
+- [`lantern_verify_execution_payload_envelope`](#function-lantern_verify_execution_payload_envelope): the checks of an envelope against its block's state.
+- [`lantern_on_payload_attestation_message`](#function-lantern_on_payload_attestation_message): records the vote of a PTC member.
 - [`lantern_validate_merge_block`](#function-lantern_validate_merge_block): checks the terminal PoW block of the first payload.
 - [`lantern_is_valid_terminal_pow_block`](#function-lantern_is_valid_terminal_pow_block): whether a PoW block reaches the terminal total difficulty and its parent does not.
 - [`lantern_validate_on_attestation`](#function-lantern_validate_on_attestation): the store checks of an attestation.
@@ -33,33 +36,41 @@ Fork choice and data availability.
 - [`lantern_verify_data_column_sidecar_kzg_proofs`](#function-lantern_verify_data_column_sidecar_kzg_proofs): checks the cells of a column sidecar.
 - [`lantern_ancestor`](#function-lantern_ancestor): get_ancestor of a node, as a node.
 - [`lantern_attestation_score`](#function-lantern_attestation_score): get_attestation_score of a node, with the store's balances.
+- [`lantern_boost_applies`](#function-lantern_boost_applies): should_apply_proposer_boost after its first two checks: whether the boost applies when the boosted block's parent is from the previous slot.
+- [`lantern_boost_committee`](#function-lantern_boost_committee): the members of the committees of one slot, for `STORE_BOOST_COMMITTEE`.
 - [`lantern_checkpoint_block`](#function-lantern_checkpoint_block): get_checkpoint_block of a node, as a node.
 - [`lantern_committee_fraction`](#function-lantern_committee_fraction): calculate_committee_fraction of the justified state, from the store's total balance.
 - [`lantern_filter_tree`](#function-lantern_filter_tree): get_filtered_node_tree as one flag per node.
 - [`lantern_find_node`](#function-lantern_find_node): the node of a block root in the store.
 - [`lantern_head`](#function-lantern_head): get_head of the store, with the weights of lantern_weights.
+- [`lantern_notify_ptc_messages`](#function-lantern_notify_ptc_messages): notify_ptc_messages of a block body: the checks of its on_payload_attestation_message calls, or their votes.
 - [`lantern_on_tick_per_slot`](#function-lantern_on_tick_per_slot): on_tick_per_slot of the spec.
+- [`lantern_payload_vote`](#function-lantern_payload_vote): payload_timeliness or payload_data_availability of a block node: more than half of the PTC voted the value.
+- [`lantern_ptc_vote`](#function-lantern_ptc_vote): the positions of a validator in a PTC; when asked, each takes the validator's vote.
+- [`lantern_should_extend_payload`](#function-lantern_should_extend_payload): should_extend_payload of a node, for get_payload_status_tiebreaker.
 - [`lantern_u256_lo`](#function-lantern_u256_lo): whether one Uint256 is below another.
 - [`lantern_update_checkpoints`](#function-lantern_update_checkpoints): update_checkpoints of the spec.
 - [`lantern_update_unrealized_checkpoints`](#function-lantern_update_unrealized_checkpoints): update_unrealized_checkpoints of the spec.
 - [`lantern_validate_attestation`](#function-lantern_validate_attestation): validate_on_attestation, with the node of the head vote.
+- [`lantern_viable_leaf`](#function-lantern_viable_leaf): the leaf check of filter_node_tree: correct_justified and correct_finalized of a node.
 - [`lantern_weight`](#function-lantern_weight): get_weight of a node, with the store's balances.
 - [`lantern_weights`](#function-lantern_weights): get_weight of every node at once.
 
 ### Types
 
 - [`Store`](#type-store): the fork choice store.
-- [`ForkChoiceNode`](#type-forkchoicenode): a node of the spec's fork choice: a u64, the index of its `BlockNode` in the store's `blocks`.
+- [`ForkChoiceNode`](#type-forkchoicenode): a node of the spec's fork choice: the index of its `BlockNode` in the store's `blocks`, and in gloas a payload status.
 - [`BlockNode`](#type-blocknode): one block of the store.
 - [`StoreValidator`](#type-storevalidator): the latest message and justified balance of one validator.
 - [`StoreRoom`](#type-storeroom): the capacities of a store.
 - [`BlockOptions`](#type-blockoptions): the answers of the execution engine and of data availability for a block.
 - [`ColumnSidecars`](#type-columnsidecars): a list of column sidecars.
+- [`ForkChoiceNodeList`](#type-forkchoicenodelist): a list of gloas `ForkChoiceNode` values.
 
 ## Spec
 
-- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `phase0/fork-choice.md` with the changes of `bellatrix`, `capella`, `deneb` and `fulu`, `bellatrix/optimistic-sync.md`, and `fulu/p2p-interface.md` for the column sidecar checks.
-- Section: Fork choice, each function at its definition in the fork of its object, from phase0 to fulu.
+- Document: [consensus-specs v1.7.0-beta.5](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs), `phase0/fork-choice.md` with the changes of `bellatrix`, `capella`, `deneb`, `fulu` and `gloas`, `bellatrix/optimistic-sync.md`, `gloas/optimistic-sync.md`, and `fulu/p2p-interface.md` for the column sidecar checks.
+- Section: Fork choice, each function at its definition in the fork of its object, from phase0 to gloas.
 
 ## Function `lantern_get_forkchoice_store`
 
@@ -97,8 +108,10 @@ lantern_get_forkchoice_store(anchor_state, anchor_block, config, room, scratch, 
 ### Function does
 
 - Sets `genesis_time_ms` to seconds_to_milliseconds(genesis_time), which gives UINT64_MAX when the product does not fit.
-- Gives the anchor node `parent` `NODE_NONE`, `timely` 0, `justified_checkpoint` the anchor state's `current_justified_checkpoint`, and `unrealized_justified_checkpoint` the anchor checkpoint.
-- Gives the anchor node `payload_status` `VALID` and, from bellatrix, `block_hash` the anchor state's `latest_execution_payload_header.block_hash`: the payload hash of the chain at the anchor, the `parent_hash` of the next payload (prepare_execution_payload). The genesis block's body has the empty payload, while a genesis state after the merge has the execution genesis block's header; for another anchor block, process_execution_payload made the header from its payload, so the two hashes are the same.
+- Gives the anchor node `parent` `NODE_NONE`, `timely` 0 (gloas: both bits, as block_timeliness is [True, True]), `justified_checkpoint` the anchor state's `current_justified_checkpoint`, and `unrealized_justified_checkpoint` the anchor checkpoint.
+- Gives the anchor node `payload_status` `VALID` and, from bellatrix, `block_hash` the anchor state's `latest_execution_payload_header.block_hash`: the payload hash of the chain at the anchor, the `parent_hash` of the next payload (prepare_execution_payload). The genesis block's body has the empty payload, while a genesis state after the merge has the execution genesis block's header; for another anchor block, process_execution_payload made the header from its payload, so the two hashes are the same. From bellatrix to fulu, `parent_block_hash` is the `parent_hash` of the anchor block's payload; before bellatrix both hashes are zero.
+- Gloas: `block_hash` and `parent_block_hash` are the `block_hash` and `parent_block_hash` of the anchor block's bid, and `payload_verified` is 0, as `payloads` starts empty. Before gloas `payload_verified` is 1.
+- Every anchor node has `parent_payload` `FULL`, `payload_parent` `NODE_NONE`, and no PTC votes (payload_timeliness_vote and payload_data_availability_vote of [None] * PTC_SIZE).
 - Gives `room.nodes` and `room.validators` entries of capacity to the two parts; every `StoreValidator` starts with no latest message.
 - Ends with lantern_store_justified_checkpoint_state of the anchor state.
 
@@ -115,7 +128,7 @@ lantern_get_forkchoice_store(anchor_state, anchor_block, config, room, scratch, 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_forkchoice_store` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_forkchoice_store` inside the object.
+- Symbol: `lantern_<fork>_get_forkchoice_store` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_forkchoice_store` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `anchor_state`, `anchor_block`, `config`, `room`, `scratch`, `store`.
 
@@ -233,7 +246,7 @@ lantern_store_justified_checkpoint_state(store, state) -> status
 
 ### Function does
 
-- For each entry i: `effective_balance` of validator i, `STORE_IN_REGISTRY`, and `STORE_ACTIVE_UNSLASHED` when it is active at get_current_epoch(state) and not slashed; entries past the registry get 0 and lose both flags. `STORE_EQUIVOCATING` stays.
+- For each entry i: `effective_balance` of validator i, `STORE_IN_REGISTRY`, and `STORE_ACTIVE_UNSLASHED` when it is active at get_current_epoch(state) and not slashed; entries past the registry get 0 and lose both flags. `STORE_EQUIVOCATING`, `STORE_PAYLOAD_PRESENT` and `STORE_BOOST_COMMITTEE` stay.
 - Sets `balances_total` to get_total_balance of the active unslashed validators, and `balances_checkpoint` to `justified_checkpoint`.
 - Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
 
@@ -249,7 +262,7 @@ lantern_store_justified_checkpoint_state(store, state) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_store_justified_checkpoint_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_store_justified_checkpoint_state` inside the object.
+- Symbol: `lantern_<fork>_store_justified_checkpoint_state` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_store_justified_checkpoint_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `state`.
 
@@ -290,7 +303,7 @@ lantern_get_current_slot(store, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_current_slot` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_current_slot` inside the object.
+- Symbol: `lantern_<fork>_get_current_slot` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_current_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
 
@@ -330,7 +343,7 @@ lantern_get_current_store_epoch(store, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_current_store_epoch` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_current_store_epoch` inside the object.
+- Symbol: `lantern_<fork>_get_current_store_epoch` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_current_store_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
 
@@ -349,9 +362,9 @@ lantern_get_ancestor(store, node, slot, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `node` | input | u64: a [`ForkChoiceNode`](#type-forkchoicenode) |
+| `node` | input | [`ForkChoiceNode`](#type-forkchoicenode) |
 | `slot` | input | u64 |
-| `out` | output | u64: a [`ForkChoiceNode`](#type-forkchoicenode) |
+| `out` | output | [`ForkChoiceNode`](#type-forkchoicenode) |
 
 ### Returns
 
@@ -361,6 +374,10 @@ lantern_get_ancestor(store, node, slot, out) -> status
 ### Caller must
 
 - Pass a node of the store.
+
+### Function does
+
+- Gloas: the ancestor's payload status is get_parent_payload_status of its child on the walk (the child's `parent_payload`), or the node's own status when the node itself is the answer.
 
 ### Function never
 
@@ -374,7 +391,7 @@ lantern_get_ancestor(store, node, slot, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_ancestor` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_ancestor` inside the object.
+- Symbol: `lantern_<fork>_get_ancestor` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_ancestor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `node`, `slot`, `out`.
 
@@ -415,7 +432,7 @@ lantern_get_checkpoint_block(store, root, epoch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_checkpoint_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_checkpoint_block` inside the object.
+- Symbol: `lantern_<fork>_get_checkpoint_block` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_checkpoint_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `root`, `epoch`, `out`.
 
@@ -434,7 +451,7 @@ lantern_get_weight(store, node, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `node` | input | u64: a [`ForkChoiceNode`](#type-forkchoicenode) |
+| `node` | input | [`ForkChoiceNode`](#type-forkchoicenode) |
 | `out` | output | u64: Gwei |
 
 ### Returns
@@ -446,6 +463,8 @@ lantern_get_weight(store, node, out) -> status
 ### Function does
 
 - get_attestation_score: the sum of `effective_balance` over the entries with `STORE_ACTIVE_UNSLASHED`, a latest message, no `STORE_EQUIVOCATING`, and is_ancestor(latest message node, node).
+- Gloas: 0 for an empty or full node of the previous slot (is_previous_slot_payload_decision). A message counts when is_supporting_vote holds: its node, with the payload status of `STORE_PAYLOAD_PRESENT` when its block is before the message's slot (get_supported_node), descends from the node, or is the node's block with the same status or a pending node. A message whose supported node is a removed full node, or below one (gloas optimistic-sync.md), counts for no node.
+- Gloas: the proposer score counts when should_apply_proposer_boost holds and the boosted block's pending node descends from the node: the boosted node is not removed, and its parent is from an earlier slot than the one before it, or the parent is not weak (is_head_weak, with `STORE_BOOST_COMMITTEE`), or no block of the boosted block's proposer and slot came before it.
 - Returns `LANTERN_NEED_JUSTIFIED_STATE`, before any change, when the store's `balances_checkpoint` is not its `justified_checkpoint`; the caller then passes that checkpoint state to lantern_store_justified_checkpoint_state and calls again.
 
 ### Function never
@@ -460,7 +479,7 @@ lantern_get_weight(store, node, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_weight` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_weight` inside the object.
+- Symbol: `lantern_<fork>_get_weight` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_weight` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `node`, `out`.
 
@@ -480,11 +499,11 @@ lantern_get_filtered_node_tree(store, scratch, out) -> status
 |---|---|---|
 | `store` | input | `Store` |
 | `scratch` | scratch | `Scratch` |
-| `out` | output | `IndexList`, its `size` set by the caller |
+| `out` | output | `IndexList`; gloas: [`ForkChoiceNodeList`](#type-forkchoicenodelist); its `size` set by the caller |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the nodes, in ascending order.
+- `LANTERN_OK`: `out` holds the nodes, in ascending order; gloas: for each block in index order, its empty, full and pending nodes that are in the tree.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short, or `out` has too little room.
 - `LANTERN_INVALID_UNKNOWN_BLOCK`, `LANTERN_INVALID_OVERFLOW`: a spec failure of get_voting_source, get_checkpoint_block or a sum.
 
@@ -496,6 +515,7 @@ lantern_get_filtered_node_tree(store, scratch, out) -> status
 ### Function does
 
 - Marks the subtree in index order (a parent comes before its children), then runs filter_node_tree for all its nodes at once in reverse order: a node with children is in the tree when a child is; a leaf when its voting source and finalized checkpoint block agree with the store.
+- Gloas: the tree starts at the justified block's pending node. A pending node's children are its empty node and, when the payload is verified and not `INVALIDATED`, its full node; an empty or full node's children are the pending nodes of the blocks whose `parent_payload` is its status. A pending node is in the tree when its empty or full node is.
 
 ### Function never
 
@@ -510,7 +530,7 @@ lantern_get_filtered_node_tree(store, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_filtered_node_tree` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_filtered_node_tree` inside the object.
+- Symbol: `lantern_<fork>_get_filtered_node_tree` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_filtered_node_tree` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `scratch`, `out`.
 
@@ -530,7 +550,7 @@ lantern_get_head(store, scratch, out) -> status
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
-| `out` | output | u64: a [`ForkChoiceNode`](#type-forkchoicenode) |
+| `out` | output | [`ForkChoiceNode`](#type-forkchoicenode) |
 
 ### Returns
 
@@ -548,6 +568,7 @@ lantern_get_head(store, scratch, out) -> status
 - Reads the tree of lantern_get_filtered_node_tree.
 - The weights of all nodes at once: each counted latest message (as get_attestation_score counts it) adds its `effective_balance` to its node, and get_proposer_score to the proposer boost node (as get_weight adds it); then, from the last node to the first, each node adds its weight to its parent's. A parent comes before its children, so each node then holds the sum over its subtree: get_weight of the node, as is_ancestor(latest message node, node) holds exactly for the messages of its subtree. A sum past 2^64 - 1, or a failure of the boost's get_proposer_score or node, is the result of the first child whose weight it is.
 - Compares roots as byte strings, first byte first.
+- Gloas: the walk starts at the justified block's pending node; a pending node's children are its empty and full nodes, keyed by (weight, root, get_payload_status_tiebreaker), with weight 0 for a node of the previous slot (is_previous_slot_payload_decision), where should_extend_payload decides the full node's tiebreaker. The weights of each block's pending, empty and full nodes come from lantern_weights. With no viable node, the head is the justified block's empty node.
 - Returns `LANTERN_NEED_JUSTIFIED_STATE`, before any change, when the store's `balances_checkpoint` is not its `justified_checkpoint`; the caller then passes that checkpoint state to lantern_store_justified_checkpoint_state and calls again.
 
 ### Function never
@@ -558,12 +579,12 @@ lantern_get_head(store, scratch, out) -> status
 ### Limits
 
 - Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
-- Scratch: S(2), with n the node count of the store.
+- Scratch: S(2), with n the node count of the store; gloas: S(4).
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_head` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_head` inside the object.
+- Symbol: `lantern_<fork>_get_head` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_head` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `scratch`, `out`.
 
@@ -606,7 +627,7 @@ lantern_on_tick(store, time_ms, result) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_tick` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_tick` inside the object.
+- Symbol: `lantern_<fork>_on_tick` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_on_tick` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `time_ms`, `result`.
 
@@ -633,13 +654,13 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID` when the block is in the store, or the first failed check: `LANTERN_INVALID_UNKNOWN_BLOCK` (parent), `LANTERN_INVALID_PARENT_PAYLOAD`, `LANTERN_INVALID_FUTURE_SLOT`, `LANTERN_INVALID_NOT_FINALIZED`, `LANTERN_INVALID_DATA_UNAVAILABLE`, a check of lantern_state_transition, `LANTERN_INVALID_MERGE_BLOCK`, or a spec failure of get_head, get_ancestor or compute_pulled_up_tip.
-- `LANTERN_BUFFER_TOO_SMALL`: the store has no room for a node, scratch is short, or lantern_state_transition needs room in `state`. Nothing is changed.
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when the block is in the store, or the first failed check: `LANTERN_INVALID_UNKNOWN_BLOCK` (parent), `LANTERN_INVALID_PARENT_PAYLOAD`, `LANTERN_INVALID_FUTURE_SLOT`, `LANTERN_INVALID_NOT_FINALIZED`, `LANTERN_INVALID_DATA_UNAVAILABLE`, a check of lantern_state_transition, `LANTERN_INVALID_MERGE_BLOCK`, a code of on_payload_attestation_message for a payload attestation of the body (gloas), or a spec failure of get_head, get_ancestor or compute_pulled_up_tip.
+- `LANTERN_BUFFER_TOO_SMALL`: the store has no room for a node (gloas: or fewer `StoreValidator` entries than `state` has validators), scratch is short, or lantern_state_transition needs room in `state`. Nothing is changed.
 - `LANTERN_NEED_JUSTIFIED_STATE`: the store's balances are not those of its justified checkpoint state. Nothing is changed.
 
 ### Caller must
 
-- Deneb and later: pass in `options.data_available` the value of lantern_is_data_available for the block's blobs and proofs (deneb, electra: `retrieve_blobs_and_proofs` is the caller's) or column sidecars (fulu: `retrieve_column_sidecars` is the caller's), or 0 when they cannot be retrieved.
+- Deneb to fulu: pass in `options.data_available` the value of lantern_is_data_available for the block's blobs and proofs (deneb, electra: `retrieve_blobs_and_proofs` is the caller's) or column sidecars (fulu: `retrieve_column_sidecars` is the caller's), or 0 when they cannot be retrieved.
 - Bellatrix: pass in `options.pow_block` the PowBlock of get_pow_block(body.execution_payload.parent_hash) and in `options.pow_parent` that of its parent_hash, each 0 when the execution layer has none.
 - Pass in `options.payload_status` the execution engine's answer for the payload: `VALID`, `NOT_VALIDATED` for an optimistic import, or `INVALIDATED`.
 - Keep `state` as `store.block_states[block_root]` when the call adds a node; a known block adds none and leaves `state` unchanged.
@@ -649,13 +670,17 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 ### Function does
 
 - A known root returns `LANTERN_VALID` before any other step.
-- A parent whose payload is `INVALIDATED` fails with `LANTERN_INVALID_PARENT_PAYLOAD` (optimistic-sync.md: "The parent of the block MUST NOT have an `INVALIDATED` execution payload").
+- Before gloas: a parent whose payload is `INVALIDATED` fails with `LANTERN_INVALID_PARENT_PAYLOAD` (optimistic-sync.md: "The parent of the block MUST NOT have an `INVALIDATED` execution payload").
+- Gloas: get_parent_payload_status is `FULL` when the bid's `parent_block_hash` is the parent's `block_hash`, else `EMPTY`; a `FULL` parent whose payload is not verified fails with `LANTERN_INVALID_PARENT_PAYLOAD` (is_payload_verified).
 - verify_and_notify_new_payload is true when `options.payload_status` is not `INVALIDATED`.
 - lantern_state_transition gets `options.slots_done` as its `slots_done`.
 - Runs state_transition with validate_result, then get_head before adding the block, then computes compute_pulled_up_tip's process_justification_and_finalization on `state` and restores the four fields it changes.
-- Then writes in spec order: the node, record_block_timeliness, update_proposer_boost_root, update_checkpoints, and compute_pulled_up_tip's updates.
-- The node keeps `body.execution_payload.block_hash` (a zero hash before bellatrix) and `options.payload_status`. A `VALID` block makes its `NOT_VALIDATED` ancestors `VALID`, as a transition to `VALID` does.
-- Deneb and later: asserts `options.data_available` after the finalized checks.
+- Then writes in spec order: the node, record_block_timeliness, update_proposer_boost_root, update_checkpoints, and compute_pulled_up_tip's updates. Gloas: the node's PTC votes start empty, and notify_ptc_messages records the votes of the body's payload attestations before update_proposer_boost_root; lantern_on_block runs its checks before any change.
+- Before gloas, the node keeps `body.execution_payload.block_hash` and `parent_hash` (zero hashes before bellatrix) and `options.payload_status`. A `VALID` block makes its `NOT_VALIDATED` ancestors `VALID`, as a transition to `VALID` does.
+- Gloas: the node keeps the bid's `block_hash` and `parent_block_hash`, `parent_payload`, `payload_parent`, `payload_verified` 0 and `payload_status` `NOT_VALIDATED`: the payload comes with its envelope, through lantern_on_execution_payload_envelope.
+- Gloas record_block_timeliness: bit `ATTESTATION_TIMELINESS_INDEX` with the attestation due time of gloas, bit `PTC_TIMELINESS_INDEX` with the payload attestation due time, both 0 when the block is not of the current slot. update_proposer_boost_root reads the first bit.
+- Gloas: when it sets the proposer boost, the members of the committees of the parent's slot in the pre-state get `STORE_BOOST_COMMITTEE` (every other entry loses it) when the parent is from the previous slot, for is_head_weak of should_apply_proposer_boost.
+- Deneb to fulu: asserts `options.data_available` after the finalized checks. Gloas checks data availability with the envelope.
 - Bellatrix: after state_transition, runs lantern_validate_merge_block when lantern_is_merge_transition_block holds for the parent's state and the body; it reads that before the state changes.
 - Returns `LANTERN_NEED_JUSTIFIED_STATE`, before any change, when the store's `balances_checkpoint` is not its `justified_checkpoint`; the caller then passes that checkpoint state to lantern_store_justified_checkpoint_state and calls again.
 - Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
@@ -667,15 +692,182 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 400 bytes on x86-64 (return address included), 400 bytes on ARM64, 400 bytes on RISC-V.
-- Scratch: that of lantern_state_transition, and S(2) with n the node count of the store, for get_head.
+- Stack of its own: 400 bytes on x86-64 (return address included), 400 bytes on ARM64, 400 bytes on RISC-V; gloas: 432 bytes on each.
+- Scratch: that of lantern_state_transition, and S(2) with n the node count of the store, for get_head; gloas: S(4) for get_head.
+- Gloas: one more list of L(n) at the end, with n the validators of `state` before the block, for the members of the committees; and at least S(4) of them, for lantern_boost_committee. The store has a `StoreValidator` entry for each of those validators.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_block` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_block` inside the object.
+- Symbol: `lantern_<fork>_on_block` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_on_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `signed_block`, `state`, `options`, `scratch`, `result`.
+
+## Function `lantern_on_execution_payload_envelope`
+
+The on_execution_payload_envelope of gloas: verifies an envelope against its block's state and records its payload as verified.
+
+### Signature
+
+```
+lantern_on_execution_payload_envelope(store, signed_envelope, state, options, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | state | `Store` |
+| `signed_envelope` | input | `SignedExecutionPayloadEnvelope` |
+| `state` | input | `BeaconState`: `store.block_states[envelope.beacon_block_root]` |
+| `options` | input | `BlockOptions`: `payload_status` and `data_available` |
+| `scratch` | scratch | `Scratch` |
+| `result` | output | `Result` |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when the store records the payload, or the first failed check: `LANTERN_INVALID_UNKNOWN_BLOCK` (the beacon block root), `LANTERN_INVALID_PARENT_PAYLOAD`, `LANTERN_INVALID_DATA_UNAVAILABLE`, or a code of lantern_verify_execution_payload_envelope.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short. Nothing is changed.
+
+### Caller must
+
+- Pass in `options.data_available` the answer of is_data_available for the block (`retrieve_column_sidecars_and_kzg_commitments` is the caller's), 0 when the data cannot be retrieved.
+- Pass in `options.payload_status` the execution engine's answer for the payload: `VALID`, `NOT_VALIDATED` for an optimistic import, or `INVALIDATED`.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Asserts that the root is in the store, then that the node of the block's `payload_parent` is not `INVALIDATED` (gloas optimistic-sync.md: "The payload the block builds on, `bid.parent_block_hash`, MUST NOT be `INVALIDATED`"), then `options.data_available`, then lantern_verify_execution_payload_envelope.
+- store.payloads[root] = envelope: sets the node's `payload_verified`. A node whose `payload_status` is `NOT_VALIDATED` takes `options.payload_status`; a `VALID` payload makes the `NOT_VALIDATED` nodes along `payload_parent` `VALID`, as a transition to `VALID` does.
+- The store keeps no envelope: the caller keeps it, as it keeps the block states.
+- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Scratch: that of lantern_verify_execution_payload_envelope.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_on_execution_payload_envelope` in the object of gloas, with `_` before it on macOS; `lantern_on_execution_payload_envelope` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `store`, `signed_envelope`, `state`, `options`, `scratch`, `result`.
+
+## Function `lantern_verify_execution_payload_envelope`
+
+The verify_execution_payload_envelope of gloas, with the execution engine's answer given by the caller.
+
+### Signature
+
+```
+lantern_verify_execution_payload_envelope(state, signed_envelope, options, config, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState`: the post-state of the envelope's block |
+| `signed_envelope` | input | `SignedExecutionPayloadEnvelope` |
+| `options` | input | `BlockOptions`: `payload_status` |
+| `config` | input | [`Config`](helpers.md#type-config) |
+| `scratch` | scratch | `Scratch` |
+| `result` | output | `Result` |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when every check holds, `LANTERN_INVALID_PAYLOAD` when `options.payload_status` is `INVALIDATED`, `LANTERN_INVALID_OVERFLOW` when compute_time_at_slot does not fit, `LANTERN_INVALID_VALIDATOR_INDEX` when the signer is not in the state, else `LANTERN_INVALID_ENVELOPE` for the first other failed check.
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
+
+### Caller must
+
+- Pass in `options.payload_status` the execution engine's answer to verify_and_notify_new_payload of the envelope's NewPayloadRequest.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- Checks in the spec's order: lantern_verify_execution_payload_envelope_signature; the root of `state.latest_block_header` with `state_root` set to lantern_state_root of `state` (with the config's `StateCache`) is `beacon_block_root`; `parent_beacon_block_root`; the bid's `builder_index`, `prev_randao`, `gas_limit`, `block_hash` and `execution_requests_root`; `slot_number`, `parent_hash` against `latest_block_hash`, `timestamp`; the root of `payload.withdrawals` against that of `state.payload_expected_withdrawals`; then the execution engine's answer.
+- The roots of the two withdrawal lists come from standalone copies at the end of scratch.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
+- Scratch: S(0), and at its end 24 + `Withdrawal__mem` bytes for each Withdrawal of the longer of `payload.withdrawals` and `state.payload_expected_withdrawals`; callees get the front part.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_verify_execution_payload_envelope` in the object of gloas, with `_` before it on macOS; `lantern_verify_execution_payload_envelope` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `state`, `signed_envelope`, `options`, `config`, `scratch`, `result`.
+
+## Function `lantern_on_payload_attestation_message`
+
+The on_payload_attestation_message of gloas: records the vote of a PTC member for the payload of a block.
+
+### Signature
+
+```
+lantern_on_payload_attestation_message(store, ptc_message, is_from_block, state, scratch, result) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | state | `Store` |
+| `ptc_message` | input | `PayloadAttestationMessage` |
+| `is_from_block` | input | u64: 1 or 0 |
+| `state` | input | `BeaconState`: `store.block_states[data.beacon_block_root]` |
+| `scratch` | scratch | `Scratch` |
+| `result` | output | `Result` |
+
+### Returns
+
+- `LANTERN_OK`: `result` is `LANTERN_VALID` when the votes are recorded or the message's slot is not its block's, or the first failed check: `LANTERN_INVALID_UNKNOWN_BLOCK`, `LANTERN_INVALID_PTC_SLOT` (get_ptc), `LANTERN_INVALID_PAYLOAD_ATTESTATION` (not a PTC member; from the wire, not the current slot or a bad signature).
+- `LANTERN_BUFFER_TOO_SMALL`: scratch is short. Nothing is changed.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+
+### Function does
+
+- `data.slot` other than the block's slot returns `LANTERN_VALID` and changes nothing, as the spec returns early.
+- Each position of the validator in get_ptc(state, data.slot) takes the vote: the bit of `timeliness_set` and `availability_set`, and `payload_present` and `blob_data_available` as the value bits.
+- From the wire: the signature check is is_valid_indexed_payload_attestation of the one index, with the store config's `PubkeyCache`.
+- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Scratch: `PAM_SCRATCH` bytes: `LANTERN_SCRATCH_FIXED`, the IndexedPayloadAttestation of the one index at the end, and 72 bytes for is_valid_indexed_payload_attestation.
+
+### ABI
+
+- Role: L1.
+- Symbol: `lantern_<fork>_on_payload_attestation_message` in the object of gloas, with `_` before it on macOS; `lantern_on_payload_attestation_message` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
+- Argument order: `store`, `ptc_message`, `is_from_block`, `state`, `scratch`, `result`.
 
 ## Function `lantern_validate_merge_block`
 
@@ -790,6 +982,7 @@ lantern_validate_on_attestation(store, attestation, is_from_block) -> status
 - `LANTERN_INVALID_ATTESTATION_SLOT`: the head vote's block is after the attestation's slot.
 - `LANTERN_INVALID_FUTURE_SLOT`: the current slot is not after the attestation's slot.
 - `LANTERN_INVALID_OVERFLOW`: a slot sum does not fit.
+- `LANTERN_INVALID_ATTESTATION`: gloas: `data.index` is above 1, is 1 for a block of the attestation's slot, or is 1 when the block's payload is not verified.
 
 ### Function never
 
@@ -803,7 +996,7 @@ lantern_validate_on_attestation(store, attestation, is_from_block) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_on_attestation` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_validate_on_attestation` inside the object.
+- Symbol: `lantern_<fork>_validate_on_attestation` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_validate_on_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `attestation`, `is_from_block`.
 
@@ -853,7 +1046,7 @@ lantern_store_target_checkpoint_state(state, target, config, scratch, result) ->
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_store_target_checkpoint_state` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_store_target_checkpoint_state` inside the object.
+- Symbol: `lantern_<fork>_store_target_checkpoint_state` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_store_target_checkpoint_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `target`, `config`, `scratch`, `result`.
 
@@ -891,6 +1084,7 @@ lantern_on_attestation(store, attestation, is_from_block, target_state, scratch,
 ### Function does
 
 - update_latest_messages: for each attesting index without `STORE_EQUIVOCATING`, sets the latest message to (target epoch, head vote node) when there is none or the target epoch is greater.
+- Gloas: the latest message holds `data.slot` in place of the target epoch, compared the same way, and `payload_present` (`data.index` is 1) as `STORE_PAYLOAD_PRESENT`.
 - Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
 
 ### Function never
@@ -906,7 +1100,7 @@ lantern_on_attestation(store, attestation, is_from_block, target_state, scratch,
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_attestation` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_attestation` inside the object.
+- Symbol: `lantern_<fork>_on_attestation` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_on_attestation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `attestation`, `is_from_block`, `target_state`, `scratch`, `result`.
 
@@ -957,7 +1151,7 @@ lantern_on_attester_slashing(store, attester_slashing, state, scratch, result) -
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_on_attester_slashing` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_on_attester_slashing` inside the object.
+- Symbol: `lantern_<fork>_on_attester_slashing` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_on_attester_slashing` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `attester_slashing`, `state`, `scratch`, `result`.
 
@@ -976,11 +1170,11 @@ lantern_get_proposer_head(store, head, slot, head_state, scratch, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | `Store` |
-| `head` | input | u64: a node |
+| `head` | input | [`ForkChoiceNode`](#type-forkchoicenode) |
 | `slot` | input | u64 |
 | `head_state` | input | `BeaconState`: `store.block_states` of the head |
 | `scratch` | scratch | `Scratch` |
-| `out` | output | u64: a node |
+| `out` | output | [`ForkChoiceNode`](#type-forkchoicenode) |
 
 ### Returns
 
@@ -999,6 +1193,8 @@ lantern_get_proposer_head(store, head, slot, head_state, scratch, out) -> status
 
 - Computes every condition, as the spec does, before it decides; is_head_weak reads the committees of `head_state` and the `effective_balance` of the store's entries.
 - Before fulu: the reorg also needs shuffling_stable: slot % SLOTS_PER_EPOCH != 0.
+- head_late reads bit `ATTESTATION_TIMELINESS_INDEX` of `timely`.
+- Gloas: the head and parent weights are the scores of their pending nodes; the answer is the head node as given, or (parent, the head block's get_parent_payload_status).
 - Returns `LANTERN_NEED_JUSTIFIED_STATE`, before any change, when the store's `balances_checkpoint` is not its `justified_checkpoint`; the caller then passes that checkpoint state to lantern_store_justified_checkpoint_state and calls again.
 
 ### Function never
@@ -1014,7 +1210,7 @@ lantern_get_proposer_head(store, head, slot, head_state, scratch, out) -> status
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_proposer_head` in the object of phase0 to fulu, with `_` before it on macOS; `lantern_get_proposer_head` inside the object.
+- Symbol: `lantern_<fork>_get_proposer_head` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_proposer_head` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `head`, `slot`, `head_state`, `scratch`, `out`.
 
@@ -1044,8 +1240,9 @@ lantern_store_payload_status(store, node, payload_status, result) -> status
 ### Function does
 
 - A node that is not `NOT_VALIDATED`, or another payload_status, changes nothing: the spec leaves `VALID` to `INVALIDATED` and back to the user.
-- `VALID`: the node and each `NOT_VALIDATED` ancestor up to the first that is not become `VALID`.
-- `INVALIDATED`: the node and each `NOT_VALIDATED` descendant become `INVALIDATED`.
+- `VALID`: the node and each `NOT_VALIDATED` node along `payload_parent`, up to the first that is not, become `VALID`.
+- `INVALIDATED`: the node and each `NOT_VALIDATED` node whose payload builds on an `INVALIDATED` one (its `payload_parent`) become `INVALIDATED`.
+- Before gloas, `payload_parent` is `parent`, so these are the ancestors and the descendants.
 - Finding the node from a `latestValidHash` is the caller's: `BlockNode.block_hash` holds each payload's hash.
 - Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
 
@@ -1094,7 +1291,7 @@ lantern_store_prune(store, scratch) -> status
 
 ### Function does
 
-- Keeps the nodes in their order: the finalized node first, with `parent` `NODE_NONE`; each kept node's `parent` is its parent's new index.
+- Keeps the nodes in their order: the finalized node first, with `parent` `NODE_NONE`; each kept node's `parent` and `payload_parent` are new indices, `NODE_NONE` when that node is dropped.
 - A `latest_node` of a dropped node becomes `NODE_NONE`; `latest_epoch` stays, so later messages compare with it as before.
 - The dropped nodes are no descendants of the justified node, so get_head and get_weight give the same results.
 - Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
@@ -1283,6 +1480,10 @@ lantern_ancestor(store, node, slot) -> (status, ancestor)
 - `LANTERN_OK`: the second value is the node of get_ancestor(store, node, slot).
 - `LANTERN_INVALID_UNKNOWN_BLOCK`: a parent on the way is not in the store.
 
+### Function does
+
+- Gloas: takes the node's payload status in x7, r9 or t2 and leaves the ancestor's there: the `parent_payload` of its child on the walk, or the status it took when the node itself is the answer.
+
 ### Function never
 
 - Calls another function.
@@ -1300,7 +1501,7 @@ lantern_ancestor(store, node, slot) -> (status, ancestor)
 - Symbol: `lantern_ancestor`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64: x0, x1, x3 to x6, x16.
+- Registers it changes, on ARM64: x0, x1, x3 to x7, x16.
 - Argument order: `store`, `node`, `slot`.
 
 ## Function `lantern_attestation_score`
@@ -1310,7 +1511,7 @@ get_attestation_score of a node, with the store's balances.
 ### Signature
 
 ```
-lantern_attestation_score(store, node) -> (status, score)
+lantern_attestation_score(store, node, payload_status) -> (status, score)
 ```
 
 ### Arguments
@@ -1318,7 +1519,8 @@ lantern_attestation_score(store, node) -> (status, score)
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `node` | input | u64 in a register: a ForkChoiceNode |
+| `node` | input | u64 in a register: the index of a ForkChoiceNode |
+| `payload_status` | input | u64 in a register: gloas only, the node's payload status |
 
 ### Returns
 
@@ -1329,6 +1531,7 @@ lantern_attestation_score(store, node) -> (status, score)
 ### Function does
 
 - Reads the balances of the justified checkpoint state from the store.
+- Gloas: counts a latest message when is_supporting_vote holds for (node, payload_status), as lantern_get_weight describes.
 
 ### Function never
 
@@ -1339,7 +1542,7 @@ lantern_attestation_score(store, node) -> (status, score)
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V; gloas: 96 bytes on x86-64.
 
 ### ABI
 
@@ -1347,8 +1550,103 @@ lantern_attestation_score(store, node) -> (status, score)
 - Symbol: `lantern_attestation_score`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64: x0 to x13.
-- Argument order: `store`, `node`.
+- Registers it changes, on ARM64: x0 to x13; gloas: x0 to x17.
+- Argument order: `store`, `node`, `payload_status`.
+
+## Function `lantern_boost_applies`
+
+should_apply_proposer_boost after its first two checks: whether the boost applies when the boosted block's parent is from the previous slot.
+
+### Signature
+
+```
+lantern_boost_applies(store, boosted, parent_score) -> (status, answer)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](#type-store) |
+| `boosted` | input | u64 in a register: the boosted node |
+| `parent_score` | input | u64 in a register: get_attestation_score of the parent's pending node |
+
+### Returns
+
+- `LANTERN_OK`: the second value is 1 when the boost applies, else 0.
+- `LANTERN_INVALID_OVERFLOW`, `LANTERN_INVALID_VALIDATOR_INDEX`, or a failure of calculate_committee_fraction: a spec failure of is_head_weak.
+
+### Function does
+
+- is_head_weak of the parent: its score plus the `effective_balance` of each `STORE_BOOST_COMMITTEE` entry with `STORE_EQUIVOCATING`, against REORG_HEAD_WEIGHT_THRESHOLD of the committee fraction. Not weak: 1.
+- Weak: 1 unless a block of the boosted block's proposer, of the slot after the parent's, with another root and the parent's root as parent, came before it (an early equivocation).
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_boost_applies`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `store`, `boosted`, `parent_score`.
+
+## Function `lantern_boost_committee`
+
+The members of the committees of one slot, for `STORE_BOOST_COMMITTEE`.
+
+### Signature
+
+```
+lantern_boost_committee(store, state, slot, scratch) -> (status, members)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](#type-store) |
+| `state` | input | `BeaconState` |
+| `slot` | input | u64 in a register |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) of S(4) for the validators of `state` |
+
+### Returns
+
+- `LANTERN_OK`: the second value is the address of an `IndexList` of the members, the last list of `scratch`.
+- A failure of get_committee_count_per_slot or get_beacon_committee.
+
+### Caller must
+
+- Keep the last list of `scratch` while the members are in use.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Joins get_beacon_committee(state, slot, i) for each committee index i of the slot, with the store config's `CommitteeCache`; the committees of one slot are disjoint, so the list has room for every validator.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_boost_committee`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `store`, `state`, `slot`, `scratch`.
 
 ## Function `lantern_checkpoint_block`
 
@@ -1471,6 +1769,7 @@ lantern_filter_tree(store, scratch) -> (status, flags, justified)
 
 - Sets `F_VIABLE` in the flags of each node in the tree of get_filtered_node_tree.
 - Leaves out an `INVALIDATED` node and its subtree.
+- Gloas: sets `F_VIABLE` for the node's pending node, `F_VIABLE_E` and `F_VIABLE_F` for its empty and full nodes, and `F_FULLOK` when its full node exists; the leaf checks are lantern_viable_leaf. An `INVALIDATED` payload leaves out the block's full node and the nodes that build on it.
 
 ### Function never
 
@@ -1536,7 +1835,7 @@ get_head of the store, with the weights of lantern_weights.
 ### Signature
 
 ```
-lantern_head(store, scratch) -> (status, head)
+lantern_head(store, scratch) -> (status, head, payload_status)
 ```
 
 ### Arguments
@@ -1544,11 +1843,11 @@ lantern_head(store, scratch) -> (status, head)
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) of S(2) for the node count |
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) of S(2) for the node count; gloas: S(4) |
 
 ### Returns
 
-- `LANTERN_OK`: the second value is the head node.
+- `LANTERN_OK`: the second value is the head node; gloas: the third is its payload status.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
 - `LANTERN_INVALID_OVERFLOW`: a weight leaves the u64 range on the way to the head.
 
@@ -1559,6 +1858,7 @@ lantern_head(store, scratch) -> (status, head)
 ### Function does
 
 - Walks from the justified node to the child of most weight, ties broken by the larger root, as get_head does.
+- Gloas: walks the pending, empty and full nodes as lantern_get_head describes.
 
 ### Function never
 
@@ -1567,15 +1867,65 @@ lantern_head(store, scratch) -> (status, head)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V; gloas: 128 bytes on each.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_head`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- It returns two values: x0, rax or a0, then x1, rdx or a1; gloas returns a third: x2, rcx or a2.
 - Argument order: `store`, `scratch`.
+
+## Function `lantern_notify_ptc_messages`
+
+notify_ptc_messages of a block body: the checks of its on_payload_attestation_message calls, or their votes.
+
+### Signature
+
+```
+lantern_notify_ptc_messages(store, state, body, write) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | state | [`Store`](#type-store) |
+| `state` | input | `BeaconState`: the block's post-state |
+| `body` | input | `BeaconBlockBody` |
+| `write` | input | u64 in a register: 0 to check, 1 to record |
+
+### Returns
+
+- `LANTERN_OK`: with `write` 0, every check holds; with `write` 1, the votes are recorded.
+- `LANTERN_INVALID_UNKNOWN_BLOCK`, or a failure of get_ptc: the first check that fails.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Returns at once when `state.slot` is 0, as the spec does.
+- For each payload attestation with an attesting index: its block must be in the store; a `data.slot` other than the block's slot records nothing, as the spec's early return does; else each set bit k gives the vote of validator ptc[k] to each of its positions (lantern_ptc_vote).
+- lantern_on_block calls it with 0 before any change and with 1 among its writes.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_notify_ptc_messages`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `store`, `state`, `body`, `write`.
 
 ## Function `lantern_on_tick_per_slot`
 
@@ -1618,6 +1968,139 @@ lantern_on_tick_per_slot(store, time_ms)
 - Symbol: `lantern_on_tick_per_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `time_ms`.
+
+## Function `lantern_payload_vote`
+
+payload_timeliness or payload_data_availability of a block node: more than half of the PTC voted the value.
+
+### Signature
+
+```
+lantern_payload_vote(node, which, value) -> answer
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `node` | input | [`BlockNode`](#type-blocknode) |
+| `which` | input | u64 in a register: 0 timeliness, 1 data availability |
+| `value` | input | u64 in a register: 1 timely or available, 0 not |
+
+### Returns
+
+- The answer: 1 when more than PAYLOAD_TIMELY_THRESHOLD (DATA_AVAILABILITY_TIMELY_THRESHOLD) of the votes, PTC_SIZE / 2, equal `value`, else 0.
+
+### Function does
+
+- A node whose payload is not verified counts as not timely and not available: 1 when `value` is 0, else 0.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_payload_vote`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `node`, `which`, `value`.
+
+## Function `lantern_ptc_vote`
+
+The positions of a validator in a PTC; when asked, each takes the validator's vote.
+
+### Signature
+
+```
+lantern_ptc_vote(node, ptc, index, payload_present, blob_data_available, write) -> count
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `node` | state | [`BlockNode`](#type-blocknode) |
+| `ptc` | input | PTC_SIZE u64: get_ptc of the slot |
+| `index` | input | u64 in a register: a validator index |
+| `payload_present` | input | u64 in a register: 1 or 0 |
+| `blob_data_available` | input | u64 in a register: 1 or 0 |
+| `write` | input | u64 in a register: 1 to record |
+
+### Returns
+
+- The number of positions of `index` in `ptc`.
+
+### Function does
+
+- With `write` 1, each position k sets bit k of `timeliness_set` and `availability_set`, and bit k of `timeliness_value` and `availability_value` to `payload_present` and `blob_data_available`.
+
+### Function never
+
+- Calls another function.
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_ptc_vote`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `node`, `ptc`, `index`, `payload_present`, `blob_data_available`, `write`.
+
+## Function `lantern_should_extend_payload`
+
+should_extend_payload of a node, for get_payload_status_tiebreaker.
+
+### Signature
+
+```
+lantern_should_extend_payload(store, node) -> (status, answer)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](#type-store) |
+| `node` | input | u64 in a register: the index of a ForkChoiceNode |
+
+### Returns
+
+- `LANTERN_OK`: the second value is 1 when the full node should be extended, else 0.
+- `LANTERN_INVALID_UNKNOWN_BLOCK`: the boosted block is not in the store.
+
+### Function does
+
+- 0 when the payload is not verified; 1 when it is timely and available (lantern_payload_vote), when there is no proposer boost root, when the boosted block's parent is not the node, or when the boosted block's parent node is full (is_parent_node_full).
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_should_extend_payload`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `store`, `node`.
 
 ## Function `lantern_u256_lo`
 
@@ -1762,7 +2245,7 @@ lantern_validate_attestation(store, data, is_from_block) -> (status, head)
 ### Returns
 
 - `LANTERN_OK`: the attestation passes; the second value is the node of its head vote.
-- `LANTERN_INVALID_ATTESTATION_TARGET`, `LANTERN_INVALID_ATTESTATION_SLOT`, `LANTERN_INVALID_FUTURE_SLOT`, `LANTERN_INVALID_UNKNOWN_BLOCK` or `LANTERN_INVALID_OVERFLOW`: a check of validate_on_attestation fails.
+- `LANTERN_INVALID_ATTESTATION_TARGET`, `LANTERN_INVALID_ATTESTATION_SLOT`, `LANTERN_INVALID_FUTURE_SLOT`, `LANTERN_INVALID_UNKNOWN_BLOCK`, `LANTERN_INVALID_OVERFLOW`, or in gloas `LANTERN_INVALID_ATTESTATION` (the `index` checks): a check of validate_on_attestation fails.
 
 ### Function does
 
@@ -1786,14 +2269,14 @@ lantern_validate_attestation(store, data, is_from_block) -> (status, head)
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
 - Argument order: `store`, `data`, `is_from_block`.
 
-## Function `lantern_weight`
+## Function `lantern_viable_leaf`
 
-get_weight of a node, with the store's balances.
+The leaf check of filter_node_tree: correct_justified and correct_finalized of a node.
 
 ### Signature
 
 ```
-lantern_weight(store, node) -> (status, weight)
+lantern_viable_leaf(store, node, epoch) -> (status, answer)
 ```
 
 ### Arguments
@@ -1801,7 +2284,54 @@ lantern_weight(store, node) -> (status, weight)
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `node` | input | u64 in a register: a ForkChoiceNode |
+| `node` | input | u64 in a register: the index of a node |
+| `epoch` | input | u64 in a register: get_current_store_epoch |
+
+### Returns
+
+- `LANTERN_OK`: the second value is 1 when both hold, else 0.
+- `LANTERN_INVALID_OVERFLOW` or `LANTERN_INVALID_UNKNOWN_BLOCK`: a spec failure of get_checkpoint_block or of a sum.
+
+### Function does
+
+- get_voting_source: the unrealized justified checkpoint when the current epoch is after the block's epoch, else the realized one.
+- correct_justified: the store's justified epoch is GENESIS_EPOCH, or the source's epoch equals it, or the source's epoch + 2 is at least the current epoch.
+- correct_finalized: the store's finalized epoch is GENESIS_EPOCH, or the finalized checkpoint block of the node is the store's finalized root.
+
+### Function never
+
+- Makes an OS call.
+- Keeps a pointer after it returns.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_viable_leaf`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `store`, `node`, `epoch`.
+
+## Function `lantern_weight`
+
+get_weight of a node, with the store's balances.
+
+### Signature
+
+```
+lantern_weight(store, node, payload_status) -> (status, weight)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | [`Store`](#type-store) |
+| `node` | input | u64 in a register: the index of a ForkChoiceNode |
+| `payload_status` | input | u64 in a register: gloas only, the node's payload status |
 
 ### Returns
 
@@ -1812,6 +2342,7 @@ lantern_weight(store, node) -> (status, weight)
 ### Function does
 
 - Adds the proposer score when the proposer boost root is the node or a descendant of it, as get_weight does.
+- Gloas: get_weight of (node, payload_status), as lantern_get_weight describes; should_apply_proposer_boost is lantern_boost_applies.
 
 ### Function never
 
@@ -1829,7 +2360,7 @@ lantern_weight(store, node) -> (status, weight)
 - Symbol: `lantern_weight`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `store`, `node`.
+- Argument order: `store`, `node`, `payload_status`.
 
 ## Function `lantern_weights`
 
@@ -1846,7 +2377,7 @@ lantern_weights(store, weights, flags) -> status
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `weights` | output | u64 for each node |
+| `weights` | output | u64 for each node; gloas: 24 bytes for each node, the weights of its pending, empty and full nodes |
 | `flags` | state | u64 for each node |
 
 ### Returns
@@ -1858,6 +2389,7 @@ lantern_weights(store, weights, flags) -> status
 
 - Each weight is get_weight of its node.
 - A sum past 2^64 - 1 sets `F_OVERFLOW` in the flags of the node and of each node above it.
+- Gloas: the weights are get_weight before is_previous_slot_payload_decision, which lantern_head applies; an overflow of the empty or full node's weight sets `F_OVERFLOW_E` or `F_OVERFLOW_F`.
 
 ### Function never
 
@@ -1910,12 +2442,20 @@ The fork choice store: a value with two parts.
 
 ## Type `ForkChoiceNode`
 
-A node of the spec's fork choice: a u64, the index of its `BlockNode` in the store's `blocks`.
+A node of the spec's fork choice. Before gloas: a u64, the index of its `BlockNode` in the store's `blocks`. Gloas: 16 bytes, the index and a payload status.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `index` | u64 | The index of the node's `BlockNode` in the store's `blocks` |
+| 8 | `payload_status` | u64 | Gloas only: `PAYLOAD_STATUS_EMPTY`, `PAYLOAD_STATUS_FULL` or `PAYLOAD_STATUS_PENDING` |
 
 ### Rules
 
 - The spec's nodes are always blocks of `store.blocks`, and a root names one node, so the index stands for the root.
 - `NODE_NONE` names no node.
+- Gloas: the spec's `ForkChoiceNode(root, payload_status)` is the index of the root and the status.
 
 ## Type `BlockNode`
 
@@ -1936,12 +2476,25 @@ The fields of a block that fork choice reads.
 | 176 | `block_hash` | Hash32 | `body.execution_payload.block_hash` of the block; of the anchor, its state's `latest_execution_payload_header.block_hash` |
 | 208 | `payload_status` | u64 | `PAYLOAD_STATUS_*`: the execution engine's answer for the payload; `VALID` for the anchor |
 | 216 | `finalized_epoch` | u64 | `finalized_checkpoint.epoch` of the block's post-state |
+| 224 | `parent_block_hash` | Hash32 | `body.execution_payload.parent_hash`; gloas: the bid's `parent_block_hash`; a zero hash before bellatrix and for an anchor before gloas |
+| 256 | `parent_payload` | u64 | get_parent_payload_status of the block: `PAYLOAD_STATUS_EMPTY` or `PAYLOAD_STATUS_FULL`; `FULL` before gloas and for the anchor |
+| 264 | `payload_parent` | u64 | The node whose payload the block's payload builds on, or `NODE_NONE` |
+| 272 | `payload_verified` | u64 | 1: is_payload_verified; 1 before gloas, 0 for a gloas anchor |
+| 280 | `timeliness_set` | PTC_SIZE bits | `payload_timeliness_vote[root]`: bit k set when position k holds a vote |
+| 280 + PTC_SIZE / 8 | `timeliness_value` | PTC_SIZE bits | Bit k: the vote of position k, when it has one |
+| 280 + PTC_SIZE / 4 | `availability_set` | PTC_SIZE bits | `payload_data_availability_vote[root]`, as `timeliness_set` |
+| 280 + 3 * PTC_SIZE / 8 | `availability_value` | PTC_SIZE bits | As `timeliness_value` |
 
 ### Rules
 
-- `BlockNode__mem` (224) bytes.
+- `BlockNode__mem` (280 + PTC_SIZE / 2) bytes: 536 for mainnet, 288 for minimal. Every fork's object has the same layout of its preset.
+- A bit vector holds bit k in bit k % 8 of byte k / 8.
+- `timely` holds `block_timeliness[root]`: bit `ATTESTATION_TIMELINESS_INDEX`, and in gloas bit `PTC_TIMELINESS_INDEX` too; 0 for the anchor before gloas, both bits for a gloas anchor.
+- Gloas: `block_hash` is the bid's `block_hash`, also for the anchor; `payload_status` is the execution engine's answer for the block's own payload, `NOT_VALIDATED` until an envelope gives one.
+- `payload_parent`: before gloas, `parent`. Gloas: `parent` when `parent_payload` is `FULL`, else the parent's `payload_parent`. `NODE_NONE` for the anchor.
 - Optimistic sync: `payload_status` keeps the execution engine's answer for the payload as a `PayloadValidationStatus` (`PAYLOAD_STATUS_*` of bellatrix p2p-interface.md).
-- An `INVALIDATED` node is removed from fork choice ("Consensus engines MUST support removing blocks from fork choice that transition from `NOT_VALIDATED` to `INVALIDATED`"): it and its subtree are not in the tree of get_filtered_node_tree, so get_head never walks to them, and get_weight counts neither the latest messages for them nor a proposer boost of them.
+- Before gloas, an `INVALIDATED` node is removed from fork choice ("Consensus engines MUST support removing blocks from fork choice that transition from `NOT_VALIDATED` to `INVALIDATED`"): it and its subtree are not in the tree of get_filtered_node_tree, so get_head never walks to them, and get_weight counts neither the latest messages for them nor a proposer boost of them.
+- Gloas optimistic-sync.md: the `full` node of an `INVALIDATED` payload, and every node that descends from it, are removed in the same way; the block's `empty` and `pending` nodes stay. A block descends from such a `full` node exactly when the node of its `payload_parent` is `INVALIDATED`.
 
 ## Type `StoreValidator`
 
@@ -1951,14 +2504,16 @@ What fork choice keeps of one validator.
 
 | Offset | Field | Type | Meaning |
 |---|---|---|---|
-| 0 | `latest_epoch` | u64 | The epoch of the latest message |
+| 0 | `latest_epoch` | u64 | The epoch of the latest message; gloas: its slot |
 | 8 | `latest_node` | u64 | The node of the latest message, or `NODE_NONE` when there is none |
 | 16 | `effective_balance` | u64 | In the justified checkpoint state |
-| 24 | `flags` | u64 | `STORE_ACTIVE_UNSLASHED`, `STORE_EQUIVOCATING`, `STORE_IN_REGISTRY` |
+| 24 | `flags` | u64 | `STORE_ACTIVE_UNSLASHED`, `STORE_EQUIVOCATING`, `STORE_IN_REGISTRY`, and in gloas `STORE_PAYLOAD_PRESENT` and `STORE_BOOST_COMMITTEE` |
 
 ### Rules
 
 - `StoreValidator__mem` (32) bytes.
+- `STORE_PAYLOAD_PRESENT`: the `payload_present` of the latest message.
+- `STORE_BOOST_COMMITTEE`: a member of a committee of the slot of the parent of the block of `proposer_boost_root`, in that parent's state; set by lantern_on_block when it sets the boost and the parent is from the previous slot. is_head_weak of should_apply_proposer_boost reads it.
 
 ## Type `StoreRoom`
 
@@ -1979,13 +2534,26 @@ What lantern_on_block takes besides the block: the answers of the outside world.
 
 | Offset | Field | Type | Meaning |
 |---|---|---|---|
-| 0 | `payload_status` | u64 | `PAYLOAD_STATUS_*`: the execution engine's answer for the payload |
-| 8 | `data_available` | u64 | 1: is_data_available holds for the block; read from deneb on |
+| 0 | `payload_status` | u64 | `PAYLOAD_STATUS_*`: the execution engine's answer for the payload; gloas: for the envelope's payload |
+| 8 | `data_available` | u64 | 1: is_data_available holds for the block; read from deneb to fulu, and by the gloas envelope |
 | 16 | `has_pow_block` | u64 | Bellatrix: 1 when get_pow_block(body.execution_payload.parent_hash) is a `PowBlock`, 0 for None |
 | 24 | `has_pow_parent` | u64 | Bellatrix: 1 when get_pow_block(pow_block.parent_hash) is a `PowBlock`, 0 for None |
 | 32 | `slots_done` | u64 | 1: `state` may be at the block's slot already, as an upgrade at the fork's first slot leaves it; lantern_state_transition gets it |
 | 40 | `pow_block` | `PowBlock` (96 bytes) | The PowBlock of `has_pow_block` |
 | 136 | `pow_parent` | `PowBlock` (96 bytes) | The PowBlock of `has_pow_parent` |
+
+## Type `ForkChoiceNodeList`
+
+A list of gloas `ForkChoiceNode` values.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `size` | u64 | Bytes of the buffer |
+| 8 | `offset` | u64 | 24: where the entries start |
+| 16 | `count` | u64 | Number of entries |
+| 24 | `entries` | `ForkChoiceNode` (16 bytes) each | The nodes |
 
 ## Type `ColumnSidecars`
 
@@ -2000,17 +2568,20 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 ## Test vectors
 
-- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork_choice/<handler>/` of altair to fulu, for mainnet and minimal.
+- consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/fork_choice/<handler>/` of altair to gloas, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - The runner follows `tests/formats/fork_choice/README.md` of the spec: it keeps the block states and checkpoint states, runs the attestations and attester slashings of each valid block after it, and checks `head` with lantern_get_head and `get_proposer_head` with lantern_get_proposer_head at the head and the current slot.
   - Bellatrix: the `pow_block` steps are the PowBlocks of get_pow_block; the runner passes the one whose hash is the payload's parent_hash, and its parent, in `BlockOptions`.
   - Deneb and electra: the `blobs` and `proofs` of a block step go to lantern_is_data_available with the body's blob_kzg_commitments. Fulu: the `columns` of a block step go to lantern_is_data_available.
+  - Gloas: an `execution_payload` step goes to lantern_on_execution_payload_envelope with the state of the envelope's block; a `payload_attestation_message` step to lantern_on_payload_attestation_message with `is_from_block` 0. After each valid block, each payload attestation of its body becomes one `PayloadAttestationMessage` for each set bit, from get_ptc of the block's post-state, and goes to lantern_on_payload_attestation_message with `is_from_block` 1, as the format's Condition says.
+  - Gloas: the `head` check reads the payload status too; `payload_timeliness_vote` and `payload_data_availability_vote` read the bits of the node.
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/sync/optimistic/` of bellatrix to fulu: the fork choice format with `payload_status` steps.
   - The runner maps `VALID` to `PAYLOAD_STATUS_VALID`, `SYNCING` and `ACCEPTED` to `NOT_VALIDATED`, `INVALID` and `INVALID_BLOCK_HASH` to `INVALIDATED`, and passes it in `BlockOptions`.
   - For `INVALID` with a `latest_valid_hash`, it first sets `INVALIDATED` with lantern_store_payload_status on each ancestor of the block whose `block_hash` is not that hash, as the spec's test helper `add_optimistic_block` does.
-- The fork choice compliance cases of the release, `comptests.tar.gz` with the SHA-256 in tests/generator/generate.py: `tests/minimal/<fork>/fork_choice_compliance/<handler>/` of altair to fulu, as `minimal-<fork>-fork_choice_compliance-<handler>.bin`.
+- The fork choice compliance cases of the release, `comptests.tar.gz` with the SHA-256 in tests/generator/generate.py: `tests/minimal/<fork>/fork_choice_compliance/<handler>/` of altair to gloas, as `minimal-<fork>-fork_choice_compliance-<handler>.bin`.
   - Every case has `bls_setting` 2, so `runner-minimal-<fork>-bls-off` runs them.
   - The runner follows the spec's compliance runner (`tests/generators/compliance_runners/fork_choice/runner/test_run.py`): it ignores invalid attestations and attester slashings inside a valid block, and checks `viable_for_head_roots_and_weights` with lantern_get_filtered_node_tree and lantern_get_weight, and lantern_node_weights (node.md) against lantern_get_weight for every node.
+  - `FC_UPSTREAM_FAULTS` of tests/runner/runner.c names the one check of the release that the spec contradicts: step 119 of `block_tree_test_5_196133628_1` of gloas expects no `proposer_boost_root` where on_block sets it, since the comptest scheduler ran a block's queued children before the block's own messages (consensus-specs PR 5873, after v1.7.0-beta.5). The runner skips that one check and counts it in a NOTE line.
 - The KZG trusted setup: `presets/<preset>/trusted_setups/trusted_setup_4096.json` of the pinned spec, as `<preset>-kzg_setup.bin`.
 
 ## Results

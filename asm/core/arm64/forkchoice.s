@@ -1,6 +1,6 @@
 /*
  * Fork choice, ARM64. Requirements: docs/reference/fork-choice.md.
- * A ForkChoiceNode is the index of its BlockNode in the store.
+ * A ForkChoiceNode is the index of its BlockNode in the store; in gloas, the index and a payload status.
  */
 
 .set FC_ATTEST_EXTRA, IndexedAttestation__fixed + 8 + CIDX_BYTES
@@ -11,14 +11,25 @@
 .set F_VIABLE, 4           /* in get_filtered_node_tree */
 .set F_CHILD_VIABLE, 8     /* has a child in get_filtered_node_tree */
 .set F_OVERFLOW, 16        /* its weight passed 2^64 - 1 */
+/* Gloas: F_CHILD is a child on the empty node, F_CHILD_VIABLE such a child in the tree, F_VIABLE the pending node in the tree. */
+.set F_HAS_F, 32           /* gloas: a child on the full node */
+.set F_FCHILD_VIABLE, 64   /* gloas: such a child in the tree */
+.set F_VIABLE_E, 128       /* gloas: the empty node in the tree */
+.set F_VIABLE_F, 256       /* gloas: the full node in the tree */
+.set F_FULLOK, 512         /* gloas: the full node exists: payload verified and not INVALIDATED */
+.set F_OVERFLOW_E, 1024    /* gloas: the weight of the empty node passed 2^64 - 1 */
+.set F_OVERFLOW_F, 2048    /* gloas: the weight of the full node passed 2^64 - 1 */
 
-.if BlockNode__mem != 224 || StoreValidator__mem != 32 || Checkpoint__mem != 40 || Checkpoint_root != 8
+.if StoreValidator__mem != 32 || Checkpoint__mem != 40 || Checkpoint_root != 8
 .error "the fork choice code assumes the layouts of include/lantern.inc"
+.endif
+.if PAYLOAD_STATUS_EMPTY != 0 || PAYLOAD_STATUS_FULL != 1 || PAYLOAD_STATUS_PENDING != 2 || PTC_SIZE % 16 != 0
+.error "the gloas fork choice code tests the payload statuses by value and reads the votes by byte"
 .endif
 .if PAYLOAD_STATUS_VALID != 0 || PAYLOAD_STATUS_INVALIDATED != 1
 .error "the fork choice code tests PAYLOAD_STATUS_VALID as 0"
 .endif
-.if STORE_ACTIVE_UNSLASHED != 1 || STORE_EQUIVOCATING != 2 || STORE_IN_REGISTRY != 4
+.if STORE_ACTIVE_UNSLASHED != 1 || STORE_EQUIVOCATING != 2 || STORE_IN_REGISTRY != 4 || STORE_PAYLOAD_PRESENT != 8 || STORE_BOOST_COMMITTEE != 16
 .error "the fork choice code tests the StoreValidator flags by bit number"
 .endif
 .if CRYPTO_KZG_CELL_SIZE != BYTES_PER_FIELD_ELEMENT * FIELD_ELEMENTS_PER_CELL
@@ -139,7 +150,10 @@ LOCAL_FUNCTION lantern_find_node
     ret
 END_FUNCTION lantern_find_node
 
-/* x0 = status, x1 = get_ancestor(store x0, node x1, slot x2). A leaf; uses x3-x6, x16. */
+/*
+ * x0 = status, x1 = get_ancestor(store x0, node x1, slot x2); gloas: x7 the payload status of node x1 in,
+ * of the ancestor out (the parent's status is the child's parent_payload). A leaf; uses x3-x7, x16.
+ */
 LOCAL_FUNCTION lantern_ancestor
     UNWIND_END_PROLOGUE
     LDQ     x3, x0, Store_blocks
@@ -149,6 +163,7 @@ LOCAL_FUNCTION lantern_ancestor
     ldr     x6, [x5, #BlockNode_slot]
     cmp     x6, x2
     b.ls    2f
+    ldr     x7, [x5, #BlockNode_parent_payload]     /* gloas: get_parent_payload_status */
     ldr     x1, [x5, #BlockNode_parent]     /* the parent, when it is in the store */
     cmn     x1, #1
     b.ne    1b
@@ -189,12 +204,18 @@ SPEC_END get_current_store_epoch
 SPEC_FUNCTION get_ancestor
     FRAME 16
     str     x3, [sp, #16]
+.if FORK >= FORK_GLOAS
+    ldr     x7, [x1, #8]                    /* the node's payload status */
+.endif
     ldr     x1, [x1]
     ldr     x2, [x2]
     bl      lantern_ancestor
     cbnz    x0, 1f
     ldr     x3, [sp, #16]
     str     x1, [x3]
+.if FORK >= FORK_GLOAS
+    str     x7, [x3, #8]
+.endif
 1:  UNFRAME 16
 SPEC_END get_ancestor
 
@@ -223,6 +244,80 @@ SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */
 
+.if FORK >= FORK_GLOAS
+/*
+ * x0 = status, x1 = get_attestation_score(store x0, node (x1, payload status x2)) with the store's
+ * balances. A leaf; uses x2-x17. An overflow is reported after the sum, as the spec's Gwei does.
+ * x3 nodes, x5 the node's slot, x6 entry, x7 entries left, x8 sum, x9 carries, x11 m, x12 its node,
+ * x15 the status of the supported node on the way.
+ */
+LOCAL_FUNCTION lantern_attestation_score
+    UNWIND_END_PROLOGUE
+    LDQ     x3, x0, Store_blocks
+    add     x3, x0, x3                      /* the nodes */
+    mov     x4, #BlockNode__mem
+    madd    x5, x1, x4, x3
+    ldr     x5, [x5, #BlockNode_slot]       /* store.blocks[node.root].slot */
+    PART    x6, x7, x0, Store_validators
+    mov     x8, #0                          /* the sum */
+    mov     x9, #0                          /* carries */
+1:  cbz     x7, 5f
+    sub     x7, x7, #1
+    ldr     x10, [x6, #StoreValidator_flags]
+    and     x11, x10, #(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING)
+    cmp     x11, #STORE_ACTIVE_UNSLASHED    /* unslashed and active, not equivocating */
+    b.ne    4f
+    ldr     x11, [x6, #StoreValidator_latest_node]
+    cmn     x11, #1                         /* index in store.latest_messages */
+    b.eq    4f
+    madd    x12, x11, x4, x3
+    ldr     x13, [x12, #BlockNode_slot]     /* get_supported_node: FULL or EMPTY when the block is before the message's slot */
+    ldr     x14, [x6, #StoreValidator_latest_epoch]
+    mov     x15, #PAYLOAD_STATUS_PENDING
+    cmp     x13, x14
+    b.hs    11f
+    ubfx    x15, x10, #3, #1                /* STORE_PAYLOAD_PRESENT: FULL, else EMPTY */
+11: ldr     x16, [x12, #BlockNode_payload_parent]   /* optimistic sync: not below a removed full node */
+    cmn     x16, #1
+    b.eq    12f
+    madd    x17, x16, x4, x3
+    ldr     x17, [x17, #BlockNode_payload_status]
+    cmp     x17, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    4f
+12: cmp     x15, #PAYLOAD_STATUS_FULL       /* nor the full node of an INVALIDATED payload */
+    b.ne    2f
+    ldr     x17, [x12, #BlockNode_payload_status]
+    cmp     x17, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    4f
+2:  ldr     x13, [x12, #BlockNode_slot]     /* is_ancestor(supported node, node): get_ancestor to the node's slot */
+    cmp     x13, x5
+    b.ls    3f
+    ldr     x15, [x12, #BlockNode_parent_payload]
+    ldr     x11, [x12, #BlockNode_parent]
+    cmn     x11, #1
+    b.eq    9f
+    madd    x12, x11, x4, x3
+    b       2b
+3:  cmp     x11, x1                         /* the same root, and the same status or a pending node */
+    b.ne    4f
+    cmp     x2, #PAYLOAD_STATUS_PENDING
+    ccmp    x15, x2, #4, ne
+    b.ne    4f
+    ldr     x13, [x6, #StoreValidator_effective_balance]
+    adds    x8, x8, x13
+    cinc    x9, x9, cs
+4:  add     x6, x6, #StoreValidator__mem
+    b       1b
+5:  cbnz    x9, 8f
+    mov     x1, x8
+    mov     x0, #LANTERN_OK
+    ret
+8:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+9:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+END_FUNCTION lantern_attestation_score
+.else
 /*
  * x0 = status, x1 = get_attestation_score(store x0, node x1) with the store's balances.
  * A leaf; uses x2-x13. An overflow is reported after the sum, as the spec's Gwei does.
@@ -273,6 +368,7 @@ LOCAL_FUNCTION lantern_attestation_score
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
     ret
 END_FUNCTION lantern_attestation_score
+.endif
 
 /*
  * x0 = status, x1 = calculate_committee_fraction(justified state, percent x1), from the
@@ -293,6 +389,301 @@ LOCAL_FUNCTION lantern_committee_fraction
     ret
 END_FUNCTION lantern_committee_fraction
 
+.if FORK >= FORK_GLOAS
+/*
+ * x0 = 1 when payload_timeliness (x1 0) or payload_data_availability (x1 1) of the BlockNode at x0
+ * holds for the value x2 (1 timely or available, 0 not). A leaf; uses x0-x10.
+ */
+LOCAL_FUNCTION lantern_payload_vote
+    UNWIND_END_PROLOGUE
+    ldr     x3, [x0, #BlockNode_payload_verified]
+    cbnz    x3, 1f
+    eor     x0, x2, #1                      /* not verified: not timely, whatever the votes */
+    ret
+1:  add     x3, x0, #BlockNode_timeliness_set
+    mov     x4, #(PTC_SIZE / 4)
+    madd    x3, x1, x4, x3                  /* the bits of the votes */
+    add     x4, x3, #(PTC_SIZE / 8)         /* their values */
+    mov     x5, #0                          /* the votes equal to x2 */
+    mov     x6, #0
+2:  cmp     x6, #PTC_SIZE
+    b.hs    3f
+    lsr     x7, x6, #3
+    ldrb    w8, [x3, x7]
+    ldrb    w9, [x4, x7]
+    and     x10, x6, #7
+    lsr     w8, w8, w10
+    lsr     w9, w9, w10
+    tbz     w8, #0, 21f                     /* None */
+    and     x9, x9, #1
+    cmp     x9, x2
+    cinc    x5, x5, eq
+21: add     x6, x6, #1
+    b       2b
+3:  cmp     x5, #(PTC_SIZE / 2)             /* PAYLOAD_TIMELY_THRESHOLD, DATA_AVAILABILITY_TIMELY_THRESHOLD */
+    cset    x0, hi
+    ret
+END_FUNCTION lantern_payload_vote
+
+/*
+ * x0 = status, x1 = should_extend_payload(store x0, node x1), for a node from the previous slot.
+ * x19 store, x20 the node, x21 timely and available.
+ */
+LOCAL_FUNCTION lantern_should_extend_payload
+    ENTER 0
+    mov     x19, x0
+    NODE    x20, x19, x1
+    ldr     x9, [x20, #BlockNode_payload_verified]
+    cbz     x9, 60f                         /* not is_payload_verified: False */
+    mov     x0, x20                         /* payload_timeliness(store, root, timely=True) */
+    mov     x1, #0
+    mov     x2, #1
+    bl      lantern_payload_vote
+    mov     x21, x0
+    mov     x0, x20                         /* payload_data_availability(store, root, available=True) */
+    mov     x1, #1
+    mov     x2, #1
+    bl      lantern_payload_vote
+    and     x21, x21, x0
+    cbnz    x21, 61f
+    add     x1, x19, #Store_proposer_boost_root     /* proposer_root == Root() */
+    ldp     x9, x10, [x1]
+    ldp     x11, x12, [x1, #16]
+    orr     x9, x9, x10
+    orr     x11, x11, x12
+    orr     x9, x9, x11
+    cbz     x9, 61f
+    mov     x0, x19                         /* store.blocks[proposer_root] */
+    bl      lantern_find_node
+    cmn     x0, #1
+    b.eq    8f
+    NODE    x9, x19, x0
+    add     x14, x9, #BlockNode_parent_root /* its parent_root != root */
+    NE32    x14, x20, 61f
+    ldr     x10, [x9, #BlockNode_parent_payload]    /* is_parent_node_full of the boosted block */
+    cmp     x10, #PAYLOAD_STATUS_FULL
+    cset    x1, eq
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+60: mov     x1, #0
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+61: mov     x1, #1
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    LEAVE 0
+END_FUNCTION lantern_should_extend_payload
+
+/*
+ * should_apply_proposer_boost after its first two checks: the parent of the boosted node x1 is from the
+ * previous slot, and x2 is get_attestation_score of the parent's pending node. x0 = status, x1 = 1 when
+ * the boost applies. x19 store, x20 the boosted node, x21 head weight, x22 the parent, x23 threshold.
+ */
+LOCAL_FUNCTION lantern_boost_applies
+    ENTER 0
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    NODE    x9, x19, x20
+    ldr     x22, [x9, #BlockNode_parent]
+    mov     x0, x19                         /* is_head_weak(store, parent_root): reorg_threshold */
+    LDQ     x1, x19, Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD
+    bl      lantern_committee_fraction
+    cbnz    x0, 7f
+    mov     x23, x1
+    PART    x9, x10, x19, Store_validators  /* the equivocating members of the parent slot's committees */
+1:  cbz     x10, 3f
+    sub     x10, x10, #1
+    ldr     x11, [x9, #StoreValidator_flags]
+    mov     x12, #(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE)
+    and     x12, x11, x12
+    cmp     x12, #(STORE_EQUIVOCATING | STORE_BOOST_COMMITTEE)
+    b.ne    2f
+    tbz     x11, #2, 10f                    /* justified_state.validators[index] does not exist */
+    ldr     x12, [x9, #StoreValidator_effective_balance]
+    adds    x21, x21, x12
+    b.cs    9f
+2:  add     x9, x9, #StoreValidator__mem
+    b       1b
+3:  cmp     x21, x23                        /* head_weight < reorg_threshold: weak */
+    b.lo    4f
+    mov     x1, #1                          /* not weak: apply */
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+4:  NODE    x9, x19, x22                    /* weak: apply when no early equivocation */
+    ldr     x13, [x9, #BlockNode_proposer_index]
+    NODE    x10, x19, x20
+    ldr     x14, [x10, #BlockNode_slot]
+    sub     x14, x14, #1                    /* block.slot + 1 == slot */
+    PART    x11, x12, x19, Store_blocks
+    mov     x15, #0
+41: cmp     x15, x12
+    b.hs    5f
+    cmp     x15, x22                        /* root != parent_root */
+    b.eq    42f
+    ldr     x16, [x11, #BlockNode_timely]
+    tbz     x16, #PTC_TIMELINESS_INDEX, 42f
+    ldr     x16, [x11, #BlockNode_proposer_index]
+    cmp     x16, x13
+    b.ne    42f
+    ldr     x16, [x11, #BlockNode_slot]
+    cmp     x16, x14
+    b.ne    42f
+    mov     x1, #0
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+42: add     x11, x11, #BlockNode__mem
+    add     x15, x15, #1
+    b       41b
+5:  mov     x1, #1
+    mov     x0, #LANTERN_OK
+7:  LEAVE 0
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    LEAVE 0
+10: mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
+    LEAVE 0
+END_FUNCTION lantern_boost_applies
+
+/*
+ * The positions of validator x2 in the PTC at x1 (PTC_SIZE u64): x0 = their number; with x5 1, each
+ * takes the vote of x3 (payload_present) and x4 (blob_data_available) in the BlockNode at x0.
+ * A leaf; uses x0-x14.
+ */
+LOCAL_FUNCTION lantern_ptc_vote
+    UNWIND_END_PROLOGUE
+    mov     x6, #0
+    mov     x7, #0
+1:  cmp     x6, #PTC_SIZE
+    b.hs    9f
+    ldr     x8, [x1, x6, lsl #3]
+    cmp     x8, x2
+    b.ne    3f
+    add     x7, x7, #1
+    cbz     x5, 3f
+    lsr     x9, x6, #3                      /* byte and bit of position x6 */
+    and     x10, x6, #7
+    mov     x11, #1
+    lsl     x11, x11, x10
+    add     x12, x0, x9
+    ldrb    w13, [x12, #BlockNode_timeliness_set]
+    orr     w13, w13, w11
+    strb    w13, [x12, #BlockNode_timeliness_set]
+    ldrb    w13, [x12, #BlockNode_availability_set]
+    orr     w13, w13, w11
+    strb    w13, [x12, #BlockNode_availability_set]
+    ldrb    w13, [x12, #BlockNode_timeliness_value]
+    bic     w13, w13, w11
+    cmp     x3, #0
+    csel    w14, w11, wzr, ne
+    orr     w13, w13, w14
+    strb    w13, [x12, #BlockNode_timeliness_value]
+    ldrb    w13, [x12, #BlockNode_availability_value]
+    bic     w13, w13, w11
+    cmp     x4, #0
+    csel    w14, w11, wzr, ne
+    orr     w13, w13, w14
+    strb    w13, [x12, #BlockNode_availability_value]
+3:  add     x6, x6, #1
+    b       1b
+9:  mov     x0, x7
+    ret
+END_FUNCTION lantern_ptc_vote
+
+/*
+ * x0 = get_weight(store x0, node (x1, payload status x2)) with the store's balances, as a status; x1 the
+ * weight. x19 store, x20 node, x21 status, x22 score, x23 the boosted node.
+ */
+LOCAL_FUNCTION lantern_weight
+    ENTER 0
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    cmp     x21, #PAYLOAD_STATUS_PENDING    /* is_previous_slot_payload_decision: 0 */
+    b.eq    1f
+    STORE_SLOT x9, x19, 9f
+    NODE    x10, x19, x20
+    ldr     x10, [x10, #BlockNode_slot]
+    adds    x10, x10, #1
+    b.cs    9f
+    cmp     x10, x9
+    b.ne    1f
+    mov     x1, #0
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+1:  mov     x0, x19                         /* get_attestation_score(store, node, state) */
+    mov     x1, x20
+    mov     x2, x21
+    bl      lantern_attestation_score
+    cbnz    x0, 7f
+    mov     x22, x1
+    add     x1, x19, #Store_proposer_boost_root     /* should_apply_proposer_boost: a boost root */
+    ldp     x9, x10, [x1]
+    ldp     x11, x12, [x1, #16]
+    orr     x9, x9, x10
+    orr     x11, x11, x12
+    orr     x9, x9, x11
+    cbz     x9, 6f
+    mov     x0, x19
+    bl      lantern_find_node
+    cmn     x0, #1
+    b.eq    8f
+    mov     x23, x0
+    NODE    x9, x19, x23                    /* no boost from a removed node (optimistic sync) */
+    ldr     x10, [x9, #BlockNode_payload_parent]
+    cmn     x10, #1
+    b.eq    2f
+    NODE    x11, x19, x10
+    ldr     x11, [x11, #BlockNode_payload_status]
+    cmp     x11, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    6f
+2:  ldr     x10, [x9, #BlockNode_parent]
+    cmn     x10, #1
+    b.eq    8f
+    NODE    x11, x19, x10
+    ldr     x12, [x11, #BlockNode_slot]
+    add     x12, x12, #1
+    ldr     x13, [x9, #BlockNode_slot]
+    cmp     x12, x13                        /* parent.slot + 1 < slot: apply */
+    b.lo    3f
+    mov     x0, x19                         /* else is_head_weak of the parent, with its pending score */
+    mov     x1, x10
+    mov     x2, #PAYLOAD_STATUS_PENDING
+    bl      lantern_attestation_score
+    cbnz    x0, 7f
+    mov     x2, x1
+    mov     x0, x19
+    mov     x1, x23
+    bl      lantern_boost_applies
+    cbnz    x0, 7f
+    cbz     x1, 6f
+3:  mov     x0, x19                         /* is_ancestor(store, (proposer_boost_root, PENDING), node) */
+    mov     x1, x23
+    NODE    x9, x19, x20
+    ldr     x2, [x9, #BlockNode_slot]
+    mov     x7, #PAYLOAD_STATUS_PENDING
+    bl      lantern_ancestor
+    cbnz    x0, 7f
+    cmp     x1, x20
+    b.ne    6f
+    cmp     x21, #PAYLOAD_STATUS_PENDING
+    ccmp    x7, x21, #4, ne
+    b.ne    6f
+    mov     x0, x19                         /* get_proposer_score(store) */
+    LDQ     x1, x19, Store_config + CONFIG_PROPOSER_SCORE_BOOST
+    bl      lantern_committee_fraction
+    cbnz    x0, 7f
+    adds    x22, x22, x1
+    b.cs    9f
+6:  mov     x1, x22
+    mov     x0, #LANTERN_OK
+7:  LEAVE 0
+8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    LEAVE 0
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    LEAVE 0
+END_FUNCTION lantern_weight
+.else
 /* x0 = status, x1 = get_weight(store x0, node x1) with the store's balances. x19 store, x20 node, x21 score. */
 LOCAL_FUNCTION lantern_weight
     ENTER 0
@@ -338,12 +729,17 @@ LOCAL_FUNCTION lantern_weight
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
     LEAVE 0
 END_FUNCTION lantern_weight
+.endif
 
 SPEC_FUNCTION get_weight
     FRAME 16
     str     x2, [sp, #16]
     NEED_BALANCES x0, 8f
+.if FORK >= FORK_GLOAS
+    ldp     x1, x2, [x1]                    /* the node and its payload status */
+.else
     ldr     x1, [x1]
+.endif
     bl      lantern_weight
     cbnz    x0, 7f
     ldr     x2, [sp, #16]
@@ -355,6 +751,541 @@ SPEC_END get_weight
 
 /* ---------------------------------------------------------------- get_head */
 
+.if FORK >= FORK_GLOAS
+/* dst = F_FULLOK when the full node of the BlockNode at nd exists: its payload is verified and not INVALIDATED. Uses x16. */
+.macro FULL_OK dst, nd
+    ldr     \dst, [\nd, #BlockNode_payload_verified]
+    ldr     x16, [\nd, #BlockNode_payload_status]
+    cmp     x16, #PAYLOAD_STATUS_INVALIDATED
+    csel    \dst, xzr, \dst, eq
+    cmp     \dst, #0
+    mov     x16, #F_FULLOK
+    csel    \dst, x16, xzr, ne
+.endm
+
+/*
+ * x0 = status, x1 = 1 when the leaf node x1 of store x0 has correct_justified and correct_finalized
+ * (filter_node_tree), with current epoch x2. x19 store, x20 node, x21 epoch, x22 correct_justified.
+ */
+LOCAL_FUNCTION lantern_viable_leaf
+    ENTER 0
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    NODE    x13, x19, x20
+    ldr     x10, [x13, #BlockNode_slot]     /* voting_source = get_voting_source(store, node.root) */
+    lsr     x10, x10, #LOG2_SLOTS_PER_EPOCH
+    add     x14, x13, #BlockNode_justified_checkpoint
+    add     x15, x13, #BlockNode_unrealized_justified_checkpoint
+    cmp     x21, x10                        /* current_epoch > block_epoch: the pulled up source */
+    csel    x14, x15, x14, hi
+    ldr     x14, [x14, #Checkpoint_epoch]
+    mov     x22, #1                         /* correct_justified */
+    ldr     x15, [x19, #(Store_justified_checkpoint + Checkpoint_epoch)]
+    cbz     x15, 1f                         /* store.justified_checkpoint.epoch == GENESIS_EPOCH */
+    cmp     x14, x15
+    b.eq    1f
+    adds    x14, x14, #2                    /* voting_source.epoch + 2 >= current_epoch */
+    b.cs    9f
+    cmp     x14, x21
+    b.hs    1f
+    mov     x22, #0
+1:  mov     x0, x19                         /* finalized_checkpoint_block */
+    mov     x1, x20
+    ldr     x2, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
+    bl      lantern_checkpoint_block
+    cbnz    x0, 7f
+    ldr     x9, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
+    cbz     x9, 2f                          /* correct_finalized */
+    NODE    x14, x19, x1
+    add     x15, x19, #(Store_finalized_checkpoint + Checkpoint_root)
+    NE32    x14, x15, 3f
+2:  mov     x1, x22
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+3:  mov     x1, #0
+    mov     x0, #LANTERN_OK
+7:  LEAVE 0
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    LEAVE 0
+END_FUNCTION lantern_viable_leaf
+
+/*
+ * get_filtered_node_tree(store x0) from (justified, PENDING), with scratch x1 of S(1) for the node
+ * count: x0 = status, x1 = the flags of each node at the end of scratch (F_VIABLE: its pending node is
+ * in the tree, F_VIABLE_E and F_VIABLE_F: its empty and full nodes), x2 = the justified node.
+ * x19 store, x20 flags, x21 node count, x22 justified node, x23 current epoch, x24 i, x25 the leaf
+ * check of node i (-1 before it is made), x28 nodes.
+ */
+LOCAL_FUNCTION lantern_filter_tree
+    ENTER 16
+    mov     x19, x0
+    LDQ     x21, x19, Store_blocks + 8
+    ldr     x9, [x1]                        /* scratch: the flags at its end */
+    lsl     x10, x21, #3
+    add     x11, x10, #LIST_FIXED
+    MOVQ    x12, LANTERN_SCRATCH_FIXED
+    add     x11, x11, x12
+    cmp     x9, x11
+    b.lo    9f
+    sub     x9, x9, x10
+    add     x20, x1, x9
+    LDQ     x28, x19, Store_blocks
+    add     x28, x19, x28
+    mov     x0, x19
+    add     x1, x19, #(Store_justified_checkpoint + Checkpoint_root)
+    bl      lantern_find_node
+    cmn     x0, #1
+    b.eq    8f
+    mov     x22, x0
+    STORE_SLOT x23, x19, 10f
+    lsr     x23, x23, #LOG2_SLOTS_PER_EPOCH /* get_current_store_epoch(store) */
+    mov     x0, x20
+    lsl     x1, x21, #3
+    bl      lantern_zero
+    mov     x9, #BlockNode__mem             /* the nodes below (justified, PENDING): parents come first */
+    madd    x13, x22, x9, x28
+    FULL_OK x12, x13
+    orr     x12, x12, #F_SUBTREE
+    str     x12, [x20, x22, lsl #3]
+    add     x24, x22, #1
+1:  cmp     x24, x21
+    b.hs    2f
+    madd    x10, x24, x9, x28
+    ldr     x11, [x10, #BlockNode_parent]
+    cmn     x11, #1
+    b.eq    15f
+    ldr     x12, [x20, x11, lsl #3]
+    tbz     x12, #0, 15f
+    ldr     x13, [x10, #BlockNode_parent_payload]   /* get_node_children of the parent's empty or full node */
+    cmp     x13, #PAYLOAD_STATUS_FULL
+    b.ne    11f
+    tbz     x12, #9, 15f                    /* no full node: verified, and not removed (optimistic sync) */
+    orr     x12, x12, #F_HAS_F
+    b       12f
+11: orr     x12, x12, #F_CHILD
+12: str     x12, [x20, x11, lsl #3]
+    FULL_OK x12, x10
+    orr     x12, x12, #F_SUBTREE
+    str     x12, [x20, x24, lsl #3]
+15: add     x24, x24, #1
+    b       1b
+2:  sub     x24, x21, #1                    /* filter_node_tree: children come before their parent */
+3:  cmp     x24, x22
+    b.lt    6f
+    ldr     x12, [x20, x24, lsl #3]
+    tbz     x12, #0, 5f
+    mov     x25, #-1
+    tbz     x12, #1, 31f                    /* the empty node: viable when a child is, or a viable leaf */
+    tbz     x12, #3, 33f
+    b       32f
+31: mov     x0, x19
+    mov     x1, x24
+    mov     x2, x23
+    bl      lantern_viable_leaf
+    cbnz    x0, 7f
+    mov     x25, x1
+    ldr     x12, [x20, x24, lsl #3]
+    cbz     x25, 33f
+32: orr     x12, x12, #F_VIABLE_E
+33: tbz     x12, #9, 36f                    /* the full node, when it exists: the same */
+    tbz     x12, #5, 34f
+    tbz     x12, #6, 36f
+    b       35f
+34: cmn     x25, #1
+    b.ne    341f
+    str     x12, [x20, x24, lsl #3]
+    mov     x0, x19
+    mov     x1, x24
+    mov     x2, x23
+    bl      lantern_viable_leaf
+    cbnz    x0, 7f
+    mov     x25, x1
+    ldr     x12, [x20, x24, lsl #3]
+341: cbz    x25, 36f
+35: orr     x12, x12, #F_VIABLE_F
+36: tst     x12, #(F_VIABLE_E | F_VIABLE_F)     /* the pending node: viable when one of its two is; so is the parent's */
+    b.eq    4f
+    orr     x12, x12, #F_VIABLE
+    cmp     x24, x22
+    b.eq    4f
+    mov     x9, #BlockNode__mem
+    madd    x13, x24, x9, x28
+    ldr     x11, [x13, #BlockNode_parent]
+    ldr     x14, [x13, #BlockNode_parent_payload]
+    mov     x15, #F_CHILD_VIABLE
+    cmp     x14, #PAYLOAD_STATUS_FULL
+    mov     x14, #F_FCHILD_VIABLE
+    csel    x15, x14, x15, eq
+    ldr     x14, [x20, x11, lsl #3]
+    orr     x14, x14, x15
+    str     x14, [x20, x11, lsl #3]
+4:  str     x12, [x20, x24, lsl #3]
+5:  sub     x24, x24, #1
+    b       3b
+6:  mov     x1, x20
+    mov     x2, x22
+    mov     x0, #LANTERN_OK
+7:  LEAVE 16
+8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    LEAVE 16
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+10: mov     x0, #LANTERN_INVALID_OVERFLOW
+    LEAVE 16
+END_FUNCTION lantern_filter_tree
+
+/*
+ * The weights of all nodes at once (fork-choice.md, lantern_get_head): store x0, weights x1 (24 bytes a
+ * node: the get_weight of its pending, empty and full nodes, before is_previous_slot_payload_decision)
+ * and flags x2: x0 = the status of the proposer boost. A sum past 2^64 - 1 sets F_OVERFLOW, F_OVERFLOW_E
+ * or F_OVERFLOW_F in the node's flags. x19 store, x20 flags, x21 node count, x23 the weights, x24 i,
+ * x25 the boosted node, x26 its parent, x28 nodes. Locals: L the status of the boost.
+ */
+LOCAL_FUNCTION lantern_weights
+    ENTER 16
+    mov     x19, x0
+    mov     x23, x1
+    mov     x20, x2
+    LDQ     x21, x19, Store_blocks + 8
+    LDQ     x28, x19, Store_blocks
+    add     x28, x19, x28
+    mov     x0, x23
+    mov     x9, #24
+    mul     x1, x21, x9
+    bl      lantern_zero
+    PART    x5, x6, x19, Store_validators   /* each counted latest message, on its supported node */
+    mov     x3, #BlockNode__mem
+1:  cbz     x6, 3f
+    sub     x6, x6, #1
+    ldr     x8, [x5, #StoreValidator_flags]
+    and     x7, x8, #(STORE_ACTIVE_UNSLASHED | STORE_EQUIVOCATING)
+    cmp     x7, #STORE_ACTIVE_UNSLASHED     /* unslashed and active, not equivocating */
+    b.ne    2f
+    ldr     x9, [x5, #StoreValidator_latest_node]
+    cmn     x9, #1
+    b.eq    2f
+    madd    x10, x9, x3, x28
+    ldr     x11, [x10, #BlockNode_slot]     /* get_supported_node */
+    ldr     x12, [x5, #StoreValidator_latest_epoch]
+    mov     x13, #PAYLOAD_STATUS_PENDING
+    cmp     x11, x12
+    b.hs    11f
+    ubfx    x13, x8, #3, #1
+11: ldr     x11, [x10, #BlockNode_payload_parent]   /* not below a removed full node (optimistic sync) */
+    cmn     x11, #1
+    b.eq    12f
+    madd    x12, x11, x3, x28
+    ldr     x12, [x12, #BlockNode_payload_status]
+    cmp     x12, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    2f
+12: cmp     x13, #PAYLOAD_STATUS_FULL       /* nor the full node of an INVALIDATED payload */
+    b.ne    13f
+    ldr     x12, [x10, #BlockNode_payload_status]
+    cmp     x12, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    2f
+13: ldr     x10, [x5, #StoreValidator_effective_balance]
+    mov     x11, #24
+    madd    x11, x9, x11, x23
+    ldr     x12, [x11]                      /* the pending node */
+    adds    x12, x12, x10
+    str     x12, [x11]
+    b.cc    14f
+    ldr     x14, [x20, x9, lsl #3]
+    orr     x14, x14, #F_OVERFLOW
+    str     x14, [x20, x9, lsl #3]
+14: cmp     x13, #PAYLOAD_STATUS_PENDING    /* and the empty or full node */
+    b.eq    2f
+    add     x11, x11, x13, lsl #3
+    ldr     x12, [x11, #8]
+    adds    x12, x12, x10
+    str     x12, [x11, #8]
+    b.cc    2f
+    mov     x15, #F_OVERFLOW_E
+    lsl     x15, x15, x13
+    ldr     x14, [x20, x9, lsl #3]
+    orr     x14, x14, x15
+    str     x14, [x20, x9, lsl #3]
+2:  add     x5, x5, #StoreValidator__mem
+    b       1b
+3:  sub     x24, x21, #1                    /* from the last node to the first: onto the parent's nodes */
+31: cbz     x24, 4f
+    madd    x10, x24, x3, x28
+    ldr     x11, [x10, #BlockNode_parent]
+    cmn     x11, #1
+    b.eq    35f
+    mov     x9, #24
+    madd    x12, x24, x9, x23
+    madd    x13, x11, x9, x23
+    ldr     x14, [x12]                      /* the subtree's sum */
+    ldr     x15, [x20, x24, lsl #3]
+    and     x15, x15, #F_OVERFLOW
+    ldr     x6, [x20, x11, lsl #3]
+    ldr     x7, [x13]
+    adds    x7, x7, x14
+    str     x7, [x13]
+    cset    x8, cs
+    orr     x6, x6, x15
+    cbz     x8, 32f
+    orr     x6, x6, #F_OVERFLOW
+32: ldr     x8, [x10, #BlockNode_parent_payload]    /* the parent's empty or full node */
+    add     x13, x13, x8, lsl #3
+    ldr     x7, [x13, #8]
+    adds    x7, x7, x14
+    str     x7, [x13, #8]
+    cset    x9, cs
+    orr     x9, x9, x15
+    cbz     x9, 33f
+    mov     x7, #F_OVERFLOW_E
+    lsl     x7, x7, x8
+    orr     x6, x6, x7
+33: str     x6, [x20, x11, lsl #3]
+35: sub     x24, x24, #1
+    b       31b
+4:  str     xzr, [sp, #L]                   /* the proposer boost: should_apply_proposer_boost */
+    add     x1, x19, #Store_proposer_boost_root
+    ldp     x9, x10, [x1]
+    ldp     x11, x12, [x1, #16]
+    orr     x9, x9, x10
+    orr     x11, x11, x12
+    orr     x9, x9, x11
+    cbz     x9, 60f
+    mov     x0, x19
+    bl      lantern_find_node
+    cmn     x0, #1
+    b.eq    59f
+    mov     x25, x0
+    NODE    x9, x19, x25                    /* no boost from a removed node (optimistic sync) */
+    ldr     x10, [x9, #BlockNode_payload_parent]
+    cmn     x10, #1
+    b.eq    41f
+    NODE    x11, x19, x10
+    ldr     x11, [x11, #BlockNode_payload_status]
+    cmp     x11, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    60f
+41: ldr     x26, [x9, #BlockNode_parent]
+    cmn     x26, #1
+    b.eq    59f
+    NODE    x11, x19, x26
+    ldr     x12, [x11, #BlockNode_slot]
+    add     x12, x12, #1
+    ldr     x13, [x9, #BlockNode_slot]
+    cmp     x12, x13                        /* parent.slot + 1 < slot: apply */
+    b.lo    45f
+    ldr     x9, [x20, x26, lsl #3]          /* else is_head_weak, with the parent's pending score */
+    tst     x9, #F_OVERFLOW
+    b.eq    43f
+    mov     x9, #LANTERN_INVALID_OVERFLOW
+    str     x9, [sp, #L]
+    b       60f
+43: mov     x9, #24
+    mul     x9, x26, x9
+    ldr     x2, [x23, x9]
+    mov     x0, x19
+    mov     x1, x25
+    bl      lantern_boost_applies
+    cbz     x0, 44f
+    str     x0, [sp, #L]
+    b       60f
+44: cbz     x1, 60f
+45: mov     x0, x19                         /* get_proposer_score(store) */
+    LDQ     x1, x19, Store_config + CONFIG_PROPOSER_SCORE_BOOST
+    bl      lantern_committee_fraction
+    cbz     x0, 46f
+    str     x0, [sp, #L]
+    b       60f
+46: mov     x9, #24                         /* the boosted pending node, and each node it descends from */
+    madd    x12, x25, x9, x23
+    ldr     x7, [x12]
+    adds    x7, x7, x1
+    str     x7, [x12]
+    b.cc    47f
+    ldr     x15, [x20, x25, lsl #3]
+    orr     x15, x15, #F_OVERFLOW
+    str     x15, [x20, x25, lsl #3]
+47: mov     x24, x25
+48: NODE    x10, x19, x24
+    ldr     x11, [x10, #BlockNode_parent]
+    cmn     x11, #1
+    b.eq    60f
+    ldr     x8, [x10, #BlockNode_parent_payload]
+    madd    x13, x11, x9, x23
+    ldr     x15, [x20, x11, lsl #3]
+    ldr     x7, [x13]
+    adds    x7, x7, x1
+    str     x7, [x13]
+    b.cc    481f
+    orr     x15, x15, #F_OVERFLOW
+481: add    x13, x13, x8, lsl #3
+    ldr     x7, [x13, #8]
+    adds    x7, x7, x1
+    str     x7, [x13, #8]
+    b.cc    482f
+    mov     x7, #F_OVERFLOW_E
+    lsl     x7, x7, x8
+    orr     x15, x15, x7
+482: str    x15, [x20, x11, lsl #3]
+    mov     x24, x11
+    b       48b
+59: mov     x9, #LANTERN_INVALID_UNKNOWN_BLOCK
+    str     x9, [sp, #L]
+60: ldr     x0, [sp, #L]
+    LEAVE 16
+END_FUNCTION lantern_weights
+
+/*
+ * For node (x25, status s) of lantern_head: x1 = get_weight, x2 = get_payload_status_tiebreaker; a
+ * failure goes to 7f with x0 set, an overflow to 8f.
+ */
+.macro EF_KEY s
+    NODE    x9, x19, x25
+    ldr     x10, [x9, #BlockNode_slot]
+    adds    x10, x10, #1
+    b.cs    10f
+    ldr     x11, [sp, #(L + 8)]
+    cmp     x10, x11
+    b.ne    91f
+    mov     x1, #0                          /* is_previous_slot_payload_decision: weight 0 */
+    .if \s == PAYLOAD_STATUS_EMPTY
+    mov     x2, #1
+    .else
+    mov     x0, x19                         /* FULL: 2 when should_extend_payload, else 0 */
+    mov     x1, x25
+    bl      lantern_should_extend_payload
+    cbnz    x0, 7f
+    lsl     x2, x1, #1
+    mov     x1, #0
+    .endif
+    b       92f
+91: ldr     x0, [sp, #L]                    /* a failure of the boost */
+    cbnz    x0, 7f
+    ldr     x12, [x20, x25, lsl #3]
+    tst     x12, #(F_OVERFLOW_E << \s)
+    b.ne    8f
+    mov     x9, #24
+    madd    x9, x25, x9, x23
+    ldr     x1, [x9, #(8 + 8 * \s)]
+    mov     x2, #\s
+92:
+.endm
+
+/*
+ * get_head(store x0) with scratch x1 of S(4) for the node count: x0 = status, x1 = the head node, x2 its
+ * payload status, with the weights of lantern_weights. x19 store, x20 flags, x21 node count, x22 justified
+ * node, x23 the weights, x24 i, x25 head, x26 its payload status, x27 the best child, x28 nodes.
+ * Locals: L the status of the boost, L+8 current slot, L+16 the best key (weight, tiebreaker).
+ */
+LOCAL_FUNCTION lantern_head
+    ENTER 32
+    mov     x19, x0
+    LDQ     x21, x19, Store_blocks + 8
+    ldr     x9, [x1]                        /* the weights: 24 bytes a node, before lantern_filter_tree's flags */
+    lsl     x10, x21, #5
+    add     x11, x10, #LIST_FIXED
+    MOVQ    x12, LANTERN_SCRATCH_FIXED
+    add     x11, x11, x12
+    cmp     x9, x11
+    b.lo    9f
+    sub     x9, x9, x10
+    add     x23, x1, x9
+    mov     x0, x19
+    bl      lantern_filter_tree             /* nodes = get_filtered_node_tree(store) */
+    cbnz    x0, 7f
+    mov     x20, x1
+    mov     x22, x2
+    LDQ     x28, x19, Store_blocks
+    add     x28, x19, x28
+    ldr     x9, [x20, x22, lsl #3]
+    tbnz    x9, #2, 1f
+    mov     x1, x22                         /* no viable node: the justified node's empty node */
+    mov     x2, #PAYLOAD_STATUS_EMPTY
+    mov     x0, #LANTERN_OK
+    LEAVE 32
+1:  STORE_SLOT x9, x19, 10f
+    str     x9, [sp, #(L + 8)]
+    mov     x0, x19                         /* the weights of all nodes at once */
+    mov     x1, x23
+    mov     x2, x20
+    bl      lantern_weights
+    str     x0, [sp, #L]
+    mov     x25, x22                        /* head = (justified, PENDING) */
+    mov     x26, #PAYLOAD_STATUS_PENDING
+60: cmp     x26, #PAYLOAD_STATUS_PENDING
+    b.ne    70f
+    mov     x27, #-1                        /* a pending head: its empty, then its full node, in nodes */
+    ldr     x12, [x20, x25, lsl #3]
+    tbz     x12, #7, 61f
+    EF_KEY  PAYLOAD_STATUS_EMPTY
+    mov     x27, #PAYLOAD_STATUS_EMPTY
+    stp     x1, x2, [sp, #(L + 16)]
+61: ldr     x12, [x20, x25, lsl #3]
+    tbz     x12, #8, 63f
+    EF_KEY  PAYLOAD_STATUS_FULL
+    cmn     x27, #1
+    b.eq    62f
+    ldp     x9, x10, [sp, #(L + 16)]        /* max by (weight, root, tiebreaker): the first of equal keys */
+    cmp     x1, x9
+    b.hi    62f
+    b.lo    63f
+    cmp     x2, x10
+    b.ls    63f
+62: mov     x27, #PAYLOAD_STATUS_FULL
+63: cmn     x27, #1
+    b.eq    66f
+    mov     x26, x27
+    b       60b
+70: mov     x27, #-1                        /* an empty or full head: the pending children on it, in nodes */
+    add     x24, x25, #1
+71: cmp     x24, x21
+    b.hs    75f
+    mov     x9, #BlockNode__mem
+    madd    x13, x24, x9, x28
+    ldr     x11, [x13, #BlockNode_parent]
+    cmp     x11, x25
+    b.ne    74f
+    ldr     x11, [x13, #BlockNode_parent_payload]
+    cmp     x11, x26
+    b.ne    74f
+    ldr     x12, [x20, x24, lsl #3]
+    tbz     x12, #2, 74f
+    ldr     x0, [sp, #L]                    /* its weight: a failure of the boost, or a sum past 2^64 - 1 */
+    cbnz    x0, 7f
+    tst     x12, #F_OVERFLOW
+    b.ne    8f
+    mov     x9, #24
+    mul     x9, x24, x9
+    ldr     x1, [x23, x9]
+    cmn     x27, #1
+    b.eq    73f
+    ldr     x10, [sp, #(L + 16)]
+    cmp     x1, x10                         /* max by (weight, root) */
+    b.hi    73f
+    b.lo    74f
+    mov     x9, #BlockNode__mem
+    madd    x13, x24, x9, x28
+    madd    x14, x27, x9, x28
+    ROOT_GT x13, x14, 73f, 74f
+73: mov     x27, x24
+    str     x1, [sp, #(L + 16)]
+74: add     x24, x24, #1
+    b       71b
+75: cmn     x27, #1
+    b.eq    66f
+    mov     x25, x27
+    mov     x26, #PAYLOAD_STATUS_PENDING
+    b       60b
+66: mov     x1, x25
+    mov     x2, x26
+    mov     x0, #LANTERN_OK
+7:  LEAVE 32
+8:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    LEAVE 32
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 32
+10: mov     x0, #LANTERN_INVALID_OVERFLOW
+    LEAVE 32
+END_FUNCTION lantern_head
+.else
 /*
  * get_filtered_node_tree(store x0), with scratch x1 of S(1) for the node count: x0 = status,
  * x1 = the flags of each node at the end of scratch (F_VIABLE: in the tree), x2 = the justified node.
@@ -646,6 +1577,7 @@ LOCAL_FUNCTION lantern_head
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 16
 END_FUNCTION lantern_head
+.endif
 
 /* x19 store, x20 out. */
 SPEC_FUNCTION get_filtered_node_tree
@@ -660,11 +1592,24 @@ SPEC_FUNCTION get_filtered_node_tree
 1:  cmp     x11, x9
     b.hs    2f
     ldr     x12, [x1, x11, lsl #3]
+.if FORK >= FORK_GLOAS
+    ubfx    x14, x12, #2, #1                /* its pending, empty and full nodes */
+    add     x10, x10, x14
+    ubfx    x14, x12, #7, #1
+    add     x10, x10, x14
+    ubfx    x14, x12, #8, #1
+    add     x10, x10, x14
+.else
     tst     x12, #F_VIABLE
     cinc    x10, x10, ne
+.endif
     add     x11, x11, #1
     b       1b
+.if FORK >= FORK_GLOAS
+2:  lsl     x12, x10, #4                    /* 16 bytes a ForkChoiceNode */
+.else
 2:  lsl     x12, x10, #3
+.endif
     add     x12, x12, #LIST_FIXED
     ldr     x13, [x20]
     cmp     x13, x12
@@ -677,8 +1622,20 @@ SPEC_FUNCTION get_filtered_node_tree
 3:  cmp     x11, x9
     b.hs    4f
     ldr     x12, [x1, x11, lsl #3]
+.if FORK >= FORK_GLOAS
+    tbz     x12, #7, 32f                    /* by (node, payload status): empty, full, pending */
+    mov     x14, #PAYLOAD_STATUS_EMPTY
+    stp     x11, x14, [x13], #16
+32: tbz     x12, #8, 33f
+    mov     x14, #PAYLOAD_STATUS_FULL
+    stp     x11, x14, [x13], #16
+33: tbz     x12, #2, 31f
+    mov     x14, #PAYLOAD_STATUS_PENDING
+    stp     x11, x14, [x13], #16
+.else
     tbz     x12, #2, 31f
     str     x11, [x13], #8
+.endif
 31: add     x11, x11, #1
     b       3b
 4:  mov     x0, #LANTERN_OK
@@ -693,8 +1650,13 @@ SPEC_FUNCTION get_head
     NEED_BALANCES x0, 8f
     bl      lantern_head
     cbnz    x0, 7f
+.if FORK >= FORK_GLOAS
+    ldr     x3, [sp, #16]
+    stp     x1, x2, [x3]                    /* the node and its payload status */
+.else
     ldr     x2, [sp, #16]
     str     x1, [x2]
+.endif
 7:  UNFRAME 16
 8:  mov     x0, #LANTERN_NEED_JUSTIFIED_STATE
     UNFRAME 16
@@ -805,7 +1767,8 @@ SPEC_LEAF store_justified_checkpoint_state
 3:  cmp     x8, x3
     b.hs    5f
     ldr     x12, [x2, #StoreValidator_flags]
-    and     x12, x12, #STORE_EQUIVOCATING
+    mov     x11, #(STORE_EQUIVOCATING | STORE_PAYLOAD_PRESENT | STORE_BOOST_COMMITTEE)  /* the flags of the store */
+    and     x12, x12, x11
     mov     x11, #0
     cmp     x8, x5
     b.hs    4f
@@ -940,23 +1903,51 @@ SPEC_FUNCTION get_forkchoice_store
     add     x9, x28, #(BlockNode_unrealized_justified_checkpoint + Checkpoint_root)
     add     x10, sp, #(L + 32)
     COPY32  x9, x10
-    str     xzr, [x28, #BlockNode_timely]
+    add     x0, x28, #BlockNode_timeliness_set  /* payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE */
+    mov     x1, #(PTC_SIZE / 2)
+    bl      lantern_zero
 .if FORK >= FORK_GLOAS
-    ADDQ    x9, x19, BeaconState_latest_block_hash      /* the anchor state's payload hash, VALID */
-    add     x10, x28, #BlockNode_block_hash
-    COPY32  x10, x9
-.elseif FORK >= FORK_BELLATRIX
+    mov     x9, #((1 << ATTESTATION_TIMELINESS_INDEX) | (1 << PTC_TIMELINESS_INDEX))   /* block_timeliness: [True, True] */
+    str     x9, [x28, #BlockNode_timely]
+    PART    x9, x10, x20, BeaconBlock_body  /* the hashes of the anchor block's bid */
+    PART    x11, x10, x9, BeaconBlockBody_signed_execution_payload_bid
+    PART    x9, x10, x11, SignedExecutionPayloadBid_message
+    add     x10, x9, #ExecutionPayloadBid_block_hash
+    add     x11, x28, #BlockNode_block_hash
+    COPY32  x11, x10
+    add     x10, x9, #ExecutionPayloadBid_parent_block_hash
+    add     x11, x28, #BlockNode_parent_block_hash
+    COPY32  x11, x10
+    str     xzr, [x28, #BlockNode_payload_verified]     /* payloads = {} */
+    mov     x9, #PAYLOAD_STATUS_VALID
+.else
+    str     xzr, [x28, #BlockNode_timely]
+.if FORK >= FORK_BELLATRIX
     LDQ     x9, x19, BeaconState_latest_execution_payload_header  /* the anchor state's payload hash, VALID */
     add     x9, x19, x9
     add     x9, x9, #ExecutionPayloadHeader_block_hash
     add     x10, x28, #BlockNode_block_hash
     COPY32  x10, x9
+    PART    x9, x10, x20, BeaconBlock_body  /* and the parent hash of the anchor block's payload */
+    PART    x11, x10, x9, BeaconBlockBody_execution_payload
+    add     x9, x11, #ExecutionPayload_parent_hash
+    add     x10, x28, #BlockNode_parent_block_hash
+    COPY32  x10, x9
 .else
-    stp     xzr, xzr, [x28, #BlockNode_block_hash]          /* no payload before bellatrix: a zero hash */
+    stp     xzr, xzr, [x28, #BlockNode_block_hash]          /* no payload before bellatrix: zero hashes */
     stp     xzr, xzr, [x28, #(BlockNode_block_hash + 16)]
+    stp     xzr, xzr, [x28, #BlockNode_parent_block_hash]
+    stp     xzr, xzr, [x28, #(BlockNode_parent_block_hash + 16)]
 .endif
+    mov     x9, #1
+    str     x9, [x28, #BlockNode_payload_verified]
     mov     x9, #PAYLOAD_STATUS_VALID
+.endif
     str     x9, [x28, #BlockNode_payload_status]
+    mov     x9, #PAYLOAD_STATUS_FULL
+    str     x9, [x28, #BlockNode_parent_payload]
+    mov     x9, #-1
+    str     x9, [x28, #BlockNode_payload_parent]
     PART    x9, x10, x24, Store_validators  /* latest_messages = {} */
     mov     x11, #-1
 1:  cbz     x10, 2f
@@ -1016,6 +2007,18 @@ LOCAL_FUNCTION lantern_validate_attestation
     ldr     x10, [x20, #AttestationData_slot]
     cmp     x9, x10
     b.hi    5f
+.if FORK >= FORK_GLOAS
+    ldr     x11, [x20, #AttestationData_index]
+    cmp     x11, #1                         /* data.index in [0, 1] */
+    b.hi    3f
+    b.ne    2f
+    cmp     x9, x10                         /* block_slot == data.slot: index 0 */
+    b.eq    3f
+    NODE    x12, x19, x22                   /* index 1: is_payload_verified(beacon_block_root) */
+    ldr     x12, [x12, #BlockNode_payload_verified]
+    cbz     x12, 3f
+2:
+.endif
     mov     x0, x19                         /* target.root == get_checkpoint_block(beacon_block_root, target.epoch) */
     mov     x1, x22
     ldr     x2, [x20, #(AttestationData_target + Checkpoint_epoch)]
@@ -1042,6 +2045,10 @@ LOCAL_FUNCTION lantern_validate_attestation
     LEAVE 0
 10: mov     x0, #LANTERN_INVALID_OVERFLOW
     LEAVE 0
+.if FORK >= FORK_GLOAS
+3:  mov     x0, #LANTERN_INVALID_ATTESTATION
+    LEAVE 0
+.endif
 END_FUNCTION lantern_validate_attestation
 
 SPEC_FUNCTION validate_on_attestation
@@ -1131,7 +2138,14 @@ SPEC_FUNCTION on_attestation
     ldr     x13, [x9, x13, lsl #3]
     cmp     x13, x12
     b.hs    9f
+.if FORK >= FORK_GLOAS
+    ldr     x14, [x20, #(Attestation_data + AttestationData_slot)]
+    ldr     x16, [x20, #(Attestation_data + AttestationData_index)]
+    cmp     x16, #1
+    cset    x16, eq                         /* payload_present = attestation.data.index == 1 */
+.else
     ldr     x14, [x20, #(Attestation_data + AttestationData_target + Checkpoint_epoch)]
+.endif
 1:  cbz     x10, 8f
     ldr     x13, [x9], #8
     add     x13, x11, x13, lsl #5
@@ -1140,9 +2154,15 @@ SPEC_FUNCTION on_attestation
     ldp     x15, x12, [x13]                 /* latest epoch and node */
     cmn     x12, #1
     b.eq    3f
-    cmp     x14, x15                        /* target.epoch > latest_messages[i].epoch */
+    cmp     x14, x15                        /* target.epoch > latest_messages[i].epoch; gloas: slot > its slot */
     b.ls    2f
 3:  stp     x14, x27, [x13]
+.if FORK >= FORK_GLOAS
+    ldr     x15, [x13, #StoreValidator_flags]
+    bic     x15, x15, #STORE_PAYLOAD_PRESENT
+    orr     x15, x15, x16, lsl #3
+    str     x15, [x13, #StoreValidator_flags]
+.endif
 2:  sub     x10, x10, #1
     b       1b
 8:  mov     x0, #LANTERN_OK
@@ -1255,13 +2275,18 @@ SPEC_END on_attester_slashing
 /*
  * x19 store, x20 head node, x21 slot, x22 head state, x23 scratch, x24 out, x25 parent node,
  * x26 the conditions, x27 scratch size, x28 head weight.
- * Locals: L committee count, L+8 index, L+16 epoch, L+24 committee, L+32 reorg threshold.
+ * Locals: L committee count, L+8 index, L+16 epoch, L+24 committee, L+32 reorg threshold, L+40 gloas:
+ * the head node's payload status.
  * Condition bits: 1 head_late, 2 ffg_competitive, 4 finalization_ok, 8 proposing_on_time,
  * 16 single_slot_reorg, 32 head_weak, 64 parent_strong, 128 current_time_ok, 256 proposer_equivocation.
  */
 SPEC_FUNCTION get_proposer_head
     ENTER 48
     mov     x19, x0
+.if FORK >= FORK_GLOAS
+    ldr     x9, [x1, #8]
+    str     x9, [sp, #(L + 40)]
+.endif
     ldr     x20, [x1]
     ldr     x21, [x2]
     mov     x22, x3
@@ -1276,7 +2301,7 @@ SPEC_FUNCTION get_proposer_head
     b.eq    8f
     NODE    x8, x19, x25
     ldr     x10, [x9, #BlockNode_timely]    /* head_late = is_head_late(store, head_node.root) */
-    cmp     x10, #0
+    tst     x10, #(1 << ATTESTATION_TIMELINESS_INDEX)
     cset    x26, eq
     add     x14, x9, #BlockNode_unrealized_justified_checkpoint    /* ffg_competitive */
     add     x15, x8, #BlockNode_unrealized_justified_checkpoint
@@ -1332,6 +2357,9 @@ SPEC_FUNCTION get_proposer_head
     str     x1, [sp, #(L + 32)]
     mov     x0, x19                         /* head_weight = get_attestation_score(store, head_node, justified_state) */
     mov     x1, x20
+.if FORK >= FORK_GLOAS
+    mov     x2, #PAYLOAD_STATUS_PENDING     /* gloas: the head's pending node */
+.endif
     bl      lantern_attestation_score
     cbnz    x0, 7f
     mov     x28, x1
@@ -1396,6 +2424,9 @@ SPEC_FUNCTION get_proposer_head
     mov     x28, x1
     mov     x0, x19
     mov     x1, x25
+.if FORK >= FORK_GLOAS
+    mov     x2, #PAYLOAD_STATUS_PENDING     /* gloas: the parent's pending node */
+.endif
     bl      lantern_attestation_score
     cbnz    x0, 7f
     cmp     x1, x28
@@ -1435,9 +2466,18 @@ SPEC_FUNCTION get_proposer_head
     and     x10, x26, x9
     cmp     x10, x9
     b.eq    66f
+.if FORK >= FORK_GLOAS
+    ldr     x9, [sp, #(L + 40)]             /* the head node */
+    stp     x20, x9, [x24]
+    b       67f
+66: NODE    x9, x19, x20                    /* the parent node: (parent_root, get_parent_payload_status) */
+    ldr     x9, [x9, #BlockNode_parent_payload]
+    stp     x25, x9, [x24]
+.else
     str     x20, [x24]
     b       67f
 66: str     x25, [x24]                      /* the parent node */
+.endif
 67: mov     x0, #LANTERN_OK
 7:  LEAVE 48
 4:  mov     x0, #LANTERN_NEED_JUSTIFIED_STATE
@@ -1545,14 +2585,21 @@ SPEC_END validate_merge_block
 
 /*
  * x19 store, x20 signed block, x21 state, x22 options, x23 scratch, x24 result, x25 block,
- * x26 scratch size, x27 parent node, x28 dependent slot, then the new node.
+ * x26 scratch size for callees, x27 parent node, x28 dependent slot, then the new node.
  * Locals: L block root (32), L+32 transition options (24, then L+48 the head), L+56 current slot,
  * L+64 pulled up justified (40), L+104 pulled up finalized (40), L+144 saved justification bits,
  * L+152 saved previous justified (40), L+192 saved current justified (40), L+232 saved finalized (40),
- * L+272 its result, L+280 timely, L+288 head dependent node, then the boost, L+296 bellatrix: is_merge_transition_block.
+ * L+272 its result, L+280 timely (gloas: both bits), L+288 head dependent node, then the boost,
+ * L+296 bellatrix: is_merge_transition_block. Gloas: L+304 get_parent_payload_status, L+312 the full
+ * scratch size, L+320 the members of the boost committees, or 0.
  */
+.if FORK >= FORK_GLOAS
+.set ON_BLOCK_LOCALS, 336
+.else
+.set ON_BLOCK_LOCALS, 304
+.endif
 SPEC_FUNCTION on_block
-    ENTER 304
+    ENTER ON_BLOCK_LOCALS
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1580,11 +2627,31 @@ SPEC_FUNCTION on_block
     cmn     x27, #1
     mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
     b.eq    6f
+.if FORK >= FORK_GLOAS
+    PART    x9, x10, x25, BeaconBlock_body  /* get_parent_payload_status(store, block) */
+    PART    x11, x10, x9, BeaconBlockBody_signed_execution_payload_bid
+    PART    x9, x10, x11, SignedExecutionPayloadBid_message
+    add     x14, x9, #ExecutionPayloadBid_parent_block_hash
+    NODE    x15, x19, x27
+    add     x15, x15, #BlockNode_block_hash
+    mov     x9, #PAYLOAD_STATUS_EMPTY
+    NE32    x14, x15, 1f
+    mov     x9, #PAYLOAD_STATUS_FULL
+1:  str     x9, [sp, #(L + 304)]
+    cmp     x9, #PAYLOAD_STATUS_FULL        /* is_parent_node_full: assert is_payload_verified(store, block.parent_root) */
+    b.ne    2f
+    NODE    x10, x19, x27
+    ldr     x10, [x10, #BlockNode_payload_verified]
+    mov     x0, #LANTERN_INVALID_PARENT_PAYLOAD
+    cbz     x10, 6f
+2:
+.else
     NODE    x9, x19, x27                    /* the parent's payload is not INVALIDATED (optimistic sync) */
     ldr     x9, [x9, #BlockNode_payload_status]
     cmp     x9, #PAYLOAD_STATUS_INVALIDATED
     mov     x0, #LANTERN_INVALID_PARENT_PAYLOAD
     b.eq    6f
+.endif
     STORE_SLOT x9, x19, 5f                  /* assert get_current_slot(store) >= block.slot */
     str     x9, [sp, #(L + 56)]
     ldr     x10, [x25, #BeaconBlock_slot]
@@ -1607,7 +2674,7 @@ SPEC_FUNCTION on_block
     add     x15, x19, #(Store_finalized_checkpoint + Checkpoint_root)
     mov     x0, #LANTERN_INVALID_NOT_FINALIZED
     NE32    x14, x15, 6f
-.if FORK >= FORK_DENEB
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
     ldr     x9, [x22, #BlockOptions_data_available]     /* assert is_data_available(block_root) */
     mov     x0, #LANTERN_INVALID_DATA_UNAVAILABLE
     cbz     x9, 6f
@@ -1620,13 +2687,51 @@ SPEC_FUNCTION on_block
     udiv    x11, x11, x12
     cmp     x9, x11
     b.hs    9f
+.if FORK >= FORK_GLOAS
+    LDQ     x10, x21, BeaconState_validators + 8    /* an entry for each validator of the pre-state, for the marks */
+    LDQ     x11, x19, Store_validators + 8
+    cmp     x10, x11
+    b.hi    9f
+    lsl     x11, x10, #3                    /* scratch: S(4) for them, for lantern_boost_committee */
+    add     x11, x11, #LIST_FIXED
+    lsl     x12, x11, #2
+    MOVQ    x13, LANTERN_SCRATCH_FIXED
+    add     x12, x12, x13
+    cmp     x26, x12
+    b.lo    9f
+    str     x26, [sp, #(L + 312)]
+    sub     x26, x26, x11                   /* callees get scratch without its last list, the members */
+.endif
     NEED_BALANCES x19, 4f                   /* the justified checkpoint state, for get_head */
-    lsl     x9, x9, #3                      /* scratch for get_head */
+    lsl     x9, x9, #3                      /* scratch for get_head: S(2) for the nodes; gloas S(4) */
     add     x9, x9, #LIST_FIXED
+.if FORK >= FORK_GLOAS
+    lsl     x9, x9, #2
+.else
+    lsl     x9, x9, #1
+.endif
     MOVQ    x10, LANTERN_SCRATCH_FIXED
     add     x9, x9, x10
     cmp     x26, x9
     b.lo    9f
+.if FORK >= FORK_GLOAS
+    str     xzr, [sp, #(L + 320)]           /* the members of the parent slot's committees, when it is the previous slot */
+    NODE    x9, x19, x27
+    ldr     x2, [x9, #BlockNode_slot]
+    add     x10, x2, #1
+    ldr     x11, [x25, #BeaconBlock_slot]
+    cmp     x10, x11
+    b.ne    3f
+    ldr     x9, [sp, #(L + 312)]
+    str     x9, [x23]
+    mov     x0, x19
+    mov     x1, x21
+    mov     x3, x23
+    bl      lantern_boost_committee
+    CHECK_STATUS x24, 7f, 8f
+    str     x1, [sp, #(L + 320)]
+3:
+.endif
 .if FORK == FORK_BELLATRIX
     mov     x0, x21                         /* is_merge_transition_block(pre_state, block.body), before the state changes */
     PART    x1, x9, x25, BeaconBlock_body
@@ -1640,6 +2745,7 @@ SPEC_FUNCTION on_block
     stp     x9, x10, [sp, #(L + 32)]
     ldr     x9, [x22, #BlockOptions_slots_done]
     str     x9, [sp, #(L + 48)]
+    str     x26, [x23]
     mov     x0, x21
     mov     x1, x20
     add     x2, sp, #(L + 32)
@@ -1714,13 +2820,38 @@ SPEC_FUNCTION on_block
     cbnz    x0, 7f
     ldr     x0, [sp, #(L + 272)]
     cbnz    x0, 6f
+.if FORK >= FORK_GLOAS
+    mov     x0, x19                         /* the checks of notify_ptc_messages(store, state, block.body.payload_attestations) */
+    mov     x1, x21
+    PART    x2, x9, x25, BeaconBlock_body
+    mov     x3, #0
+    bl      lantern_notify_ptc_messages
+    cbnz    x0, 6f
+.endif
     ldr     x9, [sp, #(L + 56)]             /* record_block_timeliness */
     LDQ     x10, x19, Store_config + CONFIG_SLOT_DURATION_MS
     ldr     x11, [x19, #Store_genesis_time_ms]
     madd    x12, x9, x10, x11
     ldr     x13, [x19, #Store_time_ms]
     sub     x12, x13, x12                   /* time_into_slot_ms */
+.if FORK >= FORK_GLOAS
+    LDQ     x13, x19, Store_config + CONFIG_PAYLOAD_ATTESTATION_DUE_BPS /* gloas: get_payload_attestation_due_ms() */
+    umulh   x14, x13, x10
+    cbnz    x14, 5f
+    mul     x13, x13, x10
+    mov     x14, #(BASIS_POINTS / 2)
+    adds    x13, x13, x14
+    b.cs    5f
+    mov     x14, #BASIS_POINTS
+    udiv    x13, x13, x14
+    cmp     x12, x13
+    cset    x15, lo
+    lsl     x15, x15, #PTC_TIMELINESS_INDEX
+    LDQ     x13, x19, Store_config + CONFIG_ATTESTATION_DUE_BPS_GLOAS
+.else
+    mov     x15, #0
     LDQ     x13, x19, Store_config + CONFIG_ATTESTATION_DUE_BPS
+.endif
     umulh   x14, x13, x10
     cbnz    x14, 5f
     mul     x13, x13, x10
@@ -1731,9 +2862,10 @@ SPEC_FUNCTION on_block
     udiv    x13, x13, x14                   /* get_attestation_due_ms(), rounded to the nearest ms */
     cmp     x12, x13
     cset    x14, lo                         /* is_before_attesting_interval */
+    orr     x14, x15, x14, lsl #ATTESTATION_TIMELINESS_INDEX
     ldr     x15, [x25, #BeaconBlock_slot]
-    cmp     x9, x15
-    csel    x14, x14, xzr, eq               /* is_timely */
+    cmp     x9, x15                         /* gloas: is_current_slot */
+    csel    x14, x14, xzr, eq               /* is_timely; gloas: both bits */
     str     x14, [sp, #(L + 280)]
     lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH   /* update_proposer_boost_root: the dependent slot of the current epoch */
     subs    x9, x9, #MIN_SEED_LOOKAHEAD
@@ -1760,7 +2892,8 @@ SPEC_FUNCTION on_block
 41: ldr     x9, [sp, #(L + 288)]
     cmp     x9, x10
     cset    x9, eq                          /* is_same_dependent_root */
-    ldr     x10, [sp, #(L + 280)]
+    ldr     x10, [sp, #(L + 280)]           /* block_timeliness[root][ATTESTATION_TIMELINESS_INDEX] */
+    lsr     x10, x10, #ATTESTATION_TIMELINESS_INDEX
     and     x9, x9, x10
     add     x14, x19, #Store_proposer_boost_root    /* is_first_block */
     ldp     x10, x11, [x14]
@@ -1795,24 +2928,52 @@ SPEC_FUNCTION on_block
     COPY40  x9, x10
     ldr     x9, [sp, #(L + 280)]            /* block_timeliness[block_root] */
     str     x9, [x28, #BlockNode_timely]
+    add     x0, x28, #BlockNode_timeliness_set  /* payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE */
+    mov     x1, #(PTC_SIZE / 2)
+    bl      lantern_zero
 .if FORK >= FORK_GLOAS
-    PART    x9, x10, x25, BeaconBlock_body  /* the hash of the payload its bid commits to */
+    PART    x9, x10, x25, BeaconBlock_body  /* the hashes of its bid: of the payload it commits to, and its parent's */
     PART    x11, x10, x9, BeaconBlockBody_signed_execution_payload_bid
     PART    x9, x10, x11, SignedExecutionPayloadBid_message
-    add     x9, x9, #ExecutionPayloadBid_block_hash
-    add     x10, x28, #BlockNode_block_hash
-    COPY32  x10, x9
-.elseif FORK >= FORK_BELLATRIX
-    PART    x9, x10, x25, BeaconBlock_body  /* the payload's hash and status */
+    add     x10, x9, #ExecutionPayloadBid_block_hash
+    add     x11, x28, #BlockNode_block_hash
+    COPY32  x11, x10
+    add     x10, x9, #ExecutionPayloadBid_parent_block_hash
+    add     x11, x28, #BlockNode_parent_block_hash
+    COPY32  x11, x10
+    ldr     x9, [sp, #(L + 304)]            /* get_parent_payload_status */
+    str     x9, [x28, #BlockNode_parent_payload]
+    mov     x10, x27                        /* the node whose payload its payload builds on */
+    cmp     x9, #PAYLOAD_STATUS_FULL
+    b.eq    45f
+    NODE    x10, x19, x27
+    ldr     x10, [x10, #BlockNode_payload_parent]
+45: str     x10, [x28, #BlockNode_payload_parent]
+    str     xzr, [x28, #BlockNode_payload_verified]     /* not in store.payloads: its envelope comes apart */
+    mov     x9, #PAYLOAD_STATUS_NOT_VALIDATED
+.else
+.if FORK >= FORK_BELLATRIX
+    PART    x9, x10, x25, BeaconBlock_body  /* the payload's hash and parent hash */
     PART    x11, x10, x9, BeaconBlockBody_execution_payload
     add     x9, x11, #ExecutionPayload_block_hash
     add     x10, x28, #BlockNode_block_hash
     COPY32  x10, x9
+    add     x9, x11, #ExecutionPayload_parent_hash
+    add     x10, x28, #BlockNode_parent_block_hash
+    COPY32  x10, x9
 .else
-    stp     xzr, xzr, [x28, #BlockNode_block_hash]          /* no payload before bellatrix: a zero hash */
+    stp     xzr, xzr, [x28, #BlockNode_block_hash]          /* no payload before bellatrix: zero hashes */
     stp     xzr, xzr, [x28, #(BlockNode_block_hash + 16)]
+    stp     xzr, xzr, [x28, #BlockNode_parent_block_hash]
+    stp     xzr, xzr, [x28, #(BlockNode_parent_block_hash + 16)]
 .endif
-    ldr     x9, [x22, #BlockOptions_payload_status]
+    mov     x9, #PAYLOAD_STATUS_FULL
+    str     x9, [x28, #BlockNode_parent_payload]
+    str     x27, [x28, #BlockNode_payload_parent]
+    mov     x9, #1
+    str     x9, [x28, #BlockNode_payload_verified]
+    ldr     x9, [x22, #BlockOptions_payload_status]     /* the payload's status */
+.endif
     str     x9, [x28, #BlockNode_payload_status]
     cbnz    x9, 44f                         /* VALID: so are its NOT_VALIDATED ancestors */
     mov     x10, x27
@@ -1826,11 +2987,41 @@ SPEC_FUNCTION on_block
     ldr     x10, [x11, #BlockNode_parent]
     b       43b
 44:
+.if FORK >= FORK_GLOAS
+    mov     x0, x19                         /* notify_ptc_messages(store, state, block.body.payload_attestations) */
+    mov     x1, x21
+    PART    x2, x9, x25, BeaconBlock_body
+    mov     x3, #1
+    bl      lantern_notify_ptc_messages
+.endif
     ldr     x9, [sp, #(L + 288)]            /* proposer_boost_root = block_root */
     cbz     x9, 42f
     add     x9, x19, #Store_proposer_boost_root
     add     x10, sp, #L
     COPY32  x9, x10
+.if FORK >= FORK_GLOAS
+    PART    x9, x10, x19, Store_validators  /* STORE_BOOST_COMMITTEE: the members of the committees of its parent's slot */
+46: cbz     x10, 47f
+    ldr     x11, [x9, #StoreValidator_flags]
+    bic     x11, x11, #STORE_BOOST_COMMITTEE
+    str     x11, [x9, #StoreValidator_flags]
+    add     x9, x9, #StoreValidator__mem
+    sub     x10, x10, #1
+    b       46b
+47: ldr     x12, [sp, #(L + 320)]
+    cbz     x12, 42f
+    PART    x13, x9, x19, Store_validators
+    ldr     x10, [x12, #LIST_COUNT]
+    add     x12, x12, #LIST_FIXED
+48: cbz     x10, 42f
+    ldr     x11, [x12], #8
+    add     x11, x13, x11, lsl #5
+    ldr     x14, [x11, #StoreValidator_flags]
+    orr     x14, x14, #STORE_BOOST_COMMITTEE
+    str     x14, [x11, #StoreValidator_flags]
+    sub     x10, x10, #1
+    b       48b
+.endif
 42: mov     x0, x19                         /* lantern_update_checkpoints(store, state.current_justified, state.finalized) */
     ADDQ    x1, x21, BeaconState_current_justified_checkpoint
     ADDQ    x2, x21, BeaconState_finalized_checkpoint
@@ -1850,17 +3041,476 @@ SPEC_FUNCTION on_block
     add     x2, sp, #(L + 104)
     bl      lantern_update_checkpoints
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 304
+7:  LEAVE ON_BLOCK_LOCALS
 6:  str     x0, [x24]
     mov     x0, #LANTERN_OK
-    LEAVE 304
+    LEAVE ON_BLOCK_LOCALS
 5:  mov     x0, #LANTERN_INVALID_OVERFLOW
     b       6b
 4:  mov     x0, #LANTERN_NEED_JUSTIFIED_STATE
-    LEAVE 304
+    LEAVE ON_BLOCK_LOCALS
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 304
+    LEAVE ON_BLOCK_LOCALS
 SPEC_END on_block
+
+.if FORK >= FORK_GLOAS
+/* ---------------------------------------------------------------- Gloas: payloads and the PTC */
+
+/*
+ * The members of the committees of slot x2 in state x1, for is_head_weak of should_apply_proposer_boost
+ * (STORE_BOOST_COMMITTEE): x0 = status, x1 = an IndexList of them, the last list of scratch x3, which is
+ * S(4) for the state's validators; store x0 gives the CommitteeCache. x19 store, x20 state, x21 scratch,
+ * x22 scratch size, x23 the members, x24 a committee. Locals: L slot, L+8 epoch, L+16 count, L+24 index.
+ */
+LOCAL_FUNCTION lantern_boost_committee
+    ENTER 32
+    mov     x19, x0
+    mov     x20, x1
+    str     x2, [sp, #L]
+    lsr     x9, x2, #LOG2_SLOTS_PER_EPOCH   /* epoch = compute_epoch_at_slot(head_block.slot) */
+    str     x9, [sp, #(L + 8)]
+    mov     x21, x3
+    ldr     x22, [x21]
+    LDQ     x9, x20, BeaconState_validators + 8
+    SCRATCH_LIST x23, x21, x22, 0, x9       /* the members: committees of one slot are disjoint, so at most n */
+    mov     x10, #LIST_FIXED
+    str     x10, [x23, #LIST_OFFSET]
+    str     xzr, [x23, #LIST_COUNT]
+    SCRATCH_LIST x24, x21, x22, 1, x9
+    SCRATCH_GIVE x21, x22, 2, x9
+    mov     x0, x20                         /* get_committee_count_per_slot(head_state, epoch) */
+    add     x1, sp, #(L + 8)
+    ldr     x2, [x19, #(Store_config + CONFIG_COMMITTEE_CACHE)]
+    mov     x3, x21
+    add     x4, sp, #(L + 16)
+    bl      lantern_get_committee_count_per_slot
+    cbnz    x0, 7f
+    str     xzr, [sp, #(L + 24)]
+1:  ldr     x9, [sp, #(L + 24)]
+    ldr     x10, [sp, #(L + 16)]
+    cmp     x9, x10
+    b.hs    3f
+    LDQ     x9, x20, BeaconState_validators + 8
+    SCRATCH_GIVE x21, x22, 2, x9
+    lsl     x10, x9, #3
+    add     x10, x10, #LIST_FIXED
+    str     x10, [x24]
+    mov     x0, x20                         /* get_beacon_committee(head_state, head_block.slot, index) */
+    add     x1, sp, #L
+    add     x2, sp, #(L + 24)
+    ldr     x3, [x19, #(Store_config + CONFIG_COMMITTEE_CACHE)]
+    mov     x4, x21
+    mov     x5, x24
+    bl      lantern_get_beacon_committee
+    cbnz    x0, 7f
+    ldr     x10, [x24, #LIST_COUNT]
+    add     x9, x24, #LIST_FIXED
+    ldr     x11, [x23, #LIST_COUNT]
+    add     x12, x23, #LIST_FIXED
+    add     x12, x12, x11, lsl #3
+    add     x11, x11, x10
+    str     x11, [x23, #LIST_COUNT]
+2:  cbz     x10, 21f
+    ldr     x13, [x9], #8
+    str     x13, [x12], #8
+    sub     x10, x10, #1
+    b       2b
+21: ldr     x9, [sp, #(L + 24)]
+    add     x9, x9, #1
+    str     x9, [sp, #(L + 24)]
+    b       1b
+3:  mov     x1, x23
+    mov     x0, #LANTERN_OK
+7:  LEAVE 32
+END_FUNCTION lantern_boost_committee
+
+/*
+ * notify_ptc_messages(store x0, state x1, body x2): with x3 0, the checks of its on_payload_attestation_message
+ * calls, as a status (LANTERN_OK, or the spec failure of the first that fails); with x3 1, their votes.
+ * x19 store, x20 state, x21 payload attestation, x22 left, x23 write, x24 PTC, x25 the node, x26 k.
+ */
+LOCAL_FUNCTION lantern_notify_ptc_messages
+    ENTER 0
+    mov     x19, x0
+    mov     x20, x1
+    mov     x23, x3
+    PART    x21, x22, x2, BeaconBlockBody_payload_attestations
+    LDQ     x9, x20, BeaconState_slot       /* state.slot == 0: return */
+    cbz     x9, 6f
+1:  cbz     x22, 6f
+    mov     x0, x20                         /* get_indexed_payload_attestation: ptc = get_ptc(state, data.slot) */
+    ldr     x1, [x21, #(PayloadAttestation_data + PayloadAttestationData_slot)]
+    add     x2, x19, #Store_config
+    bl      lantern_ptc_at
+    cbnz    x0, 7f
+    mov     x24, x1
+    add     x9, x21, #PayloadAttestation_aggregation_bits   /* an attesting index: on_payload_attestation_message */
+    mov     x10, #0
+    mov     x11, #0
+11: ldrb    w12, [x9, x10]
+    orr     x11, x11, x12
+    add     x10, x10, #1
+    cmp     x10, #(PTC_SIZE / 8)
+    b.lo    11b
+    cbz     x11, 5f
+    mov     x0, x19                         /* assert data.beacon_block_root in store.block_states */
+    add     x1, x21, #(PayloadAttestation_data + PayloadAttestationData_beacon_block_root)
+    bl      lantern_find_node
+    cmn     x0, #1
+    b.eq    8f
+    NODE    x25, x19, x0
+    ldr     x9, [x25, #BlockNode_slot]      /* data.slot != state.slot: return early */
+    ldr     x10, [x21, #(PayloadAttestation_data + PayloadAttestationData_slot)]
+    cmp     x9, x10
+    b.ne    5f
+    cbz     x23, 5f                         /* each index is in the PTC: it has a position */
+    mov     x26, #0
+2:  add     x9, x21, #PayloadAttestation_aggregation_bits
+    lsr     x10, x26, #3
+    ldrb    w10, [x9, x10]
+    and     x11, x26, #7
+    lsr     w10, w10, w11
+    tbz     w10, #0, 3f
+    mov     x0, x25                         /* each position of validator ptc[k] takes the vote */
+    mov     x1, x24
+    ldr     x2, [x24, x26, lsl #3]
+    ldrb    w3, [x21, #(PayloadAttestation_data + PayloadAttestationData_payload_present)]
+    ldrb    w4, [x21, #(PayloadAttestation_data + PayloadAttestationData_blob_data_available)]
+    mov     x5, #1
+    bl      lantern_ptc_vote
+3:  add     x26, x26, #1
+    cmp     x26, #PTC_SIZE
+    b.lo    2b
+5:  MOVQ    x9, PayloadAttestation__mem
+    add     x21, x21, x9
+    sub     x22, x22, #1
+    b       1b
+6:  mov     x0, #LANTERN_OK
+7:  LEAVE 0
+8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    LEAVE 0
+END_FUNCTION lantern_notify_ptc_messages
+
+/* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
+.set PAM_OWN, (IndexedPayloadAttestation__fixed + 8 + 7) / 8 * 8
+/* Its scratch: that and is_valid_indexed_payload_attestation's for one index. */
+.set PAM_SCRATCH, LANTERN_SCRATCH_FIXED + PAM_OWN + (24 + 48 + 7) / 8 * 8
+
+/*
+ * x19 store, x20 message, x21 is_from_block, x22 state, x23 scratch, x24 result, x25 the node, x26 PTC,
+ * x27 the IndexedPayloadAttestation, x28 scratch size. Locals: L valid.
+ */
+SPEC_FUNCTION on_payload_attestation_message
+    ENTER 16
+    mov     x19, x0
+    mov     x20, x1
+    ldr     x21, [x2]
+    mov     x22, x3
+    mov     x23, x4
+    mov     x24, x5
+    str     xzr, [x24]
+    ldr     x28, [x23]
+    MOVQ    x9, PAM_SCRATCH
+    cmp     x28, x9
+    b.lo    9f
+    mov     x0, x19                         /* assert data.beacon_block_root in store.block_states */
+    add     x1, x20, #(PayloadAttestationMessage_data + PayloadAttestationData_beacon_block_root)
+    bl      lantern_find_node
+    cmn     x0, #1
+    mov     x9, #LANTERN_INVALID_UNKNOWN_BLOCK
+    b.eq    6f
+    NODE    x25, x19, x0
+    ldr     x9, [x25, #BlockNode_slot]      /* data.slot != state.slot: return early */
+    ldr     x1, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_slot)]
+    cmp     x9, x1
+    b.ne    8f
+    mov     x0, x22                         /* ptc = get_ptc(state, data.slot) */
+    add     x2, x19, #Store_config
+    bl      lantern_ptc_at
+    mov     x9, x0
+    cbnz    x0, 6f
+    mov     x26, x1
+    mov     x0, x25                         /* assert len(ptc_indices) > 0 */
+    mov     x1, x26
+    ldr     x2, [x20, #PayloadAttestationMessage_validator_index]
+    mov     x5, #0
+    bl      lantern_ptc_vote
+    mov     x9, #LANTERN_INVALID_PAYLOAD_ATTESTATION
+    cbz     x0, 6f
+    cbnz    x21, 5f
+    STORE_SLOT x10, x19, 10f                /* not from a block: assert data.slot == get_current_slot(store) */
+    ldr     x11, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_slot)]
+    cmp     x10, x11
+    b.ne    6f
+    MOVQ    x9, PAM_OWN                     /* the IndexedPayloadAttestation of the one index, at the end of scratch */
+    sub     x10, x28, x9
+    add     x27, x23, x10
+    str     x9, [x27]
+    MOVQ    x11, IndexedPayloadAttestation__fixed
+    str     x11, [x27, #IndexedPayloadAttestation_attesting_indices]
+    mov     x12, #1
+    str     x12, [x27, #(IndexedPayloadAttestation_attesting_indices + 8)]
+    ldr     x12, [x20, #PayloadAttestationMessage_validator_index]
+    str     x12, [x27, x11]
+    add     x0, x27, #IndexedPayloadAttestation_data
+    add     x1, x20, #PayloadAttestationMessage_data
+    mov     x2, #PayloadAttestationData__mem
+    bl      lantern_copy
+    add     x0, x27, #IndexedPayloadAttestation_signature
+    add     x1, x20, #PayloadAttestationMessage_signature
+    mov     x2, #96
+    bl      lantern_copy
+    MOVQ    x9, PAM_OWN                     /* assert is_valid_indexed_payload_attestation(state, ...) */
+    sub     x9, x28, x9
+    str     x9, [x23]
+    mov     x0, x22
+    mov     x1, x27
+    ldr     x2, [x19, #(Store_config + CONFIG_PUBKEY_CACHE)]
+    mov     x3, x23
+    add     x4, sp, #L
+    bl      lantern_is_valid_indexed_payload_attestation
+    CHECK_STATUS x24, 7f, 8f
+    ldr     x10, [sp, #L]
+    mov     x9, #LANTERN_INVALID_PAYLOAD_ATTESTATION
+    cbz     x10, 6f
+5:  mov     x0, x25                         /* each position takes payload_present and blob_data_available */
+    mov     x1, x26
+    ldr     x2, [x20, #PayloadAttestationMessage_validator_index]
+    ldrb    w3, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_payload_present)]
+    ldrb    w4, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_blob_data_available)]
+    mov     x5, #1
+    bl      lantern_ptc_vote
+8:  mov     x0, #LANTERN_OK
+7:  LEAVE 16
+6:  str     x9, [x24]
+    mov     x0, #LANTERN_OK
+    LEAVE 16
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+10: mov     x9, #LANTERN_INVALID_OVERFLOW
+    b       6b
+SPEC_END on_payload_attestation_message
+
+/* dst = the larger of the Withdrawal counts of payload p and state st. Uses x16, x17. */
+.macro ENV_WCOUNT dst, p, st
+    LDQ     \dst, \p, ExecutionPayload_withdrawals + 8
+    LDQ     x17, \st, BeaconState_payload_expected_withdrawals + 8
+    cmp     \dst, x17
+    csel    \dst, \dst, x17, hs
+.endm
+
+/*
+ * Locals L+160 = hash_tree_root of the Withdrawals of part ref of value; at the end of scratch x23 of size x28,
+ * as a standalone value. A failure goes to 7f.
+ */
+.macro ENV_WROOT value, ref, out
+    PART    x1, x10, \value, \ref
+    mov     x9, #Withdrawal__mem
+    mul     x2, x10, x9
+    add     x11, x2, #LIST_FIXED
+    sub     x12, x28, x11
+    str     x12, [x23]
+    add     x0, x23, x12
+    str     x0, [sp, #(L + 160)]
+    str     x11, [x0, #LIST_SIZE]
+    mov     x9, #LIST_FIXED
+    str     x9, [x0, #LIST_OFFSET]
+    str     x10, [x0, #LIST_COUNT]
+    add     x0, x0, #LIST_FIXED
+    bl      lantern_copy
+    ADDRESS x0, lantern_type_Withdrawals
+    ldr     x1, [sp, #(L + 160)]
+    mov     x2, x23
+    add     x3, sp, #(\out)
+    CALL_GLOBAL ssz_hash_tree_root
+    cbnz    x0, 7f
+.endm
+
+/*
+ * x19 state, x20 signed envelope, x21 options, x22 config, x23 scratch, x24 result, x25 envelope,
+ * x26 payload, x27 the bid, x28 scratch size. Locals: L valid, L+8 header (BeaconBlockHeader__mem), L+120 a root,
+ * L+152 time, L+160 a withdrawal list.
+ */
+SPEC_FUNCTION verify_execution_payload_envelope
+    ENTER 176
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    mov     x24, x5
+    str     xzr, [x24]
+    ldr     x28, [x23]
+    PART    x25, x9, x20, SignedExecutionPayloadEnvelope_message
+    PART    x26, x9, x25, ExecutionPayloadEnvelope_payload
+    PART    x27, x9, x19, BeaconState_latest_execution_payload_bid
+    ENV_WCOUNT x9, x26, x19                 /* scratch: the larger withdrawal list at its end, before any check */
+    mov     x10, #Withdrawal__mem
+    umulh   x11, x9, x10
+    cbnz    x11, 9f
+    mul     x9, x9, x10
+    MOVQ    x10, LANTERN_SCRATCH_FIXED + LIST_FIXED
+    adds    x9, x9, x10
+    b.cs    9f
+    cmp     x28, x9
+    b.lo    9f
+    mov     x0, x19                         /* assert verify_execution_payload_envelope_signature(state, signed_envelope) */
+    mov     x1, x20
+    mov     x2, x22
+    mov     x3, x23
+    add     x4, sp, #L
+    bl      lantern_verify_execution_payload_envelope_signature
+    CHECK_STATUS x24, 7f, 8f
+    ldr     x9, [sp, #L]
+    cbz     x9, 5f
+    add     x0, sp, #(L + 8)                /* header = state.latest_block_header.copy() */
+    ADDQ    x1, x19, BeaconState_latest_block_header
+    mov     x2, #BeaconBlockHeader__mem
+    bl      lantern_copy
+    str     x28, [x23]                      /* header.state_root = hash_tree_root(state) */
+    mov     x0, x19
+    LDQ     x1, x22, CONFIG_STATE_CACHE
+    mov     x2, x23
+    add     x3, sp, #(L + 8 + BeaconBlockHeader_state_root)
+    bl      lantern_state_root
+    cbnz    x0, 7f
+    str     x28, [x23]                      /* assert envelope.beacon_block_root == hash_tree_root(header) */
+    ADDRESS x0, lantern_type_BeaconBlockHeader
+    add     x1, sp, #(L + 8)
+    mov     x2, x23
+    add     x3, sp, #(L + 120)
+    CALL_GLOBAL ssz_hash_tree_root
+    cbnz    x0, 7f
+    add     x14, x25, #ExecutionPayloadEnvelope_beacon_block_root
+    add     x15, sp, #(L + 120)
+    NE32    x14, x15, 5f
+    add     x14, x25, #ExecutionPayloadEnvelope_parent_beacon_block_root    /* == latest_block_header.parent_root */
+    add     x15, sp, #(L + 8 + BeaconBlockHeader_parent_root)
+    NE32    x14, x15, 5f
+    ldr     x9, [x25, #ExecutionPayloadEnvelope_builder_index]  /* consistency with the committed bid */
+    ldr     x10, [x27, #ExecutionPayloadBid_builder_index]
+    cmp     x9, x10
+    b.ne    5f
+    add     x14, x26, #ExecutionPayload_prev_randao
+    add     x15, x27, #ExecutionPayloadBid_prev_randao
+    NE32    x14, x15, 5f
+    ldr     x9, [x26, #ExecutionPayload_gas_limit]
+    ldr     x10, [x27, #ExecutionPayloadBid_gas_limit]
+    cmp     x9, x10
+    b.ne    5f
+    add     x14, x26, #ExecutionPayload_block_hash
+    add     x15, x27, #ExecutionPayloadBid_block_hash
+    NE32    x14, x15, 5f
+    str     x28, [x23]                      /* hash_tree_root(envelope.execution_requests) == bid.execution_requests_root */
+    ADDRESS x0, lantern_type_ExecutionRequests
+    PART    x1, x9, x25, ExecutionPayloadEnvelope_execution_requests
+    mov     x2, x23
+    add     x3, sp, #(L + 120)
+    CALL_GLOBAL ssz_hash_tree_root
+    cbnz    x0, 7f
+    add     x14, x27, #ExecutionPayloadBid_execution_requests_root
+    add     x15, sp, #(L + 120)
+    NE32    x14, x15, 5f
+    ldr     x9, [x26, #ExecutionPayload_slot_number]    /* payload.slot_number == state.slot */
+    LDQ     x10, x19, BeaconState_slot
+    cmp     x9, x10
+    b.ne    5f
+    add     x14, x26, #ExecutionPayload_parent_hash     /* payload.parent_hash == state.latest_block_hash */
+    ADDQ    x15, x19, BeaconState_latest_block_hash
+    NE32    x14, x15, 5f
+    ADDQ    x0, x19, BeaconState_genesis_time   /* payload.timestamp == compute_time_at_slot(state.genesis_time, state.slot) */
+    ADDQ    x1, x19, BeaconState_slot
+    mov     x2, x22
+    add     x3, sp, #(L + 152)
+    bl      lantern_compute_time_at_slot
+    cbnz    x0, 6f
+    ldr     x9, [x26, #ExecutionPayload_timestamp]
+    ldr     x10, [sp, #(L + 152)]
+    cmp     x9, x10
+    b.ne    5f
+    ENV_WROOT x26, ExecutionPayload_withdrawals, L + 120    /* hash_tree_root(payload.withdrawals) */
+    ENV_WROOT x19, BeaconState_payload_expected_withdrawals, L + 8  /* == hash_tree_root(state.payload_expected_withdrawals) */
+    add     x14, sp, #(L + 8)
+    add     x15, sp, #(L + 120)
+    NE32    x14, x15, 5f
+    ldr     x9, [x21, #BlockOptions_payload_status]     /* assert execution_engine.verify_and_notify_new_payload(...) */
+    cmp     x9, #PAYLOAD_STATUS_INVALIDATED
+    mov     x0, #LANTERN_INVALID_PAYLOAD
+    b.eq    6f
+8:  mov     x0, #LANTERN_OK
+7:  LEAVE 176
+5:  mov     x0, #LANTERN_INVALID_ENVELOPE
+6:  str     x0, [x24]
+    mov     x0, #LANTERN_OK
+    LEAVE 176
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 176
+SPEC_END verify_execution_payload_envelope
+
+/* x19 store, x20 signed envelope, x21 state, x22 options, x23 scratch, x24 result, x25 the node. */
+SPEC_FUNCTION on_execution_payload_envelope
+    ENTER 0
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+    mov     x24, x5
+    str     xzr, [x24]
+    PART    x9, x10, x20, SignedExecutionPayloadEnvelope_message
+    mov     x0, x19                         /* assert envelope.beacon_block_root in store.block_states */
+    add     x1, x9, #ExecutionPayloadEnvelope_beacon_block_root
+    bl      lantern_find_node
+    cmn     x0, #1
+    mov     x9, #LANTERN_INVALID_UNKNOWN_BLOCK
+    b.eq    6f
+    NODE    x25, x19, x0
+    ldr     x10, [x25, #BlockNode_payload_parent]   /* the payload it builds on is not INVALIDATED (optimistic sync) */
+    cmn     x10, #1
+    b.eq    1f
+    NODE    x11, x19, x10
+    ldr     x11, [x11, #BlockNode_payload_status]
+    cmp     x11, #PAYLOAD_STATUS_INVALIDATED
+    mov     x9, #LANTERN_INVALID_PARENT_PAYLOAD
+    b.eq    6f
+1:  ldr     x10, [x22, #BlockOptions_data_available]    /* assert is_data_available(envelope.beacon_block_root) */
+    mov     x9, #LANTERN_INVALID_DATA_UNAVAILABLE
+    cbz     x10, 6f
+    mov     x0, x21                         /* verify_execution_payload_envelope(state, signed_envelope, EXECUTION_ENGINE) */
+    mov     x1, x20
+    mov     x2, x22
+    add     x3, x19, #Store_config
+    mov     x4, x23
+    mov     x5, x24
+    bl      lantern_verify_execution_payload_envelope
+    cbnz    x0, 7f
+    ldr     x9, [x24]
+    cbnz    x9, 8f
+    mov     x9, #1                          /* store.payloads[envelope.beacon_block_root] = envelope */
+    str     x9, [x25, #BlockNode_payload_verified]
+    ldr     x9, [x25, #BlockNode_payload_status]
+    cmp     x9, #PAYLOAD_STATUS_NOT_VALIDATED
+    b.ne    8f
+    ldr     x9, [x22, #BlockOptions_payload_status]     /* the execution engine's answer */
+    str     x9, [x25, #BlockNode_payload_status]
+    cbnz    x9, 8f                          /* VALID: so are the NOT_VALIDATED payloads it builds on */
+    ldr     x10, [x25, #BlockNode_payload_parent]
+2:  cmn     x10, #1
+    b.eq    8f
+    NODE    x11, x19, x10
+    ldr     x12, [x11, #BlockNode_payload_status]
+    cmp     x12, #PAYLOAD_STATUS_NOT_VALIDATED
+    b.ne    8f
+    str     xzr, [x11, #BlockNode_payload_status]
+    ldr     x10, [x11, #BlockNode_payload_parent]
+    b       2b
+8:  mov     x0, #LANTERN_OK
+7:  LEAVE 0
+6:  str     x9, [x24]
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+SPEC_END on_execution_payload_envelope
+.endif
 
 /* ---------------------------------------------------------------- Data availability */
 
