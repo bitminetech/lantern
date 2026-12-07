@@ -700,9 +700,9 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     cbz     x9, 6f
     PART    x11, x10, x9, SignedExecutionPayloadEnvelope_message
     PART    x9, x10, x11, ExecutionPayloadEnvelope_execution_requests
-    PART    x11, x10, x9, ExecutionRequests_builder_exits
+    PART    x11, x17, x9, ExecutionRequests_builder_exits   /* x17 the requests left: NE32 uses x10-x13 */
     mov     x9, x11
-12: cbz     x10, 20f
+12: cbz     x17, 20f
     add     x14, x9, #BuilderExitRequest_pubkey     /* request.pubkey == builder.pubkey */
     add     x15, x28, #Builder_pubkey
     NE32    x14, x15, 13f
@@ -723,7 +723,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     cmp     w11, w13
     b.eq    4f
 13: add     x9, x9, #BuilderExitRequest__mem
-    sub     x10, x10, #1
+    sub     x17, x17, #1
     b       12b
 20: mov     x0, x24                         /* [REJECT] verify_execution_payload_bid_signature */
     mov     x1, x21

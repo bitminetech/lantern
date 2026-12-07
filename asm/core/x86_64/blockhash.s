@@ -280,7 +280,7 @@ END_FUNCTION lantern_trie_hp
  * (rdx is at or after r15), else 0xa0 and its keccak256. rbx the context. A failure goes to 7f.
  */
 .macro TRIE_REF
-    cmp     $32, %rcx
+    cmp     $(32), %rcx
     jae     101f
 102: movzbl (%rdx), %eax
     inc     %rdx
@@ -296,11 +296,11 @@ END_FUNCTION lantern_trie_hp
     call    lantern_keccak_at
     test    %rax, %rax
     jnz     7f
-    movb    $0xa0, (%r15)
+    movb    $(0xa0), (%r15)
     inc     %r15
     lea     L(%rsp), %rax
     COPY32  %r15, %rax
-    add     $32, %r15
+    add     $(32), %r15
 103:
 .endm
 
