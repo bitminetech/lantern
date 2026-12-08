@@ -1182,7 +1182,10 @@ FUNCTION lantern_api_route
     bl      lantern_route_ids_array
     cbnz    x0, 59f
     b       58f
-51: bl      lantern_route_ws                        /* an object: {"ids":…,"statuses":…} */
+51: cbnz    x10, 510f                       /* an object: {"ids":…,"statuses":…}; getStateBuilders: no body, no items */
+    tst     x11, #(API_FLAG_BUILDERS << 24)
+    b.ne    45f
+510: bl     lantern_route_ws
     cmp     x21, x25
     b.hs    400f
     ldrb    w9, [x21], #1

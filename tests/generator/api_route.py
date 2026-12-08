@@ -341,7 +341,7 @@ def ids_body(body, obj, builders=False):
             raise ValueError(0)
 
     ids, statuses = [], 0
-    if not obj and body == b"":
+    if body == b"" and (not obj or builders):  # getStateBuilders: its body is not required
         return ids, statuses
     ws()
     if obj:
@@ -759,7 +759,7 @@ ID_BODIES_OBJECT = [b"{}", b' { } ', b'{"ids":null,"statuses":null}', b'{"ids":[
                     b'{ "ids" : [ "3" ] , "statuses" : [ "exited" , "pending" ] }', b'{"ids":' + IDS_100 + b"}",
                     b'{"\\u0069ds":["\\u0031\\u0032","0\\u0078' + PUBKEY[2:] + b'"],"st\\u0061tuses":["active"]}',
                     b'{"ids":["\\u00311"]}', b'{"statuses":["\\u0061ctive"]}']
-ID_BODIES_BUILDERS = [b"{}", b'{"ids":null,"statuses":null}', b'{"ids":["1","2"]}', b'{"statuses":["active"]}',
+ID_BODIES_BUILDERS = [b"", b"{}", b'{"ids":null,"statuses":null}', b'{"ids":["1","2"]}', b'{"statuses":["active"]}',
                       b'{"statuses":["pending","exited"],"ids":["' + PUBKEY + b'"]}', b'{"statuses":["active","active"]}',
                       b'{"st\\u0061tuses":["\\u0065xited"]}']
 BAD_BODIES_BUILDERS = [b'{"statuses":["active_ongoing"]}', b'{"statuses":["withdrawal"]}', b'{"statuses":["Active"]}',

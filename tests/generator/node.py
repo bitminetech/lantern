@@ -2426,7 +2426,7 @@ ANSWERED = ("getHealth", "getNetworkIdentity", "getNodeVersion", "getSyncingStat
             "getStateFork", "getSpec", "getForkSchedule", "getDepositContract", "getEpochCommittees",
             "getProposerDuties", "getProposerDutiesV2", "produceAttestationData", "getAttesterDuties", "eventstream", "getStateRandao",
             "getEpochSyncCommittees", "getProposerLookahead", "getBlockAttestationsV2", "getBlindedBlock", "getDebugChainHeadsV2", "getDebugForkChoice", "getBlockHeaders", "getPeers", "getPeer", "getBlobSidecars", "getDebugDataColumnSidecars", "getBlobs", "getSyncCommitteeDuties", "getLiveness", "getLightClientBootstrap",
-            "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate", "getStatePtc") + tuple(PENDING) + VALIDATOR_OPS
+            "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate", "getStatePtc", "getStateBuilders") + tuple(PENDING) + VALIDATOR_OPS
 STATE_READS = ("getStateRandao", "getEpochSyncCommittees", "getProposerLookahead", "getStatePtc")
 IDENTITY = (b"16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
             b"enr:-Iu4QLm7bZGdAhVwRqZ6Zf3LlnqKsBTnZGOByHQhPMQJ3pV4F3t8L9i5yJOZ0X0hiZ6q4D5V0jB7l8J3ZtYw1JDH9C4BgmlkgnY0gmlwhAoAAAGJc2VjcDI1NmsxoQPKY0yuDUmstAHYpMa2_oxVtw0RW_QAdpzBQA8yWM0xOIN0Y3CCIyg",
@@ -2690,6 +2690,35 @@ def validators_answer(v, name, route, s, values, kw):
         return streamed(None, body, ssz=True, **kw)
     body = values + b',"data":[' + b",".join(validator_item(spec, s, i, name) for i in picked) + b"]}"
     return streamed(None, body, **kw)
+
+
+def builders_answer(spec, route, s, values, kw):
+    """getStateBuilders of the state s (beacon-api.md): a state before gloas 400; else the builders the
+    ids name (each by its index or its pubkey; all with none) whose BuilderStatus has a status bit (all
+    with none), in index order, each once."""
+    import api_route
+    import struct
+    from json_codec import to_json
+    if not hasattr(s, "builders"):
+        return error(400, **kw)
+
+    def status(i):  # beacon-APIs BuilderStatus
+        b = s.builders[i]
+        if b.withdrawable_epoch != spec.FAR_FUTURE_EPOCH:
+            return "exited"
+        return "active" if spec.is_active_builder(s, spec.BuilderIndex(i)) else "pending"
+
+    def matches(ref):
+        kind, index = struct.unpack_from("<QQ", ref)
+        if kind == 1:
+            return [index] if index < len(s.builders) else []
+        return [i for i, b in enumerate(s.builders) if bytes(b.pubkey) == bytes(ref[16:64])]
+    picked = sorted({i for r in route.refs for i in matches(r)}) if route.refs else range(len(s.builders))
+    if route.statuses:
+        picked = [i for i in picked if route.statuses >> api_route.BUILDER_STATUSES.index(status(i)) & 1]
+    items = [b'{"index":' + q(i) + b',"status":"' + status(i).encode() + b'","builder":' + to_json(s.builders[i]).encode() + b"}"
+             for i in picked]
+    return streamed(None, values + b',"data":[' + b",".join(items) + b"]}", **kw)
 
 
 def state_read_answer(v, name, route, s, slot, values, kw):
@@ -3077,8 +3106,8 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
                 b',"parent_root":' + qhex(h.parent_root) + b',"state_root":' + qhex(h.state_root) + b',"body_root":' +
                 qhex(h.body_root) + b'},"signature":' + qhex(bytes(96)) + b"}}}")
         return response(200, body, **kw)
-    if name in ("getStateRoot", "getStateFork", "getStateFinalityCheckpoints", "getStateV2", "getEpochCommittees") + VALIDATOR_OPS + \
-            STATE_READS + tuple(PENDING):
+    if name in ("getStateRoot", "getStateFork", "getStateFinalityCheckpoints", "getStateV2", "getEpochCommittees",
+                "getStateBuilders") + VALIDATOR_OPS + STATE_READS + tuple(PENDING):
         if route.id_kind in v["checkpoint_slots"]:
             slot = v["checkpoint_slots"][route.id_kind]
         elif route.id_kind == 5 or (route.id_kind == 2):
@@ -3101,6 +3130,8 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
         values = b'{"execution_optimistic":false,"finalized":' + flag(slot <= v["finalized_slot"])
         if name in VALIDATOR_OPS:
             return validators_answer(v, name, route, s, values, kw)
+        if name == "getStateBuilders":
+            return builders_answer(v["spec"], route, s, values, kw)
         if name == "getEpochCommittees":
             return committees_answer(v, route, s, values, kw)
         if name in STATE_READS:
@@ -4016,6 +4047,18 @@ def api_requests(spec, fork, v, kind="main"):
         add(f"post_validators_{k}", api_route.base(post), body=body)
     add("post_validators_root", api_route.base(post, path_values={"state_id": qhex(v["state_roots"][0])[1:-1]}),
         body=b'{"ids":["2","9"]}')
+    builders = by_name["getStateBuilders"]  # getStateBuilders: ids by index and pubkey (a builder's, a validator's), statuses
+    bk = [qhex(KEYS.pubkeys[300 + k]) for k in range(2)]
+    for k, body in enumerate([None, b"{}", b'{"ids":["0","2","' + bk[1][1:-1] + b'","4","18446744073709551615"]}',
+                              b'{"ids":["1","1","' + bk[1][1:-1] + b'","' + pk(3) + b'"]}', b'{"statuses":["active"]}',
+                              b'{"statuses":["pending","exited"]}', b'{"ids":["0","1","3"],"statuses":["pending"]}',
+                              b'{"ids":[],"statuses":null}', b'{"statuses":["withdrawal"]}', b'{"ids":["' + bk[0][1:-1] + b'"]}x']):
+        add(f"builders_{k}", api_route.base(builders), body=body)
+    for state_id in (b"finalized", b"genesis", b"%d" % (v["slot"] + 1), qhex(v["state_roots"][1])[1:-1], other_root):
+        add(f"builders_{state_id.decode()[:12]}", api_route.base(builders, path_values={"state_id": state_id}),
+            body=b'{"statuses":["pending"]}')
+    add("builders_http10", api_route.base(builders), version=b"HTTP/1.0")
+    add("builders_ssz", api_route.base(builders, accept=octet))
     one = by_name["getStateValidator"]
     for k, vid in enumerate([b"3", pk(14), b"99", pk(250), b"16"]):
         add(f"validator_{k}", api_route.base(one, path_values={"validator_id": vid}))

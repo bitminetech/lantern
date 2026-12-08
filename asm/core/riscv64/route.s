@@ -1214,7 +1214,11 @@ FUNCTION lantern_api_route
     call    lantern_route_ids_array
     bnez    a0, 59f
     j       58f
-51: call    lantern_route_ws                        # an object: {"ids":…,"statuses":…}
+51: bnez    t1, 510f                        # an object: {"ids":…,"statuses":…}; getStateBuilders: no body, no items
+    li      t2, (API_FLAG_BUILDERS << 24)
+    and     t2, t0, t2
+    bnez    t2, 45f
+510: call   lantern_route_ws
     bgeu    s3, s4, 400f
     lbu     t0, 0(s3)
     addi    s3, s3, 1

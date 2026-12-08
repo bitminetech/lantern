@@ -1232,7 +1232,11 @@ FUNCTION lantern_api_route
     test    %rax, %rax
     jnz     59f
     jmp     58f
-51: call    lantern_route_ws                        # an object: {"ids":…,"statuses":…}
+51: cmp     %r12, %r13                      # an object: {"ids":…,"statuses":…}; getStateBuilders: no body, no items
+    jne     510f
+    testl   $(API_FLAG_BUILDERS << 24), 8(%r14)
+    jnz     45f
+510: call   lantern_route_ws
     cmp     %r13, %r12
     jae     400f
     movzbl  (%r12), %eax

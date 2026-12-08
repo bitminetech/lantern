@@ -481,6 +481,18 @@ api_v_withdrawable:
 api_v_pubkey:
     .ascii ",\"pubkey\":"
 .set api_v_pubkey_len, 10
+api_b_builder:                          /* getStateBuilders (beacon-api.md) */
+    .ascii "\",\"builder\":{\"pubkey\":"
+.set api_b_builder_len, 22
+api_b_version:
+    .ascii ",\"version\":"
+.set api_b_version_len, 11
+api_b_address:
+    .ascii ",\"execution_address\":"
+.set api_b_address_len, 21
+api_b_deposit:
+    .ascii ",\"deposit_epoch\":"
+.set api_b_deposit_len, 17
 api_v_data:
     .ascii ",\"data\":"
 .set api_v_data_len, 8
@@ -815,6 +827,15 @@ api_v_statuses:                         /* the names of the statuses, API_STATUS
     .byte 15
     .ascii "withdrawal_done"
     .space 8
+api_b_statuses:                         /* the names of the builder statuses, API_BUILDER_* order: 8 bytes each, the length first */
+    .byte 7
+    .ascii "pending"
+    .byte 6
+    .ascii "active"
+    .space 1
+    .byte 6
+    .ascii "exited"
+    .space 1
 api_hex:
     .ascii "0123456789abcdef"
 .set api_hex_len, 16

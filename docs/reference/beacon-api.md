@@ -77,6 +77,9 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_blob_wanted`](#function-lantern_api_blob_wanted): whether a commitment's versioned hash is asked for.
 - [`lantern_api_body`](#function-lantern_api_body): writes the body of a response.
 - [`lantern_api_bool`](#function-lantern_api_bool): writes a JSON Boolean.
+- [`lantern_api_builder_item`](#function-lantern_api_builder_item): writes the item of a builder.
+- [`lantern_api_builder_status`](#function-lantern_api_builder_status): the API status of a builder.
+- [`lantern_api_builders_json`](#function-lantern_api_builders_json): writes the items of the getStateBuilders stream.
 - [`lantern_api_checkpoint`](#function-lantern_api_checkpoint): writes a Checkpoint of the view.
 - [`lantern_api_code`](#function-lantern_api_code): the api_codes entry of a status.
 - [`lantern_api_code_text`](#function-lantern_api_code_text): writes a text of an api_codes entry.
@@ -314,6 +317,7 @@ lantern_api_route(request, out) -> status
   - `id` of getStateValidators and getStateValidatorBalances: more than 64 items give 414, `fault` `API_PARAM_ID`.
 - The JSON body of postStateValidators, postStateValidatorBalances, postStateValidatorIdentities, getSyncCommitteeRewards, getAttestationsRewards, getAttesterDuties, getSyncCommitteeDuties, getLiveness, getStateBuilders and getPtcDuties gives `id` and `status` items as a query does, with no limit on the count of `id` items:
   - postStateValidators and getStateBuilders (`API_FLAG_IDS_OBJECT`): an object whose members are `ids` and `statuses`, each at most once, each `null` or an array of strings. Each string of `ids` is an `id` item (for getStateBuilders a builder index or a public key); each of `statuses` a `status` item, or for getStateBuilders (`API_FLAG_BUILDERS`) a `builder_status` item. Lighthouse v8.3.3 takes this body with the same rule (`deny_unknown_fields`).
+  - getStateBuilders also takes no body, as no item: its spec's body is not required ("If no body is supplied then all builders will be returned"); postStateValidators' is.
   - The other eight (`API_FLAG_IDS_ARRAY`), whose bodies the spec gives as arrays of strings, each a public key or a validator index, or for getAttesterDuties, getSyncCommitteeDuties, getLiveness and getPtcDuties each a `Uint64`, a validator index (a public key item is then the operation's 400): no body, `null`, or an array of strings, each an `id` item.
   - JSON white space (space, tab, LF and CR) may stand before and after each token. A string follows RFC 8259 section 7: between two `"`, no byte below 0x20, and each `\` starts an escape: `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, or `\u` and 4 hex digits. Its value, the key or the item, has each escape decoded; a `\u` of 0x80 or more gives a byte no item holds.
   - An empty array, `null` or a missing member gives no item: the parameter counts as not given.
@@ -3216,6 +3220,123 @@ lantern_api_bool(flag)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
 - Argument order: `flag`.
+
+## Function `lantern_api_builder_item`
+
+Writes the item of a builder.
+
+### Signature
+
+```
+lantern_api_builder_item(builder, index, status)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `builder` | input | the SSZ bytes of a `Builder` |
+| `index` | input | u64 in a register |
+| `status` | input | u64 in a register: an API_BUILDER_* |
+
+### Function does
+
+- Writes `{"index":…,"status":"<status>","builder":{"pubkey":…,"version":…,"execution_address":…,"balance":…,"deposit_epoch":…,"withdrawable_epoch":…}}`: the `BuilderResponse` of beacon-APIs v5.
+- The status: `pending`, `active` or `exited` (`api_b_statuses`).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_builder_item`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+- Argument order: `builder`, `index`, `status`.
+
+## Function `lantern_api_builder_status`
+
+The API status of a builder.
+
+### Signature
+
+```
+lantern_api_builder_status(builder, epoch) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `builder` | input | the SSZ bytes of a `Builder` |
+| `epoch` | input | u64 in a register: the finalized epoch |
+
+### Function does
+
+- Returns the API_BUILDER_* of the builder (the `BuilderStatus` of beacon-APIs v5).
+- `API_BUILDER_EXITED`: a `withdrawable_epoch` below FAR_FUTURE_EPOCH.
+- Else `API_BUILDER_ACTIVE`: is_active_builder holds, a `deposit_epoch` below `epoch`.
+- Else `API_BUILDER_PENDING`.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_builder_status`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax; a0, t0, t1.
+- Argument order: `builder`, `epoch`.
+
+## Function `lantern_api_builders_json`
+
+Writes the items of the getStateBuilders stream.
+
+### Signature
+
+```
+lantern_api_builders_json() -> status
+```
+
+### Returns
+
+- 1: the answer is whole.
+- 0: more is to come.
+
+### Function does
+
+- Writes the items from the cursor at `NodeEvent_api` + 16 of the event, with `,` between; then `]}` once they are all written.
+- The cursor: +0 the next index, +8 the status bits, +16 the bitmap, +24 the finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes of one.
+- With a bitmap, only the builders it names; with status bits, only a builder whose status has its bit.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_builders_json`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
 
 ## Function `lantern_api_checkpoint`
 
@@ -6121,6 +6242,13 @@ lantern_node_api_event(event)
   - A state before fulu: 400 (the spec's description).
   - getStatePtc (beacon-APIs v5): lantern_node_ptc of the state of `state_id` and `slot` (the state's slot when not given): `{"execution_optimistic":…,"finalized":…,"data":{"slot":…,"validators":[<index>,…]}}`, the PTC_SIZE members of get_ptc in order; with an SSZ `response`, the SSZ bytes of its `Container{slot, validators}`, 8 + 8 * PTC_SIZE bytes.
   - A state before gloas, or a slot get_ptc asserts on: 400. get_ptc asserts on an epoch before GLOAS_FORK_EPOCH, and on one outside the state's epoch - 1 to its epoch + MIN_SEED_LOOKAHEAD.
+  - getStateBuilders (beacon-APIs v5): the builders of the state of `state_id` (lantern_node_builders) that the body's `ids` and `statuses` name, in index order: `{"execution_optimistic":…,"finalized":…,"data":[{"index":…,"status":"<status>","builder":<Builder>},…]}`.
+  - No `ids` item: every builder. No `statuses` item: every status.
+  - An `id` item: a builder index, or a builder's public key. One of no builder names none.
+  - A builder's status (lantern_api_builder_status): `exited` with a `withdrawable_epoch` below FAR_FUTURE_EPOCH, else `active` when is_active_builder holds (a `deposit_epoch` below the state's finalized epoch), else `pending`.
+  - Streamed, as getStateValidators.
+  - JSON only: the spec gives no SSZ answer.
+  - A state before gloas: 400 (the spec's description).
   - getStateV2: the SSZ bytes of the state of `state_id`, by lantern_node_state_bytes.
   - The answer of getBlockV2 and getStateV2 is streamed (node.md, `NodeApi`): it goes in chunks, from the SSZ bytes of the block or the state.
     - The fork: that of the slot of the block or the state, by its name: `phase0`, `altair`, `bellatrix`, `capella`, `deneb`, `electra` or `fulu`.
@@ -8319,6 +8447,7 @@ lantern_node_api_validators_prep(scratch, state, data) -> status
 ### Function does
 
 - At the cursor at `NodeEvent_api` + 16 of the event (node.md, NODE_WORK_API_CHUNK): +16 a bitmap, in `scratch`, of the validators of the state that the items name (0 with no data); +24 the epoch of the state's slot; +40 the count of the validators selected.
+- getStateBuilders, the operation of the entry: the same of the state's builders, from lantern_node_builders of the entry's fork at +48 (their address, their count, the bytes of one); +24 the state's finalized epoch.
 
 ### Function never
 
@@ -8326,7 +8455,7 @@ lantern_node_api_validators_prep(scratch, state, data) -> status
 
 ### Limits
 
-- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -8335,6 +8464,7 @@ lantern_node_api_validators_prep(scratch, state, data) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
 - On ARM64 it takes the state in x20 and the data in x21.
+- It reads the entry in x22, rbx, s4.
 - Argument order: `scratch`, `state`, `data`.
 
 ## Function `lantern_node_api_view`
@@ -10467,6 +10597,30 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_api_bool`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_builder_item`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_builder_status`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_builders_json`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

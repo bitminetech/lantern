@@ -629,25 +629,45 @@ END_FUNCTION lantern_node_api_find_validator
 # The selection of a chunk of a validator stream (node.md, NODE_WORK_API_CHUNK), at the cursor at
 # NodeEvent_api + 16 of the event rbp: +16 a bitmap, in the scratch rdi, of the validators of the
 # state rsi that the ValidatorRef items of data rdx name (0 with no data); +24 the epoch of the
-# state's slot; +40 the count of the validators selected. rax = 0, or LANTERN_BUFFER_TOO_SMALL.
+# state's slot; +40 the count of the validators selected. getStateBuilders of the entry rbx: of its
+# builders (lantern_node_builders at +48), +24 the finalized epoch. rax = 0, or LANTERN_BUFFER_TOO_SMALL.
 # Locals: the scratch's next byte, its end, the validators, their count, the items, their count, the
-# table of the public keys, its mask.
+# table of the public keys, its mask, the bytes of a validator, data, the state.
 LOCAL_FUNCTION lantern_node_api_validators_prep
-    FRAME 64
+    FRAME 96
     mov     (%rdi), %rax
     add     %rdi, %rax
     lea     16(%rdi), %rcx
     mov     %rcx, (%rsp)
     mov     %rax, 8(%rsp)
-    mov     %rdx, %r8
-    mov     NODE_STATE_SLOT(%rsi), %rax     # the epoch
+    mov     %rdx, 72(%rsp)
+    mov     %rsi, 80(%rsp)
+    cmpq    $API_OP_GET_STATE_BUILDERS, NodeApi_op(%rbx)
+    jne     10f
+    mov     %rsi, %rdi                      # getStateBuilders: the state's builders; none before gloas
+    lea     (NodeEvent_api + 16 + 48)(%rbp), %rsi
+    movq    $0, (%rsi)
+    movq    $0, 8(%rsi)
+    mov     NodeApi_fork(%rbx), %r10
+    FORK_CALL node_builders
+    mov     80(%rsp), %rsi                  # its epoch
+    mov     NODE_STATE_FINALIZED(%rsi), %rax
+    mov     %rax, (NodeEvent_api + 16 + 24)(%rbp)
+    mov     (NodeEvent_api + 16 + 48)(%rbp), %rax
+    mov     (NodeEvent_api + 16 + 56)(%rbp), %rcx
+    mov     (NodeEvent_api + 16 + 64)(%rbp), %r9
+    jmp     11f
+10: mov     NODE_STATE_SLOT(%rsi), %rax     # the epoch
     xor     %edx, %edx
     mov     $SLOTS_PER_EPOCH, %ecx
     div     %rcx
     mov     %rax, (NodeEvent_api + 16 + 24)(%rbp)
     PART    %rax, %rcx, %rsi, NODE_STATE_VALIDATORS
-    mov     %rax, 16(%rsp)
+    mov     $NODE_VALIDATOR_MEM, %r9d
+11: mov     %rax, 16(%rsp)
     mov     %rcx, 24(%rsp)
+    mov     %r9, 64(%rsp)
+    mov     72(%rsp), %r8
     mov     %rcx, (NodeEvent_api + 16 + 40)(%rbp)   # no items: every validator
     movq    $0, (NodeEvent_api + 16 + 16)(%rbp)
     test    %r8, %r8
@@ -748,7 +768,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     jmp     59f
 58: inc     %rax
     jmp     52b
-59: add     $NODE_VALIDATOR_MEM, %r8
+59: add     64(%rsp), %r8
     inc     %rcx
     jmp     51b
 80: mov     24(%rsp), %rcx                  # the count: the bits set
@@ -770,9 +790,9 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     jmp     81b
 83: mov     %rdx, (NodeEvent_api + 16 + 40)(%rbp)
 90: xor     %eax, %eax
-    UNFRAME 64
+    UNFRAME 96
 97: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 64
+    UNFRAME 96
 END_FUNCTION lantern_node_api_validators_prep
 
 # The items of the pending stream of the entry rbx, of the state rdi (node.md, NODE_WORK_API_CHUNK),
@@ -1038,6 +1058,133 @@ LOCAL_FUNCTION lantern_api_validators_json
 9:  xor     %eax, %eax
     UNFRAME 32
 END_FUNCTION lantern_api_validators_json
+
+# rax = the API_BUILDER_* of the Builder at rdi with the finalized epoch rsi (beacon-APIs
+# BuilderStatus): exited with a withdrawable_epoch below FAR_FUTURE_EPOCH, else active when
+# is_active_builder holds (deposit_epoch below the finalized epoch), else pending. A leaf. Uses rax.
+LOCAL_FUNCTION lantern_api_builder_status
+    UNWIND_END_PROLOGUE
+    mov     $API_BUILDER_EXITED, %eax
+    cmpq    $-1, 88(%rdi)                   # withdrawable_epoch
+    jne     9f
+    mov     $API_BUILDER_ACTIVE, %eax
+    cmp     %rsi, 80(%rdi)                  # deposit_epoch
+    jb      9f
+    mov     $API_BUILDER_PENDING, %eax
+9:  ret
+END_FUNCTION lantern_api_builder_status
+
+# The item of the Builder at rdi, of the index rsi and the API_BUILDER_* rdx (lantern_node_builders'
+# layout): {"index":…,"status":"<status>","builder":{"pubkey":…,"version":…,"execution_address":…,
+# "balance":…,"deposit_epoch":…,"withdrawable_epoch":…}}. Locals: the builder, the index, the status.
+LOCAL_FUNCTION lantern_api_builder_item
+    FRAME 32
+    mov     %rdi, (%rsp)
+    mov     %rsi, 8(%rsp)
+    mov     %rdx, 16(%rsp)
+    API_LIT api_v_index
+    mov     8(%rsp), %rdi
+    call    lantern_api_qdec
+    API_LIT api_v_status
+    lea     api_b_statuses(%rip), %rdi
+    mov     16(%rsp), %rax
+    lea     (%rdi,%rax,8), %rdi
+    movzbl  (%rdi), %esi
+    inc     %rdi
+    call    lantern_api_put
+    API_LIT api_b_builder
+    mov     (%rsp), %rdi
+    mov     $48, %esi
+    call    lantern_api_qhex
+    API_LIT api_b_version
+    mov     (%rsp), %rax
+    movzbl  48(%rax), %edi
+    call    lantern_api_qdec
+    API_LIT api_b_address
+    mov     (%rsp), %rdi
+    add     $49, %rdi
+    mov     $20, %esi
+    call    lantern_api_qhex
+    API_LIT api_v_balance
+    mov     (%rsp), %rax
+    mov     72(%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_b_deposit
+    mov     (%rsp), %rax
+    mov     80(%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_v_withdrawable
+    mov     (%rsp), %rax
+    mov     88(%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_end2
+    UNFRAME 32
+END_FUNCTION lantern_api_builder_item
+
+# The items of the builder stream of the entry rbx (getStateBuilders), from the cursor at
+# NodeEvent_api + 16 of the event rbp (+0 the next index, +8 the status bits, +16 the bitmap, +24 the
+# finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes of one), at
+# the writer's cursor r12 up to r14; then ]} once they are all written. rax = 1 when whole, else 0.
+# Locals: the builder, its status.
+LOCAL_FUNCTION lantern_api_builders_json
+    FRAME 16
+1:  mov     (NodeEvent_api + 16)(%rbp), %rcx
+    cmp     (NodeEvent_api + 16 + 56)(%rbp), %rcx
+    jae     8f
+    mov     (NodeEvent_api + 16 + 16)(%rbp), %rdx   # with a bitmap: the next builder it names
+    test    %rdx, %rdx
+    jz      2f
+    mov     %rcx, %rax
+    shr     $6, %rax
+    mov     (%rdx,%rax,8), %rax
+    shr     %cl, %rax
+    test    %rax, %rax
+    jnz     11f
+    add     $64, %rcx
+    and     $~63, %rcx
+    mov     %rcx, (NodeEvent_api + 16)(%rbp)
+    jmp     1b
+11: bsf     %rax, %rax
+    add     %rax, %rcx
+    mov     %rcx, (NodeEvent_api + 16)(%rbp)
+2:  mov     %rcx, %rdi                      # its status; with status bits, only one of a bit
+    imul    (NodeEvent_api + 16 + 64)(%rbp), %rdi
+    add     (NodeEvent_api + 16 + 48)(%rbp), %rdi
+    mov     %rdi, (%rsp)
+    mov     (NodeEvent_api + 16 + 24)(%rbp), %rsi
+    call    lantern_api_builder_status
+    mov     %rax, 8(%rsp)
+    mov     (NodeEvent_api + 16 + 8)(%rbp), %rdx
+    test    %rdx, %rdx
+    jz      3f
+    bt      %rax, %rdx
+    jc      3f
+    incq    (NodeEvent_api + 16)(%rbp)
+    jmp     1b
+3:  mov     %r14, %rax                      # room for one more item
+    sub     %r12, %rax
+    cmp     $API_ITEM_MAX, %rax
+    jb      9f
+    cmpq    $0, (NodeEvent_api + 16 + 32)(%rbp)
+    je      4f
+    API_LIT api_p_comma
+4:  incq    (NodeEvent_api + 16 + 32)(%rbp)
+    mov     (%rsp), %rdi
+    mov     (NodeEvent_api + 16)(%rbp), %rsi
+    mov     8(%rsp), %rdx
+    call    lantern_api_builder_item
+    incq    (NodeEvent_api + 16)(%rbp)
+    jmp     1b
+8:  mov     %r14, %rax                      # all: ]}
+    sub     %r12, %rax
+    cmp     $2, %rax
+    jb      9f
+    API_LIT api_v_end
+    mov     $1, %eax
+    UNFRAME 16
+9:  xor     %eax, %eax
+    UNFRAME 16
+END_FUNCTION lantern_api_builders_json
 
 # The fields ,"head":…,"target":…,"source":…,"inactivity":…} of the 48-byte item rdi of
 # lantern_node_attestation_rewards, with ,"inclusion_delay":… before inactivity when the fork of the
@@ -1307,10 +1454,12 @@ LOCAL_FUNCTION lantern_node_api_state_answer
     mov     S7(%rsp), %rcx
     mov     %rax, ApiView_look_data(%rcx)
     jmp     67f
-3:  sub     $API_OP_GET_STATE_VALIDATORS, %rcx
+3:  cmp     $API_OP_GET_STATE_BUILDERS, %rcx    # getStateBuilders: as a validator stream
+    je      31f
+    sub     $API_OP_GET_STATE_VALIDATORS, %rcx
     cmp     $(API_OP_GET_EPOCH_COMMITTEES - API_OP_GET_STATE_VALIDATORS), %rcx
     ja      67f
-    mov     S7(%rsp), %rcx                  # the validator operations: their ids; getStateValidator a work, the others a stream
+31: mov     S7(%rsp), %rcx                  # the validator operations: their ids; getStateValidator a work, the others a stream
     cmpq    $0, ApiView_look_data(%rcx)
     jne     6f
     mov     %r13, %rdi
@@ -3382,6 +3531,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     $API_OP_GET_PROPOSER_LOOKAHEAD, %rcx
     je      66f
     cmp     $API_OP_GET_STATE_PTC, %rcx
+    je      66f
+    cmp     $API_OP_GET_STATE_BUILDERS, %rcx
     je      66f
     lea     -API_OP_GET_PENDING_CONSOLIDATIONS(%rcx), %rax
     cmp     $2, %rax
@@ -5552,7 +5703,9 @@ LOCAL_FUNCTION lantern_node_api_lookup
     mov     $64, %edx
     call    lantern_copy
     mov     ApiRoute_op(%r12), %rax
-    cmp     $API_OP_GET_ATTESTER_DUTIES, %rax   # and getAttesterDuties'
+    cmp     $API_OP_GET_ATTESTER_DUTIES, %rax   # and getAttesterDuties' and getStateBuilders'
+    je      21f
+    cmp     $API_OP_GET_STATE_BUILDERS, %rax
     je      21f
     sub     $API_OP_GET_STATE_VALIDATORS, %rax
     cmp     $(API_OP_GET_EPOCH_COMMITTEES - API_OP_GET_STATE_VALIDATORS), %rax
@@ -8827,9 +8980,9 @@ LOCAL_FUNCTION lantern_node_api_stream
     sub     $API_OP_GET_PENDING_CONSOLIDATIONS, %rax
     cmp     $2, %rax
     jbe     782f
-    mov     ApiRoute_op(%rsi), %rax         # the builder pending lists: before gloas
+    mov     ApiRoute_op(%rsi), %rax         # the builder pending lists and getStateBuilders: before gloas
     sub     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rax
-    cmp     $1, %rax
+    cmp     $(API_OP_GET_STATE_BUILDERS - API_OP_GET_BUILDER_PENDING_PAYMENTS), %rax
     ja      6f
 782: mov    ApiView_head_slot(%rcx), %rdi
     lea     Node_config(%rbx), %rsi
@@ -8844,9 +8997,15 @@ LOCAL_FUNCTION lantern_node_api_stream
     jae     6f
 331: mov    S8(%rsp), %rcx
     cmpq    $0, ApiView_look_copy(%rcx)
-    je      33f
+    je      332f
     mov     $NODE_ACT_STATE_FREE, %edi
     mov     ApiView_look_state(%rcx), %rsi
+    xor     %edx, %edx
+    call    lantern_node_ids
+332: test   %r12, %r12                      # and the ids
+    jz      33f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    mov     %r12, %rsi
     xor     %edx, %edx
     call    lantern_node_ids
 33: mov     $400, %eax
@@ -9252,11 +9411,15 @@ LOCAL_FUNCTION lantern_api_stream_json
     je      35f
     cmpq    $API_OP_GET_EPOCH_COMMITTEES, NodeApi_op(%rbx)
     je      2f
+    cmpq    $API_OP_GET_STATE_BUILDERS, NodeApi_op(%rbx)
+    je      36f
     call    lantern_api_validators_json
     UNFRAME 0
 35: call    lantern_api_rewards_json
     UNFRAME 0
 2:  call    lantern_api_committees_json
+    UNFRAME 0
+36: call    lantern_api_builders_json
     UNFRAME 0
 1:  lea     NodeEvent_api_bytes(%rbp), %rsi # the ByteList: its room to r14 - 1, its bytes to r12
     lea     -1(%r14), %rax
@@ -9385,8 +9548,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
 784: cmpq   $0, (L + 48)(%rsp)
     je      98f
     jmp     103f
-104: cmp    $API_OP_GET_ATTESTATIONS_REWARDS, %rax  # getAttestationsRewards: as a validator stream (1), of a state
+104: cmp    $API_OP_GET_ATTESTATIONS_REWARDS, %rax  # getAttestationsRewards and getStateBuilders: as a validator stream (1), of a state
+    je      105f
+    cmp     $API_OP_GET_STATE_BUILDERS, %rax
     jne     106f
+105:
     cmpq    $0, (L + 48)(%rsp)
     je      98f
     mov     $1, %ecx

@@ -3617,6 +3617,30 @@ SPEC_END node_pending
 .endif
 
 /*
+ * (state a0, out a1) -> a0: the state's builders, at out their address, at out + 8 their count, at
+ * out + 16 the bytes of one; before gloas LANTERN_NO_STATE_ANSWER (node.md, lantern_node_builders).
+ */
+SPEC_FUNCTION node_builders
+    FRAME 0
+.if FORK >= FORK_GLOAS
+    PART    t0, t1, a0, BeaconState_builders
+    sd      t0, 0(a1)
+    sd      t1, 8(a1)
+    li      t0, Builder__mem
+    sd      t0, 16(a1)
+    li      a0, LANTERN_OK
+.else
+    li      a0, LANTERN_NO_STATE_ANSWER
+.endif
+    UNFRAME 0
+SPEC_END node_builders
+.if FORK >= FORK_GLOAS
+.if Builder__mem != 96 || Builder_pubkey != 0 || Builder_version != 48 || Builder_execution_address != 49 || Builder_balance != 72 || Builder_deposit_epoch != 80 || Builder_withdrawable_epoch != 88
+.error "lantern_node_builders: a Builder as lantern_api_builder_item and lantern_api_builder_status read it"
+.endif
+.endif
+
+/*
  * (state a0, slot a1, config a2, out a3) -> a0: the slot and get_ptc(state, slot), 8 + 8 * PTC_SIZE
  * bytes: the SSZ bytes of getStatePtc's Container{slot, validators}; before gloas, or a slot get_ptc
  * asserts on, LANTERN_NO_STATE_ANSWER (node.md, lantern_node_ptc).
