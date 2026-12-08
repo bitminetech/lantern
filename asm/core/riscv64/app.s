@@ -1753,7 +1753,11 @@ LOCAL_FUNCTION lantern_app_work
     li      t0, NODE_WORK_PUBLISH_DECODE    # PUBLISH_DECODE and PUBLISH_CHECK: room for the bytes of data
     beq     s8, t0, 16f
     li      t0, NODE_WORK_PUBLISH_CHECK
+    beq     s8, t0, 16f
+    li      t0, NODE_WORK_GOSSIP            # GOSSIP of a local message (node.md, Local messages): the same
     bne     s8, t0, 1f
+    LDQ     t0, s2, NodeAction_target
+    bgez    t0, 1f
 16: beqz    s6, 1f
     ld      t1, 16(s6)
     li      t0, NODE_WORK_PUBLISH_CHECK     # a blinded block's check: room for its JSON and a cursor

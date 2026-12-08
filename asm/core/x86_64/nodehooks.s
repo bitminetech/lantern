@@ -2549,6 +2549,12 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS %rdi, lantern_type_PayloadAttestation
     cmp     $NODE_JSON_PAYLOAD_ATTESTATION, %r10
     je      9f
+    ADDRESS %rdi, lantern_type_SignedExecutionPayloadBid
+    cmp     $NODE_JSON_EXECUTION_PAYLOAD_BID, %r10
+    je      9f
+    ADDRESS %rdi, lantern_type_SignedProposerPreferences
+    cmp     $NODE_JSON_PROPOSER_PREFERENCES, %r10
+    je      9f
 .endif
 .if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
 .if FORK >= FORK_BELLATRIX

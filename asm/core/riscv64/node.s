@@ -5549,7 +5549,19 @@ LOCAL_FUNCTION lantern_node_event
     li      t2, LANTERN_GOSSIP_REJECT
     bne     t1, t2, 631f
     li      s7, LIBP2P_REJECT
-631: ld     a0, NodeAction_target(s3)
+631: ld     t0, NodeAction_target(s3)       # a valid local message (node.md, Local messages): with NODE_FLAG_SUBSCRIBED its publish, its bytes in the event
+    bgez    t0, 632f
+    li      t1, LIBP2P_ACCEPT
+    bne     s7, t1, 632f
+    ld      t1, Node_flags(s1)
+    andi    t1, t1, NODE_FLAG_SUBSCRIBED
+    beqz    t1, 632f
+    ld      a0, NodeAction_arg(s3)
+    andi    a0, a0, 255
+    addi    a1, s3, NodeEvent_chunk
+    li      a2, 0
+    call    lantern_node_publish
+632: ld     a0, NodeAction_target(s3)
     mv      a1, s7
     call    lantern_node_validation
     ld      a0, NodeAction_state_b(s3)      # the proposer state: 1 use less, or it goes
@@ -7451,10 +7463,16 @@ LOCAL_FUNCTION lantern_node_room
     ret
 END_FUNCTION lantern_node_room
 
-/* A VALIDATION of the libp2p message handle a0 with the result a1. */
+/*
+ * A VALIDATION of the libp2p message handle a0 with the result a1; for a handle of bit 63, a local
+ * message's, lantern_node_api_local instead (node.md, Local messages).
+ */
 LOCAL_FUNCTION lantern_node_validation
     FRAME 16
-    sd      a0, F(sp)
+    bgez    a0, 2f
+    call    lantern_node_api_local
+    j       1f
+2:  sd      a0, F(sp)
     sd      a1, (F + 8)(sp)
     li      a0, LIBP2P_EV_VALIDATION_SIZE
     call    lantern_node_out
@@ -9098,7 +9116,24 @@ LOCAL_FUNCTION lantern_node_message
     li      t0, NODE_MESSAGE_CORRUPT
     sd      t0, NodeMessage_state(s7)
     j       99f
-2:  ld      t0, NodeMessage_topic(s7)       # the slot and parent root of a block or a block header
+2:  mv      a0, s7
+    mv      a1, s9
+    call    lantern_node_message_bytes
+99: sd      s8, 0(s5)
+    LEAVE 64
+END_FUNCTION lantern_node_message
+
+/*
+ * The uncompressed bytes of the ByteList a1 of the NodeMessage a0 (node.md, NodeMessage): the slot
+ * and the parent root its topic reads from them (a block or a block header, a sidecar, an
+ * envelope, a bid, preferences, a PTC message, an aggregate), then a BYTES_PUT of them as its
+ * data_id, its length, and NODE_MESSAGE_ID. s7 the entry, s9 the bytes.
+ */
+LOCAL_FUNCTION lantern_node_message_bytes
+    ENTER 0
+    mv      s7, a0
+    mv      s9, a1
+    ld      t0, NodeMessage_topic(s7)       # the slot and parent root of a block or a block header
     ld      t1, 16(s9)
     addi    t2, s9, 24
     li      t3, GOSSIP_BEACON_BLOCK
@@ -9205,28 +9240,36 @@ LOCAL_FUNCTION lantern_node_message
     sd      t0, NodeMessage_length(s7)
     li      t0, NODE_MESSAGE_ID
     sd      t0, NodeMessage_state(s7)
-99: sd      s8, 0(s5)
-    LEAVE 64
-END_FUNCTION lantern_node_message
+    LEAVE 0
+END_FUNCTION lantern_node_message_bytes
 
-/*
- * The MESSAGE_STATUS a0 of libp2p. NEW: a GOSSIP work with the head state, for a block, a block
- * header, a bid or preferences a copy of its parent's (dependent root's) post-state, and the state
- * of the justified root (gloas: node.md, the gossip states); or a VALIDATION when the node holds
- * no bytes for it. Else its bytes and its entry go. s3 the notice, s4 the entry, s7 the head
- * state, s8 the proposer state, s9 the justified state.
- */
+/* The MESSAGE_STATUS a0 of libp2p: lantern_node_message_run of its message's entry, when the node holds one. Locals: the status. */
 LOCAL_FUNCTION lantern_node_message_status
-    ENTER 0
-    mv      s3, a0
-    ld      a0, LIBP2P_ACT_HANDLE(s3)
+    FRAME 16
+    ld      t0, LIBP2P_ACT_STATUS(a0)
+    sd      t0, F(sp)
+    ld      a0, LIBP2P_ACT_HANDLE(a0)
     call    lantern_node_find_message
     li      t0, -1
-    beq     a0, t0, 99f
-    mv      s4, a1
-    ld      t0, LIBP2P_ACT_STATUS(s3)
+    beq     a0, t0, 9f
+    mv      a0, a1
+    ld      a1, F(sp)
+    call    lantern_node_message_run
+9:  UNFRAME 16
+END_FUNCTION lantern_node_message_status
+
+/*
+ * The NodeMessage a0 of the status a1 (LIBP2P_MSG_*). NEW: a GOSSIP work with the head state, for
+ * a block, a block header, a bid or preferences a copy of its parent's (dependent root's)
+ * post-state, and the state of the justified root (gloas: node.md, the gossip states); or a
+ * VALIDATION when the node holds no bytes for it. Else its bytes and its entry go. s4 the entry,
+ * s7 the head state, s8 the proposer state, s9 the justified state.
+ */
+LOCAL_FUNCTION lantern_node_message_run
+    ENTER 0
+    mv      s4, a0
     li      t1, LIBP2P_MSG_NEW
-    bne     t0, t1, 80f
+    bne     a1, t1, 80f
     ld      t0, NodeMessage_state(s4)
     li      t1, NODE_MESSAGE_ID
     beq     t0, t1, 1f
@@ -9373,8 +9416,8 @@ LOCAL_FUNCTION lantern_node_message_status
     call    lantern_node_ids
 81: mv      a0, s4
     call    lantern_node_drop_message
-99: LEAVE 0
-END_FUNCTION lantern_node_message_status
+    LEAVE 0
+END_FUNCTION lantern_node_message_run
 
 /* ------------------------------------------------------------ sync */
 
@@ -11471,10 +11514,10 @@ END_FUNCTION lantern_node_block_entry
  * action room kept for the node, L+80 wakeup, L+88 libp2p's StepResult, L+96 libp2p's actions,
  * L+104 the libp2p steps, L+112 a stream waits, L+120 the GOSSIP WORK_DONE events, L+128 the bytes of
  * the ENGINE events, L+136 1 with an ENR event,
- * L+144 the POW_BLOCK events.
+ * L+144 the POW_BLOCK events, L+200 the publishes of the pool POSTs, L+208 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 208
+    ENTER 224
     mv      s1, a0
     mv      s2, a1
     sd      a2, (L + 16)(sp)
@@ -11499,6 +11542,7 @@ FUNCTION lantern_node_step
     sd      zero, (L + 184)(sp)              # API: the largest scratch, and the API events
     sd      zero, (L + 192)(sp)
     sd      zero, (L + 200)(sp)             # the p2p_out bytes of the pool POSTs' publishes
+    sd      zero, (L + 208)(sp)             # the records of local messages
     mv      t0, s3
 1:  bgeu    t0, s4, 5f
     sub     t1, s4, t0
@@ -11570,6 +11614,26 @@ FUNCTION lantern_node_step
     ld      t6, (L + 120)(sp)
     addi    t6, t6, 1
     sd      t6, (L + 120)(sp)
+    ld      t6, NodeAction_target(t0)       # a local message (node.md, Local messages): an API answer's actions; of LANTERN_VALID, its bytes inside, and subscribed their publish
+    bgez    t6, 22f
+    addi    s10, s10, 2047
+    addi    s10, s10, 1
+    ld      t6, NodeEvent_result(t0)
+    bnez    t6, 22f
+    ld      t4, Node_flags(s1)
+    andi    t4, t4, NODE_FLAG_SUBSCRIBED
+    beqz    t4, 25f
+    slli    t4, t2, 1
+    addi    t4, t4, 512
+    ld      t6, (L + 200)(sp)
+    add     t6, t6, t4
+    sd      t6, (L + 200)(sp)
+    li      t4, SNAPPY_SCRATCH_COMPRESS + 192
+    add     t4, t4, t2
+    ld      t6, (L + 184)(sp)
+    bgeu    t6, t4, 25f
+    sd      t4, (L + 184)(sp)
+    j       25f
 23: li      t6, NODE_WORK_IMPORT_BLOCK      # a valid IMPORT_BLOCK: a work for each vote
     bne     t4, t6, 231f
     ld      t6, NodeEvent_result(t0)
@@ -11642,7 +11706,22 @@ FUNCTION lantern_node_step
     mv      a1, t2
     call    lantern_node_submit_check
     bnez    a0, 7f
-    add     s10, s10, t2                    # twice its bytes of actions
+    ld      t4, NodeAction_arg(t0)          # a bid's or preferences': a message entry and a GOSSIP work's actions for each record (node.md, Local messages)
+    andi    t4, t4, 255
+    li      t6, API_OP_PUBLISH_EXECUTION_PAYLOAD_BID
+    beq     t4, t6, 2317f
+    li      t6, API_OP_SUBMIT_PROPOSER_PREFERENCES
+    bne     t4, t6, 2318f
+2317: ld    t4, NodeEvent_index(t0)
+    ld      t6, (L + 208)(sp)
+    add     t6, t6, t4
+    sd      t6, (L + 208)(sp)
+    li      t6, NODE_ACT_WORK_SIZE + 64
+    mul     t4, t4, t6
+    add     s10, s10, t4
+    li      t6, 4096
+    add     s10, s10, t6
+2318: add   s10, s10, t2                    # twice its bytes of actions
     ld      t4, Node_flags(s1)              # subscribed: p2p_out for its publishes, and scratch for one
     andi    t4, t4, NODE_FLAG_SUBSCRIBED
     beqz    t4, 22f
@@ -11905,6 +11984,15 @@ FUNCTION lantern_node_step
     mul     t2, t2, t3
     add     t1, t1, t2
 549: bltu   t0, t1, 86f
+    ld      t0, Node_blobs(s1)              # messages: one for each record of a bid or preferences
+    ld      t1, Node_messages(s1)
+    sub     t0, t0, t1
+    li      t1, NodeMessage__mem
+    divu    t0, t0, t1
+    ld      t1, (Node_messages + 8)(s1)
+    sub     t0, t0, t1
+    ld      t1, (L + 208)(sp)
+    bltu    t0, t1, 8601f
     ld      t0, Node_engine_in(s1)          # engine_in: the bytes of the ENGINE events
     add     t0, s1, t0
     ld      t1, 0(t0)
@@ -12203,17 +12291,19 @@ FUNCTION lantern_node_step
     ld      t0, (L + 80)(sp)
     sd      t0, NodeStepResult_wakeup(s7)
     li      a0, LANTERN_OK
-    LEAVE 208
+    LEAVE 224
 14: ld      t0, (L + 8)(sp)                 # a status before any change
     sd      t0, 0(s5)
-    LEAVE 208
+    LEAVE 224
 7:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 208
+    LEAVE 224
 81: li      t0, NODE_SHORT_ACTIONS          # the buffer with too little room
     j       84f
 85: li      t0, NodeRoom_blocks             # a part of the node: the NodeRoom field of its capacity
     j       82f
 86: li      t0, NodeRoom_blobs
+    j       82f
+8601: li    t0, NodeRoom_messages
     j       82f
 87: li      t0, NodeRoom_engine_bytes
     j       82f
@@ -12236,7 +12326,7 @@ FUNCTION lantern_node_step
 83: li      t0, NODE_SHORT_SCRATCH
 84: sd      t0, NodeStepResult_short(s7)
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE 224
 END_FUNCTION lantern_node_step
 
 /*
@@ -12617,7 +12707,13 @@ FUNCTION lantern_node_run
     LEAVE 208
 60: li      t1, NODE_WORK_GOSSIP
     bne     t0, t1, 70f
-    mv      a0, s2                          # GOSSIP: the fork of the store's slot; a head state of another: IGNORE
+    ld      t0, NodeAction_target(s3)       # GOSSIP of a local message (node.md, Local messages): room for its bytes
+    bgez    t0, 601f
+    ld      t0, 16(s5)
+    addi    t0, t0, NodeEvent_chunk + 24 + 7
+    andi    t0, t0, -8
+    bltu    s8, t0, 68f
+601: mv     a0, s2                          # the fork of the store's slot; a head state of another: IGNORE
     call    lantern_node_store_slot
     addi    a1, s1, Node_config
     call    lantern_node_fork
@@ -12693,6 +12789,35 @@ FUNCTION lantern_node_run
     ld      a7, NodeGossip_config(t0)
     FORK_CALL node_gossip
     addi    sp, sp, 48
+    bnez    a0, 67f
+    ld      t0, NodeAction_target(s3)       # a valid local message: its bytes in a ByteList at NodeEvent_chunk
+    bgez    t0, 67f
+    ld      t0, NodeEvent_result(s7)
+    bnez    t0, 67f
+    ld      a2, 16(s5)
+    addi    t0, a2, 24 + 7
+    andi    t0, t0, -8
+    addi    a0, s7, NodeEvent_chunk
+    sd      t0, 0(a0)
+    li      t1, 24
+    sd      t1, 8(a0)
+    sd      a2, 16(a0)
+    addi    t0, t0, NodeEvent_chunk
+    sd      t0, 0(s7)
+    ld      t0, 8(s5)
+    add     a1, s5, t0
+    addi    a0, a0, 24
+    call    lantern_copy
+    ld      t0, 16(s5)                      # zero bytes after them
+    addi    a0, s7, NodeEvent_chunk + 24
+    add     a0, a0, t0
+    ld      a1, 0(s7)
+    addi    a1, a1, -(NodeEvent_chunk + 24)
+    sub     a1, a1, t0
+    call    lantern_zero
+    li      a0, LANTERN_OK
+67: LEAVE 208
+68: li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 208
 69: li      t0, LANTERN_GOSSIP_IGNORE
     sd      t0, NodeEvent_result(s7)

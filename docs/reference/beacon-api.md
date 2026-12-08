@@ -88,6 +88,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_dec256`](#function-lantern_api_dec256): writes a 256-bit number in decimal.
 - [`lantern_api_duties_json`](#function-lantern_api_duties_json): writes the JSON of getAttesterDuties.
 - [`lantern_api_event_text`](#function-lantern_api_event_text): the text of an event of a topic.
+- [`lantern_api_failure_bits`](#function-lantern_api_failure_bits): writes the failures of a local entry of submitProposerPreferences.
 - [`lantern_api_failures`](#function-lantern_api_failures): writes the failures of a NODE_WORK_API_SUBMIT.
 - [`lantern_api_fc_node`](#function-lantern_api_fc_node): writes a NodeV2 of getDebugForkChoiceV2.
 - [`lantern_api_fc_status`](#function-lantern_api_fc_status): writes a payload status of getDebugForkChoiceV2.
@@ -176,6 +177,8 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_node_api_head_full`](#function-lantern_node_api_head_full): the head_v2 payload status of a head block, and whether it became full.
 - [`lantern_node_api_headers_stream`](#function-lantern_node_api_headers_stream): starts the getBlockHeaders stream.
 - [`lantern_node_api_ids`](#function-lantern_node_api_ids): puts the ids of a validator operation.
+- [`lantern_node_api_local`](#function-lantern_node_api_local): takes the result of a local message.
+- [`lantern_node_api_local_start`](#function-lantern_node_api_local_start): starts the local messages of a bid or preferences.
 - [`lantern_node_api_lookup`](#function-lantern_node_api_lookup): starts the lookup of a state_id of a root.
 - [`lantern_node_api_lookup_done`](#function-lantern_node_api_lookup_done): takes the end of a NODE_WORK_API_LOOKUP.
 - [`lantern_node_api_lookup_run`](#function-lantern_node_api_lookup_run): the NODE_WORK_API_LOOKUP work of lantern_node_run.
@@ -3648,6 +3651,43 @@ lantern_api_event_text(view, out, topic) -> status
 - Registers it changes, on ARM64, x86-64, RISC-V: the registers of the lantern_api_put writer.
 - Argument order: `view`, `out`, `topic`.
 
+## Function `lantern_api_failure_bits`
+
+Writes the failures of a local entry of submitProposerPreferences.
+
+### Signature
+
+```
+lantern_api_failure_bits(entry)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | input | `NodeApi`: a local entry (node.md, Local messages) |
+
+### Function does
+
+- Writes `{"index":<i>,"message":"REJECT"}` for each place i below `records` whose bit is set in `failures`, with , between, then `]}`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_failure_bits`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+- It takes the entry in x22, rbp, s4.
+- Argument order: `entry`.
+
 ## Function `lantern_api_failures`
 
 Writes the failures of a NODE_WORK_API_SUBMIT.
@@ -6961,6 +7001,19 @@ lantern_node_api_event(event)
     - Valid: it joins the pool with its `data.slot`, goes out on its topic, and goes to fork choice as one from gossip (node.md, `NODE_WORK_PTC_MESSAGE`); the spec's description: the node will "store it in the pool and broadcast it globally to the network".
     - Rejected: a failure; ignored: nothing more.
     - The answer: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
+  - publishExecutionPayloadBid, from gloas: one `SignedExecutionPayloadBid` as JSON, or with `Content-Type: application/octet-stream` its SSZ bytes.
+  - `Eth-Consensus-Version` is required (the route); a fork before gloas, or a store's slot of a fork before gloas: 400.
+  - A body that is no such value: 400 `{"code":400,"message":"BAD_REQUEST"}`.
+    - The bid: the gossip validation of execution_payload_bid on the node's own gossip path, as a local message (node.md, Local messages), with the node's `Seen`.
+    - Valid: it joins the pool with its `slot` and `value`, and goes out on its topic; the spec's description: a success response "indicates that the bid passed gossip validation and was successfully broadcast".
+    - Rejected: 400 `{"code":400,"message":"BAD_REQUEST"}`; ignored: nothing more, 200.
+  - submitProposerPreferences, from gloas: a JSON array of `SignedProposerPreferences`, or with `Content-Type: application/octet-stream` the SSZ list of them (items of 172 bytes), at most `(MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH` (the spec's SSZ list).
+  - `Eth-Consensus-Version` is required (the route); a fork before gloas, or a store's slot of a fork before gloas: 400.
+  - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`.
+    - Each, in order: the gossip validation of proposer_preferences on the node's own gossip path, as a local message (node.md, Local messages), with the node's `Seen`.
+    - Valid: its validation writes it in `Seen`, and it goes out on its topic (the spec's description: the node "publishes them on the `proposer_preferences` gossipsub topic").
+    - Rejected: a failure; ignored: nothing more.
+    - The answer, after the last result: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
   - prepareBeaconCommitteeSubnet: a JSON array of the spec's items, decoded as lantern's `BeaconCommitteeSubscription` (`validator_index`, `committee_index`, `committees_at_slot`, `slot`, `is_aggregator`).
   - An item whose `committees_at_slot` is 0 or above `MAX_COMMITTEES_PER_SLOT`, or whose `committee_index` is not below it, or a body of no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`, and none applies.
     - Each item with `is_aggregator`: the node joins beacon_attestation of compute_subnet_for_attestation(`committees_at_slot`, `slot`, `committee_index`) (phase0 validator.md) and keeps it until the store's slot is past `slot` (node.md, the subscriptions); the pool keeps the subnet's attestations, which getAggregatedAttestationV2 aggregates (the spec: "announce subnet topic subscription on gossipsub" and "aggregate attestations received on that subnet").
@@ -7532,6 +7585,86 @@ lantern_node_api_ids(route) -> id
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6.
 - Argument order: `route`.
+
+## Function `lantern_node_api_local`
+
+Takes the result of a local message.
+
+### Signature
+
+```
+lantern_node_api_local(handle, result)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `handle` | input | u64 in a register: the handle of a local message (bit 63, the entry's index from bit 32, the place below) |
+| `result` | input | u64 in a register: `LIBP2P_ACCEPT`, `LIBP2P_IGNORE` or `LIBP2P_REJECT` |
+
+### Function does
+
+- `LIBP2P_REJECT` sets the bit of the place in `failures` of the entry (node.md, Local messages).
+- `left` drops by 1. At 0, `API_STREAM_BUSY` goes, then the answer and the entry's end (lantern_node_api_end).
+- The answer: 200 with no bit set; else 400, an `ErrorMessage` for publishExecutionPayloadBid, the IndexedErrorMessage of the failures (lantern_api_failure_bits) for submitProposerPreferences. Its flags: `API_R_CLOSE` with `API_STREAM_CLOSE`, else `API_R_KEEP` with `API_STREAM_HTTP10`.
+- With `API_STREAM_GONE`, no answer.
+- A handle of an entry past the api part, of a free entry, of an entry with no record left, or of a place not below `records` changes nothing.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_api_local`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6.
+- Argument order: `handle`, `result`.
+
+## Function `lantern_node_api_local_start`
+
+Starts the local messages of a NODE_WORK_API_SUBMIT of publishExecutionPayloadBid or submitProposerPreferences.
+
+### Signature
+
+```
+lantern_node_api_local_start(event, flags)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `event` | input | `NodeEvent` of kind `NODE_EV_WORK_DONE` of `LANTERN_VALID` |
+| `flags` | input | u64 in a register: the answer flags (`API_R_CLOSE`, `API_R_KEEP`) |
+
+### Function does
+
+- No record: 200 to the connection `target`.
+- More records than `NODE_LOCAL_PLACES`, or than the free entries of the messages part: 500 to the connection.
+- Else a local `NodeApi` entry, then for each record in order a `NodeMessage` of the operation's topic, its bytes by lantern_node_message_bytes, then lantern_node_message_run of `LIBP2P_MSG_NEW` (node.md, Local messages).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_api_local_start`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Argument order: `event`, `flags`.
 
 ## Function `lantern_node_api_lookup`
 
@@ -8705,7 +8838,8 @@ lantern_node_api_submit_done(event)
 ### Function does
 
 - The body's bytes go (node.md, lantern_node_step).
-- Each valid operation joins the pool, goes out on its topic with `NODE_FLAG_SUBSCRIBED`, and an attester slashing or a payload attestation message to fork choice.
+- publishExecutionPayloadBid and submitProposerPreferences of `LANTERN_VALID`: lantern_node_api_local_start of the event, which answers after the last local message (node.md, Local messages).
+- Else each valid operation joins the pool, goes out on its topic with `NODE_FLAG_SUBSCRIBED`, and an attester slashing or a payload attestation message to fork choice.
 - Then the answer to the connection.
 
 ### Function never
@@ -11168,6 +11302,14 @@ A validator by its index or by its public key.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_api_failure_bits`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_api_failures`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -11857,6 +11999,22 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_node_api_ids`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_api_local`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_api_local_start`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

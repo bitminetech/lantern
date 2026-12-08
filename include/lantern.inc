@@ -1536,6 +1536,10 @@
 .set NodeApi__mem, 720
 .set NodeApi_position, NodeApi_cursor    /* the validator streams: the next index */
 .set NodeApi_statuses, NodeApi_cursor + 8   /* the validator streams: the status bits */
+.set NodeApi_failures, NodeApi_cursor    /* a local entry (node.md, Local messages): the bit of each place of a REJECT */
+.set NodeApi_left, NodeApi_slot          /* a local entry: the records whose result is still to come */
+.set NodeApi_records, NodeApi_member     /* a local entry: its records */
+.set NODE_LOCAL_PLACES, (NodeApi_slot - NodeApi_cursor) * 8   /* the most records of a local entry */
 .set API_STREAM_CLOSE, 1
 .set API_STREAM_HTTP10, 2
 .set API_STREAM_SSZ, 4
@@ -1729,6 +1733,8 @@
 .set NODE_JSON_ENVELOPE, 28                /* a SignedExecutionPayloadEnvelope, from gloas */
 .set NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE, 29  /* a PayloadAttestationMessage, from gloas */
 .set NODE_JSON_PAYLOAD_ATTESTATION, 30     /* a PayloadAttestation, from gloas */
+.set NODE_JSON_EXECUTION_PAYLOAD_BID, 31  /* a SignedExecutionPayloadBid, from gloas */
+.set NODE_JSON_PROPOSER_PREFERENCES, 32   /* a SignedProposerPreferences, from gloas */
 .set NODE_JSON_BLOCK_CONTENTS, 20        /* lantern's BlockContents, from deneb */
 .set NodePool_topic, 0                   /* NodePool (node.md): GOSSIP_* of the operation; 0 for a free entry */
 .set NodePool_state, 8                   /* NODE_POOL_* */

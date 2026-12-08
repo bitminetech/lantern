@@ -5512,7 +5512,19 @@ LOCAL_FUNCTION lantern_node_event
     test    %rcx, %rcx
     cmovz   %rdx, %rsi
     mov     %rsi, S7(%rsp)
-    mov     NodeAction_target(%r12), %rdi
+    mov     NodeAction_target(%r12), %rax   # a valid local message (node.md, Local messages): with NODE_FLAG_SUBSCRIBED its publish, its bytes in the event
+    bt      $63, %rax
+    jnc     631f
+    cmpq    $LIBP2P_ACCEPT, S7(%rsp)
+    jne     631f
+    testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)
+    jz      631f
+    movzbl  NodeAction_arg(%r12), %edi
+    lea     NodeEvent_chunk(%r12), %rsi
+    xor     %edx, %edx
+    call    lantern_node_publish
+631: mov    NodeAction_target(%r12), %rdi
+    mov     S7(%rsp), %rsi
     call    lantern_node_validation
     mov     NodeAction_state_b(%r12), %rdi  # the proposer state: 1 use less, or it goes
     call    lantern_node_gossip_state_done
@@ -7438,10 +7450,17 @@ LOCAL_FUNCTION lantern_node_room
 1:  ret
 END_FUNCTION lantern_node_room
 
-/* A VALIDATION of the libp2p message handle rdi with the result rsi. */
+/*
+ * A VALIDATION of the libp2p message handle rdi with the result rsi; for a handle of bit 63, a local
+ * message's, lantern_node_api_local instead (node.md, Local messages).
+ */
 LOCAL_FUNCTION lantern_node_validation
     FRAME 16
-    mov     %rdi, (%rsp)
+    bt      $63, %rdi
+    jnc     2f
+    call    lantern_node_api_local
+    jmp     1f
+2:  mov     %rdi, (%rsp)
     mov     %rsi, 8(%rsp)
     mov     $LIBP2P_EV_VALIDATION_SIZE, %edi
     call    lantern_node_out
@@ -9132,8 +9151,25 @@ LOCAL_FUNCTION lantern_node_message
     jz      2f
     movq    $NODE_MESSAGE_CORRUPT, NodeMessage_state(%r13)
     jmp     99f
-2:  mov     NodeMessage_topic(%r13), %rax   # the slot and parent root of a block or a block header
+2:  mov     %r13, %rdi
     mov     S9(%rsp), %rsi
+    call    lantern_node_message_bytes
+99: mov     S8(%rsp), %rax
+    mov     %rax, (%r14)
+    LEAVE 64
+END_FUNCTION lantern_node_message
+
+/*
+ * The uncompressed bytes of the ByteList rsi of the NodeMessage rdi (node.md, NodeMessage): the slot
+ * and the parent root its topic reads from them (a block or a block header, a sidecar, an
+ * envelope, a bid, preferences, a PTC message, an aggregate), then a BYTES_PUT of them as its
+ * data_id, its length, and NODE_MESSAGE_ID. r13 the entry, S9 the bytes.
+ */
+LOCAL_FUNCTION lantern_node_message_bytes
+    ENTER 0
+    mov     %rdi, %r13
+    mov     %rsi, S9(%rsp)
+    mov     NodeMessage_topic(%r13), %rax   # the slot and parent root of a block or a block header
     mov     16(%rsi), %rcx
     add     $24, %rsi
     cmp     $GOSSIP_BEACON_BLOCK, %rax
@@ -9235,27 +9271,35 @@ LOCAL_FUNCTION lantern_node_message
     mov     16(%rcx), %rcx
     mov     %rcx, NodeMessage_length(%r13)
     movq    $NODE_MESSAGE_ID, NodeMessage_state(%r13)
-99: mov     S8(%rsp), %rax
-    mov     %rax, (%r14)
-    LEAVE 64
-END_FUNCTION lantern_node_message
+    LEAVE 0
+END_FUNCTION lantern_node_message_bytes
 
-/*
- * The MESSAGE_STATUS rdi of libp2p. NEW: a GOSSIP work with the head state, for a block, a block
- * header, a bid or preferences a copy of its parent's (dependent root's) post-state, and the state
- * of the justified root (gloas: node.md, the gossip states); or a VALIDATION when the node holds
- * no bytes for it. Else its bytes and its entry go. r12 the notice, r13 the entry, S7 the head
- * state, S8 the proposer state, S9 the justified state.
- */
+/* The MESSAGE_STATUS rdi of libp2p: lantern_node_message_run of its message's entry, when the node holds one. Locals: the status. */
 LOCAL_FUNCTION lantern_node_message_status
-    ENTER 0
-    mov     %rdi, %r12
-    mov     LIBP2P_ACT_HANDLE(%r12), %rdi
+    FRAME 16
+    mov     LIBP2P_ACT_STATUS(%rdi), %rax
+    mov     %rax, (%rsp)
+    mov     LIBP2P_ACT_HANDLE(%rdi), %rdi
     call    lantern_node_find_message
     cmp     $-1, %rax
-    je      99f
-    mov     %rdx, %r13
-    cmpq    $LIBP2P_MSG_NEW, LIBP2P_ACT_STATUS(%r12)
+    je      9f
+    mov     %rdx, %rdi
+    mov     (%rsp), %rsi
+    call    lantern_node_message_run
+9:  UNFRAME 16
+END_FUNCTION lantern_node_message_status
+
+/*
+ * The NodeMessage rdi of the status rsi (LIBP2P_MSG_*). NEW: a GOSSIP work with the head state, for
+ * a block, a block header, a bid or preferences a copy of its parent's (dependent root's)
+ * post-state, and the state of the justified root (gloas: node.md, the gossip states); or a
+ * VALIDATION when the node holds no bytes for it. Else its bytes and its entry go. r13 the entry,
+ * S7 the head state, S8 the proposer state, S9 the justified state.
+ */
+LOCAL_FUNCTION lantern_node_message_run
+    ENTER 0
+    mov     %rdi, %r13
+    cmp     $LIBP2P_MSG_NEW, %rsi
     jne     80f
     mov     NodeMessage_state(%r13), %rax
     cmp     $NODE_MESSAGE_ID, %rax
@@ -9408,8 +9452,8 @@ LOCAL_FUNCTION lantern_node_message_status
     call    lantern_node_ids
 81: mov     %r13, %rdi
     call    lantern_node_drop_message
-99: LEAVE 0
-END_FUNCTION lantern_node_message_status
+    LEAVE 0
+END_FUNCTION lantern_node_message_run
 
 /* ------------------------------------------------------------ sync */
 
@@ -11502,7 +11546,7 @@ END_FUNCTION lantern_node_block_entry
  * events, L+72 the action room kept for the node, L+80 wakeup, L+88 libp2p's StepResult, L+96
  * libp2p's actions, L+104 the libp2p steps, L+112 a stream waits, L+120 the GOSSIP WORK_DONE events,
  * L+128 the bytes of the ENGINE events, L+136 1 with an ENR event,
- * L+144 the POW_BLOCK events.
+ * L+144 the POW_BLOCK events, L+224 the publishes of the pool POSTs, L+232 the records of local messages.
  */
 FUNCTION lantern_node_step
     ENTER 240
@@ -11531,6 +11575,7 @@ FUNCTION lantern_node_step
     movq    $0, (L + 208)(%rsp)              # API: the largest scratch, and the API events
     movq    $0, (L + 216)(%rsp)
     movq    $0, (L + 224)(%rsp)             # the p2p_out bytes of the pool POSTs' publishes
+    movq    $0, (L + 232)(%rsp)             # the records of local messages
     mov     %r12, %rdi
 1:  cmp     %r13, %rdi
     jae     5f
@@ -11598,6 +11643,20 @@ FUNCTION lantern_node_step
     jne     201f
     inc     %r9
     incq    (L + 120)(%rsp)
+    btq     $63, NodeAction_target(%rdi)    # a local message (node.md, Local messages): an API answer's actions; of LANTERN_VALID, its bytes inside, and subscribed their publish
+    jnc     201f
+    add     $2048, %r10
+    cmpq    $0, NodeEvent_result(%rdi)
+    jne     22f
+    testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)
+    jz      202f
+    lea     512(,%rcx,2), %rax
+    add     %rax, (L + 224)(%rsp)
+    lea     (SNAPPY_SCRATCH_COMPRESS + 192)(%rcx), %rax
+    cmp     (L + 208)(%rsp), %rax
+    jbe     202f
+    mov     %rax, (L + 208)(%rsp)
+    jmp     202f
 201: mov    NodeAction_work_kind(%rdi), %rsi    # SERVE, and NEW_PAYLOAD or FORKCHOICE of LANTERN_VALID: a ByteList of the chunk inside
     cmp     $NODE_WORK_IMPORT_BLOCK, %rsi   # a valid IMPORT_BLOCK: a work for each vote
     jne     204f
@@ -11657,7 +11716,16 @@ FUNCTION lantern_node_step
     call    lantern_node_submit_check
     test    %rax, %rax
     jnz     7f
-    add     %rcx, %r10                      # twice its bytes of actions
+    movzbl  NodeAction_arg(%rdi), %eax      # a bid's or preferences': a message entry and a GOSSIP work's actions for each record (node.md, Local messages)
+    cmp     $API_OP_PUBLISH_EXECUTION_PAYLOAD_BID, %eax
+    je      2314f
+    cmp     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %eax
+    jne     2315f
+2314: mov   NodeEvent_index(%rdi), %rax
+    add     %rax, (L + 232)(%rsp)
+    imul    $(NODE_ACT_WORK_SIZE + 64), %rax, %rax
+    lea     4096(%r10,%rax), %r10
+2315: add   %rcx, %r10                      # twice its bytes of actions
     testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx) # subscribed: p2p_out for its publishes, and scratch for one
     jz      22f
     imul    $512, NodeEvent_index(%rdi), %rax
@@ -11888,6 +11956,14 @@ FUNCTION lantern_node_step
     add     %rdx, %rcx
 54: cmp     %rcx, %rax
     jb      86f
+    mov     Node_blobs(%rbx), %rax          # messages: one for each record of a bid or preferences
+    sub     Node_messages(%rbx), %rax
+    xor     %edx, %edx
+    mov     $NodeMessage__mem, %ecx
+    div     %rcx
+    sub     (Node_messages + 8)(%rbx), %rax
+    cmp     (L + 232)(%rsp), %rax
+    jb      8601f
     mov     Node_engine_in(%rbx), %rax      # engine_in: the bytes of the ENGINE events
     mov     (%rbx,%rax), %rcx
     sub     $24, %rcx
@@ -12178,6 +12254,8 @@ FUNCTION lantern_node_step
 85: mov     $NodeRoom_blocks, %ecx          # a part of the node: the NodeRoom field of its capacity
     jmp     82f
 86: mov     $NodeRoom_blobs, %ecx
+    jmp     82f
+8601: mov   $NodeRoom_messages, %ecx
     jmp     82f
 87: mov     $NodeRoom_engine_bytes, %ecx
     jmp     82f
@@ -12606,7 +12684,14 @@ FUNCTION lantern_node_run
     LEAVE 208
 60: cmp     $NODE_WORK_GOSSIP, %rax
     jne     70f
-    mov     %rbp, %rdi                      # GOSSIP: the fork of the store's slot; a head state of another: IGNORE
+    btq     $63, NodeAction_target(%r12)    # GOSSIP of a local message (node.md, Local messages): room for its bytes
+    jnc     601f
+    mov     16(%r14), %rax
+    add     $(NodeEvent_chunk + 24 + 7), %rax
+    and     $-8, %rax
+    cmp     %rax, S9(%rsp)
+    jb      68f
+601: mov    %rbp, %rdi                      # the fork of the store's slot; a head state of another: IGNORE
     call    lantern_node_store_slot
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
@@ -12693,6 +12778,36 @@ FUNCTION lantern_node_run
     mov     NodeGossip_justified(%rax), %r9
     FORK_CALL node_gossip
     add     $64, %rsp
+    test    %rax, %rax
+    jnz     67f
+    btq     $63, NodeAction_target(%r12)    # a valid local message: its bytes in a ByteList at NodeEvent_chunk
+    jnc     67f
+    mov     S8(%rsp), %rdi
+    cmpq    $0, NodeEvent_result(%rdi)
+    jne     67f
+    mov     16(%r14), %rdx
+    lea     (24 + 7)(%rdx), %rax
+    and     $-8, %rax
+    lea     NodeEvent_chunk(%rdi), %rcx
+    mov     %rax, (%rcx)
+    movq    $24, 8(%rcx)
+    mov     %rdx, 16(%rcx)
+    add     $NodeEvent_chunk, %rax
+    mov     %rax, (%rdi)
+    lea     (NodeEvent_chunk + 24)(%rdi), %rdi
+    mov     8(%r14), %rsi
+    add     %r14, %rsi
+    call    lantern_copy
+    mov     S8(%rsp), %rax                  # zero bytes after them
+    mov     16(%r14), %rcx
+    lea     (NodeEvent_chunk + 24)(%rax,%rcx), %rdi
+    mov     (%rax), %rsi
+    sub     $(NodeEvent_chunk + 24), %rsi
+    sub     %rcx, %rsi
+    call    lantern_zero
+    xor     %eax, %eax
+67: LEAVE 208
+68: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 208
 69: mov     S8(%rsp), %rcx
     movq    $LANTERN_GOSSIP_IGNORE, NodeEvent_result(%rcx)

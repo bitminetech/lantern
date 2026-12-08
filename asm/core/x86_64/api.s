@@ -1831,8 +1831,11 @@ LOCAL_FUNCTION lantern_api_body
     UNFRAME 16
 10: mov     8(%rsp), %rsi
     cmp     $API_OP_SUBMIT_POOL_BLS_TO_EXECUTION_CHANGE, %rsi
+    je      101f
+    cmp     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %rsi
     jne     11f
-    # {"code":400,"message":"BAD_REQUEST","failures":[…]}: rbp the event of the work
+    # {"code":400,"message":"BAD_REQUEST","failures":[…]}: rbp the event of the work, or the local entry of submitProposerPreferences
+101:
     API_LIT api_e_code
     mov     (%rsp), %rax
     mov     (%rax), %rdi
@@ -1845,7 +1848,11 @@ LOCAL_FUNCTION lantern_api_body
     mov     $24, %esi
     call    lantern_api_code_text
     API_LIT api_f_list
+    cmpq    $API_OP_SUBMIT_POOL_BLS_TO_EXECUTION_CHANGE, 8(%rsp)
+    jne     103f
     call    lantern_api_failures
+    UNFRAME 16
+103: call   lantern_api_failure_bits
     UNFRAME 16
 11: mov     8(%rsp), %rsi
     cmp     $API_OP_GET_PEERS, %rsi
@@ -10799,6 +10806,12 @@ LOCAL_FUNCTION lantern_node_submit_topic
     mov     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %eax
     cmp     $API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES, %rdi
     je      9f
+    mov     $GOSSIP_EXECUTION_PAYLOAD_BID, %eax
+    cmp     $API_OP_PUBLISH_EXECUTION_PAYLOAD_BID, %rdi
+    je      9f
+    mov     $GOSSIP_PROPOSER_PREFERENCES, %eax
+    cmp     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %rdi
+    je      9f
     xor     %eax, %eax
 9:  ret
 END_FUNCTION lantern_node_submit_topic
@@ -12694,6 +12707,37 @@ LOCAL_FUNCTION lantern_api_failures
 END_FUNCTION lantern_api_failures
 
 /*
+ * The failures of the local entry rbp of submitProposerPreferences (node.md, Local messages):
+ * {"index":<i>,"message":"REJECT"} for each place i below NodeApi_records whose bit is set in
+ * NodeApi_failures, with , between, then ]}. Locals: the place, the failures written.
+ */
+LOCAL_FUNCTION lantern_api_failure_bits
+    FRAME 16
+    movq    $0, (%rsp)
+    movq    $0, 8(%rsp)
+1:  mov     (%rsp), %rcx
+    cmp     NodeApi_records(%rbp), %rcx
+    jae     9f
+    mov     %rcx, %rax
+    shr     $6, %rax
+    mov     NodeApi_failures(%rbp,%rax,8), %rax
+    bt      %rcx, %rax
+    jnc     3f
+    cmpq    $0, 8(%rsp)
+    je      2f
+    API_LIT api_p_comma
+2:  API_LIT api_f_index
+    mov     (%rsp), %rdi
+    call    lantern_api_dec
+    API_LIT api_f_reject
+    incq    8(%rsp)
+3:  incq    (%rsp)
+    jmp     1b
+9:  API_LIT api_v_end
+    UNFRAME 16
+END_FUNCTION lantern_api_failure_bits
+
+/*
  * (connection rdi, route rsi, flags rdx, request rcx, view r8) -> rax: a pool POST (node.md,
  * NODE_EV_API): a NODE_ACT_BYTES_PUT of the body and a NODE_WORK_API_SUBMIT; 0 once queued, else
  * the status of the error to answer. Locals: the connection, the flags, the route, the view, the
@@ -12708,8 +12752,14 @@ LOCAL_FUNCTION lantern_node_api_submit
     cmpq    $API_TYPE_SSZ, ApiRoute_body(%rsi)  # an SSZ body: an answer flag
     jne     11f
     orq     $API_ANSWER_SSZ, 8(%rsp)
-11: cmpq    $API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES, ApiRoute_op(%rsi)  # payload attestation messages: the header's fork and the store's of gloas on
+11: mov     ApiRoute_op(%rsi), %rax    # payload attestation messages, a bid, preferences: the header's fork and the store's of gloas on
+    cmp     $API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES, %rax
+    je      14f
+    cmp     $API_OP_PUBLISH_EXECUTION_PAYLOAD_BID, %rax
+    je      14f
+    cmp     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %rax
     jne     13f
+14:
     cmpq    $FORK_GLOAS, ApiRoute_consensus_version(%rsi)
     jb      80f
     cmpq    $FORK_GLOAS, ApiView_fork(%r8)
@@ -12883,6 +12933,177 @@ LOCAL_FUNCTION lantern_node_proposer_put
 END_FUNCTION lantern_node_proposer_put
 
 /*
+ * (event rdi, answer flags rsi): the records of a valid NODE_WORK_API_SUBMIT of
+ * publishExecutionPayloadBid or submitProposerPreferences (node.md, Local messages): a local
+ * NodeApi entry that counts them, then each a NodeMessage of the topic whose handle has bit 63,
+ * the entry's index from bit 32 and the record's place, on the gossip path of
+ * lantern_node_message_run. No record: 200; more than NODE_LOCAL_PLACES, or past the room of the
+ * messages: 500. r12 the event, r13 the record, r14 the entry, S7 the topic, S8 the entry's index,
+ * S9 the answer flags. Locals: L the records left, L+8 the place, L+16 the message.
+ */
+LOCAL_FUNCTION lantern_node_api_local_start
+    ENTER 32
+    mov     %rdi, %r12
+    mov     %rsi, S9(%rsp)
+    movzbl  NodeAction_arg(%r12), %edi
+    call    lantern_node_submit_topic
+    mov     %rax, S7(%rsp)
+    mov     NodeEvent_index(%r12), %rcx
+    test    %rcx, %rcx
+    jz      80f
+    cmp     $NODE_LOCAL_PLACES, %rcx
+    ja      81f
+    mov     Node_blobs(%rbx), %rax          # room for each message
+    sub     Node_messages(%rbx), %rax
+    xor     %edx, %edx
+    mov     $NodeMessage__mem, %esi
+    div     %rsi
+    sub     (Node_messages + 8)(%rbx), %rax
+    cmp     %rax, %rcx
+    ja      81f
+    call    lantern_node_api_new
+    mov     %rax, S8(%rsp)
+    mov     %rdx, %r14
+    mov     %rdx, %rdi
+    mov     $NodeApi__mem, %esi
+    call    lantern_zero
+    mov     NodeAction_target(%r12), %rax
+    mov     %rax, NodeApi_connection(%r14)
+    mov     NodeAction_arg(%r12), %rax
+    movzbl  %al, %ecx
+    mov     %rcx, NodeApi_op(%r14)
+    mov     %rax, %rcx                      # the answer's flags: API_STREAM_CLOSE, API_STREAM_HTTP10
+    shr     $8, %rcx
+    and     $(API_STREAM_CLOSE | API_STREAM_HTTP10), %ecx
+    or      $API_STREAM_BUSY, %ecx
+    mov     %rcx, NodeApi_flags(%r14)
+    shr     $16, %rax
+    mov     %rax, NodeApi_fork(%r14)
+    mov     NodeEvent_index(%r12), %rax
+    mov     %rax, NodeApi_left(%r14)
+    mov     %rax, NodeApi_records(%r14)
+    mov     %rax, L(%rsp)
+    movq    $0, (L + 8)(%rsp)
+    mov     (NodeEvent_chunk + 8)(%r12), %r13
+    lea     NodeEvent_chunk(%r12,%r13), %r13
+1:  cmpq    $0, L(%rsp)
+    je      9f
+    PART    %rdi, %rcx, %rbx, Node_messages # the message
+    imul    $NodeMessage__mem, %rcx, %rax
+    add     %rax, %rdi
+    inc     %rcx
+    mov     %rcx, (Node_messages + 8)(%rbx)
+    mov     %rdi, (L + 16)(%rsp)
+    mov     $NodeMessage__mem, %esi
+    call    lantern_zero
+    mov     (L + 16)(%rsp), %rdi
+    mov     S8(%rsp), %rax
+    shl     $32, %rax
+    or      (L + 8)(%rsp), %rax
+    bts     $63, %rax
+    mov     %rax, NodeMessage_handle(%rdi)
+    mov     S7(%rsp), %rax
+    mov     %rax, NodeMessage_topic(%rdi)
+    lea     16(%r13), %rsi
+    call    lantern_node_message_bytes
+    mov     (L + 16)(%rsp), %rdi
+    mov     $LIBP2P_MSG_NEW, %esi
+    call    lantern_node_message_run
+    mov     16(%r13), %rax                  # the next record
+    lea     16(%r13,%rax), %r13
+    decq    L(%rsp)
+    incq    (L + 8)(%rsp)
+    jmp     1b
+9:  LEAVE 32
+80: mov     NodeAction_target(%r12), %rdi   # no record: 200
+    xor     %esi, %esi
+    mov     $200, %edx
+    xor     %ecx, %ecx
+    mov     S9(%rsp), %r8
+    call    lantern_node_api_send
+    LEAVE 32
+81: mov     NodeAction_target(%r12), %rdi   # no room: 500
+    xor     %esi, %esi
+    mov     $500, %edx
+    mov     $API_BODY_ERROR, %ecx
+    mov     S9(%rsp), %r8
+    call    lantern_node_api_send
+    LEAVE 32
+END_FUNCTION lantern_node_api_local_start
+
+/*
+ * The result rsi (LIBP2P_ACCEPT, LIBP2P_IGNORE or LIBP2P_REJECT) of the local message of handle
+ * rdi (node.md, Local messages): a REJECT sets the bit of its place in NodeApi_failures of its
+ * entry; after the last record, the entry's answer, then its end: 200 with no failure; else 400,
+ * an ErrorMessage for a bid, an IndexedErrorMessage of the places for preferences; with
+ * API_STREAM_GONE no answer. A handle of no such entry or place changes nothing. Locals: the entry.
+ */
+LOCAL_FUNCTION lantern_node_api_local
+    FRAME 16
+    mov     %rdi, %rax                      # the entry
+    shr     $32, %rax
+    btr     $31, %eax
+    PART    %r10, %r11, %rbx, Node_api
+    cmp     %r11, %rax
+    jae     9f
+    imul    $NodeApi__mem, %rax, %rax
+    add     %rax, %r10
+    mov     %r10, (%rsp)
+    cmpq    $0, NodeApi_connection(%r10)
+    je      9f
+    cmpq    $0, NodeApi_left(%r10)
+    je      9f
+    mov     %edi, %ecx                      # the place
+    cmp     NodeApi_records(%r10), %rcx
+    jae     9f
+    cmp     $LIBP2P_REJECT, %rsi
+    jne     1f
+    mov     %rcx, %rax                      # a REJECT: its bit
+    shr     $6, %rax
+    mov     NodeApi_failures(%r10,%rax,8), %rdx
+    bts     %rcx, %rdx
+    mov     %rdx, NodeApi_failures(%r10,%rax,8)
+1:  decq    NodeApi_left(%r10)              # one record less; after the last, the answer
+    jnz     9f
+    mov     NodeApi_flags(%r10), %rax
+    and     $~API_STREAM_BUSY, %rax
+    mov     %rax, NodeApi_flags(%r10)
+    test    $API_STREAM_GONE, %rax          # API_STREAM_GONE: no answer
+    jnz     8f
+    mov     %rax, %r8                       # API_STREAM_CLOSE is API_R_CLOSE; HTTP/1.0 kept open says so
+    and     $API_R_CLOSE, %r8
+    jnz     2f
+    test    $API_STREAM_HTTP10, %rax
+    jz      2f
+    mov     $API_R_KEEP, %r8d
+2:  mov     NodeApi_connection(%r10), %rdi
+    xor     %esi, %esi
+    mov     $200, %edx
+    xor     %ecx, %ecx
+    mov     NodeApi_records(%r10), %rax     # a failure: 400
+    add     $63, %rax
+    shr     $6, %rax
+    lea     NodeApi_failures(%r10), %r9
+3:  test    %rax, %rax
+    jz      5f
+    cmpq    $0, (%r9)
+    jne     4f
+    add     $8, %r9
+    dec     %rax
+    jmp     3b
+4:  mov     $400, %edx
+    mov     $API_BODY_ERROR, %ecx
+    cmpq    $API_OP_SUBMIT_PROPOSER_PREFERENCES, NodeApi_op(%r10)
+    jne     5f
+    mov     %r10, %rsi
+    mov     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %ecx
+5:  call    lantern_node_api_send
+8:  mov     (%rsp), %rdi
+    call    lantern_node_api_end
+9:  UNFRAME 16
+END_FUNCTION lantern_node_api_local
+
+/*
  * The NODE_EV_WORK_DONE rdi of a NODE_WORK_API_SUBMIT (node.md, lantern_node_step): the body's
  * bytes go; each valid operation joins the pool, goes out on its topic with NODE_FLAG_SUBSCRIBED,
  * and an attester slashing or a PTC message to fork choice; then the answer to the connection. rbx the node, rbp
@@ -12912,7 +13133,15 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     mov     %rax, S9(%rsp)
     cmpq    $0, NodeEvent_result(%r12)
     jne     80f
-    movq    $0, S8(%rsp)
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rax  # a bid and preferences: local messages, answered after their checks
+    je      13f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rax
+    jne     14f
+13: mov     %r12, %rdi
+    mov     (L + 8)(%rsp), %rsi
+    call    lantern_node_api_local_start
+    LEAVE 48
+14: movq    $0, S8(%rsp)
     mov     NodeEvent_index(%r12), %rax
     mov     %rax, S7(%rsp)
     mov     (NodeEvent_chunk + 8)(%r12), %r13
@@ -13407,6 +13636,9 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     cmp     $API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES, %edi
     sete    %cl
     or      %cl, %al
+    cmp     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %edi
+    sete    %cl
+    or      %cl, %al
     mov     %rax, (L + 40)(%rsp)
     mov     %rdi, (L + 48)(%rsp)
     call    lantern_node_submit_topic
@@ -13441,8 +13673,16 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     mov     $NODE_JSON_CONTRIBUTION_AND_PROOF, %eax
     jmp     13f
 15: cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rax  # a PTC message: PayloadAttestationMessage
-    jne     18f
+    jne     19f
     mov     $NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE, %eax
+    jmp     13f
+19: cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rax  # a bid: SignedExecutionPayloadBid
+    jne     191f
+    mov     $NODE_JSON_EXECUTION_PAYLOAD_BID, %eax
+    jmp     13f
+191: cmp    $GOSSIP_PROPOSER_PREFERENCES, %rax   # preferences: SignedProposerPreferences
+    jne     18f
+    mov     $NODE_JSON_PROPOSER_PREFERENCES, %eax
     jmp     13f
 18: cmp     $GOSSIP_BEACON_ATTESTATION, %rax    # an attestation: of the fork's type
     jne     12f
@@ -13590,7 +13830,24 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     MOVQ    %r8, PTC_SIZE
     cmpq    $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, (L + 16)(%rsp)
     je      45f
-    cmpq    $GOSSIP_BEACON_AGGREGATE_AND_PROOF, (L + 16)(%rsp)
+    mov     $172, %ecx                      # preferences: SignedProposerPreferences
+    MOVQ    %r8, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
+    cmpq    $GOSSIP_PROPOSER_PREFERENCES, (L + 16)(%rsp)
+    je      45f
+    cmpq    $GOSSIP_EXECUTION_PAYLOAD_BID, (L + 16)(%rsp)  # a bid: the whole body, one item
+    jne     46f
+    test    %rax, %rax
+    jz      90f
+    mov     %rax, %rsi
+    mov     S9(%rsp), %r9
+    mov     S8(%rsp), %r10
+    call    lantern_node_submit_copy
+    test    %rax, %rax
+    jnz     97f
+    mov     %rdx, S9(%rsp)
+    movq    $1, (L + 32)(%rsp)
+    jmp     30f
+46: cmpq    $GOSSIP_BEACON_AGGREGATE_AND_PROOF, (L + 16)(%rsp)
     je      42f
     cmpq    $FORK_ELECTRA, (L + 24)(%rsp)
     jb      42f
@@ -13678,8 +13935,13 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     mov     %rax, (NodeEvent_chunk + 16)(%rdi)
     mov     (L + 32)(%rsp), %rax
     mov     %rax, NodeEvent_index(%rdi)
-    cmpq    $0, (L + 16)(%rsp)              # the subscriptions: their checks, no gossip validation
-    je      50f
+    mov     (L + 16)(%rsp), %rax            # the subscriptions: their checks, no gossip validation
+    test    %rax, %rax
+    jz      50f
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rax  # a bid and preferences: each a local message (node.md, Local messages)
+    je      39f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rax
+    je      39f
     mov     L(%rsp), %rdi                   # seen has a key free for each operation, for a sync message one a subnet
     mov     Seen_bits(%rdi), %rax
     sub     Seen_keys(%rdi), %rax

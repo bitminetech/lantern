@@ -675,6 +675,7 @@ def cases(fork, preset):
     proposer_slashing, attester_slashing, op_events = run(spec, schedule(fork), lambda: op_event_messages(spec, state))
     if fork == "gloas":  # the pool of payload attestations, the clock in the anchor's slot (beacon-api.md)
         yield "api", "anchor_slot_ptc", api_cases(fork, preset, ptc=True)
+        yield "api", "next_epoch_local", api_cases(fork, preset, local=True)
     if fork != "gloas":  # the api, payload and produce cases of gloas join at step 8d (glamsterdam-design.md)
         yield "api", "anchor_epoch_2", api_cases(fork, preset)
         late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
@@ -2447,7 +2448,7 @@ POOL_POSTS = ("submitPoolVoluntaryExit", "submitPoolProposerSlashings", "submitP
               "submitPoolBLSToExecutionChange", "submitPoolAttestationsV2", "publishAggregateAndProofsV2",
               "submitPoolSyncCommitteeSignatures", "publishContributionAndProofs", "prepareBeaconCommitteeSubnet",
               "prepareSyncCommitteeSubnets", "prepareBeaconProposer", "registerValidator",
-              "submitPayloadAttestationMessages")
+              "submitPayloadAttestationMessages", "publishExecutionPayloadBid", "submitProposerPreferences")
 PENDING = {"getPendingDeposits": "pending_deposits", "getPendingPartialWithdrawals": "pending_partial_withdrawals",
            "getPendingConsolidations": "pending_consolidations", "getBuilderPendingPayments": "builder_pending_payments",
            "getBuilderPendingWithdrawals": "builder_pending_withdrawals"}
@@ -3345,6 +3346,100 @@ def ptc_requests(spec, fork, v, by_name, add):
     add("ptc_get_accept_other", api_route.base(get, accept=b"text/html"), want=listing(items))
 
 
+LOCAL_TIME_MS = 200  # the local case's clock: this long after the start of the first slot of the epoch after the anchor's
+
+
+def local_requests(spec, fork, v, by_name, add):
+    """submitProposerPreferences and publishExecutionPayloadBid (beacon-api.md; node.md, Local messages) of
+    a node whose clock is in the first slot of the epoch after its anchor's: each item's result is the
+    spec's gossip validation with a Seen the requests fill, each request run twice, as the runner does; a
+    REJECT is a failure, an IGNORE is not. Preferences of proposal slots of the next epoch with the anchor
+    as dependent root: two of their proposers and one of another validator (400, its place), as SSZ, none
+    (200), a body of no JSON (400), and a header of fulu (400). Bids of the current slot on the anchor: one
+    with an execution payment (REJECT, 400) as JSON and as SSZ, and one two slots past the next (IGNORE,
+    200)."""
+    import api_route
+    from json_codec import to_json
+    from eth_consensus_specs.utils import bls
+    state = v["states"][v["slot"]].copy()
+    store = spec.get_forkchoice_store(state, v["block"])
+    spec.on_tick(store, v["time_ms"])
+    seen = empty_seen(spec)
+    spe = int(spec.SLOTS_PER_EPOCH)
+    slot = v["slot"] + spe  # the clock's slot: the lookahead start of the next epoch
+    ahead = state.copy()
+    spec.process_slots(ahead, spec.Slot(slot))
+    n = len(state.validators)
+
+    def prefs(p, index):
+        msg = spec.ProposerPreferences(dependent_root=v["root"], proposal_slot=p, validator_index=index,
+                                       fee_recipient=b"\x11" * 20, target_gas_limit=30_000_000)
+        domain = spec.compute_domain(spec.DOMAIN_PROPOSER_PREFERENCES,
+                                     spec.compute_fork_version(spec.compute_epoch_at_slot(p)), state.genesis_validators_root)
+        return spec.SignedProposerPreferences(message=msg, signature=bls.Sign(KEYS.privkeys[index],
+                                                                              spec.compute_signing_root(msg, domain)))
+
+    def proposer(p):
+        return int(ahead.proposer_lookahead[p - slot])
+
+    def bid(s, payment):
+        msg = spec.ExecutionPayloadBid(parent_block_hash=b"\x21" * 32, parent_block_root=v["root"], block_hash=b"\x22" * 32,
+                                       fee_recipient=b"\x11" * 20, gas_limit=30_000_000, builder_index=0, slot=s, value=1,
+                                       execution_payment=payment)
+        return spec.SignedExecutionPayloadBid(message=msg)
+
+    def bad_request(close, keep_alive, failures=None):
+        body = b'{"code":400,"message":"BAD_REQUEST"'
+        if failures is not None:
+            body += b',"failures":[' + b",".join(b'{"index":%d,"message":"REJECT"}' % i for i in failures) + b"]"
+        return response(400, body + b"}", close=close, keep_alive=keep_alive)
+
+    def post(name, op_name, items, body, validate, many, content_type=b"application/json", version=None):
+        """items: the decoded items, or None for a body the node refuses whole."""
+        answers = []
+        for _ in range(2):
+            if items is None:
+                answers.append(("bad", None))
+                continue
+            results = [gossip_result(spec, validate, seen, store, x, v["time_ms"]) for x in items]
+            failures = [i for i, r in enumerate(results) if r == "REJECT"]
+            answers.append(("ok", None) if not failures else ("bad", failures if many else None))
+        if answers[0] != answers[1]:
+            raise RuntimeError(f"{name}: the two runs answer differently")
+        status, failures = answers[0]
+        want = (lambda c, k: response(200, close=c, keep_alive=k)) if status == "ok" else \
+            (lambda c, k: bad_request(c, k, failures))
+        op = by_name[op_name]
+        req = api_route.request(op["method"], api_route.fill(op, None), b"", content_type=content_type,
+                                version=version or fork.encode())
+        add(name, req, body=body, want=want)
+        return answers[0]
+
+    vp = spec.validate_proposer_preferences_gossip
+    p1, p2, p3, p4, p5 = (slot + spe + k for k in (1, 2, 3, 4, 5))
+    listed = [prefs(p1, proposer(p1)), prefs(p2, (proposer(p2) + 1) % n), prefs(p3, proposer(p3))]
+    body = ("[" + ",".join(to_json(x) for x in listed) + "]").encode()
+    if post("local_prefs", "submitProposerPreferences", listed, body, vp, True) != ("bad", [1]):
+        raise RuntimeError("local_prefs: the spec's verdicts are not VALID, REJECT, VALID")
+    one = [prefs(p4, proposer(p4))]
+    if post("local_prefs_ssz", "submitProposerPreferences", one, bytes(one[0].encode_bytes()), vp, True,
+            content_type=b"application/octet-stream") != ("ok", None):
+        raise RuntimeError("local_prefs_ssz: the spec's verdict is not VALID")
+    post("local_prefs_none", "submitProposerPreferences", [], b"[]", vp, True)
+    post("local_prefs_bad", "submitProposerPreferences", None, b"[{", vp, True)
+    post("local_prefs_fulu", "submitProposerPreferences", None, ("[" + to_json(prefs(p5, proposer(p5))) + "]").encode(),
+         vp, True, version=b"fulu")
+    vb = spec.validate_execution_payload_bid_gossip
+    paid = bid(slot, 1)
+    if post("local_bid", "publishExecutionPayloadBid", [paid], to_json(paid).encode(), vb, False) != ("bad", None):
+        raise RuntimeError("local_bid: the spec's verdict is not REJECT")
+    post("local_bid_ssz", "publishExecutionPayloadBid", [paid], bytes(paid.encode_bytes()), vb, False,
+         content_type=b"application/octet-stream")
+    late = bid(slot + 3, 0)
+    if post("local_bid_late", "publishExecutionPayloadBid", [late], to_json(late).encode(), vb, False) != ("ok", None):
+        raise RuntimeError("local_bid_late: the spec's verdict is not IGNORE")
+
+
 def pool_requests(spec, fork, v, by_name, add):
     """The pool POSTs and GETs (beacon-api.md, The pools) of a node at the anchor of v: the answers from
     the spec's gossip validation with a Seen the requests fill, each request run twice."""
@@ -4027,6 +4122,9 @@ def api_requests(spec, fork, v, kind="main"):
     if kind == "ptc":
         ptc_requests(spec, fork, v, by_name, add)
         return out
+    if kind == "local":
+        local_requests(spec, fork, v, by_name, add)
+        return out
     if kind == "late":  # the lowest epoch whose seed's RANDAO mix the state holds, and the one below
         lowest = epoch + 1 - int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + int(spec.MIN_SEED_LOOKAHEAD) + 1
         for e in (epoch, lowest, lowest - 1):
@@ -4301,10 +4399,11 @@ def http_faults():
     ]
 
 
-def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False):
+def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False, local=False):
     """The api case of an anchor at the epoch; at epoch 0, the requests of getProposerDuties alone;
     at another epoch, those of getEpochCommittees at its lowest epochs alone; with ptc, from gloas,
-    those of ptc_requests with the clock in the anchor's slot."""
+    those of ptc_requests with the clock in the anchor's slot; with local, from gloas, those of
+    local_requests with the clock in the first slot of the next epoch."""
     spec = module(fork, preset)
     # the late case's pool requests need committee members in the slots after the anchor's: about
     # 4 a slot after the 8 first validators, so that a committee has two attestations of one data
@@ -4314,13 +4413,15 @@ def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False):
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, builders=True))
     v = run(spec, schedule(fork), lambda: api_values(spec, fork, state, block))
     v["config_bodies"] = config_bodies(fork, preset)
-    kind = "ptc" if ptc else "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"
+    kind = "ptc" if ptc else "local" if local else "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"
     slot_ms0 = int(spec.config.SLOT_DURATION_MS) if hasattr(spec.config, "SLOT_DURATION_MS") else int(spec.config.SECONDS_PER_SLOT) * 1000
     v["block"] = block
     v["fork"] = fork
     v["time_ms"] = v["genesis_time"] * 1000 + (v["slot"] + SLOTS_AHEAD) * slot_ms0
     if ptc:  # in the anchor's slot, after PTC_TIME_MS
         v["time_ms"] = v["genesis_time"] * 1000 + v["slot"] * slot_ms0 + PTC_TIME_MS
+    if local:  # in the first slot of the next epoch, after LOCAL_TIME_MS
+        v["time_ms"] = v["genesis_time"] * 1000 + (v["slot"] + int(spec.SLOTS_PER_EPOCH)) * slot_ms0 + LOCAL_TIME_MS
     reqs = run(spec, schedule(fork), lambda: api_requests(spec, fork, v, kind))
     if fork in ("altair",):  # no execution engine before bellatrix: el_offline stays false
         reqs = [r for r in reqs if not r[4]]

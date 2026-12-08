@@ -1660,7 +1660,11 @@ LOCAL_FUNCTION lantern_app_work
     cmp     x26, #NODE_WORK_PUBLISH_DECODE  /* PUBLISH_DECODE and PUBLISH_CHECK: room for the bytes of data */
     b.eq    16f
     cmp     x26, #NODE_WORK_PUBLISH_CHECK
+    b.eq    16f
+    cmp     x26, #NODE_WORK_GOSSIP          /* GOSSIP of a local message (node.md, Local messages): the same */
     b.ne    1f
+    ldr     x9, [x20, #NodeAction_target]
+    tbz     x9, #63, 1f
 16: cbz     x24, 1f
     ldr     x10, [x24, #16]
     cmp     x26, #NODE_WORK_PUBLISH_CHECK   /* a blinded block's check: room for its JSON and a cursor */

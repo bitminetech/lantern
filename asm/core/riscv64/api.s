@@ -1843,8 +1843,11 @@ LOCAL_FUNCTION lantern_api_body
     API_LIT api_end1
     UNFRAME 16
 10: li      t0, API_OP_SUBMIT_POOL_BLS_TO_EXECUTION_CHANGE
+    beq     s10, t0, 101f
+    li      t0, API_OP_SUBMIT_PROPOSER_PREFERENCES
     bne     s10, t0, 11f
-    # {"code":400,"message":"BAD_REQUEST","failures":[…]}: s4 the event of the work
+    # {"code":400,"message":"BAD_REQUEST","failures":[…]}: s4 the event of the work, or the local entry of submitProposerPreferences
+101:
     API_LIT api_e_code
     ld      t0, 0(sp)
     ld      a0, 0(t0)
@@ -1856,7 +1859,11 @@ LOCAL_FUNCTION lantern_api_body
     li      a1, 24
     call    lantern_api_code_text
     API_LIT api_f_list
+    li      t0, API_OP_SUBMIT_POOL_BLS_TO_EXECUTION_CHANGE
+    bne     s10, t0, 103f
     call    lantern_api_failures
+    UNFRAME 16
+103: call   lantern_api_failure_bits
     UNFRAME 16
 11: li      t0, API_OP_GET_PEERS
     bne     s10, t0, 116f
@@ -10862,6 +10869,12 @@ LOCAL_FUNCTION lantern_node_submit_topic
     li      a0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     li      t1, API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
     beq     t0, t1, 9f
+    li      a0, GOSSIP_EXECUTION_PAYLOAD_BID
+    li      t1, API_OP_PUBLISH_EXECUTION_PAYLOAD_BID
+    beq     t0, t1, 9f
+    li      a0, GOSSIP_PROPOSER_PREFERENCES
+    li      t1, API_OP_SUBMIT_PROPOSER_PREFERENCES
+    beq     t0, t1, 9f
     li      a0, 0
 9:  ret
 END_FUNCTION lantern_node_submit_topic
@@ -12854,6 +12867,43 @@ LOCAL_FUNCTION lantern_api_failures
 END_FUNCTION lantern_api_failures
 
 /*
+ * The failures of the local entry s4 of submitProposerPreferences (node.md, Local messages):
+ * {"index":<i>,"message":"REJECT"} for each place i below NodeApi_records whose bit is set in
+ * NodeApi_failures, with , between, then ]}. Locals: the place, the failures written.
+ */
+LOCAL_FUNCTION lantern_api_failure_bits
+    FRAME 16
+    sd      zero, 0(sp)
+    sd      zero, 8(sp)
+1:  ld      t0, 0(sp)
+    ld      t1, NodeApi_records(s4)
+    bgeu    t0, t1, 9f
+    srli    t1, t0, 6
+    slli    t1, t1, 3
+    add     t1, s4, t1
+    ld      t1, NodeApi_failures(t1)
+    srl     t1, t1, t0
+    andi    t1, t1, 1
+    beqz    t1, 3f
+    ld      t0, 8(sp)
+    beqz    t0, 2f
+    API_LIT api_p_comma
+2:  API_LIT api_f_index
+    ld      a0, 0(sp)
+    call    lantern_api_dec
+    API_LIT api_f_reject
+    ld      t0, 8(sp)
+    addi    t0, t0, 1
+    sd      t0, 8(sp)
+3:  ld      t0, 0(sp)
+    addi    t0, t0, 1
+    sd      t0, 0(sp)
+    j       1b
+9:  API_LIT api_v_end
+    UNFRAME 16
+END_FUNCTION lantern_api_failure_bits
+
+/*
  * (connection a0, route a1, flags a2, request a3, view a4) -> a0: a pool POST (node.md,
  * NODE_EV_API): a NODE_ACT_BYTES_PUT of the body and a NODE_WORK_API_SUBMIT; 0 once queued, else
  * the status of the error to answer. Locals: the connection, the flags, the route, the view, the
@@ -12870,9 +12920,14 @@ LOCAL_FUNCTION lantern_node_api_submit
     bne     t0, t1, 11f
     ori     a2, a2, API_ANSWER_SSZ
     sd      a2, 8(sp)
-11: ld      t0, ApiRoute_op(a1)             # payload attestation messages: the header's fork and the store's of gloas on
+11: ld      t0, ApiRoute_op(a1)             # payload attestation messages, a bid, preferences: the header's fork and the store's of gloas on
     li      t1, API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    beq     t0, t1, 14f
+    li      t1, API_OP_PUBLISH_EXECUTION_PAYLOAD_BID
+    beq     t0, t1, 14f
+    li      t1, API_OP_SUBMIT_PROPOSER_PREFERENCES
     bne     t0, t1, 13f
+14:
     li      t2, FORK_GLOAS
     ld      t1, ApiRoute_consensus_version(a1)
     bltu    t1, t2, 80f
@@ -13037,6 +13092,188 @@ LOCAL_FUNCTION lantern_node_proposer_put
 END_FUNCTION lantern_node_proposer_put
 
 /*
+ * (event a0, answer flags a1): the records of a valid NODE_WORK_API_SUBMIT of
+ * publishExecutionPayloadBid or submitProposerPreferences (node.md, Local messages): a local
+ * NodeApi entry that counts them, then each a NodeMessage of the topic whose handle has bit 63,
+ * the entry's index from bit 32 and the record's place, on the gossip path of
+ * lantern_node_message_run. No record: 200; more than NODE_LOCAL_PLACES, or past the room of the
+ * messages: 500. s3 the event, s4 the record, s5 the entry, s7 the topic, s8 the entry's index,
+ * s9 the answer flags. Locals: L the records left, L+8 the place, L+16 the message.
+ */
+LOCAL_FUNCTION lantern_node_api_local_start
+    ENTER 32
+    mv      s3, a0
+    mv      s9, a1
+    ld      a0, NodeAction_arg(s3)
+    andi    a0, a0, 255
+    call    lantern_node_submit_topic
+    mv      s7, a0
+    ld      t0, NodeEvent_index(s3)
+    beqz    t0, 80f
+    li      t1, NODE_LOCAL_PLACES
+    bgtu    t0, t1, 81f
+    LDQ     t1, s1, Node_blobs              # room for each message
+    LDQ     t2, s1, Node_messages
+    sub     t1, t1, t2
+    li      t2, NodeMessage__mem
+    divu    t1, t1, t2
+    LDQ     t2, s1, Node_messages + 8
+    sub     t1, t1, t2
+    bgtu    t0, t1, 81f
+    call    lantern_node_api_new
+    mv      s8, a0
+    mv      s5, a1
+    mv      a0, s5
+    li      a1, NodeApi__mem
+    call    lantern_zero
+    ld      t0, NodeAction_target(s3)
+    sd      t0, NodeApi_connection(s5)
+    ld      t0, NodeAction_arg(s3)
+    andi    t1, t0, 255
+    sd      t1, NodeApi_op(s5)
+    srli    t1, t0, 8                       # the answer's flags: API_STREAM_CLOSE, API_STREAM_HTTP10
+    andi    t1, t1, (API_STREAM_CLOSE | API_STREAM_HTTP10)
+    ori     t1, t1, API_STREAM_BUSY
+    sd      t1, NodeApi_flags(s5)
+    srli    t1, t0, 16
+    sd      t1, NodeApi_fork(s5)
+    ld      t0, NodeEvent_index(s3)
+    sd      t0, NodeApi_left(s5)
+    sd      t0, NodeApi_records(s5)
+    sd      t0, (L + 0)(sp)
+    sd      zero, (L + 8)(sp)
+    ld      t0, (NodeEvent_chunk + 8)(s3)
+    addi    s4, s3, NodeEvent_chunk
+    add     s4, s4, t0
+1:  ld      t0, (L + 0)(sp)
+    beqz    t0, 9f
+    PART    a0, t1, s1, Node_messages       # the message
+    li      t2, NodeMessage__mem
+    mul     t2, t1, t2
+    add     a0, a0, t2
+    addi    t1, t1, 1
+    STQ     t1, s1, Node_messages + 8
+    sd      a0, (L + 16)(sp)
+    li      a1, NodeMessage__mem
+    call    lantern_zero
+    ld      a0, (L + 16)(sp)
+    ld      t0, (L + 8)(sp)
+    slli    t1, s8, 32
+    or      t0, t0, t1
+    li      t1, 1
+    slli    t1, t1, 63
+    or      t0, t0, t1
+    sd      t0, NodeMessage_handle(a0)
+    sd      s7, NodeMessage_topic(a0)
+    addi    a1, s4, 16
+    call    lantern_node_message_bytes
+    ld      a0, (L + 16)(sp)
+    li      a1, LIBP2P_MSG_NEW
+    call    lantern_node_message_run
+    ld      t0, 16(s4)                      # the next record
+    addi    s4, s4, 16
+    add     s4, s4, t0
+    ld      t0, (L + 0)(sp)
+    addi    t0, t0, -1
+    sd      t0, (L + 0)(sp)
+    ld      t0, (L + 8)(sp)
+    addi    t0, t0, 1
+    sd      t0, (L + 8)(sp)
+    j       1b
+9:  LEAVE 32
+80: ld      a0, NodeAction_target(s3)       # no record: 200
+    li      a1, 0
+    li      a2, 200
+    li      a3, 0
+    mv      a4, s9
+    call    lantern_node_api_send
+    LEAVE 32
+81: ld      a0, NodeAction_target(s3)       # no room: 500
+    li      a1, 0
+    li      a2, 500
+    li      a3, API_BODY_ERROR
+    mv      a4, s9
+    call    lantern_node_api_send
+    LEAVE 32
+END_FUNCTION lantern_node_api_local_start
+
+/*
+ * The result a1 (LIBP2P_ACCEPT, LIBP2P_IGNORE or LIBP2P_REJECT) of the local message of handle
+ * a0 (node.md, Local messages): a REJECT sets the bit of its place in NodeApi_failures of its
+ * entry; after the last record, the entry's answer, then its end: 200 with no failure; else 400,
+ * an ErrorMessage for a bid, an IndexedErrorMessage of the places for preferences; with
+ * API_STREAM_GONE no answer. A handle of no such entry or place changes nothing. Locals: the entry.
+ */
+LOCAL_FUNCTION lantern_node_api_local
+    FRAME 16
+    slli    t0, a0, 1                       # the entry
+    srli    t0, t0, 33
+    PART    t1, t2, s1, Node_api
+    bgeu    t0, t2, 9f
+    li      t3, NodeApi__mem
+    mul     t0, t0, t3
+    add     t1, t1, t0
+    sd      t1, 0(sp)
+    ld      t2, NodeApi_connection(t1)
+    beqz    t2, 9f
+    ld      t2, NodeApi_left(t1)
+    beqz    t2, 9f
+    slli    t0, a0, 32                      # the place
+    srli    t0, t0, 32
+    ld      t2, NodeApi_records(t1)
+    bgeu    t0, t2, 9f
+    li      t2, LIBP2P_REJECT
+    bne     a1, t2, 1f
+    srli    t2, t0, 6                       # a REJECT: its bit
+    slli    t2, t2, 3
+    add     t2, t1, t2
+    ld      t3, NodeApi_failures(t2)
+    li      t4, 1
+    sll     t4, t4, t0
+    or      t3, t3, t4
+    sd      t3, NodeApi_failures(t2)
+1:  ld      t2, NodeApi_left(t1)            # one record less; after the last, the answer
+    addi    t2, t2, -1
+    sd      t2, NodeApi_left(t1)
+    bnez    t2, 9f
+    ld      t2, NodeApi_flags(t1)
+    andi    t2, t2, ~API_STREAM_BUSY
+    sd      t2, NodeApi_flags(t1)
+    andi    t3, t2, API_STREAM_GONE         # API_STREAM_GONE: no answer
+    bnez    t3, 8f
+    andi    a4, t2, API_R_CLOSE             # API_STREAM_CLOSE is API_R_CLOSE; HTTP/1.0 kept open says so
+    bnez    a4, 2f
+    andi    t3, t2, API_STREAM_HTTP10
+    beqz    t3, 2f
+    li      a4, API_R_KEEP
+2:  ld      a0, NodeApi_connection(t1)
+    li      a1, 0
+    li      a2, 200
+    li      a3, 0
+    ld      t2, NodeApi_records(t1)         # a failure: 400
+    addi    t2, t2, 63
+    srli    t2, t2, 6
+    addi    t3, t1, NodeApi_failures
+3:  beqz    t2, 5f
+    ld      t4, 0(t3)
+    bnez    t4, 4f
+    addi    t3, t3, 8
+    addi    t2, t2, -1
+    j       3b
+4:  li      a2, 400
+    li      a3, API_BODY_ERROR
+    ld      t2, NodeApi_op(t1)
+    li      t3, API_OP_SUBMIT_PROPOSER_PREFERENCES
+    bne     t2, t3, 5f
+    mv      a1, t1
+    li      a3, API_OP_SUBMIT_PROPOSER_PREFERENCES
+5:  call    lantern_node_api_send
+8:  ld      a0, 0(sp)
+    call    lantern_node_api_end
+9:  UNFRAME 16
+END_FUNCTION lantern_node_api_local
+
+/*
  * The NODE_EV_WORK_DONE a0 of a NODE_WORK_API_SUBMIT (node.md, lantern_node_step): the body's
  * bytes go; each valid operation joins the pool, goes out on its topic with NODE_FLAG_SUBSCRIBED,
  * and an attester slashing or a PTC message to fork choice; then the answer to the connection. s1
@@ -13067,7 +13304,15 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     mv      s9, a0
     ld      t0, NodeEvent_result(s3)
     bnez    t0, 80f
-    li      s8, 0
+    li      t0, GOSSIP_EXECUTION_PAYLOAD_BID    # a bid and preferences: local messages, answered after their checks
+    beq     s9, t0, 13f
+    li      t0, GOSSIP_PROPOSER_PREFERENCES
+    bne     s9, t0, 14f
+13: mv      a0, s3
+    ld      a1, (L + 8)(sp)
+    call    lantern_node_api_local_start
+    LEAVE 32
+14: li      s8, 0
     ld      s7, NodeEvent_index(s3)
     ld      t0, (NodeEvent_chunk + 8)(s3)
     addi    s4, s3, NodeEvent_chunk
@@ -13572,6 +13817,10 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     sub     t3, a0, t3
     seqz    t3, t3
     or      t2, t2, t3
+    li      t3, API_OP_SUBMIT_PROPOSER_PREFERENCES
+    sub     t3, a0, t3
+    seqz    t3, t3
+    or      t2, t2, t3
     sd      t2, (L + 40)(sp)
     sd      a0, (L + 48)(sp)
     call    lantern_node_submit_topic
@@ -13605,8 +13854,16 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     li      a0, NODE_JSON_CONTRIBUTION_AND_PROOF
     j       13f
 15: li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  # a PTC message: PayloadAttestationMessage
-    bne     a0, t0, 18f
+    bne     a0, t0, 19f
     li      a0, NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE
+    j       13f
+19: li      t0, GOSSIP_EXECUTION_PAYLOAD_BID    # a bid: SignedExecutionPayloadBid
+    bne     a0, t0, 191f
+    li      a0, NODE_JSON_EXECUTION_PAYLOAD_BID
+    j       13f
+191: li     t0, GOSSIP_PROPOSER_PREFERENCES     # preferences: SignedProposerPreferences
+    bne     a0, t0, 18f
+    li      a0, NODE_JSON_PROPOSER_PREFERENCES
     j       13f
 18: li      t0, GOSSIP_BEACON_ATTESTATION   # an attestation: of the fork's type
     bne     a0, t0, 12f
@@ -13750,7 +14007,23 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     ld      t3, (L + 16)(sp)
     li      t2, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     beq     t3, t2, 45f
-    li      t2, GOSSIP_BEACON_AGGREGATE_AND_PROOF
+    li      t1, 172                         # preferences: SignedProposerPreferences
+    li      t4, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
+    li      t2, GOSSIP_PROPOSER_PREFERENCES
+    beq     t3, t2, 45f
+    li      t2, GOSSIP_EXECUTION_PAYLOAD_BID    # a bid: the whole body, one item
+    bne     t3, t2, 46f
+    beqz    t0, 90f
+    mv      a1, t0
+    mv      a5, s9
+    mv      a6, s8
+    call    lantern_node_submit_copy
+    bnez    a0, 97f
+    mv      s9, a1
+    li      t0, 1
+    sd      t0, (L + 32)(sp)
+    j       30f
+46: li      t2, GOSSIP_BEACON_AGGREGATE_AND_PROOF
     beq     t3, t2, 42f
     ld      t3, (L + 24)(sp)
     li      t2, FORK_ELECTRA
@@ -13838,6 +14111,10 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     sd      t0, NodeEvent_index(s7)
     ld      t1, (L + 16)(sp)                # the subscriptions: their checks, no gossip validation
     beqz    t1, 50f
+    li      t2, GOSSIP_EXECUTION_PAYLOAD_BID    # a bid and preferences: each a local message (node.md, Local messages)
+    beq     t1, t2, 39f
+    li      t2, GOSSIP_PROPOSER_PREFERENCES
+    beq     t1, t2, 39f
     ld      t1, (L + 0)(sp)                 # seen has a key free for each operation, for a sync message one a subnet
     ld      t2, Seen_bits(t1)
     ld      t3, Seen_keys(t1)

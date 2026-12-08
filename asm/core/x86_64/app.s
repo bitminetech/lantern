@@ -1763,7 +1763,11 @@ LOCAL_FUNCTION lantern_app_work
     cmpq    $NODE_WORK_PUBLISH_DECODE, S8(%rsp)  # PUBLISH_DECODE and PUBLISH_CHECK: room for the bytes of data
     je      16f
     cmpq    $NODE_WORK_PUBLISH_CHECK, S8(%rsp)
+    je      16f
+    cmpq    $NODE_WORK_GOSSIP, S8(%rsp)     # GOSSIP of a local message (node.md, Local messages): the same
     jne     1f
+    btq     $63, NodeAction_target(%rbp)
+    jnc     1f
 16: test    %r15, %r15
     jz      1f
     mov     16(%r15), %rax

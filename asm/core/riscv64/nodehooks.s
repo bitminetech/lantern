@@ -2455,6 +2455,12 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS a0, lantern_type_PayloadAttestation
     li      t1, NODE_JSON_PAYLOAD_ATTESTATION
     beq     t0, t1, 9f
+    ADDRESS a0, lantern_type_SignedExecutionPayloadBid
+    li      t1, NODE_JSON_EXECUTION_PAYLOAD_BID
+    beq     t0, t1, 9f
+    ADDRESS a0, lantern_type_SignedProposerPreferences
+    li      t1, NODE_JSON_PROPOSER_PREFERENCES
+    beq     t0, t1, 9f
 .endif
 .if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
 .if FORK >= FORK_BELLATRIX
