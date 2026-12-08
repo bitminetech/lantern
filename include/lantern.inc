@@ -93,6 +93,10 @@
 .set BUILDER_PAYMENT_THRESHOLD_DENOMINATOR, 10
 .set BUILDER_WITHDRAWAL_PREFIX, 0xb0
 .set PAYLOAD_BUILDER_VERSION, 0
+.set MAX_BUILDER_ENTRIES, 64                 /* beacon-APIs v5.0.0-beta.0 types/gloas/builder_entry.yaml */
+.set MAX_BUILDER_URL_SIZE, 2048
+.set MAX_BUILDER_PUBKEYS, 64
+.set MAX_BUILDER_AUTH_DATA_SIZE, 4096         /* types/gloas/request_auth.yaml */
 .set BUILDER_DEPOSIT_REQUEST_TYPE, 0x03
 .set BUILDER_EXIT_REQUEST_TYPE, 0x04
 .set PAYLOAD_TIMELY_THRESHOLD, PTC_SIZE / 2               /* fork-choice.md */

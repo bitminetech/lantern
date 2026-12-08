@@ -1082,7 +1082,24 @@ LOCAL_FUNCTION lantern_jd_value
     ld      a0, 24(sp)
     li      a1, 0
     UNFRAME 160
-400: li     t2, 2                           # a byte or bit string: 0x and pairs of hex digits
+400: ld     t0, 80(sp)                      # the text type: a string of at most N bytes, its bytes
+    sub     t1, s9, s8                      # its node after the names, 64 bytes a field
+    slli    t1, t1, 1
+    add     t1, s9, t1
+    ld      t1, 0(t1)
+    li      t2, SSZ_NODE_STRIDE
+    mul     t1, t1, t2
+    add     t1, t1, s7
+    bne     t0, t1, 401f
+    ld      t1, SSZ_NODE_LENGTH(t0)
+    bltu    t1, a5, 850f
+    mv      a0, a3
+    mv      a1, a5
+    call    lantern_jd_out
+    ld      a0, 24(sp)
+    li      a1, 0
+    UNFRAME 160
+401: li     t2, 2                           # a byte or bit string: 0x and pairs of hex digits
     bltu    a5, t2, 850f
     lbu     t2, 0(a3)
     li      t3, 0x30

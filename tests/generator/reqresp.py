@@ -101,13 +101,17 @@ def produce_types(spec, fork):
     """Lantern's containers of block production and publishing (node.md, produceBlockV3 and
     publishBlockV2), by name: from deneb to fulu BlockContents, the block with the bundle's proofs and
     blobs, and SignedBlockContents, the signed block with them; in gloas
-    SignedExecutionPayloadEnvelopeContents, the signed envelope with them (publishExecutionPayloadEnvelope)."""
+    SignedExecutionPayloadEnvelopeContents, the signed envelope with them (publishExecutionPayloadEnvelope),
+    and BlockContents, the block with its envelope and them (produceBlockV4)."""
     t = {}
     if FORKS.index(fork) >= FORKS.index("gloas"):
         bundle = engine_result_types(spec, fork)["BlobsBundle"].__annotations__
         t["SignedExecutionPayloadEnvelopeContents"] = container(spec, "SignedExecutionPayloadEnvelopeContents", [
             ("signed_execution_payload_envelope", spec.SignedExecutionPayloadEnvelope), ("kzg_proofs", bundle["proofs"]),
             ("blobs", bundle["blobs"])])
+        t["BlockContents"] = container(spec, "BlockContents", [
+            ("block", spec.BeaconBlock), ("execution_payload_envelope", spec.ExecutionPayloadEnvelope),
+            ("kzg_proofs", bundle["proofs"]), ("blobs", bundle["blobs"])])
     if FORKS.index("deneb") <= FORKS.index(fork) <= FORKS.index("fulu"):
         bundle = engine_result_types(spec, fork)["BlobsBundle"].__annotations__
         t["SignedBlockContents"] = container(spec, "SignedBlockContents", [("signed_block", spec.SignedBeaconBlock),
@@ -115,6 +119,29 @@ def produce_types(spec, fork):
         t["BlockContents"] = container(spec, "BlockContents", [("block", spec.BeaconBlock), ("kzg_proofs", bundle["proofs"]),
                                                                ("blobs", bundle["blobs"])])
     return t
+
+
+def builder_config_types(spec, fork):
+    """Lantern's containers of the produceBlockV4 body (beacon-APIs v5.0.0-beta.0, types/gloas/builder_entry.yaml
+    and request_auth.yaml), by name, in gloas: BuilderConfig, BuilderEntry, SignedBuilderRequestAuth and
+    BuilderRequestAuth. The url of a BuilderEntry is a BuilderUrl, whose JSON is text (TEXT_TYPES)."""
+    if FORKS.index(fork) < FORKS.index("gloas"):
+        return {}
+    url = type("BuilderUrl", (ByteList,), {"LIMIT": 2048, "__module__": spec.__name__})
+    pubkeys = type("BuilderPubkeys", (List[spec.BLSPubkey],), {"LIMIT": 64, "__module__": spec.__name__})
+    data = type("BuilderAuthData", (ByteList,), {"LIMIT": 4096, "__module__": spec.__name__})
+    auth = container(spec, "BuilderRequestAuth", [("data", data), ("slot", spec.Slot)])
+    signed = container(spec, "SignedBuilderRequestAuth", [("message", auth), ("signature", spec.BLSSignature)])
+    entry = container(spec, "BuilderEntry", [
+        ("url", url), ("auth", signed), ("builder_pubkeys", pubkeys), ("max_execution_payment", spec.Gwei),
+        ("min_bid", spec.Gwei), ("builder_boost_factor", spec.Uint64)])
+    entries = type("BuilderEntries", (List[entry],), {"LIMIT": 64, "__module__": spec.__name__})
+    config = container(spec, "BuilderConfig", [("min_bid", spec.Gwei), ("builder_boost_factor", spec.Uint64),
+                                               ("builders", entries)])
+    return {"BuilderConfig": config, "BuilderEntry": entry, "SignedBuilderRequestAuth": signed, "BuilderRequestAuth": auth}
+
+
+TEXT_TYPES = ("BuilderUrl",)  # the names of the types whose JSON is text, a string of their bytes
 
 
 def builder_types(spec, fork):

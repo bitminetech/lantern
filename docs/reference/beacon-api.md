@@ -461,7 +461,7 @@ lantern_json_decode(type, json, scratch, out, fault) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `type` | input | asm-ssz `TypeDescriptor`: a root type of a fork's type table, as for lantern_json_encode |
+| `type` | input | asm-ssz `TypeDescriptor`: a root type of a fork's type table, as for lantern_json_encode, with the node index of the table's text type after the names (2^64 - 1 for none) |
 | `json` | input | ByteList: the JSON text |
 | `scratch` | scratch | `Scratch`: at least `JSON_DECODE_SCRATCH` (6208) bytes |
 | `out` | output | ByteList, its `size` set: the SSZ encoding goes from its offset 24 |
@@ -482,6 +482,7 @@ lantern_json_decode(type, json, scratch, out, fault) -> status
   - `Boolean`: `true` or `false`.
   - `ByteVector[N]`: a string, `0x` and 2N hex digits of either case.
   - `ByteList[N]`: a string, `0x` and an even count of hex digits, at most 2N.
+  - The text type of the type table (`BuilderUrl` from gloas, the `url` of a `BuilderEntry`): a string of at most N bytes, its bytes.
   - `BitVector[N]`: a string, `0x` and the hex digits of ceil(N / 8) bytes, with every bit from N on zero.
   - `BitList[N]`: a string, `0x` and the hex digits of one byte or more, the last not zero; the bits below its highest set bit, the delimiter, number at most N.
   - `Vector[T, N]`: an array of N items; `List[T, N]`: an array of at most N items.
@@ -497,7 +498,7 @@ lantern_json_decode(type, json, scratch, out, fault) -> status
 
 ### Function never
 
-- Reads more than `type`, the names after its field records, `json`, `scratch` and the `size` field of `out`.
+- Reads more than `type`, the names after its field records, the text node after them, `json`, `scratch` and the `size` field of `out`.
 - Writes more than `scratch`, `out` and `fault`.
 - Makes an OS call.
 
@@ -6847,11 +6848,11 @@ lantern_node_api_event(event)
     - `{"dependent_root":…,"execution_optimistic":…,"data":[…]}`, `execution_optimistic` that of the state; for each item of the body in order whose validator has an assignment in the epoch, `{"pubkey":…,"validator_index":…,"committee_index":…,"committee_length":…,"committees_at_slot":…,"validator_committee_index":…,"slot":…}`: the member's place in the committee of get_beacon_committee, and get_committee_count_per_slot(state, epoch).
     - An index the state does not have, or of a validator with no assignment in the epoch, gives no item; the spec names no error for it.
     - `dependent_root`: get_block_root_at_slot(state, compute_start_slot_at_epoch(epoch - 1) - 1), the spec's description; on underflow the genesis block's root.
-  - getPtcDuties (v5.0.0-beta.5), from gloas: the PTC assignments in `epoch` of the validators of the body (gloas validator.md, get_ptc_assignment).
+  - getPtcDuties (v5.0.0-beta.0), from gloas: the PTC assignments in `epoch` of the validators of the body (gloas validator.md, get_ptc_assignment).
     - As getAttesterDuties: 503, 400, the state, `execution_optimistic` and `dependent_root`.
     - 400 for an epoch whose first slot is of a fork before gloas, as Lighthouse v8.3.3 answers.
     - For each item of the body in order whose validator has an assignment, `{"pubkey":…,"validator_index":…,"slot":…}`: the first slot of the epoch whose get_ptc holds the validator.
-  - producePayloadAttestationData (v5.0.0-beta.5), from gloas: the `PayloadAttestationData` of `slot` (gloas validator.md, Construct payload attestation).
+  - producePayloadAttestationData (v5.0.0-beta.0), from gloas: the `PayloadAttestationData` of `slot` (gloas validator.md, Construct payload attestation).
     - 503 while the node syncs, the spec's description.
     - 400 for a `slot` other than that of `current_slot`, or of a fork before gloas, as Lighthouse v8.3.3 answers.
     - 204 with no body when the head's slot is not `slot`: "No block has been seen for the requested slot" (the spec).
@@ -10707,7 +10708,7 @@ Why and where lantern_json_decode refused a JSON text.
 
 ### Rules
 
-- Kinds: `JSON_FAULT_SYNTAX` (1) a text that is no JSON, or more after the value; `JSON_FAULT_TYPE` (2) a value of another JSON type than the SSZ kind takes; `JSON_FAULT_NUMBER` (3) a uint that is no decimal digits or not below its bound; `JSON_FAULT_HEX` (4) a byte or bit string that is no `0x` and hex digits, or of a wrong length or padding; `JSON_FAULT_LENGTH` (5) an array of a wrong length; `JSON_FAULT_FIELD` (6) a field name the container does not have, or given twice; `JSON_FAULT_MISSING` (7) a field missing at the end of an object, at the offset of its `}`.
+- Kinds: `JSON_FAULT_SYNTAX` (1) a text that is no JSON, or more after the value; `JSON_FAULT_TYPE` (2) a value of another JSON type than the SSZ kind takes; `JSON_FAULT_NUMBER` (3) a uint that is no decimal digits or not below its bound; `JSON_FAULT_HEX` (4) a byte or bit string that is no `0x` and hex digits, or of a wrong length or padding, or a text longer than its limit; `JSON_FAULT_LENGTH` (5) an array of a wrong length; `JSON_FAULT_FIELD` (6) a field name the container does not have, or given twice; `JSON_FAULT_MISSING` (7) a field missing at the end of an object, at the offset of its `}`.
 - With `JSON_FAULT_SYNTAX` at the top level, `depth` is 0.
 
 ## Type `ValidatorRef`

@@ -1072,7 +1072,23 @@ LOCAL_FUNCTION lantern_jd_value
     mov     24(%rsp), %rdi
     xor     %eax, %eax
     UNFRAME 160
-400: cmp    $2, %r10                        # a byte or bit string: 0x and pairs of hex digits
+400: mov    JD_NAMES(%rbx), %rax            # the text type: a string of at most N bytes, its bytes
+    mov     %rax, %rcx
+    sub     JD_FIELDS(%rbx), %rcx           # its node after the names, 64 bytes a field
+    mov     (%rax,%rcx,2), %rax
+    imul    $SSZ_NODE_STRIDE, %rax, %rax
+    add     JD_NODES(%rbx), %rax
+    cmp     80(%rsp), %rax
+    jne     401f
+    cmp     SSZ_NODE_LENGTH(%rax), %r10
+    ja      850f
+    mov     %r8, %rdi
+    mov     %r10, %rsi
+    call    lantern_jd_out
+    mov     24(%rsp), %rdi
+    xor     %eax, %eax
+    UNFRAME 160
+401: cmp    $2, %r10                        # a byte or bit string: 0x and pairs of hex digits
     jb      850f
     cmpb    $0x30, (%r8)
     jne     850f

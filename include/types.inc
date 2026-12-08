@@ -1105,6 +1105,51 @@ SSZ_END SignedExecutionPayloadEnvelopeContents
 .endif
 
 /*
+ * Block production (node.md, produceBlockV4): gloas BlockContents, the block with its envelope and
+ * the bundle's proofs and blobs; the BuilderConfig of the request (beacon-APIs v5.0.0-beta.0,
+ * types/gloas/builder_entry.yaml and request_auth.yaml), whose BuilderUrl is text in JSON.
+ */
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_CONTAINER BlockContents, 1
+SSZ_FIELD BlockContents, block, BeaconBlock
+SSZ_FIELD BlockContents, execution_payload_envelope, ExecutionPayloadEnvelope
+SSZ_FIELD BlockContents, kzg_proofs, BundleProofs
+SSZ_FIELD BlockContents, blobs, BundleBlobs
+SSZ_END BlockContents
+
+SSZ_BYTE_LIST BuilderUrl, MAX_BUILDER_URL_SIZE
+SSZ_BYTE_LIST BuilderAuthData, MAX_BUILDER_AUTH_DATA_SIZE
+SSZ_LIST BuilderPubkeys, Bytes48, MAX_BUILDER_PUBKEYS
+
+SSZ_CONTAINER BuilderRequestAuth, 1
+SSZ_FIELD BuilderRequestAuth, data, BuilderAuthData
+SSZ_FIELD BuilderRequestAuth, slot, Uint64
+SSZ_END BuilderRequestAuth
+
+SSZ_CONTAINER SignedBuilderRequestAuth, 1
+SSZ_FIELD SignedBuilderRequestAuth, message, BuilderRequestAuth
+SSZ_FIELD SignedBuilderRequestAuth, signature, Bytes96
+SSZ_END SignedBuilderRequestAuth
+
+SSZ_CONTAINER BuilderEntry, 1
+SSZ_FIELD BuilderEntry, url, BuilderUrl
+SSZ_FIELD BuilderEntry, auth, SignedBuilderRequestAuth
+SSZ_FIELD BuilderEntry, builder_pubkeys, BuilderPubkeys
+SSZ_FIELD BuilderEntry, max_execution_payment, Uint64
+SSZ_FIELD BuilderEntry, min_bid, Uint64
+SSZ_FIELD BuilderEntry, builder_boost_factor, Uint64
+SSZ_END BuilderEntry
+
+SSZ_LIST BuilderEntries, BuilderEntry, MAX_BUILDER_ENTRIES
+
+SSZ_CONTAINER BuilderConfig, 1
+SSZ_FIELD BuilderConfig, min_bid, Uint64
+SSZ_FIELD BuilderConfig, builder_boost_factor, Uint64
+SSZ_FIELD BuilderConfig, builders, BuilderEntries
+SSZ_END BuilderConfig
+.endif
+
+/*
  * Light client data (light-client.md): altair's types, with capella's header from capella,
  * electra's branches from electra, and gloas's header and branches from gloas.
  */

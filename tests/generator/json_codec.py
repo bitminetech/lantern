@@ -305,6 +305,10 @@ class Decoder:
             if not 1 <= len(content) <= 78 or any(ch not in DIGITS for ch in content) or int(content) >= 1 << (8 * w):
                 raise Fault(NUMBER, i, path)
             return int(content).to_bytes(w, "little"), end
+        if typ.__name__ in reqresp.TEXT_TYPES:  # the type table's text type: a string of at most N bytes, its bytes
+            if len(content) > typ.LIMIT:
+                raise Fault(HEX, i, path)
+            return bytes(content), end
         if len(content) < 2 or content[:2] != b"0x" or len(content) % 2 or any(ch not in HEXDIGITS for ch in content[2:]):
             raise Fault(HEX, i, path)
         raw = bytes.fromhex(content[2:].decode())
@@ -450,6 +454,62 @@ def decode_cases(fork, preset, encode_cases):
             except Fault as f:
                 yield f"{tname}_{mname}", {"type": parts["type"], "json": text, "fault_kind": f.kind, "fault_offset": f.offset,
                                           "fault_path": [int(p) for p in f.path]}
+    yield from builder_config_decode_cases(fork, preset)
+
+
+def to_text_json(value):
+    """to_json, with the value of a text type (reqresp.TEXT_TYPES) a string of its bytes."""
+    if type(value).__name__ in reqresp.TEXT_TYPES:
+        return '"' + bytes(value).decode("ascii") + '"'
+    if isinstance(value, (List, Vector)) and not isinstance(value, (ByteList, ByteVector, BitList, BitVector)):
+        return "[" + ",".join(to_text_json(item) for item in value) + "]"
+    if isinstance(value, Container):
+        return "{" + ",".join('"%s":%s' % (name, to_text_json(getattr(value, name))) for name in type(value).model_fields) + "}"
+    return to_json(value)
+
+
+def builder_config_decode_cases(fork, preset):
+    """(name, parts) of lantern_json_decode of the produceBlockV4 body, gloas BuilderConfig, whose urls are
+    text: values of 0, 1 and 2 entries, urls of printable ASCII but `"` and `\\` up to the limit of 2048 bytes;
+    each as written, spaced and with its fields reversed; then a url past the limit and a url of another JSON type."""
+    spec = module(fork, preset)
+    types = reqresp.builder_config_types(spec, fork)
+    if not types:
+        return
+    config, entry, signed, auth = (types[n] for n in ("BuilderConfig", "BuilderEntry", "SignedBuilderRequestAuth", "BuilderRequestAuth"))
+    url_type, keys_type = entry.model_fields["url"].annotation, entry.model_fields["builder_pubkeys"].annotation
+    entries_type, data_type = config.model_fields["builders"].annotation, auth.model_fields["data"].annotation
+    rng = Random(f"{fork}-BuilderConfig")
+    printable = bytes(c for c in range(0x20, 0x7F) if c not in b'"\\ ')
+
+    def make_entry(url, keys):
+        return entry(url=url_type(data=url), auth=signed(message=auth(data=data_type(data=bytes(rng.randrange(256) for _ in range(rng.randrange(1, 40)))),
+                                                                  slot=rng.randrange(1 << 64)),
+                                                     signature=spec.BLSSignature(bytes(rng.randrange(256) for _ in range(96)))),
+                     builder_pubkeys=keys_type(data=[spec.BLSPubkey(bytes(rng.randrange(256) for _ in range(48))) for _ in range(keys)]),
+                     max_execution_payment=rng.randrange(1 << 64), min_bid=rng.randrange(1 << 64),
+                     builder_boost_factor=rng.choice((0, 100, (1 << 64) - 1)))
+    values = [("none", config(min_bid=0, builder_boost_factor=100, builders=entries_type(data=[]))),
+              ("one", config(min_bid=10000000, builder_boost_factor=100, builders=entries_type(data=[make_entry(b"https://builder.example.com", 1)]))),
+              ("two", config(min_bid=rng.randrange(1 << 64), builder_boost_factor=(1 << 64) - 1, builders=entries_type(data=[
+                  make_entry(bytes(rng.choice(printable) for _ in range(2048)), 0),
+                  make_entry(b"http://127.0.0.1:18550/path?q=1", 2)])))]
+    for name, value in values:
+        text = to_text_json(value).encode()
+        ssz = bytes(value.encode_bytes())
+        for variant, t in (("", text), ("_spaced", spaced(text)), ("_reversed", reversed_fields(text))):
+            assert Decoder(t).root(config) == ssz, (name, variant)
+            yield f"BuilderConfig_{name}{variant}", {"type": b"BuilderConfig", "json": t, "ssz": ssz}
+    text = to_text_json(values[1][1]).encode()
+    for mname, t in (("url_long", text.replace(b"https://builder", b"https://" + b"b" * 2034 + b"builder", 1)),
+                     ("url_number", text.replace(b'"https://builder.example.com"', b"12", 1)),
+                     ("url_escape", text.replace(b"https://", b"https:\\/", 1))):
+        try:
+            enc = Decoder(t).root(config)
+            yield f"BuilderConfig_{mname}_valid", {"type": b"BuilderConfig", "json": t, "ssz": enc}
+        except Fault as f:
+            yield f"BuilderConfig_{mname}", {"type": b"BuilderConfig", "json": t, "fault_kind": f.kind, "fault_offset": f.offset,
+                                             "fault_path": [int(p) for p in f.path]}
 
 
 # ---------------------------------------------------------------- lantern_engine_json_decode

@@ -41,11 +41,16 @@ SSZ_DFIELD N_ExecutionBranch, LightClientHeader, execution_branch
 .endif
 .endif
 
-.if FORK >= FORK_DENEB && FORK <= FORK_FULU
+.if FORK >= FORK_DENEB
 SSZ_FIELDS BlockContents
 SSZ_DFIELD N_BeaconBlock, BlockContents, block
+.if FORK >= FORK_GLOAS
+SSZ_DFIELD N_ExecutionPayloadEnvelope, BlockContents, execution_payload_envelope
+.endif
 SSZ_DFIELD N_BundleProofs, BlockContents, kzg_proofs
 SSZ_DFIELD N_BundleBlobs, BlockContents, blobs
+.endif
+.if FORK >= FORK_DENEB && FORK <= FORK_FULU
 SSZ_FIELDS SignedBlockContents
 SSZ_DFIELD N_SignedBeaconBlock, SignedBlockContents, signed_block
 SSZ_DFIELD N_BundleProofs, SignedBlockContents, kzg_proofs
@@ -250,6 +255,27 @@ SSZ_DFIELD N_ExecutionRequests, ExecutionPayloadEnvelope, execution_requests
 SSZ_DFIELD N_Uint64, ExecutionPayloadEnvelope, builder_index
 SSZ_DFIELD N_Bytes32, ExecutionPayloadEnvelope, beacon_block_root
 SSZ_DFIELD N_Bytes32, ExecutionPayloadEnvelope, parent_beacon_block_root
+
+SSZ_FIELDS BuilderConfig
+SSZ_DFIELD N_Uint64, BuilderConfig, min_bid
+SSZ_DFIELD N_Uint64, BuilderConfig, builder_boost_factor
+SSZ_DFIELD N_BuilderEntries, BuilderConfig, builders
+
+SSZ_FIELDS BuilderEntry
+SSZ_DFIELD N_BuilderUrl, BuilderEntry, url
+SSZ_DFIELD N_SignedBuilderRequestAuth, BuilderEntry, auth
+SSZ_DFIELD N_BuilderPubkeys, BuilderEntry, builder_pubkeys
+SSZ_DFIELD N_Uint64, BuilderEntry, max_execution_payment
+SSZ_DFIELD N_Uint64, BuilderEntry, min_bid
+SSZ_DFIELD N_Uint64, BuilderEntry, builder_boost_factor
+
+SSZ_FIELDS SignedBuilderRequestAuth
+SSZ_DFIELD N_BuilderRequestAuth, SignedBuilderRequestAuth, message
+SSZ_DFIELD N_Bytes96, SignedBuilderRequestAuth, signature
+
+SSZ_FIELDS BuilderRequestAuth
+SSZ_DFIELD N_BuilderAuthData, BuilderRequestAuth, data
+SSZ_DFIELD N_Uint64, BuilderRequestAuth, slot
 .endif
 
 .if FORK >= FORK_BELLATRIX

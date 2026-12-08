@@ -33,8 +33,10 @@
     .if FORK >= FORK_CAPELLA
     \m ExecutionBranch, N_Bytes32
     .endif
-    .if FORK >= FORK_DENEB && FORK <= FORK_FULU
+    .if FORK >= FORK_DENEB
     \m BlockContents, F_BlockContents
+    .endif
+    .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     \m SignedBlockContents, F_SignedBlockContents
     .endif
     \m SignedBeaconBlock, F_SignedBeaconBlock
@@ -53,6 +55,14 @@
     \m SignedExecutionPayloadEnvelopes, N_SignedExecutionPayloadEnvelope
     \m SignedExecutionPayloadEnvelope, F_SignedExecutionPayloadEnvelope
     \m ExecutionPayloadEnvelope, F_ExecutionPayloadEnvelope
+    \m BuilderConfig, F_BuilderConfig
+    \m BuilderEntries, N_BuilderEntry
+    \m BuilderEntry, F_BuilderEntry
+    \m SignedBuilderRequestAuth, F_SignedBuilderRequestAuth
+    \m BuilderRequestAuth, F_BuilderRequestAuth
+    \m BuilderUrl
+    \m BuilderAuthData
+    \m BuilderPubkeys, N_Bytes48
     .endif
     .if FORK >= FORK_BELLATRIX
     \m NewPayloadRequest, F_NewPayloadRequest
@@ -614,9 +624,14 @@
     .if FORK >= FORK_DENEB
     \m BlobKZGCommitments
     .endif
-    .if FORK >= FORK_DENEB && FORK <= FORK_FULU
+    .if FORK >= FORK_DENEB
     \m BlockContents
+    .endif
+    .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     \m SignedBlockContents
+    .endif
+    .if FORK >= FORK_GLOAS
+    \m BuilderConfig
     .endif
 .endm
 
@@ -718,6 +733,17 @@ lantern_types_end:
 .endm
 lantern_types_names:
 .include "descriptor_fields.inc"
+
+/*
+ * After the names: the node of the type whose JSON is text, a string of its bytes
+ * (docs/reference/beacon-api.md, lantern_json_decode): BuilderUrl from gloas, else 2^64 - 1.
+ */
+lantern_types_text:
+    .if FORK >= FORK_GLOAS
+    .quad N_BuilderUrl
+    .else
+    .quad 0xffffffffffffffff
+    .endif
 .purgem SSZ_FIELDS
 .purgem SSZ_DFIELD
 .macro SSZ_DFIELD node, T, name

@@ -1037,7 +1037,24 @@ LOCAL_FUNCTION lantern_jd_value
     ldr     x0, [sp, #40]
     mov     x1, #0
     UNFRAME 160
-400: cmp    x5, #2                          /* a byte or bit string: 0x and pairs of hex digits */
+400: ldr    x9, [sp, #96]                   /* the text type: a string of at most N bytes, its bytes */
+    sub     x10, x27, x26                   /* its node after the names, 64 bytes a field */
+    add     x10, x27, x10, lsl #1
+    ldr     x10, [x10]
+    mov     x11, #SSZ_NODE_STRIDE
+    madd    x10, x10, x11, x25
+    cmp     x9, x10
+    b.ne    401f
+    ldr     x11, [x9, #SSZ_NODE_LENGTH]
+    cmp     x5, x11
+    b.hi    850f
+    mov     x0, x3
+    mov     x1, x5
+    bl      lantern_jd_out
+    ldr     x0, [sp, #40]
+    mov     x1, #0
+    UNFRAME 160
+401: cmp    x5, #2                          /* a byte or bit string: 0x and pairs of hex digits */
     b.lo    850f
     ldrb    w12, [x3]
     cmp     w12, #0x30
