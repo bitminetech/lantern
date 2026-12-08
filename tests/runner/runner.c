@@ -12816,6 +12816,7 @@ static void custody_check(fc_node *n, struct p2p_net *net, const uint8_t *status
     for (int i = 0; i < 10; i++)
         w += snprintf(body + w, sizeof body - (size_t)w, "%s{\"validator_index\":\"%d\",\"fee_recipient\":\"0x%040d\"}", i ? "," : "", i, i);
     snprintf(body + w, sizeof body - (size_t)w, "]");
+    while (!*why && s->room[14] < 10) shell_grow_node(s, 14 * 8, why); /* proposers: room for the 10 preparations, as the app's APP_PROPOSERS */
     uint64_t seq = rd64(s->node + 176), topics = (uint64_t)net->topics, untopics = (uint64_t)net->untopics;
     if (!*why) api_subscribe(n, "/eth/v1/validator/prepare_beacon_proposer", body, 402, why);
     if (!*why) {
