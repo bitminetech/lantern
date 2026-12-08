@@ -684,6 +684,7 @@ def cases(fork, preset):
         yield from payload_cases(fork, preset)
     if fork == "gloas":  # produceBlockV4 and the envelope's publishing; produceBlockV3 of a gloas slot is 400 (v4_bad_body)
         yield from envelope_publish_cases(fork, preset)
+        yield from bid_publish_cases(fork, preset)
         yield from produce_v4_cases(fork, preset)
     else:
         yield from produce_cases(fork, preset)
@@ -1800,6 +1801,116 @@ def envelope_publish_cases(fork, preset):
                events=events_head + block_event(bsigned))
     yield case("bad_proof", [bfirst, post(bad_c, included=True, level=b"consensus")], [response(200), error(400)],
                block_root=broot, events=events_head + block_event(bsigned))
+
+
+def bid_publish_cases(fork, preset):
+    """node-publish of gloas: a valid execution_payload_bid from the API (beacon-api.md,
+    publishExecutionPayloadBid). The anchor: at ANCHOR_EPOCH, with builders (anchor), its
+    latest_block_hash 0x11 bytes, its current_justified_checkpoint of its epoch, so that the voting
+    source of B1 is the store's justified checkpoint (filter_block_tree). B1: the gloas_self_build block of the first slot of the second epoch
+    after the anchor's, so that the shuffling dependent slot of its epoch is not before the anchor's
+    (the spec's get_ancestor reads no block before the anchor) and the preferences of the next slot have
+    the anchor as dependent root; published through publishBlockV2 at the start of its slot (200), then
+    its envelope (200), so that the Seen holds its payload. Then submitProposerPreferences
+    of the next slot's proposer (200), and the bid of builder 0 for that slot on B1 and its payload, its
+    fee recipient and gas limit those of the preferences, signed with the builder's test key: before the
+    payload attestation due time of B1's slot (IGNORE, 200), at it (VALID, 200), the same bid again (IGNORE,
+    200), and a bid of a higher value signed with another key (REJECT, 400). The spec's gossip validations
+    with one Seen give each verdict, which the generator checks. The events (beacon-api.md, eventstream)
+    of proposer_preferences and execution_payload_bid: the preferences' and the valid bid's."""
+    import api_route
+    from json_codec import to_json
+    from eth_consensus_specs.utils import bls
+    spec = module(fork, preset)
+    ops = api_route.operations(pathlib.Path(os.environ["BEACON_APIS"]))
+    by_name = {op["name"]: op for op in ops}
+    spe = int(spec.SLOTS_PER_EPOCH)
+    state, anchor_block = anchor(spec, fork, builders=True)
+    state.latest_block_hash = spec.Hash32(b"\x11" * 32)
+    state.current_justified_checkpoint = spec.Checkpoint(epoch=spec.get_current_epoch(state))
+    anchor_block = spec.BeaconBlock(slot=anchor_block.slot, state_root=spec.hash_tree_root(state))
+    s1 = spec.Slot(int(state.slot) + 2 * spe)
+    s2 = spec.Slot(int(s1) + 1)
+    slot_ms = int(spec.config.SLOT_DURATION_MS)
+    t1 = int(state.genesis_time) * 1000 + int(s1) * slot_ms
+    t_due = t1 + int(spec.get_payload_attestation_due_ms())
+    fee = spec.ExecutionAddress(b"\x44" * 20)
+
+    def build():
+        signed, post, envelope, proposer = gloas_self_build(spec, state, s1)
+        env = spec.SignedExecutionPayloadEnvelope(
+            message=envelope, signature=spec.get_execution_payload_envelope_signature(post, envelope, KEYS.privkeys[proposer]))
+        ahead = state.copy()
+        spec.process_slots(ahead, spec.compute_shuffling_lookahead_start_slot(spec.compute_epoch_at_slot(s2)))
+        index = int(ahead.proposer_lookahead[int(s2) - int(ahead.slot)])
+        msg = spec.ProposerPreferences(dependent_root=spec.hash_tree_root(anchor_block), proposal_slot=s2,
+                                       validator_index=index, fee_recipient=fee,
+                                       target_gas_limit=envelope.payload.gas_limit)
+        domain = spec.compute_domain(spec.DOMAIN_PROPOSER_PREFERENCES, spec.compute_fork_version(spec.compute_epoch_at_slot(s2)),
+                                     state.genesis_validators_root)
+        prefs = spec.SignedProposerPreferences(message=msg, signature=bls.Sign(KEYS.privkeys[index], spec.compute_signing_root(msg, domain)))
+        at_bid = post.copy()
+        spec.process_slots(at_bid, s2)
+        bid_domain = spec.get_domain(at_bid, spec.DOMAIN_BEACON_BUILDER)
+
+        def bid(value, key):
+            m = spec.ExecutionPayloadBid(
+                parent_block_hash=envelope.payload.block_hash, parent_block_root=spec.hash_tree_root(signed.message),
+                block_hash=spec.Hash32(b"\x55" * 32), prev_randao=spec.get_randao_mix(post, spec.get_current_epoch(post)),
+                fee_recipient=fee, gas_limit=envelope.payload.gas_limit, builder_index=0, slot=s2, value=value,
+                execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()))
+            return spec.SignedExecutionPayloadBid(message=m, signature=bls.Sign(KEYS.privkeys[key], spec.compute_signing_root(m, bid_domain)))
+        good, bad = bid(1000, 300), bid(2000, 301)
+        # the spec's verdicts, in the order of the requests, with one Seen
+        store = spec.get_forkchoice_store(state, anchor_block)
+        spec.on_tick(store, t1)
+        spec.on_block(store, signed)
+        seen = empty_seen(spec)
+        out = [gossip_result(spec, spec.validate_execution_payload_envelope_gossip, seen, store, env)]
+        spec.on_execution_payload_envelope(store, env)
+        out.append(gossip_result(spec, spec.validate_proposer_preferences_gossip, seen, store, prefs, t1))
+        out.append(gossip_result(spec, spec.validate_execution_payload_bid_gossip, seen, store, good, t1))
+        spec.on_tick(store, t_due)
+        for x in (good, good, bad):
+            out.append(gossip_result(spec, spec.validate_execution_payload_bid_gossip, seen, store, x, t_due))
+        return signed, env, prefs, good, bad, out
+    signed, env, prefs, good, bad, got = run(spec, schedule(fork), build)
+    if got != ["VALID", "VALID", "IGNORE", "VALID", "IGNORE", "REJECT"]:
+        raise RuntimeError(f"node-publish {fork} bid: the spec's verdicts are {got}")
+
+    def raw(op_name, body, extra_headers=b""):
+        op = by_name[op_name]
+        req = api_route.request(op["method"], api_route.fill(op, None), b"", content_type=b"application/json",
+                                version=fork.encode())
+        return http(req, extra=b"Content-Length: %d\r\n" % len(body) + extra_headers) + body
+    block_body = to_json(signed).encode()
+    block_req = (b"POST /eth/v2/beacon/blocks?broadcast_validation=consensus HTTP/1.1\r\nHost: lantern\r\n"
+                 b"Content-Type: application/json\r\nEth-Consensus-Version: " + fork.encode() +
+                 b"\r\nContent-Length: %d\r\n\r\n" % len(block_body) + block_body)
+    env_req = raw("publishExecutionPayloadEnvelope", to_json(env).encode(), b"Eth-Blob-Data-Included: false\r\n")
+    prefs_req = raw("submitProposerPreferences", ("[" + to_json(prefs) + "]").encode())
+    good_req, bad_req = (raw("publishExecutionPayloadBid", to_json(x).encode()) for x in (good, bad))
+
+    def event(topic, item):
+        text = (b"event: " + topic + b'\ndata: {"version":"' + fork.encode() + b'","data":' + to_json(item).encode() +
+                b"}\n\n")
+        return b"%04x\r\n" % len(text) + text + b"\r\n"
+    reqs = [block_req, env_req, prefs_req, good_req, good_req, good_req, bad_req]
+    yield "publish", "bid", {
+        "anchor_state": bytes(state.encode_bytes()),
+        "anchor_block": bytes(anchor_block.encode_bytes()),
+        "time_ms": t1,
+        "ticks": [t1, 0, 0, 0, t_due, 0, 0],
+        "requests": reqs,
+        "responses": [response(200)] * 6 + [error(400)],
+        "payload_id": b"",
+        "result": b"",
+        "closes": 0,
+        "root": bytes(spec.hash_tree_root(signed.message)),
+        "sidecars": [],
+        "events": stream_head(b"HTTP/1.1", b"") + event(b"proposer_preferences", prefs) + event(b"execution_payload_bid", good),
+        "topics": b"proposer_preferences,execution_payload_bid",
+    }
 
 
 def produce_v4_cases(fork, preset):
@@ -3638,9 +3749,13 @@ def payload_data_body(spec, fork, root, slot, present, available, ssz=False, **k
 
 
 def empty_seen(spec):
-    """The spec's Seen with every set and dict empty, as lantern_seen_init makes it."""
+    """The spec's Seen with every set, dict and Counter empty, as lantern_seen_init makes it."""
+    import collections
     import dataclasses
-    return spec.Seen(**{f.name: (dict() if "dict" in str(f.type) else set()) for f in dataclasses.fields(spec.Seen)})
+
+    def empty(kind):
+        return collections.Counter() if "Counter" in kind else dict() if "dict" in kind else set()
+    return spec.Seen(**{f.name: empty(str(f.type)) for f in dataclasses.fields(spec.Seen)})
 
 
 def is_live(spec, fork, state, seen, epoch, index):
