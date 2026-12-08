@@ -49,6 +49,7 @@
     .endif
     \m BeaconState, F_BeaconState
     .if FORK >= FORK_GLOAS
+    \m SignedExecutionPayloadEnvelopeContents, F_SignedExecutionPayloadEnvelopeContents
     \m SignedExecutionPayloadEnvelopes, N_SignedExecutionPayloadEnvelope
     \m SignedExecutionPayloadEnvelope, F_SignedExecutionPayloadEnvelope
     \m ExecutionPayloadEnvelope, F_ExecutionPayloadEnvelope
@@ -405,6 +406,7 @@
     .endif
     \m BeaconState
     .if FORK >= FORK_GLOAS
+    \m SignedExecutionPayloadEnvelopeContents
     \m SignedExecutionPayloadEnvelopes
     \m SignedExecutionPayloadEnvelope
     \m ExecutionPayloadEnvelope
@@ -699,8 +701,8 @@ lantern_types_end:
 /* ------------------------------------------------------------ Field names */
 
 /*
- * The name of each field, right after the field records: 32 bytes at the index of its record,
- * the name and then zero bytes, or a name of 32 bytes alone (docs/reference/beacon-api.md,
+ * The name of each field, right after the field records: 64 bytes at the index of its record,
+ * the name and then zero bytes, or a name of 64 bytes alone (docs/reference/beacon-api.md,
  * lantern_json_encode).
  */
 .purgem SSZ_FIELDS
@@ -709,10 +711,10 @@ lantern_types_end:
 .endm
 .macro SSZ_DFIELD node, T, name
 77: .ascii "\name"
-    .if (. - 77b) > 32
-    .error "descriptors: a field name of more than 32 bytes"
+    .if (. - 77b) > 64
+    .error "descriptors: a field name of more than 64 bytes"
     .endif
-    .space 32 - (. - 77b)
+    .space 64 - (. - 77b)
 .endm
 lantern_types_names:
 .include "descriptor_fields.inc"

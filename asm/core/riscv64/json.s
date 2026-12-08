@@ -432,13 +432,13 @@ END_FUNCTION lantern_json_encode_ssz
 
 /*
  * (type, value or encoding, cursor, out, mode a4, the encoding's bytes a5): the JSON of a value
- * (mode 0) or of an encoding (mode 1). Locals: L a token of punctuation or a name, L+40 the kind,
- * L+48 the mode, L+56 the encoding's bytes.
+ * (mode 0) or of an encoding (mode 1). Locals: L a token of punctuation or a name (up to 67
+ * bytes), L+72 the kind, L+80 the mode, L+88 the encoding's bytes.
  */
 LOCAL_FUNCTION lantern_json_main
-    ENTER 64
-    sd      a4, (L + 48)(sp)
-    sd      a5, (L + 56)(sp)
+    ENTER 96
+    sd      a4, (L + 80)(sp)
+    sd      a5, (L + 88)(sp)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -467,12 +467,12 @@ LOCAL_FUNCTION lantern_json_main
     addi    s10, s3, JsonCursor_levels
     ld      a0, 40(s1)
     li      a1, 0
-    ld      t0, (L + 48)(sp)
+    ld      t0, (L + 80)(sp)
     bnez    t0, 2f
     li      a2, -1
     call    lantern_json_open
     j       1f
-2:  ld      a2, (L + 56)(sp)
+2:  ld      a2, (L + 88)(sp)
     call    lantern_jss_open
 1:  ld      t0, JsonCursor_depth(s3)
     addi    t0, t0, -1
@@ -494,13 +494,13 @@ LOCAL_FUNCTION lantern_json_main
     bgeu    a0, t1, 20f
     li      t1, SSZ_KIND_BIT_LIST           # a byte or bit string; a bit list's encoding as its bytes
     bne     a0, t1, 12f
-    ld      t1, (L + 48)(sp)
+    ld      t1, (L + 80)(sp)
     beqz    t1, 12f
     li      a0, SSZ_KIND_BYTE_LIST
 12: call    lantern_json_hex
     bnez    a0, 91f
     j       50f
-20: sd      a0, (L + 40)(sp)                # a list, vector or container
+20: sd      a0, (L + 72)(sp)                # a list, vector or container
     ld      t0, JsonLevel_step(s10)
     li      t2, 0x5b                        # [ ] or { }
     li      t3, 0x5d
@@ -538,7 +538,7 @@ LOCAL_FUNCTION lantern_json_main
 24: li      t0, 2
     sd      t0, JsonLevel_step(s10)
     j       10b
-25: ld      t0, (L + 40)(sp)                # step 2: a field's "name":, then the item, deeper
+25: ld      t0, (L + 72)(sp)                # step 2: a field's "name":, then the item, deeper
     li      t1, SSZ_KIND_CONTAINER
     bne     t0, t1, 27f
     ld      t0, JsonLevel_node(s10)
@@ -548,12 +548,12 @@ LOCAL_FUNCTION lantern_json_main
     ld      t0, SSZ_NODE_ELEMENT(t0)
     ld      t1, JsonLevel_item(s10)
     add     t0, t0, t1
-    slli    t0, t0, 5
+    slli    t0, t0, 6
     add     t0, s9, t0
     li      t1, 0x22
     sb      t1, (L + 0)(sp)
     li      t2, 0
-26: li      t3, 32
+26: li      t3, 64
     bgeu    t2, t3, 261f
     add     t3, t0, t2
     lbu     t3, 0(t3)
@@ -576,7 +576,7 @@ LOCAL_FUNCTION lantern_json_main
     ld      t0, JsonCursor_depth(s3)
     li      t1, JSON_LEVELS
     bgeu    t0, t1, 97f
-    ld      t0, (L + 48)(sp)
+    ld      t0, (L + 80)(sp)
     bnez    t0, 28f
     call    lantern_json_child
     j       10b
@@ -600,15 +600,15 @@ LOCAL_FUNCTION lantern_json_main
     sub     t0, s5, t0
     sd      t0, 16(s4)
     li      a0, LANTERN_OK
-    LEAVE 64
+    LEAVE 96
 91: ld      t0, 8(s4)
     add     t0, s4, t0
     sub     t0, s5, t0
     sd      t0, 16(s4)
     li      a0, LANTERN_JSON_MORE
-    LEAVE 64
+    LEAVE 96
 97: li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_json_main
 
 /*
@@ -1241,10 +1241,10 @@ LOCAL_FUNCTION lantern_jd_value
     bnez    t4, 117f
 111: bgeu   t3, t1, 890f
     add     t4, t2, t3
-    slli    t4, t4, 5
+    slli    t4, t4, 6
     add     t4, s9, t4                      # the name of field t3
     sub     t5, a4, a3
-    li      t6, 32
+    li      t6, 64
     bgtu    t5, t6, 114f
     li      a5, 0
 112: bgeu   a5, t5, 113f
@@ -1255,7 +1255,7 @@ LOCAL_FUNCTION lantern_jd_value
     bne     t6, a6, 114f
     addi    a5, a5, 1
     j       112b
-113: li     t6, 32
+113: li     t6, 64
     beq     t5, t6, 115f
     add     t6, t4, t5
     lbu     t6, 0(t6)
@@ -1309,11 +1309,11 @@ LOCAL_FUNCTION lantern_jd_value
     j       130f
 117: bgeu   t3, t1, 118f                    # field t3's name, each _x as X: the member's name?
     add     t4, t2, t3
-    slli    t4, t4, 5
+    slli    t4, t4, 6
     add     t4, s9, t4
     mv      t5, a3
     li      a5, 0
-1171: li    t6, 32
+1171: li    t6, 64
     bgeu    a5, t6, 1173f
     add     t6, t4, a5
     lbu     t6, 0(t6)
@@ -1321,7 +1321,7 @@ LOCAL_FUNCTION lantern_jd_value
     li      a6, 0x5f
     bne     t6, a6, 1172f
     addi    a5, a5, 1
-    li      t6, 32
+    li      t6, 64
     bgeu    a5, t6, 1174f
     add     t6, t4, a5
     lbu     t6, 0(t6)

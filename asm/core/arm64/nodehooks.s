@@ -7285,6 +7285,9 @@ SPEC_FUNCTION node_publish_decode
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     tbnz    x20, #1, 50f                    /* a blinded block */
 .endif
+.if FORK >= FORK_GLOAS
+    tbnz    x20, #2, 60f                    /* an envelope */
+.endif
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     ADDRESS x24, lantern_type_SignedBlockContents
 .else
@@ -7458,6 +7461,78 @@ SPEC_FUNCTION node_publish_decode
 59: str     x27, [x21]
     b       9f
 .endif
+.if FORK >= FORK_GLOAS
+60: ADDRESS x24, lantern_type_SignedExecutionPayloadEnvelope  /* an envelope: alone, or with 8 its Contents */
+    tbz     x20, #3, 61f
+    ADDRESS x24, lantern_type_SignedExecutionPayloadEnvelopeContents
+61: and     x20, x20, #1
+    mov     x9, #24
+    str     x9, [x22, #8]
+    str     xzr, [x22, #16]
+    cbz     x20, 62f
+    mov     x0, x24                         /* JSON: its SSZ bytes */
+    mov     x1, x19
+    mov     x2, x21
+    mov     x3, x22
+    add     x4, sp, #L
+    CALL_GLOBAL lantern_json_decode
+    str     x27, [x21]
+    cmp     x0, #LANTERN_BUFFER_TOO_SMALL
+    b.eq    9f
+    cbnz    x0, 8f
+    b       63f
+62: ldp     x9, x10, [x19, #8]              /* SSZ: the bytes as they are */
+    ldr     x11, [x22]
+    add     x12, x10, #24
+    cmp     x12, x11
+    b.hi    9f
+    str     x10, [x22, #16]
+    add     x0, x22, #24
+    add     x1, x19, x9
+    mov     x2, x10
+    bl      lantern_copy
+63: mov     x0, x24                         /* a value of the type */
+    mov     x1, x22
+    mov     x2, x21
+    bl      lantern_node_decode
+    str     x27, [x21]
+    cmp     x0, #1
+    b.eq    9f
+    cbnz    x0, 8f
+    add     x25, x22, #24
+    ldr     x26, [x22, #16]
+    str     xzr, [x23, #8]
+    ADDRESS x9, lantern_type_SignedExecutionPayloadEnvelopeContents
+    cmp     x24, x9
+    b.ne    64f
+    ldp     w9, w10, [x25]                  /* Contents: the envelope [o0, o1), kzg_proofs [o1, o2), blobs [o2, n) */
+    ldr     w11, [x25, #8]
+    sub     x14, x11, x10                   /* the proofs' count: CELLS_PER_EXT_BLOB for each blob */
+    mov     x16, #48
+    udiv    x14, x14, x16
+    sub     x15, x26, x11                   /* the blobs' count */
+    MOVQ    x16, PUB_BLOB_BYTES
+    udiv    x15, x15, x16
+    mov     x16, #CELLS_PER_EXT_BLOB
+    mul     x16, x15, x16
+    cmp     x14, x16
+    b.ne    8f
+    str     x15, [x23, #8]
+    sub     x26, x10, x9                    /* the envelope to the front */
+    str     x26, [x22, #16]
+    mov     x0, x25
+    add     x1, x25, x9
+    mov     x2, x26
+    bl      lantern_copy
+64: ldr     x9, [x25, #(NODE_ENVELOPE_SLOT_END - 8)]   /* facts: its payload's slot_number, the blob count, 0, beacon_block_root */
+    str     x9, [x23]
+    str     xzr, [x23, #16]
+    add     x0, x23, #24
+    add     x1, x25, #(100 + 16)
+    COPY32  x0, x1
+    mov     x0, #LANTERN_OK
+    LEAVE 128
+.endif
 8:  mov     x0, #LANTERN_INVALID_ENCODING
     LEAVE 128
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
@@ -7498,6 +7573,9 @@ SPEC_FUNCTION node_publish_check
     stp     x10, x11, [sp, #(L + 96)]
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     tbnz    x22, #8, 60f                    /* a blinded block */
+.endif
+.if FORK >= FORK_GLOAS
+    tbnz    x22, #9, 70f                    /* an envelope */
 .endif
     mov     x9, #GOSSIP_BEACON_BLOCK        /* the beacon_block topic's checks */
     str     x9, [x19, #NodeGossip_topic]
@@ -7609,6 +7687,70 @@ SPEC_FUNCTION node_publish_check
     mov     x2, x20
     mov     x3, x23
     bl      lantern_publish_blinded_transition
+.endif
+.if FORK >= FORK_GLOAS
+70: and     x22, x22, #255                  /* an envelope: the execution_payload topic's checks on its block's post-state */
+    ldr     x9, [x19, #NodeGossip_proposer]
+    str     x9, [x19, #NodeGossip_justified]
+    mov     x9, #GOSSIP_EXECUTION_PAYLOAD
+    stp     x9, xzr, [x19, #NodeGossip_topic]
+    mov     x0, x20
+    mov     x1, x23
+    bl      lantern_publish_gossip
+    cbnz    x0, 9f
+    cbnz    x21, 71f                        /* no sidecars: the block's bid has no commitments */
+    ldr     x9, [x19, #NodeGossip_proposer]
+    PART    x10, x11, x9, BeaconState_latest_execution_payload_bid
+    LDQ     x11, x10, ExecutionPayloadBid_blob_kzg_commitments + 8
+    mov     x0, #LANTERN_INVALID_DATA_UNAVAILABLE
+    cbnz    x11, 9f
+    b       73f
+71: ldp     x9, x10, [x21, #8]              /* each sidecar's checks, on its subnet */
+    add     x24, x21, x9
+    add     x25, x24, x10
+72: cmp     x24, x25
+    b.hs    73f
+    ldr     x9, [x24, #8]
+    ldr     x10, [x24, x9]                  /* its index, at byte 0 of its bytes */
+    ldr     x11, [x19, #NodeGossip_config]
+    ldr     x13, [x11, #CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT]
+    cbz     x13, 8b
+    udiv    x14, x10, x13
+    msub    x14, x14, x13, x10
+    mov     x12, #GOSSIP_DATA_COLUMN_SIDECAR
+    stp     x12, x14, [x19, #NodeGossip_topic]
+    mov     x0, x24
+    mov     x1, x23
+    bl      lantern_publish_gossip
+    cbnz    x0, 9f
+    ldr     x9, [x24]
+    add     x24, x24, x9
+    b       72b
+73: cmp     x22, #3                         /* consensus_and_equivocation: no other node of the block's slot and proposer */
+    b.lo    7b
+    ldr     x0, [x19, #NodeGossip_store]
+    ldr     x9, [x20, #8]
+    add     x1, x20, x9
+    add     x1, x1, #(100 + 16)             /* the envelope's beacon_block_root */
+    bl      lantern_find_node
+    cmn     x0, #1
+    b.eq    7b
+    ldr     x9, [x19, #NodeGossip_store]
+    PART    x10, x11, x9, Store_blocks
+    mov     x12, #BlockNode__mem
+    madd    x13, x0, x12, x10
+    ldp     x14, x15, [x13, #BlockNode_slot]
+74: cbz     x11, 7b
+    sub     x11, x11, #1
+    cmp     x11, x0
+    b.eq    74b
+    madd    x9, x11, x12, x10
+    ldp     x16, x17, [x9, #BlockNode_slot]
+    cmp     x16, x14
+    ccmp    x17, x15, #0, eq
+    b.ne    74b
+    mov     x0, #LANTERN_EQUIVOCATION
+    b       9f
 .endif
 9:  mov     x24, x0                         /* a check that fails, or no room: seen as it was */
     ldr     x0, [x19, #NodeGossip_seen]
@@ -8195,6 +8337,183 @@ SPEC_FUNCTION node_publish_sidecars
 9:  str     x28, [x21]
     mov     x0, #LANTERN_INVALID_ENCODING
     LEAVE 400
+SPEC_END node_publish_sidecars
+.endif
+
+.if FORK >= FORK_GLOAS
+
+/*
+ * (body, json, scratch, out): node.md, lantern_node_publish_sidecars of gloas: the column sidecars
+ * of a SignedExecutionPayloadEnvelopeContents. x19 body, x20 json, x21 scratch, x22 out, x23 the
+ * Contents value, x24 the envelope's message, x25 the blob count, x26 a sidecar or a column, x27
+ * a counter, x28 the scratch size. Locals: L the KzgScratch, L+8 the cells, L+16 the stride, L+24
+ * a JsonFault (128).
+ */
+SPEC_FUNCTION node_publish_sidecars
+    ENTER 160
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    ldr     x28, [x21]
+    ldr     x9, [x19, #16]                  /* the SSZ bytes at the end of scratch: 24 + the body's length */
+    add     x9, x9, #(24 + 7)
+    and     x9, x9, #~7
+    add     x10, x9, #64
+    cmp     x10, x28
+    b.hs    8f
+    sub     x10, x28, x9
+    str     x10, [x21]
+    add     x23, x21, x10
+    mov     x11, #24
+    stp     x9, x11, [x23]
+    str     xzr, [x23, #16]
+    cbz     x20, 1f
+    ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelopeContents    /* JSON: its SSZ bytes */
+    mov     x1, x19
+    mov     x2, x21
+    mov     x3, x23
+    add     x4, sp, #(L + 24)
+    CALL_GLOBAL lantern_json_decode
+    cmp     x0, #LANTERN_BUFFER_TOO_SMALL
+    b.eq    8f
+    cbnz    x0, 9f
+    b       2f
+1:  ldp     x9, x10, [x19, #8]              /* SSZ: the bytes as they are */
+    str     x10, [x23, #16]
+    add     x0, x23, #24
+    add     x1, x19, x9
+    mov     x2, x10
+    bl      lantern_copy
+2:  ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelopeContents    /* its value */
+    mov     x1, x23
+    mov     x2, x21
+    bl      lantern_node_decode
+    cmp     x0, #1
+    b.eq    8f
+    b.hi    9f
+    mov     x23, x1
+    PART    x9, x10, x23, SignedExecutionPayloadEnvelopeContents_signed_execution_payload_envelope
+    PART    x24, x10, x9, SignedExecutionPayloadEnvelope_message
+    PART    x9, x25, x23, SignedExecutionPayloadEnvelopeContents_blobs  /* the blob count */
+    str     xzr, [x22, #16]                 /* get_data_column_sidecars: none without blobs */
+    cbz     x25, 10f
+    MOVQ    x9, PUB_CELL_BYTES + 48         /* the stride: a ByteList of a column sidecar of the count */
+    MOVQ    x10, PUB_GLOAS_COLUMN_FIXED + 24 + 7
+    madd    x9, x25, x9, x10
+    and     x9, x9, #~7
+    str     x9, [sp, #(L + 16)]
+    mov     x10, #NUMBER_OF_COLUMNS
+    mul     x10, x9, x10
+    add     x10, x10, #24
+    ldr     x11, [x22]
+    cmp     x10, x11
+    b.hi    8f
+    mov     x27, #0                         /* each column: its fixed part and its proofs */
+    add     x26, x22, #24
+3:  cmp     x27, #NUMBER_OF_COLUMNS
+    b.hs    4f
+    ldr     x9, [sp, #(L + 16)]
+    MOVQ    x10, PUB_CELL_BYTES + 48
+    MOVQ    x11, PUB_GLOAS_COLUMN_FIXED
+    madd    x10, x25, x10, x11              /* its length */
+    mov     x11, #24
+    stp     x9, x11, [x26]
+    str     x10, [x26, #16]
+    str     x27, [x26, #24]                 /* index */
+    MOVQ    x9, PUB_GLOAS_COLUMN_FIXED      /* the offsets of column and kzg_proofs */
+    str     w9, [x26, #(24 + 8)]
+    MOVQ    x10, PUB_CELL_BYTES
+    madd    x9, x25, x10, x9
+    str     w9, [x26, #(24 + 12)]
+    PART    x9, x10, x24, ExecutionPayloadEnvelope_payload  /* slot: the payload's slot_number */
+    ldr     x9, [x9, #ExecutionPayload_slot_number]
+    str     x9, [x26, #(24 + 16)]
+    add     x0, x26, #(24 + 24)             /* beacon_block_root */
+    add     x1, x24, #ExecutionPayloadEnvelope_beacon_block_root
+    COPY32  x0, x1
+    mov     x13, #0                         /* kzg_proofs: proof c of each blob */
+31: cmp     x13, x25
+    b.hs    32f
+    ldr     w9, [x26, #(24 + 12)]
+    add     x0, x26, #24
+    add     x0, x0, x9
+    mov     x10, #48
+    madd    x0, x13, x10, x0
+    PART    x1, x9, x23, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    mov     x10, #CELLS_PER_EXT_BLOB
+    madd    x10, x13, x10, x27
+    mov     x11, #48
+    madd    x1, x10, x11, x1
+    ldp     x9, x10, [x1]
+    stp     x9, x10, [x0]
+    ldp     x9, x10, [x1, #16]
+    stp     x9, x10, [x0, #16]
+    ldp     x9, x10, [x1, #32]
+    stp     x9, x10, [x0, #32]
+    add     x13, x13, #1
+    b       31b
+32: ldr     x9, [sp, #(L + 16)]
+    add     x26, x26, x9
+    add     x27, x27, #1
+    b       3b
+4:  ldr     x9, [x21]                       /* the cells of each blob: a KzgScratch and the cells at the end of scratch */
+    MOVQ    x10, CRYPTO_KZG_SCRATCH + CELLS_PER_EXT_BLOB * PUB_CELL_BYTES + 64
+    cmp     x9, x10
+    b.lo    8f
+    sub     x9, x9, x10
+    str     x9, [x21]
+    add     x9, x21, x9
+    add     x9, x9, #63
+    and     x9, x9, #~63
+    MOVQ    x10, CRYPTO_KZG_SCRATCH
+    str     x10, [x9]
+    str     x9, [sp, #L]
+    add     x9, x9, x10
+    str     x9, [sp, #(L + 8)]
+    mov     x27, #0                         /* blob b: its cells, then cell c to column c's place b */
+5:  cmp     x27, x25
+    b.hs    7f
+    PART    x0, x9, x23, SignedExecutionPayloadEnvelopeContents_blobs
+    MOVQ    x10, PUB_BLOB_BYTES
+    madd    x0, x27, x10, x0
+    ldr     x1, [sp, #L]
+    ldr     x2, [sp, #(L + 8)]
+    CALL_GLOBAL crypto_kzg_compute_cells
+    cmp     x0, #CRYPTO_BUFFER_TOO_SMALL
+    b.eq    8f
+    cbnz    x0, 9f
+    mov     x26, #0
+6:  cmp     x26, #NUMBER_OF_COLUMNS
+    b.hs    61f
+    ldr     x9, [sp, #(L + 16)]
+    add     x0, x22, #24
+    madd    x0, x26, x9, x0
+    MOVQ    x9, PUB_GLOAS_COLUMN_FIXED + 24
+    add     x0, x0, x9
+    MOVQ    x9, PUB_CELL_BYTES
+    madd    x0, x27, x9, x0
+    ldr     x1, [sp, #(L + 8)]
+    madd    x1, x26, x9, x1
+    mov     x2, x9
+    bl      lantern_copy
+    add     x26, x26, #1
+    b       6b
+61: add     x27, x27, #1
+    b       5b
+7:  ldr     x9, [sp, #(L + 16)]
+    mov     x10, #NUMBER_OF_COLUMNS
+    mul     x9, x9, x10
+    str     x9, [x22, #16]
+10: str     x28, [x21]
+    mov     x0, #LANTERN_OK
+    LEAVE 160
+8:  str     x28, [x21]
+    mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 160
+9:  str     x28, [x21]
+    mov     x0, #LANTERN_INVALID_ENCODING
+    LEAVE 160
 SPEC_END node_publish_sidecars
 .endif
 

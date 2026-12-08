@@ -552,7 +552,7 @@ lantern_json_encode(type, value, cursor, out) -> status
   - `Vector`, `List` of another kind: `[`, its items with `,` between them, `]`.
   - `Container`: `{`, then for each field in order `"name":` and its value, with `,` between them, `}`.
 - No white space.
-- The name of a field: the 32 bytes after the type table's field records at the same index as its field record, up to the first zero byte, or all 32.
+- The name of a field: the 64 bytes after the type table's field records at the same index as its field record, up to the first zero byte, or all 64.
 - The bytes of all the calls of one value, in order, are the whole JSON, whatever the room of each call.
 
 ### Function never
@@ -1926,7 +1926,7 @@ lantern_json_main(type, value, cursor, out, mode, length) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -6854,14 +6854,14 @@ lantern_node_api_event(event)
     - The blinded answer: `Eth-Execution-Payload-Blinded: true`, `Eth-Execution-Payload-Value` the bid's `value`, `Eth-Consensus-Block-Value` as above.
     - JSON `{"version":"<fork>","execution_payload_blinded":true,"execution_payload_value":"…","consensus_block_value":"…","data":…}`, `data` the `BlindedBeaconBlock`; with SSZ by `Accept`, its SSZ bytes.
   - publishBlockV2: a signed block for the network and the node (each fork's validator.md, Broadcast; deneb and later, the sidecars).
-    - The body: the fork's `SignedBeaconBlock` before deneb; from deneb lantern's `SignedBlockContents`: `signed_block`, `kzg_proofs` (the bundle's proofs type) and `blobs`.
+    - The body: the fork's `SignedBeaconBlock` before deneb and in gloas (its blobs come with the envelope, publishExecutionPayloadEnvelope); deneb to fulu lantern's `SignedBlockContents`: `signed_block`, `kzg_proofs` (the bundle's proofs type) and `blobs`.
     - JSON, or SSZ by `Content-Type`.
     - `consensus_version` names the fork of that type.
     - 503 while the node syncs (`is_syncing`), as produceBlockV3.
     - 400: a body that is no such value; a `consensus_version` that is not the fork of the block's slot; deneb and electra, a count of `kzg_proofs` or `blobs` other than that of the body's `blob_kzg_commitments`; fulu, a count of `blobs` other than it, or of `kzg_proofs` other than `CELLS_PER_EXT_BLOB` times it; a block or a sidecar that fails the checks of `broadcast_validation` (below).
     - Nothing goes out.
     - A block whose root the node holds (a `NodeBlock` of that root, of any status but `NODE_BLOCK_INVALID`): 200, and nothing goes out (the block went out before, or came in from the network).
-    - The sidecars: deneb and electra get_blob_sidecars (deneb validator.md) of the block, `blobs` and `kzg_proofs`; fulu get_data_column_sidecars_from_block (fulu validator.md) of the block and, for each blob, compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs of `kzg_proofs` in order.
+    - The sidecars: deneb and electra get_blob_sidecars (deneb validator.md) of the block, `blobs` and `kzg_proofs`; fulu get_data_column_sidecars_from_block (fulu validator.md) of the block and, for each blob, compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs of `kzg_proofs` in order; gloas none.
     - `broadcast_validation` `gossip` (1): the checks of the beacon_block topic (p2p-interface.md of the fork, lantern_validate_beacon_block_gossip) at the node's head, and of each sidecar's topic (blob_sidecar, data_column_sidecar) with the same states; a result but `LANTERN_VALID` fails.
     - `consensus` (2): also the state transition of the block on its parent's post-state, with the signature checks and execution_valid 1 (the payload's transactions are the execution engine's, at the import), whose state root is the block's.
     - `consensus_and_equivocation` (3): also no other block of the same proposer and slot that the node saw; the beacon_block topic's check of `proposer_slots`, which `gossip` already runs, is that check.
@@ -6883,6 +6883,21 @@ lantern_node_api_event(event)
     - Another status or a failed call: 500.
     - With no builder: 500.
     - The node imports the full block when it comes over gossip.
+  - publishExecutionPayloadEnvelope, from gloas: a signed envelope for the network and the node (gloas builder.md: the builder broadcasts the envelope and the column sidecars).
+    - The body: with `blob_data_included` 0 a `SignedExecutionPayloadEnvelope`; with 1 a `SignedExecutionPayloadEnvelopeContents` (include/types.inc): `signed_execution_payload_envelope`, `kzg_proofs` and `blobs`.
+    - JSON, or SSZ by `Content-Type`.
+    - `Eth-Consensus-Version` is required (the route); a fork before gloas: 400.
+    - 503 while the node syncs (`is_syncing`), as publishBlockV2.
+    - 400: a body that is no such value; a count of `kzg_proofs` other than `CELLS_PER_EXT_BLOB` times that of `blobs`; a `consensus_version` that is not the fork of the payload's `slot_number`; no block of `beacon_block_root` with a post-state; an envelope or a sidecar that fails the checks of `broadcast_validation` (below).
+    - Nothing goes out.
+    - An envelope whose block holds one (a `NodeBlock` of `beacon_block_root` whose `envelope_status` is neither `NODE_ENVELOPE_NONE` nor `NODE_ENVELOPE_INVALID`): 200, and nothing goes out (the envelope went out before, or came in from the network).
+    - The sidecars: get_data_column_sidecars (gloas builder.md) of `beacon_block_root`, the payload's `slot_number` and, for each blob, compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs of `kzg_proofs` in order; none without blobs.
+    - `broadcast_validation` `gossip` (1): the checks of the execution_payload topic (gloas p2p-interface.md, validate_execution_payload_envelope_gossip) with the post-state of the envelope's block, and of each sidecar's data_column_sidecar topic on its subnet with the same states; a result but `LANTERN_VALID` fails. No sidecars while the block's bid has `blob_kzg_commitments`: the data is not available, and it fails.
+    - `consensus` (2): no check more. verify_execution_payload_envelope (gloas fork-choice.md) changes no state, and the execution_payload topic's checks hold each of its checks but the execution engine's, which the import makes.
+    - `consensus_and_equivocation` (3): also no other block in the store of the slot and proposer of the envelope's block.
+    - Then the publish of the envelope on execution_payload and of each sidecar on its subnet's topic (compute_subnet_for_data_column_sidecar), and the envelope and its sidecars go to the node as from the network: the envelope joins its block (node.md, lantern_node_envelope_gossip), and the node keeps the column sidecars of `columns`.
+    - The answer, once the envelope's import ends: 200 when the node imported it; 202 when it is invalid or its block took none, after the publish.
+    - No body.
   - submitBeaconCommitteeSelections and submitSyncCommitteeSelections: 501.
   - The spec gives them to a distributed validator middleware: "Consensus clients need not support this endpoint and may return a 501."
   - eventstream: the events of `topics`, as server-sent events: the event stream format of the WHATWG HTML standard, section 9.2.
@@ -8145,6 +8160,7 @@ lantern_node_api_publish(connection, route, flags, request) -> status
 ### Function does
 
 - A NodeApi entry in `NODE_PUBLISH_DECODE`, the body's bytes as its data, and a PUBLISH_DECODE work of them (node.md, Block publishing).
+- publishExecutionPayloadEnvelope: 400 with a `consensus_version` before gloas; else the entry has 2 at byte 64 of `cursor` and its work 2^11 for `blob_data_included` (node.md, Envelope publishing).
 
 ### Function never
 
@@ -9773,12 +9789,12 @@ lantern_node_publish_check_work(entry) -> status
 ### Returns
 
 - 0: the work went.
-- 400: no post-state of the parent.
+- 400: no post-state of the parent; for an envelope, no block of its `beacon_block_root` with a post-state.
 - 500: no head post-state.
 
 ### Function does
 
-- Queues the check (node.md, NODE_PUBLISH_CHECK).
+- Queues the check (node.md, NODE_PUBLISH_CHECK; an envelope's on its block's post-state with no copy, Envelope publishing).
 
 ### Function never
 
@@ -9814,7 +9830,7 @@ lantern_node_publish_done(event)
 
 ### Function does
 
-- The publishBlockV2 entry at its target goes on, or answers (node.md, Block publishing).
+- The publishBlockV2 entry at its target goes on, or answers (node.md, Block publishing; an envelope's, Envelope publishing).
 
 ### Function never
 
@@ -9917,6 +9933,7 @@ lantern_node_publish_poll()
 ### Function does
 
 - After the head (node.md, NODE_PUBLISH_IMPORT), each entry whose block's import ended answers: 200 for a block the node imported, 202 for another.
+- An envelope's entry looks at the `envelope_status` of its block: `NODE_ENVELOPE_IMPORTED` 200; `NODE_ENVELOPE_NONE`, `NODE_ENVELOPE_INVALID` or no block 202; another status waits.
 
 ### Function never
 

@@ -414,13 +414,13 @@ END_FUNCTION lantern_json_encode_ssz
 
 /*
  * (type, value or encoding, cursor, out, mode r8, the encoding's bytes r9): the JSON of a value
- * (mode 0) or of an encoding (mode 1). Locals: L a token of punctuation or a name, L+40 the kind,
- * L+48 the mode, L+56 the encoding's bytes.
+ * (mode 0) or of an encoding (mode 1). Locals: L a token of punctuation or a name (up to 67
+ * bytes), L+72 the kind, L+80 the mode, L+88 the encoding's bytes.
  */
 LOCAL_FUNCTION lantern_json_main
-    ENTER 64
-    mov     %r8, (L + 48)(%rsp)
-    mov     %r9, (L + 56)(%rsp)
+    ENTER 96
+    mov     %r8, (L + 80)(%rsp)
+    mov     %r9, (L + 88)(%rsp)
     mov     %rdi, S7(%rsp)
     mov     %rsi, %rbp
     mov     %rdx, %rbx
@@ -452,12 +452,12 @@ LOCAL_FUNCTION lantern_json_main
     mov     40(%rdi), %rdi
     xor     %esi, %esi
     mov     S8(%rsp), %rcx
-    cmpq    $0, (L + 48)(%rsp)
+    cmpq    $0, (L + 80)(%rsp)
     jne     2f
     mov     $-1, %rdx
     call    lantern_json_open
     jmp     1f
-2:  mov     (L + 56)(%rsp), %rdx
+2:  mov     (L + 88)(%rsp), %rdx
     call    lantern_jss_open
 1:  mov     JsonCursor_depth(%rbx), %rax
     dec     %rax
@@ -476,7 +476,7 @@ LOCAL_FUNCTION lantern_json_main
     jae     20f
     cmp     $SSZ_KIND_BIT_LIST, %rdi        # a byte or bit string; a bit list's encoding as its bytes
     jne     12f
-    cmpq    $0, (L + 48)(%rsp)
+    cmpq    $0, (L + 80)(%rsp)
     je      12f
     mov     $SSZ_KIND_BYTE_LIST, %edi
 12: call    lantern_json_hex
@@ -490,7 +490,7 @@ LOCAL_FUNCTION lantern_json_main
     jne     21f
     mov     $0x7b, %ecx
     mov     $0x7d, %edx
-21: mov     %rdi, (L + 40)(%rsp)
+21: mov     %rdi, (L + 72)(%rsp)
     test    %rax, %rax
     jnz     22f
     mov     %cl, L(%rsp)                    # step 0: the opening
@@ -523,17 +523,17 @@ LOCAL_FUNCTION lantern_json_main
     jnz     91f
 24: movq    $2, JsonLevel_step(%r12)
     jmp     10b
-25: cmpq    $SSZ_KIND_CONTAINER, (L + 40)(%rsp)     # step 2: a field's "name":, then the item, deeper
+25: cmpq    $SSZ_KIND_CONTAINER, (L + 72)(%rsp)     # step 2: a field's "name":, then the item, deeper
     jne     27f
     imul    $SSZ_NODE_STRIDE, JsonLevel_node(%r12), %rax
     add     S8(%rsp), %rax
     mov     SSZ_NODE_ELEMENT(%rax), %rax
     add     JsonLevel_item(%r12), %rax
-    shl     $5, %rax
+    shl     $6, %rax
     add     S10(%rsp), %rax
     movb    $0x22, L(%rsp)
     xor     %ecx, %ecx
-26: cmp     $32, %rcx
+26: cmp     $64, %rcx
     jae     261f
     movzbl  (%rax,%rcx), %edx
     test    %edx, %edx
@@ -553,7 +553,7 @@ LOCAL_FUNCTION lantern_json_main
     jae     97f
     mov     S8(%rsp), %rdi
     mov     S9(%rsp), %rsi
-    cmpq    $0, (L + 48)(%rsp)
+    cmpq    $0, (L + 80)(%rsp)
     jne     28f
     call    lantern_json_child
     jmp     10b
@@ -571,15 +571,15 @@ LOCAL_FUNCTION lantern_json_main
     sub     8(%r13), %rax
     mov     %rax, 16(%r13)
     xor     %eax, %eax
-    LEAVE 64
+    LEAVE 96
 91: mov     %r14, %rax
     sub     %r13, %rax
     sub     8(%r13), %rax
     mov     %rax, 16(%r13)
     mov     $LANTERN_JSON_MORE, %eax
-    LEAVE 64
+    LEAVE 96
 97: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_json_main
 
 /*
@@ -1227,11 +1227,11 @@ LOCAL_FUNCTION lantern_jd_value
 111: cmp    %r10, %rsi
     jae     890f
     lea     (%r11,%rsi), %rax
-    shl     $5, %rax
+    shl     $6, %rax
     add     JD_NAMES(%rbx), %rax            # the name of field rsi
     mov     %r9, %rcx
     sub     %r8, %rcx
-    cmp     $32, %rcx
+    cmp     $64, %rcx
     ja      114f
     xor     %edx, %edx
 112: cmp     %rcx, %rdx
@@ -1241,7 +1241,7 @@ LOCAL_FUNCTION lantern_jd_value
     jne     114f
     inc     %rdx
     jmp     112b
-113: cmp    $32, %rcx
+113: cmp    $64, %rcx
     je      115f
     cmpb    $0, (%rax,%rcx)
     je      115f
@@ -1297,11 +1297,11 @@ LOCAL_FUNCTION lantern_jd_value
 117: cmp    %r10, %rsi                      # field rsi's name, each _x as X: the member's name?
     jae     118f
     lea     (%r11,%rsi), %rax
-    shl     $5, %rax
+    shl     $6, %rax
     add     JD_NAMES(%rbx), %rax
     mov     %r8, %rcx
     xor     %edx, %edx
-1171: cmp   $32, %rdx
+1171: cmp   $64, %rdx
     jae     1173f
     movzbl  (%rax,%rdx), %edi
     test    %edi, %edi
@@ -1309,7 +1309,7 @@ LOCAL_FUNCTION lantern_jd_value
     cmp     $0x5f, %edi
     jne     1172f
     inc     %rdx
-    cmp     $32, %rdx
+    cmp     $64, %rdx
     jae     1174f
     movzbl  (%rax,%rdx), %edi
     sub     $0x20, %edi

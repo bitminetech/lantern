@@ -887,7 +887,7 @@
 .set NODE_BUILDER_HEADER, 2            /* getHeader: GET /eth/v1/builder/header/<slot>/<parent_hash>/<pubkey> */
 .set NODE_BUILDER_SUBMIT, 3            /* submitBlindedBlockV2: POST /eth/v2/builder/blinded_blocks */
 .set GOSSIP_BLINDED_BLOCK, 64          /* lantern_node_gossip: publishBlindedBlockV2's checks, no gossip topic */
-.set PUBLISH_BLINDED, 64               /* the cursor of a publish entry: 1 for a blinded block */
+.set PUBLISH_KIND, 64                  /* the cursor of a publish entry: 0 a block, 1 a blinded block, 2 an envelope */
 .set PUBLISH_CALL, 72                  /* its NODE_BUILDER_SUBMIT call + 1 while in flight, else 0 */
 .set PUBLISH_HASH, 80                  /* its block's bid fields (gloas, NODE_BID_BYTES), zero before gloas */
 .set DOMAIN_APPLICATION_BUILDER, 0x01000000  /* builder-specs bellatrix builder.md: DomainType('0x00000001'), its bytes as a little endian u32 */
@@ -1344,6 +1344,7 @@
 .set PUB_BLOB_SIDECAR, 8 + PUB_BLOB_BYTES + 96 + PUB_HEADER_BYTES + 32 * KZG_COMMITMENT_INCLUSION_PROOF_DEPTH   /* a BlobSidecar */
 .set PUB_COLUMN_FIXED, 8 + 12 + PUB_HEADER_BYTES + 32 * KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH  /* a DataColumnSidecar's fixed part; each blob adds a cell and two 48-byte items */
 .set PUB_COMMITMENTS_GINDEX, 16 + 11   /* blob_kzg_commitments: field 11 of the 16 leaves of BeaconBlockBody, deneb to fulu */
+.set PUB_GLOAS_COLUMN_FIXED, 8 + 8 + 8 + 32  /* a gloas DataColumnSidecar's fixed part; each blob adds a cell and a 48-byte proof */
 .if 4 + 1 + 12 - KZG_COMMITMENT_INCLUSION_PROOF_DEPTH || MAX_BLOB_COMMITMENTS_PER_BLOCK - 4096 || 4 - KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH
 .error "the inclusion proofs are not of field 11 of 16 leaves and 4096 commitments"
 .endif
@@ -1374,6 +1375,7 @@
 .set LANTERN_INVALID_PARENT_REQUESTS, 74  /* process_parent_execution_payload, apply_parent_execution_payload: the requests */
 .set LANTERN_INVALID_OPERATIONS, 75    /* process_operations: more operations of a kind than its MAX_* */
 .set LANTERN_INVALID_ENVELOPE, 76      /* verify_execution_payload_envelope: a check other than the execution engine's */
+.set LANTERN_EQUIVOCATION, 77        /* lantern_node_publish_check: the block of an envelope shares its slot and proposer with another block of the store */
 .set Eth1Block_number, 0               /* Eth1Block (eth1.md) */
 .set Eth1Block_timestamp, 8
 .set Eth1Block_deposit_count, 16

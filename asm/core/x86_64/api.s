@@ -3893,6 +3893,8 @@ LOCAL_FUNCTION lantern_node_api_event
     je      545f
     cmp     $API_OP_PUBLISH_BLINDED_BLOCK_V2, %rcx
     je      545f
+    cmp     $API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE, %rcx
+    je      545f
     mov     %rcx, %rdi
     call    lantern_node_submit_topic
     test    %rax, %rax
@@ -4271,7 +4273,7 @@ LOCAL_FUNCTION lantern_node_api_event
     test    %rax, %rax
     jnz     80f
     jmp     90f
-545: mov    $503, %edx                      # publishBlockV2 and publishBlindedBlockV2: 503 while syncing; a work decodes its body
+545: mov    $503, %edx                      # publishBlockV2, publishBlindedBlockV2, publishExecutionPayloadEnvelope: 503 while syncing; a work decodes the body
     mov     S8(%rsp), %rax
     cmpq    $0, ApiView_is_syncing(%rax)
     jne     80f
@@ -6787,7 +6789,11 @@ LOCAL_FUNCTION lantern_node_api_publish
     mov     (HttpRequest_body + 8)(%rcx), %rdx
     test    %rdx, %rdx
     jz      8f
-    add     %rcx, %rax
+    cmpq    $API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE, ApiRoute_op(%rsi)  # publishExecutionPayloadEnvelope before gloas: 400
+    jne     2f
+    cmpq    $FORK_GLOAS, ApiRoute_consensus_version(%rsi)
+    jb      8f
+2:  add     %rcx, %rax
     lea     L(%rsp), %rsi
     sub     %rsi, %rax
     mov     %rdx, L(%rsp)
@@ -6820,7 +6826,10 @@ LOCAL_FUNCTION lantern_node_api_publish
     jne     1f
     cmpq    $FORK_BELLATRIX, ApiRoute_consensus_version(%rsi)
     setae   %al
-1:  mov     %rax, (NodeApi_cursor + PUBLISH_BLINDED)(%r12)
+1:  mov     $2, %ecx                        # publishExecutionPayloadEnvelope: an envelope
+    cmpq    $API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE, ApiRoute_op(%rsi)
+    cmove   %rcx, %rax
+    mov     %rax, (NodeApi_cursor + PUBLISH_KIND)(%r12)
     lea     L(%rsp), %rdi
     call    lantern_node_put
     mov     %rax, NodeApi_data(%r12)
@@ -6833,10 +6842,16 @@ LOCAL_FUNCTION lantern_node_api_publish
     xor     $1, %r9
     shl     $8, %r9
     or      NodeApi_fork(%r12), %r9
-    mov     (NodeApi_cursor + PUBLISH_BLINDED)(%r12), %rax
+    mov     (NodeApi_cursor + PUBLISH_KIND)(%r12), %rax
     shl     $9, %rax
     or      %rax, %r9
-    call    lantern_node_work
+    cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r12)   # an envelope with Eth-Blob-Data-Included true: 2^11, its Contents
+    jne     3f
+    mov     S7(%rsp), %rax
+    mov     ApiRoute_blob_data_included(%rax), %rax
+    shl     $11, %rax
+    or      %rax, %r9
+3:  call    lantern_node_work
     xor     %eax, %eax
     LEAVE 32
 8:  mov     $400, %eax
@@ -6901,6 +6916,8 @@ LOCAL_FUNCTION lantern_node_publish_done
     mov     %rax, NodeApi_slot(%r13)
     mov     NodeEvent_checkpoint(%r12), %rax
     mov     %rax, (NodeApi_cursor + 16)(%r13)
+    cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r13)   # a block: its parent root and bid fields
+    je      13f
     mov     (NodeEvent_chunk + 8)(%r12), %rsi
     lea     (NodeEvent_chunk + 116)(%r12,%rsi), %rsi
     lea     (NodeApi_cursor + 32)(%r13), %rdi
@@ -6908,22 +6925,35 @@ LOCAL_FUNCTION lantern_node_publish_done
     lea     (NodeApi_cursor + PUBLISH_HASH)(%r13), %rdi
     lea     NodeEvent_hash(%r12), %rsi
     COPY_BID %rdi, %rsi
-    mov     NodeApi_slot(%r13), %rdi        # a slot of another fork than consensus_version's: 400
+13: mov     NodeApi_slot(%r13), %rdi        # a slot of another fork than consensus_version's: 400
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
     mov     $400, %esi
     cmp     NodeApi_fork(%r13), %rax
     jne     90f
-    lea     NodeApi_root(%r13), %rdi        # a block the node holds: 200
+    cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r13)
+    jne     15f
+    lea     NodeApi_root(%r13), %rdi        # an envelope the node holds (its block's envelope_status but NONE and INVALID): 200
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      12f                             # else its sidecars, or its check
+    mov     NodeBlock_envelope_status(%rdx), %rax
+    test    %rax, %rax
+    jz      12f
+    mov     $200, %esi
+    cmp     $NODE_ENVELOPE_INVALID, %rax
+    jne     90f
+    jmp     12f
+15: lea     NodeApi_root(%r13), %rdi        # a block the node holds: 200
     call    lantern_node_find_block
     cmp     $-1, %rax
     je      11f
     mov     $200, %esi
     cmpq    $NODE_BLOCK_INVALID, NodeBlock_status(%rdx)
     jne     90f
-11: cmpq    $0, (NodeApi_cursor + PUBLISH_BLINDED)(%r13)    # a blinded block: no sidecars
-    jne     30f
-    cmpq    $0, (NodeApi_cursor + 16)(%r13)    # with blobs: the sidecars, else the check
+11: cmpq    $1, (NodeApi_cursor + PUBLISH_KIND)(%r13)    # a blinded block: no sidecars
+    je      30f
+12: cmpq    $0, (NodeApi_cursor + 16)(%r13)    # with blobs: the sidecars, else the check
     je      30f
     mov     %r13, %rdi
     call    lantern_node_publish_sidecars_work
@@ -6938,8 +6968,10 @@ LOCAL_FUNCTION lantern_node_publish_done
     LEAVE 0
 22: cmp     $NODE_WORK_PUBLISH_CHECK, %rax
     jne     99f
-    cmpq    $0, (NodeApi_cursor + PUBLISH_BLINDED)(%r13)    # a blinded block: to the builder
+    cmpq    $0, (NodeApi_cursor + PUBLISH_KIND)(%r13)    # a blinded block: to the builder
     je      25f
+    cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r13)
+    je      26f
     mov     %r13, %rdi
     lea     NodeEvent_chunk(%r12), %rsi
     call    lantern_node_publish_submit
@@ -6993,6 +7025,33 @@ LOCAL_FUNCTION lantern_node_publish_done
     call    lantern_node_publish_drop
 24: mov     S7(%rsp), %rdi
     call    lantern_node_try_import
+    LEAVE 0
+26: testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)  # CHECK of an envelope: subscribed, out on execution_payload; then to its block's entry
+    jz      27f
+    mov     $GOSSIP_EXECUTION_PAYLOAD, %edi
+    lea     NodeEvent_chunk(%r12), %rsi
+    xor     %edx, %edx
+    call    lantern_node_publish
+27: lea     NodeApi_root(%r13), %rdi
+    mov     NodeApi_filter_slot(%r13), %rsi
+    mov     (NodeEvent_chunk + 16)(%r12), %rdx
+    call    lantern_node_envelope_gossip
+    mov     NodeApi_filter_slot(%r13), %rsi
+    movq    $0, NodeApi_filter_slot(%r13)
+    test    %rax, %rax
+    jnz     28f
+    mov     $NODE_ACT_BYTES_FREE, %edi      # not taken: its bytes go
+    xor     %edx, %edx
+    call    lantern_node_ids
+28: movq    $NODE_PUBLISH_IMPORT, NodeApi_member(%r13)  # the sidecars one at a time, then the answer
+    cmpq    $0, NodeApi_filter_index(%r13)
+    je      29f
+    movq    $0, (NodeApi_cursor + 40)(%r13)
+    mov     %r13, %rdi
+    call    lantern_node_publish_sidecar_work
+    LEAVE 0
+29: mov     %r13, %rdi
+    call    lantern_node_publish_drop
     LEAVE 0
 30: mov     %r13, %rdi                      # the check
     call    lantern_node_publish_check_work
@@ -7267,6 +7326,8 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     test    %rax, %rax
     jz      9f
     mov     %rax, S8(%rsp)
+    cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r12)   # an envelope: its block's post-state
+    je      20f
     lea     (NodeApi_cursor + 32)(%r12), %rdi
     call    lantern_node_find_block
     cmp     $-1, %rax
@@ -7326,7 +7387,7 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     mov     NodeApi_filter_index(%r12), %rdx
     mov     NodeApi_filter_slot(%r12), %rcx
     mov     NodeApi_cursor(%r12), %r9
-    mov     (NodeApi_cursor + PUBLISH_BLINDED)(%r12), %rax  # a blinded block's check
+    mov     (NodeApi_cursor + PUBLISH_KIND)(%r12), %rax  # a blinded block's check
     shl     $8, %rax
     or      %rax, %r9
     call    lantern_node_work
@@ -7336,6 +7397,34 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     mov     S7(%rsp), %rsi
     xor     %edx, %edx
     call    lantern_node_ids
+    xor     %eax, %eax
+    LEAVE 0
+20: lea     NodeApi_root(%r12), %rdi        # an envelope: the check on its block's post-state, no copy
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      8f
+    mov     NodeBlock_state_id(%rdx), %rax
+    test    %rax, %rax
+    jz      8f
+    mov     %rax, S7(%rsp)
+    movq    $NODE_PUBLISH_CHECK, NodeApi_member(%r12)
+    orq     $API_STREAM_BUSY, NodeApi_flags(%r12)
+    PART    %rcx, %rdx, %rbx, Node_api      # the entry's index
+    mov     %r12, %rax
+    sub     %rcx, %rax
+    xor     %edx, %edx
+    mov     $NodeApi__mem, %ecx
+    div     %rcx
+    mov     %rax, %r8
+    mov     $NODE_WORK_PUBLISH_CHECK, %edi
+    mov     S7(%rsp), %rsi
+    mov     NodeApi_filter_index(%r12), %rdx
+    mov     NodeApi_filter_slot(%r12), %rcx
+    mov     NodeApi_cursor(%r12), %r9
+    or      $(2 << 8), %r9
+    call    lantern_node_work
+    mov     S8(%rsp), %rcx
+    mov     %rcx, NodeAction_state_c(%rax)
     xor     %eax, %eax
     LEAVE 0
 8:  mov     $400, %eax
@@ -7443,7 +7532,18 @@ LOCAL_FUNCTION lantern_node_publish_poll
     mov     $202, %esi
     cmp     $-1, %rax
     je      3f
-    mov     NodeBlock_status(%rdx), %rax
+    cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r12)   # an envelope: its block's envelope, imported 200, none or invalid 202
+    jne     4f
+    mov     NodeBlock_envelope_status(%rdx), %rax
+    test    %rax, %rax
+    jz      3f
+    cmp     $NODE_ENVELOPE_INVALID, %rax
+    je      3f
+    cmp     $NODE_ENVELOPE_IMPORTED, %rax
+    jne     2f
+    mov     $200, %esi
+    jmp     3f
+4:  mov     NodeBlock_status(%rdx), %rax
     cmp     $NODE_BLOCK_INVALID, %rax
     je      3f
     cmp     $NODE_BLOCK_IMPORTED, %rax

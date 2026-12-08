@@ -100,8 +100,14 @@ def engine_result_types(spec, fork):
 def produce_types(spec, fork):
     """Lantern's containers of block production and publishing (node.md, produceBlockV3 and
     publishBlockV2), by name: from deneb to fulu BlockContents, the block with the bundle's proofs and
-    blobs, and SignedBlockContents, the signed block with them."""
+    blobs, and SignedBlockContents, the signed block with them; in gloas
+    SignedExecutionPayloadEnvelopeContents, the signed envelope with them (publishExecutionPayloadEnvelope)."""
     t = {}
+    if FORKS.index(fork) >= FORKS.index("gloas"):
+        bundle = engine_result_types(spec, fork)["BlobsBundle"].__annotations__
+        t["SignedExecutionPayloadEnvelopeContents"] = container(spec, "SignedExecutionPayloadEnvelopeContents", [
+            ("signed_execution_payload_envelope", spec.SignedExecutionPayloadEnvelope), ("kzg_proofs", bundle["proofs"]),
+            ("blobs", bundle["blobs"])])
     if FORKS.index("deneb") <= FORKS.index(fork) <= FORKS.index("fulu"):
         bundle = engine_result_types(spec, fork)["BlobsBundle"].__annotations__
         t["SignedBlockContents"] = container(spec, "SignedBlockContents", [("signed_block", spec.SignedBeaconBlock),

@@ -1095,6 +1095,15 @@ SSZ_FIELD SignedBlockContents, blobs, BundleBlobs
 SSZ_END SignedBlockContents
 .endif
 
+/* Envelope publishing (node.md, publishExecutionPayloadEnvelope): gloas SignedExecutionPayloadEnvelopeContents, the signed envelope with its proofs and blobs. */
+.if TYPES_FORK >= FORK_GLOAS
+SSZ_CONTAINER SignedExecutionPayloadEnvelopeContents, 1
+SSZ_FIELD SignedExecutionPayloadEnvelopeContents, signed_execution_payload_envelope, SignedExecutionPayloadEnvelope
+SSZ_FIELD SignedExecutionPayloadEnvelopeContents, kzg_proofs, BundleProofs
+SSZ_FIELD SignedExecutionPayloadEnvelopeContents, blobs, BundleBlobs
+SSZ_END SignedExecutionPayloadEnvelopeContents
+.endif
+
 /*
  * Light client data (light-client.md): altair's types, with capella's header from capella,
  * electra's branches from electra, and gloas's header and branches from gloas.

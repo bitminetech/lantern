@@ -46,9 +46,9 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_produce_eth1`](#function-lantern_node_produce_eth1): the eth1 vote and the deposits of a block to produce, for one fork.
 - [`lantern_node_produce_block`](#function-lantern_node_produce_block): the block of produceBlockV3 from its draft and the engine's payload, or blinded with the builder's bid, for one fork.
 - [`lantern_node_produce_bid`](#function-lantern_node_produce_bid): the valid bid of a builder's getHeader answer, for one fork.
-- [`lantern_node_publish_decode`](#function-lantern_node_publish_decode): the signed block of a publishBlockV2 body, for one fork.
-- [`lantern_node_publish_sidecars`](#function-lantern_node_publish_sidecars): the sidecars of a publishBlockV2 body, for one fork from deneb.
-- [`lantern_node_publish_check`](#function-lantern_node_publish_check): the checks of `broadcast_validation` of a block to publish, for one fork.
+- [`lantern_node_publish_decode`](#function-lantern_node_publish_decode): the signed block of a publishBlockV2 body, or the signed envelope of a publishExecutionPayloadEnvelope body, for one fork.
+- [`lantern_node_publish_sidecars`](#function-lantern_node_publish_sidecars): the sidecars of a publishBlockV2 body, or in gloas of a publishExecutionPayloadEnvelope body, for one fork from deneb.
+- [`lantern_node_publish_check`](#function-lantern_node_publish_check): the checks of `broadcast_validation` of a block or an envelope to publish, for one fork.
 - [`lantern_node_pending`](#function-lantern_node_pending): the items of a pending list of a state, for one fork.
 - [`lantern_node_blinded_block`](#function-lantern_node_blinded_block): the blinded block of a block's SSZ bytes, for one fork.
 - [`lantern_node_event_roots`](#function-lantern_node_event_roots): the block root, state root and dependent roots of a block's post-state, for one fork.
@@ -724,6 +724,12 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - `NODE_PUBLISH_CHECK`: its work's `arg` has 2^8 for a blinded block. Its result `LANTERN_VALID` gives the block's JSON in the event; without `NODE_FLAG_BUILDER`, 500.
   - `NODE_PUBLISH_SUBMIT` (5), in place of the import: a `NODE_BUILDER_SUBMIT` call of the entry, its index + 1 at byte 72 of `cursor`; with no free call or no room in the actions, 500. `NODE_EV_BUILDER` of the call: when the entry still waits for it, byte 72 becomes 0, and lantern_http_parse_response of the answer with `eof` 1 gives a status of 202: 200, else, or with the failure bit, 500. The block goes to no `NodeBlock`: the full block comes over gossip.
   - A closed connection ends the entry as a publishBlockV2's before its check passes; after, the call goes out and the entry ends with no answer. A close while the call is in flight ends the entry with its ids, and the call answers no entry (its `NodeApi` index 2^64 - 1).
+- Envelope publishing (beacon-api.md, publishExecutionPayloadEnvelope), from gloas: an entry of `API_OP_PUBLISH_BLOCK_V2` with 2 at byte 64 of `cursor`, through the phases of publishBlockV2 with these changes:
+  - `NODE_PUBLISH_DECODE`: its work's `arg` has 2^10 for an envelope, and 2^11 with `blob_data_included` 1 (a `SignedExecutionPayloadEnvelopeContents`); its bytes are the `SignedExecutionPayloadEnvelope`. The entry's `root` is the envelope's `beacon_block_root`, its `slot` the payload's `slot_number`, its blob count that of the Contents' `blobs` (0 for an envelope alone). After the fork's check: a `NodeBlock` of `root` whose `envelope_status` is neither `NODE_ENVELOPE_NONE` nor `NODE_ENVELOPE_INVALID`: 200, and the entry ends with its ids.
+  - `NODE_PUBLISH_SIDECARS`: with a blob count above 0, `NUMBER_OF_COLUMNS` column sidecars of the count.
+  - `NODE_PUBLISH_CHECK`: no `NodeBlock` of `root`, or none with a post-state: 400. Else a `NODE_WORK_PUBLISH_CHECK` of that post-state as `state_a`, with no copy (the check changes no state), the envelope as `data`, and 2^9 in `arg`.
+  - `NODE_PUBLISH_IMPORT`: with `NODE_FLAG_SUBSCRIBED`, the publish of the envelope on execution_payload; then lantern_node_envelope_gossip of `root` and the envelope's bytes, as a valid execution_payload from the network, whose bytes go when it does not take them. Then the sidecars, one at a time, as publishBlockV2's. After the head, each entry in this phase with no work in flight looks for the `NodeBlock` of its root: `envelope_status` `NODE_ENVELOPE_IMPORTED`, 200; `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID`, or no block, 202; another status, it waits.
+  - With `blob_data_included` 0 the node attaches no blobs: none are cached until gloas block production.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_GET_PAYLOAD`: as of `NODE_WORK_FORKCHOICE`, its request goes out in a `NODE_ACT_ENGINE`; another result ends the call with 500 to the entry.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_NEW_PAYLOAD` or `NODE_WORK_FORKCHOICE`: `LANTERN_VALID`, its request goes out in a `NODE_ACT_ENGINE`. Another result ends the call; for engine_newPayload, `LANTERN_NO_PAYLOAD` imports the block with `PAYLOAD_STATUS_VALID`, and any other makes it `NODE_BLOCK_INVALID` with a `NODE_ACT_BYTES_FREE` of its bytes.
 - `NODE_EV_ENGINE` with arg 0: its bytes join `engine_in`. When they hold a whole response of lantern_http_parse_response, the response leaves `engine_in` and lantern_engine_parse_response of the method in flight reads its body. A status other than 200, a body that is no answer of the method, a JSON-RPC error or another id is a failed call. arg 1: the call in flight failed, and `engine_in` empties.
@@ -929,9 +935,9 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_PRODUCE_FOLD`: lantern_node_produce_fold of the fork of the slot of `state_a`: the pool entry `state_b` joins the draft `data` in place when the rules of beacon-api.md take it at `state_a`; `arg` its topic, + 2^8 times its `NodePool` `fork`, + 2^16 times its `member`.
 - `NODE_WORK_PRODUCE_BLOCK`: lantern_node_produce_block of the fork of the slot of `state_a`, from the draft `data`, the engine's result `state_b` and the bid `state_c` (a ByteList, or 0), with the request of the entry at `target` and the node's config: the fork's `BeaconBlock`, `BlockContents` or `BlindedBeaconBlock` in SSZ bytes as a ByteList at `NodeEvent_chunk`, execution_payload_value at `NodeEvent_root` (32 bytes), consensus_block_value in Gwei at `NodeEvent_index`, and 1 at `NodeEvent_checkpoint` for a blinded block, else 0.
 - `NODE_WORK_PRODUCE_BID`: of the builder's answer `data` (beacon-api.md, produceBlockV3, the builder): lantern_http_parse_response with `eof` 1, its body unchunked at the end of `scratch` (`LANTERN_INVALID_HTTP` when it gives no response); a status other than 200, the result `LANTERN_NO_BID`; the body an object whose first member `version` is a string and whose first member `data` is a value, other members skipped (else `LANTERN_INVALID_JSON`); `version` the name of the fork of the slot of `state_a` (else `LANTERN_INVALID_BID`). Then lantern_node_produce_bid of that fork, of the text of `data`, with the request of the entry at `target` and the node's config: the `SignedBuilderBid` in SSZ bytes as a ByteList at `NodeEvent_chunk`.
-- `NODE_WORK_PUBLISH_DECODE`: lantern_node_publish_decode of the fork `arg` & 255, of the body in `data`, JSON or with `arg` bit 8 SSZ, with bit 9 a blinded block: the `SignedBeaconBlock` in SSZ bytes as a ByteList at `NodeEvent_chunk`, its hash_tree_root of the message at `NodeEvent_root`, its slot at `NodeEvent_index`, and from deneb the count of its body's `blob_kzg_commitments` at `NodeEvent_checkpoint`. `LANTERN_INVALID_ENCODING` for a body that is no value of the fork's type, or whose counts do not match (beacon-api.md).
+- `NODE_WORK_PUBLISH_DECODE`: lantern_node_publish_decode of the fork `arg` & 255, of the body in `data`, JSON or with `arg` bit 8 SSZ, with bit 9 a blinded block, with bit 10 an envelope and bit 11 its Contents: the `SignedBeaconBlock` in SSZ bytes as a ByteList at `NodeEvent_chunk`, its hash_tree_root of the message at `NodeEvent_root`, its slot at `NodeEvent_index`, and from deneb the count of its body's `blob_kzg_commitments` at `NodeEvent_checkpoint`. An envelope: the `SignedExecutionPayloadEnvelope` at `NodeEvent_chunk`, its `beacon_block_root` at `NodeEvent_root`, its payload's `slot_number` at `NodeEvent_index`, and the blob count of its Contents at `NodeEvent_checkpoint`. `LANTERN_INVALID_ENCODING` for a body that is no value of the fork's type, or whose counts do not match (beacon-api.md).
 - `NODE_WORK_PUBLISH_SIDECARS`: lantern_node_publish_sidecars of the fork of the entry, of the body in `data`, into the ByteList `state_b` in place: the sidecars of beacon-api.md, each a ByteList, back to back.
-- `NODE_WORK_PUBLISH_CHECK`: lantern_node_publish_check of the fork of the slot of `state_a`: the checks of the level `arg` & 255 (beacon-api.md) of the block `data` and the sidecars `state_b`, with `state_a` the parent's post-state at the slot (process_block runs on it), `state_c` the head's, `seen` and the store, as lantern_node_gossip has them, and with `arg` bit 8 of a blinded block; its result, and with `LANTERN_VALID` the block's bytes as a ByteList at `NodeEvent_chunk`; for a blinded block its JSON there (lantern_node_json of `NODE_JSON_BLINDED_BLOCK`).
+- `NODE_WORK_PUBLISH_CHECK`: lantern_node_publish_check of the fork of the slot of `state_a`: the checks of the level `arg` & 255 (beacon-api.md) of the block `data` and the sidecars `state_b`, with `state_a` the parent's post-state at the slot (process_block runs on it), `state_c` the head's, `seen` and the store, as lantern_node_gossip has them, and with `arg` bit 8 of a blinded block, bit 9 of an envelope (`data` the envelope, `state_a` its block's post-state, not a copy); its result, and with `LANTERN_VALID` the block's bytes as a ByteList at `NodeEvent_chunk`; for a blinded block its JSON there (lantern_node_json of `NODE_JSON_BLINDED_BLOCK`).
 - `NODE_WORK_PUBLISH_SIDECAR`: the sidecar `arg` of the sidecars `state_b`, as a ByteList at `NodeEvent_chunk`, its block root at `NodeEvent_root`, its index at `NodeEvent_index` and its slot at `NodeEvent_checkpoint`; `LANTERN_INVALID_EVENT` past the last. With `target` 2^64 - 1, the block root and slot are `recon_root` and `recon_slot` (the reconstruction).
 - `NODE_WORK_FORKCHOICE`: engine_forkchoiceUpdated of the fork of the store's slot with the `block_hash` of the store's nodes of `head_root`, the justified checkpoint's root (safe) and the finalized checkpoint's root (lantern_node_el_hash of each: the head's with its payload when `head_status` is `PAYLOAD_STATUS_FULL`, the others without), and in gloas the node's `columns` (engine-api.md, ForkchoiceState), in an HTTP POST to `engine_host` with a JWT of `jwt_secret` and the time `time_ms` / 1000, a ByteList at `NodeEvent_chunk`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no node of one of those roots, `LANTERN_NO_PAYLOAD` before bellatrix or when the head's `block_hash` is zero (no call).
 - `NODE_WORK_BLOB`: with `arg` 0, a `BlobSidecar`: lantern_node_blob_sidecar of the fork of its slot when it is deneb or electra; with `arg` 1, a `DataColumnSidecar`: lantern_node_column_sidecar when the fork of its slot is fulu; a gloas `DataColumnSidecar` (its first offset 56): lantern_node_column_sidecar of gloas with `state_a`, when the fork of its slot is gloas or later and `state_a` is not 0. Each with the node's config and `settings`, the root at `NodeEvent_root`; a slot of another fork gives the result `LANTERN_INVALID_ENCODING`.
@@ -2721,7 +2727,7 @@ The values lantern_node_produce_block writes besides the block.
 - 48 bytes: the node passes its `NodeEvent` at `NodeEvent_checkpoint`, whose fields `checkpoint`, `root` and `index` hold them.
 ## Function `lantern_node_publish_decode`
 
-The signed block of a publishBlockV2 body (beacon-api.md).
+The signed block of a publishBlockV2 body (beacon-api.md); in gloas also the signed envelope of a publishExecutionPayloadEnvelope body.
 
 ### Signature
 
@@ -2734,15 +2740,15 @@ lantern_node_publish_decode(body, json, scratch, out, facts) -> status
 | Name | Role | Type |
 |---|---|---|
 | `body` | input | ByteList: the request's body |
-| `json` | input | u64: 1 for a JSON body, 0 for SSZ; + 2 for a blinded block (publishBlindedBlockV2, from bellatrix) |
+| `json` | input | u64: 1 for a JSON body, 0 for SSZ; + 2 for a blinded block (publishBlindedBlockV2, bellatrix to fulu); in gloas + 4 for an envelope (publishExecutionPayloadEnvelope), and + 8 with it for a `SignedExecutionPayloadEnvelopeContents` |
 | `scratch` | scratch | `Scratch` |
-| `out` | output | ByteList, its `size` set: the SSZ bytes of the `SignedBeaconBlock`, or of the `SignedBlindedBeaconBlock` |
-| `facts` | output | 24 bytes: the block's slot, its blob count (0 before deneb), and 0 |
+| `out` | output | ByteList, its `size` set: the SSZ bytes of the `SignedBeaconBlock`, of the `SignedBlindedBeaconBlock`, or of the `SignedExecutionPayloadEnvelope` |
+| `facts` | output | 56 bytes: the block's slot, its blob count (0 before deneb and in gloas), 0, and for a blinded block the hash_tree_root of its message; an envelope: its payload's `slot_number`, the count of the Contents' `blobs` (0 for an envelope alone), 0, and its `beacon_block_root` |
 
 ### Returns
 
 - `LANTERN_OK`: `out` and `facts` are written.
-- `LANTERN_INVALID_ENCODING`: the body is no value of the fork's type (`SignedBeaconBlock` before deneb, lantern's `SignedBlockContents` from deneb, `SignedBlindedBeaconBlock` for a blinded block), or from deneb its counts of `kzg_proofs` and `blobs` do not fit the body's `blob_kzg_commitments` (beacon-api.md), or a blinded block's header has a `block_hash` of zero.
+- `LANTERN_INVALID_ENCODING`: the body is no value of the fork's type (`SignedBeaconBlock` before deneb and in gloas, lantern's `SignedBlockContents` deneb to fulu, `SignedBlindedBeaconBlock` for a blinded block, `SignedExecutionPayloadEnvelope` or `SignedExecutionPayloadEnvelopeContents` for an envelope), or deneb to fulu its counts of `kzg_proofs` and `blobs` do not fit the body's `blob_kzg_commitments` (beacon-api.md), or a Contents' count of `kzg_proofs` is not `CELLS_PER_EXT_BLOB` times that of `blobs`, or a blinded block's header has a `block_hash` of zero.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` or `out` is short.
 
 ### Function never
@@ -2762,7 +2768,7 @@ lantern_node_publish_decode(body, json, scratch, out, facts) -> status
 
 ## Function `lantern_node_publish_sidecars`
 
-The sidecars of a publishBlockV2 body (beacon-api.md), from deneb.
+The sidecars of a publishBlockV2 body (beacon-api.md), deneb to fulu; in gloas, of a publishExecutionPayloadEnvelope body.
 
 ### Signature
 
@@ -2774,7 +2780,7 @@ lantern_node_publish_sidecars(body, json, scratch, out) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `body` | input | ByteList: the request's body, which lantern_node_publish_decode took |
+| `body` | input | ByteList: the request's body, which lantern_node_publish_decode took; in gloas a `SignedExecutionPayloadEnvelopeContents` |
 | `json` | input | u64: 1 for a JSON body, 0 for SSZ |
 | `scratch` | scratch | `Scratch` |
 | `out` | output | ByteList: the sidecars, each a ByteList of its SSZ bytes, back to back from offset 24 |
@@ -2789,6 +2795,7 @@ lantern_node_publish_sidecars(body, json, scratch, out) -> status
 
 - Deneb and electra: get_blob_sidecars of the block, `blobs` and `kzg_proofs`, each `kzg_commitment_inclusion_proof` by ssz_build_proof of the body.
 - Fulu: get_data_column_sidecars_from_block of the block and, for each blob, crypto_kzg_compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs; `NUMBER_OF_COLUMNS` sidecars, and none for a block without commitments (fulu validator.md, get_data_column_sidecars).
+- Gloas: get_data_column_sidecars (gloas builder.md) of the envelope's `beacon_block_root`, its payload's `slot_number` and, for each blob, crypto_kzg_compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs of `kzg_proofs`; `NUMBER_OF_COLUMNS` sidecars, and none without blobs.
 
 ### Function never
 
@@ -2796,18 +2803,18 @@ lantern_node_publish_sidecars(body, json, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 512 bytes on x86-64 (return address included), 496 bytes on ARM64, 496 bytes on RISC-V.
+- Stack of its own: deneb to fulu 512 bytes on x86-64 (return address included), 496 bytes on ARM64, 496 bytes on RISC-V; gloas 272 bytes on x86-64, 256 bytes on ARM64, 256 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_publish_sidecars` in the object of deneb to fulu, with `_` before it on macOS; `lantern_node_publish_sidecars` inside the object.
+- Symbol: `lantern_<fork>_node_publish_sidecars` in the object of deneb to gloas, with `_` before it on macOS; `lantern_node_publish_sidecars` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `body`, `json`, `scratch`, `out`.
 
 ## Function `lantern_node_publish_check`
 
-The checks of `broadcast_validation` (beacon-api.md, publishBlockV2) of a block and its sidecars.
+The checks of `broadcast_validation` (beacon-api.md, publishBlockV2) of a block and its sidecars; in gloas also of an envelope and its sidecars (publishExecutionPayloadEnvelope).
 
 ### Signature
 
@@ -2823,25 +2830,27 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 | `store` | input | `Store` |
 | `gossip` | input | [`NodeGossip`](#type-nodegossip): its `topic` and `subnet` are not read |
 | `head` | input | `BeaconState`: the head's post-state |
-| `proposer` | state | `BeaconState`: the parent's post-state, changed by process_block with level 2 or 3 |
+| `proposer` | state | `BeaconState`: the parent's post-state, changed by process_block with level 2 or 3; for an envelope its block's post-state, not changed |
 | `justified` | input | `BeaconState`: the post-state of the justified root, or 0 |
 | `settings` | input | asm-crypto `KzgSettings`, or 0 |
 | `config` | input | `Config` |
-| `block` | input | ByteList: the `SignedBeaconBlock` |
+| `block` | input | ByteList: the `SignedBeaconBlock`, or the `SignedExecutionPayloadEnvelope` |
 | `sidecars` | input | ByteList of lantern_node_publish_sidecars, or 0 |
-| `level` | input | u64: 1 gossip, 2 consensus, 3 consensus_and_equivocation; + 256 for a blinded block, a `SignedBlindedBeaconBlock` with no sidecars |
+| `level` | input | u64: 1 gossip, 2 consensus, 3 consensus_and_equivocation; + 256 for a blinded block, a `SignedBlindedBeaconBlock` with no sidecars (bellatrix to fulu); + 512 for an envelope (gloas) |
 | `scratch` | scratch | `Scratch` |
 
 ### Returns
 
 - `LANTERN_OK`: every check holds.
 - The result of the first check that fails: the beacon_block topic's, then each sidecar's topic's (lantern_node_gossip; `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT`), then from level 2 process_block's, and `LANTERN_INVALID_STATE_ROOT` for another state root.
+- An envelope: the execution_payload topic's, then each sidecar's topic's; `LANTERN_INVALID_DATA_UNAVAILABLE` for no sidecars while the bid of `proposer` has `blob_kzg_commitments`; at level 3 `LANTERN_EQUIVOCATION` for another `BlockNode` of the store with the slot and proposer of the envelope's block.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` or the state's room is short.
 
 ### Function does
 
 - A check that does not hold gives seen back the bytes it had (lantern_seen_restore): the checks of a block to publish add nothing to seen unless all hold.
 - Level 3 adds no check: the beacon_block topic's checks already ignore a second block of a proposer and slot.
+- An envelope: the execution_payload topic's checks with `proposer` as the state of the envelope's block, then each column sidecar's data_column_sidecar topic's checks on its subnet (its index modulo `DATA_COLUMN_SIDECAR_SUBNET_COUNT`). Level 2 adds no check: verify_execution_payload_envelope (gloas fork-choice.md) changes no state, and the topic's checks hold each of its checks but the execution engine's. Level 3 looks for another block of the store with the same slot and proposer (beacon-APIs: the envelope's beacon block is not an equivocation).
 - A blinded block: lantern_validate_blinded_block_gossip in place of the beacon_block topic's checks; from level 2 the blinded transition of beacon-api.md (the block with the stand-in payload, in scratch, decoded, then process_block; the state's `latest_block_header.body_root` and `latest_execution_payload_header.transactions_root` then the roots of the blinded block's body and header). The checks leave `seen` as it was in every case, so the full block passes the beacon_block topic's checks when the builder's broadcast brings it.
 - A status or result but `LANTERN_OK` leaves `seen` as it was: the counts of its parts (`keys`, `bits`, `blocks`, `headers`, `header_bytes`, `roots`) go back to those before the call, so the entries the checks added go. The checks of these topics only add entries.
 

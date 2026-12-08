@@ -3996,6 +3996,8 @@ LOCAL_FUNCTION lantern_node_api_event
     beq     a3, t0, 545f
     li      t0, API_OP_PUBLISH_BLINDED_BLOCK_V2
     beq     a3, t0, 545f
+    li      t0, API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE
+    beq     a3, t0, 545f
     mv      a0, a3
     call    lantern_node_submit_topic
     bnez    a0, 60f
@@ -4329,7 +4331,7 @@ LOCAL_FUNCTION lantern_node_api_event
     mv      a2, a0
     bnez    a0, 80f
     j       90f
-545: li     a2, 503                         # publishBlockV2 and publishBlindedBlockV2: 503 while syncing; a work decodes its body
+545: li     a2, 503                         # publishBlockV2, publishBlindedBlockV2, publishExecutionPayloadEnvelope: 503 while syncing; a work decodes the body
     ld      t0, ApiView_is_syncing(s8)
     bnez    t0, 80f
     mv      a0, s9
@@ -6598,7 +6600,13 @@ LOCAL_FUNCTION lantern_node_api_publish
     ld      t0, HttpRequest_body(s8)        # a body of no bytes: 400
     ld      t1, (HttpRequest_body + 8)(s8)
     beqz    t1, 8f
-    add     t0, s8, t0
+    LDQ     t2, s7, ApiRoute_op             # publishExecutionPayloadEnvelope before gloas: 400
+    li      t3, API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE
+    bne     t2, t3, 1f
+    LDQ     t2, s7, ApiRoute_consensus_version
+    li      t3, FORK_GLOAS
+    bltu    t2, t3, 8f
+1:  add     t0, s8, t0
     addi    t2, sp, L
     sub     t0, t0, t2
     sd      t1, 0(t2)
@@ -6632,7 +6640,11 @@ LOCAL_FUNCTION lantern_node_api_publish
     sltiu   t1, t1, FORK_BELLATRIX
     xori    t1, t1, 1
     and     t0, t0, t1
-    sd      t0, (NodeApi_cursor + PUBLISH_BLINDED)(s3)
+    LDQ     t1, s7, ApiRoute_op             # publishExecutionPayloadEnvelope: an envelope
+    li      t2, API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE
+    bne     t1, t2, 2f
+    li      t0, 2
+2:  sd      t0, (NodeApi_cursor + PUBLISH_KIND)(s3)
     addi    a0, sp, L
     call    lantern_node_put
     sd      a0, NodeApi_data(s3)
@@ -6646,10 +6658,15 @@ LOCAL_FUNCTION lantern_node_api_publish
     slli    t0, t0, 8
     ld      a5, NodeApi_fork(s3)
     or      a5, a5, t0
-    ld      t0, (NodeApi_cursor + PUBLISH_BLINDED)(s3)
-    slli    t0, t0, 9
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s3)
+    slli    t1, t0, 9
+    or      a5, a5, t1
+    li      t1, 2                           # an envelope with Eth-Blob-Data-Included true: 2^11, its Contents
+    bne     t0, t1, 3f
+    LDQ     t0, s7, ApiRoute_blob_data_included
+    slli    t0, t0, 11
     or      a5, a5, t0
-    call    lantern_node_work
+3:  call    lantern_node_work
     li      a0, 0
     LEAVE 32
 8:  li      a0, 400
@@ -6716,6 +6733,9 @@ LOCAL_FUNCTION lantern_node_publish_done
     sd      t0, NodeApi_slot(s4)
     ld      t0, NodeEvent_checkpoint(s3)
     sd      t0, (NodeApi_cursor + 16)(s4)
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)   # a block: its parent root and bid fields
+    li      t1, 2
+    beq     t0, t1, 13f
     ld      t0, (NodeEvent_chunk + 8)(s3)   # the parent root, at byte 116 of the bytes: no alignment
     add     t0, s3, t0
     addi    a1, t0, NodeEvent_chunk + 116
@@ -6725,13 +6745,26 @@ LOCAL_FUNCTION lantern_node_publish_done
     addi    a0, s4, (NodeApi_cursor + PUBLISH_HASH)
     addi    a1, s3, NodeEvent_hash
     COPY_BID a0, a1
-    ld      a0, NodeApi_slot(s4)            # a slot of another fork than consensus_version's: 400
+13: ld      a0, NodeApi_slot(s4)            # a slot of another fork than consensus_version's: 400
     ADDQ    a1, s1, Node_config
     call    lantern_node_fork
     li      a1, 400
     ld      t0, NodeApi_fork(s4)
     bne     a0, t0, 90f
-    addi    a0, s4, NodeApi_root            # a block the node holds: 200
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)
+    li      t1, 2
+    bne     t0, t1, 15f
+    addi    a0, s4, NodeApi_root            # an envelope the node holds (its block's envelope_status but NONE and INVALID): 200
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 12f                     # else its sidecars, or its check
+    ld      t0, NodeBlock_envelope_status(a1)
+    beqz    t0, 12f
+    li      t1, NODE_ENVELOPE_INVALID
+    li      a1, 200
+    bne     t0, t1, 90f
+    j       12f
+15: addi    a0, s4, NodeApi_root            # a block the node holds: 200
     call    lantern_node_find_block
     li      t0, -1
     beq     a0, t0, 11f
@@ -6739,9 +6772,10 @@ LOCAL_FUNCTION lantern_node_publish_done
     li      t1, NODE_BLOCK_INVALID
     li      a1, 200
     bne     t0, t1, 90f
-11: ld      t0, (NodeApi_cursor + PUBLISH_BLINDED)(s4)   # a blinded block: no sidecars
-    bnez    t0, 30f
-    ld      t0, (NodeApi_cursor + 16)(s4)   # with blobs: the sidecars, else the check
+11: ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)   # a blinded block: no sidecars
+    li      t1, 1
+    beq     t0, t1, 30f
+12: ld      t0, (NodeApi_cursor + 16)(s4)   # with blobs: the sidecars, else the check
     beqz    t0, 30f
     mv      a0, s4
     call    lantern_node_publish_sidecars_work
@@ -6756,8 +6790,10 @@ LOCAL_FUNCTION lantern_node_publish_done
     LEAVE 16
 22: li      t1, NODE_WORK_PUBLISH_CHECK
     bne     s7, t1, 99f
-    ld      t0, (NodeApi_cursor + PUBLISH_BLINDED)(s4)   # a blinded block: to the builder
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)   # a blinded block: to the builder
     beqz    t0, 25f
+    li      t1, 2
+    beq     t0, t1, 26f
     mv      a0, s4
     addi    a1, s3, NodeEvent_chunk
     call    lantern_node_publish_submit
@@ -6814,6 +6850,34 @@ LOCAL_FUNCTION lantern_node_publish_done
     call    lantern_node_publish_drop
 24: ld      a0, L(sp)
     call    lantern_node_try_import
+    LEAVE 16
+26: ld      t0, Node_flags(s1)              # CHECK of an envelope: subscribed, out on execution_payload; then to its block's entry
+    andi    t0, t0, NODE_FLAG_SUBSCRIBED
+    beqz    t0, 27f
+    li      a0, GOSSIP_EXECUTION_PAYLOAD
+    addi    a1, s3, NodeEvent_chunk
+    li      a2, 0
+    call    lantern_node_publish
+27: addi    a0, s4, NodeApi_root
+    ld      a1, NodeApi_filter_slot(s4)
+    ld      a2, (NodeEvent_chunk + 16)(s3)
+    call    lantern_node_envelope_gossip
+    ld      a1, NodeApi_filter_slot(s4)
+    sd      zero, NodeApi_filter_slot(s4)
+    bnez    a0, 28f
+    li      a0, NODE_ACT_BYTES_FREE         # not taken: its bytes go
+    li      a2, 0
+    call    lantern_node_ids
+28: li      t0, NODE_PUBLISH_IMPORT         # the sidecars one at a time, then the answer
+    sd      t0, NodeApi_member(s4)
+    ld      t0, NodeApi_filter_index(s4)
+    beqz    t0, 29f
+    sd      zero, (NodeApi_cursor + 40)(s4)
+    mv      a0, s4
+    call    lantern_node_publish_sidecar_work
+    LEAVE 16
+29: mv      a0, s4
+    call    lantern_node_publish_drop
     LEAVE 16
 30: mv      a0, s4                          # the check
     call    lantern_node_publish_check_work
@@ -7075,6 +7139,9 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     beq     a0, t0, 9f
     ld      s8, NodeBlock_state_id(a1)
     beqz    s8, 9f
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s3)   # an envelope: its block's post-state
+    li      t1, 2
+    beq     t0, t1, 20f
     addi    a0, s3, (NodeApi_cursor + 32)
     call    lantern_node_find_block
     li      t0, -1
@@ -7132,7 +7199,7 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     ld      a2, NodeApi_filter_index(s3)
     ld      a3, NodeApi_filter_slot(s3)
     ld      a5, NodeApi_cursor(s3)
-    ld      t0, (NodeApi_cursor + PUBLISH_BLINDED)(s3)   # a blinded block's check
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s3)   # a blinded block's check
     slli    t0, t0, 8
     or      a5, a5, t0
     call    lantern_node_work
@@ -7141,6 +7208,32 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     mv      a1, s7
     li      a2, 0
     call    lantern_node_ids
+    li      a0, 0
+    LEAVE 0
+20: addi    a0, s3, NodeApi_root            # an envelope: the check on its block's post-state, no copy
+    call    lantern_node_find_block
+    li      t0, -1
+    beq     a0, t0, 8f
+    ld      s7, NodeBlock_state_id(a1)
+    beqz    s7, 8f
+    li      t0, NODE_PUBLISH_CHECK
+    sd      t0, NodeApi_member(s3)
+    ld      t0, NodeApi_flags(s3)
+    ori     t0, t0, API_STREAM_BUSY
+    sd      t0, NodeApi_flags(s3)
+    PART    t0, t1, s1, Node_api            # the entry's index
+    sub     a4, s3, t0
+    li      t1, NodeApi__mem
+    divu    a4, a4, t1
+    li      a0, NODE_WORK_PUBLISH_CHECK
+    mv      a1, s7
+    ld      a2, NodeApi_filter_index(s3)
+    ld      a3, NodeApi_filter_slot(s3)
+    ld      a5, NodeApi_cursor(s3)
+    li      t0, 2 << 8
+    or      a5, a5, t0
+    call    lantern_node_work
+    sd      s8, NodeAction_state_c(a0)
     li      a0, 0
     LEAVE 0
 8:  li      a0, 400
@@ -7249,7 +7342,18 @@ LOCAL_FUNCTION lantern_node_publish_poll
     li      a2, 202
     li      t0, -1
     beq     a0, t0, 3f
-    ld      t0, NodeBlock_status(a1)
+    ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s3)   # an envelope: its block's envelope, imported 200, none or invalid 202
+    li      t1, 2
+    bne     t0, t1, 4f
+    ld      t0, NodeBlock_envelope_status(a1)
+    beqz    t0, 3f
+    li      t1, NODE_ENVELOPE_INVALID
+    beq     t0, t1, 3f
+    li      t1, NODE_ENVELOPE_IMPORTED
+    bne     t0, t1, 2f
+    li      a2, 200
+    j       3f
+4:  ld      t0, NodeBlock_status(a1)
     li      t1, NODE_BLOCK_INVALID
     beq     t0, t1, 3f
     li      t1, NODE_BLOCK_IMPORTED

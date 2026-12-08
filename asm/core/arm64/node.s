@@ -13479,8 +13479,8 @@ FUNCTION lantern_node_run
     ldr     x9, [x21, #NodeAction_arg]
     and     x15, x9, #255
     ubfx    x10, x9, #8, #1
-    eor     x1, x10, #1                     /* JSON without the SSZ bit, + 2 for a blinded block */
-    ubfx    x10, x9, #9, #1
+    eor     x1, x10, #1                     /* JSON without the SSZ bit, + 2 for a blinded block, 4 an envelope, 8 its Contents */
+    ubfx    x10, x9, #9, #3
     orr     x1, x1, x10, lsl #1
     mov     x0, x23
     mov     x2, x24
@@ -13494,8 +13494,9 @@ FUNCTION lantern_node_run
     str     x9, [x25, #NodeEvent_index]
     ldr     x9, [sp, #(L + 104)]
     str     x9, [x25, #NodeEvent_checkpoint]
-    ldr     x9, [x21, #NodeAction_arg]      /* its root: a blinded block's from the decode */
-    tbz     x9, #9, 8457f
+    ldr     x9, [x21, #NodeAction_arg]      /* its root: a blinded block's or an envelope's beacon_block_root from the decode */
+    tst     x9, #(3 << 9)
+    b.eq    8457f
     add     x0, x25, #NodeEvent_root
     add     x1, sp, #(L + 120)
     COPY32  x0, x1
@@ -13622,7 +13623,11 @@ FUNCTION lantern_node_run
     b.hs    8472f
     CALL_GLOBAL lantern_electra_node_publish_sidecars
     b       8473f
-8472: CALL_GLOBAL lantern_fulu_node_publish_sidecars
+8472: cmp   x15, #FORK_GLOAS
+    b.hs    8474f
+    CALL_GLOBAL lantern_fulu_node_publish_sidecars
+    b       8473f
+8474: CALL_GLOBAL lantern_gloas_node_publish_sidecars
 8473: cmp   x0, #LANTERN_BUFFER_TOO_SMALL
     b.eq    8449b
     cbnz    x0, 8458b

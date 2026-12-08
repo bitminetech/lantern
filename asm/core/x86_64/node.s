@@ -13691,9 +13691,9 @@ FUNCTION lantern_node_run
     mov     %rax, %rsi
     shr     $8, %esi
     and     $1, %esi
-    xor     $1, %esi                        # JSON without the SSZ bit, + 2 for a blinded block
+    xor     $1, %esi                        # JSON without the SSZ bit, + 2 for a blinded block, 4 an envelope, 8 its Contents
     shr     $9, %eax
-    and     $1, %eax
+    and     $7, %eax
     lea     (%rsi,%rax,2), %rsi
     mov     %r14, %rdi
     mov     %r15, %rdx
@@ -13709,7 +13709,7 @@ FUNCTION lantern_node_run
     mov     %rax, NodeEvent_index(%rcx)
     mov     (L + 104)(%rsp), %rax
     mov     %rax, NodeEvent_checkpoint(%rcx)
-    testq   $512, NodeAction_arg(%r12)      # its root: a blinded block's from the decode
+    testq   $(3 << 9), NodeAction_arg(%r12) # its root: a blinded block's or an envelope's beacon_block_root from the decode
     jz      8457f
     lea     NodeEvent_root(%rcx), %rdi
     lea     (L + 120)(%rsp), %rsi
@@ -13861,7 +13861,11 @@ FUNCTION lantern_node_run
     jae     8472f
     CALL_GLOBAL lantern_electra_node_publish_sidecars
     jmp     8473f
-8472: CALL_GLOBAL lantern_fulu_node_publish_sidecars
+8472: cmp   $FORK_GLOAS, %r10
+    jae     8474f
+    CALL_GLOBAL lantern_fulu_node_publish_sidecars
+    jmp     8473f
+8474: CALL_GLOBAL lantern_gloas_node_publish_sidecars
 8473: cmp   $LANTERN_BUFFER_TOO_SMALL, %rax
     je      8449b
     test    %rax, %rax

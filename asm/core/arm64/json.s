@@ -401,12 +401,12 @@ END_FUNCTION lantern_json_encode_ssz
 
 /*
  * (type, value or encoding, cursor, out, mode, the encoding's bytes): the JSON of a value
- * (mode 0) or of an encoding (mode 1). Locals: L a token of punctuation or a name, L+48 the mode,
- * L+56 the encoding's bytes.
+ * (mode 0) or of an encoding (mode 1). Locals: L a token of punctuation or a name (up to 67
+ * bytes), L+72 the mode, L+80 the encoding's bytes.
  */
 LOCAL_FUNCTION lantern_json_main
-    ENTER 64
-    stp     x4, x5, [sp, #(L + 48)]
+    ENTER 96
+    stp     x4, x5, [sp, #(L + 72)]
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -434,7 +434,7 @@ LOCAL_FUNCTION lantern_json_main
     add     x28, x21, #JsonCursor_levels
     ldr     x0, [x19, #40]
     mov     x1, #0
-    ldp     x9, x2, [sp, #(L + 48)]
+    ldp     x9, x2, [sp, #(L + 72)]
     cbnz    x9, 2f
     mov     x2, #-1
     bl      lantern_json_open
@@ -457,7 +457,7 @@ LOCAL_FUNCTION lantern_json_main
     b       50f
 11: cmp     x0, #SSZ_KIND_VECTOR
     b.hs    20f
-    ldr     x9, [sp, #(L + 48)]             /* a byte or bit string; a bit list's encoding as its bytes */
+    ldr     x9, [sp, #(L + 72)]             /* a byte or bit string; a bit list's encoding as its bytes */
     cmp     x0, #SSZ_KIND_BIT_LIST
     ccmp    x9, #0, #4, eq
     mov     x9, #SSZ_KIND_BYTE_LIST
@@ -511,11 +511,11 @@ LOCAL_FUNCTION lantern_json_main
     ldr     x9, [x9, #SSZ_NODE_ELEMENT]
     ldr     x10, [x28, #JsonLevel_item]
     add     x9, x9, x10
-    add     x9, x27, x9, lsl #5
+    add     x9, x27, x9, lsl #6
     mov     w10, #0x22
     strb    w10, [sp, #L]
     mov     x10, #0
-26: cmp     x10, #32
+26: cmp     x10, #64
     b.hs    261f
     ldrb    w11, [x9, x10]
     cbz     w11, 261f
@@ -538,7 +538,7 @@ LOCAL_FUNCTION lantern_json_main
     ldr     x9, [x21, #JsonCursor_depth]
     cmp     x9, #JSON_LEVELS
     b.hs    97f
-    ldr     x9, [sp, #(L + 48)]
+    ldr     x9, [sp, #(L + 72)]
     cbnz    x9, 28f
     bl      lantern_json_child
     b       10b
@@ -561,15 +561,15 @@ LOCAL_FUNCTION lantern_json_main
     sub     x9, x23, x9
     str     x9, [x22, #16]
     mov     x0, #LANTERN_OK
-    LEAVE 64
+    LEAVE 96
 91: ldr     x9, [x22, #8]
     add     x9, x22, x9
     sub     x9, x23, x9
     str     x9, [x22, #16]
     mov     x0, #LANTERN_JSON_MORE
-    LEAVE 64
+    LEAVE 96
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_json_main
 
 /*
@@ -1183,9 +1183,9 @@ LOCAL_FUNCTION lantern_jd_value
 111: cmp    x12, x10
     b.hs    890f
     add     x13, x11, x12
-    add     x13, x27, x13, lsl #5           /* the name of field x12 */
+    add     x13, x27, x13, lsl #6           /* the name of field x12 */
     sub     x14, x4, x3
-    cmp     x14, #32
+    cmp     x14, #64
     b.hi    114f
     mov     x15, #0
 112: cmp    x15, x14
@@ -1196,7 +1196,7 @@ LOCAL_FUNCTION lantern_jd_value
     b.ne    114f
     add     x15, x15, #1
     b       112b
-113: cmp    x14, #32
+113: cmp    x14, #64
     b.eq    115f
     ldrb    w6, [x13, x14]
     cbz     w6, 115f
@@ -1248,17 +1248,17 @@ LOCAL_FUNCTION lantern_jd_value
 117: cmp    x12, x10                        /* field x12's name, each _x as X: the member's name? */
     b.hs    118f
     add     x13, x11, x12
-    add     x13, x27, x13, lsl #5
+    add     x13, x27, x13, lsl #6
     mov     x14, x3
     mov     x15, #0
-1171: cmp   x15, #32
+1171: cmp   x15, #64
     b.hs    1173f
     ldrb    w6, [x13, x15]
     cbz     w6, 1173f
     cmp     w6, #0x5f
     b.ne    1172f
     add     x15, x15, #1
-    cmp     x15, #32
+    cmp     x15, #64
     b.hs    1174f
     ldrb    w6, [x13, x15]
     sub     w6, w6, #0x20

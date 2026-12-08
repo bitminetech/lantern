@@ -235,6 +235,11 @@ SSZ_DFIELD N_PayloadTimelinessCommitteeWindow, BeaconState, ptc_window
 .endif
 
 .if FORK >= FORK_GLOAS
+SSZ_FIELDS SignedExecutionPayloadEnvelopeContents
+SSZ_DFIELD N_SignedExecutionPayloadEnvelope, SignedExecutionPayloadEnvelopeContents, signed_execution_payload_envelope
+SSZ_DFIELD N_BundleProofs, SignedExecutionPayloadEnvelopeContents, kzg_proofs
+SSZ_DFIELD N_BundleBlobs, SignedExecutionPayloadEnvelopeContents, blobs
+
 SSZ_FIELDS SignedExecutionPayloadEnvelope
 SSZ_DFIELD N_ExecutionPayloadEnvelope, SignedExecutionPayloadEnvelope, message
 SSZ_DFIELD N_Bytes96, SignedExecutionPayloadEnvelope, signature

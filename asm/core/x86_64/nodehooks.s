@@ -7633,6 +7633,10 @@ SPEC_FUNCTION node_publish_decode
     test    $2, %rbp                        # a blinded block
     jnz     50f
 .endif
+.if FORK >= FORK_GLOAS
+    test    $4, %rbp                        # an envelope
+    jnz     60f
+.endif
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     ADDRESS %r14, lantern_type_SignedBlockContents
 .else
@@ -7821,6 +7825,87 @@ SPEC_FUNCTION node_publish_decode
     mov     %rcx, (%r12)
     jmp     9f
 .endif
+.if FORK >= FORK_GLOAS
+60: ADDRESS %r14, lantern_type_SignedExecutionPayloadEnvelope    # an envelope: alone, or with 8 its Contents
+    test    $8, %rbp
+    jz      61f
+    ADDRESS %r14, lantern_type_SignedExecutionPayloadEnvelopeContents
+61: and     $1, %ebp
+    movq    $24, 8(%r13)
+    movq    $0, 16(%r13)
+    test    %rbp, %rbp
+    jz      62f
+    mov     %r14, %rdi                      # JSON: its SSZ bytes
+    mov     %rbx, %rsi
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    lea     L(%rsp), %r8
+    CALL_GLOBAL lantern_json_decode
+    mov     (L + 136)(%rsp), %rcx
+    mov     %rcx, (%r12)
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      9f
+    test    %rax, %rax
+    jnz     8f
+    jmp     63f
+62: mov     8(%rbx), %rsi                   # SSZ: the bytes as they are
+    mov     16(%rbx), %rdx
+    lea     24(%rdx), %rax
+    cmp     (%r13), %rax
+    ja      9f
+    mov     %rdx, 16(%r13)
+    lea     24(%r13), %rdi
+    add     %rbx, %rsi
+    call    lantern_copy
+63: mov     %r14, %rdi                      # a value of the type
+    mov     %r13, %rsi
+    mov     %r12, %rdx
+    call    lantern_node_decode
+    mov     (L + 136)(%rsp), %rcx
+    mov     %rcx, (%r12)
+    cmp     $1, %rax
+    je      9f
+    test    %rax, %rax
+    jnz     8f
+    lea     24(%r13), %r15
+    mov     (L + 128)(%rsp), %rbx           # the facts (the body is read no more)
+    movq    $0, 8(%rbx)
+    ADDRESS %rax, lantern_type_SignedExecutionPayloadEnvelopeContents
+    cmp     %rax, %r14
+    jne     64f
+    mov     (%r15), %esi                    # Contents: the envelope [o0, o1), kzg_proofs [o1, o2), blobs [o2, n)
+    mov     4(%r15), %edi
+    mov     8(%r15), %r8d
+    mov     %r8, %rax                       # the proofs' count: CELLS_PER_EXT_BLOB for each blob
+    sub     %rdi, %rax
+    xor     %edx, %edx
+    mov     $48, %ecx
+    div     %rcx
+    mov     %rax, %r9
+    mov     16(%r13), %rax                  # the blobs' count
+    sub     %r8, %rax
+    xor     %edx, %edx
+    mov     $PUB_BLOB_BYTES, %ecx
+    div     %rcx
+    mov     %rax, 8(%rbx)
+    imul    $CELLS_PER_EXT_BLOB, %rax, %rax
+    cmp     %rax, %r9
+    jne     8f
+    sub     %rsi, %rdi                      # the envelope to the front
+    mov     %rdi, 16(%r13)
+    mov     %rdi, %rdx
+    add     %r15, %rsi
+    mov     %r15, %rdi
+    call    lantern_copy
+64: mov     (NODE_ENVELOPE_SLOT_END - 8)(%r15), %rax   # facts: its payload's slot_number, the blob count, 0, beacon_block_root
+    mov     %rax, (%rbx)
+    movq    $0, 16(%rbx)
+    lea     24(%rbx), %rdi
+    lea     (100 + 16)(%r15), %rsi
+    COPY32  %rdi, %rsi
+    xor     %eax, %eax
+    LEAVE 144
+.endif
 8:  mov     $LANTERN_INVALID_ENCODING, %eax
     LEAVE 144
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
@@ -7875,6 +7960,10 @@ SPEC_FUNCTION node_publish_check
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     bt      $8, %r13                        # a blinded block
     jc      60f
+.endif
+.if FORK >= FORK_GLOAS
+    bt      $9, %r13                        # an envelope
+    jc      70f
 .endif
     movq    $GOSSIP_BEACON_BLOCK, NodeGossip_topic(%rbx)    # the beacon_block topic's checks
     movq    $0, NodeGossip_subnet(%rbx)
@@ -7994,6 +8083,75 @@ SPEC_FUNCTION node_publish_check
     mov     %rbp, %rdx
     mov     %r14, %rcx
     call    lantern_publish_blinded_transition
+    jmp     99b
+.endif
+.if FORK >= FORK_GLOAS
+70: and     $255, %r13                      # an envelope: the execution_payload topic's checks on its block's post-state
+    mov     NodeGossip_proposer(%rbx), %rax
+    mov     %rax, NodeGossip_justified(%rbx)
+    movq    $GOSSIP_EXECUTION_PAYLOAD, NodeGossip_topic(%rbx)
+    movq    $0, NodeGossip_subnet(%rbx)
+    mov     %rbp, %rdi
+    mov     %r14, %rsi
+    call    lantern_publish_gossip
+    test    %rax, %rax
+    jnz     99b
+    test    %r12, %r12                      # no sidecars: the block's bid has no commitments
+    jnz     71f
+    mov     NodeGossip_proposer(%rbx), %rcx
+    PART    %rdx, %rax, %rcx, BeaconState_latest_execution_payload_bid
+    mov     $LANTERN_INVALID_DATA_UNAVAILABLE, %eax
+    cmpq    $0, (ExecutionPayloadBid_blob_kzg_commitments + 8)(%rdx)
+    jne     99b
+    jmp     73f
+71: mov     8(%r12), %r15                   # each sidecar's checks, on its subnet
+    add     %r12, %r15
+    mov     16(%r12), %rax
+    add     %r15, %rax
+    mov     %rax, (L + 40)(%rsp)
+72: cmp     (L + 40)(%rsp), %r15
+    jae     73f
+    mov     8(%r15), %rax
+    mov     (%r15,%rax), %rax               # its index, at byte 0 of its bytes
+    mov     NodeGossip_config(%rbx), %rcx
+    mov     CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT(%rcx), %rcx
+    test    %rcx, %rcx
+    jz      8b
+    xor     %edx, %edx
+    div     %rcx
+    movq    $GOSSIP_DATA_COLUMN_SIDECAR, NodeGossip_topic(%rbx)
+    mov     %rdx, NodeGossip_subnet(%rbx)
+    mov     %r15, %rdi
+    mov     %r14, %rsi
+    call    lantern_publish_gossip
+    test    %rax, %rax
+    jnz     99b
+    add     (%r15), %r15
+    jmp     72b
+73: cmp     $3, %r13                        # consensus_and_equivocation: no other node of the block's slot and proposer
+    jb      7b
+    mov     NodeGossip_store(%rbx), %rdi
+    mov     8(%rbp), %rsi
+    lea     (100 + 16)(%rbp,%rsi), %rsi     # the envelope's beacon_block_root
+    call    lantern_find_node
+    cmp     $-1, %rax
+    je      7b
+    mov     NodeGossip_store(%rbx), %rcx
+    PART    %rsi, %rdi, %rcx, Store_blocks
+    imul    $BlockNode__mem, %rax, %rdx
+    mov     BlockNode_slot(%rsi,%rdx), %r8
+    mov     BlockNode_proposer_index(%rsi,%rdx), %r9
+74: test    %rdi, %rdi
+    jz      7b
+    dec     %rdi
+    cmp     %rax, %rdi
+    je      74b
+    imul    $BlockNode__mem, %rdi, %rdx
+    cmp     BlockNode_slot(%rsi,%rdx), %r8
+    jne     74b
+    cmp     BlockNode_proposer_index(%rsi,%rdx), %r9
+    jne     74b
+    mov     $LANTERN_EQUIVOCATION, %eax
     jmp     99b
 .endif
 SPEC_END node_publish_check
@@ -8592,6 +8750,179 @@ SPEC_FUNCTION node_publish_sidecars
     mov     %rax, (%rbx)
     mov     $LANTERN_INVALID_ENCODING, %eax
     LEAVE 416
+SPEC_END node_publish_sidecars
+.endif
+
+.if FORK >= FORK_GLOAS
+
+/*
+ * (body, json, scratch, out): node.md, lantern_node_publish_sidecars of gloas: the column sidecars
+ * of a SignedExecutionPayloadEnvelopeContents. rbx scratch, rbp out, r12 the Contents value, r13
+ * the envelope's message, r14 the blob count, r15 a counter. Locals: L the KzgScratch, L+8 the
+ * cells, L+16 the stride, L+24 a JsonFault (128), L+152 the scratch size, L+160 a column.
+ */
+SPEC_FUNCTION node_publish_sidecars
+    ENTER 176
+    mov     %rdx, %rbx
+    mov     %rcx, %rbp
+    mov     (%rbx), %rax
+    mov     %rax, (L + 152)(%rsp)
+    mov     16(%rdi), %rcx                  # the SSZ bytes at the end of scratch: 24 + the body's length
+    add     $(24 + 7), %rcx
+    and     $-8, %rcx
+    lea     64(%rcx), %rdx
+    cmp     %rax, %rdx
+    jae     8f
+    sub     %rcx, %rax
+    mov     %rax, (%rbx)
+    lea     (%rbx,%rax), %r12
+    mov     %rcx, (%r12)
+    movq    $24, 8(%r12)
+    movq    $0, 16(%r12)
+    test    %rsi, %rsi
+    jz      1f
+    mov     %rdi, %rsi                      # JSON: its SSZ bytes
+    ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelopeContents
+    mov     %rbx, %rdx
+    mov     %r12, %rcx
+    lea     (L + 24)(%rsp), %r8
+    CALL_GLOBAL lantern_json_decode
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      8f
+    test    %rax, %rax
+    jnz     9f
+    jmp     2f
+1:  mov     8(%rdi), %rsi                   # SSZ: the bytes as they are
+    mov     16(%rdi), %rdx
+    mov     %rdx, 16(%r12)
+    add     %rdi, %rsi
+    lea     24(%r12), %rdi
+    call    lantern_copy
+2:  ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelopeContents   # its value
+    mov     %r12, %rsi
+    mov     %rbx, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      8f
+    ja      9f
+    mov     %rdx, %r12
+    PART    %rsi, %rax, %r12, SignedExecutionPayloadEnvelopeContents_signed_execution_payload_envelope
+    PART    %r13, %rax, %rsi, SignedExecutionPayloadEnvelope_message
+    mov     (SignedExecutionPayloadEnvelopeContents_blobs + 8)(%r12), %r14   # the blob count
+    movq    $0, 16(%rbp)                    # get_data_column_sidecars: none without blobs
+    test    %r14, %r14
+    jz      10f
+    imul    $(PUB_CELL_BYTES + 48), %r14, %rax  # the stride: a ByteList of a column sidecar of the count
+    add     $(PUB_GLOAS_COLUMN_FIXED + 24 + 7), %rax
+    and     $-8, %rax
+    mov     %rax, (L + 16)(%rsp)
+    imul    $NUMBER_OF_COLUMNS, %rax, %rcx
+    add     $24, %rcx
+    cmp     (%rbp), %rcx
+    ja      8f
+    xor     %r15d, %r15d                    # each column: its fixed part and its proofs
+3:  cmp     $NUMBER_OF_COLUMNS, %r15
+    jae     4f
+    mov     (L + 16)(%rsp), %rcx
+    imul    %r15, %rcx
+    lea     24(%rbp,%rcx), %rcx
+    mov     (L + 16)(%rsp), %rax
+    mov     %rax, (%rcx)
+    movq    $24, 8(%rcx)
+    imul    $(PUB_CELL_BYTES + 48), %r14, %rax
+    add     $PUB_GLOAS_COLUMN_FIXED, %rax
+    mov     %rax, 16(%rcx)
+    mov     %r15, 24(%rcx)                  # index
+    mov     $PUB_GLOAS_COLUMN_FIXED, %eax   # the offsets of column and kzg_proofs
+    mov     %eax, 32(%rcx)
+    imul    $PUB_CELL_BYTES, %r14, %rdx
+    add     %rdx, %rax
+    mov     %eax, 36(%rcx)
+    PART    %rsi, %rdx, %r13, ExecutionPayloadEnvelope_payload  # slot: the payload's slot_number
+    mov     ExecutionPayload_slot_number(%rsi), %rdx
+    mov     %rdx, 40(%rcx)
+    lea     48(%rcx), %rdi                  # beacon_block_root
+    lea     ExecutionPayloadEnvelope_beacon_block_root(%r13), %rsi
+    COPY32  %rdi, %rsi
+    xor     %r8d, %r8d                      # kzg_proofs: proof c of each blob
+31: cmp     %r14, %r8
+    jae     32f
+    mov     36(%rcx), %edi
+    lea     24(%rcx,%rdi), %rdi
+    imul    $48, %r8, %rax
+    add     %rax, %rdi
+    PART    %rsi, %rax, %r12, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    imul    $CELLS_PER_EXT_BLOB, %r8, %rax
+    add     %r15, %rax
+    imul    $48, %rax, %rax
+    add     %rax, %rsi
+    movdqu  (%rsi), %xmm0
+    movdqu  16(%rsi), %xmm1
+    movdqu  32(%rsi), %xmm2
+    movdqu  %xmm0, (%rdi)
+    movdqu  %xmm1, 16(%rdi)
+    movdqu  %xmm2, 32(%rdi)
+    inc     %r8
+    jmp     31b
+32: inc     %r15
+    jmp     3b
+4:  mov     (%rbx), %rax                    # the cells of each blob: a KzgScratch and the cells at the end of scratch
+    mov     $(CRYPTO_KZG_SCRATCH + CELLS_PER_EXT_BLOB * PUB_CELL_BYTES + 64), %ecx
+    cmp     %rcx, %rax
+    jb      8f
+    sub     %rcx, %rax
+    mov     %rax, (%rbx)
+    lea     63(%rbx,%rax), %rax
+    and     $-64, %rax
+    movq    $CRYPTO_KZG_SCRATCH, (%rax)
+    mov     %rax, L(%rsp)
+    add     $CRYPTO_KZG_SCRATCH, %rax
+    mov     %rax, (L + 8)(%rsp)
+    xor     %r15d, %r15d                    # blob b: its cells, then cell c to column c's place b
+5:  cmp     %r14, %r15
+    jae     7f
+    PART    %rdi, %rax, %r12, SignedExecutionPayloadEnvelopeContents_blobs
+    imul    $PUB_BLOB_BYTES, %r15, %rax
+    add     %rax, %rdi
+    mov     L(%rsp), %rsi
+    mov     (L + 8)(%rsp), %rdx
+    CALL_GLOBAL crypto_kzg_compute_cells
+    cmp     $CRYPTO_BUFFER_TOO_SMALL, %rax
+    je      8f
+    test    %rax, %rax
+    jnz     9f
+    movq    $0, (L + 160)(%rsp)
+6:  mov     (L + 160)(%rsp), %rax
+    cmp     $NUMBER_OF_COLUMNS, %rax
+    jae     61f
+    imul    (L + 16)(%rsp), %rax
+    lea     (24 + 24 + PUB_GLOAS_COLUMN_FIXED)(%rbp,%rax), %rdi
+    imul    $PUB_CELL_BYTES, %r15, %rax
+    add     %rax, %rdi
+    mov     (L + 160)(%rsp), %rax
+    imul    $PUB_CELL_BYTES, %rax, %rax
+    mov     (L + 8)(%rsp), %rsi
+    add     %rax, %rsi
+    mov     $PUB_CELL_BYTES, %edx
+    call    lantern_copy
+    incq    (L + 160)(%rsp)
+    jmp     6b
+61: inc     %r15
+    jmp     5b
+7:  imul    $NUMBER_OF_COLUMNS, (L + 16)(%rsp), %rax
+    mov     %rax, 16(%rbp)
+10: mov     (L + 152)(%rsp), %rax
+    mov     %rax, (%rbx)
+    xor     %eax, %eax
+    LEAVE 176
+8:  mov     (L + 152)(%rsp), %rax
+    mov     %rax, (%rbx)
+    mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 176
+9:  mov     (L + 152)(%rsp), %rax
+    mov     %rax, (%rbx)
+    mov     $LANTERN_INVALID_ENCODING, %eax
+    LEAVE 176
 SPEC_END node_publish_sidecars
 .endif
 

@@ -7548,6 +7548,10 @@ SPEC_FUNCTION node_publish_decode
     andi    t0, s2, 2                       # a blinded block
     bnez    t0, 50f
 .endif
+.if FORK >= FORK_GLOAS
+    andi    t0, s2, 4                       # an envelope
+    bnez    t0, 60f
+.endif
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU
     ADDRESS s6, lantern_type_SignedBlockContents
 .else
@@ -7724,6 +7728,79 @@ SPEC_FUNCTION node_publish_decode
 59: sd      s9, 0(s3)
     j       9f
 .endif
+.if FORK >= FORK_GLOAS
+60: ADDRESS s6, lantern_type_SignedExecutionPayloadEnvelope     # an envelope: alone, or with 8 its Contents
+    andi    t0, s2, 8
+    beqz    t0, 61f
+    ADDRESS s6, lantern_type_SignedExecutionPayloadEnvelopeContents
+61: andi    s2, s2, 1
+    li      t0, 24
+    sd      t0, 8(s4)
+    sd      zero, 16(s4)
+    beqz    s2, 62f
+    mv      a0, s6                          # JSON: its SSZ bytes
+    mv      a1, s1
+    mv      a2, s3
+    mv      a3, s4
+    addi    a4, sp, L
+    CALL_GLOBAL lantern_json_decode
+    sd      s9, 0(s3)
+    li      t0, LANTERN_BUFFER_TOO_SMALL
+    beq     a0, t0, 9f
+    bnez    a0, 8f
+    j       63f
+62: ld      t0, 8(s1)                       # SSZ: the bytes as they are
+    ld      t1, 16(s1)
+    ld      t2, 0(s4)
+    addi    t3, t1, 24
+    bltu    t2, t3, 9f
+    sd      t1, 16(s4)
+    addi    a0, s4, 24
+    add     a1, s1, t0
+    mv      a2, t1
+    call    lantern_copy
+63: mv      a0, s6                          # a value of the type
+    mv      a1, s4
+    mv      a2, s3
+    call    lantern_node_decode
+    sd      s9, 0(s3)
+    li      t0, 1
+    beq     a0, t0, 9f
+    bnez    a0, 8f
+    addi    s7, s4, 24
+    ld      s8, 16(s4)
+    sd      zero, 8(s5)
+    ADDRESS t0, lantern_type_SignedExecutionPayloadEnvelopeContents
+    bne     s6, t0, 64f
+    LWB     t0, s7, 0, t6                   # Contents: the envelope [o0, o1), kzg_proofs [o1, o2), blobs [o2, n)
+    LWB     t1, s7, 4, t6
+    LWB     t2, s7, 8, t6
+    sub     t5, t2, t1                      # the proofs' count: CELLS_PER_EXT_BLOB for each blob
+    li      t6, 48
+    divu    t5, t5, t6
+    sub     a5, s8, t2                      # the blobs' count
+    li      t6, PUB_BLOB_BYTES
+    divu    a5, a5, t6
+    li      t6, CELLS_PER_EXT_BLOB
+    mul     t6, a5, t6
+    bne     t5, t6, 8f
+    sd      a5, 8(s5)
+    sub     s8, t1, t0                      # the envelope to the front
+    sd      s8, 16(s4)
+    mv      a0, s7
+    add     a1, s7, t0
+    mv      a2, s8
+    call    lantern_copy
+64: LDB     t1, s7, (NODE_ENVELOPE_SLOT_END - 8), t6, t2   # facts: its payload's slot_number, the blob count, 0, beacon_block_root
+    sd      t1, 0(s5)
+    sd      zero, 16(s5)
+    addi    a0, s5, 24
+    addi    a1, s7, (100 + 16)
+    li      a2, 32
+    call    lantern_copy
+    li      a0, LANTERN_OK
+    LEAVE 128
+.endif
 8:  li      a0, LANTERN_INVALID_ENCODING
     LEAVE 128
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
@@ -7774,6 +7851,10 @@ SPEC_FUNCTION node_publish_check
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
     andi    t0, s4, 256                     # a blinded block
     bnez    t0, 60f
+.endif
+.if FORK >= FORK_GLOAS
+    andi    t0, s4, 512                     # an envelope
+    bnez    t0, 70f
 .endif
     li      t0, GOSSIP_BEACON_BLOCK         # the beacon_block topic's checks
     sd      t0, NodeGossip_topic(s1)
@@ -7883,6 +7964,78 @@ SPEC_FUNCTION node_publish_check
     mv      a2, s2
     mv      a3, s5
     call    lantern_publish_blinded_transition
+    j       99b
+.endif
+.if FORK >= FORK_GLOAS
+70: andi    s4, s4, 255                     # an envelope: the execution_payload topic's checks on its block's post-state
+    ld      t0, NodeGossip_proposer(s1)
+    sd      t0, NodeGossip_justified(s1)
+    li      t0, GOSSIP_EXECUTION_PAYLOAD
+    sd      t0, NodeGossip_topic(s1)
+    sd      zero, NodeGossip_subnet(s1)
+    mv      a0, s2
+    mv      a1, s5
+    call    lantern_publish_gossip
+    bnez    a0, 99b
+    bnez    s3, 71f                         # no sidecars: the block's bid has no commitments
+    ld      t0, NodeGossip_proposer(s1)
+    PART    t1, t2, t0, BeaconState_latest_execution_payload_bid
+    LDQ     t2, t1, ExecutionPayloadBid_blob_kzg_commitments + 8
+    li      a0, LANTERN_INVALID_DATA_UNAVAILABLE
+    bnez    t2, 99b
+    j       73f
+71: ld      t0, 8(s3)                       # each sidecar's checks, on its subnet
+    add     s6, s3, t0
+    ld      t0, 16(s3)
+    add     s7, s6, t0
+72: bgeu    s6, s7, 73f
+    ld      t0, 8(s6)
+    add     t0, s6, t0
+    LDB     t1, t0, 0, t2, t3               # its index, at byte 0 of its bytes
+    ld      t2, NodeGossip_config(s1)
+    LDQ     t3, t2, CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT
+    beqz    t3, 8b
+    remu    t1, t1, t3
+    li      t4, GOSSIP_DATA_COLUMN_SIDECAR
+    sd      t4, NodeGossip_topic(s1)
+    sd      t1, NodeGossip_subnet(s1)
+    mv      a0, s6
+    mv      a1, s5
+    call    lantern_publish_gossip
+    bnez    a0, 99b
+    ld      t0, 0(s6)
+    add     s6, s6, t0
+    j       72b
+73: li      t0, 3                           # consensus_and_equivocation: no other node of the block's slot and proposer
+    bltu    s4, t0, 7b
+    ld      t0, 8(s2)                       # the envelope's beacon_block_root, 8-aligned at L+8
+    add     a1, s2, t0
+    addi    a1, a1, (100 + 16)
+    addi    a0, sp, (L + 8)
+    li      a2, 32
+    call    lantern_copy
+    ld      a0, NodeGossip_store(s1)
+    addi    a1, sp, (L + 8)
+    call    lantern_find_node
+    li      t0, -1
+    beq     a0, t0, 7b
+    ld      t0, NodeGossip_store(s1)
+    PART    t1, t2, t0, Store_blocks
+    li      t3, BlockNode__mem
+    mul     t4, a0, t3
+    add     t4, t1, t4
+    ld      t5, BlockNode_slot(t4)
+    ld      t6, BlockNode_proposer_index(t4)
+74: beqz    t2, 7b
+    addi    t2, t2, -1
+    beq     t2, a0, 74b
+    mul     t4, t2, t3
+    add     t4, t1, t4
+    ld      a2, BlockNode_slot(t4)
+    bne     a2, t5, 74b
+    ld      a2, BlockNode_proposer_index(t4)
+    bne     a2, t6, 74b
+    li      a0, LANTERN_EQUIVOCATION
     j       99b
 .endif
 SPEC_END node_publish_check
@@ -8482,6 +8635,185 @@ SPEC_FUNCTION node_publish_sidecars
 9:  sd      s9, 0(s3)
     li      a0, LANTERN_INVALID_ENCODING
     LEAVE 400
+SPEC_END node_publish_sidecars
+.endif
+
+.if FORK >= FORK_GLOAS
+
+/*
+ * (body, json, scratch, out): node.md, lantern_node_publish_sidecars of gloas: the column sidecars
+ * of a SignedExecutionPayloadEnvelopeContents. s1 body, s2 json, s3 scratch, s4 out, s5 the
+ * Contents value, s6 the envelope's message, s7 the blob count, s8 a column, s9 the scratch size,
+ * s10 the stride, s2 a counter after the decode (ENTER keeps s1-s10). SSZ positions in a sidecar
+ * are not all 8-aligned: lantern_copy writes them. Locals: L the KzgScratch, L+8 the cells, L+16 a
+ * blob's place, L+24 a JsonFault (128).
+ */
+SPEC_FUNCTION node_publish_sidecars
+    ENTER 160
+    mv      s1, a0
+    mv      s2, a1
+    mv      s3, a2
+    mv      s4, a3
+    ld      s9, 0(s3)
+    ld      t0, 16(s1)                      # the SSZ bytes at the end of scratch: 24 + the body's length
+    addi    t0, t0, 24 + 7
+    andi    t0, t0, -8
+    addi    t1, t0, 64
+    bgeu    t1, s9, 8f
+    sub     t1, s9, t0
+    sd      t1, 0(s3)
+    add     s5, s3, t1
+    sd      t0, 0(s5)
+    li      t1, 24
+    sd      t1, 8(s5)
+    sd      zero, 16(s5)
+    beqz    s2, 1f
+    ADDRESS a0, lantern_type_SignedExecutionPayloadEnvelopeContents    # JSON: its SSZ bytes
+    mv      a1, s1
+    mv      a2, s3
+    mv      a3, s5
+    addi    a4, sp, (L + 24)
+    CALL_GLOBAL lantern_json_decode
+    li      t0, LANTERN_BUFFER_TOO_SMALL
+    beq     a0, t0, 8f
+    bnez    a0, 9f
+    j       2f
+1:  ld      t0, 8(s1)                       # SSZ: the bytes as they are
+    ld      a2, 16(s1)
+    sd      a2, 16(s5)
+    addi    a0, s5, 24
+    add     a1, s1, t0
+    call    lantern_copy
+2:  ADDRESS a0, lantern_type_SignedExecutionPayloadEnvelopeContents    # its value
+    mv      a1, s5
+    mv      a2, s3
+    call    lantern_node_decode
+    li      t0, 1
+    beq     a0, t0, 8f
+    bnez    a0, 9f
+    mv      s5, a1
+    PART    t0, t1, s5, SignedExecutionPayloadEnvelopeContents_signed_execution_payload_envelope
+    PART    s6, t1, t0, SignedExecutionPayloadEnvelope_message
+    PART    t0, s7, s5, SignedExecutionPayloadEnvelopeContents_blobs     # the blob count
+    sd      zero, 16(s4)                    # get_data_column_sidecars: none without blobs
+    beqz    s7, 10f
+    li      t0, PUB_CELL_BYTES + 48         # the stride: a ByteList of a column sidecar of the count
+    mul     t0, s7, t0
+    li      t1, PUB_GLOAS_COLUMN_FIXED + 24 + 7
+    add     t0, t0, t1
+    andi    s10, t0, -8
+    li      t0, NUMBER_OF_COLUMNS
+    mul     t0, s10, t0
+    addi    t0, t0, 24
+    ld      t1, 0(s4)
+    bltu    t1, t0, 8f
+    li      s2, 0                           # each column: its fixed part and its proofs
+3:  li      t0, NUMBER_OF_COLUMNS
+    bgeu    s2, t0, 4f
+    mul     t0, s2, s10
+    add     s8, s4, t0
+    addi    s8, s8, 24
+    sd      s10, 0(s8)
+    li      t0, 24
+    sd      t0, 8(s8)
+    li      t0, PUB_CELL_BYTES + 48
+    mul     t0, s7, t0
+    addi    t0, t0, PUB_GLOAS_COLUMN_FIXED
+    sd      t0, 16(s8)
+    sd      s2, 24(s8)                      # index
+    li      t0, PUB_GLOAS_COLUMN_FIXED      # the offsets of column and kzg_proofs
+    sw      t0, 32(s8)
+    li      t1, PUB_CELL_BYTES
+    mul     t1, s7, t1
+    add     t0, t0, t1
+    sw      t0, 36(s8)
+    PART    t0, t1, s6, ExecutionPayloadEnvelope_payload    # slot: the payload's slot_number
+    LDQ     t0, t0, ExecutionPayload_slot_number
+    sd      t0, 40(s8)
+    addi    a0, s8, 48                      # beacon_block_root
+    ADDQ    a1, s6, ExecutionPayloadEnvelope_beacon_block_root
+    li      a2, 32
+    call    lantern_copy
+    sd      zero, (L + 16)(sp)              # kzg_proofs: proof c of each blob
+31: ld      t0, (L + 16)(sp)
+    bgeu    t0, s7, 32f
+    lwu     t1, 36(s8)
+    add     a0, s8, t1
+    addi    a0, a0, 24
+    li      t2, 48
+    mul     t3, t0, t2
+    add     a0, a0, t3
+    PART    a1, t1, s5, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    li      t2, CELLS_PER_EXT_BLOB
+    mul     t3, t0, t2
+    add     t3, t3, s2
+    li      t2, 48
+    mul     t3, t3, t2
+    add     a1, a1, t3
+    li      a2, 48
+    call    lantern_copy
+    ld      t0, (L + 16)(sp)
+    addi    t0, t0, 1
+    sd      t0, (L + 16)(sp)
+    j       31b
+32: addi    s2, s2, 1
+    j       3b
+4:  ld      t0, 0(s3)                       # the cells of each blob: a KzgScratch and the cells at the end of scratch
+    li      t1, CRYPTO_KZG_SCRATCH + CELLS_PER_EXT_BLOB * PUB_CELL_BYTES + 64
+    bltu    t0, t1, 8f
+    sub     t0, t0, t1
+    sd      t0, 0(s3)
+    add     t0, s3, t0
+    addi    t0, t0, 63
+    andi    t0, t0, -64
+    li      t1, CRYPTO_KZG_SCRATCH
+    sd      t1, 0(t0)
+    sd      t0, L(sp)
+    add     t0, t0, t1
+    sd      t0, (L + 8)(sp)
+    li      s2, 0                           # blob b: its cells, then cell c to column c's place b
+5:  bgeu    s2, s7, 7f
+    PART    a0, t1, s5, SignedExecutionPayloadEnvelopeContents_blobs
+    li      t0, PUB_BLOB_BYTES
+    mul     t0, s2, t0
+    add     a0, a0, t0
+    ld      a1, L(sp)
+    ld      a2, (L + 8)(sp)
+    CALL_GLOBAL crypto_kzg_compute_cells
+    li      t0, CRYPTO_BUFFER_TOO_SMALL
+    beq     a0, t0, 8f
+    bnez    a0, 9f
+    li      s8, 0
+6:  li      t0, NUMBER_OF_COLUMNS
+    bgeu    s8, t0, 61f
+    mul     t0, s8, s10
+    add     a0, s4, t0
+    li      t1, 24 + 24 + PUB_GLOAS_COLUMN_FIXED
+    add     a0, a0, t1
+    li      t1, PUB_CELL_BYTES
+    mul     t2, s2, t1
+    add     a0, a0, t2
+    mul     t2, s8, t1
+    ld      a1, (L + 8)(sp)
+    add     a1, a1, t2
+    li      a2, PUB_CELL_BYTES
+    call    lantern_copy
+    addi    s8, s8, 1
+    j       6b
+61: addi    s2, s2, 1
+    j       5b
+7:  li      t0, NUMBER_OF_COLUMNS
+    mul     t0, s10, t0
+    sd      t0, 16(s4)
+10: sd      s9, 0(s3)
+    li      a0, LANTERN_OK
+    LEAVE 160
+8:  sd      s9, 0(s3)
+    li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 160
+9:  sd      s9, 0(s3)
+    li      a0, LANTERN_INVALID_ENCODING
+    LEAVE 160
 SPEC_END node_publish_sidecars
 .endif
 

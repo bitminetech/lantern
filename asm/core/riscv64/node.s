@@ -13648,9 +13648,9 @@ FUNCTION lantern_node_run
     andi    t6, t0, 255
     srli    t1, t0, 8
     andi    t1, t1, 1
-    xori    a1, t1, 1                       # JSON without the SSZ bit, + 2 for a blinded block
+    xori    a1, t1, 1                       # JSON without the SSZ bit, + 2 for a blinded block, 4 an envelope, 8 its Contents
     srli    t1, t0, 9
-    andi    t1, t1, 1
+    andi    t1, t1, 7
     slli    t1, t1, 1
     or      a1, a1, t1
     mv      a0, s5
@@ -13665,8 +13665,8 @@ FUNCTION lantern_node_run
     sd      t0, NodeEvent_index(s7)
     ld      t0, (L + 104)(sp)
     sd      t0, NodeEvent_checkpoint(s7)
-    ld      t0, NodeAction_arg(s3)          # its root: a blinded block's from the decode
-    andi    t1, t0, 512
+    ld      t0, NodeAction_arg(s3)          # its root: a blinded block's or an envelope's beacon_block_root from the decode
+    andi    t1, t0, (3 << 9)
     beqz    t1, 8457f
     addi    a0, s7, NodeEvent_root
     addi    a1, sp, (L + 120)
@@ -13807,7 +13807,11 @@ FUNCTION lantern_node_run
     bgeu    t6, t1, 8472f
     CALL_GLOBAL lantern_electra_node_publish_sidecars
     j       8473f
-8472: CALL_GLOBAL lantern_fulu_node_publish_sidecars
+8472: li    t1, FORK_GLOAS
+    bgeu    t6, t1, 8474f
+    CALL_GLOBAL lantern_fulu_node_publish_sidecars
+    j       8473f
+8474: CALL_GLOBAL lantern_gloas_node_publish_sidecars
 8473: li    t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 8449b
     bnez    a0, 8458b
