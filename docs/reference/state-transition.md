@@ -543,6 +543,14 @@ The spec's validate_result, the answer of the execution engine to the block's pa
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_parent_room`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_block_scratch`
 
 | ISA | Linux | Windows | macOS | `equal` |

@@ -2825,6 +2825,30 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 | ARM64 | ✅ | ✅ | ✅ |  |
 | RISC-V | ✅ |  |  |  |
 
+### `lantern_on_execution_payload_envelope`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 | ✅ | ✅ | ✅ |  |
+| ARM64 | ✅ | ✅ | ✅ |  |
+| RISC-V | ✅ |  |  |  |
+
+### `lantern_verify_execution_payload_envelope`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_on_payload_attestation_message`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 | ✅ | ✅ | ✅ |  |
+| ARM64 | ✅ | ✅ | ✅ |  |
+| RISC-V | ✅ |  |  |  |
+
 ### `lantern_validate_merge_block`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -2937,6 +2961,22 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_boost_applies`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_boost_committee`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_checkpoint_block`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -2969,6 +3009,22 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_is_proposer_equivocation`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_is_valid_dependent_root`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_head`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -2977,7 +3033,47 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_notify_ptc_messages`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_on_tick_per_slot`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_payload_vote`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_ptc_vote`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_should_build_on_full`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_should_extend_payload`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
@@ -3010,6 +3106,14 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 | RISC-V |  |  |  |  |
 
 ### `lantern_validate_attestation`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_viable_leaf`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

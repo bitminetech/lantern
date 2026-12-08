@@ -1047,6 +1047,30 @@ lantern_upgrade_bid(bid, pre, scratch) -> status
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_upgrade_to_gloas`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 | ✅ | ✅ | ✅ |  |
+| ARM64 | ✅ | ✅ | ✅ |  |
+| RISC-V | ✅ |  |  |  |
+
+### `lantern_initialize_ptc_window`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_onboard_builders_from_pending_deposits`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_sort_by_eligibility`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -1072,6 +1096,22 @@ lantern_upgrade_bid(bid, pre, scratch) -> status
 | RISC-V |  |  |  |  |
 
 ### `lantern_upgrade_header`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_upgrade_builder_count`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_upgrade_bid`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

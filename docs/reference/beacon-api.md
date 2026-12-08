@@ -11461,6 +11461,14 @@ A validator by its index or by its public key.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_api_envelope_event_text`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_api_event_text`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -12157,6 +12165,14 @@ A validator by its index or by its public key.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_node_api_head_full`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_node_api_headers_stream`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -12534,6 +12550,14 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_node_produce_build`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_produce_cache`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

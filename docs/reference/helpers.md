@@ -2235,6 +2235,14 @@ The outcome of the spec checks of a call that changes a state and returned `LANT
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_compute_balance_weighted_selection`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_compute_proposer_indices`
 
 | ISA | Linux | Windows | macOS | `equal` |
