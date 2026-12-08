@@ -26,8 +26,8 @@ import struct
 
 SEG = 8192  # DB_SEGMENT_SLOTS
 U64 = (1 << 64) - 1
-BLOCK, BLOB, COLUMN, STATE, DIFF = 1, 2, 3, 4, 5
-KINDS = {0: (BLOCK,), 1: (BLOB, COLUMN), 2: (STATE, DIFF)}  # the record kinds of each kind of segment
+BLOCK, BLOB, COLUMN, STATE, DIFF, ENVELOPE = 1, 2, 3, 4, 5, 6
+KINDS = {0: (BLOCK, ENVELOPE), 1: (BLOB, COLUMN), 2: (STATE, DIFF)}  # the record kinds of each kind of segment
 RECORD_MAX = 1 << 32
 OFFSET_MAX = 1 << 44  # DB_OFFSET_MAX
 INDICES = 128  # DB_SIDECAR_INDICES
@@ -52,7 +52,7 @@ class Model:
     def __init__(self, room, first):
         self.cap, self.rcap = room
         self.first = self.end = first
-        self.entries = {}  # entry index: [root, block, sidecars, count, end, last, indices, state]
+        self.entries = {}  # entry index: [root, block, sidecars, count, end, last, indices, state, envelope]
         self.roots = {}  # root: entry index
 
     def add(self, kind, slot, index, root, length, offset, header):
@@ -68,7 +68,7 @@ class Model:
                 return INVALID
             if (len(self.roots) + 1) * 2 > self.rcap:
                 return SMALL
-            self.entries[i] = [root, offset + 1, 0, 0, 0, 0, 0, 0]
+            self.entries[i] = [root, offset + 1, 0, 0, 0, 0, 0, 0, 0]
             self.roots[root] = i
             self.end = max(self.end, slot + 1)
             return OK
@@ -76,6 +76,11 @@ class Model:
             if index or not e or not e[1] or e[0] != root or e[7] or (kind == STATE) != (offset == 0):
                 return INVALID
             e[7] = offset + 1
+            return OK
+        if kind == ENVELOPE:
+            if index or not e or not e[1] or offset < e[1] or e[8] or e[0] != root:
+                return INVALID
+            e[8] = offset + 1
             return OK
         if kind not in (BLOB, COLUMN) or not e or not e[1] or index >= INDICES:
             return INVALID
@@ -113,7 +118,7 @@ class Model:
         out = bytearray()
         for i in range(self.end - self.first):
             e = self.entries.get(i)
-            out += e[0] + struct.pack("<QQQQQ", *e[1:6]) + e[6].to_bytes(16, "little") + struct.pack("<Q", e[7]) if e else bytes(96)
+            out += e[0] + struct.pack("<QQQQQ", *e[1:6]) + e[6].to_bytes(16, "little") + struct.pack("<QQ", e[7], e[8]) if e else bytes(104)
         return bytes(out)
 
     def find(self, root):
@@ -152,6 +157,9 @@ class Case:
 
     def sidecar(self, kind, slot, index):
         return record(kind, slot, index, made(self.name, "block", slot), self.bytes_of(8 + slot * 7 % 53))
+
+    def envelope(self, slot):
+        return record(ENVELOPE, slot, 0, made(self.name, "block", slot), self.bytes_of(24 + slot * 3 % 41))
 
     def state(self, kind, slot):
         return record(kind, slot, 0, made(self.name, "block", slot), self.bytes_of(16 + slot * 5 % 47))
@@ -193,6 +201,8 @@ def chain():
         r, root = c.block(s)
         data += r
         roots.append(root)
+        if s % 2 == 0:
+            data += c.envelope(s)  # gloas: the envelope after its slot's block
     c.segment(2, 0, data)
     data = b""
     for s in slots1[1:4]:
@@ -309,6 +319,24 @@ def rules():
         c.segment(0, 0, c.block(5)[0] + c.block(6)[0])
         c.segment(0, 2, c.state(STATE, 5) + record(DIFF, 6, 1, made(c.name, "block", 6), b"abc"))
 
+    def envelope_twice(c):
+        c.segment(0, 0, c.block(5)[0] + c.envelope(5) + c.envelope(5) + c.block(6)[0])
+
+    def envelope_no_block(c):
+        c.segment(0, 0, c.block(5)[0] + c.envelope(6) + c.block(6)[0])
+
+    def envelope_other_root(c):
+        c.segment(0, 0, c.block(5)[0] + record(ENVELOPE, 5, 0, made("other"), b"abc") + c.block(6)[0])
+
+    def envelope_index(c):
+        c.segment(0, 0, c.block(5)[0] + record(ENVELOPE, 5, 1, made(c.name, "block", 5), b"abc") + c.block(6)[0])
+
+    def envelope_kind(c):
+        c.segment(0, 0, c.block(5)[0])
+        c.segment(0, 1, c.envelope(5))
+        c.segment(0, 2, c.envelope(5))
+        c.segment(0, 0, c.envelope(5))
+
     def below_first(c):
         c.model = Model(c.room, 64)
         c.first = 64
@@ -322,7 +350,10 @@ def rules():
                                      ("length_over_max", too_long), ("below_first_slot", below_first),
                                      ("state_diff_first", state_diff_first), ("state_full_later", state_full_later),
                                      ("state_no_block", state_no_block), ("state_other_root", state_other_root),
-                                     ("state_twice", state_twice), ("state_index", state_index))]
+                                     ("state_twice", state_twice), ("state_index", state_index),
+                                     ("envelope_twice", envelope_twice), ("envelope_no_block", envelope_no_block),
+                                     ("envelope_other_root", envelope_other_root), ("envelope_index", envelope_index),
+                                     ("envelope_kind", envelope_kind))]
 
 
 def small():

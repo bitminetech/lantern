@@ -189,9 +189,11 @@ lantern_db_add(db, record, offset) -> status
 
 ### Function does
 
-- The rules: `kind` is `DB_BLOCK`, `DB_BLOB_SIDECAR`, `DB_COLUMN_SIDECAR`, `DB_STATE` or `DB_STATE_DIFF`; the slot is at least `first_slot`; `offset` is a multiple of 8 and below `DB_OFFSET_MAX` (2^44). A block: its slot has no block yet, and its root is in no other slot. A sidecar: its slot has a block, its index is below `DB_SIDECAR_INDICES` (128) and above the slot's `sidecar_last` when the slot has sidecars, and its offset is the end of the slot's sidecars before it, with the size of the slot's first sidecar record, or the slot has none. A state: its index is 0, its slot has a block of the record's root and no state yet; a `DB_STATE` at offset 0, a `DB_STATE_DIFF` above it.
+- The rules: `kind` is `DB_BLOCK`, `DB_BLOB_SIDECAR`, `DB_COLUMN_SIDECAR`, `DB_STATE`, `DB_STATE_DIFF` or `DB_ENVELOPE`; the slot is at least `first_slot`; `offset` is a multiple of 8 and below `DB_OFFSET_MAX` (2^44). A block: its slot has no block yet, and its root is in no other slot. A sidecar: its slot has a block, its index is below `DB_SIDECAR_INDICES` (128) and above the slot's `sidecar_last` when the slot has sidecars, and its offset is the end of the slot's sidecars before it, with the size of the slot's first sidecar record, or the slot has none. A state: its index is 0, its slot has a block of the record's root and no state yet; a `DB_STATE` at offset 0, a `DB_STATE_DIFF` above it.
+- An envelope: its index is 0, its slot has a block of the record's root at a lower offset and no envelope yet.
 - A block: the slot's `block` takes `offset` + 1 and its `root` the record's root; the root goes in the root table; `end_slot` takes the slot + 1 when that is more.
 - A state: the slot's `state` takes `offset` + 1.
+- An envelope: the slot's `envelope` takes `offset` + 1.
 - A sidecar: the slot's `sidecars` takes `offset` + 1 when it has none, `sidecar_count` takes 1 more, `sidecar_end` takes `offset` + the record's size, `sidecar_last` its index, and `indices` its bit.
 - So the sidecar records of a slot are of one size, and the record of index i lies at `sidecars` - 1 + that size times the count of the slot's indices below i: a node finds any sidecar without reading the segment.
 - `length` is at most `DB_RECORD_MAX` for each kind.
@@ -244,7 +246,7 @@ lantern_db_scan(db, segment, segment_kind, bytes, valid) -> status
 
 ### Function does
 
-- A record fits when its header and its size are inside `bytes`, `length` is at most `DB_RECORD_MAX`, its slot is in the segment's slots, and its kind is `DB_BLOCK` in a block segment, a sidecar kind in a sidecar segment, and a state kind in a state segment. A record that does not fit, or that lantern_db_add rejects, ends the scan.
+- A record fits when its header and its size are inside `bytes`, `length` is at most `DB_RECORD_MAX`, its slot is in the segment's slots, and its kind is `DB_BLOCK` or `DB_ENVELOPE` in a block segment, a sidecar kind in a sidecar segment, and a state kind in a state segment. A record that does not fit, or that lantern_db_add rejects, ends the scan.
 - Calls lantern_db_add for each record that fits.
 
 ### Function never
@@ -364,7 +366,7 @@ lantern_db_drop_sidecars(db, slot) -> status
 
 ### Returns
 
-- `LANTERN_OK`: each `DbSlot` from `first_slot` below the slot and `end_slot` has `sidecars`, `sidecar_count`, `sidecar_end`, `sidecar_last` and `indices` 0; its root, block and state stay.
+- `LANTERN_OK`: each `DbSlot` from `first_slot` below the slot and `end_slot` has `sidecars`, `sidecar_count`, `sidecar_end`, `sidecar_last` and `indices` 0; its root, block, state and envelope stay.
 
 ### Caller must
 
@@ -773,10 +775,11 @@ The records of one slot of the history.
 | 64 | `sidecar_last` | u64 | The index of its last sidecar |
 | 72 | `indices` | 16 bytes | The indices of its sidecars: bit i % 8 of byte i / 8 for index i |
 | 88 | `state` | u64 | 0, or the offset + 1 of its block's post-state record in its state segment |
+| 96 | `envelope` | u64 | Gloas: 0, or the offset + 1 of its block's envelope record in its block segment |
 
 ### Rules
 
-- `DbSlot__mem` (96) bytes.
+- `DbSlot__mem` (104) bytes.
 
 ## Type `DbRecord`
 
@@ -786,9 +789,9 @@ The header of a record.
 
 | Offset | Field | Type | Meaning |
 |---|---|---|---|
-| 0 | `kind` | u64 | `DB_BLOCK` (1), `DB_BLOB_SIDECAR` (2), `DB_COLUMN_SIDECAR` (3), `DB_STATE` (4) or `DB_STATE_DIFF` (5) |
+| 0 | `kind` | u64 | `DB_BLOCK` (1), `DB_BLOB_SIDECAR` (2), `DB_COLUMN_SIDECAR` (3), `DB_STATE` (4), `DB_STATE_DIFF` (5) or `DB_ENVELOPE` (6) |
 | 8 | `slot` | u64 | The slot of the block |
-| 16 | `index` | u64 | The sidecar's index or column, 0 for a block or a state |
+| 16 | `index` | u64 | The sidecar's index or column, 0 for a block, a state or an envelope |
 | 24 | `root` | Root | The block's root |
 | 56 | `bytes` | 24 bytes | A ByteList header of the SSZ bytes after the record's header: `size` 24 + `length`, `offset` 24 |
 | 72 | `length` | u64 | The count of `bytes`: the SSZ bytes after the header |
@@ -816,6 +819,7 @@ A file of the history: the records of `DB_SEGMENT_SLOTS` slots of one kind.
 - Segment `n` holds the records of the slots from `n` * `DB_SEGMENT_SLOTS`.
 - Blocks, sidecars and states are in separate segments, so each can be dropped on its own.
 - In a block segment the records are blocks, at most one for each slot, in any slot order: a backfill writes older blocks after newer ones.
+- Gloas: a block segment holds the `SignedExecutionPayloadEnvelope` of a canonical block too, a `DB_ENVELOPE` record after the block's record, when the chain builds on its payload; at most one for each slot.
 - In a sidecar segment they are blob or column sidecars; those of one slot are together, in ascending index order.
 - In a state segment they are post-states of the slots' blocks, at most one for each slot: the first, at offset 0, a `DB_STATE` of the SSZ bytes of a `BeaconState`; each later one a `DB_STATE_DIFF` of a [`DbStateDiff`](#type-dbstatediff) against the first. So a state needs the segment's first record and its own.
 

@@ -4748,6 +4748,10 @@ A gossip topic: its fork digest, its name and its subnet.
 - `GOSSIP_DATA_COLUMN_SIDECAR` (11): the topic `data_column_sidecar_{subnet_id}`, with a subnet.
 - `GOSSIP_LIGHT_CLIENT_FINALITY_UPDATE` (12): the topic `light_client_finality_update`.
 - `GOSSIP_LIGHT_CLIENT_OPTIMISTIC_UPDATE` (13): the topic `light_client_optimistic_update`.
+- `GOSSIP_EXECUTION_PAYLOAD_BID` (14): the topic `execution_payload_bid` (gloas).
+- `GOSSIP_EXECUTION_PAYLOAD` (15): the topic `execution_payload` (gloas).
+- `GOSSIP_PAYLOAD_ATTESTATION_MESSAGE` (16): the topic `payload_attestation_message` (gloas).
+- `GOSSIP_PROPOSER_PREFERENCES` (17): the topic `proposer_preferences` (gloas).
 - `GossipTopic__mem` (24) bytes.
 
 ## Type `Seen`

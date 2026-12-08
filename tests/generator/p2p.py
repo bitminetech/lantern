@@ -48,6 +48,10 @@ TOPICS = [
     ("data_column_sidecar", True),
     ("light_client_finality_update", False),
     ("light_client_optimistic_update", False),
+    ("execution_payload_bid", False),
+    ("execution_payload", False),
+    ("payload_attestation_message", False),
+    ("proposer_preferences", False),
 ]
 
 

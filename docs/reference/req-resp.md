@@ -442,6 +442,8 @@ A req/resp protocol: its method and its schema version.
 - `REQRESP_LIGHT_CLIENT_UPDATES_BY_RANGE` (13): `light_client_updates_by_range`; 1.
 - `REQRESP_LIGHT_CLIENT_FINALITY_UPDATE` (14): `light_client_finality_update`; 1.
 - `REQRESP_LIGHT_CLIENT_OPTIMISTIC_UPDATE` (15): `light_client_optimistic_update`; 1.
+- `REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_RANGE` (16): `execution_payload_envelopes_by_range`; 1.
+- `REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT` (17): `execution_payload_envelopes_by_root`; 1.
 - `ReqRespProtocol__mem` (16) bytes.
 
 ## Type `ChunkHeader`

@@ -100,6 +100,9 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_custody_due`](#function-lantern_node_custody_due): queues the validator custody work of the store's epoch.
 - [`lantern_node_db_append`](#function-lantern_node_db_append): queues a DB_APPEND action.
 - [`lantern_node_db_block`](#function-lantern_node_db_block): the NODE_DB_REF of a slot's block in the Db.
+- [`lantern_node_db_envelope`](#function-lantern_node_db_envelope): the NODE_DB_REF of a slot's envelope in the Db.
+- [`lantern_node_db_envelope_put`](#function-lantern_node_db_envelope_put): moves a block's envelope to the Db when the chain builds on its payload.
+- [`lantern_node_db_put`](#function-lantern_node_db_put): a block or envelope record at the end of the block segment of its slot.
 - [`lantern_node_db_sidecar`](#function-lantern_node_db_sidecar): the NODE_DB_REF of a sidecar of a slot in the Db.
 - [`lantern_node_db_sidecars`](#function-lantern_node_db_sidecars): moves the valid sidecars of a block to the Db.
 - [`lantern_node_db_slot`](#function-lantern_node_db_slot): the DbSlot of a slot with a block.
@@ -116,11 +119,15 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_enr`](#function-lantern_node_enr): dials the node of a record when it is a peer the node wants.
 - [`lantern_node_enr_entries`](#function-lantern_node_enr_entries): queues the node's record entries for an epoch.
 - [`lantern_node_enr_pair`](#function-lantern_node_enr_pair): the value of a byte string pair of a record.
+- [`lantern_node_entry_serving`](#function-lantern_node_entry_serving): whether a stream that serves still lists the bytes or the envelope of a block entry.
 - [`lantern_node_envelope_done`](#function-lantern_node_envelope_done): ends the import of a block's envelope.
 - [`lantern_node_envelope_drop`](#function-lantern_node_envelope_drop): rejects the envelope of a block entry.
 - [`lantern_node_envelope_event`](#function-lantern_node_envelope_event): joins the envelope of a `NODE_EV_ENVELOPE` to its block entry.
+- [`lantern_node_envelope_fetch`](#function-lantern_node_envelope_fetch): asks a peer for the envelopes waiting blocks need.
 - [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
+- [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
 - [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): queues the import of a block's envelope.
+- [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
 - [`lantern_node_eth1_block_add`](#function-lantern_node_eth1_block_add): adds an Eth1Block to the follower's blocks.
 - [`lantern_node_eth1_block_drop`](#function-lantern_node_eth1_block_drop): drops the lowest of the follower's blocks.
@@ -143,6 +150,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_free_block`](#function-lantern_node_free_block): frees a block entry.
 - [`lantern_node_free_envelope`](#function-lantern_node_free_envelope): frees the envelope of a block entry.
 - [`lantern_node_free_responses`](#function-lantern_node_free_responses): the count of free NodeResponse entries.
+- [`lantern_node_gossip_held`](#function-lantern_node_gossip_held): the IGNORE of a gloas gossip check whose state the node does not hold, for lantern_node_gossip.
 - [`lantern_node_gossip_member`](#function-lantern_node_gossip_member): the slot, committee and member of a valid beacon_attestation, for lantern_node_gossip.
 - [`lantern_node_gossip_shed`](#function-lantern_node_gossip_shed): frees the proposer states of gossip that no work uses.
 - [`lantern_node_gossip_state`](#function-lantern_node_gossip_state): the proposer state of a gossip message.
@@ -158,6 +166,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_max_blobs`](#function-lantern_node_max_blobs): the blob sidecars one response may hold.
 - [`lantern_node_max_blocks`](#function-lantern_node_max_blocks): the blocks one request may name.
 - [`lantern_node_max_columns`](#function-lantern_node_max_columns): the column sidecars one response may hold.
+- [`lantern_node_max_payloads`](#function-lantern_node_max_payloads): the envelopes one request may name.
 - [`lantern_node_message`](#function-lantern_node_message): takes a gossip MESSAGE of libp2p.
 - [`lantern_node_message_status`](#function-lantern_node_message_status): acts on a MESSAGE_STATUS of libp2p.
 - [`lantern_node_new_blob`](#function-lantern_node_new_blob): takes a sidecar entry.
@@ -185,6 +194,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_pool_check_done`](#function-lantern_node_pool_check_done): ends a POOL_CHECK work.
 - [`lantern_node_pool_checks`](#function-lantern_node_pool_checks): checks the pool against a new head.
 - [`lantern_node_pool_drop`](#function-lantern_node_pool_drop): removes a pool entry.
+- [`lantern_node_post_state`](#function-lantern_node_post_state): the post-state of an imported block.
 - [`lantern_node_pow_block`](#function-lantern_node_pow_block): the PowBlock of a block hash.
 - [`lantern_node_prepare`](#function-lantern_node_prepare): starts the payload preparation of the next slot when it is due.
 - [`lantern_node_prepare_go`](#function-lantern_node_prepare_go): starts the payload preparation of a slot on the head.
@@ -307,6 +317,7 @@ The node: events, actions, sync, gossip.
 - Section: `fork-choice.md` of fulu, `is_data_available`: every column sidecar the node samples is of the block (the root of its header is the block's root) and passes verify_data_column_sidecar, verify_data_column_sidecar_inclusion_proof and verify_data_column_sidecar_kzg_proofs; the network does not promise sidecars outside `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`.
 - Section: `das-core.md` of fulu, Custody sampling: the node samples the columns of the groups of get_custody_groups(node_id, max(`SAMPLES_PER_SLOT`, custody_group_count)); its custody groups are the first custody_group_count of them. Column gossip: the node joins the subnets of the columns it samples. A node may custody more than `CUSTODY_REQUIREMENT` groups, "up to `NUMBER_OF_CUSTODY_GROUPS`, indicating a super-full node": with `NODE_FLAG_SUPERNODE`, lantern's custody_group_count is `NUMBER_OF_CUSTODY_GROUPS`, so it samples every column.
 - Section: `p2p-interface.md` of fulu, DataColumnSidecarsByRange v1 and DataColumnSidecarsByRoot v1: the reader checks each sidecar's format, inclusion proof and KZG proofs before the next chunk; the server sends the sidecars of the head's chain in (slot, column index) order, or of the requested identifiers in their order, at most compute_max_request_data_column_sidecars. GetMetaData v3: the peer's `custody_group_count`.
+- Section: `p2p-interface.md` of gloas, ExecutionPayloadEnvelopesByRange v1 and ExecutionPayloadEnvelopesByRoot v1: the `SignedExecutionPayloadEnvelope` of each block in a range of slots, in slot order, as BeaconBlocksByRange v2 serves blocks, or of each requested `beacon_block_root`, at most `MAX_REQUEST_PAYLOADS`; a ForkDigest context of the epoch of the block's slot for each chunk; a node that misses an envelope may ask for it by root. `DataColumnSidecar` of gloas: its `slot` and `beacon_block_root` in place of the signed block header.
 - Section: `validator.md` of fulu, Validator custody: a node with validators attached custodies get_validators_custody_requirement of the latest finalized state and their indices, advertises that count in its MetaData and record, never advertises a lower one, keeps it across restarts, and its Status v2 `earliest_available_slot` is the slot from which it serves all its sidecars (`p2p-interface.md` of fulu, Status v2).
 - Section: `das-core.md` of fulu, Reconstruction and cross-seeding: with 50% or more of the columns of a block the node rebuilds the others (recover_matrix with recover_cells_and_kzg_proofs), after a delay the spec allows, keeps and serves them as if received, and sends those of its subnets on gossip.
 - The node ID of a secp256k1 key: keccak256 of the key's 64-byte uncompressed point (x then y), the discv5 identity scheme "v4" (EIP-778). get_custody_groups reads those 32 bytes as a big-endian number, as Lighthouse does (`U256::from_be_slice` in consensus/types/src/data/data_column_custody_group.rs); a `NodeID` holds them in reverse order.
@@ -501,7 +512,8 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - A `NODE_BLOB_VALID` entry at or below F's slot whose block is neither imported nor in `NODE_BLOCK_BACKFILL`: a `NODE_ACT_BYTES_FREE`, and its entry is free.
   - A `NodeCheckpoint` below the finalized epoch: a `NODE_ACT_STATE_FREE` of its state, except the base state; its entry is free.
   - Bytes that a stream in `NODE_STREAM_SERVE` or `NODE_STREAM_SERVING` lists at or after its `next` stay, with their entry, until a later prune.
-  - With `NODE_FLAG_DB`, before the other blocks: the chain from F down to `db_next_slot`, by `parent_root`, then from its lowest slot up, each block with bytes goes to the `Db`, but one whose root the `Db` holds already (lantern_db_find_root), as after a restart, gets no record and only its sidecars' bytes and entries go: lantern_db_add of its `DbRecord` (kind `DB_BLOCK`, index 0) at the end of the segment of its slot and a `NODE_ACT_DB_APPEND`; then each `NODE_BLOB_VALID` sidecar of its root, by index from 0 to `DB_SIDECAR_INDICES` - 1 (kind `DB_COLUMN_SIDECAR` from fulu on, else `DB_BLOB_SIDECAR`), the same way in its sidecar segment, its bytes freed and its entry free; then, for F, a `NODE_ACT_DB_STATE` of its post-state, its bytes and its slot; then the block's bytes are freed and its entry is free, but F keeps its entry. `db_next_slot` takes each block's slot + 1. A record lantern_db_add refuses ends the archive of a block until a later prune; a sidecar it refuses stays for the prune.
+  - With `NODE_FLAG_DB`, before the other blocks: the chain from F down to `db_next_slot`, by `parent_root`, then from its lowest slot up, each block with bytes goes to the `Db`, but one whose root the `Db` holds already (lantern_db_find_root), as after a restart, gets no record and only its sidecars' bytes and entries go: lantern_db_add of its `DbRecord` (kind `DB_BLOCK`, index 0) at the end of the segment of its slot and a `NODE_ACT_DB_APPEND`; then each `NODE_BLOB_VALID` sidecar of its root, by index from 0 to `DB_SIDECAR_INDICES` - 1 (kind `DB_COLUMN_SIDECAR` from fulu on, else `DB_BLOB_SIDECAR`), the same way in its sidecar segment, its bytes freed and its entry free; then, for F, a `NODE_ACT_DB_STATE` of its post-state, its bytes and its slot; then the block's bytes are freed and its entry is free, but F keeps its entry and its envelope. `db_next_slot` takes each block's slot + 1. A block record lantern_db_add refuses ends the archive of a block until a later prune; a sidecar it refuses stays for the prune.
+  - Gloas, with `NODE_FLAG_DB`: the envelope of a block goes to the `Db` after the block's record (kind `DB_ENVELOPE`, index 0, the same way in the block segment of its slot), when it is `NODE_ENVELOPE_IMPORTED` and the next block of the chain builds on its payload (that block's `parent_block_hash` is its `block_hash`). So the envelope of F waits for the next prune, and first in that archive: the parent of the chain's lowest block, below `db_next_slot`, when it is `NODE_BLOCK_IMPORTED`. An envelope record lantern_db_add refuses is not written. A stream that lists a block's envelope keeps the block's bytes and entry, as one that lists its bytes.
   - With `NODE_FLAG_DB`, an ancestor of F, or a sidecar of one, below `db_next_slot` whose bytes stay goes as the other branches do.
   - The end of a block segment: `db_block_end` for `db_block_segment`, else `backfill_end` for `backfill_segment`, else 0 (a new segment). The archive's segment is `db_block_segment` and the backfill's `backfill_segment`; a record makes its writer's segment that of its slot, and each of the two ends whose segment it is takes the record's end. So the two writers of one segment append after each other. A sidecar segment the same way, with `db_sidecar_segment`, `db_sidecar_end`, `backfill_sidecar_segment` and `backfill_sidecar_end`.
 - The archive (beacon-api.md, the state of a `state_id`), with `NODE_FLAG_DB` and `archive_slots` not 0: at the prune, after F's `NODE_ACT_DB_STATE`, when F's block is in the `Db` (`db_next_slot` above its slot), F has a post-state, `archive_busy` is 0, and `archive_slot` is 2^64 - 1 or below F's slot by a run of `archive_slots` (F's slot / `archive_slots` above `archive_slot` / `archive_slots`): a `NODE_ACT_DB_ARCHIVE` of F's post-state, the state segment of F's slot, the offset `archive_end` when `archive_segment` is that segment, else 0, and a `DbRecord` of kind `DB_STATE` for offset 0, else `DB_STATE_DIFF`, F's slot, index 0 and F's root; `archive_busy` takes 1.
@@ -540,7 +552,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - `NODE_EV_WORK_DONE` of `NODE_WORK_BLOCK_ATTESTATION` with `LANTERN_NEED_TARGET_STATE`: the target checkpoint state, then the same work again with it. The block's bytes stay.
 - `NODE_EV_POW_BLOCK`: adds the `PowBlock` to the node.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_BLOCK`: valid, the block is `NODE_BLOCK_IMPORTED`, a block event goes (the events, below), a `NODE_WORK_LC_BLOCK` of its post-state as `state_a`, its bytes as `data` and the light client store (`BufferId` 2) as `state_c` (light-client.md: lantern_lc_on_block at each import), its votes go to fork choice, and its waiting children are imported; `LANTERN_NEED_JUSTIFIED_STATE`, a `NODE_WORK_JUSTIFIED_STATE` and the same import again; `LANTERN_INVALID_FUTURE_SLOT` (on_block before the block's slot), `NODE_BLOCK_WAITING` and a `NODE_ACT_STATE_FREE` of its state: it imports at a tick of its slot; else `NODE_BLOCK_INVALID` and a `NODE_ACT_STATE_FREE` of its state.
-- Gloas: a block whose bid builds on its parent's payload (is_parent_node_full: its bid's `parent_block_hash` is the `block_hash` of the parent's store node) waits in `NODE_BLOCK_WAITING` while the parent's payload is not verified (no envelope of the parent imported); the import of the parent's envelope tries it again. A gloas block has no payload: it takes no `NODE_BLOCK_PAYLOAD` and waits for no blobs or columns; its envelope carries them.
+- Gloas: a block whose bid builds on its parent's payload (is_parent_node_full: its bid's `parent_block_hash` is the `block_hash` of the parent's store node) waits in `NODE_BLOCK_WAITING` while the parent's payload is not verified (no envelope of the parent imported); the import of the parent's envelope tries it again. The envelope fetch (below) asks a peer for that envelope. A gloas block has no payload: it takes no `NODE_BLOCK_PAYLOAD` and waits for no blobs or columns; its envelope carries them.
 - `NODE_EV_ENVELOPE` (gloas): a `SignedExecutionPayloadEnvelope` joins the `NodeBlock` of its `beacon_block_root` when the block's slot is of gloas, the block is not `NODE_BLOCK_INVALID`, and it has no envelope (`NODE_ENVELOPE_NONE`): a `NODE_ACT_BYTES_PUT` of the bytes as `envelope_id`, their count as `envelope_length`, the event's `arg` as `data_available`, and `NODE_ENVELOPE_WAITING`. Other bytes are dropped: fewer than 180, a message offset other than 100, or a root of no such block.
 - An envelope in `NODE_ENVELOPE_WAITING` whose block is `NODE_BLOCK_IMPORTED` with a post-state, at its event and at its block's import: with `NODE_FLAG_ENGINE`, `NODE_ENVELOPE_PAYLOAD` with `retry` the block's slot; else its import with `PAYLOAD_STATUS_VALID` (`PAYLOAD_STATUS_NOT_VALIDATED` with `NODE_FLAG_OPTIMISTIC`).
 - The import of an envelope with a payload status: the entry's `payload_status` takes the status, the envelope `NODE_ENVELOPE_IMPORTING`, and a `NODE_WORK_IMPORT_ENVELOPE` goes with the block's post-state as `state_a`, the envelope as `data`, the block's index as `target` and the status as `arg`.
@@ -603,7 +615,11 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - DataColumnSidecarsByRange and DataColumnSidecarsByRoot, when the fork of the store's slot is fulu or later; before it, ResourceUnavailable. The sidecar limit is compute_max_request_data_column_sidecars, and at most the BufferIds a stream's request room holds. A request with a column at or above `NUMBER_OF_COLUMNS` is not valid.
 - DataColumnSidecarsByRange: a request of 20 bytes and 8 bytes for each column, at most `NUMBER_OF_COLUMNS`, with the offset 20. A `start_slot` before `earliest_slot` gets ResourceUnavailable. Otherwise the `Db`'s sidecars of the slots in `start_slot` to `start_slot` + `count` below `db_next_slot`, then the `NODE_BLOB_VALID` sidecars of the imported blocks of the chain of `head_root` with a slot from `db_next_slot` in that range, whose fork is fulu or later, of the request's columns that `columns` holds, in (slot, index) order, up to the limit.
 - DataColumnSidecarsByRoot: a `DataColumnsByRootIdentifiers` of at most `MAX_REQUEST_BLOCKS_DENEB` identifiers, each of 36 bytes and 8 bytes for each column, at most `NUMBER_OF_COLUMNS`, with the offset 36, and of at most the limit of columns in all. For each identifier in order, and each of its columns in order, the `NODE_BLOB_VALID` sidecar of its `block_root` and that index whose block is not `NODE_BLOCK_INVALID`, or else the `Db`'s sidecar of those, whose slot's fork is fulu or later.
-- The anchor, with no bytes, is not sent. No block or sidecar: a `STREAM_CLOSE` with no chunk. Else the stream keeps the BufferIds and takes `NODE_STREAM_SERVE`.
+- ExecutionPayloadEnvelopesByRange and ExecutionPayloadEnvelopesByRoot, when the fork of the store's slot is gloas or later; before it, ResourceUnavailable. The envelope limit is `MAX_REQUEST_PAYLOADS`, and at most the BufferIds a stream's request room holds.
+- ExecutionPayloadEnvelopesByRange: a request of 16 bytes: `start_slot`, `count`. A `start_slot` before `envelope_slot` gets ResourceUnavailable. Otherwise, in slot order, the envelopes of the `Db` with a slot in `start_slot` to `start_slot` + `count` below `db_next_slot`, as `NODE_DB_REF`s (lantern_node_db_envelope); then those of the imported blocks of the chain of `head_root`, from the head down to the first block below `db_next_slot`, with a slot in that range: an envelope in `NODE_ENVELOPE_IMPORTED` whose payload is of the chain (the next block of the chain has its `block_hash` as `parent_block_hash`; the head's when `head_status` is `PAYLOAD_STATUS_FULL`); up to the limit.
+- ExecutionPayloadEnvelopesByRoot: a multiple of 32 bytes, at most the limit of roots. For each root in order, the envelope of its block in `NODE_ENVELOPE_IMPORTED`, or else the `Db`'s envelope of the slot of its block (lantern_db_find_root).
+- `envelope_slot`: the anchor's slot, + 1 when its fork is gloas or later and its slot is not 0 (the node does not hold the anchor's envelope); each `DB_ENVELOPE` record of a `Db` scan below it makes it that record's slot. A backfill fills no envelopes.
+- The anchor, with no bytes, is not sent. No block, sidecar or envelope: a `STREAM_CLOSE` with no chunk. Else the stream keeps the BufferIds and takes `NODE_STREAM_SERVE`.
 - After the head, each `NodeMessage` in `NODE_MESSAGE_VOTE` whose slot is below the store's slot gets a `NODE_WORK_GOSSIP_VOTE` with its bytes and its handle as `target`, and takes `NODE_MESSAGE_VOTING`, while the actions have room for the work and 4096 bytes; an entry left waiting makes `wakeup` the tick's time.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP_VOTE`: `LANTERN_NEED_TARGET_STATE`, the target checkpoint state, then the same work again; `LANTERN_INVALID_FUTURE_SLOT`, the entry takes `NODE_MESSAGE_VOTE` again; else the entry and its bytes go. With no entry of its handle (a later status took it, with its bytes), nothing.
 - After the head, each stream in `NODE_STREAM_SERVE` gets a `NODE_WORK_SERVE` of its next block or sidecar, with the protocol version + 256 times the method as `arg`, and takes `NODE_STREAM_SERVING`, while the actions have room for the work and 4096 bytes; a stream left waiting makes `wakeup` the tick's time.
@@ -619,15 +635,22 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - Else, from altair, when the sync subnets the node keeps are not `syncnets`: the same events of sync_committee; `syncnets` takes them, `metadata_seq` grows by 1, with the record entries below. The sync subnets the node keeps: each i whose `sync_until[i]` is above the store's epoch (beacon-api.md, prepareSyncCommitteeSubnets; altair p2p-interface.md, MetaData: `syncnets` the sync subnets the node is subscribed to).
   - The subnets of an epoch: those of lantern_compute_subscribed_subnet(the node ID, the epoch, index) for each index below `SUBNETS_PER_NODE` (phase0 `p2p-interface.md`, Attestation subnet subscription: a beacon node should stay subscribed to `SUBNETS_PER_NODE` subnets, chosen from its node ID, for `EPOCHS_PER_SUBNET_SUBSCRIPTION` epochs, and set their bits in its record's `attnets`). Each change of `attnets` adds 1 to `metadata_seq` (MetaData: `seq_number` grows when `attnets` changes).
   - Else, from `old_epoch` on, an `UNSUBSCRIBE` of each topic of `old_fork` at `old_digest`, which becomes 0.
-  - The topics of a fork: beacon_block, beacon_aggregate_and_proof, beacon_attestation of each subnet of `subnets`, voluntary_exit, proposer_slashing and attester_slashing; from altair sync_committee_contribution_and_proof, sync_committee of each subnet of `syncnets`, light_client_finality_update and light_client_optimistic_update; from capella bls_to_execution_change; in deneb and electra blob_sidecar of each subnet; from fulu data_column_sidecar of compute_subnet_for_data_column_sidecar of each column of `columns`, once for each subnet.
+  - The topics of a fork: beacon_block, beacon_aggregate_and_proof, beacon_attestation of each subnet of `subnets`, voluntary_exit, proposer_slashing and attester_slashing; from altair sync_committee_contribution_and_proof, sync_committee of each subnet of `syncnets`, light_client_finality_update and light_client_optimistic_update; from capella bls_to_execution_change; in deneb and electra blob_sidecar of each subnet; from fulu data_column_sidecar of compute_subnet_for_data_column_sidecar of each column of `columns`, once for each subnet; from gloas execution_payload_bid, execution_payload, payload_attestation_message and proposer_preferences, each with no subnet.
 - `MESSAGE`: a `MESSAGE_ID` of compute_message_id of the fork of the store's slot, then a `NodeMessage` when the messages part has room. Its data uncompressed with Snappy goes in a `NODE_ACT_BYTES_PUT`, and for a block, a blob sidecar or a column sidecar the slot and parent root of its block header go in the entry; for a beacon_aggregate_and_proof the slot of its aggregate's data, by the offsets of its bytes (the message's at byte 0, the aggregate's at byte 8 of the message, the slot at byte 4 of the aggregate), or 2^64 - 1 when the bytes do not hold one. Data that is no Snappy block of at most `MAX_PAYLOAD_SIZE` bytes makes the entry `NODE_MESSAGE_CORRUPT`; data that does not fit in `scratch` or the actions makes it `NODE_MESSAGE_NO_ROOM`. A topic whose ForkDigest is not `fork_digest` makes it `NODE_MESSAGE_OTHER_DIGEST`, its data unread, for an IGNORE (altair `p2p-interface.md`, Transitioning the gossip: after a fork, peers on the pre-fork topics MUST NOT be scored down; before it, messages on the post-fork topics can be IGNORED); a topic of no name counts as of `fork_digest`.
+  - The slot and root of a gloas topic in the entry, by the offsets of its bytes, none when the bytes are too short:
+    - data_column_sidecar, when the epoch of the store's slot is at least `GLOAS_FORK_EPOCH`: its `slot` (byte 16) and its `beacon_block_root` (byte 24), from 56 bytes.
+    - execution_payload: the slot 0 and its envelope's `beacon_block_root` (the message's offset 100 at byte 0, the root at byte 16 of the message), from 148 bytes.
+    - execution_payload_bid: its bid's `slot` and `parent_block_root` (the message's offset 100 at byte 0, the slot at byte 164 and the root at byte 32 of the message), from 324 bytes.
+    - proposer_preferences: compute_shuffling_lookahead_start_slot of the epoch of its `proposal_slot` (byte 32), the first slot of that epoch less `MIN_SEED_LOOKAHEAD` epochs or 0, and its `dependent_root` (byte 0), from 172 bytes.
+    - payload_attestation_message: its `data.slot` (byte 40) and `data.beacon_block_root` (byte 8), from 146 bytes.
 - The builder calls (builder-specs v0.6.1, the Builder API), with `NODE_FLAG_BUILDER`: each call takes a free entry of `builder_calls` (`NODE_BUILDER_CALLS`, 4), its kind, the `NodeApi` entry it answers (2^64 - 1 for none) and `time_ms`, and goes out in a `NODE_ACT_BUILDER` of the entry's index; with no free entry, no call. Its request: HTTP/1.1 to `builder_host`, with `Host`, `Accept: application/json`, `Connection: close`, and with a body `Content-Type: application/json` and `Content-Length`.
   - `NODE_BUILDER_REGISTER` (1): registerValidator, `POST /eth/v1/builder/validators`, the body a JSON array of `SignedValidatorRegistrationV1`.
   - `NODE_BUILDER_HEADER` (2): getHeader of a produceBlockV3 entry (block production, below), `GET /eth/v1/builder/header/<slot>/<parent_hash>/<pubkey>`, the slot in decimal, the hash and the key `0x` and lower case hex; no body.
   - `NODE_BUILDER_SUBMIT` (3): submitBlindedBlockV2 of a publishBlindedBlockV2 entry (blinded block publishing, below), `POST /eth/v2/builder/blinded_blocks`, with `Eth-Consensus-Version: <fork>` after `Connection`, the body the block's JSON.
   - `NODE_EV_BUILDER` of a call: the entry goes free. Of `NODE_BUILDER_REGISTER`: nothing more (the API answer went before). Of `NODE_BUILDER_HEADER` and `NODE_BUILDER_SUBMIT`: to its entry (below), when it still waits for the call.
 - `MESSAGE_STATUS` of `LIBP2P_MSG_NEW` for an entry of light_client_finality_update or light_client_optimistic_update with bytes: a `NODE_WORK_LC_GOSSIP` of its bytes as `data`, with the light client store as `state_c`, its handle as `target` and the topic as `arg`; the entry takes `NODE_MESSAGE_VALIDATING`.
-- `MESSAGE_STATUS` of `LIBP2P_MSG_NEW` for an entry of another topic with bytes: a `NODE_WORK_GOSSIP` with the head's post-state, the post-state of the justified root, and for a block, a blob sidecar or a column sidecar whose parent is imported at an earlier slot of the same fork a proposer state (networking.md: the caller makes it once for each parent and slot); the entry takes `NODE_MESSAGE_VALIDATING`.
+- `MESSAGE_STATUS` of `LIBP2P_MSG_NEW` for an entry of another topic with bytes: a `NODE_WORK_GOSSIP` with the head's post-state, the post-state of the justified root, and for a block, a blob sidecar, a column sidecar, an execution_payload_bid or a proposer_preferences whose parent (the entry's `parent_root`) is imported at a slot before the entry's slot of the same fork a proposer state (networking.md: the caller makes it once for each parent and slot); the entry takes `NODE_MESSAGE_VALIDATING`. A proposer_preferences of the entry's slot 0 takes a proposer state of a parent at slot 0 too (its dependent slot is 0).
+  - The gossip states of gloas, in place of those above: an execution_payload, and a data_column_sidecar when the epoch of the store's slot is at least `GLOAS_FORK_EPOCH`, has as `state_c` the post-state of the entry's root (lantern_node_post_state), or 0. An execution_payload_bid has as `state_a` the post-state of the entry's root, or 0, and as `state_c` the `envelope_id` of that root's `NodeBlock` in `NODE_ENVELOPE_IMPORTED`, or 0 (the spec's `store.payloads`). The spec reads these states only of a block the store holds.
   - The proposer state: the state of the `gossip_states` entry of that parent root and slot, whose `uses` grows by 1.
   - Else, in the first `gossip_states` entry with `uses` 0: a `NODE_ACT_STATE_FREE` of any state it holds, then a `NODE_ACT_STATE_COPY` of the parent's post-state, which a parent above F's slot with none gets again first; the entry takes the copy, the root, the slot and `uses` 1.
   - Else (every entry in use), a `NODE_ACT_STATE_COPY` of the parent's post-state for this message alone. With no bytes, or no room in the actions for the work, a state copy and a state free, a `VALIDATION` of `LIBP2P_IGNORE`, or `LIBP2P_REJECT` for `NODE_MESSAGE_CORRUPT`. Any other status: the bytes and the entry go.
@@ -643,10 +666,12 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - With `NODE_FLAG_DB` and `p2p`, after the sync's requests: when `backfill_handle` is 0, `backfill_start` is 2^64 - 1, `backfill_root` is not zero, `backfill_next` is above the backfill target, `time_ms` is at least `backfill_ms`, and the streams part has room for three entries: a BeaconBlocksByRange (v2 from altair, v1 before) as a request of the node, of the slots from max(the backfill target, `backfill_next` - `NODE_SYNC_BATCH`) below `backfill_next`, step 1, to the first peer with a Status of the node's `fork_digest` whose `earliest_slot` is at most the start slot, and from fulu with `NODE_PEER_METADATA`, in the order of the peers part and around from `backfill_peer`; with none, the first such peer of any `earliest_slot` (fulu `p2p-interface.md`, Status v2: a node that serves every block of the sidecar retention period but not every sidecar advertises the first slot of its sidecars); after the sidecar requests of the same range as the sync's below (deneb `p2p-interface.md`, BlobSidecarsByRange, and fulu, DataColumnSidecarsByRange: a node that starts from a weak subjectivity checkpoint MUST backfill its sidecars over their serve range; fulu `das-core.md`: those of all its custody groups); with no room for them, no request. `backfill_handle` takes the request's tag, `backfill_start` the start slot, `backfill_got` 0, and `backfill_peer` the peer's index. Each block chunk of its stream adds 1 to `backfill_got`.
 - Before that request, when the streams part has room for two entries and two `NodeResponse` entries are free: a BlobSidecarsByRange v1 to the same peer of the slots of the range in the blob window whose fork is deneb or electra, when there are any. The blob window: the slots of the epochs from max(the store's epoch - `MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS`, `DENEB_FORK_EPOCH`) on. With no room for it, no request.
 - Before that request, from fulu: a DataColumnSidecarsByRange v1 of the slots of the range in the column window whose fork is fulu or later, when there are any, to each peer with `NODE_PEER_METADATA` that serves the first slot of those, in the order of the peers part and around from `sidecar_peer`, of the columns of `columns` in its `custody` that no earlier peer of the range was asked for, in ascending order. A peer gets none when that list is empty. With no room in the streams part for these and the BeaconBlocksByRange, fewer free `NodeResponse` entries, or a request the node cannot open, no further request goes in the step. The column window: the slots of the epochs from max(the store's epoch - `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`, `FULU_FORK_EPOCH`) on.
-- The sidecar retry, with `p2p`, after the sync's requests and before the backfill's: when no BlobSidecarsByRange or DataColumnSidecarsByRange request of the node is open, no `NodeBlob` is in `NODE_BLOB_VERIFYING`, a block below the store's slot is in `NODE_BLOCK_BLOBS`, and `time_ms` is at least `sidecar_ms` + `NODE_SIDECAR_RETRY_MS` (4000): the sidecar requests above, of the slots from the lowest slot of those blocks to the highest, at most `NODE_SYNC_BATCH`, with the blob request to the first peer from `sidecar_peer` that the sync could ask for that start slot. `sidecar_ms` takes `time_ms`, and `sidecar_peer` 1 more. With no such peer, no request.
+- The sidecar retry, with `p2p`, after the sync's requests and before the backfill's: when no BlobSidecarsByRange or DataColumnSidecarsByRange request of the node is open, no `NodeBlob` is in `NODE_BLOB_VERIFYING`, a block below the store's slot is in `NODE_BLOCK_BLOBS` or has its envelope in `NODE_ENVELOPE_BLOBS`, and `time_ms` is at least `sidecar_ms` + `NODE_SIDECAR_RETRY_MS` (4000): the sidecar requests above, of the slots from the lowest slot of those blocks to the highest, at most `NODE_SYNC_BATCH`, with the blob request to the first peer from `sidecar_peer` that the sync could ask for that start slot. `sidecar_ms` takes `time_ms`, and `sidecar_peer` 1 more. With no such peer, no request.
+- The envelope fetch, with `p2p`, after the sidecar retry and before the backfill's: when the fork of the store's slot is gloas or later, no ExecutionPayloadEnvelopesByRoot request of the node is open, and `envelope_ms` is 0 or `time_ms` is at least `envelope_ms` + `NODE_SIDECAR_RETRY_MS`: an ExecutionPayloadEnvelopesByRoot v1 of the roots of the parents whose payloads the blocks of gloas slots in `NODE_BLOCK_WAITING` wait for (the parent's store node has `payload_verified` 0 and the block's `parent_block_hash` as `block_hash`), whose entry is not `NODE_BLOCK_INVALID` with its envelope `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID`, each root once, at most the limit, to the first peer from `envelope_peer` with a Status of the node's fork_digest and a `head_slot` at least their highest slot. On its opening `envelope_ms` takes `time_ms` and `envelope_peer` the peer's index + 1. With no such root or peer, no request. When its stream goes before its bytes are read to the end after `STREAM_EOF` (a reset, a failure to open, a chunk whose result is not 0, a chunk that is not valid, its peer's disconnection), `envelope_ms` takes 0: the next fetch goes at once, from the next peer, as the sync's next request does.
+- The reason: gloas `fork-choice.md`, on_block asserts is_payload_verified of the parent for a block that builds on its parent's payload, so such a block waits for that envelope; a node that missed it on gossip asks for it by root. An envelope that failed (`NODE_ENVELOPE_INVALID`) is asked for again, so a bad envelope from one peer does not hold the block for ever.
 - The column requests of the retry ask only for the columns of `columns` that a block of those, in the range, lacks: it has no `NODE_BLOB_VALID` entry of its root and that index. Asking again for the columns a block holds gives copies that each cost a check and give nothing.
 - A request of the node: a `NodeStream` in `NODE_STREAM_OPENING` whose list holds the request chunk, its `handle` a tag with bit 63 set, and an `OPEN_STREAM` of the protocol ID. Each request but Status and GetMetaData takes a free `NodeResponse`: its `used` max(`time_ms`, 1), its list empty, and the stream's `response` its index + 1; with none free, the node cannot open it. A stream that goes frees its `NodeResponse`. `STREAM_OPENED` of the tag: the stream takes its handle and `NODE_STREAM_RESPONSE` (and `backfill_handle`, when it is the tag, takes the handle), its request goes in a `STREAM_WRITE` with a `STREAM_CLOSE`, and its list (its `NodeResponse`'s, when it has one) then holds the response. `STREAM_OPENED` of a tag of no stream of the node: a `STREAM_RESET` of the stream. `STREAM_FAILED` of the tag: the stream goes.
-- A response chunk is read when its bytes are complete, with a ForkDigest context for BeaconBlocksByRange v2. A Status is kept in the `NodePeer`, as a Status request is. A block of at least 184 and at most `MAX_PAYLOAD_SIZE` bytes, when the actions and the blocks part have room: a `NodeBlock` in `NODE_BLOCK_HASHING` with root 0, the slot and parent root of its bytes and `data_available` 1, a `NODE_ACT_BYTES_PUT` of its bytes, and a `NODE_WORK_SYNC_BLOCK` of its index. A blob sidecar, with a ForkDigest context, of the SSZ size of `BlobSidecar`, when the actions and the blobs part have room: a `NodeBlob` in `NODE_BLOB_VERIFYING` with block root 0, the index and slot of its bytes, a `NODE_ACT_BYTES_PUT` of its bytes, and a `NODE_WORK_BLOB` of its index. A column sidecar, with a ForkDigest context, whose size is within the SSZ size bounds of `DataColumnSidecar`, when the actions and the blobs part have room: a `NodeBlob` in `NODE_BLOB_VERIFYING` with block root 0, the index and slot of its bytes, a `NODE_ACT_BYTES_PUT` of its bytes, and a `NODE_WORK_BLOB` of its index with `arg` 1. A MetaData v3 of 25 bytes: the peer takes `NODE_PEER_METADATA`, and as `custody` the columns of the groups of get_custody_groups(its node ID, `custody_group_count`), when `custody_group_count` is at most `NUMBER_OF_CUSTODY_GROUPS` and its peer ID holds a secp256k1 key; else its `custody` is 0. The stream goes after a Status or MetaData chunk, after its last chunk and `STREAM_EOF`, after a chunk whose result is not 0, and with a `STREAM_RESET` after a chunk that is not valid. A stream of the node's BeaconBlocksByRange that goes ends `NODE_FLAG_SYNCING`, unless it is the stream of `backfill_handle`, which then takes 0. Each block of the sync's stream makes `sync_got` its slot + 1 when that is higher. When the sync's stream goes with `sync_got` not 0, `sync_slot` takes max(`sync_start`, min(`sync_got`, `sync_slot`)): the next request starts after its last block, as a peer may answer with the first blocks of a range only (phase0 `p2p-interface.md`, BeaconBlocksByRange: the response MUST hold at least the first block of the range, if the peer has it). With `sync_got` 0, when the stream goes before its bytes are read to the end after `STREAM_EOF` (a reset, a failure to open, a chunk whose result is not 0, a chunk that is not valid, its peer's disconnection), `sync_slot` takes `sync_start`. A block of that stream goes the same way, but in `NODE_BLOCK_BF_CHECKING` with a `NODE_WORK_BACKFILL` of its index whose `state_a` is the post-state of F, the block of the store's finalized root.
+- A response chunk is read when its bytes are complete, with a ForkDigest context for BeaconBlocksByRange v2 and ExecutionPayloadEnvelopesByRoot. A Status is kept in the `NodePeer`, as a Status request is. A block of at least 184 and at most `MAX_PAYLOAD_SIZE` bytes, when the actions and the blocks part have room: a `NodeBlock` in `NODE_BLOCK_HASHING` with root 0, the slot and parent root of its bytes and `data_available` 1, a `NODE_ACT_BYTES_PUT` of its bytes, and a `NODE_WORK_SYNC_BLOCK` of its index. A blob sidecar, with a ForkDigest context, of the SSZ size of `BlobSidecar`, when the actions and the blobs part have room: a `NodeBlob` in `NODE_BLOB_VERIFYING` with block root 0, the index and slot of its bytes, a `NODE_ACT_BYTES_PUT` of its bytes, and a `NODE_WORK_BLOB` of its index. A column sidecar, with a ForkDigest context, whose size is within the SSZ size bounds of `DataColumnSidecar` of fulu or gloas, when the actions and the blobs part have room: a `NodeBlob` in `NODE_BLOB_VERIFYING` with block root 0, the index and slot of its bytes, a `NODE_ACT_BYTES_PUT` of its bytes, and a `NODE_WORK_BLOB` of its index with `arg` 1. A gloas column sidecar (its first offset `NODE_COLUMN_GLOAS_FIXED`, 56) goes so only when its `beacon_block_root` is a `NODE_BLOCK_IMPORTED` block with a post-state, which is the work's `state_a`; else it is dropped. An envelope of ExecutionPayloadEnvelopesByRoot of at least `NODE_ENVELOPE_FIXED` and at most `MAX_PAYLOAD_SIZE` bytes, when the actions have room: with a message offset of 100, it joins the entry of its `beacon_block_root` when that block's slot is of gloas, the block is not `NODE_BLOCK_INVALID` and its envelope is `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID`: a `NODE_ACT_BYTES_PUT` of the bytes as `envelope_id`, their count as `envelope_length`, `NODE_ENVELOPE_WAITING`, and `envelope_ms` 0; `data_available` 1 and the envelope moves on as one of gossip does (lantern_node_envelope_go) when the bid has no commitment or the node holds every column it samples of the root; else `data_available` 0 and `NODE_ENVELOPE_BLOBS`. Else it is dropped. A MetaData v3 of 25 bytes: the peer takes `NODE_PEER_METADATA`, and as `custody` the columns of the groups of get_custody_groups(its node ID, `custody_group_count`), when `custody_group_count` is at most `NUMBER_OF_CUSTODY_GROUPS` and its peer ID holds a secp256k1 key; else its `custody` is 0. The stream goes after a Status or MetaData chunk, after its last chunk and `STREAM_EOF`, after a chunk whose result is not 0, and with a `STREAM_RESET` after a chunk that is not valid. A stream of the node's BeaconBlocksByRange that goes ends `NODE_FLAG_SYNCING`, unless it is the stream of `backfill_handle`, which then takes 0. Each block of the sync's stream makes `sync_got` its slot + 1 when that is higher. When the sync's stream goes with `sync_got` not 0, `sync_slot` takes max(`sync_start`, min(`sync_got`, `sync_slot`)): the next request starts after its last block, as a peer may answer with the first blocks of a range only (phase0 `p2p-interface.md`, BeaconBlocksByRange: the response MUST hold at least the first block of the range, if the peer has it). With `sync_got` 0, when the stream goes before its bytes are read to the end after `STREAM_EOF` (a reset, a failure to open, a chunk whose result is not 0, a chunk that is not valid, its peer's disconnection), `sync_slot` takes `sync_start`. A block of that stream goes the same way, but in `NODE_BLOCK_BF_CHECKING` with a `NODE_WORK_BACKFILL` of its index whose `state_a` is the post-state of F, the block of the store's finalized root.
 - A peer ID holds a secp256k1 key when it is 39 bytes: 0x00 0x25 0x08 0x02 0x12 0x21 and the 33-byte compressed key. The peer's node ID is then the node ID of that key, with crypto_secp256k1_decompress of asm-crypto; a key that does not decompress gives the peer no `custody`.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_SYNC_BLOCK` for a block in `NODE_BLOCK_HASHING`: `LANTERN_VALID` and a root the node does not know, the block takes the root and the blob count at `NodeEvent_index`, then waits for its blobs; else `NODE_BLOCK_INVALID` and a `NODE_ACT_BYTES_FREE` of its bytes.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_BACKFILL` for a block in `NODE_BLOCK_BF_CHECKING`: `LANTERN_VALID`, the block takes the root at `NodeEvent_root`, the blob count at `NodeEvent_index`, and `NODE_BLOCK_BACKFILL`; else `NODE_BLOCK_INVALID` and a `NODE_ACT_BYTES_FREE` of its bytes.
@@ -709,7 +734,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - A failed eth1 call: a status other than 200, a body that is no answer, a JSON-RPC error, another id, a result lantern_eth1_block or lantern_eth1_deposit_logs refuses, a block of another number than asked, or `engine_in` failing. `eth1_head_ms` takes `time_ms`, so the calls wait for the next head poll; `engine_wait` stays. The call ends.
   - The room: while `eth1_state` is 1, before any change, `eth1_deposits` has room for `NODE_ETH1_ROOM` (1024) entries more, else `LANTERN_BUFFER_TOO_SMALL` with `NODE_SHORT_NODE` and `room` the offset of `eth1_deposits` in `NodeRoom`. A logs answer with more deposits than the room left, or than the scratch holds, fails. No room in `eth1_blocks`: the lowest entry goes first.
 - `latestValidHash` applies from a block of the store: up the chain from it, by `parent_root`, each block whose `block_hash` is not `latestValidHash` gets lantern_store_payload_status with `PAYLOAD_STATUS_INVALIDATED`, until the block whose `block_hash` is `latestValidHash`. A zero hash stops at the first block whose `block_hash` is zero. With null, or a hash no block of the chain has, only the block in question (a block of the store) gets it.
-- `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP`: a `VALIDATION` of `LIBP2P_ACCEPT` for `LANTERN_VALID`, `LIBP2P_REJECT` for `LANTERN_GOSSIP_REJECT`, else `LIBP2P_IGNORE`. The proposer state: the `gossip_states` entry of its id has 1 use less; a state of no entry gets a `NODE_ACT_STATE_FREE`. A valid beacon_block of a root the node does not know keeps its bytes as a `NodeBlock` with the blob count at `NodeEvent_index`, which waits for its blobs. A valid blob_sidecar keeps its bytes as a `NodeBlob` in `NODE_BLOB_VALID` of the root at `NodeEvent_root`, the index at `NodeEvent_index` and the message's slot, when the node holds no `NODE_BLOB_VALID` entry of that root and index. A valid data_column_sidecar of a column of `columns` keeps its bytes as a `NodeBlob` in `NODE_BLOB_VALID` of the root at `NodeEvent_root`, the index at `NodeEvent_index` and the message's slot, when the node holds no `NODE_BLOB_VALID` entry of that root and index. A valid attester_slashing with a justified state keeps its bytes for a `NODE_WORK_ATTESTER_SLASHING` with that state. A valid voluntary_exit, proposer_slashing, attester_slashing or bls_to_execution_change keeps its bytes as a `NodePool` entry too (the pool, below), when the pool has an entry free. A valid beacon_attestation keeps its bytes as a `NodePool` entry with the slot, the committee index and the member at `NodeEvent_root`, when the pool has an entry free for it. A valid beacon_aggregate_and_proof keeps its bytes and its entry, in `NODE_MESSAGE_VOTE`, for fork choice from the slot after its aggregate's (phase0 `fork-choice.md`: an attestation affects the fork choice of later slots only), when the messages part has more than half its capacity free after it. Else the bytes go. The entry goes, but an entry kept for its vote.
+- `NODE_EV_WORK_DONE` of `NODE_WORK_GOSSIP`: a `VALIDATION` of `LIBP2P_ACCEPT` for `LANTERN_VALID`, `LIBP2P_REJECT` for `LANTERN_GOSSIP_REJECT`, else `LIBP2P_IGNORE`. The proposer state: the `gossip_states` entry of its id has 1 use less; a state of no entry gets a `NODE_ACT_STATE_FREE`. A valid beacon_block of a root the node does not know keeps its bytes as a `NodeBlock` with the blob count at `NodeEvent_index`, which waits for its blobs. A valid blob_sidecar keeps its bytes as a `NodeBlob` in `NODE_BLOB_VALID` of the root at `NodeEvent_root`, the index at `NodeEvent_index` and the message's slot, when the node holds no `NODE_BLOB_VALID` entry of that root and index. A valid data_column_sidecar of a column of `columns` keeps its bytes as a `NodeBlob` in `NODE_BLOB_VALID` of the root at `NodeEvent_root`, the index at `NodeEvent_index` and the message's slot, when the node holds no `NODE_BLOB_VALID` entry of that root and index. A valid attester_slashing with a justified state keeps its bytes for a `NODE_WORK_ATTESTER_SLASHING` with that state. A valid voluntary_exit, proposer_slashing, attester_slashing or bls_to_execution_change keeps its bytes as a `NodePool` entry too (the pool, below), when the pool has an entry free. A valid beacon_attestation keeps its bytes as a `NodePool` entry with the slot, the committee index and the member at `NodeEvent_root`, when the pool has an entry free for it. A valid execution_payload joins the entry of the root at `NodeEvent_root` (lantern_node_envelope_gossip), when it is `NODE_BLOCK_IMPORTED` with no envelope; else its bytes go. A valid payload_attestation_message keeps its bytes as a `NodePool` entry with its `data.slot`, when the pool has an entry free for it, and gets a `NODE_WORK_PTC_MESSAGE` with the post-state of its `data.beacon_block_root` (lantern_node_post_state) as `state_a`, as a `NODE_EV_PAYLOAD_ATTESTATION` does; with no post-state, no work. A valid execution_payload_bid keeps its bytes as a `NodePool` entry with its `slot` and its `value` (at `NodeEvent_index`) as `index`, when the pool has an entry free for it. A valid proposer_preferences keeps nothing more: its validation wrote it in seen. A valid beacon_aggregate_and_proof keeps its bytes and its entry, in `NODE_MESSAGE_VOTE`, for fork choice from the slot after its aggregate's (phase0 `fork-choice.md`: an attestation affects the fork choice of later slots only), when the messages part has more than half its capacity free after it. Else the bytes go. The entry goes, but an entry kept for its vote.
 - `NODE_EV_API` (beacon-api.md, lantern_node_api_event): the answer to the request, in one `NODE_ACT_API_SEND` of its connection with `last` 1, then a `NODE_ACT_API_CLOSE` of it when the connection closes after the answer.
   - An `HttpRequest` with a `status`: the error of that status.
   - Else lantern_api_route of the request, its `ApiRoute` in `scratch`. `LANTERN_INVALID_ROUTE`: the error of its `status`.
@@ -780,9 +805,9 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - `LANTERN_GOSSIP_REJECT`: a failure, with the operation's place in the body.
   - Another result: nothing.
   - Then the answer (beacon-api.md, the pool POSTs) to the connection, with the answer flags of `arg`: 200, or 400 with the failures.
-- The pool: the `NodePool` entries, each a voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change or beacon_attestation that passed its gossip validation; a new entry takes the first free entry. A `NODE_ACT_BYTES_FREE` of an id a pool entry has as `data` does not go: the entry keeps the bytes until it goes.
-  - An attestation or a sync committee message takes a free entry only at an index below 3/4 of the pool's capacity, so that the other operations always have the last quarter.
-  - At the quiet point of a head event (above), when `head_root` changes: an attestation entry whose slot's epoch + 1 is below the epoch of the store's slot goes (as at a check that fails, below), and a sync committee message entry whose slot + 1 is below the store's slot (its gossip validation holds for the current slot only); then each other entry in `NODE_POOL_KEPT` gets a `NODE_WORK_POOL_CHECK` with the head's post-state as `state_a`, its bytes as `data`, its index as `target` and its topic as `arg`, and takes `NODE_POOL_CHECKING`; with no head post-state, none. An attestation gets no check: its gossip validation holds for its epoch and the next only (`ATTESTATION_PROPAGATION_SLOT_RANGE`, the current or previous epoch), and the pool keeps it that long.
+- The pool: the `NodePool` entries, each a voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change, beacon_attestation, sync_committee, payload_attestation_message or execution_payload_bid that passed its gossip validation; a new entry takes the first free entry. A `NODE_ACT_BYTES_FREE` of an id a pool entry has as `data` does not go: the entry keeps the bytes until it goes.
+  - An attestation, a sync committee message, a payload attestation message or a bid takes a free entry only at an index below 3/4 of the pool's capacity, so that the other operations always have the last quarter.
+  - At the quiet point of a head event (above), when `head_root` changes: an attestation entry whose slot's epoch + 1 is below the epoch of the store's slot goes (as at a check that fails, below), and a sync committee message entry whose slot + 1 is below the store's slot (its gossip validation holds for the current slot only), a payload attestation message entry whose slot + 1 is below the store's slot, and a bid entry whose slot is below the store's slot (their gossip validations hold for the current slot only, and the next slot for a bid); then each other entry in `NODE_POOL_KEPT` gets a `NODE_WORK_POOL_CHECK` with the head's post-state as `state_a`, its bytes as `data`, its index as `target` and its topic as `arg`, and takes `NODE_POOL_CHECKING`; with no head post-state, none. An attestation gets no check: its gossip validation holds for its epoch and the next only (`ATTESTATION_PROPAGATION_SLOT_RANGE`, the current or previous epoch), and the pool keeps it that long. A payload attestation message and a bid get no check either: the pool keeps them only for the slots their gossip validation holds.
   - `NODE_EV_WORK_DONE` of `NODE_WORK_POOL_CHECK`, of the entry at index `target` in `NODE_POOL_CHECKING`: `LANTERN_VALID`, it takes `NODE_POOL_KEPT`; else a `NODE_ACT_BYTES_FREE` of its bytes, and it is free (topic 0).
 - The publish of SSZ bytes on a topic, with `NODE_FLAG_SUBSCRIBED` (phase0 `p2p-interface.md`, Topics and messages: the data of a message is the SSZ bytes compressed with Snappy's block format): a `LIBP2P_EVENT_PUBLISH` at the end of `p2p_out`, the topic lantern_gossip_topic of `fork_digest` and the topic's name, the data snappy_compress of the bytes, and the ID compute_message_id of the fork of the store's slot of that topic and the bytes; none when `p2p_out` has no room for it. libp2p's `LIBP2P_ACTION_PUBLISHED` that answers it changes nothing.
 - `NODE_EV_API_SENT` of the connection of a `NodeApi` entry of eventstream: its `sent` is 0. Of another entry without `API_STREAM_BUSY`: a `NODE_WORK_API_CHUNK` of it, and `API_STREAM_BUSY`. Another `NODE_EV_API_SENT` is skipped.
@@ -872,7 +897,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_LC_SERVE`: the response of the light client method `arg` from the `LcStore` `state_c`, as a ByteList at `NodeEvent_chunk` of the event, each chunk by lantern_reqresp_write_chunk with the context bytes compute_fork_digest of the epoch of the object's `attested_header.beacon.slot` (a bootstrap's `header.beacon.slot`), the node's `genesis_validators_root` and config: GetLightClientBootstrap, the bootstrap of the root in `data` (lantern_lc_read); GetLightClientFinalityUpdate and GetLightClientOptimisticUpdate, the latest; LightClientUpdatesByRange, the best update of each period from `start_period`, at most the lower of `count` and `MAX_REQUEST_LIGHT_CLIENT_UPDATES`, from the first it holds to the first period of none. With no bootstrap, finality or optimistic update: one chunk of result 3 (ResourceUnavailable) and no payload. The event's `size` then covers the bytes.
 - `NODE_WORK_LC_PUBLISH`: lantern_lc_read of the `LcStore` `state_c` of the kind of the topic `arg` (light_client_finality_update `LC_OBJECT_FINALITY_UPDATE`, light_client_optimistic_update `LC_OBJECT_OPTIMISTIC_UPDATE`), as a ByteList at `NodeEvent_chunk` of the event, and the latest update's fields as `NODE_WORK_LC_HEAD` gives them. The result: `LANTERN_VALID`; `LANTERN_GOSSIP_IGNORE` with no update, or when compute_fork_digest of the object's fork for the epoch of its `attested_header.beacon.slot` is not `fork_digest` (the `ForkDigest` context of the topics). The event's `size` then covers the bytes. Another topic or no `state_c`: `LANTERN_INVALID_EVENT`.
 - `NODE_WORK_LC_GOSSIP`: the same object, at the end of `scratch`, and the same fields and result, but `LANTERN_GOSSIP_IGNORE` when `data` is not its bytes exactly (the full node's IGNORE check: the update matches the locally computed one), and when `scratch` has no room for the object.
-- `NODE_WORK_SERVE`: the response chunk of the block, blob sidecar or column sidecar in `data`, with lantern_reqresp_write_chunk, as a ByteList at `NodeEvent_chunk` of the event; its context bytes are compute_fork_digest of the epoch of the block's slot (blocks of version 2, and BeaconBlocksByHead) or of the sidecar's block header slot (the blob and column methods), none for blocks of version 1. The event's `size` then covers the chunk.
+- `NODE_WORK_SERVE`: the response chunk of the block, blob sidecar, column sidecar or envelope in `data`, with lantern_reqresp_write_chunk, as a ByteList at `NodeEvent_chunk` of the event; its context bytes are compute_fork_digest of the epoch of the block's slot (blocks of version 2, and BeaconBlocksByHead), of the sidecar's block header slot (the blob and column methods; the `slot` of a gloas column sidecar), or of the payload's `slot_number`, its block's slot (the envelope methods), none for blocks of version 1. The event's `size` then covers the chunk.
 - `NODE_WORK_SYNC_BLOCK`: lantern_node_block_root of the fork of the block's slot, its root at `NodeEvent_root` and its blob count at `NodeEvent_index`.
 - `NODE_WORK_BACKFILL`: lantern_node_block_root of the fork of the block's slot, its root at `NodeEvent_root`; then, for `LANTERN_VALID`, lantern_node_backfill of the fork of the slot of `state_a`, of the block in `data` and that root.
 - `NODE_WORK_NEW_PAYLOAD`: with no `state_a`, lantern_node_new_payload of the fork of the block's slot (bellatrix to fulu; before bellatrix and from gloas `LANTERN_NO_PAYLOAD`); with `state_a` (gloas), lantern_node_new_payload of gloas of the envelope in `data` with `state_a` its block's post-state (a `state_a` before gloas: `LANTERN_NO_PAYLOAD`). Its request is a ByteList at `NodeEvent_chunk`. The event's `size` then covers it.
@@ -891,8 +916,8 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_PUBLISH_CHECK`: lantern_node_publish_check of the fork of the slot of `state_a`: the checks of the level `arg` & 255 (beacon-api.md) of the block `data` and the sidecars `state_b`, with `state_a` the parent's post-state at the slot (process_block runs on it), `state_c` the head's, `seen` and the store, as lantern_node_gossip has them, and with `arg` bit 8 of a blinded block; its result, and with `LANTERN_VALID` the block's bytes as a ByteList at `NodeEvent_chunk`; for a blinded block its JSON there (lantern_node_json of `NODE_JSON_BLINDED_BLOCK`).
 - `NODE_WORK_PUBLISH_SIDECAR`: the sidecar `arg` of the sidecars `state_b`, as a ByteList at `NodeEvent_chunk`, its block root at `NodeEvent_root`, its index at `NodeEvent_index` and its slot at `NodeEvent_checkpoint`; `LANTERN_INVALID_EVENT` past the last. With `target` 2^64 - 1, the block root and slot are `recon_root` and `recon_slot` (the reconstruction).
 - `NODE_WORK_FORKCHOICE`: engine_forkchoiceUpdated of the fork of the store's slot with the `block_hash` of the store's nodes of `head_root`, the justified checkpoint's root (safe) and the finalized checkpoint's root (lantern_node_el_hash of each: the head's with its payload when `head_status` is `PAYLOAD_STATUS_FULL`, the others without), and in gloas the node's `columns` (engine-api.md, ForkchoiceState), in an HTTP POST to `engine_host` with a JWT of `jwt_secret` and the time `time_ms` / 1000, a ByteList at `NodeEvent_chunk`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no node of one of those roots, `LANTERN_NO_PAYLOAD` before bellatrix or when the head's `block_hash` is zero (no call).
-- `NODE_WORK_BLOB`: with `arg` 0, a `BlobSidecar`: lantern_node_blob_sidecar of the fork of its slot when it is deneb or electra; with `arg` 1, a `DataColumnSidecar`: lantern_node_column_sidecar when the fork of its slot is fulu. Each with the node's config and `settings`, the root at `NodeEvent_root`; a slot of another fork gives the result `LANTERN_INVALID_ENCODING`.
-- `NODE_WORK_GOSSIP`: lantern_node_gossip of the fork of the store's slot, with `seen`, the store, a `NodeGossip` of `time_ms` and the topic and subnet of `arg`, `state_a` as head, `state_b` as proposer, `state_c` as justified, `settings` and the node's config, its `root` at `NodeEvent_root` and its `index` at `NodeEvent_index`. A proposer or justified state whose slot's fork is not that of the store's slot is passed as 0; a head state whose slot's fork is not that of the store's slot gives the result `LANTERN_GOSSIP_IGNORE`, as at a fork's first slots, before the node imports a block of the new fork.
+- `NODE_WORK_BLOB`: with `arg` 0, a `BlobSidecar`: lantern_node_blob_sidecar of the fork of its slot when it is deneb or electra; with `arg` 1, a `DataColumnSidecar`: lantern_node_column_sidecar when the fork of its slot is fulu; a gloas `DataColumnSidecar` (its first offset 56): lantern_node_column_sidecar of gloas with `state_a`, when the fork of its slot is gloas or later and `state_a` is not 0. Each with the node's config and `settings`, the root at `NodeEvent_root`; a slot of another fork gives the result `LANTERN_INVALID_ENCODING`.
+- `NODE_WORK_GOSSIP`: lantern_node_gossip of the fork of the store's slot, with `seen`, the store, a `NodeGossip` of `time_ms` and the topic and subnet of `arg` (an execution_payload_bid or a proposer_preferences: with `fc_head` the store's node index of `head_root` and `head_status`; a bid: with `state_c` as `envelope`, and no justified state), `state_a` as head, `state_b` as proposer, `state_c` as justified, `settings` and the node's config, its `root` at `NodeEvent_root` and its `index` at `NodeEvent_index`. A proposer or justified state whose slot's fork is not that of the store's slot is passed as 0; a head state whose slot's fork is not that of the store's slot gives the result `LANTERN_GOSSIP_IGNORE`, as at a fork's first slots, before the node imports a block of the new fork.
 - `NODE_WORK_API_ENCODE`: the response of the operation in `arg` (beacon-api.md, lantern_node_api_event), with the answer flags and the values of `arg`, as a ByteList at `NodeEvent_chunk` of the event; the event's `size` then covers it.
   - getLightClientBootstrap, getLightClientFinalityUpdate and getLightClientOptimisticUpdate: lantern_lc_read of `state_c` (the bootstrap of the root in `data`, the latest finality or optimistic update) into the end of `scratch`; as JSON, then lantern_node_json of the object's fork into the end of `scratch`, room for 4 times its bytes and 4096. No object: the error 404. No `state_c`, or no root of 32 bytes in `data` for the bootstrap: `LANTERN_INVALID_EVENT`.
   - getLightClientUpdatesByRange: for each period from the first 8 bytes of `data` below the next 8: lantern_lc_read of `state_c` (`LC_OBJECT_UPDATE`) into the end of `scratch`; from the first period with an update, up to the first with none; each as JSON with lantern_node_json of its fork, `NODE_JSON_LC_UPDATE`, into the end of `scratch`, or as SSZ with compute_fork_digest of the fork of its attested slot, the node's `genesis_validators_root` and config. No `state_c`, or `data` of other than 16 bytes: `LANTERN_INVALID_EVENT`.
@@ -2964,10 +2989,10 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 |---|---|---|
 | `seen` | state | `Seen` |
 | `store` | input | `Store` |
-| `gossip` | input | [`NodeGossip`](#type-nodegossip) |
-| `head` | input | `BeaconState`: the head's post-state |
+| `gossip` | input | [`NodeGossip`](#type-nodegossip): its 48 bytes from `time_ms`; `fc_head` and `envelope` are read for execution_payload_bid and proposer_preferences only |
+| `head` | input | `BeaconState`: the head's post-state; execution_payload_bid: the post-state of the bid's parent, or 0 |
 | `proposer` | state | `BeaconState`: a copy of the parent's post-state, or 0 |
-| `justified` | input | `BeaconState`: the post-state of the justified root, or 0 |
+| `justified` | input | `BeaconState`: the post-state of the justified root, or 0; gloas execution_payload and data_column_sidecar: the post-state of the message's block, or 0 |
 | `settings` | input | asm-crypto `KzgSettings`, or 0 |
 | `config` | input | `Config` |
 | `data` | input | ByteList: the uncompressed message |
@@ -2983,8 +3008,15 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 
 ### Function does
 
-- The types: beacon_block `SignedBeaconBlock`, beacon_aggregate_and_proof `SignedAggregateAndProof`, beacon_attestation `Attestation` (`SingleAttestation` from electra), voluntary_exit `SignedVoluntaryExit`, proposer_slashing `ProposerSlashing`, attester_slashing `AttesterSlashing`, sync_committee_contribution_and_proof `SignedContributionAndProof`, sync_committee `SyncCommitteeMessage`, bls_to_execution_change `SignedBLSToExecutionChange`, blob_sidecar `BlobSidecar`, data_column_sidecar `DataColumnSidecar`; lantern's `GOSSIP_BLINDED_BLOCK` (64, no gossip topic: publishBlindedBlockV2's checks) `SignedBlindedBeaconBlock` from bellatrix to fulu, of lantern_validate_blinded_block_gossip, as beacon_block in every other way, with nothing in `root` and `index`.
-- beacon_block, the blinded block, blob_sidecar and data_column_sidecar (to fulu): lantern_process_slots of the proposer state to the slot of the message's block header, when the state is before it. Gloas data_column_sidecar: the proposer state is the post-state of the sidecar's block, as is; a valid one gives its `beacon_block_root` in `root` and its `index` in `index`. With no proposer state, the head state is the proposer state.
+- The types: beacon_block `SignedBeaconBlock`, beacon_aggregate_and_proof `SignedAggregateAndProof`, beacon_attestation `Attestation` (`SingleAttestation` from electra), voluntary_exit `SignedVoluntaryExit`, proposer_slashing `ProposerSlashing`, attester_slashing `AttesterSlashing`, sync_committee_contribution_and_proof `SignedContributionAndProof`, sync_committee `SyncCommitteeMessage`, bls_to_execution_change `SignedBLSToExecutionChange`, blob_sidecar `BlobSidecar`, data_column_sidecar `DataColumnSidecar`; from gloas execution_payload_bid `SignedExecutionPayloadBid`, execution_payload `SignedExecutionPayloadEnvelope`, payload_attestation_message `PayloadAttestationMessage`, proposer_preferences `SignedProposerPreferences`; lantern's `GOSSIP_BLINDED_BLOCK` (64, no gossip topic: publishBlindedBlockV2's checks) `SignedBlindedBeaconBlock` from bellatrix to fulu, of lantern_validate_blinded_block_gossip, as beacon_block in every other way, with nothing in `root` and `index`.
+- beacon_block, the blinded block, blob_sidecar and data_column_sidecar (to fulu): lantern_process_slots of the proposer state to the slot of the message's block header, when the state is before it. With no proposer state, the head state is the proposer state.
+- execution_payload_bid: lantern_process_slots of the proposer state to the bid's `slot`; proposer_preferences: to compute_shuffling_lookahead_start_slot of the epoch of its `proposal_slot`; each when the state is before it.
+- Gloas data_column_sidecar: lantern_validate_data_column_sidecar_gossip of gloas with the post-state of the sidecar's block (`justified`); a valid one gives its `beacon_block_root` in `root` and its `index` in `index`.
+- execution_payload: lantern_validate_execution_payload_envelope_gossip with the post-state of its block (`justified`); a valid one gives its `beacon_block_root` in `root`.
+- payload_attestation_message: lantern_validate_payload_attestation_message_gossip with the head state.
+- execution_payload_bid: lantern_validate_execution_payload_bid_gossip with `fc_head`, the post-state of the bid's parent (`head`), the proposer state and the parent's envelope (`envelope`, decoded; bytes of no envelope count as none); a valid one gives its `value` in `index`.
+- proposer_preferences: lantern_validate_proposer_preferences_gossip with `fc_head` and the proposer state. With no proposer state, `LANTERN_GOSSIP_IGNORE` with no check when lantern_block_lookup finds the `dependent_root` in the store at a slot at most compute_shuffling_dependent_slot of the epoch of `proposal_slot` (the spec reads the state there); else the checks run with none.
+- Gloas: a state of the check that is 0 (of another fork, or not held), for a root the store holds, gives `LANTERN_GOSSIP_IGNORE` with no check (lantern_node_gossip_held); the spec reads that state there.
 - Bellatrix beacon_block: the justified state, or the head state with none.
 - A valid beacon_block: hash_tree_root of its message in `root`, the length of its body's `blob_kzg_commitments` (0 before deneb; gloas: of its bid's) in `index`, and at `index` + 8 its bid's `parent_block_hash`, `block_hash` and `builder_index` (gloas). The 72 bytes after `index` are zero for every other message and fork.
 - A valid blob_sidecar or data_column_sidecar: hash_tree_root of its `signed_block_header.message` in `root`, its `index` in `index`.
@@ -2998,7 +3030,7 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 
 ### Limits
 
-- Stack of its own: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -3229,7 +3261,7 @@ lantern_node_db_scan(node, segment, segment_kind, bytes, valid) -> status
 - The segment is then the one of its kind the node appends to, at `valid`, unless the one it has is higher.
 - `db_next_slot` takes the `Db`'s `end_slot` when that is more, and `earliest_slot` the `Db`'s first slot with a block when that is less.
 - A state segment: it is `archive_segment`, at `valid` (`archive_end`), unless that one is higher; `archive_slot` takes the highest slot of its state records when that is more, and `archive_first` the lowest when that is less.
-- A sidecar segment: it is the backfill's sidecar segment, at `valid`, when `backfill_sidecar_segment` is 2^64 - 1. A block segment: it is the backfill's segment, at `valid`, when `backfill_segment` is 2^64 - 1. Each of its block records with a slot below `backfill_slot`: `backfill_slot` and `backfill_next` take the slot and `backfill_root` the record's `parent_root` (bytes 116 to 147 of its SSZ bytes).
+- A sidecar segment: it is the backfill's sidecar segment, at `valid`, when `backfill_sidecar_segment` is 2^64 - 1. A block segment: it is the backfill's segment, at `valid`, when `backfill_segment` is 2^64 - 1. Each of its envelope records with a slot below `envelope_slot`: `envelope_slot` takes the slot. Each of its block records with a slot below `backfill_slot`: `backfill_slot` and `backfill_next` take the slot and `backfill_root` the record's `parent_root` (bytes 116 to 147 of its SSZ bytes).
 
 ### Function never
 
@@ -3934,8 +3966,9 @@ lantern_node_archive(block)
 ### Function does
 
 - With `NODE_FLAG_DB`: the canonical blocks from `db_next_slot` to the finalized block and their sidecars go to the Db in slot order: a record of each in the index and in a DB_APPEND action, then their bytes and entries go.
-- Keeps the finalized block's entry and the bytes a stream sends.
-- A record the Db refuses stops the archive until a later prune.
+- Gloas: first the envelope of the parent of the chain's lowest block (the former finalized block); then the envelope of each block after its record, when the next block builds on its payload (lantern_node_db_envelope_put).
+- Keeps the finalized block's entry and envelope, and the bytes and envelopes a stream sends.
+- A block record the Db refuses stops the archive until a later prune.
 
 ### Function never
 
@@ -4307,6 +4340,7 @@ lantern_node_blob_added(root)
 ### Function does
 
 - A blob of `root` became `NODE_BLOB_VALID`: the block of that root in `NODE_BLOCK_BLOBS` waits for its blobs again.
+- Gloas: a block of that root whose envelope is in `NODE_ENVELOPE_BLOBS`, when the node holds every column it samples of the root (lantern_node_columns_held): `data_available` 1, the envelope `NODE_ENVELOPE_WAITING`, then lantern_node_envelope_go.
 
 ### Function never
 
@@ -4314,13 +4348,14 @@ lantern_node_blob_added(root)
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 32 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_blob_added`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `root`.
 
@@ -4938,6 +4973,127 @@ lantern_node_db_block(slot) -> ref
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `slot`.
 
+## Function `lantern_node_db_envelope`
+
+The NODE_DB_REF of a slot's envelope in the Db.
+
+### Signature
+
+```
+lantern_node_db_envelope(slot) -> ref
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `slot` | input | u64 in a register |
+
+### Function does
+
+- Gloas: returns the `NODE_DB_REF` of the Db record of the envelope of `slot`, or 0.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_db_envelope`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x13; rax, rcx, rsi; a0, t0 to t3.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `slot`.
+
+## Function `lantern_node_db_envelope_put`
+
+Moves a block's envelope to the Db when the chain builds on its payload.
+
+### Signature
+
+```
+lantern_node_db_envelope_put(entry, child)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | input | the `NodeBlock` entry |
+| `child` | input | the `NodeBlock` entry of the next block of the chain |
+
+### Function does
+
+- Gloas: when the envelope of `entry` is `NODE_ENVELOPE_IMPORTED` and the `parent_block_hash` of `child` is the `block_hash` of `entry`: lantern_node_db_put of a `DB_ENVELOPE` record of the envelope's bytes, the block's slot and root.
+- A record the Db refuses is not written.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_db_envelope_put`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `entry`, `child`.
+
+## Function `lantern_node_db_put`
+
+A block or envelope record at the end of the block segment of its slot.
+
+### Signature
+
+```
+lantern_node_db_put(kind, id, length, slot, root) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `kind` | input | u64 in a register: `DB_BLOCK` or `DB_ENVELOPE` |
+| `id` | input | u64 in a register: the bytes' BufferId |
+| `length` | input | u64 in a register: the count of the bytes |
+| `slot` | input | u64 in a register |
+| `root` | input | Root |
+
+### Function does
+
+- A `DbRecord` of `kind`, `slot`, index 0 and `root`, at the end of the block segment of its slot: lantern_db_add of the node's `Db`, then a `NODE_ACT_DB_APPEND` of it and of the bytes `id`.
+- `db_block_segment` takes the segment of `slot` and `db_block_end` its end; `db_block_end` takes the record's size more, and `backfill_end` too when `backfill_segment` is that segment.
+- Returns `LANTERN_OK`, or the status of lantern_db_add, with nothing written.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_db_put`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `kind`, `id`, `length`, `slot`, `root`.
+
 ## Function `lantern_node_db_sidecar`
 
 The NODE_DB_REF of a sidecar of a slot in the Db.
@@ -5258,6 +5414,7 @@ lantern_node_end_stream(entry)
 
 - The stream entry goes, and the node's BeaconBlocksByRange request ends with it.
 - The sync's request: with blocks, sync_slot = max(sync_start, min(sync_got, sync_slot)); with none and not read to its end, sync_start.
+- Gloas: an ExecutionPayloadEnvelopesByRoot of the node not read to its end: `envelope_ms` takes 0.
 
 ### Function never
 
@@ -5518,6 +5675,42 @@ lantern_node_enr_pair(enr, bytes, key, key_length) -> (value, length)
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x16; rax, rdx, rdi, r8 to r11; a0, a1, t0 to t6.
 - Argument order: `enr`, `bytes`, `key`, `key_length`.
 
+## Function `lantern_node_entry_serving`
+
+Whether a stream that serves still lists the bytes or the envelope of a block entry.
+
+### Signature
+
+```
+lantern_node_entry_serving(entry) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | input | the `NodeBlock` entry |
+
+### Function does
+
+- Returns 1 when a stream that serves lists the `data_id` or the `envelope_id` of `entry` at or after its next (lantern_node_serving), else 0.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_entry_serving`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `entry`.
+
 ## Function `lantern_node_envelope_done`
 
 Ends the import of a block's envelope.
@@ -5630,6 +5823,40 @@ lantern_node_envelope_event(event)
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `event`.
 
+## Function `lantern_node_envelope_fetch`
+
+Asks a peer for the envelopes waiting blocks need.
+
+### Signature
+
+```
+lantern_node_envelope_fetch()
+```
+
+### Function does
+
+- The envelope fetch of node.md: from `envelope_ms` + `NODE_SIDECAR_RETRY_MS` on, or with `envelope_ms` 0, when the fork of the store's slot is gloas or later and no ExecutionPayloadEnvelopesByRoot of the node is open.
+- The roots of the parents whose payloads the blocks in `NODE_BLOCK_WAITING` wait for, not `NODE_BLOCK_INVALID`, with their envelope `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID`, each once, at most lantern_node_max_payloads, in an ExecutionPayloadEnvelopesByRoot v1 to the first peer from `envelope_peer` with a `head_slot` at least their highest slot.
+- On its opening `envelope_ms` takes `time_ms` and `envelope_peer` the peer's index + 1.
+- Puts the roots at the end of scratch; the scratch `size` is restored on return.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_fetch`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
+- Registers it reads, on ARM64, x86-64, RISC-V: the scratch in x23, r14, s5.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+
 ## Function `lantern_node_envelope_go`
 
 Moves a waiting envelope on once its block is imported.
@@ -5668,6 +5895,46 @@ lantern_node_envelope_go(index)
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `index`.
 
+## Function `lantern_node_envelope_gossip`
+
+Joins a valid envelope from gossip to its block entry.
+
+### Signature
+
+```
+lantern_node_envelope_gossip(root, id, length) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `root` | input | Bytes32: the envelope's `beacon_block_root` |
+| `id` | input | u64 in a register: the `BufferId` of the envelope's SSZ bytes |
+| `length` | input | u64 in a register: their length |
+
+### Function does
+
+- Returns 1 when the block of `root` is `NODE_BLOCK_IMPORTED` with no envelope: the entry takes `id` and `length` as its envelope, in `NODE_ENVELOPE_WAITING`; else 0, and the entry is not changed.
+- `data_available` 1 when the block's bid has no commitment (`blobs` 0) or the node holds every column it samples of `root` (lantern_node_columns_held), then lantern_node_envelope_go; else `data_available` 0 and the envelope `NODE_ENVELOPE_BLOBS` (lantern_node_blob_added moves it on).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 128 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_gossip`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `root`, `id`, `length`.
+
 ## Function `lantern_node_envelope_import`
 
 Queues the import of a block's envelope.
@@ -5705,6 +5972,45 @@ lantern_node_envelope_import(index, status)
 - Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `index`, `status`.
+
+## Function `lantern_node_envelope_response`
+
+Joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
+
+### Signature
+
+```
+lantern_node_envelope_response(bytes)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `bytes` | input | ByteList: the SSZ bytes of a `SignedExecutionPayloadEnvelope` |
+
+### Function does
+
+- With a message offset of 100: it joins the entry of its `beacon_block_root` when that block's slot is of gloas, the block is not `NODE_BLOCK_INVALID` and its envelope is `NODE_ENVELOPE_NONE` or `NODE_ENVELOPE_INVALID`; else nothing.
+- A `NODE_ACT_BYTES_PUT` of the bytes as `envelope_id`, their count as `envelope_length`, `NODE_ENVELOPE_WAITING`, and `envelope_ms` 0.
+- `data_available` 1 and lantern_node_envelope_go when the bid has no commitment or the node holds every column it samples of the root; else `data_available` 0 and `NODE_ENVELOPE_BLOBS`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 128 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_response`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `bytes`.
 
 ## Function `lantern_node_eth1_answer`
 
@@ -6487,6 +6793,45 @@ lantern_node_free_responses() -> count
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x12, x16; rax, rcx, rdx; a0, a7, t0 to t3.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 
+## Function `lantern_node_gossip_held`
+
+The IGNORE of a gloas gossip check whose state the node does not hold, for lantern_node_gossip.
+
+### Signature
+
+```
+lantern_node_gossip_held(root, state) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `root` | input | Bytes32: the root whose state the check reads |
+| `state` | input | u64 in a register: that state, or 0 |
+
+### Function does
+
+- Returns 0 when the check may run: `state` is not 0, or lantern_block_lookup does not find `root` in the store.
+- Else `LANTERN_GOSSIP_IGNORE` in lantern_node_gossip's `result`, and returns 1: the spec reads the state of a block the store holds, and the node holds none of the fork.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_gossip_held`, local to the object of gloas.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- On ARM64 `state` is in x9.
+- Registers it reads, on ARM64, x86-64, RISC-V: the inputs of lantern_node_gossip, a `NodeGossip`, in x19, rbx, s1; its `result` in x22, r13, s4.
+- Argument order: `root`, `state`.
+
 ## Function `lantern_node_gossip_member`
 
 The slot, committee and member of a valid beacon_attestation, for lantern_node_gossip.
@@ -7041,6 +7386,39 @@ lantern_node_max_columns() -> count
 - Symbol: `lantern_node_max_columns`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0, t1.
+
+## Function `lantern_node_max_payloads`
+
+The envelopes one request may name.
+
+### Signature
+
+```
+lantern_node_max_payloads() -> count
+```
+
+### Function does
+
+- Returns `MAX_REQUEST_PAYLOADS` (`REQUEST_PAYLOADS_LIMIT`).
+- At most the BufferIds a stream's list holds.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_max_payloads`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 
 ## Function `lantern_node_message`
 
@@ -7929,14 +8307,14 @@ lantern_node_pool_add(topic, bytes, length, fork, slot, index, member) -> flag
 | `bytes` | input | the SSZ bytes |
 | `length` | input | u64 in a register |
 | `fork` | input | u64 in a register |
-| `slot` | input | u64 in a register: a beacon_attestation's slot |
-| `index` | input | u64 in a register: its committee index |
+| `slot` | input | u64 in a register: a beacon_attestation's slot; a sync_committee, payload_attestation_message or execution_payload_bid's slot |
+| `index` | input | u64 in a register: its committee index; a bid's value |
 | `member` | input | u64 in a register: its member |
 
 ### Function does
 
-- Returns 1 when the bytes join the pool, in its first free entry: a voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change or beacon_attestation; else 0.
-- An attestation joins only while the pool holds fewer than 3/4 of its capacity.
+- Returns 1 when the bytes join the pool, in its first free entry: a voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change, beacon_attestation, sync_committee, payload_attestation_message or execution_payload_bid; else 0.
+- An attestation, a sync committee message, a payload attestation message or a bid joins only at an index below 3/4 of the pool's capacity.
 
 ### Function never
 
@@ -8016,8 +8394,8 @@ lantern_node_pool_checks(state)
 
 ### Function does
 
-- Drops each attestation of the pool whose slot's epoch + 1 is below the epoch of the store's slot, and each sync committee message whose slot + 1 is below that slot.
-- Then each other entry in `NODE_POOL_KEPT` gets a POOL_CHECK work with `state` and takes `NODE_POOL_CHECKING`; with `state` 0, none.
+- Drops each attestation of the pool whose slot's epoch + 1 is below the epoch of the store's slot, each sync committee message and payload attestation message whose slot + 1 is below that slot, and each bid whose slot is below it.
+- Then each other entry in `NODE_POOL_KEPT` gets a POOL_CHECK work with `state` and takes `NODE_POOL_CHECKING`; with `state` 0, none. A payload attestation message or a bid gets none.
 
 ### Function never
 
@@ -8073,6 +8451,45 @@ lantern_node_pool_drop(index)
 - Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `index`.
+
+## Function `lantern_node_post_state`
+
+The post-state of an imported block.
+
+### Signature
+
+```
+lantern_node_post_state(root) -> id, entry
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `root` | input | Bytes32 |
+
+### Function does
+
+- Returns the `state_id` of the `NODE_BLOCK_IMPORTED` block of `root`, and its `NodeBlock` entry.
+- A block with no post-state above F's slot: lantern_node_rebuild of it, and its id; at or below F's slot, 0.
+- A root of no imported block: 0, and the entry 0.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_post_state`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `root`.
 
 ## Function `lantern_node_pow_block`
 
@@ -9275,7 +9692,7 @@ lantern_node_sidecar_retry()
 
 ### Function does
 
-- With no BlobSidecarsByRange or DataColumnSidecarsByRange of the node open, no NodeBlob in `NODE_BLOB_VERIFYING`, a block below the store's slot in `NODE_BLOCK_BLOBS`, from `sidecar_ms` + `NODE_SIDECAR_RETRY_MS` on (node.md, the sidecar retry).
+- With no BlobSidecarsByRange or DataColumnSidecarsByRange of the node open, no NodeBlob in `NODE_BLOB_VERIFYING`, a block below the store's slot in `NODE_BLOCK_BLOBS` or with its envelope in `NODE_ENVELOPE_BLOBS`, from `sidecar_ms` + `NODE_SIDECAR_RETRY_MS` on (node.md, the sidecar retry).
 - Then the sidecar requests of the slots of those blocks from the lowest to the highest, at most `NODE_SYNC_BATCH`, the blob request to a peer from `sidecar_peer`.
 - `sidecar_ms` takes `time_ms`, and `sidecar_peer` 1 more.
 
@@ -11160,10 +11577,13 @@ The state of the node: a value with parts.
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2016 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `head_status` | u64 | Gloas: the payload status of the head's node of the last get_head, `PAYLOAD_STATUS_EMPTY` (0) or `PAYLOAD_STATUS_FULL` (1); 0 before gloas |
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2024 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `event_status` | u64 | Gloas: `head_status` at the last head_v2 event (beacon-api.md, eventstream) |
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) | `metrics` | [`NodeMetrics`](metrics.md#type-nodemetrics) | The counters of the metrics; zero at the start: `reorgs` at each head change off the old head's chain, `attestations_published` at each attestation of submitPoolAttestationsV2 that goes out |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` | `envelope_slot` | u64 | Gloas: ExecutionPayloadEnvelopesByRange serves from this slot (the serving of requests) |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 8 | `envelope_ms` | u64 | The `time_ms` of the last envelope fetch, or 0 |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 16 | `envelope_peer` | u64 | The index in the peers part from which the envelope fetch looks for peers |
 
 ### Rules
 
-- `NODE_FIXED` (728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem`) bytes of fixed fields; the parts follow in the order blocks, checkpoints, pow_blocks, peers, streams, messages, blobs, api, pool, proposers, p2p_out, engine_in, db, eth1_blocks, eth1_deposits, eth1_leaves, eth1_counts, responses.
+- `NODE_FIXED` (728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 24) bytes of fixed fields; the parts follow in the order blocks, checkpoints, pow_blocks, peers, streams, messages, blobs, api, pool, proposers, p2p_out, engine_in, db, eth1_blocks, eth1_deposits, eth1_leaves, eth1_counts, responses.
 - The `Db` has the capacities of the `NodeRoom` fields `db_slots` and `db_roots`, and its `first_slot` is the lowest of the anchor's `history_slot`, its slot and the first slot of the epoch max(0, the epoch of its slot - compute_min_epochs_for_block_requests), rounded down to a multiple of `DB_SEGMENT_SLOTS`: the backfill's blocks fit in it.
 - The backfill at the start: `backfill_root` the anchor's root, `backfill_slot` and `backfill_next` its slot + 1 (the anchor block's bytes come from a peer too), `backfill_segment`, `backfill_sidecar_segment` and `backfill_start` 2^64 - 1, and `backfill_handle`, `backfill_end`, `backfill_ms`, `backfill_peer` and `backfill_got` 0.
 - The capacity of a part is its bytes up to the next part over its entry's bytes; the capacity of `responses`, the last part, is its count.
@@ -11556,20 +11976,30 @@ A Beacon API answer the node sends in chunks.
 
 ## Type `NodeGossip`
 
-The values of a gossip validation work besides its stores and states.
+The inputs of a gossip validation work, in the table lantern_node_gossip and lantern_node_publish_check keep on their stack.
 
 ### Layout
 
 | Offset | Field | Type | Meaning |
 |---|---|---|---|
-| 0 | `time_ms` | u64 | `current_time_ms` |
-| 8 | `topic` | u64 | `GOSSIP_*` |
-| 16 | `subnet` | u64 | |
+| 0 | `seen` | pointer | `Seen` |
+| 8 | `store` | pointer | `Store` |
+| 16 | `head` | pointer | The head state |
+| 24 | `proposer` | pointer | The proposer state, or 0 |
+| 32 | `justified` | pointer | The justified state, or 0 |
+| 40 | `settings` | pointer | asm-crypto `KzgSettings`, or 0 |
+| 48 | `config` | pointer | `Config` |
+| 56 | `time_ms` | u64 | `current_time_ms` |
+| 64 | `topic` | u64 | `GOSSIP_*` |
+| 72 | `subnet` | u64 | |
+| 80 | `fc_head` | `ForkChoiceNode` | Gloas: the store's node index of the head, then `head_status` |
+| 96 | `envelope` | pointer | Gloas: a ByteList of the `SignedExecutionPayloadEnvelope` of a bid's parent, or 0 |
 
 ### Rules
 
-- 24 bytes.
-- lantern_node_gossip and lantern_node_publish_check keep their inputs in a table of their own on their stack: `seen`, `store`, these three values, `head`, `proposer`, `justified`, `settings`, `config`, 8 bytes each (`NodeGossip__mem`, 80).
+- `NodeGossip__mem` (104) bytes.
+- The `gossip` argument of lantern_node_gossip and lantern_node_publish_check points at `time_ms`: the 48 bytes from it.
+- A caller of a topic other than execution_payload_bid and proposer_preferences fills the bytes up to `subnet` only.
 ## Type `NodeAnchor`
 
 The anchor the node starts from.

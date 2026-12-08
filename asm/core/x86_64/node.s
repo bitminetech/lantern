@@ -316,6 +316,17 @@ FUNCTION lantern_node_init
     mov     %rbp, %rsi
     MOVQ    %rdx, CONFIG_SIZE
     call    lantern_copy
+    mov     %r13, %rdi                      # envelope_slot: the anchor's slot, + 1 for a gloas anchor after genesis
+    mov     %rbp, %rsi
+    call    lantern_node_fork
+    xor     %ecx, %ecx
+    cmp     $FORK_GLOAS, %rax
+    setae   %cl
+    xor     %edx, %edx
+    test    %r13, %r13
+    cmovz   %rdx, %rcx
+    add     %r13, %rcx
+    mov     %rcx, Node_envelope_slot(%r15)
     mov     CONFIG_CUSTODY_REQUIREMENT(%rbp), %rax  # custody_count: the higher of CUSTODY_REQUIREMENT and the anchor's, at most every group
     cmp     NodeAnchor_custody_count(%r12), %rax
     cmovb   NodeAnchor_custody_count(%r12), %rax
@@ -767,9 +778,11 @@ END_FUNCTION lantern_node_ids
 
 /*
  * rax = 1 when the bytes rsi (rdx bytes) of the topic rdi, of the fork rcx, join the pool: a
- * voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change or
- * beacon_attestation (with the slot, committee index and member at r8), in the first free entry,
- * for an attestation one below 3/4 of the pool's capacity; else 0. Uses r9, r10, r11.
+ * voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change, beacon_attestation
+ * (with the slot, committee index and member at r8), sync_committee, payload_attestation_message
+ * (its slot at r8) or execution_payload_bid (its slot and value at r8), in the first free entry,
+ * for an attestation, a sync message, a PTC message or a bid one below 3/4 of the pool's capacity;
+ * else 0. Uses r9, r10, r11.
  */
 LOCAL_FUNCTION lantern_node_pool_add
     UNWIND_END_PROLOGUE
@@ -783,14 +796,22 @@ LOCAL_FUNCTION lantern_node_pool_add
     je      1f
     cmp     $GOSSIP_SYNC_COMMITTEE, %rdi
     je      1f
+    cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
+    je      1f
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi
+    je      1f
     cmp     $GOSSIP_BLS_TO_EXECUTION_CHANGE, %rdi
     jne     8f
-1:  mov     Node_proposers(%rbx), %rax      # the capacity: up to the next part; for an attestation or a sync message 3/4 of it
+1:  mov     Node_proposers(%rbx), %rax      # the capacity: up to the next part; for an attestation, a sync message, a PTC message or a bid 3/4 of it
     sub     Node_pool(%rbx), %rax
     shr     $6, %rax
     cmp     $GOSSIP_BEACON_ATTESTATION, %rdi
     je      12f
     cmp     $GOSSIP_SYNC_COMMITTEE, %rdi
+    je      12f
+    cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
+    je      12f
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi
     jne     11f
 12: lea     (%rax,%rax,2), %rax
     shr     $2, %rax
@@ -817,9 +838,13 @@ LOCAL_FUNCTION lantern_node_pool_add
     movq    $0, NodePool_slot(%r9)
     movq    $0, NodePool_index(%r9)
     movq    $0, NodePool_member(%r9)
-    cmp     $GOSSIP_BEACON_ATTESTATION, %rdi    # an attestation's or a sync message's slot, index and member
+    cmp     $GOSSIP_BEACON_ATTESTATION, %rdi    # an attestation's, a sync message's, a PTC message's or a bid's slot, index and member
     je      6f
     cmp     $GOSSIP_SYNC_COMMITTEE, %rdi
+    je      6f
+    cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
+    je      6f
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi
     jne     5f
 6:  mov     (%r8), %rax
     mov     %rax, NodePool_slot(%r9)
@@ -862,10 +887,10 @@ END_FUNCTION lantern_node_pool_drop
 
 /*
  * At a new head, each attestation of the pool whose slot's epoch + 1 is below the epoch of the
- * store rbp's slot goes, and each sync committee message whose slot + 1 is below that slot; then
- * each other entry in NODE_POOL_KEPT gets a NODE_WORK_POOL_CHECK with the head's post-state rdi,
- * and takes NODE_POOL_CHECKING; with rdi = 0, none. Locals: the state, the index, the epoch, the
- * slot.
+ * store rbp's slot goes, each sync committee message and PTC message whose slot + 1 is below that
+ * slot, and each bid whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
+ * NODE_WORK_POOL_CHECK with the head's post-state rdi, and takes NODE_POOL_CHECKING; with rdi = 0,
+ * none. Locals: the state, the index, the epoch, the slot.
  */
 LOCAL_FUNCTION lantern_node_pool_checks
     FRAME 32
@@ -884,11 +909,15 @@ LOCAL_FUNCTION lantern_node_pool_checks
     jae     6f
     imul    $NodePool__mem, %r8, %rdx
     lea     (%rax,%rdx), %rdi
-    cmpq    $GOSSIP_SYNC_COMMITTEE, NodePool_topic(%rdi)  # a sync message: its slot + 1 below the store's slot
-    jne     71f
     mov     NodePool_slot(%rdi), %rax
-    inc     %rax
-    cmp     24(%rsp), %rax
+    cmpq    $GOSSIP_EXECUTION_PAYLOAD_BID, NodePool_topic(%rdi)  # a bid: its slot below the store's slot
+    je      73f
+    cmpq    $GOSSIP_SYNC_COMMITTEE, NodePool_topic(%rdi)  # a sync message or a PTC message: its slot + 1 below the store's slot
+    je      72f
+    cmpq    $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, NodePool_topic(%rdi)
+    jne     71f
+72: inc     %rax
+73: cmp     24(%rsp), %rax
     jae     7f
     call    lantern_node_pool_drop
     jmp     7f
@@ -918,6 +947,10 @@ LOCAL_FUNCTION lantern_node_pool_checks
     cmpq    $GOSSIP_BEACON_ATTESTATION, NodePool_topic(%rax)
     je      2f
     cmpq    $GOSSIP_SYNC_COMMITTEE, NodePool_topic(%rax)
+    je      2f
+    cmpq    $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, NodePool_topic(%rax)
+    je      2f
+    cmpq    $GOSSIP_EXECUTION_PAYLOAD_BID, NodePool_topic(%rax)
     je      2f
     cmpq    $NODE_POOL_KEPT, NodePool_state(%rax)
     jne     2f
@@ -1232,6 +1265,36 @@ LOCAL_FUNCTION lantern_node_gossip_state_done
     call    lantern_node_ids
 9:  LEAVE 0
 END_FUNCTION lantern_node_gossip_state_done
+
+/*
+ * rax = the post-state of the block whose root is at rdi, imported, or 0; rdx its NodeBlock entry,
+ * or 0 (node.md, the gossip states): its post-state, or above F's slot that post-state again
+ * (lantern_node_rebuild). r12 the entry.
+ */
+LOCAL_FUNCTION lantern_node_post_state
+    ENTER 0
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      8f
+    mov     %rdx, %r12
+    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%r12)
+    jne     8f
+    mov     NodeBlock_state_id(%r12), %rax
+    test    %rax, %rax
+    jnz     9f
+    call    lantern_node_f_slot
+    cmp     %rax, NodeBlock_slot(%r12)
+    jbe     7f
+    mov     %r12, %rdi
+    call    lantern_node_rebuild
+    jmp     9f
+7:  xor     %eax, %eax
+    jmp     9f
+8:  xor     %eax, %eax
+    xor     %r12d, %r12d
+9:  mov     %r12, %rdx
+    LEAVE 0
+END_FUNCTION lantern_node_post_state
 
 /*
  * The proposer states of gossip that no work uses go (node.md): each gossip_states entry with a
@@ -1601,6 +1664,50 @@ LOCAL_FUNCTION lantern_node_envelope_event
     call    lantern_node_envelope_go
 9:  LEAVE 16
 END_FUNCTION lantern_node_envelope_event
+
+/*
+ * rax = 1 when the envelope bytes rsi (rdx bytes) of a valid execution_payload message join the
+ * entry of the root at rdi: an imported block with no envelope; else 0 (node.md). data_available
+ * 1 when the bid has no commitment or the node holds every sampled column of the root, then
+ * lantern_node_envelope_go; else NODE_ENVELOPE_BLOBS. r12 the index, r13 the entry. Locals: L the
+ * bytes, L+8 their length, L+16 the root.
+ */
+LOCAL_FUNCTION lantern_node_envelope_gossip
+    ENTER 32
+    mov     %rsi, L(%rsp)
+    mov     %rdx, (L + 8)(%rsp)
+    mov     %rdi, (L + 16)(%rsp)
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      8f
+    mov     %rax, %r12
+    mov     %rdx, %r13
+    cmpq    $0, NodeBlock_envelope_status(%r13)
+    jne     8f
+    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%r13)
+    jne     8f
+    mov     L(%rsp), %rax
+    mov     %rax, NodeBlock_envelope_id(%r13)
+    mov     (L + 8)(%rsp), %rax
+    mov     %rax, NodeBlock_envelope_length(%r13)
+    movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
+    movq    $1, NodeBlock_data_available(%r13)
+    cmpq    $0, NodeBlock_blobs(%r13)
+    je      1f
+    mov     (L + 16)(%rsp), %rdi
+    call    lantern_node_columns_held
+    test    %rax, %rax
+    jnz     1f
+    movq    $0, NodeBlock_data_available(%r13)
+    movq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%r13)
+    jmp     2f
+1:  mov     %r12, %rdi
+    call    lantern_node_envelope_go
+2:  mov     $1, %eax
+    LEAVE 32
+8:  xor     %eax, %eax
+    LEAVE 32
+END_FUNCTION lantern_node_envelope_gossip
 
 /*
  * The envelope of the block of index rdi, if NODE_ENVELOPE_WAITING and its block imported: with
@@ -2680,6 +2787,20 @@ LOCAL_FUNCTION lantern_node_serving
 9:  ret
 END_FUNCTION lantern_node_serving
 
+/* rax = 1 when a stream that serves lists the bytes or the envelope of the NodeBlock entry rdi at or after its next, else 0. Uses rcx, rdx, rsi, rdi, r8, r9. */
+LOCAL_FUNCTION lantern_node_entry_serving
+    FRAME 16
+    mov     %rdi, (%rsp)
+    mov     NodeBlock_data_id(%rdi), %rdi
+    call    lantern_node_serving
+    test    %rax, %rax
+    jnz     9f
+    mov     (%rsp), %rdi
+    mov     NodeBlock_envelope_id(%rdi), %rdi
+    call    lantern_node_serving
+9:  UNFRAME 16
+END_FUNCTION lantern_node_entry_serving
+
 /*
  * At a new finalized epoch of the store, lantern_store_prune; then the node keeps the finalized
  * block, the blocks of the store, and the bytes and sidecars of the finalized block's ancestors.
@@ -2752,8 +2873,8 @@ LOCAL_FUNCTION lantern_node_prune
     mov     NodeBlock_slot(%r12), %rax
     cmp     Node_db_next_slot(%rbx), %rax
     jae     19f
-    mov     NodeBlock_data_id(%r12), %rdi
-    call    lantern_node_serving
+    mov     %r12, %rdi
+    call    lantern_node_entry_serving
     test    %rax, %rax
     jnz     19f
     jmp     15f
@@ -2761,8 +2882,8 @@ LOCAL_FUNCTION lantern_node_prune
     call    lantern_node_store_find                 # a descendant: in the store
     cmp     $-1, %rax
     jne     19f
-    mov     NodeBlock_data_id(%r12), %rdi   # another branch: its state and bytes go
-    call    lantern_node_serving
+    mov     %r12, %rdi                      # another branch: its state and bytes go
+    call    lantern_node_entry_serving
     test    %rax, %rax
     jnz     19f
     mov     NodeBlock_state_id(%r12), %rsi
@@ -2782,8 +2903,8 @@ LOCAL_FUNCTION lantern_node_prune
     jne     19f
 11: cmp     %r13, NodeBlock_slot(%r12)
     ja      19f
-    mov     NodeBlock_data_id(%r12), %rdi
-    call    lantern_node_serving
+    mov     %r12, %rdi
+    call    lantern_node_entry_serving
     test    %rax, %rax
     jnz     19f
 15: mov     NodeBlock_data_id(%r12), %rsi   # the bytes go, and the entry is free
@@ -2924,6 +3045,24 @@ LOCAL_FUNCTION lantern_node_db_block
 9:  xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_db_block
+
+/* rax = the NODE_DB_REF of the Db record of the envelope of slot rdi (gloas), or 0. Uses rcx, rsi. */
+LOCAL_FUNCTION lantern_node_db_envelope
+    UNWIND_END_PROLOGUE
+    DB_SLOT %rsi, %rdi, 9f
+    mov     DbSlot_envelope(%rsi), %rax
+    test    %rax, %rax
+    jz      9f
+    dec     %rax
+    mov     %rdi, %rcx
+    shr     $DB_SEGMENT_SHIFT, %rcx
+    shl     $NODE_DB_SEGMENT_SHIFT, %rcx
+    or      %rcx, %rax
+    bts     $63, %rax
+    ret
+9:  xor     %eax, %eax
+    ret
+END_FUNCTION lantern_node_db_envelope
 
 /*
  * rax = the NODE_DB_REF of the Db record of the sidecar of index rsi of slot rdi, or 0: at the
@@ -3960,10 +4099,12 @@ END_FUNCTION lantern_node_drop_sidecars
 /*
  * With NODE_FLAG_DB, the canonical blocks from db_next_slot to the finalized block rdi and their
  * sidecars go to the Db, in slot order: a record of each in the index and in a DB_APPEND action,
- * then their bytes and entries go, but the finalized block's entry and bytes a stream sends. A
- * record the Db refuses stops the archive until a later prune. r12 the finalized block, r13 the
- * chain (an entry address for each, at the end of scratch), S7 its count, S8 a block, S9 an
- * index, S10 the slot. Locals: L a DbRecord, L+64 an offset, L+72 a sidecar entry.
+ * then their bytes and entries go, but the finalized block's entry and envelope, and the entries
+ * a stream sends. Gloas: first the envelope of the first block's parent (the former finalized
+ * block), then the envelope of each block after its record, when the next block builds on its
+ * payload. A block record the Db refuses stops the archive until a later prune. r12 the finalized
+ * block, r13 the chain (an entry address for each, at the end of scratch), S7 its count, S8 a
+ * block, S9 an index, S10 the slot. Locals: L+80 an offset, L+88 a sidecar entry.
  */
 LOCAL_FUNCTION lantern_node_archive
     ENTER 96
@@ -3992,7 +4133,24 @@ LOCAL_FUNCTION lantern_node_archive
     call    lantern_node_find_block
     cmp     $-1, %rax
     jne     1b
-2:  mov     S7(%rsp), %rax                  # then from the lowest slot
+2:  mov     S7(%rsp), %rax                  # the former finalized block's envelope, in the Db with its block
+    test    %rax, %rax
+    jz      99f
+    mov     -8(%r13,%rax,8), %rax
+    mov     %rax, S8(%rsp)
+    lea     NodeBlock_parent_root(%rax), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      5f
+    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%rdx)
+    jne     5f
+    mov     NodeBlock_slot(%rdx), %rax
+    cmp     Node_db_next_slot(%rbx), %rax
+    jae     5f
+    mov     %rdx, %rdi
+    mov     S8(%rsp), %rsi
+    call    lantern_node_db_envelope_put
+5:  mov     S7(%rsp), %rax                  # then from the lowest slot
     test    %rax, %rax
     jz      99f
     dec     %rax
@@ -4010,51 +4168,20 @@ LOCAL_FUNCTION lantern_node_archive
     call    lantern_db_find_root
     cmpq    $-1, (L + 80)(%rsp)
     jne     40f
-    mov     S8(%rsp), %rdx
-    movq    $DB_BLOCK, L(%rsp)              # the block's record
-    mov     S10(%rsp), %rax
-    mov     %rax, (L + 8)(%rsp)
-    movq    $0, (L + 16)(%rsp)
-    lea     (L + 24)(%rsp), %rdi
-    COPY32  %rdi, %rdx
-    mov     NodeBlock_length(%rdx), %rax
-    mov     %rax, (L + 72)(%rsp)
-    add     $24, %rax
-    mov     %rax, (L + 56)(%rsp)
-    movq    $24, (L + DbRecord_bytes + 8)(%rsp)
-    mov     S10(%rsp), %rax                 # its segment, and its offset at the segment's end
-    shr     $DB_SEGMENT_SHIFT, %rax
-    cmp     Node_db_block_segment(%rbx), %rax
-    je      3f
-    mov     %rax, %rdi
-    call    lantern_node_seg_end
-    mov     %rdi, Node_db_block_segment(%rbx)
-    mov     %rax, Node_db_block_end(%rbx)
-3:  mov     Node_db_block_end(%rbx), %rax
-    mov     %rax, (L + 80)(%rsp)
-    mov     Node_db(%rbx), %rdi
-    add     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    lea     (L + 80)(%rsp), %rdx
-    call    lantern_db_add
+    mov     $DB_BLOCK, %edi                 # the block's record
+    mov     S8(%rsp), %r8
+    mov     NodeBlock_data_id(%r8), %rsi
+    mov     NodeBlock_length(%r8), %rdx
+    mov     S10(%rsp), %rcx
+    call    lantern_node_db_put
     test    %rax, %rax
     jnz     99f
-    xor     %edi, %edi
-    mov     S8(%rsp), %rax
-    mov     NodeBlock_data_id(%rax), %rsi
-    mov     Node_db_block_segment(%rbx), %rdx
-    mov     (L + 80)(%rsp), %rcx
-    lea     L(%rsp), %r8
-    call    lantern_node_db_append
-    mov     (L + 72)(%rsp), %rax
-    add     $(DbRecord__mem + 7), %rax
-    and     $-8, %rax
-    add     %rax, Node_db_block_end(%rbx)
-    mov     Node_backfill_segment(%rbx), %rax   # the backfill's end too, of the same segment
-    cmp     Node_db_block_segment(%rbx), %rax
-    jne     42f
-    mov     Node_db_block_end(%rbx), %rax
-    mov     %rax, Node_backfill_end(%rbx)
+    mov     S7(%rsp), %rax                  # its envelope, when the next block builds on its payload
+    test    %rax, %rax
+    jz      42f
+    mov     -8(%r13,%rax,8), %rsi
+    mov     S8(%rsp), %rdi
+    call    lantern_node_db_envelope_put
 42: mov     S8(%rsp), %rdi                  # each sidecar the node holds, by index
     xor     %esi, %esi
     call    lantern_node_db_sidecars
@@ -4082,9 +4209,8 @@ LOCAL_FUNCTION lantern_node_archive
     mov     S8(%rsp), %rdi                  # and the archive's state record
     mov     S10(%rsp), %rsi
     call    lantern_node_archive_queue
-21: mov     S8(%rsp), %rax                  # the block's bytes go, unless a stream sends them
-    mov     NodeBlock_data_id(%rax), %rdi
-    call    lantern_node_serving
+21: mov     S8(%rsp), %rdi                  # the block's bytes go, unless a stream sends them or its envelope
+    call    lantern_node_entry_serving
     test    %rax, %rax
     jnz     30f
     mov     $NODE_ACT_BYTES_FREE, %edi
@@ -4094,10 +4220,10 @@ LOCAL_FUNCTION lantern_node_archive
     call    lantern_node_ids
     mov     S8(%rsp), %rdi
     movq    $0, NodeBlock_data_id(%rdi)
+    cmp     %r12, %rdi                      # and its envelope and entry, but the finalized block's
+    je      30f
     call    lantern_node_free_envelope
     mov     S8(%rsp), %rdx
-    cmp     %r12, %rdx                      # and its entry, but the finalized block's
-    je      30f
     mov     $-1, %rax
     mov     %rax, (%rdx)
     mov     %rax, 8(%rdx)
@@ -4113,7 +4239,7 @@ LOCAL_FUNCTION lantern_node_archive
 30: mov     S10(%rsp), %rax
     inc     %rax
     mov     %rax, Node_db_next_slot(%rbx)
-    jmp     2b
+    jmp     5b
 40: movq    $0, S9(%rsp)                    # in the Db: the sidecars the node holds of it go
 41: cmpq    $DB_SIDECAR_INDICES, S9(%rsp)
     jae     20b
@@ -4145,6 +4271,81 @@ LOCAL_FUNCTION lantern_node_archive
     jmp     41b
 99: LEAVE 96
 END_FUNCTION lantern_node_archive
+
+/*
+ * A record of kind rdi (DB_BLOCK, DB_ENVELOPE) for the BufferId rsi of rdx bytes, slot rcx, root at
+ * r8, at the end of the block segment of its slot: lantern_db_add and a DB_APPEND; db_block_end,
+ * and backfill_end of the same segment, follow. rax = LANTERN_OK, or the status of lantern_db_add.
+ * Locals: L a DbRecord, L+80 the offset, L+88 the BufferId.
+ */
+LOCAL_FUNCTION lantern_node_db_put
+    ENTER 96
+    mov     %rdi, L(%rsp)
+    mov     %rcx, (L + 8)(%rsp)
+    movq    $0, (L + 16)(%rsp)
+    lea     (L + 24)(%rsp), %rax
+    COPY32  %rax, %r8
+    mov     %rdx, (L + 72)(%rsp)
+    lea     24(%rdx), %rax
+    mov     %rax, (L + 56)(%rsp)
+    movq    $24, (L + DbRecord_bytes + 8)(%rsp)
+    mov     %rsi, (L + 88)(%rsp)
+    mov     %rcx, %rax                      # its segment, and its offset at the segment's end
+    shr     $DB_SEGMENT_SHIFT, %rax
+    cmp     Node_db_block_segment(%rbx), %rax
+    je      1f
+    mov     %rax, %rdi
+    call    lantern_node_seg_end
+    mov     %rdi, Node_db_block_segment(%rbx)
+    mov     %rax, Node_db_block_end(%rbx)
+1:  mov     Node_db_block_end(%rbx), %rax
+    mov     %rax, (L + 80)(%rsp)
+    mov     Node_db(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     L(%rsp), %rsi
+    lea     (L + 80)(%rsp), %rdx
+    call    lantern_db_add
+    test    %rax, %rax
+    jnz     9f
+    xor     %edi, %edi
+    mov     (L + 88)(%rsp), %rsi
+    mov     Node_db_block_segment(%rbx), %rdx
+    mov     (L + 80)(%rsp), %rcx
+    lea     L(%rsp), %r8
+    call    lantern_node_db_append
+    mov     (L + 72)(%rsp), %rax
+    add     $(DbRecord__mem + 7), %rax
+    and     $-8, %rax
+    add     %rax, Node_db_block_end(%rbx)
+    mov     Node_backfill_segment(%rbx), %rax   # the backfill's end too, of the same segment
+    cmp     Node_db_block_segment(%rbx), %rax
+    jne     2f
+    mov     Node_db_block_end(%rbx), %rax
+    mov     %rax, Node_backfill_end(%rbx)
+2:  xor     %eax, %eax
+9:  LEAVE 96
+END_FUNCTION lantern_node_db_put
+
+/*
+ * Gloas: the envelope of the NodeBlock entry rdi to the Db, when it is NODE_ENVELOPE_IMPORTED and
+ * the block rsi builds on its payload (rsi's parent_block_hash is rdi's block_hash): lantern_node_db_put
+ * of DB_ENVELOPE. A record the Db refuses is not written.
+ */
+LOCAL_FUNCTION lantern_node_db_envelope_put
+    FRAME 0
+    cmpq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%rdi)
+    jne     9f
+    lea     NodeBlock_parent_block_hash(%rsi), %rax
+    lea     NodeBlock_block_hash(%rdi), %rcx
+    NE32    %rax, %rcx, 9f
+    mov     %rdi, %r8
+    mov     $DB_ENVELOPE, %edi
+    mov     NodeBlock_envelope_id(%r8), %rsi
+    mov     NodeBlock_envelope_length(%r8), %rdx
+    mov     NodeBlock_slot(%r8), %rcx
+    call    lantern_node_db_put
+9:  UNFRAME 0
+END_FUNCTION lantern_node_db_envelope_put
 
 /*
  * (node, segment, sidecars, bytes, valid): lantern_db_scan of a segment's bytes into the node's
@@ -4188,6 +4389,8 @@ FUNCTION lantern_node_db_scan
     cmp     %rdi, %rax
     ja      10f
     mov     DbRecord_slot(%rsi), %rax
+    cmpq    $DB_ENVELOPE, DbRecord_kind(%rsi)
+    je      15f
     cmp     Node_backfill_slot(%rbx), %rax
     jae     13f
     mov     %rax, Node_backfill_slot(%rbx)
@@ -4200,6 +4403,10 @@ FUNCTION lantern_node_db_scan
     and     $-8, %rax
     add     %rax, %rsi
     jmp     12b
+15: cmp     Node_envelope_slot(%rbx), %rax  # an envelope: envelope_slot its slot when lower
+    jae     13b
+    mov     %rax, Node_envelope_slot(%rbx)
+    jmp     13b
 10:
     mov     $Node_db_block_segment, %ecx
     test    %r12, %r12
@@ -4742,17 +4949,37 @@ LOCAL_FUNCTION lantern_node_await
     LEAVE 0
 END_FUNCTION lantern_node_await
 
-/* A blob of the root at rdi became NODE_BLOB_VALID: the block of that root in NODE_BLOCK_BLOBS waits for its blobs again. */
+/*
+ * A blob of the root at rdi became NODE_BLOB_VALID: the block of that root in NODE_BLOCK_BLOBS waits
+ * for its blobs again; a gloas envelope of that root in NODE_ENVELOPE_BLOBS goes on when the node
+ * holds every sampled column of the root (lantern_node_envelope_go, data_available 1). Locals: the
+ * root, the index, the entry.
+ */
 LOCAL_FUNCTION lantern_node_blob_added
-    FRAME 0
+    FRAME 32
+    mov     %rdi, (%rsp)
     call    lantern_node_find_block
     cmp     $-1, %rax
     je      9f
     cmpq    $NODE_BLOCK_BLOBS, NodeBlock_status(%rdx)
-    jne     9f
+    jne     1f
     mov     %rax, %rdi
     call    lantern_node_await
-9:  UNFRAME 0
+    jmp     9f
+1:  cmpq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%rdx)
+    jne     9f
+    mov     %rax, 8(%rsp)
+    mov     %rdx, 16(%rsp)
+    mov     (%rsp), %rdi
+    call    lantern_node_columns_held
+    test    %rax, %rax
+    jz      9f
+    mov     16(%rsp), %rdx
+    movq    $1, NodeBlock_data_available(%rdx)
+    movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%rdx)
+    mov     8(%rsp), %rdi
+    call    lantern_node_envelope_go
+9:  UNFRAME 32
 END_FUNCTION lantern_node_blob_added
 
 /*
@@ -5323,8 +5550,38 @@ LOCAL_FUNCTION lantern_node_event
     mov     NodeAction_data(%r12), %rsi
     mov     NodeMessage_length(%r13), %rdx
     lea     NodeEvent_root(%r12), %r8       # an attestation: its slot, committee index and member
-    call    lantern_node_pool_add
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi  # a bid or a PTC message: its slot, a bid its value, at L
+    je      6381f
+    cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
+    jne     6380f
+6381: mov   NodeMessage_slot(%r13), %rax
+    mov     %rax, L(%rsp)
+    mov     NodeEvent_index(%r12), %rax
+    mov     %rax, (L + 8)(%rsp)
+    movq    $0, (L + 16)(%rsp)
+    lea     L(%rsp), %r8
+6380: call  lantern_node_pool_add
+    cmpq    $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, NodeMessage_topic(%r13)  # a PTC message: on_payload_attestation_message with its block's post-state
+    jne     6382f
+    mov     %rax, (L + 24)(%rsp)
+    lea     NodeMessage_parent_root(%r13), %rdi
+    call    lantern_node_post_state
     test    %rax, %rax
+    jz      6383f
+    mov     %rax, %rsi
+    mov     $NODE_WORK_PTC_MESSAGE, %edi    # the work frees the bytes the pool does not hold
+    xor     %edx, %edx
+    mov     NodeAction_data(%r12), %rcx
+    xor     %r8d, %r8d
+    xor     %r9d, %r9d
+    call    lantern_node_work
+    jmp     6384f
+6383: cmpq  $0, (L + 24)(%rsp)
+    je      65f
+6384: mov   %r13, %rdi
+    call    lantern_node_drop_message
+    LEAVE 48
+6382: test  %rax, %rax
     jz      639f
     cmpq    $GOSSIP_ATTESTER_SLASHING, NodeMessage_topic(%r13)
     je      639f
@@ -5391,7 +5648,18 @@ LOCAL_FUNCTION lantern_node_event
     mov     (L + 40)(%rsp), %rdi
     call    lantern_node_await
     LEAVE 48
-642: cmpq   $GOSSIP_BLOB_SIDECAR, NodeMessage_topic(%r13)  # a new valid sidecar keeps the bytes
+642: cmpq   $GOSSIP_EXECUTION_PAYLOAD, NodeMessage_topic(%r13)  # a valid envelope: to its block's entry
+    jne     644f
+    lea     NodeEvent_root(%r12), %rdi
+    mov     NodeAction_data(%r12), %rsi
+    mov     NodeMessage_length(%r13), %rdx
+    call    lantern_node_envelope_gossip
+    test    %rax, %rax
+    jz      65f
+    mov     %r13, %rdi
+    call    lantern_node_drop_message
+    LEAVE 48
+644: cmpq   $GOSSIP_BLOB_SIDECAR, NodeMessage_topic(%r13)  # a new valid sidecar keeps the bytes
     je      643f
     cmpq    $GOSSIP_DATA_COLUMN_SIDECAR, NodeMessage_topic(%r13)  # a column sidecar: of a column the node samples
     jne     65f
@@ -6062,7 +6330,12 @@ LOCAL_FUNCTION lantern_node_request
     je      55f
     cmp     $REQRESP_LIGHT_CLIENT_OPTIMISTIC_UPDATE, %r13
     je      55f
+    movq    $16, (L + 160)(%rsp)            # envelopes, from gloas on: by range 16 bytes, by root a multiple of 32
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_RANGE, %r13
+    je      56f
     movq    $0, (L + 160)(%rsp)
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
+    je      56f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_RANGE, %r13    # column sidecars, from fulu on: sizes below
     je      21f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, %r13
@@ -6073,6 +6346,14 @@ LOCAL_FUNCTION lantern_node_request
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
     cmp     $FORK_FULU, %rax
+    jae     3f
+    jmp     92f
+56: mov     %rbp, %rdi
+    call    lantern_node_store_slot
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
     jae     3f
     jmp     92f
 2:  mov     %rbp, %rdi
@@ -6097,6 +6378,8 @@ LOCAL_FUNCTION lantern_node_request
     jne     4f
     cmp     $REQRESP_BLOB_SIDECARS_BY_ROOT, %r13
     je      5f
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
+    je      57f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_RANGE, %r13
     je      81f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, %r13
@@ -6104,6 +6387,15 @@ LOCAL_FUNCTION lantern_node_request
     testq   $31, (L + ChunkHeader_length)(%rsp)     # by root
     jnz     90f
     call    lantern_node_max_blocks
+    shl     $5, %rax
+    mov     (L + ChunkHeader_length)(%rsp), %rcx
+    cmp     %rax, %rcx
+    ja      90f
+    mov     %rcx, (L + 160)(%rsp)
+    jmp     4f
+57: testq   $31, (L + ChunkHeader_length)(%rsp)     # envelopes by root: a multiple of 32 bytes, at most the limit
+    jnz     90f
+    call    lantern_node_max_payloads
     shl     $5, %rax
     mov     (L + ChunkHeader_length)(%rsp), %rcx
     cmp     %rax, %rcx
@@ -6189,6 +6481,10 @@ LOCAL_FUNCTION lantern_node_request
     je      86f
     cmp     $REQRESP_BEACON_BLOCKS_BY_HEAD, %r13
     je      94f
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_RANGE, %r13
+    je      58f
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
+    je      59f
     cmp     $REQRESP_LIGHT_CLIENT_BOOTSTRAP, %r13
     je      55f
     cmp     $REQRESP_LIGHT_CLIENT_UPDATES_BY_RANGE, %r13
@@ -6591,6 +6887,107 @@ LOCAL_FUNCTION lantern_node_request
     jbe     72b
     dec     %r13
     jmp     98b
+58: mov     S9(%rsp), %rax                  # EnvelopesByRange: start_slot, count; from envelope_slot
+    mov     (%rax), %r13
+    mov     8(%rax), %rcx
+    mov     %rcx, S10(%rsp)
+    cmp     Node_envelope_slot(%rbx), %r13
+    jb      92b
+    call    lantern_node_max_payloads               # at most the limit, and the room of the list
+    mov     S10(%rsp), %rcx
+    cmp     %rax, %rcx
+    cmova   %rax, %rcx
+    add     %r13, %rcx                      # the end slot
+    mov     $-1, %rax
+    cmovc   %rax, %rcx
+    mov     %rcx, S10(%rsp)
+    movq    $0, (L + 160)(%rsp)             # the envelopes of the Db in the range, in slot order
+    mov     %r13, (L + 144)(%rsp)
+580: mov    (L + 144)(%rsp), %rdi
+    cmp     Node_db_next_slot(%rbx), %rdi
+    jae     581f
+    cmp     S10(%rsp), %rdi
+    jae     581f
+    incq    (L + 144)(%rsp)
+    call    lantern_node_db_envelope
+    test    %rax, %rax
+    jz      580b
+    mov     (L + 160)(%rsp), %rcx
+    mov     %rax, NodeStream_request(%r12,%rcx,8)
+    incq    (L + 160)(%rsp)
+    jmp     580b
+581: mov    (L + 160)(%rsp), %rax           # then those of the chain of head_root down to its first block below db_next_slot, reversed
+    mov     %rax, (L + 128)(%rsp)
+    lea     Node_head_root(%rbx), %rax
+    mov     %rax, S9(%rsp)
+    movq    $0, (L + 144)(%rsp)             # the block after it in the chain: none for the head
+582: mov    (L + 144)(%rsp), %rax
+    test    %rax, %rax
+    jz      583f
+    mov     NodeBlock_slot(%rax), %rax
+    cmp     Node_db_next_slot(%rbx), %rax
+    jb      63b
+583: mov    S9(%rsp), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      63b
+    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%rdx)
+    jne     63b
+    mov     NodeBlock_slot(%rdx), %rax
+    cmp     %r13, %rax
+    jb      63b
+    lea     NodeBlock_parent_root(%rdx), %rcx
+    mov     %rcx, S9(%rsp)
+    mov     (L + 144)(%rsp), %rsi
+    mov     %rdx, (L + 144)(%rsp)
+    cmp     S10(%rsp), %rax
+    jae     582b
+    cmpq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%rdx)
+    jne     582b
+    test    %rsi, %rsi                      # its payload of the chain: the next block builds on it
+    jz      584f
+    lea     NodeBlock_parent_block_hash(%rsi), %rax
+    lea     NodeBlock_block_hash(%rdx), %rcx
+    NE32    %rax, %rcx, 582b
+    jmp     585f
+584: cmpq   $PAYLOAD_STATUS_FULL, Node_head_status(%rbx)    # the head: head_status PAYLOAD_STATUS_FULL
+    jne     582b
+585: mov    NodeBlock_envelope_id(%rdx), %rax
+    mov     (L + 160)(%rsp), %rcx
+    mov     %rax, NodeStream_request(%r12,%rcx,8)
+    incq    (L + 160)(%rsp)
+    jmp     582b
+59: shrq    $5, (L + 160)(%rsp)             # EnvelopesByRoot: the envelopes the node has, in the request's order
+    movq    $0, S10(%rsp)
+590: cmpq   $0, (L + 160)(%rsp)
+    je      72b
+    mov     S9(%rsp), %rdi
+    call    lantern_node_find_block
+    addq    $32, S9(%rsp)
+    decq    (L + 160)(%rsp)
+    cmp     $-1, %rax
+    je      591f
+    cmpq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%rdx)
+    jne     591f
+    mov     NodeBlock_envelope_id(%rdx), %rax
+    test    %rax, %rax
+    jnz     592f
+591: mov    Node_db(%rbx), %rdi             # else the Db's envelope of the root
+    add     %rbx, %rdi
+    mov     S9(%rsp), %rsi
+    sub     $32, %rsi
+    lea     (L + 136)(%rsp), %rdx
+    call    lantern_db_find_root
+    mov     (L + 136)(%rsp), %rdi
+    cmp     $-1, %rdi
+    je      590b
+    call    lantern_node_db_envelope
+    test    %rax, %rax
+    jz      590b
+592: mov    S10(%rsp), %rcx
+    mov     %rax, NodeStream_request(%r12,%rcx,8)
+    incq    S10(%rsp)
+    jmp     590b
 83: mov     S9(%rsp), %rsi                  # DataColumnSidecarsByRange: the offset 20, then the columns
     cmpl    $20, 16(%rsi)
     jne     90f
@@ -6939,6 +7336,21 @@ LOCAL_FUNCTION lantern_node_max_columns
     cmova   %rcx, %rax
     ret
 END_FUNCTION lantern_node_max_columns
+
+/*
+ * rax = the envelopes one request may name (gloas): MAX_REQUEST_PAYLOADS; at most the BufferIds
+ * a stream's list holds. A leaf; uses rcx.
+ */
+LOCAL_FUNCTION lantern_node_max_payloads
+    UNWIND_END_PROLOGUE
+    mov     $REQUEST_PAYLOADS_LIMIT, %eax
+    mov     Node_stream_bytes(%rbx), %rcx
+    sub     $NodeStream__fixed, %rcx
+    shr     $3, %rcx
+    cmp     %rcx, %rax
+    cmova   %rcx, %rax
+    ret
+END_FUNCTION lantern_node_max_payloads
 
 /*
  * rax = 1 when a stream waits for room for its SERVE work, else 0: a SERVE work of the next
@@ -7647,7 +8059,16 @@ LOCAL_FUNCTION lantern_node_topics
     call    lantern_node_sub
     inc     %r13
     jmp     3b
-4:  mov     (Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT)(%rbx), %rax  # fulu: the subnet of each column sampled, once
+4:  cmp     $FORK_GLOAS, %r12               # gloas: the bid, payload, PTC message and preferences topics
+    jb      8f
+    .irp name, GOSSIP_EXECUTION_PAYLOAD_BID, GOSSIP_EXECUTION_PAYLOAD, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, GOSSIP_PROPOSER_PREFERENCES
+    mov     $\name, %edi
+    xor     %esi, %esi
+    mov     L(%rsp), %rdx
+    mov     (L + 8)(%rsp), %rcx
+    call    lantern_node_sub
+    .endr
+8:  mov     (Node_config + CONFIG_DATA_COLUMN_SIDECAR_SUBNET_COUNT)(%rbx), %rax  # fulu: the subnet of each column sampled, once
     test    %rax, %rax
     jz      9f
     mov     %rax, S7(%rsp)
@@ -8729,6 +9150,16 @@ LOCAL_FUNCTION lantern_node_message
     jmp     4f
 31: cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %rax
     jne     32f
+    mov     %rbp, %rdi                      # gloas: the sidecar's slot at 16 and beacon_block_root at 24
+    call    lantern_node_store_slot
+    xor     %edx, %edx
+    mov     $SLOTS_PER_EPOCH, %ecx
+    div     %rcx
+    mov     S9(%rsp), %rsi
+    mov     16(%rsi), %rcx
+    add     $24, %rsi
+    cmp     (Node_config + CONFIG_GLOAS_FORK_EPOCH)(%rbx), %rax
+    jae     34f
     cmp     $(20 + 48), %rcx
     jb      5f
     add     $20, %rsi
@@ -8739,8 +9170,55 @@ LOCAL_FUNCTION lantern_node_message
     mov     $32, %edx
     call    lantern_copy
     jmp     5f
-32: cmp     $GOSSIP_BEACON_AGGREGATE_AND_PROOF, %rax  # an aggregate: the slot of its data
+34: cmp     $56, %rcx
+    jb      5f
+    mov     16(%rsi), %rax
+    add     $24, %rsi
+    jmp     38f
+35: cmp     $GOSSIP_EXECUTION_PAYLOAD, %rax # an envelope: its message at 100, beacon_block_root 16 on
+    jne     36f
+    cmp     $(100 + 48), %rcx
+    jb      5f
+    cmpl    $100, (%rsi)
     jne     5f
+    xor     %eax, %eax
+    add     $(100 + 16), %rsi
+    jmp     38f
+36: cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rax # a bid: its message at 100, slot 164 on, parent_block_root 32 on
+    jne     37f
+    cmp     $(100 + 224), %rcx
+    jb      5f
+    cmpl    $100, (%rsi)
+    jne     5f
+    mov     (100 + 164)(%rsi), %rax
+    add     $(100 + 32), %rsi
+    jmp     38f
+37: cmp     $GOSSIP_PROPOSER_PREFERENCES, %rax  # preferences: compute_shuffling_lookahead_start_slot of proposal_slot's epoch, dependent_root
+    jne     39f
+    cmp     $(76 + 96), %rcx
+    jb      5f
+    mov     32(%rsi), %rax
+    xor     %edx, %edx
+    mov     $SLOTS_PER_EPOCH, %ecx
+    div     %rcx
+    sub     $MIN_SEED_LOOKAHEAD, %rax
+    jae     371f
+    xor     %eax, %eax
+371: imul   $SLOTS_PER_EPOCH, %rax, %rax
+38: mov     %rax, NodeMessage_slot(%r13)    # the slot rax, the root at rsi
+    lea     NodeMessage_parent_root(%r13), %rdi
+    mov     $32, %edx
+    call    lantern_copy
+    jmp     5f
+39: cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rax  # a PTC message: the slot of its data 40 on, beacon_block_root 8 on
+    jne     5f
+    cmp     $146, %rcx
+    jb      5f
+    mov     40(%rsi), %rax
+    add     $8, %rsi
+    jmp     38b
+32: cmp     $GOSSIP_BEACON_AGGREGATE_AND_PROOF, %rax  # an aggregate: the slot of its data
+    jne     35b
     mov     S9(%rsp), %rdi
     call    lantern_node_aggregate
     mov     $-1, %rsi
@@ -8763,10 +9241,11 @@ LOCAL_FUNCTION lantern_node_message
 END_FUNCTION lantern_node_message
 
 /*
- * The MESSAGE_STATUS rdi of libp2p. NEW: a GOSSIP work with the head state, for a block or block
- * header a copy of its parent's post-state, and the state of the justified root; or a VALIDATION
- * when the node holds no bytes for it. Else its bytes and its entry go. r12 the notice, r13 the
- * entry, S7 the head state, S8 the proposer state, S9 the justified state.
+ * The MESSAGE_STATUS rdi of libp2p. NEW: a GOSSIP work with the head state, for a block, a block
+ * header, a bid or preferences a copy of its parent's (dependent root's) post-state, and the state
+ * of the justified root (gloas: node.md, the gossip states); or a VALIDATION when the node holds
+ * no bytes for it. Else its bytes and its entry go. r12 the notice, r13 the entry, S7 the head
+ * state, S8 the proposer state, S9 the justified state.
  */
 LOCAL_FUNCTION lantern_node_message_status
     ENTER 0
@@ -8821,6 +9300,10 @@ LOCAL_FUNCTION lantern_node_message_status
     cmp     $GOSSIP_BLOB_SIDECAR, %rax
     je      21f
     cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %rax
+    je      21f
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rax
+    je      21f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rax
     jne     3f
 21: lea     NodeMessage_parent_root(%r13), %rdi
     call    lantern_node_find_block
@@ -8830,8 +9313,12 @@ LOCAL_FUNCTION lantern_node_message_status
     jne     3f
     mov     NodeMessage_slot(%r13), %rax
     cmp     NodeBlock_slot(%rdx), %rax
-    jbe     3f
-    mov     NodeBlock_state_id(%rdx), %rax
+    ja      23f
+    test    %rax, %rax                      # preferences of the lookahead start slot 0: its dependent slot 0 too
+    jnz     3f
+    cmpq    $GOSSIP_PROPOSER_PREFERENCES, NodeMessage_topic(%r13)
+    jne     3f
+23: mov     NodeBlock_state_id(%rdx), %rax
     test    %rax, %rax
     jnz     22f
     mov     %rdx, S10(%rsp)                 # a parent with no post-state above F's slot: it again
@@ -8868,7 +9355,35 @@ LOCAL_FUNCTION lantern_node_message_status
     jne     4f
     mov     NodeBlock_state_id(%rdx), %rax
     mov     %rax, S9(%rsp)
-4:  mov     $NODE_WORK_GOSSIP, %edi
+4:  mov     NodeMessage_topic(%r13), %rax   # gloas (node.md, the gossip states)
+    cmp     $GOSSIP_EXECUTION_PAYLOAD, %rax # an envelope or a column: the post-state of the root as state_c
+    je      41f
+    cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %rax
+    jne     42f
+    mov     %rbp, %rdi
+    call    lantern_node_store_slot
+    xor     %edx, %edx
+    mov     $SLOTS_PER_EPOCH, %ecx
+    div     %rcx
+    cmp     (Node_config + CONFIG_GLOAS_FORK_EPOCH)(%rbx), %rax
+    jb      49f
+41: lea     NodeMessage_parent_root(%r13), %rdi
+    call    lantern_node_post_state
+    mov     %rax, S9(%rsp)
+    jmp     49f
+42: cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rax # a bid: the parent's post-state as state_a, its envelope as state_c
+    jne     49f
+    lea     NodeMessage_parent_root(%r13), %rdi
+    call    lantern_node_post_state
+    mov     %rax, S7(%rsp)
+    movq    $0, S9(%rsp)
+    test    %rdx, %rdx
+    jz      49f
+    cmpq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%rdx)
+    jne     49f
+    mov     NodeBlock_envelope_id(%rdx), %rax
+    mov     %rax, S9(%rsp)
+49: mov     $NODE_WORK_GOSSIP, %edi
     mov     S7(%rsp), %rsi
     mov     S8(%rsp), %rdx
     mov     NodeMessage_data_id(%r13), %rcx
@@ -9013,7 +9528,7 @@ END_FUNCTION lantern_node_find_opening
 /*
  * The stream entry rdi goes; the node's BeaconBlocksByRange request ends with it. The sync's: with
  * blocks, sync_slot = max(sync_start, min(sync_got, sync_slot)); with none and not read to its end,
- * sync_start.
+ * sync_start. Gloas: an ExecutionPayloadEnvelopesByRoot not read to its end, envelope_ms 0.
  */
 LOCAL_FUNCTION lantern_node_end_stream
     FRAME 0
@@ -9026,7 +9541,13 @@ LOCAL_FUNCTION lantern_node_end_stream
     jmp     1f
 2:  cmpq    $NODE_STREAM_OPENING, NodeStream_state(%rdi)
     jb      1f
-    cmpq    $REQRESP_BEACON_BLOCKS_BY_RANGE, NodeStream_method(%rdi)
+    cmpq    $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, NodeStream_method(%rdi)
+    jne     4f
+    cmpq    $2, NodeStream_next(%rdi)       # not read to its end: the envelope fetch again, from the next peer
+    je      1f
+    movq    $0, Node_envelope_ms(%rbx)
+    jmp     1f
+4:  cmpq    $REQRESP_BEACON_BLOCKS_BY_RANGE, NodeStream_method(%rdi)
     jne     1f
     andq    $~NODE_FLAG_SYNCING, Node_flags(%rbx)
     mov     Node_sync_got(%rbx), %rax       # blocks: the next request after its last block
@@ -9307,6 +9828,8 @@ LOCAL_FUNCTION lantern_node_response
     je      3f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, %r13
     je      3f
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
+    je      3f
     xor     %eax, %eax
     cmp     $REQRESP_BEACON_BLOCKS_BY_RANGE, %r13
     jne     3f
@@ -9343,13 +9866,24 @@ LOCAL_FUNCTION lantern_node_response
     je      431f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, %r13
     jne     44f
-431: cmp    $NODE_COLUMN_FIXED, %rax        # a column sidecar: room for its BYTES_PUT, its work, its entry
+431: cmp    $NODE_COLUMN_GLOAS_FIXED, %rax  # a column sidecar: room for its BYTES_PUT, its work, its entry
     jb      85f
     cmp     $NODE_COLUMN_BYTES, %rax
     ja      85f
     lea     (48 + NODE_ACT_WORK_SIZE + 7)(%rax), %rdi
     jmp     45f
-44: cmp     $REQRESP_BLOB_SIDECARS_BY_RANGE, %r13
+44: cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
+    jne     46f
+    cmp     $NODE_ENVELOPE_FIXED, %rax      # an envelope: room for its BYTES_PUT and its work
+    jb      85f
+    cmp     (Node_config + CONFIG_MAX_PAYLOAD_SIZE)(%rbx), %rax
+    ja      85f
+    lea     (48 + NODE_ACT_WORK_SIZE + 7)(%rax), %rdi
+    call    lantern_node_room
+    test    %rax, %rax
+    jz      95f
+    jmp     41f
+46: cmp     $REQRESP_BLOB_SIDECARS_BY_RANGE, %r13
     jne     42f
     cmp     $NODE_BLOB_BYTES, %rax          # a blob sidecar: room for its BYTES_PUT, its work, its entry
     jne     85f
@@ -9434,7 +9968,12 @@ LOCAL_FUNCTION lantern_node_response
     je      63f
     cmp     $REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, %r13
     je      63f
-    call    lantern_node_new_block                  # a block: its entry, its bytes, the work of its root
+    cmp     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %r13
+    jne     65f
+    mov     (L + 88)(%rsp), %rdi            # an envelope: it joins its block
+    call    lantern_node_envelope_response
+    jmp     7f
+65: call    lantern_node_new_block                  # a block: its entry, its bytes, the work of its root
     mov     %rax, (L + 48)(%rsp)
     mov     %rdi, (L + 96)(%rsp)
     mov     (L + 88)(%rsp), %rsi
@@ -9508,7 +10047,12 @@ LOCAL_FUNCTION lantern_node_response
     xor     %r9d, %r9d
     call    lantern_node_work
     jmp     7f
-63: call    lantern_node_new_blob                   # a column sidecar: its entry, its bytes, the work of its checks
+63: mov     (L + 88)(%rsp), %rsi            # a column sidecar; gloas: its first offset is its fixed size
+    cmpl    $NODE_COLUMN_GLOAS_FIXED, (24 + 8)(%rsi)
+    je      67f
+    cmpq    $NODE_COLUMN_FIXED, 16(%rsi)
+    jb      85f
+    call    lantern_node_new_blob                   # its entry, its bytes, the work of its checks
     mov     %rax, (L + 48)(%rsp)
     mov     %rdi, (L + 96)(%rsp)
     mov     (L + 88)(%rsp), %rsi
@@ -9527,6 +10071,40 @@ LOCAL_FUNCTION lantern_node_response
     mov     %rax, %rcx
     mov     $NODE_WORK_BLOB, %edi
     xor     %esi, %esi
+    xor     %edx, %edx
+    mov     (L + 48)(%rsp), %r8
+    mov     $1, %r9d
+    call    lantern_node_work
+    jmp     7f
+67: lea     (24 + NODE_COLUMN_GLOAS_ROOT)(%rsi), %rdi   # gloas: of an imported block with a post-state, else dropped
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      7f
+    cmpq    $NODE_BLOCK_IMPORTED, NodeBlock_status(%rdx)
+    jne     7f
+    mov     NodeBlock_state_id(%rdx), %rax
+    test    %rax, %rax
+    jz      7f
+    mov     %rax, (L + 56)(%rsp)
+    call    lantern_node_new_blob                   # its entry, its bytes, the work of its checks with that state
+    mov     %rax, (L + 48)(%rsp)
+    mov     %rdi, (L + 96)(%rsp)
+    mov     (L + 88)(%rsp), %rsi
+    mov     24(%rsi), %rax
+    mov     %rax, NodeBlob_index(%rdi)
+    mov     (24 + NODE_COLUMN_GLOAS_SLOT)(%rsi), %rax
+    mov     %rax, NodeBlob_slot(%rdi)
+    movq    $NODE_BLOB_VERIFYING, NodeBlob_status(%rdi)
+    mov     %rsi, %rdi
+    call    lantern_node_put
+    mov     (L + 96)(%rsp), %rdi
+    mov     %rax, NodeBlob_data_id(%rdi)
+    mov     (L + 88)(%rsp), %rsi
+    mov     16(%rsi), %rsi
+    mov     %rsi, NodeBlob_length(%rdi)
+    mov     %rax, %rcx
+    mov     $NODE_WORK_BLOB, %edi
+    mov     (L + 56)(%rsp), %rsi
     xor     %edx, %edx
     mov     (L + 48)(%rsp), %r8
     mov     $1, %r9d
@@ -9821,7 +10399,8 @@ END_FUNCTION lantern_node_status_refresh
 
 /*
  * The sidecar retry (node.md): with no BlobSidecarsByRange or DataColumnSidecarsByRange of the node
- * open, no NodeBlob in NODE_BLOB_VERIFYING, a block below the store's slot in NODE_BLOCK_BLOBS, from
+ * open, no NodeBlob in NODE_BLOB_VERIFYING, a block below the store's slot in NODE_BLOCK_BLOBS or with
+ * its envelope in NODE_ENVELOPE_BLOBS, from
  * sidecar_ms + NODE_SIDECAR_RETRY_MS on: the sidecar requests of the slots of those blocks from the
  * lowest to the highest, at most NODE_SYNC_BATCH, the blob request to a peer from sidecar_peer, the
  * column requests of the columns those blocks of the range lack; sidecar_ms takes time_ms, and
@@ -9864,8 +10443,10 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
 5:  test    %r13, %r13
     jz      6f
     cmpq    $NODE_BLOCK_BLOBS, NodeBlock_status(%r12)
+    je      53f
+    cmpq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%r12)   # gloas: an envelope that waits for columns
     jne     51f
-    mov     NodeBlock_slot(%r12), %rax
+53: mov     NodeBlock_slot(%r12), %rax
     cmp     S10(%rsp), %rax
     jae     51f
     cmp     S7(%rsp), %rax
@@ -9892,8 +10473,10 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
 7:  test    %r13, %r13
     jz      8f
     cmpq    $NODE_BLOCK_BLOBS, NodeBlock_status(%r12)
+    je      72f
+    cmpq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%r12)
     jne     71f
-    mov     NodeBlock_slot(%r12), %rax
+72: mov     NodeBlock_slot(%r12), %rax
     sub     S7(%rsp), %rax
     jb      71f
     cmp     S8(%rsp), %rax
@@ -9929,6 +10512,192 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     incq    Node_sidecar_peer(%rbx)
 9:  LEAVE 16
 END_FUNCTION lantern_node_sidecar_retry
+
+/*
+ * The envelope fetch (node.md, gloas): from envelope_ms + NODE_SIDECAR_RETRY_MS on, or with
+ * envelope_ms 0, when the fork of the store's slot is gloas or later and no
+ * ExecutionPayloadEnvelopesByRoot of the node is open: the roots of the full parents whose
+ * payloads the blocks in NODE_BLOCK_WAITING wait for (lantern_node_try_import), not invalid, with
+ * their envelope NODE_ENVELOPE_NONE or NODE_ENVELOPE_INVALID, at most the limit, to the first peer
+ * from envelope_peer with a Status of the node's fork_digest and a head_slot at least their highest
+ * slot; envelope_ms takes time_ms, envelope_peer the peer's index + 1. r12 an entry, r13 the
+ * entries left, S7 the roots (at the end of scratch), S8 their count, S9 the highest slot, S10
+ * the scratch size, restored on return. Locals: L the limit, L+8 the peer's index.
+ */
+LOCAL_FUNCTION lantern_node_envelope_fetch
+    ENTER 16
+    mov     Node_envelope_ms(%rbx), %rax    # its time
+    test    %rax, %rax
+    jz      1f
+    add     $NODE_SIDECAR_RETRY_MS, %rax
+    cmp     %rax, Node_time_ms(%rbx)
+    jb      99f
+1:  mov     %rbp, %rdi
+    call    lantern_node_store_slot
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
+    jb      99f
+    PART    %r12, %r13, %rbx, Node_streams  # no envelope request of the node open
+2:  test    %r13, %r13
+    jz      3f
+    cmpq    $NODE_STREAM_OPENING, NodeStream_state(%r12)
+    jb      21f
+    cmpq    $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, NodeStream_method(%r12)
+    je      99f
+21: add     Node_stream_bytes(%rbx), %r12
+    dec     %r13
+    jmp     2b
+3:  call    lantern_node_max_payloads       # the roots at the end of scratch
+    mov     %rax, L(%rsp)
+    mov     (%r14), %rcx
+    mov     %rcx, S10(%rsp)
+    shl     $5, %rax
+    sub     %rax, %rcx
+    jb      99f
+    mov     %rcx, (%r14)
+    add     %r14, %rcx
+    mov     %rcx, S7(%rsp)
+    movq    $0, S8(%rsp)
+    movq    $0, S9(%rsp)
+    PART    %r12, %r13, %rbx, Node_blocks
+4:  test    %r13, %r13
+    jz      7f
+    cmpq    $NODE_BLOCK_WAITING, NodeBlock_status(%r12)
+    jne     6f
+    mov     NodeBlock_slot(%r12), %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
+    jb      6f
+    lea     NodeBlock_parent_root(%r12), %rdi   # its parent in the store: full, its payload not verified
+    call    lantern_node_store_find
+    cmp     $-1, %rax
+    je      6f
+    cmpq    $0, BlockNode_payload_verified(%rdx)
+    jne     6f
+    lea     BlockNode_block_hash(%rdx), %rax
+    lea     NodeBlock_parent_block_hash(%r12), %rcx
+    NE32    %rax, %rcx, 6f
+    lea     NodeBlock_parent_root(%r12), %rdi   # the parent's entry: not invalid, with no envelope or an invalid one
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      6f
+    cmpq    $NODE_BLOCK_INVALID, NodeBlock_status(%rdx)
+    je      6f
+    mov     NodeBlock_envelope_status(%rdx), %rax
+    cmp     $NODE_ENVELOPE_NONE, %rax
+    je      41f
+    cmp     $NODE_ENVELOPE_INVALID, %rax
+    jne     6f
+41: mov     NodeBlock_slot(%rdx), %r8
+    xor     %r9d, %r9d                      # a root not listed yet
+5:  cmp     S8(%rsp), %r9
+    jae     51f
+    mov     %r9, %rax
+    shl     $5, %rax
+    add     S7(%rsp), %rax
+    lea     NodeBlock_parent_root(%r12), %rcx
+    inc     %r9
+    NE32    %rax, %rcx, 5b
+    jmp     6f
+51: mov     S8(%rsp), %rax
+    cmp     L(%rsp), %rax
+    jae     7f
+    shl     $5, %rax
+    add     S7(%rsp), %rax
+    lea     NodeBlock_parent_root(%r12), %rcx
+    COPY32  %rax, %rcx
+    incq    S8(%rsp)
+    cmp     S9(%rsp), %r8
+    jbe     6f
+    mov     %r8, S9(%rsp)
+6:  add     $NodeBlock__mem, %r12
+    dec     %r13
+    jmp     4b
+7:  cmpq    $0, S8(%rsp)                    # the request
+    je      98f
+    mov     Node_envelope_peer(%rbx), %rdi
+    mov     S9(%rsp), %rsi
+    xor     %edx, %edx
+    call    lantern_node_next_peer
+    cmp     $-1, %rax
+    je      98f
+    mov     %rax, (L + 8)(%rsp)
+    mov     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %edi
+    mov     $1, %esi
+    mov     NodePeer_handle(%rdx), %rdx
+    mov     S7(%rsp), %rcx
+    mov     S8(%rsp), %r8
+    shl     $5, %r8
+    call    lantern_node_open
+    test    %rax, %rax
+    jz      98f
+    mov     Node_time_ms(%rbx), %rax
+    mov     %rax, Node_envelope_ms(%rbx)
+    mov     (L + 8)(%rsp), %rax
+    inc     %rax
+    mov     %rax, Node_envelope_peer(%rbx)
+98: mov     S10(%rsp), %rax
+    mov     %rax, (%r14)
+99: LEAVE 16
+END_FUNCTION lantern_node_envelope_fetch
+
+/*
+ * The SignedExecutionPayloadEnvelope of a response chunk, its ByteList at rdi (node.md, the envelope
+ * fetch): it joins the entry of its beacon_block_root, a block of a gloas slot, not invalid, with
+ * its envelope NODE_ENVELOPE_NONE or NODE_ENVELOPE_INVALID; else it is dropped. Its bytes (a
+ * BYTES_PUT); data_available 1 when the bid has no commitment or the node holds every sampled
+ * column of the root, then lantern_node_envelope_go; else NODE_ENVELOPE_BLOBS. envelope_ms takes
+ * 0. r12 the ByteList, r13 the entry, S7 its index.
+ */
+LOCAL_FUNCTION lantern_node_envelope_response
+    ENTER 0
+    mov     %rdi, %r12
+    mov     8(%r12), %rax                   # its message at 100, the message's beacon_block_root 16 on
+    add     %r12, %rax
+    cmpl    $100, (%rax)
+    jne     9f
+    lea     (100 + 16)(%rax), %rdi
+    call    lantern_node_find_block
+    cmp     $-1, %rax
+    je      9f
+    mov     %rax, S7(%rsp)
+    mov     %rdx, %r13
+    cmpq    $NODE_BLOCK_INVALID, NodeBlock_status(%r13)
+    je      9f
+    mov     NodeBlock_envelope_status(%r13), %rax
+    cmp     $NODE_ENVELOPE_NONE, %rax
+    je      1f
+    cmp     $NODE_ENVELOPE_INVALID, %rax
+    jne     9f
+1:  mov     NodeBlock_slot(%r13), %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
+    jb      9f
+    mov     %r12, %rdi
+    call    lantern_node_put
+    mov     %rax, NodeBlock_envelope_id(%r13)
+    mov     16(%r12), %rax
+    mov     %rax, NodeBlock_envelope_length(%r13)
+    movq    $0, Node_envelope_ms(%rbx)
+    movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
+    movq    $1, NodeBlock_data_available(%r13)
+    cmpq    $0, NodeBlock_blobs(%r13)
+    je      2f
+    mov     %r13, %rdi                      # the root
+    call    lantern_node_columns_held
+    test    %rax, %rax
+    jnz     2f
+    movq    $0, NodeBlock_data_available(%r13)
+    movq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%r13)
+    jmp     9f
+2:  mov     S7(%rsp), %rdi
+    call    lantern_node_envelope_go
+9:  LEAVE 0
+END_FUNCTION lantern_node_envelope_response
 
 /*
  * The gap rule (node.md): with no block in NODE_BLOCK_HASHING and a block in NODE_BLOCK_WAITING below
@@ -10187,6 +10956,7 @@ LOCAL_FUNCTION lantern_node_sync
     mov     %rax, Node_status_peer(%rbx)
 9:  call    lantern_node_status_refresh
     call    lantern_node_sidecar_retry
+    call    lantern_node_envelope_fetch
     call    lantern_node_backfill_ask
     mov     S7(%rsp), %rax
     LEAVE 112
@@ -11714,7 +12484,7 @@ FUNCTION lantern_node_run
     LEAVE 208
 50: cmp     $NODE_WORK_SERVE, %rax
     jne     60f
-    mov     NodeAction_arg(%r12), %rax      # SERVE: L+176 1 for a blob method, 2 for a column method
+    mov     NodeAction_arg(%r12), %rax      # SERVE: L+176 1 for a blob method, 2 for a column method, 3 for an envelope method
     shr     $8, %rax
     xor     %ecx, %ecx
     cmp     $REQRESP_BLOB_SIDECARS_BY_RANGE, %rax
@@ -11730,15 +12500,22 @@ FUNCTION lantern_node_run
     sete    %dl
     add     %dl, %dl
     or      %dl, %cl
+    mov     $3, %edx
+    lea     -REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_RANGE(%rax), %rsi
+    cmp     $1, %rsi
+    cmovbe  %edx, %ecx
     movzbl  %cl, %ecx
     mov     %rcx, (L + 176)(%rsp)
-    mov     16(%r14), %rax                  # the chunk of the block's or sidecar's bytes, with room for it
+    mov     16(%r14), %rax                  # the chunk of the block's, sidecar's or envelope's bytes, with room for it
     mov     $(100 + 84), %edx
     cmp     $1, %rcx
     jb      501f
     mov     $(NODE_BLOB_HEADER + 8), %edx
     je      501f
     mov     $(NODE_COLUMN_HEADER + 8), %edx
+    cmp     $3, %rcx
+    jne     501f
+    mov     $NODE_ENVELOPE_SLOT_END, %edx
 501: cmp    %rdx, %rax
     jb      18b
     mov     %rax, L(%rsp)
@@ -11758,9 +12535,16 @@ FUNCTION lantern_node_run
     jmp     503f
 502: cmpq   $2, (L + 176)(%rsp)
     je      504f
+    ja      505f
     mov     NODE_BLOB_HEADER(%rax), %rax
     jmp     503f
-504: mov    NODE_COLUMN_HEADER(%rax), %rax
+505: mov    (NODE_ENVELOPE_SLOT_END - 8)(%rax), %rax    # an envelope: its payload's slot_number, its block's slot
+    jmp     503f
+504: cmpl   $NODE_COLUMN_GLOAS_FIXED, 8(%rax)   # gloas: its first offset is its fixed size
+    je      506f
+    mov     NODE_COLUMN_HEADER(%rax), %rax
+    jmp     503f
+506: mov    NODE_COLUMN_GLOAS_SLOT(%rax), %rax
 503: mov    %rax, S10(%rsp)
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
@@ -11856,7 +12640,22 @@ FUNCTION lantern_node_run
     mov     $0, %eax
     cmove   (L + 72)(%rsp), %rax
 62: mov     %rax, (L + 96 + NodeGossip_proposer)(%rsp)
-    mov     (L + 80)(%rsp), %rax
+    mov     (L + 96 + NodeGossip_topic)(%rsp), %rcx  # gloas bid and preferences: the head node; a bid's state_c its parent's envelope
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rcx
+    je      621f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rcx
+    jne     64f
+    xor     %eax, %eax
+    jmp     622f
+621: mov    (L + 80)(%rsp), %rax
+    movq    $0, (L + 80)(%rsp)
+622: mov    %rax, (L + 96 + NodeGossip_envelope)(%rsp)
+    lea     Node_head_root(%rbx), %rdi
+    call    lantern_node_store_find
+    mov     %rax, (L + 96 + NodeGossip_fc_head)(%rsp)
+    mov     Node_head_status(%rbx), %rax
+    mov     %rax, (L + 96 + NodeGossip_fc_head + 8)(%rsp)
+64: mov     (L + 80)(%rsp), %rax
     test    %rax, %rax
     jz      63f
     mov     NODE_STATE_SLOT(%rax), %rdi
@@ -11945,10 +12744,12 @@ FUNCTION lantern_node_run
     jne     18b
     CALL_GLOBAL lantern_electra_node_blob_sidecar
     LEAVE 208
-88: cmpq    $(NODE_COLUMN_HEADER + 8), 16(%r14)  # arg 1: node_column_sidecar, of a slot of fulu
+88: cmpq    $(NODE_COLUMN_HEADER + 8), 16(%r14)  # arg 1: node_column_sidecar, of a slot of fulu; gloas with state_a
     jb      18b
     mov     8(%r14), %rax
     add     %r14, %rax
+    cmpl    $NODE_COLUMN_GLOAS_FIXED, 8(%rax)
+    je      806f
     mov     NODE_COLUMN_HEADER(%rax), %rdi
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
@@ -11962,6 +12763,23 @@ FUNCTION lantern_node_run
     lea     NodeEvent_result(%r9), %r8
     lea     NodeEvent_root(%r9), %r9
     CALL_GLOBAL lantern_fulu_node_column_sidecar
+    LEAVE 208
+806: mov    NODE_COLUMN_GLOAS_SLOT(%rax), %rdi  # gloas: its first offset is its fixed size
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
+    jb      18b
+    test    %r13, %r13
+    jz      18b
+    mov     %r13, S7(%rsp)                  # the seventh argument: the state
+    mov     %r14, %rdi
+    lea     Node_config(%rbx), %rsi
+    mov     (L + 88)(%rsp), %rdx
+    mov     %r15, %rcx
+    mov     S8(%rsp), %r9
+    lea     NodeEvent_result(%r9), %r8
+    lea     NodeEvent_root(%r9), %r9
+    CALL_GLOBAL lantern_gloas_node_column_sidecar
     LEAVE 208
 82: cmp     $NODE_WORK_NEW_PAYLOAD, %rax
     jne     83f
@@ -12782,20 +13600,20 @@ FUNCTION lantern_node_run
 8461: add   $(NodeEvent_chunk + 24 + 7), %rax
     cmp     %rax, S9(%rsp)
     jb      8419b
-    mov     (L + 64)(%rsp), %rax            # a NodeGossip at L+96: seen, store, time_ms, topic, subnet,
-    mov     %rax, (L + 96)(%rsp)            # head, proposer, justified, settings, config
-    mov     %rbp, (L + 104)(%rsp)
-    mov     Node_time_ms(%rbx), %rax
-    mov     %rax, (L + 112)(%rsp)
-    movq    $0, (L + 120)(%rsp)
-    movq    $0, (L + 128)(%rsp)
-    mov     %rcx, (L + 136)(%rsp)
-    mov     %r13, (L + 144)(%rsp)
-    movq    $0, (L + 152)(%rsp)
+    mov     (L + 64)(%rsp), %rax            # a NodeGossip at L+96, to subnet: seen, store, head, proposer,
+    mov     %rax, (L + 96 + NodeGossip_seen)(%rsp)  # justified, settings, config, time_ms, topic, subnet
+    mov     %rbp, (L + 96 + NodeGossip_store)(%rsp)
+    mov     %rcx, (L + 96 + NodeGossip_head)(%rsp)
+    mov     %r13, (L + 96 + NodeGossip_proposer)(%rsp)
+    movq    $0, (L + 96 + NodeGossip_justified)(%rsp)
     mov     (L + 88)(%rsp), %rax
-    mov     %rax, (L + 160)(%rsp)
+    mov     %rax, (L + 96 + NodeGossip_settings)(%rsp)
     lea     Node_config(%rbx), %rax
-    mov     %rax, (L + 168)(%rsp)
+    mov     %rax, (L + 96 + NodeGossip_config)(%rsp)
+    mov     Node_time_ms(%rbx), %rax
+    mov     %rax, (L + 96 + NodeGossip_time_ms)(%rsp)
+    movq    $0, (L + 96 + NodeGossip_topic)(%rsp)
+    movq    $0, (L + 96 + NodeGossip_subnet)(%rsp)
     mov     NODE_STATE_SLOT(%r13), %rdi
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork

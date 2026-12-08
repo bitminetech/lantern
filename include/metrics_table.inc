@@ -756,350 +756,368 @@ mt_s249:
     .ascii "light_client_optimistic_update"
 .set mt_s249_len, 30
 mt_s250:
-    .ascii "result"
-.set mt_s250_len, 6
+    .ascii "execution_payload_bid"
+.set mt_s250_len, 21
 mt_s251:
-    .ascii "accept"
-.set mt_s251_len, 6
+    .ascii "execution_payload"
+.set mt_s251_len, 17
 mt_s252:
-    .ascii "ignore"
-.set mt_s252_len, 6
+    .ascii "payload_attestation_message"
+.set mt_s252_len, 27
 mt_s253:
-    .ascii "reject"
-.set mt_s253_len, 6
+    .ascii "proposer_preferences"
+.set mt_s253_len, 20
 mt_s254:
-    .ascii "method"
+    .ascii "result"
 .set mt_s254_len, 6
 mt_s255:
-    .ascii "goodbye"
-.set mt_s255_len, 7
+    .ascii "accept"
+.set mt_s255_len, 6
 mt_s256:
-    .ascii "beacon_blocks_by_range"
-.set mt_s256_len, 22
+    .ascii "ignore"
+.set mt_s256_len, 6
 mt_s257:
-    .ascii "beacon_blocks_by_root"
-.set mt_s257_len, 21
+    .ascii "reject"
+.set mt_s257_len, 6
 mt_s258:
-    .ascii "ping"
-.set mt_s258_len, 4
+    .ascii "method"
+.set mt_s258_len, 6
 mt_s259:
-    .ascii "metadata"
-.set mt_s259_len, 8
+    .ascii "goodbye"
+.set mt_s259_len, 7
 mt_s260:
-    .ascii "blob_sidecars_by_range"
+    .ascii "beacon_blocks_by_range"
 .set mt_s260_len, 22
 mt_s261:
-    .ascii "blob_sidecars_by_root"
+    .ascii "beacon_blocks_by_root"
 .set mt_s261_len, 21
 mt_s262:
-    .ascii "data_column_sidecars_by_range"
-.set mt_s262_len, 29
+    .ascii "ping"
+.set mt_s262_len, 4
 mt_s263:
-    .ascii "data_column_sidecars_by_root"
-.set mt_s263_len, 28
+    .ascii "metadata"
+.set mt_s263_len, 8
 mt_s264:
-    .ascii "beacon_blocks_by_head"
-.set mt_s264_len, 21
+    .ascii "blob_sidecars_by_range"
+.set mt_s264_len, 22
 mt_s265:
-    .ascii "light_client_bootstrap"
-.set mt_s265_len, 22
+    .ascii "blob_sidecars_by_root"
+.set mt_s265_len, 21
 mt_s266:
-    .ascii "light_client_updates_by_range"
+    .ascii "data_column_sidecars_by_range"
 .set mt_s266_len, 29
 mt_s267:
-    .ascii "direction"
-.set mt_s267_len, 9
+    .ascii "data_column_sidecars_by_root"
+.set mt_s267_len, 28
 mt_s268:
-    .ascii "inbound"
-.set mt_s268_len, 7
+    .ascii "beacon_blocks_by_head"
+.set mt_s268_len, 21
 mt_s269:
-    .ascii "outbound"
-.set mt_s269_len, 8
+    .ascii "light_client_bootstrap"
+.set mt_s269_len, 22
 mt_s270:
-    .ascii "level"
-.set mt_s270_len, 5
+    .ascii "light_client_updates_by_range"
+.set mt_s270_len, 29
 mt_s271:
-    .ascii "error"
-.set mt_s271_len, 5
+    .ascii "execution_payload_envelopes_by_range"
+.set mt_s271_len, 36
 mt_s272:
-    .ascii "warn"
-.set mt_s272_len, 4
+    .ascii "execution_payload_envelopes_by_root"
+.set mt_s272_len, 35
 mt_s273:
-    .ascii "info"
-.set mt_s273_len, 4
+    .ascii "direction"
+.set mt_s273_len, 9
 mt_s274:
-    .ascii "debug"
-.set mt_s274_len, 5
+    .ascii "inbound"
+.set mt_s274_len, 7
 mt_s275:
-    .ascii "class"
-.set mt_s275_len, 5
+    .ascii "outbound"
+.set mt_s275_len, 8
 mt_s276:
-    .ascii "2xx"
-.set mt_s276_len, 3
+    .ascii "level"
+.set mt_s276_len, 5
 mt_s277:
-    .ascii "3xx"
-.set mt_s277_len, 3
+    .ascii "error"
+.set mt_s277_len, 5
 mt_s278:
-    .ascii "4xx"
-.set mt_s278_len, 3
+    .ascii "warn"
+.set mt_s278_len, 4
 mt_s279:
-    .ascii "5xx"
-.set mt_s279_len, 3
+    .ascii "info"
+.set mt_s279_len, 4
 mt_s280:
-    .ascii "kind"
-.set mt_s280_len, 4
+    .ascii "debug"
+.set mt_s280_len, 5
 mt_s281:
-    .ascii "block"
+    .ascii "class"
 .set mt_s281_len, 5
 mt_s282:
-    .ascii "sidecar"
-.set mt_s282_len, 7
+    .ascii "2xx"
+.set mt_s282_len, 3
 mt_s283:
-    .ascii "state"
-.set mt_s283_len, 5
+    .ascii "3xx"
+.set mt_s283_len, 3
 mt_s284:
-    .ascii "work"
-.set mt_s284_len, 4
+    .ascii "4xx"
+.set mt_s284_len, 3
 mt_s285:
-    .ascii "import_block"
-.set mt_s285_len, 12
+    .ascii "5xx"
+.set mt_s285_len, 3
 mt_s286:
-    .ascii "sync_block"
-.set mt_s286_len, 10
+    .ascii "kind"
+.set mt_s286_len, 4
 mt_s287:
-    .ascii "block_attestation"
-.set mt_s287_len, 17
+    .ascii "block"
+.set mt_s287_len, 5
 mt_s288:
-    .ascii "block_slashing"
-.set mt_s288_len, 14
+    .ascii "sidecar"
+.set mt_s288_len, 7
 mt_s289:
-    .ascii "replay"
-.set mt_s289_len, 6
+    .ascii "state"
+.set mt_s289_len, 5
 mt_s290:
-    .ascii "justified_state"
-.set mt_s290_len, 15
+    .ascii "work"
+.set mt_s290_len, 4
 mt_s291:
-    .ascii "target_state"
+    .ascii "import_block"
 .set mt_s291_len, 12
 mt_s292:
-    .ascii "slots"
-.set mt_s292_len, 5
+    .ascii "sync_block"
+.set mt_s292_len, 10
 mt_s293:
-    .ascii "upgrade"
-.set mt_s293_len, 7
+    .ascii "block_attestation"
+.set mt_s293_len, 17
 mt_s294:
-    .ascii "attestation"
-.set mt_s294_len, 11
+    .ascii "block_slashing"
+.set mt_s294_len, 14
 mt_s295:
-    .ascii "gossip_vote"
-.set mt_s295_len, 11
+    .ascii "replay"
+.set mt_s295_len, 6
 mt_s296:
-    .ascii "blob"
-.set mt_s296_len, 4
+    .ascii "justified_state"
+.set mt_s296_len, 15
 mt_s297:
-    .ascii "reconstruct"
-.set mt_s297_len, 11
+    .ascii "target_state"
+.set mt_s297_len, 12
 mt_s298:
-    .ascii "custody"
-.set mt_s298_len, 7
+    .ascii "slots"
+.set mt_s298_len, 5
 mt_s299:
-    .ascii "gossip"
-.set mt_s299_len, 6
+    .ascii "upgrade"
+.set mt_s299_len, 7
 mt_s300:
-    .ascii "new_payload"
+    .ascii "attestation"
 .set mt_s300_len, 11
 mt_s301:
-    .ascii "forkchoice"
-.set mt_s301_len, 10
+    .ascii "gossip_vote"
+.set mt_s301_len, 11
 mt_s302:
-    .ascii "prepare_payload"
-.set mt_s302_len, 15
+    .ascii "blob"
+.set mt_s302_len, 4
 mt_s303:
-    .ascii "get_payload"
+    .ascii "reconstruct"
 .set mt_s303_len, 11
 mt_s304:
-    .ascii "eth1_check"
-.set mt_s304_len, 10
+    .ascii "custody"
+.set mt_s304_len, 7
 mt_s305:
-    .ascii "produce_bid"
-.set mt_s305_len, 11
+    .ascii "gossip"
+.set mt_s305_len, 6
 mt_s306:
-    .ascii "lc_block"
-.set mt_s306_len, 8
+    .ascii "new_payload"
+.set mt_s306_len, 11
 mt_s307:
-    .ascii "lc_head"
-.set mt_s307_len, 7
+    .ascii "forkchoice"
+.set mt_s307_len, 10
 mt_s308:
-    .ascii "lc_serve"
-.set mt_s308_len, 8
+    .ascii "prepare_payload"
+.set mt_s308_len, 15
 mt_s309:
-    .ascii "lc_gossip"
-.set mt_s309_len, 9
+    .ascii "get_payload"
+.set mt_s309_len, 11
 mt_s310:
-    .ascii "lc_publish"
+    .ascii "eth1_check"
 .set mt_s310_len, 10
 mt_s311:
-    .ascii "backfill"
-.set mt_s311_len, 8
+    .ascii "produce_bid"
+.set mt_s311_len, 11
 mt_s312:
-    .ascii "archive_load"
-.set mt_s312_len, 12
+    .ascii "lc_block"
+.set mt_s312_len, 8
 mt_s313:
-    .ascii "serve"
-.set mt_s313_len, 5
+    .ascii "lc_head"
+.set mt_s313_len, 7
 mt_s314:
-    .ascii "api_encode"
-.set mt_s314_len, 10
+    .ascii "lc_serve"
+.set mt_s314_len, 8
 mt_s315:
-    .ascii "api_chunk"
+    .ascii "lc_gossip"
 .set mt_s315_len, 9
 mt_s316:
-    .ascii "api_lookup"
+    .ascii "lc_publish"
 .set mt_s316_len, 10
 mt_s317:
-    .ascii "api_event"
-.set mt_s317_len, 9
+    .ascii "backfill"
+.set mt_s317_len, 8
 mt_s318:
-    .ascii "api_submit"
-.set mt_s318_len, 10
+    .ascii "archive_load"
+.set mt_s318_len, 12
 mt_s319:
-    .ascii "pool_check"
-.set mt_s319_len, 10
+    .ascii "serve"
+.set mt_s319_len, 5
 mt_s320:
-    .ascii "produce_check"
-.set mt_s320_len, 13
+    .ascii "api_encode"
+.set mt_s320_len, 10
 mt_s321:
-    .ascii "produce_fold"
-.set mt_s321_len, 12
+    .ascii "api_chunk"
+.set mt_s321_len, 9
 mt_s322:
-    .ascii "produce_block"
-.set mt_s322_len, 13
+    .ascii "api_lookup"
+.set mt_s322_len, 10
 mt_s323:
-    .ascii "publish_decode"
-.set mt_s323_len, 14
+    .ascii "api_event"
+.set mt_s323_len, 9
 mt_s324:
-    .ascii "publish_sidecars"
-.set mt_s324_len, 16
+    .ascii "api_submit"
+.set mt_s324_len, 10
 mt_s325:
-    .ascii "publish_check"
-.set mt_s325_len, 13
+    .ascii "pool_check"
+.set mt_s325_len, 10
 mt_s326:
-    .ascii "publish_sidecar"
-.set mt_s326_len, 15
+    .ascii "produce_check"
+.set mt_s326_len, 13
 mt_s327:
-    .ascii "produce_eth1"
+    .ascii "produce_fold"
 .set mt_s327_len, 12
 mt_s328:
-    .ascii "0.005"
-.set mt_s328_len, 5
+    .ascii "produce_block"
+.set mt_s328_len, 13
 mt_s329:
-    .ascii "0.01"
-.set mt_s329_len, 4
+    .ascii "publish_decode"
+.set mt_s329_len, 14
 mt_s330:
-    .ascii "0.025"
-.set mt_s330_len, 5
+    .ascii "publish_sidecars"
+.set mt_s330_len, 16
 mt_s331:
-    .ascii "0.05"
-.set mt_s331_len, 4
+    .ascii "publish_check"
+.set mt_s331_len, 13
 mt_s332:
-    .ascii "0.1"
-.set mt_s332_len, 3
+    .ascii "publish_sidecar"
+.set mt_s332_len, 15
 mt_s333:
-    .ascii "0.25"
-.set mt_s333_len, 4
+    .ascii "produce_eth1"
+.set mt_s333_len, 12
 mt_s334:
-    .ascii "0.5"
-.set mt_s334_len, 3
+    .ascii "0.005"
+.set mt_s334_len, 5
 mt_s335:
-    .ascii "1"
-.set mt_s335_len, 1
+    .ascii "0.01"
+.set mt_s335_len, 4
 mt_s336:
-    .ascii "2.5"
-.set mt_s336_len, 3
+    .ascii "0.025"
+.set mt_s336_len, 5
 mt_s337:
-    .ascii "5"
-.set mt_s337_len, 1
+    .ascii "0.05"
+.set mt_s337_len, 4
 mt_s338:
-    .ascii "10"
-.set mt_s338_len, 2
+    .ascii "0.1"
+.set mt_s338_len, 3
 mt_s339:
-    .ascii "0.002"
-.set mt_s339_len, 5
+    .ascii "0.25"
+.set mt_s339_len, 4
 mt_s340:
-    .ascii "0.004"
-.set mt_s340_len, 5
+    .ascii "0.5"
+.set mt_s340_len, 3
 mt_s341:
-    .ascii "0.008"
-.set mt_s341_len, 5
+    .ascii "1"
+.set mt_s341_len, 1
 mt_s342:
-    .ascii "0.016"
-.set mt_s342_len, 5
+    .ascii "2.5"
+.set mt_s342_len, 3
 mt_s343:
-    .ascii "0.032"
-.set mt_s343_len, 5
+    .ascii "5"
+.set mt_s343_len, 1
 mt_s344:
-    .ascii "0.064"
-.set mt_s344_len, 5
+    .ascii "10"
+.set mt_s344_len, 2
 mt_s345:
-    .ascii "0.128"
+    .ascii "0.002"
 .set mt_s345_len, 5
 mt_s346:
-    .ascii "0.256"
+    .ascii "0.004"
 .set mt_s346_len, 5
 mt_s347:
-    .ascii "0.512"
+    .ascii "0.008"
 .set mt_s347_len, 5
 mt_s348:
-    .ascii "1.024"
+    .ascii "0.016"
 .set mt_s348_len, 5
 mt_s349:
-    .ascii "2"
-.set mt_s349_len, 1
+    .ascii "0.032"
+.set mt_s349_len, 5
 mt_s350:
-    .ascii "3"
-.set mt_s350_len, 1
+    .ascii "0.064"
+.set mt_s350_len, 5
 mt_s351:
-    .ascii "4"
-.set mt_s351_len, 1
+    .ascii "0.128"
+.set mt_s351_len, 5
 mt_s352:
-    .ascii "6"
-.set mt_s352_len, 1
+    .ascii "0.256"
+.set mt_s352_len, 5
 mt_s353:
-    .ascii "8"
-.set mt_s353_len, 1
+    .ascii "0.512"
+.set mt_s353_len, 5
 mt_s354:
-    .ascii "12"
-.set mt_s354_len, 2
+    .ascii "1.024"
+.set mt_s354_len, 5
 mt_s355:
-    .ascii "24"
-.set mt_s355_len, 2
+    .ascii "2"
+.set mt_s355_len, 1
 mt_s356:
-    .ascii "0.000001"
-.set mt_s356_len, 8
+    .ascii "3"
+.set mt_s356_len, 1
 mt_s357:
-    .ascii "0.000004"
-.set mt_s357_len, 8
+    .ascii "4"
+.set mt_s357_len, 1
 mt_s358:
-    .ascii "0.000016"
-.set mt_s358_len, 8
+    .ascii "6"
+.set mt_s358_len, 1
 mt_s359:
-    .ascii "0.000064"
-.set mt_s359_len, 8
+    .ascii "8"
+.set mt_s359_len, 1
 mt_s360:
-    .ascii "0.000256"
-.set mt_s360_len, 8
+    .ascii "12"
+.set mt_s360_len, 2
 mt_s361:
-    .ascii "0.001"
-.set mt_s361_len, 5
+    .ascii "24"
+.set mt_s361_len, 2
 mt_s362:
-    .ascii "0.00001"
-.set mt_s362_len, 7
+    .ascii "0.000001"
+.set mt_s362_len, 8
 mt_s363:
-    .ascii "0.0001"
-.set mt_s363_len, 6
+    .ascii "0.000004"
+.set mt_s363_len, 8
 mt_s364:
+    .ascii "0.000016"
+.set mt_s364_len, 8
+mt_s365:
+    .ascii "0.000064"
+.set mt_s365_len, 8
+mt_s366:
+    .ascii "0.000256"
+.set mt_s366_len, 8
+mt_s367:
+    .ascii "0.001"
+.set mt_s367_len, 5
+mt_s368:
+    .ascii "0.00001"
+.set mt_s368_len, 7
+mt_s369:
+    .ascii "0.0001"
+.set mt_s369_len, 6
+mt_s370:
     .ascii "0.0005"
-.set mt_s364_len, 6
+.set mt_s370_len, 6
 mx_help:
     .ascii "# HELP "
 .set mx_help_len, 7
@@ -1190,23 +1208,23 @@ mx_path:
     .p2align 3
 metrics_labels:                  /* by id from 1: name, name length, count, first value */
     .long mt_s230 - metrics_texts, mt_s230_len, 4, 0
-    .long mt_s235 - metrics_texts, mt_s235_len, 14, 4
-    .long mt_s250 - metrics_texts, mt_s250_len, 3, 18
-    .long mt_s254 - metrics_texts, mt_s254_len, 16, 21
-    .long mt_s267 - metrics_texts, mt_s267_len, 2, 37
-    .long mt_s270 - metrics_texts, mt_s270_len, 4, 39
-    .long mt_s275 - metrics_texts, mt_s275_len, 4, 43
-    .long mt_s280 - metrics_texts, mt_s280_len, 3, 47
-    .long mt_s284 - metrics_texts, mt_s284_len, 5, 50
-    .long mt_s284 - metrics_texts, mt_s284_len, 4, 55
-    .long mt_s284 - metrics_texts, mt_s284_len, 3, 59
-    .long mt_s284 - metrics_texts, mt_s284_len, 3, 62
-    .long mt_s284 - metrics_texts, mt_s284_len, 1, 65
-    .long mt_s284 - metrics_texts, mt_s284_len, 5, 66
-    .long mt_s284 - metrics_texts, mt_s284_len, 1, 71
-    .long mt_s284 - metrics_texts, mt_s284_len, 5, 72
-    .long mt_s284 - metrics_texts, mt_s284_len, 3, 77
-    .long mt_s284 - metrics_texts, mt_s284_len, 14, 80
+    .long mt_s235 - metrics_texts, mt_s235_len, 18, 4
+    .long mt_s254 - metrics_texts, mt_s254_len, 3, 22
+    .long mt_s258 - metrics_texts, mt_s258_len, 18, 25
+    .long mt_s273 - metrics_texts, mt_s273_len, 2, 43
+    .long mt_s276 - metrics_texts, mt_s276_len, 4, 45
+    .long mt_s281 - metrics_texts, mt_s281_len, 4, 49
+    .long mt_s286 - metrics_texts, mt_s286_len, 3, 53
+    .long mt_s290 - metrics_texts, mt_s290_len, 5, 56
+    .long mt_s290 - metrics_texts, mt_s290_len, 4, 61
+    .long mt_s290 - metrics_texts, mt_s290_len, 3, 65
+    .long mt_s290 - metrics_texts, mt_s290_len, 3, 68
+    .long mt_s290 - metrics_texts, mt_s290_len, 1, 71
+    .long mt_s290 - metrics_texts, mt_s290_len, 5, 72
+    .long mt_s290 - metrics_texts, mt_s290_len, 1, 77
+    .long mt_s290 - metrics_texts, mt_s290_len, 5, 78
+    .long mt_s290 - metrics_texts, mt_s290_len, 3, 83
+    .long mt_s290 - metrics_texts, mt_s290_len, 14, 86
 metrics_label_values:            /* text offset, length */
     .long mt_s231 - metrics_texts, mt_s231_len
     .long mt_s232 - metrics_texts, mt_s232_len
@@ -1226,15 +1244,15 @@ metrics_label_values:            /* text offset, length */
     .long mt_s247 - metrics_texts, mt_s247_len
     .long mt_s248 - metrics_texts, mt_s248_len
     .long mt_s249 - metrics_texts, mt_s249_len
+    .long mt_s250 - metrics_texts, mt_s250_len
     .long mt_s251 - metrics_texts, mt_s251_len
     .long mt_s252 - metrics_texts, mt_s252_len
     .long mt_s253 - metrics_texts, mt_s253_len
-    .long mt_s236 - metrics_texts, mt_s236_len
-    .long mt_s230 - metrics_texts, mt_s230_len
     .long mt_s255 - metrics_texts, mt_s255_len
     .long mt_s256 - metrics_texts, mt_s256_len
     .long mt_s257 - metrics_texts, mt_s257_len
-    .long mt_s258 - metrics_texts, mt_s258_len
+    .long mt_s236 - metrics_texts, mt_s236_len
+    .long mt_s230 - metrics_texts, mt_s230_len
     .long mt_s259 - metrics_texts, mt_s259_len
     .long mt_s260 - metrics_texts, mt_s260_len
     .long mt_s261 - metrics_texts, mt_s261_len
@@ -1243,38 +1261,38 @@ metrics_label_values:            /* text offset, length */
     .long mt_s264 - metrics_texts, mt_s264_len
     .long mt_s265 - metrics_texts, mt_s265_len
     .long mt_s266 - metrics_texts, mt_s266_len
-    .long mt_s248 - metrics_texts, mt_s248_len
-    .long mt_s249 - metrics_texts, mt_s249_len
+    .long mt_s267 - metrics_texts, mt_s267_len
     .long mt_s268 - metrics_texts, mt_s268_len
     .long mt_s269 - metrics_texts, mt_s269_len
+    .long mt_s270 - metrics_texts, mt_s270_len
+    .long mt_s248 - metrics_texts, mt_s248_len
+    .long mt_s249 - metrics_texts, mt_s249_len
     .long mt_s271 - metrics_texts, mt_s271_len
     .long mt_s272 - metrics_texts, mt_s272_len
-    .long mt_s273 - metrics_texts, mt_s273_len
     .long mt_s274 - metrics_texts, mt_s274_len
-    .long mt_s276 - metrics_texts, mt_s276_len
+    .long mt_s275 - metrics_texts, mt_s275_len
     .long mt_s277 - metrics_texts, mt_s277_len
     .long mt_s278 - metrics_texts, mt_s278_len
     .long mt_s279 - metrics_texts, mt_s279_len
-    .long mt_s281 - metrics_texts, mt_s281_len
+    .long mt_s280 - metrics_texts, mt_s280_len
     .long mt_s282 - metrics_texts, mt_s282_len
     .long mt_s283 - metrics_texts, mt_s283_len
+    .long mt_s284 - metrics_texts, mt_s284_len
     .long mt_s285 - metrics_texts, mt_s285_len
-    .long mt_s286 - metrics_texts, mt_s286_len
     .long mt_s287 - metrics_texts, mt_s287_len
     .long mt_s288 - metrics_texts, mt_s288_len
     .long mt_s289 - metrics_texts, mt_s289_len
-    .long mt_s290 - metrics_texts, mt_s290_len
     .long mt_s291 - metrics_texts, mt_s291_len
     .long mt_s292 - metrics_texts, mt_s292_len
     .long mt_s293 - metrics_texts, mt_s293_len
     .long mt_s294 - metrics_texts, mt_s294_len
-    .long mt_s242 - metrics_texts, mt_s242_len
     .long mt_s295 - metrics_texts, mt_s295_len
     .long mt_s296 - metrics_texts, mt_s296_len
     .long mt_s297 - metrics_texts, mt_s297_len
     .long mt_s298 - metrics_texts, mt_s298_len
     .long mt_s299 - metrics_texts, mt_s299_len
     .long mt_s300 - metrics_texts, mt_s300_len
+    .long mt_s242 - metrics_texts, mt_s242_len
     .long mt_s301 - metrics_texts, mt_s301_len
     .long mt_s302 - metrics_texts, mt_s302_len
     .long mt_s303 - metrics_texts, mt_s303_len
@@ -1302,6 +1320,12 @@ metrics_label_values:            /* text offset, length */
     .long mt_s325 - metrics_texts, mt_s325_len
     .long mt_s326 - metrics_texts, mt_s326_len
     .long mt_s327 - metrics_texts, mt_s327_len
+    .long mt_s328 - metrics_texts, mt_s328_len
+    .long mt_s329 - metrics_texts, mt_s329_len
+    .long mt_s330 - metrics_texts, mt_s330_len
+    .long mt_s331 - metrics_texts, mt_s331_len
+    .long mt_s332 - metrics_texts, mt_s332_len
+    .long mt_s333 - metrics_texts, mt_s333_len
     .p2align 3
 metrics_bounds:                  /* by METRIC_BOUNDS_*: count, unit, first bound */
     .long 11, 0, 0, 0
@@ -1311,109 +1335,109 @@ metrics_bounds:                  /* by METRIC_BOUNDS_*: count, unit, first bound
     .long 11, 0, 41, 0
 metrics_bound_values:            /* microseconds (or the Profile's bound index), text offset, length */
     .quad 5000
-    .long mt_s328 - metrics_texts, mt_s328_len
+    .long mt_s334 - metrics_texts, mt_s334_len
     .quad 10000
-    .long mt_s329 - metrics_texts, mt_s329_len
+    .long mt_s335 - metrics_texts, mt_s335_len
     .quad 25000
-    .long mt_s330 - metrics_texts, mt_s330_len
-    .quad 50000
-    .long mt_s331 - metrics_texts, mt_s331_len
-    .quad 100000
-    .long mt_s332 - metrics_texts, mt_s332_len
-    .quad 250000
-    .long mt_s333 - metrics_texts, mt_s333_len
-    .quad 500000
-    .long mt_s334 - metrics_texts, mt_s334_len
-    .quad 1000000
-    .long mt_s335 - metrics_texts, mt_s335_len
-    .quad 2500000
     .long mt_s336 - metrics_texts, mt_s336_len
-    .quad 5000000
-    .long mt_s337 - metrics_texts, mt_s337_len
-    .quad 10000000
-    .long mt_s338 - metrics_texts, mt_s338_len
-    .quad 2000
-    .long mt_s339 - metrics_texts, mt_s339_len
-    .quad 4000
-    .long mt_s340 - metrics_texts, mt_s340_len
-    .quad 8000
-    .long mt_s341 - metrics_texts, mt_s341_len
-    .quad 16000
-    .long mt_s342 - metrics_texts, mt_s342_len
-    .quad 32000
-    .long mt_s343 - metrics_texts, mt_s343_len
-    .quad 64000
-    .long mt_s344 - metrics_texts, mt_s344_len
-    .quad 128000
-    .long mt_s345 - metrics_texts, mt_s345_len
-    .quad 256000
-    .long mt_s346 - metrics_texts, mt_s346_len
-    .quad 512000
-    .long mt_s347 - metrics_texts, mt_s347_len
-    .quad 1024000
-    .long mt_s348 - metrics_texts, mt_s348_len
-    .quad 500000
-    .long mt_s334 - metrics_texts, mt_s334_len
-    .quad 1000000
-    .long mt_s335 - metrics_texts, mt_s335_len
-    .quad 2000000
-    .long mt_s349 - metrics_texts, mt_s349_len
-    .quad 3000000
-    .long mt_s350 - metrics_texts, mt_s350_len
-    .quad 4000000
-    .long mt_s351 - metrics_texts, mt_s351_len
-    .quad 6000000
-    .long mt_s352 - metrics_texts, mt_s352_len
-    .quad 8000000
-    .long mt_s353 - metrics_texts, mt_s353_len
-    .quad 12000000
-    .long mt_s354 - metrics_texts, mt_s354_len
-    .quad 24000000
-    .long mt_s355 - metrics_texts, mt_s355_len
-    .quad 0
-    .long mt_s356 - metrics_texts, mt_s356_len
-    .quad 1
-    .long mt_s357 - metrics_texts, mt_s357_len
-    .quad 2
-    .long mt_s358 - metrics_texts, mt_s358_len
-    .quad 3
-    .long mt_s359 - metrics_texts, mt_s359_len
-    .quad 4
-    .long mt_s360 - metrics_texts, mt_s360_len
-    .quad 5
-    .long mt_s361 - metrics_texts, mt_s361_len
-    .quad 6
-    .long mt_s340 - metrics_texts, mt_s340_len
-    .quad 7
-    .long mt_s342 - metrics_texts, mt_s342_len
-    .quad 8
-    .long mt_s344 - metrics_texts, mt_s344_len
-    .quad 9
-    .long mt_s346 - metrics_texts, mt_s346_len
-    .quad 10
-    .long mt_s335 - metrics_texts, mt_s335_len
-    .quad 10
-    .long mt_s362 - metrics_texts, mt_s362_len
-    .quad 100
-    .long mt_s363 - metrics_texts, mt_s363_len
-    .quad 500
-    .long mt_s364 - metrics_texts, mt_s364_len
-    .quad 1000
-    .long mt_s361 - metrics_texts, mt_s361_len
-    .quad 5000
-    .long mt_s328 - metrics_texts, mt_s328_len
-    .quad 10000
-    .long mt_s329 - metrics_texts, mt_s329_len
     .quad 50000
-    .long mt_s331 - metrics_texts, mt_s331_len
-    .quad 100000
-    .long mt_s332 - metrics_texts, mt_s332_len
-    .quad 500000
-    .long mt_s334 - metrics_texts, mt_s334_len
-    .quad 1000000
-    .long mt_s335 - metrics_texts, mt_s335_len
-    .quad 5000000
     .long mt_s337 - metrics_texts, mt_s337_len
+    .quad 100000
+    .long mt_s338 - metrics_texts, mt_s338_len
+    .quad 250000
+    .long mt_s339 - metrics_texts, mt_s339_len
+    .quad 500000
+    .long mt_s340 - metrics_texts, mt_s340_len
+    .quad 1000000
+    .long mt_s341 - metrics_texts, mt_s341_len
+    .quad 2500000
+    .long mt_s342 - metrics_texts, mt_s342_len
+    .quad 5000000
+    .long mt_s343 - metrics_texts, mt_s343_len
+    .quad 10000000
+    .long mt_s344 - metrics_texts, mt_s344_len
+    .quad 2000
+    .long mt_s345 - metrics_texts, mt_s345_len
+    .quad 4000
+    .long mt_s346 - metrics_texts, mt_s346_len
+    .quad 8000
+    .long mt_s347 - metrics_texts, mt_s347_len
+    .quad 16000
+    .long mt_s348 - metrics_texts, mt_s348_len
+    .quad 32000
+    .long mt_s349 - metrics_texts, mt_s349_len
+    .quad 64000
+    .long mt_s350 - metrics_texts, mt_s350_len
+    .quad 128000
+    .long mt_s351 - metrics_texts, mt_s351_len
+    .quad 256000
+    .long mt_s352 - metrics_texts, mt_s352_len
+    .quad 512000
+    .long mt_s353 - metrics_texts, mt_s353_len
+    .quad 1024000
+    .long mt_s354 - metrics_texts, mt_s354_len
+    .quad 500000
+    .long mt_s340 - metrics_texts, mt_s340_len
+    .quad 1000000
+    .long mt_s341 - metrics_texts, mt_s341_len
+    .quad 2000000
+    .long mt_s355 - metrics_texts, mt_s355_len
+    .quad 3000000
+    .long mt_s356 - metrics_texts, mt_s356_len
+    .quad 4000000
+    .long mt_s357 - metrics_texts, mt_s357_len
+    .quad 6000000
+    .long mt_s358 - metrics_texts, mt_s358_len
+    .quad 8000000
+    .long mt_s359 - metrics_texts, mt_s359_len
+    .quad 12000000
+    .long mt_s360 - metrics_texts, mt_s360_len
+    .quad 24000000
+    .long mt_s361 - metrics_texts, mt_s361_len
+    .quad 0
+    .long mt_s362 - metrics_texts, mt_s362_len
+    .quad 1
+    .long mt_s363 - metrics_texts, mt_s363_len
+    .quad 2
+    .long mt_s364 - metrics_texts, mt_s364_len
+    .quad 3
+    .long mt_s365 - metrics_texts, mt_s365_len
+    .quad 4
+    .long mt_s366 - metrics_texts, mt_s366_len
+    .quad 5
+    .long mt_s367 - metrics_texts, mt_s367_len
+    .quad 6
+    .long mt_s346 - metrics_texts, mt_s346_len
+    .quad 7
+    .long mt_s348 - metrics_texts, mt_s348_len
+    .quad 8
+    .long mt_s350 - metrics_texts, mt_s350_len
+    .quad 9
+    .long mt_s352 - metrics_texts, mt_s352_len
+    .quad 10
+    .long mt_s341 - metrics_texts, mt_s341_len
+    .quad 10
+    .long mt_s368 - metrics_texts, mt_s368_len
+    .quad 100
+    .long mt_s369 - metrics_texts, mt_s369_len
+    .quad 500
+    .long mt_s370 - metrics_texts, mt_s370_len
+    .quad 1000
+    .long mt_s367 - metrics_texts, mt_s367_len
+    .quad 5000
+    .long mt_s334 - metrics_texts, mt_s334_len
+    .quad 10000
+    .long mt_s335 - metrics_texts, mt_s335_len
+    .quad 50000
+    .long mt_s337 - metrics_texts, mt_s337_len
+    .quad 100000
+    .long mt_s338 - metrics_texts, mt_s338_len
+    .quad 500000
+    .long mt_s340 - metrics_texts, mt_s340_len
+    .quad 1000000
+    .long mt_s341 - metrics_texts, mt_s341_len
+    .quad 5000000
+    .long mt_s343 - metrics_texts, mt_s343_len
     .p2align 3
 metrics_table:
     .long mt_s0 - metrics_texts, mt_s0_len, mt_s1 - metrics_texts, mt_s1_len, METRIC_TYPE_GAUGE, METRIC_SRC_NODE, MetricsNode_peers
@@ -1715,7 +1739,7 @@ metrics_table:
     .short METRIC_KIND_ARRAY, METRIC_COND_NONE
     .long METRIC_BIT_NETWORK_GOSSIP
     .short 2, 3
-    .long 0, 42
+    .long 0, 54
     .long mt_s120 - metrics_texts, mt_s120_len, mt_s121 - metrics_texts, mt_s121_len, METRIC_TYPE_GAUGE, METRIC_SRC_NODE, MetricsNode_messages
     .short METRIC_KIND_U64, METRIC_COND_NONE
     .long METRIC_BIT_NETWORK_GOSSIP
@@ -1725,7 +1749,7 @@ metrics_table:
     .short METRIC_KIND_ARRAY, METRIC_COND_NONE
     .long METRIC_BIT_NETWORK_REQRESP
     .short 4, 0
-    .long 0, 16
+    .long 0, 18
     .long mt_s124 - metrics_texts, mt_s124_len, mt_s125 - metrics_texts, mt_s125_len, METRIC_TYPE_GAUGE, METRIC_SRC_NODE, MetricsNode_streams
     .short METRIC_KIND_U64, METRIC_COND_NONE
     .long METRIC_BIT_NETWORK_REQRESP
@@ -1845,7 +1869,7 @@ metrics_table:
     .short METRIC_KIND_ARRAY_HIST, METRIC_COND_NONE
     .long METRIC_BIT_PROCESSING_GOSSIP
     .short 2, 0
-    .long METRIC_BOUNDS_WORK, 14
+    .long METRIC_BOUNDS_WORK, 18
     .long mt_s172 - metrics_texts, mt_s172_len, mt_s173 - metrics_texts, mt_s173_len, METRIC_TYPE_COUNTER, METRIC_SRC_PROCESS, MetricsProcess_cpu_us
     .short METRIC_KIND_SECONDS, METRIC_COND_NONE
     .long METRIC_BIT_NODE_RESOURCE
@@ -1935,7 +1959,7 @@ metrics_table:
     .short METRIC_KIND_ARRAY, METRIC_COND_NONE
     .long METRIC_BIT_NODE_POOL
     .short 2, 0
-    .long 0, 14
+    .long 0, 18
     .long mt_s208 - metrics_texts, mt_s208_len, mt_s209 - metrics_texts, mt_s209_len, METRIC_TYPE_GAUGE, METRIC_SRC_NODE, MetricsNode_local_validators
     .short METRIC_KIND_U64, METRIC_COND_NONE
     .long METRIC_BIT_NODE_POOL

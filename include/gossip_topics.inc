@@ -39,6 +39,14 @@ gossip_name_12:
     .ascii  "light_client_finality_update"
 gossip_name_13:
     .ascii  "light_client_optimistic_update"
+gossip_name_14:
+    .ascii  "execution_payload_bid"
+gossip_name_15:
+    .ascii  "execution_payload"
+gossip_name_16:
+    .ascii  "payload_attestation_message"
+gossip_name_17:
+    .ascii  "proposer_preferences"
 gossip_name_end:
     .p2align 3
 gossip_names:
@@ -55,7 +63,11 @@ gossip_names:
     .quad   gossip_name_11 - gossip_name_bytes, 19 + 0x8000000000000000
     .quad   gossip_name_12 - gossip_name_bytes, 28
     .quad   gossip_name_13 - gossip_name_bytes, 30
-.if (gossip_name_2 - gossip_name_1 != 12) || (gossip_name_3 - gossip_name_2 != 26) || (gossip_name_4 - gossip_name_3 != 18) || (gossip_name_5 - gossip_name_4 != 14) || (gossip_name_6 - gossip_name_5 != 17) || (gossip_name_7 - gossip_name_6 != 17) || (gossip_name_8 - gossip_name_7 != 37) || (gossip_name_9 - gossip_name_8 != 14) || (gossip_name_10 - gossip_name_9 != 23) || (gossip_name_11 - gossip_name_10 != 12) || (gossip_name_12 - gossip_name_11 != 19) || (gossip_name_13 - gossip_name_12 != 28) || (gossip_name_end - gossip_name_13 != 30) || (GOSSIP_NAMES != 13)
+    .quad   gossip_name_14 - gossip_name_bytes, 21
+    .quad   gossip_name_15 - gossip_name_bytes, 17
+    .quad   gossip_name_16 - gossip_name_bytes, 27
+    .quad   gossip_name_17 - gossip_name_bytes, 20
+.if (gossip_name_2 - gossip_name_1 != 12) || (gossip_name_3 - gossip_name_2 != 26) || (gossip_name_4 - gossip_name_3 != 18) || (gossip_name_5 - gossip_name_4 != 14) || (gossip_name_6 - gossip_name_5 != 17) || (gossip_name_7 - gossip_name_6 != 17) || (gossip_name_8 - gossip_name_7 != 37) || (gossip_name_9 - gossip_name_8 != 14) || (gossip_name_10 - gossip_name_9 != 23) || (gossip_name_11 - gossip_name_10 != 12) || (gossip_name_12 - gossip_name_11 != 19) || (gossip_name_13 - gossip_name_12 != 28) || (gossip_name_14 - gossip_name_13 != 30) || (gossip_name_15 - gossip_name_14 != 21) || (gossip_name_16 - gossip_name_15 != 17) || (gossip_name_17 - gossip_name_16 != 27) || (gossip_name_end - gossip_name_17 != 20) || (GOSSIP_NAMES != 17)
 .error "a gossip name length in gossip_names is wrong"
 .endif
 .endm

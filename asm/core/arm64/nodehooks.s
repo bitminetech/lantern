@@ -3579,27 +3579,41 @@ END_FUNCTION lantern_node_gossip_member
  * (seen, store, gossip, head, proposer, justified, settings, config, data, scratch, result, root,
  * index): the gossip validation of the topic gossip.topic for
  * the message in data, decoded with the fork's type. For beacon_block, blob_sidecar and
- * data_column_sidecar the proposer state first gets process_slots to the message's slot. A valid
- * beacon_block gives its root and blob count, and at index + 8 its bid's NODE_BID_BYTES (gloas;
- * else zero); a valid blob_sidecar the root of its block header and its index. x19 args, x20 the message, x21 scratch, x22 result, x23 root, x24 the topic,
- * x25 the slot, x26 the proposer state, x27 index, x28 the scratch size, restored on return.
- * x19 its inputs, in a table of its own: a NodeGossip at (16 + L + 16). Locals: (16 + L) a slot
- * and a result. The two arguments past the eighth of its calls go at sp.
+ * data_column_sidecar (to fulu), execution_payload_bid and proposer_preferences the proposer
+ * state first gets process_slots to the message's slot. A valid beacon_block gives its root and
+ * blob count, and at index + 8 its bid's NODE_BID_BYTES (gloas; else zero); a valid blob_sidecar
+ * the root of its block header and its index; a valid gloas data_column_sidecar or
+ * execution_payload its beacon_block_root (and a column its index); a valid execution_payload_bid
+ * its value at index. x19 args, x20 the message,
+ * x21 scratch, x22 result, x23 root, x24 the topic, x25 the slot, x26 the proposer state, x27
+ * index, x28 the scratch size, restored on return. x19 its inputs, in a table of its own: a
+ * NodeGossip at (16 + L + 16). Locals: (16 + L) a slot and a result. The two arguments past the
+ * eighth of its calls go at sp.
  */
 SPEC_FUNCTION node_gossip
-    ENTER_OUT 96, 16
+    ENTER_OUT 128, 16
     add     x19, sp, #(16 + L + 16)         /* its inputs, in a table of its own */
     stp     x0, x1, [x19, #NodeGossip_seen]
     ldp     x9, x10, [x2]                   /* the values: time_ms, topic, subnet */
     stp     x9, x10, [x19, #NodeGossip_time_ms]
     ldr     x9, [x2, #16]
     str     x9, [x19, #NodeGossip_subnet]
+.if FORK >= FORK_GLOAS
+    cmp     x10, #GOSSIP_EXECUTION_PAYLOAD_BID  /* gloas bid and preferences: the head node and the envelope */
+    ccmp    x10, #GOSSIP_PROPOSER_PREFERENCES, #4, ne
+    b.ne    102f
+    ldp     x9, x10, [x2, #(NodeGossip_fc_head - NodeGossip_time_ms)]
+    stp     x9, x10, [x19, #NodeGossip_fc_head]
+    ldr     x9, [x2, #(NodeGossip_envelope - NodeGossip_time_ms)]
+    str     x9, [x19, #NodeGossip_envelope]
+102:
+.endif
     stp     x3, x4, [x19, #NodeGossip_head]
     stp     x5, x6, [x19, #NodeGossip_justified]
     str     x7, [x19, #NodeGossip_config]
-    ldp     x20, x21, [sp, #(16 + 96 + 96)] /* the ninth to thirteenth arguments: data, scratch, result, root, index */
-    ldp     x22, x23, [sp, #(16 + 96 + 96 + 16)]
-    ldr     x27, [sp, #(16 + 96 + 96 + 32)]
+    ldp     x20, x21, [sp, #(16 + 128 + 96)] /* the ninth to thirteenth arguments: data, scratch, result, root, index */
+    ldp     x22, x23, [sp, #(16 + 128 + 96 + 16)]
+    ldr     x27, [sp, #(16 + 128 + 96 + 32)]
     ldr     x28, [x21]
     str     xzr, [x22]
     str     xzr, [x27]
@@ -3659,6 +3673,20 @@ SPEC_FUNCTION node_gossip
     cmp     x24, #GOSSIP_DATA_COLUMN_SIDECAR
     b.eq    1f
 .endif
+.if FORK >= FORK_GLOAS
+    ADDRESS x0, lantern_type_SignedExecutionPayloadBid
+    cmp     x24, #GOSSIP_EXECUTION_PAYLOAD_BID
+    b.eq    1f
+    ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelope
+    cmp     x24, #GOSSIP_EXECUTION_PAYLOAD
+    b.eq    1f
+    ADDRESS x0, lantern_type_PayloadAttestationMessage
+    cmp     x24, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    b.eq    1f
+    ADDRESS x0, lantern_type_SignedProposerPreferences
+    cmp     x24, #GOSSIP_PROPOSER_PREFERENCES
+    b.eq    1f
+.endif
     mov     x9, #LANTERN_GOSSIP_IGNORE      /* a topic of no type in this fork */
     str     x9, [x22]
     mov     x0, #LANTERN_OK
@@ -3697,6 +3725,21 @@ SPEC_FUNCTION node_gossip
     LDQ     x25, x20, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot
     b       14f
 13:
+.endif
+.if FORK >= FORK_GLOAS
+    cmp     x24, #GOSSIP_EXECUTION_PAYLOAD_BID  /* a bid: its slot */
+    b.ne    15f
+    PART    x9, x10, x20, SignedExecutionPayloadBid_message
+    ldr     x25, [x9, #ExecutionPayloadBid_slot]
+    b       14f
+15: cmp     x24, #GOSSIP_PROPOSER_PREFERENCES    /* preferences: compute_shuffling_lookahead_start_slot of the proposal epoch */
+    b.ne    20f
+    ldr     x9, [x20, #(SignedProposerPreferences_message + ProposerPreferences_proposal_slot)]
+    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
+    subs    x9, x9, #MIN_SEED_LOOKAHEAD
+    csel    x9, x9, xzr, hs
+    lsl     x25, x9, #LOG2_SLOTS_PER_EPOCH
+    b       14f
 .endif
     b       20f
 14: ldr     x9, [x26, #NODE_STATE_SLOT]
@@ -3889,8 +3932,16 @@ SPEC_FUNCTION node_gossip
 .if FORK >= FORK_GLOAS
     cmp     x24, #GOSSIP_DATA_COLUMN_SIDECAR    /* gloas: the post-state of the sidecar's block, its root */
     b.ne    40f
+    ldr     x9, [x19, #NodeGossip_justified]
+    add     x0, x20, #DataColumnSidecar_beacon_block_root
+    bl      lantern_node_gossip_held
+    cbnz    x0, 97f
+    ldr     x0, [x19, #NodeGossip_seen]
+    ldr     x1, [x19, #NodeGossip_store]
+    mov     x2, x20
+    add     x3, x19, #NodeGossip_time_ms
     add     x4, x19, #NodeGossip_subnet
-    ldr     x5, [x19, #NodeGossip_proposer]
+    ldr     x5, [x19, #NodeGossip_justified]
     ldr     x6, [x19, #NodeGossip_settings]
     mov     x7, x21
     str     x22, [sp]
@@ -3904,7 +3955,105 @@ SPEC_FUNCTION node_gossip
     COPY32  x23, x1
     mov     x0, #LANTERN_OK
     b       99f
-40:
+40: cmp     x24, #GOSSIP_EXECUTION_PAYLOAD      /* the envelope: the post-state of its block */
+    b.ne    41f
+    PART    x26, x9, x20, SignedExecutionPayloadEnvelope_message
+    ldr     x9, [x19, #NodeGossip_justified]
+    add     x0, x26, #ExecutionPayloadEnvelope_beacon_block_root
+    bl      lantern_node_gossip_held
+    cbnz    x0, 97f
+    ldr     x0, [x19, #NodeGossip_seen]
+    ldr     x1, [x19, #NodeGossip_store]
+    mov     x2, x20
+    ldr     x3, [x19, #NodeGossip_justified]
+    mov     x4, x21
+    mov     x5, x22
+    bl      lantern_validate_execution_payload_envelope_gossip
+    cbnz    x0, 98f
+    ldr     x9, [x22]                       /* a valid envelope: its beacon_block_root */
+    cbnz    x9, 99f
+    add     x1, x26, #ExecutionPayloadEnvelope_beacon_block_root
+    COPY32  x23, x1
+    mov     x0, #LANTERN_OK
+    b       99f
+41: cmp     x24, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  /* a PTC message: the head state */
+    b.ne    42f
+    ldr     x4, [x19, #NodeGossip_head]
+    mov     x5, x21
+    mov     x6, x22
+    bl      lantern_validate_payload_attestation_message_gossip
+    b       98f
+42: cmp     x24, #GOSSIP_EXECUTION_PAYLOAD_BID  /* a bid: the parent's post-state at head, the bid state, the parent's envelope */
+    b.ne    44f
+    PART    x9, x10, x20, SignedExecutionPayloadBid_message
+    add     x0, x9, #ExecutionPayloadBid_parent_block_root
+    ldr     x9, [x19, #NodeGossip_head]
+    ldr     x10, [x19, #NodeGossip_proposer]
+    cmp     x10, #0
+    csel    x9, xzr, x9, eq
+    bl      lantern_node_gossip_held
+    cbnz    x0, 97f
+    mov     x26, #0                         /* the envelope, decoded */
+    ldr     x1, [x19, #NodeGossip_envelope]
+    cbz     x1, 43f
+    ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelope
+    mov     x2, x21
+    bl      lantern_node_decode
+    cmp     x0, #1
+    b.eq    8f
+    b.hi    43f                             /* bytes of no envelope: as none */
+    mov     x26, x1
+43: ldr     x0, [x19, #NodeGossip_seen]
+    ldr     x1, [x19, #NodeGossip_store]
+    mov     x2, x20
+    add     x3, x19, #NodeGossip_time_ms
+    add     x4, x19, #NodeGossip_fc_head
+    ldr     x5, [x19, #NodeGossip_head]
+    ldr     x6, [x19, #NodeGossip_proposer]
+    mov     x7, x26
+    stp     x21, x22, [sp]
+    bl      lantern_validate_execution_payload_bid_gossip
+    cbnz    x0, 98f
+    ldr     x9, [x22]                       /* a valid bid: its value at index */
+    cbnz    x9, 99f
+    PART    x9, x10, x20, SignedExecutionPayloadBid_message
+    ldr     x9, [x9, #ExecutionPayloadBid_value]
+    str     x9, [x27]
+    b       99f
+44: cmp     x24, #GOSSIP_PROPOSER_PREFERENCES   /* preferences: the dependent state */
+    b.ne    45f
+    ldr     x9, [x19, #NodeGossip_proposer]
+    add     x0, x20, #(SignedProposerPreferences_message + ProposerPreferences_dependent_root)
+    cbnz    x9, 441f
+    ldr     x0, [x19, #NodeGossip_store]    /* none: IGNORE when the spec reads it (a node at or below the dependent slot) */
+    ldr     x1, [x19, #NodeGossip_seen]
+    add     x2, x20, #(SignedProposerPreferences_message + ProposerPreferences_dependent_root)
+    bl      lantern_block_lookup
+    cmp     x1, #2
+    b.ne    441f
+    ldr     x9, [x20, #(SignedProposerPreferences_message + ProposerPreferences_proposal_slot)]
+    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH   /* compute_shuffling_dependent_slot of the proposal epoch */
+    subs    x9, x9, #MIN_SEED_LOOKAHEAD
+    csel    x9, x9, xzr, hs
+    lsl     x9, x9, #LOG2_SLOTS_PER_EPOCH
+    subs    x9, x9, #1
+    csel    x9, x9, xzr, hs
+    cmp     x3, x9
+    b.hi    441f
+    mov     x9, #LANTERN_GOSSIP_IGNORE
+    str     x9, [x22]
+    b       97f
+441: ldr    x0, [x19, #NodeGossip_seen]
+    ldr     x1, [x19, #NodeGossip_store]
+    mov     x2, x20
+    add     x3, x19, #NodeGossip_time_ms
+    add     x4, x19, #NodeGossip_fc_head
+    ldr     x5, [x19, #NodeGossip_proposer]
+    mov     x6, x21
+    mov     x7, x22
+    bl      lantern_validate_proposer_preferences_gossip
+    b       98f
+45:
 .elseif FORK >= FORK_FULU
     cmp     x24, #GOSSIP_DATA_COLUMN_SIDECAR
     b.ne    40f
@@ -3938,12 +4087,37 @@ SPEC_FUNCTION node_gossip
     b       99f
 7:  mov     x9, #LANTERN_GOSSIP_REJECT      /* no SSZ encoding of the type */
     str     x9, [x22]
-    mov     x0, #LANTERN_OK
+97: mov     x0, #LANTERN_OK
     b       99f
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
 99: str     x28, [x21]
-    LEAVE_OUT 96, 16
+    LEAVE_OUT 128, 16
 SPEC_END node_gossip
+
+.if FORK >= FORK_GLOAS
+/*
+ * x0 = 0 when the gloas check of the root at x0 may run with the state x9: x9 is not 0, or the
+ * root is no node of the store (the spec reads the state of a node only); else
+ * LANTERN_GOSSIP_IGNORE in the result x22 and x0 = 1 (node.md, lantern_node_gossip). x19 the
+ * inputs of node_gossip, x22 its result.
+ */
+LOCAL_FUNCTION lantern_node_gossip_held
+    ENTER 0
+    cbnz    x9, 1f
+    mov     x2, x0
+    ldr     x0, [x19, #NodeGossip_store]
+    ldr     x1, [x19, #NodeGossip_seen]
+    bl      lantern_block_lookup
+    cmp     x1, #2
+    b.ne    1f
+    mov     x9, #LANTERN_GOSSIP_IGNORE
+    str     x9, [x22]
+    mov     x0, #1
+    LEAVE 0
+1:  mov     x0, #0
+    LEAVE 0
+END_FUNCTION lantern_node_gossip_held
+.endif
 
 .if FORK == FORK_DENEB || FORK == FORK_ELECTRA
 /*

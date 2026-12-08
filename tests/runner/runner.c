@@ -3195,7 +3195,7 @@ static int force_supernode; /* set: the next node has NODE_FLAG_SUPERNODE */
 #define NODE_FLAG_SYNCING 8 /* the view's is_syncing: the api cases set it for their requests marked syncing */
 #define NODE_DB 464 /* Node_db: the PartRef of the node's Db */
 #define NODE_DB_REF (1ull << 63)
-#define DB_SLOT_BYTES 96 /* DbSlot__mem */
+#define DB_SLOT_BYTES 104 /* DbSlot__mem */
 #define NODE_DB_SIDECARS (1ull << 62)
 #define NODE_DB_STATES (1ull << 61)
 #define NODE_ARCHIVE (728 + CONFIG_SIZE + 936 + 1624 + 8 * (4 + 64)) /* Node_archive_slots, then archive_slot, archive_first, archive_segment, archive_end */
@@ -3864,7 +3864,7 @@ static void reorg_check(fc_node *n, const char **why) {
  * node's and the store's bytes: peers, fulu and custody, the pool's exits, the proposers that hold,
  * the head's buffers, the sync state and the previous epoch's blocks off the head's chain.
  */
-#define METRICS_NODE_BYTES 280 /* include/metrics.inc: MetricsNode__mem */
+#define METRICS_NODE_BYTES 312 /* include/metrics.inc: MetricsNode__mem */
 #define METRICS_NODE_U64 (METRICS_NODE_BYTES / 8)
 #define NODE_API_OFF (728 + CONFIG_SIZE + 936) /* include/lantern.inc: Node_api */
 #define NODE_POOL_OFF (NODE_API_OFF + 72)
@@ -3881,7 +3881,7 @@ static void metrics_node_check(fc_node *n, const char **why) {
     const uint8_t *e = node + rd64(node + NODE_POOL_OFF);
     for (uint64_t i = 0, c = rd64(node + NODE_POOL_OFF + 8); i < c; i++, e += 64) {
         want[3] += rd64(e) == 4; /* GOSSIP_VOLUNTARY_EXIT */
-        if (rd64(e) >= 1 && rd64(e) <= 13) want[21 + rd64(e)]++; /* pool, by topic: GOSSIP_NAMES 13 */
+        if (rd64(e) >= 1 && rd64(e) <= 17) want[21 + rd64(e)]++; /* pool, by topic: GOSSIP_NAMES 17 */
     }
     e = node + rd64(node + NODE_PROPOSERS_OFF);
     for (uint64_t i = 0, c = rd64(node + NODE_PROPOSERS_OFF + 8); i < c; i++, e += 136) want[4] += rd64(e + 8) > epoch;
@@ -5356,15 +5356,7 @@ static void fc_node_case(tv parts, int serve, const char **why) {
     if (serve && !*why) api_lookup_checks(&n, parts, why);
     if (serve && !*why) fc_reads_check(&n, why);
     if (serve && !*why) fc_serve_check(&n, parts, why);
-#if FORK >= FORK_GLOAS
-    /* Sync asks for the envelopes of the blocks it imports at step 8c (glamsterdam-design.md, G8); until then a
-     * chain with a block on a full parent does not sync, so its sync check waits for that step. */
-    int full_parent = 0;
-    for (uint64_t i = 1; i < node_count(&n); i++) full_parent |= rd64(node_at(&n, i) + NODE_PARENT_PAYLOAD) == 1;
-    if (serve && !*why && !full_parent) fc_sync_check(parts, why);
-#else
     if (serve && !*why) fc_sync_check(parts, why);
-#endif
     static int dropped; /* once in each process */
     if (serve && !*why && !dropped++) drop_check(parts, why);
     shell_close(&n, anchor_block);
@@ -5626,10 +5618,16 @@ typedef struct {
     const uint8_t *bytes;
     tv sidecars; /* deneb, electra: the list of its BlobSidecars of the case's node-blobs case, or NULL */
     tv columns;  /* fulu: the names of its DataColumnSidecar parts of the case, its step's columns, or NULL */
+    const uint8_t *envelope; /* gloas: the SSZ bytes of its SignedExecutionPayloadEnvelope of a valid step of the case, or NULL */
+    uint64_t envelope_len;
+    uint8_t bid_parent_hash[32], bid_hash[32]; /* gloas: its bid's parent_block_hash and block_hash */
+    int chain_envelope; /* gloas: its envelope is of the chain: the next block builds on it; the head's when the head is FULL */
 } case_block;
 
 /* deneb, electra: the node-blobs case of the fork choice case that runs, or NULL. */
 static tv case_blobs;
+/* gloas: the envelopes the serve checks got by range and by root; the ByRoot requests of the syncs that import every block. */
+static unsigned long env_by_range, env_by_root, env_sync_requests;
 
 struct p2p_net {
     struct node_shell *shell;
@@ -5643,6 +5641,7 @@ struct p2p_net {
     uint64_t peer_cgc;     /* the custody_group_count of the peer's MetaData */
     uint8_t want_columns[16]; /* the columns each DataColumnSidecarsByRange of the node must ask for */
     uint64_t column_requests; /* the node's DataColumnSidecarsByRange requests */
+    uint64_t envelope_requests; /* gloas: the node's ExecutionPayloadEnvelopesByRoot requests */
     uint64_t column_floor;    /* fulu: a DataColumnSidecarsByRange may start at this slot or later: the peer's earliest_available_slot */
     uint64_t skip_column;     /* fulu: 1 + a column the peer leaves out of its answers, or 0 */
     uint8_t extra_columns[16]; /* fulu: columns the peer adds to its answers, asked or not */
@@ -5895,8 +5894,9 @@ static int p2p_proto_is(const struct p2p_net *net, uint64_t k, const char *name)
  * GetMetaData v3 with seq_number 0, no subnets and peer_cgc; BeaconBlocksByRange (24 bytes) of the
  * chain's blocks in the range; BlobSidecarsByRange (16 bytes) of their sidecars in (slot, index)
  * order; DataColumnSidecarsByRange of their column sidecars of the request's columns, which must
- * be want_columns in ascending order, in (slot, index) order. Each a chunk of result 0, with the
- * ForkDigest of its epoch for blocks and sidecars; then the close.
+ * be want_columns in ascending order, in (slot, index) order; gloas: ExecutionPayloadEnvelopesByRoot
+ * of the chain's envelopes of the roots, in their order. Each a chunk of result 0, with the
+ * ForkDigest of its epoch for blocks, sidecars and envelopes; then the close.
  */
 static void p2p_serve(struct p2p_net *net, const char **why) {
     for (int k = 0; k < P2P_STREAMS && !*why; k++) {
@@ -5911,6 +5911,31 @@ static void p2p_serve(struct p2p_net *net, const char **why) {
             net->in[k].handle = 0;
             continue;
         }
+#if FORK >= FORK_GLOAS
+        if (p2p_proto_is(net, net->in[k].proto, "/execution_payload_envelopes_by_root/")) {
+            /* roots, a multiple of 32 bytes, at most MAX_REQUEST_PAYLOADS: the envelope of each the peer has, in order */
+            uint64_t header[6] = {0, 0, 0, 0, 0, 0}, consumed = 0, eof = 1, length = 0;
+            uint8_t *input = serialized(net->in[k].data, net->in[k].len, &(uint64_t){0}), *req = buffer(24 + 32 * 128);
+            wr64(req, 24 + 32 * 128);
+            wr64(req + 8, 24);
+            wr64(req + 16, 0);
+            if (CALL(lantern_reqresp_read_header, input, header) != 0 || !header[4] || header[4] % 32 || header[4] > 32 * 128 ||
+                (length = header[4],
+                 CALL(lantern_reqresp_read_payload, input, &header[5], &length, &eof, fresh_scratch(), req, &consumed) != 0))
+                *why = "the peer: the node's ExecutionPayloadEnvelopesByRoot is not a list of roots";
+            for (uint64_t r = 0; !*why && r < header[4] / 32; r++)
+                for (size_t b = 0; b < net->nchain && !*why; b++)
+                    if (net->chain[b]->envelope && !memcmp(net->chain[b]->root, req + 24 + 32 * r, 32))
+                        p2p_chunk(net, k, net->chain[b]->slot, net->chain[b]->envelope, net->chain[b]->envelope_len, 4, why);
+            net->envelope_requests++;
+            free(input);
+            free(req);
+            uint8_t *c = p2p_event(net, 1, P2P_EV_STREAM_CLOSE, 24);
+            wr64(c + 16, net->in[k].handle);
+            net->in[k].handle = 0;
+            continue;
+        }
+#endif
         int columns = p2p_proto_is(net, net->in[k].proto, "/data_column_sidecars_by_range/");
         uint64_t header[6] = {0, 0, 0, 0, 0, 0}, consumed = 0, eof = 1, length = 0;
         uint8_t *input = serialized(net->in[k].data, net->in[k].len, &(uint64_t){0}), *req = buffer(24 + 2048);
@@ -6665,7 +6690,10 @@ static void p2p_check_blocks(struct p2p_net *net, int k, case_block **want, size
     if (msg[0]) *why = msg;
 }
 
-/* The chain of the last head a case's checks name, from its valid blocks, in slot order. */
+/*
+ * The chain of the last head a case's checks name, from its valid blocks, in slot order; gloas:
+ * with the envelopes of the case's valid steps, and which are of the chain.
+ */
 static size_t case_chain(tv parts, case_block **blocks_out, case_block ***chain_out, const char **why) {
     tv steps = tv_get(parts, "steps"), st = steps ? steps + 9 : NULL, head = NULL;
     uint64_t count = steps ? rd64(steps + 1) : 0, nblocks = 0;
@@ -6688,9 +6716,35 @@ static size_t case_chain(tv parts, case_block **blocks_out, case_block ***chain_
         root_of("BeaconBlock", block, b->root, why);
         b->slot = rd64(block + field_offset("BeaconBlock", 0));
         memcpy(b->parent, block + field_offset("BeaconBlock", 2), 32);
+        b->envelope = NULL;
+        b->envelope_len = 0;
+        b->chain_envelope = 0;
+#if FORK >= FORK_GLOAS
+        const uint8_t *body = nested(block, field_offset("BeaconBlock", 4));
+        const uint8_t *bid = nested(nested(body, field_offset("BeaconBlockBody", 10)), field_offset("SignedExecutionPayloadBid", 0));
+        memcpy(b->bid_parent_hash, bid + field_offset("ExecutionPayloadBid", 0), 32);
+        memcpy(b->bid_hash, bid + field_offset("ExecutionPayloadBid", 2), 32);
+#endif
         free(sb);
         nblocks++;
     }
+#if FORK >= FORK_GLOAS
+    st = steps ? steps + 9 : NULL; /* the envelope of each block: of a valid step, by its beacon_block_root */
+    for (uint64_t k = 0; k < count && !*why; k++, st = tv_skip(st)) {
+        tv e = tv_get(st, "execution_payload"), v = tv_get(st, "valid");
+        if (!e || (v && !(*v == T_BOOL && v[1]))) continue;
+        char key[128];
+        uint64_t elen = 0;
+        snprintf(key, sizeof key, "%.*s", (int)rd64(e + 1), (const char *)(e + 9));
+        const uint8_t *eb = tv_bytes(tv_get(parts, key), &elen);
+        if (!eb || elen < 148 || rd64(eb) % 0x100000000 != 100) continue; /* the message at 100, its beacon_block_root at 116 */
+        for (uint64_t i = 0; i < nblocks; i++)
+            if (!blocks[i].envelope && !memcmp(blocks[i].root, eb + 116, 32)) {
+                blocks[i].envelope = eb;
+                blocks[i].envelope_len = elen;
+            }
+    }
+#endif
     uint64_t hlen = 0;
     const uint8_t *hroot = head ? tv_bytes(tv_get(head, "root"), &hlen) : NULL;
     case_block **chain = xmalloc(sizeof *chain * (nblocks ? nblocks : 1));
@@ -6708,6 +6762,12 @@ static size_t case_chain(tv parts, case_block **blocks_out, case_block ***chain_
         chain[a] = chain[z];
         chain[z] = t;
     }
+#if FORK >= FORK_GLOAS
+    tv hps = head ? tv_get(head, "payload_status") : NULL; /* PAYLOAD_STATUS_FULL 1 */
+    for (size_t i = 0; i < nchain; i++)
+        chain[i]->chain_envelope = chain[i]->envelope && (i + 1 < nchain ? !memcmp(chain[i + 1]->bid_parent_hash, chain[i]->bid_hash, 32)
+                                                                          : hps && tv_u64(hps) == 1);
+#endif
     *blocks_out = blocks;
     *chain_out = chain;
     return nchain;
@@ -6720,7 +6780,8 @@ static void p2p_lc_serve_check(fc_node *n, struct p2p_net *net, const uint8_t *c
 
 /*
  * Node mode, after the steps of a case whose checks name a head: the node serves the chain of that
- * head, from the case's valid blocks, with BlocksByRange and BlocksByRoot; and its light client data.
+ * head, from the case's valid blocks, with BlocksByRange and BlocksByRoot; gloas: the envelopes of
+ * the chain, with ExecutionPayloadEnvelopesByRange and ByRoot; and its light client data.
  */
 static void fc_serve_check(fc_node *n, tv parts, const char **why) {
     case_block *blocks, **chain;
@@ -6758,6 +6819,38 @@ static void fc_serve_check(fc_node *n, tv parts, const char **why) {
             int k = p2p_request(n, &net, 2, "beacon_blocks_by_head", 1, req, 40, why);
             if (!*why) p2p_check_blocks(&net, k, want, nchain, gvr, "blocks_by_head", why);
             free(want);
+        }
+#endif
+#if FORK >= FORK_GLOAS
+        if (!*why) { /* the envelopes of the chain: by range from envelope_slot (node.md), then by root */
+            case_block *envs = calloc(nchain, sizeof *envs), **want = calloc(nchain + 1, sizeof *want);
+            uint8_t *roots = calloc(nchain + 1, 32), req[16];
+            size_t nwant = 0, nroots = 0;
+            uint64_t from = anchor_slot ? anchor_slot + 1 : 0; /* the node holds no envelope of a later anchor */
+            for (size_t i = 0; i < nchain; i++) {
+                envs[i] = *chain[i];
+                envs[i].bytes = chain[i]->envelope;
+                envs[i].len = chain[i]->envelope_len;
+                if (chain[i]->chain_envelope && chain[i]->slot >= from) want[nwant++] = &envs[i];
+            }
+            wr64(req, from);
+            wr64(req + 8, chain[nchain - 1]->slot - from + 1);
+            int k = p2p_request(n, &net, 4, "execution_payload_envelopes_by_range", 1, req, 16, why);
+            if (!*why) p2p_check_blocks(&net, k, want, nwant, gvr, "envelopes_by_range", why);
+            if (!*why) env_by_range += nwant;
+            nwant = 0; /* from the head down: each block whose envelope is of the chain or that has none; then a root the node does not know */
+            for (size_t i = nchain; i-- > 0 && nroots < 127;) {
+                if (chain[i]->envelope && !chain[i]->chain_envelope) continue;
+                memcpy(roots + 32 * nroots++, chain[i]->root, 32);
+                if (chain[i]->envelope) want[nwant++] = &envs[i];
+            }
+            memset(roots + 32 * nroots++, 0xEE, 32);
+            if (!*why) k = p2p_request(n, &net, 5, "execution_payload_envelopes_by_root", 1, roots, 32 * nroots, why);
+            if (!*why) p2p_check_blocks(&net, k, want, nwant, gvr, "envelopes_by_root", why);
+            if (!*why) env_by_root += nwant;
+            free(roots);
+            free(want);
+            free(envs);
         }
 #endif
 #if FORK >= FORK_ALTAIR
@@ -7219,6 +7312,12 @@ static void sync_once(tv parts, case_block **chain, size_t nchain, uint64_t last
             }
         } else if (!*why) {
             if (memcmp(s->node + NODE_HEAD_ROOT, chain[nchain - 1]->root, 32)) *why = "sync: the head is not the chain's last block";
+#if FORK >= FORK_GLOAS
+            for (size_t b = 1; b < nchain && !*why && !net.envelope_requests; b++) /* a block on its parent's payload: the envelope by root */
+                if (!memcmp(chain[b]->bid_parent_hash, chain[b - 1]->bid_hash, 32))
+                    *why = "sync: a block builds on its parent's payload, and the node asks for no envelope";
+            env_sync_requests += net.envelope_requests;
+#endif
             for (size_t b = 0; b < nchain && !*why; b++)
                 for (uint64_t i = 0, c = chain[b]->sidecars ? rd64(chain[b]->sidecars + 1) : 0; i < c; i++)
                     if (!shell_has_blob(s, chain[b]->root, i)) *why = "sync: a sidecar the peer sent is not a valid NodeBlob";
@@ -7601,7 +7700,8 @@ static void fc_sync_check(tv parts, const char **why) {
 ABI uint64_t snappy_compress_size(const void *input, void *size);
 ABI uint64_t snappy_compress(const void *input, void *scratch, void *compressed);
 #define SNAPPY_SCRATCH_COMPRESS 32776
-enum { GOSSIP_BEACON_BLOCK_TOPIC = 1, GOSSIP_BEACON_AGGREGATE_AND_PROOF_TOPIC = 2, GOSSIP_ATTESTER_SLASHING_TOPIC = 6, GOSSIP_BLOB_SIDECAR_TOPIC = 10, GOSSIP_DATA_COLUMN_SIDECAR_TOPIC = 11 }; /* include/lantern.inc GOSSIP_* */
+enum { GOSSIP_BEACON_BLOCK_TOPIC = 1, GOSSIP_BEACON_AGGREGATE_AND_PROOF_TOPIC = 2, GOSSIP_ATTESTER_SLASHING_TOPIC = 6, GOSSIP_BLOB_SIDECAR_TOPIC = 10, GOSSIP_DATA_COLUMN_SIDECAR_TOPIC = 11,
+       GOSSIP_EXECUTION_PAYLOAD_TOPIC = 15, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE_TOPIC = 16 }; /* include/lantern.inc GOSSIP_* */
 
 /* The peer publishes the SSZ bytes ssz as a message of the topic string topic: Snappy, its message-id, a PUBLISH. */
 static void p2p_publish(struct p2p_net *net, const uint8_t *topic, uint64_t tlen, const uint8_t *ssz, uint64_t len,
@@ -7906,6 +8006,7 @@ static uint8_t *test_aggregate(const uint8_t *state, const uint8_t *att, uint64_
 }
 
 static unsigned long gossip_votes, gossip_votes_applied; /* valid attestation steps sent as aggregates, and applied by the node */
+static unsigned long gossip_gloas, gossip_gloas_applied;  /* valid envelope and PTC message steps sent over gossip, and applied by the node */
 
 /*
  * A case through a node that gets its blocks over gossip: the peer publishes each valid block on
@@ -8002,6 +8103,9 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
         if (cols[c / 8] >> (c % 8) & 1) subnets[(c % sc) / 8] |= (uint8_t)(1u << ((c % sc) % 8));
     topics = 9 + (int)rd64(config + 352);
     for (int c = 0; c < 128; c++) topics += subnets[c / 8] >> (c % 8) & 1;
+#endif
+#if FORK >= FORK_GLOAS
+    topics += 4; /* execution_payload_bid, execution_payload, payload_attestation_message, proposer_preferences */
 #endif
     if (!*why) p2p_run(&n, &net, p2p_subscribed, topics, why);
     /* the events of the blocks and sidecars over gossip (node.md): a stream open over the case */
@@ -8150,8 +8254,12 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
             }
 #if FORK >= FORK_GLOAS
         } else if (tv_get(st, "execution_payload") || tv_get(st, "payload_attestation_message")) {
-            /* as in node mode: an ENVELOPE or PAYLOAD_ATTESTATION event, then the result of its work */
-            int env = tv_get(st, "execution_payload") != NULL;
+            /*
+             * A valid envelope of an imported block with no blobs, or a valid PTC message: over gossip
+             * first, on its topic at the tick's epoch. When the gossip checks drop it, and for the others,
+             * as in node mode: an ENVELOPE or PAYLOAD_ATTESTATION event. Then the result of its work.
+             */
+            int env = tv_get(st, "execution_payload") != NULL, sent = 0;
             tv nm = tv_get(st, env ? "execution_payload" : "payload_attestation_message");
             char key[128];
             uint64_t olen;
@@ -8159,8 +8267,27 @@ static void fc_gossip_case(tv parts, int *ran, const char **why) {
             const uint8_t *bytes = tv_bytes(tv_get(parts, key), &olen);
             size_t r = env ? 2 : 3;
             s->nresults[r] = 0;
-            shell_event(s, env ? EV_ENVELOPE : EV_PAYLOAD_ATTESTATION, (uint64_t)env, bytes, olen);
-            p2p_settle(&n, &net, why);
+            const uint8_t *e = env && olen >= 148 ? shell_block(s, bytes + 116) : NULL; /* the envelope's beacon_block_root, 16 into its message at 100 */
+            if (valid && (!env || (e && rd64(e + NB_STATUS) == NB_IMPORTED && rd64(e + 112) == 0))) { /* NodeBlock_blobs */
+                uint64_t epoch = now_ms < genesis_ms ? 0 : (now_ms - genesis_ms) / rd64(config + 120) / SLOTS_PER_EPOCH_RUNNER;
+                uint8_t topic[24] = {0}, list[24 + 128];
+                wr64(list, sizeof list);
+                CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), topic);
+                wr64(topic + 8, env ? GOSSIP_EXECUTION_PAYLOAD_TOPIC : GOSSIP_PAYLOAD_ATTESTATION_MESSAGE_TOPIC);
+                if (CALL(lantern_gossip_topic, topic, list) != 0) *why = "gossip_topic status";
+                if (!*why) p2p_publish(&net, list + 24, rd64(list + 16), bytes, olen, why);
+                for (int k = 0; k < 20 && !*why && !s->nresults[r]; k++) p2p_settle(&n, &net, why); /* its validation, then its work */
+                gossip_gloas++;
+                if (!*why && s->nresults[r]) {
+                    sent = 1;
+                    gossip_gloas_applied++;
+                    p2p_settle(&n, &net, why); /* the node's works after it: the head, engine_forkchoiceUpdated */
+                }
+            }
+            if (!sent && !*why) {
+                shell_event(s, env ? EV_ENVELOPE : EV_PAYLOAD_ATTESTATION, (uint64_t)env, bytes, olen);
+                p2p_settle(&n, &net, why);
+            }
             if (!*why && (s->nresults[r] > 1 || (s->nresults[r] == 1 && s->results[r][0] == 0) != valid))
                 *why = env ? "execution_payload: not the step's result" : "payload_attestation_message: not the step's result";
 #endif
@@ -14177,6 +14304,10 @@ int main(int argc, char **argv) {
     if (gshare_works) printf("NOTE: %lu gossip blocks and sidecars checked with %lu proposer states\n", gshare_works, gshare_states);
     if (head_due_checks) printf("NOTE: %lu node steps whose head was not due matched get_head\n", head_due_checks);
     if (gossip_votes) printf("NOTE: %lu of %lu valid attestations went to fork choice as gossip aggregates\n", gossip_votes_applied, gossip_votes);
+    if (gossip_gloas) printf("NOTE: %lu of %lu valid envelopes and PTC messages sent over gossip went to fork choice\n", gossip_gloas_applied, gossip_gloas);
+    if (env_by_range || env_by_root || env_sync_requests)
+        printf("NOTE: %lu envelopes served by range and %lu by root; %lu envelope requests of syncs answered\n", env_by_range, env_by_root,
+               env_sync_requests);
     if (drop_ran) printf("NOTE: the sidecar drop check passed\n");
     if (json_types_skipped) printf("NOTE: %lu JSON cases of types lantern does not define\n", json_types_skipped);
     if (fc_upstream_skips) printf("NOTE: %lu fork choice checks skipped as upstream faults (FC_UPSTREAM_FAULTS)\n", fc_upstream_skips);

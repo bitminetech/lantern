@@ -245,6 +245,8 @@ FUNCTION lantern_db_add
     beq     t0, t1, 5f
     li      t1, DB_STATE_DIFF
     beq     t0, t1, 5f
+    li      t1, DB_ENVELOPE
+    beq     t0, t1, 6f
     li      t1, DB_BLOB_SIDECAR
     beq     t0, t1, 4f
     li      t1, DB_COLUMN_SIDECAR
@@ -336,6 +338,25 @@ FUNCTION lantern_db_add
     bltu    t2, t3, 51b
     addi    t1, s3, 1
     sd      t1, DbSlot_state(s5)
+    j       9f
+6:  ld      t1, DbRecord_index(s2)          # an envelope: index 0, after its slot's block of its root, none yet
+    bnez    t1, 7f
+    ld      t1, DbSlot_block(s5)
+    beqz    t1, 7f
+    bltu    s3, t1, 7f
+    ld      t1, DbSlot_envelope(s5)
+    bnez    t1, 7f
+    li      t2, 0
+61: add     t3, s5, t2
+    ld      t1, DbSlot_root(t3)
+    add     t3, s2, t2
+    ld      t4, DbRecord_root(t3)
+    bne     t1, t4, 7f
+    addi    t2, t2, 8
+    li      t3, 32
+    bltu    t2, t3, 61b
+    addi    t1, s3, 1
+    sd      t1, DbSlot_envelope(s5)
 9:  li      a0, LANTERN_OK
     LEAVE 0
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
@@ -379,7 +400,11 @@ FUNCTION lantern_db_scan
     sub     t0, t0, s8
     li      t1, DB_SEGMENT_SLOTS
     bgeu    t0, t1, 9f
-    ld      t0, DbRecord_kind(s9)           # the kind of its segment: kind / 2, 0 blocks, 1 sidecars, 2 states
+    ld      t0, DbRecord_kind(s9)           # the kind of its segment: kind / 2, 0 blocks, 1 sidecars, 2 states; an envelope 0
+    addi    t1, t0, -DB_ENVELOPE
+    seqz    t1, t1
+    addi    t1, t1, -1
+    and     t0, t0, t1
     srli    t0, t0, 1
     bne     t0, s3, 9f
     sd      s7, (L + 8)(sp)

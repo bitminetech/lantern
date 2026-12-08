@@ -3682,15 +3682,18 @@ END_FUNCTION lantern_node_gossip_member
  * (seen, store, gossip, head, proposer, justified, settings, config, data, scratch, result, root,
  * index): the gossip validation of the topic gossip.topic for
  * the message in data, decoded with the fork's type. For beacon_block, blob_sidecar and
- * data_column_sidecar the proposer state first gets process_slots to the message's slot. A valid
- * beacon_block gives its root and blob count, and at index + 8 its bid's NODE_BID_BYTES (gloas;
- * else zero); a valid blob_sidecar the root of its block header and its index. s1 args, s2 the message, s3 scratch, s4 result, s5 root, s6 the topic, s7 the
- * slot, s8 the proposer state, s9 index, s10 the scratch size, restored on return.
- * Locals: L the arguments past the eighth of its calls, L+16 a slot, L+24 a result, L+32 its
- * inputs, in a table of its own (a NodeGossip, in s1).
+ * data_column_sidecar (to fulu), execution_payload_bid and proposer_preferences the proposer
+ * state first gets process_slots to the message's slot. A valid beacon_block gives its root and
+ * blob count, and at index + 8 its bid's NODE_BID_BYTES (gloas; else zero); a valid blob_sidecar
+ * the root of its block header and its index; a valid gloas data_column_sidecar or
+ * execution_payload its beacon_block_root (and a column its index); a valid execution_payload_bid
+ * its value at index. s1 args, s2 the message, s3 scratch, s4 result, s5 root, s6 the topic, s7
+ * the slot, s8 the proposer state, s9 index, s10 the scratch size, restored on return. Locals: L
+ * the arguments past the eighth of its calls, L+16 a slot, L+24 a result, L+32 its inputs, in a
+ * table of its own (a NodeGossip, in s1).
  */
 SPEC_FUNCTION node_gossip
-    ENTER 112
+    ENTER 144
     addi    s1, sp, L + 32                  # its inputs, in a table of its own
     sd      a0, NodeGossip_seen(s1)
     sd      a1, NodeGossip_store(s1)
@@ -3700,16 +3703,30 @@ SPEC_FUNCTION node_gossip
     sd      t0, NodeGossip_topic(s1)
     ld      t0, 16(a2)
     sd      t0, NodeGossip_subnet(s1)
+.if FORK >= FORK_GLOAS
+    ld      t0, 8(a2)                       # gloas bid and preferences: the head node and the envelope
+    li      t1, GOSSIP_EXECUTION_PAYLOAD_BID
+    beq     t0, t1, 102f
+    li      t1, GOSSIP_PROPOSER_PREFERENCES
+    bne     t0, t1, 103f
+102: ld     t0, (NodeGossip_fc_head - NodeGossip_time_ms)(a2)
+    sd      t0, NodeGossip_fc_head(s1)
+    ld      t0, (NodeGossip_fc_head - NodeGossip_time_ms + 8)(a2)
+    sd      t0, (NodeGossip_fc_head + 8)(s1)
+    ld      t0, (NodeGossip_envelope - NodeGossip_time_ms)(a2)
+    sd      t0, NodeGossip_envelope(s1)
+103:
+.endif
     sd      a3, NodeGossip_head(s1)
     sd      a4, NodeGossip_proposer(s1)
     sd      a5, NodeGossip_justified(s1)
     sd      a6, NodeGossip_settings(s1)
     sd      a7, NodeGossip_config(s1)
-    ld      s2, (112 + 96)(sp)              # the ninth to thirteenth arguments: data, scratch, result, root, index
-    ld      s3, (112 + 96 + 8)(sp)
-    ld      s4, (112 + 96 + 16)(sp)
-    ld      s5, (112 + 96 + 24)(sp)
-    ld      s9, (112 + 96 + 32)(sp)
+    ld      s2, (144 + 96)(sp)              # the ninth to thirteenth arguments: data, scratch, result, root, index
+    ld      s3, (144 + 96 + 8)(sp)
+    ld      s4, (144 + 96 + 16)(sp)
+    ld      s5, (144 + 96 + 24)(sp)
+    ld      s9, (144 + 96 + 32)(sp)
     ld      s10, 0(s3)
     sd      zero, 0(s4)
     sd      zero, 0(s9)
@@ -3773,6 +3790,20 @@ SPEC_FUNCTION node_gossip
     li      t0, GOSSIP_DATA_COLUMN_SIDECAR
     beq     s6, t0, 1f
 .endif
+.if FORK >= FORK_GLOAS
+    ADDRESS a0, lantern_type_SignedExecutionPayloadBid
+    li      t0, GOSSIP_EXECUTION_PAYLOAD_BID
+    beq     s6, t0, 1f
+    ADDRESS a0, lantern_type_SignedExecutionPayloadEnvelope
+    li      t0, GOSSIP_EXECUTION_PAYLOAD
+    beq     s6, t0, 1f
+    ADDRESS a0, lantern_type_PayloadAttestationMessage
+    li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    beq     s6, t0, 1f
+    ADDRESS a0, lantern_type_SignedProposerPreferences
+    li      t0, GOSSIP_PROPOSER_PREFERENCES
+    beq     s6, t0, 1f
+.endif
     li      t0, LANTERN_GOSSIP_IGNORE       # a topic of no type in this fork
     sd      t0, 0(s4)
     li      a0, LANTERN_OK
@@ -3811,6 +3842,23 @@ SPEC_FUNCTION node_gossip
     LDQ     s7, s2, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot
     j       14f
 13:
+.endif
+.if FORK >= FORK_GLOAS
+    li      t0, GOSSIP_EXECUTION_PAYLOAD_BID   # a bid: its slot
+    bne     s6, t0, 15f
+    PART    t0, t1, s2, SignedExecutionPayloadBid_message
+    ld      s7, ExecutionPayloadBid_slot(t0)
+    j       14f
+15: li      t0, GOSSIP_PROPOSER_PREFERENCES    # preferences: compute_shuffling_lookahead_start_slot of the proposal epoch
+    bne     s6, t0, 20f
+    ld      t0, (SignedProposerPreferences_message + ProposerPreferences_proposal_slot)(s2)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    li      t1, MIN_SEED_LOOKAHEAD
+    li      s7, 0
+    bltu    t0, t1, 14f
+    sub     t0, t0, t1
+    slli    s7, t0, LOG2_SLOTS_PER_EPOCH
+    j       14f
 .endif
     j       20f
 14: ld      t0, NODE_STATE_SLOT(s8)
@@ -4004,8 +4052,16 @@ SPEC_FUNCTION node_gossip
 .if FORK >= FORK_GLOAS
     li      t0, GOSSIP_DATA_COLUMN_SIDECAR  # gloas: the post-state of the sidecar's block, its root
     bne     s6, t0, 40f
+    addi    a0, s2, DataColumnSidecar_beacon_block_root
+    ld      a1, NodeGossip_justified(s1)
+    call    lantern_node_gossip_held
+    bnez    a0, 97f
+    ld      a0, NodeGossip_seen(s1)
+    ld      a1, NodeGossip_store(s1)
+    mv      a2, s2
+    addi    a3, s1, NodeGossip_time_ms
     addi    a4, s1, NodeGossip_subnet
-    ld      a5, NodeGossip_proposer(s1)
+    ld      a5, NodeGossip_justified(s1)
     ld      a6, NodeGossip_settings(s1)
     mv      a7, s3
     sd      s4, L(sp)
@@ -4019,7 +4075,107 @@ SPEC_FUNCTION node_gossip
     COPY32  s5, t1
     li      a0, LANTERN_OK
     j       99f
-40:
+40: li      t0, GOSSIP_EXECUTION_PAYLOAD    # the envelope: the post-state of its block
+    bne     s6, t0, 41f
+    PART    s8, t1, s2, SignedExecutionPayloadEnvelope_message
+    addi    a0, s8, ExecutionPayloadEnvelope_beacon_block_root
+    ld      a1, NodeGossip_justified(s1)
+    call    lantern_node_gossip_held
+    bnez    a0, 97f
+    ld      a0, NodeGossip_seen(s1)
+    ld      a1, NodeGossip_store(s1)
+    mv      a2, s2
+    ld      a3, NodeGossip_justified(s1)
+    mv      a4, s3
+    mv      a5, s4
+    call    lantern_validate_execution_payload_envelope_gossip
+    bnez    a0, 98f
+    ld      t0, 0(s4)                       # a valid envelope: its beacon_block_root
+    bnez    t0, 99f
+    addi    t1, s8, ExecutionPayloadEnvelope_beacon_block_root
+    COPY32  s5, t1
+    li      a0, LANTERN_OK
+    j       99f
+41: li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  # a PTC message: the head state
+    bne     s6, t0, 42f
+    ld      a4, NodeGossip_head(s1)
+    mv      a5, s3
+    mv      a6, s4
+    call    lantern_validate_payload_attestation_message_gossip
+    j       98f
+42: li      t0, GOSSIP_EXECUTION_PAYLOAD_BID   # a bid: the parent's post-state at head, the bid state, the parent's envelope
+    bne     s6, t0, 44f
+    PART    t0, t1, s2, SignedExecutionPayloadBid_message
+    addi    a0, t0, ExecutionPayloadBid_parent_block_root
+    li      a1, 0
+    ld      t0, NodeGossip_proposer(s1)
+    beqz    t0, 421f
+    ld      a1, NodeGossip_head(s1)
+421: call   lantern_node_gossip_held
+    bnez    a0, 97f
+    li      s8, 0                           # the envelope, decoded
+    ld      a1, NodeGossip_envelope(s1)
+    beqz    a1, 43f
+    ADDRESS a0, lantern_type_SignedExecutionPayloadEnvelope
+    mv      a2, s3
+    call    lantern_node_decode
+    li      t0, 1
+    beq     a0, t0, 8f
+    bgtu    a0, t0, 43f                     # bytes of no envelope: as none
+    mv      s8, a1
+43: ld      a0, NodeGossip_seen(s1)
+    ld      a1, NodeGossip_store(s1)
+    mv      a2, s2
+    addi    a3, s1, NodeGossip_time_ms
+    addi    a4, s1, NodeGossip_fc_head
+    ld      a5, NodeGossip_head(s1)
+    ld      a6, NodeGossip_proposer(s1)
+    mv      a7, s8
+    sd      s3, L(sp)
+    sd      s4, (L + 8)(sp)
+    call    lantern_validate_execution_payload_bid_gossip
+    bnez    a0, 98f
+    ld      t0, 0(s4)                       # a valid bid: its value at index
+    bnez    t0, 99f
+    PART    t0, t1, s2, SignedExecutionPayloadBid_message
+    ld      t0, ExecutionPayloadBid_value(t0)
+    sd      t0, 0(s9)
+    li      a0, LANTERN_OK
+    j       99f
+44: li      t0, GOSSIP_PROPOSER_PREFERENCES    # preferences: the dependent state
+    bne     s6, t0, 45f
+    ld      t0, NodeGossip_proposer(s1)
+    bnez    t0, 441f
+    ld      a0, NodeGossip_store(s1)        # none: IGNORE when the spec reads it (a node at or below the dependent slot)
+    ld      a1, NodeGossip_seen(s1)
+    addi    a2, s2, SignedProposerPreferences_message + ProposerPreferences_dependent_root
+    call    lantern_block_lookup
+    li      t0, 2
+    bne     a1, t0, 441f
+    ld      t0, (SignedProposerPreferences_message + ProposerPreferences_proposal_slot)(s2)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH    # compute_shuffling_dependent_slot of the proposal epoch
+    li      t1, MIN_SEED_LOOKAHEAD
+    li      t2, 0
+    bltu    t0, t1, 442f
+    sub     t0, t0, t1
+    slli    t2, t0, LOG2_SLOTS_PER_EPOCH
+442: beqz   t2, 443f
+    addi    t2, t2, -1
+443: bgtu   a3, t2, 441f
+    li      t0, LANTERN_GOSSIP_IGNORE
+    sd      t0, 0(s4)
+    j       97f
+441: ld     a0, NodeGossip_seen(s1)
+    ld      a1, NodeGossip_store(s1)
+    mv      a2, s2
+    addi    a3, s1, NodeGossip_time_ms
+    addi    a4, s1, NodeGossip_fc_head
+    ld      a5, NodeGossip_proposer(s1)
+    mv      a6, s3
+    mv      a7, s4
+    call    lantern_validate_proposer_preferences_gossip
+    j       98f
+45:
 .elseif FORK >= FORK_FULU
     li      t0, GOSSIP_DATA_COLUMN_SIDECAR
     bne     s6, t0, 40f
@@ -4054,12 +4210,37 @@ SPEC_FUNCTION node_gossip
     j       99f
 7:  li      t0, LANTERN_GOSSIP_REJECT       # no SSZ encoding of the type
     sd      t0, 0(s4)
-    li      a0, LANTERN_OK
+97: li      a0, LANTERN_OK
     j       99f
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
 99: sd      s10, 0(s3)
-    LEAVE 112
+    LEAVE 144
 SPEC_END node_gossip
+
+.if FORK >= FORK_GLOAS
+/*
+ * a0 = 0 when the gloas check of the root at a0 may run with the state a1: a1 is not 0, or the
+ * root is no node of the store (the spec reads the state of a node only); else
+ * LANTERN_GOSSIP_IGNORE in the result s4 and a0 = 1 (node.md, lantern_node_gossip). s1 the inputs
+ * of node_gossip, s4 its result.
+ */
+LOCAL_FUNCTION lantern_node_gossip_held
+    FRAME 0
+    bnez    a1, 1f
+    mv      a2, a0
+    ld      a0, NodeGossip_store(s1)
+    ld      a1, NodeGossip_seen(s1)
+    call    lantern_block_lookup
+    li      t0, 2
+    bne     a1, t0, 1f
+    li      t0, LANTERN_GOSSIP_IGNORE
+    sd      t0, 0(s4)
+    li      a0, 1
+    UNFRAME 0
+1:  li      a0, 0
+    UNFRAME 0
+END_FUNCTION lantern_node_gossip_held
+.endif
 
 .if FORK == FORK_DENEB || FORK == FORK_ELECTRA
 /*

@@ -886,8 +886,8 @@ The values of the metrics from the node and the store.
 | 144 | `justified_epoch` | u64 | The store's justified checkpoint's epoch |
 | 152 | `messages` | u64 | Entries of the messages part |
 | 160 | `streams` | u64 | Entries of the streams part |
-| 168 | `pool` | u64 x 14 | Pool entries by `topic`, the topic numbers 1 to 13; element 0 stays 0 |
-| 280 | | | Size |
+| 168 | `pool` | u64 x 18 | Pool entries by `topic`, the topic numbers 1 to 17; element 0 stays 0 |
+| 312 | | | Size |
 
 ## Type `NodeMetrics`
 
@@ -936,23 +936,23 @@ The counters and run time histograms of the metrics that the app keeps (app.md, 
 | 824 | `dv_failures` | u64 | discv5 steps that failed |
 | 832 | `rx_bytes` | u64 | Bytes of RECEIVED events |
 | 840 | `tx_bytes` | u64 | Bytes of SENT events |
-| 848 | `gossip_results` | u64 x 42 | GOSSIP works by `topic` and `result` |
-| 1184 | `served` | u64 x 16 | SERVE works by `method` |
-| 1312 | `work_seconds` | [`Histogram`](#type-histogram) x 44 | Run time of each work, by the kind's slot (`METRIC_WORK_SLOTS`), work bounds |
-| 6240 | `work_failures` | u64 x 44 | Works of a result other than LANTERN_OK, by slot |
-| 6592 | `epoch_transitions` | u64 | SLOTS works to, and IMPORT_BLOCK works of a block in, a later epoch than their state's slot |
-| 6600 | `epoch_seconds` | [`Histogram`](#type-histogram) | Their run times, work bounds |
-| 6712 | `gossip_seconds` | [`Histogram`](#type-histogram) x 14 | Run times of GOSSIP works by `topic`, work bounds |
-| 8280 | `step_seconds` | [`Histogram`](#type-histogram) | Run time of each lantern_node_step, work bounds |
-| 8392 | `log_lines` | u64 x 4 | Log lines written, by `level` |
-| 8424 | `api_classes` | u64 x 4 | Answers by `class`: the status's first digit 2 to 5 |
-| 8456 | `db_records` | u64 x 3 | NODE_ACT_DB_APPEND by `kind` (block, sidecar), NODE_ACT_DB_ARCHIVE (state) |
-| 8480 | `db_bytes` | u64 x 3 | Bytes of the appended records' buffers, by `kind` |
-| 8504 | `db_anchors` | u64 | anchor.ssz files written (app.md, `NODE_ACT_DB_STATE`) |
-| 8512 | `db_drops` | u64 | NODE_ACT_DB_DROP actions |
-| 8520 | `db_failures` | u64 | Writes to the data directory that failed (a cannot write line) |
-| 8528 | `anchor_seconds` | [`Histogram`](#type-histogram) | Run time of each anchor.ssz write, from lantern_node_state_bytes to the synced directory, default bounds |
-| 8640 | | | Size |
+| 848 | `gossip_results` | u64 x 54 | GOSSIP works by `topic` and `result` |
+| 1280 | `served` | u64 x 18 | SERVE works by `method` |
+| 1424 | `work_seconds` | [`Histogram`](#type-histogram) x 44 | Run time of each work, by the kind's slot (`METRIC_WORK_SLOTS`), work bounds |
+| 6352 | `work_failures` | u64 x 44 | Works of a result other than LANTERN_OK, by slot |
+| 6704 | `epoch_transitions` | u64 | SLOTS works to, and IMPORT_BLOCK works of a block in, a later epoch than their state's slot |
+| 6712 | `epoch_seconds` | [`Histogram`](#type-histogram) | Their run times, work bounds |
+| 6824 | `gossip_seconds` | [`Histogram`](#type-histogram) x 18 | Run times of GOSSIP works by `topic`, work bounds |
+| 8840 | `step_seconds` | [`Histogram`](#type-histogram) | Run time of each lantern_node_step, work bounds |
+| 8952 | `log_lines` | u64 x 4 | Log lines written, by `level` |
+| 8984 | `api_classes` | u64 x 4 | Answers by `class`: the status's first digit 2 to 5 |
+| 9016 | `db_records` | u64 x 3 | NODE_ACT_DB_APPEND by `kind` (block, sidecar), NODE_ACT_DB_ARCHIVE (state) |
+| 9040 | `db_bytes` | u64 x 3 | Bytes of the appended records' buffers, by `kind` |
+| 9064 | `db_anchors` | u64 | anchor.ssz files written (app.md, `NODE_ACT_DB_STATE`) |
+| 9072 | `db_drops` | u64 | NODE_ACT_DB_DROP actions |
+| 9080 | `db_failures` | u64 | Writes to the data directory that failed (a cannot write line) |
+| 9088 | `anchor_seconds` | [`Histogram`](#type-histogram) | Run time of each anchor.ssz write, from lantern_node_state_bytes to the synced directory, default bounds |
+| 9200 | | | Size |
 
 ## Type `Histogram`
 
@@ -1207,9 +1207,9 @@ A label table of the metric table: a label's name and its values in element orde
 ### Rules
 
 - `status` (`status`): `pending`, `active`, `exited`, `withdrawable`.
-- `topic` (`topic`): `other`, `beacon_block`, `beacon_aggregate_and_proof`, `beacon_attestation`, `voluntary_exit`, `proposer_slashing`, `attester_slashing`, `sync_committee_contribution_and_proof`, `sync_committee`, `bls_to_execution_change`, `blob_sidecar`, `data_column_sidecar`, `light_client_finality_update`, `light_client_optimistic_update`.
+- `topic` (`topic`): `other`, `beacon_block`, `beacon_aggregate_and_proof`, `beacon_attestation`, `voluntary_exit`, `proposer_slashing`, `attester_slashing`, `sync_committee_contribution_and_proof`, `sync_committee`, `bls_to_execution_change`, `blob_sidecar`, `data_column_sidecar`, `light_client_finality_update`, `light_client_optimistic_update`, `execution_payload_bid`, `execution_payload`, `payload_attestation_message`, `proposer_preferences`.
 - `result` (`result`): `accept`, `ignore`, `reject`.
-- `method` (`method`): `other`, `status`, `goodbye`, `beacon_blocks_by_range`, `beacon_blocks_by_root`, `ping`, `metadata`, `blob_sidecars_by_range`, `blob_sidecars_by_root`, `data_column_sidecars_by_range`, `data_column_sidecars_by_root`, `beacon_blocks_by_head`, `light_client_bootstrap`, `light_client_updates_by_range`, `light_client_finality_update`, `light_client_optimistic_update`.
+- `method` (`method`): `other`, `status`, `goodbye`, `beacon_blocks_by_range`, `beacon_blocks_by_root`, `ping`, `metadata`, `blob_sidecars_by_range`, `blob_sidecars_by_root`, `data_column_sidecars_by_range`, `data_column_sidecars_by_root`, `beacon_blocks_by_head`, `light_client_bootstrap`, `light_client_updates_by_range`, `light_client_finality_update`, `light_client_optimistic_update`, `execution_payload_envelopes_by_range`, `execution_payload_envelopes_by_root`.
 - `direction` (`direction`): `inbound`, `outbound`.
 - `level` (`level`): `error`, `warn`, `info`, `debug`.
 - `class` (`class`): `2xx`, `3xx`, `4xx`, `5xx`.

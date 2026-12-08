@@ -727,7 +727,9 @@
 .set REQRESP_LIGHT_CLIENT_UPDATES_BY_RANGE, 13
 .set REQRESP_LIGHT_CLIENT_FINALITY_UPDATE, 14
 .set REQRESP_LIGHT_CLIENT_OPTIMISTIC_UPDATE, 15
-.set REQRESP_METHODS, 15
+.set REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_RANGE, 16  /* gloas */
+.set REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, 17   /* gloas */
+.set REQRESP_METHODS, 17
 
 /* ChunkHeader: the parts of a req/resp chunk before its payload (req-resp.md) */
 .set ChunkHeader_kind, 0               /* CHUNK_REQUEST or CHUNK_RESPONSE */
@@ -762,7 +764,11 @@
 .set GOSSIP_DATA_COLUMN_SIDECAR, 11    /* data_column_sidecar_{subnet_id} */
 .set GOSSIP_LIGHT_CLIENT_FINALITY_UPDATE, 12
 .set GOSSIP_LIGHT_CLIENT_OPTIMISTIC_UPDATE, 13
-.set GOSSIP_NAMES, 13
+.set GOSSIP_EXECUTION_PAYLOAD_BID, 14  /* gloas */
+.set GOSSIP_EXECUTION_PAYLOAD, 15      /* gloas */
+.set GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, 16  /* gloas */
+.set GOSSIP_PROPOSER_PREFERENCES, 17   /* gloas */
+.set GOSSIP_NAMES, 17
 
 /*
  * Scratch of lantern_verify_data_column_sidecar_kzg_proofs for a sidecar of n
@@ -943,7 +949,10 @@
 .set Node_head_status, Node_base_slot + 1624  /* gloas: the payload status of the head node (PAYLOAD_STATUS_EMPTY or FULL); 0 before gloas */
 .set Node_event_status, Node_base_slot + 1632  /* gloas: the head's payload status at the last head_v2 event */
 .set Node_metrics, Node_base_slot + 1640  /* NodeMetrics (metrics.md): the counters and delay histograms of the metrics */
-.set NODE_FIXED, Node_metrics + NodeMetrics__mem
+.set Node_envelope_slot, Node_metrics + NodeMetrics__mem  /* gloas: ExecutionPayloadEnvelopesByRange serves from this slot */
+.set Node_envelope_ms, Node_envelope_slot + 8   /* gloas: the time_ms of the last envelope fetch, or 0 */
+.set Node_envelope_peer, Node_envelope_slot + 16  /* the peers part index the envelope fetch looks from */
+.set NODE_FIXED, Node_envelope_slot + 24
 .set Eth1Count_number, 0               /* Eth1Count (node.md) */
 .set Eth1Count_count, 8
 .set Eth1Count_root, 16
@@ -1025,6 +1034,11 @@
 .set NODE_ENVELOPE_IMPORTING, 5        /* an IMPORT_ENVELOPE work is queued */
 .set NODE_ENVELOPE_IMPORTED, 6         /* in store.payloads */
 .set NODE_ENVELOPE_INVALID, 7
+.set NODE_ENVELOPE_SLOT_END, 100 + 80 + 540  /* in a SignedExecutionPayloadEnvelope's SSZ bytes: the end of its payload's slot_number */
+.set NODE_ENVELOPE_FIXED, NODE_ENVELOPE_SLOT_END + 20  /* the least SSZ size of a SignedExecutionPayloadEnvelope: then its requests' 5 offsets */
+.set NODE_COLUMN_GLOAS_FIXED, 56       /* a gloas DataColumnSidecar: the least SSZ size, and its first offset (at 8); fulu's is larger */
+.set NODE_COLUMN_GLOAS_SLOT, 16        /* its slot */
+.set NODE_COLUMN_GLOAS_ROOT, 24        /* its beacon_block_root */
 
 /* NodeBlob: a blob sidecar the node holds */
 .set NodeBlob_block_root, 0            /* hash_tree_root of its signed_block_header.message */
@@ -1110,18 +1124,24 @@
 .set NODE_MESSAGE_VOTE, 6              /* a valid aggregate: its vote goes to fork choice once its slot is past */
 .set NODE_MESSAGE_VOTING, 7            /* a valid aggregate: its GOSSIP_VOTE work is queued */
 
-/* NodeGossip: the inputs of lantern_node_gossip */
+/*
+ * NodeGossip: the inputs of lantern_node_gossip, in the table it keeps; its gossip argument is
+ * the 48 bytes from time_ms (node.md, NodeGossip). A caller of no gloas bid or preferences
+ * message fills the table to subnet only.
+ */
 .set NodeGossip_seen, 0
 .set NodeGossip_store, 8
-.set NodeGossip_time_ms, 16
-.set NodeGossip_topic, 24              /* GOSSIP_* */
-.set NodeGossip_subnet, 32
-.set NodeGossip_head, 40               /* head_state */
-.set NodeGossip_proposer, 48           /* proposer_state, or 0 */
-.set NodeGossip_justified, 56          /* justified_state, or 0 */
-.set NodeGossip_settings, 64           /* asm-crypto KzgSettings, or 0 */
-.set NodeGossip_config, 72             /* the node's Config */
-.set NodeGossip__mem, 80
+.set NodeGossip_head, 16               /* head_state */
+.set NodeGossip_proposer, 24           /* proposer_state, or 0 */
+.set NodeGossip_justified, 32          /* justified_state, or 0 */
+.set NodeGossip_settings, 40           /* asm-crypto KzgSettings, or 0 */
+.set NodeGossip_config, 48             /* the node's Config */
+.set NodeGossip_time_ms, 56
+.set NodeGossip_topic, 64              /* GOSSIP_* */
+.set NodeGossip_subnet, 72
+.set NodeGossip_fc_head, 80            /* gloas: the ForkChoiceNode of the head: its store index, then head_status */
+.set NodeGossip_envelope, 96           /* gloas: a ByteList of the bid's parent's envelope, or 0 */
+.set NodeGossip__mem, 104
 
 /* NodeAnchor: the input of lantern_node_init */
 .set NodeAnchor_root, 0                /* hash_tree_root of the anchor block */
@@ -1264,7 +1284,7 @@
 .set NODE_WORK_ATTESTATION, 4          /* a: the target checkpoint state, or 0; data: the attestation */
 .set NODE_WORK_ATTESTER_SLASHING, 5    /* a: the justified root's block state; data: the slashing */
 .set NODE_WORK_SERVE, 6                /* data: a block's or sidecar's SSZ bytes; target: the stream Handle; arg: the protocol version + 256 * the method */
-.set NODE_WORK_GOSSIP, 7               /* a: head state; b: proposer state; c: justified state; data: the message; target: its Handle; arg: topic + 256 * subnet */
+.set NODE_WORK_GOSSIP, 7               /* a: head state; b: proposer state; c: justified state (gloas: node.md, the gossip states); data: the message; target: its Handle; arg: topic + 256 * subnet */
 .set NODE_WORK_SYNC_BLOCK, 8           /* data: a block's SSZ bytes from a response; target: its NodeBlock index */
 .set NODE_WORK_BLOB, 9                 /* data: a sidecar's SSZ bytes from a response; target: its NodeBlob index; arg: 0 BlobSidecar, 1 DataColumnSidecar */
 .set NODE_WORK_NEW_PAYLOAD, 10         /* data: a block's SSZ bytes, or with a gloas envelope's; a: 0, or the envelope's block's post-state; target: the NodeBlock index; arg: the JSON-RPC id */
@@ -1384,7 +1404,8 @@
 .set DbSlot_sidecar_last, 64
 .set DbSlot_indices, 72                /* bit i % 8 of byte i / 8 for each sidecar index i */
 .set DbSlot_state, 88                  /* 0, or the offset + 1 of the state record */
-.set DbSlot__mem, 96
+.set DbSlot_envelope, 96               /* gloas: 0, or the offset + 1 of the envelope record */
+.set DbSlot__mem, 104
 .set DbRecord_kind, 0
 .set DbRecord_slot, 8
 .set DbRecord_index, 16
@@ -1397,6 +1418,7 @@
 .set DB_COLUMN_SIDECAR, 3
 .set DB_STATE, 4                        /* the full state of a state segment, at offset 0 */
 .set DB_STATE_DIFF, 5                   /* a diff against it */
+.set DB_ENVELOPE, 6                     /* gloas: a SignedExecutionPayloadEnvelope, in the block segment after its slot's block */
 .set DB_OFFSET_MAX, 1 << 44             /* a record's offset is below this */
 .set DB_ARCHIVE_DIFF, 256               /* the app's archive_slots with --archive */
 .set DB_SEGMENT_SLOTS, 8192

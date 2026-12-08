@@ -234,6 +234,8 @@ FUNCTION lantern_db_add
     je      5f
     cmp     $DB_STATE_DIFF, %rax
     je      5f
+    cmp     $DB_ENVELOPE, %rax
+    je      6f
     cmp     $DB_BLOB_SIDECAR, %rax
     je      4f
     cmp     $DB_COLUMN_SIDECAR, %rax
@@ -317,6 +319,23 @@ FUNCTION lantern_db_add
     .endr
     lea     1(%r12), %rcx
     mov     %rcx, DbSlot_state(%r14)
+    jmp     9f
+6:  cmpq    $0, DbRecord_index(%rbp)        # an envelope: index 0, after its slot's block of its root, none yet
+    jne     7f
+    mov     DbSlot_block(%r14), %rcx
+    test    %rcx, %rcx
+    jz      7f
+    cmp     %rcx, %r12
+    jb      7f
+    cmpq    $0, DbSlot_envelope(%r14)
+    jne     7f
+    .irp off, 0, 8, 16, 24
+    mov     (DbSlot_root + \off)(%r14), %rcx
+    cmp     (DbRecord_root + \off)(%rbp), %rcx
+    jne     7f
+    .endr
+    lea     1(%r12), %rcx
+    mov     %rcx, DbSlot_envelope(%r14)
 9:  xor     %eax, %eax
     LEAVE 0
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
@@ -365,7 +384,10 @@ FUNCTION lantern_db_scan
     jb      9f
     cmp     $DB_SEGMENT_SLOTS, %rax
     jae     9f
-    mov     DbRecord_kind(%rdi), %rax       # the kind of its segment: kind / 2, 0 blocks, 1 sidecars, 2 states
+    mov     DbRecord_kind(%rdi), %rax       # the kind of its segment: kind / 2, 0 blocks, 1 sidecars, 2 states; an envelope 0
+    xor     %ecx, %ecx
+    cmp     $DB_ENVELOPE, %rax
+    cmove   %rcx, %rax
     shr     $1, %rax
     cmp     %r12, %rax
     jne     9f

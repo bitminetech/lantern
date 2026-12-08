@@ -250,6 +250,8 @@ FUNCTION lantern_db_add
     b.eq    4f
     cmp     x9, #DB_STATE_DIFF
     b.eq    4f
+    cmp     x9, #DB_ENVELOPE
+    b.eq    5f
     cmp     x9, #DB_BLOB_SIDECAR
     ccmp    x9, #DB_COLUMN_SIDECAR, #4, ne
     b.ne    7f
@@ -336,20 +338,25 @@ FUNCTION lantern_db_add
     cset    x11, eq
     cmp     x10, x11
     b.ne    7f
-    ldp     x10, x11, [x23, #DbSlot_root]
-    ldp     x12, x13, [x20, #DbRecord_root]
-    eor     x10, x10, x12
-    eor     x11, x11, x13
-    orr     x10, x10, x11
-    ldp     x11, x12, [x23, #(DbSlot_root + 16)]
-    ldp     x13, x14, [x20, #(DbRecord_root + 16)]
-    eor     x11, x11, x13
-    eor     x12, x12, x14
-    orr     x11, x11, x12
-    orr     x10, x10, x11
-    cbnz    x10, 7f
+    add     x14, x23, #DbSlot_root          /* its root */
+    add     x15, x20, #DbRecord_root
+    NE32    x14, x15, 7f
     add     x10, x21, #1
     str     x10, [x23, #DbSlot_state]
+    b       9f
+5:  ldr     x10, [x20, #DbRecord_index]     /* an envelope: index 0, after its slot's block of its root, none yet */
+    cbnz    x10, 7f
+    ldr     x10, [x23, #DbSlot_block]
+    cbz     x10, 7f
+    cmp     x21, x10
+    b.lo    7f
+    ldr     x10, [x23, #DbSlot_envelope]
+    cbnz    x10, 7f
+    add     x14, x23, #DbSlot_root          /* its root */
+    add     x15, x20, #DbRecord_root
+    NE32    x14, x15, 7f
+    add     x10, x21, #1
+    str     x10, [x23, #DbSlot_envelope]
 9:  mov     x0, #LANTERN_OK
     LEAVE 0
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
@@ -398,7 +405,9 @@ FUNCTION lantern_db_scan
     MOVQ    x12, DB_SEGMENT_SLOTS
     cmp     x11, x12
     b.hs    9f
-    ldr     x11, [x27, #DbRecord_kind]      /* the kind of its segment: kind / 2, 0 blocks, 1 sidecars, 2 states */
+    ldr     x11, [x27, #DbRecord_kind]      /* the kind of its segment: kind / 2, 0 blocks, 1 sidecars, 2 states; an envelope 0 */
+    cmp     x11, #DB_ENVELOPE
+    csel    x11, xzr, x11, eq
     lsr     x11, x11, #1
     cmp     x11, x21
     b.ne    9f

@@ -81,11 +81,13 @@ PROFILE_BOUNDS = len(BOUNDS["ticks"][1])
 TOPICS = ["other", "beacon_block", "beacon_aggregate_and_proof", "beacon_attestation", "voluntary_exit",
           "proposer_slashing", "attester_slashing", "sync_committee_contribution_and_proof", "sync_committee",
           "bls_to_execution_change", "blob_sidecar", "data_column_sidecar", "light_client_finality_update",
-          "light_client_optimistic_update"]  # by GOSSIP_*: 0 a topic of no name
+          "light_client_optimistic_update", "execution_payload_bid", "execution_payload", "payload_attestation_message",
+          "proposer_preferences"]  # by GOSSIP_*: 0 a topic of no name
 METHODS = ["other", "status", "goodbye", "beacon_blocks_by_range", "beacon_blocks_by_root", "ping", "metadata",
            "blob_sidecars_by_range", "blob_sidecars_by_root", "data_column_sidecars_by_range",
            "data_column_sidecars_by_root", "beacon_blocks_by_head", "light_client_bootstrap",
-           "light_client_updates_by_range", "light_client_finality_update", "light_client_optimistic_update"]  # by REQRESP_*
+           "light_client_updates_by_range", "light_client_finality_update", "light_client_optimistic_update",
+           "execution_payload_envelopes_by_range", "execution_payload_envelopes_by_root"]  # by REQRESP_*
 # NODE_WORK_* kinds by number (node.md), and the processing sub category of each.
 WORKS = ["none", "import_block", "justified_state", "target_state", "attestation", "attester_slashing", "serve",
          "gossip", "sync_block", "blob", "new_payload", "forkchoice", "slots", "upgrade", "replay", "backfill",
