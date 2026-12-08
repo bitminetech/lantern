@@ -2449,6 +2449,9 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS a0, lantern_type_SignedExecutionPayloadEnvelope
     li      t1, NODE_JSON_ENVELOPE
     beq     t0, t1, 9f
+    ADDRESS a0, lantern_type_PayloadAttestationMessage
+    li      t1, NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE
+    beq     t0, t1, 9f
 .endif
 .if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
 .if FORK >= FORK_BELLATRIX

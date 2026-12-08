@@ -1727,6 +1727,7 @@
 .set NODE_JSON_BLINDED_BEACON_BLOCK, 26    /* a BlindedBeaconBlock from bellatrix (produceBlockV3), a BeaconBlock before */
 .set NODE_JSON_BUILDER_BID, 27             /* a SignedBuilderBid of builder-specs, from bellatrix */
 .set NODE_JSON_ENVELOPE, 28                /* a SignedExecutionPayloadEnvelope, from gloas */
+.set NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE, 29  /* a PayloadAttestationMessage, from gloas */
 .set NODE_JSON_BLOCK_CONTENTS, 20        /* lantern's BlockContents, from deneb */
 .set NodePool_topic, 0                   /* NodePool (node.md): GOSSIP_* of the operation; 0 for a free entry */
 .set NodePool_state, 8                   /* NODE_POOL_* */

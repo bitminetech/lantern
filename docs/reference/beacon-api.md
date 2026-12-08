@@ -6829,13 +6829,13 @@ lantern_node_api_event(event)
     - The answer: 200 with no body when no operation fails.
     - Else 400: of the three single operations `{"code":400,"message":"BAD_REQUEST"}`; of the list, the IndexedErrorMessage of beacon-APIs, `{"code":400,"message":"BAD_REQUEST","failures":[{"index":<i>,"message":"REJECT"},…]}`, an item for each rejected operation in order, `index` its place in the list as a JSON number.
     - submitPoolAttesterSlashingsV2 requires `Eth-Consensus-Version` (the route); a fork whose `AttesterSlashing` type is not that of the store's slot: 400.
-  - submitPoolAttestationsV2: a JSON array of the fork's attestation type, `Attestation` before electra and `SingleAttestation` from electra (the spec's description), or with `Content-Type: application/octet-stream` the SSZ list of them.
+  - submitPoolAttestationsV2: a JSON array of the fork's attestation type, `Attestation` before electra and `SingleAttestation` from electra (the spec's description), or with `Content-Type: application/octet-stream` the SSZ list of them, at most `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` (the limit of the spec's SSZ list).
   - `Eth-Consensus-Version` is required (the route); a fork of the other type than the fork of the store's slot: 400.
   - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`.
     - Each attestation, in order: the gossip validation of beacon_attestation of its subnet, compute_subnet_for_attestation of the committee count of its target epoch in the head's post-state, its slot and its committee index, as phase0 validator.md places it, with the node's `Seen`.
     - Valid: it joins the pool and goes out on that subnet (the spec: the node MUST publish it); rejected: a failure; ignored: nothing more.
     - The answer: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
-  - publishAggregateAndProofsV2: a JSON array of the fork's `SignedAggregateAndProof` (phase0's before electra, electra's from electra), or with `Content-Type: application/octet-stream` the SSZ list of them (4-byte offsets, the type is of variable size).
+  - publishAggregateAndProofsV2: a JSON array of the fork's `SignedAggregateAndProof` (phase0's before electra, electra's from electra), or with `Content-Type: application/octet-stream` the SSZ list of them (4-byte offsets, the type is of variable size), at most `MAX_COMMITTEES_PER_SLOT * TARGET_AGGREGATORS_PER_COMMITTEE` (the limit of the spec's SSZ list).
   - `Eth-Consensus-Version` is required (the route); a fork of the other type than the fork of the store's slot: 400.
   - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`.
     - Each aggregate, in order: the gossip validation of beacon_aggregate_and_proof, with the node's `Seen`.
@@ -6855,6 +6855,13 @@ lantern_node_api_event(event)
     - Valid: it goes out on its topic; it joins no pool, as an aggregate.
     - Rejected: a failure; ignored: nothing more.
     - The answer: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
+  - submitPayloadAttestationMessages, from gloas: a JSON array of `PayloadAttestationMessage`, or with `Content-Type: application/octet-stream` the SSZ list of them (items of 146 bytes), at most `PTC_SIZE` (the spec's `List[PayloadAttestationMessage, PTC_SIZE]`).
+  - `Eth-Consensus-Version` is required (the route); a fork before gloas, or a store's slot of a fork before gloas: 400.
+  - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`.
+    - Each message, in order: the gossip validation of payload_attestation_message, with the node's `Seen`.
+    - Valid: it joins the pool with its `data.slot`, goes out on its topic, and goes to fork choice as one from gossip (node.md, `NODE_WORK_PTC_MESSAGE`); the spec's description: the node will "store it in the pool and broadcast it globally to the network".
+    - Rejected: a failure; ignored: nothing more.
+    - The answer: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
   - prepareBeaconCommitteeSubnet: a JSON array of the spec's items, decoded as lantern's `BeaconCommitteeSubscription` (`validator_index`, `committee_index`, `committees_at_slot`, `slot`, `is_aggregator`).
   - An item whose `committees_at_slot` is 0 or above `MAX_COMMITTEES_PER_SLOT`, or whose `committee_index` is not below it, or a body of no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`, and none applies.
     - Each item with `is_aggregator`: the node joins beacon_attestation of compute_subnet_for_attestation(`committees_at_slot`, `slot`, `committee_index`) (phase0 validator.md) and keeps it until the store's slot is past `slot` (node.md, the subscriptions); the pool keeps the subnet's attestations, which getAggregatedAttestationV2 aggregates (the spec: "announce subnet topic subscription on gossipsub" and "aggregate attestations received on that subnet").
@@ -6869,7 +6876,7 @@ lantern_node_api_event(event)
     - Each item: the node's `NodeProposer` entry of its `validator_index` takes its `fee_recipient` until the store's epoch + 3, exclusive (the spec: it persists "through the epoch in which the call is submitted and for a further two epochs after that"); an index the node does not know is kept too (the spec: such requests "will be accepted").
     - With no entry of its index: a free entry, one past its epoch, else a new one while the part has room; else the item is dropped.
     - The answer: 200 with no body.
-  - registerValidator: a JSON array of `SignedValidatorRegistrationV1` (builder-specs v0.6.1, include/types.inc), or with `Content-Type: application/octet-stream` the SSZ list of them (items of 180 bytes).
+  - registerValidator: a JSON array of `SignedValidatorRegistrationV1` (builder-specs v0.6.1, include/types.inc), or with `Content-Type: application/octet-stream` the SSZ list of them (items of 180 bytes), at most `VALIDATOR_REGISTRY_LIMIT` (the limit of the spec's SSZ list).
   - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`, and none applies.
     - Each registration, in order: eligible when its `pubkey` is a validator of the head's post-state that is active or pending at the state's current epoch (builder-specs is_eligible_for_registration: is_active_validator, or `activation_epoch` above the epoch).
     - Another is filtered out (beacon-APIs: registrations of unknown or exited validators "must be filtered out and not sent to the builder network"), with no failure.
@@ -8507,7 +8514,7 @@ lantern_node_api_submit_done(event)
 ### Function does
 
 - The body's bytes go (node.md, lantern_node_step).
-- Each valid operation joins the pool, goes out on its topic with `NODE_FLAG_SUBSCRIBED`, and an attester slashing to fork choice.
+- Each valid operation joins the pool, goes out on its topic with `NODE_FLAG_SUBSCRIBED`, and an attester slashing or a payload attestation message to fork choice.
 - Then the answer to the connection.
 
 ### Function never

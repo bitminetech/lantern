@@ -10797,6 +10797,9 @@ LOCAL_FUNCTION lantern_node_submit_topic
     li      a0, GOSSIP_SYNC_COMMITTEE_CONTRIBUTION_AND_PROOF
     li      t1, API_OP_PUBLISH_CONTRIBUTION_AND_PROOFS
     beq     t0, t1, 9f
+    li      a0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    li      t1, API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    beq     t0, t1, 9f
     li      a0, 0
 9:  ret
 END_FUNCTION lantern_node_submit_topic
@@ -12441,8 +12444,16 @@ LOCAL_FUNCTION lantern_node_api_submit
     bne     t0, t1, 11f
     ori     a2, a2, API_ANSWER_SSZ
     sd      a2, 8(sp)
-11: ld      t0, ApiRoute_op(a1)             # the AttesterSlashing, attestation or aggregate type of the store's fork
-    li      t1, API_OP_SUBMIT_POOL_ATTESTATIONS_V2
+11: ld      t0, ApiRoute_op(a1)             # payload attestation messages: the header's fork and the store's of gloas on
+    li      t1, API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    bne     t0, t1, 13f
+    li      t2, FORK_GLOAS
+    ld      t1, ApiRoute_consensus_version(a1)
+    bltu    t1, t2, 80f
+    ld      t1, ApiView_fork(a4)
+    bltu    t1, t2, 80f
+    j       1f
+13: li      t1, API_OP_SUBMIT_POOL_ATTESTATIONS_V2   # the AttesterSlashing, attestation or aggregate type of the store's fork
     beq     t0, t1, 12f
     li      t1, API_OP_PUBLISH_AGGREGATE_AND_PROOFS_V2
     beq     t0, t1, 12f
@@ -12602,10 +12613,10 @@ END_FUNCTION lantern_node_proposer_put
 /*
  * The NODE_EV_WORK_DONE a0 of a NODE_WORK_API_SUBMIT (node.md, lantern_node_step): the body's
  * bytes go; each valid operation joins the pool, goes out on its topic with NODE_FLAG_SUBSCRIBED,
- * and an attester slashing to fork choice; then the answer to the connection. s1 the node, s2 the
- * store, s6 the actions. s3 the event, s4 the record, s7 the records left, s8 the failures, s9 the
- * topic, s10 the new id. Locals: L 1 when the pool keeps it, L+8 the answer's flags, L+16 a
- * sync message's subnet.
+ * and an attester slashing or a PTC message to fork choice; then the answer to the connection. s1
+ * the node, s2 the store, s6 the actions. s3 the event, s4 the record, s7 the records left, s8 the
+ * failures, s9 the topic, s10 the new id. Locals: L 1 when the pool keeps it, L+8 the answer's
+ * flags, L+16 a sync message's subnet.
  */
 LOCAL_FUNCTION lantern_node_api_submit_done
     ENTER 32
@@ -12659,7 +12670,14 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     li      a5, 0
     ld      a6, 8(s4)
     srli    a6, a6, 32
-    li      t1, GOSSIP_SYNC_COMMITTEE       # a sync message: its slot, its subnets
+    li      t1, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  # a PTC message: its data.slot
+    bne     s9, t1, 28f
+    ld      t0, 24(s4)
+    add     t0, s4, t0
+    ld      a4, (16 + 40)(t0)
+    li      a6, 0
+    j       22f
+28: li      t1, GOSSIP_SYNC_COMMITTEE       # a sync message: its slot, its subnets
     bne     s9, t1, 24f
     ld      t0, 24(s4)
     add     t0, s4, t0
@@ -12713,7 +12731,22 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     addi    t0, t0, 1
     sd      t0, (L + 16)(sp)
     j       26b
-3:  li      t0, GOSSIP_ATTESTER_SLASHING    # an attester slashing: on_attester_slashing with the justified root's state
+3:  li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  # a PTC message: on_payload_attestation_message with its block's post-state
+    bne     s9, t0, 31f
+    ld      t0, 24(s4)
+    add     a0, s4, t0
+    addi    a0, a0, 16 + 8
+    call    lantern_node_post_state
+    beqz    a0, 4f
+    mv      a1, a0
+    li      a0, NODE_WORK_PTC_MESSAGE
+    li      a2, 0
+    mv      a3, s10
+    li      a4, 0
+    li      a5, 0
+    call    lantern_node_work
+    j       6f
+31: li      t0, GOSSIP_ATTESTER_SLASHING    # an attester slashing: on_attester_slashing with the justified root's state
     bne     s9, t0, 4f
     addi    a0, s2, Store_justified_checkpoint + 8
     call    lantern_node_find_block
@@ -12816,6 +12849,8 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     li      t1, API_OP_SUBMIT_POOL_SYNC_COMMITTEE_SIGNATURES
     beq     t0, t1, 72f
     li      t1, API_OP_PUBLISH_CONTRIBUTION_AND_PROOFS
+    beq     t0, t1, 72f
+    li      t1, API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
     beq     t0, t1, 72f
     li      t1, API_OP_SUBMIT_POOL_BLS_TO_EXECUTION_CHANGE
     bne     t0, t1, 80f
@@ -13053,7 +13088,7 @@ END_FUNCTION lantern_node_submit_copy
  * s8 its end, s9 the next record, s10 the text's end, then the records left. Locals: L seen, L+8
  * the kind, L+16 the topic, L+24 the fork, L+32 the operations, L+40 1 for a list, L+48 where the
  * text goes on, L+56 an item's start, L+64 a NodeGossip, L+144 a JsonFault, L+272 a root, L+304
- * an index, then a bid's NODE_BID_BYTES.
+ * an index or an SSZ item's size, then a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_submit_run
     ENTER 384
@@ -13107,6 +13142,10 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     sub     t3, a0, t3
     seqz    t3, t3
     or      t2, t2, t3
+    li      t3, API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    sub     t3, a0, t3
+    seqz    t3, t3
+    or      t2, t2, t3
     sd      t2, (L + 40)(sp)
     sd      a0, (L + 48)(sp)
     call    lantern_node_submit_topic
@@ -13139,7 +13178,11 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     bne     a0, t0, 15f
     li      a0, NODE_JSON_CONTRIBUTION_AND_PROOF
     j       13f
-15: li      t0, GOSSIP_BEACON_ATTESTATION   # an attestation: of the fork's type
+15: li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  # a PTC message: PayloadAttestationMessage
+    bne     a0, t0, 18f
+    li      a0, NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE
+    j       13f
+18: li      t0, GOSSIP_BEACON_ATTESTATION   # an attestation: of the fork's type
     bne     a0, t0, 12f
     ld      t0, (L + 24)(sp)
     li      t1, FORK_ELECTRA
@@ -13268,34 +13311,44 @@ LOCAL_FUNCTION lantern_node_api_submit_run
 28: call    lantern_submit_ws                       # then only white space
     bne     a0, s10, 90f
     j       30f
-40: sd      a0, (L + 48)(sp)                # SSZ: attestations from electra items of 240 bytes
+40: sd      a0, (L + 48)(sp)                # SSZ: items of one size, at most the list's limit
     sub     t0, s10, a0
-    ld      t1, NodeAction_arg(s3)          # registrations: items of 180 bytes
-    andi    t1, t1, 255
+    li      t1, 180                         # registrations: SignedValidatorRegistrationV1
+    li      t4, VALIDATOR_REGISTRY_LIMIT
+    ld      t3, NodeAction_arg(s3)
+    andi    t3, t3, 255
     li      t2, API_OP_REGISTER_VALIDATOR
-    beq     t1, t2, 46f
-    ld      t1, (L + 16)(sp)
+    beq     t3, t2, 45f
+    li      t1, 146                         # PTC messages: PayloadAttestationMessage
+    li      t4, PTC_SIZE
+    ld      t3, (L + 16)(sp)
+    li      t2, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    beq     t3, t2, 45f
     li      t2, GOSSIP_BEACON_AGGREGATE_AND_PROOF
-    beq     t1, t2, 42f
-    ld      t1, (L + 24)(sp)
+    beq     t3, t2, 42f
+    ld      t3, (L + 24)(sp)
     li      t2, FORK_ELECTRA
-    bltu    t1, t2, 42f
-    li      t1, 240
-    divu    t2, t0, t1
+    bltu    t3, t2, 42f
+    li      t1, 240                         # attestations from electra: SingleAttestation
+    li      t4, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+45: divu    t2, t0, t1
     mul     t3, t2, t1
     bne     t3, t0, 90f
+    bgtu    t2, t4, 90f
     sd      t2, (L + 56)(sp)
+    sd      t1, (L + 304)(sp)
 41: ld      t2, (L + 56)(sp)
     beqz    t2, 30f
     ld      a0, (L + 48)(sp)
-    li      a1, 240
+    ld      a1, (L + 304)(sp)
     mv      a5, s9
     mv      a6, s8
     call    lantern_node_submit_copy
     bnez    a0, 97f
     mv      s9, a1
     ld      t0, (L + 48)(sp)
-    addi    t0, t0, 240
+    ld      t1, (L + 304)(sp)
+    add     t0, t0, t1
     sd      t0, (L + 48)(sp)
     ld      t0, (L + 56)(sp)
     addi    t0, t0, -1
@@ -13304,31 +13357,7 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     addi    t0, t0, 1
     sd      t0, (L + 32)(sp)
     j       41b
-46: li      t1, 180                         # registrations: SignedValidatorRegistrationV1 items
-    divu    t2, t0, t1
-    mul     t3, t2, t1
-    bne     t3, t0, 90f
-    sd      t2, (L + 56)(sp)
-47: ld      t2, (L + 56)(sp)
-    beqz    t2, 30f
-    ld      a0, (L + 48)(sp)
-    li      a1, 180
-    mv      a5, s9
-    mv      a6, s8
-    call    lantern_node_submit_copy
-    bnez    a0, 97f
-    mv      s9, a1
-    ld      t0, (L + 48)(sp)
-    addi    t0, t0, 180
-    sd      t0, (L + 48)(sp)
-    ld      t0, (L + 56)(sp)
-    addi    t0, t0, -1
-    sd      t0, (L + 56)(sp)
-    ld      t0, (L + 32)(sp)
-    addi    t0, t0, 1
-    sd      t0, (L + 32)(sp)
-    j       47b
-42: beqz    t0, 30f                         # before electra: the items of the 4-byte offsets
+42: beqz    t0, 30f                         # before electra, and aggregates: the items of the 4-byte offsets, at most the list's limit
     li      t1, 4
     bltu    t0, t1, 90f
     lwu     t1, 0(a0)
@@ -13337,6 +13366,12 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     bnez    t2, 90f
     bgtu    t1, t0, 90f
     srli    t1, t1, 2
+    li      t4, MAX_COMMITTEES_PER_SLOT * TARGET_AGGREGATORS_PER_COMMITTEE
+    ld      t3, (L + 16)(sp)
+    li      t2, GOSSIP_BEACON_AGGREGATE_AND_PROOF
+    beq     t3, t2, 421f
+    li      t4, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+421: bgtu   t1, t4, 90f
     sd      t1, (L + 304)(sp)
     sd      zero, (L + 56)(sp)
 43: ld      t3, (L + 56)(sp)

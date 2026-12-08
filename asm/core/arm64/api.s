@@ -10549,6 +10549,9 @@ LOCAL_FUNCTION lantern_node_submit_topic
     mov     x0, #GOSSIP_SYNC_COMMITTEE_CONTRIBUTION_AND_PROOF
     cmp     x9, #API_OP_PUBLISH_CONTRIBUTION_AND_PROOFS
     b.eq    9f
+    mov     x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    cmp     x9, #API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    b.eq    9f
     mov     x0, #0
 9:  ret
 END_FUNCTION lantern_node_submit_topic
@@ -12130,8 +12133,16 @@ LOCAL_FUNCTION lantern_node_api_submit
     b.ne    11f
     orr     x2, x2, #API_ANSWER_SSZ
     str     x2, [sp, #24]
-11: ldr     x9, [x1, #ApiRoute_op]          /* the AttesterSlashing, attestation or aggregate type of the store's fork */
-    mov     x10, #API_OP_SUBMIT_POOL_ATTESTATIONS_V2
+11: ldr     x9, [x1, #ApiRoute_op]          /* payload attestation messages: the header's fork and the store's of gloas on */
+    cmp     x9, #API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    b.ne    12f
+    ldr     x10, [x1, #ApiRoute_consensus_version]
+    ldr     x11, [x4, #ApiView_fork]
+    cmp     x10, #FORK_GLOAS
+    ccmp    x11, #FORK_GLOAS, #0, hs
+    b.lo    80f
+    b       1f
+12: mov     x10, #API_OP_SUBMIT_POOL_ATTESTATIONS_V2   /* the AttesterSlashing, attestation or aggregate type of the store's fork */
     cmp     x9, #API_OP_SUBMIT_POOL_ATTESTER_SLASHINGS_V2
     ccmp    x9, x10, #4, ne
     mov     x10, #API_OP_PUBLISH_AGGREGATE_AND_PROOFS_V2
@@ -12294,7 +12305,7 @@ END_FUNCTION lantern_node_proposer_put
 /*
  * The NODE_EV_WORK_DONE x0 of a NODE_WORK_API_SUBMIT (node.md, lantern_node_step): the body's
  * bytes go; each valid operation joins the pool, goes out on its topic with NODE_FLAG_SUBSCRIBED,
- * and an attester slashing to fork choice; then the answer to the connection. x19 the node, x20
+ * and an attester slashing or a PTC message to fork choice; then the answer to the connection. x19 the node, x20
  * the store, x23 the scratch, x24 the actions. x21 the event, x22 the record, x25 the failures, x26
  * the topic, x27 the new id, x28 the answer's flags. Locals: L 1 when the pool keeps it, L+8 the
  * records left, L+16 a sync message's subnet.
@@ -12348,7 +12359,14 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     mov     x5, #0
     ldr     x6, [x22, #8]
     lsr     x6, x6, #32
-    cmp     x26, #GOSSIP_SYNC_COMMITTEE     /* a sync message: its slot, its subnets */
+    cmp     x26, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE    /* a PTC message: its data.slot */
+    b.ne    27f
+    ldr     x9, [x22, #24]
+    add     x9, x22, x9
+    ldr     x4, [x9, #(16 + 40)]
+    mov     x6, #0
+    b       22f
+27: cmp     x26, #GOSSIP_SYNC_COMMITTEE     /* a sync message: its slot, its subnets */
     b.ne    23f
     ldr     x9, [x22, #24]
     add     x9, x22, x9
@@ -12400,7 +12418,22 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     add     x9, x9, #1
     str     x9, [sp, #(L + 16)]
     b       25b
-3:  cmp     x26, #GOSSIP_ATTESTER_SLASHING  /* an attester slashing: on_attester_slashing with the justified root's state */
+3:  cmp     x26, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE    /* a PTC message: on_payload_attestation_message with its block's post-state */
+    b.ne    31f
+    ldr     x9, [x22, #24]
+    add     x0, x22, x9
+    add     x0, x0, #(16 + 8)
+    bl      lantern_node_post_state
+    mov     x1, x0
+    cbz     x1, 4f
+    mov     x0, #NODE_WORK_PTC_MESSAGE
+    mov     x2, #0
+    mov     x3, x27
+    mov     x4, #0
+    mov     x5, #0
+    bl      lantern_node_work
+    b       6f
+31: cmp     x26, #GOSSIP_ATTESTER_SLASHING  /* an attester slashing: on_attester_slashing with the justified root's state */
     b.ne    4f
     add     x0, x20, #(Store_justified_checkpoint + 8)
     bl      lantern_node_find_block
@@ -12497,6 +12530,8 @@ LOCAL_FUNCTION lantern_node_api_submit_done
     mov     x10, #API_OP_SUBMIT_POOL_SYNC_COMMITTEE_SIGNATURES
     ccmp    x9, x10, #4, ne
     mov     x10, #API_OP_PUBLISH_CONTRIBUTION_AND_PROOFS
+    ccmp    x9, x10, #4, ne
+    mov     x10, #API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
     ccmp    x9, x10, #4, ne
     b.ne    80f
     mov     x1, x21
@@ -12719,7 +12754,7 @@ END_FUNCTION lantern_node_submit_copy
  * event, x26 the event's end, x27 the next record, x28 the text's end, then the records left.
  * Locals: L seen, L+8 the kind, L+16 the topic, L+24 the fork, L+32 the operations, L+40 1 for
  * a list, L+48 where the text goes on, L+56 an item's start, L+64 a NodeGossip, L+152 a JsonFault,
- * L+280 a root, L+312 an index, then a bid's NODE_BID_BYTES.
+ * L+280 a root, L+312 an index or an SSZ item's size, then a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_submit_run
     ENTER 400
@@ -12755,6 +12790,8 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     ccmp    x0, x10, #4, ne
     mov     x10, #API_OP_REGISTER_VALIDATOR
     ccmp    x0, x10, #4, ne
+    mov     x10, #API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES
+    ccmp    x0, x10, #4, ne
     cset    x9, eq
     str     x9, [sp, #(L + 40)]
     bl      lantern_node_submit_topic
@@ -12784,6 +12821,9 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     b.eq    14f
     cmp     x0, #GOSSIP_SYNC_COMMITTEE_CONTRIBUTION_AND_PROOF  /* a contribution: SignedContributionAndProof */
     mov     x9, #NODE_JSON_CONTRIBUTION_AND_PROOF
+    b.eq    14f
+    cmp     x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE  /* a PTC message: PayloadAttestationMessage */
+    mov     x9, #NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE
     b.eq    14f
     cmp     x0, #GOSSIP_BEACON_ATTESTATION  /* an attestation: of the fork's type */
     b.ne    12f
@@ -12915,54 +12955,47 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     cmp     x0, x28
     b.ne    90f
     b       30f
-40: sub     x10, x28, x0                    /* SSZ: attestations from electra items of 240 bytes */
-    ldr     x9, [x21, #NodeAction_arg]      /* registrations: items of 180 bytes */
+40: sub     x10, x28, x0                    /* SSZ: items of one size, at most the list's limit */
+    mov     x11, #180                       /* registrations: SignedValidatorRegistrationV1 */
+    MOVQ    x14, VALIDATOR_REGISTRY_LIMIT
+    ldr     x9, [x21, #NodeAction_arg]
     and     x9, x9, #255
     cmp     x9, #API_OP_REGISTER_VALIDATOR
-    b.eq    46f
+    b.eq    45f
+    mov     x11, #146                       /* PTC messages: PayloadAttestationMessage */
+    mov     x14, #PTC_SIZE
     ldr     x9, [sp, #(L + 16)]
+    cmp     x9, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    b.eq    45f
     cmp     x9, #GOSSIP_BEACON_AGGREGATE_AND_PROOF
     b.eq    42f
     ldr     x9, [sp, #(L + 24)]
     cmp     x9, #FORK_ELECTRA
     b.lo    42f
-    mov     x11, #240
-    udiv    x12, x10, x11
+    mov     x11, #240                       /* attestations from electra: SingleAttestation */
+    MOVQ    x14, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+45: udiv    x12, x10, x11
     msub    x13, x12, x11, x10
     cbnz    x13, 90f
+    cmp     x12, x14
+    b.hi    90f
     stp     x0, x12, [sp, #(L + 48)]
+    str     x11, [sp, #(L + 312)]
 41: ldp     x0, x12, [sp, #(L + 48)]
     cbz     x12, 30f
-    mov     x1, #240
+    ldr     x1, [sp, #(L + 312)]
     bl      lantern_node_submit_copy
     cbnz    x0, 97f
     ldp     x0, x12, [sp, #(L + 48)]
-    add     x0, x0, #240
+    ldr     x1, [sp, #(L + 312)]
+    add     x0, x0, x1
     sub     x12, x12, #1
     stp     x0, x12, [sp, #(L + 48)]
     ldr     x9, [sp, #(L + 32)]
     add     x9, x9, #1
     str     x9, [sp, #(L + 32)]
     b       41b
-46: mov     x11, #180                       /* registrations: SignedValidatorRegistrationV1 items */
-    udiv    x12, x10, x11
-    msub    x13, x12, x11, x10
-    cbnz    x13, 90f
-    stp     x0, x12, [sp, #(L + 48)]
-47: ldp     x0, x12, [sp, #(L + 48)]
-    cbz     x12, 30f
-    mov     x1, #180
-    bl      lantern_node_submit_copy
-    cbnz    x0, 97f
-    ldp     x0, x12, [sp, #(L + 48)]
-    add     x0, x0, #180
-    sub     x12, x12, #1
-    stp     x0, x12, [sp, #(L + 48)]
-    ldr     x9, [sp, #(L + 32)]
-    add     x9, x9, #1
-    str     x9, [sp, #(L + 32)]
-    b       47b
-42: cbz     x10, 30f                        /* before electra, and aggregates: the items of the 4-byte offsets */
+42: cbz     x10, 30f                        /* before electra, and aggregates: the items of the 4-byte offsets, at most the list's limit */
     cmp     x10, #4
     b.lo    90f
     ldr     w11, [x0]
@@ -12972,6 +13005,13 @@ LOCAL_FUNCTION lantern_node_api_submit_run
     cmp     x11, x10
     b.hi    90f
     lsr     x12, x11, #2
+    MOVQ    x13, MAX_COMMITTEES_PER_SLOT * TARGET_AGGREGATORS_PER_COMMITTEE
+    ldr     x9, [sp, #(L + 16)]
+    cmp     x9, #GOSSIP_BEACON_AGGREGATE_AND_PROOF
+    b.eq    421f
+    MOVQ    x13, MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT
+421: cmp    x12, x13
+    b.hi    90f
     str     x0, [sp, #(L + 48)]
     str     x12, [sp, #(L + 312)]
     str     xzr, [sp, #(L + 56)]

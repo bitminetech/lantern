@@ -2443,7 +2443,8 @@ POOL_GETS = ("getPoolVoluntaryExits", "getPoolProposerSlashings", "getPoolAttest
 POOL_POSTS = ("submitPoolVoluntaryExit", "submitPoolProposerSlashings", "submitPoolAttesterSlashingsV2",
               "submitPoolBLSToExecutionChange", "submitPoolAttestationsV2", "publishAggregateAndProofsV2",
               "submitPoolSyncCommitteeSignatures", "publishContributionAndProofs", "prepareBeaconCommitteeSubnet",
-              "prepareSyncCommitteeSubnets", "prepareBeaconProposer", "registerValidator")
+              "prepareSyncCommitteeSubnets", "prepareBeaconProposer", "registerValidator",
+              "submitPayloadAttestationMessages")
 PENDING = {"getPendingDeposits": "pending_deposits", "getPendingPartialWithdrawals": "pending_partial_withdrawals",
            "getPendingConsolidations": "pending_consolidations", "getBuilderPendingPayments": "builder_pending_payments",
            "getBuilderPendingWithdrawals": "builder_pending_withdrawals"}
@@ -3273,7 +3274,7 @@ def pool_requests(spec, fork, v, by_name, add):
     capella = FORKS.index(fork) >= FORKS.index("capella")
     electra = FORKS.index(fork) >= FORKS.index("electra")
     pool = {"exit": [], "proposer": [], "attester": [], "bls": [], "attestation": [], "aggregate": [], "sync": [],
-            "contribution": []}
+            "contribution": [], "ptc": []}
     gloas = FORKS.index(fork) >= FORKS.index("gloas")
     # gloas: each node's payload_status, VALID for the anchor (PAYLOAD_STATUS_VALID is of bellatrix on)
     gloas_args = ({root: spec.PAYLOAD_STATUS_VALID for root in store.blocks},) if gloas else ()
@@ -3294,6 +3295,8 @@ def pool_requests(spec, fork, v, by_name, add):
         if kind == "contribution":
             return gossip_result(spec, spec.validate_sync_committee_contribution_and_proof_gossip, seen, store, op,
                                  time_ms)
+        if kind == "ptc":
+            return gossip_result(spec, spec.validate_payload_attestation_message_gossip, seen, store, op, time_ms)
         if kind == "sync":  # each subnet of compute_subnets_for_sync_committee, else subnet 0 (beacon-api.md)
             head = spec.get_head(store)
             hs = store.block_states[getattr(head, "root", head)]
@@ -3589,6 +3592,17 @@ def pool_requests(spec, fork, v, by_name, add):
            single=False, headers=att_version, content_type=b"application/octet-stream")
     if rejected != ("bad", [0]) or len(pool["aggregate"]) != 2:
         raise RuntimeError("aggregate POSTs: the cases need two valid aggregates and one rejected")
+    # the SSZ lists past their limit (beacon-api.md): 400, zero-length items after the offsets; the
+    # attestations' before electra only where that body is small (the minimal preset)
+    agg_limit = int(spec.MAX_COMMITTEES_PER_SLOT) * int(spec.TARGET_AGGREGATORS_PER_COMMITTEE)
+    submit("aggregate_post_ssz_over", "publishAggregateAndProofsV2", "aggregate", None,
+           (4 * (agg_limit + 1)).to_bytes(4, "little") * (agg_limit + 1), single=False, headers=att_version,
+           content_type=b"application/octet-stream")
+    att_limit = int(spec.MAX_VALIDATORS_PER_COMMITTEE) * int(spec.MAX_COMMITTEES_PER_SLOT)
+    if not electra and att_limit <= 16384:
+        submit("pool_attestations_ssz_over", "submitPoolAttestationsV2", "attestation", None,
+               (4 * (att_limit + 1)).to_bytes(4, "little") * (att_limit + 1), single=False, headers=att_version,
+               content_type=b"application/octet-stream")
 
     # submitPoolSyncCommitteeSignatures, from altair: messages of the store's slot for the head of
     # members of the head state's sync committee: two valid, one again (seen), one with another key's
@@ -3689,6 +3703,49 @@ def pool_requests(spec, fork, v, by_name, add):
                b'[{"message":1}]', single=False)
         if r3 != ("bad", [0]) or len(pool["contribution"]) != 1:
             raise RuntimeError("contribution POSTs: the cases need one valid contribution and one rejected")
+
+    # submitPayloadAttestationMessages, from gloas: at the anchor no block is of the current slot, so each
+    # message is ignored (200): one of the anchor's root, one of an unknown root, one of the anchor's slot;
+    # an item of no message, an SSZ body of no whole item, one past PTC_SIZE items, a header before gloas:
+    # 400; before gloas, the store's fork: 400
+    if gloas:
+        head = spec.get_head(store)
+        hs = store.block_states[getattr(head, "root", head)]
+        ptc_slot = int(spec.get_current_slot(store))
+        ptc = [int(i) for i in spec.get_ptc(hs, spec.Slot(ptc_slot))]
+
+        def ptc_message(index, slot, root):
+            data = spec.PayloadAttestationData(beacon_block_root=root, slot=slot, payload_present=True,
+                                               blob_data_available=False)
+            domain = spec.get_domain(hs, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(slot))
+            sig = bls.Sign(KEYS.privkeys[index], spec.compute_signing_root(data, domain))
+            return spec.PayloadAttestationMessage(validator_index=index, data=data, signature=sig)
+        m_anchor = ptc_message(ptc[0], ptc_slot, v["root"])
+        m_unknown = ptc_message(ptc[1], ptc_slot, b"\x09" * 32)
+        m_old = ptc_message(ptc[2], v["slot"], v["root"])
+        gloas_version = {"version": b"gloas"}
+        ptc_ssz = b"application/octet-stream"
+        r4 = submit("ptc_post", "submitPayloadAttestationMessages", "ptc", [m_anchor, m_unknown],
+                    json_list([m_anchor, m_unknown]), single=False, headers=gloas_version)
+        r5 = submit("ptc_post_ssz", "submitPayloadAttestationMessages", "ptc", [m_anchor, m_old],
+                    b"".join(bytes(m.encode_bytes()) for m in (m_anchor, m_old)), single=False,
+                    headers=gloas_version, content_type=ptc_ssz)
+        submit("ptc_post_empty", "submitPayloadAttestationMessages", "ptc", [], b"[]", single=False,
+               headers=gloas_version)
+        submit("ptc_post_no_message", "submitPayloadAttestationMessages", "ptc", None, b'[{"validator_index":"1"}]',
+               single=False, headers=gloas_version)
+        submit("ptc_post_ssz_length", "submitPayloadAttestationMessages", "ptc", None,
+               bytes(m_anchor.encode_bytes()) + b"\x00", single=False, headers=gloas_version, content_type=ptc_ssz)
+        submit("ptc_post_ssz_over", "submitPayloadAttestationMessages", "ptc", None,
+               bytes(m_anchor.encode_bytes()) * (int(spec.PTC_SIZE) + 1), single=False, headers=gloas_version,
+               content_type=ptc_ssz)
+        submit("ptc_post_other_fork", "submitPayloadAttestationMessages", "ptc", None, json_list([m_anchor]),
+               single=False, headers={"version": b"fulu"})
+        if r4 != ("ok", None) or r5 != ("ok", None) or pool["ptc"]:
+            raise RuntimeError("PTC POSTs: at the anchor each message is ignored")
+    else:
+        submit("ptc_post", "submitPayloadAttestationMessages", "ptc", None, b"[]", single=False,
+               headers={"version": b"gloas"})
 
     # the subscriptions (beacon-api.md): valid ones 200; a committee index not below committees_at_slot,
     # committees_at_slot 0 or past MAX_COMMITTEES_PER_SLOT, a sync committee index not below
