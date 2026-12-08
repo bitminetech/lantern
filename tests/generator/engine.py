@@ -268,6 +268,9 @@ def attribute_json(fork, a):
                              "amount": q(w.amount)} for w in a.withdrawals]
     if f >= FORKS.index("deneb"):
         o["parentBeaconBlockRoot"] = d(a.parent_beacon_block_root)
+    if f >= FORKS.index("gloas"):
+        o["slotNumber"] = q(a.slot_number)
+        o["targetGasLimit"] = q(a.target_gas_limit)
     return o
 
 

@@ -673,18 +673,19 @@ def cases(fork, preset):
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork))
     status, metadata = run(spec, schedule(fork), lambda: answers(spec, fork, state, block))
     proposer_slashing, attester_slashing, op_events = run(spec, schedule(fork), lambda: op_event_messages(spec, state))
+    yield "api", "anchor_epoch_2", api_cases(fork, preset)
+    late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
+    yield "api", f"anchor_epoch_{late}", api_cases(fork, preset, epoch=late)
+    yield "api", "anchor_epoch_0", api_cases(fork, preset, epoch=0)
     if fork == "gloas":  # the pool of payload attestations, the clock in the anchor's slot (beacon-api.md)
         yield "api", "anchor_slot_ptc", api_cases(fork, preset, ptc=True)
         yield "api", "next_epoch_local", api_cases(fork, preset, local=True)
+    if FORKS.index(fork) >= FORKS.index("bellatrix"):
+        yield from payload_cases(fork, preset)
+    if fork == "gloas":  # produceBlockV4 and the envelope's publishing; produceBlockV3 of a gloas slot is 400 (v4_bad_body)
         yield from envelope_publish_cases(fork, preset)
         yield from produce_v4_cases(fork, preset)
-    if fork != "gloas":  # the api, payload and produce cases of gloas join at step 8d (glamsterdam-design.md)
-        yield "api", "anchor_epoch_2", api_cases(fork, preset)
-        late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
-        yield "api", f"anchor_epoch_{late}", api_cases(fork, preset, epoch=late)
-        yield "api", "anchor_epoch_0", api_cases(fork, preset, epoch=0)
-        if FORKS.index(fork) >= FORKS.index("bellatrix"):
-            yield from payload_cases(fork, preset)
+    else:
         yield from produce_cases(fork, preset)
     yield "p2p", "anchor_epoch_2", {
         "anchor_state": bytes(state.encode_bytes()),
@@ -722,7 +723,9 @@ def payload_header(spec, payload):
 def payload_anchor(spec, fork, epoch=ANCHOR_EPOCH, extra=0, recent=False):
     """The api anchor with an execution payload in its block and its header in the state, so the
     merge is complete; from capella validators 2 and 3 have 0x01 credentials, 2 a balance past the
-    maximum (a partial withdrawal) and 3 a withdrawable epoch of 0 (a full one). recent as anchor's."""
+    maximum (a partial withdrawal) and 3 a withdrawable epoch of 0 (a full one). recent as anchor's.
+    Gloas: the block's bid of an empty parent instead, its parent_block_hash the state's
+    latest_block_hash, and the state's payload_expected_withdrawals those of get_expected_withdrawals."""
     state, block = anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, recent=recent)
     if FORKS.index(fork) >= FORKS.index("capella"):  # a partial withdrawal of validator 2, a full one of validator 3
         for i in (2, 3):
@@ -730,6 +733,19 @@ def payload_anchor(spec, fork, epoch=ANCHOR_EPOCH, extra=0, recent=False):
         state.balances[2] = spec.MAX_EFFECTIVE_BALANCE + 2_000_000_000
         state.validators[3].exit_epoch = 0
         state.validators[3].withdrawable_epoch = 0
+    if FORKS.index(fork) >= FORKS.index("gloas"):
+        bid = spec.ExecutionPayloadBid(
+            parent_block_hash=spec.Hash32(PAYLOAD_HASH), parent_block_root=state.latest_block_header.parent_root,
+            block_hash=spec.Hash32(bytes([0x44]) * 32), prev_randao=spec.get_randao_mix(state, spec.get_current_epoch(state)),
+            fee_recipient=spec.ExecutionAddress(bytes([0x33]) * 20), gas_limit=30_000_000,
+            builder_index=spec.BUILDER_INDEX_SELF_BUILD, slot=state.slot)
+        state.latest_execution_payload_bid = bid
+        state.latest_block_hash = spec.Hash32(PAYLOAD_HASH)
+        withdrawals = spec.get_expected_withdrawals(state).withdrawals
+        state.payload_expected_withdrawals = type(state.payload_expected_withdrawals)(data=list(withdrawals))
+        body = spec.BeaconBlockBody(signed_execution_payload_bid=spec.SignedExecutionPayloadBid(message=bid))
+        state.latest_block_header.body_root = spec.hash_tree_root(body)
+        return state, spec.BeaconBlock(slot=state.slot, body=body, state_root=spec.hash_tree_root(state))
     payload = spec.ExecutionPayload(parent_hash=spec.Hash32(bytes([0x22]) * 32), fee_recipient=spec.ExecutionAddress(bytes([0x33]) * 20),
                                     block_number=7, gas_limit=30_000_000, timestamp=spec.compute_time_at_slot(state.genesis_time, state.slot),
                                     prev_randao=spec.get_randao_mix(state, spec.get_current_epoch(state)),
@@ -753,7 +769,8 @@ def payload_cases(fork, preset):
     due_ms = int(spec.get_attestation_due_ms())  # rounded to the nearest millisecond
     start = lambda slot: int(state.genesis_time) * 1000 + int(slot) * slot_ms
     a = int(state.slot)
-    fcu = 1 if fork == "bellatrix" else 2 if fork == "capella" else 3
+    gloas = FORKS.index(fork) >= FORKS.index("gloas")
+    fcu = 1 if fork == "bellatrix" else 2 if fork == "capella" else 4 if gloas else 3
 
     def expected(s, fee):
         """The proposer of S + 1 and the tail of the request, from ',"method":' on."""
@@ -763,10 +780,17 @@ def payload_cases(fork, preset):
             proposer = int(spec.get_beacon_proposer_index(st))
 
             class Engine:
-                def notify_forkchoice_updated(self, head_block_hash, safe_block_hash, finalized_block_hash, payload_attributes):
+                def notify_forkchoice_updated(self, head_block_hash, safe_block_hash, finalized_block_hash, payload_attributes,
+                                              custody_columns=None):
                     self.call = (head_block_hash, safe_block_hash, finalized_block_hash, payload_attributes)
             e = Engine()
-            spec.prepare_execution_payload(st, spec.Hash32(PAYLOAD_HASH), spec.Hash32(PAYLOAD_HASH), spec.ExecutionAddress(fee), e)
+            if gloas:  # gloas validator.md: the anchor's store, its head the anchor's empty variant; with no preferences the bid's gas limit
+                store = spec.get_forkchoice_store(state, block)
+                node = spec.ForkChoiceNode(root=root, payload_status=spec.PAYLOAD_STATUS_EMPTY)
+                spec.prepare_execution_payload(store, node, st, spec.Hash32(PAYLOAD_HASH), spec.Hash32(PAYLOAD_HASH),
+                                               spec.ExecutionAddress(fee), state.latest_execution_payload_bid.gas_limit, e)
+            else:
+                spec.prepare_execution_payload(st, spec.Hash32(PAYLOAD_HASH), spec.Hash32(PAYLOAD_HASH), spec.ExecutionAddress(fee), e)
             head, safe, fin, attrs = e.call
             fcs = {"headBlockHash": engine.d(head), "safeBlockHash": engine.d(safe), "finalizedBlockHash": engine.d(fin)}
             text = b',"method":"engine_forkchoiceUpdatedV%d","params":' % fcu
@@ -779,12 +803,18 @@ def payload_cases(fork, preset):
                     qhex(w.address) + b',"amount":' + q(w.amount) + b"}" for w in attrs.withdrawals) + b"]"
             if hasattr(attrs, "parent_beacon_block_root"):
                 pa += b',"parent_beacon_block_root":' + qhex(attrs.parent_beacon_block_root)
-            header = st.latest_execution_payload_header
+            if gloas:  # beacon-APIs v5: no parent_block_number; the hashes of the forkchoice state
+                pa += b',"slot_number":' + q(attrs.slot_number) + b',"target_gas_limit":' + q(attrs.target_gas_limit)
+                parent = (b',"parent_block_root":' + qhex(root) + b',"parent_block_hash":' + qhex(head) +
+                          b',"safe_block_hash":' + qhex(safe) + b',"finalized_block_hash":' + qhex(fin))
+            else:
+                header = st.latest_execution_payload_header
+                parent = (b',"parent_block_number":' + q(header.block_number) + b',"parent_block_root":' + qhex(root) +
+                          b',"parent_block_hash":' + qhex(header.block_hash))
             event = (b'event: payload_attributes\ndata: {"version":"' + fork.encode() + b'","data":{"proposer_index":' +
-                     q(proposer) + b',"proposal_slot":' + q(st.slot) + b',"parent_block_number":' + q(header.block_number) +
-                     b',"parent_block_root":' + qhex(root) + b',"parent_block_hash":' + qhex(header.block_hash) +
-                     b',"payload_attributes":' + pa + b"}}}\n\n")
-            return (proposer, text + json.dumps([fcs, engine.attribute_json(fork, attrs)], separators=(",", ":")).encode() + b"}",
+                     q(proposer) + b',"proposal_slot":' + q(st.slot) + parent + b',"payload_attributes":' + pa + b"}}}\n\n")
+            params = [fcs, engine.attribute_json(fork, attrs)] + ([None] if gloas else [])  # gloas: custodyColumns null with attributes
+            return (proposer, text + json.dumps(params, separators=(",", ":")).encode() + b"}",
                     b"%04x\r\n" % len(event) + event + b"\r\n")
         return run(spec, schedule(fork), f)
 

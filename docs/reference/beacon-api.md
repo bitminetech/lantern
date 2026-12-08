@@ -7035,7 +7035,8 @@ lantern_node_api_event(event)
       - `version`: the fork of `proposal_slot`, the slot of the block to build.
       - `proposer_index`: get_beacon_proposer_index of the state at that slot.
       - `parent_block_root`: the head's root, on which the block builds.
-      - `parent_block_number` and `parent_block_hash`: the `block_number` and `block_hash` of the state's `latest_execution_payload_header`.
+      - `parent_block_number` and `parent_block_hash`, before gloas: the `block_number` and `block_hash` of the state's `latest_execution_payload_header`.
+      - From gloas (beacon-APIs v5): the fields that lantern_api_payload_event_text of gloas writes: no `parent_block_number`, then `safe_block_hash` and `finalized_block_hash` after `parent_block_hash`, and `slot_number` and `target_gas_limit` at the end of `payload_attributes`.
       - `payload_attributes`: those of lantern_get_payload_attributes, in the spec's beacon API encoding of `PayloadAttributesV<N>` (snake_case names, quoted decimal integers): `timestamp`, `prev_randao`, `suggested_fee_recipient`; from capella `withdrawals`, each `{"index":…,"validator_index":…,"address":…,"amount":…}`; from deneb `parent_beacon_block_root`.
     - The operation topics: an operation that passes the gossip validation of its gossip topic (lantern_node_gossip gives `LANTERN_VALID`), from the network or from a pool POST (the spec: "from P2P or API"): the JSON of its SSZ bytes, by lantern_json_encode_ssz with the type of the fork of that validation.
       - attestation: an `Attestation` of beacon_attestation, before electra. single_attestation: a `SingleAttestation` of beacon_attestation, from electra; the topic's messages have that type from electra.

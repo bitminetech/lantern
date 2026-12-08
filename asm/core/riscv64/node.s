@@ -2079,8 +2079,14 @@ LOCAL_FUNCTION lantern_node_prepare
     beqz    t0, 8f
     ld      t0, NodeBlock_slot(s3)          # a head of the slot, or the slot's attestation due time
     beq     t0, s7, 3f
-    ld      t0, (Node_config + CONFIG_SLOT_DURATION_MS)(s1)
-    ld      t1, (Node_config + CONFIG_ATTESTATION_DUE_BPS)(s1)
+    mv      a0, s7                          # a slot of gloas: ATTESTATION_DUE_BPS_GLOAS (gloas fork-choice.md)
+    ADDQ    a1, s1, Node_config
+    call    lantern_node_fork
+    LDQ     t1, s1, Node_config + CONFIG_ATTESTATION_DUE_BPS
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 31f
+    LDQ     t1, s1, Node_config + CONFIG_ATTESTATION_DUE_BPS_GLOAS
+31: ld      t0, (Node_config + CONFIG_SLOT_DURATION_MS)(s1)
     mul     t2, s7, t0
     mul     t1, t0, t1
     li      t3, BASIS_POINTS / 2            # get_attestation_due_ms(), rounded to the nearest ms

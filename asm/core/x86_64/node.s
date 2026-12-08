@@ -2036,10 +2036,18 @@ LOCAL_FUNCTION lantern_node_prepare
     mov     S9(%rsp), %rax                  # a head of the slot, or the slot's attestation due time
     cmp     %rax, NodeBlock_slot(%r12)
     je      3f
+    mov     %rax, %rdi                      # a slot of gloas: ATTESTATION_DUE_BPS_GLOAS (gloas fork-choice.md)
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    mov     (Node_config + CONFIG_ATTESTATION_DUE_BPS)(%rbx), %r9
+    cmp     $FORK_GLOAS, %rax
+    jb      31f
+    mov     (Node_config + CONFIG_ATTESTATION_DUE_BPS_GLOAS)(%rbx), %r9
+31: mov     S9(%rsp), %rax
     mov     (Node_config + CONFIG_SLOT_DURATION_MS)(%rbx), %rcx
     mul     %rcx
     mov     %rax, %r8
-    mov     (Node_config + CONFIG_ATTESTATION_DUE_BPS)(%rbx), %rax
+    mov     %r9, %rax
     mul     %rcx
     add     $(BASIS_POINTS / 2), %rax       # get_attestation_due_ms(), rounded to the nearest ms
     mov     $BASIS_POINTS, %ecx
