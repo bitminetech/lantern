@@ -5132,7 +5132,7 @@ lantern_ptc_at(state, slot, config) -> (status, address)
 - Role: L0.
 - Symbol: `lantern_ptc_at`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- It returns two values: x0, rax or a0, then x1, rsi or a1.
 - Argument order: `state`, `slot`, `config`.
 
 ## Function `lantern_append_pending_deposit`

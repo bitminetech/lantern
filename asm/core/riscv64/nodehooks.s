@@ -864,6 +864,135 @@ SPEC_FUNCTION node_attester_duties
 SPEC_END node_attester_duties
 
 /*
+ * (state, config, ids, scratch, out) -> a0: the PTC assignments of the ids in the epoch of the
+ * state at its first slot (node.md, lantern_node_ptc_duties): get_ptc_assignment (gloas
+ * validator.md) of each, out in the layout of node_attester_duties's, its committee fields 0. s1
+ * the state, s2 the config, s3 the items, s4 scratch, s5 out, s6 the items' count, s7 a bit for
+ * each validator an item names, at the end of scratch, s8 a slot's PTC, s9 the slot. Locals: L the
+ * scratch's size, L+8 the validators, L+64 lantern_node_event_roots's out (128).
+ */
+SPEC_FUNCTION node_ptc_duties
+    ENTER 192
+.if FORK < FORK_GLOAS
+    li      a0, LANTERN_INVALID_EVENT
+    LEAVE 192
+.else
+    mv      s1, a0
+    mv      s2, a1
+    ld      t0, 8(a2)
+    add     s3, a2, t0
+    ld      s6, 16(a2)
+    srli    s6, s6, 6
+    mv      s4, a3
+    mv      s5, a4
+    LDQ     s9, s1, BeaconState_slot        # the first slot of an epoch
+    andi    t1, s9, SLOTS_PER_EPOCH - 1
+    bnez    t1, 95f
+    ld      t0, 0(s4)
+    sd      t0, (L + 0)(sp)
+    mv      a0, s1                          # the dependent root: the previous duty dependent root
+    mv      a1, s2
+    mv      a2, s4
+    addi    a3, sp, L + 64
+    call    lantern_node_event_roots
+    bnez    a0, 99f
+    mv      a0, s5
+    addi    a1, sp, L + 128
+    li      a2, 32
+    call    lantern_copy
+    sd      zero, 32(s5)                    # no committee fields
+    addi    a0, s5, 40                      # no assignment yet
+    li      t0, 48
+    mul     a1, s6, t0
+    call    lantern_zero
+    LDQ     t0, s1, BeaconState_validators + 8  # the bits at the end of scratch, S(2) before them
+    sd      t0, (L + 8)(sp)
+    addi    t1, t0, 63
+    srli    t1, t1, 6
+    slli    t1, t1, 3
+    li      t4, LANTERN_SCRATCH_FIXED
+    add     t4, t4, t1
+    ld      t5, 0(s4)
+    bltu    t5, t4, 97f
+    sub     t5, t5, t1
+    sd      t5, 0(s4)
+    add     s7, s4, t5
+    mv      a0, s7
+    mv      a1, t1
+    call    lantern_zero
+    li      t0, 0                           # a bit for each item's index
+1:  bgeu    t0, s6, 3f
+    slli    t1, t0, 6
+    add     t1, s3, t1
+    ld      t1, 8(t1)
+    ld      t2, (L + 8)(sp)
+    bgeu    t1, t2, 2f
+    srli    t2, t1, 6
+    slli    t2, t2, 3
+    add     t2, s7, t2
+    ld      t3, 0(t2)
+    li      t4, 1
+    sll     t4, t4, t1
+    or      t3, t3, t4
+    sd      t3, 0(t2)
+2:  addi    t0, t0, 1
+    j       1b
+3:  mv      a0, s1                          # each slot of the epoch: its PTC
+    mv      a1, s9
+    mv      a2, s2
+    call    lantern_ptc_at
+    bnez    a0, 98f
+    mv      s8, a1
+    li      t0, 0
+4:  li      t1, PTC_SIZE
+    bgeu    t0, t1, 7f
+    slli    t1, t0, 3
+    add     t1, s8, t1
+    ld      t1, 0(t1)                       # a member an item names: each such item with no assignment yet
+    ld      t2, (L + 8)(sp)
+    bgeu    t1, t2, 6f
+    srli    t2, t1, 6
+    slli    t2, t2, 3
+    add     t2, s7, t2
+    ld      t2, 0(t2)
+    srl     t2, t2, t1
+    andi    t2, t2, 1
+    beqz    t2, 6f
+    li      t3, 0
+5:  bgeu    t3, s6, 6f
+    slli    t4, t3, 6
+    add     t4, s3, t4
+    ld      t4, 8(t4)
+    bne     t4, t1, 51f
+    li      t4, 48
+    mul     t4, t3, t4
+    add     t4, s5, t4
+    addi    t4, t4, 40
+    ld      t5, 0(t4)
+    bnez    t5, 51f
+    li      t5, 1
+    sd      t5, 0(t4)
+    sd      s9, 8(t4)
+    sd      t1, 40(t4)
+51: addi    t3, t3, 1
+    j       5b
+6:  addi    t0, t0, 1
+    j       4b
+7:  addi    s9, s9, 1                       # the next slot
+    andi    t1, s9, SLOTS_PER_EPOCH - 1
+    bnez    t1, 3b
+    li      a0, LANTERN_OK
+98: ld      t0, (L + 0)(sp)
+    sd      t0, 0(s4)
+99: LEAVE 192
+95: li      a0, LANTERN_INVALID_SLOT
+    LEAVE 192
+97: li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 192
+.endif
+SPEC_END node_ptc_duties
+
+/*
  * (state, out) -> a0: the block number and hash of the state's latest_execution_payload_header
  * (node.md, lantern_node_payload_parent). Gloas states have no such header.
  */

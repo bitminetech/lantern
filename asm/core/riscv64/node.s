@@ -4,7 +4,7 @@
  * read as words.
  */
 
-.set NODE_ROOT_ENTRY, 112               # lantern_node_step: a flag, then the root of a BLOCK event, then its bid's NODE_BID_BYTES (gloas)
+.set NODE_ROOT_ENTRY, 120               # lantern_node_step: a flag, then the root of a BLOCK event, its bid's NODE_BID_BYTES and commitments' count (gloas)
 
 /* reg = the node s1's ByteList of the libp2p events it queued. */
 .macro P2P_OUT reg
@@ -1711,6 +1711,8 @@ LOCAL_FUNCTION lantern_node_envelope_event
     sd      a0, NodeBlock_envelope_id(s4)
     ld      t0, 16(s3)
     sd      t0, NodeBlock_envelope_length(s4)
+    ld      t0, Node_time_ms(s1)            # when it joined (producePayloadAttestationData)
+    sd      t0, NodeBlock_envelope_ms(s4)
     ld      t0, L(sp)
     ld      t0, 16(t0)
     sd      t0, NodeBlock_data_available(s4)
@@ -1745,6 +1747,8 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
     bne     t0, t1, 8f
     sd      s7, NodeBlock_envelope_id(s4)
     sd      s8, NodeBlock_envelope_length(s4)
+    ld      t0, Node_time_ms(s1)            # when it joined (producePayloadAttestationData)
+    sd      t0, NodeBlock_envelope_ms(s4)
     li      t0, NODE_ENVELOPE_WAITING
     sd      t0, NodeBlock_envelope_status(s4)
     li      t0, 1
@@ -5228,7 +5232,8 @@ LOCAL_FUNCTION lantern_node_event
     ld      t2, 16(s3)
     sd      t2, NodeBlock_data_available(t0)
     sd      zero, NodeBlock_result(t0)
-    sd      zero, NodeBlock_blobs(t0)
+    ld      t2, 112(s9)                     # gloas: its bid's commitments, else 0
+    sd      t2, NodeBlock_blobs(t0)
     ld      t2, 16(s4)
     sd      t2, NodeBlock_length(t0)
     ld      a0, (L + 40)(sp)
@@ -10746,6 +10751,8 @@ LOCAL_FUNCTION lantern_node_envelope_response
     sd      a0, NodeBlock_envelope_id(s4)
     ld      t0, 16(s3)
     sd      t0, NodeBlock_envelope_length(s4)
+    ld      t0, Node_time_ms(s1)            # when it joined (producePayloadAttestationData)
+    sd      t0, NodeBlock_envelope_ms(s4)
     STQ     zero, s1, Node_envelope_ms
     li      t0, NODE_ENVELOPE_WAITING
     sd      t0, NodeBlock_envelope_status(s4)
@@ -11534,9 +11541,10 @@ FUNCTION lantern_node_protocols
 END_FUNCTION lantern_node_protocols
 
 /*
- * The root entry at a1 of the BLOCK event a0: its first u64 is 0, the root and the bid's
- * NODE_BID_BYTES (zero before gloas) follow; or the first u64 is not 0 when the bytes are no
- * SignedBeaconBlock. a0 = the status. s3 the ByteList, s4 the entry.
+ * The root entry at a1 of the BLOCK event a0: its first u64 is 0, the root, the bid's
+ * NODE_BID_BYTES and the count of its blob_kzg_commitments (each zero before gloas) follow; or the
+ * first u64 is not 0 when the bytes are no SignedBeaconBlock. a0 = the status. s3 the ByteList,
+ * s4 the entry. Locals: L the blob count, L+8 the fork.
  */
 LOCAL_FUNCTION lantern_node_block_entry
     ENTER 16
@@ -11553,13 +11561,20 @@ LOCAL_FUNCTION lantern_node_block_entry
     addi    a1, s1, Node_config
     call    lantern_node_fork
     mv      t6, a0
+    sd      t6, (L + 8)(sp)
     mv      a0, s3
     mv      a1, s5
     addi    a2, s4, 8
     mv      a3, s4
-    addi    a4, sp, L                       # its blob count: not kept
+    addi    a4, sp, L                       # its blob count: kept in gloas, its bid's
     addi    a5, s4, 40
     FORK_CALL node_block_root
+    ld      t0, L(sp)
+    ld      t1, (L + 8)(sp)
+    li      t2, FORK_GLOAS
+    bgeu    t1, t2, 1f
+    li      t0, 0
+1:  sd      t0, 112(s4)
     LEAVE 16
 9:  li      a0, LANTERN_OK
     LEAVE 16
@@ -13714,7 +13729,10 @@ FUNCTION lantern_node_run
     beq     a0, t0, 8449b
     bnez    a0, 8458f
     ld      a0, (L + 112)(sp)
-    beqz    a0, 8441b
+    bnez    a0, 8458f
+    ld      t0, (L + 120)(sp)               # the blob count: the body's commitments; gloas: its bid's
+    sd      t0, NodeEvent_checkpoint(s7)
+    j       8441b
 8458: sd    a0, NodeEvent_result(s7)        # a failed check: the result, no bytes
     li      a0, LANTERN_OK
     LEAVE 208

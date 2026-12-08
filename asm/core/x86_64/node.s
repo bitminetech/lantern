@@ -2,7 +2,7 @@
  * The node core, x86-64: in the common object. Requirements: docs/reference/node.md.
  */
 
-.set NODE_ROOT_ENTRY, 112               # lantern_node_step: a flag, then the root of a BLOCK event, then its bid's NODE_BID_BYTES (gloas)
+.set NODE_ROOT_ENTRY, 120               # lantern_node_step: a flag, then the root of a BLOCK event, its bid's NODE_BID_BYTES and commitments' count (gloas)
 .set NODE_BLOB_HEADER, 8 + 32 * FIELD_ELEMENTS_PER_BLOB + 48 + 48   # the signed_block_header in a BlobSidecar's SSZ bytes
 .set NODE_BLOB_BYTES, NODE_BLOB_HEADER + 208 + 32 * KZG_COMMITMENT_INCLUSION_PROOF_DEPTH  # the SSZ size of a BlobSidecar
 .set NODE_COLUMN_HEADER, 20             # the signed_block_header in a DataColumnSidecar's SSZ bytes
@@ -1682,6 +1682,8 @@ LOCAL_FUNCTION lantern_node_envelope_event
     mov     %rax, NodeBlock_envelope_id(%r13)
     mov     16(%r12), %rax
     mov     %rax, NodeBlock_envelope_length(%r13)
+    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
+    mov     %rax, NodeBlock_envelope_ms(%r13)
     mov     L(%rsp), %rax
     mov     16(%rax), %rax
     mov     %rax, NodeBlock_data_available(%r13)
@@ -1716,6 +1718,8 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
     mov     %rax, NodeBlock_envelope_id(%r13)
     mov     (L + 8)(%rsp), %rax
     mov     %rax, NodeBlock_envelope_length(%r13)
+    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
+    mov     %rax, NodeBlock_envelope_ms(%r13)
     movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
     movq    $1, NodeBlock_data_available(%r13)
     cmpq    $0, NodeBlock_blobs(%r13)
@@ -5206,7 +5210,9 @@ LOCAL_FUNCTION lantern_node_event
     mov     16(%r12), %rax
     mov     %rax, NodeBlock_data_available(%rdi)
     movq    $0, NodeBlock_result(%rdi)
-    movq    $0, NodeBlock_blobs(%rdi)
+    mov     S9(%rsp), %rax                  # gloas: its bid's commitments, else 0
+    mov     112(%rax), %rax
+    mov     %rax, NodeBlock_blobs(%rdi)
     mov     16(%r13), %rax
     mov     %rax, NodeBlock_length(%rdi)
     mov     (L + 40)(%rsp), %rdi
@@ -10791,6 +10797,8 @@ LOCAL_FUNCTION lantern_node_envelope_response
     mov     %rax, NodeBlock_envelope_id(%r13)
     mov     16(%r12), %rax
     mov     %rax, NodeBlock_envelope_length(%r13)
+    mov     Node_time_ms(%rbx), %rax        # when it joined (producePayloadAttestationData)
+    mov     %rax, NodeBlock_envelope_ms(%r13)
     movq    $0, Node_envelope_ms(%rbx)
     movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%r13)
     movq    $1, NodeBlock_data_available(%r13)
@@ -11572,9 +11580,10 @@ FUNCTION lantern_node_protocols
 END_FUNCTION lantern_node_protocols
 
 /*
- * The root entry at rsi of the BLOCK event rdi: its first u64 is 0, the root and the bid's
- * NODE_BID_BYTES (zero before gloas) follow; or the first u64 is not 0 when the bytes are no
- * SignedBeaconBlock. rax = the status. r12 the ByteList, r13 the entry.
+ * The root entry at rsi of the BLOCK event rdi: its first u64 is 0, the root, the bid's
+ * NODE_BID_BYTES and the count of its blob_kzg_commitments (each zero before gloas) follow; or the
+ * first u64 is not 0 when the bytes are no SignedBeaconBlock. rax = the status. r12 the ByteList,
+ * r13 the entry. Locals: L the blob count, L+8 the fork.
  */
 LOCAL_FUNCTION lantern_node_block_entry
     ENTER 16
@@ -11589,13 +11598,19 @@ LOCAL_FUNCTION lantern_node_block_entry
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
     mov     %rax, %r10
+    mov     %r10, (L + 8)(%rsp)
     mov     %r12, %rdi
     mov     %r14, %rsi
     lea     8(%r13), %rdx
     mov     %r13, %rcx
-    lea     L(%rsp), %r8                    # its blob count: not kept
+    lea     L(%rsp), %r8                    # its blob count: kept in gloas, its bid's
     lea     40(%r13), %r9
     FORK_CALL node_block_root
+    mov     L(%rsp), %rcx
+    xor     %edx, %edx
+    cmpq    $FORK_GLOAS, (L + 8)(%rsp)
+    cmovb   %rdx, %rcx
+    mov     %rcx, 112(%r13)
     LEAVE 16
 9:  xor     %eax, %eax
     LEAVE 16
@@ -13758,7 +13773,11 @@ FUNCTION lantern_node_run
     jnz     8458f
     mov     (L + 112)(%rsp), %rax
     test    %rax, %rax
-    jz      8441b
+    jnz     8458f
+    mov     (L + 120)(%rsp), %rax           # the blob count: the body's commitments; gloas: its bid's
+    mov     S8(%rsp), %rcx
+    mov     %rax, NodeEvent_checkpoint(%rcx)
+    jmp     8441b
 8458: mov   S8(%rsp), %rcx                  # a failed check: the result, no bytes
     mov     %rax, NodeEvent_result(%rcx)
     xor     %eax, %eax

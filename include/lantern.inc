@@ -1011,7 +1011,8 @@
 .set NodeBlock_envelope_id, 216        /* gloas: its SignedExecutionPayloadEnvelope's SSZ bytes, 0 for none */
 .set NodeBlock_envelope_status, 224    /* gloas: NODE_ENVELOPE_* */
 .set NodeBlock_envelope_length, 232    /* gloas: the bytes of the envelope's SSZ bytes */
-.set NodeBlock__mem, 240
+.set NodeBlock_envelope_ms, 240        /* gloas: Node_time_ms when the envelope joined the entry */
+.set NodeBlock__mem, 248
 .set NODE_BID_BYTES, 72                /* a block's bid fields the node keeps: parent_block_hash, block_hash, builder_index */
 .set NODE_BLOCK_WAITING, 1             /* its parent is not imported yet, or its slot has not begun */
 .set NODE_BLOCK_IMPORTING, 2           /* an IMPORT_BLOCK work is queued */

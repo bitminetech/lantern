@@ -1890,7 +1890,36 @@ LOCAL_FUNCTION lantern_api_body
 113: mov    (%rsp), %rdi                    # the state reads
     call    lantern_api_state_read_body
     UNFRAME 16
-114: cmp    $API_OP_PRODUCE_ATTESTATION_DATA, %rsi
+114: cmp    $API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA, %rsi
+    jne     1141f
+    mov     (%rsp), %rax                    # producePayloadAttestationData: SSZ its 42 bytes
+    testq   $API_R_SSZ, 8(%rax)
+    jz      1142f
+    lea     ApiView_att(%rbp), %rdi
+    mov     $42, %esi
+    call    lantern_api_put
+    UNFRAME 16
+    # {"version":"<fork>","data":{"beacon_block_root":…,"slot":…,"payload_present":…,"blob_data_available":…}}
+1142: API_LIT api_pa_version
+    mov     ApiView_fork(%rbp), %rdi
+    call    lantern_api_fork_name
+    API_LIT api_g_data
+    API_LIT api_pd_root
+    lea     ApiView_att(%rbp), %rdi
+    mov     $32, %esi
+    call    lantern_api_qhex
+    API_LIT api_c_slot
+    mov     (ApiView_att + 32)(%rbp), %rdi
+    call    lantern_api_qdec
+    API_LIT api_pd_present
+    movzbl  (ApiView_att + 40)(%rbp), %edi
+    call    lantern_api_bool
+    API_LIT api_pd_available
+    movzbl  (ApiView_att + 41)(%rbp), %edi
+    call    lantern_api_bool
+    API_LIT api_end2
+    UNFRAME 16
+1141: cmp   $API_OP_PRODUCE_ATTESTATION_DATA, %rsi
     jne     12f
     mov     (%rsp), %rax                    # SSZ: its 128 bytes
     testq   $API_R_SSZ, 8(%rax)
@@ -2174,9 +2203,13 @@ LOCAL_FUNCTION lantern_api_body
     jne     181f
     call    lantern_api_sync_duties_body
     UNFRAME 16
-181: cmp    $API_OP_GET_ATTESTER_DUTIES, %rsi
+181: xor    %edi, %edi                      # getAttesterDuties, and getPtcDuties with rdi 1
+    cmp     $API_OP_GET_ATTESTER_DUTIES, %rsi
+    je      1811f
+    mov     $1, %edi
+    cmp     $API_OP_GET_PTC_DUTIES, %rsi
     jne     182f
-    call    lantern_api_duties_json
+1811: call  lantern_api_duties_json
     UNFRAME 16
 182: cmp    $API_OP_GET_LIVENESS, %rsi      # getLiveness: {"data":[{"index":…,"is_live":…},…]}
     jne     183f
@@ -2368,12 +2401,14 @@ LOCAL_FUNCTION lantern_api_liveness_body
 END_FUNCTION lantern_api_liveness_body
 
 /*
- * The JSON of getAttesterDuties from the view rbp: {"dependent_root":…,"execution_optimistic":…,
- * "data":[{"pubkey":…,…,"slot":…},…]}, an item for each record with an assignment. Locals: a
- * record's place, the items written, the record.
+ * The JSON of getAttesterDuties, or with rdi 1 of getPtcDuties, from the view rbp:
+ * {"dependent_root":…,"execution_optimistic":…,"data":[{"pubkey":…,…,"slot":…},…]}, an item for each
+ * record with an assignment; getPtcDuties' items with no committee fields. Locals: a record's place,
+ * the items written, the record, rdi.
  */
 LOCAL_FUNCTION lantern_api_duties_json
     FRAME 32
+    mov     %rdi, 24(%rsp)
     API_LIT api_u_root
     mov     ApiView_ad_out(%rbp), %rdi
     mov     $32, %esi
@@ -2410,6 +2445,8 @@ LOCAL_FUNCTION lantern_api_duties_json
     mov     16(%rsp), %rax
     mov     40(%rax), %rdi
     call    lantern_api_qdec
+    cmpq    $0, 24(%rsp)
+    jne     3f
     API_LIT api_t_committee_index
     mov     16(%rsp), %rax
     mov     16(%rax), %rdi
@@ -2426,7 +2463,7 @@ LOCAL_FUNCTION lantern_api_duties_json
     mov     16(%rsp), %rax
     mov     32(%rax), %rdi
     call    lantern_api_qdec
-    API_LIT api_c_slot
+3:  API_LIT api_c_slot
     mov     16(%rsp), %rax
     mov     8(%rax), %rdi
     call    lantern_api_qdec
@@ -3405,11 +3442,13 @@ LOCAL_FUNCTION lantern_api_respond
     mov     ApiView_fork(%rbp), %rdi
     call    lantern_api_fork_name
     API_LIT api_crlf
-3:  API_LIT api_length
+3:  cmpq    $204, L(%rsp)                   # Content-Length, but in a 204 (RFC 9110 section 8.6)
+    je      31f
+    API_LIT api_length
     mov     (L + 16)(%rsp), %rdi
     call    lantern_api_dec
     API_LIT api_crlf
-    cmpq    $405, L(%rsp)
+31: cmpq    $405, L(%rsp)
     jne     5f
     # Allow: GET, POST or GET, POST
     API_LIT api_allow
@@ -3857,6 +3896,10 @@ LOCAL_FUNCTION lantern_node_api_event
     je      540f
     cmp     $API_OP_GET_ATTESTER_DUTIES, %rcx
     je      58f
+    cmp     $API_OP_GET_PTC_DUTIES, %rcx
+    je      58f
+    cmp     $API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA, %rcx
+    je      586f
     cmp     $API_OP_GET_SYNC_COMMITTEE_DUTIES, %rcx
     je      53f
     cmp     $API_OP_GET_LIVENESS, %rcx
@@ -4094,6 +4137,19 @@ LOCAL_FUNCTION lantern_node_api_event
     mov     $400, %edx
     cmp     %rax, %rcx
     ja      80f
+    cmpq    $API_OP_GET_PTC_DUTIES, ApiRoute_op(%rdi)  # getPtcDuties: 400 for an epoch of a fork before gloas
+    jne     583f
+    imul    $SLOTS_PER_EPOCH, %rcx, %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    mov     $400, %edx
+    cmp     $FORK_GLOAS, %rax
+    jb      80f
+    mov     %rbp, %rdi
+    call    lantern_node_store_slot
+    mov     %rax, %rsi
+    mov     S7(%rsp), %rdi
+    mov     ApiRoute_epoch(%rdi), %rcx
 583: imul   $SLOTS_PER_EPOCH, %rcx, %rcx    # the state of the first slot, as getProposerDuties; none: 400
     mov     %rcx, ApiRoute_id_slot(%rdi)
     movq    $API_ID_SLOT, ApiRoute_id_kind(%rdi)
@@ -4101,9 +4157,12 @@ LOCAL_FUNCTION lantern_node_api_event
     jbe     582f
     movq    $API_ID_HEAD, ApiRoute_id_kind(%rdi)
 582: mov    S8(%rsp), %rsi
-    cmpq    $API_OP_GET_ATTESTER_DUTIES, ApiRoute_op(%rdi)  # getAttesterDuties of a slot: the replay may come
+    mov     ApiRoute_op(%rdi), %rax         # getAttesterDuties and getPtcDuties of a slot: the replay may come
+    cmp     $API_OP_GET_ATTESTER_DUTIES, %rax
+    je      5821f
+    cmp     $API_OP_GET_PTC_DUTIES, %rax
     jne     584f
-    cmpq    $API_ID_SLOT, ApiRoute_id_kind(%rdi)
+5821: cmpq  $API_ID_SLOT, ApiRoute_id_kind(%rdi)
     jne     584f
     movq    $1, ApiView_look_replay(%rsi)
 584: call   lantern_node_api_state
@@ -4123,6 +4182,78 @@ LOCAL_FUNCTION lantern_node_api_event
     mov     S8(%rsp), %rcx
     mov     %rax, ApiView_look_data(%rcx)
     jmp     67f
+586: mov    $503, %edx                      # producePayloadAttestationData: 503 while syncing
+    mov     S8(%rsp), %rax
+    cmpq    $0, ApiView_is_syncing(%rax)
+    jne     80f
+    mov     %rbp, %rdi                      # 400 for a slot other than the store's, or of a fork before gloas
+    call    lantern_node_store_slot
+    mov     $400, %edx
+    mov     S7(%rsp), %rdi
+    cmp     ApiRoute_slot(%rdi), %rax
+    jne     80f
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    mov     $400, %edx
+    cmp     $FORK_GLOAS, %rax
+    jb      80f
+    mov     S8(%rsp), %rsi                  # Eth-Consensus-Version: the slot's fork
+    mov     %rax, ApiView_fork(%rsi)
+    lea     Node_head_root(%rbx), %rdi      # 204, with no body, when the head's slot is not the slot
+    call    lantern_node_find_block
+    mov     %rdx, %rsi
+    mov     $204, %edx
+    xor     %ecx, %ecx
+    cmp     $-1, %rax
+    je      81f
+    mov     S7(%rsp), %rdi
+    mov     ApiRoute_slot(%rdi), %r8
+    cmp     NodeBlock_slot(%rsi), %r8
+    jne     81f
+    mov     S8(%rsp), %rdi                  # its PayloadAttestationData's SSZ bytes at ApiView_att: the head's root and the slot
+    lea     ApiView_att(%rdi), %rdi
+    COPY32  %rdi, %rsi
+    mov     %r8, 32(%rdi)
+    xor     %r9d, %r9d                      # payload_present: an envelope that joined before get_payload_due_ms into the slot
+    mov     NodeBlock_envelope_status(%rsi), %rax
+    test    %rax, %rax
+    jz      587f
+    cmp     $NODE_ENVELOPE_INVALID, %rax
+    je      587f
+    mov     (Store_config + CONFIG_PAYLOAD_DUE_BPS)(%rbp), %rax
+    mulq    (Store_config + CONFIG_SLOT_DURATION_MS)(%rbp)
+    jc      5861f
+    add     $(BASIS_POINTS / 2), %rax
+    jc      5861f
+    mov     $BASIS_POINTS, %ecx
+    div     %rcx                            # get_payload_due_ms(), rounded to the nearest ms
+    mov     %rax, %rcx
+    mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rbp), %rax
+    mul     %r8                             # the slot's start
+    add     Store_genesis_time_ms(%rbp), %rax
+    add     %rcx, %rax
+    jnc     5862f
+5861: mov   $-1, %rax                       # past 2^64: all of time
+5862: cmp   %rax, NodeBlock_envelope_ms(%rsi)
+    setb    %r9b
+587: mov    S8(%rsp), %rdi
+    mov     %r9b, (ApiView_att + 40)(%rdi)
+    mov     $1, %eax                        # blob_data_available: no commitments, or each column it samples
+    cmpq    $0, NodeBlock_blobs(%rsi)
+    je      588f
+    mov     %rsi, %rdi
+    call    lantern_node_columns_held
+588: mov    S8(%rsp), %rdi
+    mov     %al, (ApiView_att + 41)(%rdi)
+    orq     $API_R_VERSION, S10(%rsp)
+    mov     S7(%rsp), %rax
+    cmpq    $API_TYPE_SSZ, ApiRoute_response(%rax)
+    jne     589f
+    orq     $API_R_SSZ, S10(%rsp)
+589: mov    $200, %edx
+    mov     $API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA, %ecx
+    jmp     81f
 540: mov    $503, %edx                      # produceBlockV3: 503 while syncing; 400 at or below the head's slot, or past the store's slot + 1
     mov     S8(%rsp), %rax
     cmpq    $0, ApiView_is_syncing(%rax)
@@ -4657,6 +4788,8 @@ LOCAL_FUNCTION lantern_node_api_done
     je      3f
     cmp     $API_OP_GET_STATE_PTC, %eax
     je      3f
+    cmp     $API_OP_GET_PTC_DUTIES, %eax
+    je      3f
     cmp     $API_OP_GET_LIGHT_CLIENT_BOOTSTRAP, %eax
     je      3f
     cmp     $API_OP_GET_LIGHT_CLIENT_UPDATES_BY_RANGE, %eax
@@ -4788,6 +4921,8 @@ LOCAL_FUNCTION lantern_node_api_run
     cmp     $API_OP_PRODUCE_ATTESTATION_DATA, %eax
     je      2f
     cmp     $API_OP_GET_ATTESTER_DUTIES, %eax
+    je      2f
+    cmp     $API_OP_GET_PTC_DUTIES, %eax
     je      2f
     cmp     $API_OP_GET_SYNC_COMMITTEE_DUTIES, %eax
     je      2f
@@ -5051,8 +5186,10 @@ LOCAL_FUNCTION lantern_node_api_run
     mov     %rax, NodeEvent_result(%r15)
     jmp     9f
 25: cmpq    $API_OP_GET_ATTESTER_DUTIES, S9(%rsp)
+    je      2501f
+    cmpq    $API_OP_GET_PTC_DUTIES, S9(%rsp)
     jne     251f
-    mov     S7(%rsp), %rax                  # getAttesterDuties: lantern_node_attester_duties of its ids, its out at the end of scratch
+2501: mov   S7(%rsp), %rax                  # getAttesterDuties: lantern_node_attester_duties of its ids, its out at the end of scratch; getPtcDuties lantern_node_ptc_duties
     test    %rax, %rax
     jz      41f
     mov     16(%rax), %rax
@@ -5071,8 +5208,12 @@ LOCAL_FUNCTION lantern_node_api_run
     lea     Node_config(%rbx), %rsi
     mov     S7(%rsp), %rdx
     mov     %r14, %rcx
+    cmpq    $API_OP_GET_PTC_DUTIES, S9(%rsp)
+    je      254f
     FORK_CALL node_attester_duties
-    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    jmp     255f
+254: FORK_CALL node_ptc_duties
+255: cmp    $LANTERN_BUFFER_TOO_SMALL, %rax
     je      71f
     test    %rax, %rax
     jz      24f
@@ -6000,6 +6141,8 @@ LOCAL_FUNCTION lantern_node_api_encode
     cmove   %rax, %rcx
     cmp     $API_OP_GET_STATE_PTC, %rdi
     cmove   %rax, %rcx
+    cmp     $API_OP_GET_PTC_DUTIES, %rdi
+    cmove   %rax, %rcx
 3:  mov     $NODE_WORK_API_ENCODE, %edi
     xor     %edx, %edx
     call    lantern_node_work
@@ -6074,7 +6217,9 @@ LOCAL_FUNCTION lantern_node_api_lookup
     mov     $64, %edx
     call    lantern_copy
     mov     ApiRoute_op(%r12), %rax
-    cmp     $API_OP_GET_ATTESTER_DUTIES, %rax   # and getAttesterDuties' and getStateBuilders'
+    cmp     $API_OP_GET_ATTESTER_DUTIES, %rax   # and getAttesterDuties', getPtcDuties' and getStateBuilders'
+    je      21f
+    cmp     $API_OP_GET_PTC_DUTIES, %rax
     je      21f
     cmp     $API_OP_GET_STATE_BUILDERS, %rax
     je      21f
@@ -6226,9 +6371,11 @@ LOCAL_FUNCTION lantern_node_api_rerun
     mov     (L + 128)(%rsp), %rax
     mov     %rax, (NodeApi_cursor + API_REPLAY_SLOT)(%r12)
     jmp     90f
-70: cmpq    $API_OP_GET_ATTESTER_DUTIES, S10(%rsp)  # getAttesterDuties with no state: 400
+70: cmpq    $API_OP_GET_ATTESTER_DUTIES, S10(%rsp)  # getAttesterDuties and getPtcDuties with no state: 400
+    je      7071f
+    cmpq    $API_OP_GET_PTC_DUTIES, S10(%rsp)
     jne     707f
-    mov     $400, %eax
+7071: mov   $400, %eax
     cmp     $404, %rdx
     cmove   %rax, %rdx
 707: mov    %rdx, (L + 136)(%rsp)
@@ -6951,8 +7098,10 @@ LOCAL_FUNCTION lantern_node_publish_done
     mov     $200, %esi
     cmpq    $NODE_BLOCK_INVALID, NodeBlock_status(%rdx)
     jne     90f
-11: cmpq    $1, (NodeApi_cursor + PUBLISH_KIND)(%r13)    # a blinded block: no sidecars
+11: cmpq    $1, (NodeApi_cursor + PUBLISH_KIND)(%r13)    # a blinded block: no sidecars; a gloas block none, they come with its envelope
     je      30f
+    cmpq    $FORK_GLOAS, NodeApi_fork(%r13)
+    jae     30f
 12: cmpq    $0, (NodeApi_cursor + 16)(%r13)    # with blobs: the sidecars, else the check
     je      30f
     mov     %r13, %rdi

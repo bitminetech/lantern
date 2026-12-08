@@ -847,6 +847,130 @@ SPEC_FUNCTION node_attester_duties
 SPEC_END node_attester_duties
 
 /*
+ * (state, config, ids, scratch, out) -> status: the PTC assignments of the ids in the epoch of the
+ * state at its first slot (node.md, lantern_node_ptc_duties): get_ptc_assignment (gloas
+ * validator.md) of each, out in the layout of node_attester_duties's, its committee fields 0. x19 the
+ * state, x20 the config, x21 the items, x22 scratch, x23 out, x24 the items' count, x25 a bit for
+ * each validator an item names, at the end of scratch, x26 a slot, x27 its PTC. Locals: L the
+ * scratch's size, L+8 the validators, L+64 lantern_node_event_roots's out (128).
+ */
+SPEC_FUNCTION node_ptc_duties
+    ENTER 192
+.if FORK < FORK_GLOAS
+    mov     x0, #LANTERN_INVALID_EVENT
+    LEAVE 192
+.else
+    mov     x19, x0
+    mov     x20, x1
+    ldr     x9, [x2, #8]
+    add     x21, x2, x9
+    ldr     x24, [x2, #16]
+    lsr     x24, x24, #6
+    mov     x22, x3
+    mov     x23, x4
+    LDQ     x26, x19, BeaconState_slot      /* the first slot of an epoch */
+    tst     x26, #(SLOTS_PER_EPOCH - 1)
+    b.ne    95f
+    ldr     x9, [x22]
+    str     x9, [sp, #L]
+    mov     x0, x19                         /* the dependent root: the previous duty dependent root */
+    mov     x1, x20
+    mov     x2, x22
+    add     x3, sp, #(L + 64)
+    bl      lantern_node_event_roots
+    cbnz    x0, 99f
+    mov     x0, x23
+    add     x1, sp, #(L + 64 + 64)
+    mov     x2, #32
+    bl      lantern_copy
+    str     xzr, [x23, #32]                 /* no committee fields */
+    add     x0, x23, #40                    /* no assignment yet */
+    mov     x9, #48
+    mul     x1, x24, x9
+    bl      lantern_zero
+    LDQ     x9, x19, BeaconState_validators + 8 /* the bits at the end of scratch, S(2) before them */
+    str     x9, [sp, #(L + 8)]
+    add     x10, x9, #63
+    lsr     x10, x10, #6
+    lsl     x10, x10, #3
+    MOVQ    x13, LANTERN_SCRATCH_FIXED
+    add     x13, x13, x10
+    ldr     x14, [x22]
+    cmp     x14, x13
+    b.lo    97f
+    sub     x14, x14, x10
+    str     x14, [x22]
+    add     x25, x22, x14
+    mov     x0, x25
+    mov     x1, x10
+    bl      lantern_zero
+    mov     x9, #0                          /* a bit for each item's index */
+1:  cmp     x9, x24
+    b.hs    3f
+    add     x10, x21, x9, lsl #6
+    ldr     x10, [x10, #8]
+    ldr     x11, [sp, #(L + 8)]
+    cmp     x10, x11
+    b.hs    2f
+    lsr     x11, x10, #6
+    ldr     x12, [x25, x11, lsl #3]
+    mov     x13, #1
+    lsl     x13, x13, x10
+    orr     x12, x12, x13
+    str     x12, [x25, x11, lsl #3]
+2:  add     x9, x9, #1
+    b       1b
+3:  mov     x0, x19                         /* each slot of the epoch: its PTC */
+    mov     x1, x26
+    mov     x2, x20
+    bl      lantern_ptc_at
+    cbnz    x0, 98f
+    mov     x27, x1
+    mov     x9, #0
+4:  cmp     x9, #PTC_SIZE
+    b.hs    7f
+    ldr     x10, [x27, x9, lsl #3]          /* a member an item names: each such item with no assignment yet */
+    ldr     x11, [sp, #(L + 8)]
+    cmp     x10, x11
+    b.hs    6f
+    lsr     x11, x10, #6
+    ldr     x12, [x25, x11, lsl #3]
+    lsr     x12, x12, x10
+    tbz     x12, #0, 6f
+    mov     x11, #0
+5:  cmp     x11, x24
+    b.hs    6f
+    add     x12, x21, x11, lsl #6
+    ldr     x12, [x12, #8]
+    cmp     x12, x10
+    b.ne    51f
+    mov     x13, #48
+    madd    x13, x11, x13, x23
+    add     x13, x13, #40
+    ldr     x14, [x13]
+    cbnz    x14, 51f
+    mov     x14, #1
+    stp     x14, x26, [x13]
+    str     x10, [x13, #40]
+51: add     x11, x11, #1
+    b       5b
+6:  add     x9, x9, #1
+    b       4b
+7:  add     x26, x26, #1                    /* the next slot */
+    tst     x26, #(SLOTS_PER_EPOCH - 1)
+    b.ne    3b
+    mov     x0, #LANTERN_OK
+98: ldr     x9, [sp, #L]
+    str     x9, [x22]
+99: LEAVE 192
+95: mov     x0, #LANTERN_INVALID_SLOT
+    LEAVE 192
+97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 192
+.endif
+SPEC_END node_ptc_duties
+
+/*
  * (state, out) -> status: the block number and hash of the state's latest_execution_payload_header
  * (node.md, lantern_node_payload_parent). Gloas states have no such header.
  */

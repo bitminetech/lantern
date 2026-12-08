@@ -3203,7 +3203,7 @@ static uint8_t *fc_setup(fc_node *n, tv parts, const char **why) {
 /* include/lantern.inc: Node, NodeBlock, the events, the actions and the work kinds. */
 #define NODE_HEAD_ROOT 24
 #define NODE_BLOCKS 64
-#define NODE_BLOCK_BYTES 240
+#define NODE_BLOCK_BYTES 248
 #define NB_ENVELOPE_ID 216
 #define NB_STATE_ID 80
 #define NB_STATUS 88

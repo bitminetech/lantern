@@ -2,7 +2,7 @@
  * The node core, ARM64: in the common object. Requirements: docs/reference/node.md.
  */
 
-.set NODE_ROOT_ENTRY, 112               /* lantern_node_step: a flag, then the root of a BLOCK event, then its bid's NODE_BID_BYTES (gloas) */
+.set NODE_ROOT_ENTRY, 120               /* lantern_node_step: a flag, then the root of a BLOCK event, its bid's NODE_BID_BYTES and commitments' count (gloas) */
 /* reg = the node x19's ByteList of the libp2p events it queued. */
 .macro P2P_OUT reg
     ldr     \reg, [x19, #Node_p2p_out]
@@ -1684,6 +1684,8 @@ LOCAL_FUNCTION lantern_node_envelope_event
     str     x0, [x22, #NodeBlock_envelope_id]
     ldr     x9, [x21, #16]
     str     x9, [x22, #NodeBlock_envelope_length]
+    ldr     x9, [x19, #Node_time_ms]        /* when it joined (producePayloadAttestationData) */
+    str     x9, [x22, #NodeBlock_envelope_ms]
     ldr     x9, [sp, #L]
     ldr     x9, [x9, #16]
     str     x9, [x22, #NodeBlock_data_available]
@@ -1718,6 +1720,8 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
     b.ne    8f
     str     x25, [x22, #NodeBlock_envelope_id]
     str     x26, [x22, #NodeBlock_envelope_length]
+    ldr     x9, [x19, #Node_time_ms]        /* when it joined (producePayloadAttestationData) */
+    str     x9, [x22, #NodeBlock_envelope_ms]
     mov     x9, #NODE_ENVELOPE_WAITING
     str     x9, [x22, #NodeBlock_envelope_status]
     mov     x9, #1
@@ -5250,7 +5254,8 @@ LOCAL_FUNCTION lantern_node_event
     ldr     x11, [x21, #16]
     str     x11, [x9, #NodeBlock_data_available]
     str     xzr, [x9, #NodeBlock_result]
-    str     xzr, [x9, #NodeBlock_blobs]
+    ldr     x11, [x27, #112]                /* gloas: its bid's commitments, else 0 */
+    str     x11, [x9, #NodeBlock_blobs]
     ldr     x11, [x22, #16]
     str     x11, [x9, #NodeBlock_length]
     ldr     x0, [sp, #(L + 40)]
@@ -10646,6 +10651,8 @@ LOCAL_FUNCTION lantern_node_envelope_response
     str     x0, [x22, #NodeBlock_envelope_id]
     ldr     x9, [x21, #16]
     str     x9, [x22, #NodeBlock_envelope_length]
+    ldr     x9, [x19, #Node_time_ms]        /* when it joined (producePayloadAttestationData) */
+    str     x9, [x22, #NodeBlock_envelope_ms]
     STQ     xzr, x19, Node_envelope_ms
     mov     x9, #NODE_ENVELOPE_WAITING
     str     x9, [x22, #NodeBlock_envelope_status]
@@ -11424,9 +11431,10 @@ FUNCTION lantern_node_protocols
 END_FUNCTION lantern_node_protocols
 
 /*
- * The root entry at x28 of the BLOCK event x0: its first u64 is 0, the root and the bid's
- * parent_block_hash (zero before gloas) follow; or the first u64 is not 0 when the bytes are no
- * SignedBeaconBlock. x0 = the status.
+ * The root entry at x28 of the BLOCK event x0: its first u64 is 0, the root, the bid's
+ * NODE_BID_BYTES and the count of its blob_kzg_commitments (each zero before gloas) follow; or the
+ * first u64 is not 0 when the bytes are no SignedBeaconBlock. x0 = the status. Locals: L the
+ * blob count, L+8 the fork.
  */
 LOCAL_FUNCTION lantern_node_block_entry
     ENTER 16
@@ -11442,13 +11450,19 @@ LOCAL_FUNCTION lantern_node_block_entry
     add     x1, x19, #Node_config
     bl      lantern_node_fork
     mov     x15, x0
+    str     x15, [sp, #(L + 8)]
     mov     x0, x21
     mov     x1, x23
     add     x2, x28, #8
     mov     x3, x28
-    add     x4, sp, #L                      /* its blob count: not kept */
+    add     x4, sp, #L                      /* its blob count: kept in gloas, its bid's */
     add     x5, x28, #40
     FORK_CALL node_block_root
+    ldr     x9, [sp, #L]
+    ldr     x10, [sp, #(L + 8)]
+    cmp     x10, #FORK_GLOAS
+    csel    x9, x9, xzr, hs
+    str     x9, [x28, #112]
     LEAVE 16
 9:  mov     x0, #LANTERN_OK
     LEAVE 16
@@ -13543,6 +13557,8 @@ FUNCTION lantern_node_run
     cbnz    x0, 8458f
     ldr     x0, [sp, #(L + 112)]
     cbnz    x0, 8458f
+    ldr     x9, [sp, #(L + 120)]            /* the blob count: the body's commitments; gloas: its bid's */
+    str     x9, [x25, #NodeEvent_checkpoint]
     b       8441b
 8458: str   x0, [x25, #NodeEvent_result]    /* a failed check: the result, no bytes */
     mov     x0, #LANTERN_OK

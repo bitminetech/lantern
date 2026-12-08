@@ -44,6 +44,9 @@ api_r200:
 api_r202:
     .ascii "Accepted"
 .set api_r202_len, 8
+api_r204:
+    .ascii "No Content"
+.set api_r204_len, 10
 api_r206:
     .ascii "Partial Content"
 .set api_r206_len, 15
@@ -967,6 +970,15 @@ api_a_slot:
 api_a_index:
     .ascii ",\"index\":"
 .set api_a_index_len, 9
+api_pd_root:                            /* producePayloadAttestationData (beacon-api.md) */
+    .ascii "{\"beacon_block_root\":"
+.set api_pd_root_len, 21
+api_pd_present:
+    .ascii ",\"payload_present\":"
+.set api_pd_present_len, 19
+api_pd_available:
+    .ascii ",\"blob_data_available\":"
+.set api_pd_available_len, 23
 api_a_root:
     .ascii ",\"beacon_block_root\":"
 .set api_a_root_len, 21
@@ -1030,6 +1042,7 @@ api_produce_kinds:
 api_codes:
     API_CODE 200, api_r200, api_none
     API_CODE 202, api_r202, api_none
+    API_CODE 204, api_r204, api_none
     API_CODE 206, api_r206, api_none
     API_CODE 400, api_r400, api_m400
     API_CODE 404, api_r404, api_m404

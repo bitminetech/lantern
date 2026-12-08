@@ -86,7 +86,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_committees_json`](#function-lantern_api_committees_json): writes the items of the getEpochCommittees stream.
 - [`lantern_api_dec`](#function-lantern_api_dec): writes a number in decimal.
 - [`lantern_api_dec256`](#function-lantern_api_dec256): writes a 256-bit number in decimal.
-- [`lantern_api_duties_json`](#function-lantern_api_duties_json): writes the JSON of getAttesterDuties.
+- [`lantern_api_duties_json`](#function-lantern_api_duties_json): writes the JSON of getAttesterDuties or getPtcDuties.
 - [`lantern_api_envelope_event_text`](#function-lantern_api_envelope_event_text): the text of an event of an envelope topic.
 - [`lantern_api_event_text`](#function-lantern_api_event_text): the text of an event of a topic.
 - [`lantern_api_failure_bits`](#function-lantern_api_failure_bits): writes the failures of a local entry of submitProposerPreferences.
@@ -3582,17 +3582,24 @@ lantern_api_dec256(value)
 
 ## Function `lantern_api_duties_json`
 
-Writes the JSON of getAttesterDuties.
+Writes the JSON of getAttesterDuties or getPtcDuties.
 
 ### Signature
 
 ```
-lantern_api_duties_json()
+lantern_api_duties_json(ptc)
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `ptc` | input | u64 in a register: 0 for getAttesterDuties, 1 for getPtcDuties |
 
 ### Function does
 
 - Writes `{"dependent_root":…,"execution_optimistic":…,"data":[{"pubkey":…,…,"slot":…},…]}` from the view, an item for each record with an assignment.
+- With `ptc` 1, items of `pubkey`, `validator_index` and `slot`.
 
 ### Function never
 
@@ -3608,6 +3615,7 @@ lantern_api_duties_json()
 - Symbol: `lantern_api_duties_json`, local to its object. Only x86-64 and RISC-V have it.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+- Argument order: `ptc`.
 
 ## Function `lantern_api_envelope_event_text`
 
@@ -6576,12 +6584,12 @@ lantern_node_api_event(event)
   - The response in one piece:
     - The status line: `HTTP/1.1`, a space, the code in decimal, a space, its reason phrase, CRLF.
     - `Content-Type: application/json` CRLF, when it has a body.
-    - `Content-Length: ` and the body's bytes in decimal, CRLF; `0` with no body.
+    - `Content-Length: ` and the body's bytes in decimal, CRLF; `0` with no body; none in a 204 (RFC 9110 section 8.6).
     - With 405: `Allow: ` and the methods of `allow`, `GET`, `POST` or `GET, POST`, CRLF.
     - `Connection: close` CRLF when the connection closes after it; `Connection: keep-alive` CRLF when an HTTP/1.0 request keeps it open.
     - CRLF, then the body.
   - The connection closes after the response when the request has `close`, or when lantern_http_request found it faulty.
-  - Reason phrases: 200 `OK`, 202 `Accepted`, 206 `Partial Content`, 400 `Bad Request`, 404 `Not Found`, 405 `Method Not Allowed`, 406 `Not Acceptable`, 413 `Content Too Large`, 414 `URI Too Long`, 415 `Unsupported Media Type`, 431 `Request Header Fields Too Large`, 500 `Internal Server Error`, 501 `Not Implemented`, 503 `Service Unavailable`, 505 `HTTP Version Not Supported`.
+  - Reason phrases: 200 `OK`, 202 `Accepted`, 204 `No Content`, 206 `Partial Content`, 400 `Bad Request`, 404 `Not Found`, 405 `Method Not Allowed`, 406 `Not Acceptable`, 413 `Content Too Large`, 414 `URI Too Long`, 415 `Unsupported Media Type`, 431 `Request Header Fields Too Large`, 500 `Internal Server Error`, 501 `Not Implemented`, 503 `Service Unavailable`, 505 `HTTP Version Not Supported`.
   - The code of getHealth's `syncing_status` has none: the line ends with the space after the code.
   - An error is a status of 400 or more.
   - Its body is `{"code":<code>,"message":"<message>"}`, with the code in decimal and the message of its status: 400 `BAD_REQUEST`, 404 `NOT_FOUND`, 405 `METHOD_NOT_ALLOWED`, 406 `NOT_ACCEPTABLE`, 413 `CONTENT_TOO_LARGE`, 414 `URI_TOO_LONG`, 415 `UNSUPPORTED_MEDIA_TYPE`, 431 `REQUEST_HEADER_FIELDS_TOO_LARGE`, 500 `INTERNAL_SERVER_ERROR`, 501 `NOT_IMPLEMENTED`, 503 `SERVICE_UNAVAILABLE`, 505 `HTTP_VERSION_NOT_SUPPORTED`.
@@ -6839,6 +6847,16 @@ lantern_node_api_event(event)
     - `{"dependent_root":…,"execution_optimistic":…,"data":[…]}`, `execution_optimistic` that of the state; for each item of the body in order whose validator has an assignment in the epoch, `{"pubkey":…,"validator_index":…,"committee_index":…,"committee_length":…,"committees_at_slot":…,"validator_committee_index":…,"slot":…}`: the member's place in the committee of get_beacon_committee, and get_committee_count_per_slot(state, epoch).
     - An index the state does not have, or of a validator with no assignment in the epoch, gives no item; the spec names no error for it.
     - `dependent_root`: get_block_root_at_slot(state, compute_start_slot_at_epoch(epoch - 1) - 1), the spec's description; on underflow the genesis block's root.
+  - getPtcDuties (v5.0.0-beta.5), from gloas: the PTC assignments in `epoch` of the validators of the body (gloas validator.md, get_ptc_assignment).
+    - As getAttesterDuties: 503, 400, the state, `execution_optimistic` and `dependent_root`.
+    - 400 for an epoch whose first slot is of a fork before gloas, as Lighthouse v8.3.3 answers.
+    - For each item of the body in order whose validator has an assignment, `{"pubkey":…,"validator_index":…,"slot":…}`: the first slot of the epoch whose get_ptc holds the validator.
+  - producePayloadAttestationData (v5.0.0-beta.5), from gloas: the `PayloadAttestationData` of `slot` (gloas validator.md, Construct payload attestation).
+    - 503 while the node syncs, the spec's description.
+    - 400 for a `slot` other than that of `current_slot`, or of a fork before gloas, as Lighthouse v8.3.3 answers.
+    - 204 with no body when the head's slot is not `slot`: "No block has been seen for the requested slot" (the spec).
+    - `beacon_block_root` the head's root; `payload_present` true when its envelope is held (not `NODE_ENVELOPE_NONE` nor `NODE_ENVELOPE_INVALID`) and joined before get_payload_due_ms() into the slot; `blob_data_available` true when its bid has no commitments or the node holds each column it samples of the root (is_data_available).
+    - JSON `{"version":"<fork>","data":{"beacon_block_root":…,"slot":…,"payload_present":…,"blob_data_available":…}}`; with SSZ by `Accept`, its 42 bytes with `Content-Type: application/octet-stream`; each with `Eth-Consensus-Version`.
   - getSyncCommitteeDuties: the sync committee places in `epoch` of the validators of the body (altair validator.md, is_assigned_to_sync_committee).
     - 503 while the node syncs, as getProposerDuties; 400 for an epoch whose sync committee period is above that of the epoch of `current_slot` + 1, the spec's description; 400 for a body of no item, or with an item that is a public key: the spec's body is an array of at least one validator index.
     - The state: the head's post-state when its fork is altair or later and the epoch's sync committee period is that of the head's slot or the next; else, as for getAttesterDuties, that of the epoch's first slot (none: 400).

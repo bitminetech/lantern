@@ -1548,13 +1548,16 @@ def envelope_publish_cases(fork, preset):
     block a self-build with no transactions of the proposer of the slot after the anchor's, signed with
     the test keys and published through publishBlockV2 first (200), at the start of its slot; the spec's
     gossip validation and on_execution_payload_envelope give each verdict. envelope: the envelope at
-    consensus_and_equivocation with Eth-Blob-Data-Included false (200). envelope_ssz: in SSZ at the default
-    level (200). envelope_contents: a SignedExecutionPayloadEnvelopeContents with no blobs, the header true
+    consensus_and_equivocation with Eth-Blob-Data-Included false (200); producePayloadAttestationData of
+    the slot before the block (204: the head is the anchor), after it (payload_present false) and after the
+    envelope (true), then of the next slot (400). envelope_ssz: in SSZ at the default level (200), then
+    producePayloadAttestationData as SSZ. envelope_contents: a SignedExecutionPayloadEnvelopeContents with no blobs, the header true
     (200). refused: the envelope signed with another key, a consensus_version of fulu, an envelope of
     another block root (each 400), then the envelope (200). blobs: a block whose bid has the commitments
     of two blobs; its envelope in a Contents with the blobs and their cell proofs, JSON at consensus (200),
-    the node holding the column sidecars of its columns. blobs_ssz: in SSZ. no_blobs: that envelope alone,
-    the header false (400: no blobs cached). bad_proof: the proofs of cells 0 and 1 of blob 0 swapped
+    the node holding the column sidecars of its columns after it; producePayloadAttestationData before the
+    envelope (both false) and after it (both true). blobs_ssz: in SSZ. no_blobs: that envelope alone,
+    the header false (400: no blobs cached), then producePayloadAttestationData (both false). bad_proof: the proofs of cells 0 and 1 of blob 0 swapped
     (400). closed: the envelope's request with its connection closed after each number of the node's steps
     up to PUBLISH_CLOSES, then answered. The events (beacon-api.md, eventstream), a stream open over each
     case but closed: of block_gossip and the envelope topics, block_gossip at the block's check, then at
@@ -1679,6 +1682,12 @@ def envelope_publish_cases(fork, preset):
                 chunk(b"event: execution_payload\ndata: " + full + b',"execution_optimistic":false}\n\n') +
                 chunk(b"event: execution_payload_available\ndata: " + head + b',"block_root":' + qhex(m.beacon_block_root) +
                       b"}\n\n"))
+    def payload_data(ssz=False, at=slot):  # producePayloadAttestationData of the slot
+        return (b"GET /eth/v1/validator/payload_attestation_data?slot=%d HTTP/1.1\r\nHost: lantern\r\n" % at +
+                (b"Accept: application/octet-stream\r\n" if ssz else b"") + b"\r\n")
+
+    def data_of(block_root, present, available, ssz=False):
+        return payload_data_body(spec, fork, block_root, slot, present, available, ssz)
     events_head = stream_head(b"HTTP/1.1", b"")
     topics = b"block_gossip,execution_payload_gossip,execution_payload,execution_payload_available"
 
@@ -1700,9 +1709,12 @@ def envelope_publish_cases(fork, preset):
         }
     first = block_post(signed)
     published = events_head + block_event(signed) + envelope_events(env)
-    yield case("envelope", [first, post(env, level=b"consensus_and_equivocation")], [response(200), response(200)],
+    yield case("envelope", [payload_data(), first, payload_data(), post(env, level=b"consensus_and_equivocation"), payload_data(),
+                            payload_data(at=slot + 1)],
+               [response(204), response(200), data_of(root, False, True), response(200), data_of(root, True, True), error(400)],
                events=published)
-    yield case("envelope_ssz", [first, post(env, ssz=True)], [response(200), response(200)], events=published)
+    yield case("envelope_ssz", [first, post(env, ssz=True), payload_data(ssz=True)],
+               [response(200), response(200), data_of(root, True, True, ssz=True)], events=published)
     yield case("envelope_contents", [first, post(contents(env, [], []), included=True)], [response(200), response(200)],
                events=published)
     yield case("refused", [first, post(bad_sig, level=b"consensus"), post(env, version="fulu"), post(other), post(env)],
@@ -1739,11 +1751,12 @@ def envelope_publish_cases(fork, preset):
     good_c, bad_c = contents(benv, proofs, blobs), contents(benv, bad_proofs, blobs)
     column_events = b"".join(chunk(b'event: data_column_sidecar\ndata: {"block_root":' + qhex(broot) + b',"index":' +
                                    q(sc.index) + b',"slot":' + q(sc.slot) + b"}\n\n") for sc in sidecars)
-    yield case("blobs", [bfirst, post(good_c, included=True, level=b"consensus")], [response(200), response(200)],
-               held=kept, block_root=broot, events=events_head + block_event(bsigned) + envelope_events(benv))
+    yield case("blobs", [bfirst, payload_data(), post(good_c, included=True, level=b"consensus"), payload_data()],
+               [response(200), data_of(broot, False, False), response(200), data_of(broot, True, True)], held=kept, block_root=broot, events=events_head + block_event(bsigned) + envelope_events(benv))
     yield case("blobs_ssz", [bfirst, post(good_c, included=True, ssz=True)], [response(200), response(200)],
                held=kept, block_root=broot, events=events_head + column_events, topics=b"data_column_sidecar")
-    yield case("no_blobs", [bfirst, post(benv)], [response(200), error(400)], block_root=broot,
+    yield case("no_blobs", [bfirst, post(benv), payload_data()], [response(200), error(400), data_of(broot, False, False)],
+               block_root=broot,
                events=events_head + block_event(bsigned))
     yield case("bad_proof", [bfirst, post(bad_c, included=True, level=b"consensus")], [response(200), error(400)],
                block_root=broot, events=events_head + block_event(bsigned))
@@ -2638,7 +2651,7 @@ def run_strict(spec, config, f):
 
 # ---------------------------------------------------------------- The Beacon API (beacon-api.md, lantern_node_api_event)
 
-REASONS = {200: b"OK", 202: b"Accepted", 206: b"Partial Content", 400: b"Bad Request", 404: b"Not Found", 405: b"Method Not Allowed",
+REASONS = {200: b"OK", 202: b"Accepted", 204: b"No Content", 206: b"Partial Content", 400: b"Bad Request", 404: b"Not Found", 405: b"Method Not Allowed",
            406: b"Not Acceptable", 413: b"Content Too Large", 414: b"URI Too Long", 415: b"Unsupported Media Type",
            431: b"Request Header Fields Too Large", 500: b"Internal Server Error", 501: b"Not Implemented",
            503: b"Service Unavailable", 505: b"HTTP Version Not Supported"}
@@ -2676,7 +2689,7 @@ ANSWERED = ("getHealth", "getNetworkIdentity", "getNodeVersion", "getSyncingStat
             "getProposerDuties", "getProposerDutiesV2", "produceAttestationData", "getAttesterDuties", "eventstream", "getStateRandao",
             "getEpochSyncCommittees", "getProposerLookahead", "getBlockAttestationsV2", "getBlindedBlock", "getDebugChainHeadsV2", "getDebugForkChoice", "getDebugForkChoiceV2", "getBlockHeaders", "getPeers", "getPeer", "getBlobSidecars", "getDebugDataColumnSidecars", "getBlobs", "getSyncCommitteeDuties", "getLiveness", "getLightClientBootstrap",
             "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate", "getStatePtc", "getStateBuilders",
-            "getSignedExecutionPayloadEnvelope", "getNodeVersionV2") + tuple(PENDING) + VALIDATOR_OPS
+            "getSignedExecutionPayloadEnvelope", "getNodeVersionV2", "getPtcDuties", "producePayloadAttestationData") + tuple(PENDING) + VALIDATOR_OPS
 STATE_READS = ("getStateRandao", "getEpochSyncCommittees", "getProposerLookahead", "getStatePtc")
 IDENTITY = (b"16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
             b"enr:-Iu4QLm7bZGdAhVwRqZ6Zf3LlnqKsBTnZGOByHQhPMQJ3pV4F3t8L9i5yJOZ0X0hiZ6q4D5V0jB7l8J3ZtYw1JDH9C4BgmlkgnY0gmlwhAoAAAGJc2VjcDI1NmsxoQPKY0yuDUmstAHYpMa2_oxVtw0RW_QAdpzBQA8yWM0xOIN0Y3CCIyg",
@@ -2702,7 +2715,8 @@ def response(code, body=b"", close=False, keep_alive=False, allow=0, reason=True
     out = b"HTTP/1.1 %d " % code + (REASONS[code] if reason else b"") + b"\r\n"
     if body:
         out += b"Content-Type: " + (b"application/octet-stream" if ssz else b"application/json") + b"\r\n"
-    out += b"Content-Length: %d\r\n" % len(body)
+    if code != 204:  # RFC 9110 section 8.6
+        out += b"Content-Length: %d\r\n" % len(body)
     if code == 405:
         out += b"Allow: " + ALLOW[allow] + b"\r\n"
     if close:
@@ -3213,6 +3227,78 @@ def attester_duties_answer(v, route, kw, syncing):
                     b",".join(items) + b"]}", **kw)
 
 
+def store_slot_of(v):
+    """The store's slot at the case's clock."""
+    spec = v["spec"]
+    slot_ms = int(spec.config.SLOT_DURATION_MS) if hasattr(spec.config, "SLOT_DURATION_MS") else int(spec.config.SECONDS_PER_SLOT) * 1000
+    return (v["time_ms"] - v["genesis_time"] * 1000) // slot_ms
+
+
+def ptc_duties_answer(v, route, kw, syncing):
+    """The answer of getPtcDuties (beacon-api.md): get_ptc_assignment (gloas validator.md) of each index of
+    the body in the state of the epoch's first slot, as getAttesterDuties finds it; 400 for an epoch of a
+    fork before gloas."""
+    import struct
+    spec = v["spec"]
+    if syncing:
+        return error(503, **kw)
+    spe = int(spec.SLOTS_PER_EPOCH)
+    store_slot = store_slot_of(v)
+    epoch = route.epoch
+    if not route.refs or any(struct.unpack_from("<Q", r, 0)[0] != 1 for r in route.refs):
+        return error(400, **kw)
+    if epoch > store_slot // spe + 1 or FORKS.index(v["fork"]) < FORKS.index("gloas"):
+        return error(400, **kw)
+    first = epoch * spe
+    if first > store_slot:  # the next epoch: the head's post-state brought to its first slot
+        s = v["states"][v["slot"]].copy()
+        spec.process_slots(s, first)
+    elif first in v["states"]:
+        s = v["states"][first]
+    else:
+        return error(400, **kw)
+    items = []
+    for r in route.refs:
+        i = struct.unpack_from("<Q", r, 8)[0]
+        if i >= len(s.validators):
+            continue
+        slot = spec.get_ptc_assignment(s, spec.Epoch(epoch), spec.ValidatorIndex(i))
+        if slot is None:
+            continue
+        items.append(b'{"pubkey":' + qhex(s.validators[i].pubkey) + b',"validator_index":' + q(i) + b',"slot":' + q(slot) + b"}")
+    if epoch < 2:  # compute_start_slot_at_epoch(epoch - 1) - 1 underflows: the genesis block's root
+        root = bytes(spec.get_block_root_at_slot(s, 0)) if s.slot > 0 else v["root"]
+    else:
+        root = bytes(spec.get_block_root_at_slot(s, spec.compute_start_slot_at_epoch(epoch - 1) - 1))
+    return response(200, b'{"dependent_root":' + qhex(root) + b',"execution_optimistic":false,"data":[' +
+                    b",".join(items) + b"]}", **kw)
+
+
+def payload_data_answer(v, route, kw, syncing):
+    """The answer of producePayloadAttestationData (beacon-api.md): 503 while syncing; 400 for a slot other
+    than the store's or of a fork before gloas; 204 when the head's slot is not the slot; else the head's
+    root and the slot, the anchor's payload_present false (store.payloads holds none of it) and
+    blob_data_available true (its bid commits to no blobs)."""
+    if syncing:
+        return error(503, **kw)
+    slot = int(route.slot)
+    if slot != store_slot_of(v) or FORKS.index(v["fork"]) < FORKS.index("gloas"):
+        return error(400, **kw)
+    if slot != v["slot"]:
+        return response(204, **kw)
+    return payload_data_body(v["spec"], v["fork"], v["root"], slot, False, True, route.response == 2, **kw)
+
+
+def payload_data_body(spec, fork, root, slot, present, available, ssz=False, **kw):
+    """A 200 of producePayloadAttestationData: JSON or SSZ, with Eth-Consensus-Version."""
+    from json_codec import to_json
+    data = spec.PayloadAttestationData(beacon_block_root=root, slot=slot, payload_present=present,
+                                       blob_data_available=available)
+    if ssz:
+        return streamed(fork, bytes(data.encode_bytes()), ssz=True, **kw)
+    return streamed(fork, b'{"version":"' + fork.encode() + b'","data":' + to_json(data).encode() + b"}", **kw)
+
+
 def empty_seen(spec):
     """The spec's Seen with every set and dict empty, as lantern_seen_init makes it."""
     import dataclasses
@@ -3285,6 +3371,10 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
         return attester_duties_answer(v, route, kw, syncing)
     if name == "getSyncCommitteeDuties":
         return sync_duties_answer(v, route, kw, syncing)
+    if name == "getPtcDuties":
+        return ptc_duties_answer(v, route, kw, syncing)
+    if name == "producePayloadAttestationData":
+        return payload_data_answer(v, route, kw, syncing)
     if name == "getLiveness":
         return liveness_answer(v, route.epoch, route.refs, kw, syncing)
 
@@ -3511,7 +3601,10 @@ def ptc_requests(spec, fork, v, by_name, add):
     slot) of its members and a signature for each bit (is_valid_indexed_payload_attestation holds), in
     the order of slot, beacon_block_root, payload_present, blob_data_available: over HTTP/1.1 and
     HTTP/1.0, of the slot, of a slot of none, as SSZ (the items back to back), as SSZ of a slot of none,
-    and with an Accept of neither type (JSON)."""
+    and with an Accept of neither type (JSON). getPtcDuties of each epoch from the one before the store's
+    to two past it, of each index, two past the last and two again; with no body, an empty list and a key
+    (400); over HTTP/1.0 and while syncing. producePayloadAttestationData of the slots before, at and after
+    the store's; as SSZ, over HTTP/1.0 and while syncing."""
     import api_route
     from json_codec import to_json
     from eth_consensus_specs.utils import bls
@@ -3585,6 +3678,30 @@ def ptc_requests(spec, fork, v, by_name, add):
     add("ptc_get_ssz", api_route.base(get, accept=octet), want=listing(items, ssz=True))
     add("ptc_get_ssz_none", api_route.base(get, [("slot", b"%d" % (slot + 1))], accept=octet), want=listing([], ssz=True))
     add("ptc_get_accept_other", api_route.base(get, accept=b"text/html"), want=listing(items))
+    duties = by_name["getPtcDuties"]  # getPtcDuties of the epochs around the store's, of every index and more
+    n = len(state.validators)
+
+    def ptc_duties(e, body, **headers):
+        return api_route.request(duties["method"], api_route.fill(duties, {"epoch": b"%d" % e}), b"", body=body,
+                                 content_type=b"application/json", **headers)
+    every = b"[" + b",".join(b'"%d"' % i for i in list(range(n + 2)) + [3, 0]) + b"]"
+    epoch = slot // int(spec.SLOTS_PER_EPOCH)
+    for e in range(epoch - 1, epoch + 3):
+        add(f"ptc_duties_{e}", ptc_duties(e, every), body=every)
+    for name, body in (("ptc_duties_none", b""), ("ptc_duties_empty", b"[]"),
+                       ("ptc_duties_pubkey", b'["0x' + bytes(48).hex().encode() + b'"]')):
+        add(name, ptc_duties(epoch, body), body=body if body else None)
+    add("ptc_duties_http10", ptc_duties(epoch, every), body=every, version=b"HTTP/1.0")
+    add("ptc_duties_syncing", ptc_duties(epoch, every), body=every, syncing=True)
+    data = by_name["producePayloadAttestationData"]  # of the slots around the store's
+
+    def payload_data(s, **headers):
+        return api_route.request(data["method"], api_route.fill(data), b"slot=%d" % s, **headers)
+    for s in (slot - 1, slot, slot + 1):
+        add(f"ptc_data_{s}", payload_data(s))
+    add("ptc_data_ssz", payload_data(slot, accept=octet))
+    add("ptc_data_http10", payload_data(slot), version=b"HTTP/1.0")
+    add("ptc_data_syncing", payload_data(slot), syncing=True)
 
 
 LOCAL_TIME_MS = 200  # the local case's clock: this long after the start of the first slot of the epoch after the anchor's

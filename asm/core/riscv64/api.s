@@ -1899,7 +1899,39 @@ LOCAL_FUNCTION lantern_api_body
 113: ld     a0, 0(sp)                       # the state reads
     call    lantern_api_state_read_body
     UNFRAME 16
-114: li     t0, API_OP_PRODUCE_ATTESTATION_DATA
+114: li     t0, API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA
+    bne     s10, t0, 1141f
+    ld      t0, 0(sp)                       # producePayloadAttestationData: SSZ its 42 bytes
+    ld      t0, 8(t0)
+    andi    t0, t0, API_R_SSZ
+    beqz    t0, 1142f
+    ADDQ    a0, s4, ApiView_att
+    li      a1, 42
+    call    lantern_api_put
+    UNFRAME 16
+    # {"version":"<fork>","data":{"beacon_block_root":…,"slot":…,"payload_present":…,"blob_data_available":…}}
+1142: API_LIT api_pa_version
+    ld      a0, ApiView_fork(s4)
+    call    lantern_api_fork_name
+    API_LIT api_g_data
+    API_LIT api_pd_root
+    ADDQ    a0, s4, ApiView_att
+    li      a1, 32
+    call    lantern_api_qhex
+    API_LIT api_c_slot
+    LDQ     a0, s4, ApiView_att + 32
+    call    lantern_api_qdec
+    API_LIT api_pd_present
+    ADDQ    t0, s4, ApiView_att + 40
+    lbu     a0, 0(t0)
+    call    lantern_api_bool
+    API_LIT api_pd_available
+    ADDQ    t0, s4, ApiView_att + 41
+    lbu     a0, 0(t0)
+    call    lantern_api_bool
+    API_LIT api_end2
+    UNFRAME 16
+1141: li    t0, API_OP_PRODUCE_ATTESTATION_DATA
     bne     s10, t0, 12f
     ld      t0, 0(sp)                       # SSZ: its 128 bytes
     ld      t0, 8(t0)
@@ -2193,9 +2225,13 @@ LOCAL_FUNCTION lantern_api_body
     bne     s10, t0, 181f
     call    lantern_api_sync_duties_body
     UNFRAME 16
-181: li     t0, API_OP_GET_ATTESTER_DUTIES
+181: li     a0, 0                           # getAttesterDuties, and getPtcDuties with a0 1
+    li      t0, API_OP_GET_ATTESTER_DUTIES
+    beq     s10, t0, 1811f
+    li      a0, 1
+    li      t0, API_OP_GET_PTC_DUTIES
     bne     s10, t0, 182f
-    call    lantern_api_duties_json
+1811: call  lantern_api_duties_json
     UNFRAME 16
 182: li     t0, API_OP_GET_LIVENESS        # getLiveness: {"data":[{"index":…,"is_live":…},…]}
     bne     s10, t0, 183f
@@ -2399,12 +2435,14 @@ LOCAL_FUNCTION lantern_api_liveness_body
 END_FUNCTION lantern_api_liveness_body
 
 /*
- * The JSON of getAttesterDuties from the view s4: {"dependent_root":…,"execution_optimistic":…,
- * "data":[{"pubkey":…,…,"slot":…},…]}, an item for each record with an assignment. Locals: a
- * record's place, the items written, the record.
+ * The JSON of getAttesterDuties, or with a0 1 of getPtcDuties, from the view s4:
+ * {"dependent_root":…,"execution_optimistic":…,"data":[{"pubkey":…,…,"slot":…},…]}, an item for each
+ * record with an assignment; getPtcDuties' items with no committee fields. Locals: a record's place,
+ * the items written, the record, a0.
  */
 LOCAL_FUNCTION lantern_api_duties_json
     FRAME 32
+    sd      a0, 24(sp)
     API_LIT api_u_root
     LDQ     a0, s4, ApiView_ad_out
     li      a1, 32
@@ -2445,6 +2483,8 @@ LOCAL_FUNCTION lantern_api_duties_json
     ld      t0, 16(sp)
     ld      a0, 40(t0)
     call    lantern_api_qdec
+    ld      t0, 24(sp)
+    bnez    t0, 3f
     API_LIT api_t_committee_index
     ld      t0, 16(sp)
     ld      a0, 16(t0)
@@ -2461,7 +2501,7 @@ LOCAL_FUNCTION lantern_api_duties_json
     ld      t0, 16(sp)
     ld      a0, 32(t0)
     call    lantern_api_qdec
-    API_LIT api_c_slot
+3:  API_LIT api_c_slot
     ld      t0, 16(sp)
     ld      a0, 8(t0)
     call    lantern_api_qdec
@@ -3506,11 +3546,14 @@ LOCAL_FUNCTION lantern_api_respond
     ld      a0, ApiView_fork(s4)
     call    lantern_api_fork_name
     API_LIT api_crlf
-3:  API_LIT api_length
+3:  ld      t0, (L + 0)(sp)                 # Content-Length, but in a 204 (RFC 9110 section 8.6)
+    li      t1, 204
+    beq     t0, t1, 31f
+    API_LIT api_length
     ld      a0, (L + 16)(sp)
     call    lantern_api_dec
     API_LIT api_crlf
-    ld      t0, (L + 0)(sp)
+31: ld      t0, (L + 0)(sp)
     li      t1, 405
     bne     t0, t1, 5f
     # Allow: GET, POST or GET, POST
@@ -3960,6 +4003,10 @@ LOCAL_FUNCTION lantern_node_api_event
     beq     a3, t0, 540f
     li      t0, API_OP_GET_ATTESTER_DUTIES
     beq     a3, t0, 58f
+    li      t0, API_OP_GET_PTC_DUTIES
+    beq     a3, t0, 58f
+    li      t0, API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA
+    beq     a3, t0, 586f
     li      t0, API_OP_GET_SYNC_COMMITTEE_DUTIES
     beq     a3, t0, 53f
     li      t0, API_OP_GET_LIVENESS
@@ -4166,16 +4213,31 @@ LOCAL_FUNCTION lantern_node_api_event
     ld      t2, ApiRoute_epoch(s7)
     li      a2, 400
     bgtu    t2, t0, 80f
+    ld      t3, ApiRoute_op(s7)             # getPtcDuties: 400 for an epoch of a fork before gloas
+    li      t4, API_OP_GET_PTC_DUTIES
+    bne     t3, t4, 583f
+    mul     a0, t2, t1
+    ADDQ    a1, s1, Node_config
+    call    lantern_node_fork
+    li      a2, 400
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 80f
+    mv      a0, s2
+    call    lantern_node_store_slot
+    li      t1, SLOTS_PER_EPOCH
+    ld      t2, ApiRoute_epoch(s7)
 583: mul    t2, t2, t1                      # the state of the first slot, as getProposerDuties; none: 400
     sd      t2, ApiRoute_id_slot(s7)
     li      t0, API_ID_SLOT
     bleu    t2, a0, 582f
     li      t0, API_ID_HEAD
 582: sd     t0, ApiRoute_id_kind(s7)
-    ld      t2, ApiRoute_op(s7)             # getAttesterDuties of a slot: the replay may come
+    ld      t2, ApiRoute_op(s7)             # getAttesterDuties and getPtcDuties of a slot: the replay may come
     li      t1, API_OP_GET_ATTESTER_DUTIES
+    beq     t2, t1, 5821f
+    li      t1, API_OP_GET_PTC_DUTIES
     bne     t2, t1, 584f
-    li      t1, API_ID_SLOT
+5821: li    t1, API_ID_SLOT
     bne     t0, t1, 584f
     li      t1, 1
     STQ     t1, s8, ApiView_look_replay
@@ -4196,6 +4258,74 @@ LOCAL_FUNCTION lantern_node_api_event
     call    lantern_node_api_ids
     sd      a0, ApiView_look_data(s8)
     j       67f
+586: li     a2, 503                         # producePayloadAttestationData: 503 while syncing
+    ld      t0, ApiView_is_syncing(s8)
+    bnez    t0, 80f
+    mv      a0, s2                          # 400 for a slot other than the store's, or of a fork before gloas
+    call    lantern_node_store_slot
+    li      a2, 400
+    ld      t0, ApiRoute_slot(s7)
+    bne     t0, a0, 80f
+    ADDQ    a1, s1, Node_config
+    call    lantern_node_fork
+    li      a2, 400
+    li      t0, FORK_GLOAS
+    bltu    a0, t0, 80f
+    sd      a0, ApiView_fork(s8)            # Eth-Consensus-Version: the slot's fork
+    ADDQ    a0, s1, Node_head_root          # 204, with no body, when the head's slot is not the slot
+    call    lantern_node_find_block
+    li      a2, 204
+    li      a3, 0
+    li      t0, -1
+    beq     a0, t0, 81f
+    ld      t0, NodeBlock_slot(a1)
+    ld      t1, ApiRoute_slot(s7)
+    bne     t0, t1, 81f
+    mv      s3, a1                          # its PayloadAttestationData's SSZ bytes at ApiView_att: the head's root and the slot
+    ADDQ    a0, s8, ApiView_att
+    COPY32  a0, s3
+    STQ     t1, s8, ApiView_att + 32
+    li      t3, 0                           # payload_present: an envelope that joined before get_payload_due_ms into the slot
+    ld      t0, NodeBlock_envelope_status(s3)
+    beqz    t0, 587f
+    li      t2, NODE_ENVELOPE_INVALID
+    beq     t0, t2, 587f
+    LDQ     t0, s2, Store_config + CONFIG_PAYLOAD_DUE_BPS
+    LDQ     t4, s2, Store_config + CONFIG_SLOT_DURATION_MS
+    mulhu   t2, t0, t4
+    bnez    t2, 5861f
+    mul     t0, t0, t4
+    li      t2, BASIS_POINTS / 2
+    add     t0, t0, t2
+    bltu    t0, t2, 5861f
+    li      t2, BASIS_POINTS
+    divu    t0, t0, t2                      # get_payload_due_ms(), rounded to the nearest ms
+    mul     t2, t1, t4                      # the slot's start
+    ld      t4, Store_genesis_time_ms(s2)
+    add     t2, t2, t4
+    add     t0, t2, t0
+    bgeu    t0, t2, 5862f
+5861: li    t0, -1                          # past 2^64: all of time
+5862: ld    t2, NodeBlock_envelope_ms(s3)
+    sltu    t3, t2, t0
+587: ADDQ   t0, s8, ApiView_att + 40
+    sb      t3, 0(t0)
+    li      t3, 1                           # blob_data_available: no commitments, or each column it samples
+    ld      t0, NodeBlock_blobs(s3)
+    beqz    t0, 588f
+    mv      a0, s3
+    call    lantern_node_columns_held
+    mv      t3, a0
+588: ADDQ   t0, s8, ApiView_att + 41
+    sb      t3, 0(t0)
+    ori     s10, s10, API_R_VERSION
+    ld      t0, ApiRoute_response(s7)
+    li      t1, API_TYPE_SSZ
+    bne     t0, t1, 589f
+    ori     s10, s10, API_R_SSZ
+589: li     a2, 200
+    li      a3, API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA
+    j       81f
 540: li     a2, 503                         # produceBlockV3: 503 while syncing; 400 at or below the head's slot, or past the store's slot + 1
     ld      t0, ApiView_is_syncing(s8)
     bnez    t0, 80f
@@ -4776,6 +4906,8 @@ LOCAL_FUNCTION lantern_node_api_done
     beq     t0, t1, 3f
     li      t1, API_OP_GET_STATE_PTC
     beq     t0, t1, 3f
+    li      t1, API_OP_GET_PTC_DUTIES
+    beq     t0, t1, 3f
     li      t1, API_OP_GET_LIGHT_CLIENT_BOOTSTRAP
     beq     t0, t1, 3f
     li      t1, API_OP_GET_LIGHT_CLIENT_UPDATES_BY_RANGE
@@ -4913,6 +5045,8 @@ LOCAL_FUNCTION lantern_node_api_run
     li      t2, API_OP_GET_PROPOSER_LOOKAHEAD
     beq     s9, t2, 2f
     li      t2, API_OP_GET_STATE_PTC
+    beq     s9, t2, 2f
+    li      t2, API_OP_GET_PTC_DUTIES
     beq     s9, t2, 2f
     li      t2, API_OP_GET_LIVENESS
     beq     s9, t2, 2f
@@ -5141,8 +5275,10 @@ LOCAL_FUNCTION lantern_node_api_run
     sd      a0, NodeEvent_result(s7)
     j       9f
 25: li      t0, API_OP_GET_ATTESTER_DUTIES
+    beq     s9, t0, 2501f
+    li      t0, API_OP_GET_PTC_DUTIES
     bne     s9, t0, 251f
-    beqz    s5, 41f                         # getAttesterDuties: lantern_node_attester_duties of its ids, its out at the end of scratch
+2501: beqz  s5, 41f                         # getAttesterDuties: lantern_node_attester_duties of its ids, its out at the end of scratch; getPtcDuties lantern_node_ptc_duties
     ld      t0, 16(s5)
     srli    t0, t0, 6
     STQ     t0, s8, ApiView_ad_count
@@ -5159,8 +5295,12 @@ LOCAL_FUNCTION lantern_node_api_run
     addi    a1, s1, Node_config
     mv      a2, s5
     mv      a3, s6
+    li      t0, API_OP_GET_PTC_DUTIES
+    beq     s9, t0, 254f
     FORK_CALL node_attester_duties
-    li      t0, LANTERN_BUFFER_TOO_SMALL
+    j       255f
+254: FORK_CALL node_ptc_duties
+255: li     t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 71f
     beqz    a0, 24f
     sd      a0, NodeEvent_result(s7)
@@ -6041,6 +6181,8 @@ LOCAL_FUNCTION lantern_node_api_encode
     beq     a0, t1, 4f
     li      t1, API_OP_GET_STATE_PTC
     beq     a0, t1, 4f
+    li      t1, API_OP_GET_PTC_DUTIES
+    beq     a0, t1, 4f
     li      t1, API_OP_GET_ATTESTER_DUTIES
     bne     a0, t1, 3f
 4:  mv      a3, t0
@@ -6115,7 +6257,9 @@ LOCAL_FUNCTION lantern_node_api_lookup
     li      a2, 64
     call    lantern_copy
     ld      t0, ApiRoute_op(s3)
-    li      t1, API_OP_GET_ATTESTER_DUTIES  # and getAttesterDuties' and getStateBuilders'
+    li      t1, API_OP_GET_ATTESTER_DUTIES  # and getAttesterDuties', getPtcDuties' and getStateBuilders'
+    beq     t0, t1, 21f
+    li      t1, API_OP_GET_PTC_DUTIES
     beq     t0, t1, 21f
     li      t1, API_OP_GET_STATE_BUILDERS
     beq     t0, t1, 21f
@@ -6270,9 +6414,11 @@ LOCAL_FUNCTION lantern_node_api_rerun
     ld      t0, (L + 128)(sp)
     sd      t0, (NodeApi_cursor + API_REPLAY_SLOT)(s3)
     j       90f
-70: li      t0, API_OP_GET_ATTESTER_DUTIES  # getAttesterDuties with no state: 400
+70: li      t0, API_OP_GET_ATTESTER_DUTIES  # getAttesterDuties and getPtcDuties with no state: 400
+    beq     s10, t0, 7071f
+    li      t0, API_OP_GET_PTC_DUTIES
     bne     s10, t0, 707f
-    li      t0, 404
+7071: li    t0, 404
     bne     a2, t0, 707f
     li      a2, 400
 707: sd     a2, (L + 136)(sp)
@@ -6772,9 +6918,12 @@ LOCAL_FUNCTION lantern_node_publish_done
     li      t1, NODE_BLOCK_INVALID
     li      a1, 200
     bne     t0, t1, 90f
-11: ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)   # a blinded block: no sidecars
+11: ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)   # a blinded block: no sidecars; a gloas block none, they come with its envelope
     li      t1, 1
     beq     t0, t1, 30f
+    ld      t0, NodeApi_fork(s4)
+    li      t1, FORK_GLOAS
+    bgeu    t0, t1, 30f
 12: ld      t0, (NodeApi_cursor + 16)(s4)   # with blobs: the sidecars, else the check
     beqz    t0, 30f
     mv      a0, s4
