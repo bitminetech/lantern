@@ -896,6 +896,7 @@
 .set PUBLISH_KIND, 64                  /* the cursor of a publish entry: 0 a block, 1 a blinded block, 2 an envelope */
 .set PUBLISH_CALL, 72                  /* its NODE_BUILDER_SUBMIT call + 1 while in flight, else 0 */
 .set PUBLISH_HASH, 80                  /* its block's bid fields (gloas, NODE_BID_BYTES), zero before gloas */
+.set PUBLISH_CACHED, 152               /* an envelope's: 1 when its blobs are those of the produce cache, else 0 */
 .set DOMAIN_APPLICATION_BUILDER, 0x01000000  /* builder-specs bellatrix builder.md: DomainType('0x00000001'), its bytes as a little endian u32 */
 .set BUILDER_PROPOSAL_DELAY_TOLERANCE_MS, 1000  /* builder-specs bellatrix validator.md: 1 second */
 .set BUILDER_FALLBACK_SKIPS, 3         /* the liveness failsafe (beacon-api.md, produceBlockV3): Lighthouse v8.3.3's defaults */
@@ -963,7 +964,8 @@
 .set Node_produced_id, Node_envelope_slot + 32  /* gloas: the id of the BlockContents bytes of the last produceBlockV4, or 0 */
 .set Node_produced_slot, Node_envelope_slot + 40  /* its block's slot */
 .set Node_produced_root, Node_envelope_slot + 48  /* Root: its envelope's beacon_block_root */
-.set NODE_FIXED, Node_envelope_slot + 80
+.set Node_produced_blobs, Node_envelope_slot + 80  /* the count of its blobs */
+.set NODE_FIXED, Node_envelope_slot + 88
 .set Eth1Count_number, 0               /* Eth1Count (node.md) */
 .set Eth1Count_count, 8
 .set Eth1Count_root, 16
@@ -1369,6 +1371,7 @@
 .set NodeEvent_index, NodeEvent_root + 32      /* GOSSIP of a valid beacon_block, SYNC_BLOCK: its blob commitments; of a valid blob_sidecar: its index */
 .set NodeEvent_hash, NodeEvent_index + 8       /* GOSSIP of a valid beacon_block, SYNC_BLOCK: its bid's NODE_BID_BYTES (gloas), else zero */
 .set NodeEvent_chunk, NODE_EV_WORK_DONE_SIZE   /* SERVE: a ByteList of the response chunk after the WORK_DONE fields; NEW_PAYLOAD, FORKCHOICE: of the HTTP request */
+.set PREPARE_EVENT_ROOM, NodeEvent_chunk + 2 * FCU_JSON_ATTRIBUTES + 2048  /* gloas PREPARE_PAYLOAD: the event room it asks for before it changes state_a */
 .set NodeEvent_api, NodeEvent_chunk           /* API_CHUNK: sent, flags, a JsonCursor, after the chunk */
 .set NodeEvent_api_bytes, NodeEvent_api + 616 /* API_CHUNK: a ByteList of the chunk's bytes */
 .set LANTERN_NEED_TARGET_STATE, 55     /* lantern_node_run: an attestation needs its target checkpoint state */

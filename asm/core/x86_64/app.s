@@ -1764,6 +1764,8 @@ LOCAL_FUNCTION lantern_app_work
     je      16f
     cmpq    $NODE_WORK_PUBLISH_CHECK, S8(%rsp)
     je      16f
+    cmpq    $NODE_WORK_PRODUCE_CHECK, S8(%rsp)  # PRODUCE_CHECK with data (produceBlockV4): the same
+    je      16f
     cmpq    $NODE_WORK_GOSSIP, S8(%rsp)     # GOSSIP of a local message (node.md, Local messages): the same
     jne     1f
     btq     $63, NodeAction_target(%rbp)

@@ -1661,6 +1661,8 @@ LOCAL_FUNCTION lantern_app_work
     b.eq    16f
     cmp     x26, #NODE_WORK_PUBLISH_CHECK
     b.eq    16f
+    cmp     x26, #NODE_WORK_PRODUCE_CHECK   /* PRODUCE_CHECK with data (produceBlockV4): the same */
+    b.eq    16f
     cmp     x26, #NODE_WORK_GOSSIP          /* GOSSIP of a local message (node.md, Local messages): the same */
     b.ne    1f
     ldr     x9, [x20, #NodeAction_target]

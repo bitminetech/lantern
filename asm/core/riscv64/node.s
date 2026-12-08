@@ -13362,7 +13362,9 @@ FUNCTION lantern_node_run
     mv      t6, s10
     FORK_CALL_BELLATRIX get_payload_attributes
     j       8339f
-8338: ld    t0, (L + 72)(sp)                # gloas: lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target
+8338: li    t0, PREPARE_EVENT_ROOM          # gloas: the event's room first, as the call changes the state
+    bltu    s8, t0, 832b
+    ld      t0, (L + 72)(sp)                # lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target
     sd      t0, NodePrepare_head(a1)
     ld      t0, NodeAction_target(s3)
     andi    t0, t0, 4
@@ -13911,9 +13913,12 @@ FUNCTION lantern_node_run
     beqz    a3, 837b
     ld      t0, NodeAction_arg(s3)
     andi    t6, t0, 255
+    srli    t2, t0, 11                      # + 2 with bit 12: the BlockContents of the produce cache
+    andi    t2, t2, 2
     srli    t0, t0, 8
     andi    t0, t0, 1
     xori    a1, t0, 1                       # JSON without the SSZ bit
+    or      a1, a1, t2
     mv      a0, s5
     mv      a2, s6
     li      t1, FORK_DENEB

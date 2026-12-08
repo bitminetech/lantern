@@ -6982,6 +6982,7 @@ lantern_node_api_event(event)
     - Nothing goes out.
     - An envelope whose block holds one (a `NodeBlock` of `beacon_block_root` whose `envelope_status` is neither `NODE_ENVELOPE_NONE` nor `NODE_ENVELOPE_INVALID`): 200, and nothing goes out (the envelope went out before, or came in from the network).
     - The sidecars: get_data_column_sidecars (gloas builder.md) of `beacon_block_root`, the payload's `slot_number` and, for each blob, compute_cells of it and its `CELLS_PER_EXT_BLOB` proofs of `kzg_proofs` in order; none without blobs.
+    - With `blob_data_included` 0 (the stateful flow of beacon-APIs `validator-flow.md`), the blobs and `kzg_proofs` of the node's cache: the `BlockContents` of its last produceBlockV4, when their slot and envelope's `beacon_block_root` are the envelope's; else none.
     - `broadcast_validation` `gossip` (1): the checks of the execution_payload topic (gloas p2p-interface.md, validate_execution_payload_envelope_gossip) with the post-state of the envelope's block, and of each sidecar's data_column_sidecar topic on its subnet with the same states; a result but `LANTERN_VALID` fails. No sidecars while the block's bid has `blob_kzg_commitments`: the data is not available, and it fails.
     - `consensus` (2): no check more. verify_execution_payload_envelope (gloas fork-choice.md) changes no state, and the execution_payload topic's checks hold each of its checks but the execution engine's, which the import makes.
     - `consensus_and_equivocation` (3): also no other block in the store of the slot and proposer of the envelope's block.
@@ -9598,12 +9599,12 @@ lantern_node_produce_cache(entry, event) -> status
 
 ### Returns
 
-- 0, or 1 for bytes that are no `BlockContents`: fewer than 16 bytes, an offset at byte 0 above the one at byte 4, or an envelope that ends before its `beacon_block_root`.
+- 0, or 1 for bytes that are no `BlockContents`: fewer than 16 bytes, an offset at byte 0 above the one at byte 4, an envelope that ends before its `beacon_block_root`, or an offset at byte 12 past the bytes.
 
 ### Function does
 
 - The cache before goes (`NODE_ACT_BYTES_FREE` of `produced_id`).
-- A `NODE_ACT_BYTES_PUT` of the bytes becomes `produced_id`; `produced_slot` takes the entry's `slot`, `produced_root` the envelope's `beacon_block_root` (byte 16 of the envelope).
+- A `NODE_ACT_BYTES_PUT` of the bytes becomes `produced_id`; `produced_slot` takes the entry's `slot`, `produced_root` the envelope's `beacon_block_root` (byte 16 of the envelope), `produced_blobs` the count of `blobs` (the bytes from the offset at byte 12 over the size of a `Blob`).
 - Without `API_STREAM_PRODUCE_INCLUDED`: the ByteList then holds the block alone, from the offset at byte 0 to the offset at byte 4.
 
 ### Function never

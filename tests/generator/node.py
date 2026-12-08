@@ -677,6 +677,7 @@ def cases(fork, preset):
         yield "api", "anchor_slot_ptc", api_cases(fork, preset, ptc=True)
         yield "api", "next_epoch_local", api_cases(fork, preset, local=True)
         yield from envelope_publish_cases(fork, preset)
+        yield from produce_v4_cases(fork, preset)
     if fork != "gloas":  # the api, payload and produce cases of gloas join at step 8d (glamsterdam-design.md)
         yield "api", "anchor_epoch_2", api_cases(fork, preset)
         late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
@@ -1542,6 +1543,50 @@ def blinded_publish_cases(spec, fork, builder_build, btypes, slot_ms):
 
 # ---------------------------------------------------------------- Envelope publishing (beacon-api.md, publishExecutionPayloadEnvelope)
 
+def gloas_self_build(spec, state, slot, commitments=()):
+    """A self-build block of the proposer of slot on state (gloas): a bid of no payload value with the
+    commitments, as build_empty_block of the spec's test helpers builds it, signed with the test keys;
+    its payload carries what the gossip checks and verify_execution_payload_envelope check, its block
+    hash that of compute_execution_block_hash. Returns the signed block, its post-state, its envelope
+    and the proposer."""
+    from eth_consensus_specs.utils import bls
+    st = state.copy()
+    spec.process_slots(st, slot)
+    proposer = int(spec.get_beacon_proposer_index(st))
+    epoch = spec.get_current_epoch(st)
+    block = spec.BeaconBlock(slot=slot, proposer_index=proposer, parent_root=spec.hash_tree_root(st.latest_block_header))
+    block.body.randao_reveal = bls.Sign(KEYS.privkeys[proposer], spec.compute_signing_root(epoch, spec.get_domain(st, spec.DOMAIN_RANDAO)))
+    block.body.eth1_data.deposit_count = st.eth1_deposit_index
+    block.body.sync_aggregate.sync_committee_signature = spec.G2_POINT_AT_INFINITY
+    bid = spec.ExecutionPayloadBid(
+        parent_block_hash=st.latest_block_hash, parent_block_root=block.parent_root, block_hash=spec.Hash32(b"\x22" * 32),
+        prev_randao=spec.get_randao_mix(st, epoch), fee_recipient=spec.ExecutionAddress(b"\x33" * 20), gas_limit=30_000_000,
+        builder_index=spec.BUILDER_INDEX_SELF_BUILD, slot=slot, value=0,
+        execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()))
+    for c in commitments:
+        bid.blob_kzg_commitments.append(spec.KZGCommitment(c))
+    block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(message=bid, signature=spec.G2_POINT_AT_INFINITY)
+    post = st.copy()
+    spec.process_block(post, block)
+    payload = spec.ExecutionPayload(
+        parent_hash=post.latest_block_hash, fee_recipient=bid.fee_recipient, prev_randao=bid.prev_randao,
+        block_number=1, gas_limit=bid.gas_limit, timestamp=spec.compute_time_at_slot(post.genesis_time, slot),
+        withdrawals=post.payload_expected_withdrawals, slot_number=slot)
+    # the bid commits to the payload's block hash (compute_execution_block_hash of the gossip checks)
+    payload.block_hash = spec.compute_execution_block_hash(payload, block.parent_root, spec.ExecutionRequests())
+    block.body.signed_execution_payload_bid.message.block_hash = payload.block_hash
+    bid = block.body.signed_execution_payload_bid.message
+    post = st.copy()
+    spec.process_block(post, block)
+    block.state_root = spec.hash_tree_root(post)
+    domain = spec.get_domain(post, spec.DOMAIN_BEACON_PROPOSER, epoch)
+    signed = spec.SignedBeaconBlock(message=block, signature=bls.Sign(KEYS.privkeys[proposer], spec.compute_signing_root(block, domain)))
+    envelope = spec.ExecutionPayloadEnvelope(
+        payload=payload, execution_requests=spec.ExecutionRequests(), builder_index=bid.builder_index,
+        beacon_block_root=spec.hash_tree_root(block), parent_beacon_block_root=block.parent_root)
+    return signed, post, envelope, proposer
+
+
 def envelope_publish_cases(fork, preset):
     """node-publish of gloas: publishExecutionPayloadEnvelope of the envelope of a block on an anchor at
     epoch 0 (its latest_block_hash 0x11 bytes, so the block builds on the anchor's empty payload), the
@@ -1579,45 +1624,10 @@ def envelope_publish_cases(fork, preset):
              for b in range(2)]
 
     def make(with_blobs):
-        """The signed block (a self-build bid of no payload value, as build_empty_block of the spec's
-        test helpers builds it), its post-state, the signed envelope and the envelope signed with
-        another key; the payload carries what the gossip checks and verify_execution_payload_envelope
-        check, its block hash that of compute_execution_block_hash."""
-        st = state.copy()
-        spec.process_slots(st, slot)
-        proposer = int(spec.get_beacon_proposer_index(st))
-        epoch = spec.get_current_epoch(st)
-        block = spec.BeaconBlock(slot=slot, proposer_index=proposer, parent_root=spec.hash_tree_root(st.latest_block_header))
-        block.body.randao_reveal = bls.Sign(KEYS.privkeys[proposer], spec.compute_signing_root(epoch, spec.get_domain(st, spec.DOMAIN_RANDAO)))
-        block.body.eth1_data.deposit_count = st.eth1_deposit_index
-        block.body.sync_aggregate.sync_committee_signature = spec.G2_POINT_AT_INFINITY
-        bid = spec.ExecutionPayloadBid(
-            parent_block_hash=st.latest_block_hash, parent_block_root=block.parent_root, block_hash=spec.Hash32(b"\x22" * 32),
-            prev_randao=spec.get_randao_mix(st, epoch), fee_recipient=spec.ExecutionAddress(b"\x33" * 20), gas_limit=30_000_000,
-            builder_index=spec.BUILDER_INDEX_SELF_BUILD, slot=slot, value=0,
-            execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()))
-        if with_blobs:
-            for x in blobs:
-                bid.blob_kzg_commitments.append(spec.KZGCommitment(kzg.blob_to_kzg_commitment(x)))
-        block.body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(message=bid, signature=spec.G2_POINT_AT_INFINITY)
-        post = st.copy()
-        spec.process_block(post, block)
-        payload = spec.ExecutionPayload(
-            parent_hash=post.latest_block_hash, fee_recipient=bid.fee_recipient, prev_randao=bid.prev_randao,
-            block_number=1, gas_limit=bid.gas_limit, timestamp=spec.compute_time_at_slot(post.genesis_time, slot),
-            withdrawals=post.payload_expected_withdrawals, slot_number=slot)
-        # the bid commits to the payload's block hash (compute_execution_block_hash of the gossip checks)
-        payload.block_hash = spec.compute_execution_block_hash(payload, block.parent_root, spec.ExecutionRequests())
-        block.body.signed_execution_payload_bid.message.block_hash = payload.block_hash
-        bid = block.body.signed_execution_payload_bid.message
-        post = st.copy()
-        spec.process_block(post, block)
-        block.state_root = spec.hash_tree_root(post)
-        domain = spec.get_domain(post, spec.DOMAIN_BEACON_PROPOSER, epoch)
-        signed = spec.SignedBeaconBlock(message=block, signature=bls.Sign(KEYS.privkeys[proposer], spec.compute_signing_root(block, domain)))
-        envelope = spec.ExecutionPayloadEnvelope(
-            payload=payload, execution_requests=spec.ExecutionRequests(), builder_index=bid.builder_index,
-            beacon_block_root=spec.hash_tree_root(block), parent_beacon_block_root=block.parent_root)
+        """The signed block of gloas_self_build, its post-state, the signed envelope and the envelope
+        signed with another key."""
+        commitments = [kzg.blob_to_kzg_commitment(x) for x in blobs] if with_blobs else []
+        signed, post, envelope, proposer = gloas_self_build(spec, state, slot, commitments)
 
         def sign(key):
             return spec.SignedExecutionPayloadEnvelope(message=envelope, signature=spec.get_execution_payload_envelope_signature(post, envelope, KEYS.privkeys[key]))
@@ -1760,6 +1770,304 @@ def envelope_publish_cases(fork, preset):
                events=events_head + block_event(bsigned))
     yield case("bad_proof", [bfirst, post(bad_c, included=True, level=b"consensus")], [response(200), error(400)],
                block_root=broot, events=events_head + block_event(bsigned))
+
+
+def produce_v4_cases(fork, preset):
+    """node-produce of gloas: produceBlockV4 (beacon-api.md) of the slot after B1, on a chain of an
+    anchor at epoch 0 (8 active validators a slot, its latest_block_hash 0x11 bytes) and B1, the
+    gloas_self_build block of the slot after the anchor's, published through publishBlockV2 at the start
+    of its slot (200). The block the spec's (gloas validator.md, Constructing the BeaconBlockBody) on
+    the store of the node's view, of the engine's payload of the case, its randao reveal of the
+    proposer's test key. empty_parent: B1 without its envelope, so the payload builds on B1's empty
+    variant, with a withdrawal request in the engine's result; at the start of the slot,
+    include_payload true in JSON, in SSZ by Accept, with an SSZ body, with a body of a builder entry
+    (no bid), then include_payload false; getExecutionPayloadEnvelope of the block in JSON and SSZ
+    (200), of another root (404). full_parent: B1's envelope published (200) and payload attestation
+    messages of three members of B1's PTC, of two data, posted in B1's slot (200), so the payload builds
+    on B1's payload and the block holds the two aggregates. bad_body: produceBlockV4 of B1's slot on the
+    anchor with no body, a body that is no BuilderConfig, an Eth-Consensus-Version of fulu and an
+    include_payload of neither value, and produceBlockV3 of the slot (each 400). stateful: two blobs in
+    the engine's bundle; include_payload false, getExecutionPayloadEnvelope, the block signed and
+    published (200), then the envelope signed and published with Eth-Blob-Data-Included false (200):
+    the node takes the blobs and proofs of its cache, and holds the column sidecars of its columns."""
+    import json_codec
+    import reqresp
+    from eth_consensus_specs.utils import bls, kzg
+    kzg.load_trusted_setup()
+    spec = module(fork, preset)
+    to_json = json_codec.to_json
+    spe = int(spec.SLOTS_PER_EPOCH)
+    state, anchor_block = anchor(spec, fork, epoch=0, extra=8 * spe - 8)
+    state.latest_block_hash = spec.Hash32(b"\x11" * 32)
+    anchor_block = spec.BeaconBlock(slot=anchor_block.slot, state_root=spec.hash_tree_root(state))
+    s1 = spec.Slot(int(state.slot) + 1)
+    s2 = spec.Slot(int(s1) + 1)
+    slot_ms = int(spec.config.SLOT_DURATION_MS)
+    t1 = int(state.genesis_time) * 1000 + int(s1) * slot_ms
+    t2 = t1 + slot_ms
+    graffiti = bytes(range(32))
+    block_value = 123456789012345678901234567890
+    blobs = [spec.Blob(b"".join((4096 * b + j + 7).to_bytes(32, "big") for j in range(int(spec.FIELD_ELEMENTS_PER_BLOB))))
+             for b in range(2)]
+
+    def chain():
+        signed, post, envelope, proposer = gloas_self_build(spec, state, s1)
+        sig = spec.get_execution_payload_envelope_signature(post, envelope, KEYS.privkeys[proposer])
+        return signed, post, spec.SignedExecutionPayloadEnvelope(message=envelope, signature=sig)
+    signed1, post1, env1 = run(spec, schedule(fork), chain)
+    root1 = spec.hash_tree_root(signed1.message)
+
+    def ptc_messages():
+        ptc = [int(i) for i in spec.get_ptc(post1, s1)]
+        members = list(dict.fromkeys(ptc))
+        plan = [(True, True), (True, False), (True, True)]
+        if len(members) < len(plan):
+            raise RuntimeError(f"node-produce {fork}: B1's PTC needs three members, it has {members}")
+        domain = spec.get_domain(post1, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(s1))
+        out = []
+        for index, (present, available) in zip(members, plan):
+            data = spec.PayloadAttestationData(beacon_block_root=root1, slot=s1, payload_present=present,
+                                               blob_data_available=available)
+            out.append(spec.PayloadAttestationMessage(validator_index=index, data=data,
+                                                      signature=bls.Sign(KEYS.privkeys[index], spec.compute_signing_root(data, domain))))
+        return ptc, out
+    ptc, msgs = run(spec, schedule(fork), ptc_messages)
+    gp = reqresp.engine_result_types(spec, fork)
+    gp_fields = gp["GetPayloadResult"].__annotations__
+    bundle_fields = gp["BlobsBundle"].__annotations__
+    request_t = gp_fields["execution_requests"].ELEMENT_TYPE
+    contents_t = reqresp.produce_types(spec, fork)["BlockContents"]
+    contents_fields = contents_t.__annotations__
+
+    def withdrawal_request():
+        requests = spec.ExecutionRequests()
+        requests.withdrawals.append(spec.WithdrawalRequest(source_address=spec.ExecutionAddress(b"\x77" * 20),
+                                                           validator_pubkey=state.validators[3].pubkey, amount=spec.Gwei(0)))
+        return [bytes(r) for r in spec.get_execution_requests_list(requests)]
+
+    def build(full, with_ptc, requests_list, with_blobs):
+        store = spec.get_forkchoice_store(state, anchor_block)
+        spec.on_tick(store, t1)
+        spec.on_block(store, signed1)
+        if full:
+            spec.on_execution_payload_envelope(store, env1)
+        seen = empty_seen(spec)
+        for m in (msgs if with_ptc else []):
+            got = gossip_result(spec, spec.validate_payload_attestation_message_gossip, seen, store, m, t1)
+            if got != "VALID":
+                raise RuntimeError(f"node-produce {fork}: the spec's verdict of a payload attestation message is {got}")
+            spec.on_payload_attestation_message(store, m)
+        spec.on_tick(store, t2)
+        head = spec.get_head(store)
+        if head.root != root1 or spec.should_build_on_full(store, head, s2) != full:
+            raise RuntimeError(f"node-produce {fork}: the head is not B1 with the payload choice {full}")
+        st = store.block_states[root1].copy()
+        spec.process_slots(st, s2)
+        proposer = int(spec.get_beacon_proposer_index(st))
+        epoch = spec.get_current_epoch(st)
+        reveal = bls.Sign(KEYS.privkeys[proposer], spec.compute_signing_root(epoch, spec.get_domain(st, spec.DOMAIN_RANDAO)))
+        parent_bid = st.latest_execution_payload_bid
+        if full:  # prepare_execution_payload of gloas validator.md
+            parent_requests = store.payloads[root1].execution_requests
+            ws = st.copy()
+            spec.apply_parent_execution_payload(ws, parent_requests)
+            withdrawals = type(st.payload_expected_withdrawals)(data=list(spec.get_expected_withdrawals(ws).withdrawals))
+            parent_hash = parent_bid.block_hash
+        else:
+            parent_requests = spec.ExecutionRequests()
+            withdrawals = st.payload_expected_withdrawals
+            parent_hash = parent_bid.parent_block_hash
+        parent_root = spec.hash_tree_root(st.latest_block_header)
+        requests = spec.get_execution_requests(requests_list)
+        payload = spec.ExecutionPayload(
+            parent_hash=parent_hash, fee_recipient=spec.ExecutionAddress(b"\x66" * 20), state_root=spec.Bytes32(b"\x55" * 32),
+            receipts_root=spec.Bytes32(b"\x66" * 32), prev_randao=spec.get_randao_mix(st, epoch), block_number=2,
+            gas_limit=30_000_000, timestamp=spec.compute_time_at_slot(st.genesis_time, s2), base_fee_per_gas=7,
+            withdrawals=withdrawals, slot_number=s2)
+        payload.block_hash = spec.compute_execution_block_hash(payload, parent_root, requests)
+        commitments, proofs, items = [], [], []
+        if with_blobs:
+            for x in blobs:
+                commitments.append(spec.KZGCommitment(kzg.blob_to_kzg_commitment(x)))
+                proofs.extend(spec.KZGProof(p) for p in kzg.compute_cells_and_kzg_proofs(x)[1])
+                items.append(x)
+        body = spec.BeaconBlockBody(randao_reveal=reveal, eth1_data=st.eth1_data, graffiti=spec.Bytes32(graffiti))
+        body.sync_aggregate = spec.SyncAggregate(sync_committee_signature=spec.G2_POINT_AT_INFINITY)
+        bid = spec.ExecutionPayloadBid(
+            parent_block_hash=parent_hash, parent_block_root=parent_root, block_hash=payload.block_hash,
+            prev_randao=payload.prev_randao, fee_recipient=payload.fee_recipient, gas_limit=payload.gas_limit,
+            builder_index=spec.BUILDER_INDEX_SELF_BUILD, slot=s2, value=0, execution_requests_root=spec.hash_tree_root(requests))
+        for c in commitments:
+            bid.blob_kzg_commitments.append(c)
+        body.signed_execution_payload_bid = spec.SignedExecutionPayloadBid(message=bid, signature=spec.G2_POINT_AT_INFINITY)
+        groups = {}  # the aggregate of each data, with get_ptc of B1's slot, by payload_present, then blob_data_available
+        for m in (msgs if with_ptc else []):
+            groups.setdefault((bool(m.data.payload_present), bool(m.data.blob_data_available)), []).append(m)
+        for key in sorted(groups):
+            bits, sigs = [False] * int(spec.PTC_SIZE), []
+            for m in groups[key]:
+                for i, index in enumerate(ptc):
+                    if index == int(m.validator_index) and not bits[i]:
+                        bits[i] = True
+                        sigs.append(m.signature)
+            pa = spec.PayloadAttestation(data=groups[key][0].data, signature=bls.Aggregate(sigs))
+            for i, bit in enumerate(bits):
+                pa.aggregation_bits[i] = bit
+            body.payload_attestations.append(pa)
+        body.parent_execution_requests = parent_requests
+        block = spec.BeaconBlock(slot=s2, proposer_index=proposer, parent_root=parent_root, body=body)
+        before = int(st.balances[proposer])
+        post = st.copy()
+        spec.process_block(post, block)
+        block.state_root = spec.hash_tree_root(post)
+        if list(post.payload_expected_withdrawals) != list(withdrawals):
+            raise RuntimeError(f"node-produce {fork}: the payload's withdrawals are not those the block expects")
+        gained = int(post.balances[proposer]) - before
+        if full:
+            gained += sum(int(w.amount) for w in withdrawals if int(w.validator_index) == proposer)
+        envelope = spec.ExecutionPayloadEnvelope(
+            payload=payload, execution_requests=requests, builder_index=spec.BUILDER_INDEX_SELF_BUILD,
+            beacon_block_root=spec.hash_tree_root(block), parent_beacon_block_root=parent_root)
+        bundle = gp["BlobsBundle"](commitments=bundle_fields["commitments"](data=commitments),
+                                   proofs=bundle_fields["proofs"](data=proofs), blobs=bundle_fields["blobs"](data=items))
+        result = gp["GetPayloadResult"](execution_payload=payload, block_value=spec.Uint256(block_value), blobs_bundle=bundle,
+                                        should_override_builder=False,
+                                        execution_requests=gp_fields["execution_requests"](data=[request_t(data=r) for r in requests_list]))
+        bc = contents_t(block=block, execution_payload_envelope=envelope, kzg_proofs=contents_fields["kzg_proofs"](data=proofs),
+                        blobs=contents_fields["blobs"](data=items))
+        return {"block": block, "post": post, "envelope": envelope, "contents": bc, "proposer": proposer, "reveal": reveal,
+                "gwei": max(gained, 0), "result": json_codec.to_engine_json(result).encode(), "proofs": proofs, "items": items}
+
+    config_t = reqresp.builder_config_types(spec, fork)
+    entries_t = config_t["BuilderConfig"].model_fields["builders"].annotation
+    config = config_t["BuilderConfig"](min_bid=0, builder_boost_factor=100, builders=entries_t(data=[]))
+    config_json, config_ssz = to_json(config).encode(), bytes(config.encode_bytes())
+    url_t = config_t["BuilderEntry"].model_fields["url"].annotation
+    entry = config_t["BuilderEntry"](url=url_t(data=b"http://127.0.0.1:18550"), max_execution_payment=5, min_bid=1,
+                                     builder_boost_factor=90)
+    with_entry = config_t["BuilderConfig"](min_bid=0, builder_boost_factor=100, builders=entries_t(data=[entry]))
+    entry_json = json_codec.to_text_json(with_entry).encode()
+    octet = b"application/octet-stream"
+
+    def v4(made, include=b"true", body=None, ssz_body=False, accept_ssz=False, version=b"gloas", slot=s2, reveal=None):
+        body = config_json if body is None else body
+        reveal = made["reveal"] if reveal is None else reveal
+        path = b"/eth/v4/validator/blocks/%d?randao_reveal=0x%s&graffiti=0x%s&include_payload=%s" % (
+            int(slot), bytes(reveal).hex().encode(), graffiti.hex().encode(), include)
+        return (b"POST " + path + b" HTTP/1.1\r\nHost: lantern\r\n" + (b"Accept: application/octet-stream\r\n" if accept_ssz else b"") +
+                b"Content-Type: " + (octet if ssz_body else b"application/json") + b"\r\nEth-Consensus-Version: " + version +
+                b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+    def answer(made, included=True, ssz=False):
+        wei = b"%d" % made["gwei"] + (b"000000000" if made["gwei"] else b"")
+        value = made["contents"] if included else made["block"]
+        data = bytes(value.encode_bytes()) if ssz else to_json(value).encode()
+        if not ssz:
+            data = (b'{"version":"' + fork.encode() + b'","execution_payload_included":' + flag(included) +
+                    b',"execution_payload_value":"%d","consensus_block_value":"%s","data":' % (block_value, wei) + data + b"}")
+        head = (b"Eth-Consensus-Version: " + fork.encode() + b"\r\nEth-Execution-Payload-Included: " + flag(included) +
+                b"\r\nEth-Execution-Payload-Value: %d\r\nEth-Consensus-Block-Value: %s\r\n" % (block_value, wei))
+        return (b"HTTP/1.1 200 OK\r\nContent-Type: " + (octet if ssz else b"application/json") + b"\r\n" + head +
+                b"Content-Length: %d\r\n\r\n" % len(data) + data)
+
+    def envelope_get(made, root=None, ssz=False):
+        root = made["envelope"].beacon_block_root if root is None else root
+        return (b"GET /eth/v1/validator/execution_payload_envelopes/%d/0x%s HTTP/1.1\r\nHost: lantern\r\n" % (int(s2), bytes(root).hex().encode()) +
+                (b"Accept: application/octet-stream\r\n" if ssz else b"") + b"\r\n")
+
+    def envelope_answer(made, ssz=False):
+        e = made["envelope"]
+        body = bytes(e.encode_bytes()) if ssz else b'{"version":"' + fork.encode() + b'","data":' + to_json(e).encode() + b"}"
+        return streamed(fork, body, ssz=ssz)
+
+    def block_post(sb):
+        body = to_json(sb).encode()
+        return (b"POST /eth/v2/beacon/blocks?broadcast_validation=consensus HTTP/1.1\r\nHost: lantern\r\n"
+                b"Content-Type: application/json\r\nEth-Consensus-Version: " + fork.encode() +
+                b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+    def envelope_post(se, included=False):
+        body = to_json(se).encode()
+        return (b"POST /eth/v1/beacon/execution_payload_envelopes?broadcast_validation=consensus HTTP/1.1\r\nHost: lantern\r\n"
+                b"Content-Type: application/json\r\nEth-Consensus-Version: " + fork.encode() + b"\r\nEth-Blob-Data-Included: " +
+                flag(included) + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+    def ptc_post():
+        body = ("[" + ",".join(to_json(m) for m in msgs) + "]").encode()
+        return (b"POST /eth/v1/beacon/pool/payload_attestations HTTP/1.1\r\nHost: lantern\r\nContent-Type: application/json\r\n"
+                b"Eth-Consensus-Version: " + fork.encode() + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+    def case(name, made, reqs, ticks, resps, **extra):
+        parts = {
+            "anchor_state": bytes(state.encode_bytes()),
+            "anchor_block": bytes(anchor_block.encode_bytes()),
+            "time_ms": t1,
+            "ticks": ticks,
+            "requests": reqs,
+            "responses": resps,
+            "payload_id": bytes(range(1, 9)),
+            "result": made["result"] if made else b"",
+            "closes": 0,
+        }
+        parts.update(extra)
+        return "produce", name, parts
+    first = block_post(signed1)
+    made = run(spec, schedule(fork), lambda: build(False, False, withdrawal_request(), False))
+    yield case("v4_empty_parent", made,
+               [first, v4(made), v4(made, accept_ssz=True), v4(made, body=config_ssz, ssz_body=True), v4(made, body=entry_json),
+                v4(made, include=b"false"), envelope_get(made), envelope_get(made, ssz=True), envelope_get(made, root=b"\xab" * 32)],
+               [t1, t2, 0, 0, 0, 0, 0, 0, 0],
+               [response(200), answer(made), answer(made, ssz=True), answer(made), answer(made), answer(made, included=False),
+                envelope_answer(made), envelope_answer(made, ssz=True), error(404)])
+    made = run(spec, schedule(fork), lambda: build(True, True, [], False))
+    yield case("v4_full_parent", made,
+               [first, envelope_post(env1), ptc_post(), v4(made)], [t1, 0, 0, t2],
+               [response(200), response(200), response(200), answer(made)])
+    # 400 before any engine call, on the anchor alone
+    st1 = state.copy()
+    spec.process_slots(st1, s1)
+    p1 = int(spec.get_beacon_proposer_index(st1))
+    reveal1 = bls.Sign(KEYS.privkeys[p1], spec.compute_signing_root(spec.get_current_epoch(st1), spec.get_domain(st1, spec.DOMAIN_RANDAO)))
+    v3 = (b"GET /eth/v3/validator/blocks/%d?randao_reveal=0x%s HTTP/1.1\r\nHost: lantern\r\n\r\n" % (int(s1), bytes(reveal1).hex().encode()))
+    bad = [v4(None, body=b"", slot=s1, reveal=reveal1), v4(None, body=b'{"min_bid":"0"}', slot=s1, reveal=reveal1),
+           v4(None, version=b"fulu", slot=s1, reveal=reveal1), v4(None, include=b"yes", slot=s1, reveal=reveal1), v3]
+    yield case("v4_bad_body", None, bad, [t1] + [0] * (len(bad) - 1), [error(400)] * len(bad))
+    # the stateful flow: the envelope of getExecutionPayloadEnvelope signed, its blobs the node's cache
+    made = run(spec, schedule(fork), lambda: build(False, False, [], True))
+    block = made["block"]
+    post = made["post"]
+    domain = spec.get_domain(post, spec.DOMAIN_BEACON_PROPOSER, spec.get_current_epoch(post))
+    signed = spec.SignedBeaconBlock(message=block, signature=bls.Sign(KEYS.privkeys[made["proposer"]], spec.compute_signing_root(block, domain)))
+    env = spec.SignedExecutionPayloadEnvelope(message=made["envelope"], signature=spec.get_execution_payload_envelope_signature(
+        post, made["envelope"], KEYS.privkeys[made["proposer"]]))
+    root = spec.hash_tree_root(block)
+    cells_proofs = []
+    for b, x in enumerate(made["items"]):
+        cells, _ = kzg.compute_cells_and_kzg_proofs(x)
+        n = int(spec.CELLS_PER_EXT_BLOB)
+        cells_proofs.append(([spec.Cell(c) for c in cells], made["proofs"][b * n:(b + 1) * n]))
+    sidecars = run(spec, schedule(fork), lambda: spec.get_data_column_sidecars(root, s2, cells_proofs))
+
+    def verdicts():
+        store = spec.get_forkchoice_store(state, anchor_block)
+        spec.on_tick(store, t1)
+        spec.on_block(store, signed1)
+        spec.on_tick(store, t2)
+        spec.on_block(store, signed)
+        seen = empty_seen(spec)
+        out = [gossip_result(spec, spec.validate_execution_payload_envelope_gossip, seen, store, env)]
+        for sc in sidecars:
+            out.append(gossip_result(spec, spec.validate_data_column_sidecar_gossip, seen, store, sc, t2,
+                                     spec.compute_subnet_for_data_column_sidecar(sc.index)))
+        return out
+    got = run(spec, schedule(fork), verdicts)
+    if got != ["VALID"] * (1 + len(sidecars)):
+        raise RuntimeError(f"node-produce {fork} stateful: the spec's verdicts are {got[:3]}")
+    yield case("v4_stateful", made,
+               [first, v4(made, include=b"false"), envelope_get(made), block_post(signed), envelope_post(env)],
+               [t1, t2, 0, 0, 0],
+               [response(200), answer(made, included=False), envelope_answer(made), response(200), response(200)],
+               root=bytes(root), sidecars=[bytes(sc.encode_bytes()) for sc in sidecars])
 
 
 # ---------------------------------------------------------------- Block publishing (beacon-api.md, publishBlockV2)

@@ -1754,6 +1754,8 @@ LOCAL_FUNCTION lantern_app_work
     beq     s8, t0, 16f
     li      t0, NODE_WORK_PUBLISH_CHECK
     beq     s8, t0, 16f
+    li      t0, NODE_WORK_PRODUCE_CHECK     # PRODUCE_CHECK with data (produceBlockV4): the same
+    beq     s8, t0, 16f
     li      t0, NODE_WORK_GOSSIP            # GOSSIP of a local message (node.md, Local messages): the same
     bne     s8, t0, 1f
     LDQ     t0, s2, NodeAction_target

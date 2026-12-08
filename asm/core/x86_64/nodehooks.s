@@ -6843,6 +6843,24 @@ SPEC_FUNCTION node_produce_block
     add     %rcx, %r15
 75:
 .endif
+.if FORK >= FORK_DENEB
+    cmpq    $0, (L + PBL_BID)(%rsp)         # BlockContents: room for three offsets and the bundle's proofs and blobs before process_block changes the state
+    jne     76f
+    mov     (L + 40)(%rsp), %rcx
+    mov     (L + 48)(%rsp), %rsi
+    cmp     $12, %rsi
+    jb      76f
+    mov     4(%rcx), %edx
+    cmp     %rsi, %rdx
+    ja      76f
+    sub     %rdx, %rsi
+    add     $12, %rsi
+    mov     %r15, %rdi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+76:
+.endif
     mov     %r15, %rax                      # the block's bytes
     sub     S7(%rsp), %rax
     mov     %rax, 16(%r14)
@@ -7387,6 +7405,14 @@ SPEC_FUNCTION node_produce_block
     mov     (L + 128)(%rsp), %rax
     mov     %rax, -8(%r15)
     add     %rcx, %r15
+    mov     (L + 40)(%rsp), %rcx            # room for the bundle's proofs and blobs [c1, n) before process_block changes the state
+    mov     (L + 48)(%rsp), %rsi
+    mov     4(%rcx), %edx
+    sub     %rdx, %rsi
+    mov     %r15, %rdi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
     mov     (L + 152)(%rsp), %rax           # the block's bytes, as a ByteList at out + 16
     sub     S7(%rsp), %rax
     lea     16(%r14), %rsi
@@ -7444,11 +7470,6 @@ SPEC_FUNCTION node_produce_block
     mov     4(%rcx), %edx
     sub     %rdx, %rax
     mov     %rax, S9(%rsp)
-    mov     %r15, %rdi
-    mov     %rax, %rsi
-    call    lantern_produce_room
-    test    %rax, %rax
-    jnz     98f
     lea     24(%r14), %rdi                  # the four offsets
     movl    $16, (%rdi)
     mov     (L + 152)(%rsp), %rax
@@ -9620,14 +9641,16 @@ SPEC_END node_publish_sidecars
 
 /*
  * (body, json, scratch, out): node.md, lantern_node_publish_sidecars of gloas: the column sidecars
- * of a SignedExecutionPayloadEnvelopeContents. rbx scratch, rbp out, r12 the Contents value, r13
- * the envelope's message, r14 the blob count, r15 a counter. Locals: L the KzgScratch, L+8 the
- * cells, L+16 the stride, L+24 a JsonFault (128), L+152 the scratch size, L+160 a column.
+ * of a SignedExecutionPayloadEnvelopeContents, or with json + 2 of the BlockContents of the produce
+ * cache. rbx scratch, rbp out, r12 the value, r13 the envelope's message, r14 the blob count, r15
+ * a counter. Locals: L the KzgScratch, L+8 the cells, L+16 the stride, L+24 a JsonFault (128),
+ * then the proofs and at L+32 the blobs, L+152 the scratch size, L+160 a column, L+168 json.
  */
 SPEC_FUNCTION node_publish_sidecars
     ENTER 176
     mov     %rdx, %rbx
     mov     %rcx, %rbp
+    mov     %rsi, (L + 168)(%rsp)
     mov     (%rbx), %rax
     mov     %rax, (L + 152)(%rsp)
     mov     16(%rdi), %rcx                  # the SSZ bytes at the end of scratch: 24 + the body's length
@@ -9642,7 +9665,7 @@ SPEC_FUNCTION node_publish_sidecars
     mov     %rcx, (%r12)
     movq    $24, 8(%r12)
     movq    $0, 16(%r12)
-    test    %rsi, %rsi
+    test    $1, %esi
     jz      1f
     mov     %rdi, %rsi                      # JSON: its SSZ bytes
     ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelopeContents
@@ -9662,16 +9685,28 @@ SPEC_FUNCTION node_publish_sidecars
     lea     24(%r12), %rdi
     call    lantern_copy
 2:  ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelopeContents   # its value
-    mov     %r12, %rsi
+    testq   $2, (L + 168)(%rsp)
+    jz      21f
+    ADDRESS %rdi, lantern_type_BlockContents
+21: mov     %r12, %rsi
     mov     %rbx, %rdx
     call    lantern_node_decode
     cmp     $1, %rax
     je      8f
     ja      9f
     mov     %rdx, %r12
+    testq   $2, (L + 168)(%rsp)
+    jnz     22f
     PART    %rsi, %rax, %r12, SignedExecutionPayloadEnvelopeContents_signed_execution_payload_envelope
     PART    %r13, %rax, %rsi, SignedExecutionPayloadEnvelope_message
-    mov     (SignedExecutionPayloadEnvelopeContents_blobs + 8)(%r12), %r14   # the blob count
+    PART    %rax, %rcx, %r12, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    PART    %rdx, %r14, %r12, SignedExecutionPayloadEnvelopeContents_blobs   # the blob count
+    jmp     23f
+22: PART    %r13, %rax, %r12, BlockContents_execution_payload_envelope   # the cache's: the envelope itself
+    PART    %rax, %rcx, %r12, BlockContents_kzg_proofs
+    PART    %rdx, %r14, %r12, BlockContents_blobs
+23: mov     %rax, (L + 24)(%rsp)            # the proofs and the blobs
+    mov     %rdx, (L + 32)(%rsp)
     movq    $0, 16(%rbp)                    # get_data_column_sidecars: none without blobs
     test    %r14, %r14
     jz      10f
@@ -9714,7 +9749,7 @@ SPEC_FUNCTION node_publish_sidecars
     lea     24(%rcx,%rdi), %rdi
     imul    $48, %r8, %rax
     add     %rax, %rdi
-    PART    %rsi, %rax, %r12, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    mov     (L + 24)(%rsp), %rsi
     imul    $CELLS_PER_EXT_BLOB, %r8, %rax
     add     %r15, %rax
     imul    $48, %rax, %rax
@@ -9744,7 +9779,7 @@ SPEC_FUNCTION node_publish_sidecars
     xor     %r15d, %r15d                    # blob b: its cells, then cell c to column c's place b
 5:  cmp     %r14, %r15
     jae     7f
-    PART    %rdi, %rax, %r12, SignedExecutionPayloadEnvelopeContents_blobs
+    mov     (L + 32)(%rsp), %rdi
     imul    $PUB_BLOB_BYTES, %r15, %rax
     add     %rax, %rdi
     mov     L(%rsp), %rsi

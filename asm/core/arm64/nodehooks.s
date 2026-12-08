@@ -6487,6 +6487,22 @@ SPEC_FUNCTION node_produce_block
     add     x24, x24, x12
 75:
 .endif
+.if FORK >= FORK_DENEB
+    ldr     x9, [sp, #(L + PBL_BID)]        /* BlockContents: room for three offsets and the bundle's proofs and blobs before process_block changes the state */
+    cbnz    x9, 76f
+    ldp     x9, x10, [sp, #(L + 40)]
+    cmp     x10, #12
+    b.lo    76f
+    ldr     w11, [x9, #4]
+    cmp     x11, x10
+    b.hi    76f
+    sub     x1, x10, x11
+    add     x1, x1, #12
+    mov     x0, x24
+    bl      lantern_produce_room
+    cbnz    x0, 98f
+76:
+.endif
     sub     x9, x24, x25                    /* the block's bytes */
     str     x9, [x23, #16]
     ADDRESS x0, lantern_type_BeaconBlock    /* the state root: process_block of the decoded block, then the state's root */
@@ -6985,6 +7001,12 @@ SPEC_FUNCTION node_produce_block
     ldr     x9, [sp, #(L + 128)]
     str     x9, [x24, #-8]
     add     x24, x24, x12
+    ldp     x9, x10, [sp, #(L + 40)]        /* room for the bundle's proofs and blobs [c1, n) before process_block changes the state */
+    ldr     w11, [x9, #4]
+    sub     x1, x10, x11
+    mov     x0, x24
+    bl      lantern_produce_room
+    cbnz    x0, 98f
     ldr     x9, [sp, #(L + 152)]            /* the block's bytes, as a ByteList at out + 16 */
     sub     x9, x9, x25
     add     x0, x23, #16
@@ -7033,10 +7055,6 @@ SPEC_FUNCTION node_produce_block
     ldp     x9, x10, [sp, #(L + 40)]        /* kzg_proofs and blobs: the bundle's [c1, n), proofs to c2 */
     ldp     w11, w12, [x9, #4]
     sub     x27, x10, x11
-    mov     x0, x24
-    mov     x1, x27
-    bl      lantern_produce_room
-    cbnz    x0, 98f
     add     x9, x23, #24                    /* the four offsets */
     mov     w10, #16
     str     w10, [x9]
@@ -9159,10 +9177,11 @@ SPEC_END node_publish_sidecars
 
 /*
  * (body, json, scratch, out): node.md, lantern_node_publish_sidecars of gloas: the column sidecars
- * of a SignedExecutionPayloadEnvelopeContents. x19 body, x20 json, x21 scratch, x22 out, x23 the
- * Contents value, x24 the envelope's message, x25 the blob count, x26 a sidecar or a column, x27
- * a counter, x28 the scratch size. Locals: L the KzgScratch, L+8 the cells, L+16 the stride, L+24
- * a JsonFault (128).
+ * of a SignedExecutionPayloadEnvelopeContents, or with json + 2 of the BlockContents of the produce
+ * cache. x19 body, x20 json, x21 scratch, x22 out, x23 the value, x24 the envelope's message, x25
+ * the blob count, x26 a sidecar or a column, x27 a counter, x28 the scratch size. Locals: L the
+ * KzgScratch, L+8 the cells, L+16 the stride, L+24 a JsonFault (128), then the proofs and at L+32
+ * the blobs.
  */
 SPEC_FUNCTION node_publish_sidecars
     ENTER 160
@@ -9183,7 +9202,7 @@ SPEC_FUNCTION node_publish_sidecars
     mov     x11, #24
     stp     x9, x11, [x23]
     str     xzr, [x23, #16]
-    cbz     x20, 1f
+    tbz     x20, #0, 1f
     ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelopeContents    /* JSON: its SSZ bytes */
     mov     x1, x19
     mov     x2, x21
@@ -9201,16 +9220,25 @@ SPEC_FUNCTION node_publish_sidecars
     mov     x2, x10
     bl      lantern_copy
 2:  ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelopeContents    /* its value */
-    mov     x1, x23
+    tbz     x20, #1, 21f
+    ADDRESS x0, lantern_type_BlockContents
+21: mov     x1, x23
     mov     x2, x21
     bl      lantern_node_decode
     cmp     x0, #1
     b.eq    8f
     b.hi    9f
     mov     x23, x1
+    tbnz    x20, #1, 22f
     PART    x9, x10, x23, SignedExecutionPayloadEnvelopeContents_signed_execution_payload_envelope
     PART    x24, x10, x9, SignedExecutionPayloadEnvelope_message
-    PART    x9, x25, x23, SignedExecutionPayloadEnvelopeContents_blobs  /* the blob count */
+    PART    x9, x10, x23, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    PART    x11, x25, x23, SignedExecutionPayloadEnvelopeContents_blobs  /* the blob count */
+    b       23f
+22: PART    x24, x10, x23, BlockContents_execution_payload_envelope  /* the cache's: the envelope itself */
+    PART    x9, x10, x23, BlockContents_kzg_proofs
+    PART    x11, x25, x23, BlockContents_blobs
+23: stp     x9, x11, [sp, #(L + 24)]        /* the proofs and the blobs */
     str     xzr, [x22, #16]                 /* get_data_column_sidecars: none without blobs */
     cbz     x25, 10f
     MOVQ    x9, PUB_CELL_BYTES + 48         /* the stride: a ByteList of a column sidecar of the count */
@@ -9255,7 +9283,7 @@ SPEC_FUNCTION node_publish_sidecars
     add     x0, x0, x9
     mov     x10, #48
     madd    x0, x13, x10, x0
-    PART    x1, x9, x23, SignedExecutionPayloadEnvelopeContents_kzg_proofs
+    ldr     x1, [sp, #(L + 24)]
     mov     x10, #CELLS_PER_EXT_BLOB
     madd    x10, x13, x10, x27
     mov     x11, #48
@@ -9289,7 +9317,7 @@ SPEC_FUNCTION node_publish_sidecars
     mov     x27, #0                         /* blob b: its cells, then cell c to column c's place b */
 5:  cmp     x27, x25
     b.hs    7f
-    PART    x0, x9, x23, SignedExecutionPayloadEnvelopeContents_blobs
+    ldr     x0, [sp, #(L + 32)]
     MOVQ    x10, PUB_BLOB_BYTES
     madd    x0, x27, x10, x0
     ldr     x1, [sp, #L]

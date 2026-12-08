@@ -7362,8 +7362,8 @@ END_FUNCTION lantern_node_produce_build
 
 /*
  * The produceBlockV4 entry x0 and the event x1 of its build (node.md, Block production of
- * gloas): the BlockContents bytes at NodeEvent_chunk become the cache (produced_id, its slot and
- * its envelope's beacon_block_root), the cache before goes; without API_STREAM_PRODUCE_INCLUDED
+ * gloas): the BlockContents bytes at NodeEvent_chunk become the cache (produced_id, its slot, its
+ * envelope's beacon_block_root and its blob count), the cache before goes; without API_STREAM_PRODUCE_INCLUDED
  * the chunk's ByteList then holds its block alone. x0 = 0, or 1 for bytes that are no
  * BlockContents. x21 the entry, x22 the chunk, x25 the bytes, x26 their count.
  */
@@ -7381,6 +7381,9 @@ LOCAL_FUNCTION lantern_node_produce_cache
     add     x11, x10, #48
     cmp     x11, x26
     b.hi    8f
+    ldr     w11, [x25, #12]                 /* the blobs from o3 */
+    cmp     x11, x26
+    b.hi    8f
     LDQ     x1, x19, Node_produced_id       /* the cache before goes */
     cbz     x1, 1f
     mov     x0, #NODE_ACT_BYTES_FREE
@@ -7396,6 +7399,11 @@ LOCAL_FUNCTION lantern_node_produce_cache
     add     x1, x1, #16
     ADDQ    x0, x19, Node_produced_root
     bl      lantern_copy_root
+    ldr     w9, [x25, #12]                  /* produced_blobs: the bytes of the blobs over a Blob's */
+    sub     x9, x26, x9
+    MOVQ    x10, PUB_BLOB_BYTES
+    udiv    x9, x9, x10
+    STQ     x9, x19, Node_produced_blobs
     ldr     x9, [x21, #NodeApi_flags]       /* without include_payload: the block alone */
     tbnz    x9, #22, 9f
     ldp     w9, w10, [x25]
@@ -7593,6 +7601,7 @@ LOCAL_FUNCTION lantern_node_api_publish
     mov     x10, #2
     csel    x9, x10, x9, eq
     str     x9, [x21, #(NodeApi_cursor + PUBLISH_KIND)]
+    str     xzr, [x21, #(NodeApi_cursor + PUBLISH_CACHED)]
     add     x0, sp, #L
     bl      lantern_node_put
     str     x0, [x21, #NodeApi_data]
@@ -7680,7 +7689,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     str     x9, [x22, #(NodeApi_cursor + 16)]
     ldr     x9, [x22, #(NodeApi_cursor + PUBLISH_KIND)]   /* a block: its parent root and bid fields */
     cmp     x9, #2
-    b.eq    13f
+    b.eq    14f
     ldr     x9, [x27, #8]
     add     x9, x27, x9
     add     x0, x22, #(NodeApi_cursor + 32)
@@ -7689,6 +7698,22 @@ LOCAL_FUNCTION lantern_node_publish_done
     add     x0, x22, #(NodeApi_cursor + PUBLISH_HASH)
     add     x1, x21, #NodeEvent_hash
     COPY_BID x0, x1
+    b       13f
+14: ldr     x9, [x21, #NodeAction_arg]      /* an envelope alone: the blobs of the produce cache of its slot and root */
+    tbnz    x9, #11, 13f
+    LDQ     x9, x19, Node_produced_id
+    cbz     x9, 13f
+    LDQ     x9, x19, Node_produced_slot
+    ldr     x10, [x22, #NodeApi_slot]
+    cmp     x9, x10
+    b.ne    13f
+    ADDQ    x14, x19, Node_produced_root
+    add     x15, x22, #NodeApi_root
+    NE32    x14, x15, 13f
+    LDQ     x9, x19, Node_produced_blobs
+    str     x9, [x22, #(NodeApi_cursor + 16)]
+    mov     x9, #1
+    str     x9, [x22, #(NodeApi_cursor + PUBLISH_CACHED)]
 13: ldr     x0, [x22, #NodeApi_slot]        /* a slot of another fork than consensus_version's: 400 */
     add     x1, x19, #Node_config
     bl      lantern_node_fork
@@ -7886,7 +7911,12 @@ LOCAL_FUNCTION lantern_node_publish_sidecars_work
     ldr     x10, [x9, #(NodeApi_cursor + 24)]   /* 2^8 for SSZ */
     eor     x10, x10, #1
     orr     x5, x5, x10, lsl #8
-    mov     x0, #NODE_WORK_PUBLISH_SIDECARS
+    ldr     x10, [x9, #(NodeApi_cursor + PUBLISH_CACHED)]   /* the cache's BlockContents as data: SSZ, 2^12 */
+    cbz     x10, 1f
+    LDQ     x3, x19, Node_produced_id
+    mov     x10, #(256 + 4096)
+    orr     x5, x5, x10
+1:  mov     x0, #NODE_WORK_PUBLISH_SIDECARS
     mov     x1, #0
     bl      lantern_node_work
     UNFRAME 32

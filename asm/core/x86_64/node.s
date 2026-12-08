@@ -13367,7 +13367,9 @@ FUNCTION lantern_node_run
     mov     S7(%rsp), %r10
     FORK_CALL_BELLATRIX get_payload_attributes
     jmp     8339f
-8338: mov   (L + 72)(%rsp), %rax            # gloas: lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target
+8338: cmpq  $PREPARE_EVENT_ROOM, S9(%rsp)   # gloas: the event's room first, as the call changes the state
+    jb      832b
+    mov     (L + 72)(%rsp), %rax            # lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target
     mov     %rax, NodePrepare_head(%rsi)
     mov     $PAYLOAD_STATUS_EMPTY, %eax
     mov     $PAYLOAD_STATUS_FULL, %ecx
@@ -13968,9 +13970,13 @@ FUNCTION lantern_node_run
     jz      837b
     mov     NodeAction_arg(%r12), %rax
     movzbl  %al, %r10d
+    mov     %rax, %r11                      # + 2 with bit 12: the BlockContents of the produce cache
+    shr     $11, %r11
+    and     $2, %r11d
     shr     $8, %eax
     and     $1, %eax
     xor     $1, %eax
+    or      %r11, %rax
     mov     %rax, %rsi                      # JSON without the SSZ bit
     mov     %r14, %rdi
     mov     %r15, %rdx

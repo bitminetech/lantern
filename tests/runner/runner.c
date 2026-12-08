@@ -3266,9 +3266,11 @@ static uint64_t node_gossip_held(const uint8_t *node) {
     for (int i = 0; i < 2; i++) held += rd64(node + NODE_GOSSIP_STATES_AT + 56 * i) != 0;
     return held;
 }
-/* The runner buffers the node holds: each NodeBlock's bytes, post-state and envelope's bytes, each NodeBlob's bytes, each pool entry's, each shared proposer state of gossip. */
+#define NODE_PRODUCED_ID (728 + CONFIG_SIZE + 936 + 2032 + 8 * (4 + 64) + 16 + 32) /* include/lantern.inc: Node_produced_id */
+/* The runner buffers the node holds: each NodeBlock's bytes, post-state and envelope's bytes, each NodeBlob's bytes, each pool entry's,
+   each shared proposer state of gossip, and the BlockContents of the last produceBlockV4. */
 static uint64_t node_held_ids(const uint8_t *node) {
-    uint64_t held = node_pool_held(node) + node_gossip_held(node);
+    uint64_t held = node_pool_held(node) + node_gossip_held(node) + (rd64(node + NODE_PRODUCED_ID) != 0);
     for (int part = 0; part < 2; part++) {
         uint64_t at = part ? NODE_BLOBS : NODE_BLOCKS, mem = part ? NODE_BLOB_BYTES : NODE_BLOCK_BYTES;
         uint64_t off = rd64(node + at), count = rd64(node + at + 8);
@@ -4093,7 +4095,8 @@ static void shell_work(fc_node *n, const uint8_t *work, const char **why) {
     uint64_t ev_size = kind == WORK_API_CHUNK ? EV_API_BYTES + 24 + (s->api.room ? s->api.room : NODE_API_CHUNK)
                        : kind == WORK_API_SUBMIT && d ? (EV_WORK_DONE_SIZE + 2 * d->size + 256) & ~(uint64_t)7
                        : kind == WORK_PUBLISH_CHECK && d && rd64(work + 64) >> 8 & 1 ? (EV_WORK_DONE_SIZE + 4 * d->size + 4096 + 8192) & ~(uint64_t)7
-                       : (kind == WORK_PUBLISH_DECODE || kind == WORK_PUBLISH_CHECK || (kind == WORK_GOSSIP && rd64(work + 56) >> 63)) && d
+                       : (kind == WORK_PUBLISH_DECODE || kind == WORK_PUBLISH_CHECK || kind == WORK_PRODUCE_CHECK ||
+                          (kind == WORK_GOSSIP && rd64(work + 56) >> 63)) && d
                            ? (EV_WORK_DONE_SIZE + d->size + 256) & ~(uint64_t)7
                                                       : EV_WORK_DONE_SIZE;
     uint8_t *ev = buffer(ev_size);
@@ -4205,7 +4208,8 @@ static void shell_work(fc_node *n, const uint8_t *work, const char **why) {
                   (kind != WORK_SERVE && kind != WORK_LC_SERVE && kind != WORK_LC_PUBLISH && kind != WORK_NEW_PAYLOAD && kind != WORK_FORKCHOICE && kind != WORK_API_ENCODE &&
                    kind != WORK_API_CHUNK && kind != WORK_API_EVENT && kind != WORK_API_SUBMIT && kind != WORK_PREPARE_PAYLOAD &&
                    kind != WORK_GET_PAYLOAD && kind != WORK_PRODUCE_BLOCK && kind != WORK_PRODUCE_BID && kind != WORK_PUBLISH_DECODE && kind != WORK_PUBLISH_CHECK &&
-                   kind != WORK_PUBLISH_SIDECAR && !(kind == WORK_GOSSIP && rd64(work + 56) >> 63) && esize != EV_WORK_DONE_SIZE)))
+                   kind != WORK_PUBLISH_SIDECAR && !(kind == WORK_PRODUCE_CHECK && d) && !(kind == WORK_GOSSIP && rd64(work + 56) >> 63) &&
+                   esize != EV_WORK_DONE_SIZE)))
         *why = "lantern_node_run: the event is not the WORK_DONE of the work";
     if (!*why) {
         uint64_t result = rd64(ev + EV_RESULT);

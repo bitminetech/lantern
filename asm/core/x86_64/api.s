@@ -7063,6 +7063,7 @@ LOCAL_FUNCTION lantern_node_api_publish
     cmpq    $API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE, ApiRoute_op(%rsi)
     cmove   %rcx, %rax
     mov     %rax, (NodeApi_cursor + PUBLISH_KIND)(%r12)
+    movq    $0, (NodeApi_cursor + PUBLISH_CACHED)(%r12)
     lea     L(%rsp), %rdi
     call    lantern_node_put
     mov     %rax, NodeApi_data(%r12)
@@ -7150,7 +7151,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     mov     NodeEvent_checkpoint(%r12), %rax
     mov     %rax, (NodeApi_cursor + 16)(%r13)
     cmpq    $2, (NodeApi_cursor + PUBLISH_KIND)(%r13)   # a block: its parent root and bid fields
-    je      13f
+    je      14f
     mov     (NodeEvent_chunk + 8)(%r12), %rsi
     lea     (NodeEvent_chunk + 116)(%r12,%rsi), %rsi
     lea     (NodeApi_cursor + 32)(%r13), %rdi
@@ -7158,6 +7159,20 @@ LOCAL_FUNCTION lantern_node_publish_done
     lea     (NodeApi_cursor + PUBLISH_HASH)(%r13), %rdi
     lea     NodeEvent_hash(%r12), %rsi
     COPY_BID %rdi, %rsi
+    jmp     13f
+14: btq     $11, NodeAction_arg(%r12)       # an envelope alone: the blobs of the produce cache of its slot and root
+    jc      13f
+    cmpq    $0, Node_produced_id(%rbx)
+    je      13f
+    mov     Node_produced_slot(%rbx), %rax
+    cmp     NodeApi_slot(%r13), %rax
+    jne     13f
+    lea     Node_produced_root(%rbx), %rdi
+    lea     NodeApi_root(%r13), %rsi
+    NE32    %rdi, %rsi, 13f
+    mov     Node_produced_blobs(%rbx), %rax
+    mov     %rax, (NodeApi_cursor + 16)(%r13)
+    movq    $1, (NodeApi_cursor + PUBLISH_CACHED)(%r13)
 13: mov     NodeApi_slot(%r13), %rdi        # a slot of another fork than consensus_version's: 400
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
@@ -7352,7 +7367,12 @@ LOCAL_FUNCTION lantern_node_publish_sidecars_work
     or      NodeApi_fork(%rcx), %r9
     mov     %rsi, %rdx
     mov     24(%rsp), %rcx
-    mov     $NODE_WORK_PUBLISH_SIDECARS, %edi
+    mov     (%rsp), %rax
+    cmpq    $0, (NodeApi_cursor + PUBLISH_CACHED)(%rax)   # the cache's BlockContents as data: SSZ, 2^12
+    je      1f
+    mov     Node_produced_id(%rbx), %rcx
+    or      $(256 + 4096), %r9
+1:  mov     $NODE_WORK_PUBLISH_SIDECARS, %edi
     xor     %esi, %esi
     call    lantern_node_work
     UNFRAME 32
@@ -7974,8 +7994,8 @@ END_FUNCTION lantern_node_produce_build
 
 /*
  * The produceBlockV4 entry rdi and the event rsi of its build (node.md, Block production of
- * gloas): the BlockContents bytes at NodeEvent_chunk become the cache (produced_id, its slot and
- * its envelope's beacon_block_root), the cache before goes; without API_STREAM_PRODUCE_INCLUDED
+ * gloas): the BlockContents bytes at NodeEvent_chunk become the cache (produced_id, its slot, its
+ * envelope's beacon_block_root and its blob count), the cache before goes; without API_STREAM_PRODUCE_INCLUDED
  * the chunk's ByteList then holds its block alone. rax = 0, or 1 for bytes that are no
  * BlockContents. r12 the entry, r13 the chunk.
  */
@@ -7995,6 +8015,9 @@ LOCAL_FUNCTION lantern_node_produce_cache
     lea     48(%rsi), %rdx
     cmp     %rcx, %rdx
     ja      8f
+    mov     12(%rax), %edx                  # the blobs from o3
+    cmp     %rcx, %rdx
+    ja      8f
     mov     Node_produced_id(%rbx), %rsi    # the cache before goes
     test    %rsi, %rsi
     jz      1f
@@ -8012,6 +8035,14 @@ LOCAL_FUNCTION lantern_node_produce_cache
     lea     16(%rax,%rsi), %rsi
     lea     Node_produced_root(%rbx), %rdi
     COPY32  %rdi, %rsi
+    mov     8(%r13), %rax                   # produced_blobs: the bytes of the blobs over a Blob's
+    mov     12(%r13,%rax), %ecx
+    mov     16(%r13), %rax
+    sub     %rcx, %rax
+    xor     %edx, %edx
+    mov     $PUB_BLOB_BYTES, %ecx
+    div     %rcx
+    mov     %rax, Node_produced_blobs(%rbx)
     testq   $API_STREAM_PRODUCE_INCLUDED, NodeApi_flags(%r12)  # without include_payload: the block alone
     jnz     9f
     mov     8(%r13), %rax

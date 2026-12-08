@@ -13190,7 +13190,10 @@ FUNCTION lantern_node_run
     mov     x15, x28
     FORK_CALL_BELLATRIX get_payload_attributes
     b       8339f
-8338: ldr   x11, [sp, #(L + 72)]             /* gloas: lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target */
+8338: MOVQ  x11, PREPARE_EVENT_ROOM          /* gloas: the event's room first, as the call changes the state */
+    cmp     x26, x11
+    b.lo    832b
+    ldr     x11, [sp, #(L + 72)]            /* lantern_node_payload_attributes; the head: the parent's node, FULL with 4 in target */
     str     x11, [x10, #NodePrepare_head]
     ldr     x11, [x21, #NodeAction_target]
     tst     x11, #4
@@ -13722,8 +13725,10 @@ FUNCTION lantern_node_run
     cbz     x3, 837b
     ldr     x9, [x21, #NodeAction_arg]
     and     x15, x9, #255
+    ubfx    x10, x9, #12, #1                /* + 2 with bit 12: the BlockContents of the produce cache */
     ubfx    x9, x9, #8, #1
     eor     x1, x9, #1                      /* JSON without the SSZ bit */
+    orr     x1, x1, x10, lsl #1
     mov     x0, x23
     mov     x2, x24
     cmp     x15, #FORK_DENEB
