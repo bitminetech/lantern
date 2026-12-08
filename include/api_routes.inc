@@ -193,6 +193,7 @@
 .set API_FLAG_IDS_ARRAY, 32          /* the body: an array of ids */
 .set API_FLAG_BLOB_DATA, 64          /* Eth-Blob-Data-Included is required */
 .set API_FLAG_BUILDERS, 128          /* with API_FLAG_IDS_OBJECT: the statuses are builder statuses */
+.set API_FLAG_SSZ_NO_406, 256        /* with API_FLAG_SSZ_RESPONSE: SSZ in the 200 answer and no 406; neither type answers JSON */
 
 /* Kinds of parameter (api_params). */
 .set API_KIND_NUMBER, 1
@@ -312,9 +313,9 @@ api_routes:
     .quad   api_t_74 - api_route_text, 44 + (1 << 16) + (1 << 24), 0x0, 0x0   /* getSignedExecutionPayloadEnvelope */
     .quad   api_t_75 - api_route_text, 42 + (2 << 16) + (70 << 24), 0x10000, 0x0   /* publishExecutionPayloadEnvelope */
     .quad   api_t_76 - api_route_text, 37 + (2 << 16) + (6 << 24), 0x0, 0x0   /* publishExecutionPayloadBid */
-    .quad   api_t_77 - api_route_text, 40 + (1 << 16) + (0 << 24), 0x80, 0x0   /* getPoolPayloadAttestations */
+    .quad   api_t_77 - api_route_text, 40 + (1 << 16) + (257 << 24), 0x80, 0x0   /* getPoolPayloadAttestations */
     .quad   api_t_77 - api_route_text, 40 + (2 << 16) + (6 << 24), 0x0, 0x0   /* submitPayloadAttestationMessages */
-    .quad   api_t_78 - api_route_text, 35 + (1 << 16) + (0 << 24), 0x40000080, 0x0   /* getProposerPreferences */
+    .quad   api_t_78 - api_route_text, 35 + (1 << 16) + (257 << 24), 0x40000080, 0x0   /* getProposerPreferences */
     .quad   api_t_79 - api_route_text, 25 + (1 << 16) + (0 << 24), 0x0, 0x0   /* getDebugForkChoiceV2 */
     .quad   api_t_80 - api_route_text, 20 + (1 << 16) + (0 << 24), 0x0, 0x0   /* getNodeVersionV2 */
     .quad   api_t_81 - api_route_text, 30 + (2 << 16) + (32 << 24), 0x0, 0x0   /* getPtcDuties */

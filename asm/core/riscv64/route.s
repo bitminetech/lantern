@@ -1297,8 +1297,12 @@ FUNCTION lantern_api_route
     li      a3, route_t_ssz_len
     call    lantern_route_weight
     or      t0, a0, s10
+    bnez    t0, 47f
+    ld      t0, 8(s5)                       # neither: 406, JSON for an operation that lists no 406
+    li      t1, (API_FLAG_SSZ_NO_406 << 24)
+    and     t0, t0, t1
     beqz    t0, 406f
-    bleu    a0, s10, 46f
+47: bleu    a0, s10, 46f
     li      t0, API_TYPE_SSZ
     sd      t0, ApiRoute_response(s2)
 46: ld      t0, (L + 56)(sp)                # the room: the list, then the peer id

@@ -1264,8 +1264,11 @@ FUNCTION lantern_api_route
     mov     x3, #api_t_ssz_len
     bl      lantern_route_weight
     orr     x9, x0, x28
-    cbz     x9, 406f
-    cmp     x0, x28
+    cbnz    x9, 47f
+    ldr     x11, [x23, #8]                  /* neither: 406, JSON for an operation that lists no 406 */
+    tst     x11, #(API_FLAG_SSZ_NO_406 << 24)
+    b.eq    406f
+47: cmp     x0, x28
     b.ls    46f
     mov     x9, #API_TYPE_SSZ
     str     x9, [x20, #ApiRoute_response]

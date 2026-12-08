@@ -67,7 +67,7 @@ V5_TOPICS = ("head_v2", "execution_payload_available", "execution_payload", "exe
 BROADCAST = {b"gossip": 1, b"consensus": 2, b"consensus_and_equivocation": 3}
 # Flags of an operation in include/api_routes.inc.
 F_SSZ_RESPONSE, F_SSZ_BODY, F_VERSION, F_ID_MAX, F_IDS_OBJECT, F_IDS_ARRAY = 1, 2, 4, 8, 16, 32
-F_BLOB_DATA, F_BUILDERS = 64, 128
+F_BLOB_DATA, F_BUILDERS, F_SSZ_NO_406 = 64, 128, 256
 IDS_BODIES = {"postStateValidators": F_IDS_OBJECT, "postStateValidatorBalances": F_IDS_ARRAY,
               "postStateValidatorIdentities": F_IDS_ARRAY, "getSyncCommitteeRewards": F_IDS_ARRAY,
               "getAttestationsRewards": F_IDS_ARRAY, "getAttesterDuties": F_IDS_ARRAY,
@@ -162,8 +162,11 @@ def operation(path, method, op, file, n, forks=FORKS_V4):
         if pname == "include_payload" and resolve(p["schema"], base)[0].get("type") != "boolean":
             fail(f"{name}: include_payload type")
     codes = {str(c) for c in op.get("responses", {})}
+    ok = resolve(op.get("responses", {}).get("200", op.get("responses", {}).get(200, {})), file)[0]
     if "406" in codes:
         flags |= F_SSZ_RESPONSE
+    elif "application/octet-stream" in ok.get("content", {}):  # SSZ in its 200 answer, and no 406
+        flags |= F_SSZ_RESPONSE | F_SSZ_NO_406
     if "415" in codes:
         flags |= F_SSZ_BODY
     if "414" in codes:
@@ -603,7 +606,7 @@ def route_checked(ops, req, size):
     response = JSON
     if op["flags"] & F_SSZ_RESPONSE and req["accept"]:
         j, s = weight(req["accept"], b"json"), weight(req["accept"], b"octet-stream")
-        if j == 0 and s == 0:
+        if j == 0 and s == 0 and not op["flags"] & F_SSZ_NO_406:
             raise Fault(406, 0, n, allow)
         response = SSZ if s > j else JSON
     out = struct.pack("<9Q", 0, 0, n, allow, 0, f["present"], response, body, f["consensus_version"])

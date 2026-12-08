@@ -673,6 +673,8 @@ def cases(fork, preset):
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork))
     status, metadata = run(spec, schedule(fork), lambda: answers(spec, fork, state, block))
     proposer_slashing, attester_slashing, op_events = run(spec, schedule(fork), lambda: op_event_messages(spec, state))
+    if fork == "gloas":  # the pool of payload attestations, the clock in the anchor's slot (beacon-api.md)
+        yield "api", "anchor_slot_ptc", api_cases(fork, preset, ptc=True)
     if fork != "gloas":  # the api, payload and produce cases of gloas join at step 8d (glamsterdam-design.md)
         yield "api", "anchor_epoch_2", api_cases(fork, preset)
         late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
@@ -2439,7 +2441,8 @@ ALLOW = {1: b"GET", 2: b"POST", 3: b"GET, POST"}
 VALIDATOR_OPS = ("getStateValidators", "postStateValidators", "getStateValidator", "getStateValidatorBalances",
                  "postStateValidatorBalances", "postStateValidatorIdentities")
 POOL_GETS = ("getPoolVoluntaryExits", "getPoolProposerSlashings", "getPoolAttesterSlashingsV2",
-             "getPoolBLSToExecutionChanges", "getPoolAttestationsV2")
+             "getPoolBLSToExecutionChanges", "getPoolAttestationsV2", "getPoolPayloadAttestations")
+POOL_VERSIONS = ("getPoolAttesterSlashingsV2", "getPoolAttestationsV2", "getPoolPayloadAttestations")
 POOL_POSTS = ("submitPoolVoluntaryExit", "submitPoolProposerSlashings", "submitPoolAttesterSlashingsV2",
               "submitPoolBLSToExecutionChange", "submitPoolAttestationsV2", "publishAggregateAndProofsV2",
               "submitPoolSyncCommitteeSignatures", "publishContributionAndProofs", "prepareBeaconCommitteeSubnet",
@@ -3258,6 +3261,90 @@ def gossip_result(spec, fn, *args):
     return "VALID"
 
 
+PTC_TIME_MS = 200  # the ptc case's clock: this long after the start of the anchor's slot
+
+
+def ptc_requests(spec, fork, v, by_name, add):
+    """getPoolPayloadAttestations (beacon-api.md) of a node whose clock is in its anchor's slot: the
+    pool empty; submitPayloadAttestationMessages of four valid messages of the anchor's block by members
+    of its PTC (the spec's gossip validation), of three data, and of them again (seen: 200); then the
+    pool's PayloadAttestations, one for each data with the bit of each position of get_ptc(head state,
+    slot) of its members and a signature for each bit (is_valid_indexed_payload_attestation holds), in
+    the order of slot, beacon_block_root, payload_present, blob_data_available: over HTTP/1.1 and
+    HTTP/1.0, of the slot, of a slot of none, as SSZ (the items back to back), as SSZ of a slot of none,
+    and with an Accept of neither type (JSON)."""
+    import api_route
+    from json_codec import to_json
+    from eth_consensus_specs.utils import bls
+    state = v["states"][v["slot"]].copy()
+    store = spec.get_forkchoice_store(state, v["block"])
+    spec.on_tick(store, v["time_ms"])
+    seen = empty_seen(spec)
+    slot = v["slot"]
+    hs = store.block_states[v["root"]]
+    ptc = [int(i) for i in spec.get_ptc(hs, spec.Slot(slot))]
+    members = list(dict.fromkeys(ptc))
+    plan = [(True, True), (True, True), (False, False), (True, False)]
+    if len(members) < len(plan):
+        raise RuntimeError(f"ptc_requests: the PTC needs four members, it has {members}")
+
+    def message(index, present, available):
+        data = spec.PayloadAttestationData(beacon_block_root=v["root"], slot=slot, payload_present=present,
+                                           blob_data_available=available)
+        domain = spec.get_domain(hs, spec.DOMAIN_PTC_ATTESTER, spec.compute_epoch_at_slot(slot))
+        sig = bls.Sign(KEYS.privkeys[index], spec.compute_signing_root(data, domain))
+        return spec.PayloadAttestationMessage(validator_index=index, data=data, signature=sig)
+    msgs = [message(members[k], p, a) for k, (p, a) in enumerate(plan)]
+    results = [gossip_result(spec, spec.validate_payload_attestation_message_gossip, seen, store, m, v["time_ms"])
+               for m in msgs]
+    again = [gossip_result(spec, spec.validate_payload_attestation_message_gossip, seen, store, m, v["time_ms"])
+             for m in msgs]
+    if results != ["VALID"] * len(msgs) or again != ["IGNORE"] * len(msgs):
+        raise RuntimeError(f"ptc_requests: the spec's verdicts are {results} and {again}")
+    groups = {}
+    for m in msgs:
+        d = m.data
+        groups.setdefault((int(d.slot), bytes(d.beacon_block_root), bool(d.payload_present),
+                           bool(d.blob_data_available)), []).append(m)
+    items = []
+    for key in sorted(groups):
+        bits, sigs = [False] * int(spec.PTC_SIZE), []
+        for m in groups[key]:
+            for i, index in enumerate(ptc):
+                if index == int(m.validator_index) and not bits[i]:
+                    bits[i] = True
+                    sigs.append(m.signature)
+        pa = spec.PayloadAttestation(data=groups[key][0].data, signature=bls.Aggregate(sigs))
+        for i, bit in enumerate(bits):
+            pa.aggregation_bits[i] = bit
+        if not spec.is_valid_indexed_payload_attestation(hs, spec.get_indexed_payload_attestation(hs, pa)):
+            raise RuntimeError("ptc_requests: an item the spec does not verify")
+        items.append(pa)
+    get = by_name["getPoolPayloadAttestations"]
+    post = by_name["submitPayloadAttestationMessages"]
+
+    def listing(chosen, ssz=False):
+        if ssz:
+            body = b"".join(bytes(x.encode_bytes()) for x in chosen)
+        else:
+            body = b'{"version":"' + fork.encode() + b'","data":[' + b",".join(to_json(x).encode() for x in chosen) + b"]}"
+        return lambda c, k: streamed(fork, body, ssz=ssz, close=c, keep_alive=k)
+    octet = b"application/octet-stream"
+    add("ptc_get_empty", api_route.base(get), want=listing([]))
+    body = ("[" + ",".join(to_json(m) for m in msgs) + "]").encode()
+    for name in ("ptc_post", "ptc_post_again"):
+        req = api_route.request(post["method"], api_route.fill(post, None), b"", content_type=b"application/json",
+                                version=fork.encode())
+        add(name, req, body=body, want=lambda c, k: response(200, close=c, keep_alive=k))
+    for http in (b"HTTP/1.1", b"HTTP/1.0"):
+        add(f"ptc_get_{http.decode()[5:]}", api_route.base(get), version=http, want=listing(items))
+    add("ptc_get_slot", api_route.base(get, [("slot", b"%d" % slot)]), want=listing(items))
+    add("ptc_get_slot_none", api_route.base(get, [("slot", b"%d" % (slot + 1))]), want=listing([]))
+    add("ptc_get_ssz", api_route.base(get, accept=octet), want=listing(items, ssz=True))
+    add("ptc_get_ssz_none", api_route.base(get, [("slot", b"%d" % (slot + 1))], accept=octet), want=listing([], ssz=True))
+    add("ptc_get_accept_other", api_route.base(get, accept=b"text/html"), want=listing(items))
+
+
 def pool_requests(spec, fork, v, by_name, add):
     """The pool POSTs and GETs (beacon-api.md, The pools) of a node at the anchor of v: the answers from
     the spec's gossip validation with a Seen the requests fill, each request run twice."""
@@ -3883,7 +3970,7 @@ def api_requests(spec, fork, v, kind="main"):
             elif opname == "eventstream":  # the head; the stream stays open
                 want, stream = stream_head(version, connection), 1
             elif opname in POOL_GETS:  # an empty pool
-                pool_version = fork if opname in ("getPoolAttesterSlashingsV2", "getPoolAttestationsV2") else None
+                pool_version = fork if opname in POOL_VERSIONS else None
                 body = b'{"data":[]}' if pool_version is None else b'{"version":"%s","data":[]}' % fork.encode()
                 want = streamed(pool_version, body, close=close, keep_alive=keep_alive)
             elif opname in POOL_POSTS and not req["body"]:  # a body of no operation
@@ -3936,6 +4023,9 @@ def api_requests(spec, fork, v, kind="main"):
             add(f"duties_{e}", api_route.base(duties, path_values={"epoch": b"%d" % e}))
             add(f"duties_v2_{e}", api_route.base(duties_v2, path_values={"epoch": b"%d" % e}))
         liveness_requests()
+        return out
+    if kind == "ptc":
+        ptc_requests(spec, fork, v, by_name, add)
         return out
     if kind == "late":  # the lowest epoch whose seed's RANDAO mix the state holds, and the one below
         lowest = epoch + 1 - int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + int(spec.MIN_SEED_LOOKAHEAD) + 1
@@ -4211,21 +4301,26 @@ def http_faults():
     ]
 
 
-def api_cases(fork, preset, epoch=ANCHOR_EPOCH):
+def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False):
     """The api case of an anchor at the epoch; at epoch 0, the requests of getProposerDuties alone;
-    at another epoch, those of getEpochCommittees at its lowest epochs alone."""
+    at another epoch, those of getEpochCommittees at its lowest epochs alone; with ptc, from gloas,
+    those of ptc_requests with the clock in the anchor's slot."""
     spec = module(fork, preset)
     # the late case's pool requests need committee members in the slots after the anchor's: about
     # 4 a slot after the 8 first validators, so that a committee has two attestations of one data
     extra = 4 * int(spec.SLOTS_PER_EPOCH) - 8 if epoch not in (ANCHOR_EPOCH, 0) else 0
+    if ptc:  # the ptc case: 8 active validators more a slot, so that its PTC has four members or more
+        extra = 8 * int(spec.SLOTS_PER_EPOCH) - 8
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, builders=True))
     v = run(spec, schedule(fork), lambda: api_values(spec, fork, state, block))
     v["config_bodies"] = config_bodies(fork, preset)
-    kind = "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"
+    kind = "ptc" if ptc else "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"
     slot_ms0 = int(spec.config.SLOT_DURATION_MS) if hasattr(spec.config, "SLOT_DURATION_MS") else int(spec.config.SECONDS_PER_SLOT) * 1000
     v["block"] = block
     v["fork"] = fork
     v["time_ms"] = v["genesis_time"] * 1000 + (v["slot"] + SLOTS_AHEAD) * slot_ms0
+    if ptc:  # in the anchor's slot, after PTC_TIME_MS
+        v["time_ms"] = v["genesis_time"] * 1000 + v["slot"] * slot_ms0 + PTC_TIME_MS
     reqs = run(spec, schedule(fork), lambda: api_requests(spec, fork, v, kind))
     if fork in ("altair",):  # no execution engine before bellatrix: el_offline stays false
         reqs = [r for r in reqs if not r[4]]
@@ -4254,7 +4349,7 @@ def api_cases(fork, preset, epoch=ANCHOR_EPOCH):
         "anchor_state": bytes(state.encode_bytes()),
         "anchor_block": bytes(block.encode_bytes()),
         "identity": identity_bytes(),
-        "time_ms": (v["genesis_time"] + 0) * 1000 + (v["slot"] + SLOTS_AHEAD) * slot_ms,
+        "time_ms": v["time_ms"],
         "names": names,
         "requests": raws,
         "responses": wants,

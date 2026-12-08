@@ -112,7 +112,9 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_pending_kind`](#function-lantern_api_pending_kind): the kind of a pending operation.
 - [`lantern_api_pending_ssz`](#function-lantern_api_pending_ssz): writes the SSZ bytes of builder pending items.
 - [`lantern_api_pool_json`](#function-lantern_api_pool_json): writes a pool stream.
+- [`lantern_api_ptc_cmp`](#function-lantern_api_ptc_cmp): compares two PayloadAttestationData.
 - [`lantern_api_ptc_count`](#function-lantern_api_ptc_count): the count of PTC positions of a vote set.
+- [`lantern_api_ptc_json`](#function-lantern_api_ptc_json): writes the answer of getPoolPayloadAttestations.
 - [`lantern_api_put`](#function-lantern_api_put): writes bytes into the response.
 - [`lantern_api_qdec`](#function-lantern_api_qdec): writes a number in decimal, in quotes.
 - [`lantern_api_qdec256`](#function-lantern_api_qdec256): writes a Uint256 in decimal, in quotes.
@@ -183,6 +185,8 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_node_api_pool_advance`](#function-lantern_node_api_pool_advance): moves a pool stream to its next entry.
 - [`lantern_node_api_pool_stream`](#function-lantern_node_api_pool_stream): starts the stream of a pool GET.
 - [`lantern_node_api_produce`](#function-lantern_node_api_produce): starts a produceBlockV3.
+- [`lantern_node_api_ptc_fold`](#function-lantern_node_api_ptc_fold): folds a pool payload attestation message into the pass of a getPoolPayloadAttestations stream.
+- [`lantern_node_api_ptc_pass`](#function-lantern_node_api_ptc_pass): ends a pass of a getPoolPayloadAttestations stream.
 - [`lantern_node_api_publish`](#function-lantern_node_api_publish): starts a publishBlockV2.
 - [`lantern_node_api_publish_count`](#function-lantern_node_api_publish_count): the count of the publishBlockV2 entries.
 - [`lantern_node_api_put8`](#function-lantern_node_api_put8): puts 8 bytes under a new id.
@@ -331,12 +335,12 @@ lantern_api_route(request, out) -> status
   - Any other body, or bytes after its value: 400, `fault` 0. An item that breaks its type: 400, `fault` `API_PARAM_ID`, `API_PARAM_STATUS` or `API_PARAM_BUILDER_STATUS`. The first fault in the body's order is the one given.
 - `Eth-Consensus-Version`, on the operations that require it (publishBlindedBlockV2, publishBlockV2, submitPoolAttestationsV2, submitPoolAttesterSlashingsV2, publishAggregateAndProofsV2, publishExecutionPayloadEnvelope, publishExecutionPayloadBid, submitPayloadAttestationMessages, produceBlockV4, submitProposerPreferences, submitBuilderPreferences): a fork name from `phase0` to `gloas`, which sets `consensus_version` to its `FORK_*`. Missing or another value: 400, `fault` `API_PARAM_CONSENSUS_VERSION`.
 - `Eth-Blob-Data-Included`, on publishExecutionPayloadEnvelope (`API_FLAG_BLOB_DATA`): `true` or `false`, which sets `blob_data_included` to 1 or 0. Missing or another value: 400, `fault` `API_PARAM_BLOB_DATA_INCLUDED`.
-- `Accept`, on the operations that can answer with SSZ (those whose responses list 406):
+- `Accept`, on the operations that can answer with SSZ (`API_FLAG_SSZ_RESPONSE`): those whose responses list 406, and those whose 200 answer lists `application/octet-stream` with no 406 (`API_FLAG_SSZ_NO_406`: getPoolPayloadAttestations and getProposerPreferences):
   - No `Accept`: JSON.
   - Items split at each `,`, white space around them trimmed, empty items skipped. An item is a media range, then parameters after `;`. The range compares without regard to case.
   - `q=` sets the item's weight: `0` to `1` with up to 3 decimals (RFC 9110 section 12.4.2). A broken `q` value skips the item. No `q`: weight 1. Other parameters are skipped.
   - `application/json` weighs by the most specific range that matches it: `application/json`, then `application/*`, then `*/*`; the highest weight among ranges of that kind. No match: weight 0. `application/octet-stream` the same way.
-  - The heavier type answers; a tie answers JSON. Both weight 0: 406.
+  - The heavier type answers; a tie answers JSON. Both weight 0: 406; with `API_FLAG_SSZ_NO_406`, JSON.
   - Other operations ignore `Accept` and answer JSON.
 - `Content-Type`, on the operations that take an SSZ body (those whose responses list 415):
   - The media type before any `;`, trimmed, without regard to case: `application/json` or no `Content-Type` is JSON; `application/octet-stream` is SSZ; another type gives 415.
@@ -4533,6 +4537,51 @@ lantern_api_pool_json(bytes) -> status
 - It takes the bytes in x21, rdi, s3.
 - Argument order: `bytes`.
 
+## Function `lantern_api_ptc_cmp`
+
+Compares two PayloadAttestationData.
+
+### Signature
+
+```
+lantern_api_ptc_cmp(a, b) -> order
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `a` | input | the SSZ bytes of a `PayloadAttestationData` (42 bytes) |
+| `b` | input | the SSZ bytes of a `PayloadAttestationData` (42 bytes) |
+
+### Returns
+
+- -1: `a` is below `b`.
+- 0: they are equal.
+- 1: `a` is above `b`.
+
+### Function does
+
+- Orders by `slot`, then the bytes of `beacon_block_root`, then `payload_present`, then `blob_data_available` (getPoolPayloadAttestations, above).
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_ptc_cmp`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10, x11; rax, rcx, rdx; a0, t0, t1, t2, t3.
+- Argument order: `a`, `b`.
+
 ## Function `lantern_api_ptc_count`
 
 The count of PTC positions of a vote set.
@@ -4575,6 +4624,51 @@ lantern_api_ptc_count(set, value) -> count
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10, x11, x12; rax, rcx, rdx, r8; a0, t0, t1, t2, t3.
 - Argument order: `set`, `value`.
+
+## Function `lantern_api_ptc_json`
+
+Writes the answer of getPoolPayloadAttestations.
+
+### Signature
+
+```
+lantern_api_ptc_json(bytes) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `bytes` | input | a ByteList of the SSZ bytes of a `PayloadAttestation`, after a JsonCursor (lantern_node_api_ptc_pass), or 0 |
+
+### Returns
+
+- 1: the answer is whole.
+- 0: more is to come.
+- 2: the bytes are no encoding.
+- 3: too little room.
+
+### Function does
+
+- As lantern_api_stream_json, with `bytes`: as SSZ its bytes; as JSON, after , when `API_STREAM_ITEMS` is set, its JSON by lantern_node_json of the fork of the entry and `NODE_JSON_PAYLOAD_ATTESTATION`, with the JsonCursor before the ByteList; then `API_STREAM_ITEMS` in the event.
+- When the pass was the last (bit 2 of byte 48 of the cursor at `NodeEvent_api` + 16): as JSON then `]}`, and the answer is whole.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_ptc_json`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
+- It takes the bytes in x21, rdi, s3.
+- Argument order: `bytes`.
 
 ## Function `lantern_api_put`
 
@@ -6799,7 +6893,7 @@ lantern_node_api_event(event)
     - finalized_checkpoint: the store's finalized checkpoint, when its epoch rises: `{"block":…,"state":…,"epoch":…,"execution_optimistic":…}`, the checkpoint's root and epoch, and the `state_root` of that block.
     - Lighthouse v8.3.3 sends the finalized block's `state_root` there; the spec names the field only.
     - `execution_optimistic`: from the block's payload status, as for block.
-  - The pools (node.md, `NodePool`): voluntary exits, BLS to execution changes, proposer slashings, attester slashings and attestations, each kept as its SSZ bytes once it passes its gossip validation, from gossip or from the POSTs below.
+  - The pools (node.md, `NodePool`): voluntary exits, BLS to execution changes, proposer slashings, attester slashings, attestations and, from gloas, payload attestation messages, each kept as its SSZ bytes once it passes its gossip validation, from gossip or from the POSTs below.
   - An operation goes when it no longer passes it at a later head; an attestation goes once its epoch is before the previous epoch of the store's slot.
     - The attestations are those of the subnets the node subscribes to and those of submitPoolAttestationsV2, each with one attester.
     - Aggregates do not join the pool.
@@ -6819,6 +6913,11 @@ lantern_node_api_event(event)
     - None: 404; a `beacon_block_root` of a block whose `payload_status` is `NOT_VALIDATED`: 503 (the spec's description).
     - A head with no post-state: 500.
     - `{"data":<SyncCommitteeContribution>}`, JSON only (the spec gives no SSZ response).
+  - getPoolPayloadAttestations: `Eth-Consensus-Version` and `version` the fork of the store's slot; `{"version":"<fork>","data":[…]}` of the `PayloadAttestation` items of the pool's payload attestation messages, of `data.slot` equal to `slot` when it is given; or with an SSZ `response` the SSZ bytes of the spec's `ProgressiveList[PayloadAttestation]` (the items back to back, the type is of fixed size).
+    - One item for each `PayloadAttestationData` of them, as the proposer aggregates payload attestations with the same data (gloas validator.md, Payload attestations): for each message of that data, in pool order, the bit of each position of its `validator_index` in get_ptc of the head's post-state at its `data.slot` that no message before it took is set in `aggregation_bits`, and its signature added by crypto_bls_aggregate once for each position.
+    - A message whose `validator_index` is at no position of that PTC, or of a slot that get_ptc of that state does not give, is left out.
+    - The items in the order of `slot`, then the bytes of `beacon_block_root`, then `payload_present`, then `blob_data_available`; the spec names no order.
+    - A head with no post-state: 500. Before gloas the pool holds no such message: the empty list.
   - The five are streamed, as getStateValidators: one chunk or more per entry, from the entry's SSZ bytes by lantern_json_encode_ssz of its type.
   - submitPoolVoluntaryExit, submitPoolProposerSlashings, submitPoolAttesterSlashingsV2 and submitPoolBLSToExecutionChange: the body, JSON of `SignedVoluntaryExit`, `ProposerSlashing`, the `AttesterSlashing` of the fork of the store's slot, or a JSON array of `SignedBLSToExecutionChange`, each item decoded by lantern_json_decode (the spec sets no limit on the items; the body's own limit bounds them).
   - A body that is no JSON of its type, or an array with an item that is not: 400 `{"code":400,"message":"BAD_REQUEST"}`, and no operation goes on.
@@ -7725,7 +7824,7 @@ lantern_node_api_pool_stream(connection, route, flags, view)
 
 ### Function does
 
-- A NodeApi entry (node.md, NODE_EV_API): fork the store's, the filters of getPoolAttestationsV2; slot the first entry it answers, data its bytes, sent its fork, member its member; data 0 with none.
+- A NodeApi entry (node.md, NODE_EV_API): fork the store's, the filters of getPoolAttestationsV2 and getPoolPayloadAttestations; slot the first entry it answers, data its bytes, sent its fork, member its member; data 0 with none.
 
 ### Function never
 
@@ -7786,6 +7885,98 @@ lantern_node_api_produce(connection, route, flags, view) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6.
 - Argument order: `connection`, `route`, `flags`, `view`.
+
+## Function `lantern_node_api_ptc_fold`
+
+Folds a pool payload attestation message into the pass of a getPoolPayloadAttestations stream.
+
+### Signature
+
+```
+lantern_node_api_ptc_fold(scratch, data, state, node) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+| `data` | input | the pool entry's bytes: a `PayloadAttestationMessage` |
+| `state` | input | `BeaconState`: the head's post-state |
+| `node` | input | the `Node` |
+
+### Returns
+
+- 0: done.
+- 1: bytes of another size, no state, or a signature crypto_bls_aggregate rejects.
+- 2: a short scratch.
+
+### Function does
+
+- With get_ptc(`state`, `data.slot`) (lantern_node_ptc of the fork of the state's slot, the node's config) at `scratch` + 8: an entry of a slot it does not give, or whose `validator_index` is at no position of it, is left out.
+- Else, with the target at byte 0 of the cursor at `NodeEvent_api` + 16 of the event (bit 0 of byte 48) and a `data` equal to it (lantern_api_ptc_cmp): each position of its `validator_index` not set in the bits at byte 112 is set, and its signature added at byte 176 once for each (the first copied, a later one by crypto_bls_aggregate of a `BlsSignatureList` of the two at the end of `scratch`); byte 104 counts them.
+- With no target, or a `data` above it: the `data` becomes the next at byte 56 (bit 1 of byte 48) when there is none or it is below the next.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_api_ptc_fold`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
+- On ARM64 it takes the bytes in x21, the state in x20 and the node in x19.
+- Argument order: `scratch`, `data`, `state`, `node`.
+
+## Function `lantern_node_api_ptc_pass`
+
+Ends a pass of a getPoolPayloadAttestations stream.
+
+### Signature
+
+```
+lantern_node_api_ptc_pass(scratch) -> (status, item)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
+
+### Returns
+
+- 0: done; the second value is the item, or 0.
+- 2: a short scratch.
+
+### Function does
+
+- The cursor at `NodeEvent_api` + 16 of the event as lantern_node_api_ptc_fold leaves it.
+- With a count at byte 104: the item, a ByteList at the end of `scratch` after a zero JsonCursor, of the SSZ bytes of a `PayloadAttestation`: the bits at byte 112, the target at byte 0, the signature at byte 176.
+- Then the next pass in the cursor: the next at byte 56 becomes the target, with bit 0 of byte 48; with none, bit 2 of byte 48 (the last pass). The rest of the fold is zero.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_api_ptc_pass`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
+- It returns two values: x0, rax or a0, then x1, rdx or a1.
+- Argument order: `scratch`.
 
 ## Function `lantern_node_api_publish`
 
@@ -9002,7 +9193,7 @@ lantern_node_pool_next(from, entry) -> (index, pool)
 
 ### Function does
 
-- Returns the index of the first pool entry from `from` that the stream answers, and the entry (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2, of the type of its fork; for getPoolAttestationsV2, of its filters.
+- Returns the index of the first pool entry from `from` that the stream answers, and the entry (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2, of the type of its fork; for getPoolAttestationsV2, of its filters; for getPoolPayloadAttestations, of its slot filter.
 - Returns 2^64 - 1 with none.
 
 ### Function never
@@ -11169,7 +11360,23 @@ A validator by its index or by its public key.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_api_ptc_cmp`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_api_ptc_count`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_ptc_json`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
@@ -11722,6 +11929,22 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_node_api_produce`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_api_ptc_fold`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_api_ptc_pass`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

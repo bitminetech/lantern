@@ -1319,8 +1319,10 @@ FUNCTION lantern_api_route
     mov     S10(%rsp), %rcx
     mov     %rax, %rdx
     or      %rcx, %rdx
+    jnz     47f
+    testb   $((API_FLAG_SSZ_NO_406 << 24) >> 32), 12(%r14)  # neither: 406, JSON for an operation that lists no 406
     jz      406f
-    cmp     %rcx, %rax
+47: cmp     %rcx, %rax
     jbe     46f
     movq    $API_TYPE_SSZ, ApiRoute_response(%rbp)
 46: cmpq    $0, (L + 56)(%rsp)              # the room: the list, then the peer id

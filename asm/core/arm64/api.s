@@ -3902,6 +3902,8 @@ LOCAL_FUNCTION lantern_node_api_event
     b.eq    68f
     cmp     x3, #API_OP_PRODUCE_SYNC_COMMITTEE_CONTRIBUTION
     b.eq    68f
+    cmp     x3, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.eq    68f
     cmp     x3, #API_OP_PREPARE_BEACON_COMMITTEE_SUBNET    /* the subscriptions: as a pool POST */
     b.eq    60f
     cmp     x3, #API_OP_PREPARE_SYNC_COMMITTEE_SUBNETS
@@ -9348,6 +9350,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
 3:  ldr     x25, [x22, #NodeApi_flags]
 1:  tbz     x25, #15, 11f                   /* API_STREAM_FOLD: no send, and the next chunk at once */
     tbnz    x25, #10, 11f                   /* the error that ends it goes */
+    ldr     x9, [x22, #NodeApi_op]
+    cmp     x9, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.eq    15f
     ldr     x9, [x22, #NodeApi_data]
     cbnz    x9, 12f                         /* a fold */
     ldr     x9, [x21, #(NodeEvent_api_bytes + 16)]
@@ -9382,6 +9387,14 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
     mov     x1, x22
     bl      lantern_node_api_chunk_work
     b       99f
+15: ldr     x9, [x21, #(NodeEvent_api + 8)] /* getPoolPayloadAttestations: an entry folded, the next chunk at once */
+    tbnz    x9, #14, 12b
+    mov     x9, #-1                         /* a pass's end: the next pass from the pool's first entry; its bytes sent */
+    str     x9, [x22, #NodeApi_slot]
+    mov     x0, x22
+    bl      lantern_node_api_pool_advance
+    ldr     x9, [x21, #(NodeEvent_api_bytes + 16)]
+    cbz     x9, 12b
 11: ldr     x9, [x21, #(NodeEvent_api_bytes + 16)]  /* the chunk in a SEND */
     add     x1, x9, #(56 + 7)
     and     x1, x1, #~7
@@ -9479,6 +9492,8 @@ LOCAL_FUNCTION lantern_api_stream_head
     b.eq    21f
     cmp     x9, #API_OP_GET_AGGREGATED_ATTESTATION_V2
     b.eq    21f
+    cmp     x9, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.eq    21f
     cmp     x9, #API_OP_GET_BLOB_SIDECARS
     b.eq    21f
     cmp     x9, #API_OP_GET_DEBUG_DATA_COLUMN_SIDECARS
@@ -9571,7 +9586,11 @@ LOCAL_FUNCTION lantern_api_stream_json
     b.ne    3f
 4:  bl      lantern_api_pool_json
     UNFRAME 0
-3:  cmp     x9, #API_OP_GET_BLOCK_HEADERS
+3:  cmp     x9, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.ne    38f
+    bl      lantern_api_ptc_json
+    UNFRAME 0
+38: cmp     x9, #API_OP_GET_BLOCK_HEADERS
     b.ne    32f
     bl      lantern_api_headers_json
     UNFRAME 0
@@ -9728,6 +9747,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     b.eq    2f
     cmp     x10, #API_OP_GET_POOL_BLS_TO_EXECUTION_CHANGES
     b.eq    2f
+    mov     x9, #8                          /* getPoolPayloadAttestations (8): a fold in passes, an item at each pass's end */
+    cmp     x10, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.eq    2f
     mov     x9, #7                          /* getAggregatedAttestationV2 and produceSyncCommitteeContribution (7): their fold, then their answer */
     cmp     x10, #API_OP_GET_AGGREGATED_ATTESTATION_V2
     b.eq    2f
@@ -9808,6 +9830,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     cmp     x9, #6
     b.eq    5f
     cmp     x9, #7
+    b.eq    5f
+    cmp     x9, #8
     b.eq    5f
     ldr     x11, [x20, #NODE_STATE_SLOT]    /* the state at the entry's slot */
     ldr     x12, [x22, #NodeApi_slot]
@@ -9937,6 +9961,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     b.eq    6f
     cmp     x9, #7
     b.eq    69f
+    cmp     x9, #8
+    b.eq    698f
     ldr     x0, [sp, #(L + 48)]
     cmp     x9, #2
     b.eq    63f
@@ -10015,6 +10041,26 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ldr     x10, [x21, #16]
     stp     x9, x10, [sp, #(L + 8)]
     b       6f
+698: cbz    x21, 699f                       /* getPoolPayloadAttestations: an entry folds, no bytes */
+    ldr     x0, [sp, #(L + 48)]
+    bl      lantern_node_api_ptc_fold
+    cmp     x0, #1
+    b.eq    96f
+    b.hi    97f
+    ldr     x9, [x23, #(NodeEvent_api + 8)]
+    orr     x9, x9, #API_STREAM_ITEM_DONE
+    str     x9, [x23, #(NodeEvent_api + 8)]
+    b       80f
+699: ldr    x0, [sp, #(L + 48)]             /* a pass's end: its item, x21 its bytes or 0, the answer's next bytes; */
+    bl      lantern_node_api_ptc_pass       /* none before API_STREAM_STARTED with no item and more passes */
+    cbnz    x0, 97f
+    mov     x21, x1
+    cbnz    x21, 6f
+    ldr     x9, [x23, #(NodeEvent_api + 16 + 48)]
+    tbnz    x9, #2, 6f
+    ldr     x9, [x23, #(NodeEvent_api + 8)]
+    tbnz    x9, #6, 6f
+    b       80f
 67: ldr     x0, [x22, #NodeApi_op]          /* a pending stream: its items; for SSZ their bytes and their count */
     bl      lantern_api_pending_kind
     mov     x1, x0
@@ -10147,7 +10193,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
 6:  ldr     x9, [x23, #(NodeEvent_api + 8)]
     tbz     x9, #2, 30f
     ldr     x10, [sp, #(L + 40)]
-    cmp     x10, #6                         /* a sidecar stream: SSZ as a JSON answer */
+    cmp     x10, #6                         /* a sidecar stream and getPoolPayloadAttestations: SSZ as a JSON answer */
+    b.eq    30f
+    cmp     x10, #8
     b.eq    30f
     cmp     x10, #4                         /* a pending stream: its SSZ bytes as getStateV2's */
     b.eq    601f
@@ -10224,7 +10272,12 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     bl      lantern_api_fork_name
     API_LIT api_g_data
     b       36f
-394: cmp    x9, #3
+394: cmp    x9, #8                          /* getPoolPayloadAttestations: as JSON as the V2 pool GETs, as SSZ no head */
+    b.ne    396f
+    ldr     x10, [x23, #(NodeEvent_api + 8)]
+    tbnz    x10, #2, 36f
+    b       39f
+396: cmp    x9, #3
     b.ne    37f                             /* getBlockHeaders: as the validator streams */
     ldr     x9, [x22, #NodeApi_op]          /* a pool stream: {"data":[, the V2 GETs {"version":"<fork>","data":[ */
     cmp     x9, #API_OP_GET_POOL_ATTESTER_SLASHINGS_V2
@@ -10572,8 +10625,8 @@ END_FUNCTION lantern_node_pool_kind
 /*
  * x0 = the index of the first pool entry from the index x0 that the pool stream x1 answers
  * (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2
- * of the type of its fork, and for getPoolAttestationsV2 of its filters; else 2^64 - 1. x1 = the
- * entry. Uses x2, x9-x14.
+ * of the type of its fork, for getPoolAttestationsV2 of its filters, and for
+ * getPoolPayloadAttestations of its slot filter; else 2^64 - 1. x1 = the entry. Uses x2, x9-x14.
  */
 LOCAL_FUNCTION lantern_node_pool_next
     UNWIND_END_PROLOGUE
@@ -10595,6 +10648,9 @@ LOCAL_FUNCTION lantern_node_pool_next
     mov     x9, #GOSSIP_SYNC_COMMITTEE
     cmp     x10, #API_OP_PRODUCE_SYNC_COMMITTEE_CONTRIBUTION
     b.eq    1f
+    mov     x9, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    cmp     x10, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.eq    1f
     mov     x9, #GOSSIP_BLS_TO_EXECUTION_CHANGE
 1:  ldr     x13, [x1, #NodeApi_filter_slot]
     ldr     x14, [x1, #NodeApi_filter_index]
@@ -10613,14 +10669,16 @@ LOCAL_FUNCTION lantern_node_pool_next
     b.eq    21f
     cmp     x9, #GOSSIP_SYNC_COMMITTEE
     b.eq    22f
+    cmp     x9, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    b.eq    19f
     cmp     x9, #GOSSIP_BEACON_ATTESTATION
     b.ne    4f
-    ldr     x12, [x10, #NodePool_slot]      /* an attestation: of the filters */
+19: ldr     x12, [x10, #NodePool_slot]      /* an attestation, a payload attestation message: of the filters */
     cmn     x13, #1
     b.eq    20f
     cmp     x12, x13
     b.ne    3f
-20: ldr     x12, [x10, #NodePool_index]
+20: ldr     x12, [x10, #NodePool_index]     /* a payload attestation message: filter_index 2^64 - 1, a fork from electra */
     cmn     x14, #1
     b.eq    21f
     cmp     x12, x14
@@ -10647,10 +10705,10 @@ END_FUNCTION lantern_node_pool_next
 
 /*
  * (connection x0, route x1, flags x2, view x3): a stream of a pool GET (node.md, NODE_EV_API):
- * fork the store's, the filters of getPoolAttestationsV2; slot the first entry it answers, data
- * its bytes, sent its fork, member its member; data 0 with none. flags: API_STREAM_CLOSE and
- * API_STREAM_HTTP10. Locals: the connection, the route, the flags, the fork, the entry's index
- * and address.
+ * fork the store's, the filters of getPoolAttestationsV2 and getPoolPayloadAttestations; slot the
+ * first entry it answers, data its bytes, sent its fork, member its member; data 0 with none.
+ * flags: API_STREAM_CLOSE and API_STREAM_HTTP10. Locals: the connection, the route, the flags, the
+ * fork, the entry's index and address.
  */
 LOCAL_FUNCTION lantern_node_api_pool_stream
     FRAME 48
@@ -10678,6 +10736,8 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     b.eq    21f
     cmp     x11, #API_OP_PRODUCE_SYNC_COMMITTEE_CONTRIBUTION
     b.eq    23f
+    cmp     x11, #API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
+    b.eq    27f
     cmp     x11, #API_OP_GET_AGGREGATED_ATTESTATION_V2
     b.ne    2f
     ldr     x9, [x1, #NodeApi_flags]        /* getAggregatedAttestationV2: a fold, SSZ, attestation_data_root in cursor */
@@ -10740,6 +10800,28 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     stp     x15, x9, [x1, #NodeApi_cursor]
     ldp     x15, x9, [x14, #16]
     stp     x15, x9, [x1, #(NodeApi_cursor + 16)]
+    add     x0, x19, #Node_head_root
+    bl      lantern_node_find_block
+    cmn     x0, #1
+    b.eq    26f
+    ldr     x9, [x1, #NodeBlock_state_id]
+    cbz     x9, 26f
+    ldr     x1, [sp, #56]
+    str     x9, [x1, #NodeApi_state]
+    b       24b
+27: ldr     x9, [x1, #NodeApi_flags]        /* getPoolPayloadAttestations: a fold in passes of slot, the head's */
+    orr     x9, x9, #API_STREAM_FOLD        /* post-state, SSZ by Accept; 500 */
+    ldr     x14, [x10, #ApiRoute_response]
+    cmp     x14, #API_TYPE_SSZ
+    orr     x14, x9, #API_STREAM_SSZ
+    csel    x9, x14, x9, eq
+    str     x9, [x1, #NodeApi_flags]
+    ldr     x9, [x10, #ApiRoute_present]
+    ldr     x14, [x10, #ApiRoute_slot]
+    tst     x9, #(1 << API_PARAM_SLOT)
+    csel    x12, x14, x12, ne
+    str     x12, [x1, #NodeApi_filter_slot]
+    str     x13, [x1, #NodeApi_filter_index]
     add     x0, x19, #Node_head_root
     bl      lantern_node_find_block
     cmn     x0, #1
@@ -12074,6 +12156,327 @@ END_FUNCTION lantern_node_api_aggregate
 .if NODE_API_FIRST_ROOM < API_HEAD_ROOM + NODE_POOL_ATTESTATION_FIXED + MAX_VALIDATORS_PER_COMMITTEE / 8 + 1
 .error "node_api_aggregate: an Attestation of one committee fits the first chunk"
 .endif
+
+.set API_PTC_ITEM, PTC_SIZE / 8 + 42 + 96   /* a PayloadAttestation's SSZ bytes */
+.set API_PTC_ITEM_ROOM, (24 + API_PTC_ITEM + 7) & ~7
+
+/*
+ * x0 = -1, 0 or 1 as the PayloadAttestationData at x0 is below, equal to or above that at x1
+ * (node.md, getPoolPayloadAttestations): by slot, then the bytes of beacon_block_root, then
+ * payload_present, then blob_data_available. A leaf; uses x9-x11.
+ */
+LOCAL_FUNCTION lantern_api_ptc_cmp
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #32]
+    ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.ne    8f
+    mov     x11, #0
+1:  ldr     x9, [x0, x11]
+    ldr     x10, [x1, x11]
+    rev     x9, x9
+    rev     x10, x10
+    cmp     x9, x10
+    b.ne    8f
+    add     x11, x11, #8
+    cmp     x11, #32
+    b.lo    1b
+    ldrh    w9, [x0, #40]
+    ldrh    w10, [x1, #40]
+    rev16   w9, w9
+    rev16   w10, w10
+    cmp     w9, w10
+8:  cset    x0, ne
+    cneg    x0, x0, lo
+    ret
+END_FUNCTION lantern_api_ptc_cmp
+
+/*
+ * (scratch x0) -> x0: the pool entry's bytes x21, a PayloadAttestationMessage, in the pass of the
+ * getPoolPayloadAttestations stream x22 (node.md, getPoolPayloadAttestations) in the cursor at
+ * NodeEvent_api + 16 of the event x23, x20 the head's post-state, x19 the node. With get_ptc(state,
+ * data.slot) (lantern_node_ptc of the fork of the state's slot, the node's config) at scratch + 8: an
+ * entry of a slot it does
+ * not give, or whose validator_index is at no position of it, is left out. Else with the target
+ * at byte 0 (bit 0 of byte 48) and a data equal to it (lantern_api_ptc_cmp): each position of its
+ * validator_index not set in the bits at byte 112 is set and its signature added at byte 176 once
+ * for each (crypto_bls_aggregate); byte 104 counts them. With no target, or a data above it: the
+ * data becomes the next at byte 56 (bit 1 of byte 48) when there is none or it is below the next.
+ * x0 = 0; 1 for bytes of another size, no state, or a signature crypto_bls_aggregate rejects; 2
+ * for a short scratch. Locals: scratch, the bytes, the position, the list.
+ */
+LOCAL_FUNCTION lantern_node_api_ptc_fold
+    FRAME 48
+    str     x0, [sp, #16]
+    ldr     x9, [x21, #16]
+    cmp     x9, #146
+    b.ne    71f
+    cbz     x20, 71f
+    ldr     x10, [x0]
+    MOVQ    x11, 16 + 8 * PTC_SIZE + 24 + 2 * 96 + 8
+    cmp     x10, x11
+    b.lo    72f
+    ldr     x9, [x21, #8]
+    add     x9, x21, x9
+    str     x9, [sp, #24]
+    ldr     x0, [x20, #NODE_STATE_SLOT]     /* get_ptc(state, data.slot) at scratch + 8 */
+    add     x1, x19, #Node_config
+    bl      lantern_node_fork
+    mov     x15, x0
+    mov     x0, x20
+    ldr     x9, [sp, #24]
+    ldr     x1, [x9, #40]
+    add     x2, x19, #Node_config
+    ldr     x3, [sp, #16]
+    add     x3, x3, #8
+    FORK_CALL node_ptc
+    cbnz    x0, 70f
+    ldr     x9, [sp, #24]                   /* its validator_index at a position */
+    ldr     x10, [x9]
+    ldr     x11, [sp, #16]
+    add     x11, x11, #16
+    mov     x12, #0
+1:  ldr     x13, [x11, x12, lsl #3]
+    cmp     x13, x10
+    b.eq    2f
+    add     x12, x12, #1
+    cmp     x12, #PTC_SIZE
+    b.lo    1b
+    b       70f
+2:  add     x9, x23, #(NodeEvent_api + 16)
+    ldr     x10, [x9, #48]
+    tbz     x10, #0, 4f
+    ldr     x0, [sp, #24]                   /* the target: fold; below it: none */
+    add     x0, x0, #8
+    mov     x1, x9
+    bl      lantern_api_ptc_cmp
+    cbz     x0, 5f
+    cmn     x0, #1
+    b.eq    70f
+4:  add     x9, x23, #(NodeEvent_api + 16)  /* the next: the least data above the target */
+    ldr     x10, [x9, #48]
+    tbz     x10, #1, 41f
+    ldr     x0, [sp, #24]
+    add     x0, x0, #8
+    add     x1, x9, #56
+    bl      lantern_api_ptc_cmp
+    cmn     x0, #1
+    b.ne    70f
+41: add     x0, x23, #(NodeEvent_api + 16 + 56)
+    ldr     x1, [sp, #24]
+    add     x1, x1, #8
+    mov     x2, #42
+    bl      lantern_copy
+    add     x9, x23, #(NodeEvent_api + 16)
+    ldr     x10, [x9, #48]
+    orr     x10, x10, #2
+    str     x10, [x9, #48]
+    b       70f
+5:  str     xzr, [sp, #32]
+6:  ldr     x12, [sp, #32]                  /* each position of its validator_index: its bit, its signature once more */
+    cmp     x12, #PTC_SIZE
+    b.hs    70f
+    ldr     x11, [sp, #16]
+    add     x11, x11, #16
+    ldr     x13, [x11, x12, lsl #3]
+    ldr     x9, [sp, #24]
+    ldr     x10, [x9]
+    cmp     x13, x10
+    b.ne    9f
+    add     x11, x23, #(NodeEvent_api + 16 + 112)
+    lsr     x13, x12, #3
+    ldrb    w14, [x11, x13]
+    and     x15, x12, #7
+    lsr     w10, w14, w15
+    tbnz    w10, #0, 9f
+    mov     x10, #1
+    lsl     x10, x10, x15
+    orr     w14, w14, w10
+    strb    w14, [x11, x13]
+    ldr     x9, [x23, #(NodeEvent_api + 16 + 104)]
+    cbnz    x9, 7f
+    add     x0, x23, #(NodeEvent_api + 16 + 176)   /* the first: its signature */
+    ldr     x1, [sp, #24]
+    add     x1, x1, #50
+    mov     x2, #96
+    bl      lantern_copy
+    b       8f
+7:  ldr     x0, [sp, #16]                   /* else the two signatures: a BlsSignatureList at the end of scratch */
+    ldr     x10, [x0]
+    sub     x10, x10, #(24 + 2 * 96)
+    and     x10, x10, #~7
+    add     x10, x0, x10
+    str     x10, [sp, #40]
+    mov     x11, #(24 + 2 * 96)
+    mov     x12, #24
+    stp     x11, x12, [x10]
+    mov     x11, #2
+    str     x11, [x10, #16]
+    add     x0, x10, #24
+    add     x1, x23, #(NodeEvent_api + 16 + 176)
+    mov     x2, #96
+    bl      lantern_copy
+    ldr     x10, [sp, #40]
+    add     x0, x10, #(24 + 96)
+    ldr     x1, [sp, #24]
+    add     x1, x1, #50
+    mov     x2, #96
+    bl      lantern_copy
+    ldr     x0, [sp, #40]
+    add     x1, x23, #(NodeEvent_api + 16 + 176)
+    CALL_GLOBAL crypto_bls_aggregate
+    cbnz    x0, 71f
+8:  ldr     x9, [x23, #(NodeEvent_api + 16 + 104)]
+    add     x9, x9, #1
+    str     x9, [x23, #(NodeEvent_api + 16 + 104)]
+9:  ldr     x12, [sp, #32]
+    add     x12, x12, #1
+    str     x12, [sp, #32]
+    b       6b
+70: mov     x0, #0
+    UNFRAME 48
+71: mov     x0, #1
+    UNFRAME 48
+72: mov     x0, #2
+    UNFRAME 48
+END_FUNCTION lantern_node_api_ptc_fold
+.if PTC_SIZE > 512 || PTC_SIZE % 8 || 112 + PTC_SIZE / 8 > 176 || 176 + 96 > JSON_CURSOR_SIZE
+.error "node_api_ptc_fold: the bits and the signature fit the cursor"
+.endif
+
+/*
+ * (scratch x0) -> x0, x1: the end of a pass of the getPoolPayloadAttestations stream x22 (node.md,
+ * getPoolPayloadAttestations), the cursor at NodeEvent_api + 16 of the event x23 as
+ * lantern_node_api_ptc_fold leaves it. With a count at byte 104: x1 = a ByteList at the end of
+ * scratch, after a zero JsonCursor, of the SSZ bytes of a PayloadAttestation: the bits at byte 112,
+ * the target at byte 0, the signature at byte 176; else x1 = 0. Then the next pass in the cursor:
+ * the next at byte 56 the target with bit 0 of byte 48, or with none bit 2 of byte 48 (the last);
+ * the rest of the fold zero. x0 = 0; 2 for a short scratch. Locals: scratch, the ByteList.
+ */
+LOCAL_FUNCTION lantern_node_api_ptc_pass
+    FRAME 16
+    stp     x0, xzr, [sp, #16]
+    ldr     x9, [x23, #(NodeEvent_api + 16 + 104)]
+    cbz     x9, 2f
+    ldr     x10, [x0]
+    MOVQ    x11, JSON_CURSOR_SIZE + API_PTC_ITEM_ROOM
+    cmp     x10, x11
+    b.lo    72f
+    sub     x10, x10, x11
+    str     x10, [x0]
+    add     x0, x0, x10
+    mov     x1, #JSON_CURSOR_SIZE
+    bl      lantern_zero
+    ldr     x0, [sp, #16]
+    ldr     x10, [x0]
+    MOVQ    x11, JSON_CURSOR_SIZE
+    add     x10, x10, x11
+    add     x12, x0, x10
+    str     x12, [sp, #24]
+    mov     x11, #API_PTC_ITEM_ROOM
+    mov     x13, #24
+    stp     x11, x13, [x12]
+    mov     x11, #API_PTC_ITEM
+    str     x11, [x12, #16]
+    add     x0, x12, #24
+    add     x1, x23, #(NodeEvent_api + 16 + 112)
+    mov     x2, #(PTC_SIZE / 8)
+    bl      lantern_copy
+    ldr     x12, [sp, #24]
+    add     x0, x12, #(24 + PTC_SIZE / 8)
+    add     x1, x23, #(NodeEvent_api + 16)
+    mov     x2, #42
+    bl      lantern_copy
+    ldr     x12, [sp, #24]
+    add     x0, x12, #(24 + PTC_SIZE / 8 + 42)
+    add     x1, x23, #(NodeEvent_api + 16 + 176)
+    mov     x2, #96
+    bl      lantern_copy
+2:  ldr     x10, [x23, #(NodeEvent_api + 16 + 48)]  /* the next pass */
+    mov     x11, #4
+    tbz     x10, #1, 3f
+    add     x0, x23, #(NodeEvent_api + 16)
+    add     x1, x23, #(NodeEvent_api + 16 + 56)
+    mov     x2, #48
+    bl      lantern_copy
+    mov     x11, #1
+3:  str     x11, [x23, #(NodeEvent_api + 16 + 48)]
+    add     x0, x23, #(NodeEvent_api + 16 + 56)
+    mov     x1, #(176 + 96 - 56)
+    bl      lantern_zero
+    ldr     x1, [sp, #24]
+    mov     x0, #0
+    UNFRAME 16
+72: mov     x0, #2
+    mov     x1, #0
+    UNFRAME 16
+END_FUNCTION lantern_node_api_ptc_pass
+.if JSON_CURSOR_SIZE % 8 || NODE_API_FIRST_ROOM < API_HEAD_ROOM + 32 + 1 + 64 + 2 * API_PTC_ITEM + 200 + 2 + 7
+.error "node_api_ptc_pass: the cursor is whole words; a PayloadAttestation's JSON fits the first chunk"
+.endif
+
+/*
+ * getPoolPayloadAttestations' answer, as lantern_api_stream_json (node.md,
+ * getPoolPayloadAttestations): with the bytes x21 of a pass's PayloadAttestation
+ * (lantern_node_api_ptc_pass), as SSZ its bytes; as JSON after , when API_STREAM_ITEMS is set, its
+ * JSON by lantern_node_json of the fork of the entry with the JsonCursor before the bytes'
+ * ByteList, then API_STREAM_ITEMS in the event. When the pass was the last (bit 2 of byte 48 of
+ * the cursor at NodeEvent_api + 16), as JSON then ]}. x0 = 1 when the answer is whole, 0 when
+ * more is to come, 2 for bytes that are no encoding, 3 for too little room.
+ */
+LOCAL_FUNCTION lantern_api_ptc_json
+    FRAME 0
+    cbz     x21, 5f
+    ldr     x9, [x23, #(NodeEvent_api + 8)]
+    tbz     x9, #2, 2f
+    ldr     x2, [x21, #16]                  /* SSZ: the bytes */
+    sub     x10, x26, x24
+    cmp     x2, x10
+    b.hi    93f
+    ldr     x1, [x21, #8]
+    add     x1, x21, x1
+    mov     x0, x24
+    add     x24, x24, x2
+    bl      lantern_copy
+    b       5f
+2:  tbz     x9, #13, 3f
+    API_LIT api_p_comma
+3:  add     x9, x23, #NodeEvent_api_bytes   /* the ByteList: its room to x26 - 1, its bytes to x24 */
+    sub     x10, x26, #1
+    sub     x10, x10, x9
+    mov     x11, #24
+    stp     x10, x11, [x9]
+    sub     x10, x24, x28
+    str     x10, [x9, #16]
+    mov     x0, #NODE_JSON_PAYLOAD_ATTESTATION
+    mov     x1, x21
+    MOVQ    x9, JSON_CURSOR_SIZE
+    sub     x2, x21, x9
+    add     x3, x23, #NodeEvent_api_bytes
+    ldr     x15, [x22, #NodeApi_fork]
+    FORK_CALL node_json
+    ldr     x9, [x23, #(NodeEvent_api_bytes + 16)]
+    add     x24, x28, x9
+    cmp     x0, #LANTERN_JSON_MORE
+    b.eq    93f
+    cbnz    x0, 92f
+    ldr     x9, [x23, #(NodeEvent_api + 8)]
+    orr     x9, x9, #API_STREAM_ITEMS
+    str     x9, [x23, #(NodeEvent_api + 8)]
+5:  ldr     x9, [x23, #(NodeEvent_api + 16 + 48)]
+    tbz     x9, #2, 8f
+    ldr     x9, [x23, #(NodeEvent_api + 8)]
+    tbnz    x9, #2, 6f
+    API_LIT api_v_end
+6:  mov     x0, #1
+    UNFRAME 0
+8:  mov     x0, #0
+    UNFRAME 0
+92: mov     x0, #2
+    UNFRAME 0
+93: mov     x0, #3
+    UNFRAME 0
+END_FUNCTION lantern_api_ptc_json
 
 /*
  * The failures of the event x22 of a NODE_WORK_API_SUBMIT: {"index":<i>,"message":"REJECT"}
