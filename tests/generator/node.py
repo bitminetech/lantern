@@ -726,14 +726,24 @@ def payload_anchor(spec, fork, epoch=ANCHOR_EPOCH, extra=0, recent=False):
     merge is complete; from capella validators 2 and 3 have 0x01 credentials, 2 a balance past the
     maximum (a partial withdrawal) and 3 a withdrawable epoch of 0 (a full one). recent as anchor's.
     Gloas: the block's bid of an empty parent instead, its parent_block_hash the state's
-    latest_block_hash, and the state's payload_expected_withdrawals those of get_expected_withdrawals."""
-    state, block = anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, recent=recent)
-    if FORKS.index(fork) >= FORKS.index("capella"):  # a partial withdrawal of validator 2, a full one of validator 3
-        for i in (2, 3):
-            state.validators[i].withdrawal_credentials = spec.Bytes32(spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + bytes([0xa0 + i]) * 20)
-        state.balances[2] = spec.MAX_EFFECTIVE_BALANCE + 2_000_000_000
-        state.validators[3].exit_epoch = 0
-        state.validators[3].withdrawable_epoch = 0
+    latest_block_hash, and the state's payload_expected_withdrawals those of get_expected_withdrawals;
+    more active validators where validator 3's exit leaves fewer than SLOTS_PER_EPOCH."""
+    def build(extra):
+        state, block = anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, recent=recent)
+        if FORKS.index(fork) >= FORKS.index("capella"):  # a partial withdrawal of validator 2, a full one of validator 3
+            for i in (2, 3):
+                state.validators[i].withdrawal_credentials = spec.Bytes32(spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX + bytes(11) + bytes([0xa0 + i]) * 20)
+            state.balances[2] = spec.MAX_EFFECTIVE_BALANCE + 2_000_000_000
+            state.validators[3].exit_epoch = 0
+            state.validators[3].withdrawable_epoch = 0
+        return state, block
+    state, block = build(extra)
+    if FORKS.index(fork) >= FORKS.index("gloas"):  # compute_ptc takes a committee member at each slot: validator 3's exit
+        # must leave SLOTS_PER_EPOCH active validators at the epochs of the ptc_window and the one the next epoch adds
+        active = min(sum(1 for v in state.validators if spec.is_active_validator(v, spec.Epoch(epoch + d)))
+                     for d in range(int(spec.MIN_SEED_LOOKAHEAD) + 2))
+        if active < int(spec.SLOTS_PER_EPOCH):
+            state, block = build(len(state.validators) - 8 - len(STATUS_VALIDATORS) + int(spec.SLOTS_PER_EPOCH) - active)
     if FORKS.index(fork) >= FORKS.index("gloas"):
         bid = spec.ExecutionPayloadBid(
             parent_block_hash=spec.Hash32(PAYLOAD_HASH), parent_block_root=state.latest_block_header.parent_root,
