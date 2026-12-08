@@ -44,20 +44,6 @@
 #error "build with -DFORK=<FORK_* number> -DFORK_NAME=<fork>, for example -DFORK=6 -DFORK_NAME=fulu"
 #endif
 
-/*
- * The Glamsterdam work (docs/glamsterdam-design.md beside the repos, Order of work): the gloas
- * object holds the code of the steps done so far, and the gloas runner has the handlers of those
- * steps only. GLOAS_STEP(n): the runner of this fork has the code of step n. The handlers of later
- * steps stay in the file unused, so the unused function warning is off for gloas.
- */
-#if FORK >= FORK_GLOAS
-#define GLOAS_STEPS_DONE 8
-#pragma GCC diagnostic ignored "-Wunused-function"
-#else
-#define GLOAS_STEPS_DONE 9
-#endif
-#define GLOAS_STEP(n) (GLOAS_STEPS_DONE >= (n))
-
 #define STR_(x) #x
 #define STR(x) STR_(x)
 #define CAT_(a, b, c) a##b##c
@@ -950,14 +936,12 @@ static void run_ssz_static(const char *file, const char *type_name, case_file *f
                     why = "serialize bytes";
                 else if (ssz_hash_tree_root(desc, value, scr, got) != 0 || memcmp(got, root, 32))
                     why = "hash_tree_root";
-#if GLOAS_STEP(8)
                 else if (!strcmp(type_name, "AttestationData")) { /* lantern_node_data_root of the SSZ bytes */
                     memset(got, FILL, sizeof got);
                     if (CALL(LF(node_data_root), enc, fresh_scratch(), got) != 0 || memcmp(got, root, 32))
                         why = "lantern_node_data_root";
                     else if (!guard_ok(got, 32)) why = "lantern_node_data_root wrote out of bounds";
                 }
-#endif
                 free(out);
             }
             free(scr);
@@ -1155,7 +1139,6 @@ static void load_config(const char *dir) {
     const char *cname;
     uint64_t clen;
     config_from_map(next_case(&f, &cname, &clen), 0);
-#if GLOAS_STEP(3)
     /* One StateCache for the process (state.md, Test vectors): every call's config names it. */
     uint64_t validators = 4096, csize = 0;
     CALL(LF(state_cache_size), &validators, &csize);
@@ -1193,7 +1176,6 @@ static void load_config(const char *dir) {
         exit(2);
     }
     wr64(config + CONFIG_PUBKEY_CACHE, (uint64_t)(uintptr_t)pubkey_cache);
-#endif
 #endif
     memcpy(base_config, config, CONFIG_SIZE);
     free(f.data);
@@ -1818,14 +1800,10 @@ static void transition_node_case(tv parts, uint64_t fork_epoch, int *ran, const 
 static void run_transition(const char *file, const char *dir, case_file *f) {
     const uint8_t *pre_desc = type_in(LP(types), "SignedBeaconBlock"), *post_desc = type_by_name("SignedBeaconBlock");
     case_file reads = {0};
-#if GLOAS_STEP(8)
     if (!read_file(dir, PRESET "-" STR(FORK_NAME) "-node-reads.bin", &reads)) {
         fprintf(stderr, "%s/%s-%s-node-reads.bin: missing\n", dir, PRESET, STR(FORK_NAME));
         exit(2);
     }
-#else
-    (void)dir;
-#endif
     for (uint64_t i = 0; i < f->count; i++) {
         const char *name, *why = NULL;
         uint64_t len, plen, size;
@@ -1899,9 +1877,7 @@ static void run_transition(const char *file, const char *dir, case_file *f) {
         report(file, name, len, why == NULL, why);
         int ran = 0;
         const char *nwhy = NULL;
-#if GLOAS_STEP(8)
         if (post) transition_node_case(parts, fork_epoch, &ran, &nwhy);
-#endif
         case_reads = NULL;
         if (ran) {
             char nname[256];
@@ -2185,7 +2161,6 @@ static void run_rewards(const char *file, case_file *f) {
             }
             free(rw);
             free(pn);
-#if GLOAS_STEP(8)
             /* lantern_node_attestation_rewards in mode 0: each validator's reward less penalty of each delta (node.md) */
             static const int item_at[5] = {16, 8, 0, 24, 32}; /* source, target, head, inclusion (phase0), inactivity */
             for (uint64_t window = 7; window && !why; window = window == 7 ? 1u << 20 : 0) {
@@ -2209,7 +2184,6 @@ static void run_rewards(const char *file, case_file *f) {
                 }
                 free(items);
             }
-#endif
             free(state);
         }
         report(file, name, len, why == NULL, why);
@@ -2331,7 +2305,7 @@ typedef struct {
     const uint8_t *result;
 } fc_node;
 
-#if FORK >= FORK_BELLATRIX
+#if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /* The PowBlock of the case with block_hash hash, or NULL (get_pow_block). */
 static const uint8_t *find_pow(const fc_node *n, const uint8_t *hash) {
     for (size_t i = 0; i < n->npow; i++)
@@ -2529,7 +2503,7 @@ static uint8_t *column_sidecars(tv parts, tv names, uint64_t *size, const char *
     *size = total;
     return list;
 }
-#elif FORK >= FORK_DENEB
+#elif FORK == FORK_DENEB || FORK == FORK_ELECTRA
 /* An asm-crypto list (size, offset 24, count, then the entries) of count entries of width bytes from bytes. */
 static uint8_t *kzg_list(const uint8_t *bytes, uint64_t count, uint64_t width) {
     uint64_t total = 24 + ((count * width + 7) & ~(uint64_t)7);
@@ -2746,11 +2720,7 @@ static void fc_ptc_step(fc_node *n, tv parts, tv step, const char **why) {
 }
 #endif
 
-#if GLOAS_STEP(8)
 static void header_check(const uint8_t *enc, uint64_t len, const char **why);
-#else
-static void header_check(const uint8_t *enc, uint64_t len, const char **why) { (void)enc, (void)len, (void)why; }
-#endif
 static void fc_block(fc_node *n, tv parts, tv step, const char **why) {
     char key[128];
     uint64_t blen, vsize;
@@ -2850,9 +2820,7 @@ static const uint8_t *shell_state_of(fc_node *n, const uint8_t *root);
 /* The head node, through the retry rule; gloas: its payload status in fc_head_status. Node mode: the node's head. */
 static uint64_t fc_head_status;
 static uint64_t fc_head(fc_node *n, const char **why) {
-#if GLOAS_STEP(8)
     if (n->shell) return shell_head(n, why);
-#endif
     uint64_t head[2] = {0, 0};
     uint64_t st = FC_RETRY(n, why, CALL(LF(get_head), n->store, fresh_scratch(), head), break, NULL, 0);
     if (!*why && st != 0) *why = "get_head: status not 0";
@@ -3114,11 +3082,7 @@ static void fc_checks(fc_node *n, tv checks, const char **why) {
                 break;
             }
             kept_state *k = find_kept(n->blocks, n->nblocks, node_at(n, head), 0, 0);
-#if GLOAS_STEP(8)
             const uint8_t *head_state = n->shell ? shell_state_of(n, node_at(n, head)) : k ? k->state : NULL;
-#else
-            const uint8_t *head_state = k ? k->state : NULL;
-#endif
             if (!head_state) {
                 *why = "no state for the head";
                 break;
@@ -4901,7 +4865,6 @@ static void anchor_check(tv parts, const char **why) {
  * bytes 4 to 100, and a header whose hash_tree_root is the block's root.
  */
 #define SIGNED_HEADER_BYTES 208
-#if GLOAS_STEP(8)
 static void header_check(const uint8_t *enc, uint64_t len, const char **why) {
     uint64_t lsize, vsize;
     uint8_t *data = list_of(enc, len, 0, 0, &lsize), *out = buffer(SIGNED_HEADER_BYTES), hroot[32], broot[32];
@@ -4923,7 +4886,6 @@ static void header_check(const uint8_t *enc, uint64_t len, const char **why) {
     free(data);
     free(out);
 }
-#endif
 
 /* A block step through the node; a valid block's attestations and attester slashings go to fork choice by the node's own works. */
 static void shell_block_step(fc_node *n, tv parts, tv step, const char **why) {
@@ -8366,9 +8328,6 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         exit(2);
     }
 #endif
-#if !GLOAS_STEP(8)
-    serve = 0; /* the node joins gloas at its step */
-#endif
     case_file reads = {0}; /* the node-reads cases, named as the node-events cases */
     if (serve && !read_file(dir, PRESET "-" STR(FORK_NAME) "-node-reads.bin", &reads)) {
         fprintf(stderr, "%s/%s-%s-node-reads.bin: missing\n", dir, PRESET, STR(FORK_NAME));
@@ -8417,9 +8376,7 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         case_config(parts); /* the case's config.yaml, as pyspec ran it (gloas get_ptc reads GLOAS_FORK_EPOCH) */
         uint8_t *anchor_block = fc_setup(&n, parts, &why);
         if (anchor_block) keep(&n.blocks, &n.nblocks, node_at(&n, 0), 0, copy_of(n.anchor, n.anchor_size), n.anchor_size);
-#if GLOAS_STEP(8)
         if (anchor_block && !why && !compliance) anchor_check(parts, &why);
-#endif
         tv steps = tv_get(parts, "steps");
         tv s = steps ? steps + 9 : NULL;
         for (uint64_t k = 0, c = steps ? rd64(steps + 1) : 0; k < c && !why; k++, s = tv_skip(s)) {
@@ -8495,7 +8452,6 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
         report(file, name, len, why == NULL, why);
         memcpy(config, base_config, CONFIG_SIZE); /* node mode runs on the preset's config */
         for (uint64_t f = FORK_ALTAIR; f <= FORK; f++) wr64(config + 16 * f, 0); /* its forks to the runner's at genesis, as the node's (shell_open) */
-#if GLOAS_STEP(8)
         if (!compliance && node_mode(parts)) {
             char nname[256];
             int nlen = snprintf(nname, sizeof nname, "%.*s (node)", (int)len, name);
@@ -8524,7 +8480,6 @@ static void run_fork_choice(const char *file, const char *dir, case_file *f, int
                 report(file, nname, (uint64_t)nlen, gwhy == NULL, gwhy);
             }
         }
-#endif
     }
     case_blobs = NULL;
     case_events = NULL;
@@ -9718,7 +9673,7 @@ static void root_of(const char *type, const uint8_t *value, uint8_t root[32], co
     if (CALL(ssz_hash_tree_root, type_by_name(type), value, fresh_scratch(), root) != 0) *why = "hash_tree_root status";
 }
 
-#if FORK >= FORK_ELECTRA && !defined(BLS_OFF) && GLOAS_STEP(8)
+#if FORK >= FORK_ELECTRA && !defined(BLS_OFF)
 /*
  * block-processing.md, SigTable; node.md, lantern_node_attestation_sig: the SingleAttestation value msg (240
  * bytes, its SSZ bytes) gives lantern_node_attestation_sig's entry of head, checked with crypto_bls_verify, as the
@@ -10095,7 +10050,7 @@ static void run_gossip(const char *file, const char *dir, const char *handler, c
                 else if (!strcmp(nm, "beacon_aggregate_and_proof"))
                     st = CALL(LF(validate_beacon_aggregate_and_proof_gossip), sb, store, msg, &now, head_state, fresh_scratch(), &result);
                 else if (!strcmp(nm, "beacon_attestation")) {
-#if FORK >= FORK_ELECTRA && !defined(BLS_OFF) && GLOAS_STEP(8)
+#if FORK >= FORK_ELECTRA && !defined(BLS_OFF)
                     if (tries == 0) why = sig_table_fill(msg, head_state); /* the check reads the SigTable's entry */
 #endif
                     st = CALL(LF(validate_beacon_attestation_gossip), sb, store, msg, &now, &subnet, head_state, fresh_scratch(), &result);
@@ -14326,7 +14281,6 @@ int main(int argc, char **argv) {
         /* The signatures-off runner runs only the handlers whose cases can have bls_setting 2. */
         if (!bls_off && !strcmp(kind, "descriptors")) run_descriptors(file, &f);
         else if (!bls_off && !strncmp(kind, "ssz_static-", 11)) run_ssz_static(file, kind + 11, &f);
-#if GLOAS_STEP(3)
         else if (!bls_off && !strncmp(kind, "epoch_processing-", 17)) run_epoch(file, kind + 17, &f);
         else if (!bls_off && !strcmp(kind, "shuffling-core")) run_shuffling(file, &f);
         else if (!strncmp(kind, "operations-", 11)) run_operations(file, kind + 11, &f);
@@ -14334,8 +14288,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(kind, "sanity-blocks") || !strcmp(kind, "finality-finality") || !strcmp(kind, "random-random"))
             run_blocks(file, &f);
         else if (!bls_off && !strncmp(kind, "rewards-", 8)) run_rewards(file, &f);
-#endif
-#if GLOAS_STEP(4)
 #if FORK > FORK_PHASE0
         else if (!bls_off && !strcmp(kind, "fork-fork")) run_fork(file, &f);
         else if (!strcmp(kind, "transition-core")) run_transition(file, argv[1], &f);
@@ -14343,12 +14295,8 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "genesis-initialization")) run_genesis_init(file, &f);
         else if (!bls_off && !strcmp(kind, "genesis-validity")) run_genesis_validity(file, &f);
 #endif
-#endif
-#if GLOAS_STEP(5)
         else if (!strncmp(kind, "fork_choice-", 12)) run_fork_choice(file, argv[1], &f, 0);
         else if (!strncmp(kind, "fork_choice_compliance-", 23)) run_fork_choice(file, argv[1], &f, 1);
-#endif
-#if GLOAS_STEP(6)
         else if (!bls_off && !strncmp(kind, "networking-gossip_", 18)) run_gossip(file, argv[1], kind + 18, &f);
 #if FORK >= FORK_FULU
         else if (!bls_off && (!strcmp(kind, "networking-get_custody_groups") ||
@@ -14357,12 +14305,8 @@ int main(int argc, char **argv) {
 #endif
         else if (!bls_off && !strncmp(kind, "p2p-", 4)) run_p2p(file, kind + 4, &f);
         else if (!bls_off && !strncmp(kind, "reqresp-", 8)) run_reqresp(file, kind + 8, &f);
-#endif
-#if GLOAS_STEP(8)
         else if (!bls_off && !strncmp(kind, "engine-", 7)) run_engine(file, kind + 7, &f);
         else if (!bls_off && !strcmp(kind, "node-p2p")) run_node_p2p(file, &f);
-#endif
-#if GLOAS_STEP(9)
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);
         else if (!bls_off && !strcmp(kind, "config-parse")) run_config_parse(file, &f);
         else if (!bls_off && !strcmp(kind, "app-options")) run_app_options(file, &f);
@@ -14397,14 +14341,11 @@ int main(int argc, char **argv) {
 #if FORK >= FORK_ALTAIR
         else if (!bls_off && !strcmp(kind, "light_client-data_collection")) run_lc_data_collection(file, &f);
 #endif
-#endif
-#if GLOAS_STEP(7)
 #if FORK >= FORK_ALTAIR
         else if (!bls_off && !strcmp(kind, "light_client-single_merkle_proof")) run_lc_merkle_proof(file, &f);
         else if (!bls_off && !strcmp(kind, "light_client-update_ranking")) run_lc_update_ranking(file, &f);
 #endif
         else if (!bls_off && !strcmp(kind, "lc-header")) run_lc_header(file, &f);
-#endif
         else {
             if (!bls_off) printf("SKIP %s: the runner has no handler for it\n", file);
             free(f.data);
