@@ -2052,12 +2052,13 @@ END_FUNCTION lantern_node_engine_next
  * head's entry, s4 the copy, s7 the store's slot, s8 the slot, s9 the copy's slot, s10 a fork.
  */
 LOCAL_FUNCTION lantern_node_prepare
-    ENTER 0
+    ENTER 32
     mv      s7, a0
     addi    s8, a0, 1
     mv      a0, s8
     addi    a1, s1, Node_config
     call    lantern_node_fork
+    mv      s10, a0
     li      t0, FORK_BELLATRIX
     bltu    a0, t0, 8f
     li      t0, SLOTS_PER_EPOCH             # a proposers entry past the store's epoch
@@ -2096,13 +2097,31 @@ LOCAL_FUNCTION lantern_node_prepare
     ADDQ    t0, s1, Node_payload_root
     addi    t1, s1, Node_head_root
     NE32    t0, t1, 4f
-    j       8f
+    li      t0, FORK_GLOAS                  # gloas: a ready payload whose payload_full build_on_full no longer gives
+    bltu    s10, t0, 8f
+    LDQ     t0, s1, Node_payload_status
+    li      t1, NODE_PAYLOAD_READY
+    bne     t0, t1, 8f
+    addi    a0, s1, Node_head_root
+    call    lantern_node_store_find
+    li      t0, -1
+    beq     a0, t0, 8f
+    sd      a0, L(sp)
+    LDQ     t0, s1, Node_head_status
+    sd      t0, (L + 8)(sp)
+    sd      s8, (L + 16)(sp)
+    mv      a0, s2
+    addi    a1, sp, L
+    addi    a2, sp, L + 16
+    CALL_GLOBAL lantern_gloas_node_build_on_full
+    LDQ     t0, s1, Node_payload_full
+    beq     a0, t0, 8f
 4:  mv      a0, s8
     li      a1, 0
     call    lantern_node_prepare_go
-    LEAVE 0
+    LEAVE 32
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_node_prepare
 
 /*
@@ -2113,7 +2132,7 @@ END_FUNCTION lantern_node_prepare
  * s7 the count.
  */
 LOCAL_FUNCTION lantern_node_produce_engine
-    ENTER 0
+    ENTER 16
     PART    s3, s7, s1, Node_api
     li      s4, 0
 1:  bgeu    s4, s7, 8f
@@ -2136,8 +2155,29 @@ LOCAL_FUNCTION lantern_node_produce_engine
     NE32    t0, t1, 6f
     LDQ     t0, s1, Node_payload_status
     li      t1, NODE_PAYLOAD_READY
-    beq     t0, t1, 4f
-    ld      t0, NodeApi_flags(s3)           # no payloadId: a preparation of its own, else 500
+    bne     t0, t1, 5f
+    ld      t0, NodeApi_flags(s3)           # produceBlockV4 before its own preparation: payload_full as build_on_full gives it
+    li      t1, API_STREAM_PRODUCE_V4
+    and     t1, t0, t1
+    beqz    t1, 4f
+    li      t1, API_STREAM_PRODUCE_FORCED
+    and     t1, t0, t1
+    bnez    t1, 4f
+    addi    a0, s1, Node_head_root
+    call    lantern_node_store_find
+    li      t0, -1
+    beq     a0, t0, 4f
+    sd      a0, L(sp)
+    LDQ     t0, s1, Node_head_status
+    sd      t0, (L + 8)(sp)
+    mv      a0, s2
+    addi    a1, sp, L
+    addi    a2, s3, NodeApi_slot
+    CALL_GLOBAL lantern_gloas_node_build_on_full
+    LDQ     t0, s1, Node_payload_full
+    beq     a0, t0, 4f
+    j       6f
+5:  ld      t0, NodeApi_flags(s3)           # no payloadId: a preparation of its own, else 500
     li      t1, API_STREAM_PRODUCE_FORCED
     and     t0, t0, t1
     beqz    t0, 6f
@@ -2145,7 +2185,7 @@ LOCAL_FUNCTION lantern_node_produce_engine
     li      a1, 500
     call    lantern_node_produce_fail
     li      a0, 0
-    LEAVE 0
+    LEAVE 16
 4:  ld      t0, NodeApi_flags(s3)           # busy with its getPayload
     ori     t0, t0, API_STREAM_BUSY
     sd      t0, NodeApi_flags(s3)
@@ -2162,7 +2202,7 @@ LOCAL_FUNCTION lantern_node_produce_engine
     mv      a4, s4
     call    lantern_node_work
     li      a0, 1
-    LEAVE 0
+    LEAVE 16
 6:  ld      t0, NodeApi_flags(s3)
     li      t1, API_STREAM_PRODUCE_FORCED
     or      t0, t0, t1
@@ -2175,11 +2215,11 @@ LOCAL_FUNCTION lantern_node_produce_engine
     li      a1, 500
     call    lantern_node_produce_fail
     li      a0, 0
-    LEAVE 0
+    LEAVE 16
 7:  li      a0, 1
-    LEAVE 0
+    LEAVE 16
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_produce_engine
 
 /*
@@ -5930,6 +5970,8 @@ LOCAL_FUNCTION lantern_node_event
     STQ     t2, s1, Node_payload_proposer
     li      t2, NODE_PAYLOAD_SENT
     STQ     t2, s1, Node_payload_status
+    ld      t2, NodeEvent_checkpoint(s3)
+    STQ     t2, s1, Node_payload_full
     ld      t2, NodeAction_target(s3)       # its payload_attributes text, after the request: to the topic's entries
     andi    t2, t2, 2
     beqz    t2, 851f
@@ -13213,6 +13255,7 @@ FUNCTION lantern_node_run
 830: li     t1, NODE_WORK_PREPARE_PAYLOAD
     bne     t0, t1, 890f
     beqz    s4, 837f                        # PREPARE_PAYLOAD: of the fork of the state's slot; the state at L+32
+    sd      zero, NodeEvent_checkpoint(s7)  # the NodePrepare's full in gloas, else 0
     sd      s4, (L + 32)(sp)
     ld      a0, NODE_STATE_SLOT(s4)
     addi    a1, s1, Node_config
@@ -13347,6 +13390,7 @@ FUNCTION lantern_node_run
     ld      a0, (L + 80)(sp)                # gloas: the parent's hash, of its payload on full
     ld      a1, (L + 88)(sp)
     ld      a1, NodePrepare_full(a1)
+    sd      a1, NodeEvent_checkpoint(s7)
     addi    a2, sp, L + 96
     call    lantern_node_el_hash
     ld      t0, (L + 96)(sp)
@@ -13377,7 +13421,34 @@ FUNCTION lantern_node_run
 890: li     t1, NODE_WORK_PRODUCE_CHECK
     bne     t0, t1, 8410f
     beqz    s4, 837b                        # PRODUCE_CHECK: lantern_node_produce_check of the request in the entry's cursor
-    ld      a0, NODE_STATE_SLOT(s4)
+    beqz    s5, 8402f                       # with data (produceBlockV4): first its BuilderConfig at NodeEvent_chunk, JSON with arg 0
+    li      t0, NodeEvent_chunk + 24
+    bltu    s8, t0, 8419f
+    addi    a3, s7, NodeEvent_chunk
+    addi    t0, s8, -NodeEvent_chunk
+    sd      t0, 0(a3)
+    li      t0, 24
+    sd      t0, 8(a3)
+    sd      zero, 16(a3)
+    mv      a0, s5
+    ld      a1, NodeAction_arg(s3)
+    xori    a1, a1, 1
+    mv      a2, s6
+    CALL_GLOBAL lantern_gloas_node_builder_config
+    li      t0, LANTERN_BUFFER_TOO_SMALL
+    beq     a0, t0, 8401f
+    beqz    a0, 8403f
+    sd      a0, NodeEvent_result(s7)        # no BuilderConfig: LANTERN_INVALID_ENCODING
+    li      a0, LANTERN_OK
+    LEAVE 208
+8403: addi  t1, s7, NodeEvent_chunk         # the sizes of the list and the event
+    ld      t0, 16(t1)
+    addi    t0, t0, 24 + 7
+    andi    t0, t0, ~7
+    sd      t0, 0(t1)
+    addi    t0, t0, NodeEvent_chunk
+    sd      t0, 0(s7)
+8402: ld    a0, NODE_STATE_SLOT(s4)
     addi    a1, s1, Node_config
     call    lantern_node_fork
     mv      t6, a0
@@ -13482,6 +13553,7 @@ FUNCTION lantern_node_run
     mv      a2, s5
     ld      a3, NodeAction_arg(s3)
     mv      a4, s6
+    addi    a5, s1, Node_config
     FORK_CALL node_produce_fold
     li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 8449f

@@ -4482,6 +4482,11 @@ def api_requests(spec, fork, v, kind="main"):
             elif opname in ("publishBlockV2", "publishBlindedBlockV2", "publishExecutionPayloadEnvelope"):  # 503 while syncing; else no body: 400
                 assert not req["body"]
                 want = error(503 if int(syncing) & 1 else 400, close=close, keep_alive=keep_alive)
+            elif opname == "produceBlockV4":  # 503 while syncing; else 400: a slot before gloas, at or below the head's, or no body
+                assert not req["body"] or int(route.slot) <= v["slot"]
+                want = error(503 if int(syncing) & 1 else 400, close=close, keep_alive=keep_alive)
+            elif opname == "getExecutionPayloadEnvelope":  # no produceBlockV4 kept: 404
+                want = error(404, close=close, keep_alive=keep_alive)
             else:
                 want = error(501, close=close, keep_alive=keep_alive)
         out.append((name, raw, want, close, offline, syncing, stream, builder))

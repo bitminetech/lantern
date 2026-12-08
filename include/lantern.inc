@@ -467,7 +467,9 @@
 .set PRODUCE_DRAFT_OPS_ROOM, MAX_PROPOSER_SLASHINGS * (24 + 416) + PRODUCE_SLASHINGS_ROOM + MAX_VOLUNTARY_EXITS * (24 + 112) + MAX_BLS_TO_EXECUTION_CHANGES * (24 + 176)
 .set PRODUCE_DRAFT_ETH1, PRODUCE_DRAFT_OPS + PRODUCE_DRAFT_OPS_ROOM   /* eth1_set, eth1_data (72), deposit_count, the deposits */
 .set PRODUCE_DRAFT_DEPOSIT, 33 * 32 + 184     /* a Deposit in SSZ: its proof, then its DepositData */
-.set ProduceDraft__size, PRODUCE_DRAFT_ETH1 + 88 + MAX_DEPOSITS * PRODUCE_DRAFT_DEPOSIT
+.set PRODUCE_DRAFT_PTC, PRODUCE_DRAFT_ETH1 + 88 + MAX_DEPOSITS * PRODUCE_DRAFT_DEPOSIT   /* gloas: the PayloadAttestation of each data, by 2 * payload_present + blob_data_available */
+.set PRODUCE_DRAFT_PTC_ENTRY, (8 + PTC_SIZE / 8 + 42 + 96 + 7) / 8 * 8   /* 1 once a message joined, then its SSZ bytes */
+.set ProduceDraft__size, PRODUCE_DRAFT_PTC + MAX_PAYLOAD_ATTESTATIONS * PRODUCE_DRAFT_PTC_ENTRY
 
 /* PayloadAttributes (engine-api.md) */
 .set PayloadAttributes_timestamp, 0
@@ -957,7 +959,11 @@
 .set Node_envelope_slot, Node_metrics + NodeMetrics__mem  /* gloas: ExecutionPayloadEnvelopesByRange serves from this slot */
 .set Node_envelope_ms, Node_envelope_slot + 8   /* gloas: the time_ms of the last envelope fetch, or 0 */
 .set Node_envelope_peer, Node_envelope_slot + 16  /* the peers part index the envelope fetch looks from */
-.set NODE_FIXED, Node_envelope_slot + 24
+.set Node_payload_full, Node_envelope_slot + 24  /* gloas: 1 when the last preparation built on the head's payload */
+.set Node_produced_id, Node_envelope_slot + 32  /* gloas: the id of the BlockContents bytes of the last produceBlockV4, or 0 */
+.set Node_produced_slot, Node_envelope_slot + 40  /* its block's slot */
+.set Node_produced_root, Node_envelope_slot + 48  /* Root: its envelope's beacon_block_root */
+.set NODE_FIXED, Node_envelope_slot + 80
 .set Eth1Count_number, 0               /* Eth1Count (node.md) */
 .set Eth1Count_count, 8
 .set Eth1Count_root, 16
@@ -1323,6 +1329,8 @@
 .set NODE_PRODUCE_BID, 5               /* after the folds: the header call in flight, or the bid's check */
 .set NODE_PRODUCE_ETH1, 6              /* after the folds: the eth1 vote and deposits (node.md) */
 .set PRODUCE_ETH1_SNAP, 192            /* the cursor of a produceBlockV3 entry: its Eth1Snapshot's id while its work is in flight */
+.set PRODUCE_BODY, 200                 /* produceBlockV4: the id of the body's bytes while the check is in flight */
+.set PRODUCE_PARENT, 208               /* produceBlockV4: the head's root at its start (32 bytes) */
 .set NODE_WORK_PUBLISH_DECODE, 30      /* data: a publishBlockV2 body; target: its NodeApi index; arg: the fork + 2^8 for SSZ */
 .set NODE_WORK_PUBLISH_SIDECARS, 31    /* b: the sidecars' buffer; data: the body; target: the NodeApi index; arg: the fork + 2^8 for SSZ */
 .set NODE_WORK_PUBLISH_CHECK, 32       /* a: the parent's post-state at the slot; b: the sidecars, or 0; c: the head's post-state; data: the block; arg: the level */
@@ -1571,6 +1579,8 @@
 .set API_STREAM_BLOB_SKIP, 262144      /* in a WORK_DONE only: the blob stream skips the rest of a blob */
 .set API_STREAM_PRODUCE_BLINDED, 524288  /* a produceBlockV3 answers a blinded block */
 .set API_STREAM_REPLAY, 1048576       /* a lookup entry waits for the replay (node.md) */
+.set API_STREAM_PRODUCE_V4, 2097152   /* a produceBlockV3 entry of produceBlockV4 */
+.set API_STREAM_PRODUCE_INCLUDED, 4194304  /* a produceBlockV4 with include_payload true */
 .set API_REPLAY_SLOT, 136              /* the cursor of a lookup entry that waits for the replay: the slot of its state_id */
 .set LC_BRANCH_CURRENT_SYNC_COMMITTEE, 0   /* lantern_state_branch (light-client.md): the field */
 .set LC_BRANCH_NEXT_SYNC_COMMITTEE, 1
@@ -1745,6 +1755,7 @@
 .set NODE_JSON_PAYLOAD_ATTESTATION, 30     /* a PayloadAttestation, from gloas */
 .set NODE_JSON_EXECUTION_PAYLOAD_BID, 31  /* a SignedExecutionPayloadBid, from gloas */
 .set NODE_JSON_PROPOSER_PREFERENCES, 32   /* a SignedProposerPreferences, from gloas */
+.set NODE_JSON_EXECUTION_PAYLOAD_ENVELOPE, 33  /* an ExecutionPayloadEnvelope, from gloas */
 .set NODE_JSON_BLOCK_CONTENTS, 20        /* lantern's BlockContents, from deneb */
 .set NodePool_topic, 0                   /* NodePool (node.md): GOSSIP_* of the operation; 0 for a free entry */
 .set NodePool_state, 8                   /* NODE_POOL_* */

@@ -224,6 +224,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_node_produce_answer`](#function-lantern_node_produce_answer): starts the answer of a produceBlockV3 entry.
 - [`lantern_node_produce_bid_go`](#function-lantern_node_produce_bid_go): moves a produceBlockV3 entry on from NODE_PRODUCE_BID.
 - [`lantern_node_produce_build`](#function-lantern_node_produce_build): starts the build of a produceBlockV3 entry.
+- [`lantern_node_produce_cache`](#function-lantern_node_produce_cache): keeps the BlockContents of a produceBlockV4 entry as the cache.
 - [`lantern_node_produce_done`](#function-lantern_node_produce_done): takes the end of a work of block production.
 - [`lantern_node_produce_due`](#function-lantern_node_produce_due): moves on the produceBlockV3 entries that wait for a bid.
 - [`lantern_node_produce_fail`](#function-lantern_node_produce_fail): answers an error to a produceBlockV3 entry and ends it.
@@ -6113,7 +6114,7 @@ lantern_node_api_chunk_run(node, work, data, scratch, event, room, state_a) -> s
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -6883,7 +6884,7 @@ lantern_node_api_event(event)
   - produceBlockV3: an unsigned block of `slot` for its proposer (validator.md of each fork, Block proposal), with the payload of the node's execution engine, or from bellatrix with a builder (app.md `--builder`) the header of the builder's bid (below).
   - Without a builder the block is never blinded and `builder_boost_factor` changes nothing (the spec: without a builder the node "MUST respond with a full block").
     - 503 while the node syncs (`is_syncing`), beacon-APIs `CurrentlySyncing`, as getProposerDuties.
-    - 400: a `slot` at or below the head's slot, or above `current_slot` + 1; a `randao_reveal` that is no `Signature`; with `skip_randao_verification`, a `randao_reveal` other than the point at infinity (`0xc0` and 95 zero bytes, the spec's parameter); without it, a `randao_reveal` that fails the check of process_randao for the proposer of `slot` in the state below; a `graffiti` that is no 32-byte `Bytes32`; a `builder_boost_factor` past 2^64 - 1.
+    - 400: a `slot` at or below the head's slot, or above `current_slot` + 1, or of gloas or later (the spec: produceBlockV4 from gloas); a `randao_reveal` that is no `Signature`; with `skip_randao_verification`, a `randao_reveal` other than the point at infinity (`0xc0` and 95 zero bytes, the spec's parameter); without it, a `randao_reveal` that fails the check of process_randao for the proposer of `slot` in the state below; a `graffiti` that is no 32-byte `Bytes32`; a `builder_boost_factor` past 2^64 - 1.
     - The state: the head's post-state brought to `slot`, as for produceAttestationData.
     - Its proposer: get_beacon_proposer_index of that state.
     - The body, in the field order of the fork's `BeaconBlockBody`:
@@ -6923,6 +6924,25 @@ lantern_node_api_event(event)
     - `state_root`: the hash_tree_root of the state after process_block of the block with the bid's payload, as the builder's full block gives it: process_block of the block with a payload of the header's fields, no transactions and get_expected_withdrawals(state) as `withdrawals`, then the state's `latest_block_header.body_root` the hash_tree_root of the blinded body and its `latest_execution_payload_header.transactions_root` the header's (process_block_header and process_execution_payload write the roots of the body and of the payload, whose other fields are the bid's).
     - The blinded answer: `Eth-Execution-Payload-Blinded: true`, `Eth-Execution-Payload-Value` the bid's `value`, `Eth-Consensus-Block-Value` as above.
     - JSON `{"version":"<fork>","execution_payload_blinded":true,"execution_payload_value":"…","consensus_block_value":"…","data":…}`, `data` the `BlindedBeaconBlock`; with SSZ by `Accept`, its SSZ bytes.
+  - produceBlockV4 (gloas): an unsigned block of `slot` for its proposer (gloas `validator.md`, Constructing the `BeaconBlockBody`), self-built with the payload of the node's execution engine.
+    - 503 while the node syncs, as produceBlockV3.
+    - 400: a `slot` of a fork before gloas; `consensus_version` other than the fork of `slot`; the 400s of produceBlockV3 but `builder_boost_factor`; an `include_payload` other than `true` or `false`.
+    - The body: `BuilderConfig` (types.inc), JSON or SSZ by `Content-Type`. None, or one that is no value of the type: 400.
+    - Its builders give no bid: each entry is one the node does not use (the spec: an entry the node rejects yields no bid and fails no request), and the node takes no p2p bid (the spec: it MAY consider one). The block is self-built.
+    - The state and proposer as produceBlockV3's.
+    - The body, in the field order of gloas `BeaconBlockBody`:
+      - `randao_reveal`, `graffiti`, `eth1_data`, `deposits`, `proposer_slashings`, `attester_slashings`, `attestations`, `voluntary_exits`, `sync_aggregate` and `bls_to_execution_changes` as produceBlockV3's.
+      - `signed_execution_payload_bid`: the self-build bid of the payload the node prepared for `slot` on the head (node.md, Payload preparation), prepared now when there is none or when it was prepared on another choice of the parent's payload (should_build_on_full of gloas `fork-choice.md` at `slot`): `builder_index` `BUILDER_INDEX_SELF_BUILD`, `value` 0, the signature the point at infinity, the other fields from the payload and the engine's result (node.md, lantern_node_produce_block).
+      - `payload_attestations`: for each `PayloadAttestationData` of the pool's payload attestation messages of `slot` - 1 with the block's `parent_root`, when the parent's slot is `slot` - 1, the aggregate as getPoolPayloadAttestations builds it, with get_ptc of the state at `slot` - 1; in the order of `payload_present`, then `blob_data_available`.
+      - `parent_execution_requests`: the `execution_requests` of the parent's envelope when the payload builds on the parent's payload and the parent is of gloas; else `ExecutionRequests.empty()`.
+    - The block: as produceBlockV3's, `state_root` after process_block.
+    - The envelope: `payload` the engine's, `execution_requests` its requests, `builder_index` `BUILDER_INDEX_SELF_BUILD`, `beacon_block_root` the block's root, `parent_beacon_block_root` its `parent_root`.
+    - `execution_payload_value` and `consensus_block_value` as produceBlockV3's.
+    - The answer: `Eth-Consensus-Version: gloas`, `Eth-Consensus-Block-Value` and `Eth-Execution-Payload-Value` in decimal, `Eth-Execution-Payload-Included` `include_payload`; no `Eth-Builder-Url`.
+    - JSON `{"version":"gloas","execution_payload_included":…,"execution_payload_value":"…","consensus_block_value":"…","data":…}`, `data` with `include_payload` true lantern's gloas `BlockContents` (`block`, `execution_payload_envelope`, `kzg_proofs` the bundle's proofs, `blobs`), else its `BeaconBlock`; with SSZ by `Accept`, the SSZ bytes of that value.
+    - The node keeps the `BlockContents` of its last produceBlockV4 (node.md, the cache) for getExecutionPayloadEnvelope and publishExecutionPayloadEnvelope.
+  - getExecutionPayloadEnvelope (gloas): the `ExecutionPayloadEnvelope` of the cached `BlockContents`, when `slot` is its block's slot and `beacon_block_root` its envelope's `beacon_block_root`; else 404.
+    - 200: `Eth-Consensus-Version: gloas`; JSON `{"version":"gloas","data":…}`, or with SSZ by `Accept` its SSZ bytes.
   - publishBlockV2: a signed block for the network and the node (each fork's validator.md, Broadcast; deneb and later, the sidecars).
     - The body: the fork's `SignedBeaconBlock` before deneb and in gloas (its blobs come with the envelope, publishExecutionPayloadEnvelope); deneb to fulu lantern's `SignedBlockContents`: `signed_block`, `kzg_proofs` (the bundle's proofs type) and `blobs`.
     - JSON, or SSZ by `Content-Type`.
@@ -8075,12 +8095,12 @@ lantern_node_api_pool_stream(connection, route, flags, view)
 
 ## Function `lantern_node_api_produce`
 
-Starts a produceBlockV3.
+Starts a produceBlockV3 or a produceBlockV4.
 
 ### Signature
 
 ```
-lantern_node_api_produce(connection, route, flags, view) -> status
+lantern_node_api_produce(connection, route, flags, view, request) -> status
 ```
 
 ### Arguments
@@ -8091,6 +8111,7 @@ lantern_node_api_produce(connection, route, flags, view) -> status
 | `route` | input | [`ApiRoute`](#type-apiroute) |
 | `flags` | input | u64 in a register: the answer flags |
 | `view` | input | `ApiView` |
+| `request` | input | `HttpRequest` |
 
 ### Returns
 
@@ -8100,6 +8121,7 @@ lantern_node_api_produce(connection, route, flags, view) -> status
 ### Function does
 
 - A NodeApi entry in `NODE_PRODUCE_STATE` that owns the state of the view, a copy at the slot, with the request in its cursor, and a PRODUCE_CHECK work of it (node.md, Block production).
+- produceBlockV4 (node.md, Block production of gloas): `API_STREAM_PRODUCE_V4`, and `API_STREAM_PRODUCE_INCLUDED` with `include_payload` 1; `builder_boost_factor` 0; the head's root at `PRODUCE_PARENT`; the body's bytes in a BYTES_PUT to a new id at `PRODUCE_BODY`, the check's `data`, its `arg` 1 for an SSZ body.
 
 ### Function never
 
@@ -8107,7 +8129,7 @@ lantern_node_api_produce(connection, route, flags, view) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -8115,7 +8137,7 @@ lantern_node_api_produce(connection, route, flags, view) -> status
 - Symbol: `lantern_node_api_produce`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6.
-- Argument order: `connection`, `route`, `flags`, `view`.
+- Argument order: `connection`, `route`, `flags`, `view`, `request`.
 
 ## Function `lantern_node_api_ptc_fold`
 
@@ -9556,6 +9578,49 @@ lantern_node_produce_build(entry)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6.
 - Argument order: `entry`.
+
+## Function `lantern_node_produce_cache`
+
+Keeps the BlockContents of a produceBlockV4 entry as the cache.
+
+### Signature
+
+```
+lantern_node_produce_cache(entry, event) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `entry` | input | `NodeApi` of a produceBlockV4 |
+| `event` | input/output | `NodeEvent` of its build: the gloas `BlockContents` bytes as a ByteList at `NodeEvent_chunk` |
+
+### Returns
+
+- 0, or 1 for bytes that are no `BlockContents`: fewer than 16 bytes, an offset at byte 0 above the one at byte 4, or an envelope that ends before its `beacon_block_root`.
+
+### Function does
+
+- The cache before goes (`NODE_ACT_BYTES_FREE` of `produced_id`).
+- A `NODE_ACT_BYTES_PUT` of the bytes becomes `produced_id`; `produced_slot` takes the entry's `slot`, `produced_root` the envelope's `beacon_block_root` (byte 16 of the envelope).
+- Without `API_STREAM_PRODUCE_INCLUDED`: the ByteList then holds the block alone, from the offset at byte 0 to the offset at byte 4.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_produce_cache`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6.
+- Argument order: `entry`, `event`.
 
 ## Function `lantern_node_produce_done`
 

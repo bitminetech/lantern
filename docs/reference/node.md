@@ -16,6 +16,8 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_import_envelope`](#function-lantern_node_import_envelope): on_execution_payload_envelope of an envelope's SSZ bytes, for gloas.
 - [`lantern_node_ptc_message`](#function-lantern_node_ptc_message): on_payload_attestation_message of a message's SSZ bytes from the wire, for gloas.
 - [`lantern_node_payload_attributes`](#function-lantern_node_payload_attributes): the `PayloadAttributes` of a payload preparation with the proposer's preferences, for gloas.
+- [`lantern_node_build_on_full`](#function-lantern_node_build_on_full): whether a proposer builds on the payload of the head's block, for gloas.
+- [`lantern_node_builder_config`](#function-lantern_node_builder_config): the `BuilderConfig` of a produceBlockV4 body, for gloas.
 - [`lantern_node_block_root`](#function-lantern_node_block_root): the root of a block's SSZ bytes, for one fork.
 - [`lantern_node_proposers`](#function-lantern_node_proposers): the proposers of an epoch and its dependent root, from the state at its first slot, for one fork.
 - [`lantern_node_attestation_data`](#function-lantern_node_attestation_data): the `AttestationData` of a state's slot, for one fork.
@@ -701,14 +703,14 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - The fork of S + 1 is bellatrix or later.
   - A `proposers` entry has `until_epoch` above the store's epoch.
   - The slot of the block of `head_root` is S, or `time_ms` is at least the start of slot S plus get_attestation_due_ms (phase0 `validator.md`): genesis_time * 1000 + S * `SLOT_DURATION_MS` + (`SLOT_DURATION_MS` * `ATTESTATION_DUE_BPS` + 5000) / 10000, rounded to the nearest ms.
-  - `payload_slot` is not S + 1, or `payload_root` is not `head_root`.
+  - `payload_slot` is not S + 1, or `payload_root` is not `head_root`, or with the fork of S + 1 gloas or later and `payload_status` `NODE_PAYLOAD_READY` lantern_node_build_on_full of the store's node of `head_root` with `head_status` and S + 1 is not `payload_full` (gloas `validator.md`: prepare again once the parent's payload attestations are in).
 - The preparation: `payload_slot` takes S + 1, `payload_root` `head_root`, and `payload_status` `NODE_PAYLOAD_PREPARING`; a `NODE_ACT_STATE_COPY` of the head's post-state, the copy across the fork boundaries to S + 1 (the crossing), a `NODE_WORK_SLOTS` of the copy to S + 1 when it is below it, a `NODE_WORK_PREPARE_PAYLOAD` of the copy as `state_a` with the id `engine_id` as `arg` and, as `target`, 2 with an entry of eventstream of payload_attributes (+ 1 for a preparation of produceBlockV3, below; + 4 in gloas when `head_status` is `PAYLOAD_STATUS_FULL`, with the head's envelope bytes as `data`), and a `NODE_ACT_STATE_FREE` of the copy. It is the call in flight, `engine_method` `ENGINE_METHOD_FORKCHOICE_UPDATED` with `engine_target` 1 (0 for a `NODE_WORK_FORKCHOICE`), and takes the next id.
-- `NODE_EV_WORK_DONE` of `NODE_WORK_PREPARE_PAYLOAD`: `LANTERN_VALID`, with the text of a payload_attributes event after its request, the text goes to the entries of the topic (the events, below); its request goes out in a `NODE_ACT_ENGINE`, `NODE_FLAG_FCU` clears, `payload_proposer` takes `NodeEvent_index` and `payload_status` `NODE_PAYLOAD_SENT`. Another result ends the call with `payload_status` `NODE_PAYLOAD_NONE`; `payload_slot` and `payload_root` stay, so the same head is not prepared again.
+- `NODE_EV_WORK_DONE` of `NODE_WORK_PREPARE_PAYLOAD`: `LANTERN_VALID`, with the text of a payload_attributes event after its request, the text goes to the entries of the topic (the events, below); its request goes out in a `NODE_ACT_ENGINE`, `NODE_FLAG_FCU` clears, `payload_proposer` takes `NodeEvent_index`, `payload_full` `NodeEvent_checkpoint` and `payload_status` `NODE_PAYLOAD_SENT`. Another result ends the call with `payload_status` `NODE_PAYLOAD_NONE`; `payload_slot` and `payload_root` stay, so the same head is not prepared again.
 - Block production (beacon-api.md, produceBlockV3): a `NodeApi` entry of `API_OP_PRODUCE_BLOCK_V3`, its `member` the phase, `slot` the block's slot, `state` its state, `data` its body draft, `filter_index` the engine's result; `cursor` keeps `randao_reveal` (96 bytes), `graffiti` (32 bytes), at byte 128 1 with `skip_randao_verification`, at byte 136 `builder_boost_factor` (100 without it), at byte 152 the index + 1 of its `NODE_BUILDER_HEADER` call while that is in flight (else 0), at byte 160 the id of the builder's answer or bid (else 0), and at byte 168 the fee recipient of the proposer's registration (20 bytes). The phases, in order:
   - `NODE_PRODUCE_STATE` (1): a `NODE_ACT_STATE_COPY` of the head's post-state, the copy across the fork boundaries to `slot` and a `NODE_WORK_SLOTS` of it to `slot` when it is below it (as a lookup does), then a `NODE_WORK_PRODUCE_CHECK` of the copy. With no head post-state: 500.
   - The check's event: the proposer at `NodeEvent_root` and at byte 8 of it 1 when the chain is healthy (lantern_node_produce_check).
   - `NODE_PRODUCE_PAYLOAD` (2), from bellatrix when the head's store node has a `block_hash` that is not zero. On the way in, with `NODE_FLAG_BUILDER`: a `NODE_BUILDER_HEADER` call for the entry, of `slot`, that `block_hash` and the `pubkey` of the proposer's `NodeProposer` entry, when `builder_boost_factor` is not 0, that entry has `registered` 1, the head's `NodeBlock` has a `payload_status` other than `PAYLOAD_STATUS_NOT_VALIDATED`, and the chain is healthy; the entry keeps the call and the registration's fee recipient. Then, with no engine call in flight, first of all engine calls: when `payload_status` is `NODE_PAYLOAD_READY` with `payload_slot` `slot` and `payload_root` `head_root`, a `NODE_WORK_GET_PAYLOAD` of `payload_id` with the id `engine_id`, the call `ENGINE_METHOD_GET_PAYLOAD` with `engine_target` the entry's index; else the preparation of `slot` (as above) with 1 in its work's `target`, which takes the fee recipient zero when the proposer has no `NodeProposer` entry. A preparation that ends with no `payloadId`: 500.
-  - `NODE_PRODUCE_FOLD` (3): a `NODE_ACT_BYTES_NEW` of `ProduceDraft__size` bytes, the draft; then one `NODE_WORK_PRODUCE_FOLD` at a time for each kept pool entry, with the draft as `data` and the entry's bytes as `state_b`: each work adds the entry to the draft in place. The kinds in turn (proposer slashings, attester slashings, voluntary exits, BLS changes, attestations, sync committee messages), the entries of each in the pool's order; `cursor` keeps the kind's turn at byte 144 and `filter_slot` the next pool index.
+  - `NODE_PRODUCE_FOLD` (3): a `NODE_ACT_BYTES_NEW` of `ProduceDraft__size` bytes, the draft; then one `NODE_WORK_PRODUCE_FOLD` at a time for each kept pool entry, with the draft as `data` and the entry's bytes as `state_b`: each work adds the entry to the draft in place. The kinds in turn (proposer slashings, attester slashings, voluntary exits, BLS changes, attestations, sync committee messages, payload attestation messages), the entries of each in the pool's order; `cursor` keeps the kind's turn at byte 144 and `filter_slot` the next pool index.
   - While a work of the entry, or its engine_getPayload, is in flight, the entry has `API_STREAM_BUSY`; when it is done, `API_STREAM_BUSY` clears, and with `API_STREAM_GONE` the entry ends with its draft, engine result and state, and answers nothing.
   - `NODE_PRODUCE_ETH1` (6), after the last fold: a `NODE_ACT_BYTES_PUT` of an `Eth1Snapshot` to a new id: with `eth1_state` 1 the `eth1_blocks` entries, the `eth1_deposits` entries from `eth1_deposit_index`, at most `MAX_DEPOSITS`, and every `eth1_leaves` root; else none. Then a `NODE_WORK_PRODUCE_ETH1` of the copy as `state_a`, the draft as `data` and the snapshot as `state_b`. When it is done the snapshot's bytes go; its result `LANTERN_INVALID_DEPOSITS`: 500; else the entry goes on to `NODE_PRODUCE_BID` or the build.
   - `NODE_PRODUCE_BID` (5), after the eth1 phase, while the header call is in flight: the entry waits, with no work.
@@ -717,6 +719,13 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
     - Going on: with an answer at byte 160, a `NODE_WORK_PRODUCE_BID` of the copy as `state_a` and the answer as `data`. Its result `LANTERN_OK`: the bid, the event's bytes, in a `NODE_ACT_BYTES_PUT` to a new id at byte 160; another result: 0 there. Then the answer's bytes go (`NODE_ACT_BYTES_FREE`). Then the build; with no answer, the build at once.
   - `NODE_PRODUCE_BUILD` (4): a `NODE_WORK_PRODUCE_BLOCK` of the copy as `state_a`, the draft as `data`, the engine's result as `state_b` and the bid at byte 160 as `state_c` (0 for none); its result's bytes become `data`, execution_payload_value goes to `root` and consensus_block_value to `filter_slot`, 1 at `NodeEvent_checkpoint` sets `API_STREAM_PRODUCE_BLINDED`, `cursor` becomes zero, and the entry answers them as getBlockV2 answers a block's bytes, with the headers and the JSON of beacon-api.md. The copy, the draft, the result and the bid then go (`NODE_ACT_STATE_FREE`, `NODE_ACT_BYTES_FREE`).
   - An entry that ends in another way loses the same ids; with its header call in flight, the call answers no entry.
+- Block production of gloas (beacon-api.md, produceBlockV4): an entry of `API_OP_PRODUCE_BLOCK_V3` with `API_STREAM_PRODUCE_V4`, and `API_STREAM_PRODUCE_INCLUDED` with `include_payload` true, through the phases of produceBlockV3 with these changes:
+  - `cursor`: `builder_boost_factor` 0 at byte 136, so no header call; at byte 200 (`PRODUCE_BODY`) the id of the body's bytes while the check is in flight, else 0; at byte 208 (`PRODUCE_PARENT`) the `head_root` of the entry's start, the root of the block its state is the post-state of (32 bytes).
+  - `NODE_PRODUCE_STATE`: the body's bytes go in a `NODE_ACT_BYTES_PUT` to a new id at byte 200; the `NODE_WORK_PRODUCE_CHECK` has them as `data` and `arg` 1 for an SSZ body (`Content-Type`), else 0. Its result `LANTERN_INVALID_ENCODING`: 400. When it is done, the body's bytes go.
+  - `NODE_PRODUCE_PAYLOAD`: the ready payload is taken when also `payload_full` is lantern_node_build_on_full of the store's node of `head_root` with `head_status` and `slot`; else the preparation of `slot`, once, as for no ready payload. After it, the ready payload is taken whatever its `payload_full`.
+  - `NODE_PRODUCE_BUILD`: `state_c` the `envelope_id` of the `NodeBlock` of the root at byte 208, 0 for none; the result's bytes are the gloas `BlockContents`.
+  - The cache, when the build is done: the result's bytes also go in a `NODE_ACT_BYTES_PUT` to a new id, `produced_id`, with `produced_slot` `slot` and `produced_root` the envelope's `beacon_block_root`; the `produced_id` before goes (`NODE_ACT_BYTES_FREE`).
+  - The answer: `data` the result's bytes with `API_STREAM_PRODUCE_INCLUDED`, else in a `NODE_ACT_BYTES_PUT` the bytes of its block alone (from the offset in the first 4 bytes of the `BlockContents` to the offset in the next 4); with the headers and the JSON of beacon-api.md (produceBlockV4).
 - engine_getPayload answered: lantern_engine_json_decode of the `result` (`result_offset` and `result_length` in the body) as the fork's `ExecutionPayload` (bellatrix) or `GetPayloadResult`, its SSZ bytes in a `NODE_ACT_BYTES_PUT` as the entry's `filter_index`; the entry goes on to `NODE_PRODUCE_FOLD`. A failed call, or a result that does not decode: 500. The call ends.
 - Block publishing (beacon-api.md, publishBlockV2): a `NodeApi` entry of `API_OP_PUBLISH_BLOCK_V2`, its `member` the phase, `fork` the fork of `consensus_version`, `cursor` the level of `broadcast_validation` at byte 0, the answer flags at byte 8 and the blob count at byte 16, `data` the body's bytes, `filter_slot` the block's bytes, `filter_index` the sidecars' buffer, `root` the block's root and `slot` its slot (each id 0 until it is made). While a work of it is in flight it has `API_STREAM_BUSY`. A closed connection ends it as a produceBlockV3's (above), its ids gone and no answer, before its check passes; once its check passes, the publish and the import go on and the entry ends with no answer. The phases, in order:
   - `NODE_PUBLISH_DECODE` (1): a `NODE_ACT_BYTES_PUT` of the request's body to a new id, the entry's `data`, and a `NODE_WORK_PUBLISH_DECODE` of it, `arg` the fork + 2^8 with an SSZ body. Its result but `LANTERN_VALID`: 400. Else the event's bytes, the `SignedBeaconBlock`, go in a `NODE_ACT_BYTES_PUT` to a new id, the entry's `filter_slot`; the entry takes `root` from `NodeEvent_root`, `slot` from `NodeEvent_index` and the blob count from `NodeEvent_checkpoint` (gloas: its bid's). A slot of another fork than `fork`: 400. A root of a `NodeBlock` but `NODE_BLOCK_INVALID`: 200, and the entry ends with its ids.
@@ -799,6 +808,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - A stream: the first free `NodeApi` entry, else the next, with the connection, the operation, the answer flags (`API_STREAM_CLOSE`, `API_STREAM_HTTP10`), `API_STREAM_SSZ` for `response` `API_TYPE_SSZ`, `API_STREAM_OPTIMISTIC` and `API_STREAM_FINALIZED` as beacon-api.md gives `execution_optimistic` and `finalized`, the slot of the block or the state and its fork, and `sent` and `cursor` zero; then a `NODE_WORK_API_CHUNK` of it, and `API_STREAM_BUSY`.
   - getBlockV2, getBlindedBlock and getBlockAttestationsV2: `data` the block's bytes; with none, the error 404 and no stream.
   - getSignedExecutionPayloadEnvelope: `data` the bytes of the block's envelope (lantern_node_api_envelope); with none, the error 404 and no stream.
+  - getExecutionPayloadEnvelope: `data` the cache (`produced_id`) of beacon-api.md, without `API_STREAM_OWN`; a BYTES_FREE of a new cache's gives it to the entry (lantern_node_ids). Each chunk takes the envelope of those `BlockContents` bytes, from the offset at byte 4 to the offset at byte 8, as its bytes; offsets past the bytes or out of order give the result `LANTERN_INVALID_ENCODING`.
   - getStateV2: a `NODE_ACT_STATE_BYTES` of the state (the copy at its slot, then the copy's `NODE_ACT_STATE_FREE`) to a new id, which is `data`, with `API_STREAM_OWN`.
   - The pending streams: `state` the state's id, with `API_STREAM_OWN_STATE` when it is the lookup's copy; `data` 0; `fork` the fork of the state's slot.
   - The five validator streams: `state` the state's id, with `API_STREAM_OWN_STATE` when it is the lookup's copy; the route's `statuses` at byte 8 of `cursor`; with `id` items, `data` a `NODE_ACT_BYTES_PUT` of the route's list of `ValidatorRef` items to a new id, with `API_STREAM_OWN`; else `data` 0.
@@ -931,15 +941,15 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_SYNC_BLOCK`: lantern_node_block_root of the fork of the block's slot, its root at `NodeEvent_root` and its blob count at `NodeEvent_index`.
 - `NODE_WORK_BACKFILL`: lantern_node_block_root of the fork of the block's slot, its root at `NodeEvent_root`; then, for `LANTERN_VALID`, lantern_node_backfill of the fork of the slot of `state_a`, of the block in `data` and that root.
 - `NODE_WORK_NEW_PAYLOAD`: with no `state_a`, lantern_node_new_payload of the fork of the block's slot (bellatrix to fulu; before bellatrix and from gloas `LANTERN_NO_PAYLOAD`); with `state_a` (gloas), lantern_node_new_payload of gloas of the envelope in `data` with `state_a` its block's post-state (a `state_a` before gloas: `LANTERN_NO_PAYLOAD`). Its request is a ByteList at `NodeEvent_chunk`. The event's `size` then covers it.
-- `NODE_WORK_PREPARE_PAYLOAD`: of the fork of the slot of `state_a`: the `proposers` entry of get_beacon_proposer_index of `state_a` whose `until_epoch` is above the epoch of the state's slot, else the result `LANTERN_NO_PAYLOAD`; lantern_get_payload_attributes of `state_a` with its `fee_recipient` and the node's config (gloas: lantern_node_payload_attributes of gloas with the store, `state_a`, `data` and a `NodePrepare` of the head the store's node of `payload_root` with the payload status `PAYLOAD_STATUS_FULL` when `target` has 4, else `PAYLOAD_STATUS_EMPTY`, the proposer's `fee_recipient` and the node's seen); then engine_forkchoiceUpdated with those attributes and the id `arg`, its head the `block_hash` of the store's node of `payload_root` (the state's `latest_execution_payload_header.block_hash`, prepare_execution_payload's `parent_hash`; gloas: lantern_node_el_hash of that node with the `full` of the `NodePrepare`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no such node, `LANTERN_NO_PAYLOAD` when it is zero), its safe and finalized hashes as for `NODE_WORK_FORKCHOICE`, as a ByteList at `NodeEvent_chunk` in an HTTP POST as `NODE_WORK_FORKCHOICE` writes it; the proposer's index at `NodeEvent_index`. With 2 in `target`: after the request's ByteList, at its size rounded up to 8, the text of the payload_attributes event (beacon-api.md, eventstream) as a ByteList, its parent block number and hash from lantern_node_payload_parent of the fork of the state's slot (gloas: the hashes of the request's `ForkchoiceState`). The event's `size` then covers the request and the text. With 1 in `target`, a proposer with no `proposers` entry takes a fee recipient of zero bytes.
+- `NODE_WORK_PREPARE_PAYLOAD`: of the fork of the slot of `state_a`: the `proposers` entry of get_beacon_proposer_index of `state_a` whose `until_epoch` is above the epoch of the state's slot, else the result `LANTERN_NO_PAYLOAD`; lantern_get_payload_attributes of `state_a` with its `fee_recipient` and the node's config (gloas: lantern_node_payload_attributes of gloas with the store, `state_a`, `data` and a `NodePrepare` of the head the store's node of `payload_root` with the payload status `PAYLOAD_STATUS_FULL` when `target` has 4, else `PAYLOAD_STATUS_EMPTY`, the proposer's `fee_recipient` and the node's seen); then engine_forkchoiceUpdated with those attributes and the id `arg`, its head the `block_hash` of the store's node of `payload_root` (the state's `latest_execution_payload_header.block_hash`, prepare_execution_payload's `parent_hash`; gloas: lantern_node_el_hash of that node with the `full` of the `NodePrepare`; `LANTERN_INVALID_UNKNOWN_BLOCK` when the store has no such node, `LANTERN_NO_PAYLOAD` when it is zero), its safe and finalized hashes as for `NODE_WORK_FORKCHOICE`, as a ByteList at `NodeEvent_chunk` in an HTTP POST as `NODE_WORK_FORKCHOICE` writes it; the proposer's index at `NodeEvent_index`, and at `NodeEvent_checkpoint` the `full` of the `NodePrepare` in gloas, else 0. With 2 in `target`: after the request's ByteList, at its size rounded up to 8, the text of the payload_attributes event (beacon-api.md, eventstream) as a ByteList, its parent block number and hash from lantern_node_payload_parent of the fork of the state's slot (gloas: the hashes of the request's `ForkchoiceState`). The event's `size` then covers the request and the text. With 1 in `target`, a proposer with no `proposers` entry takes a fee recipient of zero bytes.
 - `NODE_WORK_GET_PAYLOAD`: lantern_engine_get_payload of the fork of the slot of the `NodeApi` entry at `target` with `payload_id` and the id `arg`, in an HTTP POST as `NODE_WORK_FORKCHOICE` writes it, as a ByteList at `NodeEvent_chunk`.
-- `NODE_WORK_PRODUCE_CHECK`: lantern_node_produce_check of the fork of the slot of `state_a`, for the `NodeApi` entry at `target`: get_beacon_proposer_index of the state at `NodeEvent_root`, and at byte 8 of it 1 when the chain is healthy, else 0; with `skip_randao_verification` a `randao_reveal` that is not the point at infinity, else one that fails process_randao's check for that proposer: the result `LANTERN_INVALID_RANDAO_REVEAL` (400).
+- `NODE_WORK_PRODUCE_CHECK`: lantern_node_produce_check of the fork of the slot of `state_a`, for the `NodeApi` entry at `target`: get_beacon_proposer_index of the state at `NodeEvent_root`, and at byte 8 of it 1 when the chain is healthy, else 0; with `skip_randao_verification` a `randao_reveal` that is not the point at infinity, else one that fails process_randao's check for that proposer: the result `LANTERN_INVALID_RANDAO_REVEAL` (400). With `data` (produceBlockV4) first lantern_node_builder_config of gloas with `data`, JSON with `arg` 0 and SSZ with `arg` 1, its value at `NodeEvent_chunk`; a body that is no `BuilderConfig`: the result `LANTERN_INVALID_ENCODING` (400).
 - `NODE_WORK_ETH1_CHECK`: lantern_node_eth1_check of the fork of the slot of `state_a`: its two u64 at `NodeEvent_index` and `NodeEvent_checkpoint`.
 - `NODE_WORK_CUSTODY`: lantern_node_custody of the fork of the slot of `state_a`, with the store's epoch: its count at `NodeEvent_index`.
 - `NODE_WORK_RECONSTRUCT`: lantern_node_reconstruct of `data` into the ByteList `state_b` in place, with `settings`; its status for a short `scratch`, else the result.
 - `NODE_WORK_PRODUCE_ETH1`: lantern_node_produce_eth1 of the fork of the slot of `state_a`, with the draft `data`, the snapshot `state_b` and the node's config; its status is the result.
-- `NODE_WORK_PRODUCE_FOLD`: lantern_node_produce_fold of the fork of the slot of `state_a`: the pool entry `state_b` joins the draft `data` in place when the rules of beacon-api.md take it at `state_a`; `arg` its topic, + 2^8 times its `NodePool` `fork`, + 2^16 times its `member`.
-- `NODE_WORK_PRODUCE_BLOCK`: lantern_node_produce_block of the fork of the slot of `state_a`, from the draft `data`, the engine's result `state_b` and the bid `state_c` (a ByteList, or 0), with the request of the entry at `target` and the node's config: the fork's `BeaconBlock`, `BlockContents` or `BlindedBeaconBlock` in SSZ bytes as a ByteList at `NodeEvent_chunk`, execution_payload_value at `NodeEvent_root` (32 bytes), consensus_block_value in Gwei at `NodeEvent_index`, and 1 at `NodeEvent_checkpoint` for a blinded block, else 0.
+- `NODE_WORK_PRODUCE_FOLD`: lantern_node_produce_fold of the fork of the slot of `state_a`, with the node's config: the pool entry `state_b` joins the draft `data` in place when the rules of beacon-api.md take it at `state_a`; `arg` its topic, + 2^8 times its `NodePool` `fork`, + 2^16 times its `member`.
+- `NODE_WORK_PRODUCE_BLOCK`: lantern_node_produce_block of the fork of the slot of `state_a`, from the draft `data`, the engine's result `state_b` and the bid `state_c` (a ByteList, or 0; gloas: the envelope of the parent block, or 0), with the request of the entry at `target` and the node's config: the fork's `BeaconBlock`, `BlockContents` or `BlindedBeaconBlock` in SSZ bytes as a ByteList at `NodeEvent_chunk`, execution_payload_value at `NodeEvent_root` (32 bytes), consensus_block_value in Gwei at `NodeEvent_index`, and 1 at `NodeEvent_checkpoint` for a blinded block, else 0.
 - `NODE_WORK_PRODUCE_BID`: of the builder's answer `data` (beacon-api.md, produceBlockV3, the builder): lantern_http_parse_response with `eof` 1, its body unchunked at the end of `scratch` (`LANTERN_INVALID_HTTP` when it gives no response); a status other than 200, the result `LANTERN_NO_BID`; the body an object whose first member `version` is a string and whose first member `data` is a value, other members skipped (else `LANTERN_INVALID_JSON`); `version` the name of the fork of the slot of `state_a` (else `LANTERN_INVALID_BID`). Then lantern_node_produce_bid of that fork, of the text of `data`, with the request of the entry at `target` and the node's config: the `SignedBuilderBid` in SSZ bytes as a ByteList at `NodeEvent_chunk`.
 - `NODE_WORK_PUBLISH_DECODE`: lantern_node_publish_decode of the fork `arg` & 255, of the body in `data`, JSON or with `arg` bit 8 SSZ, with bit 9 a blinded block, with bit 10 an envelope and bit 11 its Contents: the `SignedBeaconBlock` in SSZ bytes as a ByteList at `NodeEvent_chunk`, its hash_tree_root of the message at `NodeEvent_root`, its slot at `NodeEvent_index`, and the `blobs` of lantern_node_block_root at `NodeEvent_checkpoint` (from deneb the count of its body's `blob_kzg_commitments`, in gloas its bid's). An envelope: the `SignedExecutionPayloadEnvelope` at `NodeEvent_chunk`, its `beacon_block_root` at `NodeEvent_root`, its payload's `slot_number` at `NodeEvent_index`, and the blob count of its Contents at `NodeEvent_checkpoint`. `LANTERN_INVALID_ENCODING` for a body that is no value of the fork's type, or whose counts do not match (beacon-api.md).
 - `NODE_WORK_PUBLISH_SIDECARS`: lantern_node_publish_sidecars of the fork of the entry, of the body in `data`, into the ByteList `state_b` in place: the sidecars of beacon-api.md, each a ByteList, back to back.
@@ -989,7 +999,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 - `NODE_WORK_API_CHUNK`: the next chunk of the answer of the `NodeApi` entry at index `arg` (beacon-api.md, lantern_node_api_event, the streamed answers), from the SSZ bytes in `data`, at `NodeEvent_api` of the event: the entry's `sent` and `flags` and its `cursor` after the chunk, then a ByteList of the chunk's bytes at `NodeEvent_api_bytes`, offset 24; the event's `size` then covers it.
   - A chunk is at most `NODE_API_CHUNK` (65536) bytes, and at most the room of the event after the ByteList's header. With less than `NODE_API_FIRST_ROOM` (1024) bytes of room for the first chunk, or 64 for a later one (1024 for a validator stream, which writes an item in each chunk): `LANTERN_BUFFER_TOO_SMALL`.
   - The first chunk, without `API_STREAM_STARTED`: the head of the answer, then as much of the body as fits; it sets `API_STREAM_STARTED`. A later chunk goes on with the body.
-  - `data` of no bytes, or whose slot is not the entry's `slot` (a state's u64 at byte 40, a `SignedBeaconBlock`'s at byte 100, a `SignedExecutionPayloadEnvelope`'s its payload's `slot_number` at byte `NODE_ENVELOPE_SLOT_END` - 8; of produceBlockV3 a `BeaconBlock`'s at byte 0, and from deneb at the offset in the first 4 bytes of the `BlockContents`, and with `API_STREAM_PRODUCE_BLINDED` a `BlindedBeaconBlock`'s at byte 0), gives the result `LANTERN_INVALID_ENCODING`.
+  - `data` of no bytes, or whose slot is not the entry's `slot` (a state's u64 at byte 40, a `SignedBeaconBlock`'s at byte 100, a `SignedExecutionPayloadEnvelope`'s its payload's `slot_number` at byte `NODE_ENVELOPE_SLOT_END` - 8, an `ExecutionPayloadEnvelope`'s at byte `NODE_ENVELOPE_SLOT_END` - 108; of produceBlockV3 a `BeaconBlock`'s at byte 0, and from deneb at the offset in the first 4 bytes of the `BlockContents`, and with `API_STREAM_PRODUCE_BLINDED` a `BlindedBeaconBlock`'s at byte 0; of produceBlockV4 with `API_STREAM_PRODUCE_INCLUDED` at the offset in the first 4 bytes of the gloas `BlockContents`, else a `BeaconBlock`'s at byte 0), gives the result `LANTERN_INVALID_ENCODING`.
   - The pending streams: the items of lantern_node_pending of the fork `fork` of `state_a` (`kind` lantern_api_pending_kind: 0 for getPendingDeposits, 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments, 4 getBuilderPendingWithdrawals). JSON: the head and `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[`, then from the index at byte 0 of the cursor (`position`) the JSON of each item as many as fit, with `,` between, then `]}`; `position` then the next index. SSZ: the items' bytes, as the SSZ bytes of a getStateV2 (their count times their size is the `Content-Length`), from `sent`. A `state_a` whose slot is not the entry's gives the result `LANTERN_INVALID_SLOT`, and `LANTERN_NO_STATE_ANSWER` of lantern_node_pending the result `LANTERN_INVALID_ENCODING`.
   - The validator streams: the items of the validators of `state_a` from the index at byte 0 of the cursor (`position`), with the status bits at byte 8 of it and the `ValidatorRef` items of `data` (none with `data` 0), as many as fit; `position` then the next index. A `state_a` whose slot is not the entry's gives the result `LANTERN_INVALID_SLOT`.
   - Their `scratch`: 8 bytes for every 64 validators, a bit for each that the items name; with public keys among the items, 8 bytes more for each slot of a table of the keys, the least power of two at least twice their count.
@@ -1005,8 +1015,9 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
   - A pool stream with `API_STREAM_SSZ` (getProposerPreferences): the head, then with `data` the bytes of the pool entry at `slot` from the count in the first word of `cursor`, as many as the chunk holds, the count after them; once it is the bytes' length, `API_STREAM_ITEMS` and `API_STREAM_ITEM_DONE` in the event. With `data` 0: no bytes, and `API_STREAM_DONE`. The answer has `Content-Length` when its first chunk is the whole answer; else it is chunked, or for HTTP/1.0 ends with the connection's close.
   - getPoolAttestationsV2, an entry of a fork from electra: its bytes are a `SingleAttestation`, and the JSON is that of the electra `Attestation` of it, written at the end of `scratch` (`NODE_POOL_ATTESTATION_ROOM`, 1024 bytes): `aggregation_bits` of the committee's length (`member` / 2^16) with the bit at the attester's place (`member` % 2^16), its `data` and `signature`, and `committee_bits` with the bit of its `committee_index`, as the spec's aggregation of a single attester gives it. Bytes that are no `SingleAttestation`, a member of a place not below the length or of a length above `MAX_VALIDATORS_PER_COMMITTEE`, and a `committee_index` not below `MAX_COMMITTEES_PER_SLOT` give the result `LANTERN_INVALID_ENCODING`.
   - SSZ: the bytes of `data` from `sent`; `sent` counts them.
-  - JSON: the body's start, then lantern_json_encode_ssz of `cursor` (lantern_node_json of the fork of the entry, `SignedBeaconBlock` for getBlockV2, `SignedExecutionPayloadEnvelope` (`NODE_JSON_ENVELOPE`) for getSignedExecutionPayloadEnvelope and `BeaconState` for getStateV2), then `}` once the cursor is whole. getBlindedBlock: lantern_node_blinded_block of the fork of the entry, of `data`, into a ByteList at the end of `scratch` with room for the bytes of `data` + 1024 (a header's SSZ bytes, at most 616, are at most 108 more than its payload's), then its SSZ bytes, or its JSON by lantern_node_json of `NODE_JSON_BLINDED_BLOCK`, as the bytes of getBlockV2; each chunk makes it again from `data`. getBlockAttestationsV2: the fork's `Attestations` (`NODE_JSON_ATTESTATIONS`) of the bytes of the body's `attestations` in `data`, the same in every fork: the message from the 4-byte offset at byte 0, its body from the offset at byte 80 of the message, the list from the offset at byte 208 of the body to the offset at byte 212 (`deposits`), its bytes copied into a ByteList at the end of `scratch`. Offsets past the bytes or out of order give the result `LANTERN_INVALID_ENCODING`; a `scratch` without room for that ByteList, `LANTERN_BUFFER_TOO_SMALL`. A first chunk that holds the whole body has `Content-Length`; else, with `API_STREAM_HTTP10`, it sets `API_STREAM_CLOSE`, and else `API_STREAM_CHUNKED`, and each chunk then holds the body's bytes in one chunk of RFC 9112 section 7.1, the last also `0` CRLF CRLF.
+  - JSON: the body's start, then lantern_json_encode_ssz of `cursor` (lantern_node_json of the fork of the entry, `SignedBeaconBlock` for getBlockV2, `SignedExecutionPayloadEnvelope` (`NODE_JSON_ENVELOPE`) for getSignedExecutionPayloadEnvelope, `ExecutionPayloadEnvelope` (`NODE_JSON_EXECUTION_PAYLOAD_ENVELOPE`) for getExecutionPayloadEnvelope and `BeaconState` for getStateV2), then `}` once the cursor is whole. getBlindedBlock: lantern_node_blinded_block of the fork of the entry, of `data`, into a ByteList at the end of `scratch` with room for the bytes of `data` + 1024 (a header's SSZ bytes, at most 616, are at most 108 more than its payload's), then its SSZ bytes, or its JSON by lantern_node_json of `NODE_JSON_BLINDED_BLOCK`, as the bytes of getBlockV2; each chunk makes it again from `data`. getBlockAttestationsV2: the fork's `Attestations` (`NODE_JSON_ATTESTATIONS`) of the bytes of the body's `attestations` in `data`, the same in every fork: the message from the 4-byte offset at byte 0, its body from the offset at byte 80 of the message, the list from the offset at byte 208 of the body to the offset at byte 212 (`deposits`), its bytes copied into a ByteList at the end of `scratch`. Offsets past the bytes or out of order give the result `LANTERN_INVALID_ENCODING`; a `scratch` without room for that ByteList, `LANTERN_BUFFER_TOO_SMALL`. A first chunk that holds the whole body has `Content-Length`; else, with `API_STREAM_HTTP10`, it sets `API_STREAM_CLOSE`, and else `API_STREAM_CHUNKED`, and each chunk then holds the body's bytes in one chunk of RFC 9112 section 7.1, the last also `0` CRLF CRLF.
   - produceBlockV3: the JSON of lantern_node_json of `NODE_JSON_BEACON_BLOCK`, from deneb `NODE_JSON_BLOCK_CONTENTS`, and with `API_STREAM_PRODUCE_BLINDED` `NODE_JSON_BLINDED_BEACON_BLOCK`; the head's fields and the body's start of beacon-api.md, `true` for the blinded block.
+  - produceBlockV4: the JSON of `NODE_JSON_BLOCK_CONTENTS` with `API_STREAM_PRODUCE_INCLUDED`, else of `NODE_JSON_BEACON_BLOCK`; the head's fields and the body's start of beacon-api.md.
   - The chunk that ends the body sets `API_STREAM_DONE`.
   - getAggregatedAttestationV2: the room of a pool stream's chunk. The aggregate in `cursor`: the root at byte 0, the count at 32, the committee length at 40, `data` at 48, `signature` at 176, the bits from 272.
   - With `API_STREAM_FOLD` and `data`: no bytes, and `API_STREAM_ITEM_DONE`. `data` is the pool entry's: of the fork `sent` from electra a `SingleAttestation` (240 bytes) with its place `member` % 2^16 and its committee's length `member` / 2^16, before electra an `Attestation` (the offset 228, at most 228 + MAX_VALIDATORS_PER_COMMITTEE / 8 + 1 bytes) with its first bit set as its place and its bits' length. The entry joins when lantern_node_data_root of the fork `fork` of its `data` is the root, and, after the first, its length is the aggregate's and its place's bit is clear: the first gives the length, `data` and `signature`; a later one's signature is added by crypto_bls_aggregate of a `BlsSignatureList` of the two at the end of `scratch`. Its place's bit is set and the count goes up. Bytes that are no such attestation, a length above `MAX_VALIDATORS_PER_COMMITTEE`, a place not below the length, and a signature crypto_bls_aggregate rejects give the result `LANTERN_INVALID_ENCODING`.
@@ -1255,8 +1266,8 @@ lantern_node_payload_attributes(store, prepare, state, data, scratch, out) -> st
 
 ### Function does
 
-- A head whose block's epoch is before `GLOAS_FORK_EPOCH`: it builds on the payload, with the requests `ExecutionRequests.empty()`.
-- Else should_build_on_full(store, head, state.slot) of gloas `fork-choice.md`; on the payload: the requests are the `execution_requests` of the envelope in `data`.
+- A head whose block's epoch is before `GLOAS_FORK_EPOCH`: it builds on the payload (lantern_node_build_on_full), with the requests `ExecutionRequests.empty()`.
+- Else lantern_node_build_on_full(store, head, state.slot); on the payload: the requests are the `execution_requests` of the envelope in `data`.
 - `full` takes 1 when it builds on the payload, else 0.
 - The preferences: the `SeenRoot` of seen (`prepare.seen`) of kind `SEEN_ROOT_PREFERENCES`, its slot `state.slot` and its root get_shuffling_dependent_root(store, head root, the epoch of `state.slot`). With one: `fee_recipient` and `target_gas_limit` take its own. With none, or a dependent slot before the store's oldest node: `target_gas_limit` takes the `gas_limit` of `state.latest_execution_payload_bid`, and `fee_recipient` stays.
 - Then lantern_get_payload_attributes of `state`, the preferences at `prepare.fee_recipient`, the store's config, `scratch`, `out` and the requests when it builds on the payload (else 0).
@@ -1276,6 +1287,98 @@ lantern_node_payload_attributes(store, prepare, state, data, scratch, out) -> st
 - Symbol: `lantern_<fork>_node_payload_attributes` in the object of gloas, with `_` before it on macOS; `lantern_node_payload_attributes` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `store`, `prepare`, `state`, `data`, `scratch`, `out`.
+
+## Function `lantern_node_build_on_full`
+
+Whether a proposer builds on the payload of the head's block, for gloas.
+
+### Signature
+
+```
+lantern_node_build_on_full(store, head, slot) -> flag
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `store` | input | `Store` |
+| `head` | input | `ForkChoiceNode` of the head: its node index, its payload status (`PAYLOAD_STATUS_EMPTY` or `PAYLOAD_STATUS_FULL`) |
+| `slot` | input | u64: the slot of the block to propose |
+
+### Returns
+
+- 1 when the proposer builds on the payload, else 0.
+
+### Caller must
+
+- The node index of `head` is a node of `store`.
+
+### Function does
+
+- A head whose block's epoch is before `GLOAS_FORK_EPOCH`: 1, its payload is in its block.
+- Else should_build_on_full(store, head, slot) of gloas `fork-choice.md` (lantern_should_build_on_full).
+
+### Function never
+
+- Makes an OS call.
+- Writes memory.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_node_build_on_full` in the object of gloas, with `_` before it on macOS; `lantern_node_build_on_full` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64.
+- Argument order: `store`, `head`, `slot`.
+
+## Function `lantern_node_builder_config`
+
+The `BuilderConfig` of a produceBlockV4 body (beacon-api.md), for gloas.
+
+### Signature
+
+```
+lantern_node_builder_config(body, json, scratch, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `body` | input | ByteList: the request's body |
+| `json` | input | u64: 1 for a JSON body, 0 for SSZ |
+| `scratch` | scratch | `Scratch` |
+| `out` | output | ByteList, its `size` set: the SSZ bytes of the `BuilderConfig` |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the value.
+- `LANTERN_INVALID_ENCODING`: the body is no `BuilderConfig`: JSON that lantern_json_decode refuses, or SSZ bytes that are no value of the type.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` or `out` is short.
+
+### Function does
+
+- JSON: lantern_json_decode of `BuilderConfig` (types.inc, beacon-APIs v5.0.0-beta.0 `types/gloas`) into `out`; SSZ: the body's bytes copied into `out`.
+- Then lantern_node_decode of `out`: a value of the type.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_node_builder_config` in the object of gloas, with `_` before it on macOS; `lantern_node_builder_config` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64.
+- Argument order: `body`, `json`, `scratch`, `out`.
 
 ## Function `lantern_node_block_root`
 
@@ -2424,7 +2527,7 @@ A pool entry added to the `ProduceDraft` of a block to produce, when the rules o
 ### Signature
 
 ```
-lantern_node_produce_fold(state, entry, draft, arg, scratch) -> status
+lantern_node_produce_fold(state, entry, draft, arg, scratch, config) -> status
 ```
 
 ### Arguments
@@ -2436,6 +2539,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch) -> status
 | `draft` | state | ByteList: a `ProduceDraft` from offset 24 |
 | `arg` | input | u64: the entry's topic, + 2^8 times its `NodePool` `fork`, + 2^16 times its `member` |
 | `scratch` | scratch | `Scratch` |
+| `config` | input | `Config`; read in gloas only |
 
 ### Returns
 
@@ -2452,6 +2556,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch) -> status
 - A voluntary exit, proposer slashing, BLS change (from capella) or attester slashing of the fork's type: a record in the operations area while the kind has fewer than its limit, and when it does not clash with the draft's records (the kinds before it fold first): an attester slashing needs an index in both attestations (sorted, as is_valid_indexed_attestation holds them) that is no proposer slashing's proposer; a voluntary exit's validator must be no proposer slashing's proposer and in both attestations of no attester slashing.
 - An attestation of the fork's type (`SingleAttestation` from electra, its place and length from `member`; an `Attestation` before, its place its one bit): when process_attestation's checks of slot, target and source hold at the state, its place joins the `DraftAggregate` of its data and committee index, a new one when there is none; a place already set, or another length, leaves it out. Its signature joins the aggregate's by crypto_bls_aggregate.
 - A sync committee message (from altair) of the state's slot - 1 with the block's parent root: each place of its validator's public key in the state's `current_sync_committee` not set yet is set, and for each its signature joins the aggregate's.
+- A payload attestation message (gloas `validator.md`, Payload attestations), when its `data.slot` is the state's slot - 1, its `data.beacon_block_root` the block's parent root (hash_tree_root of the state's `latest_block_header`), and that header's `slot` the state's slot - 1: each position of its `validator_index` in get_ptc(state, `data.slot`) (lantern_ptc_at) not set yet in the draft's `ptc` entry of its data is set, and for each its signature joins the entry's; a validator at no position, or no position left, leaves it out.
 
 ### Function never
 
@@ -2466,7 +2571,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch) -> status
 - Role: L0.
 - Symbol: `lantern_<fork>_node_produce_fold` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_produce_fold` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
-- Argument order: `state`, `entry`, `draft`, `arg`, `scratch`.
+- Argument order: `state`, `entry`, `draft`, `arg`, `scratch`, `config`.
 
 ## Function `lantern_node_reconstruct`
 
@@ -2675,7 +2780,7 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
 | `request` | input | The 188 bytes of the entry's `cursor`: lantern_node_produce_check's `request`, `builder_boost_factor` at byte 136, the registration's fee recipient at byte 168 |
 | `config` | input | `Config` |
 | `result` | input | ByteList: the SSZ bytes of the engine's result, or 0 |
-| `bid` | input | ByteList: the SSZ bytes of a valid `SignedBuilderBid` of the fork, or 0 |
+| `bid` | input | ByteList: the SSZ bytes of a valid `SignedBuilderBid` of the fork, or 0; gloas: of the `SignedExecutionPayloadEnvelope` of the parent block, or 0 |
 | `scratch` | scratch | `Scratch` |
 | `out` | output | ByteList, its `size` set: the SSZ bytes of the fork's `BeaconBlock`, from deneb of `BlockContents`; a blinded block: of `BlindedBeaconBlock` |
 | `values` | output | [`ProduceValues`](#type-producevalues) |
@@ -2702,6 +2807,14 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
   - `state_root`: the state's `latest_block_header.body_root` becomes the hash_tree_root of the blinded body (that of the builder's full body), its `latest_execution_payload_header.transactions_root` the header's; then hash_tree_root of the state.
   - `execution_payload_value`: the bid's `value`; `consensus_block_value` as above, with the stand-in's withdrawals; 1 at `blinded`.
   - The bid is not checked again: lantern_node_produce_bid checks it.
+- Gloas (beacon-api.md, produceBlockV4): the body's operations, attestations and sync aggregate as above, then:
+  - The payload: the result's `execution_payload`. On the parent's payload (full) when its `parent_hash` is the `block_hash` of the state's `latest_execution_payload_bid`; on the empty parent when it is that bid's `parent_block_hash`; else `LANTERN_INVALID_PARENT_PAYLOAD`.
+  - `signed_execution_payload_bid` the self-build bid (gloas `validator.md` and `builder.md`): `parent_block_hash` the payload's `parent_hash`, `parent_block_root` the block's `parent_root`, `block_hash`, `prev_randao`, `fee_recipient` and `gas_limit` the payload's, `builder_index` `BUILDER_INDEX_SELF_BUILD`, `slot` the state's, `value` and `execution_payment` 0, `blob_kzg_commitments` the bundle's `commitments`, `execution_requests_root` the hash_tree_root of lantern_get_execution_requests of the result's request list; the signature the point at infinity (`0xc0` and 95 zero bytes).
+  - `payload_attestations`: the draft's `ptc` entries with a message, in entry order.
+  - `parent_execution_requests`: on full, the `execution_requests` of the envelope in `bid`, or `ExecutionRequests.empty()` when the parent block (the state's `latest_block_header`) is of a slot before gloas; on empty, `ExecutionRequests.empty()`. On full with neither: `LANTERN_INVALID_UNKNOWN_BLOCK`.
+  - The envelope: `payload` the result's, `execution_requests` those of the bid's root, `builder_index` `BUILDER_INDEX_SELF_BUILD`, `beacon_block_root` the hash_tree_root of the block, `parent_beacon_block_root` the block's `parent_root`.
+  - `out`: the gloas `BlockContents`: the block, the envelope, the bundle's `proofs` as `kzg_proofs` and its `blobs`.
+  - The values as above. No choice of a bid: gloas has no builder-specs bids.
 
 ### Function never
 
@@ -3913,7 +4026,7 @@ lantern_node_json(kind, ssz, cursor, out) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `kind` | input | u64: `NODE_JSON_BLOCK` (0) `SignedBeaconBlock`, `NODE_JSON_STATE` (1) `BeaconState`, `NODE_JSON_EXIT` (2) `SignedVoluntaryExit`, `NODE_JSON_PROPOSER_SLASHING` (3) `ProposerSlashing`, `NODE_JSON_ATTESTER_SLASHING` (4) `AttesterSlashing`, `NODE_JSON_BLS_CHANGE` (5) `SignedBLSToExecutionChange`, `NODE_JSON_ATTESTATION` (6) `Attestation`, `NODE_JSON_SINGLE_ATTESTATION` (7) `SingleAttestation`, `NODE_JSON_ATTESTATIONS` (8) `Attestations`, `NODE_JSON_BLINDED_BLOCK` (9) `SignedBlindedBeaconBlock` from bellatrix, `SignedBeaconBlock` before, `NODE_JSON_BLOB_SIDECAR` (10) `BlobSidecar` of deneb and electra, `NODE_JSON_DATA_COLUMN_SIDECAR` (11) `DataColumnSidecar` from fulu, `NODE_JSON_AGGREGATE_AND_PROOF` (12) `SignedAggregateAndProof`, `NODE_JSON_SYNC_COMMITTEE_MESSAGE` (13) `SyncCommitteeMessage` from altair, `NODE_JSON_SYNC_CONTRIBUTION` (14) `SyncCommitteeContribution` from altair, `NODE_JSON_CONTRIBUTION_AND_PROOF` (15) `SignedContributionAndProof` from altair, `NODE_JSON_COMMITTEE_SUBSCRIPTION` (16) lantern's `BeaconCommitteeSubscription`, `NODE_JSON_SYNC_SUBSCRIPTION` (17) lantern's `SyncCommitteeSubscription` from altair, `NODE_JSON_PROPOSER_PREPARATION` (18) lantern's `ProposerPreparation`, `NODE_JSON_BEACON_BLOCK` (19) `BeaconBlock`, `NODE_JSON_BLOCK_CONTENTS` (20) lantern's `BlockContents` from deneb, `NODE_JSON_LC_BOOTSTRAP` (21) `LightClientBootstrap`, `NODE_JSON_LC_UPDATE` (22) `LightClientUpdate`, `NODE_JSON_LC_FINALITY_UPDATE` (23) `LightClientFinalityUpdate` and `NODE_JSON_LC_OPTIMISTIC_UPDATE` (24) `LightClientOptimisticUpdate`, from altair, `NODE_JSON_VALIDATOR_REGISTRATION` (25) `SignedValidatorRegistrationV1` of builder-specs, `NODE_JSON_BLINDED_BEACON_BLOCK` (26) `BlindedBeaconBlock` from bellatrix, `BeaconBlock` before, `NODE_JSON_BUILDER_BID` (27) `SignedBuilderBid` of builder-specs from bellatrix, `NODE_JSON_ENVELOPE` (28) `SignedExecutionPayloadEnvelope` from gloas, `NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE` (29) `PayloadAttestationMessage`, `NODE_JSON_PAYLOAD_ATTESTATION` (30) `PayloadAttestation`, `NODE_JSON_EXECUTION_PAYLOAD_BID` (31) `SignedExecutionPayloadBid` and `NODE_JSON_PROPOSER_PREFERENCES` (32) `SignedProposerPreferences`, from gloas |
+| `kind` | input | u64: `NODE_JSON_BLOCK` (0) `SignedBeaconBlock`, `NODE_JSON_STATE` (1) `BeaconState`, `NODE_JSON_EXIT` (2) `SignedVoluntaryExit`, `NODE_JSON_PROPOSER_SLASHING` (3) `ProposerSlashing`, `NODE_JSON_ATTESTER_SLASHING` (4) `AttesterSlashing`, `NODE_JSON_BLS_CHANGE` (5) `SignedBLSToExecutionChange`, `NODE_JSON_ATTESTATION` (6) `Attestation`, `NODE_JSON_SINGLE_ATTESTATION` (7) `SingleAttestation`, `NODE_JSON_ATTESTATIONS` (8) `Attestations`, `NODE_JSON_BLINDED_BLOCK` (9) `SignedBlindedBeaconBlock` from bellatrix, `SignedBeaconBlock` before, `NODE_JSON_BLOB_SIDECAR` (10) `BlobSidecar` of deneb and electra, `NODE_JSON_DATA_COLUMN_SIDECAR` (11) `DataColumnSidecar` from fulu, `NODE_JSON_AGGREGATE_AND_PROOF` (12) `SignedAggregateAndProof`, `NODE_JSON_SYNC_COMMITTEE_MESSAGE` (13) `SyncCommitteeMessage` from altair, `NODE_JSON_SYNC_CONTRIBUTION` (14) `SyncCommitteeContribution` from altair, `NODE_JSON_CONTRIBUTION_AND_PROOF` (15) `SignedContributionAndProof` from altair, `NODE_JSON_COMMITTEE_SUBSCRIPTION` (16) lantern's `BeaconCommitteeSubscription`, `NODE_JSON_SYNC_SUBSCRIPTION` (17) lantern's `SyncCommitteeSubscription` from altair, `NODE_JSON_PROPOSER_PREPARATION` (18) lantern's `ProposerPreparation`, `NODE_JSON_BEACON_BLOCK` (19) `BeaconBlock`, `NODE_JSON_BLOCK_CONTENTS` (20) lantern's `BlockContents` from deneb, `NODE_JSON_LC_BOOTSTRAP` (21) `LightClientBootstrap`, `NODE_JSON_LC_UPDATE` (22) `LightClientUpdate`, `NODE_JSON_LC_FINALITY_UPDATE` (23) `LightClientFinalityUpdate` and `NODE_JSON_LC_OPTIMISTIC_UPDATE` (24) `LightClientOptimisticUpdate`, from altair, `NODE_JSON_VALIDATOR_REGISTRATION` (25) `SignedValidatorRegistrationV1` of builder-specs, `NODE_JSON_BLINDED_BEACON_BLOCK` (26) `BlindedBeaconBlock` from bellatrix, `BeaconBlock` before, `NODE_JSON_BUILDER_BID` (27) `SignedBuilderBid` of builder-specs from bellatrix, `NODE_JSON_ENVELOPE` (28) `SignedExecutionPayloadEnvelope` from gloas, `NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE` (29) `PayloadAttestationMessage`, `NODE_JSON_PAYLOAD_ATTESTATION` (30) `PayloadAttestation`, `NODE_JSON_EXECUTION_PAYLOAD_BID` (31) `SignedExecutionPayloadBid`, `NODE_JSON_PROPOSER_PREFERENCES` (32) `SignedProposerPreferences` and `NODE_JSON_EXECUTION_PAYLOAD_ENVELOPE` (33) `ExecutionPayloadEnvelope`, from gloas |
 | `ssz` | input | ByteList: a valid SSZ encoding of the type |
 | `cursor` | state | `JsonCursor` of [beacon-api.md](beacon-api.md#type-jsoncursor) |
 | `out` | output | ByteList |
@@ -8861,7 +8974,7 @@ lantern_node_prepare(slot) -> flag
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -8927,6 +9040,7 @@ lantern_node_produce_engine() -> flag
 ### Function does
 
 - With no engine call in flight, for the first produceBlockV3 entry in `NODE_PRODUCE_PAYLOAD` (node.md, Block production): a GET_PAYLOAD of payload_id when the payload of its slot on the head is `NODE_PAYLOAD_READY`; else a forced preparation of its slot, once.
+- A produceBlockV4 entry takes the ready payload before its forced preparation only when `payload_full` is lantern_node_build_on_full of gloas, of the store's node of `head_root` with `head_status`, and its slot.
 - A second preparation that ends with no payloadId fails the entry: 500.
 - Returns 1 when a call went, else 0.
 
@@ -8936,7 +9050,7 @@ lantern_node_produce_engine() -> flag
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -11885,10 +11999,14 @@ The state of the node: a value with parts.
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` | `envelope_slot` | u64 | Gloas: ExecutionPayloadEnvelopesByRange serves from this slot (the serving of requests) |
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 8 | `envelope_ms` | u64 | The `time_ms` of the last envelope fetch, or 0 |
 | 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 16 | `envelope_peer` | u64 | The index in the peers part from which the envelope fetch looks for peers |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 24 | `payload_full` | u64 | Gloas: 1 when the last preparation built on the payload of the head's block (lantern_node_build_on_full), else 0 |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 32 | `produced_id` | u64 | Gloas: the id of the `BlockContents` bytes of the last produceBlockV4, or 0 |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 40 | `produced_slot` | u64 | The slot of its block |
+| 728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 48 | `produced_root` | 32 bytes | The `beacon_block_root` of its envelope |
 
 ### Rules
 
-- `NODE_FIXED` (728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 24) bytes of fixed fields; the parts follow in the order blocks, checkpoints, pow_blocks, peers, streams, messages, blobs, api, pool, proposers, p2p_out, engine_in, db, eth1_blocks, eth1_deposits, eth1_leaves, eth1_counts, responses.
+- `NODE_FIXED` (728 + `CONFIG_SIZE` + `API_IDENTITY_SIZE` + 2032 + 8 * (`SYNC_COMMITTEE_SUBNET_COUNT` + `ATTESTATION_SUBNET_COUNT`) + `NodeMetrics__mem` + 80) bytes of fixed fields; the parts follow in the order blocks, checkpoints, pow_blocks, peers, streams, messages, blobs, api, pool, proposers, p2p_out, engine_in, db, eth1_blocks, eth1_deposits, eth1_leaves, eth1_counts, responses.
 - The `Db` has the capacities of the `NodeRoom` fields `db_slots` and `db_roots`, and its `first_slot` is the lowest of the anchor's `history_slot`, its slot and the first slot of the epoch max(0, the epoch of its slot - compute_min_epochs_for_block_requests), rounded down to a multiple of `DB_SEGMENT_SLOTS`: the backfill's blocks fit in it.
 - The backfill at the start: `backfill_root` the anchor's root, `backfill_slot` and `backfill_next` its slot + 1 (the anchor block's bytes come from a peer too), `backfill_segment`, `backfill_sidecar_segment` and `backfill_start` 2^64 - 1, and `backfill_handle`, `backfill_end`, `backfill_ms`, `backfill_peer` and `backfill_got` 0.
 - The capacity of a part is its bytes up to the next part over its entry's bytes; the capacity of `responses`, the last part, is its count.
@@ -12008,11 +12126,14 @@ The body draft of a produceBlockV3 (beacon-api.md), which the fold works fill in
 | `PRODUCE_DRAFT_ETH1` + 8 | `eth1_data` | `Eth1Data` | 72 bytes: the vote |
 | `PRODUCE_DRAFT_ETH1` + 80 | `deposit_count` | u64 | The deposits after it |
 | `PRODUCE_DRAFT_ETH1` + 88 | `deposits` | `MAX_DEPOSITS` `Deposit` values | Each in SSZ: its proof (33 roots), then its `DepositData` (184 bytes) |
+| `PRODUCE_DRAFT_PTC` | `ptc` | `MAX_PAYLOAD_ATTESTATIONS` entries of `PRODUCE_DRAFT_PTC_ENTRY` bytes | Gloas: entry 2 * `payload_present` + `blob_data_available` the `PayloadAttestation` of that data: a u64 1 once a message joined, then its SSZ bytes (`aggregation_bits`, `data`, `signature`) |
 
 ### Rules
 
 - `PRODUCE_DRAFT_AGGREGATES`: 24 + `SYNC_COMMITTEE_SIZE` / 8 + 96, to a multiple of 8. `PRODUCE_DRAFT_OPS`: that + the entries' bytes. `PRODUCE_DRAFT_OPS_ROOM`: the SSZ bytes of `MAX_PROPOSER_SLASHINGS` proposer slashings, `MAX_ATTESTER_SLASHINGS` (electra: `MAX_ATTESTER_SLASHINGS_ELECTRA`) attester slashings at their largest, `MAX_VOLUNTARY_EXITS` exits and `MAX_BLS_TO_EXECUTION_CHANGES` changes, and 24 bytes for each. `ProduceDraft__size`: the operations area's end.
-- `PRODUCE_DRAFT_ETH1`: `PRODUCE_DRAFT_OPS` + `PRODUCE_DRAFT_OPS_ROOM`. `ProduceDraft__size`: that + 88 + `MAX_DEPOSITS` * 1240.
+- `PRODUCE_DRAFT_ETH1`: `PRODUCE_DRAFT_OPS` + `PRODUCE_DRAFT_OPS_ROOM`. `PRODUCE_DRAFT_PTC`: that + 88 + `MAX_DEPOSITS` * 1240.
+- `PRODUCE_DRAFT_PTC_ENTRY`: 8 + `PTC_SIZE` / 8 + 42 + 96, to a multiple of 8. `ProduceDraft__size`: `PRODUCE_DRAFT_PTC` + `MAX_PAYLOAD_ATTESTATIONS` * `PRODUCE_DRAFT_PTC_ENTRY`.
+- `MAX_PAYLOAD_ATTESTATIONS` is 4 in both presets: an entry for each of the four `data` of one slot and root.
 
 ## Type `Eth1Snapshot`
 
@@ -12276,7 +12397,7 @@ A Beacon API answer the node sends in chunks.
 ### Rules
 
 - `NodeApi__mem` (720) bytes.
-- `flags`: `API_STREAM_CLOSE` (1) the connection closes after the answer; `API_STREAM_HTTP10` (2) an HTTP/1.0 request; `API_STREAM_SSZ` (4) the answer is SSZ, else JSON; `API_STREAM_OWN` (8) the stream frees `data` at its end; `API_STREAM_BUSY` (16) a `NODE_WORK_API_CHUNK` is queued; `API_STREAM_GONE` (32) the connection closed; `API_STREAM_STARTED` (64) the head went; `API_STREAM_CHUNKED` (128) the body goes with `Transfer-Encoding: chunked`; `API_STREAM_OPTIMISTIC` (256) and `API_STREAM_FINALIZED` (512) the JSON's `execution_optimistic` and `finalized`; `API_STREAM_DONE` (1024), in a `NODE_EV_WORK_DONE` only, the chunk ends the answer; `API_STREAM_LOOKUP` (2048) the entry waits for a `NODE_WORK_API_LOOKUP`, and sends no chunk; `API_STREAM_OWN_STATE` (4096) the stream frees `state` at its end; `API_STREAM_ITEMS` (8192) a pool stream wrote an entry; `API_STREAM_ITEM_DONE` (16384), in a `NODE_EV_WORK_DONE` only, the chunk ends an entry; `API_STREAM_FOLD` (32768) getAggregatedAttestationV2 folds its entries; `API_STREAM_PRODUCE_OWN` (65536) a produceBlockV3 frees the pool bytes of its fold in flight; `API_STREAM_PRODUCE_FORCED` (131072) a produceBlockV3 made its own payload preparation; `API_STREAM_BLOB_SKIP` (262144), in a `NODE_EV_WORK_DONE` only, the blob stream skips the rest of a blob; `API_STREAM_PRODUCE_BLINDED` (524288) a produceBlockV3 answers a blinded block; `API_STREAM_REPLAY` (1048576) a lookup entry waits for the replay.
+- `flags`: `API_STREAM_CLOSE` (1) the connection closes after the answer; `API_STREAM_HTTP10` (2) an HTTP/1.0 request; `API_STREAM_SSZ` (4) the answer is SSZ, else JSON; `API_STREAM_OWN` (8) the stream frees `data` at its end; `API_STREAM_BUSY` (16) a `NODE_WORK_API_CHUNK` is queued; `API_STREAM_GONE` (32) the connection closed; `API_STREAM_STARTED` (64) the head went; `API_STREAM_CHUNKED` (128) the body goes with `Transfer-Encoding: chunked`; `API_STREAM_OPTIMISTIC` (256) and `API_STREAM_FINALIZED` (512) the JSON's `execution_optimistic` and `finalized`; `API_STREAM_DONE` (1024), in a `NODE_EV_WORK_DONE` only, the chunk ends the answer; `API_STREAM_LOOKUP` (2048) the entry waits for a `NODE_WORK_API_LOOKUP`, and sends no chunk; `API_STREAM_OWN_STATE` (4096) the stream frees `state` at its end; `API_STREAM_ITEMS` (8192) a pool stream wrote an entry; `API_STREAM_ITEM_DONE` (16384), in a `NODE_EV_WORK_DONE` only, the chunk ends an entry; `API_STREAM_FOLD` (32768) getAggregatedAttestationV2 folds its entries; `API_STREAM_PRODUCE_OWN` (65536) a produceBlockV3 frees the pool bytes of its fold in flight; `API_STREAM_PRODUCE_FORCED` (131072) a produceBlockV3 made its own payload preparation; `API_STREAM_BLOB_SKIP` (262144), in a `NODE_EV_WORK_DONE` only, the blob stream skips the rest of a blob; `API_STREAM_PRODUCE_BLINDED` (524288) a produceBlockV3 answers a blinded block; `API_STREAM_REPLAY` (1048576) a lookup entry waits for the replay; `API_STREAM_PRODUCE_V4` (2097152) a produceBlockV4; `API_STREAM_PRODUCE_INCLUDED` (4194304) a produceBlockV4 with `include_payload` true.
 - A `NODE_ACT_API_SEND` with `last` 0 is never more than `NODE_API_CHUNK` bytes, so a shell with room for two chunks in flight can take the next chunk at each `NODE_EV_API_SENT`.
 - The node keeps a `NodeApi` entry for each answer it sends in more than one chunk, and for each answer that waits for local messages (lantern_node_step, Local messages), and no other state of a connection.
 - A streamed answer goes one chunk at a time: the shell passes a `NODE_EV_API_SENT` of the connection once it has room for the next chunk, and a `NODE_EV_API_CLOSED` when the connection closes.

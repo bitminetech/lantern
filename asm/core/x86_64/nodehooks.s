@@ -237,7 +237,13 @@ SPEC_FUNCTION node_payload_attributes
     mov     %rax, S8(%rsp)
     movq    $0, S9(%rsp)
     movq    $0, NodePrepare_full(%rbp)
-    mov     NodePrepare_head(%rbp), %rcx    # a head of a slot before gloas: full, its requests ExecutionRequests.empty()
+    mov     %rbx, %rdi                      # lantern_node_build_on_full(store, head, state.slot)
+    lea     NodePrepare_head(%rbp), %rsi
+    lea     BeaconState_slot(%r12), %rdx
+    call    lantern_node_build_on_full
+    test    %rax, %rax
+    jz      3f
+    mov     NodePrepare_head(%rbp), %rcx    # a head of a slot before gloas: its requests ExecutionRequests.empty()
     NODE    %rcx, %rbx, %rcx
     mov     BlockNode_slot(%rcx), %rax
     shr     $LOG2_SLOTS_PER_EPOCH, %rax
@@ -254,13 +260,7 @@ SPEC_FUNCTION node_payload_attributes
     lea     (L + 128)(%rsp), %rax
     mov     %rax, S9(%rsp)
     jmp     2f
-1:  mov     %rbx, %rdi                      # should_build_on_full(store, head, state.slot)
-    lea     NodePrepare_head(%rbp), %rsi
-    mov     BeaconState_slot(%r12), %rdx
-    call    lantern_should_build_on_full
-    test    %rax, %rax
-    jz      3f
-    test    %r13, %r13                      # on full: the execution_requests of the head's envelope in data
+1:  test    %r13, %r13                      # on full: the execution_requests of the head's envelope in data
     jz      7f
     ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelope
     mov     %r13, %rsi
@@ -330,6 +330,81 @@ SPEC_FUNCTION node_payload_attributes
     mov     %rcx, (%r14)
     LEAVE 128 + PREPARE_REQUESTS_ROOM
 SPEC_END node_payload_attributes
+
+/*
+ * (store, head, slot) -> rax: node.md, lantern_node_build_on_full. 1 for a head whose block's
+ * epoch is before GLOAS_FORK_EPOCH; else should_build_on_full(store, head, slot).
+ */
+SPEC_FUNCTION node_build_on_full
+    FRAME 0
+    mov     (%rsi), %rcx
+    NODE    %rcx, %rdi, %rcx
+    mov     BlockNode_slot(%rcx), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    cmp     (Store_config + CONFIG_GLOAS_FORK_EPOCH)(%rdi), %rax
+    jb      1f
+    mov     (%rdx), %rdx
+    call    lantern_should_build_on_full
+    UNFRAME 0
+1:  mov     $1, %eax
+    UNFRAME 0
+SPEC_END node_build_on_full
+
+/*
+ * (body, json, scratch, out): node.md, lantern_node_builder_config. rbx body, rbp json, r12
+ * scratch, r13 out, S7 the scratch size. Locals: L a JsonFault (128).
+ */
+SPEC_FUNCTION node_builder_config
+    ENTER 128
+    mov     %rdi, %rbx
+    mov     %rsi, %rbp
+    mov     %rdx, %r12
+    mov     %rcx, %r13
+    mov     (%r12), %rax
+    mov     %rax, S7(%rsp)
+    movq    $24, 8(%r13)
+    movq    $0, 16(%r13)
+    test    %rbp, %rbp
+    jz      1f
+    ADDRESS %rdi, lantern_type_BuilderConfig  # JSON: its SSZ bytes
+    mov     %rbx, %rsi
+    mov     %r12, %rdx
+    mov     %r13, %rcx
+    lea     L(%rsp), %r8
+    CALL_GLOBAL lantern_json_decode
+    mov     S7(%rsp), %rcx
+    mov     %rcx, (%r12)
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      9f
+    test    %rax, %rax
+    jnz     8f
+    jmp     2f
+1:  mov     16(%rbx), %rdx                  # SSZ: the bytes as they are
+    lea     24(%rdx), %rax
+    cmp     (%r13), %rax
+    ja      9f
+    mov     %rdx, 16(%r13)
+    lea     24(%r13), %rdi
+    mov     8(%rbx), %rsi
+    add     %rbx, %rsi
+    call    lantern_copy
+2:  ADDRESS %rdi, lantern_type_BuilderConfig  # a value of the type
+    mov     %r13, %rsi
+    mov     %r12, %rdx
+    call    lantern_node_decode
+    mov     S7(%rsp), %rcx
+    mov     %rcx, (%r12)
+    cmp     $1, %rax
+    je      9f
+    test    %rax, %rax
+    jnz     8f
+    mov     $LANTERN_OK, %eax
+    LEAVE 128
+8:  mov     $LANTERN_INVALID_ENCODING, %eax
+    LEAVE 128
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 128
+SPEC_END node_builder_config
 .endif
 
 /*
@@ -2640,7 +2715,7 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS %rdi, lantern_type_BeaconBlock
     cmp     $NODE_JSON_BEACON_BLOCK, %r10
     je      9f
-.if FORK >= FORK_DENEB && FORK <= FORK_FULU
+.if FORK >= FORK_DENEB
     ADDRESS %rdi, lantern_type_BlockContents
     cmp     $NODE_JSON_BLOCK_CONTENTS, %r10
     je      9f
@@ -2684,6 +2759,9 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     je      9f
     ADDRESS %rdi, lantern_type_SignedProposerPreferences
     cmp     $NODE_JSON_PROPOSER_PREFERENCES, %r10
+    je      9f
+    ADDRESS %rdi, lantern_type_ExecutionPayloadEnvelope
+    cmp     $NODE_JSON_EXECUTION_PAYLOAD_ENVELOPE, %r10
     je      9f
 .endif
 .if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
@@ -5251,13 +5329,15 @@ SPEC_END node_payload_result
 .endif
 
 /*
- * (state, entry, draft, arg, scratch): node.md, lantern_node_produce_fold. rbx state, rbp the
- * entry's bytes, r12 their count, r13 the draft, r14 arg, r15 scratch; S7 the topic, S8 the entry's
- * fork, S9 an aggregate, S10 the place. Locals: L data, L+8 signature, L+16 length, L+24 the
- * committee index, L+40 the parent root (32).
+ * (state, entry, draft, arg, scratch, config): node.md, lantern_node_produce_fold. rbx state, rbp
+ * the entry's bytes, r12 their count, r13 the draft, r14 arg, r15 scratch; S7 the topic, S8 the
+ * entry's fork, S9 an aggregate, S10 the place. Locals: L data, L+8 signature, L+16 length, L+24
+ * the committee index, L+40 the parent root (32), L+72 config, L+80 1 once a payload attestation
+ * message joined.
  */
 SPEC_FUNCTION node_produce_fold
     ENTER 96
+    mov     %r9, (L + 72)(%rsp)
     mov     %rdi, %rbx
     mov     8(%rsi), %rax
     mov     16(%rsi), %r12
@@ -5277,6 +5357,10 @@ SPEC_FUNCTION node_produce_fold
 .if FORK >= FORK_ALTAIR
     cmp     $GOSSIP_SYNC_COMMITTEE, %rax
     je      200f
+.endif
+.if FORK >= FORK_GLOAS
+    cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rax
+    je      300f
 .endif
     mov     $MAX_VOLUNTARY_EXITS, %r9d      # an operation: a record, while its kind has room
     cmp     $GOSSIP_VOLUNTARY_EXIT, %rax
@@ -5560,9 +5644,8 @@ SPEC_FUNCTION node_produce_fold
     add     $8, %rdx
     cmp     $48, %rdx
     jb      202b
-    bt      %rcx, ProduceDraft_sync_bits(%r13)  # a place: set, the signature added
+    bt      %rcx, ProduceDraft_sync_bits(%r13)  # a place not set: the signature added, then the place set
     jc      208f
-    bts     %rcx, ProduceDraft_sync_bits(%r13)
     cmpq    $0, ProduceDraft_sync_set(%r13)
     jne     203f
     movq    $1, ProduceDraft_sync_set(%r13)
@@ -5570,16 +5653,103 @@ SPEC_FUNCTION node_produce_fold
     lea     48(%rbp), %rsi
     mov     $96, %edx
     call    lantern_copy
-    jmp     208f
+    jmp     204f
 203: lea    ProduceDraft_sync_signature(%r13), %rdi
     lea     48(%rbp), %rsi
     mov     %r15, %rdx
     call    lantern_produce_add_signature
     cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
     je      9b
+    test    %rax, %rax
+    jnz     208f
+204: mov    S10(%rsp), %rcx
+    bts     %rcx, ProduceDraft_sync_bits(%r13)
 208: incq   S10(%rsp)
     jmp     201b
 209: xor    %eax, %eax
+    LEAVE 96
+.endif
+.if FORK >= FORK_GLOAS
+    /*
+     * A PayloadAttestationMessage of the parent's data: each position of its validator in
+     * get_ptc(state, data.slot) not set yet, in the draft's entry of its payload_present and
+     * blob_data_available, its signature added. S8 the entry, S9 the ptc, S10 the position.
+     */
+300: cmp    $146, %r12
+    jne     8b
+    movzbl  48(%rbp), %eax                  # payload_present and blob_data_available, each 0 or 1: its entry 2 * one + the other
+    movzbl  49(%rbp), %ecx
+    mov     %eax, %edx
+    or      %ecx, %edx
+    cmp     $1, %edx
+    ja      8b
+    lea     (%rcx,%rax,2), %rax
+    mov     %rax, S8(%rsp)
+    mov     40(%rbp), %rax                  # data.slot: the state's slot - 1, the slot of the latest block header
+    inc     %rax
+    cmp     BeaconState_slot(%rbx), %rax
+    jne     8b
+    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax
+    inc     %rax
+    cmp     BeaconState_slot(%rbx), %rax
+    jne     8b
+    ADDRESS %rdi, lantern_type_BeaconBlockHeader  # data.beacon_block_root: the parent root, hash_tree_root(state.latest_block_header)
+    lea     BeaconState_latest_block_header(%rbx), %rsi
+    mov     %r15, %rdx
+    lea     (L + 40)(%rsp), %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     9b
+    lea     8(%rbp), %rax
+    lea     (L + 40)(%rsp), %rcx
+    NE32    %rax, %rcx, 8b
+    mov     %rbx, %rdi                      # get_ptc(state, data.slot)
+    mov     40(%rbp), %rsi
+    mov     (L + 72)(%rsp), %rdx
+    call    lantern_ptc_at
+    test    %rax, %rax
+    jnz     8b
+    mov     %rsi, S9(%rsp)
+    imul    $PRODUCE_DRAFT_PTC_ENTRY, S8(%rsp), %rax  # the draft's entry of the data
+    lea     PRODUCE_DRAFT_PTC(%r13,%rax), %rax
+    mov     %rax, S8(%rsp)
+    movq    $0, (L + 80)(%rsp)
+    movq    $0, S10(%rsp)
+301: mov    S10(%rsp), %rcx
+    cmp     $PTC_SIZE, %rcx
+    jae     309f
+    mov     S9(%rsp), %rax
+    mov     (%rax,%rcx,8), %rax
+    cmp     (%rbp), %rax                    # validator_index
+    jne     308f
+    mov     S8(%rsp), %rdi                  # a position not set: the signature added, then the position set
+    bt      %rcx, 8(%rdi)
+    jc      308f
+    cmpq    $0, (%rdi)
+    jne     303f
+    movq    $1, (%rdi)                      # the first message: the entry's data and signature
+    add     $(8 + PTC_SIZE / 8), %rdi
+    lea     8(%rbp), %rsi
+    mov     $(42 + 96), %edx
+    call    lantern_copy
+    jmp     304f
+303: add    $(8 + PTC_SIZE / 8 + 42), %rdi
+    lea     50(%rbp), %rsi
+    mov     %r15, %rdx
+    call    lantern_produce_add_signature
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      9b
+    test    %rax, %rax
+    jnz     308f
+304: mov    S8(%rsp), %rdi
+    mov     S10(%rsp), %rcx
+    bts     %rcx, 8(%rdi)
+    movq    $1, (L + 80)(%rsp)
+308: incq   S10(%rsp)
+    jmp     301b
+309: cmpq   $0, (L + 80)(%rsp)
+    je      8b
+    xor     %eax, %eax
     LEAVE 96
 .endif
 SPEC_END node_produce_fold
@@ -6635,7 +6805,8 @@ SPEC_FUNCTION node_produce_block
     ja      96f
     lea     (L + 112)(%rsp), %rsi           # a ByteList view of them in the locals
     lea     (%rdx,%r9), %rax
-    sub     %rsi, %rax                      # its offset: from the view to the lists
+    sub     %rsi, %rax                      # its offset: from the view at L+88 to the lists
+    add     $24, %rax
     mov     %r8, %rcx
     sub     %r9, %rcx                       # their count
     mov     %rax, -16(%rsi)
@@ -6793,11 +6964,573 @@ SPEC_FUNCTION node_produce_block
     LEAVE 352
 SPEC_END node_produce_block
 .else
-/* Gloas: production is step 8d of glamsterdam-design.md; until then no block. */
+.if ExecutionRequests__ssz_at != 20
+.error "node_produce_block writes ExecutionRequests.empty() as five offsets"
+.endif
+/*
+ * (state, draft, request, config, result, envelope, scratch, out, values): node.md,
+ * lantern_node_produce_block, gloas. rbx state, rbp the draft, r12 its params at L+288: request,
+ * config, result, payload_value, block_value, envelope, blinded (the last three in values), r13
+ * scratch, r14 out, r15 the write position; S7 the block, S8 the body, S9 and S10 work. Locals: L
+ * proposer, L+8 the commitments, L+16 their count, L+24 the payload, L+32 its count, L+40 the
+ * bundle, L+48 its count, L+56 balance before, L+64 the flags of process_block, L+72 a Result,
+ * L+80 the scratch size, L+88 a ByteList view of the request lists, L+112 24 bytes kept aside,
+ * L+136 1 on full, L+144 the bid's message, L+152 the envelope, L+176 a BeaconBlockHeader (112),
+ * L+288 the params (56 bytes).
+ */
 SPEC_FUNCTION node_produce_block
-    FRAME 0
-    mov     $LANTERN_INVALID_EVENT, %eax
-    UNFRAME 0
+    ENTER 352
+    mov     %rdi, %rbx
+    mov     8(%rsi), %rax
+    lea     (%rsi,%rax), %rbp
+    lea     (L + 288)(%rsp), %r12           # its params, in a table of its own
+    mov     %rdx, (%r12)                    # request
+    mov     %rcx, 8(%r12)                   # config
+    mov     %r8, 16(%r12)                   # result
+    mov     %r9, 40(%r12)                   # envelope
+    mov     (352 + 96 + 16)(%rsp), %rax     # the ninth argument: values
+    mov     %rax, 48(%r12)                  # blinded
+    lea     8(%rax), %rcx
+    mov     %rcx, 24(%r12)                  # payload_value
+    lea     40(%rax), %rcx
+    mov     %rcx, 32(%r12)                  # block_value
+    mov     (352 + 96)(%rsp), %r13          # the seventh and eighth arguments: scratch, out
+    mov     (352 + 96 + 8)(%rsp), %r14
+    mov     (%r13), %rax
+    mov     %rax, (L + 80)(%rsp)
+    mov     (%r12), %rax                    # execution_valid 1, + 2 with skip_randao_verification
+    mov     128(%rax), %rax
+    lea     1(%rax,%rax), %rax
+    mov     %rax, (L + 64)(%rsp)
+    mov     48(%r12), %rax                  # no blinded block in gloas
+    movq    $0, (%rax)
+    movq    $24, 8(%r14)                    # out: the BlockContents from offset 24, the block after its four offsets
+    movq    $0, 16(%r14)
+    lea     (24 + 16)(%r14), %rax
+    mov     %rax, S7(%rsp)
+    mov     %rbx, %rdi                      # the proposer
+    lea     L(%rsp), %rsi
+    call    lantern_get_beacon_proposer_index
+    test    %rax, %rax
+    jnz     99f
+    mov     L(%rsp), %rcx                   # its balance before
+    PART    %rdx, %rax, %rbx, BeaconState_balances
+    cmp     %rax, %rcx
+    jae     97f
+    mov     (%rdx,%rcx,8), %rax
+    mov     %rax, (L + 56)(%rsp)
+    mov     16(%r12), %rsi                  # the engine's result: the payload [o0, o36), the bundle [o36, o41), the request lists from o41
+    test    %rsi, %rsi
+    jz      96f
+    mov     8(%rsi), %rcx
+    add     %rsi, %rcx
+    mov     16(%rsi), %rdx
+    cmp     $45, %rdx
+    jb      96f
+    mov     (%rcx), %r8d
+    mov     36(%rcx), %r9d
+    mov     41(%rcx), %r10d
+    cmp     %r9, %r8
+    ja      96f
+    cmp     %r10, %r9
+    ja      96f
+    cmp     %rdx, %r10
+    ja      96f
+    mov     %r9, %rax
+    sub     %r8, %rax
+    cmp     $ExecutionPayload__ssz_at, %rax
+    jb      96f
+    lea     (%rcx,%r8), %rsi
+    mov     %rsi, (L + 24)(%rsp)
+    mov     %rax, (L + 32)(%rsp)
+    lea     (%rcx,%r9), %rsi
+    mov     %r10, %rax
+    sub     %r9, %rax
+    mov     %rsi, (L + 40)(%rsp)
+    mov     %rax, (L + 48)(%rsp)
+    cmp     $12, %rax                       # the bundle: commitments [c0, c1), proofs and blobs [c1, n)
+    jb      96f
+    mov     (%rsi), %r8d
+    mov     4(%rsi), %r9d
+    mov     8(%rsi), %r10d
+    cmp     %r9, %r8
+    ja      96f
+    cmp     %r10, %r9
+    ja      96f
+    cmp     %rax, %r10
+    ja      96f
+    lea     (%rsi,%r8), %rcx
+    mov     %rcx, (L + 8)(%rsp)
+    sub     %r8, %r9
+    mov     %r9, (L + 16)(%rsp)
+    mov     (L + 24)(%rsp), %rdi            # on full: the payload's parent_hash is the state's bid's block_hash; on empty its parent_block_hash
+    PART    %rsi, %rax, %rbx, BeaconState_latest_execution_payload_bid
+    mov     %rsi, S9(%rsp)
+    add     $ExecutionPayloadBid_block_hash, %rsi
+    movq    $1, (L + 136)(%rsp)
+    NE32    %rdi, %rsi, 1f
+    jmp     2f
+1:  mov     S9(%rsp), %rsi
+    add     $ExecutionPayloadBid_parent_block_hash, %rsi
+    movq    $0, (L + 136)(%rsp)
+    NE32    %rdi, %rsi, 94f
+2:  mov     (%r14), %rax                    # room: the offsets, the fixed parts of the block and the body
+    cmp     $(24 + 16 + PB_FIXED + BeaconBlockBody__ssz_at), %rax
+    jb      98f
+    mov     S7(%rsp), %rdi
+    mov     BeaconState_slot(%rbx), %rax
+    mov     %rax, (%rdi)
+    mov     L(%rsp), %rax
+    mov     %rax, 8(%rdi)
+    ADDRESS %rdi, lantern_type_BeaconBlockHeader  # parent_root: hash_tree_root(state.latest_block_header)
+    lea     BeaconState_latest_block_header(%rbx), %rsi
+    mov     %r13, %rdx
+    mov     S7(%rsp), %rcx
+    add     $16, %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     99f
+    mov     S7(%rsp), %rdi
+    xorps   %xmm0, %xmm0                    # state_root, written last
+    movdqu  %xmm0, 48(%rdi)
+    movdqu  %xmm0, 64(%rdi)
+    movl    $PB_FIXED, 80(%rdi)
+    lea     PB_FIXED(%rdi), %rax
+    mov     %rax, S8(%rsp)
+    mov     %rax, %rdi                      # randao_reveal, eth1_data (an empty eth1 chain's vote), graffiti
+    mov     (%r12), %rsi
+    mov     $96, %edx
+    call    lantern_copy
+    mov     S8(%rsp), %rdi                  # the draft's vote with eth1_set, else the state's eth1_data
+    add     $96, %rdi
+    lea     BeaconState_eth1_data(%rbx), %rsi
+    cmpq    $0, PRODUCE_DRAFT_ETH1(%rbp)
+    je      1f
+    lea     (PRODUCE_DRAFT_ETH1 + 8)(%rbp), %rsi
+1:  mov     $72, %edx
+    call    lantern_copy
+    mov     S8(%rsp), %rdi
+    add     $168, %rdi
+    mov     (%r12), %rsi
+    add     $96, %rsi
+    mov     $32, %edx
+    call    lantern_copy
+    mov     S8(%rsp), %rdi                  # the draft's sync aggregate; with none, no bit and the point at infinity
+    add     $PB_SYNC, %rdi
+    lea     ProduceDraft_sync_bits(%rbp), %rsi
+    mov     $(SYNC_COMMITTEE_SIZE / 8 + 96), %edx
+    call    lantern_copy
+    cmpq    $0, ProduceDraft_sync_set(%rbp)
+    jne     6f
+    mov     S8(%rsp), %rdi
+    add     $(PB_SYNC + SYNC_COMMITTEE_SIZE / 8), %rdi
+    mov     $96, %esi
+    call    lantern_zero
+    mov     S8(%rsp), %rdi
+    movb    $0xc0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(%rdi)
+6:  mov     S8(%rsp), %r15
+    add     $BeaconBlockBody__ssz_at, %r15
+    /* proposer_slashings, attester_slashings: the draft's records, which the folds kept free of clashes */
+    PB_OFFSET 200
+    mov     $GOSSIP_PROPOSER_SLASHING, %edi
+    mov     %r15, %rsi
+    call    lantern_produce_records
+    mov     %rdx, %r15
+    test    %rax, %rax
+    jnz     98f
+    PB_OFFSET 204
+    mov     %r15, %rdi
+    call    lantern_produce_attester_slashings
+    mov     %rdx, %r15
+    test    %rax, %rax
+    jnz     98f
+    /* attestations: the draft's aggregates */
+    PB_OFFSET 208
+    lea     L(%rsp), %rdi
+    mov     %r15, %rsi
+    call    lantern_produce_attestations
+    mov     %rdx, %r15
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      98f
+    test    %rax, %rax
+    jnz     99f
+    /* deposits: the draft's with eth1_set; voluntary_exits, bls_to_execution_changes */
+    PB_OFFSET 212
+    cmpq    $0, PRODUCE_DRAFT_ETH1(%rbp)
+    je      2f
+    imul    $PRODUCE_DRAFT_DEPOSIT, (PRODUCE_DRAFT_ETH1 + 80)(%rbp), %rsi
+    mov     %r15, %rdi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    imul    $PRODUCE_DRAFT_DEPOSIT, (PRODUCE_DRAFT_ETH1 + 80)(%rbp), %rdx
+    mov     %r15, %rdi
+    lea     (PRODUCE_DRAFT_ETH1 + 88)(%rbp), %rsi
+    add     %rdx, %r15
+    call    lantern_copy
+2:  PB_OFFSET 216
+    mov     $GOSSIP_VOLUNTARY_EXIT, %edi
+    mov     %r15, %rsi
+    call    lantern_produce_records
+    mov     %rdx, %r15
+    test    %rax, %rax
+    jnz     98f
+    PB_OFFSET BeaconBlockBody_bls_to_execution_changes__ssz
+    mov     $GOSSIP_BLS_TO_EXECUTION_CHANGE, %edi
+    mov     %r15, %rsi
+    call    lantern_produce_records
+    mov     %rdx, %r15
+    test    %rax, %rax
+    jnz     98f
+    /* signed_execution_payload_bid: the self-build bid, its signature the point at infinity */
+    PB_OFFSET BeaconBlockBody_signed_execution_payload_bid__ssz
+    mov     (L + 16)(%rsp), %rsi
+    add     $(100 + ExecutionPayloadBid__ssz_at), %rsi
+    mov     %r15, %rdi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    mov     %r15, %rdi
+    mov     $(100 + ExecutionPayloadBid__ssz_at), %esi
+    call    lantern_zero
+    movl    $100, (%r15)
+    movb    $0xc0, 4(%r15)
+    lea     100(%r15), %rdi                 # the message
+    mov     %rdi, (L + 144)(%rsp)
+    mov     (L + 24)(%rsp), %rsi            # the payload
+    lea     ExecutionPayloadBid_parent_block_hash__ssz(%rdi), %rax  # parent_block_hash: the payload's parent_hash
+    lea     ExecutionPayload_parent_hash__ssz(%rsi), %rcx
+    COPY32  %rax, %rcx
+    lea     ExecutionPayloadBid_parent_block_root__ssz(%rdi), %rax  # parent_block_root: the block's parent_root
+    mov     S7(%rsp), %rcx
+    add     $16, %rcx
+    COPY32  %rax, %rcx
+    lea     ExecutionPayloadBid_block_hash__ssz(%rdi), %rax
+    lea     ExecutionPayload_block_hash__ssz(%rsi), %rcx
+    COPY32  %rax, %rcx
+    lea     ExecutionPayloadBid_prev_randao__ssz(%rdi), %rax
+    lea     ExecutionPayload_prev_randao__ssz(%rsi), %rcx
+    COPY32  %rax, %rcx
+    mov     ExecutionPayload_gas_limit__ssz(%rsi), %rax
+    mov     %rax, ExecutionPayloadBid_gas_limit__ssz(%rdi)
+    movq    $-1, ExecutionPayloadBid_builder_index__ssz(%rdi)   # builder_index: BUILDER_INDEX_SELF_BUILD; value and execution_payment 0
+    mov     BeaconState_slot(%rbx), %rax
+    mov     %rax, ExecutionPayloadBid_slot__ssz(%rdi)
+    movl    $ExecutionPayloadBid__ssz_at, ExecutionPayloadBid_blob_kzg_commitments__ssz(%rdi)
+    add     $ExecutionPayloadBid_fee_recipient__ssz, %rdi
+    add     $ExecutionPayload_fee_recipient__ssz, %rsi
+    mov     $20, %edx
+    call    lantern_copy
+    mov     (L + 144)(%rsp), %rdi           # blob_kzg_commitments: the bundle's; execution_requests_root once the envelope's requests are written
+    add     $ExecutionPayloadBid__ssz_at, %rdi
+    mov     (L + 8)(%rsp), %rsi
+    mov     (L + 16)(%rsp), %rdx
+    lea     (%rdi,%rdx), %r15
+    call    lantern_copy
+    /* payload_attestations: the draft's ptc entries with a message, in entry order */
+    PB_OFFSET BeaconBlockBody_payload_attestations__ssz
+    lea     PRODUCE_DRAFT_PTC(%rbp), %rax
+    mov     %rax, S9(%rsp)
+    movq    $0, S10(%rsp)
+3:  cmpq    $MAX_PAYLOAD_ATTESTATIONS, S10(%rsp)
+    jae     4f
+    mov     S9(%rsp), %rax
+    cmpq    $0, (%rax)
+    je      31f
+    mov     %r15, %rdi
+    mov     $PayloadAttestation__ssz, %esi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    mov     %r15, %rdi
+    mov     S9(%rsp), %rsi
+    add     $8, %rsi
+    mov     $PayloadAttestation__ssz, %edx
+    add     %rdx, %r15
+    call    lantern_copy
+31: addq    $PRODUCE_DRAFT_PTC_ENTRY, S9(%rsp)
+    incq    S10(%rsp)
+    jmp     3b
+    /* parent_execution_requests: on full those of the parent's envelope, empty for a parent before gloas; on empty, empty */
+4:  PB_OFFSET BeaconBlockBody_parent_execution_requests__ssz
+    cmpq    $0, (L + 136)(%rsp)
+    je      5f
+    mov     (BeaconState_latest_block_header + BeaconBlockHeader_slot)(%rbx), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    mov     8(%r12), %rcx
+    cmp     CONFIG_GLOAS_FORK_EPOCH(%rcx), %rax
+    jb      5f
+    mov     40(%r12), %rsi                  # the SignedExecutionPayloadEnvelope: its message from the offset at 0, the requests from the message's offset at 4 to the end
+    test    %rsi, %rsi
+    jz      93f
+    mov     8(%rsi), %rcx
+    add     %rsi, %rcx
+    mov     16(%rsi), %rdx
+    cmp     $(100 + ExecutionPayloadEnvelope__ssz_at), %rdx
+    jb      96f
+    mov     (%rcx), %r8d
+    lea     ExecutionPayloadEnvelope__ssz_at(%r8), %rax
+    cmp     %rdx, %rax
+    ja      96f
+    lea     (%rcx,%r8), %rax
+    mov     ExecutionPayloadEnvelope_execution_requests__ssz(%rax), %r9d
+    add     %r8, %r9
+    cmp     %rdx, %r9
+    ja      96f
+    lea     (%rcx,%r9), %rax
+    mov     %rax, S9(%rsp)
+    sub     %r9, %rdx
+    mov     %rdx, S10(%rsp)
+    mov     %r15, %rdi
+    mov     %rdx, %rsi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    mov     %r15, %rdi
+    mov     S9(%rsp), %rsi
+    mov     S10(%rsp), %rdx
+    add     %rdx, %r15
+    call    lantern_copy
+    jmp     7f
+5:  mov     %r15, %rdi                      # ExecutionRequests.empty(): each of the five offsets the fixed size
+    mov     $ExecutionRequests__ssz_at, %esi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    mov     $ExecutionRequests__ssz_at, %eax
+    mov     %eax, (%r15)
+    mov     %eax, 4(%r15)
+    mov     %eax, 8(%r15)
+    mov     %eax, 12(%r15)
+    mov     %eax, 16(%r15)
+    add     $ExecutionRequests__ssz_at, %r15
+    /* the envelope: its fixed part, the payload, the requests of lantern_get_execution_requests of the result's lists */
+7:  mov     %r15, (L + 152)(%rsp)
+    mov     (L + 32)(%rsp), %rsi
+    add     $ExecutionPayloadEnvelope__ssz_at, %rsi
+    mov     %r15, %rdi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    mov     %r15, %rdi
+    mov     $ExecutionPayloadEnvelope__ssz_at, %esi
+    call    lantern_zero
+    movl    $ExecutionPayloadEnvelope__ssz_at, ExecutionPayloadEnvelope_payload__ssz(%r15)
+    mov     (L + 32)(%rsp), %rax
+    add     $ExecutionPayloadEnvelope__ssz_at, %eax
+    mov     %eax, ExecutionPayloadEnvelope_execution_requests__ssz(%r15)
+    movq    $-1, ExecutionPayloadEnvelope_builder_index__ssz(%r15)  # builder_index: BUILDER_INDEX_SELF_BUILD
+    lea     ExecutionPayloadEnvelope_parent_beacon_block_root__ssz(%r15), %rax  # parent_beacon_block_root: the block's parent_root
+    mov     S7(%rsp), %rcx
+    add     $16, %rcx
+    COPY32  %rax, %rcx
+    lea     ExecutionPayloadEnvelope__ssz_at(%r15), %rdi
+    mov     (L + 24)(%rsp), %rsi
+    mov     (L + 32)(%rsp), %rdx
+    lea     (%rdi,%rdx), %r15
+    call    lantern_copy
+    mov     16(%r12), %rcx                  # the request lists [o41, n) of the result, as a view at L+88
+    mov     8(%rcx), %rdx
+    mov     16(%rcx), %r8
+    add     %rcx, %rdx
+    mov     41(%rdx), %r9d
+    lea     (L + 88)(%rsp), %rsi
+    lea     (%rdx,%r9), %rax
+    sub     %rsi, %rax                      # its offset: from the view to the lists
+    mov     %r8, %rcx
+    sub     %r9, %rcx                       # their count
+    mov     %rax, 8(%rsi)
+    mov     %rcx, 16(%rsi)
+    add     %rcx, %rax
+    mov     %rax, (%rsi)
+    mov     -24(%r15), %rax                 # the requests: a ByteList at the write position less 24, the rest of out; those 24 bytes kept aside
+    mov     %rax, (L + 112)(%rsp)
+    mov     -16(%r15), %rax
+    mov     %rax, (L + 120)(%rsp)
+    mov     -8(%r15), %rax
+    mov     %rax, (L + 128)(%rsp)
+    mov     (%r14), %rax
+    add     %r14, %rax
+    lea     -24(%r15), %rsi
+    sub     %rsi, %rax
+    mov     %rax, (%rsi)
+    movq    $24, 8(%rsi)
+    movq    $0, 16(%rsi)
+    lea     (L + 88)(%rsp), %rdi
+    call    lantern_get_execution_requests
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      92f
+    test    %rax, %rax
+    jnz     91f
+    ADDRESS %rdi, lantern_type_ExecutionRequests  # the bid's execution_requests_root: hash_tree_root of them
+    lea     -24(%r15), %rsi
+    mov     %r13, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      92f
+    ja      91f
+    ADDRESS %rdi, lantern_type_ExecutionRequests
+    mov     %rdx, %rsi
+    mov     %r13, %rdx
+    mov     (L + 144)(%rsp), %rcx
+    add     $ExecutionPayloadBid_execution_requests_root__ssz, %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    mov     (L + 80)(%rsp), %rcx
+    mov     %rcx, (%r13)
+    test    %rax, %rax
+    jnz     92f
+    mov     -8(%r15), %rcx                  # the requests' bytes; the 24 bytes before them back
+    mov     (L + 112)(%rsp), %rax
+    mov     %rax, -24(%r15)
+    mov     (L + 120)(%rsp), %rax
+    mov     %rax, -16(%r15)
+    mov     (L + 128)(%rsp), %rax
+    mov     %rax, -8(%r15)
+    add     %rcx, %r15
+    mov     (L + 152)(%rsp), %rax           # the block's bytes, as a ByteList at out + 16
+    sub     S7(%rsp), %rax
+    lea     16(%r14), %rsi
+    lea     24(%rax), %rcx
+    mov     %rcx, (%rsi)
+    movq    $24, 8(%rsi)
+    mov     %rax, 16(%rsi)
+    ADDRESS %rdi, lantern_type_BeaconBlock  # the state root: process_block of the decoded block, then the state's root
+    lea     16(%r14), %rsi
+    mov     %r13, %rdx
+    call    lantern_node_decode
+    cmp     $1, %rax
+    je      98f
+    ja      96f
+    mov     %rbx, %rdi
+    mov     %rdx, %rsi
+    lea     (L + 64)(%rsp), %rdx
+    mov     8(%r12), %rcx
+    mov     %r13, %r8
+    lea     (L + 72)(%rsp), %r9
+    call    lantern_process_block
+    mov     (L + 80)(%rsp), %rcx
+    mov     %rcx, (%r13)
+    test    %rax, %rax
+    jnz     99f
+    mov     (L + 72)(%rsp), %rax
+    test    %rax, %rax
+    jnz     99f
+    mov     %rbx, %rdi
+    xor     %esi, %esi
+    mov     %r13, %rdx
+    mov     S7(%rsp), %rcx
+    add     $48, %rcx
+    call    lantern_state_root
+    test    %rax, %rax
+    jnz     99f
+    lea     (L + 176)(%rsp), %rdi           # the envelope's beacon_block_root: hash_tree_root of the state's latest_block_header with the state root
+    lea     BeaconState_latest_block_header(%rbx), %rsi
+    mov     $BeaconBlockHeader__mem, %edx
+    call    lantern_copy
+    lea     (L + 176 + BeaconBlockHeader_state_root)(%rsp), %rax
+    mov     S7(%rsp), %rcx
+    add     $48, %rcx
+    COPY32  %rax, %rcx
+    ADDRESS %rdi, lantern_type_BeaconBlockHeader
+    lea     (L + 176)(%rsp), %rsi
+    mov     %r13, %rdx
+    mov     (L + 152)(%rsp), %rcx
+    add     $ExecutionPayloadEnvelope_beacon_block_root__ssz, %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    test    %rax, %rax
+    jnz     99f
+    mov     (L + 40)(%rsp), %rcx            # kzg_proofs and blobs: the bundle's [c1, n), proofs to c2
+    mov     (L + 48)(%rsp), %rax
+    mov     4(%rcx), %edx
+    sub     %rdx, %rax
+    mov     %rax, S9(%rsp)
+    mov     %r15, %rdi
+    mov     %rax, %rsi
+    call    lantern_produce_room
+    test    %rax, %rax
+    jnz     98f
+    lea     24(%r14), %rdi                  # the four offsets
+    movl    $16, (%rdi)
+    mov     (L + 152)(%rsp), %rax
+    sub     %rdi, %rax
+    mov     %eax, 4(%rdi)
+    mov     %r15, %rax
+    sub     %rdi, %rax
+    mov     %eax, 8(%rdi)
+    mov     (L + 40)(%rsp), %rcx
+    mov     4(%rcx), %esi
+    mov     8(%rcx), %edx
+    sub     %rsi, %rdx
+    add     %rdx, %rax
+    mov     %eax, 12(%rdi)
+    mov     %r15, %rdi
+    add     %rcx, %rsi
+    mov     S9(%rsp), %rdx
+    add     %rdx, %r15
+    call    lantern_copy
+    movq    $24, 8(%r14)                    # out's bytes: the BlockContents
+    mov     %r15, %rax
+    sub     %r14, %rax
+    sub     $24, %rax
+    mov     %rax, 16(%r14)
+    mov     L(%rsp), %rcx                   # consensus_block_value: the balance after less before, on full plus the proposer's withdrawals of the payload
+    PART    %rdx, %rax, %rbx, BeaconState_balances
+    mov     (%rdx,%rcx,8), %r8
+    sub     (L + 56)(%rsp), %r8
+    cmpq    $0, (L + 136)(%rsp)
+    je      81f
+    mov     (L + 24)(%rsp), %rsi            # the payload's withdrawals [w0, w1), 44 bytes each, w1 at most its count
+    mov     (L + 32)(%rsp), %rdi
+    mov     ExecutionPayload_withdrawals__ssz(%rsi), %edx
+    mov     ExecutionPayload_block_access_list__ssz(%rsi), %r9d
+    cmp     %rdi, %r9
+    cmova   %rdi, %r9
+80: lea     44(%rdx), %rax
+    cmp     %r9, %rax
+    ja      81f
+    cmp     %rcx, 8(%rsi,%rdx)
+    jne     801f
+    add     36(%rsi,%rdx), %r8
+801: add    $44, %rdx
+    jmp     80b
+81: xor     %eax, %eax
+    test    %r8, %r8
+    cmovs   %rax, %r8
+    mov     32(%r12), %rax
+    mov     %r8, (%rax)
+    mov     24(%r12), %rdi                  # execution_payload_value: the result's block_value
+    mov     16(%r12), %rsi
+    mov     8(%rsi), %rax
+    lea     4(%rsi,%rax), %rsi
+    COPY32  %rdi, %rsi
+    xor     %eax, %eax
+99: LEAVE 352
+91: mov     $LANTERN_INVALID_ENCODING, %eax # the 24 bytes before the requests back, then the status
+    jmp     90f
+92: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+90: mov     (L + 112)(%rsp), %rcx
+    mov     %rcx, -24(%r15)
+    mov     (L + 120)(%rsp), %rcx
+    mov     %rcx, -16(%r15)
+    mov     (L + 128)(%rsp), %rcx
+    mov     %rcx, -8(%r15)
+    mov     (L + 80)(%rsp), %rcx
+    mov     %rcx, (%r13)
+    LEAVE 352
+93: mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    LEAVE 352
+94: mov     $LANTERN_INVALID_PARENT_PAYLOAD, %eax
+    LEAVE 352
+96: mov     (L + 80)(%rsp), %rcx
+    mov     %rcx, (%r13)
+    mov     $LANTERN_INVALID_ENCODING, %eax
+    LEAVE 352
+97: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
+    LEAVE 352
+98: mov     (L + 80)(%rsp), %rcx
+    mov     %rcx, (%r13)
+    mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 352
 SPEC_END node_produce_block
 .endif
 

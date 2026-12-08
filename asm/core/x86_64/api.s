@@ -3894,6 +3894,10 @@ LOCAL_FUNCTION lantern_node_api_event
     je      59f
     cmp     $API_OP_PRODUCE_BLOCK_V3, %rcx
     je      540f
+    cmp     $API_OP_PRODUCE_BLOCK_V4, %rcx
+    je      540f
+    cmp     $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, %rcx
+    je      5403f
     cmp     $API_OP_GET_ATTESTER_DUTIES, %rcx
     je      58f
     cmp     $API_OP_GET_PTC_DUTIES, %rcx
@@ -4254,11 +4258,28 @@ LOCAL_FUNCTION lantern_node_api_event
 589: mov    $200, %edx
     mov     $API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA, %ecx
     jmp     81f
-540: mov    $503, %edx                      # produceBlockV3: 503 while syncing; 400 at or below the head's slot, or past the store's slot + 1
+540: mov    $503, %edx                      # produceBlockV3 and V4: 503 while syncing; 400 for a slot of the other's forks, V4 with another consensus_version
     mov     S8(%rsp), %rax
     cmpq    $0, ApiView_is_syncing(%rax)
     jne     80f
-    mov     %rbp, %rdi
+    mov     S7(%rsp), %rax
+    mov     ApiRoute_slot(%rax), %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    mov     $400, %edx
+    mov     S7(%rsp), %rcx
+    cmpq    $API_OP_PRODUCE_BLOCK_V4, ApiRoute_op(%rcx)
+    je      5401f
+    cmp     $FORK_GLOAS, %rax               # V3: before gloas
+    jae     80f
+    jmp     5402f
+5401: cmp   $FORK_GLOAS, %rax               # V4: gloas or later, the slot's fork as consensus_version
+    jb      80f
+    cmp     ApiRoute_consensus_version(%rcx), %rax
+    jne     80f
+    cmpq    $0, (HttpRequest_body + 8)(%r13)    # a body of no bytes
+    je      80f
+5402: mov   %rbp, %rdi                      # 400 at or below the head's slot, or past the store's slot + 1
     call    lantern_node_store_slot
     mov     S7(%rsp), %rdi
     mov     ApiRoute_slot(%rdi), %rcx
@@ -4284,11 +4305,28 @@ LOCAL_FUNCTION lantern_node_api_event
     mov     S7(%rsp), %rsi
     mov     %r12, %rdx
     mov     S8(%rsp), %rcx
+    mov     %r13, %r8
     call    lantern_node_api_produce
     mov     %rax, %rdx
     test    %rax, %rax
     jnz     80f
     jmp     90f
+5403: mov   $404, %edx                      # getExecutionPayloadEnvelope: the cache of produceBlockV4 of its slot and root, then a stream of its envelope
+    mov     Node_produced_id(%rbx), %rax
+    test    %rax, %rax
+    jz      80f
+    mov     S7(%rsp), %rcx
+    mov     Node_produced_slot(%rbx), %rsi
+    cmp     ApiRoute_slot(%rcx), %rsi
+    jne     80f
+    lea     Node_produced_root(%rbx), %rdi
+    lea     ApiRoute_root(%rcx), %rsi
+    NE32    %rdi, %rsi, 80f
+    mov     S8(%rsp), %rcx
+    mov     %rax, ApiView_look_data(%rcx)
+    mov     Node_produced_slot(%rbx), %rsi
+    mov     %rsi, ApiView_head_slot(%rcx)
+    jmp     64f
 59: mov     $503, %edx                      # produceAttestationData: 503 while syncing; 400 past the store's slot
     mov     S8(%rsp), %rax
     cmpq    $0, ApiView_is_syncing(%rax)
@@ -6698,18 +6736,26 @@ LOCAL_FUNCTION lantern_node_api_find
 END_FUNCTION lantern_node_api_find
 
 /*
- * (connection rdi, route rsi, flags rdx, view rcx) -> rax: produceBlockV3 (node.md, Block
- * production): a NodeApi entry in NODE_PRODUCE_STATE that owns the state of the view, a copy at
- * the slot, with the request in its cursor, and a PRODUCE_CHECK work of it; 0 once it started,
- * else the status of the error to answer. r12 the entry, r13 its index; S7 the route, S8 the view,
- * S9 the connection, S10 the flags.
+ * (connection rdi, route rsi, flags rdx, view rcx, request r8) -> rax: produceBlockV3 or
+ * produceBlockV4 (node.md, Block production): a NodeApi entry in NODE_PRODUCE_STATE that owns the
+ * state of the view, a copy at the slot, with the request in its cursor, and a PRODUCE_CHECK work
+ * of it; 0 once it started, else the status of the error to answer. r12 the entry, r13 its index;
+ * S7 the route, S8 the view, S9 the connection, S10 the flags. Locals: L a ByteList view of the
+ * body, L+24 the request.
  */
 LOCAL_FUNCTION lantern_node_api_produce
-    ENTER 0
+    ENTER 32
     mov     %rdi, S9(%rsp)
     mov     %rsi, S7(%rsp)
     mov     %rcx, S8(%rsp)
-    cmpq    $API_TYPE_SSZ, ApiRoute_response(%rsi)  # SSZ, else JSON
+    mov     %r8, (L + 24)(%rsp)
+    cmpq    $API_OP_PRODUCE_BLOCK_V4, ApiRoute_op(%rsi) # produceBlockV4: its flags
+    jne     4f
+    or      $API_STREAM_PRODUCE_V4, %rdx
+    cmpq    $0, ApiRoute_include_payload(%rsi)
+    je      4f
+    or      $API_STREAM_PRODUCE_INCLUDED, %rdx
+4:  cmpq    $API_TYPE_SSZ, ApiRoute_response(%rsi)  # SSZ, else JSON
     jne     1f
     or      $API_STREAM_SSZ, %rdx
 1:  mov     %rdx, S10(%rsp)
@@ -6758,17 +6804,39 @@ LOCAL_FUNCTION lantern_node_api_produce
     jz      3f
     mov     ApiRoute_builder_boost_factor(%rsi), %rax
 3:  mov     %rax, (NodeApi_cursor + PRODUCE_BOOST)(%r12)
-    mov     $NODE_WORK_PRODUCE_CHECK, %edi
+    xor     %ecx, %ecx                      # the check's data and arg: none, or produceBlockV4's body, 1 for SSZ
+    xor     %r9d, %r9d
+    testq   $API_STREAM_PRODUCE_V4, S10(%rsp)   # produceBlockV4: boost 0, the head's root, the body's bytes
+    jz      5f
+    movq    $0, (NodeApi_cursor + PRODUCE_BOOST)(%r12)
+    lea     (NodeApi_cursor + PRODUCE_PARENT)(%r12), %rdi
+    lea     Node_head_root(%rbx), %rsi
+    COPY32  %rdi, %rsi
+    mov     (L + 24)(%rsp), %rax
+    mov     HttpRequest_body(%rax), %rcx
+    add     %rax, %rcx
+    mov     (HttpRequest_body + 8)(%rax), %rdx
+    lea     L(%rsp), %rdi
+    sub     %rdi, %rcx
+    mov     %rdx, (%rdi)
+    mov     %rcx, 8(%rdi)
+    mov     %rdx, 16(%rdi)
+    call    lantern_node_put
+    mov     %rax, (NodeApi_cursor + PRODUCE_BODY)(%r12)
+    mov     %rax, %rcx
+    xor     %r9d, %r9d
+    mov     S7(%rsp), %rax
+    cmpq    $API_TYPE_SSZ, ApiRoute_body(%rax)
+    sete    %r9b
+5:  mov     $NODE_WORK_PRODUCE_CHECK, %edi
     mov     NodeApi_state(%r12), %rsi
     xor     %edx, %edx
-    xor     %ecx, %ecx
     mov     %r13, %r8
-    xor     %r9d, %r9d
     call    lantern_node_work
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 32
 8:  mov     $500, %eax
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_node_api_produce
 
 /*
@@ -6814,8 +6882,18 @@ LOCAL_FUNCTION lantern_node_produce_done
     mov     NodeAction_work_kind(%r12), %rcx
     cmp     $NODE_WORK_PRODUCE_CHECK, %rcx
     jne     20f
-    mov     $400, %esi                      # the check: 400 for the reveal, 500 for another
+    mov     (NodeApi_cursor + PRODUCE_BODY)(%r13), %rsi # produceBlockV4: its body's bytes go
+    test    %rsi, %rsi
+    jz      4f
+    movq    $0, (NodeApi_cursor + PRODUCE_BODY)(%r13)
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+4:  mov     S7(%rsp), %rax
+    mov     $400, %esi                      # the check: 400 for the reveal or the body, 500 for another
     cmp     $LANTERN_INVALID_RANDAO_REVEAL, %rax
+    je      8f
+    cmp     $LANTERN_INVALID_ENCODING, %rax
     je      8f
     mov     $500, %esi
     test    %rax, %rax
@@ -6882,7 +6960,15 @@ LOCAL_FUNCTION lantern_node_produce_done
     jne     8f
     mov     %r13, %rdi
     call    lantern_node_produce_release
-    lea     NodeEvent_chunk(%r12), %rdi
+    testq   $API_STREAM_PRODUCE_V4, NodeApi_flags(%r13) # produceBlockV4: the cache, and without include_payload its block alone
+    jz      34f
+    mov     %r13, %rdi
+    mov     %r12, %rsi
+    call    lantern_node_produce_cache
+    mov     $500, %esi
+    test    %rax, %rax
+    jnz     8f
+34: lea     NodeEvent_chunk(%r12), %rdi
     call    lantern_node_put
     mov     %rax, NodeApi_data(%r13)
     orq     $API_STREAM_OWN, NodeApi_flags(%r13)
@@ -7871,10 +7957,76 @@ LOCAL_FUNCTION lantern_node_produce_build
     mov     %r13, %r8
     xor     %r9d, %r9d
     call    lantern_node_work
+    mov     %rax, S7(%rsp)
     mov     (NodeApi_cursor + PRODUCE_BID)(%r12), %rcx
+    testq   $API_STREAM_PRODUCE_V4, NodeApi_flags(%r12) # produceBlockV4: the envelope of its parent block, or 0
+    jz      1f
+    lea     (NodeApi_cursor + PRODUCE_PARENT)(%r12), %rdi
+    call    lantern_node_find_block
+    xor     %ecx, %ecx
+    cmp     $-1, %rax
+    je      1f
+    mov     NodeBlock_envelope_id(%rdx), %rcx
+1:  mov     S7(%rsp), %rax
     mov     %rcx, NodeAction_state_c(%rax)
     LEAVE 0
 END_FUNCTION lantern_node_produce_build
+
+/*
+ * The produceBlockV4 entry rdi and the event rsi of its build (node.md, Block production of
+ * gloas): the BlockContents bytes at NodeEvent_chunk become the cache (produced_id, its slot and
+ * its envelope's beacon_block_root), the cache before goes; without API_STREAM_PRODUCE_INCLUDED
+ * the chunk's ByteList then holds its block alone. rax = 0, or 1 for bytes that are no
+ * BlockContents. r12 the entry, r13 the chunk.
+ */
+LOCAL_FUNCTION lantern_node_produce_cache
+    ENTER 0
+    mov     %rdi, %r12
+    lea     NodeEvent_chunk(%rsi), %r13
+    mov     8(%r13), %rax
+    add     %r13, %rax
+    mov     16(%r13), %rcx
+    cmp     $16, %rcx
+    jb      8f
+    mov     (%rax), %edx                    # the block [o0, o1), the envelope from o1: its beacon_block_root at 16
+    mov     4(%rax), %esi
+    cmp     %rsi, %rdx
+    ja      8f
+    lea     48(%rsi), %rdx
+    cmp     %rcx, %rdx
+    ja      8f
+    mov     Node_produced_id(%rbx), %rsi    # the cache before goes
+    test    %rsi, %rsi
+    jz      1f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+1:  mov     %r13, %rdi
+    call    lantern_node_put
+    mov     %rax, Node_produced_id(%rbx)
+    mov     NodeApi_slot(%r12), %rax
+    mov     %rax, Node_produced_slot(%rbx)
+    mov     8(%r13), %rax
+    add     %r13, %rax
+    mov     4(%rax), %esi
+    lea     16(%rax,%rsi), %rsi
+    lea     Node_produced_root(%rbx), %rdi
+    COPY32  %rdi, %rsi
+    testq   $API_STREAM_PRODUCE_INCLUDED, NodeApi_flags(%r12)  # without include_payload: the block alone
+    jnz     9f
+    mov     8(%r13), %rax
+    lea     (%r13,%rax), %rcx
+    mov     (%rcx), %edx
+    mov     4(%rcx), %esi
+    add     %rdx, %rax
+    sub     %rdx, %rsi
+    mov     %rax, 8(%r13)
+    mov     %rsi, 16(%r13)
+9:  xor     %eax, %eax
+    LEAVE 0
+8:  mov     $1, %eax
+    LEAVE 0
+END_FUNCTION lantern_node_produce_cache
 
 /*
  * At a quiet point (node.md, Block production, NODE_PRODUCE_BID): each produceBlockV3 entry
@@ -7950,6 +8102,14 @@ LOCAL_FUNCTION lantern_node_produce_release
 21: mov     (%rsp), %rdi                    # the builder's answer or bid
     mov     (NodeApi_cursor + PRODUCE_BID)(%rdi), %rsi
     movq    $0, (NodeApi_cursor + PRODUCE_BID)(%rdi)
+    test    %rsi, %rsi
+    jz      22f
+    mov     $NODE_ACT_BYTES_FREE, %edi
+    xor     %edx, %edx
+    call    lantern_node_ids
+22: mov     (%rsp), %rdi                    # produceBlockV4: its body while the check is in flight
+    mov     (NodeApi_cursor + PRODUCE_BODY)(%rdi), %rsi
+    movq    $0, (NodeApi_cursor + PRODUCE_BODY)(%rdi)
     test    %rsi, %rsi
     jz      3f
     mov     $NODE_ACT_BYTES_FREE, %edi
@@ -9736,6 +9896,8 @@ LOCAL_FUNCTION lantern_node_api_stream
     je      4f
     cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, ApiRoute_op(%rsi)
     je      4f
+    cmpq    $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, ApiRoute_op(%rsi)
+    je      4f
     mov     ApiView_look_data(%rcx), %r12   # a validator stream: its ids, and its state
     test    %r12, %r12
     jz      31f
@@ -9788,7 +9950,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     call    lantern_node_ids
 33: mov     $400, %eax
     LEAVE 32
-4:  mov     ApiView_look_data(%rcx), %r12   # getBlockV2: the block's bytes; getSignedExecutionPayloadEnvelope the envelope's
+4:  mov     ApiView_look_data(%rcx), %r12   # getBlockV2: the block's bytes; getSignedExecutionPayloadEnvelope the envelope's; getExecutionPayloadEnvelope the cache's
     test    %r12, %r12
     jz      80f
     cmpq    $API_OP_GET_BLINDED_BLOCK, ApiRoute_op(%rsi)   # getBlindedBlock of a gloas block: 404, as it has no blinded form
@@ -10059,6 +10221,8 @@ LOCAL_FUNCTION lantern_api_stream_head
     je      21f
     cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
     je      21f
+    cmpq    $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    je      21f
     cmpq    $API_OP_GET_STATE_V2, NodeApi_op(%rbx)
     je      21f
     cmpq    $API_OP_GET_POOL_ATTESTER_SLASHINGS_V2, NodeApi_op(%rbx)
@@ -10093,11 +10257,19 @@ LOCAL_FUNCTION lantern_api_stream_head
     mov     NodeApi_fork(%rbx), %rdi
     call    lantern_api_fork_name
     API_LIT api_crlf
-    testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)  # blinded with API_STREAM_PRODUCE_BLINDED
+    testq   $API_STREAM_PRODUCE_V4, NodeApi_flags(%rbx)  # blinded with API_STREAM_PRODUCE_BLINDED; produceBlockV4: included
+    jnz     233f
+    testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)
     jnz     231f
     API_LIT api_h_blinded
     jmp     232f
 231: API_LIT api_h_blinded_true
+    jmp     232f
+233: testq  $API_STREAM_PRODUCE_INCLUDED, NodeApi_flags(%rbx)
+    jnz     234f
+    API_LIT api_h_included
+    jmp     232f
+234: API_LIT api_h_included_true
 232: lea    NodeApi_root(%rbx), %rdi
     call    lantern_api_dec256
     API_LIT api_h_block_value
@@ -10206,6 +10378,8 @@ LOCAL_FUNCTION lantern_api_stream_json
     je      1f
     cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
     je      1f
+    cmpq    $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    je      1f
     cmpq    $API_OP_GET_STATE_V2, NodeApi_op(%rbx)
     je      1f
     cmpq    $API_OP_GET_ATTESTATIONS_REWARDS, NodeApi_op(%rbx)
@@ -10244,7 +10418,10 @@ LOCAL_FUNCTION lantern_api_stream_json
 122: cmpq   $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
     jne     126f
     mov     $NODE_JSON_ENVELOPE, %edi
-126: cmpq   $API_OP_GET_AGGREGATED_ATTESTATION_V2, NodeApi_op(%rbx)
+126: cmpq   $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    jne     127f
+    mov     $NODE_JSON_EXECUTION_PAYLOAD_ENVELOPE, %edi
+127: cmpq   $API_OP_GET_AGGREGATED_ATTESTATION_V2, NodeApi_op(%rbx)
     jne     123f
     mov     $NODE_JSON_ATTESTATION, %edi
 123: cmpq   $API_OP_PRODUCE_SYNC_COMMITTEE_CONTRIBUTION, NodeApi_op(%rbx)
@@ -10257,8 +10434,13 @@ LOCAL_FUNCTION lantern_api_stream_json
     jb      1241f
     mov     $NODE_JSON_BLOCK_CONTENTS, %edi
 1241: testq $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)  # a blinded block: its BlindedBeaconBlock
-    jz      125f
+    jz      1242f
     mov     $NODE_JSON_BLINDED_BEACON_BLOCK, %edi
+1242: mov   NodeApi_flags(%rbx), %rax       # produceBlockV4 without include_payload: its BeaconBlock
+    and     $(API_STREAM_PRODUCE_V4 | API_STREAM_PRODUCE_INCLUDED), %rax
+    cmp     $API_STREAM_PRODUCE_V4, %rax
+    jne     125f
+    mov     $NODE_JSON_BEACON_BLOCK, %edi
 125:
     lea     (NodeEvent_api + 16)(%rbp), %rdx
     lea     NodeEvent_api_bytes(%rbp), %rcx
@@ -10287,10 +10469,10 @@ END_FUNCTION lantern_api_stream_json
  * the writer's r12-r15 (lantern_api_put). Locals: L the end of the chunk's room, L+8 the SSZ bytes, L+16
  * their count, L+24 the body's start, L+32 the head's bytes, L+40 data (a validator stream's state
  * once its selection is made), L+48 state_a, L+56 1 for a validator stream, L+64 the scratch,
- * L+72 the node.
+ * L+72 the node, L+80 a view of an envelope.
  */
 LOCAL_FUNCTION lantern_node_api_chunk_run
-    ENTER 80
+    ENTER 112
     mov     %rdx, (L + 40)(%rsp)
     mov     %r10, (L + 48)(%rsp)
     mov     %rcx, (L + 64)(%rsp)
@@ -10317,7 +10499,32 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     je      1f
     cmp     $API_OP_GET_STATE_V2, %rax
     je      1f
-    mov     $3, %ecx                        # a pool stream (3): data 0 at its end
+    cmp     $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, %rax
+    jne     107f
+    test    %rdx, %rdx                      # getExecutionPayloadEnvelope: a view of the envelope [o1, o2) of the BlockContents at L+80
+    jz      98f
+    mov     8(%rdx), %rsi
+    add     %rdx, %rsi
+    mov     16(%rdx), %rcx
+    cmp     $12, %rcx
+    jb      96f
+    mov     4(%rsi), %eax
+    mov     8(%rsi), %r8d
+    cmp     %r8, %rax
+    ja      96f
+    cmp     %rcx, %r8
+    ja      96f
+    lea     (L + 80)(%rsp), %rdx
+    add     %rax, %rsi
+    sub     %rdx, %rsi
+    sub     %rax, %r8
+    lea     (%rsi,%r8), %rax
+    mov     %rax, (%rdx)
+    mov     %rsi, 8(%rdx)
+    mov     %r8, 16(%rdx)
+    mov     %rdx, (L + 40)(%rsp)
+    jmp     1f
+107: mov    $3, %ecx                        # a pool stream (3): data 0 at its end
     cmp     $API_OP_GET_POOL_VOLUNTARY_EXITS, %rax
     je      103f
     cmp     $API_OP_GET_POOL_PROPOSER_SLASHINGS, %rax
@@ -10437,12 +10644,20 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     jne     43f
     mov     $(NODE_ENVELOPE_SLOT_END - 8), %ecx    # an envelope's: its payload's slot_number, its block's slot
     jmp     4f
-43: cmpq    $API_OP_PRODUCE_BLOCK_V3, NodeApi_op(%rbx)  # produceBlockV3: a block's at 0, from deneb at the BlockContents' offset of its block
+43: cmpq    $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    jne     44f
+    mov     $(NODE_ENVELOPE_SLOT_END - 108), %ecx  # an ExecutionPayloadEnvelope's: its payload's slot_number
+    jmp     4f
+44: cmpq    $API_OP_PRODUCE_BLOCK_V3, NodeApi_op(%rbx)  # produceBlockV3: a block's at 0, from deneb at the BlockContents' offset of its block
     jne     4f
     xor     %ecx, %ecx
-    testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)  # a blinded block's at 0
+    testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)  # a blinded block's at 0; produceBlockV4 without include_payload its block's
     jnz     4f
-    cmpq    $FORK_DENEB, NodeApi_fork(%rbx)
+    testq   $API_STREAM_PRODUCE_V4, NodeApi_flags(%rbx)
+    jz      46f
+    testq   $API_STREAM_PRODUCE_INCLUDED, NodeApi_flags(%rbx)
+    jz      4f
+46: cmpq    $FORK_DENEB, NodeApi_fork(%rbx)
     jb      4f
     cmp     $4, %rax
     jb      96f
@@ -10946,11 +11161,19 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     API_LIT api_j_version
     mov     NodeApi_fork(%rbx), %rdi
     call    lantern_api_fork_name
-    testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)  # blinded with API_STREAM_PRODUCE_BLINDED
+    testq   $API_STREAM_PRODUCE_V4, NodeApi_flags(%rbx)  # blinded with API_STREAM_PRODUCE_BLINDED; produceBlockV4: included
+    jnz     3523f
+    testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)
     jnz     3521f
     API_LIT api_pb_head
     jmp     3522f
 3521: API_LIT api_pb_head_true
+    jmp     3522f
+3523: testq $API_STREAM_PRODUCE_INCLUDED, NodeApi_flags(%rbx)
+    jnz     3524f
+    API_LIT api_pi_head
+    jmp     3522f
+3524: API_LIT api_pi_head_true
 3522: lea   NodeApi_root(%rbx), %rdi
     call    lantern_api_dec256
     API_LIT api_pb_block_value
@@ -10961,7 +11184,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
 351: API_LIT api_j_version
     mov     NodeApi_fork(%rbx), %rdi
     call    lantern_api_fork_name
-    API_LIT api_j_optimistic
+    cmpq    $API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)  # getExecutionPayloadEnvelope: {"version":…,"data":
+    jne     353f
+    API_LIT api_g_data
+    jmp     36f
+353: API_LIT api_j_optimistic
     mov     (NodeEvent_api + 8)(%rbp), %rdi
     shr     $8, %rdi
     and     $1, %edi
@@ -11087,17 +11314,17 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     sub     %rcx, %rsi
     call    lantern_zero
     xor     %eax, %eax
-    LEAVE 80
+    LEAVE 112
 95: movq    $LANTERN_INVALID_SLOT, NodeEvent_result(%rbp)       # a state at another slot
     jmp     94f
 96: movq    $LANTERN_INVALID_ENCODING, NodeEvent_result(%rbp)   # bytes that are no encoding of the type
 94: movq    $NODE_EV_WORK_DONE_SIZE, (%rbp)
     xor     %eax, %eax
-    LEAVE 80
+    LEAVE 112
 97: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+    LEAVE 112
 98: mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 80
+    LEAVE 112
 END_FUNCTION lantern_node_api_chunk_run
 
 /* ------------------------------------------------------------ The pools (beacon-api.md, node.md) */

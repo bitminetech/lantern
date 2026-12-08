@@ -2005,12 +2005,13 @@ END_FUNCTION lantern_node_engine_next
  * head's entry, r13 the copy, S7 the copy's slot, S8 a fork, S9 the store's slot, S10 the slot.
  */
 LOCAL_FUNCTION lantern_node_prepare
-    ENTER 0
+    ENTER 32
     mov     %rdi, S9(%rsp)
     inc     %rdi
     mov     %rdi, S10(%rsp)
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
+    mov     %rax, S8(%rsp)
     cmp     $FORK_BELLATRIX, %rax
     jb      8f
     mov     S9(%rsp), %rax                  # a proposers entry past the store's epoch
@@ -2054,13 +2055,31 @@ LOCAL_FUNCTION lantern_node_prepare
     lea     Node_payload_root(%rbx), %rdi
     lea     Node_head_root(%rbx), %rsi
     NE32    %rdi, %rsi, 4f
-    jmp     8f
+    cmpq    $FORK_GLOAS, S8(%rsp)           # gloas: a ready payload whose payload_full build_on_full no longer gives
+    jb      8f
+    cmpq    $NODE_PAYLOAD_READY, Node_payload_status(%rbx)
+    jne     8f
+    lea     Node_head_root(%rbx), %rdi
+    call    lantern_node_store_find
+    cmp     $-1, %rax
+    je      8f
+    mov     %rax, L(%rsp)
+    mov     Node_head_status(%rbx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     S10(%rsp), %rax
+    mov     %rax, (L + 16)(%rsp)
+    mov     %rbp, %rdi
+    lea     L(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
+    CALL_GLOBAL lantern_gloas_node_build_on_full
+    cmp     Node_payload_full(%rbx), %rax
+    je      8f
 4:  mov     S10(%rsp), %rdi
     xor     %esi, %esi
     call    lantern_node_prepare_go
-    LEAVE 0
+    LEAVE 32
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_node_prepare
 
 /*
@@ -2071,7 +2090,7 @@ END_FUNCTION lantern_node_prepare
  * S7 the count.
  */
 LOCAL_FUNCTION lantern_node_produce_engine
-    ENTER 0
+    ENTER 16
     PART    %r12, %rax, %rbx, Node_api
     mov     %rax, S7(%rsp)
     xor     %r13d, %r13d
@@ -2093,14 +2112,32 @@ LOCAL_FUNCTION lantern_node_produce_engine
     lea     Node_head_root(%rbx), %rsi
     NE32    %rdi, %rsi, 6f
     cmpq    $NODE_PAYLOAD_READY, Node_payload_status(%rbx)
+    jne     5f
+    testq   $API_STREAM_PRODUCE_V4, NodeApi_flags(%r12)  # produceBlockV4 before its own preparation: payload_full as build_on_full gives it
+    jz      4f
+    testq   $API_STREAM_PRODUCE_FORCED, NodeApi_flags(%r12)
+    jnz     4f
+    lea     Node_head_root(%rbx), %rdi
+    call    lantern_node_store_find
+    cmp     $-1, %rax
     je      4f
-    testq   $API_STREAM_PRODUCE_FORCED, NodeApi_flags(%r12)  # no payloadId: a preparation of its own, else 500
+    mov     %rax, L(%rsp)
+    mov     Node_head_status(%rbx), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     %rbp, %rdi
+    lea     L(%rsp), %rsi
+    lea     NodeApi_slot(%r12), %rdx
+    CALL_GLOBAL lantern_gloas_node_build_on_full
+    cmp     Node_payload_full(%rbx), %rax
+    je      4f
+    jmp     6f
+5:  testq   $API_STREAM_PRODUCE_FORCED, NodeApi_flags(%r12)  # no payloadId: a preparation of its own, else 500
     jz      6f
     mov     %r12, %rdi
     mov     $500, %esi
     call    lantern_node_produce_fail
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 4:  orq     $API_STREAM_BUSY, NodeApi_flags(%r12)  # busy with its getPayload
     movq    $ENGINE_METHOD_GET_PAYLOAD, Node_engine_method(%rbx)
     mov     %r13, Node_engine_target(%rbx)
@@ -2113,7 +2150,7 @@ LOCAL_FUNCTION lantern_node_produce_engine
     mov     %r13, %r8
     call    lantern_node_work
     mov     $1, %eax
-    LEAVE 0
+    LEAVE 16
 6:  orq     $API_STREAM_PRODUCE_FORCED, NodeApi_flags(%r12)
     mov     NodeApi_slot(%r12), %rdi
     mov     $1, %esi
@@ -2124,11 +2161,11 @@ LOCAL_FUNCTION lantern_node_produce_engine
     mov     $500, %esi
     call    lantern_node_produce_fail
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 7:  mov     $1, %eax
-    LEAVE 0
+    LEAVE 16
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_produce_engine
 
 /*
@@ -5896,6 +5933,8 @@ LOCAL_FUNCTION lantern_node_event
     mov     NodeEvent_index(%r12), %rdx
     mov     %rdx, Node_payload_proposer(%rbx)
     movq    $NODE_PAYLOAD_SENT, Node_payload_status(%rbx)
+    mov     NodeEvent_checkpoint(%r12), %rdx
+    mov     %rdx, Node_payload_full(%rbx)
     testq   $2, NodeAction_target(%r12)     # its payload_attributes text, after the request: to the topic's entries
     jz      851f
     mov     NodeEvent_chunk(%r12), %rax
@@ -13224,6 +13263,8 @@ FUNCTION lantern_node_run
     jne     890f
     test    %r13, %r13                      # PREPARE_PAYLOAD: of the fork of the state's slot; the state at L+32
     jz      837f
+    mov     S8(%rsp), %rax                  # the NodePrepare's full in gloas, else 0
+    movq    $0, NodeEvent_checkpoint(%rax)
     mov     %r13, (L + 32)(%rsp)
     mov     NODE_STATE_SLOT(%r13), %rdi
     lea     Node_config(%rbx), %rsi
@@ -13355,6 +13396,8 @@ FUNCTION lantern_node_run
     mov     (L + 80)(%rsp), %rdi            # gloas: the parent's hash, of its payload on full
     mov     (L + 88)(%rsp), %rsi
     mov     NodePrepare_full(%rsi), %rsi
+    mov     S8(%rsp), %rcx
+    mov     %rsi, NodeEvent_checkpoint(%rcx)
     lea     (L + 96)(%rsp), %rdx
     call    lantern_node_el_hash
     mov     (L + 96)(%rsp), %rax
@@ -13386,7 +13429,38 @@ FUNCTION lantern_node_run
     jne     8410f
     test    %r13, %r13                      # PRODUCE_CHECK: lantern_node_produce_check of the request in the entry's cursor
     jz      837b
-    mov     NODE_STATE_SLOT(%r13), %rdi
+    test    %r14, %r14                      # with data (produceBlockV4): first its BuilderConfig at NodeEvent_chunk, JSON with arg 0
+    jz      8402f
+    cmpq    $(NodeEvent_chunk + 24), S9(%rsp)
+    jb      8419f
+    mov     S8(%rsp), %rdx
+    lea     NodeEvent_chunk(%rdx), %rcx
+    mov     S9(%rsp), %rax
+    sub     $NodeEvent_chunk, %rax
+    mov     %rax, (%rcx)
+    movq    $24, 8(%rcx)
+    movq    $0, 16(%rcx)
+    mov     %r14, %rdi
+    mov     NodeAction_arg(%r12), %rsi
+    xor     $1, %rsi
+    mov     %r15, %rdx
+    CALL_GLOBAL lantern_gloas_node_builder_config
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      8401f
+    test    %rax, %rax
+    jz      8403f
+    mov     S8(%rsp), %rcx                  # no BuilderConfig: LANTERN_INVALID_ENCODING
+    mov     %rax, NodeEvent_result(%rcx)
+    xor     %eax, %eax
+    LEAVE 208
+8403: mov   S8(%rsp), %rdx                  # the sizes of the list and the event
+    mov     (NodeEvent_chunk + 16)(%rdx), %rax
+    add     $(24 + 7), %rax
+    and     $~7, %rax
+    mov     %rax, NodeEvent_chunk(%rdx)
+    add     $NodeEvent_chunk, %rax
+    mov     %rax, (%rdx)
+8402: mov   NODE_STATE_SLOT(%r13), %rdi
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
     mov     %rax, %r10
@@ -13497,6 +13571,7 @@ FUNCTION lantern_node_run
     mov     %r14, %rdx
     mov     NodeAction_arg(%r12), %rcx
     mov     %r15, %r8
+    lea     Node_config(%rbx), %r9
     FORK_CALL node_produce_fold
     cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
     je      8449f
