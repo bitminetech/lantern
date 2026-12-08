@@ -2539,6 +2539,11 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     cmp     $NODE_JSON_DATA_COLUMN_SIDECAR, %r10
     je      9f
 .endif
+.if FORK >= FORK_GLOAS
+    ADDRESS %rdi, lantern_type_SignedExecutionPayloadEnvelope
+    cmp     $NODE_JSON_ENVELOPE, %r10
+    je      9f
+.endif
 .if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
 .if FORK >= FORK_BELLATRIX
     ADDRESS %rdi, lantern_type_BlindedBeaconBlock
@@ -3387,16 +3392,19 @@ SPEC_FUNCTION node_randao
 SPEC_END node_randao
 
 /*
- * (store, scratch, out) -> status: get_weight of each node of the store, in node order, a u64 a
+ * (store, scratch, out, all) -> status: get_weight of each node of the store, in node order, a u64 a
  * node at out, as lantern_get_head computes them all at once (node.md, lantern_node_weights); gloas:
- * the weight of each block's pending node. rbx store, rbp scratch, r12 out, r13 node count, r14 the
- * flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights.
+ * the weight of each block's pending node. all 1: 24 bytes a node, gloas the weights of its pending,
+ * empty and full nodes (0 for the last two of a block of the slot before the store's: is_previous_slot_
+ * payload_decision), before gloas the weight and two zeros. rbx store, rbp scratch, r12 out, r13 node
+ * count, r14 the flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights; r15 all.
  */
 SPEC_FUNCTION node_weights
     ENTER 0
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
+    mov     %rcx, %r15
     NEED_BALANCES %rbx, 8f
     mov     (Store_blocks + 8)(%rbx), %r13
     mov     (%rbp), %rax
@@ -3417,6 +3425,8 @@ SPEC_FUNCTION node_weights
     mov     %rbx, %rdi
 .if FORK >= FORK_GLOAS
     lea     (%r14,%r13,8), %rsi
+    test    %r15, %r15
+    cmovnz  %r12, %rsi                      # all: lantern_weights's 24 bytes a node into out
 .else
     mov     %r12, %rsi
 .endif
@@ -3425,6 +3435,8 @@ SPEC_FUNCTION node_weights
     test    %rax, %rax
     jnz     7f
 .if FORK >= FORK_GLOAS
+    test    %r15, %r15
+    jnz     4f
     lea     (%r14,%r13,8), %rdx             # each pending node's weight: the first of its 24 bytes
     xor     %ecx, %ecx
 2:  cmp     %r13, %rcx
@@ -3434,15 +3446,56 @@ SPEC_FUNCTION node_weights
     add     $24, %rdx
     inc     %rcx
     jmp     2b
+4:  STORE_SLOT %rbx, 6f                     # all: a block of the slot before the store's, 0 for its empty and full nodes
+    mov     %rax, %r8
+    xor     %eax, %eax                      # LANTERN_OK, as lantern_weights gave it
+    xor     %ecx, %ecx
+5:  cmp     %r13, %rcx
+    jae     3f
+    NODE    %rdx, %rbx, %rcx
+    mov     BlockNode_slot(%rdx), %rdx
+    add     $1, %rdx
+    jc      6f
+    cmp     %r8, %rdx
+    jne     51f
+    lea     (%rcx,%rcx,2), %rdx
+    lea     (%r12,%rdx,8), %rdx
+    movq    $0, 8(%rdx)
+    movq    $0, 16(%rdx)
+    andq    $~(F_OVERFLOW_E | F_OVERFLOW_F), (%r14,%rcx,8)  # and no overflow of theirs
+51: inc     %rcx
+    jmp     5b
+3:
+.else
+    test    %r15, %r15                      # all: each weight, then two zeros, from the last node down
+    jz      3f
+    mov     %r13, %rcx
+4:  test    %rcx, %rcx
+    jz      3f
+    dec     %rcx
+    mov     (%r12,%rcx,8), %rsi
+    lea     (%rcx,%rcx,2), %rdx
+    lea     (%r12,%rdx,8), %rdx
+    mov     %rsi, (%rdx)
+    movq    $0, 8(%rdx)
+    movq    $0, 16(%rdx)
+    jmp     4b
 3:
 .endif
-    xor     %ecx, %ecx                      # a sum past 2^64 - 1
+    mov     $F_OVERFLOW, %edx               # a sum past 2^64 - 1; all, gloas: of any of the three
+.if FORK >= FORK_GLOAS
+    test    %r15, %r15
+    jz      11f
+    mov     $(F_OVERFLOW | F_OVERFLOW_E | F_OVERFLOW_F), %edx
+11:
+.endif
+    xor     %ecx, %ecx
 1:  cmp     %r13, %rcx
     jae     7f
-    testq   $F_OVERFLOW, (%r14,%rcx,8)
+    test    %rdx, (%r14,%rcx,8)
     lea     1(%rcx), %rcx
     jz      1b
-    mov     $LANTERN_INVALID_OVERFLOW, %eax
+6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
 7:  LEAVE 0
 8:  mov     $LANTERN_NEED_JUSTIFIED_STATE, %eax
     LEAVE 0

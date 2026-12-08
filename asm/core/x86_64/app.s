@@ -5254,6 +5254,9 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS %rsi, app_version_text
     mov     $app_version_text_len, %edx
     call    lantern_copy
+    mov     APP_IDENTITY(%rbx), %rcx        # the build's commit
+    movl    $APP_COMMIT, %eax
+    mov     %rax, (48 + ApiIdentity_commit)(%rcx)
     ADDRESS %rdi, app_t_tcp                 # the addresses
     mov     APP_IDENTITY(%rbx), %rsi
     add     $(48 + ApiIdentity_p2p_address), %rsi

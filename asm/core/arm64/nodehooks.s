@@ -2357,6 +2357,11 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     ADDRESS x0, lantern_type_SignedValidatorRegistrationV1
     cmp     x9, #NODE_JSON_VALIDATOR_REGISTRATION
     b.eq    9f
+.if FORK >= FORK_GLOAS
+    ADDRESS x0, lantern_type_SignedExecutionPayloadEnvelope
+    cmp     x9, #NODE_JSON_ENVELOPE
+    b.eq    9f
+.endif
 .if FORK <= FORK_FULU                           /* gloas: no blinded blocks, no builder-specs bids */
 .if FORK >= FORK_BELLATRIX
     ADDRESS x0, lantern_type_BlindedBeaconBlock
@@ -3174,16 +3179,19 @@ SPEC_FUNCTION node_randao
 SPEC_END node_randao
 
 /*
- * (store, scratch, out) -> status: get_weight of each node of the store, in node order, a u64 a
+ * (store, scratch, out, all) -> status: get_weight of each node of the store, in node order, a u64 a
  * node at out, as lantern_get_head computes them all at once (node.md, lantern_node_weights); gloas:
- * the weight of each block's pending node. x19 store, x20 scratch, x21 out, x22 node count, x23 the
- * flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights.
+ * the weight of each block's pending node. all 1: 24 bytes a node, gloas the weights of its pending,
+ * empty and full nodes (0 for the last two of a block of the slot before the store's: is_previous_slot_
+ * payload_decision), before gloas the weight and two zeros. x19 store, x20 scratch, x21 out, x22 node
+ * count, x23 the flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights; x24 all.
  */
 SPEC_FUNCTION node_weights
     ENTER 0
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
+    mov     x24, x3
     NEED_BALANCES x19, 8f
     LDQ     x22, x19, Store_blocks + 8
     ldr     x9, [x20]
@@ -3204,6 +3212,8 @@ SPEC_FUNCTION node_weights
     mov     x0, x19
 .if FORK >= FORK_GLOAS
     add     x1, x23, x22, lsl #3
+    cmp     x24, #0
+    csel    x1, x21, x1, ne                 /* all: lantern_weights's 24 bytes a node into out */
 .else
     mov     x1, x21
 .endif
@@ -3211,6 +3221,7 @@ SPEC_FUNCTION node_weights
     bl      lantern_weights
     cbnz    x0, 7f
 .if FORK >= FORK_GLOAS
+    cbnz    x24, 4f
     add     x10, x23, x22, lsl #3           /* each pending node's weight: the first of its 24 bytes */
     mov     x9, #0
 2:  cmp     x9, x22
@@ -3219,16 +3230,52 @@ SPEC_FUNCTION node_weights
     str     x11, [x21, x9, lsl #3]
     add     x9, x9, #1
     b       2b
+4:  STORE_SLOT x12, x19, 6f                 /* all: a block of the slot before the store's, 0 for its empty and full nodes */
+    mov     x9, #0
+5:  cmp     x9, x22
+    b.hs    3f
+    NODE    x10, x19, x9
+    ldr     x10, [x10, #BlockNode_slot]
+    adds    x10, x10, #1
+    b.cs    6f
+    cmp     x10, x12
+    b.ne    51f
+    add     x11, x9, x9, lsl #1
+    add     x11, x21, x11, lsl #3
+    stp     xzr, xzr, [x11, #8]
+    ldr     x11, [x23, x9, lsl #3]          /* and no overflow of theirs */
+    and     x11, x11, #~(F_OVERFLOW_E | F_OVERFLOW_F)
+    str     x11, [x23, x9, lsl #3]
+51: add     x9, x9, #1
+    b       5b
+3:
+.else
+    cbz     x24, 3f                         /* all: each weight, then two zeros, from the last node down */
+    mov     x9, x22
+4:  cbz     x9, 3f
+    sub     x9, x9, #1
+    ldr     x10, [x21, x9, lsl #3]
+    add     x11, x9, x9, lsl #1
+    add     x11, x21, x11, lsl #3
+    stp     x10, xzr, [x11]
+    str     xzr, [x11, #16]
+    b       4b
 3:
 .endif
-    mov     x9, #0                          /* a sum past 2^64 - 1 */
+    mov     x11, #F_OVERFLOW                /* a sum past 2^64 - 1; all, gloas: of any of the three */
+.if FORK >= FORK_GLOAS
+    cbz     x24, 11f
+    mov     x11, #(F_OVERFLOW | F_OVERFLOW_E | F_OVERFLOW_F)
+11:
+.endif
+    mov     x9, #0
 1:  cmp     x9, x22
     b.hs    7f
     ldr     x10, [x23, x9, lsl #3]
     add     x9, x9, #1
-    tst     x10, #F_OVERFLOW
+    tst     x10, x11
     b.eq    1b
-    mov     x0, #LANTERN_INVALID_OVERFLOW
+6:  mov     x0, #LANTERN_INVALID_OVERFLOW
 7:  LEAVE 0
 8:  mov     x0, #LANTERN_NEED_JUSTIFIED_STATE
     LEAVE 0

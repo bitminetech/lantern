@@ -22,6 +22,13 @@ fork_number() {
 build_objects() {
     os=$1
     out=$2
+    # The build's commit for getNodeVersionV2 (app.md): the first 8 hex digits of the checkout's HEAD, if any
+    # (safe.directory: the checkout of a CI job belongs to another user than the build's container).
+    commit=$(git -c safe.directory="$root" -C "$root" rev-parse HEAD 2>/dev/null | cut -c1-8)
+    case $commit in
+      [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) commit_flag=-Wa,-defsym,LANTERN_COMMIT=0x$commit ;;
+      *) commit_flag= ;;
+    esac
     dep=$root/build/deps
     plat=$root/platform/$os
     mkdir -p "$out/deps"
@@ -97,7 +104,7 @@ build_objects() {
         objects="$objects $out/$preset/common.o"
         # The binary's startup and loop: its own object, which only the binary pulls from the library.
         if [ -e "$root/asm/core/$isa/app.s" ]; then
-            as $core -c "$root/asm/core/$isa/app.s" -o "$out/$preset/app.o"
+            as $core $commit_flag -c "$root/asm/core/$isa/app.s" -o "$out/$preset/app.o"
             objects="$objects $out/$preset/app.o"
         fi
         for fork in $FORKS; do

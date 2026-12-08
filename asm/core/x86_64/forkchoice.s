@@ -1965,8 +1965,11 @@ SPEC_FUNCTION get_forkchoice_store
     lea     BlockNode_justified_checkpoint(%rax), %rdx      # block_states[anchor_root].current_justified_checkpoint
     lea     BeaconState_current_justified_checkpoint(%rbx), %rcx
     COPY40  %rdx, %rcx
-    mov     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rcx   # and its finalized_checkpoint.epoch
+    mov     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rcx   # and its finalized_checkpoint
     mov     %rcx, BlockNode_finalized_epoch(%rax)
+    lea     BlockNode_finalized_root(%rax), %rdx
+    lea     (BeaconState_finalized_checkpoint + Checkpoint_root)(%rbx), %rcx
+    COPY32  %rdx, %rcx
     mov     S9(%rsp), %rcx                  # unrealized_justifications
     mov     %rcx, BlockNode_unrealized_justified_checkpoint(%rax)
     lea     (BlockNode_unrealized_justified_checkpoint + Checkpoint_root)(%rax), %rdx
@@ -3064,8 +3067,11 @@ SPEC_FUNCTION on_block
     lea     BlockNode_justified_checkpoint(%rax), %rdx  # block_states[block_root].current_justified_checkpoint
     lea     BeaconState_current_justified_checkpoint(%r12), %rcx
     COPY40  %rdx, %rcx
-    mov     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%r12), %rcx   # and its finalized_checkpoint.epoch
+    mov     (BeaconState_finalized_checkpoint + Checkpoint_epoch)(%r12), %rcx   # and its finalized_checkpoint
     mov     %rcx, BlockNode_finalized_epoch(%rax)
+    lea     BlockNode_finalized_root(%rax), %rdx
+    lea     (BeaconState_finalized_checkpoint + Checkpoint_root)(%r12), %rcx
+    COPY32  %rdx, %rcx
     lea     BlockNode_unrealized_justified_checkpoint(%rax), %rdx      # unrealized_justifications[block_root]
     lea     (L + 64)(%rsp), %rcx
     COPY40  %rdx, %rcx

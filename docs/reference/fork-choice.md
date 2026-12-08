@@ -2615,10 +2615,11 @@ The fields of a block that fork choice reads.
 | 288 + PTC_SIZE / 8 | `timeliness_value` | PTC_SIZE bits | Bit k: the vote of position k, when it has one |
 | 288 + PTC_SIZE / 4 | `availability_set` | PTC_SIZE bits | `payload_data_availability_vote[root]`, as `timeliness_set` |
 | 288 + 3 * PTC_SIZE / 8 | `availability_value` | PTC_SIZE bits | As `timeliness_value` |
+| 288 + PTC_SIZE / 2 | `finalized_root` | Root | `finalized_checkpoint.root` of the block's post-state |
 
 ### Rules
 
-- `BlockNode__mem` (288 + PTC_SIZE / 2) bytes: 544 for mainnet, 296 for minimal. Every fork's object has the same layout of its preset.
+- `BlockNode__mem` (320 + PTC_SIZE / 2) bytes: 576 for mainnet, 328 for minimal. Every fork's object has the same layout of its preset.
 - A bit vector holds bit k in bit k % 8 of byte k / 8.
 - `timely` holds `block_timeliness[root]`: bit `ATTESTATION_TIMELINESS_INDEX`, and in gloas bit `PTC_TIMELINESS_INDEX` too; 0 for the anchor before gloas, both bits for a gloas anchor.
 - Gloas: `block_hash` is the bid's `block_hash`, also for the anchor; `payload_status` is the execution engine's answer for the block's own payload, `NOT_VALIDATED` until an envelope gives one.

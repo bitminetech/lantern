@@ -539,7 +539,8 @@
 .set BlockNode_timeliness_value, 288 + PTC_SIZE / 8                  /* and its value */
 .set BlockNode_availability_set, 288 + 2 * (PTC_SIZE / 8)            /* payload_data_availability_vote */
 .set BlockNode_availability_value, 288 + 3 * (PTC_SIZE / 8)
-.set BlockNode__mem, 288 + PTC_SIZE / 2
+.set BlockNode_finalized_root, 288 + PTC_SIZE / 2   /* finalized_checkpoint.root of the block's post-state */
+.set BlockNode__mem, 320 + PTC_SIZE / 2
 
 /* StoreValidator */
 .set StoreValidator_latest_epoch, 0   /* gloas: the latest message's slot */
@@ -1453,7 +1454,8 @@
 .set ApiView_enr, 560                    /* 512 */
 .set ApiView_p2p_address, 1080           /* 128 */
 .set ApiView_discovery_address, 1216     /* 128 */
-.set ApiView_version, 1352               /* 64 */
+.set ApiView_version, 1352               /* 56 */
+.set ApiView_commit, 1416                /* 8 */
 .set ApiView_head_finalized, 1424        /* 1 when the block or the state is finalized (beacon-api.md) */
 .set ApiView_canonical, 1432             /* lookup: 1 when the block is on the chain */
 .set ApiView_look_index, 1440            /* lookup: the block's NodeBlock index, or 2^64 - 1 */
@@ -1487,11 +1489,11 @@
 .set ApiView_lookahead, ApiView_att + 192    /* getProposerLookahead: lantern_node_proposer_lookahead's out */
 .set API_LOOKAHEAD_SLOTS, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
 .set ApiView_heads, ApiView_lookahead + 8 * API_LOOKAHEAD_SLOTS  /* getDebugChainHeadsV2: a byte for each store node, at the end of scratch */
-.set ApiView_weights, ApiView_heads + 8   /* getDebugForkChoice: lantern_node_weights's out, at the end of scratch */
+.set ApiView_weights, ApiView_heads + 8   /* getDebugForkChoice, getDebugForkChoiceV2: lantern_node_weights's out, at the end of scratch */
 .set ApiView_peer_states, ApiView_weights + 8      /* getPeers: the state set, all bits with none */
 .set ApiView_peer_directions, ApiView_weights + 16 /* getPeers: the direction set, all bits with none */
 .set ApiView_peer, ApiView_weights + 24            /* getPeer: its NodePeer */
-.set ApiView_node, ApiView_weights + 32            /* getPeers: the Node */
+.set ApiView_node, ApiView_weights + 32            /* getPeers, getDebugForkChoiceV2: the Node */
 .set ApiView_next_period, ApiView_weights + 40     /* getSyncCommitteeDuties: 1, API_VALUE_NEXT_PERIOD of the work */
 .set ApiView_sd_ids, ApiView_weights + 48          /* getSyncCommitteeDuties, getLiveness: the address of the work's ValidatorRef items */
 .set ApiView_live_out, ApiView_weights + 56        /* getLiveness: lantern_node_liveness's out, a byte for each item */
@@ -1510,6 +1512,7 @@
 .set ApiIdentity_p2p_address, 592
 .set ApiIdentity_discovery_address, 728
 .set ApiIdentity_version, 864
+.set ApiIdentity_commit, 928           /* the first 4 bytes of the build's commit, in their order, in a u64; 0 when unknown */
 .set API_IDENTITY_SIZE, 936
 .set API_ANSWER_CLOSE, 1                 /* the answer flags of a NODE_WORK_API_ENCODE's arg, times 256 */
 .set API_ANSWER_HTTP10, 2
@@ -1723,6 +1726,7 @@
 .set NODE_JSON_VALIDATOR_REGISTRATION, 25   /* a SignedValidatorRegistrationV1 of builder-specs */
 .set NODE_JSON_BLINDED_BEACON_BLOCK, 26    /* a BlindedBeaconBlock from bellatrix (produceBlockV3), a BeaconBlock before */
 .set NODE_JSON_BUILDER_BID, 27             /* a SignedBuilderBid of builder-specs, from bellatrix */
+.set NODE_JSON_ENVELOPE, 28                /* a SignedExecutionPayloadEnvelope, from gloas */
 .set NODE_JSON_BLOCK_CONTENTS, 20        /* lantern's BlockContents, from deneb */
 .set NodePool_topic, 0                   /* NodePool (node.md): GOSSIP_* of the operation; 0 for a free entry */
 .set NodePool_state, 8                   /* NODE_POOL_* */

@@ -2445,6 +2445,11 @@ LOCAL_FUNCTION lantern_node_type_of_kind
     li      t1, NODE_JSON_DATA_COLUMN_SIDECAR
     beq     t0, t1, 9f
 .endif
+.if FORK >= FORK_GLOAS
+    ADDRESS a0, lantern_type_SignedExecutionPayloadEnvelope
+    li      t1, NODE_JSON_ENVELOPE
+    beq     t0, t1, 9f
+.endif
 .if FORK <= FORK_FULU                           # gloas: no blinded blocks, no builder-specs bids
 .if FORK >= FORK_BELLATRIX
     ADDRESS a0, lantern_type_BlindedBeaconBlock
@@ -3271,16 +3276,19 @@ SPEC_FUNCTION node_randao
 SPEC_END node_randao
 
 /*
- * (store, scratch, out) -> status: get_weight of each node of the store, in node order, a u64 a
+ * (store, scratch, out, all) -> status: get_weight of each node of the store, in node order, a u64 a
  * node at out, as lantern_get_head computes them all at once (node.md, lantern_node_weights); gloas:
- * the weight of each block's pending node. s1 store, s2 scratch, s3 out, s4 node count, s5 the flags
- * at the end of scratch, then in gloas the 24 bytes a node of lantern_weights.
+ * the weight of each block's pending node. all 1: 24 bytes a node, gloas the weights of its pending,
+ * empty and full nodes (0 for the last two of a block of the slot before the store's: is_previous_slot_
+ * payload_decision), before gloas the weight and two zeros. s1 store, s2 scratch, s3 out, s4 node
+ * count, s5 the flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights; s6 all.
  */
 SPEC_FUNCTION node_weights
     ENTER 0
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
+    mv      s6, a3
     NEED_BALANCES s1, 8f
     ld      s4, (Store_blocks + 8)(s1)
     ld      t0, 0(s2)
@@ -3301,6 +3309,9 @@ SPEC_FUNCTION node_weights
 .if FORK >= FORK_GLOAS
     slli    a1, s4, 3
     add     a1, s5, a1
+    beqz    s6, 5f
+    mv      a1, s3                          # all: lantern_weights's 24 bytes a node into out
+5:
 .else
     mv      a1, s3
 .endif
@@ -3308,6 +3319,7 @@ SPEC_FUNCTION node_weights
     call    lantern_weights
     bnez    a0, 7f
 .if FORK >= FORK_GLOAS
+    bnez    s6, 4f
     slli    t2, s4, 3                       # each pending node's weight: the first of its 24 bytes
     add     t2, s5, t2
     li      t0, 0
@@ -3319,17 +3331,62 @@ SPEC_FUNCTION node_weights
     addi    t2, t2, 24
     addi    t0, t0, 1
     j       2b
+4:  STORE_SLOT t4, s1, 6f                   # all: a block of the slot before the store's, 0 for its empty and full nodes
+    li      t0, 0
+5:  bgeu    t0, s4, 3f
+    NODE    t1, s1, t0
+    ld      t1, BlockNode_slot(t1)
+    addi    t1, t1, 1
+    beqz    t1, 6f
+    bne     t1, t4, 51f
+    slli    t2, t0, 1
+    add     t2, t2, t0
+    slli    t2, t2, 3
+    add     t2, s3, t2
+    sd      zero, 8(t2)
+    sd      zero, 16(t2)
+    slli    t2, t0, 3                       # and no overflow of theirs
+    add     t2, s5, t2
+    ld      t3, 0(t2)
+    li      t1, ~(F_OVERFLOW_E | F_OVERFLOW_F)
+    and     t3, t3, t1
+    sd      t3, 0(t2)
+51: addi    t0, t0, 1
+    j       5b
+3:
+.else
+    beqz    s6, 3f                          # all: each weight, then two zeros, from the last node down
+    mv      t0, s4
+4:  beqz    t0, 3f
+    addi    t0, t0, -1
+    slli    t1, t0, 3
+    add     t1, s3, t1
+    ld      t2, 0(t1)
+    slli    t1, t0, 1
+    add     t1, t1, t0
+    slli    t1, t1, 3
+    add     t1, s3, t1
+    sd      t2, 0(t1)
+    sd      zero, 8(t1)
+    sd      zero, 16(t1)
+    j       4b
 3:
 .endif
-    li      t0, 0                           # a sum past 2^64 - 1
+    li      t2, F_OVERFLOW                  # a sum past 2^64 - 1; all, gloas: of any of the three
+.if FORK >= FORK_GLOAS
+    beqz    s6, 11f
+    li      t2, F_OVERFLOW | F_OVERFLOW_E | F_OVERFLOW_F
+11:
+.endif
+    li      t0, 0
 1:  bgeu    t0, s4, 7f
     slli    t1, t0, 3
     add     t1, s5, t1
     ld      t1, 0(t1)
     addi    t0, t0, 1
-    andi    t1, t1, F_OVERFLOW
+    and     t1, t1, t2
     beqz    t1, 1b
-    li      a0, LANTERN_INVALID_OVERFLOW
+6:  li      a0, LANTERN_INVALID_OVERFLOW
 7:  LEAVE 0
 8:  li      a0, LANTERN_NEED_JUSTIFIED_STATE
     LEAVE 0

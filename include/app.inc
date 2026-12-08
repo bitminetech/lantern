@@ -7,6 +7,10 @@
  * The App: the state of lantern_app_main, in memory from lantern_shell_map. Pairs are an address
  * and a size. The functions of app.s read it from the App register (x19, rbx, s1).
  */
+.ifndef LANTERN_COMMIT
+.set LANTERN_COMMIT, 0                      /* the build's commit, its first 4 bytes as a number (platform/objects.sh); 0 when unknown */
+.endif
+.set APP_COMMIT, ((LANTERN_COMMIT >> 24) & 0xff) | ((LANTERN_COMMIT >> 8) & 0xff00) | ((LANTERN_COMMIT & 0xff00) << 8) | ((LANTERN_COMMIT & 0xff) << 24)  /* those 4 bytes in their order */
 .set APP_ARGS, 0                            /* the ArgList */
 .set APP_OPTIONS, 8                         /* AppOptions */
 .set APP_CONFIG, APP_OPTIONS + AppOptions__size

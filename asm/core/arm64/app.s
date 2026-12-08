@@ -5119,6 +5119,10 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS x1, app_version_text
     mov     x2, #app_version_text_len
     bl      lantern_copy
+    ldr     x9, [x19, #APP_IDENTITY]        /* the build's commit */
+    MOVQ    x10, 48 + ApiIdentity_commit
+    MOVQ    x11, APP_COMMIT
+    str     x11, [x9, x10]
     ADDRESS x0, app_t_tcp                   /* the addresses */
     ldr     x1, [x19, #APP_IDENTITY]
     MOVQ    x9, 48 + ApiIdentity_p2p_address

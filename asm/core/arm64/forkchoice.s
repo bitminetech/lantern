@@ -1957,8 +1957,11 @@ SPEC_FUNCTION get_forkchoice_store
     add     x9, x28, #BlockNode_justified_checkpoint        /* block_states[anchor_root].current_justified_checkpoint */
     ADDQ    x10, x19, BeaconState_current_justified_checkpoint
     COPY40  x9, x10
-    LDQ     x9, x19, BeaconState_finalized_checkpoint + Checkpoint_epoch   /* and its finalized_checkpoint.epoch */
+    LDQ     x9, x19, BeaconState_finalized_checkpoint + Checkpoint_epoch   /* and its finalized_checkpoint */
     str     x9, [x28, #BlockNode_finalized_epoch]
+    add     x9, x28, #BlockNode_finalized_root
+    ADDQ    x10, x19, BeaconState_finalized_checkpoint + Checkpoint_root
+    COPY32  x9, x10
     str     x27, [x28, #BlockNode_unrealized_justified_checkpoint]     /* unrealized_justifications */
     add     x9, x28, #(BlockNode_unrealized_justified_checkpoint + Checkpoint_root)
     add     x10, sp, #(L + 32)
@@ -2996,8 +2999,11 @@ SPEC_FUNCTION on_block
     add     x9, x28, #BlockNode_justified_checkpoint    /* block_states[block_root].current_justified_checkpoint */
     ADDQ    x10, x21, BeaconState_current_justified_checkpoint
     COPY40  x9, x10
-    LDQ     x9, x21, BeaconState_finalized_checkpoint + Checkpoint_epoch   /* and its finalized_checkpoint.epoch */
+    LDQ     x9, x21, BeaconState_finalized_checkpoint + Checkpoint_epoch   /* and its finalized_checkpoint */
     str     x9, [x28, #BlockNode_finalized_epoch]
+    add     x9, x28, #BlockNode_finalized_root
+    ADDQ    x10, x21, BeaconState_finalized_checkpoint + Checkpoint_root
+    COPY32  x9, x10
     add     x9, x28, #BlockNode_unrealized_justified_checkpoint     /* unrealized_justifications[block_root] */
     add     x10, sp, #(L + 64)
     COPY40  x9, x10

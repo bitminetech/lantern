@@ -1724,6 +1724,48 @@ LOCAL_FUNCTION lantern_node_api_ids
 END_FUNCTION lantern_node_api_ids
 
 /*
+ * getNodeVersionV2 of the view x22: {"data":{"beacon_node":{"code":"LN","name":…,"version":…,"commit":…}}},
+ * the name and the version the version text before and after its first "/". Locals: the name's length.
+ */
+LOCAL_FUNCTION lantern_api_version_v2_body
+    FRAME 16
+    add     x9, x22, #ApiView_version
+    ldr     x10, [x9]                       /* the name: the text up to its first "/" */
+    add     x11, x9, #8
+    mov     x12, #0
+1:  cmp     x12, x10
+    b.hs    2f
+    ldrb    w13, [x11, x12]
+    cmp     w13, #0x2f
+    b.eq    2f
+    add     x12, x12, #1
+    b       1b
+2:  str     x12, [sp, #16]
+    API_LIT api_nv_name
+    add     x0, x22, #(ApiView_version + 8)
+    ldr     x1, [sp, #16]
+    bl      lantern_api_put
+    /* the version: the rest after the "/", empty with none */
+    API_LIT api_nv_version
+    ldr     x9, [sp, #16]
+    ldr     x10, [x22, #ApiView_version]
+    add     x9, x9, #1
+    cmp     x9, x10
+    csel    x9, x10, x9, hi
+    add     x0, x22, #(ApiView_version + 8)
+    add     x0, x0, x9
+    sub     x1, x10, x9
+    bl      lantern_api_put
+    /* the commit: its 4 bytes */
+    API_LIT api_nv_commit
+    add     x0, x22, #ApiView_commit
+    mov     x1, #4
+    bl      lantern_api_qhex
+    API_LIT api_end3
+    UNFRAME 16
+END_FUNCTION lantern_api_version_v2_body
+
+/*
  * The body of the kind x28 for the view x22: an error body of the status at [x0], or the
  * JSON of an operation (beacon-api.md, lantern_node_api_event). Locals: x0.
  */
@@ -1803,8 +1845,12 @@ LOCAL_FUNCTION lantern_api_body
     bl      lantern_api_heads_body
     UNFRAME 16
 110: cmp    x28, #API_OP_GET_DEBUG_FORK_CHOICE
-    b.ne    115f
+    b.ne    116f
     bl      lantern_api_fork_choice_body
+    UNFRAME 16
+116: cmp    x28, #API_OP_GET_DEBUG_FORK_CHOICE_V2
+    b.ne    115f
+    bl      lantern_api_fork_choice_v2_body
     UNFRAME 16
 115: cmp    x28, #API_OP_GET_STATE_RANDAO
     b.eq    111f
@@ -1889,11 +1935,15 @@ LOCAL_FUNCTION lantern_api_body
 16: API_LIT api_end3
     UNFRAME 16
 2:  cmp     x28, #API_OP_GET_NODE_VERSION
-    b.ne    3f
+    b.ne    21f
     API_LIT api_v_version
     add     x0, x22, #ApiView_version
     bl      lantern_api_text
     API_LIT api_end2
+    UNFRAME 16
+21: cmp     x28, #API_OP_GET_NODE_VERSION_V2
+    b.ne    3f
+    bl      lantern_api_version_v2_body
     UNFRAME 16
 3:  cmp     x28, #API_OP_GET_SYNCING_STATUS
     b.ne    4f
@@ -2566,16 +2616,8 @@ LOCAL_FUNCTION lantern_api_fork_choice_body
     API_LIT api_fc_validity
     ldr     x0, [sp, #24]
     ldr     x0, [x0, #BlockNode_payload_status]
-    cmp     x0, #PAYLOAD_STATUS_NOT_VALIDATED
-    b.eq    3f
-    cmp     x0, #PAYLOAD_STATUS_INVALIDATED
-    b.eq    4f
-    API_LIT api_fc_valid
-    b       5f
-3:  API_LIT api_fc_optimistic
-    b       5f
-4:  API_LIT api_fc_invalid
-5:  API_LIT api_fc_hash
+    bl      lantern_api_fc_validity
+    API_LIT api_fc_hash
     ldr     x0, [sp, #24]
     add     x0, x0, #BlockNode_block_hash
     mov     x1, #32
@@ -2588,6 +2630,268 @@ LOCAL_FUNCTION lantern_api_fork_choice_body
 9:  API_LIT api_v_end
     UNFRAME 16
 END_FUNCTION lantern_api_fork_choice_body
+
+/* "valid", "invalid" or "optimistic" of the PAYLOAD_STATUS_* engine answer x0 (getDebugForkChoice). */
+LOCAL_FUNCTION lantern_api_fc_validity
+    FRAME 0
+    cmp     x0, #PAYLOAD_STATUS_NOT_VALIDATED
+    b.eq    1f
+    cmp     x0, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    2f
+    API_LIT api_fc_valid
+    UNFRAME 0
+1:  API_LIT api_fc_optimistic
+    UNFRAME 0
+2:  API_LIT api_fc_invalid
+    UNFRAME 0
+END_FUNCTION lantern_api_fc_validity
+
+/* "pending", "empty" or "full" of the payload status x0: PAYLOAD_STATUS_PENDING, EMPTY or FULL. */
+LOCAL_FUNCTION lantern_api_fc_status
+    FRAME 0
+    cmp     x0, #PAYLOAD_STATUS_EMPTY
+    b.eq    1f
+    cmp     x0, #PAYLOAD_STATUS_FULL
+    b.eq    2f
+    API_LIT api_fc2_pending
+    UNFRAME 0
+1:  API_LIT api_fc2_empty
+    UNFRAME 0
+2:  API_LIT api_fc2_full
+    UNFRAME 0
+END_FUNCTION lantern_api_fc_status
+
+/*
+ * (set, value) -> count: the PTC_SIZE positions whose bit is set in the bit vector set, and with
+ * value not 0 also in the bit vector value (BlockNode, a bit k in bit k % 8 of byte k / 8).
+ */
+LOCAL_FUNCTION lantern_api_ptc_count
+    UNWIND_END_PROLOGUE
+    mov     x9, #0                          /* the byte */
+    mov     x10, #0                         /* the count */
+1:  cmp     x9, #(PTC_SIZE / 8)
+    b.hs    9f
+    ldrb    w11, [x0, x9]
+    cbz     x1, 2f
+    ldrb    w12, [x1, x9]
+    and     w11, w11, w12
+2:  cbz     w11, 3f
+    sub     w12, w11, #1
+    and     w11, w11, w12
+    add     x10, x10, #1
+    b       2b
+3:  add     x9, x9, #1
+    b       1b
+9:  mov     x0, x10
+    ret
+END_FUNCTION lantern_api_ptc_count
+
+/*
+ * getDebugForkChoiceV2's body (beacon-api.md): {"data":{"justified_checkpoint":…,"finalized_checkpoint":…,
+ * "fork_choice_nodes":[…],"extra_data":{}}} of the store at ApiView_val_state of the view x22: for each block,
+ * in node order, of a slot of gloas or later (lantern_node_fork with the config of the Node at ApiView_node)
+ * its pending and empty nodes, and its full node when its payload is verified; before gloas its full node.
+ * Locals: the block index.
+ */
+LOCAL_FUNCTION lantern_api_fork_choice_v2_body
+    FRAME 16
+    API_LIT api_pe_data
+    API_LIT api_fc_justified
+    ldr     x0, [x22, #ApiView_val_state]
+    add     x0, x0, #Store_justified_checkpoint
+    bl      lantern_api_checkpoint
+    API_LIT api_fc_finalized
+    ldr     x0, [x22, #ApiView_val_state]
+    add     x0, x0, #Store_finalized_checkpoint
+    bl      lantern_api_checkpoint
+    API_LIT api_fc_nodes
+    str     xzr, [sp, #16]
+1:  ldr     x9, [x22, #ApiView_val_state]
+    ldr     x10, [x9, #(Store_blocks + 8)]
+    ldr     x11, [sp, #16]
+    cmp     x11, x10
+    b.hs    9f
+    cbz     x11, 2f
+    API_LIT api_p_comma
+2:  ldr     x9, [x22, #ApiView_val_state]
+    ldr     x10, [x9, #Store_blocks]
+    add     x10, x9, x10
+    ldr     x11, [sp, #16]
+    mov     x12, #BlockNode__mem
+    madd    x10, x11, x12, x10
+    ldr     x0, [x10, #BlockNode_slot]
+    ldr     x1, [x22, #ApiView_node]
+    add     x1, x1, #Node_config
+    bl      lantern_node_fork
+    cmp     x0, #FORK_GLOAS
+    b.hs    3f
+    ldr     x0, [sp, #16]                   /* before gloas: its full node */
+    mov     x1, #PAYLOAD_STATUS_FULL
+    mov     x2, #0
+    bl      lantern_api_fc_node
+    b       8f
+3:  ldr     x0, [sp, #16]                   /* gloas: its pending and empty nodes */
+    mov     x1, #PAYLOAD_STATUS_PENDING
+    mov     x2, #1
+    bl      lantern_api_fc_node
+    API_LIT api_p_comma
+    ldr     x0, [sp, #16]
+    mov     x1, #PAYLOAD_STATUS_EMPTY
+    mov     x2, #1
+    bl      lantern_api_fc_node
+    ldr     x9, [x22, #ApiView_val_state]   /* and its full node, with its payload verified */
+    ldr     x10, [x9, #Store_blocks]
+    add     x10, x9, x10
+    ldr     x11, [sp, #16]
+    mov     x12, #BlockNode__mem
+    madd    x10, x11, x12, x10
+    ldr     x9, [x10, #BlockNode_payload_verified]
+    cbz     x9, 8f
+    API_LIT api_p_comma
+    ldr     x0, [sp, #16]
+    mov     x1, #PAYLOAD_STATUS_FULL
+    mov     x2, #1
+    bl      lantern_api_fc_node
+8:  ldr     x11, [sp, #16]
+    add     x11, x11, #1
+    str     x11, [sp, #16]
+    b       1b
+9:  API_LIT api_fc2_end
+    UNFRAME 16
+END_FUNCTION lantern_api_fork_choice_v2_body
+
+/*
+ * A NodeV2 of getDebugForkChoiceV2 (beacon-api.md): the node of the payload status x1 of the block of
+ * index x0 of the store at ApiView_val_state of the view x22, x2 = 1 for a block of gloas or later; its
+ * weight from the 24 bytes of the block at ApiView_weights. Locals: the index, the status, gloas, the
+ * block's address, then its finalized checkpoint (40 bytes).
+ */
+LOCAL_FUNCTION lantern_api_fc_node
+    FRAME 80
+    stp     x0, x1, [sp, #16]
+    str     x2, [sp, #32]
+    ldr     x9, [x22, #ApiView_val_state]
+    ldr     x10, [x9, #Store_blocks]
+    add     x10, x9, x10
+    mov     x12, #BlockNode__mem
+    madd    x10, x0, x12, x10
+    str     x10, [sp, #40]
+    ldr     x11, [x10, #BlockNode_finalized_epoch]  /* its finalized checkpoint, as a Checkpoint */
+    str     x11, [sp, #48]
+    add     x9, sp, #56
+    add     x10, x10, #BlockNode_finalized_root
+    COPY32  x9, x10
+    API_LIT api_fc_slot
+    ldr     x9, [sp, #40]
+    ldr     x0, [x9, #BlockNode_slot]
+    bl      lantern_api_qdec
+    API_LIT api_fc_block_root
+    ldr     x0, [sp, #40]
+    mov     x1, #32
+    bl      lantern_api_qhex
+    API_LIT api_fc2_status
+    ldr     x0, [sp, #24]
+    bl      lantern_api_fc_status
+    API_LIT api_h_parent
+    ldp     x9, x10, [sp, #24]              /* gloas empty and full: the block's own pending node */
+    ldr     x0, [sp, #40]
+    cbz     x10, 1f
+    cmp     x9, #PAYLOAD_STATUS_PENDING
+    b.ne    2f
+1:  add     x0, x0, #BlockNode_parent_root
+2:  mov     x1, #32
+    bl      lantern_api_qhex
+    API_LIT api_fc2_parent_status
+    ldp     x9, x10, [sp, #24]
+    mov     x0, #PAYLOAD_STATUS_PENDING
+    cbz     x10, 3f
+    cmp     x9, #PAYLOAD_STATUS_PENDING
+    b.ne    4f
+3:  ldr     x9, [sp, #40]                   /* else get_parent_payload_status, null with no parent node */
+    ldr     x10, [x9, #BlockNode_parent]
+    cmn     x10, #1
+    b.eq    5f
+    ldr     x0, [x9, #BlockNode_parent_payload]
+4:  bl      lantern_api_fc_status
+    b       6f
+5:  API_LIT api_fc2_null
+6:  API_LIT api_fc2_justified
+    ldr     x0, [sp, #40]
+    add     x0, x0, #BlockNode_justified_checkpoint
+    bl      lantern_api_checkpoint
+    API_LIT api_fc_finalized
+    add     x0, sp, #48
+    bl      lantern_api_checkpoint
+    API_LIT api_fc_weight
+    ldp     x9, x10, [sp, #16]              /* gloas: pending, empty and full at 0, 8 and 16 of the block's 24 bytes; else 0 */
+    ldr     x11, [sp, #32]
+    mov     x12, #24
+    mul     x9, x9, x12
+    cbz     x11, 7f
+    cmp     x10, #PAYLOAD_STATUS_EMPTY
+    b.ne    71f
+    add     x9, x9, #8
+71: cmp     x10, #PAYLOAD_STATUS_FULL
+    b.ne    7f
+    add     x9, x9, #16
+7:  LDQ     x10, x22, ApiView_weights
+    ldr     x0, [x10, x9]
+    bl      lantern_api_qdec
+    API_LIT api_fc_validity
+    ldr     x9, [sp, #40]                   /* a full node: its payload's; gloas pending and empty: that the bid builds on */
+    ldp     x10, x11, [sp, #24]
+    cmp     x10, #PAYLOAD_STATUS_FULL
+    b.eq    10f
+    ldr     x12, [x9, #BlockNode_payload_parent]
+    mov     x0, #PAYLOAD_STATUS_VALID
+    cmn     x12, #1
+    b.eq    11f
+    ldr     x13, [x22, #ApiView_val_state]
+    ldr     x14, [x13, #Store_blocks]
+    add     x14, x13, x14
+    mov     x15, #BlockNode__mem
+    madd    x9, x12, x15, x14
+10: ldr     x0, [x9, #BlockNode_payload_status]
+11: bl      lantern_api_fc_validity
+    API_LIT api_fc_hash
+    ldr     x0, [sp, #40]                   /* a full node: block_hash; pending and empty: parent_block_hash */
+    ldr     x10, [sp, #24]
+    add     x0, x0, #BlockNode_block_hash
+    cmp     x10, #PAYLOAD_STATUS_FULL
+    b.eq    12f
+    add     x0, x0, #(BlockNode_parent_block_hash - BlockNode_block_hash)
+12: mov     x1, #32
+    bl      lantern_api_qhex
+    API_LIT api_fc2_attesters
+    ldr     x9, [sp, #32]                   /* the PTC counts, 0 before gloas */
+    mov     x0, #0
+    cbz     x9, 13f
+    ldr     x0, [sp, #40]
+    add     x0, x0, #BlockNode_timeliness_set
+    mov     x1, #0
+    bl      lantern_api_ptc_count
+13: bl      lantern_api_qdec
+    API_LIT api_fc2_available
+    ldr     x9, [sp, #32]
+    mov     x0, #0
+    cbz     x9, 14f
+    ldr     x9, [sp, #40]
+    add     x0, x9, #BlockNode_timeliness_set
+    add     x1, x9, #BlockNode_timeliness_value
+    bl      lantern_api_ptc_count
+14: bl      lantern_api_qdec
+    API_LIT api_fc2_data_available
+    ldr     x9, [sp, #32]
+    mov     x0, #0
+    cbz     x9, 15f
+    ldr     x9, [sp, #40]
+    add     x0, x9, #BlockNode_availability_set
+    add     x1, x9, #BlockNode_availability_value
+    bl      lantern_api_ptc_count
+15: bl      lantern_api_qdec
+    API_LIT api_fc2_node_end
+    UNFRAME 80
+END_FUNCTION lantern_api_fc_node
 
 /*
  * ,"canonical":…,"header":{"message":{"slot":…,"proposer_index":…,"parent_root":…,"state_root":…,"body_root":…},"signature":…
@@ -3486,6 +3790,8 @@ LOCAL_FUNCTION lantern_node_api_event
     b.eq    81f
     cmp     x3, #API_OP_GET_NODE_VERSION
     b.eq    81f
+    cmp     x3, #API_OP_GET_NODE_VERSION_V2
+    b.eq    81f
     cmp     x3, #API_OP_GET_SYNCING_STATUS
     b.eq    81f
     cmp     x3, #API_OP_GET_PEER_COUNT
@@ -3519,6 +3825,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     x3, #API_OP_GET_BLOCK_ATTESTATIONS_V2
     b.eq    65f
     cmp     x3, #API_OP_GET_BLINDED_BLOCK
+    b.eq    65f
+    cmp     x3, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
     b.eq    65f
     cmp     x3, #API_OP_GET_BLOB_SIDECARS
     b.eq    65f
@@ -3559,6 +3867,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     x3, #API_OP_GET_DEBUG_CHAIN_HEADS_V2
     b.eq    67f
     cmp     x3, #API_OP_GET_DEBUG_FORK_CHOICE
+    b.eq    67f
+    cmp     x3, #API_OP_GET_DEBUG_FORK_CHOICE_V2
     b.eq    67f
     cmp     x3, #API_OP_GET_BLOCK_HEADERS
     b.eq    57f
@@ -4007,6 +4317,8 @@ LOCAL_FUNCTION lantern_node_api_event
     b.eq    64f
     cmp     x3, #API_OP_GET_BLINDED_BLOCK
     b.eq    64f
+    cmp     x3, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
+    b.eq    541f
     cmp     x3, #API_OP_GET_BLOB_SIDECARS
     b.eq    54f
     cmp     x3, #API_OP_GET_DEBUG_DATA_COLUMN_SIDECARS
@@ -4028,6 +4340,11 @@ LOCAL_FUNCTION lantern_node_api_event
     mov     x2, x0
     cbnz    x0, 80f
     b       90f
+541: mov    x0, x26                         /* getSignedExecutionPayloadEnvelope: the block's envelope, then a stream of it */
+    bl      lantern_node_api_envelope
+    mov     x2, x0
+    cbnz    x0, 80f
+    b       64f
 54: mov     x0, x27                         /* a sidecar stream of the block */
     mov     x1, x25
     mov     x2, x21
@@ -4473,6 +4790,8 @@ LOCAL_FUNCTION lantern_node_api_run
     b.eq    2f
     cmp     x27, #API_OP_GET_DEBUG_FORK_CHOICE
     b.eq    2f
+    cmp     x27, #API_OP_GET_DEBUG_FORK_CHOICE_V2
+    b.eq    2f
     cbz     x22, 8f                         /* a state's answer: a state */
     cmp     x27, #API_OP_GET_STATE_FINALITY_CHECKPOINTS
     b.eq    2f
@@ -4545,6 +4864,8 @@ LOCAL_FUNCTION lantern_node_api_run
     cmp     x27, #API_OP_GET_DEBUG_CHAIN_HEADS_V2
     b.eq    29f
     cmp     x27, #API_OP_GET_DEBUG_FORK_CHOICE
+    b.eq    28f
+    cmp     x27, #API_OP_GET_DEBUG_FORK_CHOICE_V2
     b.eq    28f
     ldr     x0, [x22, #NODE_STATE_SLOT]     /* a state at the work's slot, else the work that brought it there failed */
     lsr     x9, x9, #24
@@ -4974,11 +5295,16 @@ LOCAL_FUNCTION lantern_node_api_run
 293: strb   w12, [x13, x14]
     add     x14, x14, #1
     b       291b
-    /* getDebugForkChoice: lantern_node_weights of the fork of the head's slot into the end of scratch; a failure, the error 500 */
+    /* getDebugForkChoice: lantern_node_weights of the fork of the head's slot into the end of scratch; a failure, the error 500.
+       getDebugForkChoiceV2: with all, 24 bytes a node, and the Node, for the fork of each block */
 28: LDQ     x10, x20, Store_blocks + 8
     ldr     x11, [x24]
     lsl     x12, x10, #3
-    cmp     x11, x12
+    cmp     x27, #API_OP_GET_DEBUG_FORK_CHOICE_V2
+    b.ne    281f
+    add     x12, x12, x12, lsl #1
+    str     x19, [x26, #ApiView_node]
+281: cmp    x11, x12
     b.lo    71f
     sub     x11, x11, x12
     str     x11, [x24]
@@ -4992,6 +5318,8 @@ LOCAL_FUNCTION lantern_node_api_run
     mov     x0, x20
     mov     x1, x24
     LDQ     x2, x26, ApiView_weights
+    cmp     x27, #API_OP_GET_DEBUG_FORK_CHOICE_V2
+    cset    x3, eq
     FORK_CALL node_weights
     cmp     x0, #LANTERN_BUFFER_TOO_SMALL
     b.eq    71f
@@ -5444,6 +5772,51 @@ LOCAL_FUNCTION lantern_node_api_block
 END_FUNCTION lantern_node_api_block
 
 /*
+ * getSignedExecutionPayloadEnvelope: look_data of the ApiView x0 becomes the bytes of the envelope
+ * of its block (lantern_node_api_block), as ExecutionPayloadEnvelopesByRoot serves it: of its
+ * NodeBlock (look_index) in NODE_ENVELOPE_IMPORTED, else with NODE_FLAG_DB the Db's envelope record
+ * of its root. x0 = 0, or 404 for none. Locals: L the view, L+8 the Db's slot.
+ */
+LOCAL_FUNCTION lantern_node_api_envelope
+    FRAME 16
+    str     x0, [sp, #16]
+    ldr     x9, [x0, #ApiView_look_index]
+    cmn     x9, #1
+    b.eq    1f
+    PART    x10, x11, x19, Node_blocks
+    mov     x12, #NodeBlock__mem
+    madd    x10, x9, x12, x10
+    ldr     x11, [x10, #NodeBlock_envelope_status]
+    cmp     x11, #NODE_ENVELOPE_IMPORTED
+    b.ne    1f
+    ldr     x11, [x10, #NodeBlock_envelope_id]
+    cbz     x11, 1f
+    str     x11, [x0, #ApiView_look_data]
+    mov     x0, #0
+    UNFRAME 16
+1:  ldr     x9, [x19, #Node_flags]          /* the Db's */
+    tst     x9, #NODE_FLAG_DB
+    b.eq    8f
+    ldr     x0, [x19, #Node_db]
+    add     x0, x19, x0
+    ldr     x1, [sp, #16]
+    add     x1, x1, #ApiView_head_root
+    add     x2, sp, #24
+    bl      lantern_db_find_root
+    ldr     x0, [sp, #24]
+    cmn     x0, #1
+    b.eq    8f
+    bl      lantern_node_db_envelope
+    cbz     x0, 8f
+    ldr     x9, [sp, #16]
+    str     x0, [x9, #ApiView_look_data]
+    mov     x0, #0
+    UNFRAME 16
+8:  mov     x0, #404
+    UNFRAME 16
+END_FUNCTION lantern_node_api_envelope
+
+/*
  * The state of the state_id of the ApiRoute x0 into the ApiView x1 (beacon-api.md, Common
  * rules): look_state, a state the node keeps, at look_state_slot; head_slot the slot it goes to;
  * head_finalized and is_optimistic. x0 = 0, or 404 for none; with look_replay 1 (which goes to 0)
@@ -5755,6 +6128,8 @@ LOCAL_FUNCTION lantern_node_api_encode
     mov     x12, #API_OP_GET_DEBUG_CHAIN_HEADS_V2
     ccmp    x0, x12, #4, ne
     mov     x12, #API_OP_GET_DEBUG_FORK_CHOICE
+    ccmp    x0, x12, #4, ne
+    mov     x12, #API_OP_GET_DEBUG_FORK_CHOICE_V2
     ccmp    x0, x12, #4, ne
     b.ne    1f
     mov     x1, #0
@@ -8802,6 +9177,8 @@ LOCAL_FUNCTION lantern_node_api_stream
     b.eq    4f
     cmp     x9, #API_OP_GET_BLINDED_BLOCK
     b.eq    4f
+    cmp     x9, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
+    b.eq    4f
     ldr     x21, [x26, #ApiView_look_data]  /* a validator stream: its ids, and its state */
     cbz     x21, 31f
     orr     x28, x28, #API_STREAM_OWN
@@ -8849,7 +9226,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     bl      lantern_node_ids
 33: mov     x0, #400
     LEAVE 32
-4:  ldr     x21, [x26, #ApiView_look_data]  /* getBlockV2: the block's bytes */
+4:  ldr     x21, [x26, #ApiView_look_data]  /* getBlockV2: the block's bytes; getSignedExecutionPayloadEnvelope the envelope's */
     cbz     x21, 80f
     ldr     x9, [x25, #ApiRoute_op]         /* getBlindedBlock of a gloas block: 404, as it has no blinded form */
     cmp     x9, #API_OP_GET_BLINDED_BLOCK
@@ -9092,6 +9469,8 @@ LOCAL_FUNCTION lantern_api_stream_head
     b.eq    21f
     cmp     x9, #API_OP_GET_BLINDED_BLOCK
     b.eq    21f
+    cmp     x9, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
+    b.eq    21f
     cmp     x9, #API_OP_GET_STATE_V2
     b.eq    21f
     cmp     x9, #API_OP_GET_POOL_ATTESTER_SLASHINGS_V2
@@ -9226,6 +9605,8 @@ LOCAL_FUNCTION lantern_api_stream_json
     b.eq    1f
     cmp     x9, #API_OP_GET_BLINDED_BLOCK
     b.eq    1f
+    cmp     x9, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
+    b.eq    1f
     cmp     x9, #API_OP_GET_STATE_V2
     b.eq    1f
     cmp     x9, #API_OP_GET_ATTESTATIONS_REWARDS
@@ -9257,6 +9638,9 @@ LOCAL_FUNCTION lantern_api_stream_json
     csel    x0, x10, x0, eq
     cmp     x9, #API_OP_GET_BLINDED_BLOCK
     mov     x10, #NODE_JSON_BLINDED_BLOCK
+    csel    x0, x10, x0, eq
+    cmp     x9, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
+    mov     x10, #NODE_JSON_ENVELOPE
     csel    x0, x10, x0, eq
     cmp     x9, #API_OP_GET_AGGREGATED_ATTESTATION_V2
     mov     x10, #NODE_JSON_ATTESTATION
@@ -9325,6 +9709,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     cmp     x9, #API_OP_GET_BLOCK_ATTESTATIONS_V2
     b.eq    1f
     cmp     x9, #API_OP_GET_BLINDED_BLOCK
+    b.eq    1f
+    cmp     x9, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
     b.eq    1f
     cmp     x9, #API_OP_PRODUCE_BLOCK_V3
     b.eq    1f
@@ -9435,10 +9821,14 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ldr     x11, [x22, #NodeApi_op]         /* their slot: a state's at byte 40, a signed block's at 100 */
     cmp     x11, #API_OP_PRODUCE_BLOCK_V3
     b.eq    41f
+    cmp     x11, #API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE
+    b.eq    43f
     cmp     x11, #API_OP_GET_STATE_V2
     mov     x11, #40
     mov     x12, #100
     csel    x11, x11, x12, eq
+    b       42f
+43: mov     x11, #(NODE_ENVELOPE_SLOT_END - 8)  /* an envelope's: its payload's slot_number, its block's slot */
     b       42f
 41: mov     x11, #0                         /* produceBlockV3: a block's at 0, from deneb at the BlockContents' offset of its block */
     ldr     x12, [x22, #NodeApi_flags]      /* a blinded block's at 0 */
@@ -12897,4 +13287,4 @@ END_FUNCTION lantern_submit_ws
     RODATA
     .p2align 3
 node_api_rooms:                             /* the room of each text of an ApiIdentity, then 0 */
-    .quad 64, 512, 128, 128, 64, 0
+    .quad 64, 512, 128, 128, 56, 0

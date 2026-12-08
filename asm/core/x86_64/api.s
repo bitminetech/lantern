@@ -1746,6 +1746,43 @@ LOCAL_FUNCTION lantern_node_api_ids
     UNFRAME 32
 END_FUNCTION lantern_node_api_ids
 
+# getNodeVersionV2 of the view rbp: {"data":{"beacon_node":{"code":"LN","name":…,"version":…,"commit":…}}},
+# the name and the version the version text before and after its first "/". Locals: the name's length.
+LOCAL_FUNCTION lantern_api_version_v2_body
+    FRAME 16
+    mov     ApiView_version(%rbp), %rcx     # the name: the text up to its first "/"
+    xor     %edx, %edx
+1:  cmp     %rcx, %rdx
+    jae     2f
+    cmpb    $0x2f, (ApiView_version + 8)(%rbp,%rdx)
+    je      2f
+    inc     %rdx
+    jmp     1b
+2:  mov     %rdx, (%rsp)
+    API_LIT api_nv_name
+    lea     (ApiView_version + 8)(%rbp), %rdi
+    mov     (%rsp), %rsi
+    call    lantern_api_put
+    # the version: the rest after the "/", empty with none
+    API_LIT api_nv_version
+    mov     (%rsp), %rdx
+    mov     ApiView_version(%rbp), %rcx
+    inc     %rdx
+    cmp     %rcx, %rdx
+    cmova   %rcx, %rdx
+    lea     (ApiView_version + 8)(%rbp,%rdx), %rdi
+    mov     %rcx, %rsi
+    sub     %rdx, %rsi
+    call    lantern_api_put
+    # the commit: its 4 bytes
+    API_LIT api_nv_commit
+    lea     ApiView_commit(%rbp), %rdi
+    mov     $4, %esi
+    call    lantern_api_qhex
+    API_LIT api_end3
+    UNFRAME 16
+END_FUNCTION lantern_api_version_v2_body
+
 LOCAL_FUNCTION lantern_api_body
     FRAME 16
     mov     %rdi, (%rsp)
@@ -1828,8 +1865,12 @@ LOCAL_FUNCTION lantern_api_body
     call    lantern_api_heads_body
     UNFRAME 16
 110: cmp    $API_OP_GET_DEBUG_FORK_CHOICE, %rsi
-    jne     115f
+    jne     116f
     call    lantern_api_fork_choice_body
+    UNFRAME 16
+116: cmp    $API_OP_GET_DEBUG_FORK_CHOICE_V2, %rsi
+    jne     115f
+    call    lantern_api_fork_choice_v2_body
     UNFRAME 16
 115: cmp    $API_OP_GET_STATE_RANDAO, %rsi
     je      113f
@@ -1909,11 +1950,15 @@ LOCAL_FUNCTION lantern_api_body
 16: API_LIT api_end3
     UNFRAME 16
 2:  cmp     $API_OP_GET_NODE_VERSION, %rsi
-    jne     3f
+    jne     21f
     API_LIT api_v_version
     lea     ApiView_version(%rbp), %rdi
     call    lantern_api_text
     API_LIT api_end2
+    UNFRAME 16
+21: cmp     $API_OP_GET_NODE_VERSION_V2, %rsi
+    jne     3f
+    call    lantern_api_version_v2_body
     UNFRAME 16
 3:  cmp     $API_OP_GET_SYNCING_STATUS, %rsi
     jne     4f
@@ -2490,17 +2535,9 @@ LOCAL_FUNCTION lantern_api_fork_choice_body
     call    lantern_api_qdec
     API_LIT api_fc_validity
     mov     8(%rsp), %rax
-    mov     BlockNode_payload_status(%rax), %rax
-    cmp     $PAYLOAD_STATUS_NOT_VALIDATED, %rax
-    je      3f
-    cmp     $PAYLOAD_STATUS_INVALIDATED, %rax
-    je      4f
-    API_LIT api_fc_valid
-    jmp     5f
-3:  API_LIT api_fc_optimistic
-    jmp     5f
-4:  API_LIT api_fc_invalid
-5:  API_LIT api_fc_hash
+    mov     BlockNode_payload_status(%rax), %rdi
+    call    lantern_api_fc_validity
+    API_LIT api_fc_hash
     mov     8(%rsp), %rdi
     add     $BlockNode_block_hash, %rdi
     mov     $32, %esi
@@ -2511,6 +2548,255 @@ LOCAL_FUNCTION lantern_api_fork_choice_body
 9:  API_LIT api_v_end
     UNFRAME 16
 END_FUNCTION lantern_api_fork_choice_body
+
+# "valid", "invalid" or "optimistic" of the PAYLOAD_STATUS_* engine answer rdi (getDebugForkChoice).
+LOCAL_FUNCTION lantern_api_fc_validity
+    FRAME 0
+    cmp     $PAYLOAD_STATUS_NOT_VALIDATED, %rdi
+    je      1f
+    cmp     $PAYLOAD_STATUS_INVALIDATED, %rdi
+    je      2f
+    API_LIT api_fc_valid
+    UNFRAME 0
+1:  API_LIT api_fc_optimistic
+    UNFRAME 0
+2:  API_LIT api_fc_invalid
+    UNFRAME 0
+END_FUNCTION lantern_api_fc_validity
+
+# "pending", "empty" or "full" of the payload status rdi: PAYLOAD_STATUS_PENDING, EMPTY or FULL.
+LOCAL_FUNCTION lantern_api_fc_status
+    FRAME 0
+    cmp     $PAYLOAD_STATUS_EMPTY, %rdi
+    je      1f
+    cmp     $PAYLOAD_STATUS_FULL, %rdi
+    je      2f
+    API_LIT api_fc2_pending
+    UNFRAME 0
+1:  API_LIT api_fc2_empty
+    UNFRAME 0
+2:  API_LIT api_fc2_full
+    UNFRAME 0
+END_FUNCTION lantern_api_fc_status
+
+# (set, value) -> count: the PTC_SIZE positions whose bit is set in the bit vector set, and with
+# value not 0 also in the bit vector value (BlockNode, a bit k in bit k % 8 of byte k / 8).
+LOCAL_FUNCTION lantern_api_ptc_count
+    UNWIND_END_PROLOGUE
+    xor     %ecx, %ecx                      # the byte
+    xor     %eax, %eax                      # the count
+1:  cmp     $(PTC_SIZE / 8), %rcx
+    jae     9f
+    movzbl  (%rdi,%rcx), %edx
+    test    %rsi, %rsi
+    jz      2f
+    and     (%rsi,%rcx), %dl
+2:  test    %edx, %edx
+    jz      3f
+    lea     -1(%rdx), %r8d
+    and     %r8d, %edx
+    inc     %rax
+    jmp     2b
+3:  inc     %rcx
+    jmp     1b
+9:  ret
+END_FUNCTION lantern_api_ptc_count
+
+# getDebugForkChoiceV2's body (beacon-api.md): {"data":{"justified_checkpoint":…,"finalized_checkpoint":…,
+# "fork_choice_nodes":[…],"extra_data":{}}} of the store at ApiView_val_state of the view rbp: for each block,
+# in node order, of a slot of gloas or later (lantern_node_fork with the config of the Node at ApiView_node)
+# its pending and empty nodes, and its full node when its payload is verified; before gloas its full node.
+# Locals: the block index.
+LOCAL_FUNCTION lantern_api_fork_choice_v2_body
+    FRAME 16
+    API_LIT api_pe_data
+    API_LIT api_fc_justified
+    mov     ApiView_val_state(%rbp), %rdi
+    add     $Store_justified_checkpoint, %rdi
+    call    lantern_api_checkpoint
+    API_LIT api_fc_finalized
+    mov     ApiView_val_state(%rbp), %rdi
+    add     $Store_finalized_checkpoint, %rdi
+    call    lantern_api_checkpoint
+    API_LIT api_fc_nodes
+    movq    $0, (%rsp)
+1:  mov     ApiView_val_state(%rbp), %rax
+    mov     (%rsp), %rcx
+    cmp     (Store_blocks + 8)(%rax), %rcx
+    jae     9f
+    test    %rcx, %rcx
+    jz      2f
+    API_LIT api_p_comma
+2:  mov     ApiView_val_state(%rbp), %rax
+    mov     Store_blocks(%rax), %rdi
+    add     %rax, %rdi
+    imul    $BlockNode__mem, (%rsp), %rcx
+    mov     BlockNode_slot(%rdi,%rcx), %rdi
+    mov     ApiView_node(%rbp), %rsi
+    add     $Node_config, %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
+    jae     3f
+    mov     (%rsp), %rdi                    # before gloas: its full node
+    mov     $PAYLOAD_STATUS_FULL, %esi
+    xor     %edx, %edx
+    call    lantern_api_fc_node
+    jmp     8f
+3:  mov     (%rsp), %rdi                    # gloas: its pending and empty nodes
+    mov     $PAYLOAD_STATUS_PENDING, %esi
+    mov     $1, %edx
+    call    lantern_api_fc_node
+    API_LIT api_p_comma
+    mov     (%rsp), %rdi
+    mov     $PAYLOAD_STATUS_EMPTY, %esi
+    mov     $1, %edx
+    call    lantern_api_fc_node
+    mov     ApiView_val_state(%rbp), %rax   # and its full node, with its payload verified
+    mov     Store_blocks(%rax), %rdi
+    add     %rax, %rdi
+    imul    $BlockNode__mem, (%rsp), %rcx
+    cmpq    $0, BlockNode_payload_verified(%rdi,%rcx)
+    je      8f
+    API_LIT api_p_comma
+    mov     (%rsp), %rdi
+    mov     $PAYLOAD_STATUS_FULL, %esi
+    mov     $1, %edx
+    call    lantern_api_fc_node
+8:  incq    (%rsp)
+    jmp     1b
+9:  API_LIT api_fc2_end
+    UNFRAME 16
+END_FUNCTION lantern_api_fork_choice_v2_body
+
+# A NodeV2 of getDebugForkChoiceV2 (beacon-api.md): the node of the payload status rsi of the block of
+# index rdi of the store at ApiView_val_state of the view rbp, rdx = 1 for a block of gloas or later; its
+# weight from the 24 bytes of the block at ApiView_weights. Locals: the index, the status, gloas, the
+# block's address, then its finalized checkpoint (40 bytes).
+LOCAL_FUNCTION lantern_api_fc_node
+    FRAME 80
+    mov     %rdi, (%rsp)
+    mov     %rsi, 8(%rsp)
+    mov     %rdx, 16(%rsp)
+    mov     ApiView_val_state(%rbp), %rax
+    mov     Store_blocks(%rax), %rcx
+    add     %rax, %rcx
+    imul    $BlockNode__mem, %rdi, %rax
+    add     %rax, %rcx
+    mov     %rcx, 24(%rsp)
+    mov     BlockNode_finalized_epoch(%rcx), %rax   # its finalized checkpoint, as a Checkpoint
+    mov     %rax, 32(%rsp)
+    lea     40(%rsp), %rdx
+    lea     BlockNode_finalized_root(%rcx), %rax
+    COPY32  %rdx, %rax
+    API_LIT api_fc_slot
+    mov     24(%rsp), %rax
+    mov     BlockNode_slot(%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_fc_block_root
+    mov     24(%rsp), %rdi
+    mov     $32, %esi
+    call    lantern_api_qhex
+    API_LIT api_fc2_status
+    mov     8(%rsp), %rdi
+    call    lantern_api_fc_status
+    API_LIT api_h_parent
+    mov     24(%rsp), %rdi                  # gloas empty and full: the block's own pending node
+    cmpq    $0, 16(%rsp)
+    je      1f
+    cmpq    $PAYLOAD_STATUS_PENDING, 8(%rsp)
+    jne     2f
+1:  add     $BlockNode_parent_root, %rdi
+2:  mov     $32, %esi
+    call    lantern_api_qhex
+    API_LIT api_fc2_parent_status
+    mov     $PAYLOAD_STATUS_PENDING, %edi
+    cmpq    $0, 16(%rsp)
+    je      3f
+    cmpq    $PAYLOAD_STATUS_PENDING, 8(%rsp)
+    jne     4f
+3:  mov     24(%rsp), %rax                  # else get_parent_payload_status, null with no parent node
+    cmpq    $-1, BlockNode_parent(%rax)
+    je      5f
+    mov     BlockNode_parent_payload(%rax), %rdi
+4:  call    lantern_api_fc_status
+    jmp     6f
+5:  API_LIT api_fc2_null
+6:  API_LIT api_fc2_justified
+    mov     24(%rsp), %rdi
+    add     $BlockNode_justified_checkpoint, %rdi
+    call    lantern_api_checkpoint
+    API_LIT api_fc_finalized
+    lea     32(%rsp), %rdi
+    call    lantern_api_checkpoint
+    API_LIT api_fc_weight
+    imul    $24, (%rsp), %rax               # gloas: pending, empty and full at 0, 8 and 16 of the block's 24 bytes; else 0
+    cmpq    $0, 16(%rsp)
+    je      7f
+    cmpq    $PAYLOAD_STATUS_EMPTY, 8(%rsp)
+    jne     71f
+    add     $8, %rax
+71: cmpq    $PAYLOAD_STATUS_FULL, 8(%rsp)
+    jne     7f
+    add     $16, %rax
+7:  mov     ApiView_weights(%rbp), %rcx
+    mov     (%rcx,%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_fc_validity
+    mov     24(%rsp), %rax                  # a full node: its payload's; gloas pending and empty: that the bid builds on
+    cmpq    $PAYLOAD_STATUS_FULL, 8(%rsp)
+    je      10f
+    mov     BlockNode_payload_parent(%rax), %rcx
+    mov     $PAYLOAD_STATUS_VALID, %edi
+    cmp     $-1, %rcx
+    je      11f
+    mov     ApiView_val_state(%rbp), %rdx
+    mov     Store_blocks(%rdx), %rax
+    add     %rdx, %rax
+    imul    $BlockNode__mem, %rcx, %rcx
+    add     %rcx, %rax
+10: mov     BlockNode_payload_status(%rax), %rdi
+11: call    lantern_api_fc_validity
+    API_LIT api_fc_hash
+    mov     24(%rsp), %rdi                  # a full node: block_hash; pending and empty: parent_block_hash
+    add     $BlockNode_block_hash, %rdi
+    cmpq    $PAYLOAD_STATUS_FULL, 8(%rsp)
+    je      12f
+    add     $(BlockNode_parent_block_hash - BlockNode_block_hash), %rdi
+12: mov     $32, %esi
+    call    lantern_api_qhex
+    API_LIT api_fc2_attesters
+    xor     %edi, %edi                      # the PTC counts, 0 before gloas
+    cmpq    $0, 16(%rsp)
+    je      13f
+    mov     24(%rsp), %rdi
+    add     $BlockNode_timeliness_set, %rdi
+    xor     %esi, %esi
+    call    lantern_api_ptc_count
+    mov     %rax, %rdi
+13: call    lantern_api_qdec
+    API_LIT api_fc2_available
+    xor     %edi, %edi
+    cmpq    $0, 16(%rsp)
+    je      14f
+    mov     24(%rsp), %rax
+    lea     BlockNode_timeliness_set(%rax), %rdi
+    lea     BlockNode_timeliness_value(%rax), %rsi
+    call    lantern_api_ptc_count
+    mov     %rax, %rdi
+14: call    lantern_api_qdec
+    API_LIT api_fc2_data_available
+    xor     %edi, %edi
+    cmpq    $0, 16(%rsp)
+    je      15f
+    mov     24(%rsp), %rax
+    lea     BlockNode_availability_set(%rax), %rdi
+    lea     BlockNode_availability_value(%rax), %rsi
+    call    lantern_api_ptc_count
+    mov     %rax, %rdi
+15: call    lantern_api_qdec
+    API_LIT api_fc2_node_end
+    UNFRAME 80
+END_FUNCTION lantern_api_fc_node
 
 # ,"canonical":…,"header":{"message":{"slot":…,"proposer_index":…,"parent_root":…,"state_root":…,"body_root":…},"signature":…
 # of the slot rdi, canonical rdx, and at rsi the header's proposer_index, parent_root, state_root,
@@ -3471,6 +3757,8 @@ LOCAL_FUNCTION lantern_node_api_event
     je      81f
     cmp     $API_OP_GET_NODE_VERSION, %rcx
     je      81f
+    cmp     $API_OP_GET_NODE_VERSION_V2, %rcx
+    je      81f
     cmp     $API_OP_GET_SYNCING_STATUS, %rcx
     je      81f
     cmp     $API_OP_GET_PEER_COUNT, %rcx
@@ -3505,6 +3793,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     $API_OP_GET_BLOCK_ATTESTATIONS_V2, %rcx
     je      65f
     cmp     $API_OP_GET_BLINDED_BLOCK, %rcx
+    je      65f
+    cmp     $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, %rcx
     je      65f
     cmp     $API_OP_GET_BLOB_SIDECARS, %rcx
     je      65f
@@ -3545,6 +3835,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     $API_OP_GET_DEBUG_CHAIN_HEADS_V2, %rcx
     je      67f
     cmp     $API_OP_GET_DEBUG_FORK_CHOICE, %rcx
+    je      67f
+    cmp     $API_OP_GET_DEBUG_FORK_CHOICE_V2, %rcx
     je      67f
     cmp     $API_OP_GET_BLOCK_HEADERS, %rcx
     je      57f
@@ -4051,6 +4343,8 @@ LOCAL_FUNCTION lantern_node_api_event
     je      64f
     cmp     $API_OP_GET_BLINDED_BLOCK, %rcx
     je      64f
+    cmp     $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, %rcx
+    je      541f
     cmp     $API_OP_GET_BLOB_SIDECARS, %rcx
     je      54f
     cmp     $API_OP_GET_DEBUG_DATA_COLUMN_SIDECARS, %rcx
@@ -4075,6 +4369,12 @@ LOCAL_FUNCTION lantern_node_api_event
     test    %rax, %rax
     jnz     80f
     jmp     90f
+541: mov    S8(%rsp), %rdi                  # getSignedExecutionPayloadEnvelope: the block's envelope, then a stream of it
+    call    lantern_node_api_envelope
+    mov     %rax, %rdx
+    test    %rax, %rax
+    jnz     80f
+    jmp     64f
 54: mov     S9(%rsp), %rdi                  # a sidecar stream of the block
     mov     S7(%rsp), %rsi
     mov     %r12, %rdx
@@ -4458,6 +4758,8 @@ LOCAL_FUNCTION lantern_node_api_run
     je      2f
     cmp     $API_OP_GET_DEBUG_FORK_CHOICE, %eax
     je      2f
+    cmp     $API_OP_GET_DEBUG_FORK_CHOICE_V2, %eax
+    je      2f
     test    %r13, %r13                      # a state's answer: a state
     jz      8f
     cmp     $API_OP_GET_STATE_FINALITY_CHECKPOINTS, %eax
@@ -4540,6 +4842,8 @@ LOCAL_FUNCTION lantern_node_api_run
     cmpq    $API_OP_GET_DEBUG_CHAIN_HEADS_V2, S9(%rsp)
     je      29f
     cmpq    $API_OP_GET_DEBUG_FORK_CHOICE, S9(%rsp)
+    je      28f
+    cmpq    $API_OP_GET_DEBUG_FORK_CHOICE_V2, S9(%rsp)
     je      28f
     shr     $24, %rax                       # a state at the work's slot, else the work that brought it there failed
     mov     NODE_STATE_SLOT(%r13), %rdi
@@ -5028,10 +5332,16 @@ LOCAL_FUNCTION lantern_node_api_run
 293: mov    %al, (%rdi,%rdx)
     inc     %rdx
     jmp     291b
-    # getDebugForkChoice: lantern_node_weights of the fork of the head's slot into the end of scratch; a failure, the error 500
+    # getDebugForkChoice: lantern_node_weights of the fork of the head's slot into the end of scratch; a failure, the error 500.
+    # getDebugForkChoiceV2: with all, 24 bytes a node, and the Node, for the fork of each block
 28: mov     (Store_blocks + 8)(%rbp), %rcx
     shl     $3, %rcx
-    mov     (%r14), %rax
+    cmpq    $API_OP_GET_DEBUG_FORK_CHOICE_V2, S9(%rsp)
+    jne     281f
+    lea     (%rcx,%rcx,2), %rcx
+    mov     S8(%rsp), %rax
+    mov     %rbx, ApiView_node(%rax)
+281: mov    (%r14), %rax
     sub     %rcx, %rax
     jb      71f
     mov     %rax, (%r14)
@@ -5047,6 +5357,9 @@ LOCAL_FUNCTION lantern_node_api_run
     mov     %r14, %rsi
     mov     S8(%rsp), %rdx
     mov     ApiView_weights(%rdx), %rdx
+    xor     %ecx, %ecx
+    cmpq    $API_OP_GET_DEBUG_FORK_CHOICE_V2, S9(%rsp)
+    sete    %cl
     FORK_CALL node_weights
     cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
     je      71f
@@ -5254,6 +5567,49 @@ LOCAL_FUNCTION lantern_node_api_block
 80: mov     $404, %eax
     LEAVE 16
 END_FUNCTION lantern_node_api_block
+
+# getSignedExecutionPayloadEnvelope: look_data of the ApiView rdi becomes the bytes of the envelope
+# of its block (lantern_node_api_block), as ExecutionPayloadEnvelopesByRoot serves it: of its
+# NodeBlock (look_index) in NODE_ENVELOPE_IMPORTED, else with NODE_FLAG_DB the Db's envelope record
+# of its root. rax = 0, or 404 for none. Locals: the view, the Db's slot.
+LOCAL_FUNCTION lantern_node_api_envelope
+    FRAME 16
+    mov     %rdi, (%rsp)
+    mov     ApiView_look_index(%rdi), %rax
+    cmp     $-1, %rax
+    je      1f
+    PART    %rcx, %rdx, %rbx, Node_blocks
+    imul    $NodeBlock__mem, %rax, %rax
+    add     %rcx, %rax
+    cmpq    $NODE_ENVELOPE_IMPORTED, NodeBlock_envelope_status(%rax)
+    jne     1f
+    mov     NodeBlock_envelope_id(%rax), %rax
+    test    %rax, %rax
+    jz      1f
+    mov     %rax, ApiView_look_data(%rdi)
+    xor     %eax, %eax
+    UNFRAME 16
+1:  testq   $NODE_FLAG_DB, Node_flags(%rbx) # the Db's
+    jz      8f
+    mov     Node_db(%rbx), %rdi
+    add     %rbx, %rdi
+    mov     (%rsp), %rsi
+    lea     ApiView_head_root(%rsi), %rsi
+    lea     8(%rsp), %rdx
+    call    lantern_db_find_root
+    mov     8(%rsp), %rdi
+    cmp     $-1, %rdi
+    je      8f
+    call    lantern_node_db_envelope
+    test    %rax, %rax
+    jz      8f
+    mov     (%rsp), %rdi
+    mov     %rax, ApiView_look_data(%rdi)
+    xor     %eax, %eax
+    UNFRAME 16
+8:  mov     $404, %eax
+    UNFRAME 16
+END_FUNCTION lantern_node_api_envelope
 
 /*
  * The state of the state_id of the ApiRoute rdi into the ApiView rsi (beacon-api.md, Common
@@ -5573,6 +5929,8 @@ LOCAL_FUNCTION lantern_node_api_encode
     cmp     $API_OP_GET_DEBUG_CHAIN_HEADS_V2, %rdi
     je      4f
     cmp     $API_OP_GET_DEBUG_FORK_CHOICE, %rdi
+    je      4f
+    cmp     $API_OP_GET_DEBUG_FORK_CHOICE_V2, %rdi
     jne     1f
 4:
     shl     $8, %rdx
@@ -8958,6 +9316,8 @@ LOCAL_FUNCTION lantern_node_api_stream
     je      4f
     cmpq    $API_OP_GET_BLINDED_BLOCK, ApiRoute_op(%rsi)
     je      4f
+    cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, ApiRoute_op(%rsi)
+    je      4f
     mov     ApiView_look_data(%rcx), %r12   # a validator stream: its ids, and its state
     test    %r12, %r12
     jz      31f
@@ -9010,7 +9370,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     call    lantern_node_ids
 33: mov     $400, %eax
     LEAVE 32
-4:  mov     ApiView_look_data(%rcx), %r12   # getBlockV2: the block's bytes
+4:  mov     ApiView_look_data(%rcx), %r12   # getBlockV2: the block's bytes; getSignedExecutionPayloadEnvelope the envelope's
     test    %r12, %r12
     jz      80f
     cmpq    $API_OP_GET_BLINDED_BLOCK, ApiRoute_op(%rsi)   # getBlindedBlock of a gloas block: 404, as it has no blinded form
@@ -9270,6 +9630,8 @@ LOCAL_FUNCTION lantern_api_stream_head
     je      21f
     cmpq    $API_OP_GET_BLINDED_BLOCK, NodeApi_op(%rbx)
     je      21f
+    cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    je      21f
     cmpq    $API_OP_GET_STATE_V2, NodeApi_op(%rbx)
     je      21f
     cmpq    $API_OP_GET_POOL_ATTESTER_SLASHINGS_V2, NodeApi_op(%rbx)
@@ -9405,6 +9767,8 @@ LOCAL_FUNCTION lantern_api_stream_json
     je      1f
     cmpq    $API_OP_GET_BLINDED_BLOCK, NodeApi_op(%rbx)
     je      1f
+    cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    je      1f
     cmpq    $API_OP_GET_STATE_V2, NodeApi_op(%rbx)
     je      1f
     cmpq    $API_OP_GET_ATTESTATIONS_REWARDS, NodeApi_op(%rbx)
@@ -9440,7 +9804,10 @@ LOCAL_FUNCTION lantern_api_stream_json
 121: cmpq   $API_OP_GET_BLINDED_BLOCK, NodeApi_op(%rbx)
     jne     122f
     mov     $NODE_JSON_BLINDED_BLOCK, %edi
-122: cmpq   $API_OP_GET_AGGREGATED_ATTESTATION_V2, NodeApi_op(%rbx)
+122: cmpq   $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    jne     126f
+    mov     $NODE_JSON_ENVELOPE, %edi
+126: cmpq   $API_OP_GET_AGGREGATED_ATTESTATION_V2, NodeApi_op(%rbx)
     jne     123f
     mov     $NODE_JSON_ATTESTATION, %edi
 123: cmpq   $API_OP_PRODUCE_SYNC_COMMITTEE_CONTRIBUTION, NodeApi_op(%rbx)
@@ -9505,6 +9872,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     cmp     $API_OP_GET_BLOCK_ATTESTATIONS_V2, %rax
     je      1f
     cmp     $API_OP_GET_BLINDED_BLOCK, %rax
+    je      1f
+    cmp     $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, %rax
     je      1f
     cmp     $API_OP_PRODUCE_BLOCK_V3, %rax
     je      1f
@@ -9619,7 +9988,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     cmpq    $API_OP_GET_STATE_V2, NodeApi_op(%rbx)
     je      4f
     mov     $100, %ecx
-    cmpq    $API_OP_PRODUCE_BLOCK_V3, NodeApi_op(%rbx)  # produceBlockV3: a block's at 0, from deneb at the BlockContents' offset of its block
+    cmpq    $API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, NodeApi_op(%rbx)
+    jne     43f
+    mov     $(NODE_ENVELOPE_SLOT_END - 8), %ecx    # an envelope's: its payload's slot_number, its block's slot
+    jmp     4f
+43: cmpq    $API_OP_PRODUCE_BLOCK_V3, NodeApi_op(%rbx)  # produceBlockV3: a block's at 0, from deneb at the BlockContents' offset of its block
     jne     4f
     xor     %ecx, %ecx
     testq   $API_STREAM_PRODUCE_BLINDED, NodeApi_flags(%rbx)  # a blinded block's at 0
@@ -13170,4 +13543,4 @@ END_FUNCTION lantern_submit_ws
     RODATA
     .p2align 3
 node_api_rooms:                             # the room of each text of an ApiIdentity, then 0
-    .quad 64, 512, 128, 128, 64, 0
+    .quad 64, 512, 128, 128, 56, 0

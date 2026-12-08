@@ -5293,6 +5293,9 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS a1, app_version_text
     li      a2, app_version_text_len
     call    lantern_copy
+    LDQ     t0, s1, APP_IDENTITY            # the build's commit
+    li      t1, APP_COMMIT
+    sd      t1, (48 + ApiIdentity_commit)(t0)
     ADDRESS a0, app_t_tcp                   # the addresses
     LDQ     a1, s1, APP_IDENTITY
     addi    a1, a1, (48 + ApiIdentity_p2p_address)

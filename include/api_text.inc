@@ -176,6 +176,15 @@ api_end1:
 api_v_version:
     .ascii "{\"data\":{\"version\":"
 .set api_v_version_len, 19
+api_nv_name:
+    .ascii "{\"data\":{\"beacon_node\":{\"code\":\"LN\",\"name\":\""
+.set api_nv_name_len, 44
+api_nv_version:
+    .ascii "\",\"version\":\""
+.set api_nv_version_len, 13
+api_nv_commit:
+    .ascii "\",\"commit\":"
+.set api_nv_commit_len, 11
 api_s_head:
     .ascii "{\"data\":{\"head_slot\":"
 .set api_s_head_len, 21
@@ -418,6 +427,42 @@ api_fc_invalid:
 api_fc_hash:
     .ascii ",\"execution_block_hash\":"
 .set api_fc_hash_len, 24
+api_fc2_justified:
+    .ascii ",\"justified_checkpoint\":"
+.set api_fc2_justified_len, 24
+api_fc2_status:
+    .ascii ",\"payload_status\":"
+.set api_fc2_status_len, 18
+api_fc2_parent_status:
+    .ascii ",\"parent_payload_status\":"
+.set api_fc2_parent_status_len, 25
+api_fc2_pending:
+    .ascii "\"pending\""
+.set api_fc2_pending_len, 9
+api_fc2_empty:
+    .ascii "\"empty\""
+.set api_fc2_empty_len, 7
+api_fc2_full:
+    .ascii "\"full\""
+.set api_fc2_full_len, 6
+api_fc2_null:
+    .ascii "null"
+.set api_fc2_null_len, 4
+api_fc2_attesters:
+    .ascii ",\"payload_attester_count\":"
+.set api_fc2_attesters_len, 26
+api_fc2_available:
+    .ascii ",\"payload_availability_yes_count\":"
+.set api_fc2_available_len, 34
+api_fc2_data_available:
+    .ascii ",\"payload_data_availability_yes_count\":"
+.set api_fc2_data_available_len, 39
+api_fc2_node_end:
+    .ascii ",\"extra_data\":{}}"
+.set api_fc2_node_end_len, 17
+api_fc2_end:
+    .ascii "],\"extra_data\":{}}}"
+.set api_fc2_end_len, 19
 api_p_lbracket:
     .ascii "["
 .set api_p_lbracket_len, 1

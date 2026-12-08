@@ -89,7 +89,11 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_duties_json`](#function-lantern_api_duties_json): writes the JSON of getAttesterDuties.
 - [`lantern_api_event_text`](#function-lantern_api_event_text): the text of an event of a topic.
 - [`lantern_api_failures`](#function-lantern_api_failures): writes the failures of a NODE_WORK_API_SUBMIT.
+- [`lantern_api_fc_node`](#function-lantern_api_fc_node): writes a NodeV2 of getDebugForkChoiceV2.
+- [`lantern_api_fc_status`](#function-lantern_api_fc_status): writes a payload status of getDebugForkChoiceV2.
+- [`lantern_api_fc_validity`](#function-lantern_api_fc_validity): writes the validity of a payload status.
 - [`lantern_api_fork_choice_body`](#function-lantern_api_fork_choice_body): writes the body of getDebugForkChoice.
+- [`lantern_api_fork_choice_v2_body`](#function-lantern_api_fork_choice_v2_body): writes the body of getDebugForkChoiceV2.
 - [`lantern_api_fork_name`](#function-lantern_api_fork_name): writes the name of a fork.
 - [`lantern_api_fork_schedule`](#function-lantern_api_fork_schedule): writes the body of getForkSchedule.
 - [`lantern_api_header_json`](#function-lantern_api_header_json): writes the fields of a block header item.
@@ -108,6 +112,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_pending_kind`](#function-lantern_api_pending_kind): the kind of a pending operation.
 - [`lantern_api_pending_ssz`](#function-lantern_api_pending_ssz): writes the SSZ bytes of builder pending items.
 - [`lantern_api_pool_json`](#function-lantern_api_pool_json): writes a pool stream.
+- [`lantern_api_ptc_count`](#function-lantern_api_ptc_count): the count of PTC positions of a vote set.
 - [`lantern_api_put`](#function-lantern_api_put): writes bytes into the response.
 - [`lantern_api_qdec`](#function-lantern_api_qdec): writes a number in decimal, in quotes.
 - [`lantern_api_qdec256`](#function-lantern_api_qdec256): writes a Uint256 in decimal, in quotes.
@@ -130,6 +135,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_validator_item`](#function-lantern_api_validator_item): writes the item of a validator.
 - [`lantern_api_validator_status`](#function-lantern_api_validator_status): the API status of a validator.
 - [`lantern_api_validators_json`](#function-lantern_api_validators_json): writes the items of a validator stream.
+- [`lantern_api_version_v2_body`](#function-lantern_api_version_v2_body): writes the body of getNodeVersionV2.
 - [`lantern_api_view_finalized`](#function-lantern_api_view_finalized): sets head_finalized of an ApiView.
 - [`lantern_api_wei`](#function-lantern_api_wei): writes a Gwei amount in Wei.
 - [`lantern_copy_root`](#function-lantern_copy_root): copies 32 bytes.
@@ -152,6 +158,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_node_api_done`](#function-lantern_node_api_done): takes the end of a NODE_WORK_API_ENCODE.
 - [`lantern_node_api_encode`](#function-lantern_node_api_encode): queues the NODE_WORK_API_ENCODE of an operation.
 - [`lantern_node_api_end`](#function-lantern_node_api_end): ends the stream of a NodeApi entry.
+- [`lantern_node_api_envelope`](#function-lantern_node_api_envelope): finds the envelope of the block of a lookup.
 - [`lantern_node_api_event`](#function-lantern_node_api_event): answers a NODE_EV_API event.
 - [`lantern_node_api_event_count`](#function-lantern_node_api_event_count): the NodeApi entries of eventstream.
 - [`lantern_node_api_event_done`](#function-lantern_node_api_event_done): takes the end of a NODE_WORK_API_EVENT.
@@ -3674,6 +3681,116 @@ lantern_api_failures(event)
 - It takes the event in x22, rbp, s4.
 - Argument order: `event`.
 
+## Function `lantern_api_fc_node`
+
+Writes a NodeV2 of getDebugForkChoiceV2.
+
+### Signature
+
+```
+lantern_api_fc_node(index, status, gloas)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `index` | input | u64 in a register: a node of the store's `blocks` |
+| `status` | input | u64 in a register: `PAYLOAD_STATUS_PENDING`, `PAYLOAD_STATUS_EMPTY` or `PAYLOAD_STATUS_FULL` |
+| `gloas` | input | u64 in a register: 1 for a block of a slot of gloas or later, else 0 |
+
+### Function does
+
+- Writes the `NodeV2` of the node of the block `index` and the payload status `status` of the store at `ApiView_val_state` of the view (getDebugForkChoiceV2), its weight from the 24 bytes of the block at `ApiView_weights`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_fc_node`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+- Argument order: `index`, `status`, `gloas`.
+
+## Function `lantern_api_fc_status`
+
+Writes a payload status of getDebugForkChoiceV2.
+
+### Signature
+
+```
+lantern_api_fc_status(status)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `status` | input | u64 in a register: `PAYLOAD_STATUS_PENDING`, `PAYLOAD_STATUS_EMPTY` or `PAYLOAD_STATUS_FULL` |
+
+### Function does
+
+- Writes `"empty"` for `PAYLOAD_STATUS_EMPTY`, `"full"` for `PAYLOAD_STATUS_FULL`, else `"pending"`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_fc_status`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+- Argument order: `status`.
+
+## Function `lantern_api_fc_validity`
+
+Writes the validity of a payload status.
+
+### Signature
+
+```
+lantern_api_fc_validity(payload_status)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `payload_status` | input | u64 in a register: `PAYLOAD_STATUS_VALID`, `PAYLOAD_STATUS_INVALIDATED` or `PAYLOAD_STATUS_NOT_VALIDATED` |
+
+### Function does
+
+- Writes `"optimistic"` for `PAYLOAD_STATUS_NOT_VALIDATED`, `"invalid"` for `PAYLOAD_STATUS_INVALIDATED`, else `"valid"` (getDebugForkChoice, getDebugForkChoiceV2).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_fc_validity`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+- Argument order: `payload_status`.
+
 ## Function `lantern_api_fork_choice_body`
 
 Writes the body of getDebugForkChoice.
@@ -3700,6 +3817,35 @@ lantern_api_fork_choice_body()
 
 - Role: L0.
 - Symbol: `lantern_api_fork_choice_body`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
+
+## Function `lantern_api_fork_choice_v2_body`
+
+Writes the body of getDebugForkChoiceV2.
+
+### Signature
+
+```
+lantern_api_fork_choice_v2_body()
+```
+
+### Function does
+
+- Writes `{"data":{"justified_checkpoint":…,"finalized_checkpoint":…,"fork_choice_nodes":[…],"extra_data":{}}}` of the store at `ApiView_val_state` of the view: for each node of its `blocks`, in their order, by lantern_api_fc_node, of a block of a slot of gloas or later (lantern_node_fork with the config of the Node at `ApiView_node`) its pending and empty nodes, and its full node when its `payload_verified` is 1; of a block before gloas its full node.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_fork_choice_v2_body`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
 
@@ -4386,6 +4532,49 @@ lantern_api_pool_json(bytes) -> status
 - Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
 - It takes the bytes in x21, rdi, s3.
 - Argument order: `bytes`.
+
+## Function `lantern_api_ptc_count`
+
+The count of PTC positions of a vote set.
+
+### Signature
+
+```
+lantern_api_ptc_count(set, value) -> count
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `set` | input | PTC_SIZE bits of a `BlockNode` |
+| `value` | input | PTC_SIZE bits of a `BlockNode`, or 0 |
+
+### Returns
+
+- The count.
+
+### Function does
+
+- Counts the positions k whose bit is set in `set`, and with `value` not 0 also in `value`; bit k is bit k % 8 of byte k / 8.
+
+### Function never
+
+- Calls another function.
+- Writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_ptc_count`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10, x11, x12; rax, rcx, rdx, r8; a0, t0, t1, t2, t3.
+- Argument order: `set`, `value`.
 
 ## Function `lantern_api_put`
 
@@ -5226,6 +5415,36 @@ lantern_api_validators_json(state) -> status
 - Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
 - It takes the state in x20, rdi, s3.
 - Argument order: `state`.
+
+## Function `lantern_api_version_v2_body`
+
+Writes the body of getNodeVersionV2.
+
+### Signature
+
+```
+lantern_api_version_v2_body()
+```
+
+### Function does
+
+- Writes `{"data":{"beacon_node":{"code":"LN","name":…,"version":…,"commit":…}}}` of the view: `name` the bytes of the `version` text before its first `/`, `version` those after it, `commit` `0x` and the hex of the 4 bytes at `ApiView_commit`.
+- A `version` text with no `/`: the whole text as `name`, an empty `version`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_version_v2_body`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
 
 ## Function `lantern_api_view_finalized`
 
@@ -6106,6 +6325,49 @@ lantern_node_api_end(entry)
 - Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
 - Argument order: `entry`.
 
+## Function `lantern_node_api_envelope`
+
+Finds the envelope of the block of a lookup.
+
+### Signature
+
+```
+lantern_node_api_envelope(view) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input and output | `ApiView`: the lookup of lantern_node_api_block |
+
+### Returns
+
+- 0: `look_data` holds the envelope.
+- 404: the node keeps no envelope of the block.
+
+### Function does
+
+- Writes the envelope's bytes into `look_data` (getSignedExecutionPayloadEnvelope):
+  - The block's `NodeBlock` in `NODE_ENVELOPE_IMPORTED`: its `envelope_id`.
+  - Else, with `NODE_FLAG_DB`: the `NODE_DB_REF` of the `Db` record of the envelope of the slot of `head_root` (lantern_db_find_root, lantern_node_db_envelope).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_api_envelope`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `view`.
+
 ## Function `lantern_node_api_event`
 
 Answers a NODE_EV_API event.
@@ -6157,6 +6419,9 @@ lantern_node_api_event(event)
   - getNetworkIdentity: `{"data":{"peer_id":…,"enr":…,"p2p_addresses":[…],"discovery_addresses":[…],"metadata":{"seq_number":…,"attnets":…,"syncnets":…,"custody_group_count":…}}}`.
   - Each address list holds its text, or nothing when the text is empty.
   - getNodeVersion: `{"data":{"version":…}}`.
+  - getNodeVersionV2 (beacon-APIs v5): `{"data":{"beacon_node":{"code":"LN","name":…,"version":…,"commit":…}}}`, lantern_api_version_v2_body of the identity's `version` and `commit`.
+  - `code`: `LN`; lantern has no code in the `ClientCode` list of beacon-APIs v5.0.0-beta.0.
+  - No `execution_client`: lantern does not call engine_getClientVersionV1, and the field is optional.
   - getSyncingStatus: `{"data":{"head_slot":…,"sync_distance":…,"is_syncing":…,"is_optimistic":…,"el_offline":…}}`; `sync_distance` is `current_slot` minus `head_slot`, or 0 when it is below.
   - getPeerCount: `{"data":{"disconnected":"0","connecting":"0","connected":…,"disconnecting":"0"}}`.
   - getPeers: `{"data":[<peer>,…],"meta":{"count":…}}`, each `NodePeer` in order whose state, `connected`, is in the `state` set and whose direction is in the `direction` set, of the sets given; `count` the items, a JSON number.
@@ -6175,6 +6440,15 @@ lantern_node_api_event(event)
     - `validity`: `valid`, `invalid` or `optimistic` for a `payload_status` of `VALID`, `INVALIDATED` or `NOT_VALIDATED`.
     - `execution_block_hash`: `BlockNode.block_hash`, zero before bellatrix.
     - The error 500 when lantern_node_weights fails, as when the store's balances are not those of its justified checkpoint.
+  - getDebugForkChoiceV2 (beacon-APIs v5): `{"data":{"justified_checkpoint":…,"finalized_checkpoint":…,"fork_choice_nodes":[…],"extra_data":{}}}`, the store's checkpoints and, for each node of its `blocks` in their order, a `NodeV2` for each payload status of the block: of a block of a slot of gloas or later its `pending` and `empty` nodes, and its `full` node when `BlockNode.payload_verified` is 1 (get_node_children); of a block before gloas its `full` node.
+    - A `NodeV2`: `{"slot":…,"block_root":…,"payload_status":…,"parent_root":…,"parent_payload_status":…,"justified_checkpoint":…,"finalized_checkpoint":…,"weight":…,"validity":…,"execution_block_hash":…,"payload_attester_count":…,"payload_availability_yes_count":…,"payload_data_availability_yes_count":…,"extra_data":{}}`.
+    - `parent_root` and `parent_payload_status`: of a gloas `empty` or `full` node, the block's root and `pending`; else the block's `parent_root` and its `BlockNode.parent_payload` (get_parent_payload_status, `full` before gloas), or `null` when the parent is not a node of the store.
+    - `justified_checkpoint` and `finalized_checkpoint`: `current_justified_checkpoint` and `finalized_checkpoint` of the block's post-state (`BlockNode.justified_checkpoint`, `BlockNode.finalized_epoch` and `BlockNode.finalized_root`).
+    - `weight`: get_weight of the node (fork-choice.md, lantern_get_weight), from lantern_node_weights with `all` 1; of a block before gloas, of the block's node.
+    - `validity`: of a `full` node, of its block's `payload_status` as getDebugForkChoice's; of a gloas `pending` or `empty` node, of the `payload_status` of the node at `BlockNode.payload_parent`, whose payload its bid builds on, and `valid` with none.
+    - `execution_block_hash`: of a `full` node `BlockNode.block_hash`; of a `pending` or `empty` node `BlockNode.parent_block_hash`, the bid's `parent_block_hash`.
+    - The three counts, of a gloas block: its PTC positions with a vote in `payload_timeliness_vote`, those with a true vote there, and those with a true vote in `payload_data_availability_vote` (lantern_api_ptc_count); 0 before gloas.
+    - The error 500 when lantern_node_weights fails.
   - getSpec: `{"data":{…}}`, the keys and values of the node's config, the preset and the spec's constants:
     - Each key of `CONFIG_KEYS` and `BLOB_SCHEDULE`, in the order of the pinned configs/<preset>.yaml, with the node's values; and `SECONDS_PER_SLOT`, `SLOT_DURATION_MS` / 1000, right before `SLOT_DURATION_MS`, the key clients and tools read from configs before the spec gave the slot in milliseconds.
     - Then each key of the pinned presets/<preset>/phase0.yaml to gloas.yaml, in file order.
@@ -6226,6 +6500,9 @@ lantern_node_api_event(event)
   - getBlockAttestationsV2: the `attestations` of the body of the block of `block_id` (with none, 404): `Eth-Consensus-Version` and `version` the fork of the block's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[…]}`, the JSON of the fork's `Attestations` list (include/descriptors.inc).
   - Streamed, as getBlockV2.
   - JSON only: the spec gives no SSZ answer.
+  - getSignedExecutionPayloadEnvelope (beacon-APIs v5): the envelope of the block of `block_id` (lantern_node_api_envelope): the block's envelope in `NODE_ENVELOPE_IMPORTED`, else with `NODE_FLAG_DB` the `Db` record of the envelope of the block's slot; with neither, 404.
+  - `Eth-Consensus-Version` and `version` the fork of the block's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":<SignedExecutionPayloadEnvelope>}`, `execution_optimistic` and `finalized` those of the block; with an SSZ `response`, its SSZ bytes.
+  - Streamed, as getBlockV2.
   - getStateRoot: the hash_tree_root of the state of `state_id`: `{"execution_optimistic":…,"finalized":…,"data":{"root":…}}`.
   - getStateFork: the `fork` of the state of `state_id`: `{"execution_optimistic":…,"finalized":…,"data":{"previous_version":…,"current_version":…,"epoch":…}}`.
   - getStateFinalityCheckpoints: lantern_node_state_checkpoints of the state of `state_id`: `{"execution_optimistic":…,"finalized":…,"data":{"previous_justified":{"epoch":…,"root":…},"current_justified":{…},"finalized":{…}}}`.
@@ -6251,7 +6528,7 @@ lantern_node_api_event(event)
   - A state before gloas: 400 (the spec's description).
   - getStateV2: the SSZ bytes of the state of `state_id`, by lantern_node_state_bytes.
   - The answer of getBlockV2 and getStateV2 is streamed (node.md, `NodeApi`): it goes in chunks, from the SSZ bytes of the block or the state.
-    - The fork: that of the slot of the block or the state, by its name: `phase0`, `altair`, `bellatrix`, `capella`, `deneb`, `electra` or `fulu`.
+    - The fork: that of the slot of the block or the state, by its name: `phase0`, `altair`, `bellatrix`, `capella`, `deneb`, `electra`, `fulu` or `gloas`.
     - After the status line: `Content-Type: application/octet-stream` CRLF for SSZ (`response` `API_TYPE_SSZ`), else `Content-Type: application/json` CRLF; `Eth-Consensus-Version: ` and the fork's name, CRLF; then `Content-Length`, `Transfer-Encoding: chunked` CRLF, or neither, as below; then `Connection` as for a response in one piece; CRLF.
     - SSZ: `Content-Length` of the SSZ bytes; the body is the bytes.
     - JSON: the body is `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":<data>}`, its data the JSON of the SSZ bytes by lantern_json_encode_ssz with the fork's `SignedBeaconBlock` or `BeaconState`; the values those of the block or the state.
@@ -9872,7 +10149,8 @@ The texts of the node's identity that the shell knows. A text is a u64 length, t
 | 72 | `enr` | text of 512 bytes | `enr:` and base64url of the node record |
 | 592 | `p2p_address` | text of 128 bytes | A multiaddr of libp2p, or empty |
 | 728 | `discovery_address` | text of 128 bytes | A multiaddr of discv5, or empty |
-| 864 | `version` | text of 64 bytes | |
+| 864 | `version` | text of 56 bytes | |
+| 928 | `commit` | Bytes4 in a u64 | The first 4 bytes of the commit of the node's build, the high 4 bytes 0; all 0 when unknown |
 | 936 | | | Size: `API_IDENTITY_SIZE` |
 
 ## Type `ApiRoute`
@@ -10700,7 +10978,39 @@ A validator by its index or by its public key.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_api_fc_node`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_fc_status`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_fc_validity`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_api_fork_choice_body`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_fork_choice_v2_body`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
@@ -10845,6 +11155,14 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_api_pool_json`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_ptc_count`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
@@ -11028,6 +11346,14 @@ A validator by its index or by its public key.
 | ARM64 |  |  |  |  |
 | RISC-V |  |  |  |  |
 
+### `lantern_api_version_v2_body`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
 ### `lantern_api_view_finalized`
 
 | ISA | Linux | Windows | macOS | `equal` |
@@ -11197,6 +11523,14 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_node_api_end`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_api_envelope`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

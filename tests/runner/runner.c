@@ -280,7 +280,7 @@ ABI uint64_t LF(on_tick)(void *store, const void *time_ms, void *result);
 ABI uint64_t LF(get_head)(const void *store, void *scratch, void *out);
 ABI uint64_t LF(get_filtered_node_tree)(const void *store, void *scratch, void *out);
 ABI uint64_t LF(get_weight)(const void *store, const void *node, void *out);
-ABI uint64_t LF(node_weights)(const void *store, void *scratch, void *out);
+ABI uint64_t LF(node_weights)(const void *store, void *scratch, void *out, uint64_t all);
 ABI uint64_t LF(node_liveness)(const void *state, const void *config, const void *seen, const void *ids, uint64_t epoch,
                                void *scratch, void *out);
 ABI uint64_t LF(node_block_rewards)(const void *pre, const void *block, const void *early, const void *late,
@@ -2238,7 +2238,10 @@ static void run_rewards(const char *file, case_file *f) {
 #define STORE_VALIDATORS 280
 #define STORE_CONFIG 296 /* include/lantern.inc: Store_config */
 #define PTC_SIZE_RUNNER (strcmp(PRESET, "minimal") ? 512u : 16u)
-#define NODE_BYTES (288u + PTC_SIZE_RUNNER / 2) /* BlockNode__mem: 288 + PTC_SIZE / 2 */
+#define NODE_BYTES (320u + PTC_SIZE_RUNNER / 2) /* BlockNode__mem: 320 + PTC_SIZE / 2 */
+#define NODE_FINALIZED_ROOT (288u + PTC_SIZE_RUNNER / 2) /* BlockNode_finalized_root */
+#define NODE_PAYLOAD_PARENT 264
+#define NODE_PAYLOAD_VERIFIED 272
 #define NODE_PARENT_PAYLOAD 256
 #define NODE_VOTES 288 /* timeliness_set, timeliness_value, availability_set, availability_value: PTC_SIZE bits each */
 #define NODE_FINALIZED_EPOCH 216
@@ -2911,7 +2914,7 @@ static void fc_viable(fc_node *n, tv want, const char **why) {
     if (!*why) { /* lantern_node_weights: lantern_get_weight of each block's pending node */
         uint64_t wsize = 8 * (count ? count : 1);
         uint8_t *ws = buffer(wsize);
-        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws), break, NULL, 0);
+        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws, 0), break, NULL, 0);
         if (!*why && st != 0) *why = "lantern_node_weights: status not 0";
         if (!*why && !guard_ok(ws, wsize)) *why = "lantern_node_weights wrote out of bounds";
         for (uint64_t i = 0; !*why && i < count; i++) {
@@ -2919,6 +2922,20 @@ static void fc_viable(fc_node *n, tv want, const char **why) {
             if (CALL(LF(get_weight), n->store, node, &weight) != 0) *why = "get_weight: status not 0";
             else if (rd64(ws + 8 * i) != weight) *why = "lantern_node_weights: not lantern_get_weight of a pending node";
         }
+        free(ws);
+    }
+    if (!*why) { /* lantern_node_weights with all: lantern_get_weight of each block's pending, empty and full nodes */
+        uint64_t wsize = 24 * (count ? count : 1);
+        uint8_t *ws = buffer(wsize);
+        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws, (const void *)(uintptr_t)1), break, NULL, 0);
+        if (!*why && st != 0) *why = "lantern_node_weights all: status not 0";
+        if (!*why && !guard_ok(ws, wsize)) *why = "lantern_node_weights all wrote out of bounds";
+        for (uint64_t i = 0; !*why && i < count; i++)
+            for (uint64_t k = 0; !*why && k < 3; k++) {
+                uint64_t node[2] = {i, k ? k - 1 : 2}, weight = 0; /* PAYLOAD_STATUS_PENDING, EMPTY, FULL */
+                if (CALL(LF(get_weight), n->store, node, &weight) != 0) *why = "get_weight: status not 0";
+                else if (rd64(ws + 24 * i + 8 * k) != weight) *why = "lantern_node_weights all: not lantern_get_weight of a node";
+            }
         free(ws);
     }
     free(tree);
@@ -2985,13 +3002,27 @@ static void fc_viable(fc_node *n, tv want, const char **why) {
     if (!*why) { /* lantern_node_weights: lantern_get_weight of each node, so the leaves' weights of the check */
         uint64_t wsize = 8 * (count ? count : 1);
         uint8_t *ws = buffer(wsize);
-        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws), break, NULL, 0);
+        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws, 0), break, NULL, 0);
         if (!*why && st != 0) *why = "lantern_node_weights: status not 0";
         if (!*why && !guard_ok(ws, wsize)) *why = "lantern_node_weights wrote out of bounds";
         for (uint64_t i = 0; !*why && i < count; i++) {
             uint64_t node = i, weight = 0;
             if (CALL(LF(get_weight), n->store, &node, &weight) != 0) *why = "get_weight: status not 0";
             else if (rd64(ws + 8 * i) != weight) *why = "lantern_node_weights: not lantern_get_weight of a node";
+        }
+        free(ws);
+    }
+    if (!*why) { /* lantern_node_weights with all: each weight, then two zeros */
+        uint64_t wsize = 24 * (count ? count : 1);
+        uint8_t *ws = buffer(wsize);
+        uint64_t st = FC_RETRY(n, why, CALL(LF(node_weights), n->store, fresh_scratch(), ws, (const void *)(uintptr_t)1), break, NULL, 0);
+        if (!*why && st != 0) *why = "lantern_node_weights all: status not 0";
+        if (!*why && !guard_ok(ws, wsize)) *why = "lantern_node_weights all wrote out of bounds";
+        for (uint64_t i = 0; !*why && i < count; i++) {
+            uint64_t node = i, weight = 0;
+            if (CALL(LF(get_weight), n->store, &node, &weight) != 0) *why = "get_weight: status not 0";
+            else if (rd64(ws + 24 * i) != weight || rd64(ws + 24 * i + 8) || rd64(ws + 24 * i + 16))
+                *why = "lantern_node_weights all: not lantern_get_weight of a node and two zeros";
         }
         free(ws);
     }
@@ -12139,6 +12170,7 @@ static int body_attestations(const uint8_t *b, uint64_t n, uint64_t *at, uint64_
 #endif
 static unsigned long api_heads_streamed; /* the heads whose block and state went as streams */
 static unsigned long api_fork_choice_200, api_fork_choice_500; /* getDebugForkChoice answers checked, of each status */
+static unsigned long api_fork_choice_v2_200, api_fork_choice_v2_500, api_fork_choice_v2_full; /* getDebugForkChoiceV2: and full nodes of gloas */
 static void api_streams_head(fc_node *n, const uint8_t *st, const char **why) {
     static const char *const reqs[7] = {
         "GET /eth/v2/beacon/blocks/head HTTP/1.1\r\nHost: lantern\r\nAccept: application/octet-stream\r\n\r\n",
@@ -12344,6 +12376,95 @@ static void api_fork_choice_check(fc_node *n, const char **why) {
     free(want);
 }
 
+/* A Checkpoint as JSON, {"epoch":…,"root":…}, of the epoch and the 32 bytes of root. */
+static uint64_t json_checkpoint(char *w, uint64_t cap, uint64_t epoch, const uint8_t *root) {
+    uint64_t k = (uint64_t)snprintf(w, cap, "{\"epoch\":\"%llu\",\"root\":\"0x", (unsigned long long)epoch);
+    for (int j = 0; j < 32; j++) k += (uint64_t)snprintf(w + k, cap - k, "%02x", root[j]);
+    return k + (uint64_t)snprintf(w + k, cap - k, "\"}");
+}
+
+/*
+ * Node mode, after the steps: getDebugForkChoiceV2 must answer the store's justified and finalized checkpoints and,
+ * for each BlockNode in order, of a slot of gloas or later (the node's config) its pending and empty nodes and with
+ * its payload verified its full node, before gloas its full node (beacon-api.md): each weight lantern_get_weight of
+ * its node, before gloas of the block's node (gloas: its pending node); the error 500 when lantern_get_weight fails.
+ */
+static void api_fork_choice_v2_check(fc_node *n, const char **why) {
+    struct node_shell *s = n->shell;
+    static const char req[] = "GET /eth/v2/debug/fork_choice HTTP/1.1\r\nHost: lantern\r\n\r\n";
+    static const char *const validity[3] = {"valid", "invalid", "optimistic"}; /* of PAYLOAD_STATUS_* */
+    static const char *const status[3] = {"empty", "full", "pending"};          /* lantern's PAYLOAD_STATUS_EMPTY, FULL, PENDING */
+    const uint8_t *st = n->store;
+    uint64_t off = rd64(st + STORE_BLOCKS), cnt = rd64(st + STORE_BLOCKS + 8), k = 0, cap = 512 + 3 * 1280 * cnt, fail = 0, full = 0;
+    uint64_t per_epoch = strcmp(PRESET, "minimal") ? 32 : 8, gloas = rd64(s->ncfg + 16 * FORK_GLOAS);
+    char *want = malloc(cap);
+    k += (uint64_t)snprintf(want + k, cap - k, "{\"data\":{\"justified_checkpoint\":");
+    k += json_checkpoint(want + k, cap - k, rd64(st + STORE_JUSTIFIED), st + STORE_JUSTIFIED + 8);
+    k += (uint64_t)snprintf(want + k, cap - k, ",\"finalized_checkpoint\":");
+    k += json_checkpoint(want + k, cap - k, rd64(st + STORE_FINALIZED), st + STORE_FINALIZED + 8);
+    k += (uint64_t)snprintf(want + k, cap - k, ",\"fork_choice_nodes\":[");
+    for (uint64_t i = 0; i < cnt; i++) {
+        const uint8_t *b = st + off + i * NODE_BYTES;
+        int is_gloas = rd64(b + NODE_SLOT) / per_epoch >= gloas;
+        uint64_t kinds[3] = {1, 0, 0}, nk = 1; /* before gloas: the full node */
+        if (is_gloas) {
+            kinds[0] = 2, kinds[1] = 0, nk = 2; /* pending, empty, and full with the payload verified */
+            if (rd64(b + NODE_PAYLOAD_VERIFIED)) kinds[nk++] = 1, full++;
+        }
+        for (uint64_t j = 0; j < nk; j++) {
+            uint64_t ps = kinds[j], node[2] = {i, is_gloas ? ps : 2}, weight = 0, pp = rd64(b + NODE_PARENT);
+            if (CALL(LF(get_weight), st, node, &weight) != 0) fail = 1;
+            const uint8_t *vb = b; /* the block whose payload's validity it is */
+            uint64_t valid = 0;
+            if (ps != 1) {
+                uint64_t x = rd64(b + NODE_PAYLOAD_PARENT);
+                vb = x == UINT64_MAX ? NULL : st + off + x * NODE_BYTES;
+            }
+            valid = vb ? rd64(vb + NODE_PAYLOAD_STATUS) : 0;
+            k += (uint64_t)snprintf(want + k, cap - k, "%s{\"slot\":\"%llu\",\"block_root\":\"0x", i || j ? "," : "",
+                                    (unsigned long long)rd64(b + NODE_SLOT));
+            for (int q = 0; q < 32; q++) k += (uint64_t)snprintf(want + k, cap - k, "%02x", b[q]);
+            k += (uint64_t)snprintf(want + k, cap - k, "\",\"payload_status\":\"%s\",\"parent_root\":\"0x", status[ps]);
+            const uint8_t *pr = is_gloas && ps != 2 ? b : b + 32;
+            for (int q = 0; q < 32; q++) k += (uint64_t)snprintf(want + k, cap - k, "%02x", pr[q]);
+            if (is_gloas && ps != 2) k += (uint64_t)snprintf(want + k, cap - k, "\",\"parent_payload_status\":\"pending\"");
+            else if (pp == UINT64_MAX) k += (uint64_t)snprintf(want + k, cap - k, "\",\"parent_payload_status\":null");
+            else k += (uint64_t)snprintf(want + k, cap - k, "\",\"parent_payload_status\":\"%s\"", status[rd64(b + NODE_PARENT_PAYLOAD) % 3]);
+            k += (uint64_t)snprintf(want + k, cap - k, ",\"justified_checkpoint\":");
+            k += json_checkpoint(want + k, cap - k, rd64(b + 88), b + 96);
+            k += (uint64_t)snprintf(want + k, cap - k, ",\"finalized_checkpoint\":");
+            k += json_checkpoint(want + k, cap - k, rd64(b + NODE_FINALIZED_EPOCH), b + NODE_FINALIZED_ROOT);
+            k += (uint64_t)snprintf(want + k, cap - k, ",\"weight\":\"%llu\",\"validity\":\"%s\",\"execution_block_hash\":\"0x",
+                                    (unsigned long long)weight, valid < 3 ? validity[valid] : "?");
+            const uint8_t *h = b + (ps == 1 ? NODE_BLOCK_HASH : NODE_PARENT_BLOCK_HASH);
+            for (int q = 0; q < 32; q++) k += (uint64_t)snprintf(want + k, cap - k, "%02x", h[q]);
+            uint64_t votes = 0, yes = 0, data_yes = 0, ptc = PTC_SIZE_RUNNER;
+            const uint8_t *v = b + NODE_VOTES;
+            for (uint64_t q = 0; is_gloas && q < ptc; q++) {
+                int has = (v[q / 8] >> (q % 8)) & 1, bit = (v[ptc / 8 + q / 8] >> (q % 8)) & 1;
+                int dhas = (v[ptc / 4 + q / 8] >> (q % 8)) & 1, dbit = (v[3 * ptc / 8 + q / 8] >> (q % 8)) & 1;
+                votes += (uint64_t)has, yes += (uint64_t)(has & bit), data_yes += (uint64_t)(dhas & dbit);
+            }
+            k += (uint64_t)snprintf(want + k, cap - k,
+                                    "\",\"payload_attester_count\":\"%llu\",\"payload_availability_yes_count\":\"%llu\","
+                                    "\"payload_data_availability_yes_count\":\"%llu\",\"extra_data\":{}}",
+                                    (unsigned long long)votes, (unsigned long long)yes, (unsigned long long)data_yes);
+        }
+    }
+    k += (uint64_t)snprintf(want + k, cap - k, "],\"extra_data\":{}}}");
+    shell_api_ask(n, (const uint8_t *)req, sizeof req - 1, 32, why);
+    if (!*why && fail && (s->api.len < 13 || memcmp(s->api.b, "HTTP/1.1 500 ", 13)))
+        *why = "API getDebugForkChoiceV2: not the error 500 when lantern_get_weight fails";
+    else if (!*why && !fail && (s->api.len < 17 + k || memcmp(s->api.b, "HTTP/1.1 200 OK\r\n", 17) ||
+                                memcmp(s->api.b + s->api.len - k, want, (size_t)k)))
+        *why = api_mismatch(s, "API getDebugForkChoiceV2", (const uint8_t *)want, k);
+    if (!*why) {
+        if (fail) api_fork_choice_v2_500++;
+        else api_fork_choice_v2_200++, api_fork_choice_v2_full += full;
+    }
+    free(want);
+}
+
 /*
  * Node mode, after the steps: getBlockHeader of head must give 200 with the node's head_root as
  * root and its block's slot; getStateFinalityCheckpoints of head the checkpoints of the head's
@@ -12386,6 +12507,7 @@ static void shell_api_head(fc_node *n, const char **why) {
         *why = api_mismatch(s, "API getStateFinalityCheckpoints of head", (const uint8_t *)want, strlen(want));
     if (!*why) api_heads_check(n, why);
     if (!*why) api_fork_choice_check(n, why);
+    if (!*why) api_fork_choice_v2_check(n, why);
     if (!*why) api_streams_head(n, st, why);
 }
 
@@ -14313,6 +14435,9 @@ int main(int argc, char **argv) {
     if (api_headers_asked) printf("NOTE: %lu getBlockHeaders answers checked, %lu with a Db block\n", api_headers_asked, api_headers_db);
     if (api_fork_choice_200 || api_fork_choice_500)
         printf("NOTE: getDebugForkChoice answered 200 %lu times, 500 %lu times\n", api_fork_choice_200, api_fork_choice_500);
+    if (api_fork_choice_v2_200 || api_fork_choice_v2_500)
+        printf("NOTE: getDebugForkChoiceV2 answered 200 %lu times (%lu full nodes), 500 %lu times\n", api_fork_choice_v2_200,
+               api_fork_choice_v2_full, api_fork_choice_v2_500);
     if (api_lookups) printf("NOTE: %lu lookups of a block or a state by slot or root\n", api_lookups);
     if (node_replays) printf("NOTE: %lu post-states the nodes rebuilt by replay\n", node_replays);
     if (gshare_works) printf("NOTE: %lu gossip blocks and sidecars checked with %lu proposer states\n", gshare_works, gshare_states);

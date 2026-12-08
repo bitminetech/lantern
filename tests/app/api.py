@@ -17,6 +17,8 @@ the file GENESIS (genesis.ssz: altair, 4096 validators at slot 0). The checks:
 - getStateV2 of head as JSON over HTTP/1.1 (chunked) and over HTTP/1.0 (closed after the body):
   version altair, data.slot "0", 4096 validators, the genesis_validators_root of GENESIS;
 - getSpec, getForkSchedule and getDepositContract: the values of the config.yaml beside GENESIS;
+- getNodeVersionV2: code LN, name lantern, version v0.1.0, and as commit the first 4 bytes of the
+  checkout's HEAD, of which platform/objects.sh builds the binary (0x00000000 with no checkout);
 - getStateValidators of head (chunked, 4096 validators, each active_ongoing with the pubkey and
   balance of GENESIS), postStateValidators of two ids, and getStateValidator of an index;
 - getEpochCommittees of head: 4 committees for each slot of epoch 0, in order, which hold each of
@@ -32,6 +34,7 @@ Prints a PASS or FAIL line for each, and exits 1 when one fails.
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 
@@ -268,6 +271,26 @@ def main():
     except (EOFError, OSError, ValueError, KeyError) as x:
         check("getSpec, getForkSchedule and getDepositContract", False, repr(x))
     k.close()
+    time.sleep(1)
+
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        head = subprocess.run(["git", "-c", "safe.directory=" + root, "-C", root, "rev-parse", "HEAD"], capture_output=True,
+                              text=True).stdout.strip()
+    except OSError:
+        head = ""
+    want = {"beacon_node": {"code": "LN", "name": "lantern", "version": "v0.1.0",
+                            "commit": "0x" + (head[:8] if len(head) >= 8 else "00000000")}}
+    n = connect(port)
+    rn = Reader(n)
+    try:
+        n.sendall(request(b"GET", b"/eth/v2/node/version"))
+        status, _, body = rn.response()
+        got = json.loads(body)["data"]
+        check("getNodeVersionV2", status == 200 and got == want, repr((status, got, want)))
+    except (EOFError, OSError, ValueError, KeyError) as x:
+        check("getNodeVersionV2", False, repr(x))
+    n.close()
     time.sleep(1)
 
     def validators(name, raw, check_data):

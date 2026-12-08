@@ -1808,6 +1808,7 @@ def replay(spec, fork, parts, keep=None):
     gloas = FORKS.index(fork) >= FORKS.index("gloas")
     statuses = {}   # block_hash: the status of its last payload_status step
     optimistic = {}  # block root: execution_optimistic of its import
+    envelopes = {}  # gloas: block root: the SignedExecutionPayloadEnvelope of its valid execution_payload step
     pow_blocks = {}
 
     def head_root():
@@ -1897,6 +1898,7 @@ def replay(spec, fork, parts, keep=None):
                     spec.on_execution_payload_envelope(store, envelope)
                 finally:
                     spec.is_data_available = saved
+                envelopes[bytes(envelope.message.beacon_block_root)] = envelope
                 h = bytes(envelope.message.payload.block_hash)
                 optimistic[bytes(envelope.message.beacon_block_root)] = statuses.get(h) in ("SYNCING", "ACCEPTED")
         elif "payload_attestation_message" in step:
@@ -1972,7 +1974,7 @@ def replay(spec, fork, parts, keep=None):
                          b',"execution_optimistic":' + flag(optimistic.get(root, False)) + b"}")
         out.append(texts)
     if keep is not None:
-        keep.update(store=store, optimistic=optimistic, anchor=bytes(spec.hash_tree_root(anchor_block)))
+        keep.update(store=store, optimistic=optimistic, anchor=bytes(spec.hash_tree_root(anchor_block)), envelopes=envelopes)
     return out
 
 
@@ -2099,6 +2101,30 @@ def reads_texts(spec, fork, parts):
             answers.append(attestation_rewards_answer(spec, fork, s, optimistic.get(root, False), fin, ids))
     epoch_ask(store_slot // spe)
     answers.append(error(404))
+    if FORKS.index(fork) >= FORKS.index("gloas"):
+        # getSignedExecutionPayloadEnvelope of each block after the finalized one, which the node holds in memory: the
+        # envelope of its valid execution_payload step, as JSON, then of the first as SSZ; else 404. Of the anchor and of
+        # another root: 404. A block at or below the finalized one is left out: its envelope stays only in a Db, and
+        # there only when the next block of the chain builds on its payload (node.md, the Db).
+        from json_codec import to_json
+        envelopes = keep["envelopes"]
+        ssz = None
+        for root in [anchor_root] + [r for r in map(bytes, roots) if r != anchor_root and descends(r)] + [bytes(range(32))]:
+            ask("getSignedExecutionPayloadEnvelope", root)
+            env = envelopes.get(root)
+            if env is None:
+                answers.append(error(404))
+                continue
+            values = b'{"version":"' + fork.encode() + b'","execution_optimistic":' + flag(optimistic.get(root, False)) + \
+                b',"finalized":false,"data":'
+            answers.append(streamed(fork, values + to_json(env).encode() + b"}"))
+            ssz = ssz or (root, env)
+        if ssz is not None:
+            op = ops["getSignedExecutionPayloadEnvelope"]
+            req = api_route.request(op["method"], api_route.fill(op, {"block_id": qhex(ssz[0])[1:-1]}),
+                                    accept=b"application/octet-stream")
+            requests.append(http(req))
+            answers.append(streamed(fork, bytes(ssz[1].encode_bytes()), ssz=True))
     return requests, answers
 
 
@@ -2425,15 +2451,17 @@ ANSWERED = ("getHealth", "getNetworkIdentity", "getNodeVersion", "getSyncingStat
             "getBlockHeader", "getStateFinalityCheckpoints", "getBlockV2", "getStateV2", "getBlockRoot", "getStateRoot",
             "getStateFork", "getSpec", "getForkSchedule", "getDepositContract", "getEpochCommittees",
             "getProposerDuties", "getProposerDutiesV2", "produceAttestationData", "getAttesterDuties", "eventstream", "getStateRandao",
-            "getEpochSyncCommittees", "getProposerLookahead", "getBlockAttestationsV2", "getBlindedBlock", "getDebugChainHeadsV2", "getDebugForkChoice", "getBlockHeaders", "getPeers", "getPeer", "getBlobSidecars", "getDebugDataColumnSidecars", "getBlobs", "getSyncCommitteeDuties", "getLiveness", "getLightClientBootstrap",
-            "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate", "getStatePtc", "getStateBuilders") + tuple(PENDING) + VALIDATOR_OPS
+            "getEpochSyncCommittees", "getProposerLookahead", "getBlockAttestationsV2", "getBlindedBlock", "getDebugChainHeadsV2", "getDebugForkChoice", "getDebugForkChoiceV2", "getBlockHeaders", "getPeers", "getPeer", "getBlobSidecars", "getDebugDataColumnSidecars", "getBlobs", "getSyncCommitteeDuties", "getLiveness", "getLightClientBootstrap",
+            "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate", "getStatePtc", "getStateBuilders",
+            "getSignedExecutionPayloadEnvelope", "getNodeVersionV2") + tuple(PENDING) + VALIDATOR_OPS
 STATE_READS = ("getStateRandao", "getEpochSyncCommittees", "getProposerLookahead", "getStatePtc")
 IDENTITY = (b"16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
             b"enr:-Iu4QLm7bZGdAhVwRqZ6Zf3LlnqKsBTnZGOByHQhPMQJ3pV4F3t8L9i5yJOZ0X0hiZ6q4D5V0jB7l8J3ZtYw1JDH9C4BgmlkgnY0gmlwhAoAAAGJc2VjcDI1NmsxoQPKY0yuDUmstAHYpMa2_oxVtw0RW_QAdpzBQA8yWM0xOIN0Y3CCIyg",
             b"/ip4/10.0.0.1/tcp/9000/p2p/16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
             b"/ip4/10.0.0.1/udp/9000/p2p/16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
             b"lantern/v0.1.0")
-ROOMS = (64, 512, 128, 128, 64)
+ROOMS = (64, 512, 128, 128, 56)
+COMMIT = bytes.fromhex("5bfa105c")  # the identity's commit: the first 4 bytes of a build's commit
 SLOTS_AHEAD = 5  # the tick is this many slots past the anchor's
 
 
@@ -2442,6 +2470,7 @@ def identity_bytes():
     for text, room in zip(IDENTITY, ROOMS):
         assert len(text) <= room and all(0x21 <= c <= 0x7e and c not in b'"\\' for c in text)
         out += len(text).to_bytes(8, "little") + text + bytes(room - len(text))
+    out += COMMIT + bytes(4)
     assert len(out) == 936
     return out
 
@@ -2599,9 +2628,10 @@ def api_values(spec, fork, state, block):
         return b'{"epoch":' + q(c.epoch) + b',"root":' + qhex(c.root) + b"}"
     el_header = getattr(state, "latest_execution_payload_header", None)  # the anchor node's block_hash (fork-choice.md)
     block_hash = el_header.block_hash if el_header is not None else bytes(32)
-    if FORKS.index(fork) >= FORKS.index("gloas"):  # v1 of gloas: each block's pending node, as beacon-APIs v5 NodeV2 gives it
+    gloas = FORKS.index(fork) >= FORKS.index("gloas")
+    if gloas:  # v1 of gloas: each block's pending node's weight; BlockNode.block_hash, the bid's block_hash
         weight = spec.get_weight(store, spec.ForkChoiceNode(root=root, payload_status=spec.PAYLOAD_STATUS_PENDING))
-        block_hash = block.body.signed_execution_payload_bid.message.parent_block_hash
+        block_hash = block.body.signed_execution_payload_bid.message.block_hash
     else:
         weight = spec.get_weight(store, root)
     fork_choice_body = (  # the store holds the anchor alone
@@ -2610,6 +2640,30 @@ def api_values(spec, fork, state, block):
         b',"parent_root":' + qhex(block.parent_root) + b',"justified_epoch":' + q(state.current_justified_checkpoint.epoch) +
         b',"finalized_epoch":' + q(state.finalized_checkpoint.epoch) + b',"weight":' + q(weight) +
         b',"validity":"valid","execution_block_hash":' + qhex(block_hash) + b"}]}")
+
+    def node_v2(status):  # a NodeV2 of the anchor (beacon-api.md, getDebugForkChoiceV2): its parent is not in the store
+        if gloas:
+            node = spec.ForkChoiceNode(root=root, payload_status={"pending": spec.PAYLOAD_STATUS_PENDING,
+                                                                  "empty": spec.PAYLOAD_STATUS_EMPTY, "full": spec.PAYLOAD_STATUS_FULL}[status])
+            bid = block.body.signed_execution_payload_bid.message
+            votes = [store.payload_timeliness_vote[root], store.payload_data_availability_vote[root]]
+            counts = (sum(v is not None for v in votes[0]), sum(v is True for v in votes[0]), sum(v is True for v in votes[1]))
+            node_hash = bid.block_hash if status == "full" else bid.parent_block_hash
+        else:
+            node, counts, node_hash = root, (0, 0, 0), block_hash
+        own = gloas and status != "pending"
+        return (b'{"slot":' + q(block.slot) + b',"block_root":' + qhex(root) + b',"payload_status":"' + status.encode() +
+                b'","parent_root":' + qhex(root if own else block.parent_root) + b',"parent_payload_status":' +
+                (b'"pending"' if own else b"null") + b',"justified_checkpoint":' + cp(state.current_justified_checkpoint) +
+                b',"finalized_checkpoint":' + cp(state.finalized_checkpoint) + b',"weight":' + q(spec.get_weight(store, node)) +
+                b',"validity":"valid","execution_block_hash":' + qhex(node_hash) + b',"payload_attester_count":' + q(counts[0]) +
+                b',"payload_availability_yes_count":' + q(counts[1]) + b',"payload_data_availability_yes_count":' + q(counts[2]) +
+                b',"extra_data":{}}')
+    v2_nodes = [node_v2("pending"), node_v2("empty")] + ([node_v2("full")] if root in store.payloads else []) if gloas else \
+        [node_v2("full")]
+    fork_choice_v2_body = (  # the anchor's nodes: gloas its pending and empty ones (it has no payload of the store's)
+        b'{"data":{"justified_checkpoint":' + cp(store.justified_checkpoint) + b',"finalized_checkpoint":' +
+        cp(store.finalized_checkpoint) + b',"fork_choice_nodes":[' + b",".join(v2_nodes) + b'],"extra_data":{}}}')
     lc_bootstrap = None  # the LcStore's bootstrap of the anchor (light-client.md, lantern_lc_store_init), from altair
     if fork != "phase0":
         lc_header = spec.block_to_light_client_header(spec.SignedBeaconBlock(message=block))
@@ -2632,7 +2686,7 @@ def api_values(spec, fork, state, block):
                 genesis_version=bytes(spec.config.GENESIS_FORK_VERSION), root=bytes(root), slot=int(block.slot),
                 header=header, cgc=int(spec.config.CUSTODY_REQUIREMENT) if FORKS.index(fork) >= FORKS.index("fulu") else None,
                 checkpoints=[state.previous_justified_checkpoint, state.current_justified_checkpoint, state.finalized_checkpoint],
-                fork_choice_body=fork_choice_body, lc_bootstrap=lc_bootstrap)
+                fork_choice_body=fork_choice_body, fork_choice_v2_body=fork_choice_v2_body, lc_bootstrap=lc_bootstrap)
 
 
 def status_of(spec, val, epoch):
@@ -3020,6 +3074,10 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
         return response(206, **kw)
     if name == "getNodeVersion":
         return response(200, b'{"data":{"version":"' + IDENTITY[4] + b'"}}', **kw)
+    if name == "getNodeVersionV2":  # the name and the version: the version text before and after its first "/"
+        client, _, version = IDENTITY[4].partition(b"/")
+        return response(200, b'{"data":{"beacon_node":{"code":"LN","name":"' + client + b'","version":"' + version +
+                        b'","commit":"0x' + COMMIT.hex().encode() + b'"}}}', **kw)
     if name == "getNetworkIdentity":
         meta = b'{"seq_number":"0","attnets":"0x0000000000000000","syncnets":"0x00"'
         if v["cgc"] is not None:
@@ -3085,6 +3143,8 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
         return streamed(None, body, **kw)
     if name == "getDebugForkChoice":
         return response(200, v["fork_choice_body"], **kw)
+    if name == "getDebugForkChoiceV2":
+        return response(200, v["fork_choice_v2_body"], **kw)
     if name == "getDebugChainHeadsV2":  # the store holds the anchor alone: one leaf
         return response(200, b'{"data":[{"root":' + qhex(v["root"]) + b',"slot":' + q(v["slot"]) +
                         b',"execution_optimistic":false}]}', **kw)
@@ -3092,12 +3152,13 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
         body = (b'{"data":{"genesis_time":' + q(v["genesis_time"]) + b',"genesis_validators_root":' + qhex(v["gvr"]) +
                 b',"genesis_fork_version":' + qhex(v["genesis_version"]) + b"}}")
         return response(200, body, **kw)
-    if name in ("getBlockHeader", "getBlockRoot", "getBlockV2", "getBlockAttestationsV2", "getBlindedBlock"):
+    if name in ("getBlockHeader", "getBlockRoot", "getBlockV2", "getBlockAttestationsV2", "getBlindedBlock",
+                "getSignedExecutionPayloadEnvelope"):
         # The chain is the anchor alone: head, finalized, its slot and its root name it.
         found = (route.id_kind in (1, 3) or (route.id_kind == 5 and route.id_slot == v["slot"]) or
                  (route.id_kind == 2 and v["slot"] == 0) or (route.id_kind == 6 and route.id_root == v["root"]))
-        if not found or name in ("getBlockV2", "getBlockAttestationsV2", "getBlindedBlock"):  # the anchor block's bytes are not the node's
-            return error(404, **kw)
+        if not found or name in ("getBlockV2", "getBlockAttestationsV2", "getBlindedBlock", "getSignedExecutionPayloadEnvelope"):
+            return error(404, **kw)  # the anchor block's bytes are not the node's, nor has it an envelope
         values = b'{"execution_optimistic":false,"finalized":true,"data":{"root":' + qhex(v["root"])
         if name == "getBlockRoot":
             return response(200, values + b"}}", **kw)
@@ -3214,8 +3275,8 @@ def pool_requests(spec, fork, v, by_name, add):
     pool = {"exit": [], "proposer": [], "attester": [], "bls": [], "attestation": [], "aggregate": [], "sync": [],
             "contribution": []}
     gloas = FORKS.index(fork) >= FORKS.index("gloas")
-    statuses = {root: spec.PAYLOAD_STATUS_VALID for root in store.blocks}  # each node's payload_status: VALID, the anchor
-    gloas_args = (statuses,) if gloas else ()
+    # gloas: each node's payload_status, VALID for the anchor (PAYLOAD_STATUS_VALID is of bellatrix on)
+    gloas_args = ({root: spec.PAYLOAD_STATUS_VALID for root in store.blocks},) if gloas else ()
 
     def validate(kind, op):
         if kind == "exit":
@@ -3889,7 +3950,8 @@ def api_requests(spec, fork, v, kind="main"):
         add(f"block_{block_id.decode()[:10]}", api_route.base(block, path_values={"block_id": block_id}))
         add(f"block_{block_id.decode()[:10]}_ssz", api_route.base(block, path_values={"block_id": block_id}, accept=octet))
     root_id, other_root = qhex(v["root"])[1:-1], b"0x" + bytes(range(32)).hex().encode()
-    for op in ("getBlockRoot", "getBlockHeader", "getBlockV2", "getBlockAttestationsV2", "getBlindedBlock"):
+    for op in ("getBlockRoot", "getBlockHeader", "getBlockV2", "getBlockAttestationsV2", "getBlindedBlock",
+               "getSignedExecutionPayloadEnvelope"):
         for block_id in (b"head", b"finalized", b"genesis", b"%d" % (v["slot"] - 1), b"%d" % v["slot"], b"%d" % (v["slot"] + 1),
                          root_id, other_root):
             add(f"lookup_{op}_{block_id.decode()[:12]}", api_route.base(by_name[op], path_values={"block_id": block_id}))
