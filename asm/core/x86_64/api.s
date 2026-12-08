@@ -781,11 +781,11 @@ END_FUNCTION lantern_node_api_validators_prep
 # the state has no such list. Locals: lantern_node_pending's out, the kind.
 LOCAL_FUNCTION lantern_api_pending_json
     FRAME 32
-    mov     NodeApi_op(%rbx), %rax          # the kind: 0 deposits, 1 partial withdrawals, 2 consolidations
-    lea     -API_OP_GET_PENDING_DEPOSITS(%rax), %rsi
-    mov     $2, %ecx
-    cmp     $API_OP_GET_PENDING_CONSOLIDATIONS, %rax
-    cmove   %rcx, %rsi
+    mov     %rdi, %r8                       # the kind of lantern_node_pending
+    mov     NodeApi_op(%rbx), %rdi
+    call    lantern_api_pending_kind
+    mov     %r8, %rdi
+    mov     %rax, %rsi
     mov     %rsi, 24(%rsp)
     mov     %rsp, %rdx
     mov     NodeApi_fork(%rbx), %r10
@@ -823,6 +823,9 @@ END_FUNCTION lantern_api_pending_json
 LOCAL_FUNCTION lantern_api_pending_item
     FRAME 16
     mov     %rdi, (%rsp)
+    cmp     $3, %rsi
+    je      40f
+    ja      50f
     cmp     $1, %rsi
     je      20f
     ja      30f
@@ -873,9 +876,84 @@ LOCAL_FUNCTION lantern_api_pending_item
     mov     (%rsp), %rax
     mov     8(%rax), %rdi
     call    lantern_api_qdec
+    jmp     9f
+    # {"weight":…,"withdrawal":{…},"proposer_index":…}
+40: API_LIT api_q_weight
+    mov     (%rsp), %rax
+    mov     (%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_q_withdrawal
+    mov     (%rsp), %rdi
+    add     $8, %rdi
+    mov     $4, %esi
+    call    lantern_api_pending_item
+    API_LIT api_h_proposer
+    mov     (%rsp), %rax
+    mov     48(%rax), %rdi
+    call    lantern_api_qdec
+    jmp     9f
+    # {"fee_recipient":…,"amount":…,"builder_index":…}
+50: API_LIT api_q_fee_recipient
+    mov     (%rsp), %rdi
+    mov     $20, %esi
+    call    lantern_api_qhex
+    API_LIT api_q_amount
+    mov     (%rsp), %rax
+    mov     24(%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_ev_builder_index
+    mov     (%rsp), %rax
+    mov     32(%rax), %rdi
+    call    lantern_api_qdec
 9:  API_LIT api_end1
     UNFRAME 16
 END_FUNCTION lantern_api_pending_item
+
+# rax = the kind of lantern_node_pending of the pending operation rdi: 0 getPendingDeposits,
+# 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments,
+# 4 getBuilderPendingWithdrawals. Uses rax.
+LOCAL_FUNCTION lantern_api_pending_kind
+    UNWIND_END_PROLOGUE
+    mov     $2, %eax
+    cmp     $API_OP_GET_PENDING_CONSOLIDATIONS, %rdi
+    je      9f
+    lea     -(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)(%rdi), %rax
+    cmp     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rdi
+    jae     9f
+    lea     -API_OP_GET_PENDING_DEPOSITS(%rdi), %rax
+9:  ret
+END_FUNCTION lantern_api_pending_kind
+
+# The SSZ bytes of the rdx builder pending items at rsi, rcx bytes each in place (lantern_node_pending:
+# 56 a BuilderPendingPayment, 40 a BuilderPendingWithdrawal), to rdi. In place an item has 4 bytes
+# of padding after its fee_recipient, which its SSZ bytes have not. rax = the bytes written.
+# Locals: the count, the bytes in place, the bytes before the padding, the start.
+LOCAL_FUNCTION lantern_api_pending_ssz
+    FRAME 32
+    mov     %rdi, 24(%rsp)
+1:  test    %rdx, %rdx
+    jz      9f
+    mov     %rdx, (%rsp)
+    mov     %rcx, 8(%rsp)
+    mov     $28, %edx                       # the bytes before the padding: 28 of a payment, 20 of a withdrawal
+    mov     $20, %eax
+    cmp     $56, %rcx
+    cmovne  %rax, %rdx
+    mov     %rdx, 16(%rsp)
+    call    lantern_copy
+    add     $4, %rsi
+    mov     8(%rsp), %rdx                   # the bytes after it
+    sub     16(%rsp), %rdx
+    sub     $4, %rdx
+    call    lantern_copy
+    mov     (%rsp), %rdx
+    mov     8(%rsp), %rcx
+    dec     %rdx
+    jmp     1b
+9:  mov     %rdi, %rax
+    sub     24(%rsp), %rax
+    UNFRAME 32
+END_FUNCTION lantern_api_pending_ssz
 
 # The items of the validator stream of the entry rbx, of the state rdi, from the cursor at
 # NodeEvent_api + 16 of the event rbp (+0 the next index, +8 the status bits, +16 the bitmap, +24
@@ -1190,8 +1268,11 @@ LOCAL_FUNCTION lantern_node_api_state_answer
     je      64f
     lea     -API_OP_GET_PENDING_CONSOLIDATIONS(%rcx), %rdx  # the pending lists: a stream of the state, no data
     cmp     $2, %rdx
+    jbe     781f
+    lea     -API_OP_GET_BUILDER_PENDING_PAYMENTS(%rcx), %rdx    # and the builder pending lists
+    cmp     $1, %rdx
     ja      5f
-    mov     S7(%rsp), %rdx
+781: mov    S7(%rsp), %rdx
     movq    $0, ApiView_look_data(%rdx)
     jmp     64f
 5:  cmp     $API_OP_GET_STATE_RANDAO, %rcx  # getStateRandao, getEpochSyncCommittees: the epoch in the work's data
@@ -3249,6 +3330,9 @@ LOCAL_FUNCTION lantern_node_api_event
     je      66f
     lea     -API_OP_GET_PENDING_CONSOLIDATIONS(%rcx), %rax
     cmp     $2, %rax
+    jbe     66f
+    lea     -API_OP_GET_BUILDER_PENDING_PAYMENTS(%rcx), %rax    # and the builder pending lists
+    cmp     $1, %rax
     jbe     66f
     cmp     $API_OP_GET_SPEC, %rcx
     je      67f
@@ -8660,13 +8744,21 @@ LOCAL_FUNCTION lantern_node_api_stream
 34: mov     ApiRoute_op(%rsi), %rax         # the pending lists: 400 for a state before electra, and no stream
     sub     $API_OP_GET_PENDING_CONSOLIDATIONS, %rax
     cmp     $2, %rax
+    jbe     782f
+    mov     ApiRoute_op(%rsi), %rax         # the builder pending lists: before gloas
+    sub     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rax
+    cmp     $1, %rax
     ja      6f
-    mov     ApiView_head_slot(%rcx), %rdi
+782: mov    ApiView_head_slot(%rcx), %rdi
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
     mov     S7(%rsp), %rsi
     mov     S8(%rsp), %rcx
-    cmp     $FORK_ELECTRA, %rax
+    mov     $FORK_ELECTRA, %edx
+    mov     $FORK_GLOAS, %edi
+    cmpq    $API_OP_GET_BUILDER_PENDING_PAYMENTS, ApiRoute_op(%rsi)
+    cmovae  %rdi, %rdx
+    cmp     %rdx, %rax
     jae     6f
 331: mov    S8(%rsp), %rcx
     cmpq    $0, ApiView_look_copy(%rcx)
@@ -8952,6 +9044,10 @@ LOCAL_FUNCTION lantern_api_stream_head
     mov     NodeApi_op(%rbx), %rax          # and of the pending lists
     sub     $API_OP_GET_PENDING_CONSOLIDATIONS, %rax
     cmp     $2, %rax
+    jbe     21f
+    mov     NodeApi_op(%rbx), %rax
+    sub     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rax
+    cmp     $1, %rax
     ja      22f
 21: API_LIT api_version
     mov     NodeApi_fork(%rbx), %rdi
@@ -9049,8 +9145,12 @@ LOCAL_FUNCTION lantern_api_stream_json
 34: mov     NodeApi_op(%rbx), %rax          # the pending streams: their items, of the state rdi
     sub     $API_OP_GET_PENDING_CONSOLIDATIONS, %rax
     cmp     $2, %rax
+    jbe     783f
+    mov     NodeApi_op(%rbx), %rax
+    sub     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rax
+    cmp     $1, %rax
     ja      31f
-    call    lantern_api_pending_json
+783: call   lantern_api_pending_json
     UNFRAME 0
 31: cmpq    $API_OP_GET_BLOCK_V2, NodeApi_op(%rbx)  # the validator streams: their items, of the state rdi
     je      1f
@@ -9195,8 +9295,12 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mov     %rax, %r8
     sub     $API_OP_GET_PENDING_CONSOLIDATIONS, %r8
     cmp     $2, %r8
+    jbe     784f
+    mov     %rax, %r8
+    sub     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %r8
+    cmp     $1, %r8
     ja      104f
-    cmpq    $0, (L + 48)(%rsp)
+784: cmpq   $0, (L + 48)(%rsp)
     je      98f
     jmp     103f
 104: cmp    $API_OP_GET_ATTESTATIONS_REWARDS, %rax  # getAttestationsRewards: as a validator stream (1), of a state
@@ -9401,23 +9505,51 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     add     $Node_config, %rax
     mov     %rax, (NodeEvent_api + 16 + 584)(%rbp)
     jmp     66f
-68: mov     NodeApi_op(%rbx), %rax          # a pending stream: its items; for SSZ their bytes and their count
-    lea     -API_OP_GET_PENDING_DEPOSITS(%rax), %rsi
-    mov     $2, %ecx
-    cmp     $API_OP_GET_PENDING_CONSOLIDATIONS, %rax
-    cmove   %rcx, %rsi
+68: mov     NodeApi_op(%rbx), %rdi          # a pending stream: its items; for SSZ their bytes and their count
+    call    lantern_api_pending_kind
+    mov     %rax, %rsi
     mov     (L + 48)(%rsp), %rdi
     lea     (L + 8)(%rsp), %rdx
     mov     NodeApi_fork(%rbx), %r10
     FORK_CALL node_pending
     test    %rax, %rax
     jnz     96f
+    cmpq    $API_OP_GET_BUILDER_PENDING_PAYMENTS, NodeApi_op(%rbx)
+    jae     785f
     mov     (L + 16)(%rsp), %rax
     imul    (L + 24)(%rsp), %rax
     mov     %rax, (L + 16)(%rsp)
-    mov     (L + 48)(%rsp), %rax            # the state is what lantern_api_stream_json reads
+786: mov    (L + 48)(%rsp), %rax            # the state is what lantern_api_stream_json reads
     mov     %rax, (L + 40)(%rsp)
     jmp     6f
+785: testq  $API_STREAM_SSZ, (NodeEvent_api + 8)(%rbp)  # the builder lists as SSZ: their SSZ bytes, a ByteList at the end of scratch
+    jz      786b
+    mov     $52, %eax
+    mov     $36, %ecx
+    cmpq    $56, (L + 24)(%rsp)
+    cmovne  %rcx, %rax
+    imul    (L + 16)(%rsp), %rax
+    mov     (L + 64)(%rsp), %rsi
+    mov     (%rsi), %rcx
+    lea     (24 + 7)(%rax), %rdx
+    and     $~7, %rdx
+    lea     64(%rdx), %rdi
+    cmp     %rdi, %rcx
+    jb      97f
+    sub     %rdx, %rcx
+    mov     %rcx, (%rsi)
+    add     %rcx, %rsi
+    mov     %rdx, (%rsi)
+    movq    $24, 8(%rsi)
+    mov     %rax, 16(%rsi)
+    lea     24(%rsi), %rdi
+    mov     (L + 8)(%rsp), %rsi
+    mov     (L + 16)(%rsp), %rdx
+    mov     (L + 24)(%rsp), %rcx
+    mov     %rdi, (L + 8)(%rsp)
+    call    lantern_api_pending_ssz
+    mov     %rax, (L + 16)(%rsp)
+    jmp     786b
 69: mov     (L + 40)(%rsp), %rax            # getBlockHeaders: an item's header at the end of scratch, at L+40
     or      (L + 48)(%rsp), %rax
     jz      6f

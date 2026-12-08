@@ -42,6 +42,13 @@ def schedule(fork):
 
 # Validators of each status but active_ongoing at ANCHOR_EPOCH, for the API cases: activation_eligibility_epoch,
 # activation_epoch, exit_epoch, withdrawable_epoch, slashed, effective balance in increments (None: FAR_FUTURE_EPOCH).
+BUILDER_STATUSES = [  # deposit_epoch (from the anchor's epoch; None: 0) and withdrawable_epoch (None: FAR_FUTURE_EPOCH)
+    (None, None),   # active: deposited before the finalized epoch
+    (0, None),      # pending: deposited at the anchor's epoch
+    (None, 3),      # exited
+    (-1, None),     # pending: deposited at the finalized epoch
+]
+
 STATUS_VALIDATORS = [
     (None, None, None, None, False, 1),   # pending_initialized
     (1, None, None, None, False, 32),     # pending_queued
@@ -65,10 +72,12 @@ KEYS = _Keys()
 BLS_VALIDATORS = (1, 3, 7)  # BLS withdrawal credentials of the key pubkeys[8191 - i], as the helpers sign changes
 
 
-def anchor(spec, fork, statuses=False, epoch=ANCHOR_EPOCH, extra=0, recent=False):
+def anchor(spec, fork, statuses=False, epoch=ANCHOR_EPOCH, extra=0, recent=False, builders=False):
     """A state at the first slot of the epoch (ANCHOR_EPOCH) with 8 validators (and those of
     STATUS_VALIDATORS after them with statuses, then `extra` more active ones), and its block.
-    recent: block_roots of the SLOTS_PER_EPOCH slots before it all differ (a block in each)."""
+    recent: block_roots of the SLOTS_PER_EPOCH slots before it all differ (a block in each).
+    builders: from gloas, the builders of BUILDER_STATUSES and builder pending payments and
+    withdrawals, with the finalized checkpoint at the epoch before (is_active_builder)."""
     slot = spec.Slot(epoch * spec.SLOTS_PER_EPOCH)
     version = spec.config.GENESIS_FORK_VERSION if fork == "phase0" else getattr(spec.config, f"{fork.upper()}_FORK_VERSION")
     state = spec.BeaconState(
@@ -162,6 +171,20 @@ def anchor(spec, fork, statuses=False, epoch=ANCHOR_EPOCH, extra=0, recent=False
     if FORKS.index(fork) >= FORKS.index("gloas"):  # as at genesis (test helpers genesis.py) and at the fork (gloas fork.md)
         from eth_consensus_specs.test.helpers.gloas.state import initialize_ptc_window
         state.ptc_window = initialize_ptc_window(spec, state)
+    if builders and FORKS.index(fork) >= FORKS.index("gloas"):
+        state.finalized_checkpoint = spec.Checkpoint(epoch=max(epoch - 1, 0))
+        for k, (deposit, withdrawable) in enumerate(BUILDER_STATUSES):
+            state.builders.append(spec.Builder(
+                pubkey=spec.BLSPubkey(KEYS.pubkeys[300 + k]), version=k, execution_address=spec.ExecutionAddress(bytes([0xb0 + k]) * 20),
+                balance=spec.Gwei(5_000_000_000 + k), deposit_epoch=0 if deposit is None else max(epoch + deposit, 0),
+                withdrawable_epoch=spec.FAR_FUTURE_EPOCH if withdrawable is None else epoch + withdrawable))
+        for k in range(2):
+            state.builder_pending_withdrawals.append(spec.BuilderPendingWithdrawal(
+                fee_recipient=spec.ExecutionAddress(bytes([0xc0 + k]) * 20), amount=spec.Gwei(2_000_000_000 + k), builder_index=2 * k))
+        for k, at in enumerate((1, int(spec.SLOTS_PER_EPOCH) + 2)):
+            state.builder_pending_payments[at] = spec.BuilderPendingPayment(
+                weight=spec.Gwei(3_000_000_000 * (k + 1)), proposer_index=3 + k, withdrawal=spec.BuilderPendingWithdrawal(
+                    fee_recipient=spec.ExecutionAddress(bytes([0xd0 + k]) * 20), amount=spec.Gwei(1_000_000_000 + k), builder_index=k))
     if statuses and fork != "phase0":  # validators live in the beacon chain, for getLiveness (node.md, node-api)
         state.current_epoch_participation[2] = 1
         state.current_epoch_participation[6] = 4
@@ -2396,7 +2419,8 @@ POOL_POSTS = ("submitPoolVoluntaryExit", "submitPoolProposerSlashings", "submitP
               "submitPoolSyncCommitteeSignatures", "publishContributionAndProofs", "prepareBeaconCommitteeSubnet",
               "prepareSyncCommitteeSubnets", "prepareBeaconProposer", "registerValidator")
 PENDING = {"getPendingDeposits": "pending_deposits", "getPendingPartialWithdrawals": "pending_partial_withdrawals",
-           "getPendingConsolidations": "pending_consolidations"}
+           "getPendingConsolidations": "pending_consolidations", "getBuilderPendingPayments": "builder_pending_payments",
+           "getBuilderPendingWithdrawals": "builder_pending_withdrawals"}
 ANSWERED = ("getHealth", "getNetworkIdentity", "getNodeVersion", "getSyncingStatus", "getPeerCount", "getGenesis",
             "getBlockHeader", "getStateFinalityCheckpoints", "getBlockV2", "getStateV2", "getBlockRoot", "getStateRoot",
             "getStateFork", "getSpec", "getForkSchedule", "getDepositContract", "getEpochCommittees",
@@ -2606,7 +2630,7 @@ def api_values(spec, fork, state, block):
                                   4: int(store.justified_checkpoint.epoch) * int(spec.SLOTS_PER_EPOCH)},
                 genesis_time=int(store.genesis_time_ms) // 1000, gvr=bytes(state.genesis_validators_root),
                 genesis_version=bytes(spec.config.GENESIS_FORK_VERSION), root=bytes(root), slot=int(block.slot),
-                header=header, cgc=int(spec.config.CUSTODY_REQUIREMENT) if fork == "fulu" else None,
+                header=header, cgc=int(spec.config.CUSTODY_REQUIREMENT) if FORKS.index(fork) >= FORKS.index("fulu") else None,
                 checkpoints=[state.previous_justified_checkpoint, state.current_justified_checkpoint, state.finalized_checkpoint],
                 fork_choice_body=fork_choice_body, lc_bootstrap=lc_bootstrap)
 
@@ -2977,7 +3001,7 @@ def answer(v, name, route, offline, close, keep_alive, syncing=False):
         if not found:
             return error(404, **kw)
         blobs, fork = name == "getBlobSidecars", v["fork"]
-        if (blobs and fork not in ("deneb", "electra")) or (not blobs and fork != "fulu"):
+        if (blobs and fork not in ("deneb", "electra")) or (not blobs and fork not in ("fulu", "gloas")):
             return error(400, **kw)
         if route.response == 2:
             return streamed(fork, b"", ssz=True, **kw)
@@ -3147,6 +3171,9 @@ def pool_requests(spec, fork, v, by_name, add):
     electra = FORKS.index(fork) >= FORKS.index("electra")
     pool = {"exit": [], "proposer": [], "attester": [], "bls": [], "attestation": [], "aggregate": [], "sync": [],
             "contribution": []}
+    gloas = FORKS.index(fork) >= FORKS.index("gloas")
+    statuses = {root: spec.PAYLOAD_STATUS_VALID for root in store.blocks}  # each node's payload_status: VALID, the anchor
+    gloas_args = (statuses,) if gloas else ()
 
     def validate(kind, op):
         if kind == "exit":
@@ -3156,9 +3183,11 @@ def pool_requests(spec, fork, v, by_name, add):
         if kind == "attester":
             return gossip_result(spec, spec.validate_attester_slashing_gossip, seen, store, op)
         if kind == "attestation":
-            return gossip_result(spec, spec.validate_beacon_attestation_gossip, seen, store, op, time_ms, subnet_of(op))
+            return gossip_result(spec, spec.validate_beacon_attestation_gossip, seen, store, op, time_ms, subnet_of(op),
+                                 *gloas_args)
         if kind == "aggregate":
-            return gossip_result(spec, spec.validate_beacon_aggregate_and_proof_gossip, seen, store, op, time_ms)
+            return gossip_result(spec, spec.validate_beacon_aggregate_and_proof_gossip, seen, store, op, time_ms,
+                                 *gloas_args)
         if kind == "contribution":
             return gossip_result(spec, spec.validate_sync_committee_contribution_and_proof_gossip, seen, store, op,
                                  time_ms)
@@ -4008,7 +4037,7 @@ def api_cases(fork, preset, epoch=ANCHOR_EPOCH):
     # the late case's pool requests need committee members in the slots after the anchor's: about
     # 4 a slot after the 8 first validators, so that a committee has two attestations of one data
     extra = 4 * int(spec.SLOTS_PER_EPOCH) - 8 if epoch not in (ANCHOR_EPOCH, 0) else 0
-    state, block = run(spec, schedule(fork), lambda: anchor(spec, fork, statuses=True, epoch=epoch, extra=extra))
+    state, block = run(spec, schedule(fork), lambda: anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, builders=True))
     v = run(spec, schedule(fork), lambda: api_values(spec, fork, state, block))
     v["config_bodies"] = config_bodies(fork, preset)
     kind = "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"

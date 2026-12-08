@@ -3674,6 +3674,21 @@ SPEC_END node_blinded_block
  */
 SPEC_FUNCTION node_pending
     FRAME 0
+.if FORK >= FORK_GLOAS
+    cmp     $3, %rsi
+    jb      7f
+    ja      3f
+    lea     BeaconState_builder_pending_payments(%rdi), %rax
+    mov     $(2 * SLOTS_PER_EPOCH), %ecx
+    mov     $BuilderPendingPayment__mem, %esi
+    jmp     5f
+3:  cmp     $4, %rsi
+    jne     8f
+    PART    %rax, %rcx, %rdi, BeaconState_builder_pending_withdrawals
+    mov     $BuilderPendingWithdrawal__mem, %esi
+    jmp     5f
+7:
+.endif
 .if FORK >= FORK_ELECTRA
     cmp     $1, %rsi
     je      1f
@@ -3701,6 +3716,11 @@ SPEC_END node_pending
 .if FORK >= FORK_ELECTRA
 .if PendingDeposit__mem != 192 || PendingPartialWithdrawal__mem != 24 || PendingConsolidation__mem != 16
 .error "lantern_node_pending: an item is its SSZ encoding"
+.endif
+.endif
+.if FORK >= FORK_GLOAS
+.if BuilderPendingPayment__mem != 56 || BuilderPendingPayment_withdrawal != 8 || BuilderPendingPayment_proposer_index != 48 || BuilderPendingWithdrawal__mem != 40 || BuilderPendingWithdrawal_fee_recipient != 0 || BuilderPendingWithdrawal_amount != 24 || BuilderPendingWithdrawal_builder_index != 32
+.error "lantern_node_pending: the builder items as lantern_api_pending_item and lantern_api_pending_ssz read them"
 .endif
 .endif
 

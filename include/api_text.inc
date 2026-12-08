@@ -308,6 +308,15 @@ api_q_validator:
 api_q_withdrawable:
     .ascii ",\"withdrawable_epoch\":"
 .set api_q_withdrawable_len, 22
+api_q_weight:                           /* a BuilderPendingPayment (beacon-api.md, getBuilderPendingPayments) */
+    .ascii "{\"weight\":"
+.set api_q_weight_len, 10
+api_q_withdrawal:
+    .ascii ",\"withdrawal\":"
+.set api_q_withdrawal_len, 14
+api_q_fee_recipient:                    /* a BuilderPendingWithdrawal */
+    .ascii "{\"fee_recipient\":"
+.set api_q_fee_recipient_len, 17
 api_q_source:
     .ascii "{\"source_index\":"
 .set api_q_source_len, 16

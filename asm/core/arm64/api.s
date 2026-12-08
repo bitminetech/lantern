@@ -794,11 +794,9 @@ LOCAL_FUNCTION lantern_api_pending_json
     FRAME 48
     add     x9, x23, #(NodeEvent_api + 16)
     str     x9, [sp, #16]
-    ldr     x9, [x22, #NodeApi_op]          /* the kind: 0 deposits, 1 partial withdrawals, 2 consolidations */
-    sub     x1, x9, #API_OP_GET_PENDING_DEPOSITS
-    cmp     x9, #API_OP_GET_PENDING_CONSOLIDATIONS
-    mov     x10, #2
-    csel    x1, x10, x1, eq
+    ldr     x0, [x22, #NodeApi_op]          /* the kind of lantern_node_pending */
+    bl      lantern_api_pending_kind
+    mov     x1, x0
     str     x1, [sp, #48]
     mov     x0, x20
     add     x2, sp, #24
@@ -843,6 +841,9 @@ END_FUNCTION lantern_api_pending_json
 LOCAL_FUNCTION lantern_api_pending_item
     FRAME 16
     str     x0, [sp, #16]
+    cmp     x1, #3
+    b.eq    40f
+    b.hi    50f
     cmp     x1, #1
     b.eq    20f
     b.hi    30f
@@ -893,9 +894,89 @@ LOCAL_FUNCTION lantern_api_pending_item
     ldr     x9, [sp, #16]
     ldr     x0, [x9, #8]
     bl      lantern_api_qdec
+    b       9f
+    /* {"weight":…,"withdrawal":{…},"proposer_index":…} */
+40: API_LIT api_q_weight
+    ldr     x9, [sp, #16]
+    ldr     x0, [x9]
+    bl      lantern_api_qdec
+    API_LIT api_q_withdrawal
+    ldr     x0, [sp, #16]
+    add     x0, x0, #8
+    mov     x1, #4
+    bl      lantern_api_pending_item
+    API_LIT api_h_proposer
+    ldr     x9, [sp, #16]
+    ldr     x0, [x9, #48]
+    bl      lantern_api_qdec
+    b       9f
+    /* {"fee_recipient":…,"amount":…,"builder_index":…} */
+50: API_LIT api_q_fee_recipient
+    ldr     x0, [sp, #16]
+    mov     x1, #20
+    bl      lantern_api_qhex
+    API_LIT api_q_amount
+    ldr     x9, [sp, #16]
+    ldr     x0, [x9, #24]
+    bl      lantern_api_qdec
+    API_LIT api_ev_builder_index
+    ldr     x9, [sp, #16]
+    ldr     x0, [x9, #32]
+    bl      lantern_api_qdec
 9:  API_LIT api_end1
     UNFRAME 16
 END_FUNCTION lantern_api_pending_item
+
+/*
+ * x0 = the kind of lantern_node_pending of the pending operation x0: 0 getPendingDeposits,
+ * 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments,
+ * 4 getBuilderPendingWithdrawals. Uses x0.
+ */
+LOCAL_FUNCTION lantern_api_pending_kind
+    UNWIND_END_PROLOGUE
+    cmp     x0, #API_OP_GET_PENDING_CONSOLIDATIONS
+    b.eq    2f
+    cmp     x0, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    b.hs    3f
+    sub     x0, x0, #API_OP_GET_PENDING_DEPOSITS
+    ret
+2:  mov     x0, #2
+    ret
+3:  sub     x0, x0, #(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)
+    ret
+END_FUNCTION lantern_api_pending_kind
+
+/*
+ * The SSZ bytes of the x2 builder pending items at x1, x3 bytes each in place (lantern_node_pending:
+ * 56 a BuilderPendingPayment, 40 a BuilderPendingWithdrawal), to x0. In place an item has 4 bytes of
+ * padding after its fee_recipient, which its SSZ bytes have not. x0 = the bytes written. Locals: L
+ * the writer, L+8 the item, L+16 the count, L+24 the bytes in place, L+32 the bytes before the
+ * padding, L+40 the start.
+ */
+LOCAL_FUNCTION lantern_api_pending_ssz
+    FRAME 48
+    str     x0, [sp, #56]
+1:  cbz     x2, 9f
+    stp     x0, x1, [sp, #16]
+    stp     x2, x3, [sp, #32]
+    cmp     x3, #56                         /* the bytes before the padding: 28 of a payment, 20 of a withdrawal */
+    mov     x2, #28
+    mov     x9, #20
+    csel    x2, x2, x9, eq
+    str     x2, [sp, #48]
+    bl      lantern_copy
+    add     x1, x1, #4
+    ldp     x9, x10, [sp, #40]              /* the bytes after it */
+    sub     x2, x9, x10
+    sub     x2, x2, #4
+    bl      lantern_copy
+    ldp     x2, x3, [sp, #32]
+    sub     x2, x2, #1
+    b       1b
+9:  ldr     x9, [sp, #56]
+    sub     x0, x0, x9
+    UNFRAME 48
+END_FUNCTION lantern_api_pending_ssz
 
 /*
  * The items of the validator stream of the entry x22, of the state x20, from the cursor at
@@ -3264,6 +3345,9 @@ LOCAL_FUNCTION lantern_node_api_event
     sub     x9, x3, #API_OP_GET_PENDING_CONSOLIDATIONS
     cmp     x9, #2
     b.ls    66f
+    sub     x9, x3, #API_OP_GET_BUILDER_PENDING_PAYMENTS   /* and the builder pending lists */
+    cmp     x9, #1
+    b.ls    66f
     cmp     x3, #API_OP_GET_SPEC
     b.eq    67f
     cmp     x3, #API_OP_GET_DEBUG_CHAIN_HEADS_V2
@@ -3792,8 +3876,11 @@ LOCAL_FUNCTION lantern_node_api_state_answer
     b.eq    64f
     sub     x9, x0, #API_OP_GET_PENDING_CONSOLIDATIONS  /* the pending lists: a stream of the state, no data */
     cmp     x9, #2
+    b.ls    781f
+    sub     x9, x0, #API_OP_GET_BUILDER_PENDING_PAYMENTS    /* and the builder pending lists */
+    cmp     x9, #1
     b.hi    5f
-    str     xzr, [x26, #ApiView_look_data]
+781: str    xzr, [x26, #ApiView_look_data]
     b       64f
 5:  cmp     x0, #API_OP_GET_STATE_RANDAO    /* getStateRandao, getEpochSyncCommittees: the epoch in the work's data */
     ccmp    x0, #API_OP_GET_EPOCH_SYNC_COMMITTEES, #4, ne
@@ -8486,11 +8573,19 @@ LOCAL_FUNCTION lantern_node_api_stream
     b       331f
 34: sub     x10, x9, #API_OP_GET_PENDING_CONSOLIDATIONS /* the pending lists: 400 for a state before electra, and no stream */
     cmp     x10, #2
+    b.ls    782f
+    sub     x10, x9, #API_OP_GET_BUILDER_PENDING_PAYMENTS   /* the builder pending lists: before gloas */
+    cmp     x10, #1
     b.hi    6f
-    ldr     x0, [x26, #ApiView_head_slot]
+782: ldr    x0, [x26, #ApiView_head_slot]
     add     x1, x19, #Node_config
     bl      lantern_node_fork
-    cmp     x0, #FORK_ELECTRA
+    ldr     x9, [x25, #ApiRoute_op]
+    cmp     x9, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    mov     x10, #FORK_ELECTRA
+    mov     x11, #FORK_GLOAS
+    csel    x10, x11, x10, hs
+    cmp     x0, x10
     b.hs    6f
 331: ldr    x9, [x26, #ApiView_look_copy]
     cbz     x9, 33f
@@ -8757,6 +8852,9 @@ LOCAL_FUNCTION lantern_api_stream_head
     b.eq    21f
     sub     x10, x9, #API_OP_GET_PENDING_CONSOLIDATIONS    /* and of the pending lists */
     cmp     x10, #2
+    b.ls    21f
+    sub     x10, x9, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    cmp     x10, #1
     b.hi    22f
 21: API_LIT api_version
     ldr     x0, [x22, #NodeApi_fork]
@@ -8856,8 +8954,11 @@ LOCAL_FUNCTION lantern_api_stream_json
     UNFRAME 0
 34: sub     x10, x9, #API_OP_GET_PENDING_CONSOLIDATIONS /* the pending streams: their items */
     cmp     x10, #2
+    b.ls    783f
+    sub     x10, x9, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    cmp     x10, #1
     b.hi    31f
-    bl      lantern_api_pending_json
+783: bl     lantern_api_pending_json
     UNFRAME 0
 31: cmp     x9, #API_OP_GET_BLOCK_V2
     b.eq    1f
@@ -9001,8 +9102,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mov     x9, x10
     sub     x11, x9, #API_OP_GET_PENDING_CONSOLIDATIONS /* a pending stream (4): a state */
     cmp     x11, #2
+    b.ls    784f
+    sub     x11, x9, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    cmp     x11, #1
     b.hi    241f
-    cbz     x20, 98f
+784: cbz    x20, 98f
     mov     x9, #4
     b       2f
 241: cmp    x9, #API_OP_GET_ATTESTATIONS_REWARDS    /* getAttestationsRewards: as a validator stream (1), of a state */
@@ -9260,19 +9364,47 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ldr     x10, [x21, #16]
     stp     x9, x10, [sp, #(L + 8)]
     b       6f
-67: mov     x0, x20                         /* a pending stream: its items; for SSZ their bytes and their count */
-    ldr     x9, [x22, #NodeApi_op]
-    sub     x1, x9, #API_OP_GET_PENDING_DEPOSITS
-    cmp     x9, #API_OP_GET_PENDING_CONSOLIDATIONS
-    mov     x10, #2
-    csel    x1, x10, x1, eq
+67: ldr     x0, [x22, #NodeApi_op]          /* a pending stream: its items; for SSZ their bytes and their count */
+    bl      lantern_api_pending_kind
+    mov     x1, x0
+    mov     x0, x20
     add     x2, sp, #(L + 8)
     ldr     x15, [x22, #NodeApi_fork]
     FORK_CALL node_pending
     cbnz    x0, 96f
-    ldp     x9, x10, [sp, #(L + 16)]
-    mul     x9, x9, x10
+    ldr     x9, [x22, #NodeApi_op]
+    ldp     x10, x11, [sp, #(L + 16)]
+    cmp     x9, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    b.hs    785f
+    mul     x9, x10, x11
     str     x9, [sp, #(L + 16)]
+    b       6f
+785: ldr    x12, [x23, #(NodeEvent_api + 8)]   /* the builder lists as SSZ: their SSZ bytes, a ByteList at the end of scratch */
+    tbz     x12, #2, 6f
+    mov     x12, #52
+    cmp     x11, #56
+    mov     x13, #36
+    csel    x12, x12, x13, eq
+    mul     x14, x10, x12
+    ldr     x15, [sp, #(L + 48)]
+    ldr     x12, [x15]
+    add     x11, x14, #(24 + 7)
+    and     x11, x11, #~7
+    add     x13, x11, #64
+    cmp     x12, x13
+    b.lo    97f
+    sub     x12, x12, x11
+    str     x12, [x15]
+    add     x15, x15, x12
+    mov     x10, #24
+    stp     x11, x10, [x15]
+    str     x14, [x15, #16]
+    add     x0, x15, #24
+    ldp     x1, x2, [sp, #(L + 8)]
+    ldr     x3, [sp, #(L + 24)]
+    str     x0, [sp, #(L + 8)]
+    bl      lantern_api_pending_ssz
+    str     x0, [sp, #(L + 16)]
     b       6f
 68: orr     x9, x21, x20                    /* getBlockHeaders: an item's header at the end of scratch, x21 its address */
     cbz     x9, 6f

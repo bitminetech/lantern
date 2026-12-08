@@ -3463,10 +3463,27 @@ SPEC_END node_blinded_block
 /*
  * (state, kind, out) -> status: the address of the first item, the count and the bytes of an item
  * of the state's pending_deposits (kind 0), pending_partial_withdrawals (1) or
- * pending_consolidations (2); before electra LANTERN_NO_STATE_ANSWER (node.md, lantern_node_pending).
+ * pending_consolidations (2), from gloas builder_pending_payments (3) or builder_pending_withdrawals
+ * (4); before electra, and kinds 3 and 4 before gloas, LANTERN_NO_STATE_ANSWER (node.md,
+ * lantern_node_pending).
  */
 SPEC_FUNCTION node_pending
     FRAME 0
+.if FORK >= FORK_GLOAS
+    cmp     x1, #3
+    b.lo    7f
+    b.hi    3f
+    ADDQ    x9, x0, BeaconState_builder_pending_payments
+    mov     x10, #(2 * SLOTS_PER_EPOCH)
+    mov     x11, #BuilderPendingPayment__mem
+    b       5f
+3:  cmp     x1, #4
+    b.ne    8f
+    PART    x9, x10, x0, BeaconState_builder_pending_withdrawals
+    mov     x11, #BuilderPendingWithdrawal__mem
+    b       5f
+7:
+.endif
 .if FORK >= FORK_ELECTRA
     cmp     x1, #1
     b.eq    1f
@@ -3493,6 +3510,11 @@ SPEC_END node_pending
 .if FORK >= FORK_ELECTRA
 .if PendingDeposit__mem != 192 || PendingPartialWithdrawal__mem != 24 || PendingConsolidation__mem != 16
 .error "lantern_node_pending: an item is its SSZ encoding"
+.endif
+.endif
+.if FORK >= FORK_GLOAS
+.if BuilderPendingPayment__mem != 56 || BuilderPendingPayment_withdrawal != 8 || BuilderPendingPayment_proposer_index != 48 || BuilderPendingWithdrawal__mem != 40 || BuilderPendingWithdrawal_fee_recipient != 0 || BuilderPendingWithdrawal_amount != 24 || BuilderPendingWithdrawal_builder_index != 32
+.error "lantern_node_pending: the builder items as lantern_api_pending_item and lantern_api_pending_ssz read them"
 .endif
 .endif
 

@@ -102,6 +102,8 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_peers_body`](#function-lantern_api_peers_body): writes the body of getPeers.
 - [`lantern_api_pending_item`](#function-lantern_api_pending_item): writes a pending item.
 - [`lantern_api_pending_json`](#function-lantern_api_pending_json): writes the items of a pending stream.
+- [`lantern_api_pending_kind`](#function-lantern_api_pending_kind): the kind of a pending operation.
+- [`lantern_api_pending_ssz`](#function-lantern_api_pending_ssz): writes the SSZ bytes of builder pending items.
 - [`lantern_api_pool_json`](#function-lantern_api_pool_json): writes a pool stream.
 - [`lantern_api_put`](#function-lantern_api_put): writes bytes into the response.
 - [`lantern_api_qdec`](#function-lantern_api_qdec): writes a number in decimal, in quotes.
@@ -4070,12 +4072,12 @@ lantern_api_pending_item(item, kind)
 
 | Name | Role | Type |
 |---|---|---|
-| `item` | input | the item's SSZ bytes |
+| `item` | input | the item in the state (lantern_node_pending) |
 | `kind` | input | u64 in a register: a kind of lantern_node_pending |
 
 ### Function does
 
-- Writes the JSON of a PendingDeposit, a PendingPartialWithdrawal or a PendingConsolidation from its SSZ fields.
+- Writes the JSON of a PendingDeposit, a PendingPartialWithdrawal or a PendingConsolidation from its SSZ fields; of a BuilderPendingPayment or a BuilderPendingWithdrawal from its fields in place (lantern_node_pending), the withdrawal of a payment as a BuilderPendingWithdrawal item.
 
 ### Function never
 
@@ -4135,6 +4137,89 @@ lantern_api_pending_json(state) -> status
 - Registers it reads, on ARM64, x86-64, RISC-V: the stream registers of lantern_api_stream_json.
 - It takes the state in x20, rdi, s3.
 - Argument order: `state`.
+
+## Function `lantern_api_pending_kind`
+
+The kind of a pending operation.
+
+### Signature
+
+```
+lantern_api_pending_kind(op) -> kind
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `op` | input | u64 in a register: `API_OP_GET_PENDING_DEPOSITS`, `API_OP_GET_PENDING_PARTIAL_WITHDRAWALS`, `API_OP_GET_PENDING_CONSOLIDATIONS`, `API_OP_GET_BUILDER_PENDING_PAYMENTS` or `API_OP_GET_BUILDER_PENDING_WITHDRAWALS` |
+
+### Returns
+
+- The kind of lantern_node_pending: 0 getPendingDeposits, 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments, 4 getBuilderPendingWithdrawals.
+
+### Caller must
+
+- `op` is one of the five operations above.
+
+### Function never
+
+- Reads or writes memory.
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_pending_kind`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: x0; rax; a0, t0.
+- Argument order: `op`.
+
+## Function `lantern_api_pending_ssz`
+
+Writes the SSZ bytes of builder pending items.
+
+### Signature
+
+```
+lantern_api_pending_ssz(out, items, count, size) -> bytes
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | room for `count` times 52 or 36 bytes |
+| `items` | input | the items in the state (lantern_node_pending) |
+| `count` | input | u64 in a register: the count of items |
+| `size` | input | u64 in a register: the bytes of an item in place: 56 a `BuilderPendingPayment`, 40 a `BuilderPendingWithdrawal` |
+
+### Returns
+
+- The bytes written: `count` times 52 for a `BuilderPendingPayment`, 36 for a `BuilderPendingWithdrawal`.
+
+### Function does
+
+- Writes each item's SSZ bytes in order: its bytes in place without the 4 bytes of padding after its `fee_recipient` (at 20 of a withdrawal, at 28 of a payment, whose withdrawal is at 8).
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_pending_ssz`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `out`, `items`, `count`, `size`.
 
 ## Function `lantern_api_pool_json`
 
@@ -6030,6 +6115,8 @@ lantern_node_api_event(event)
   - getPendingDeposits, getPendingPartialWithdrawals and getPendingConsolidations: the state's `pending_deposits`, `pending_partial_withdrawals` or `pending_consolidations` (lantern_node_pending): `Eth-Consensus-Version` and `version` the fork of the state's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[<item>,…]}`; with an SSZ `response`, the SSZ bytes of the list.
   - Streamed, as getStateValidators: a list may hold millions of items.
   - A state before electra: 400 (the spec's description).
+  - getBuilderPendingPayments and getBuilderPendingWithdrawals (beacon-APIs v5): the same of the state's `builder_pending_payments` (its 2 * SLOTS_PER_EPOCH items) or `builder_pending_withdrawals`; a state before gloas: 400 (the spec's description).
+  - A `BuilderPendingPayment` item: `{"weight":…,"withdrawal":<BuilderPendingWithdrawal>,"proposer_index":…}`; a `BuilderPendingWithdrawal`: `{"fee_recipient":…,"amount":…,"builder_index":…}`. Their SSZ bytes: 52 and 36 bytes an item (lantern_api_pending_ssz).
   - getProposerLookahead: lantern_node_proposer_lookahead of the state of `state_id`: `Eth-Consensus-Version` and `version` the fork of the state's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[<index>,…]}`; with an SSZ `response`, the SSZ bytes of the `List[ValidatorIndex, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH]` of them.
   - A state before fulu: 400 (the spec's description).
   - getStateV2: the SSZ bytes of the state of `state_id`, by lantern_node_state_bytes.
@@ -6042,7 +6129,7 @@ lantern_node_api_event(event)
     - Else, over HTTP/1.1, `Transfer-Encoding: chunked`: each chunk of the stream holds the body's bytes in one chunk of RFC 9112 section 7.1, its size in 4 lower case hex digits, CRLF, the bytes, CRLF; the last also `0` CRLF CRLF.
     - Over HTTP/1.0, neither field and `Connection: close`: the connection closes after the body.
   - getBlobSidecars and getDebugDataColumnSidecars: the sidecars of the block of `block_id` (with none, 404) that the node holds, in index order, of the `indices` given (an index below 128; others match none): its `NodeBlob` entries of the block's root in `NODE_BLOB_VALID`, else, with `NODE_FLAG_DB`, the `Db`'s sidecar records of the block's slot.
-    - getBlobSidecars: a block whose slot's fork is deneb or electra, its `BlobSidecar` items; another: 400 (the spec's versions: deneb and electra). getDebugDataColumnSidecars: a block whose slot's fork is fulu or later, its `DataColumnSidecar` items; another: 400 (the spec's version: fulu).
+    - getBlobSidecars: a block whose slot's fork is deneb or electra, its `BlobSidecar` items; another: 400 (the spec's versions: deneb and electra). getDebugDataColumnSidecars: a block whose slot's fork is fulu or later, its `DataColumnSidecar` items; another: 400 (the spec's versions: fulu, and gloas in beacon-APIs v5).
     - Streamed, as getStateV2, with `Eth-Consensus-Version`: the JSON body is `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[<the items, with , between>]}`, each item the JSON of its SSZ bytes by lantern_json_encode_ssz with the fork's type, the values those of the block; the SSZ body the items' SSZ bytes, one after another.
     - An SSZ body takes `Content-Length` when it is whole in the first chunk, else the coding of a JSON body that is not.
   - The light client data (light-client.md, the `LcStore` of the node, node.md): getLightClientBootstrap, getLightClientUpdatesByRange, getLightClientFinalityUpdate and getLightClientOptimisticUpdate, from altair.
@@ -10578,6 +10665,22 @@ A validator by its index or by its public key.
 | RISC-V |  |  |  |  |
 
 ### `lantern_api_pending_json`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_pending_kind`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_api_pending_ssz`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
