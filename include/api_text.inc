@@ -496,6 +496,9 @@ api_v_end:
 api_c_slot:
     .ascii ",\"slot\":"
 .set api_c_slot_len, 8
+api_ptc_slot:                           /* getStatePtc (beacon-api.md) */
+    .ascii ",\"data\":{\"slot\":"
+.set api_ptc_slot_len, 16
 api_c_validators:
     .ascii ",\"validators\":["
 .set api_c_validators_len, 15

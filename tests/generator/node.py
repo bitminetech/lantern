@@ -2426,8 +2426,8 @@ ANSWERED = ("getHealth", "getNetworkIdentity", "getNodeVersion", "getSyncingStat
             "getStateFork", "getSpec", "getForkSchedule", "getDepositContract", "getEpochCommittees",
             "getProposerDuties", "getProposerDutiesV2", "produceAttestationData", "getAttesterDuties", "eventstream", "getStateRandao",
             "getEpochSyncCommittees", "getProposerLookahead", "getBlockAttestationsV2", "getBlindedBlock", "getDebugChainHeadsV2", "getDebugForkChoice", "getBlockHeaders", "getPeers", "getPeer", "getBlobSidecars", "getDebugDataColumnSidecars", "getBlobs", "getSyncCommitteeDuties", "getLiveness", "getLightClientBootstrap",
-            "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate") + tuple(PENDING) + VALIDATOR_OPS
-STATE_READS = ("getStateRandao", "getEpochSyncCommittees", "getProposerLookahead")
+            "getLightClientUpdatesByRange", "getLightClientFinalityUpdate", "getLightClientOptimisticUpdate", "getStatePtc") + tuple(PENDING) + VALIDATOR_OPS
+STATE_READS = ("getStateRandao", "getEpochSyncCommittees", "getProposerLookahead", "getStatePtc")
 IDENTITY = (b"16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
             b"enr:-Iu4QLm7bZGdAhVwRqZ6Zf3LlnqKsBTnZGOByHQhPMQJ3pV4F3t8L9i5yJOZ0X0hiZ6q4D5V0jB7l8J3ZtYw1JDH9C4BgmlkgnY0gmlwhAoAAAGJc2VjcDI1NmsxoQPKY0yuDUmstAHYpMa2_oxVtw0RW_QAdpzBQA8yWM0xOIN0Y3CCIyg",
             b"/ip4/10.0.0.1/tcp/9000/p2p/16Uiu2HAmPLe7Mzm8TsYUubgCAW1aJoeFScxrLj8ppHFivPo97bUZ",
@@ -2693,7 +2693,7 @@ def validators_answer(v, name, route, s, values, kw):
 
 
 def state_read_answer(v, name, route, s, slot, values, kw):
-    """getStateRandao, getEpochSyncCommittees, getProposerLookahead of the state s (beacon-api.md)."""
+    """getStateRandao, getEpochSyncCommittees, getProposerLookahead, getStatePtc of the state s (beacon-api.md)."""
     import api_route
     spec, fork = v["spec"], v["fork"]  # the case's states are all of its fork
     current = int(spec.get_current_epoch(s))
@@ -2718,6 +2718,17 @@ def state_read_answer(v, name, route, s, slot, values, kw):
         body = (values + b',"data":{"validators":[' + b",".join(q(i) for i in indices) + b'],"validator_aggregates":[' +
                 b",".join(b"[" + b",".join(q(i) for i in a) + b"]" for a in aggregates) + b"]}}")
         return response(200, body, **kw)
+    if name == "getStatePtc":  # get_ptc of the slot, the state's when not given; a slot it asserts on or a state before gloas: 400
+        if not hasattr(s, "ptc_window"):
+            return error(400, **kw)
+        slot = route.slot if route.present >> api_route.P["slot"] & 1 else int(s.slot)
+        try:
+            ptc = spec.get_ptc(s, spec.Slot(slot))
+        except AssertionError:
+            return error(400, **kw)
+        if route.response == 2:
+            return response(200, int(slot).to_bytes(8, "little") + b"".join(int(i).to_bytes(8, "little") for i in ptc), ssz=True, **kw)
+        return response(200, values + b',"data":{"slot":' + q(slot) + b',"validators":[' + b",".join(q(i) for i in ptc) + b"]}}", **kw)
     if not hasattr(s, "proposer_lookahead"):
         return error(400, **kw)
     if route.response == 2:
@@ -3898,6 +3909,14 @@ def api_requests(spec, fork, v, kind="main"):
             add(f"read_{op}_{state_id.decode()[:12]}", api_route.base(by_name[op], path_values={"state_id": state_id}))
     add("read_getProposerLookahead_ssz", api_route.base(by_name["getProposerLookahead"], path_values={"state_id": b"head"},
                                                         accept=b"application/octet-stream"))
+    ptc = by_name["getStatePtc"]  # getStatePtc: slots at and past the ends of get_ptc's window of the head's epoch, the last u64, and SSZ
+    per, ahead = int(spec_v.SLOTS_PER_EPOCH), int(spec_v.MIN_SEED_LOOKAHEAD)
+    for slot in sorted({max(epoch - 2, 0) * per, max(epoch - 1, 0) * per + 1, epoch * per + 2, (epoch + ahead + 1) * per - 1,
+                        (epoch + ahead + 1) * per, 2**64 - 1}):
+        add(f"read_ptc_slot_{slot}", api_route.base(ptc, [("slot", b"%d" % slot)], path_values={"state_id": b"head"}))
+    add("read_getStatePtc_ssz", api_route.base(ptc, path_values={"state_id": b"head"}, accept=b"application/octet-stream"))
+    add("read_getStatePtc_ssz_slot", api_route.base(ptc, [("slot", b"%d" % (epoch * per + 3))], path_values={"state_id": b"head"},
+                                                     accept=b"application/octet-stream"))
     for op in PENDING:  # the pending lists: of the state ids above, as SSZ, and over HTTP/1.0
         for state_id in (b"head", b"finalized", b"genesis", other_root, qhex(v["state_roots"][1])[1:-1],
                          b"%d" % (v["slot"] + 1)):

@@ -3617,6 +3617,33 @@ SPEC_END node_pending
 .endif
 
 /*
+ * (state a0, slot a1, config a2, out a3) -> a0: the slot and get_ptc(state, slot), 8 + 8 * PTC_SIZE
+ * bytes: the SSZ bytes of getStatePtc's Container{slot, validators}; before gloas, or a slot get_ptc
+ * asserts on, LANTERN_NO_STATE_ANSWER (node.md, lantern_node_ptc).
+ */
+SPEC_FUNCTION node_ptc
+    FRAME 0
+.if FORK >= FORK_GLOAS
+    sd      a1, 0(a3)
+    call    lantern_ptc_at                  # a leaf: a3 stays
+    bnez    a0, 8f
+    addi    a0, a3, 8
+    li      a2, PayloadTimelinessCommittee__mem
+    call    lantern_copy
+    li      a0, LANTERN_OK
+    UNFRAME 0
+8:
+.endif
+    li      a0, LANTERN_NO_STATE_ANSWER
+    UNFRAME 0
+SPEC_END node_ptc
+.if FORK >= FORK_GLOAS
+.if PayloadTimelinessCommittee__mem != 8 * PTC_SIZE
+.error "lantern_node_ptc: a PayloadTimelinessCommittee is PTC_SIZE u64"
+.endif
+.endif
+
+/*
  * (state a0, out a1) -> a0: the state's proposer_lookahead, (MIN_SEED_LOOKAHEAD + 1) *
  * SLOTS_PER_EPOCH u64; before fulu LANTERN_NO_STATE_ANSWER (node.md, lantern_node_proposer_lookahead).
  */

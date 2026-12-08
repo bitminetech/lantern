@@ -118,7 +118,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_sidecar_event_text`](#function-lantern_api_sidecar_event_text): the text of an event of a sidecar topic.
 - [`lantern_api_spec`](#function-lantern_api_spec): writes the body of getSpec.
 - [`lantern_api_sse_head`](#function-lantern_api_sse_head): the head of an eventstream answer.
-- [`lantern_api_state_read_body`](#function-lantern_api_state_read_body): writes the bodies of getStateRandao, getEpochSyncCommittees and getProposerLookahead.
+- [`lantern_api_state_read_body`](#function-lantern_api_state_read_body): writes the bodies of getStateRandao, getEpochSyncCommittees, getProposerLookahead and getStatePtc.
 - [`lantern_api_stream_head`](#function-lantern_api_stream_head): writes the head of a streamed answer.
 - [`lantern_api_stream_json`](#function-lantern_api_stream_json): writes the JSON of a stream's SSZ bytes.
 - [`lantern_api_sync_duties_body`](#function-lantern_api_sync_duties_body): writes the body of getSyncCommitteeDuties.
@@ -4773,7 +4773,7 @@ lantern_api_sse_head(out, flags) -> status
 
 ## Function `lantern_api_state_read_body`
 
-Writes the bodies of getStateRandao, getEpochSyncCommittees and getProposerLookahead.
+Writes the bodies of getStateRandao, getEpochSyncCommittees, getProposerLookahead and getStatePtc.
 
 ### Signature
 
@@ -6119,6 +6119,8 @@ lantern_node_api_event(event)
   - A `BuilderPendingPayment` item: `{"weight":…,"withdrawal":<BuilderPendingWithdrawal>,"proposer_index":…}`; a `BuilderPendingWithdrawal`: `{"fee_recipient":…,"amount":…,"builder_index":…}`. Their SSZ bytes: 52 and 36 bytes an item (lantern_api_pending_ssz).
   - getProposerLookahead: lantern_node_proposer_lookahead of the state of `state_id`: `Eth-Consensus-Version` and `version` the fork of the state's slot, `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[<index>,…]}`; with an SSZ `response`, the SSZ bytes of the `List[ValidatorIndex, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH]` of them.
   - A state before fulu: 400 (the spec's description).
+  - getStatePtc (beacon-APIs v5): lantern_node_ptc of the state of `state_id` and `slot` (the state's slot when not given): `{"execution_optimistic":…,"finalized":…,"data":{"slot":…,"validators":[<index>,…]}}`, the PTC_SIZE members of get_ptc in order; with an SSZ `response`, the SSZ bytes of its `Container{slot, validators}`, 8 + 8 * PTC_SIZE bytes.
+  - A state before gloas, or a slot get_ptc asserts on: 400. get_ptc asserts on an epoch before GLOAS_FORK_EPOCH, and on one outside the state's epoch - 1 to its epoch + MIN_SEED_LOOKAHEAD.
   - getStateV2: the SSZ bytes of the state of `state_id`, by lantern_node_state_bytes.
   - The answer of getBlockV2 and getStateV2 is streamed (node.md, `NodeApi`): it goes in chunks, from the SSZ bytes of the block or the state.
     - The fork: that of the slot of the block or the state, by its name: `phase0`, `altair`, `bellatrix`, `capella`, `deneb`, `electra` or `fulu`.

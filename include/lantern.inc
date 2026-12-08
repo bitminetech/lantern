@@ -1483,6 +1483,7 @@
 .set ApiView_status, ApiView_att + 144       /* a work's answer: 0 for 200, else its error status */
 .set ApiView_randao, ApiView_att + 152       /* getStateRandao: lantern_node_randao's out, 32 bytes */
 .set ApiView_sync_out, ApiView_att + 184     /* getEpochSyncCommittees: the address of lantern_node_sync_committee's out */
+.set ApiView_ptc_out, ApiView_sync_out       /* getStatePtc: the address of lantern_node_ptc's out, 8 + 8 * PTC_SIZE bytes */
 .set ApiView_lookahead, ApiView_att + 192    /* getProposerLookahead: lantern_node_proposer_lookahead's out */
 .set API_LOOKAHEAD_SLOTS, (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
 .set ApiView_heads, ApiView_lookahead + 8 * API_LOOKAHEAD_SLOTS  /* getDebugChainHeadsV2: a byte for each store node, at the end of scratch */

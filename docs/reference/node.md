@@ -31,6 +31,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_randao`](#function-lantern_node_randao): the RANDAO mix of an epoch in a state, for one fork.
 - [`lantern_node_sync_committee`](#function-lantern_node_sync_committee): the validator indices of a state's sync committee of an epoch, for one fork.
 - [`lantern_node_proposer_lookahead`](#function-lantern_node_proposer_lookahead): a state's `proposer_lookahead`, for one fork.
+- [`lantern_node_ptc`](#function-lantern_node_ptc): a slot and its payload timeliness committee in a state, for one fork.
 - [`lantern_node_weights`](#function-lantern_node_weights): get_weight of each node of a store, for one fork.
 - [`lantern_node_data_root`](#function-lantern_node_data_root): hash_tree_root of an `AttestationData`'s SSZ bytes, for one fork.
 - [`lantern_node_sync_subnets`](#function-lantern_node_sync_subnets): compute_subnets_for_sync_committee of a validator, for one fork.
@@ -743,7 +744,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - The block of a `block_id` and the state of a `state_id`, as beacon-api.md gives them: the walk of the chain by `parent_root` from the head's `NodeBlock`; below its lowest block, the `Db`'s `DbSlot` of a slot or lantern_db_find_root of a root; the bytes of a `Db` block a `NODE_DB_REF` of its record.
   - A state at a slot past its post-state's, or past its `NodeCheckpoint`'s: a `NODE_ACT_STATE_COPY` of it, the copy across the fork boundaries to the slot (the crossing), then a `NODE_WORK_SLOTS` of the copy to the slot when it is below it; after the copy's last use, a `NODE_ACT_STATE_FREE` of it.
   - getBlockRoot: the answer at once.
-  - getBlockHeader, getStateRoot, getStateFork, getStateFinalityCheckpoints, getStateRandao, getEpochSyncCommittees and getProposerLookahead: a `NODE_WORK_API_ENCODE`, the connection as `target`, and as `arg` the operation + 2^8 times the answer flags (`API_ANSWER_CLOSE` 1, `API_ANSWER_HTTP10` 2) + 2^16 times the values (`API_VALUE_CANONICAL` 1, `API_VALUE_FINALIZED` 2, `API_VALUE_OPTIMISTIC` 4) + 2^24 times: for getBlockHeader the block's `NodeBlock` index + 1, or 0 for a block of the `Db`; for the others the state's slot. getBlockHeader: the block's bytes as `data`, or 0; with none, its post-state as `state_a`. The others: the state as `state_a`.
+  - getBlockHeader, getStateRoot, getStateFork, getStateFinalityCheckpoints, getStateRandao, getEpochSyncCommittees, getProposerLookahead and getStatePtc: a `NODE_WORK_API_ENCODE`, the connection as `target`, and as `arg` the operation + 2^8 times the answer flags (`API_ANSWER_CLOSE` 1, `API_ANSWER_HTTP10` 2) + 2^16 times the values (`API_VALUE_CANONICAL` 1, `API_VALUE_FINALIZED` 2, `API_VALUE_OPTIMISTIC` 4) + 2^24 times: for getBlockHeader the block's `NodeBlock` index + 1, or 0 for a block of the `Db`; for the others the state's slot. getBlockHeader: the block's bytes as `data`, or 0; with none, its post-state as `state_a`. The others: the state as `state_a`.
   - getBlockV2 and getStateV2: a stream (below).
   - getBlockHeaders: a stream (below) of the blocks of its query.
   - getBlobSidecars and getDebugDataColumnSidecars: the block, as for getBlockV2; the error 400 for a block whose slot's fork is not the operation's (beacon-api.md), and no stream; else a stream (below) of the block's sidecars.
@@ -752,6 +753,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - getLightClientUpdatesByRange: a `NODE_ACT_BYTES_PUT` of `start_period` and `start_period` + the lower of `count` and `MAX_REQUEST_LIGHT_CLIENT_UPDATES` (2^64 - 1 past it), 16 bytes, to a new id, and the same work with that id as `data`; after its `NODE_EV_WORK_DONE`, a `NODE_ACT_BYTES_FREE` of the id.
   - getPendingDeposits, getPendingPartialWithdrawals and getPendingConsolidations: a stream (below) of the state; the error 400 for a state whose slot's fork is before electra, and no stream. getBuilderPendingPayments and getBuilderPendingWithdrawals: the same, with gloas in place of electra.
   - getStateRandao and getEpochSyncCommittees: as `data` a `NODE_ACT_BYTES_PUT` of the route's `epoch` (8 bytes; 2^64 - 1 when it is not given) to a new id; after the `NODE_EV_WORK_DONE`, a `NODE_ACT_BYTES_FREE` of the id. getProposerLookahead: `API_ANSWER_SSZ` among the answer flags for an SSZ `response`.
+  - getStatePtc: as `data` a `NODE_ACT_BYTES_PUT` of the route's `slot` (8 bytes) to a new id when it is given, else 0; after the `NODE_EV_WORK_DONE`, a `NODE_ACT_BYTES_FREE` of the id. `API_ANSWER_SSZ` among the answer flags for an SSZ `response`.
   - getStateValidator: a `NODE_ACT_BYTES_PUT` of the route's `validator` (a `ValidatorRef`) to a new id; a `NODE_WORK_API_ENCODE` as above with the state as `state_a` and that id as `data`; after its `NODE_EV_WORK_DONE`, a `NODE_ACT_BYTES_FREE` of the id.
   - getStateValidators, postStateValidators, getStateValidatorBalances, postStateValidatorBalances and postStateValidatorIdentities: a stream (below) of the state.
   - getEpochCommittees: the error 400 for an epoch or a slot that beacon-api.md refuses, from the state's slot; else a stream (below) of the state.
@@ -923,7 +925,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
   - getLightClientUpdatesByRange: for each period from the first 8 bytes of `data` below the next 8: lantern_lc_read of `state_c` (`LC_OBJECT_UPDATE`) into the end of `scratch`; from the first period with an update, up to the first with none; each as JSON with lantern_node_json of its fork, `NODE_JSON_LC_UPDATE`, into the end of `scratch`, or as SSZ with compute_fork_digest of the fork of its attested slot, the node's `genesis_validators_root` and config. No `state_c`, or `data` of other than 16 bytes: `LANTERN_INVALID_EVENT`.
   - getBlockHeader: the header of the block in `data` with lantern_node_block_header of the fork of its slot; with no `data`, the `latest_block_header` of `state_a`, its `state_root` lantern_state_root of the fork of the state's slot (with the `StateCache` of the node's config) when it is zero, and a zero signature. The root: that of the `NodeBlock` at index `arg` / 2^24 - 1, else lantern_node_block_root of `data`. Bytes that do not hold a block give the result `LANTERN_INVALID_ENCODING`.
   - getStateRoot: lantern_state_root of the fork of the state's slot, with the `StateCache` of the node's config. getStateFork: the state's `fork`. getStateFinalityCheckpoints: lantern_node_state_checkpoints of `state_a`.
-  - getStateRandao: lantern_node_randao of the fork of the state's slot, of `state_a` and the u64 at byte 0 of `data`. getEpochSyncCommittees: lantern_node_sync_committee of the fork of the state's slot, of `state_a` and the u64 at byte 0 of `data`, into `scratch`. getProposerLookahead: lantern_node_proposer_lookahead of the fork of the state's slot, of `state_a`; the answer's version the fork of the state's slot. `LANTERN_NO_STATE_ANSWER` of any of them: the error 400 as the answer. `data` of fewer than 8 bytes gives `LANTERN_INVALID_ENCODING`.
+  - getStateRandao: lantern_node_randao of the fork of the state's slot, of `state_a` and the u64 at byte 0 of `data`. getEpochSyncCommittees: lantern_node_sync_committee of the fork of the state's slot, of `state_a` and the u64 at byte 0 of `data`, into `scratch`. getProposerLookahead: lantern_node_proposer_lookahead of the fork of the state's slot, of `state_a`; the answer's version the fork of the state's slot. getStatePtc: lantern_node_ptc of the fork of the state's slot, of `state_a`, the u64 at byte 0 of `data` (with `data` 0, the state's slot) and the node's `config`, its `out` 8 + 8 * PTC_SIZE bytes at the end of `scratch`. `LANTERN_NO_STATE_ANSWER` of any of them: the error 400 as the answer. `data` of fewer than 8 bytes gives `LANTERN_INVALID_ENCODING`.
   - getSpec: of the node's config, the preset and the constants (include/api_spec.inc); it reads no state.
   - getDebugChainHeadsV2: of the store's `blocks`, with 2 bits a node in `scratch`: a node is out when its `payload_status` is `PAYLOAD_STATUS_INVALIDATED` or its `parent` is out (a parent comes before its children); a leaf is a node not out that is the `parent` of no node not out. It reads no state.
   - getDebugForkChoice: lantern_node_weights of the fork of the head's slot, of the store, into `scratch`; a status of it but `LANTERN_BUFFER_TOO_SMALL` gives the error 500 as the answer. It reads no state.
@@ -1964,6 +1966,53 @@ lantern_node_proposer_lookahead(state, out) -> status
 - Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+## Function `lantern_node_ptc`
+
+A slot and its payload timeliness committee in a state (beacon-api.md, getStatePtc).
+
+### Signature
+
+```
+lantern_node_ptc(state, slot, config, out) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `state` | input | `BeaconState` of the fork |
+| `slot` | input | u64: the slot |
+| `config` | input | `Config` |
+| `out` | output | 8 + 8 * PTC_SIZE bytes: the SSZ bytes of getStatePtc's `Container{slot, validators}`, the slot and then get_ptc(state, slot) |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds them.
+- `LANTERN_NO_STATE_ANSWER`: the fork is before gloas, whose `BeaconState` has no `ptc_window`; or get_ptc asserts on the slot: its epoch is before `GLOAS_FORK_EPOCH` of `config`, or outside the state's epoch - 1 to its epoch + MIN_SEED_LOOKAHEAD.
+
+### Caller must
+
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- get_ptc reads `ptc_window` by lantern_ptc_at (block-processing.md), as process_payload_attestation does.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_node_ptc` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_ptc` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Argument order: `state`, `slot`, `config`, `out`.
 
 ## Function `lantern_node_weights`
 
@@ -12257,7 +12306,7 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
   - getEpochCommittees: of `head` with no query, each `epoch` from the state's epoch - 1 to its epoch + 2, a `slot` of the epoch and one of another, `index` 0 and 1, a `slot` with an `index`, over HTTP/1.0, and with a `state_id` of `finalized`, of a slot and of a root; and in a second case, an anchor at epoch EPOCHS_PER_HISTORICAL_VECTOR + 6, the lowest epoch beacon-api.md takes and the one below it.
   - The six validator operations, of an anchor state with 8 more validators, one of each status but `active_ongoing`: each status and group of `status`; `id` items of indices and public keys, known, unknown and given twice; the bodies of the three POSTs; getStateValidator of an index and of a key, and of ones no validator has (404); the identities as SSZ; over HTTP/1.0 and with `Connection: close`; and with a `state_id` of a state root.
   - getSpec, getForkSchedule and getDepositContract, from the pinned config, presets and the spec module's constants, with the node's fork epochs; getSpec also over HTTP/1.0 and with `Connection: close`, and getForkSchedule over HTTP/1.0.
-  - Lookup requests, the states from process_slots of the anchor state: getBlockRoot, getBlockHeader and getBlockV2 of `head`, `finalized`, `genesis`, the anchor's slot and the slots before and after it, the anchor's root and another root; getStateRoot, getStateFork and getStateFinalityCheckpoints of `head`, `finalized`, `justified`, `genesis`, the anchor's slot, each slot after it to the store's slot and the slot after that, the anchor state's root, the root of the state of the anchor's slot + 1, and another root; getStateV2 as JSON of `finalized` and of the anchor's slot + 2; getStateRandao, getEpochSyncCommittees and getProposerLookahead of `head`, `finalized`, `genesis`, another root, the root of the state of the anchor's slot + 1 and that slot, getProposerLookahead of `head` as SSZ, getStateRandao of `head` at the epochs 0, the anchor's epoch - 1, it, + 1 and + EPOCHS_PER_HISTORICAL_VECTOR, and getEpochSyncCommittees of `head` at the epochs 0, the anchor's, and the first of the next two sync committee periods. The anchor state has the sync committees of genesis (both get_next_sync_committee) from altair; from electra three pending deposits of slots past the finalized one, two pending partial withdrawals and two pending consolidations of a source that is not withdrawable, which the epochs keep; from gloas the four builders of BUILDER_STATUSES (active, pending, exited, and pending at the finalized epoch), two builder pending withdrawals and two builder pending payments, with its finalized checkpoint at the epoch before. getPendingDeposits, getPendingPartialWithdrawals, getPendingConsolidations, getBuilderPendingPayments and getBuilderPendingWithdrawals of the state ids of the reads above, of `head` as SSZ, and over HTTP/1.0.
+  - Lookup requests, the states from process_slots of the anchor state: getBlockRoot, getBlockHeader and getBlockV2 of `head`, `finalized`, `genesis`, the anchor's slot and the slots before and after it, the anchor's root and another root; getStateRoot, getStateFork and getStateFinalityCheckpoints of `head`, `finalized`, `justified`, `genesis`, the anchor's slot, each slot after it to the store's slot and the slot after that, the anchor state's root, the root of the state of the anchor's slot + 1, and another root; getStateV2 as JSON of `finalized` and of the anchor's slot + 2; getStateRandao, getEpochSyncCommittees and getProposerLookahead of `head`, `finalized`, `genesis`, another root, the root of the state of the anchor's slot + 1 and that slot, getProposerLookahead of `head` as SSZ, getStatePtc of those state ids, of `head` at the slots of the first epoch before get_ptc's window of its epoch, the second slot of that window, a slot of its epoch, the last and first slots in and past that window and 2^64 - 1, and of `head` as SSZ with and without a slot, getStateRandao of `head` at the epochs 0, the anchor's epoch - 1, it, + 1 and + EPOCHS_PER_HISTORICAL_VECTOR, and getEpochSyncCommittees of `head` at the epochs 0, the anchor's, and the first of the next two sync committee periods. The anchor state has the sync committees of genesis (both get_next_sync_committee) from altair; from electra three pending deposits of slots past the finalized one, two pending partial withdrawals and two pending consolidations of a source that is not withdrawable, which the epochs keep; from gloas the four builders of BUILDER_STATUSES (active, pending, exited, and pending at the finalized epoch), two builder pending withdrawals and two builder pending payments, with its finalized checkpoint at the epoch before. getPendingDeposits, getPendingPartialWithdrawals, getPendingConsolidations, getBuilderPendingPayments and getBuilderPendingWithdrawals of the state ids of the reads above, of `head` as SSZ, and over HTTP/1.0.
   - getLiveness, with an anchor state whose `current_epoch_participation` flags are 1 for validator 2 and 4 for validator 6, and whose `previous_epoch_participation` flags are 7 for validator 5: the epoch of the store's slot, the one before and the one after, with indices of those validators and others, one past the validator count and one twice; the epochs past those (400); no body, an empty array, a public key (400); over HTTP/1.0; one while the runner holds `NODE_FLAG_SYNCING`. In the pools case, after its POSTs: the same epochs with the indices of the attesters, aggregators, sync committee members and contribution aggregators the POSTs named. The answers: beacon-api.md's rules with the spec module's `Seen` of the requests before.
   - The operation events, in the pools case: an eventstream of the operation topics (beacon-api.md) over HTTP/1.1 before the POSTs, its request once, its connection open to the case's end (the case's `streams` byte of the request is 2). After the last request its bytes must be its head, then the event of each valid operation of the POSTs in order, each in one chunk; then the runner gives a `NODE_EV_API_CLOSED` of it. While it is open, the node may hold its `NodeApi` entry after each answer.
   - getStateV2 of `head` as SSZ with the small event, and a `NODE_EV_API_CLOSED` of the connection after its first chunk: the connection must get no more actions, and the node must hold no `NodeApi` entry and must free the state's bytes.
@@ -12527,6 +12576,14 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 | RISC-V |  |  |  |  |
 
 ### `lantern_node_proposer_lookahead`
+
+| ISA | Linux | Windows | macOS | `equal` |
+|---|---|---|---|---|
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
+
+### `lantern_node_ptc`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|

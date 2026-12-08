@@ -1275,7 +1275,21 @@ LOCAL_FUNCTION lantern_node_api_state_answer
 781: mov    S7(%rsp), %rdx
     movq    $0, ApiView_look_data(%rdx)
     jmp     64f
-5:  cmp     $API_OP_GET_STATE_RANDAO, %rcx  # getStateRandao, getEpochSyncCommittees: the epoch in the work's data
+5:  cmp     $API_OP_GET_STATE_PTC, %rcx     # getStatePtc: the route's slot in the work's data, no data when not given; SSZ an answer flag
+    jne     791f
+    mov     S7(%rsp), %rdx
+    movq    $0, ApiView_look_data(%rdx)
+    testq   $(1 << API_PARAM_SLOT), ApiRoute_present(%r13)
+    jz      792f
+    lea     ApiRoute_slot(%r13), %rdi
+    call    lantern_node_api_put8
+    mov     S7(%rsp), %rcx
+    mov     %rax, ApiView_look_data(%rcx)
+792: cmpq   $API_TYPE_SSZ, ApiRoute_response(%r13)
+    jne     67f
+    or      $API_ANSWER_SSZ, %r12
+    jmp     67f
+791: cmp    $API_OP_GET_STATE_RANDAO, %rcx  # getStateRandao, getEpochSyncCommittees: the epoch in the work's data
     je      2f
     cmp     $API_OP_GET_EPOCH_SYNC_COMMITTEES, %rcx
     je      2f
@@ -1669,6 +1683,8 @@ LOCAL_FUNCTION lantern_api_body
     call    lantern_api_fork_choice_body
     UNFRAME 16
 115: cmp    $API_OP_GET_STATE_RANDAO, %rsi
+    je      113f
+    cmp     $API_OP_GET_STATE_PTC, %rsi
     je      113f
     cmp     $API_OP_GET_EPOCH_SYNC_COMMITTEES, %rsi
     je      113f
@@ -2758,8 +2774,9 @@ END_FUNCTION lantern_api_sync_duties_body
 .endif
 
 /*
- * The bodies of getStateRandao, getEpochSyncCommittees and getProposerLookahead (beacon-api.md), as
- * lantern_api_body: rdi its locals (flags at 8), rsi the kind, rbp the view. Locals: those, an index, the kind.
+ * The bodies of getStateRandao, getEpochSyncCommittees, getProposerLookahead and getStatePtc
+ * (beacon-api.md), as lantern_api_body: rdi its locals (flags at 8), rsi the kind, rbp the view.
+ * Locals: those, an index, the kind.
  */
 LOCAL_FUNCTION lantern_api_state_read_body
     FRAME 32
@@ -2767,6 +2784,8 @@ LOCAL_FUNCTION lantern_api_state_read_body
     mov     %rsi, 16(%rsp)
     cmp     $API_OP_GET_PROPOSER_LOOKAHEAD, %rsi
     je      30f
+    cmp     $API_OP_GET_STATE_PTC, %rsi
+    je      40f
     # {"execution_optimistic":…,"finalized":…,"data":{
     API_LIT api_x_optimistic
     mov     ApiView_is_optimistic(%rbp), %rdi
@@ -2853,6 +2872,40 @@ LOCAL_FUNCTION lantern_api_state_read_body
     incq    8(%rsp)
     jmp     32b
 34: API_LIT api_v_end
+    UNFRAME 32
+40: mov     (%rsp), %rax                    # getStatePtc: SSZ, the bytes of its Container{slot, validators}
+    testq   $API_R_SSZ, 8(%rax)
+    jz      41f
+    mov     ApiView_ptc_out(%rbp), %rdi
+    mov     $(8 + 8 * PTC_SIZE), %esi
+    call    lantern_api_put
+    UNFRAME 32
+    # {"execution_optimistic":…,"finalized":…,"data":{"slot":…,"validators":[…]}}
+41: API_LIT api_x_optimistic
+    mov     ApiView_is_optimistic(%rbp), %rdi
+    call    lantern_api_bool
+    API_LIT api_x_finalized
+    mov     ApiView_head_finalized(%rbp), %rdi
+    call    lantern_api_bool
+    API_LIT api_ptc_slot
+    mov     ApiView_ptc_out(%rbp), %rax
+    mov     (%rax), %rdi
+    call    lantern_api_qdec
+    API_LIT api_c_validators
+    movq    $0, 8(%rsp)
+42: mov     8(%rsp), %rax
+    cmp     $PTC_SIZE, %rax
+    jae     44f
+    test    %rax, %rax
+    jz      43f
+    API_LIT api_p_comma
+43: mov     8(%rsp), %rax
+    mov     ApiView_ptc_out(%rbp), %rcx
+    mov     8(%rcx,%rax,8), %rdi
+    call    lantern_api_qdec
+    incq    8(%rsp)
+    jmp     42b
+44: API_LIT api_s_end
     UNFRAME 32
 END_FUNCTION lantern_api_state_read_body
 
@@ -3327,6 +3380,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     $API_OP_GET_EPOCH_SYNC_COMMITTEES, %rcx
     je      66f
     cmp     $API_OP_GET_PROPOSER_LOOKAHEAD, %rcx
+    je      66f
+    cmp     $API_OP_GET_STATE_PTC, %rcx
     je      66f
     lea     -API_OP_GET_PENDING_CONSOLIDATIONS(%rcx), %rax
     cmp     $2, %rax
@@ -4136,6 +4191,8 @@ LOCAL_FUNCTION lantern_node_api_done
     je      3f
     cmp     $API_OP_GET_LIVENESS, %eax
     je      3f
+    cmp     $API_OP_GET_STATE_PTC, %eax
+    je      3f
     cmp     $API_OP_GET_LIGHT_CLIENT_BOOTSTRAP, %eax
     je      3f
     cmp     $API_OP_GET_LIGHT_CLIENT_UPDATES_BY_RANGE, %eax
@@ -4273,6 +4330,8 @@ LOCAL_FUNCTION lantern_node_api_run
     cmp     $API_OP_GET_EPOCH_SYNC_COMMITTEES, %eax
     je      2f
     cmp     $API_OP_GET_PROPOSER_LOOKAHEAD, %eax
+    je      2f
+    cmp     $API_OP_GET_STATE_PTC, %eax
     je      2f
     cmp     $API_OP_GET_LIVENESS, %eax
     je      2f
@@ -4417,12 +4476,33 @@ LOCAL_FUNCTION lantern_node_api_run
     FORK_CALL node_sync_committee
     jmp     275f
 273: cmpq   $API_OP_GET_PROPOSER_LOOKAHEAD, S9(%rsp)     # lantern_node_proposer_lookahead; the version the state's fork
-    jne     20f
+    jne     793f
     mov     S8(%rsp), %rsi
     mov     %r10, ApiView_fork(%rsi)
     add     $ApiView_lookahead, %rsi
     mov     %r13, %rdi
     FORK_CALL node_proposer_lookahead
+    jmp     275f
+793: cmpq   $API_OP_GET_STATE_PTC, S9(%rsp) # getStatePtc: lantern_node_ptc of the slot in data (no data: the state's), its out at the end of scratch
+    jne     20f
+    mov     NODE_STATE_SLOT(%r13), %rsi
+    mov     S7(%rsp), %rax
+    test    %rax, %rax
+    jz      794f
+    cmpq    $8, 16(%rax)
+    jb      41f
+    mov     8(%rax), %rsi
+    mov     (%rax,%rsi), %rsi
+794: mov    (%r14), %rcx
+    sub     $(8 + 8 * PTC_SIZE), %rcx
+    jb      71f
+    mov     %rcx, (%r14)
+    add     %r14, %rcx
+    mov     S8(%rsp), %rax
+    mov     %rcx, ApiView_ptc_out(%rax)
+    mov     %r13, %rdi
+    lea     Node_config(%rbx), %rdx
+    FORK_CALL node_ptc
 275: cmp    $LANTERN_BUFFER_TOO_SMALL, %rax
     je      71f
     cmp     $LANTERN_NO_STATE_ANSWER, %rax  # no answer in the state: 400
@@ -5395,6 +5475,8 @@ LOCAL_FUNCTION lantern_node_api_encode
     cmp     $API_OP_GET_EPOCH_SYNC_COMMITTEES, %rdi
     cmove   %rax, %rcx
     cmp     $API_OP_GET_LIVENESS, %rdi
+    cmove   %rax, %rcx
+    cmp     $API_OP_GET_STATE_PTC, %rdi
     cmove   %rax, %rcx
 3:  mov     $NODE_WORK_API_ENCODE, %edi
     xor     %edx, %edx

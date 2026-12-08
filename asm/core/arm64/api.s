@@ -1646,6 +1646,8 @@ LOCAL_FUNCTION lantern_api_body
     UNFRAME 16
 115: cmp    x28, #API_OP_GET_STATE_RANDAO
     b.eq    111f
+    cmp     x28, #API_OP_GET_STATE_PTC
+    b.eq    111f
     cmp     x28, #API_OP_GET_EPOCH_SYNC_COMMITTEES
     b.eq    112f
     cmp     x28, #API_OP_GET_PROPOSER_LOOKAHEAD
@@ -2768,14 +2770,16 @@ LOCAL_FUNCTION lantern_node_api_find_peer
 END_FUNCTION lantern_node_api_find_peer
 
 /*
- * The bodies of getStateRandao, getEpochSyncCommittees and getProposerLookahead (beacon-api.md),
- * as lantern_api_body: x22 the view, the local at x0 + 8 the flags. Locals: an index.
+ * The bodies of getStateRandao, getEpochSyncCommittees, getProposerLookahead and getStatePtc
+ * (beacon-api.md), as lantern_api_body: x22 the view, the local at x0 + 8 the flags. Locals: an index.
  */
 LOCAL_FUNCTION lantern_api_state_read_body
     FRAME 16
     str     x0, [sp, #16]
     cmp     x28, #API_OP_GET_PROPOSER_LOOKAHEAD
     b.eq    30f
+    cmp     x28, #API_OP_GET_STATE_PTC
+    b.eq    40f
     /* {"execution_optimistic":…,"finalized":…,"data":{ */
     API_LIT api_x_optimistic
     ldr     x0, [x22, #ApiView_is_optimistic]
@@ -2866,6 +2870,42 @@ LOCAL_FUNCTION lantern_api_state_read_body
     str     x9, [sp, #24]
     b       32b
 34: API_LIT api_v_end
+    UNFRAME 16
+40: ldr     x9, [sp, #16]                   /* getStatePtc: SSZ, the bytes of its Container{slot, validators} */
+    ldr     x9, [x9, #8]
+    tbz     x9, #3, 41f
+    ldr     x0, [x22, #ApiView_ptc_out]
+    MOVQ    x1, 8 + 8 * PTC_SIZE
+    bl      lantern_api_put
+    UNFRAME 16
+    /* {"execution_optimistic":…,"finalized":…,"data":{"slot":…,"validators":[…]}} */
+41: API_LIT api_x_optimistic
+    ldr     x0, [x22, #ApiView_is_optimistic]
+    bl      lantern_api_bool
+    API_LIT api_x_finalized
+    LDQ     x0, x22, ApiView_head_finalized
+    bl      lantern_api_bool
+    API_LIT api_ptc_slot
+    ldr     x9, [x22, #ApiView_ptc_out]
+    ldr     x0, [x9]
+    bl      lantern_api_qdec
+    API_LIT api_c_validators
+    str     xzr, [sp, #24]
+42: ldr     x9, [sp, #24]
+    cmp     x9, #PTC_SIZE
+    b.hs    44f
+    cbz     x9, 43f
+    API_LIT api_p_comma
+43: ldr     x9, [sp, #24]
+    ldr     x10, [x22, #ApiView_ptc_out]
+    add     x10, x10, #8
+    ldr     x0, [x10, x9, lsl #3]
+    bl      lantern_api_qdec
+    ldr     x9, [sp, #24]
+    add     x9, x9, #1
+    str     x9, [sp, #24]
+    b       42b
+44: API_LIT api_s_end
     UNFRAME 16
 END_FUNCTION lantern_api_state_read_body
 .if SYNC_COMMITTEE_SIZE % SYNC_COMMITTEE_SUBNET_COUNT || (SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT) & (SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT - 1)
@@ -3341,6 +3381,8 @@ LOCAL_FUNCTION lantern_node_api_event
     cmp     x3, #API_OP_GET_EPOCH_SYNC_COMMITTEES
     b.eq    66f
     cmp     x3, #API_OP_GET_PROPOSER_LOOKAHEAD
+    b.eq    66f
+    cmp     x3, #API_OP_GET_STATE_PTC
     b.eq    66f
     sub     x9, x3, #API_OP_GET_PENDING_CONSOLIDATIONS
     cmp     x9, #2
@@ -3882,7 +3924,20 @@ LOCAL_FUNCTION lantern_node_api_state_answer
     b.hi    5f
 781: str    xzr, [x26, #ApiView_look_data]
     b       64f
-5:  cmp     x0, #API_OP_GET_STATE_RANDAO    /* getStateRandao, getEpochSyncCommittees: the epoch in the work's data */
+5:  cmp     x0, #API_OP_GET_STATE_PTC       /* getStatePtc: the route's slot in the work's data, no data when not given; SSZ an answer flag */
+    b.ne    791f
+    str     xzr, [x26, #ApiView_look_data]
+    ldr     x9, [x25, #ApiRoute_present]
+    tbz     x9, #API_PARAM_SLOT, 792f
+    add     x0, x25, #ApiRoute_slot
+    bl      lantern_node_api_put8
+    str     x0, [x26, #ApiView_look_data]
+792: ldr    x9, [x25, #ApiRoute_response]
+    cmp     x9, #API_TYPE_SSZ
+    b.ne    67f
+    orr     x21, x21, #API_ANSWER_SSZ
+    b       67f
+791: cmp    x0, #API_OP_GET_STATE_RANDAO    /* getStateRandao, getEpochSyncCommittees: the epoch in the work's data */
     ccmp    x0, #API_OP_GET_EPOCH_SYNC_COMMITTEES, #4, ne
     b.ne    1f
     ldr     x9, [x25, #ApiRoute_present]
@@ -4141,6 +4196,8 @@ LOCAL_FUNCTION lantern_node_api_done
     ccmp    x10, #API_OP_GET_EPOCH_SYNC_COMMITTEES, #4, ne
     mov     x14, #API_OP_GET_LIVENESS
     ccmp    x10, x14, #4, ne
+    mov     x14, #API_OP_GET_STATE_PTC
+    ccmp    x10, x14, #4, ne
     mov     x14, #API_OP_GET_LIGHT_CLIENT_BOOTSTRAP
     ccmp    x10, x14, #4, ne
     mov     x14, #API_OP_GET_LIGHT_CLIENT_UPDATES_BY_RANGE
@@ -4273,6 +4330,8 @@ LOCAL_FUNCTION lantern_node_api_run
     b.eq    2f
     cmp     x27, #API_OP_GET_PROPOSER_LOOKAHEAD
     b.eq    2f
+    cmp     x27, #API_OP_GET_STATE_PTC
+    b.eq    2f
     cmp     x27, #API_OP_GET_LIVENESS
     b.eq    2f
     cmp     x27, #API_OP_GET_BLOCK_REWARDS
@@ -4398,11 +4457,31 @@ LOCAL_FUNCTION lantern_node_api_run
     FORK_CALL node_sync_committee
     b       275f
 273: cmp    x27, #API_OP_GET_PROPOSER_LOOKAHEAD     /* lantern_node_proposer_lookahead; the version the state's fork */
-    b.ne    20f
+    b.ne    793f
     str     x15, [x26, #ApiView_fork]
     mov     x0, x22
     ADDQ    x1, x26, ApiView_lookahead
     FORK_CALL node_proposer_lookahead
+    b       275f
+793: cmp    x27, #API_OP_GET_STATE_PTC      /* getStatePtc: lantern_node_ptc of the slot in data (no data: the state's), its out at the end of scratch */
+    b.ne    20f
+    ldr     x1, [x22, #NODE_STATE_SLOT]
+    cbz     x23, 794f
+    ldr     x9, [x23, #16]
+    cmp     x9, #8
+    b.lo    41f
+    ldr     x9, [x23, #8]
+    ldr     x1, [x23, x9]
+794: ldr    x10, [x24]
+    MOVQ    x11, 8 + 8 * PTC_SIZE
+    subs    x10, x10, x11
+    b.lo    71f
+    str     x10, [x24]
+    add     x3, x24, x10
+    str     x3, [x26, #ApiView_ptc_out]
+    mov     x0, x22
+    add     x2, x19, #Node_config
+    FORK_CALL node_ptc
 275: cmp    x0, #LANTERN_BUFFER_TOO_SMALL
     b.eq    71f
     cmp     x0, #LANTERN_NO_STATE_ANSWER   /* no answer in the state: 400 */
@@ -5542,6 +5621,8 @@ LOCAL_FUNCTION lantern_node_api_encode
     ccmp    x0, #API_OP_GET_STATE_RANDAO, #4, ne
     ccmp    x0, #API_OP_GET_EPOCH_SYNC_COMMITTEES, #4, ne
     mov     x13, #API_OP_GET_LIVENESS
+    ccmp    x0, x13, #4, ne
+    mov     x13, #API_OP_GET_STATE_PTC
     ccmp    x0, x13, #4, ne
     ldr     x9, [x3, #ApiView_look_data]
     csel    x3, x9, xzr, eq
