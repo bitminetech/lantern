@@ -4000,7 +4000,7 @@ lantern_api_fork_schedule()
 
 ### Function does
 
-- Writes, with the config of the view, phase0, then each fork to fulu whose epoch is below 2^64 - 1 (lantern_node_api_event).
+- Writes, with the config of the view, phase0, then each fork to gloas whose epoch is below 2^64 - 1 (lantern_node_api_event).
 
 ### Function never
 
@@ -6650,7 +6650,7 @@ lantern_node_api_event(event)
     - Then each key of the pinned presets/<preset>/phase0.yaml to gloas.yaml, in file order.
     - Then each row of the Constants tables of beacon-chain.md of phase0 to gloas, in table order, but `PARTICIPATION_FLAG_WEIGHTS`, the one list: the validator client of Nimbus v26.10.2 reads each value but `BLOB_SCHEDULE` and `GAS_LIMIT_SCHEDULE` as a string and stops at a list, and the beacon nodes of Nimbus and Teku leave it out. beacon-APIs v4.0.0 says the constants SHOULD be there.
     - Values: a number in quotes, decimal; a Version, a DomainType, a Hash32, an Address and other byte strings `0x` and lower case hex; a text in quotes; `BLOB_SCHEDULE` `[{"EPOCH":…,"MAX_BLOBS_PER_BLOCK":…},…]` in the config's order.
-  - getForkSchedule: `{"data":[{"previous_version":…,"current_version":…,"epoch":…},…]}`: phase0, with `GENESIS_FORK_VERSION` as both versions and epoch 0; then each fork from altair to fulu whose epoch in the node's config is below 2^64 - 1, with the version of the fork before it in the list as `previous_version`.
+  - getForkSchedule: `{"data":[{"previous_version":…,"current_version":…,"epoch":…},…]}`: phase0, with `GENESIS_FORK_VERSION` as both versions and epoch 0; then each fork from altair to gloas whose epoch in the node's config is below 2^64 - 1, with the version of the fork before it in the list as `previous_version`.
   - getDepositContract: `{"data":{"chain_id":…,"address":…}}`: `DEPOSIT_CHAIN_ID` and `DEPOSIT_CONTRACT_ADDRESS` of the node's config.
   - The block of a `block_id`, on the chain: the head's `NodeBlock` and its ancestors by `parent_root` among the node's imported blocks, then, below the lowest of them, the blocks of the `Db`:
     - `head`: the head.
