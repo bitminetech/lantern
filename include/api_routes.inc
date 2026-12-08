@@ -1,6 +1,6 @@
 /*
- * The operations of beacon-APIs v4.0.0 (commit 88fc940), then getProposerDutiesV2 of v5.0.0-beta.0
- * (commit 7911555), and the names of their parameters, for lantern_api_route
+ * The operations of beacon-APIs v4.0.0 (commit 88fc940), then getProposerDutiesV2 and the gloas
+ * operations of v5.0.0-beta.0 (commit 7911555), and the names of their parameters, for lantern_api_route
  * (docs/reference/beacon-api.md). The same on every ISA. tests/generator/api_route.py
  * reads the operations from the spec itself, so its cases check this table.
  */
@@ -83,7 +83,25 @@
 .set API_OP_GET_LIVENESS, 75
 .set API_OP_EVENTSTREAM, 76
 .set API_OP_GET_PROPOSER_DUTIES_V2, 77
-.set API_OPS, 77
+.set API_OP_GET_BUILDER_PENDING_PAYMENTS, 78
+.set API_OP_GET_BUILDER_PENDING_WITHDRAWALS, 79
+.set API_OP_GET_STATE_BUILDERS, 80
+.set API_OP_GET_STATE_PTC, 81
+.set API_OP_GET_SIGNED_EXECUTION_PAYLOAD_ENVELOPE, 82
+.set API_OP_PUBLISH_EXECUTION_PAYLOAD_ENVELOPE, 83
+.set API_OP_PUBLISH_EXECUTION_PAYLOAD_BID, 84
+.set API_OP_GET_POOL_PAYLOAD_ATTESTATIONS, 85
+.set API_OP_SUBMIT_PAYLOAD_ATTESTATION_MESSAGES, 86
+.set API_OP_GET_PROPOSER_PREFERENCES, 87
+.set API_OP_GET_DEBUG_FORK_CHOICE_V2, 88
+.set API_OP_GET_NODE_VERSION_V2, 89
+.set API_OP_GET_PTC_DUTIES, 90
+.set API_OP_PRODUCE_BLOCK_V4, 91
+.set API_OP_GET_EXECUTION_PAYLOAD_ENVELOPE, 92
+.set API_OP_PRODUCE_PAYLOAD_ATTESTATION_DATA, 93
+.set API_OP_SUBMIT_PROPOSER_PREFERENCES, 94
+.set API_OP_SUBMIT_BUILDER_PREFERENCES, 95
+.set API_OPS, 95
 
 /* API_PARAM_*: the parameters; bit n of ApiRoute.present, and ApiRoute.fault. */
 .set API_PARAM_STATE_ID, 1
@@ -115,7 +133,11 @@
 .set API_PARAM_BEACON_BLOCK_ROOT, 27
 .set API_PARAM_TOPICS, 28
 .set API_PARAM_CONSENSUS_VERSION, 29
-.set API_PARAMS, 29
+.set API_PARAM_DEPENDENT_ROOT, 30
+.set API_PARAM_INCLUDE_PAYLOAD, 31
+.set API_PARAM_BLOB_DATA_INCLUDED, 32
+.set API_PARAM_BUILDER_STATUS, 33           /* read from the body of getStateBuilders only */
+.set API_PARAMS, 33
 
 /* Bits of ApiRoute.statuses, peer_states, peer_directions and topics. */
 .set API_STATUS_PENDING_INITIALIZED, 0
@@ -152,6 +174,15 @@
 .set API_TOPIC_DATA_COLUMN_SIDECAR, 16
 .set API_TOPIC_HEAD_V2, 17
 .set API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE, 18
+.set API_TOPIC_EXECUTION_PAYLOAD, 19
+.set API_TOPIC_EXECUTION_PAYLOAD_GOSSIP, 20
+.set API_TOPIC_EXECUTION_PAYLOAD_BID, 21
+.set API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, 22
+.set API_TOPIC_FAST_CONFIRMATION, 23
+.set API_TOPIC_PROPOSER_PREFERENCES, 24
+.set API_BUILDER_PENDING, 0
+.set API_BUILDER_ACTIVE, 1
+.set API_BUILDER_EXITED, 2
 
 /* An operation's flags (api_routes): the responses it lists. */
 .set API_FLAG_SSZ_RESPONSE, 1        /* 406: Accept chooses JSON or SSZ */
@@ -160,6 +191,8 @@
 .set API_FLAG_ID_MAX, 8              /* 414: at most 64 ids */
 .set API_FLAG_IDS_OBJECT, 16         /* the body: {"ids":[…],"statuses":[…]} */
 .set API_FLAG_IDS_ARRAY, 32          /* the body: an array of ids */
+.set API_FLAG_BLOB_DATA, 64          /* Eth-Blob-Data-Included is required */
+.set API_FLAG_BUILDERS, 128          /* with API_FLAG_IDS_OBJECT: the statuses are builder statuses */
 
 /* Kinds of parameter (api_params). */
 .set API_KIND_NUMBER, 1
@@ -272,6 +305,24 @@ api_routes:
     .quad   api_t_67 - api_route_text, 28 + (2 << 16) + (32 << 24), 0x0, 0x0   /* getLiveness */
     .quad   api_t_68 - api_route_text, 14 + (1 << 16) + (0 << 24), 0x10000000, 0x10000000   /* eventstream */
     .quad   api_t_69 - api_route_text, 35 + (1 << 16) + (0 << 24), 0x0, 0x0   /* getProposerDutiesV2 */
+    .quad   api_t_70 - api_route_text, 48 + (1 << 16) + (1 << 24), 0x0, 0x0   /* getBuilderPendingPayments */
+    .quad   api_t_71 - api_route_text, 51 + (1 << 16) + (1 << 24), 0x0, 0x0   /* getBuilderPendingWithdrawals */
+    .quad   api_t_72 - api_route_text, 32 + (2 << 16) + (144 << 24), 0x0, 0x0   /* getStateBuilders */
+    .quad   api_t_73 - api_route_text, 27 + (1 << 16) + (1 << 24), 0x80, 0x0   /* getStatePtc */
+    .quad   api_t_74 - api_route_text, 44 + (1 << 16) + (1 << 24), 0x0, 0x0   /* getSignedExecutionPayloadEnvelope */
+    .quad   api_t_75 - api_route_text, 42 + (2 << 16) + (70 << 24), 0x10000, 0x0   /* publishExecutionPayloadEnvelope */
+    .quad   api_t_76 - api_route_text, 37 + (2 << 16) + (6 << 24), 0x0, 0x0   /* publishExecutionPayloadBid */
+    .quad   api_t_77 - api_route_text, 40 + (1 << 16) + (0 << 24), 0x80, 0x0   /* getPoolPayloadAttestations */
+    .quad   api_t_77 - api_route_text, 40 + (2 << 16) + (6 << 24), 0x0, 0x0   /* submitPayloadAttestationMessages */
+    .quad   api_t_78 - api_route_text, 35 + (1 << 16) + (0 << 24), 0x40000080, 0x0   /* getProposerPreferences */
+    .quad   api_t_79 - api_route_text, 25 + (1 << 16) + (0 << 24), 0x0, 0x0   /* getDebugForkChoiceV2 */
+    .quad   api_t_80 - api_route_text, 20 + (1 << 16) + (0 << 24), 0x0, 0x0   /* getNodeVersionV2 */
+    .quad   api_t_81 - api_route_text, 30 + (2 << 16) + (32 << 24), 0x0, 0x0   /* getPtcDuties */
+    .quad   api_t_82 - api_route_text, 26 + (2 << 16) + (7 << 24), 0x81c00000, 0x80400000   /* produceBlockV4 */
+    .quad   api_t_83 - api_route_text, 49 + (1 << 16) + (1 << 24), 0x0, 0x0   /* getExecutionPayloadEnvelope */
+    .quad   api_t_84 - api_route_text, 42 + (1 << 16) + (1 << 24), 0x80, 0x80   /* producePayloadAttestationData */
+    .quad   api_t_85 - api_route_text, 38 + (2 << 16) + (6 << 24), 0x0, 0x0   /* submitProposerPreferences */
+    .quad   api_t_86 - api_route_text, 37 + (2 << 16) + (6 << 24), 0x0, 0x0   /* submitBuilderPreferences */
 api_params:
     .quad   0, 0, 0, 0                         /* entry 0: no parameter */
     .quad   api_p_1 - api_param_text, 8, API_KIND_STATE_ID, ApiRoute_id_kind
@@ -303,6 +354,10 @@ api_params:
     .quad   api_p_27 - api_param_text, 17, API_KIND_ROOT, ApiRoute_root
     .quad   api_p_28 - api_param_text, 6, API_KIND_SET, ApiRoute_topics
     .quad   api_p_29 - api_param_text, 21, API_KIND_HEADER, ApiRoute_consensus_version
+    .quad   api_p_30 - api_param_text, 14, API_KIND_ROOT, ApiRoute_root
+    .quad   api_p_31 - api_param_text, 15, API_KIND_WORD, ApiRoute_include_payload
+    .quad   api_p_32 - api_param_text, 22, API_KIND_HEADER, ApiRoute_blob_data_included
+    .quad   api_p_33 - api_param_text, 14, API_KIND_SET, ApiRoute_statuses
 api_words:
     .quad   API_PARAM_STATE_ID, api_w_0 - api_word_text, 4, 0x1
     .quad   API_PARAM_STATE_ID, api_w_1 - api_word_text, 7, 0x2
@@ -359,6 +414,20 @@ api_words:
     .quad   API_PARAM_CONSENSUS_VERSION, api_w_50 - api_word_text, 5, 0x4
     .quad   API_PARAM_CONSENSUS_VERSION, api_w_51 - api_word_text, 7, 0x5
     .quad   API_PARAM_CONSENSUS_VERSION, api_w_52 - api_word_text, 4, 0x6
+    .quad   API_PARAM_CONSENSUS_VERSION, api_w_55 - api_word_text, 5, 0x7
+    .quad   API_PARAM_TOPICS, api_w_56 - api_word_text, 17, 0x80000
+    .quad   API_PARAM_TOPICS, api_w_57 - api_word_text, 24, 0x100000
+    .quad   API_PARAM_TOPICS, api_w_58 - api_word_text, 21, 0x200000
+    .quad   API_PARAM_TOPICS, api_w_59 - api_word_text, 27, 0x400000
+    .quad   API_PARAM_TOPICS, api_w_60 - api_word_text, 17, 0x800000
+    .quad   API_PARAM_TOPICS, api_w_61 - api_word_text, 20, 0x1000000
+    .quad   API_PARAM_INCLUDE_PAYLOAD, api_w_62 - api_word_text, 4, 0x1
+    .quad   API_PARAM_INCLUDE_PAYLOAD, api_w_63 - api_word_text, 5, 0x0
+    .quad   API_PARAM_BLOB_DATA_INCLUDED, api_w_62 - api_word_text, 4, 0x1
+    .quad   API_PARAM_BLOB_DATA_INCLUDED, api_w_63 - api_word_text, 5, 0x0
+    .quad   API_PARAM_BUILDER_STATUS, api_w_64 - api_word_text, 7, 0x1
+    .quad   API_PARAM_BUILDER_STATUS, api_w_65 - api_word_text, 6, 0x2
+    .quad   API_PARAM_BUILDER_STATUS, api_w_66 - api_word_text, 6, 0x4
 api_route_text:
 api_t_0:
     .ascii  "/eth/v1/beacon/genesis"
@@ -500,6 +569,40 @@ api_t_68:
     .ascii  "/eth/v1/events"
 api_t_69:
     .ascii  "/eth/v2/validator/duties/proposer/\006"
+api_t_70:
+    .ascii  "/eth/v1/beacon/states/\001/builder_pending_payments"
+api_t_71:
+    .ascii  "/eth/v1/beacon/states/\001/builder_pending_withdrawals"
+api_t_72:
+    .ascii  "/eth/v1/beacon/states/\001/builders"
+api_t_73:
+    .ascii  "/eth/v1/beacon/states/\001/ptc"
+api_t_74:
+    .ascii  "/eth/v1/beacon/execution_payload_envelopes/\002"
+api_t_75:
+    .ascii  "/eth/v1/beacon/execution_payload_envelopes"
+api_t_76:
+    .ascii  "/eth/v1/beacon/execution_payload_bids"
+api_t_77:
+    .ascii  "/eth/v1/beacon/pool/payload_attestations"
+api_t_78:
+    .ascii  "/eth/v1/beacon/proposer_preferences"
+api_t_79:
+    .ascii  "/eth/v2/debug/fork_choice"
+api_t_80:
+    .ascii  "/eth/v2/node/version"
+api_t_81:
+    .ascii  "/eth/v1/validator/duties/ptc/\006"
+api_t_82:
+    .ascii  "/eth/v4/validator/blocks/\007"
+api_t_83:
+    .ascii  "/eth/v1/validator/execution_payload_envelopes/\007/\033"
+api_t_84:
+    .ascii  "/eth/v1/validator/payload_attestation_data"
+api_t_85:
+    .ascii  "/eth/v1/validator/proposer_preferences"
+api_t_86:
+    .ascii  "/eth/v1/validator/builder_preferences"
 api_param_text:
 api_p_1:
     .ascii  "state_id"
@@ -559,6 +662,14 @@ api_p_28:
     .ascii  "topics"
 api_p_29:
     .ascii  "eth-consensus-version"
+api_p_30:
+    .ascii  "dependent_root"
+api_p_31:
+    .ascii  "include_payload"
+api_p_32:
+    .ascii  "eth-blob-data-included"
+api_p_33:
+    .ascii  "builder_status"
 api_word_text:
 api_w_0:
     .ascii  "head"
@@ -670,6 +781,30 @@ api_w_51:
     .ascii  "electra"
 api_w_52:
     .ascii  "fulu"
+api_w_55:
+    .ascii  "gloas"
+api_w_56:
+    .ascii  "execution_payload"
+api_w_57:
+    .ascii  "execution_payload_gossip"
+api_w_58:
+    .ascii  "execution_payload_bid"
+api_w_59:
+    .ascii  "payload_attestation_message"
+api_w_60:
+    .ascii  "fast_confirmation"
+api_w_61:
+    .ascii  "proposer_preferences"
+api_w_62:
+    .ascii  "true"
+api_w_63:
+    .ascii  "false"
+api_w_64:
+    .ascii  "pending"
+api_w_65:
+    .ascii  "active"
+api_w_66:
+    .ascii  "exited"
     .p2align 3
 .endm
-.set API_WORDS, 55
+.set API_WORDS, 69

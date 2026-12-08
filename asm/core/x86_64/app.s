@@ -5425,7 +5425,7 @@ LOCAL_FUNCTION lantern_app_api_read
     movq    $APP_API_BODY_MAX, (L + 8)(%rsp)
     mov     APP_API_EVENT(%rbx), %rax
     mov     %rax, S7(%rsp)
-    lea     (HTTP_REQUEST_FIXED + 48 + 7)(%r14), %rcx
+    lea     (HTTP_REQUEST_FIXED + 56 + 7)(%r14), %rcx
     and     $-8, %rcx
     mov     %rcx, S8(%rsp)
     mov     %rcx, 48(%rax)

@@ -2470,8 +2470,9 @@ def http(req, version=b"HTTP/1.1", connection=b"", extra=b""):
     """The bytes of a request dict of api_route: its method, target and headers."""
     target = req["path"] + (b"?" + req["query"] if req["query"] else b"")
     out = METHODS[req["method"]] + b" " + target + b" " + version + b"\r\nHost: lantern\r\n"
-    for name, key in ((b"Accept", "accept"), (b"Content-Type", "content_type"), (b"Eth-Consensus-Version", "consensus_version")):
-        if req[key]:
+    for name, key in ((b"Accept", "accept"), (b"Content-Type", "content_type"), (b"Eth-Consensus-Version", "consensus_version"),
+                      (b"Eth-Blob-Data-Included", "blob_data_included")):
+        if req.get(key):
             out += name + b": " + req[key] + b"\r\n"
     if connection:
         out += b"Connection: " + connection + b"\r\n"

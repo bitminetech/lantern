@@ -6,17 +6,17 @@ to 7 and RFC 9110 section 5, with the choices that beacon-api.md writes down.
 cases() yields (name, parts): "bytes", the connection's bytes; "head_max" and "body_max"; "status"
 and "http_status" of the whole bytes; "prefix", 3 bytes for each shorter length k (the status of
 the first k bytes, then its HTTP status as a little endian u16); and for a request read, "used",
-"method", "version", "close", and the six parts "path", "query", "accept", "content_type",
-"consensus_version" and "body".
+"method", "version", "close", and the seven parts "path", "query", "accept", "content_type",
+"consensus_version", "blob_data_included" and "body".
 """
 
 OK, BUFFER_TOO_SMALL, INVALID_HTTP, HTTP_MORE = 0, 1, 52, 53
 GET, POST, OTHER = 1, 2, 3
-FIXED = 144
+FIXED = 160
 TCHAR = set(b"!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
 HEX = set(b"0123456789abcdefABCDEF")
 U64 = 2 ** 64 - 1
-PARTS = ("path", "query", "accept", "content_type", "consensus_version", "body")
+PARTS = ("path", "query", "accept", "content_type", "consensus_version", "blob_data_included", "body")
 
 
 class Fault(Exception):
@@ -119,11 +119,12 @@ def read_request(b, head_max, body_max):
     else:
         body = b""
     path, _, query = target.partition(b"?")
-    joined = {k: b", ".join(fields.get(k, [])) for k in (b"accept", b"content-type", b"eth-consensus-version")}
+    joined = {k: b", ".join(fields.get(k, [])) for k in (b"accept", b"content-type", b"eth-consensus-version",
+                                                        b"eth-blob-data-included")}
     return {"used": q, "method": GET if method == b"GET" else POST if method == b"POST" else OTHER,
             "version": ver, "close": close, "path": path, "query": query, "accept": joined[b"accept"],
             "content_type": joined[b"content-type"], "consensus_version": joined[b"eth-consensus-version"],
-            "body": body}
+            "blob_data_included": joined[b"eth-blob-data-included"], "body": body}
 
 
 def read_chunked(b, q, head_max, body_max):
@@ -214,6 +215,11 @@ def cases():
     yield "leading_empty_lines", case(b"\r\n\r\nGET / HTTP/1.1\r\n" + H + b"\r\n")
     yield "fields_any_case", case(b"GET / HTTP/1.1\r\nhOsT: x\r\naccept: application/json\r\n"
                                   b"ETH-CONSENSUS-VERSION: fulu\r\ncontent-type:application/octet-stream \r\n\r\n")
+    yield "blob_data_included", case(b"POST /eth/v1/beacon/execution_payload_envelopes HTTP/1.1\r\n" + H +
+                                     b"Eth-Consensus-Version: gloas\r\nEth-Blob-Data-Included: true\r\n"
+                                     b"Transfer-Encoding: chunked\r\n\r\n3\r\n{}\n\r\n0\r\n\r\n")
+    yield "blob_data_included_joined", case(b"POST /x HTTP/1.1\r\n" + H + b"eth-blob-data-included:false\r\n"
+                                            b"ETH-BLOB-DATA-INCLUDED:  true \r\nContent-Length: 2\r\n\r\nab")
     yield "accept_joined", case(b"GET / HTTP/1.1\r\n" + H + b"Accept: application/json;q=0.9\r\n"
                                 b"Accept:  application/octet-stream\r\n\r\n")
     yield "space_before_colon", case(b"GET / HTTP/1.1\r\n" + H + b"Accept : */*\r\n\r\n")

@@ -27,6 +27,9 @@ http_n_type:
 http_n_version:
     .ascii  "eth-consensus-version"
 .set http_n_version_len, 21
+http_n_blob:
+    .ascii  "eth-blob-data-included"
+.set http_n_blob_len, 22
 http_t_chunked:
     .ascii  "chunked"
 .set http_t_chunked_len, 7
@@ -412,10 +415,11 @@ END_FUNCTION lantern_http_joined
  * L+72 1 when one is bad, L+80 the token close, L+88 the token keep-alive, L+96 Accept bytes and
  * L+104 lines, L+112 Content-Type bytes and L+120 lines, L+128 Eth-Consensus-Version bytes and
  * L+136 lines, L+144 body start, L+152 body bytes, L+160 used, L+168 a value's start, L+176 its end,
- * L+184 the path's end, L+192 1 once a length item is in, L+200 a token's start, L+208 its length.
+ * L+184 the path's end, L+192 1 once a length item is in, L+200 a token's start, L+208 its length,
+ * L+216 Eth-Blob-Data-Included bytes and L+224 lines.
  */
 FUNCTION lantern_http_request
-    ENTER 224
+    ENTER 240
     ldr     x9, [x2]
     cmp     x9, #HTTP_REQUEST_FIXED
     b.lo    97f
@@ -425,7 +429,7 @@ FUNCTION lantern_http_request
     mov     x21, x1
     mov     x22, x2
     add     x9, sp, #L                      /* every local 0 */
-    mov     x10, #14
+    mov     x10, #15
 1:  stp     xzr, xzr, [x9], #16
     subs    x10, x10, #1
     b.ne    1b
@@ -625,6 +629,7 @@ FUNCTION lantern_http_request
     HTTP_NAME http_n_accept, 24f
     HTTP_NAME http_n_type, 25f
     HTTP_NAME http_n_version, 26f
+    HTTP_NAME http_n_blob, 261f
     b       29f
 20: ldr     x9, [sp, #(L + 32)]             /* Host */
     add     x9, x9, #1
@@ -722,11 +727,13 @@ FUNCTION lantern_http_request
     b.hs    29f
     add     x26, x28, #1
     b       231b
-24: add     x9, sp, #(L + 96)               /* Accept, Content-Type, Eth-Consensus-Version: their joined bytes */
+24: add     x9, sp, #(L + 96)               /* Accept, Content-Type, Eth-Consensus-Version, Eth-Blob-Data-Included: their joined bytes */
     b       27f
 25: add     x9, sp, #(L + 112)
     b       27f
 26: add     x9, sp, #(L + 128)
+    b       27f
+261: add    x9, sp, #(L + 216)
 27: ldp     x10, x11, [x9]
     ldp     x12, x13, [sp, #(L + 168)]
     sub     x13, x13, x12
@@ -820,6 +827,8 @@ FUNCTION lantern_http_request
     HTTP_ROOM x12
     ldr     x9, [sp, #(L + 128)]
     HTTP_ROOM x12
+    ldr     x9, [sp, #(L + 216)]
+    HTTP_ROOM x12
     ldr     x9, [sp, #(L + 152)]
     HTTP_ROOM x12
     ldr     x9, [x22]
@@ -853,7 +862,7 @@ FUNCTION lantern_http_request
 42: add     x2, x19, x9
     mov     x4, #HttpRequest_query
     bl      lantern_http_part
-    mov     x6, x0                          /* the three fields */
+    mov     x6, x0                          /* the four fields */
     mov     x0, x19
     add     x1, x25, #2
     mov     x2, x24
@@ -880,6 +889,15 @@ FUNCTION lantern_http_request
     mov     x5, x22
     mov     x7, #HttpRequest_consensus_version
     bl      lantern_http_joined
+    mov     x6, x0
+    mov     x0, x19
+    add     x1, x25, #2
+    mov     x2, x24
+    ADDRESS x3, http_n_blob
+    mov     x4, #http_n_blob_len
+    mov     x5, x22
+    mov     x7, #HttpRequest_blob_data_included
+    bl      lantern_http_joined
     mov     x1, x0                          /* body */
     ldr     x9, [sp, #(L + 40)]
     cbnz    x9, 43f
@@ -900,7 +918,7 @@ FUNCTION lantern_http_request
     ldp     x4, x5, [x21]
     bl      lantern_http_chunks
 44: mov     x0, #LANTERN_OK
-    LEAVE 224
+    LEAVE 240
 400: mov    x9, #400
     b       96f
 413: mov    x9, #413
@@ -914,9 +932,9 @@ FUNCTION lantern_http_request
     mov     x9, #1
     str     x9, [x22, #HttpRequest_close]
     mov     x0, #LANTERN_INVALID_HTTP
-    LEAVE 224
+    LEAVE 240
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 224
+    LEAVE 240
 98: mov     x0, #LANTERN_HTTP_MORE
-    LEAVE 224
+    LEAVE 240
 END_FUNCTION lantern_http_request

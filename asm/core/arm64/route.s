@@ -610,7 +610,8 @@ END_FUNCTION lantern_route_key
 
 /*
  * Null, or an array of strings, at x21 of a body that ends at x25: each string an item of the
- * parameter x0 (API_PARAM_ID: into the list of out x20, x27 items; API_PARAM_STATUS: its bits), its
+ * parameter x0 (API_PARAM_ID: into the list of out x20, x27 items; API_PARAM_STATUS or
+ * API_PARAM_BUILDER_STATUS: its bits), its
  * bit of present (x26) set; x21 then past the value. x0 = 0, or the fault + 1. x22 the locals of
  * lantern_api_route: +56 1 when the list has no room, +128 an item. Locals: the parameter, an
  * item's start.
@@ -649,6 +650,8 @@ LOCAL_FUNCTION lantern_route_ids_array
     cbnz    x0, 9f
     ldr     x9, [sp, #16]
     cmp     x9, #API_PARAM_STATUS
+    b.eq    5f
+    cmp     x9, #API_PARAM_BUILDER_STATUS
     b.eq    5f
     mov     x9, #64                         /* an id: into out, while there is room */
     madd    x10, x27, x9, x9
@@ -1114,7 +1117,18 @@ FUNCTION lantern_api_route
     cbz     x0, 401f
     str     x1, [x20, #ApiRoute_consensus_version]
     orr     x26, x26, #(1 << API_PARAM_CONSENSUS_VERSION)
-42: ldr     x9, [x19, #HttpRequest_method]  /* Content-Type */
+42: ldr     x11, [x23, #8]                  /* Eth-Blob-Data-Included */
+    tst     x11, #(API_FLAG_BLOB_DATA << 24)
+    b.eq    421f
+    mov     x28, #API_PARAM_BLOB_DATA_INCLUDED
+    ldp     x9, x2, [x19, #HttpRequest_blob_data_included]
+    add     x1, x19, x9
+    mov     x0, x28
+    bl      lantern_route_word
+    cbz     x0, 401f
+    str     x1, [x20, #ApiRoute_blob_data_included]
+    orr     x26, x26, #(1 << API_PARAM_BLOB_DATA_INCLUDED)
+421: ldr    x9, [x19, #HttpRequest_method]  /* Content-Type */
     cmp     x9, #HTTP_METHOD_POST
     b.ne    44f
     mov     x9, #API_TYPE_JSON
@@ -1193,6 +1207,11 @@ FUNCTION lantern_api_route
     mov     x12, #1
     mov     x9, #2
     csel    x12, x12, x9, eq
+    b.eq    53f
+    ldr     x9, [x23, #8]                   /* getStateBuilders: its statuses are builder statuses */
+    tst     x9, #(API_FLAG_BUILDERS << 24)
+    b.eq    53f
+    mov     x28, #API_PARAM_BUILDER_STATUS
 53: ldr     x9, [sp, #(L + 96)]
     tst     x9, x12
     b.ne    400f

@@ -5304,7 +5304,7 @@ LOCAL_FUNCTION lantern_app_api_read
     MOVQ    x10, APP_API_BODY_MAX
     stp     x9, x10, [sp, #L]
     ldr     x26, [x19, #APP_API_EVENT]
-    add     x27, x24, #(HTTP_REQUEST_FIXED + 48 + 7)
+    add     x27, x24, #(HTTP_REQUEST_FIXED + 56 + 7)
     and     x27, x27, #~7
     str     x27, [x26, #48]
     mov     x0, x23

@@ -5091,7 +5091,7 @@ static void drop_check(tv parts, const char **why);
 static uint64_t http_request_call(const uint8_t *b, uint64_t len, const uint64_t *limits, uint64_t osize, uint8_t **out,
                                   uint64_t *http, const char **why);
 
-#define HTTP_REQUEST_FIXED 144
+#define HTTP_REQUEST_FIXED 160
 
 /* The event streams of a node-events case (docs/reference/node.md, Test vectors): the request and head of each. */
 static const char *const ev_requests[3] = {
@@ -11045,7 +11045,7 @@ static void run_metrics_observe(const char *file, case_file *f) {
  * case's and out its answer; with one byte less, LANTERN_BUFFER_TOO_SMALL. The inputs must stay
  * unchanged.
  */
-#define METRICS_ANSWER_FIXED (24 + 144 + 64 + 256) /* 24 + HTTP_REQUEST_FIXED + 64 + METRICS_HEAD_ROOM */
+#define METRICS_ANSWER_FIXED (24 + 160 + 64 + 256) /* 24 + HTTP_REQUEST_FIXED + 64 + METRICS_HEAD_ROOM */
 static void run_metrics_answer(const char *file, case_file *f) {
     static const char *keys[7] = {"state", "node", "counters", "app", "process", "gossip", "profile"};
     for (uint64_t i = 0; i < f->count; i++) {
@@ -11149,7 +11149,7 @@ static void run_metrics_state(const char *file, case_file *f) {
 #define HTTP_MORE_STATUS 53
 
 #define HTTP_INVALID_STATUS 52
-#define HTTP_REQUEST_FIXED 144
+#define HTTP_REQUEST_FIXED 160
 
 /* The status of lantern_http_request on the first len bytes of b, with out of osize bytes; the HTTP status in *http. */
 static uint64_t http_request_call(const uint8_t *b, uint64_t len, const uint64_t *limits, uint64_t osize, uint8_t **out,
@@ -13364,7 +13364,8 @@ done:
  * and the status of every shorter prefix of the bytes.
  */
 static void run_http_request(const char *file, case_file *f) {
-    static const char *const parts_names[6] = {"path", "query", "accept", "content_type", "consensus_version", "body"};
+    static const char *const parts_names[7] = {"path",          "query",           "accept", "content_type", "consensus_version",
+                                               "blob_data_included", "body"};
     for (uint64_t i = 0; i < f->count; i++) {
         const char *name, *why = NULL;
         uint64_t len, blen, plen, http = 0;
@@ -13393,7 +13394,7 @@ static void run_http_request(const char *file, case_file *f) {
                     why = msg;
                 }
             uint64_t at = HTTP_REQUEST_FIXED;
-            for (int k = 0; k < 6 && !why; k++) {
+            for (int k = 0; k < 7 && !why; k++) {
                 uint64_t wl, off = rd64(out + 48 + 16 * k), cnt = rd64(out + 56 + 16 * k);
                 const uint8_t *w = tv_bytes(tv_get(parts, parts_names[k]), &wl);
                 if (off != at || cnt != wl || (wl && memcmp(out + off, w, (size_t)wl))) {
@@ -13427,14 +13428,22 @@ static void run_http_request(const char *file, case_file *f) {
 }
 
 #define ROUTE_INVALID_STATUS 64
-#define API_ROUTE_FIXED 488
+#define API_ROUTE_FIXED 504
 
-/* An HttpRequest of the case's method and parts path, query, accept, content_type, consensus_version and body (none when the case has no body part). */
+/*
+ * An HttpRequest of the case's method and parts path, query, accept, content_type, consensus_version, blob_data_included
+ * (none when the case has no such part) and body (none when the case has no body part).
+ */
 static uint8_t *route_request(tv parts, uint64_t *size) {
-    static const char *const names[5] = {"path", "query", "accept", "content_type", "consensus_version"};
-    const uint8_t *b[5];
-    uint64_t lens[5], n = HTTP_REQUEST_FIXED, blen = 0;
-    for (int k = 0; k < 5; k++) {
+    static const char *const names[6] = {"path", "query", "accept", "content_type", "consensus_version", "blob_data_included"};
+    const uint8_t *b[6];
+    uint64_t lens[6], n = HTTP_REQUEST_FIXED, blen = 0;
+    for (int k = 0; k < 6; k++) {
+        if (k == 5 && !tv_get(parts, names[k])) {
+            b[k] = NULL;
+            lens[k] = 0;
+            continue;
+        }
         b[k] = tv_bytes(tv_get(parts, names[k]), &lens[k]);
         n += (lens[k] + 7) / 8 * 8;
     }
@@ -13449,14 +13458,14 @@ static uint8_t *route_request(tv parts, uint64_t *size) {
     wr64(r + 32, 11);
     wr64(r + 40, 0);
     uint64_t at = HTTP_REQUEST_FIXED;
-    for (int k = 0; k < 5; k++) {
+    for (int k = 0; k < 6; k++) {
         wr64(r + 48 + 16 * k, at);
         wr64(r + 56 + 16 * k, lens[k]);
         if (lens[k]) memcpy(r + at, b[k], (size_t)lens[k]);
         at += (lens[k] + 7) / 8 * 8;
     }
-    wr64(r + 128, at);
-    wr64(r + 136, blen);
+    wr64(r + 144, at); /* HttpRequest_body */
+    wr64(r + 152, blen);
     if (blen) memcpy(r + at, bb, (size_t)blen);
     *size = n;
     return r;

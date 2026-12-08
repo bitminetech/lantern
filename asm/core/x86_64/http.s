@@ -27,6 +27,9 @@ http_n_type:
 http_n_version:
     .ascii  "eth-consensus-version"
 .set http_n_version_len, 21
+http_n_blob:
+    .ascii  "eth-blob-data-included"
+.set http_n_blob_len, 22
 http_t_chunked:
     .ascii  "chunked"
 .set http_t_chunked_len, 7
@@ -421,8 +424,8 @@ END_FUNCTION lantern_http_joined
 # L+136 lines, L+144 body start, L+152 body bytes, L+160 used, L+168 a value's start, L+176 its end,
 # L+184 the path's end, L+192 1 once a length item is in, L+200 a token's start, L+208 its length,
 # L+216 the request line's CRLF, L+224 a line or an item, L+232 the line's end, L+240 a name's length
-# or an item's end, L+248 the room.
-.set HR_LOCALS, 256
+# or an item's end, L+248 the room, L+256 Eth-Blob-Data-Included bytes and L+264 lines.
+.set HR_LOCALS, 272
 FUNCTION lantern_http_request
     ENTER HR_LOCALS
     cmpq    $HTTP_REQUEST_FIXED, (%rdx)
@@ -616,6 +619,7 @@ FUNCTION lantern_http_request
     HTTP_NAME http_n_accept, 24f
     HTTP_NAME http_n_type, 25f
     HTTP_NAME http_n_version, 26f
+    HTTP_NAME http_n_blob, 261f
     jmp     29f
 20: incq    (L + 32)(%rsp)                  # Host
     jmp     29f
@@ -716,11 +720,13 @@ FUNCTION lantern_http_request
     inc     %rax
     mov     %rax, (L + 224)(%rsp)
     jmp     231b
-24: lea     (L + 96)(%rsp), %rdi            # Accept, Content-Type, Eth-Consensus-Version: their joined bytes
+24: lea     (L + 96)(%rsp), %rdi            # Accept, Content-Type, Eth-Consensus-Version, Eth-Blob-Data-Included: their joined bytes
     jmp     27f
 25: lea     (L + 112)(%rsp), %rdi
     jmp     27f
 26: lea     (L + 128)(%rsp), %rdi
+    jmp     27f
+261: lea    (L + 256)(%rsp), %rdi
 27: mov     (L + 176)(%rsp), %rax
     sub     (L + 168)(%rsp), %rax
     cmpq    $0, 8(%rdi)
@@ -816,6 +822,8 @@ FUNCTION lantern_http_request
     HTTP_ROOM %r8
     mov     (L + 128)(%rsp), %rax
     HTTP_ROOM %r8
+    mov     (L + 256)(%rsp), %rax
+    HTTP_ROOM %r8
     mov     (L + 152)(%rsp), %rax
     HTTP_ROOM %r8
     cmp     (%r13), %r8
@@ -850,9 +858,10 @@ FUNCTION lantern_http_request
 42: add     %rbx, %rdx
     mov     $HttpRequest_query, %r8d
     call    lantern_http_part
-    HTTP_JOINED http_n_accept, HttpRequest_accept     # the three fields
+    HTTP_JOINED http_n_accept, HttpRequest_accept     # the four fields
     HTTP_JOINED http_n_type, HttpRequest_content_type
     HTTP_JOINED http_n_version, HttpRequest_consensus_version
+    HTTP_JOINED http_n_blob, HttpRequest_blob_data_included
     mov     %rax, %rsi                      # body
     cmpq    $0, (L + 40)(%rsp)
     jne     44f

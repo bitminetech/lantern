@@ -246,12 +246,13 @@ The Beacon API: HTTP, JSON and answers.
 
 - Document: [beacon-APIs v4.0.0](https://github.com/ethereum/beacon-APIs/tree/v4.0.0).
 - Validator client additions: the parts of [beacon-APIs v5.0.0-beta.0](https://github.com/ethereum/beacon-APIs/tree/v5.0.0-beta.0) (commit `7911555`) that validator clients call: the operation getProposerDutiesV2 (`apis/validator/duties/proposer.v2.yaml`), which Lighthouse v8.3.3 asks for, and the eventstream topics `head_v2` and `execution_payload_available` (`apis/eventstream/index.yaml`), which Prysm v7.3.1 asks for. The operation is the 77th of the route table, after the 76 of v4.0.0; the topics follow `data_column_sidecar`.
+- Gloas: the 18 operations of beacon-APIs v5.0.0-beta.0 for gloas, the 78th to the 95th of the route table, in the order of `beacon-node-oapi.yaml`: getBuilderPendingPayments, getBuilderPendingWithdrawals, getStateBuilders, getStatePtc, getSignedExecutionPayloadEnvelope, publishExecutionPayloadEnvelope, publishExecutionPayloadBid, getPoolPayloadAttestations, submitPayloadAttestationMessages, getProposerPreferences, getDebugForkChoiceV2, getNodeVersionV2, getPtcDuties, produceBlockV4, getExecutionPayloadEnvelope, producePayloadAttestationData, submitProposerPreferences, submitBuilderPreferences; the topics `execution_payload`, `execution_payload_gossip`, `execution_payload_bid`, `payload_attestation_message`, `fast_confirmation` and `proposer_preferences`, after `execution_payload_available`; `gloas` as an `Eth-Consensus-Version` value.
 - Section: the operations of `beacon-node-oapi.yaml` and `apis/`, with the JSON of `types/`: numbers as decimal strings, byte strings as `0x` and lower case hex; an error body is an `ErrorMessage` of `types/http.yaml`.
 - JSON of SSZ values: beacon-APIs `types/primitive.yaml` and the types of each fork: a uint as a decimal string, `Boolean` as `true` or `false`, byte strings and bit strings as `0x` and lower case hex, lists and vectors as arrays, containers as objects of the spec's field names.
 - Responses: [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112) section 4 (status line), section 6.3 (an HTTP/1.0 body with no length ends when the connection closes), section 7.1 (chunked transfer coding) and section 9.3 (persistence: an HTTP/1.1 connection stays open unless `close`; an HTTP/1.0 connection closes unless `keep-alive`); [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) section 8.6 (`Content-Length`), section 10.2.1 (`Allow`) and section 15 (status codes and reason phrases).
 - Requests: [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112) sections 2 to 7 (message format, request line, fields, body length, chunked coding) and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) section 5 (field syntax); status 431 of [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) section 5.
 - `Eth-Consensus-Version` on the responses of getBlockV2 and getStateV2: the fork of the block or the state, as beacon-APIs `apis/beacon/blocks/block.v2.yaml` and `apis/debug/state.v2.yaml` require it.
-- Routes: the 69 paths and 76 operations of `beacon-node-oapi.yaml` and `apis/` at beacon-APIs v4.0.0 (commit 88fc940), with their parameters of `params/index.yaml` and `apis/`; percent-encoding of [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) section 2.1; `Accept` of RFC 9110 section 12.5.1; `Content-Type` of RFC 9110 section 8.3.
+- Routes: the 69 paths and 76 operations of `beacon-node-oapi.yaml` and `apis/` at beacon-APIs v4.0.0 (commit 88fc940), then the 19 operations of v5.0.0-beta.0 above, with their parameters of `params/index.yaml` and `apis/`; percent-encoding of [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986) section 2.1; `Accept` of RFC 9110 section 12.5.1; `Content-Type` of RFC 9110 section 8.3.
 
 ## Function `lantern_api_route`
 
@@ -279,7 +280,7 @@ lantern_api_route(request, out) -> status
 ### Function does
 
 - Operations:
-  - The 76 operations of beacon-APIs v4.0.0, numbered `API_OP_*` from 1 in the order of `paths` in `beacon-node-oapi.yaml`, `GET` before `POST` on one path.
+  - The 76 operations of beacon-APIs v4.0.0, numbered `API_OP_*` from 1 in the order of `paths` in `beacon-node-oapi.yaml`, `GET` before `POST` on one path; then the 19 of v5.0.0-beta.0 (Spec), 77 to 95.
   - Each has a method, a path template, and its parameters (include/api_routes.inc).
 - Path:
   - The `path` part splits at each `/` after the first byte. Each segment is percent-decoded: `%` and two hex digits of either case is that byte. A `%` without two hex digits gives 400, `fault` 0.
@@ -301,20 +302,22 @@ lantern_api_route(request, out) -> status
   - `block_root`: hex of 32 bytes.
   - `validator_id`, and each item of `id`: a number (an index) or hex of 48 bytes (a public key, any bytes).
   - `peer_id`: 1 to 128 bytes of the base58btc alphabet.
-  - `parent_root`, `attestation_data_root`, `beacon_block_root`, each item of `versioned_hashes`: hex of 32 bytes.
+  - `parent_root`, `attestation_data_root`, `beacon_block_root`, `dependent_root`, each item of `versioned_hashes`: hex of 32 bytes.
   - `randao_reveal`: hex of 96 bytes. `graffiti`: hex of 32 bytes.
   - `skip_randao_verification`: an empty value.
   - `broadcast_validation`: `gossip` (1), `consensus` (2) or `consensus_and_equivocation` (3). When it is missing: 1.
+  - `include_payload`: `true` (1) or `false` (0).
   - Each item of `indices`: a number.
-  - Sets, a bit for each name: `status` (the nine `ValidatorStatus` names; `pending`, `active`, `exited` and `withdrawal` set the bits of their statuses), `state` and `direction` of getPeers, `topics` of eventstream (`API_STATUS_*`, `API_PEER_*`, `API_DIRECTION_*`, `API_TOPIC_*`).
+  - Sets, a bit for each name: `status` (the nine `ValidatorStatus` names; `pending`, `active`, `exited` and `withdrawal` set the bits of their statuses), `state` and `direction` of getPeers, `topics` of eventstream, `builder_status` (the three `BuilderStatus` names `pending`, `active` and `exited`) (`API_STATUS_*`, `API_PEER_*`, `API_DIRECTION_*`, `API_TOPIC_*`, `API_BUILDER_*`).
   - `id` of getStateValidators and getStateValidatorBalances: more than 64 items give 414, `fault` `API_PARAM_ID`.
-- The JSON body of postStateValidators, postStateValidatorBalances, postStateValidatorIdentities, getSyncCommitteeRewards, getAttestationsRewards, getAttesterDuties, getSyncCommitteeDuties and getLiveness gives `id` and `status` items as a query does, with no limit on the count of `id` items:
-  - postStateValidators (`API_FLAG_IDS_OBJECT`): an object whose members are `ids` and `statuses`, each at most once, each `null` or an array of strings. Each string of `ids` is an `id` item; each of `statuses` a `status` item. Lighthouse v8.3.3 takes this body with the same rule (`deny_unknown_fields`).
-  - The other seven (`API_FLAG_IDS_ARRAY`), whose bodies the spec gives as arrays of strings, each a public key or a validator index, or for getAttesterDuties, getSyncCommitteeDuties and getLiveness each a `Uint64`, a validator index (a public key item is then the operation's 400): no body, `null`, or an array of strings, each an `id` item.
+- The JSON body of postStateValidators, postStateValidatorBalances, postStateValidatorIdentities, getSyncCommitteeRewards, getAttestationsRewards, getAttesterDuties, getSyncCommitteeDuties, getLiveness, getStateBuilders and getPtcDuties gives `id` and `status` items as a query does, with no limit on the count of `id` items:
+  - postStateValidators and getStateBuilders (`API_FLAG_IDS_OBJECT`): an object whose members are `ids` and `statuses`, each at most once, each `null` or an array of strings. Each string of `ids` is an `id` item (for getStateBuilders a builder index or a public key); each of `statuses` a `status` item, or for getStateBuilders (`API_FLAG_BUILDERS`) a `builder_status` item. Lighthouse v8.3.3 takes this body with the same rule (`deny_unknown_fields`).
+  - The other eight (`API_FLAG_IDS_ARRAY`), whose bodies the spec gives as arrays of strings, each a public key or a validator index, or for getAttesterDuties, getSyncCommitteeDuties, getLiveness and getPtcDuties each a `Uint64`, a validator index (a public key item is then the operation's 400): no body, `null`, or an array of strings, each an `id` item.
   - JSON white space (space, tab, LF and CR) may stand before and after each token. A string follows RFC 8259 section 7: between two `"`, no byte below 0x20, and each `\` starts an escape: `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, or `\u` and 4 hex digits. Its value, the key or the item, has each escape decoded; a `\u` of 0x80 or more gives a byte no item holds.
   - An empty array, `null` or a missing member gives no item: the parameter counts as not given.
-  - Any other body, or bytes after its value: 400, `fault` 0. An item that breaks its type: 400, `fault` `API_PARAM_ID` or `API_PARAM_STATUS`. The first fault in the body's order is the one given.
-- `Eth-Consensus-Version`, on the five operations that require it (publishBlindedBlockV2, publishBlockV2, submitPoolAttestationsV2, submitPoolAttesterSlashingsV2, publishAggregateAndProofsV2): a fork name from `phase0` to `fulu`, which sets `consensus_version` to its `FORK_*`. Missing or another value: 400, `fault` `API_PARAM_CONSENSUS_VERSION`.
+  - Any other body, or bytes after its value: 400, `fault` 0. An item that breaks its type: 400, `fault` `API_PARAM_ID`, `API_PARAM_STATUS` or `API_PARAM_BUILDER_STATUS`. The first fault in the body's order is the one given.
+- `Eth-Consensus-Version`, on the operations that require it (publishBlindedBlockV2, publishBlockV2, submitPoolAttestationsV2, submitPoolAttesterSlashingsV2, publishAggregateAndProofsV2, publishExecutionPayloadEnvelope, publishExecutionPayloadBid, submitPayloadAttestationMessages, produceBlockV4, submitProposerPreferences, submitBuilderPreferences): a fork name from `phase0` to `gloas`, which sets `consensus_version` to its `FORK_*`. Missing or another value: 400, `fault` `API_PARAM_CONSENSUS_VERSION`.
+- `Eth-Blob-Data-Included`, on publishExecutionPayloadEnvelope (`API_FLAG_BLOB_DATA`): `true` or `false`, which sets `blob_data_included` to 1 or 0. Missing or another value: 400, `fault` `API_PARAM_BLOB_DATA_INCLUDED`.
 - `Accept`, on the operations that can answer with SSZ (those whose responses list 406):
   - No `Accept`: JSON.
   - Items split at each `,`, white space around them trimmed, empty items skipped. An item is a media range, then parameters after `;`. The range compares without regard to case.
@@ -332,7 +335,7 @@ lantern_api_route(request, out) -> status
   4. The path parameters, in the order of the path.
   5. The query items, in their order; within a list or a set, its items in order. The 65th `id` gives 414 before it is read.
   6. Required query parameters: the missing one of lowest `API_PARAM_*`.
-  7. `Eth-Consensus-Version`, then `Content-Type`, then the JSON body of the five operations above, then `Accept`.
+  7. `Eth-Consensus-Version`, then `Eth-Blob-Data-Included`, then `Content-Type`, then the JSON body of ids, then `Accept`.
   8. The room of `out`.
 - On `LANTERN_OK`, every field of `out` is written; a parameter that is not given is zero, its bit of `present` clear, apart from `broadcast_validation`, which is 1 when the operation takes it. The list, then the peer id, follow the fixed part, each at a multiple of 8 bytes, with zero bytes between.
 - On `LANTERN_INVALID_ROUTE`, `status`, `fault`, `allow` and `op` are written: `allow` once the path matches, `op` once its method matches too, else zero; `fault` the parameter for 400 and 414, else zero.
@@ -397,13 +400,13 @@ lantern_http_request(bytes, limits, out) -> status
   - `Content-Length`: digits only; more than one line, or one list, with differing values: 400. A value above `body_max`: 413.
   - `Transfer-Encoding`: `chunked`, alone, without regard to case. Any other coding: 501. Present with `Content-Length`: 400 (RFC 9112 section 6.3 allows rejecting it as a likely smuggling attempt).
   - `Connection`: the token `close` sets `close`; HTTP/1.0 sets `close` unless the token `keep-alive` is there.
-  - `Accept`, `Content-Type` and `Eth-Consensus-Version`: their values go to `accept`, `content_type` and `consensus_version`. Lines of one field join with `, ` between them, in order (RFC 9110 section 5.3).
+  - `Accept`, `Content-Type`, `Eth-Consensus-Version` and `Eth-Blob-Data-Included`: their values go to `accept`, `content_type`, `consensus_version` and `blob_data_included`. Lines of one field join with `, ` between them, in order (RFC 9110 section 5.3).
 - The body (RFC 9112 section 6):
   - `Content-Length`: that many bytes after the head.
   - `chunked`: chunks of hex size, each line followed by CRLF; after the hex digits a line may hold `;`, space or tab and then anything but CR, LF and NUL, which is skipped (chunk extensions). The last chunk is size 0; trailer lines are skipped up to the empty line. A size line with no hex digit, a size past 2^64 - 1, chunk data not followed by CRLF, or a size line longer than `head_max` gives 400. Trailer lines of more than `head_max` bytes in all give 431. A body above `body_max` gives 413, once the size line that passes it is in.
   - Neither: no body.
 - `used`: the bytes from the start of `bytes` to the end of the request, chunk framing and trailers included. The next request on the connection starts there.
-- `out` holds copies: `path`, `query`, the three field values and the body (unchunked), in its parts, in that order, each at a multiple of 8 bytes. Its room: `HTTP_REQUEST_FIXED` + each part's bytes rounded up to a multiple of 8.
+- `out` holds copies: `path`, `query`, the four field values and the body (unchunked), in its parts, in that order, each at a multiple of 8 bytes. Its room: `HTTP_REQUEST_FIXED` + each part's bytes rounded up to a multiple of 8.
 - Faults of the head are found once the head has ended: before that, only 431.
 
 ### Function never
@@ -414,7 +417,7 @@ lantern_http_request(bytes, limits, out) -> status
 
 ### Limits
 
-- Stack of its own: 352 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
 
 ### ABI
 
@@ -9684,19 +9687,21 @@ The operation of one request and its parameters, by lantern_api_route.
 | 240 | `syncing_status` | u64 | |
 | 248 | `builder_boost_factor` | u64 | |
 | 256 | `broadcast_validation` | u64 | 1, 2 or 3 |
-| 264 | `statuses` | u64 | `status`: bits `API_STATUS_*` |
+| 264 | `statuses` | u64 | `status`: bits `API_STATUS_*`; `builder_status`: bits `API_BUILDER_*` |
 | 272 | `peer_states` | u64 | `state`: bits `API_PEER_*` |
 | 280 | `peer_directions` | u64 | `direction`: bits `API_DIRECTION_*` |
 | 288 | `topics` | u64 | Bits `API_TOPIC_*` |
-| 296 | `root` | Root | `parent_root`, `attestation_data_root` or `beacon_block_root` |
+| 296 | `root` | Root | `parent_root`, `attestation_data_root`, `beacon_block_root` or `dependent_root` |
 | 328 | `randao_reveal` | BLSSignature | |
 | 424 | `graffiti` | Bytes32 | |
 | 456 | `list` | PartRef | `id` of the query or the body: `ValidatorRef` items; `indices`: u64 items; `versioned_hashes`: Root items |
 | 472 | `peer_id` | PartRef | The bytes of `peer_id` |
+| 488 | `include_payload` | u64 | 1 for `true`, 0 for `false` |
+| 496 | `blob_data_included` | u64 | `Eth-Blob-Data-Included`: 1 for `true`, 0 for `false` |
 
 ### Rules
 
-- The fixed part is `API_ROUTE_FIXED` (488) bytes.
+- The fixed part is `API_ROUTE_FIXED` (504) bytes.
 - An operation takes at most one of `state_id`, `block_id` and `block_root`; one of the three roots; and one list.
 
 ## Type `HttpLimits`
@@ -9729,11 +9734,12 @@ One request, read by lantern_http_request.
 | 80 | `accept` | PartRef | The `Accept` value |
 | 96 | `content_type` | PartRef | The `Content-Type` value |
 | 112 | `consensus_version` | PartRef | The `Eth-Consensus-Version` value |
-| 128 | `body` | PartRef | The body |
+| 128 | `blob_data_included` | PartRef | The `Eth-Blob-Data-Included` value |
+| 144 | `body` | PartRef | The body |
 
 ### Rules
 
-- The fixed part is `HTTP_REQUEST_FIXED` (144) bytes; the parts follow in field order, each holding bytes.
+- The fixed part is `HTTP_REQUEST_FIXED` (160) bytes; the parts follow in field order, each holding bytes.
 - A field that the request does not hold is a part of count 0.
 
 ## Type `JsonCursor`

@@ -620,7 +620,8 @@ LOCAL_FUNCTION lantern_route_key
 END_FUNCTION lantern_route_key
 
 # Null, or an array of strings, at r12 of a body that ends at r13: each string an item of the
-# parameter rdi (API_PARAM_ID: into the list of out rbp; API_PARAM_STATUS: its bits), its bit of
+# parameter rdi (API_PARAM_ID: into the list of out rbp; API_PARAM_STATUS or API_PARAM_BUILDER_STATUS:
+# its bits), its bit of
 # present set; r12 then past the value. rax = 0, or the fault + 1. r15 the rsp of
 # lantern_api_route: S8 present, S9 the list's items, L+56 1 when the list has no room, L+128 an
 # item. Locals: the parameter, an item's start.
@@ -659,6 +660,8 @@ LOCAL_FUNCTION lantern_route_ids_array
     test    %eax, %eax
     jnz     9f
     cmpq    $API_PARAM_STATUS, (%rsp)
+    je      5f
+    cmpq    $API_PARAM_BUILDER_STATUS, (%rsp)
     je      5f
     mov     S9(%r15), %rax                  # an id: into out, while there is room
     inc     %rax
@@ -1160,7 +1163,21 @@ FUNCTION lantern_api_route
     mov     S8(%rsp), %rax
     bts     $API_PARAM_CONSENSUS_VERSION, %rax
     mov     %rax, S8(%rsp)
-42: cmpq    $HTTP_METHOD_POST, HttpRequest_method(%rbx)  # Content-Type
+42: testl   $(API_FLAG_BLOB_DATA << 24), 8(%r14)  # Eth-Blob-Data-Included
+    jz      421f
+    movq    $API_PARAM_BLOB_DATA_INCLUDED, S10(%rsp)
+    mov     $API_PARAM_BLOB_DATA_INCLUDED, %edi
+    mov     HttpRequest_blob_data_included(%rbx), %rsi
+    add     %rbx, %rsi
+    mov     (HttpRequest_blob_data_included + 8)(%rbx), %rdx
+    call    lantern_route_word
+    test    %eax, %eax
+    jz      401f
+    mov     %rdx, ApiRoute_blob_data_included(%rbp)
+    mov     S8(%rsp), %rax
+    bts     $API_PARAM_BLOB_DATA_INCLUDED, %rax
+    mov     %rax, S8(%rsp)
+421: cmpq   $HTTP_METHOD_POST, HttpRequest_method(%rbx)  # Content-Type
     jne     44f
     movq    $API_TYPE_JSON, ApiRoute_body(%rbp)
     testl   $(API_FLAG_SSZ_BODY << 24), 8(%r14)
@@ -1242,6 +1259,9 @@ FUNCTION lantern_api_route
     cmp     $API_PARAM_ID, %eax
     je      53f
     mov     $2, %ecx
+    testl   $(API_FLAG_BUILDERS << 24), 8(%r14)  # getStateBuilders: its statuses are builder statuses
+    jz      53f
+    movq    $API_PARAM_BUILDER_STATUS, S10(%rsp)
 53: test    %rcx, (L + 96)(%rsp)
     jnz     400f
     or      %rcx, (L + 96)(%rsp)

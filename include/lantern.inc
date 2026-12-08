@@ -1749,13 +1749,14 @@
 .set HttpRequest_method, 24
 .set HttpRequest_version, 32
 .set HttpRequest_close, 40
-.set HttpRequest_path, 48                 /* PartRef; then query, accept, content_type, consensus_version, body */
+.set HttpRequest_path, 48                 /* PartRef; then query, accept, content_type, consensus_version, blob_data_included, body */
 .set HttpRequest_query, 64
 .set HttpRequest_accept, 80
 .set HttpRequest_content_type, 96
 .set HttpRequest_consensus_version, 112
-.set HttpRequest_body, 128
-.set HTTP_REQUEST_FIXED, 144
+.set HttpRequest_blob_data_included, 128
+.set HttpRequest_body, 144
+.set HTTP_REQUEST_FIXED, 160
 
 /* ApiRoute and ValidatorRef (docs/reference/beacon-api.md): lantern_api_route. */
 .set LANTERN_INVALID_ROUTE, 64          /* lantern_api_route: the request breaks a rule; ApiRoute.status is the HTTP status */
@@ -1805,7 +1806,9 @@
 .set ApiRoute_graffiti, 424
 .set ApiRoute_list, 456                   /* PartRef: ValidatorRef, u64 or Root items */
 .set ApiRoute_peer_id, 472                /* PartRef of bytes */
-.set API_ROUTE_FIXED, 488
+.set ApiRoute_include_payload, 488
+.set ApiRoute_blob_data_included, 496
+.set API_ROUTE_FIXED, 504
 
 /* JsonCursor (docs/reference/beacon-api.md): lantern_json_encode. */
 .set LANTERN_JSON_MORE, 65              /* lantern_json_encode: out is full; the cursor goes on */

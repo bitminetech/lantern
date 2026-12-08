@@ -18,9 +18,10 @@ from ruamel.yaml import YAML
 OK, BUFFER_TOO_SMALL, INVALID_ROUTE = 0, 1, 64
 GET, POST, OTHER = 1, 2, 3
 JSON, SSZ = 1, 2
-FIXED = 488
+FIXED = 504
 U64 = 2 ** 64
-FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+FORKS_V4 = FORKS[:7]  # the Eth-Consensus-Version values of the v4.0.0 operations
 HEX = b"0123456789abcdefABCDEF"
 BASE58 = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -29,11 +30,14 @@ PARAMS = ("state_id", "block_id", "block_root", "validator_id", "peer_id", "epoc
           "index", "committee_index", "subcommittee_index", "parent_root", "indices", "versioned_hashes",
           "broadcast_validation", "start_period", "count", "state", "direction", "syncing_status",
           "randao_reveal", "graffiti", "skip_randao_verification", "builder_boost_factor",
-          "attestation_data_root", "beacon_block_root", "topics", "Eth-Consensus-Version")
+          "attestation_data_root", "beacon_block_root", "topics", "Eth-Consensus-Version", "dependent_root",
+          "include_payload", "Eth-Blob-Data-Included", "builder_status")
+HEADERS = ("Eth-Consensus-Version", "Eth-Blob-Data-Included")
 P = {name: i + 1 for i, name in enumerate(PARAMS)}
 NUMBERS = ("epoch", "slot", "index", "committee_index", "subcommittee_index", "start_period", "count",
            "builder_boost_factor")
-ROOTS = ("parent_root", "attestation_data_root", "beacon_block_root")
+ROOTS = ("parent_root", "attestation_data_root", "beacon_block_root", "dependent_root")
+BOOLEANS = {b"true": 1, b"false": 0}  # include_payload and Eth-Blob-Data-Included
 LISTS = ("id", "indices", "versioned_hashes")
 IDS = {b"head": 1, b"genesis": 2, b"finalized": 3, b"justified": 4}
 ID_SLOT, ID_ROOT = 5, 6
@@ -46,18 +50,29 @@ TOPICS = ("head", "block", "block_gossip", "attestation", "single_attestation", 
           "bls_to_execution_change", "proposer_slashing", "attester_slashing", "finalized_checkpoint",
           "chain_reorg", "contribution_and_proof", "light_client_finality_update",
           "light_client_optimistic_update", "payload_attributes", "blob_sidecar", "data_column_sidecar",
-          "head_v2", "execution_payload_available")
-# The validator client additions of beacon-APIs v5.0.0-beta.0 (BEACON_APIS_V5, from run.sh; beacon-api.md, Spec):
-# its operations by operationId, after the 76 of v4.0.0, and its topics, after those of v4.0.0.
-V5_OPS = ("getProposerDutiesV2",)
-V5_TOPICS = ("head_v2", "execution_payload_available")
+          "head_v2", "execution_payload_available", "execution_payload", "execution_payload_gossip",
+          "execution_payload_bid", "payload_attestation_message", "fast_confirmation", "proposer_preferences")
+BUILDER_STATUSES = ("pending", "active", "exited")
+# The operations of beacon-APIs v5.0.0-beta.0 (BEACON_APIS_V5, from run.sh; beacon-api.md, Spec) by operationId,
+# after the 76 of v4.0.0: getProposerDutiesV2, then the gloas ones in the order of beacon-node-oapi.yaml; its
+# topics, after those of v4.0.0.
+V5_OPS = ("getProposerDutiesV2", "getBuilderPendingPayments", "getBuilderPendingWithdrawals", "getStateBuilders",
+          "getStatePtc", "getSignedExecutionPayloadEnvelope", "publishExecutionPayloadEnvelope",
+          "publishExecutionPayloadBid", "getPoolPayloadAttestations", "submitPayloadAttestationMessages",
+          "getProposerPreferences", "getDebugForkChoiceV2", "getNodeVersionV2", "getPtcDuties", "produceBlockV4",
+          "getExecutionPayloadEnvelope", "producePayloadAttestationData", "submitProposerPreferences",
+          "submitBuilderPreferences")
+V5_TOPICS = ("head_v2", "execution_payload_available", "execution_payload", "execution_payload_gossip",
+             "execution_payload_bid", "payload_attestation_message", "fast_confirmation", "proposer_preferences")
 BROADCAST = {b"gossip": 1, b"consensus": 2, b"consensus_and_equivocation": 3}
 # Flags of an operation in include/api_routes.inc.
 F_SSZ_RESPONSE, F_SSZ_BODY, F_VERSION, F_ID_MAX, F_IDS_OBJECT, F_IDS_ARRAY = 1, 2, 4, 8, 16, 32
+F_BLOB_DATA, F_BUILDERS = 64, 128
 IDS_BODIES = {"postStateValidators": F_IDS_OBJECT, "postStateValidatorBalances": F_IDS_ARRAY,
               "postStateValidatorIdentities": F_IDS_ARRAY, "getSyncCommitteeRewards": F_IDS_ARRAY,
               "getAttestationsRewards": F_IDS_ARRAY, "getAttesterDuties": F_IDS_ARRAY,
-              "getSyncCommitteeDuties": F_IDS_ARRAY, "getLiveness": F_IDS_ARRAY}
+              "getSyncCommitteeDuties": F_IDS_ARRAY, "getLiveness": F_IDS_ARRAY, "getStateBuilders": F_IDS_OBJECT,
+              "getPtcDuties": F_IDS_ARRAY}
 
 
 def sets():
@@ -67,7 +82,8 @@ def sets():
     return {"status": status,
             "state": {s.encode(): 1 << i for i, s in enumerate(PEER_STATES)},
             "direction": {s.encode(): 1 << i for i, s in enumerate(DIRECTIONS)},
-            "topics": {s.encode(): 1 << i for i, s in enumerate(TOPICS)}}
+            "topics": {s.encode(): 1 << i for i, s in enumerate(TOPICS)},
+            "builder_status": {s.encode(): 1 << i for i, s in enumerate(BUILDER_STATUSES)}}
 
 
 SETS = sets()
@@ -104,17 +120,23 @@ def enum_of(schema, base):
     return list(schema.get("enum", []))
 
 
-def operation(path, method, op, file, n):
-    """The dict of one operation of the spec: its name, method, template, query bits, flags."""
+def operation(path, method, op, file, n, forks=FORKS_V4):
+    """The dict of one operation of the spec: its name, method, template, query bits, flags; forks the values
+    its Eth-Consensus-Version must list."""
     name = op["operationId"]
     query = required = flags = 0
     for p in op.get("parameters", []):
         p, base = resolve(p, file)
         where, pname = p["in"], p["name"]
         if where == "header":
-            if pname != "Eth-Consensus-Version" or not p.get("required"):
+            if pname not in HEADERS or not p.get("required"):
                 fail(f"{name}: header {pname}")
-            if enum_of(p["schema"], base) != list(FORKS):
+            if pname == "Eth-Blob-Data-Included":
+                if resolve(p["schema"], base)[0].get("type") != "boolean":
+                    fail(f"{name}: Eth-Blob-Data-Included type")
+                flags |= F_BLOB_DATA
+                continue
+            if enum_of(p["schema"], base) != list(forks):
                 fail(f"{name}: Eth-Consensus-Version values {enum_of(p['schema'], base)}")
             flags |= F_VERSION
             continue
@@ -137,6 +159,8 @@ def operation(path, method, op, file, n):
             fail(f"{name}: broadcast_validation values")
         if pname == "id" and resolve(p["schema"], base)[0].get("maxItems") not in (None, 64):
             fail(f"{name}: id maxItems")
+        if pname == "include_payload" and resolve(p["schema"], base)[0].get("type") != "boolean":
+            fail(f"{name}: include_payload type")
     codes = {str(c) for c in op.get("responses", {})}
     if "406" in codes:
         flags |= F_SSZ_RESPONSE
@@ -151,6 +175,8 @@ def operation(path, method, op, file, n):
         item = resolve(schema.get("items", {}), sbase)[0]
         if schema.get("type") == "object" and set(schema.get("properties", {})) == {"ids", "statuses"}:
             flags |= F_IDS_OBJECT
+            if enum_of(schema["properties"]["statuses"], sbase) == list(BUILDER_STATUSES):
+                flags |= F_BUILDERS  # the statuses of getStateBuilders: BuilderStatus
         elif (schema.get("type") == "array" and item.get("type") == "string" and
               "public key" in item.get("description", "") and "validator index" in item.get("description", "")):
             flags |= F_IDS_ARRAY
@@ -192,7 +218,7 @@ def operations(spec):
     for name in V5_OPS:
         if name not in found:
             fail(f"{name}: not an operation of beacon-APIs v5.0.0-beta.0")
-        ops.append(operation(*found[name], len(ops) + 1))
+        ops.append(operation(*found[name], len(ops) + 1, FORKS))
     events = (v5 / "apis" / "eventstream" / "index.yaml").read_text()
     for topic in V5_TOPICS:
         if f"- {topic}\n" not in events:
@@ -248,9 +274,10 @@ def identifier(v, justified):
 ESCAPES = {0x22: 0x22, 0x5C: 0x5C, 0x2F: 0x2F, 0x62: 8, 0x66: 12, 0x6E: 10, 0x72: 13, 0x74: 9}
 
 
-def ids_body(body, obj):
-    """(ids, statuses) of a body of ids (beacon-api.md): ValidatorRef items and status bits; raises
-    ValueError(0) for a body that breaks the JSON rules, ValueError(param) for a bad item."""
+def ids_body(body, obj, builders=False):
+    """(ids, statuses) of a body of ids (beacon-api.md): ValidatorRef items and status bits (of builder_status
+    when builders); raises ValueError(0) for a body that breaks the JSON rules, ValueError(param) for a bad item."""
+    status_param = "builder_status" if builders else "status"
     i = 0
 
     def ws():
@@ -300,7 +327,7 @@ def ids_body(body, obj):
         while True:
             ws()
             s = text()
-            got = validator(s) if param == "id" else SETS["status"].get(s)
+            got = validator(s) if param == "id" else SETS[param].get(s)
             if got is None:
                 raise ValueError(P[param])
             out.append(got)
@@ -340,7 +367,7 @@ def ids_body(body, obj):
                 if key == b"ids":
                     ids = array("id")
                 else:
-                    for bits in array("status"):
+                    for bits in array(status_param):
                         statuses |= bits
                 ws()
                 if i < len(body) and body[i] == 0x2C:
@@ -453,7 +480,8 @@ def route_checked(ops, req, size):
         raise Fault(400, 0, n, allow)
     f = {"present": 0, "id_kind": 0, "id_slot": 0, "id_root": bytes(32), "validator": bytes(64), "root": bytes(32),
          "randao_reveal": bytes(96), "graffiti": bytes(32), "statuses": 0, "state": 0, "direction": 0, "topics": 0,
-         "broadcast_validation": 1 if op["query"] >> P["broadcast_validation"] & 1 else 0, "consensus_version": 0}
+         "broadcast_validation": 1 if op["query"] >> P["broadcast_validation"] & 1 else 0, "consensus_version": 0,
+         "include_payload": 0, "blob_data_included": 0}
     for name in NUMBERS + ("syncing_status",):
         f[name] = 0
     lst, peer = [], b""
@@ -480,6 +508,10 @@ def route_checked(ops, req, size):
             if number(v) is None:
                 raise bad(pname)
             f[pname] = number(v)
+        elif pname in ROOTS:
+            if hexbytes(v, 32) is None:
+                raise bad(pname)
+            f["root"] = hexbytes(v, 32)
         else:
             fail(f"path parameter {pname}")
     for name, v in items:
@@ -526,13 +558,15 @@ def route_checked(ops, req, size):
             got = 1 if v == b"" else None
         elif pname == "broadcast_validation":
             got = BROADCAST.get(v)
+        elif pname == "include_payload":
+            got = BOOLEANS.get(v)
         else:
             fail(f"query parameter {pname}")
         if got is None:
             raise bad(pname)
         if pname in ROOTS:
             f["root"] = got
-        elif pname in ("randao_reveal", "graffiti", "broadcast_validation") or pname in NUMBERS or pname == "syncing_status":
+        elif pname in ("randao_reveal", "graffiti", "broadcast_validation", "include_payload") or pname in NUMBERS or pname == "syncing_status":
             f[pname] = got
     missing = op["required"] & ~f["present"]
     if missing:
@@ -543,6 +577,11 @@ def route_checked(ops, req, size):
             raise bad("Eth-Consensus-Version")
         f["consensus_version"] = forks.index(req["consensus_version"])
         f["present"] |= 1 << P["Eth-Consensus-Version"]
+    if op["flags"] & F_BLOB_DATA:
+        if req.get("blob_data_included", b"") not in BOOLEANS:
+            raise bad("Eth-Blob-Data-Included")
+        f["blob_data_included"] = BOOLEANS[req["blob_data_included"]]
+        f["present"] |= 1 << P["Eth-Blob-Data-Included"]
     body = 0
     if op["method"] == POST:
         body = JSON
@@ -554,12 +593,13 @@ def route_checked(ops, req, size):
                 raise Fault(415, 0, n, allow)
     if op["flags"] & (F_IDS_OBJECT | F_IDS_ARRAY):
         try:
-            ids, statuses = ids_body(req.get("body", b""), op["flags"] & F_IDS_OBJECT)
+            ids, statuses = ids_body(req.get("body", b""), op["flags"] & F_IDS_OBJECT, op["flags"] & F_BUILDERS)
         except ValueError as e:
             raise Fault(400, e.args[0], n, allow)
         lst += ids
         f["statuses"] |= statuses
-        f["present"] |= (1 << P["id"] if ids else 0) | (1 << P["status"] if statuses else 0)
+        status_param = "builder_status" if op["flags"] & F_BUILDERS else "status"
+        f["present"] |= (1 << P["id"] if ids else 0) | (1 << P[status_param] if statuses else 0)
     response = JSON
     if op["flags"] & F_SSZ_RESPONSE and req["accept"]:
         j, s = weight(req["accept"], b"json"), weight(req["accept"], b"octet-stream")
@@ -576,6 +616,7 @@ def route_checked(ops, req, size):
     list_bytes = b"".join(lst)
     peer_off = FIXED + len(list_bytes)
     out += struct.pack("<4Q", FIXED if lst else 0, len(lst), peer_off if peer else 0, len(peer))
+    out += struct.pack("<2Q", f["include_payload"], f["blob_data_included"])
     assert len(out) == FIXED
     out += list_bytes + peer + bytes(-len(peer) % 8)
     if size < len(out):
@@ -615,6 +656,8 @@ GOOD = {
     "attestation_data_root": [h(32)],
     "beacon_block_root": [h(32, 1)],
     "parent_root": [h(32)],
+    "dependent_root": [h(32, 1), h(32)],
+    "include_payload": [b"true", b"false"],
     "topics": [b"head", b",".join(t.encode() for t in TOPICS)],
 }
 for name in NUMBERS:
@@ -641,8 +684,12 @@ BAD = {
     "attestation_data_root": BAD_HEX32,
     "beacon_block_root": BAD_HEX32,
     "parent_root": BAD_HEX32,
-    "topics": [b"", b"Head", b"heads", b"head,", b"head,,block"],
+    "dependent_root": BAD_HEX32,
+    "include_payload": [b"", b"True", b"1", b"yes", b"false ", b"true,false"],
+    "topics": [b"", b"Head", b"heads", b"head,", b"head,,block", b"fast_confirmations"],
 }
+BLOB_DATA = [b"true", b"false"]
+BAD_BLOB_DATA = [b"True", b"1", b"yes", b"true, false", b"false "]
 for name in NUMBERS:
     BAD[name] = BAD_NUMBER
 ACCEPT = [b"application/json", b"application/octet-stream", b"*/*", b"application/*", b"text/html",
@@ -677,9 +724,9 @@ class Cases:
         return name, parts
 
 
-def request(method, path, query=b"", accept=b"", content_type=b"", version=b"", body=b""):
+def request(method, path, query=b"", accept=b"", content_type=b"", version=b"", body=b"", blob_data=b""):
     return {"method": method, "path": path, "query": query, "accept": accept, "content_type": content_type,
-            "consensus_version": version, "body": body}
+            "consensus_version": version, "blob_data_included": blob_data, "body": body}
 
 
 def fill(op, values=None):
@@ -699,6 +746,8 @@ def base(op, query_items=(), **headers):
     query = b"&".join(n.encode() + b"=" + v for n, v in items)
     if op["flags"] & F_VERSION and "version" not in headers:
         headers["version"] = b"fulu"
+    if op["flags"] & F_BLOB_DATA and "blob_data" not in headers:
+        headers["blob_data"] = b"false"
     return request(op["method"], fill(op, headers.pop("path_values", None)), query, **headers)
 
 
@@ -710,6 +759,11 @@ ID_BODIES_OBJECT = [b"{}", b' { } ', b'{"ids":null,"statuses":null}', b'{"ids":[
                     b'{ "ids" : [ "3" ] , "statuses" : [ "exited" , "pending" ] }', b'{"ids":' + IDS_100 + b"}",
                     b'{"\\u0069ds":["\\u0031\\u0032","0\\u0078' + PUBKEY[2:] + b'"],"st\\u0061tuses":["active"]}',
                     b'{"ids":["\\u00311"]}', b'{"statuses":["\\u0061ctive"]}']
+ID_BODIES_BUILDERS = [b"{}", b'{"ids":null,"statuses":null}', b'{"ids":["1","2"]}', b'{"statuses":["active"]}',
+                      b'{"statuses":["pending","exited"],"ids":["' + PUBKEY + b'"]}', b'{"statuses":["active","active"]}',
+                      b'{"st\\u0061tuses":["\\u0065xited"]}']
+BAD_BODIES_BUILDERS = [b'{"statuses":["active_ongoing"]}', b'{"statuses":["withdrawal"]}', b'{"statuses":["Active"]}',
+                       b'{"statuses":["pending_initialized"]}', b'{"ids":["x"],"statuses":["exited"]}']
 BAD_BODIES = [b'{"ids":["1"', b'{"ids":["1",]}', b'{"ids":[1]}', b'{"ids":["x"]}', b'{"ids":[""]}', b'{"ids":["0x12"]}',
               b'{"ids":["18446744073709551616"]}', b'{"ids":["1"]}x', b'{"ids":["1"]} {}', b'{"ids":["\\u0031"]}',
               b'{"ids":["1\t"]}', b'{"ids":["1"],"ids":["2"]}', b'{"other":[]}', b'{"ids":"1"}', b'{"ids":[["1"]]}',
@@ -737,7 +791,7 @@ def cases():
                 yield c.case(f"{name}_{pname}_good_{k}", base(op, path_values={pname: v}))
             for k, v in enumerate(BAD[pname]):
                 yield c.case(f"{name}_{pname}_bad_{k}", base(op, path_values={pname: v}))
-        for i in range(1, len(PARAMS)):
+        for i in range(1, len(PARAMS) + 1):
             if not op["query"] >> i & 1:
                 continue
             pname = PARAMS[i - 1]
@@ -764,9 +818,16 @@ def cases():
         if op["flags"] & F_VERSION:
             for fork in FORKS:
                 yield c.case(f"{name}_version_{fork}", base(op, version=fork.encode()))
-            for k, v in enumerate([b"Fulu", b"gloas", b"fulu ", b"phase0,fulu"]):
+            for k, v in enumerate([b"Fulu", b"Gloas", b"fulu ", b"phase0,fulu", b"heze"]):
                 yield c.case(f"{name}_version_bad_{k}", base(op, version=v))
             yield c.case(f"{name}_version_missing", dict(base(op), consensus_version=b""))
+        if op["flags"] & F_BLOB_DATA:
+            for k, v in enumerate(BLOB_DATA):
+                yield c.case(f"{name}_blob_data_{k}", base(op, blob_data=v))
+            for k, v in enumerate(BAD_BLOB_DATA):
+                yield c.case(f"{name}_blob_data_bad_{k}", base(op, blob_data=v))
+            yield c.case(f"{name}_blob_data_missing", dict(base(op), blob_data_included=b""))
+            yield c.case(f"{name}_blob_data_and_version_missing", dict(base(op), blob_data_included=b"", consensus_version=b""))
         for k, v in enumerate(CONTENT):
             if op["method"] == POST:
                 yield c.case(f"{name}_content_{k}", base(op, content_type=v))
@@ -782,9 +843,11 @@ def cases():
             yield c.case(f"{name}_ids_and_bad_status", base(op, [("id", b"1"), ("status", b"bogus")]))
         if op["flags"] & (F_IDS_OBJECT | F_IDS_ARRAY):
             obj = op["flags"] & F_IDS_OBJECT
-            for k, v in enumerate(ID_BODIES_OBJECT if obj else ID_BODIES_ARRAY):
+            good = ID_BODIES_BUILDERS if op["flags"] & F_BUILDERS else ID_BODIES_OBJECT if obj else ID_BODIES_ARRAY
+            for k, v in enumerate(good):
                 yield c.case(f"{name}_body_{k}", dict(base(op), body=v))
-            for k, v in enumerate(BAD_BODIES):
+            bad = BAD_BODIES + (BAD_BODIES_BUILDERS if op["flags"] & F_BUILDERS else [])
+            for k, v in enumerate(bad):
                 yield c.case(f"{name}_body_bad_{k}", dict(base(op), body=v if obj else v.replace(b'{"ids":', b"")))
     health = [o for o in ops if o["name"] == "getHealth"][0]
     for k, path in enumerate([b"/", b"/eth", b"/eth/v1/node/health/", b"/eth/v1/node", b"/eth/v1/node/health/x",

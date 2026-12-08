@@ -766,7 +766,8 @@ END_FUNCTION lantern_route_key
 
 /*
  * Null, or an array of strings, at s3 of a body that ends at s4: each string an item of the
- * parameter a0 (API_PARAM_ID: into the list of out s2, s9 items; API_PARAM_STATUS: its bits), its
+ * parameter a0 (API_PARAM_ID: into the list of out s2, s9 items; API_PARAM_STATUS or
+ * API_PARAM_BUILDER_STATUS: its bits), its
  * bit of present (s8) set; s3 then past the value. a0 = 0, or the fault + 1. s6 the sp of
  * lantern_api_route: L+56 1 when the list has no room, L+128 an item. Locals: the parameter, an
  * item's start.
@@ -804,6 +805,8 @@ LOCAL_FUNCTION lantern_route_ids_array
     bnez    a0, 9f
     ld      t0, 0(sp)
     li      t1, API_PARAM_STATUS
+    beq     t0, t1, 5f
+    li      t1, API_PARAM_BUILDER_STATUS
     beq     t0, t1, 5f
     addi    t1, s9, 1                       # an id: into out, while there is room
     slli    t1, t1, 6
@@ -1138,7 +1141,22 @@ FUNCTION lantern_api_route
     li      t0, 1
     slli    t0, t0, API_PARAM_CONSENSUS_VERSION
     or      s8, s8, t0
-42: ld      t0, HttpRequest_method(s1)      # Content-Type
+42: ld      t0, 8(s5)                       # Eth-Blob-Data-Included
+    li      t1, (API_FLAG_BLOB_DATA << 24)
+    and     t0, t0, t1
+    beqz    t0, 421f
+    li      s10, API_PARAM_BLOB_DATA_INCLUDED
+    li      a0, API_PARAM_BLOB_DATA_INCLUDED
+    ld      t0, HttpRequest_blob_data_included(s1)
+    add     a1, s1, t0
+    ld      a2, (HttpRequest_blob_data_included + 8)(s1)
+    call    lantern_route_word
+    beqz    a0, 401f
+    sd      a1, ApiRoute_blob_data_included(s2)
+    li      t0, 1
+    slli    t0, t0, API_PARAM_BLOB_DATA_INCLUDED
+    or      s8, s8, t0
+421: ld     t0, HttpRequest_method(s1)      # Content-Type
     li      t1, HTTP_METHOD_POST
     bne     t0, t1, 44f
     li      t0, API_TYPE_JSON
@@ -1220,6 +1238,11 @@ FUNCTION lantern_api_route
     li      t0, API_PARAM_ID
     beq     a0, t0, 53f
     li      s7, 2
+    ld      t0, 8(s5)                       # getStateBuilders: its statuses are builder statuses
+    li      t1, (API_FLAG_BUILDERS << 24)
+    and     t0, t0, t1
+    beqz    t0, 53f
+    li      s10, API_PARAM_BUILDER_STATUS
 53: ld      t0, (L + 96)(sp)
     and     t1, t0, s7
     bnez    t1, 400f

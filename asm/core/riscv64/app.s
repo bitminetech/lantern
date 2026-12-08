@@ -5476,7 +5476,7 @@ LOCAL_FUNCTION lantern_app_api_read
     li      t0, APP_API_BODY_MAX
     sd      t0, (L + 8)(sp)
     LDQ     s8, s1, APP_API_EVENT
-    addi    s9, s6, (HTTP_REQUEST_FIXED + 48 + 7)
+    addi    s9, s6, (HTTP_REQUEST_FIXED + 56 + 7)
     andi    s9, s9, -8
     sd      s9, 48(s8)
     mv      a0, s5
