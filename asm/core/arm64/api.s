@@ -5537,6 +5537,15 @@ LOCAL_FUNCTION lantern_node_api_event_run
     mov     x14, #NODE_JSON_SINGLE_ATTESTATION
     cmp     x27, #API_TOPIC_SINGLE_ATTESTATION
     b.eq    11f
+    mov     x14, #NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE
+    cmp     x27, #API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    b.eq    11f
+    mov     x14, #NODE_JSON_EXECUTION_PAYLOAD_BID
+    cmp     x27, #API_TOPIC_EXECUTION_PAYLOAD_BID
+    b.eq    11f
+    mov     x14, #NODE_JSON_PROPOSER_PREFERENCES
+    cmp     x27, #API_TOPIC_PROPOSER_PREFERENCES
+    b.eq    11f
     mov     x14, #NODE_JSON_CONTRIBUTION_AND_PROOF
     cmp     x27, #API_TOPIC_CONTRIBUTION_AND_PROOF
     b.ne    12f
@@ -5562,7 +5571,26 @@ LOCAL_FUNCTION lantern_node_api_event_run
     b.eq    71f
     cbz     x0, 55b
     b       41f
-12: cmp     x27, #API_TOPIC_BLOB_SIDECAR    /* a sidecar topic: its fields from its bytes */
+12: cmp     x27, #API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE  /* an envelope topic: its fields from its bytes */
+    b.lo    14f
+    cmp     x27, #API_TOPIC_EXECUTION_PAYLOAD_GOSSIP
+    b.hi    14f
+    cbz     x23, 41f
+    sub     x10, x28, #NodeEvent_chunk      /* the text, in the event */
+    and     x10, x10, #~7
+    cmp     x10, #64
+    b.lo    71f
+    str     x10, [x25, #NodeEvent_chunk]
+    add     x0, x25, #NodeEvent_chunk
+    mov     x1, x27
+    mov     x2, x23
+    ldr     x3, [x26, #ApiView_event_flags]
+    bl      lantern_api_envelope_event_text
+    cmp     x0, #LANTERN_BUFFER_TOO_SMALL
+    b.eq    71f
+    cbz     x0, 55b
+    b       41f
+14: cmp     x27, #API_TOPIC_BLOB_SIDECAR    /* a sidecar topic: its fields from its bytes */
     ccmp    x27, #API_TOPIC_DATA_COLUMN_SIDECAR, #4, ne
     b.ne    8f
     cbz     x23, 41f
@@ -7470,7 +7498,11 @@ LOCAL_FUNCTION lantern_node_publish_done
 24: ldr     x0, [sp, #L]
     bl      lantern_node_try_import
     LEAVE 16
-26: ldr     x9, [x19, #Node_flags]          /* CHECK of an envelope: subscribed, out on execution_payload; then to its block's entry */
+26: mov     x0, #GOSSIP_EXECUTION_PAYLOAD   /* CHECK of an envelope: its execution_payload_gossip event (node.md, The events) */
+    ldr     x1, [x22, #NodeApi_filter_slot]
+    ldr     x2, [x22, #NodeApi_fork]
+    bl      lantern_node_op_event
+    ldr     x9, [x19, #Node_flags]          /* subscribed, out on execution_payload; then to its block's entry */
     tbz     x9, #2, 27f
     mov     x0, #GOSSIP_EXECUTION_PAYLOAD
     mov     x1, x27
@@ -8345,12 +8377,32 @@ LOCAL_FUNCTION lantern_api_op_event_text
     API_LIT api_ev_t_proposer
     b       7f
 5:  cmp     x28, #API_TOPIC_ATTESTER_SLASHING
-    b.ne    6f
+    b.ne    51f
     API_LIT api_ev_t_attester
+    b       7f
+51: cmp     x28, #API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    b.ne    52f
+    API_LIT api_ev_t_ptc_message
+    b       7f
+52: cmp     x28, #API_TOPIC_EXECUTION_PAYLOAD_BID
+    b.ne    53f
+    API_LIT api_ev_t_bid
+    b       7f
+53: cmp     x28, #API_TOPIC_PROPOSER_PREFERENCES
+    b.ne    6f
+    API_LIT api_ev_t_prefs
     b       7f
 6:  API_LIT api_ev_t_contribution
 7:  API_LIT api_ev_data
-    cbnz    x27, 9f
+    cmp     x28, #API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE  /* the gloas topics: {"version":"<fork>","data": */
+    ccmp    x28, #API_TOPIC_EXECUTION_PAYLOAD_BID, #4, ne
+    ccmp    x28, #API_TOPIC_PROPOSER_PREFERENCES, #4, ne
+    b.ne    71f
+    API_LIT api_pa_version
+    mov     x0, x22
+    bl      lantern_api_fork_name
+    API_LIT api_g_data
+71: cbnz    x27, 9f
     add     x9, x23, #24                    /* the JSON after the bytes so far */
     sub     x9, x24, x9
     mov     x10, #24
@@ -8372,7 +8424,12 @@ LOCAL_FUNCTION lantern_api_op_event_text
     ldr     x9, [x23, #16]
     add     x24, x23, #24
     add     x24, x24, x9
-    API_LIT api_ev_lf2
+    cmp     x28, #API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    ccmp    x28, #API_TOPIC_EXECUTION_PAYLOAD_BID, #4, ne
+    ccmp    x28, #API_TOPIC_PROPOSER_PREFERENCES, #4, ne
+    b.ne    72f
+    API_LIT api_end1
+72: API_LIT api_ev_lf2
     cbnz    x27, 9f
     add     x9, x23, #24
     sub     x9, x24, x9
@@ -8385,6 +8442,77 @@ LOCAL_FUNCTION lantern_api_op_event_text
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     LEAVE 0
 END_FUNCTION lantern_api_op_event_text
+
+/*
+ * (out x0, topic x1, ssz x2, flags x3) -> x0: the text of the event of execution_payload_available,
+ * execution_payload or execution_payload_gossip (beacon-api.md, eventstream) from the bytes of a
+ * SignedExecutionPayloadEnvelope: event: <topic> LF data: {"slot":…,…} LF LF, into the ByteList out,
+ * its count set; LANTERN_OK, LANTERN_BUFFER_TOO_SMALL, or LANTERN_INVALID_ENCODING. The writer's
+ * registers; x19 the bytes, x20 the flags, x23 out, x28 the topic.
+ */
+LOCAL_FUNCTION lantern_api_envelope_event_text
+    ENTER 0
+    mov     x23, x0
+    mov     x28, x1
+    mov     x20, x3
+    ldr     x9, [x2, #16]                   /* the fixed part, to its payload's slot_number */
+    MOVQ    x10, NODE_ENVELOPE_SLOT_END
+    cmp     x9, x10
+    b.lo    8f
+    ldr     x9, [x2, #8]
+    add     x19, x2, x9
+    mov     x25, #1
+    mov     x27, #0
+    add     x24, x23, #24
+    ldr     x9, [x23]
+    add     x26, x23, x9
+    API_LIT api_ev_event
+    cmp     x28, #API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE
+    b.ne    1f
+    API_LIT api_ev_t_available
+    b       3f
+1:  cmp     x28, #API_TOPIC_EXECUTION_PAYLOAD
+    b.ne    2f
+    API_LIT api_ev_t_envelope
+    b       3f
+2:  API_LIT api_ev_t_envelope_gossip
+3:  API_LIT api_ev_data
+    API_LIT api_ev_slot
+    MOVQ    x9, NODE_ENVELOPE_SLOT_END - 8      /* the payload's slot_number */
+    ldr     x0, [x19, x9]
+    bl      lantern_api_qdec
+    cmp     x28, #API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE
+    b.eq    4f
+    API_LIT api_ev_builder_index
+    ldr     x0, [x19, #NODE_ENVELOPE_BUILDER]
+    bl      lantern_api_qdec
+    API_LIT api_ev_block_hash
+    MOVQ    x9, NODE_ENVELOPE_BLOCK_HASH
+    add     x0, x19, x9
+    mov     x1, #32
+    bl      lantern_api_qhex
+4:  API_LIT api_ev_block_root
+    add     x0, x19, #NODE_ENVELOPE_ROOT
+    mov     x1, #32
+    bl      lantern_api_qhex
+    cmp     x28, #API_TOPIC_EXECUTION_PAYLOAD
+    b.ne    5f
+    API_LIT api_u_optimistic
+    ubfx    x0, x20, #1, #1                 /* execution_optimistic: bit 1 of the flags */
+    bl      lantern_api_bool
+5:  API_LIT api_ev_end
+    cbnz    x27, 9f
+    add     x9, x23, #24
+    sub     x9, x24, x9
+    mov     x10, #24
+    stp     x10, x9, [x23, #8]
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+8:  mov     x0, #LANTERN_INVALID_ENCODING
+    LEAVE 0
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    LEAVE 0
+END_FUNCTION lantern_api_envelope_event_text
 
 /*
  * (out x0, state x1, attributes x2, proposer x3, head root x4, ForkchoiceState x5; the fork in
@@ -8605,7 +8733,13 @@ LOCAL_FUNCTION lantern_api_sidecar_event_text
     bl      lantern_api_qhex
     API_LIT api_end1
     b       7f
-4:  ldr     x0, [x19, #20]                  /* a DataColumnSidecar: the header's slot, then the commitments */
+4:  cmp     x21, #FORK_GLOAS                /* gloas: its slot, and no commitments (beacon-APIs v5.0.0-beta.0) */
+    b.lo    41f
+    ldr     x0, [x19, #16]
+    bl      lantern_api_qdec
+    API_LIT api_end1
+    b       7f
+41: ldr     x0, [x19, #20]                  /* a DataColumnSidecar: the header's slot, then the commitments */
     bl      lantern_api_qdec
     API_LIT api_sc_commitments
     ldr     w9, [x19, #12]
@@ -8685,6 +8819,18 @@ LOCAL_FUNCTION lantern_node_op_event
     b.eq    1f
     mov     x9, #API_TOPIC_DATA_COLUMN_SIDECAR
     cmp     x0, #GOSSIP_DATA_COLUMN_SIDECAR
+    b.eq    1f
+    mov     x9, #API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    cmp     x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    b.eq    1f
+    mov     x9, #API_TOPIC_EXECUTION_PAYLOAD_BID
+    cmp     x0, #GOSSIP_EXECUTION_PAYLOAD_BID
+    b.eq    1f
+    mov     x9, #API_TOPIC_PROPOSER_PREFERENCES
+    cmp     x0, #GOSSIP_PROPOSER_PREFERENCES
+    b.eq    1f
+    mov     x9, #API_TOPIC_EXECUTION_PAYLOAD_GOSSIP
+    cmp     x0, #GOSSIP_EXECUTION_PAYLOAD
     b.eq    1f
     cmp     x0, #GOSSIP_BEACON_ATTESTATION
     b.ne    9f

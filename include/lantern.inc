@@ -1037,6 +1037,9 @@
 .set NODE_ENVELOPE_INVALID, 7
 .set NODE_ENVELOPE_SLOT_END, 100 + 80 + 540  /* in a SignedExecutionPayloadEnvelope's SSZ bytes: the end of its payload's slot_number */
 .set NODE_ENVELOPE_FIXED, NODE_ENVELOPE_SLOT_END + 20  /* the least SSZ size of a SignedExecutionPayloadEnvelope: then its requests' 5 offsets */
+.set NODE_ENVELOPE_BUILDER, 100 + 8      /* in a SignedExecutionPayloadEnvelope's SSZ bytes: its builder_index */
+.set NODE_ENVELOPE_ROOT, 100 + 16        /* its beacon_block_root */
+.set NODE_ENVELOPE_BLOCK_HASH, 100 + 80 + 472  /* its payload's block_hash */
 .set NODE_COLUMN_GLOAS_FIXED, 56       /* a gloas DataColumnSidecar: the least SSZ size, and its first offset (at 8); fulu's is larger */
 .set NODE_COLUMN_GLOAS_SLOT, 16        /* its slot */
 .set NODE_COLUMN_GLOAS_ROOT, 24        /* its beacon_block_root */

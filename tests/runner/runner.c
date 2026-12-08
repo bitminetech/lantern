@@ -11686,9 +11686,16 @@ static void run_node_produce(const char *file, const char *dir, case_file *f) {
         uint64_t elen = 0;
         tv evp = tv_get(parts, "events");
         const uint8_t *events = evp ? tv_bytes(evp, &elen) : NULL;
-        if (!why && elen) { /* node-publish: the events of the publishes, a stream open over the case */
-            static const char ereq[] = "GET /eth/v1/events?topics=block_gossip,blob_sidecar,data_column_sidecar HTTP/1.1\r\nHost: lantern\r\n\r\n";
-            ev_open_one(&n, 0, (const uint8_t *)ereq, sizeof ereq - 1, &why);
+        if (!why && elen) { /* node-publish: the events of the publishes, a stream open over the case, of its topics */
+            tv tpp = tv_get(parts, "topics");
+            uint64_t tlen = 0;
+            const uint8_t *tp = tpp ? tv_bytes(tpp, &tlen) : (const uint8_t *)"block_gossip,blob_sidecar,data_column_sidecar";
+            if (!tpp) tlen = strlen((const char *)tp);
+            char ereq[256];
+            int w = tlen < 160 ? snprintf(ereq, sizeof ereq, "GET /eth/v1/events?topics=%.*s HTTP/1.1\r\nHost: lantern\r\n\r\n",
+                                          (int)tlen, (const char *)tp) : -1;
+            if (w < 0 || (size_t)w >= sizeof ereq) why = "the case's topics are too long";
+            else ev_open_one(&n, 0, (const uint8_t *)ereq, (uint64_t)w, &why);
         }
         tv rq = reqs + 9, rs = resps + 9, tk = tv_get(parts, "ticks") + 9, afterp = tv_get(parts, "after");
         tv af = afterp ? afterp + 9 : NULL;

@@ -129,6 +129,7 @@ The node: events, actions, sync, gossip.
 - [`lantern_node_envelope_go`](#function-lantern_node_envelope_go): moves a waiting envelope on once its block is imported.
 - [`lantern_node_envelope_gossip`](#function-lantern_node_envelope_gossip): joins a valid envelope from gossip to its block entry.
 - [`lantern_node_envelope_import`](#function-lantern_node_envelope_import): queues the import of a block's envelope.
+- [`lantern_node_envelope_import_event`](#function-lantern_node_envelope_import_event): queues an event of a block's imported envelope.
 - [`lantern_node_envelope_response`](#function-lantern_node_envelope_response): joins an envelope of an ExecutionPayloadEnvelopesByRoot response to its block entry.
 - [`lantern_node_eth1_answer`](#function-lantern_node_eth1_answer): handles the answer of the eth1 call in flight.
 - [`lantern_node_eth1_block_add`](#function-lantern_node_eth1_block_add): adds an Eth1Block to the follower's blocks.
@@ -560,7 +561,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 - `NODE_EV_ENVELOPE` (gloas): a `SignedExecutionPayloadEnvelope` joins the `NodeBlock` of its `beacon_block_root` when the block's slot is of gloas, the block is not `NODE_BLOCK_INVALID`, and it has no envelope (`NODE_ENVELOPE_NONE`): a `NODE_ACT_BYTES_PUT` of the bytes as `envelope_id`, their count as `envelope_length`, the event's `arg` as `data_available`, and `NODE_ENVELOPE_WAITING`. Other bytes are dropped: fewer than 180, a message offset other than 100, or a root of no such block.
 - An envelope in `NODE_ENVELOPE_WAITING` whose block is `NODE_BLOCK_IMPORTED` with a post-state, at its event and at its block's import: with `NODE_FLAG_ENGINE`, `NODE_ENVELOPE_PAYLOAD` with `retry` the block's slot; else its import with `PAYLOAD_STATUS_VALID` (`PAYLOAD_STATUS_NOT_VALIDATED` with `NODE_FLAG_OPTIMISTIC`).
 - The import of an envelope with a payload status: the entry's `payload_status` takes the status, the envelope `NODE_ENVELOPE_IMPORTING`, and a `NODE_WORK_IMPORT_ENVELOPE` goes with the block's post-state as `state_a`, the envelope as `data`, the block's index as `target` and the status as `arg`.
-- `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_ENVELOPE` of an envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID`, `NODE_ENVELOPE_IMPORTED`, and the waiting children of its block are tried; another result drops the envelope.
+- `NODE_EV_WORK_DONE` of `NODE_WORK_IMPORT_ENVELOPE` of an envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID`, `NODE_ENVELOPE_IMPORTED`, its events (The events, below), and the waiting children of its block are tried; another result drops the envelope.
 - A dropped envelope: `NODE_ENVELOPE_INVALID` and a `NODE_ACT_BYTES_FREE` of its bytes. A block that becomes `NODE_BLOCK_INVALID` drops its envelope. A block entry that is freed or pruned frees its envelope's bytes, and takes `NODE_ENVELOPE_NONE`.
 - `NODE_EV_PAYLOAD_ATTESTATION` (gloas): a `PayloadAttestationMessage` of 146 bytes whose `data.beacon_block_root` is a `NODE_BLOCK_IMPORTED` block with a post-state: a `NODE_ACT_BYTES_PUT` of the bytes and a `NODE_WORK_PTC_MESSAGE` with that post-state as `state_a`. Other bytes are dropped. `NODE_EV_WORK_DONE` of `NODE_WORK_PTC_MESSAGE`: a `NODE_ACT_BYTES_FREE` of its bytes.
 - `NODE_EV_WORK_DONE` of `NODE_WORK_ATTESTATION` with `LANTERN_NEED_TARGET_STATE`: the target checkpoint state, then the same attestation again with it.
@@ -580,7 +581,9 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
   - light_client_finality_update and light_client_optimistic_update: when the node publishes or forwards an update on the gossip topic of the same name (the light client gossip, below), with an entry of the topic a `NODE_WORK_API_EVENT` with the light client store as `state_c` and as `arg` the topic.
   - block_gossip: at the `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of `LANTERN_VALID` of beacon_block, its text from the root at `NodeEvent_root` and the message's slot; at the `NODE_EV_WORK_DONE` of a `NODE_WORK_PUBLISH_CHECK` of `LANTERN_VALID`, from the entry's root and slot. Each written as the block event's, with an entry of the topic.
   - blob_sidecar and data_column_sidecar: at the `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of `LANTERN_VALID` of blob_sidecar or data_column_sidecar, as for the operation topics (below); at the `NODE_EV_WORK_DONE` of a valid `NODE_WORK_PUBLISH_SIDECAR`, with an entry of the topic of the entry's fork (blob_sidecar before fulu, data_column_sidecar from fulu): a `NODE_WORK_API_EVENT` of the sidecar's bytes as for the operation topics, those of its new `NodeBlob` when the node keeps it, else a `NODE_ACT_BYTES_PUT` of them to a new id before the work and a `NODE_ACT_BYTES_FREE` of it after.
-  - The operation topics: at the `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of `LANTERN_VALID`, and for each `LANTERN_VALID` record of a `NODE_WORK_API_SUBMIT`, of the gossip topic voluntary_exit, bls_to_execution_change, proposer_slashing, attester_slashing, beacon_attestation or sync_committee_contribution_and_proof (and, from the network only, blob_sidecar and data_column_sidecar): with an entry of its event topic (beacon_attestation: `API_TOPIC_ATTESTATION` before electra, `API_TOPIC_SINGLE_ATTESTATION` from electra, by the fork of the validation), a `NODE_WORK_API_EVENT` with its bytes as `data` and as `arg` the event topic + 2^16 times the fork of the validation. It goes before any `NODE_ACT_BYTES_FREE` of those bytes: the shell runs it first.
+  - The operation topics: at the `NODE_EV_WORK_DONE` of a `NODE_WORK_GOSSIP` of `LANTERN_VALID`, and for each `LANTERN_VALID` record of a `NODE_WORK_API_SUBMIT`, of the gossip topic voluntary_exit, bls_to_execution_change, proposer_slashing, attester_slashing, beacon_attestation, sync_committee_contribution_and_proof, payload_attestation_message, execution_payload_bid or proposer_preferences (and, from the network only, blob_sidecar, data_column_sidecar and execution_payload): with an entry of its event topic (beacon_attestation: `API_TOPIC_ATTESTATION` before electra, `API_TOPIC_SINGLE_ATTESTATION` from electra, by the fork of the validation; execution_payload: `API_TOPIC_EXECUTION_PAYLOAD_GOSSIP`), a `NODE_WORK_API_EVENT` with its bytes as `data` and as `arg` the event topic + 2^16 times the fork of the validation. It goes before any `NODE_ACT_BYTES_FREE` of those bytes: the shell runs it first.
+  - execution_payload_gossip of a published envelope (beacon-api.md, publishExecutionPayloadEnvelope): at the `NODE_EV_WORK_DONE` of its `NODE_WORK_PUBLISH_CHECK` of `LANTERN_VALID`, before the publish, as for the operation topics, of the entry's envelope bytes and fork.
+  - execution_payload, then execution_payload_available: when an envelope becomes `NODE_ENVELOPE_IMPORTED`, each with an entry of its topic: a `NODE_WORK_API_EVENT` with the envelope's bytes as `data` and as `arg` the topic + 2^8 times the values (2 `execution_optimistic`, from the block's `payload_status`) (lantern_node_envelope_import_event).
   - `NODE_EV_WORK_DONE` of `NODE_WORK_API_EVENT`: `LANTERN_VALID`, the text at `NodeEvent_chunk` goes to the entries of the topic of `arg` % 2^8. Another result: no event.
   - To an entry: a `NODE_ACT_API_SEND` of the text with `last` 0, in one chunk of RFC 9112 section 7.1 with `API_STREAM_CHUNKED`; its `sent` grows by the bytes sent. When `sent` would pass `NODE_API_CHUNK`, the stream falls behind: a `NODE_ACT_API_CLOSE` of the connection in its place, and the stream ends.
 - libp2p first, before the node's events: libp2p_step with the queued events, then the `NODE_EV_P2P` events, after them in the queue. The first libp2p_step takes at most half the action room left, when that half is enough, so the notices have room. The notices of the first libp2p_step keep the action room the Room rule asks for the node's events: while they run, that room is not free to them (`lantern_node_room`). When it accepts k of n P2P events, with k < n, the P2P events it did not take leave the queue, the step handles the node's events before the next P2P event, and gives that count as `accepted`. A status of libp2p_step leaves the queue as it was.
@@ -971,9 +974,10 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
   - Before the first: `seen` with fewer free `keys` entries than the operations (sync committee messages: `SYNC_COMMITTEE_SUBNET_COUNT` times their count) gives `LANTERN_BUFFER_TOO_SMALL`, so that no check of a list adds to `seen` before one is short.
 - `NODE_WORK_POOL_CHECK`: lantern_node_gossip of the fork of the store's slot of the topic `arg` for the bytes in `data`, as for `NODE_WORK_API_SUBMIT`, with an empty `Seen` at the end of `scratch` (lantern_seen_init of a `SeenRoom` of `keys` the bytes' length / 8 + 1, and no other room): its result's code is the event's result. A `scratch` without room for that `Seen` and `LANTERN_SCRATCH_FIXED` bytes before it, a lantern_node_gossip of `LANTERN_BUFFER_TOO_SMALL`, and a `state_a` of another fork than the store's slot give `LANTERN_GOSSIP_IGNORE`.
 - `NODE_WORK_API_EVENT`: the text of the event of the topic `arg` % 2^8 (beacon-api.md, eventstream), `event: <topic>` LF `data: <JSON>` LF LF, as a ByteList at `NodeEvent_chunk` of the event; the event's `size` then covers it.
-  - blob_sidecar and data_column_sidecar: from the sidecar's bytes in `data`: `block_root` lantern_node_sidecar_root of the fork `arg` / 2^16, `index` and the header's `slot` from the bytes; for blob_sidecar `kzg_commitment` and `versioned_hash` (0x01, then the last 31 bytes of crypto_sha256 of the commitment); for data_column_sidecar each commitment of `kzg_commitments`. Bytes of no sidecar of the fork give the result `LANTERN_INVALID_ENCODING`.
+  - blob_sidecar and data_column_sidecar: from the sidecar's bytes in `data`: `block_root` lantern_node_sidecar_root of the fork `arg` / 2^16, `index` and the header's `slot` from the bytes; for blob_sidecar `kzg_commitment` and `versioned_hash` (0x01, then the last 31 bytes of crypto_sha256 of the commitment); for data_column_sidecar each commitment of `kzg_commitments`; a gloas data_column_sidecar: `block_root` its `beacon_block_root`, then `index` and `slot`. Bytes of no sidecar of the fork give the result `LANTERN_INVALID_ENCODING`.
+  - execution_payload, execution_payload_gossip and execution_payload_available: lantern_api_envelope_event_text of the envelope's bytes in `data` and the values `arg` / 2^8 % 2^8.
   - chain_reorg: `slot`, `new_head_block` and `new_head_state` from lantern_node_event_roots of `state_a`; `old_head_block` lantern_node_block_root of `data` and `old_head_state` its message's `state_root`; `depth` `arg` / 2^16.
-  - The operation topics: the JSON of lantern_node_json of the fork `arg` / 2^16, of `data` and the kind of the topic: `NODE_JSON_ATTESTATION`, `NODE_JSON_SINGLE_ATTESTATION`, `NODE_JSON_EXIT`, `NODE_JSON_BLS_CHANGE`, `NODE_JSON_PROPOSER_SLASHING`, `NODE_JSON_ATTESTER_SLASHING` or `NODE_JSON_CONTRIBUTION_AND_PROOF`, with a `JsonCursor` in `scratch`. A status of it but `LANTERN_OK` and `LANTERN_BUFFER_TOO_SMALL` gives the result `LANTERN_INVALID_ENCODING`.
+  - The operation topics: the JSON of lantern_node_json of the fork `arg` / 2^16, of `data` and the kind of the topic: `NODE_JSON_ATTESTATION`, `NODE_JSON_SINGLE_ATTESTATION`, `NODE_JSON_EXIT`, `NODE_JSON_BLS_CHANGE`, `NODE_JSON_PROPOSER_SLASHING`, `NODE_JSON_ATTESTER_SLASHING`, `NODE_JSON_CONTRIBUTION_AND_PROOF`, `NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE`, `NODE_JSON_EXECUTION_PAYLOAD_BID` or `NODE_JSON_PROPOSER_PREFERENCES`, with a `JsonCursor` in `scratch`; the last three in `{"version":"<fork>","data":…}`. A status of it but `LANTERN_OK` and `LANTERN_BUFFER_TOO_SMALL` gives the result `LANTERN_INVALID_ENCODING`.
   - light_client_finality_update and light_client_optimistic_update: `{"version":"<fork>","data":<data>}` of lantern_lc_read of `state_c` (`LC_OBJECT_FINALITY_UPDATE`, `LC_OBJECT_OPTIMISTIC_UPDATE`), the data the JSON of its bytes by lantern_node_json of its fork (`NODE_JSON_LC_FINALITY_UPDATE`, `NODE_JSON_LC_OPTIMISTIC_UPDATE`), in `scratch`. No update gives the result `LANTERN_NO_STATE_ANSWER`.
   - head: lantern_node_event_roots of the fork of the slot of `state_a`, with the node's config: `block`, `state` and the two dependent roots; `slot` the state's; `epoch_transition` and `execution_optimistic` from `arg` / 2^8 (1 and 2).
   - finalized_checkpoint: with `data`, the block's root by lantern_node_block_root of the fork of its slot and its message's `state_root`; else the block root and state root of lantern_node_event_roots of `state_a`. `epoch` `arg` / 2^16; `execution_optimistic` from `arg` / 2^8 % 2^8 (2). Bytes that do not hold a block give `LANTERN_INVALID_ENCODING`.
@@ -1815,7 +1819,7 @@ lantern_node_payload_parent(state, out) -> status
 
 ## Function `lantern_node_sidecar_root`
 
-The block root of a sidecar: hash_tree_root of its `signed_block_header.message` (beacon-api.md, eventstream: blob_sidecar and data_column_sidecar).
+The block root of a sidecar: hash_tree_root of its `signed_block_header.message`; in gloas its `beacon_block_root` (beacon-api.md, eventstream: blob_sidecar and data_column_sidecar).
 
 ### Signature
 
@@ -1834,7 +1838,7 @@ lantern_node_sidecar_root(ssz, scratch, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the root.
-- `LANTERN_INVALID_ENCODING`: a `BlobSidecar` of another length than its fixed size; a `DataColumnSidecar` shorter than its fixed part.
+- `LANTERN_INVALID_ENCODING`: a `BlobSidecar` of another length than its fixed size; a `DataColumnSidecar` shorter than its fixed part (in gloas `NODE_COLUMN_GLOAS_FIXED`).
 - `LANTERN_INVALID_EVENT`: a fork before deneb.
 - The statuses of ssz_hash_tree_root.
 
@@ -1842,6 +1846,7 @@ lantern_node_sidecar_root(ssz, scratch, out) -> status
 
 - The header: at byte 8 + `BYTES_PER_BLOB` + 96 of a `BlobSidecar`; at byte 20 of a `DataColumnSidecar`, after its index and three offsets.
 - ssz_hash_tree_root of `BeaconBlockHeader` of its 112 bytes, whose layout is that of the value.
+- Gloas: the root is the sidecar's `beacon_block_root`, at byte `NODE_COLUMN_GLOAS_ROOT`, after its index, two offsets and its slot.
 
 ### Function never
 
@@ -5859,7 +5864,7 @@ lantern_node_envelope_done(index, result)
 
 ### Function does
 
-- With the envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID` makes it `NODE_ENVELOPE_IMPORTED` and calls lantern_node_children of the block; another result calls lantern_node_envelope_drop.
+- With the envelope in `NODE_ENVELOPE_IMPORTING`: `LANTERN_VALID` makes it `NODE_ENVELOPE_IMPORTED`, calls lantern_node_envelope_import_event of `API_TOPIC_EXECUTION_PAYLOAD`, then of `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`, then lantern_node_children of the block; another result calls lantern_node_envelope_drop.
 
 ### Function never
 
@@ -6101,6 +6106,42 @@ lantern_node_envelope_import(index, status)
 - Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; the scratch in x23, r14, s5; the actions in x24, r15, s6.
 - Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
 - Argument order: `index`, `status`.
+
+## Function `lantern_node_envelope_import_event`
+
+Queues an event of a block's imported envelope.
+
+### Signature
+
+```
+lantern_node_envelope_import_event(topic)
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `topic` | input | u64 in a register: `API_TOPIC_EXECUTION_PAYLOAD` or `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE` |
+
+### Function does
+
+- With an entry of the topic (lantern_node_api_subscribed): a `NODE_WORK_API_EVENT` with the envelope's bytes (`envelope_id`) as `data` and as `arg` the topic + 2^8 times the values: 2 `execution_optimistic` when the entry's `payload_status` is `PAYLOAD_STATUS_NOT_VALIDATED`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_envelope_import_event`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1; the actions in x24, r15, s6; the block's `NodeBlock` in x22, r13, s4.
+- Argument order: `topic`.
 
 ## Function `lantern_node_envelope_response`
 
@@ -12448,7 +12489,7 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
   - A fulu case with column sidecars syncs again with a new node and a peer whose MetaData gives `CUSTODY_REQUIREMENT` custody groups and whose answers hold no sidecars: each DataColumnSidecarsByRange of the node must ask for the columns of get_custody_groups(the peer's node ID, `CUSTODY_REQUIREMENT`), in ascending order, and no block of the chain with blob commitments, and no later one, may be `NODE_BLOCK_IMPORTED`.
   - A case with sidecars syncs again with a new node and a peer whose answers hold no sidecars until the first block with them waits for them (in fulu, a peer of every custody group). Then its answers hold them, and the node gets a tick of a slot later, at least `NODE_SIDECAR_RETRY_MS`: the node must ask for them again (the sidecar retry), import each block of the chain, and pass the checks of the first sync.
   - A fulu case with column sidecars syncs again the same way, with a peer of every custody group whose answers leave out the lowest column of `columns` until the first block with sidecars waits. Until then each DataColumnSidecarsByRange must ask for every column of `columns`, or that column only (a retry). Then a tick `NODE_SIDECAR_RETRY_MS` later: each DataColumnSidecarsByRange must ask for that column only, and the peer's answers hold the other columns of `columns` too, copies of those the node holds. The node must import each block of the chain, and each `NodeBlob` entry must be `NODE_BLOB_VALID`, at most one of a root and index, or `NODE_BLOB_FREE`.
-- Lantern's cases `<preset>-<fork>-node-api.bin` of altair to fulu, made by tests/generator/node.py with the pinned spec: the anchor of the `p2p` cases, an `ApiIdentity`, a time, and requests with the response of each, written by the rules of [lantern_node_api_event](beacon-api.md#function-lantern_node_api_event) from the spec's values.
+- Lantern's cases `<preset>-<fork>-node-api.bin` of altair to gloas, made by tests/generator/node.py with the pinned spec: the anchor of the `p2p` cases, an `ApiIdentity`, a time, and requests with the response of each, written by the rules of [lantern_node_api_event](beacon-api.md#function-lantern_node_api_event) from the spec's values.
   - The runner gives the node a `NODE_EV_TICK` of the time and a `NODE_EV_API_IDENTITY`, then each request on its own connection: lantern_http_request with `head_max` 16384 and `body_max` 1048576, then a `NODE_EV_API` of its `HttpRequest`, of `LANTERN_OK` or `LANTERN_INVALID_HTTP`; it plays the shell until the node settles.
   - The bytes of the connection's `NODE_ACT_API_SEND` actions must be the case's response, the last with `last` 1 and no other; the connection must get one `NODE_ACT_API_CLOSE` after them when the case says it closes, else none.
   - Requests: each operation the node answers; the head by `head` and by its root, and another root (404); produceBlockV3 of the head's slot, and publishBlockV2 and publishBlindedBlockV2 with no body (400, or 503 while syncing); each other operation (501); route faults (400, 404, 405 with `Allow`, 406, 414, 415); faulty requests (400, 413, 431, 501, 505); `Connection: close`; HTTP/1.0 with and without `keep-alive`; getHealth with `syncing_status`; getStateV2 of `head` as JSON and as SSZ, over HTTP/1.1 and HTTP/1.0; getBlockV2 of `head`, whose anchor block has no bytes (404).
@@ -12471,6 +12512,7 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
   - Lookup requests, the states from process_slots of the anchor state: getBlockRoot, getBlockHeader, getBlockV2, getBlockAttestationsV2, getBlindedBlock and getSignedExecutionPayloadEnvelope of `head`, `finalized`, `genesis`, the anchor's slot and the slots before and after it, the anchor's root and another root; getStateRoot, getStateFork and getStateFinalityCheckpoints of `head`, `finalized`, `justified`, `genesis`, the anchor's slot, each slot after it to the store's slot and the slot after that, the anchor state's root, the root of the state of the anchor's slot + 1, and another root; getStateV2 as JSON of `finalized` and of the anchor's slot + 2; getStateRandao, getEpochSyncCommittees and getProposerLookahead of `head`, `finalized`, `genesis`, another root, the root of the state of the anchor's slot + 1 and that slot, getProposerLookahead of `head` as SSZ, getStatePtc of those state ids, of `head` at the slots of the first epoch before get_ptc's window of its epoch, the second slot of that window, a slot of its epoch, the last and first slots in and past that window and 2^64 - 1, and of `head` as SSZ with and without a slot, getStateRandao of `head` at the epochs 0, the anchor's epoch - 1, it, + 1 and + EPOCHS_PER_HISTORICAL_VECTOR, and getEpochSyncCommittees of `head` at the epochs 0, the anchor's, and the first of the next two sync committee periods. The anchor state has the sync committees of genesis (both get_next_sync_committee) from altair; from electra three pending deposits of slots past the finalized one, two pending partial withdrawals and two pending consolidations of a source that is not withdrawable, which the epochs keep; from gloas the four builders of BUILDER_STATUSES (active, pending, exited, and pending at the finalized epoch), two builder pending withdrawals and two builder pending payments, with its finalized checkpoint at the epoch before. getPendingDeposits, getPendingPartialWithdrawals, getPendingConsolidations, getBuilderPendingPayments and getBuilderPendingWithdrawals of the state ids of the reads above, of `head` as SSZ, and over HTTP/1.0.
   - getLiveness, with an anchor state whose `current_epoch_participation` flags are 1 for validator 2 and 4 for validator 6, and whose `previous_epoch_participation` flags are 7 for validator 5: the epoch of the store's slot, the one before and the one after, with indices of those validators and others, one past the validator count and one twice; the epochs past those (400); no body, an empty array, a public key (400); over HTTP/1.0; one while the runner holds `NODE_FLAG_SYNCING`. In the pools case, after its POSTs: the same epochs with the indices of the attesters, aggregators, sync committee members and contribution aggregators the POSTs named. The answers: beacon-api.md's rules with the spec module's `Seen` of the requests before.
   - The operation events, in the pools case: an eventstream of the operation topics (beacon-api.md) over HTTP/1.1 before the POSTs, its request once, its connection open to the case's end (the case's `streams` byte of the request is 2). After the last request its bytes must be its head, then the event of each valid operation of the POSTs in order, each in one chunk; then the runner gives a `NODE_EV_API_CLOSED` of it. While it is open, the node may hold its `NodeApi` entry after each answer.
+  - From gloas, the same in the cases of getPoolPayloadAttestations and of the local messages, with an eventstream of `payload_attestation_message,execution_payload_bid,proposer_preferences`: the event of each valid message, `{"version":"gloas","data":<its JSON>}`.
   - getStateV2 of `head` as SSZ with the small event, and a `NODE_EV_API_CLOSED` of the connection after its first chunk: the connection must get no more actions, and the node must hold no `NodeApi` entry and must free the state's bytes.
 - The `fork_choice-get_head` and `fork_choice-on_block` cases in node mode, after their steps: getBlockHeader of `head` must answer 200 with the node's `head_root` as `root` and the slot of its block, and getStateFinalityCheckpoints of `head` with the checkpoints of the post-state the node keeps for the head, getDebugChainHeadsV2 with the leaves of the node's store, getDebugForkChoice with the store's checkpoints and nodes, each weight lantern_get_weight of its node, and getDebugForkChoiceV2 with the store's checkpoints and a `NodeV2` for each payload status of each block, each weight lantern_get_weight of its node, as beacon-api.md gives them.
   - The chain: the case's valid blocks from the node's `head_root` by `parent_root`. For each slot after the anchor's to the head's, getBlockRoot of the slot must answer the root of the chain's block of that slot, or 404 for a slot with none.
@@ -12530,7 +12572,7 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
   - `builder_late`: as `builder_bid`, its JSON request with no answer from the builder; `after` its time + 1000: then the local block.
   - `builder_unhealthy`: as `builder_bid`, on an anchor at epoch `ANCHOR_EPOCH` + 4 whose finalized epoch is 0: its JSON request with no getHeader, the local block.
   - `builder_closed`: as `builder_bid`, its JSON request, with `closes` 40 (as `closed`); each getHeader answered with the bid.
-- Lantern's cases `<preset>-<fork>-node-publish.bin` of altair to fulu, made by tests/generator/node.py with the pinned spec, run as the node-produce cases: the empty_pool block of the node-produce cases on an anchor at epoch 0 (on_block's shuffling dependent root of a later epoch is a block of the store there), signed with its proposer's test key, from deneb in a `SignedBlockContents` with no blobs. The spec's gossip validation, state_transition and on_block give each block's verdict, which the generator checks.
+- Lantern's cases `<preset>-<fork>-node-publish.bin` of altair to gloas, made by tests/generator/node.py with the pinned spec, run as the node-produce cases: the empty_pool block of the node-produce cases on an anchor at epoch 0 (on_block's shuffling dependent root of a later epoch is a block of the store there), signed with its proposer's test key, from deneb in a `SignedBlockContents` with no blobs. The spec's gossip validation, state_transition and on_block give each block's verdict, which the generator checks.
   - The events, in each case but the closed ones: an eventstream of `block_gossip,blob_sidecar,data_column_sidecar` over HTTP/1.1 is open before the requests. After the case its bytes must be the event of each block whose check passes and of each sidecar the node publishes, in order, each in one chunk, the case's `events` (beacon-api.md).
   - `published`: the block with `broadcast_validation=consensus_and_equivocation` (200), getBlockRoot of `head` (the block's root), then the block again in SSZ with no level (200: a block the node holds).
   - `refused`: at `consensus`, the block signed with another validator's key, the block with `Eth-Consensus-Version` of the fork before, and the block with another `state_root` signed by its proposer (each 400); then getBlockRoot of `head` (the anchor's root).
@@ -12543,7 +12585,18 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
     - `blinded_refused`: at `consensus`, the block signed with another key, the block with `Eth-Consensus-Version` of the fork before, the block with another `state_root` signed by its proposer, and a header with a zero `block_hash` signed by its proposer (each 400, no builder call).
     - `blinded_builder_error`: the builder answers 400: 500.
     - `blinded_no_builder`: with `builder` 0: 500.
-  - Each case names the block's `root` and the SSZ bytes of the `sidecars` the node must keep: after the requests, its `NodeBlob` entries of that root in `NODE_BLOB_VALID` must be those sidecars at their indices, each of them before fulu, and in fulu one for each column of `Node_columns`; none for the cases with no blobs and for `bad_proof`. The runner loads the KZG trusted setup for the sidecars' checks, and gives a step that asks for scratch twice the room, as the app does.
+  - Each case names the block's `root` and the SSZ bytes of the `sidecars` the node must keep: after the requests, its `NodeBlob` entries of that root in `NODE_BLOB_VALID` must be those sidecars at their indices, each of them before fulu, and from fulu one for each column of `Node_columns`; none for the cases with no blobs and for `bad_proof`. The runner loads the KZG trusted setup for the sidecars' checks, and gives a step that asks for scratch twice the room, as the app does.
+  - Gloas: the envelope cases (beacon-api.md, publishExecutionPayloadEnvelope), in place of those above, on an anchor at epoch 0 whose `latest_block_hash` is 0x11 bytes. The block of each: a self-build of the proposer of the slot after the anchor's, its bid of no value, with the `block_hash` of compute_execution_block_hash of its payload, signed with the test keys, and published through publishBlockV2 at `consensus` at the start of its slot (200). The spec's gossip validation and on_execution_payload_envelope give each verdict, which the generator checks.
+    - The events: an eventstream of the case's `topics` over HTTP/1.1 is open before the requests, `block_gossip,execution_payload_gossip,execution_payload,execution_payload_available` but in `blobs_ssz`. After the case its bytes must be the case's `events`: the block's block_gossip event, then of a valid envelope its execution_payload_gossip, execution_payload (`execution_optimistic` false) and execution_payload_available events.
+    - `envelope`: the envelope at `consensus_and_equivocation` with `Eth-Blob-Data-Included` false (200).
+    - `envelope_ssz`: the envelope in SSZ at the default level (200).
+    - `envelope_contents`: a `SignedExecutionPayloadEnvelopeContents` of the envelope with no blobs, with `Eth-Blob-Data-Included` true (200).
+    - `refused`: the envelope signed with another key at `consensus`, with `Eth-Consensus-Version` fulu, and with another `beacon_block_root` (each 400); then the envelope (200).
+    - `closed`: the envelope's request with `closes` 40, as `closed` above.
+    - `blobs`: a block whose bid has the commitments of two blobs; its envelope in a Contents with the blobs and their cell proofs (compute_cells_and_kzg_proofs), in JSON at `consensus` (200). Its sidecars: those of get_data_column_sidecars.
+    - `blobs_ssz`: as `blobs`, in SSZ at the default level, with a stream of `data_column_sidecar`: the event of each sidecar the node publishes, in order.
+    - `no_blobs`: that block's envelope alone, with `Eth-Blob-Data-Included` false (400).
+    - `bad_proof`: as `blobs`, the proofs of cells 0 and 1 of the first blob swapped (400).
 - Lantern's cases `<preset>-<fork>-node-events.bin` of altair to fulu, made by tests/generator/node.py with the pinned spec: one for each `fork_choice-get_head` and `fork_choice-on_block` case, named after its handler and its name, `get_head/` or `on_block/` and the case's name. Its part `events` is a list with the text of the events (beacon-api.md, eventstream) the node must send in each step of the case, from a replay of the steps with the spec module:
   - get_forkchoice_store of the anchor state and block; a tick: on_tick of the step's seconds times 1000; a valid block: on_block, then on_attestation with `is_from_block` true of each attestation of its body and on_attester_slashing of each attester slashing, with the step's blobs and proofs (deneb, electra) or columns (fulu) as the data of retrieve_blobs_and_proofs or retrieve_column_sidecars; an attestation and an attester slashing: on_attestation and on_attester_slashing; a step with `valid` false, or a block the store holds already, as the node skips it: no change. A valid step the spec module refuses, or a `checks` step whose head is not the replay's, stops the generator.
   - The texts of a step: a block event for a valid block; then, when get_head is not the head of the last head event (at first the anchor's root), a chain_reorg event when get_ancestor of the new head at the old head's slot is not the old head or that slot is not below the new head's, with the depth of beacon-api.md from get_ancestor of both heads at each slot, then a head event; then a finalized_checkpoint event when the store's finalized epoch is above that of the last one (at first the anchor store's).

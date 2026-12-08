@@ -7026,7 +7026,11 @@ LOCAL_FUNCTION lantern_node_publish_done
 24: mov     S7(%rsp), %rdi
     call    lantern_node_try_import
     LEAVE 0
-26: testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)  # CHECK of an envelope: subscribed, out on execution_payload; then to its block's entry
+26: mov     $GOSSIP_EXECUTION_PAYLOAD, %edi # CHECK of an envelope: its execution_payload_gossip event (node.md, The events)
+    mov     NodeApi_filter_slot(%r13), %rsi
+    mov     NodeApi_fork(%r13), %rdx
+    call    lantern_node_op_event
+    testq   $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)  # subscribed, out on execution_payload; then to its block's entry
     jz      27f
     mov     $GOSSIP_EXECUTION_PAYLOAD, %edi
     lea     NodeEvent_chunk(%r12), %rsi
@@ -8130,6 +8134,15 @@ LOCAL_FUNCTION lantern_node_api_event_run
     mov     $NODE_JSON_SINGLE_ATTESTATION, %edx
     cmp     $API_TOPIC_SINGLE_ATTESTATION, %rax
     je      11f
+    mov     $NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE, %edx
+    cmp     $API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, %rax
+    je      11f
+    mov     $NODE_JSON_EXECUTION_PAYLOAD_BID, %edx
+    cmp     $API_TOPIC_EXECUTION_PAYLOAD_BID, %rax
+    je      11f
+    mov     $NODE_JSON_PROPOSER_PREFERENCES, %edx
+    cmp     $API_TOPIC_PROPOSER_PREFERENCES, %rax
+    je      11f
     mov     $NODE_JSON_CONTRIBUTION_AND_PROOF, %edx
     cmp     $API_TOPIC_CONTRIBUTION_AND_PROOF, %rax
     jne     12f
@@ -8156,7 +8169,30 @@ LOCAL_FUNCTION lantern_node_api_event_run
     test    %rax, %rax
     jz      55b
     jmp     41f
-12: cmp     $API_TOPIC_BLOB_SIDECAR, %rax   # a sidecar topic: its fields from its bytes
+12: cmp     $API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE, %rax  # an envelope topic: its fields from its bytes
+    jb      14f
+    cmp     $API_TOPIC_EXECUTION_PAYLOAD_GOSSIP, %rax
+    ja      14f
+    cmpq    $0, S7(%rsp)
+    je      41f
+    mov     S10(%rsp), %rax                 # the text, in the event
+    sub     $NodeEvent_chunk, %rax
+    and     $-8, %rax
+    cmp     $64, %rax
+    jb      71f
+    mov     %rax, NodeEvent_chunk(%r15)
+    lea     NodeEvent_chunk(%r15), %rdi
+    mov     S9(%rsp), %rsi
+    mov     S7(%rsp), %rdx
+    mov     S8(%rsp), %rcx
+    mov     ApiView_event_flags(%rcx), %rcx
+    call    lantern_api_envelope_event_text
+    cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
+    je      71f
+    test    %rax, %rax
+    jz      55b
+    jmp     41f
+14: cmp     $API_TOPIC_BLOB_SIDECAR, %rax   # a sidecar topic: its fields from its bytes
     je      13f
     cmp     $API_TOPIC_DATA_COLUMN_SIDECAR, %rax
     jne     8f
@@ -8451,12 +8487,35 @@ LOCAL_FUNCTION lantern_api_op_event_text
     API_LIT api_ev_t_proposer
     jmp     7f
 5:  cmpq    $API_TOPIC_ATTESTER_SLASHING, S7(%rsp)
-    jne     6f
+    jne     51f
     API_LIT api_ev_t_attester
+    jmp     7f
+51: cmpq    $API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, S7(%rsp)
+    jne     52f
+    API_LIT api_ev_t_ptc_message
+    jmp     7f
+52: cmpq    $API_TOPIC_EXECUTION_PAYLOAD_BID, S7(%rsp)
+    jne     53f
+    API_LIT api_ev_t_bid
+    jmp     7f
+53: cmpq    $API_TOPIC_PROPOSER_PREFERENCES, S7(%rsp)
+    jne     6f
+    API_LIT api_ev_t_prefs
     jmp     7f
 6:  API_LIT api_ev_t_contribution
 7:  API_LIT api_ev_data
-    test    %r15, %r15
+    mov     S7(%rsp), %rax                  # the gloas topics: {"version":"<fork>","data":
+    cmp     $API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, %rax
+    je      70f
+    cmp     $API_TOPIC_EXECUTION_PAYLOAD_BID, %rax
+    je      70f
+    cmp     $API_TOPIC_PROPOSER_PREFERENCES, %rax
+    jne     71f
+70: API_LIT api_pa_version
+    mov     L(%rsp), %rdi
+    call    lantern_api_fork_name
+    API_LIT api_g_data
+71: test    %r15, %r15
     jnz     9f
     lea     24(%rbx), %rax                  # the JSON after the bytes so far
     mov     %r12, %rcx
@@ -8480,7 +8539,15 @@ LOCAL_FUNCTION lantern_api_op_event_text
     jnz     8f
     mov     16(%rbx), %rax
     lea     24(%rbx,%rax), %r12
-    API_LIT api_ev_lf2
+    mov     S7(%rsp), %rax
+    cmp     $API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, %rax
+    je      72f
+    cmp     $API_TOPIC_EXECUTION_PAYLOAD_BID, %rax
+    je      72f
+    cmp     $API_TOPIC_PROPOSER_PREFERENCES, %rax
+    jne     73f
+72: API_LIT api_end1
+73: API_LIT api_ev_lf2
     test    %r15, %r15
     jnz     9f
     lea     24(%rbx), %rax
@@ -8495,6 +8562,78 @@ LOCAL_FUNCTION lantern_api_op_event_text
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 16
 END_FUNCTION lantern_api_op_event_text
+
+/*
+ * (out rdi, topic rsi, ssz rdx, flags rcx) -> rax: the text of the event of
+ * execution_payload_available, execution_payload or execution_payload_gossip (beacon-api.md,
+ * eventstream) from the bytes of a SignedExecutionPayloadEnvelope: event: <topic> LF data:
+ * {"slot":…,…} LF LF, into the ByteList out, its count set; LANTERN_OK, LANTERN_BUFFER_TOO_SMALL,
+ * or LANTERN_INVALID_ENCODING. The writer's registers; rbx out, rbp the bytes, S7 the topic, S8 the
+ * flags.
+ */
+LOCAL_FUNCTION lantern_api_envelope_event_text
+    ENTER 0
+    mov     %rdi, %rbx
+    mov     %rsi, S7(%rsp)
+    mov     %rcx, S8(%rsp)
+    cmpq    $NODE_ENVELOPE_SLOT_END, 16(%rdx)   # the fixed part, to its payload's slot_number
+    jb      8f
+    mov     8(%rdx), %rbp
+    add     %rdx, %rbp
+    mov     $1, %r13d
+    xor     %r15d, %r15d
+    lea     24(%rbx), %r12
+    mov     (%rbx), %r14
+    add     %rbx, %r14
+    API_LIT api_ev_event
+    cmpq    $API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE, S7(%rsp)
+    jne     1f
+    API_LIT api_ev_t_available
+    jmp     3f
+1:  cmpq    $API_TOPIC_EXECUTION_PAYLOAD, S7(%rsp)
+    jne     2f
+    API_LIT api_ev_t_envelope
+    jmp     3f
+2:  API_LIT api_ev_t_envelope_gossip
+3:  API_LIT api_ev_data
+    API_LIT api_ev_slot
+    mov     (NODE_ENVELOPE_SLOT_END - 8)(%rbp), %rdi    # the payload's slot_number
+    call    lantern_api_qdec
+    cmpq    $API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE, S7(%rsp)
+    je      4f
+    API_LIT api_ev_builder_index
+    mov     NODE_ENVELOPE_BUILDER(%rbp), %rdi
+    call    lantern_api_qdec
+    API_LIT api_ev_block_hash
+    lea     NODE_ENVELOPE_BLOCK_HASH(%rbp), %rdi
+    mov     $32, %esi
+    call    lantern_api_qhex
+4:  API_LIT api_ev_block_root
+    lea     NODE_ENVELOPE_ROOT(%rbp), %rdi
+    mov     $32, %esi
+    call    lantern_api_qhex
+    cmpq    $API_TOPIC_EXECUTION_PAYLOAD, S7(%rsp)
+    jne     5f
+    API_LIT api_u_optimistic
+    mov     S8(%rsp), %rdi                  # execution_optimistic: bit 1 of the flags
+    shr     $1, %edi
+    and     $1, %edi
+    call    lantern_api_bool
+5:  API_LIT api_ev_end
+    test    %r15, %r15
+    jnz     9f
+    lea     24(%rbx), %rax
+    mov     %r12, %rcx
+    sub     %rax, %rcx
+    movq    $24, 8(%rbx)
+    mov     %rcx, 16(%rbx)
+    xor     %eax, %eax
+    LEAVE 0
+8:  mov     $LANTERN_INVALID_ENCODING, %eax
+    LEAVE 0
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    LEAVE 0
+END_FUNCTION lantern_api_envelope_event_text
 
 /*
  * (out rdi, state rsi, attributes rdx, proposer rcx, head root r8, ForkchoiceState r9; the fork
@@ -8656,6 +8795,7 @@ LOCAL_FUNCTION lantern_api_sidecar_event_text
     add     %rdx, %rbp
     mov     16(%rdx), %rax
     mov     %rax, S8(%rsp)
+    mov     %r10, (L + 136)(%rsp)           # the fork
     mov     %rdx, %rdi                      # block_root: lantern_node_sidecar_root
     mov     %rcx, %rsi
     lea     L(%rsp), %rdx
@@ -8711,7 +8851,13 @@ LOCAL_FUNCTION lantern_api_sidecar_event_text
     call    lantern_api_qhex
     API_LIT api_end1
     jmp     7f
-4:  mov     20(%rbp), %rdi                  # a DataColumnSidecar: the header's slot, then the commitments
+4:  cmpq    $FORK_GLOAS, (L + 136)(%rsp)    # gloas: its slot, and no commitments (beacon-APIs v5.0.0-beta.0)
+    jb      41f
+    mov     16(%rbp), %rdi
+    call    lantern_api_qdec
+    API_LIT api_end1
+    jmp     7f
+41: mov     20(%rbp), %rdi                  # a DataColumnSidecar: the header's slot, then the commitments
     call    lantern_api_qdec
     API_LIT api_sc_commitments
     mov     12(%rbp), %eax
@@ -8793,6 +8939,18 @@ LOCAL_FUNCTION lantern_node_op_event
     je      1f
     mov     $API_TOPIC_DATA_COLUMN_SIDECAR, %eax
     cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %rdi
+    je      1f
+    mov     $API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, %eax
+    cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
+    je      1f
+    mov     $API_TOPIC_EXECUTION_PAYLOAD_BID, %eax
+    cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi
+    je      1f
+    mov     $API_TOPIC_PROPOSER_PREFERENCES, %eax
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rdi
+    je      1f
+    mov     $API_TOPIC_EXECUTION_PAYLOAD_GOSSIP, %eax
+    cmp     $GOSSIP_EXECUTION_PAYLOAD, %rdi
     je      1f
     cmp     $GOSSIP_BEACON_ATTESTATION, %rdi
     jne     9f

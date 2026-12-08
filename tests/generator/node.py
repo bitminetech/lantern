@@ -1556,7 +1556,10 @@ def envelope_publish_cases(fork, preset):
     the node holding the column sidecars of its columns. blobs_ssz: in SSZ. no_blobs: that envelope alone,
     the header false (400: no blobs cached). bad_proof: the proofs of cells 0 and 1 of blob 0 swapped
     (400). closed: the envelope's request with its connection closed after each number of the node's steps
-    up to PUBLISH_CLOSES, then answered."""
+    up to PUBLISH_CLOSES, then answered. The events (beacon-api.md, eventstream), a stream open over each
+    case but closed: of block_gossip and the envelope topics, block_gossip at the block's check, then at
+    the envelope's check execution_payload_gossip, and at its import execution_payload and
+    execution_payload_available; blobs_ssz: of data_column_sidecar, the event of each sidecar in order."""
     import dataclasses
     import json_codec
     import reqresp
@@ -1660,7 +1663,26 @@ def envelope_publish_cases(fork, preset):
                 version.encode() + b"\r\nEth-Blob-Data-Included: " + (b"true" if included else b"false") +
                 b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
 
-    def case(name, reqs, resps, closes=0, held=(), block_root=root):
+    def chunk(text):
+        return b"%04x\r\n" % len(text) + text + b"\r\n"
+
+    def block_event(sb):  # block_gossip: the block's slot and root
+        return chunk(b'event: block_gossip\ndata: {"slot":' + q(sb.message.slot) + b',"block":' +
+                     qhex(spec.hash_tree_root(sb.message)) + b"}\n\n")
+
+    def envelope_events(e):  # execution_payload_gossip, execution_payload, execution_payload_available
+        m = e.message
+        head = b'{"slot":' + q(m.payload.slot_number)
+        full = (head + b',"builder_index":' + q(m.builder_index) + b',"block_hash":' + qhex(m.payload.block_hash) +
+                b',"block_root":' + qhex(m.beacon_block_root))
+        return (chunk(b"event: execution_payload_gossip\ndata: " + full + b"}\n\n") +
+                chunk(b"event: execution_payload\ndata: " + full + b',"execution_optimistic":false}\n\n') +
+                chunk(b"event: execution_payload_available\ndata: " + head + b',"block_root":' + qhex(m.beacon_block_root) +
+                      b"}\n\n"))
+    events_head = stream_head(b"HTTP/1.1", b"")
+    topics = b"block_gossip,execution_payload_gossip,execution_payload,execution_payload_available"
+
+    def case(name, reqs, resps, closes=0, held=(), block_root=root, events=b"", topics=topics):
         return "publish", name, {
             "anchor_state": bytes(state.encode_bytes()),
             "anchor_block": bytes(anchor_block.encode_bytes()),
@@ -1673,14 +1695,18 @@ def envelope_publish_cases(fork, preset):
             "closes": closes,
             "root": bytes(block_root),
             "sidecars": list(held),
-            "events": b"",
+            "events": events,
+            "topics": topics,
         }
     first = block_post(signed)
-    yield case("envelope", [first, post(env, level=b"consensus_and_equivocation")], [response(200), response(200)])
-    yield case("envelope_ssz", [first, post(env, ssz=True)], [response(200), response(200)])
-    yield case("envelope_contents", [first, post(contents(env, [], []), included=True)], [response(200), response(200)])
+    published = events_head + block_event(signed) + envelope_events(env)
+    yield case("envelope", [first, post(env, level=b"consensus_and_equivocation")], [response(200), response(200)],
+               events=published)
+    yield case("envelope_ssz", [first, post(env, ssz=True)], [response(200), response(200)], events=published)
+    yield case("envelope_contents", [first, post(contents(env, [], []), included=True)], [response(200), response(200)],
+               events=published)
     yield case("refused", [first, post(bad_sig, level=b"consensus"), post(env, version="fulu"), post(other), post(env)],
-               [response(200), error(400), error(400), error(400), response(200)])
+               [response(200), error(400), error(400), error(400), response(200)], events=published)
     yield case("closed", [first, post(env)], [response(200), response(200)], closes=PUBLISH_CLOSES)
     # with blobs: the cells and proofs of each blob; the bad ones swap the proofs of cells 0 and 1 of blob 0
     bsigned, bpost, benv, _ = run(spec, schedule(fork), lambda: make(True))
@@ -1711,13 +1737,16 @@ def envelope_publish_cases(fork, preset):
     kept = [bytes(sc.encode_bytes()) for sc in sidecars]
     bfirst = block_post(bsigned)
     good_c, bad_c = contents(benv, proofs, blobs), contents(benv, bad_proofs, blobs)
+    column_events = b"".join(chunk(b'event: data_column_sidecar\ndata: {"block_root":' + qhex(broot) + b',"index":' +
+                                   q(sc.index) + b',"slot":' + q(sc.slot) + b"}\n\n") for sc in sidecars)
     yield case("blobs", [bfirst, post(good_c, included=True, level=b"consensus")], [response(200), response(200)],
-               held=kept, block_root=broot)
+               held=kept, block_root=broot, events=events_head + block_event(bsigned) + envelope_events(benv))
     yield case("blobs_ssz", [bfirst, post(good_c, included=True, ssz=True)], [response(200), response(200)],
-               held=kept, block_root=broot)
-    yield case("no_blobs", [bfirst, post(benv)], [response(200), error(400)], block_root=broot)
+               held=kept, block_root=broot, events=events_head + column_events, topics=b"data_column_sidecar")
+    yield case("no_blobs", [bfirst, post(benv)], [response(200), error(400)], block_root=broot,
+               events=events_head + block_event(bsigned))
     yield case("bad_proof", [bfirst, post(bad_c, included=True, level=b"consensus")], [response(200), error(400)],
-               block_root=broot)
+               block_root=broot, events=events_head + block_event(bsigned))
 
 
 # ---------------------------------------------------------------- Block publishing (beacon-api.md, publishBlockV2)
@@ -3454,6 +3483,26 @@ def gossip_result(spec, fn, *args):
 PTC_TIME_MS = 200  # the ptc case's clock: this long after the start of the anchor's slot
 
 
+GLOAS_OP_TOPICS = b"topics=payload_attestation_message,execution_payload_bid,proposer_preferences"
+
+
+def gloas_op_events(fork, by_name, add):
+    """The events of the gloas operation topics (beacon-api.md, eventstream): a stream open from here to the
+    case's end, its bytes in a box; the returned function adds the event of a valid item of a topic,
+    {"version":"<fork>","data":<its JSON>}."""
+    import api_route
+    from json_codec import to_json
+    box = [stream_head(b"HTTP/1.1", b"")]
+    add("events_gloas_operations", api_route.request(by_name["eventstream"]["method"], api_route.fill(by_name["eventstream"], None),
+                                                     GLOAS_OP_TOPICS), want=lambda c, k: box, stream=2)
+
+    def event(topic, item):
+        text = (b"event: " + topic + b'\ndata: {"version":"' + fork.encode() + b'","data":' + to_json(item).encode() +
+                b"}\n\n")
+        box[0] += b"%04x\r\n" % len(text) + text + b"\r\n"
+    return event
+
+
 def ptc_requests(spec, fork, v, by_name, add):
     """getPoolPayloadAttestations (beacon-api.md) of a node whose clock is in its anchor's slot: the
     pool empty; submitPayloadAttestationMessages of four valid messages of the anchor's block by members
@@ -3512,6 +3561,9 @@ def ptc_requests(spec, fork, v, by_name, add):
         items.append(pa)
     get = by_name["getPoolPayloadAttestations"]
     post = by_name["submitPayloadAttestationMessages"]
+    event = gloas_op_events(fork, by_name, add)
+    for m in msgs:  # each valid message of the first post, in order
+        event(b"payload_attestation_message", m)
 
     def listing(chosen, ssz=False):
         if ssz:
@@ -3586,17 +3638,22 @@ def local_requests(spec, fork, v, by_name, add):
         return response(400, body + b"}", close=close, keep_alive=keep_alive)
 
     kept = []  # the valid preferences, in the order the pool takes them
+    event = gloas_op_events(fork, by_name, add)
 
     def post(name, op_name, items, body, validate, many, content_type=b"application/json", version=None):
         """items: the decoded items, or None for a body the node refuses whole."""
         answers = []
-        for _ in range(2):
+        for run_index in range(2):
             if items is None:
                 answers.append(("bad", None))
                 continue
             results = [gossip_result(spec, validate, seen, store, x, v["time_ms"]) for x in items]
             if validate is spec.validate_proposer_preferences_gossip:
                 kept.extend(x for x, r in zip(items, results) if r == "VALID")
+            for x, r in zip(items, results):  # the events of the first run: each valid item's
+                if r == "VALID" and run_index == 0:
+                    event(b"proposer_preferences" if validate is spec.validate_proposer_preferences_gossip
+                          else b"execution_payload_bid", x)
             failures = [i for i, r in enumerate(results) if r == "REJECT"]
             answers.append(("ok", None) if not failures else ("bad", failures if many else None))
         if answers[0] != answers[1]:

@@ -87,6 +87,7 @@ The Beacon API: HTTP, JSON and answers.
 - [`lantern_api_dec`](#function-lantern_api_dec): writes a number in decimal.
 - [`lantern_api_dec256`](#function-lantern_api_dec256): writes a 256-bit number in decimal.
 - [`lantern_api_duties_json`](#function-lantern_api_duties_json): writes the JSON of getAttesterDuties.
+- [`lantern_api_envelope_event_text`](#function-lantern_api_envelope_event_text): the text of an event of an envelope topic.
 - [`lantern_api_event_text`](#function-lantern_api_event_text): the text of an event of a topic.
 - [`lantern_api_failure_bits`](#function-lantern_api_failure_bits): writes the failures of a local entry of submitProposerPreferences.
 - [`lantern_api_failures`](#function-lantern_api_failures): writes the failures of a NODE_WORK_API_SUBMIT.
@@ -3608,6 +3609,54 @@ lantern_api_duties_json()
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64, x86-64, RISC-V: the writer of lantern_api_put.
 
+## Function `lantern_api_envelope_event_text`
+
+The text of an event of an envelope topic.
+
+### Signature
+
+```
+lantern_api_envelope_event_text(out, topic, ssz, flags) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `out` | output | ByteList, its count set |
+| `topic` | input | u64 in a register: `API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE`, `API_TOPIC_EXECUTION_PAYLOAD` or `API_TOPIC_EXECUTION_PAYLOAD_GOSSIP` |
+| `ssz` | input | ByteList: the SSZ bytes of a `SignedExecutionPayloadEnvelope` |
+| `flags` | input | u64 in a register: the event's values, 2 `execution_optimistic` |
+
+### Returns
+
+- `LANTERN_OK`: `out` holds the event's text.
+- `LANTERN_BUFFER_TOO_SMALL`: `out` is short.
+- `LANTERN_INVALID_ENCODING`: the bytes end before the end of the payload's `slot_number` (`NODE_ENVELOPE_SLOT_END`).
+
+### Function does
+
+- Writes `event: <topic>` LF `data: {"slot":…,…}` LF LF from the envelope's bytes (eventstream: execution_payload, execution_payload_gossip and execution_payload_available).
+- `slot`: the payload's `slot_number`. `builder_index`: the envelope's. `block_hash`: the payload's. `block_root`: the envelope's `beacon_block_root`.
+- execution_payload_available: `slot` and `block_root` only.
+- execution_payload: `execution_optimistic` last, from bit 1 of `flags`.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 112 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_api_envelope_event_text`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64, x86-64, RISC-V: the registers of the lantern_api_put writer.
+- Argument order: `out`, `topic`, `ssz`, `flags`.
+
 ## Function `lantern_api_event_text`
 
 The text of an event of a topic.
@@ -4237,6 +4286,7 @@ lantern_api_op_event_text(out, topic, kind, ssz, cursor) -> status
 ### Function does
 
 - Writes `event: <topic>` LF `data: ` and lantern_node_json of the kind and the bytes, LF LF (beacon-APIs eventstream).
+- payload_attestation_message, execution_payload_bid and proposer_preferences: `{"version":"<fork>","data":` before the JSON and `}` after it, the fork's name by lantern_api_fork_name.
 
 ### Function never
 
@@ -5127,6 +5177,7 @@ lantern_api_sidecar_event_text(out, topic, ssz, scratch) -> status
 ### Function does
 
 - Writes `event: <topic>` LF `data: {"block_root":…,"index":…,"slot":…,…}` LF LF from the sidecar's bytes (beacon-APIs eventstream).
+- A `DataColumnSidecar` of gloas (the fork from gloas): `{"block_root":…,"index":…,"slot":…}`, its `slot` at byte 16.
 
 ### Function never
 
@@ -6906,7 +6957,7 @@ lantern_node_api_event(event)
     - Over HTTP/1.1 each event is one chunk of RFC 9112 section 7.1, its size in 4 lower case hex digits.
     - The answer has no end.
     - The client closes the connection, or the node closes it when the stream falls behind (node.md, `NodeApi`).
-    - The topics with events: `block`, `head`, `head_v2`, `finalized_checkpoint`, `chain_reorg`, `block_gossip`, `blob_sidecar`, `data_column_sidecar`, `payload_attributes`, and the operation topics `attestation`, `single_attestation`, `voluntary_exit`, `bls_to_execution_change`, `proposer_slashing`, `attester_slashing` and `contribution_and_proof`.
+    - The topics with events: `block`, `head`, `head_v2`, `finalized_checkpoint`, `chain_reorg`, `block_gossip`, `blob_sidecar`, `data_column_sidecar`, `payload_attributes`, `execution_payload`, `execution_payload_gossip`, `execution_payload_available`, and the operation topics `attestation`, `single_attestation`, `voluntary_exit`, `bls_to_execution_change`, `proposer_slashing`, `attester_slashing`, `contribution_and_proof`, `payload_attestation_message`, `execution_payload_bid` and `proposer_preferences`.
     - block: a block the node imports: `{"slot":…,"block":…,"execution_optimistic":…}`, the block's slot and root.
     - `execution_optimistic` is true when the payload status the import takes is `PAYLOAD_STATUS_NOT_VALIDATED`.
     - Gloas (v5.0.0-beta.0): `,"builder_index":…,"block_hash":…` after `execution_optimistic`, those of the block's `signed_execution_payload_bid.message`.
@@ -6923,8 +6974,12 @@ lantern_node_api_event(event)
       - `payload_status`: `full`, as a block holds its payload in each fork up to fulu; Prysm v7.3.1 sends `full` before gloas too.
       - Gloas: `full` when the payload status of the head's node of get_head is `PAYLOAD_STATUS_FULL` (`head_status`), else `empty`.
       - Gloas: a second head_v2 event of the same head block and slot when its `payload_status` changes from `empty` to `full`, as the spec says it should; `epoch_transition` false. No event for other changes (optional in the spec).
-    - execution_payload_available (v5.0.0-beta.0): an event of the gloas fork.
-    - An entry may name it; its events come from its other topics.
+    - execution_payload (v5.0.0-beta.0): an envelope the node imports (gloas fork-choice.md, on_execution_payload_envelope), from the network or from publishExecutionPayloadEnvelope: `{"slot":…,"builder_index":…,"block_hash":…,"block_root":…,"execution_optimistic":…}`.
+      - `slot`: the payload's `slot_number`. `builder_index`: the envelope's. `block_hash`: the payload's. `block_root`: the envelope's `beacon_block_root`.
+      - `execution_optimistic`: true when the payload status the import takes is `PAYLOAD_STATUS_NOT_VALIDATED`.
+    - execution_payload_gossip (v5.0.0-beta.0): an envelope that passes the checks of the execution_payload topic, from the network, or from publishExecutionPayloadEnvelope once its checks pass: the fields of execution_payload but `execution_optimistic`.
+    - execution_payload_available (v5.0.0-beta.0): the spec's event of a block whose payload and blobs are available for payload attestation: `{"slot":…,"block_root":…}`, as execution_payload.
+      - It follows the execution_payload event of each import: the node imports an envelope only once its block's column sidecars are available (node.md, `data_available`).
     - chain_reorg: at a head event, when the new head's chain does not have the old head at the old head's slot, or the old head's slot is not below the new head's (the old head is the head of the last head event): `{"slot":…,"depth":…,"old_head_block":…,"new_head_block":…,"old_head_state":…,"new_head_state":…,"epoch":…,"execution_optimistic":…}`.
     - The spec names the fields only; these are the values Lighthouse v8.3.3 gives (canonical_head.rs, detect_reorg and find_reorg_slot).
       - `slot` and `epoch`: the new head's slot and its epoch.
@@ -6935,6 +6990,7 @@ lantern_node_api_event(event)
     - blob_sidecar: a `BlobSidecar` that passes the checks of its blob_sidecar topic, from the network, or from publishBlockV2 for each sidecar it publishes: `{"block_root":…,"index":…,"slot":…,"kzg_commitment":…,"versioned_hash":…}`.
     - `block_root`: hash_tree_root of its `signed_block_header.message`; `slot`: that header's slot; `versioned_hash`: kzg_commitment_to_versioned_hash of its `kzg_commitment` (deneb beacon-chain.md).
     - data_column_sidecar: a `DataColumnSidecar` that passes the checks of its data_column_sidecar topic, from the network, or from publishBlockV2 for each sidecar it publishes: `{"block_root":…,"index":…,"slot":…,"kzg_commitments":[…]}`, `block_root` and `slot` as for blob_sidecar.
+      - Gloas (v5.0.0-beta.0): also from publishExecutionPayloadEnvelope for each sidecar it publishes: `{"block_root":…,"index":…,"slot":…}`, the sidecar's `beacon_block_root`, `index` and `slot`.
     - payload_attributes: each payload preparation of the node (node.md, Payload preparation) that makes its engine_forkchoiceUpdated request (the spec: the node "has computed new payload attributes"): `{"version":"<fork>","data":{"proposer_index":…,"proposal_slot":…,"parent_block_number":…,"parent_block_root":…,"parent_block_hash":…,"payload_attributes":{…}}}`.
       - `version`: the fork of `proposal_slot`, the slot of the block to build.
       - `proposer_index`: get_beacon_proposer_index of the state at that slot.
@@ -6944,6 +7000,7 @@ lantern_node_api_event(event)
     - The operation topics: an operation that passes the gossip validation of its gossip topic (lantern_node_gossip gives `LANTERN_VALID`), from the network or from a pool POST (the spec: "from P2P or API"): the JSON of its SSZ bytes, by lantern_json_encode_ssz with the type of the fork of that validation.
       - attestation: an `Attestation` of beacon_attestation, before electra. single_attestation: a `SingleAttestation` of beacon_attestation, from electra; the topic's messages have that type from electra.
       - voluntary_exit: a `SignedVoluntaryExit`. bls_to_execution_change: a `SignedBLSToExecutionChange`. proposer_slashing: a `ProposerSlashing`. attester_slashing: the fork's `AttesterSlashing`. contribution_and_proof: a `SignedContributionAndProof` of sync_committee_contribution_and_proof.
+      - Gloas (v5.0.0-beta.0): payload_attestation_message a `PayloadAttestationMessage`, execution_payload_bid a `SignedExecutionPayloadBid`, proposer_preferences a `SignedProposerPreferences`, each as `{"version":"<fork>","data":<JSON>}`, the fork that of the validation.
       - An operation that its validation ignores, as one the node has seen, gives no event.
     - light_client_finality_update and light_client_optimistic_update: the store's latest finality update when it is new, as altair light-client `p2p-interface.md` forwards one (a finalized slot above all forwarded before, or the same with a supermajority the last did not have), and its optimistic update when its attested slot is above all forwarded before: `{"version":"<fork>","data":<data>}`, as getLightClientFinalityUpdate and getLightClientOptimisticUpdate.
     - finalized_checkpoint: the store's finalized checkpoint, when its epoch rises: `{"block":…,"state":…,"epoch":…,"execution_optimistic":…}`, the checkpoint's root and epoch, and the `state_root` of that block.

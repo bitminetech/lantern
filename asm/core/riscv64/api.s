@@ -6851,7 +6851,11 @@ LOCAL_FUNCTION lantern_node_publish_done
 24: ld      a0, L(sp)
     call    lantern_node_try_import
     LEAVE 16
-26: ld      t0, Node_flags(s1)              # CHECK of an envelope: subscribed, out on execution_payload; then to its block's entry
+26: li      a0, GOSSIP_EXECUTION_PAYLOAD    # CHECK of an envelope: its execution_payload_gossip event (node.md, The events)
+    ld      a1, NodeApi_filter_slot(s4)
+    ld      a2, NodeApi_fork(s4)
+    call    lantern_node_op_event
+    ld      t0, Node_flags(s1)              # subscribed, out on execution_payload; then to its block's entry
     andi    t0, t0, NODE_FLAG_SUBSCRIBED
     beqz    t0, 27f
     li      a0, GOSSIP_EXECUTION_PAYLOAD
@@ -8226,12 +8230,34 @@ LOCAL_FUNCTION lantern_api_op_event_text
     API_LIT api_ev_t_proposer
     j       7f
 5:  li      t0, API_TOPIC_ATTESTER_SLASHING
-    bne     s10, t0, 6f
+    bne     s10, t0, 51f
     API_LIT api_ev_t_attester
+    j       7f
+51: li      t0, API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    bne     s10, t0, 52f
+    API_LIT api_ev_t_ptc_message
+    j       7f
+52: li      t0, API_TOPIC_EXECUTION_PAYLOAD_BID
+    bne     s10, t0, 53f
+    API_LIT api_ev_t_bid
+    j       7f
+53: li      t0, API_TOPIC_PROPOSER_PREFERENCES
+    bne     s10, t0, 6f
+    API_LIT api_ev_t_prefs
     j       7f
 6:  API_LIT api_ev_t_contribution
 7:  API_LIT api_ev_data
-    bnez    s9, 9f
+    li      t0, API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE   # the gloas topics: {"version":"<fork>","data":
+    beq     s10, t0, 70f
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_BID
+    beq     s10, t0, 70f
+    li      t0, API_TOPIC_PROPOSER_PREFERENCES
+    bne     s10, t0, 71f
+70: API_LIT api_pa_version
+    mv      a0, s4
+    call    lantern_api_fork_name
+    API_LIT api_g_data
+71: bnez    s9, 9f
     addi    t0, s5, 24                      # the JSON after the bytes so far
     sub     t0, s6, t0
     li      t1, 24
@@ -8254,7 +8280,14 @@ LOCAL_FUNCTION lantern_api_op_event_text
     ld      t0, 16(s5)
     addi    s6, s5, 24
     add     s6, s6, t0
-    API_LIT api_ev_lf2
+    li      t0, API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    beq     s10, t0, 72f
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_BID
+    beq     s10, t0, 72f
+    li      t0, API_TOPIC_PROPOSER_PREFERENCES
+    bne     s10, t0, 73f
+72: API_LIT api_end1
+73: API_LIT api_ev_lf2
     bnez    s9, 9f
     addi    t0, s5, 24
     sub     t0, s6, t0
@@ -8268,6 +8301,87 @@ LOCAL_FUNCTION lantern_api_op_event_text
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 0
 END_FUNCTION lantern_api_op_event_text
+
+/*
+ * (out a0, topic a1, ssz a2, flags a3) -> a0: the text of the event of execution_payload_available,
+ * execution_payload or execution_payload_gossip (beacon-api.md, eventstream) from the bytes of a
+ * SignedExecutionPayloadEnvelope: event: <topic> LF data: {"slot":…,…} LF LF, into the ByteList out,
+ * its count set; LANTERN_OK, LANTERN_BUFFER_TOO_SMALL, or LANTERN_INVALID_ENCODING. The writer's
+ * registers; s1 the bytes, s2 the flags, s5 out, s10 the topic. Locals: L an integer at an aligned
+ * place (SSZ bytes have no alignment).
+ */
+LOCAL_FUNCTION lantern_api_envelope_event_text
+    ENTER 16
+    mv      s5, a0
+    mv      s10, a1
+    mv      s2, a3
+    ld      t0, 16(a2)                      # the fixed part, to its payload's slot_number
+    li      t1, NODE_ENVELOPE_SLOT_END
+    bltu    t0, t1, 8f
+    ld      t0, 8(a2)
+    add     s1, a2, t0
+    li      s7, 1
+    li      s9, 0
+    addi    s6, s5, 24
+    ld      t0, 0(s5)
+    add     s8, s5, t0
+    API_LIT api_ev_event
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE
+    bne     s10, t0, 1f
+    API_LIT api_ev_t_available
+    j       3f
+1:  li      t0, API_TOPIC_EXECUTION_PAYLOAD
+    bne     s10, t0, 2f
+    API_LIT api_ev_t_envelope
+    j       3f
+2:  API_LIT api_ev_t_envelope_gossip
+3:  API_LIT api_ev_data
+    API_LIT api_ev_slot
+    addi    a0, sp, L                       # the payload's slot_number
+    li      t0, NODE_ENVELOPE_SLOT_END - 8
+    add     a1, s1, t0
+    li      a2, 8
+    call    lantern_copy
+    ld      a0, L(sp)
+    call    lantern_api_qdec
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE
+    beq     s10, t0, 4f
+    API_LIT api_ev_builder_index
+    addi    a0, sp, L
+    addi    a1, s1, NODE_ENVELOPE_BUILDER
+    li      a2, 8
+    call    lantern_copy
+    ld      a0, L(sp)
+    call    lantern_api_qdec
+    API_LIT api_ev_block_hash
+    li      t0, NODE_ENVELOPE_BLOCK_HASH
+    add     a0, s1, t0
+    li      a1, 32
+    call    lantern_api_qhex
+4:  API_LIT api_ev_block_root
+    addi    a0, s1, NODE_ENVELOPE_ROOT
+    li      a1, 32
+    call    lantern_api_qhex
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD
+    bne     s10, t0, 5f
+    API_LIT api_u_optimistic
+    srli    a0, s2, 1                       # execution_optimistic: bit 1 of the flags
+    andi    a0, a0, 1
+    call    lantern_api_bool
+5:  API_LIT api_ev_end
+    bnez    s9, 9f
+    addi    t0, s5, 24
+    sub     t0, s6, t0
+    li      t1, 24
+    sd      t1, 8(s5)
+    sd      t0, 16(s5)
+    li      a0, LANTERN_OK
+    LEAVE 16
+8:  li      a0, LANTERN_INVALID_ENCODING
+    LEAVE 16
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    LEAVE 16
+END_FUNCTION lantern_api_envelope_event_text
 
 /*
  * (out a0, state a1, attributes a2, proposer a3, head root a4, ForkchoiceState a5; the fork in
@@ -8426,6 +8540,7 @@ LOCAL_FUNCTION lantern_api_sidecar_event_text
     ENTER 144
     mv      s5, a0
     mv      s10, a1
+    mv      s4, t6                          # the fork
     ld      t0, 8(a2)
     add     s1, a2, t0
     ld      s2, 16(a2)
@@ -8497,7 +8612,17 @@ LOCAL_FUNCTION lantern_api_sidecar_event_text
     call    lantern_api_qhex
     API_LIT api_end1
     j       7f
-4:  addi    a0, sp, L + 136                 # a DataColumnSidecar: the header's slot, then the commitments
+4:  li      t0, FORK_GLOAS                  # gloas: its slot, and no commitments (beacon-APIs v5.0.0-beta.0)
+    bltu    s4, t0, 41f
+    addi    a0, sp, L + 136
+    addi    a1, s1, 16
+    li      a2, 8
+    call    lantern_copy
+    ld      a0, (L + 136)(sp)
+    call    lantern_api_qdec
+    API_LIT api_end1
+    j       7f
+41: addi    a0, sp, L + 136                 # a DataColumnSidecar: the header's slot, then the commitments
     addi    a1, s1, 20
     li      a2, 8
     call    lantern_copy
@@ -8578,6 +8703,18 @@ LOCAL_FUNCTION lantern_node_op_event
     beq     a0, t1, 1f
     li      t1, GOSSIP_DATA_COLUMN_SIDECAR
     li      t0, API_TOPIC_DATA_COLUMN_SIDECAR
+    beq     a0, t1, 1f
+    li      t1, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
+    li      t0, API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    beq     a0, t1, 1f
+    li      t1, GOSSIP_EXECUTION_PAYLOAD_BID
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_BID
+    beq     a0, t1, 1f
+    li      t1, GOSSIP_PROPOSER_PREFERENCES
+    li      t0, API_TOPIC_PROPOSER_PREFERENCES
+    beq     a0, t1, 1f
+    li      t1, GOSSIP_EXECUTION_PAYLOAD
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_GOSSIP
     beq     a0, t1, 1f
     li      t1, GOSSIP_BEACON_ATTESTATION
     bne     a0, t1, 9f
@@ -9321,6 +9458,15 @@ LOCAL_FUNCTION lantern_node_api_event_run
     li      t0, API_TOPIC_SINGLE_ATTESTATION
     li      a2, NODE_JSON_SINGLE_ATTESTATION
     beq     s8, t0, 11f
+    li      t0, API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE
+    li      a2, NODE_JSON_PAYLOAD_ATTESTATION_MESSAGE
+    beq     s8, t0, 11f
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_BID
+    li      a2, NODE_JSON_EXECUTION_PAYLOAD_BID
+    beq     s8, t0, 11f
+    li      t0, API_TOPIC_PROPOSER_PREFERENCES
+    li      a2, NODE_JSON_PROPOSER_PREFERENCES
+    beq     s8, t0, 11f
     li      t0, API_TOPIC_CONTRIBUTION_AND_PROOF
     li      a2, NODE_JSON_CONTRIBUTION_AND_PROOF
     bne     s8, t0, 12f
@@ -9347,7 +9493,26 @@ LOCAL_FUNCTION lantern_node_api_event_run
     beq     a0, t0, 71f
     beqz    a0, 55b
     j       41f
-12: li      t0, API_TOPIC_BLOB_SIDECAR      # a sidecar topic: its fields from its bytes
+12: li      t0, API_TOPIC_EXECUTION_PAYLOAD_AVAILABLE  # an envelope topic: its fields from its bytes
+    bltu    s8, t0, 14f
+    li      t0, API_TOPIC_EXECUTION_PAYLOAD_GOSSIP
+    bgtu    s8, t0, 14f
+    beqz    s4, 41f
+    addi    t0, s9, -NodeEvent_chunk        # the text, in the event
+    andi    t0, t0, -8
+    li      t1, 64
+    bltu    t0, t1, 71f
+    sd      t0, NodeEvent_chunk(s6)
+    addi    a0, s6, NodeEvent_chunk
+    mv      a1, s8
+    mv      a2, s4
+    ld      a3, ApiView_event_flags(s7)
+    call    lantern_api_envelope_event_text
+    li      t0, LANTERN_BUFFER_TOO_SMALL
+    beq     a0, t0, 71f
+    beqz    a0, 55b
+    j       41f
+14: li      t0, API_TOPIC_BLOB_SIDECAR      # a sidecar topic: its fields from its bytes
     beq     s8, t0, 13f
     li      t0, API_TOPIC_DATA_COLUMN_SIDECAR
     bne     s8, t0, 8f

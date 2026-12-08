@@ -906,7 +906,16 @@ SPEC_FUNCTION node_sidecar_root
     ld      s2, 16(a0)
     mv      s3, a1
     mv      s4, a2
-.if FORK < FORK_FULU
+.if FORK >= FORK_GLOAS
+    li      t0, NODE_COLUMN_GLOAS_FIXED      # a gloas DataColumnSidecar: its beacon_block_root after the index, two offsets and the slot
+    bltu    s2, t0, 8f
+    mv      a0, s4
+    addi    a1, s1, NODE_COLUMN_GLOAS_ROOT
+    li      a2, 32
+    call    lantern_copy
+    li      a0, LANTERN_OK
+    LEAVE 112
+.elseif FORK < FORK_FULU
     li      t0, PUB_BLOB_SIDECAR            # a BlobSidecar: its fixed size; the header after the index, blob, commitment and proof
     bne     s2, t0, 8f
     li      t0, 8 + PUB_BLOB_BYTES + 96

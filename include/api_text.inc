@@ -742,6 +742,27 @@ api_ev_t_attester:
 api_ev_t_contribution:
     .ascii "contribution_and_proof"
 .set api_ev_t_contribution_len, 22
+api_ev_t_ptc_message:                   /* the gloas topics (beacon-api.md, eventstream) */
+    .ascii "payload_attestation_message"
+.set api_ev_t_ptc_message_len, 27
+api_ev_t_bid:
+    .ascii "execution_payload_bid"
+.set api_ev_t_bid_len, 21
+api_ev_t_prefs:
+    .ascii "proposer_preferences"
+.set api_ev_t_prefs_len, 20
+api_ev_t_envelope:
+    .ascii "execution_payload"
+.set api_ev_t_envelope_len, 17
+api_ev_t_envelope_gossip:
+    .ascii "execution_payload_gossip"
+.set api_ev_t_envelope_gossip_len, 24
+api_ev_t_available:
+    .ascii "execution_payload_available"
+.set api_ev_t_available_len, 27
+api_ev_block_root:
+    .ascii ",\"block_root\":"
+.set api_ev_block_root_len, 14
 api_ev_t_block_gossip:                  /* block_gossip and the sidecar topics */
     .ascii "block_gossip"
 .set api_ev_t_block_gossip_len, 12

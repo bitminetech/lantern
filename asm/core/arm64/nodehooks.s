@@ -887,7 +887,15 @@ SPEC_FUNCTION node_sidecar_root
     ldr     x20, [x0, #16]
     mov     x21, x1
     mov     x22, x2
-.if FORK < FORK_FULU
+.if FORK >= FORK_GLOAS
+    cmp     x20, #NODE_COLUMN_GLOAS_FIXED    /* a gloas DataColumnSidecar: its beacon_block_root after the index, two offsets and the slot */
+    b.lo    8f
+    mov     x0, x22
+    add     x1, x19, #NODE_COLUMN_GLOAS_ROOT
+    COPY32  x0, x1
+    mov     x0, #LANTERN_OK
+    LEAVE 0
+.elseif FORK < FORK_FULU
     MOVQ    x9, PUB_BLOB_SIDECAR            /* a BlobSidecar: its fixed size; the header after the index, blob, commitment and proof */
     cmp     x20, x9
     b.ne    8f
