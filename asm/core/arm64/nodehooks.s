@@ -3939,6 +3939,10 @@ SPEC_FUNCTION node_gossip
 .if FORK >= FORK_GLOAS
     cmp     x10, #GOSSIP_EXECUTION_PAYLOAD_BID  /* gloas bid and preferences: the head node and the envelope */
     ccmp    x10, #GOSSIP_PROPOSER_PREFERENCES, #4, ne
+.elseif FORK >= FORK_FULU
+    cmp     x10, #GOSSIP_PROPOSER_PREFERENCES   /* fulu: preferences of the epoch before the gloas fork */
+.endif
+.if FORK >= FORK_FULU
     b.ne    102f
     ldp     x9, x10, [x2, #(NodeGossip_fc_head - NodeGossip_time_ms)]
     stp     x9, x10, [x19, #NodeGossip_fc_head]
@@ -4021,6 +4025,8 @@ SPEC_FUNCTION node_gossip
     ADDRESS x0, lantern_type_PayloadAttestationMessage
     cmp     x24, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     b.eq    1f
+.endif
+.if FORK >= FORK_FULU
     ADDRESS x0, lantern_type_SignedProposerPreferences
     cmp     x24, #GOSSIP_PROPOSER_PREFERENCES
     b.eq    1f
@@ -4070,7 +4076,10 @@ SPEC_FUNCTION node_gossip
     PART    x9, x10, x20, SignedExecutionPayloadBid_message
     ldr     x25, [x9, #ExecutionPayloadBid_slot]
     b       14f
-15: cmp     x24, #GOSSIP_PROPOSER_PREFERENCES    /* preferences: compute_shuffling_lookahead_start_slot of the proposal epoch */
+15:
+.endif
+.if FORK >= FORK_FULU
+    cmp     x24, #GOSSIP_PROPOSER_PREFERENCES    /* preferences: compute_shuffling_lookahead_start_slot of the proposal epoch */
     b.ne    20f
     ldr     x9, [x20, #(SignedProposerPreferences_message + ProposerPreferences_proposal_slot)]
     lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
@@ -4358,6 +4367,30 @@ SPEC_FUNCTION node_gossip
     ldr     x9, [x9, #ExecutionPayloadBid_value]
     str     x9, [x27]
     b       99f
+.elseif FORK >= FORK_FULU
+    cmp     x24, #GOSSIP_DATA_COLUMN_SIDECAR
+    b.ne    44f
+    add     x4, x19, #NodeGossip_subnet
+    mov     x5, x9
+    mov     x6, x26
+    ldr     x7, [x19, #NodeGossip_settings]
+    stp     x21, x22, [sp]
+    bl      lantern_validate_data_column_sidecar_gossip
+    cbnz    x0, 98f
+    ldr     x9, [x22]                       /* a valid sidecar: the root of its block header, its index */
+    cbnz    x9, 99f
+    ldr     x9, [x20, #DataColumnSidecar_index]
+    str     x9, [x27]
+    ADDRESS x0, lantern_type_BeaconBlockHeader
+    ADDQ    x1, x20, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message
+    mov     x2, x21
+    mov     x3, x23
+    CALL_GLOBAL ssz_hash_tree_root
+    cmp     x0, #SSZ_BUFFER_TOO_SMALL
+    b.eq    8f
+    b       99f
+.endif
+.if FORK >= FORK_FULU
 44: cmp     x24, #GOSSIP_PROPOSER_PREFERENCES   /* preferences: the dependent state */
     b.ne    45f
     ldr     x9, [x19, #NodeGossip_proposer]
@@ -4397,29 +4430,6 @@ SPEC_FUNCTION node_gossip
     str     x9, [x27]
     b       99f
 45:
-.elseif FORK >= FORK_FULU
-    cmp     x24, #GOSSIP_DATA_COLUMN_SIDECAR
-    b.ne    40f
-    add     x4, x19, #NodeGossip_subnet
-    mov     x5, x9
-    mov     x6, x26
-    ldr     x7, [x19, #NodeGossip_settings]
-    stp     x21, x22, [sp]
-    bl      lantern_validate_data_column_sidecar_gossip
-    cbnz    x0, 98f
-    ldr     x9, [x22]                       /* a valid sidecar: the root of its block header, its index */
-    cbnz    x9, 99f
-    ldr     x9, [x20, #DataColumnSidecar_index]
-    str     x9, [x27]
-    ADDRESS x0, lantern_type_BeaconBlockHeader
-    ADDQ    x1, x20, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message
-    mov     x2, x21
-    mov     x3, x23
-    CALL_GLOBAL ssz_hash_tree_root
-    cmp     x0, #SSZ_BUFFER_TOO_SMALL
-    b.eq    8f
-    b       99f
-40:
 .endif
     mov     x9, #LANTERN_GOSSIP_IGNORE
     str     x9, [x22]

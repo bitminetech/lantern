@@ -54,7 +54,7 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_validate_execution_payload_envelope_gossip`](#function-lantern_validate_execution_payload_envelope_gossip): topic `execution_payload`, gloas.
 - [`lantern_validate_payload_attestation_message_gossip`](#function-lantern_validate_payload_attestation_message_gossip): topic `payload_attestation_message`, gloas.
 - [`lantern_validate_execution_payload_bid_gossip`](#function-lantern_validate_execution_payload_bid_gossip): topic `execution_payload_bid`, gloas.
-- [`lantern_validate_proposer_preferences_gossip`](#function-lantern_validate_proposer_preferences_gossip): topic `proposer_preferences`, gloas.
+- [`lantern_validate_proposer_preferences_gossip`](#function-lantern_validate_proposer_preferences_gossip): topic `proposer_preferences`, fulu (the epoch before the gloas fork) and gloas.
 - [`lantern_block_lookup`](#function-lantern_block_lookup): where a block root is known: as a node of the store, as a block of seen, or not at all.
 - [`lantern_checkpoint_is`](#function-lantern_checkpoint_is): whether get_checkpoint_block of a node is a root.
 - [`lantern_commitments_in_body`](#function-lantern_commitments_in_body): is_valid_merkle_branch of a list of KZG commitments against a body root.
@@ -2528,6 +2528,7 @@ lantern_validate_proposer_preferences_gossip(seen, store, signed_proposer_prefer
 - Makes the checks in spec order, and writes to seen only after the last one: "If the result is `valid`, update the store as the validation function would".
 - is_valid_dependent_root: lantern_is_valid_dependent_root. Its scan of `store.blocks` reads the nodes of the store; a block that seen knows with no post-state is not a node, so it does not count.
 - The signature domain: compute_domain of `DOMAIN_PROPOSER_PREFERENCES`, lantern_compute_fork_version of the proposal epoch and the `genesis_validators_root` of dependent_state.
+- In fulu: the messages of the epoch before the gloas fork (gloas p2p-interface.md, proposer_preferences: nodes SHOULD subscribe to the topic at least one epoch before the fork, and proposers SHOULD broadcast their preferences in the epoch before it). The domain's fork version is the config's `GLOAS_FORK_VERSION`: compute_fork_version of gloas gives it for a proposal epoch at least `GLOAS_FORK_EPOCH`, which the check before it makes sure of.
 - Adds a `SEEN_ROOT_PREFERENCES` entry for (proposal slot, dependent root) with the `target_gas_limit` and the `fee_recipient`: the spec's `seen.proposer_preferences` keeps the whole message, and those are the fields a check reads.
 - Reads the config values of the store's copy.
 
@@ -2544,7 +2545,7 @@ lantern_validate_proposer_preferences_gossip(seen, store, signed_proposer_prefer
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_validate_proposer_preferences_gossip` in the object of gloas, with `_` before it on macOS; `lantern_validate_proposer_preferences_gossip` inside the object.
+- Symbol: `lantern_<fork>_validate_proposer_preferences_gossip` in the objects of fulu and gloas, with `_` before it on macOS; `lantern_validate_proposer_preferences_gossip` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - An argument after the sixth is on the stack on x86-64, as the core ABI says.
 - Argument order: `seen`, `store`, `signed_proposer_preferences`, `current_time_ms`, `head`, `dependent_state`, `scratch`, `result`.

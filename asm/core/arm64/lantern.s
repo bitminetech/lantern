@@ -83,8 +83,8 @@ SSZ_DEPTH LOG2_SLOTS_PER_EPOCH, SLOTS_PER_EPOCH
 .include "p2p.s"
 .if FORK >= FORK_GLOAS
 .include "blockhash.s"
-.include "gossip_gloas.s"
 .endif
+.include "gossip_gloas.s"
 .include "enginejson.s"
 .include "metricsstate.s"
 

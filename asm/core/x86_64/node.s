@@ -40,6 +40,18 @@ LOCAL_FUNCTION lantern_node_fork
     ret
 END_FUNCTION lantern_node_fork
 
+/* rax = the fork of a valid operation of the gossip topic rsi whose validation ran with the fork rdi (node.md): FORK_GLOAS for proposer_preferences before gloas. A leaf; uses rcx. */
+LOCAL_FUNCTION lantern_node_op_fork
+    UNWIND_END_PROLOGUE
+    mov     %rdi, %rax
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rsi
+    jne     1f
+    mov     $FORK_GLOAS, %ecx
+    cmp     %rcx, %rax
+    cmovb   %rcx, %rax
+1:  ret
+END_FUNCTION lantern_node_op_fork
+
 /*
  * (node, store, head, data, scratch, entry): node.md. The inputs of the signature check of a
  * beacon_attestation message of the SSZ bytes data, by the node_attestation_sig of the fork of the store's
@@ -5646,6 +5658,9 @@ LOCAL_FUNCTION lantern_node_event
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
+    mov     %rax, %rdi
+    mov     NodeMessage_topic(%r13), %rsi
+    call    lantern_node_op_fork
     mov     %rax, %rdx
     mov     NodeMessage_topic(%r13), %rdi
     mov     NodeAction_data(%r12), %rsi
@@ -5663,6 +5678,9 @@ LOCAL_FUNCTION lantern_node_event
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
     call    lantern_node_fork
+    mov     %rax, %rdi
+    mov     NodeMessage_topic(%r13), %rsi
+    call    lantern_node_op_fork
     mov     %rax, %rcx
     mov     NodeMessage_topic(%r13), %rdi
     mov     NodeAction_data(%r12), %rsi
@@ -9233,8 +9251,22 @@ LOCAL_FUNCTION lantern_node_message
     movq    $NODE_MESSAGE_OTHER_DIGEST, NodeMessage_state(%r13)    # a topic of another ForkDigest: IGNORE, unread
     mov     (L + GossipTopic_fork_digest)(%rsp), %rax
     cmp     Node_fork_digest(%rbx), %rax
+    je      3f
+    mov     Node_next_digest(%rbx), %rcx    # but proposer_preferences at next_digest before gloas
+    test    %rcx, %rcx
+    jz      99f
+    cmp     %rcx, %rax
     jne     99f
-    movq    $NODE_MESSAGE_CORRUPT, NodeMessage_state(%r13)  # the bytes, uncompressed
+    cmpq    $GOSSIP_PROPOSER_PREFERENCES, (L + GossipTopic_name)(%rsp)
+    jne     99f
+    mov     %rbp, %rdi
+    call    lantern_node_store_slot
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    cmp     $FORK_GLOAS, %rax
+    jae     99f
+3:  movq    $NODE_MESSAGE_CORRUPT, NodeMessage_state(%r13)  # the bytes, uncompressed
     mov     S10(%rsp), %rdi
     lea     (L + 48)(%rsp), %rsi
     CALL_GLOBAL snappy_get_uncompressed_length

@@ -359,6 +359,20 @@ SSZ_FIELD PartialDataColumnGroupID, beacon_block_root, Bytes32
 SSZ_FIELD PartialDataColumnGroupID, slot, Uint64
 .endif
 SSZ_END PartialDataColumnGroupID
+
+/* gloas p2p-interface.md, proposer_preferences: from fulu for the messages of the epoch before the gloas fork */
+SSZ_CONTAINER ProposerPreferences, 0
+SSZ_FIELD ProposerPreferences, dependent_root, Bytes32
+SSZ_FIELD ProposerPreferences, proposal_slot, Uint64
+SSZ_FIELD ProposerPreferences, validator_index, Uint64
+SSZ_FIELD ProposerPreferences, fee_recipient, Bytes20
+SSZ_FIELD ProposerPreferences, target_gas_limit, Uint64
+SSZ_END ProposerPreferences
+
+SSZ_CONTAINER SignedProposerPreferences, 0
+SSZ_FIELD SignedProposerPreferences, message, ProposerPreferences
+SSZ_FIELD SignedProposerPreferences, signature, Bytes96
+SSZ_END SignedProposerPreferences
 .endif
 
 .if TYPES_FORK >= FORK_GLOAS
@@ -413,19 +427,6 @@ SSZ_FIELD PayloadAttestationMessage, validator_index, Uint64
 SSZ_FIELD PayloadAttestationMessage, data, PayloadAttestationData
 SSZ_FIELD PayloadAttestationMessage, signature, Bytes96
 SSZ_END PayloadAttestationMessage
-
-SSZ_CONTAINER ProposerPreferences, 0
-SSZ_FIELD ProposerPreferences, dependent_root, Bytes32
-SSZ_FIELD ProposerPreferences, proposal_slot, Uint64
-SSZ_FIELD ProposerPreferences, validator_index, Uint64
-SSZ_FIELD ProposerPreferences, fee_recipient, Bytes20
-SSZ_FIELD ProposerPreferences, target_gas_limit, Uint64
-SSZ_END ProposerPreferences
-
-SSZ_CONTAINER SignedProposerPreferences, 0
-SSZ_FIELD SignedProposerPreferences, message, ProposerPreferences
-SSZ_FIELD SignedProposerPreferences, signature, Bytes96
-SSZ_END SignedProposerPreferences
 .endif
 
 /* ------------------------------------------------------------ Lists of containers */

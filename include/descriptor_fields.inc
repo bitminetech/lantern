@@ -348,6 +348,9 @@ SSZ_DFIELD N_Uint64, PayloadAttestationData, slot
 SSZ_DFIELD N_Boolean, PayloadAttestationData, payload_present
 SSZ_DFIELD N_Boolean, PayloadAttestationData, blob_data_available
 
+.endif
+
+.if FORK >= FORK_FULU
 SSZ_FIELDS SignedProposerPreferences
 SSZ_DFIELD N_ProposerPreferences, SignedProposerPreferences, message
 SSZ_DFIELD N_Bytes96, SignedProposerPreferences, signature

@@ -1,10 +1,11 @@
 /*
  * The gloas gossip validations of the execution payload, the payload attestation message, the bid and the
- * proposer preferences, and their helpers, ARM64.
+ * proposer preferences, and their helpers, ARM64; from fulu those of the proposer preferences, for the
+ * messages of the epoch before the gloas fork.
  * Requirements: docs/reference/networking.md.
  */
 
-.if FORK >= FORK_GLOAS
+.if FORK >= FORK_FULU
 
 /* ---------------------------------------------------------------- Helpers */
 
@@ -17,6 +18,27 @@ LOCAL_FUNCTION lantern_is_past_slot
     cset    x0, hi
     ret
 END_FUNCTION lantern_is_past_slot
+
+/* The SeenRoot at sp + at: every byte 0, then kind k. Uses x0-x17. */
+.macro SEEN_ROOT_AT at, k
+    add     x0, sp, #(\at)
+    mov     x1, #SeenRoot__mem
+    bl      lantern_zero
+    mov     x9, #\k
+    str     x9, [sp, #((\at) + SeenRoot_kind)]
+.endm
+
+/* Branch to fail when scratch s has fewer than LANTERN_SCRATCH_FIXED bytes. Uses x9, x10. */
+.macro NEED_SCRATCH_FIXED s, fail
+    ldr     x9, [\s]
+    MOVQ    x10, LANTERN_SCRATCH_FIXED
+    cmp     x9, x10
+    b.lo    \fail
+.endm
+
+.endif
+
+.if FORK >= FORK_GLOAS
 
 /* x0 = is_current_or_next_slot(store x0, slot x1, current_time_ms x2), for a slot that is not 0. Locals: sp+16 store, slot, time. */
 LOCAL_FUNCTION lantern_is_current_or_next_slot
@@ -176,23 +198,6 @@ LOCAL_FUNCTION lantern_is_bid_compatible_with_head
 9:  mov     x0, #1
 7:  LEAVE 0
 END_FUNCTION lantern_is_bid_compatible_with_head
-
-/* The SeenRoot at sp + at: every byte 0, then kind k. Uses x0-x17. */
-.macro SEEN_ROOT_AT at, k
-    add     x0, sp, #(\at)
-    mov     x1, #SeenRoot__mem
-    bl      lantern_zero
-    mov     x9, #\k
-    str     x9, [sp, #((\at) + SeenRoot_kind)]
-.endm
-
-/* Branch to fail when scratch s has fewer than LANTERN_SCRATCH_FIXED bytes. Uses x9, x10. */
-.macro NEED_SCRATCH_FIXED s, fail
-    ldr     x9, [\s]
-    MOVQ    x10, LANTERN_SCRATCH_FIXED
-    cmp     x9, x10
-    b.lo    \fail
-.endm
 
 /* ---------------------------------------------------------------- Gossip: execution_payload */
 
@@ -775,6 +780,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     LEAVE 352
 SPEC_END validate_execution_payload_bid_gossip
 
+.endif
+
+.if FORK >= FORK_FULU
+
 /* ---------------------------------------------------------------- Gossip: proposer_preferences */
 
 /*
@@ -850,11 +859,17 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     ldr     x11, [x28, #ProposerPreferences_validator_index]
     cmp     x10, x11
     b.ne    5f
+.if FORK >= FORK_GLOAS
     add     x0, sp, #(L + 128)              /* [REJECT] the signature: compute_domain(DOMAIN_PROPOSER_PREFERENCES, */
     add     x1, x20, #Store_config          /* compute_fork_version(proposal_epoch), state.genesis_validators_root) */
     add     x2, sp, #(L + 136)
     bl      lantern_compute_fork_version
     cbnz    x0, 6f
+.else
+    ADDQ    x9, x20, Store_config + CONFIG_GLOAS_FORK_VERSION  /* [REJECT] the signature; fulu: GLOAS_FORK_VERSION, */
+    ldr     w10, [x9]                       /* compute_fork_version of a proposal epoch of gloas */
+    str     w10, [sp, #(L + 136)]
+.endif
     mov     w9, #DOMAIN_PROPOSER_PREFERENCES
     str     w9, [sp, #(L + 176)]
     add     x0, sp, #(L + 176)

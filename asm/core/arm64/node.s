@@ -36,6 +36,16 @@ LOCAL_FUNCTION lantern_node_fork
     ret
 END_FUNCTION lantern_node_fork
 
+/* x0 = the fork of a valid operation of the gossip topic x1 whose validation ran with the fork x0 (node.md): FORK_GLOAS for proposer_preferences before gloas. A leaf; uses x9. */
+LOCAL_FUNCTION lantern_node_op_fork
+    UNWIND_END_PROLOGUE
+    cmp     x1, #GOSSIP_PROPOSER_PREFERENCES
+    mov     x9, #FORK_GLOAS
+    ccmp    x0, x9, #2, eq              /* not preferences: carry set, so not lo */
+    csel    x0, x9, x0, lo
+    ret
+END_FUNCTION lantern_node_op_fork
+
 /*
  * (node, store, head, data, scratch, entry): node.md. The inputs of the signature check of a
  * beacon_attestation message of the SSZ bytes data, by the node_attestation_sig of the fork of the store's
@@ -5693,6 +5703,8 @@ LOCAL_FUNCTION lantern_node_event
     bl      lantern_node_store_slot
     add     x1, x19, #Node_config
     bl      lantern_node_fork
+    ldr     x1, [x22, #NodeMessage_topic]
+    bl      lantern_node_op_fork
     mov     x2, x0
     ldr     x0, [x22, #NodeMessage_topic]
     ldr     x1, [x21, #NodeAction_data]
@@ -5710,6 +5722,8 @@ LOCAL_FUNCTION lantern_node_event
     bl      lantern_node_store_slot
     add     x1, x19, #Node_config
     bl      lantern_node_fork
+    ldr     x1, [x22, #NodeMessage_topic]
+    bl      lantern_node_op_fork
     mov     x3, x0
     ldr     x0, [x22, #NodeMessage_topic]
     ldr     x1, [x21, #NodeAction_data]
@@ -9130,8 +9144,21 @@ LOCAL_FUNCTION lantern_node_message
     ldr     x9, [sp, #(L + GossipTopic_fork_digest)]
     ldr     x10, [x19, #Node_fork_digest]
     cmp     x9, x10
+    b.eq    3f
+    ldr     x10, [x19, #Node_next_digest]   /* but proposer_preferences at next_digest before gloas */
+    cbz     x10, 99f
+    cmp     x9, x10
     b.ne    99f
-    mov     x9, #NODE_MESSAGE_CORRUPT       /* the bytes, uncompressed */
+    ldr     x9, [sp, #(L + GossipTopic_name)]
+    cmp     x9, #GOSSIP_PROPOSER_PREFERENCES
+    b.ne    99f
+    mov     x0, x20
+    bl      lantern_node_store_slot
+    add     x1, x19, #Node_config
+    bl      lantern_node_fork
+    cmp     x0, #FORK_GLOAS
+    b.hs    99f
+3:  mov     x9, #NODE_MESSAGE_CORRUPT       /* the bytes, uncompressed */
     str     x9, [x25, #NodeMessage_state]
     mov     x0, x28
     add     x1, sp, #(L + 48)

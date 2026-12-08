@@ -4164,6 +4164,12 @@ SPEC_FUNCTION node_gossip
     je      102f
     cmp     $GOSSIP_PROPOSER_PREFERENCES, %rax
     jne     103f
+.elseif FORK >= FORK_FULU
+    mov     NodeGossip_topic(%rbx), %rax    # fulu: preferences of the epoch before the gloas fork
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rax
+    jne     103f
+.endif
+.if FORK >= FORK_FULU
 102: mov    (NodeGossip_fc_head - NodeGossip_time_ms)(%rdx), %rax
     mov     %rax, NodeGossip_fc_head(%rbx)
     mov     (NodeGossip_fc_head - NodeGossip_time_ms + 8)(%rdx), %rax
@@ -4256,6 +4262,8 @@ SPEC_FUNCTION node_gossip
     ADDRESS %rdi, lantern_type_PayloadAttestationMessage
     cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %r15
     je      1f
+.endif
+.if FORK >= FORK_FULU
     ADDRESS %rdi, lantern_type_SignedProposerPreferences
     cmp     $GOSSIP_PROPOSER_PREFERENCES, %r15
     je      1f
@@ -4302,7 +4310,10 @@ SPEC_FUNCTION node_gossip
     PART    %rcx, %rdx, %rbp, SignedExecutionPayloadBid_message
     mov     ExecutionPayloadBid_slot(%rcx), %rax
     jmp     14f
-15: cmp     $GOSSIP_PROPOSER_PREFERENCES, %r15  # preferences: compute_shuffling_lookahead_start_slot of the proposal epoch
+15:
+.endif
+.if FORK >= FORK_FULU
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %r15  # preferences: compute_shuffling_lookahead_start_slot of the proposal epoch
     jne     20f
     mov     (SignedProposerPreferences_message + ProposerPreferences_proposal_slot)(%rbp), %rax
     shr     $LOG2_SLOTS_PER_EPOCH, %rax
@@ -4619,6 +4630,35 @@ SPEC_FUNCTION node_gossip
     mov     %rax, (%rcx)
     xor     %eax, %eax
     jmp     99f
+.elseif FORK >= FORK_FULU
+    cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %r15
+    jne     44f
+    lea     NodeGossip_subnet(%rbx), %r8
+    mov     %rax, %r9
+    mov     (L + 16)(%rsp), %rax
+    mov     %rax, S7(%rsp)
+    mov     NodeGossip_settings(%rbx), %rax
+    mov     %rax, S8(%rsp)
+    mov     %r12, S9(%rsp)
+    mov     %r13, S10(%rsp)
+    call    lantern_validate_data_column_sidecar_gossip
+    test    %rax, %rax
+    jnz     98f
+    cmpq    $0, (%r13)                      # a valid sidecar: the root of its block header, its index
+    jne     99f
+    mov     DataColumnSidecar_index(%rbp), %rax
+    mov     (L + 32)(%rsp), %rcx
+    mov     %rax, (%rcx)
+    ADDRESS %rdi, lantern_type_BeaconBlockHeader
+    lea     (DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)(%rbp), %rsi
+    mov     %r12, %rdx
+    mov     %r14, %rcx
+    CALL_GLOBAL ssz_hash_tree_root
+    cmp     $SSZ_BUFFER_TOO_SMALL, %rax
+    je      8f
+    jmp     99f
+.endif
+.if FORK >= FORK_FULU
 44: cmp     $GOSSIP_PROPOSER_PREFERENCES, %r15  # preferences: the dependent state
     jne     45f
     cmpq    $0, NodeGossip_proposer(%rbx)
@@ -4661,34 +4701,6 @@ SPEC_FUNCTION node_gossip
     xor     %eax, %eax
     jmp     99f
 45:
-.elseif FORK >= FORK_FULU
-    cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %r15
-    jne     40f
-    lea     NodeGossip_subnet(%rbx), %r8
-    mov     %rax, %r9
-    mov     (L + 16)(%rsp), %rax
-    mov     %rax, S7(%rsp)
-    mov     NodeGossip_settings(%rbx), %rax
-    mov     %rax, S8(%rsp)
-    mov     %r12, S9(%rsp)
-    mov     %r13, S10(%rsp)
-    call    lantern_validate_data_column_sidecar_gossip
-    test    %rax, %rax
-    jnz     98f
-    cmpq    $0, (%r13)                      # a valid sidecar: the root of its block header, its index
-    jne     99f
-    mov     DataColumnSidecar_index(%rbp), %rax
-    mov     (L + 32)(%rsp), %rcx
-    mov     %rax, (%rcx)
-    ADDRESS %rdi, lantern_type_BeaconBlockHeader
-    lea     (DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)(%rbp), %rsi
-    mov     %r12, %rdx
-    mov     %r14, %rcx
-    CALL_GLOBAL ssz_hash_tree_root
-    cmp     $SSZ_BUFFER_TOO_SMALL, %rax
-    je      8f
-    jmp     99f
-40:
 .endif
     movq    $LANTERN_GOSSIP_IGNORE, (%r13)
     xor     %eax, %eax

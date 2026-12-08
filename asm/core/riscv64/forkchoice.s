@@ -520,6 +520,9 @@ LOCAL_FUNCTION lantern_should_build_on_full
     UNFRAME 16
 END_FUNCTION lantern_should_build_on_full
 
+.endif
+
+.if FORK >= FORK_FULU                           /* from fulu for the proposer_preferences of the epoch before the gloas fork */
 /*
  * a0 = is_valid_dependent_root(store a0, node a1, dependent_slot a2) with a3 the node of get_head(store):
  * 1 when node a1 is the head, or a node whose parent is a1 has a slot above dependent_slot. A leaf;
@@ -542,6 +545,9 @@ LOCAL_FUNCTION lantern_is_valid_dependent_root
 9:  li      a0, 1
     ret
 END_FUNCTION lantern_is_valid_dependent_root
+.endif
+
+.if FORK >= FORK_GLOAS
 
 /*
  * should_apply_proposer_boost after its first two checks: the parent of the boosted node a1 is from the

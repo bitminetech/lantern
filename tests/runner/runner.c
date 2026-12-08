@@ -6381,6 +6381,9 @@ static int shell_entry(const struct node_shell *s, const char *key, const uint8_
 
 static void p2p_op_events(fc_node *n, struct p2p_net *net, tv parts, const char **why);
 static void gossip_burst_check(fc_node *n, struct p2p_net *net, const char **why);
+#if FORK == FORK_FULU
+static void p2p_prefs_ahead(tv parts, const char **why);
+#endif
 
 static void p2p_settle(fc_node *n, struct p2p_net *net, const char **why);
 static void record_of(const uint8_t *gvr, uint64_t epoch, int seed, int64_t cgc, uint8_t *out, const char **why);
@@ -6585,6 +6588,15 @@ static void run_node_p2p(const char *file, case_file *f) {
         uint64_t len, slen, mlen;
         tv parts = next_case(f, &name, &len);
         if (skip_case(parts)) continue;
+        if (tv_get(parts, "prefs")) { /* fulu: the preferences of the epoch before the gloas fork, a case of its own */
+#if FORK == FORK_FULU
+            p2p_prefs_ahead(parts, &why);
+#else
+            why = "a case of preferences ahead outside fulu";
+#endif
+            report(file, name, len, why == NULL, why);
+            continue;
+        }
         fc_node n;
         uint8_t *anchor_block;
         struct node_shell *s = shell_open(&n, parts, &anchor_block, &why);
@@ -7779,6 +7791,69 @@ static void p2p_op_events(fc_node *n, struct p2p_net *net, tv parts, const char 
         p2p_settle(n, net, why);
     }
 }
+
+#if FORK == FORK_FULU
+ABI uint64_t lantern_gloas_compute_fork_digest(const void *root, const void *epoch, const void *config, void *scratch, void *out);
+
+/*
+ * The proposer preferences of the epoch before the gloas fork over gossip (node.md, MESSAGE; gloas
+ * p2p-interface.md, proposer_preferences): a node whose config has the gloas fork at the case's
+ * next_fork_epoch, its clock at the case's time_ms in the epoch before it, opens an event stream of
+ * proposer_preferences; then the case's preferences come from the peer, each on the topic
+ * proposer_preferences of compute_fork_digest of gloas at that epoch. The stream's bytes must be the
+ * case's prefs_events.
+ */
+static void p2p_prefs_ahead(tv parts, const char **why) {
+    static const char req[] = "GET /eth/v1/events?topics=proposer_preferences HTTP/1.1\r\nHost: lantern\r\n\r\n";
+    fc_node n;
+    uint8_t *anchor_block;
+    uint64_t gloas_epoch = tv_u64(tv_get(parts, "next_fork_epoch")), wlen;
+    shell_next_fork_epoch = gloas_epoch;
+    struct node_shell *s = shell_open(&n, parts, &anchor_block, why);
+    shell_next_fork_epoch = UINT64_MAX;
+    struct p2p_net net;
+    int opened = !*why;
+    if (opened) p2p_open(&n, &net, why);
+    if (!*why) {
+        /* the store's fork epochs: the node's, as the generator's spec has them (the gossip check reads them) */
+        for (uint64_t fk = FORK_ALTAIR; fk <= FORK_GLOAS; fk++)
+            wr64(n.store + STORE_CONFIG + 16 * fk, rd64(s->ncfg + 16 * fk));
+        shell_event(s, EV_TICK, tv_u64(tv_get(parts, "time_ms")), NULL, 0);
+        p2p_settle(&n, &net, why);
+    }
+    if (!*why) ev_open_one(&n, 0, (const uint8_t *)req, sizeof req - 1, why);
+    if (!*why) p2p_settle(&n, &net, why);
+    uint8_t gvr[32], gcfg[CONFIG_SIZE];
+    memcpy(gvr, n.anchor + field_offset("BeaconState", 1), 32);
+    memcpy(gcfg, s->ncfg, CONFIG_SIZE);
+    tv prefs = tv_get(parts, "prefs"), item = prefs ? prefs + 9 : NULL;
+    for (uint64_t k = 0, c = prefs ? rd64(prefs + 1) : 0; k < c && !*why; k++, item = tv_skip(item)) {
+        uint8_t topic[24] = {0}, list[24 + 128];
+        uint64_t blen;
+        const uint8_t *bytes = tv_bytes(item, &blen);
+        wr64(list, sizeof list);
+        CALL(lantern_gloas_compute_fork_digest, gvr, &gloas_epoch, gcfg, fresh_scratch(), topic);
+        wr64(topic + 8, 17); /* GOSSIP_PROPOSER_PREFERENCES */
+        if (CALL(lantern_gossip_topic, topic, list) != 0) *why = "gossip_topic status";
+        if (!*why) p2p_publish(&net, list + 24, rd64(list + 16), bytes, blen, why);
+        if (!*why) p2p_settle(&n, &net, why);
+    }
+    const uint8_t *want = tv_bytes(tv_get(parts, "prefs_events"), &wlen);
+    if (!*why && (s->ev[0].len != wlen || memcmp(s->ev[0].b, want, (size_t)wlen))) {
+        static char msg[512];
+        snprintf(msg, sizeof msg, "the preferences ahead over gossip: %llu bytes, the case's %llu: %.*s", (unsigned long long)s->ev[0].len,
+                 (unsigned long long)wlen, (int)(s->ev[0].len < 300 ? s->ev[0].len : 300), s->ev[0].b ? (const char *)s->ev[0].b : "");
+        *why = msg;
+    }
+    if (!*why) {
+        shell_event(s, EV_API_CLOSED, s->ev[0].conn, NULL, 0);
+        s->ev[0].gone = 1;
+        p2p_settle(&n, &net, why);
+    }
+    if (opened) p2p_close(&net);
+    shell_close(&n, anchor_block);
+}
+#endif
 
 /*
  * A burst of gossip (node.md, lantern_node_step: the notices of the first libp2p_step keep the
@@ -11524,7 +11599,8 @@ static const char *api_mismatch(const struct node_shell *s, const char *name, co
 /*
  * node-api: each case's requests to a node at its anchor (tests/generator/node.py), each on its own
  * connection, after a NODE_EV_TICK of the case's time and a NODE_EV_API_IDENTITY; from the index
- * offline on, after a NODE_EV_ENGINE with arg 1. The sends must be the case's response, the last
+ * offline on, after a NODE_EV_ENGINE with arg 1. A case's next_fork_epoch is the epoch of the fork
+ * after the runner's in the node's config. The sends must be the case's response, the last
  * with last 1 and no other, and one NODE_ACT_API_CLOSE after them when the case closes.
  */
 /*
@@ -11961,8 +12037,11 @@ static void run_node_api(const char *file, case_file *f) {
         fc_node n;
         uint8_t *anchor_block;
         force_builder = 1; /* the runner is the node's builder: each request's calls must be the case's */
+        tv next_fork = tv_get(parts, "next_fork_epoch"); /* the epoch of the fork after the runner's, else never */
+        if (next_fork) shell_next_fork_epoch = tv_u64(next_fork);
         struct node_shell *s = shell_open(&n, parts, &anchor_block, &why);
         force_builder = 0;
+        shell_next_fork_epoch = UINT64_MAX;
         uint64_t slen, stlen;
         const uint8_t *identity = tv_bytes(tv_get(parts, "identity"), &ilen), *closes = tv_bytes(tv_get(parts, "closes"), &clen);
         tv builders = tv_get(parts, "builders"), bd = builders ? builders + 9 : NULL;

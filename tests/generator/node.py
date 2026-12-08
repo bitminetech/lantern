@@ -680,6 +680,10 @@ def cases(fork, preset):
     if fork == "gloas":  # the pool of payload attestations, the clock in the anchor's slot (beacon-api.md)
         yield "api", "anchor_slot_ptc", api_cases(fork, preset, ptc=True)
         yield "api", "next_epoch_local", api_cases(fork, preset, local=True)
+    if fork == "fulu":  # the preferences of the epoch before the gloas fork (gloas p2p-interface.md, proposer_preferences)
+        ahead_api, ahead_p2p = api_cases(fork, preset, local=True, ahead=True)
+        yield "api", "next_epoch_ahead", ahead_api
+        yield "p2p", "next_epoch_ahead", ahead_p2p
     if FORKS.index(fork) >= FORKS.index("bellatrix"):
         yield from payload_cases(fork, preset)
     if fork == "gloas":  # produceBlockV4 and the envelope's publishing; produceBlockV3 of a gloas slot is 400 (v4_bad_body)
@@ -4039,7 +4043,7 @@ PTC_TIME_MS = 200  # the ptc case's clock: this long after the start of the anch
 GLOAS_OP_TOPICS = b"topics=payload_attestation_message,execution_payload_bid,proposer_preferences"
 
 
-def gloas_op_events(fork, by_name, add):
+def gloas_op_events(fork, by_name, add, topics=GLOAS_OP_TOPICS):
     """The events of the gloas operation topics (beacon-api.md, eventstream): a stream open from here to the
     case's end, its bytes in a box; the returned function adds the event of a valid item of a topic,
     {"version":"<fork>","data":<its JSON>}."""
@@ -4047,7 +4051,7 @@ def gloas_op_events(fork, by_name, add):
     from json_codec import to_json
     box = [stream_head(b"HTTP/1.1", b"")]
     add("events_gloas_operations", api_route.request(by_name["eventstream"]["method"], api_route.fill(by_name["eventstream"], None),
-                                                     GLOAS_OP_TOPICS), want=lambda c, k: box, stream=2)
+                                                     topics), want=lambda c, k: box, stream=2)
 
     def event(topic, item):
         text = (b"event: " + topic + b'\ndata: {"version":"' + fork.encode() + b'","data":' + to_json(item).encode() +
@@ -4294,6 +4298,72 @@ def local_requests(spec, fork, v, by_name, add):
     add("local_prefs_get_both", api_route.base(get, [("slot", b"%d" % p4), ("dependent_root", root)]), want=listing(at(p4)))
     add("local_prefs_get_ssz", api_route.base(get, accept=octet), want=listing(kept, ssz=True))
     add("local_prefs_get_ssz_none", api_route.base(get, [("dependent_root", other)], accept=octet), want=listing([], ssz=True))
+
+
+def ahead_requests(spec, fork, v, by_name, add):
+    """submitProposerPreferences in the epoch before the gloas fork (beacon-api.md; gloas p2p-interface.md,
+    proposer_preferences: proposers SHOULD broadcast their preferences in the epoch before the fork) of a
+    fulu node whose config has the gloas fork two epochs past its anchor's, its clock in the first slot of
+    the epoch after the anchor's. Each item's result: gloas validate_proposer_preferences_gossip with the
+    fulu store and a Seen the requests fill, with the get_head and process_slots of fulu (the store's states
+    are of fulu), each request run twice, as the runner does; a REJECT is a failure. Preferences of
+    proposal slots of the fork's first epoch with the anchor as dependent root, of the gloas type and
+    domain: two of their proposers and one of another validator (400, its place), and a header of fulu
+    (400). Then getProposerPreferences of the valid ones, of version gloas, and their proposer_preferences
+    events, of version gloas."""
+    import api_route
+    from json_codec import to_json
+    from eth_consensus_specs.utils import bls
+    g = v["gloas_spec"]
+    state = v["states"][v["slot"]].copy()
+    store = spec.get_forkchoice_store(state, v["block"])
+    spec.on_tick(store, v["time_ms"])
+    seen = empty_seen(g)
+    spe = int(spec.SLOTS_PER_EPOCH)
+    slot = v["slot"] + spe  # the clock's slot: the lookahead start of the fork's first epoch
+    ahead = state.copy()
+    spec.process_slots(ahead, spec.Slot(slot))
+    n = len(state.validators)
+
+    def prefs(p, index):
+        msg = g.ProposerPreferences(dependent_root=v["root"], proposal_slot=p, validator_index=index,
+                                    fee_recipient=b"\x11" * 20, target_gas_limit=30_000_000)
+        domain = g.compute_domain(g.DOMAIN_PROPOSER_PREFERENCES, g.compute_fork_version(g.compute_epoch_at_slot(p)),
+                                  state.genesis_validators_root)
+        return g.SignedProposerPreferences(message=msg, signature=bls.Sign(KEYS.privkeys[index], g.compute_signing_root(msg, domain)))
+
+    def check(item):
+        saved = g.get_head, g.process_slots
+        g.get_head, g.process_slots = spec.get_head, spec.process_slots
+        try:
+            return gossip_result(g, g.validate_proposer_preferences_gossip, seen, store, item, v["time_ms"])
+        finally:
+            g.get_head, g.process_slots = saved
+
+    proposer = lambda p: int(ahead.proposer_lookahead[p - slot])
+    event = gloas_op_events("gloas", by_name, add, topics=b"topics=proposer_preferences")
+    op = by_name["submitProposerPreferences"]
+    p1, p2, p3, p4 = (slot + spe + k for k in (1, 2, 3, 4))
+    if g.compute_epoch_at_slot(p1) != g.config.GLOAS_FORK_EPOCH:
+        raise RuntimeError("ahead: the proposal slots are not of the gloas fork's first epoch")
+    listed = [prefs(p1, proposer(p1)), prefs(p2, (proposer(p2) + 1) % n), prefs(p3, proposer(p3))]
+    results = [[check(x) for x in listed] for _ in range(2)]
+    if results != [["VALID", "REJECT", "VALID"], ["IGNORE", "REJECT", "IGNORE"]]:
+        raise RuntimeError(f"ahead_prefs: the spec's verdicts are {results}")
+    for x in (listed[0], listed[2]):
+        event(b"proposer_preferences", x)
+    v["ahead_prefs"] = [bytes(x.encode_bytes()) for x in listed]  # the node-p2p case: the same, as gossip
+    v["ahead_events"] = stream_head(b"HTTP/1.1", b"") + b"".join(
+        b"%04x\r\n" % len(text) + text + b"\r\n" for text in
+        (b'event: proposer_preferences\ndata: {"version":"gloas","data":' + to_json(x).encode() + b"}\n\n" for x in (listed[0], listed[2])))
+    failures = b',"failures":[{"index":1,"message":"REJECT"}]'
+    bad = lambda failures: lambda c, k: response(400, b'{"code":400,"message":"BAD_REQUEST"' + failures + b"}", close=c, keep_alive=k)
+    req = lambda version: api_route.request(op["method"], api_route.fill(op, None), b"", content_type=b"application/json", version=version)
+    add("ahead_prefs", req(b"gloas"), body=("[" + ",".join(to_json(x) for x in listed) + "]").encode(), want=bad(failures))
+    add("ahead_prefs_fulu", req(b"fulu"), body=("[" + to_json(prefs(p4, proposer(p4))) + "]").encode(), want=bad(b""))
+    get = by_name["getProposerPreferences"]
+    out = b'{"version":"gloas","data":[' + b",".join(to_json(x).encode() for x in (listed[0], listed[2])) + b"]}"
+    add("ahead_prefs_get", api_route.base(get), want=lambda c, k: streamed("gloas", out, close=c, keep_alive=k))
 
 
 def pool_requests(spec, fork, v, by_name, add):
@@ -4988,6 +5058,9 @@ def api_requests(spec, fork, v, kind="main"):
     if kind == "local":
         local_requests(spec, fork, v, by_name, add)
         return out
+    if kind == "ahead":  # the gloas module with the case's config too
+        run_strict(v["gloas_spec"], v["config"], lambda: ahead_requests(spec, fork, v, by_name, add))
+        return out
     if kind == "late":  # the lowest epoch whose seed's RANDAO mix the state holds, and the one below
         lowest = epoch + 1 - int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + int(spec.MIN_SEED_LOOKAHEAD) + 1
         for e in (epoch, lowest, lowest - 1):
@@ -5262,21 +5335,28 @@ def http_faults():
     ]
 
 
-def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False, local=False):
+def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False, local=False, ahead=False):
     """The api case of an anchor at the epoch; at epoch 0, the requests of getProposerDuties alone;
     at another epoch, those of getEpochCommittees at its lowest epochs alone; with ptc, from gloas,
     those of ptc_requests with the clock in the anchor's slot; with local, from gloas, those of
-    local_requests with the clock in the first slot of the next epoch."""
+    local_requests with the clock in the first slot of the next epoch; with local and ahead, in fulu,
+    those of ahead_requests so, the config's GLOAS_FORK_EPOCH two past the anchor's epoch
+    (next_fork_epoch, which the runner gives the node's config), and then the node-p2p case of the
+    same anchor and clock: the preferences ahead_requests posts, as gossip of the gloas fork digest
+    (prefs), and their events (prefs_events)."""
     spec = module(fork, preset)
+    config = dict(schedule(fork), GLOAS_FORK_EPOCH=epoch + 2) if ahead else schedule(fork)
     # the late case's pool requests need committee members in the slots after the anchor's: about
     # 4 a slot after the 8 first validators, so that a committee has two attestations of one data
     extra = 4 * int(spec.SLOTS_PER_EPOCH) - 8 if epoch not in (ANCHOR_EPOCH, 0) else 0
     if ptc:  # the ptc case: 8 active validators more a slot, so that its PTC has four members or more
         extra = 8 * int(spec.SLOTS_PER_EPOCH) - 8
-    state, block = run(spec, schedule(fork), lambda: anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, builders=True))
-    v = run(spec, schedule(fork), lambda: api_values(spec, fork, state, block))
+    state, block = run(spec, config, lambda: anchor(spec, fork, statuses=True, epoch=epoch, extra=extra, builders=True))
+    v = run(spec, config, lambda: api_values(spec, fork, state, block))
     v["config_bodies"] = config_bodies(fork, preset)
-    kind = "ptc" if ptc else "local" if local else "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"
+    if ahead:
+        v["gloas_spec"], v["config"] = module("gloas", preset), config
+    kind = "ptc" if ptc else "ahead" if ahead else "local" if local else "main" if epoch == ANCHOR_EPOCH else "genesis" if epoch == 0 else "late"
     slot_ms0 = int(spec.config.SLOT_DURATION_MS) if hasattr(spec.config, "SLOT_DURATION_MS") else int(spec.config.SECONDS_PER_SLOT) * 1000
     v["block"] = block
     v["fork"] = fork
@@ -5285,7 +5365,7 @@ def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False, local=False):
         v["time_ms"] = v["genesis_time"] * 1000 + v["slot"] * slot_ms0 + PTC_TIME_MS
     if local:  # in the first slot of the next epoch, after LOCAL_TIME_MS
         v["time_ms"] = v["genesis_time"] * 1000 + (v["slot"] + int(spec.SLOTS_PER_EPOCH)) * slot_ms0 + LOCAL_TIME_MS
-    reqs = run(spec, schedule(fork), lambda: api_requests(spec, fork, v, kind))
+    reqs = run(spec, config, lambda: api_requests(spec, fork, v, kind))
     if fork in ("altair",):  # no execution engine before bellatrix: el_offline stays false
         reqs = [r for r in reqs if not r[4]]
     names, raws, wants, closes, offline, syncing, streams, builders = [], [], [], [], [], [], [], []
@@ -5309,7 +5389,7 @@ def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False, local=False):
         builders.append(b"")
     first_offline = offline.index(True) if True in offline else len(names)
     slot_ms = int(spec.config.SLOT_DURATION_MS) if hasattr(spec.config, "SLOT_DURATION_MS") else int(spec.config.SECONDS_PER_SLOT) * 1000
-    return {
+    case = {
         "anchor_state": bytes(state.encode_bytes()),
         "anchor_block": bytes(block.encode_bytes()),
         "identity": identity_bytes(),
@@ -5322,4 +5402,9 @@ def api_cases(fork, preset, epoch=ANCHOR_EPOCH, ptc=False, local=False):
         "streams": bytes(streams),
         "builders": builders,
         "offline": first_offline,
+        **({"next_fork_epoch": epoch + 2} if ahead else {}),
     }
+    if ahead:
+        return case, {"anchor_state": case["anchor_state"], "anchor_block": case["anchor_block"], "time_ms": v["time_ms"],
+                      "next_fork_epoch": epoch + 2, "prefs": v["ahead_prefs"], "prefs_events": v["ahead_events"]}
+    return case

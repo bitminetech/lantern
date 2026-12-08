@@ -242,7 +242,7 @@ LOCAL_FUNCTION lantern_seen_find_header
     ret
 END_FUNCTION lantern_seen_find_header
 
-.if FORK >= FORK_GLOAS
+.if FORK >= FORK_FULU                           /* the gloas sets; from fulu for proposer_preferences */
 .if SeenRoot__mem != 128 || SEEN_ROOT_KEY % 8
 .error "the gossip code assumes the SeenRoot layout of include/lantern.inc"
 .endif

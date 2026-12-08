@@ -13309,12 +13309,14 @@ END_FUNCTION lantern_api_failure_bits
  * (connection x0, route x1, flags x2, request x3, view x4) -> x0: a pool POST (node.md,
  * NODE_EV_API): a NODE_ACT_BYTES_PUT of the body and a NODE_WORK_API_SUBMIT; 0 once queued, else
  * the status of the error to answer. Locals: the connection, the flags, the route, the view, the
- * head's post-state, a ByteList head whose offset reaches the body.
+ * head's post-state, the work's fork, a ByteList head whose offset reaches the body.
  */
 LOCAL_FUNCTION lantern_node_api_submit
     FRAME 80
     stp     x0, x2, [sp, #16]
     stp     x1, x4, [sp, #32]
+    ldr     x9, [x4, #ApiView_fork]         /* the work's fork: the store's */
+    str     x9, [sp, #56]
     ldr     x9, [x1, #ApiRoute_body]        /* an SSZ body: an answer flag */
     cmp     x9, #API_TYPE_SSZ
     b.ne    11f
@@ -13330,8 +13332,21 @@ LOCAL_FUNCTION lantern_node_api_submit
     ldr     x10, [x1, #ApiRoute_consensus_version]
     ldr     x11, [x4, #ApiView_fork]
     cmp     x10, #FORK_GLOAS
-    ccmp    x11, #FORK_GLOAS, #0, hs
     b.lo    80f
+    cmp     x11, #FORK_GLOAS
+    b.hs    1f
+    mov     x10, #API_OP_SUBMIT_PROPOSER_PREFERENCES   /* preferences in the epoch before the gloas fork: of gloas */
+    cmp     x9, x10
+    b.ne    80f
+    ldr     x10, [x4, #ApiView_current_slot]
+    mov     x11, #SLOTS_PER_EPOCH
+    udiv    x10, x10, x11
+    add     x10, x10, #1
+    LDQ     x11, x19, Node_config + CONFIG_GLOAS_FORK_EPOCH
+    cmp     x10, x11
+    b.lo    80f
+    mov     x10, #FORK_GLOAS
+    str     x10, [sp, #56]
     b       1f
 12: mov     x10, #API_OP_SUBMIT_POOL_ATTESTATIONS_V2   /* the AttesterSlashing, attestation or aggregate type of the store's fork */
     cmp     x9, #API_OP_SUBMIT_POOL_ATTESTER_SLASHINGS_V2
@@ -13372,8 +13387,7 @@ LOCAL_FUNCTION lantern_node_api_submit
     ldr     x5, [x9, #ApiRoute_op]
     ldr     x10, [sp, #24]
     orr     x5, x5, x10, lsl #8
-    ldr     x10, [sp, #40]
-    ldr     x10, [x10, #ApiView_fork]
+    ldr     x10, [sp, #56]
     orr     x5, x5, x10, lsl #16
     bl      lantern_node_work
     mov     x0, #0
@@ -13937,9 +13951,20 @@ END_FUNCTION lantern_node_api_submit_done
 LOCAL_FUNCTION lantern_node_publish
     ENTER 208
     mov     x21, x1
-    ldr     w9, [x19, #Node_fork_digest]
-    str     x9, [sp, #(L + GossipTopic_fork_digest)]
     stp     x0, x2, [sp, #(L + GossipTopic_name)]
+    ldr     w25, [x19, #Node_fork_digest]
+    ldr     w9, [x19, #Node_next_digest]    /* proposer_preferences before gloas: next_digest, when not 0 */
+    cmp     x0, #GOSSIP_PROPOSER_PREFERENCES
+    ccmp    x9, #0, #4, eq
+    b.eq    1f
+    mov     x0, x20
+    bl      lantern_node_store_slot
+    add     x1, x19, #Node_config
+    bl      lantern_node_fork
+    cmp     x0, #FORK_GLOAS
+    b.hs    1f
+    ldr     w25, [x19, #Node_next_digest]
+1:  str     x25, [sp, #(L + GossipTopic_fork_digest)]
     mov     x9, #(24 + 128)
     mov     x10, #24
     stp     x9, x10, [sp, #(L + 24)]

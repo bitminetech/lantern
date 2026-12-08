@@ -84,6 +84,8 @@
     \m IndexedPayloadAttestation, F_IndexedPayloadAttestation
     \m PayloadAttestationData, F_PayloadAttestationData
     \m PayloadTimelinessCommitteeIndices, N_Uint64
+    .endif
+    .if FORK >= FORK_FULU
     \m SignedProposerPreferences, F_SignedProposerPreferences
     \m ProposerPreferences, F_ProposerPreferences
     .endif
@@ -436,6 +438,8 @@
     \m PayloadAttestationMessage
     \m IndexedPayloadAttestation
     \m PayloadAttestationData
+    .endif
+    .if FORK >= FORK_FULU
     \m SignedProposerPreferences
     \m ProposerPreferences
     .endif

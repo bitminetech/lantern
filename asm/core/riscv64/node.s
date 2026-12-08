@@ -40,6 +40,17 @@ LOCAL_FUNCTION lantern_node_fork
     ret
 END_FUNCTION lantern_node_fork
 
+/* a0 = the fork of a valid operation of the gossip topic a1 whose validation ran with the fork a0 (node.md): FORK_GLOAS for proposer_preferences before gloas. A leaf; uses t0. */
+LOCAL_FUNCTION lantern_node_op_fork
+    UNWIND_END_PROLOGUE
+    li      t0, GOSSIP_PROPOSER_PREFERENCES
+    bne     a1, t0, 1f
+    li      t0, FORK_GLOAS
+    bgeu    a0, t0, 1f
+    mv      a0, t0
+1:  ret
+END_FUNCTION lantern_node_op_fork
+
 /*
  * (node, store, head, data, scratch, entry): node.md. The inputs of the signature check of a
  * beacon_attestation message of the SSZ bytes data, by the node_attestation_sig of the fork of the store's
@@ -5682,6 +5693,8 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_store_slot
     addi    a1, s1, Node_config
     call    lantern_node_fork
+    ld      a1, NodeMessage_topic(s4)
+    call    lantern_node_op_fork
     mv      a2, a0
     ld      a0, NodeMessage_topic(s4)
     ld      a1, NodeAction_data(s3)
@@ -5699,6 +5712,8 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_store_slot
     addi    a1, s1, Node_config
     call    lantern_node_fork
+    ld      a1, NodeMessage_topic(s4)
+    call    lantern_node_op_fork
     mv      a3, a0
     ld      a0, NodeMessage_topic(s4)
     ld      a1, NodeAction_data(s3)
@@ -9193,8 +9208,20 @@ LOCAL_FUNCTION lantern_node_message
     sd      t0, NodeMessage_state(s7)
     ld      t0, (L + GossipTopic_fork_digest)(sp)
     ld      t1, Node_fork_digest(s1)
+    beq     t0, t1, 3f
+    ld      t1, Node_next_digest(s1)        # but proposer_preferences at next_digest before gloas
+    beqz    t1, 99f
     bne     t0, t1, 99f
-    li      t0, NODE_MESSAGE_CORRUPT        # the bytes, uncompressed
+    ld      t0, (L + GossipTopic_name)(sp)
+    li      t1, GOSSIP_PROPOSER_PREFERENCES
+    bne     t0, t1, 99f
+    mv      a0, s2
+    call    lantern_node_store_slot
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bgeu    a0, t0, 99f
+3:  li      t0, NODE_MESSAGE_CORRUPT        # the bytes, uncompressed
     sd      t0, NodeMessage_state(s7)
     mv      a0, s10
     addi    a1, sp, L + 48

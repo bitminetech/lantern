@@ -13522,6 +13522,15 @@ LOCAL_FUNCTION lantern_node_api_submit
     cmpq    $FORK_GLOAS, ApiRoute_consensus_version(%rsi)
     jb      80f
     cmpq    $FORK_GLOAS, ApiView_fork(%r8)
+    jae     1f
+    cmp     $API_OP_SUBMIT_PROPOSER_PREFERENCES, %rax  # preferences in the epoch before the gloas fork: of gloas
+    jne     80f
+    mov     ApiView_current_slot(%r8), %rax
+    xor     %edx, %edx
+    mov     $SLOTS_PER_EPOCH, %r10d
+    div     %r10
+    inc     %rax
+    cmp     (Node_config + CONFIG_GLOAS_FORK_EPOCH)(%rbx), %rax
     jb      80f
     jmp     1f
 13: cmpq    $API_OP_SUBMIT_POOL_ATTESTATIONS_V2, ApiRoute_op(%rsi)  # the AttesterSlashing, attestation or aggregate type of the store's fork
@@ -13571,7 +13580,13 @@ LOCAL_FUNCTION lantern_node_api_submit
     or      %rax, %r9
     mov     24(%rsp), %rax
     mov     ApiView_fork(%rax), %rax
-    shl     $16, %rax
+    cmp     $FORK_GLOAS, %rax               # the work's fork: the store's, but gloas for preferences before it
+    jae     2f
+    mov     16(%rsp), %r10
+    cmpq    $API_OP_SUBMIT_PROPOSER_PREFERENCES, ApiRoute_op(%r10)
+    jne     2f
+    mov     $FORK_GLOAS, %eax
+2:  shl     $16, %rax
     or      %rax, %r9
     call    lantern_node_work
     xor     %eax, %eax
@@ -14134,10 +14149,24 @@ END_FUNCTION lantern_node_api_submit_done
 LOCAL_FUNCTION lantern_node_publish
     ENTER 240
     mov     %rsi, %r12
-    mov     Node_fork_digest(%rbx), %eax
-    mov     %rax, (L + GossipTopic_fork_digest)(%rsp)
     mov     %rdi, (L + GossipTopic_name)(%rsp)
     mov     %rdx, (L + GossipTopic_subnet_id)(%rsp)
+    mov     Node_fork_digest(%rbx), %eax
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rdi  # proposer_preferences before gloas: next_digest, when not 0
+    jne     1f
+    cmpq    $0, Node_next_digest(%rbx)
+    je      1f
+    mov     %rbp, %rdi
+    call    lantern_node_store_slot
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    call    lantern_node_fork
+    mov     %rax, %rcx
+    mov     Node_fork_digest(%rbx), %eax
+    cmp     $FORK_GLOAS, %rcx
+    jae     1f
+    mov     Node_next_digest(%rbx), %eax
+1:  mov     %rax, (L + GossipTopic_fork_digest)(%rsp)
     movq    $(24 + 128), (L + 24)(%rsp)
     movq    $24, (L + 32)(%rsp)
     movq    $0, (L + 40)(%rsp)

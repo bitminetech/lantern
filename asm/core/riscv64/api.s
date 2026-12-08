@@ -13710,7 +13710,15 @@ LOCAL_FUNCTION lantern_node_api_submit
     ld      t1, ApiRoute_consensus_version(a1)
     bltu    t1, t2, 80f
     ld      t1, ApiView_fork(a4)
-    bltu    t1, t2, 80f
+    bgeu    t1, t2, 1f
+    li      t1, API_OP_SUBMIT_PROPOSER_PREFERENCES  # preferences in the epoch before the gloas fork: of gloas
+    bne     t0, t1, 80f
+    ld      t0, ApiView_current_slot(a4)
+    li      t1, SLOTS_PER_EPOCH
+    divu    t0, t0, t1
+    addi    t0, t0, 1
+    LDQ     t1, s1, Node_config + CONFIG_GLOAS_FORK_EPOCH
+    bltu    t0, t1, 80f
     j       1f
 13: li      t1, API_OP_SUBMIT_POOL_ATTESTATIONS_V2   # the AttesterSlashing, attestation or aggregate type of the store's fork
     beq     t0, t1, 12f
@@ -13755,7 +13763,14 @@ LOCAL_FUNCTION lantern_node_api_submit
     or      a5, a5, t0
     ld      t0, 24(sp)
     ld      t0, ApiView_fork(t0)
-    slli    t0, t0, 16
+    li      t1, FORK_GLOAS                  # the work's fork: the store's, but gloas for preferences before it
+    bgeu    t0, t1, 2f
+    ld      t2, 16(sp)
+    ld      t2, ApiRoute_op(t2)
+    li      t1, API_OP_SUBMIT_PROPOSER_PREFERENCES
+    bne     t2, t1, 2f
+    li      t0, FORK_GLOAS
+2:  slli    t0, t0, 16
     or      a5, a5, t0
     call    lantern_node_work
     li      a0, 0
@@ -14335,10 +14350,23 @@ END_FUNCTION lantern_node_api_submit_done
 LOCAL_FUNCTION lantern_node_publish
     ENTER 208
     mv      s3, a1
-    lwu     t0, Node_fork_digest(s1)
-    sd      t0, (L + GossipTopic_fork_digest)(sp)
     sd      a0, (L + GossipTopic_name)(sp)
     sd      a2, (L + GossipTopic_subnet_id)(sp)
+    lwu     t0, Node_fork_digest(s1)
+    sd      t0, (L + GossipTopic_fork_digest)(sp)
+    li      t1, GOSSIP_PROPOSER_PREFERENCES  # proposer_preferences before gloas: next_digest, when not 0
+    bne     a0, t1, 1f
+    lwu     t1, Node_next_digest(s1)
+    beqz    t1, 1f
+    mv      a0, s2
+    call    lantern_node_store_slot
+    addi    a1, s1, Node_config
+    call    lantern_node_fork
+    li      t0, FORK_GLOAS
+    bgeu    a0, t0, 1f
+    lwu     t0, Node_next_digest(s1)
+    sd      t0, (L + GossipTopic_fork_digest)(sp)
+1:
     li      t0, 24 + 128
     sd      t0, (L + 24)(sp)
     li      t0, 24
