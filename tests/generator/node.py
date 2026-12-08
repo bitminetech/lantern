@@ -667,7 +667,7 @@ def op_event_messages(spec, state):
 def cases(fork, preset):
     yield from liveness_cases(fork, preset)
     yield from rewards_cases(fork, preset)
-    if fork == "phase0":  # the node runs altair to fulu, as the fork choice cases do
+    if fork == "phase0":  # the node runs altair on, as the fork choice cases do
         return
     spec = module(fork, preset)
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork))
@@ -3076,7 +3076,7 @@ def read_cases(fork, preset, cases):
 
 def event_cases(fork, preset, cases):
     """cases: (handler, name, parts) of the spec's fork_choice get_head and on_block cases of the fork."""
-    if fork == "phase0":  # the node runs altair to fulu
+    if fork == "phase0":  # the node runs altair on
         return
     spec = module(fork, preset)
     for handler, name, parts in cases:

@@ -35,12 +35,12 @@ build/linux-x86_64/runner-minimal-fulu ~/.cache/lantern/vectors minimal-fulu-ope
 
 - Each runner calls the `lantern_<fork>_*` functions of its fork, built with `-DFORK=<number> -DFORK_NAME=<fork>` (include/forks.inc).
 - Every runner runs the `descriptors` and `ssz_static` files of its fork.
-- The runners of phase0 to fulu also run the state transition files of their fork: epoch processing, operations, sanity, finality, random, rewards and shuffling.
-- The runners of altair to fulu also run `fork` (the upgrade of a state of the fork before) and `transition` (blocks across the fork epoch: the blocks up to `fork_block` with the fork before, process_slots of the fork before to the fork slot, the upgrade, then the other blocks; a block on the fork slot gets its signature check, process_block and state root check, since its slots ran before the upgrade).
+- The runners of phase0 to gloas also run the state transition files of their fork: epoch processing, operations, sanity, finality, random, rewards and shuffling.
+- The runners of altair to gloas also run `fork` (the upgrade of a state of the fork before) and `transition` (blocks across the fork epoch: the blocks up to `fork_block` with the fork before, process_slots of the fork before to the fork slot, the upgrade, then the other blocks; a block on the fork slot gets its signature check, process_block and state root check, since its slots ran before the upgrade).
 - The phase0 runners also run `genesis` (initialization and validity).
-- The runners of altair to fulu also run fork choice and its compliance cases; those of bellatrix to fulu also run sync.
+- The runners of altair to gloas also run fork choice and its compliance cases; those of bellatrix to fulu also run sync.
 - The fork choice cases run a second time through the node core, with the runner as the shell (docs/reference/node.md, Test vectors).
-- The runners of phase0 to fulu run the gossip validation files of their fork (`networking`) lantern's p2p helper files (`p2p`) and lantern's req/resp encoding files (`reqresp`) and lantern's Engine API client files (`engine`); the fulu runners also run custody. The runners of deneb to fulu run `merkle_proof`: the proof of a blob commitment for deneb and electra, of the commitment list for fulu.
+- The runners of phase0 to gloas run the gossip validation files of their fork (`networking`) lantern's p2p helper files (`p2p`) and lantern's req/resp encoding files (`reqresp`) and lantern's Engine API client files (`engine`); the fulu and gloas runners also run custody. The runners of deneb to fulu run `merkle_proof`: the proof of a blob commitment for deneb and electra, of the commitment list for fulu.
 
 ## Buffers
 

@@ -478,7 +478,7 @@ The least and the most SSZ bytes of a type.
 
 ## Test vectors
 
-- Lantern's cases, `<preset>-<fork>-reqresp-<function>.bin` of phase0 to fulu, made by tests/generator/reqresp.py: no official cases test the encoding.
+- Lantern's cases, `<preset>-<fork>-reqresp-<function>.bin` of phase0 to gloas, made by tests/generator/reqresp.py: no official cases test the encoding.
   - The chunks come from the spec's text with python-snappy 0.7.3 framing: valid chunks of each message type, and chunks the spec calls invalid input (a length prefix over 10 bytes or over 2^64 - 1, a payload that ends early, a compressed payload over max_compressed_len, a bad frame).
   - The size bounds come from the SSZ types of the spec modules, by the rules of remerkleable's `min_byte_length` and `max_byte_length`, the reference that the spec's "What are SSZ type size bounds" links.
   - The message types of [include/types.inc](../../include/types.inc) also have reference descriptors in `<preset>-<fork>-descriptors.bin`, built from the spec's text by the same file.

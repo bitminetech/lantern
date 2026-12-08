@@ -1469,7 +1469,7 @@ What lantern_http_parse_response reads from an HTTP response.
 
 ## Test vectors
 
-- Lantern's cases, `<preset>-<fork>-engine-<function>.bin` of phase0 to fulu, made by tests/generator/engine.py: no official cases test these functions.
+- Lantern's cases, `<preset>-<fork>-engine-<function>.bin` of phase0 to gloas, made by tests/generator/engine.py: no official cases test these functions.
   - Requests: random blocks of the fork from the spec's `debug/random_value.py`, in each of its modes, and the JSON that the encoding rules of `common.md` give for them, with `kzg_commitment_to_versioned_hash` and `get_execution_requests_list` of the spec module.
   - Responses: JSON-RPC responses of each method that Python's `json` module writes with several spacings and member orders, with members the parser ignores, and with values the spec does not allow.
   - Payload attributes: random `PayloadAttributes` of the fork, as engine_forkchoiceUpdated requests with the fork's `PayloadAttributesVn`.
