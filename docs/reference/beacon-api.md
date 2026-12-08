@@ -4559,6 +4559,7 @@ lantern_api_pool_json(bytes) -> status
 - As lantern_api_stream_json: the JSON of the pool entry from the cursor at `NodeEvent_api` + 16, by lantern_node_json of the fork in `sent` and the kind of the GET, after , when `API_STREAM_ITEMS` is set and the cursor is at its start.
 - Once whole: `API_STREAM_ITEMS` and `API_STREAM_ITEM_DONE` in the event.
 - With `bytes` 0: `]}`.
+- As SSZ (`API_STREAM_SSZ` in the event's flags): the bytes from the count in the cursor's first word on, as many as fit to the writer's end; the count then grows by those; once the count is the bytes' length, `API_STREAM_ITEMS` and `API_STREAM_ITEM_DONE` in the event. With `bytes` 0, nothing, and the answer is whole.
 
 ### Function never
 
@@ -6933,12 +6934,14 @@ lantern_node_api_event(event)
     - finalized_checkpoint: the store's finalized checkpoint, when its epoch rises: `{"block":…,"state":…,"epoch":…,"execution_optimistic":…}`, the checkpoint's root and epoch, and the `state_root` of that block.
     - Lighthouse v8.3.3 sends the finalized block's `state_root` there; the spec names the field only.
     - `execution_optimistic`: from the block's payload status, as for block.
-  - The pools (node.md, `NodePool`): voluntary exits, BLS to execution changes, proposer slashings, attester slashings, attestations and, from gloas, payload attestation messages, each kept as its SSZ bytes once it passes its gossip validation, from gossip or from the POSTs below.
+  - The pools (node.md, `NodePool`): voluntary exits, BLS to execution changes, proposer slashings, attester slashings, attestations and, from gloas, payload attestation messages and proposer preferences, each kept as its SSZ bytes once it passes its gossip validation, from gossip or from the POSTs below.
   - An operation goes when it no longer passes it at a later head; an attestation goes once its epoch is before the previous epoch of the store's slot.
     - The attestations are those of the subnets the node subscribes to and those of submitPoolAttestationsV2, each with one attester.
     - Aggregates do not join the pool.
     - The pool also keeps sync committee messages, from the sync_committee subnets the node subscribes to and from submitPoolSyncCommitteeSignatures, each with its slot and the subnets it is valid on, until the store's slot is past its slot + 1.
     - No pool GET answers them.
+    - From gloas the pool keeps execution payload bids, each with its `slot` and `value`, until the store's slot is past its `slot`; no pool GET answers them.
+    - From gloas the pool keeps proposer preferences, each with its `proposal_slot` and `dependent_root`, until the store's slot is past its `proposal_slot` (its gossip validation ignores one whose proposal slot has started).
   - getPoolVoluntaryExits, getPoolBLSToExecutionChanges and getPoolProposerSlashings: `{"data":[<the JSON of each pool entry of the kind, in the pool's order, with , between>]}`.
   - getPoolAttesterSlashingsV2: `Eth-Consensus-Version` and `version` the fork of the store's slot; `{"version":"<fork>","data":[…]}` of the pool's attester slashings of that fork's `AttesterSlashing` type (electra's from electra on, phase0's before).
   - The spec names neither the version nor which slashings answer; this is the fork whose type the node decodes at its slot.
@@ -6959,6 +6962,9 @@ lantern_node_api_event(event)
     - The items in the order of `slot`, then the bytes of `beacon_block_root`, then `payload_present`, then `blob_data_available`; the spec names no order.
     - A head with no post-state: 500. Before gloas the pool holds no such message: the empty list.
   - The five are streamed, as getStateValidators: one chunk or more per entry, from the entry's SSZ bytes by lantern_json_encode_ssz of its type.
+  - getProposerPreferences: `Eth-Consensus-Version` and `version` the fork of the store's slot, gloas before gloas; `{"version":"<fork>","data":[…]}` of the pool's proposer preferences in pool order, of `proposal_slot` equal to `slot` and `dependent_root` equal to `dependent_root` when those are given; or with an SSZ `response` the SSZ bytes of the spec's `ProgressiveList[SignedProposerPreferences]` (the items back to back, the type is of fixed size).
+    - The spec gives `Eth-Consensus-Version` as the active version at the proposal slot of the answer's preferences, with `gloas` its only value; preferences are of gloas proposal slots only (their gossip validation ignores the others), also those sent in the epoch before the fork.
+    - Streamed as the five: as JSON each entry's JSON; as SSZ each entry's bytes, as many as fit a chunk, with no `Content-Length` when more than one chunk.
   - submitPoolVoluntaryExit, submitPoolProposerSlashings, submitPoolAttesterSlashingsV2 and submitPoolBLSToExecutionChange: the body, JSON of `SignedVoluntaryExit`, `ProposerSlashing`, the `AttesterSlashing` of the fork of the store's slot, or a JSON array of `SignedBLSToExecutionChange`, each item decoded by lantern_json_decode (the spec sets no limit on the items; the body's own limit bounds them).
   - A body that is no JSON of its type, or an array with an item that is not: 400 `{"code":400,"message":"BAD_REQUEST"}`, and no operation goes on.
     - Each operation, in the list's order: the gossip validation of its topic (lantern_node_gossip, with the node's `Seen`, as a gossip message is checked).
@@ -7011,7 +7017,7 @@ lantern_node_api_event(event)
   - `Eth-Consensus-Version` is required (the route); a fork before gloas, or a store's slot of a fork before gloas: 400.
   - A body that is no such list: 400 `{"code":400,"message":"BAD_REQUEST"}`.
     - Each, in order: the gossip validation of proposer_preferences on the node's own gossip path, as a local message (node.md, Local messages), with the node's `Seen`.
-    - Valid: its validation writes it in `Seen`, and it goes out on its topic (the spec's description: the node "publishes them on the `proposer_preferences` gossipsub topic").
+    - Valid: its validation writes it in `Seen`, it joins the pool with its `proposal_slot` and `dependent_root`, and it goes out on its topic (the spec's description: the node "publishes them on the `proposer_preferences` gossipsub topic").
     - Rejected: a failure; ignored: nothing more.
     - The answer, after the last result: 200 with no body when none fails; else 400 with the IndexedErrorMessage of the failures, as for submitPoolBLSToExecutionChange.
   - prepareBeaconCommitteeSubnet: a JSON array of the spec's items, decoded as lantern's `BeaconCommitteeSubscription` (`validator_index`, `committee_index`, `committees_at_slot`, `slot`, `is_aggregator`).
@@ -7958,6 +7964,7 @@ lantern_node_api_pool_stream(connection, route, flags, view)
 ### Function does
 
 - A NodeApi entry (node.md, NODE_EV_API): fork the store's, the filters of getPoolAttestationsV2 and getPoolPayloadAttestations; slot the first entry it answers, data its bytes, sent its fork, member its member; data 0 with none.
+- getProposerPreferences: fork at least `FORK_GLOAS`; `API_STREAM_SSZ` with an SSZ `response`; `filter_slot` its `slot` when given; with its `dependent_root`, that root in `root` and `filter_index` 0.
 
 ### Function never
 
@@ -9327,7 +9334,7 @@ lantern_node_pool_next(from, entry) -> (index, pool)
 
 ### Function does
 
-- Returns the index of the first pool entry from `from` that the stream answers, and the entry (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2, of the type of its fork; for getPoolAttestationsV2, of its filters; for getPoolPayloadAttestations, of its slot filter.
+- Returns the index of the first pool entry from `from` that the stream answers, and the entry (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2, of the type of its fork; for getPoolAttestationsV2, of its filters; for getPoolPayloadAttestations, of its slot filter; for getProposerPreferences, of its slot filter, and with `filter_index` not 2^64 - 1 of a pool `root` equal to the entry's `root`.
 - Returns 2^64 - 1 with none.
 
 ### Function never

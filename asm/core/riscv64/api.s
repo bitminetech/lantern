@@ -3982,6 +3982,8 @@ LOCAL_FUNCTION lantern_node_api_event
     beq     a3, t0, 68f
     li      t0, API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
     beq     a3, t0, 68f
+    li      t0, API_OP_GET_PROPOSER_PREFERENCES
+    beq     a3, t0, 68f
     li      t0, API_OP_PREPARE_BEACON_COMMITTEE_SUBNET     # the subscriptions: as a pool POST
     beq     a3, t0, 60f
     li      t0, API_OP_PREPARE_SYNC_COMMITTEE_SUBNETS
@@ -9684,6 +9686,8 @@ LOCAL_FUNCTION lantern_api_stream_head
     beq     t0, t1, 21f
     li      t1, API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
     beq     t0, t1, 21f
+    li      t1, API_OP_GET_PROPOSER_PREFERENCES
+    beq     t0, t1, 21f
     li      t1, API_OP_GET_BLOB_SIDECARS
     beq     t0, t1, 21f
     li      t1, API_OP_GET_DEBUG_DATA_COLUMN_SIDECARS
@@ -9773,6 +9777,8 @@ LOCAL_FUNCTION lantern_api_stream_json
     li      t1, API_OP_GET_POOL_ATTESTER_SLASHINGS_V2
     beq     t0, t1, 4f
     li      t1, API_OP_GET_POOL_ATTESTATIONS_V2
+    beq     t0, t1, 4f
+    li      t1, API_OP_GET_PROPOSER_PREFERENCES
     beq     t0, t1, 4f
     li      t1, API_OP_GET_POOL_BLS_TO_EXECUTION_CHANGES
     bne     t0, t1, 3f
@@ -9946,6 +9952,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     li      t1, API_OP_GET_POOL_ATTESTATIONS_V2
     beq     t0, t1, 103f
     li      t1, API_OP_GET_POOL_BLS_TO_EXECUTION_CHANGES
+    beq     t0, t1, 103f
+    li      t1, API_OP_GET_PROPOSER_PREFERENCES
     beq     t0, t1, 103f
     li      t2, 8                           # getPoolPayloadAttestations (8): a fold in passes, an item at each pass's end
     li      t1, API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
@@ -10430,7 +10438,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     andi    t1, t0, API_STREAM_SSZ
     beqz    t1, 30f
     ld      t2, (L + 40)(sp)
-    li      t3, 6                           # a sidecar stream and getPoolPayloadAttestations: SSZ as a JSON answer
+    li      t3, 6                           # a sidecar stream, a pool stream and getPoolPayloadAttestations: SSZ as a JSON answer
+    beq     t2, t3, 30f
+    li      t3, 3
     beq     t2, t3, 30f
     li      t3, 8
     beq     t2, t3, 30f
@@ -10520,8 +10530,13 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     j       391f
 396: li     t1, 3
     bne     t0, t1, 38f
-    ld      t0, NodeApi_op(s4)              # a pool stream: {"data":[, the V2 GETs {"version":"<fork>","data":[
+    ld      t1, (NodeEvent_api + 8)(s5)     # a pool stream: as SSZ no head; {"data":[, the V2 GETs and
+    andi    t1, t1, API_STREAM_SSZ          # getProposerPreferences {"version":"<fork>","data":[
+    bnez    t1, 36f
+    ld      t0, NodeApi_op(s4)
     li      t1, API_OP_GET_POOL_ATTESTER_SLASHINGS_V2
+    beq     t0, t1, 391f
+    li      t1, API_OP_GET_PROPOSER_PREFERENCES
     beq     t0, t1, 391f
     li      t1, API_OP_GET_POOL_ATTESTATIONS_V2
     bne     t0, t1, 39f
@@ -10896,9 +10911,10 @@ END_FUNCTION lantern_node_pool_kind
 /*
  * a0 = the index of the first pool entry from the index a0 that the pool stream a1 answers
  * (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2
- * of the type of its fork, for getPoolAttestationsV2 of its filters, and for
- * getPoolPayloadAttestations of its slot filter; else 2^64 - 1. a1 = the entry. s1 the node.
- * Uses t0-t6, a7.
+ * of the type of its fork, for getPoolAttestationsV2 of its filters, for
+ * getPoolPayloadAttestations of its slot filter, and for getProposerPreferences of its slot filter
+ * and, with filter_index not 2^64 - 1, of the root of the stream's root; else 2^64 - 1. a1 = the
+ * entry. s1 the node. Uses t0-t6, a7.
  */
 LOCAL_FUNCTION lantern_node_pool_next
     UNWIND_END_PROLOGUE
@@ -10923,6 +10939,9 @@ LOCAL_FUNCTION lantern_node_pool_next
     li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     li      t1, API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
     beq     t5, t1, 1f
+    li      t0, GOSSIP_PROPOSER_PREFERENCES
+    li      t1, API_OP_GET_PROPOSER_PREFERENCES
+    beq     t5, t1, 1f
     li      t0, GOSSIP_BLS_TO_EXECUTION_CHANGE
 1:  ld      t5, NodeApi_filter_slot(a1)
     ld      t6, NodeApi_filter_index(a1)
@@ -10943,6 +10962,8 @@ LOCAL_FUNCTION lantern_node_pool_next
     beq     t0, t3, 22f
     li      t3, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     beq     t0, t3, 19f
+    li      t3, GOSSIP_PROPOSER_PREFERENCES
+    beq     t0, t3, 23f
     li      t3, GOSSIP_BEACON_ATTESTATION
     bne     t0, t3, 4f
 19: li      a7, -1                          # an attestation, a payload attestation message: of the filters
@@ -10960,6 +10981,24 @@ LOCAL_FUNCTION lantern_node_pool_next
 3:  addi    t1, t1, NodePool__mem
     addi    a0, a0, 1
     j       2b
+23: li      a7, -1                          # preferences: of the slot filter, and of the root with filter_index
+    beq     t5, a7, 24f
+    ld      t3, NodePool_slot(t1)
+    bne     t3, t5, 3b
+24: beq     t6, a7, 4f
+    ld      t3, NodePool_root(t1)
+    ld      t4, NodeApi_root(a1)
+    bne     t3, t4, 3b
+    ld      t3, (NodePool_root + 8)(t1)
+    ld      t4, (NodeApi_root + 8)(a1)
+    bne     t3, t4, 3b
+    ld      t3, (NodePool_root + 16)(t1)
+    ld      t4, (NodeApi_root + 16)(a1)
+    bne     t3, t4, 3b
+    ld      t3, (NodePool_root + 24)(t1)
+    ld      t4, (NodeApi_root + 24)(a1)
+    bne     t3, t4, 3b
+    j       4f
 22: ld      t3, NodePool_slot(t1)           # a sync message: of the slot, valid on the subnet
     bne     t3, t5, 3b
     ld      t3, NodePool_index(t1)
@@ -10974,7 +11013,9 @@ END_FUNCTION lantern_node_pool_next
 
 /*
  * (connection a0, route a1, flags a2, view a3): a stream of a pool GET (node.md, NODE_EV_API):
- * fork the store's, the filters of getPoolAttestationsV2 and getPoolPayloadAttestations; slot the
+ * fork the store's (getProposerPreferences: at least FORK_GLOAS), the filters of
+ * getPoolAttestationsV2, getPoolPayloadAttestations and getProposerPreferences (its dependent_root
+ * in root, filter_index 0 with it); slot the
  * first entry it answers, data its bytes, sent its fork, member its member; data 0 with none.
  * flags: API_STREAM_CLOSE and API_STREAM_HTTP10. Locals: the connection, the route, the flags, the
  * fork, the entry's index and address.
@@ -11010,6 +11051,8 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     beq     a1, t4, 23f
     li      t4, API_OP_GET_POOL_PAYLOAD_ATTESTATIONS
     beq     a1, t4, 27f
+    li      t4, API_OP_GET_PROPOSER_PREFERENCES
+    beq     a1, t4, 30f
     li      t4, API_OP_GET_AGGREGATED_ATTESTATION_V2
     bne     a1, t4, 2f
     ld      t1, 8(sp)                       # getAggregatedAttestationV2: a fold, SSZ, attestation_data_root in cursor
@@ -11119,6 +11162,33 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     andi    t5, t4, (1 << API_PARAM_SLOT)
     beqz    t5, 2b
     ld      t2, ApiRoute_slot(t1)
+    j       2b
+30: ld      t1, 8(sp)                       # getProposerPreferences: the fork at least gloas, SSZ by Accept,
+    li      t4, FORK_GLOAS                  # the slot and the dependent_root filters
+    bgeu    a2, t4, 31f
+    sd      t4, NodeApi_fork(t0)
+31: ld      t4, NodeApi_flags(t0)
+    ld      t5, ApiRoute_response(t1)
+    li      t6, API_TYPE_SSZ
+    bne     t5, t6, 32f
+    ori     t4, t4, API_STREAM_SSZ
+    sd      t4, NodeApi_flags(t0)
+32: ld      t4, ApiRoute_present(t1)
+    andi    t5, t4, (1 << API_PARAM_SLOT)
+    beqz    t5, 33f
+    ld      t2, ApiRoute_slot(t1)
+33: li      t5, (1 << API_PARAM_DEPENDENT_ROOT)
+    and     t5, t4, t5
+    beqz    t5, 2b
+    li      t3, 0
+    ld      t4, ApiRoute_root(t1)
+    sd      t4, NodeApi_root(t0)
+    ld      t4, (ApiRoute_root + 8)(t1)
+    sd      t4, (NodeApi_root + 8)(t0)
+    ld      t4, (ApiRoute_root + 16)(t1)
+    sd      t4, (NodeApi_root + 16)(t0)
+    ld      t4, (ApiRoute_root + 24)(t1)
+    sd      t4, (NodeApi_root + 24)(t0)
     j       2b
 25: ld      a0, 40(sp)
     call    lantern_node_api_end
@@ -12765,14 +12835,44 @@ END_FUNCTION lantern_api_ptc_json
  * A pool stream's JSON, as lantern_api_stream_json: with the bytes s3, the JSON of the pool entry from
  * the cursor at NodeEvent_api + 16, by lantern_node_json of the fork in sent (NodeEvent_api) and
  * the kind of the GET, after , when API_STREAM_ITEMS is set and the cursor is at its start; once
- * whole, API_STREAM_ITEMS and API_STREAM_ITEM_DONE in the event. With s3 = 0: ]}. a0 = 1 when the
- * answer is whole, 0 when more is to come, 2 for bytes that are no encoding.
+ * whole, API_STREAM_ITEMS and API_STREAM_ITEM_DONE in the event. With s3 = 0: ]}. As SSZ
+ * (API_STREAM_SSZ): the bytes from the count in the cursor's first word on, as many as fit, the
+ * count after them; with s3 = 0 none. a0 = 1 when the answer is whole, 0 when more is to come, 2
+ * for bytes that are no encoding.
  */
 LOCAL_FUNCTION lantern_api_pool_json
     FRAME 0
+    ld      t0, (NodeEvent_api + 8)(s5)
+    andi    t0, t0, API_STREAM_SSZ
+    bnez    t0, 10f
     bnez    s3, 1f
     API_LIT api_v_end
     li      a0, 1
+    UNFRAME 0
+10: beqz    s3, 11f                         # SSZ: the bytes from the count on
+    ld      t0, (NodeEvent_api + 16)(s5)
+    ld      a2, 16(s3)
+    sub     a2, a2, t0
+    sub     t1, s8, s6
+    bgeu    t1, a2, 12f
+    mv      a2, t1
+12: ld      a1, 8(s3)
+    add     a1, s3, a1
+    add     a1, a1, t0
+    add     t0, t0, a2
+    sd      t0, (NodeEvent_api + 16)(s5)
+    mv      a0, s6
+    add     s6, s6, a2
+    call    lantern_copy
+    ld      t0, (NodeEvent_api + 16)(s5)
+    ld      t1, 16(s3)
+    bne     t0, t1, 8f
+    ld      t0, (NodeEvent_api + 8)(s5)     # whole: the entry is done
+    li      t1, API_STREAM_ITEMS | API_STREAM_ITEM_DONE
+    or      t0, t0, t1
+    sd      t0, (NodeEvent_api + 8)(s5)
+    j       8f
+11: li      a0, 1
     UNFRAME 0
 1:  ld      t0, (NodeEvent_api + 16)(s5)    # the cursor's depth: 0 before the first byte
     bnez    t0, 2f
@@ -12793,6 +12893,9 @@ LOCAL_FUNCTION lantern_api_pool_json
     beq     t0, t1, 3f
     li      a0, NODE_JSON_ATTESTATION
     li      t1, API_OP_GET_POOL_ATTESTATIONS_V2
+    beq     t0, t1, 3f
+    li      a0, NODE_JSON_PROPOSER_PREFERENCES
+    li      t1, API_OP_GET_PROPOSER_PREFERENCES
     beq     t0, t1, 3f
     li      a0, NODE_JSON_BLS_CHANGE
 3:  addi    t0, s5, NodeEvent_api_bytes     # the ByteList: its room to s8 - 1, its bytes to s6

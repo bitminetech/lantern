@@ -3934,8 +3934,8 @@ END_FUNCTION lantern_node_gossip_member
  * blob count, and at index + 8 its bid's NODE_BID_BYTES (gloas; else zero); a valid blob_sidecar
  * the root of its block header and its index; a valid gloas data_column_sidecar or
  * execution_payload its beacon_block_root (and a column its index); a valid execution_payload_bid
- * its value at index. rbx args, rbp the message, r12 scratch, r13 result, r14 root, r15 the
- * topic; S7-S10 the arguments past the sixth. Locals: L a slot, L+8 a result, L+16 the proposer
+ * its value at index; valid proposer_preferences their proposal_slot at index. rbx args, rbp
+ * the message, r12 scratch, r13 result, r14 root, r15 the topic; S7-S10 the arguments past the sixth. Locals: L a slot, L+8 a result, L+16 the proposer
  * state, L+24 the scratch size, restored on return, L+32 index, L+40 a decoded envelope, L+48 its
  * inputs, in a table of its own (a NodeGossip, in rbx).
  */
@@ -4443,7 +4443,15 @@ SPEC_FUNCTION node_gossip
     mov     %r12, S7(%rsp)
     mov     %r13, S8(%rsp)
     call    lantern_validate_proposer_preferences_gossip
-    jmp     98f
+    test    %rax, %rax
+    jnz     98f
+    cmpq    $0, (%r13)                      # valid preferences: their proposal_slot at index
+    jne     99f
+    mov     (SignedProposerPreferences_message + ProposerPreferences_proposal_slot)(%rbp), %rax
+    mov     (L + 32)(%rsp), %rcx
+    mov     %rax, (%rcx)
+    xor     %eax, %eax
+    jmp     99f
 45:
 .elseif FORK >= FORK_FULU
     cmp     $GOSSIP_DATA_COLUMN_SIDECAR, %r15

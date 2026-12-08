@@ -2442,8 +2442,16 @@ ALLOW = {1: b"GET", 2: b"POST", 3: b"GET, POST"}
 VALIDATOR_OPS = ("getStateValidators", "postStateValidators", "getStateValidator", "getStateValidatorBalances",
                  "postStateValidatorBalances", "postStateValidatorIdentities")
 POOL_GETS = ("getPoolVoluntaryExits", "getPoolProposerSlashings", "getPoolAttesterSlashingsV2",
-             "getPoolBLSToExecutionChanges", "getPoolAttestationsV2", "getPoolPayloadAttestations")
-POOL_VERSIONS = ("getPoolAttesterSlashingsV2", "getPoolAttestationsV2", "getPoolPayloadAttestations")
+             "getPoolBLSToExecutionChanges", "getPoolAttestationsV2", "getPoolPayloadAttestations",
+             "getProposerPreferences")
+POOL_VERSIONS = ("getPoolAttesterSlashingsV2", "getPoolAttestationsV2", "getPoolPayloadAttestations",
+                 "getProposerPreferences")
+PRE_GLOAS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu")
+
+
+def prefs_version(fork):
+    """The version of getProposerPreferences (beacon-api.md): the fork of the store's slot, gloas below it."""
+    return "gloas" if fork in PRE_GLOAS else fork
 POOL_POSTS = ("submitPoolVoluntaryExit", "submitPoolProposerSlashings", "submitPoolAttesterSlashingsV2",
               "submitPoolBLSToExecutionChange", "submitPoolAttestationsV2", "publishAggregateAndProofsV2",
               "submitPoolSyncCommitteeSignatures", "publishContributionAndProofs", "prepareBeaconCommitteeSubnet",
@@ -3357,7 +3365,9 @@ def local_requests(spec, fork, v, by_name, add):
     as dependent root: two of their proposers and one of another validator (400, its place), as SSZ, none
     (200), a body of no JSON (400), and a header of fulu (400). Bids of the current slot on the anchor: one
     with an execution payment (REJECT, 400) as JSON and as SSZ, and one two slots past the next (IGNORE,
-    200)."""
+    200). Then getProposerPreferences of the valid preferences the pool keeps, in the order it took them:
+    over HTTP/1.1 and HTTP/1.0, of a slot, of the rejected one's slot (none), of the dependent root, of
+    another root (none), of both, as SSZ (the items back to back), and as SSZ of none."""
     import api_route
     from json_codec import to_json
     from eth_consensus_specs.utils import bls
@@ -3394,6 +3404,8 @@ def local_requests(spec, fork, v, by_name, add):
             body += b',"failures":[' + b",".join(b'{"index":%d,"message":"REJECT"}' % i for i in failures) + b"]"
         return response(400, body + b"}", close=close, keep_alive=keep_alive)
 
+    kept = []  # the valid preferences, in the order the pool takes them
+
     def post(name, op_name, items, body, validate, many, content_type=b"application/json", version=None):
         """items: the decoded items, or None for a body the node refuses whole."""
         answers = []
@@ -3402,6 +3414,8 @@ def local_requests(spec, fork, v, by_name, add):
                 answers.append(("bad", None))
                 continue
             results = [gossip_result(spec, validate, seen, store, x, v["time_ms"]) for x in items]
+            if validate is spec.validate_proposer_preferences_gossip:
+                kept.extend(x for x, r in zip(items, results) if r == "VALID")
             failures = [i for i, r in enumerate(results) if r == "REJECT"]
             answers.append(("ok", None) if not failures else ("bad", failures if many else None))
         if answers[0] != answers[1]:
@@ -3438,6 +3452,30 @@ def local_requests(spec, fork, v, by_name, add):
     late = bid(slot + 3, 0)
     if post("local_bid_late", "publishExecutionPayloadBid", [late], to_json(late).encode(), vb, False) != ("ok", None):
         raise RuntimeError("local_bid_late: the spec's verdict is not IGNORE")
+    if [int(x.message.proposal_slot) for x in kept] != [p1, p3, p4]:
+        raise RuntimeError(f"local_prefs_get: the pool holds {kept}")
+    get = by_name["getProposerPreferences"]
+    octet = b"application/octet-stream"
+    version = prefs_version(fork)
+
+    def listing(chosen, ssz=False):
+        if ssz:
+            out = b"".join(bytes(x.encode_bytes()) for x in chosen)
+        else:
+            out = b'{"version":"' + version.encode() + b'","data":[' + b",".join(to_json(x).encode() for x in chosen) + b"]}"
+        return lambda c, k: streamed(version, out, ssz=ssz, close=c, keep_alive=k)
+    root = b"0x" + bytes(v["root"]).hex().encode()
+    other = b"0x" + b"ab" * 32
+    at = lambda p: [x for x in kept if int(x.message.proposal_slot) == p]
+    for http in (b"HTTP/1.1", b"HTTP/1.0"):
+        add(f"local_prefs_get_{http.decode()[5:]}", api_route.base(get), version=http, want=listing(kept))
+    add("local_prefs_get_slot", api_route.base(get, [("slot", b"%d" % p3)]), want=listing(at(p3)))
+    add("local_prefs_get_slot_none", api_route.base(get, [("slot", b"%d" % p2)]), want=listing([]))
+    add("local_prefs_get_root", api_route.base(get, [("dependent_root", root)]), want=listing(kept))
+    add("local_prefs_get_root_none", api_route.base(get, [("dependent_root", other)]), want=listing([]))
+    add("local_prefs_get_both", api_route.base(get, [("slot", b"%d" % p4), ("dependent_root", root)]), want=listing(at(p4)))
+    add("local_prefs_get_ssz", api_route.base(get, accept=octet), want=listing(kept, ssz=True))
+    add("local_prefs_get_ssz_none", api_route.base(get, [("dependent_root", other)], accept=octet), want=listing([], ssz=True))
 
 
 def pool_requests(spec, fork, v, by_name, add):
@@ -4066,7 +4104,9 @@ def api_requests(spec, fork, v, kind="main"):
                 want, stream = stream_head(version, connection), 1
             elif opname in POOL_GETS:  # an empty pool
                 pool_version = fork if opname in POOL_VERSIONS else None
-                body = b'{"data":[]}' if pool_version is None else b'{"version":"%s","data":[]}' % fork.encode()
+                if opname == "getProposerPreferences":
+                    pool_version = prefs_version(fork)
+                body = b'{"data":[]}' if pool_version is None else b'{"version":"%s","data":[]}' % pool_version.encode()
                 want = streamed(pool_version, body, close=close, keep_alive=keep_alive)
             elif opname in POOL_POSTS and not req["body"]:  # a body of no operation
                 want = error(400, close=close, keep_alive=keep_alive)

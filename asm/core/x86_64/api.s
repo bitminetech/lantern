@@ -3879,6 +3879,8 @@ LOCAL_FUNCTION lantern_node_api_event
     je      68f
     cmp     $API_OP_GET_POOL_PAYLOAD_ATTESTATIONS, %rcx
     je      68f
+    cmp     $API_OP_GET_PROPOSER_PREFERENCES, %rcx
+    je      68f
     cmp     $API_OP_PREPARE_BEACON_COMMITTEE_SUBNET, %rcx  # the subscriptions: as a pool POST
     je      60f
     cmp     $API_OP_PREPARE_SYNC_COMMITTEE_SUBNETS, %rcx
@@ -9660,6 +9662,8 @@ LOCAL_FUNCTION lantern_api_stream_head
     je      21f
     cmpq    $API_OP_GET_POOL_PAYLOAD_ATTESTATIONS, NodeApi_op(%rbx)
     je      21f
+    cmpq    $API_OP_GET_PROPOSER_PREFERENCES, NodeApi_op(%rbx)
+    je      21f
     cmpq    $API_OP_GET_BLOB_SIDECARS, NodeApi_op(%rbx)
     je      21f
     cmpq    $API_OP_GET_DEBUG_DATA_COLUMN_SIDECARS, NodeApi_op(%rbx)
@@ -9746,6 +9750,8 @@ LOCAL_FUNCTION lantern_api_stream_json
     cmp     $API_OP_GET_POOL_ATTESTER_SLASHINGS_V2, %rax
     je      4f
     cmp     $API_OP_GET_POOL_ATTESTATIONS_V2, %rax
+    je      4f
+    cmp     $API_OP_GET_PROPOSER_PREFERENCES, %rax
     je      4f
     cmp     $API_OP_GET_POOL_BLS_TO_EXECUTION_CHANGES, %rax
     jne     3f
@@ -9914,6 +9920,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     cmp     $API_OP_GET_POOL_ATTESTATIONS_V2, %rax
     je      103f
     cmp     $API_OP_GET_POOL_BLS_TO_EXECUTION_CHANGES, %rax
+    je      103f
+    cmp     $API_OP_GET_PROPOSER_PREFERENCES, %rax
     je      103f
     mov     $8, %ecx                        # getPoolPayloadAttestations (8): a fold in passes, an item at each pass's end
     cmp     $API_OP_GET_POOL_PAYLOAD_ATTESTATIONS, %rax
@@ -10390,7 +10398,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
 6:  mov     (NodeEvent_api + 8)(%rbp), %rax
     test    $API_STREAM_SSZ, %eax
     jz      30f
-    cmpq    $6, (L + 56)(%rsp)              # a sidecar stream and getPoolPayloadAttestations: SSZ as a JSON answer
+    cmpq    $6, (L + 56)(%rsp)              # a sidecar stream, a pool stream and getPoolPayloadAttestations: SSZ as a JSON answer
+    je      30f
+    cmpq    $3, (L + 56)(%rsp)
     je      30f
     cmpq    $8, (L + 56)(%rsp)
     je      30f
@@ -10475,7 +10485,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     jmp     391f
 396: cmpq   $3, (L + 56)(%rsp)
     jne     38f
-    cmpq    $API_OP_GET_POOL_ATTESTER_SLASHINGS_V2, NodeApi_op(%rbx)   # a pool stream: {"data":[, the V2 GETs {"version":"<fork>","data":[
+    testq   $API_STREAM_SSZ, (NodeEvent_api + 8)(%rbp)  # a pool stream: as SSZ no head; {"data":[, the V2 GETs and
+    jnz     36f                             # getProposerPreferences {"version":"<fork>","data":[
+    cmpq    $API_OP_GET_POOL_ATTESTER_SLASHINGS_V2, NodeApi_op(%rbx)
+    je      391f
+    cmpq    $API_OP_GET_PROPOSER_PREFERENCES, NodeApi_op(%rbx)
     je      391f
     cmpq    $API_OP_GET_POOL_ATTESTATIONS_V2, NodeApi_op(%rbx)
     jne     39f
@@ -10832,9 +10846,10 @@ END_FUNCTION lantern_node_pool_kind
 /*
  * rax = the index of the first pool entry from the index rdi that the pool stream rsi answers
  * (node.md, NODE_EV_API): of its topic; for getPoolAttesterSlashingsV2 and getPoolAttestationsV2
- * of the type of its fork, for getPoolAttestationsV2 of its filters, and for
- * getPoolPayloadAttestations of its slot filter; else 2^64 - 1. rdx = the entry. rbx the node.
- * Uses rcx, r8, r9, r10, r11.
+ * of the type of its fork, for getPoolAttestationsV2 of its filters, for
+ * getPoolPayloadAttestations of its slot filter, and for getProposerPreferences of its slot filter
+ * and, with filter_index not 2^64 - 1, of the root of the stream's root; else 2^64 - 1. rdx = the
+ * entry. rbx the node. Uses rcx, r8, r9, r10, r11.
  */
 LOCAL_FUNCTION lantern_node_pool_next
     UNWIND_END_PROLOGUE
@@ -10859,6 +10874,9 @@ LOCAL_FUNCTION lantern_node_pool_next
     mov     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %ecx
     cmp     $API_OP_GET_POOL_PAYLOAD_ATTESTATIONS, %rax
     je      1f
+    mov     $GOSSIP_PROPOSER_PREFERENCES, %ecx
+    cmp     $API_OP_GET_PROPOSER_PREFERENCES, %rax
+    je      1f
     mov     $GOSSIP_BLS_TO_EXECUTION_CHANGE, %ecx
 1:  xor     %r11d, %r11d
     cmpq    $FORK_ELECTRA, NodeApi_fork(%rsi)
@@ -10878,6 +10896,8 @@ LOCAL_FUNCTION lantern_node_pool_next
     je      22f
     cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rcx
     je      19f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rcx
+    je      23f
     cmp     $GOSSIP_BEACON_ATTESTATION, %rcx
     jne     4f
 19: cmp     $-1, %r9                        # an attestation, a payload attestation message: of the filters
@@ -10897,6 +10917,25 @@ LOCAL_FUNCTION lantern_node_pool_next
 3:  add     $NodePool__mem, %rdx
     inc     %rax
     jmp     2b
+23: cmp     $-1, %r9                        # preferences: of the slot filter, and of the root with filter_index
+    je      24f
+    cmp     %r9, NodePool_slot(%rdx)
+    jne     3b
+24: cmpq    $-1, NodeApi_filter_index(%rsi)
+    je      4f
+    mov     NodePool_root(%rdx), %r8
+    cmp     NodeApi_root(%rsi), %r8
+    jne     3b
+    mov     (NodePool_root + 8)(%rdx), %r8
+    cmp     (NodeApi_root + 8)(%rsi), %r8
+    jne     3b
+    mov     (NodePool_root + 16)(%rdx), %r8
+    cmp     (NodeApi_root + 16)(%rsi), %r8
+    jne     3b
+    mov     (NodePool_root + 24)(%rdx), %r8
+    cmp     (NodeApi_root + 24)(%rsi), %r8
+    jne     3b
+    ret
 22: cmp     %r9, NodePool_slot(%rdx)       # a sync message: of the slot, valid on the subnet
     jne     3b
     mov     NodeApi_filter_index(%rsi), %r8
@@ -10909,7 +10948,9 @@ END_FUNCTION lantern_node_pool_next
 
 /*
  * (connection rdi, route rsi, flags rdx, view rcx): a stream of a pool GET (node.md, NODE_EV_API):
- * fork the store's, the filters of getPoolAttestationsV2 and getPoolPayloadAttestations; slot the
+ * fork the store's (getProposerPreferences: at least FORK_GLOAS), the filters of
+ * getPoolAttestationsV2, getPoolPayloadAttestations and getProposerPreferences (its dependent_root
+ * in root, filter_index 0 with it); slot the
  * first entry it answers, data its bytes, sent its fork, member its member; data 0 with none.
  * flags: API_STREAM_CLOSE and API_STREAM_HTTP10. Locals: the connection, the route, the flags, the
  * fork, the entry's index and address.
@@ -10945,6 +10986,8 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     je      23f
     cmp     $API_OP_GET_POOL_PAYLOAD_ATTESTATIONS, %rsi
     je      27f
+    cmp     $API_OP_GET_PROPOSER_PREFERENCES, %rsi
+    je      30f
     cmp     $API_OP_GET_AGGREGATED_ATTESTATION_V2, %rsi
     jne     2f
     mov     8(%rsp), %rax                   # getAggregatedAttestationV2: a fold, SSZ, attestation_data_root in cursor
@@ -11035,6 +11078,25 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     jz      26f
     mov     40(%rsp), %rdx
     mov     %rax, NodeApi_state(%rdx)
+    jmp     2b
+30: mov     8(%rsp), %rax                   # getProposerPreferences: the fork at least gloas, SSZ by Accept,
+    cmpq    $FORK_GLOAS, NodeApi_fork(%rdx) # the slot and the dependent_root filters
+    jae     31f
+    movq    $FORK_GLOAS, NodeApi_fork(%rdx)
+31: cmpq    $API_TYPE_SSZ, ApiRoute_response(%rax)
+    jne     32f
+    orq     $API_STREAM_SSZ, NodeApi_flags(%rdx)
+32: testq   $(1 << API_PARAM_DEPENDENT_ROOT), ApiRoute_present(%rax)
+    jz      33f
+    movq    $0, NodeApi_filter_index(%rdx)
+    movdqu  ApiRoute_root(%rax), %xmm0
+    movdqu  (ApiRoute_root + 16)(%rax), %xmm1
+    movdqu  %xmm0, NodeApi_root(%rdx)
+    movdqu  %xmm1, (NodeApi_root + 16)(%rdx)
+33: testq   $(1 << API_PARAM_SLOT), ApiRoute_present(%rax)
+    jz      2b
+    mov     ApiRoute_slot(%rax), %rcx
+    mov     %rcx, NodeApi_filter_slot(%rdx)
     jmp     2b
 25: mov     40(%rsp), %rdi
     call    lantern_node_api_end
@@ -12613,16 +12675,45 @@ END_FUNCTION lantern_api_ptc_json
  * A pool stream's JSON, as lantern_api_stream_json: with the bytes rdi, the JSON of the pool entry from
  * the cursor at NodeEvent_api + 16, by lantern_node_json of the fork in sent (NodeEvent_api) and
  * the kind of the GET, after , when API_STREAM_ITEMS is set and the cursor is at its start; once
- * whole, API_STREAM_ITEMS and API_STREAM_ITEM_DONE in the event. With rdi = 0: ]}. rax = 1 when
- * the answer is whole, 0 when more is to come, 2 for bytes that are no encoding. Locals: the bytes.
+ * whole, API_STREAM_ITEMS and API_STREAM_ITEM_DONE in the event. With rdi = 0: ]}. As SSZ
+ * (API_STREAM_SSZ): the bytes from the count in the cursor's first word on, as many as fit, the
+ * count after them; with rdi = 0 none. rax = 1 when the answer is whole, 0 when more is to come, 2
+ * for bytes that are no encoding. Locals: the bytes.
  */
 LOCAL_FUNCTION lantern_api_pool_json
     FRAME 16
     mov     %rdi, (%rsp)
+    testq   $API_STREAM_SSZ, (NodeEvent_api + 8)(%rbp)
+    jnz     10f
     test    %rdi, %rdi
     jnz     1f
     API_LIT api_v_end
     mov     $1, %eax
+    UNFRAME 16
+10: test    %rdi, %rdi                      # SSZ: the bytes from the count on
+    jz      11f
+    mov     16(%rdi), %rdx
+    mov     (NodeEvent_api + 16)(%rbp), %rax
+    sub     %rax, %rdx
+    mov     %r14, %rcx
+    sub     %r12, %rcx
+    cmp     %rcx, %rdx
+    cmova   %rcx, %rdx
+    mov     8(%rdi), %rsi
+    add     %rdi, %rsi
+    add     %rax, %rsi
+    add     %rdx, %rax
+    mov     %rax, (NodeEvent_api + 16)(%rbp)
+    mov     %r12, %rdi
+    add     %rdx, %r12
+    call    lantern_copy
+    mov     (%rsp), %rdi
+    mov     (NodeEvent_api + 16)(%rbp), %rax
+    cmp     16(%rdi), %rax
+    jne     8f
+    orq     $(API_STREAM_ITEMS | API_STREAM_ITEM_DONE), (NodeEvent_api + 8)(%rbp)
+    jmp     8f
+11: mov     $1, %eax
     UNFRAME 16
 1:  cmpq    $0, (NodeEvent_api + 16)(%rbp)  # the cursor's depth: 0 before the first byte
     jne     2f
@@ -12641,6 +12732,9 @@ LOCAL_FUNCTION lantern_api_pool_json
     je      3f
     mov     $NODE_JSON_ATTESTATION, %edi
     cmp     $API_OP_GET_POOL_ATTESTATIONS_V2, %rax
+    je      3f
+    mov     $NODE_JSON_PROPOSER_PREFERENCES, %edi
+    cmp     $API_OP_GET_PROPOSER_PREFERENCES, %rax
     je      3f
     mov     $NODE_JSON_BLS_CHANGE, %edi
 3:  lea     NodeEvent_api_bytes(%rbp), %rsi # the ByteList: its room to r14 - 1, its bytes to r12

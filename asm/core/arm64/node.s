@@ -796,9 +796,10 @@ END_FUNCTION lantern_node_ids
  * x0 = 1 when the bytes x1 (x2 bytes) of the topic x0, of the fork x3, join the pool: a
  * voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change, beacon_attestation
  * (with its slot x4, committee index x5 and member x6), sync_committee, payload_attestation_message
- * (its slot x4) or execution_payload_bid (its slot x4 and value x5), in the first free entry, for
- * an attestation, a sync message, a PTC message or a bid one below 3/4 of the pool's capacity;
- * else 0. Uses x9-x14.
+ * (its slot x4), execution_payload_bid (its slot x4 and value x5) or proposer_preferences (its
+ * proposal_slot x4 and the dependent_root at x7), in the first free entry, for an attestation, a
+ * sync message, a PTC message, a bid or preferences one below 3/4 of the pool's capacity; else 0.
+ * Uses x9-x14.
  */
 LOCAL_FUNCTION lantern_node_pool_add
     UNWIND_END_PROLOGUE
@@ -810,8 +811,9 @@ LOCAL_FUNCTION lantern_node_pool_add
     ccmp    x0, #GOSSIP_SYNC_COMMITTEE, #4, ne
     ccmp    x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, #4, ne
     ccmp    x0, #GOSSIP_EXECUTION_PAYLOAD_BID, #4, ne
+    ccmp    x0, #GOSSIP_PROPOSER_PREFERENCES, #4, ne
     b.ne    8f
-    LDQ     x12, x19, Node_proposers        /* the capacity: up to the next part; for an attestation, a sync message, a PTC message or a bid 3/4 of it */
+    LDQ     x12, x19, Node_proposers        /* the capacity: up to the next part; for an attestation, a sync message, a PTC message, a bid or preferences 3/4 of it */
     LDQ     x13, x19, Node_pool
     sub     x12, x12, x13
     mov     x13, #NodePool__mem
@@ -820,6 +822,7 @@ LOCAL_FUNCTION lantern_node_pool_add
     ccmp    x0, #GOSSIP_SYNC_COMMITTEE, #4, ne
     ccmp    x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, #4, ne
     ccmp    x0, #GOSSIP_EXECUTION_PAYLOAD_BID, #4, ne
+    ccmp    x0, #GOSSIP_PROPOSER_PREFERENCES, #4, ne
     b.ne    11f
     add     x14, x14, x14, lsl #1
     lsr     x14, x14, #2
@@ -844,10 +847,19 @@ LOCAL_FUNCTION lantern_node_pool_add
     str     x1, [x9, #NodePool_data_id]
     str     x2, [x9, #NodePool_length]
     str     x3, [x9, #NodePool_fork]
-    cmp     x0, #GOSSIP_BEACON_ATTESTATION  /* an attestation's, a sync message's, a PTC message's or a bid's slot, index and member; else 0 */
+    stp     xzr, xzr, [x9, #NodePool_root]  /* the root: preferences' dependent_root; else zero */
+    stp     xzr, xzr, [x9, #(NodePool_root + 16)]
+    cmp     x0, #GOSSIP_PROPOSER_PREFERENCES
+    b.ne    4f
+    ldp     x12, x13, [x7]
+    stp     x12, x13, [x9, #NodePool_root]
+    ldp     x12, x13, [x7, #16]
+    stp     x12, x13, [x9, #(NodePool_root + 16)]
+4:  cmp     x0, #GOSSIP_BEACON_ATTESTATION  /* an attestation's, a sync message's, a PTC message's, a bid's or preferences' slot, index and member; else 0 */
     ccmp    x0, #GOSSIP_SYNC_COMMITTEE, #4, ne
     ccmp    x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, #4, ne
     ccmp    x0, #GOSSIP_EXECUTION_PAYLOAD_BID, #4, ne
+    ccmp    x0, #GOSSIP_PROPOSER_PREFERENCES, #4, ne
     csel    x12, x4, xzr, eq
     str     x12, [x9, #NodePool_slot]
     csel    x12, x5, xzr, eq
@@ -889,7 +901,7 @@ END_FUNCTION lantern_node_pool_drop
 /*
  * At a new head, each attestation of the pool whose slot's epoch + 1 is below the epoch of
  * the store x20's slot goes, each sync committee message and PTC message whose slot + 1 is below
- * that slot, and each bid whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
+ * that slot, and each bid and preferences whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
  * NODE_WORK_POOL_CHECK with the head's post-state x0, and takes NODE_POOL_CHECKING; with x0 = 0,
  * none. Locals: the state, the index, the epoch, the slot.
  */
@@ -910,7 +922,8 @@ LOCAL_FUNCTION lantern_node_pool_checks
     mov     x12, #NodePool__mem
     madd    x0, x9, x12, x10
     ldr     x12, [x0, #NodePool_topic]
-    cmp     x12, #GOSSIP_EXECUTION_PAYLOAD_BID  /* a bid: its slot below the store's slot */
+    cmp     x12, #GOSSIP_EXECUTION_PAYLOAD_BID  /* a bid or preferences: its slot below the store's slot */
+    ccmp    x12, #GOSSIP_PROPOSER_PREFERENCES, #4, ne
     b.ne    72f
     ldr     x12, [x0, #NodePool_slot]
     b       73f
@@ -955,6 +968,8 @@ LOCAL_FUNCTION lantern_node_pool_checks
     cmp     x12, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     b.eq    2f
     cmp     x12, #GOSSIP_EXECUTION_PAYLOAD_BID
+    b.eq    2f
+    cmp     x12, #GOSSIP_PROPOSER_PREFERENCES
     b.eq    2f
     ldr     x12, [x10, #NodePool_state]
     cmp     x12, #NODE_POOL_KEPT
@@ -5626,10 +5641,16 @@ LOCAL_FUNCTION lantern_node_event
     ldr     x6, [x21, #(NodeEvent_root + 16)]
     cmp     x0, #GOSSIP_EXECUTION_PAYLOAD_BID  /* a bid or a PTC message: its slot, a bid its value */
     ccmp    x0, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, #4, ne
-    b.ne    6381f
+    b.ne    6385f
     ldr     x4, [x22, #NodeMessage_slot]
     ldr     x5, [x21, #NodeEvent_index]
     mov     x6, #0
+6385: cmp   x0, #GOSSIP_PROPOSER_PREFERENCES  /* preferences: its proposal_slot, its dependent_root */
+    b.ne    6381f
+    ldr     x4, [x21, #NodeEvent_index]
+    mov     x5, #0
+    mov     x6, #0
+    add     x7, x22, #NodeMessage_parent_root
 6381: bl    lantern_node_pool_add
     ldr     x9, [x22, #NodeMessage_topic]   /* a PTC message: on_payload_attestation_message with its block's post-state */
     cmp     x9, #GOSSIP_PAYLOAD_ATTESTATION_MESSAGE

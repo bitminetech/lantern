@@ -809,12 +809,14 @@ END_FUNCTION lantern_node_ids
  * a0 = 1 when the bytes a1 (a2 bytes) of the topic a0, of the fork a3, join the pool: a
  * voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change, beacon_attestation
  * (with its slot a4, committee index a5 and member a6), sync_committee, payload_attestation_message
- * (its slot a4) or execution_payload_bid (its slot a4 and value a5), in the first free entry, for
- * an attestation, a sync message, a PTC message or a bid one below 3/4 of the pool's capacity;
- * else 0. Uses t0-t4, a7.
+ * (its slot a4), execution_payload_bid (its slot a4 and value a5) or proposer_preferences (its
+ * proposal_slot a4 and the dependent_root at a7), in the first free entry, for an attestation, a
+ * sync message, a PTC message, a bid or preferences one below 3/4 of the pool's capacity; else 0.
+ * Uses t0-t5, a7.
  */
 LOCAL_FUNCTION lantern_node_pool_add
     UNWIND_END_PROLOGUE
+    mv      t5, a7                          # the root: a7 goes to LDQ
     li      t0, GOSSIP_VOLUNTARY_EXIT
     beq     a0, t0, 1f
     li      t0, GOSSIP_PROPOSER_SLASHING
@@ -829,9 +831,11 @@ LOCAL_FUNCTION lantern_node_pool_add
     beq     a0, t0, 1f
     li      t0, GOSSIP_EXECUTION_PAYLOAD_BID
     beq     a0, t0, 1f
+    li      t0, GOSSIP_PROPOSER_PREFERENCES
+    beq     a0, t0, 1f
     li      t0, GOSSIP_BLS_TO_EXECUTION_CHANGE
     bne     a0, t0, 8f
-1:  LDQ     t4, s1, Node_proposers          # the capacity: up to the next part; for an attestation, a sync message, a PTC message or a bid 3/4 of it
+1:  LDQ     t4, s1, Node_proposers          # the capacity: up to the next part; for an attestation, a sync message, a PTC message, a bid or preferences 3/4 of it
     LDQ     t3, s1, Node_pool
     sub     t4, t4, t3
     li      a7, NodePool__mem
@@ -843,6 +847,8 @@ LOCAL_FUNCTION lantern_node_pool_add
     li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     beq     a0, t0, 12f
     li      t0, GOSSIP_EXECUTION_PAYLOAD_BID
+    beq     a0, t0, 12f
+    li      t0, GOSSIP_PROPOSER_PREFERENCES
     bne     a0, t0, 11f
 12: slli    t3, t4, 1
     add     t4, t4, t3
@@ -868,7 +874,22 @@ LOCAL_FUNCTION lantern_node_pool_add
     sd      zero, NodePool_slot(t0)
     sd      zero, NodePool_index(t0)
     sd      zero, NodePool_member(t0)
-    li      t3, GOSSIP_BEACON_ATTESTATION   # an attestation's, a sync message's, a PTC message's or a bid's slot, index and member
+    sd      zero, NodePool_root(t0)         # the root: preferences' dependent_root; else zero
+    sd      zero, (NodePool_root + 8)(t0)
+    sd      zero, (NodePool_root + 16)(t0)
+    sd      zero, (NodePool_root + 24)(t0)
+    li      t3, GOSSIP_PROPOSER_PREFERENCES
+    bne     a0, t3, 7f
+    ld      t3, 0(t5)
+    sd      t3, NodePool_root(t0)
+    ld      t3, 8(t5)
+    sd      t3, (NodePool_root + 8)(t0)
+    ld      t3, 16(t5)
+    sd      t3, (NodePool_root + 16)(t0)
+    ld      t3, 24(t5)
+    sd      t3, (NodePool_root + 24)(t0)
+    j       6f
+7:  li      t3, GOSSIP_BEACON_ATTESTATION   # an attestation's, a sync message's, a PTC message's, a bid's or preferences' slot, index and member
     beq     a0, t3, 6f
     li      t3, GOSSIP_SYNC_COMMITTEE
     beq     a0, t3, 6f
@@ -913,7 +934,7 @@ END_FUNCTION lantern_node_pool_drop
 /*
  * At a new head, each attestation of the pool whose slot's epoch + 1 is below the epoch of the
  * store s2's slot goes, each sync committee message and PTC message whose slot + 1 is below that
- * slot, and each bid whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
+ * slot, and each bid and preferences whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
  * NODE_WORK_POOL_CHECK with the head's post-state a0, and takes NODE_POOL_CHECKING; with a0 = 0,
  * none. Locals: the state, the index, the epoch, the slot.
  */
@@ -934,9 +955,11 @@ LOCAL_FUNCTION lantern_node_pool_checks
     mul     t2, a4, t2
     add     a0, t0, t2
     ld      t2, NodePool_topic(a0)
-    li      t3, GOSSIP_EXECUTION_PAYLOAD_BID   # a bid: its slot below the store's slot
+    li      t3, GOSSIP_EXECUTION_PAYLOAD_BID   # a bid or preferences: its slot below the store's slot
+    beq     t2, t3, 75f
+    li      t3, GOSSIP_PROPOSER_PREFERENCES
     bne     t2, t3, 72f
-    ld      t2, NodePool_slot(a0)
+75: ld      t2, NodePool_slot(a0)
     j       73f
 72: li      t3, GOSSIP_SYNC_COMMITTEE       # a sync message or a PTC message: its slot + 1 below the store's slot
     beq     t2, t3, 74f
@@ -979,6 +1002,8 @@ LOCAL_FUNCTION lantern_node_pool_checks
     li      t3, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
     beq     t2, t3, 2f
     li      t3, GOSSIP_EXECUTION_PAYLOAD_BID
+    beq     t2, t3, 2f
+    li      t3, GOSSIP_PROPOSER_PREFERENCES
     beq     t2, t3, 2f
     ld      t2, NodePool_state(t0)
     li      t3, NODE_POOL_KEPT
@@ -5601,6 +5626,8 @@ LOCAL_FUNCTION lantern_node_event
     ld      a4, NodeEvent_root(s3)          # an attestation: its slot, committee index and member
     ld      a5, (NodeEvent_root + 8)(s3)
     ld      a6, (NodeEvent_root + 16)(s3)
+    li      t0, GOSSIP_PROPOSER_PREFERENCES    # preferences: its proposal_slot, its dependent_root
+    beq     a0, t0, 6385f
     li      t0, GOSSIP_EXECUTION_PAYLOAD_BID   # a bid or a PTC message: its slot, a bid its value
     beq     a0, t0, 6381f
     li      t0, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE
@@ -5608,6 +5635,11 @@ LOCAL_FUNCTION lantern_node_event
 6381: ld    a4, NodeMessage_slot(s4)
     ld      a5, NodeEvent_index(s3)
     li      a6, 0
+    j       6380f
+6385: ld    a4, NodeEvent_index(s3)
+    li      a5, 0
+    li      a6, 0
+    addi    a7, s4, NodeMessage_parent_root
 6380: call  lantern_node_pool_add
     ld      t0, NodeMessage_topic(s4)       # a PTC message: on_payload_attestation_message with its block's post-state
     li      t1, GOSSIP_PAYLOAD_ATTESTATION_MESSAGE

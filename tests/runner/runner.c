@@ -3251,7 +3251,7 @@ enum { WORK_IMPORT_BLOCK = 1, WORK_JUSTIFIED_STATE, WORK_TARGET_STATE, WORK_ATTE
 #define NODE_API_CHUNK 65536
 #define NODE_API_PART (728 + CONFIG_SIZE + 936) /* Node_api: the PartRef of the NodeApi entries */
 #define NODE_POOL_PART (NODE_API_PART + 72)    /* Node_pool: the PartRef of the NodePool entries */
-#define NODE_POOL_MEM 64
+#define NODE_POOL_MEM 96
 
 /* The pool entries in use (topic not 0) of the node: each keeps a buffer. */
 static uint64_t node_pool_held(const uint8_t *node) {
@@ -3917,7 +3917,7 @@ static void metrics_node_check(fc_node *n, const char **why) {
     want[0] = rd64(node + 120 + 8); /* Node_peers */
     if (epoch >= rd64(node + 728 + 96)) want[1] = 1, want[2] = rd64(node + NODE_CUSTODY_OFF);
     const uint8_t *e = node + rd64(node + NODE_POOL_OFF);
-    for (uint64_t i = 0, c = rd64(node + NODE_POOL_OFF + 8); i < c; i++, e += 64) {
+    for (uint64_t i = 0, c = rd64(node + NODE_POOL_OFF + 8); i < c; i++, e += NODE_POOL_MEM) {
         want[3] += rd64(e) == 4; /* GOSSIP_VOLUNTARY_EXIT */
         if (rd64(e) >= 1 && rd64(e) <= 17) want[21 + rd64(e)]++; /* pool, by topic: GOSSIP_NAMES 17 */
     }

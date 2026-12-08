@@ -1741,10 +1741,11 @@
 .set NodePool_data_id, 16                /* the BufferId of its SSZ bytes */
 .set NodePool_length, 24
 .set NodePool_fork, 32                   /* FORK_* of the type it was decoded with */
-.set NodePool_slot, 40                   /* an attestation: its data.slot */
+.set NodePool_slot, 40                   /* an attestation: its data.slot; preferences: its proposal_slot */
 .set NodePool_index, 48                  /* an attestation: its committee index */
 .set NodePool_member, 56                 /* a SingleAttestation: its place + 2^16 x its committee's length */
-.set NodePool__mem, 64
+.set NodePool_root, 64                   /* preferences: its dependent_root */
+.set NodePool__mem, 96
 .set NODE_POOL_ATTESTATION_ROOM, 1024    /* scratch of the electra Attestation of a SingleAttestation */
 .set NODE_POOL_ATTESTATION_FIXED, 4 + 128 + 96 + (MAX_COMMITTEES_PER_SLOT + 7) / 8   /* electra Attestation: offset, data, signature, committee_bits */
 .set NODE_POOL_KEPT, 1

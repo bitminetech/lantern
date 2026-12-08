@@ -780,9 +780,10 @@ END_FUNCTION lantern_node_ids
  * rax = 1 when the bytes rsi (rdx bytes) of the topic rdi, of the fork rcx, join the pool: a
  * voluntary_exit, proposer_slashing, attester_slashing, bls_to_execution_change, beacon_attestation
  * (with the slot, committee index and member at r8), sync_committee, payload_attestation_message
- * (its slot at r8) or execution_payload_bid (its slot and value at r8), in the first free entry,
- * for an attestation, a sync message, a PTC message or a bid one below 3/4 of the pool's capacity;
- * else 0. Uses r9, r10, r11.
+ * (its slot at r8), execution_payload_bid (its slot and value at r8) or proposer_preferences (its
+ * proposal_slot at r8, the address of its dependent_root at r8 + 24), in the first free entry, for
+ * an attestation, a sync message, a PTC message, a bid or preferences one below 3/4 of the pool's
+ * capacity; else 0. Uses r9, r10, r11.
  */
 LOCAL_FUNCTION lantern_node_pool_add
     UNWIND_END_PROLOGUE
@@ -800,11 +801,17 @@ LOCAL_FUNCTION lantern_node_pool_add
     je      1f
     cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi
     je      1f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rdi
+    je      1f
     cmp     $GOSSIP_BLS_TO_EXECUTION_CHANGE, %rdi
     jne     8f
-1:  mov     Node_proposers(%rbx), %rax      # the capacity: up to the next part; for an attestation, a sync message, a PTC message or a bid 3/4 of it
+1:  mov     Node_proposers(%rbx), %rax      # the capacity: up to the next part; for an attestation, a sync message, a PTC message, a bid or preferences 3/4 of it
     sub     Node_pool(%rbx), %rax
-    shr     $6, %rax
+    mov     %rdx, %r10
+    xor     %edx, %edx
+    mov     $NodePool__mem, %r9d
+    div     %r9
+    mov     %r10, %rdx
     cmp     $GOSSIP_BEACON_ATTESTATION, %rdi
     je      12f
     cmp     $GOSSIP_SYNC_COMMITTEE, %rdi
@@ -812,6 +819,8 @@ LOCAL_FUNCTION lantern_node_pool_add
     cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
     je      12f
     cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi
+    je      12f
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rdi
     jne     11f
 12: lea     (%rax,%rax,2), %rax
     shr     $2, %rax
@@ -838,7 +847,23 @@ LOCAL_FUNCTION lantern_node_pool_add
     movq    $0, NodePool_slot(%r9)
     movq    $0, NodePool_index(%r9)
     movq    $0, NodePool_member(%r9)
-    cmp     $GOSSIP_BEACON_ATTESTATION, %rdi    # an attestation's, a sync message's, a PTC message's or a bid's slot, index and member
+    movq    $0, NodePool_root(%r9)          # the root: preferences' dependent_root; else zero
+    movq    $0, (NodePool_root + 8)(%r9)
+    movq    $0, (NodePool_root + 16)(%r9)
+    movq    $0, (NodePool_root + 24)(%r9)
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rdi
+    jne     7f
+    mov     24(%r8), %r10
+    mov     (%r10), %rax
+    mov     %rax, NodePool_root(%r9)
+    mov     8(%r10), %rax
+    mov     %rax, (NodePool_root + 8)(%r9)
+    mov     16(%r10), %rax
+    mov     %rax, (NodePool_root + 16)(%r9)
+    mov     24(%r10), %rax
+    mov     %rax, (NodePool_root + 24)(%r9)
+    jmp     6f
+7:  cmp     $GOSSIP_BEACON_ATTESTATION, %rdi    # an attestation's, a sync message's, a PTC message's, a bid's or preferences' slot, index and member
     je      6f
     cmp     $GOSSIP_SYNC_COMMITTEE, %rdi
     je      6f
@@ -857,9 +882,6 @@ LOCAL_FUNCTION lantern_node_pool_add
 8:  xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_pool_add
-.if NodePool__mem != 64
-.error "node_pool_add: the capacity takes NodePool__mem as 2^6"
-.endif
 
 /*
  * The pool entry rdi goes: it is free (topic 0), the pool's count drops past the free entries at
@@ -888,7 +910,7 @@ END_FUNCTION lantern_node_pool_drop
 /*
  * At a new head, each attestation of the pool whose slot's epoch + 1 is below the epoch of the
  * store rbp's slot goes, each sync committee message and PTC message whose slot + 1 is below that
- * slot, and each bid whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
+ * slot, and each bid and preferences whose slot is below it; then each other entry in NODE_POOL_KEPT gets a
  * NODE_WORK_POOL_CHECK with the head's post-state rdi, and takes NODE_POOL_CHECKING; with rdi = 0,
  * none. Locals: the state, the index, the epoch, the slot.
  */
@@ -910,7 +932,9 @@ LOCAL_FUNCTION lantern_node_pool_checks
     imul    $NodePool__mem, %r8, %rdx
     lea     (%rax,%rdx), %rdi
     mov     NodePool_slot(%rdi), %rax
-    cmpq    $GOSSIP_EXECUTION_PAYLOAD_BID, NodePool_topic(%rdi)  # a bid: its slot below the store's slot
+    cmpq    $GOSSIP_EXECUTION_PAYLOAD_BID, NodePool_topic(%rdi)  # a bid or preferences: its slot below the store's slot
+    je      73f
+    cmpq    $GOSSIP_PROPOSER_PREFERENCES, NodePool_topic(%rdi)
     je      73f
     cmpq    $GOSSIP_SYNC_COMMITTEE, NodePool_topic(%rdi)  # a sync message or a PTC message: its slot + 1 below the store's slot
     je      72f
@@ -951,6 +975,8 @@ LOCAL_FUNCTION lantern_node_pool_checks
     cmpq    $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, NodePool_topic(%rax)
     je      2f
     cmpq    $GOSSIP_EXECUTION_PAYLOAD_BID, NodePool_topic(%rax)
+    je      2f
+    cmpq    $GOSSIP_PROPOSER_PREFERENCES, NodePool_topic(%rax)
     je      2f
     cmpq    $NODE_POOL_KEPT, NodePool_state(%rax)
     jne     2f
@@ -5562,6 +5588,8 @@ LOCAL_FUNCTION lantern_node_event
     mov     NodeAction_data(%r12), %rsi
     mov     NodeMessage_length(%r13), %rdx
     lea     NodeEvent_root(%r12), %r8       # an attestation: its slot, committee index and member
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rdi  # preferences: its proposal_slot, the address of its dependent_root, at L
+    je      6385f
     cmp     $GOSSIP_EXECUTION_PAYLOAD_BID, %rdi  # a bid or a PTC message: its slot, a bid its value, at L
     je      6381f
     cmp     $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, %rdi
@@ -5571,6 +5599,14 @@ LOCAL_FUNCTION lantern_node_event
     mov     NodeEvent_index(%r12), %rax
     mov     %rax, (L + 8)(%rsp)
     movq    $0, (L + 16)(%rsp)
+    lea     L(%rsp), %r8
+    jmp     6380f
+6385: mov   NodeEvent_index(%r12), %rax
+    mov     %rax, L(%rsp)
+    movq    $0, (L + 8)(%rsp)
+    movq    $0, (L + 16)(%rsp)
+    lea     NodeMessage_parent_root(%r13), %rax
+    mov     %rax, (L + 24)(%rsp)
     lea     L(%rsp), %r8
 6380: call  lantern_node_pool_add
     cmpq    $GOSSIP_PAYLOAD_ATTESTATION_MESSAGE, NodeMessage_topic(%r13)  # a PTC message: on_payload_attestation_message with its block's post-state
