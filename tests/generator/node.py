@@ -184,7 +184,7 @@ def answers(spec, fork, state, block):
         head_slot=store.blocks[head].slot,
     )
     t = message_types(spec, fork)
-    if fork == "fulu":
+    if FORKS.index(fork) >= FORKS.index("fulu"):
         status = t["StatusV2"](earliest_available_slot=block.slot, **fields)
         metadata = t["MetaDataV3"](seq_number=0, custody_group_count=spec.config.CUSTODY_REQUIREMENT)
     else:
@@ -646,26 +646,25 @@ def cases(fork, preset):
     yield from rewards_cases(fork, preset)
     if fork == "phase0":  # the node runs altair to fulu, as the fork choice cases do
         return
-    if fork == "gloas":  # the api, payload, produce and p2p cases of gloas join at steps 8c and 8d (glamsterdam-design.md)
-        return
     spec = module(fork, preset)
     state, block = run(spec, schedule(fork), lambda: anchor(spec, fork))
     status, metadata = run(spec, schedule(fork), lambda: answers(spec, fork, state, block))
     proposer_slashing, attester_slashing, op_events = run(spec, schedule(fork), lambda: op_event_messages(spec, state))
-    yield "api", "anchor_epoch_2", api_cases(fork, preset)
-    late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
-    yield "api", f"anchor_epoch_{late}", api_cases(fork, preset, epoch=late)
-    yield "api", "anchor_epoch_0", api_cases(fork, preset, epoch=0)
-    if FORKS.index(fork) >= FORKS.index("bellatrix"):
-        yield from payload_cases(fork, preset)
-    yield from produce_cases(fork, preset)
+    if fork != "gloas":  # the api, payload and produce cases of gloas join at step 8d (glamsterdam-design.md)
+        yield "api", "anchor_epoch_2", api_cases(fork, preset)
+        late = int(spec.EPOCHS_PER_HISTORICAL_VECTOR) + 6  # the lowest epochs of getEpochCommittees
+        yield "api", f"anchor_epoch_{late}", api_cases(fork, preset, epoch=late)
+        yield "api", "anchor_epoch_0", api_cases(fork, preset, epoch=0)
+        if FORKS.index(fork) >= FORKS.index("bellatrix"):
+            yield from payload_cases(fork, preset)
+        yield from produce_cases(fork, preset)
     yield "p2p", "anchor_epoch_2", {
         "anchor_state": bytes(state.encode_bytes()),
         "anchor_block": bytes(block.encode_bytes()),
         "status": status,
         "metadata": metadata,
-        "status_version": 2 if fork == "fulu" else 1,
-        "metadata_version": 3 if fork == "fulu" else 2,
+        "status_version": 2 if FORKS.index(fork) >= FORKS.index("fulu") else 1,
+        "metadata_version": 3 if FORKS.index(fork) >= FORKS.index("fulu") else 2,
         "proposer_slashing": proposer_slashing,
         "attester_slashing": attester_slashing,
         "op_events": op_events,

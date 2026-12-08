@@ -241,6 +241,8 @@ LOCAL_FUNCTION lantern_api_lc_updates_body
     ldr     x11, [sp, #16]
     cmp     x11, #FORK_CAPELLA
     b.lo    21f
+    cmp     x11, #FORK_GLOAS                /* capella to fulu: the header by its offset; gloas: in the fixed part */
+    b.hs    21f
     ldr     w12, [x10]
     add     x10, x10, x12
 21: ldr     x9, [x10]                       /* attested_header.beacon.slot: its epoch's fork digest */
@@ -877,6 +879,8 @@ LOCAL_FUNCTION lantern_node_lc_chunk
     ldr     x10, [sp, #(L + 48)]
     cmp     x10, #FORK_CAPELLA
     b.lo    1f
+    cmp     x10, #FORK_GLOAS                /* capella to fulu: the header by its offset; gloas: in the fixed part */
+    b.hs    1f
     ldr     w11, [x9]
     add     x9, x9, x11
 1:  ldr     x9, [x9]
@@ -1114,6 +1118,8 @@ LOCAL_FUNCTION lantern_node_run_lc_gossip
     ldr     x10, [sp, #(L + 8)]
     cmp     x10, #FORK_CAPELLA
     b.lo    5f
+    cmp     x10, #FORK_GLOAS                /* capella to fulu: the header by its offset; gloas: in the fixed part */
+    b.hs    5f
     ldr     w11, [x9]
     add     x9, x9, x11
 5:  ldr     x9, [x9]

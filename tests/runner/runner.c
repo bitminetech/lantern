@@ -8771,6 +8771,7 @@ LCF_DECL(capella)
 LCF_DECL(deneb)
 LCF_DECL(electra)
 LCF_DECL(fulu)
+LCF_DECL(gloas)
 #define LCF_ENTRY(f)                                                                                                 \
     {lantern_##f##_types, (const void *)lantern_##f##_process_slots, (const void *)lantern_##f##_state_transition,  \
      (const void *)lantern_##f##_beacon_state_copy_size, (const void *)lantern_##f##_beacon_state_copy,             \
@@ -8779,14 +8780,15 @@ LCF_DECL(fulu)
 static const struct {
     const uint8_t *types;
     const void *slots, *transition, *copy_size, *copy, *upgrade_size, *upgrade, *digest;
-} lcf[7] = {{0}, LCF_ENTRY(altair), LCF_ENTRY(bellatrix), LCF_ENTRY(capella), LCF_ENTRY(deneb), LCF_ENTRY(electra), LCF_ENTRY(fulu)};
+} lcf[8] = {{0}, LCF_ENTRY(altair), LCF_ENTRY(bellatrix), LCF_ENTRY(capella), LCF_ENTRY(deneb), LCF_ENTRY(electra), LCF_ENTRY(fulu),
+              LCF_ENTRY(gloas)};
 
 #define LC_KINDS 4
 
 /* The fork of a slot with the case's config: the last fork whose epoch is at most the slot's. */
 static uint64_t lc_fork_at(uint64_t slot) {
     uint64_t epoch = slot / slots_per_epoch();
-    for (uint64_t f = 6; f >= 1; f--)
+    for (uint64_t f = 7; f >= 1; f--) /* FORK_GLOAS down: each fork's epoch at 16 * fork */
         if (epoch >= rd64(config + 16 * f)) return f;
     return 0;
 }
@@ -8903,9 +8905,11 @@ static void p2p_check_lc(struct p2p_net *net, int k, uint8_t **want, const uint6
         uint64_t wlen = nwant ? rd64(want[b] + 16) : 0, header[6] = {1, 4, 0, 0, 0, 0}, consumed = 0, eof = 1;
         uint8_t digest[8] = {0};
         if (w) {
-            uint64_t off = forks[b] >= FORK_CAPELLA ? (uint64_t)(w[0] | w[1] << 8 | w[2] << 16 | (uint64_t)w[3] << 24) : 0;
+            uint64_t off = forks[b] >= FORK_CAPELLA && forks[b] <= FORK_FULU /* a header of variable size: its offset first */
+                               ? (uint64_t)(w[0] | w[1] << 8 | w[2] << 16 | (uint64_t)w[3] << 24)
+                               : 0;
             uint64_t epoch = rd64(w + off) / SLOTS_PER_EPOCH_RUNNER;
-            if (forks[b] >= 1 && forks[b] <= 6) CALL(lcf[forks[b]].digest, gvr, &epoch, ncfg, fresh_scratch(), digest);
+            if (forks[b] >= 1 && forks[b] <= 7) CALL(lcf[forks[b]].digest, gvr, &epoch, ncfg, fresh_scratch(), digest);
             else CALL(LF(compute_fork_digest), gvr, &epoch, ncfg, fresh_scratch(), digest);
         }
         uint8_t *input = serialized(net->st[k].data + at, total - at, &(uint64_t){0}), *out = buffer(24 + wlen + 8);
@@ -9281,7 +9285,8 @@ static void lc_check_object(lc_run *r, tv parts, uint64_t kind, uint64_t key, tv
                  (unsigned long long)rd64(out + 16), (unsigned long long)wlen, (unsigned long long)at);
     } else {
         const uint8_t *b = out + rd64(out + 8);
-        uint64_t at = fork >= 3 ? (uint64_t)(b[0] | b[1] << 8 | b[2] << 16 | (uint64_t)b[3] << 24) : 0, slot = rd64(b + at);
+        uint64_t at = fork >= FORK_CAPELLA && fork <= FORK_FULU ? (uint64_t)(b[0] | b[1] << 8 | b[2] << 16 | (uint64_t)b[3] << 24) : 0,
+                 slot = rd64(b + at); /* capella to fulu: the header first by its offset; gloas: in the fixed part again */
         uint8_t d[4];
         if (fork != lc_fork_at(slot)) snprintf(msg, sizeof msg, "%s: fork %llu, not that of its slot", what, (unsigned long long)fork);
         else {
@@ -14204,10 +14209,10 @@ int main(int argc, char **argv) {
 #endif
 #if GLOAS_STEP(8)
         else if (!bls_off && !strncmp(kind, "engine-", 7)) run_engine(file, kind + 7, &f);
+        else if (!bls_off && !strcmp(kind, "node-p2p")) run_node_p2p(file, &f);
 #endif
 #if GLOAS_STEP(9)
         else if (!bls_off && !strcmp(kind, "sync-optimistic")) run_fork_choice(file, argv[1], &f, 0);
-        else if (!bls_off && !strcmp(kind, "node-p2p")) run_node_p2p(file, &f);
         else if (!bls_off && !strcmp(kind, "config-parse")) run_config_parse(file, &f);
         else if (!bls_off && !strcmp(kind, "app-options")) run_app_options(file, &f);
         else if (!bls_off && !strcmp(kind, "metrics-text")) run_metrics_text(file, &f);
@@ -14235,7 +14240,7 @@ int main(int argc, char **argv) {
         else if (!bls_off && !strcmp(kind, "db-index")) run_db_index(file, &f);
         else if (!bls_off && !strcmp(kind, "db-state_diff")) run_db_state_diff(file, &f);
         else if (!bls_off && !strncmp(kind, "eth1-", 5)) run_eth1(file, kind, &f);
-#if FORK >= FORK_DENEB
+#if FORK >= FORK_DENEB && FORK <= FORK_FULU /* the spec's merkle_proof cases: deneb to fulu (with_all_phases_from_to) */
         else if (!bls_off && !strcmp(kind, "merkle_proof-single_merkle_proof")) run_merkle_proof(file, &f);
 #endif
 #if FORK >= FORK_ALTAIR

@@ -236,6 +236,8 @@ LOCAL_FUNCTION lantern_api_lc_updates_body
     add     %rcx, %rax
     cmpq    $FORK_CAPELLA, (%rsp)
     jb      21f
+    cmpq    $FORK_GLOAS, (%rsp)             # capella to fulu: the header by its offset; gloas: in the fixed part
+    jae     21f
     mov     (%rax), %ecx
     add     %rcx, %rax
 21: mov     (%rax), %rax                    # attested_header.beacon.slot: its epoch's fork digest
@@ -835,6 +837,8 @@ LOCAL_FUNCTION lantern_node_lc_chunk
     add     %r12, %rax
     cmpq    $FORK_CAPELLA, (L + 48)(%rsp)
     jb      1f
+    cmpq    $FORK_GLOAS, (L + 48)(%rsp)     # capella to fulu: the header by its offset; gloas: in the fixed part
+    jae     1f
     mov     (%rax), %ecx
     add     %rcx, %rax
 1:  mov     (%rax), %rax
@@ -1072,6 +1076,8 @@ LOCAL_FUNCTION lantern_node_run_lc_gossip
     add     %rdx, %rax
     cmpq    $FORK_CAPELLA, (L + 8)(%rsp)
     jb      5f
+    cmpq    $FORK_GLOAS, (L + 8)(%rsp)      # capella to fulu: the header by its offset; gloas: in the fixed part
+    jae     5f
     mov     (%rax), %ecx
     add     %rcx, %rax
 5:  mov     (%rax), %rax
