@@ -2177,7 +2177,12 @@ lantern_get_index_for_new_validator(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`) and a writable, 8-byte aligned, non-wrapping 8-byte `ValidatorIndex` (`u64`) pointer for `out` (`Fits out 8`), with `out` disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `state.validators.length` (`state + 0x80130` for `mainnet`, `state + 0x1130` for `minimal`), writes the 8-byte little-endian `u64` validator count (`EthLib.Consensus.getIndexForNewValidator`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -2194,6 +2199,16 @@ lantern_get_index_for_new_validator(state, out) -> status
 - Symbol: `lantern_<fork>_get_index_for_new_validator` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_index_for_new_validator` inside the object. The object of phase0 has only the local label.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetIndexForNewValidator.lean`: `Lantern.Reference.GetIndexForNewValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getIndexForNewValidator`), with `Lantern.Reference.GetIndexForNewValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_index_for_new_validator.Equal`): `Lantern.X86_64.lantern_get_index_for_new_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 4`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_index_for_new_validator.Equal`): `Lantern.ARM64.lantern_get_index_for_new_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_index_for_new_validator.Equal`): `Lantern.RISCV64.lantern_get_index_for_new_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_set_or_append_list`
 

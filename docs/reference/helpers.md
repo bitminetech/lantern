@@ -481,6 +481,15 @@ lantern_has_compounding_withdrawal_credential(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 128-byte `Validator` pointer for `validator` (`Fits validator 128`) and a writable, 8-byte aligned, non-wrapping 8-byte `Boolean` pointer for `out` (`Fits out 8`), with `out` byte-disjoint from `validator` (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_is_compounding_withdrawal_credential(validator + 48, out)` on the validator's `withdrawal_credentials` field, which reads byte `48` of `validator`, writes `1` if `validator.withdrawal_credentials[0] == COMPOUNDING_WITHDRAWAL_PREFIX` (`0x02`, `EthLib.Consensus.hasCompoundingWithdrawalCredential`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -496,6 +505,16 @@ lantern_has_compounding_withdrawal_credential(validator, out) -> status
 - Symbol: `lantern_<fork>_has_compounding_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_has_compounding_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/HasCompoundingWithdrawalCredential.lean`: `Lantern.Reference.HasCompoundingWithdrawalCredential.spec` backed by `ImportedEthLib` (`EthLib.Consensus.hasCompoundingWithdrawalCredential`), with `Lantern.Reference.HasCompoundingWithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_has_compounding_withdrawal_credential.Equal`): `Lantern.X86_64.lantern_has_compounding_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_has_compounding_withdrawal_credential.Equal`): `Lantern.ARM64.lantern_has_compounding_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 16`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_has_compounding_withdrawal_credential.Equal`): `Lantern.RISCV64.lantern_has_compounding_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 16`).
 
 ## Function `lantern_get_max_effective_balance`
 
@@ -1205,6 +1224,15 @@ lantern_has_flag(flags, flag_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, non-wrapping 1-byte `ParticipationFlags` pointer for `flags` (`Fits flags 1`), a readable, 8-byte aligned, non-wrapping 8-byte `Uint64` pointer for `flag_index` (`Fits flag_index 8`) with `u64At m flag_index < 8`, and a writable, 8-byte aligned, non-wrapping 8-byte `Boolean` pointer for `out` (`Fits out 8`), with `out` disjoint from `flags` (`Apart out 8 flags 1`) and `flag_index` (`Apart out 8 flag_index 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads 1 byte `*flags` and 8-byte little-endian `u64` `*flag_index`, computes `EthLib.Consensus.Participation.hasFlag (UInt8.ofNat (m flags)) (*flag_index)` (`1` if bit `*flag_index` of `*flags` is set, `0` otherwise), writes the result as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1220,6 +1248,16 @@ lantern_has_flag(flags, flag_index, out) -> status
 - Symbol: `lantern_<fork>_has_flag` in the object of altair to gloas, with `_` before it on macOS; `lantern_has_flag` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `flags`, `flag_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/HasFlag.lean`: `Lantern.Reference.HasFlag.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Participation.hasFlag`), with `Lantern.Reference.HasFlag.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_has_flag.Equal`): `Lantern.X86_64.lantern_has_flag.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_has_flag.Equal`): `Lantern.ARM64.lantern_has_flag.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_has_flag.Equal`): `Lantern.RISCV64.lantern_has_flag.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_add_flag`
 
@@ -1243,6 +1281,15 @@ lantern_add_flag(flags, flag_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, non-wrapping 1-byte `ParticipationFlags` pointer for `flags` (`Fits flags 1`), a readable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `flag_index` (`Fits flag_index 8`) holding a value below `8`, and a writable, non-wrapping 1-byte `ParticipationFlags` pointer for `out` (`Fits out 1`), with `out` byte-disjoint from both `flags` and `flag_index` (`Apart out 1 flags 1 ∧ Apart out 1 flag_index 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 1-byte `ParticipationFlags` at `flags` and the 64-bit `u64` `flag_index` (`< 8`) at `flag_index`, computes `EthLib.Consensus.addFlag flags flag_index` (`flags ||| (1 <<< flag_index.toUInt8)`), writes the resulting 1-byte `ParticipationFlags` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1258,6 +1305,16 @@ lantern_add_flag(flags, flag_index, out) -> status
 - Symbol: `lantern_<fork>_add_flag` in the object of altair to gloas, with `_` before it on macOS; `lantern_add_flag` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `flags`, `flag_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/AddFlag.lean`: `Lantern.Reference.AddFlag.spec` backed by `ImportedEthLib` (`EthLib.Consensus.addFlag`), with `Lantern.Reference.AddFlag.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_add_flag.Equal`): `Lantern.X86_64.lantern_add_flag.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_add_flag.Equal`): `Lantern.ARM64.lantern_add_flag.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_add_flag.Equal`): `Lantern.RISCV64.lantern_add_flag.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
 
 ## Function `lantern_get_finality_delay`
 

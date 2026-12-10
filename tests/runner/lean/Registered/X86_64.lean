@@ -37,5 +37,21 @@ import Registered.X86_64.lantern_compute_activation_exit_epoch.Statement
 import Registered.X86_64.lantern_compute_activation_exit_epoch.Axioms
 import Registered.X86_64.lantern_u256_lo.Statement
 import Registered.X86_64.lantern_u256_lo.Axioms
+import Registered.X86_64.lantern_has_compounding_withdrawal_credential.Statement
+import Registered.X86_64.lantern_has_compounding_withdrawal_credential.Axioms
+import Registered.X86_64.lantern_get_index_for_new_validator.Statement
+import Registered.X86_64.lantern_get_index_for_new_validator.Axioms
+import Registered.X86_64.lantern_has_flag.Statement
+import Registered.X86_64.lantern_has_flag.Axioms
+import Registered.X86_64.lantern_add_flag.Statement
+import Registered.X86_64.lantern_add_flag.Axioms
+import Registered.X86_64.lantern_compute_attestation_subnet_prefix_bits.Statement
+import Registered.X86_64.lantern_compute_attestation_subnet_prefix_bits.Axioms
+import Registered.X86_64.lantern_compute_max_request_blob_sidecars.Statement
+import Registered.X86_64.lantern_compute_max_request_blob_sidecars.Axioms
+import Registered.X86_64.lantern_compute_max_request_data_column_sidecars.Statement
+import Registered.X86_64.lantern_compute_max_request_data_column_sidecars.Axioms
+import Registered.X86_64.lantern_compute_subnet_for_blob_sidecar.Statement
+import Registered.X86_64.lantern_compute_subnet_for_blob_sidecar.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

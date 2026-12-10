@@ -415,7 +415,16 @@ lantern_compute_subnet_for_blob_sidecar(blob_index, config, out) -> status
 
 ### Caller must
 
+- Call only on the Deneb or Electra fork (`deneb` or `electra`).
+- Pass a valid, readable 8-byte pointer `blob_index` aligned to 8 bytes (`blob_index % 8 == 0`, `Fits blob_index 8`), a valid, readable `CONFIG_SIZE`-byte (`1928`-byte) pointer `config` aligned to 8 bytes (`config % 8 == 0`, `Fits config 1928`), and a valid, writable 8-byte pointer `out` aligned to 8 bytes (`out % 8 == 0`, `Fits out 8`).
+- Keep `out` disjoint from `blob_index` (`Apart out 8 blob_index 8`) and disjoint from `config` (`Apart out 8 config 1928`).
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+
+### Function does
+
+- Reads the 64-bit `BLOB_SIDECAR_SUBNET_COUNT` field from `config` at byte offset `1032` in Deneb or `BLOB_SIDECAR_SUBNET_COUNT_ELECTRA` at byte offset `1040` in Electra.
+- If the subnet count is `0`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without modifying `out` or any other memory.
+- Otherwise, reads the 64-bit `blob_index`, writes `(blob_index % subnet_count)` as a little-endian 64-bit unsigned integer to `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -432,6 +441,16 @@ lantern_compute_subnet_for_blob_sidecar(blob_index, config, out) -> status
 - Symbol: `lantern_<fork>_compute_subnet_for_blob_sidecar` in the object of deneb to electra, with `_` before it on macOS; `lantern_compute_subnet_for_blob_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `blob_index`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeSubnetForBlobSidecar.lean`: `Lantern.Reference.ComputeSubnetForBlobSidecar.spec` backed by `ImportedEthLib` (`EthLib.Consensus.computeSubnetForBlobSidecar`), with `Lantern.Reference.ComputeSubnetForBlobSidecar.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_subnet_for_blob_sidecar.Equal`): `Lantern.X86_64.lantern_compute_subnet_for_blob_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_subnet_for_blob_sidecar.Equal`): `Lantern.ARM64.lantern_compute_subnet_for_blob_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_subnet_for_blob_sidecar.Equal`): `Lantern.RISCV64.lantern_compute_subnet_for_blob_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_verify_blob_sidecar_inclusion_proof`
 
@@ -596,6 +615,15 @@ lantern_compute_attestation_subnet_prefix_bits(config, out) -> status
 ### Caller must
 
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- `config` points to an 8-byte aligned, non-wrapping `Config` buffer (`1928` bytes) with `u64` at `config + 1128` (`ATTESTATION_SUBNET_COUNT`) equal to `64`.
+- `out` points to an 8-byte aligned, non-wrapping 8-byte `u64` output buffer, byte-disjoint from `config`.
+
+### Function does
+
+- Reads the `u64` `ATTESTATION_SUBNET_EXTRA_BITS` field at `config + 368` (`8` bytes).
+- Computes `ceillog2(64) + ATTESTATION_SUBNET_EXTRA_BITS = 6 + ATTESTATION_SUBNET_EXTRA_BITS`.
+- On no overflow (`< 2^64`), writes the sum as a `u64` to `out` and returns `LANTERN_OK` (`0`).
+- On `u64` overflow (`>= 2^64`), leaves `out` unmodified and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -612,6 +640,19 @@ lantern_compute_attestation_subnet_prefix_bits(config, out) -> status
 - Symbol: `lantern_<fork>_compute_attestation_subnet_prefix_bits` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_attestation_subnet_prefix_bits` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.Gossip.computeAttestationSubnetPrefixBits` (`EthLib.Networking.Gossip.Subnet`, `ImportedEthLib`).
+- Lean contract: `LanternReference.ComputeAttestationSubnetPrefixBits` (`Lantern.Reference.ComputeAttestationSubnetPrefixBits.spec`, `Lantern.Reference.ComputeAttestationSubnetPrefixBits.capacity`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.ComputeAttestationSubnetPrefixBits` (`Lantern.Reference.ComputeAttestationSubnetPrefixBits`).
+- x86-64: `Lantern.X86_64.lantern_compute_attestation_subnet_prefix_bits.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compute_attestation_subnet_prefix_bits.Equal`, `x86lean` `X86.step`).
+- ARM64: `Lantern.ARM64.lantern_compute_attestation_subnet_prefix_bits.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal`, `Arm64.Trusted.ISA`).
+- RISC-V: `Lantern.RISCV64.lantern_compute_attestation_subnet_prefix_bits.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compute_attestation_subnet_prefix_bits.Equal`, Sail `LeanRV64D` `stepScalar`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_compute_attestation_subnet_prefix_bits`.
 
 ## Function `lantern_compute_min_epochs_for_block_requests`
 
@@ -856,7 +897,16 @@ lantern_compute_max_request_blob_sidecars(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Invoke a `deneb` or `electra` fork object (`Fork.deneb` or `Fork.electra`).
+- Pass a readable [`Config`](helpers.md#type-config) struct pointer `config` (1928 bytes, 8-byte aligned, `Fits config 1928`) whose `NUMBER_OF_COLUMNS` and blob/block fields follow [Type Config](helpers.md#type-config).
+- Pass a writable 8-byte `out` pointer (`out % 8 == 0`, `Fits out 8`) disjoint from `[config, config + 1928)` (`Apart config 1928 out 8`), and satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`).
+
+### Function does
+
+- Reads `MAX_REQUEST_BLOCKS_DENEB` (u64 at `config + 320`) and `MAX_BLOBS_PER_BLOCK` (u64 at `config + 920`, on `deneb`) or `MAX_BLOBS_PER_BLOCK_ELECTRA` (u64 at `config + 208`, on `electra`).
+- Multiplies the two u64 values (`EthLib.Consensus.computeMaxRequestBlobSidecars` in `EthLib.Consensus.DataAvailability.Blob`).
+- If the product is `< 2^64`, writes it as a little-endian `u64` to `out`, leaves all bytes outside `[out, out + 8)` unchanged, and returns `LANTERN_OK` (`0`).
+- If the product is `>= 2^64`, leaves all bytes in memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -873,6 +923,16 @@ lantern_compute_max_request_blob_sidecars(config, out) -> status
 - Symbol: `lantern_<fork>_compute_max_request_blob_sidecars` in the object of deneb to electra, with `_` before it on macOS; `lantern_compute_max_request_blob_sidecars` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMaxRequestBlobSidecars.lean`: `Lantern.Reference.ComputeMaxRequestBlobSidecars.spec` backed by `ImportedEthLib` (`EthLib.Consensus.DataAvailability.Blob.computeMaxRequestBlobSidecars`), with `Lantern.Reference.ComputeMaxRequestBlobSidecars.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_max_request_blob_sidecars.Equal`): `Lantern.X86_64.lantern_compute_max_request_blob_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_max_request_blob_sidecars.Equal`): `Lantern.ARM64.lantern_compute_max_request_blob_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_max_request_blob_sidecars.Equal`): `Lantern.RISCV64.lantern_compute_max_request_blob_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
 
 ## Function `lantern_compute_max_request_data_column_sidecars`
 
@@ -898,7 +958,15 @@ lantern_compute_max_request_data_column_sidecars(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` (`128` for both `mainnet` and `minimal`) is a preset value.
+- Pass a valid, readable 1928-byte (`CONFIG_SIZE`) `Config` pointer (`config`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`config % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits config 1928`, `Fits out 8`), and byte-disjoint (`Apart config 1928 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `MAX_REQUEST_BLOCKS_DENEB` at `config + 320` and computes `MAX_REQUEST_BLOCKS_DENEB * NUMBER_OF_COLUMNS` (`NUMBER_OF_COLUMNS = 128`, matching `EthLib.Consensus.computeMaxRequestDataColumnSidecars`).
+- If the product fits in `u64` (`< 2^64`), writes the 8-byte little-endian product to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+- If the product overflows `u64` (`≥ 2^64`), leaves memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -915,6 +983,16 @@ lantern_compute_max_request_data_column_sidecars(config, out) -> status
 - Symbol: `lantern_<fork>_compute_max_request_data_column_sidecars` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_max_request_data_column_sidecars` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMaxRequestDataColumnSidecars.lean`: `Lantern.Reference.ComputeMaxRequestDataColumnSidecars.spec` backed by `ImportedEthLib` (`EthLib.Consensus.computeMaxRequestDataColumnSidecars`, `EthLib.Consensus.Config.MAX_REQUEST_BLOCKS_DENEB`, `EthLib.Consensus.Preset.NUMBER_OF_COLUMNS = 128`), with `Lantern.Reference.ComputeMaxRequestDataColumnSidecars.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_max_request_data_column_sidecars.Equal`): `Lantern.X86_64.lantern_compute_max_request_data_column_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_max_request_data_column_sidecars.Equal`): `Lantern.ARM64.lantern_compute_max_request_data_column_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_max_request_data_column_sidecars.Equal`): `Lantern.RISCV64.lantern_compute_max_request_data_column_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
 
 ## Function `lantern_compute_max_data_column_sidecar_size`
 
@@ -5093,9 +5171,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_enr_fork_id`
 
