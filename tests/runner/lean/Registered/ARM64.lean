@@ -19,5 +19,15 @@ import Registered.ARM64.lantern_integer_squareroot.Statement
 import Registered.ARM64.lantern_integer_squareroot.Axioms
 import Registered.ARM64.lantern_is_eligible_for_activation.Statement
 import Registered.ARM64.lantern_is_eligible_for_activation.Axioms
+import Registered.ARM64.lantern_has_eth1_withdrawal_credential.Statement
+import Registered.ARM64.lantern_has_eth1_withdrawal_credential.Axioms
+import Registered.ARM64.lantern_is_compounding_withdrawal_credential.Statement
+import Registered.ARM64.lantern_is_compounding_withdrawal_credential.Axioms
+import Registered.ARM64.lantern_is_builder_index.Statement
+import Registered.ARM64.lantern_is_builder_index.Axioms
+import Registered.ARM64.lantern_convert_builder_index_to_validator_index.Statement
+import Registered.ARM64.lantern_convert_builder_index_to_validator_index.Axioms
+import Registered.ARM64.lantern_convert_validator_index_to_builder_index.Statement
+import Registered.ARM64.lantern_convert_validator_index_to_builder_index.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

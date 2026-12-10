@@ -425,6 +425,15 @@ lantern_is_compounding_withdrawal_credential(withdrawal_credentials, out) -> sta
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `withdrawal_credentials` (`Fits withdrawal_credentials 32`) and a writable, 8-byte aligned, non-wrapping 8-byte `Boolean` pointer for `out` (`Fits out 8`), with `out` byte-disjoint from `withdrawal_credentials` (`Apart out 8 withdrawal_credentials 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads byte `0` at `withdrawal_credentials`, writes `1` if `withdrawal_credentials[0] == COMPOUNDING_WITHDRAWAL_PREFIX` (`0x02`, `EthLib.Consensus.isCompoundingWithdrawalCredential`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -440,6 +449,16 @@ lantern_is_compounding_withdrawal_credential(withdrawal_credentials, out) -> sta
 - Symbol: `lantern_<fork>_is_compounding_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_compounding_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `withdrawal_credentials`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsCompoundingWithdrawalCredential.lean`: `Lantern.Reference.IsCompoundingWithdrawalCredential.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isCompoundingWithdrawalCredential`), with `Lantern.Reference.IsCompoundingWithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_compounding_withdrawal_credential.Equal`): `Lantern.X86_64.lantern_is_compounding_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_compounding_withdrawal_credential.Equal`): `Lantern.ARM64.lantern_is_compounding_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_compounding_withdrawal_credential.Equal`): `Lantern.RISCV64.lantern_is_compounding_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
 
 ## Function `lantern_has_compounding_withdrawal_credential`
 

@@ -1061,6 +1061,15 @@ lantern_has_eth1_withdrawal_credential(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 128-byte `Validator` pointer (`validator`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits out 8`), and disjoint (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads byte `withdrawal_credentials[0]` at `validator + 48`, writes `(if byte == 0x01 then 1 else 0)` (`EthLib.Consensus.Credentials.hasEth1WithdrawalCredential`) as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1076,6 +1085,16 @@ lantern_has_eth1_withdrawal_credential(validator, out) -> status
 - Symbol: `lantern_<fork>_has_eth1_withdrawal_credential` in the object of capella to gloas, with `_` before it on macOS; `lantern_has_eth1_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/HasEth1WithdrawalCredential.lean`: `Lantern.Reference.HasEth1WithdrawalCredential.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Credentials.hasEth1WithdrawalCredential`, `ETH1_ADDRESS_WITHDRAWAL_PREFIX = 0x01`), with `Lantern.Reference.HasEth1WithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_has_eth1_withdrawal_credential.Equal`): `Lantern.X86_64.lantern_has_eth1_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_has_eth1_withdrawal_credential.Equal`): `Lantern.ARM64.lantern_has_eth1_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_has_eth1_withdrawal_credential.Equal`): `Lantern.RISCV64.lantern_has_eth1_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
 
 ## Function `lantern_has_execution_withdrawal_credential`
 
@@ -1216,6 +1235,15 @@ lantern_is_builder_index(validator_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 8-byte `ValidatorIndex` (`u64`) pointer for `validator_index` (`Fits validator_index 8`), and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`), with `out` disjoint from `validator_index` (`Apart validator_index 8 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `*validator_index`, writes `1` if `EthLib.Consensus.Builders.isBuilderIndex` holds (`(*validator_index &&& BUILDER_INDEX_FLAG) != 0`, where `BUILDER_INDEX_FLAG = 2 ^ 40 = 0x10000000000`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1231,6 +1259,16 @@ lantern_is_builder_index(validator_index, out) -> status
 - Symbol: `lantern_<fork>_is_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_is_builder_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsBuilderIndex.lean`: `Lantern.Reference.IsBuilderIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Builders.isBuilderIndex`, `EthLib.Consensus.Constants.BUILDER_INDEX_FLAG`), with `Lantern.Reference.IsBuilderIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_builder_index.Equal`): `Lantern.X86_64.lantern_is_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_builder_index.Equal`): `Lantern.ARM64.lantern_is_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_builder_index.Equal`): `Lantern.RISCV64.lantern_is_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
 
 ## Function `lantern_convert_builder_index_to_validator_index`
 
@@ -1253,6 +1291,15 @@ lantern_convert_builder_index_to_validator_index(builder_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 8-byte pointer for `builder_index` and a valid, writable 8-byte pointer for `out`, each 8-byte aligned (`builder_index % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits builder_index 8`, `Fits out 8`), and disjoint from each other (`Apart builder_index 8 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian `u64` at `builder_index`, sets `BUILDER_INDEX_FLAG` (`2^40`, `EthLib.Consensus.convertBuilderIndexToValidatorIndex`), writes the resulting 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1268,6 +1315,16 @@ lantern_convert_builder_index_to_validator_index(builder_index, out) -> status
 - Symbol: `lantern_<fork>_convert_builder_index_to_validator_index` in the object of gloas, with `_` before it on macOS; `lantern_convert_builder_index_to_validator_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `builder_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ConvertBuilderIndexToValidatorIndex.lean`: `Lantern.Reference.ConvertBuilderIndexToValidatorIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.convertBuilderIndexToValidatorIndex`), with `Lantern.Reference.ConvertBuilderIndexToValidatorIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_convert_builder_index_to_validator_index.Equal`): `Lantern.X86_64.lantern_convert_builder_index_to_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 5`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equal`): `Lantern.ARM64.lantern_convert_builder_index_to_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 5`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal`): `Lantern.RISCV64.lantern_convert_builder_index_to_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_convert_validator_index_to_builder_index`
 
@@ -1290,6 +1347,17 @@ lantern_convert_validator_index_to_builder_index(validator_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- `validator_index` points to a readable 8-byte little-endian unsigned 64-bit integer (`u64`), 8-byte aligned and non-wrapping (`Fits validator_index 8`).
+- `out` points to a writable 8-byte region, 8-byte aligned, non-wrapping (`Fits out 8`), and apart from `[validator_index, validator_index + 8)` (`Apart validator_index 8 out 8`).
+
+### Function does
+
+- Reads the 64-bit unsigned integer at `validator_index`.
+- Clears `BUILDER_INDEX_FLAG` (`2^40`, bit 40) via `EthLib.Consensus.convertValidatorIndexToBuilderIndex` and writes the resulting little-endian `u64` to `out`.
+- Leaves every byte outside `[out, out + 8)` unchanged and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1305,6 +1373,16 @@ lantern_convert_validator_index_to_builder_index(validator_index, out) -> status
 - Symbol: `lantern_<fork>_convert_validator_index_to_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_convert_validator_index_to_builder_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator_index`, `out`.
+
+### Reference
+
+- `Lantern.Reference.ConvertValidatorIndexToBuilderIndex` (`lean/Reference/LanternReference/ConvertValidatorIndexToBuilderIndex.lean`), backed by `EthLib.Consensus.convertValidatorIndexToBuilderIndex` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_convert_validator_index_to_builder_index.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_convert_validator_index_to_builder_index.Equal`).
+- ARM64: `Lantern.ARM64.lantern_convert_validator_index_to_builder_index.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_convert_validator_index_to_builder_index.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal`).
 
 ## Function `lantern_is_builder_withdrawal_credential`
 

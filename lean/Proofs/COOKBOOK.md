@@ -184,6 +184,14 @@ open Lantern.Proofs.RISCV64.SailData
 - **`ScalarBoard` & non-vacuity**: `ScalarBoard m` (`0x80000000..0x100000000` `MainMemory` PMA, disabled PMP, Machine mode), `ScalarBoard.bare` (`→ BareMachine`), `ScalarBoard.toSailBoard` (`→ SailBoard`), `scalarStateInit` / `scalarStateInit_board` / `scalarStateInit_regsAgree`.
 - **Data-RAM & fetch/retire**: `RAMWindow`, `ramWindowPred`, `canReadSpan`, `RAMAgrees`, `StateAgrees`, `readValue`/`read64Mem`, `writeMem1`, `storeBytes`, `write64Mem_agrees`, `fetch_RAM_rvc`, `fetch_RAM_base`, `execute_LOAD1_RAM`, `execute_LOAD8_RAM`, `execute_STORE1_RAM`, `execute_STORE8_RAM`, `retire_gpr`, `retire_gpr_expanded`, `retire_branch`, `retire_branch_expanded`, `retire_jump_expanded`, `retire_store_byte`, `retire_store_8`, `stepScalar_rvc`, `stepScalar_base`, `run_UTYPE_AUIPC`, `run_BTYPE_BEQ`, `run_BTYPE_BNE`, `run_BTYPE_BGEU`, `run_JAL`, `run_JALR_zero`.
 - **Performance tip — opaque per-instruction `private theorem step_i` lemmas**: Keep each RISC-V per-instruction step in its own opaque `private theorem step_i` (exposing only `∃ m' s', stepScalar.run m = .ok (some ins) m' ∧ ...`) rather than stacking nested `let m1..mK` `SailMachine` terms (`setPC (writeGpr (setNextPC ...))`) inside a single theorem. Stacking transparent `let`-bound `SailMachine` terms causes exponential `whnf` blowup during elaboration and `leanchecker` replay.
+- **Performance tip — opaque intermediate `CPU` states + `cpuStep_i` `rfl` lemmas (zero `whnf` timeouts, ~1.7s build)**: Similarly, in `eval_fn` do NOT let-bind `let s1 := cpuStep e.cpu i0; let s2 := cpuStep s1 i1; ...` or transport `▸` casts across nested `cpuStep` lets. Instead:
+  1. Define one-line `private theorem cpuStep_iK (s : CPU) : cpuStep s iK = ... := rfl` lemmas (and `cpuStep_iK_reg` when only `mem`/store changes) for each instruction.
+  2. In `eval_fn`, bind each intermediate `CPU` state via an opaque existential:
+     ```lean
+     obtain ⟨s1, hs1_eq⟩ : ∃ s1 : CPU, s1 = cpuStep e.cpu i0 := ⟨_, rfl⟩
+     rw [← hs1_eq] at hag1
+     ```
+     and project `s1.pc`, `s1.mem`, `s1.reg ...`, and `lp64dPreservedRegs` incrementally using `rw [hs1_eq, cpuStep_i0, cpuPut_reg, ...]` (or `cpuPut_reg_ne` / `cpuPut_reg_eq`). Because `s1..sN` stay opaque variables during `whnf`, `eval_fn` and `Equal.lean` compile in ~1.7s with zero `whnf` timeouts.
 
 ---
 
