@@ -6,6 +6,7 @@ import LanternReference.CompressedLen
 import LanternReference.ComputeEpochAtSlot
 import LanternReference.IsActiveValidator
 import LanternReference.IsEligibleForActivationQueue
+import LanternReference.IsSlashableValidator
 import LanternReference.SaturatingSub
 import LanternModels.Image
 import LanternModels.OS

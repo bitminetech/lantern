@@ -6,6 +6,7 @@ import LanternModels.RISCV64.lantern_compressed_lenImage
 import LanternModels.RISCV64.lantern_compute_epoch_at_slotImage
 import LanternModels.RISCV64.lantern_is_active_validatorImage
 import LanternModels.RISCV64.lantern_is_eligible_for_activation_queueImage
+import LanternModels.RISCV64.lantern_is_slashable_validatorImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.Helpers
@@ -23,6 +24,7 @@ import LanternProofs.RISCV64.lantern_is_active_validator.Equal
 import LanternProofs.RISCV64.lantern_is_active_validator.SailHelper
 import LanternProofs.RISCV64.lantern_is_eligible_for_activation_queue.Equal
 import LanternProofs.RISCV64.lantern_is_eligible_for_activation_queue.SailHelper
+import LanternProofs.RISCV64.lantern_is_slashable_validator.Equal
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
 
 /-! Modules for RISCV64. -/

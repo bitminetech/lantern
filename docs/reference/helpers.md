@@ -337,6 +337,15 @@ lantern_is_slashable_validator(validator, epoch, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 128-byte pointer for `validator`, a valid, readable 8-byte pointer for `epoch`, and a valid, writable 8-byte pointer for `out`, each 8-byte aligned (`validator % 8 == 0`, `epoch % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits epoch 8`, `Fits out 8`), and with `validator` and `epoch` disjoint from `out` (`Apart validator 128 out 8`, `Apart epoch 8 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `slashed` (1 byte at `validator + 88`), `activation_epoch` (8-byte little-endian `u64` at `validator + 104`), `withdrawable_epoch` (8-byte little-endian `u64` at `validator + 120`), and `epoch` (8-byte little-endian `u64` at `epoch`), evaluates `(slashed == 0) && (activation_epoch <= epoch < withdrawable_epoch)` (`EthLib.Consensus.isSlashableValidator`), writes `1` or `0` as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -352,6 +361,16 @@ lantern_is_slashable_validator(validator, epoch, out) -> status
 - Symbol: `lantern_<fork>_is_slashable_validator` in the object of every fork, with `_` before it on macOS; `lantern_is_slashable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `epoch`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsSlashableValidator.lean`: `Lantern.Reference.IsSlashableValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isSlashableValidator`), with `Lantern.Reference.IsSlashableValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_slashable_validator.Equal`): `Lantern.X86_64.lantern_is_slashable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7 / 9 / 11` by branch, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_slashable_validator.Equal`): `Lantern.ARM64.lantern_is_slashable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_slashable_validator.Equal`): `Lantern.RISCV64.lantern_is_slashable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 0`).
 
 ## Function `lantern_is_compounding_withdrawal_credential`
 

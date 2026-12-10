@@ -13,5 +13,7 @@ import Registered.X86_64.lantern_compressed_len.Statement
 import Registered.X86_64.lantern_compressed_len.Axioms
 import Registered.X86_64.lantern_base64url.Statement
 import Registered.X86_64.lantern_base64url.Axioms
+import Registered.X86_64.lantern_is_slashable_validator.Statement
+import Registered.X86_64.lantern_is_slashable_validator.Axioms
 
 /-! Registered `equal` claims for x86-64. -/
