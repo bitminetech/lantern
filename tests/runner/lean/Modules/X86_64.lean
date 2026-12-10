@@ -5,6 +5,7 @@ import LanternModels.X86_64.lantern_chunk_boundImage
 import LanternModels.X86_64.lantern_compressed_lenImage
 import LanternModels.X86_64.lantern_compute_epoch_at_slotImage
 import LanternModels.X86_64.lantern_is_active_validatorImage
+import LanternModels.X86_64.lantern_is_eligible_for_activation_queueImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.Helpers
@@ -16,6 +17,7 @@ import LanternProofs.X86_64.lantern_chunk_bound.Equal
 import LanternProofs.X86_64.lantern_compressed_len.Equal
 import LanternProofs.X86_64.lantern_compute_epoch_at_slot.Equal
 import LanternProofs.X86_64.lantern_is_active_validator.Equal
+import LanternProofs.X86_64.lantern_is_eligible_for_activation_queue.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 
 /-! Modules for X86_64. -/

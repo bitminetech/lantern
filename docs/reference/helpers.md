@@ -238,9 +238,14 @@ lantern_is_eligible_for_activation_queue(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 128-byte `Validator` pointer for `validator` (`Fits validator 128`), and a writable, 8-byte aligned, non-wrapping 8-byte `Boolean` pointer for `out` (`Fits out 8`), with `out` disjoint from `validator` (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
 ### Function does
 
-- Before electra: effective_balance == MAX_EFFECTIVE_BALANCE; electra and later: effective_balance >= MIN_ACTIVATION_BALANCE.
+- Reads `validator.activation_eligibility_epoch` (`validator + 96`) and `validator.effective_balance` (`validator + 80`); before Electra writes `1` iff `activation_eligibility_epoch == FAR_FUTURE_EPOCH` and `effective_balance == MAX_EFFECTIVE_BALANCE` (`32000000000`), and at Electra and later writes `1` iff `activation_eligibility_epoch == FAR_FUTURE_EPOCH` and `effective_balance >= MIN_ACTIVATION_BALANCE` (`32000000000`) (`EthLib.Consensus.isEligibleForActivationQueue`), writing `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -257,6 +262,16 @@ lantern_is_eligible_for_activation_queue(validator, out) -> status
 - Symbol: `lantern_<fork>_is_eligible_for_activation_queue` in the object of every fork, with `_` before it on macOS; `lantern_is_eligible_for_activation_queue` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsEligibleForActivationQueue.lean`: `Lantern.Reference.IsEligibleForActivationQueue.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isEligibleForActivationQueue`), with `Lantern.Reference.IsEligibleForActivationQueue.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_eligible_for_activation_queue.Equal`): `Lantern.X86_64.lantern_is_eligible_for_activation_queue.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_eligible_for_activation_queue.Equal`): `Lantern.ARM64.lantern_is_eligible_for_activation_queue.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_eligible_for_activation_queue.Equal`): `Lantern.RISCV64.lantern_is_eligible_for_activation_queue.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
 
 ## Function `lantern_is_eligible_for_activation`
 

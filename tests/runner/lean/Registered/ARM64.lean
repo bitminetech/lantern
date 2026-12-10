@@ -7,6 +7,8 @@ import Registered.ARM64.lantern_saturating_sub.Statement
 import Registered.ARM64.lantern_saturating_sub.Axioms
 import Registered.ARM64.lantern_is_active_validator.Statement
 import Registered.ARM64.lantern_is_active_validator.Axioms
+import Registered.ARM64.lantern_is_eligible_for_activation_queue.Statement
+import Registered.ARM64.lantern_is_eligible_for_activation_queue.Axioms
 import Registered.ARM64.lantern_compressed_len.Statement
 import Registered.ARM64.lantern_compressed_len.Axioms
 import Registered.ARM64.lantern_base64url.Statement
