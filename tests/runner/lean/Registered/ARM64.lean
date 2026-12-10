@@ -9,5 +9,7 @@ import Registered.ARM64.lantern_is_active_validator.Statement
 import Registered.ARM64.lantern_is_active_validator.Axioms
 import Registered.ARM64.lantern_compressed_len.Statement
 import Registered.ARM64.lantern_compressed_len.Axioms
+import Registered.ARM64.lantern_base64url.Statement
+import Registered.ARM64.lantern_base64url.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

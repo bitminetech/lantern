@@ -287,6 +287,7 @@ def main(argv):
             for v in (val.values() if isinstance(val, dict) else [val])
         ]
         failed |= any(v is False for v in flat)
+        failed |= any(not fn_res.get("proved") for fn_res in res.get("functions", {}).values())
     return 1 if failed else 0
 
 

@@ -170,3 +170,17 @@ open Lantern.Contract
   - **Branch relocations**: apply `relocations0` in `linkedByte` (e.g., patching the `R_RISCV_BRANCH` immediate bytes at the relocation offset so `bltu` targets the resolved local offset).
   - **4-byte fetch granule when `bytes0.size % 4 = 2`**: when a compressed 2-byte instruction (like `c.jr ra`) sits at `4*k` at the end of a `4*k + 2`-byte function, `Ext_Ziccif` fetches 4 bytes `[4*k, 4*k+4)`. Pad `SailBoard base (bytes0.size + 2) m` with two arbitrary trailing `.text` bytes (`paddedByte b26 b27`) quantified in `Loaded`.
   - **M-extension (`divu`, etc.)**: define `HasExtM m := ∃ mv, m.regs.get? .misa = some mv ∧ _get_Misa_M mv = 1#1` (carried in `Env.imageRead`, preserved across steps via `SystemRegistersAgree`), discharge `(currentlyEnabled .Ext_M).run m = .ok true m`, and in `nonVacuity` set `misa := (1#64 <<< 12) ||| (1#64 <<< 2)` (bits `M` and `C`).
+
+### Data-RAM & Compressed Execution Helpers (`LanternProofs.RISCV64.SailDataHelpers`)
+
+For functions that load/store data RAM (`lb`/`lbu`/`ld`/`sb`/`sd`, compressed `c.ld`/`c.sd`/etc.) or need `ScalarBoard` + `RAMWindow` + `RAMAgrees`, import the prebuilt `SailDataHelpers` module alongside `Helpers`:
+```lean
+import LanternProofs.RISCV64.Helpers
+import LanternProofs.RISCV64.SailDataHelpers
+
+open Lantern.Proofs.RISCV64.Helpers
+open Lantern.Proofs.RISCV64.SailData
+```
+- **`ScalarBoard` & non-vacuity**: `ScalarBoard m` (`0x80000000..0x100000000` `MainMemory` PMA, disabled PMP, Machine mode), `ScalarBoard.bare` (`→ BareMachine`), `ScalarBoard.toSailBoard` (`→ SailBoard`), `scalarStateInit` / `scalarStateInit_board` / `scalarStateInit_regsAgree`.
+- **Data-RAM & fetch/retire**: `RAMWindow`, `ramWindowPred`, `canReadSpan`, `RAMAgrees`, `StateAgrees`, `readValue`/`read64Mem`, `writeMem1`, `storeBytes`, `write64Mem_agrees`, `fetch_RAM_rvc`, `fetch_RAM_base`, `execute_LOAD1_RAM`, `execute_LOAD8_RAM`, `execute_STORE1_RAM`, `execute_STORE8_RAM`, `retire_gpr`, `retire_gpr_expanded`, `retire_branch`, `retire_branch_expanded`, `retire_jump_expanded`, `retire_store_byte`, `retire_store_8`, `stepScalar_rvc`, `stepScalar_base`, `run_UTYPE_AUIPC`, `run_BTYPE_BEQ`, `run_BTYPE_BNE`, `run_BTYPE_BGEU`, `run_JAL`, `run_JALR_zero`.
+- **Performance tip — opaque per-instruction `private theorem step_i` lemmas**: Keep each RISC-V per-instruction step in its own opaque `private theorem step_i` (exposing only `∃ m' s', stepScalar.run m = .ok (some ins) m' ∧ ...`) rather than stacking nested `let m1..mK` `SailMachine` terms (`setPC (writeGpr (setNextPC ...))`) inside a single theorem. Stacking transparent `let`-bound `SailMachine` terms causes exponential `whnf` blowup during elaboration and `leanchecker` replay.

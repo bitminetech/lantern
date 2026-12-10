@@ -683,6 +683,11 @@ lantern_base64url(bytes, n, out) -> end
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
+### Caller must
+
+- Pass readable memory `[bytes, bytes + n)` and writable memory `[out, out + (4 * n + 2) / 3)` that do not overlap and do not wrap past `2^64`.
+- Establish `n < 2^62` (with non-wrapping `encodedLen n = (4 * n + 2) / 3`) and entry preconditions of `Lantern.Reference.Base64Url.spec`.
+
 ### ABI
 
 - Role: L0.
@@ -691,6 +696,17 @@ lantern_base64url(bytes, n, out) -> end
 - The end comes back in x2, rdx or a2.
 - Registers it changes, on ARM64, x86-64, RISC-V: x2, x9 to x13; rax, rcx, rdx, r8, r9; a2, t0 to t2, t6.
 - Argument order: `bytes`, `n`, `out`.
+
+### Reference
+
+- `EthLib.Base.Base64.encode` (RFC 4648 section 5 base64url without padding), wrapped in `Lantern.Reference.Base64Url.spec` (`lean/Reference/LanternReference/Base64Url.lean`).
+
+### Proofs
+
+- Specification & capacity: `Lantern.Reference.Base64Url.spec`, `Lantern.Reference.Base64Url.capacity` (`lean/Reference/LanternReference/Base64Url.lean`).
+- x86-64 (`x86lean`): `Lantern.X86_64.lantern_base64url.{equal,publicTrace,nonVacuity,return_end}` (`lean/Proofs/LanternProofs/X86_64/lantern_base64url/Equal.lean`).
+- ARM64 (`arm64-semantics`): `Lantern.ARM64.lantern_base64url.{equal,publicTrace,nonVacuity,return_end}` (`lean/Proofs/LanternProofs/ARM64/lantern_base64url/Equal.lean`).
+- RISC-V (`LeanRV64D` / Sail): `Lantern.RISCV64.lantern_base64url.{equal,publicTrace,nonVacuity,return_end}` (`lean/Proofs/LanternProofs/RISCV64/lantern_base64url/Equal.lean`).
 
 ## Function `lantern_decimal`
 
