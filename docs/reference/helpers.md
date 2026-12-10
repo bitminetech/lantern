@@ -182,6 +182,15 @@ lantern_is_active_validator(validator, epoch, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 128-byte `Validator` pointer for `validator` (`Fits validator 128`), a readable, 8-byte aligned, non-wrapping 8-byte `Uint64` pointer for `epoch` (`Fits epoch 8`), and a writable, 8-byte aligned, non-wrapping 8-byte `Boolean` pointer for `out` (`Fits out 8`), with `out` disjoint from `validator` (`Apart out 8 validator 128`) and `epoch` (`Apart out 8 epoch 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `validator.activation_epoch` (`validator + 104`), `validator.exit_epoch` (`validator + 112`), and `*epoch`, writes `1` if `activation_epoch <= *epoch < exit_epoch` (`EthLib.Consensus.isActiveValidator`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -197,6 +206,16 @@ lantern_is_active_validator(validator, epoch, out) -> status
 - Symbol: `lantern_<fork>_is_active_validator` in the object of every fork, with `_` before it on macOS; `lantern_is_active_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `epoch`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsActiveValidator.lean`: `Lantern.Reference.IsActiveValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isActiveValidator`), with `Lantern.Reference.IsActiveValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_active_validator.Equal`): `Lantern.X86_64.lantern_is_active_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_active_validator.Equal`): `Lantern.ARM64.lantern_is_active_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_active_validator.Equal`): `Lantern.RISCV64.lantern_is_active_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 0`).
 
 ## Function `lantern_is_eligible_for_activation_queue`
 

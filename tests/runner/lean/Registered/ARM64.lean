@@ -5,5 +5,7 @@ import Registered.ARM64.lantern_compute_epoch_at_slot.Statement
 import Registered.ARM64.lantern_compute_epoch_at_slot.Axioms
 import Registered.ARM64.lantern_saturating_sub.Statement
 import Registered.ARM64.lantern_saturating_sub.Axioms
+import Registered.ARM64.lantern_is_active_validator.Statement
+import Registered.ARM64.lantern_is_active_validator.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

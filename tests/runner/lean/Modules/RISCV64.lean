@@ -2,11 +2,14 @@
 import LanternModels.RISCV64
 import LanternModels.RISCV64.lantern_chunk_boundImage
 import LanternModels.RISCV64.lantern_compute_epoch_at_slotImage
+import LanternModels.RISCV64.lantern_is_active_validatorImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.Helpers
 import LanternProofs.RISCV64.lantern_chunk_bound.Equal
 import LanternProofs.RISCV64.lantern_compute_epoch_at_slot.Equal
+import LanternProofs.RISCV64.lantern_is_active_validator.Equal
+import LanternProofs.RISCV64.lantern_is_active_validator.SailHelper
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
 
 /-! Modules for RISCV64. -/

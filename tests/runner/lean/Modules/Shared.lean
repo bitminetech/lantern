@@ -2,6 +2,7 @@
 import LanternReference.ChunkBound
 import LanternReference.Common
 import LanternReference.ComputeEpochAtSlot
+import LanternReference.IsActiveValidator
 import LanternReference.SaturatingSub
 import LanternModels.Image
 import LanternModels.OS
