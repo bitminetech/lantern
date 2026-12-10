@@ -507,7 +507,12 @@ def _trim_alignment_padding(text, start, end, isa):
             b"\x0f\x1f\x80\x00\x00\x00\x00",
             b"\x0f\x1f\x84\x00\x00\x00\x00\x00",
             b"\x66\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
             b"\x66\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x66\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x66\x66\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x66\x66\x66\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x66\x66\x66\x66\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
         )
         # Note: a function ending in RET (0xc3) might be padded with one or more NOPs up to 16-byte boundary.
         # Only strip when the trailing bytes at `end` align `end` to 16 bytes and match a known `.p2align` NOP.
@@ -572,6 +577,10 @@ def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
     require(size is not None and size > 0, f"{fn_name}: zero or unknown function size")
     end = start + size
     require(end <= len(obj.text), f"{fn_name}: slice [0x{start:x}, 0x{end:x}) exceeds .text")
+    if sym.size is not None and size < sym.size:
+        sym_end = start + sym.size
+        require(not any(end <= r.offset < sym_end for r in obj.relocations),
+                f"{fn_name}: expected length {size} truncates relocation within symbol span {sym.size}")
 
     raw = bytearray(obj.text[start:end])
     relocs = []
@@ -622,13 +631,16 @@ def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
             if rel_off in seen_offs:
                 continue
             if obj.isa == "x86_64" and exp_kind == "rel32":
-                require(rel_off >= 1 and raw[rel_off - 1] in (0xE8, 0xE9),
-                        f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: missing relocation and not CALL/JMP rel32")
+                is_call_jmp = rel_off >= 1 and raw[rel_off - 1] in (0xE8, 0xE9)
+                is_rip_lea = rel_off >= 2 and raw[rel_off - 2] == 0x8D and (raw[rel_off - 1] & 0xC7) == 0x05
+                require(is_call_jmp or is_rip_lea,
+                        f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: missing relocation and not CALL/JMP/LEA rel32")
+                require(rel_off + 4 <= len(raw), f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: truncated inline rel32")
                 disp, = struct.unpack_from("<i", raw, rel_off)
                 dest = start + rel_off + 4 + disp
                 names = obj.func_by_offset.get(dest, [])
-                require(exp_target in names or _matches_fork_alias(exp_target, names),
-                        f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: inline call goes to 0x{dest:x} {names}, expected {exp_target}")
+                require(exp_target in names or _matches_fork_alias(exp_target, names) or obj.text_labels.get(exp_target) == dest,
+                        f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: inline ref goes to 0x{dest:x} {names}, expected {exp_target}")
                 raw[rel_off:rel_off + 4] = b"\x00\x00\x00\x00"
                 relocs.append((rel_off, exp_target, "rel32"))
                 seen_offs.add(rel_off)
@@ -648,6 +660,161 @@ def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
 
     relocs.sort()
     return NormalizedSlice(bytes(raw), relocs, size)
+
+
+def _target_matches_at(obj, dest, exp_target):
+    names = obj.func_by_offset.get(dest, [])
+    return (
+        exp_target in names
+        or _matches_fork_alias(exp_target, names)
+        or obj.text_labels.get(exp_target) == dest
+    )
+
+
+def verify_x86_64_relaxation(short_obj, fn_name, short_slice, long_slice):
+    """Verify `short_slice` (Linux ELF) is a valid x86-64 short-jump relaxation of `long_slice`.
+
+    Handles:
+    - `0xEB <rel8>` on ELF vs `0xE9 <rel32>` on COFF/Mach-O (both external relocated and internal)
+    - `0x70..0x7F <rel8>` on ELF vs `0x0F 0x80..0x8F <rel32>` on COFF/Mach-O
+    - Internal branch displacement shifts caused by intervening relaxed jumps
+    - Shifted inline `CALL`/`JMP`/`LEA rel32` references aligned with `long_slice` relocations
+
+    Returns a normalized `NormalizedSlice` for `short_obj` preserving true `rel8` bytes while
+    normalizing any aligned `rel32` fields to zero.
+    """
+    require(short_obj.isa == "x86_64", f"{fn_name}: relaxation check is x86_64-only")
+    require(len(short_slice.bytes) < len(long_slice.bytes),
+            f"{fn_name}: expected shorter Linux slice ({len(short_slice.bytes)} < {len(long_slice.bytes)})")
+
+    lb = bytearray(short_slice.bytes)
+    rb = long_slice.bytes
+    lstart = short_obj.functions[fn_name].offset
+    lrel = {o: (t, k) for o, t, k in short_slice.relocations}
+    rrel = {o: (t, k) for o, t, k in long_slice.relocations}
+    new_relocs = list(short_slice.relocations)
+    seen_lrel = set(lrel)
+
+    i = 0
+    j = 0
+    off_map = {}
+    branch_checks = []
+
+    while i < len(lb) and j < len(rb):
+        off_map[i] = j
+        if j in rrel:
+            exp_t, exp_k = rrel[j]
+            require(exp_k == "rel32", f"{fn_name}: unsupported relaxation reloc kind {exp_k!r} at +0x{j:x}")
+            require(i + 4 <= len(lb) and j + 4 <= len(rb), f"{fn_name}: truncated rel32 at +0x{i:x}/+0x{j:x}")
+            if i in lrel:
+                require(lrel[i] == (exp_t, exp_k),
+                        f"{fn_name}: Linux reloc {lrel[i]} != {(exp_t, exp_k)} at +0x{i:x}")
+            else:
+                is_call_jmp = i >= 1 and lb[i - 1] in (0xE8, 0xE9)
+                is_rip_lea = i >= 2 and lb[i - 2] == 0x8D and (lb[i - 1] & 0xC7) == 0x05
+                require(is_call_jmp or is_rip_lea,
+                        f"{short_obj.os_name}-x86_64 {fn_name}+0x{i:x}: missing relocation and not CALL/JMP/LEA rel32")
+                disp, = struct.unpack_from("<i", lb, i)
+                dest = lstart + i + 4 + disp
+                require(_target_matches_at(short_obj, dest, exp_t),
+                        f"{short_obj.os_name}-x86_64 {fn_name}+0x{i:x}: inline ref goes to 0x{dest:x} {short_obj.func_by_offset.get(dest, [])}, expected {exp_t}")
+                lb[i:i + 4] = b"\x00\x00\x00\x00"
+                if i not in seen_lrel:
+                    new_relocs.append((i, exp_t, "rel32"))
+                    seen_lrel.add(i)
+            for d in range(1, 4):
+                off_map[i + d] = j + d
+            i += 4
+            j += 4
+        elif lb[i] == 0xEB and rb[j] == 0xE9:
+            require(i + 2 <= len(lb) and j + 5 <= len(rb), f"{fn_name}: truncated JMP relaxation at +0x{i:x}")
+            disp8, = struct.unpack_from("<b", lb, i + 1)
+            if (j + 1) in rrel:
+                exp_t, exp_k = rrel[j + 1]
+                require(exp_k == "rel32", f"{fn_name}: expected rel32 at +0x{j + 1:x}, got {exp_k!r}")
+                dest = lstart + i + 2 + disp8
+                require(_target_matches_at(short_obj, dest, exp_t),
+                        f"{short_obj.os_name}-x86_64 {fn_name}+0x{i:x}: relaxed jmp rel8 goes to 0x{dest:x} {short_obj.func_by_offset.get(dest, [])}, expected {exp_t}")
+            else:
+                disp32, = struct.unpack_from("<i", rb, j + 1)
+                branch_checks.append((i + 2 + disp8, j + 5 + disp32))
+            i += 2
+            j += 5
+        elif 0x70 <= lb[i] <= 0x7F and j + 1 < len(rb) and rb[j] == 0x0F and rb[j + 1] == 0x80 + (lb[i] - 0x70):
+            require(i + 2 <= len(lb) and j + 6 <= len(rb), f"{fn_name}: truncated Jcc relaxation at +0x{i:x}")
+            disp8, = struct.unpack_from("<b", lb, i + 1)
+            if (j + 2) in rrel:
+                exp_t, exp_k = rrel[j + 2]
+                require(exp_k == "rel32", f"{fn_name}: expected rel32 at +0x{j + 2:x}, got {exp_k!r}")
+                dest = lstart + i + 2 + disp8
+                require(_target_matches_at(short_obj, dest, exp_t),
+                        f"{short_obj.os_name}-x86_64 {fn_name}+0x{i:x}: relaxed jcc rel8 goes to 0x{dest:x} {short_obj.func_by_offset.get(dest, [])}, expected {exp_t}")
+            else:
+                disp32, = struct.unpack_from("<i", rb, j + 2)
+                branch_checks.append((i + 2 + disp8, j + 6 + disp32))
+            i += 2
+            j += 6
+        elif (
+            lb[i] == rb[j]
+            and (lb[i] == 0xEB or 0x70 <= lb[i] <= 0x7F)
+            and i + 1 < len(lb)
+            and j + 1 < len(rb)
+            and lb[i + 1] != rb[j + 1]
+            and not (lb[i + 1] == 0xEB and rb[j + 1] == 0xE9)
+        ):
+            dl, = struct.unpack_from("<b", lb, i + 1)
+            dr, = struct.unpack_from("<b", rb, j + 1)
+            branch_checks.append((i + 2 + dl, j + 2 + dr))
+            i += 2
+            j += 2
+        elif (
+            lb[i] == 0xE9
+            and rb[j] == 0xE9
+            and (j + 1) not in rrel
+            and i + 5 <= len(lb)
+            and j + 5 <= len(rb)
+            and lb[i + 1:i + 5] != rb[j + 1:j + 5]
+        ):
+            dl32, = struct.unpack_from("<i", lb, i + 1)
+            dr32, = struct.unpack_from("<i", rb, j + 1)
+            branch_checks.append((i + 5 + dl32, j + 5 + dr32))
+            i += 5
+            j += 5
+        elif (
+            lb[i] == 0x0F
+            and rb[j] == 0x0F
+            and i + 1 < len(lb)
+            and j + 1 < len(rb)
+            and 0x80 <= lb[i + 1] <= 0x8F
+            and lb[i + 1] == rb[j + 1]
+            and (j + 2) not in rrel
+            and i + 6 <= len(lb)
+            and j + 6 <= len(rb)
+            and lb[i + 2:i + 6] != rb[j + 2:j + 6]
+        ):
+            dl32, = struct.unpack_from("<i", lb, i + 2)
+            dr32, = struct.unpack_from("<i", rb, j + 2)
+            branch_checks.append((i + 6 + dl32, j + 6 + dr32))
+            i += 6
+            j += 6
+        elif lb[i] == rb[j]:
+            i += 1
+            j += 1
+        else:
+            raise ArtifactError(
+                f"{fn_name}: cross-OS byte divergence at linux+0x{i:x} (0x{lb[i]:02x}) "
+                f"vs ref+0x{j:x} (0x{rb[j]:02x})"
+            )
+
+    off_map[i] = j
+    require(i == len(lb) and j == len(rb),
+            f"{fn_name}: cross-OS relaxation length mismatch (ended at linux {i}/{len(lb)}, ref {j}/{len(rb)})")
+    for lt, rt in branch_checks:
+        require(off_map.get(lt) == rt,
+                f"{fn_name}: internal branch target mismatch across relaxation (linux +0x{lt:x} -> {off_map.get(lt)}, ref +0x{rt:x})")
+
+    new_relocs.sort()
+    return NormalizedSlice(bytes(lb), new_relocs, len(lb))
 
 
 def _matches_fork_alias(target, names):
@@ -1011,6 +1178,7 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 require(k not in var_map, f"{fn_name}: duplicate variant for {k}")
                 var_map[k] = (bytes_map[idx], relocs_map[idx])
 
+        per_pf_slices = {}
         for os_n in expected_oses:
             for preset in PRESETS:
                 if source == "entry" and preset == "minimal":
@@ -1044,6 +1212,21 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                             f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): object bytes differ from {img_path.name}")
                     require(nslice.relocations == exp_relocs,
                             f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): relocations differ from {img_path.name}")
+                    per_pf_slices.setdefault((preset, fk), {})[os_n] = (obj, nslice)
+
+        if isa == "x86_64" and source in ("common", "app", "fork"):
+            for (preset, fk), os_map in per_pf_slices.items():
+                unique_slices = {(ns.bytes, tuple(ns.relocations)) for _, ns in os_map.values()}
+                if len(unique_slices) > 1:
+                    require("linux" in os_map,
+                            f"{fn_name} ({preset}, {fk}): non-Linux OS images differ without Linux reference")
+                    non_linux = [ns for o, (_, ns) in os_map.items() if o != "linux"]
+                    require(len({(ns.bytes, tuple(ns.relocations)) for ns in non_linux}) == 1,
+                            f"{fn_name} ({preset}, {fk}): Windows and macOS images differ")
+                    linux_obj, linux_ns = os_map["linux"]
+                    checked_linux = verify_x86_64_relaxation(linux_obj, fn_name, linux_ns, non_linux[0])
+                    require(checked_linux.bytes == linux_ns.bytes and checked_linux.relocations == linux_ns.relocations,
+                            f"{fn_name} ({preset}, {fk}): Linux relaxation normalization mismatch")
 
         records.append({
             "function": fn_name,

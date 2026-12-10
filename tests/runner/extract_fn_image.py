@@ -37,44 +37,78 @@ def extract_function(build_dir, isa, fn_name, source_override=None):
     if source in ("common", "app", "fork"):
         for preset in presets:
             for fk in forks:
-                # On x86_64 and arm64, inspect Windows COFF first (when available) so local
-                # calls resolved inline on Linux/macOS are cross-checked and normalized identically.
-                os_order = [o for o in ("windows", "linux", "macos") if o in oses]
-                ref_slice = None
-                for os_n in os_order:
+                objs = {}
+                raw_slices = {}
+                for os_n in oses:
                     obj_p = ac.object_path(build_dir, os_n, isa, preset, source, fk)
                     ac.require(obj_p.is_file(), f"missing built object: {obj_p}")
                     obj = ac.parse_object(obj_p.read_bytes(), os_n, isa)
-                    if ref_slice is None:
-                        # Get exact instruction length from Linux ELF if available (COFF may have trailing NOPs).
-                        if os_n != "linux" and "linux" in oses:
-                            linux_obj = ac.parse_object(
-                                ac.object_path(build_dir, "linux", isa, preset, source, fk).read_bytes(),
-                                "linux",
-                                isa,
-                            )
-                            exp_len = linux_obj.functions[fn_name].size
-                        else:
-                            exp_len = None
-                        ref_slice = ac.normalize_slice(obj, fn_name, expected_len=exp_len)
-                        if isa == "riscv64":
-                            ac.check_riscv_instruction_boundaries(ref_slice.bytes)
-                    else:
-                        other_slice = ac.normalize_slice(
-                            obj,
+                    nslice = ac.normalize_slice(obj, fn_name)
+                    if isa == "riscv64":
+                        ac.check_riscv_instruction_boundaries(nslice.bytes)
+                    objs[os_n] = obj
+                    raw_slices[os_n] = nslice
+
+                by_len = {}
+                for os_n in oses:
+                    by_len.setdefault(len(raw_slices[os_n].bytes), []).append(os_n)
+
+                norm_by_len = {}
+                for grp_len, grp_oses in by_len.items():
+                    union_by_off = {}
+                    for os_n in grp_oses:
+                        for off, tgt, kind in raw_slices[os_n].relocations:
+                            prev = union_by_off.get(off)
+                            if prev is not None and prev != (tgt, kind):
+                                ac.require(
+                                    False,
+                                    f"{fn_name} ({preset}, {fk}): {os_n} relocation at +0x{off:x} "
+                                    f"{(tgt, kind)} conflicts with {prev}",
+                                )
+                            union_by_off[off] = (tgt, kind)
+                    union_relocs = [(off, tgt, kind) for off, (tgt, kind) in sorted(union_by_off.items())]
+
+                    ref_slice = None
+                    for os_n in grp_oses:
+                        nslice = ac.normalize_slice(
+                            objs[os_n],
                             fn_name,
-                            ref_reloc_offsets=ref_slice.relocations,
-                            expected_len=len(ref_slice.bytes),
+                            ref_reloc_offsets=union_relocs,
+                            expected_len=grp_len,
                         )
-                        ac.require(
-                            other_slice.bytes == ref_slice.bytes,
-                            f"{fn_name} ({preset}, {fk}): {os_n} bytes differ from {os_order[0]}",
-                        )
-                        ac.require(
-                            other_slice.relocations == ref_slice.relocations,
-                            f"{fn_name} ({preset}, {fk}): {os_n} relocations differ from {os_order[0]}",
-                        )
-                variants.append((None, preset, fk, ref_slice))
+                        if ref_slice is None:
+                            ref_slice = nslice
+                        else:
+                            ac.require(
+                                nslice.bytes == ref_slice.bytes,
+                                f"{fn_name} ({preset}, {fk}): {os_n} bytes differ from {grp_oses[0]}",
+                            )
+                            ac.require(
+                                nslice.relocations == ref_slice.relocations,
+                                f"{fn_name} ({preset}, {fk}): {os_n} relocations differ from {grp_oses[0]}",
+                            )
+                    norm_by_len[grp_len] = (grp_oses, ref_slice)
+
+                if len(norm_by_len) == 1:
+                    _, unified_slice = next(iter(norm_by_len.values()))
+                    variants.append((None, preset, fk, unified_slice))
+                else:
+                    ac.require(
+                        isa == "x86_64" and "linux" in objs and len(norm_by_len) == 2,
+                        f"{fn_name} ({preset}, {fk}): unsupported cross-OS byte lengths "
+                        f"{ {o: len(s.bytes) for o, s in raw_slices.items()} }",
+                    )
+                    linux_len = len(raw_slices["linux"].bytes)
+                    linux_grp, linux_slice = norm_by_len[linux_len]
+                    ac.require(
+                        linux_grp == ["linux"],
+                        f"{fn_name} ({preset}, {fk}): unexpected OSes sharing Linux length {linux_grp}",
+                    )
+                    other_lens = [k for k in norm_by_len if k != linux_len]
+                    _, long_slice = norm_by_len[other_lens[0]]
+                    linux_checked = ac.verify_x86_64_relaxation(objs["linux"], fn_name, linux_slice, long_slice)
+                    for os_n in oses:
+                        variants.append((os_n, preset, fk, linux_checked if os_n == "linux" else long_slice))
     else:
         for os_n in oses:
             for preset in presets:
