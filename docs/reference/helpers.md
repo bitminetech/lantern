@@ -83,9 +83,16 @@ lantern_integer_squareroot(n, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- `n` points to a readable 8-byte little-endian unsigned 64-bit integer (`u64`), 8-byte aligned and non-wrapping (`Fits n 8`).
+- `out` points to a writable 8-byte region, 8-byte aligned, non-wrapping (`Fits out 8`), and apart from `[n, n + 8)` (`Apart n 8 out 8`).
+
 ### Function does
 
-- Writes 4294967295 when n is 2^64 - 1, else runs the spec's Newton loop.
+- Reads the 64-bit unsigned integer at `n`.
+- Writes `4294967295` when `n` is `2^64 - 1`, else runs the spec's Newton loop (`EthLib.Base.Uint64.integerSquareroot`) and writes the largest `x` with `x * x <= n` as a little-endian `u64` to `out`.
+- Leaves every byte outside `[out, out + 8)` unchanged and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -102,6 +109,16 @@ lantern_integer_squareroot(n, out) -> status
 - Symbol: `lantern_<fork>_integer_squareroot` in the object of every fork, with `_` before it on macOS; `lantern_integer_squareroot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `n`, `out`.
+
+### Reference
+
+- `Lantern.Reference.IntegerSquareroot` (`lean/Reference/LanternReference/IntegerSquareroot.lean`), backed by `EthLib.Base.Uint64.integerSquareroot` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_integer_squareroot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_integer_squareroot.Equal`).
+- ARM64: `Lantern.ARM64.lantern_integer_squareroot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_integer_squareroot.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_integer_squareroot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_integer_squareroot.Equal`).
 
 ## Function `lantern_saturating_sub`
 

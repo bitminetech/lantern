@@ -15,5 +15,7 @@ import Registered.RISCV64.lantern_base64url.Statement
 import Registered.RISCV64.lantern_base64url.Axioms
 import Registered.RISCV64.lantern_is_slashable_validator.Statement
 import Registered.RISCV64.lantern_is_slashable_validator.Axioms
+import Registered.RISCV64.lantern_integer_squareroot.Statement
+import Registered.RISCV64.lantern_integer_squareroot.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

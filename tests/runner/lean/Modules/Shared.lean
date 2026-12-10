@@ -4,6 +4,7 @@ import LanternReference.ChunkBound
 import LanternReference.Common
 import LanternReference.CompressedLen
 import LanternReference.ComputeEpochAtSlot
+import LanternReference.IntegerSquareroot
 import LanternReference.IsActiveValidator
 import LanternReference.IsEligibleForActivationQueue
 import LanternReference.IsSlashableValidator

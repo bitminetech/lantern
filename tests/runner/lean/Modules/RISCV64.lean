@@ -4,6 +4,7 @@ import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
 import LanternModels.RISCV64.lantern_compressed_lenImage
 import LanternModels.RISCV64.lantern_compute_epoch_at_slotImage
+import LanternModels.RISCV64.lantern_integer_squarerootImage
 import LanternModels.RISCV64.lantern_is_active_validatorImage
 import LanternModels.RISCV64.lantern_is_eligible_for_activation_queueImage
 import LanternModels.RISCV64.lantern_is_slashable_validatorImage
@@ -20,6 +21,7 @@ import LanternProofs.RISCV64.lantern_base64url.Steps
 import LanternProofs.RISCV64.lantern_chunk_bound.Equal
 import LanternProofs.RISCV64.lantern_compressed_len.Equal
 import LanternProofs.RISCV64.lantern_compute_epoch_at_slot.Equal
+import LanternProofs.RISCV64.lantern_integer_squareroot.Equal
 import LanternProofs.RISCV64.lantern_is_active_validator.Equal
 import LanternProofs.RISCV64.lantern_is_active_validator.SailHelper
 import LanternProofs.RISCV64.lantern_is_eligible_for_activation_queue.Equal

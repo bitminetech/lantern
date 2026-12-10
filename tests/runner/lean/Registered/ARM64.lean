@@ -15,5 +15,7 @@ import Registered.ARM64.lantern_base64url.Statement
 import Registered.ARM64.lantern_base64url.Axioms
 import Registered.ARM64.lantern_is_slashable_validator.Statement
 import Registered.ARM64.lantern_is_slashable_validator.Axioms
+import Registered.ARM64.lantern_integer_squareroot.Statement
+import Registered.ARM64.lantern_integer_squareroot.Axioms
 
 /-! Registered `equal` claims for ARM64. -/
