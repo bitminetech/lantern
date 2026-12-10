@@ -432,6 +432,17 @@ lantern_compute_epoch_at_slot(slot, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- `slot` points to a readable 8-byte little-endian unsigned 64-bit integer (`u64`), 8-byte aligned and non-wrapping (`Fits slot 8`).
+- `out` points to a writable 8-byte region, 8-byte aligned, non-wrapping (`Fits out 8`), and apart from `[slot, slot + 8)` (`Apart slot 8 out 8`).
+
+### Function does
+
+- Reads the 64-bit unsigned slot value at `slot`.
+- Writes `slot / SLOTS_PER_EPOCH` (`32` on `mainnet`, `8` on `minimal`, matching `EthLib.Consensus.Time.computeEpochAtSlot`) as a little-endian `u64` to `out`.
+- Leaves every byte outside `[out, out + 8)` unchanged and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -447,6 +458,16 @@ lantern_compute_epoch_at_slot(slot, out) -> status
 - Symbol: `lantern_<fork>_compute_epoch_at_slot` in the object of every fork, with `_` before it on macOS; `lantern_compute_epoch_at_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `slot`, `out`.
+
+### Reference
+
+- `Lantern.Reference.ComputeEpochAtSlot` (`lean/Reference/LanternReference/ComputeEpochAtSlot.lean`), backed by `EthLib.Consensus.Time.computeEpochAtSlot` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_compute_epoch_at_slot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compute_epoch_at_slot.Equal`).
+- ARM64: `Lantern.ARM64.lantern_compute_epoch_at_slot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compute_epoch_at_slot.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_compute_epoch_at_slot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compute_epoch_at_slot.Equal`).
 
 ## Function `lantern_compute_start_slot_at_epoch`
 
