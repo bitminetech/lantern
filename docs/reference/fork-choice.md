@@ -291,8 +291,18 @@ lantern_get_current_slot(store, out) -> status
 - `LANTERN_OK`: `out` holds the slot.
 - `LANTERN_INVALID_OVERFLOW`: `time_ms` is before `genesis_time_ms`.
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`).
+- Pass a valid, writable, 8-byte aligned, non-wrapping 8-byte `u64` buffer `out` (`out % 8 == 0`, `Fits out 8`).
+- Keep `store` (`2224` bytes) and `out` (`8` bytes) byte-disjoint (`Apart store 2224 out 8`).
+- Ensure `store.config.SLOT_DURATION_MS` (64-bit unsigned integer at `store + 416`) is nonzero.
+
 ### Function does
 
+- Reads `store.time_ms` (at `store + 8`) and `store.genesis_time_ms` (at `store + 16`).
+- If `store.time_ms < store.genesis_time_ms`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without modifying `out` or any other memory.
+- Otherwise, reads `store.config.SLOT_DURATION_MS` (at `store + 416`), writes `(store.time_ms - store.genesis_time_ms) // store.config.SLOT_DURATION_MS` as a little-endian 64-bit unsigned integer to `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -309,6 +319,16 @@ lantern_get_current_slot(store, out) -> status
 - Symbol: `lantern_<fork>_get_current_slot` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_current_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCurrentSlot.lean`: `Lantern.Reference.GetCurrentSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.getCurrentSlot`), with `Lantern.Reference.GetCurrentSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_current_slot.Equal`): `Lantern.X86_64.lantern_get_current_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_current_slot.Equal`): `Lantern.ARM64.lantern_get_current_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_current_slot.Equal`): `Lantern.RISCV64.lantern_get_current_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 0`).
 
 ## Function `lantern_get_current_store_epoch`
 
@@ -331,6 +351,11 @@ lantern_get_current_store_epoch(store, out) -> status
 
 - As lantern_get_current_slot.
 
+### Caller must
+
+- `store` points to an 8-byte aligned, non-wrapping `Store` buffer (fixed header `STORE_FIXED = 2224` bytes) with nonzero `store.config.SLOT_DURATION_MS`.
+- `out` points to an 8-byte aligned, non-wrapping 8-byte `u64` output buffer, byte-disjoint from `store`.
+
 ### Function does
 
 
@@ -349,6 +374,16 @@ lantern_get_current_store_epoch(store, out) -> status
 - Symbol: `lantern_<fork>_get_current_store_epoch` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_current_store_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCurrentStoreEpoch.lean`: `Lantern.Reference.GetCurrentStoreEpoch.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.getCurrentStoreEpoch`, `EthLib.Consensus.Store.getCurrentSlot`, `EthLib.Consensus.computeSlotAtTimeMs`, `EthLib.Consensus.computeEpochAtSlot`), with `Lantern.Reference.GetCurrentStoreEpoch.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_current_store_epoch.Equal`): `Lantern.X86_64.lantern_get_current_store_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_current_store_epoch.Equal`): `Lantern.ARM64.lantern_get_current_store_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_current_store_epoch.Equal`): `Lantern.RISCV64.lantern_get_current_store_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
 
 ## Function `lantern_get_ancestor`
 

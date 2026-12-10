@@ -244,7 +244,16 @@ lantern_compute_subnet_for_data_column_sidecar(column_index, config, out) -> sta
 
 ### Caller must
 
+- Call only on the Fulu or Gloas fork (`fulu` or `gloas`).
+- Pass a valid, readable 8-byte pointer `column_index` aligned to 8 bytes (`column_index % 8 == 0`, `Fits column_index 8`), a valid, readable `CONFIG_SIZE`-byte (`1928`-byte) pointer `config` aligned to 8 bytes (`config % 8 == 0`, `Fits config 1928`), and a valid, writable 8-byte pointer `out` aligned to 8 bytes (`out % 8 == 0`, `Fits out 8`).
+- Keep `out` disjoint from `column_index` (`Apart out 8 column_index 8`) and disjoint from `config` (`Apart out 8 config 1928`).
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+
+### Function does
+
+- Reads the 64-bit `DATA_COLUMN_SIDECAR_SUBNET_COUNT` field from `config` at byte offset `312`.
+- If the subnet count is `0`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without modifying `out` or any other memory.
+- Otherwise, reads the 64-bit `column_index`, writes `(column_index % subnet_count)` as a little-endian 64-bit unsigned integer to `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -261,6 +270,16 @@ lantern_compute_subnet_for_data_column_sidecar(column_index, config, out) -> sta
 - Symbol: `lantern_<fork>_compute_subnet_for_data_column_sidecar` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_subnet_for_data_column_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `column_index`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeSubnetForDataColumnSidecar.lean`: `Lantern.Reference.ComputeSubnetForDataColumnSidecar.spec` backed by `ImportedEthLib` (`EthLib.Consensus.computeSubnetForDataColumnSidecar`), with `Lantern.Reference.ComputeSubnetForDataColumnSidecar.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_subnet_for_data_column_sidecar.Equal`): `Lantern.X86_64.lantern_compute_subnet_for_data_column_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_subnet_for_data_column_sidecar.Equal`): `Lantern.ARM64.lantern_compute_subnet_for_data_column_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_subnet_for_data_column_sidecar.Equal`): `Lantern.RISCV64.lantern_compute_subnet_for_data_column_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_verify_data_column_sidecar_inclusion_proof`
 
@@ -540,6 +559,16 @@ lantern_compute_fork_version(epoch, config, out) -> status
 - Symbol: `lantern_<fork>_compute_fork_version` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_fork_version` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `epoch`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeForkVersion.lean`: `Lantern.Reference.ComputeForkVersion.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Config.computeForkVersion` / `EthLib.Consensus.ForkSchedule.computeForkVersion`), with `Lantern.Reference.ComputeForkVersion.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_fork_version.Equal`): `Lantern.X86_64.lantern_compute_fork_version.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 50`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_fork_version.Equal`): `Lantern.ARM64.lantern_compute_fork_version.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 49`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_fork_version.Equal`): `Lantern.RISCV64.lantern_compute_fork_version.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 50`, `stackBound = 0`).
 
 ## Function `lantern_compute_fork_digest`
 
@@ -5099,9 +5128,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_fork_digest`
 

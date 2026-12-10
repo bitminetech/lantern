@@ -963,7 +963,12 @@ lantern_get_randao_mix(state, epoch, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x180148` for `mainnet` and `0x11be8` for `minimal`), a readable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `epoch` (`Fits epoch 8`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`Fits out 32`), with `out` disjoint from `state` (`Apart out 32 state (beaconStateMinBytes preset)`) and `epoch` (`Apart out 32 epoch 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian `u64` `epoch`, indexes `state.randao_mixes[epoch % EPOCHS_PER_HISTORICAL_VECTOR]` (`65536` entries at `state + 0x80148` for `mainnet`, `64` entries at `state + 0x1148` for `minimal`), copies the 32-byte `Bytes32` entry (`EthLib.Consensus.getRandaoMix`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -980,6 +985,16 @@ lantern_get_randao_mix(state, epoch, out) -> status
 - Symbol: `lantern_<fork>_get_randao_mix` in the object of every fork, with `_` before it on macOS; `lantern_get_randao_mix` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetRandaoMix.lean`: `Lantern.Reference.GetRandaoMix.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getRandaoMix`), with `Lantern.Reference.GetRandaoMix.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_randao_mix.Equal`): `Lantern.X86_64.lantern_get_randao_mix.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_randao_mix.Equal`): `Lantern.ARM64.lantern_get_randao_mix.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12` for `mainnet`, `11` for `minimal`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_randao_mix.Equal`): `Lantern.RISCV64.lantern_get_randao_mix.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19` for `mainnet`, `18` for `minimal`, `stackBound = 0`).
 
 ## Function `lantern_get_active_validator_indices`
 

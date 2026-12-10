@@ -7,13 +7,18 @@ import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch
 import LanternReference.ComputeAttestationSubnetPrefixBits
 import LanternReference.ComputeEpochAtSlot
+import LanternReference.ComputeForkVersion
 import LanternReference.ComputeMaxRequestBlobSidecars
 import LanternReference.ComputeMaxRequestDataColumnSidecars
 import LanternReference.ComputeStartSlotAtEpoch
 import LanternReference.ComputeSubnetForBlobSidecar
+import LanternReference.ComputeSubnetForDataColumnSidecar
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
+import LanternReference.GetCurrentSlot
+import LanternReference.GetCurrentStoreEpoch
 import LanternReference.GetIndexForNewValidator
+import LanternReference.GetRandaoMix
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
 import LanternReference.HasFlag
@@ -27,6 +32,8 @@ import LanternReference.IsEligibleForActivationQueue
 import LanternReference.IsSlashableValidator
 import LanternReference.SaturatingSub
 import LanternReference.U256Lo
+import LanternReference.UpdateNextWithdrawalIndex
+import LanternReference.Xor
 import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab

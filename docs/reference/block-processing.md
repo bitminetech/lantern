@@ -575,7 +575,17 @@ lantern_update_next_withdrawal_index(state, withdrawals) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supported fork: `capella` through `gloas`.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, 8-byte aligned (`state % 8 == 0`), fitting in 64-bit address space through `next_withdrawal_index + 8` (`Fits state (beaconStateMinBytes preset fork)`).
+- `withdrawals` is a valid `Withdrawals` value (`capella..gloas`, stride 48 bytes), 8-byte aligned (`withdrawals % 8 == 0`), with `count <= MAX_WITHDRAWALS_PER_PAYLOAD` (`16` mainnet, `4` minimal), fitting in 64-bit address space (`Fits withdrawals (24 + count * 48)`), and byte-disjoint from `state` (`Apart state (beaconStateMinBytes preset fork) withdrawals (24 + count * 48)`).
+- If `0 < count`, the last withdrawal's `index` (`u64At m (withdrawals + 24 + (count - 1) * 48)`) is `< 2^64 - 1` so `EthLib.Consensus.updateNextWithdrawalIndex` does not overflow.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `state` regions.
+
+### Function does
+
+- Reads `withdrawals.count` at `withdrawals + 16`.
+- When `count == 0`, leaves `state` unchanged and returns `LANTERN_OK` (`0`).
+- When `0 < count`, reads the last withdrawal's `index` at `withdrawals + 24 + (count - 1) * 48`, writes `last.index + 1` as an 8-byte little-endian `u64` to `state.next_withdrawal_index` (`state + 0x29c268` mainnet / `0x2868` minimal for `capella..fulu`, `state + 0x29c278` mainnet / `0x2878` minimal for `gloas`, matching `EthLib.Consensus.updateNextWithdrawalIndex`), preserves all other bytes in `state`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -592,6 +602,16 @@ lantern_update_next_withdrawal_index(state, withdrawals) -> status
 - Symbol: `lantern_<fork>_update_next_withdrawal_index` in the object of capella to gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateNextWithdrawalIndex.lean`: `Lantern.Reference.UpdateNextWithdrawalIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.updateNextWithdrawalIndex`), with `Lantern.Reference.UpdateNextWithdrawalIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_next_withdrawal_index.Equal`): `Lantern.X86_64.lantern_update_next_withdrawal_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_next_withdrawal_index.Equal`): `Lantern.ARM64.lantern_update_next_withdrawal_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_next_withdrawal_index.Equal`): `Lantern.RISCV64.lantern_update_next_withdrawal_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
 
 ## Function `lantern_update_pending_partial_withdrawals`
 
@@ -4438,6 +4458,15 @@ lantern_xor(bytes_1, bytes_2, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass readable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointers for `bytes_1` (`bytes_1 % 8 == 0`, `Fits bytes_1 32`) and `bytes_2` (`bytes_2 % 8 == 0`, `Fits bytes_2 32`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`out % 8 == 0`, `Fits out 32`), with `out` byte-disjoint from both `bytes_1` (`Apart out 32 bytes_1 32`) and `bytes_2` (`Apart out 32 bytes_2 32`); `bytes_1` and `bytes_2` may overlap as read-only inputs.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 32 bytes at `bytes_1` and the 32 bytes at `bytes_2`, writes `bytes_1[i] ^^^ bytes_2[i]` for `i < 32` (`EthLib.Base.xorByteArray`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -4453,6 +4482,16 @@ lantern_xor(bytes_1, bytes_2, out) -> status
 - Symbol: `lantern_<fork>_xor` in the object of every fork, with `_` before it on macOS; `lantern_xor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `bytes_1`, `bytes_2`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/Xor.lean`: `Lantern.Reference.Xor.spec` backed by `ImportedEthLib` (`EthLib.Base.xorByteArray`, `EthLib.Base.xorBytes`), with `Lantern.Reference.Xor.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_xor.Equal`): `Lantern.X86_64.lantern_xor.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_xor.Equal`): `Lantern.ARM64.lantern_xor.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_xor.Equal`): `Lantern.RISCV64.lantern_xor.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 18`, `stackBound = 0`).
 
 ## Function `lantern_committee_cache_size`
 

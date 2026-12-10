@@ -53,5 +53,19 @@ import Registered.ARM64.lantern_compute_max_request_data_column_sidecars.Stateme
 import Registered.ARM64.lantern_compute_max_request_data_column_sidecars.Axioms
 import Registered.ARM64.lantern_compute_subnet_for_blob_sidecar.Statement
 import Registered.ARM64.lantern_compute_subnet_for_blob_sidecar.Axioms
+import Registered.ARM64.lantern_compute_subnet_for_data_column_sidecar.Statement
+import Registered.ARM64.lantern_compute_subnet_for_data_column_sidecar.Axioms
+import Registered.ARM64.lantern_get_current_slot.Statement
+import Registered.ARM64.lantern_get_current_slot.Axioms
+import Registered.ARM64.lantern_get_current_store_epoch.Statement
+import Registered.ARM64.lantern_get_current_store_epoch.Axioms
+import Registered.ARM64.lantern_get_randao_mix.Statement
+import Registered.ARM64.lantern_get_randao_mix.Axioms
+import Registered.ARM64.lantern_update_next_withdrawal_index.Statement
+import Registered.ARM64.lantern_update_next_withdrawal_index.Axioms
+import Registered.ARM64.lantern_xor.Statement
+import Registered.ARM64.lantern_xor.Axioms
+import Registered.ARM64.lantern_compute_fork_version.Statement
+import Registered.ARM64.lantern_compute_fork_version.Axioms
 
 /-! Registered `equal` claims for ARM64. -/
