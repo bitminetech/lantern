@@ -159,6 +159,8 @@ open Lantern.Contract
 - **Inversion & projection**:
   - `sailRun_step_inv` / `sailRun_ret_inv` / `registersAgree_unique`
   - `project_no_data` / `stackUse_eq_zero_of_sp` / `stackUse_le_of_all`
+- **Compressed instruction expansion (`C_LD`, `C_SD`, etc.) — avoid `ZkrControl.get_16_random_bits`**:
+  - Unfold `executeSupported` and `executeScalar` directly (`dsimp only [executeSupported, executeScalar]`) rather than rewriting `LeanRV64D.Functions.execute_Make_instruction_C`. `execute_Make_instruction_C`'s equation lemmas pull in Sail's `ZkrControl.get_16_random_bits` axiom, which fails `Axioms.lean`.
 - **Non-vacuity concrete Sail witness** (eliminates ~270 lines of PMA/PMP/MMIO proofs!):
   - `let sail := mkTestSail (mkCodeMem bytes0.size linkedByte) cpu`
   - `board := mkTestSail_board _ cpu bytes0.size (by decide)` (for `bytes0.size ≤ 0x0FF00000`)

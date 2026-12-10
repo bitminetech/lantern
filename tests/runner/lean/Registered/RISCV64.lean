@@ -3,5 +3,7 @@ import Registered.RISCV64.lantern_chunk_bound.Statement
 import Registered.RISCV64.lantern_chunk_bound.Axioms
 import Registered.RISCV64.lantern_compute_epoch_at_slot.Statement
 import Registered.RISCV64.lantern_compute_epoch_at_slot.Axioms
+import Registered.RISCV64.lantern_saturating_sub.Statement
+import Registered.RISCV64.lantern_saturating_sub.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

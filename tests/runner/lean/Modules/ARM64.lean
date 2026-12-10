@@ -2,9 +2,11 @@
 import LanternModels.ARM64
 import LanternModels.ARM64.lantern_chunk_boundImage
 import LanternModels.ARM64.lantern_compute_epoch_at_slotImage
+import LanternModels.ARM64.lantern_saturating_subImage
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.lantern_chunk_bound.Equal
 import LanternProofs.ARM64.lantern_compute_epoch_at_slot.Equal
+import LanternProofs.ARM64.lantern_saturating_sub.Equal
 
 /-! Modules for ARM64. -/

@@ -125,6 +125,15 @@ lantern_saturating_sub(a, b, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass valid, readable 8-byte pointers for `a` and `b` and a valid, writable 8-byte pointer for `out`, each 8-byte aligned (`a % 8 == 0`, `b % 8 == 0`, `out % 8 == 0`) and fitting within 64-bit address space (`Fits addr 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian unsigned 64-bit integers at `a` and `b`, writes `(if a > b then a - b else 0)` (`EthLib.Base.Uint64.saturatingSub`) as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -140,6 +149,16 @@ lantern_saturating_sub(a, b, out) -> status
 - Symbol: `lantern_<fork>_saturating_sub` in the object of every fork, with `_` before it on macOS; `lantern_saturating_sub` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `a`, `b`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/SaturatingSub.lean`: `Lantern.Reference.SaturatingSub.spec` backed by `ImportedEthLib` (`EthLib.Base.Uint64.saturatingSub`), with `Lantern.Reference.SaturatingSub.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_saturating_sub.Equal`): `Lantern.X86_64.lantern_saturating_sub.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_saturating_sub.Equal`): `Lantern.ARM64.lantern_saturating_sub.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_saturating_sub.Equal`): `Lantern.RISCV64.lantern_saturating_sub.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
 
 ## Function `lantern_is_active_validator`
 
