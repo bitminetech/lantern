@@ -29,5 +29,13 @@ import Registered.X86_64.lantern_convert_builder_index_to_validator_index.Statem
 import Registered.X86_64.lantern_convert_builder_index_to_validator_index.Axioms
 import Registered.X86_64.lantern_convert_validator_index_to_builder_index.Statement
 import Registered.X86_64.lantern_convert_validator_index_to_builder_index.Axioms
+import Registered.X86_64.lantern_is_builder_withdrawal_credential.Statement
+import Registered.X86_64.lantern_is_builder_withdrawal_credential.Axioms
+import Registered.X86_64.lantern_compute_start_slot_at_epoch.Statement
+import Registered.X86_64.lantern_compute_start_slot_at_epoch.Axioms
+import Registered.X86_64.lantern_compute_activation_exit_epoch.Statement
+import Registered.X86_64.lantern_compute_activation_exit_epoch.Axioms
+import Registered.X86_64.lantern_u256_lo.Statement
+import Registered.X86_64.lantern_u256_lo.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

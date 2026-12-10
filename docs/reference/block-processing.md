@@ -1405,6 +1405,15 @@ lantern_is_builder_withdrawal_credential(withdrawal_credentials, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `withdrawal_credentials` (`withdrawal_credentials % 8 == 0`, `Fits withdrawal_credentials 32`) and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`out % 8 == 0`, `Fits out 8`), with `out` byte-disjoint from `withdrawal_credentials` (`Apart out 8 withdrawal_credentials 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads byte `0` at `withdrawal_credentials`, writes `1` if `withdrawal_credentials[0] == BUILDER_WITHDRAWAL_PREFIX` (`0xb0`, `EthLib.Consensus.isBuilderWithdrawalCredential`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1420,6 +1429,16 @@ lantern_is_builder_withdrawal_credential(withdrawal_credentials, out) -> status
 - Symbol: `lantern_<fork>_is_builder_withdrawal_credential` in the object of gloas, with `_` before it on macOS; `lantern_is_builder_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `withdrawal_credentials`, `out`.
+
+### Reference
+
+- `Lantern.Reference.IsBuilderWithdrawalCredential` (`lean/Reference/LanternReference/IsBuilderWithdrawalCredential.lean`), backed by `EthLib.Consensus.isBuilderWithdrawalCredential` (`ImportedEthLib`), with `Lantern.Reference.IsBuilderWithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_is_builder_withdrawal_credential.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_is_builder_withdrawal_credential.Equal`).
+- ARM64: `Lantern.ARM64.lantern_is_builder_withdrawal_credential.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_is_builder_withdrawal_credential.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_is_builder_withdrawal_credential.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_is_builder_withdrawal_credential.Equal`).
 
 ## Function `lantern_is_active_builder`
 

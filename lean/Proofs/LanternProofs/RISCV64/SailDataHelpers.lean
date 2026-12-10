@@ -1564,5 +1564,290 @@ theorem stepScalar_base {canRead : Addr → Nat → Bool}
     map4 map2a map2b hrvc
   simp only [stepScalar, run_bind, hfetch, hread, hdec, hret, ite_true, run_pure]
 
+/-! ### Generic Parameterized `GenericSailWalk` (`SailWalk` Deduplication) -/
+
+inductive GenericSailWalk (instRet : instruction → Bool)
+    (dataAccessesAt : CPU → instruction → List DataAccess)
+    (cpuStep : CPU → instruction → CPU)
+    (canRead : Addr → Nat → Bool) :
+    SailMachine → CPU → SailMachine → CPU → List Event → Prop
+  | last {m m' : SailMachine} {s s' : CPU} {i : instruction} :
+      instRet i = true →
+      stepScalar.run m = .ok (some i) m' →
+      s' = cpuStep s i →
+      StateAgrees canRead m' s' →
+      GenericSailWalk instRet dataAccessesAt cpuStep canRead m s m' s'
+        [⟨s.pc, s.reg 2#5, dataAccessesAt s i, none⟩]
+  | step {m m1 m' : SailMachine} {s s1 s' : CPU} {i : instruction} {evs : List Event} :
+      instRet i = false →
+      stepScalar.run m = .ok (some i) m1 →
+      s1 = cpuStep s i →
+      StateAgrees canRead m1 s1 →
+      GenericSailWalk instRet dataAccessesAt cpuStep canRead m1 s1 m' s' evs →
+      GenericSailWalk instRet dataAccessesAt cpuStep canRead m s m' s'
+        (⟨s.pc, s.reg 2#5, dataAccessesAt s i, none⟩ :: evs)
+
+theorem GenericSailWalk.unique {instRet : instruction → Bool}
+    {dataAccessesAt : CPU → instruction → List DataAccess}
+    {cpuStep : CPU → instruction → CPU}
+    {canRead : Addr → Nat → Bool}
+    {m m₁' m₂' : SailMachine} {s s₁' s₂' : CPU} {evs₁ evs₂ : List Event}
+    (w₁ : GenericSailWalk instRet dataAccessesAt cpuStep canRead m s m₁' s₁' evs₁)
+    (w₂ : GenericSailWalk instRet dataAccessesAt cpuStep canRead m s m₂' s₂' evs₂) :
+    m₁' = m₂' ∧ s₁' = s₂' ∧ evs₁ = evs₂ := by
+  induction w₁ generalizing m₂' s₂' evs₂ with
+  | last hret hstep hs hagree =>
+    cases w₂ with
+    | last _ hstep2 hs2 _ =>
+      rw [hstep] at hstep2
+      cases hstep2
+      exact ⟨rfl, hs.trans hs2.symm, rfl⟩
+    | step hnret hstep2 _ _ _ =>
+      rw [hstep] at hstep2
+      cases hstep2
+      exact absurd hret (by simp [hnret])
+  | step hnret hstep hs hagree _ ih =>
+    cases w₂ with
+    | last hret hstep2 _ _ =>
+      rw [hstep] at hstep2
+      cases hstep2
+      exact absurd hret (by simp [hnret])
+    | step _ hstep2 hs2 _ w₂' =>
+      rw [hstep] at hstep2
+      cases hstep2
+      subst hs; subst hs2
+      obtain ⟨rfl, rfl, rfl⟩ := ih w₂'
+      exact ⟨rfl, rfl, rfl⟩
+
+/-! ### Reusable Data-RAM Memory & Code-Fetch Lemmas (`SailData.Mem`) -/
+
+namespace Mem
+
+open Lantern.Reference
+
+theorem addr_add_nat (a k : Nat) (hk : a + k < 2 ^ 64) :
+    addr a + BitVec.ofNat 64 k = addr (a + k) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [addr, BitVec.toNat_add, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega : a < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+    Nat.mod_eq_of_lt hk]
+
+theorem addr_within_sub {base off j len : Nat} (hFits : base + len ≤ 2 ^ 64)
+    (hOff : off + 8 ≤ len) (hj : j < 8) :
+    Within base len (addr (base + off) + BitVec.ofNat 64 j) := by
+  have hEq : addr (base + off) + BitVec.ofNat 64 j = addr (base + off + j) := by
+    apply BitVec.eq_of_toNat_eq
+    simp [addr, BitVec.toNat_add, Nat.mod_add_mod, Nat.add_assoc]
+  rw [hEq]
+  simp only [Within, addr, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+def store64Mem (m : Lantern.Reference.Memory) (a : Addr) (v : BitVec 64) :
+    Lantern.Reference.Memory := fun p =>
+  if p = a + 7#64 then v.extractLsb' 56 8
+  else if p = a + 6#64 then v.extractLsb' 48 8
+  else if p = a + 5#64 then v.extractLsb' 40 8
+  else if p = a + 4#64 then v.extractLsb' 32 8
+  else if p = a + 3#64 then v.extractLsb' 24 8
+  else if p = a + 2#64 then v.extractLsb' 16 8
+  else if p = a + 1#64 then v.extractLsb' 8 8
+  else if p = a then v.extractLsb' 0 8
+  else m p
+
+theorem store64Mem_outside (m : Lantern.Reference.Memory) (base : Nat) (v : BitVec 64)
+    (hfit : Fits base 8) (p : Address) (hnot : ¬Within base 8 p) :
+    store64Mem m (addr base) v p = m p := by
+  have heq : ∀ j < 8, p ≠ addr base + BitVec.ofNat 64 j := by
+    intro j hj heqp
+    apply hnot
+    rw [heqp]
+    simpa only [Nat.add_zero] using addr_within_sub hfit (off := 0) (by omega) hj
+  have h0 := heq 0 (by omega); have h1 := heq 1 (by omega)
+  have h2 := heq 2 (by omega); have h3 := heq 3 (by omega)
+  have h4 := heq 4 (by omega); have h5 := heq 5 (by omega)
+  have h6 := heq 6 (by omega); have h7 := heq 7 (by omega)
+  simp only [BitVec.add_zero] at h0
+  simp [store64Mem, h0, h1, h2, h3, h4, h5, h6, h7]
+
+theorem store64Mem_byte (m : Lantern.Reference.Memory) (base : Nat) (v : BitVec 64)
+    (hfit : Fits base 8) (j : Nat) (hj : j < 8) :
+    store64Mem m (addr base) v (addr (base + j)) = v.extractLsb' (8 * j) 8 := by
+  have hnat : ∀ k < 8, (addr base + BitVec.ofNat 64 k).toNat = base + k := by
+    intro k hk
+    simp only [addr, BitVec.toNat_add, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (by unfold Fits at hfit; omega : base < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+      Nat.mod_eq_of_lt (by unfold Fits at hfit; omega : base + k < 2 ^ 64)]
+  have haddr : ∀ k < 8, addr base + BitVec.ofNat 64 k = addr (base + k) := fun k hk => by
+    apply BitVec.eq_of_toNat_eq
+    rw [hnat k hk, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hfit; omega)]
+  have hne : ∀ k < 8, k ≠ j → addr (base + j) ≠ addr base + BitVec.ofNat 64 k := fun k hk hne heq => by
+    have h1 := congrArg BitVec.toNat heq
+    rw [hnat k hk, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hfit; omega)] at h1
+    omega
+  rw [← haddr j hj]
+  rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7) with
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  simp [store64Mem] <;> omega
+
+theorem read64Mem_eq_u64At (m : Lantern.Reference.Memory) (a : Nat) (hfit : Fits a 8) :
+    (read64Mem m (addr a)).toNat = u64At m a := by
+  have h1 : ∀ k < 8, addr a + BitVec.ofNat 64 k = addr (a + k) := fun k _ =>
+    addr_add_nat a k (by unfold Fits at hfit; omega)
+  have hb : ∀ k, (m (addr (a + k))).toNat < 256 := fun k => (m _).isLt
+  have hor : ∀ x y : Nat, y < 256 → (x <<< 8) ||| y = 256 * x + y := by
+    intro x y hy
+    rw [Nat.shiftLeft_eq, show x * 2 ^ 8 = 256 * x by omega]
+    apply Nat.eq_of_testBit_eq
+    intro k
+    rw [Nat.testBit_or]
+    by_cases hk : k < 8
+    · have h256 : (256 : Nat) = 2 ^ (8 - k) * 2 ^ k := by
+        rw [← Nat.pow_add, Nat.sub_add_cancel (by omega)]
+      have h256x : 256 * x = (2 ^ (8 - k) * x) * 2 ^ k := by
+        rw [h256]; exact Nat.mul_right_comm _ _ _
+      have heq8k : 8 - k = (8 - k - 1) + 1 := by omega
+      have hpow : 2 ^ (8 - k) = 2 * 2 ^ (8 - k - 1) := by
+        calc 2 ^ (8 - k) = 2 ^ ((8 - k - 1) + 1) := congrArg (2 ^ ·) heq8k
+          _ = 2 ^ (8 - k - 1) * 2 := Nat.pow_succ _ _
+          _ = 2 * 2 ^ (8 - k - 1) := Nat.mul_comm _ _
+      have h0 : (256 * x).testBit k = false := by
+        rw [Nat.testBit, Nat.shiftRight_eq_div_pow, h256x,
+          Nat.mul_div_cancel _ (Nat.pow_pos (by decide)), hpow, Nat.mul_assoc]
+        simp [Nat.mul_mod_right]
+      have h1' : (256 * x + y).testBit k = y.testBit k := by
+        rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
+        have hadd : 256 * x + y = y + (2 * (2 ^ (8 - k - 1) * x)) * 2 ^ k := by
+          calc 256 * x + y = y + 256 * x := Nat.add_comm _ _
+            _ = y + (2 ^ (8 - k) * x) * 2 ^ k := by rw [h256x]
+            _ = y + ((2 * 2 ^ (8 - k - 1)) * x) * 2 ^ k := by rw [hpow]
+            _ = y + (2 * (2 ^ (8 - k - 1) * x)) * 2 ^ k := by rw [Nat.mul_assoc 2 _ x]
+        rw [hadd, Nat.add_mul_div_right _ _ (Nat.pow_pos (by decide))]
+        simp [Nat.add_mul_mod_self_left]
+      rw [h0, h1', Bool.false_or]
+    · have hy8 : y < 2 ^ 8 := hy
+      have hpow_le : 2 ^ 8 ≤ 2 ^ k := Nat.pow_le_pow_right (by decide) (by omega)
+      have hlt : y < 2 ^ k := Nat.lt_of_lt_of_le hy8 hpow_le
+      have hyk : y.testBit k = false := by
+        rw [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hlt]; rfl
+      have h8k : 2 ^ k = 2 ^ 8 * 2 ^ (k - 8) := by
+        rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
+      have hdiv0 : 256 * x / 2 ^ k = x / 2 ^ (k - 8) := by
+        rw [h8k, show (256 : Nat) = 2 ^ 8 by decide, Nat.mul_div_mul_left _ _ (by decide)]
+      have hd : (256 * x + y) / 2 ^ k = (256 * x) / 2 ^ k := by
+        have hx0 : 256 * x = 2 ^ k * (x / 2 ^ (k - 8)) + 2 ^ 8 * (x % 2 ^ (k - 8)) := by
+          have hdm := (Nat.div_add_mod x (2 ^ (k - 8))).symm
+          calc 256 * x = 2 ^ 8 * x := rfl
+            _ = 2 ^ 8 * (2 ^ (k - 8) * (x / 2 ^ (k - 8)) + x % 2 ^ (k - 8)) := by rw [← hdm]
+            _ = (2 ^ 8 * 2 ^ (k - 8)) * (x / 2 ^ (k - 8)) + 2 ^ 8 * (x % 2 ^ (k - 8)) := by
+                rw [Nat.mul_add, Nat.mul_assoc]
+            _ = 2 ^ k * (x / 2 ^ (k - 8)) + 2 ^ 8 * (x % 2 ^ (k - 8)) := by rw [← h8k]
+        have hsum : 2 ^ 8 * (x % 2 ^ (k - 8)) + y < 2 ^ k := by
+          have hm : x % 2 ^ (k - 8) < 2 ^ (k - 8) := Nat.mod_lt _ (Nat.pow_pos (by decide))
+          calc 2 ^ 8 * (x % 2 ^ (k - 8)) + y < 2 ^ 8 * (x % 2 ^ (k - 8)) + 2 ^ 8 := by omega
+            _ = 2 ^ 8 * (x % 2 ^ (k - 8) + 1) := by rw [Nat.mul_add, Nat.mul_one]
+            _ ≤ 2 ^ 8 * 2 ^ (k - 8) := Nat.mul_le_mul_left _ hm
+            _ = 2 ^ k := h8k.symm
+        have hxy : 256 * x + y = (2 ^ 8 * (x % 2 ^ (k - 8)) + y) + (x / 2 ^ (k - 8)) * 2 ^ k := by
+          rw [hx0, Nat.mul_comm (2 ^ k)]; omega
+        rw [hxy, Nat.add_mul_div_right _ _ (Nat.pow_pos (by decide)), Nat.div_eq_of_lt hsum, Nat.zero_add, hdiv0]
+      have h1' : (256 * x + y).testBit k = (256 * x).testBit k := by
+        rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, hd]
+      rw [hyk, Bool.or_false, h1']
+  have hb0 := hb 0; have hb1 := hb 1; have hb2 := hb 2; have hb3 := hb 3
+  have hb4 := hb 4; have hb5 := hb 5; have hb6 := hb 6; have hb7 := hb 7
+  dsimp only [addr] at hb0 hb1 hb2 hb3 hb4 hb5 hb6 hb7
+  simp only [read64Mem,
+    h1 1 (by omega), h1 2 (by omega), h1 3 (by omega), h1 4 (by omega),
+    h1 5 (by omega), h1 6 (by omega), h1 7 (by omega),
+    u64At, readLE, byteAt, addr,
+    BitVec.append_eq, BitVec.toNat_append, UInt8.toNat]
+  rw [show a + 1 + 1 = a + 2 from rfl,
+    show a + 2 + 1 = a + 3 from rfl,
+    show a + 3 + 1 = a + 4 from rfl,
+    show a + 4 + 1 = a + 5 from rfl,
+    show a + 5 + 1 = a + 6 from rfl,
+    show a + 6 + 1 = a + 7 from rfl,
+    show BitVec.ofNat 64 a = BitVec.ofNat 64 (a + 0) from rfl,
+    hor _ _ hb6, hor _ _ hb5, hor _ _ hb4, hor _ _ hb3,
+    hor _ _ hb2, hor _ _ hb1, hor _ _ hb0]
+  omega
+
+theorem readLE_lt (m : Lantern.Reference.Memory) (a n : Nat) :
+    readLE m a n < 256 ^ n := by
+  induction n generalizing a with
+  | zero => simp [readLE]
+  | succ n ih =>
+    unfold readLE
+    have h1 : (byteAt m a).toNat < 256 := (byteAt m a).toBitVec.isLt
+    have h2 := ih (a + 1)
+    rw [Nat.pow_succ']
+    omega
+
+theorem u64At_lt (m : Lantern.Reference.Memory) (a : Nat) :
+    u64At m a < 2 ^ 64 := by
+  simpa [u64At, show (256 : Nat) ^ 8 = 2 ^ 64 by decide] using readLE_lt m a 8
+
+theorem read64Mem_eq_ofNat_u64At (m : Lantern.Reference.Memory) (a : Nat) (hfit : Fits a 8) :
+    read64Mem m (addr a) = BitVec.ofNat 64 (u64At m a) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [read64Mem_eq_u64At m a hfit, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u64At_lt m a)]
+
+theorem u64At_store64Mem (m : Lantern.Reference.Memory) (a : Nat) (v : BitVec 64)
+    (hfit : Fits a 8) :
+    u64At (store64Mem m (addr a) v) a = v.toNat := by
+  have hb (j : Nat) (hj : j < 8) :
+      (byteAt (store64Mem m (addr a) v) (a + j)).toNat = (v.toNat / 256 ^ j) % 256 := by
+    unfold byteAt
+    rw [store64Mem_byte m a v hfit j hj]
+    change (v.extractLsb' (8 * j) 8).toNat = (v.toNat / 256 ^ j) % 256
+    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow,
+      show (2 ^ (8 * j) : Nat) = 256 ^ j by
+        rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]]
+  have b0 := hb 0 (by omega); have b1 := hb 1 (by omega)
+  have b2 := hb 2 (by omega); have b3 := hb 3 (by omega)
+  have b4 := hb 4 (by omega); have b5 := hb 5 (by omega)
+  have b6 := hb 6 (by omega); have b7 := hb 7 (by omega)
+  simp only [Nat.add_zero] at b0
+  simp only [u64At, readLE, Nat.add_assoc, b0, b1, b2, b3, b4, b5, b6, b7]
+  have hv : v.toNat < 2 ^ 64 := v.isLt
+  omega
+
+theorem readValue_code_2 (s : CPU) (base : Addr) (textBytes : Nat) (byteAt : Nat → BitVec 8)
+    (off : Nat) (hoff : off + 1 < textBytes)
+    (hMem : ∀ i < textBytes, s.mem (base + BitVec.ofNat 64 i) = byteAt i) :
+    readValue s.mem (base + BitVec.ofNat 64 off) 2 =
+      ((byteAt (off + 1)).append (byteAt off)) := by
+  have h0 := hMem off (by omega)
+  have h1 := hMem (off + 1) hoff
+  rw [readValue_two]
+  dsimp only [read16Mem]
+  rw [show (base + BitVec.ofNat 64 off) + 1#64 = base + BitVec.ofNat 64 (off + 1) by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add], h0, h1]
+
+theorem readValue_code_4 (s : CPU) (base : Addr) (textBytes : Nat) (byteAt : Nat → BitVec 8)
+    (off : Nat) (hoff : off + 3 < textBytes)
+    (hMem : ∀ i < textBytes, s.mem (base + BitVec.ofNat 64 i) = byteAt i) :
+    readValue s.mem (base + BitVec.ofNat 64 off) 4 =
+      ((((byteAt (off + 3)).append (byteAt (off + 2))).append
+        (byteAt (off + 1))).append (byteAt off)) := by
+  have h0 := hMem off (by omega)
+  have h1 := hMem (off + 1) (by omega)
+  have h2 := hMem (off + 2) (by omega)
+  have h3 := hMem (off + 3) hoff
+  rw [readValue_four]
+  dsimp only [read32Mem]
+  rw [show (base + BitVec.ofNat 64 off) + 1#64 = base + BitVec.ofNat 64 (off + 1) by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add],
+      show (base + BitVec.ofNat 64 off) + 2#64 = base + BitVec.ofNat 64 (off + 2) by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add],
+      show (base + BitVec.ofNat 64 off) + 3#64 = base + BitVec.ofNat 64 (off + 3) by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add],
+      h0, h1, h2, h3]
+
+end Mem
+
 end Lantern.Proofs.RISCV64.SailData
 end

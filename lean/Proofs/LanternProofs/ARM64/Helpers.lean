@@ -327,4 +327,275 @@ theorem mkCodeMem_codeLoaded (base : BitVec 64) (words : Array (BitVec 32))
   simp only [Arm64.Memory.read8, Arm64.Memory.perm, Arm64.Memory.isLazyFree, hcell]
   exact ⟨trivial, rfl, rfl⟩
 
+/-! ### Reusable Memory, Permission & Little-Endian Lemmas (`Helpers.Mem`) -/
+
+namespace Mem
+
+open Lantern.Reference
+
+theorem addr_add_nat (a k : Nat) (hfit : a + k < 2 ^ 64) :
+    addr a + BitVec.ofNat 64 k = addr (a + k) := by
+  apply BitVec.eq_of_toNat_eq
+  simp [addr, BitVec.toNat_add, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : a < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+    Nat.mod_eq_of_lt hfit]
+
+theorem addr_within_sub {base off j len : Nat} (hFits : base + len ≤ 2 ^ 64)
+    (hOff : off + 8 ≤ len) (hj : j < 8) :
+    Within base len (addr (base + off) + BitVec.ofNat 64 j) := by
+  have hEq : addr (base + off) + BitVec.ofNat 64 j = addr (base + off + j) := by
+    apply BitVec.eq_of_toNat_eq
+    simp [addr, BitVec.toNat_add, Nat.mod_add_mod, Nat.add_assoc]
+  rw [hEq]
+  simp only [Within, addr, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega)]
+  omega
+
+theorem allPerm_of_forall {m : Arm64.Memory} {p : Option Perm → Bool} {base : BitVec 64} :
+    ∀ n : Nat, (∀ j < n, p (m.perm (base + BitVec.ofNat 64 j)) = true) →
+      m.allPerm p base n = true
+  | 0, _ => rfl
+  | n + 1, h => by
+    simp only [Arm64.Memory.allPerm, Bool.and_eq_true]
+    refine ⟨by simpa using h 0 (by omega), allPerm_of_forall n fun j hj => ?_⟩
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_comm 1 j]
+    exact h (j + 1) (by omega)
+
+theorem allNoLazyFree_of_canRead1 {m : Arm64.Memory} {base : BitVec 64} :
+    ∀ n : Nat, (∀ j < n, m.canRead (base + BitVec.ofNat 64 j) 1 = true) →
+      m.allNoLazyFree base n = true
+  | 0, _ => rfl
+  | n + 1, h => by
+    simp only [Arm64.Memory.allNoLazyFree, Bool.and_eq_true]
+    refine ⟨?_, allNoLazyFree_of_canRead1 n fun j hj => ?_⟩
+    · have h0 := h 0 (by omega)
+      simp only [Arm64.Memory.canRead, Arm64.Memory.allNoLazyFree, Bool.and_eq_true,
+        Bool.and_true, BitVec.add_zero] at h0
+      exact h0.2
+    · rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_comm 1 j]
+      exact h (j + 1) (by omega)
+
+theorem canRead8_of_canRead1 (m : Arm64.Memory) (base : BitVec 64)
+    (h : ∀ j < 8, m.canRead (base + BitVec.ofNat 64 j) 1 = true) :
+    m.canRead base 8 = true := by
+  simp only [Arm64.Memory.canRead, Bool.and_eq_true]
+  refine ⟨allPerm_of_forall 8 fun j hj => ?_, allNoLazyFree_of_canRead1 8 h⟩
+  have hj1 := h j hj
+  simp only [Arm64.Memory.canRead, Arm64.Memory.allPerm, Bool.and_eq_true, Bool.and_true] at hj1
+  exact hj1.1
+
+theorem canWrite8_of_canWrite1 (m : Arm64.Memory) (base : BitVec 64)
+    (h : ∀ j < 8, m.canWrite (base + BitVec.ofNat 64 j) 1 = true) :
+    m.canWrite base 8 = true := by
+  apply allPerm_of_forall 8
+  intro j hj
+  have hj1 := h j hj
+  simp only [Arm64.Memory.canWrite, Arm64.Memory.allPerm, Bool.and_true] at hj1
+  exact hj1
+
+theorem read8_write8_eq (m : Arm64.Memory) (a : BitVec 64) (v : BitVec 8) :
+    (m.write8 a v).read8 a = v := by
+  simp [Arm64.Memory.read8, Arm64.Memory.write8]
+
+theorem read8_write8_ne (m : Arm64.Memory) {a p : BitVec 64} (v : BitVec 8) (h : p ≠ a) :
+    (m.write8 a v).read8 p = m.read8 p := by
+  simp [Arm64.Memory.read8, Arm64.Memory.write8, h]
+
+theorem perm_write8 (m : Arm64.Memory) (a p : BitVec 64) (v : BitVec 8) :
+    (m.write8 a v).perm p = m.perm p := by
+  by_cases hpa : p = a
+  · subst hpa
+    simp only [Arm64.Memory.perm, Arm64.Memory.write8, Arm64.Memory.rawPerm, ite_true]
+    cases hc : m.cells p with
+    | none => rfl
+    | some cell =>
+      rcases cell with ⟨op, _⟩
+      cases op <;> rfl
+  · simp [Arm64.Memory.perm, Arm64.Memory.write8, hpa]
+
+theorem isLazyFree_write8_false (m : Arm64.Memory) (a p : BitVec 64) (v : BitVec 8)
+    (h : m.isLazyFree p = false) :
+    (m.write8 a v).isLazyFree p = false := by
+  by_cases hpa : p = a
+  · subst hpa
+    unfold Arm64.Memory.isLazyFree Arm64.Memory.write8
+    cases hc : m.rawPerm p <;> simp
+  · simpa [Arm64.Memory.isLazyFree, Arm64.Memory.write8, hpa] using h
+
+theorem perm_write64 (m : Arm64.Memory) (a p : BitVec 64) (v : BitVec 64) :
+    (m.write64 a v).perm p = m.perm p := by
+  simp only [Arm64.Memory.write64, perm_write8]
+
+theorem isLazyFree_write64_false (m : Arm64.Memory) (a p : BitVec 64) (v : BitVec 64)
+    (h : m.isLazyFree p = false) :
+    (m.write64 a v).isLazyFree p = false := by
+  simp only [Arm64.Memory.write64]
+  repeat (first | apply isLazyFree_write8_false | exact h)
+
+theorem read8_write64_outside (m : Arm64.Memory) (base : Nat) (hFits : Fits base 8)
+    (v : BitVec 64) (p : BitVec 64) (hOut : ¬Within base 8 p) :
+    (m.write64 (addr base) v).read8 p = m.read8 p := by
+  have hNe : ∀ j < 8, p ≠ addr base + BitVec.ofNat 64 j := by
+    intro j hj heq
+    apply hOut
+    rw [heq]
+    exact addr_within_sub hFits (off := 0) (by omega) hj
+  simp only [Arm64.Memory.write64]
+  rw [read8_write8_ne _ _ (hNe 7 (by omega)), read8_write8_ne _ _ (hNe 6 (by omega)),
+    read8_write8_ne _ _ (hNe 5 (by omega)), read8_write8_ne _ _ (hNe 4 (by omega)),
+    read8_write8_ne _ _ (hNe 3 (by omega)), read8_write8_ne _ _ (hNe 2 (by omega)),
+    read8_write8_ne _ _ (hNe 1 (by omega)), read8_write8_ne _ _ (hNe 0 (by omega))]
+
+theorem read8_write64_byte (m : Arm64.Memory) (base : Nat) (hFits : Fits base 8)
+    (v : BitVec 64) (j : Nat) (hj : j < 8) :
+    (m.write64 (addr base) v).read8 (addr (base + j)) = v.extractLsb' (8 * j) 8 := by
+  have hAddr : ∀ k : Nat, addr base + BitVec.ofNat 64 k = addr (base + k) := fun k => by
+    apply BitVec.eq_of_toNat_eq
+    simp [addr, BitVec.toNat_add, Nat.mod_add_mod]
+  have hInj : ∀ k < 8, k ≠ j → addr (base + j) ≠ addr base + BitVec.ofNat 64 k := by
+    intro k hk hne heq
+    rw [hAddr k] at heq
+    have ht := congrArg BitVec.toNat heq
+    simp only [addr, BitVec.toNat_ofNat] at ht
+    rw [Nat.mod_eq_of_lt (by unfold Fits at hFits; omega),
+      Nat.mod_eq_of_lt (by unfold Fits at hFits; omega)] at ht
+    omega
+  simp only [Arm64.Memory.write64]
+  have h01234567 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+  rcases h01234567 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 6 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 5 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 4 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 3 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 2 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 1 (by omega) (by omega)),
+      show addr (base + 0) = addr base + 0#64 by simp, read8_write8_eq]
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 6 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 5 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 4 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 3 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 2 (by omega) (by omega)),
+      show addr (base + 1) = addr base + 1#64 by exact (hAddr 1).symm, read8_write8_eq]
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 6 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 5 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 4 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 3 (by omega) (by omega)),
+      show addr (base + 2) = addr base + 2#64 by exact (hAddr 2).symm, read8_write8_eq]
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 6 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 5 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 4 (by omega) (by omega)),
+      show addr (base + 3) = addr base + 3#64 by exact (hAddr 3).symm, read8_write8_eq]
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 6 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 5 (by omega) (by omega)),
+      show addr (base + 4) = addr base + 4#64 by exact (hAddr 4).symm, read8_write8_eq]
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      read8_write8_ne _ _ (hInj 6 (by omega) (by omega)),
+      show addr (base + 5) = addr base + 5#64 by exact (hAddr 5).symm, read8_write8_eq]
+  · rw [read8_write8_ne _ _ (hInj 7 (by omega) (by omega)),
+      show addr (base + 6) = addr base + 6#64 by exact (hAddr 6).symm, read8_write8_eq]
+  · rw [show addr (base + 7) = addr base + 7#64 by exact (hAddr 7).symm, read8_write8_eq]
+
+theorem bv8_append_toNat {n : Nat} (hi : BitVec n) (lo : BitVec 8) :
+    (hi ++ lo).toNat = hi.toNat * 256 + lo.toNat := by
+  have hEq : hi ++ lo = (hi.setWidth (n + 8) <<< 8) ||| lo.setWidth (n + 8) := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro k hk
+    rw [BitVec.getLsbD_or, BitVec.getLsbD_append, BitVec.getLsbD_shiftLeft,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth]
+    by_cases h8 : k < 8
+    · simp [h8, hk]
+    · simp [h8, show 8 ≤ k by omega, hk, show k - 8 < n + 8 by omega]
+  have hAnd : (hi.setWidth (n + 8) <<< 8) &&& lo.setWidth (n + 8) = 0 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro k hk
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+      show (0 : BitVec (n + 8)).getLsbD k = false by simp]
+    by_cases h8 : k < 8
+    · have hLt : ¬(8 ≤ k) := by omega
+      simp [hLt]
+    · have hLo : lo.getLsbD k = false := BitVec.getLsbD_of_ge _ _ (by omega)
+      simp [hLo]
+  have hAdd := BitVec.add_eq_or_of_and_eq_zero _ _ hAnd
+  rw [hEq, ← hAdd, BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
+    BitVec.toNat_setWidth]
+  have hHi : hi.toNat < 2 ^ n := hi.isLt
+  have hLo : lo.toNat < 256 := lo.isLt
+  have hPowLe : 2 ^ n ≤ 2 ^ (n + 8) := Nat.pow_le_pow_right (by decide) (by omega)
+  have hPowLo : 256 ≤ 2 ^ (n + 8) := by
+    rw [show (256 : Nat) = 2 ^ 8 by decide]
+    exact Nat.pow_le_pow_right (by decide) (by omega)
+  have hHiLt : hi.toNat < 2 ^ (n + 8) := Nat.lt_of_lt_of_le hHi hPowLe
+  have hLoLt : lo.toNat < 2 ^ (n + 8) := Nat.lt_of_lt_of_le hLo hPowLo
+  have hMulLt : hi.toNat * 256 < 2 ^ (n + 8) := by
+    rw [Nat.pow_add, show 2 ^ 8 = 256 by decide]
+    exact Nat.mul_lt_mul_of_pos_right hHi (by decide)
+  have hPowSum : hi.toNat * 256 + lo.toNat < 2 ^ (n + 8) := by
+    calc hi.toNat * 256 + lo.toNat < hi.toNat * 256 + 256 := Nat.add_lt_add_left hLo _
+      _ = (hi.toNat + 1) * 256 := by omega
+      _ ≤ 2 ^ n * 256 := Nat.mul_le_mul_right 256 hHi
+      _ = 2 ^ (n + 8) := by rw [Nat.pow_add, show 2 ^ 8 = 256 by decide]
+  rw [Nat.mod_eq_of_lt hHiLt, Nat.mod_eq_of_lt hLoLt,
+    Nat.shiftLeft_eq, show 2 ^ 8 = 256 by decide,
+    Nat.mod_eq_of_lt hMulLt, Nat.mod_eq_of_lt hPowSum]
+
+theorem read64_toNat_eq_u64At (mem : Arm64.Memory) (m : Lantern.Reference.Memory)
+    (hm : ∀ p, mem.read8 p = m p) (a : Nat) :
+    (mem.read64 (addr a)).toNat = u64At m a := by
+  have hAddr : ∀ j : Nat, addr a + BitVec.ofNat 64 j = addr (a + j) := fun j => by
+    apply BitVec.eq_of_toNat_eq
+    simp [addr, BitVec.toNat_add, Nat.mod_add_mod]
+  have hb : ∀ j : Nat, (mem.read8 (addr a + BitVec.ofNat 64 j)).toNat = (byteAt m (a + j)).toNat :=
+    fun j => by rw [hAddr j, hm, byteAt, UInt8.toNat_toBitVec]
+  simp only [Arm64.Memory.read64, u64At, readLE]
+  rw [bv8_append_toNat, bv8_append_toNat, bv8_append_toNat, bv8_append_toNat,
+    bv8_append_toNat, bv8_append_toNat, bv8_append_toNat]
+  have b0 := hb 0; have b1 := hb 1; have b2 := hb 2; have b3 := hb 3
+  have b4 := hb 4; have b5 := hb 5; have b6 := hb 6; have b7 := hb 7
+  simp only [Nat.add_zero] at b0
+  simp only [Nat.add_assoc, Nat.reduceAdd, b0, b1, b2, b3, b4, b5, b6, b7]
+  omega
+
+theorem readLE_write64 (m : Arm64.Memory) (a : Nat) (v : BitVec 64) (hfit : Fits a 8) :
+    u64At (fun p => (m.write64 (addr a) v).read8 p) a = v.toNat := by
+  rw [← read64_toNat_eq_u64At (m.write64 (addr a) v) _ (fun _ => rfl) a]
+  have h64 : (m.write64 (addr a) v).read64 (addr a) = v := by
+    simp only [Arm64.Memory.read64]
+    have ha : ∀ j < 8, addr a + BitVec.ofNat 64 j = addr (a + j) := fun j hj =>
+      addr_add_nat a j (by unfold Fits at hfit; omega)
+    rw [show (0#64 : BitVec 64) = BitVec.ofNat 64 0 from rfl, ha 0 (by omega), read8_write64_byte m a hfit v 0 (by omega),
+      show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl, ha 1 (by omega), read8_write64_byte m a hfit v 1 (by omega),
+      show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl, ha 2 (by omega), read8_write64_byte m a hfit v 2 (by omega),
+      show (3#64 : BitVec 64) = BitVec.ofNat 64 3 from rfl, ha 3 (by omega), read8_write64_byte m a hfit v 3 (by omega),
+      show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, ha 4 (by omega), read8_write64_byte m a hfit v 4 (by omega),
+      show (5#64 : BitVec 64) = BitVec.ofNat 64 5 from rfl, ha 5 (by omega), read8_write64_byte m a hfit v 5 (by omega),
+      show (6#64 : BitVec 64) = BitVec.ofNat 64 6 from rfl, ha 6 (by omega), read8_write64_byte m a hfit v 6 (by omega),
+      show (7#64 : BitVec 64) = BitVec.ofNat 64 7 from rfl, ha 7 (by omega), read8_write64_byte m a hfit v 7 (by omega)]
+    apply BitVec.eq_of_getElem_eq
+    intro i hi
+    simp only [BitVec.getElem_append, BitVec.getElem_extractLsb']
+    by_cases h0 : i < 8
+    · simp [h0, BitVec.getLsbD_eq_getElem, hi]
+    · by_cases h1 : i - 8 < 8
+      · simp [h0, h1, show 8 * 1 + (i - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+      · by_cases h2 : i - 8 - 8 < 8
+        · simp [h0, h1, h2, show 8 * 2 + (i - 8 - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+        · by_cases h3 : i - 8 - 8 - 8 < 8
+          · simp [h0, h1, h2, h3, show 8 * 3 + (i - 8 - 8 - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+          · by_cases h4 : i - 8 - 8 - 8 - 8 < 8
+            · simp [h0, h1, h2, h3, h4, show 8 * 4 + (i - 8 - 8 - 8 - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+            · by_cases h5 : i - 8 - 8 - 8 - 8 - 8 < 8
+              · simp [h0, h1, h2, h3, h4, h5, show 8 * 5 + (i - 8 - 8 - 8 - 8 - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+              · by_cases h6 : i - 8 - 8 - 8 - 8 - 8 - 8 < 8
+                · simp [h0, h1, h2, h3, h4, h5, h6, show 8 * 6 + (i - 8 - 8 - 8 - 8 - 8 - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+                · simp [h0, h1, h2, h3, h4, h5, h6, show 8 * 7 + (i - 8 - 8 - 8 - 8 - 8 - 8 - 8) = i by omega, BitVec.getLsbD_eq_getElem, hi]
+  rw [h64]
+
+end Mem
+
 end Lantern.Proofs.ARM64.Helpers

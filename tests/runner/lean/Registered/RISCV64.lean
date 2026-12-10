@@ -29,5 +29,13 @@ import Registered.RISCV64.lantern_convert_builder_index_to_validator_index.State
 import Registered.RISCV64.lantern_convert_builder_index_to_validator_index.Axioms
 import Registered.RISCV64.lantern_convert_validator_index_to_builder_index.Statement
 import Registered.RISCV64.lantern_convert_validator_index_to_builder_index.Axioms
+import Registered.RISCV64.lantern_is_builder_withdrawal_credential.Statement
+import Registered.RISCV64.lantern_is_builder_withdrawal_credential.Axioms
+import Registered.RISCV64.lantern_compute_start_slot_at_epoch.Statement
+import Registered.RISCV64.lantern_compute_start_slot_at_epoch.Axioms
+import Registered.RISCV64.lantern_compute_activation_exit_epoch.Statement
+import Registered.RISCV64.lantern_compute_activation_exit_epoch.Axioms
+import Registered.RISCV64.lantern_u256_lo.Statement
+import Registered.RISCV64.lantern_u256_lo.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

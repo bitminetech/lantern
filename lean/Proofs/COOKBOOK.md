@@ -9,14 +9,15 @@ All shared helpers are prebuilt in `~/lantern-base/` (zero rebuild cost per work
 
 ## Common Workflow (Per Function `<fn>`)
 
-1. Extract built-code images:
+1. Extract built-code images & generate starter `Equal.lean` scaffolds:
    ```sh
    python3 -I tests/runner/extract_fn_image.py --isa x86_64 --fn <fn> --write
    python3 -I tests/runner/extract_fn_image.py --isa arm64 --fn <fn> --write
    python3 -I tests/runner/extract_fn_image.py --isa riscv64 --fn <fn> --write
+   python3 -I tests/runner/scaffold_proof.py --fn <fn> --ref <Mod> --write
    ```
 2. Write `lean/Reference/LanternReference/<Mod>.lean` (EthLib-backed `Args`, `spec`, `CapacityRulesOutTooSmall` if applicable).
-3. Write `lean/Proofs/LanternProofs/{X86_64,ARM64,RISCV64}/<fn>/Equal.lean` exposing `Lantern.<ISA>.<fn>.{machine, stepBound, equal, publicTrace, nonVacuity}`.
+3. Complete the generated `lean/Proofs/LanternProofs/{X86_64,ARM64,RISCV64}/<fn>/Equal.lean` proofs exposing `Lantern.<ISA>.<fn>.{machine, stepBound, equal, publicTrace, nonVacuity}`.
 4. Register in `lean/verification-scope.json` and add `### Caller must` + `### Proofs` in `docs/reference/<section>.md`.
 5. Regenerate & verify:
    ```sh
@@ -44,6 +45,7 @@ open Lantern.Reference.<Mod>
 open Lantern.Contract
 open Lantern.Proofs.X86_64.Contract
 open Lantern.Proofs.X86_64.Helpers
+open Lantern.Proofs.X86_64.Helpers.Mem
 ```
 
 ### One-Line Helpers
@@ -52,12 +54,17 @@ open Lantern.Proofs.X86_64.Helpers
   - `fetchAt bytes0 instrAt base s` — instruction fetch from `s.rip` / `s.mem`.
   - `fetchAt_of_loaded bytes0 instrAt base s off i hload hrip hinstr hfit` — discharges `e.fetch s = some i`.
   - `bytesLoaded_canonical_at hload k hk` — discharges `canonical (base + BitVec.ofNat 64 k) = true` for `jcc`/`jmp` targets.
-- **64-bit registers & values**:
+  - `mkCodeMem base bytes0` / `mkCodeMem_bytesLoaded base bytes0 (by decide) (by decide)` — replaces per-file `bytes0_mem_read_all` in `nonVacuity`!
+- **64-bit registers, memory & little-endian values (`Helpers.Mem`)**:
   - `trunc_q x` — `Value.trunc .q x = x`
   - `uval_q x` — `Value.uval .q x = x.toNat`
-  - `getReg_q s r` — `s.getReg .q r = s.regs.get r`
-  - `setReg_q_same s r v` — `(s.setReg .q r v).regs.get r = v`
-  - `setReg_q_ne s r r' v hne` — `(s.setReg .q r v).regs.get r' = s.regs.get r'`
+  - `getReg_q s r` / `setReg_q_same s r v` / `setReg_q_ne s r r' v hne`
+  - `regs_set_same regs g v` / `regs_set_ne regs g g' hne v`
+  - `addr_add_nat a k hk` / `addr_add_one a h` / `within_of_add hfit hj`
+  - `writeN_read_outside mem a v p n hp` / `writeN_read_outside_within mem v n a h p hp`
+  - `writeN_read_inside mem v n a h i hi` / `writeSize_q_unchanged mem a v hfit p hnw`
+  - `readN_toNat_eq_readLE mem m a n hm hfit hn` / `readSize_q_u64At mem m a hm hfit` / `readSize_q_eq_ofNat_u64At mem m a hm hfit`
+  - `readLE_writeN mem a n v hfit hn` / `readLE_write8 mem a v hfit` / `readLE_lt` / `u64At_lt`
 - **Trace closing & determinism** (works for BOTH leaf and calling functions):
   - `closes_unique r1 c1 r2 c2` — `t1 = t2 ∧ f1 = f2` for any `Run`s with `closes 0 t = true`.
   - `closes_unique_d r1 c1 r2 c2` — depth-parameterized version for `closes d t = true`.
@@ -90,12 +97,22 @@ open Lantern.Reference.<Mod>
 open Lantern.Contract
 open Lantern.Proofs.ARM64.Contract
 open Lantern.Proofs.ARM64.Helpers
+open Lantern.Proofs.ARM64.Helpers.Mem
 ```
 
 ### One-Line Helpers
 - **Code fetch from `Arm64.Program.ofWords`** (works for ANY `words0 : Array (BitVec 32)`, no per-word boilerplate needed):
   - `fetch_word_at base words0 m hload ⟨k, by decide⟩` — discharges `prog.fetchMem m (base + 4*k) = Arm64.decode words0[k]`.
   - `ofWords_code_length base words` / `ofWords_code_bytes base words k hk` / `canExec_rx_4`
+- **Memory, permissions & little-endian values (`Helpers.Mem`)**:
+  - `addr_add_nat a k hfit` / `addr_within_sub hFits hOff hj`
+  - `allPerm_of_forall n h` / `allNoLazyFree_of_canRead1 n h`
+  - `canRead8_of_canRead1 m base h` / `canWrite8_of_canWrite1 m base h`
+  - `read8_write8_eq m a v` / `read8_write8_ne m v h`
+  - `perm_write8 m a p v` / `isLazyFree_write8_false m a p v h`
+  - `perm_write64 m a p v` / `isLazyFree_write64_false m a p v h`
+  - `read8_write64_outside m base hFits v p hOut` / `read8_write64_byte m base hFits v j hj`
+  - `bv8_append_toNat hi lo` / `read64_toNat_eq_u64At mem m hm a` / `readLE_write64 m a v hfit`
 - **Arithmetic & register file**:
   - `addWithCarry64_false_res x y` — `(AddWithCarry64 x y false).1 = x + y`
   - `addWithCarry64_false_c x y` — `(AddWithCarry64 x y false).2.c = decide (2 ^ 64 ≤ x.toNat + y.toNat)`
@@ -180,7 +197,15 @@ import LanternProofs.RISCV64.SailDataHelpers
 
 open Lantern.Proofs.RISCV64.Helpers
 open Lantern.Proofs.RISCV64.SailData
+open Lantern.Proofs.RISCV64.SailData.Mem
 ```
+- **Generic `SailWalk` (`GenericSailWalk` / `GenericSailWalk.unique`)**:
+  - Define `instRet : instruction → Bool`, `dataAccessesAt : CPU → instruction → List DataAccess`, and `cpuStep : CPU → instruction → CPU`, then instantiate `abbrev SailWalk := GenericSailWalk instRet dataAccessesAt cpuStep` and `private theorem SailWalk.unique := GenericSailWalk.unique` in 1 line (no per-file induction boilerplate!).
+- **Data-RAM & little-endian memory (`SailData.Mem`)**:
+  - `addr_add_nat a k hk` / `addr_within_sub hFits hOff hj`
+  - `store64Mem m a v` / `store64Mem_outside m base v hfit p hnot` / `store64Mem_byte m base v hfit j hj` / `u64At_store64Mem m a v hfit`
+  - `read64Mem_eq_u64At m a hfit` / `read64Mem_eq_ofNat_u64At m a hfit` / `readLE_lt` / `u64At_lt`
+  - `readValue_code_2 s base textBytes byteAt off hoff hMem` / `readValue_code_4 s base textBytes byteAt off hoff hMem`
 - **`ScalarBoard` & non-vacuity**: `ScalarBoard m` (`0x80000000..0x100000000` `MainMemory` PMA, disabled PMP, Machine mode), `ScalarBoard.bare` (`→ BareMachine`), `ScalarBoard.toSailBoard` (`→ SailBoard`), `scalarStateInit` / `scalarStateInit_board` / `scalarStateInit_regsAgree`.
 - **Data-RAM & fetch/retire**: `RAMWindow`, `ramWindowPred`, `canReadSpan`, `RAMAgrees`, `StateAgrees`, `readValue`/`read64Mem`, `writeMem1`, `storeBytes`, `write64Mem_agrees`, `fetch_RAM_rvc`, `fetch_RAM_base`, `execute_LOAD1_RAM`, `execute_LOAD8_RAM`, `execute_STORE1_RAM`, `execute_STORE8_RAM`, `retire_gpr`, `retire_gpr_expanded`, `retire_branch`, `retire_branch_expanded`, `retire_jump_expanded`, `retire_store_byte`, `retire_store_8`, `stepScalar_rvc`, `stepScalar_base`, `run_UTYPE_AUIPC`, `run_BTYPE_BEQ`, `run_BTYPE_BNE`, `run_BTYPE_BGEU`, `run_JAL`, `run_JALR_zero`.
 - **Performance tip — opaque per-instruction `private theorem step_i` lemmas**: Keep each RISC-V per-instruction step in its own opaque `private theorem step_i` (exposing only `∃ m' s', stepScalar.run m = .ok (some ins) m' ∧ ...`) rather than stacking nested `let m1..mK` `SailMachine` terms (`setPC (writeGpr (setNextPC ...))`) inside a single theorem. Stacking transparent `let`-bound `SailMachine` terms causes exponential `whnf` blowup during elaboration and `leanchecker` replay.

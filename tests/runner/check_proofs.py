@@ -14,11 +14,13 @@ Usage, from repo root with Lean v4.36.0 on PATH:
   python3 -I tests/runner/check_proofs.py check [--skip STEP,...] [--function FN,...] [GROUP ...]
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -29,14 +31,17 @@ import generate_proof_files as gen  # noqa: E402
 ROOT = reg_mod.ROOT
 OUT = ROOT / "build/verification"
 STEPS = ("statement", "axioms", "kernel_replay", "built_code", "callees", "modules")
+LOG_LOCK = threading.Lock()
 
 
 def log(msg):
-    print(f"[check_proofs {time.strftime('%H:%M:%S')}] {msg}", flush=True)
+    with LOG_LOCK:
+        print(f"[check_proofs {time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def run(args, output=None, env=None):
-    log("$ " + " ".join(str(a) for a in args))
+    cmd_str = " ".join(str(a) for a in args)
+    log("$ " + cmd_str)
     t0 = time.time()
     res = subprocess.run(
         [str(a) for a in args],
@@ -49,9 +54,11 @@ def run(args, output=None, env=None):
     if output:
         (OUT / output).parent.mkdir(parents=True, exist_ok=True)
         (OUT / output).write_text(res.stdout, encoding="utf-8")
-    log(f"  exit {res.returncode} after {time.time() - t0:.1f} s")
-    if res.returncode:
-        print("\n".join(res.stdout.splitlines()[-40:]), flush=True)
+    dt = time.time() - t0
+    with LOG_LOCK:
+        print(f"[check_proofs {time.strftime('%H:%M:%S')}]   exit {res.returncode} after {dt:.1f} s ({cmd_str})", flush=True)
+        if res.returncode:
+            print("\n".join(res.stdout.splitlines()[-40:]), flush=True)
     return res.returncode == 0, res.stdout
 
 
@@ -88,8 +95,13 @@ def axioms_passed(text, label, names):
     return set(names) <= passed
 
 
-def kernel_replay(module, output):
-    lean_path = subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"], cwd=ROOT, text=True).strip()
+def get_lean_path():
+    return subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"], cwd=ROOT, text=True).strip()
+
+
+def kernel_replay(module, output, lean_path=None):
+    if lean_path is None:
+        lean_path = get_lean_path()
     return run(["leanchecker", "--fresh", module], output, env={**os.environ, "LEAN_PATH": lean_path})
 
 
@@ -113,13 +125,132 @@ def built_code(isa, functions=None):
     return {t: t in checked for t in targets}
 
 
-def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None):
-    ns = reg_mod.NAMESPACE[isa]
+def _select_entries(reg, isa, only_functions=None):
     all_entries = dict(reg_mod.entries(reg, isa))
     if only_functions is not None:
         entries = {fn: all_entries[fn] for fn in all_entries if fn in only_functions}
     else:
         entries = all_entries
+    return all_entries, entries
+
+
+def _batch_lake_builds(isa_groups, reg, skip, only_functions):
+    """Run batched `lake build` phases sequentially to avoid Lake lock contention."""
+    per_isa = {}
+    for isa in isa_groups:
+        ns = reg_mod.NAMESPACE[isa]
+        all_entries, entries = _select_entries(reg, isa, only_functions)
+        per_isa[isa] = {
+            "ns": ns,
+            "all_entries": all_entries,
+            "entries": entries,
+            "statement": {},
+            "axioms": {},
+            "reg_built": False,
+            "modules_ok": None,
+        }
+
+    if "statement" not in skip:
+        stmt_targets = [
+            (isa, fn, f"Registered.{per_isa[isa]['ns']}.{fn}.Statement")
+            for isa in isa_groups
+            for fn in per_isa[isa]["entries"]
+        ]
+        if stmt_targets:
+            ok, out_txt = run(["lake", "build", *(t for _, _, t in stmt_targets)], "batch-statements.log")
+            if ok:
+                for isa, fn, _ in stmt_targets:
+                    per_isa[isa]["statement"][fn] = True
+                    (OUT / f"{isa}/{fn}-statement.log").parent.mkdir(parents=True, exist_ok=True)
+                    (OUT / f"{isa}/{fn}-statement.log").write_text(out_txt, encoding="utf-8")
+            else:
+                for isa, fn, tgt in stmt_targets:
+                    st_ok, _ = run(["lake", "build", tgt], f"{isa}/{fn}-statement.log")
+                    per_isa[isa]["statement"][fn] = st_ok
+
+    if "axioms" not in skip:
+        ax_targets = [
+            (isa, fn, e, f"Registered.{per_isa[isa]['ns']}.{fn}.Axioms")
+            for isa in isa_groups
+            for fn, e in per_isa[isa]["entries"].items()
+        ]
+        if ax_targets:
+            ok, out_txt = run(["lake", "build", *(t for _, _, _, t in ax_targets)], "batch-axioms.log")
+            for isa, fn, e, tgt in ax_targets:
+                if ok and axioms_passed(out_txt, f"{isa} {fn}", gen.entry_theorems(e)):
+                    per_isa[isa]["axioms"][fn] = True
+                    (OUT / f"{isa}/{fn}-axioms.log").parent.mkdir(parents=True, exist_ok=True)
+                    (OUT / f"{isa}/{fn}-axioms.log").write_text(out_txt, encoding="utf-8")
+                else:
+                    ax_ok, ax_txt = run(["lake", "build", tgt], f"{isa}/{fn}-axioms.log")
+                    per_isa[isa]["axioms"][fn] = ax_ok and axioms_passed(
+                        ax_txt, f"{isa} {fn}", gen.entry_theorems(e)
+                    )
+
+    if "kernel_replay" not in skip and only_functions is None:
+        reg_targets = [
+            (isa, f"Registered.{per_isa[isa]['ns']}")
+            for isa in isa_groups
+            if per_isa[isa]["entries"]
+        ]
+        if reg_targets:
+            ok, out_txt = run(["lake", "build", *(t for _, t in reg_targets)], "batch-registered.log")
+            if ok:
+                for isa, _ in reg_targets:
+                    per_isa[isa]["reg_built"] = True
+                    (OUT / f"{isa}/registered.log").parent.mkdir(parents=True, exist_ok=True)
+                    (OUT / f"{isa}/registered.log").write_text(out_txt, encoding="utf-8")
+            else:
+                for isa, tgt in reg_targets:
+                    reg_ok, _ = run(["lake", "build", tgt], f"{isa}/registered.log")
+                    per_isa[isa]["reg_built"] = reg_ok
+
+    if "modules" not in skip:
+        if only_functions is not None:
+            mods_by_isa = {
+                isa: [m for e in per_isa[isa]["entries"].values() for m in e.get("modules", [])]
+                for isa in isa_groups
+            }
+            all_mods = list(dict.fromkeys(m for mods in mods_by_isa.values() for m in mods))
+            if all_mods:
+                ok, out_txt = run(["lake", "build", *all_mods], "batch-modules-subset.log")
+                if ok:
+                    for isa, mods in mods_by_isa.items():
+                        per_isa[isa]["modules_ok"] = True
+                        if mods:
+                            (OUT / f"{isa}/modules-subset.log").parent.mkdir(parents=True, exist_ok=True)
+                            (OUT / f"{isa}/modules-subset.log").write_text(out_txt, encoding="utf-8")
+                else:
+                    for isa, mods in mods_by_isa.items():
+                        if mods:
+                            per_isa[isa]["modules_ok"], _ = run(["lake", "build", *mods], f"{isa}/modules-subset.log")
+                        else:
+                            per_isa[isa]["modules_ok"] = True
+            else:
+                for isa in isa_groups:
+                    per_isa[isa]["modules_ok"] = True
+        else:
+            mod_targets = [(isa, f"Modules.{per_isa[isa]['ns']}") for isa in isa_groups]
+            if mod_targets:
+                ok, out_txt = run(["lake", "build", *(t for _, t in mod_targets)], "batch-modules.log")
+                if ok:
+                    for isa, _ in mod_targets:
+                        per_isa[isa]["modules_ok"] = True
+                        (OUT / f"{isa}/modules.log").parent.mkdir(parents=True, exist_ok=True)
+                        (OUT / f"{isa}/modules.log").write_text(out_txt, encoding="utf-8")
+                else:
+                    for isa, tgt in mod_targets:
+                        per_isa[isa]["modules_ok"], _ = run(["lake", "build", tgt], f"{isa}/modules.log")
+
+    return per_isa
+
+
+def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None, prebuilt=None, lean_path=None):
+    if prebuilt is None:
+        prebuilt = _batch_lake_builds([isa], reg, skip, only_functions)[isa]
+    ns = prebuilt["ns"]
+    all_entries = prebuilt["all_entries"]
+    entries = prebuilt["entries"]
     problems = reg_mod.problems(reg, documented)
     result = {
         "isa": isa,
@@ -138,13 +269,10 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None)
             return True
         return False
 
-    statement, axioms = {}, {}
-    for fn, e in entries.items():
-        if not skipped("statement"):
-            statement[fn], _ = run(["lake", "build", f"Registered.{ns}.{fn}.Statement"], f"{isa}/{fn}-statement.log")
-        if not skipped("axioms"):
-            ok, text = run(["lake", "build", f"Registered.{ns}.{fn}.Axioms"], f"{isa}/{fn}-axioms.log")
-            axioms[fn] = ok and axioms_passed(text, f"{isa} {fn}", gen.entry_theorems(e))
+    statement = dict(prebuilt["statement"])
+    axioms = dict(prebuilt["axioms"])
+    skipped("statement")
+    skipped("axioms")
 
     kernel = False
     fn_kernel = {}
@@ -153,12 +281,16 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None)
             kernel = True
         elif only_functions is not None:
             for fn in entries:
-                ok_st = bool(statement.get(fn)) or run(["lake", "build", f"Registered.{ns}.{fn}.Statement"], f"{isa}/{fn}-statement.log")[0]
-                fn_kernel[fn] = ok_st and kernel_replay(f"Registered.{ns}.{fn}.Statement", f"{isa}/{fn}-kernel.log")[0]
+                ok_st = bool(statement.get(fn)) or prebuilt["statement"].get(fn, False)
+                if not ok_st and "statement" in skip:
+                    ok_st = (OUT / f"{isa}/{fn}-statement.log").exists()
+                fn_kernel[fn] = ok_st and kernel_replay(
+                    f"Registered.{ns}.{fn}.Statement", f"{isa}/{fn}-kernel.log", lean_path=lean_path
+                )[0]
             kernel = all(fn_kernel.values())
         else:
-            ok_isa, _ = run(["lake", "build", f"Registered.{ns}"], f"{isa}/registered.log")
-            kernel = ok_isa and kernel_replay(f"Registered.{ns}", f"{isa}/kernel.log")[0]
+            ok_isa = prebuilt["reg_built"]
+            kernel = ok_isa and kernel_replay(f"Registered.{ns}", f"{isa}/kernel.log", lean_path=lean_path)[0]
         steps["kernel_replay"] = kernel
 
     code = {t: False for t in reg_mod.TARGETS[isa]}
@@ -170,11 +302,7 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None)
             steps["built_code"] = "not_applicable"
 
     if not skipped("modules"):
-        if only_functions is not None and entries:
-            mods = [m for e in entries.values() for m in e.get("modules", [])]
-            steps["modules"], _ = run(["lake", "build", *mods], f"{isa}/modules-subset.log") if mods else (True, "")
-        else:
-            steps["modules"], _ = run(["lake", "build", f"Modules.{ns}"], f"{isa}/modules.log")
+        steps["modules"] = bool(prebuilt["modules_ok"])
 
     failing = {ROOT / f for f in sources["failures"]}
     calls = {}
@@ -209,11 +337,13 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None)
     return result
 
 
-def check_base(skip, sources, deps_ok):
+def check_base(skip, sources, deps_ok, prebuilt_modules_ok=None, lean_path=None):
     result = {"group": "base", "steps": {"dependencies": deps_ok, "sources": sources["passed"]}}
     steps = result["steps"]
     if "modules" in skip:
         steps["modules"] = "skipped"
+    elif prebuilt_modules_ok is not None:
+        steps["modules"] = prebuilt_modules_ok
     else:
         steps["modules"], _ = run(
             ["lake", "build", "ImportedEthLib", "LanternModels", "LanternReference", "LanternProofs", "Modules.Shared"],
@@ -222,7 +352,7 @@ def check_base(skip, sources, deps_ok):
     if "kernel_replay" in skip:
         steps["kernel_replay"] = "skipped"
     else:
-        steps["kernel_replay"], _ = kernel_replay("LanternProofs.SmokeCheck", "base/smoke-kernel.log")
+        steps["kernel_replay"], _ = kernel_replay("LanternProofs.SmokeCheck", "base/smoke-kernel.log", lean_path=lean_path)
     return result
 
 
@@ -268,11 +398,70 @@ def main(argv):
     documented = reg_mod.documented_functions()
     failed = not (deps_ok and sources["passed"] and gen_ok)
     fn_filter = only_functions or None
+
+    base_modules_ok = None
+    if "base" in groups and "modules" not in skip:
+        base_modules_ok, _ = run(
+            ["lake", "build", "ImportedEthLib", "LanternModels", "LanternReference", "LanternProofs", "Modules.Shared"],
+            "base/modules.log",
+        )
+
+    isa_groups = [g for g in groups if g != "base"]
+    prebuilt_by_isa = _batch_lake_builds(isa_groups, reg, skip, fn_filter) if isa_groups else {}
+
+    lean_path = None
+    if "kernel_replay" not in skip:
+        # Ensure SmokeCheck / Statement targets needed when --skip statement was passed are built before parallel replay.
+        if "statement" in skip and fn_filter is not None:
+            stmt_targets = [
+                f"Registered.{prebuilt_by_isa[isa]['ns']}.{fn}.Statement"
+                for isa in isa_groups
+                for fn in prebuilt_by_isa[isa]["entries"]
+            ]
+            if stmt_targets:
+                ok_st, _ = run(["lake", "build", *stmt_targets], "batch-statements-for-replay.log")
+                if ok_st:
+                    for isa in isa_groups:
+                        for fn in prebuilt_by_isa[isa]["entries"]:
+                            prebuilt_by_isa[isa]["statement"][fn] = True
+                else:
+                    for isa in isa_groups:
+                        ns = prebuilt_by_isa[isa]["ns"]
+                        for fn in prebuilt_by_isa[isa]["entries"]:
+                            prebuilt_by_isa[isa]["statement"][fn], _ = run(
+                                ["lake", "build", f"Registered.{ns}.{fn}.Statement"], f"{isa}/{fn}-statement.log"
+                            )
+        lean_path = get_lean_path()
+
+    results = {}
+    if "base" in groups:
+        results["base"] = check_base(
+            skip, sources, deps_ok, prebuilt_modules_ok=base_modules_ok, lean_path=lean_path
+        )
+
+    if isa_groups:
+        workers = min(3, len(isa_groups))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                isa: pool.submit(
+                    check_isa,
+                    isa,
+                    skip,
+                    sources,
+                    deps_ok,
+                    reg,
+                    documented,
+                    only_functions=fn_filter,
+                    prebuilt=prebuilt_by_isa[isa],
+                    lean_path=lean_path,
+                )
+                for isa in isa_groups
+            }
+            for isa in isa_groups:
+                results[isa] = futures[isa].result()
+
     for group in groups:
-        if group == "base":
-            res = check_base(skip, sources, deps_ok)
-        else:
-            res = check_isa(group, skip, sources, deps_ok, reg, documented, only_functions=fn_filter)
+        res = results[group]
         res["steps"]["generated"] = gen_ok
         if fn_filter and group != "base":
             suffix = next(iter(fn_filter)) if len(fn_filter) == 1 else "subset"

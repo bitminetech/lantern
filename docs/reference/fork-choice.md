@@ -2249,9 +2249,13 @@ lantern_u256_lo(a, b) -> flag
 | `a` | input | Uint256: 32 bytes, little endian |
 | `b` | input | Uint256: 32 bytes, little endian |
 
+### Caller must
+
+- Pass 8-byte aligned pointers `a` and `b`, each backed by 32 readable bytes.
+
 ### Function does
 
-- Returns 1 when `a` is below `b`, else 0.
+- Reads 32 little-endian bytes at `a` and 32 little-endian bytes at `b` as `EthLib.Base.U256` values (`EthLib.Base.ByteOrder.ofLE`) and returns 1 when `a` is below `b`, else 0.
 
 ### Function never
 
@@ -2271,6 +2275,16 @@ lantern_u256_lo(a, b) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64: x0, x2 to x4.
 - Argument order: `a`, `b`.
+
+### Reference
+
+- `lean/Reference/LanternReference/U256Lo.lean`: `Lantern.Reference.U256Lo.spec` backed by `ImportedEthLib` (`EthLib.Base.U256`, `EthLib.Base.ByteOrder.ofLE`), with `Lantern.Reference.U256Lo.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_u256_lo.Equal`): `Lantern.X86_64.lantern_u256_lo.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 27`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_u256_lo.Equal`): `Lantern.ARM64.lantern_u256_lo.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 31`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_u256_lo.Equal`): `Lantern.RISCV64.lantern_u256_lo.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 35`, `stackBound = 0`).
 
 ## Function `lantern_update_checkpoints`
 

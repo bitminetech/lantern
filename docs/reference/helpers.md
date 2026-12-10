@@ -614,6 +614,17 @@ lantern_compute_start_slot_at_epoch(epoch, out) -> status
 - `LANTERN_OK`: `out` holds the slot.
 - `LANTERN_INVALID_OVERFLOW`: the slot leaves the Uint64 range.
 
+### Caller must
+
+- `epoch` points to a readable 8-byte little-endian unsigned 64-bit integer (`u64`), 8-byte aligned and non-wrapping (`Fits epoch 8`).
+- `out` points to a writable 8-byte region, 8-byte aligned, non-wrapping (`Fits out 8`), and apart from `[epoch, epoch + 8)` (`Apart epoch 8 out 8`).
+
+### Function does
+
+- Reads the 64-bit unsigned epoch value at `epoch`.
+- Computes `EthLib.Consensus.Time.computeStartSlotAtEpoch` (`epoch * SLOTS_PER_EPOCH`, where `SLOTS_PER_EPOCH` is `32` on `mainnet` and `8` on `minimal`): when the product fits in `u64`, writes it as a little-endian `u64` to `out` and returns `LANTERN_OK` (`0`); otherwise leaves every byte including `[out, out + 8)` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+- Leaves every byte outside `[out, out + 8)` unchanged on success.
+
 ### Function never
 
 - Makes an OS call.
@@ -629,6 +640,16 @@ lantern_compute_start_slot_at_epoch(epoch, out) -> status
 - Symbol: `lantern_<fork>_compute_start_slot_at_epoch` in the object of every fork, with `_` before it on macOS; `lantern_compute_start_slot_at_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `epoch`, `out`.
+
+### Reference
+
+- `Lantern.Reference.ComputeStartSlotAtEpoch` (`lean/Reference/LanternReference/ComputeStartSlotAtEpoch.lean`), backed by `EthLib.Consensus.Time.computeStartSlotAtEpoch` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_compute_start_slot_at_epoch.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compute_start_slot_at_epoch.Equal`).
+- ARM64: `Lantern.ARM64.lantern_compute_start_slot_at_epoch.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compute_start_slot_at_epoch.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_compute_start_slot_at_epoch.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compute_start_slot_at_epoch.Equal`).
 
 ## Function `lantern_compute_activation_exit_epoch`
 
@@ -652,6 +673,18 @@ lantern_compute_activation_exit_epoch(epoch, out) -> status
 - `LANTERN_OK`: `out` holds the epoch.
 - `LANTERN_INVALID_OVERFLOW`: the epoch leaves the Uint64 range.
 
+### Caller must
+
+- `epoch` points to a readable 8-byte little-endian unsigned 64-bit integer (`u64`), 8-byte aligned and non-wrapping (`Fits epoch 8`).
+- `out` points to a writable 8-byte region, 8-byte aligned, non-wrapping (`Fits out 8`), and apart from `[epoch, epoch + 8)` (`Apart epoch 8 out 8`).
+
+### Function does
+
+- Reads the 64-bit unsigned epoch value at `epoch`.
+- Computes `epoch + 1 + MAX_SEED_LOOKAHEAD` (`MAX_SEED_LOOKAHEAD = 4` on both `mainnet` and `minimal`, matching `EthLib.Consensus.Time.computeActivationExitEpoch`).
+- If `epoch + 5 < 2^64`, writes `epoch + 5` as a little-endian `u64` to `out`, leaves every byte outside `[out, out + 8)` unchanged, and returns `LANTERN_OK` (`0`).
+- If `epoch + 5 >= 2^64`, leaves every byte in memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+
 ### Function never
 
 - Makes an OS call.
@@ -667,6 +700,16 @@ lantern_compute_activation_exit_epoch(epoch, out) -> status
 - Symbol: `lantern_<fork>_compute_activation_exit_epoch` in the object of every fork, with `_` before it on macOS; `lantern_compute_activation_exit_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `epoch`, `out`.
+
+### Reference
+
+- `Lantern.Reference.ComputeActivationExitEpoch` (`lean/Reference/LanternReference/ComputeActivationExitEpoch.lean`), backed by `EthLib.Consensus.Time.computeActivationExitEpoch` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_compute_activation_exit_epoch.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compute_activation_exit_epoch.Equal`).
+- ARM64: `Lantern.ARM64.lantern_compute_activation_exit_epoch.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_compute_activation_exit_epoch.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compute_activation_exit_epoch.Equal`).
 
 ## Function `lantern_is_valid_merkle_branch`
 
