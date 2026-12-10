@@ -166,3 +166,7 @@ open Lantern.Contract
   - `board := mkTestSail_board _ cpu bytes0.size (by decide)` (for `bytes0.size ≤ 0x0FF00000`)
   - `view := mkTestSail_agree _ cpu`
   - `placed := mkTestSail_codeLoaded bytes0.size linkedByte cpu (by decide)`
+- **`SailBoard` + `R_RISCV_BRANCH` + `HasExtM` (`divu` / `M` extension) + 4-byte `Ext_Ziccif` tail padding** (see `lantern_compressed_len/Equal.lean`):
+  - **Branch relocations**: apply `relocations0` in `linkedByte` (e.g., patching the `R_RISCV_BRANCH` immediate bytes at the relocation offset so `bltu` targets the resolved local offset).
+  - **4-byte fetch granule when `bytes0.size % 4 = 2`**: when a compressed 2-byte instruction (like `c.jr ra`) sits at `4*k` at the end of a `4*k + 2`-byte function, `Ext_Ziccif` fetches 4 bytes `[4*k, 4*k+4)`. Pad `SailBoard base (bytes0.size + 2) m` with two arbitrary trailing `.text` bytes (`paddedByte b26 b27`) quantified in `Loaded`.
+  - **M-extension (`divu`, etc.)**: define `HasExtM m := ∃ mv, m.regs.get? .misa = some mv ∧ _get_Misa_M mv = 1#1` (carried in `Env.imageRead`, preserved across steps via `SystemRegistersAgree`), discharge `(currentlyEnabled .Ext_M).run m = .ok true m`, and in `nonVacuity` set `misa := (1#64 <<< 12) ||| (1#64 <<< 2)` (bits `M` and `C`).

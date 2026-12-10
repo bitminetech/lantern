@@ -7,5 +7,7 @@ import Registered.ARM64.lantern_saturating_sub.Statement
 import Registered.ARM64.lantern_saturating_sub.Axioms
 import Registered.ARM64.lantern_is_active_validator.Statement
 import Registered.ARM64.lantern_is_active_validator.Axioms
+import Registered.ARM64.lantern_compressed_len.Statement
+import Registered.ARM64.lantern_compressed_len.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

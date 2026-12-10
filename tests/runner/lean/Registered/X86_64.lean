@@ -7,5 +7,7 @@ import Registered.X86_64.lantern_saturating_sub.Statement
 import Registered.X86_64.lantern_saturating_sub.Axioms
 import Registered.X86_64.lantern_is_active_validator.Statement
 import Registered.X86_64.lantern_is_active_validator.Axioms
+import Registered.X86_64.lantern_compressed_len.Statement
+import Registered.X86_64.lantern_compressed_len.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

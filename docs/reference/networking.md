@@ -4114,6 +4114,10 @@ lantern_compressed_len(n) -> (bytes, overflow)
 |---|---|---|
 | `n` | input | u64 in a register |
 
+### Caller must
+
+- Pass `n` in the first integer argument register (`rax` on x86-64, `x0` on ARM64, `a0` on RISC-V) obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller frame.
+
 ### Function does
 
 - Returns 32 + n + n // 6.
@@ -4138,6 +4142,19 @@ lantern_compressed_len(n) -> (bytes, overflow)
 - `n` is in x0 on ARM64, rax on x86-64 and a0 on RISC-V; the result comes back in the same register.
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rcx, rdx, r8; a0, a1, t0, t1.
 - Argument order: `n`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.ReqResp.maxCompressedLen` (`EthLib.Networking.ReqResp.Encoding`).
+- Lean contract: `LanternReference.CompressedLen` (`Lantern.Reference.CompressedLen.spec`, `Lantern.Reference.CompressedLen.capacity`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.CompressedLen` (`Lantern.Reference.CompressedLen`).
+- x86-64: `Lantern.X86_64.lantern_compressed_len.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compressed_len.Equal`, `x86lean` `X86.step`).
+- ARM64: `Lantern.ARM64.lantern_compressed_len.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compressed_len.Equal`, `Arm64.Trusted.ISA`).
+- RISC-V: `Lantern.RISCV64.lantern_compressed_len.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compressed_len.Equal`, Sail `LeanRV64D` `stepScalar`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_compressed_len`.
 
 ## Function `lantern_next_fork_epoch`
 
