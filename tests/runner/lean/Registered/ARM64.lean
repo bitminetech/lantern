@@ -17,5 +17,7 @@ import Registered.ARM64.lantern_is_slashable_validator.Statement
 import Registered.ARM64.lantern_is_slashable_validator.Axioms
 import Registered.ARM64.lantern_integer_squareroot.Statement
 import Registered.ARM64.lantern_integer_squareroot.Axioms
+import Registered.ARM64.lantern_is_eligible_for_activation.Statement
+import Registered.ARM64.lantern_is_eligible_for_activation.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

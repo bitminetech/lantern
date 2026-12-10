@@ -314,7 +314,12 @@ lantern_is_eligible_for_activation(state, validator, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), a readable, 8-byte aligned, non-wrapping 128-byte `Validator` pointer for `validator` (`Fits validator 128`), and a writable, 8-byte aligned, non-wrapping 8-byte `Boolean` pointer for `out` (`Fits out 8`), with `out` disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`) and `validator` (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `state.finalized_checkpoint.epoch` (`state + 0x2901c0` for `mainnet`, `state + 0x1bc0` for `minimal`), `validator.activation_eligibility_epoch` (`validator + 96`), and `validator.activation_epoch` (`validator + 104`), writes `1` if `activation_eligibility_epoch <= finalized_epoch` and `activation_epoch == FAR_FUTURE_EPOCH` (`0xffffffffffffffff`, `EthLib.Consensus.Accessors.isEligibleForActivation`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -331,6 +336,16 @@ lantern_is_eligible_for_activation(state, validator, out) -> status
 - Symbol: `lantern_<fork>_is_eligible_for_activation` in the object of every fork, with `_` before it on macOS; `lantern_is_eligible_for_activation` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsEligibleForActivation.lean`: `Lantern.Reference.IsEligibleForActivation.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Accessors.isEligibleForActivation`), with `Lantern.Reference.IsEligibleForActivation.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_eligible_for_activation.Equal`): `Lantern.X86_64.lantern_is_eligible_for_activation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_eligible_for_activation.Equal`): `Lantern.ARM64.lantern_is_eligible_for_activation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_eligible_for_activation.Equal`): `Lantern.RISCV64.lantern_is_eligible_for_activation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
 
 ## Function `lantern_is_slashable_validator`
 
