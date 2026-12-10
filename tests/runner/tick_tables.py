@@ -10,14 +10,13 @@ Runs from the repo root.
   "FUNCTION <symbol> FAIL" lines name each function the runners called, and
   whether every process that called it passed.
 - A symbol lantern_<fork>_<name> of a fork object counts for lantern_<name>.
-
-An OS cell gets a tick when the target has the results of all 8 forks, and the
-function is named by at least one FUNCTION line of them and by no FAIL line.
-A function the runners never call (one tested only through its callers) gets no
-tick. The `equal` column stays empty: lantern has no proofs yet.
+- If build/verification/proofs-<isa>.json exists, a function whose `equal` checks all
+  passed on all 3 ISAs (or on that ISA across every supported OS) gets ✅ in `equal`.
+  Otherwise the `equal` cell stays empty.
 """
 
 import glob
+import json
 import os
 import re
 import sys
@@ -56,19 +55,35 @@ def results(results_dir, os_name, isa):
     return out
 
 
-def table(function, targets):
+def proof_results():
+    """{(isa, function): bool} from build/verification/proofs-<isa>.json when present."""
+    proved = {}
+    for isa, _ in ISAS:
+        path = os.path.join("build", "verification", f"proofs-{isa}.json")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for fn, record in data.get("functions", {}).items():
+            proved[(isa, fn)] = bool(record.get("proved"))
+    return proved
+
+
+def table(function, targets, proved):
     lines = [f"### `{function}`", "", "| ISA | Linux | Windows | macOS | `equal` |", "|---|---|---|---|---|"]
     for isa, label in ISAS:
         cells = []
         for o in OSES:
             r = targets.get((o, isa))
             cells.append(TICK if r is not None and r.get(function) is True else "")
-        lines.append("| " + " | ".join([label] + cells + [""]) + " |")
+        eq = TICK if proved.get((isa, function)) is True else ""
+        lines.append("| " + " | ".join([label] + cells + [eq]) + " |")
     return "\n".join(lines)
 
 
 def main(results_dir):
     targets = {(o, i): results(results_dir, o, i) for o, i in sorted(SUPPORTED)}
+    proved = proof_results()
     for path, functions in documented():
         with open(path, encoding="utf-8") as f:
             text = f.read()
@@ -77,7 +92,7 @@ def main(results_dir):
             sys.exit(f"{path}: no Results section")
         end = re.search(r"^## ", text[m.end():], re.M)
         rest = text[m.end() + end.start():] if end else ""
-        tables = "\n\n".join(table(f, targets) for f in functions)
+        tables = "\n\n".join(table(f, targets, proved) for f in functions)
         new = text[: m.end()] + "\n" + MARKER + "\n\n" + tables + "\n" + ("\n" + rest if rest else "")
         if new != text:
             with open(path, "w", encoding="utf-8") as f:

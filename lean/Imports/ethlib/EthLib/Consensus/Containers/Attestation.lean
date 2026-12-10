@@ -1,0 +1,174 @@
+module
+
+public import EthLib.Base.Fork
+public import EthLib.Consensus.Containers.Misc
+public import EthLib.Serialization.Ssz.Typed.ForkKind
+public import EthLib.Serialization.Ssz.Typed.Since
+
+/-!
+# `Consensus.Containers.Attestation`
+
+Attestations, their indexed form, attester slashings and aggregates, at every fork.
+
+Before Electra an attestation covers one committee.
+
+From Electra one attestation covers several committees of a slot, as [EIP-7549] specifies.
+
+Its bits then run over all those committees, and a bit vector says which committees take part.
+
+From Gloas the bits and the indices are progressive lists, and they keep their limit.
+
+An attestation and its indexed form are then progressive containers, as [EIP-7688] specifies.
+
+The other containers here only hold those two, so their own kind does not change.
+
+[EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
+[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#converted-types
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Cryptography.Bls Serialization.Ssz
+
+/-- The largest number of validators that one attestation covers at a fork.
+
+Before Electra it is the largest size of a committee.
+
+From Electra it is that size times the largest number of committees in a slot. -/
+def maxAttesters (preset : Preset) (fork : Fork) : Nat :=
+  if .pectra ≤ fork then
+    preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat
+  else preset.MAX_VALIDATORS_PER_COMMITTEE.toNat
+
+/-- An aggregate vote of validators, with one bit for each validator that signed. -/
+structure Attestation (preset : Preset) (fork : Fork) where
+  /-- One bit for each member of the committees, in committee order, set when it signed. -/
+  aggregationBits :
+    ForkBitlist .glamsterdam fork (maxAttesters preset fork) (some (maxAttesters preset fork))
+  /-- What the validators vote for. -/
+  data : AttestationData
+  /-- The aggregate signature of the validators whose bit is set. -/
+  signature : BLSSignature
+  /-- From Electra: one bit for each committee of the slot, set when it takes part. -/
+  committeeBits : Since .pectra fork (Bitvector preset.MAX_COMMITTEES_PER_SLOT.toNat)
+
+namespace Attestation
+
+/-- The names of the fields of an attestation at a fork, in their order. -/
+def names (fork : Fork) : List String :=
+  ["aggregation_bits", "data", "signature"] ++ sinceNames .pectra fork ["committee_bits"]
+
+/-- From Gloas: the layout of an attestation, its four fields in their order. -/
+def activeFields : List Bool := [true, true, true, true]
+
+instance {preset : Preset} {fork : Fork} : SszType (Attestation preset fork) :=
+  .forkContainer .glamsterdam fork activeFields (names fork)
+    (fun a => (a.aggregationBits, a.data, a.signature, a.committeeBits))
+    (fun (aggregationBits, data, signature, committeeBits) =>
+      ⟨aggregationBits, data, signature, committeeBits⟩)
+
+end Attestation
+
+/-- An attestation with the indices of the validators that signed, in place of their bits. -/
+structure IndexedAttestation (preset : Preset) (fork : Fork) where
+  /-- The indices of the validators that signed. -/
+  attestingIndices :
+    ForkList .glamsterdam fork ValidatorIndex (maxAttesters preset fork)
+      (some (maxAttesters preset fork))
+  /-- What the validators vote for. -/
+  data : AttestationData
+  /-- The aggregate signature of those validators. -/
+  signature : BLSSignature
+
+/-- From Gloas: the layout of an indexed attestation, its three fields in their order. -/
+def IndexedAttestation.activeFields : List Bool := [true, true, true]
+
+instance {preset : Preset} {fork : Fork} : SszType (IndexedAttestation preset fork) :=
+  .forkContainer .glamsterdam fork IndexedAttestation.activeFields
+    ["attesting_indices", "data", "signature"]
+    (fun a => (a.attestingIndices, a.data, a.signature))
+    (fun (attestingIndices, data, signature) => ⟨attestingIndices, data, signature⟩)
+
+/-- Evidence that validators signed two attestations that Casper FFG forbids together. -/
+structure AttesterSlashing (preset : Preset) (fork : Fork) where
+  /-- The first attestation. -/
+  attestation1 : IndexedAttestation preset fork
+  /-- The second attestation. -/
+  attestation2 : IndexedAttestation preset fork
+
+instance {preset : Preset} {fork : Fork} : SszType (AttesterSlashing preset fork) :=
+  .container ["attestation_1", "attestation_2"] (fun s => (s.attestation1, s.attestation2))
+    (fun (attestation1, attestation2) => ⟨attestation1, attestation2⟩)
+
+/-- An aggregate that a validator selected as aggregator publishes, with its proof of selection. -/
+structure AggregateAndProof (preset : Preset) (fork : Fork) where
+  /-- The aggregator. -/
+  aggregatorIndex : ValidatorIndex
+  /-- The aggregate attestation. -/
+  aggregate : Attestation preset fork
+  /-- The signature of the slot by the aggregator, which shows that it was selected. -/
+  selectionProof : BLSSignature
+
+instance {preset : Preset} {fork : Fork} : SszType (AggregateAndProof preset fork) :=
+  .container ["aggregator_index", "aggregate", "selection_proof"]
+    (fun a => (a.aggregatorIndex, a.aggregate, a.selectionProof))
+    (fun (aggregatorIndex, aggregate, selectionProof) =>
+      ⟨aggregatorIndex, aggregate, selectionProof⟩)
+
+/-- An aggregate and its proof, with the signature of the aggregator. -/
+structure SignedAggregateAndProof (preset : Preset) (fork : Fork) where
+  /-- The aggregate and its proof. -/
+  message : AggregateAndProof preset fork
+  /-- The signature of the message by the aggregator. -/
+  signature : BLSSignature
+
+instance {preset : Preset} {fork : Fork} : SszType (SignedAggregateAndProof preset fork) :=
+  .container ["message", "signature"] (fun s => (s.message, s.signature))
+    (fun (message, signature) => ⟨message, signature⟩)
+
+/-- From Gloas: an attestation of Fulu in its Gloas form, with the same bits and fields. -/
+def Attestation.upgradeToGloas {preset : Preset} (pre : Attestation preset .fusaka) :
+    Attestation preset .glamsterdam where
+  -- Fulu and Gloas share the limit on the bits.
+  aggregationBits := ⟨pre.aggregationBits.bits,
+    withinBound_forkLimit_same pre.aggregationBits.size_le_limit⟩
+  data := pre.data
+  signature := pre.signature
+  committeeBits := fun _ => pre.committeeBits (by decide)
+
+/-- From Gloas: an indexed attestation of Fulu in its Gloas form, with the same indices. -/
+def IndexedAttestation.upgradeToGloas {preset : Preset} (pre : IndexedAttestation preset .fusaka) :
+    IndexedAttestation preset .glamsterdam where
+  -- Fulu and Gloas share the limit on the indices.
+  attestingIndices := ⟨pre.attestingIndices.data,
+    withinBound_forkLimit_same pre.attestingIndices.size_le_limit⟩
+  data := pre.data
+  signature := pre.signature
+
+/-- From Gloas: an attester slashing of Fulu in its Gloas form. -/
+def AttesterSlashing.upgradeToGloas {preset : Preset} (pre : AttesterSlashing preset .fusaka) :
+    AttesterSlashing preset .glamsterdam where
+  attestation1 := pre.attestation1.upgradeToGloas
+  attestation2 := pre.attestation2.upgradeToGloas
+
+/-- From Electra: the vote of one validator, as it travels before aggregation. -/
+structure SingleAttestation where
+  /-- The committee of the validator. -/
+  committeeIndex : CommitteeIndex
+  /-- The validator. -/
+  attesterIndex : ValidatorIndex
+  /-- What the validator votes for. -/
+  data : AttestationData
+  /-- The signature of the validator. -/
+  signature : BLSSignature
+  deriving DecidableEq, Repr
+
+instance : SszType SingleAttestation :=
+  .container ["committee_index", "attester_index", "data", "signature"]
+    (fun a => (a.committeeIndex, a.attesterIndex, a.data, a.signature))
+    (fun (committeeIndex, attesterIndex, data, signature) =>
+      ⟨committeeIndex, attesterIndex, data, signature⟩)
+
+end EthLib.Consensus

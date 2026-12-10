@@ -1,0 +1,154 @@
+{
+  "standard": "https://github.com/bitminetech/asm-standard/blob/0db3e07f58a9ba89c5b6a46925b179de265ee7e8/ARCHITECTURE.md",
+  "reference": {
+    "repository": "https://github.com/ethereum/EthLib",
+    "commit": "1db5572e8a2fe0b0404741f619511cb9f2a496ef",
+    "upstream_toolchain": "leanprover/lean4:v4.36.0",
+    "lean": "leanprover/lean4:v4.36.0",
+    "license": "CC0-1.0",
+    "path": "lean/Imports/ethlib",
+    "lockfile": "lean/Imports/ethlib.lock.json",
+    "lean_lib": "ImportedEthLib"
+  },
+  "external_deps": {
+    "asm-ssz": "c2761db2b6eca1758fea5b816dd30e37c92ddcb5",
+    "asm-crypto": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+    "asm-snappy": "b84f65a17f51dead69d22a7f6c5a16f7b2975d2a",
+    "asm-libp2p": "f0fc29db8920892b3b342cf5af18a216946a5bbb",
+    "asm-quic": "c9b2fb8510e67c22743fcd81a4b52f30a032fb96",
+    "asm-discv5": "2c292a276c7f814f8a034228edb919e99b0d63c3",
+    "asm-rlp": "40cca377a1621ed660a73724192a4a0b2c059a84"
+  },
+  "equal": {
+    "about": "Registration of every `equal` claim for lantern (ARCHITECTURE.md section 8, Registration). Single-function workers add entries under `functions` and run `tests/runner/generate_proof_files.py` + `tests/runner/check_proofs.py`.",
+    "allowed_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "presets": [
+      "mainnet",
+      "minimal"
+    ],
+    "forks": [
+      "phase0",
+      "altair",
+      "bellatrix",
+      "capella",
+      "deneb",
+      "electra",
+      "fulu",
+      "gloas"
+    ],
+    "isas": {
+      "x86_64": {
+        "label": "x86-64",
+        "profile": "x86-64-v1, System V AMD64 psABI 1.0 (x86-64-ABI@e1ce098)",
+        "targets": [
+          "linux-x86_64",
+          "windows-x86_64",
+          "macos-x86_64"
+        ],
+        "model": "docs/models/x86-64.md",
+        "machine": "Lantern.Proofs.X86_64.Contract.machine",
+        "assumptions": [
+          {
+            "assumption": "x86lean X86.step gives the meaning of each baseline x86-64-v1 instruction",
+            "established_by": "trusted (pinned x86lean cb33c2dc)"
+          },
+          {
+            "assumption": "Built core objects and linked runners match the Lean code image across Linux, Windows, and macOS",
+            "established_by": "built-code artifact binding check"
+          },
+          {
+            "assumption": "Entry state satisfies Lantern.Proofs.X86_64.Contract.Admissible (System V ABI, aligned non-wrapping stack, apart readable/writable regions, grants)",
+            "established_by": "checked caller proof for L0/L1 callees; trusted external caller/shell for entry points"
+          }
+        ]
+      },
+      "arm64": {
+        "label": "ARM64",
+        "profile": "Armv8.0-A, AAPCS64 2026Q3 (abi-aa@a1b5345), no X18, X29 frame chain",
+        "targets": [
+          "linux-arm64",
+          "windows-arm64",
+          "macos-arm64"
+        ],
+        "model": "docs/models/arm64.md",
+        "machine": "Lantern.Proofs.ARM64.Contract.machine",
+        "assumptions": [
+          {
+            "assumption": "Imported Arm64.Trusted.ISA semantics matches Armv8.0-A hardware",
+            "established_by": "trusted (pinned arm64-semantics b0f729ac)"
+          },
+          {
+            "assumption": "Built core objects and linked runners match the Lean code image across Linux, Windows, and macOS",
+            "established_by": "built-code artifact binding check"
+          },
+          {
+            "assumption": "Entry state satisfies Lantern.Proofs.ARM64.Contract.Admissible (AAPCS64, 16-byte SP alignment, apart regions, grants)",
+            "established_by": "checked caller proof for L0/L1 callees; trusted external caller/shell for entry points"
+          }
+        ]
+      },
+      "riscv64": {
+        "label": "RISC-V",
+        "profile": "RV64GC, RISC-V ELF psABI 1.0 LP64D (riscv-elf-psabi-doc@74936a9), Linux only",
+        "targets": [
+          "linux-riscv64"
+        ],
+        "model": "docs/models/riscv64.md",
+        "machine": "Lantern.Proofs.RISCV64.Contract.machine",
+        "assumptions": [
+          {
+            "assumption": "Pinned Sail LeanRV64D semantics matches RV64GC hardware for scalar integer and compressed instructions",
+            "established_by": "trusted (pinned sail-riscv-lean 4eacee5d, lean-sail e4745c82)"
+          },
+          {
+            "assumption": "Built core objects and linked ELF runners match the Lean code image on Linux",
+            "established_by": "built-code artifact binding check"
+          },
+          {
+            "assumption": "Entry state satisfies Lantern.Proofs.RISCV64.Contract.Admissible (LP64D, 16-byte SP alignment, RAM window, apart regions, grants)",
+            "established_by": "checked caller proof for L0/L1 callees; trusted external caller/shell for entry points"
+          }
+        ]
+      }
+    },
+    "functions": {
+      "lantern_chunk_bound": {
+        "contract": "Lantern.Reference.ChunkBound",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_chunk_bound.equal",
+          "step_bound": "Lantern.X86_64.lantern_chunk_bound.stepBound",
+          "machine": "Lantern.X86_64.lantern_chunk_bound.machine",
+          "public_trace": "Lantern.X86_64.lantern_chunk_bound.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_chunk_bound.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_chunk_bound.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_chunk_bound.equal",
+          "step_bound": "Lantern.ARM64.lantern_chunk_bound.stepBound",
+          "machine": "Lantern.ARM64.lantern_chunk_bound.machine",
+          "public_trace": "Lantern.ARM64.lantern_chunk_bound.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_chunk_bound.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_chunk_bound.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_chunk_bound.equal",
+          "step_bound": "Lantern.RISCV64.lantern_chunk_bound.stepBound",
+          "machine": "Lantern.RISCV64.lantern_chunk_bound.machine",
+          "public_trace": "Lantern.RISCV64.lantern_chunk_bound.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_chunk_bound.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_chunk_bound.Equal"
+          ]
+        }
+      }
+    }
+  }
+}

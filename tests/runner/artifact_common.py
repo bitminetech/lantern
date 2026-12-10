@@ -1,0 +1,1062 @@
+"""Shared ELF, Mach-O, COFF, archive, and Lean CodeImage helpers for lantern artifact checks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import proof_registration as reg_mod  # noqa: E402
+
+ROOT = reg_mod.ROOT
+FORKS = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+PRESETS = ("mainnet", "minimal")
+OSES = {
+    "x86_64": ("linux", "windows", "macos"),
+    "arm64": ("linux", "windows", "macos"),
+    "riscv64": ("linux",),
+}
+ENTRY_NAMES = {"_start", "main", "mainCRTStartup"}
+
+# ELF relocation types
+R_X86_64_PC32 = 2
+R_X86_64_PLT32 = 4
+
+R_AARCH64_ADR_PREL_PG_HI21 = 275
+R_AARCH64_ADD_ABS_LO12_NC = 277
+R_AARCH64_CALL26 = 283
+
+R_RISCV_BRANCH = 16
+R_RISCV_JAL = 17
+R_RISCV_CALL_PLT = 19
+R_RISCV_PCREL_HI20 = 23
+R_RISCV_PCREL_LO12_I = 24
+R_RISCV_RVC_JUMP = 44
+R_RISCV_RVC_BRANCH = 45
+R_RISCV_ALIGN = 43
+R_RISCV_RELAX = 51
+
+# Mach-O relocation types
+X86_64_RELOC_SIGNED = 1
+X86_64_RELOC_BRANCH = 2
+X86_64_RELOC_GOT_LOAD = 3
+X86_64_RELOC_GOT = 4
+
+ARM64_RELOC_BRANCH26 = 2
+ARM64_RELOC_PAGE21 = 3
+ARM64_RELOC_PAGEOFF12 = 4
+ARM64_RELOC_GOT_LOAD_PAGE21 = 5
+ARM64_RELOC_GOT_LOAD_PAGEOFF12 = 6
+
+# COFF relocation types
+IMAGE_REL_AMD64_REL32 = 4
+IMAGE_REL_ARM64_BRANCH26 = 3
+IMAGE_REL_ARM64_PAGEBASE_REL21 = 4
+IMAGE_REL_ARM64_PAGEOFFSET_12A = 6
+
+A64_BL_OPCODE = 0x94000000
+A64_B_OPCODE = 0x14000000
+
+
+class ArtifactError(ValueError):
+    """Raised when an object, archive, or Lean CodeImage fails verification."""
+
+
+def require(cond, msg):
+    if not cond:
+        raise ArtifactError(msg)
+
+
+def chunk(data, start, length):
+    require(0 <= start <= len(data) and 0 <= length <= len(data) - start, "out-of-file range")
+    return data[start:start + length]
+
+
+def unpack(fmt, data, offset):
+    return struct.unpack(fmt, chunk(data, offset, struct.calcsize(fmt)))
+
+
+def cstring(data, offset):
+    require(0 <= offset < len(data), "invalid string offset")
+    end = data.find(b"\0", offset)
+    require(end >= 0, "unterminated string")
+    return data[offset:end].decode("ascii", errors="replace")
+
+
+def is_function_name(name):
+    return name.startswith("lantern_") or name in ENTRY_NAMES
+
+
+@dataclass
+class FuncSym:
+    name: str
+    offset: int
+    size: int | None
+    exported: bool
+
+
+@dataclass
+class RawReloc:
+    offset: int
+    kind: str
+    target: str
+    addend: int = 0
+    section_target: str | None = None
+
+
+@dataclass
+class ObjectFile:
+    os_name: str
+    isa: str
+    fmt: str
+    text: bytes
+    text_align: int
+    functions: dict[str, FuncSym]
+    func_by_offset: dict[int, list[str]]
+    text_labels: dict[str, int]
+    rodata_symbols: dict[int, list[str]]
+    rodata_by_name: dict[str, int]
+    relocations: list[RawReloc]
+
+
+# ------------------------------------------------------------------ Archives
+
+def parse_archive(data):
+    """Parse a static `.a` archive (GNU longnames and BSD/Mach-O `#1/<n>`)."""
+    require(data.startswith(b"!<arch>\n"), "expected static archive")
+    offset = 8
+    longnames = b""
+    members = []
+    while offset < len(data):
+        header = chunk(data, offset, 60)
+        require(header[58:60] == b"`\n", "invalid archive header")
+        size = int(header[48:58].decode("ascii").strip())
+        body = chunk(data, offset + 60, size)
+        raw_name = header[:16].decode("ascii", errors="replace")
+        if raw_name.startswith("//"):
+            longnames = body
+        elif raw_name.startswith("#1/"):
+            name_len = int(raw_name[3:].strip())
+            name = body[:name_len].rstrip(b"\0").decode("ascii", errors="replace")
+            body = body[name_len:]
+            if name not in ("__.SYMDEF", "__.SYMDEF SORTED"):
+                members.append((name, body))
+        else:
+            name = raw_name.strip()
+            if name not in ("/", "//", "/SYM64/"):
+                if name.startswith("/") and name[1:].isdigit() and longnames:
+                    name_off = int(name[1:])
+                    end = longnames.find(b"/\n", name_off)
+                    if end < 0:
+                        end = longnames.find(b"\n", name_off)
+                    if end < 0:
+                        end = longnames.find(b"\0", name_off)
+                    name = longnames[name_off:end].decode("ascii", errors="replace")
+                else:
+                    name = name.rstrip("/")
+                members.append((name, body))
+        offset += 60 + size + (size & 1)
+    result = {}
+    for name, body in members:
+        require(name not in result, f"duplicate archive member: {name}")
+        result[name] = body
+    return result
+
+
+# ------------------------------------------------------------------ ELF64
+
+def parse_elf(data, os_name, isa):
+    require(data[:7] == b"\x7fELF\x02\x01\x01", "expected little-endian ELF64")
+    e_type, e_machine = unpack("<HH", data, 16)
+    expected_machine = {"x86_64": 62, "arm64": 183, "riscv64": 243}[isa]
+    require(e_type == 1 and e_machine == expected_machine, f"expected ELF64 ET_REL for {isa}")
+    shoff, = unpack("<Q", data, 40)
+    shentsize, shnum, shstrndx = unpack("<HHH", data, 58)
+    require(shentsize == 64 and 0 < shstrndx < shnum, "invalid ELF section table")
+    sections = [unpack("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
+    shstr = chunk(data, sections[shstrndx][4], sections[shstrndx][5])
+    by_name = {}
+    for i, sec in enumerate(sections):
+        by_name[cstring(shstr, sec[0])] = (i, sec)
+
+    require(".text" in by_name and ".symtab" in by_name, "missing ELF .text or .symtab")
+    text_idx, text_sec = by_name[".text"]
+    text_align = text_sec[8]
+    text_bytes = chunk(data, text_sec[4], text_sec[5])
+    rodata_idx = by_name[".rodata"][0] if ".rodata" in by_name else -1
+
+    sym_idx, symtab = by_name[".symtab"]
+    strtab_sec = sections[symtab[6]]
+    strtab = chunk(data, strtab_sec[4], strtab_sec[5])
+
+    raw_syms = []
+    text_labels = {}
+    rodata_symbols = {}
+    rodata_by_name = {}
+    func_candidates = []  # (name, offset, size, exported)
+    for off in range(symtab[4], symtab[4] + symtab[5], 24):
+        st_name, st_info, st_other, st_shndx, st_value, st_size = unpack("<IBBHQQ", data, off)
+        name = cstring(strtab, st_name)
+        bind = st_info >> 4
+        stype = st_info & 0xF
+        raw_syms.append((name, bind, stype, st_shndx, st_value, st_size))
+        if st_shndx == text_idx and name:
+            text_labels[name] = st_value
+            if stype == 2 or name in ENTRY_NAMES:
+                if is_function_name(name):
+                    func_candidates.append((name, st_value, st_size if st_size > 0 else None, bind == 1))
+        elif st_shndx == rodata_idx and name and stype != 3:
+            rodata_symbols.setdefault(st_value, []).append(name)
+            rodata_by_name[name] = st_value
+
+    functions, func_by_offset = _normalize_elf_functions(func_candidates, text_bytes, isa)
+
+    relocations = []
+    if ".rela.text" in by_name:
+        _, rela = by_name[".rela.text"]
+        require(rela[6] == sym_idx and rela[7] == text_idx and rela[9] == 24, "invalid ELF .rela.text")
+        elf_kinds = {
+            "x86_64": {R_X86_64_PC32: "PC32", R_X86_64_PLT32: "PLT32"},
+            "arm64": {
+                R_AARCH64_ADR_PREL_PG_HI21: "ADR_PG_HI21",
+                R_AARCH64_ADD_ABS_LO12_NC: "ADD_LO12",
+                R_AARCH64_CALL26: "CALL26",
+            },
+            "riscv64": {
+                R_RISCV_BRANCH: "R_RISCV_BRANCH",
+                R_RISCV_JAL: "R_RISCV_JAL",
+                R_RISCV_CALL_PLT: "R_RISCV_CALL_PLT",
+                R_RISCV_PCREL_HI20: "R_RISCV_PCREL_HI20",
+                R_RISCV_PCREL_LO12_I: "R_RISCV_PCREL_LO12_I",
+                R_RISCV_RVC_JUMP: "R_RISCV_RVC_JUMP",
+                R_RISCV_RVC_BRANCH: "R_RISCV_RVC_BRANCH",
+                R_RISCV_ALIGN: "R_RISCV_ALIGN",
+                R_RISCV_RELAX: "R_RISCV_RELAX",
+            },
+        }[isa]
+        for off in range(rela[4], rela[4] + rela[5], 24):
+            r_off, r_info, r_addend = unpack("<QQq", data, off)
+            sym_i = r_info >> 32
+            rtype = r_info & 0xFFFFFFFF
+            kind = elf_kinds.get(rtype)
+            require(kind is not None, f"unsupported ELF relocation type {rtype} at 0x{r_off:x}")
+            sname, _, stype, sshndx, sval, _ = raw_syms[sym_i]
+            sec_target = None
+            target = sname
+            if stype == 3 or sshndx == rodata_idx and not sname:
+                sec_name = cstring(shstr, sections[sshndx][0]) if 0 < sshndx < len(sections) else ""
+                if sec_name == ".rodata":
+                    sec_target = ".rodata"
+                    # On ARM64/RISC-V, addend equals the .rodata symbol offset directly.
+                    # On x86_64, PC32 addend is typically sym_offset - 4.
+                    probe = r_addend + 4 if isa == "x86_64" else r_addend
+                    if probe in rodata_symbols:
+                        target = sorted(rodata_symbols[probe], key=lambda n: (n.endswith("_end"), n))[0]
+                    elif r_addend in rodata_symbols:
+                        target = sorted(rodata_symbols[r_addend], key=lambda n: (n.endswith("_end"), n))[0]
+                    else:
+                        target = f".rodata+0x{r_addend:x}"
+                elif sec_name == ".text":
+                    target = f".text+0x{r_addend:x}"
+                else:
+                    target = sec_name or "*ABS*"
+            elif not target:
+                target = "*ABS*"
+            relocations.append(RawReloc(r_off, kind, target, r_addend, sec_target))
+
+    relocations.sort(key=lambda r: (r.offset, r.kind))
+    return ObjectFile(os_name, isa, "elf", text_bytes, text_align, functions, func_by_offset,
+                      text_labels, rodata_symbols, rodata_by_name, relocations)
+
+
+def _normalize_elf_functions(func_candidates, text_bytes, isa):
+    """Build function table; on SPEC_FUNCTION, prefer local `lantern_<name>` start/size."""
+    functions = {}
+    fork_re = re.compile(r"^lantern_(?:%s)_(.+)$" % "|".join(FORKS))
+    local_map = {}
+    global_map = {}
+    for name, off, size, exported in func_candidates:
+        if not exported and name.startswith("lantern_"):
+            local_map[name] = (off, size)
+        else:
+            global_map[name] = (off, size, exported)
+
+    # First register local functions; check if a matching fork export shares the routine.
+    for name, (off, size) in local_map.items():
+        if size is None:
+            size = _infer_span_size(off, [c[1] for c in func_candidates], len(text_bytes))
+        functions[name] = FuncSym(name, off, size, False)
+        func_base = name[len("lantern_"):]
+        for fk in FORKS:
+            fork_name = f"lantern_{fk}_{func_base}"
+            if fork_name in global_map:
+                goff, gsize, _ = global_map[fork_name]
+                # On x86_64/arm64 goff == off. On riscv64, R_RISCV_ALIGN NOPs may sit between goff and off.
+                require(goff <= off and (goff == off or isa == "riscv64"),
+                        f"fork label {fork_name} offset mismatch (0x{goff:x} vs 0x{off:x})")
+                functions[name] = FuncSym(name, off, size, True)
+                functions[fork_name] = FuncSym(fork_name, off, size, True)
+
+    for name, (off, size, exported) in global_map.items():
+        if name in functions:
+            continue
+        if size is None:
+            size = _infer_span_size(off, [c[1] for c in func_candidates], len(text_bytes))
+        functions[name] = FuncSym(name, off, size, exported)
+
+    func_by_offset = {}
+    for name, sym in functions.items():
+        func_by_offset.setdefault(sym.offset, []).append(name)
+    return functions, func_by_offset
+
+
+def _infer_span_size(off, all_offsets, text_len):
+    later = [o for o in all_offsets if o > off]
+    return (min(later) if later else text_len) - off
+
+
+# ------------------------------------------------------------------ Mach-O 64
+
+def parse_macho(data, os_name, isa):
+    magic, cputype, _, filetype, ncmds, _, _, _ = unpack("<8I", data, 0)
+    expected_cpu = {"x86_64": 0x01000007, "arm64": 0x0100000C}[isa]
+    require(magic == 0xFEEDFACF and cputype == expected_cpu and filetype == 1,
+            f"expected 64-bit Mach-O object for {isa}")
+    offset = 32
+    sec_index = 0
+    sections = {}
+    raw_syms = []
+    for _ in range(ncmds):
+        cmd, cmdsize = unpack("<II", data, offset)
+        if cmd == 0x19:  # LC_SEGMENT_64
+            nsects, = unpack("<I", data, offset + 64)
+            for j in range(nsects):
+                sec = unpack("<16s16sQQ8I", data, offset + 72 + j * 80)
+                sec_index += 1
+                sections[sec[0].rstrip(b"\0")] = (sec_index, sec)
+        elif cmd == 0x2:  # LC_SYMTAB
+            symoff, nsyms, stroff, strsize = unpack("<4I", data, offset + 8)
+            strings = chunk(data, stroff, strsize)
+            for i in range(nsyms):
+                n_strx, n_type, n_sect, n_desc, n_value = unpack("<IBBHQ", data, symoff + 16 * i)
+                raw_syms.append((cstring(strings, n_strx), n_type, n_sect, n_value))
+        offset += cmdsize
+
+    require(b"__text" in sections, "missing Mach-O __text section")
+    text_idx, text_sec = sections[b"__text"]
+    text_align = 1 << text_sec[5]
+    text_bytes = chunk(data, text_sec[4], text_sec[3])
+
+    text_labels = {}
+    func_starts = []
+    for raw_name, n_type, n_sect, n_value in raw_syms:
+        if n_sect == text_idx and (n_type & 0x0E) == 0x0E and raw_name:
+            plain = raw_name[1:] if raw_name.startswith("_") else raw_name
+            text_labels[plain] = n_value
+            if is_function_name(plain):
+                func_starts.append((n_value, plain, (n_type & 1) == 1))
+
+    functions, func_by_offset = _build_unsized_functions(func_starts, text_bytes, isa)
+
+    macho_kinds = {
+        "x86_64": {
+            X86_64_RELOC_SIGNED: "SIGNED",
+            X86_64_RELOC_BRANCH: "BRANCH",
+            X86_64_RELOC_GOT_LOAD: "GOT_LOAD",
+            X86_64_RELOC_GOT: "GOT",
+        },
+        "arm64": {
+            ARM64_RELOC_BRANCH26: "BRANCH26",
+            ARM64_RELOC_PAGE21: "PAGE21",
+            ARM64_RELOC_PAGEOFF12: "PAGEOFF12",
+            ARM64_RELOC_GOT_LOAD_PAGE21: "GOT_PAGE21",
+            ARM64_RELOC_GOT_LOAD_PAGEOFF12: "GOT_PAGEOFF12",
+        },
+    }[isa]
+
+    relocations = []
+    reloff, nreloc = text_sec[6], text_sec[7]
+    for i in range(nreloc):
+        r_addr, r_info = unpack("<iI", data, reloff + 8 * i)
+        require((r_addr & 0x80000000) == 0, "scattered Mach-O relocation unsupported")
+        symnum = r_info & 0xFFFFFF
+        extern = (r_info >> 27) & 1
+        rtype = r_info >> 28
+        kind = macho_kinds.get(rtype)
+        require(kind is not None, f"unsupported Mach-O relocation type {rtype} at 0x{r_addr:x}")
+        if extern:
+            target = raw_syms[symnum][0]
+            if target.startswith("_"):
+                target = target[1:]
+        else:
+            target = f".section_{symnum}"
+        relocations.append(RawReloc(r_addr, kind, target, 0))
+
+    relocations.sort(key=lambda r: (r.offset, r.kind))
+    return ObjectFile(os_name, isa, "macho", text_bytes, text_align, functions, func_by_offset,
+                      text_labels, {}, {}, relocations)
+
+
+# ------------------------------------------------------------------ PE/COFF
+
+def parse_coff(data, os_name, isa):
+    machine, nsects, _, sym_ptr, nsyms, opt_size, _ = unpack("<HHIIIHH", data, 0)
+    expected_machine = {"x86_64": 0x8664, "arm64": 0xAA64}[isa]
+    require(machine == expected_machine and opt_size == 0, f"expected COFF object for {isa}")
+
+    sections = {}
+    for i in range(nsects):
+        sec = unpack("<8s6I2HI", data, 20 + 40 * i)
+        sections[sec[0].rstrip(b"\0")] = (i + 1, sec)
+
+    require(b".text" in sections, "missing COFF .text section")
+    text_idx, text_sec = sections[b".text"]
+    chars = text_sec[9]
+    align_bits = (chars >> 20) & 0xF
+    text_align = 1 << (align_bits - 1) if align_bits else 16
+    text_bytes = chunk(data, text_sec[4], text_sec[3])
+
+    str_ptr = sym_ptr + 18 * nsyms
+    str_size, = unpack("<I", data, str_ptr)
+    strings = chunk(data, str_ptr, str_size)
+
+    sym_table = {}
+    text_labels = {}
+    func_starts = []
+    i = 0
+    while i < nsyms:
+        raw_name, val, secnum, sym_type, sclass, naux = unpack("<8sIhHBB", data, sym_ptr + 18 * i)
+        if raw_name[:4] == b"\0\0\0\0":
+            name = cstring(strings, struct.unpack("<I", raw_name[4:])[0])
+        else:
+            name = raw_name.rstrip(b"\0").decode("ascii", errors="replace")
+        sym_table[i] = name
+        if secnum == text_idx and name:
+            text_labels[name] = val
+            if (sym_type == 0x20 or name in ENTRY_NAMES) and is_function_name(name):
+                func_starts.append((val, name, sclass == 2))
+        i += 1 + naux
+
+    functions, func_by_offset = _build_unsized_functions(func_starts, text_bytes, isa)
+
+    coff_kinds = {
+        "x86_64": {IMAGE_REL_AMD64_REL32: "REL32"},
+        "arm64": {
+            IMAGE_REL_ARM64_BRANCH26: "BRANCH26",
+            IMAGE_REL_ARM64_PAGEBASE_REL21: "PAGEBASE_REL21",
+            IMAGE_REL_ARM64_PAGEOFFSET_12A: "PAGEOFFSET_12A",
+        },
+    }[isa]
+
+    rel_ptr = text_sec[5]
+    nreloc = text_sec[7]
+    start_idx = 0
+    if nreloc == 0xFFFF and (chars & 0x01000000):
+        nreloc, _, _ = unpack("<IIH", data, rel_ptr)
+        start_idx = 1
+    relocations = []
+    for j in range(start_idx, nreloc):
+        r_addr, r_sym, r_type = unpack("<IIH", data, rel_ptr + 10 * j)
+        kind = coff_kinds.get(r_type)
+        require(kind is not None, f"unsupported COFF relocation type {r_type} at 0x{r_addr:x}")
+        relocations.append(RawReloc(r_addr, kind, sym_table[r_sym], 0))
+
+    relocations.sort(key=lambda r: (r.offset, r.kind))
+    return ObjectFile(os_name, isa, "coff", text_bytes, text_align, functions, func_by_offset,
+                      text_labels, {}, {}, relocations)
+
+
+def _build_unsized_functions(func_starts, text_bytes, isa):
+    """Build function table for Mach-O / COFF using next function offset as span end."""
+    unique_offsets = sorted({off for off, _, _ in func_starts})
+    next_off = {}
+    for idx, off in enumerate(unique_offsets):
+        next_off[off] = unique_offsets[idx + 1] if idx + 1 < len(unique_offsets) else len(text_bytes)
+    functions = {}
+    for off, name, exported in func_starts:
+        span_end = next_off[off]
+        trimmed_end = _trim_alignment_padding(text_bytes, off, span_end, isa)
+        prev = functions.get(name)
+        functions[name] = FuncSym(name, off, trimmed_end - off, exported or (prev.exported if prev else False))
+    func_by_offset = {}
+    for name, sym in functions.items():
+        func_by_offset.setdefault(sym.offset, []).append(name)
+    return functions, func_by_offset
+
+
+def _trim_alignment_padding(text, start, end, isa):
+    """Trim trailing `.p2align 4` NOP / INT3 / zero padding from Mach-O or COFF spans."""
+    if isa == "arm64":
+        while end - start >= 4 and text[end - 4:end] == b"\x1f\x20\x03\xd5":
+            end -= 4
+        return end
+    if isa == "x86_64":
+        # Common Clang/LLVM x86_64 `.p2align 4` multi-byte NOP encodings and INT3/NOP.
+        nops = (
+            b"\x90",
+            b"\x66\x90",
+            b"\x0f\x1f\x00",
+            b"\x0f\x1f\x40\x00",
+            b"\x0f\x1f\x44\x00\x00",
+            b"\x66\x0f\x1f\x44\x00\x00",
+            b"\x0f\x1f\x80\x00\x00\x00\x00",
+            b"\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x0f\x1f\x84\x00\x00\x00\x00\x00",
+            b"\x66\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
+        )
+        # Note: a function ending in RET (0xc3) might be padded with one or more NOPs up to 16-byte boundary.
+        # Only strip when the trailing bytes at `end` align `end` to 16 bytes and match a known `.p2align` NOP.
+        if end % 16 == 0 or end == len(text):
+            changed = True
+            while changed:
+                changed = False
+                for pat in sorted(nops, key=len, reverse=True):
+                    if end - start >= len(pat) and text[end - len(pat):end] == pat:
+                        # Avoid stripping a meaningful instruction if not preceded by RET/JMP/UD2 or if alignment wasn't <16
+                        if end % 16 == 0 or (end - start) > len(pat):
+                            end -= len(pat)
+                            changed = True
+                            break
+        return end
+    return end
+
+
+def parse_object(data, os_name, isa):
+    if data.startswith(b"\x7fELF"):
+        return parse_elf(data, os_name, isa)
+    if data.startswith(b"\xCF\xFA\xED\xFE"):
+        return parse_macho(data, os_name, isa)
+    return parse_coff(data, os_name, isa)
+
+
+# ------------------------------------------------------------------ Normalization
+
+@dataclass
+class NormalizedSlice:
+    bytes: bytes
+    relocations: list[tuple[int, str, str]]  # (offset_in_fn, target, kind)
+    span: int
+
+
+def _normalize_target_symbol(target, fn_start, fn_end, obj):
+    """Normalize a relocation target symbol name."""
+    if target.startswith("_lantern_"):
+        target = target[1:]
+    if obj.isa == "riscv64" and target in obj.text_labels:
+        tval = obj.text_labels[target]
+        if target.startswith((".L", "ltmp")) and fn_start <= tval <= fn_end:
+            return f".local+0x{tval - fn_start:x}"
+    return target
+
+
+def normalize_slice(obj, fn_name, ref_reloc_offsets=None, expected_len=None):
+    """Extract & normalize a single function's bytes and relocations from `obj`.
+
+    For x86_64 and arm64:
+    - All relocation immediate fields are zeroed so Linux, Windows, and macOS
+      produce identical canonical bytes.
+    - When `ref_reloc_offsets` is supplied (e.g., from COFF on core functions),
+      any local call on ELF/Mach-O that was resolved inline without a relocation
+      entry is checked to decode cleanly to the exact target symbol offset and
+      also normalized to zero.
+    """
+    require(fn_name in obj.functions, f"{obj.os_name}-{obj.isa}: missing symbol {fn_name}")
+    sym = obj.functions[fn_name]
+    start = sym.offset
+    size = expected_len if expected_len is not None else sym.size
+    require(size is not None and size > 0, f"{fn_name}: zero or unknown function size")
+    end = start + size
+    require(end <= len(obj.text), f"{fn_name}: slice [0x{start:x}, 0x{end:x}) exceeds .text")
+
+    raw = bytearray(obj.text[start:end])
+    relocs = []
+    seen_offs = set()
+
+    ref_by_off = {o: (t, k) for o, t, k in (ref_reloc_offsets or ())}
+
+    for r in obj.relocations:
+        if not (start <= r.offset < end):
+            continue
+        rel_off = r.offset - start
+        if r.kind == "R_RISCV_RELAX":
+            # Keep record alongside its paired CALL_PLT / PCREL, or omit?
+            # Record R_RISCV_CALL_PLT / PCREL / BRANCH / JAL / RVC_*; skip bare R_RISCV_RELAX noise
+            # unless checking exact ELF relocs separately. Actually skip R_RISCV_RELAX in normalized
+            # list since it occupies the exact same offset as CALL_PLT/PCREL_HI20/LO12_I.
+            continue
+        require(r.kind != "R_RISCV_ALIGN", f"{fn_name}: unexpected R_RISCV_ALIGN inside function")
+        target = _normalize_target_symbol(r.target, start, end, obj)
+        if r.section_target == ".rodata" and rel_off in ref_by_off:
+            exp_t, _ = ref_by_off[rel_off]
+            if exp_t in obj.rodata_by_name:
+                ro_off = obj.rodata_by_name[exp_t]
+                if (obj.isa == "x86_64" and 4 <= ro_off - r.addend <= 8) or (obj.isa != "x86_64" and ro_off == r.addend):
+                    target = exp_t
+        norm_kind = _canonical_reloc_kind(obj.isa, r.kind)
+        if obj.isa == "x86_64":
+            require(rel_off + 4 <= len(raw), f"{fn_name}: truncated x86_64 relocation")
+            raw[rel_off:rel_off + 4] = b"\x00\x00\x00\x00"
+        elif obj.isa == "arm64":
+            require(rel_off % 4 == 0 and rel_off + 4 <= len(raw), f"{fn_name}: misaligned arm64 relocation")
+            word, = struct.unpack_from("<I", raw, rel_off)
+            if norm_kind == "call":
+                require((word & 0xFC000000) in (A64_BL_OPCODE, A64_B_OPCODE),
+                        f"{fn_name}+0x{rel_off:x}: expected BL/B at branch26 relocation")
+                word &= 0xFC000000
+            elif norm_kind == "adrp":
+                word &= 0x9F00001F
+            elif norm_kind == "add_lo12":
+                word &= 0xFFC003FF
+            struct.pack_into("<I", raw, rel_off, word)
+        relocs.append((rel_off, target, norm_kind))
+        seen_offs.add(rel_off)
+
+    # Check inline local calls resolved by ELF / Mach-O assemblers when reference offsets are known.
+    if ref_reloc_offsets and obj.isa in ("x86_64", "arm64"):
+        for rel_off, exp_target, exp_kind in ref_reloc_offsets:
+            if rel_off in seen_offs:
+                continue
+            if obj.isa == "x86_64" and exp_kind == "rel32":
+                require(rel_off >= 1 and raw[rel_off - 1] in (0xE8, 0xE9),
+                        f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: missing relocation and not CALL/JMP rel32")
+                disp, = struct.unpack_from("<i", raw, rel_off)
+                dest = start + rel_off + 4 + disp
+                names = obj.func_by_offset.get(dest, [])
+                require(exp_target in names or _matches_fork_alias(exp_target, names),
+                        f"{obj.os_name}-x86_64 {fn_name}+0x{rel_off:x}: inline call goes to 0x{dest:x} {names}, expected {exp_target}")
+                raw[rel_off:rel_off + 4] = b"\x00\x00\x00\x00"
+                relocs.append((rel_off, exp_target, "rel32"))
+                seen_offs.add(rel_off)
+            elif obj.isa == "arm64" and exp_kind == "call":
+                word, = struct.unpack_from("<I", raw, rel_off)
+                require((word & 0xFC000000) in (A64_BL_OPCODE, A64_B_OPCODE),
+                        f"{obj.os_name}-arm64 {fn_name}+0x{rel_off:x}: missing relocation and not BL/B")
+                imm = word & 0x03FFFFFF
+                disp = (imm - (1 << 26) if imm & (1 << 25) else imm) * 4
+                dest = start + rel_off + disp
+                names = obj.func_by_offset.get(dest, [])
+                require(exp_target in names or _matches_fork_alias(exp_target, names),
+                        f"{obj.os_name}-arm64 {fn_name}+0x{rel_off:x}: inline BL goes to 0x{dest:x} {names}, expected {exp_target}")
+                struct.pack_into("<I", raw, rel_off, word & 0xFC000000)
+                relocs.append((rel_off, exp_target, "call"))
+                seen_offs.add(rel_off)
+
+    relocs.sort()
+    return NormalizedSlice(bytes(raw), relocs, size)
+
+
+def _matches_fork_alias(target, names):
+    if target in names:
+        return True
+    m = re.match(r"^lantern_(?:%s)_(.+)$" % "|".join(FORKS), target)
+    if m and f"lantern_{m.group(1)}" in names:
+        return True
+    return False
+
+
+def _canonical_reloc_kind(isa, kind):
+    if isa == "x86_64":
+        if kind in ("PC32", "PLT32", "SIGNED", "BRANCH", "REL32"):
+            return "rel32"
+        return kind.lower()
+    if isa == "arm64":
+        if kind in ("CALL26", "BRANCH26"):
+            return "call"
+        if kind in ("ADR_PG_HI21", "PAGE21", "PAGEBASE_REL21"):
+            return "adrp"
+        if kind in ("ADD_LO12", "PAGEOFF12", "PAGEOFFSET_12A"):
+            return "add_lo12"
+        return kind.lower()
+    return kind
+
+
+def check_riscv_instruction_boundaries(raw_bytes):
+    """Verify a RISC-V function slice tiles cleanly into 2-byte compressed and 4-byte instructions."""
+    off = 0
+    while off < len(raw_bytes):
+        half, = struct.unpack_from("<H", raw_bytes, off)
+        width = 4 if (half & 3) == 3 else 2
+        require(width == 2 or (half & 0x1F) != 0x1F, f"unsupported RISC-V >32-bit instruction at 0x{off:x}")
+        off += width
+    require(off == len(raw_bytes), "RISC-V function does not end on an instruction boundary")
+
+
+# ------------------------------------------------------------------ Object locating
+
+def find_function_source(build_dir, isa, fn_name):
+    """Detect `(source_kind, applicable_forks, applicable_oses)` from built objects."""
+    oses = OSES[isa]
+    linux_dir = build_dir / f"linux-{isa}" / "mainnet"
+    common_p = linux_dir / "common.o"
+    if common_p.is_file():
+        common_obj = parse_object(common_p.read_bytes(), "linux", isa)
+        if fn_name in common_obj.functions:
+            return "common", [None], list(oses)
+    app_p = linux_dir / "app.o"
+    if app_p.is_file():
+        app_obj = parse_object(app_p.read_bytes(), "linux", isa)
+        if fn_name in app_obj.functions:
+            return "app", [None], list(oses)
+    forks_found = []
+    for fk in FORKS:
+        fp = linux_dir / f"{fk}.o"
+        if fp.is_file():
+            fobj = parse_object(fp.read_bytes(), "linux", isa)
+            if fn_name in fobj.functions:
+                forks_found.append(fk)
+    if forks_found:
+        return "fork", forks_found, list(oses)
+    shell_oses = []
+    for os_name in oses:
+        sp = build_dir / f"{os_name}-{isa}" / "mainnet" / "shell.o"
+        if sp.is_file():
+            sobj = parse_object(sp.read_bytes(), os_name, isa)
+            if fn_name in sobj.functions:
+                shell_oses.append(os_name)
+    if shell_oses:
+        return "shell", [None], shell_oses
+    entry_oses = []
+    for os_name in oses:
+        ep = build_dir / f"{os_name}-{isa}" / "entry.o"
+        if ep.is_file():
+            eobj = parse_object(ep.read_bytes(), os_name, isa)
+            if fn_name in eobj.functions:
+                entry_oses.append(os_name)
+    if entry_oses:
+        return "entry", [None], entry_oses
+    raise ArtifactError(f"function {fn_name!r} not found in built {isa} objects under {build_dir}")
+
+
+def object_path(build_dir, os_name, isa, preset, source, fork=None):
+    if source == "common":
+        return build_dir / f"{os_name}-{isa}" / preset / "common.o"
+    if source == "app":
+        return build_dir / f"{os_name}-{isa}" / preset / "app.o"
+    if source == "fork":
+        require(fork in FORKS, f"invalid fork {fork!r}")
+        return build_dir / f"{os_name}-{isa}" / preset / f"{fork}.o"
+    if source == "shell":
+        return build_dir / f"{os_name}-{isa}" / preset / "shell.o"
+    if source == "entry":
+        return build_dir / f"{os_name}-{isa}" / "entry.o"
+    raise ArtifactError(f"unknown source {source!r}")
+
+
+# ------------------------------------------------------------------ Lean image generation & parsing
+
+def lean_module_name(isa, fn_name):
+    ns = reg_mod.NAMESPACE[isa]
+    stem = "entry_start" if fn_name == "_start" else fn_name
+    return f"LanternModels.{ns}.{stem}Image"
+
+
+def lean_image_path(root, isa, fn_name):
+    ns = reg_mod.NAMESPACE[isa]
+    stem = "entry_start" if fn_name == "_start" else fn_name
+    return root / "lean/Models/LanternModels" / ns / f"{stem}Image.lean"
+
+
+def render_lean_image(isa, fn_name, source, variants):
+    """Render `LanternModels.<NS>.<fn>Image.lean`.
+
+    variants: list of `(os_opt, preset, fork_opt, NormalizedSlice)`
+    """
+    ns = reg_mod.NAMESPACE[isa]
+    label = reg_mod.LABEL[isa]
+    lean_ns = f"Lantern.Models.{ns}.{fn_name}"
+
+    unique = []
+    index_of = {}
+    variant_rows = []
+    for os_opt, preset, fork_opt, nslice in variants:
+        key = (nslice.bytes, tuple(nslice.relocations))
+        if key not in index_of:
+            index_of[key] = len(unique)
+            unique.append(nslice)
+        variant_rows.append((os_opt, preset, fork_opt, index_of[key]))
+
+    lines = [
+        "import LanternModels.Image",
+        "",
+        "/-!",
+        f"Built-code image for `{fn_name}` on {label} (`{source}` object).",
+        f"Generated by `tests/runner/extract_fn_image.py --isa {isa} --fn {fn_name} --write`.",
+        "-/",
+        f"namespace {lean_ns}",
+        "",
+        "open Lantern.Models",
+        "",
+        f"def functionName : String := \"{fn_name}\"",
+        f"def objectSource : String := \"{source}\"",
+        "",
+    ]
+
+    for idx, nslice in enumerate(unique):
+        lines.append(f"def bytes{idx} : ByteArray := ByteArray.mk #[")
+        data = nslice.bytes
+        for i in range(0, len(data), 16):
+            row = ", ".join(f"0x{b:02x}" for b in data[i:i + 16])
+            comma = "," if i + 16 < len(data) else ""
+            lines.append(f"  {row}{comma}")
+        lines.append("]")
+        lines.append("")
+        if isa == "arm64":
+            require(len(data) % 4 == 0, f"{fn_name}: ARM64 byte length must be a multiple of 4")
+            words = struct.unpack(f"<{len(data) // 4}I", data)
+            lines.append(f"def words{idx} : Array (BitVec 32) := #[")
+            for i in range(0, len(words), 4):
+                row = ", ".join(f"0x{w:08x}#32" for w in words[i:i + 4])
+                comma = "," if i + 4 < len(words) else ""
+                lines.append(f"  {row}{comma}")
+            lines.append("]")
+            lines.append("")
+        if nslice.relocations:
+            lines.append(f"def relocations{idx} : List Relocation := [")
+            for j, (off, tgt, kind) in enumerate(nslice.relocations):
+                comma = "," if j + 1 < len(nslice.relocations) else ""
+                lines.append(f"  ⟨0x{off:x}, \"{tgt}\", \"{kind}\"⟩{comma}")
+            lines.append("]")
+        else:
+            lines.append(f"def relocations{idx} : List Relocation := []")
+        lines.append("")
+
+    if len(unique) == 1:
+        lines.append("def bytes : ByteArray := bytes0")
+        if isa == "arm64":
+            lines.append("def words : Array (BitVec 32) := words0")
+        lines.append("def relocations : List Relocation := relocations0")
+        lines.append("")
+
+    lines.extend([
+        "structure Variant where",
+        "  os : Option Os",
+        "  preset : Preset",
+        "  fork : Option Fork",
+        "  imageIdx : Nat",
+        "  deriving DecidableEq, Repr",
+        "",
+        "def variants : List Variant := [",
+    ])
+    for j, (os_opt, preset, fork_opt, idx) in enumerate(variant_rows):
+        os_s = f"some .{os_opt}" if os_opt else "none"
+        fk_s = f"some .{fork_opt}" if fork_opt else "none"
+        comma = "," if j + 1 < len(variant_rows) else ""
+        lines.append(f"  ⟨{os_s}, .{preset}, {fk_s}, {idx}⟩{comma}")
+    lines.append("]")
+    lines.append("")
+    lines.append("def codeImage (preset : Preset := .mainnet) (fork : Option Fork := none)")
+    lines.append("    (bytesData : ByteArray := bytes0) (relocs : List Relocation := relocations0) : CodeImage :=")
+    lines.append(f"  {{ isa := .{isa}")
+    lines.append("    preset := preset")
+    lines.append("    fork := fork")
+    lines.append("    bytes := bytesData")
+    lines.append(f"    functions := [{{ name := \"{fn_name}\", offset := 0, size := bytesData.size, forkDependent := {'true' if source == 'fork' else 'false'} }}]")
+    lines.append("    relocations := relocs }")
+    lines.append("")
+    lines.append(f"end {lean_ns}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def parse_lean_image(path, isa):
+    """Parse a generated `<fn>Image.lean` into `(fn_name, source, images_by_idx, variants)`."""
+    text = path.read_text(encoding="utf-8")
+    m_fn = re.search(r'^def functionName : String := "([^"]+)"$', text, re.M)
+    m_src = re.search(r'^def objectSource : String := "([^"]+)"$', text, re.M)
+    require(m_fn and m_src, f"{path}: missing functionName or objectSource")
+    fn_name, source = m_fn.group(1), m_src.group(1)
+
+    bytes_map = {}
+    for idx_s, body in re.findall(r'^def bytes(\d+) : ByteArray := ByteArray\.mk #\[([\s\S]*?)^\]', text, re.M):
+        bytes_map[int(idx_s)] = bytes(int(h, 16) for h in re.findall(r'0x([0-9a-fA-F]{2})', body))
+
+    if isa == "arm64":
+        words_map = {}
+        for idx_s, body in re.findall(r'^def words(\d+) : Array \(BitVec 32\) := #\[([\s\S]*?)^\]', text, re.M):
+            words = [int(h, 16) for h in re.findall(r'0x([0-9a-fA-F]{8})#32', body)]
+            words_map[int(idx_s)] = b"".join(w.to_bytes(4, "little") for w in words)
+        for idx, b in bytes_map.items():
+            require(words_map.get(idx) == b, f"{path}: words{idx} differs from bytes{idx}")
+
+    relocs_map = {}
+    for idx_s, body in re.findall(r'^def relocations(\d+) : List Relocation := \[([\s\S]*?)^\]', text, re.M):
+        relocs_map[int(idx_s)] = [
+            (int(off, 16), tgt, kind)
+            for off, tgt, kind in re.findall(r'⟨0x([0-9a-fA-F]+), "([^"]*)", "([^"]*)"⟩', body)
+        ]
+
+    require(bytes_map and bytes_map.keys() == relocs_map.keys(), f"{path}: mismatched bytes/relocations definitions")
+
+    m_var = re.search(r'^def variants : List Variant := \[([\s\S]*?)^\]', text, re.M)
+    require(m_var, f"{path}: missing variants table")
+    variants = []
+    for os_s, preset_s, fk_s, idx_s in re.findall(
+        r'⟨(none|some \.\w+), \.(\w+), (none|some \.\w+), (\d+)⟩', m_var.group(1)
+    ):
+        os_opt = None if os_s == "none" else os_s.split(".")[1]
+        fk_opt = None if fk_s == "none" else fk_s.split(".")[1]
+        idx = int(idx_s)
+        require(idx in bytes_map, f"{path}: variant references missing imageIdx {idx}")
+        variants.append((os_opt, preset_s, fk_opt, idx))
+    require(variants, f"{path}: empty variants table")
+    return fn_name, source, bytes_map, relocs_map, variants
+
+
+# ------------------------------------------------------------------ Verification
+
+def module_closure(root, modules):
+    """Return set of transitive imported Lean module names from `modules`."""
+    seen = set()
+    todo = list(modules)
+    bases = ("lean/Reference", "lean/Models", "lean/Proofs", "lean/Imports/ethlib", "tests/runner/lean")
+    while todo:
+        mod = todo.pop()
+        if mod in seen:
+            continue
+        seen.add(mod)
+        rel = mod.replace(".", "/") + ".lean"
+        for base in bases:
+            p = root / base / rel
+            if p.is_file():
+                text = p.read_text(encoding="utf-8")
+                todo.extend(re.findall(r"(?m)^\s*(?:public\s+)?import\s+([\w.']+)", text))
+                break
+    return seen
+
+
+def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
+    """Verify all registered (or `only_fn`) proofs for `isa` against built objects & archives."""
+    build_dir = build_dir or (root / "build")
+    reg = reg_mod.load(root)
+    entries = dict(reg_mod.entries(reg, isa))
+    oses = OSES[isa]
+    targets = list(reg_mod.TARGETS[isa])
+
+    if only_fn is not None:
+        require(only_fn in entries, f"{only_fn}: not registered for {isa} in lean/verification-scope.json")
+        selected = {only_fn: entries[only_fn]}
+    else:
+        selected = entries
+
+    if not selected:
+        return {
+            "isa": isa,
+            "functions": 0,
+            "checked_targets": targets,
+            "records": [],
+        }
+
+    # Cache parsed objects and archive members so checking many functions is fast.
+    obj_cache = {}
+    arch_cache = {}
+
+    def get_obj(os_name, preset, source, fork):
+        key = (os_name, preset, source, fork)
+        if key not in obj_cache:
+            p = object_path(build_dir, os_name, isa, preset, source, fork)
+            require(p.is_file(), f"missing built object: {p}")
+            raw = p.read_bytes()
+            obj = parse_object(raw, os_name, isa)
+            min_align = 2 if isa == "riscv64" else 16
+            require(obj.text_align >= min_align, f"{p}: .text alignment {obj.text_align} < {min_align}")
+            obj_cache[key] = (p, raw, obj)
+        return obj_cache[key]
+
+    def get_archive(os_name, preset, lx=False):
+        key = (os_name, preset, lx)
+        if key not in arch_cache:
+            suffix = "-lx.a" if lx else ".a"
+            p = build_dir / f"{os_name}-{isa}" / f"liblantern-{preset}{suffix}"
+            require(p.is_file(), f"missing built archive: {p}")
+            arch_cache[key] = parse_archive(p.read_bytes())
+        return arch_cache[key]
+
+    # Verify archive member equality once per (os, preset, object) encountered.
+    checked_archive_objs = set()
+    records = []
+    target_ok = {t: True for t in targets}
+
+    for fn_name, entry in selected.items():
+        img_path = lean_image_path(root, isa, fn_name)
+        require(img_path.is_file(), f"{fn_name}: missing Lean image {img_path.relative_to(root)}")
+        expected_mod = lean_module_name(isa, fn_name)
+        closure = module_closure(root, entry.get("modules", []))
+        require(expected_mod in closure,
+                f"{fn_name}: proof modules {entry.get('modules')} do not transitively import {expected_mod}")
+
+        parsed_fn, source, bytes_map, relocs_map, variants = parse_lean_image(img_path, isa)
+        require(parsed_fn == fn_name, f"{img_path}: functionName {parsed_fn!r} != {fn_name!r}")
+
+        detected_src, detected_forks, detected_oses = find_function_source(build_dir, isa, fn_name)
+        if source in ("common", "app", "fork"):
+            # Allow `common` functions that also exist in `app`/`fork` to verify against their primary source.
+            require(source == detected_src or (source in ("app", "fork") and fn_name in get_obj("linux", "mainnet", source, detected_forks[0])[2].functions),
+                    f"{fn_name}: objectSource {source!r} invalid")
+        else:
+            require(source == detected_src, f"{fn_name}: objectSource {source!r} != {detected_src!r}")
+
+        expected_forks = detected_forks if source == "fork" else [None]
+        expected_oses = detected_oses if source in ("shell", "entry") else list(oses)
+
+        var_map = {}
+        for os_opt, preset, fk_opt, idx in variants:
+            target_oses = expected_oses if os_opt is None else [os_opt]
+            for os_n in target_oses:
+                k = (os_n, preset, fk_opt)
+                require(k not in var_map, f"{fn_name}: duplicate variant for {k}")
+                var_map[k] = (bytes_map[idx], relocs_map[idx])
+
+        for os_n in expected_oses:
+            for preset in PRESETS:
+                if source == "entry" and preset == "minimal":
+                    # entry.o is a single file per target (independent of preset)
+                    pass
+                for fk in expected_forks:
+                    k = (os_n, preset, fk)
+                    if source == "entry" and k not in var_map and (os_n, "mainnet", None) in var_map:
+                        k = (os_n, "mainnet", None)
+                    require(k in var_map, f"{fn_name}: missing variant for {k}")
+                    exp_bytes, exp_relocs = var_map[k]
+
+                    p, raw_obj, obj = get_obj(os_n, preset, source, fk)
+                    if source != "entry":
+                        arch_key = (os_n, preset, source, fk)
+                        if arch_key not in checked_archive_objs:
+                            members = get_archive(os_n, preset, lx=False)
+                            member_name = f"{fk}.o" if source == "fork" else f"{source}.o"
+                            require(members.get(member_name) == raw_obj,
+                                    f"{os_n}-{isa}/{preset}: liblantern-{preset}.a({member_name}) differs from {p.name}")
+                            if isa != "riscv64" and source != "shell":
+                                lx_members = get_archive(os_n, preset, lx=True)
+                                require(member_name in lx_members,
+                                        f"{os_n}-{isa}/{preset}: missing {member_name} in liblantern-{preset}-lx.a")
+                            checked_archive_objs.add(arch_key)
+
+                    nslice = normalize_slice(obj, fn_name, ref_reloc_offsets=exp_relocs, expected_len=len(exp_bytes))
+                    if isa == "riscv64":
+                        check_riscv_instruction_boundaries(nslice.bytes)
+                    require(nslice.bytes == exp_bytes,
+                            f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): object bytes differ from {img_path.name}")
+                    require(nslice.relocations == exp_relocs,
+                            f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): relocations differ from {img_path.name}")
+
+        records.append({
+            "function": fn_name,
+            "source": source,
+            "image_module": expected_mod,
+            "variants_checked": len(expected_oses) * len(PRESETS) * len(expected_forks),
+            "unique_images": len(bytes_map),
+            "image_sha256": hashlib.sha256(img_path.read_bytes()).hexdigest(),
+        })
+
+    return {
+        "isa": isa,
+        "functions": len(records),
+        "checked_targets": [t for t in targets if target_ok[t]],
+        "records": records,
+    }
