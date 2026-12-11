@@ -25,6 +25,7 @@ import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBlobParameters
+import LanternReference.GetBlockRoot
 import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetCommitteeIndices
@@ -67,6 +68,7 @@ import LanternReference.IsSlashableValidator
 import LanternReference.IsValidDependentRoot
 import LanternReference.IsValidGenesisState
 import LanternReference.IsWithinSlotRange
+import LanternReference.KzgCommitmentToVersionedHash
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short
 import LanternReference.U256Lo

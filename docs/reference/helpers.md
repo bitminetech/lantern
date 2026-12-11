@@ -982,11 +982,18 @@ lantern_get_block_root(state, epoch, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the root.
-- `LANTERN_INVALID_BLOCK_ROOT_SLOT`: the check of lantern_get_block_root_at_slot failed.
+- `LANTERN_INVALID_BLOCK_ROOT_SLOT`: the check of lantern_get_block_root_at_slot failed (`!(start_slot < state.slot)` or `SLOTS_PER_HISTORICAL_ROOT < state.slot - start_slot`); `out` is unwritten.
+- `LANTERN_INVALID_OVERFLOW`: `epoch * SLOTS_PER_EPOCH` overflows `u64`; `out` is unwritten.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), a readable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `epoch` (`Fits epoch 8`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`Fits out 32`), with `out` disjoint from `state` (`Apart out 32 state (beaconStateMinBytes preset)`) and `epoch` (`Apart out 32 epoch 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_compute_start_slot_at_epoch(epoch, &slot)` using an 8-byte aligned stack scratch slot for `slot`. If `lantern_compute_start_slot_at_epoch` returns `LANTERN_INVALID_OVERFLOW` (`4`), leaves `out` and all other non-stack memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+- Otherwise calls `lantern_get_block_root_at_slot(state, &slot, out)`, returning its status (`LANTERN_OK` (`0`) after writing `EthLib.Consensus.Accessors.getBlockRoot` / `state.block_roots[start_slot % SLOTS_PER_HISTORICAL_ROOT]` to `out`, or `LANTERN_INVALID_BLOCK_ROOT_SLOT` (`2`) with `out` unchanged) and leaving all other non-stack memory unchanged.
 
 ### Function never
 
@@ -1003,6 +1010,16 @@ lantern_get_block_root(state, epoch, out) -> status
 - Symbol: `lantern_<fork>_get_block_root` in the object of every fork, with `_` before it on macOS; `lantern_get_block_root` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBlockRoot.lean`: `Lantern.Reference.GetBlockRoot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Accessors.getBlockRoot`), with `Lantern.Reference.GetBlockRoot.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_compute_start_slot_at_epoch", "lantern_get_block_root_at_slot"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_block_root.Equal`): `Lantern.X86_64.lantern_get_block_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 16 / 28 / 32 / 39`, `stackBound = 56`: `48` own + `8` callee).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_block_root.Equal`): `Lantern.ARM64.lantern_get_block_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14 / 25 / 28 / 35`, `stackBound = 48`: `48` own + `0` callee).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_block_root.Equal`): `Lantern.RISCV64.lantern_get_block_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 46` mainnet / `45` minimal, `stackBound = 48`: `48` own + `0` callee).
 
 ## Function `lantern_get_randao_mix`
 

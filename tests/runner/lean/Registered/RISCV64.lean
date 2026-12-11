@@ -88,6 +88,8 @@ import Registered.RISCV64.lantern_get_blob_parameters.Statement
 import Registered.RISCV64.lantern_get_blob_parameters.Axioms
 import Registered.RISCV64.lantern_get_block_root_at_slot.Statement
 import Registered.RISCV64.lantern_get_block_root_at_slot.Axioms
+import Registered.RISCV64.lantern_get_block_root.Statement
+import Registered.RISCV64.lantern_get_block_root.Axioms
 import Registered.RISCV64.lantern_is_valid_dependent_root.Statement
 import Registered.RISCV64.lantern_is_valid_dependent_root.Axioms
 import Registered.RISCV64.lantern_update_next_withdrawal_builder_index.Statement
@@ -154,5 +156,7 @@ import Registered.RISCV64.lantern_decrease_balance.Statement
 import Registered.RISCV64.lantern_decrease_balance.Axioms
 import Registered.RISCV64.lantern_get_builder_balance_after_withdrawals.Statement
 import Registered.RISCV64.lantern_get_builder_balance_after_withdrawals.Axioms
+import Registered.RISCV64.lantern_kzg_commitment_to_versioned_hash.Statement
+import Registered.RISCV64.lantern_kzg_commitment_to_versioned_hash.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

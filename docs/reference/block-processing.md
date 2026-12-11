@@ -2121,6 +2121,15 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, non-wrapping 48-byte `KZGCommitment` pointer `kzg_commitment` (`Fits kzg_commitment 48`) and an 8-byte aligned, writable, non-wrapping 32-byte `Bytes32` output pointer `out` (`out % 8 = 0`, `Fits out 32`), byte-disjoint from `kzg_commitment` (`Apart kzg_commitment 48 out 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`688` bytes on x86-64 including `656` for `lantern_sha256_short`, `592` bytes on ARM64 including `560` for `lantern_sha256_short`, `656` bytes on RISC-V including `624` for `lantern_sha256_short`), readable `kzg_commitment`, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_sha256_short(kzg_commitment, 48, out)` to compute `sha256(kzg_commitment)`, overwrites byte 0 of `out` with `VERSIONED_HASH_VERSION_KZG` (`0x01`), leaves all non-stack and non-`out` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.Cryptography.Kzg.VersionedHash.kzgCommitmentToVersionedHash`.
+
 ### Function never
 
 - Makes an OS call.
@@ -2136,6 +2145,16 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 - Symbol: `lantern_<fork>_kzg_commitment_to_versioned_hash` in the object of deneb to gloas, with `_` before it on macOS; `lantern_kzg_commitment_to_versioned_hash` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `kzg_commitment`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/KzgCommitmentToVersionedHash.lean`: `Lantern.Reference.KzgCommitmentToVersionedHash.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Cryptography.Kzg.VersionedHash.kzgCommitmentToVersionedHash`) via `Lantern.Reference.ExternalBridge`, with `Lantern.Reference.KzgCommitmentToVersionedHash.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_kzg_commitment_to_versioned_hash.Equal`): `Lantern.X86_64.lantern_kzg_commitment_to_versioned_hash.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 + Lantern.X86_64.lantern_sha256_short.stepBound m ⟨a.kzg_commitment, 48, a.out⟩`, `stackBound = 688`, composed with `Lantern.X86_64.lantern_sha256_short.equal`).
+- **ARM64** (`LanternProofs.ARM64.lantern_kzg_commitment_to_versioned_hash.Equal`): `Lantern.ARM64.lantern_kzg_commitment_to_versioned_hash.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9012`, `stackBound = 592`, composed with `Lantern.ARM64.lantern_sha256_short.equal`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_kzg_commitment_to_versioned_hash.Equal`): `Lantern.RISCV64.lantern_kzg_commitment_to_versioned_hash.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14 + (17 + 6 * 48 + 2 * (Crypto.RISCV64.callCode 48).length)`, `stackBound = 656`, composed with `Lantern.RISCV64.lantern_sha256_short.equal`).
 
 ## Function `lantern_compute_time_at_slot`
 
