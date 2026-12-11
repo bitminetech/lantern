@@ -68,6 +68,8 @@ import LanternModels.X86_64.lantern_is_valid_dependent_rootImage
 import LanternModels.X86_64.lantern_is_valid_genesis_stateImage
 import LanternModels.X86_64.lantern_is_within_slot_rangeImage
 import LanternModels.X86_64.lantern_kzg_commitment_to_versioned_hashImage
+import LanternModels.X86_64.lantern_max_compressed_lenImage
+import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_sha256_shortImage
 import LanternModels.X86_64.lantern_u256_loImage
@@ -154,6 +156,8 @@ import LanternProofs.X86_64.lantern_is_valid_dependent_root.Equal
 import LanternProofs.X86_64.lantern_is_valid_genesis_state.Equal
 import LanternProofs.X86_64.lantern_is_within_slot_range.Equal
 import LanternProofs.X86_64.lantern_kzg_commitment_to_versioned_hash.Equal
+import LanternProofs.X86_64.lantern_max_compressed_len.Equal
+import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_sha256_short.Equal
 import LanternProofs.X86_64.lantern_u256_lo.Equal

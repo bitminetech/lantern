@@ -2130,6 +2130,16 @@ lantern_on_tick_per_slot(store, time_ms)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `time_ms`.
 
+### Reference
+
+- `lean/Reference/LanternReference/OnTickPerSlot.lean`: `Lantern.Reference.OnTickPerSlot.spec` backed by `EthLib.Consensus.ForkChoice.Handlers.onTickPerSlot` across both presets (`mainnet` and `minimal`) and tail-calling verified `lantern_update_checkpoints`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_on_tick_per_slot.Equal`): `Lantern.X86_64.lantern_on_tick_per_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 43`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_on_tick_per_slot.Equal`): `Lantern.ARM64.lantern_on_tick_per_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 45`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal`): `Lantern.RISCV64.lantern_on_tick_per_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 52`, `stackBound = 0`).
+
 ## Function `lantern_payload_vote`
 
 payload_timeliness or payload_data_availability of a block node: more than half of the PTC voted the value.

@@ -69,6 +69,8 @@ import LanternReference.IsValidDependentRoot
 import LanternReference.IsValidGenesisState
 import LanternReference.IsWithinSlotRange
 import LanternReference.KzgCommitmentToVersionedHash
+import LanternReference.MaxCompressedLen
+import LanternReference.OnTickPerSlot
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short
 import LanternReference.U256Lo

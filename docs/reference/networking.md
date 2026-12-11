@@ -785,6 +785,16 @@ lantern_max_compressed_len(n, out) -> status
 - `LANTERN_OK`: `out` holds the length.
 - `LANTERN_INVALID_OVERFLOW`: the length does not fit in a u64.
 
+### Caller must
+
+- Pass 8-byte aligned, non-wrapping pointers `n` (8-byte readable `u64`) and `out` (8-byte writable `u64`) that are byte-disjoint (`Apart a.n 8 a.out 8`), obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller stack frame.
+
+### Function does
+
+- Reads the `u64` value at `n` and calls `lantern_compressed_len` to compute `32 + n + n // 6`.
+- If it fits in a `u64`, writes the 8-byte `u64` length to `out` and returns `LANTERN_OK` (`0`).
+- On 64-bit overflow, leaves `out` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+
 ### Function never
 
 - Makes an OS call.
@@ -800,6 +810,19 @@ lantern_max_compressed_len(n, out) -> status
 - Symbol: `lantern_<fork>_max_compressed_len` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_max_compressed_len` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `n`, `out`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.ReqResp.Encoding.maxCompressedLen`.
+- Lean contract: `LanternReference.MaxCompressedLen` (`Lantern.Reference.MaxCompressedLen.spec`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.MaxCompressedLen` (`Lantern.Reference.MaxCompressedLen`).
+- **x86-64** (`LanternProofs.X86_64.lantern_max_compressed_len.Equal`): `Lantern.X86_64.lantern_max_compressed_len.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15`, `stackBound = 16`).
+- **ARM64** (`LanternProofs.ARM64.lantern_max_compressed_len.Equal`): `Lantern.ARM64.lantern_max_compressed_len.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 32`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_max_compressed_len.Equal`): `Lantern.RISCV64.lantern_max_compressed_len.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6 + (if 2 ^ 64 ≤ n + 32 then 6 else 8) + (if 2 ^ 64 ≤ boundNat n then 5 else 7)`, `stackBound = 32`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_max_compressed_len`.
 
 ## Function `lantern_max_message_size`
 

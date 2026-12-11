@@ -158,5 +158,9 @@ import Registered.ARM64.lantern_get_builder_balance_after_withdrawals.Statement
 import Registered.ARM64.lantern_get_builder_balance_after_withdrawals.Axioms
 import Registered.ARM64.lantern_kzg_commitment_to_versioned_hash.Statement
 import Registered.ARM64.lantern_kzg_commitment_to_versioned_hash.Axioms
+import Registered.ARM64.lantern_on_tick_per_slot.Statement
+import Registered.ARM64.lantern_on_tick_per_slot.Axioms
+import Registered.ARM64.lantern_max_compressed_len.Statement
+import Registered.ARM64.lantern_max_compressed_len.Axioms
 
 /-! Registered `equal` claims for ARM64. -/
