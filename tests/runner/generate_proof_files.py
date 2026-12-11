@@ -101,9 +101,31 @@ def axioms_file(reg, function, isa):
     return "\n".join(lines)
 
 
+def external_callees_file(reg, isa):
+    ext = reg_mod.external_callees(reg, isa)
+    mods = []
+    names = []
+    for _, meta in sorted(ext.items()):
+        for m in (meta["source_module"], meta["bridge_module"]):
+            if m not in mods:
+                mods.append(m)
+        for thm in (meta["theorem"], meta["bridge_theorem"]):
+            if thm not in names:
+                names.append(thm)
+    lines = [HEADER] + [f"import {m}" for m in mods] + [
+        "import Lean.Elab.Command",
+        "import Lean.Util.CollectAxioms",
+        "",
+        audit(names, f"{isa} external"),
+    ]
+    return "\n".join(lines)
+
+
 def isa_file(reg, isa):
     ns = reg_mod.NAMESPACE[isa]
     lines = [HEADER]
+    if reg_mod.external_callees(reg, isa):
+        lines.append(f"import Registered.{ns}.ExternalCallees")
     lines += [
         f"import Registered.{ns}.{f}.{part}"
         for f, _ in reg_mod.entries(reg, isa)
@@ -123,6 +145,8 @@ def outputs():
     files = {}
     for isa in reg_mod.ISAS:
         ns = reg_mod.NAMESPACE[isa]
+        if reg_mod.external_callees(reg, isa):
+            files[LEAN / f"Registered/{ns}/ExternalCallees.lean"] = external_callees_file(reg, isa)
         for function, _ in reg_mod.entries(reg, isa):
             files[LEAN / f"Registered/{ns}/{function}/Statement.lean"] = statement_file(reg, function, isa)
             files[LEAN / f"Registered/{ns}/{function}/Axioms.lean"] = axioms_file(reg, function, isa)

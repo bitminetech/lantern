@@ -224,3 +224,23 @@ open Lantern.Proofs.RISCV64.SailData.Mem
 
 - **Loops — use `Nat.strongRecOn` instead of `termination_by`**: For loop induction/simulation proofs, prefer `Nat.strongRecOn` over `termination_by` to avoid `PreDefinition.wfRecursion` elaboration timeouts.
 - **Bitvector lemmas — use `by decide` (not `bv_decide`)**: Use `by decide` on small bitvector lemmas rather than `bv_decide`, which introduces `Lean.ofReduceBool` / `_native.bv_decide` axioms that fail `Axioms.lean`.
+
+---
+
+## 5. External Callee Bridge (`CryptoCall` / `SszCall`)
+
+When verifying a `lantern` function that calls an external dependency (`crypto_sha256`, etc.):
+
+1. **Staging & Lake Libraries (`prepare_bridge.py`)**:
+   - `tests/runner/prepare_bridge.py` stages `build/deps/asm-crypto` and `build/deps/asm-ssz` into `build/bridge/{ethlib,crypto,ssz}` with namespace isolation (`EthLib` -> `EthLib784`), leaving `lean/Imports/ethlib` (`EthLib@1db5572e`) completely untouched (`check_ethlib.py` passes).
+   - `check_proofs.py` runs `prepare_bridge.py` automatically if `build/bridge/` is missing or stale.
+2. **EthLib Equivalence (`LanternReference.ExternalBridge`)**:
+   - Use `Lantern.Reference.ExternalBridge.byteListAt m inAddr`, `byteListAt_wellFormed`, `crypto_sha256_digest_eq`, and `holdsBytes_of_digestBytes32` to bridge `Crypto.Reference.sha256` digests (`EthLib784`) directly into `Lantern.Reference.HoldsBytes` over `EthLib@1db5572e`.
+3. **3-ISA `crypto_sha256` Bridges (`LanternProofs.<ISA>.CryptoCall`)**:
+   - **x86-64**: `Lantern.Proofs.X86_64.CryptoCall.sha256_call` (`fetchWithSha`, `fetchWithSha_sha`, `lift_sha`, `closes_append_sha`, `calls_empty_of_scalar`).
+   - **ARM64**: `Lantern.Proofs.ARM64.CryptoCall.sha256_call` (`dwalk_of_staticPath`, `dwalk_transfer`, `dwalk_bind0`, `permitted_not_call`).
+   - **RISC-V RV64**: `Lantern.Proofs.RISCV64.CryptoCall.sha256_call` (`toCryptoCPU`, `ofCryptoCPU`, `scalarBoard_to_crypto`, `stateAgrees_to_crypto`, `stepScalar_lift`, `runToReturn_lift`).
+4. **3-ISA `ssz_hash_tree_root` Bridges (`LanternProofs.<ISA>.SszCall`)**:
+   - Hypothesis-parameterized bridge (`SszCalleeHyp`, `hash_tree_root_call_of_equal`, `hash_tree_root_ok_of_sufficient`) against `Lantern.Reference.ExternalBridge.sszHashTreeRootSpec` (`Ssz.Contract.HashTreeRoot.spec`).
+   - Note: Only `crypto_sha256` is registered under `equal.isas.<isa>.external_callees` in `lean/verification-scope.json` at current pins (`asm-crypto@160e3959` builds `sha256` cleanly, whereas `Proofs.Keccak256.*` fails Lean 4.36.0 elaboration and `asm-ssz@c2761db2` fails `lake build` on `SszProofs.*.ssz_hash_tree_root`). Do not register unbuilt external callees; `check_proofs.py` and `check_<isa>_artifacts.py` enforce `external_callees` axioms, `leanchecker --fresh`, `calls.txt`, and `deps/crypto-sha256.o` SHA-256 hashes across all 7 targets.
+EOF'

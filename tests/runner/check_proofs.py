@@ -25,8 +25,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import proof_registration as reg_mod  # noqa: E402
+import artifact_common as ac  # noqa: E402
+import check_lean_sources as cls_mod  # noqa: E402
 import generate_proof_files as gen  # noqa: E402
+import prepare_bridge  # noqa: E402
+import proof_registration as reg_mod  # noqa: E402
 
 ROOT = reg_mod.ROOT
 OUT = ROOT / "build/verification"
@@ -68,7 +71,16 @@ def python(script, *args, output=None):
 
 def module_file(module):
     rel = module.replace(".", "/") + ".lean"
-    for base in ("lean/Reference", "lean/Models", "lean/Proofs", "lean/Imports/ethlib", "tests/runner/lean"):
+    for base in (
+        "lean/Reference",
+        "lean/Models",
+        "lean/Proofs",
+        "lean/Imports/ethlib",
+        "tests/runner/lean",
+        "build/bridge/crypto",
+        "build/bridge/ethlib",
+        "build/bridge/ssz",
+    ):
         path = ROOT / base / rel
         if path.exists():
             return path
@@ -144,6 +156,8 @@ def _batch_lake_builds(isa_groups, reg, skip, only_functions):
             "ns": ns,
             "all_entries": all_entries,
             "entries": entries,
+            "ext_callees": reg_mod.external_callees(reg, isa),
+            "ext_axioms_ok": {},
             "statement": {},
             "axioms": {},
             "reg_built": False,
@@ -185,6 +199,26 @@ def _batch_lake_builds(isa_groups, reg, skip, only_functions):
                     ax_ok, ax_txt = run(["lake", "build", tgt], f"{isa}/{fn}-axioms.log")
                     per_isa[isa]["axioms"][fn] = ax_ok and axioms_passed(
                         ax_txt, f"{isa} {fn}", gen.entry_theorems(e)
+                    )
+        ext_targets = [
+            (isa, f"Registered.{per_isa[isa]['ns']}.ExternalCallees")
+            for isa in isa_groups
+            if per_isa[isa]["ext_callees"]
+        ]
+        if ext_targets:
+            ok, out_txt = run(["lake", "build", *(t for _, t in ext_targets)], "batch-ext-axioms.log")
+            for isa, tgt in ext_targets:
+                ext = per_isa[isa]["ext_callees"]
+                if ok:
+                    ext_txt = out_txt
+                    ext_built = True
+                    (OUT / f"{isa}/external-axioms.log").parent.mkdir(parents=True, exist_ok=True)
+                    (OUT / f"{isa}/external-axioms.log").write_text(out_txt, encoding="utf-8")
+                else:
+                    ext_built, ext_txt = run(["lake", "build", tgt], f"{isa}/external-axioms.log")
+                for cname, meta in ext.items():
+                    per_isa[isa]["ext_axioms_ok"][cname] = ext_built and axioms_passed(
+                        ext_txt, f"{isa} external", [meta["theorem"], meta["bridge_theorem"]]
                     )
 
     if "kernel_replay" not in skip and only_functions is None:
@@ -305,6 +339,30 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None,
         steps["modules"] = bool(prebuilt["modules_ok"])
 
     failing = {ROOT / f for f in sources["failures"]}
+    ext_callees = prebuilt["ext_callees"]
+    ext_verified = {}
+    if ext_callees:
+        ext_obj_ok = False
+        if "built_code" in skip:
+            ext_obj_ok = True
+        else:
+            try:
+                ac.verify_external_callees(isa, root=ROOT)
+                ext_obj_ok = True
+            except Exception:
+                ext_obj_ok = False
+        ext_kr_ok = True
+        if "kernel_replay" not in skip:
+            ext_kr_ok = kernel_replay(
+                f"Registered.{ns}.ExternalCallees", f"{isa}/external-kernel.log", lean_path=lean_path
+            )[0]
+        for cname, meta in ext_callees.items():
+            ext_closure = closure([meta["source_module"], meta["bridge_module"]])
+            ext_src_ok = all(not cls_mod.findings(p) for p in ext_closure)
+            ext_ax_ok = True if "axioms" in skip else bool(prebuilt["ext_axioms_ok"].get(cname))
+            ext_verified[cname] = deps_ok and not problems and ext_src_ok and ext_ax_ok and ext_kr_ok and ext_obj_ok
+        steps["external_callees"] = ext_verified
+
     calls = {}
     calls_path = ROOT / f"build/linux-{isa}/calls.txt"
     if calls_path.exists():
@@ -326,7 +384,7 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None,
             "axioms": bool(axioms.get(fn)) and not tainted,
             "kernel_replay": fn_kr is True,
             "built_code": dict(code),
-            "callees": True if not calls.get(fn) else all(c in all_entries for c in calls[fn]),
+            "callees": True if not calls.get(fn) else all((c in all_entries) or ext_verified.get(c, False) for c in calls[fn]),
         }
         proved = (
             all(checks[k] is True for k in ("registration", "statement", "axioms", "kernel_replay", "callees"))
@@ -391,6 +449,7 @@ def main(argv):
     if not version.startswith("Lean (version 4.36.0,"):
         sys.exit(f"expected pinned Lean 4.36.0, found: {version}")
     OUT.mkdir(parents=True, exist_ok=True)
+    prepare_bridge.main()
     deps_ok, _ = python("check_ethlib.py", output="dependencies.json")
     _, src_text = python("check_lean_sources.py", output="sources.json")
     sources = json.loads(src_text)

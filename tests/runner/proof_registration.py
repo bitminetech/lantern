@@ -17,10 +17,28 @@ TARGETS = {
 ALLOWED_AXIOMS = ["propext", "Classical.choice", "Quot.sound"]
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*")
 ENTRY_KEYS = {"theorem", "step_bound", "machine", "public_trace", "modules", "facts", "non_vacuity", "kind"}
+EXTERNAL_CALLEE_KEYS = {
+    "package",
+    "commit",
+    "source_module",
+    "theorem",
+    "bridge_module",
+    "bridge_theorem",
+    "object_relpath",
+    "object_sha256",
+}
+
+
+def load_scope(root=ROOT):
+    return json.loads((root / "lean/verification-scope.json").read_text(encoding="utf-8"))
 
 
 def load(root=ROOT):
-    return json.loads((root / "lean/verification-scope.json").read_text(encoding="utf-8"))["equal"]
+    return load_scope(root)["equal"]
+
+
+def external_callees(reg, isa):
+    return reg["isas"][isa].get("external_callees", {})
 
 
 def functions(reg):
@@ -57,6 +75,33 @@ def problems(reg, documented=None):
         for a in info.get("assumptions", []):
             if not a.get("assumption") or not a.get("established_by"):
                 found.append(f"{isa}: every assumption needs who establishes it")
+        ext_deps = load_scope(ROOT).get("external_deps", {})
+        for cname, ext in info.get("external_callees", {}).items():
+            where = f"external callee {cname} on {isa}"
+            missing_ext = EXTERNAL_CALLEE_KEYS - set(ext)
+            extra_ext = set(ext) - EXTERNAL_CALLEE_KEYS
+            if missing_ext:
+                found.append(f"{where}: missing keys {sorted(missing_ext)}")
+            if extra_ext:
+                found.append(f"{where}: unknown keys {sorted(extra_ext)}")
+            pkg = ext.get("package", "")
+            if pkg not in ext_deps:
+                found.append(f"{where}: unknown package {pkg!r}")
+            elif ext.get("commit") != ext_deps[pkg]:
+                found.append(f"{where}: commit {ext.get('commit')!r} != pinned {ext_deps[pkg]!r}")
+            for k in ("source_module", "theorem", "bridge_module", "bridge_theorem"):
+                if k in ext and not NAME.fullmatch(ext[k]):
+                    found.append(f"{where}: {k} must be one Lean name")
+            bmod = ext.get("bridge_module", "")
+            if bmod and not (ROOT / "lean/Proofs" / (bmod.replace(".", "/") + ".lean")).exists():
+                found.append(f"{where}: bridge_module {bmod} has no source file")
+            hashes = ext.get("object_sha256", {})
+            if not isinstance(hashes, dict) or set(hashes) != set(TARGETS.get(isa, [])):
+                found.append(f"{where}: object_sha256 must cover targets {TARGETS.get(isa, [])}")
+            else:
+                for tgt, hval in hashes.items():
+                    if not isinstance(hval, str) or not re.fullmatch(r"[0-9a-f]{64}", hval):
+                        found.append(f"{where}: invalid sha256 for {tgt}")
     for function, f in reg["functions"].items():
         if not (function.startswith("lantern_") or function in {"_start", "main", "mainCRTStartup"}):
             found.append(f"{function}: not a lantern function name")

@@ -64,7 +64,23 @@
             "assumption": "Entry state satisfies Lantern.Proofs.X86_64.Contract.Admissible (System V ABI, aligned non-wrapping stack, apart readable/writable regions, grants)",
             "established_by": "checked caller proof for L0/L1 callees; trusted external caller/shell for entry points"
           }
-        ]
+        ],
+        "external_callees": {
+          "crypto_sha256": {
+            "package": "asm-crypto",
+            "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+            "source_module": "Proofs.X86_64.SerialContract",
+            "theorem": "Crypto.X86_64.sha256_serial_contract",
+            "bridge_module": "LanternProofs.X86_64.CryptoCall",
+            "bridge_theorem": "Lantern.Proofs.X86_64.CryptoCall.sha256_call",
+            "object_relpath": "deps/crypto-sha256.o",
+            "object_sha256": {
+              "linux-x86_64": "00122dee958bdfbd2d2a418721a943ecb3aeb1420d0f4e248c0f17c6b56f7dad",
+              "windows-x86_64": "00e70ba8cfe1f9545657d172f7b29bcf014d499ff4b911763ad8bbc3bb1a13d7",
+              "macos-x86_64": "f7fb241caaab86bd236cce79b3c53d077137fa25cacf64c4d5db43bb94bcfe1a"
+            }
+          }
+        }
       },
       "arm64": {
         "label": "ARM64",
@@ -89,7 +105,23 @@
             "assumption": "Entry state satisfies Lantern.Proofs.ARM64.Contract.Admissible (AAPCS64, 16-byte SP alignment, apart regions, grants)",
             "established_by": "checked caller proof for L0/L1 callees; trusted external caller/shell for entry points"
           }
-        ]
+        ],
+        "external_callees": {
+          "crypto_sha256": {
+            "package": "asm-crypto",
+            "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+            "source_module": "Proofs.ARM64.ImportedVerifiedCall",
+            "theorem": "Crypto.ARM64.Imported.sha256_callable",
+            "bridge_module": "LanternProofs.ARM64.CryptoCall",
+            "bridge_theorem": "Lantern.Proofs.ARM64.CryptoCall.sha256_call",
+            "object_relpath": "deps/crypto-sha256.o",
+            "object_sha256": {
+              "linux-arm64": "acadccb8930d8ea3501ed9b3e24f117eff560aa3bf0b8229aa4d3a931d611973",
+              "windows-arm64": "300cb5bc8dfbce2a3de5a580f6e3fc98caecbb7329870bb920ce14d6316c3f96",
+              "macos-arm64": "60f235745a49ccd59038e25db6ab59ca00cc2bc52bc16fdfb56d047552e5d337"
+            }
+          }
+        }
       },
       "riscv64": {
         "label": "RISC-V",
@@ -112,7 +144,21 @@
             "assumption": "Entry state satisfies Lantern.Proofs.RISCV64.Contract.Admissible (LP64D, 16-byte SP alignment, RAM window, apart regions, grants)",
             "established_by": "checked caller proof for L0/L1 callees; trusted external caller/shell for entry points"
           }
-        ]
+        ],
+        "external_callees": {
+          "crypto_sha256": {
+            "package": "asm-crypto",
+            "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+            "source_module": "Proofs.RISCV64.SailCall",
+            "theorem": "Crypto.RISCV64.SailPort.sha256_sail_call",
+            "bridge_module": "LanternProofs.RISCV64.CryptoCall",
+            "bridge_theorem": "Lantern.Proofs.RISCV64.CryptoCall.sha256_call",
+            "object_relpath": "deps/crypto-sha256.o",
+            "object_sha256": {
+              "linux-riscv64": "779898bfb34a549c0eda4826bee6c7c53db27e8b4830d1a92d11a44b8a372231"
+            }
+          }
+        }
       }
     },
     "functions": {
@@ -1235,6 +1281,204 @@
           "non_vacuity": "Lantern.RISCV64.lantern_compute_fork_version.nonVacuity",
           "modules": [
             "LanternProofs.RISCV64.lantern_compute_fork_version.Equal"
+          ]
+        }
+      },
+      "lantern_has_execution_withdrawal_credential": {
+        "contract": "Lantern.Reference.HasExecutionWithdrawalCredential",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_has_execution_withdrawal_credential.equal",
+          "step_bound": "Lantern.X86_64.lantern_has_execution_withdrawal_credential.stepBound",
+          "machine": "Lantern.X86_64.lantern_has_execution_withdrawal_credential.machine",
+          "public_trace": "Lantern.X86_64.lantern_has_execution_withdrawal_credential.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_has_execution_withdrawal_credential.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_has_execution_withdrawal_credential.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_has_execution_withdrawal_credential.equal",
+          "step_bound": "Lantern.ARM64.lantern_has_execution_withdrawal_credential.stepBound",
+          "machine": "Lantern.ARM64.lantern_has_execution_withdrawal_credential.machine",
+          "public_trace": "Lantern.ARM64.lantern_has_execution_withdrawal_credential.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_has_execution_withdrawal_credential.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_has_execution_withdrawal_credential.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_has_execution_withdrawal_credential.equal",
+          "step_bound": "Lantern.RISCV64.lantern_has_execution_withdrawal_credential.stepBound",
+          "machine": "Lantern.RISCV64.lantern_has_execution_withdrawal_credential.machine",
+          "public_trace": "Lantern.RISCV64.lantern_has_execution_withdrawal_credential.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_has_execution_withdrawal_credential.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_has_execution_withdrawal_credential.Equal"
+          ]
+        }
+      },
+      "lantern_is_eligible_for_partial_withdrawals": {
+        "contract": "Lantern.Reference.IsEligibleForPartialWithdrawals",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_eligible_for_partial_withdrawals.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_eligible_for_partial_withdrawals.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_eligible_for_partial_withdrawals.Equal"
+          ]
+        }
+      },
+      "lantern_is_future_epoch": {
+        "contract": "Lantern.Reference.IsFutureEpoch",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_future_epoch.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_future_epoch.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_future_epoch.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_future_epoch.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_future_epoch.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_future_epoch.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_future_epoch.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_future_epoch.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_future_epoch.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_future_epoch.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_future_epoch.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_future_epoch.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_future_epoch.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_future_epoch.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_future_epoch.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_future_epoch.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_future_epoch.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_future_epoch.Equal"
+          ]
+        }
+      },
+      "lantern_is_future_slot": {
+        "contract": "Lantern.Reference.IsFutureSlot",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_future_slot.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_future_slot.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_future_slot.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_future_slot.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_future_slot.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_future_slot.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_future_slot.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_future_slot.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_future_slot.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_future_slot.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_future_slot.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_future_slot.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_future_slot.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_future_slot.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_future_slot.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_future_slot.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_future_slot.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_future_slot.Equal"
+          ]
+        }
+      },
+      "lantern_is_past_slot": {
+        "contract": "Lantern.Reference.IsPastSlot",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_past_slot.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_past_slot.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_past_slot.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_past_slot.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_past_slot.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_past_slot.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_past_slot.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_past_slot.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_past_slot.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_past_slot.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_past_slot.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_past_slot.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_past_slot.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_past_slot.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_past_slot.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_past_slot.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_past_slot.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_past_slot.Equal"
+          ]
+        }
+      },
+      "lantern_increase_balance": {
+        "contract": "Lantern.Reference.IncreaseBalance",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_increase_balance.equal",
+          "step_bound": "Lantern.X86_64.lantern_increase_balance.stepBound",
+          "machine": "Lantern.X86_64.lantern_increase_balance.machine",
+          "public_trace": "Lantern.X86_64.lantern_increase_balance.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_increase_balance.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_increase_balance.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_increase_balance.equal",
+          "step_bound": "Lantern.ARM64.lantern_increase_balance.stepBound",
+          "machine": "Lantern.ARM64.lantern_increase_balance.machine",
+          "public_trace": "Lantern.ARM64.lantern_increase_balance.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_increase_balance.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_increase_balance.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_increase_balance.equal",
+          "step_bound": "Lantern.RISCV64.lantern_increase_balance.stepBound",
+          "machine": "Lantern.RISCV64.lantern_increase_balance.machine",
+          "public_trace": "Lantern.RISCV64.lantern_increase_balance.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_increase_balance.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_increase_balance.Equal"
           ]
         }
       }

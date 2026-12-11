@@ -44,6 +44,33 @@ srcDir = "lean/Imports/ethlib"
 roots = ["EthLib"]
 globs = ["EthLib", "EthLib.+"]
 
+# Isolated external callee dependencies staged into build/bridge/ by
+# tests/runner/prepare_bridge.py from pinned build/deps/{asm-crypto,asm-ssz}.
+# EthLib784 isolates EthLib@784bccaf from lantern's EthLib@1db5572e while
+# sharing lantern's identical Arm64, LeanRV64D, x86lean, Sail, and Mathlib.
+[[lean_lib]]
+name = "EthLib784"
+srcDir = "build/bridge/ethlib"
+roots = ["EthLib784"]
+globs = ["EthLib784.+"]
+leanOptions.weak.linter.style.nameCheck = false
+
+[[lean_lib]]
+name = "AsmCrypto"
+srcDir = "build/bridge/crypto"
+roots = ["Reference", "Models", "Proofs"]
+globs = ["Reference.+", "Models.+", "Proofs.+"]
+moreLeanArgs = ["--tstack=400000"]
+leanOptions.weak.linter.style.nameCheck = false
+
+[[lean_lib]]
+name = "AsmSsz"
+srcDir = "build/bridge/ssz"
+roots = ["SszReference", "SszModels", "SszProofs"]
+globs = ["SszReference.+", "SszModels.+", "SszProofs.+"]
+moreLeanArgs = ["--tstack=400000"]
+leanOptions.weak.linter.style.nameCheck = false
+
 [[lean_lib]]
 name = "LanternModels"
 srcDir = "lean/Models"

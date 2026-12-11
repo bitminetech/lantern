@@ -1137,6 +1137,15 @@ lantern_has_execution_withdrawal_credential(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 128-byte `Validator` pointer (`validator`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits out 8`), and disjoint (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_has_eth1_withdrawal_credential(validator, &tmp)` on a stack slot; if `tmp != 0`, stores `1` (`u64`) to `out` and returns `LANTERN_OK`. Otherwise calls `lantern_has_compounding_withdrawal_credential(validator, out)` (which delegates to `lantern_is_compounding_withdrawal_credential(validator + 48, out)`), writing `1` if `validator.withdrawal_credentials[0]` is `0x01` or `0x02` (`EthLib.Consensus.Credentials.hasExecutionWithdrawalCredential`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaving all other non-stack memory unchanged, and returning `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1152,6 +1161,16 @@ lantern_has_execution_withdrawal_credential(validator, out) -> status
 - Symbol: `lantern_<fork>_has_execution_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_has_execution_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/HasExecutionWithdrawalCredential.lean`: `Lantern.Reference.HasExecutionWithdrawalCredential.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Credentials.hasExecutionWithdrawalCredential`), with `Lantern.Reference.HasExecutionWithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_has_execution_withdrawal_credential.Equal`): `Lantern.X86_64.lantern_has_execution_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 27`, `stackBound = 56`).
+- **ARM64** (`LanternProofs.ARM64.lantern_has_execution_withdrawal_credential.Equal`): `Lantern.ARM64.lantern_has_execution_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if hasEth1Bool then 18 else 29`, `stackBound = 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_has_execution_withdrawal_credential.Equal`): `Lantern.RISCV64.lantern_has_execution_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if hasEth1Bool then 21 else 36`, `stackBound = 64`).
 
 ## Function `lantern_is_eligible_for_partial_withdrawals`
 
@@ -1175,6 +1194,15 @@ lantern_is_eligible_for_partial_withdrawals(validator, balance, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a supported fork (`electra..gloas`), a valid readable 128-byte `Validator` pointer (`validator`), a valid readable 8-byte `u64` pointer (`balance`), and a valid writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `balance % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits balance 8`, `Fits out 8`), with `out` disjoint from `validator` and `balance` (`Apart out 8 validator 128`, `Apart out 8 balance 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `validator.exit_epoch` (`+112`), `validator.effective_balance` (`+80`), and `*balance` (`+0`), evaluates `EthLib.Consensus.isEligibleForPartialWithdrawals` (`exit_epoch == FAR_FUTURE_EPOCH && 32000000000 <= effective_balance && 32000000000 < balance`, identical across `mainnet`/`minimal` presets and `electra..gloas` forks), writes `1` or `0` as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1190,6 +1218,16 @@ lantern_is_eligible_for_partial_withdrawals(validator, balance, out) -> status
 - Symbol: `lantern_<fork>_is_eligible_for_partial_withdrawals` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_eligible_for_partial_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsEligibleForPartialWithdrawals.lean`: `Lantern.Reference.IsEligibleForPartialWithdrawals.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isEligibleForPartialWithdrawals`, `FAR_FUTURE_EPOCH`, `MIN_ACTIVATION_BALANCE = 32000000000`), with `Lantern.Reference.IsEligibleForPartialWithdrawals.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_eligible_for_partial_withdrawals.Equal`): `Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_eligible_for_partial_withdrawals.Equal`): `Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_eligible_for_partial_withdrawals.Equal`): `Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
 
 ## Function `lantern_get_pending_balance_to_withdraw`
 

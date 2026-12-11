@@ -1155,8 +1155,17 @@ lantern_increase_balance(state, index, delta) -> status
 
 ### Caller must
 
-- Pass an index below the number of balances.
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is an 8-byte aligned (`state % 8 == 0`), non-wrapping `BeaconState` buffer covering its fixed part (`Fits state (beaconStateMinBytes preset)`, `0x2901e8` for `mainnet` and `0x1be8` for `minimal`).
+- `state.balances` `PartRef` (at `state + balancesOffset preset`, `0x80138` for `mainnet` and `0x1138` for `minimal`) points to an 8-byte aligned (`balancesPartOffset % 8 == 0`), non-wrapping `u64` array after the fixed part (`beaconStateMinBytes preset <= balancesPartOffset`, `Fits (state + balancesPartOffset) (8 * balancesCount)`).
+- Pass a readable, 8-byte aligned (`index % 8 == 0`), non-wrapping 8-byte `u64` pointer for `index` (`Fits index 8`) with `*index < state.balances.count`.
+- Pass a readable, 8-byte aligned (`delta % 8 == 0`), non-wrapping 8-byte `u64` pointer for `delta` (`Fits delta 8`).
+- `index` and `delta` are byte-disjoint from `state.balances` (`Apart (state + balancesPartOffset) (8 * balancesCount) index 8` and `Apart (state + balancesPartOffset) (8 * balancesCount) delta 8`).
+- `state.balances[*index] + *delta < 2^64` (no `u64` overflow).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `state.balances[*index]` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian `u64` `*index` and `*delta`, resolves `state.balances[*index]` via `state.balances.offset` (`balancesOffset preset`) and `state.balances.count`, adds `*delta` to `state.balances[*index]` in place (matching `EthLib.Consensus.increaseBalance`), leaves `state`'s fixed part and all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1173,6 +1182,16 @@ lantern_increase_balance(state, index, delta) -> status
 - Symbol: `lantern_<fork>_increase_balance` in the object of every fork, with `_` before it on macOS; `lantern_increase_balance` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `index`, `delta`.
+
+### Reference
+
+- `Lantern.Reference.IncreaseBalance` (`lean/Reference/LanternReference/IncreaseBalance.lean`), backed by `EthLib.Consensus.increaseBalance` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_increase_balance.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_increase_balance.Equal`).
+- ARM64: `Lantern.ARM64.lantern_increase_balance.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_increase_balance.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_increase_balance.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_increase_balance.Equal`).
 
 ## Function `lantern_decrease_balance`
 

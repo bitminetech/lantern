@@ -7,7 +7,9 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1080,7 +1082,7 @@ def module_closure(root, modules):
     """Return set of transitive imported Lean module names from `modules`."""
     seen = set()
     todo = list(modules)
-    bases = ("lean/Reference", "lean/Models", "lean/Proofs", "lean/Imports/ethlib", "tests/runner/lean")
+    bases = ("lean/Reference", "lean/Models", "lean/Proofs", "lean/Imports/ethlib", "tests/runner/lean", "build/bridge/crypto", "build/bridge/ethlib", "build/bridge/ssz")
     while todo:
         mod = todo.pop()
         if mod in seen:
@@ -1096,13 +1098,87 @@ def module_closure(root, modules):
     return seen
 
 
+
+CALL_RELOC_KINDS = {
+    "x86_64": {"rel32"},
+    "arm64": {"call"},
+    "riscv64": {"R_RISCV_CALL_PLT", "R_RISCV_JAL", "R_RISCV_RVC_JUMP"},
+}
+
+
+def _find_llvm_nm():
+    found = shutil.which("llvm-nm")
+    if found:
+        return found
+    cand = "/home/mihir/.cache/asm-lean/llvm-23.1.5/bin/llvm-nm"
+    if Path(cand).is_file():
+        return cand
+    raise ArtifactError("llvm-nm not found in PATH")
+
+
+def verify_external_callees(isa, build_dir=None, root=ROOT):
+    """Verify pinned external dependency objects and exported symbols for `isa`."""
+    build_dir = build_dir or (root / "build")
+    reg = reg_mod.load(root)
+    ext_callees = reg_mod.external_callees(reg, isa)
+    out = {}
+    for cname, ext in sorted(ext_callees.items()):
+        relpath = ext["object_relpath"]
+        exp_hashes = ext["object_sha256"]
+        target_results = {}
+        for target in reg_mod.TARGETS[isa]:
+            os_name = target.split("-", 1)[0]
+            obj_path = build_dir / target / relpath
+            require(obj_path.is_file(), f"external callee {cname} ({target}): missing {obj_path}")
+            raw = obj_path.read_bytes()
+            actual_hash = hashlib.sha256(raw).hexdigest()
+            require(
+                actual_hash == exp_hashes[target],
+                f"external callee {cname} ({target}): {relpath} sha256 {actual_hash} != {exp_hashes[target]}",
+            )
+            obj = parse_object(raw, os_name, isa)
+            require(
+                len(obj.text) > 0,
+                f"external callee {cname} ({target}): empty .text in {relpath}",
+            )
+            nm_def = subprocess.run(
+                [_find_llvm_nm(), "--defined-only", str(obj_path)],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            exp_sym = f"_{cname}" if os_name == "macos" else cname
+            defined_syms = {
+                line.split()[2]
+                for line in nm_def.splitlines()
+                if len(line.split()) == 3 and line.split()[1] in ("T", "t")
+            }
+            require(
+                exp_sym in defined_syms,
+                f"external callee {cname} ({target}): symbol {exp_sym} missing in {relpath}",
+            )
+            nm_undef = subprocess.run(
+                [_find_llvm_nm(), "-u", str(obj_path)],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            require(
+                not nm_undef,
+                f"external callee {cname} ({target}): unexpected undefined symbols in {relpath}: {nm_undef}",
+            )
+            target_results[target] = actual_hash
+        out[cname] = {"object": relpath, "targets": target_results}
+    return out
+
+
 def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
     """Verify all registered (or `only_fn`) proofs for `isa` against built objects & archives."""
     build_dir = build_dir or (root / "build")
     reg = reg_mod.load(root)
+    ext_callees = reg_mod.external_callees(reg, isa)
     entries = dict(reg_mod.entries(reg, isa))
     oses = OSES[isa]
     targets = list(reg_mod.TARGETS[isa])
+    ext_report = {}
+    if ext_callees and any((build_dir / t / "deps").is_dir() for t in targets):
+        ext_report = verify_external_callees(isa, build_dir=build_dir, root=root)
 
     if only_fn is not None:
         require(only_fn in entries, f"{only_fn}: not registered for {isa} in lean/verification-scope.json")
@@ -1212,6 +1288,30 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                             f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): object bytes differ from {img_path.name}")
                     require(nslice.relocations == exp_relocs,
                             f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): relocations differ from {img_path.name}")
+                    fn_start = obj.functions[fn_name].offset
+                    for rel_off, rel_tgt, rel_kind in nslice.relocations:
+                        is_call_reloc = rel_kind in CALL_RELOC_KINDS.get(isa, set())
+                        if is_call_reloc and isa == "x86_64":
+                            is_call_reloc = rel_off >= 1 and obj.text[fn_start + rel_off - 1] in (0xE8, 0xE9)
+                        if is_call_reloc:
+                            is_internal = (
+                                rel_tgt == fn_name
+                                or rel_tgt.startswith(("lantern_", "lx_lantern_", ".local"))
+                                or rel_tgt in {"_start", "main", "mainCRTStartup"}
+                                or rel_tgt in obj.rodata_by_name
+                                or rel_tgt in obj.functions
+                            )
+                            if not is_internal:
+                                require(
+                                    rel_tgt in ext_callees,
+                                    f"{fn_name} ({os_n}-{isa}, {preset}, {fk}): unverified external call target {rel_tgt!r}",
+                                )
+                                target_key = f"{os_n}-{isa}"
+                                ext_obj = build_dir / target_key / ext_callees[rel_tgt]["object_relpath"]
+                                require(
+                                    ext_obj.is_file() and rel_tgt in ext_report,
+                                    f"{fn_name} ({target_key}): missing verified external object for {rel_tgt!r}",
+                                )
                     per_pf_slices.setdefault((preset, fk), {})[os_n] = (obj, nslice)
 
         if isa == "x86_64" and source in ("common", "app", "fork"):
@@ -1241,5 +1341,6 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
         "isa": isa,
         "functions": len(records),
         "checked_targets": [t for t in targets if target_ok[t]],
+        "external_callees": ext_report,
         "records": records,
     }

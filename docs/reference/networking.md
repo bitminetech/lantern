@@ -3019,6 +3019,12 @@ lantern_is_future_epoch(store, epoch, current_time_ms) -> flag
 | `epoch` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
 
+### Caller must
+
+- `store` is an 8-byte aligned, non-wrapping `Store` (`2224` bytes) with `store.config.SLOT_DURATION_MS > 0`.
+- `epoch` and `current_time_ms` fit in unsigned 64-bit integers (`< 2^64`).
+- `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64`.
+
 ### Function does
 
 - Returns 1 when the epoch of the slot at `current_time_ms` + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is below `epoch`, else 0.
@@ -3044,6 +3050,16 @@ lantern_is_future_epoch(store, epoch, current_time_ms) -> flag
 - Registers it changes, on ARM64 and x86-64: x0, x3, x4, x16; rax, rcx, rdx.
 - Argument order: `store`, `epoch`, `current_time_ms`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsFutureEpoch.lean`: `Lantern.Reference.IsFutureEpoch.spec` backed by `EthLib.Consensus.Gossip.Seen` (`EthLib.Consensus.Store.isFutureEpoch`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_future_epoch.Equal`): `Lantern.X86_64.lantern_is_future_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_future_epoch.Equal`): `Lantern.ARM64.lantern_is_future_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_future_epoch.Equal`): `Lantern.RISCV64.lantern_is_future_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 0`).
+
 ## Function `lantern_is_future_slot`
 
 is_future_slot of the p2p spec.
@@ -3061,6 +3077,13 @@ lantern_is_future_slot(store, slot, current_time_ms) -> flag
 | `store` | input | [`Store`](fork-choice.md#type-store) |
 | `slot` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
+
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`).
+- Pass `slot` and `current_time_ms` as 64-bit unsigned integers (`slot < 2^64`, `current_time_ms < 2^64`).
+- Ensure `store.config.SLOT_DURATION_MS` (64-bit unsigned integer at `store + 416`) is nonzero.
+- Ensure `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64 - 1` (`MAXIMUM_GOSSIP_CLOCK_DISPARITY` at `store + 640`).
 
 ### Function does
 
@@ -3086,6 +3109,16 @@ lantern_is_future_slot(store, slot, current_time_ms) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Registers it changes, on ARM64 and x86-64: x0, x3, x4, x16, x17; rax, rcx, r8.
 - Argument order: `store`, `slot`, `current_time_ms`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsFutureSlot.lean`: `Lantern.Reference.IsFutureSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isFutureSlot`), with `Lantern.Reference.IsFutureSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_future_slot.Equal`): `Lantern.X86_64.lantern_is_future_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_future_slot.Equal`): `Lantern.ARM64.lantern_is_future_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_future_slot.Equal`): `Lantern.RISCV64.lantern_is_future_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
 
 ## Function `lantern_is_within_slot_range`
 
@@ -3209,12 +3242,27 @@ lantern_is_past_slot(store, slot, current_time_ms) -> flag
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
+### Caller must
+
+- `store` points to an 8-byte aligned, non-wrapping 2224-byte `Store` buffer (`STORE_FIXED` = `STORE_CONFIG + CONFIG_SIZE`).
+- `slot` and `current_time_ms` are 64-bit unsigned integers passed in ABI registers.
+
 ### ABI
 
 - Role: L1.
 - Symbol: `lantern_is_past_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `slot`, `current_time_ms`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsPastSlot.lean`: `Lantern.Reference.IsPastSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isPastSlot`), with `Lantern.Reference.IsPastSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_past_slot.Equal`): `Lantern.X86_64.lantern_is_past_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 16`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_past_slot.Equal`): `Lantern.ARM64.lantern_is_past_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_past_slot.Equal`): `Lantern.RISCV64.lantern_is_past_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
 
 ## Function `lantern_is_gas_limit_target_compatible`
 
