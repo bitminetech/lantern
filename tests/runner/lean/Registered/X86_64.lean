@@ -40,6 +40,8 @@ import Registered.X86_64.lantern_u256_lo.Statement
 import Registered.X86_64.lantern_u256_lo.Axioms
 import Registered.X86_64.lantern_has_compounding_withdrawal_credential.Statement
 import Registered.X86_64.lantern_has_compounding_withdrawal_credential.Axioms
+import Registered.X86_64.lantern_get_max_effective_balance.Statement
+import Registered.X86_64.lantern_get_max_effective_balance.Axioms
 import Registered.X86_64.lantern_get_index_for_new_validator.Statement
 import Registered.X86_64.lantern_get_index_for_new_validator.Axioms
 import Registered.X86_64.lantern_has_flag.Statement
@@ -128,6 +130,8 @@ import Registered.X86_64.lantern_get_pending_balance_to_withdraw.Statement
 import Registered.X86_64.lantern_get_pending_balance_to_withdraw.Axioms
 import Registered.X86_64.lantern_get_current_epoch.Statement
 import Registered.X86_64.lantern_get_current_epoch.Axioms
+import Registered.X86_64.lantern_get_previous_epoch.Statement
+import Registered.X86_64.lantern_get_previous_epoch.Axioms
 import Registered.X86_64.lantern_get_validator_churn_limit.Statement
 import Registered.X86_64.lantern_get_validator_churn_limit.Axioms
 import Registered.X86_64.lantern_is_active_builder.Statement

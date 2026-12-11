@@ -537,6 +537,15 @@ lantern_get_max_effective_balance(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 128-byte `Validator` pointer for `validator` (`Fits validator 128`) and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`), with `out` byte-disjoint from `validator` (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_has_compounding_withdrawal_credential(validator, &tmp)` (which in turn calls `lantern_is_compounding_withdrawal_credential(validator + 48, &tmp)`), writes `MAX_EFFECTIVE_BALANCE_ELECTRA` (`2048000000000` gwei) if `validator.withdrawal_credentials[0] == COMPOUNDING_WITHDRAWAL_PREFIX` (`0x02`) and `MIN_ACTIVATION_BALANCE` (`32000000000` gwei) otherwise (`EthLib.Consensus.Credentials.getMaxEffectiveBalance`) as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -544,7 +553,7 @@ lantern_get_max_effective_balance(validator, out) -> status
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V; total stack across its call chain (`stackBound`): 40 bytes on x86-64, 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -552,6 +561,16 @@ lantern_get_max_effective_balance(validator, out) -> status
 - Symbol: `lantern_<fork>_get_max_effective_balance` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_max_effective_balance` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetMaxEffectiveBalance.lean`: `Lantern.Reference.GetMaxEffectiveBalance.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Credentials.getMaxEffectiveBalance`), with `Lantern.Reference.GetMaxEffectiveBalance.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_max_effective_balance.Equal`): `Lantern.X86_64.lantern_get_max_effective_balance.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 40`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_max_effective_balance.Equal`): `Lantern.ARM64.lantern_get_max_effective_balance.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 31`, `stackBound = 48`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_max_effective_balance.Equal`): `Lantern.RISCV64.lantern_get_max_effective_balance.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 31` if compounding else `34`, `stackBound = 48`).
 
 ## Function `lantern_compute_epoch_at_slot`
 
@@ -850,7 +869,12 @@ lantern_get_previous_epoch(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)`: `0x2901e8` bytes on `mainnet`, `0x1be8` bytes on `minimal`, `a.state % 8 = 0`) and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`, `a.out % 8 = 0`), with `out` byte-disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_get_current_epoch(state, tmp1)` to obtain `epoch` (`state.slot >>> log2SlotsPerEpoch preset`: `>>> 5` on `mainnet`, `>>> 3` on `minimal`), stores `1` in `tmp2`, and calls `lantern_saturating_sub(tmp1, tmp2, out)`, which writes `EthLib.Consensus.getPreviousEpoch state` (`max(epoch - 1, 0)`) as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -867,6 +891,16 @@ lantern_get_previous_epoch(state, out) -> status
 - Symbol: `lantern_<fork>_get_previous_epoch` in the object of every fork, with `_` before it on macOS; `lantern_get_previous_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetPreviousEpoch.lean`: `Lantern.Reference.GetPreviousEpoch.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getPreviousEpoch`), with `Lantern.Reference.GetPreviousEpoch.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_get_current_epoch", "lantern_saturating_sub", "lantern_compute_epoch_at_slot"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_previous_epoch.Equal`): `Lantern.X86_64.lantern_get_previous_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 25`, `stackBound = 56`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_previous_epoch.Equal`): `Lantern.ARM64.lantern_get_previous_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 31`, `stackBound = 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_previous_epoch.Equal`): `Lantern.RISCV64.lantern_get_previous_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 37`, `stackBound = 64`).
 
 ## Function `lantern_get_block_root_at_slot`
 

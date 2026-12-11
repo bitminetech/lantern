@@ -38,34 +38,34 @@ theorem linkedBytes_size : linkedBytes.size = 20 := by decide
 def linkedByte (i : Nat) : BitVec 8 :=
   (linkedBytes.data[i]!).toBitVec
 
-private theorem linkedByte_val_0 : linkedByte 0 = 0x14#8 := by decide
-private theorem linkedByte_val_1 : linkedByte 1 = 0x61#8 := by decide
-private theorem linkedByte_val_2 : linkedByte 2 = 0x98#8 := by decide
-private theorem linkedByte_val_3 : linkedByte 3 = 0x61#8 := by decide
-private theorem linkedByte_val_4 : linkedByte 4 = 0x81#8 := by decide
-private theorem linkedByte_val_5 : linkedByte 5 = 0x47#8 := by decide
-private theorem linkedByte_val_6 : linkedByte 6 = 0x63#8 := by decide
-private theorem linkedByte_val_7 : linkedByte 7 = 0x74#8 := by decide
-private theorem linkedByte_val_8 : linkedByte 8 = 0xd7#8 := by decide
-private theorem linkedByte_val_9 : linkedByte 9 = 0x00#8 := by decide
-private theorem linkedByte_val_10 : linkedByte 10 = 0xb3#8 := by decide
-private theorem linkedByte_val_11 : linkedByte 11 = 0x87#8 := by decide
-private theorem linkedByte_val_12 : linkedByte 12 = 0xe6#8 := by decide
-private theorem linkedByte_val_13 : linkedByte 13 = 0x40#8 := by decide
-private theorem linkedByte_val_14 : linkedByte 14 = 0x1c#8 := by decide
-private theorem linkedByte_val_15 : linkedByte 15 = 0xe2#8 := by decide
-private theorem linkedByte_val_16 : linkedByte 16 = 0x01#8 := by decide
-private theorem linkedByte_val_17 : linkedByte 17 = 0x45#8 := by decide
-private theorem linkedByte_val_18 : linkedByte 18 = 0x82#8 := by decide
-private theorem linkedByte_val_19 : linkedByte 19 = 0x80#8 := by decide
+theorem linkedByte_val_0 : linkedByte 0 = 0x14#8 := by decide
+theorem linkedByte_val_1 : linkedByte 1 = 0x61#8 := by decide
+theorem linkedByte_val_2 : linkedByte 2 = 0x98#8 := by decide
+theorem linkedByte_val_3 : linkedByte 3 = 0x61#8 := by decide
+theorem linkedByte_val_4 : linkedByte 4 = 0x81#8 := by decide
+theorem linkedByte_val_5 : linkedByte 5 = 0x47#8 := by decide
+theorem linkedByte_val_6 : linkedByte 6 = 0x63#8 := by decide
+theorem linkedByte_val_7 : linkedByte 7 = 0x74#8 := by decide
+theorem linkedByte_val_8 : linkedByte 8 = 0xd7#8 := by decide
+theorem linkedByte_val_9 : linkedByte 9 = 0x00#8 := by decide
+theorem linkedByte_val_10 : linkedByte 10 = 0xb3#8 := by decide
+theorem linkedByte_val_11 : linkedByte 11 = 0x87#8 := by decide
+theorem linkedByte_val_12 : linkedByte 12 = 0xe6#8 := by decide
+theorem linkedByte_val_13 : linkedByte 13 = 0x40#8 := by decide
+theorem linkedByte_val_14 : linkedByte 14 = 0x1c#8 := by decide
+theorem linkedByte_val_15 : linkedByte 15 = 0xe2#8 := by decide
+theorem linkedByte_val_16 : linkedByte 16 = 0x01#8 := by decide
+theorem linkedByte_val_17 : linkedByte 17 = 0x45#8 := by decide
+theorem linkedByte_val_18 : linkedByte 18 = 0x82#8 := by decide
+theorem linkedByte_val_19 : linkedByte 19 = 0x80#8 := by decide
 
-private abbrev i0 : instruction := .Make_instruction_C (.C_LD (0#5, .Cregidx 2#3, .Cregidx 5#3))
-private abbrev i1 : instruction := .Make_instruction_C (.C_LD (0#5, .Cregidx 3#3, .Cregidx 6#3))
-private abbrev i2 : instruction := .Make_instruction_C (.C_LI (0#6, .Regidx 15#5))
-private abbrev i3 : instruction := .Make_instruction_B (.BTYPE (8#13, .Regidx 13#5, .Regidx 14#5, .BGEU))
-private abbrev i4 : instruction := .Make_instruction_R (.RTYPE (.Regidx 14#5, .Regidx 13#5, .Regidx 15#5, .SUB))
-private abbrev i5 : instruction := .Make_instruction_C (.C_SD (0#5, .Cregidx 4#3, .Cregidx 7#3))
-private abbrev i6 : instruction := .Make_instruction_C (.C_LI (0#6, .Regidx 10#5))
+abbrev i0 : instruction := .Make_instruction_C (.C_LD (0#5, .Cregidx 2#3, .Cregidx 5#3))
+abbrev i1 : instruction := .Make_instruction_C (.C_LD (0#5, .Cregidx 3#3, .Cregidx 6#3))
+abbrev i2 : instruction := .Make_instruction_C (.C_LI (0#6, .Regidx 15#5))
+abbrev i3 : instruction := .Make_instruction_B (.BTYPE (8#13, .Regidx 13#5, .Regidx 14#5, .BGEU))
+abbrev i4 : instruction := .Make_instruction_R (.RTYPE (.Regidx 14#5, .Regidx 13#5, .Regidx 15#5, .SUB))
+abbrev i5 : instruction := .Make_instruction_C (.C_SD (0#5, .Cregidx 4#3, .Cregidx 7#3))
+abbrev i6 : instruction := .Make_instruction_C (.C_LI (0#6, .Regidx 10#5))
 private abbrev i7 : instruction := .Make_instruction_C (.C_JR (.Regidx 1#5))
 
 /-! ## Sail register/board/RAM correspondence -/
