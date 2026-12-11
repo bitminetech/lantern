@@ -148,5 +148,7 @@ import Registered.X86_64.lantern_get_validator_activation_churn_limit.Statement
 import Registered.X86_64.lantern_get_validator_activation_churn_limit.Axioms
 import Registered.X86_64.lantern_decrease_balance.Statement
 import Registered.X86_64.lantern_decrease_balance.Axioms
+import Registered.X86_64.lantern_get_builder_balance_after_withdrawals.Statement
+import Registered.X86_64.lantern_get_builder_balance_after_withdrawals.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

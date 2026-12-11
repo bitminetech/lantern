@@ -26,6 +26,7 @@ import LanternReference.ExternalBridge
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRootAtSlot
+import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetCommitteeIndices
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot

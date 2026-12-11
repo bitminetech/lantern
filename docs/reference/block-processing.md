@@ -799,17 +799,21 @@ lantern_get_builder_balance_after_withdrawals(state, builder_index, withdrawals,
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the balance.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder.
-- `LANTERN_INVALID_OVERFLOW`: the withdrawn sum passes 2^64 - 1.
+- `LANTERN_OK` (`0`): `out` holds `saturating_sub(state.builders[*builder_index].balance, sum)`.
+- `LANTERN_INVALID_VALIDATOR_INDEX` (`31`): `*builder_index >= state.builders.count` (`out` unchanged).
+- `LANTERN_INVALID_OVERFLOW` (`4`): `*builder_index < state.builders.count` and the withdrawn sum passes 2^64 - 1 (`out` unchanged).
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, `state % 8 == 0`, `Fits state (beaconStateMinBytes preset)`, `builders` `PartRef` at `buildersOffset preset` (`0x29c4f8` mainnet, `0x2978` minimal) has 8-byte aligned offset `>= beaconStateMinBytes preset` (`0x29c508` mainnet, `0x2988` minimal), and `Fits (state + builders.offset) (96 * builders.count)`.
+- Pass the `gloas` fork, a valid readable 8-byte `u64` pointer (`builder_index`) with `builder_index % 8 == 0` and `Fits builder_index 8`, a valid readable `Withdrawals` list pointer (`withdrawals`) with `withdrawals % 8 == 0` and `Fits withdrawals (24 + withdrawals.count * 48)`, and a valid writable 8-byte `u64` output pointer (`out`) with `out % 8 == 0`, `Fits out 8`, and `out` byte-disjoint from `state`'s fixed prefix, `state.builders`, `builder_index`, and `withdrawals`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
 
 ### Function does
 
-- A withdrawal is to the builder when its validator index is `builder_index` with BUILDER_INDEX_FLAG.
+- Reads `*builder_index` (`+0`), `state.builders.count` (`+0x29c500` mainnet / `+0x2980` minimal), and `state.builders.offset` (`+0x29c4f8` mainnet / `+0x2978` minimal); if `*builder_index >= state.builders.count`, returns `LANTERN_INVALID_VALIDATOR_INDEX` (`31`) without writing `out`.
+- Computes `named_validator_index = *builder_index | (1 << 40)` (`BUILDER_INDEX_FLAG`), reads `withdrawals.count` (`+16`), and iterates over each 48-byte `Withdrawal` entry starting at `withdrawals + 24`, adding `withdrawal.amount` (`+40`) whenever `withdrawal.validator_index` (`+8`) equals `named_validator_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the running sum reaches `2^64`.
+- Reads `state.builders[*builder_index].balance` (`state + state.builders.offset + 96 * (*builder_index) + 0x48`), clamps `balance - sum` at `0` when `sum > balance`, writes the result as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getBuilderBalanceAfterWithdrawals` across `mainnet`/`minimal` presets in `gloas` (with upfront `getBuilder` index validation).
 
 ### Function never
 
@@ -826,6 +830,16 @@ lantern_get_builder_balance_after_withdrawals(state, builder_index, withdrawals,
 - Symbol: `lantern_<fork>_get_builder_balance_after_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_get_builder_balance_after_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `withdrawals`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBuilderBalanceAfterWithdrawals.lean`: `Lantern.Reference.GetBuilderBalanceAfterWithdrawals.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getBuilderBalanceAfterWithdrawals` and `EthLib.Consensus.getBuilder`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_builder_balance_after_withdrawals.Equal`): `Lantern.X86_64.lantern_get_builder_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19 + 9 * withdrawalsCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_builder_balance_after_withdrawals.Equal`): `Lantern.ARM64.lantern_get_builder_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (mainnet => 23 | minimal => 19) + 10 * withdrawalsCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_builder_balance_after_withdrawals.Equal`): `Lantern.RISCV64.lantern_get_builder_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 28 + 10 * withdrawalsCount m a`, `stackBound = 0`).
 
 ## Function `lantern_get_builders_sweep_withdrawals`
 
