@@ -1066,7 +1066,15 @@ lantern_compute_max_data_column_sidecar_size(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `FIELD_ELEMENTS_PER_CELL` is a preset value.
+- The values of `config` are those of [Type Config](helpers.md#type-config); `FIELD_ELEMENTS_PER_CELL` (`64` for both `mainnet` and `minimal`) is a preset value.
+- Pass a valid, readable 1928-byte (`CONFIG_SIZE`) `Config` pointer (`config`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`config % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits config 1928`, `Fits out 8`), and byte-disjoint (`Apart config 1928 out 8`), with `BLOB_SCHEDULE` count at `config + 400` at most `32` (`BLOB_SCHEDULE_MAX`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `MAX_BLOBS_PER_BLOCK_ELECTRA` at `config + 208` and `BLOB_SCHEDULE` count at `config + 400`, scans each of the `count` schedule entries (`config + 408 + 16 * i + 8` for `0 <= i < count`) to find `max_blobs`, and computes `56 + max_blobs * 2096` (`56` fixed bytes plus `FIELD_ELEMENTS_PER_CELL * 32 + 48 = 2096` bytes per blob, matching `EthLib.Consensus.DataAvailability.Column.computeMaxDataColumnSidecarSize`).
+- If `56 + max_blobs * 2096` fits in `u64` (`< 2^64`), writes the 8-byte little-endian byte size to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+- If `max_blobs * 2096` or `56 + max_blobs * 2096` overflows `u64` (`≥ 2^64`), leaves memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -1083,6 +1091,16 @@ lantern_compute_max_data_column_sidecar_size(config, out) -> status
 - Symbol: `lantern_<fork>_compute_max_data_column_sidecar_size` in the object of gloas, with `_` before it on macOS; `lantern_compute_max_data_column_sidecar_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMaxDataColumnSidecarSize.lean`: `Lantern.Reference.ComputeMaxDataColumnSidecarSize.spec` backed by `ImportedEthLib` (`EthLib.Consensus.DataAvailability.Column.computeMaxDataColumnSidecarSize`, `EthLib.Consensus.Config.MAX_BLOBS_PER_BLOCK_ELECTRA`, `EthLib.Consensus.Config.BLOB_SCHEDULE`, `EthLib.Consensus.Preset.FIELD_ELEMENTS_PER_CELL = 64`), with `Lantern.Reference.ComputeMaxDataColumnSidecarSize.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_max_data_column_sidecar_size.Equal`): `Lantern.X86_64.lantern_compute_max_data_column_sidecar_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 272`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_max_data_column_sidecar_size.Equal`): `Lantern.ARM64.lantern_compute_max_data_column_sidecar_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 208`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_max_data_column_sidecar_size.Equal`): `Lantern.RISCV64.lantern_compute_max_data_column_sidecar_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 240`, `stackBound = 0`).
 
 ## Function `lantern_compute_enr_fork_id`
 

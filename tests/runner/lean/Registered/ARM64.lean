@@ -108,5 +108,7 @@ import Registered.ARM64.lantern_get_index_for_new_builder.Statement
 import Registered.ARM64.lantern_get_index_for_new_builder.Axioms
 import Registered.ARM64.lantern_sha256_short.Statement
 import Registered.ARM64.lantern_sha256_short.Axioms
+import Registered.ARM64.lantern_compute_max_data_column_sidecar_size.Statement
+import Registered.ARM64.lantern_compute_max_data_column_sidecar_size.Axioms
 
 /-! Registered `equal` claims for ARM64. -/
