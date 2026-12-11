@@ -1931,9 +1931,16 @@ lantern_is_valid_dependent_root(store, node, dependent_slot, head) -> flag
 | `dependent_slot` | input | u64 in a register |
 | `head` | input | u64 in a register: the index of the node of get_head(store) |
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`), with 8-byte aligned `blocksPartOffset` (`store + 264`, `blocksPartOffset >= 2224`, `blocksPartOffset % 8 == 0`) and a valid, readable, non-wrapping `store.blocks` array at `store + blocksPartOffset` of `blocksCount * blockNodeSize(preset)` bytes (`576` bytes per `BlockNode` on mainnet, `328` on minimal).
+- Pass `node < blocksCount`, `head < blocksCount`, and `dependent_slot < 2^64`.
+- Ensure `store.blocks` has pairwise distinct `BlockNode.root` values over `0 ..< blocksCount`, and consistent `BlockNode.parent` indices (`node_i.parent == node ↔ node_i.parent_root == store.blocks[node].root`).
+
 ### Function does
 
-- Returns 1 when `node` is `head`, or a node whose parent is `node` has a slot above `dependent_slot`, else 0.
+- If `node == head`, returns `1` immediately.
+- Otherwise reads `blocksCount` (`store + 272`) and `blocksPartOffset` (`store + 264`) and scans `i = 0 ..< blocksCount`: for each node at `store + blocksPartOffset + i * blockNodeSize(preset)`, reads `BlockNode.parent` (`+80`), and if `parent == node`, reads `BlockNode.slot` (`+64`); returns `1` on the first child with `slot > dependent_slot`, or `0` after scanning all nodes.
 - The spec scans `store.blocks`; lantern scans the nodes of the store.
 
 ### Function never
@@ -1953,6 +1960,16 @@ lantern_is_valid_dependent_root(store, node, dependent_slot, head) -> flag
 - Symbol: `lantern_is_valid_dependent_root`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `node`, `dependent_slot`, `head`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsValidDependentRoot.lean`: `Lantern.Reference.IsValidDependentRoot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isValidDependentRoot`, `EthLib.Consensus.Store.getHead`) via `Lantern.Reference.IsValidDependentRoot.isValidDependentRoot_eq_expectedBool`, with `Lantern.Reference.IsValidDependentRoot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_valid_dependent_root.Equal`): `Lantern.X86_64.lantern_is_valid_dependent_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_valid_dependent_root.Equal`): `Lantern.ARM64.lantern_is_valid_dependent_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * blocksCount + 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_valid_dependent_root.Equal`): `Lantern.RISCV64.lantern_is_valid_dependent_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 8`, `stackBound = 0`).
 
 ## Function `lantern_head`
 

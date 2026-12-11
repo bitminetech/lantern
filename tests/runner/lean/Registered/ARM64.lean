@@ -80,5 +80,19 @@ import Registered.ARM64.lantern_is_past_slot.Statement
 import Registered.ARM64.lantern_is_past_slot.Axioms
 import Registered.ARM64.lantern_increase_balance.Statement
 import Registered.ARM64.lantern_increase_balance.Axioms
+import Registered.ARM64.lantern_get_set_bit_count.Statement
+import Registered.ARM64.lantern_get_set_bit_count.Axioms
+import Registered.ARM64.lantern_get_blob_parameters.Statement
+import Registered.ARM64.lantern_get_blob_parameters.Axioms
+import Registered.ARM64.lantern_get_block_root_at_slot.Statement
+import Registered.ARM64.lantern_get_block_root_at_slot.Axioms
+import Registered.ARM64.lantern_is_valid_dependent_root.Statement
+import Registered.ARM64.lantern_is_valid_dependent_root.Axioms
+import Registered.ARM64.lantern_update_next_withdrawal_builder_index.Statement
+import Registered.ARM64.lantern_update_next_withdrawal_builder_index.Axioms
+import Registered.ARM64.lantern_compute_time_at_slot.Statement
+import Registered.ARM64.lantern_compute_time_at_slot.Axioms
+import Registered.ARM64.lantern_get_committee_indices.Statement
+import Registered.ARM64.lantern_get_committee_indices.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

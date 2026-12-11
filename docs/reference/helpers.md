@@ -878,7 +878,13 @@ lantern_get_block_root_at_slot(state, slot, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), a readable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `slot` (`Fits slot 8`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`Fits out 32`), with `out` disjoint from `state` (`Apart out 32 state (beaconStateMinBytes preset)`) and `slot` (`Apart out 32 slot 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian `u64` `slot` and `state.slot` (`u64` at `state + 0x30`). If `!(slot < state.slot)` or `SLOTS_PER_HISTORICAL_ROOT < state.slot - slot` (`SLOTS_PER_HISTORICAL_ROOT` is `8192` for `mainnet` and `64` for `minimal`), leaves `out` and all other memory unchanged and returns `LANTERN_INVALID_BLOCK_ROOT_SLOT` (`2`).
+- Otherwise, indexes `state.block_roots[slot % SLOTS_PER_HISTORICAL_ROOT]` (starting at `state + 0xb8`), copies the 32-byte `Bytes32` entry (`EthLib.Consensus.Accessors.getBlockRootAtSlot`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -895,6 +901,16 @@ lantern_get_block_root_at_slot(state, slot, out) -> status
 - Symbol: `lantern_<fork>_get_block_root_at_slot` in the object of every fork, with `_` before it on macOS; `lantern_get_block_root_at_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `slot`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBlockRootAtSlot.lean`: `Lantern.Reference.GetBlockRootAtSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Accessors.getBlockRootAtSlot`), with `Lantern.Reference.GetBlockRootAtSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_block_root_at_slot.Equal`): `Lantern.X86_64.lantern_get_block_root_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_block_root_at_slot.Equal`): `Lantern.ARM64.lantern_get_block_root_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 16`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_block_root_at_slot.Equal`): `Lantern.RISCV64.lantern_get_block_root_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 22` mainnet / `21` minimal, `stackBound = 0`).
 
 ## Function `lantern_get_block_root`
 

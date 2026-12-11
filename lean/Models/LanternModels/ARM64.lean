@@ -33,6 +33,16 @@ def dataAccesses (instruction : Arm64.Instr) (s : Arm64.State) : List DataAccess
       let step : BitVec 64 := match w with | .W32 => 4#64 | .W64 => 8#64
       let size : Arm64.MemWidth := match w with | .W32 => .W32 | .W64 => .X64
       [⟨true, ea, size.bytes⟩, ⟨true, ea + step, size.bytes⟩]
+  | .ldpSimd sz _ _ addr =>
+      let ea := (Arm64.evalAddrMode s addr).1
+      let step : BitVec 64 :=
+        match sz with | .B8 => 1#64 | .H16 => 2#64 | .S32 => 4#64 | .D64 => 8#64 | .Q128 => 16#64
+      [⟨false, ea, sz.bytes⟩, ⟨false, ea + step, sz.bytes⟩]
+  | .stpSimd sz _ _ addr =>
+      let ea := (Arm64.evalAddrMode s addr).1
+      let step : BitVec 64 :=
+        match sz with | .B8 => 1#64 | .H16 => 2#64 | .S32 => 4#64 | .D64 => 8#64 | .Q128 => 16#64
+      [⟨true, ea, sz.bytes⟩, ⟨true, ea + step, sz.bytes⟩]
   | _ => []
 
 /-- Each byte of a `DataAccess` in address order. -/

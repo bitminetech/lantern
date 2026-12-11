@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac  # noqa: E402
+import check_proofs as cp  # noqa: E402
 import extract_fn_image as extract  # noqa: E402
 import proof_registration as reg_mod  # noqa: E402
 
@@ -114,6 +115,22 @@ def test_check_proofs_unknown_function_rejected():
     assert res.returncode != 0, "expected non-zero exit for unregistered --function"
     assert "not registered" in res.stderr or "not registered" in res.stdout
     print("PASS check_proofs --function rejects unregistered function")
+
+
+def test_needed_external_callees():
+    ext = {"crypto_sha256": {"theorem": "t"}}
+    calls = {
+        "lantern_leaf": set(),
+        "lantern_caller_internal": {"lantern_leaf"},
+        "lantern_hasher": {"crypto_sha256", "lantern_leaf"},
+    }
+    assert cp.needed_external_callees(ext, calls, {"lantern_leaf": {}}, None) == {"crypto_sha256"}
+    assert cp.needed_external_callees(ext, calls, {"lantern_leaf": {}}, {"lantern_leaf"}) == set()
+    assert cp.needed_external_callees(ext, calls, {"lantern_caller_internal": {}}, {"lantern_caller_internal"}) == set()
+    assert cp.needed_external_callees(ext, calls, {"lantern_hasher": {}}, {"lantern_hasher"}) == {"crypto_sha256"}
+    assert cp.needed_external_callees(ext, calls, {"lantern_leaf": {}, "lantern_hasher": {}}, {"lantern_leaf", "lantern_hasher"}) == {"crypto_sha256"}
+    assert cp.needed_external_callees({}, calls, {"lantern_hasher": {}}, None) == set()
+    print("PASS needed_external_callees filtering")
 
 
 def test_built_targets(build_dir):
@@ -277,6 +294,7 @@ def main():
     test_archive_parsing()
     test_lean_image_roundtrip()
     test_check_proofs_unknown_function_rejected()
+    test_needed_external_callees()
     if args.build is not None:
         test_built_targets(args.build)
     elif (ac.ROOT / "build/linux-x86_64/mainnet/gloas.o").is_file():

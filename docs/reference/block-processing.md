@@ -957,7 +957,16 @@ lantern_update_next_withdrawal_builder_index(state, processed_builders_sweep_cou
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supported fork: `gloas` (`mainnet` and `minimal`).
+- `state` is a valid `BeaconState` value (`include/types.inc`) with every PartRef in range, 8-byte aligned (`state % 8 == 0`), fitting in 64-bit address space through `next_withdrawal_builder_index + 8` (`Fits state (beaconStateMinBytes preset)`: `0x29c510` mainnet / `0x2990` minimal).
+- `processed_builders_sweep_count` is an 8-byte aligned `u64*` pointer (`processed_builders_sweep_count % 8 == 0`) fitting 8 bytes in 64-bit address space (`Fits processed_builders_sweep_count 8`) and byte-disjoint from `state` (`Apart state (beaconStateMinBytes preset) processed_builders_sweep_count 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `state` regions.
+
+### Function does
+
+- Reads `state.builders.count` at `state + buildersCountOffset preset` (`0x29c500` mainnet / `0x2980` minimal).
+- When `builders.count == 0`, leaves `state` unchanged and returns `LANTERN_OK` (`0`).
+- When `0 < builders.count`, reads `cur := state.next_withdrawal_builder_index` at `state + nextWithdrawalBuilderIndexOffset preset` (`0x29c508` mainnet / `0x2988` minimal) and `sweep := *processed_builders_sweep_count`. If `2^64 <= cur + sweep`, leaves `state` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`). Otherwise writes `(cur + sweep) % builders.count` as an 8-byte little-endian `u64` to `state.next_withdrawal_builder_index`, preserves all other bytes in `state`, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.updateNextWithdrawalBuilderIndex`.
 
 ### Function never
 
@@ -974,6 +983,16 @@ lantern_update_next_withdrawal_builder_index(state, processed_builders_sweep_cou
 - Symbol: `lantern_<fork>_update_next_withdrawal_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_builder_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `processed_builders_sweep_count`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateNextWithdrawalBuilderIndex.lean`: `Lantern.Reference.UpdateNextWithdrawalBuilderIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.updateNextWithdrawalBuilderIndex`), with `Lantern.Reference.UpdateNextWithdrawalBuilderIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_next_withdrawal_builder_index.Equal`): `Lantern.X86_64.lantern_update_next_withdrawal_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_next_withdrawal_builder_index.Equal`): `Lantern.ARM64.lantern_update_next_withdrawal_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_next_withdrawal_builder_index.Equal`): `Lantern.RISCV64.lantern_update_next_withdrawal_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 0`).
 
 ## Function `lantern_is_fully_withdrawable_validator`
 
@@ -1930,6 +1949,15 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- `epoch`, `config`, and `out` are 8-byte aligned and fit within the 64-bit address space, with `out` (16 bytes) disjoint from `epoch` (8 bytes) and `config` (`configSize` bytes).
+- The values of `config` are those of [Type Config](helpers.md#type-config): `CONFIG_BLOB_SCHEDULE_COUNT` is at most 32 and entries `0..CONFIG_BLOB_SCHEDULE_COUNT-1` in `CONFIG_BLOB_SCHEDULE` have strictly ascending `EPOCH` values.
+
+### Function does
+
+- Scans `CONFIG_BLOB_SCHEDULE` in reverse and writes to `out` the `(epoch, max_blobs_per_block)` pair of the last entry whose `EPOCH` is at most `epoch`, or `(ELECTRA_FORK_EPOCH, MAX_BLOBS_PER_BLOCK_ELECTRA)` if no entry matches, returning `LANTERN_OK`.
+
 ### Function never
 
 - Makes an OS call.
@@ -1945,6 +1973,16 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 - Symbol: `lantern_<fork>_get_blob_parameters` in the object of fulu to gloas, with `_` before it on macOS; `lantern_get_blob_parameters` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `epoch`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBlobParameters.lean`: `Lantern.Reference.GetBlobParameters.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Config.getBlobParameters`), with `Lantern.Reference.GetBlobParameters.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_blob_parameters.Equal`): `Lantern.X86_64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 266`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_blob_parameters.Equal`): `Lantern.ARM64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 201`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_blob_parameters.Equal`): `Lantern.RISCV64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 202`, `stackBound = 0`).
 
 ## Function `lantern_kzg_commitment_to_versioned_hash`
 
@@ -2007,6 +2045,22 @@ lantern_compute_time_at_slot(genesis_time, slot, config, out) -> status
 - `LANTERN_OK`: `out` holds the time.
 - `LANTERN_INVALID_OVERFLOW`: the time in ms leaves the Uint64 range.
 
+### Caller must
+
+- Supported fork: `phase0` through `gloas` (`mainnet` and `minimal` presets).
+- `genesis_time` is an 8-byte aligned pointer to a `u64` (`genesis_time % 8 == 0`, `Fits genesis_time 8`).
+- `slot` is an 8-byte aligned pointer to a `u64` (`slot % 8 == 0`, `Fits slot 8`).
+- `config` is an 8-byte aligned pointer to a [`Config`](helpers.md#type-config) (`config % 8 == 0`, `Fits config 1928`) with `SLOT_DURATION_MS` at offset `120`.
+- `out` is an 8-byte aligned pointer to a writable `u64` (`out % 8 == 0`, `Fits out 8`), byte-disjoint from `genesis_time`, `slot`, and `config`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `genesis_time` (`u64`), `slot` (`u64`), and `config.SLOT_DURATION_MS` at `config + 120` (`u64`).
+- Saturates `genesis_time * 1000` to `2^64 - 1` (`EthLib.Consensus.Time.secondsToMilliseconds`).
+- Checks `slot * config.SLOT_DURATION_MS < 2^64` and `genesis_time_ms + slot * config.SLOT_DURATION_MS < 2^64`; if either overflows `u64`, leaves `out` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+- Otherwise writes `(genesis_time_ms + slot * config.SLOT_DURATION_MS) / 1000` as an 8-byte little-endian `u64` to `out` (matching `EthLib.Consensus.Time.computeTimeAtSlot`) and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -2022,6 +2076,16 @@ lantern_compute_time_at_slot(genesis_time, slot, config, out) -> status
 - Symbol: `lantern_<fork>_compute_time_at_slot` in the object of every fork, with `_` before it on macOS; `lantern_compute_time_at_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `genesis_time`, `slot`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeTimeAtSlot.lean`: `Lantern.Reference.ComputeTimeAtSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Time.computeTimeAtSlot`, `CONFIG_SLOT_DURATION_MS = 120`, `CONFIG_SIZE = 1928`), with `Lantern.Reference.ComputeTimeAtSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_time_at_slot.Equal`): `Lantern.X86_64.lantern_compute_time_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_time_at_slot.Equal`): `Lantern.ARM64.lantern_compute_time_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 18`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_time_at_slot.Equal`): `Lantern.RISCV64.lantern_compute_time_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 0`).
 
 ## Function `lantern_verify_execution_payload_bid_signature`
 
@@ -4007,7 +4071,15 @@ lantern_get_committee_indices(committee_bits, out) -> status
 
 ### Caller must
 
-- Give `out` room for MAX_COMMITTEES_PER_SLOT entries.
+- Supported fork: `electra` through `gloas`.
+- `committee_bits` points to a valid `Bitvector[MAX_COMMITTEES_PER_SLOT]` (`8` bytes mainnet, `1` byte minimal), fitting in 64-bit address space (`Fits committee_bits (committeeBitsBytes preset)`).
+- `out` points to an 8-byte aligned (`out % 8 == 0`) `IndexList` buffer with room for at least `MAX_COMMITTEES_PER_SLOT` `u64` entries (`64` mainnet, `4` minimal), fitting in 64-bit address space (`Fits out (24 + 8 * MAX_COMMITTEES_PER_SLOT)`, i.e. `536` bytes mainnet, `56` bytes minimal), and byte-disjoint from `committee_bits` (`Apart committee_bits (committeeBitsBytes preset) out (outMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
+
+### Function does
+
+- Scans bit indices `0 .. MAX_COMMITTEES_PER_SLOT - 1` of `committee_bits` in ascending order (`bitAt m committee_bits idx`), writing each set index as an 8-byte little-endian `u64` at `out + 24 + 8 * k` (matching `EthLib.Consensus.getCommitteeIndices`).
+- Preserves `out.size` at `out + 0`, sets `out.offset := 24` at `out + 8`, sets `out.count := indices.length` at `out + 16`, leaves all bytes outside `out .. out + outMinBytes preset` unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -4024,6 +4096,16 @@ lantern_get_committee_indices(committee_bits, out) -> status
 - Symbol: `lantern_<fork>_get_committee_indices` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_committee_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `committee_bits`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCommitteeIndices.lean`: `Lantern.Reference.GetCommitteeIndices.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getCommitteeIndices`), with `Lantern.Reference.GetCommitteeIndices.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_committee_indices.Equal`): `Lantern.X86_64.lantern_get_committee_indices.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11 + 8 * MAX_COMMITTEES_PER_SLOT`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_committee_indices.Equal`): `Lantern.ARM64.lantern_get_committee_indices.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12 + 10 * MAX_COMMITTEES_PER_SLOT`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_committee_indices.Equal`): `Lantern.RISCV64.lantern_get_committee_indices.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12 + 12 * MAX_COMMITTEES_PER_SLOT`, `stackBound = 0`).
 
 ## Function `lantern_get_committee_count_per_slot`
 
@@ -4458,6 +4540,15 @@ lantern_get_set_bit_count(bits, length, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping `u64` pointer for `length` (`length % 8 == 0`, `Fits length 8`) with bit count `n = u64At m length < 2^63`, a readable, non-wrapping byte buffer for `bits` of `byteLen n = (n + 7) / 8` bytes (`Fits bits (byteLen n)`), and a writable, 8-byte aligned, non-wrapping `u64` pointer for `out` (`out % 8 == 0`, `Fits out 8`) that is byte-disjoint from both `bits` (`Apart out 8 bits (byteLen n)`) and `length` (`Apart out 8 length 8`); `bits` and `length` may overlap as read-only inputs.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the `u64` bit length `n = u64At m length` and the `byteLen n` packed bytes at `bits` (bit `i` at bit `i % 8` of byte `bits + i / 8`), counts the set (`1`) bits (`EthLib.Base.BitVec.cpop`), writes the count as a `u64` (`HoldsU64 m' out (setBitCount m bits n)`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -4473,6 +4564,16 @@ lantern_get_set_bit_count(bits, length, out) -> status
 - Symbol: `lantern_<fork>_get_set_bit_count` in the object of every fork, with `_` before it on macOS; `lantern_get_set_bit_count` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `bits`, `length`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetSetBitCount.lean`: `Lantern.Reference.GetSetBitCount.spec` backed by `ImportedEthLib` (`EthLib.Base.BitVec.toNat_cpop_eq_sum`, `EthLib.Serialization.Ssz.Packing`), with `Lantern.Reference.GetSetBitCount.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_set_bit_count.Equal`): `Lantern.X86_64.lantern_get_set_bit_count.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6 * n + 8`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_set_bit_count.Equal`): `Lantern.ARM64.lantern_get_set_bit_count.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * n + 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_set_bit_count.Equal`): `Lantern.RISCV64.lantern_get_set_bit_count.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * n + 7`, `stackBound = 0`).
 
 ## Function `lantern_xor`
 

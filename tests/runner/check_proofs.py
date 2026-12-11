@@ -137,6 +137,28 @@ def built_code(isa, functions=None):
     return {t: t in checked for t in targets}
 
 
+def load_calls(isa):
+    calls = {}
+    calls_path = ROOT / f"build/linux-{isa}/calls.txt"
+    if calls_path.exists():
+        for line in calls_path.read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if len(parts) == 2:
+                calls.setdefault(parts[0], set()).add(parts[1])
+    return calls
+
+
+def needed_external_callees(ext_callees, calls, entries, only_functions):
+    if not ext_callees:
+        return set()
+    if only_functions is None:
+        return set(ext_callees)
+    needed = set()
+    for fn in entries:
+        needed |= calls.get(fn, set()) & set(ext_callees)
+    return needed
+
+
 def _select_entries(reg, isa, only_functions=None):
     all_entries = dict(reg_mod.entries(reg, isa))
     if only_functions is not None:
@@ -152,11 +174,16 @@ def _batch_lake_builds(isa_groups, reg, skip, only_functions):
     for isa in isa_groups:
         ns = reg_mod.NAMESPACE[isa]
         all_entries, entries = _select_entries(reg, isa, only_functions)
+        ext_callees = reg_mod.external_callees(reg, isa)
+        calls = load_calls(isa)
+        needed_ext = needed_external_callees(ext_callees, calls, entries, only_functions)
         per_isa[isa] = {
             "ns": ns,
             "all_entries": all_entries,
             "entries": entries,
-            "ext_callees": reg_mod.external_callees(reg, isa),
+            "ext_callees": ext_callees,
+            "calls": calls,
+            "needed_ext": needed_ext,
             "ext_axioms_ok": {},
             "statement": {},
             "axioms": {},
@@ -203,7 +230,7 @@ def _batch_lake_builds(isa_groups, reg, skip, only_functions):
         ext_targets = [
             (isa, f"Registered.{per_isa[isa]['ns']}.ExternalCallees")
             for isa in isa_groups
-            if per_isa[isa]["ext_callees"]
+            if per_isa[isa]["needed_ext"]
         ]
         if ext_targets:
             ok, out_txt = run(["lake", "build", *(t for _, t in ext_targets)], "batch-ext-axioms.log")
@@ -340,6 +367,8 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None,
 
     failing = {ROOT / f for f in sources["failures"]}
     ext_callees = prebuilt["ext_callees"]
+    calls = prebuilt["calls"]
+    needed_ext = prebuilt["needed_ext"]
     ext_verified = {}
     if ext_callees:
         ext_obj_ok = False
@@ -352,24 +381,19 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None,
             except Exception:
                 ext_obj_ok = False
         ext_kr_ok = True
-        if "kernel_replay" not in skip:
+        if needed_ext and "kernel_replay" not in skip:
             ext_kr_ok = kernel_replay(
                 f"Registered.{ns}.ExternalCallees", f"{isa}/external-kernel.log", lean_path=lean_path
             )[0]
         for cname, meta in ext_callees.items():
             ext_closure = closure([meta["source_module"], meta["bridge_module"]])
             ext_src_ok = all(not cls_mod.findings(p) for p in ext_closure)
-            ext_ax_ok = True if "axioms" in skip else bool(prebuilt["ext_axioms_ok"].get(cname))
-            ext_verified[cname] = deps_ok and not problems and ext_src_ok and ext_ax_ok and ext_kr_ok and ext_obj_ok
+            if cname in needed_ext:
+                ext_ax_ok = True if "axioms" in skip else bool(prebuilt["ext_axioms_ok"].get(cname))
+                ext_verified[cname] = deps_ok and not problems and ext_src_ok and ext_ax_ok and ext_kr_ok and ext_obj_ok
+            else:
+                ext_verified[cname] = "skipped" if (deps_ok and not problems and ext_src_ok and ext_obj_ok) else False
         steps["external_callees"] = ext_verified
-
-    calls = {}
-    calls_path = ROOT / f"build/linux-{isa}/calls.txt"
-    if calls_path.exists():
-        for line in calls_path.read_text(encoding="utf-8").splitlines():
-            parts = line.split()
-            if len(parts) == 2:
-                calls.setdefault(parts[0], set()).add(parts[1])
 
     records = {}
     for fn in reg_mod.functions(reg):
@@ -384,7 +408,7 @@ def check_isa(isa, skip, sources, deps_ok, reg, documented, only_functions=None,
             "axioms": bool(axioms.get(fn)) and not tainted,
             "kernel_replay": fn_kr is True,
             "built_code": dict(code),
-            "callees": True if not calls.get(fn) else all((c in all_entries) or ext_verified.get(c, False) for c in calls[fn]),
+            "callees": True if not calls.get(fn) else all((c in all_entries) or (ext_verified.get(c) is True) for c in calls[fn]),
         }
         proved = (
             all(checks[k] is True for k in ("registration", "statement", "axioms", "kernel_replay", "callees"))
