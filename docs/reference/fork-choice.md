@@ -976,7 +976,14 @@ lantern_is_valid_terminal_pow_block(block, parent, config, out) -> status
 
 ### Caller must
 
-- `config` is the store's copy, made by lantern_get_forkchoice_store.
+- `block` and `parent` are 8-byte aligned, non-wrapping 96-byte `PowBlock` buffers (`block % 8 = 0`, `Fits block 96`, `parent % 8 = 0`, `Fits parent 96`), with `total_difficulty` (`Uint256`: 32 bytes, little endian) at byte offset `64`.
+- `config` is an 8-byte aligned, non-wrapping 1928-byte [`Config`](helpers.md#type-config) buffer (`config % 8 = 0`, `Fits config 1928`), with `TERMINAL_TOTAL_DIFFICULTY` (`Uint256`: 32 bytes, little endian) at byte offset `952`.
+- `out` is a writable, 8-byte aligned, non-wrapping 8-byte `u64` output buffer (`out % 8 = 0`, `Fits out 8`), disjoint from `block`, `parent`, and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_u256_lo(block + 64, config + 952)` and `lantern_u256_lo(parent + 64, config + 952)` (`callees := ["lantern_u256_lo"]`), computes `(!block_lo) && parent_lo` matching `EthLib.Consensus.ForkChoice.Handlers.isValidTerminalPowBlock` (`expectedValid_eq_u256Lo`), writes `1` or `0` as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -985,7 +992,7 @@ lantern_is_valid_terminal_pow_block(block, parent, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 72 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -993,6 +1000,16 @@ lantern_is_valid_terminal_pow_block(block, parent, config, out) -> status
 - Symbol: `lantern_<fork>_is_valid_terminal_pow_block` in the object of bellatrix, with `_` before it on macOS; `lantern_is_valid_terminal_pow_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `block`, `parent`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsValidTerminalPowBlock.lean`: `Lantern.Reference.IsValidTerminalPowBlock.spec` backed by `ImportedEthLib` (`EthLib.Consensus.ForkChoice.Handlers.isValidTerminalPowBlock`, `expectedValid_eq_u256Lo`), with `Lantern.Reference.IsValidTerminalPowBlock.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_u256_lo"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_valid_terminal_pow_block.Equal`): `Lantern.X86_64.lantern_is_valid_terminal_pow_block.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 75`, `stackBound = 72`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_valid_terminal_pow_block.Equal`): `Lantern.ARM64.lantern_is_valid_terminal_pow_block.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 83`, `stackBound = 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_valid_terminal_pow_block.Equal`): `Lantern.RISCV64.lantern_is_valid_terminal_pow_block.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 96`, `stackBound = 64`).
 
 ## Function `lantern_validate_on_attestation`
 

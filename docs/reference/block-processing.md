@@ -1066,9 +1066,16 @@ lantern_is_fully_withdrawable_validator(validator, balance, epoch, out) -> statu
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Invoke for a supported fork in `capella..gloas` (`isSupportedFork a.fork = true`).
+- Pass valid, readable 8-byte-aligned pointers for `validator` (`128`-byte `Validator`), `balance` (`8`-byte `u64`), and `epoch` (`8`-byte `u64`), and a valid, writable 8-byte-aligned pointer for `out` (`8`-byte `u64`), each fitting within 64-bit address space (`Fits validator 128`, `Fits balance 8`, `Fits epoch 8`, `Fits out 8`), with `out` disjoint from `validator`, `balance`, and `epoch` (`Apart out 8 validator 128`, `Apart out 8 balance 8`, `Apart out 8 epoch 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
 ### Function does
 
-- Capella and deneb: the credential check is lantern_has_eth1_withdrawal_credential; electra and later: lantern_has_execution_withdrawal_credential.
+- Dispatches on fork: in `capella..deneb`, calls `lantern_has_eth1_withdrawal_credential(validator, &cred)`; in `electra..gloas`, calls `lantern_has_execution_withdrawal_credential(validator, &cred)` on a local stack slot.
+- Checks `cred != 0`, `validator.withdrawable_epoch <= *epoch`, and `*balance > 0`, writing `1` if all three hold and `0` otherwise (`EthLib.Consensus.isFullyWithdrawableValidator`) as an 8-byte little-endian `u64` to `out`, leaving all other non-stack memory unchanged, and returning `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1085,6 +1092,16 @@ lantern_is_fully_withdrawable_validator(validator, balance, epoch, out) -> statu
 - Symbol: `lantern_<fork>_is_fully_withdrawable_validator` in the object of capella to gloas, with `_` before it on macOS; `lantern_is_fully_withdrawable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `epoch`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsFullyWithdrawableValidator.lean`: `Lantern.Reference.IsFullyWithdrawableValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isFullyWithdrawableValidator`), with `Lantern.Reference.IsFullyWithdrawableValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_fully_withdrawable_validator.Equal`): `Lantern.X86_64.lantern_is_fully_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if isElectraOrLater then (if hasEth1Bool then 41 else 49) else 28`, `stackBound = if isElectraOrLater then 120 else 72`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_fully_withdrawable_validator.Equal`): `Lantern.ARM64.lantern_is_fully_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if isElectraOrLater then (if hasEth1Bool then 38 else 49) else 26`, `stackBound = if isElectraOrLater then 128 else 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_fully_withdrawable_validator.Equal`): `Lantern.RISCV64.lantern_is_fully_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (if isElectraOrLater then (if hasEth1Bool then 21 else 36) else 6) + 24 + (if withdrawable_epoch <= epoch then 0 else 1) + (if 0 < balance then 0 else 1)`, `stackBound = if isElectraOrLater then 128 else 64`).
 
 ## Function `lantern_is_partially_withdrawable_validator`
 

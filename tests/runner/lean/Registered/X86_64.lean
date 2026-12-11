@@ -72,6 +72,8 @@ import Registered.X86_64.lantern_compute_fork_version.Statement
 import Registered.X86_64.lantern_compute_fork_version.Axioms
 import Registered.X86_64.lantern_has_execution_withdrawal_credential.Statement
 import Registered.X86_64.lantern_has_execution_withdrawal_credential.Axioms
+import Registered.X86_64.lantern_is_fully_withdrawable_validator.Statement
+import Registered.X86_64.lantern_is_fully_withdrawable_validator.Axioms
 import Registered.X86_64.lantern_is_eligible_for_partial_withdrawals.Statement
 import Registered.X86_64.lantern_is_eligible_for_partial_withdrawals.Axioms
 import Registered.X86_64.lantern_is_future_epoch.Statement
@@ -162,5 +164,7 @@ import Registered.X86_64.lantern_on_tick_per_slot.Statement
 import Registered.X86_64.lantern_on_tick_per_slot.Axioms
 import Registered.X86_64.lantern_max_compressed_len.Statement
 import Registered.X86_64.lantern_max_compressed_len.Axioms
+import Registered.X86_64.lantern_is_valid_terminal_pow_block.Statement
+import Registered.X86_64.lantern_is_valid_terminal_pow_block.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

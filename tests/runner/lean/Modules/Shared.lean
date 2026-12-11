@@ -58,6 +58,7 @@ import LanternReference.IsCompoundingWithdrawalCredential
 import LanternReference.IsEligibleForActivation
 import LanternReference.IsEligibleForActivationQueue
 import LanternReference.IsEligibleForPartialWithdrawals
+import LanternReference.IsFullyWithdrawableValidator
 import LanternReference.IsFutureEpoch
 import LanternReference.IsFutureSlot
 import LanternReference.IsGasLimitTargetCompatible
@@ -67,6 +68,7 @@ import LanternReference.IsSlashableAttestationData
 import LanternReference.IsSlashableValidator
 import LanternReference.IsValidDependentRoot
 import LanternReference.IsValidGenesisState
+import LanternReference.IsValidTerminalPowBlock
 import LanternReference.IsWithinSlotRange
 import LanternReference.KzgCommitmentToVersionedHash
 import LanternReference.MaxCompressedLen

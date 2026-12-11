@@ -1350,6 +1350,39 @@
           ]
         }
       },
+      "lantern_is_fully_withdrawable_validator": {
+        "contract": "Lantern.Reference.IsFullyWithdrawableValidator",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_fully_withdrawable_validator.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_fully_withdrawable_validator.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_fully_withdrawable_validator.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_fully_withdrawable_validator.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_fully_withdrawable_validator.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_fully_withdrawable_validator.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_fully_withdrawable_validator.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_fully_withdrawable_validator.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_fully_withdrawable_validator.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_fully_withdrawable_validator.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_fully_withdrawable_validator.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_fully_withdrawable_validator.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_fully_withdrawable_validator.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_fully_withdrawable_validator.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_fully_withdrawable_validator.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_fully_withdrawable_validator.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_fully_withdrawable_validator.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_fully_withdrawable_validator.Equal"
+          ]
+        }
+      },
       "lantern_is_eligible_for_partial_withdrawals": {
         "contract": "Lantern.Reference.IsEligibleForPartialWithdrawals",
         "x86_64": {
@@ -2832,6 +2865,39 @@
           "non_vacuity": "Lantern.RISCV64.lantern_max_compressed_len.nonVacuity",
           "modules": [
             "LanternProofs.RISCV64.lantern_max_compressed_len.Equal"
+          ]
+        }
+      },
+      "lantern_is_valid_terminal_pow_block": {
+        "contract": "Lantern.Reference.IsValidTerminalPowBlock",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_valid_terminal_pow_block.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_valid_terminal_pow_block.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_valid_terminal_pow_block.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_valid_terminal_pow_block.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_valid_terminal_pow_block.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_valid_terminal_pow_block.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_valid_terminal_pow_block.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_valid_terminal_pow_block.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_valid_terminal_pow_block.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_valid_terminal_pow_block.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_valid_terminal_pow_block.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_valid_terminal_pow_block.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_valid_terminal_pow_block.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_valid_terminal_pow_block.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_valid_terminal_pow_block.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_valid_terminal_pow_block.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_valid_terminal_pow_block.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_valid_terminal_pow_block.Equal"
           ]
         }
       }
