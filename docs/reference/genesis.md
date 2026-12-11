@@ -143,6 +143,11 @@ lantern_is_valid_genesis_state(state, config, out) -> status
 - The `size` field of `out` is its buffer size.
 - `config` is a [`Config`](helpers.md#type-config); this section reads its GENESIS_FORK_VERSION, GENESIS_DELAY, MIN_GENESIS_TIME and MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.
 
+### Function does
+
+- Writes `1` (true) or `0` (false) as a 64-bit unsigned integer to `out`, matching `EthLib.Consensus.Transition.Genesis.isValidGenesisState` (`genesis_time >= MIN_GENESIS_TIME` and at least `MIN_GENESIS_ACTIVE_VALIDATOR_COUNT` validators active at `GENESIS_EPOCH`, i.e., `activation_epoch <= 0 < exit_epoch`).
+- Returns `LANTERN_OK` (`0`) always.
+
 ### Function never
 
 - Makes an OS call.
@@ -158,6 +163,16 @@ lantern_is_valid_genesis_state(state, config, out) -> status
 - Symbol: `lantern_<fork>_is_valid_genesis_state` in the object of phase0, with `_` before it on macOS; `lantern_is_valid_genesis_state` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsValidGenesisState.lean`: `Lantern.Reference.IsValidGenesisState.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Transition.Genesis.isValidGenesisState`), with `Lantern.Reference.IsValidGenesisState.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_valid_genesis_state.Equal`): `Lantern.X86_64.lantern_is_valid_genesis_state.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15 + 10 * validatorsCount`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_valid_genesis_state.Equal`): `Lantern.ARM64.lantern_is_valid_genesis_state.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 20 + 9 * validatorsCount`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_valid_genesis_state.Equal`): `Lantern.RISCV64.lantern_is_valid_genesis_state.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21 + 9 * validatorsCount`, `stackBound = 0`).
 
 ## Function `lantern_merkle_add`
 

@@ -488,7 +488,14 @@ lantern_get_balance_after_withdrawals(state, validator_index, withdrawals, out) 
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, `state % 8 == 0`, `Fits state (beaconStateMinBytes preset)`, `balances` `PartRef` at `balancesOffset preset` (`0x80138` mainnet, `0x1138` minimal) has 8-byte aligned offset `>= beaconStateMinBytes preset`, and `Fits (state + balances.offset) (8 * balances.count)`.
+- Pass a supported fork (`capella..gloas`), a valid readable 8-byte `u64` pointer (`validator_index`) with `validator_index % 8 == 0`, `Fits validator_index 8`, and `*validator_index < balances.count`, a valid readable `Withdrawals` list pointer (`withdrawals`) with `withdrawals % 8 == 0` and `Fits withdrawals (24 + withdrawals.count * 48)`, and a valid writable 8-byte `u64` output pointer (`out`) with `out % 8 == 0`, `Fits out 8`, and `out` byte-disjoint from `state`, `state.balances`, `validator_index`, and `withdrawals`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `*validator_index` (`+0`) and `withdrawals.count` (`+16`), iterates over each 48-byte `Withdrawal` entry starting at `withdrawals + 24`, adding `withdrawal.amount` (`+40`) whenever `withdrawal.validator_index` (`+8`) equals `*validator_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the running sum overflows `u64`.
+- Reads the `state.balances` `PartRef` (`+0x80138` mainnet / `+0x1138` minimal) and `balances[*validator_index]`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the withdrawn sum exceeds the balance, and otherwise writes `balance - sum` as an 8-byte little-endian `u64` to `out` and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getBalanceAfterWithdrawals` across `mainnet`/`minimal` presets and `capella..gloas` forks.
 
 ### Function never
 
@@ -505,6 +512,16 @@ lantern_get_balance_after_withdrawals(state, validator_index, withdrawals, out) 
 - Symbol: `lantern_<fork>_get_balance_after_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_get_balance_after_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `validator_index`, `withdrawals`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBalanceAfterWithdrawals.lean`: `Lantern.Reference.GetBalanceAfterWithdrawals.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getBalanceAfterWithdrawals`), with `Lantern.Reference.GetBalanceAfterWithdrawals.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_balance_after_withdrawals.Equal`): `Lantern.X86_64.lantern_get_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14 + 9 * withdrawalsCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal`): `Lantern.ARM64.lantern_get_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (mainnet => 18 | minimal => 14) + 10 * withdrawalsCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_balance_after_withdrawals.Equal`): `Lantern.RISCV64.lantern_get_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 22 + 10 * withdrawalsCount m a`, `stackBound = 0`).
 
 ## Function `lantern_apply_withdrawals`
 

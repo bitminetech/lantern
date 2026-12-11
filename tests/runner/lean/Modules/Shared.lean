@@ -22,6 +22,7 @@ import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
 import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
+import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetCommitteeIndices
@@ -58,6 +59,7 @@ import LanternReference.IsProposerEquivocation
 import LanternReference.IsSlashableAttestationData
 import LanternReference.IsSlashableValidator
 import LanternReference.IsValidDependentRoot
+import LanternReference.IsValidGenesisState
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short
 import LanternReference.U256Lo

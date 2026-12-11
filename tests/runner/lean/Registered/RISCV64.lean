@@ -136,5 +136,9 @@ import Registered.RISCV64.lantern_is_slashable_attestation_data.Statement
 import Registered.RISCV64.lantern_is_slashable_attestation_data.Axioms
 import Registered.RISCV64.lantern_get_max_payload_gas_limit.Statement
 import Registered.RISCV64.lantern_get_max_payload_gas_limit.Axioms
+import Registered.RISCV64.lantern_is_valid_genesis_state.Statement
+import Registered.RISCV64.lantern_is_valid_genesis_state.Axioms
+import Registered.RISCV64.lantern_get_balance_after_withdrawals.Statement
+import Registered.RISCV64.lantern_get_balance_after_withdrawals.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/
