@@ -3195,6 +3195,13 @@ lantern_is_within_slot_range(store, slot, slot_range, current_time_ms) -> flag
 | `slot_range` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`).
+- Pass `slot`, `slot_range`, and `current_time_ms` as 64-bit unsigned integers (`slot < 2^64`, `slot_range < 2^64`, `current_time_ms < 2^64`).
+- Ensure `store.config.SLOT_DURATION_MS` (u64 at `store + 416`) is nonzero.
+- Ensure `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64 - 1` (`MAXIMUM_GOSSIP_CLOCK_DISPARITY` u64 at `store + 640`).
+
 ### Function does
 
 - Returns 1 when the current time is within the inclusive slot range [`slot`, `slot` + `slot_range`], with the `MAXIMUM_GOSSIP_CLOCK_DISPARITY` allowance on both ends, else 0.
@@ -3218,6 +3225,16 @@ lantern_is_within_slot_range(store, slot, slot_range, current_time_ms) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Registers it changes, on ARM64 and x86-64: x0, x4 to x6, x16, x17; rax, r8, r9.
 - Argument order: `store`, `slot`, `slot_range`, `current_time_ms`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsWithinSlotRange.lean`: `Lantern.Reference.IsWithinSlotRange.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isWithinSlotRange`), with `Lantern.Reference.IsWithinSlotRange.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_within_slot_range.Equal`): `Lantern.X86_64.lantern_is_within_slot_range.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 33`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_within_slot_range.Equal`): `Lantern.ARM64.lantern_is_within_slot_range.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_within_slot_range.Equal`): `Lantern.RISCV64.lantern_is_within_slot_range.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32`, `stackBound = 0`).
 
 ## Function `lantern_is_current_or_next_slot`
 

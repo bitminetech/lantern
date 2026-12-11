@@ -41,6 +41,7 @@ import LanternModels.RISCV64.lantern_has_eth1_withdrawal_credentialImage
 import LanternModels.RISCV64.lantern_has_execution_withdrawal_credentialImage
 import LanternModels.RISCV64.lantern_has_flagImage
 import LanternModels.RISCV64.lantern_increase_balanceImage
+import LanternModels.RISCV64.lantern_initiate_builder_exitImage
 import LanternModels.RISCV64.lantern_integer_squarerootImage
 import LanternModels.RISCV64.lantern_is_active_builderImage
 import LanternModels.RISCV64.lantern_is_active_validatorImage
@@ -59,6 +60,7 @@ import LanternModels.RISCV64.lantern_is_slashable_attestation_dataImage
 import LanternModels.RISCV64.lantern_is_slashable_validatorImage
 import LanternModels.RISCV64.lantern_is_valid_dependent_rootImage
 import LanternModels.RISCV64.lantern_is_valid_genesis_stateImage
+import LanternModels.RISCV64.lantern_is_within_slot_rangeImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
 import LanternModels.RISCV64.lantern_u256_loImage
@@ -121,6 +123,7 @@ import LanternProofs.RISCV64.lantern_has_eth1_withdrawal_credential.Equal
 import LanternProofs.RISCV64.lantern_has_execution_withdrawal_credential.Equal
 import LanternProofs.RISCV64.lantern_has_flag.Equal
 import LanternProofs.RISCV64.lantern_increase_balance.Equal
+import LanternProofs.RISCV64.lantern_initiate_builder_exit.Equal
 import LanternProofs.RISCV64.lantern_integer_squareroot.Equal
 import LanternProofs.RISCV64.lantern_is_active_builder.Equal
 import LanternProofs.RISCV64.lantern_is_active_validator.Equal
@@ -141,6 +144,7 @@ import LanternProofs.RISCV64.lantern_is_slashable_attestation_data.Equal
 import LanternProofs.RISCV64.lantern_is_slashable_validator.Equal
 import LanternProofs.RISCV64.lantern_is_valid_dependent_root.Equal
 import LanternProofs.RISCV64.lantern_is_valid_genesis_state.Equal
+import LanternProofs.RISCV64.lantern_is_within_slot_range.Equal
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
 import LanternProofs.RISCV64.lantern_sha256_short.Equal
 import LanternProofs.RISCV64.lantern_u256_lo.Equal

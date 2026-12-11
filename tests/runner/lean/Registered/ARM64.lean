@@ -140,5 +140,9 @@ import Registered.ARM64.lantern_is_valid_genesis_state.Statement
 import Registered.ARM64.lantern_is_valid_genesis_state.Axioms
 import Registered.ARM64.lantern_get_balance_after_withdrawals.Statement
 import Registered.ARM64.lantern_get_balance_after_withdrawals.Axioms
+import Registered.ARM64.lantern_initiate_builder_exit.Statement
+import Registered.ARM64.lantern_initiate_builder_exit.Axioms
+import Registered.ARM64.lantern_is_within_slot_range.Statement
+import Registered.ARM64.lantern_is_within_slot_range.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

@@ -1734,6 +1734,15 @@ lantern_can_builder_cover_bid(state, builder_index, bid_amount, out) -> status
 
 Sets a builder's withdrawable epoch to the current epoch plus MIN_BUILDER_WITHDRAWABILITY_DELAY.
 
+### Function does
+
+- Clears `result` to `LANTERN_VALID` (`0`), then reads `idx = u64(builder_index)` and `builders_count = u64(state + buildersCountOffset(preset))`.
+- If `idx >= builders_count`, writes `LANTERN_INVALID_VALIDATOR_INDEX` (`31`) to `result` and returns `LANTERN_OK` (`0`) without modifying `state` or its `builders` table.
+- Otherwise computes `builders_part = u64(state + buildersOffset(preset))` and `builder_addr = state + builders_part + idx * 96`, reads `slot = u64(state + 0x30)` (`current_epoch = slot >> log2SlotsPerEpoch(preset)`, where `log2SlotsPerEpoch` is `5` for mainnet and `3` for minimal) and `delay = u64(config + 1312)`, and checks whether `current_epoch + delay >= 2^64`.
+- On overflow, writes `LANTERN_INVALID_OVERFLOW` (`4`) to `result` and returns `LANTERN_OK` (`0`) without modifying `state` or its `builders` table.
+- Otherwise writes `current_epoch + delay` to `u64(builder_addr + 0x58)` and returns `LANTERN_OK` (`0`) (leaving `result` as `LANTERN_VALID` (`0`)).
+- Matches `EthLib.Consensus.Builders.initiateBuilderExit` / `EthLib.Consensus.initiateBuilderExit`.
+
 ### Signature
 
 ```
@@ -1751,11 +1760,15 @@ lantern_initiate_builder_exit(state, builder_index, config, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_VALIDATOR_INDEX` when `builder_index` names no builder, or `LANTERN_INVALID_OVERFLOW` when the epoch passes 2^64 - 1.
+- `LANTERN_OK` (`0`): `result` is `LANTERN_VALID` (`0`), `LANTERN_INVALID_VALIDATOR_INDEX` (`31`) when `builder_index` names no builder (`idx >= builders_count`), or `LANTERN_INVALID_OVERFLOW` (`4`) when `current_epoch + delay` passes `2^64 - 1`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is 8-byte aligned and fits `beaconStateMinBytes(preset)` (`0x29c508` mainnet / `0x2988` minimal) within 64-bit address space.
+- The `builders` `PartRef` at `state + buildersOffset(preset)` satisfies `buildersPartOffset % 8 == 0`, `beaconStateMinBytes(preset) <= buildersPartOffset`, and `state + buildersPartOffset` fits `96 * buildersCount` bytes.
+- `builder_index` is 8-byte aligned and fits 8 bytes; `config` is 8-byte aligned and fits `CONFIG_SIZE` (`1928`) bytes; `result` is 8-byte aligned and fits 8 bytes.
+- `result` (8 bytes) is pairwise disjoint (`Apart`) from `state` (`beaconStateMinBytes`), the `builders` table (`96 * buildersCount`), `builder_index` (8 bytes), and `config` (`1928` bytes); `builder_index` and `config` are also disjoint (`Apart`) from `state` and the `builders` table.
+- Core ISA ABI preconditions hold (valid/even return address, callee-saved registers, stack bound, and loaded readable code image).
 
 ### Function never
 
@@ -1765,6 +1778,7 @@ lantern_initiate_builder_exit(state, builder_index, config, result) -> status
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Step bound (`stepBound`): 14 on x86-64, 23 on ARM64, 25 on RISC-V.
 
 ### ABI
 
@@ -1772,6 +1786,16 @@ lantern_initiate_builder_exit(state, builder_index, config, result) -> status
 - Symbol: `lantern_<fork>_initiate_builder_exit` in the object of gloas, with `_` before it on macOS; `lantern_initiate_builder_exit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `config`, `result`.
+
+### Reference
+
+- `lean/Reference/LanternReference/InitiateBuilderExit.lean` (`Lantern.Reference.InitiateBuilderExit.spec`, backed by `EthLib.Consensus.Builders.initiateBuilderExit` from `ImportedEthLib`).
+
+### Proofs
+
+- `lean/Proofs/LanternProofs/X86_64/lantern_initiate_builder_exit/Equal.lean` (`Lantern.X86_64.lantern_initiate_builder_exit.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/ARM64/lantern_initiate_builder_exit/Equal.lean` (`Lantern.ARM64.lantern_initiate_builder_exit.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/RISCV64/lantern_initiate_builder_exit/Equal.lean` (`Lantern.RISCV64.lantern_initiate_builder_exit.equal`, `publicTrace`, `nonVacuity`)
 
 ## Function `lantern_settle_builder_payment`
 

@@ -42,6 +42,7 @@ import LanternReference.HasEth1WithdrawalCredential
 import LanternReference.HasExecutionWithdrawalCredential
 import LanternReference.HasFlag
 import LanternReference.IncreaseBalance
+import LanternReference.InitiateBuilderExit
 import LanternReference.IntegerSquareroot
 import LanternReference.IsActiveBuilder
 import LanternReference.IsActiveValidator
@@ -60,6 +61,7 @@ import LanternReference.IsSlashableAttestationData
 import LanternReference.IsSlashableValidator
 import LanternReference.IsValidDependentRoot
 import LanternReference.IsValidGenesisState
+import LanternReference.IsWithinSlotRange
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short
 import LanternReference.U256Lo
