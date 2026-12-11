@@ -677,7 +677,15 @@ lantern_update_next_withdrawal_validator_index(state, withdrawals) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, readable and writable across its fixed prefix (`beaconStateMinBytes preset fork`), 8-byte aligned (`state % 8 = 0`), with `state + beaconStateMinBytes <= 2^64`, for a supported fork in `capella..gloas`.
+- `state.validators_count > 0`.
+- `withdrawals` is a valid 8-byte aligned (`withdrawals % 8 = 0`) `Withdrawals` value with `listCount <= MAX_WITHDRAWALS_PER_PAYLOAD`, readable across `24 + listCount * 48` bytes (`withdrawals + 24 + listCount * 48 <= 2^64`), and disjoint (`Apart`) from `state`.
+- When `listCount = MAX_WITHDRAWALS_PER_PAYLOAD`, `last_validator_index + 1 < 2^64`; otherwise `state.next_withdrawal_validator_index + MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP < 2^64`.
+
+### Function does
+
+- Updates `state.next_withdrawal_validator_index` (`offset +0x81270`/`+0x81280` on `mainnet`, `+0x3870`/`+0x3880` on `minimal`) to match `EthLib.Consensus.Transition.Withdrawals.updateNextWithdrawalValidatorIndex` (`(last_validator_index + 1) % validators_count` when `listCount = MAX_WITHDRAWALS_PER_PAYLOAD`, else `(next_withdrawal_validator_index + MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP) % validators_count`).
+- Leaves every other byte in `state` unchanged and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -694,6 +702,16 @@ lantern_update_next_withdrawal_validator_index(state, withdrawals) -> status
 - Symbol: `lantern_<fork>_update_next_withdrawal_validator_index` in the object of capella to gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_validator_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateNextWithdrawalValidatorIndex.lean`: `Lantern.Reference.UpdateNextWithdrawalValidatorIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Transition.Withdrawals.updateNextWithdrawalValidatorIndex`), with `Lantern.Reference.UpdateNextWithdrawalValidatorIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_next_withdrawal_validator_index.Equal`): `Lantern.X86_64.lantern_update_next_withdrawal_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_next_withdrawal_validator_index.Equal`): `Lantern.ARM64.lantern_update_next_withdrawal_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_next_withdrawal_validator_index.Equal`): `Lantern.RISCV64.lantern_update_next_withdrawal_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 0`).
 
 ## Function `lantern_get_builder_withdrawals`
 

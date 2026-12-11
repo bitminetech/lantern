@@ -110,5 +110,19 @@ import Registered.RISCV64.lantern_sha256_short.Statement
 import Registered.RISCV64.lantern_sha256_short.Axioms
 import Registered.RISCV64.lantern_compute_max_data_column_sidecar_size.Statement
 import Registered.RISCV64.lantern_compute_max_data_column_sidecar_size.Axioms
+import Registered.RISCV64.lantern_update_checkpoints.Statement
+import Registered.RISCV64.lantern_update_checkpoints.Axioms
+import Registered.RISCV64.lantern_update_unrealized_checkpoints.Statement
+import Registered.RISCV64.lantern_update_unrealized_checkpoints.Axioms
+import Registered.RISCV64.lantern_get_total_balance.Statement
+import Registered.RISCV64.lantern_get_total_balance.Axioms
+import Registered.RISCV64.lantern_compute_columns_for_custody_group.Statement
+import Registered.RISCV64.lantern_compute_columns_for_custody_group.Axioms
+import Registered.RISCV64.lantern_update_next_withdrawal_validator_index.Statement
+import Registered.RISCV64.lantern_update_next_withdrawal_validator_index.Axioms
+import Registered.RISCV64.lantern_e1_hash2.Statement
+import Registered.RISCV64.lantern_e1_hash2.Axioms
+import Registered.RISCV64.lantern_zero_deltas.Statement
+import Registered.RISCV64.lantern_zero_deltas.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

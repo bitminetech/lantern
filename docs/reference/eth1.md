@@ -463,9 +463,14 @@ lantern_e1_hash2(left, right, out)
 | `right` | input | 32 bytes |
 | `out` | output | 32 bytes |
 
+### Caller must
+
+- Pass 8-byte aligned, readable, non-wrapping 32-byte input buffer pointers `left` and `right` (`left % 8 = 0`, `Fits left 32`, `right % 8 = 0`, `Fits right 32`), and an 8-byte aligned, writable, non-wrapping 32-byte output buffer pointer `out` (`out % 8 = 0`, `Fits out 32`), byte-disjoint from `left` and `right` (`Apart left 32 out 32`, `Apart right 32 out 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`624` bytes on x86-64 including `512` for `crypto_sha256`, `528` bytes on ARM64 including `416` for `crypto_sha256`, `592` bytes on RISC-V including `480` for `crypto_sha256`), readable `left`/`right`, and writable `out` regions.
+
 ### Function does
 
-- Writes SHA-256 of `left` then `right` to `out`, with crypto_sha256 of asm-crypto and a ByteList of 64 bytes on its own stack.
+- Allocates a 96-byte stack `ByteList` header + payload (`size = 88`, `offset = 24`, `count = 64`), copies the 32 bytes of `left` then the 32 bytes of `right` into the stack payload, invokes `crypto_sha256` (`asm-crypto` external callee bridge), writes the 32-byte SHA-256 digest (`EthLib.Consensus.DepositMerkleTree.hashPair` / `EthLib.Cryptography.Hash.Sha256.hash32`) to `out`, leaves all non-stack and non-`out` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -481,6 +486,16 @@ lantern_e1_hash2(left, right, out)
 - Symbol: `lantern_e1_hash2`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `left`, `right`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/E1Hash2.lean`: `Lantern.Reference.E1Hash2.spec` backed by `EthLib` (`EthLib.Consensus.DepositMerkleTree.hashPair` and `EthLib.Cryptography.Hash.Sha256.hash32` via `Lantern.Reference.ExternalBridge`), with `Lantern.Reference.E1Hash2.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_e1_hash2.Equal`): `Lantern.X86_64.lantern_e1_hash2.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ _ => 20 + Crypto.X86_64.callSteps 64`, `stackBound = 624`, composed with `Lantern.Proofs.X86_64.CryptoCall.sha256_call`).
+- **ARM64** (`LanternProofs.ARM64.lantern_e1_hash2.Equal`): `Lantern.ARM64.lantern_e1_hash2.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ _ => 9000`, `stackBound = 528`, composed with `Lantern.Proofs.ARM64.CryptoCall.sha256_call`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_e1_hash2.Equal`): `Lantern.RISCV64.lantern_e1_hash2.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ _ => 34 + 2 * (Crypto.RISCV64.callCode 64).length`, `stackBound = 592`, composed with `Lantern.Proofs.RISCV64.CryptoCall.sha256_call`).
 
 ## Function `lantern_e1_hex`
 

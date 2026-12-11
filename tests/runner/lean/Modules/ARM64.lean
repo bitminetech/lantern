@@ -6,6 +6,7 @@ import LanternModels.ARM64.lantern_chunk_boundImage
 import LanternModels.ARM64.lantern_compressed_lenImage
 import LanternModels.ARM64.lantern_compute_activation_exit_epochImage
 import LanternModels.ARM64.lantern_compute_attestation_subnet_prefix_bitsImage
+import LanternModels.ARM64.lantern_compute_columns_for_custody_groupImage
 import LanternModels.ARM64.lantern_compute_epoch_at_slotImage
 import LanternModels.ARM64.lantern_compute_fork_versionImage
 import LanternModels.ARM64.lantern_compute_max_data_column_sidecar_sizeImage
@@ -19,6 +20,7 @@ import LanternModels.ARM64.lantern_compute_time_at_slotImage
 import LanternModels.ARM64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
+import LanternModels.ARM64.lantern_e1_hash2Image
 import LanternModels.ARM64.lantern_get_blob_parametersImage
 import LanternModels.ARM64.lantern_get_block_root_at_slotImage
 import LanternModels.ARM64.lantern_get_committee_indicesImage
@@ -28,6 +30,7 @@ import LanternModels.ARM64.lantern_get_index_for_new_builderImage
 import LanternModels.ARM64.lantern_get_index_for_new_validatorImage
 import LanternModels.ARM64.lantern_get_randao_mixImage
 import LanternModels.ARM64.lantern_get_set_bit_countImage
+import LanternModels.ARM64.lantern_get_total_balanceImage
 import LanternModels.ARM64.lantern_has_compounding_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_has_eth1_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_has_execution_withdrawal_credentialImage
@@ -51,10 +54,14 @@ import LanternModels.ARM64.lantern_is_valid_dependent_rootImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_sha256_shortImage
 import LanternModels.ARM64.lantern_u256_loImage
+import LanternModels.ARM64.lantern_update_checkpointsImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_builder_indexImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_indexImage
+import LanternModels.ARM64.lantern_update_next_withdrawal_validator_indexImage
+import LanternModels.ARM64.lantern_update_unrealized_checkpointsImage
 import LanternModels.ARM64.lantern_xorImage
 import LanternModels.ARM64.lantern_zeroImage
+import LanternModels.ARM64.lantern_zero_deltasImage
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
 import LanternProofs.ARM64.Helpers
@@ -68,6 +75,7 @@ import LanternProofs.ARM64.lantern_chunk_bound.Equal
 import LanternProofs.ARM64.lantern_compressed_len.Equal
 import LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal
+import LanternProofs.ARM64.lantern_compute_columns_for_custody_group.Equal
 import LanternProofs.ARM64.lantern_compute_epoch_at_slot.Equal
 import LanternProofs.ARM64.lantern_compute_fork_version.Equal
 import LanternProofs.ARM64.lantern_compute_max_data_column_sidecar_size.Equal
@@ -81,6 +89,7 @@ import LanternProofs.ARM64.lantern_compute_time_at_slot.Equal
 import LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.ARM64.lantern_copy.Equal
+import LanternProofs.ARM64.lantern_e1_hash2.Equal
 import LanternProofs.ARM64.lantern_get_blob_parameters.Equal
 import LanternProofs.ARM64.lantern_get_block_root_at_slot.Equal
 import LanternProofs.ARM64.lantern_get_committee_indices.Equal
@@ -90,6 +99,7 @@ import LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_validator.Equal
 import LanternProofs.ARM64.lantern_get_randao_mix.Equal
 import LanternProofs.ARM64.lantern_get_set_bit_count.Equal
+import LanternProofs.ARM64.lantern_get_total_balance.Equal
 import LanternProofs.ARM64.lantern_has_compounding_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_has_eth1_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_has_execution_withdrawal_credential.Equal
@@ -113,9 +123,13 @@ import LanternProofs.ARM64.lantern_is_valid_dependent_root.Equal
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_sha256_short.Equal
 import LanternProofs.ARM64.lantern_u256_lo.Equal
+import LanternProofs.ARM64.lantern_update_checkpoints.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_builder_index.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_index.Equal
+import LanternProofs.ARM64.lantern_update_next_withdrawal_validator_index.Equal
+import LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.ARM64.lantern_xor.Equal
 import LanternProofs.ARM64.lantern_zero.Equal
+import LanternProofs.ARM64.lantern_zero_deltas.Equal
 
 /-! Modules for ARM64. -/

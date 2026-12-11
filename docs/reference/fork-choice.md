@@ -2374,10 +2374,14 @@ lantern_update_checkpoints(store, justified, finalized)
 | `justified` | input | `Checkpoint` |
 | `finalized` | input | `Checkpoint` |
 
+### Caller must
+
+- Pass 8-byte aligned, non-wrapping pointers `store` (2224-byte `STORE_FIXED` buffer), `justified` (40-byte `Checkpoint` buffer), and `finalized` (40-byte `Checkpoint` buffer), with `store + 24 .. store + 104` readable and writable and `justified` and `finalized` readable and disjoint from `store + 24 .. store + 104`.
+
 ### Function does
 
-- Sets the store's justified and finalized checkpoints to these when their epochs are higher, as update_checkpoints does.
-- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+- Updates `store.justified_checkpoint` to `justified` when `store.justified_checkpoint.epoch < justified.epoch` and updates `store.finalized_checkpoint` to `finalized` when `store.finalized_checkpoint.epoch < finalized.epoch`, matching `EthLib.Consensus.Store.updateCheckpoints` / `EthLib.Consensus.ForkChoice.Handlers.updateCheckpoints`.
+- Leaves all memory outside `store.justified_checkpoint` and `store.finalized_checkpoint` unchanged.
 
 ### Function never
 
@@ -2397,6 +2401,16 @@ lantern_update_checkpoints(store, justified, finalized)
 - Registers it changes, on ARM64: x3, x16, x17.
 - Argument order: `store`, `justified`, `finalized`.
 
+### Reference
+
+- `lean/Reference/LanternReference/UpdateCheckpoints.lean`: `Lantern.Reference.UpdateCheckpoints.spec` backed by `EthLib.Consensus.ForkChoice.Handlers.updateCheckpoints` / `EthLib.Consensus.Store.updateCheckpoints`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_checkpoints.Equal`): `Lantern.X86_64.lantern_update_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_checkpoints.Equal`): `Lantern.ARM64.lantern_update_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 23`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_checkpoints.Equal`): `Lantern.RISCV64.lantern_update_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 29`, `stackBound = 0`).
+
 ## Function `lantern_update_unrealized_checkpoints`
 
 update_unrealized_checkpoints of the spec.
@@ -2415,10 +2429,16 @@ lantern_update_unrealized_checkpoints(store, justified, finalized)
 | `justified` | input | `Checkpoint` |
 | `finalized` | input | `Checkpoint` |
 
+### Caller must
+
+- Pass an 8-byte aligned, non-wrapping `Store` buffer at `store` (`STORE_FIXED = 2224` bytes, writable on `unrealized_justified_checkpoint` and `unrealized_finalized_checkpoint` at offsets `+104..+184`).
+- Pass 8-byte aligned, non-wrapping 40-byte readable `Checkpoint` buffers at `justified` and `finalized`.
+- Ensure `store` (`STORE_FIXED = 2224` bytes) is byte-disjoint from both `justified` (`40` bytes) and `finalized` (`40` bytes).
+
 ### Function does
 
-- Sets the store's unrealized justified and finalized checkpoints to these when their epochs are higher, as update_unrealized_checkpoints does.
-- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+- Compares `justified.epoch` against `store.unrealized_justified_checkpoint.epoch` and, if higher, copies the 40-byte `justified` checkpoint into `store + 104`, then compares `finalized.epoch` against `store.unrealized_finalized_checkpoint.epoch` and, if higher, copies the 40-byte `finalized` checkpoint into `store + 144`, matching `EthLib.Consensus.Store.updateUnrealizedCheckpoints`.
+- Leaves every byte outside `store + 104 .. store + 184` unchanged.
 
 ### Function never
 
@@ -2437,6 +2457,16 @@ lantern_update_unrealized_checkpoints(store, justified, finalized)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Registers it changes, on ARM64: x3, x16, x17.
 - Argument order: `store`, `justified`, `finalized`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateUnrealizedCheckpoints.lean`: `Lantern.Reference.UpdateUnrealizedCheckpoints.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.updateUnrealizedCheckpoints`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_unrealized_checkpoints.Equal`): `Lantern.X86_64.lantern_update_unrealized_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal`): `Lantern.ARM64.lantern_update_unrealized_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 23`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal`): `Lantern.RISCV64.lantern_update_unrealized_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 29`, `stackBound = 0`).
 
 ## Function `lantern_validate_attestation`
 

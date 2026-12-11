@@ -6,6 +6,7 @@ import LanternReference.Common
 import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch
 import LanternReference.ComputeAttestationSubnetPrefixBits
+import LanternReference.ComputeColumnsForCustodyGroup
 import LanternReference.ComputeEpochAtSlot
 import LanternReference.ComputeForkVersion
 import LanternReference.ComputeMaxDataColumnSidecarSize
@@ -19,6 +20,7 @@ import LanternReference.ComputeTimeAtSlot
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRootAtSlot
@@ -29,6 +31,7 @@ import LanternReference.GetIndexForNewBuilder
 import LanternReference.GetIndexForNewValidator
 import LanternReference.GetRandaoMix
 import LanternReference.GetSetBitCount
+import LanternReference.GetTotalBalance
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
 import LanternReference.HasExecutionWithdrawalCredential
@@ -52,10 +55,14 @@ import LanternReference.IsValidDependentRoot
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short
 import LanternReference.U256Lo
+import LanternReference.UpdateCheckpoints
 import LanternReference.UpdateNextWithdrawalBuilderIndex
 import LanternReference.UpdateNextWithdrawalIndex
+import LanternReference.UpdateNextWithdrawalValidatorIndex
+import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.Xor
 import LanternReference.Zero
+import LanternReference.ZeroDeltas
 import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab

@@ -2767,11 +2767,11 @@ lantern_zero_deltas(list, n)
 
 ### Caller must
 
-- `list` has room for `n` entries.
+- `list` is 8-byte aligned (`list % 8 = 0`), `list + 24 < 2^64`, and `[list, list + 24 + 8 * n)` fits in the 64-bit address space (`Fits list (24 + 8 * n)`).
 
 ### Function does
 
-- Writes `n` as the count of `list` and zeros its `n` entries.
+- Writes `24` as `list.offset` (`[list + 8, list + 16)`), `n` as `list.count` (`[list + 16, list + 24)`), leaves `list.size` (`[list, list + 8)`) unchanged, and zeros `8 * n` bytes starting at `list + 24` (`n` `u64` entries) by tail-calling `lantern_zero(list + 24, 8 * n)`. Return value unconstrained (void ABI).
 
 ### Function never
 
@@ -2789,6 +2789,16 @@ lantern_zero_deltas(list, n)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64: x0 to x3.
 - Argument order: `list`, `n`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ZeroDeltas.lean`: `Lantern.Reference.ZeroDeltas.spec` (`callees := ["lantern_zero"]`), reusing `Lantern.Reference.Zero` and tying the zeroed `n`-entry delta buffer (`expectedDeltas n = Array.replicate n 0`) to `EthLib.Consensus.Transition.EpochRewards`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_zero_deltas.Equal`): `Lantern.X86_64.lantern_zero_deltas.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8 * a.n + 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_zero_deltas.Equal`): `Lantern.ARM64.lantern_zero_deltas.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32 * a.n + 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_zero_deltas.Equal`): `Lantern.RISCV64.lantern_zero_deltas.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 5 * a.n + 13`, `stackBound = 0`).
 
 ## Type `PartSpec`
 

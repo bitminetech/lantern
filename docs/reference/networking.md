@@ -201,7 +201,16 @@ lantern_compute_columns_for_custody_group(custody_group, config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Call on `fulu` or `gloas`; the values of `config` are those of [Type Config](helpers.md#type-config) and `NUMBER_OF_COLUMNS` (`128` for both `mainnet` and `minimal`) is a preset value.
+- Pass valid, 8-byte aligned, non-wrapping pointers `custody_group` (8 readable bytes), `config` (1928 readable bytes `CONFIG_SIZE`), and `out` (`out.size` writable bytes at `out + 0` with `out.size >= 8`), with `out` byte-disjoint from `custody_group` and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `NUMBER_OF_CUSTODY_GROUPS` (`G`) at `config + 296` and `custody_group` (`g`) at `custody_group + 0`, matching `EthLib.Consensus.DataAvailability.Custody.computeColumnsForCustodyGroup`.
+- If `g >= G`, leaves memory unchanged and returns `LANTERN_INVALID_CUSTODY_GROUP` (`42`).
+- Otherwise computes `count = 128 / G`, reads `out.size` at `out + 0`, and if `out.size < 24 + 8 * count`, leaves memory unchanged and returns `LANTERN_BUFFER_TOO_SMALL` (`1`).
+- Otherwise writes `out.offset = 24` at `out + 8`, `out.count = count` at `out + 16`, and each 64-bit column index `G * i + g` at `out + 24 + 8 * i` for `0 <= i < count`, leaves all other memory unchanged (preserving `out.size` at `out + 0`), and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -218,6 +227,16 @@ lantern_compute_columns_for_custody_group(custody_group, config, out) -> status
 - Symbol: `lantern_<fork>_compute_columns_for_custody_group` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_columns_for_custody_group` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `custody_group`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeColumnsForCustodyGroup.lean`: `Lantern.Reference.ComputeColumnsForCustodyGroup.spec` backed by `EthLib.Consensus.DataAvailability.Custody.computeColumnsForCustodyGroup` (`EthLib.Consensus.Config.NUMBER_OF_CUSTODY_GROUPS`, `EthLib.Consensus.Preset.NUMBER_OF_COLUMNS = 128`), with `Lantern.Reference.ComputeColumnsForCustodyGroup.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_columns_for_custody_group.Equal`): `Lantern.X86_64.lantern_compute_columns_for_custody_group.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 661`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_columns_for_custody_group.Equal`): `Lantern.ARM64.lantern_compute_columns_for_custody_group.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 23 + 4 * (128 / custodyGroups m a)`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_columns_for_custody_group.Equal`): `Lantern.RISCV64.lantern_compute_columns_for_custody_group.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17 + 5 * (128 / custodyGroups m a)`, `stackBound = 0`).
 
 ## Function `lantern_compute_subnet_for_data_column_sidecar`
 
