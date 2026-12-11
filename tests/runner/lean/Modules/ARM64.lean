@@ -24,6 +24,7 @@ import LanternModels.ARM64.lantern_e1_hash2Image
 import LanternModels.ARM64.lantern_get_blob_parametersImage
 import LanternModels.ARM64.lantern_get_block_root_at_slotImage
 import LanternModels.ARM64.lantern_get_committee_indicesImage
+import LanternModels.ARM64.lantern_get_current_epochImage
 import LanternModels.ARM64.lantern_get_current_slotImage
 import LanternModels.ARM64.lantern_get_current_store_epochImage
 import LanternModels.ARM64.lantern_get_index_for_new_builderImage
@@ -32,6 +33,7 @@ import LanternModels.ARM64.lantern_get_pending_balance_to_withdrawImage
 import LanternModels.ARM64.lantern_get_randao_mixImage
 import LanternModels.ARM64.lantern_get_set_bit_countImage
 import LanternModels.ARM64.lantern_get_total_balanceImage
+import LanternModels.ARM64.lantern_get_validator_churn_limitImage
 import LanternModels.ARM64.lantern_has_compounding_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_has_eth1_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_has_execution_withdrawal_credentialImage
@@ -94,6 +96,7 @@ import LanternProofs.ARM64.lantern_e1_hash2.Equal
 import LanternProofs.ARM64.lantern_get_blob_parameters.Equal
 import LanternProofs.ARM64.lantern_get_block_root_at_slot.Equal
 import LanternProofs.ARM64.lantern_get_committee_indices.Equal
+import LanternProofs.ARM64.lantern_get_current_epoch.Equal
 import LanternProofs.ARM64.lantern_get_current_slot.Equal
 import LanternProofs.ARM64.lantern_get_current_store_epoch.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal
@@ -102,6 +105,7 @@ import LanternProofs.ARM64.lantern_get_pending_balance_to_withdraw.Equal
 import LanternProofs.ARM64.lantern_get_randao_mix.Equal
 import LanternProofs.ARM64.lantern_get_set_bit_count.Equal
 import LanternProofs.ARM64.lantern_get_total_balance.Equal
+import LanternProofs.ARM64.lantern_get_validator_churn_limit.Equal
 import LanternProofs.ARM64.lantern_has_compounding_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_has_eth1_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_has_execution_withdrawal_credential.Equal

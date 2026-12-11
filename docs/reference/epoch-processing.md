@@ -1565,7 +1565,14 @@ lantern_get_validator_churn_limit(state, config, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (`include/types.inc`), 8-byte aligned (`state % 8 = 0`), non-wrapping over the fixed `BeaconState` header (`Fits state (beaconStateMinBytes preset)`, `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), and its `validators` table (`[state + validatorsPartOffset, state + validatorsPartOffset + 128 * validatorsCount)`) fits in 64-bit address space (`Fits (state + validatorsPartOffset) (128 * validatorsCount)`).
+- `config` is an 8-byte aligned, non-wrapping [`Config`](helpers.md#type-config) buffer (`config % 8 = 0`, `Fits config 1928`) with `config.CHURN_LIMIT_QUOTIENT != 0` (`u64` at `config + 160`).
+- `out` is a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer (`out % 8 = 0`, `Fits out 8`), disjoint from `state`, `state.validators`, and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Computes `current_epoch = state.slot / SLOTS_PER_EPOCH` (`SLOTS_PER_EPOCH` is `32` for `mainnet`, `8` for `minimal`), counts `active_count` of validators `i < state.validators.length` with `activation_epoch <= current_epoch < exit_epoch`, writes `max(config.MIN_PER_EPOCH_CHURN_LIMIT, active_count / config.CHURN_LIMIT_QUOTIENT)` (`EthLib.Consensus.Accessors.getValidatorChurnLimit`) as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1582,6 +1589,16 @@ lantern_get_validator_churn_limit(state, config, out) -> status
 - Symbol: `lantern_<fork>_get_validator_churn_limit` in the object of phase0 to deneb, with `_` before it on macOS; `lantern_get_validator_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetValidatorChurnLimit.lean`: `Lantern.Reference.GetValidatorChurnLimit.spec` backed by `EthLib.Consensus.Accessors.getValidatorChurnLimit` (`getValidatorChurnLimit_stateAt_eq`), with `Lantern.Reference.GetValidatorChurnLimit.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_validator_churn_limit.Equal`): `Lantern.X86_64.lantern_get_validator_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17 + 10 * validatorsCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_validator_churn_limit.Equal`): `Lantern.ARM64.lantern_get_validator_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19 + 9 * validatorsCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_validator_churn_limit.Equal`): `Lantern.RISCV64.lantern_get_validator_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21 + 9 * validatorsCount m a`, `stackBound = 0`).
 
 ## Function `lantern_get_validator_activation_churn_limit`
 

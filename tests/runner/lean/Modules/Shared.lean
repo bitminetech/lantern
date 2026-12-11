@@ -25,6 +25,7 @@ import LanternReference.ExternalBridge
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetCommitteeIndices
+import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
 import LanternReference.GetIndexForNewBuilder
@@ -33,6 +34,7 @@ import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetRandaoMix
 import LanternReference.GetSetBitCount
 import LanternReference.GetTotalBalance
+import LanternReference.GetValidatorChurnLimit
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
 import LanternReference.HasExecutionWithdrawalCredential

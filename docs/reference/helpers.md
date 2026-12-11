@@ -794,7 +794,12 @@ lantern_get_current_epoch(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)`: `0x2901e8` bytes on `mainnet`, `0x1be8` bytes on `minimal`, `a.state % 8 = 0`) and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`, `a.out % 8 = 0`), with `out` byte-disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_compute_epoch_at_slot(state + 0x30, out)` on `state.slot` (offset `0x30` in `BeaconState`), which reads the 8-byte little-endian `u64` `state.slot`, writes `EthLib.Consensus.getCurrentEpoch state` (`state.slot >>> log2SlotsPerEpoch preset`: `>>> 5` on `mainnet`, `>>> 3` on `minimal`) as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -811,6 +816,16 @@ lantern_get_current_epoch(state, out) -> status
 - Symbol: `lantern_<fork>_get_current_epoch` in the object of every fork, with `_` before it on macOS; `lantern_get_current_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCurrentEpoch.lean`: `Lantern.Reference.GetCurrentEpoch.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getCurrentEpoch`), with `Lantern.Reference.GetCurrentEpoch.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_compute_epoch_at_slot"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_current_epoch.Equal`): `Lantern.X86_64.lantern_get_current_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_current_epoch.Equal`): `Lantern.ARM64.lantern_get_current_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 16`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_current_epoch.Equal`): `Lantern.RISCV64.lantern_get_current_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 16`).
 
 ## Function `lantern_get_previous_epoch`
 

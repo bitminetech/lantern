@@ -126,5 +126,9 @@ import Registered.RISCV64.lantern_zero_deltas.Statement
 import Registered.RISCV64.lantern_zero_deltas.Axioms
 import Registered.RISCV64.lantern_get_pending_balance_to_withdraw.Statement
 import Registered.RISCV64.lantern_get_pending_balance_to_withdraw.Axioms
+import Registered.RISCV64.lantern_get_current_epoch.Statement
+import Registered.RISCV64.lantern_get_current_epoch.Axioms
+import Registered.RISCV64.lantern_get_validator_churn_limit.Statement
+import Registered.RISCV64.lantern_get_validator_churn_limit.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

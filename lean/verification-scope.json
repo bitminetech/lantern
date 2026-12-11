@@ -2240,6 +2240,72 @@
             "LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw.Equal"
           ]
         }
+      },
+      "lantern_get_current_epoch": {
+        "contract": "Lantern.Reference.GetCurrentEpoch",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_current_epoch.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_current_epoch.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_current_epoch.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_current_epoch.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_current_epoch.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_current_epoch.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_current_epoch.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_current_epoch.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_current_epoch.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_current_epoch.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_current_epoch.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_current_epoch.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_current_epoch.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_current_epoch.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_current_epoch.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_current_epoch.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_current_epoch.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_current_epoch.Equal"
+          ]
+        }
+      },
+      "lantern_get_validator_churn_limit": {
+        "contract": "Lantern.Reference.GetValidatorChurnLimit",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_validator_churn_limit.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_validator_churn_limit.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_validator_churn_limit.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_validator_churn_limit.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_validator_churn_limit.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_validator_churn_limit.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_validator_churn_limit.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_validator_churn_limit.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_validator_churn_limit.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_validator_churn_limit.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_validator_churn_limit.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_validator_churn_limit.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_validator_churn_limit.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_validator_churn_limit.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_validator_churn_limit.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_validator_churn_limit.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_validator_churn_limit.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_validator_churn_limit.Equal"
+          ]
+        }
       }
     }
   }
