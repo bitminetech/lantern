@@ -3446,9 +3446,19 @@ lantern_get_max_payload_gas_limit(store, node) -> (status, limit)
 - `LANTERN_INVALID_PARENT_PAYLOAD`: the closest full ancestor's payload is not verified, where the spec's `store.payloads` read raises.
 - `LANTERN_INVALID_OVERFLOW`: the limit does not fit in a u64.
 
+### Caller must
+
+- Call on `gloas` (`EthLib.Base.Fork.glamsterdam <= fk`).
+- Pass an 8-byte aligned, non-wrapping `store` pointer (`Fits a.store STORE_FIXED`, `STORE_FIXED = 2224`) with an 8-byte aligned `blocks` array offset (`blocksPartOffset >= STORE_FIXED`) and `Fits (blocksBase m a) (blocksCount m a * blockNodeSize a.preset)` readable memory, and a valid node index `node < blocksCount m a` whose parent chain strictly decreases (`nodeParent < i` whenever `nodeParent != NODE_NONE`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack alignment per ABI and non-overlapping code, stack, and readable regions.
+
 ### Function does
 
-- Walks the nodes from `node` while the parent is a node; is_parent_node_full is the node's `parent_payload`; P is the parent's `gas_limit`, which is its payload's once the payload is verified.
+- Reads `store.blocks` offset (`store + 264`) and starting `node.gas_limit` (`BLOCK_NODE_GAS_LIMIT = 280`), matching `EthLib.Consensus.Store.getMaxPayloadGasLimit`.
+- Walks the `BlockNode` parent chain (`BLOCK_NODE_PARENT = 80`) from `node` while `parent != NODE_NONE` (`2^64 - 1`):
+  - If `node.parent_payload == PAYLOAD_STATUS_FULL` (`1`, `BLOCK_NODE_PARENT_PAYLOAD = 256`), checks the parent node's `payload_verified` (`BLOCK_NODE_PAYLOAD_VERIFIED = 272`). If zero, returns `LANTERN_INVALID_PARENT_PAYLOAD` (`43`); otherwise reads parent's `gas_limit` (`P`), computes `P + saturating_sub(P // 1024, 1)`, and returns `LANTERN_INVALID_OVERFLOW` (`4`) on 64-bit unsigned overflow or `LANTERN_OK` (`0`) with the limit in the second return register (`rdx`, `x1`, `a1`).
+  - Otherwise steps `cur := parent` and repeats.
+- When reaching `parent == NODE_NONE` with no full ancestor, returns `LANTERN_OK` (`0`) with `node.gas_limit` in the second return register.
 
 ### Function never
 
@@ -3464,10 +3474,20 @@ lantern_get_max_payload_gas_limit(store, node) -> (status, limit)
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_get_max_payload_gas_limit`, local to its object.
+- Symbol: `lantern_get_max_payload_gas_limit`, local to its object (`gloas`, presets `mainnet` and `minimal`).
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
 - Argument order: `store`, `node`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetMaxPayloadGasLimit.lean`: `Lantern.Reference.GetMaxPayloadGasLimit.spec` backed by `EthLib.Consensus.Store.getMaxPayloadGasLimit` (`getMaxPayloadGasLimit_eq_expectedResult`), with `Lantern.Reference.GetMaxPayloadGasLimit.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_max_payload_gas_limit.Equal`): `Lantern.X86_64.lantern_get_max_payload_gas_limit.{equal, return_limit, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * a.node + 24`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_max_payload_gas_limit.Equal`): `Lantern.ARM64.lantern_get_max_payload_gas_limit.{equal, return_limit, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * a.node + 26`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_max_payload_gas_limit.Equal`): `Lantern.RISCV64.lantern_get_max_payload_gas_limit.{equal, return_limit, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11 * a.node + 29`, `stackBound = 0`).
 
 ## Function `lantern_is_bid_compatible_with_head`
 

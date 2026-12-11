@@ -29,6 +29,7 @@ import LanternModels.ARM64.lantern_get_current_slotImage
 import LanternModels.ARM64.lantern_get_current_store_epochImage
 import LanternModels.ARM64.lantern_get_index_for_new_builderImage
 import LanternModels.ARM64.lantern_get_index_for_new_validatorImage
+import LanternModels.ARM64.lantern_get_max_payload_gas_limitImage
 import LanternModels.ARM64.lantern_get_pending_balance_to_withdrawImage
 import LanternModels.ARM64.lantern_get_randao_mixImage
 import LanternModels.ARM64.lantern_get_set_bit_countImage
@@ -40,6 +41,7 @@ import LanternModels.ARM64.lantern_has_execution_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_has_flagImage
 import LanternModels.ARM64.lantern_increase_balanceImage
 import LanternModels.ARM64.lantern_integer_squarerootImage
+import LanternModels.ARM64.lantern_is_active_builderImage
 import LanternModels.ARM64.lantern_is_active_validatorImage
 import LanternModels.ARM64.lantern_is_builder_indexImage
 import LanternModels.ARM64.lantern_is_builder_withdrawal_credentialImage
@@ -52,6 +54,7 @@ import LanternModels.ARM64.lantern_is_future_slotImage
 import LanternModels.ARM64.lantern_is_gas_limit_target_compatibleImage
 import LanternModels.ARM64.lantern_is_past_slotImage
 import LanternModels.ARM64.lantern_is_proposer_equivocationImage
+import LanternModels.ARM64.lantern_is_slashable_attestation_dataImage
 import LanternModels.ARM64.lantern_is_slashable_validatorImage
 import LanternModels.ARM64.lantern_is_valid_dependent_rootImage
 import LanternModels.ARM64.lantern_saturating_subImage
@@ -101,6 +104,7 @@ import LanternProofs.ARM64.lantern_get_current_slot.Equal
 import LanternProofs.ARM64.lantern_get_current_store_epoch.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_validator.Equal
+import LanternProofs.ARM64.lantern_get_max_payload_gas_limit.Equal
 import LanternProofs.ARM64.lantern_get_pending_balance_to_withdraw.Equal
 import LanternProofs.ARM64.lantern_get_randao_mix.Equal
 import LanternProofs.ARM64.lantern_get_set_bit_count.Equal
@@ -112,6 +116,7 @@ import LanternProofs.ARM64.lantern_has_execution_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_has_flag.Equal
 import LanternProofs.ARM64.lantern_increase_balance.Equal
 import LanternProofs.ARM64.lantern_integer_squareroot.Equal
+import LanternProofs.ARM64.lantern_is_active_builder.Equal
 import LanternProofs.ARM64.lantern_is_active_validator.Equal
 import LanternProofs.ARM64.lantern_is_builder_index.Equal
 import LanternProofs.ARM64.lantern_is_builder_withdrawal_credential.Equal
@@ -124,6 +129,7 @@ import LanternProofs.ARM64.lantern_is_future_slot.Equal
 import LanternProofs.ARM64.lantern_is_gas_limit_target_compatible.Equal
 import LanternProofs.ARM64.lantern_is_past_slot.Equal
 import LanternProofs.ARM64.lantern_is_proposer_equivocation.Equal
+import LanternProofs.ARM64.lantern_is_slashable_attestation_data.Equal
 import LanternProofs.ARM64.lantern_is_slashable_validator.Equal
 import LanternProofs.ARM64.lantern_is_valid_dependent_root.Equal
 import LanternProofs.ARM64.lantern_saturating_sub.Equal

@@ -130,5 +130,11 @@ import Registered.ARM64.lantern_get_current_epoch.Statement
 import Registered.ARM64.lantern_get_current_epoch.Axioms
 import Registered.ARM64.lantern_get_validator_churn_limit.Statement
 import Registered.ARM64.lantern_get_validator_churn_limit.Axioms
+import Registered.ARM64.lantern_is_active_builder.Statement
+import Registered.ARM64.lantern_is_active_builder.Axioms
+import Registered.ARM64.lantern_is_slashable_attestation_data.Statement
+import Registered.ARM64.lantern_is_slashable_attestation_data.Axioms
+import Registered.ARM64.lantern_get_max_payload_gas_limit.Statement
+import Registered.ARM64.lantern_get_max_payload_gas_limit.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

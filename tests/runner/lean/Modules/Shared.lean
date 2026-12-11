@@ -30,6 +30,7 @@ import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
 import LanternReference.GetIndexForNewBuilder
 import LanternReference.GetIndexForNewValidator
+import LanternReference.GetMaxPayloadGasLimit
 import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetRandaoMix
 import LanternReference.GetSetBitCount
@@ -41,6 +42,7 @@ import LanternReference.HasExecutionWithdrawalCredential
 import LanternReference.HasFlag
 import LanternReference.IncreaseBalance
 import LanternReference.IntegerSquareroot
+import LanternReference.IsActiveBuilder
 import LanternReference.IsActiveValidator
 import LanternReference.IsBuilderIndex
 import LanternReference.IsBuilderWithdrawalCredential
@@ -53,6 +55,7 @@ import LanternReference.IsFutureSlot
 import LanternReference.IsGasLimitTargetCompatible
 import LanternReference.IsPastSlot
 import LanternReference.IsProposerEquivocation
+import LanternReference.IsSlashableAttestationData
 import LanternReference.IsSlashableValidator
 import LanternReference.IsValidDependentRoot
 import LanternReference.SaturatingSub

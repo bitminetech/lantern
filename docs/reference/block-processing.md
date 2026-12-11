@@ -1560,6 +1560,13 @@ lantern_is_builder_withdrawal_credential(withdrawal_credentials, out) -> status
 
 A builder whose deposit epoch is finalized and who has not started an exit.
 
+### Function does
+
+- Reads `builders_count = u64(state + buildersCountOffset(preset))` and `idx = u64(builder_index)`.
+- If `idx >= builders_count`, returns `LANTERN_INVALID_VALIDATOR_INDEX` (31) without writing `out`.
+- Otherwise computes `builders_part = u64(state + buildersOffset(preset))` and `builder_addr = state + builders_part + idx * 96`, reads `deposit_epoch = u64(builder_addr + 0x50)` and `finalized_epoch = u64(state + finalizedCheckpointEpochOffset(preset))`, writes `0` to `out`, and if `deposit_epoch < finalized_epoch`, reads `withdrawable_epoch = u64(builder_addr + 0x58)` and writes `1` to `out` when `withdrawable_epoch == FAR_FUTURE_EPOCH` (`0xffffffffffffffff`; otherwise `0`). Returns `LANTERN_OK` (0).
+- Matches `EthLib.Consensus.isActiveBuilder`.
+
 ### Signature
 
 ```
@@ -1576,12 +1583,16 @@ lantern_is_active_builder(state, builder_index, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds 1 or 0.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder; `out` is not written.
+- `LANTERN_OK` (0): `out` holds `1` (`deposit_epoch < finalized_epoch && withdrawable_epoch == FAR_FUTURE_EPOCH`) or `0`.
+- `LANTERN_INVALID_VALIDATOR_INDEX` (31): `builder_index` names no builder (`idx >= builders_count`); `out` is not written.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is 8-byte aligned and fits `beaconStateMinBytes(preset)` (`0x29c508` mainnet / `0x2988` minimal) within 64-bit address space.
+- The `builders` `PartRef` at `state + buildersOffset(preset)` satisfies `buildersPartOffset % 8 == 0`, `beaconStateMinBytes(preset) <= buildersPartOffset`, and `state + buildersPartOffset` fits `96 * buildersCount` bytes.
+- `builder_index` is 8-byte aligned and fits 8 bytes; `out` is 8-byte aligned and fits 8 bytes.
+- `out` (8 bytes) is pairwise disjoint (`Apart`) from `state` (`beaconStateMinBytes`), the `builders` table (`96 * buildersCount`), and `builder_index` (8 bytes).
+- Core ISA ABI preconditions hold (valid/even return address, callee-saved registers, stack bound, and loaded readable code image).
 
 ### Function never
 
@@ -1591,6 +1602,7 @@ lantern_is_active_builder(state, builder_index, out) -> status
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Step bound (`stepBound`): 16 on x86-64, 25 on ARM64, 27 on RISC-V.
 
 ### ABI
 
@@ -1598,6 +1610,16 @@ lantern_is_active_builder(state, builder_index, out) -> status
 - Symbol: `lantern_<fork>_is_active_builder` in the object of gloas, with `_` before it on macOS; `lantern_is_active_builder` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsActiveBuilder.lean` (`Lantern.Reference.IsActiveBuilder.spec`, backed by `EthLib.Consensus.isActiveBuilder` from `ImportedEthLib` / `EthLib.Consensus.Builders.isActiveBuilder`).
+
+### Proofs
+
+- `lean/Proofs/LanternProofs/X86_64/lantern_is_active_builder/Equal.lean` (`Lantern.X86_64.lantern_is_active_builder.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/ARM64/lantern_is_active_builder/Equal.lean` (`Lantern.ARM64.lantern_is_active_builder.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/RISCV64/lantern_is_active_builder/Equal.lean` (`Lantern.RISCV64.lantern_is_active_builder.equal`, `publicTrace`, `nonVacuity`)
 
 ## Function `lantern_get_pending_balance_to_withdraw_for_builder`
 
@@ -4025,6 +4047,19 @@ lantern_is_slashable_attestation_data(data_1, data_2, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass valid, readable 128-byte pointers for `data_1` and `data_2` (`AttestationData`, `include/types.inc`), and a valid, writable 8-byte pointer for `out`, each 8-byte aligned (`data_1 % 8 == 0`, `data_2 % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits data_1 128`, `Fits data_2 128`, `Fits out 8`), and with `data_1` and `data_2` disjoint from `out` (`Apart data_1 128 out 8`, `Apart data_2 128 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Compares the two 128-byte `AttestationData` values (`slot`, `index`, `beacon_block_root`, `source.{epoch,root}`, `target.{epoch,root}`) word-by-word across all 16 8-byte little-endian words:
+  - Double vote: if `data_1 != data_2` and `data_1.target.epoch == data_2.target.epoch` (at offset `0x58`), stores `1`.
+  - Surround vote: if `data_1.source.epoch < data_2.source.epoch` (at offset `0x30`) and `data_2.target.epoch < data_1.target.epoch` (at offset `0x58`), stores `1`.
+  - Otherwise stores `0`.
+- Writes `1` or `0` as an 8-byte little-endian `u64` to `out` and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -4040,6 +4075,16 @@ lantern_is_slashable_attestation_data(data_1, data_2, out) -> status
 - Symbol: `lantern_<fork>_is_slashable_attestation_data` in the object of every fork, with `_` before it on macOS; `lantern_is_slashable_attestation_data` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `data_1`, `data_2`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsSlashableAttestationData.lean`: `Lantern.Reference.IsSlashableAttestationData.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isSlashableAttestationData`), with `Lantern.Reference.IsSlashableAttestationData.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_slashable_attestation_data.Equal`): `Lantern.X86_64.lantern_is_slashable_attestation_data.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 107`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_slashable_attestation_data.Equal`): `Lantern.ARM64.lantern_is_slashable_attestation_data.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 126`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_slashable_attestation_data.Equal`): `Lantern.RISCV64.lantern_is_slashable_attestation_data.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 125`, `stackBound = 0`).
 
 ## Function `lantern_is_valid_indexed_attestation`
 
