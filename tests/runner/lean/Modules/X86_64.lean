@@ -28,6 +28,7 @@ import LanternModels.X86_64.lantern_get_current_slotImage
 import LanternModels.X86_64.lantern_get_current_store_epochImage
 import LanternModels.X86_64.lantern_get_index_for_new_builderImage
 import LanternModels.X86_64.lantern_get_index_for_new_validatorImage
+import LanternModels.X86_64.lantern_get_pending_balance_to_withdrawImage
 import LanternModels.X86_64.lantern_get_randao_mixImage
 import LanternModels.X86_64.lantern_get_set_bit_countImage
 import LanternModels.X86_64.lantern_get_total_balanceImage
@@ -97,6 +98,7 @@ import LanternProofs.X86_64.lantern_get_current_slot.Equal
 import LanternProofs.X86_64.lantern_get_current_store_epoch.Equal
 import LanternProofs.X86_64.lantern_get_index_for_new_builder.Equal
 import LanternProofs.X86_64.lantern_get_index_for_new_validator.Equal
+import LanternProofs.X86_64.lantern_get_pending_balance_to_withdraw.Equal
 import LanternProofs.X86_64.lantern_get_randao_mix.Equal
 import LanternProofs.X86_64.lantern_get_set_bit_count.Equal
 import LanternProofs.X86_64.lantern_get_total_balance.Equal

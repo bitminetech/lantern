@@ -29,6 +29,7 @@ import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
 import LanternReference.GetIndexForNewBuilder
 import LanternReference.GetIndexForNewValidator
+import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetRandaoMix
 import LanternReference.GetSetBitCount
 import LanternReference.GetTotalBalance

@@ -1291,7 +1291,18 @@ lantern_get_pending_balance_to_withdraw(state, validator_index, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a supported fork (`electra..gloas`, `mainnet` or `minimal`).
+- `state` is an 8-byte aligned `BeaconState` buffer (`state % 8 == 0`) covering its fixed prefix through `pending_partial_withdrawals` (`Fits state (beaconStateMinBytes preset fork)`: `0x29c2d8` mainnet `electra`/`fulu`, `0x29c2e8` mainnet `gloas`, `0x28d8` minimal `electra`/`fulu`, `0x28e8` minimal `gloas`).
+- `state.pending_partial_withdrawals` `PartRef` points to an 8-byte aligned, non-wrapping `PendingPartialWithdrawal` array after the fixed prefix (`partOffset % 8 == 0`, `beaconStateMinBytes preset fork <= partOffset`, `Fits (state + partOffset) (24 * partCount)`).
+- `validator_index` is a valid readable 8-byte aligned `u64` pointer (`validator_index % 8 == 0`, `Fits validator_index 8`).
+- `out` is a valid writable 8-byte aligned `u64` pointer (`out % 8 == 0`, `Fits out 8`), byte-disjoint from `state`'s fixed prefix, `state.pending_partial_withdrawals` array, and `validator_index`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `*validator_index`, `state.pending_partial_withdrawals` `PartRef.offset` (`pendingPartialWithdrawalsOffset`: `0x29c2c8` mainnet `electra`/`fulu`, `0x29c2d8` mainnet `gloas`, `0x28c8` minimal `electra`/`fulu`, `0x28d8` minimal `gloas`), and `PartRef.count` (`+8`).
+- Scans `i = 0 .. partCount - 1` (`24` bytes per `PendingPartialWithdrawal`: `validator_index` at `+0`, `amount` at `+8`) accumulating `amount` for matching entries where `entry.validator_index == *validator_index`.
+- If any addition overflows `u64` (`>= 2^64`), returns `LANTERN_INVALID_OVERFLOW` (`4`) immediately leaving `*out` and all memory unchanged; otherwise writes the sum as an 8-byte little-endian `u64` to `*out` and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getPendingBalanceToWithdraw`.
 
 ### Function never
 
@@ -1308,6 +1319,16 @@ lantern_get_pending_balance_to_withdraw(state, validator_index, out) -> status
 - Symbol: `lantern_<fork>_get_pending_balance_to_withdraw` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `validator_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetPendingBalanceToWithdraw.lean`: `Lantern.Reference.GetPendingBalanceToWithdraw.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getPendingBalanceToWithdraw`), with `Lantern.Reference.GetPendingBalanceToWithdraw.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_pending_balance_to_withdraw.Equal`): `Lantern.X86_64.lantern_get_pending_balance_to_withdraw.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 + 9 * partCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_pending_balance_to_withdraw.Equal`): `Lantern.ARM64.lantern_get_pending_balance_to_withdraw.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13 + 10 * partCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw.Equal`): `Lantern.RISCV64.lantern_get_pending_balance_to_withdraw.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15 + 10 * partCount m a`, `stackBound = 0`).
 
 ## Function `lantern_is_builder_index`
 

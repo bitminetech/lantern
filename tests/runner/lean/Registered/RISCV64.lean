@@ -124,5 +124,7 @@ import Registered.RISCV64.lantern_e1_hash2.Statement
 import Registered.RISCV64.lantern_e1_hash2.Axioms
 import Registered.RISCV64.lantern_zero_deltas.Statement
 import Registered.RISCV64.lantern_zero_deltas.Axioms
+import Registered.RISCV64.lantern_get_pending_balance_to_withdraw.Statement
+import Registered.RISCV64.lantern_get_pending_balance_to_withdraw.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/
