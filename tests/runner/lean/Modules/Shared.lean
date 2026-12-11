@@ -20,6 +20,7 @@ import LanternReference.ComputeTimeAtSlot
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DecreaseBalance
 import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
 import LanternReference.GetBalanceAfterWithdrawals
@@ -36,6 +37,7 @@ import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetRandaoMix
 import LanternReference.GetSetBitCount
 import LanternReference.GetTotalBalance
+import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential

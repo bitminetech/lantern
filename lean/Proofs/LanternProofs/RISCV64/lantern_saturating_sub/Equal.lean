@@ -27,15 +27,15 @@ def stepBound (_ : Lantern.Reference.Memory) (_ : Args) : Nat := 8
 
 /-! ## Linked built-code image (`bytes0` + `relocations0`) -/
 
-private def linkedBytes : ByteArray :=
+def linkedBytes : ByteArray :=
   if relocations0 == [⟨0x6, ".local+0xe", "R_RISCV_BRANCH"⟩] then
     ByteArray.mk (bytes0.data.set! 7 (bytes0.data[7]! ||| (0x04 : UInt8)))
   else
     bytes0
 
-private theorem linkedBytes_size : linkedBytes.size = 20 := by decide
+theorem linkedBytes_size : linkedBytes.size = 20 := by decide
 
-private def linkedByte (i : Nat) : BitVec 8 :=
+def linkedByte (i : Nat) : BitVec 8 :=
   (linkedBytes.data[i]!).toBitVec
 
 private theorem linkedByte_val_0 : linkedByte 0 = 0x14#8 := by decide
@@ -70,9 +70,9 @@ private abbrev i7 : instruction := .Make_instruction_C (.C_JR (.Regidx 1#5))
 
 /-! ## Sail register/board/RAM correspondence -/
 
-private abbrev Gpr := { r : Register // RegisterType r = Addr }
+abbrev Gpr := { r : Register // RegisterType r = Addr }
 
-private def gpr (r : Reg) : Gpr :=
+def gpr (r : Reg) : Gpr :=
   match r.toNat with
   | 0 => ⟨.misa, rfl⟩
   | 1 => ⟨.x1, rfl⟩
@@ -107,7 +107,7 @@ private def gpr (r : Reg) : Gpr :=
   | 30 => ⟨.x30, rfl⟩
   | _ => ⟨.x31, rfl⟩
 
-private def gprIndex : Register → Reg
+def gprIndex : Register → Reg
   | .x1 => 1 | .x2 => 2 | .x3 => 3 | .x4 => 4 | .x5 => 5
   | .x6 => 6 | .x7 => 7 | .x8 => 8 | .x9 => 9 | .x10 => 10
   | .x11 => 11 | .x12 => 12 | .x13 => 13 | .x14 => 14 | .x15 => 15
@@ -162,20 +162,20 @@ private theorem gpr_ne_nextPC (r : Reg) : (gpr r).val ≠ .nextPC := by
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
-private def readGpr (m : SailMachine) (r : Reg) : Option Addr :=
+def readGpr (m : SailMachine) (r : Reg) : Option Addr :=
   if r = 0 then some 0 else (m.regs.get? (gpr r).val).map (cast (gpr r).property)
 
-private def writeGpr (m : SailMachine) (r : Reg) (v : Addr) : SailMachine :=
+def writeGpr (m : SailMachine) (r : Reg) (v : Addr) : SailMachine :=
   if r = 0 then m else
     { m with regs := m.regs.insert (gpr r).val (cast (gpr r).property.symm v) }
 
-private def setPC (m : SailMachine) (pc : Addr) : SailMachine :=
+def setPC (m : SailMachine) (pc : Addr) : SailMachine :=
   { m with regs := m.regs.insert .PC pc }
 
-private def setNextPC (m : SailMachine) (pc : Addr) : SailMachine :=
+def setNextPC (m : SailMachine) (pc : Addr) : SailMachine :=
   { m with regs := m.regs.insert .nextPC pc }
 
-private def cpuPut (s : CPU) (r : Reg) (v : Addr) : CPU :=
+def cpuPut (s : CPU) (r : Reg) (v : Addr) : CPU :=
   if r = 0 then s else { s with regs := fun q => if q = r then v else s.regs q }
 
 private theorem cpu_reg_zero (s : CPU) : s.reg 0 = 0 := by simp [CPU.reg]
@@ -193,7 +193,7 @@ private theorem cpu_reg_put_ne (s : CPU) (r1 r2 : Reg) (hne : r1 ≠ r2) (v : Ad
     have hnef : (r2 = r1) = False := eq_false hne.symm
     simp [cpuPut, CPU.reg, h1f, hnef]
 
-private def scalarRAMRegion : PMA_Region :=
+def scalarRAMRegion : PMA_Region :=
   { base := 0x80000000
     size := 0x80000000
     include_in_device_tree := false
@@ -205,7 +205,7 @@ private def scalarRAMRegion : PMA_Region :=
       read_idempotent := true
       write_idempotent := true } }
 
-private structure ScalarBoard (s : SailMachine) : Prop where
+structure ScalarBoard (s : SailMachine) : Prop where
   misa : s.regs.get? .misa = some 0x800000000014112d
   privilege : s.regs.get? .cur_privilege = some .Machine
   status : s.regs.get? .mstatus = some 0
@@ -215,12 +215,12 @@ private structure ScalarBoard (s : SailMachine) : Prop where
   htif : s.regs.get? .htif_tohost_base = some none
   pma : s.regs.get? .pma_regions = some [scalarRAMRegion]
 
-private def SystemRegister : Register → Bool
+def SystemRegister : Register → Bool
   | .misa | .cur_privilege | .mstatus | .mseccfg | .pmpcfg_n | .pmpaddr_n
   | .htif_tohost_base | .pma_regions => true
   | _ => false
 
-private def SystemRegistersAgree (a b : SailMachine) : Prop :=
+def SystemRegistersAgree (a b : SailMachine) : Prop :=
   ∀ r, SystemRegister r = true → b.regs.get? r = a.regs.get? r
 
 private theorem SystemRegistersAgree.trans {a b c : SailMachine}
@@ -293,7 +293,7 @@ private theorem sys_writeGpr (m : SailMachine) (d : Reg) (v : Addr) :
     · next heq => exact absurd (beq_iff_eq.mp heq) hne
     · rfl
 
-private structure RegistersAgree (m : SailMachine) (s : CPU) : Prop where
+structure RegistersAgree (m : SailMachine) (s : CPU) : Prop where
   pc : m.regs.get? .PC = some s.pc
   gprs : ∀ r, readGpr m r = some (s.reg r)
 
@@ -365,14 +365,14 @@ private theorem RegistersAgree.writeGpr {m : SailMachine} {s : CPU} (h : Registe
           · next heq => exact absurd (beq_iff_eq.mp heq).symm hne
           · exact hg
 
-private def RAMWindow (a : Addr) (n : Nat) : Prop :=
+def RAMWindow (a : Addr) (n : Nat) : Prop :=
   0x80000000 ≤ a.toNat ∧ a.toNat + n ≤ 0x100000000
 
-private def RAMAgrees (m : SailMachine) (mem : Lantern.Reference.Memory)
+def RAMAgrees (m : SailMachine) (mem : Lantern.Reference.Memory)
     (canRead : Addr → Nat → Bool) : Prop :=
   ∀ p : Addr, canRead p 1 = true → m.mem.get? p.toNat = some (mem p)
 
-private structure StateAgrees (m : SailMachine) (s : CPU) (canRead : Addr → Nat → Bool) : Prop where
+structure StateAgrees (m : SailMachine) (s : CPU) (canRead : Addr → Nat → Bool) : Prop where
   regs : RegistersAgree m s
   ram : RAMAgrees m s.mem canRead
 
@@ -597,12 +597,12 @@ private theorem run_zicfilp (s : SailMachine)
 
 /-! ## Memory read/write/fetch correspondence in ordinary RAM -/
 
-private def readValue (mem : Lantern.Reference.Memory) (a : Addr) : (n : Nat) → BitVec (8 * n)
+def readValue (mem : Lantern.Reference.Memory) (a : Addr) : (n : Nat) → BitVec (8 * n)
   | 0 => 0
   | 1 => mem a
   | n + 2 => (readValue mem (a + 1#64) (n + 1)).append (mem a)
 
-private def write64 (mem : Lantern.Reference.Memory) (a : Addr) (v : BitVec 64) : Lantern.Reference.Memory :=
+def write64 (mem : Lantern.Reference.Memory) (a : Addr) (v : BitVec 64) : Lantern.Reference.Memory :=
   fun p =>
     if p = a + 0#64 then v.extractLsb' 0 8
     else if p = a + 1#64 then v.extractLsb' 8 8
@@ -1545,13 +1545,13 @@ private theorem exec_C_SD (mem : Lantern.Reference.Memory) (m : SailMachine) (s 
 
 /-! ## `stepScalar` driver & contract environment binding (`fixEnv`) -/
 
-private def accessOf (s : CPU) : instruction → List DataAccess
+def accessOf (s : CPU) : instruction → List DataAccess
   | .Make_instruction_C (.C_LD (0#5, .Cregidx 2#3, .Cregidx 5#3)) => [⟨false, s.reg 10, 8⟩]
   | .Make_instruction_C (.C_LD (0#5, .Cregidx 3#3, .Cregidx 6#3)) => [⟨false, s.reg 11, 8⟩]
   | .Make_instruction_C (.C_SD (0#5, .Cregidx 4#3, .Cregidx 7#3)) => [⟨true, s.reg 12, 8⟩]
   | _ => []
 
-private structure ImagePlaced (base : Addr) (mem : Lantern.Reference.Memory)
+structure ImagePlaced (base : Addr) (mem : Lantern.Reference.Memory)
     (canRead canWrite : Addr → Nat → Bool) : Prop where
   window : RAMWindow base 20
   aligned : base.toNat % 4 = 0
@@ -1561,7 +1561,7 @@ private structure ImagePlaced (base : Addr) (mem : Lantern.Reference.Memory)
     mem (base + BitVec.ofNat 64 i) = linkedByte i
   ramBound : ∀ p : Addr, canRead p 1 = true → RAMWindow p 1
 
-private inductive SailStep (base : Addr) (canRead canWrite : Addr → Nat → Bool)
+inductive SailStep (base : Addr) (canRead canWrite : Addr → Nat → Bool)
     (m : SailMachine) (s : CPU) (m' : SailMachine) (s' : CPU) (ev : Event) : Prop where
   | mk (board : ScalarBoard m)
       (view : StateAgrees m s canRead)
@@ -1582,7 +1582,7 @@ private inductive SailStep (base : Addr) (canRead canWrite : Addr → Nat → Bo
         s'.mem p = s.mem p) :
       SailStep base canRead canWrite m s m' s' ev
 
-private inductive SailExec (base ra : Addr) (canRead canWrite : Addr → Nat → Bool) :
+inductive SailExec (base ra : Addr) (canRead canWrite : Addr → Nat → Bool) :
     SailMachine → CPU → SailMachine → CPU → List Event → Prop where
   | done {m s} : s.pc = ra → SailExec base ra canRead canWrite m s m s []
   | step {m s m1 s1 m' s' ev evs} :
@@ -1591,7 +1591,7 @@ private inductive SailExec (base ra : Addr) (canRead canWrite : Addr → Nat →
       SailExec base ra canRead canWrite m1 s1 m' s' evs →
       SailExec base ra canRead canWrite m s m' s' (ev :: evs)
 
-private def fixEnv (e : Env) : Prop :=
+def fixEnv (e : Env) : Prop :=
   e.textBytes = 20 ∧
   e.entryOffset = 0 ∧
   e.bound = 0 ∧

@@ -144,5 +144,9 @@ import Registered.RISCV64.lantern_initiate_builder_exit.Statement
 import Registered.RISCV64.lantern_initiate_builder_exit.Axioms
 import Registered.RISCV64.lantern_is_within_slot_range.Statement
 import Registered.RISCV64.lantern_is_within_slot_range.Axioms
+import Registered.RISCV64.lantern_get_validator_activation_churn_limit.Statement
+import Registered.RISCV64.lantern_get_validator_activation_churn_limit.Axioms
+import Registered.RISCV64.lantern_decrease_balance.Statement
+import Registered.RISCV64.lantern_decrease_balance.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/
