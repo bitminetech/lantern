@@ -3355,11 +3355,18 @@ lantern_get_index_for_new_builder(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supported fork: `gloas` (`mainnet` and `minimal`).
+- `state` is a valid `BeaconState` value (`include/types.inc`) with every PartRef in range, 8-byte aligned (`state % 8 == 0`), fitting in 64-bit address space through `builders` (`Fits state (beaconStateMinBytes preset)`: `0x29c508` mainnet / `0x2988` minimal).
+- `state.builders` `PartRef` points to an 8-byte aligned, non-wrapping `Builder` array after the fixed prefix (`buildersPartOffset % 8 == 0`, `beaconStateMinBytes preset <= buildersPartOffset`, `Fits (state + buildersPartOffset) (96 * buildersCount)`).
+- `out` is an 8-byte aligned `u64*` pointer (`out % 8 == 0`), fitting 8 bytes in 64-bit address space (`Fits out 8`), and byte-disjoint from `state`'s fixed prefix and `state.builders` array.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
 
 ### Function does
 
-- A builder has exited when its withdrawable epoch is at or before the current epoch.
+- Reads `state.slot` at `state + 0x30` and derives `current_epoch := slot >>> 5` (mainnet) / `slot >>> 3` (minimal), matching `slot / SLOTS_PER_EPOCH`.
+- Reads `state.builders` `PartRef` (`buildersOffset preset`: `0x29c4f8` mainnet / `0x2978` minimal) and `state.builders.count` (`buildersCountOffset preset`: `0x29c500` mainnet / `0x2980` minimal).
+- Scans builders `i = 0 .. state.builders.count - 1` in order (`96` bytes per `Builder`, `withdrawable_epoch` at `+0x58`, `balance` at `+0x48`) and selects the first index `i` with `builder.withdrawable_epoch <= current_epoch` and `builder.balance == 0`, or `state.builders.count` if none matches, matching `EthLib.Consensus.getIndexForNewBuilder`.
+- Writes that index as an 8-byte little-endian `u64` to `*out`, preserves all memory outside `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -3376,6 +3383,16 @@ lantern_get_index_for_new_builder(state, out) -> status
 - Symbol: `lantern_<fork>_get_index_for_new_builder` in the object of gloas, with `_` before it on macOS; `lantern_get_index_for_new_builder` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetIndexForNewBuilder.lean`: `Lantern.Reference.GetIndexForNewBuilder.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getIndexForNewBuilder`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_index_for_new_builder.Equal`): `Lantern.X86_64.lantern_get_index_for_new_builder.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11 + 9 * buildersCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal`): `Lantern.ARM64.lantern_get_index_for_new_builder.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15 + 10 * buildersCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_index_for_new_builder.Equal`): `Lantern.RISCV64.lantern_get_index_for_new_builder.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 16 + 8 * buildersCount m a`, `stackBound = 0`).
 
 ## Function `lantern_add_builder_to_registry`
 

@@ -2160,9 +2160,14 @@ lantern_sha256_short(bytes, n, digest)
 | `n` | input | u64 in a register: at most 96 |
 | `digest` | output | 32 bytes |
 
+### Caller must
+
+- Pass a readable, non-wrapping `n`-byte buffer pointer `bytes` (`bytes < 2^64`, `Fits bytes n`), a length `n ≤ 96`, and an 8-byte aligned, writable, non-wrapping 32-byte buffer pointer `digest` (`digest % 8 = 0`, `Fits digest 32`), byte-disjoint from `bytes` (`Apart bytes n digest 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`656` bytes on x86-64 including `512` for `crypto_sha256`, `560` bytes on ARM64 including `416` for `crypto_sha256`, `624` bytes on RISC-V including `480` for `crypto_sha256`), readable input, and writable `digest` regions.
+
 ### Function does
 
-- Writes SHA-256 of the bytes to `digest`, with crypto_sha256 of asm-crypto and a ByteList on its own stack.
+- Allocates a 128-byte stack `ByteList` header + payload (`size = n + 24`, `offset = 24`, `count = n`), copies the `n` input bytes from `bytes` into the stack payload, invokes `crypto_sha256` (`asm-crypto` external callee bridge), writes the 32-byte SHA-256 digest (`EthLib.Cryptography.Hash.Sha256.hash32`) to `digest`, leaves all non-stack and non-`digest` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -2179,6 +2184,16 @@ lantern_sha256_short(bytes, n, digest)
 - Symbol: `lantern_sha256_short`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `bytes`, `n`, `digest`.
+
+### Reference
+
+- `lean/Reference/LanternReference/Sha256Short.lean`: `Lantern.Reference.Sha256Short.spec` backed by `ImportedEthLib` (`EthLib.Cryptography.Hash.Sha256.hash32`) via `Lantern.Reference.ExternalBridge`, with `Lantern.Reference.Sha256Short.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_sha256_short.Equal`): `Lantern.X86_64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ a => a.n + 16 + Crypto.X86_64.callSteps a.n`, `stackBound = 656`, composed with `Lantern.Proofs.X86_64.CryptoCall.sha256_call`).
+- **ARM64** (`LanternProofs.ARM64.lantern_sha256_short.Equal`): `Lantern.ARM64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ _ => 9000`, `stackBound = 560`, composed with `Lantern.Proofs.ARM64.CryptoCall.sha256_call`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_sha256_short.Equal`): `Lantern.RISCV64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ a => 17 + 6 * a.n + 2 * (Crypto.RISCV64.callCode a.n).length`, `stackBound = 624`, composed with `Lantern.Proofs.RISCV64.CryptoCall.sha256_call`).
 
 ## Type `Config`
 

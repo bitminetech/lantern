@@ -94,5 +94,19 @@ import Registered.X86_64.lantern_compute_time_at_slot.Statement
 import Registered.X86_64.lantern_compute_time_at_slot.Axioms
 import Registered.X86_64.lantern_get_committee_indices.Statement
 import Registered.X86_64.lantern_get_committee_indices.Axioms
+import Registered.X86_64.lantern_zero.Statement
+import Registered.X86_64.lantern_zero.Axioms
+import Registered.X86_64.lantern_copy.Statement
+import Registered.X86_64.lantern_copy.Axioms
+import Registered.X86_64.lantern_is_gas_limit_target_compatible.Statement
+import Registered.X86_64.lantern_is_gas_limit_target_compatible.Axioms
+import Registered.X86_64.lantern_is_proposer_equivocation.Statement
+import Registered.X86_64.lantern_is_proposer_equivocation.Axioms
+import Registered.X86_64.lantern_compute_min_epochs_for_block_requests.Statement
+import Registered.X86_64.lantern_compute_min_epochs_for_block_requests.Axioms
+import Registered.X86_64.lantern_get_index_for_new_builder.Statement
+import Registered.X86_64.lantern_get_index_for_new_builder.Axioms
+import Registered.X86_64.lantern_sha256_short.Statement
+import Registered.X86_64.lantern_sha256_short.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

@@ -1889,9 +1889,17 @@ lantern_is_proposer_equivocation(store, node) -> flag
 | `store` | input | [`Store`](fork-choice.md#type-store) |
 | `node` | input | u64 in a register: the index of a node |
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`), with 8-byte aligned `blocksPartOffset` (`store + 264`, `blocksPartOffset >= 2224`, `blocksPartOffset % 8 == 0`) and a valid, readable, non-wrapping `store.blocks` array at `store + blocksPartOffset` of `blocksCount * blockNodeSize(preset)` bytes (`576` bytes per `BlockNode` on mainnet, `328` on minimal).
+- Pass `node < blocksCount`.
+- Ensure `store.blocks` has pairwise distinct `BlockNode.root` values over `0 ..< blocksCount`.
+
 ### Function does
 
-- Returns 1 when more than one node has the proposer index and the slot of `node`, else 0.
+- Reads `blocksPartOffset` (`store + 264`), computes `target_node = store + blocksPartOffset + node * blockNodeSize(preset)`, reads `target_proposer = BlockNode.proposer_index` (`target_node + 72`) and `target_slot = BlockNode.slot` (`target_node + 64`), and reads `blocksCount` (`store + 272`) and `blocksPartOffset` (`store + 264`).
+- Scans `i = 0 ..< blocksCount`: for each node at `store + blocksPartOffset + i * blockNodeSize(preset)`, reads `BlockNode.proposer_index` (`+72`), and if `proposer_index == target_proposer`, reads `BlockNode.slot` (`+64`) and increments `matches` when `slot == target_slot`.
+- Returns `1` when `matches > 1` (more than one node has the proposer index and slot of `node`), else `0`.
 - The spec scans `store.blocks`; lantern scans the nodes of the store.
 
 ### Function never
@@ -1911,6 +1919,16 @@ lantern_is_proposer_equivocation(store, node) -> flag
 - Symbol: `lantern_is_proposer_equivocation`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `node`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsProposerEquivocation.lean`: `Lantern.Reference.IsProposerEquivocation.spec` backed by `ImportedEthLib` (`EthLib.Consensus.ForkChoice.ProposerHead.isProposerEquivocation` / `EthLib.Consensus.Store.isProposerEquivocation`) via `Lantern.Reference.IsProposerEquivocation.isProposerEquivocation_eq_expectedBool`, with `Lantern.Reference.IsProposerEquivocation.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_proposer_equivocation.Equal`): `Lantern.X86_64.lantern_is_proposer_equivocation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * blocksCount + 15`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_proposer_equivocation.Equal`): `Lantern.ARM64.lantern_is_proposer_equivocation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 14`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_proposer_equivocation.Equal`): `Lantern.RISCV64.lantern_is_proposer_equivocation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 15`, `stackBound = 0`).
 
 ## Function `lantern_is_valid_dependent_root`
 

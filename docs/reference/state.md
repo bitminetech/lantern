@@ -160,11 +160,16 @@ lantern_copy(dst, src, n) -> nothing
 
 ### Caller must
 
-- Keep `dst` and `src` apart, or pass dst below src.
+- Pass non-wrapping `n`-byte spans for `dst` (`Fits dst n`) and `src` (`Fits src n`), with `dst` and `src` either byte-disjoint (`Apart dst n src n`) or ordered (`dst ≤ src`) so ascending copy preserves unread source bytes.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with an ABI-aligned stack pointer and non-overlapping code, stack, and writable `dst` regions.
+
+### Function does
+
+- Reads bytes `src[0 .. n - 1]`, copies them to `dst[0 .. n - 1]` (`HoldsBytes m' dst (bytesAt m src n)`), and leaves all memory outside `Within dst n` unchanged. Returns no status (`void`).
 
 ### Function never
 
-- Reads or writes outside the n bytes of each.
+- Reads or writes outside `src[0 .. n - 1]` and `dst[0 .. n - 1]`.
 - Makes an OS call.
 
 ### Limits
@@ -177,6 +182,16 @@ lantern_copy(dst, src, n) -> nothing
 - Symbol: `lantern_copy`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6). It returns no status.
 - Argument order: `dst`, `src`, `n`.
+
+### Reference
+
+- `lean/Reference/LanternReference/Copy.lean`: `Lantern.Reference.Copy.spec` (`Spec.noStatus`, `Fits a.dst a.n ∧ Fits a.src a.n ∧ (Apart a.dst a.n a.src a.n ∨ a.dst ≤ a.src)`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_copy.Equal`): `Lantern.X86_64.lantern_copy.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = a.n + 4`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_copy.Equal`): `Lantern.ARM64.lantern_copy.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * (a.n / 64) + 4 * (a.n % 64) + 4`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_copy.Equal`): `Lantern.RISCV64.lantern_copy.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.dst % 8 = 0 ∧ a.src % 8 = 0 then 13 * (a.n / 32) + 7 * ((a.n % 32) / 8) + 7 * (a.n % 8) + 9 else 7 * a.n + 5`, `stackBound = 0`).
 
 ## Function `lantern_state_cache_size`
 
@@ -933,6 +948,11 @@ lantern_zero(dst, n)
 | `dst` | output | `n` bytes |
 | `n` | input | u64 in a register |
 
+### Caller must
+
+- Pass `dst < 2^64` and `n < 2^64` with `[dst, dst + n)` fitting inside 64-bit address space (`Fits dst n`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `dst` output region.
+
 ### Function does
 
 - Writes `n` zero bytes at `dst`.
@@ -953,6 +973,16 @@ lantern_zero(dst, n)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x1; rax, rcx, rdi; a0 to a2.
 - Argument order: `dst`, `n`.
+
+### Reference
+
+- `Lantern.Reference.Zero` (`lean/Reference/LanternReference/Zero.lean`): local memory-primitive specification (`spec`, `Args`, `argsList`, `ZeroBytes`), with void return ABI (`status` unconstrained in `Spec.result`, `Spec.state := fun _ _ _ => False`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_zero.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_zero.Equal`).
+- ARM64: `Lantern.ARM64.lantern_zero.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_zero.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_zero.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_zero.Equal`).
 
 ## Type `StateRoom`
 

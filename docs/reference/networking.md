@@ -707,7 +707,16 @@ lantern_compute_min_epochs_for_block_requests(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Invoke one of the `phase0` to `gloas` fork objects (`Fork.phase0` through `Fork.gloas`).
+- Pass a readable [`Config`](helpers.md#type-config) struct pointer `config` (1928 bytes, 8-byte aligned, `config % 8 == 0`, `Fits config 1928`) whose values follow [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Pass a writable 8-byte `out` pointer (`out % 8 == 0`, `Fits out 8`) disjoint from `[config, config + 1928)` (`Apart config 1928 out 8`), and satisfy the core ABI entry contract (`LanternProofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`).
+
+### Function does
+
+- On `phase0` through `fulu` (`a.fork != .gloas`): reads `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`u64` at `config + 128`) and `CHURN_LIMIT_QUOTIENT` (`u64` at `config + 160`) and computes `MIN_VALIDATOR_WITHDRAWABILITY_DELAY + CHURN_LIMIT_QUOTIENT // 2` via checked `u64` addition (`EthLib.Consensus.Config.computeMinEpochsForBlockRequests`).
+- On `gloas` (`a.fork == .gloas`): reads `CHURN_LIMIT_QUOTIENT_GLOAS` (`u64` at `config + 1368`), `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` (`u64` at `config + 1376`), and (when intermediate arithmetic does not overflow and the denominator is nonzero) `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`u64` at `config + 128`), and computes `MIN_VALIDATOR_WITHDRAWABILITY_DELAY + ((3 * CHURN_LIMIT_QUOTIENT_GLOAS * CONSOLIDATION_CHURN_LIMIT_QUOTIENT) // (2 * CONSOLIDATION_CHURN_LIMIT_QUOTIENT + 3 * CHURN_LIMIT_QUOTIENT_GLOAS)) // 2` via checked `u64` arithmetic (`EthLib.Consensus.Config.computeMinEpochsForBlockRequests`).
+- If checked arithmetic succeeds (`< 2^64` and nonzero denominator on `gloas`), writes the resulting `u64` in little-endian to `out`, leaves all bytes outside `[out, out + 8)` unchanged, and returns `LANTERN_OK` (`0`).
+- If any intermediate multiplication/addition overflows `u64`, the final sum overflows `u64`, or the `gloas` denominator is `0`, leaves all bytes in memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -724,6 +733,16 @@ lantern_compute_min_epochs_for_block_requests(config, out) -> status
 - Symbol: `lantern_<fork>_compute_min_epochs_for_block_requests` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_min_epochs_for_block_requests` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMinEpochsForBlockRequests.lean`: `Lantern.Reference.ComputeMinEpochsForBlockRequests.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Config.computeMinEpochsForBlockRequests`), with `Lantern.Reference.ComputeMinEpochsForBlockRequests.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_min_epochs_for_block_requests.Equal`): `Lantern.X86_64.lantern_compute_min_epochs_for_block_requests.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.fork == .gloas then 22 else 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_min_epochs_for_block_requests.Equal`): `Lantern.ARM64.lantern_compute_min_epochs_for_block_requests.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.fork == .gloas then 21 else 7`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_min_epochs_for_block_requests.Equal`): `Lantern.RISCV64.lantern_compute_min_epochs_for_block_requests.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.fork = .gloas then 22 else 8`, `stackBound = 0`).
 
 ## Function `lantern_max_compressed_len`
 
@@ -3287,6 +3306,12 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 - `LANTERN_OK`: the second value is 1 when `gas_limit` is the gas limit the EIP-1559 rule moves `parent_gas_limit` to for `target_gas_limit`, else 0.
 - `LANTERN_INVALID_OVERFLOW`: `parent_gas_limit` + the largest step does not fit in a u64, where the spec's `Uint64` raises.
 
+### Function does
+
+- Computes the EIP-1559 max delta `max_step = saturating_sub(parent_gas_limit // 1024, 1)` (`GAS_LIMIT_ADJUSTMENT_FACTOR = 1024`).
+- Checks `parent_gas_limit + max_step` for 64-bit unsigned overflow; if it overflows `u64`, returns `LANTERN_INVALID_OVERFLOW`.
+- Clamps `target_gas_limit` to `[parent_gas_limit - max_step, parent_gas_limit + max_step]` and returns `(LANTERN_OK, 1)` if `gas_limit` equals the clamped value, else `(LANTERN_OK, 0)`.
+
 ### Function never
 
 - Calls another function.
@@ -3298,6 +3323,11 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
+### Caller must
+
+- Pass `parent_gas_limit`, `gas_limit`, and `target_gas_limit` as 64-bit unsigned integers in the first three integer ABI argument registers (`rdi`, `rsi`, `rdx` on x86-64; `x0`, `x1`, `x2` on ARM64; `a0`, `a1`, `a2` on RISC-V).
+- Satisfy the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller stack frame.
+
 ### ABI
 
 - Role: L1.
@@ -3305,6 +3335,16 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
 - Argument order: `parent_gas_limit`, `gas_limit`, `target_gas_limit`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsGasLimitTargetCompatible.lean`: `Lantern.Reference.IsGasLimitTargetCompatible.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isGasLimitTargetCompatible`), with `Lantern.Reference.IsGasLimitTargetCompatible.capacity` (`CapacityRulesOutTooSmall`) and `Lantern.Reference.IsGasLimitTargetCompatible.okFlagMatches`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_gas_limit_target_compatible.Equal`): `Lantern.X86_64.lantern_is_gas_limit_target_compatible.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_gas_limit_target_compatible.Equal`): `Lantern.ARM64.lantern_is_gas_limit_target_compatible.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_gas_limit_target_compatible.Equal`): `Lantern.RISCV64.lantern_is_gas_limit_target_compatible.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
 
 ## Function `lantern_get_builder_bid_limit`
 
