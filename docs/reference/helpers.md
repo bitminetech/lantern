@@ -1492,7 +1492,12 @@ lantern_get_finality_delay(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)`: `0x2901e8` bytes on `mainnet`, `0x1be8` bytes on `minimal`, `a.state % 8 = 0`) with `state.finalized_checkpoint.epoch ≤ get_previous_epoch(state)`, and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`, `a.out % 8 = 0`), with `out` byte-disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_get_previous_epoch(state, tmp)` to obtain `prev_epoch`, reads `state.finalized_checkpoint.epoch` at byte offset `0x2901c0` (`mainnet`) or `0x1bc0` (`minimal`), writes `prev_epoch - state.finalized_checkpoint.epoch` (`EthLib.Consensus.Transition.EpochRewards.getFinalityDelay state`) as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1509,6 +1514,16 @@ lantern_get_finality_delay(state, out) -> status
 - Symbol: `lantern_<fork>_get_finality_delay` in the object of every fork, with `_` before it on macOS; `lantern_get_finality_delay` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetFinalityDelay.lean`: `Lantern.Reference.GetFinalityDelay.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Transition.EpochRewards.getFinalityDelay`), with `Lantern.Reference.GetFinalityDelay.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_get_previous_epoch", "lantern_get_current_epoch", "lantern_saturating_sub", "lantern_compute_epoch_at_slot"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_finality_delay.Equal`): `Lantern.X86_64.lantern_get_finality_delay.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 38`, `stackBound = 104`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_finality_delay.Equal`): `Lantern.ARM64.lantern_get_finality_delay.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 46 / 44` for `mainnet` / `minimal`, `stackBound = 112`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_finality_delay.Equal`): `Lantern.RISCV64.lantern_get_finality_delay.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 57`, `stackBound = 112`).
 
 ## Function `lantern_is_in_inactivity_leak`
 
@@ -1849,7 +1864,14 @@ lantern_get_seed(state, epoch, domain_type, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), a readable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `epoch` (`Fits epoch 8`), a readable, 4-byte aligned, non-wrapping 4-byte `DomainType` pointer for `domain_type` (`Fits domain_type 4`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`Fits out 32`), with `out` disjoint from `state`, `epoch`, and `domain_type`.
+- Provide an `epoch` satisfying `epoch + EPOCHS_PER_HISTORICAL_VECTOR < 2^64` or `2^64 ≤ epoch + (EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1)`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`736` bytes on x86-64, `640` bytes on ARM64, `736` bytes on RISC-V, including `lantern_sha256_short`), readable inputs, and writable `out` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian `u64` `epoch`; if `epoch + (EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1) ≥ 2^64` (`65533` for `mainnet`, `61` for `minimal`), leaves `out` and all non-stack memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+- Otherwise indexes `state.randao_mixes[(epoch + seedLookaheadOffset) % EPOCHS_PER_HISTORICAL_VECTOR]`, builds the 44-byte message `domain_type || uint_to_bytes8(epoch) || mix` on its stack frame, computes `sha256` via `lantern_sha256_short` into `out`, leaves all other non-stack memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.Accessors.getSeed`.
 
 ### Function never
 
@@ -1866,6 +1888,16 @@ lantern_get_seed(state, epoch, domain_type, out) -> status
 - Symbol: `lantern_<fork>_get_seed` in the object of every fork, with `_` before it on macOS; `lantern_get_seed` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `epoch`, `domain_type`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetSeed.lean`: `Lantern.Reference.GetSeed.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Accessors.getSeed` via `EthLib.Consensus.getSeed`), with `Lantern.Reference.GetSeed.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_seed.Equal`): `Lantern.X86_64.lantern_get_seed.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if u64At m a.epoch + seedLookaheadOffset a.preset < 2^64 then 29 + Lantern.X86_64.lantern_sha256_short.stepBound m ⟨0, 44, a.out⟩ else 8`, `stackBound = 736`, composed with `Lantern.X86_64.lantern_sha256_short.equal`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_seed.Equal`): `Lantern.ARM64.lantern_get_seed.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if u64At m a.epoch + seedLookaheadOffset a.preset < 2^64 then 32 + Lantern.ARM64.lantern_sha256_short.stepBound m ⟨0, 44, a.out⟩ else 9`, `stackBound = 640`, composed with `Lantern.ARM64.lantern_sha256_short.equal`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_seed.Equal`): `Lantern.RISCV64.lantern_get_seed.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (if .mainnet then 61 else 59) + (17 + 6 * 44 + 2 * (Crypto.RISCV64.callCode 44).length)`, `stackBound = 736`, composed with `Lantern.RISCV64.lantern_sha256_short.equal`).
 
 ## Function `lantern_compute_proposer_index`
 

@@ -3303,6 +3303,16 @@ lantern_is_current_or_next_slot(store, slot, current_time_ms) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `slot`, `current_time_ms`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsCurrentOrNextSlot.lean`: `Lantern.Reference.IsCurrentOrNextSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Gossip.Bid.Store.isCurrentOrNextSlot`), with `Lantern.Reference.IsCurrentOrNextSlot.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_is_within_slot_range"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_current_or_next_slot.Equal`): `Lantern.X86_64.lantern_is_current_or_next_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 83`, `stackBound = 56`, composed with `Lantern.X86_64.lantern_is_within_slot_range.equal`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_current_or_next_slot.Equal`): `Lantern.ARM64.lantern_is_current_or_next_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 79`, `stackBound = 48`, composed with `Lantern.ARM64.lantern_is_within_slot_range.equal`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_current_or_next_slot.Equal`): `Lantern.RISCV64.lantern_is_current_or_next_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 96`, `stackBound = 48`, composed with `Lantern.RISCV64.lantern_is_within_slot_range.equal`).
+
 ## Function `lantern_is_past_slot`
 
 is_past_slot of the gloas p2p spec.

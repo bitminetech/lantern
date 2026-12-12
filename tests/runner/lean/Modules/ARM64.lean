@@ -31,6 +31,7 @@ import LanternModels.ARM64.lantern_get_committee_indicesImage
 import LanternModels.ARM64.lantern_get_current_epochImage
 import LanternModels.ARM64.lantern_get_current_slotImage
 import LanternModels.ARM64.lantern_get_current_store_epochImage
+import LanternModels.ARM64.lantern_get_finality_delayImage
 import LanternModels.ARM64.lantern_get_index_for_new_builderImage
 import LanternModels.ARM64.lantern_get_index_for_new_validatorImage
 import LanternModels.ARM64.lantern_get_max_effective_balanceImage
@@ -38,6 +39,7 @@ import LanternModels.ARM64.lantern_get_max_payload_gas_limitImage
 import LanternModels.ARM64.lantern_get_pending_balance_to_withdrawImage
 import LanternModels.ARM64.lantern_get_previous_epochImage
 import LanternModels.ARM64.lantern_get_randao_mixImage
+import LanternModels.ARM64.lantern_get_seedImage
 import LanternModels.ARM64.lantern_get_set_bit_countImage
 import LanternModels.ARM64.lantern_get_total_balanceImage
 import LanternModels.ARM64.lantern_get_validator_activation_churn_limitImage
@@ -54,6 +56,7 @@ import LanternModels.ARM64.lantern_is_active_validatorImage
 import LanternModels.ARM64.lantern_is_builder_indexImage
 import LanternModels.ARM64.lantern_is_builder_withdrawal_credentialImage
 import LanternModels.ARM64.lantern_is_compounding_withdrawal_credentialImage
+import LanternModels.ARM64.lantern_is_current_or_next_slotImage
 import LanternModels.ARM64.lantern_is_eligible_for_activationImage
 import LanternModels.ARM64.lantern_is_eligible_for_activation_queueImage
 import LanternModels.ARM64.lantern_is_eligible_for_partial_withdrawalsImage
@@ -61,6 +64,7 @@ import LanternModels.ARM64.lantern_is_fully_withdrawable_validatorImage
 import LanternModels.ARM64.lantern_is_future_epochImage
 import LanternModels.ARM64.lantern_is_future_slotImage
 import LanternModels.ARM64.lantern_is_gas_limit_target_compatibleImage
+import LanternModels.ARM64.lantern_is_partially_withdrawable_validatorImage
 import LanternModels.ARM64.lantern_is_past_slotImage
 import LanternModels.ARM64.lantern_is_proposer_equivocationImage
 import LanternModels.ARM64.lantern_is_slashable_attestation_dataImage
@@ -121,6 +125,7 @@ import LanternProofs.ARM64.lantern_get_committee_indices.Equal
 import LanternProofs.ARM64.lantern_get_current_epoch.Equal
 import LanternProofs.ARM64.lantern_get_current_slot.Equal
 import LanternProofs.ARM64.lantern_get_current_store_epoch.Equal
+import LanternProofs.ARM64.lantern_get_finality_delay.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_validator.Equal
 import LanternProofs.ARM64.lantern_get_max_effective_balance.Equal
@@ -128,6 +133,7 @@ import LanternProofs.ARM64.lantern_get_max_payload_gas_limit.Equal
 import LanternProofs.ARM64.lantern_get_pending_balance_to_withdraw.Equal
 import LanternProofs.ARM64.lantern_get_previous_epoch.Equal
 import LanternProofs.ARM64.lantern_get_randao_mix.Equal
+import LanternProofs.ARM64.lantern_get_seed.Equal
 import LanternProofs.ARM64.lantern_get_set_bit_count.Equal
 import LanternProofs.ARM64.lantern_get_total_balance.Equal
 import LanternProofs.ARM64.lantern_get_validator_activation_churn_limit.Equal
@@ -144,6 +150,7 @@ import LanternProofs.ARM64.lantern_is_active_validator.Equal
 import LanternProofs.ARM64.lantern_is_builder_index.Equal
 import LanternProofs.ARM64.lantern_is_builder_withdrawal_credential.Equal
 import LanternProofs.ARM64.lantern_is_compounding_withdrawal_credential.Equal
+import LanternProofs.ARM64.lantern_is_current_or_next_slot.Equal
 import LanternProofs.ARM64.lantern_is_eligible_for_activation.Equal
 import LanternProofs.ARM64.lantern_is_eligible_for_activation_queue.Equal
 import LanternProofs.ARM64.lantern_is_eligible_for_partial_withdrawals.Equal
@@ -151,6 +158,7 @@ import LanternProofs.ARM64.lantern_is_fully_withdrawable_validator.Equal
 import LanternProofs.ARM64.lantern_is_future_epoch.Equal
 import LanternProofs.ARM64.lantern_is_future_slot.Equal
 import LanternProofs.ARM64.lantern_is_gas_limit_target_compatible.Equal
+import LanternProofs.ARM64.lantern_is_partially_withdrawable_validator.Equal
 import LanternProofs.ARM64.lantern_is_past_slot.Equal
 import LanternProofs.ARM64.lantern_is_proposer_equivocation.Equal
 import LanternProofs.ARM64.lantern_is_slashable_attestation_data.Equal

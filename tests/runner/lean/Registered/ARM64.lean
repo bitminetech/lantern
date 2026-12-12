@@ -166,5 +166,13 @@ import Registered.ARM64.lantern_max_compressed_len.Statement
 import Registered.ARM64.lantern_max_compressed_len.Axioms
 import Registered.ARM64.lantern_is_valid_terminal_pow_block.Statement
 import Registered.ARM64.lantern_is_valid_terminal_pow_block.Axioms
+import Registered.ARM64.lantern_get_finality_delay.Statement
+import Registered.ARM64.lantern_get_finality_delay.Axioms
+import Registered.ARM64.lantern_is_current_or_next_slot.Statement
+import Registered.ARM64.lantern_is_current_or_next_slot.Axioms
+import Registered.ARM64.lantern_is_partially_withdrawable_validator.Statement
+import Registered.ARM64.lantern_is_partially_withdrawable_validator.Axioms
+import Registered.ARM64.lantern_get_seed.Statement
+import Registered.ARM64.lantern_get_seed.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

@@ -32,6 +32,7 @@ import LanternReference.GetCommitteeIndices
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
+import LanternReference.GetFinalityDelay
 import LanternReference.GetIndexForNewBuilder
 import LanternReference.GetIndexForNewValidator
 import LanternReference.GetMaxEffectiveBalance
@@ -39,6 +40,7 @@ import LanternReference.GetMaxPayloadGasLimit
 import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetPreviousEpoch
 import LanternReference.GetRandaoMix
+import LanternReference.GetSeed
 import LanternReference.GetSetBitCount
 import LanternReference.GetTotalBalance
 import LanternReference.GetValidatorActivationChurnLimit
@@ -55,6 +57,7 @@ import LanternReference.IsActiveValidator
 import LanternReference.IsBuilderIndex
 import LanternReference.IsBuilderWithdrawalCredential
 import LanternReference.IsCompoundingWithdrawalCredential
+import LanternReference.IsCurrentOrNextSlot
 import LanternReference.IsEligibleForActivation
 import LanternReference.IsEligibleForActivationQueue
 import LanternReference.IsEligibleForPartialWithdrawals
@@ -62,6 +65,7 @@ import LanternReference.IsFullyWithdrawableValidator
 import LanternReference.IsFutureEpoch
 import LanternReference.IsFutureSlot
 import LanternReference.IsGasLimitTargetCompatible
+import LanternReference.IsPartiallyWithdrawableValidator
 import LanternReference.IsPastSlot
 import LanternReference.IsProposerEquivocation
 import LanternReference.IsSlashableAttestationData

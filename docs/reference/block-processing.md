@@ -1125,9 +1125,15 @@ lantern_is_partially_withdrawable_validator(validator, balance, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a supported fork (`capella..gloas`), a valid readable 128-byte `Validator` pointer (`validator`), a valid readable 8-byte `u64` pointer (`balance`), and a valid writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `balance % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits balance 8`, `Fits out 8`), with `out` disjoint from `validator` and `balance` (`Apart out 8 validator 128`, `Apart out 8 balance 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
 ### Function does
 
-- Capella and deneb: lantern_has_eth1_withdrawal_credential and MAX_EFFECTIVE_BALANCE; electra and later: lantern_has_execution_withdrawal_credential and lantern_get_max_effective_balance.
+- On Capella and Deneb, calls `lantern_has_eth1_withdrawal_credential(validator, &tmp)` on a stack slot; if `tmp != 0`, compares `validator.effective_balance == 32000000000` (`MAX_EFFECTIVE_BALANCE`) and `*balance > 32000000000`, storing `1` or `0` (`u64`) to `out`.
+- On Electra and later (`electra..gloas`), calls `lantern_has_execution_withdrawal_credential(validator, &tmp)`; if `tmp != 0`, calls `lantern_get_max_effective_balance(validator, &max_eff)` and checks `validator.effective_balance == max_eff && *balance > max_eff`, storing `1` or `0` (`u64`) to `out` (matching `EthLib.Consensus.isPartiallyWithdrawableValidator`), leaving all other non-stack memory unchanged, and returning `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1144,6 +1150,16 @@ lantern_is_partially_withdrawable_validator(validator, balance, out) -> status
 - Symbol: `lantern_<fork>_is_partially_withdrawable_validator` in the object of capella to gloas, with `_` before it on macOS; `lantern_is_partially_withdrawable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsPartiallyWithdrawableValidator.lean`: `Lantern.Reference.IsPartiallyWithdrawableValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isPartiallyWithdrawableValidator`), with `Lantern.Reference.IsPartiallyWithdrawableValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_partially_withdrawable_validator.Equal`): `Lantern.X86_64.lantern_is_partially_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 71`, `stackBound = 120`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_partially_withdrawable_validator.Equal`): `Lantern.ARM64.lantern_is_partially_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if 5 <= fork then (if hasEth1Bool then 72 else 83) else 31`, `stackBound = 128`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_partially_withdrawable_validator.Equal`): `Lantern.RISCV64.lantern_is_partially_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if 5 <= fork then 26 + gmb.stepBound + exec.stepBound + tailExtraSteps else 33 + tailExtraSteps`, `stackBound = 128`).
 
 ## Function `lantern_has_eth1_withdrawal_credential`
 
