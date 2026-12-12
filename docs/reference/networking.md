@@ -849,6 +849,13 @@ lantern_max_message_size(config, out) -> status
 ### Caller must
 
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Pass 8-byte aligned, non-wrapping pointers `config` (1928-byte readable [`Config`](helpers.md#type-config)) and `out` (8-byte writable `u64`) that are byte-disjoint (`Apart a.config 1928 a.out 8`), obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller stack frame.
+
+### Function does
+
+- Reads the `u64` field `MAX_PAYLOAD_SIZE` at offset `336` of `config` and calls `lantern_compressed_len` to compute `32 + n + n // 6`.
+- If `lantern_compressed_len` succeeds and adding `1024` fits in a `u64`, takes `max(..., 1048576)`, writes the 8-byte `u64` size to `out`, and returns `LANTERN_OK` (`0`).
+- On 64-bit overflow, leaves `out` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -865,6 +872,19 @@ lantern_max_message_size(config, out) -> status
 - Symbol: `lantern_<fork>_max_message_size` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_max_message_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.ReqResp.Encoding.maxMessageSize`.
+- Lean contract: `LanternReference.MaxMessageSize` (`Lantern.Reference.MaxMessageSize.spec`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.MaxMessageSize` (`Lantern.Reference.MaxMessageSize`).
+- **x86-64** (`LanternProofs.X86_64.lantern_max_message_size.Equal`): `Lantern.X86_64.lantern_max_message_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 20`, `stackBound = 16`).
+- **ARM64** (`LanternProofs.ARM64.lantern_max_message_size.Equal`): `Lantern.ARM64.lantern_max_message_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 22`, `stackBound = 32`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_max_message_size.Equal`): `Lantern.RISCV64.lantern_max_message_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6 + (if 2 ^ 64 ≤ maxPayloadSizeAt m a.config + 32 then 6 else 8) + (if 2 ^ 64 ≤ boundNat (maxPayloadSizeAt m a.config) then 5 else if 2 ^ 64 ≤ framedNat (maxPayloadSizeAt m a.config) then 7 else if 1048576 ≤ framedNat (maxPayloadSizeAt m a.config) then 11 else 12)`, `stackBound = 32`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_max_message_size`.
 
 ## Function `lantern_compute_subscribed_subnet`
 

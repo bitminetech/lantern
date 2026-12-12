@@ -3032,6 +3032,72 @@
             "LanternProofs.RISCV64.lantern_get_seed.Equal"
           ]
         }
+      },
+      "lantern_max_message_size": {
+        "contract": "Lantern.Reference.MaxMessageSize",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_max_message_size.equal",
+          "step_bound": "Lantern.X86_64.lantern_max_message_size.stepBound",
+          "machine": "Lantern.X86_64.lantern_max_message_size.machine",
+          "public_trace": "Lantern.X86_64.lantern_max_message_size.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_max_message_size.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_max_message_size.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_max_message_size.equal",
+          "step_bound": "Lantern.ARM64.lantern_max_message_size.stepBound",
+          "machine": "Lantern.ARM64.lantern_max_message_size.machine",
+          "public_trace": "Lantern.ARM64.lantern_max_message_size.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_max_message_size.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_max_message_size.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_max_message_size.equal",
+          "step_bound": "Lantern.RISCV64.lantern_max_message_size.stepBound",
+          "machine": "Lantern.RISCV64.lantern_max_message_size.machine",
+          "public_trace": "Lantern.RISCV64.lantern_max_message_size.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_max_message_size.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_max_message_size.Equal"
+          ]
+        }
+      },
+      "lantern_get_pending_balance_to_withdraw_for_builder": {
+        "contract": "Lantern.Reference.GetPendingBalanceToWithdrawForBuilder",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.Equal"
+          ]
+        }
       }
     }
   }

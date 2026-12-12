@@ -38,6 +38,7 @@ import LanternReference.GetIndexForNewValidator
 import LanternReference.GetMaxEffectiveBalance
 import LanternReference.GetMaxPayloadGasLimit
 import LanternReference.GetPendingBalanceToWithdraw
+import LanternReference.GetPendingBalanceToWithdrawForBuilder
 import LanternReference.GetPreviousEpoch
 import LanternReference.GetRandaoMix
 import LanternReference.GetSeed
@@ -76,6 +77,7 @@ import LanternReference.IsValidTerminalPowBlock
 import LanternReference.IsWithinSlotRange
 import LanternReference.KzgCommitmentToVersionedHash
 import LanternReference.MaxCompressedLen
+import LanternReference.MaxMessageSize
 import LanternReference.OnTickPerSlot
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short

@@ -37,6 +37,7 @@ import LanternModels.X86_64.lantern_get_index_for_new_validatorImage
 import LanternModels.X86_64.lantern_get_max_effective_balanceImage
 import LanternModels.X86_64.lantern_get_max_payload_gas_limitImage
 import LanternModels.X86_64.lantern_get_pending_balance_to_withdrawImage
+import LanternModels.X86_64.lantern_get_pending_balance_to_withdraw_for_builderImage
 import LanternModels.X86_64.lantern_get_previous_epochImage
 import LanternModels.X86_64.lantern_get_randao_mixImage
 import LanternModels.X86_64.lantern_get_seedImage
@@ -75,6 +76,7 @@ import LanternModels.X86_64.lantern_is_valid_terminal_pow_blockImage
 import LanternModels.X86_64.lantern_is_within_slot_rangeImage
 import LanternModels.X86_64.lantern_kzg_commitment_to_versioned_hashImage
 import LanternModels.X86_64.lantern_max_compressed_lenImage
+import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_sha256_shortImage
@@ -131,6 +133,7 @@ import LanternProofs.X86_64.lantern_get_index_for_new_validator.Equal
 import LanternProofs.X86_64.lantern_get_max_effective_balance.Equal
 import LanternProofs.X86_64.lantern_get_max_payload_gas_limit.Equal
 import LanternProofs.X86_64.lantern_get_pending_balance_to_withdraw.Equal
+import LanternProofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.Equal
 import LanternProofs.X86_64.lantern_get_previous_epoch.Equal
 import LanternProofs.X86_64.lantern_get_randao_mix.Equal
 import LanternProofs.X86_64.lantern_get_seed.Equal
@@ -169,6 +172,7 @@ import LanternProofs.X86_64.lantern_is_valid_terminal_pow_block.Equal
 import LanternProofs.X86_64.lantern_is_within_slot_range.Equal
 import LanternProofs.X86_64.lantern_kzg_commitment_to_versioned_hash.Equal
 import LanternProofs.X86_64.lantern_max_compressed_len.Equal
+import LanternProofs.X86_64.lantern_max_message_size.Equal
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_sha256_short.Equal

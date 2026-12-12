@@ -174,5 +174,9 @@ import Registered.ARM64.lantern_is_partially_withdrawable_validator.Statement
 import Registered.ARM64.lantern_is_partially_withdrawable_validator.Axioms
 import Registered.ARM64.lantern_get_seed.Statement
 import Registered.ARM64.lantern_get_seed.Axioms
+import Registered.ARM64.lantern_max_message_size.Statement
+import Registered.ARM64.lantern_max_message_size.Axioms
+import Registered.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Statement
+import Registered.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

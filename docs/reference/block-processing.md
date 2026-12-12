@@ -1705,16 +1705,21 @@ lantern_get_pending_balance_to_withdraw_for_builder(state, builder_index, out) -
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the sum.
-- `LANTERN_INVALID_OVERFLOW`: the sum passes 2^64 - 1.
+- `LANTERN_OK` (`0`): `out` holds the sum of matching pending withdrawal and pending payment amounts.
+- `LANTERN_INVALID_OVERFLOW` (`4`): the running sum passes `2^64 - 1` (`out` unchanged).
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, `state % 8 == 0`, `Fits state (beaconStateMinBytes preset)` (`0x29d720` mainnet, `0x2d28` minimal), `builder_pending_withdrawals` `PartRef` at `builderPendingWithdrawalsOffset preset` (`0x29d710` mainnet, `0x2d18` minimal) has 8-byte aligned offset `>= beaconStateMinBytes preset`, and `Fits (state + builder_pending_withdrawals.offset) (40 * builder_pending_withdrawals.count)`.
+- Pass the `gloas` fork, a valid readable 8-byte `u64` pointer (`builder_index`) with `builder_index % 8 == 0` and `Fits builder_index 8`, and a valid writable 8-byte `u64` output pointer (`out`) with `out % 8 == 0`, `Fits out 8`, and `out` byte-disjoint from `state`'s fixed prefix, `state.builder_pending_withdrawals`, and `builder_index`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
 
 ### Function does
 
-- Adds the amount of each entry of state.builder_pending_withdrawals, then of each of the 2 * SLOTS_PER_EPOCH state.builder_pending_payments, whose builder index is `builder_index`.
+- Reads `*builder_index` (`+0`), `state.builder_pending_withdrawals.count` (`+0x29d718` mainnet / `+0x2d20` minimal), and `state.builder_pending_withdrawals.offset` (`+0x29d710` mainnet / `+0x2d18` minimal).
+- Initializes a 64-bit running sum to `0` and iterates over `state.builder_pending_withdrawals.count` 40-byte `BuilderPendingWithdrawal` entries starting at `state + state.builder_pending_withdrawals.offset`, adding `withdrawal.amount` (`+0x18`) whenever `withdrawal.builder_index` (`+0x20`) equals `*builder_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the sum reaches `2^64`.
+- Iterates over the `2 * SLOTS_PER_EPOCH` (`64` mainnet / `16` minimal) 56-byte `BuilderPendingPayment` entries starting at `state + builderPendingPaymentsOffset preset` (`+0x29c910` mainnet / `+0x2998` minimal), adding `payment.withdrawal.amount` (`+0x20`) whenever `payment.withdrawal.builder_index` (`+0x28`) equals `*builder_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the sum reaches `2^64`.
+- Writes the total sum as an 8-byte little-endian `u64` to `out` and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getPendingBalanceToWithdrawForBuilder` across `mainnet`/`minimal` presets in `gloas`.
 
 ### Function never
 
