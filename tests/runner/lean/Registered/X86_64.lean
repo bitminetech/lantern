@@ -76,6 +76,8 @@ import Registered.X86_64.lantern_is_fully_withdrawable_validator.Statement
 import Registered.X86_64.lantern_is_fully_withdrawable_validator.Axioms
 import Registered.X86_64.lantern_is_eligible_for_partial_withdrawals.Statement
 import Registered.X86_64.lantern_is_eligible_for_partial_withdrawals.Axioms
+import Registered.X86_64.lantern_is_current_or_previous_epoch.Statement
+import Registered.X86_64.lantern_is_current_or_previous_epoch.Axioms
 import Registered.X86_64.lantern_is_future_epoch.Statement
 import Registered.X86_64.lantern_is_future_epoch.Axioms
 import Registered.X86_64.lantern_is_future_slot.Statement
@@ -168,6 +170,8 @@ import Registered.X86_64.lantern_is_valid_terminal_pow_block.Statement
 import Registered.X86_64.lantern_is_valid_terminal_pow_block.Axioms
 import Registered.X86_64.lantern_get_finality_delay.Statement
 import Registered.X86_64.lantern_get_finality_delay.Axioms
+import Registered.X86_64.lantern_is_in_inactivity_leak.Statement
+import Registered.X86_64.lantern_is_in_inactivity_leak.Axioms
 import Registered.X86_64.lantern_is_current_or_next_slot.Statement
 import Registered.X86_64.lantern_is_current_or_next_slot.Axioms
 import Registered.X86_64.lantern_is_partially_withdrawable_validator.Statement

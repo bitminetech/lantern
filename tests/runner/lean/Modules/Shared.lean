@@ -59,6 +59,7 @@ import LanternReference.IsBuilderIndex
 import LanternReference.IsBuilderWithdrawalCredential
 import LanternReference.IsCompoundingWithdrawalCredential
 import LanternReference.IsCurrentOrNextSlot
+import LanternReference.IsCurrentOrPreviousEpoch
 import LanternReference.IsEligibleForActivation
 import LanternReference.IsEligibleForActivationQueue
 import LanternReference.IsEligibleForPartialWithdrawals
@@ -66,6 +67,7 @@ import LanternReference.IsFullyWithdrawableValidator
 import LanternReference.IsFutureEpoch
 import LanternReference.IsFutureSlot
 import LanternReference.IsGasLimitTargetCompatible
+import LanternReference.IsInInactivityLeak
 import LanternReference.IsPartiallyWithdrawableValidator
 import LanternReference.IsPastSlot
 import LanternReference.IsProposerEquivocation

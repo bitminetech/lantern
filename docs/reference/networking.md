@@ -3078,6 +3078,12 @@ lantern_is_current_or_previous_epoch(store, epoch, current_time_ms) -> flag
 | `epoch` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
 
+### Caller must
+
+- `store` points to an 8-byte aligned, non-wrapping `Store` (`2224` bytes) with `store.config.SLOT_DURATION_MS > 0`.
+- `epoch` and `current_time_ms` fit in unsigned 64-bit integers (`< 2^64`).
+- `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64 - 1`.
+
 ### Function does
 
 - Returns 1 when the current time is within epoch `epoch` or epoch `epoch` + 1, with the `MAXIMUM_GOSSIP_CLOCK_DISPARITY` allowance, as the spec's two is_within_epoch calls give, else 0.

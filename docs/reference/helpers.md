@@ -1548,7 +1548,12 @@ lantern_is_in_inactivity_leak(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)`: `0x2901e8` bytes on `mainnet`, `0x1be8` bytes on `minimal`, `a.state % 8 = 0`) with `state.finalized_checkpoint.epoch ≤ get_previous_epoch(state)`, and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`, `a.out % 8 = 0`), with `out` byte-disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_get_finality_delay(state, tmp)` to obtain `delay`, writes `1` if `MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay` (`4 < delay`, `EthLib.Consensus.isInInactivityLeak state`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1565,6 +1570,16 @@ lantern_is_in_inactivity_leak(state, out) -> status
 - Symbol: `lantern_<fork>_is_in_inactivity_leak` in the object of every fork, with `_` before it on macOS; `lantern_is_in_inactivity_leak` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsInInactivityLeak.lean`: `Lantern.Reference.IsInInactivityLeak.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isInInactivityLeak`), with `Lantern.Reference.IsInInactivityLeak.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_get_finality_delay", "lantern_get_previous_epoch", "lantern_get_current_epoch", "lantern_saturating_sub", "lantern_compute_epoch_at_slot"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_in_inactivity_leak.Equal`): `Lantern.X86_64.lantern_is_in_inactivity_leak.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 50`, `stackBound = 136`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_in_inactivity_leak.Equal`): `Lantern.ARM64.lantern_is_in_inactivity_leak.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 59 / 57` for `mainnet` / `minimal`, `stackBound = 144`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_in_inactivity_leak.Equal`): `Lantern.RISCV64.lantern_is_in_inactivity_leak.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 72`, `stackBound = 144`).
 
 ## Function `lantern_get_eligible_validator_indices`
 
