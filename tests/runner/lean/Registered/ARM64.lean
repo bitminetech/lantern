@@ -126,6 +126,8 @@ import Registered.ARM64.lantern_get_active_validator_indices.Statement
 import Registered.ARM64.lantern_get_active_validator_indices.Axioms
 import Registered.ARM64.lantern_get_total_balance.Statement
 import Registered.ARM64.lantern_get_total_balance.Axioms
+import Registered.ARM64.lantern_get_total_active_balance.Statement
+import Registered.ARM64.lantern_get_total_active_balance.Axioms
 import Registered.ARM64.lantern_compute_columns_for_custody_group.Statement
 import Registered.ARM64.lantern_compute_columns_for_custody_group.Axioms
 import Registered.ARM64.lantern_update_next_withdrawal_validator_index.Statement

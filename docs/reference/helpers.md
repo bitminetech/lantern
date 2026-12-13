@@ -1215,7 +1215,7 @@ lantern_get_total_balance(state, indices, out) -> status
 
 ## Function `lantern_get_total_active_balance`
 
-lantern_get_total_balance of the validators active in the current epoch.
+Returns the total effective balance of validators active in the current epoch.
 
 ### Signature
 
@@ -1234,32 +1234,63 @@ lantern_get_total_active_balance(state, scratch, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the total.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than S(1) bytes.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch span is smaller than `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if the mathematical total exceeds the largest `u64` and the scratch span has sufficient capacity.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply an 8-byte aligned, well-formed `BeaconState` for the linked fork and preset. Its size header equals the independently established readable extent, which fits without wrapping. The slot is at offset `0x30`.
+- Keep each state part in its declared extent. The `validators` PartRef starts at `0x80128` for mainnet or `0x1128` for minimal, and its 8-byte aligned entries fit before the following `balances` part. The count respects `VALIDATOR_REGISTRY_LIMIT`. Each entry occupies 128 bytes, with `effective_balance` at 80, `activation_epoch` at 104, and `exit_epoch` at 112.
+- Supply an 8-byte aligned `Scratch` buffer whose size header equals its independently established accessible extent. The extent covers the 8-byte header and fits without wrapping.
+- Supply a writable 8-byte aligned, non-wrapping `u64` output span. The complete state, scratch and output spans are pairwise disjoint.
+- Keep the complete writable argument spans separate from code, constants and callee stack, and keep the input separate from the callee stack. The caller reserves the documented stack bound and maintains the core ABI and platform memory permissions through return.
+- Keep the borrowed buffers valid and prevent concurrent mutation of the input or conflicting access to the output or scratch throughout the call. Concurrent invocations may share read-only state.
+- Treat the preset, pointer and stack geometry, scratch capacity, validator-list metadata, slot, activation/exit epochs and effective balances as public. The architectural branches, accessed fields, status, and balance may disclose these inputs. The external caller controls preparation, invocation timing and how the result is used.
 
 ### Function does
 
-- One pass over the validators sums the effective balances of those active in the current epoch, with get_active_validator_indices and get_total_balance inline.
-- Fails with `LANTERN_BUFFER_TOO_SMALL` when the index list of every validator would not fit in the scratch after its size field, as get_active_validator_indices does.
+- Reads the current epoch through `lantern_get_current_epoch` and `lantern_compute_epoch_at_slot`.
+- Returns `LANTERN_BUFFER_TOO_SMALL` when the complete index list would exceed scratch space after its size field. This capacity check precedes the balance scan.
+- Sums the effective balance of each validator for which `activation_epoch ≤ current_epoch < exit_epoch`. If an addition overflows, returns `LANTERN_INVALID_OVERFLOW`.
+- On success, writes the larger of the sum and `EFFECTIVE_BALANCE_INCREMENT` (1,000,000,000 Gwei) as an 8-byte little-endian value and returns `LANTERN_OK` (`0`).
+- Preserves the full state and scratch on every return, and preserves the output on either failure. Successful output is independent of its previous bytes and scratch contents beyond the size header.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call or retains ownership of any resource.
+- Retains an argument pointer or starts work that accesses an argument after return.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 48 bytes on ARM64, 112 bytes on RISC-V.
+- The function uses 112 stack bytes on x86-64, including the return address, 48 on ARM64, and 112 on RISC-V. The corresponding bounds including callees are 120, 64, and 128 bytes.
+- For `n = state.validators.count`, the modeled instruction bounds including callees are `44 + 10*n` on x86-64, `43 + 11*n` on ARM64, and `67 + 11*n` on RISC-V.
 
 ### ABI
 
 - Role: L1.
 - Symbol: `lantern_<fork>_get_total_active_balance` in the object of every fork, with `_` before it on macOS; `lantern_get_total_active_balance` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Convention: the core ABI for each ISA from ARCHITECTURE.md section 6. All three arguments are pointers and the status is returned by value.
 - Argument order: `state`, `scratch`, `out`.
+
+### Reference
+
+- [`Lantern.Reference.GetTotalActiveBalance`](../../lean/Reference/LanternReference/GetTotalActiveBalance.lean) proves the memory adapter agrees with [EthLib `getTotalActiveBalance` at `1db5572e8a2f`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Accessors.lean#L165).
+
+### Proofs
+
+- `equal` proves the reference result, ABI return, rollback, and memory, stack and instruction bounds. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_get_total_active_balance/Statement.lean#L9), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_get_total_active_balance/Statement.lean#L9), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_total_active_balance/Statement.lean#L9)
+- `publicTrace` proves the registered architectural trace equality for entries that agree on public data. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_get_total_active_balance/Statement.lean#L12), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_get_total_active_balance/Statement.lean#L12), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_total_active_balance/Statement.lean#L12)
+- `nonVacuity` exhibits an admissible entry with backward transfers to both callees. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_get_total_active_balance/Statement.lean#L15), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_get_total_active_balance/Statement.lean#L15), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_total_active_balance/Statement.lean#L15)
+- The trusted caller establishes the ABI, buffers, ownership and stack conditions. On x86-64, memory permissions include canonical addresses across the accessible spans. The proofs use the pinned scalar ISA models. Architectural trace equality gives no physical timing bound.
+- The loader preserves the validated executable bytes, permissions, relative addresses, and direct calls to the same-fork epoch helpers. The executable checks trust `llvm-nm`, the object extraction tools, and the ELF, PE, and Mach-O file-mapping parsers. The checked scalar and LX entry points use the same modeled instruction forms within this three-function chain.
+- For RISC-V, text, stack and data for the invocation must fit the scalar Sail RAM window `[0x80000000, 0x100000000)`. The focused Linux executable meets this placement. The production Linux executable links below the window. Its checked relative addresses permit a uniform text mapping into the window, with an in-range stack and data supplied by the execution environment.
+
+### Test vectors
+
+- Pinned EthLib generates expected results for both presets and all eight fork objects. Cases cover empty and mixed registries, epoch boundaries, clamping, exact and short scratch, and the checked sum at and above the u64 limit.
+- Generate the fixture with `lake env lean --run tests/generator/total_active_balance.lean VECTOR_DIR/total_active_balance_vectors.h`. Run the core ABI fixture with `tests/runner/total_active_balance.sh VECTOR_DIR TARGET ...` after building the relevant target archives.
+- Run `python3 -I tests/runner/check_total_active_balance_link.py VECTOR_DIR TARGET ... --build build` to check focused and production executables. Use `--lean-certificates DIRECTORY` to replay concrete signed branch, extent and Sail-placement checks. The JSON report supplies the executable paths and byte digests for the mapped-vector runner. [Linked checker](../../tests/runner/check_total_active_balance_link.py), [Mapped-vector runner](../../tests/runner/check_total_active_balance_mapped.py)
+- Native Linux x86-64, QEMU Linux ARM64 and RISC-V, and native macOS ARM64 exercise the focused executables. The Windows and macOS x86-64 focused executables are linked and their exact checked function bytes are exercised through the Linux mapper for the corresponding ISA.
 
 ## Function `lantern_increase_balance`
 

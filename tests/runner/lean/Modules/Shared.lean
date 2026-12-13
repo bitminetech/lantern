@@ -45,6 +45,7 @@ import LanternReference.GetPreviousEpoch
 import LanternReference.GetRandaoMix
 import LanternReference.GetSeed
 import LanternReference.GetSetBitCount
+import LanternReference.GetTotalActiveBalance
 import LanternReference.GetTotalBalance
 import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit

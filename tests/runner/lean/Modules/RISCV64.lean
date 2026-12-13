@@ -44,6 +44,7 @@ import LanternModels.RISCV64.lantern_get_previous_epochImage
 import LanternModels.RISCV64.lantern_get_randao_mixImage
 import LanternModels.RISCV64.lantern_get_seedImage
 import LanternModels.RISCV64.lantern_get_set_bit_countImage
+import LanternModels.RISCV64.lantern_get_total_active_balanceImage
 import LanternModels.RISCV64.lantern_get_total_balanceImage
 import LanternModels.RISCV64.lantern_get_validator_activation_churn_limitImage
 import LanternModels.RISCV64.lantern_get_validator_churn_limitImage
@@ -152,6 +153,7 @@ import LanternProofs.RISCV64.lantern_get_randao_mix.Equal
 import LanternProofs.RISCV64.lantern_get_seed.Equal
 import LanternProofs.RISCV64.lantern_get_seed.Linked
 import LanternProofs.RISCV64.lantern_get_set_bit_count.Equal
+import LanternProofs.RISCV64.lantern_get_total_active_balance.Equal
 import LanternProofs.RISCV64.lantern_get_total_balance.Equal
 import LanternProofs.RISCV64.lantern_get_validator_activation_churn_limit.Equal
 import LanternProofs.RISCV64.lantern_get_validator_churn_limit.Equal
