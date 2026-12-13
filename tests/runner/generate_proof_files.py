@@ -53,7 +53,36 @@ def audit(names, label):
 def entry_theorems(e):
     if e.get("kind") == "target":
         return [e["theorem"]]
-    return [e["theorem"], e["public_trace"]] + ([e["non_vacuity"]] if e.get("non_vacuity") else [])
+    return [e["theorem"], e["public_trace"]] + [e[key] for key in ("non_vacuity", "control_trace") if e.get(key)]
+
+
+def control_trace_statement(e, contract, isa):
+    if isa == "x86_64":
+        events = "List (BitVec 64 × X86.Instr)"
+        execution = ("Lantern.Models.X86_64.Run e.fetch e.cpu trace f ∧ "
+                     "Lantern.Proofs.X86_64.Contract.closes 0 trace = true")
+        pcs = "trace.map Prod.fst"
+    else:
+        namespace = f"Lantern.Proofs.{reg_mod.NAMESPACE[isa]}.Contract"
+        events = f"List {namespace}.Event"
+        execution = (f"{namespace}.DWalk e.prog e.mkEvent 0 e.state f trace" if isa == "arm64"
+                     else "e.execRun e.sail e.cpu f.sail f.cpu trace")
+        pcs = f"trace.map {namespace}.Event.pc"
+    return [
+        "",
+        "private def controlExecution (e : machine.Env) (f : machine.Final)",
+        "    (pcs : List Lantern.Reference.Address) : Prop :=",
+        f"  ∃ trace : {events}, {execution} ∧ pcs = {pcs}",
+        "",
+        "example :",
+        "    ∀ (e₁ e₂ : machine.Env) (m₁ m₂ : Lantern.Reference.Memory)",
+        f"      (a : {contract}.Args) (f₁ f₂ : machine.Final) (pcs₁ pcs₂ : List Lantern.Reference.Address),",
+        f"      {contract}.spec.entry m₁ a → {contract}.spec.entry m₂ a →",
+        "      machine.admissible e₁ m₁ a → machine.admissible e₂ m₂ a → machine.samePublic e₁ e₂ →",
+        f"      (∀ p, {contract}.spec.readable m₁ a p → ¬{contract}.spec.secret m₁ a p → m₁ p = m₂ p) →",
+        "      controlExecution e₁ f₁ pcs₁ → controlExecution e₂ f₂ pcs₂ → pcs₁ = pcs₂ :=",
+        f"  {e['control_trace']}",
+    ]
 
 
 def statement_file(reg, function, isa):
@@ -84,6 +113,11 @@ def statement_file(reg, function, isa):
                 f"example : ∃ e m a, {contract}.spec.entry m a ∧ machine.admissible e m a :=",
                 f"  {e['non_vacuity']}",
             ]
+    if "control_trace" in e:
+        problem = reg_mod.control_trace_problem(function, isa, contract, e)
+        if problem:
+            raise SystemExit(f"{function} on {isa}: {problem}")
+        lines += control_trace_statement(e, contract, isa)
     for fact in e.get("facts", []):
         lines += ["", f"example : {fact} := by decide"]
     lines += ["", f"end {space}", ""]

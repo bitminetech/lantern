@@ -7,9 +7,10 @@ open Lean Elab Command in
 run_cmd do
   let allowed := #[``propext, ``Classical.choice, ``Quot.sound]
   let names := #[
-      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.equal,
-      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.publicTrace,
-      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.nonVacuity]
+      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.equal,
+      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.publicTrace,
+      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.nonVacuity,
+      ``Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.controlTrace]
   for name in names do
     let axioms ← collectAxioms name
     let forbidden := axioms.filter fun a => !allowed.contains a

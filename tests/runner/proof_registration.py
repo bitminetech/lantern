@@ -16,7 +16,10 @@ TARGETS = {
 }
 ALLOWED_AXIOMS = ["propext", "Classical.choice", "Quot.sound"]
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*")
-ENTRY_KEYS = {"theorem", "step_bound", "machine", "public_trace", "modules", "facts", "non_vacuity", "kind"}
+ENTRY_KEYS = {
+    "theorem", "step_bound", "machine", "public_trace", "modules", "facts", "non_vacuity",
+    "kind", "control_trace",
+}
 EXTERNAL_CALLEE_KEYS = {
     "package",
     "commit",
@@ -59,6 +62,29 @@ def statement(reg, function, isa):
     if e.get("kind") == "target":
         return f"Lantern.Baseline.TargetEqual {contract}"
     return f"{contract}.spec.Equal .{isa} {e['step_bound']} ({e['machine']})"
+
+
+def theorem_names(function, isa, contract):
+    prefix = f"Lantern.{NAMESPACE[isa]}.{function}"
+    names = [f"{prefix}.equal"]
+    if (function, contract) == (
+        "lantern_get_pending_balance_to_withdraw_for_builder",
+        "Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI",
+    ):
+        names.append(f"{prefix}.ABI.equal")
+    return names
+
+
+def control_trace_problem(function, isa, contract, entry):
+    if "control_trace" not in entry:
+        return None
+    theorem = entry.get("theorem")
+    if entry.get("kind") == "target" or theorem not in theorem_names(function, isa, contract):
+        return "control_trace requires a core equal registration"
+    expected = theorem.removesuffix(".equal") + ".controlTrace"
+    if entry["control_trace"] != expected:
+        return f"control_trace must be {expected}"
+    return None
 
 
 def problems(reg, documented=None):
@@ -122,9 +148,13 @@ def problems(reg, documented=None):
             extra = set(e) - ENTRY_KEYS
             if extra:
                 found.append(f"{where}: unknown keys {sorted(extra)}")
-            expected_thm = f"Lantern.{NAMESPACE[isa]}.{function}.equal"
-            if e.get("theorem") != expected_thm:
-                found.append(f"{where}: theorem must be {expected_thm}")
+            contract = f.get("contract", "")
+            expected = theorem_names(function, isa, contract)
+            if e.get("theorem") not in expected:
+                found.append(f"{where}: theorem must be {' or '.join(expected)}")
+            control_problem = control_trace_problem(function, isa, contract, e)
+            if control_problem:
+                found.append(f"{where}: {control_problem}")
             for key in ("step_bound", "public_trace", "non_vacuity"):
                 if key in e and not NAME.fullmatch(e[key]):
                     found.append(f"{where}: {key} must be one Lean name")

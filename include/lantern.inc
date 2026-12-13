@@ -83,6 +83,10 @@
 
 /* ------------------------------------------------------------ gloas */
 
+/* lantern_get_pending_balance_to_withdraw_for_builder callable requirements:
+ * docs/reference/block-processing.md#function-lantern_get_pending_balance_to_withdraw_for_builder
+ */
+
 .set BUILDER_INDEX_FLAG, 1 << 40
 .set DOMAIN_BEACON_BUILDER, 0x0000000b
 .set DOMAIN_PTC_ATTESTER, 0x0000000c

@@ -503,23 +503,77 @@ private theorem canWrite8_of_within (m : Arm64.Memory) (a : Nat)
 
 /-! ### DWalk, CodeLoaded & Step Lemmas -/
 
+def floatingState (s : Arm64.State) := (s.vregs, s.fpsr)
+
+private def scalarInstruction : Arm64.Instr → Bool
+  | .ldr .. | .str .. | .moveWide .. | .addSubImm .. | .addSubShift ..
+  | .b .. | .bCond .. | .cbz .. | .ret .. => true
+  | _ => false
+
+private theorem floatingState_writeReg64 (s : Arm64.State) (reg : Arm64.Reg) (v : BitVec 64) :
+    floatingState (s.writeReg64 reg v) = floatingState s := rfl
+
+private theorem floatingState_writeReg (s : Arm64.State) (width : Width) (reg : Arm64.Reg)
+    (v : BitVec 64) : floatingState (s.writeReg width reg v) = floatingState s := rfl
+
+private theorem floatingState_advancePC (s : Arm64.State) :
+    floatingState s.advancePC = floatingState s := rfl
+
+private theorem floatingState_setPState (s : Arm64.State) (ps : PState) :
+    floatingState (s.setPState ps) = floatingState s := rfl
+
+private theorem floatingState_setMem (s : Arm64.State) (mem : Arm64.Memory) :
+    floatingState (s.setMem mem) = floatingState s := rfl
+
+private theorem exec_preserves_floating (prog : Arm64.Program) (i : Arm64.Instr)
+    (s : Arm64.State) (h : scalarInstruction i = true) :
+    floatingState (prog.evalInst i s) = floatingState s := by
+  cases i <;> simp only [scalarInstruction] at h <;> try contradiction
+  all_goals simp only [Arm64.Program.evalInst, execInstWithSvc, execLdr, execStr,
+    execAddSubImm, execAddSubShift, execMoveWide, floatingState_advancePC,
+    floatingState_writeReg]
+  all_goals try rfl
+  all_goals split
+  all_goals try rfl
+  all_goals try simp only [floatingState_setPState, floatingState_advancePC, floatingState_writeReg]
+  all_goals split
+  all_goals try rfl
+  all_goals simp only [floatingState_advancePC, floatingState_writeReg]
+  all_goals split <;> simp only [floatingState_writeReg64, floatingState_setMem]
+
+/-- A real ARM64 walk together with the noninteger register frame it establishes. -/
+private def PreservingWalk (prog : Arm64.Program) (mkEvent : Arm64.Instr → Arm64.State → Event)
+    (depth : Nat) (s f : Arm64.State) (evs : List Event) : Prop :=
+  DWalk prog mkEvent depth s f evs ∧ floatingState f = floatingState s
+
+private theorem PreservingWalk.last {prog : Arm64.Program} {mkEvent : Arm64.Instr → Arm64.State → Event}
+    {s : Arm64.State} {i : Arm64.Instr}
+    (running : s.status = .Running) (fetched : prog.fetchMem s.mem s.pc = some i)
+    (ret : isReturn i = true) (alive : (prog.evalInst i s).status = .Running)
+    (scalar : scalarInstruction i = true) :
+    PreservingWalk prog mkEvent 0 s (prog.evalInst i s) [mkEvent i s] :=
+  ⟨DWalk.last running fetched ret alive, exec_preserves_floating prog i s scalar⟩
+
 private theorem dwalk_step_nc {prog : Arm64.Program} {mkEv : Arm64.Instr → Arm64.State → Event}
     {s f : Arm64.State} {i : Arm64.Instr} {evs : List Event}
     (hrun : s.status = .Running) (hf : prog.fetchMem s.mem s.pc = some i)
     (hnc : isCall i = false) (hnr : isReturn i = false)
-    (rest : DWalk prog mkEv 0 (prog.evalInst i s) f evs) :
-    DWalk prog mkEv 0 s f (mkEv i s :: evs) := by
+    (rest : PreservingWalk prog mkEv 0 (prog.evalInst i s) f evs)
+    (scalar : scalarInstruction i = true) :
+    PreservingWalk prog mkEv 0 s f (mkEv i s :: evs) := by
   have hd : depthAfter i 0 = 0 := by simp [depthAfter, hnc, hnr]
-  exact .step hrun hf (fun h => by simp [hnr] at h) (by rw [hd]; exact rest)
+  refine ⟨.step hrun hf (fun h => by simp [hnr] at h) (by rw [hd]; exact rest.1), ?_⟩
+  exact rest.2.trans (exec_preserves_floating prog i s scalar)
 
 private theorem dwalk_step_nc_eq {prog : Arm64.Program} {mkEv : Arm64.Instr → Arm64.State → Event}
     {s s' f : Arm64.State} {i : Arm64.Instr} {evs : List Event}
     (hrun : s.status = .Running) (hf : prog.fetchMem s.mem s.pc = some i)
     (hnc : isCall i = false) (hnr : isReturn i = false)
     (hs' : s' = prog.evalInst i s)
-    (rest : DWalk prog mkEv 0 s' f evs) :
-    DWalk prog mkEv 0 s f (mkEv i s :: evs) :=
-  dwalk_step_nc hrun hf hnc hnr (hs' ▸ rest)
+    (rest : PreservingWalk prog mkEv 0 s' f evs)
+    (scalar : scalarInstruction i = true) :
+    PreservingWalk prog mkEv 0 s f (mkEv i s :: evs) :=
+  dwalk_step_nc hrun hf hnc hnr (hs' ▸ rest) scalar
 
 private theorem gpr_preserved_ne {k : Nat} (hk1 : 19 ≤ k) (hk2 : k ≤ 29)
     (r : BitVec 5) (hr : r.toNat < 19) : BitVec.ofNat 5 k ≠ r := by
@@ -1172,6 +1226,66 @@ private theorem loop2Accesses_reads_subset (m : Lantern.Reference.Memory) (a : A
 
 /-! ### Tail & Loop Execution -/
 
+/-- Fetch addresses of the leaf's decoded control flow, including its retiring return. -/
+private def pcsAt (base : BitVec 64) (anchor : Nat) (indices : List Nat) : List (BitVec 64) :=
+  indices.map fun i => base + BitVec.ofNat 64 (4 * (anchor + i))
+
+private def tailPCs (base : BitVec 64) (p : Preset) (ok : Bool) : List (BitVec 64) :=
+  if ok then pcsAt base (tailOkBase p) [0, 1, 2]
+  else pcsAt base (tailOvBase p) [0, 1]
+
+private def loop2PCs (base : BitVec 64) (m : Lantern.Reference.Memory) (a : Args) :
+    Nat → Nat → Nat → List (BitVec 64)
+  | acc, idx, 0 =>
+    let emit := pcsAt base (loop2Base a.preset)
+    if paymentBuilderIndex m a idx = builderIndexVal m a then
+      if acc + paymentAmount m a idx < 2 ^ 64 then
+        emit [0, 1, 2, 3, 4, 5, 6, 7, 8] ++
+          tailPCs base a.preset true
+      else
+        emit [0, 1, 2, 3, 4, 5] ++ tailPCs base a.preset false
+    else
+      emit [0, 1, 2, 6, 7, 8] ++
+        tailPCs base a.preset true
+  | acc, idx, rem + 1 =>
+    let emit := pcsAt base (loop2Base a.preset)
+    if paymentBuilderIndex m a idx = builderIndexVal m a then
+      if acc + paymentAmount m a idx < 2 ^ 64 then
+        emit [0, 1, 2, 3, 4, 5, 6, 7, 8] ++
+          loop2PCs base m a (acc + paymentAmount m a idx) (idx + 1) rem
+      else
+        emit [0, 1, 2, 3, 4, 5] ++ tailPCs base a.preset false
+    else
+      emit [0, 1, 2, 6, 7, 8] ++
+        loop2PCs base m a acc (idx + 1) rem
+
+private def midPCs (base : BitVec 64) (m : Lantern.Reference.Memory) (a : Args)
+    (acc : Nat) : List (BitVec 64) :=
+  (match a.preset with
+   | .mainnet => pcsAt base (midBase .mainnet) [0, 1, 2, 3]
+   | .minimal => pcsAt base (midBase .minimal) [0, 1, 2]) ++
+  loop2PCs base m a acc 0 (paymentsCount a.preset - 1)
+
+private def loop1PCs (base : BitVec 64) (m : Lantern.Reference.Memory) (a : Args) :
+    Nat → Nat → Nat → List (BitVec 64)
+  | acc, _, 0 => pcsAt base (loop1Base a.preset) [0] ++ midPCs base m a acc
+  | acc, idx, rem + 1 =>
+    let emit := pcsAt base (loop1Base a.preset)
+    if withdrawalBuilderIndex m a idx = builderIndexVal m a then
+      if acc + withdrawalAmount m a idx < 2 ^ 64 then
+        emit [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] ++ loop1PCs base m a (acc + withdrawalAmount m a idx) (idx + 1) rem
+      else
+        emit [0, 1, 2, 3, 4, 5, 6] ++ tailPCs base a.preset false
+    else
+      emit [0, 1, 2, 3, 7, 8, 9] ++ loop1PCs base m a acc (idx + 1) rem
+
+private def expectedPCs (base : BitVec 64) (m : Lantern.Reference.Memory) (a : Args) :
+    List (BitVec 64) :=
+  (match a.preset with
+   | .mainnet => pcsAt base 0 [0, 1, 2, 3, 4, 5, 6, 7, 8]
+   | .minimal => pcsAt base 0 [0, 1, 2, 3, 4]) ++
+  loop1PCs base m a 0 0 (partCount m a)
+
 private theorem tail_ok_eval (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (himg : e.prog = Arm64.Program.ofWords e.base (presetWords a.preset).toList)
     (htb : e.textBytes = 4 * (presetWords a.preset).size)
@@ -1192,7 +1306,7 @@ private theorem tail_ok_eval (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hx18 : s.readReg64 (argReg 18) = e.state.readReg64 (argReg 18))
     (hx30 : s.readReg64 (argReg 30) = e.state.readReg64 (argReg 30)) :
     ∃ f evs,
-      DWalk e.prog e.mkEvent 0 s f evs ∧
+      PreservingWalk e.prog e.mkEvent 0 s f evs ∧
       f.pc = e.state.readReg64 (.gpr 30#5) ∧
       f.sp = e.state.sp ∧
       f.mem = e.state.mem.write64 (addr a.out) (BitVec.ofNat 64 resVal) ∧
@@ -1200,7 +1314,8 @@ private theorem tail_ok_eval (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
       f.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) ∧
       evs.flatMap Event.accesses = [⟨true, addr a.out, 8⟩] ∧
-      evs.length = 3 ∧
+      (evs.length = 3 ∧
+        evs.map Event.pc = tailPCs e.base a.preset true) ∧
       (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) := by
   have hloadp : (Arm64.Program.ofWords e.base (presetWords a.preset).toList).CodeLoaded e.state.mem := by
     rw [← himg]; exact hlod
@@ -1242,14 +1357,14 @@ private theorem tail_ok_eval (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [himg, hs2_pc]; simpa [tailOkInstr] using fetch_tail_ok hs2_load (j := 2) (by decide)
   have hst2 := step_ret e.prog s2
   obtain ⟨f, hf⟩ : ∃ f, f = e.prog.evalInst iRet s2 := ⟨_, rfl⟩
-  have hwalk2 : DWalk e.prog e.mkEvent 0 s2 f [e.mkEvent iRet s2] := by
+  have hwalk2 : PreservingWalk e.prog e.mkEvent 0 s2 f [e.mkEvent iRet s2] := by
     rw [hf]
-    exact DWalk.last hs2_run hf2 rfl (by rw [hst2.2.2.1]; exact hs2_run)
-  have hwalk1 : DWalk e.prog e.mkEvent 0 s1 f [e.mkEvent iRetMov0 s1, e.mkEvent iRet s2] :=
-    dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hwalk2
-  have hwalk0 : DWalk e.prog e.mkEvent 0 s f
+    exact PreservingWalk.last hs2_run hf2 rfl (by rw [hst2.2.2.1]; exact hs2_run) rfl
+  have hwalk1 : PreservingWalk e.prog e.mkEvent 0 s1 f [e.mkEvent iRetMov0 s1, e.mkEvent iRet s2] :=
+    dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hwalk2 rfl
+  have hwalk0 : PreservingWalk e.prog e.mkEvent 0 s f
       [e.mkEvent iStrOut s, e.mkEvent iRetMov0 s1, e.mkEvent iRet s2] :=
-    dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hwalk1
+    dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hwalk1 rfl
   have hev0 : e.mkEvent iStrOut s = ⟨s.pc, e.state.sp, [⟨true, addr a.out, 8⟩], none⟩ := by
     rw [hmk]; dsimp only [mkEv, dataAccesses, callTarget]
     rw [hsp, evalAddrMode, hx2, BitVec.add_zero]
@@ -1258,7 +1373,7 @@ private theorem tail_ok_eval (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have hev2 : e.mkEvent iRet s2 = ⟨s2.pc, e.state.sp, [], none⟩ := by
     rw [hmk]; dsimp only [mkEv, dataAccesses, callTarget]; rw [hs2_sp]
   refine ⟨f, [e.mkEvent iStrOut s, e.mkEvent iRetMov0 s1, e.mkEvent iRet s2], hwalk0,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ⟨rfl, ?_⟩, ?_⟩
   · dsimp only [argReg] at hx30 ⊢; rw [hf, hst2.1, hs2]; dsimp only [iRetMov0]; rw [hst1.2.2.2.2.2.2 _ (by decide), hs1, hst0.2.2.2.2 _]; exact hx30
   · rw [hf, hst2.2.2.2.1]; exact hs2_sp
   · rw [hf, hst2.2.1, hs2_mem]
@@ -1279,6 +1394,7 @@ private theorem tail_ok_eval (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [hf, hst2.2.2.2.2 _, hs2]; dsimp only [iRetMov0]; rw [hst1.2.2.2.2.2.2 _ (by decide), hs1, hst0.2.2.2.2 _]
     exact hx18
   · rw [hev0, hev1, hev2]; rfl
+  · simp [tailPCs, pcsAt, hmk, mkEv, Nat.add_zero, hpc, hs1_pc, hs2_pc]
   · intro ev hev
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hev
     rcases hev with rfl | rfl | rfl
@@ -1299,7 +1415,7 @@ private theorem tail_ov_eval (e : Env) (_m : Lantern.Reference.Memory) (a : Args
     (hx18 : s.readReg64 (argReg 18) = e.state.readReg64 (argReg 18))
     (hx30 : s.readReg64 (argReg 30) = e.state.readReg64 (argReg 30)) :
     ∃ f evs,
-      DWalk e.prog e.mkEvent 0 s f evs ∧
+      PreservingWalk e.prog e.mkEvent 0 s f evs ∧
       f.pc = e.state.readReg64 (.gpr 30#5) ∧
       f.sp = e.state.sp ∧
       f.mem = e.state.mem ∧
@@ -1307,7 +1423,8 @@ private theorem tail_ov_eval (e : Env) (_m : Lantern.Reference.Memory) (a : Args
       (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
       f.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) ∧
       evs.flatMap Event.accesses = [] ∧
-      evs.length = 2 ∧
+      (evs.length = 2 ∧
+        evs.map Event.pc = tailPCs e.base a.preset false) ∧
       (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) := by
   have hloadp : (Arm64.Program.ofWords e.base (presetWords a.preset).toList).CodeLoaded e.state.mem := by
     rw [← himg]; exact hlod
@@ -1326,17 +1443,17 @@ private theorem tail_ov_eval (e : Env) (_m : Lantern.Reference.Memory) (a : Args
     rw [himg, hs1_mem, hs1_pc]; simpa [tailOvInstr] using fetch_tail_ov hloadp (j := 1) (by decide)
   have hst1 := step_ret e.prog s1
   obtain ⟨f, hf⟩ : ∃ f, f = e.prog.evalInst iRet s1 := ⟨_, rfl⟩
-  have hwalk1 : DWalk e.prog e.mkEvent 0 s1 f [e.mkEvent iRet s1] := by
+  have hwalk1 : PreservingWalk e.prog e.mkEvent 0 s1 f [e.mkEvent iRet s1] := by
     rw [hf]
-    exact DWalk.last hs1_run hf1 rfl (by rw [hst1.2.2.1]; exact hs1_run)
-  have hwalk0 : DWalk e.prog e.mkEvent 0 s f [e.mkEvent iRetMov4 s, e.mkEvent iRet s1] :=
-    dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hwalk1
+    exact PreservingWalk.last hs1_run hf1 rfl (by rw [hst1.2.2.1]; exact hs1_run) rfl
+  have hwalk0 : PreservingWalk e.prog e.mkEvent 0 s f [e.mkEvent iRetMov4 s, e.mkEvent iRet s1] :=
+    dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hwalk1 rfl
   have hev0 : e.mkEvent iRetMov4 s = ⟨s.pc, e.state.sp, [], none⟩ := by
     rw [hmk]; dsimp only [mkEv, dataAccesses, callTarget]; rw [hsp]
   have hev1 : e.mkEvent iRet s1 = ⟨s1.pc, e.state.sp, [], none⟩ := by
     rw [hmk]; dsimp only [mkEv, dataAccesses, callTarget]; rw [hs1_sp]
   refine ⟨f, [e.mkEvent iRetMov4 s, e.mkEvent iRet s1], hwalk0,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ⟨rfl, ?_⟩, ?_⟩
   · rw [hf, hst1.1, hs1]; dsimp only [iRetMov4]; rw [hst0.2.2.2.2.2.2 _ (by decide)]; exact hx30
   · rw [hf, hst1.2.2.2.1]; exact hs1_sp
   · rw [hf, hst1.2.1, hs1_mem]
@@ -1358,6 +1475,7 @@ private theorem tail_ov_eval (e : Env) (_m : Lantern.Reference.Memory) (a : Args
     rw [hf, hst1.2.2.2.2 _, hs1]; dsimp only [iRetMov4]; rw [hst0.2.2.2.2.2.2 _ (by decide)]
     exact hx18
   · rw [hev0, hev1]; rfl
+  · simp [tailPCs, pcsAt, hmk, mkEv, Nat.add_zero, hpc, hs1_pc]
   · intro ev hev
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hev
     rcases hev with rfl | rfl
@@ -1392,7 +1510,7 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         s.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) →
         s.readReg64 (argReg 30) = e.state.readReg64 (argReg 30) →
         ∃ f evs,
-          DWalk e.prog e.mkEvent 0 s f evs ∧
+          PreservingWalk e.prog e.mkEvent 0 s f evs ∧
           f.pc = e.state.readReg64 (.gpr 30#5) ∧
           f.sp = e.state.sp ∧
           (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
@@ -1402,11 +1520,12 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               (match paymentsLoopOutcome m a acc idx (rem' + 1) with
                | some _ => [⟨true, addr a.out, 8⟩]
                | none => []) ∧
-          evs.length =
+          (evs.length =
             loop2Steps m a acc idx rem' +
               (match paymentsLoopOutcome m a acc idx (rem' + 1) with
                | some _ => 3
                | none => 2) ∧
+            evs.map Event.pc = loop2PCs e.base m a acc idx rem') ∧
           (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) ∧
           match paymentsLoopOutcome m a acc idx (rem' + 1) with
           | some total =>
@@ -1625,21 +1744,23 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               exact hsaved k hk1 hk2)
             (by dsimp only [argReg] at hx18 ⊢; rw [hs9_regs, hs8_other _ (by decide) (by decide) (by decide) (by decide)]; exact hx18)
             (by dsimp only [argReg] at hx30 ⊢; rw [hs9_regs, hs8_other _ (by decide) (by decide) (by decide) (by decide)]; exact hx30)
-        have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hwT
-        have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8
-        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7
-        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6
-        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+        have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hwT rfl
+        have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8 rfl
+        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7 rfl
+        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6 rfl
+        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
         rw [paymentsLoopOutcome_succ, ite_eq_left hmatch, ite_eq_left hstep]
         dsimp only [paymentsLoopOutcome]
         refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, hstep, hf_x0, hf_mem⟩
         · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hev7, hev8, hT_acc]
           simp [loop2Accesses, hmatch]
-        · simp only [List.length_cons, hT_len, loop2Steps, hmatch, hstep, ↓reduceIte]
+        · refine ⟨?_, ?_⟩
+          · simp only [List.length_cons, hT_len.1, loop2Steps, hmatch, hstep, ↓reduceIte]
+          · simp [loop2PCs, pcsAt, hT_len.2, hmk, mkEv, hmatch, hstep, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc, hs7_pc, hs8_pc]
         · intro ev hev; simp only [List.mem_cons] at hev
           rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | hrest
           · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -1670,16 +1791,18 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               exact hsaved k hk1 hk2)
             (by dsimp only [argReg] at hx18 ⊢; rw [hs6_other _ (by decide) (by decide)]; exact hx18)
             (by dsimp only [argReg] at hx30 ⊢; rw [hs6_other _ (by decide) (by decide)]; exact hx30)
-        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hwT
-        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hwT rfl
+        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
         rw [paymentsLoopOutcome_succ]; simp only [paymentsLoopOutcome, hmatch, hstep, ite_true, ite_false]
         refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, hf_x0, hf_mem⟩
         · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hT_acc]; simp [loop2Accesses, hmatch]
-        · simp only [List.length_cons, hT_len, loop2Steps, hmatch, hstep, ite_true, ite_false]
+        · refine ⟨?_, ?_⟩
+          · simp only [List.length_cons, hT_len.1, loop2Steps, hmatch, hstep, ite_true, ite_false]
+          · simp [loop2PCs, pcsAt, hT_len.2, hmk, mkEv, hmatch, hstep, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc]
         · intro ev hev; simp only [List.mem_cons] at hev
           rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | hrest
           · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -1756,16 +1879,18 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             exact hsaved k hk1 hk2)
           (by dsimp only [argReg] at hx18 ⊢; rw [hs6_regs, hs5_other _ (by decide) (by decide) (by decide)]; exact hx18)
           (by dsimp only [argReg] at hx30 ⊢; rw [hs6_regs, hs5_other _ (by decide) (by decide) (by decide)]; exact hx30)
-      have hw5 := dwalk_step_nc_eq hs5_run hf8 rfl rfl hs6 hwT
-      have hw4 := dwalk_step_nc_eq hs4_run hf7 rfl rfl hs5 hw5
-      have hw3 := dwalk_step_nc_eq hs3_run hf6 rfl rfl hs4 hw4
-      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-      have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+      have hw5 := dwalk_step_nc_eq hs5_run hf8 rfl rfl hs6 hwT rfl
+      have hw4 := dwalk_step_nc_eq hs4_run hf7 rfl rfl hs5 hw5 rfl
+      have hw3 := dwalk_step_nc_eq hs3_run hf6 rfl rfl hs4 hw4 rfl
+      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+      have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
       rw [paymentsLoopOutcome_succ]; simp only [paymentsLoopOutcome, hmatch, ite_false]
       refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, hacc_lt, hf_x0, hf_mem⟩
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev6, hev7, hev8, hT_acc]; simp [loop2Accesses, hmatch]
-      · simp only [List.length_cons, hT_len, loop2Steps, hmatch, ite_false]
+      · refine ⟨?_, ?_⟩
+        · simp only [List.length_cons, hT_len.1, loop2Steps, hmatch, ite_false]
+        · simp [loop2PCs, pcsAt, hT_len.2, hmk, mkEv, hmatch, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc]
       · intro ev hev; simp only [List.mem_cons] at hev
         rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | hrest
         · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2001,22 +2126,24 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               exact hsaved k hk1 hk2)
             (by dsimp only [argReg] at hx18 ⊢; rw [hs9_regs, hs8_other _ (by decide) (by decide) (by decide) (by decide)]; exact hx18)
             (by dsimp only [argReg] at hx30 ⊢; rw [hs9_regs, hs8_other _ (by decide) (by decide) (by decide) (by decide)]; exact hx30)
-        have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hw_r
-        have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8
-        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7
-        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6
-        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+        have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hw_r rfl
+        have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8 rfl
+        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7 rfl
+        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6 rfl
+        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
         rw [paymentsLoopOutcome_succ]; simp only [hmatch, hstep, ite_true]
         refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by
           cases hres : paymentsLoopOutcome m a (acc + paymentAmount m a idx) (idx + 1) (rem' + 1) <;>
             rw [hres] at hr_out <;> exact hr_out⟩
         · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hev7, hev8, hr_acc]
           simp [loop2Accesses, hmatch, hstep]
-        · simp only [List.length_cons, hr_len, loop2Steps, hmatch, hstep, ↓reduceIte]; omega
+        · refine ⟨?_, ?_⟩
+          · simp only [List.length_cons, hr_len.1, loop2Steps, hmatch, hstep, ↓reduceIte]; omega
+          · simp [loop2PCs, pcsAt, hr_len.2, hmk, mkEv, hmatch, hstep, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc, hs7_pc, hs8_pc]
         · intro ev hev; simp only [List.mem_cons] at hev
           rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | hrest
           · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2047,16 +2174,18 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               exact hsaved k hk1 hk2)
             (by dsimp only [argReg] at hx18 ⊢; rw [hs6_other _ (by decide) (by decide)]; exact hx18)
             (by dsimp only [argReg] at hx30 ⊢; rw [hs6_other _ (by decide) (by decide)]; exact hx30)
-        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hwT
-        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hwT rfl
+        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
         rw [paymentsLoopOutcome_succ]; simp only [paymentsLoopOutcome, hmatch, hstep, ite_true, ite_false]
         refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, hf_x0, hf_mem⟩
         · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hT_acc]; simp [loop2Accesses, hmatch, hstep]
-        · simp only [List.length_cons, hT_len, loop2Steps, hmatch, hstep, ite_true, ite_false]
+        · refine ⟨?_, ?_⟩
+          · simp only [List.length_cons, hT_len.1, loop2Steps, hmatch, hstep, ite_true, ite_false]
+          · simp [loop2PCs, pcsAt, hT_len.2, hmk, mkEv, hmatch, hstep, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc]
         · intro ev hev; simp only [List.mem_cons] at hev
           rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | hrest
           · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2152,19 +2281,21 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             exact hsaved k hk1 hk2)
           (by dsimp only [argReg] at hx18 ⊢; rw [hs6_regs, hs5_other _ (by decide) (by decide) (by decide)]; exact hx18)
           (by dsimp only [argReg] at hx30 ⊢; rw [hs6_regs, hs5_other _ (by decide) (by decide) (by decide)]; exact hx30)
-      have hw5 := dwalk_step_nc_eq hs5_run hf8 rfl rfl hs6 hw_r
-      have hw4 := dwalk_step_nc_eq hs4_run hf7 rfl rfl hs5 hw5
-      have hw3 := dwalk_step_nc_eq hs3_run hf6 rfl rfl hs4 hw4
-      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-      have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+      have hw5 := dwalk_step_nc_eq hs5_run hf8 rfl rfl hs6 hw_r rfl
+      have hw4 := dwalk_step_nc_eq hs4_run hf7 rfl rfl hs5 hw5 rfl
+      have hw3 := dwalk_step_nc_eq hs3_run hf6 rfl rfl hs4 hw4 rfl
+      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+      have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
       rw [paymentsLoopOutcome_succ]; simp only [hmatch, ite_false]
       refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by
         cases hres : paymentsLoopOutcome m a acc (idx + 1) (rem' + 1) <;>
           rw [hres] at hr_out <;> exact hr_out⟩
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev6, hev7, hev8, hr_acc]
         simp [loop2Accesses, hmatch]
-      · simp only [List.length_cons, hr_len, loop2Steps, hmatch, ite_false]; omega
+      · refine ⟨?_, ?_⟩
+        · simp only [List.length_cons, hr_len.1, loop2Steps, hmatch, ite_false]; omega
+        · simp [loop2PCs, pcsAt, hr_len.2, hmk, mkEv, hmatch, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc]
       · intro ev hev; simp only [List.mem_cons] at hev
         rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | hrest
         · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2200,7 +2331,7 @@ private theorem eval_mid (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hx18 : s.readReg64 (argReg 18) = e.state.readReg64 (argReg 18))
     (hx30 : s.readReg64 (argReg 30) = e.state.readReg64 (argReg 30)) :
     ∃ f evs,
-      DWalk e.prog e.mkEvent 0 s f evs ∧
+      PreservingWalk e.prog e.mkEvent 0 s f evs ∧
       f.pc = e.state.readReg64 (.gpr 30#5) ∧
       f.sp = e.state.sp ∧
       (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
@@ -2210,11 +2341,12 @@ private theorem eval_mid (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           (match paymentsLoopOutcome m a acc1 0 (paymentsCount a.preset) with
            | some _ => [⟨true, addr a.out, 8⟩]
            | none => []) ∧
-      evs.length =
+      (evs.length =
         midSteps a.preset + loop2Steps m a acc1 0 (paymentsCount a.preset - 1) +
           (match paymentsLoopOutcome m a acc1 0 (paymentsCount a.preset) with
            | some _ => 3
            | none => 2) ∧
+        evs.map Event.pc = midPCs e.base m a acc1) ∧
       (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) ∧
       match paymentsLoopOutcome m a acc1 0 (paymentsCount a.preset) with
       | some total =>
@@ -2312,15 +2444,17 @@ private theorem eval_mid (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [hpc_eq] at hl2
     obtain ⟨f, restEvs, hw_r, hf_pc, hf_sp, hf_sav, hf_18, hr_acc, hr_len, hr_evs, hr_out⟩ := hl2
     rw [hp] at hr_acc hr_len hr_out
-    have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw_r
-    have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-    have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-    have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+    have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw_r rfl
+    have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+    have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+    have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
     refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by
       cases hres : paymentsLoopOutcome m a acc1 0 (paymentsCount .mainnet) <;>
         rw [hres] at hr_out <;> exact hr_out⟩
     · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hr_acc, List.nil_append]
-    · simp only [List.length_cons, hr_len, midSteps]; omega
+    · refine ⟨?_, ?_⟩
+      · simp only [List.length_cons, hr_len.1, midSteps]; omega
+      · simp [midPCs, pcsAt, hr_len.2, hmk, mkEv, hp, midBase, hpc', hs1_pc, hs2_pc, hs3_pc]
     · intro ev hev; simp only [List.mem_cons] at hev
       rcases hev with rfl | rfl | rfl | rfl | hrest
       · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2399,14 +2533,16 @@ private theorem eval_mid (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [hpc_eq] at hl2
     obtain ⟨f, restEvs, hw_r, hf_pc, hf_sp, hf_sav, hf_18, hr_acc, hr_len, hr_evs, hr_out⟩ := hl2
     rw [hp] at hr_acc hr_len hr_out
-    have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw_r
-    have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-    have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+    have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw_r rfl
+    have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+    have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
     refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by
       cases hres : paymentsLoopOutcome m a acc1 0 (paymentsCount .minimal) <;>
         rw [hres] at hr_out <;> exact hr_out⟩
     · simp only [List.flatMap_cons, hev0, hev1, hev2, hr_acc, List.nil_append]
-    · simp only [List.length_cons, hr_len, midSteps]; omega
+    · refine ⟨?_, ?_⟩
+      · simp only [List.length_cons, hr_len.1, midSteps]; omega
+      · simp [midPCs, pcsAt, hr_len.2, hmk, mkEv, hp, midBase, hpc', hs1_pc, hs2_pc]
     · intro ev hev; simp only [List.mem_cons] at hev
       rcases hev with rfl | rfl | rfl | hrest
       · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2447,7 +2583,7 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         s.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) →
         s.readReg64 (argReg 30) = e.state.readReg64 (argReg 30) →
         ∃ f evs,
-          DWalk e.prog e.mkEvent 0 s f evs ∧
+          PreservingWalk e.prog e.mkEvent 0 s f evs ∧
           f.pc = e.state.readReg64 (.gpr 30#5) ∧
           f.sp = e.state.sp ∧
           (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
@@ -2461,7 +2597,7 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
                    (match paymentsLoopOutcome m a acc1 0 (paymentsCount a.preset) with
                     | some _ => [⟨true, addr a.out, 8⟩]
                     | none => [])) ∧
-          evs.length =
+          (evs.length =
             loop1Steps m a acc idx rem +
               (match withdrawalsLoopOutcome m a acc idx rem with
                | none => 2
@@ -2470,6 +2606,7 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
                    (match paymentsLoopOutcome m a acc1 0 (paymentsCount a.preset) with
                     | some _ => 3
                     | none => 2)) ∧
+            evs.map Event.pc = loop1PCs e.base m a acc idx rem) ∧
           (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) ∧
           match (match withdrawalsLoopOutcome m a acc idx rem with
                  | some acc1 => paymentsLoopOutcome m a acc1 0 (paymentsCount a.preset)
@@ -2511,10 +2648,12 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         (fun k hk1 hk2 => (hs1_regs k).trans (hsaved k hk1 hk2))
         ((hs1_regs 18).trans hx18)
         ((hs1_regs 30).trans hx30)
-    have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hwM
+    have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hwM rfl
     refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, ?_⟩
     · simp only [List.flatMap_cons, hev0, List.nil_append, hM_acc, withdrawalsLoopOutcome, loop1Accesses]
-    · rw [List.length_cons, hM_len, Nat.add_comm]; simp only [withdrawalsLoopOutcome, loop1Steps]
+    · refine ⟨?_, ?_⟩
+      · rw [List.length_cons, hM_len.1, Nat.add_comm]; simp only [withdrawalsLoopOutcome, loop1Steps]
+      · simp [loop1PCs, pcsAt, hM_len.2, hmk, mkEv, hpc]
     · intro ev hev; simp only [List.mem_cons] at hev
       rcases hev with rfl | hrest
       · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2760,21 +2899,23 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               exact hsaved k hk1 hk2)
             (by dsimp only [argReg] at hx18 ⊢; rw [hs10_regs, hs9_other _ (by decide) (by decide) (by decide) (by decide)]; exact hx18)
             (by dsimp only [argReg] at hx30 ⊢; rw [hs10_regs, hs9_other _ (by decide) (by decide) (by decide) (by decide)]; exact hx30)
-        have hw9 := dwalk_step_nc_eq hs9_run hf9 rfl rfl hs10 hw_r
-        have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hw9
-        have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8
-        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7
-        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6
-        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+        have hw9 := dwalk_step_nc_eq hs9_run hf9 rfl rfl hs10 hw_r rfl
+        have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hw9 rfl
+        have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8 rfl
+        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7 rfl
+        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6 rfl
+        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
         simp only [withdrawalsLoopOutcome, hmatch, hstep, ↓reduceIte]
         refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by exact hr_out⟩
         · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hev7, hev8, hev9, hr_acc]
           simp [loop1Accesses, hmatch, hstep]
-        · simp only [List.length_cons, hr_len, loop1Steps, hmatch, hstep, ↓reduceIte]; omega
+        · refine ⟨?_, ?_⟩
+          · simp only [List.length_cons, hr_len.1, loop1Steps, hmatch, hstep, ↓reduceIte]; omega
+          · simp [loop1PCs, pcsAt, hr_len.2, hmk, mkEv, hmatch, hstep, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc, hs7_pc, hs8_pc, hs9_pc]
         · intro ev hev; simp only [List.mem_cons] at hev
           rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | hrest
           · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2806,18 +2947,20 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
               exact hsaved k hk1 hk2)
             (by dsimp only [argReg] at hx18 ⊢; rw [hs7_other _ (by decide) (by decide)]; exact hx18)
             (by dsimp only [argReg] at hx30 ⊢; rw [hs7_other _ (by decide) (by decide)]; exact hx30)
-        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hwT
-        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6
-        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+        have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hwT rfl
+        have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6 rfl
+        have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+        have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+        have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+        have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+        have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
         simp only [withdrawalsLoopOutcome, hmatch, hstep, ↓reduceIte]
         refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, hf_x0, hf_mem⟩
         · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hT_acc]
           simp [loop1Accesses, hmatch, hstep]
-        · simp only [List.length_cons, hT_len, loop1Steps, hmatch, hstep, ↓reduceIte]
+        · refine ⟨?_, ?_⟩
+          · simp only [List.length_cons, hT_len.1, loop1Steps, hmatch, hstep, ↓reduceIte]
+          · simp [loop1PCs, pcsAt, hT_len.2, hmk, mkEv, hmatch, hstep, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc]
         · intro ev hev; simp only [List.mem_cons] at hev
           rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hrest
           · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2906,18 +3049,20 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             exact hsaved k hk1 hk2)
           (by dsimp only [argReg] at hx18 ⊢; rw [hs7_regs, hs6_other _ (by decide) (by decide) (by decide)]; exact hx18)
           (by dsimp only [argReg] at hx30 ⊢; rw [hs7_regs, hs6_other _ (by decide) (by decide) (by decide)]; exact hx30)
-      have hw6 := dwalk_step_nc_eq hs6_run hf9 rfl rfl hs7 hw_r
-      have hw5 := dwalk_step_nc_eq hs5_run hf8 rfl rfl hs6 hw6
-      have hw4 := dwalk_step_nc_eq hs4_run hf7 rfl rfl hs5 hw5
-      have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-      have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1
+      have hw6 := dwalk_step_nc_eq hs6_run hf9 rfl rfl hs7 hw_r rfl
+      have hw5 := dwalk_step_nc_eq hs5_run hf8 rfl rfl hs6 hw6 rfl
+      have hw4 := dwalk_step_nc_eq hs4_run hf7 rfl rfl hs5 hw5 rfl
+      have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+      have hw0 := dwalk_step_nc_eq hrun hf0 rfl rfl hs1 hw1 rfl
       simp only [withdrawalsLoopOutcome, hmatch, ↓reduceIte]
       refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by exact hr_out⟩
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev7, hev8, hev9, hr_acc]
         simp [loop1Accesses, hmatch]
-      · simp only [List.length_cons, hr_len, loop1Steps, hmatch, ↓reduceIte]; omega
+      · refine ⟨?_, ?_⟩
+        · simp only [List.length_cons, hr_len.1, loop1Steps, hmatch, ↓reduceIte]; omega
+        · simp [loop1PCs, pcsAt, hr_len.2, hmk, mkEv, hmatch, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc]
       · intro ev hev; simp only [List.mem_cons] at hev
         rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hrest
         · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -2934,10 +3079,11 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hadm : Admissible (argsList a) (spec.stackBound .arm64 m a)
         (spec.readable m a) (spec.writable m a) e m)
     (hvm : VariantMatch e a.preset) :
-    ∃ f evs, DWalk e.prog e.mkEvent 0 e.state f evs ∧
+    ∃ f evs, PreservingWalk e.prog e.mkEvent 0 e.state f evs ∧
       spec.Guarantees .arm64 stepBound (stack e) m a (project e f evs) ∧
       evs.flatMap Event.accesses = expectedAccesses m a ∧
-      evs.length = expectedSteps m a ∧
+      (evs.length = expectedSteps m a ∧
+        evs.map Event.pc = expectedPCs e.base m a) ∧
       (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) ∧
       Returned e f := by
   obtain ⟨v, hv, hpv, himg_v, htb_v, hmk_v, hv_entry⟩ := hvm
@@ -3056,13 +3202,14 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             rcases hp with ⟨j, hj, rfl⟩
             exact within_of_add hfit_out hj
   have hmain_walk : ∃ f evs,
-      DWalk e.prog e.mkEvent 0 e.state f evs ∧
+      PreservingWalk e.prog e.mkEvent 0 e.state f evs ∧
       f.pc = e.state.readReg64 (.gpr 30#5) ∧
       f.sp = e.state.sp ∧
       (∀ k, 19 ≤ k → k ≤ 29 → f.readReg64 (argReg k) = e.state.readReg64 (argReg k)) ∧
       f.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) ∧
       evs.flatMap Event.accesses = expectedAccesses m a ∧
-      evs.length = expectedSteps m a ∧
+      (evs.length = expectedSteps m a ∧
+        evs.map Event.pc = expectedPCs e.base m a) ∧
       (∀ ev ∈ evs, ev.low = e.state.sp ∧ ev.target = none) ∧
       match twoPhaseOutcome m a with
       | some total =>
@@ -3250,15 +3397,15 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           (by dsimp only [argReg]; rw [hs9_other _ (by decide) (by decide) (by decide), hs5_other _ (by decide) (by decide),
             hs2_other _ (by decide), hs1_other _ (by decide)])
       rw [hp] at hr_acc hr_len hr_out
-      have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hw_r
-      have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8
-      have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7
-      have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6
-      have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5
-      have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-      have hw0 := dwalk_step_nc_eq hadm.running hf0 rfl rfl hs1 hw1
+      have hw8 := dwalk_step_nc_eq hs8_run hf8 rfl rfl hs9 hw_r rfl
+      have hw7 := dwalk_step_nc_eq hs7_run hf7 rfl rfl hs8 hw8 rfl
+      have hw6 := dwalk_step_nc_eq hs6_run hf6 rfl rfl hs7 hw7 rfl
+      have hw5 := dwalk_step_nc_eq hs5_run hf5 rfl rfl hs6 hw6 rfl
+      have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw5 rfl
+      have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+      have hw0 := dwalk_step_nc_eq hadm.running hf0 rfl rfl hs1 hw1 rfl
       refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by
         unfold twoPhaseOutcome; rw [hp]
         cases h1 : withdrawalsLoopOutcome m a 0 0 (partCount m a) with
@@ -3276,7 +3423,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
            | some acc1 =>
              dsimp only
              cases h2 : paymentsLoopOutcome m a acc1 0 (paymentsCount .mainnet) <;> rfl)
-      · simp only [List.length_cons, hr_len, expectedSteps, hp, proSteps]; omega
+      · refine ⟨?_, ?_⟩
+        · simp only [List.length_cons, hr_len.1, expectedSteps, hp, proSteps]; omega
+        · simp [expectedPCs, pcsAt, hr_len.2, hmk, mkEv, hp, hpc0, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc, hs7_pc, hs8_pc]
       · intro ev hev; simp only [List.mem_cons] at hev
         rcases hev with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | hrest
         · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -3399,11 +3548,11 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           (by dsimp only [argReg]; rw [hs5_other _ (by decide) (by decide), hs3_other _ (by decide), hs2_other _ (by decide), hs1_other _ (by decide)])
           (by dsimp only [argReg]; rw [hs5_other _ (by decide) (by decide), hs3_other _ (by decide), hs2_other _ (by decide), hs1_other _ (by decide)])
       rw [hp] at hr_acc hr_len hr_out
-      have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw_r
-      have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4
-      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3
-      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2
-      have hw0 := dwalk_step_nc_eq hadm.running hf0 rfl rfl hs1 hw1
+      have hw4 := dwalk_step_nc_eq hs4_run hf4 rfl rfl hs5 hw_r rfl
+      have hw3 := dwalk_step_nc_eq hs3_run hf3 rfl rfl hs4 hw4 rfl
+      have hw2 := dwalk_step_nc_eq hs2_run hf2 rfl rfl hs3 hw3 rfl
+      have hw1 := dwalk_step_nc_eq hs1_run hf1 rfl rfl hs2 hw2 rfl
+      have hw0 := dwalk_step_nc_eq hadm.running hf0 rfl rfl hs1 hw1 rfl
       refine ⟨f, _, hw0, hf_pc, hf_sp, hf_sav, hf_18, ?_, ?_, ?_, by
         unfold twoPhaseOutcome; rw [hp]
         cases h1 : withdrawalsLoopOutcome m a 0 0 (partCount m a) with
@@ -3421,7 +3570,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
            | some acc1 =>
              dsimp only
              cases h2 : paymentsLoopOutcome m a acc1 0 (paymentsCount .minimal) <;> rfl)
-      · simp only [List.length_cons, hr_len, expectedSteps, hp, proSteps]; omega
+      · refine ⟨?_, ?_⟩
+        · simp only [List.length_cons, hr_len.1, expectedSteps, hp, proSteps]; omega
+        · simp [expectedPCs, pcsAt, hr_len.2, hmk, mkEv, hp, hpc0, hs1_pc, hs2_pc, hs3_pc, hs4_pc]
       · intro ev hev; simp only [List.mem_cons] at hev
         rcases hev with rfl | rfl | rfl | rfl | rfl | hrest
         · rw [hev0]; exact ⟨rfl, rfl⟩
@@ -3468,7 +3619,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         calls := by simp [project, hcalls]
         effects := by simp [project, spec, GetPendingBalanceToWithdrawForBuilder.spec]
         stack := by simp [project, hstack, spec, GetPendingBalanceToWithdrawForBuilder.spec]
-        steps := by rw [project_steps, hevs_len]; exact expectedSteps_bound m a }
+        steps := by rw [project_steps, hevs_len.1]; exact expectedSteps_bound m a }
     exact ⟨f, evs, hwalk, hguar, hevs_acc, hevs_len, hevs_all, hf_pc, hf_sp, hf_sav, hf_18⟩
   | some total =>
     rw [htwo] at hout; dsimp only at hout
@@ -3507,17 +3658,28 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         calls := by simp [project, hcalls]
         effects := by simp [project, spec, GetPendingBalanceToWithdrawForBuilder.spec]
         stack := by simp [project, hstack, spec, GetPendingBalanceToWithdrawForBuilder.spec]
-        steps := by rw [project_steps, hevs_len]; exact expectedSteps_bound m a }
+        steps := by rw [project_steps, hevs_len.1]; exact expectedSteps_bound m a }
     exact ⟨f, evs, hwalk, hguar, hevs_acc, hevs_len, hevs_all, hf_pc, hf_sp, hf_sav, hf_18⟩
 
 theorem equal : spec.Equal .arm64 stepBound machine := by
   intro e m a hent ⟨⟨_hfix, hadm⟩, hvm⟩
   obtain ⟨f, evs, hwalk, hguar, _, _, _, hret⟩ := eval_fn e m a hent hadm hvm
-  refine ⟨⟨f, project e f evs, evs, hwalk, rfl⟩, ?_⟩
+  refine ⟨⟨f, project e f evs, evs, hwalk.1, rfl⟩, ?_⟩
   intro f' run' ⟨evs', hw', hproj⟩
-  obtain ⟨rfl, rfl⟩ := DWalk.unique hwalk hw'
+  obtain ⟨rfl, rfl⟩ := DWalk.unique hwalk.1 hw'
   rw [hproj]
   exact ⟨hguar, hret⟩
+
+/-- The existing linked execution also preserves the vector register file and FPSR. -/
+theorem exec_preserves_floatingState (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (entry : spec.entry m a) (admitted : machine.admissible e m a)
+    {f : Arm64.State} {run : Lantern.Contract.Run} (execution : machine.exec e f run) :
+    floatingState f = floatingState e.state := by
+  obtain ⟨⟨_, hav⟩, hv⟩ := admitted
+  obtain ⟨_, _, proofWalk, _, _, _, _, _⟩ := eval_fn e m a entry hav hv
+  obtain ⟨_, observedWalk, _⟩ := execution
+  obtain ⟨finalEq, _⟩ := DWalk.unique proofWalk.1 observedWalk
+  exact finalEq ▸ proofWalk.2
 
 /-! ### PublicTrace & NonVacuity -/
 
@@ -3537,55 +3699,6 @@ private theorem u64At_eq_of_agree {m₁ m₂ : Lantern.Reference.Memory} {base :
       rw [← Nat.add_assoc] at ih'
       rw [hb, ih']
   simpa [u64At] using hrec 8 0 (by omega)
-
-private theorem pub_readable_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (hent1 : spec.entry m₁ a)
-    (hnonsec : ∀ p, spec.readable m₁ a p → ¬spec.secret m₁ a p → m₁ p = m₂ p) :
-    builderIndexVal m₁ a = builderIndexVal m₂ a ∧
-    partOffset m₁ a = partOffset m₂ a ∧
-    partCount m₁ a = partCount m₂ a ∧
-    (∀ i < partCount m₁ a,
-      withdrawalBuilderIndex m₁ a i = withdrawalBuilderIndex m₂ a i ∧
-      withdrawalAmount m₁ a i = withdrawalAmount m₂ a i) ∧
-    (∀ i < paymentsCount a.preset,
-      paymentBuilderIndex m₁ a i = paymentBuilderIndex m₂ a i ∧
-      paymentAmount m₁ a i = paymentAmount m₂ a i) := by
-  obtain ⟨_, hsfit, _, _, hpart_fit, _, hbidx_fit, _, _, _, _, _⟩ := hent1
-  have hbi : builderIndexVal m₁ a = builderIndexVal m₂ a := by
-    apply u64At_eq_of_agree hbidx_fit
-    intro j hj
-    have hadd := addr_add_nat a.builderIndex j (by unfold Fits at hbidx_fit; omega)
-    exact hnonsec _ (Or.inr (Or.inr (by rw [← hadd]; exact within_of_add hbidx_fit hj))) (by dsimp [spec]; exact not_false)
-  have hpo : partOffset m₁ a = partOffset m₂ a := by
-    apply u64At_eq_of_agree (by unfold Fits at hsfit ⊢; have := state_off_fits a.preset; omega)
-    intro j hj
-    exact hnonsec _ (Or.inl (within_state_field a hsfit _ (state_off_fits a.preset) j hj)) (by dsimp [spec]; exact not_false)
-  have hpc : partCount m₁ a = partCount m₂ a := by
-    apply u64At_eq_of_agree (by unfold Fits at hsfit ⊢; have := state_cnt_fits a.preset; omega)
-    intro j hj
-    exact hnonsec _ (Or.inl (within_state_field a hsfit _ (state_cnt_fits a.preset) j hj)) (by dsimp [spec]; exact not_false)
-  refine ⟨hbi, hpo, hpc, ?_, ?_⟩
-  · intro i hi
-    have haddr : withdrawalAddr m₁ a i = withdrawalAddr m₂ a i := by simp only [withdrawalAddr, hpo]
-    refine ⟨?_, ?_⟩
-    · rw [withdrawalBuilderIndex, withdrawalBuilderIndex, ← haddr]
-      apply u64At_eq_of_agree (fits_withdrawal_field m₁ a hpart_fit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inr (Or.inl (within_withdrawal_field m₁ a hpart_fit hi _ (by decide) j hj)))
-        (by dsimp [spec]; exact not_false)
-    · rw [withdrawalAmount, withdrawalAmount, ← haddr]
-      apply u64At_eq_of_agree (fits_withdrawal_field m₁ a hpart_fit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inr (Or.inl (within_withdrawal_field m₁ a hpart_fit hi _ (by decide) j hj)))
-        (by dsimp [spec]; exact not_false)
-  · intro i hi
-    refine ⟨?_, ?_⟩
-    · apply u64At_eq_of_agree (fits_payment_field a hsfit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inl (within_payment_field a hsfit hi _ (by decide) j hj)) (by dsimp [spec]; exact not_false)
-    · apply u64At_eq_of_agree (fits_payment_field a hsfit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inl (within_payment_field a hsfit hi _ (by decide) j hj)) (by dsimp [spec]; exact not_false)
 
 private theorem loop1_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     (hvi : builderIndexVal m₁ a = builderIndexVal m₂ a)
@@ -3643,16 +3756,63 @@ private theorem loop2_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     · obtain ⟨ih1, ih2, ih3⟩ := loop2_pub_eq hvi hitems rem' acc (idx + 1) (by omega)
       simp only [hm, ↓reduceIte, ih1, ih2, ih3, and_self]
 
-theorem publicTrace : spec.PublicTrace machine := by
-  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2
-    ⟨⟨_hfix1, hadm1⟩, hvm1⟩ ⟨⟨_hfix2, hadm2⟩, hvm2⟩ hpub hnonsec hex1 hex2
+private theorem expectedPCs_public (base : Lantern.Reference.Address) (m₁ m₂ : Lantern.Reference.Memory) (a : Args)
+    (h : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a) :
+    expectedPCs base m₁ a = expectedPCs base m₂ a := by
+  have loop2 (rem : Nat) : ∀ idx acc, idx + (rem + 1) ≤ paymentsCount a.preset →
+      loop2PCs base m₁ a acc idx rem = loop2PCs base m₂ a acc idx rem := by
+    induction rem with
+    | zero =>
+      intro idx acc hsum
+      obtain ⟨hindex, hamount⟩ := h.payments idx (by omega)
+      simp only [loop2PCs, h.index, hindex, hamount]
+    | succ rem ih =>
+      intro idx acc hsum
+      obtain ⟨hindex, hamount⟩ := h.payments idx (by omega)
+      simp only [loop2PCs, h.index, hindex, hamount]
+      by_cases hm : paymentBuilderIndex m₂ a idx = builderIndexVal m₂ a
+      · simp only [hm, ↓reduceIte]
+        by_cases hs : acc + paymentAmount m₂ a idx < 2 ^ 64
+        · simp only [hs, ↓reduceIte, ih (idx + 1) _ (by omega)]
+        · simp only [hs, ↓reduceIte]
+      · simp only [hm, ↓reduceIte, ih (idx + 1) acc (by omega)]
+  have mid (acc : Nat) : midPCs base m₁ a acc = midPCs base m₂ a acc := by
+    have hcount : 0 < paymentsCount a.preset := by cases a.preset <;> decide
+    simp only [midPCs, loop2 (paymentsCount a.preset - 1) 0 acc (by omega)]
+  have loop1 (rem : Nat) : ∀ idx acc, idx + rem ≤ partCount m₁ a →
+      loop1PCs base m₁ a acc idx rem = loop1PCs base m₂ a acc idx rem := by
+    induction rem with
+    | zero => intro idx acc _; simp only [loop1PCs, mid]
+    | succ rem ih =>
+      intro idx acc hsum
+      obtain ⟨hindex, hamount⟩ := h.withdrawals idx (by omega)
+      simp only [loop1PCs, h.index, hindex, hamount]
+      by_cases hm : withdrawalBuilderIndex m₂ a idx = builderIndexVal m₂ a
+      · simp only [hm, ↓reduceIte]
+        by_cases hs : acc + withdrawalAmount m₂ a idx < 2 ^ 64
+        · simp only [hs, ↓reduceIte, ih (idx + 1) _ (by omega)]
+        · simp only [hs, ↓reduceIte]
+      · simp only [hm, ↓reduceIte, ih (idx + 1) acc (by omega)]
+  unfold expectedPCs
+  rw [loop1 _ 0 0 (by omega), h.count]
+
+private theorem publicTraceOfInputs (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
+    (a : Args) (f₁ f₂ : Arm64.State) (r₁ r₂ : Lantern.Contract.Run)
+    (hent1 : spec.entry m₁ a) (hent2 : spec.entry m₂ a)
+    (hadm1 : machine.admissible e₁ m₁ a) (hadm2 : machine.admissible e₂ m₂ a)
+    (hpub : SamePublic e₁ e₂) (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    (hex1 : machine.exec e₁ f₁ r₁) (hex2 : machine.exec e₂ f₂ r₂) :
+    r₁.reads = r₂.reads ∧ r₁.writes = r₂.writes ∧ r₁.calls = r₂.calls ∧
+      r₁.effects = r₂.effects ∧ r₁.steps = r₂.steps := by
+  obtain ⟨⟨_hfix1, hadm1⟩, hvm1⟩ := hadm1
+  obtain ⟨⟨_hfix2, hadm2⟩, hvm2⟩ := hadm2
   obtain ⟨f1', evs1', hw1', _, hacc1, hlen1, hevs1, _⟩ := eval_fn e₁ m₁ a hent1 hadm1 hvm1
   obtain ⟨f2', evs2', hw2', _, hacc2, hlen2, hevs2, _⟩ := eval_fn e₂ m₂ a hent2 hadm2 hvm2
   rcases hex1 with ⟨evs₁, hwalk₁, hproj₁⟩
   rcases hex2 with ⟨evs₂, hwalk₂, hproj₂⟩
-  obtain ⟨rfl, rfl⟩ := DWalk.unique hw1' hwalk₁
-  obtain ⟨rfl, rfl⟩ := DWalk.unique hw2' hwalk₂
-  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := pub_readable_eq hent1 hnonsec
+  obtain ⟨rfl, rfl⟩ := DWalk.unique hw1'.1 hwalk₁
+  obtain ⟨rfl, rfl⟩ := DWalk.unique hw2'.1 hwalk₂
+  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := inputs
   obtain ⟨hlo1, hls1, hla1⟩ := loop1_pub_eq hvi hpo hwitems (partCount m₁ a) 0 0 (Nat.zero_add _)
   have hpc_ge : 1 ≤ paymentsCount a.preset := by cases a.preset <;> decide
   have hpc_eq : paymentsCount a.preset - 1 + 1 = paymentsCount a.preset := Nat.sub_add_cancel hpc_ge
@@ -3683,7 +3843,7 @@ theorem publicTrace : spec.PublicTrace machine := by
   have hacc12 : evs1'.flatMap Event.accesses = evs2'.flatMap Event.accesses := by
     rw [hacc1, hacc2, hacc_eq]
   have hlen12 : evs1'.length = evs2'.length := by
-    rw [hlen1, hlen2, hlen_eq]
+    rw [hlen1.1, hlen2.1, hlen_eq]
   have hdata_eq : ∀ (e1 e2 : Env), SamePublic e1 e2 → ∀ write, dataBytes e1 write evs1' = dataBytes e2 write evs2' :=
     fun e1 e2 hpub' write => by
       classical
@@ -3725,9 +3885,31 @@ private def nvMem1 : Arm64.Memory :=
 
 private def nvMem : Arm64.Memory :=
   nvMem1.write64 (addr (0x100000 + builderPendingWithdrawalsOffset .minimal))
-    (BitVec.ofNat 64 (beaconStateMinBytes .minimal))
+    (BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.ABI.fixedStateBytes .minimal))
 
-theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+theorem publicTrace : spec.PublicTrace machine := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same agree run₁ run₂
+  apply publicTraceOfInputs e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same _ run₁ run₂
+  exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁ (fun p hp => agree p hp.inFootprint id)
+
+/-- Concrete instruction fetch addresses agree across two actual leaf executions. -/
+theorem pcTrace_eq (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
+    (a : Args) (he₁ : spec.entry m₁ a) (he₂ : spec.entry m₂ a)
+    (ha₁ : machine.admissible e₁ m₁ a) (ha₂ : machine.admissible e₂ m₂ a)
+    (same : SamePublic e₁ e₂) (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    {f₁ f₂ : Arm64.State} {evs₁ evs₂ : List Event}
+    (walk₁ : DWalk e₁.prog e₁.mkEvent 0 e₁.state f₁ evs₁)
+    (walk₂ : DWalk e₂.prog e₂.mkEvent 0 e₂.state f₂ evs₂) :
+    evs₁.map Event.pc = evs₂.map Event.pc := by
+  obtain ⟨_, _, w₁, _, _, hp₁, _, _⟩ := eval_fn e₁ m₁ a he₁ ha₁.1.2 ha₁.2
+  obtain ⟨_, _, w₂, _, _, hp₂, _, _⟩ := eval_fn e₂ m₂ a he₂ ha₂.1.2 ha₂.2
+  obtain ⟨_, rfl⟩ := DWalk.unique walk₁ w₁.1
+  obtain ⟨_, rfl⟩ := DWalk.unique walk₂ w₂.1
+  rw [hp₁.2, hp₂.2, same.1, expectedPCs_public _ _ _ _ inputs]
+
+private theorem abiWitness : ∃ (e : Env) (m : Lantern.Reference.Memory) (a : GetPendingBalanceToWithdrawForBuilder.ABI.Args),
+    GetPendingBalanceToWithdrawForBuilder.ABI.Entry m a ∧ machine.admissible e m a.toArgs ∧
+      (∀ p, Within a.state a.stateBytes p → (e.state.mem.canRead p 1 = true) ∧ ¬Contract.stack e p) := by
   let a : Args := ⟨.minimal, 0x100000, 0x200000, 0x300000⟩
   let base : BitVec 64 := 0x400000#64
   let sp : BitVec 64 := 0x500000#64
@@ -3786,7 +3968,7 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
       omega
     apply codeLoaded_write64_outside hLoaded1 rfl
       (by dsimp only [nvProg]; rw [ofWords_code_length, Array.length_toList]; decide : nvProg.code.length = 128)
-      (0x100000 + builderPendingWithdrawalsOffset .minimal) (BitVec.ofNat 64 (beaconStateMinBytes .minimal))
+      (0x100000 + builderPendingWithdrawalsOffset .minimal) (BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.ABI.fixedStateBytes .minimal))
       (by unfold Fits builderPendingWithdrawalsOffset; decide)
     intro p hp hw; unfold Within at hp hw
     have hoff : builderPendingWithdrawalsOffset .minimal = 0x2d18 := by decide
@@ -3794,10 +3976,10 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
     change 0x100000 + 0x2d18 ≤ p.toNat ∧ p.toNat < 0x100000 + 0x2d18 + 8 at hp
     change 0x400000 ≤ p.toNat ∧ p.toNat < 0x400080 at hw
     omega
-  have hpart_val : partOffset (fun p => nvMem.read8 p) a = beaconStateMinBytes .minimal := by
+  have hpart_val : partOffset (fun p => nvMem.read8 p) a = GetPendingBalanceToWithdrawForBuilder.ABI.fixedStateBytes .minimal := by
     dsimp only [partOffset, nvMem, a]
     exact (readLE_write64 nvMem1 (0x100000 + builderPendingWithdrawalsOffset .minimal)
-      (BitVec.ofNat 64 (beaconStateMinBytes .minimal)) (by unfold Fits builderPendingWithdrawalsOffset; decide)).trans (by decide)
+      (BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.ABI.fixedStateBytes .minimal)) (by unfold Fits builderPendingWithdrawalsOffset; decide)).trans (by decide)
   have hcnt_val : partCount (fun p => nvMem.read8 p) a = 0 := by
     have hdisj2 : ∀ j < 8, ¬Within (0x100000 + builderPendingWithdrawalsOffset .minimal) 8
         (addr (0x100000 + builderPendingWithdrawalsCountOffset .minimal + j)) := by
@@ -3845,17 +4027,21 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
     rw [heq, hbase0]
   have hv : ⟨none, .minimal, some .gloas, 1⟩ ∈ variants := by decide
   have himg : HasImage e ⟨none, .minimal, some .gloas, 1⟩ := ⟨rfl, rfl, rfl, rfl⟩
-  refine ⟨e, fun p => nvMem.read8 p, a, ?_, ?_, ⟨_, hv, rfl, himg⟩⟩
-  · change entry (fun p => nvMem.read8 p) a
-    unfold entry
-    refine ⟨by decide, by unfold Fits beaconStateMinBytes; decide, ?_, ?_, ?_,
-      by decide, by unfold Fits; decide, by decide, by unfold Fits; decide,
-      Or.inr (by unfold beaconStateMinBytes; decide), ?_, by unfold Apart; decide⟩
-    · rw [hpart_val]; unfold beaconStateMinBytes; decide
-    · rw [hpart_val]; unfold beaconStateMinBytes; decide
-    · rw [hpart_val, hcnt_val]; unfold Fits; dsimp only [a]; decide
-    · rw [hpart_val, hcnt_val]; right; dsimp only [a]; decide
+  let fullArgs : GetPendingBalanceToWithdrawForBuilder.ABI.Args := ⟨a, 0x3948⟩
+  refine ⟨e, fun p => nvMem.read8 p, fullArgs, ?_, ⟨?_, ⟨_, hv, rfl, himg⟩⟩, ?_⟩
+  · refine ⟨by decide, by unfold Fits; decide, ?_, ?_, ?_, by decide,
+      by unfold Fits; decide, by decide, by unfold Fits; decide, by unfold Apart; decide, by unfold Apart; decide⟩
+    · change partOffset (fun p => nvMem.read8 p) a % 8 = 0
+      rw [hpart_val]; decide
+    · change GetPendingBalanceToWithdrawForBuilder.ABI.fixedStateBytes .minimal ≤ partOffset (fun p => nvMem.read8 p) a
+      rw [hpart_val]
+      exact Nat.le_refl _
+    · change partOffset (fun p => nvMem.read8 p) a +
+        withdrawalMemBytes * partCount (fun p => nvMem.read8 p) a ≤ 0x3948
+      rw [hpart_val, hcnt_val]; decide
   · refine ⟨⟨_, hv, himg⟩, ?_⟩
+    change Admissible (argsList a) 0 (spec.readable (fun p => nvMem.read8 p) a)
+      (spec.writable (fun p => nvMem.read8 p) a) e (fun p => nvMem.read8 p)
     refine
       { loaded := hLoaded
         placed := by change (0x400000#64 : BitVec 64).toNat + 128 ≤ 2 ^ 64; decide
@@ -3926,6 +4112,31 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
             Arm64.Memory.allNoLazyFree, e, s, hp_perm, hp_lf]
           decide }
 
+  · intro p hp
+    refine ⟨?_, ?_⟩
+    · change 0x100000 ≤ p.toNat ∧ p.toNat < 0x100000 + 0x3948 at hp
+      have hmem : (0x100000 ≤ p.toNat ∧ p.toNat < 0x104000) ∨
+          (0x200000 ≤ p.toNat ∧ p.toNat < 0x200008) ∨
+          (0x300000 ≤ p.toNat ∧ p.toNat < 0x300008) := Or.inl ⟨hp.1, by omega⟩
+      have hcell : nvBaseMem.cells p = some (some Perm.rw, 0#8) := by
+        simp only [nvBaseMem, hmem, ite_true]
+      have hp_perm : nvMem.perm p = some Perm.rw := by
+        dsimp only [nvMem, nvMem1]
+        rw [perm_write64, perm_write64]
+        simp [Arm64.Memory.perm, hcell]; rfl
+      have hp_lf : nvMem.isLazyFree p = false := by
+        dsimp only [nvMem, nvMem1]
+        exact isLazyFree_write64_false _ _ _ _
+          (isLazyFree_write64_false _ _ _ _ (by simp [Arm64.Memory.isLazyFree, hcell]; rfl))
+      simp only [Arm64.Memory.canRead, Arm64.Memory.allPerm, Arm64.Memory.allNoLazyFree,
+        e, s, hp_perm, hp_lf]
+      decide
+    · simp [Contract.stack, e, s, sp]
+
+theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, hav, _⟩ := abiWitness
+  exact ⟨e, m, a.toArgs, he.footprint, hav⟩
+
 end Lantern.Proofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder
 
 namespace Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder
@@ -3947,3 +4158,45 @@ theorem nonVacuity :
   Lantern.Proofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.nonVacuity
 
 end Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder
+
+namespace Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.ABI
+
+open Lantern.Proofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder
+open Lantern.Reference Lantern.Models
+open Lantern.Proofs.ARM64.Contract
+
+abbrev machine : Lantern.Contract.Machine Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Args :=
+  Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.machine Lantern.Proofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.machine
+    (fun e p => e.state.mem.canRead p 1 = true) (fun e f => floatingState f = floatingState e.state)
+
+abbrev stepBound (m : Lantern.Reference.Memory) (a : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Args) : Nat :=
+  Lantern.Proofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.stepBound m a.toArgs
+
+theorem equal : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.Equal .arm64 stepBound machine := by
+  apply Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.equal _ _ Lantern.Proofs.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.equal
+  · intro e m a f r he hav run
+    exact exec_preserves_floatingState e m a he hav run
+  · intro e m a p hav index stackRegion
+    exact ((hav.1.2).stackApart p stackRegion).2.1 (Or.inr (Or.inr index))
+
+theorem publicTrace : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.PublicTrace machine := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same agree run₁ run₂
+  apply publicTraceOfInputs e₁ e₂ m₁ m₂ a.toArgs f₁ f₂ r₁ r₂
+    he₁.footprint he₂.footprint ha₁.1 ha₂.1 same _ run₁ run₂
+  exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁.footprint (Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.agreePublicBytes he₁ agree)
+
+def controlExecution (e : machine.Env) (f : machine.Final) (pcs : List Address) : Prop :=
+  ∃ evs : List Event, DWalk e.prog e.mkEvent 0 e.state f evs ∧ pcs = evs.map Event.pc
+
+theorem controlTrace : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.ControlTrace machine controlExecution := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ pcs₁ pcs₂ he₁ he₂ ha₁ ha₂ same agree
+  rintro ⟨_, walk₁, rfl⟩ ⟨_, walk₂, rfl⟩
+  apply pcTrace_eq e₁ e₂ m₁ m₂ a.toArgs he₁.footprint he₂.footprint ha₁.1 ha₂.1 same _ walk₁ walk₂
+  exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁.footprint (Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.agreePublicBytes he₁ agree)
+
+theorem nonVacuity :
+    ∃ e m a, Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, hav, hfull⟩ := abiWitness
+  exact ⟨e, m, a, he, hav, hfull⟩
+
+end Lantern.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.ABI

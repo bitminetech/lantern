@@ -1687,7 +1687,7 @@ lantern_is_active_builder(state, builder_index, out) -> status
 
 ## Function `lantern_get_pending_balance_to_withdraw_for_builder`
 
-The amounts of a builder's pending withdrawals and pending payments.
+Sums a builder's pending withdrawals and payments in Gloas.
 
 ### Signature
 
@@ -1699,43 +1699,60 @@ lantern_get_pending_balance_to_withdraw_for_builder(state, builder_index, out) -
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
+| `state` | input | Gloas `BeaconState` |
 | `builder_index` | input | u64 |
-| `out` | output | u64: Gwei |
+| `out` | output | u64 Gwei |
 
 ### Returns
 
-- `LANTERN_OK` (`0`): `out` holds the sum of matching pending withdrawal and pending payment amounts.
-- `LANTERN_INVALID_OVERFLOW` (`4`): the running sum passes `2^64 - 1` (`out` unchanged).
+- `LANTERN_OK` (`0`). `out` holds the sum of the matching amounts.
+- `LANTERN_INVALID_OVERFLOW` (`4`). The running sum exceeds `2^64 - 1`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, `state % 8 == 0`, `Fits state (beaconStateMinBytes preset)` (`0x29d720` mainnet, `0x2d28` minimal), `builder_pending_withdrawals` `PartRef` at `builderPendingWithdrawalsOffset preset` (`0x29d710` mainnet, `0x2d18` minimal) has 8-byte aligned offset `>= beaconStateMinBytes preset`, and `Fits (state + builder_pending_withdrawals.offset) (40 * builder_pending_withdrawals.count)`.
-- Pass the `gloas` fork, a valid readable 8-byte `u64` pointer (`builder_index`) with `builder_index % 8 == 0` and `Fits builder_index 8`, and a valid writable 8-byte `u64` output pointer (`out`) with `out % 8 == 0`, `Fits out 8`, and `out` byte-disjoint from `state`'s fixed prefix, `state.builder_pending_withdrawals`, and `builder_index`.
-- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+- Borrow a well-formed Gloas `BeaconState` in the active preset, with a readable extent established independently of the embedded size. The complete fixed prefix is `0x2fd740` bytes on mainnet and `0x3948` bytes on minimal.
+- Keep each part after the fixed prefix and within the logical state size and the granted extent. The proof uses the aligned withdrawal PartRef offset and the bound `offset + 40 * count ≤ stateBytes` for that part.
+- Provide an eight-byte readable `builder_index` and an eight-byte writable `out`. All three pointers are eight-byte aligned, and their complete accessible ranges fit without address wraparound.
+- Keep `out` disjoint from the complete state allocation, including its unused capacity, and from `builder_index`, executable text, constants, and stack. The two input ranges may overlap each other.
+- Supply the core ABI entry, an executable loaded image, and a valid return context. Keep state and argument bytes stable during the borrow. Concurrent calls may share read-only input ranges and use separate writable ranges and call stacks.
+- Treat the preset, argument addresses, withdrawal offset and count, queried builder index, and the examined builder indices and amounts as public when preparing the call and disclosing its timing, status, and result. The function does not inspect the remaining state bytes or prior output.
 
 ### Function does
 
-- Reads `*builder_index` (`+0`), `state.builder_pending_withdrawals.count` (`+0x29d718` mainnet / `+0x2d20` minimal), and `state.builder_pending_withdrawals.offset` (`+0x29d710` mainnet / `+0x2d18` minimal).
-- Initializes a 64-bit running sum to `0` and iterates over `state.builder_pending_withdrawals.count` 40-byte `BuilderPendingWithdrawal` entries starting at `state + state.builder_pending_withdrawals.offset`, adding `withdrawal.amount` (`+0x18`) whenever `withdrawal.builder_index` (`+0x20`) equals `*builder_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the sum reaches `2^64`.
-- Iterates over the `2 * SLOTS_PER_EPOCH` (`64` mainnet / `16` minimal) 56-byte `BuilderPendingPayment` entries starting at `state + builderPendingPaymentsOffset preset` (`+0x29c910` mainnet / `+0x2998` minimal), adding `payment.withdrawal.amount` (`+0x20`) whenever `payment.withdrawal.builder_index` (`+0x28`) equals `*builder_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the sum reaches `2^64`.
-- Writes the total sum as an 8-byte little-endian `u64` to `out` and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getPendingBalanceToWithdrawForBuilder` across `mainnet`/`minimal` presets in `gloas`.
+- Visits the 40-byte entries in `builder_pending_withdrawals`, then the 56-byte entries in `builder_pending_payments`. The payment vector has 64 entries on mainnet and 16 on minimal.
+- Adds each matching amount with checked unsigned 64-bit arithmetic. It writes one little-endian u64 on success.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or the operating system, or retains borrowed pointers.
+
+### Effects
+
+- Preserves the complete state and builder-index buffers on every return. Overflow leaves all eight output bytes unchanged.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack is eight bytes on x86-64, including the return address, and zero on ARM64 and RV64.
+- For `n` withdrawals and `p` payments, the instruction bounds are `12 + 9*n + 7*p` on x86-64 and `19 + 10*n + 9*p` on RV64. On ARM64 they are `17 + 10*n + 9*p` on mainnet and `12 + 10*n + 9*p` on minimal.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_pending_balance_to_withdraw_for_builder` in the object of gloas, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw_for_builder` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `builder_index`, `out`.
+- Symbol: `lantern_gloas_get_pending_balance_to_withdraw_for_builder` in the linked library, with the Mach-O leading underscore.
+- Convention: core ABI. Each argument is passed by pointer and status is returned as a u64.
+- Argument order: `state`, `builder_index`, `out`. The state extent is caller-established proof metadata.
+
+### Reference
+
+- The pinned [EthLib accessor](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Builders.lean#L106) defines the sum and overflow outcome.
+- The [Lean reference and complete-extent contract](../../lean/Reference/LanternReference/GetPendingBalanceToWithdrawForBuilder.lean) prove the byte adapter agrees with EthLib for both presets.
+
+### Proofs
+
+- `x86_64`. Equal, public trace, and non-vacuity for loaded SysV instructions, with the modeled noninteger registers and MXCSR preserved. [Statement](../../tests/runner/lean/Registered/X86_64/lantern_get_pending_balance_to_withdraw_for_builder/Statement.lean).
+- `arm64`. Equal, public trace, and non-vacuity for loaded AAPCS64 instructions, with all modeled vector registers and FPSR preserved. [Statement](../../tests/runner/lean/Registered/ARM64/lantern_get_pending_balance_to_withdraw_for_builder/Statement.lean).
+- `riscv64`. Equal, public trace, and non-vacuity for real RV64 Sail retirement in its ordinary RAM scalar profile. The register-file frame includes every modeled FPR and FCSR. [Statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_pending_balance_to_withdraw_for_builder/Statement.lean).
+- The two-run proofs compare every executed instruction address, data-access addresses, instruction counts, calls, and effects while leaving unread input bytes arbitrary. Direct ABI vectors exercise ARM64 FPCR, x86-64 x87 control, and the RISC-V LP64D floating state with floating point enabled.
 
 ## Function `lantern_can_builder_cover_bid`
 
@@ -6556,6 +6573,8 @@ An epoch and the blob limit from it.
   - Cases with `bls_setting` 2 were made with signature checks turned off. `runner-<preset>` skips them; `runner-<preset>-bls-off` runs only them, with the three asm-crypto signature checks replaced by tests/runner/bls_off.c as in the spec's test mode.
 - Each runner process keeps one `PubkeyCache` sized by a successful lantern_pubkey_cache_size call for 4096 validators, named at `CONFIG_PUBKEY_CACHE` of every call's config; `runner-<preset>-bls-off` names none, as the spec's tests with signatures off check no key.
 - Each runner process keeps one `CommitteeCache` of lantern_committee_cache_size(4096); the config of every call names it at `CONFIG_COMMITTEE_CACHE`, and lantern_committee_cache_init empties it before each case, so the states of one case are those of one chain.
+
+- Gloas pending builder balance [direct vectors](../../tests/generator/direct/pending_builder_balance.txt) cover both presets, read-only aliasing, exact maximum, and overflow in either loop. The [Lean vector check](../../tests/generator/direct/pending_builder_balance.lean) runs the pinned EthLib accessor and the proof reference.
 
 ## Results
 

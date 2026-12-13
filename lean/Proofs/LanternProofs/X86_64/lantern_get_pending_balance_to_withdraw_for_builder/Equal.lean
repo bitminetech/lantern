@@ -901,6 +901,50 @@ private theorem loop2Accesses_mem_readable (m : Lantern.Reference.Memory) (a : A
 
 /-! ### Loop 1 & Loop 2 Symbolic Execution (`observe`) -/
 
+private def pcsAt (base : Val) (offsets : List Val) : List Val :=
+  offsets.map (base + ·)
+
+private def loop1PCs (base : Val) (m : Lantern.Reference.Memory) (a : Args) :
+    Nat → Nat → Nat → List Val
+  | _, _, 0 => pcsAt base [0x16, 0x19]
+  | acc, idx, rem + 1 =>
+    if withdrawalBuilderIndex m a idx = builderIndexVal m a then
+      if acc + withdrawalAmount m a idx < 2 ^ 64 then
+        pcsAt base [0x16, 0x19, 0x1b, 0x1f, 0x21, 0x25, 0x27, 0x2b, 0x2e] ++
+          loop1PCs base m a (acc + withdrawalAmount m a idx) (idx + 1) rem
+      else pcsAt base [0x16, 0x19, 0x1b, 0x1f, 0x21, 0x25]
+    else pcsAt base [0x16, 0x19, 0x1b, 0x1f, 0x27, 0x2b, 0x2e] ++
+      loop1PCs base m a acc (idx + 1) rem
+
+private def loop2PCs (base : Val) (m : Lantern.Reference.Memory) (a : Args) :
+    Nat → Nat → Nat → List Val
+  | acc, idx, 0 =>
+    if paymentBuilderIndex m a idx = builderIndexVal m a then
+      if acc + paymentAmount m a idx < 2 ^ 64 then
+        pcsAt base [0x3c, 0x40, 0x42, 0x46, 0x48, 0x4c, 0x4f]
+      else pcsAt base [0x3c, 0x40, 0x42, 0x46]
+    else pcsAt base [0x3c, 0x40, 0x48, 0x4c, 0x4f]
+  | acc, idx, rem + 1 =>
+    if paymentBuilderIndex m a idx = builderIndexVal m a then
+      if acc + paymentAmount m a idx < 2 ^ 64 then
+        pcsAt base [0x3c, 0x40, 0x42, 0x46, 0x48, 0x4c, 0x4f] ++
+          loop2PCs base m a (acc + paymentAmount m a idx) (idx + 1) rem
+      else pcsAt base [0x3c, 0x40, 0x42, 0x46]
+    else pcsAt base [0x3c, 0x40, 0x48, 0x4c, 0x4f] ++
+      loop2PCs base m a acc (idx + 1) rem
+
+private def midAndLoop2PCs (base : Val) (m : Lantern.Reference.Memory) (a : Args) : List Val :=
+  match withdrawalsLoopOutcome m a 0 0 (partCount m a) with
+  | none => []
+  | some acc => pcsAt base [0x30, 0x37] ++ loop2PCs base m a acc 0 (paymentsCount a.preset - 1)
+
+private def expectedPCs (base : Val) (m : Lantern.Reference.Memory) (a : Args) : List Val :=
+  (pcsAt base [0, 3, 0xa, 0x11, 0x14] ++ loop1PCs base m a 0 0 (partCount m a) ++
+    midAndLoop2PCs base m a) ++
+  match twoPhaseOutcome m a with
+  | none => pcsAt base [0x57, 0x5c]
+  | some _ => pcsAt base [0x51, 0x54, 0x56]
+
 private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hfetch : e.fetch = fetchAt (presetBytes a.preset) (instrAt a.preset) e.base)
     (hload0 : bytesLoaded (presetBytes a.preset) e.base e.cpu.mem)
@@ -933,7 +977,9 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         sf.regs.get .rsp = e.cpu.regs.get .rsp ∧
         (∀ g ∈ sysvCalleeSaved, sf.regs.get g = e.cpu.regs.get g) ∧
         (∀ y ∈ observe s (loop1Instrs m a acc idx rem), y.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
-        accessList (observe s (loop1Instrs m a acc idx rem)) = loop1Accesses m a acc idx rem ∧
+        (accessList (observe s (loop1Instrs m a acc idx rem)) = loop1Accesses m a acc idx rem ∧
+          (observe s (loop1Instrs m a acc idx rem)).map (fun pair => pair.1.rip) =
+            loop1PCs e.base m a acc idx rem) ∧
         match withdrawalsLoopOutcome m a acc idx rem with
         | some acc1 => sf.rip = e.base + 0x30#64 ∧ sf.regs.get .rax = BitVec.ofNat 64 acc1
         | none => sf.rip = e.base + 0x57#64 := by
@@ -995,8 +1041,10 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rcases hy with rfl | rfl
       · exact hrsp
       · rw [hs1_regs]; exact hrsp
-    · rw [hobs]
-      simp [accessList, accessOf, dataAccesses, operandAccess, i5, i6, loop1Accesses]
+    · refine ⟨?_, ?_⟩
+      · rw [hobs]
+        simp [accessList, accessOf, dataAccesses, operandAccess, i5, i6, loop1Accesses]
+      · simp [loop1PCs, pcsAt, hrip, hs1_rip, hobs]
     · simp only [withdrawalsLoopOutcome]
       exact ⟨by rw [hs2], by rw [hs2, hs1_regs, hrax]⟩
   | succ rem ih =>
@@ -1302,19 +1350,21 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             · rw [hs8_other .rsp (by decide), hs7_other .rsp (by decide)]; simp only [hs6]
               rw [hs5_other .rsp (by decide), hrsp]
           · exact hobs_rest_rsp y hy
-        · rw [hobs_eq, accessList, List.flatMap_append]
-          have hpre_acc : accessList (observe s pre) =
-              [⟨false, addr (withdrawalAddr m a idx + withdrawalBuilderIndexOffset), 8⟩,
-               ⟨false, addr (withdrawalAddr m a idx + withdrawalAmountOffset), 8⟩] := by
-            rw [hpre_obs]
-            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-              dataAccesses, operandAccess, i5, i6, i7, i8, i9, i10, i11, i12, i13, hEa7, hEa9]
-            rfl
-          change accessList (observe s pre) ++
-              accessList (observe s9 (loop1Instrs m a (acc + withdrawalAmount m a idx) (idx + 1) rem)) =
-            loop1Accesses m a acc idx (rem + 1)
-          rw [hpre_acc, hacc_rest]
-          simp [loop1Accesses, hmatch, hstep]
+        · refine ⟨?_, ?_⟩
+          · rw [hobs_eq, accessList, List.flatMap_append]
+            have hpre_acc : accessList (observe s pre) =
+                [⟨false, addr (withdrawalAddr m a idx + withdrawalBuilderIndexOffset), 8⟩,
+                 ⟨false, addr (withdrawalAddr m a idx + withdrawalAmountOffset), 8⟩] := by
+              rw [hpre_obs]
+              simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+                dataAccesses, operandAccess, i5, i6, i7, i8, i9, i10, i11, i12, i13, hEa7, hEa9]
+              rfl
+            change accessList (observe s pre) ++
+                accessList (observe s9 (loop1Instrs m a (acc + withdrawalAmount m a idx) (idx + 1) rem)) =
+              loop1Accesses m a acc idx (rem + 1)
+            rw [hpre_acc, hacc_rest.1]
+            simp [loop1Accesses, hmatch, hstep]
+          · simp [loop1PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hs7_rip, hs8_rip, hmatch, hstep, hobs_eq, hpre_obs, hacc_rest.2]
         · simp only [withdrawalsLoopOutcome, hmatch, hstep, ↓reduceIte]
           exact hout_rest
       · -- Overflow in loop 1
@@ -1365,11 +1415,13 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           · rw [hs3_regs]; exact hrsp
           · rw [hs4_regs]; exact hrsp
           · rw [hs5_other .rsp (by decide), hrsp]
-        · rw [hobs]
-          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-            dataAccesses, operandAccess, i5, i6, i7, i8, i9, i10, hEa7, hEa9, loop1Accesses,
-            hmatch, hstep, ite_false]
-          rfl
+        · refine ⟨?_, ?_⟩
+          · rw [hobs]
+            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+              dataAccesses, operandAccess, i5, i6, i7, i8, i9, i10, hEa7, hEa9, loop1Accesses,
+              hmatch, hstep, ite_false]
+            rfl
+          · simp [loop1PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hmatch, hstep, hobs]
         · simp only [withdrawalsLoopOutcome, hmatch, hstep, ↓reduceIte]; rw [hs6]
     · -- No match in loop 1
       obtain ⟨s4, hs4_raw⟩ : ∃ s4, s4 = X86.step i8 s3 := ⟨_, rfl⟩
@@ -1518,18 +1570,20 @@ private theorem eval_loop1 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           · rw [hs6_other .rsp (by decide), hs5_other .rsp (by decide)]; simp only [hs4]
             rw [hs3_regs, hrsp]
         · exact hobs_rest_rsp y hy
-      · rw [hobs_eq, accessList, List.flatMap_append]
-        have hpre_acc : accessList (observe s pre) =
-            [⟨false, addr (withdrawalAddr m a idx + withdrawalBuilderIndexOffset), 8⟩] := by
-          rw [hpre_obs]
-          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-            dataAccesses, operandAccess, i5, i6, i7, i8, i11, i12, i13, hEa7]
-          rfl
-        change accessList (observe s pre) ++
-            accessList (observe s7 (loop1Instrs m a acc (idx + 1) rem)) =
-          loop1Accesses m a acc idx (rem + 1)
-        rw [hpre_acc, hacc_rest]
-        simp [loop1Accesses, hmatch]
+      · refine ⟨?_, ?_⟩
+        · rw [hobs_eq, accessList, List.flatMap_append]
+          have hpre_acc : accessList (observe s pre) =
+              [⟨false, addr (withdrawalAddr m a idx + withdrawalBuilderIndexOffset), 8⟩] := by
+            rw [hpre_obs]
+            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+              dataAccesses, operandAccess, i5, i6, i7, i8, i11, i12, i13, hEa7]
+            rfl
+          change accessList (observe s pre) ++
+              accessList (observe s7 (loop1Instrs m a acc (idx + 1) rem)) =
+            loop1Accesses m a acc idx (rem + 1)
+          rw [hpre_acc, hacc_rest.1]
+          simp [loop1Accesses, hmatch]
+        · simp [loop1PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hmatch, hobs_eq, hpre_obs, hacc_rest.2]
       · simp only [withdrawalsLoopOutcome, hmatch, ↓reduceIte]
         exact hout_rest
 
@@ -1570,7 +1624,9 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         sf.regs.get .rsp = e.cpu.regs.get .rsp ∧
         (∀ g ∈ sysvCalleeSaved, sf.regs.get g = e.cpu.regs.get g) ∧
         (∀ y ∈ observe s (loop2Instrs m a acc idx rem'), y.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
-        accessList (observe s (loop2Instrs m a acc idx rem')) = loop2Accesses m a acc idx rem' ∧
+        (accessList (observe s (loop2Instrs m a acc idx rem')) = loop2Accesses m a acc idx rem' ∧
+          (observe s (loop2Instrs m a acc idx rem')).map (fun pair => pair.1.rip) =
+            loop2PCs e.base m a acc idx rem') ∧
         match paymentsLoopOutcome m a acc idx (rem' + 1) with
         | some total => sf.rip = e.base + 0x51#64 ∧ sf.regs.get .rax = BitVec.ofNat 64 total
         | none => sf.rip = e.base + 0x57#64 := by
@@ -1785,11 +1841,13 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           · rw [hs5_other .rsp (by decide)]; simp only [hs4]; rw [hs3_other .rsp (by decide), hrsp]
           · rw [hs6_other .rsp (by decide), hs5_other .rsp (by decide)]; simp only [hs4]
             rw [hs3_other .rsp (by decide), hrsp]
-        · rw [hobs]
-          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-            dataAccesses, operandAccess, i16, i17, i18, i19, i20, i21, i22, hEa16, hEa18,
-            loop2Accesses, hmatch, ite_true]
-          rfl
+        · refine ⟨?_, ?_⟩
+          · rw [hobs]
+            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+              dataAccesses, operandAccess, i16, i17, i18, i19, i20, i21, i22, hEa16, hEa18,
+              loop2Accesses, hmatch, ite_true]
+            rfl
+          · simp [loop2PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hmatch, hstep, hobs]
         · rw [paymentsLoopOutcome_succ]; simp only [paymentsLoopOutcome, hmatch, hstep, ↓reduceIte]
           exact ⟨by rw [hs7], by
             rw [hs7, hs6_other .rax (by decide), hs5_other .rax (by decide)]; simp only [hs4]; exact hs3_rax⟩
@@ -1835,11 +1893,13 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           · rw [hs1_regs]; exact hrsp
           · rw [hs2_regs]; exact hrsp
           · rw [hs3_other .rsp (by decide), hrsp]
-        · rw [hobs]
-          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-            dataAccesses, operandAccess, i16, i17, i18, i19, hEa16, hEa18, loop2Accesses,
-            hmatch, ite_true]
-          rfl
+        · refine ⟨?_, ?_⟩
+          · rw [hobs]
+            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+              dataAccesses, operandAccess, i16, i17, i18, i19, hEa16, hEa18, loop2Accesses,
+              hmatch, ite_true]
+            rfl
+          · simp [loop2PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hmatch, hstep, hobs]
         · rw [paymentsLoopOutcome_succ]; simp only [hmatch, hstep, ite_true, ite_false]; rw [hs4]
     · -- No match in last iteration of loop 2
       obtain ⟨s2, hs2_raw⟩ : ∃ s2, s2 = X86.step i17 s1 := ⟨_, rfl⟩
@@ -1935,11 +1995,13 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         · rw [hs3_other .rsp (by decide)]; simp only [hs2]; rw [hs1_regs, hrsp]
         · rw [hs4_other .rsp (by decide), hs3_other .rsp (by decide)]; simp only [hs2]
           rw [hs1_regs, hrsp]
-      · rw [hobs]
-        simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-          dataAccesses, operandAccess, i16, i17, i20, i21, i22, hEa16, loop2Accesses,
-          hmatch, ite_false]
-        rfl
+      · refine ⟨?_, ?_⟩
+        · rw [hobs]
+          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+            dataAccesses, operandAccess, i16, i17, i20, i21, i22, hEa16, loop2Accesses,
+            hmatch, ite_false]
+          rfl
+        · simp [loop2PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hmatch, hobs]
       · rw [paymentsLoopOutcome_succ]; simp only [paymentsLoopOutcome, hmatch, ↓reduceIte]
         exact ⟨by rw [hs5], by
           rw [hs5, hs4_other .rax (by decide), hs3_other .rax (by decide)]; simp only [hs2]
@@ -2210,19 +2272,21 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             · rw [hs6_other .rsp (by decide), hs5_other .rsp (by decide)]; simp only [hs4]
               rw [hs3_other .rsp (by decide), hrsp]
           · exact hobs_rest_rsp y hy
-        · rw [hobs_eq, accessList, List.flatMap_append]
-          have hpre_acc : accessList (observe s pre) =
-              [⟨false, addr (paymentAddr a idx + paymentBuilderIndexOffset), 8⟩,
-               ⟨false, addr (paymentAddr a idx + paymentAmountOffset), 8⟩] := by
-            rw [hpre_obs]
-            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-              dataAccesses, operandAccess, i16, i17, i18, i19, i20, i21, i22, hEa16, hEa18]
-            rfl
-          change accessList (observe s pre) ++
-              accessList (observe s7 (loop2Instrs m a (acc + paymentAmount m a idx) (idx + 1) rem')) =
-            loop2Accesses m a acc idx (rem' + 1)
-          rw [hpre_acc, hacc_rest]
-          simp [loop2Accesses, hmatch, hstep]
+        · refine ⟨?_, ?_⟩
+          · rw [hobs_eq, accessList, List.flatMap_append]
+            have hpre_acc : accessList (observe s pre) =
+                [⟨false, addr (paymentAddr a idx + paymentBuilderIndexOffset), 8⟩,
+                 ⟨false, addr (paymentAddr a idx + paymentAmountOffset), 8⟩] := by
+              rw [hpre_obs]
+              simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+                dataAccesses, operandAccess, i16, i17, i18, i19, i20, i21, i22, hEa16, hEa18]
+              rfl
+            change accessList (observe s pre) ++
+                accessList (observe s7 (loop2Instrs m a (acc + paymentAmount m a idx) (idx + 1) rem')) =
+              loop2Accesses m a acc idx (rem' + 1)
+            rw [hpre_acc, hacc_rest.1]
+            simp [loop2Accesses, hmatch, hstep]
+          · simp [loop2PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hmatch, hstep, hobs_eq, hpre_obs, hacc_rest.2]
         · rw [paymentsLoopOutcome_succ]
           simp only [hmatch, hstep, ite_true]
           cases hpo : paymentsLoopOutcome m a (acc + paymentAmount m a idx) (idx + 1) (rem' + 1) with
@@ -2270,11 +2334,13 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           · rw [hs1_regs]; exact hrsp
           · rw [hs2_regs]; exact hrsp
           · rw [hs3_other .rsp (by decide), hrsp]
-        · rw [hobs]
-          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-            dataAccesses, operandAccess, i16, i17, i18, i19, hEa16, hEa18, loop2Accesses,
-            hmatch, hstep, ite_false]
-          rfl
+        · refine ⟨?_, ?_⟩
+          · rw [hobs]
+            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+              dataAccesses, operandAccess, i16, i17, i18, i19, hEa16, hEa18, loop2Accesses,
+              hmatch, hstep, ite_false]
+            rfl
+          · simp [loop2PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hmatch, hstep, hobs]
         · rw [paymentsLoopOutcome_succ]; simp only [hmatch, hstep, ite_true, ite_false]; rw [hs4]
     · -- No match in loop 2
       obtain ⟨s2, hs2_raw⟩ : ∃ s2, s2 = X86.step i17 s1 := ⟨_, rfl⟩
@@ -2424,18 +2490,20 @@ private theorem eval_loop2 (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           · rw [hs4_other .rsp (by decide), hs3_other .rsp (by decide)]; simp only [hs2]
             rw [hs1_regs, hrsp]
         · exact hobs_rest_rsp y hy
-      · rw [hobs_eq, accessList, List.flatMap_append]
-        have hpre_acc : accessList (observe s pre) =
-            [⟨false, addr (paymentAddr a idx + paymentBuilderIndexOffset), 8⟩] := by
-          rw [hpre_obs]
-          simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
-            dataAccesses, operandAccess, i16, i17, i20, i21, i22, hEa16]
-          rfl
-        change accessList (observe s pre) ++
-            accessList (observe s5 (loop2Instrs m a acc (idx + 1) rem')) =
-          loop2Accesses m a acc idx (rem' + 1)
-        rw [hpre_acc, hacc_rest]
-        simp [loop2Accesses, hmatch]
+      · refine ⟨?_, ?_⟩
+        · rw [hobs_eq, accessList, List.flatMap_append]
+          have hpre_acc : accessList (observe s pre) =
+              [⟨false, addr (paymentAddr a idx + paymentBuilderIndexOffset), 8⟩] := by
+            rw [hpre_obs]
+            simp only [accessList, List.flatMap_cons, List.flatMap_nil, List.append_nil, accessOf,
+              dataAccesses, operandAccess, i16, i17, i20, i21, i22, hEa16]
+            rfl
+          change accessList (observe s pre) ++
+              accessList (observe s5 (loop2Instrs m a acc (idx + 1) rem')) =
+            loop2Accesses m a acc idx (rem' + 1)
+          rw [hpre_acc, hacc_rest.1]
+          simp [loop2Accesses, hmatch]
+        · simp [loop2PCs, pcsAt, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hmatch, hobs_eq, hpre_obs, hacc_rest.2]
       · rw [paymentsLoopOutcome_succ]
         simp only [hmatch, ite_false]
         cases hpo : paymentsLoopOutcome m a acc (idx + 1) (rem' + 1) with
@@ -2462,7 +2530,8 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           DataAccess.addresses).filter (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
       (project e f trace).calls = [] ∧
       (project e f trace).effects = [] ∧
-      (project e f trace).steps = (fullInstrs m a).length := by
+      ((project e f trace).steps = (fullInstrs m a).length ∧
+        trace.map Prod.fst = expectedPCs e.base m a) := by
   obtain ⟨v, hv, hpv, himg⟩ := hvm
   have hvar_eq : variantBytes v = presetBytes a.preset := variantBytes_eq hv hpv
   have htext : e.textSize = (presetBytes a.preset).size := by rw [← hvar_eq]; exact himg.1
@@ -2674,7 +2743,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have hpro_l1_reads : ∀ accd ∈ accessList (observe s0 pro) ++ accessList (observe s5 (loop1Instrs m a 0 0 (partCount m a))),
       accd.write = false ∧ ∀ p ∈ accd.addresses, spec.readable m a p := by
     intro accd hmem
-    rw [List.mem_append, hacc_pro, hacc_l1] at hmem
+    rw [List.mem_append, hacc_pro, hacc_l1.1] at hmem
     rcases hmem with hmem | hmem
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
       rcases hmem with rfl | rfl | rfl
@@ -2714,6 +2783,8 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       accessList obsPre = accPre →
       obsPre = observe s0 instrsPre →
       fullInstrs m a = instrsPre ++ [i26, iRet] →
+      trPre.map Prod.fst = pcsAt e.base [0, 3, 0xa, 0x11, 0x14] ++
+        loop1PCs e.base m a 0 0 (partCount m a) ++ midAndLoop2PCs e.base m a →
       fullAccesses m a (s0.regs.get .rsp) = accPre ++ [⟨false, s0.regs.get .rsp, 8⟩] →
       (∀ accd ∈ accPre, accd.write = false ∧ ∀ p ∈ accd.addresses, spec.readable m a p) →
       twoPhaseOutcome m a = none →
@@ -2730,9 +2801,10 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             DataAccess.addresses).filter (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
         (project e f trace).calls = [] ∧
         (project e f trace).effects = [] ∧
-        (project e f trace).steps = (fullInstrs m a).length := by
+        ((project e f trace).steps = (fullInstrs m a).length ∧
+        trace.map Prod.fst = expectedPCs e.base m a) := by
     intro sOv trPre obsPre instrsPre accPre hOv_live hOv_mem hOv_df hOv_rip hOv_rsp hOv_cs
-      hobs_ne hobs_rsp htr_nc htr_map hrun_pre hacc_pre hobs_pre hfull_i hfull_a hreads_pre htwo
+      hobs_ne hobs_rsp htr_nc htr_map hrun_pre hacc_pre hobs_pre hfull_i hpc_pre hfull_a hreads_pre htwo
     have hOv_load : bytesLoaded (presetBytes a.preset) e.base sOv.mem := by rw [hOv_mem]; exact hload0
     have hf87 : e.fetch sOv = some i26 := by
       rw [hfetch]
@@ -2902,8 +2974,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           hsf1_other g (callee_saved_ne_rax hg)]
         exact hOv_cs g hg
       · rw [hsf]; dsimp only [Cpu.setReg]; rw [hsf1_df]
-    exact ⟨sf, trPre ++ tailTr, hrun_full, hcloses, hguar, hret,
-      hproj_reads, hproj_writes, hproj_calls, rfl, hproj_steps⟩
+    refine ⟨sf, trPre ++ tailTr, hrun_full, hcloses, hguar, hret,
+      hproj_reads, hproj_writes, hproj_calls, rfl, hproj_steps, ?_⟩
+    simp [expectedPCs, htwo, hpc_pre, tailTr, htail_obs, hOv_rip, hsf1_rip, pcsAt]
   -- Branch on Loop 1 outcome
   let preTr := (observe s0 pro).map fun x => (x.1.rip, x.2)
   let l1Tr := (observe s5 (loop1Instrs m a 0 0 (partCount m a))).map fun x => (x.1.rip, x.2)
@@ -2918,6 +2991,11 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     · have h := hnc_l1 x.2 (observe_mem_snd hx); exact ⟨h.2, h.1⟩
   have htr_pro_l1_map : (preTr ++ l1Tr).map Prod.snd = pro ++ loop1Instrs m a 0 0 (partCount m a) := by
     simp only [preTr, l1Tr, List.map_append, List.map_map, Function.comp_def, observe_map_snd]
+  have hpc_pro_l1 : (preTr ++ l1Tr).map Prod.fst =
+      pcsAt e.base [0, 3, 0xa, 0x11, 0x14] ++ loop1PCs e.base m a 0 0 (partCount m a) := by
+    have hrip_s0 : s0.rip = e.base := by simpa using hrip0
+    simp [preTr, l1Tr, List.map_map, Function.comp_def, hacc_l1.2, hpro_obs,
+      hrip_s0, hs1_rip, hs2_rip, hs3_rip, hs4_rip, pcsAt]
   have hrun_pro_l1 : Run e.fetch s0 (preTr ++ l1Tr) sl1 := Run.append hpro_run hrun_l1
   have hobs_pro_l1_ne : observe s0 pro ++ observe s5 (loop1Instrs m a 0 0 (partCount m a)) ≠ [] := by
     simp [hpro_obs]
@@ -2939,7 +3017,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     have hfa : fullAccesses m a (s0.regs.get .rsp) =
         (accessList (observe s0 pro) ++ accessList (observe s5 (loop1Instrs m a 0 0 (partCount m a)))) ++
           [⟨false, s0.regs.get .rsp, 8⟩] := by
-      rw [hacc_pro, hacc_l1]
+      rw [hacc_pro, hacc_l1.1]
       simp [fullAccesses, midAndLoop2Accesses, tailAccesses, hL1, htwo]
     exact finish_ov sl1 (preTr ++ l1Tr)
       (observe s0 pro ++ observe s5 (loop1Instrs m a 0 0 (partCount m a)))
@@ -2947,7 +3025,8 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       (accessList (observe s0 pro) ++ accessList (observe s5 (loop1Instrs m a 0 0 (partCount m a))))
       hsl1_live hsl1_mem hsl1_df hout_l1 hsl1_rsp hsl1_cs
       hobs_pro_l1_ne hobs_pro_l1_rsp htr_pro_l1_nc htr_pro_l1_map hrun_pro_l1
-      hacc_pro_l1 hobs_pro_l1.symm hfi hfa hpro_l1_reads htwo
+      hacc_pro_l1 hobs_pro_l1.symm hfi
+      (by simp [hpc_pro_l1, midAndLoop2PCs, hL1]) hfa hpro_l1_reads htwo
   | some acc1 =>
     rw [hL1] at hout_l1
     obtain ⟨hsl1_rip, hsl1_rax⟩ := hout_l1
@@ -3073,6 +3152,12 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       dsimp only [preMidL2Tr, preMidL2Instrs, midL2]
       simp only [List.map_append, List.map_map, Function.comp_def, observe_map_snd, preTr, l1Tr]
       simp [List.append_assoc]
+    have hpc_pre2 : preMidL2Tr.map Prod.fst = pcsAt e.base [0, 3, 0xa, 0x11, 0x14] ++
+        loop1PCs e.base m a 0 0 (partCount m a) ++ midAndLoop2PCs e.base m a := by
+      simp only [preMidL2Tr, List.map_append] at ⊢ hpc_pro_l1
+      rw [hpc_pro_l1]
+      simp [List.map_map, Function.comp_def, hacc_l2.2,
+        hmid_obs, hsl1_rip, hsm1_rip, midAndLoop2PCs, hL1, pcsAt, List.append_assoc]
     have hrun_pre2 : Run e.fetch s0 preMidL2Tr sl2 :=
       Run.append (Run.append hrun_pro_l1 hmid_run) hrun_l2
     have hobs_pre2_ne : preMidL2Obs ≠ [] := by
@@ -3096,7 +3181,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [List.mem_append] at hmem
       rcases hmem with hmem | hmem
       · exact hpro_l1_reads accd hmem
-      · rw [hacc_l2] at hmem
+      · rw [hacc_l2.1] at hmem
         have hlr := loop2Accesses_mem_readable m a hsfit (paymentsCount a.preset - 1) acc1 0
           (by omega) accd hmem
         refine ⟨hlr.1, fun p hp => ?_⟩
@@ -3113,12 +3198,12 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       have hfa : fullAccesses m a (s0.regs.get .rsp) =
           preMidL2Acc ++ [⟨false, s0.regs.get .rsp, 8⟩] := by
         dsimp only [preMidL2Acc]
-        rw [hacc_pro, hacc_l1, hacc_l2]
+        rw [hacc_pro, hacc_l1.1, hacc_l2.1]
         simp [fullAccesses, midAndLoop2Accesses, tailAccesses, hL1, htwo, List.append_assoc]
       exact finish_ov sl2 preMidL2Tr preMidL2Obs preMidL2Instrs preMidL2Acc
         hsl2_live hsl2_mem hsl2_df hout_l2 hsl2_rsp hsl2_cs
         hobs_pre2_ne hobs_pre2_rsp htr_pre2_nc htr_pre2_map hrun_pre2
-        hacc_pre2 hobs_pre2 hfi hfa hreads_pre2 htwo
+        hacc_pre2 hobs_pre2 hfi hpc_pre2 hfa hreads_pre2 htwo
     | some total =>
       rw [hL2] at hout_l2
       obtain ⟨hsl2_rip, hsl2_rax⟩ := hout_l2
@@ -3235,7 +3320,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         change accessList preMidL2Obs ++ accessList (observe sl2 [i23, i24, iRet]) = _
         rw [hacc_pre2, hacc_tail]
         dsimp only [preMidL2Acc]
-        rw [hacc_pro, hacc_l1, hacc_l2]
+        rw [hacc_pro, hacc_l1.1, hacc_l2.1]
         simp [fullAccesses, midAndLoop2Accesses, tailAccesses, hL1, htwo, List.append_assoc]
       have hproj_reads : (project e sf (preMidL2Tr ++ tailTr)).reads =
           (((fullAccesses m a (s0.regs.get .rsp)).filter (fun x => x.write == false)).flatMap
@@ -3285,9 +3370,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rcases hacc_in with ((h1 | h2) | h3) | hw
         · rw [← hacc_pro] at h1
           rw [(hpro_l1_reads accd (List.mem_append_left _ h1)).1] at hacc_w; simp at hacc_w
-        · rw [← hacc_l1] at h2
+        · rw [← hacc_l1.1] at h2
           rw [(hpro_l1_reads accd (List.mem_append_right _ h2)).1] at hacc_w; simp at hacc_w
-        · rw [← hacc_l2] at h3
+        · rw [← hacc_l2.1] at h3
           rw [(hreads_pre2 accd (List.mem_append_right _ h3)).1] at hacc_w; simp at hacc_w
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
           rcases hw with rfl | rfl
@@ -3305,9 +3390,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rcases hacc_in with ((h1 | h2) | h3) | hw
         · rw [← hacc_pro] at h1
           exact (hpro_l1_reads accd (List.mem_append_left _ h1)).2 p hp_acc
-        · rw [← hacc_l1] at h2
+        · rw [← hacc_l1.1] at h2
           exact (hpro_l1_reads accd (List.mem_append_right _ h2)).2 p hp_acc
-        · rw [← hacc_l2] at h3
+        · rw [← hacc_l2.1] at h3
           exact (hreads_pre2 accd (List.mem_append_right _ h3)).2 p hp_acc
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
           rcases hw with rfl | rfl
@@ -3363,8 +3448,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
             hsf2_regs g (callee_saved_ne_rax hg), hsf1]
           exact hsl2_cs g hg
         · rw [hsf]; dsimp only [Cpu.setReg]; exact hsf2_df
-      exact ⟨sf, preMidL2Tr ++ tailTr, hrun_full, hcloses, hguar, hret,
-        hproj_reads, hproj_writes, hproj_calls, rfl, hproj_steps⟩
+      refine ⟨sf, preMidL2Tr ++ tailTr, hrun_full, hcloses, hguar, hret,
+        hproj_reads, hproj_writes, hproj_calls, rfl, hproj_steps, ?_⟩
+      simp [expectedPCs, htwo, hpc_pre2, tailTr, htail_obs, hsl2_rip, hsf1_rip, hsf2_rip, pcsAt]
 
 theorem equal : spec.Equal .x86_64 stepBound machine := by
   intro e m a hent ⟨⟨hfix, hadm, hbound⟩, hvm⟩
@@ -3374,6 +3460,78 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
   obtain ⟨rfl, rfl⟩ := closes_unique hrun hcl hr' hc'
   rw [hproj]
   exact ⟨hguar, hret⟩
+
+def nonintegerState (s : Cpu) := (s.xmm, s.mxcsr, s.mmx, s.fsBase, s.gsBase)
+
+private theorem nonintegerState_halt (s : Cpu) (err : MsErr) :
+    nonintegerState (s.halt err) = nonintegerState s := by
+  unfold Cpu.halt
+  split <;> rfl
+
+private theorem nonintegerState_setRipChecked (s : Cpu) (addr : Val) :
+    nonintegerState (s.setRipChecked addr) = nonintegerState s := by
+  unfold Cpu.setRipChecked
+  split
+  · rfl
+  · exact nonintegerState_halt _ _
+
+set_option maxHeartbeats 4000000 in
+private theorem decoded_preserves_nonintegerState (p : Preset) (s : Cpu) {off : Nat} {i : Instr}
+    (hit : instrAt p off = some i) (live : s.ms = none) :
+    nonintegerState (X86.step i s) = nonintegerState s := by
+  unfold instrAt at hit
+  split at hit <;> cases hit
+  all_goals simp only [i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13, i14,
+    i15, i16, i17, i18, i19, i20, i21, i22, i23, i24, i26, iRet]
+  all_goals
+    first
+    | (rw [step_mov_reg_mem_q _ _ _ _ live rfl] <;> rfl)
+    | (rw [step_mov_mem_reg_q _ _ _ _ live rfl] <;> rfl)
+    | (rw [step_mov_reg_imm_d _ _ _ _ live] <;> rfl)
+    | (rw [step_lea_q _ _ _ _ live rfl] <;> rfl)
+    | (rw [step_cmp_reg_mem_q _ _ _ _ live rfl] <;> rfl)
+    | (rw [step_add_reg_mem_q _ _ _ _ live rfl] <;> rfl)
+    | (rw [step_add_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_add_reg_op .q _ false _ live rfl] <;> rfl)
+    | (rw [step_xor_reg_reg .d _ _ live] <;> rfl)
+    | (rw [step_test_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_dec_reg .q _ live] <;> rfl)
+    | simp only [X86.step, stopped_of_live live, Op.lockIllegal, Op.anyLocked,
+        Bool.false_eq_true, Bool.false_and, ↓reduceIte]
+      first
+      | apply nonintegerState_setRipChecked
+      | (split <;> first | rfl | apply nonintegerState_setRipChecked | apply nonintegerState_halt)
+
+private theorem fetched_preserves_nonintegerState (e : Env) (v : Variant) (img : HasImage e v)
+    (s : Cpu) {i : Instr} (hit : e.fetch s = some i) (live : X86.Live s) :
+    nonintegerState (X86.step i s) = nonintegerState s := by
+  rw [img.2.1] at hit
+  unfold fetchAt at hit
+  dsimp only at hit
+  split at hit
+  · rename_i j decoded
+    split at hit
+    · cases hit
+      exact decoded_preserves_nonintegerState v.preset s decoded live
+    · contradiction
+  · contradiction
+
+private theorem run_preserves_nonintegerState (e : Env) (v : Variant) (img : HasImage e v)
+    {s f : Cpu} {trace : List (Val × Instr)} (walked : Run e.fetch s trace f) :
+    nonintegerState f = nonintegerState s := by
+  induction walked with
+  | nil _ => rfl
+  | step live hit _ ih =>
+    exact ih.trans (fetched_preserves_nonintegerState e v img _ hit live)
+
+/-- The fetched leaf instructions preserve all modeled floating-point and segment-base state. -/
+theorem exec_preserves_nonintegerState (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (admitted : machine.admissible e m a)
+    {f : Cpu} {run : Lantern.Contract.Run} (execution : machine.exec e f run) :
+    nonintegerState f = nonintegerState e.cpu := by
+  obtain ⟨v, _, _, img⟩ := admitted.2
+  obtain ⟨_, walked, _, _⟩ := execution
+  exact run_preserves_nonintegerState e v img walked
 
 /-! ### PublicTrace & NonVacuity -/
 
@@ -3393,59 +3551,6 @@ private theorem u64At_eq_of_agree {m₁ m₂ : Lantern.Reference.Memory} {base :
       rw [← Nat.add_assoc] at ih'
       rw [hb, ih']
   simpa [u64At] using hrec 8 0 (by omega)
-
-private theorem pub_readable_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (hent1 : spec.entry m₁ a)
-    (hnonsec : ∀ p, spec.readable m₁ a p → ¬spec.secret m₁ a p → m₁ p = m₂ p) :
-    builderIndexVal m₁ a = builderIndexVal m₂ a ∧
-    partOffset m₁ a = partOffset m₂ a ∧
-    partCount m₁ a = partCount m₂ a ∧
-    (∀ i < partCount m₁ a,
-      withdrawalBuilderIndex m₁ a i = withdrawalBuilderIndex m₂ a i ∧
-      withdrawalAmount m₁ a i = withdrawalAmount m₂ a i) ∧
-    (∀ i < paymentsCount a.preset,
-      paymentBuilderIndex m₁ a i = paymentBuilderIndex m₂ a i ∧
-      paymentAmount m₁ a i = paymentAmount m₂ a i) := by
-  obtain ⟨_, hsfit, _, _, hpart_fit, _, hbidx_fit, _, _, _, _, _⟩ := hent1
-  have hbi : builderIndexVal m₁ a = builderIndexVal m₂ a := by
-    apply u64At_eq_of_agree hbidx_fit
-    intro j hj
-    have hadd := addr_add_nat a.builderIndex j (by unfold Fits at hbidx_fit; omega)
-    exact hnonsec _ (Or.inr (Or.inr (by rw [← hadd]; exact within_of_add hbidx_fit hj))) (by dsimp [spec]; exact not_false)
-  have hpo : partOffset m₁ a = partOffset m₂ a := by
-    apply u64At_eq_of_agree (fits_part_off a hsfit)
-    intro j hj
-    exact hnonsec _ (Or.inl (within_state_field_add a hsfit (part_offset_fits a.preset) j hj))
-      (by dsimp [spec]; exact not_false)
-  have hpc : partCount m₁ a = partCount m₂ a := by
-    apply u64At_eq_of_agree (fits_part_cnt a hsfit)
-    intro j hj
-    exact hnonsec _ (Or.inl (within_state_field_add a hsfit (count_offset_fits a.preset) j hj))
-      (by dsimp [spec]; exact not_false)
-  refine ⟨hbi, hpo, hpc, ?_, ?_⟩
-  · intro i hi
-    have haddr : withdrawalAddr m₁ a i = withdrawalAddr m₂ a i := by simp only [withdrawalAddr, hpo]
-    refine ⟨?_, ?_⟩
-    · rw [withdrawalBuilderIndex, withdrawalBuilderIndex, ← haddr]
-      apply u64At_eq_of_agree (fits_withdrawal_field m₁ a hpart_fit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inr (Or.inl (within_withdrawal_field_add m₁ a hpart_fit hi (by decide) j hj)))
-        (by dsimp [spec]; exact not_false)
-    · rw [withdrawalAmount, withdrawalAmount, ← haddr]
-      apply u64At_eq_of_agree (fits_withdrawal_field m₁ a hpart_fit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inr (Or.inl (within_withdrawal_field_add m₁ a hpart_fit hi (by decide) j hj)))
-        (by dsimp [spec]; exact not_false)
-  · intro i hi
-    refine ⟨?_, ?_⟩
-    · apply u64At_eq_of_agree (fits_payment_field a hsfit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inl (within_payment_field_add a hsfit hi (by decide) j hj))
-        (by dsimp [spec]; exact not_false)
-    · apply u64At_eq_of_agree (fits_payment_field a hsfit hi (by decide))
-      intro j hj
-      exact hnonsec _ (Or.inl (within_payment_field_add a hsfit hi (by decide) j hj))
-        (by dsimp [spec]; exact not_false)
 
 private theorem loop1_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     (hvi : builderIndexVal m₁ a = builderIndexVal m₂ a)
@@ -3503,10 +3608,16 @@ private theorem loop2_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     · obtain ⟨ih1, ih2, ih3⟩ := loop2_pub_eq hvi hitems rem' acc (idx + 1) (by omega)
       simp only [hm, ↓reduceIte, ih1, ih2, ih3, and_self]
 
-theorem publicTrace : spec.PublicTrace machine := by
-  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2
-    ⟨⟨hfix1, hadm1, hb1⟩, hvm1⟩ ⟨⟨hfix2, hadm2, hb2⟩, hvm2⟩ hpub hnonsec hex1 hex2
-  change Env at e₁ e₂
+private theorem publicTraceOfInputs (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
+    (a : Args) (f₁ f₂ : Cpu) (r₁ r₂ : Lantern.Contract.Run)
+    (hent1 : spec.entry m₁ a) (hent2 : spec.entry m₂ a)
+    (hadm1 : machine.admissible e₁ m₁ a) (hadm2 : machine.admissible e₂ m₂ a)
+    (hpub : SamePublic e₁ e₂) (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    (hex1 : machine.exec e₁ f₁ r₁) (hex2 : machine.exec e₂ f₂ r₂) :
+    r₁.reads = r₂.reads ∧ r₁.writes = r₂.writes ∧ r₁.calls = r₂.calls ∧
+      r₁.effects = r₂.effects ∧ r₁.steps = r₂.steps := by
+  obtain ⟨⟨hfix1, hadm1, hb1⟩, hvm1⟩ := hadm1
+  obtain ⟨⟨hfix2, hadm2, hb2⟩, hvm2⟩ := hadm2
   obtain ⟨f1', tr1', hrun1', hcl1', _, _, hrds1, hwrs1, hcls1, heff1, hstp1⟩ :=
     eval_fn e₁ m₁ a hent1 hfix1 hadm1 hb1 hvm1
   obtain ⟨f2', tr2', hrun2', hcl2', _, _, hrds2, hwrs2, hcls2, heff2, hstp2⟩ :=
@@ -3515,7 +3626,7 @@ theorem publicTrace : spec.PublicTrace machine := by
   rcases hex2 with ⟨tr₂, hr₂, hc₂, hproj₂⟩
   obtain ⟨rfl, rfl⟩ := closes_unique hrun1' hcl1' hr₁ hc₁
   obtain ⟨rfl, rfl⟩ := closes_unique hrun2' hcl2' hr₂ hc₂
-  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := pub_readable_eq hent1 hnonsec
+  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := inputs
   obtain ⟨hlo1, hli1, hla1⟩ := loop1_pub_eq hvi hpo hwitems (partCount m₁ a) 0 0 (Nat.zero_add _)
   have hpc_ge : 1 ≤ paymentsCount a.preset := by cases a.preset <;> decide
   have hpc_eq : paymentsCount a.preset - 1 + 1 = paymentsCount a.preset := Nat.sub_add_cancel hpc_ge
@@ -3548,15 +3659,93 @@ theorem publicTrace : spec.PublicTrace machine := by
   refine ⟨?_, ?_, hcls1.trans hcls2.symm, heff1.trans heff2.symm, ?_⟩
   · rw [hrds1, hrds2, hfull_a, hfilt]
   · rw [hwrs1, hwrs2, hfull_a, hfilt]
-  · rw [hstp1, hstp2, hfull_i]
+  · rw [hstp1.1, hstp2.1, hfull_i]
 
-theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+theorem publicTrace : spec.PublicTrace machine := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same agree run₁ run₂
+  apply publicTraceOfInputs e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same _ run₁ run₂
+  exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁ (fun p hp => agree p hp.inFootprint id)
+
+
+private theorem expectedPCs_public (base : Val) (m₁ m₂ : Lantern.Reference.Memory) (a : Args)
+    (h : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a) :
+    expectedPCs base m₁ a = expectedPCs base m₂ a := by
+  have loop2 (rem : Nat) : ∀ idx acc, idx + (rem + 1) ≤ paymentsCount a.preset →
+      loop2PCs base m₁ a acc idx rem = loop2PCs base m₂ a acc idx rem := by
+    induction rem with
+    | zero =>
+      intro idx acc hsum
+      obtain ⟨hindex, hamount⟩ := h.payments idx (by omega)
+      simp only [loop2PCs, h.index, hindex, hamount]
+    | succ rem ih =>
+      intro idx acc hsum
+      obtain ⟨hindex, hamount⟩ := h.payments idx (by omega)
+      simp only [loop2PCs, h.index, hindex, hamount]
+      by_cases hm : paymentBuilderIndex m₂ a idx = builderIndexVal m₂ a
+      · simp only [hm, ↓reduceIte]
+        by_cases hs : acc + paymentAmount m₂ a idx < 2 ^ 64
+        · simp only [hs, ↓reduceIte, ih (idx + 1) _ (by omega)]
+        · simp only [hs, ↓reduceIte]
+      · simp only [hm, ↓reduceIte, ih (idx + 1) acc (by omega)]
+  have loop1 (rem : Nat) : ∀ idx acc, idx + rem ≤ partCount m₁ a →
+      loop1PCs base m₁ a acc idx rem = loop1PCs base m₂ a acc idx rem := by
+    induction rem with
+    | zero => intro idx acc _; rfl
+    | succ rem ih =>
+      intro idx acc hsum
+      obtain ⟨hindex, hamount⟩ := h.withdrawals idx (by omega)
+      simp only [loop1PCs, h.index, hindex, hamount]
+      by_cases hm : withdrawalBuilderIndex m₂ a idx = builderIndexVal m₂ a
+      · simp only [hm, ↓reduceIte]
+        by_cases hs : acc + withdrawalAmount m₂ a idx < 2 ^ 64
+        · simp only [hs, ↓reduceIte, ih (idx + 1) _ (by omega)]
+        · simp only [hs, ↓reduceIte]
+      · simp only [hm, ↓reduceIte, ih (idx + 1) acc (by omega)]
+  obtain ⟨hw, _, _⟩ := loop1_pub_eq h.index h.offset h.withdrawals (partCount m₁ a) 0 0 (Nat.zero_add _)
+  have hw' : withdrawalsLoopOutcome m₁ a 0 0 (partCount m₁ a) =
+      withdrawalsLoopOutcome m₂ a 0 0 (partCount m₂ a) := h.count ▸ hw
+  unfold expectedPCs midAndLoop2PCs twoPhaseOutcome
+  rw [loop1 _ 0 0 (by omega), hw', h.count]
+  cases withdrawalsLoopOutcome m₂ a 0 0 (partCount m₂ a) with
+  | none => rfl
+  | some acc =>
+    have hcount : 1 ≤ paymentsCount a.preset := by cases a.preset <;> decide
+    obtain ⟨hresult, _, _⟩ := loop2_pub_eq h.index h.payments
+      (paymentsCount a.preset - 1) acc 0 (by omega)
+    rw [Nat.sub_add_cancel hcount] at hresult
+    dsimp only
+    rw [loop2 (paymentsCount a.preset - 1) 0 acc (by omega), hresult]
+
+/-- Every recorded RIP agrees across two actual linked executions of the loop. -/
+theorem pcTrace_eq (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
+    (a : Args) (he₁ : spec.entry m₁ a) (he₂ : spec.entry m₂ a)
+    (ha₁ : machine.admissible e₁ m₁ a) (ha₂ : machine.admissible e₂ m₂ a)
+    (same : SamePublic e₁ e₂) (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    {f₁ f₂ : Cpu} {trace₁ trace₂ : List (Val × Instr)}
+    (walk₁ : Lantern.Models.X86_64.Run e₁.fetch e₁.cpu trace₁ f₁)
+    (walk₂ : Lantern.Models.X86_64.Run e₂.fetch e₂.cpu trace₂ f₂)
+    (return₁ : closes 0 trace₁ = true) (return₂ : closes 0 trace₂ = true) :
+    trace₁.map Prod.fst = trace₂.map Prod.fst := by
+  obtain ⟨⟨hfix₁, hadm₁, bound₁⟩, variant₁⟩ := ha₁
+  obtain ⟨⟨hfix₂, hadm₂, bound₂⟩, variant₂⟩ := ha₂
+  obtain ⟨_, _, proof₁, closes₁, _, _, _, _, _, _, pcs₁⟩ :=
+    eval_fn e₁ m₁ a he₁ hfix₁ hadm₁ bound₁ variant₁
+  obtain ⟨_, _, proof₂, closes₂, _, _, _, _, _, _, pcs₂⟩ :=
+    eval_fn e₂ m₂ a he₂ hfix₂ hadm₂ bound₂ variant₂
+  obtain ⟨rfl, rfl⟩ := closes_unique walk₁ return₁ proof₁ closes₁
+  obtain ⟨rfl, rfl⟩ := closes_unique walk₂ return₂ proof₂ closes₂
+  rw [pcs₁.2, pcs₂.2, same.1, expectedPCs_public _ _ _ _ inputs]
+
+
+private theorem abiWitness : ∃ (e : Env) (m : Lantern.Reference.Memory) (a : GetPendingBalanceToWithdrawForBuilder.ABI.Args),
+    GetPendingBalanceToWithdrawForBuilder.ABI.Entry m a ∧ machine.admissible e m a.toArgs ∧
+      (∀ p, Within a.state a.stateBytes p → (e.authority.readable p) ∧ ¬Contract.stack e p) := by
   let a : Args := ⟨.minimal, 0x100000, 0x200000, 0x300000⟩
   let base : Val := 0x10000#64
   let rsp : Val := 0x20008#64
   let mem0 : Mem := mkCodeMem base bytes1
   let mem : Mem := mem0.writeSize .q (addr (a.state + builderPendingWithdrawalsOffset .minimal))
-    (BitVec.ofNat 64 0x3000)
+    (BitVec.ofNat 64 0x3948)
   let regs : Regs := (((({} : Regs).set .rsp rsp).set .rdi (addr a.state)).set
     .rsi (addr a.builderIndex)).set .rdx (addr a.out)
   let cpu : Cpu := { regs := regs, rip := base, flags := {}, mem := mem, ms := none }
@@ -3589,8 +3778,8 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
     dsimp only [mem]
     rw [writeSize_q_unchanged mem0 _ _ (by dsimp only [a]; unfold Fits builderPendingWithdrawalsOffset; decide) _ hnotW]
     exact (hload0.2 k).2
-  have hpoff_val : partOffset mem.read a = 0x3000 := by
-    change readLE mem.read (a.state + builderPendingWithdrawalsOffset .minimal) 8 = 0x3000
+  have hpoff_val : partOffset mem.read a = 0x3948 := by
+    change readLE mem.read (a.state + builderPendingWithdrawalsOffset .minimal) 8 = 0x3948
     dsimp only [mem, Mem.writeSize, Size.bytes]
     rw [readLE_write8 mem0 _ _ (by dsimp only [a]; unfold Fits builderPendingWithdrawalsOffset; decide)]
     decide
@@ -3639,18 +3828,16 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
     exact hrec 8 0 (Nat.le_refl 8) (fun j hj => by simpa using heq j hj)
   have hv : ⟨none, .minimal, some .gloas, 1⟩ ∈ variants := by decide
   have himg : HasImage e ⟨none, .minimal, some .gloas, 1⟩ := ⟨rfl, rfl, rfl, rfl, rfl⟩
-  refine ⟨e, mem.read, a, ?_, ⟨⟨⟨_, hv, himg⟩, ?_, rfl⟩, ⟨_, hv, rfl, himg⟩⟩⟩
-  · refine ⟨by decide,
-      by dsimp only [a]; unfold Fits beaconStateMinBytes builderPendingWithdrawalsCountOffset builderPendingWithdrawalsOffset; decide,
-      ?_, ?_, ?_, by decide, by dsimp only [a]; unfold Fits; decide, by decide,
-      by dsimp only [a]; unfold Fits; decide,
-      Or.inr (by dsimp only [a]; unfold beaconStateMinBytes builderPendingWithdrawalsCountOffset builderPendingWithdrawalsOffset; decide),
-      ?_, Or.inr (by dsimp only [a]; decide)⟩
-    · rw [hpoff_val]
-    · rw [hpoff_val]; unfold beaconStateMinBytes builderPendingWithdrawalsCountOffset builderPendingWithdrawalsOffset; decide
-    · rw [hpoff_val, hpcnt_val]; dsimp only [a]; unfold Fits; decide
-    · rw [hpoff_val, hpcnt_val]; exact Or.inr (by dsimp only [a]; decide)
-  · refine
+  let fullArgs : GetPendingBalanceToWithdrawForBuilder.ABI.Args := ⟨a, 0x3948⟩
+  refine ⟨e, mem.read, fullArgs, ?_, ⟨⟨⟨_, hv, himg⟩, ?_, rfl⟩, ⟨_, hv, rfl, himg⟩⟩, ?_⟩
+  · exact ⟨by decide, by unfold Fits; decide, by change partOffset mem.read a % 8 = 0; rw [hpoff_val],
+      by change GetPendingBalanceToWithdrawForBuilder.ABI.fixedStateBytes .minimal ≤ partOffset mem.read a; rw [hpoff_val]; decide,
+      by change partOffset mem.read a + withdrawalMemBytes * partCount mem.read a ≤ 0x3948
+         rw [hpoff_val, hpcnt_val]; decide,
+      by decide, by unfold Fits; decide, by decide, by unfold Fits; decide,
+      by unfold Apart; decide, by unfold Apart; decide⟩
+  · change Admissible (argsList a) (spec.readable mem.read a) (spec.writable mem.read a) e mem.read
+    refine
       { valid := trivial
         loaded := hload
         live := rfl
@@ -3720,6 +3907,34 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
         readPerm := fun _ _ => trivial
         writePerm := fun _ hw => ⟨trivial, Or.inl hw⟩ }
 
+  · intro p hp
+    refine ⟨trivial, ?_⟩
+    change 0x100000 ≤ p.toNat ∧ p.toNat < 0x100000 + 0x3948 at hp
+    intro hstack
+    have hs : (p - 0x20008#64).toNat < 8 := by
+      have hbound : e.bound = 8 := rfl
+      have hrsp : e.cpu.regs.get .rsp = rsp := by
+        dsimp only [e, cpu, regs]
+        rw [Regs.get_set_ne _ .rdx .rsp _ (by decide), Regs.get_set_ne _ .rsi .rsp _ (by decide),
+          Regs.get_set_ne _ .rdi .rsp _ (by decide), Regs.get_set_same]
+      have hlow : Contract.stackLow e = 0x20008#64 := by
+        unfold Contract.stackLow
+        rw [hrsp, hbound]
+        decide
+      unfold Contract.stack at hstack
+      rw [hlow, hbound] at hstack
+      exact hstack
+    have heq : ((p - 0x20008#64) + 0x20008#64).toNat = p.toNat :=
+      congrArg BitVec.toNat (BitVec.sub_add_cancel p 0x20008#64)
+    rw [BitVec.toNat_add] at heq
+    change ((p - 0x20008#64).toNat + 0x20008) % 2 ^ 64 = p.toNat at heq
+    rw [Nat.mod_eq_of_lt (by omega)] at heq
+    omega
+
+theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, hav, _⟩ := abiWitness
+  exact ⟨e, m, a.toArgs, he.footprint, hav⟩
+
 end Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder
 
 namespace Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder
@@ -3742,3 +3957,46 @@ theorem nonVacuity :
   Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.nonVacuity
 
 end Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder
+
+namespace Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.ABI
+
+open Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder
+open Lantern.Reference Lantern.Models
+open Lantern.Proofs.X86_64.Contract
+
+abbrev machine : Lantern.Contract.Machine Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Args :=
+  Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.machine Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.machine
+    (fun e p => e.authority.readable p) (fun e f => nonintegerState f = nonintegerState e.cpu)
+
+abbrev stepBound (m : Lantern.Reference.Memory) (a : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Args) : Nat :=
+  Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.stepBound m a.toArgs
+
+theorem equal : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.Equal .x86_64 stepBound machine := by
+  apply Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.equal _ _ Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.equal
+  · intro e m a f r he hav run
+    exact exec_preserves_nonintegerState e m a hav run
+  · intro e m a p hav index stackRegion
+    exact ((hav.1.2.1).stackApart p stackRegion).2.1 (Or.inr (Or.inr index))
+
+theorem publicTrace : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.PublicTrace machine := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same agree run₁ run₂
+  apply publicTraceOfInputs e₁ e₂ m₁ m₂ a.toArgs f₁ f₂ r₁ r₂
+    he₁.footprint he₂.footprint ha₁.1 ha₂.1 same _ run₁ run₂
+  exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁.footprint (Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.agreePublicBytes he₁ agree)
+
+def controlExecution (e : machine.Env) (f : machine.Final) (pcs : List Address) : Prop :=
+  ∃ trace : List (X86.Val × X86.Instr), Lantern.Models.X86_64.Run e.fetch e.cpu trace f ∧
+    closes 0 trace = true ∧ pcs = trace.map Prod.fst
+
+theorem controlTrace : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.ControlTrace machine controlExecution := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ pcs₁ pcs₂ he₁ he₂ ha₁ ha₂ same agree
+  rintro ⟨_, walk₁, return₁, rfl⟩ ⟨_, walk₂, return₂, rfl⟩
+  apply pcTrace_eq e₁ e₂ m₁ m₂ a.toArgs he₁.footprint he₂.footprint ha₁.1 ha₂.1 same _ walk₁ walk₂ return₁ return₂
+  exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁.footprint (Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.agreePublicBytes he₁ agree)
+
+theorem nonVacuity :
+    ∃ e m a, Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, he, hav, hfull⟩ := abiWitness
+  exact ⟨e, m, a, he, hav, hfull⟩
+
+end Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.ABI
