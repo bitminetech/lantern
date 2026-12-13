@@ -12,6 +12,10 @@
 
 /* ------------------------------------------------------------ phase0 */
 
+/* lantern_phase0_initialize_beacon_state_from_eth1_size callable requirements:
+ * docs/reference/genesis.md#function-lantern_initialize_beacon_state_from_eth1_size
+ */
+
 .set UINT64_MAX, 0xffffffffffffffff
 .set UINT64_MAX_SQRT, 4294967295
 .set GENESIS_SLOT, 0

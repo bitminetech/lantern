@@ -27,6 +27,7 @@ import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
+import LanternReference.GenesisSize
 import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBlobParameters
@@ -109,6 +110,8 @@ import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.Baseline
 import LanternProofs.DbSize.Arithmetic
+import LanternProofs.GenesisSize.Arithmetic
+import LanternProofs.GenesisSize.Public
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 

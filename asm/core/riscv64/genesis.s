@@ -151,9 +151,15 @@ END_FUNCTION lantern_merkle_zeros
     andi    t1, t1, -8
 .endm
 
-.macro GENESIS_SIZE_PART ref, stride, room
-    GENESIS_CAPACITY \ref, \stride, \room
-    add     s6, s6, t1
+/* Add t1*stride to s6, rejecting either unsigned overflow. */
+.macro GENESIS_SIZE_TERM stride
+    li      t2, \stride
+    mulhu   t3, t1, t2
+    bnez    t3, 9f
+    mul     t1, t1, t2
+    add     t3, s6, t1
+    bltu    t3, s6, 9f
+    mv      s6, t3
 .endm
 
 /* An empty part of out s5 at cursor s6; moves the cursor. */
@@ -164,17 +170,33 @@ END_FUNCTION lantern_merkle_zeros
     add     s6, s6, t1
 .endm
 
-/* s2 room, s3 size, s6 total, s7 deposit count. */
+/* Genesis layout uses whole aligned entries in the six Phase0 parts. */
+.if (BeaconState__fixed | Bytes32__mem | Eth1Data__mem | Validator__mem | PENDING_ATTESTATION_ROOM) & 7
+.error "genesis: state sizing requires 8-byte-aligned strides and fixed fields"
+.endif
+
+/* s2 room, s3 size, s6 total. Each Phase0 part already has an aligned stride. */
 SPEC_FUNCTION initialize_beacon_state_from_eth1_size
     ENTER 16
-    ld      s7, 0(a0)
     mv      s2, a1
     mv      s3, a2
     li      s6, BeaconState__fixed
-    STATE_PARTS GENESIS_SIZE_PART
+    ld      t1, 0(a0)
+    ld      t2, 0(s2)
+    add     t1, t1, t2
+    bltu    t1, t2, 9f
+    GENESIS_SIZE_TERM (Validator__mem + 8)
+    ld      t1, 8(s2)
+    GENESIS_SIZE_TERM Eth1Data__mem
+    ld      t1, 48(s2)
+    GENESIS_SIZE_TERM Bytes32__mem
+    ld      t1, 56(s2)
+    GENESIS_SIZE_TERM (2 * PENDING_ATTESTATION_ROOM)
     sd      s6, 0(s3)
     li      a0, LANTERN_OK
-    LEAVE 16
+    j       8f
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+8:  LEAVE 16
 SPEC_END initialize_beacon_state_from_eth1_size
 
 /*
@@ -199,6 +221,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mv      a1, s2
     addi    a2, sp, (L + 8)
     call    lantern_initialize_beacon_state_from_eth1_size
+    bnez    a0, 10f
     ld      t0, (L + 8)(sp)
     ld      t1, 0(s5)
     bltu    t1, t0, 9f
@@ -342,7 +365,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
 6:  li      a0, LANTERN_INVALID_OVERFLOW
     j       7b
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+10: LEAVE 80
 SPEC_END initialize_beacon_state_from_eth1
 
 .if (Validator__mem != 128) || (STATE_NESTED != -1)

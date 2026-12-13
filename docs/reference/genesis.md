@@ -36,25 +36,59 @@ lantern_initialize_beacon_state_from_eth1_size(deposit_count, room, size) -> sta
 | `room` | input | `StateRoom` |
 | `size` | output | u64 |
 
+### Caller must
+
+- Provide 8 readable bytes for `deposit_count`, all 80 readable bytes of [`StateRoom`](state.md#type-stateroom) for `room`, and 8 writable bytes for `size`. Align all three pointers to 8 bytes and keep their full spans within the address space.
+- Keep the output span disjoint from both inputs, the code, and the callee's stack. The two read-only inputs may overlap. Supply the core ABI's stack, return address and runtime requirements.
+- Keep the borrowed regions mapped and protected from conflicting accesses until return. The internal initializer must establish the same conditions for its private size word.
+- Supply any u64 deposit count and any u64 values in the ten room fields. Capacity estimates may exceed protocol entry limits. The pre-call output word may contain any bytes.
+- Treat the addresses, deposit count and room as public for this sizing operation. Branches disclose whether the public counts and intermediate sizes overflow. The caller must keep invocation timing and uses of the result within the same disclosure policy.
+
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK` when the required size fits a u64. `size` receives that exact little-endian word.
+- `LANTERN_INVALID_OVERFLOW` when the exact size exceeds the u64 range. All eight original output bytes are preserved.
+
+### Function does
+
+- Include the Phase 0 fixed fields and the capacities of its six parts in order. Historical roots have stride 32 and Eth1 votes have stride 72. Validators and balances each reserve one entry per deposit plus `room.validators`, with strides 128 and 8. Both pending-attestation parts reserve `room.pending_attestations` entries at the aligned stride for a `PendingAttestation` with the longest aggregation bits.
+- All six strides are multiples of eight. The sizing operation includes each part's aligned capacity, including any unused room. It reads only `room.validators`, `room.eth1_data_votes`, `room.historical_roots` and `room.pending_attestations` within the full input.
+- Check the count addition, products and total in unsigned arithmetic. A success guarantees the required alignment. The function has no scratch, state or native resource footprint, and no callees.
 
 ### Function never
 
+- Reads the previous contents of `size`.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
+### Reference
+
+- The [Lean reference](../../lean/Reference/LanternReference/GenesisSize.lean) sizes the Lantern portable layout of [the pinned ETHLIB Phase 0 BeaconState](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/State.lean#L94).
+- The pinned [ETHLIB preset bounds](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean), [genesis transition and deposit contract limit](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Genesis.lean#L154), and [checked addition and multiplication](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L21) supply the protocol bounds and arithmetic.
+
+### Test vectors
+
+- The [independent direct generator](../../tests/generator/direct/genesis_size.py) computes six individually rounded capacities with unbounded integers. It covers all overflow guards, exact aligned limits, unused room fields, arbitrary output bytes and overlapping read-only inputs. The [direct ABI runner](../../tests/runner/check_genesis_size_vectors.c) also calls the initializer at exact, short and overflowing capacities.
+- Phase 0 official genesis initialization vectors for the minimal preset exercise the initializer's sizing call. The releases and hashes are under [Sources](#sources).
+
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Own stack bound is 112 bytes on each ISA, including the x86-64 return slot.
+- Modeled instruction bounds are 48 on x86-64, 53 on ARM64 and 68 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_<fork>_initialize_beacon_state_from_eth1_size` in the object of phase0, with `_` before it on macOS; `lantern_initialize_beacon_state_from_eth1_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `deposit_count`, `room`, `size`.
+- Argument order: one pointer each for `deposit_count`, `room`, `size`. Return the unsigned status in the integer result register.
+
+### Proofs
+
+- The registered `equal`, `publicTrace` and `controlTrace` statements cover both presets for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_initialize_beacon_state_from_eth1_size/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_initialize_beacon_state_from_eth1_size/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_initialize_beacon_state_from_eth1_size/Statement.lean). Each witness supplies an admitted state for its preset.
+- The return-delimited machine executions establish the checked result, the unchanged eight output bytes on overflow, preserved input memory and modeled ABI state, permitted stack and data accesses, and equality of memory-access and instruction-address traces for matching public inputs.
+- The claims cover Phase 0 scalar and applicable LX placements across Linux, Windows and macOS. The SHA-accelerated Phase 0 test runners use identical sizing bytes. The [linked checker](../../tests/runner/check_genesis_size_linked.py) verifies the exact loaded instruction span and the initializer's call transfer using the artifact's resolved addresses. On RV64 it also checks the instruction fetch span under the Sail RAM address translation.
+- The baseline assumes the pinned ISA models, assemblers and native linkers, correct loading of the bound code, and the ABI and memory conditions above. The three models execute this sizer without an OS operation or external callee.
 
 ## Function `lantern_initialize_beacon_state_from_eth1`
 
@@ -83,7 +117,7 @@ lantern_initialize_beacon_state_from_eth1(eth1_block_hash, eth1_timestamp, depos
 
 - `LANTERN_OK`: `out` holds the genesis state.
 - `LANTERN_BUFFER_TOO_SMALL`: the `size` of `out` is below what lantern_initialize_beacon_state_from_eth1_size gives, or `scratch` is short.
-- `LANTERN_INVALID_OVERFLOW`: eth1_timestamp + GENESIS_DELAY leaves the Uint64 range.
+- `LANTERN_INVALID_OVERFLOW`: Genesis sizing exceeds the Uint64 range, or eth1_timestamp + GENESIS_DELAY exceeds that range. Sizing overflow is returned before reading the sizing result or writing `out` or `scratch`. When sizing succeeds, insufficient output or scratch capacity takes precedence over timestamp overflow.
 - The failed check of a deposit in lantern_process_deposit, which the spec asserts.
 
 ### Caller must

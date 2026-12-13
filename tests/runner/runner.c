@@ -1926,16 +1926,25 @@ static void run_genesis_init(const char *file, case_file *f) {
         if (!why && hlen != 32) why = "eth1_block_hash: not 32 bytes";
         if (!why) {
             uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0;
-            CALL(LF(initialize_beacon_state_from_eth1_size), &n, room, &need);
-            uint8_t *state = buffer(need + 4096);
-            wr64(state, need + 4096);
-            uint64_t st = CALL(LF(initialize_beacon_state_from_eth1), hash, &timestamp, deposits ? deposits : state, &n,
-                               room, config, fresh_scratch(), state);
-            if (st != 0) why = "status not 0";
-            else if (!guard_ok(state, need + 4096)) why = "wrote past the state";
-            else if (!guard_ok(scratch_buf, SCRATCH_BYTES)) why = "wrote past the scratch";
-            else state_equals(state, tv_bytes(tv_get(parts, "state"), &qlen), qlen, &why);
-            free(state);
+            uint64_t sizing = CALL(LF(initialize_beacon_state_from_eth1_size), &n, room, &need);
+            if (sizing != 0 || need > SIZE_MAX - 4096 - GUARD) {
+                why = "genesis state sizing failed";
+            } else {
+                uint8_t *state = buffer(need + 4096);
+                wr64(state, need + 4096);
+                uint64_t empty_deposit = 0;
+                const void *entries = deposits ? (const void *)deposits : &empty_deposit;
+                uint64_t st = CALL(LF(initialize_beacon_state_from_eth1), hash, &timestamp, entries, &n,
+                                   room, config, fresh_scratch(), state);
+                if (st != 0) why = "status not 0";
+                else if (!guard_ok(state, need + 4096)) why = "wrote past the state";
+                else if (!guard_ok(scratch_buf, SCRATCH_BYTES)) why = "wrote past the scratch";
+                else {
+                    const uint8_t *expected = tv_bytes(tv_get(parts, "state"), &qlen);
+                    state_equals(state, expected, qlen, &why);
+                }
+                free(state);
+            }
         }
         free(deposits);
         report(file, name, len, why == NULL, why);
