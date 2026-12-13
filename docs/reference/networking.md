@@ -3461,43 +3461,69 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 
 ## Function `lantern_get_builder_bid_limit`
 
-get_builder_bid_limit of the gloas p2p spec.
+Computes the number of bids a Gloas builder may forward for a slot and parent.
 
 ### Signature
 
 ```
-lantern_get_builder_bid_limit(state, builder_index) -> (status, limit)
+lantern_get_builder_bid_limit(state, builder_index, limit) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` of gloas |
-| `builder_index` | input | u64 in a register, below the count of `state.builders` |
+| `state` | input | `BeaconState` of Gloas |
+| `builder_index` | input | Little-endian u64 buffer |
+| `limit` | output | Little-endian u64 buffer |
 
 ### Returns
 
-- `LANTERN_OK`: the second value is saturating_sub(the builder's balance, get_pending_balance_to_withdraw_for_builder) // `ETH_TO_GWEI`.
-- The statuses of lantern_get_pending_balance_to_withdraw_for_builder.
+- `LANTERN_OK`: stores the builder's available balance in whole ether, rounded down.
+- `LANTERN_INVALID_OVERFLOW`: the pending balance exceeds the u64 range. The output remains byte-for-byte unchanged.
+
+### Caller must
+
+- Provide 8-byte-aligned pointers and valid non-wrapping accessible extents. Provide eight readable bytes for `builder_index` and eight writable bytes for `limit`.
+- Provide a well-formed Gloas `BeaconState` for the linked preset. The complete fixed header and the ordered `builders` and `builder_pending_withdrawals` parts fit the stored logical size. The independently granted readable extent covers that size and any trailing capacity.
+- Provide an index below `state.builders.count`. `lantern_validate_execution_payload_bid_gossip` rejects higher indices before invoking this helper.
+- Keep the complete output extent disjoint from both complete input extents, instruction bytes, constants, and the call chain's stack. The two read-only input extents may overlap.
+- Keep the borrowed input and output extents stable against conflicting access through return. Protect the validated builder index and state layout across the enclosing caller's check and use.
+
+### Function does
+
+- Snapshots the builder index in an aligned stack word and calls [`lantern_get_pending_balance_to_withdraw_for_builder`](block-processing.md#function-lantern_get_pending_balance_to_withdraw_for_builder) with a private aligned output word.
+- Propagates a pending balance failure before reading that private result or writing `limit`.
+- Calculates `max(builder.balance - pending_balance, 0) / 1000000000` using unsigned integer division and stores the complete limit on success.
+- Preserves both complete input extents. Only the selected builder balance, the builders PartRef, the builder index, and the pinned callee's pending-balance words are public inputs to the trace and result.
 
 ### Function never
 
-- Writes memory but its own stack.
+- Reads the existing contents of `limit`.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+- Retains a borrowed pointer after return.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Peak call-chain stack, including return storage: 56 bytes on x86-64, 48 bytes on ARM64 and RISC-V.
+- Work is bounded by the two pending lists for the linked preset plus a fixed amount of caller work. The pending payment vector has 64 entries on mainnet and 16 on minimal.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_get_builder_bid_limit`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `state`, `builder_index`.
+- Symbol: `lantern_get_builder_bid_limit`, local to its Gloas object.
+- Convention: core ABI for each ISA.
+- Argument order: `state`, `builder_index`, `limit`. The unsigned status is the sole register result.
+
+### Reference
+
+- [EthLib `getBuilderBidLimit`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Bid.lean#L107), pinned at `1db5572e8a2fe0b0404741f619511cb9f2a496ef`.
+- [Byte adapter and complete ABI contract](../../lean/Reference/LanternReference/GetBuilderBidLimit.lean).
+
+### Proofs
+
+- For the associated Gloas preset, the `equal` theorem assumes the complete ABI entry contract, the ISA memory and register admission conditions, and the exact linked caller and pending-balance callee images. It proves bounded return with the pinned EthLib result, preservation of both input extents and the core ABI-preserved registers, and an unchanged output on overflow.
+- Registered equal, public trace, and control trace statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_builder_bid_limit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_builder_bid_limit/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_builder_bid_limit/Statement.lean).
 
 ## Function `lantern_get_max_payload_gas_limit`
 

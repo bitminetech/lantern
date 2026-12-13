@@ -84,12 +84,14 @@ LOCAL_FUNCTION lantern_is_gas_limit_target_compatible
 END_FUNCTION lantern_is_gas_limit_target_compatible
 
 /*
- * a0 = status, a1 = get_builder_bid_limit(state a0, builder_index a1). Locals: sp+0 builder_index,
- * sp+8 the pending amount, sp+16 state.
+ * a0 = get_builder_bid_limit(state a0, builder_index* a1, limit* a2).
+ * Frame words: index, pending amount, state pointer, limit pointer.
  */
 LOCAL_FUNCTION lantern_get_builder_bid_limit
     FRAME 32
     sd      a0, 16(sp)
+    sd      a2, 24(sp)
+    ld      a1, 0(a1)
     sd      a1, 0(sp)
     mv      a1, sp
     addi    a2, sp, 8
@@ -108,6 +110,8 @@ LOCAL_FUNCTION lantern_get_builder_bid_limit
     li      t4, 0
 1:  li      t3, ETH_TO_GWEI
     divu    a1, t4, t3
+    ld      t0, 24(sp)
+    sd      a1, 0(t0)
     li      a0, LANTERN_OK
 9:  UNFRAME 32
 END_FUNCTION lantern_get_builder_bid_limit
@@ -662,10 +666,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     addi    t6, s9, ExecutionPayloadBid_parent_block_hash
     COPY32  t5, t6
     mv      a0, s6
-    ld      a1, ExecutionPayloadBid_builder_index(s9)
+    addi    a1, s9, ExecutionPayloadBid_builder_index
+    addi    a2, sp, L + 344
     call    lantern_get_builder_bid_limit
     bnez    a0, 6f
-    sd      a1, (L + 344)(sp)
     mv      a0, s1
     addi    a1, sp, L + 128
     call    lantern_seen_find_root

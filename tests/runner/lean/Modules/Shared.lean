@@ -33,6 +33,7 @@ import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRoot
 import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
+import LanternReference.GetBuilderBidLimit
 import LanternReference.GetCommitteeIndices
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot

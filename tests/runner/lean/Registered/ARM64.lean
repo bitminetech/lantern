@@ -200,5 +200,7 @@ import Registered.ARM64.lantern_pubkey_cache_size.Statement
 import Registered.ARM64.lantern_pubkey_cache_size.Axioms
 import Registered.ARM64.lantern_merkle_add.Statement
 import Registered.ARM64.lantern_merkle_add.Axioms
+import Registered.ARM64.lantern_get_builder_bid_limit.Statement
+import Registered.ARM64.lantern_get_builder_bid_limit.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

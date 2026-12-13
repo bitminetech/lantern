@@ -200,5 +200,7 @@ import Registered.X86_64.lantern_pubkey_cache_size.Statement
 import Registered.X86_64.lantern_pubkey_cache_size.Axioms
 import Registered.X86_64.lantern_merkle_add.Statement
 import Registered.X86_64.lantern_merkle_add.Axioms
+import Registered.X86_64.lantern_get_builder_bid_limit.Statement
+import Registered.X86_64.lantern_get_builder_bid_limit.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

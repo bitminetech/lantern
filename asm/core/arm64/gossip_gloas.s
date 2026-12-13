@@ -86,12 +86,14 @@ LOCAL_FUNCTION lantern_is_gas_limit_target_compatible
 END_FUNCTION lantern_is_gas_limit_target_compatible
 
 /*
- * x0 = status, x1 = get_builder_bid_limit(state x0, builder_index x1). Locals: sp+16 builder_index,
- * sp+24 the pending amount, sp+32 state.
+ * x0 = get_builder_bid_limit(state x0, builder_index* x1, limit* x2).
+ * Frame words after FP/LR: index, pending amount, state pointer, limit pointer.
  */
 LOCAL_FUNCTION lantern_get_builder_bid_limit
     FRAME 32
     str     x0, [sp, #32]
+    str     x2, [sp, #40]
+    ldr     x1, [x1]
     str     x1, [sp, #16]
     add     x1, sp, #16
     add     x2, sp, #24
@@ -108,6 +110,8 @@ LOCAL_FUNCTION lantern_get_builder_bid_limit
     csel    x11, x11, xzr, hs
     MOVQ    x12, ETH_TO_GWEI
     udiv    x1, x11, x12
+    ldr     x9, [sp, #40]
+    str     x1, [x9]
     mov     x0, #LANTERN_OK
 9:  UNFRAME 32
 END_FUNCTION lantern_get_builder_bid_limit
@@ -675,10 +679,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     add     x15, x27, #ExecutionPayloadBid_parent_block_hash
     COPY32  x14, x15
     mov     x0, x24
-    ldr     x1, [x27, #ExecutionPayloadBid_builder_index]
+    add     x1, x27, #ExecutionPayloadBid_builder_index
+    add     x2, sp, #(L + 344)
     bl      lantern_get_builder_bid_limit
     cbnz    x0, 6f
-    str     x1, [sp, #(L + 344)]
     mov     x0, x19
     add     x1, sp, #(L + 128)
     bl      lantern_seen_find_root

@@ -106,6 +106,13 @@ jobs:
             sh tests/runner/pending_builder_balance.sh build "$1"
             python3 -I tests/runner/check_pending_builder_balance_linked.py "$1" --include-direct >"build/$1/pending-builder-balance-bindings.jsonl"
           ' sh "$target"
+      - name: Bind the Gloas builder bid limit and build direct vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/get_builder_bid_limit.sh build "$1"
+            python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$1" --include-direct >"build/$1/get-builder-bid-limit-bindings.jsonl"
+          ' sh "$target"
       - name: Bind and build the database sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -144,6 +151,9 @@ jobs:
             build/linux-${{ matrix.isa }}/pending-builder-balance-mainnet*
             build/linux-${{ matrix.isa }}/pending-builder-balance-minimal*
             build/linux-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+            build/linux-${{ matrix.isa }}/get-builder-bid-limit-mainnet*
+            build/linux-${{ matrix.isa }}/get-builder-bid-limit-minimal*
+            build/linux-${{ matrix.isa }}/get-builder-bid-limit-bindings.jsonl
             build/linux-${{ matrix.isa }}/sha256-at-*-scalar
             build/linux-${{ matrix.isa }}/sha256-at-*-sha
             build/linux-${{ matrix.isa }}/sha256-at-*-lx
@@ -163,6 +173,9 @@ jobs:
             build/windows-${{ matrix.isa }}/pending-builder-balance-mainnet*
             build/windows-${{ matrix.isa }}/pending-builder-balance-minimal*
             build/windows-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+            build/windows-${{ matrix.isa }}/get-builder-bid-limit-mainnet*
+            build/windows-${{ matrix.isa }}/get-builder-bid-limit-minimal*
+            build/windows-${{ matrix.isa }}/get-builder-bid-limit-bindings.jsonl
             build/windows-${{ matrix.isa }}/sha256-at-*.exe
             build/windows-${{ matrix.isa }}/shell-test.exe
             build/windows-${{ matrix.isa }}/lantern-minimal.exe
@@ -254,6 +267,10 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
+      - name: Run direct Gloas builder bid-limit vectors
+        if: matrix.fork == 'gloas'
+        shell: bash
+        run: sh tests/runner/get_builder_bid_limit.sh run linux-${{ matrix.isa }}
       - name: Run direct Gloas SHA-at vectors
         if: matrix.fork == 'gloas'
         run: python3 -I tests/runner/sha256_at.py run linux-${{ matrix.isa }}
@@ -551,6 +568,10 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
+      - name: Run direct Gloas builder bid-limit vectors
+        if: matrix.fork == 'gloas'
+        shell: bash
+        run: sh tests/runner/get_builder_bid_limit.sh run windows-${{ matrix.isa }}
       - name: Run direct Gloas SHA-at vectors
         if: matrix.fork == 'gloas'
         run: python -I tests/runner/sha256_at.py run windows-${{ matrix.isa }}
@@ -683,6 +704,18 @@ jobs:
         with:
           name: pending-builder-balance-bindings-macos-${{ matrix.isa }}
           path: build/macos-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+      - name: Bind the Gloas builder bid limit and run direct vectors
+        if: matrix.fork == 'gloas'
+        run: |
+          target=macos-${{ matrix.isa }}
+          sh tests/runner/get_builder_bid_limit.sh build "$target"
+          python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$target" --nm nm --include-direct >"build/$target/get-builder-bid-limit-bindings.jsonl"
+          sh tests/runner/get_builder_bid_limit.sh run "$target"
+      - if: matrix.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: get-builder-bid-limit-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/get-builder-bid-limit-bindings.jsonl
       - name: Bind the committee cache-size code to the production image
         if: matrix.fork == 'phase0'
         run: |

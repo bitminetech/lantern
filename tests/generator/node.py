@@ -1830,7 +1830,9 @@ def bid_publish_cases(fork, preset):
     fee recipient and gas limit those of the preferences, signed with the builder's test key: before the
     payload attestation due time of B1's slot (IGNORE, 200), at it (VALID, 200), the same bid again (IGNORE,
     200), and a bid of a higher value signed with another key (REJECT, 400). The spec's gossip validations
-    with one Seen give each verdict, which the generator checks. The events (beacon-api.md, eventstream)
+    with one Seen give each verdict, which the generator checks. Two bids that otherwise pass the
+    early checks use indices equal to the builder count and above the signed 64-bit range (REJECT,
+    400). Submit them before the valid bid so the best-value check reaches the index guard. The events (beacon-api.md, eventstream)
     of proposer_preferences and execution_payload_bid: the preferences' and the valid bid's."""
     import api_route
     from json_codec import to_json
@@ -1867,14 +1869,15 @@ def bid_publish_cases(fork, preset):
         spec.process_slots(at_bid, s2)
         bid_domain = spec.get_domain(at_bid, spec.DOMAIN_BEACON_BUILDER)
 
-        def bid(value, key):
+        def bid(value, key, builder_index=0):
             m = spec.ExecutionPayloadBid(
                 parent_block_hash=envelope.payload.block_hash, parent_block_root=spec.hash_tree_root(signed.message),
                 block_hash=spec.Hash32(b"\x55" * 32), prev_randao=spec.get_randao_mix(post, spec.get_current_epoch(post)),
-                fee_recipient=fee, gas_limit=envelope.payload.gas_limit, builder_index=0, slot=s2, value=value,
+                fee_recipient=fee, gas_limit=envelope.payload.gas_limit, builder_index=builder_index, slot=s2, value=value,
                 execution_requests_root=spec.hash_tree_root(spec.ExecutionRequests()))
             return spec.SignedExecutionPayloadBid(message=m, signature=bls.Sign(KEYS.privkeys[key], spec.compute_signing_root(m, bid_domain)))
         good, bad = bid(1000, 300), bid(2000, 301)
+        invalid_indices = (bid(1000, 300, len(at_bid.builders)), bid(1000, 300, 1 << 63))
         # the spec's verdicts, in the order of the requests, with one Seen
         store = spec.get_forkchoice_store(state, anchor_block)
         spec.on_tick(store, t1)
@@ -1885,11 +1888,20 @@ def bid_publish_cases(fork, preset):
         out.append(gossip_result(spec, spec.validate_proposer_preferences_gossip, seen, store, prefs, t1))
         out.append(gossip_result(spec, spec.validate_execution_payload_bid_gossip, seen, store, good, t1))
         spec.on_tick(store, t_due)
+        for x in invalid_indices:
+            try:
+                spec.validate_execution_payload_bid_gossip(seen, store, x, t_due)
+            except spec.GossipReject as reject:
+                if str(reject) != "builder index out of range":
+                    raise AssertionError(f"bid did not reach the builder index check: {reject}") from reject
+                out.append("REJECT")
+            else:
+                raise AssertionError("bid with out-of-range builder index accepted")
         for x in (good, good, bad):
             out.append(gossip_result(spec, spec.validate_execution_payload_bid_gossip, seen, store, x, t_due))
-        return signed, env, prefs, good, bad, out
-    signed, env, prefs, good, bad, got = run(spec, schedule(fork), build)
-    if got != ["VALID", "VALID", "IGNORE", "VALID", "IGNORE", "REJECT"]:
+        return signed, env, prefs, good, bad, invalid_indices, out
+    signed, env, prefs, good, bad, invalid_indices, got = run(spec, schedule(fork), build)
+    if got != ["VALID", "VALID", "IGNORE", "REJECT", "REJECT", "VALID", "IGNORE", "REJECT"]:
         raise RuntimeError(f"node-publish {fork} bid: the spec's verdicts are {got}")
 
     def raw(op_name, body, extra_headers=b""):
@@ -1909,14 +1921,15 @@ def bid_publish_cases(fork, preset):
         text = (b"event: " + topic + b'\ndata: {"version":"' + fork.encode() + b'","data":' + to_json(item).encode() +
                 b"}\n\n")
         return b"%04x\r\n" % len(text) + text + b"\r\n"
-    reqs = [block_req, env_req, prefs_req, good_req, good_req, good_req, bad_req]
+    invalid_reqs = [raw("publishExecutionPayloadBid", to_json(x).encode()) for x in invalid_indices]
+    reqs = [block_req, env_req, prefs_req, good_req, *invalid_reqs, good_req, good_req, bad_req]
     yield "publish", "bid", {
         "anchor_state": bytes(state.encode_bytes()),
         "anchor_block": bytes(anchor_block.encode_bytes()),
         "time_ms": t1,
-        "ticks": [t1, 0, 0, 0, t_due, 0, 0],
+        "ticks": [t1, 0, 0, 0, t_due, 0, 0, 0, 0],
         "requests": reqs,
-        "responses": [response(200)] * 6 + [error(400)],
+        "responses": [response(200)] * 4 + [error(400)] * 2 + [response(200)] * 2 + [error(400)],
         "payload_id": b"",
         "result": b"",
         "closes": 0,

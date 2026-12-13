@@ -93,12 +93,14 @@ LOCAL_FUNCTION lantern_is_gas_limit_target_compatible
 END_FUNCTION lantern_is_gas_limit_target_compatible
 
 /*
- * rax = status, rdx = get_builder_bid_limit(state rdi, builder_index rsi). Locals: rsp+0 builder_index,
- * rsp+8 the pending amount, rsp+16 state.
+ * rax = get_builder_bid_limit(state rdi, builder_index* rsi, limit* rdx).
+ * Frame words: index, pending amount, state pointer, limit pointer.
  */
 LOCAL_FUNCTION lantern_get_builder_bid_limit
     FRAME 32
     mov     %rdi, 16(%rsp)
+    mov     %rdx, 24(%rsp)
+    mov     (%rsi), %rsi
     mov     %rsi, 0(%rsp)
     mov     %rsp, %rsi
     lea     8(%rsp), %rdx
@@ -115,7 +117,8 @@ LOCAL_FUNCTION lantern_get_builder_bid_limit
 1:  MOVQ    %rcx, ETH_TO_GWEI
     xor     %edx, %edx
     div     %rcx
-    mov     %rax, %rdx
+    mov     24(%rsp), %rdx
+    mov     %rax, (%rdx)
     xor     %eax, %eax
 9:  UNFRAME 32
 END_FUNCTION lantern_get_builder_bid_limit
@@ -702,11 +705,11 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     lea     ExecutionPayloadBid_parent_block_hash(%r15), %rcx
     COPY32  %rax, %rcx
     mov     %r14, %rdi
-    mov     ExecutionPayloadBid_builder_index(%r15), %rsi
+    lea     ExecutionPayloadBid_builder_index(%r15), %rsi
+    lea     (L + 344)(%rsp), %rdx
     call    lantern_get_builder_bid_limit
     test    %rax, %rax
     jnz     6f
-    mov     %rdx, (L + 344)(%rsp)
     mov     %rbx, %rdi
     lea     (L + 128)(%rsp), %rsi
     call    lantern_seen_find_root

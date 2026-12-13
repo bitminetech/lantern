@@ -32,6 +32,7 @@ import LanternModels.RISCV64.lantern_get_blob_parametersImage
 import LanternModels.RISCV64.lantern_get_block_rootImage
 import LanternModels.RISCV64.lantern_get_block_root_at_slotImage
 import LanternModels.RISCV64.lantern_get_builder_balance_after_withdrawalsImage
+import LanternModels.RISCV64.lantern_get_builder_bid_limitImage
 import LanternModels.RISCV64.lantern_get_committee_indicesImage
 import LanternModels.RISCV64.lantern_get_current_epochImage
 import LanternModels.RISCV64.lantern_get_current_slotImage
@@ -177,6 +178,7 @@ import LanternProofs.RISCV64.lantern_get_blob_parameters.Equal
 import LanternProofs.RISCV64.lantern_get_block_root.Equal
 import LanternProofs.RISCV64.lantern_get_block_root_at_slot.Equal
 import LanternProofs.RISCV64.lantern_get_builder_balance_after_withdrawals.Equal
+import LanternProofs.RISCV64.lantern_get_builder_bid_limit.Equal
 import LanternProofs.RISCV64.lantern_get_committee_indices.Equal
 import LanternProofs.RISCV64.lantern_get_current_epoch.Equal
 import LanternProofs.RISCV64.lantern_get_current_slot.Equal

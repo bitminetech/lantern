@@ -4831,6 +4831,50 @@ theorem publicTrace : spec.PublicTrace machine := by
   apply publicTraceOfInputs e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ same _ run₁ run₂
   exact Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he₁ (fun p hp => agree p hp.inFootprint id)
 
+/-- Every byte touched by the actual walk is covered by the leaf contract,
+including bytes hidden by the leaf's trace projection. -/
+theorem rawAccesses_permitted (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (entry : spec.entry m a) (adm : machine.admissible e m a)
+    {f : Final} {evs : List Event}
+    (walk : SailWalk e.canRead e.sail e.cpu f.sail f.cpu evs) :
+    ∀ da ∈ evs.flatMap Event.accesses,
+      (da.write = false → ∀ p ∈ da.addresses, spec.readable m a p) ∧
+      (da.write = true → ∀ p ∈ da.addresses, spec.writable m a p) := by
+  obtain ⟨_, _, _, run, accesses, _, _, _⟩ := eval_fn e m a entry adm.2 adm.1.2
+  obtain ⟨_, _, rfl⟩ := SailWalk.unique walk run.1
+  rw [accesses]
+  exact expectedAccesses_perms m a entry
+
+/-- The unfiltered byte accesses agree on the same sparse public inputs. -/
+theorem rawAccesses_eq (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory) (a : Args)
+    (he₁ : spec.entry m₁ a) (he₂ : spec.entry m₂ a)
+    (ha₁ : machine.admissible e₁ m₁ a) (ha₂ : machine.admissible e₂ m₂ a)
+    (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    {f₁ f₂ : Final} {evs₁ evs₂ : List Event}
+    (walk₁ : SailWalk e₁.canRead e₁.sail e₁.cpu f₁.sail f₁.cpu evs₁)
+    (walk₂ : SailWalk e₂.canRead e₂.sail e₂.cpu f₂.sail f₂.cpu evs₂) :
+    evs₁.flatMap Event.accesses = evs₂.flatMap Event.accesses := by
+  obtain ⟨_, _, _, run₁, access₁, _, _, _⟩ := eval_fn e₁ m₁ a he₁ ha₁.2 ha₁.1.2
+  obtain ⟨_, _, _, run₂, access₂, _, _, _⟩ := eval_fn e₂ m₂ a he₂ ha₂.2 ha₂.1.2
+  obtain ⟨_, _, rfl⟩ := SailWalk.unique walk₁ run₁.1
+  obtain ⟨_, _, rfl⟩ := SailWalk.unique walk₂ run₂.1
+  obtain ⟨index, offset, count, withdrawals, payments⟩ := inputs
+  obtain ⟨firstAccess, _, firstOutcome⟩ := loop1_public_eq m₁ m₂ a offset index
+    (fun idx h => (withdrawals idx h).1) (fun idx h => (withdrawals idx h).2)
+    (partCount m₁ a) 0 0 (Nat.zero_add _)
+  rw [access₁, access₂]
+  unfold expectedAccesses
+  rw [← count, firstAccess, firstOutcome]
+  cases withdrawalsLoopOutcome m₂ a 0 0 (partCount m₁ a) with
+  | none => rfl
+  | some acc =>
+    dsimp only
+    have positive : 1 ≤ paymentsCount a.preset := by cases a.preset <;> decide
+    rw [loop2Accesses_public_eq m₁ m₂ a index (fun idx h => (payments idx h).1)
+      (fun idx h => (payments idx h).2) (paymentsCount a.preset - 1) acc 0 (by omega),
+      paymentsLoopOutcome_public_eq m₁ m₂ a index (fun idx h => (payments idx h).1)
+        (fun idx h => (payments idx h).2) (paymentsCount a.preset) acc 0 (by omega)]
+
 /-- Concrete instruction fetch addresses agree across two actual leaf executions. -/
 theorem pcTrace_eq (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
     (a : Args) (he₁ : spec.entry m₁ a) (he₂ : spec.entry m₂ a)
@@ -4845,6 +4889,21 @@ theorem pcTrace_eq (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
   obtain ⟨_, _, rfl⟩ := SailWalk.unique walk₁ w₁.1
   obtain ⟨_, _, rfl⟩ := SailWalk.unique walk₂ w₂.1
   rw [hp₁.2, hp₂.2, same.1, expectedPCs_public _ _ _ _ inputs]
+
+/-- The pending leaf instruction addresses depend on its loaded base and public input words. -/
+theorem pcTrace_eq_of_base (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory)
+    (a : Args) (he₁ : spec.entry m₁ a) (he₂ : spec.entry m₂ a)
+    (ha₁ : machine.admissible e₁ m₁ a) (ha₂ : machine.admissible e₂ m₂ a)
+    (sameBase : e₁.base = e₂.base) (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    {f₁ f₂ : Final} {evs₁ evs₂ : List Event}
+    (walk₁ : SailWalk e₁.canRead e₁.sail e₁.cpu f₁.sail f₁.cpu evs₁)
+    (walk₂ : SailWalk e₂.canRead e₂.sail e₂.cpu f₂.sail f₂.cpu evs₂) :
+    evs₁.map Event.pc = evs₂.map Event.pc := by
+  obtain ⟨_, _, _, w₁, _, hp₁, _, _⟩ := eval_fn e₁ m₁ a he₁ ha₁.2 ha₁.1.2
+  obtain ⟨_, _, _, w₂, _, hp₂, _, _⟩ := eval_fn e₂ m₂ a he₂ ha₂.2 ha₂.1.2
+  obtain ⟨_, _, rfl⟩ := SailWalk.unique walk₁ w₁.1
+  obtain ⟨_, _, rfl⟩ := SailWalk.unique walk₂ w₂.1
+  rw [hp₁.2, hp₂.2, sameBase, expectedPCs_public _ _ _ _ inputs]
 
 /-! ## Non-Vacuity Witness -/
 
