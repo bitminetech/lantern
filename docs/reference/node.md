@@ -351,25 +351,53 @@ lantern_node_size(room, size) -> status
 | `room` | input | `NodeRoom` |
 | `size` | output | u64 |
 
+### Caller must
+
+- Provide a readable, 8-byte-aligned 152-byte `NodeRoom` and a readable and writable, 8-byte-aligned 8-byte `size` extent. The extents are disjoint from each other, the function's code and constants, and its return stack slot on x86-64. Keep both byte spans within the address space and provide a valid core ABI return address and stack.
+- Keep `room` stable for the duration of the call. Concurrent calls may share `room` and must use disjoint output extents. `size` can initially hold any bytes. All 19 capacity words are public.
+
 ### Returns
 
-- `LANTERN_OK`: `size` holds `NODE_FIXED` plus the bytes of each part.
-- `LANTERN_INVALID_OVERFLOW`: the size is 2^64 or more, or `db_roots` is not a power of two.
+- `LANTERN_OK` (0) when both byte limits and the root count are valid and the exact size fits in a u64. The function writes that size to `size`.
+- `LANTERN_INVALID_OVERFLOW` (4) when `request_bytes` or `response_bytes` is at least 2^32, `db_roots` is zero or not a power of two, or the exact size is at least 2^64. The function leaves `size` unchanged. Each byte limit applies even when the corresponding stream or response count is zero.
+
+### Function does
+
+- Adds `NODE_FIXED` and the sizes of all parts. Stream and response strides are their respective headers (88 and 32 bytes) plus the associated byte capacity, rounded up to 8 bytes. Each of `p2p_out` and `engine_in` includes its 24-byte `ByteList` header and is rounded up to 8 bytes. The result is always a multiple of 8.
+- Sizes the embedded [`Db`](db.md#type-db) using the same `db_slots` and `db_roots` as [`lantern_db_size`](db.md#function-lantern_db_size). `db_roots` may be as large as 2^60 when the other parts fit. The return value specifies the byte count. Allocation and initialization occur in the caller.
 
 ### Function never
 
-- Makes an OS call.
+- Writes `room` or reads `size`.
+- Allocates memory, calls another function, or makes an OS call.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 127 modeled instructions on x86-64, 136 on ARM64, and 154 on RISC-V, including return.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_size`, with `_` before it on macOS.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Symbol: `lantern_node_size` and, in LX builds, `lx_lantern_node_size`, with a leading underscore on macOS.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6). `room` points to a `NodeRoom` and `size` points to a u64.
 - Argument order: `room`, `size`.
+
+### Reference
+
+- [Lantern.Reference.NodeSize.spec](../../lean/Reference/LanternReference/NodeSize.lean) uses the [NodeRoom](#type-noderoom) layout and pinned EthLib [checked multiplication](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L30) and [checked addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L38). The reference proves that successful sizes are eight-byte aligned and that the embedded DB component agrees with the standalone DB sizing reference.
+
+### Proofs
+
+- The registered `equal` claims cover status, the conditional size store, permitted byte accesses and memory preservation, the ABI and modeled registers, resource and effect bounds, and return within the stated instruction bound. The `publicTrace` and `controlTrace` claims prove equality of the data access traces, step counts, and retired instruction addresses for two calls with the same public inputs and calling layout. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_node_size/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_node_size/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_node_size/Statement.lean).
+- The return conditions include XMM, MXCSR and MMX on x86-64, vector registers and FPSR on ARM64, and Sail floating-point registers under LP64D. The pinned x86-64 and ARM64 models omit the x87 control word and FPCR respectively. Native direct checks cover those registers.
+- The [linked-image check](../../tests/runner/check_node_size_linked.py) compares the modeled instructions with the complete function bodies in both presets and in scalar and LX builds where available. It binds the direct transfers in `lantern_node_init`, `lantern_node_copy`, `lantern_app_start`, and `lantern_app_grow` where each is linked. Placement witnesses provide aligned room and output extents and a valid return environment at the checked load address.
+- Each linked caller supplies a local stack word for the size and checks status before reading it. Node initialization and copy take the room from their caller. Application startup and growth take the room from their application state. The calling environment provides the room lifetime and exclusive output access. The leaf proof assumes those conditions at entry.
+- The RISC-V Sail placement uses the scalar-board RAM window `[0x80000000, 0x100000000)`. It takes a four-byte-aligned entry and 544 readable bytes there, including two readable bytes of arbitrary value after the 542-byte function for the final compressed-instruction fetch.
+
+### Test vectors
+
+- The [independent vector generator](../../tests/generator/direct/node_size.py) covers request and response byte limits, strides and products, both padded byte lists, root capacity boundaries and DB sizing, and individual and aggregate overflow. The [direct runner](../../tests/runner/node_size.py) checks the status, exact result, untouched failure output, guard bytes, and ABI. Native runs compare the embedded DB sizing with the standalone DB function and exercise Node initialization and copy. Mapped runs execute the audited leaf bodies under the corresponding ISA. Large valid byte counts are tested as integers without allocating the resulting Node.
 
 ## Function `lantern_node_init`
 
@@ -12071,7 +12099,7 @@ The state of the node: a value with parts.
 
 ## Type `NodeRoom`
 
-The capacities of the parts of a Node.
+The 19 little-endian u64 capacities of a Node. `NodeRoom` occupies 152 bytes and has 8-byte alignment.
 
 ### Layout
 
@@ -12088,7 +12116,7 @@ The capacities of the parts of a Node.
 | 64 | `blobs` | u64 | Capacity of `blobs` |
 | 72 | `engine_bytes` | u64 | Bytes of `engine_in` |
 | 80 | `db_slots` | u64 | Slots of the `Db`: a `DbRoom` with `db_roots` |
-| 88 | `db_roots` | u64 | Roots of the `Db`, a power of two |
+| 88 | `db_roots` | u64 | Roots of the `Db`, a nonzero power of two |
 | 96 | `api_streams` | u64 | Capacity of `api` |
 | 104 | `pool` | u64 | Capacity of `pool` |
 | 112 | `proposers` | u64 | Capacity of `proposers` |
@@ -12096,6 +12124,7 @@ The capacities of the parts of a Node.
 | 128 | `eth1_deposits` | u64 | Capacity of `eth1_deposits`, `eth1_leaves` and `eth1_counts` |
 | 136 | `responses` | u64 | Capacity of `responses`: the requests of the node but Status and GetMetaData open at once |
 | 144 | `response_bytes` | u64 | Response bytes each `NodeResponse` holds, below 2^32 |
+| 152 | | | Size |
 
 ## Type `Eth1Count`
 

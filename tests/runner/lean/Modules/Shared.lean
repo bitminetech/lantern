@@ -92,6 +92,7 @@ import LanternReference.MaxCompressedLen
 import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
+import LanternReference.NodeSize
 import LanternReference.OnTickPerSlot
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
@@ -117,6 +118,7 @@ import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbSize.Arithmetic
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
+import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 

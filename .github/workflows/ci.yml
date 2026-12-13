@@ -162,6 +162,17 @@ jobs:
             python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
             python3 -I tests/runner/seen_size.py build "$1"
           ' sh "$target"
+      - name: Bind and build the Node sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/node-size-bindings.jsonl"
+            python3 -I tests/runner/check_node_size_linked.py "$1" --runners --bodies "$bodies" \
+              --placement-proof "build/$1/node-size-placement.lean" >"$report"
+            python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
+            python3 -I tests/runner/node_size.py build "$1"
+          ' sh "$target"
       - name: Bind and build the Phase 0 genesis sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -197,6 +208,7 @@ jobs:
             build/linux-${{ matrix.isa }}/db-size-*
             build/linux-${{ matrix.isa }}/genesis-size-*
             build/linux-${{ matrix.isa }}/seen-size-*
+            build/linux-${{ matrix.isa }}/node-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-init-*
             build/linux-${{ matrix.isa }}/committee-cache-size-*
@@ -226,6 +238,7 @@ jobs:
             build/windows-${{ matrix.isa }}/db-size-*
             build/windows-${{ matrix.isa }}/genesis-size-*
             build/windows-${{ matrix.isa }}/seen-size-*
+            build/windows-${{ matrix.isa }}/node-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-init-*
             build/windows-${{ matrix.isa }}/committee-cache-size-*
@@ -341,6 +354,9 @@ jobs:
       - name: Run Seen sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/seen_size.py run linux-${{ matrix.isa }}
+      - name: Run Node sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/node_size.py run linux-${{ matrix.isa }}
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -656,6 +672,9 @@ jobs:
       - name: Run Seen sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/seen_size.py run windows-${{ matrix.isa }}
+      - name: Run Node sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/node_size.py run windows-${{ matrix.isa }}
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -790,6 +809,24 @@ jobs:
           path: |
             build/macos-${{ matrix.isa }}/seen-size-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-size-placement.lean
+      - name: Bind the Node sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/node-size-bodies"
+          report="build/$target/node-size-bindings.jsonl"
+          python3 -I tests/runner/check_node_size_linked.py "$target" --nm nm --runners --bodies "$bodies" \
+            --placement-proof "build/$target/node-size-placement.lean" >"$report"
+          python3 -I tests/runner/node_size.py build "$target"
+          python3 -I tests/runner/node_size.py run "$target"
+          python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-size-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/node-size-bindings.jsonl
+            build/macos-${{ matrix.isa }}/node-size-placement.lean
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

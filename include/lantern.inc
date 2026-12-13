@@ -1201,26 +1201,26 @@
 .set NodeAnchor__mem, 312
 .set NODE_P2P_ROUNDS, 8                /* libp2p steps of one node step for the node's own events, at most */
 
-/* NodeRoom: the capacities of a Node */
+/* NodeRoom: 19 aligned u64 capacities. See docs/reference/node.md. */
 .set NodeRoom_blocks, 0
 .set NodeRoom_checkpoints, 8
 .set NodeRoom_pow_blocks, 16
 .set NodeRoom_peers, 24
 .set NodeRoom_streams, 32
-.set NodeRoom_request_bytes, 40        /* request bytes each stream holds */
+.set NodeRoom_request_bytes, 40        /* request bytes each stream holds, below 2^32 */
 .set NodeRoom_p2p_out, 48              /* bytes of libp2p events the node holds for its next libp2p step */
 .set NodeRoom_messages, 56
 .set NodeRoom_blobs, 64
 .set NodeRoom_engine_bytes, 72         /* bytes of the execution engine's answers the node holds */
 .set NodeRoom_db_slots, 80             /* a DbRoom: the slots of the Db */
-.set NodeRoom_db_roots, 88             /* its root table, a power of two */
+.set NodeRoom_db_roots, 88             /* its root table, a nonzero power of two */
 .set NodeRoom_api_streams, 96          /* NodeApi entries: answers the node streams */
 .set NodeRoom_pool, 104                /* NodePool entries: the pool's operations */
 .set NodeRoom_proposers, 112           /* NodeProposer entries: the fee recipients of prepareBeaconProposer */
 .set NodeRoom_eth1_blocks, 120         /* Eth1Block entries: the eth1 follower's window */
 .set NodeRoom_eth1_deposits, 128       /* Eth1Deposit entries, and as many leaves and Eth1Count entries */
 .set NodeRoom_responses, 136           /* NodeResponse entries: the requests of the node but Status and GetMetaData open at once */
-.set NodeRoom_response_bytes, 144      /* response bytes each NodeResponse holds */
+.set NodeRoom_response_bytes, 144      /* response bytes each NodeResponse holds, below 2^32 */
 .set NODE_ROOM_FIELDS, 19
 
 /* NodeProposer: a validator's fee recipient (beacon-api.md, prepareBeaconProposer) */

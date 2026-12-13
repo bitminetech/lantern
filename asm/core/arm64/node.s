@@ -157,7 +157,7 @@ FUNCTION lantern_node_size
     sub     x11, x10, #1
     tst     x10, x11
     b.ne    9f
-    lsr     x11, x10, #60
+    lsr     x11, x10, #61
     cbnz    x11, 9f
     lsl     x10, x10, #3
     adds    x12, x12, x10

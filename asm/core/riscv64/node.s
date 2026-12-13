@@ -168,7 +168,7 @@ FUNCTION lantern_node_size
     addi    t1, t0, -1
     and     t1, t1, t0
     bnez    t1, 9f
-    srli    t1, t0, 60
+    srli    t1, t0, 61
     bnez    t1, 9f
     slli    t0, t0, 3
     add     t0, t3, t0

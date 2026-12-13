@@ -169,7 +169,7 @@ FUNCTION lantern_node_size
     test    %rcx, %rax
     jnz     9f
     mov     %rax, %rcx
-    shr     $60, %rcx
+    shr     $61, %rcx
     jnz     9f
     shl     $3, %rax
     add     %rax, %r8
