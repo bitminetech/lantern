@@ -495,6 +495,37 @@ private theorem traceExact (e : Env) (m : Memory) (a : Args) (he : Entry m a) (h
   obtain ⟨htrace, rfl⟩ := closes_unique hw hc h.fragment.run (allCloses e _)
   exact ⟨htrace, h⟩
 
+/-- The instruction trace at a linked leaf placement and public count. -/
+def linkedTrace (base : Val) (n : Nat) : List (Val × Instr) :=
+  (startTrace base ++ scanTrace base n) ++ endTrace base
+
+theorem linkedTraceNoCall (e : Env) (n : Nat) :
+    ∀ p ∈ linkedTrace e.base n, isCall p.2 = false :=
+  allNoCall e n
+
+/-- Raw ordered accesses, before an enclosing caller applies its stack and code filters. -/
+def linkedAccesses (rsp : Val) (a : Args) (n : Nat) : List DataAccess :=
+  ([⟨false, addr a.length, 8⟩] ++
+    (List.range n).map (fun k => ⟨false, addr (a.bytes + k), 1⟩)) ++
+    [⟨true, addr a.out, 8⟩, ⟨false, rsp, 8⟩]
+
+/-- Reuse the actual leaf replay to expose the ordered trace, all data accesses,
+and stack pointer before each retirement, including RET. -/
+theorem linkedObservations (e : Env) (m : Memory) (a : Args) (he : Entry m a) (ha : Admit e m a)
+    {f : Cpu} {trace : List (Val × Instr)}
+    (hr : Run e.fetch e.cpu trace f) (hc : closes 0 trace = true) :
+    trace = linkedTrace e.base (count m a) ∧
+    accessList (observe e.cpu (trace.map Prod.snd)) = linkedAccesses (e.cpu.regs.get .rsp) a (count m a) ∧
+    (∀ x ∈ observe e.cpu (trace.map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) := by
+  obtain ⟨rfl, h⟩ := traceExact e m a he ha hr hc
+  refine ⟨rfl, h.fragment.access.trans ?_, h.fragment.stack⟩
+  have hscan (n : Nat) : scanAccesses a.bytes n = (List.range n).map
+      (fun k => ⟨false, addr (a.bytes + k), 1⟩) := by
+    induction n with
+    | zero => rfl
+    | succ n ih => rw [scanAccesses, List.range_succ, List.map_append, ih, List.map_singleton]
+  rw [allAccesses, linkedAccesses, hscan]
+
 private theorem read_access_bytes (base n : Nat) (hfit : Fits base n) (p : Val) :
     p ∈ (DataAccess.mk false (addr base) n).addresses → Within base n p := by
   intro hp

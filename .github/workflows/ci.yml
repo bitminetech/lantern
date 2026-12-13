@@ -142,6 +142,17 @@ jobs:
             python3 -I tests/runner/check_all_zero_linked.py "$1" --bodies "build/$1" >"build/$1/all-zero-bellatrix-bindings.jsonl"
             sh tests/runner/all_zero_bellatrix.sh build "$1"
           ' sh "$target"
+      - name: Bind the Bellatrix merge-complete code and build mapped vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            out="build/$1/merge-transition-complete"
+            mkdir -p "$out"
+            python3 -I tests/runner/check_is_merge_transition_complete_linked.py "$1" --bodies "$out" \
+              --placement-proof "$out/placement.lean" >"$out/bindings.jsonl"
+            python3 -I tests/generator/direct/is_merge_transition_complete.py "$out/vectors.txt"
+            sh tests/runner/is_merge_transition_complete.sh build "$1"
+          ' sh "$target"
       - name: Bind and build the database sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -222,6 +233,7 @@ jobs:
             build/linux-${{ matrix.isa }}/all-zero-bellatrix-mainnet*
             build/linux-${{ matrix.isa }}/all-zero-bellatrix-minimal*
             build/linux-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
+            build/linux-${{ matrix.isa }}/merge-transition-complete/
             build/linux-${{ matrix.isa }}/sha256-at-*-scalar
             build/linux-${{ matrix.isa }}/sha256-at-*-sha
             build/linux-${{ matrix.isa }}/sha256-at-*-lx
@@ -252,6 +264,7 @@ jobs:
             build/windows-${{ matrix.isa }}/all-zero-bellatrix-mainnet*
             build/windows-${{ matrix.isa }}/all-zero-bellatrix-minimal*
             build/windows-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
+            build/windows-${{ matrix.isa }}/merge-transition-complete/
             build/windows-${{ matrix.isa }}/sha256-at-*.exe
             build/windows-${{ matrix.isa }}/shell-test.exe
             build/windows-${{ matrix.isa }}/lantern-minimal.exe
@@ -348,6 +361,10 @@ jobs:
         if: matrix.fork == 'bellatrix'
         shell: bash
         run: sh tests/runner/all_zero_bellatrix.sh run linux-${{ matrix.isa }}
+      - name: Run Bellatrix merge-complete mapped vectors
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/is_merge_transition_complete.sh run linux-${{ matrix.isa }}
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
@@ -666,6 +683,10 @@ jobs:
         if: matrix.fork == 'bellatrix'
         shell: bash
         run: sh tests/runner/all_zero_bellatrix.sh run windows-${{ matrix.isa }}
+      - name: Run Bellatrix merge-complete mapped vectors
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/is_merge_transition_complete.sh run windows-${{ matrix.isa }}
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
@@ -763,6 +784,25 @@ jobs:
         with:
           name: all-zero-bellatrix-bindings-macos-${{ matrix.isa }}
           path: build/macos-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
+      - name: Bind the Bellatrix merge-complete code and run mapped vectors
+        if: matrix.fork == 'bellatrix'
+        run: |
+          target=macos-${{ matrix.isa }}
+          out="build/$target/merge-transition-complete"
+          mkdir -p "$out"
+          python3 -I tests/runner/check_is_merge_transition_complete_linked.py "$target" --nm nm \
+            --objdump "$(xcrun --find llvm-objdump)" --bodies "$out" \
+            --placement-proof "$out/placement.lean" >"$out/bindings.jsonl"
+          python3 -I tests/generator/direct/is_merge_transition_complete.py "$out/vectors.txt"
+          sh tests/runner/is_merge_transition_complete.sh build "$target"
+          sh tests/runner/is_merge_transition_complete.sh run "$target"
+      - if: matrix.fork == 'bellatrix'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: merge-transition-complete-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/merge-transition-complete/bindings.jsonl
+            build/macos-${{ matrix.isa }}/merge-transition-complete/placement.lean
       - name: Bind the Phase 0 genesis sizing code and run direct and mapped vectors
         if: matrix.fork == 'phase0'
         run: |

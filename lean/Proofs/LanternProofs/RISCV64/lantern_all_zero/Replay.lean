@@ -590,6 +590,44 @@ theorem eventInvariants (e : Env) (a : Args) (n : Nat) (ev : Event) (h : ev ∈ 
     · simp [storeEvents] at h
       rcases h with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
 
+/-- All ordered leaf events stay inside the already checked 52-byte body. -/
+theorem eventOffsets (e : Env) (a : Args) (n : Nat) (ev : Event) (h : ev ∈ events e a n) :
+    ∃ off < 52, ev.pc = e.base + addr off := by
+  have hscan (ev : Event) (he : ev ∈ scanEvents e a.bytes n) :
+      ∃ off < 52, ev.pc = e.base + addr off := by
+    clear h
+    induction n with
+    | zero => cases he
+    | succ k ih =>
+      rcases List.mem_append.mp he with he | he
+      · exact ih he
+      · simp [oneEvents] at he
+        rcases he with rfl | rfl | rfl | rfl | rfl | rfl
+        · exact ⟨8, by decide, rfl⟩
+        · exact ⟨12, by decide, rfl⟩
+        · exact ⟨16, by decide, rfl⟩
+        · exact ⟨20, by decide, rfl⟩
+        · exact ⟨24, by decide, rfl⟩
+        · exact ⟨28, by decide, rfl⟩
+  rcases List.mem_append.mp h with h | h
+  · rcases List.mem_append.mp h with h | h
+    · simp [startEvents] at h
+      rcases h with rfl | rfl
+      · exact ⟨0, by decide, rfl⟩
+      · exact ⟨4, by decide, rfl⟩
+    · exact hscan ev h
+  · rcases List.mem_append.mp h with h | h
+    · simp [flagEvents] at h
+      rcases h with rfl | rfl
+      · exact ⟨8, by decide, rfl⟩
+      · exact ⟨32, by decide, rfl⟩
+    · simp [storeEvents] at h
+      rcases h with rfl | rfl | rfl | rfl
+      · exact ⟨36, by decide, rfl⟩
+      · exact ⟨40, by decide, rfl⟩
+      · exact ⟨44, by decide, rfl⟩
+      · exact ⟨48, by decide, rfl⟩
+
 theorem eventsAccess (e : Env) (a : Args) (n : Nat) :
     (events e a n).flatMap Event.accesses =
       ([⟨false, addr a.length, 8⟩] ++ (List.range n).map (fun k => ⟨false, addr (a.bytes+k), 1⟩))

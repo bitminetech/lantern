@@ -78,6 +78,7 @@ import LanternReference.IsFutureEpoch
 import LanternReference.IsFutureSlot
 import LanternReference.IsGasLimitTargetCompatible
 import LanternReference.IsInInactivityLeak
+import LanternReference.IsMergeTransitionComplete
 import LanternReference.IsPartiallyWithdrawableValidator
 import LanternReference.IsPastSlot
 import LanternReference.IsProposerEquivocation

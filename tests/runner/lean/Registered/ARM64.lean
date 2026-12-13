@@ -214,5 +214,7 @@ import Registered.ARM64.lantern_get_builder_bid_limit.Statement
 import Registered.ARM64.lantern_get_builder_bid_limit.Axioms
 import Registered.ARM64.lantern_initialize_beacon_state_from_eth1_size.Statement
 import Registered.ARM64.lantern_initialize_beacon_state_from_eth1_size.Axioms
+import Registered.ARM64.lantern_is_merge_transition_complete.Statement
+import Registered.ARM64.lantern_is_merge_transition_complete.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

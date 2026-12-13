@@ -2013,7 +2013,13 @@ lantern_is_merge_transition_complete(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply an eight-byte-aligned Bellatrix `BeaconState` and its accessible extent. The extent covers the state size word, the singleton latest-header PartRef, and the complete referenced header. The header's ExtraData PartRef describes an in-range byte list within the header extent.
+- Supply a separate eight-byte-aligned writable `out` word. Keep the state and output extents, linked code, and caller stack frame disjoint as required by the ABI.
+
+### Function does
+
+- Resolve the header through the state PartRef. Test its fixed consensus fields and its ExtraData count, then store 1 for a nonempty header or 0 for an empty one.
+- Treat the header offset, bytes at header offsets `0x8..0x19b`, `0x1a0..0x1bf`, `0x1c8..0x1cf` and `0x1d0..0x22f` as public. The proof establishes trace independence from every other state byte, including the four padding bytes after `prev_randao`, and from the old output and stack scratch.
 
 ### Function never
 
@@ -2022,7 +2028,7 @@ lantern_is_merge_transition_complete(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Peak stack usage is 136 bytes on x86-64, including the incoming return address and nested call slot, and 128 bytes on ARM64 and RISC-V. The respective retirement bounds are 3,312, 2,754 and 3,298 instructions.
 
 ### ABI
 
@@ -2030,6 +2036,19 @@ lantern_is_merge_transition_complete(state, out) -> status
 - Symbol: `lantern_<fork>_is_merge_transition_complete` in the object of bellatrix, with `_` before it on macOS; `lantern_is_merge_transition_complete` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
+
+### Reference
+
+The reference reconstructs the Bellatrix payload header and projects the pinned EthLib `isMergeTransitionComplete` predicate onto it. [Lantern reference](../../lean/Reference/LanternReference/IsMergeTransitionComplete.lean), [pinned EthLib execution transition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Execution.lean).
+
+### Proofs
+
+- `equal` proves the exact eight-byte result, success status, output and frame boundaries, ABI restoration, and return. `publicTrace` and `controlTrace` prove equality of public observations and ordered control flow for executions with equal declared public bytes and calling layout. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_is_merge_transition_complete/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_is_merge_transition_complete/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_is_merge_transition_complete/Statement.lean).
+- The linked-image check binds all four calls to the verified aligned `lantern_all_zero` pointer ABI and their real return sites. It binds the incoming calls from `lantern_is_merge_transition_block`, `lantern_is_execution_enabled` and `lantern_process_execution_payload` in each supported executable profile. The RV64 witness uniformly translates the exact ELF addresses into Sail RAM. [Linked-image check](../../tests/runner/check_is_merge_transition_complete_linked.py).
+
+### Test vectors
+
+The direct fixtures exercise every fixed field, the four packed-header padding bytes, relocated header and ExtraData offsets, empty and occupied ExtraData, and allocations with spare capacity. The test harness maps the exact linked wrapper and helper span and checks output, stack use and ABI preservation. [Fixture generator](../../tests/generator/direct/is_merge_transition_complete.py), [mapped harness](../../tests/runner/is_merge_transition_complete.c).
 
 ## Function `lantern_is_merge_transition_block`
 
