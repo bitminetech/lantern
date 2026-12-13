@@ -167,14 +167,6 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh macos-${{ matrix.isa }}
-      - name: Run mapped database sizing vectors
-        run: |
-          target=macos-${{ matrix.isa }}
-          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
-            bodies=$(mktemp -d)
-            python3 -I tests/runner/check_db_size_linked.py "$1" --bodies "$bodies" >"build/$1/db-size-mapped.jsonl"
-            python3 -I tests/runner/db_size.py mapped "build/$1/db-size-mapped.jsonl" "$bodies"
-          ' sh "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-macos-${{ matrix.isa }}
@@ -598,18 +590,6 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - name: Bind the database sizing code and run direct vectors
-        if: matrix.fork == 'phase0'
-        run: |
-          target=macos-${{ matrix.isa }}
-          python3 -I tests/runner/check_db_size_linked.py "$target" --nm nm --runners >"build/$target/db-size-bindings.jsonl"
-          python3 -I tests/runner/db_size.py build "$target"
-          python3 -I tests/runner/db_size.py run "$target"
-      - if: matrix.fork == 'phase0'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: db-size-bindings-macos-${{ matrix.isa }}
-          path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -617,6 +597,21 @@ jobs:
         run: |
           set -o pipefail
           tests/runner/macos.sh vectors | tee results-macos-${{ matrix.isa }}-${{ matrix.fork }}.txt
+      # macos.sh links the applications and runners from the downloaded archives.
+      - name: Bind the database sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/db-size-bodies"
+          python3 -I tests/runner/check_db_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"build/$target/db-size-bindings.jsonl"
+          python3 -I tests/runner/db_size.py build "$target"
+          python3 -I tests/runner/db_size.py run "$target"
+          python3 -I tests/runner/db_size.py mapped "build/$target/db-size-bindings.jsonl" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
       - name: Run direct pubkey cache-size vectors
         run: |
           target=macos-${{ matrix.isa }}

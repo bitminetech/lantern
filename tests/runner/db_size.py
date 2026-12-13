@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and run the direct database sizing ABI vectors."""
+"""Build and run the direct and mapped database sizing ABI vectors."""
 
 import argparse
 import hashlib
@@ -96,6 +96,7 @@ def run_native(build, target):
 
 
 def run_mapped(report, bodies):
+    os_name = "macos" if sys.platform == "darwin" else "linux"
     with TemporaryDirectory(prefix="lantern-db-size-mapped-") as tmp:
         out = Path(tmp)
         vectors = generate_vectors(out)
@@ -104,12 +105,11 @@ def run_mapped(report, bodies):
             record = json.loads(line)
             if "fork" in record:
                 continue
-            target = record["target"]
-            isa = target.split("-", 1)[1]
-            linux = f"linux-{isa}"
+            isa = record["target"].split("-", 1)[1]
+            target = f"{os_name}-{isa}"
             if isa not in compiled:
-                executable = out / linux
-                compile_runner(linux, executable, [])
+                executable = out / target
+                compile_runner(target, executable, [])
                 compiled[isa] = executable
             for binding in record["bindings"]:
                 body = bodies / f"{binding['body']}.bin"
@@ -117,7 +117,7 @@ def run_mapped(report, bodies):
                 if len(actual) != binding["size"] or hashlib.sha256(actual).hexdigest() != binding["sha256"]:
                     raise RuntimeError(f"{body}: sizing span differs from checked executable bytes")
                 print(f"{binding['body']} (mapped from {binding['entry']})", flush=True)
-                subprocess.run([*launcher(linux), compiled[isa], body, vectors], check=True)
+                subprocess.run([*launcher(target), compiled[isa], body, vectors], check=True)
 
 
 def main():
