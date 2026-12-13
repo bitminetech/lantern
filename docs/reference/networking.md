@@ -4559,6 +4559,7 @@ lantern_compute_execution_block_hash(payload, parent_beacon_block_root, executio
 - `ommers_hash` is keccak256 of `0xc0`, the RLP of the empty list.
 - The transactions root and the withdrawals root: lantern_compute_ordered_trie_root; a withdrawal's value is the RLP of [index, validator_index, address, amount].
 - `requests_hash`: SHA-256 of the SHA-256 of each element of get_execution_requests_list, joined.
+- The packed requests list is temporary writable scratch. For each element the caller saves the packed length and next record address, slides the bytes toward the start of scratch by up to seven bytes to align them, then constructs a 24-byte header immediately before the aligned bytes. The header and slide use only the current record and retired scratch. All digest slots lie before the packed list. The final SHA call uses the aligned digest array, a separate length slot and the stack result. At both sites a nonzero SHA status returns immediately.
 - The block access list hash: keccak256 of its bytes.
 - Hashes with `crypto_keccak256` and `crypto_sha256` of asm-crypto.
 
@@ -4570,6 +4571,7 @@ lantern_compute_execution_block_hash(payload, parent_beacon_block_root, executio
 ### Limits
 
 - Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
+- For an unaligned request, the slide uses one byte-copy iteration per payload byte on x86-64, four instructions per byte on ARM64, and six on RISC-V.
 - Scratch: the largest of 192 bytes; 32 + 16 × t + `TRIE_SCRATCH_FIXED` + the bytes of the longest transaction; 96 + 80 × w + `TRIE_SCRATCH_FIXED`; 192 + the size of the list lantern_get_execution_requests_list writes; 32 + the bytes of the block access list; 1074 + the bytes of `extra_data`; with t the transactions and w the withdrawals of the payload.
 
 ### ABI
@@ -5017,47 +5019,75 @@ lantern_keccak_at(header, bytes, length, out) -> status
 
 ## Function `lantern_sha256_at`
 
-crypto_sha256 of bytes in a buffer, with the ByteList header it reads written in the same buffer.
+Constructs a ByteList header for aligned message bytes and writes their SHA-256 digest.
 
 ### Signature
 
 ```
-lantern_sha256_at(header, bytes, length, out) -> status
+lantern_sha256_at(bytes, length, header, digest) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `header` | output | 24 bytes, at least 24 bytes before `bytes` in the same buffer |
-| `bytes` | input | `length` bytes |
-| `length` | input | u64 in a register |
-| `out` | output | Bytes32 |
+| `bytes` | input | Byte buffer with the extent specified below |
+| `length` | input | Pointer to an 8-byte little-endian Uint64 count |
+| `header` | output | 24-byte ByteList header in the same allocation as `bytes` |
+| `digest` | output | 32 bytes in SHA-256 digest order |
+
+### Caller must
+
+- Align all four pointers to 8 bytes. Supply the complete fixed extents of `length`, `header` and `digest`.
+- Place `bytes` at least 24 bytes after `header`. When the count is below 2^61 and the sum of the offset and count fits in a Uint64, supply an independently accessible allocation spanning `header` through the end of the message, including any gap.
+- Keep the fixed header, digest and length extents pairwise disjoint. On success keep the digest disjoint from the complete constructed ByteList extent. The two readable arguments may overlap, including when the count is stored in the message bytes.
+- Provide writable header and digest storage disjoint from code, constants and the callee stack. For a rejected count or total size the payload extent used by this call is zero.
+- Supply the count as public metadata. Release the digest only where disclosing the message's SHA-256 is intended.
 
 ### Returns
 
-- The status of `crypto_sha256` of asm-crypto.
+- `LANTERN_OK` (0) when the header and digest are written.
+- `LANTERN_INVALID_OVERFLOW` (4) if the count is at least 2^61 bytes or the header-to-payload offset plus the count does not fit in a Uint64. Both output buffers keep their entry values.
 
 ### Function does
 
-- Writes at `header` a ByteList header of size, offset and count whose bytes are `bytes`, then calls `crypto_sha256` with it.
+- Loads the public count from `length`. On success, writes the total size, payload offset and payload count as three little-endian Uint64 fields at offsets 0, 8 and 16.
+- Calls the linked [crypto_sha256](https://github.com/bitminetech/asm-crypto/blob/160e3959870a236ec4affc7b8c9d89bd58dbb77e/docs/reference/sha-256.md#function-crypto_sha256) on the constructed ByteList and the disjoint digest buffer.
+- Uses public addresses and count for control and addressing. The message bytes may be secret, except for any bytes also read through `length`.
 
 ### Function never
 
-- Writes memory but `header`, `out` and its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the gap between the header and the payload, or the old contents of either output.
+- Writes outside the header, digest and its stack.
+- Makes an OS call or retains a caller pointer after return.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- The wrapper's own frame uses 16 bytes on each ISA. The x86-64 figure includes its incoming return address. With the scalar SHA dependency the total bounds are 528 bytes on x86-64, 432 bytes on ARM64 and 496 bytes on RISC-V.
+- On success the wrapper uses 21 instructions on x86-64, 18 on ARM64 and 21 on RISC-V, plus the SHA dependency's count-dependent work.
+- The length and total-size overflow paths use 11 and 16 instructions on x86-64, 11 and 14 on ARM64, and 12 and 15 on RISC-V. On either path it returns before invoking SHA or accessing payload bytes.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_sha256_at`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `header`, `bytes`, `length`, `out`.
+- Symbol: `lantern_sha256_at`, local to the Gloas fork object in the mainnet and minimal presets.
+- Convention: the core ABI in ARCHITECTURE.md section 6. The unsigned 8-byte status is returned in the integer return register.
+- Argument order: `bytes`, `length`, `header`, `digest`.
+- Targets: Linux x86-64, ARM64 and RISC-V, Windows x86-64 and ARM64, and macOS x86-64 and ARM64. The x86-64 and ARM64 accelerated products bind the separately pinned SHA-extension implementation.
+
+### Reference
+
+- [SHA-256 hash32 at EthLib 1db5572e](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Hash/Sha256.lean).
+- The [Lean ABI and status contract](../../lean/Reference/LanternReference/Sha256At.lean) uses that function for the digest and models the two header arithmetic checks.
+
+### Proofs
+
+- [Linked artifact check](../../tests/runner/check_sha256_at_linked.py) checks each loaded wrapper, its direct SHA call and the linked callee bytes. It also checks the two Gloas block hash call sites and their status branches.
+- The artifact check emits Lean relocation certificates for the linked images on [x86-64](../../lean/Proofs/LanternProofs/X86_64/lantern_sha256_at/Linked.lean), [ARM64](../../lean/Proofs/LanternProofs/ARM64/lantern_sha256_at/Linked.lean) and [RISC-V](../../lean/Proofs/LanternProofs/RISCV64/lantern_sha256_at/Linked.lean).
+- The [direct and mapped ABI vectors](../../tests/runner/sha256_at.py) cover padding boundaries, both overflow paths, allowed input aliasing and both block-hash call sites. The [generator](../../tests/generator/direct/sha256_at.py) also emits independent digest vectors for the pinned EthLib reference.
+- The registered scalar `equal` proofs establish whole-function equivalence, ABI preservation and public memory and instruction traces on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sha256_at/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sha256_at/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sha256_at/Statement.lean).
+- The RISC-V proof places the linked code and accessible buffers in the scalar Sail board's ordinary RAM. The relocation certificate checks the actual linked call displacement.
+- The artifact and vector checks also cover accelerated bindings. The direct runners exercise the SHA and LX variants when the execution CPU advertises the required SHA features. Accelerated machine equivalence requires an execution proof for the pinned SHA-extension code.
 
 ## Type `NodeID`
 
@@ -5276,6 +5306,8 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/merkle_proof/single_merkle_proof/BeaconBlockBody/` of deneb to fulu.
   - Deneb and electra: the runner builds a `BlobSidecar` of the commitment that the case's `leaf_index` names, the case's `branch` and a block header with the body's root, and checks that lantern_verify_blob_sidecar_inclusion_proof accepts it, and rejects it with one branch byte changed.
   - Fulu: the runner builds a `PartialDataColumnHeader` of the body's `blob_kzg_commitments`, the case's `branch` and a block header with the body's root, and checks that lantern_verify_partial_data_column_header_inclusion_proof accepts it, and rejects it with one branch byte changed.
+
+- The [SHA-at generator](../../tests/generator/direct/sha256_at.py) uses Python SHA-256 for the direct vectors and EIP-7685 request hashing, and OpenSSL Keccak-256 for the Gloas block header. The [runner](../../tests/runner/check_sha256_at_vectors.c) tests zero length, SHA padding and block boundaries, distinct and overlapping readonly inputs, both output placements, unchanged bytes and overflow. Gloas caller cases exercise the empty list, multiple records across every packed alignment residue, exact request-list capacity and one-byte-short rejection.
 
 ## Results
 

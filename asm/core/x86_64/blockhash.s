@@ -166,7 +166,29 @@ END_FUNCTION \name
 .endm
 
 HASH_AT lantern_keccak_at, crypto_keccak256
-HASH_AT lantern_sha256_at, crypto_sha256
+LOCAL_FUNCTION lantern_sha256_at
+    FRAME 0
+    mov     %rdi, %r8
+    mov     %rdx, %rdi
+    mov     (%rsi), %rdx
+    mov     %r8, %rsi
+    mov     %rdx, %r8
+    shr     $61, %r8
+    jnz     1f
+    mov     %rsi, %rax
+    sub     %rdi, %rax
+    mov     %rax, %r8
+    add     %rdx, %r8
+    jc      1f
+    mov     %r8, (%rdi)
+    mov     %rax, 8(%rdi)
+    mov     %rdx, 16(%rdi)
+    mov     %rcx, %rsi
+    CALL_GLOBAL crypto_sha256
+    jmp     2f
+1:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+2:  UNFRAME 0
+END_FUNCTION lantern_sha256_at
 
 /* ---------------------------------------------------------------- compute_ordered_trie_root */
 
@@ -657,18 +679,30 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     jae     6f
     mov     (%r15), %rdx                    # request_hashes += sha256(request)
     lea     8(%r15), %rsi
-    lea     8(%r15,%rdx), %r15
-    mov     %r14, %rdi
+    lea     (%rsi,%rdx), %r15
+    mov     %rdx, (L + 128)(%rsp)
+    mov     %rsi, %r8                       # align down within consumed scratch
+    and     $-8, %r8
+    cmp     %rsi, %r8
+    je      51f
+    mov     %r8, %rdi
+    mov     %rdx, %rcx
+    rep movsb
+51: mov     %r8, %rdi
+    lea     (L + 128)(%rsp), %rsi
+    lea     -24(%r8), %rdx
     mov     %rbp, %rcx
     add     $32, %rbp
     call    lantern_sha256_at
     test    %rax, %rax
     jnz     7f
     jmp     5b
-6:  mov     %r14, %rdi                      # requests_hash = sha256(request_hashes)
-    mov     %r13, %rsi
-    mov     %rbp, %rdx
-    sub     %r13, %rdx
+6:  mov     %r13, %rdi                      # requests_hash = sha256(request_hashes)
+    mov     %rbp, %rax
+    sub     %r13, %rax
+    mov     %rax, (L + 128)(%rsp)
+    lea     (L + 128)(%rsp), %rsi
+    mov     %r14, %rdx
     lea     (L + 96)(%rsp), %rcx
     call    lantern_sha256_at
     test    %rax, %rax

@@ -119,6 +119,14 @@ jobs:
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
           docker run --rm -v "$PWD:/src" lantern-build sh tests/runner/can_builder_cover_bid_ci.sh bind "$target"
+      - name: Bind Gloas SHA-at and build direct checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_sha256_at_linked.py "$1" >"build/$1/sha256-at-bindings.jsonl"
+            python3 -I tests/runner/sha256_at.py prepare "$1"
+            python3 -I tests/runner/sha256_at.py build "$1"
+          ' sh "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-${{ matrix.os }}-${{ matrix.isa }}
@@ -136,6 +144,9 @@ jobs:
             build/linux-${{ matrix.isa }}/pending-builder-balance-mainnet*
             build/linux-${{ matrix.isa }}/pending-builder-balance-minimal*
             build/linux-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+            build/linux-${{ matrix.isa }}/sha256-at-*-scalar
+            build/linux-${{ matrix.isa }}/sha256-at-*-sha
+            build/linux-${{ matrix.isa }}/sha256-at-*-lx
             build/linux-${{ matrix.isa }}/shell-test
             build/linux-${{ matrix.isa }}/lantern-minimal
             build/linux-${{ matrix.isa }}/lantern-mainnet
@@ -152,6 +163,7 @@ jobs:
             build/windows-${{ matrix.isa }}/pending-builder-balance-mainnet*
             build/windows-${{ matrix.isa }}/pending-builder-balance-minimal*
             build/windows-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+            build/windows-${{ matrix.isa }}/sha256-at-*.exe
             build/windows-${{ matrix.isa }}/shell-test.exe
             build/windows-${{ matrix.isa }}/lantern-minimal.exe
 
@@ -167,6 +179,10 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh macos-${{ matrix.isa }}
+      - name: Prepare direct SHA-at test objects
+        run: |
+          docker run --rm -v "$PWD:/src" lantern-build \
+            python3 -I tests/runner/sha256_at.py prepare macos-${{ matrix.isa }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-macos-${{ matrix.isa }}
@@ -238,6 +254,9 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
+      - name: Run direct Gloas SHA-at vectors
+        if: matrix.fork == 'gloas'
+        run: python3 -I tests/runner/sha256_at.py run linux-${{ matrix.isa }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -532,6 +551,9 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
+      - name: Run direct Gloas SHA-at vectors
+        if: matrix.fork == 'gloas'
+        run: python -I tests/runner/sha256_at.py run windows-${{ matrix.isa }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -612,6 +634,13 @@ jobs:
         with:
           name: db-size-bindings-macos-${{ matrix.isa }}
           path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
+      - name: Run SHA-at vectors and bind the linked Gloas SHA
+        if: matrix.fork == 'gloas'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_sha256_at_linked.py "$target" --nm nm >"build/$target/sha256-at-bindings.jsonl"
+          python3 -I tests/runner/sha256_at.py build "$target"
+          python3 -I tests/runner/sha256_at.py run "$target"
       - name: Run direct pubkey cache-size vectors
         run: |
           target=macos-${{ matrix.isa }}

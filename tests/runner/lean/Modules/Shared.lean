@@ -91,6 +91,7 @@ import LanternReference.MerkleAddEthLib
 import LanternReference.OnTickPerSlot
 import LanternReference.PubkeyCacheSize
 import LanternReference.SaturatingSub
+import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.U256Lo
 import LanternReference.UpdateCheckpoints

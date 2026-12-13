@@ -364,6 +364,7 @@
 .set LANTERN_VALID, 0
 .set LANTERN_INVALID_BLOCK_ROOT_SLOT, 2         /* get_block_root_at_slot: slot out of range */
 .set LANTERN_INVALID_PARTICIPATION_EPOCH, 3     /* get_unslashed_participating_indices: epoch not previous or current */
+/* lantern_sha256_at ABI and permitted extents: docs/reference/networking.md#function-lantern_sha256_at. */
 .set LANTERN_INVALID_OVERFLOW, 4                /* a Uint64 result of the spec leaves 0 to 2^64 - 1 */
 .set LANTERN_INVALID_SHUFFLED_INDEX, 5          /* compute_shuffled_index: index not below index_count */
 .set LANTERN_INVALID_NO_INDICES, 6              /* compute_proposer_index, get_next_sync_committee_indices: no candidates */

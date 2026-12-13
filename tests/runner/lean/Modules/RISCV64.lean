@@ -89,6 +89,7 @@ import LanternModels.RISCV64.lantern_merkle_addImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_saturating_subImage
+import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
 import LanternModels.RISCV64.lantern_u256_loImage
 import LanternModels.RISCV64.lantern_update_checkpointsImage
@@ -264,6 +265,18 @@ import LanternProofs.RISCV64.lantern_pubkey_cache_size.Fetch
 import LanternProofs.RISCV64.lantern_pubkey_cache_size.Replay
 import LanternProofs.RISCV64.lantern_pubkey_cache_size.Retire
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
+import LanternProofs.RISCV64.lantern_sha256_at.Call
+import LanternProofs.RISCV64.lantern_sha256_at.Contract
+import LanternProofs.RISCV64.lantern_sha256_at.Decode
+import LanternProofs.RISCV64.lantern_sha256_at.Enter
+import LanternProofs.RISCV64.lantern_sha256_at.Epilogue
+import LanternProofs.RISCV64.lantern_sha256_at.Equal
+import LanternProofs.RISCV64.lantern_sha256_at.Exec
+import LanternProofs.RISCV64.lantern_sha256_at.Execute
+import LanternProofs.RISCV64.lantern_sha256_at.Linked
+import LanternProofs.RISCV64.lantern_sha256_at.Observations
+import LanternProofs.RISCV64.lantern_sha256_at.Steps
+import LanternProofs.RISCV64.lantern_sha256_at.Trace
 import LanternProofs.RISCV64.lantern_sha256_short.Equal
 import LanternProofs.RISCV64.lantern_u256_lo.Equal
 import LanternProofs.RISCV64.lantern_update_checkpoints.Equal
