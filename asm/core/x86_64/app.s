@@ -142,11 +142,15 @@ LOCAL_FUNCTION lantern_app_state_cache
     jz      2f
     mov     8(%rsp), %rcx
     mov     %rcx, (%rax)
-    mov     %rax, (APP_CONFIG + CONFIG_COMMITTEE_CACHE)(%rbx)
+    mov     %rax, 8(%rsp)                   # keep the mapping private through initialization
     mov     %rax, %rsi
     mov     %rsp, %rdi
     mov     APP_FORK(%rbx), %r10
     FORK_CALL committee_cache_init
+    test    %rax, %rax
+    jnz     2f
+    mov     8(%rsp), %rax
+    mov     %rax, (APP_CONFIG + CONFIG_COMMITTEE_CACHE)(%rbx)
 2:  mov     %rsp, %rdi                      # the PubkeyCache, for as many validators
     lea     8(%rsp), %rsi
     mov     APP_FORK(%rbx), %r10
@@ -159,11 +163,14 @@ LOCAL_FUNCTION lantern_app_state_cache
     jz      3f
     mov     8(%rsp), %rcx
     mov     %rcx, (%rax)
-    mov     %rax, (APP_CONFIG + CONFIG_PUBKEY_CACHE)(%rbx)
+    mov     %rax, 8(%rsp)                  # the pending cache pointer after writing its exact extent
     mov     %rax, %rsi
     mov     %rsp, %rdi
     mov     APP_FORK(%rbx), %r10
+    # Exact sizing and the fresh allocation ensure success.
     FORK_CALL pubkey_cache_init
+    mov     8(%rsp), %rax
+    mov     %rax, (APP_CONFIG + CONFIG_PUBKEY_CACHE)(%rbx)
 3:  xor     %eax, %eax
     UNFRAME 16
 END_FUNCTION lantern_app_state_cache

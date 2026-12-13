@@ -174,14 +174,20 @@ SPEC_END committee_cache_size
 SPEC_FUNCTION committee_cache_init
     FRAME 16
     mov     (%rdi), %rcx
-    lea     (CommitteeEntry__mem + LIST_FIXED)(,%rcx,8), %rdx  # an entry and its list
-    lea     KEYSUM_BLOCK_BYTES(%rdx), %rax  # and its block of key sums
-    imul    $COMMITTEE_CACHE_ENTRIES, %rax, %rax
-    add     $COMMITTEE_CACHE_FIXED, %rax
-    cmp     %rax, CommitteeCache_size(%rsi)
+    movabs  $(0x07ffffffffffffff - (.Lcommittee_cache_base >> 5)), %rdx
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    cmp     %rdx, %rcx
+    ja      9f
+    mov     %rcx, %rdx
+    shl     $5, %rdx
+    add     $.Lcommittee_cache_base, %rdx
+    mov     CommitteeCache_size(%rsi), %r8
+    mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    cmp     %rdx, %r8
     jb      9f
     mov     %rcx, CommitteeCache_validators(%rsi)
     movq    $0, CommitteeCache_next(%rsi)
+    lea     (CommitteeEntry__mem + LIST_FIXED)(,%rcx,8), %rdx
     lea     CommitteeCache_entries(%rsi), %rax
     mov     $COMMITTEE_CACHE_ENTRIES, %ecx
 1:  movq    $0, CommitteeEntry_valid(%rax)
@@ -189,9 +195,7 @@ SPEC_FUNCTION committee_cache_init
     dec     %rcx
     jnz     1b
     xor     %eax, %eax
-    UNFRAME 16
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 16
+9:  UNFRAME 16
 SPEC_END committee_cache_init
 
 SPEC_FUNCTION pubkey_cache_size
@@ -210,30 +214,35 @@ SPEC_FUNCTION pubkey_cache_size
 SPEC_END pubkey_cache_size
 
 # A BlsKeyCache of asm-crypto whose keys are those of a state's validators: key_stride Validator__mem.
-SPEC_FUNCTION pubkey_cache_init
-    FRAME 16
+SPEC_LEAF pubkey_cache_init
     mov     (%rdi), %rcx
+    movabs  $PUBKEY_MAX_VALIDATORS, %rdx
+    cmp     %rdx, %rcx
+    ja      8f
     imul    $CRYPTO_BLS_ENTRY_BYTES, %rcx, %rax
     add     $PUBKEY_ENTRIES, %rax
-    cmp     %rax, (%rsi)
+    mov     (%rsi), %rdx
+    cmp     %rax, %rdx
     jb      9f
     movq    $Validator__mem, CRYPTO_BLS_CACHE_KEY_STRIDE(%rsi)
     movq    $PUBKEY_ENTRIES, CRYPTO_BLS_CACHE_OFFSET(%rsi)
     mov     %rcx, CRYPTO_BLS_CACHE_COUNT(%rsi)
-    movq    $0, (PUBKEY_SIGS + SigTable_used)(%rsi)   # an empty SigTable
+    movq    $0, (PUBKEY_SIGS + SigTable_used)(%rsi)
     movq    $(SIG_TABLE_BYTES - SigTable_entries), (PUBKEY_SIGS + SigTable_room)(%rsi)
-    movq    $0, PUBKEY_SYNC(%rsi)       # no SyncIndices
-    lea     PUBKEY_ENTRIES(%rsi), %rax  # every entry empty
-1:  test    %rcx, %rcx
+    movq    $0, PUBKEY_SYNC(%rsi)
+    lea     (PUBKEY_ENTRIES - CRYPTO_BLS_ENTRY_BYTES)(%rsi), %rdx
+    test    %rcx, %rcx
     jz      2f
-    movq    $0, CRYPTO_BLS_ENTRY_STATUS(%rax)
-    add     $CRYPTO_BLS_ENTRY_BYTES, %rax
-    dec     %rcx
-    jmp     1b
+1:  add     $CRYPTO_BLS_ENTRY_BYTES, %rdx
+    movq    $0, CRYPTO_BLS_ENTRY_STATUS(%rdx)
+    sub     $1, %rcx
+    jnz     1b
 2:  xor     %eax, %eax
-    UNFRAME 16
+    ret
+8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 16
+    ret
 SPEC_END pubkey_cache_init
 
 /* rbx state, rbp epoch pointer, r12 scratch, r13 out, r14 list, r15 cache. Locals: L the key (96). */

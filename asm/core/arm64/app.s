@@ -140,12 +140,15 @@ LOCAL_FUNCTION lantern_app_state_cache
     cbz     x0, 2f
     ldr     x9, [sp, #24]
     str     x9, [x0]
-    add     x10, x19, #APP_CONFIG
-    str     x0, [x10, #CONFIG_COMMITTEE_CACHE]
+    str     x0, [sp, #24]                  /* keep the mapping private through initialization */
     mov     x1, x0
     add     x0, sp, #16
     ldr     x15, [x19, #APP_FORK]
     FORK_CALL committee_cache_init
+    cbnz    x0, 2f
+    ldr     x0, [sp, #24]
+    add     x10, x19, #APP_CONFIG
+    str     x0, [x10, #CONFIG_COMMITTEE_CACHE]
 2:  add     x0, sp, #16                     /* the PubkeyCache, for as many validators */
     add     x1, sp, #24
     ldr     x15, [x19, #APP_FORK]
@@ -156,12 +159,15 @@ LOCAL_FUNCTION lantern_app_state_cache
     cbz     x0, 3f
     ldr     x9, [sp, #24]
     str     x9, [x0]
-    add     x10, x19, #APP_CONFIG
-    str     x0, [x10, #CONFIG_PUBKEY_CACHE]
+    str     x0, [sp, #24]                 /* the pending cache pointer after writing its exact extent */
     mov     x1, x0
     add     x0, sp, #16
     ldr     x15, [x19, #APP_FORK]
+    /* Exact sizing and the fresh allocation ensure success. */
     FORK_CALL pubkey_cache_init
+    ldr     x9, [sp, #24]
+    add     x10, x19, #APP_CONFIG
+    str     x9, [x10, #CONFIG_PUBKEY_CACHE]
 3:  mov     x0, #LANTERN_OK
     UNFRAME 16
 END_FUNCTION lantern_app_state_cache

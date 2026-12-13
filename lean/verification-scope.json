@@ -372,6 +372,42 @@
           ]
         }
       },
+      "lantern_committee_cache_init": {
+        "contract": "Lantern.Reference.CommitteeCacheInit",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_committee_cache_init.equal",
+          "step_bound": "Lantern.X86_64.lantern_committee_cache_init.stepBound",
+          "machine": "Lantern.X86_64.lantern_committee_cache_init.machine",
+          "public_trace": "Lantern.X86_64.lantern_committee_cache_init.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_committee_cache_init.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_committee_cache_init.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_committee_cache_init.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_committee_cache_init.equal",
+          "step_bound": "Lantern.ARM64.lantern_committee_cache_init.stepBound",
+          "machine": "Lantern.ARM64.lantern_committee_cache_init.machine",
+          "public_trace": "Lantern.ARM64.lantern_committee_cache_init.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_committee_cache_init.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_committee_cache_init.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_committee_cache_init.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_committee_cache_init.equal",
+          "step_bound": "Lantern.RISCV64.lantern_committee_cache_init.stepBound",
+          "machine": "Lantern.RISCV64.lantern_committee_cache_init.machine",
+          "public_trace": "Lantern.RISCV64.lantern_committee_cache_init.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_committee_cache_init.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_committee_cache_init.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_committee_cache_init.Equal"
+          ]
+        }
+      },
       "lantern_committee_cache_size": {
         "contract": "Lantern.Reference.CommitteeCacheSize",
         "x86_64": {
@@ -3478,6 +3514,42 @@
           "modules": [
             "LanternProofs.RISCV64.lantern_deposit_tree_root.Equal"
           ]
+        }
+      },
+      "lantern_pubkey_cache_init": {
+        "contract": "Lantern.Reference.PubkeyCacheInit",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_pubkey_cache_init.equal",
+          "step_bound": "Lantern.X86_64.lantern_pubkey_cache_init.stepBound",
+          "machine": "Lantern.X86_64.lantern_pubkey_cache_init.machine",
+          "public_trace": "Lantern.X86_64.lantern_pubkey_cache_init.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_pubkey_cache_init.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_pubkey_cache_init.Control"
+          ],
+          "control_trace": "Lantern.X86_64.lantern_pubkey_cache_init.controlTrace"
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_pubkey_cache_init.equal",
+          "step_bound": "Lantern.ARM64.lantern_pubkey_cache_init.stepBound",
+          "machine": "Lantern.ARM64.lantern_pubkey_cache_init.machine",
+          "public_trace": "Lantern.ARM64.lantern_pubkey_cache_init.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_pubkey_cache_init.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_pubkey_cache_init.Control"
+          ],
+          "control_trace": "Lantern.ARM64.lantern_pubkey_cache_init.controlTrace"
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_pubkey_cache_init.equal",
+          "step_bound": "Lantern.RISCV64.lantern_pubkey_cache_init.stepBound",
+          "machine": "Lantern.RISCV64.lantern_pubkey_cache_init.machine",
+          "public_trace": "Lantern.RISCV64.lantern_pubkey_cache_init.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_pubkey_cache_init.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_pubkey_cache_init.Control"
+          ],
+          "control_trace": "Lantern.RISCV64.lantern_pubkey_cache_init.controlTrace"
         }
       },
       "lantern_pubkey_cache_size": {

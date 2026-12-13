@@ -92,12 +92,34 @@ jobs:
             python3 -I tests/runner/check_pubkey_cache_size_linked.py "$1" >"build/$1/pubkey-cache-size-bindings.jsonl"
             python3 -I tests/runner/pubkey_cache_size.py build "$1"
           ' sh "$target"
+      - name: Bind and build the pubkey cache initializer checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies="$(mktemp -d)"
+            report="build/$1/pubkey-cache-init-bindings.jsonl"
+            python3 -I tests/runner/check_pubkey_cache_init_linked.py "$1" --bodies "$bodies" \
+              --placement-proof "build/$1/pubkey-cache-init-placement.lean" >"$report"
+            python3 -I tests/runner/pubkey_cache_init.py build "$1"
+            python3 -I tests/runner/pubkey_cache_init.py mapped "$report" "$bodies"
+          ' sh "$target"
       - name: Bind and build the committee cache-size checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
           docker run --rm -v "$PWD:/src" lantern-build sh -ec '
             python3 -I tests/runner/check_committee_cache_size_linked.py "$1" >"build/$1/committee-cache-size-bindings.jsonl"
             python3 -I tests/runner/committee_cache_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the committee cache-init checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/committee-cache-init-bindings.jsonl"
+            python3 -I tests/runner/check_committee_cache_init_linked.py "$1" --bodies "$bodies" \
+              --placement-proof "build/$1/committee-cache-init-placement.lean" >"$report"
+            python3 -I tests/runner/committee_cache_init.py mapped "$report" "$bodies"
+            python3 -I tests/runner/committee_cache_init.py build "$1"
           ' sh "$target"
       - name: Bind and build the pending builder balance checks
         run: |
@@ -176,7 +198,9 @@ jobs:
             build/linux-${{ matrix.isa }}/genesis-size-*
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
+            build/linux-${{ matrix.isa }}/pubkey-cache-init-*
             build/linux-${{ matrix.isa }}/committee-cache-size-*
+            build/linux-${{ matrix.isa }}/committee-cache-init-*
             build/linux-${{ matrix.isa }}/pending-builder-balance-mainnet*
             build/linux-${{ matrix.isa }}/pending-builder-balance-minimal*
             build/linux-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
@@ -203,7 +227,9 @@ jobs:
             build/windows-${{ matrix.isa }}/genesis-size-*
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
+            build/windows-${{ matrix.isa }}/pubkey-cache-init-*
             build/windows-${{ matrix.isa }}/committee-cache-size-*
+            build/windows-${{ matrix.isa }}/committee-cache-init-*
             build/windows-${{ matrix.isa }}/pending-builder-balance-mainnet*
             build/windows-${{ matrix.isa }}/pending-builder-balance-minimal*
             build/windows-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
@@ -293,8 +319,12 @@ jobs:
           tests/app/start.sh "${{ matrix.qemu }}" build/linux-${{ matrix.isa }}/lantern-minimal vectors/network
       - name: Run direct pubkey cache-size vectors
         run: python3 -I tests/runner/pubkey_cache_size.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        run: python3 -I tests/runner/pubkey_cache_init.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run direct committee cache-size vectors
         run: python3 -I tests/runner/committee_cache_size.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Committee cache-init ABI vectors
+        run: python3 -I tests/runner/committee_cache_init.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run direct pending builder balance vectors
         if: matrix.fork == 'gloas'
         run: |
@@ -606,8 +636,12 @@ jobs:
           fail-on-cache-miss: true
       - name: Run direct pubkey cache-size vectors
         run: python -I tests/runner/pubkey_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        run: python -I tests/runner/pubkey_cache_init.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run direct committee cache-size vectors
         run: python -I tests/runner/committee_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Committee cache-init ABI vectors
+        run: python -I tests/runner/committee_cache_init.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run direct pending builder balance vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -768,6 +802,24 @@ jobs:
           target=macos-${{ matrix.isa }}
           python3 -I tests/runner/pubkey_cache_size.py build "$target" --fork ${{ matrix.fork }}
           python3 -I tests/runner/pubkey_cache_size.py run "$target" --fork ${{ matrix.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/pubkey_cache_init.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/pubkey_cache_init.py run "$target" --fork ${{ matrix.fork }}
+      - name: Bind the pubkey cache initializer to the production image
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_pubkey_cache_init_linked.py "$target" --nm nm \
+            --placement-proof "build/$target/pubkey-cache-init-placement.lean" >"build/$target/pubkey-cache-init-bindings.jsonl"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pubkey-cache-init-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/pubkey-cache-init-bindings.jsonl
+            build/macos-${{ matrix.isa }}/pubkey-cache-init-placement.lean
       - name: Bind the pubkey cache-size code to the production image
         if: matrix.fork == 'phase0'
         run: |
@@ -783,6 +835,8 @@ jobs:
           target=macos-${{ matrix.isa }}
           python3 -I tests/runner/committee_cache_size.py build "$target" --fork ${{ matrix.fork }}
           python3 -I tests/runner/committee_cache_size.py run "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/committee_cache_init.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/committee_cache_init.py run "$target" --fork ${{ matrix.fork }}
       - name: Bind the Apple-linked builder cover-bid code
         if: matrix.fork == 'gloas'
         run: |
@@ -822,11 +876,21 @@ jobs:
         run: |
           target=macos-${{ matrix.isa }}
           python3 -I tests/runner/check_committee_cache_size_linked.py "$target" --nm nm >"build/$target/committee-cache-size-bindings.jsonl"
+          python3 -I tests/runner/check_committee_cache_init_linked.py "$target" --nm nm \
+            --placement-proof "build/$target/committee-cache-init-placement.lean" >"build/$target/committee-cache-init-bindings.jsonl"
       - if: matrix.fork == 'phase0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: committee-cache-size-bindings-macos-${{ matrix.isa }}
           path: build/macos-${{ matrix.isa }}/committee-cache-size-bindings.jsonl
+      - name: Upload the committee cache-init bindings
+        if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: committee-cache-init-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/committee-cache-init-bindings.jsonl
+            build/macos-${{ matrix.isa }}/committee-cache-init-placement.lean
       - name: Run the shell test
         if: matrix.fork == 'phase0'
         run: build/macos-${{ matrix.isa }}/shell-test "$RUNNER_TEMP"

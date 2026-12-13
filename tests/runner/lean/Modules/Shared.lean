@@ -4,6 +4,7 @@ import LanternReference.AllZero
 import LanternReference.Base64Url
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
+import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
 import LanternReference.Common
 import LanternReference.CompressedLen
@@ -92,6 +93,8 @@ import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.OnTickPerSlot
+import LanternReference.PubkeyCacheInit
+import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.SaturatingSub
 import LanternReference.SeenSize
@@ -110,6 +113,7 @@ import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.Baseline
+import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbSize.Arithmetic
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public

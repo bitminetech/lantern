@@ -760,7 +760,10 @@ static uint64_t current_case_len;
 
 /* The next case: its name (not zero ended) and its parts map. */
 static tv next_case(case_file *f, const char **name, uint64_t *name_len) {
-    if (committee_cache) CALL(LF(committee_cache_init), &committee_validators, committee_cache);
+    if (committee_cache && CALL(LF(committee_cache_init), &committee_validators, committee_cache) != 0) {
+        fprintf(stderr, "committee_cache_init status before vector case\n");
+        exit(2);
+    }
     *name_len = rd64(f->data + f->at);
     *name = (const char *)(f->data + f->at + 8);
     NOTE_CASE(*name, *name_len);
