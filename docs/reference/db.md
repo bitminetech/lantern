@@ -55,27 +55,56 @@ lantern_db_size(room, size) -> status
 | `room` | input | `DbRoom` |
 | `size` | output | u64 |
 
+### Caller must
+
+- Provide the full 16 readable bytes of `room` and a readable, writable, eight-byte `size` word. Align both addresses to eight bytes and keep each byte span within the address space.
+- Keep the two spans disjoint and satisfy the core ABI, including a valid return address and stack where applicable. Both capacity words are public and may be any u64. The initial contents of `size` may be arbitrary.
+
 ### Returns
 
-- `LANTERN_OK`: `size` holds `DB_FIXED` plus the bytes of each part.
-- `LANTERN_INVALID_OVERFLOW`: the size is 2^64 or more, or `roots` is not a power of two.
+- `LANTERN_OK` when `room.roots` is a positive power of two and the size fits a u64. `size` holds the exact little-endian u64 result.
+- `LANTERN_INVALID_OVERFLOW` when the root capacity is zero, fails the power-of-two check, or the exact size exceeds the u64 range. All eight bytes of `size` retain their original values.
+
+### Function does
+
+- Computes `64 + room.slots * 104 + room.roots * 8` using the byte sizes of the fixed header, a `DbSlot`, and a root table word.
+- Checks both products, their sum, and the addition of the fixed header before its single write. The root count is read first and invalid root counts can return before reading the slot count.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Reads a file.
+- Writes outside `size` or changes `room`.
+- Calls another function or the OS, reads files, retains pointers, or emits any external effect.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own is eight bytes on x86-64 including the incoming return address. ARM64 and RISC-V use zero bytes.
+- At most 21 modeled instructions on x86-64 and 20 on ARM64 and RISC-V, including return.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_db_size`, with `_` before it on macOS.
+- Symbol: `lantern_db_size` and, in LX builds, `lx_lantern_db_size`, with a leading underscore on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `room`, `size`.
+
+### Effects
+
+- The only persistent change is the eight-byte size store on success. Overflow preserves the output, caller memory and resources.
+
+### Reference
+
+- [Lantern.Reference.DbSize.spec](../../lean/Reference/LanternReference/DbSize.lean) describes the pointer and status contract. It uses this document's [DbRoom](#type-dbroom) and [DbSlot](#type-dbslot) layouts and pinned EthLib's [checked multiplication](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L30) and [checked addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L38).
+
+### Proofs
+
+- The baseline `equal` statements cover the result, byte accesses and preservation, ABI, effects and execution bounds. The `publicTrace` statements compare the data access trace and step count of two executions with the same public room bytes and layout. The `controlTrace` statements compare every retired instruction address up to and including the return. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_db_size/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_db_size/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_db_size/Statement.lean).
+- The return conditions cover modeled floating-point state, including XMM, MXCSR and MMX on x86-64, vector registers and FPSR on ARM64, and the Sail floating-point registers under LP64D. The pinned x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
+- The [linked-image check](../../tests/runner/check_db_size_linked.py) compares the complete function bodies in the target executables with the modeled bodies and checks the direct calls from `lantern_db_init` and `lantern_db_copy`. It checks scalar and LX symbols where available, for both presets, and checks the same leaf and caller transfers in the runners for each fork. The proof requires these code bytes at their runtime placement with the ISA's modeled entry permissions and alignment.
+- The RISC-V Sail proof places the linked instructions and both complete buffer extents in readable scalar-board RAM at addresses in `[0x80000000, 0x100000000)`, with write permission for `size`. Its minimal Linux nonvacuity witness maps the linked entry `0x16a260` at `0x8016a260` with load bias `0x80000000`.
+
+### Test vectors
+
+- The [independent vector generator](../../tests/generator/direct/db_size.py) covers root validation and all four arithmetic overflow checks, with neighboring successful and failing cases. The [direct runner](../../tests/runner/db_size.py) checks output bytes, guard words, retained registers, stack use and both direct callers. Mapped runs execute the exact audited leaf bodies under the corresponding Linux ISA. Native runs link the target ABI assembly and check both direct callers with success, invalid rooms and short output buffers.
 
 ## Function `lantern_db_init`
 

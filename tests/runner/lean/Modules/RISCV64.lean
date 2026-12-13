@@ -22,6 +22,7 @@ import LanternModels.RISCV64.lantern_compute_time_at_slotImage
 import LanternModels.RISCV64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.RISCV64.lantern_copyImage
+import LanternModels.RISCV64.lantern_db_sizeImage
 import LanternModels.RISCV64.lantern_decrease_balanceImage
 import LanternModels.RISCV64.lantern_deposit_tree_rootImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
@@ -156,6 +157,12 @@ import LanternProofs.RISCV64.lantern_compute_time_at_slot.Equal
 import LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.RISCV64.lantern_copy.Equal
+import LanternProofs.RISCV64.lantern_db_size.Decode
+import LanternProofs.RISCV64.lantern_db_size.Equal
+import LanternProofs.RISCV64.lantern_db_size.Execution
+import LanternProofs.RISCV64.lantern_db_size.Fetch
+import LanternProofs.RISCV64.lantern_db_size.Replay
+import LanternProofs.RISCV64.lantern_db_size.Retire
 import LanternProofs.RISCV64.lantern_decrease_balance.Equal
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Copy
 import LanternProofs.RISCV64.lantern_deposit_tree_root.E1Call

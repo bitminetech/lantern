@@ -106,6 +106,15 @@ jobs:
             sh tests/runner/pending_builder_balance.sh build "$1"
             python3 -I tests/runner/check_pending_builder_balance_linked.py "$1" --include-direct >"build/$1/pending-builder-balance-bindings.jsonl"
           ' sh "$target"
+      - name: Bind and build the database sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            python3 -I tests/runner/check_db_size_linked.py "$1" --runners --bodies "$bodies" >"build/$1/db-size-bindings.jsonl"
+            python3 -I tests/runner/db_size.py mapped "build/$1/db-size-bindings.jsonl" "$bodies"
+            python3 -I tests/runner/db_size.py build "$1"
+          ' sh "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-${{ matrix.os }}-${{ matrix.isa }}
@@ -116,6 +125,7 @@ jobs:
           name: build-linux-${{ matrix.isa }}
           path: |
             build/linux-${{ matrix.isa }}/runner-*
+            build/linux-${{ matrix.isa }}/db-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/committee-cache-size-*
             build/linux-${{ matrix.isa }}/pending-builder-balance-mainnet*
@@ -130,6 +140,7 @@ jobs:
           name: build-windows-${{ matrix.isa }}
           path: |
             build/windows-${{ matrix.isa }}/runner-*
+            build/windows-${{ matrix.isa }}/db-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/committee-cache-size-*
             build/windows-${{ matrix.isa }}/pending-builder-balance-mainnet*
@@ -150,6 +161,14 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh macos-${{ matrix.isa }}
+      - name: Run mapped database sizing vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            python3 -I tests/runner/check_db_size_linked.py "$1" --bodies "$bodies" >"build/$1/db-size-mapped.jsonl"
+            python3 -I tests/runner/db_size.py mapped "build/$1/db-size-mapped.jsonl" "$bodies"
+          ' sh "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-macos-${{ matrix.isa }}
@@ -218,6 +237,9 @@ jobs:
           target=linux-${{ matrix.isa }}
           sh tests/runner/pending_builder_balance.sh run "$target"
           python3 -I tests/runner/check_pending_builder_balance_linked.py "$target" --run-mapped "build/$target/pending-builder-balance-bindings.jsonl"
+      - name: Run direct database sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -509,6 +531,9 @@ jobs:
         if: matrix.fork == 'gloas'
         shell: bash
         run: sh tests/runner/pending_builder_balance.sh run windows-${{ matrix.isa }}
+      - name: Run direct database sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -567,6 +592,18 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      - name: Bind the database sizing code and run direct vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_db_size_linked.py "$target" --nm nm --runners >"build/$target/db-size-bindings.jsonl"
+          python3 -I tests/runner/db_size.py build "$target"
+          python3 -I tests/runner/db_size.py run "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100

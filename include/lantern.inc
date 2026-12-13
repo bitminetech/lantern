@@ -1429,7 +1429,7 @@
 .set Db_roots, 40                      /* PartRef of u64; count: the capacity, a power of two */
 .set Db_blocks, 56
 .set DB_FIXED, 64
-.set DbRoom_slots, 0
+.set DbRoom_slots, 0                  /* DbRoom, two little-endian u64s (docs/reference/db.md) */
 .set DbRoom_roots, 8
 .set DbSlot_root, 0
 .set DbSlot_block, 32                  /* 0, or the offset + 1 of the block record */

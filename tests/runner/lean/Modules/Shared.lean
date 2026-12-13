@@ -22,6 +22,7 @@ import LanternReference.ComputeTimeAtSlot
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbSize
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Hash2
@@ -104,6 +105,7 @@ import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.Baseline
+import LanternProofs.DbSize.Arithmetic
 import LanternProofs.SmokeCheck
 
 /-! Modules for Shared. -/
