@@ -3,6 +3,7 @@ import LanternReference.AddFlag
 import LanternReference.Base64Url
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
+import LanternReference.CommitteeCacheSize
 import LanternReference.Common
 import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch
@@ -87,6 +88,7 @@ import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.OnTickPerSlot
+import LanternReference.PubkeyCacheSize
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short
 import LanternReference.U256Lo

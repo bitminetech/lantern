@@ -6,6 +6,8 @@ import Registered.ARM64.lantern_chunk_bound.Statement
 import Registered.ARM64.lantern_chunk_bound.Axioms
 import Registered.ARM64.lantern_compute_epoch_at_slot.Statement
 import Registered.ARM64.lantern_compute_epoch_at_slot.Axioms
+import Registered.ARM64.lantern_committee_cache_size.Statement
+import Registered.ARM64.lantern_committee_cache_size.Axioms
 import Registered.ARM64.lantern_saturating_sub.Statement
 import Registered.ARM64.lantern_saturating_sub.Axioms
 import Registered.ARM64.lantern_is_active_validator.Statement
@@ -190,6 +192,8 @@ import Registered.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Stat
 import Registered.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Axioms
 import Registered.ARM64.lantern_deposit_tree_root.Statement
 import Registered.ARM64.lantern_deposit_tree_root.Axioms
+import Registered.ARM64.lantern_pubkey_cache_size.Statement
+import Registered.ARM64.lantern_pubkey_cache_size.Axioms
 import Registered.ARM64.lantern_merkle_add.Statement
 import Registered.ARM64.lantern_merkle_add.Axioms
 

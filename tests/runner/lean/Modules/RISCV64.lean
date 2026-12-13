@@ -4,6 +4,7 @@ import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
+import LanternModels.RISCV64.lantern_committee_cache_sizeImage
 import LanternModels.RISCV64.lantern_compressed_lenImage
 import LanternModels.RISCV64.lantern_compute_activation_exit_epochImage
 import LanternModels.RISCV64.lantern_compute_attestation_subnet_prefix_bitsImage
@@ -85,6 +86,7 @@ import LanternModels.RISCV64.lantern_max_compressed_lenImage
 import LanternModels.RISCV64.lantern_max_message_sizeImage
 import LanternModels.RISCV64.lantern_merkle_addImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
+import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
 import LanternModels.RISCV64.lantern_u256_loImage
@@ -130,6 +132,13 @@ import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Scalar
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Sites
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Witness
 import LanternProofs.RISCV64.lantern_chunk_bound.Equal
+import LanternProofs.RISCV64.lantern_committee_cache_size.Equal
+import LanternProofs.RISCV64.lantern_committee_cache_size.Execution
+import LanternProofs.RISCV64.lantern_committee_cache_size.Machine
+import LanternProofs.RISCV64.lantern_committee_cache_size.Prefix
+import LanternProofs.RISCV64.lantern_committee_cache_size.Replay
+import LanternProofs.RISCV64.lantern_committee_cache_size.Start
+import LanternProofs.RISCV64.lantern_committee_cache_size.Witness
 import LanternProofs.RISCV64.lantern_compressed_len.Equal
 import LanternProofs.RISCV64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.RISCV64.lantern_compute_attestation_subnet_prefix_bits.Equal
@@ -240,6 +249,12 @@ import LanternProofs.RISCV64.lantern_merkle_add.Setup
 import LanternProofs.RISCV64.lantern_merkle_add.Trace
 import LanternProofs.RISCV64.lantern_merkle_add.Witness
 import LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal
+import LanternProofs.RISCV64.lantern_pubkey_cache_size.Decode
+import LanternProofs.RISCV64.lantern_pubkey_cache_size.Equal
+import LanternProofs.RISCV64.lantern_pubkey_cache_size.Execution
+import LanternProofs.RISCV64.lantern_pubkey_cache_size.Fetch
+import LanternProofs.RISCV64.lantern_pubkey_cache_size.Replay
+import LanternProofs.RISCV64.lantern_pubkey_cache_size.Retire
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
 import LanternProofs.RISCV64.lantern_sha256_short.Equal
 import LanternProofs.RISCV64.lantern_u256_lo.Equal

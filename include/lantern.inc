@@ -663,6 +663,15 @@
 .set PUBKEY_SYNC, PUBKEY_SIGS + SIG_TABLE_BYTES   /* the SyncIndices of a PubkeyCache: valid, then SYNC_COMMITTEE_SIZE indices */
 .set PUBKEY_SYNC_BYTES, (8 + 8 * SYNC_COMMITTEE_SIZE + 63) & ~63
 .set PUBKEY_ENTRIES, PUBKEY_SYNC + PUBKEY_SYNC_BYTES    /* the offset of a PubkeyCache's entries */
+/* lantern_pubkey_cache_size: aligned LE u64 input and separate LE u64 output.
+ * See docs/reference/block-processing.md#function-lantern_pubkey_cache_size.
+ * Halve the limit and the even layout constants before division so the
+ * assembler need not divide an unsigned integer greater than INT64_MAX.
+ */
+.if (PUBKEY_ENTRIES | CRYPTO_BLS_ENTRY_BYTES) & 1
+.error "PubkeyCache size limit requires an even prefix and entry size"
+.endif
+.set PUBKEY_MAX_VALIDATORS, (0x7fffffffffffffff - PUBKEY_ENTRIES / 2) / (CRYPTO_BLS_ENTRY_BYTES / 2)
 .set SigTable_used, 0                       /* bytes of its entries */
 .set SigTable_room, 8                       /* bytes it has for entries */
 .set SigTable_entries, 16

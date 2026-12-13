@@ -153,15 +153,22 @@ LOCAL_FUNCTION lantern_committee_find
     ret
 END_FUNCTION lantern_committee_find
 
+/* The size is the preset-dependent base plus 32 bytes per validator.
+ * Check floor((UINT64_MAX - base) / 32) before arithmetic or output stores.
+ */
+.set .Lcommittee_cache_base, COMMITTEE_CACHE_FIXED + COMMITTEE_CACHE_ENTRIES * (CommitteeEntry__mem + LIST_FIXED + KEYSUM_BLOCK_BYTES)
 SPEC_FUNCTION committee_cache_size
     FRAME 16
-    mov     (%rdi), %rax
-    lea     (CommitteeEntry__mem + LIST_FIXED + KEYSUM_BLOCK_BYTES)(,%rax,8), %rax   # with its block of key sums
-    imul    $COMMITTEE_CACHE_ENTRIES, %rax, %rax
-    add     $COMMITTEE_CACHE_FIXED, %rax
-    mov     %rax, (%rsi)
+    mov     (%rdi), %rcx
+    movabs  $(0x07ffffffffffffff - (.Lcommittee_cache_base >> 5)), %rdx
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    cmp     %rdx, %rcx
+    ja      1f
+    shl     $5, %rcx
+    add     $.Lcommittee_cache_base, %rcx
+    mov     %rcx, (%rsi)
     xor     %eax, %eax
-    UNFRAME 16
+1:  UNFRAME 16
 SPEC_END committee_cache_size
 
 SPEC_FUNCTION committee_cache_init
@@ -189,10 +196,16 @@ SPEC_END committee_cache_init
 
 SPEC_FUNCTION pubkey_cache_size
     FRAME 16
-    imul    $CRYPTO_BLS_ENTRY_BYTES, (%rdi), %rax
+    mov     (%rdi), %rax
+    movabs  $PUBKEY_MAX_VALIDATORS, %rcx
+    cmp     %rcx, %rax
+    ja      9f
+    imul    $CRYPTO_BLS_ENTRY_BYTES, %rax, %rax
     add     $PUBKEY_ENTRIES, %rax       # and the SigTable and SyncIndices before the entries
     mov     %rax, (%rsi)
     xor     %eax, %eax
+    UNFRAME 16
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     UNFRAME 16
 SPEC_END pubkey_cache_size
 

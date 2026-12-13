@@ -261,6 +261,39 @@
           ]
         }
       },
+      "lantern_committee_cache_size": {
+        "contract": "Lantern.Reference.CommitteeCacheSize",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_committee_cache_size.equal",
+          "step_bound": "Lantern.X86_64.lantern_committee_cache_size.stepBound",
+          "machine": "Lantern.X86_64.lantern_committee_cache_size.abiMachine",
+          "public_trace": "Lantern.X86_64.lantern_committee_cache_size.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_committee_cache_size.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_committee_cache_size.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_committee_cache_size.equal",
+          "step_bound": "Lantern.ARM64.lantern_committee_cache_size.stepBound",
+          "machine": "Lantern.ARM64.lantern_committee_cache_size.abiMachine",
+          "public_trace": "Lantern.ARM64.lantern_committee_cache_size.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_committee_cache_size.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_committee_cache_size.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_committee_cache_size.equal",
+          "step_bound": "Lantern.RISCV64.lantern_committee_cache_size.stepBound",
+          "machine": "Lantern.RISCV64.lantern_committee_cache_size.machine",
+          "public_trace": "Lantern.RISCV64.lantern_committee_cache_size.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_committee_cache_size.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_committee_cache_size.Equal"
+          ]
+        }
+      },
       "lantern_saturating_sub": {
         "contract": "Lantern.Reference.SaturatingSub",
         "x86_64": {
@@ -3294,6 +3327,39 @@
           "non_vacuity": "Lantern.RISCV64.lantern_deposit_tree_root.nonVacuity",
           "modules": [
             "LanternProofs.RISCV64.lantern_deposit_tree_root.Equal"
+          ]
+        }
+      },
+      "lantern_pubkey_cache_size": {
+        "contract": "Lantern.Reference.PubkeyCacheSize",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_pubkey_cache_size.equal",
+          "step_bound": "Lantern.X86_64.lantern_pubkey_cache_size.stepBound",
+          "machine": "Lantern.X86_64.lantern_pubkey_cache_size.machine",
+          "public_trace": "Lantern.X86_64.lantern_pubkey_cache_size.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_pubkey_cache_size.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_pubkey_cache_size.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_pubkey_cache_size.equal",
+          "step_bound": "Lantern.ARM64.lantern_pubkey_cache_size.stepBound",
+          "machine": "Lantern.ARM64.lantern_pubkey_cache_size.machine",
+          "public_trace": "Lantern.ARM64.lantern_pubkey_cache_size.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_pubkey_cache_size.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_pubkey_cache_size.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_pubkey_cache_size.equal",
+          "step_bound": "Lantern.RISCV64.lantern_pubkey_cache_size.stepBound",
+          "machine": "Lantern.RISCV64.lantern_pubkey_cache_size.machine",
+          "public_trace": "Lantern.RISCV64.lantern_pubkey_cache_size.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_pubkey_cache_size.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_pubkey_cache_size.Equal"
           ]
         }
       },

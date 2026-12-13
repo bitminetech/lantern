@@ -134,6 +134,7 @@ LOCAL_FUNCTION lantern_app_state_cache
     add     x1, sp, #24
     ldr     x15, [x19, #APP_FORK]
     FORK_CALL committee_cache_size
+    cbnz    x0, 2f
     ldr     x0, [sp, #24]
     bl      lantern_app_map
     cbz     x0, 2f
@@ -149,6 +150,7 @@ LOCAL_FUNCTION lantern_app_state_cache
     add     x1, sp, #24
     ldr     x15, [x19, #APP_FORK]
     FORK_CALL pubkey_cache_size
+    cbnz    x0, 3f
     ldr     x0, [sp, #24]
     bl      lantern_app_map
     cbz     x0, 3f

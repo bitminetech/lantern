@@ -4887,13 +4887,26 @@ lantern_committee_cache_size(validators, size) -> status
 | `validators` | input | u64: the number of validators |
 | `size` | output | u64 |
 
+### Caller must
+
+- Provide a readable 8-byte `validators` buffer and a writable 8-byte `size` buffer, each aligned to 8 bytes and disjoint from one another, the code and the stack.
+- Use the size only after checking that the call succeeded.
+
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK` (0) when the computed size fits in a u64. The function writes that size.
+- `LANTERN_INVALID_OVERFLOW` (4) when the computed size exceeds the largest u64. The function preserves all eight output bytes.
 
 ### Function does
 
-- `COMMITTEE_CACHE_FIXED` + `COMMITTEE_CACHE_ENTRIES` * (`CommitteeEntry__mem` + 24 + 8 * `validators` + `KEYSUM_BLOCK_BYTES`) bytes.
+- Computes `COMMITTEE_CACHE_FIXED` + `COMMITTEE_CACHE_ENTRIES` * (`CommitteeEntry__mem` + 24 + 8 * `validators` + `KEYSUM_BLOCK_BYTES`) bytes.
+- Accepts every u64 validator count. All counts through the preset's validator registry limit fit in a u64 size.
+- Treats the validator count as public. It determines whether the function writes a size or returns overflow.
+
+### Reference
+
+- [Lantern cache layout and checked sizing specification](../../lean/Reference/LanternReference/CommitteeCacheSize.lean).
+- [ETHLIB preset fields](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean#L227-L247), [ETHLIB Preset projections](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean#L303-L310) and [ETHLIB checked u64 conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L46-L53).
 
 ### Function never
 
@@ -4910,6 +4923,16 @@ lantern_committee_cache_size(validators, size) -> status
 - Symbol: `lantern_<fork>_committee_cache_size` in the object of every fork, with `_` before it on macOS; `lantern_committee_cache_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `size`.
+
+### Proofs
+
+- **x86-64** checks the return state, 32-byte frame, 12-step bound and public trace for Linux, Windows and macOS. The model checks MXCSR and the ABI vector harness also checks x87 control-word preservation. [`equal` and `publicTrace` statements](../../tests/runner/lean/Registered/X86_64/lantern_committee_cache_size/Statement.lean).
+- **ARM64** checks the return state, 32-byte frame, 15-step bound and public trace for Linux, Windows and macOS. The return proof includes X18, X19–X30, all vector registers and FPSR. The ABI vector harness also checks FPCR preservation. [`equal` and `publicTrace` statements](../../tests/runner/lean/Registered/ARM64/lantern_committee_cache_size/Statement.lean).
+- **RISC-V** checks the return state, 32-byte frame, 16-step bound and public trace for Linux. The pinned Sail model proves LP64D floating-point register and status preservation. The proof uses the physical RAM window `[0x80000000, 0x100000000)`. [`equal` and `publicTrace` statements](../../tests/runner/lean/Registered/RISCV64/lantern_committee_cache_size/Statement.lean).
+
+### Linked executables
+
+The linked-image check verifies the exact leaf bytes, call destinations and overflow fallback across Linux, Windows and macOS. The runtime vectors exercise both presets, the overflow boundary and byte preservation. The mapped RISC-V witness uses the final Linux minimal phase0 entry and return addresses rebased by `0x80000000`. The loader establishes the modeled code placement and permissions, and the caller establishes the argument and stack spans. [Executable checker](../../tests/runner/check_committee_cache_size_linked.py) · [Direct vectors](../../tests/runner/committee_cache_size.py).
 
 ## Function `lantern_committee_cache_init`
 
@@ -4951,7 +4974,7 @@ lantern_committee_cache_init(validators, cache) -> status
 
 ## Function `lantern_pubkey_cache_size`
 
-The bytes of a `PubkeyCache` for a number of validators.
+Computes the bytes required for a `PubkeyCache` with the requested capacity.
 
 ### Signature
 
@@ -4963,32 +4986,60 @@ lantern_pubkey_cache_size(validators, size) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `validators` | input | u64: the number of validators |
-| `size` | output | u64 |
+| `validators` | input | Pointer to a little-endian `u64` count |
+| `size` | output | Pointer to a little-endian `u64` byte size |
 
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK` (0) when the exact size fits in a `u64`.
+- `LANTERN_INVALID_OVERFLOW` (4) when the exact size exceeds `2^64 - 1`. All eight bytes at `size` retain their entry values.
+
+### Caller must
+
+- Provide an 8-byte aligned, readable count and an 8-byte aligned, writable output. Supply the two full eight-byte ranges independently. The ranges must fit in the address space and be byte-disjoint.
+- Keep both ranges live throughout the call, protect the count from concurrent writes, and own the output exclusively. Provide the stack, return address and loaded code required by the core ABI.
+- Check the status before reading the result or obtaining storage for a cache. The app continues along its optional-cache path when the requested size overflows.
+- Treat the requested count, addresses, preset and fork as public when preparing and invoking the function. The fit decision may be disclosed through status and the branch trace.
 
 ### Function does
 
-- `PUBKEY_ENTRIES` + `CRYPTO_BLS_ENTRY_BYTES` * `validators` bytes (asm-crypto `include/bls12381.inc`): the fixed fields, the [`SigTable`](#type-sigtable), the SyncIndices, then the entries.
+- Computes `PUBKEY_ENTRIES + CRYPTO_BLS_ENTRY_BYTES * validators` in exact arithmetic. The preset-specific prefix contains the four fixed fields, the [SigTable](#type-sigtable) and the aligned SyncIndices. Each entry occupies 152 bytes.
+- Accepts the entire `u64` count domain. On success it stores exactly one `u64`, ignoring the previous output contents.
+- Branches on whether the requested size fits. Its instruction and address traces depend on that public decision and the public addresses.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Writes through `validators` or changes memory outside its stack and the successful output.
+- Invokes a callee, allocates or acquires a resource, makes an OS call, or retains a pointer.
+
+### Effects
+
+- The only persistent effect is the eight-byte size store on success. Overflow leaves the caller's memory and resources unchanged.
 
 ### Limits
 
 - Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- The fixed prefixes occupy 33,558,624 bytes for mainnet and 33,554,784 bytes for minimal. The greatest capacities with representable sizes are 121,360,158,379,447,322 and 121,360,158,379,447,347 validators, respectively.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_pubkey_cache_size` in the object of every fork, with `_` before it on macOS; `lantern_pubkey_cache_size` inside the object.
+- Symbol: `lantern_<fork>_pubkey_cache_size` and, in LX builds, `lx_lantern_<fork>_pubkey_cache_size`, with a leading underscore on macOS. The spelling inside each fork object is `lantern_pubkey_cache_size`.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `size`.
+
+### Reference
+
+- [Lantern.Reference.PubkeyCacheSize.spec](../../lean/Reference/LanternReference/PubkeyCacheSize.lean) defines the pointer and status contract using the [PubkeyCache layout](#type-pubkeycache), the pinned [asm-crypto entry layout](https://github.com/bitminetech/asm-crypto/blob/160e3959870a236ec4affc7b8c9d89bd58dbb77e/docs/reference/bls-signatures.md#type-blskeycache), and pinned EthLib's [preset constants](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean) and [checked arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean). The proof of the threshold uses the exact unbounded size. The protocol validator limit fits under both thresholds.
+
+### Proofs
+
+- The baseline `equal` statements cover status, output, memory preservation, permitted accesses, return ABI, bounds and effects. The corresponding `publicTrace` statements cover the public-data trace. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_pubkey_cache_size/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_pubkey_cache_size/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_pubkey_cache_size/Statement.lean).
+- The [linked-image check](../../tests/runner/check_pubkey_cache_size_linked.py) binds the proof image to the exact callable bodies at their linked virtual addresses and verifies the matching fork and LX targets and caller overflow guards. It relies on the assembler, linker, extraction tools and loader to provide the recorded immutable text under the platform's load mapping.
+
+### Test vectors
+
+- The [independent vector generator](../../tests/generator/direct/pubkey_cache_size.py) calculates the expected size from the documented layout. Cases cover zero, the protocol validator limit, both preset-specific overflow boundaries and the full count domain. The [direct vector runner](../../tests/runner/pubkey_cache_size.py) checks the status, output, guard words, retained registers and stack watermark with different initial output bytes. For mapped evidence, it executes the checked linked leaf spans under the corresponding Linux ISA calling convention. Native linked runs exercise the target format and ABI directly.
 
 ## Function `lantern_pubkey_cache_init`
 
@@ -6503,7 +6554,7 @@ An epoch and the blob limit from it.
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/operations/<handler>/` of each fork, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - Cases with `bls_setting` 2 were made with signature checks turned off. `runner-<preset>` skips them; `runner-<preset>-bls-off` runs only them, with the three asm-crypto signature checks replaced by tests/runner/bls_off.c as in the spec's test mode.
-- Each runner process keeps one `PubkeyCache` of lantern_pubkey_cache_size(4096), named at `CONFIG_PUBKEY_CACHE` of every call's config; `runner-<preset>-bls-off` names none, as the spec's tests with signatures off check no key.
+- Each runner process keeps one `PubkeyCache` sized by a successful lantern_pubkey_cache_size call for 4096 validators, named at `CONFIG_PUBKEY_CACHE` of every call's config; `runner-<preset>-bls-off` names none, as the spec's tests with signatures off check no key.
 - Each runner process keeps one `CommitteeCache` of lantern_committee_cache_size(4096); the config of every call names it at `CONFIG_COMMITTEE_CACHE`, and lantern_committee_cache_init empties it before each case, so the states of one case are those of one chain.
 
 ## Results

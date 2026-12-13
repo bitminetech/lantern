@@ -159,20 +159,24 @@ LOCAL_FUNCTION lantern_committee_find
     ret
 END_FUNCTION lantern_committee_find
 
-/* Locals: sp+16 size. */
+/* The size is the preset-dependent base plus 32 bytes per validator.
+ * Check floor((UINT64_MAX - base) / 32) before arithmetic or output stores.
+ */
+.set .Lcommittee_cache_base, COMMITTEE_CACHE_FIXED + COMMITTEE_CACHE_ENTRIES * (CommitteeEntry__mem + LIST_FIXED + KEYSUM_BLOCK_BYTES)
 SPEC_FUNCTION committee_cache_size
     FRAME 16
     ldr     x9, [x0]
-    lsl     x9, x9, #3
-    add     x9, x9, #(CommitteeEntry__mem + LIST_FIXED)
-    MOVQ    x10, KEYSUM_BLOCK_BYTES         /* and the entry's block of key sums */
-    add     x9, x9, x10
-    mov     x10, #COMMITTEE_CACHE_ENTRIES
-    mul     x9, x9, x10
-    add     x9, x9, #COMMITTEE_CACHE_FIXED
+    movz    x10, #(.Lcommittee_cache_base & 0xffff)
+    movk    x10, #(.Lcommittee_cache_base >> 16), lsl #16
+    mvn     x11, x10
+    lsr     x11, x11, #5
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    cmp     x9, x11
+    b.hi    1f
+    add     x9, x10, x9, lsl #5
     str     x9, [x1]
     mov     x0, #LANTERN_OK
-    UNFRAME 16
+1:  UNFRAME 16
 SPEC_END committee_cache_size
 
 SPEC_FUNCTION committee_cache_init
@@ -205,6 +209,9 @@ SPEC_END committee_cache_init
 SPEC_FUNCTION pubkey_cache_size
     FRAME 16
     ldr     x9, [x0]
+    MOVQ    x10, PUBKEY_MAX_VALIDATORS
+    cmp     x9, x10
+    b.hi    9f
     mov     x10, #CRYPTO_BLS_ENTRY_BYTES
     mul     x9, x9, x10
     add     x9, x9, #CRYPTO_BLS_CACHE_FIXED
@@ -212,6 +219,8 @@ SPEC_FUNCTION pubkey_cache_size
     add     x9, x9, x10
     str     x9, [x1]
     mov     x0, #LANTERN_OK
+    UNFRAME 16
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
     UNFRAME 16
 SPEC_END pubkey_cache_size
 

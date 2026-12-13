@@ -85,6 +85,20 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh ${{ matrix.os }}-${{ matrix.isa }}
+      - name: Bind and build the pubkey cache-size checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_pubkey_cache_size_linked.py "$1" >"build/$1/pubkey-cache-size-bindings.jsonl"
+            python3 -I tests/runner/pubkey_cache_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the committee cache-size checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_committee_cache_size_linked.py "$1" >"build/$1/committee-cache-size-bindings.jsonl"
+            python3 -I tests/runner/committee_cache_size.py build "$1"
+          ' sh "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-${{ matrix.os }}-${{ matrix.isa }}
@@ -95,6 +109,8 @@ jobs:
           name: build-linux-${{ matrix.isa }}
           path: |
             build/linux-${{ matrix.isa }}/runner-*
+            build/linux-${{ matrix.isa }}/pubkey-cache-size-*
+            build/linux-${{ matrix.isa }}/committee-cache-size-*
             build/linux-${{ matrix.isa }}/shell-test
             build/linux-${{ matrix.isa }}/lantern-minimal
             build/linux-${{ matrix.isa }}/lantern-mainnet
@@ -104,6 +120,8 @@ jobs:
           name: build-windows-${{ matrix.isa }}
           path: |
             build/windows-${{ matrix.isa }}/runner-*
+            build/windows-${{ matrix.isa }}/pubkey-cache-size-*
+            build/windows-${{ matrix.isa }}/committee-cache-size-*
             build/windows-${{ matrix.isa }}/shell-test.exe
             build/windows-${{ matrix.isa }}/lantern-minimal.exe
 
@@ -177,6 +195,10 @@ jobs:
         run: |
           chmod +x build/linux-${{ matrix.isa }}/lantern-minimal
           tests/app/start.sh "${{ matrix.qemu }}" build/linux-${{ matrix.isa }}/lantern-minimal vectors/network
+      - name: Run direct pubkey cache-size vectors
+        run: python3 -I tests/runner/pubkey_cache_size.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct committee cache-size vectors
+        run: python3 -I tests/runner/committee_cache_size.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -460,6 +482,10 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      - name: Run direct pubkey cache-size vectors
+        run: python -I tests/runner/pubkey_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct committee cache-size vectors
+        run: python -I tests/runner/committee_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -525,6 +551,36 @@ jobs:
         run: |
           set -o pipefail
           tests/runner/macos.sh vectors | tee results-macos-${{ matrix.isa }}-${{ matrix.fork }}.txt
+      - name: Run direct pubkey cache-size vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/pubkey_cache_size.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/pubkey_cache_size.py run "$target" --fork ${{ matrix.fork }}
+      - name: Bind the pubkey cache-size code to the production image
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_pubkey_cache_size_linked.py "$target" --nm nm >"build/$target/pubkey-cache-size-bindings.jsonl"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pubkey-cache-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/pubkey-cache-size-bindings.jsonl
+      - name: Run direct committee cache-size vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/committee_cache_size.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/committee_cache_size.py run "$target" --fork ${{ matrix.fork }}
+      - name: Bind the committee cache-size code to the production image
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_committee_cache_size_linked.py "$target" --nm nm >"build/$target/committee-cache-size-bindings.jsonl"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: committee-cache-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/committee-cache-size-bindings.jsonl
       - name: Run the shell test
         if: matrix.fork == 'phase0'
         run: build/macos-${{ matrix.isa }}/shell-test "$RUNNER_TEMP"

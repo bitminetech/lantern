@@ -134,6 +134,8 @@ LOCAL_FUNCTION lantern_app_state_cache
     lea     8(%rsp), %rsi
     mov     APP_FORK(%rbx), %r10
     FORK_CALL committee_cache_size
+    test    %rax, %rax
+    jnz     2f
     mov     8(%rsp), %rdi
     call    lantern_app_map
     test    %rax, %rax
@@ -149,6 +151,8 @@ LOCAL_FUNCTION lantern_app_state_cache
     lea     8(%rsp), %rsi
     mov     APP_FORK(%rbx), %r10
     FORK_CALL pubkey_cache_size
+    test    %rax, %rax
+    jnz     3f
     mov     8(%rsp), %rdi
     call    lantern_app_map
     test    %rax, %rax

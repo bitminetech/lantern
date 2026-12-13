@@ -4,6 +4,7 @@ import LanternModels.ARM64.lantern_add_flagImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
 import LanternModels.ARM64.lantern_chunk_boundImage
+import LanternModels.ARM64.lantern_committee_cache_sizeImage
 import LanternModels.ARM64.lantern_compressed_lenImage
 import LanternModels.ARM64.lantern_compute_activation_exit_epochImage
 import LanternModels.ARM64.lantern_compute_attestation_subnet_prefix_bitsImage
@@ -85,6 +86,7 @@ import LanternModels.ARM64.lantern_max_compressed_lenImage
 import LanternModels.ARM64.lantern_max_message_sizeImage
 import LanternModels.ARM64.lantern_merkle_addImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
+import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_sha256_shortImage
 import LanternModels.ARM64.lantern_u256_loImage
@@ -109,6 +111,12 @@ import LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.CalleeTrace
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.Equal
 import LanternProofs.ARM64.lantern_chunk_bound.Equal
+import LanternProofs.ARM64.lantern_committee_cache_size.ABI
+import LanternProofs.ARM64.lantern_committee_cache_size.Equal
+import LanternProofs.ARM64.lantern_committee_cache_size.Execution
+import LanternProofs.ARM64.lantern_committee_cache_size.Memory
+import LanternProofs.ARM64.lantern_committee_cache_size.Prefix
+import LanternProofs.ARM64.lantern_committee_cache_size.Replay
 import LanternProofs.ARM64.lantern_compressed_len.Equal
 import LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal
@@ -206,6 +214,11 @@ import LanternProofs.ARM64.lantern_merkle_add.Spec
 import LanternProofs.ARM64.lantern_merkle_add.Trace
 import LanternProofs.ARM64.lantern_merkle_add.Witness
 import LanternProofs.ARM64.lantern_on_tick_per_slot.Equal
+import LanternProofs.ARM64.lantern_pubkey_cache_size.Arithmetic
+import LanternProofs.ARM64.lantern_pubkey_cache_size.Equal
+import LanternProofs.ARM64.lantern_pubkey_cache_size.Execution
+import LanternProofs.ARM64.lantern_pubkey_cache_size.Memory
+import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_sha256_short.Equal
 import LanternProofs.ARM64.lantern_u256_lo.Equal

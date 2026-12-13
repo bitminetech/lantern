@@ -4308,6 +4308,8 @@ lantern_app_state_cache(bytes)
 ### Function does
 
 - Makes a StateCache, a CommitteeCache and a PubkeyCache for `bytes` / 121 + 65536 validators, at `CONFIG_STATE_CACHE` and `CONFIG_COMMITTEE_CACHE` of the app's config.
+- If the CommitteeCache size overflows, skips its allocation and initialization and proceeds with preparing the PubkeyCache.
+- If the PubkeyCache size overflows, returns without allocating or initializing that cache.
 - With no memory, makes none.
 
 ### Function never

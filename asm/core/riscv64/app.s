@@ -140,6 +140,7 @@ LOCAL_FUNCTION lantern_app_state_cache
     addi    a1, sp, 8
     LDQ     t6, s1, APP_FORK
     FORK_CALL committee_cache_size
+    bnez    a0, 2f
     ld      a0, 8(sp)
     call    lantern_app_map
     beqz    a0, 2f
@@ -156,6 +157,7 @@ LOCAL_FUNCTION lantern_app_state_cache
     addi    a1, sp, 8
     LDQ     t6, s1, APP_FORK
     FORK_CALL pubkey_cache_size
+    bnez    a0, 3f
     ld      a0, 8(sp)
     call    lantern_app_map
     beqz    a0, 3f

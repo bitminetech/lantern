@@ -1159,7 +1159,10 @@ static void load_config(const char *dir) {
         }
         wr64(state_cache + 16, (uint64_t)(uintptr_t)runner_pool);
     }
-    CALL(LF(committee_cache_size), &committee_validators, &csize);
+    if (CALL(LF(committee_cache_size), &committee_validators, &csize) != 0) {
+        fprintf(stderr, "committee_cache_size status\n");
+        exit(2);
+    }
     committee_cache = buffer(csize);
     wr64(committee_cache, csize);
     if (CALL(LF(committee_cache_init), &committee_validators, committee_cache) != 0) {
@@ -1168,7 +1171,10 @@ static void load_config(const char *dir) {
     }
     wr64(config + CONFIG_COMMITTEE_CACHE, (uint64_t)(uintptr_t)committee_cache);
 #ifndef BLS_OFF /* the spec's tests with signatures off check no key: no PubkeyCache there (block-processing.md) */
-    CALL(LF(pubkey_cache_size), &committee_validators, &csize);
+    if (CALL(LF(pubkey_cache_size), &committee_validators, &csize) != 0) {
+        fprintf(stderr, "pubkey_cache_size status\n");
+        exit(2);
+    }
     uint8_t *pubkey_cache = buffer(csize);
     wr64(pubkey_cache, csize);
     if (CALL(LF(pubkey_cache_init), &committee_validators, pubkey_cache) != 0) {

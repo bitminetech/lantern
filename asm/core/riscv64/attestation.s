@@ -169,19 +169,23 @@ LOCAL_FUNCTION lantern_committee_find
     ret
 END_FUNCTION lantern_committee_find
 
+/* The size is the preset-dependent base plus 32 bytes per validator.
+ * Check floor((UINT64_MAX - base) / 32) before arithmetic or output stores.
+ */
+.set .Lcommittee_cache_base, COMMITTEE_CACHE_FIXED + COMMITTEE_CACHE_ENTRIES * (CommitteeEntry__mem + LIST_FIXED + KEYSUM_BLOCK_BYTES)
 SPEC_FUNCTION committee_cache_size
     FRAME 16
     ld      t0, 0(a0)
-    slli    t0, t0, 3
-    addi    t0, t0, CommitteeEntry__mem + LIST_FIXED
-    li      t1, KEYSUM_BLOCK_BYTES          # and the entry's block of key sums
+    li      t1, .Lcommittee_cache_base
+    not     t2, t1
+    srli    t2, t2, 5
+    li      a0, LANTERN_INVALID_OVERFLOW
+    bltu    t2, t0, 1f
+    slli    t0, t0, 5
     add     t0, t0, t1
-    li      t1, COMMITTEE_CACHE_ENTRIES
-    mul     t0, t0, t1
-    addi    t0, t0, COMMITTEE_CACHE_FIXED
     sd      t0, 0(a1)
     li      a0, LANTERN_OK
-    UNFRAME 16
+1:  UNFRAME 16
 SPEC_END committee_cache_size
 
 SPEC_FUNCTION committee_cache_init
@@ -212,12 +216,16 @@ SPEC_END committee_cache_init
 SPEC_FUNCTION pubkey_cache_size
     FRAME 16
     ld      t0, 0(a0)
+    li      t1, PUBKEY_MAX_VALIDATORS
+    bltu    t1, t0, 9f
     li      t1, CRYPTO_BLS_ENTRY_BYTES
     mul     t0, t0, t1
     li      t1, PUBKEY_ENTRIES          # and the SigTable and SyncIndices before the entries
     add     t0, t0, t1
     sd      t0, 0(a1)
     li      a0, LANTERN_OK
+    UNFRAME 16
+9:  li      a0, LANTERN_INVALID_OVERFLOW
     UNFRAME 16
 SPEC_END pubkey_cache_size
 
