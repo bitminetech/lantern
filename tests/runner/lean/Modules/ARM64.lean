@@ -2,6 +2,7 @@
 import LanternModels.ARM64
 import LanternModels.ARM64.lantern_add_flagImage
 import LanternModels.ARM64.lantern_base64urlImage
+import LanternModels.ARM64.lantern_can_builder_cover_bidImage
 import LanternModels.ARM64.lantern_chunk_boundImage
 import LanternModels.ARM64.lantern_compressed_lenImage
 import LanternModels.ARM64.lantern_compute_activation_exit_epochImage
@@ -104,6 +105,9 @@ import LanternProofs.ARM64.lantern_base64url.Decode
 import LanternProofs.ARM64.lantern_base64url.Equal
 import LanternProofs.ARM64.lantern_base64url.Loop
 import LanternProofs.ARM64.lantern_base64url.Steps
+import LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI
+import LanternProofs.ARM64.lantern_can_builder_cover_bid.CalleeTrace
+import LanternProofs.ARM64.lantern_can_builder_cover_bid.Equal
 import LanternProofs.ARM64.lantern_chunk_bound.Equal
 import LanternProofs.ARM64.lantern_compressed_len.Equal
 import LanternProofs.ARM64.lantern_compute_activation_exit_epoch.Equal

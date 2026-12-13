@@ -1759,21 +1759,29 @@ lantern_can_builder_cover_bid(state, builder_index, bid_amount, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds 1 or 0.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder.
-- `LANTERN_INVALID_OVERFLOW`: a sum passes 2^64 - 1.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder. `out` holds 0.
+- `LANTERN_INVALID_OVERFLOW`: pending withdrawals and payments, or their sum with `MIN_DEPOSIT_AMOUNT`, exceed `2^64 - 1`. `out` holds 0.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a valid, 8-byte-aligned Gloas `BeaconState` with its complete allocated extent readable. Its size header and each `PartRef` must fit the extent. In memory, the builder entries fit between the builders and pending-withdrawals offsets, and the withdrawal entries fit before the latest execution payload bid.
+- Pass two readable, 8-byte-aligned u64 inputs and a writable, 8-byte-aligned u64 output. Keep the output disjoint from both input words and the entire state extent.
+- Supply the core ABI stack and return state. Keep the stack separate from the input, output, and linked executable regions.
+
+### Function does
+
+- Clear `out` and check the unsigned builder index against the builder count.
+- Read the selected builder's pending withdrawals and payments through `lantern_get_pending_balance_to_withdraw_for_builder`. Check the sum with `MIN_DEPOSIT_AMOUNT` for overflow.
+- Return whether the builder's balance covers that sum and the bid. An insufficient balance yields `LANTERN_OK` with `out` equal to 0.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies the state or either input word, including on an error.
+- Makes an OS call or keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Own stack use is 112 bytes on each ISA, including the incoming return address on x86-64. The total along the call chain is 120 bytes on x86-64 and 112 bytes on ARM64 and RISC-V.
 
 ### ABI
 
@@ -1781,6 +1789,16 @@ lantern_can_builder_cover_bid(state, builder_index, bid_amount, out) -> status
 - Symbol: `lantern_<fork>_can_builder_cover_bid` in the object of gloas, with `_` before it on macOS; `lantern_can_builder_cover_bid` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `bid_amount`, `out`.
+
+### Reference
+
+- The reference is [EthLib `canBuilderCoverBid`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Builders.lean#L117) at `1db5572e8a2fe0b0404741f619511cb9f2a496ef`. The [Lean contract](../../lean/Reference/LanternReference/CanBuilderCoverBid.lean) checks status, output, and preservation across the full caller-owned state extent.
+
+### Proofs
+
+- The [x86-64 `equal` statement](../../tests/runner/lean/Registered/X86_64/lantern_can_builder_cover_bid/Statement.lean), [ARM64 `equal` statement](../../tests/runner/lean/Registered/ARM64/lantern_can_builder_cover_bid/Statement.lean), and [RISC-V `equal` statement](../../tests/runner/lean/Registered/RISCV64/lantern_can_builder_cover_bid/Statement.lean) cover both presets under the core ABI, including the loaded caller and callee images. The architectural trace treats the read permissions, input extents, input contents, and machine configuration as public. The caller supplies valid accessible memory and the linked images are loaded as immutable executable text.
+- The registered return predicates cover the core integer ABI. Additional floating-point preservation obligations include LP64D `fs0`–`fs11` in the Sail state, whose return predicate also omits FCSR. Other obligations include AAPCS64 `v8`–`v15` low halves, and SysV MXCSR control bits. The pinned ARM64 model omits FPCR and the pinned x86-64 model omits the x87 control word.
+- The [linked artifact checks](../../tests/runner/check_can_builder_cover_bid_link.py) bind the signed direct call and reachable caller and callee instructions in each executable. The [Lean vector source](../../tests/generator/can_builder_cover_bid.lean) and [compiled runner](../../tests/runner/can_builder_cover_bid.sh) exercise both presets.
 
 ## Function `lantern_initiate_builder_exit`
 

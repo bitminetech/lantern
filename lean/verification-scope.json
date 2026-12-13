@@ -162,6 +162,39 @@
       }
     },
     "functions": {
+      "lantern_can_builder_cover_bid": {
+        "contract": "Lantern.Reference.CanBuilderCoverBid.ABI",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_can_builder_cover_bid.equal",
+          "step_bound": "Lantern.X86_64.lantern_can_builder_cover_bid.stepBound",
+          "machine": "Lantern.X86_64.lantern_can_builder_cover_bid.machine",
+          "public_trace": "Lantern.X86_64.lantern_can_builder_cover_bid.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_can_builder_cover_bid.nonVacuity",
+          "modules": [
+            "LanternProofs.X86_64.lantern_can_builder_cover_bid.ABI"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_can_builder_cover_bid.equal",
+          "step_bound": "Lantern.ARM64.lantern_can_builder_cover_bid.stepBound",
+          "machine": "Lantern.ARM64.lantern_can_builder_cover_bid.machine",
+          "public_trace": "Lantern.ARM64.lantern_can_builder_cover_bid.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_can_builder_cover_bid.nonVacuity",
+          "modules": [
+            "LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_can_builder_cover_bid.equal",
+          "step_bound": "Lantern.RISCV64.lantern_can_builder_cover_bid.stepBound",
+          "machine": "Lantern.RISCV64.lantern_can_builder_cover_bid.machine",
+          "public_trace": "Lantern.RISCV64.lantern_can_builder_cover_bid.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_can_builder_cover_bid.nonVacuity",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_can_builder_cover_bid.ABI"
+          ]
+        }
+      },
       "lantern_chunk_bound": {
         "contract": "Lantern.Reference.ChunkBound",
         "x86_64": {
