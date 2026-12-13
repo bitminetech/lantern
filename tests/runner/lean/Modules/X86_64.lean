@@ -81,6 +81,7 @@ import LanternModels.X86_64.lantern_is_within_slot_rangeImage
 import LanternModels.X86_64.lantern_kzg_commitment_to_versioned_hashImage
 import LanternModels.X86_64.lantern_max_compressed_lenImage
 import LanternModels.X86_64.lantern_max_message_sizeImage
+import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_sha256_shortImage
@@ -183,6 +184,17 @@ import LanternProofs.X86_64.lantern_kzg_commitment_to_versioned_hash.Equal
 import LanternProofs.X86_64.lantern_kzg_commitment_to_versioned_hash.Linked
 import LanternProofs.X86_64.lantern_max_compressed_len.Equal
 import LanternProofs.X86_64.lantern_max_message_size.Equal
+import LanternProofs.X86_64.lantern_merkle_add.Carry
+import LanternProofs.X86_64.lantern_merkle_add.Epilogue
+import LanternProofs.X86_64.lantern_merkle_add.Equal
+import LanternProofs.X86_64.lantern_merkle_add.Hash
+import LanternProofs.X86_64.lantern_merkle_add.Linked
+import LanternProofs.X86_64.lantern_merkle_add.Loop
+import LanternProofs.X86_64.lantern_merkle_add.Prologue
+import LanternProofs.X86_64.lantern_merkle_add.PublicTrace
+import LanternProofs.X86_64.lantern_merkle_add.Replay
+import LanternProofs.X86_64.lantern_merkle_add.Trace
+import LanternProofs.X86_64.lantern_merkle_add.Witness
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_sha256_short.Equal

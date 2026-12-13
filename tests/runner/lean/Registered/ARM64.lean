@@ -186,5 +186,7 @@ import Registered.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Stat
 import Registered.ARM64.lantern_get_pending_balance_to_withdraw_for_builder.Axioms
 import Registered.ARM64.lantern_deposit_tree_root.Statement
 import Registered.ARM64.lantern_deposit_tree_root.Axioms
+import Registered.ARM64.lantern_merkle_add.Statement
+import Registered.ARM64.lantern_merkle_add.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

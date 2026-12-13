@@ -186,5 +186,7 @@ import Registered.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.St
 import Registered.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.Axioms
 import Registered.RISCV64.lantern_deposit_tree_root.Statement
 import Registered.RISCV64.lantern_deposit_tree_root.Axioms
+import Registered.RISCV64.lantern_merkle_add.Statement
+import Registered.RISCV64.lantern_merkle_add.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

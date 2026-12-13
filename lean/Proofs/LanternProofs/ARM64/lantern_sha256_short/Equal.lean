@@ -2903,21 +2903,27 @@ theorem equal : spec.Equal .arm64 stepBound machine := by
   rw [hproj]
   exact ⟨hguar, hret⟩
 
-theorem publicTrace : spec.PublicTrace machine := by
-  intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨hfix1, hadm1⟩ ⟨hfix2, hadm2⟩ hpub hpubMem hex1 hex2
-  have hcount := public_byteCount hent1.2.2.2.2.2.2.2.1
-    (fun p hp => hpubMem p hp (by simp [spec, Sha256Short.spec]))
+/-- The physical SHA trace depends on the linked layout, entry stack and byte
+count. Admissibility supplies the three pointer registers independently. -/
+theorem pairedEvents (e1 e2 : Contract.Env) (m1 m2 : Lantern.Reference.Memory) (a : Args)
+    (f1 f2 : Arm64.State) (evs1' evs2' : List Event)
+    (hent1 : entry m1 a) (hent2 : entry m2 a)
+    (ha1 : machine.admissible e1 m1 a) (ha2 : machine.admissible e2 m2 a)
+    (hbase : e1.base = e2.base) (htext : e1.textBytes = e2.textBytes)
+    (hsp : e1.state.sp = e2.state.sp) (hcount : a.byteCount m1 = a.byteCount m2)
+    (hw1' : DWalk e1.prog e1.mkEvent 0 e1.state f1 evs1')
+    (hw2' : DWalk e2.prog e2.mkEvent 0 e2.state f2 evs2') :
+    evs1' = evs2' ∧ ∀ ev ∈ evs1', ev.target = none ∨ ev.target = some (shaAddress e1) := by
+  obtain ⟨hfix1, hadm1⟩ := ha1
+  obtain ⟨hfix2, hadm2⟩ := ha2
   obtain ⟨evs1, f1', hw1, _, _, _, _, _, evsSha1, obs1, sSha1, outSha1, hevs1, hevsSha1, hci1,
       hs1_pc, hs1_sp, hs1_x0, hs1_x1, hs1_x30, hs1_off, hobs1⟩ :=
     eval_fn e1 m1 a hent1 hfix1 hadm1
   obtain ⟨evs2, f2', hw2, _, _, _, _, _, evsSha2, obs2, sSha2, outSha2, hevs2, hevsSha2, hci2,
       hs2_pc, hs2_sp, hs2_x0, hs2_x1, hs2_x30, hs2_off, hobs2⟩ :=
     eval_fn e2 m2 a hent2 hfix2 hadm2
-  rcases hex1 with ⟨evs1', hw1', hp1⟩
-  rcases hex2 with ⟨evs2', hw2', hp2⟩
   obtain ⟨rfl, rfl⟩ := DWalk.unique hw1 hw1'
   obtain ⟨rfl, rfl⟩ := DWalk.unique hw2 hw2'
-  rcases hpub with ⟨hbase, htext, _, hsb, _, hsp, harg⟩
   have hShaAddress : shaAddress e1 = shaAddress e2 := by simp [shaAddress, shaOffset, hbase, htext]
   have hci2' : Crypto.ARM64.Imported.CallInputs (shaAddress e1) sSha2 (bytesAt m2 a.bytes (a.byteCount m2)) := by
     rw [hShaAddress]; exact hci2
@@ -2939,6 +2945,35 @@ theorem publicTrace : spec.PublicTrace machine := by
   have hevsSha_eq : evsSha1 = evsSha2 := by rw [hevsSha1, hevsSha2, hobs_eq]
   have hevs_eq : evs1 = evs2 := by
     rw [hevs1, hevs2, hbase, hsp, hShaAddress, hcount, hevsSha_eq]
+
+  refine ⟨hevs_eq, ?_⟩
+  intro ev h
+  rw [hevs1] at h
+  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with ((((pre | cp) | call) | crypto) | post)
+  · rcases pre with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact Or.inl rfl
+  · simp only [loopStepEvents, List.mem_flatMap] at cp
+    obtain ⟨_, _, member⟩ := cp
+    simp only [loopIterEvents, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl <;> exact Or.inl rfl
+  · rcases call with rfl | rfl | rfl
+    · exact Or.inl rfl
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+  · rw [hevsSha1, List.mem_map] at crypto
+    obtain ⟨_, _, rfl⟩ := crypto
+    exact Or.inl rfl
+  · rcases post with rfl | rfl | rfl <;> exact Or.inl rfl
+
+theorem publicTrace : spec.PublicTrace machine := by
+  intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 adm1 adm2 hpub hpubMem hex1 hex2
+  have hcount := public_byteCount hent1.2.2.2.2.2.2.2.1
+    (fun p hp => hpubMem p hp (by simp [spec, Sha256Short.spec]))
+  rcases hex1 with ⟨evs1, hw1, hp1⟩
+  rcases hex2 with ⟨evs2, hw2, hp2⟩
+  rcases hpub with ⟨hbase, htext, _, hsb, _, hsp, _⟩
+  obtain ⟨hevs_eq, targets⟩ :=
+    pairedEvents e1 e2 m1 m2 a f1 f2 evs1 evs2 hent1 hent2 adm1 adm2 hbase htext hsp hcount hw1 hw2
   have hstk_eq : ∀ p, stack e1 p ↔ stack e2 p := fun p => by simp only [stack, hsp, hsb]
   have himg_eq : ∀ p, image e1 p ↔ image e2 p := fun p => by simp only [image, hbase, htext]
   have hdata_eq : ∀ b, dataBytes e1 b evs1 = dataBytes e2 b evs2 := fun b => by
@@ -2950,35 +2985,31 @@ theorem publicTrace : spec.PublicTrace machine := by
     · simp [hs, hi, (hstk_eq p).mp hs, mt (himg_eq p).mpr hi]
     · simp [hs, hi, mt (hstk_eq p).mpr hs, (himg_eq p).mp hi]
     · simp [hs, hi, mt (hstk_eq p).mpr hs, mt (himg_eq p).mpr hi]
-  have hcalls_eq : calls e1 evs1 = calls e2 evs2 := by
-    rw [hevs1, hevs2, hbase, hsp, hShaAddress, hcount, hevsSha_eq]
-    have hcal1 : calls e1 evsSha2 = [] := calls_eq_nil_of_all e1 evsSha2 (fun ev hev => by
-      rw [← hevsSha_eq, hevsSha1, List.mem_map] at hev; obtain ⟨_, _, rfl⟩ := hev; rfl)
-    have hcal2 : calls e2 evsSha2 = [] := calls_eq_nil_of_all e2 evsSha2 (fun ev hev => by
-      rw [hevsSha2, List.mem_map] at hev; obtain ⟨_, _, rfl⟩ := hev; rfl)
-    have hloop1 : calls e1 (loopStepEvents e2.base e2.state.sp a (a.byteCount m2) (a.byteCount m2)) = [] :=
-      calls_eq_nil_of_all e1 _ (fun ev hev => by
-        dsimp only [loopStepEvents, loopIterEvents] at hev; rw [List.mem_flatMap] at hev
-        rcases hev with ⟨_, _, hev_off⟩
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hev_off
-        rcases hev_off with rfl | rfl | rfl | rfl <;> rfl)
-    have hloop2 : calls e2 (loopStepEvents e2.base e2.state.sp a (a.byteCount m2) (a.byteCount m2)) = [] :=
-      calls_eq_nil_of_all e2 _ (fun ev hev => by
-        dsimp only [loopStepEvents, loopIterEvents] at hev; rw [List.mem_flatMap] at hev
-        rcases hev with ⟨_, _, hev_off⟩
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hev_off
-        rcases hev_off with rfl | rfl | rfl | rfl <;> rfl)
-    simp only [calls, List.filterMap_append]
-    have hcl1 : e1.calleeName (shaAddress e2) = "crypto_sha256" := by
-      have hc1 : e1.calleeName (shaAddress e1) = "crypto_sha256" := hfix1.2.2.2.2.1
-      rwa [hShaAddress] at hc1
-    have hcl2 : e2.calleeName (shaAddress e2) = "crypto_sha256" := hfix2.2.2.2.2.1
-    simp only [calls] at hcal1 hcal2 hloop1 hloop2
-    rw [hloop1, hloop2, hcal1, hcal2]
-    simp [hcl1, hcl2]
+
+  have hCalls : calls e1 evs1 = calls e2 evs2 := by
+    have hShaAddress : shaAddress e1 = shaAddress e2 := by simp [shaAddress, shaOffset, hbase, htext]
+    have name1 : e1.calleeName (shaAddress e1) = "crypto_sha256" := adm1.1.2.2.2.2.1
+    have name2 : e2.calleeName (shaAddress e1) = "crypto_sha256" := by
+      rw [hShaAddress]; exact adm2.1.2.2.2.2.1
+    rw [← hevs_eq]
+    unfold calls
+    have hmap (ev : Event) (member : ev ∈ evs1) :
+        ev.target.map e1.calleeName = ev.target.map e2.calleeName := by
+      rcases targets ev member with target | target
+      · rw [target]; rfl
+      · rw [target]; simp [name1, name2]
+    have congr (xs : List Event)
+        (hx : ∀ ev ∈ xs, ev.target.map e1.calleeName = ev.target.map e2.calleeName) :
+        xs.filterMap (fun ev => ev.target.map e1.calleeName) =
+          xs.filterMap (fun ev => ev.target.map e2.calleeName) := by
+      induction xs with
+      | nil => rfl
+      | cons ev rest ih =>
+        have tail := ih (fun p hp => hx p (List.mem_cons_of_mem _ hp))
+        simp only [List.filterMap_cons, hx ev List.mem_cons_self, tail]
+    exact congr evs1 hmap
   rw [hp1, hp2]
-  refine ⟨hdata_eq false, hdata_eq true, hcalls_eq, rfl, ?_⟩
-  simp only [project, hevs_eq]
+  exact ⟨hdata_eq false, hdata_eq true, hCalls, rfl, congrArg List.length hevs_eq⟩
 
 section Witness
 

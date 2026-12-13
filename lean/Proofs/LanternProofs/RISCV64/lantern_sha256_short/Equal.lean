@@ -3690,30 +3690,26 @@ theorem equal : spec.Equal .riscv64 stepBound machine := by
     exact ⟨hfpc, hfpres⟩
 
 set_option maxHeartbeats 3500000 in
-theorem publicTrace : spec.PublicTrace machine := by
-  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hentry1 hentry2 hadm1 hadm2 hpub hinputs hexec1 hexec2
-  change Lantern.Proofs.RISCV64.Contract.Env at e₁ e₂
+/-- Exact SHA event equality, including stack events, follows from the public
+loaded layout, stack pointer and length. Unused argument registers carry no
+public inputs to this wrapper. -/
+theorem pairedEvents_atLength
+    {e₁ e₂ : Lantern.Proofs.RISCV64.Contract.Env} {m₁ m₂ : Memory} {a : Args}
+    {f₁ f₂ : Lantern.Proofs.RISCV64.Contract.Final} {evs1 evs2 : List Event}
+    (hentry1 : spec.entry m₁ a) (hentry2 : spec.entry m₂ a)
+    (hadm1 : machine.admissible e₁ m₁ a) (hadm2 : machine.admissible e₂ m₂ a)
+    (hbase_eq : e₁.base = e₂.base) (htext_eq : e₁.textBytes = e₂.textBytes)
+    (hsp_eq : e₁.cpu.reg 2#5 = e₂.cpu.reg 2#5) (hn : a.byteCount m₁ = a.byteCount m₂)
+    (hwalk1a : SailWalk e₁.textBytes e₁.base (shaAddress e₁) e₁.sail e₁.cpu f₁.sail f₁.cpu evs1)
+    (hwalk2a : SailWalk e₂.textBytes e₂.base (shaAddress e₂) e₂.sail e₂.cpu f₂.sail f₂.cpu evs2) :
+    evs1 = evs2 := by
   have hr1 := runEnv_of_entry_adm hentry1 hadm1
   have hr2 := runEnv_of_entry_adm hentry2 hadm2
   obtain ⟨f₁', c₁', ss₁, hwalk1', hse1, _, _, _, _, _, _, hce1, _⟩ := exec_full hr1
   obtain ⟨f₂', c₂', ss₂, hwalk2', hse2, _, _, _, _, _, _, hce2, _⟩ := exec_full hr2
-  rcases hexec1 with ⟨evs1, hwalk1, rfl⟩
-  rcases hexec2 with ⟨evs2, hwalk2, rfl⟩
-  have hwalk1a : SailWalk e₁.textBytes e₁.base (shaAddress e₁) e₁.sail e₁.cpu f₁.sail f₁.cpu evs1 := by
-    rw [← hr1.hfix.2.2.2.2.2.2.2.2.2.2]; exact hwalk1
-  have hwalk2a : SailWalk e₂.textBytes e₂.base (shaAddress e₂) e₂.sail e₂.cpu f₂.sail f₂.cpu evs2 := by
-    rw [← hr2.hfix.2.2.2.2.2.2.2.2.2.2]; exact hwalk2
   obtain ⟨_, _, hevs1⟩ := SailWalk.unique hwalk1a hwalk1'
   obtain ⟨_, _, hevs2⟩ := SailWalk.unique hwalk2a hwalk2'
-  subst hevs1; subst hevs2
-  have hbase_eq : e₁.base = e₂.base := hpub.1
-  have htext_eq : e₁.textBytes = e₂.textBytes := hpub.2.1
-  have hsha_eq : shaAddress e₁ = shaAddress e₂ := by
-    unfold shaAddress
-    rw [hbase_eq, htext_eq]
-  have hsp_eq : e₁.cpu.reg 2#5 = e₂.cpu.reg 2#5 := hpub.2.2.2.2.2.2.1
-  have hn := public_byteCount (a := a) hentry1.2.2.2.2.2.2.2.1
-    (fun p hp => hinputs p hp (by simp [spec]))
+  have hsha_eq : shaAddress e₁ = shaAddress e₂ := by unfold shaAddress; rw [hbase_eq, htext_eq]
   have hcnt1 : shaCallCount ss₁ = (a.byteCount m₁) := by
     unfold shaCallCount
     rw [hse1.a0, hse1.slotCnt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := hentry1.2.1; omega)]
@@ -3766,6 +3762,29 @@ theorem publicTrace : spec.PublicTrace machine := by
   have hevs_eq : fullEvents e₁ m₁ a ss₁ = fullEvents e₂ m₂ a ss₂ := by
     unfold fullEvents
     rw [hcrypt_eq, hsha_eq, hbase_eq, hsp_eq, hn]
+  exact hevs1.trans (hevs_eq.trans hevs2.symm)
+
+set_option maxHeartbeats 3500000 in
+theorem publicTrace : spec.PublicTrace machine := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hentry1 hentry2 hadm1 hadm2 hpub hinputs hexec1 hexec2
+  change Lantern.Proofs.RISCV64.Contract.Env at e₁ e₂
+  have hr1 := runEnv_of_entry_adm hentry1 hadm1
+  have hr2 := runEnv_of_entry_adm hentry2 hadm2
+  rcases hexec1 with ⟨evs1, hwalk1, rfl⟩
+  rcases hexec2 with ⟨evs2, hwalk2, rfl⟩
+  have hwalk1a : SailWalk e₁.textBytes e₁.base (shaAddress e₁) e₁.sail e₁.cpu f₁.sail f₁.cpu evs1 := by
+    rw [← hr1.hfix.2.2.2.2.2.2.2.2.2.2]; exact hwalk1
+  have hwalk2a : SailWalk e₂.textBytes e₂.base (shaAddress e₂) e₂.sail e₂.cpu f₂.sail f₂.cpu evs2 := by
+    rw [← hr2.hfix.2.2.2.2.2.2.2.2.2.2]; exact hwalk2
+  have hbase_eq : e₁.base = e₂.base := hpub.1
+  have htext_eq : e₁.textBytes = e₂.textBytes := hpub.2.1
+  have hsha_eq : shaAddress e₁ = shaAddress e₂ := by
+    unfold shaAddress
+    rw [hbase_eq, htext_eq]
+  have hsp_eq : e₁.cpu.reg 2#5 = e₂.cpu.reg 2#5 := hpub.2.2.2.2.2.2.1
+  have hn := public_byteCount (a := a) hentry1.2.2.2.2.2.2.2.1
+    (fun p hp => hinputs p hp (by simp [spec]))
+  have hevs_eq := pairedEvents_atLength hentry1 hentry2 hadm1 hadm2 hbase_eq htext_eq hsp_eq hn hwalk1a hwalk2a
   have hpred : ∀ q : Addr,
       (!decide (Lantern.Proofs.RISCV64.Contract.stack e₁ q) &&
        !decide (Lantern.Proofs.RISCV64.Contract.image e₁ q)) =

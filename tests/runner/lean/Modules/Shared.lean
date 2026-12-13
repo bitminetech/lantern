@@ -82,6 +82,8 @@ import LanternReference.IsWithinSlotRange
 import LanternReference.KzgCommitmentToVersionedHash
 import LanternReference.MaxCompressedLen
 import LanternReference.MaxMessageSize
+import LanternReference.MerkleAdd
+import LanternReference.MerkleAddEthLib
 import LanternReference.OnTickPerSlot
 import LanternReference.SaturatingSub
 import LanternReference.Sha256Short

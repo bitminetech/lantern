@@ -176,40 +176,71 @@ lantern_is_valid_genesis_state(state, config, out) -> status
 
 ## Function `lantern_merkle_add`
 
-Appends a leaf to a deposit tree, as the deposit contract does.
+Appends a leaf to the 40-level Merkle frontier used during genesis.
 
 ### Signature
 
 ```
-lantern_merkle_add(tree, leaf)
+lantern_merkle_add(tree, leaf) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `tree` | state | the deposit tree: its size, then a branch node of each level |
-| `leaf` | input | 32 bytes |
+| `tree` | state | 1288 bytes. One little-endian `u64` leaf count followed by 40 branch hashes of 32 bytes each. |
+| `leaf` | input | 32-byte leaf hash |
+
+### Returns
+
+- `LANTERN_OK` (0) after updating the frontier.
+
+### Caller must
+
+- Supply an 8-byte aligned, readable and writable 1288-byte `tree` and an 8-byte aligned, readable 32-byte `leaf`. Both ranges must fit the address space and be byte-disjoint.
+- Supply the stack and satisfy the register, memory, and code-load entry requirements of the core ABI. The mutable tree must remain exclusively owned during the call. The leaf must remain readable and protected from concurrent writers.
 
 ### Function does
 
-- Adds the leaf and updates the branch as the deposit contract's deposit function does.
+- Increments the leaf count modulo `2^64`. It treats the append as a carry, hashing the branch root on the left with the carried root on the right at each even shifted count.
+- Stores the carried root at the first odd shifted count within the 40 levels. For a carry that exhausts the levels, the branch hashes retain their previous values.
+- Treats the leaf count, branch hashes, and input leaf as public data. The carry determines the loop length and SHA calls.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies the leaf or memory outside the tree and owned stack.
+- Makes an OS call or keeps a pointer after returning.
+
+### Effects
+
+- The only persistent effect is the tree update. The SHA wrapper uses a fixed 64-byte input and completes within the call.
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- The carry visits at most 40 levels and makes at most 40 SHA-256 calls.
+- Each ISA uses 208 bytes for the caller frame, including the return slot on x86-64. The complete call uses at most 864 bytes on x86-64, 768 on ARM64, and 832 on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_merkle_add`, local to its object.
+- Symbol: `lantern_merkle_add`, local to its Phase0 object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `tree`, `leaf`.
+
+### Reference
+
+- [Lantern.Reference.MerkleAdd.spec](../../lean/Reference/LanternReference/MerkleAdd.lean) defines the byte layout and state update.
+- [Reference adapter equivalence](../../lean/Reference/LanternReference/MerkleAddEthLib.lean) proves that the branch update agrees with the generic [EthLib Merkle climb](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Merkle/Tree.lean) and [EthLib parent hash](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/DepositTree.lean). The adapter supplies the level count and flat frontier representation.
+
+### Proofs
+
+- The `equal` statement covers reference behaviour, ABI preservation, memory effects, termination and bounds. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_merkle_add/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_merkle_add/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_merkle_add/Statement.lean).
+
+### Test vectors
+
+- [Direct Merkle vectors](../../tests/generator/merkle_add.py) use Python's SHA-256 and the documented binary carry rule. They cover carry lengths, the 40-level frontier limit, and 64-bit wrap. The Linux runner checks the returned status, preserved registers, stack, state bytes and guards on both presets. It uses a test-only visibility change. The Lean runner compares each case against the reference and the EthLib adapter. [Linux runner](../../tests/runner/merkle_add.sh), [Lean runner](../../tests/runner/lean/MerkleAddVectors.lean).
+- Official minimal Phase0 genesis initialization vectors exercise the helper through beacon-state initialization. The pinned release and archive checksum are listed under Test vectors below.
+- The linked-image check starts at both calls in Phase0 beacon-state initialization and checks the signed relocations and reachable instruction bytes through the SHA wrapper and crypto body in each shipping target. [Linked-image check](../../tests/runner/check_merkle_add_linked.py).
 
 ## Function `lantern_merkle_root`
 
