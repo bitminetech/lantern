@@ -21,6 +21,7 @@ import LanternModels.ARM64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
 import LanternModels.ARM64.lantern_decrease_balanceImage
+import LanternModels.ARM64.lantern_deposit_tree_rootImage
 import LanternModels.ARM64.lantern_e1_hash2Image
 import LanternModels.ARM64.lantern_get_active_validator_indicesImage
 import LanternModels.ARM64.lantern_get_balance_after_withdrawalsImage
@@ -120,6 +121,7 @@ import LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equa
 import LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.ARM64.lantern_copy.Equal
 import LanternProofs.ARM64.lantern_decrease_balance.Equal
+import LanternProofs.ARM64.lantern_deposit_tree_root.Equal
 import LanternProofs.ARM64.lantern_e1_hash2.Equal
 import LanternProofs.ARM64.lantern_get_active_validator_indices.Equal
 import LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal

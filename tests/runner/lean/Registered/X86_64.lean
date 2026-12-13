@@ -184,5 +184,7 @@ import Registered.X86_64.lantern_max_message_size.Statement
 import Registered.X86_64.lantern_max_message_size.Axioms
 import Registered.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.Statement
 import Registered.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.Axioms
+import Registered.X86_64.lantern_deposit_tree_root.Statement
+import Registered.X86_64.lantern_deposit_tree_root.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

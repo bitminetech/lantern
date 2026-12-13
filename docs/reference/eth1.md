@@ -292,7 +292,7 @@ lantern_deposit_tree_push(tree, leaf) -> status
 
 ## Function `lantern_deposit_tree_root`
 
-get_deposit_root of the deposit contract: the root of the tree's leaves, then the count as 8 little endian bytes and 24 zero bytes, hashed: hash_tree_root of the list of the deposits' `DepositData`.
+Computes the deposit contract's `get_deposit_root` from its compact `DepositTree`.
 
 ### Signature
 
@@ -305,27 +305,76 @@ lantern_deposit_tree_root(tree, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `tree` | input | `DepositTree` |
-| `out` | output | Root |
+| `out` | output | `Root` |
+
+### Caller must
+
+- Provide an 8-byte aligned input region of 1032 readable bytes and an 8-byte aligned output region of 32 writable bytes. Establish the extents independently of the buffer contents. Both regions must be non-wrapping. Keep the output disjoint from the input, code and stack.
+- Establish the [core ABI entry requirements](../../lean/verification-scope.json) for the target, including readable and executable code and sufficient committed stack disjoint from the argument buffers. Protect the argument regions for the duration of the call. Inputs may be shared with readers. Concurrent calls require disjoint writable regions.
+- Treat the tree count, branch roots, argument addresses and sizes as public. Calls that share these inputs must preserve the application's disclosure policy when preparing data, choosing when to call and using the result.
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the root.
+- `LANTERN_OK` (`0`). The output holds the complete 32-byte deposit root.
+
+### Function does
+
+- Uses the low 32 count bits to select stored branch roots in the 32-level Merkle calculation. Mixes in all 64 count bits as eight little-endian bytes followed by 24 zero bytes. Every u64 count and every 32-byte branch root are accepted.
+- Calls `lantern_e1_hash2` 65 times, including the final count mix-in. The helper calls `crypto_sha256` with a 64-byte input. The count determines the branch choices and which branch bytes are read.
+- Initializes its temporary roots and writes all 32 output bytes. The result depends only on the input tree. The function preserves the core ABI's nonvolatile registers and memory outside its output and stack.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes the input tree, retains an argument pointer, or makes an OS call.
+- Acquires resources, emits actions or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Own stack use is at most 192 bytes on each ISA, including the return address on x86-64. The cumulative bound is 816 bytes on x86-64, 720 on ARM64 and 784 on RISC-V.
+- Accessible output capacity is fixed at 32 bytes. The function always returns `0` under its entry contract.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_deposit_tree_root`, with `_` before it on macOS.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); every u64 argument is passed by its address.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6). The status is returned by value.
 - Argument order: `tree`, `out`.
+
+### Reference
+
+- [`Lantern.Reference.DepositTreeRoot.spec`](../../lean/Reference/LanternReference/DepositTreeRoot.lean) decodes the compact branch tree into EthLib's sparse tree and calls [pinned `EthLib.Consensus.DepositTree.getRoot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/DepositTree.lean#L386). The Lean adapter proves success for every u64 count. For counts below 2³² it also proves agreement with EthLib's `DepositTreeSnapshot.calculateRootOf`.
+
+### Proofs
+
+- [x86-64 `equal`, `publicTrace` and `nonVacuity` statements](../../tests/runner/lean/Registered/X86_64/lantern_deposit_tree_root/Statement.lean) for Linux, Windows and macOS.
+- [ARM64 `equal`, `publicTrace` and `nonVacuity` statements](../../tests/runner/lean/Registered/ARM64/lantern_deposit_tree_root/Statement.lean) for Linux, Windows and macOS.
+- [RV64 `equal`, `publicTrace` and `nonVacuity` statements](../../tests/runner/lean/Registered/RISCV64/lantern_deposit_tree_root/Statement.lean) for Linux.
+
+The statements cover both presets using the pinned scalar SHA-256 implementation. Hardware-accelerated SHA-256 builds require separate proofs.
+
+The RV64 Sail statement assumes that the code, input, output and stack fit the modeled RAM interval `[0x80000000, 0x100000000)` and that the initial machine state agrees with the ABI entry state. A production Linux process can place its user stack outside this interval. Applying the theorem to that process relies on correspondence between its virtual mappings and entry state and the Sail model. The linked checker establishes the exact code bytes and relative placements.
+
+### Vector checks
+
+The Phase 0 Eth1 vectors derive expected roots from `hash_tree_root(DepositDataList)` in consensus-specs v1.7.0-beta.5. [Pinned consensus-specs](https://github.com/ethereum/consensus-specs/tree/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6)
+
+Generate the vectors in an external directory. Use the tree vectors with the target's Phase 0 C runner and the state converter for the Lean reference.
+
+```sh
+vector_dir=/tmp/lantern-deposit-tree-vectors
+tests/generator/run.sh "$vector_dir" phase0 eth1
+lake build LanternReference.DepositTreeRoot
+for preset in mainnet minimal; do
+    python3 -I tests/generator/deposit_tree_root_vectors.py \
+        "$vector_dir/$preset-phase0-eth1-tree.bin" \
+        "$vector_dir/$preset-deposit-tree-root-state.bin"
+done
+lake env lean --run tests/runner/lean/DepositTreeRootVectors.lean \
+    "$vector_dir/mainnet-deposit-tree-root-state.bin" \
+    "$vector_dir/minimal-deposit-tree-root-state.bin"
+```
+
+For each target and preset, the C runner takes the vector directory and the corresponding `<preset>-phase0-eth1-tree.bin` filename. Check the unstripped linked runner with [the linked artifact checker](../../tests/runner/check_deposit_tree_root_linked.py), passing its target and preset. The checker reads the executable's code bytes, resolves the three direct hash-pair calls and the hash-pair call to pinned SHA-256, and reports both callee offsets.
 
 ## Function `lantern_deposit_proof`
 

@@ -512,6 +512,57 @@ LOCAL_FUNCTION lantern_e1_abi_check
     ret
 END_FUNCTION lantern_e1_abi_check
 
+/*
+ * (tree, out): get_deposit_root. x19 the tree, x20 out, x21 the size, x22 the height. Locals: L
+ * the node (32), L+32 the zero hash of the height (32), L+64 the hash output, reused for the 32-byte count word.
+ */
+FUNCTION lantern_deposit_tree_root
+    ENTER 96
+    mov     x19, x0
+    mov     x20, x1
+    add     x9, sp, #L
+    stp     xzr, xzr, [x9]
+    stp     xzr, xzr, [x9, #16]
+    stp     xzr, xzr, [x9, #32]
+    stp     xzr, xzr, [x9, #48]
+    ldr     x21, [x19, #DepositTree_count]
+    mov     x22, #0
+1:  add     x9, x19, #DepositTree_branch
+    add     x0, x9, x22, lsl #5
+    add     x1, sp, #L
+    tbnz    x21, #0, 2f
+    add     x0, sp, #L                      /* an even size: the node, then the zero hash */
+    add     x1, sp, #(L + 32)
+2:  add     x2, sp, #(L + 64)
+    bl      lantern_e1_hash2
+    ldp     x9, x10, [sp, #(L + 64)]
+    ldp     x11, x12, [sp, #(L + 80)]
+    stp     x9, x10, [sp, #L]
+    stp     x11, x12, [sp, #(L + 16)]
+    add     x0, sp, #(L + 32)               /* the zero hash of the next height */
+    mov     x1, x0
+    add     x2, sp, #(L + 64)
+    bl      lantern_e1_hash2
+    ldp     x9, x10, [sp, #(L + 64)]
+    ldp     x11, x12, [sp, #(L + 80)]
+    stp     x9, x10, [sp, #(L + 32)]
+    stp     x11, x12, [sp, #(L + 48)]
+    lsr     x21, x21, #1
+    add     x22, x22, #1
+    cmp     x22, #DEPOSIT_CONTRACT_TREE_DEPTH
+    b.lo    1b
+    add     x9, sp, #(L + 64)               /* the count, little endian, and 24 zero bytes */
+    ldr     x10, [x19, #DepositTree_count]
+    stp     x10, xzr, [x9]
+    stp     xzr, xzr, [x9, #16]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 64)
+    mov     x2, x20
+    bl      lantern_e1_hash2
+    mov     x0, #LANTERN_OK
+    LEAVE 96
+END_FUNCTION lantern_deposit_tree_root
+
 /* SHA-256 of the 32 bytes at x0 and the 32 bytes at x1, to x2. Locals: a ByteList of 64 bytes. */
 LOCAL_FUNCTION lantern_e1_hash2
     FRAME 96
@@ -616,49 +667,6 @@ FUNCTION lantern_deposit_tree_push
 8:  mov     x0, #LANTERN_INVALID_OVERFLOW
     LEAVE 32
 END_FUNCTION lantern_deposit_tree_push
-
-/*
- * (tree, out): get_deposit_root. x19 the tree, x20 out, x21 the size, x22 the height. Locals: L
- * the node (32), L+32 the zero hash of the height (32), L+64 the count's 32 bytes.
- */
-FUNCTION lantern_deposit_tree_root
-    ENTER 96
-    mov     x19, x0
-    mov     x20, x1
-    add     x9, sp, #L
-    stp     xzr, xzr, [x9]
-    stp     xzr, xzr, [x9, #16]
-    stp     xzr, xzr, [x9, #32]
-    stp     xzr, xzr, [x9, #48]
-    ldr     x21, [x19, #DepositTree_count]
-    mov     x22, #0
-1:  add     x9, x19, #DepositTree_branch
-    add     x0, x9, x22, lsl #5
-    add     x1, sp, #L
-    tbnz    x21, #0, 2f
-    add     x0, sp, #L                      /* an even size: the node, then the zero hash */
-    add     x1, sp, #(L + 32)
-2:  add     x2, sp, #L
-    bl      lantern_e1_hash2
-    add     x0, sp, #(L + 32)               /* the zero hash of the next height */
-    mov     x1, x0
-    mov     x2, x0
-    bl      lantern_e1_hash2
-    lsr     x21, x21, #1
-    add     x22, x22, #1
-    cmp     x22, #DEPOSIT_CONTRACT_TREE_DEPTH
-    b.lo    1b
-    add     x9, sp, #(L + 64)               /* the count, little endian, and 24 zero bytes */
-    ldr     x10, [x19, #DepositTree_count]
-    stp     x10, xzr, [x9]
-    stp     xzr, xzr, [x9, #16]
-    add     x0, sp, #L
-    add     x1, sp, #(L + 64)
-    mov     x2, x20
-    bl      lantern_e1_hash2
-    mov     x0, #LANTERN_OK
-    LEAVE 96
-END_FUNCTION lantern_deposit_tree_root
 
 /*
  * (leaves, count, index, scratch, out): the proof of the leaf at index in the tree of the first

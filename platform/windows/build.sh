@@ -19,23 +19,33 @@ as() { clang --target=$target $march "$@"; }
 . "$root/platform/objects.sh"
 build_objects windows "$out"
 
+# PE linkers can place direct dependency objects before lazily extracted archive
+# members. Supply the fork code first so its direct SHA calls have the same
+# forward placement as the checked core image.
+core_inputs() {
+    for member in common $FORKS; do
+        printf '%s\n' "$1/$member.o"
+    done
+}
+
 # runner-<preset>-<fork>.exe, and runner-<preset>-<fork>-bls-off.exe for the cases made with signature checks off.
 for preset in mainnet minimal; do
+    core=$(core_inputs "$out/$preset")
     for fork in $FORKS; do
         flags="-std=c11 -O2 -Wall -Wextra -Werror -static -DPRESET=\"$preset\" -DFORK=$(fork_number $fork) -DFORK_NAME=$fork"
         /opt/llvm-mingw/bin/$mingw-clang $march $flags \
             "$root/tests/runner/runner.c" -I"$root/platform/windows" -I"$root/tests/runner" \
-            "$root/tests/runner/abi_$isa.s" "$out/liblantern-$preset.a" $deps -o "$out/runner-$preset-$fork.exe"
+            "$root/tests/runner/abi_$isa.s" $core "$out/liblantern-$preset.a" $deps -o "$out/runner-$preset-$fork.exe"
         /opt/llvm-mingw/bin/$mingw-clang $march $flags -DBLS_OFF \
             "$root/tests/runner/runner.c" "$root/tests/runner/bls_off.c" -I"$root/platform/windows" -I"$root/tests/runner" \
-            "$root/tests/runner/abi_$isa.s" "$out/liblantern-$preset.a" $deps_off -o "$out/runner-$preset-$fork-bls-off.exe"
+            "$root/tests/runner/abi_$isa.s" $core "$out/liblantern-$preset.a" $deps_off -o "$out/runner-$preset-$fork-bls-off.exe"
         # The same two with asm-crypto's sha variant (shell.md, The sha variant): -sha.
         /opt/llvm-mingw/bin/$mingw-clang $march $flags -DLANTERN_SHA_VARIANT \
             "$root/tests/runner/runner.c" -I"$root/platform/windows" -I"$root/tests/runner" \
-            "$root/tests/runner/abi_$isa.s" "$out/liblantern-$preset.a" $deps_sha -o "$out/runner-$preset-$fork-sha.exe"
+            "$root/tests/runner/abi_$isa.s" $core "$out/liblantern-$preset.a" $deps_sha -o "$out/runner-$preset-$fork-sha.exe"
         /opt/llvm-mingw/bin/$mingw-clang $march $flags -DBLS_OFF -DLANTERN_SHA_VARIANT \
             "$root/tests/runner/runner.c" "$root/tests/runner/bls_off.c" -I"$root/platform/windows" -I"$root/tests/runner" \
-            "$root/tests/runner/abi_$isa.s" "$out/liblantern-$preset.a" $deps_off_sha -o "$out/runner-$preset-$fork-bls-off-sha.exe"
+            "$root/tests/runner/abi_$isa.s" $core "$out/liblantern-$preset.a" $deps_off_sha -o "$out/runner-$preset-$fork-bls-off-sha.exe"
     done
 done
 
@@ -51,8 +61,11 @@ if [ -e "$root/asm/core/$isa/app.s" ]; then
         -I"$root/build/deps/asm-ssz/include" -I"$root/build/deps/asm-crypto/include" \
         -c "$root/asm/shell/windows/$isa/entry.s" -o "$out/entry.o"
     for preset in mainnet minimal; do
+        core=$(core_inputs "$out/$preset")
+        lx_core=$(core_inputs "$out/$preset/lx")
         /opt/llvm-mingw/bin/$mingw-clang $march -nostdlib -Wl,--entry=mainCRTStartup -Wl,--subsystem,console \
-            "$out/entry.o" "$out/liblantern-$preset.a" "$out/liblantern-$preset-lx.a" $deps "$out/deps/libp2p-shell.o" \
+            "$out/entry.o" "$out/$preset/app.o" "$out/$preset/lx/app.o" $core $lx_core \
+            "$out/liblantern-$preset.a" "$out/liblantern-$preset-lx.a" $deps "$out/deps/libp2p-shell.o" \
             -lkernel32 -lshell32 -lws2_32 -lbcrypt -o "$out/lantern-$preset.exe"
     done
 fi

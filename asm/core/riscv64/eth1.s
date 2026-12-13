@@ -538,6 +538,69 @@ LOCAL_FUNCTION lantern_e1_abi_check
     ret
 END_FUNCTION lantern_e1_abi_check
 
+# (tree, out): get_deposit_root. s2 the tree, s3 out, s4 the size, s7 the height. Locals: L the
+# node (32), L+32 the zero hash of the height (32), L+64 the hash output, reused for the 32-byte count word.
+FUNCTION lantern_deposit_tree_root
+    ENTER 96
+    mv      s2, a0
+    mv      s3, a1
+    sd      zero, L(sp)
+    sd      zero, (L + 8)(sp)
+    sd      zero, (L + 16)(sp)
+    sd      zero, (L + 24)(sp)
+    sd      zero, (L + 32)(sp)
+    sd      zero, (L + 40)(sp)
+    sd      zero, (L + 48)(sp)
+    sd      zero, (L + 56)(sp)
+    ld      s4, DepositTree_count(s2)
+    li      s7, 0
+1:  slli    t0, s7, 5
+    add     a0, s2, t0
+    addi    a0, a0, DepositTree_branch
+    addi    a1, sp, L
+    andi    t1, s4, 1
+    bnez    t1, 2f
+    addi    a0, sp, L                       # an even size: the node, then the zero hash
+    addi    a1, sp, (L + 32)
+2:  addi    a2, sp, (L + 64)
+    call    lantern_e1_hash2
+    ld      t0, (L + 64)(sp)
+    ld      t1, (L + 72)(sp)
+    ld      t2, (L + 80)(sp)
+    ld      t3, (L + 88)(sp)
+    sd      t0, L(sp)
+    sd      t1, (L + 8)(sp)
+    sd      t2, (L + 16)(sp)
+    sd      t3, (L + 24)(sp)
+    addi    a0, sp, (L + 32)                # the zero hash of the next height
+    mv      a1, a0
+    addi    a2, sp, (L + 64)
+    call    lantern_e1_hash2
+    ld      t0, (L + 64)(sp)
+    ld      t1, (L + 72)(sp)
+    ld      t2, (L + 80)(sp)
+    ld      t3, (L + 88)(sp)
+    sd      t0, (L + 32)(sp)
+    sd      t1, (L + 40)(sp)
+    sd      t2, (L + 48)(sp)
+    sd      t3, (L + 56)(sp)
+    srli    s4, s4, 1
+    addi    s7, s7, 1
+    li      t0, DEPOSIT_CONTRACT_TREE_DEPTH
+    bltu    s7, t0, 1b
+    ld      t0, DepositTree_count(s2)       # the count, little endian, and 24 zero bytes
+    sd      t0, (L + 64)(sp)
+    sd      zero, (L + 72)(sp)
+    sd      zero, (L + 80)(sp)
+    sd      zero, (L + 88)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, (L + 64)
+    mv      a2, s3
+    call    lantern_e1_hash2
+    li      a0, LANTERN_OK
+    LEAVE 96
+END_FUNCTION lantern_deposit_tree_root
+
 # SHA-256 of the 32 bytes at a0 and the 32 bytes at a1, to a2. Locals: out, then a ByteList of 64 bytes.
 LOCAL_FUNCTION lantern_e1_hash2
     FRAME 96
@@ -651,53 +714,6 @@ FUNCTION lantern_deposit_tree_push
 8:  li      a0, LANTERN_INVALID_OVERFLOW
     LEAVE 32
 END_FUNCTION lantern_deposit_tree_push
-
-# (tree, out): get_deposit_root. s2 the tree, s3 out, s4 the size, s7 the height. Locals: L the
-# node (32), L+32 the zero hash of the height (32), L+64 the count's 32 bytes.
-FUNCTION lantern_deposit_tree_root
-    ENTER 96
-    mv      s2, a0
-    mv      s3, a1
-    sd      zero, L(sp)
-    sd      zero, (L + 8)(sp)
-    sd      zero, (L + 16)(sp)
-    sd      zero, (L + 24)(sp)
-    sd      zero, (L + 32)(sp)
-    sd      zero, (L + 40)(sp)
-    sd      zero, (L + 48)(sp)
-    sd      zero, (L + 56)(sp)
-    ld      s4, DepositTree_count(s2)
-    li      s7, 0
-1:  slli    t0, s7, 5
-    add     a0, s2, t0
-    addi    a0, a0, DepositTree_branch
-    addi    a1, sp, L
-    andi    t1, s4, 1
-    bnez    t1, 2f
-    addi    a0, sp, L                       # an even size: the node, then the zero hash
-    addi    a1, sp, (L + 32)
-2:  addi    a2, sp, L
-    call    lantern_e1_hash2
-    addi    a0, sp, (L + 32)                # the zero hash of the next height
-    mv      a1, a0
-    mv      a2, a0
-    call    lantern_e1_hash2
-    srli    s4, s4, 1
-    addi    s7, s7, 1
-    li      t0, DEPOSIT_CONTRACT_TREE_DEPTH
-    bltu    s7, t0, 1b
-    ld      t0, DepositTree_count(s2)       # the count, little endian, and 24 zero bytes
-    sd      t0, (L + 64)(sp)
-    sd      zero, (L + 72)(sp)
-    sd      zero, (L + 80)(sp)
-    sd      zero, (L + 88)(sp)
-    addi    a0, sp, L
-    addi    a1, sp, (L + 64)
-    mv      a2, s3
-    call    lantern_e1_hash2
-    li      a0, LANTERN_OK
-    LEAVE 96
-END_FUNCTION lantern_deposit_tree_root
 
 # (leaves, count, index, scratch, out): the proof of the leaf at index in the tree of the first
 # count leaves. s2 the level's nodes, s3 its count, s4 the index at the level, s7 out, s8 the
