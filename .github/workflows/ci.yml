@@ -135,7 +135,8 @@ jobs:
           docker run --rm -v "$PWD:/src" lantern-build sh -ec '
             bodies=$(mktemp -d)
             report="build/$1/seen-size-bindings.jsonl"
-            python3 -I tests/runner/check_seen_size_linked.py "$1" --runners --bodies "$bodies" >"$report"
+            python3 -I tests/runner/check_seen_size_linked.py "$1" --runners --bodies "$bodies" \
+              --placement-proof "build/$1/seen-size-placement.lean" >"$report"
             python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
             python3 -I tests/runner/seen_size.py build "$1"
           ' sh "$target"
@@ -743,7 +744,8 @@ jobs:
           target=macos-${{ matrix.isa }}
           bodies="$RUNNER_TEMP/seen-size-bodies"
           report="build/$target/seen-size-bindings.jsonl"
-          python3 -I tests/runner/check_seen_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"$report"
+          python3 -I tests/runner/check_seen_size_linked.py "$target" --nm nm --runners --bodies "$bodies" \
+            --placement-proof "build/$target/seen-size-placement.lean" >"$report"
           python3 -I tests/runner/seen_size.py build "$target"
           python3 -I tests/runner/seen_size.py run "$target"
           python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
@@ -751,7 +753,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: seen-size-bindings-macos-${{ matrix.isa }}
-          path: build/macos-${{ matrix.isa }}/seen-size-bindings.jsonl
+          path: |
+            build/macos-${{ matrix.isa }}/seen-size-bindings.jsonl
+            build/macos-${{ matrix.isa }}/seen-size-placement.lean
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind Seen sizing bytes and all four caller transfers in linked products."""
+"""Bind Seen sizing bytes, entry placement, and caller transfers in linked products."""
 
 import argparse
 from functools import cache
@@ -21,6 +21,9 @@ APP_CALLERS = ("lantern_app_start", "lantern_app_grow")
 BRANCHES = ((24, 148), (34, 42), (66, 148), (78, 148), (92, 148), (104, 148),
             (112, 148), (124, 148), (134, 148))
 JUMP = (40, 34)
+SAIL_RAM_START = 0x80000000
+SAIL_RAM_END = 0x100000000
+LEAN_ISA = {"x86_64": "X86_64", "arm64": "ARM64", "riscv64": "RISCV64"}
 
 
 def linked_body(data, relocations, isa):
@@ -105,6 +108,39 @@ def caller_sites(directory, preset, prefix, os_name, isa):
     return sites
 
 
+def model_entry(isa, address, size, label):
+    """Check the bounds of the corresponding Lean PlacementRange."""
+    if isa == "x86_64":
+        fits = 0x4000 <= address and address + size <= 2**47
+    elif isa == "arm64":
+        fits = 0x4000 <= address and address % 4 == 0 and address + size <= 2**64
+    else:
+        # The linked RV64 image is zero-based. Reserve 256 bytes from the
+        # translated entry for the code and the aligned Sail witness data.
+        address += SAIL_RAM_START
+        fits = SAIL_RAM_START <= address and address % 4 == 0 and address + 256 <= SAIL_RAM_END
+    ac.require(fits, f"{label}: entry {address:#x} outside the {isa} admission witness range")
+    return address
+
+
+def write_placement_proof(path, isa, placements):
+    proof = f"Lantern.Proofs.{LEAN_ISA[isa]}.{FN}"
+    lines = [
+        f"import LanternProofs.{LEAN_ISA[isa]}.{FN}.Equal",
+        "",
+        "-- Resolved linked entries checked by check_seen_size_linked.py.",
+        f"open {proof}",
+    ]
+    for preset, entry, address in sorted(placements):
+        lemma = "linkedNonVacuityAt" if isa == "riscv64" else "nonVacuityAt"
+        lines.extend((
+            "",
+            f"example : PlacementWitness .{preset} {address} :=",
+            f"  {lemma} .{preset} {entry} (by decide)",
+        ))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def check(directory, target, preset, binary, prefixes, nm, bodies=None, app=False):
     os_name, isa = target.split("-", 1)
     text_base, text = executable_text(binary, os_name, isa)
@@ -121,7 +157,7 @@ def check(directory, target, preset, binary, prefixes, nm, bodies=None, app=Fals
         address, = entries
         actual = read(address, len(expected))
         ac.require(actual == expected, f"{binary}: {prefix}{FN} differs from modeled bytes")
-        ac.require(isa == "x86_64" or address % 4 == 0, f"{binary}: misaligned {prefix}{FN}")
+        admitted_entry = model_entry(isa, address, len(actual), f"{binary}: {prefix}{FN}")
         callers = {}
         for caller, (offset, kind, anchor) in caller_sites(directory, preset, prefix, os_name, isa).items():
             if caller in APP_CALLERS and not app:
@@ -143,12 +179,18 @@ def check(directory, target, preset, binary, prefixes, nm, bodies=None, app=Fals
                 if destination == address:
                     transfers.append(dict(site=hex(site), resume=hex(resume), destination=hex(destination)))
             ac.require(len(transfers) == 1, f"{binary}: {prefix}{caller} does not uniquely call {prefix}{FN}")
-            callers[caller] = transfers[0]
+            transfer, = transfers
+            if isa == "riscv64":
+                site = int(transfer["site"], 16) + SAIL_RAM_START
+                resume = int(transfer["resume"], 16) + SAIL_RAM_START
+                ac.require(SAIL_RAM_START <= site < resume < SAIL_RAM_END and resume % 2 == 0,
+                           f"{binary}: {caller} call or return outside the Sail placement")
+            callers[caller] = transfer
         label = f"{target}-{preset}-{prefix}{FN}"
         if bodies:
             (bodies / f"{label}.bin").write_bytes(actual)
         bindings.append(dict(profile="lx" if prefix else "scalar", body=label, entry=hex(address),
-                             size=len(actual), sha256=hashlib.sha256(actual).hexdigest(), callers=callers))
+                             model_entry=hex(admitted_entry), size=len(actual), sha256=hashlib.sha256(actual).hexdigest(), callers=callers))
     return dict(binary=str(binary), target=target, preset=preset, executable_text_vaddr=hex(text_base),
                 binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), bindings=bindings)
 
@@ -159,24 +201,35 @@ def main():
     parser.add_argument("--build", type=Path, default=ac.ROOT / "build")
     parser.add_argument("--nm", default="llvm-nm")
     parser.add_argument("--bodies", type=Path)
+    parser.add_argument("--placement-proof", type=Path, help="write Lean witnesses for the resolved entries")
     parser.add_argument("--runners", action="store_true", help="also bind ordinary fork runner entries")
     args = parser.parse_args()
     if args.bodies:
         args.bodies.mkdir(parents=True, exist_ok=True)
-    riscv = args.target.endswith("-riscv64")
+    _, isa = args.target.split("-", 1)
+    riscv = isa == "riscv64"
     extension = ".exe" if args.target.startswith("windows-") else ""
     prefixes = ("",) if riscv else ("", "lx_")
     switches = ("", "-bls-off") if riscv else ("", "-bls-off", "-sha", "-bls-off-sha")
     directory = args.build / args.target
+    placements = set()
+
+    def report(row):
+        for binding in row["bindings"]:
+            placements.add((row["preset"], int(binding["entry"], 16), int(binding["model_entry"], 16)))
+        print(json.dumps(row))
+
     for preset in ac.PRESETS:
         binary = directory / f"lantern-{preset}{extension}"
-        print(json.dumps(check(directory, args.target, preset, binary, prefixes, args.nm, args.bodies, app=True)))
+        report(check(directory, args.target, preset, binary, prefixes, args.nm, args.bodies, app=True))
         if args.runners:
             for fork in ac.FORKS:
                 for switch in switches:
                     binary = directory / f"runner-{preset}-{fork}{switch}{extension}"
                     row = check(directory, args.target, preset, binary, ("",), args.nm)
-                    print(json.dumps(dict(row, fork=fork, runner_switches=switch)))
+                    report(dict(row, fork=fork, runner_switches=switch))
+    if args.placement_proof:
+        write_placement_proof(args.placement_proof, isa, placements)
 
 
 if __name__ == "__main__":

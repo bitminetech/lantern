@@ -1470,7 +1470,17 @@ For each expected statement below, `equal` proves that an admitted call to `lant
 - The ARM64 proof uses the AAPCS64 core entry convention with aligned SP and the modeled link-register return. It checks preservation of the full SIMD register file and FPSR. The ARM model omits FPCR and SVE state.
 - The RISC-V proof uses LP64D with an aligned stack, an even return address, and the scalar RV64 Sail machine-mode board. Sail fetches the relocated code at a four-byte aligned address. The admitted code, readable bytes and stack placement use scalar RAM in `[0x80000000, 0x100000000)`. The return proof preserves the modeled floating-point registers and FCSR. Linux ELF bytes are checked against that proof image and tested through QEMU or mapped execution. Linux's loader, user-mode virtual memory and OS state lie outside the Sail admission theorem.
 
-The [x86-64](../../lean/Models/LanternModels/X86_64/lantern_seen_sizeImage.lean), [ARM64](../../lean/Models/LanternModels/ARM64/lantern_seen_sizeImage.lean), and [RISC-V](../../lean/Models/LanternModels/RISCV64/lantern_seen_sizeImage.lean) images bind the instructions for both presets. The [linked checker](../../tests/runner/check_seen_size_linked.py) checks the final entry bytes and direct caller targets for all applicable linked ELF, PE, and Mach-O variants.
+The instruction images bind both presets. The linked checker resolves each final symbol address and verifies the instruction bytes and direct caller targets for the applicable ELF, PE, and Mach-O variants. It records the linked and modeled entries and can emit a Lean certificate of admission at those entries with `--placement-proof`. [x86-64 image](../../lean/Models/LanternModels/X86_64/lantern_seen_sizeImage.lean), [ARM64 image](../../lean/Models/LanternModels/ARM64/lantern_seen_sizeImage.lean), [RISC-V image](../../lean/Models/LanternModels/RISCV64/lantern_seen_sizeImage.lean), [linked checker](../../tests/runner/check_seen_size_linked.py).
+
+For either preset, the non-vacuity theorems construct an admitted state for every placement in the corresponding range.
+
+| ISA | Witness placement range |
+|---|---|
+| x86-64 | Entry at or above `0x4000`, with the 149-byte image in the lower canonical half |
+| ARM64 | Four-byte-aligned entry at or above `0x4000`, with all 160 image bytes in the 64-bit address space |
+| RISC-V | Four-byte-aligned entry translated by adding `0x80000000` to the zero-based ELF symbol address. The 256-byte region from this entry fits in scalar Sail RAM, including space for the aligned witness data, stack pointer, and return PC. |
+
+The modeled entry is the linked virtual address on x86-64 and ARM64. The witnesses construct data, stack, and return state for these link-time placements. The runtime admission conditions still apply at the actual execution address.
 
 ## Function `lantern_seen_init`
 

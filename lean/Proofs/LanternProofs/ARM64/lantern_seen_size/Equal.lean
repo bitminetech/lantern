@@ -304,24 +304,32 @@ theorem controlTrace : ControlTrace := by
     intro off _
     simp only [atOffset, hb, hp]]
 
-private def sampleArgs : Args := ⟨.minimal, 0x2000000, 0x2100000⟩
-private def sampleBase : Lantern.Reference.Address := 0x457390
-private def sampleProg : Program := .ofWords sampleBase words0.toList
-private def sampleMem : Arm64.Memory := {
-  cells := fun p => if sampleBase.toNat ≤ p.toNat ∧ p.toNat < sampleBase.toNat + 160 then
-    some (some Perm.rx, sampleProg.code[(p - sampleBase).toNat]!)
+/-- Word-aligned placements that leave room for witness data below the image. -/
+abbrev PlacementRange (b : Nat) : Prop :=
+  0x4000 ≤ b ∧ b % 4 = 0 ∧ b + 160 ≤ 2 ^ 64
+
+def PlacementWitness (preset : Preset) (b : Nat) : Prop :=
+  ∃ (e : Env) (m : Lantern.Reference.Memory) (a : Args),
+    e.base.toNat = b ∧ a.preset = preset ∧ spec.entry m a ∧ machine.admissible e m a
+
+private def sampleArgs (preset : Preset) : Args := ⟨preset, 0x2000, 0x2100⟩
+private def sampleProg (b : Nat) : Program := .ofWords (addr b) words0.toList
+private def sampleMem (b : Nat) : Arm64.Memory := {
+  cells := fun p => if b ≤ p.toNat ∧ p.toNat < b + 160 then
+    some (some Perm.rx, (sampleProg b).code[(p - addr b).toNat]!)
     else some (some Perm.rw, 0#8)
 }
-private def sampleEnv : Env := {
+private def sampleEnv (preset : Preset) (b : Nat) : Env := {
   state := {
-    pc := sampleBase
-    sp := 0x3000000
-    regs := (RegFile.empty.write 0 (addr sampleArgs.room)).write 1 (addr sampleArgs.size)
-    mem := sampleMem
+    pc := addr b
+    sp := 0x3000
+    regs := (RegFile.empty.write 0 (addr (sampleArgs preset).room)).write 1
+      (addr (sampleArgs preset).size)
+    mem := sampleMem b
     status := .Running
   }
-  prog := sampleProg
-  base := sampleBase
+  prog := sampleProg b
+  base := addr b
   textBytes := 160
   calleeName := fun _ => ""
   mkEvent := event
@@ -329,76 +337,105 @@ private def sampleEnv : Env := {
   entryOffset := 0
 }
 
-private theorem sampleLoaded : sampleProg.CodeLoaded sampleMem := by
+private theorem sampleLoaded {b : Nat} (h : PlacementRange b) :
+    (sampleProg b).CodeLoaded (sampleMem b) := by
+  have hb : (addr b).toNat = b := addr_exact (by have := h.2.2; omega)
+  have hf := h.2.2
   unfold Program.CodeLoaded
-  refine ⟨by decide, by decide, ?_⟩
-  intro i hi
-  change i < 160 at hi
-  have hp : (sampleBase + addr i).toNat = 0x457390 + i := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show sampleBase.toNat = 0x457390 from rfl,
-      Nat.mod_eq_of_lt (by omega : i < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-  have hi' : (sampleBase + addr i - sampleBase).toNat = i := by
-    rw [show sampleBase + addr i - sampleBase = addr i by bv_omega]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hc : sampleMem.cells (sampleBase + addr i) = some (some Perm.rx, sampleProg.code[i]) := by
-    simp only [sampleMem, hp, show sampleBase.toNat = 0x457390 from rfl, hi']
-    rw [ite_eq_left (by omega : 0x457390 ≤ 0x457390 + i ∧ 0x457390 + i < 0x457390 + 160),
-      getElem!_pos sampleProg.code i hi]
-  change sampleMem.read8 (sampleBase + addr i) = _ ∧ sampleMem.perm (sampleBase + addr i) = some Perm.rx ∧
-    sampleMem.isLazyFree (sampleBase + addr i) = false
-  simp [Arm64.Memory.read8, Arm64.Memory.perm, Arm64.Memory.isLazyFree, hc] <;> exact ⟨rfl, rfl⟩
+  refine ⟨?_, ?_, ?_⟩
+  · change (addr b).toNat % 4 = 0
+    rw [hb]
+    exact h.2.1
+  · change (addr b).toNat + 160 ≤ 2 ^ 64
+    rwa [hb]
+  · intro i hi
+    change i < 160 at hi
+    have hp : (addr b + addr i).toNat = b + i := by
+      rw [BitVec.toNat_add, hb, addr_exact (by omega : i < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+    have hi' : (addr b + addr i - addr b).toNat = i := by
+      rw [BitVec.add_comm, BitVec.add_sub_cancel, addr_exact (by omega)]
+    have hc : (sampleMem b).cells (addr b + addr i) =
+        some (some Perm.rx, (sampleProg b).code[i]) := by
+      simp only [sampleMem, hp, hi']
+      rw [ite_eq_left (by omega : b ≤ b + i ∧ b + i < b + 160),
+        getElem!_pos (sampleProg b).code i hi]
+    change (sampleMem b).read8 (addr b + addr i) = _ ∧
+      (sampleMem b).perm (addr b + addr i) = some Perm.rx ∧
+      (sampleMem b).isLazyFree (addr b + addr i) = false
+    simp [Arm64.Memory.read8, Arm64.Memory.perm, Arm64.Memory.isLazyFree, hc] <;> exact ⟨rfl, rfl⟩
 
-private theorem samplePerm (q : Lantern.Reference.Address) (hq : 0x457390 + 160 ≤ q.toNat) :
-    sampleMem.canRead q 1 = true ∧ sampleMem.canWrite q 1 = true := by
-  have hc : sampleMem.cells q = some (some Perm.rw, 0#8) := by
-    change (if 0x457390 ≤ q.toNat ∧ q.toNat < 0x457390 + 160 then _ else _) = _
-    rw [ite_eq_right (by omega : ¬(0x457390 ≤ q.toNat ∧ q.toNat < 0x457390 + 160))]
+private theorem samplePerm {b : Nat} (h : PlacementRange b) (q : Lantern.Reference.Address)
+    (hq : q.toNat < 0x4000) :
+    (sampleMem b).canRead q 1 = true ∧ (sampleMem b).canWrite q 1 = true := by
+  have hc : (sampleMem b).cells q = some (some Perm.rw, 0#8) := by
+    change (if b ≤ q.toNat ∧ q.toNat < b + 160 then _ else _) = _
+    have := h.1
+    rw [ite_eq_right (by omega : ¬(b ≤ q.toNat ∧ q.toNat < b + 160))]
   simp only [Arm64.Memory.canRead, Arm64.Memory.canWrite, Arm64.Memory.allPerm, Arm64.Memory.allNoLazyFree,
     Arm64.Memory.perm, Arm64.Memory.isLazyFree, hc]
   exact ⟨rfl, rfl⟩
 
-theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
-  refine ⟨sampleEnv, sampleMem.read8, sampleArgs, ?_, ?_⟩
-  · change entry sampleMem.read8 sampleArgs
-    unfold entry Fits Apart
+/-- A state with the image placed at the supplied linked address is admitted for either preset. -/
+theorem nonVacuityAt (preset : Preset) (b : Nat) (h : PlacementRange b) :
+    PlacementWitness preset b := by
+  have hb : (addr b).toNat = b := addr_exact (by have := h.2.2; omega)
+  refine ⟨sampleEnv preset b, (sampleMem b).read8, sampleArgs preset, hb, rfl, ?_, ?_⟩
+  · change entry (sampleMem b).read8 (sampleArgs preset)
+    change 0x2000 % 8 = 0 ∧ Fits 0x2000 40 ∧ 0x2100 % 8 = 0 ∧ Fits 0x2100 8 ∧ Apart 0x2000 40 0x2100 8
+    unfold Fits Apart
     decide
-  · refine ⟨⟨⟨⟨none, .minimal, none, 0⟩, by decide, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl⟩,
-      { loaded := sampleLoaded
-        placed := by decide
+  · refine ⟨⟨?_, rfl, rfl, rfl, rfl⟩,
+      { loaded := sampleLoaded h
+        placed := ?_
         running := rfl
-        pc := rfl
+        pc := by change addr b = addr b + 0; simp
         memory := fun _ => rfl
-        argCount := by decide
+        argCount := by change 2 ≤ 8; decide
         argRegs := ?_
-        argFit := by decide
-        spAligned := by decide
+        argFit := ?_
+        spAligned := by change 0x3000 % 16 = 0; decide
         stackBytes := rfl
-        stackRoom := by decide
+        stackRoom := by change 0 ≤ 0x3000; decide
         stackApart := ?_
         dataApart := ?_
         stackPerm := ?_
         readPerm := ?_
         writePerm := ?_ }⟩
+    · cases preset
+      · exact ⟨⟨none, .mainnet, none, 0⟩, by decide, rfl, rfl, rfl⟩
+      · exact ⟨⟨none, .minimal, none, 0⟩, by decide, rfl, rfl, rfl⟩
+    · change (addr b).toNat + 160 ≤ 2 ^ 64
+      rw [hb]
+      exact h.2.2
     · intro i hi
       match i with
       | 0 | 1 => rfl
       | _ + 2 => change _ < 2 at hi; omega
+    · intro n hn
+      simp only [argsList, sampleArgs, List.mem_cons, List.not_mem_nil, or_false] at hn
+      rcases hn with rfl | rfl <;> decide
     · intro q hq
-      change 0x3000000 - 0 ≤ q.toNat ∧ q.toNat < 0x3000000 at hq
+      change 0x3000 - 0 ≤ q.toNat ∧ q.toNat < 0x3000 at hq
       omega
-    · intro q hq h
-      change 0x2100000 ≤ q.toNat ∧ q.toNat < 0x2100000 + 8 at hq
-      change 0x457390 ≤ q.toNat ∧ q.toNat < 0x457390 + 160 at h
+    · intro q hq hi
+      change 0x2100 ≤ q.toNat ∧ q.toNat < 0x2100 + 8 at hq
+      change (addr b).toNat ≤ q.toNat ∧ q.toNat < (addr b).toNat + 160 at hi
+      rw [hb] at hi
+      have := h.1
       omega
     · intro q hq
-      change 0x3000000 - 0 ≤ q.toNat ∧ q.toNat < 0x3000000 at hq
+      change 0x3000 - 0 ≤ q.toNat ∧ q.toNat < 0x3000 at hq
       omega
     · intro q hq
-      change 0x2000000 ≤ q.toNat ∧ q.toNat < 0x2000000 + 40 at hq
-      exact (samplePerm q (by omega)).1
+      change 0x2000 ≤ q.toNat ∧ q.toNat < 0x2000 + 40 at hq
+      exact (samplePerm h q (by omega)).1
     · intro q hq
-      change 0x2100000 ≤ q.toNat ∧ q.toNat < 0x2100000 + 8 at hq
-      exact samplePerm q (by omega)
+      change 0x2100 ≤ q.toNat ∧ q.toNat < 0x2100 + 8 at hq
+      exact samplePerm h q (by omega)
+
+theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
+  obtain ⟨e, m, a, _, _, he, ha⟩ := nonVacuityAt .minimal 0x4000 (by decide)
+  exact ⟨e, m, a, he, ha⟩
 
 end Lantern.Proofs.ARM64.lantern_seen_size
 
