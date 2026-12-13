@@ -29,6 +29,8 @@ SPEC_FUNCTION kzg_commitment_to_versioned_hash
     str     x1, [sp, #16]
     mov     x2, x1
     mov     x1, #48
+    str     x1, [sp, #24]
+    add     x1, sp, #24
     bl      lantern_sha256_short
     ldr     x1, [sp, #16]
     mov     w9, #VERSIONED_HASH_VERSION_KZG

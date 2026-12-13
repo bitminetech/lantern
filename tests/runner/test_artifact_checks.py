@@ -8,6 +8,7 @@ Usage:
 import argparse
 import io
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,74 @@ def test_lean_image_roundtrip():
     print("PASS Lean CodeImage render/parse roundtrip (x86_64, arm64, riscv64 + OS-differentiated)")
 
 
+
+def _expect_artifact_error(check, message):
+    try:
+        check()
+    except ac.ArtifactError as error:
+        assert message in str(error), error
+    else:
+        raise AssertionError(f"expected ArtifactError containing {message!r}")
+
+
+def test_riscv_compressed_image_relocations():
+    branch = "R_RISCV_RVC_BRANCH"
+    jump = "R_RISCV_RVC_JUMP"
+    assert branch not in ac.CALL_RELOC_KINDS["riscv64"]
+    assert jump in ac.CALL_RELOC_KINDS["riscv64"]
+    words = struct.pack("<HHH", 0xc001, 0xe001, 0xa001)
+    canonical = [(0, ".local+0x2", branch), (2, ".local+0x4", branch), (4, ".local+0x0", jump)]
+    variants = [(None, "mainnet", None, ac.NormalizedSlice(words, canonical, len(words)))]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "image.lean"
+        for name, old_spelling in (("lantern_test_compressed", False), ("lantern_copy", True)):
+            rendered = ac.render_lean_image("riscv64", name, "common", variants)
+            branch_spelling = jump if old_spelling else branch
+            jump_spelling = branch if old_spelling else jump
+            assert f'⟨0x0, ".local+0x2", "{branch_spelling}"⟩' in rendered
+            assert f'⟨0x4, ".local+0x0", "{jump_spelling}"⟩' in rendered
+            path.write_text(rendered, encoding="utf-8")
+            assert ac.parse_lean_image(path, "riscv64")[3] == {0: canonical}
+
+            for correct, wrong, opcode in (
+                (branch_spelling, jump_spelling, "expected C.J"),
+                (jump_spelling, branch_spelling, "expected C.BEQZ or C.BNEZ"),
+            ):
+                path.write_text(rendered.replace(f'"{correct}"', f'"{wrong}"', 1), encoding="utf-8")
+                _expect_artifact_error(lambda: ac.parse_lean_image(path, "riscv64"), opcode)
+    print("PASS RISC-V compressed image spelling, call classification and opcode mismatch")
+
+
+def test_riscv_compressed_elf_relocations(build_dir):
+    path = build_dir / "linux-riscv64/mainnet/common.o"
+    data = path.read_bytes()
+    obj = ac.parse_elf(data, "linux", "riscv64")
+    copy = ac.normalize_slice(obj, "lantern_copy")
+    assert (0x6, ".local+0x46", "R_RISCV_RVC_BRANCH") in copy.relocations
+    assert (0x32, ".local+0xc", "R_RISCV_RVC_JUMP") in copy.relocations
+
+    shoff, = ac.unpack("<Q", data, 40)
+    shsize, shnum, shstr = ac.unpack("<HHH", data, 58)
+    sections = [ac.unpack("<IIQQQQIIQQ", data, shoff + i * shsize) for i in range(shnum)]
+    table = ac.chunk(data, sections[shstr][4], sections[shstr][5])
+    rela, = (section for section in sections if ac.cstring(table, section[0]) == ".rela.text")
+    copy_start = obj.functions["lantern_copy"].offset
+    for offset, correct, swapped, opcode in (
+        (0x6, 44, 45, "expected C.J"),
+        (0x32, 45, 44, "expected C.BEQZ or C.BNEZ"),
+    ):
+        matches = []
+        for p in range(rela[4], rela[4] + rela[5], rela[9]):
+            where, info = ac.unpack("<QQ", data, p)
+            if where == copy_start + offset and info & 0xffffffff == correct:
+                matches.append(p)
+        p, = matches
+        bad = bytearray(data)
+        struct.pack_into("<I", bad, p + 8, swapped)
+        _expect_artifact_error(lambda: ac.parse_elf(bad, "linux", "riscv64"), opcode)
+    print("PASS RISC-V ELF relocation IDs and swapped-ID rejection on common.o")
+
+
 def test_check_proofs_unknown_function_rejected():
     res = subprocess.run(
         [sys.executable, "-I", "tests/runner/check_proofs.py", "check", "--function", "lantern_nonexistent_fn"],
@@ -133,7 +202,61 @@ def test_needed_external_callees():
     print("PASS needed_external_callees filtering")
 
 
+def test_sha_length_relocations(build_dir):
+    fn = "lantern_compute_shuffled_index"
+    for isa in ("x86_64", "arm64"):
+        _, variants = extract.extract_function(build_dir, isa, fn)
+        pinned = [r for _, _, _, obj in variants for r in obj.relocations
+                  if r[1].startswith(".Lsha256_length_")]
+        assert {r[1] for r in pinned} == {".Lsha256_length_33", ".Lsha256_length_37"}, pinned
+        for os_name in ac.OSES[isa]:
+            obj_path = ac.object_path(build_dir, os_name, isa, "mainnet", "fork", "phase0")
+            data = obj_path.read_bytes()
+            obj = ac.parse_object(data, os_name, isa)
+            table = struct.pack("<9Q", 8, 16, 32, 33, 37, 40, 48, 64, 96)
+            start = data.index(table)
+            assert data.count(table) == 1
+            bad_data = bytearray(data)
+            bad_data[start + 24] = 34
+            expected = ac.normalize_slice(obj, fn)
+            if os_name == "macos":
+                _expect_artifact_error(
+                    lambda: ac.parse_object(bytes(bad_data), os_name, isa),
+                    "Mach-O SHA length relocation does not bind",
+                )
+            else:
+                mismatched = ac.normalize_slice(ac.parse_object(bytes(bad_data), os_name, isa), fn)
+                assert mismatched.relocations != expected.relocations
+
+            if os_name == "windows":
+                # Keep the bytes of the table intact. Change only the actual
+                # encoded addend so the first call can no longer bind length 33.
+                text_start = data.index(obj.text)
+                assert data.count(obj.text) == 1
+                offsets = [r.offset for r in obj.relocations
+                           if r.target == ".Lsha256_length_33"
+                           and obj.functions[fn].offset <= r.offset
+                           < obj.functions[fn].offset + obj.functions[fn].size]
+                assert len(offsets) == (1 if isa == "x86_64" else 2), offsets
+                bad_addend = bytearray(data)
+                first = text_start + offsets[0]
+                if isa == "x86_64":
+                    addend, = struct.unpack_from("<i", data, first)
+                    struct.pack_into("<i", bad_addend, first, addend + 8)
+                else:
+                    # Flip ADRP immlo and preserve ADD's low offset so the
+                    # pair now encodes inconsistent addends.
+                    word, = struct.unpack_from("<I", data, first)
+                    struct.pack_into("<I", bad_addend, first, word ^ (1 << 29))
+                mismatched = ac.normalize_slice(ac.parse_object(bytes(bad_addend), os_name, isa), fn)
+                assert mismatched.relocations != expected.relocations
+    print("PASS SHA length relocation identity and corrupted data/addend rejection")
+
+
 def test_built_targets(build_dir):
+    test_riscv_compressed_elf_relocations(build_dir)
+    test_sha_length_relocations(build_dir)
+
     # Verify all 3 checkers pass cleanly when 0 functions are registered.
     for isa in reg_mod.ISAS:
         rep = ac.verify_isa_artifacts(isa, build_dir=build_dir)
@@ -293,6 +416,7 @@ def main():
 
     test_archive_parsing()
     test_lean_image_roundtrip()
+    test_riscv_compressed_image_relocations()
     test_check_proofs_unknown_function_rejected()
     test_needed_external_callees()
     if args.build is not None:

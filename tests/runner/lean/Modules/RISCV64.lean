@@ -149,6 +149,7 @@ import LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder
 import LanternProofs.RISCV64.lantern_get_previous_epoch.Equal
 import LanternProofs.RISCV64.lantern_get_randao_mix.Equal
 import LanternProofs.RISCV64.lantern_get_seed.Equal
+import LanternProofs.RISCV64.lantern_get_seed.Linked
 import LanternProofs.RISCV64.lantern_get_set_bit_count.Equal
 import LanternProofs.RISCV64.lantern_get_total_balance.Equal
 import LanternProofs.RISCV64.lantern_get_validator_activation_churn_limit.Equal
@@ -189,6 +190,7 @@ import LanternProofs.RISCV64.lantern_is_valid_genesis_state.Equal
 import LanternProofs.RISCV64.lantern_is_valid_terminal_pow_block.Equal
 import LanternProofs.RISCV64.lantern_is_within_slot_range.Equal
 import LanternProofs.RISCV64.lantern_kzg_commitment_to_versioned_hash.Equal
+import LanternProofs.RISCV64.lantern_kzg_commitment_to_versioned_hash.Linked
 import LanternProofs.RISCV64.lantern_max_compressed_len.Equal
 import LanternProofs.RISCV64.lantern_max_message_size.Equal
 import LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal

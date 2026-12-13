@@ -48,7 +48,7 @@ Shuffling, domains and signing roots.
 - [`lantern_compute_domain`](#function-lantern_compute_domain): a signature domain.
 - [`lantern_get_domain`](#function-lantern_get_domain): the domain of the state's fork for an epoch.
 - [`lantern_compute_signing_root`](#function-lantern_compute_signing_root): the root that a signature signs.
-- [`lantern_sha256_short`](#function-lantern_sha256_short): sHA-256 of at most 96 bytes.
+- [`lantern_sha256_short`](#function-lantern_sha256_short): SHA-256 of at most 96 bytes.
 
 ### Types
 
@@ -1884,7 +1884,7 @@ lantern_compute_shuffled_index(index, index_count, seed, scratch, out) -> status
 
 ## Function `lantern_get_seed`
 
-sha256(domain_type + uint_to_bytes(epoch) + the RANDAO mix of epoch + EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1).
+Computes SHA-256 over the domain type, the little-endian epoch, and the RANDAO mix at the preset’s lookahead index.
 
 ### Signature
 
@@ -1908,14 +1908,15 @@ lantern_get_seed(state, epoch, domain_type, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), a readable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `epoch` (`Fits epoch 8`), a readable, 4-byte aligned, non-wrapping 4-byte `DomainType` pointer for `domain_type` (`Fits domain_type 4`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`Fits out 32`), with `out` disjoint from `state`, `epoch`, and `domain_type`.
-- Provide an `epoch` satisfying `epoch + EPOCHS_PER_HISTORICAL_VECTOR < 2^64` or `2^64 ≤ epoch + (EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1)`.
-- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`736` bytes on x86-64, `640` bytes on ARM64, `736` bytes on RISC-V, including `lantern_sha256_short`), readable inputs, and writable `out` regions.
+- Pass an 8-byte aligned pointer to a valid `BeaconState` with every PartRef in range. The complete buffer must be readable, fit in the address space, and include the fixed prefix of `0x2901e8` bytes for mainnet or `0x1be8` bytes for minimal.
+- Pass a readable, 8-byte aligned pointer to an 8-byte `epoch` and a readable, 4-byte aligned pointer to a 4-byte `domain_type`. Both regions must fit in the address space. Pass a writable, 8-byte aligned pointer to a 32-byte `out` that fits and is disjoint from the complete state buffer, the epoch, and the domain type.
+- Satisfy the core ABI entry contract with stack-pointer alignment and the required stack, data, and executable memory permissions. Keep the code and stack disjoint from writable output and keep the stack disjoint from readable inputs. Total stack bounds are 736 bytes on x86-64, 640 bytes on ARM64, and 736 bytes on RISC-V, including callees.
+- Keep the inputs live and stable during the call, and provide exclusive write access to the output and stack for the duration of the call.
 
 ### Function does
 
-- Reads the 8-byte little-endian `u64` `epoch`; if `epoch + (EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1) ≥ 2^64` (`65533` for `mainnet`, `61` for `minimal`), leaves `out` and all non-stack memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
-- Otherwise indexes `state.randao_mixes[(epoch + seedLookaheadOffset) % EPOCHS_PER_HISTORICAL_VECTOR]`, builds the 44-byte message `domain_type || uint_to_bytes8(epoch) || mix` on its stack frame, computes `sha256` via `lantern_sha256_short` into `out`, leaves all other non-stack memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.Accessors.getSeed`.
+- Adds the preset’s history size to the little-endian epoch with Uint64 overflow checking. The history size is 65,536 for mainnet and 64 for minimal. On overflow, the function returns `LANTERN_INVALID_OVERFLOW` (`4`) and preserves all non-stack memory.
+- On success, subtracts `MIN_SEED_LOOKAHEAD + 1` (2) from the checked sum and indexes `state.randao_mixes` modulo the history size. The caller builds a 44-byte stack message in the order `domain_type || uint_to_bytes8(epoch) || mix` and stores an aligned 8-byte little-endian count of 44. It calls `lantern_sha256_short` with pointers to the message, the count, and `out`. It returns `LANTERN_OK` (`0`), preserves all other non-stack memory, and restores the ABI-preserved registers.
 
 ### Function never
 
@@ -1930,18 +1931,19 @@ lantern_get_seed(state, epoch, domain_type, out) -> status
 
 - Role: L1.
 - Symbol: `lantern_<fork>_get_seed` in the object of every fork, with `_` before it on macOS; `lantern_get_seed` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, with `epoch` pointing to a little-endian u64.
 - Argument order: `state`, `epoch`, `domain_type`, `out`.
 
 ### Reference
 
-- `lean/Reference/LanternReference/GetSeed.lean`: `Lantern.Reference.GetSeed.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Accessors.getSeed` via `EthLib.Consensus.getSeed`), with `Lantern.Reference.GetSeed.capacity` (`CapacityRulesOutTooSmall`).
+- `Lantern.Reference.GetSeed.spec` defines the contract and `Lantern.Reference.GetSeed.capacity` discharges its capacity obligation. [Reference contract](../../lean/Reference/LanternReference/GetSeed.lean), [pinned EthLib getSeed](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Accessors.lean#L307).
 
 ### Proofs
 
-- **x86-64** (`LanternProofs.X86_64.lantern_get_seed.Equal`): `Lantern.X86_64.lantern_get_seed.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if u64At m a.epoch + seedLookaheadOffset a.preset < 2^64 then 29 + Lantern.X86_64.lantern_sha256_short.stepBound m ⟨0, 44, a.out⟩ else 8`, `stackBound = 736`, composed with `Lantern.X86_64.lantern_sha256_short.equal`).
-- **ARM64** (`LanternProofs.ARM64.lantern_get_seed.Equal`): `Lantern.ARM64.lantern_get_seed.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if u64At m a.epoch + seedLookaheadOffset a.preset < 2^64 then 32 + Lantern.ARM64.lantern_sha256_short.stepBound m ⟨0, 44, a.out⟩ else 9`, `stackBound = 640`, composed with `Lantern.ARM64.lantern_sha256_short.equal`).
-- **RISC-V** (`LanternProofs.RISCV64.lantern_get_seed.Equal`): `Lantern.RISCV64.lantern_get_seed.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (if .mainnet then 61 else 59) + (17 + 6 * 44 + 2 * (Crypto.RISCV64.callCode 44).length)`, `stackBound = 736`, composed with `Lantern.RISCV64.lantern_sha256_short.equal`).
+- The architectural trace treats the arguments, BeaconState contents, epoch, domain type, and results as public. This claim covers modeled control flow and memory accesses. Physical timing, loader behavior, hardware, and the runtime validity and ownership of caller-supplied buffers remain trust assumptions.
+- The registered statements specify `equal`, `publicTrace`, and `nonVacuity` for the portable scalar path and compose with the short SHA proof. [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_seed/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_seed/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_seed/Statement.lean).
+- The linked checker uses LLVM symbol and object tools and the repository's binary parsers to verify the caller and reached callees across all seven targets. The scalar proofs assume that the loader maps the checked instructions with the executable permissions, alignment, and relative placement stated by each ISA contract. The RV64 proof uses the pinned Sail scalar RAM profile. The linked checker verifies a uniform `0x80000000` rebase of the RV64 ELF addresses into that profile's mapped RAM. Its `--lean-rv-placement` option generates Lean checks of actual call operands and modeled placement. The available accelerated x86-64 and ARM64 leaves have linked-byte and runtime vector coverage. The formal SHA leaf is scalar. [Linked checker](../../tests/runner/check_get_seed_linked.py).
+- The vector generator uses the pinned EthLib accessor and exercises both uint64 overflow thresholds for each preset. It generates headers under the build directory for the ABI runner, which checks status, digest, input and output boundary preservation, stack bounds, and the preserved registers. [Vector generator](../../tests/generator/get_seed_vectors.lean), [vector runner](../../tests/runner/check_get_seed_vectors.sh).
 
 ## Function `lantern_compute_proposer_index`
 
@@ -2328,7 +2330,7 @@ SHA-256 of at most 96 bytes.
 ### Signature
 
 ```
-lantern_sha256_short(bytes, n, digest)
+lantern_sha256_short(bytes, length, digest) -> status
 ```
 
 ### Arguments
@@ -2336,17 +2338,17 @@ lantern_sha256_short(bytes, n, digest)
 | Name | Role | Type |
 |---|---|---|
 | `bytes` | input | `n` bytes |
-| `n` | input | u64 in a register: at most 96 |
+| `length` | input | Pointer to an aligned little-endian u64 containing `n ≤ 96` |
 | `digest` | output | 32 bytes |
 
 ### Caller must
 
-- Pass a readable, non-wrapping `n`-byte buffer pointer `bytes` (`bytes < 2^64`, `Fits bytes n`), a length `n ≤ 96`, and an 8-byte aligned, writable, non-wrapping 32-byte buffer pointer `digest` (`digest % 8 = 0`, `Fits digest 32`), byte-disjoint from `bytes` (`Apart bytes n digest 32`).
-- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`656` bytes on x86-64 including `512` for `crypto_sha256`, `560` bytes on ARM64 including `416` for `crypto_sha256`, `624` bytes on RISC-V including `480` for `crypto_sha256`), readable input, and writable `digest` regions.
+- Pass a readable, non-wrapping n-byte buffer and a readable, non-wrapping, 8-byte-aligned length slot holding n ≤ 96. Pass a writable, 8-byte-aligned, non-wrapping 32-byte digest buffer disjoint from both input regions. The two readable input regions may overlap.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`656` bytes on x86-64 including `512` for `crypto_sha256`, `560` bytes on ARM64 including `416` for `crypto_sha256`, `624` bytes on RISC-V including `480` for `crypto_sha256`), both readable inputs, and writable `digest` regions.
 
 ### Function does
 
-- Allocates a 128-byte stack `ByteList` header + payload (`size = n + 24`, `offset = 24`, `count = n`), copies the `n` input bytes from `bytes` into the stack payload, invokes `crypto_sha256` (`asm-crypto` external callee bridge), writes the 32-byte SHA-256 digest (`EthLib.Cryptography.Hash.Sha256.hash32`) to `digest`, leaves all non-stack and non-`digest` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
+- Reads the length, allocates a 128-byte stack `ByteList` header + payload (`size = n + 24`, `offset = 24`, `count = n`), copies the `n` input bytes from `bytes` into the stack payload, invokes `crypto_sha256` (`asm-crypto` external callee bridge), writes the 32-byte SHA-256 digest ([pinned `EthLib.Cryptography.Hash.Sha256.hash32`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Hash/Sha256.lean#L336)) to `digest`, leaves all non-stack and non-`digest` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -2362,17 +2364,60 @@ lantern_sha256_short(bytes, n, digest)
 - Role: L0.
 - Symbol: `lantern_sha256_short`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `bytes`, `n`, `digest`.
+- Argument order: `bytes`, `length`, `digest`.
 
 ### Reference
 
-- `lean/Reference/LanternReference/Sha256Short.lean`: `Lantern.Reference.Sha256Short.spec` backed by `ImportedEthLib` (`EthLib.Cryptography.Hash.Sha256.hash32`) via `Lantern.Reference.ExternalBridge`, with `Lantern.Reference.Sha256Short.capacity` (`CapacityRulesOutTooSmall`).
+- [Lean reference](../../lean/Reference/LanternReference/Sha256Short.lean): `Lantern.Reference.Sha256Short.spec` backed by `ImportedEthLib` ([pinned `EthLib.Cryptography.Hash.Sha256.hash32`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Hash/Sha256.lean#L336)) via `Lantern.Reference.ExternalBridge`, with `Lantern.Reference.Sha256Short.capacity` (`CapacityRulesOutTooSmall`).
 
 ### Proofs
 
-- **x86-64** (`LanternProofs.X86_64.lantern_sha256_short.Equal`): `Lantern.X86_64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ a => a.n + 16 + Crypto.X86_64.callSteps a.n`, `stackBound = 656`, composed with `Lantern.Proofs.X86_64.CryptoCall.sha256_call`).
-- **ARM64** (`LanternProofs.ARM64.lantern_sha256_short.Equal`): `Lantern.ARM64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ _ => 9000`, `stackBound = 560`, composed with `Lantern.Proofs.ARM64.CryptoCall.sha256_call`).
-- **RISC-V** (`LanternProofs.RISCV64.lantern_sha256_short.Equal`): `Lantern.RISCV64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ a => 17 + 6 * a.n + 2 * (Crypto.RISCV64.callCode a.n).length`, `stackBound = 624`, composed with `Lantern.Proofs.RISCV64.CryptoCall.sha256_call`).
+- **x86-64** ([`LanternProofs.X86_64.lantern_sha256_short.Equal`](../../tests/runner/lean/Registered/X86_64/lantern_sha256_short/Statement.lean)): `Lantern.X86_64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun m a => a.byteCount m + 17 + Crypto.X86_64.callSteps (a.byteCount m)`, `stackBound = 656`, composed with `Lantern.Proofs.X86_64.CryptoCall.sha256_call`).
+- **ARM64** ([`LanternProofs.ARM64.lantern_sha256_short.Equal`](../../tests/runner/lean/Registered/ARM64/lantern_sha256_short/Statement.lean)): `Lantern.ARM64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun _ _ => 9000`, `stackBound = 560`, composed with `Lantern.Proofs.ARM64.CryptoCall.sha256_call`).
+- **RISC-V** ([`LanternProofs.RISCV64.lantern_sha256_short.Equal`](../../tests/runner/lean/Registered/RISCV64/lantern_sha256_short/Statement.lean)): `Lantern.RISCV64.lantern_sha256_short.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = fun m a => 18 + 6 * a.byteCount m + 2 * (Crypto.RISCV64.callCode (a.byteCount m)).length`, `stackBound = 624`, composed with `Lantern.Proofs.RISCV64.CryptoCall.sha256_call`).
+
+The proof uses the pinned scalar `crypto_sha256` machine image. The
+[linked artifact check](../../tests/runner/check_sha256_short_linked.py)
+compares the relocated wrapper and callee bytes at their recorded executable
+addresses. It also checks linked accelerated SHA-256 bytes against the
+accelerated dependency object. The scalar proof applies to the scalar profile.
+
+The following command checks a Linux x86-64 build.
+
+```bash
+python3 -I tests/runner/check_sha256_short_linked.py \
+  --target linux-x86_64 --directory build/linux-x86_64
+```
+
+Use the matching target and binary directory for each build. Link the macOS
+executables on macOS before checking them. The check uses
+`llvm-nm`, the target's crypto objects, and the pinned `asm-crypto` Git
+checkout under `build/deps`.
+
+The loader supplies the checked executable bytes and direct call targets. The
+caller supplies the ABI state, stack and buffer permissions described above.
+The RISC-V scalar theorem also uses the Sail board's RAM window from
+`0x80000000` to `0x100000000`. Its linked-image test maps the verified
+ELF code span and supplies an in-range stack and data at that placement.
+
+Use the linked checker with `--riscv-lean` to generate kernel checks for each
+distinct relocated RV64 call sequence in the selected binaries.
+
+```bash
+python3 -I tests/runner/check_sha256_short_linked.py \
+  --target linux-riscv64 --directory build/linux-riscv64 \
+  --riscv-lean build/sha256-short-rv-linked-certificate.lean
+lake env lean build/sha256-short-rv-linked-certificate.lean
+```
+
+Run the [direct ABI vectors](../../tests/runner/check_sha256_short_vectors.py)
+after building the Linux targets. The runner uses the Linux cross toolchains
+and QEMU for ISAs other than the host. It checks lengths 0 through 96 at
+each byte alignment and also covers overlapping readable inputs.
+
+```bash
+python3 -I tests/runner/check_sha256_short_vectors.py
+```
 
 ## Type `Config`
 

@@ -32,7 +32,8 @@ SPEC_FUNCTION kzg_commitment_to_versioned_hash
     FRAME 16
     mov     %rsi, 0(%rsp)
     mov     %rsi, %rdx
-    mov     $48, %esi
+    movq    $48, 8(%rsp)
+    lea     8(%rsp), %rsi
     call    lantern_sha256_short
     mov     0(%rsp), %rsi
     movb    $VERSIONED_HASH_VERSION_KZG, (%rsi)

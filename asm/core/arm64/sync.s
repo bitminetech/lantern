@@ -79,7 +79,7 @@ SPEC_FUNCTION get_next_sync_committee_indices
 .endif
     str     x9, [sp, #(L + 80)]
     add     x0, sp, #(L + 48)               /* random_bytes = sha256(seed + uint_to_bytes(i // 16)) */
-    mov     x1, #40
+    ADDRESS x1, .Lsha256_length_40
     add     x2, sp, #(L + 88)
     bl      lantern_sha256_short
 .if FORK >= FORK_ELECTRA

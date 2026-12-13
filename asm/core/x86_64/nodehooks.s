@@ -3452,7 +3452,7 @@ SPEC_FUNCTION node_backfill
     lea     (L + 80)(%rsp), %rax            # compute_signing_root: hash_tree_root(SigningData(root, domain))
     COPY32  %rax, %r13
     lea     (L + 80)(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     (L + 48)(%rsp), %rdx
     call    lantern_sha256_short
     mov     S9(%rsp), %rdi

@@ -85,7 +85,7 @@ SPEC_FUNCTION get_next_sync_committee_indices
 .endif
     mov     %rax, (L + 80)(%rsp)
     lea     (L + 48)(%rsp), %rdi            # random_bytes = sha256(seed + uint_to_bytes(i // 16))
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 88)(%rsp), %rdx
     call    lantern_sha256_short
     mov     %r14, %rax

@@ -2,9 +2,10 @@
  * Shuffling, seeds and proposer selection, RISC-V. Requirements: docs/reference/helpers.md.
  */
 
-/* Digest a2 = sha256 of the a1 bytes at a0; a1 is at most 96. */
+/* Hash the bytes at the first argument using the length at the second argument. */
 LOCAL_FUNCTION lantern_sha256_short
     FRAME 128
+    ld      a1, 0(a1)
     addi    t0, a1, 24                      # a ByteList: size, offset 24, count, then the bytes
     sd      t0, 0(sp)
     li      t0, 24
@@ -64,7 +65,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     bgeu    s6, t0, 7f
     sb      s6, (L + 32)(sp)                # round_bytes
     addi    a0, sp, L                       # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    li      a1, 33
+    ADDRESS a1, .Lsha256_length_33
     addi    a2, sp, (L + 40)
     call    lantern_sha256_short
     ld      t0, (L + 40)(sp)
@@ -79,7 +80,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     srli    t0, s10, 24
     sb      t0, (L + 36)(sp)
     addi    a0, sp, L
-    li      a1, 37
+    ADDRESS a1, .Lsha256_length_37
     slli    a2, s10, 5
     add     a2, s9, a2
     call    lantern_sha256_short
@@ -134,7 +135,7 @@ SPEC_FUNCTION compute_shuffled_index
     bgeu    s3, t0, 3f
     sb      s3, (L + 32)(sp)                # round_bytes
     addi    a0, sp, L                       # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    li      a1, 33
+    ADDRESS a1, .Lsha256_length_33
     addi    a2, sp, (L + 40)
     call    lantern_sha256_short
     ld      t0, (L + 40)(sp)
@@ -155,7 +156,7 @@ SPEC_FUNCTION compute_shuffled_index
     srli    t1, t0, 24
     sb      t1, (L + 36)(sp)
     addi    a0, sp, L                       # source = sha256(seed + round_bytes + position_bytes)
-    li      a1, 37
+    ADDRESS a1, .Lsha256_length_37
     addi    a2, sp, (L + 40)
     call    lantern_sha256_short
     srli    t0, s6, 3                       # source[(position % 256) // 8]
@@ -183,9 +184,13 @@ SPEC_END compute_shuffled_index
 SPEC_FUNCTION get_seed
     FRAME 96
     ld      t0, 0(a1)
-    li      t1, EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1
-    add     t1, t0, t1                      # epoch + EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1
+    .option push
+    .option norvc
+    li      t1, EPOCHS_PER_HISTORICAL_VECTOR
+    .option pop
+    add     t1, t0, t1                      # Check epoch + EPOCHS_PER_HISTORICAL_VECTOR first.
     bltu    t1, t0, 8f
+    addi    t1, t1, -(MIN_SEED_LOOKAHEAD + 1)
     sd      t1, 48(sp)
     sd      a3, 56(sp)
     lw      t1, 0(a2)
@@ -202,6 +207,8 @@ SPEC_FUNCTION get_seed
     .endr
     mv      a0, sp
     li      a1, 44
+    sd      a1, 48(sp)
+    addi    a1, sp, 48
     ld      a2, 56(sp)
     call    lantern_sha256_short
     UNFRAME 96
@@ -237,7 +244,7 @@ SPEC_FUNCTION compute_proposer_index
 0:  ld      t0, (L + 888)(sp)
     sb      t0, (L + 128)(sp)
     addi    a0, sp, (L + 96)
-    li      a1, 33
+    ADDRESS a1, .Lsha256_length_33
     addi    a2, sp, (L + 136)
     call    lantern_sha256_short
     ld      t1, (L + 136)(sp)
@@ -276,7 +283,7 @@ SPEC_FUNCTION compute_proposer_index
     srli    t4, t3, 24
     sb      t4, (L + 132)(sp)
     addi    a0, sp, (L + 96)                # source = sha256(seed + round_bytes + position_bytes)
-    li      a1, 37
+    ADDRESS a1, .Lsha256_length_37
     addi    a2, sp, (L + 136)
     call    lantern_sha256_short
     ld      t2, L(sp)
@@ -303,7 +310,7 @@ SPEC_FUNCTION compute_proposer_index
     srli    t0, s6, 4
     sd      t0, (L + 56)(sp)
     addi    a0, sp, (L + 24)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 64)
     call    lantern_sha256_short
 14: andi    t0, s6, 15
@@ -326,7 +333,7 @@ SPEC_FUNCTION compute_proposer_index
     srli    t0, s6, 5
     sd      t0, (L + 56)(sp)
     addi    a0, sp, (L + 24)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 64)
     call    lantern_sha256_short
 15: andi    t0, s6, 31
@@ -384,7 +391,7 @@ SPEC_FUNCTION compute_balance_weighted_selection
 0:  ld      t0, (L + 888)(sp)
     sb      t0, (L + 128)(sp)
     addi    a0, sp, (L + 96)
-    li      a1, 33
+    ADDRESS a1, .Lsha256_length_33
     addi    a2, sp, (L + 136)
     call    lantern_sha256_short
     ld      t1, (L + 136)(sp)
@@ -426,7 +433,7 @@ SPEC_FUNCTION compute_balance_weighted_selection
     srli    t4, t3, 24
     sb      t4, (L + 132)(sp)
     addi    a0, sp, (L + 96)                # source = sha256(seed + round_bytes + position_bytes)
-    li      a1, 37
+    ADDRESS a1, .Lsha256_length_37
     addi    a2, sp, (L + 136)
     call    lantern_sha256_short
     ld      t2, L(sp)
@@ -449,7 +456,7 @@ SPEC_FUNCTION compute_balance_weighted_selection
     srli    t0, s6, 4
     sd      t0, (L + 56)(sp)
     addi    a0, sp, (L + 24)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 64)
     call    lantern_sha256_short
 14: andi    t0, s6, 15
@@ -513,7 +520,7 @@ SPEC_FUNCTION compute_proposer_indices
     bltu    t0, s7, 6f
     sd      t0, (L + 40)(sp)
     addi    a0, sp, (L + 8)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 48)
     call    lantern_sha256_short
     sd      s8, 0(s4)
@@ -686,3 +693,25 @@ SPEC_FUNCTION compute_signing_root
     CALL_GLOBAL ssz_hash_tree_root
 1:  UNFRAME 96
 SPEC_END compute_signing_root
+
+/* Length arguments shared by the SHA-256 callers in this fork object. */
+    RODATA
+    .p2align 3
+.Lsha256_length_8:
+    .quad 8
+.Lsha256_length_16:
+    .quad 16
+.Lsha256_length_32:
+    .quad 32
+.Lsha256_length_33:
+    .quad 33
+.Lsha256_length_37:
+    .quad 37
+.Lsha256_length_40:
+    .quad 40
+.Lsha256_length_48:
+    .quad 48
+.Lsha256_length_64:
+    .quad 64
+.Lsha256_length_96:
+    .quad 96

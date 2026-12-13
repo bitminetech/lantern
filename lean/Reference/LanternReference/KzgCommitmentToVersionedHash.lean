@@ -69,14 +69,74 @@ private theorem packBytes_kzgCommitmentAt (m : Memory) (a : Nat) :
   · intro i hi1 hi2
     simp
 
-/-- `entry` implies `Sha256Short.entry` for `(kzg_commitment, 48, out)`. -/
-theorem sha256Short_entry (m : Memory) (a : Args) (hent : entry m a) :
-    Sha256Short.entry m ⟨a.kzg_commitment, 48, a.out⟩ := by
+/-- A caller-owned, aligned length slot supplies the fixed commitment length. -/
+theorem sha256Short_entry (m : Memory) (a : Args) (length : Nat) (hent : entry m a)
+    (hcount : u64At m length = 48) (halign : length % 8 = 0) (hfit : Fits length 8)
+    (hapart : Apart length 8 a.out 32) :
+    Sha256Short.entry m ⟨a.kzg_commitment, length, a.out⟩ := by
   rcases hent with ⟨hfitK, hout8, hfitO, hap⟩
-  refine ⟨?_, by simp, hfitK, hout8, hfitO, hap⟩
-  dsimp only
+  unfold Sha256Short.entry Sha256Short.Args.byteCount
+  simp only [hcount]
+  refine ⟨?_, by decide, hfitK, hout8, hfitO, hap, halign, hfit, hapart⟩
   unfold Fits at hfitK
   omega
+
+/-- Both executions wrote the same little-endian byte count to their length slot. -/
+theorem lengthByte_eq {m₁ m₂ : Memory} {length : Nat}
+    (h₁ : u64At m₁ length = 48) (h₂ : u64At m₂ length = 48)
+    (p : Address) (hp : Within length 8 p) :
+    m₁ p = m₂ p := by
+  have readByte (m : Memory) (start n j : Nat) (hj : j < n) :
+      (readLE m start n / 256 ^ j) % 256 = (byteAt m (start + j)).toNat := by
+    induction n generalizing start j with
+    | zero => omega
+    | succ n ih =>
+      rw [readLE]
+      cases j with
+      | zero =>
+        simp [Nat.add_mul_mod_self_left]
+      | succ j =>
+        rw [Nat.pow_succ, Nat.mul_comm (256 ^ j) 256, ← Nat.div_div_eq_div_mul,
+          Nat.add_mul_div_left _ _ (by decide)]
+        have hb : (byteAt m start).toNat < 256 := (byteAt m start).toBitVec.isLt
+        rw [Nat.div_eq_of_lt hb, Nat.zero_add, ih (start + 1) j (by omega)]
+        rw [show start + 1 + j = start + (j + 1) by omega]
+  obtain ⟨hlo, hhi⟩ := hp
+  let j := p.toNat - length
+  have hj : j < 8 := by omega
+  have hp' : addr (length+j) = p := by
+    have heq : length + j = p.toNat := by omega
+    rw [heq]
+    apply BitVec.eq_of_toNat_eq
+    simp [addr]
+  have heq := (readByte m₁ length 8 j hj).symm.trans
+    ((congrArg (fun x => (x / 256 ^ j) % 256) (h₁.trans h₂.symm)).trans
+      (readByte m₂ length 8 j hj))
+  apply BitVec.eq_of_toNat_eq
+  simpa only [byteAt, hp', UInt8.toNat_ofBitVec] using heq
+
+/-- The SHA length slot affects only the count; the digest uses the original input bytes. -/
+theorem shaDigest_of_payload (mCall m : Memory) (a : Args) (length : Nat)
+    (hfit : Fits a.kzg_commitment 48) (hcount : u64At mCall length = 48)
+    (hbytes : ∀ p, Within a.kzg_commitment 48 p → mCall p = m p) :
+    Sha256Short.sha256Digest mCall ⟨a.kzg_commitment, length, a.out⟩ =
+      ExternalBridge.digestToBytes (EthLib.Cryptography.Hash.Sha256.hash32
+        (bytesAt m a.kzg_commitment 48)) := by
+  unfold Sha256Short.sha256Digest Sha256Short.Args.byteCount
+  simp only [hcount]
+  congr 2
+  unfold bytesAt
+  apply congrArg ByteArray.mk
+  apply congrArg List.toArray
+  apply List.ext_getElem
+  · simp
+  · intro i hi _
+    have hi48 : i < 48 := by simpa using hi
+    simp only [List.getElem_map, List.getElem_range, byteAt]
+    rw [hbytes _]
+    unfold Within Fits at *
+    simp [addr, Nat.mod_eq_of_lt (show a.kzg_commitment + i < 2^64 by omega)]
+    omega
 
 private theorem holdsBytes_set_version_byte (mFinal mSha : Memory) (outAddr : Nat)
     (d : Vector UInt8 32)
@@ -120,7 +180,8 @@ private theorem holdsBytes_set_version_byte (mFinal mSha : Memory) (outAddr : Na
 /-- Bridge post-`lantern_sha256_short` memory with byte 0 overwritten to `0x01`
 to `HoldsBytes mFinal a.out (versionedHashBytes mPre a)`. -/
 theorem holdsBytes_versionedHash_of_sha256_patch (mPre mSha mFinal : Memory) (a : Args)
-    (hsha : HoldsBytes mSha a.out (Sha256Short.sha256Digest mPre ⟨a.kzg_commitment, 48, a.out⟩))
+    (hsha : HoldsBytes mSha a.out (ExternalBridge.digestToBytes (EthLib.Cryptography.Hash.Sha256.hash32
+      (bytesAt mPre a.kzg_commitment 48))))
     (hbyte0 : mFinal (addr a.out) = 0x01#8)
     (hrest : ∀ i, 1 ≤ i → i < 32 → mFinal (addr (a.out + i)) = mSha (addr (a.out + i))) :
     HoldsBytes mFinal a.out (versionedHashBytes mPre a) := by

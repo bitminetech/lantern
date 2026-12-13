@@ -2257,7 +2257,7 @@ SPEC_FUNCTION compute_ptc
     cbnz    x0, 7f
     str     x20, [sp, #(L + 48)]
     add     x0, sp, #(L + 16)
-    mov     x1, #40
+    ADDRESS x1, .Lsha256_length_40
     add     x2, sp, #(L + 56)
     bl      lantern_sha256_short
     SCRATCH_GIVE x22, x24, 2, x28

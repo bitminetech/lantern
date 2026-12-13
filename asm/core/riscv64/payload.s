@@ -32,6 +32,8 @@ SPEC_FUNCTION kzg_commitment_to_versioned_hash
     sd      a1, 0(sp)
     mv      a2, a1
     li      a1, 48
+    sd      a1, 8(sp)
+    addi    a1, sp, 8
     call    lantern_sha256_short
     ld      a1, 0(sp)
     li      t0, VERSIONED_HASH_VERSION_KZG

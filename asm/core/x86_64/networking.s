@@ -37,7 +37,7 @@ SPEC_FUNCTION get_custody_groups
 3:  cmp     %r12, %r13                      # while len(custody_groups) < custody_group_count
     jae     6f
     lea     L(%rsp), %rdi                   # sha256(uint_to_bytes(current_id))
-    mov     $32, %esi
+    ADDRESS %rsi, .Lsha256_length_32
     lea     (L + 32)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 32)(%rsp), %rax            # bytes_to_uint64(digest[0:8]) % NUMBER_OF_CUSTODY_GROUPS
@@ -903,7 +903,7 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     cmpb    $BLS_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%rcx)  # [REJECT] BLS withdrawal credentials
     jne     5f
     lea     (SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)(%r12), %rdi
-    mov     $48, %esi
+    ADDRESS %rsi, .Lsha256_length_48
     lea     (L + 8)(%rsp), %rdx
     call    lantern_sha256_short                    # [REJECT] withdrawal_credentials[1:] == sha256(pubkey)[1:]
     movb    $BLS_WITHDRAWAL_PREFIX, (L + 8)(%rsp)
@@ -1462,7 +1462,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     je      5f
     mov     S10(%rsp), %rdi                 # [REJECT] is_aggregator(state, slot, index, selection_proof)
     add     $AggregateAndProof_selection_proof, %rdi
-    mov     $96, %esi
+    ADDRESS %rsi, .Lsha256_length_96
     lea     (L + 104)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 64)(%rsp), %rcx
@@ -1795,7 +1795,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
 2:  test    %eax, %eax
     jz      5f
     lea     (SignedContributionAndProof_message + ContributionAndProof_selection_proof)(%r12), %rdi
-    mov     $96, %esi                       # [REJECT] is_sync_committee_aggregator(selection_proof)
+    ADDRESS %rsi, .Lsha256_length_96                       # [REJECT] is_sync_committee_aggregator(selection_proof)
     lea     (L + 32)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 32)(%rsp), %rax
@@ -2728,7 +2728,7 @@ LOCAL_FUNCTION lantern_commitments_in_body
     add     $32, %rdi
     COPY32  %rdi, %rax
 21: lea     (L + 32)(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     L(%rsp), %rdx
     call    lantern_sha256_short
     inc     %r13
@@ -3040,7 +3040,7 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     mov     $48, %edx
     call    lantern_copy
     lea     L(%rsp), %rdi                   # hash_tree_root(Bytes48): its two chunks
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
     movq    $KZG_COMMITMENT_INCLUSION_PROOF_DEPTH, (L + 96)(%rsp)

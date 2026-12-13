@@ -10,7 +10,7 @@ import Proofs.X86_64.Digest
 /-!
 x86-64 (`x86-64-v1`, System V AMD64 psABI 1.0) formal equivalence (`equal`),
 public-trace non-interference (`publicTrace`), and non-vacuity (`nonVacuity`) proofs for
-`lantern_sha256_short` (`phase0..gloas` × `mainnet`/`minimal`, 66 bytes), composing
+`lantern_sha256_short` (`phase0..gloas` × `mainnet`/`minimal`, 69 bytes), composing
 with `Lantern.Proofs.X86_64.CryptoCall.sha256_call` (`crypto_sha256`).
 -/
 namespace Lantern.Proofs.X86_64.lantern_sha256_short
@@ -29,10 +29,10 @@ open Lantern.Proofs.X86_64.CryptoCall
 
 abbrev spec := Lantern.Reference.Sha256Short.spec
 
-def stepBound (_ : Lantern.Reference.Memory) (a : Args) : Nat :=
-  a.n + 16 + Crypto.X86_64.callSteps a.n
+def stepBound (m : Lantern.Reference.Memory) (a : Args) : Nat :=
+  (a.byteCount m) + 17 + Crypto.X86_64.callSteps (a.byteCount m)
 
-private theorem bytes0_size : bytes0.size = 66 := by decide
+private theorem bytes0_size : bytes0.size = 69 := by decide
 private theorem shaImage_size : Crypto.X86_64.image.size = 1200 := by decide +kernel
 
 attribute [local irreducible] Crypto.X86_64.image
@@ -71,6 +71,8 @@ private theorem readSize_q_writeSize_q (mem : Mem) (a v : Val) (hfit : Fits a.to
   exact h1.trans h2
 
 private abbrev i0  : Instr := ⟨.bin .sub .q (.reg .rsp false) (.imm 136#64), 7⟩
+private abbrev iLength : Instr :=
+  ⟨.mov .q (.reg .rsi false) (.mem { base := some .rsi }), 3⟩
 private abbrev i7  : Instr := ⟨.lea .q .rax { base := some .rsi, disp := 24#64 }, 4⟩
 private abbrev i11 : Instr := ⟨.mov .q (.mem { base := some .rsp }) (.reg .rax false), 4⟩
 private abbrev i15 : Instr := ⟨.mov .q (.mem { base := some .rsp, disp := 8#64 }) (.imm 24#64), 9⟩
@@ -89,45 +91,46 @@ private abbrev i65 : Instr := ⟨.ret, 1⟩
 
 def instrAt (disp : Val) : Nat → Option Instr
   | 0  => some i0
-  | 7  => some i7
-  | 11 => some i11
-  | 15 => some i15
-  | 24 => some i24
-  | 29 => some i29
-  | 32 => some i32
-  | 35 => some i35
-  | 38 => some i38
-  | 43 => some i43
-  | 45 => some i45
-  | 48 => some i48
-  | 51 => some (i51 disp)
-  | 56 => some i56
-  | 58 => some i58
-  | 65 => some i65
+  | 7  => some iLength
+  | 10 => some i7
+  | 14 => some i11
+  | 18 => some i15
+  | 27 => some i24
+  | 32 => some i29
+  | 35 => some i32
+  | 38 => some i35
+  | 41 => some i38
+  | 46 => some i43
+  | 48 => some i45
+  | 51 => some i48
+  | 54 => some (i51 disp)
+  | 59 => some i56
+  | 61 => some i58
+  | 68 => some i65
   | _  => none
 
-/-- Patched caller image bytes with `rel32` displacement `disp` at `+0x34`. -/
+/-- Patched caller image bytes with `rel32` displacement `disp` at `+0x37`. -/
 def linkedBytes (disp : Val) : ByteArray :=
-  ByteArray.mk (Array.ofFn (n := 66) fun k : Fin 66 =>
-    if k.val = 52 then UInt8.ofNat disp.toNat
-    else if k.val = 53 then UInt8.ofNat (disp.toNat >>> 8)
-    else if k.val = 54 then UInt8.ofNat (disp.toNat >>> 16)
-    else if k.val = 55 then UInt8.ofNat (disp.toNat >>> 24)
+  ByteArray.mk (Array.ofFn (n := 69) fun k : Fin 69 =>
+    if k.val = 55 then UInt8.ofNat disp.toNat
+    else if k.val = 56 then UInt8.ofNat (disp.toNat >>> 8)
+    else if k.val = 57 then UInt8.ofNat (disp.toNat >>> 16)
+    else if k.val = 58 then UInt8.ofNat (disp.toNat >>> 24)
     else bytes0[k.val]!)
 
-private theorem linkedBytes_size (disp : Val) : (linkedBytes disp).size = 66 :=
+private theorem linkedBytes_size (disp : Val) : (linkedBytes disp).size = 69 :=
   Array.size_ofFn
 
 private theorem bv_add_sub_cancel (a b : Val) : a + (b - a) = b := by bv_omega
 
 private theorem instrAt_lt {disp : Val} {n : Nat} {i : Instr} (h : instrAt disp n = some i) :
-    66 ≤ n → False := by
+    69 ≤ n → False := by
   intro hge
   obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le' hge
   simp [instrAt] at h
 
 private theorem fetchAt_localOnly (disp : Val) (base : Val) (s : Cpu)
-    (h : 66 ≤ (s.rip - base).toNat) :
+    (h : 69 ≤ (s.rip - base).toNat) :
     fetchAt (linkedBytes disp) (instrAt disp) base s = none := by
   unfold fetchAt
   dsimp only
@@ -141,10 +144,10 @@ def HasImage (e : Env) : Prop :=
   e.base.toNat + e.textSize ≤ 2 ^ 64 ∧
   ∃ shaBase : Val,
     e.calleeName shaBase = "crypto_sha256" ∧
-    e.base.toNat + 66 ≤ shaBase.toNat ∧
+    e.base.toNat + 69 ≤ shaBase.toNat ∧
     shaBase.toNat + Crypto.X86_64.image.size ≤ e.base.toNat + e.textSize ∧
     (∀ p, (Crypto.X86_64.imageRegion shaBase).Contains p → canonical p = true) ∧
-    let disp := shaBase - (e.base + 56#64)
+    let disp := shaBase - (e.base + 59#64)
     disp = (disp.setWidth 32).signExtend 64 ∧
     e.fetch = fetchWithSha (fetchAt (linkedBytes disp) (instrAt disp) e.base) shaBase ∧
     e.loaded = (fun mem => bytesLoaded (linkedBytes disp) e.base mem ∧
@@ -261,7 +264,7 @@ private theorem caller_fetch_of_loaded (disp base shaBase : Val) (s : Cpu) (off 
     (hload : bytesLoaded (linkedBytes disp) base s.mem)
     (hrip : s.rip = base + BitVec.ofNat 64 off)
     (hinstr : instrAt disp off = some i)
-    (hfit : off + i.len ≤ 66) :
+    (hfit : off + i.len ≤ 69) :
     fetchWithSha (fetchAt (linkedBytes disp) (instrAt disp) base) shaBase s = some i := by
   have hf : fetchAt (linkedBytes disp) (instrAt disp) base s = some i :=
     fetchAt_of_loaded (linkedBytes disp) (instrAt disp) base s off i hload hrip hinstr
@@ -289,6 +292,22 @@ private theorem step_i0 (s : Cpu) (hlive : s.ms = none) :
   · rw [Cpu.setRip_regs, setReg_q_same]
   · intro g hg; rw [Cpu.setRip_regs, setReg_q_ne _ _ _ _ hg]; rfl
   · simp [Cpu.setRip, Cpu.setReg, Cpu.setFlags, Flags.sub, Flags.fromResult]
+
+private theorem step_length (s : Cpu) (hlive : s.ms = none) :
+    let s' := X86.step iLength s
+    s'.ms = none ∧ s'.rip = s.rip + 3#64 ∧
+    s'.regs.get .rsi = s.mem.readSize .q (s.regs.get .rsi) ∧
+    (∀ g, g ≠ .rsi → s'.regs.get g = s.regs.get g) ∧
+    s'.flags.df = s.flags.df ∧ s'.mem = s.mem := by
+  have hstop : s.stopped = false := by simp [Cpu.stopped, hlive]
+  have heq : X86.step iLength s =
+      (s.setReg .q .rsi (s.mem.readSize .q (s.regs.get .rsi))).setRip (s.rip + 3#64) := by
+    simp [X86.step, hstop, Op.lockIllegal, wellFormed2, Operand.isMem,
+      Cpu.readOperand, Cpu.writeOperand, Ea.addr, Ea.offset, Cpu.readMem]
+  rw [heq]
+  refine ⟨hlive, rfl, ?_, ?_, rfl, rfl⟩
+  · rw [Cpu.setRip_regs, setReg_q_same]
+  · intro g hg; rw [Cpu.setRip_regs, setReg_q_ne _ _ _ _ hg]
 
 private theorem step_i7 (s : Cpu) (hlive : s.ms = none) :
     let s1 := X86.step i7 s
@@ -510,11 +529,11 @@ private theorem rep_movsb_run
     (src dst : Nat) (hsrcF : src + k ≤ 2 ^ 64) (hdstF : dst + k ≤ 2 ^ 64)
     (hdisjSrcDst : Apart src k dst k)
     (hdstStack : ∀ j < k, stack e (addr (dst + j)))
-    (hdstNotCode : ∀ j < k, ¬((addr (dst + j) - base).toNat < 66))
+    (hdstNotCode : ∀ j < k, ¬((addr (dst + j) - base).toNat < 69))
     (hdstNotSha : ∀ j < k, ¬(Crypto.X86_64.imageRegion shaBase).Contains (addr (dst + j)))
     (s : Cpu)
     (hlive : s.ms = none)
-    (hrip : s.rip = base + 43#64)
+    (hrip : s.rip = base + 46#64)
     (hdf : s.flags.df = false)
     (hcx : s.regs.get .rcx = BitVec.ofNat 64 k)
     (hsi : s.regs.get .rsi = addr src)
@@ -526,7 +545,7 @@ private theorem rep_movsb_run
       tr.length = k + 1 ∧
       (∀ p ∈ tr, isReturn p.2 = false ∧ isCall p.2 = false) ∧
       f.ms = none ∧
-      f.rip = base + 45#64 ∧
+      f.rip = base + 48#64 ∧
       f.regs.get .rsp = s.regs.get .rsp ∧
       f.regs.get .r8 = s.regs.get .r8 ∧
       (∀ g ∈ sysvCalleeSaved, f.regs.get g = s.regs.get g) ∧
@@ -544,7 +563,7 @@ private theorem rep_movsb_run
   | zero =>
     have hf0 : e.fetch s = some i43 := by
       rw [hfetch]
-      exact caller_fetch_of_loaded disp base shaBase s 43 i43 hload hrip rfl (by decide)
+      exact caller_fetch_of_loaded disp base shaBase s 46 i43 hload hrip rfl (by decide)
     have hs1 := step_rep_zero s hlive hcx
     refine ⟨[(s.rip, i43)], X86.step i43 s, .step hlive hf0 (.nil _), rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro p hp; simp only [List.mem_singleton] at hp; subst hp; exact ⟨rfl, rfl⟩
@@ -564,7 +583,7 @@ private theorem rep_movsb_run
   | succ k ih =>
     have hf0 : e.fetch s = some i43 := by
       rw [hfetch]
-      exact caller_fetch_of_loaded disp base shaBase s 43 i43 hload hrip rfl (by decide)
+      exact caller_fetch_of_loaded disp base shaBase s 46 i43 hload hrip rfl (by decide)
     have hcx_ne : s.regs.get .rcx ≠ 0#64 := by
       rw [hcx]
       intro heq
@@ -1192,8 +1211,8 @@ private theorem stack_of_sub_range (e : Env) (hbd : e.bound = 656)
     (hhi : p.toNat < (e.cpu.regs.get .rsp).toNat + 8) : stack e p := by
   rw [stack_iff e hbd hf]; omega
 
-set_option maxHeartbeats 800000 in
-private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+set_option maxHeartbeats 2000000 in
+theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hfix : fixEnv e)
     (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
     (hbound : e.bound = 656) :
@@ -1203,39 +1222,41 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       spec.Guarantees .x86_64 stepBound (stack e) m a (project e f tr) ∧
       Returned e f ∧
       (project e f tr).reads =
-        ((List.range a.n).map (fun j => addr (a.bytes + j))).filter
+        (((List.range 8).map (fun j => addr (a.length + j))) ++
+          ((List.range (a.byteCount m)).map (fun j => addr (a.bytes + j)))).filter
           (fun p => !decide (stack e p) && !decide (Contract.code e p)) ∧
       (project e f tr).writes =
         ((writeAccesses (Crypto.X86_64.callEvents 0#64
           { (default : Cpu) with
             regs := ((Regs.set default .rdi (e.cpu.regs.get .rsp - 136#64)).set .rsi (addr a.digest)).set .rsp (e.cpu.regs.get .rsp - 144#64) }
-          ⟨24 + a.n, 24, bytesAt m a.bytes a.n⟩)).flatMap (fun a => (toLanternDA a).addresses)).filter
+          ⟨24 + (a.byteCount m), 24, bytesAt m a.bytes (a.byteCount m)⟩)).flatMap (fun a => (toLanternDA a).addresses)).filter
           (fun p => !decide (stack e p) && !decide (Contract.code e p)) ∧
       (project e f tr).calls = ["crypto_sha256"] ∧
       (project e f tr).effects = [] ∧
-      (project e f tr).steps = a.n + 16 + Crypto.X86_64.callSteps a.n := by
+      (project e f tr).steps = (a.byteCount m) + 17 + Crypto.X86_64.callSteps (a.byteCount m) := by
   rcases hfix with ⟨hentOff, _, hTextFit, shaBase, hCalleeName, hBaseSha, hShaText, hShaCan, hDispEq, hFetchEq, hLoadEq⟩
   have hBytesFit : a.bytes < 2 ^ 64 := hent.1
-  have hnLe96 : a.n ≤ 96 := hent.2.1
-  have hBytesFits : Fits a.bytes a.n := hent.2.2.1
-  have hBytesFitSum : a.bytes + a.n ≤ 2 ^ 64 := hBytesFits
+  have hnLe96 : (a.byteCount m) ≤ 96 := hent.2.1
+  have hBytesFits : Fits a.bytes (a.byteCount m) := hent.2.2.1
+  have hBytesFitSum : a.bytes + (a.byteCount m) ≤ 2 ^ 64 := hBytesFits
   have hDigFits : Fits a.digest 32 := hent.2.2.2.2.1
   have hDigFitSum : a.digest + 32 ≤ 2 ^ 64 := hDigFits
-  have hApartBytesDig : Apart a.bytes a.n a.digest 32 := hent.2.2.2.2.2
+  have hApartBytesDig : Apart a.bytes (a.byteCount m) a.digest 32 := hent.2.2.2.2.2.1
+  have hLengthFits : Fits a.length 8 := hent.2.2.2.2.2.2.2.1
   have hLoadBoth := hadm.loaded
   rw [hLoadEq] at hLoadBoth
   rcases hLoadBoth with ⟨hLoadCaller, hLoadSha⟩
-  have hBaseFit66 : e.base.toNat + 66 ≤ 2 ^ 64 := by omega
+  have hBaseFit66 : e.base.toNat + 69 ≤ 2 ^ 64 := by omega
   have hShaFit : shaBase.toNat + Crypto.X86_64.image.size ≤ 2 ^ 64 := by omega
   have hStackFits : 656 ≤ (e.cpu.regs.get .rsp).toNat + 8 ∧ (e.cpu.regs.get .rsp).toNat + 8 ≤ 2 ^ 64 := by
     simpa [hbound] using hadm.stackFits
   have hrspGe648 : 648 ≤ (e.cpu.regs.get .rsp).toNat := by omega
   have hrsp0 : (e.cpu.regs.get .rsp).toNat % 16 = 8 := hadm.aligned
   have harg0 : e.cpu.regs.get .rdi = addr a.bytes := hadm.argValues 0 (by simp [argsList])
-  have harg1 : e.cpu.regs.get .rsi = addr a.n := hadm.argValues 1 (by simp [argsList])
+  have harg1 : e.cpu.regs.get .rsi = addr a.length := hadm.argValues 1 (by simp [argsList])
   have harg2 : e.cpu.regs.get .rdx = addr a.digest := hadm.argValues 2 (by simp [argsList])
   have hrip0 : e.cpu.rip = e.base := by simpa [hentOff] using hadm.pc
-  let disp := shaBase - (e.base + 56#64)
+  let disp := shaBase - (e.base + 59#64)
   let s0 := e.cpu
   have hlive0 : s0.ms = none := hadm.live
   have hdf0 : s0.flags.df = false := hadm.direction
@@ -1252,7 +1273,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     have hlt : rspFrame.toNat + j < 2 ^ 64 := by rw [hrspFrame_nat]; omega
     simp only [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
     omega
-  have hframeNotCode : ∀ j < 144, ¬((addr (rspFrame.toNat + j) - e.base).toNat < 66) := by
+  have hframeNotCode : ∀ j < 144, ¬((addr (rspFrame.toNat + j) - e.base).toNat < 69) := by
     intro j hj hcode
     have hs := hframeStack j hj
     have hc : Contract.code e (addr (rspFrame.toNat + j)) := by
@@ -1306,31 +1327,47 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   obtain ⟨s1, hs1⟩ := mk_step i0 s0
   obtain ⟨hl1, hrip1, hrsp1, hrg1, hdf1, hmem1⟩ := by have h := step_i0 s0 hlive0; rwa [hs1] at h
   have hrip1' : s1.rip = e.base + 7#64 := by rw [hrip1, hrip0]
+  have hfLength : e.fetch s1 = some iLength := by
+    rw [hFetchEq]
+    exact caller_fetch_of_loaded disp e.base shaBase s1 7 iLength
+      (hmem1 ▸ hLoadCaller) hrip1' rfl (by decide)
+  obtain ⟨sLength, hsLength⟩ := mk_step iLength s1
+  obtain ⟨hlLength, hripLength, hrsiLength, hrgLength, hdfLength, hmemLength⟩ := by
+    have h := step_length s1 hl1
+    rwa [hsLength] at h
+  have hripLength' : sLength.rip = e.base + 10#64 := by
+    rw [hripLength, hrip1', BitVec.add_assoc]
+    rfl
+  have hlengthArg : s1.regs.get .rsi = addr a.length := by
+    rw [hrg1 .rsi (by decide), harg1]
+  have hlengthValue : sLength.regs.get .rsi = addr (a.byteCount m) := by
+    rw [hrsiLength, hlengthArg, hmem1]
+    exact readSize_q_eq_ofNat_u64At s0.mem m a.length hadm.memory hLengthFits
   -- Step i7: lea 24(%rsi), %rax
-  have hf1 : e.fetch s1 = some i7 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s1 7 i7 (hmem1 ▸ hLoadCaller) hrip1' rfl (by decide)
-  obtain ⟨s2, hs2⟩ := mk_step i7 s1
-  obtain ⟨hl2, hrip2, hrax2, hrg2, hdf2, hmem2⟩ := by have h := step_i7 s1 hl1; rwa [hs2] at h
-  have hrip2' : s2.rip = e.base + 11#64 := by rw [hrip2, hrip1', BitVec.add_assoc]; rfl
+  have hf1 : e.fetch sLength = some i7 := by
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase sLength 10 i7 (hmemLength ▸ hmem1 ▸ hLoadCaller) hripLength' rfl (by decide)
+  obtain ⟨s2, hs2⟩ := mk_step i7 sLength
+  obtain ⟨hl2, hrip2, hrax2, hrg2, hdf2, hmem2⟩ := by have h := step_i7 sLength hlLength; rwa [hs2] at h
+  have hrip2' : s2.rip = e.base + 14#64 := by rw [hrip2, hripLength', BitVec.add_assoc]; rfl
   -- Step i11: mov %rax, (%rsp)
   have hf2 : e.fetch s2 = some i11 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s2 11 i11 (hmem2 ▸ hmem1 ▸ hLoadCaller) hrip2' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s2 14 i11 (hmem2 ▸ hmemLength ▸ hmem1 ▸ hLoadCaller) hrip2' rfl (by decide)
   obtain ⟨s3, hs3⟩ := mk_step i11 s2
   obtain ⟨hl3, hrip3, hrg3, hfl3, hmem3⟩ := by have h := step_i11 s2 hl2; rwa [hs3] at h
-  have hrip3' : s3.rip = e.base + 15#64 := by rw [hrip3, hrip2', BitVec.add_assoc]; rfl
-  have hrsp2 : s2.regs.get .rsp = rspFrame := by rw [hrg2 .rsp (by decide), hrsp1, hs0_rsp]
+  have hrip3' : s3.rip = e.base + 18#64 := by rw [hrip3, hrip2', BitVec.add_assoc]; rfl
+  have hrsp2 : s2.regs.get .rsp = rspFrame := by rw [hrg2 .rsp (by decide), hrgLength .rsp (by decide), hrsp1, hs0_rsp]
   have hpres3 : ∀ p, ¬Within (rspFrame.toNat + 0) 8 p → s3.mem.read p = s2.mem.read p := by
     intro p hp; rw [hmem3, hrsp2, ← haddr_rspFrame]
     exact writeSize_q_unchanged s2.mem rspFrame.toNat _ (by unfold Fits; rw [hrspFrame_nat]; omega) p (by simpa using hp)
   obtain ⟨hload3, hsha3⟩ := hframePres_mem s2.mem s3.mem 0 8 (by omega) hpres3
-  have hload3' := hload3 (hmem2 ▸ hmem1 ▸ hLoadCaller)
-  have hsha3' := hsha3 (hmem2 ▸ hmem1 ▸ hLoadSha)
+  have hload3' := hload3 (hmem2 ▸ hmemLength ▸ hmem1 ▸ hLoadCaller)
+  have hsha3' := hsha3 (hmem2 ▸ hmemLength ▸ hmem1 ▸ hLoadSha)
   -- Step i15: movq $24, 8(%rsp)
   have hf3 : e.fetch s3 = some i15 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s3 15 i15 hload3' hrip3' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s3 18 i15 hload3' hrip3' rfl (by decide)
   obtain ⟨s4, hs4⟩ := mk_step i15 s3
   obtain ⟨hl4, hrip4, hrg4, hfl4, hmem4⟩ := by have h := step_i15 s3 hl3; rwa [hs4] at h
-  have hrip4' : s4.rip = e.base + 24#64 := by rw [hrip4, hrip3', BitVec.add_assoc]; rfl
+  have hrip4' : s4.rip = e.base + 27#64 := by rw [hrip4, hrip3', BitVec.add_assoc]; rfl
   have hrsp3 : s3.regs.get .rsp = rspFrame := by rw [hrg3, hrsp2]
   have hrsp3_8 : s3.regs.get .rsp + 8#64 = addr (rspFrame.toNat + 8) := by
     rw [hrsp3, ← haddr_rspFrame, addr_add_nat _ 8 (by rw [hrspFrame_nat]; omega)]
@@ -1343,10 +1380,10 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have hsha4' := hsha4 hsha3'
   -- Step i24: mov %rsi, 16(%rsp)
   have hf4 : e.fetch s4 = some i24 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s4 24 i24 hload4' hrip4' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s4 27 i24 hload4' hrip4' rfl (by decide)
   obtain ⟨s5, hs5⟩ := mk_step i24 s4
   obtain ⟨hl5, hrip5, hrg5, hfl5, hmem5⟩ := by have h := step_i24 s4 hl4; rwa [hs5] at h
-  have hrip5' : s5.rip = e.base + 29#64 := by rw [hrip5, hrip4', BitVec.add_assoc]; rfl
+  have hrip5' : s5.rip = e.base + 32#64 := by rw [hrip5, hrip4', BitVec.add_assoc]; rfl
   have hrsp4 : s4.regs.get .rsp = rspFrame := by rw [hrg4, hrsp3]
   have hrsp4_16 : s4.regs.get .rsp + 16#64 = addr (rspFrame.toNat + 16) := by
     rw [hrsp4, ← haddr_rspFrame, addr_add_nat _ 16 (by rw [hrspFrame_nat]; omega)]
@@ -1359,56 +1396,56 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have hsha5' := hsha5 hsha4'
   -- Step i29: mov %rdx, %r8
   have hf5 : e.fetch s5 = some i29 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s5 29 i29 hload5' hrip5' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s5 32 i29 hload5' hrip5' rfl (by decide)
   obtain ⟨s6, hs6⟩ := mk_step i29 s5
   obtain ⟨hl6, hrip6, hr8_6, hrg6, hfl6, hmem6⟩ := by have h := step_mov_rr .r8 .rdx 3 s5 hl5; simpa only [hs6] using h
-  have hrip6' : s6.rip = e.base + 32#64 := by rw [hrip6, hrip5', BitVec.add_assoc]; rfl
+  have hrip6' : s6.rip = e.base + 35#64 := by rw [hrip6, hrip5', BitVec.add_assoc]; rfl
   -- Step i32: mov %rsi, %rcx
   have hf6 : e.fetch s6 = some i32 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s6 32 i32 (hmem6 ▸ hload5') hrip6' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s6 35 i32 (hmem6 ▸ hload5') hrip6' rfl (by decide)
   obtain ⟨s7, hs7⟩ := mk_step i32 s6
   obtain ⟨hl7, hrip7, hrcx7, hrg7, hfl7, hmem7⟩ := by have h := step_mov_rr .rcx .rsi 3 s6 hl6; simpa only [hs7] using h
-  have hrip7' : s7.rip = e.base + 35#64 := by rw [hrip7, hrip6', BitVec.add_assoc]; rfl
+  have hrip7' : s7.rip = e.base + 38#64 := by rw [hrip7, hrip6', BitVec.add_assoc]; rfl
   -- Step i35: mov %rdi, %rsi
   have hf7 : e.fetch s7 = some i35 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s7 35 i35 (hmem7 ▸ hmem6 ▸ hload5') hrip7' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s7 38 i35 (hmem7 ▸ hmem6 ▸ hload5') hrip7' rfl (by decide)
   obtain ⟨s8, hs8⟩ := mk_step i35 s7
   obtain ⟨hl8, hrip8, hrsi8, hrg8, hfl8, hmem8⟩ := by have h := step_mov_rr .rsi .rdi 3 s7 hl7; simpa only [hs8] using h
-  have hrip8' : s8.rip = e.base + 38#64 := by rw [hrip8, hrip7', BitVec.add_assoc]; rfl
+  have hrip8' : s8.rip = e.base + 41#64 := by rw [hrip8, hrip7', BitVec.add_assoc]; rfl
   -- Step i38: lea 24(%rsp), %rdi
   have hf8 : e.fetch s8 = some i38 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s8 38 i38 (hmem8 ▸ hmem7 ▸ hmem6 ▸ hload5') hrip8' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s8 41 i38 (hmem8 ▸ hmem7 ▸ hmem6 ▸ hload5') hrip8' rfl (by decide)
   obtain ⟨s9, hs9⟩ := mk_step i38 s8
   obtain ⟨hl9, hrip9, hrdi9, hrg9, hfl9, hmem9⟩ := by have h := step_i38 s8 hl8; rwa [hs9] at h
-  have hrip9' : s9.rip = e.base + 43#64 := by rw [hrip9, hrip8', BitVec.add_assoc]; rfl
+  have hrip9' : s9.rip = e.base + 46#64 := by rw [hrip9, hrip8', BitVec.add_assoc]; rfl
   -- Check register values at s9
   have hrsp9 : s9.regs.get .rsp = rspFrame := by
     rw [hrg9 .rsp (by decide), hrg8 .rsp (by decide), hrg7 .rsp (by decide), hrg6 .rsp (by decide), hrg5, hrsp4]
   have hdf9 : s9.flags.df = false := by
-    rw [hfl9, hfl8, hfl7, hfl6, hfl5, hfl4, hfl3, hdf2, hdf1, hdf0]
-  have hcx9 : s9.regs.get .rcx = BitVec.ofNat 64 a.n := by
+    rw [hfl9, hfl8, hfl7, hfl6, hfl5, hfl4, hfl3, hdf2, hdfLength, hdf1, hdf0]
+  have hcx9 : s9.regs.get .rcx = BitVec.ofNat 64 (a.byteCount m) := by
     rw [hrg9 .rcx (by decide), hrg8 .rcx (by decide), hrcx7, hrg6 .rsi (by decide),
-      hrg5, hrg4, hrg3, hrg2 .rsi (by decide), hrg1 .rsi (by decide), harg1]
+      hrg5, hrg4, hrg3, hrg2 .rsi (by decide), hlengthValue]
   have hsi9 : s9.regs.get .rsi = addr a.bytes := by
     rw [hrg9 .rsi (by decide), hrsi8, hrg7 .rdi (by decide), hrg6 .rdi (by decide),
-      hrg5, hrg4, hrg3, hrg2 .rdi (by decide), hrg1 .rdi (by decide), harg0]
+      hrg5, hrg4, hrg3, hrg2 .rdi (by decide), hrgLength .rdi (by decide), hrg1 .rdi (by decide), harg0]
   have hdi9 : s9.regs.get .rdi = addr (rspFrame.toNat + 24) := by
     rw [hrdi9, hrg8 .rsp (by decide), hrg7 .rsp (by decide), hrg6 .rsp (by decide),
       hrg5, hrsp4, ← haddr_rspFrame, addr_add_nat _ 24 (by rw [hrspFrame_nat]; omega), haddr_rspFrame]
   have hr8_9 : s9.regs.get .r8 = addr a.digest := by
     rw [hrg9 .r8 (by decide), hrg8 .r8 (by decide), hrg7 .r8 (by decide), hr8_6,
-      hrg5, hrg4, hrg3, hrg2 .rdx (by decide), hrg1 .rdx (by decide), harg2]
-  -- Disjointness between [a.bytes, a.bytes + a.n) and [rspFrame + 24, rspFrame + 24 + a.n)
-  have hdisjSrcDst : Apart a.bytes a.n (rspFrame.toNat + 24) a.n := by
+      hrg5, hrg4, hrg3, hrg2 .rdx (by decide), hrgLength .rdx (by decide), hrg1 .rdx (by decide), harg2]
+  -- Disjointness between [a.bytes, a.bytes + (a.byteCount m)) and [rspFrame + 24, rspFrame + 24 + (a.byteCount m))
+  have hdisjSrcDst : Apart a.bytes (a.byteCount m) (rspFrame.toNat + 24) (a.byteCount m) := by
     by_contra hnot
     unfold Apart at hnot
-    have h1 : rspFrame.toNat + 24 < a.bytes + a.n := by omega
-    have h2 : a.bytes < rspFrame.toNat + 24 + a.n := by omega
+    have h1 : rspFrame.toNat + 24 < a.bytes + (a.byteCount m) := by omega
+    have h2 : a.bytes < rspFrame.toNat + 24 + (a.byteCount m) := by omega
     rw [hrspFrame_nat] at h1 h2
     by_cases hle : a.bytes ≤ (e.cpu.regs.get .rsp).toNat - 136 + 24
     · have hst := hframeStack 24 (by omega)
       have hrd : spec.readable m a (addr (rspFrame.toNat + 24)) := by
-        change Within a.bytes a.n (addr (rspFrame.toNat + 24))
+        apply Or.inl
         unfold Within addr
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hrspFrame_nat]; omega), hrspFrame_nat]
         omega
@@ -1418,48 +1455,48 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         simp only [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hBytesFit]
         omega
       have hrd : spec.readable m a (addr a.bytes) := by
-        change Within a.bytes a.n (addr a.bytes)
+        apply Or.inl
         unfold Within addr
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hBytesFit]; omega
       exact (hadm.stackApart _ hst).2.1 hrd
-  have hdstStack9 : ∀ j < a.n, stack e (addr (rspFrame.toNat + 24 + j)) := by
+  have hdstStack9 : ∀ j < (a.byteCount m), stack e (addr (rspFrame.toNat + 24 + j)) := by
     intro j hj; simpa [Nat.add_assoc] using hframeStack (24 + j) (by omega)
-  have hdstNotCode9 : ∀ j < a.n, ¬((addr (rspFrame.toNat + 24 + j) - e.base).toNat < 66) := by
+  have hdstNotCode9 : ∀ j < (a.byteCount m), ¬((addr (rspFrame.toNat + 24 + j) - e.base).toNat < 69) := by
     intro j hj; simpa [Nat.add_assoc] using hframeNotCode (24 + j) (by omega)
-  have hdstNotSha9 : ∀ j < a.n, ¬(Crypto.X86_64.imageRegion shaBase).Contains (addr (rspFrame.toNat + 24 + j)) := by
+  have hdstNotSha9 : ∀ j < (a.byteCount m), ¬(Crypto.X86_64.imageRegion shaBase).Contains (addr (rspFrame.toNat + 24 + j)) := by
     intro j hj; simpa [Nat.add_assoc] using hframeNotSha (24 + j) (by omega)
   have hload9 : bytesLoaded (linkedBytes disp) e.base s9.mem := by rw [hmem9, hmem8, hmem7, hmem6]; exact hload5'
   have hsha9 : Crypto.X86_64.ImageLoaded shaBase s9.mem := by rw [hmem9, hmem8, hmem7, hmem6]; exact hsha5'
   -- Run rep movsb
   obtain ⟨trRep, s10, hrunRep, hlenRep, hncRep, hl10, hrip10, hrsp10, hr8_10, hcs10, hdf10,
       hload10, hsha10, hpresRep, hcopiedRep, hreadsRep, hwritesRep, hspRep⟩ :=
-    rep_movsb_run disp e.base shaBase e hFetchEq hShaFit a.n hnLe96 a.bytes (rspFrame.toNat + 24)
+    rep_movsb_run disp e.base shaBase e hFetchEq hShaFit (a.byteCount m) hnLe96 a.bytes (rspFrame.toNat + 24)
       hBytesFits (by rw [hrspFrame_nat]; omega) hdisjSrcDst hdstStack9 hdstNotCode9 hdstNotSha9
       s9 hl9 hrip9' hdf9 hcx9 hsi9 hdi9 hload9 hsha9
   -- Step i45: mov %rsp, %rdi
   have hf10 : e.fetch s10 = some i45 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s10 45 i45 hload10 hrip10 rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s10 48 i45 hload10 hrip10 rfl (by decide)
   obtain ⟨s11, hs11⟩ := mk_step i45 s10
   obtain ⟨hl11, hrip11, hrdi11, hrg11, hfl11, hmem11⟩ := by have h := step_mov_rr .rdi .rsp 3 s10 hl10; simpa only [hs11] using h
-  have hrip11' : s11.rip = e.base + 48#64 := by rw [hrip11, hrip10, BitVec.add_assoc]; rfl
+  have hrip11' : s11.rip = e.base + 51#64 := by rw [hrip11, hrip10, BitVec.add_assoc]; rfl
   -- Step i48: mov %r8, %rsi
   have hf11 : e.fetch s11 = some i48 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s11 48 i48 (hmem11 ▸ hload10) hrip11' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s11 51 i48 (hmem11 ▸ hload10) hrip11' rfl (by decide)
   obtain ⟨s12, hs12⟩ := mk_step i48 s11
   obtain ⟨hl12, hrip12, hrsi12, hrg12, hfl12, hmem12⟩ := by have h := step_mov_rr .rsi .r8 3 s11 hl11; simpa only [hs12] using h
-  have hrip12' : s12.rip = e.base + 51#64 := by rw [hrip12, hrip11', BitVec.add_assoc]; rfl
+  have hrip12' : s12.rip = e.base + 54#64 := by rw [hrip12, hrip11', BitVec.add_assoc]; rfl
   -- Step i51: call disp
   have hf12 : e.fetch s12 = some (i51 disp) := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s12 51 (i51 disp) (hmem12 ▸ hmem11 ▸ hload10) hrip12' rfl (by simp [i51])
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s12 54 (i51 disp) (hmem12 ▸ hmem11 ▸ hload10) hrip12' rfl (by simp [i51])
   have hshaCan0 : canonical shaBase = true := by
     apply hShaCan shaBase
     refine ⟨le_refl _, ?_⟩
     change shaBase.toNat < shaBase.toNat + Crypto.X86_64.image.size
     rw [shaImage_size]; omega
   have hcallTarget : s12.rip + 5#64 + disp = shaBase := by
-    have h56 : e.base + 51#64 + 5#64 = e.base + 56#64 := by rw [BitVec.add_assoc]; rfl
+    have h56 : e.base + 54#64 + 5#64 = e.base + 59#64 := by rw [BitVec.add_assoc]; rfl
     rw [hrip12', h56]
-    exact bv_add_sub_cancel (e.base + 56#64) shaBase
+    exact bv_add_sub_cancel (e.base + 59#64) shaBase
   obtain ⟨sSha, hsSha⟩ := mk_step (i51 disp) s12
   obtain ⟨hlSha, hripSha, hrspSha, hrgSha, hflSha, hmemSha⟩ := by have h := step_i51 disp s12 hl12 (by rw [hcallTarget]; exact hshaCan0); rwa [hsSha] at h
   have hripSha' : sSha.rip = shaBase := by rw [hripSha, hcallTarget]
@@ -1484,7 +1521,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rintro ⟨h1, h2⟩
     have hst : stack e p := by
       rw [stack_iff e hbound hStackFits]; rw [hrspFrame_nat] at h1 h2; omega
-    have hsub : (p - e.base).toNat < 66 := by simpa [linkedBytes_size] using hp
+    have hsub : (p - e.base).toNat < 69 := by simpa [linkedBytes_size] using hp
     have hc : Contract.code e p := by unfold Contract.code; omega
     exact (hadm.stackApart p hst).1 hc
   have hshaSha : Crypto.X86_64.ImageLoaded shaBase sSha.mem := by
@@ -1497,20 +1534,20 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     have h2 : p.toNat < shaBase.toNat + Crypto.X86_64.image.size := hp.2
     have hc : Contract.code e p := (code_iff e hTextFit p).2 ⟨by omega, by omega⟩
     exact (hadm.stackApart p hst).1 hc
-  -- Preserve input bytes at [a.bytes, a.bytes + a.n)
-  have hmemSha_pres_bytes : ∀ j < a.n, sSha.mem.read (addr (a.bytes + j)) = m (addr (a.bytes + j)) := by
+  -- Preserve input bytes at [a.bytes, a.bytes + (a.byteCount m))
+  have hmemSha_pres_bytes : ∀ j < (a.byteCount m), sSha.mem.read (addr (a.bytes + j)) = m (addr (a.bytes + j)) := by
     intro j hj
     have hbj_nat : (addr (a.bytes + j)).toNat = a.bytes + j := by
       rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : a.bytes + j < 2 ^ 64)]
     have hbj_rd : spec.readable m a (addr (a.bytes + j)) := by
-      change Within a.bytes a.n (addr (a.bytes + j))
+      apply Or.inl
       simpa [addr_add_nat a.bytes j (by omega)] using within_of_add hBytesFits hj
     have hnot1 : ¬Within (rspFrame.toNat - 8) 8 (addr (a.bytes + j)) := by
       rintro ⟨h1, h2⟩
       have hst : stack e (addr (a.bytes + j)) := by
         rw [stack_iff e hbound hStackFits, hbj_nat]; rw [hrspFrame_nat] at h1 h2; omega
       exact (hadm.stackApart _ hst).2.1 hbj_rd
-    have hnot2 : ¬Within (rspFrame.toNat + 24) a.n (addr (a.bytes + j)) := by
+    have hnot2 : ¬Within (rspFrame.toNat + 24) (a.byteCount m) (addr (a.bytes + j)) := by
       rintro ⟨h1, h2⟩
       rw [hbj_nat] at h1 h2
       rcases hdisjSrcDst with h | h <;> omega
@@ -1530,7 +1567,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rw [stack_iff e hbound hStackFits, hbj_nat]; rw [hrspFrame_nat] at h1 h2; omega
       exact (hadm.stackApart _ hst).2.1 hbj_rd
     rw [hpresSha _ hnot1, hmem12, hmem11, hpresRep _ hnot2, hmem9, hmem8, hmem7, hmem6,
-      hpres5 _ hnot3, hpres4 _ hnot4, hpres3 _ hnot5, hmem2, hmem1, hadm.memory]
+      hpres5 _ hnot3, hpres4 _ hnot4, hpres3 _ hnot5, hmem2, hmemLength, hmem1, hadm.memory]
   -- Check ByteList header + bytes in sSha.mem at rspFrame
   have hShaRdi : sSha.regs.get .rdi = addr rspFrame.toNat := by
     rw [hrgSha .rdi (by decide), hrg12 .rdi (by decide), hrdi11, hrsp10, hrsp9, haddr_rspFrame]
@@ -1546,10 +1583,10 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [hadd]
     have hn1 : ¬Within (rspFrame.toNat - 8) 8 (addr (rspFrame.toNat + (off + k.val))) := by
       rintro ⟨h1, h2⟩; simp only [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hrspFrame_nat]; omega : rspFrame.toNat + (off + k.val) < 2 ^ 64)] at h1 h2; omega
-    have hn2 : ¬Within (rspFrame.toNat + 24) a.n (addr (rspFrame.toNat + (off + k.val))) := by
+    have hn2 : ¬Within (rspFrame.toNat + 24) (a.byteCount m) (addr (rspFrame.toNat + (off + k.val))) := by
       rintro ⟨h1, h2⟩; simp only [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hrspFrame_nat]; omega : rspFrame.toNat + (off + k.val) < 2 ^ 64)] at h1 h2; omega
     rw [hpresSha _ hn1, hmem12, hmem11, hpresRep _ hn2, hmem9, hmem8, hmem7, hmem6]
-  have hhdr0 : sSha.mem.readSize .q rspFrame = BitVec.ofNat 64 (24 + a.n) := by
+  have hhdr0 : sSha.mem.readSize .q rspFrame = BitVec.ofNat 64 (24 + (a.byteCount m)) := by
     have hrs : sSha.mem.readSize .q rspFrame = s3.mem.readSize .q rspFrame := by
       unfold Mem.readSize Size.bytes
       apply Mem.readN_congr _ _ _ 8
@@ -1564,8 +1601,8 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rintro ⟨h1, h2⟩; simp only [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hrspFrame_nat]; omega : rspFrame.toNat + k < 2 ^ 64)] at h1 h2; omega
       rw [hc, hpres5 _ hn3, hpres4 _ hn4]
     rw [hrs, hmem3, hrsp2, readSize_q_writeSize_q _ _ _ (by unfold Fits; rw [hrspFrame_nat]; omega)]
-    have hrax : s2.regs.get .rax = BitVec.ofNat 64 (24 + a.n) := by
-      rw [hrax2, hrg1 .rsi (by decide), harg1]
+    have hrax : s2.regs.get .rax = BitVec.ofNat 64 (24 + (a.byteCount m)) := by
+      rw [hrax2, hlengthValue]
       apply BitVec.eq_of_toNat_eq
       simp [addr, BitVec.toNat_add, BitVec.toNat_ofNat]
       omega
@@ -1585,7 +1622,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [hc, hpres5 _ hn3]
     rw [hrs, hmem4, hrsp3, readSize_q_writeSize_q _ _ _ (by
       unfold Fits; rw [← hrsp3, hrsp3_8]; simp [addr, BitVec.toNat_ofNat]; rw [hrspFrame_nat]; omega)]
-  have hhdr2 : sSha.mem.readSize .q (rspFrame + 16#64) = BitVec.ofNat 64 a.n := by
+  have hhdr2 : sSha.mem.readSize .q (rspFrame + 16#64) = BitVec.ofNat 64 (a.byteCount m) := by
     have hrs : sSha.mem.readSize .q (rspFrame + 16#64) = s5.mem.readSize .q (rspFrame + 16#64) := by
       unfold Mem.readSize Size.bytes
       apply Mem.readN_congr _ _ _ 8
@@ -1596,13 +1633,13 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rwa [h16] at hc
     rw [hrs, hmem5, hrsp4, readSize_q_writeSize_q _ _ _ (by
       unfold Fits; rw [← hrsp4, hrsp4_16]; simp [addr, BitVec.toNat_ofNat]; rw [hrspFrame_nat]; omega),
-      hrg4, hrg3, hrg2 .rsi (by decide), hrg1 .rsi (by decide), harg1]
-  have hcopiedSha : ∀ j < a.n, sSha.mem.read (addr (rspFrame.toNat + 24 + j)) = m (addr (a.bytes + j)) := by
+      hrg4, hrg3, hrg2 .rsi (by decide), hlengthValue]
+  have hcopiedSha : ∀ j < (a.byteCount m), sSha.mem.read (addr (rspFrame.toNat + 24 + j)) = m (addr (a.bytes + j)) := by
     intro j hj
     have hbj_nat : (addr (a.bytes + j)).toNat = a.bytes + j := by
       rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : a.bytes + j < 2 ^ 64)]
     have hbj_rd : spec.readable m a (addr (a.bytes + j)) := by
-      change Within a.bytes a.n (addr (a.bytes + j))
+      apply Or.inl
       simpa [addr_add_nat a.bytes j (by omega)] using within_of_add hBytesFits hj
     have hn1 : ¬Within (rspFrame.toNat - 8) 8 (addr (rspFrame.toNat + 24 + j)) := by
       rintro ⟨h1, h2⟩; simp only [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by rw [hrspFrame_nat]; omega : rspFrame.toNat + 24 + j < 2 ^ 64)] at h1 h2; omega
@@ -1623,7 +1660,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rw [stack_iff e hbound hStackFits, hbj_nat]; rw [hrspFrame_nat] at h1 h2; omega
       exact (hadm.stackApart _ hst).2.1 hbj_rd
     rw [hpresSha _ hn1, hmem12, hmem11, hstep, hmem9, hmem8, hmem7, hmem6,
-      hpres5 _ hn2, hpres4 _ hn3, hpres3 _ hn4, hmem2, hmem1, hadm.memory]
+      hpres5 _ hn2, hpres4 _ hn3, hpres3 _ hn4, hmem2, hmemLength, hmem1, hadm.memory]
   -- Bridge stack ByteList to Reference.byteListAt
   obtain ⟨msg, hmsg_eq⟩ : ∃ msg, byteListAt sSha.mem.read rspFrame.toNat = msg := ⟨_, rfl⟩
   have hlistOff : listOffset sSha.mem.read rspFrame.toNat = 24 := by
@@ -1631,18 +1668,18 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     have h1 := readSize_q_u64At sSha.mem sSha.mem.read (rspFrame.toNat + 8) (fun _ => rfl) (by unfold Fits; rw [hrspFrame_nat]; omega)
     rw [← addr_add_nat rspFrame.toNat 8 (by rw [hrspFrame_nat]; omega), haddr_rspFrame, hhdr1] at h1
     exact h1.symm
-  have hlistCnt : listCount sSha.mem.read rspFrame.toNat = a.n := by
+  have hlistCnt : listCount sSha.mem.read rspFrame.toNat = (a.byteCount m) := by
     unfold listCount
     have h1 := readSize_q_u64At sSha.mem sSha.mem.read (rspFrame.toNat + 16) (fun _ => rfl) (by unfold Fits; rw [hrspFrame_nat]; omega)
     rw [← addr_add_nat rspFrame.toNat 16 (by rw [hrspFrame_nat]; omega), haddr_rspFrame, hhdr2] at h1
     rw [← h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hlistSz : listSize sSha.mem.read rspFrame.toNat = 24 + a.n := by
+  have hlistSz : listSize sSha.mem.read rspFrame.toNat = 24 + (a.byteCount m) := by
     unfold listSize
     have h1 := readSize_q_u64At sSha.mem sSha.mem.read rspFrame.toNat (fun _ => rfl) (by unfold Fits; rw [hrspFrame_nat]; omega)
     rw [haddr_rspFrame, hhdr0] at h1
     rw [← h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hblBytes : byteListBytes sSha.mem.read rspFrame.toNat = bytesAt m a.bytes a.n := by
-    apply byteListBytes_eq_bytesAt m sSha.mem.read rspFrame.toNat a.bytes a.n hlistOff hlistCnt
+  have hblBytes : byteListBytes sSha.mem.read rspFrame.toNat = bytesAt m a.bytes (a.byteCount m) := by
+    apply byteListBytes_eq_bytesAt m sSha.mem.read rspFrame.toNat a.bytes (a.byteCount m) hlistOff hlistCnt
     intro i hi
     simpa [Nat.add_assoc] using hcopiedSha i hi
   have hblHeader : ByteListHeader sSha.mem.read rspFrame.toNat := by
@@ -1650,10 +1687,10 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       by rw [hlistOff, hlistCnt, hlistSz], ?_⟩
     unfold Fits; rw [hlistSz, hrspFrame_nat]; omega
   have hmsgWF : msg.WellFormed := by rw [← hmsg_eq]; exact byteListAt_wellFormed sSha.mem.read rspFrame.toNat hblHeader
-  have hmsgSz : msg.size = 24 + a.n := by rw [← hmsg_eq, byteListAt_size, hlistSz]
+  have hmsgSz : msg.size = 24 + (a.byteCount m) := by rw [← hmsg_eq, byteListAt_size, hlistSz]
   have hmsgOff : msg.offset = 24 := by rw [← hmsg_eq, byteListAt_offset, hlistOff]
-  have hmsgBytes : msg.bytes = bytesAt m a.bytes a.n := by rw [← hmsg_eq, byteListAt_bytes, hblBytes]
-  have hmsgBytesSz : msg.bytes.size = a.n := by rw [hmsgBytes, bytesAt_size]
+  have hmsgBytes : msg.bytes = bytesAt m a.bytes (a.byteCount m) := by rw [← hmsg_eq, byteListAt_bytes, hblBytes]
+  have hmsgBytesSz : msg.bytes.size = (a.byteCount m) := by rw [hmsgBytes, bytesAt_size]
   have hShaRdi' : sSha.regs.get .rdi = rspFrame := by rw [hShaRdi, haddr_rspFrame]
   have hEntry : Crypto.X86_64.CallerEntry shaBase sSha msg 120 :=
     { live := hlSha
@@ -1732,11 +1769,11 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         exact (hadm.stackApart p hst).2.2 hwr
       imageCanonical := hShaCan
       returnCanonical := by
-        have hretCan : canonical (e.base + 56#64) = true :=
-          bytesLoaded_canonical_at hloadSha_pre 56 (by rw [linkedBytes_size]; decide)
+        have hretCan : canonical (e.base + 59#64) = true :=
+          bytesLoaded_canonical_at hloadSha_pre 59 (by rw [linkedBytes_size]; decide)
         have hretSlot_eq2 : rspFrame - 8#64 = addr (rspFrame.toNat - 8) := by
           have h := hretSlot_eq; rw [hrsp12] at h; exact h
-        have hslotRead : sSha.mem.readSize .q (sSha.regs.get .rsp) = e.base + 56#64 := by
+        have hslotRead : sSha.mem.readSize .q (sSha.regs.get .rsp) = e.base + 59#64 := by
           rw [hmemSha, hrspSha, hrsp12, hretSlot_eq2,
             readSize_q_writeSize_q _ _ _ (by unfold Fits; simp [addr, BitVec.toNat_ofNat]; rw [hrspFrame_nat]; omega),
             hrip12', BitVec.add_assoc]
@@ -1750,7 +1787,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         change (sSha.mem.readSize .q (sSha.regs.get .rdi + 16#64)).toNat = msg.bytes.size
         rw [hShaRdi', hhdr2, hmsgBytesSz, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       bytes := fun i => by
-        have hi : i.val < a.n := by simpa [hmsgBytesSz] using i.isLt
+        have hi : i.val < (a.byteCount m) := by simpa [hmsgBytesSz] using i.isLt
         rw [hShaRdi', hmsgOff, ← haddr_rspFrame, addr_add_nat _ (24 + i.val) (by rw [hrspFrame_nat]; omega)]
         have hb := hcopiedSha i.val hi
         rw [show rspFrame.toNat + 24 + i.val = rspFrame.toNat + (24 + i.val) by omega] at hb
@@ -1758,7 +1795,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         generalize hk : i.val = k
         rw [hk] at hi hb
         have hget : msg.bytes.get! k = byteAt m (a.bytes + k) := by
-          rw [hmsgBytes]; exact bytesAt_get! m a.bytes a.n k hi
+          rw [hmsgBytes]; exact bytesAt_get! m a.bytes (a.byteCount m) k hi
         rw [hget]
         rfl }
   -- Invoke CryptoCall.sha256_call + sha256_observed + sha256_serial_contract
@@ -1782,8 +1819,8 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   obtain ⟨htr_obs_sc, hout_obs_sc⟩ := execution_unique_of_len hexecObs hSc.executed hlenEq
   -- Post-call state at outSha
   have houtLive : outSha.ms = none := resSha.live
-  have houtRip : outSha.rip = e.base + 56#64 := by
-    have hslotRead : sSha.mem.readSize .q (sSha.regs.get .rsp) = e.base + 56#64 := by
+  have houtRip : outSha.rip = e.base + 59#64 := by
+    have hslotRead : sSha.mem.readSize .q (sSha.regs.get .rsp) = e.base + 59#64 := by
       have hretSlot_eq2 : rspFrame - 8#64 = addr (rspFrame.toNat - 8) := by
         have h := hretSlot_eq; rw [hrsp12] at h; exact h
       rw [hmemSha, hrspSha, hrsp12, hretSlot_eq2,
@@ -1835,21 +1872,21 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       exact (hadm.stackApart p hst').1 hc
   -- Step i56: xor %eax, %eax
   have hf56 : e.fetch outSha = some i56 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase outSha 56 i56 hloadOut houtRip rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase outSha 59 i56 hloadOut houtRip rfl (by decide)
   obtain ⟨s13, hs13⟩ := mk_step i56 outSha
   obtain ⟨hl13, hrip13, hrax13, hrg13, hdf13, hmem13⟩ := by have h := step_i56 outSha houtLive; rwa [hs13] at h
-  have hrip13' : s13.rip = e.base + 58#64 := by rw [hrip13, houtRip, BitVec.add_assoc]; rfl
+  have hrip13' : s13.rip = e.base + 61#64 := by rw [hrip13, houtRip, BitVec.add_assoc]; rfl
   -- Step i58: add $136, %rsp
   have hf58 : e.fetch s13 = some i58 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s13 58 i58 (hmem13 ▸ hloadOut) hrip13' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s13 61 i58 (hmem13 ▸ hloadOut) hrip13' rfl (by decide)
   obtain ⟨s14, hs14⟩ := mk_step i58 s13
   obtain ⟨hl14, hrip14, hrsp14, hrg14, hdf14, hmem14⟩ := by have h := step_i58 s13 hl13; rwa [hs14] at h
-  have hrip14' : s14.rip = e.base + 65#64 := by rw [hrip14, hrip13', BitVec.add_assoc]; rfl
+  have hrip14' : s14.rip = e.base + 68#64 := by rw [hrip14, hrip13', BitVec.add_assoc]; rfl
   have hrsp14' : s14.regs.get .rsp = s0.regs.get .rsp := by
     rw [hrsp14, hrg13 .rsp (by decide), houtRsp]; bv_omega
   -- Step i65: ret
   have hf65 : e.fetch s14 = some i65 := by
-    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s14 65 i65 (hmem14 ▸ hmem13 ▸ hloadOut) hrip14' rfl (by decide)
+    rw [hFetchEq]; exact caller_fetch_of_loaded disp e.base shaBase s14 68 i65 (hmem14 ▸ hmem13 ▸ hloadOut) hrip14' rfl (by decide)
   have hretSlot_pres : s14.mem.readSize .q (s14.regs.get .rsp) = s0.mem.readSize .q (s0.regs.get .rsp) := by
     rw [hrsp14', hmem14, hmem13]
     unfold Mem.readSize Size.bytes
@@ -1871,7 +1908,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       intro ⟨_, h2⟩; rw [hrspFrame_nat] at h2; omega
     have hn1 : ¬Within (rspFrame.toNat - 8) 8 p := by
       intro ⟨_, h2⟩; rw [hrspFrame_nat] at h2; omega
-    have hn2 : ¬Within (rspFrame.toNat + 24) a.n p := by
+    have hn2 : ¬Within (rspFrame.toNat + 24) (a.byteCount m) p := by
       intro ⟨_, h2⟩; rw [hrspFrame_nat] at h2; omega
     have hn3 : ¬Within (rspFrame.toNat + 16) 8 p := by
       intro ⟨_, h2⟩; rw [hrspFrame_nat] at h2; omega
@@ -1880,12 +1917,12 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     have hn5 : ¬Within (rspFrame.toNat + 0) 8 p := by
       intro ⟨_, h2⟩; rw [hrspFrame_nat] at h2; omega
     rw [houtPres_outside p hn_dig hn_shaStack, hpresSha p hn1, hmem12, hmem11, hpresRep p hn2,
-      hmem9, hmem8, hmem7, hmem6, hpres5 p hn3, hpres4 p hn4, hpres3 p hn5, hmem2, hmem1]
+      hmem9, hmem8, hmem7, hmem6, hpres5 p hn3, hpres4 p hn4, hpres3 p hn5, hmem2, hmemLength, hmem1]
   obtain ⟨f, hsf⟩ := mk_step i65 s14
   obtain ⟨hlf, hripf, hrspf, hrgf, hflf, hmemf⟩ := by have h := step_i65 s14 hl14 (by rw [hretSlot_pres]; exact hadm.returnCanonical); rwa [hsf] at h
   -- Assemble traces
   let trPre : List (Val × Instr) :=
-    [(s0.rip, i0), (s1.rip, i7), (s2.rip, i11), (s3.rip, i15), (s4.rip, i24),
+    [(s0.rip, i0), (s1.rip, iLength), (sLength.rip, i7), (s2.rip, i11), (s3.rip, i15), (s4.rip, i24),
      (s5.rip, i29), (s6.rip, i32), (s7.rip, i35), (s8.rip, i38)]
   let trMid : List (Val × Instr) :=
     [(s10.rip, i45), (s11.rip, i48), (s12.rip, i51 disp)]
@@ -1895,9 +1932,9 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   -- Wait: include trPost before i65!
   let trFull := trPre ++ trRep ++ trMid ++ trSha ++ (trPost ++ [(s14.rip, i65)])
   have hrunPre : Run e.fetch s0 trPre s9 :=
-    run_cons_step hlive0 hf0 hs1 (run_cons_step hl1 hf1 hs2 (run_cons_step hl2 hf2 hs3
+    run_cons_step hlive0 hf0 hs1 (run_cons_step hl1 hfLength hsLength (run_cons_step hlLength hf1 hs2 (run_cons_step hl2 hf2 hs3
       (run_cons_step hl3 hf3 hs4 (run_cons_step hl4 hf4 hs5 (run_cons_step hl5 hf5 hs6
-        (run_cons_step hl6 hf6 hs7 (run_cons_step hl7 hf7 hs8 (run_cons_step hl8 hf8 hs9 (.nil _)))))))))
+        (run_cons_step hl6 hf6 hs7 (run_cons_step hl7 hf7 hs8 (run_cons_step hl8 hf8 hs9 (.nil _))))))))))
   have hrunMid : Run e.fetch s10 trMid sSha :=
     run_cons_step hl10 hf10 hs11 (run_cons_step hl11 hf11 hs12 (run_cons_step hl12 hf12 hsSha (.nil _)))
   have hrunPost : Run e.fetch outSha (trPost ++ [(s14.rip, i65)]) f :=
@@ -1910,7 +1947,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       intro p hp
       rcases List.mem_append.mp hp with hp1 | hp2
       · simp only [trPre, List.mem_cons, List.not_mem_nil, or_false] at hp1
-        rcases hp1 with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact ⟨rfl, rfl⟩
+        rcases hp1 with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact ⟨rfl, rfl⟩
       · exact hncRep p hp2
     have hcl_post : closes 0 (trPost ++ [(s14.rip, i65)]) = true := by
       simp [trPost, closes, isReturn, isCall]
@@ -1940,18 +1977,22 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     rw [List.map_append, observe_append, run_foldl_eq (run_cons_step houtLive hf56 hs13 (run_cons_step hl13 hf58 hs14 (.nil _)))]
     rfl
   -- Reads and Writes
-  have hreads_pre : dataBytes e false (observe s0 (trPre.map Prod.snd)) = [] := by
+  have hreads_pre : dataBytes e false (observe s0 (trPre.map Prod.snd)) =
+      ((List.range 8).map (fun j => addr (a.length + j))).filter
+        (fun p => !decide (stack e p) && !decide (Contract.code e p)) := by
     unfold dataBytes
-    simp [trPre, observe, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
-      accessList, accessOf, dataAccesses, operandAccess]
+    simp [trPre, observe, hs1, hsLength, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
+      accessList, accessOf, dataAccesses, operandAccess, Ea.addr, Ea.offset,
+      DataAccess.addresses, hlengthArg, addr_add_any]
   have hwrites_pre : dataBytes e true (observe s0 (trPre.map Prod.snd)) = [] := by
     have hacc_stack : ∀ x ∈ observe s0 (trPre.map Prod.snd), ∀ da ∈ accessOf x.2 x.1,
         da.write = true → ∀ p ∈ da.addresses, stack e p := by
       intro x hx da hda hw p hp
-      simp only [trPre, List.map_cons, List.map_nil, observe, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
+      simp only [trPre, List.map_cons, List.map_nil, observe, hs1, hsLength, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
         List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+      rcases hx with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
       all_goals simp [accessOf, dataAccesses, operandAccess, Ea.addr, Ea.offset] at hda
+      · subst hda; simp at hw
       · subst hda
         simp only [DataAccess.addresses, List.mem_map, List.mem_range] at hp
         rcases hp with ⟨j, hj, rfl⟩
@@ -2095,31 +2136,32 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       exact stack_of_sub_range e hbound hStackFits p (by omega) (by omega)
   -- Total reads and writes
   have hAllReads : dataBytes e false obs =
-      ((List.range a.n).map (fun j => addr (a.bytes + j))).filter
+      (((List.range 8).map (fun j => addr (a.length + j))) ++
+          ((List.range (a.byteCount m)).map (fun j => addr (a.bytes + j)))).filter
         (fun p => !decide (stack e p) && !decide (Contract.code e p)) := by
     rw [hobs_split, dataBytes_append, dataBytes_append, dataBytes_append, dataBytes_append,
       hreads_pre, hreadsRep, hreads_mid, hsha_reads_nil, hreads_post]
-    simp
+    simp [List.filter_append]
   let refCpu : Cpu := { (default : Cpu) with
     regs := ((Regs.set default .rdi (e.cpu.regs.get .rsp - 136#64)).set .rsi (addr a.digest)).set .rsp (e.cpu.regs.get .rsp - 144#64) }
   have hAllWrites : dataBytes e true obs =
-      ((writeAccesses (Crypto.X86_64.callEvents 0#64 refCpu ⟨24 + a.n, 24, bytesAt m a.bytes a.n⟩)).flatMap
+      ((writeAccesses (Crypto.X86_64.callEvents 0#64 refCpu ⟨24 + (a.byteCount m), 24, bytesAt m a.bytes (a.byteCount m)⟩)).flatMap
         (fun a => (toLanternDA a).addresses)).filter
         (fun p => !decide (stack e p) && !decide (Contract.code e p)) := by
     rw [hobs_split, dataBytes_append, dataBytes_append, dataBytes_append, dataBytes_append,
       hwrites_pre, hwritesRep, hwrites_mid, hsha_writes_eq, hwrites_post]
     simp only [List.nil_append, List.append_nil]
-    have hwa := writeAccesses_callEvents_indep_base shaBase 0#64 sSha refCpu msg ⟨24 + a.n, 24, bytesAt m a.bytes a.n⟩
+    have hwa := writeAccesses_callEvents_indep_base shaBase 0#64 sSha refCpu msg ⟨24 + (a.byteCount m), 24, bytesAt m a.bytes (a.byteCount m)⟩
       hrspSha' (by rw [hShaRdi']; simp [refCpu, rspFrame])
-      (by rw [hShaRsi]; simp [refCpu]) hmsgOff (by rw [hmsgBytesSz]; exact (bytesAt_size m a.bytes a.n).symm)
+      (by rw [hShaRsi]; simp [refCpu]) hmsgOff (by rw [hmsgBytesSz]; exact (bytesAt_size m a.bytes (a.byteCount m)).symm)
     rw [hwa]
   -- Calls
   have hcalls_pre : calls e (observe s0 (trPre.map Prod.snd)) = [] := by
     apply calls_eq_nil_of_no_call
     intro x hx
-    simp only [trPre, List.map_cons, List.map_nil, observe, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
+    simp only [trPre, List.map_cons, List.map_nil, observe, hs1, hsLength, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
       List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> rfl
+    rcases hx with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> rfl
   have hcalls_rep : calls e (observe s9 (trRep.map Prod.snd)) = [] := by
     apply calls_eq_nil_of_no_call
     intro x hx
@@ -2155,13 +2197,14 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   -- Stack bound
   have hstack_pre : ∀ x ∈ observe s0 (trPre.map Prod.snd), (s0.regs.get .rsp + 8 - x.1.regs.get .rsp).toNat ≤ 656 := by
     intro x hx
-    simp only [trPre, List.map_cons, List.map_nil, observe, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
+    simp only [trPre, List.map_cons, List.map_nil, observe, hs1, hsLength, hs2, hs3, hs4, hs5, hs6, hs7, hs8,
       List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    rcases hx with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
     · rw [hs0_rsp]; bv_omega
     all_goals first
       | (rw [hrsp1, hs0_rsp]; bv_omega)
-      | (rw [hrg2 .rsp (by decide), hrsp1, hs0_rsp]; bv_omega)
+      | (rw [hrgLength .rsp (by decide), hrsp1, hs0_rsp]; bv_omega)
+      | (rw [hrg2 .rsp (by decide), hrgLength .rsp (by decide), hrsp1, hs0_rsp]; bv_omega)
       | (rw [hrsp3, hs0_rsp]; dsimp [rspFrame]; bv_omega)
       | (rw [hrsp4, hs0_rsp]; dsimp [rspFrame]; bv_omega)
       | (rw [hrg5, hrsp4, hs0_rsp]; dsimp [rspFrame]; bv_omega)
@@ -2213,10 +2256,10 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       · exact hstack_sha x hx
     · exact hstack_post x hx
   -- Steps
-  have hAllSteps : trFull.length = a.n + 16 + Crypto.X86_64.callSteps a.n := by
+  have hAllSteps : trFull.length = (a.byteCount m) + 17 + Crypto.X86_64.callSteps (a.byteCount m) := by
     simp only [trFull, List.length_append, List.length_cons, List.length_nil]
     rw [hlenRep, resSha.steps, hblBytes, bytesAt_size]
-    change 9 + (a.n + 1) + 3 + Crypto.X86_64.callSteps a.n + 2 + 1 = _
+    simp only [trPre, trMid, trPost, List.length_cons, List.length_nil]
     omega
   -- Guarantees
   refine ⟨trFull, f, hrunFull, hclFull, ?_, ?_, hAllReads, hAllWrites, hAllCalls, rfl, hAllSteps⟩
@@ -2254,10 +2297,15 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       change p ∈ dataBytes e false obs at hp
       rw [hAllReads, List.mem_filter] at hp
       rcases hp with ⟨hp, _⟩
-      simp only [List.mem_map, List.mem_range] at hp
-      rcases hp with ⟨j, hj, rfl⟩
-      rw [← addr_add_any a.bytes j]
-      exact Or.inl (within_of_add hBytesFits hj)
+      rcases List.mem_append.mp hp with hp | hp
+      · simp only [List.mem_map, List.mem_range] at hp
+        rcases hp with ⟨j, hj, rfl⟩
+        rw [← addr_add_any a.length j]
+        exact Or.inl (Or.inr (within_of_add hLengthFits hj))
+      · simp only [List.mem_map, List.mem_range] at hp
+        rcases hp with ⟨j, hj, rfl⟩
+        rw [← addr_add_any a.bytes j]
+        exact Or.inl (Or.inl (within_of_add hBytesFits hj))
     · -- unchanged
       intro p hnw _ hns
       change f.mem.read p = m p
@@ -2270,7 +2318,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         hnot_sub _ _ (by rw [hrspFrame_nat]; omega) (by rw [hrspFrame_nat]; omega)
       have hn1 : ¬Within (rspFrame.toNat - 8) 8 p :=
         hnot_sub _ _ (by rw [hrspFrame_nat]; omega) (by rw [hrspFrame_nat]; omega)
-      have hn2 : ¬Within (rspFrame.toNat + 24) a.n p :=
+      have hn2 : ¬Within (rspFrame.toNat + 24) (a.byteCount m) p :=
         hnot_sub _ _ (by rw [hrspFrame_nat]; omega) (by rw [hrspFrame_nat]; omega)
       have hn3 : ¬Within (rspFrame.toNat + 16) 8 p :=
         hnot_sub _ _ (by rw [hrspFrame_nat]; omega) (by rw [hrspFrame_nat]; omega)
@@ -2281,7 +2329,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [hmemf, hmem14, hmem13, houtPres_outside p hn_dig hn_shaStack,
         hpresSha p hn1, hmem12, hmem11, hpresRep p hn2,
         hmem9, hmem8, hmem7, hmem6, hpres5 p hn3, hpres4 p hn4, hpres3 p hn5,
-        hmem2, hmem1, hadm.memory]
+        hmem2, hmemLength, hmem1, hadm.memory]
     · -- calls
       intro c hc
       dsimp only [project] at hc
@@ -2314,7 +2362,7 @@ private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [hrgf g hne_rsp, hrg14 g hne_rsp, hrg13 g hne_rax, resSha.calleeSaved g hg,
         hrgSha g hne_rsp, hrg12 g hne_rsi, hrg11 g hne_rdi, hcs10 g hg,
         hrg9 g hne_rdi, hrg8 g hne_rsi, hrg7 g hne_rcx, hrg6 g hne_r8,
-        hrg5, hrg4, hrg3, hrg2 g hne_rax, hrg1 g hne_rsp]
+        hrg5, hrg4, hrg3, hrg2 g hne_rax, hrgLength g hne_rsi, hrg1 g hne_rsp]
     · exact (congrArg Flags.df hflf).trans (hdf14.trans (hdf13.trans houtDf))
 
 theorem equal : spec.Equal .x86_64 stepBound machine := by
@@ -2327,7 +2375,8 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
   exact ⟨hguar, hret⟩
 
 theorem publicTrace : spec.PublicTrace machine := by
-  intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨hfix1, hadm1, hb1⟩ ⟨hfix2, hadm2, hb2⟩ hpub _ hex1 hex2
+  intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨hfix1, hadm1, hb1⟩ ⟨hfix2, hadm2, hb2⟩ hpub hmemPublic hex1 hex2
+  have hcount := public_byteCount hent1.2.2.2.2.2.2.2.1 (fun p hp => hmemPublic p hp (by simp [spec, Sha256Short.spec]))
   obtain ⟨tr1, f1', hrun1, hcl1, _, _, hrd1, hwr1, hcalls1, heff1, hsteps1⟩ :=
     eval_fn e1 m1 a hent1 hfix1 hadm1 hb1
   obtain ⟨tr2, f2', hrun2, hcl2, _, _, hrd2, hwr2, hcalls2, heff2, hsteps2⟩ :=
@@ -2341,23 +2390,23 @@ theorem publicTrace : spec.PublicTrace machine := by
   have hcd : ∀ p, Contract.code e1 p ↔ Contract.code e2 p := fun p => by simp only [Contract.code, hbase, htext]
   rw [hp1, hp2]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · rw [hrd1, hrd2]
+  · rw [hrd1, hrd2, ← hcount]
     refine congrArg (fun f => List.filter f _) (funext fun p => ?_)
     by_cases hs : stack e1 p <;> by_cases hc : Contract.code e1 p
     · simp [hs, hc, (hst p).mp hs, (hcd p).mp hc]
     · simp [hs, hc, (hst p).mp hs, mt (hcd p).mpr hc]
     · simp [hs, hc, mt (hst p).mpr hs, (hcd p).mp hc]
     · simp [hs, hc, mt (hst p).mpr hs, mt (hcd p).mpr hc]
-  · rw [hwr1, hwr2]
+  · rw [hwr1, hwr2, ← hcount]
     have hwa :
         writeAccesses (Crypto.X86_64.callEvents 0#64
           { (default : Cpu) with
             regs := ((Regs.set default .rdi (e1.cpu.regs.get .rsp - 136#64)).set .rsi (addr a.digest)).set .rsp (e1.cpu.regs.get .rsp - 144#64) }
-          ⟨24 + a.n, 24, bytesAt m1 a.bytes a.n⟩) =
+          ⟨24 + (a.byteCount m1), 24, bytesAt m1 a.bytes (a.byteCount m1)⟩) =
         writeAccesses (Crypto.X86_64.callEvents 0#64
           { (default : Cpu) with
             regs := ((Regs.set default .rdi (e2.cpu.regs.get .rsp - 136#64)).set .rsi (addr a.digest)).set .rsp (e2.cpu.regs.get .rsp - 144#64) }
-          ⟨24 + a.n, 24, bytesAt m2 a.bytes a.n⟩) :=
+          ⟨24 + (a.byteCount m1), 24, bytesAt m2 a.bytes (a.byteCount m1)⟩) :=
       writeAccesses_callEvents_indep_base 0#64 0#64 _ _ _ _
         (by simp [Regs.get_set_same, hrsp])
         (by simp [Regs.get_set_same, Regs.get_set_ne, hrsp])
@@ -2372,17 +2421,17 @@ theorem publicTrace : spec.PublicTrace machine := by
     · simp [hs, hc, mt (hst p).mpr hs, mt (hcd p).mpr hc]
   · rw [hcalls1, hcalls2]
   · rw [heff1, heff2]
-  · rw [hsteps1, hsteps2]
+  · rw [hsteps1, hsteps2, ← hcount]
 
 section Witness
 
 private def wBase : Val := 0x100000#64
 private def wShaBase : Val := 0x101000#64
-private def wDisp : Val := wShaBase - (wBase + 56#64)
+private def wDisp : Val := wShaBase - (wBase + 59#64)
 private def wTextSize : Nat := 0x1000 + 1200
 private def wRsp : Val := 0x300008#64
 private def wRet : Val := 0x400000#64
-private def wArgs : Args := ⟨0x200000, 32, 0x200100⟩
+private def wArgs : Args := ⟨0x200000, 0x200200, 0x200100⟩
 private def wShaBytes : ByteArray := ByteArray.mk Crypto.X86_64.image
 
 private theorem wShaBytes_size : wShaBytes.size = 1200 := by
@@ -2437,7 +2486,7 @@ private theorem mkDualCodeMem_bytesLoaded :
   have hload0 : bytesLoaded (linkedBytes wDisp) wBase
       (mkDualCodeMem wBase (linkedBytes wDisp) wShaBase wShaBytes) := by
     refine ⟨hfit1, fun k => ⟨?_, ?_⟩⟩
-    · have hk : k.val < 66 := by simpa [linkedBytes_size] using k.isLt
+    · have hk : k.val < 69 := by simpa [linkedBytes_size] using k.isLt
       have hk64 : k.val < 2 ^ 64 := by omega
       apply canon_lt47
       have h0 : (0x100000#64 : Val).toNat = 0x100000 := rfl
@@ -2453,8 +2502,8 @@ private theorem mkDualCodeMem_bytesLoaded :
   rw [Mem.writeSize, Size.bytes, hwr_eq]
   apply writeSize_q_unchanged _ wRsp.toNat wRet (by unfold Fits; decide)
   rintro ⟨h1, h2⟩
-  have hlt : (p - wBase).toNat < 66 := by simpa [linkedBytes_size] using hp
-  change (p - 0x100000#64).toNat < 66 at hlt
+  have hlt : (p - wBase).toNat < 69 := by simpa [linkedBytes_size] using hp
+  change (p - 0x100000#64).toNat < 69 at hlt
   change (0x300008#64 : Val).toNat ≤ p.toNat at h1
   change p.toNat < (0x300008#64 : Val).toNat + 8 at h2
   bv_omega
@@ -2484,7 +2533,7 @@ private theorem mkDualCodeMem_imageLoaded :
       have ha : a = wBase + BitVec.ofNat 64 j.val := congrArg Prod.fst hj.symm
       rw [beq_iff_eq] at hbeq
       rw [ha] at hbeq
-      have hj66 : j.val < 66 := by simpa [linkedBytes_size] using j.isLt
+      have hj66 : j.val < 69 := by simpa [linkedBytes_size] using j.isLt
       have hj64 : j.val < 2 ^ 64 := by omega
       have hi64 : i < 2 ^ 64 := by omega
       have hb0 : (wBase : Val).toNat = 0x100000 := rfl
@@ -2521,7 +2570,7 @@ private def wMem : Mem :=
 
 private def wCpu : Cpu :=
   { rip := wBase
-    regs := (((Regs.set default .rsp wRsp).set .rdi (addr wArgs.bytes)).set .rsi (addr wArgs.n)).set .rdx (addr wArgs.digest)
+    regs := (((Regs.set default .rsp wRsp).set .rdi (addr wArgs.bytes)).set .rsi (addr wArgs.length)).set .rdx (addr wArgs.digest)
     mem := wMem
     flags := { df := false }
     ms := none }
@@ -2543,12 +2592,16 @@ private def wEnv : Env :=
 
 private def wMemory : Lantern.Reference.Memory := fun p => wMem.read p
 
+private theorem wCount : wArgs.byteCount wMemory = 0 := by decide +kernel
+
 end Witness
 
 theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
   refine ⟨wEnv, wMemory, wArgs, ?_, ?_⟩
   · change entry wMemory wArgs
-    unfold entry Fits Apart wArgs
+    unfold entry
+    rw [wCount]
+    unfold Fits Apart wArgs
     decide
   · refine ⟨?_, ?_, ?_⟩
     · refine ⟨rfl, rfl, by decide, wShaBase, rfl, ?_, ?_, ?_, rfl, rfl, rfl⟩
@@ -2613,8 +2666,11 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
           change (p - wBase).toNat < wTextSize at hcd
           change (p - 0x100000#64).toNat < 0x1000 + 1200 at hcd
           bv_omega
-        · change ¬Within wArgs.bytes wArgs.n p
-          unfold Within wArgs; dsimp only; omega
+        · change ¬(Within wArgs.bytes (wArgs.byteCount wMemory) p ∨ Within wArgs.length 8 p)
+          rw [wCount]
+          unfold Within wArgs
+          dsimp only
+          omega
         · change ¬Within wArgs.digest 32 p
           unfold Within wArgs; dsimp only; omega
       · intro p hw hcd

@@ -59,7 +59,7 @@ SPEC_FUNCTION compute_fork_digest
     lea     (L + 48)(%rsp), %rdx            # (epoch, max_blobs_per_block): the 16 bytes the spec hashes
     call    lantern_get_blob_parameters
     lea     (L + 48)(%rsp), %rdi
-    mov     $16, %esi
+    ADDRESS %rsi, .Lsha256_length_16
     lea     (L + 16)(%rsp), %rdx
     call    lantern_sha256_short
     xor     (L + 16)(%rsp), %r15d
@@ -237,7 +237,7 @@ SPEC_FUNCTION compute_subscribed_subnet
     div     %r8
     mov     %rax, (L + 8)(%rsp)
     lea     (L + 8)(%rsp), %rdi             # permutation_seed = sha256(uint_to_bytes(...))
-    mov     $8, %esi
+    ADDRESS %rsi, .Lsha256_length_8
     lea     (L + 16)(%rsp), %rdx
     call    lantern_sha256_short
     mov     S7(%rsp), %rcx

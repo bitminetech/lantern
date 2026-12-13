@@ -2140,7 +2140,7 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 
 ## Function `lantern_kzg_commitment_to_versioned_hash`
 
-VERSIONED_HASH_VERSION_KZG + sha256(kzg_commitment)[1:].
+Replaces the first byte of the 48-byte commitment’s SHA-256 digest with VERSIONED_HASH_VERSION_KZG.
 
 ### Signature
 
@@ -2166,7 +2166,7 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 
 ### Function does
 
-- Calls `lantern_sha256_short(kzg_commitment, 48, out)` to compute `sha256(kzg_commitment)`, overwrites byte 0 of `out` with `VERSIONED_HASH_VERSION_KZG` (`0x01`), leaves all non-stack and non-`out` memory unchanged, restores callee-saved registers, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.Cryptography.Kzg.VersionedHash.kzgCommitmentToVersionedHash`.
+- Writes 48 as a little-endian u64 in an aligned private stack slot and passes the address of that slot to `lantern_sha256_short(kzg_commitment, &length, out)`. Replaces byte 0 of the result with `VERSIONED_HASH_VERSION_KZG` (`0x01`), preserves memory outside the stack and output spans, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -2186,13 +2186,20 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 
 ### Reference
 
-- `lean/Reference/LanternReference/KzgCommitmentToVersionedHash.lean`: `Lantern.Reference.KzgCommitmentToVersionedHash.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Cryptography.Kzg.VersionedHash.kzgCommitmentToVersionedHash`) via `Lantern.Reference.ExternalBridge`, with `Lantern.Reference.KzgCommitmentToVersionedHash.capacity` (`CapacityRulesOutTooSmall`).
+- [Pinned ETHLIB `kzgCommitmentToVersionedHash`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Kzg/VersionedHash.lean) and the [Lantern contract and capacity theorem](../../lean/Reference/LanternReference/KzgCommitmentToVersionedHash.lean).
 
 ### Proofs
 
-- **x86-64** (`LanternProofs.X86_64.lantern_kzg_commitment_to_versioned_hash.Equal`): `Lantern.X86_64.lantern_kzg_commitment_to_versioned_hash.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 + Lantern.X86_64.lantern_sha256_short.stepBound m ⟨a.kzg_commitment, 48, a.out⟩`, `stackBound = 688`, composed with `Lantern.X86_64.lantern_sha256_short.equal`).
-- **ARM64** (`LanternProofs.ARM64.lantern_kzg_commitment_to_versioned_hash.Equal`): `Lantern.ARM64.lantern_kzg_commitment_to_versioned_hash.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9012`, `stackBound = 592`, composed with `Lantern.ARM64.lantern_sha256_short.equal`).
-- **RISC-V** (`LanternProofs.RISCV64.lantern_kzg_commitment_to_versioned_hash.Equal`): `Lantern.RISCV64.lantern_kzg_commitment_to_versioned_hash.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14 + (17 + 6 * 48 + 2 * (Crypto.RISCV64.callCode 48).length)`, `stackBound = 656`, composed with `Lantern.RISCV64.lantern_sha256_short.equal`).
+- **x86-64** uses the signed linked CALL displacement and the scalar SHA contract. [Proof](../../lean/Proofs/LanternProofs/X86_64/lantern_kzg_commitment_to_versioned_hash/Equal.lean) · [Registered statements for functional equality, public trace, capacity, and non-vacuity](../../tests/runner/lean/Registered/X86_64/lantern_kzg_commitment_to_versioned_hash/Statement.lean).
+- **ARM64** uses the signed linked BL displacement and the scalar SHA contract. [Proof](../../lean/Proofs/LanternProofs/ARM64/lantern_kzg_commitment_to_versioned_hash/Equal.lean) · [Registered statements for functional equality, public trace, capacity, and non-vacuity](../../tests/runner/lean/Registered/ARM64/lantern_kzg_commitment_to_versioned_hash/Statement.lean).
+- **RISC-V** uses the unrelaxed AUIPC/JALR pair to reach the preceding SHA wrapper in the pinned Sail model. [Proof](../../lean/Proofs/LanternProofs/RISCV64/lantern_kzg_commitment_to_versioned_hash/Equal.lean) · [Registered statements for functional equality, public trace, capacity, and non-vacuity](../../tests/runner/lean/Registered/RISCV64/lantern_kzg_commitment_to_versioned_hash/Statement.lean).
+
+### Linked executables
+
+- The executable check compares mapped caller and callee instructions on Linux, Windows, and macOS for the supported architectures. It trusts LLVM 23.1.5 `llvm-nm` for symbol extraction and the Python ELF, PE and Mach-O parsers and signed call checks for mapping and byte comparison. The x86-64 proof uses a reviewed byte-to-instruction table. [Executable checker](../../tests/runner/check_kzg_versioned_hash_linked.py).
+- The loader must map the checked bytes with the modeled permissions and preserve the linked direct-call bindings. The platform establishes the ISA and feature state. The caller establishes the entry ABI, stack reserve, and owned memory spans. The RISC-V model uses RAM at `[0x80000000, 0x100000000)`.
+- Scalar crypto bytes are tied to the pinned model. Executable byte checks and Linux vector tests cover the optional x86-64 and ARM64 LX crypto paths. Machine equivalence for those accelerated implementations is pending at the pinned crypto revision.
+- The vector runner exercises all four fork entry points with arbitrary 48-byte commitments at all eight input byte alignments. It can remap and execute unchanged code spans from the verified ELF, PE and Mach-O images inside a matching Linux ISA process. The native OS loader is a separate environment boundary. The Lean vector runner evaluates the same vectors through the pinned reference. [Executable vectors](../../tests/runner/check_kzg_versioned_hash_vectors.py) · [Lean vectors](../../tests/runner/lean/KzgVersionedHashVectors.lean).
 
 ## Function `lantern_compute_time_at_slot`
 

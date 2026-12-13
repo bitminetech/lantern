@@ -2218,7 +2218,7 @@ SPEC_FUNCTION compute_ptc
     jnz     7f
     mov     %rbp, (L + 48)(%rsp)
     lea     (L + 16)(%rsp), %rdi
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 56)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (BeaconState_validators + 8)(%rbx), %rax

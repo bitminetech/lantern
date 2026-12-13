@@ -34,7 +34,7 @@ SPEC_FUNCTION get_custody_groups
 2:  li      s4, 0
 3:  bgeu    s4, s3, 6f                      # while len(custody_groups) < custody_group_count
     addi    a0, sp, L                       # sha256(uint_to_bytes(current_id))
-    li      a1, 32
+    ADDRESS a1, .Lsha256_length_32
     addi    a2, sp, L + 32
     call    lantern_sha256_short
     ld      t0, (L + 32)(sp)                # bytes_to_uint64(digest[0:8]) % NUMBER_OF_CUSTODY_GROUPS
@@ -902,7 +902,7 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     li      t1, BLS_WITHDRAWAL_PREFIX
     bne     t0, t1, 5f
     addi    a0, s3, SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey
-    li      a1, 48
+    ADDRESS a1, .Lsha256_length_48
     addi    a2, sp, L
     call    lantern_sha256_short                    # [REJECT] withdrawal_credentials[1:] == sha256(pubkey)[1:]
     li      t0, BLS_WITHDRAWAL_PREFIX
@@ -1432,7 +1432,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     beqz    t0, 5f
     ld      a0, (L + 128)(sp)               # [REJECT] is_aggregator(state, slot, index, selection_proof)
     addi    a0, a0, AggregateAndProof_selection_proof
-    li      a1, 96
+    ADDRESS a1, .Lsha256_length_96
     addi    a2, sp, L + 96
     call    lantern_sha256_short
     ld      t0, (L + 56)(sp)
@@ -1735,7 +1735,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     j       1b
 2:  beqz    t1, 5f
     addi    a0, s3, SignedContributionAndProof_message + ContributionAndProof_selection_proof
-    li      a1, 96                          # [REJECT] is_sync_committee_aggregator(selection_proof)
+    ADDRESS a1, .Lsha256_length_96                          # [REJECT] is_sync_committee_aggregator(selection_proof)
     addi    a2, sp, L + 16
     call    lantern_sha256_short
     ld      t0, (L + 16)(sp)
@@ -2655,7 +2655,7 @@ LOCAL_FUNCTION lantern_commitments_in_body
     addi    t2, t2, 32
     COPY32  t2, t0
 21: addi    a0, sp, L + 32
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L
     call    lantern_sha256_short
     addi    s4, s4, 1
@@ -2962,7 +2962,7 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     li      a2, 48
     call    lantern_copy
     addi    a0, sp, L                       # hash_tree_root(Bytes48): its two chunks
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L + 64
     call    lantern_sha256_short
     li      t0, KZG_COMMITMENT_INCLUSION_PROOF_DEPTH

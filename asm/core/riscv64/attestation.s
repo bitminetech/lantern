@@ -2227,7 +2227,7 @@ SPEC_FUNCTION compute_ptc
     bnez    a0, 7f
     sd      s2, (L + 48)(sp)
     addi    a0, sp, (L + 16)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 56)
     call    lantern_sha256_short
     SCRATCH_GIVE s4, s6, 2, s10

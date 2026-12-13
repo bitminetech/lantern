@@ -13,12 +13,14 @@
 .set BODY_BYTES, (BeaconBlockBody__fixed + 7) / 8 * 8   /* BeaconBlockBody() */
 .set GENESIS_EXTRA, TREE_BYTES + ZEROS_BYTES + BODY_BYTES
 
-/* Append the 32-byte leaf x1 to tree x0, as the deposit contract does. x19 tree, x20 size, x21 level. Locals: L a pair (64). */
+/* Append the 32-byte leaf x1 to tree x0, as the deposit contract does. x19 tree, x20 size, x21 level. Locals: L the hash input pair, L+64 the digest, L+96 the input length. */
 LOCAL_FUNCTION lantern_merkle_add
-    ENTER 64
+    ENTER 112
     mov     x19, x0
     add     x9, sp, #(L + 32)               /* node = leaf, in the pair's right half */
     COPY32  x9, x1
+    mov     x9, #64
+    str     x9, [sp, #(L + 96)]
     ldr     x20, [x19]
     add     x20, x20, #1
     str     x20, [x19]
@@ -29,9 +31,12 @@ LOCAL_FUNCTION lantern_merkle_add
     add     x10, x10, x21, lsl #5
     COPY32  x9, x10
     add     x0, sp, #L
-    mov     x1, #64
-    add     x2, sp, #(L + 32)
+    add     x1, sp, #(L + 96)
+    add     x2, sp, #(L + 64)
     bl      lantern_sha256_short
+    add     x9, sp, #(L + 32)
+    add     x10, sp, #(L + 64)
+    COPY32  x9, x10
     lsr     x20, x20, #1
     add     x21, x21, #1
     cmp     x21, #MERKLE_DEPTH
@@ -41,15 +46,16 @@ LOCAL_FUNCTION lantern_merkle_add
     add     x9, x9, x21, lsl #5
     add     x10, sp, #(L + 32)
     COPY32  x9, x10
-3:  LEAVE 64
+3:  mov     x0, #LANTERN_OK
+    LEAVE 112
 END_FUNCTION lantern_merkle_add
 
 /*
  * The root of tree x0 as a list of depth x2 levels, its length mixed in, at x3; x1 holds the zero hashes.
- * x19 tree, x20 zeros, x21 depth, x22 out, x23 size, x24 level. Locals: L a pair (64).
+ * x19 tree, x20 zeros, x21 depth, x22 out, x23 size, x24 level. Locals: L the hash pair, L+64 the digest.
  */
 LOCAL_FUNCTION lantern_merkle_root
-    ENTER 64
+    ENTER 96
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -74,9 +80,12 @@ LOCAL_FUNCTION lantern_merkle_root
     add     x10, x20, x24, lsl #5
     COPY32  x9, x10
 3:  add     x0, sp, #L
-    mov     x1, #64
-    add     x2, sp, #(L + 32)
+    ADDRESS x1, .Lsha256_length_64
+    add     x2, sp, #(L + 64)
     bl      lantern_sha256_short
+    add     x9, sp, #(L + 32)
+    add     x10, sp, #(L + 64)
+    COPY32  x9, x10
     lsr     x23, x23, #1
     add     x24, x24, #1
     b       1b
@@ -89,10 +98,10 @@ LOCAL_FUNCTION lantern_merkle_root
     ldr     x9, [x19]
     str     x9, [sp, #(L + 32)]
     add     x0, sp, #L
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     mov     x2, x22
     bl      lantern_sha256_short
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_merkle_root
 
 /* The zero hashes of levels 0 to MERKLE_DEPTH - 1 at x0. x19 zeros, x20 level. Locals: L a pair (64). */
@@ -111,7 +120,7 @@ LOCAL_FUNCTION lantern_merkle_zeros
     add     x9, sp, #(L + 32)
     COPY32  x9, x10
     add     x0, sp, #L
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     add     x2, x19, x20, lsl #5
     bl      lantern_sha256_short
     add     x20, x20, #1

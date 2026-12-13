@@ -189,7 +189,7 @@ SPEC_FUNCTION is_valid_merkle_branch
     add     x11, x11, #32
     COPY32  x11, x9
 21: add     x0, sp, #(L + 32)
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     add     x2, sp, #L
     bl      lantern_sha256_short
     add     x24, x24, #1

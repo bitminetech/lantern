@@ -80,7 +80,7 @@ SPEC_FUNCTION get_next_sync_committee_indices
 .endif
     sd      t0, (L + 80)(sp)
     addi    a0, sp, (L + 48)                # random_bytes = sha256(seed + uint_to_bytes(i // 16))
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 88)
     call    lantern_sha256_short
 .if FORK >= FORK_ELECTRA

@@ -1,17 +1,17 @@
 import LanternReference.GetSeed
-import LanternModels.ARM64.lantern_get_seedImage
-import LanternModels.ARM64.lantern_get_randao_mixImage
+import LanternProofs.ARM64.lantern_get_seed.Linked
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.lantern_sha256_short.Equal
 
 /-!
-Formal ARM64 (`Armv8.0-A`, AAPCS64) equivalence, public-trace non-interference, and non-vacuity
-proofs for `lantern_get_seed` (`fork` object, 92 bytes, presets `mainnet` and `minimal`,
-all 8 forks `phase0`..`gloas`, all 3 OSes `linux`/`windows`/`macos`), composing with
-`lantern_get_randao_mix` at `+92` and `Lantern.ARM64.lantern_sha256_short` at `+140`/`+136`.
+Formal ARM64 equivalence, public trace, and non-vacuity for the linked scalar seed path.
 -/
 namespace Lantern.Proofs.ARM64.lantern_get_seed
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 5000000
+set_option maxErrors 120
 
 open Arm64
 open Lantern.Models
@@ -30,9 +30,7 @@ abbrev argsList := Lantern.Reference.GetSeed.argsList
 private abbrev shaShortSpec := Lantern.Reference.Sha256Short.spec
 
 def stepBound (m : Lantern.Reference.Memory) (a : Args) : Nat :=
-  if u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64 then
-    32 + Lantern.ARM64.lantern_sha256_short.stepBound m ⟨0, 44, a.out⟩
-  else 9
+  if u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 then 35 + 9000 else 9
 
 def mkEvent (inst : Arm64.Instr) (s : Arm64.State) : Event :=
   { pc := s.pc
@@ -43,109 +41,82 @@ def mkEvent (inst : Arm64.Instr) (s : Arm64.State) : Event :=
       | .blr rn => some (s.readReg64 rn)
       | _ => none }
 
-/-! ## Linked Program Layout & Concrete Decodes -/
-
-def callerWord3 : Preset → BitVec 32
-  | .mainnet => words0[3]!
-  | .minimal => words1[3]!
-
-def callerWord17 : Preset → BitVec 32
-  | .mainnet => 0x94000012#32
-  | .minimal => 0x94000011#32
-
-def callerLinkedWords (p : Preset) : List (BitVec 32) :=
-  [words0[0]!, words0[1]!, words0[2]!, callerWord3 p, words0[4]!,
-   words0[5]!, words0[6]!, words0[7]!, words0[8]!, words0[9]!,
-   words0[10]!, words0[11]!, words0[12]!, 0x9400000a#32, words0[14]!,
-   words0[15]!, words0[16]!, callerWord17 p, words0[18]!, words0[19]!,
-   words0[20]!, words0[21]!, words0[22]!]
-
-def mixWords : Preset → List (BitVec 32)
-  | .mainnet => Lantern.Models.ARM64.lantern_get_randao_mix.words0.toList
-  | .minimal => Lantern.Models.ARM64.lantern_get_randao_mix.words1.toList
-
-private abbrev shaLinkedWords : List (BitVec 32) :=
-  Lantern.Proofs.ARM64.lantern_sha256_short.linkedWords
-
-def linkedWords (p : Preset) : List (BitVec 32) :=
-  callerLinkedWords p ++ mixWords p ++ shaLinkedWords
-
-def shaOff : Preset → Nat
-  | .mainnet => 140
-  | .minimal => 136
-
-def cryOff : Preset → Nat
-  | .mainnet => 220
-  | .minimal => 216
-
-def presetTextBytes (p : Preset) : Nat :=
-  cryOff p + 896
-
-private theorem callerLinkedWords_length (p : Preset) : (callerLinkedWords p).length = 23 := by
-  cases p <;> rfl
-
-private theorem mixWords_length (p : Preset) :
-    (mixWords p).length = match p with | .mainnet => 12 | .minimal => 11 := by
-  cases p <;> rfl
-
-private theorem shaLinkedWords_length : shaLinkedWords.length = 20 :=
-  Lantern.Proofs.ARM64.lantern_sha256_short.linkedWords_length
-
-private theorem linkedWords_length (p : Preset) :
-    (linkedWords p).length = match p with | .mainnet => 55 | .minimal => 54 := by
-  cases p <;> decide
-
-def HasImage (e : Env) (p : Preset) : Prop :=
-  e.textBytes = presetTextBytes p ∧
-  e.entryOffset = 0 ∧
-  e.mkEvent = mkEvent ∧
-  e.prog = Arm64.Program.ofWords e.base (linkedWords p) [] Arm64.noSyscalls ∧
-  e.calleeName (e.base + 92#64) = "lantern_get_randao_mix" ∧
-  e.calleeName (e.base + BitVec.ofNat 64 (shaOff p)) = "lantern_sha256_short" ∧
-  e.calleeName (e.base + BitVec.ofNat 64 (cryOff p)) = "crypto_sha256" ∧
-  (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff p))).CodeLoaded e.state.mem
-
-def machine : Lantern.Contract.Machine Args :=
-  let base := Lantern.Proofs.ARM64.Contract.machine spec argsList (fun _ => True)
-  { base with
-    admissible := fun e m a =>
-      HasImage e a.preset ∧
-      Admissible (argsList a) (spec.stackBound .arm64 m a)
-        (spec.readable m a) (spec.writable m a) e m }
+def machine : Lantern.Contract.Machine Args where
+  Env := SeedEnv
+  Final := Arm64.State
+  admissible := fun e m a => HasImage e a.preset ∧
+    Admissible (argsList a) (spec.stackBound .arm64 m a) (spec.readable m a) (spec.writable m a) e m
+  stack := fun e => stack e.toEnv
+  exec := fun e => Exec e.toEnv
+  returned := fun e => Returned e.toEnv
+  samePublic := fun e f => SamePublic e.toEnv f.toEnv ∧ e.shortOffset = f.shortOffset
 
 private def i0  : Arm64.Instr := .stp .W64 (.gpr 29#5) (.gpr 30#5) (.PreIndex .sp 0xffffffffffffffb0#64)
 private def i1  : Arm64.Instr := .addSubImm .W64 .ADD (.gpr 29#5) .sp 0#12 false
 private def i2  : Arm64.Instr := .ldr .W64 .X64 false (.gpr 9#5) (.Offset (.gpr 1#5) 0#64)
-private def i3  (p : Preset) : Arm64.Instr :=
-  .moveWide .W64 .MOVZ (.gpr 10#5) (match p with | .mainnet => 0xfffe#16 | .minimal => 0x3e#16) 0
-private def i4  : Arm64.Instr := .addSubShift .W64 .ADDS (.gpr 10#5) (.gpr 9#5) (.gpr 10#5) .LSL 0
-private def i5  : Arm64.Instr := .bCond .CS 0x3c#64
+private def historyImmediate : Preset → BitVec 16 | .mainnet => 1#16 | .minimal => 64#16
+private def historyShift : Preset → Nat | .mainnet => 16 | .minimal => 0
+private def i3 (p : Preset) : Arm64.Instr :=
+  .moveWide .W64 .MOVZ (.gpr 10#5) (historyImmediate p) (historyShift p)
+private def i4 : Arm64.Instr := .addSubShift .W64 .ADDS (.gpr 10#5) (.gpr 9#5) (.gpr 10#5) .LSL 0
+private def i5 : Arm64.Instr := .bCond .CS 0x48#64
+private def iSubtract : Arm64.Instr := .addSubImm .W64 .SUB (.gpr 10#5) (.gpr 10#5) 2#12 false
 private def i6  : Arm64.Instr := .str .X64 (.gpr 10#5) (.Offset .sp 0x40#64)
 private def i7  : Arm64.Instr := .str .X64 (.gpr 3#5) (.Offset .sp 0x48#64)
 private def i8  : Arm64.Instr := .ldr .W32 .W32 false (.gpr 10#5) (.Offset (.gpr 2#5) 0#64)
-private def i9  : Arm64.Instr := .str .W32 (.gpr 10#5) (.Offset .sp 0x10#64)
-private def i10 : Arm64.Instr := .str .X64 (.gpr 9#5) (.UnscaledOffset .sp 0x14#64)
+private def i9  : Arm64.Instr := .str .W32 (.gpr 10#5) (.Offset .sp 0x14#64)
+private def i10 : Arm64.Instr := .str .X64 (.gpr 9#5) (.Offset .sp 0x18#64)
 private def i11 : Arm64.Instr := .addSubImm .W64 .ADD (.gpr 1#5) .sp 0x40#12 false
-private def i12 : Arm64.Instr := .addSubImm .W64 .ADD (.gpr 2#5) .sp 0x1c#12 false
-private def i13 : Arm64.Instr := .bl 0x28#64
-private def i14 : Arm64.Instr := .addSubImm .W64 .ADD (.gpr 0#5) .sp 0x10#12 false
+private def i12 : Arm64.Instr := .addSubImm .W64 .ADD (.gpr 2#5) .sp 0x20#12 false
+private abbrev i13 := mixCall
+private def i14 : Arm64.Instr := .addSubImm .W64 .ADD (.gpr 0#5) .sp 0x14#12 false
 private def i15 : Arm64.Instr := .moveWide .W64 .MOVZ (.gpr 1#5) 0x2c#16 0
+private def iStoreLength : Arm64.Instr := .str .X64 (.gpr 1#5) (.Offset .sp 0x40#64)
+private abbrev iLengthAddress := i11
 private def i16 : Arm64.Instr := .ldr .W64 .X64 false (.gpr 2#5) (.Offset .sp 0x48#64)
-private def i17 (p : Preset) : Arm64.Instr :=
-  .bl (match p with | .mainnet => 0x48#64 | .minimal => 0x44#64)
+private abbrev i17 := shortCall
 private def i18 : Arm64.Instr := .ldp .W64 false (.gpr 29#5) (.gpr 30#5) (.PostIndex .sp 0x50#64)
 private def i19 : Arm64.Instr := .ret (.gpr 30#5)
 private def i20 : Arm64.Instr := .moveWide .W64 .MOVZ (.gpr 0#5) 4#16 0
 private def i21 : Arm64.Instr := .ldp .W64 false (.gpr 29#5) (.gpr 30#5) (.PostIndex .sp 0x50#64)
 private def i22 : Arm64.Instr := .ret (.gpr 30#5)
 
-private theorem dec_caller (p : Preset) (k : Fin 23) :
-    decode (callerLinkedWords p)[k.val] = some (match k.val with
+private theorem dec_caller (e : SeedEnv) (p : Preset) (k : Fin 26) :
+    decode (callerLinkedWords e p)[k.val]! =
+      some (match k.val with
       | 0 => i0 | 1 => i1 | 2 => i2 | 3 => i3 p | 4 => i4 | 5 => i5
-      | 6 => i6 | 7 => i7 | 8 => i8 | 9 => i9 | 10 => i10 | 11 => i11
-      | 12 => i12 | 13 => i13 | 14 => i14 | 15 => i15 | 16 => i16 | 17 => i17 p
-      | 18 => i18 | 19 => i19 | 20 => i20 | 21 => i21 | _ => i22) := by
-  cases p <;> revert k <;> decide
+      | 6 => iSubtract | 7 => i6 | 8 => i7 | 9 => i8 | 10 => i9 | 11 => i10 | 12 => i11
+      | 13 => i12 | 14 => i13 e | 15 => i14 | 16 => i15 | 17 => iStoreLength | 18 => iLengthAddress
+      | 19 => i16 | 20 => i17 e | 21 => i18 | 22 => i19 | 23 => i20 | 24 => i21 | _ => i22) := by
+  have hk : k.val < 26 := k.isLt
+  have hi : k.val = 0 ∨ k.val = 1 ∨ k.val = 2 ∨ k.val = 3 ∨ k.val = 4 ∨ k.val = 5 ∨ k.val = 6 ∨ k.val = 7 ∨ k.val = 8 ∨ k.val = 9 ∨ k.val = 10 ∨ k.val = 11 ∨ k.val = 12 ∨ k.val = 13 ∨ k.val = 14 ∨ k.val = 15 ∨ k.val = 16 ∨ k.val = 17 ∨ k.val = 18 ∨ k.val = 19 ∨ k.val = 20 ∨ k.val = 21 ∨ k.val = 22 ∨ k.val = 23 ∨ k.val = 24 ∨ k.val = 25 := by omega
+  rcases hi with h0 | h1 | h2 | h3 | h4 | h5 | h6 | h7 | h8 | h9 | h10 | h11 | h12 | h13 | h14 | h15 | h16 | h17 | h18 | h19 | h20 | h21 | h22 | h23 | h24 | h25
+  · rw [h0]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h1]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h2]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h3]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h4]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h5]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h6]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h7]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h8]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h9]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h10]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h11]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h12]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h13]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h14]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; exact decodeBl _)
+  · rw [h15]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h16]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h17]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h18]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h19]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h20]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; exact decodeBl _)
+  · rw [h21]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h22]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h23]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h24]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
+  · rw [h25]; cases p <;> (simp [callerLinkedWords, presetWords, words0, words1]; decide)
 
 private def m_ldr : Arm64.Instr := .ldr .W64 .X64 false (.gpr 3#5) (.Offset (.gpr 1#5) 0#64)
 private def m_and_m : Arm64.Instr := .logicalImm .W64 .AND (.gpr 3#5) (.gpr 3#5) 0xffff#64
@@ -188,6 +159,52 @@ private theorem bv_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
 private theorem bv_add_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
     (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+
+private theorem placedByte {e : SeedEnv} (hfit : e.base.toNat + e.textBytes ≤ 2^64)
+    {off len : Nat} (hspan : off + len ≤ e.textBytes) {i : Nat} (hi : i < len) :
+    image e (e.base + BitVec.ofNat 64 off + BitVec.ofNat 64 i) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  unfold image Within
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  omega
+
+private theorem callerByte {e : SeedEnv} {p : Preset} (h : HasImage e p)
+    (hfit : e.base.toNat + e.textBytes ≤ 2^64) {i : Nat} (hi : i < 104) :
+    image e (caller e + BitVec.ofNat 64 i) :=
+  placedByte hfit (by have := h.seedBeforeCrypto; omega) hi
+
+private theorem mixCodeSize_le (p : Preset) : 4 * (mixWords p).length ≤ 48 := by
+  cases p <;> decide
+
+private theorem mixByte {e : SeedEnv} {p : Preset} (h : HasImage e p)
+    (hfit : e.base.toNat + e.textBytes ≤ 2^64) {i : Nat} (hi : i < 48) :
+    image e (mix e + BitVec.ofNat 64 i) := by
+  have := h.mixBeforeShort
+  have := h.shortBeforeSeed
+  have := h.seedBeforeCrypto
+  simpa [mix] using (placedByte hfit (off := 0) (by omega) hi)
+
+private theorem shortByte {e : SeedEnv} {p : Preset} (h : HasImage e p)
+    (hfit : e.base.toNat + e.textBytes ≤ 2^64) {i : Nat} (hi : i < 84) :
+    image e (short e + BitVec.ofNat 64 i) :=
+  placedByte hfit (by have := h.shortBeforeSeed; have := h.seedBeforeCrypto; omega) hi
+
+private theorem cryptoByte {e : SeedEnv} {p : Preset} (h : HasImage e p)
+    (hfit : e.base.toNat + e.textBytes ≤ 2^64) {i : Nat} (hi : i < 896) :
+    image e (crypto e + BitVec.ofNat 64 i) :=
+  placedByte hfit (by unfold cryptoOffset; have := h.seedBeforeCrypto; omega) hi
+
+private theorem shortBaseNat {e : SeedEnv} {p : Preset} (h : HasImage e p)
+    (hfit : e.base.toNat + e.textBytes ≤ 2^64) :
+    (short e).toNat = e.base.toNat + e.shortOffset := by
+  have := h.shortBeforeSeed
+  have := h.seedBeforeCrypto
+  unfold short
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+
+private theorem ofWords_noSyscalls_code_length (base : BitVec 64) (words : List (BitVec 32)) :
+    (Arm64.Program.ofWords base words [] Arm64.noSyscalls).code.length = 4 * words.length :=
+  ofWords_code_length base words
 
 private theorem codeLoaded_ofWords_noSyscalls (base : BitVec 64) (words : List (BitVec 32))
     (mem : Arm64.Memory) :
@@ -1509,12 +1526,12 @@ private theorem mix_bounds (p : Preset) :
 
 /-! ## Callee 1 Execution (`lantern_get_randao_mix` at `+92`) -/
 
-private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Preset) (s0 : Arm64.State)
+private theorem step_mix_call (prog : Arm64.Program) (base callerBase : BitVec 64) (callerImage : List (BitVec 32)) (p : Preset) (s0 : Arm64.State)
     (stateNat shiftedEpNat scratchOutNat : Nat)
-    (hprog : prog = Arm64.Program.ofWords base (linkedWords p) [] Arm64.noSyscalls)
-    (hload_mix : (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).CodeLoaded s0.mem)
+    (hprog : prog = Arm64.Program.ofWords callerBase callerImage [] Arm64.noSyscalls)
+    (hload_mix : (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).CodeLoaded s0.mem)
     (hrun0 : s0.status = .Running)
-    (hpc0 : s0.pc = base + 92#64)
+    (hpc0 : s0.pc = base)
     (hx0 : s0.readReg64 (.gpr 0#5) = addr stateNat)
     (hx1 : s0.readReg64 (.gpr 1#5) = addr shiftedEpNat)
     (hx2 : s0.readReg64 (.gpr 2#5) = addr scratchOutNat)
@@ -1527,7 +1544,7 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
     (hOutPerm : ∀ k < 32, s0.mem.canWrite (addr (scratchOutNat + k)) 1 = true)
     (hSrcNotOut : ∀ j < 32, ¬Within scratchOutNat 32 (addr (stateNat + randaoMixesOffset p +
         32 * (u64At s0.mem.read8 shiftedEpNat % epochsPerHistoricalVector p) + j)))
-    (hOutNotMixCode : ∀ k < 32, ¬Within (base + 92#64).toNat (4 * (mixWords p).length) (addr (scratchOutNat + k))) :
+    (hOutNotMixCode : ∀ k < 32, ¬Within base.toNat (4 * (mixWords p).length) (addr (scratchOutNat + k))) :
     ∃ (fMix : Arm64.State) (evsMix : List Event),
       DWalk prog mkEvent 0 s0 fMix evsMix ∧
       evsMix.length = (mixWords p).length ∧
@@ -1564,13 +1581,13 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         [⟨true, addr scratchOutNat, 8⟩, ⟨true, addr scratchOutNat + 8#64, 8⟩,
          ⟨true, addr (scratchOutNat + 16), 8⟩, ⟨true, addr (scratchOutNat + 16) + 8#64, 8⟩] := by
   have hfetch_mix : ∀ (s : Arm64.State) (k : Nat) (hk : k < (mixWords p).length) (inst : Arm64.Instr),
-      (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).CodeLoaded s.mem →
-      s.pc = base + 92#64 + BitVec.ofNat 64 (4 * k) →
+      (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).CodeLoaded s.mem →
+      s.pc = base + BitVec.ofNat 64 (4 * k) →
       decode (mixWords p)[k] = some inst →
       prog.fetchMem s.mem s.pc = some inst := by
     intro s k hk inst hcl hpc hdec
-    rw [hprog, fetchMem_ofWords_eq base (base + 92#64) (linkedWords p) (mixWords p), hpc]
-    exact fetch_word_list (base + 92#64) (mixWords p) s.mem hcl k hk inst hdec
+    rw [hprog, fetchMem_ofWords_eq callerBase base callerImage (mixWords p), hpc]
+    exact fetch_word_list base (mixWords p) s.mem hcl k hk inst hdec
   let epVal := u64At s0.mem.read8 shiftedEpNat
   have hep_lt : epVal < 2 ^ 64 := Lantern.Reference.GetRandaoMix.u64At_lt s0.mem.read8 shiftedEpNat
   let idx := epVal % epochsPerHistoricalVector p
@@ -1624,7 +1641,7 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
   have run_tail : ∀ (tailK : Nat) (htailK : tailK = match p with | .mainnet => 4 | .minimal => 3)
       (sMid : Arm64.State),
       sMid.status = .Running →
-      sMid.pc = base + 92#64 + BitVec.ofNat 64 (4 * tailK) →
+      sMid.pc = base + BitVec.ofNat 64 (4 * tailK) →
       sMid.sp = s0.sp →
       sMid.spAligned = s0.spAligned →
       sMid.pstate = s0.pstate →
@@ -1681,40 +1698,40 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
       · simpa using dec_mix_n ⟨9, by decide⟩
       · simpa using dec_mix_n ⟨10, by decide⟩
     have hNotCodeW : ∀ (base_w : Nat) (hsub : ∀ j < 8, Within scratchOutNat 32 (addr (base_w + j))) (hfw : Fits base_w 8) (i : Nat),
-        i < (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).code.length →
-        ¬Within base_w 8 ((Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) := by
+        i < (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).code.length →
+        ¬Within base_w 8 ((Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) := by
       intro base_w hsub hfw i hi hw
-      have hlen : (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).code.length = 4 * (mixWords p).length := by
-        change (Arm64.Program.ofWords (base + 92#64) (mixWords p)).code.length = 4 * (mixWords p).length
-        exact ofWords_code_length (base + 92#64) (mixWords p)
-      have hb_Base : (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).base = base + 92#64 := rfl
+      have hlen : (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).code.length = 4 * (mixWords p).length := by
+        change (Arm64.Program.ofWords base (mixWords p)).code.length = 4 * (mixWords p).length
+        exact ofWords_code_length base (mixWords p)
+      have hb_Base : (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).base = base := rfl
       rw [hb_Base] at hw; rw [hlen] at hi
       have hload_mix' := hload_mix
       rw [codeLoaded_ofWords_noSyscalls, Arm64.Program.CodeLoaded] at hload_mix'
       obtain ⟨_, hfitL, _⟩ := hload_mix'
-      have hfitL' : (base + 92#64).toNat + 4 * (mixWords p).length ≤ 2 ^ 64 := by
-        change (Arm64.Program.ofWords (base + 92#64) (mixWords p)).base.toNat +
-          (Arm64.Program.ofWords (base + 92#64) (mixWords p)).code.length ≤ 2 ^ 64 at hfitL
+      have hfitL' : base.toNat + 4 * (mixWords p).length ≤ 2 ^ 64 := by
+        change (Arm64.Program.ofWords base (mixWords p)).base.toNat +
+          (Arm64.Program.ofWords base (mixWords p)).code.length ≤ 2 ^ 64 at hfitL
         dsimp only [Arm64.Program.ofWords] at hfitL
         rw [← hlen]
         exact hfitL
       have hlen_le : 4 * (mixWords p).length ≤ 48 := by cases p <;> decide
       have hi_lt : i < 2 ^ 64 := by omega
       have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi_lt]
-      have hna : ((base + 92#64) + BitVec.ofNat 64 i).toNat = (base + 92#64).toNat + i :=
+      have hna : (base + BitVec.ofNat 64 i).toNat = base.toNat + i :=
         (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
       unfold Within at hw; rw [hna] at hw
-      let off := ((base + 92#64).toNat + i) - base_w
+      let off := (base.toNat + i) - base_w
       have hoff : off < 8 := by dsimp only [off]; omega
-      have haddr_eq : addr (base_w + off) = (base + 92#64) + BitVec.ofNat 64 i := by
+      have haddr_eq : addr (base_w + off) = base + BitVec.ofNat 64 i := by
         apply BitVec.eq_of_toNat_eq; unfold Fits at hfw
         rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp only [off]; omega), hna]
         dsimp only [off]; omega
       have hin32 := hsub off hoff; rw [haddr_eq] at hin32; unfold Within at hin32
       have hlt32 : scratchOutNat < 2 ^ 64 ∧ scratchOutNat + 32 ≤ 2 ^ 64 := by unfold Fits at hOutFit; omega
-      let k := ((base + 92#64).toNat + i) - scratchOutNat
+      let k := (base.toNat + i) - scratchOutNat
       have hk : k < 32 := by dsimp only [k]; omega
-      have haddr_k : addr (scratchOutNat + k) = (base + 92#64) + BitVec.ofNat 64 i := by
+      have haddr_k : addr (scratchOutNat + k) = base + BitVec.ofNat 64 i := by
         apply BitVec.eq_of_toNat_eq
         rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp only [k]; omega), hna]
         dsimp only [k]; omega
@@ -1732,8 +1749,8 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         Nat.zero_mod, BitVec.shiftLeft_zero, evalAddSub_W64_ADD, hMX0, hMX16, hSum0,
         Arm64.State.writeReg, Arm64.State.writeReg64]
     have ht1_run : t1.status = .Running := by rw [t1_eq]; exact hMRun
-    have ht1_pc : t1.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 1)) := by
-      rw [t1_eq, pc_advancePC, pc_writeReg64, hMPc, BitVec.add_assoc]; exact congrArg (base + 92#64 + ·) (bv_pc_step tailK)
+    have ht1_pc : t1.pc = base + BitVec.ofNat 64 (4 * (tailK + 1)) := by
+      rw [t1_eq, pc_advancePC, pc_writeReg64, hMPc, BitVec.add_assoc]; exact congrArg (base + ·) (bv_pc_step tailK)
     have ht1_sp : t1.sp = s0.sp := by rw [t1_eq]; exact hMSp
     have ht1_mem : t1.mem = s0.mem := by rw [t1_eq]; exact hMMem
     have ht1_x4 : t1.readReg64 (.gpr 4#5) = addr (stateNat + randaoMixesOffset p) := by
@@ -1758,9 +1775,9 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         show (5 % 64) = 5 from rfl, ht1_x4, ht1_x3, hShift32, evalAddSub_W64_ADD, hSum1,
         Arm64.State.writeReg]
     have ht2_run : t2.status = .Running := by rw [t2_eq]; exact ht1_run
-    have ht2_pc : t2.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 2)) := by
+    have ht2_pc : t2.pc = base + BitVec.ofNat 64 (4 * (tailK + 2)) := by
       rw [t2_eq, pc_advancePC, pc_writeReg64, ht1_pc, BitVec.add_assoc]
-      exact congrArg (base + 92#64 + ·) (by rw [bv_pc_step (tailK + 1), show tailK + 1 + 1 = tailK + 2 by omega])
+      exact congrArg (base + ·) (by rw [bv_pc_step (tailK + 1), show tailK + 1 + 1 = tailK + 2 by omega])
     have ht2_sp : t2.sp = s0.sp := by rw [t2_eq]; exact ht1_sp
     have ht2_mem : t2.mem = s0.mem := by rw [t2_eq]; exact ht1_mem
     have ht2_x4 : t2.readReg64 (.gpr 4#5) = addr src := by
@@ -1782,8 +1799,8 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         Arm64.Memory.readSized, Arm64.State.writeReg]
       rfl
     have ht3_run : t3.status = .Running := by rw [t3_eq]; exact ht2_run
-    have ht3_pc : t3.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 3)) := by
-      rw [t3_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, ht2_pc, BitVec.add_assoc]; exact congrArg (base + 92#64 + ·) (by rw [bv_pc_step (tailK + 2), show tailK + 2 + 1 = tailK + 3 by omega])
+    have ht3_pc : t3.pc = base + BitVec.ofNat 64 (4 * (tailK + 3)) := by
+      rw [t3_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, ht2_pc, BitVec.add_assoc]; exact congrArg (base + ·) (by rw [bv_pc_step (tailK + 2), show tailK + 2 + 1 = tailK + 3 by omega])
     have ht3_sp : t3.sp = s0.sp := by rw [t3_eq]; exact ht2_sp
     have ht3_mem : t3.mem = s0.mem := by rw [t3_eq]; exact ht2_mem
     have ht3_x2 : t3.readReg64 (.gpr 2#5) = addr scratchOutNat := by
@@ -1817,14 +1834,14 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         ht3_x16, ht3_x17, Arm64.Memory.writeSized]
       rfl
     have ht4_run : t4.status = .Running := by rw [t4_eq]; exact ht3_run
-    have ht4_pc : t4.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 4)) := by
-      rw [t4_eq, pc_advancePC, pc_setMem, ht3_pc, BitVec.add_assoc]; exact congrArg (base + 92#64 + ·) (bv_pc_step (tailK + 3))
+    have ht4_pc : t4.pc = base + BitVec.ofNat 64 (4 * (tailK + 4)) := by
+      rw [t4_eq, pc_advancePC, pc_setMem, ht3_pc, BitVec.add_assoc]; exact congrArg (base + ·) (bv_pc_step (tailK + 3))
     have ht4_sp : t4.sp = s0.sp := by rw [t4_eq]; exact ht3_sp
     have ht4_mem : t4.mem = mem1 := by rw [t4_eq]; rfl
     have hm1_perm : ∀ q, mem1.perm q = s0.mem.perm q := fun q => by dsimp only [mem1]; simp [perm_write64]
     have hm1_lazy : ∀ q, s0.mem.isLazyFree q = false → mem1.isLazyFree q = false := fun q hq => by
       dsimp only [mem1]; exact isLazyFree_write64_false _ _ _ _ (isLazyFree_write64_false _ _ _ _ hq)
-    have hLoaded1 : (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).CodeLoaded mem1 := by
+    have hLoaded1 : (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).CodeLoaded mem1 := by
       refine codeLoaded_of_mem_eq hload_mix (fun i hi => ?_) hm1_perm hm1_lazy
       have hnw0 := hNotCodeW scratchOutNat (fun j hj => by
         unfold Within; unfold Fits at hOutFit; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega) hOutFit0 i hi
@@ -1862,8 +1879,8 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         hCanR_m1_16, hCanR_m1_24, Bool.and_true, Bool.not_true, Bool.false_eq_true, ite_false,
         Arm64.Memory.readSized, hm1_r16, hm1_r24, Arm64.State.writeReg]
     have ht5_run : t5.status = .Running := by rw [t5_eq]; exact ht4_run
-    have ht5_pc : t5.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 5)) := by
-      rw [t5_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, ht4_pc, BitVec.add_assoc]; exact congrArg (base + 92#64 + ·) (by rw [bv_pc_step (tailK + 4), show tailK + 4 + 1 = tailK + 5 by omega])
+    have ht5_pc : t5.pc = base + BitVec.ofNat 64 (4 * (tailK + 5)) := by
+      rw [t5_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, ht4_pc, BitVec.add_assoc]; exact congrArg (base + ·) (by rw [bv_pc_step (tailK + 4), show tailK + 4 + 1 = tailK + 5 by omega])
     have ht5_sp : t5.sp = s0.sp := by rw [t5_eq]; exact ht4_sp
     have ht5_mem : t5.mem = mem1 := by rw [t5_eq]; exact ht4_mem
     have ht5_x2 : t5.readReg64 (.gpr 2#5) = addr scratchOutNat := by
@@ -1892,14 +1909,14 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
         ht5_x16, ht5_x17, Arm64.Memory.writeSized]
       rfl
     have ht6_run : t6.status = .Running := by rw [t6_eq]; exact ht5_run
-    have ht6_pc : t6.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 6)) := by
-      rw [t6_eq, pc_advancePC, pc_setMem, ht5_pc, BitVec.add_assoc]; exact congrArg (base + 92#64 + ·) (bv_pc_step (tailK + 5))
+    have ht6_pc : t6.pc = base + BitVec.ofNat 64 (4 * (tailK + 6)) := by
+      rw [t6_eq, pc_advancePC, pc_setMem, ht5_pc, BitVec.add_assoc]; exact congrArg (base + ·) (bv_pc_step (tailK + 5))
     have ht6_sp : t6.sp = s0.sp := by rw [t6_eq]; exact ht5_sp
     have ht6_mem : t6.mem = mem2 := by rw [t6_eq]; rfl
     have hm2_perm : ∀ q, mem2.perm q = s0.mem.perm q := fun q => by dsimp only [mem2]; simp [perm_write64, hm1_perm]
     have hm2_lazy : ∀ q, s0.mem.isLazyFree q = false → mem2.isLazyFree q = false := fun q hq => by
       dsimp only [mem2]; exact isLazyFree_write64_false _ _ _ _ (isLazyFree_write64_false _ _ _ _ (hm1_lazy q hq))
-    have hLoaded2 : (Arm64.Program.ofWords (base + 92#64) (mixWords p) [] Arm64.noSyscalls).CodeLoaded mem2 := by
+    have hLoaded2 : (Arm64.Program.ofWords base (mixWords p) [] Arm64.noSyscalls).CodeLoaded mem2 := by
       refine codeLoaded_of_mem_eq hLoaded1 (fun i hi => ?_) (fun q => by dsimp only [mem2]; simp [perm_write64])
         (fun q hq => by dsimp only [mem2]; exact isLazyFree_write64_false _ _ _ _ (isLazyFree_write64_false _ _ _ _ hq))
       have hnw16 := hNotCodeW (scratchOutNat + 16) (fun j hj => by
@@ -1916,8 +1933,8 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
       rw [ht7_raw, hprog]; dsimp only [Arm64.Program.evalInst, mt6]
       exact exec_movz_64 _ (.gpr 0#5) 0#16 t6
     have ht7_run : t7.status = .Running := by rw [t7_eq]; exact ht6_run
-    have ht7_pc : t7.pc = base + 92#64 + BitVec.ofNat 64 (4 * (tailK + 7)) := by
-      rw [t7_eq, pc_advancePC, pc_writeReg64, ht6_pc, BitVec.add_assoc]; exact congrArg (base + 92#64 + ·) (by rw [bv_pc_step (tailK + 6), show tailK + 6 + 1 = tailK + 7 by omega])
+    have ht7_pc : t7.pc = base + BitVec.ofNat 64 (4 * (tailK + 7)) := by
+      rw [t7_eq, pc_advancePC, pc_writeReg64, ht6_pc, BitVec.add_assoc]; exact congrArg (base + ·) (by rw [bv_pc_step (tailK + 6), show tailK + 6 + 1 = tailK + 7 by omega])
     have ht7_sp : t7.sp = s0.sp := by rw [t7_eq]; exact ht6_sp
     have ht7_mem : t7.mem = mem2 := by rw [t7_eq]; exact ht6_mem
     have ht7_x30 : t7.readReg64 (.gpr 30#5) = s0.readReg64 (.gpr 30#5) := by
@@ -2051,7 +2068,7 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
     rw [hm1_raw, hprog]; dsimp only [Arm64.Program.evalInst, m_ldr]
     rw [exec_ldr_gpr_x64 _ 3#5 1#5 s0 (by rw [hm_ldr]; exact hEpPerm), hm_ldr]
   have hm1_run : m1.status = .Running := by rw [m1_eq]; exact hrun0
-  have hm1_pc : m1.pc = base + 92#64 + 4#64 := by rw [m1_eq, pc_advancePC, pc_writeReg64, hpc0]
+  have hm1_pc : m1.pc = base + 4#64 := by rw [m1_eq, pc_advancePC, pc_writeReg64, hpc0]
   have hm1_sp : m1.sp = s0.sp := by rw [m1_eq]; rfl
   have hm1_mem : m1.mem = s0.mem := by rw [m1_eq]; rfl
   have hm1_x3 : m1.readReg64 (.gpr 3#5) = BitVec.ofNat 64 epVal := by
@@ -2068,7 +2085,7 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
       rw [hm2_raw, hprog]; dsimp only [Arm64.Program.evalInst, m_and_m]
       rw [exec_logical_imm_64 _ (.gpr 3#5) (.gpr 3#5) 0xffff#64 m1, hm1_x3, hm2_val]
     have hm2_run : m2.status = .Running := by rw [m2_eq]; exact hm1_run
-    have hm2_pc : m2.pc = base + 92#64 + 8#64 := by rw [m2_eq, pc_advancePC, pc_writeReg64, hm1_pc, BitVec.add_assoc]; rfl
+    have hm2_pc : m2.pc = base + 8#64 := by rw [m2_eq, pc_advancePC, pc_writeReg64, hm1_pc, BitVec.add_assoc]; rfl
     have hm2_mem : m2.mem = s0.mem := by rw [m2_eq]; exact hm1_mem
     have hf_m2 : prog.fetchMem m2.mem m2.pc = some m_movz_m :=
       hfetch_mix m2 2 (by decide) m_movz_m (by rw [hm2_mem]; exact hload_mix) hm2_pc (by simpa using dec_mix_m ⟨2, by decide⟩)
@@ -2077,7 +2094,7 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
       rw [hm3_raw, hprog]; dsimp only [Arm64.Program.evalInst, m_movz_m]
       simpa using exec_movz_64 _ (.gpr 16#5) 0x148#16 m2
     have hm3_run : m3.status = .Running := by rw [m3_eq]; exact hm2_run
-    have hm3_pc : m3.pc = base + 92#64 + 12#64 := by rw [m3_eq, pc_advancePC, pc_writeReg64, hm2_pc, BitVec.add_assoc]; rfl
+    have hm3_pc : m3.pc = base + 12#64 := by rw [m3_eq, pc_advancePC, pc_writeReg64, hm2_pc, BitVec.add_assoc]; rfl
     have hm3_mem : m3.mem = s0.mem := by rw [m3_eq]; exact hm2_mem
     have hm3_x16 : m3.readReg64 (.gpr 16#5) = 0x148#64 := by
       rw [m3_eq, readReg64_advancePC]; exact writeReg64_readReg64_same _ 16#5 (by decide) _
@@ -2145,7 +2162,7 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
       rw [hm2_raw, hprog]; dsimp only [Arm64.Program.evalInst, m_and_n]
       rw [exec_logical_imm_64 _ (.gpr 3#5) (.gpr 3#5) 0x3f#64 m1, hm1_x3, hm2_val]
     have hm2_run : m2.status = .Running := by rw [m2_eq]; exact hm1_run
-    have hm2_pc : m2.pc = base + 92#64 + 8#64 := by rw [m2_eq, pc_advancePC, pc_writeReg64, hm1_pc, BitVec.add_assoc]; rfl
+    have hm2_pc : m2.pc = base + 8#64 := by rw [m2_eq, pc_advancePC, pc_writeReg64, hm1_pc, BitVec.add_assoc]; rfl
     have hm2_mem : m2.mem = s0.mem := by rw [m2_eq]; exact hm1_mem
     have hf_m2 : prog.fetchMem m2.mem m2.pc = some m_movz_n :=
       hfetch_mix m2 2 (by decide) m_movz_n (by rw [hm2_mem]; exact hload_mix) hm2_pc (by simpa using dec_mix_n ⟨2, by decide⟩)
@@ -2198,16 +2215,6 @@ private theorem step_mix_call (prog : Arm64.Program) (base : BitVec 64) (p : Pre
 
 /-! ## Prefix Symbolic Execution (`w[0]..w[5]`), Overflow Branch, and Main `eval_fn` -/
 
-private def mkShaEnv (e : Contract.Env) (p : Preset) (sPre : Arm64.State) : Contract.Env :=
-  { state := sPre
-    prog := Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff p)) shaLinkedWords [] Arm64.noSyscalls
-    base := e.base + BitVec.ofNat 64 (shaOff p)
-    textBytes := 80 + 896
-    calleeName := e.calleeName
-    mkEvent := mkEvent
-    stackBytes := 560
-    entryOffset := 0 }
-
 private theorem byteAt_eq_u64At_shift (m : Lantern.Reference.Memory) (a : Nat) :
     ∀ (w i : Nat), i < w →
       UInt8.ofNat (readLE m a w >>> (8 * i)) = byteAt m (a + i)
@@ -2249,7 +2256,7 @@ private theorem seedMsgBytes_eq_of_parts (m1 m : Lantern.Reference.Memory) (a : 
       exact byteAt_eq_u64At_shift m a.epoch 8 j hj)
     (fun j hj => by unfold byteAt; exact congrArg UInt8.ofBitVec (hmix j hj))
 
-private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_prefix_5 (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (himg : HasImage e a.preset)
     (hadm : Admissible (argsList a) (spec.stackBound .arm64 m a) (spec.readable m a) (spec.writable m a) e m) :
     ∃ s5 : Arm64.State,
@@ -2261,14 +2268,14 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
             mkEvent (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))),
             mkEvent i4 (e.prog.evalInst (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))))] ++ evsRest)) ∧
       s5.status = .Running ∧
-      s5.pc = e.base + 20#64 ∧
+      s5.pc = (caller e) + 20#64 ∧
       s5.sp = e.state.sp - 80#64 ∧
       s5.spAligned = true ∧
-      s5.pstate.c = decide (2 ^ 64 ≤ u64At m a.epoch + seedLookaheadOffset a.preset) ∧
-      (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s5.mem ∧
-      (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset) [] Arm64.noSyscalls).CodeLoaded s5.mem ∧
-      (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords [] Arm64.noSyscalls).CodeLoaded s5.mem ∧
-      (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).CodeLoaded s5.mem ∧
+      s5.pstate.c = decide (2 ^ 64 ≤ u64At m a.epoch + epochsPerHistoricalVector a.preset) ∧
+      (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s5.mem ∧
+      (Arm64.Program.ofWords ((mix e)) (mixWords a.preset) [] Arm64.noSyscalls).CodeLoaded s5.mem ∧
+      (Arm64.Program.ofWords ((short e)) (shaLinkedWords e) [] Arm64.noSyscalls).CodeLoaded s5.mem ∧
+      (Crypto.ARM64.Imported.program ((crypto e))).CodeLoaded s5.mem ∧
       (∀ p, s5.mem.perm p = e.state.mem.perm p) ∧
       (∀ p, e.state.mem.isLazyFree p = false → s5.mem.isLazyFree p = false) ∧
       (∀ p, ¬Within (e.state.sp - 80#64).toNat 80 p → s5.mem.read8 p = m p) ∧
@@ -2279,7 +2286,7 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
       s5.readReg64 (.gpr 2#5) = addr a.domain_type ∧
       s5.readReg64 (.gpr 3#5) = addr a.out ∧
       s5.readReg64 (.gpr 9#5) = BitVec.ofNat 64 (u64At m a.epoch) ∧
-      s5.readReg64 (.gpr 10#5) = BitVec.ofNat 64 (u64At m a.epoch + seedLookaheadOffset a.preset) ∧
+      s5.readReg64 (.gpr 10#5) = BitVec.ofNat 64 (u64At m a.epoch + epochsPerHistoricalVector a.preset) ∧
       s5.readReg64 (.gpr 29#5) = e.state.sp - 80#64 ∧
       (∀ r : BitVec 5, r ≠ 9#5 → r ≠ 10#5 → r ≠ 29#5 → r ≠ 31#5 →
         s5.readReg64 (.gpr r) = e.state.readReg64 (.gpr r)) ∧
@@ -2300,11 +2307,15 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
             mkEvent i4 (e.prog.evalInst (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))))]).flatMap
           Event.accesses).filter fun a => a.write == true) =
         [⟨true, e.state.sp - 80#64, 8⟩, ⟨true, e.state.sp - 80#64 + 8#64, 8⟩] := by
-  rcases himg with ⟨htext, hentOff, hmk, hprog, _, _, _, hcryLoad⟩
-  rcases hent with ⟨hStateAlign, hStateFit, hEpAlign, hEpFit, hDomAlign, hDomFit,
-    hOutAlign, hOutFit, hOutApartState, hOutApartEp, hOutApartDom, hOvSplit⟩
+  have himg0 := himg
+  rcases himg with ⟨_, _, _, _, _, hmk, hprog, _, _, _, hmixLoad, hshaLoad, hcryLoad, _⟩
+  change e.mkEvent = mkEvent at hmk
+  rcases hent with ⟨hStateAlign, hFullStateFit, hEpAlign, hEpFit, hDomAlign, hDomFit,
+    hOutAlign, hOutFit, hOutApartState, hOutApartEp, hOutApartDom, hStateLength⟩
+  have hStateFit : Fits a.state (beaconStateMinBytes a.preset) := by
+    unfold Fits at hFullStateFit ⊢; omega
   have hrun0 := hadm.running
-  have hpc0 : e.state.pc = e.base := by rw [hadm.pc, hentOff]; simp
+  have hpc0 : e.state.pc = (caller e) := hadm.pc
   have hmem0 := hadm.memory
   have hcl0 := hadm.loaded
   have hplaced := hadm.placed
@@ -2332,29 +2343,11 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
     change (sp1.toNat &&& 15) = 0
     rw [show (15 : Nat) = 2 ^ 4 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod, hsp1_nat]; omega
   have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
-  have hplaced_fit : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := by
-    rw [htext] at hplaced; exact hplaced
-  have hfit_linked : e.base.toNat + 4 * (callerLinkedWords a.preset).length + 4 * (mixWords a.preset ++ shaLinkedWords).length ≤ 2 ^ 64 := by
-    rw [callerLinkedWords_length, List.length_append, shaLinkedWords_length, mixWords_length]
-    cases a.preset <;> simp [presetTextBytes, cryOff] at hplaced_fit ⊢ <;> omega
-  have hcl_split1 := codeLoaded_append_split e.base (callerLinkedWords a.preset) (mixWords a.preset ++ shaLinkedWords)
-    (by omega) e.state.mem (by simpa [linkedWords, hprog] using hcl0)
-  have hcl_caller0 := hcl_split1.1
-  have hcl_split2 := codeLoaded_append_split (e.base + BitVec.ofNat 64 (4 * (callerLinkedWords a.preset).length))
-    (mixWords a.preset) shaLinkedWords
-    (by rw [callerLinkedWords_length, mixWords_length, shaLinkedWords_length]
-        have hbase92 : (e.base + BitVec.ofNat 64 (4 * 23)).toNat = e.base.toNat + 92 :=
-          bv_add_toNat (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; cases a.preset <;> simp [presetTextBytes, cryOff] at hplaced_fit <;> omega)
-        rw [hbase92]; cases a.preset <;> simp [presetTextBytes, cryOff] at hplaced_fit ⊢ <;> omega)
-    e.state.mem hcl_split1.2
-  have hcl_mix0 : (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset) [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
-    simpa [callerLinkedWords_length] using hcl_split2.1
-  have hcl_sha0 : (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
-    have heq : (e.base + BitVec.ofNat 64 (4 * (callerLinkedWords a.preset).length)) + BitVec.ofNat 64 (4 * (mixWords a.preset).length) =
-        e.base + BitVec.ofNat 64 (shaOff a.preset) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add, callerLinkedWords_length, mixWords_length]
-      cases a.preset <;> rfl
-    rw [heq] at hcl_split2; exact hcl_split2.2
+  have hcl_caller0 : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset)
+      [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
+    rw [← hprog]; exact hadm.loaded
+  have hcl_mix0 := hmixLoad
+  have hcl_sha0 := hshaLoad
   have hstk_80 : ∀ p, Within sp1.toNat 80 p → stack e p := by
     intro p ⟨hp1, hp2⟩; unfold stack; rw [hsb]
     change sp0.toNat - 640 ≤ p.toNat ∧ p.toNat < sp0.toNat; rw [hsp1_nat] at hp1 hp2; omega
@@ -2369,17 +2362,19 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
   have hcw_sp1_8 : e.state.mem.canWrite (sp1 + 8#64) 8 = true :=
     canWrite8_of_canWrite1 _ _ fun j hj => (hstkPerm _ (by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (8 + j) (by omega))).2
-  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 23) (inst : Arm64.Instr),
-      (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
-      s.pc = e.base + BitVec.ofNat 64 (4 * k.val) →
-      decode ((callerLinkedWords a.preset)[k.val]'(by rw [callerLinkedWords_length]; exact k.isLt)) = some inst →
+  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 26) (inst : Arm64.Instr),
+      (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
+      s.pc = (caller e) + BitVec.ofNat 64 (4 * k.val) →
+      decode (callerLinkedWords e a.preset)[k.val]! = some inst →
       e.prog.fetchMem s.mem s.pc = some inst := by
     intro s k inst hcl hpc hdec
-    rw [hprog, fetchMem_ofWords_eq e.base e.base (linkedWords a.preset) (callerLinkedWords a.preset), hpc]
-    exact fetch_word_list e.base (callerLinkedWords a.preset) s.mem hcl k.val (by rw [callerLinkedWords_length]; exact k.isLt) inst hdec
+    rw [hprog, hpc]
+    have hk : k.val < (callerLinkedWords e a.preset).length := by rw [callerLinkedWords_length]; exact k.isLt
+    rw [getElem!_pos (callerLinkedWords e a.preset) k.val hk] at hdec
+    exact fetch_word_list (caller e) (callerLinkedWords e a.preset) s.mem hcl k.val hk inst hdec
   -- Step 0: i0 (stp x29, x30, [sp, #-80]!)
   have hf0 : e.prog.fetchMem e.state.mem e.state.pc = some i0 :=
-    hfetch_caller e.state ⟨0, by decide⟩ i0 hcl_caller0 (by rw [hpc0]; simp) (by simpa using dec_caller a.preset ⟨0, by decide⟩)
+    hfetch_caller e.state ⟨0, by decide⟩ i0 hcl_caller0 (by rw [hpc0]; simp) (by simpa using dec_caller e a.preset ⟨0, by decide⟩)
   obtain ⟨s1, hs1_def⟩ : ∃ s1, s1 = e.prog.evalInst i0 e.state := ⟨_, rfl⟩
   have hsp_sub80 : sp0 + 0xffffffffffffffb0#64 = sp1 := by dsimp only [sp1]; bv_omega
   have s1_eq : s1 = ((e.state.setMem ((e.state.mem.write64 sp1 (e.state.readReg64 (.gpr 29#5))).write64
@@ -2389,7 +2384,7 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
       exec_stp_pre_29_30 _ e.state 0xffffffffffffffb0#64 hsp0_aligned
         (by simpa [sp0, sp1, hsp_sub80] using hcw_sp1_0) (by simpa [sp0, sp1, hsp_sub80] using hcw_sp1_8)
   have hs1_run : s1.status = .Running := by rw [s1_eq]; exact hrun0
-  have hs1_pc : s1.pc = e.base + 4#64 := by rw [s1_eq]; simp [State.advancePC, hpc0]
+  have hs1_pc : s1.pc = (caller e) + 4#64 := by rw [s1_eq]; simp [State.advancePC, hpc0]
   have hs1_sp : s1.sp = sp1 := by rw [s1_eq]; rfl
   have hs1_spAl : s1.spAligned = true := by rw [s1_eq]; unfold State.advancePC State.writeReg64 State.spAligned; exact hsp1_aligned
   have hs1_perm : ∀ p, s1.mem.perm p = e.state.mem.perm p := fun p => by
@@ -2408,75 +2403,20 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
   have hs1_not_stk_pres : ∀ {progB : Arm64.Program} (himg_sub : ∀ i, i < progB.code.length → image e (progB.base + BitVec.ofNat 64 i)),
       progB.CodeLoaded e.state.mem → progB.CodeLoaded s1.mem := fun himg_sub hcl =>
     codeLoaded_of_mem_eq hcl (fun i hi => hs1_out _ (fun hw => (hstkApart _ (hstk_80 _ hw)).1 (himg_sub i hi))) hs1_perm hs1_lazy
-  have h92_lt : (92#64 : BitVec 64).toNat = 92 := rfl
-  have hpf_1112 : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := hplaced_fit
-  have hpf_cry : e.base.toNat + cryOff a.preset + 896 ≤ 2 ^ 64 := by
-    simpa [presetTextBytes, Nat.add_assoc] using hpf_1112
-  have hsha_cry : shaOff a.preset + 80 = cryOff a.preset := by cases a.preset <;> rfl
-  have h92_sha : 92 ≤ shaOff a.preset := by cases a.preset <;> decide
-  have hs1_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s1.mem := by
-    refine hs1_not_stk_pres (fun i hi => ?_) hcl_caller0
-    have hi_lt_c : i < 4 * (callerLinkedWords a.preset).length :=
-      Nat.lt_of_lt_of_eq hi (ofWords_code_length e.base (callerLinkedWords a.preset))
-    rw [callerLinkedWords_length] at hi_lt_c
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-      (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
-    unfold image Within
-    rw [show (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base = e.base from rfl,
-      hadd, htext, presetTextBytes]
-    omega
-  have hs1_mix_load : (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset) [] Arm64.noSyscalls).CodeLoaded s1.mem := by
-    refine hs1_not_stk_pres (fun i hi => ?_) hcl_mix0
-    have hi_lt_m : i < 4 * (mixWords a.preset).length :=
-      Nat.lt_of_lt_of_eq hi (ofWords_code_length (e.base + 92#64) (mixWords a.preset))
-    rw [mixWords_length] at hi_lt_m
-    have hi48 : i < 48 := by cases hp : a.preset <;> simp only [hp] at hi_lt_m <;> omega
-    have h92 : (e.base + 92#64).toNat = e.base.toNat + 92 :=
-      (bv_add_toNat (by rw [h92_lt]; omega)).trans (by rw [h92_lt])
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hadd : ((e.base + 92#64) + BitVec.ofNat 64 i).toNat = e.base.toNat + 92 + i :=
-      (bv_add_toNat (by rw [h92, hi_nat]; omega)).trans (by rw [h92, hi_nat])
-    unfold image Within
-    rw [show (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset) [] Arm64.noSyscalls).base = e.base + 92#64 from rfl,
-      hadd, htext, presetTextBytes]
-    omega
-  have hs1_sha_load : (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords [] Arm64.noSyscalls).CodeLoaded s1.mem := by
-    refine hs1_not_stk_pres (fun i hi => ?_) hcl_sha0
-    have hi_lt_s : i < 4 * shaLinkedWords.length :=
-      Nat.lt_of_lt_of_eq hi (ofWords_code_length (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords)
-    rw [shaLinkedWords_length] at hi_lt_s
-    have hso_lt : shaOff a.preset < 2 ^ 64 := by cases a.preset <;> decide
-    have hso_nat : (BitVec.ofNat 64 (shaOff a.preset)).toNat = shaOff a.preset := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hso_lt]
-    have hsOff : (e.base + BitVec.ofNat 64 (shaOff a.preset)).toNat = e.base.toNat + shaOff a.preset :=
-      (bv_add_toNat (by rw [hso_nat]; omega)).trans (by rw [hso_nat])
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hadd : ((e.base + BitVec.ofNat 64 (shaOff a.preset)) + BitVec.ofNat 64 i).toNat = e.base.toNat + shaOff a.preset + i :=
-      (bv_add_toNat (by rw [hsOff, hi_nat]; omega)).trans (by rw [hsOff, hi_nat])
-    unfold image Within
-    rw [show (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords [] Arm64.noSyscalls).base =
-        e.base + BitVec.ofNat 64 (shaOff a.preset) from rfl, hadd, htext, presetTextBytes]
-    omega
-  have hs1_cry_load : (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).CodeLoaded s1.mem := by
-    refine hs1_not_stk_pres (fun i hi => ?_) hcryLoad
-    have hlen : (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).code.length = 896 :=
-      Crypto.ARM64.Imported.program_code_length _
-    rw [hlen] at hi
-    have hco_lt : cryOff a.preset < 2 ^ 64 := by cases a.preset <;> decide
-    have hco_nat : (BitVec.ofNat 64 (cryOff a.preset)).toNat = cryOff a.preset := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hco_lt]
-    have hcOff : (e.base + BitVec.ofNat 64 (cryOff a.preset)).toNat = e.base.toNat + cryOff a.preset :=
-      (bv_add_toNat (by rw [hco_nat]; omega)).trans (by rw [hco_nat])
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hadd : ((Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).base + BitVec.ofNat 64 i).toNat =
-        e.base.toNat + cryOff a.preset + i := by
-      rw [show (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).base =
-          e.base + BitVec.ofNat 64 (cryOff a.preset) from rfl]
-      exact (bv_add_toNat (by rw [hcOff, hi_nat]; omega)).trans (by rw [hcOff, hi_nat])
-    unfold image Within
-    rw [hadd, htext, presetTextBytes]
-    omega
+  have hs1_caller_load := hs1_not_stk_pres (progB := Arm64.Program.ofWords (caller e)
+      (callerLinkedWords e a.preset) [] Arm64.noSyscalls) (fun i hi =>
+        callerByte himg0 hplaced (by rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi; exact hi)) hcl_caller0
+  have hs1_mix_load := hs1_not_stk_pres (progB := Arm64.Program.ofWords (mix e)
+      (mixWords a.preset) [] Arm64.noSyscalls) (fun i hi =>
+        mixByte himg0 hplaced (by
+          rw [ofWords_noSyscalls_code_length] at hi
+          exact lt_of_lt_of_le hi (mixCodeSize_le a.preset))) hcl_mix0
+  have hs1_sha_load := hs1_not_stk_pres (progB := shortProg e) (fun i hi =>
+    shortByte himg0 hplaced (by
+      change i < (Arm64.Program.ofWords (short e) (shaLinkedWords e)).code.length at hi
+      rw [ofWords_code_length, shaLinkedWords_length] at hi; exact hi)) hcl_sha0
+  have hs1_cry_load := hs1_not_stk_pres (progB := Crypto.ARM64.Imported.program (crypto e))
+    (fun i hi => cryptoByte himg0 hplaced (by rwa [Crypto.ARM64.Imported.program_code_length] at hi)) hcryLoad
   have hs1_slot0 : s1.mem.read64 sp1 = e.state.readReg64 (.gpr 29#5) := by
     rw [s1_eq]; dsimp only [State.advancePC, State.writeReg64, State.setMem]
     have hfit0 : Fits sp1.toNat 8 := by rw [hsp1_nat]; unfold Fits; omega
@@ -2497,13 +2437,13 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
     exact read64_write64_at_self _ (sp1 + 8#64) hfit8 _
   -- Step 1: i1 (mov x29, sp)
   have hf1 : e.prog.fetchMem s1.mem s1.pc = some i1 :=
-    hfetch_caller s1 ⟨1, by decide⟩ i1 hs1_caller_load hs1_pc (by simpa using dec_caller a.preset ⟨1, by decide⟩)
+    hfetch_caller s1 ⟨1, by decide⟩ i1 hs1_caller_load hs1_pc (by simpa using dec_caller e a.preset ⟨1, by decide⟩)
   obtain ⟨s2, hs2_def⟩ : ∃ s2, s2 = e.prog.evalInst i1 s1 := ⟨_, rfl⟩
   have s2_eq : s2 = (s1.writeReg64 (.gpr 29#5) sp1).advancePC := by
     rw [hs2_def, hprog]; dsimp only [Arm64.Program.evalInst, i1]
     rw [exec_add_imm _ (.gpr 29#5) .sp 0#12 s1, show s1.readReg64 .sp = s1.sp from rfl, hs1_sp, show (0#12 : BitVec 12).zeroExtend 64 = 0#64 from rfl, BitVec.add_zero]
   have hs2_run : s2.status = .Running := by rw [s2_eq]; exact hs1_run
-  have hs2_pc : s2.pc = e.base + 8#64 := by rw [s2_eq, pc_advancePC, pc_writeReg64, hs1_pc]; bv_omega
+  have hs2_pc : s2.pc = (caller e) + 8#64 := by rw [s2_eq, pc_advancePC, pc_writeReg64, hs1_pc]; bv_omega
   have hs2_sp : s2.sp = sp1 := by rw [s2_eq]; exact hs1_sp
   have hs2_spAl : s2.spAligned = true := by rw [s2_eq]; exact hs1_spAl
   have hs2_mem : s2.mem = s1.mem := by rw [s2_eq]; rfl
@@ -2513,7 +2453,7 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
     exact hadm.argRegs 1 (by change 1 < 4; omega)
   -- Step 2: i2 (ldr x9, [x1])
   have hf2 : e.prog.fetchMem s2.mem s2.pc = some i2 :=
-    hfetch_caller s2 ⟨2, by decide⟩ i2 (by rw [hs2_mem]; exact hs1_caller_load) hs2_pc (by simpa using dec_caller a.preset ⟨2, by decide⟩)
+    hfetch_caller s2 ⟨2, by decide⟩ i2 (by rw [hs2_mem]; exact hs1_caller_load) hs2_pc (by simpa using dec_caller e a.preset ⟨2, by decide⟩)
   have hcanR_ep : s2.mem.canRead (addr a.epoch) 8 = true :=
     canRead_of_perm_mono (fun p => by rw [hs2_mem]; exact hs1_perm p) (fun p hp => by rw [hs2_mem]; exact hs1_lazy p hp) _ _
       (canRead8_of_canRead1 _ _ fun j hj => hreadPerm _ (Or.inr (Or.inl (show Within a.epoch 8 (addr a.epoch + BitVec.ofNat 64 j) from by
@@ -2527,40 +2467,39 @@ private theorem eval_prefix_5 (e : Contract.Env) (m : Lantern.Reference.Memory) 
     rw [hs3_def, hprog]; dsimp only [Arm64.Program.evalInst, i2]
     rw [exec_ldr_gpr_x64 _ 9#5 1#5 s2 (by rw [hs2_x1]; exact hcanR_ep), hs2_x1, hs2_ep_val]
   have hs3_run : s3.status = .Running := by rw [s3_eq]; exact hs2_run
-  have hs3_pc : s3.pc = e.base + 12#64 := by rw [s3_eq, pc_advancePC, pc_writeReg64, hs2_pc]; bv_omega
+  have hs3_pc : s3.pc = (caller e) + 12#64 := by rw [s3_eq, pc_advancePC, pc_writeReg64, hs2_pc]; bv_omega
   have hs3_sp : s3.sp = sp1 := by rw [s3_eq]; exact hs2_sp
   have hs3_mem : s3.mem = s1.mem := by rw [s3_eq]; exact hs2_mem
   -- Step 3: i3 (movz x10, #seedLookaheadOffset)
   have hf3 : e.prog.fetchMem s3.mem s3.pc = some (i3 a.preset) :=
-    hfetch_caller s3 ⟨3, by decide⟩ (i3 a.preset) (by rw [hs3_mem]; exact hs1_caller_load) hs3_pc (by simpa using dec_caller a.preset ⟨3, by decide⟩)
+    hfetch_caller s3 ⟨3, by decide⟩ (i3 a.preset) (by rw [hs3_mem]; exact hs1_caller_load) hs3_pc (by simpa using dec_caller e a.preset ⟨3, by decide⟩)
   obtain ⟨s4, hs4_def⟩ : ∃ s4, s4 = e.prog.evalInst (i3 a.preset) s3 := ⟨_, rfl⟩
-  have s4_eq : s4 = (s3.writeReg64 (.gpr 10#5) (BitVec.ofNat 64 (seedLookaheadOffset a.preset))).advancePC := by
+  have s4_eq : s4 = (s3.writeReg64 (.gpr 10#5) (BitVec.ofNat 64 (epochsPerHistoricalVector a.preset))).advancePC := by
     rw [hs4_def, hprog]; dsimp only [Arm64.Program.evalInst]
-    cases a.preset
-    · rw [show i3 .mainnet = .moveWide .W64 .MOVZ (.gpr 10#5) 0xfffe#16 0 from rfl, exec_movz_64]; rfl
-    · rw [show i3 .minimal = .moveWide .W64 .MOVZ (.gpr 10#5) 62#16 0 from rfl, exec_movz_64]; rfl
+    cases a.preset <;>
+      simp only [i3, historyImmediate, historyShift, execInstWithSvc] <;> rfl
   have hs4_run : s4.status = .Running := by rw [s4_eq]; exact hs3_run
-  have hs4_pc : s4.pc = e.base + 16#64 := by rw [s4_eq, pc_advancePC, pc_writeReg64, hs3_pc]; bv_omega
+  have hs4_pc : s4.pc = (caller e) + 16#64 := by rw [s4_eq, pc_advancePC, pc_writeReg64, hs3_pc]; bv_omega
   have hs4_sp : s4.sp = sp1 := by rw [s4_eq]; exact hs3_sp
   have hs4_mem : s4.mem = s1.mem := by rw [s4_eq]; exact hs3_mem
   have hs4_x9 : s4.readReg64 (.gpr 9#5) = BitVec.ofNat 64 (u64At m a.epoch) := by
     rw [s4_eq, readReg64_advancePC, writeReg64_readReg64_diff _ _ _ _ (by decide), s3_eq, readReg64_advancePC]
     exact writeReg64_readReg64_same _ 9#5 (by decide) _
-  have hs4_x10 : s4.readReg64 (.gpr 10#5) = BitVec.ofNat 64 (seedLookaheadOffset a.preset) := by
+  have hs4_x10 : s4.readReg64 (.gpr 10#5) = BitVec.ofNat 64 (epochsPerHistoricalVector a.preset) := by
     rw [s4_eq, readReg64_advancePC]; exact writeReg64_readReg64_same _ 10#5 (by decide) _
   -- Step 4: i4 (adds x10, x9, x10)
   have hf4 : e.prog.fetchMem s4.mem s4.pc = some i4 :=
-    hfetch_caller s4 ⟨4, by decide⟩ i4 (by rw [hs4_mem]; exact hs1_caller_load) hs4_pc (by simpa using dec_caller a.preset ⟨4, by decide⟩)
+    hfetch_caller s4 ⟨4, by decide⟩ i4 (by rw [hs4_mem]; exact hs1_caller_load) hs4_pc (by simpa using dec_caller e a.preset ⟨4, by decide⟩)
   obtain ⟨s5, hs5_def⟩ : ∃ s5, s5 = e.prog.evalInst i4 s4 := ⟨_, rfl⟩
-  have s5_eq : s5 = ((s4.writeReg64 (.gpr 10#5) (BitVec.ofNat 64 (u64At m a.epoch + seedLookaheadOffset a.preset))).setPState
-      (AddWithCarry64 (BitVec.ofNat 64 (u64At m a.epoch)) (BitVec.ofNat 64 (seedLookaheadOffset a.preset)) false).2).advancePC := by
+  have s5_eq : s5 = ((s4.writeReg64 (.gpr 10#5) (BitVec.ofNat 64 (u64At m a.epoch + epochsPerHistoricalVector a.preset))).setPState
+      (AddWithCarry64 (BitVec.ofNat 64 (u64At m a.epoch)) (BitVec.ofNat 64 (epochsPerHistoricalVector a.preset)) false).2).advancePC := by
     rw [hs5_def, hprog]; dsimp only [Arm64.Program.evalInst, i4]
     rw [exec_adds_64 _ (.gpr 10#5) (.gpr 9#5) (.gpr 10#5) s4, hs4_x9, hs4_x10, BitVec.ofNat_add]
-  have hs5_c : s5.pstate.c = decide (2 ^ 64 ≤ u64At m a.epoch + seedLookaheadOffset a.preset) := by
+  have hs5_c : s5.pstate.c = decide (2 ^ 64 ≤ u64At m a.epoch + epochsPerHistoricalVector a.preset) := by
     rw [s5_eq]; dsimp only [Arm64.State.advancePC, Arm64.State.setPState]
     rw [addWithCarry64_false_c, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (Lantern.Reference.GetRandaoMix.u64At_lt m a.epoch),
-      Nat.mod_eq_of_lt (by cases a.preset <;> decide : seedLookaheadOffset a.preset < 2 ^ 64)]
+      Nat.mod_eq_of_lt (by cases a.preset <;> decide : epochsPerHistoricalVector a.preset < 2 ^ 64)]
   refine ⟨s5, fun evsRest f hwalk => ?_, ?_, ?_, ?_, ?_, hs5_c, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hmk]; rw [hmk] at hwalk
     refine dwalk_flat_step hrun0 hf0 (by decide) (by decide) ?_
@@ -2663,10 +2602,10 @@ private theorem foldl_max_ge {α : Type} (g : α → Nat) (l : List α) (init : 
       exact le_trans (le_max_right _ _) (hmono tl _)
     · exact ih _ x htl
 
-private theorem eval_fn_overflow (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_fn_overflow (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (himg : HasImage e a.preset)
     (hadm : Admissible (argsList a) (spec.stackBound .arm64 m a) (spec.readable m a) (spec.writable m a) e m)
-    (hOv : ¬(u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64)) :
+    (hOv : ¬(u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64)) :
     ∃ evs f,
       DWalk e.prog e.mkEvent 0 e.state f evs ∧
       spec.Guarantees .arm64 stepBound (stack e) m a (project e f evs) ∧
@@ -2678,7 +2617,8 @@ private theorem eval_fn_overflow (e : Contract.Env) (m : Lantern.Reference.Memor
         ((List.range 8).map fun j => addr a.epoch + BitVec.ofNat 64 j).filter
           (fun p => !decide (stack e p) && !decide (image e p)) := by
   have himg0 := himg
-  rcases himg with ⟨htext, _, hmk, hprog, _, _, _, _⟩
+  rcases himg with ⟨_, _, _, _, _, hmk, hprog, _, _, _, _, _, _, _⟩
+  change e.mkEvent = mkEvent at hmk
   have hEpFit := hent.2.2.2.1
   have hsb : e.stackBytes = 640 := hadm.stackBytes
   have hroom : 640 ≤ e.state.sp.toNat := hadm.stackRoom
@@ -2692,43 +2632,45 @@ private theorem eval_fn_overflow (e : Contract.Env) (m : Lantern.Reference.Memor
   have hstk_80 : ∀ p, Within (e.state.sp - 80#64).toNat 80 p → stack e p := by
     intro p ⟨hp1, hp2⟩; unfold stack; rw [hsb]
     change e.state.sp.toNat - 640 ≤ p.toNat ∧ p.toNat < e.state.sp.toNat; rw [hsp1_nat] at hp1 hp2; omega
-  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 23) (inst : Arm64.Instr),
-      (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
-      s.pc = e.base + BitVec.ofNat 64 (4 * k.val) →
-      decode ((callerLinkedWords a.preset)[k.val]'(by rw [callerLinkedWords_length]; exact k.isLt)) = some inst →
+  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 26) (inst : Arm64.Instr),
+      (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
+      s.pc = (caller e) + BitVec.ofNat 64 (4 * k.val) →
+      decode (callerLinkedWords e a.preset)[k.val]! = some inst →
       e.prog.fetchMem s.mem s.pc = some inst := by
     intro s k inst hcl hpc hdec
-    rw [hprog, fetchMem_ofWords_eq e.base e.base (linkedWords a.preset) (callerLinkedWords a.preset), hpc]
-    exact fetch_word_list e.base (callerLinkedWords a.preset) s.mem hcl k.val (by rw [callerLinkedWords_length]; exact k.isLt) inst hdec
+    rw [hprog, hpc]
+    have hk : k.val < (callerLinkedWords e a.preset).length := by rw [callerLinkedWords_length]; exact k.isLt
+    rw [getElem!_pos (callerLinkedWords e a.preset) k.val hk] at hdec
+    exact fetch_word_list (caller e) (callerLinkedWords e a.preset) s.mem hcl k.val hk inst hdec
   obtain ⟨s5, hs5_wrap, hs5_run, hs5_pc, hs5_sp, hs5_spAl, hs5_c, hs5_cload, _, _, _,
       hs5_perm, hs5_lazy, hs5_out, hs5_slot0, hs5_slot8, _, _, _, _, _, _, _, hs5_other, hs5_low, hs5_rd, hs5_wr⟩ :=
     eval_prefix_5 e m a hent himg0 hadm
   have hs5_ctrue : s5.pstate.c = true := by rw [hs5_c]; exact decide_eq_true (by omega)
-  -- Step 5: i5 (b.cs +0x3c -> e.base + 80)
+  -- Step 5: i5 (b.cs +0x48 -> (caller e) + 80)
   have hf5 : e.prog.fetchMem s5.mem s5.pc = some i5 :=
-    hfetch_caller s5 ⟨5, by decide⟩ i5 hs5_cload hs5_pc (by simpa using dec_caller a.preset ⟨5, by decide⟩)
+    hfetch_caller s5 ⟨5, by decide⟩ i5 hs5_cload hs5_pc (by simpa using dec_caller e a.preset ⟨5, by decide⟩)
   obtain ⟨s6, hs6_def⟩ : ∃ s6, s6 = e.prog.evalInst i5 s5 := ⟨_, rfl⟩
-  have s6_eq : s6 = s5.setPC (e.base + 80#64) := by
+  have s6_eq : s6 = s5.setPC ((caller e) + 92#64) := by
     rw [hs6_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i5, Arm64.ConditionHolds]
     simp only [hs5_ctrue, ite_true, hs5_pc, BitVec.add_assoc]; rfl
   have hs6_run : s6.status = .Running := by rw [s6_eq]; exact hs5_run
-  have hs6_pc : s6.pc = e.base + 80#64 := by rw [s6_eq]; rfl
+  have hs6_pc : s6.pc = (caller e) + 92#64 := by rw [s6_eq]; rfl
   have hs6_mem : s6.mem = s5.mem := by rw [s6_eq]; rfl
   -- Step 6: i20 (mov x0, #4)
   have hf6 : e.prog.fetchMem s6.mem s6.pc = some i20 :=
-    hfetch_caller s6 ⟨20, by decide⟩ i20 (by rw [hs6_mem]; exact hs5_cload) hs6_pc (by simpa using dec_caller a.preset ⟨20, by decide⟩)
+    hfetch_caller s6 ⟨23, by decide⟩ i20 (by rw [hs6_mem]; exact hs5_cload) hs6_pc (by simpa using dec_caller e a.preset ⟨23, by decide⟩)
   obtain ⟨s7, hs7_def⟩ : ∃ s7, s7 = e.prog.evalInst i20 s6 := ⟨_, rfl⟩
   have s7_eq : s7 = (s6.writeReg64 (.gpr 0#5) 4#64).advancePC := by
     rw [hs7_def, hprog]; dsimp only [Arm64.Program.evalInst, i20]
     exact exec_movz_64 _ (.gpr 0#5) 4#16 s6
   have hs7_run : s7.status = .Running := by rw [s7_eq]; exact hs6_run
-  have hs7_pc : s7.pc = e.base + 84#64 := by rw [s7_eq, pc_advancePC, pc_writeReg64, hs6_pc]; bv_omega
+  have hs7_pc : s7.pc = (caller e) + 96#64 := by rw [s7_eq, pc_advancePC, pc_writeReg64, hs6_pc]; bv_omega
   have hs7_sp : s7.sp = e.state.sp - 80#64 := by rw [s7_eq, s6_eq]; exact hs5_sp
   have hs7_spAl : s7.spAligned = true := by rw [s7_eq, s6_eq]; exact hs5_spAl
   have hs7_mem : s7.mem = s5.mem := by rw [s7_eq]; exact hs6_mem
   -- Step 7: i21 (ldp x29, x30, [sp], #80)
   have hf7 : e.prog.fetchMem s7.mem s7.pc = some i21 :=
-    hfetch_caller s7 ⟨21, by decide⟩ i21 (by rw [hs7_mem]; exact hs5_cload) hs7_pc (by simpa using dec_caller a.preset ⟨21, by decide⟩)
+    hfetch_caller s7 ⟨24, by decide⟩ i21 (by rw [hs7_mem]; exact hs5_cload) hs7_pc (by simpa using dec_caller e a.preset ⟨24, by decide⟩)
   have hcr_s7_0 : s7.mem.canRead s7.sp 8 = true := by
     rw [hs7_mem, hs7_sp]
     exact canRead_of_perm_mono hs5_perm hs5_lazy _ _ (canRead8_of_canRead1 _ _ fun j hj =>
@@ -2749,14 +2691,14 @@ private theorem eval_fn_overflow (e : Contract.Env) (m : Lantern.Reference.Memor
       hs7_mem, hs7_sp, hs5_slot0, hs5_slot8,
       show e.state.sp - 80#64 + 0x50#64 = e.state.sp by bv_omega]
   have hs8_run : s8.status = .Running := by rw [s8_eq]; exact hs7_run
-  have hs8_pc : s8.pc = e.base + 88#64 := by rw [s8_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, pc_writeReg64, hs7_pc]; bv_omega
+  have hs8_pc : s8.pc = (caller e) + 100#64 := by rw [s8_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, pc_writeReg64, hs7_pc]; bv_omega
   have hs8_mem : s8.mem = s5.mem := by rw [s8_eq]; exact hs7_mem
   have hs8_x30 : s8.readReg64 (.gpr 30#5) = e.state.readReg64 (.gpr 30#5) := by
     rw [s8_eq, readReg64_advancePC, readReg64_writeReg64_sp]
     exact writeReg64_readReg64_same _ 30#5 (by decide) _
   -- Step 8: i22 (ret)
   have hf8 : e.prog.fetchMem s8.mem s8.pc = some i22 :=
-    hfetch_caller s8 ⟨22, by decide⟩ i22 (by rw [hs8_mem]; exact hs5_cload) hs8_pc (by simpa using dec_caller a.preset ⟨22, by decide⟩)
+    hfetch_caller s8 ⟨25, by decide⟩ i22 (by rw [hs8_mem]; exact hs5_cload) hs8_pc (by simpa using dec_caller e a.preset ⟨25, by decide⟩)
   obtain ⟨f, hf_def⟩ : ∃ f, f = e.prog.evalInst i22 s8 := ⟨_, rfl⟩
   have f_eq : f = s8.setPC (e.state.readReg64 (.gpr 30#5)) := by
     rw [hf_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i22]
@@ -2897,30 +2839,31 @@ private theorem eval_fn_overflow (e : Contract.Env) (m : Lantern.Reference.Memor
       exact hs5_other 18#5 (by decide) (by decide) (by decide) (by decide)
   exact ⟨evs, f, hWalk, hGuar, hRet, hCalls, by simp [project, evs, evsPost], hWrites, hReads⟩
 
-private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_ok_pre_sha (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (himg : HasImage e a.preset)
     (hadm : Admissible (argsList a) (spec.stackBound .arm64 m a) (spec.readable m a) (spec.writable m a) e m)
-    (hNoOv : u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64) :
+    (hNoOv : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64) :
     ∃ (sPre : Arm64.State) (preEvs : List Event),
       (∀ (evsPost : List Event) (f : Arm64.State),
         DWalk e.prog e.mkEvent 1 sPre f evsPost →
         DWalk e.prog e.mkEvent 0 e.state f (preEvs ++ evsPost)) ∧
       sPre.status = .Running ∧
-      sPre.pc = e.base + BitVec.ofNat 64 (shaOff a.preset) ∧
+      sPre.pc = (short e) ∧
       sPre.sp = e.state.sp - 80#64 ∧
-      (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords [] Arm64.noSyscalls).CodeLoaded sPre.mem ∧
-      (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).CodeLoaded sPre.mem ∧
-      (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded sPre.mem ∧
+      (Arm64.Program.ofWords ((short e)) (shaLinkedWords e) [] Arm64.noSyscalls).CodeLoaded sPre.mem ∧
+      (Crypto.ARM64.Imported.program ((crypto e))).CodeLoaded sPre.mem ∧
+      (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded sPre.mem ∧
       (∀ p, sPre.mem.perm p = e.state.mem.perm p) ∧
       (∀ p, e.state.mem.isLazyFree p = false → sPre.mem.isLazyFree p = false) ∧
       (∀ p, ¬Within (e.state.sp - 80#64).toNat 80 p → sPre.mem.read8 p = m p) ∧
       sPre.mem.read64 (e.state.sp - 80#64) = e.state.readReg64 (.gpr 29#5) ∧
       sPre.mem.read64 (e.state.sp - 80#64 + 8#64) = e.state.readReg64 (.gpr 30#5) ∧
-      bytesAt sPre.mem.read8 (e.state.sp.toNat - 64) 44 = seedMsgBytes m a ∧
+      bytesAt sPre.mem.read8 (e.state.sp.toNat - 60) 44 = seedMsgBytes m a ∧
+      u64At sPre.mem.read8 (e.state.sp.toNat - 16) = 44 ∧
       (∀ k, (k < 8 ∨ k = 30) →
         sPre.readReg64 (argReg k) =
-          if k = 0 then BitVec.ofNat 64 (e.state.sp.toNat - 64)
-          else if k = 1 then 44#64
+          if k = 0 then BitVec.ofNat 64 (e.state.sp.toNat - 60)
+          else if k = 1 then addr (e.state.sp.toNat - 16)
           else if k = 2 then addr a.out
           else if k = 3 then BitVec.ofNat 64 (shiftedEpoch a.preset (u64At m a.epoch) % epochsPerHistoricalVector a.preset)
           else if k = 4 then addr (a.state + randaoMixesOffset a.preset +
@@ -2928,10 +2871,10 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
           else if k = 5 then e.state.readReg64 (.gpr 5#5)
           else if k = 6 then e.state.readReg64 (.gpr 6#5)
           else if k = 7 then e.state.readReg64 (.gpr 7#5)
-          else e.base + 72#64) ∧
+          else (caller e) + 84#64) ∧
       (∀ k, 19 ≤ k → k ≤ 29 → sPre.readReg64 (argReg k) = if k = 29 then e.state.sp - 80#64 else e.state.readReg64 (argReg k)) ∧
       sPre.readReg64 (.gpr 18#5) = e.state.readReg64 (.gpr 18#5) ∧
-      preEvs.length = (match a.preset with | .mainnet => 30 | .minimal => 29) ∧
+      preEvs.length = (match a.preset with | .mainnet => 33 | .minimal => 32) ∧
       calls e preEvs = ["lantern_get_randao_mix", "lantern_sha256_short"] ∧
       (∀ ev ∈ preEvs, (e.state.sp - ev.low).toNat ≤ 80) ∧
       dataBytes e false preEvs =
@@ -2949,11 +2892,17 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       dataBytes e true preEvs = [] := by
   have himg0 := himg
   have hent0 := hent
-  rcases himg with ⟨htext, _, hmk, hprog, hcnMix, hcnSha, _, hcryLoad⟩
-  rcases hent with ⟨hStateAlign, hStateFit, hEpAlign, hEpFit, hDomAlign, hDomFit,
-    hOutAlign, hOutFit, hOutApartState, hOutApartEp, hOutApartDom, hOvSplit⟩
-  have hNoOvV : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := by
-    rcases hOvSplit with h | h <;> omega
+  rcases himg with ⟨_, _, _, _, _, hmk, hprog, hcnMix, hcnSha, _, hmixLoad, hshaLoad, hcryLoad, _⟩
+  change e.mkEvent = mkEvent at hmk
+  rcases hent with ⟨hStateAlign, hFullStateFit, hEpAlign, hEpFit, hDomAlign, hDomFit,
+    hOutAlign, hOutFit, hOutApartState, hOutApartEp, hOutApartDom, hStateLength⟩
+  have hStateFit : Fits a.state (beaconStateMinBytes a.preset) := by
+    unfold Fits at hFullStateFit ⊢; omega
+  have hNoOvV : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := hNoOv
+  have hShiftedNoOv : u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64 := by
+    have hle : seedLookaheadOffset a.preset ≤ epochsPerHistoricalVector a.preset := by
+      cases a.preset <;> decide
+    omega
   have hsb : e.stackBytes = 640 := hadm.stackBytes
   have hroom : 640 ≤ e.state.sp.toNat := hadm.stackRoom
   have hsp0_lt := e.state.sp.isLt
@@ -2974,78 +2923,99 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
   have h8 : (8#64 : BitVec 64).toNat = 8 := rfl
   have h40 : (0x40#64 : BitVec 64).toNat = 0x40 := rfl
   have h48 : (0x48#64 : BitVec 64).toNat = 0x48 := rfl
-  have h10 : (0x10#64 : BitVec 64).toNat = 0x10 := rfl
   have h14 : (0x14#64 : BitVec 64).toNat = 0x14 := rfl
-  have h1c : (0x1c#64 : BitVec 64).toNat = 0x1c := rfl
+  have h18 : (0x18#64 : BitVec 64).toNat = 0x18 := rfl
+  have h20 : (0x20#64 : BitVec 64).toNat = 0x20 := rfl
   have hsp1_8 : (sp1 + 8#64).toNat = sp0.toNat - 72 := by
     rw [bv_add_toNat (by rw [hsp1_nat, h8]; omega), hsp1_nat, h8]; omega
   have hplaced := hadm.placed
-  have hplaced_fit : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := by
-    rw [htext] at hplaced; exact hplaced
   have hmem0 := hadm.memory
-  have hcl0 := hadm.loaded
-  have h92_text : 92 ≤ presetTextBytes a.preset := by cases a.preset <;> decide
-  have hmix_text : 92 + 4 * (mixWords a.preset).length ≤ presetTextBytes a.preset := by
-    rw [mixWords_length]; cases a.preset <;> decide
-  have hcaller_text : 4 * (callerLinkedWords a.preset).length ≤ presetTextBytes a.preset := by
-    rw [callerLinkedWords_length]; cases a.preset <;> decide
-  have hfit_linked : e.base.toNat + 4 * (callerLinkedWords a.preset).length + 4 * (mixWords a.preset ++ shaLinkedWords).length ≤ 2 ^ 64 := by
-    rw [callerLinkedWords_length, List.length_append, shaLinkedWords_length, mixWords_length]
-    cases hp : a.preset <;> simp only [hp, presetTextBytes, cryOff] at hplaced_fit ⊢ <;> omega
-  have hcl_split1 := codeLoaded_append_split e.base (callerLinkedWords a.preset) (mixWords a.preset ++ shaLinkedWords)
-    (by omega) e.state.mem (by simpa [linkedWords, hprog] using hcl0)
-  have hcl_caller0 := hcl_split1.1
-  have hcl_split2 := codeLoaded_append_split (e.base + BitVec.ofNat 64 (4 * (callerLinkedWords a.preset).length))
-    (mixWords a.preset) shaLinkedWords
-    (by rw [callerLinkedWords_length, mixWords_length, shaLinkedWords_length]
-        have h92_lt_text : 92 < presetTextBytes a.preset := by cases a.preset <;> decide
-        have hbase92 : (e.base + BitVec.ofNat 64 (4 * 23)).toNat = e.base.toNat + 92 :=
-          bv_add_toNat (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
-        rw [hbase92]; cases hp : a.preset <;> simp only [hp, presetTextBytes, cryOff] at hplaced_fit ⊢ <;> omega)
-    e.state.mem hcl_split1.2
-  have hcl_mix0 : (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset) [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
-    simpa [callerLinkedWords_length] using hcl_split2.1
-  have hcl_sha0 : (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
-    have heq : (e.base + BitVec.ofNat 64 (4 * (callerLinkedWords a.preset).length)) + BitVec.ofNat 64 (4 * (mixWords a.preset).length) =
-        e.base + BitVec.ofNat 64 (shaOff a.preset) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add, callerLinkedWords_length, mixWords_length]
-      cases a.preset <;> rfl
-    rw [heq] at hcl_split2; exact hcl_split2.2
+  have hcl_caller0 : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset)
+      [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
+    rw [← hprog]; exact hadm.loaded
+  have hcl_mix0 := hmixLoad
+  have hcl_sha0 := hshaLoad
   have hstk_in : ∀ off < 80, stack e (sp1 + BitVec.ofNat 64 off) := fun off hoff =>
     hstk_80 _ (by
       unfold Within
       rw [bv_add_toNat (by rw [hsp1_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega),
         hsp1_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       omega)
-  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 23) (inst : Arm64.Instr),
-      (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
-      s.pc = e.base + BitVec.ofNat 64 (4 * k.val) →
-      decode ((callerLinkedWords a.preset)[k.val]'(by rw [callerLinkedWords_length]; exact k.isLt)) = some inst →
+  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 26) (inst : Arm64.Instr),
+      (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
+      s.pc = (caller e) + BitVec.ofNat 64 (4 * k.val) →
+      decode (callerLinkedWords e a.preset)[k.val]! = some inst →
       e.prog.fetchMem s.mem s.pc = some inst := by
     intro s k inst hcl hpc hdec
-    rw [hprog, fetchMem_ofWords_eq e.base e.base (linkedWords a.preset) (callerLinkedWords a.preset), hpc]
-    exact fetch_word_list e.base (callerLinkedWords a.preset) s.mem hcl k.val (by rw [callerLinkedWords_length]; exact k.isLt) inst hdec
+    rw [hprog, hpc]
+    have hk : k.val < (callerLinkedWords e a.preset).length := by rw [callerLinkedWords_length]; exact k.isLt
+    rw [getElem!_pos (callerLinkedWords e a.preset) k.val hk] at hdec
+    exact fetch_word_list (caller e) (callerLinkedWords e a.preset) s.mem hcl k.val hk inst hdec
   obtain ⟨s5, hs5_wrap, hs5_run, hs5_pc, hs5_sp, hs5_spAl, hs5_c, hs5_cload, hs5_mixLoad,
       hs5_shaLoad, hs5_cryLoad, hs5_perm, hs5_lazy, hs5_out, hs5_slot0, hs5_slot8,
       hs5_x0, hs5_x1, hs5_x2, hs5_x3, hs5_x9, hs5_x10, hs5_x29, hs5_other, hs5_low, hs5_rd, hs5_wr⟩ :=
     eval_prefix_5 e m a hent0 himg0 hadm
   have hs5_cfalse : s5.pstate.c = false := by rw [hs5_c]; exact decide_eq_false (by omega)
-  -- Step 5: i5 (b.cs not taken -> e.base + 24)
+  -- Step 5: i5 (b.cs not taken -> (caller e) + 24)
   have hf5 : e.prog.fetchMem s5.mem s5.pc = some i5 :=
-    hfetch_caller s5 ⟨5, by decide⟩ i5 hs5_cload hs5_pc (by simpa using dec_caller a.preset ⟨5, by decide⟩)
-  obtain ⟨s6, hs6_def⟩ : ∃ s6, s6 = e.prog.evalInst i5 s5 := ⟨_, rfl⟩
-  have s6_eq : s6 = s5.advancePC := by
-    rw [hs6_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i5, Arm64.ConditionHolds]
+    hfetch_caller s5 ⟨5, by decide⟩ i5 hs5_cload hs5_pc (by simpa using dec_caller e a.preset ⟨5, by decide⟩)
+  obtain ⟨sBeforeSub, hsBeforeSub_def⟩ : ∃ s, s = e.prog.evalInst i5 s5 := ⟨_, rfl⟩
+  have sBeforeSub_eq : sBeforeSub = s5.advancePC := by
+    rw [hsBeforeSub_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i5, Arm64.ConditionHolds]
     simp only [hs5_cfalse, Bool.false_eq_true, ite_false]
+  have hsBeforeSub_run : sBeforeSub.status = .Running := by rw [sBeforeSub_eq]; exact hs5_run
+  have hsBeforeSub_pc : sBeforeSub.pc = caller e + 24#64 := by
+    rw [sBeforeSub_eq, pc_advancePC, hs5_pc, BitVec.add_assoc]; rfl
+  have hfSub : e.prog.fetchMem sBeforeSub.mem sBeforeSub.pc = some iSubtract :=
+    hfetch_caller sBeforeSub ⟨6, by decide⟩ iSubtract
+      (by rw [sBeforeSub_eq]; exact hs5_cload) hsBeforeSub_pc
+      (by simpa using dec_caller e a.preset ⟨6, by decide⟩)
+  obtain ⟨s6, hs6_def⟩ : ∃ s, s = e.prog.evalInst iSubtract sBeforeSub := ⟨_, rfl⟩
+  have hsBeforeSub_x10 : sBeforeSub.readReg64 (.gpr 10#5) =
+      BitVec.ofNat 64 (u64At m a.epoch + epochsPerHistoricalVector a.preset) := by
+    rw [sBeforeSub_eq, readReg64_advancePC]; exact hs5_x10
+  have hVector : epochsPerHistoricalVector a.preset = seedLookaheadOffset a.preset + 2 := by
+    cases a.preset <;> decide
+  have hsSubValue :
+      BitVec.ofNat 64 (u64At m a.epoch + epochsPerHistoricalVector a.preset) - 2#64 =
+        BitVec.ofNat 64 (u64At m a.epoch + seedLookaheadOffset a.preset) := by
+    rw [hVector, ← Nat.add_assoc, BitVec.ofNat_add]
+    exact BitVec.add_sub_cancel _ _
+  have hSubExec : e.prog.evalInst iSubtract sBeforeSub =
+      (sBeforeSub.writeReg64 (.gpr 10#5) (sBeforeSub.readReg64 (.gpr 10#5) - 2#64)).advancePC := by
+    have hsub (x : BitVec 64) : (AddWithCarry64 x (~~~(2#64)) true).1 = x - 2#64 := by
+      apply BitVec.eq_of_toNat_eq
+      change (1#65 + (0xfffffffffffffffd#65 + x.setWidth 65)).toNat % 2^64 =
+        (x - 2#64).toNat
+      have hx := x.isLt
+      rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_setWidth_of_le (by decide),
+        BitVec.toNat_sub]
+      change (1 + (18446744073709551613 + x.toNat) % 2^65) % 2^65 % 2^64 =
+        (18446744073709551616 - 2 + x.toNat) % 2^64
+      have hinner : 18446744073709551613 + x.toNat < 2^65 := by omega
+      have houter : 1 + (18446744073709551613 + x.toNat) < 2^65 := by omega
+      rw [Nat.mod_eq_of_lt hinner, Nat.mod_eq_of_lt houter]
+      congr 1
+      omega
+    rw [hprog]
+    change (sBeforeSub.writeReg64 (.gpr 10#5)
+      (AddWithCarry64 (sBeforeSub.readReg64 (.gpr 10#5)) (~~~(2#64)) true).1).advancePC = _
+    rw [hsub]
+  have s6_eq : s6 = (s5.writeReg64 (.gpr 10#5)
+      (BitVec.ofNat 64 (u64At m a.epoch + seedLookaheadOffset a.preset))).advancePC.advancePC := by
+    rw [hs6_def, hSubExec, hsBeforeSub_x10, hsSubValue, sBeforeSub_eq]
+    rfl
   have hs6_run : s6.status = .Running := by rw [s6_eq]; exact hs5_run
-  have hs6_pc : s6.pc = e.base + 24#64 := by rw [s6_eq, pc_advancePC, hs5_pc, BitVec.add_assoc]; rfl
+  have hs6_pc : s6.pc = caller e + 28#64 := by
+    rw [s6_eq, pc_advancePC, pc_advancePC, pc_writeReg64, hs5_pc]; bv_omega
   have hs6_sp : s6.sp = sp1 := by rw [s6_eq]; exact hs5_sp
   have hs6_spAl : s6.spAligned = true := by rw [s6_eq]; exact hs5_spAl
   -- Step 6: i6 (str x10, [sp, #64])
   have hf6 : e.prog.fetchMem s6.mem s6.pc = some i6 :=
-    hfetch_caller s6 ⟨6, by decide⟩ i6 (by rw [s6_eq]; exact hs5_cload) hs6_pc (by simpa using dec_caller a.preset ⟨6, by decide⟩)
+    hfetch_caller s6 ⟨7, by decide⟩ i6 (by rw [s6_eq]; exact hs5_cload) hs6_pc (by simpa using dec_caller e a.preset ⟨7, by decide⟩)
   have hcw6 : s6.mem.canWrite (s6.sp + 0x40#64) 8 = true := by
-    rw [s6_eq, State.advancePC, hs5_sp]
+    have hs6_mem : s6.mem = s5.mem := by rw [s6_eq]; rfl
+    rw [hs6_sp, hs6_mem]
     exact canWrite_of_perm_eq hs5_perm _ _ |>.trans (canWrite8_of_canWrite1 _ _ fun j hj =>
       (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (64 + j) (by omega))).2)
   obtain ⟨s7, hs7_def⟩ : ∃ s7, s7 = e.prog.evalInst i6 s6 := ⟨_, rfl⟩
@@ -3056,13 +3026,13 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     dsimp only [shEpNat]; omega
   have hshEp_fit : Fits shEpNat 8 := by unfold Fits; dsimp only [shEpNat]; omega
   have hs6_x10 : s6.readReg64 (.gpr 10#5) = BitVec.ofNat 64 (u64At m a.epoch + seedLookaheadOffset a.preset) := by
-    rw [s6_eq]; exact hs5_x10
+    rw [s6_eq, readReg64_advancePC, readReg64_advancePC]; exact writeReg64_readReg64_same _ _ (by decide) _
   have s7_eq : s7 = (s6.setMem (s5.mem.write64 (addr shEpNat) (BitVec.ofNat 64 (u64At m a.epoch + seedLookaheadOffset a.preset)))).advancePC := by
     rw [hs7_def, hprog]; dsimp only [Arm64.Program.evalInst, i6]
     rw [exec_str_sp_x64 _ 10#5 0x40#64 s6 hs6_spAl hcw6, hs6_sp, hshEp_eq, hs6_x10, s6_eq]; rfl
   -- Step 7: i7 (str x3, [sp, #72])
   have hs7_run : s7.status = .Running := by rw [s7_eq]; exact hs6_run
-  have hs7_pc : s7.pc = e.base + 28#64 := by rw [s7_eq, pc_advancePC, pc_setMem, hs6_pc, BitVec.add_assoc]; rfl
+  have hs7_pc : s7.pc = (caller e) + 32#64 := by rw [s7_eq, pc_advancePC, pc_setMem, hs6_pc, BitVec.add_assoc]; rfl
   have hs7_sp : s7.sp = sp1 := by rw [s7_eq]; exact hs6_sp
   have hs7_spAl : s7.spAligned = true := by rw [s7_eq]; exact hs6_spAl
   have hs7_perm : ∀ p, s7.mem.perm p = e.state.mem.perm p := fun p => by
@@ -3086,26 +3056,20 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [bv_add_toNat (by rw [hsp1_nat, h48]; omega), hsp1_nat, h48, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     dsimp only [outSlotNat]; omega
   have houtSlot_fit : Fits outSlotNat 8 := by unfold Fits; dsimp only [outSlotNat]; omega
-  have hs7_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s7.mem := by
+  have hs7_caller_load : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s7.mem := by
     refine codeLoaded_of_mem_eq hs5_cload (fun i hi => ?_) (fun p => (hs7_perm p).trans (hs5_perm p).symm)
       (fun p hp => by rw [s7_eq]; exact isLazyFree_write64_false _ _ _ _ hp)
     rw [s7_eq]; dsimp only [State.advancePC, State.setMem]
-    rw [show (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base = e.base from rfl]
-    refine read8_write64_outside _ _ hshEp_fit _ (e.base + BitVec.ofNat 64 i) fun hw =>
-      (hstkApart (e.base + BitVec.ofNat 64 i) (hstk_80 (e.base + BitVec.ofNat 64 i) (by
+    rw [show (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).base = (caller e) from rfl]
+    refine read8_write64_outside _ _ hshEp_fit _ ((caller e) + BitVec.ofNat 64 i) fun hw =>
+      (hstkApart ((caller e) + BitVec.ofNat 64 i) (hstk_80 ((caller e) + BitVec.ofNat 64 i) (by
         unfold Within at hw ⊢
         dsimp only [shEpNat] at hw; rw [hsp1_nat]; omega))).1 (by
-        have hi_lt_c : i < 4 * (callerLinkedWords a.preset).length :=
-          Nat.lt_of_lt_of_eq hi (ofWords_code_length e.base (callerLinkedWords a.preset))
-        rw [callerLinkedWords_length] at hi_lt_c
-        have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-          (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
-        unfold image Within
-        rw [hadd, htext]
-        omega)
+        apply callerByte himg0 hplaced
+        rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi
+        exact hi)
   have hf7 : e.prog.fetchMem s7.mem s7.pc = some i7 :=
-    hfetch_caller s7 ⟨7, by decide⟩ i7 hs7_caller_load hs7_pc (by simpa using dec_caller a.preset ⟨7, by decide⟩)
+    hfetch_caller s7 ⟨8, by decide⟩ i7 hs7_caller_load hs7_pc (by simpa using dec_caller e a.preset ⟨8, by decide⟩)
   obtain ⟨s8, hs8_def⟩ : ∃ s8, s8 = e.prog.evalInst i7 s7 := ⟨_, rfl⟩
   have hs7_x3 : s7.readReg64 (.gpr 3#5) = addr a.out := by
     rw [s7_eq, s6_eq]; exact hs5_x3
@@ -3114,7 +3078,7 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [exec_str_sp_x64 _ 3#5 0x48#64 s7 hs7_spAl hcw7, hs7_sp, houtSlot_eq, hs7_x3]
   -- Step 8: i8 (ldr w10, [x2])
   have hs8_run : s8.status = .Running := by rw [s8_eq]; exact hs7_run
-  have hs8_pc : s8.pc = e.base + 32#64 := by rw [s8_eq, pc_advancePC, pc_setMem, hs7_pc, BitVec.add_assoc]; rfl
+  have hs8_pc : s8.pc = (caller e) + 36#64 := by rw [s8_eq, pc_advancePC, pc_setMem, hs7_pc, BitVec.add_assoc]; rfl
   have hs8_sp : s8.sp = sp1 := by rw [s8_eq]; exact hs7_sp
   have hs8_spAl : s8.spAligned = true := by rw [s8_eq]; exact hs7_spAl
   have hs8_perm : ∀ p, s8.mem.perm p = e.state.mem.perm p := fun p => by
@@ -3125,31 +3089,25 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [s8_eq]; dsimp only [State.advancePC, State.setMem]
     rw [read8_write64_outside _ _ houtSlot_fit _ _ (fun hw => hp (by unfold Within at hw ⊢; dsimp only [outSlotNat] at hw; omega))]
     exact hs7_out p hp
-  have hs8_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s8.mem := by
+  have hs8_caller_load : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s8.mem := by
     refine codeLoaded_of_mem_eq hs7_caller_load (fun i hi => ?_) (fun p => (hs8_perm p).trans (hs7_perm p).symm)
       (fun p hp => by rw [s8_eq]; exact isLazyFree_write64_false _ _ _ _ hp)
     rw [s8_eq]; dsimp only [State.advancePC, State.setMem]
-    rw [show (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base = e.base from rfl]
-    refine read8_write64_outside _ _ houtSlot_fit _ (e.base + BitVec.ofNat 64 i) fun hw =>
-      (hstkApart (e.base + BitVec.ofNat 64 i) (hstk_80 (e.base + BitVec.ofNat 64 i) (by
+    rw [show (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).base = (caller e) from rfl]
+    refine read8_write64_outside _ _ houtSlot_fit _ ((caller e) + BitVec.ofNat 64 i) fun hw =>
+      (hstkApart ((caller e) + BitVec.ofNat 64 i) (hstk_80 ((caller e) + BitVec.ofNat 64 i) (by
         unfold Within at hw ⊢
         dsimp only [outSlotNat] at hw; rw [hsp1_nat]; omega))).1 (by
-        have hi_lt_c : i < 4 * (callerLinkedWords a.preset).length :=
-          Nat.lt_of_lt_of_eq hi (ofWords_code_length e.base (callerLinkedWords a.preset))
-        rw [callerLinkedWords_length] at hi_lt_c
-        have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-          (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
-        unfold image Within
-        rw [hadd, htext]
-        omega)
+        apply callerByte himg0 hplaced
+        rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi
+        exact hi)
   have hs8_x2 : s8.readReg64 (.gpr 2#5) = addr a.domain_type := by rw [s8_eq, s7_eq, s6_eq]; exact hs5_x2
   have hcr8 : s8.mem.canRead (addr a.domain_type) 4 = true :=
     canRead_of_perm_mono hs8_perm hs8_lazy _ _ (canRead4_of_canRead1 _ _ fun j hj =>
       hreadPerm _ (Or.inr (Or.inr (show Within a.domain_type 4 (addr a.domain_type + BitVec.ofNat 64 j) from by
         unfold Within; unfold Fits at hDomFit; rw [addr_add_nat a.domain_type j (by omega), addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega))))
   have hf8 : e.prog.fetchMem s8.mem s8.pc = some i8 :=
-    hfetch_caller s8 ⟨8, by decide⟩ i8 hs8_caller_load hs8_pc (by simpa using dec_caller a.preset ⟨8, by decide⟩)
+    hfetch_caller s8 ⟨9, by decide⟩ i8 hs8_caller_load hs8_pc (by simpa using dec_caller e a.preset ⟨9, by decide⟩)
   obtain ⟨s9, hs9_def⟩ : ∃ s9, s9 = e.prog.evalInst i8 s8 := ⟨_, rfl⟩
   let domVal32 := s8.mem.read32 (addr a.domain_type)
   have s9_eq : s9 = (s8.writeReg32 (.gpr 10#5) domVal32).advancePC := by
@@ -3157,33 +3115,33 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [exec_ldr_gpr_w32 _ 10#5 2#5 s8 (by rw [hs8_x2]; exact hcr8), hs8_x2]
   -- Step 9: i9 (str w10, [sp, #16])
   have hs9_run : s9.status = .Running := by rw [s9_eq]; exact hs8_run
-  have hs9_pc : s9.pc = e.base + 36#64 := by rw [s9_eq, pc_advancePC, pc_writeReg32, hs8_pc, BitVec.add_assoc]; rfl
+  have hs9_pc : s9.pc = (caller e) + 40#64 := by rw [s9_eq, pc_advancePC, pc_writeReg32, hs8_pc, BitVec.add_assoc]; rfl
   have hs9_sp : s9.sp = sp1 := by rw [s9_eq]; exact hs8_sp
   have hs9_spAl : s9.spAligned = true := by rw [s9_eq]; exact hs8_spAl
   have hs9_mem : s9.mem = s8.mem := by rw [s9_eq]; rfl
   have hs9_x10_tr : (s9.readReg64 (.gpr 10#5)).truncate 32 = domVal32 := by
     rw [s9_eq, readReg64_advancePC]; dsimp only [State.writeReg32]
     rw [writeReg64_readReg64_same _ 10#5 (by decide) _]; bv_omega
-  let msgAddr := sp0.toNat - 64
-  have hmsg_eq : sp1 + 0x10#64 = addr msgAddr := by
+  let msgAddr := sp0.toNat - 60
+  have hmsg_eq : sp1 + 0x14#64 = addr msgAddr := by
     apply BitVec.eq_of_toNat_eq
-    rw [bv_add_toNat (by rw [hsp1_nat, h10]; omega), hsp1_nat, h10, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [bv_add_toNat (by rw [hsp1_nat, h14]; omega), hsp1_nat, h14, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     dsimp only [msgAddr]; omega
   have hmsg_fit : Fits msgAddr 44 := by unfold Fits; dsimp only [msgAddr]; omega
   have hmsg_fit4 : Fits msgAddr 4 := by unfold Fits at hmsg_fit ⊢; omega
-  have hcw9 : s9.mem.canWrite (s9.sp + 0x10#64) 4 = true := by
+  have hcw9 : s9.mem.canWrite (s9.sp + 0x14#64) 4 = true := by
     rw [hs9_mem, hs9_sp]
     exact canWrite_of_perm_eq hs8_perm _ _ |>.trans (canWrite4_of_canWrite1 _ _ fun j hj =>
-      (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (16 + j) (by omega))).2)
+      (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (20 + j) (by omega))).2)
   have hf9 : e.prog.fetchMem s9.mem s9.pc = some i9 :=
-    hfetch_caller s9 ⟨9, by decide⟩ i9 (by rw [hs9_mem]; exact hs8_caller_load) hs9_pc (by simpa using dec_caller a.preset ⟨9, by decide⟩)
+    hfetch_caller s9 ⟨10, by decide⟩ i9 (by rw [hs9_mem]; exact hs8_caller_load) hs9_pc (by simpa using dec_caller e a.preset ⟨10, by decide⟩)
   obtain ⟨s10, hs10_def⟩ : ∃ s10, s10 = e.prog.evalInst i9 s9 := ⟨_, rfl⟩
   have s10_eq : s10 = (s9.setMem (s8.mem.write32 (addr msgAddr) domVal32)).advancePC := by
     rw [hs10_def, hprog]; dsimp only [Arm64.Program.evalInst, i9]
-    rw [exec_str_sp_w32 _ 10#5 0x10#64 s9 hs9_spAl hcw9, hs9_sp, hmsg_eq, hs9_x10_tr, hs9_mem]
+    rw [exec_str_sp_w32 _ 10#5 0x14#64 s9 hs9_spAl hcw9, hs9_sp, hmsg_eq, hs9_x10_tr, hs9_mem]
   -- Step 10: i10 (stur x9, [sp, #20])
   have hs10_run : s10.status = .Running := by rw [s10_eq]; exact hs9_run
-  have hs10_pc : s10.pc = e.base + 40#64 := by rw [s10_eq, pc_advancePC, pc_setMem, hs9_pc, BitVec.add_assoc]; rfl
+  have hs10_pc : s10.pc = (caller e) + 44#64 := by rw [s10_eq, pc_advancePC, pc_setMem, hs9_pc, BitVec.add_assoc]; rfl
   have hs10_sp : s10.sp = sp1 := by rw [s10_eq]; exact hs9_sp
   have hs10_spAl : s10.spAligned = true := by rw [s10_eq]; exact hs9_spAl
   have hs10_perm : ∀ p, s10.mem.perm p = e.state.mem.perm p := fun p => by
@@ -3194,71 +3152,60 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [s10_eq]; dsimp only [State.advancePC, State.setMem]
     rw [read8_write32_outside _ _ hmsg_fit4 _ _ (fun hw => hp (by unfold Within at hw ⊢; dsimp only [msgAddr] at hw; rw [hsp1_nat]; omega))]
     exact hs8_out p hp
-  have hs10_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s10.mem := by
+  have hs10_caller_load : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s10.mem := by
     refine codeLoaded_of_mem_eq hs8_caller_load (fun i hi => ?_) (fun p => (hs10_perm p).trans (hs8_perm p).symm)
       (fun p hp => by rw [s10_eq]; exact isLazyFree_write32_false _ _ _ _ hp)
     rw [s10_eq]; dsimp only [State.advancePC, State.setMem]
-    refine read8_write32_outside _ _ hmsg_fit4 _ (e.base + BitVec.ofNat 64 i) fun hw =>
-      (hstkApart (e.base + BitVec.ofNat 64 i) (hstk_80 (e.base + BitVec.ofNat 64 i) (by
+    refine read8_write32_outside _ _ hmsg_fit4 _ ((caller e) + BitVec.ofNat 64 i) fun hw =>
+      (hstkApart ((caller e) + BitVec.ofNat 64 i) (hstk_80 ((caller e) + BitVec.ofNat 64 i) (by
         unfold Within at hw ⊢
         dsimp only [msgAddr] at hw; rw [hsp1_nat]; omega))).1 (by
-        have hi_lt_c : i < 4 * (callerLinkedWords a.preset).length :=
-          Nat.lt_of_lt_of_eq hi (ofWords_code_length e.base (callerLinkedWords a.preset))
-        rw [callerLinkedWords_length] at hi_lt_c
-        have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-          (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
-        unfold image Within
-        rw [hadd, htext]
-        omega)
-  have hcw10 : s10.mem.canWrite (s10.sp + 0x14#64) 8 = true := by
+        apply callerByte himg0 hplaced
+        rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi
+        exact hi)
+  have hcw10 : s10.mem.canWrite (s10.sp + 0x18#64) 8 = true := by
     rw [hs10_sp]
     exact canWrite_of_perm_eq hs10_perm _ _ |>.trans (canWrite8_of_canWrite1 _ _ fun j hj =>
-      (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (20 + j) (by omega))).2)
-  have hmsg4_eq : sp1 + 0x14#64 = addr (msgAddr + 4) := by
+      (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (24 + j) (by omega))).2)
+  have hmsg4_eq : sp1 + 0x18#64 = addr (msgAddr + 4) := by
     apply BitVec.eq_of_toNat_eq
-    rw [bv_add_toNat (by rw [hsp1_nat, h14]; omega), hsp1_nat, h14, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [bv_add_toNat (by rw [hsp1_nat, h18]; omega), hsp1_nat, h18, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     dsimp only [msgAddr]; omega
   have hmsg4_fit : Fits (msgAddr + 4) 8 := by unfold Fits at hmsg_fit ⊢; omega
   have hs10_x9 : s10.readReg64 (.gpr 9#5) = BitVec.ofNat 64 (u64At m a.epoch) := by
     rw [s10_eq, readReg64_advancePC, readReg64_setMem, s9_eq, readReg64_advancePC]
     dsimp only [State.writeReg32]
     rw [writeReg64_readReg64_diff _ _ _ _ (by decide), s8_eq, readReg64_advancePC, readReg64_setMem,
-      s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC]
+      s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC, readReg64_advancePC,
+      writeReg64_readReg64_diff _ _ _ _ (by decide)]
     exact hs5_x9
   have hf10 : e.prog.fetchMem s10.mem s10.pc = some i10 :=
-    hfetch_caller s10 ⟨10, by decide⟩ i10 hs10_caller_load hs10_pc (by simpa using dec_caller a.preset ⟨10, by decide⟩)
+    hfetch_caller s10 ⟨11, by decide⟩ i10 hs10_caller_load hs10_pc (by simpa using dec_caller e a.preset ⟨11, by decide⟩)
   obtain ⟨s11, hs11_def⟩ : ∃ s11, s11 = e.prog.evalInst i10 s10 := ⟨_, rfl⟩
   have s11_eq : s11 = (s10.setMem (s10.mem.write64 (addr (msgAddr + 4)) (BitVec.ofNat 64 (u64At m a.epoch)))).advancePC := by
     rw [hs11_def, hprog]; dsimp only [Arm64.Program.evalInst, i10]
-    rw [exec_stur_sp_x64 _ 9#5 0x14#64 s10 hs10_spAl hcw10, hs10_sp, hmsg4_eq, hs10_x9]
+    rw [exec_str_sp_x64 _ 9#5 0x18#64 s10 hs10_spAl hcw10, hs10_sp, hmsg4_eq, hs10_x9]
   -- Step 11: i11 (add x1, sp, #0x40)
   have hs11_run : s11.status = .Running := by rw [s11_eq]; exact hs10_run
-  have hs11_pc : s11.pc = e.base + 44#64 := by rw [s11_eq, pc_advancePC, pc_setMem, hs10_pc, BitVec.add_assoc]; rfl
+  have hs11_pc : s11.pc = (caller e) + 48#64 := by rw [s11_eq, pc_advancePC, pc_setMem, hs10_pc, BitVec.add_assoc]; rfl
   have hs11_sp : s11.sp = sp1 := by rw [s11_eq]; exact hs10_sp
   have hs11_perm : ∀ p, s11.mem.perm p = e.state.mem.perm p := fun p => by
     rw [s11_eq]; dsimp only [State.advancePC, State.setMem]; rw [perm_write64]; exact hs10_perm p
   have hs11_lazy : ∀ p, e.state.mem.isLazyFree p = false → s11.mem.isLazyFree p = false := fun p hp => by
     rw [s11_eq]; dsimp only [State.advancePC, State.setMem]; exact isLazyFree_write64_false _ _ _ _ (hs10_lazy p hp)
-  have hs11_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s11.mem := by
+  have hs11_caller_load : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s11.mem := by
     refine codeLoaded_of_mem_eq hs10_caller_load (fun i hi => ?_) (fun p => (hs11_perm p).trans (hs10_perm p).symm)
       (fun p hp => by rw [s11_eq]; exact isLazyFree_write64_false _ _ _ _ hp)
     rw [s11_eq]; dsimp only [State.advancePC, State.setMem]
-    refine read8_write64_outside _ _ hmsg4_fit _ (e.base + BitVec.ofNat 64 i) fun hw =>
-      (hstkApart (e.base + BitVec.ofNat 64 i) (hstk_80 (e.base + BitVec.ofNat 64 i) (by
+    refine read8_write64_outside _ _ hmsg4_fit _ ((caller e) + BitVec.ofNat 64 i) fun hw =>
+      (hstkApart ((caller e) + BitVec.ofNat 64 i) (hstk_80 ((caller e) + BitVec.ofNat 64 i) (by
         unfold Within at hw ⊢
         dsimp only [msgAddr] at hw; rw [hsp1_nat]; omega))).1 (by
-        have hi_lt_c : i < 4 * (callerLinkedWords a.preset).length :=
-          Nat.lt_of_lt_of_eq hi (ofWords_code_length e.base (callerLinkedWords a.preset))
-        rw [callerLinkedWords_length] at hi_lt_c
-        have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-          (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
-        unfold image Within
-        rw [hadd, htext]
-        omega)
+        apply callerByte himg0 hplaced
+        rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi
+        exact hi)
   have hf11 : e.prog.fetchMem s11.mem s11.pc = some i11 :=
-    hfetch_caller s11 ⟨11, by decide⟩ i11 hs11_caller_load hs11_pc (by simpa using dec_caller a.preset ⟨11, by decide⟩)
+    hfetch_caller s11 ⟨12, by decide⟩ i11 hs11_caller_load hs11_pc (by simpa using dec_caller e a.preset ⟨12, by decide⟩)
   obtain ⟨s12, hs12_def⟩ : ∃ s12, s12 = e.prog.evalInst i11 s11 := ⟨_, rfl⟩
   have s12_eq : s12 = (s11.writeReg64 (.gpr 1#5) (addr shEpNat)).advancePC := by
     rw [hs12_def, hprog]; dsimp only [Arm64.Program.evalInst, i11]
@@ -3266,36 +3213,37 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       show (0x40#12 : BitVec 12).zeroExtend 64 = 0x40#64 from rfl, hshEp_eq]
   -- Step 12: i12 (add x2, sp, #0x1c)
   have hs12_run : s12.status = .Running := by rw [s12_eq]; exact hs11_run
-  have hs12_pc : s12.pc = e.base + 48#64 := by rw [s12_eq, pc_advancePC, pc_writeReg64, hs11_pc, BitVec.add_assoc]; rfl
+  have hs12_pc : s12.pc = (caller e) + 52#64 := by rw [s12_eq, pc_advancePC, pc_writeReg64, hs11_pc, BitVec.add_assoc]; rfl
   have hs12_sp : s12.sp = sp1 := by rw [s12_eq]; exact hs11_sp
   have hs12_mem : s12.mem = s11.mem := by rw [s12_eq]; rfl
   let scratchOutNat := msgAddr + 12
-  have hscr_eq : sp1 + 0x1c#64 = addr scratchOutNat := by
+  have hscr_eq : sp1 + 0x20#64 = addr scratchOutNat := by
     apply BitVec.eq_of_toNat_eq
-    rw [bv_add_toNat (by rw [hsp1_nat, h1c]; omega), hsp1_nat, h1c, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [bv_add_toNat (by rw [hsp1_nat, h20]; omega), hsp1_nat, h20, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     dsimp only [scratchOutNat, msgAddr]; omega
   have hscr_fit : Fits scratchOutNat 32 := by unfold Fits at hmsg_fit ⊢; dsimp only [scratchOutNat]; omega
   have hf12 : e.prog.fetchMem s12.mem s12.pc = some i12 :=
-    hfetch_caller s12 ⟨12, by decide⟩ i12 (by rw [hs12_mem]; exact hs11_caller_load) hs12_pc (by simpa using dec_caller a.preset ⟨12, by decide⟩)
+    hfetch_caller s12 ⟨13, by decide⟩ i12 (by rw [hs12_mem]; exact hs11_caller_load) hs12_pc (by simpa using dec_caller e a.preset ⟨13, by decide⟩)
   obtain ⟨s13, hs13_def⟩ : ∃ s13, s13 = e.prog.evalInst i12 s12 := ⟨_, rfl⟩
   have s13_eq : s13 = (s12.writeReg64 (.gpr 2#5) (addr scratchOutNat)).advancePC := by
     rw [hs13_def, hprog]; dsimp only [Arm64.Program.evalInst, i12]
-    rw [exec_add_imm _ (.gpr 2#5) .sp 0x1c#12 s12, show s12.readReg64 .sp = s12.sp from rfl, hs12_sp,
-      show (0x1c#12 : BitVec 12).zeroExtend 64 = 0x1c#64 from rfl, hscr_eq]
-  -- Step 13: i13 (bl +0x28 -> e.base + 92#64)
+    rw [exec_add_imm _ (.gpr 2#5) .sp 0x20#12 s12, show s12.readReg64 .sp = s12.sp from rfl, hs12_sp,
+      show (0x20#12 : BitVec 12).zeroExtend 64 = 0x20#64 from rfl, hscr_eq]
+  -- Step 13: (i13 e) (bl +0x28 -> (mix e))
   have hs13_run : s13.status = .Running := by rw [s13_eq]; exact hs12_run
-  have hs13_pc : s13.pc = e.base + 52#64 := by rw [s13_eq, pc_advancePC, pc_writeReg64, hs12_pc, BitVec.add_assoc]; rfl
+  have hs13_pc : s13.pc = (caller e) + 56#64 := by rw [s13_eq, pc_advancePC, pc_writeReg64, hs12_pc, BitVec.add_assoc]; rfl
   have hs13_sp : s13.sp = sp1 := by rw [s13_eq]; exact hs12_sp
   have hs13_mem : s13.mem = s11.mem := by rw [s13_eq]; exact hs12_mem
-  have hf13 : e.prog.fetchMem s13.mem s13.pc = some i13 :=
-    hfetch_caller s13 ⟨13, by decide⟩ i13 (by rw [hs13_mem]; exact hs11_caller_load) hs13_pc (by simpa using dec_caller a.preset ⟨13, by decide⟩)
-  obtain ⟨s14, hs14_def⟩ : ∃ s14, s14 = e.prog.evalInst i13 s13 := ⟨_, rfl⟩
-  have s14_eq : s14 = (s13.writeReg64 (.gpr 30#5) (e.base + 56#64)).setPC (e.base + 92#64) := by
-    rw [hs14_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i13, Reg.lr]
-    rw [hs13_pc, BitVec.add_assoc, BitVec.add_assoc]; rfl
+  have hf13 : e.prog.fetchMem s13.mem s13.pc = some (i13 e) :=
+    hfetch_caller s13 ⟨14, by decide⟩ (i13 e) (by rw [hs13_mem]; exact hs11_caller_load) hs13_pc (by simpa using dec_caller e a.preset ⟨14, by decide⟩)
+  obtain ⟨s14, hs14_def⟩ : ∃ s14, s14 = e.prog.evalInst (i13 e) s13 := ⟨_, rfl⟩
+  have s14_eq : s14 = (s13.writeReg64 (.gpr 30#5) ((caller e) + 60#64)).setPC ((mix e)) := by
+    rw [hs14_def, hprog]; change (s13.writeReg64 (.gpr 30#5) (s13.pc + 4#64)).setPC
+      (s13.pc + ((mixImm e).signExtend 64 <<< 2)) = _
+    rw [hs13_pc, himg0.mixTarget, BitVec.add_assoc]; rfl
   -- Check memory facts on s14 (= s11.mem)
   have hs14_run : s14.status = .Running := by rw [s14_eq]; exact hs13_run
-  have hs14_pc : s14.pc = e.base + 92#64 := by rw [s14_eq]; rfl
+  have hs14_pc : s14.pc = (mix e) := by rw [s14_eq]; rfl
   have hs14_sp : s14.sp = sp1 := by rw [s14_eq]; exact hs13_sp
   have hs14_spAl : s14.spAligned = true := by rw [s14_eq, s13_eq, s12_eq, s11_eq]; exact hs10_spAl
   have hs14_mem : s14.mem = s11.mem := by rw [s14_eq]; exact hs13_mem
@@ -3317,7 +3265,8 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [writeReg64_readReg64_diff _ _ _ _ (by decide),
       s8_eq, readReg64_advancePC, readReg64_setMem,
       s7_eq, readReg64_advancePC, readReg64_setMem,
-      s6_eq, readReg64_advancePC]
+      s6_eq, readReg64_advancePC, readReg64_advancePC,
+      writeReg64_readReg64_diff _ _ _ _ (by decide)]
     exact hs5_x0
   have hs14_x1 : s14.readReg64 (.gpr 1#5) = addr shEpNat := by
     rw [s14_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide),
@@ -3341,7 +3290,7 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
           read8_write64_outside _ _ houtSlot_fit _ _ (by unfold Within; dsimp only [shEpNat, outSlotNat] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)]
       · rw [s7_eq, State.advancePC, State.setMem, read64_write64_self _ shEpNat hshEp_fit]
     have hto := read64_toNat_eq_u64At s14.mem s14.mem.read8 (fun _ => rfl) shEpNat
-    rw [h64, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hNoOv] at hto
+    rw [h64, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hShiftedNoOv] at hto
     exact hto.symm
   have hs14_not_stk_load : ∀ {progB : Arm64.Program} (himg_sub : ∀ i, i < progB.code.length → image e (progB.base + BitVec.ofNat 64 i)),
       progB.CodeLoaded e.state.mem → progB.CodeLoaded s14.mem := fun {progB} himg_sub hcl =>
@@ -3349,21 +3298,12 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       have hw : ¬Within sp1.toNat 80 (progB.base + BitVec.ofNat 64 i) := fun h =>
         (hstkApart _ (hstk_80 _ h)).1 (himg_sub i hi)
       exact (hs14_out _ hw).trans (hmem0 _).symm) hs14_perm hs14_lazy
-  have hs14_mixLoad : (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset) [] Arm64.noSyscalls).CodeLoaded s14.mem := by
-    refine hs14_not_stk_load (fun i hi => ?_) hcl_mix0
-    change i < (Arm64.Program.ofWords (e.base + 92#64) (mixWords a.preset)).code.length at hi
-    rw [ofWords_code_length] at hi
-    rw [mixWords_length] at hi
-    have h48 : 4 * (match a.preset with | .mainnet => 12 | .minimal => 11) ≤ 48 := by cases a.preset <;> decide
-    have hi48 : i < 48 := by cases hp : a.preset <;> simp only [hp] at hi <;> omega
-    have h140_text : 92 + 48 ≤ presetTextBytes a.preset := by cases a.preset <;> decide
-    have h92 : (e.base + 92#64).toNat = e.base.toNat + 92 :=
-      bv_add_toNat (by rw [show (92#64 : BitVec 64).toNat = 92 from rfl]; omega)
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    unfold image Within
-    dsimp only [Arm64.Program.ofWords]
-    rw [bv_add_toNat (by rw [h92, hi_nat]; omega), h92, hi_nat, htext]
-    omega
+  have hs14_mixLoad := hs14_not_stk_load (progB :=
+      Arm64.Program.ofWords (mix e) (mixWords a.preset) [] Arm64.noSyscalls)
+        (fun i hi => mixByte himg0 hplaced (by
+          rw [ofWords_noSyscalls_code_length] at hi
+          exact lt_of_lt_of_le hi (mixCodeSize_le a.preset)))
+        hcl_mix0
   -- Call lantern_get_randao_mix at +92
   have hs14_epPerm : s14.mem.canRead (addr shEpNat) 8 = true :=
     canRead_of_perm_mono hs14_perm hs14_lazy _ _ (canRead8_of_canRead1 _ _ fun j hj =>
@@ -3396,23 +3336,26 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     exact (hstkApart _ hstk_p).2.1 (Or.inl (by
       unfold Within; unfold Fits at hStateFit
       rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega))
-  have hs14_outNotCode : ∀ k < 32, ¬Within (e.base + 92#64).toNat (4 * (mixWords a.preset).length) (addr (scratchOutNat + k)) := fun k hk hw => by
+  have hs14_outNotCode : ∀ k < 32, ¬Within ((mix e)).toNat (4 * (mixWords a.preset).length) (addr (scratchOutNat + k)) := fun k hk hw => by
     have hstk_p : stack e (addr (scratchOutNat + k)) := hstk_80 _ (by
       unfold Within; unfold Fits at hscr_fit; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       dsimp only [scratchOutNat, msgAddr]; rw [hsp1_nat]; omega)
-    have h92_lt_text : 92 < presetTextBytes a.preset := by cases a.preset <;> decide
-    have h92 : (e.base + 92#64).toNat = e.base.toNat + 92 :=
-      bv_add_toNat (by rw [show (92#64 : BitVec 64).toNat = 92 from rfl]; omega)
     apply (hstkApart _ hstk_p).1
-    unfold image Within; unfold Within at hw; rw [h92, mixWords_length] at hw; rw [htext]
-    cases hp : a.preset <;> simp only [hp, presetTextBytes, cryOff] at hw ⊢ <;> omega
+    unfold image Within at *
+    have hmixSize := mixCodeSize_le a.preset
+    have h0 := himg0.mixBeforeShort
+    have h1 := himg0.shortBeforeSeed
+    have h2 := himg0.seedBeforeCrypto
+    change e.base.toNat ≤ (addr (scratchOutNat + k)).toNat ∧
+      (addr (scratchOutNat + k)).toNat < e.base.toNat + 4 * (mixWords a.preset).length at hw
+    omega
   obtain ⟨fMix, evsMix, hWalkMix, hLenMix, hfm_run, hfm_pc, hfm_sp, hfm_spAl, _, hfm_x3, hfm_x4, hfm_regs,
       hfm_perm, hfm_lazy, hfm_out, hfm_in, hfm_evs, hfm_rd, hfm_wr⟩ :=
-    step_mix_call e.prog e.base a.preset s14 a.state shEpNat scratchOutNat hprog hs14_mixLoad
+    step_mix_call e.prog (mix e) (caller e) (callerLinkedWords e a.preset) a.preset s14 a.state shEpNat scratchOutNat hprog hs14_mixLoad
       hs14_run hs14_pc hs14_x0 hs14_x1 hs14_x2 hStateFit hshEp_fit hscr_fit
       hs14_epPerm hs14_srcPerm hs14_outPerm hs14_srcNotOut hs14_outNotCode
   -- Post-mix caller instructions: i14..i17
-  have hfm_pc_eq : fMix.pc = e.base + 56#64 := by rw [hfm_pc, s14_eq, readReg64_setPC]; exact writeReg64_readReg64_same _ 30#5 (by decide) _
+  have hfm_pc_eq : fMix.pc = (caller e) + 60#64 := by rw [hfm_pc, s14_eq, readReg64_setPC]; exact writeReg64_readReg64_same _ 30#5 (by decide) _
   have hfm_sp_eq : fMix.sp = sp1 := by rw [hfm_sp, hs14_sp]
   have hfm_spAl_eq : fMix.spAligned = true := by rw [hfm_spAl, hs14_spAl]
   have hfm_perm_e : ∀ p, fMix.mem.perm p = e.state.mem.perm p := fun p => (hfm_perm p).trans (hs14_perm p)
@@ -3427,54 +3370,118 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       have hw : ¬Within sp1.toNat 80 (progB.base + BitVec.ofNat 64 i) := fun h =>
         (hstkApart _ (hstk_80 _ h)).1 (himg_sub i hi)
       exact (hfm_outside_80 _ hw).trans (hmem0 _).symm) hfm_perm_e hfm_lazy_e
-  have hfm_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded fMix.mem := by
-    refine hfm_not_stk_load (fun i hi => ?_) hcl_caller0
-    have hi_lt_c : i < 4 * (callerLinkedWords a.preset).length :=
-      Nat.lt_of_lt_of_eq hi (ofWords_code_length e.base (callerLinkedWords a.preset))
-    rw [callerLinkedWords_length] at hi_lt_c
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-      (bv_add_toNat (by rw [hi_nat]; omega)).trans (by rw [hi_nat])
-    unfold image Within
-    rw [show (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base = e.base from rfl,
-      hadd, htext]
-    cases a.preset <;> simp [presetTextBytes, cryOff] at hplaced_fit ⊢ <;> omega
+  have hfm_caller_load := hfm_not_stk_load (progB := Arm64.Program.ofWords (caller e)
+      (callerLinkedWords e a.preset) [] Arm64.noSyscalls) (fun i hi =>
+        callerByte himg0 hplaced (by rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi; exact hi)) hcl_caller0
   -- Step 14: i14 (add x0, sp, #0x10)
   have hf14 : e.prog.fetchMem fMix.mem fMix.pc = some i14 :=
-    hfetch_caller fMix ⟨14, by decide⟩ i14 hfm_caller_load hfm_pc_eq (by simpa using dec_caller a.preset ⟨14, by decide⟩)
+    hfetch_caller fMix ⟨15, by decide⟩ i14 hfm_caller_load hfm_pc_eq (by simpa using dec_caller e a.preset ⟨15, by decide⟩)
   obtain ⟨s15, hs15_def⟩ : ∃ s15, s15 = e.prog.evalInst i14 fMix := ⟨_, rfl⟩
   have s15_eq : s15 = (fMix.writeReg64 (.gpr 0#5) (addr msgAddr)).advancePC := by
     rw [hs15_def, hprog]; dsimp only [Arm64.Program.evalInst, i14]
-    rw [exec_add_imm _ (.gpr 0#5) .sp 0x10#12 fMix, show fMix.readReg64 .sp = fMix.sp from rfl,
-      hfm_sp_eq, show (0x10#12 : BitVec 12).zeroExtend 64 = 0x10#64 from rfl, hmsg_eq]
+    rw [exec_add_imm _ (.gpr 0#5) .sp 0x14#12 fMix, show fMix.readReg64 .sp = fMix.sp from rfl,
+      hfm_sp_eq, show (0x14#12 : BitVec 12).zeroExtend 64 = 0x14#64 from rfl, hmsg_eq]
   have hs15_run : s15.status = .Running := by rw [s15_eq]; exact hfm_run
-  have hs15_pc : s15.pc = e.base + 60#64 := by rw [s15_eq, pc_advancePC, pc_writeReg64, hfm_pc_eq, BitVec.add_assoc]; rfl
+  have hs15_pc : s15.pc = (caller e) + 64#64 := by rw [s15_eq, pc_advancePC, pc_writeReg64, hfm_pc_eq, BitVec.add_assoc]; rfl
   have hs15_sp : s15.sp = sp1 := by rw [s15_eq]; exact hfm_sp_eq
   have hs15_spAl : s15.spAligned = true := by rw [s15_eq]; exact hfm_spAl_eq
   have hs15_mem : s15.mem = fMix.mem := by rw [s15_eq]; rfl
-  -- Step 15: i15 (mov x1, #44)
+  -- Store the public byte count, then pass its stack address in x1.
   have hf15 : e.prog.fetchMem s15.mem s15.pc = some i15 :=
-    hfetch_caller s15 ⟨15, by decide⟩ i15 (by rw [hs15_mem]; exact hfm_caller_load) hs15_pc (by simpa using dec_caller a.preset ⟨15, by decide⟩)
-  obtain ⟨s16, hs16_def⟩ : ∃ s16, s16 = e.prog.evalInst i15 s15 := ⟨_, rfl⟩
-  have s16_eq : s16 = (s15.writeReg64 (.gpr 1#5) 44#64).advancePC := by
-    rw [hs16_def, hprog]; dsimp only [Arm64.Program.evalInst, i15]
+    hfetch_caller s15 ⟨16, by decide⟩ i15 (by rw [hs15_mem]; exact hfm_caller_load)
+      hs15_pc (by simpa using dec_caller e a.preset ⟨16, by decide⟩)
+  obtain ⟨sCount, hsCount_def⟩ : ∃ s, s = e.prog.evalInst i15 s15 := ⟨_, rfl⟩
+  have sCount_eq : sCount = (s15.writeReg64 (.gpr 1#5) 44#64).advancePC := by
+    rw [hsCount_def, hprog]; dsimp only [Arm64.Program.evalInst, i15]
     rw [exec_movz_64 _ (.gpr 1#5) 0x2c#16 s15]; rfl
-  have hs16_run : s16.status = .Running := by rw [s16_eq]; exact hs15_run
-  have hs16_pc : s16.pc = e.base + 64#64 := by rw [s16_eq, pc_advancePC, pc_writeReg64, hs15_pc, BitVec.add_assoc]; rfl
-  have hs16_sp : s16.sp = sp1 := by rw [s16_eq]; exact hs15_sp
-  have hs16_spAl : s16.spAligned = true := by rw [s16_eq]; exact hs15_spAl
-  have hs16_mem : s16.mem = fMix.mem := by rw [s16_eq]; exact hs15_mem
+  have hsCount_run : sCount.status = .Running := by rw [sCount_eq]; exact hs15_run
+  have hsCount_pc : sCount.pc = caller e + 68#64 := by
+    rw [sCount_eq, pc_advancePC, pc_writeReg64, hs15_pc, BitVec.add_assoc]; rfl
+  have hsCount_sp : sCount.sp = sp1 := by rw [sCount_eq]; exact hs15_sp
+  have hsCount_spAl : sCount.spAligned = true := by rw [sCount_eq]; exact hs15_spAl
+  have hsCount_mem : sCount.mem = fMix.mem := by rw [sCount_eq]; exact hs15_mem
+  have hsCount_x1 : sCount.readReg64 (.gpr 1#5) = 44#64 := by
+    rw [sCount_eq, readReg64_advancePC]
+    exact writeReg64_readReg64_same _ _ (by decide) _
+  have hfStoreLength : e.prog.fetchMem sCount.mem sCount.pc = some iStoreLength :=
+    hfetch_caller sCount ⟨17, by decide⟩ iStoreLength (by rw [hsCount_mem]; exact hfm_caller_load)
+      hsCount_pc (by simpa using dec_caller e a.preset ⟨17, by decide⟩)
+  have hcwLength : sCount.mem.canWrite (sCount.sp + 0x40#64) 8 = true := by
+    rw [hsCount_mem, hsCount_sp]
+    exact (canWrite_of_perm_eq hfm_perm_e _ _).trans (canWrite8_of_canWrite1 _ _ fun j hj =>
+      (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (64 + j) (by omega))).2)
+  obtain ⟨sLenMem, hsLenMem_def⟩ : ∃ s, s = e.prog.evalInst iStoreLength sCount := ⟨_, rfl⟩
+  have sLenMem_eq : sLenMem = (sCount.setMem (fMix.mem.write64 (addr shEpNat) 44#64)).advancePC := by
+    rw [hsLenMem_def, hprog]; dsimp only [Arm64.Program.evalInst, iStoreLength]
+    rw [exec_str_sp_x64 _ 1#5 0x40#64 sCount hsCount_spAl hcwLength,
+      hsCount_sp, hshEp_eq, hsCount_x1, hsCount_mem]
+  have hsLenMem_run : sLenMem.status = .Running := by rw [sLenMem_eq]; exact hsCount_run
+  have hsLenMem_pc : sLenMem.pc = caller e + 72#64 := by
+    rw [sLenMem_eq, pc_advancePC, pc_setMem, hsCount_pc, BitVec.add_assoc]; rfl
+  have hsLenMem_sp : sLenMem.sp = sp1 := by rw [sLenMem_eq]; exact hsCount_sp
+  have hsLenMem_spAl : sLenMem.spAligned = true := by rw [sLenMem_eq]; exact hsCount_spAl
+  have hsLenMem_mem : sLenMem.mem = fMix.mem.write64 (addr shEpNat) 44#64 := by
+    rw [sLenMem_eq]; rfl
+  have hLenPres : ∀ p, ¬Within shEpNat 8 p → sLenMem.mem.read8 p = fMix.mem.read8 p :=
+    fun p hp => by
+      rw [hsLenMem_mem]; exact read8_write64_outside _ _ hshEp_fit _ _ hp
+  have hLenStack : ∀ p, Within shEpNat 8 p → stack e p := fun p hp => by
+    apply hstk_80
+    unfold Within at hp ⊢; rw [hsp1_nat]; dsimp only [shEpNat] at hp; omega
+  have hLenPerm : ∀ p, sLenMem.mem.perm p = fMix.mem.perm p := fun p => by
+    rw [hsLenMem_mem, perm_write64]
+  have hLenLazy : ∀ p, fMix.mem.isLazyFree p = false → sLenMem.mem.isLazyFree p = false :=
+    fun p hp => by rw [hsLenMem_mem]; exact isLazyFree_write64_false _ _ _ _ hp
+  have hLenLoad : ∀ {progB : Arm64.Program},
+      (∀ i, i < progB.code.length → image e (progB.base + BitVec.ofNat 64 i)) →
+      progB.CodeLoaded fMix.mem → progB.CodeLoaded sLenMem.mem :=
+    fun himg_sub hcl => codeLoaded_of_mem_eq hcl
+      (fun i hi => hLenPres _ (fun hp => (hstkApart _ (hLenStack _ hp)).1 (himg_sub i hi)))
+      hLenPerm hLenLazy
+  have hLenCaller := hLenLoad (progB := Arm64.Program.ofWords (caller e)
+      (callerLinkedWords e a.preset) [] Arm64.noSyscalls) (fun i hi =>
+        callerByte himg0 hplaced (by rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi; exact hi))
+      hfm_caller_load
+  have hfLengthAddress : e.prog.fetchMem sLenMem.mem sLenMem.pc = some iLengthAddress :=
+    hfetch_caller sLenMem ⟨18, by decide⟩ iLengthAddress hLenCaller hsLenMem_pc
+      (by simpa using dec_caller e a.preset ⟨18, by decide⟩)
+  obtain ⟨s16, hs16_def⟩ : ∃ s, s = e.prog.evalInst iLengthAddress sLenMem := ⟨_, rfl⟩
+  have s16_eq : s16 = (sLenMem.writeReg64 (.gpr 1#5) (addr shEpNat)).advancePC := by
+    rw [hs16_def, hprog]; dsimp only [Arm64.Program.evalInst, iLengthAddress, i11]
+    rw [exec_add_imm _ (.gpr 1#5) .sp 0x40#12 sLenMem,
+      show sLenMem.readReg64 .sp = sLenMem.sp from rfl, hsLenMem_sp,
+      show (0x40#12 : BitVec 12).zeroExtend 64 = 0x40#64 from rfl, hshEp_eq]
+  have hs16_run : s16.status = .Running := by rw [s16_eq]; exact hsLenMem_run
+  have hs16_pc : s16.pc = caller e + 76#64 := by
+    rw [s16_eq, pc_advancePC, pc_writeReg64, hsLenMem_pc, BitVec.add_assoc]; rfl
+  have hs16_sp : s16.sp = sp1 := by rw [s16_eq]; exact hsLenMem_sp
+  have hs16_spAl : s16.spAligned = true := by rw [s16_eq]; exact hsLenMem_spAl
+  have hs16_mem : s16.mem = sLenMem.mem := by rw [s16_eq]; rfl
+  have hs16_reg (r : BitVec 5) (h : r ≠ 1#5) :
+      s16.readReg64 (.gpr r) = s15.readReg64 (.gpr r) := by
+    rw [s16_eq, readReg64_advancePC, writeReg64_readReg64_diff _ _ _ _ h,
+      sLenMem_eq, readReg64_advancePC, readReg64_setMem, sCount_eq, readReg64_advancePC,
+      writeReg64_readReg64_diff _ _ _ _ h]
+  have hs16_x1 : s16.readReg64 (.gpr 1#5) = addr shEpNat := by
+    rw [s16_eq, readReg64_advancePC]
+    exact writeReg64_readReg64_same _ _ (by decide) _
   -- Step 16: i16 (ldr x2, [sp, #72])
   have hf16 : e.prog.fetchMem s16.mem s16.pc = some i16 :=
-    hfetch_caller s16 ⟨16, by decide⟩ i16 (by rw [hs16_mem]; exact hfm_caller_load) hs16_pc (by simpa using dec_caller a.preset ⟨16, by decide⟩)
+    hfetch_caller s16 ⟨19, by decide⟩ i16 (by rw [hs16_mem]; exact hLenCaller) hs16_pc (by simpa using dec_caller e a.preset ⟨19, by decide⟩)
   have hcr16 : s16.mem.canRead (s16.sp + 0x48#64) 8 = true := by
     rw [hs16_mem, hs16_sp]
-    exact canRead_of_perm_mono hfm_perm_e hfm_lazy_e _ _ (canRead8_of_canRead1 _ _ fun j hj =>
+    exact canRead_of_perm_mono (fun p => (hLenPerm p).trans (hfm_perm_e p))
+      (fun p hp => hLenLazy p (hfm_lazy_e p hp)) _ _ (canRead8_of_canRead1 _ _ fun j hj =>
       (hstkPerm _ (by rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact hstk_in (72 + j) (by omega))).1)
   have hs16_outSlot : s16.mem.read64 (addr outSlotNat) = addr a.out := by
     rw [hs16_mem]
     refine read64_of_read8_eq _ s8.mem (addr outSlotNat) (fun j hj => ?_) |>.trans ?_
-    · rw [addr_add_nat outSlotNat j (by unfold Fits at houtSlot_fit; omega)]
+    · rw [addr_add_nat outSlotNat j (by unfold Fits at houtSlot_fit; omega),
+        hLenPres _ (by
+          unfold Within
+          dsimp only [outSlotNat, shEpNat] at *
+          rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          omega)]
       rw [hfm_out _ (by unfold Within; dsimp only [scratchOutNat, outSlotNat, msgAddr] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega),
         hs14_mem, s11_eq, State.advancePC, State.setMem,
         read8_write64_outside _ _ hmsg4_fit _ _ (by unfold Within; dsimp only [outSlotNat, msgAddr] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega),
@@ -3488,34 +3495,50 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [exec_ldr_sp_x64 _ 2#5 0x48#64 s16 hs16_spAl hcr16, hs16_sp, houtSlot_eq, hs16_outSlot]
   -- Step 17: i17 (bl shaOff)
   have hs17_run : s17.status = .Running := by rw [s17_eq]; exact hs16_run
-  have hs17_pc : s17.pc = e.base + 68#64 := by rw [s17_eq, pc_advancePC, pc_writeReg64, hs16_pc, BitVec.add_assoc]; rfl
-  have hs17_mem : s17.mem = fMix.mem := by rw [s17_eq]; exact hs16_mem
-  have hf17 : e.prog.fetchMem s17.mem s17.pc = some (i17 a.preset) :=
-    hfetch_caller s17 ⟨17, by decide⟩ (i17 a.preset) (by rw [hs17_mem]; exact hfm_caller_load) hs17_pc (by simpa using dec_caller a.preset ⟨17, by decide⟩)
-  obtain ⟨sPre, hsPre_def⟩ : ∃ sPre, sPre = e.prog.evalInst (i17 a.preset) s17 := ⟨_, rfl⟩
-  have sPre_eq : sPre = (s17.writeReg64 (.gpr 30#5) (e.base + 72#64)).setPC (e.base + BitVec.ofNat 64 (shaOff a.preset)) := by
-    rw [hsPre_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i17, Reg.lr, shaOff]
-    cases a.preset <;> simp only [hs17_pc, BitVec.add_assoc] <;> rfl
-  have hsPre_mem : sPre.mem = fMix.mem := by rw [sPre_eq]; exact hs17_mem
+  have hs17_pc : s17.pc = (caller e) + 80#64 := by rw [s17_eq, pc_advancePC, pc_writeReg64, hs16_pc, BitVec.add_assoc]; rfl
+  have hs17_mem : s17.mem = sLenMem.mem := by rw [s17_eq]; exact hs16_mem
+  have hf17 : e.prog.fetchMem s17.mem s17.pc = some (i17 e) :=
+    hfetch_caller s17 ⟨20, by decide⟩ (i17 e) (by rw [hs17_mem]; exact hLenCaller) hs17_pc (by simpa using dec_caller e a.preset ⟨20, by decide⟩)
+  obtain ⟨sPre, hsPre_def⟩ : ∃ sPre, sPre = e.prog.evalInst (i17 e) s17 := ⟨_, rfl⟩
+  have sPre_eq : sPre = (s17.writeReg64 (.gpr 30#5) ((caller e) + 84#64)).setPC ((short e)) := by
+    rw [hsPre_def, hprog]; change (s17.writeReg64 (.gpr 30#5) (s17.pc + 4#64)).setPC
+      (s17.pc + ((shortImm e).signExtend 64 <<< 2)) = _
+    rw [hs17_pc, himg0.shortTarget, BitVec.add_assoc]; rfl
+  have hsPre_mem : sPre.mem = sLenMem.mem := by rw [sPre_eq]; exact hs17_mem
   have hsPre_sp : sPre.sp = sp1 := by rw [sPre_eq, s17_eq]; exact hs16_sp
   -- Check seedMsgBytes at sPre.mem
-  have hmsg_bytes : bytesAt sPre.mem.read8 (sp0.toNat - 64) 44 = seedMsgBytes m a := by
+  have hmsg_bytes : bytesAt sPre.mem.read8 (sp0.toNat - 60) 44 = seedMsgBytes m a := by
     change bytesAt sPre.mem.read8 msgAddr 44 = seedMsgBytes m a
     refine seedMsgBytes_eq_of_parts sPre.mem.read8 m a msgAddr hmsg_fit hDomFit hNoOvV ?_ ?_ ?_
     · intro j hj
-      rw [hsPre_mem, hfm_out _ (by unfold Within; dsimp only [scratchOutNat] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]; omega)]
+      rw [hsPre_mem, hLenPres _ (by
+        unfold Within
+        dsimp only [msgAddr, shEpNat] at *
+        rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]
+        omega),
+        hfm_out _ (by unfold Within; dsimp only [scratchOutNat] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]; omega)]
       rw [hs14_mem, s11_eq, State.advancePC, State.setMem,
         read8_write64_outside _ _ hmsg4_fit _ _ (by unfold Within; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]; omega)]
       rw [s10_eq, State.advancePC, State.setMem, read32_write32_byte_eq s8.mem s8.mem a.domain_type msgAddr hDomFit hmsg_fit4 j hj]
       rw [hs8_out _ fun hw => (hstkApart _ (hstk_80 _ hw)).2.1 (Or.inr (Or.inr (by
         unfold Within; unfold Fits at hDomFit; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)))]
     · intro j hj
-      rw [hsPre_mem, hfm_out _ (by unfold Within; dsimp only [scratchOutNat] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]; omega)]
+      rw [hsPre_mem, hLenPres _ (by
+        unfold Within
+        dsimp only [msgAddr, shEpNat] at *
+        rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]
+        omega),
+        hfm_out _ (by unfold Within; dsimp only [scratchOutNat] at *; rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]; omega)]
       rw [hs14_mem, s11_eq, State.advancePC, State.setMem]
       exact read8_write64_u64LE_byte s10.mem (msgAddr + 4) hmsg4_fit (u64At m a.epoch)
         (Lantern.Reference.GetRandaoMix.u64At_lt m a.epoch) j hj
     · intro j hj
-      rw [hsPre_mem, show msgAddr + 12 + j = scratchOutNat + j by rfl]
+      rw [hsPre_mem, hLenPres _ (by
+        unfold Within
+        dsimp only [msgAddr, shEpNat] at *
+        rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]
+        omega),
+        show msgAddr + 12 + j = scratchOutNat + j by rfl]
       rw [hfm_in j hj, hs14_shEp_val]
       have hidx : (u64At m a.epoch + seedLookaheadOffset a.preset) % epochsPerHistoricalVector a.preset <
           epochsPerHistoricalVector a.preset := Nat.mod_lt _ (by cases a.preset <;> decide)
@@ -3533,7 +3556,8 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
   have hsPre_slot0 : sPre.mem.read64 sp1 = e.state.readReg64 (.gpr 29#5) := by
     rw [hsPre_mem, ← hs5_slot0]
     refine read64_of_read8_eq _ s5.mem sp1 fun j hj => ?_
-    rw [hfm_out _ (by unfold Within; rw [hslot0_nat j hj]; dsimp only [scratchOutNat, msgAddr]; omega)]
+    rw [hLenPres _ (by unfold Within; rw [hslot0_nat j hj]; dsimp only [shEpNat]; omega),
+      hfm_out _ (by unfold Within; rw [hslot0_nat j hj]; dsimp only [scratchOutNat, msgAddr]; omega)]
     rw [hs14_mem, s11_eq, State.advancePC, State.setMem,
       read8_write64_outside _ _ hmsg4_fit _ _ (by unfold Within; rw [hslot0_nat j hj]; dsimp only [msgAddr]; omega)]
     rw [s10_eq, State.advancePC, State.setMem,
@@ -3545,7 +3569,8 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
   have hsPre_slot8 : sPre.mem.read64 (sp1 + 8#64) = e.state.readReg64 (.gpr 30#5) := by
     rw [hsPre_mem, ← hs5_slot8]
     refine read64_of_read8_eq _ s5.mem (sp1 + 8#64) fun j hj => ?_
-    rw [hfm_out _ (by unfold Within; rw [hslot8_nat j hj]; dsimp only [scratchOutNat, msgAddr]; omega)]
+    rw [hLenPres _ (by unfold Within; rw [hslot8_nat j hj]; dsimp only [shEpNat]; omega),
+      hfm_out _ (by unfold Within; rw [hslot8_nat j hj]; dsimp only [scratchOutNat, msgAddr]; omega)]
     rw [hs14_mem, s11_eq, State.advancePC, State.setMem,
       read8_write64_outside _ _ hmsg4_fit _ _ (by unfold Within; rw [hslot8_nat j hj]; dsimp only [msgAddr]; omega)]
     rw [s10_eq, State.advancePC, State.setMem,
@@ -3554,14 +3579,22 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       read8_write64_outside _ _ houtSlot_fit _ _ (by unfold Within; rw [hslot8_nat j hj]; dsimp only [outSlotNat]; omega)]
     rw [s7_eq, State.advancePC, State.setMem,
       read8_write64_outside _ _ hshEp_fit _ _ (by unfold Within; rw [hslot8_nat j hj]; dsimp only [shEpNat]; omega)]
+  have hsPre_count : u64At sPre.mem.read8 shEpNat = 44 := by
+    have hcount : sPre.mem.read64 (addr shEpNat) = 44#64 :=
+      (congrArg (fun mem : Arm64.Memory => mem.read64 (addr shEpNat)) (hsPre_mem.trans hsLenMem_mem)).trans
+        (read64_write64_self fMix.mem shEpNat hshEp_fit _)
+    calc
+      _ = (sPre.mem.read64 (addr shEpNat)).toNat :=
+        (read64_toNat_eq_u64At sPre.mem sPre.mem.read8 (fun _ => rfl) shEpNat).symm
+      _ = 44 := congrArg BitVec.toNat hcount
   -- Combine DWalk
-  let evsMid := [mkEvent i14 fMix, mkEvent i15 s15, mkEvent i16 s16, mkEvent (i17 a.preset) s17]
+  let evsMid := [mkEvent i14 fMix, mkEvent i15 s15, mkEvent iStoreLength sCount, mkEvent iLengthAddress sLenMem, mkEvent i16 s16, mkEvent (i17 e) s17]
   let evsPre1 := [mkEvent i0 e.state, mkEvent i1 (e.prog.evalInst i0 e.state),
     mkEvent i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state)),
     mkEvent (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))),
     mkEvent i4 (e.prog.evalInst (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state)))),
-    mkEvent i5 s5, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
-    mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12, mkEvent i13 s13]
+    mkEvent i5 s5, mkEvent iSubtract sBeforeSub, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
+    mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12, mkEvent (i13 e) s13]
   have hPreMix_wrap : ∀ (evsRest : List Event) (f : Arm64.State),
       DWalk e.prog e.mkEvent 0 fMix f evsRest →
       DWalk e.prog e.mkEvent 0 e.state f (evsPre1 ++ evsMix ++ evsRest) := by
@@ -3569,12 +3602,13 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rw [List.append_assoc]
     have hw' : DWalk e.prog mkEvent 0 fMix f evsRest := by rw [← hmk]; exact hw
     have hbind := dwalk_bind0 hWalkMix hw'
-    have hstep13 : DWalk e.prog mkEvent 0 s13 f (mkEvent i13 s13 :: (evsMix ++ evsRest)) :=
-      .step hs13_run hf13 (by decide) (by rw [depthAfter_call 0 rfl, ← hs14_def]; exact hbind)
+    have hstep13 : DWalk e.prog mkEvent 0 s13 f (mkEvent (i13 e) s13 :: (evsMix ++ evsRest)) :=
+      .step hs13_run hf13 (by simp [isReturn]) (by rw [depthAfter_call 0 rfl, ← hs14_def]; exact hbind)
     have hw_5 : DWalk e.prog mkEvent 0 s5 f
-        ([mkEvent i5 s5, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
-          mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12] ++ (mkEvent i13 s13 :: (evsMix ++ evsRest))) := by
+        ([mkEvent i5 s5, mkEvent iSubtract sBeforeSub, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
+          mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12] ++ (mkEvent (i13 e) s13 :: (evsMix ++ evsRest))) := by
       refine dwalk_flat_step hs5_run hf5 (by decide) (by decide) ?_
+      rw [← hsBeforeSub_def]; refine dwalk_flat_step hsBeforeSub_run hfSub (by decide) (by decide) ?_
       rw [← hs6_def]; refine dwalk_flat_step hs6_run hf6 (by decide) (by decide) ?_
       rw [← hs7_def]; refine dwalk_flat_step hs7_run hf7 (by decide) (by decide) ?_
       rw [← hs8_def]; refine dwalk_flat_step hs8_run hf8 (by decide) (by decide) ?_
@@ -3583,65 +3617,52 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       rw [← hs11_def]; refine dwalk_flat_step hs11_run hf11 (by decide) (by decide) ?_
       rw [← hs12_def]; exact dwalk_flat_step hs12_run hf12 (by decide) (by decide) (by rw [← hs13_def]; exact hstep13)
     simpa [evsPre1, List.append_assoc, hmk] using hs5_wrap _ f (by rw [hmk]; exact hw_5)
-  refine ⟨sPre, evsPre1 ++ evsMix ++ evsMid, fun evsPost f hw => ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨sPre, evsPre1 ++ evsMix ++ evsMid, fun evsPost f hw => ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have hw_mid : DWalk e.prog mkEvent 0 fMix f (evsMid ++ evsPost) := by
       rw [hmk] at hw
       refine dwalk_flat_step hfm_run hf14 (by decide) (by decide) ?_
       rw [← hs15_def]; refine dwalk_flat_step hs15_run hf15 (by decide) (by decide) ?_
+      rw [← hsCount_def]; refine dwalk_flat_step hsCount_run hfStoreLength (by decide) (by decide) ?_
+      rw [← hsLenMem_def]; refine dwalk_flat_step hsLenMem_run hfLengthAddress (by decide) (by decide) ?_
       rw [← hs16_def]; refine dwalk_flat_step hs16_run hf16 (by decide) (by decide) ?_
-      have hdc : depthAfter (i17 a.preset) 0 = 1 := by cases a.preset <;> rfl
-      have hw_pre : DWalk e.prog mkEvent (depthAfter (i17 a.preset) 0) (e.prog.evalInst (i17 a.preset) s17) f evsPost := by
+      have hdc : depthAfter (i17 e) 0 = 1 := by cases a.preset <;> rfl
+      have hw_pre : DWalk e.prog mkEvent (depthAfter (i17 e) 0) (e.prog.evalInst (i17 e) s17) f evsPost := by
         rw [hdc, ← hsPre_def]; exact hw
-      rw [← hs17_def]; exact .step hs17_run hf17 (by cases a.preset <;> decide) hw_pre
+      rw [← hs17_def]; exact .step hs17_run hf17 (by simp [isReturn]) hw_pre
     have hcomb := hPreMix_wrap (evsMid ++ evsPost) f (by rw [hmk]; exact hw_mid)
     simpa [List.append_assoc] using hcomb
   · rw [sPre_eq]; exact hs17_run
   · rw [sPre_eq]; rfl
   · exact hsPre_sp
-  · rw [hsPre_mem]; refine hfm_not_stk_load (fun i hi => ?_) hcl_sha0
-    change i < (Arm64.Program.ofWords (e.base + BitVec.ofNat 64 (shaOff a.preset)) shaLinkedWords).code.length at hi
-    rw [ofWords_code_length, shaLinkedWords_length] at hi
-    have hsha_le : shaOff a.preset + 80 ≤ presetTextBytes a.preset := by cases a.preset <;> decide
-    have hsha_lt : shaOff a.preset < 2 ^ 64 := by omega
-    have hsha_nat : (BitVec.ofNat 64 (shaOff a.preset)).toNat = shaOff a.preset := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsha_lt]
-    have hsOff : (e.base + BitVec.ofNat 64 (shaOff a.preset)).toNat = e.base.toNat + shaOff a.preset :=
-      (bv_add_toNat (by rw [hsha_nat]; omega)).trans (by rw [hsha_nat])
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    unfold image Within
-    dsimp only [Arm64.Program.ofWords]
-    rw [bv_add_toNat (by rw [hsOff, hi_nat]; omega), hsOff, hi_nat, htext]
-    omega
-  · rw [hsPre_mem]; refine hfm_not_stk_load (fun i hi => ?_) hcryLoad
-    have hlen : (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).code.length = 896 :=
-      Crypto.ARM64.Imported.program_code_length _
-    rw [hlen] at hi
-    have hcry_le : cryOff a.preset + 896 = presetTextBytes a.preset := rfl
-    have hcry_lt : cryOff a.preset < 2 ^ 64 := by cases a.preset <;> decide
-    have hcry_nat : (BitVec.ofNat 64 (cryOff a.preset)).toNat = cryOff a.preset := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcry_lt]
-    have hcOff : (e.base + BitVec.ofNat 64 (cryOff a.preset)).toNat = e.base.toNat + cryOff a.preset :=
-      (bv_add_toNat (by rw [hcry_nat]; omega)).trans (by rw [hcry_nat])
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    unfold image Within
-    rw [show (Crypto.ARM64.Imported.program (e.base + BitVec.ofNat 64 (cryOff a.preset))).base = e.base + BitVec.ofNat 64 (cryOff a.preset) from rfl]
-    rw [bv_add_toNat (by rw [hcOff, hi_nat]; omega), hcOff, hi_nat, htext]
-    omega
-  · exact hsPre_mem ▸ hfm_caller_load
-  · intro p; rw [hsPre_mem]; exact hfm_perm_e p
-  · intro p hp; rw [hsPre_mem]; exact hfm_lazy_e p hp
-  · intro p hp; rw [hsPre_mem]; exact hfm_outside_80 p hp
+  · rw [hsPre_mem]
+    have hbytes : ∀ i, i < (shortProg e).code.length →
+        image e ((shortProg e).base + BitVec.ofNat 64 i) := fun i hi =>
+      shortByte himg0 hplaced (by
+        change i < (Arm64.Program.ofWords (short e) (shaLinkedWords e)).code.length at hi
+        rw [ofWords_code_length, shaLinkedWords_length] at hi; exact hi)
+    exact hLenLoad hbytes (hfm_not_stk_load hbytes hcl_sha0)
+  · rw [hsPre_mem]
+    have hbytes : ∀ i, i < (Crypto.ARM64.Imported.program (crypto e)).code.length →
+        image e ((Crypto.ARM64.Imported.program (crypto e)).base + BitVec.ofNat 64 i) := fun i hi =>
+      cryptoByte himg0 hplaced (by rwa [Crypto.ARM64.Imported.program_code_length] at hi)
+    exact hLenLoad hbytes (hfm_not_stk_load hbytes hcryLoad)
+  · rw [hsPre_mem]; exact hLenCaller
+  · intro p; rw [hsPre_mem]; exact (hLenPerm p).trans (hfm_perm_e p)
+  · intro p hp; rw [hsPre_mem]; exact hLenLazy p (hfm_lazy_e p hp)
+  · intro p hp; rw [hsPre_mem, hLenPres _ (fun h => hp (by
+      unfold Within at h ⊢; rw [hsp1_nat]; dsimp only [shEpNat] at h; omega))]
+    exact hfm_outside_80 p hp
   · exact hsPre_slot0
   · exact hsPre_slot8
   · exact hmsg_bytes
+  · exact hsPre_count
   · intro k hk
     have hnon : ∀ r : BitVec 5, r ≠ 0#5 → r ≠ 1#5 → r ≠ 2#5 → r ≠ 3#5 → r ≠ 4#5 → r ≠ 9#5 →
         r ≠ 10#5 → r ≠ 16#5 → r ≠ 17#5 → r ≠ 29#5 → r ≠ 30#5 → r ≠ 31#5 →
         sPre.readReg64 (.gpr r) = e.state.readReg64 (.gpr r) := by
       intro r hr0 hr1 hr2 hr3 hr4 hr9 hr10 hr16 hr17 hr29 hr30 hr31
       rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ hr30, s17_eq, readReg64_advancePC,
-        writeReg64_readReg64_diff _ _ _ _ hr2, s16_eq, readReg64_advancePC,
-        writeReg64_readReg64_diff _ _ _ _ hr1, s15_eq, readReg64_advancePC,
+        writeReg64_readReg64_diff _ _ _ _ hr2, hs16_reg _ hr1, s15_eq, readReg64_advancePC,
         writeReg64_readReg64_diff _ _ _ _ hr0, hfm_regs r hr0 hr3 hr4 hr16 hr17 hr31,
         s14_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ hr30, s13_eq, readReg64_advancePC,
         writeReg64_readReg64_diff _ _ _ _ hr2, s12_eq, readReg64_advancePC,
@@ -3649,33 +3670,31 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
         s10_eq, readReg64_advancePC, readReg64_setMem, s9_eq, readReg64_advancePC]
       dsimp only [State.writeReg32]
       rw [writeReg64_readReg64_diff _ _ _ _ hr10, s8_eq, readReg64_advancePC, readReg64_setMem,
-        s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC]
+        s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC, readReg64_advancePC,
+        writeReg64_readReg64_diff _ _ _ _ hr10]
       exact hs5_other r hr9 hr10 hr29 hr31
     rcases hk with hk8 | rfl
     · have hk_cases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
       rcases hk_cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · simp only [argReg, ↓reduceIte]
         rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s16_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s15_eq, readReg64_advancePC]
+          writeReg64_readReg64_diff _ _ _ _ (by decide), hs16_reg _ (by decide), s15_eq, readReg64_advancePC]
         exact writeReg64_readReg64_same _ 0#5 (by decide) _
       · simp only [argReg, ↓reduceIte]
         rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s16_eq, readReg64_advancePC]
-        exact writeReg64_readReg64_same _ 1#5 (by decide) _
+          writeReg64_readReg64_diff _ _ _ _ (by decide)]
+        exact hs16_x1
       · simp only [argReg, ↓reduceIte]
         rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC]
         exact writeReg64_readReg64_same _ 2#5 (by decide) _
       · simp only [argReg, ↓reduceIte]
         rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s16_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s15_eq, readReg64_advancePC,
+          writeReg64_readReg64_diff _ _ _ _ (by decide), hs16_reg _ (by decide), s15_eq, readReg64_advancePC,
           writeReg64_readReg64_diff _ _ _ _ (by decide), hfm_x3, hs14_shEp_val]
         rfl
       · simp only [argReg, ↓reduceIte]
         rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s16_eq, readReg64_advancePC,
-          writeReg64_readReg64_diff _ _ _ _ (by decide), s15_eq, readReg64_advancePC,
+          writeReg64_readReg64_diff _ _ _ _ (by decide), hs16_reg _ (by decide), s15_eq, readReg64_advancePC,
           writeReg64_readReg64_diff _ _ _ _ (by decide), hfm_x4, hs14_shEp_val]
         rfl
       · simp only [argReg, ↓reduceIte]
@@ -3692,8 +3711,7 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     rcases (by omega : k = 29 ∨ (19 ≤ k ∧ k ≤ 28)) with rfl | ⟨hk1', hk2'⟩
     · rw [show argReg 29 = .gpr 29#5 from rfl]; simp only [↓reduceIte]
       rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC,
-        writeReg64_readReg64_diff _ _ _ _ (by decide), s16_eq, readReg64_advancePC,
-        writeReg64_readReg64_diff _ _ _ _ (by decide), s15_eq, readReg64_advancePC,
+        writeReg64_readReg64_diff _ _ _ _ (by decide), hs16_reg _ (by decide), s15_eq, readReg64_advancePC,
         writeReg64_readReg64_diff _ _ _ _ (by decide), hfm_regs 29#5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
         s14_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s13_eq, readReg64_advancePC,
         writeReg64_readReg64_diff _ _ _ _ (by decide), s12_eq, readReg64_advancePC,
@@ -3701,7 +3719,8 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
         s10_eq, readReg64_advancePC, readReg64_setMem, s9_eq, readReg64_advancePC]
       dsimp only [State.writeReg32]
       rw [writeReg64_readReg64_diff _ _ _ _ (by decide), s8_eq, readReg64_advancePC, readReg64_setMem,
-        s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC]
+        s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC, readReg64_advancePC,
+      writeReg64_readReg64_diff _ _ _ _ (by decide)]
       exact hs5_x29
     · have hk_ne : ∀ m : Nat, (m < 19 ∨ m = 29 ∨ m = 30 ∨ m = 31) → BitVec.ofNat 5 k ≠ BitVec.ofNat 5 m := by
         intro m hm heq
@@ -3717,8 +3736,7 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       have h30 := hk_ne 30 (Or.inr (Or.inr (Or.inl rfl))); have h31 := hk_ne 31 (Or.inr (Or.inr (Or.inr rfl)))
       change sPre.readReg64 (.gpr (BitVec.ofNat 5 k)) = e.state.readReg64 (.gpr (BitVec.ofNat 5 k))
       rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ h30, s17_eq, readReg64_advancePC,
-        writeReg64_readReg64_diff _ _ _ _ h2, s16_eq, readReg64_advancePC,
-        writeReg64_readReg64_diff _ _ _ _ h1, s15_eq, readReg64_advancePC,
+        writeReg64_readReg64_diff _ _ _ _ h2, hs16_reg _ h1, s15_eq, readReg64_advancePC,
         writeReg64_readReg64_diff _ _ _ _ h0, hfm_regs _ h0 h3 h4 h16 h17 h31,
         s14_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ h30, s13_eq, readReg64_advancePC,
         writeReg64_readReg64_diff _ _ _ _ h2, s12_eq, readReg64_advancePC,
@@ -3726,11 +3744,11 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
         s10_eq, readReg64_advancePC, readReg64_setMem, s9_eq, readReg64_advancePC]
       dsimp only [State.writeReg32]
       rw [writeReg64_readReg64_diff _ _ _ _ h10, s8_eq, readReg64_advancePC, readReg64_setMem,
-        s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC]
+        s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC, readReg64_advancePC,
+        writeReg64_readReg64_diff _ _ _ _ h10]
       exact hs5_other _ h9 h10 h29 h31
   · rw [sPre_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s17_eq, readReg64_advancePC,
-      writeReg64_readReg64_diff _ _ _ _ (by decide), s16_eq, readReg64_advancePC,
-      writeReg64_readReg64_diff _ _ _ _ (by decide), s15_eq, readReg64_advancePC,
+      writeReg64_readReg64_diff _ _ _ _ (by decide), hs16_reg _ (by decide), s15_eq, readReg64_advancePC,
       writeReg64_readReg64_diff _ _ _ _ (by decide),
       hfm_regs 18#5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
       s14_eq, readReg64_setPC, writeReg64_readReg64_diff _ _ _ _ (by decide), s13_eq, readReg64_advancePC,
@@ -3739,14 +3757,16 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       s10_eq, readReg64_advancePC, readReg64_setMem, s9_eq, readReg64_advancePC]
     dsimp only [State.writeReg32]
     rw [writeReg64_readReg64_diff _ _ _ _ (by decide), s8_eq, readReg64_advancePC, readReg64_setMem,
-      s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC]
+      s7_eq, readReg64_advancePC, readReg64_setMem, s6_eq, readReg64_advancePC, readReg64_advancePC,
+      writeReg64_readReg64_diff _ _ _ _ (by decide)]
     exact hs5_other 18#5 (by decide) (by decide) (by decide) (by decide)
   · simp [evsPre1, evsMid, hLenMix]; cases a.preset <;> decide
   · have hcalls_app : ∀ l1 l2 : List Event, Contract.calls e (l1 ++ l2) = Contract.calls e l1 ++ Contract.calls e l2 := by
       intro l1 l2; unfold Contract.calls; exact List.filterMap_append
     have hcalls_pre1 : Contract.calls e evsPre1 = ["lantern_get_randao_mix"] := by
-      have ht13 : s13.pc + 0x28#64 = e.base + 92#64 := by rw [hs13_pc, BitVec.add_assoc]; rfl
-      simp [Contract.calls, evsPre1, mkEvent, i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13,
+      have ht13 : s13.pc + ((mixImm e).signExtend 64 <<< 2) = mix e := by
+        rw [hs13_pc, himg0.mixTarget]
+      simp [Contract.calls, evsPre1, mkEvent, i0, i1, i2, i3, i4, i5, iSubtract, i6, i7, i8, i9, i10, i11, i12, i13,
         ht13, hcnMix]
     have hcalls_mix : Contract.calls e evsMix = [] := by
       unfold Contract.calls
@@ -3754,10 +3774,9 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       intro ev hev
       simp [(hfm_evs ev hev).2]
     have hcalls_mid : Contract.calls e evsMid = ["lantern_sha256_short"] := by
-      have ht17 : s17.pc + (match a.preset with | .mainnet => 0x48#64 | .minimal => 0x44#64) =
-          e.base + BitVec.ofNat 64 (shaOff a.preset) := by
-        rw [hs17_pc, BitVec.add_assoc]; cases a.preset <;> rfl
-      simp [Contract.calls, evsMid, mkEvent, i14, i15, i16, i17, ht17, hcnSha]
+      have ht17 : s17.pc + ((shortImm e).signExtend 64 <<< 2) = short e := by
+        rw [hs17_pc, himg0.shortTarget]
+      simp [Contract.calls, evsMid, mkEvent, i14, i15, iStoreLength, iLengthAddress, i11, i16, i17, ht17, hcnSha]
     rw [hcalls_app, hcalls_app, hcalls_pre1, hcalls_mix, hcalls_mid]
     rfl
   · intro ev hev
@@ -3767,13 +3786,14 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
     simp only [List.mem_append] at hev
     rcases hev with (hev1 | hevM) | hevMid
     · simp only [evsPre1, List.mem_cons, List.not_mem_nil, or_false] at hev1
-      rcases hev1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rcases hev1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact hs5_low _ (by simp)
       · exact hs5_low _ (by simp)
       · exact hs5_low _ (by simp)
       · exact hs5_low _ (by simp)
       · exact hs5_low _ (by simp)
       · change (e.state.sp - s5.sp).toNat ≤ 80; rw [hs5_sp, h80]
+      · change (e.state.sp - sBeforeSub.sp).toNat ≤ 80; rw [sBeforeSub_eq]; change (e.state.sp - s5.sp).toNat ≤ 80; rw [hs5_sp, h80]
       · change (e.state.sp - s6.sp).toNat ≤ 80; rw [hs6_sp, h80]
       · change (e.state.sp - s7.sp).toNat ≤ 80; rw [hs7_sp, h80]
       · change (e.state.sp - s8.sp).toNat ≤ 80; rw [hs8_sp, h80]
@@ -3784,9 +3804,11 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       · change (e.state.sp - s13.sp).toNat ≤ 80; rw [hs13_sp, h80]
     · rw [(hfm_evs ev hevM).1, hs14_sp, h80]
     · simp only [evsMid, List.mem_cons, List.not_mem_nil, or_false] at hevMid
-      rcases hevMid with rfl | rfl | rfl | rfl
+      rcases hevMid with rfl | rfl | rfl | rfl | rfl | rfl
       · change (e.state.sp - fMix.sp).toNat ≤ 80; rw [hfm_sp_eq, h80]
       · change (e.state.sp - s15.sp).toNat ≤ 80; rw [hs15_sp, h80]
+      · change (e.state.sp - sCount.sp).toNat ≤ 80; rw [hsCount_sp, h80]
+      · change (e.state.sp - sLenMem.sp).toNat ≤ 80; rw [hsLenMem_sp, h80]
       · change (e.state.sp - s16.sp).toNat ≤ 80; rw [hs16_sp, h80]
       · change (e.state.sp - s17.sp).toNat ≤ 80; rw [s17_eq]; change (e.state.sp - s16.sp).toNat ≤ 80; rw [hs16_sp, h80]
   · have hdb_app : ∀ (b : Bool) (l1 l2 : List Event),
@@ -3801,16 +3823,16 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
           mkEvent i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state)),
           mkEvent (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))),
           mkEvent i4 (e.prog.evalInst (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state)))),
-          mkEvent i5 s5, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
-          mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12, mkEvent i13 s13] =
+          mkEvent i5 s5, mkEvent iSubtract sBeforeSub, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
+          mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12, mkEvent (i13 e) s13] =
         [mkEvent i0 e.state, mkEvent i1 (e.prog.evalInst i0 e.state),
           mkEvent i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state)),
           mkEvent (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))),
           mkEvent i4 (e.prog.evalInst (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))))] ++
-        [mkEvent i5 s5, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
-          mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12, mkEvent i13 s13] from rfl]
+        [mkEvent i5 s5, mkEvent iSubtract sBeforeSub, mkEvent i6 s6, mkEvent i7 s7, mkEvent i8 s8, mkEvent i9 s9,
+          mkEvent i10 s10, mkEvent i11 s11, mkEvent i12 s12, mkEvent (i13 e) s13] from rfl]
       simp only [List.flatMap_append, List.filter_append, hs5_rd]
-      simp [mkEvent, dataAccesses, evalAddrMode, i5, i6, i7, i8, i9, i10, i11, i12, i13,
+      simp [mkEvent, dataAccesses, evalAddrMode, i5, iSubtract, i6, i7, i8, i9, i10, i11, i12,
         hs8_x2, MemWidth.bytes, DataAccess.addresses]
     have hrd_mix : Contract.dataBytes e false evsMix =
         (((List.range 8).map fun j => addr (a.state + randaoMixesOffset a.preset +
@@ -3837,9 +3859,9 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
       simp only [List.append_assoc]
     have hrd_mid : Contract.dataBytes e false evsMid = [] := by
       dsimp only [Contract.dataBytes, evsMid]
-      simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filter_cons, List.filter_nil,
-        mkEvent, dataAccesses, evalAddrMode, i14, i15, i16, i17,
-        MemWidth.bytes, beq_self_eq_true, ↓reduceIte, List.nil_append]
+      simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        mkEvent, dataAccesses, evalAddrMode, i14, i15, iStoreLength, iLengthAddress, i11, i16,
+        MemWidth.bytes, List.nil_append]
       rw [show s16.readReg64 Reg.sp = sp1 from hs16_sp, houtSlot_eq]
       exact filter_stack_range_eq_nil e _ 8 fun j hj => hstk_80 _ (by
         unfold Within; rw [addr_add_nat outSlotNat j (by unfold Fits at houtSlot_fit; omega),
@@ -3879,8 +3901,8 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
         unfold Within; rw [addr_add_nat (msgAddr + 4) j (by unfold Fits at hmsg_fit; omega),
           addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg_fit; omega)]
         dsimp only [msgAddr]; rw [hsp1_nat]; omega)
-      have h_i5 : Contract.dataBytes e true [mkEvent i5 s5] = [] := by
-        simp [Contract.dataBytes, mkEvent, dataAccesses, i5]
+      have h_i5 : Contract.dataBytes e true [mkEvent i5 s5, mkEvent iSubtract sBeforeSub] = [] := by
+        simp [Contract.dataBytes, mkEvent, dataAccesses, i5, iSubtract]
       have h_i6 : Contract.dataBytes e true [mkEvent i6 s6] = [] := by
         simp [Contract.dataBytes, mkEvent, dataAccesses, evalAddrMode, i6, MemWidth.bytes, DataAccess.addresses]
         rw [hs6_sp, hshEp_eq]; intro j hj hns
@@ -3911,15 +3933,15 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
           unfold Within; rw [addr_add_nat (msgAddr + 4) j (by unfold Fits at hmsg4_fit; omega),
             addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hmsg4_fit; omega)]
           dsimp only [msgAddr]; rw [hsp1_nat]; omega)))
-      have h_i11_13 : Contract.dataBytes e true [mkEvent i11 s11, mkEvent i12 s12, mkEvent i13 s13] = [] := by
-        simp [Contract.dataBytes, mkEvent, dataAccesses, i11, i12, i13]
+      have h_i11_13 : Contract.dataBytes e true [mkEvent i11 s11, mkEvent i12 s12, mkEvent (i13 e) s13] = [] := by
+        simp [Contract.dataBytes, mkEvent, dataAccesses, i11, i12]
       change Contract.dataBytes e true
         ([mkEvent i0 e.state, mkEvent i1 (e.prog.evalInst i0 e.state),
           mkEvent i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state)),
           mkEvent (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))),
           mkEvent i4 (e.prog.evalInst (i3 a.preset) (e.prog.evalInst i2 (e.prog.evalInst i1 (e.prog.evalInst i0 e.state))))] ++
-         [mkEvent i5 s5] ++ [mkEvent i6 s6] ++ [mkEvent i7 s7] ++ [mkEvent i8 s8] ++
-         [mkEvent i9 s9] ++ [mkEvent i10 s10] ++ [mkEvent i11 s11, mkEvent i12 s12, mkEvent i13 s13]) = []
+         [mkEvent i5 s5, mkEvent iSubtract sBeforeSub] ++ [mkEvent i6 s6] ++ [mkEvent i7 s7] ++ [mkEvent i8 s8] ++
+         [mkEvent i9 s9] ++ [mkEvent i10 s10] ++ [mkEvent i11 s11, mkEvent i12 s12, mkEvent (i13 e) s13]) = []
       rw [hdb_app, hdb_app, hdb_app, hdb_app, hdb_app, hdb_app, hdb_app,
         h_i5, h_i6, h_i7, h_i8, h_i9, h_i10, h_i11_13]
       simp only [List.append_nil]; exact h5
@@ -3947,28 +3969,39 @@ private theorem eval_ok_pre_sha (e : Contract.Env) (m : Lantern.Reference.Memory
         dsimp only [scratchOutNat, msgAddr]; rw [hsp1_nat]; omega)
       rw [h0, h8, h16, h24]; rfl
     have hwr_mid : Contract.dataBytes e true evsMid = [] := by
-      simp [Contract.dataBytes, evsMid, mkEvent, dataAccesses, i14, i15, i16, i17]
+      have hlen_stack := filter_stack_range_eq_nil e (addr shEpNat) 8 fun j hj => hLenStack _ (by
+        unfold Within; rw [addr_add_nat shEpNat j (by unfold Fits at hshEp_fit; omega),
+          addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hshEp_fit; omega)]
+        omega)
+      simp only [Contract.dataBytes, evsMid, mkEvent, dataAccesses, i14, i15, iStoreLength,
+        iLengthAddress, i11, i16, List.flatMap_cons, List.flatMap_nil, List.filter_append,
+        List.filter_nil, List.append_nil, List.nil_append, List.filter_cons,
+        evalAddrMode, MemWidth.bytes, beq_self_eq_true,
+        ↓reduceIte]
+      rw [show sCount.readReg64 .sp = sp1 from hsCount_sp, hshEp_eq]
+      exact hlen_stack
     rw [hdb_app, hdb_app, hwr_pre1, hwr_mix, hwr_mid]
     rfl
 
-private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_ok_full (e : SeedEnv) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (himg : HasImage e a.preset)
     (hadm : Admissible (argsList a) (spec.stackBound .arm64 m a) (spec.readable m a) (spec.writable m a) e m)
-    (hNoOv : u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64) :
+    (hNoOv : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64) :
     ∃ (evs : List Event) (f : Arm64.State)
       (sPre fSha : Arm64.State) (evsSha : List Event),
       DWalk e.prog e.mkEvent 0 e.state f evs ∧
       spec.Guarantees .arm64 stepBound (stack e) m a (project e f evs) ∧
       Returned e f ∧
-      Lantern.ARM64.lantern_sha256_short.machine.admissible (mkShaEnv e a.preset sPre) sPre.mem.read8 ⟨e.state.sp.toNat - 64, 44, a.out⟩ ∧
-      shaShortSpec.entry sPre.mem.read8 ⟨e.state.sp.toNat - 64, 44, a.out⟩ ∧
-      DWalk (mkShaEnv e a.preset sPre).prog (mkShaEnv e a.preset sPre).mkEvent 0 sPre fSha evsSha ∧
-      sPre.pc = e.base + BitVec.ofNat 64 (shaOff a.preset) ∧
+      Lantern.ARM64.lantern_sha256_short.machine.admissible (mkShaEnv e sPre) sPre.mem.read8 ⟨e.state.sp.toNat - 60, e.state.sp.toNat - 16, a.out⟩ ∧
+      shaShortSpec.entry sPre.mem.read8 ⟨e.state.sp.toNat - 60, e.state.sp.toNat - 16, a.out⟩ ∧
+      DWalk (mkShaEnv e sPre).prog (mkShaEnv e sPre).mkEvent 0 sPre fSha evsSha ∧
+      sPre.pc = (short e) ∧
       sPre.sp = e.state.sp - 80#64 ∧
+      u64At sPre.mem.read8 (e.state.sp.toNat - 16) = 44 ∧
       (∀ k, (k < 8 ∨ k = 30) →
         sPre.readReg64 (argReg k) =
-          if k = 0 then BitVec.ofNat 64 (e.state.sp.toNat - 64)
-          else if k = 1 then 44#64
+          if k = 0 then BitVec.ofNat 64 (e.state.sp.toNat - 60)
+          else if k = 1 then addr (e.state.sp.toNat - 16)
           else if k = 2 then addr a.out
           else if k = 3 then BitVec.ofNat 64 (shiftedEpoch a.preset (u64At m a.epoch) % epochsPerHistoricalVector a.preset)
           else if k = 4 then addr (a.state + randaoMixesOffset a.preset +
@@ -3976,8 +4009,8 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
           else if k = 5 then e.state.readReg64 (.gpr 5#5)
           else if k = 6 then e.state.readReg64 (.gpr 6#5)
           else if k = 7 then e.state.readReg64 (.gpr 7#5)
-          else e.base + 72#64) ∧
-      bytesAt sPre.mem.read8 (e.state.sp.toNat - 64) 44 = seedMsgBytes m a ∧
+          else (caller e) + 84#64) ∧
+      bytesAt sPre.mem.read8 (e.state.sp.toNat - 60) 44 = seedMsgBytes m a ∧
       (project e f evs).reads =
         (((List.range 8).map fun j => addr a.epoch + BitVec.ofNat 64 j) ++
          ((List.range 4).map fun j => addr a.domain_type + BitVec.ofNat 64 j) ++
@@ -3990,22 +4023,28 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
          ((List.range 8).map fun j => addr (a.state + randaoMixesOffset a.preset +
            32 * (shiftedEpoch a.preset (u64At m a.epoch) % epochsPerHistoricalVector a.preset) + 16) + 8#64 + BitVec.ofNat 64 j)).filter
           (fun p => !decide (stack e p) && !decide (image e p)) ++
-        (project (mkShaEnv e a.preset sPre) fSha evsSha).reads.filter (fun p => !decide (stack e p) && !decide (image e p)) ∧
+        (project (mkShaEnv e sPre) fSha evsSha).reads.filter (fun p => !decide (stack e p) && !decide (image e p)) ∧
       (project e f evs).writes =
-        (project (mkShaEnv e a.preset sPre) fSha evsSha).writes.filter (fun p => !decide (stack e p) && !decide (image e p)) ∧
+        (project (mkShaEnv e sPre) fSha evsSha).writes.filter (fun p => !decide (stack e p) && !decide (image e p)) ∧
       (project e f evs).calls =
-        "lantern_get_randao_mix" :: "lantern_sha256_short" :: (project (mkShaEnv e a.preset sPre) fSha evsSha).calls ∧
+        "lantern_get_randao_mix" :: "lantern_sha256_short" :: (project (mkShaEnv e sPre) fSha evsSha).calls ∧
       (project e f evs).effects = [] ∧
       (project e f evs).steps =
-        (match a.preset with | .mainnet => 32 | .minimal => 31) +
-        (project (mkShaEnv e a.preset sPre) fSha evsSha).steps := by
+        (match a.preset with | .mainnet => 35 | .minimal => 34) +
+        (project (mkShaEnv e sPre) fSha evsSha).steps := by
   have himg0 := himg
   have hent0 := hent
-  rcases himg with ⟨htext, _, hmk, hprog, _, hcnSha, hcnCry, _⟩
-  rcases hent with ⟨hStateAlign, hStateFit, hEpAlign, hEpFit, hDomAlign, hDomFit,
-    hOutAlign, hOutFit, hOutApartState, hOutApartEp, hOutApartDom, hOvSplit⟩
-  have hNoOvV : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := by
-    rcases hOvSplit with h | h <;> omega
+  rcases himg with ⟨_, _, _, _, _, hmk, hprog, _, hcnSha, hcnCry, _, _, _, _⟩
+  change e.mkEvent = mkEvent at hmk
+  rcases hent with ⟨hStateAlign, hFullStateFit, hEpAlign, hEpFit, hDomAlign, hDomFit,
+    hOutAlign, hOutFit, hOutApartState, hOutApartEp, hOutApartDom, hStateLength⟩
+  have hStateFit : Fits a.state (beaconStateMinBytes a.preset) := by
+    unfold Fits at hFullStateFit ⊢; omega
+  have hNoOvV : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := hNoOv
+  have hShiftedNoOv : u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64 := by
+    have hle : seedLookaheadOffset a.preset ≤ epochsPerHistoricalVector a.preset := by
+      cases a.preset <;> decide
+    omega
   have hsb : e.stackBytes = 640 := hadm.stackBytes
   have hroom : 640 ≤ e.state.sp.toNat := hadm.stackRoom
   have hplaced := hadm.placed
@@ -4037,82 +4076,101 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
       omega)
   obtain ⟨sPre, preEvs, hpre_wrap, hsPre_run, hsPre_pc, hsPre_sp, hsPre_shaLoad, hsPre_cryLoad,
       hsPre_callerLoad, hsPre_perm, hsPre_lazy, hsPre_out80, hsPre_slot0, hsPre_slot8,
-      hsPre_msg, hsPre_regs, hsPre_nv, hsPre_x18, hsPre_len, hsPre_calls, hsPre_low,
+      hsPre_msg, hsPre_count, hsPre_regs, hsPre_nv, hsPre_x18, hsPre_len, hsPre_calls, hsPre_low,
       hsPre_rd, hsPre_wr⟩ :=
     eval_ok_pre_sha e m a hent0 himg0 hadm hNoOv
-  let eSha := mkShaEnv e a.preset sPre
-  let shaArgs : Lantern.Reference.Sha256Short.Args := ⟨sp0.toNat - 64, 44, a.out⟩
+  let eSha := mkShaEnv e sPre
+  let shaArgs : Lantern.Reference.Sha256Short.Args := ⟨sp0.toNat - 60, sp0.toNat - 16, a.out⟩
+  have hCount : shaArgs.byteCount sPre.mem.read8 = 44 := hsPre_count
+  have hFrame (offset size : Nat) (ho : offset + size ≤ 80) (p : BitVec 64)
+      (hp : Within (sp0.toNat - 80 + offset) size p) : stack e p := by
+    apply hstk_80
+    unfold Within at hp ⊢
+    rw [hsp1_nat]
+    omega
+  have hMsgFrame (p : BitVec 64) (hp : Within (sp0.toNat - 60) 44 p) : stack e p :=
+    hFrame 20 44 (by decide) p (by convert hp using 1; omega)
+  have hLenFrame (p : BitVec 64) (hp : Within (sp0.toNat - 16) 8 p) : stack e p :=
+    hFrame 64 8 (by decide) p (by convert hp using 1; omega)
+  have hShaReadable (p : BitVec 64) (hp : shaShortSpec.readable sPre.mem.read8 shaArgs p) :
+      stack e p := by
+    change Within (sp0.toNat - 60) (shaArgs.byteCount sPre.mem.read8) p ∨
+      Within (sp0.toNat - 16) 8 p at hp
+    rw [hCount] at hp
+    exact hp.elim (hMsgFrame p) (hLenFrame p)
   have hShaEnt : shaShortSpec.entry sPre.mem.read8 shaArgs := by
-    refine ⟨?_, ?_, ?_, hOutAlign, hOutFit, ?_⟩
-    · dsimp only [shaArgs]; omega
-    · dsimp only [shaArgs]; omega
-    · dsimp only [shaArgs]; unfold Fits; omega
-    · unfold Apart; dsimp only [shaArgs]
+    change Sha256Short.entry sPre.mem.read8 shaArgs
+    have hstackOut (q n : Nat) (hn : 0 < n) (hq : Fits q n)
+        (hInside : ∀ p, Within q n p → stack e p) : Apart q n a.out 32 := by
+      unfold Apart
       by_contra hnot
-      have hmid_lt : max (sp0.toNat - 64) a.out < 2 ^ 64 := by
-        unfold Fits at hOutFit; omega
-      let p := addr (max (sp0.toNat - 64) a.out)
-      have hp_nat : p.toNat = max (sp0.toNat - 64) a.out := by
+      have hmid_lt : max q a.out < 2 ^ 64 := by unfold Fits at hOutFit hq; omega
+      let p := addr (max q a.out)
+      have hp_nat : p.toNat = max q a.out := by
         dsimp only [p, addr]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmid_lt]
-      have hstk_p : stack e p := hstk_80 p (by unfold Within; rw [hsp1_nat, hp_nat]; omega)
+      have hstk_p := hInside p (by unfold Within; rw [hp_nat]; omega)
       have hwrt_p : spec.writable m a p := by
         change Within a.out 32 p; unfold Within; rw [hp_nat]; omega
       exact (hstkApart p hstk_p).2.2 hwrt_p
+    refine ⟨?_, ?_, ?_, hOutAlign, hOutFit, ?_, ?_, ?_, ?_⟩
+    · dsimp only [shaArgs]; have := sp0.isLt; omega
+    · rw [hCount]; decide
+    · rw [hCount]; change Fits (sp0.toNat - 60) 44; unfold Fits; have := sp0.isLt; omega
+    · rw [hCount]
+      exact hstackOut (sp0.toNat - 60) 44 (by decide) (by unfold Fits; have := sp0.isLt; omega) hMsgFrame
+    · change (sp0.toNat - 16) % 8 = 0; omega
+    · change Fits (sp0.toNat - 16) 8; unfold Fits; have := sp0.isLt; omega
+    · exact hstackOut (sp0.toNat - 16) 8 (by decide) (by unfold Fits; have := sp0.isLt; omega) hLenFrame
   have heSha_stk_sub : ∀ p, stack eSha p → stack e p := by
     intro p ⟨hp1, hp2⟩
     unfold stack; dsimp only [eSha, mkShaEnv] at hp1 hp2
     rw [hsPre_sp, hsp1_nat] at hp1 hp2
     rw [hsb]; change sp0.toNat - 640 ≤ p.toNat ∧ p.toNat < sp0.toNat
     omega
-  have hsha_eq_text : shaOff a.preset + (80 + 896) = presetTextBytes a.preset := by
-    cases a.preset <;> decide
+  have hshortNat := shortBaseNat himg0 hplaced
   have heSha_img_sub : ∀ p, image eSha p → image e p := by
     intro p ⟨hp1, hp2⟩
-    unfold image Within; dsimp only [eSha, mkShaEnv] at hp1 hp2
-    have hpf : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := by
-      rw [htext] at hplaced; exact hplaced
-    have hso_lt : shaOff a.preset < 2 ^ 64 := by cases a.preset <;> decide
-    have hso_nat : (BitVec.ofNat 64 (shaOff a.preset)).toNat = shaOff a.preset := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hso_lt]
-    have hsOff : (e.base + BitVec.ofNat 64 (shaOff a.preset)).toNat = e.base.toNat + shaOff a.preset :=
-      (bv_add_toNat (by rw [hso_nat]; omega)).trans (by rw [hso_nat])
-    rw [hsOff] at hp1 hp2
-    rw [htext]; omega
+    unfold image Within
+    dsimp only [eSha, mkShaEnv] at hp1 hp2
+    rw [hshortNat] at hp1 hp2
+    have := himg0.shortBeforeSeed
+    have := himg0.seedBeforeCrypto
+    omega
+  have hShaStackDisjoint (p : BitVec 64) (hp : stack eSha p)
+      (hr : shaShortSpec.readable sPre.mem.read8 shaArgs p) : False := by
+    change Within (sp0.toNat - 60) (shaArgs.byteCount sPre.mem.read8) p ∨ Within (sp0.toNat - 16) 8 p at hr
+    rw [hCount] at hr
+    unfold stack at hp
+    dsimp only [eSha, mkShaEnv] at hp
+    rw [hsPre_sp, hsp1_nat] at hp
+    rcases hr with hr | hr <;> unfold Within at hr <;> omega
   have hShaAdm : Lantern.ARM64.lantern_sha256_short.machine.admissible eSha sPre.mem.read8 shaArgs := by
-    dsimp only [eSha, mkShaEnv]
-    have hcry_add : BitVec.ofNat 64 (shaOff a.preset) + 80#64 = BitVec.ofNat 64 (cryOff a.preset) := by
-      cases a.preset <;> rfl
-    refine ⟨⟨rfl, rfl, rfl, rfl, ?_, ?_⟩, ?_⟩
-    · rw [BitVec.add_assoc, hcry_add]; exact hcnCry
-    · rw [BitVec.add_assoc, hcry_add]; exact hsPre_cryLoad
+    refine ⟨himg0.toShort hsPre_cryLoad, ?_⟩
     · refine
         { loaded := hsPre_shaLoad
           placed := by
-            dsimp only
-            have hpf : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := by
-              rw [htext] at hplaced; exact hplaced
-            have hso_lt : shaOff a.preset < 2 ^ 64 := by cases a.preset <;> decide
-            have hso_nat : (BitVec.ofNat 64 (shaOff a.preset)).toNat = shaOff a.preset := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hso_lt]
-            have hsum : e.base.toNat + (BitVec.ofNat 64 (shaOff a.preset)).toNat < 2 ^ 64 := by
-              rw [hso_nat]; omega
-            rw [bv_add_toNat hsum, hso_nat]
+            change (short e).toNat + (e.textBytes - e.shortOffset) ≤ 2^64
+            rw [hshortNat]
+            have := himg0.shortBeforeSeed
+            have := himg0.seedBeforeCrypto
             omega
           running := hsPre_run
-          pc := by dsimp only; simpa using hsPre_pc
+          pc := by
+            change sPre.pc = short e + 0#64
+            simpa using hsPre_pc
           memory := fun _ => rfl
           argCount := by simp [shaArgs, Sha256Short.argsList]
           argRegs := fun i hi => by
             match i with
-            | 0 => simpa [shaArgs, Sha256Short.argsList, sp0] using hsPre_regs 0 (Or.inl (by decide))
-            | 1 => simpa [shaArgs, Sha256Short.argsList] using hsPre_regs 1 (Or.inl (by decide))
-            | 2 => simpa [shaArgs, Sha256Short.argsList, addr] using hsPre_regs 2 (Or.inl (by decide))
+            | 0 => simpa [eSha, mkShaEnv, shaArgs, Sha256Short.argsList, sp0] using hsPre_regs 0 (Or.inl (by decide))
+            | 1 => simpa [eSha, mkShaEnv, shaArgs, Sha256Short.argsList] using hsPre_regs 1 (Or.inl (by decide))
+            | 2 => simpa [eSha, mkShaEnv, shaArgs, Sha256Short.argsList, addr] using hsPre_regs 2 (Or.inl (by decide))
             | _ + 3 => change _ < 3 at hi; omega
           argFit := fun v hv => by
             simp only [shaArgs, Sha256Short.argsList, List.mem_cons, List.not_mem_nil, or_false] at hv
             rcases hv with rfl | rfl | rfl
             · have := sp0.isLt; omega
-            · decide
+            · have := sp0.isLt; omega
             · unfold Fits at hOutFit; omega
           spAligned := by
             dsimp only [eSha, mkShaEnv]; rw [hsPre_sp, hsp1_nat]
@@ -4126,11 +4184,7 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
           stackApart := fun p hp => by
             have hstk_p := heSha_stk_sub p hp
             refine ⟨fun hc => (hstkApart p hstk_p).1 (heSha_img_sub p hc), ?_, ?_⟩
-            · intro hr
-              change Within (sp0.toNat - 64) 44 p at hr
-              unfold Within at hr; unfold stack at hp
-              dsimp only [eSha, mkShaEnv] at hp
-              rw [hsPre_sp, hsp1_nat] at hp; omega
+            · exact hShaStackDisjoint p hp
             · exact (hstkApart p hstk_p).2.2
           dataApart := fun p hw hc => hdatApart p hw (heSha_img_sub p hc)
           stackPerm := fun p hp => by
@@ -4138,8 +4192,7 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
             exact ⟨canRead_of_perm_mono hsPre_perm hsPre_lazy p 1 (hstkPerm p hstk_p).1,
               (canWrite_of_perm_eq hsPre_perm p 1).trans (hstkPerm p hstk_p).2⟩
           readPerm := fun p hp => by
-            have hstk_p : stack e p := hstk_80 p (by unfold Within; rw [hsp1_nat]; change sp0.toNat - 64 ≤ p.toNat ∧ p.toNat < sp0.toNat - 64 + 44 at hp; omega)
-            exact canRead_of_perm_mono hsPre_perm hsPre_lazy p 1 (hstkPerm p hstk_p).1
+            exact canRead_of_perm_mono hsPre_perm hsPre_lazy p 1 (hstkPerm p (hShaReadable p hp)).1
           writePerm := fun p hp => by
             exact ⟨canRead_of_perm_mono hsPre_perm hsPre_lazy p 1 (hwrtPerm p hp).1,
               (canWrite_of_perm_eq hsPre_perm p 1).trans (hwrtPerm p hp).2⟩ }
@@ -4151,13 +4204,13 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
     rw [hprog, hmk]
     have hwSha' : DWalk eSha.prog mkEvent 0 eSha.state fSha evsSha := by
       rwa [show mkEvent = Lantern.Proofs.ARM64.lantern_sha256_short.mkEvent from rfl]
-    exact dwalk_ofWords_lift (b1 := e.base + BitVec.ofNat 64 (shaOff a.preset)) (w1 := shaLinkedWords) hwSha'
+    exact dwalk_ofWords_lift (b1 := (short e)) (w1 := (shaLinkedWords e)) hwSha'
   obtain ⟨hfsha_perm_pre, hfsha_lazy_pre⟩ := dwalk_noSyscalls_perm_lazy hwSha
   have hfsha_perm : ∀ p, fSha.mem.perm p = e.state.mem.perm p := fun p => (hfsha_perm_pre p).trans (hsPre_perm p)
   have hfsha_lazy : ∀ p, e.state.mem.isLazyFree p = false → fSha.mem.isLazyFree p = false := fun p hp =>
     hfsha_lazy_pre p (hsPre_lazy p hp)
   have hfsha_run : fSha.status = .Running := hwSha.alive
-  have hfsha_pc : fSha.pc = e.base + 72#64 := by
+  have hfsha_pc : fSha.pc = (caller e) + 84#64 := by
     have hpc := hRetSha.1
     dsimp only [Contract.ret, eSha, mkShaEnv] at hpc
     rw [hpc]
@@ -4172,34 +4225,16 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
     have hns_sha : ¬stack eSha p := mt (heSha_stk_sub p) hns
     have hnw80 : ¬Within sp1.toNat 80 p := fun h => hns (hstk_80 p h)
     exact (hfsha_mem_out_sha p hnw hns_sha).trans (hsPre_out80 p hnw80)
-  have hfsha_caller_load : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded fSha.mem := by
-    have hcl_caller0 : (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
-      have hld := hadm.loaded
-      rw [hprog] at hld
-      have hpf : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := by
-        rw [htext] at hplaced; exact hplaced
-      exact (codeLoaded_append_split e.base (callerLinkedWords a.preset) (mixWords a.preset ++ shaLinkedWords)
-        (by rw [callerLinkedWords_length, List.length_append, mixWords_length, shaLinkedWords_length]
-            cases a.preset <;> dsimp only <;> simp [presetTextBytes, cryOff] at hpf <;> omega)
-        e.state.mem hld).1
+  have hfsha_caller_load : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded fSha.mem := by
+    have hcl_caller0 : (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset)
+        [] Arm64.noSyscalls).CodeLoaded e.state.mem := by
+      rw [← hprog]; exact hadm.loaded
     refine codeLoaded_of_mem_eq hcl_caller0 (fun i hi => ?_) hfsha_perm hfsha_lazy
-    change i < (Arm64.Program.ofWords e.base (callerLinkedWords a.preset)).code.length at hi
-    rw [ofWords_code_length, callerLinkedWords_length] at hi
-    have hpf : e.base.toNat + presetTextBytes a.preset ≤ 2 ^ 64 := by
-      rw [htext] at hplaced; exact hplaced
-    have haddr_lt : e.base.toNat + i < 2 ^ 64 := by
-      cases a.preset <;> simp [presetTextBytes, cryOff] at hpf <;> omega
-    have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hadd : (e.base + BitVec.ofNat 64 i).toNat = e.base.toNat + i :=
-      (bv_add_toNat (by rw [hi_nat]; exact haddr_lt)).trans (by rw [hi_nat])
-    have himg_i : image e ((Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) := by
-      unfold image Within
-      change e.base.toNat ≤ (e.base + BitVec.ofNat 64 i).toNat ∧ (e.base + BitVec.ofNat 64 i).toNat < e.base.toNat + e.textBytes
-      rw [hadd, htext]
-      cases a.preset <;> simp [presetTextBytes, cryOff] at hpf ⊢ <;> omega
-    have hnw : ¬Within a.out 32 ((Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) :=
+    rw [ofWords_noSyscalls_code_length, callerLinkedWords_length] at hi
+    have himg_i := callerByte himg0 hplaced hi
+    have hnw : ¬Within a.out 32 ((Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) :=
       fun hw => hdatApart _ hw himg_i
-    have hns : ¬stack e ((Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) :=
+    have hns : ¬stack e ((Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).base + BitVec.ofNat 64 i) :=
       fun hw => (hstkApart _ hw).1 himg_i
     exact (hfsha_mem_out_80 _ hnw hns).trans (hadm.memory _).symm
   have hfsha_sp_slot_eq : ∀ (off : Nat) (j : Nat), off + j < 80 →
@@ -4226,17 +4261,19 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
   have hfsha_slot8 : fSha.mem.read64 (sp1 + 8#64) = e.state.readReg64 (.gpr 30#5) := by
     rw [← hsPre_slot8]; apply read64_of_read8_eq; intro j hj
     exact hfsha_sp_slot_eq 8 j (by omega)
-  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 23) (inst : Arm64.Instr),
-      (Arm64.Program.ofWords e.base (callerLinkedWords a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
-      s.pc = e.base + BitVec.ofNat 64 (4 * k.val) →
-      decode ((callerLinkedWords a.preset)[k.val]'(by rw [callerLinkedWords_length]; exact k.isLt)) = some inst →
+  have hfetch_caller : ∀ (s : Arm64.State) (k : Fin 26) (inst : Arm64.Instr),
+      (Arm64.Program.ofWords (caller e) (callerLinkedWords e a.preset) [] Arm64.noSyscalls).CodeLoaded s.mem →
+      s.pc = (caller e) + BitVec.ofNat 64 (4 * k.val) →
+      decode (callerLinkedWords e a.preset)[k.val]! = some inst →
       e.prog.fetchMem s.mem s.pc = some inst := by
     intro s k inst hcl hpc hdec
-    rw [hprog, fetchMem_ofWords_eq e.base e.base (linkedWords a.preset) (callerLinkedWords a.preset), hpc]
-    exact fetch_word_list e.base (callerLinkedWords a.preset) s.mem hcl k.val (by rw [callerLinkedWords_length]; exact k.isLt) inst hdec
+    rw [hprog, hpc]
+    have hk : k.val < (callerLinkedWords e a.preset).length := by rw [callerLinkedWords_length]; exact k.isLt
+    rw [getElem!_pos (callerLinkedWords e a.preset) k.val hk] at hdec
+    exact fetch_word_list (caller e) (callerLinkedWords e a.preset) s.mem hcl k.val hk inst hdec
   -- Step 18: i18 (ldp x29, x30, [sp], #80)
   have hf18 : e.prog.fetchMem fSha.mem fSha.pc = some i18 :=
-    hfetch_caller fSha ⟨18, by decide⟩ i18 hfsha_caller_load hfsha_pc (by simpa using dec_caller a.preset ⟨18, by decide⟩)
+    hfetch_caller fSha ⟨21, by decide⟩ i18 hfsha_caller_load hfsha_pc (by simpa using dec_caller e a.preset ⟨21, by decide⟩)
   have hfsha_cr0 : fSha.mem.canRead fSha.sp 8 = true := by
     rw [hfsha_sp]
     exact canRead_of_perm_mono hfsha_perm hfsha_lazy sp1 8
@@ -4253,7 +4290,7 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
     rw [exec_ldp_post_29_30 _ fSha 0x50#64 hfsha_spAl hfsha_cr0 hfsha_cr8,
       hfsha_sp, hfsha_slot0, hfsha_slot8, show sp1 + 0x50#64 = sp0 by dsimp only [sp1]; bv_omega]
   have hs19_run : s19.status = .Running := by rw [s19_eq]; exact hfsha_run
-  have hs19_pc : s19.pc = e.base + 76#64 := by
+  have hs19_pc : s19.pc = (caller e) + 88#64 := by
     rw [s19_eq, pc_advancePC, pc_writeReg64, pc_writeReg64, pc_writeReg64, hfsha_pc, BitVec.add_assoc]; rfl
   have hs19_sp : s19.sp = sp0 := by rw [s19_eq]; rfl
   have hs19_mem : s19.mem = fSha.mem := by rw [s19_eq]; rfl
@@ -4262,7 +4299,7 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
     exact writeReg64_readReg64_same _ 30#5 (by decide) _
   -- Step 19: i19 (ret)
   have hf19 : e.prog.fetchMem s19.mem s19.pc = some i19 :=
-    hfetch_caller s19 ⟨19, by decide⟩ i19 (by rw [hs19_mem]; exact hfsha_caller_load) hs19_pc (by simpa using dec_caller a.preset ⟨19, by decide⟩)
+    hfetch_caller s19 ⟨22, by decide⟩ i19 (by rw [hs19_mem]; exact hfsha_caller_load) hs19_pc (by simpa using dec_caller e a.preset ⟨22, by decide⟩)
   obtain ⟨f, hf_def⟩ : ∃ f, f = e.prog.evalInst i19 s19 := ⟨_, rfl⟩
   have f_eq : f = s19.setPC (e.state.readReg64 (.gpr 30#5)) := by
     rw [hf_def, hprog]; dsimp only [Arm64.Program.evalInst, execInstWithSvc, i19]
@@ -4381,7 +4418,7 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
       hsPre_calls, hcalls_post, List.append_nil, hcalls_sha]
     rfl
   have hsteps_eq : (project e f evs).steps =
-      (match a.preset with | .mainnet => 32 | .minimal => 31) +
+      (match a.preset with | .mainnet => 35 | .minimal => 34) +
       (project eSha fSha evsSha).steps := by
     simp only [project, evs, postEvs, List.length_append, List.length_cons, List.length_nil, hsPre_len]
     cases a.preset <;> dsimp only at * <;> omega
@@ -4397,8 +4434,8 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
           dsimp only [project] at h
           rwa [← hf_mem] at h
         obtain ⟨seed, hseed_ok, hseed_holds⟩ :=
-          holdsBytes_of_sha256Short m sPre.mem.read8 f.mem.read8 a (sp0.toNat - 64)
-            hNoOvV hsPre_msg hsha_out
+          holdsBytes_of_sha256Short m sPre.mem.read8 f.mem.read8 a (sp0.toNat - 60) (sp0.toNat - 16)
+            hsPre_count hNoOvV hsPre_msg hsha_out
         rw [hseed_ok, hf_x0_toNat]
         exact ⟨rfl, hseed_holds⟩
       writes := fun p hp => by
@@ -4432,8 +4469,7 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
           rcases hp_sha with ⟨hp_s, hp_f⟩
           rcases hGuarSha.reads p hp_s with hr | hw | hrf
           · exfalso
-            change Within (sp0.toNat - 64) 44 p at hr
-            have hstk_p : stack e p := hstk_80 p (by unfold Within at hr ⊢; rw [hsp1_nat]; omega)
+            have hstk_p := hShaReadable p hr
             simp [hstk_p] at hp_f
           · exact Or.inr (Or.inl hw)
           · cases hrf
@@ -4505,16 +4541,17 @@ private theorem eval_ok_full (e : Contract.Env) (m : Lantern.Reference.Memory) (
         change (project eSha fSha evsSha).steps ≤ 9000 at hstep_sha
         dsimp only [stepBound]
         simp only [hNoOv, ↓reduceIte]
-        change _ ≤ 32 + 9000
+        change _ ≤ 35 + 9000
         cases a.preset <;> dsimp only <;> omega
       effects := rfl }
   have hret : Returned e f := ⟨hf_pc, hf_sp, hf_nv, hf_x18⟩
   exact ⟨evs, f, sPre, fSha, evsSha, hwAll, hGuar, hret, hShaAdm, hShaEnt, hwSha,
-    hsPre_pc, hsPre_sp, hsPre_regs, hsPre_msg, hreads_eq, hwrites_eq, hcalls_eq, rfl, hsteps_eq⟩
+    hsPre_pc, hsPre_sp, hsPre_count, hsPre_regs, hsPre_msg, hreads_eq, hwrites_eq, hcalls_eq, rfl, hsteps_eq⟩
 
 theorem equal : spec.Equal .arm64 stepBound machine := by
   intro e m a hent ⟨himg, hadm⟩
-  by_cases hNoOv : u64At m a.epoch + seedLookaheadOffset a.preset < 2 ^ 64
+  change SeedEnv at e
+  by_cases hNoOv : u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64
   · obtain ⟨evs, f, _, _, _, hw, hguar, hret, _⟩ := eval_ok_full e m a hent himg hadm hNoOv
     refine ⟨⟨f, project e f evs, evs, hw, rfl⟩, ?_⟩
     intro f' run' ⟨evs', hw', hproj⟩
@@ -4530,10 +4567,10 @@ theorem equal : spec.Equal .arm64 stepBound machine := by
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨himg1, hadm1⟩ ⟨himg2, hadm2⟩ hpub hpubMem hex1 hex2
-  change Contract.Env at e1 e2
+  change SeedEnv at e1 e2
   rcases hex1 with ⟨evs1', hw1', rfl⟩
   rcases hex2 with ⟨evs2', hw2', rfl⟩
-  rcases hpub with ⟨hbase, htext, _, hsb, _, hsp, harg⟩
+  rcases hpub with ⟨⟨hbase, htext, hentry, hsb, _, hsp, harg⟩, hshortOffset⟩
   have hEpEq : u64At m1 a.epoch = u64At m2 a.epoch := by
     apply u64At_within_congr m1 m2 a.epoch hent1.2.2.2.1
     intro p hp
@@ -4552,24 +4589,24 @@ theorem publicTrace : spec.PublicTrace machine := by
       l2.filter (fun p => !decide (stack e2 p) && !decide (image e2 p)) := by
     intro l1 l2 h12; subst h12
     exact congrArg (fun f => List.filter f l1) (funext hpred_eq)
-  by_cases hNoOv1 : u64At m1 a.epoch + seedLookaheadOffset a.preset < 2 ^ 64
-  · have hNoOv2 : u64At m2 a.epoch + seedLookaheadOffset a.preset < 2 ^ 64 := hEpEq ▸ hNoOv1
+  by_cases hNoOv1 : u64At m1 a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64
+  · have hNoOv2 : u64At m2 a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 := hEpEq ▸ hNoOv1
     obtain ⟨evs1, f1', sPre1, fSha1, evsSha1, hw1, _, _, hShaAdm1, hShaEnt1, hwSha1,
-        hs1_pc, hs1_sp, hs1_regs, hs1_msg, hrd1, hwr1, hcl1, heff1, hstp1⟩ :=
+        hs1_pc, hs1_sp, hs1_count, hs1_regs, hs1_msg, hrd1, hwr1, hcl1, heff1, hstp1⟩ :=
       eval_ok_full e1 m1 a hent1 himg1 hadm1 hNoOv1
     obtain ⟨evs2, f2', sPre2, fSha2, evsSha2, hw2, _, _, hShaAdm2, hShaEnt2, hwSha2,
-        hs2_pc, hs2_sp, hs2_regs, hs2_msg, hrd2, hwr2, hcl2, heff2, hstp2⟩ :=
+        hs2_pc, hs2_sp, hs2_count, hs2_regs, hs2_msg, hrd2, hwr2, hcl2, heff2, hstp2⟩ :=
       eval_ok_full e2 m2 a hent2 himg2 hadm2 hNoOv2
     obtain ⟨rfl, rfl⟩ := DWalk.unique hw1 hw1'
     obtain ⟨rfl, rfl⟩ := DWalk.unique hw2 hw2'
-    let shaArgs : Lantern.Reference.Sha256Short.Args := ⟨e1.state.sp.toNat - 64, 44, a.out⟩
-    have hShaArgs2 : (⟨e2.state.sp.toNat - 64, 44, a.out⟩ : Lantern.Reference.Sha256Short.Args) = shaArgs := by
+    let shaArgs : Lantern.Reference.Sha256Short.Args := ⟨e1.state.sp.toNat - 60, e1.state.sp.toNat - 16, a.out⟩
+    have hShaArgs2 : (⟨e2.state.sp.toNat - 60, e2.state.sp.toNat - 16, a.out⟩ : Lantern.Reference.Sha256Short.Args) = shaArgs := by
       dsimp only [shaArgs]; rw [hsp]
     have hShaPub : Lantern.Proofs.ARM64.Contract.SamePublic
-        (mkShaEnv e1 a.preset sPre1) (mkShaEnv e2 a.preset sPre2) := by
-      refine ⟨?_, rfl, rfl, rfl, ?_, ?_, ?_⟩
-      · dsimp only [mkShaEnv]; rw [hbase]
-      · dsimp only [mkShaEnv]; rw [hs1_pc, hs2_pc, hbase]
+        (mkShaEnv e1 sPre1) (mkShaEnv e2 sPre2) := by
+      have hShort : short e1 = short e2 := by unfold short; rw [hbase, hshortOffset]
+      refine ⟨hShort, ?_, rfl, rfl, hs1_pc.trans (hShort.trans hs2_pc.symm), ?_, ?_⟩
+      · dsimp only [mkShaEnv]; rw [htext, hshortOffset]
       · dsimp only [mkShaEnv]; rw [hs1_sp, hs2_sp, hsp]
       · intro k hk
         dsimp only [mkShaEnv]
@@ -4578,7 +4615,7 @@ theorem publicTrace : spec.PublicTrace machine := by
         · rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ (5 ≤ k ∧ k < 8)) with
               rfl | rfl | rfl | rfl | rfl | ⟨_, _⟩
           · simp [hsp]
-          · simp
+          · simp [hsp]
           · simp
           · simp [hEpEq]
           · simp [hEpEq]
@@ -4586,14 +4623,35 @@ theorem publicTrace : spec.PublicTrace machine := by
               show k ≠ 3 by omega, show k ≠ 4 by omega]
             rcases (by omega : k = 5 ∨ k = 6 ∨ k = 7) with rfl | rfl | rfl <;>
               simpa [argReg] using harg _ (Or.inl (by decide))
-        · simp [hbase]
+        · simp [caller, hbase, hentry]
     have hShaPubMem : ∀ p, shaShortSpec.readable sPre1.mem.read8 shaArgs p →
         ¬shaShortSpec.secret sPre1.mem.read8 shaArgs p →
         sPre1.mem.read8 p = sPre2.mem.read8 p := by
       intro p hp _
-      change Within (e1.state.sp.toNat - 64) 44 p at hp
+      change Within (e1.state.sp.toNat - 60)
+        (u64At sPre1.mem.read8 (e1.state.sp.toNat - 16)) p ∨
+        Within (e1.state.sp.toNat - 16) 8 p at hp
+      rw [hs1_count] at hp
+      rcases hp with hp | hp
+      swap
+      · let lenAddr := e1.state.sp.toNat - 16
+        let j := p.toNat - lenAddr
+        unfold Within at hp
+        have hj : j < 8 := by omega
+        have hp_eq : p = addr (lenAddr + j) := by
+          apply BitVec.eq_of_toNat_eq
+          rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := p.isLt; omega)]
+          simp only [j]; omega
+        have heq : readLE sPre1.mem.read8 lenAddr 8 = readLE sPre2.mem.read8 lenAddr 8 := by
+          change u64At sPre1.mem.read8 lenAddr = u64At sPre2.mem.read8 lenAddr
+          rw [show lenAddr = e1.state.sp.toNat - 16 from rfl, hs1_count, hsp, hs2_count]
+        rw [hp_eq]
+        change (byteAt sPre1.mem.read8 (lenAddr + j)).toBitVec =
+          (byteAt sPre2.mem.read8 (lenAddr + j)).toBitVec
+        rw [← byteAt_eq_readLE_shift sPre1.mem.read8 lenAddr 8 j hj,
+          ← byteAt_eq_readLE_shift sPre2.mem.read8 lenAddr 8 j hj, heq]
       unfold Within at hp
-      let msgAddr := e1.state.sp.toNat - 64
+      let msgAddr := e1.state.sp.toNat - 60
       let j := p.toNat - msgAddr
       have hj : j < 44 := by omega
       have hp_eq : p = addr (msgAddr + j) := by
@@ -4613,7 +4671,7 @@ theorem publicTrace : spec.PublicTrace machine := by
             epochsPerHistoricalVector a.preset := Nat.mod_lt _ (by cases a.preset <;> decide)
         have hmx := mix_bounds a.preset
         exact hpubMem _ (Or.inl (by
-          unfold Within; have hf := hent1.2.1; unfold Fits at hf
+          unfold Within; have hf := hent1.2.1; have hlen := hent1.2.2.2.2.2.2.2.2.2.2.2; unfold Fits at hf
           rw [addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)) (fun h => h)
       have hseed_eq : seedMsgBytes m1 a = seedMsgBytes m2 a := by
         simp [seedMsgBytes, hdom, hEpEq, hmix_eq]
@@ -4633,10 +4691,10 @@ theorem publicTrace : spec.PublicTrace machine := by
       rw [hp_eq]
       exact congrArg UInt8.toBitVec hba1
     have hShaPT := Lantern.ARM64.lantern_sha256_short.publicTrace
-      (mkShaEnv e1 a.preset sPre1) (mkShaEnv e2 a.preset sPre2)
+      (mkShaEnv e1 sPre1) (mkShaEnv e2 sPre2)
       sPre1.mem.read8 sPre2.mem.read8 shaArgs
-      fSha1 fSha2 (project (mkShaEnv e1 a.preset sPre1) fSha1 evsSha1)
-      (project (mkShaEnv e2 a.preset sPre2) fSha2 evsSha2)
+      fSha1 fSha2 (project (mkShaEnv e1 sPre1) fSha1 evsSha1)
+      (project (mkShaEnv e2 sPre2) fSha2 evsSha2)
       hShaEnt1 (hShaArgs2 ▸ hShaEnt2) hShaAdm1 (hShaArgs2 ▸ hShaAdm2) hShaPub hShaPubMem
       ⟨evsSha1, hwSha1, rfl⟩ ⟨evsSha2, hwSha2, rfl⟩
     rcases hShaPT with ⟨hSrd, hSwr, hScl, _, hSst⟩
@@ -4647,7 +4705,7 @@ theorem publicTrace : spec.PublicTrace machine := by
     · rw [hcl1, hcl2, hScl]
     · rw [heff1, heff2]
     · rw [hstp1, hstp2, hSst]
-  · have hNoOv2 : ¬(u64At m2 a.epoch + seedLookaheadOffset a.preset < 2 ^ 64) := hEpEq ▸ hNoOv1
+  · have hNoOv2 : ¬(u64At m2 a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64) := hEpEq ▸ hNoOv1
     obtain ⟨evs1, f1', hw1, _, _, hcl1, hst1, hwr1, hrd1⟩ :=
       eval_fn_overflow e1 m1 a hent1 himg1 hadm1 hNoOv1
     obtain ⟨evs2, f2', hw2, _, _, hcl2, hst2, hwr2, hrd2⟩ :=
@@ -4665,17 +4723,56 @@ theorem publicTrace : spec.PublicTrace machine := by
 section Witness
 
 private def wBase : BitVec 64 := 0x100000#64
-private def wCryBase : BitVec 64 := wBase + BitVec.ofNat 64 (cryOff .mainnet)
+private def wShortBase : BitVec 64 := 0x100040#64
+private def wSeedBase : BitVec 64 := 0x1000a0#64
+private def wCryBase : BitVec 64 := 0x100110#64
 private def wSp : BitVec 64 := 0x400000#64
-private def wArgs : Args := ⟨.mainnet, 0x1000000, 0x2000000, 0x2100000, 0x2200000⟩
+private def wArgs : Args :=
+  ⟨.mainnet, 0x1000000, 0x2000000, 0x2100000, 0x2200000, beaconStateMinBytes .mainnet⟩
 
-private def wProg : Arm64.Program := Arm64.Program.ofWords wBase (linkedWords .mainnet) [] Arm64.noSyscalls
+private def wRegs : RegFile :=
+  (((RegFile.empty.write 0#5 (addr wArgs.state)).write 1#5 (addr wArgs.epoch)).write
+    2#5 (addr wArgs.domain_type)).write 3#5 (addr wArgs.out)
+
+private def wInitial (mem : Arm64.Memory) : Arm64.State :=
+  { pc := wSeedBase
+    sp := wSp
+    regs := wRegs
+    mem := mem
+    status := .Running
+    pstate := default }
+
+private def wLayout : SeedEnv :=
+  { state := wInitial ⟨fun _ => none⟩
+    prog := Arm64.Program.ofWords wSeedBase []
+    base := wBase
+    textBytes := 1168
+    calleeName := fun p =>
+      if p = wBase then "lantern_get_randao_mix"
+      else if p = wShortBase then "lantern_sha256_short"
+      else if p = wCryBase then "crypto_sha256"
+      else ""
+    mkEvent := mkEvent
+    stackBytes := 640
+    entryOffset := 160
+    shortOffset := 64 }
+
+private def wMixFill : List (BitVec 32) := List.replicate 4 0xd503201f#32
+private def wShortFill : List (BitVec 32) := List.replicate 3 0xd503201f#32
+private def wSeedFill : List (BitVec 32) := List.replicate 2 0xd503201f#32
+private def wCaller : List (BitVec 32) := callerLinkedWords wLayout .mainnet
+private def wShort : List (BitVec 32) := shaLinkedWords wLayout
+
+private def wWords : List (BitVec 32) :=
+  mixWords .mainnet ++ (wMixFill ++ (wShort ++ (wShortFill ++ (wCaller ++ wSeedFill))))
+private def wText : Arm64.Program := Arm64.Program.ofWords wBase wWords [] Arm64.noSyscalls
+private def wProg : Arm64.Program := Arm64.Program.ofWords wSeedBase wCaller [] Arm64.noSyscalls
 private def wCryProg : Arm64.Program := Crypto.ARM64.Imported.program wCryBase
 
 private def wMem : Arm64.Memory :=
   { cells := fun p =>
-      if wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + cryOff .mainnet then
-        some (some Perm.rx, wProg.code[p.toNat - wBase.toNat]!)
+      if wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + 272 then
+        some (some Perm.rx, wText.code[p.toNat - wBase.toNat]!)
       else if wCryBase.toNat ≤ p.toNat ∧ p.toNat < wCryBase.toNat + 896 then
         some (some Perm.rx, wCryProg.code[p.toNat - wCryBase.toNat]!)
       else if wSp.toNat - 640 ≤ p.toNat ∧ p.toNat < wSp.toNat then
@@ -4690,30 +4787,9 @@ private def wMem : Arm64.Memory :=
         some (some Perm.rw, 0#8)
       else none }
 
-private def wMemory : Lantern.Reference.Memory := fun p => wMem.read8 p
-
-private def wState : Arm64.State :=
-  { pc := wBase
-    sp := wSp
-    regs := (((RegFile.empty.write 0#5 (addr wArgs.state)).write 1#5 (addr wArgs.epoch)).write
-      2#5 (addr wArgs.domain_type)).write 3#5 (addr wArgs.out)
-    mem := wMem
-    status := .Running
-    pstate := default }
-
-private def wEnv : Contract.Env :=
-  { state := wState
-    prog := wProg
-    base := wBase
-    textBytes := presetTextBytes .mainnet
-    calleeName := fun p =>
-      if p = wBase + 92#64 then "lantern_get_randao_mix"
-      else if p = wBase + BitVec.ofNat 64 (shaOff .mainnet) then "lantern_sha256_short"
-      else if p = wCryBase then "crypto_sha256"
-      else ""
-    mkEvent := mkEvent
-    stackBytes := 640
-    entryOffset := 0 }
+private def wMemory : Lantern.Reference.Memory := wMem.read8
+private def wState : Arm64.State := wInitial wMem
+private def wEnv : SeedEnv := { wLayout with state := wState, prog := wProg }
 
 private theorem mem_loaded_rx_of_cells (m : Arm64.Memory) (a : BitVec 64) (b : BitVec 8)
     (h : m.cells a = some (some Arm64.Perm.rx, b)) :
@@ -4733,42 +4809,56 @@ private theorem codeLoaded_of_cells_fn (prog : Arm64.Program) (m : Arm64.Memory)
     (hcells i (by rw [← hlen]; exact hi))
   rwa [getElem!_pos prog.code i hi] at hres
 
-private theorem wProg_loaded : wProg.CodeLoaded wMem := by
-  have hlen : wProg.code.length = cryOff .mainnet := by
-    have h0 := ofWords_code_length wBase (linkedWords .mainnet)
-    have h1 : (linkedWords .mainnet).length = 55 := linkedWords_length .mainnet
-    have h2 : wProg.code.length = 4 * (linkedWords .mainnet).length := h0
-    rw [h2, h1]; rfl
-  have hbase : wProg.base = wBase := rfl
+private theorem wText_loaded : wText.CodeLoaded wMem := by
+  have hlen : wText.code.length = 272 := by
+    change (Arm64.Program.ofWords wBase wWords []).code.length = 272
+    rw [ofWords_code_length]
+    decide
+  have hbase : wText.base = wBase := rfl
   have hbase_nat : wBase.toNat = 0x100000 := rfl
-  refine codeLoaded_of_cells_fn wProg wMem 220 (by rw [hbase]; decide) hlen (by rw [hbase]; decide) (fun i hi => ?_)
+  refine codeLoaded_of_cells_fn wText wMem 272 (by rw [hbase]; decide) hlen (by rw [hbase]; decide) (fun i hi => ?_)
   have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hp : (wProg.base + BitVec.ofNat 64 i).toNat = wBase.toNat + i := by
+  have hp : (wText.base + BitVec.ofNat 64 i).toNat = wBase.toNat + i := by
     rw [hbase]; exact (bv_add_toNat (by rw [hbase_nat, hi_nat]; omega)).trans (by rw [hi_nat])
-  have hc1 : wBase.toNat ≤ (wProg.base + BitVec.ofNat 64 i).toNat ∧
-      (wProg.base + BitVec.ofNat 64 i).toNat < wBase.toNat + 220 := by
+  have hc1 : wBase.toNat ≤ (wText.base + BitVec.ofNat 64 i).toNat ∧
+      (wText.base + BitVec.ofNat 64 i).toNat < wBase.toNat + 272 := by
     rw [hp]; exact ⟨Nat.le_add_right _ _, by omega⟩
-  have hidx : (wProg.base + BitVec.ofNat 64 i).toNat - wBase.toNat = i := by rw [hp]; omega
-  dsimp only [wMem, cryOff]
+  have hidx : (wText.base + BitVec.ofNat 64 i).toNat - wBase.toNat = i := by rw [hp]; omega
+  dsimp only [wMem]
   simp only [hc1, and_self, ↓reduceIte, hidx]
+
+
+private theorem wCodeLoaded :
+    (Arm64.Program.ofWords (mix wEnv) (mixWords .mainnet) [] Arm64.noSyscalls).CodeLoaded wMem ∧
+    (shortProg wEnv).CodeLoaded wMem ∧ wProg.CodeLoaded wMem := by
+  have h0 := codeLoaded_append_split wBase (mixWords .mainnet)
+    (wMixFill ++ (wShort ++ (wShortFill ++ (wCaller ++ wSeedFill)))) (by decide) wMem wText_loaded
+  have h1 := codeLoaded_append_split (0x100030#64) wMixFill
+    (wShort ++ (wShortFill ++ (wCaller ++ wSeedFill))) (by decide) wMem h0.2
+  have h2 := codeLoaded_append_split wShortBase wShort
+    (wShortFill ++ (wCaller ++ wSeedFill)) (by decide) wMem h1.2
+  have h3 := codeLoaded_append_split (0x100094#64) wShortFill
+    (wCaller ++ wSeedFill) (by decide) wMem h2.2
+  have h4 := codeLoaded_append_split wSeedBase wCaller wSeedFill (by decide) wMem h3.2
+  exact ⟨h0.1, h2.1, h4.1⟩
 
 private theorem wCryProg_loaded : wCryProg.CodeLoaded wMem := by
   have hlen : wCryProg.code.length = 896 := Crypto.ARM64.Imported.program_code_length wCryBase
   have hbase : wCryProg.base = wCryBase := rfl
-  have hcry_nat : wCryBase.toNat = 0x1000dc := rfl
+  have hcry_nat : wCryBase.toNat = 0x100110 := rfl
   have hbase_nat : wBase.toNat = 0x100000 := rfl
   refine codeLoaded_of_cells_fn wCryProg wMem 896 (by rw [hbase]; decide) hlen (by rw [hbase]; decide) (fun i hi => ?_)
   have hi_nat : (BitVec.ofNat 64 i).toNat = i := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hp : (wCryProg.base + BitVec.ofNat 64 i).toNat = wCryBase.toNat + i := by
     rw [hbase]; exact (bv_add_toNat (by rw [hcry_nat, hi_nat]; omega)).trans (by rw [hi_nat])
   have hnot1 : ¬(wBase.toNat ≤ (wCryProg.base + BitVec.ofNat 64 i).toNat ∧
-      (wCryProg.base + BitVec.ofNat 64 i).toNat < wBase.toNat + 220) := by
+      (wCryProg.base + BitVec.ofNat 64 i).toNat < wBase.toNat + 272) := by
     rw [hp, hcry_nat, hbase_nat]; omega
   have hc2 : wCryBase.toNat ≤ (wCryProg.base + BitVec.ofNat 64 i).toNat ∧
       (wCryProg.base + BitVec.ofNat 64 i).toNat < wCryBase.toNat + 896 := by
     rw [hp]; exact ⟨Nat.le_add_right _ _, by omega⟩
   have hidx : (wCryProg.base + BitVec.ofNat 64 i).toNat - wCryBase.toNat = i := by rw [hp]; omega
-  dsimp only [wMem, cryOff]
+  dsimp only [wMem]
   simp only [hnot1, hc2, and_self, ↓reduceIte, hidx]
 
 end Witness
@@ -4776,38 +4866,26 @@ end Witness
 theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := by
   refine ⟨wEnv, wMemory, wArgs, ?_, ?_⟩
   · change entry wMemory wArgs
-    have hep : u64At wMemory 0x2000000 = 0 := by
-      have hb : ∀ k, 0x2000000 ≤ k → k < 0x2000008 → wMemory (addr k) = 0#8 := by
-        intro k hk1 hk2
-        have hka : (addr k).toNat = k := by
-          dsimp only [addr]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hnot1 : ¬(wBase.toNat ≤ (addr k).toNat ∧ (addr k).toNat < wBase.toNat + 220) := by
-          rw [show wBase.toNat = 0x100000 from rfl, hka]; omega
-        have hnot2 : ¬(wCryBase.toNat ≤ (addr k).toNat ∧ (addr k).toNat < wCryBase.toNat + 896) := by
-          rw [show wCryBase.toNat = 0x1000dc from rfl, hka]; omega
-        have hnot3 : ¬(wSp.toNat - 640 ≤ (addr k).toNat ∧ (addr k).toNat < wSp.toNat) := by
-          rw [show wSp.toNat = 0x400000 from rfl, hka]; omega
-        have hnot4 : ¬(0x1000000 ≤ (addr k).toNat ∧ (addr k).toNat < 0x1000000 + beaconStateMinBytes .mainnet) := by
-          rw [show beaconStateMinBytes .mainnet = 0x2901e8 from by decide, hka]; omega
-        have hc5 : 0x2000000 ≤ (addr k).toNat ∧ (addr k).toNat < 0x2000008 := by
-          rw [hka]; omega
-        have hcell : wMem.cells (addr k) = some (some Perm.rw, 0#8) := by
-          dsimp only [wMem, cryOff]
-          simp only [hnot1, hnot2, hnot3, hnot4, hc5, and_self, ↓reduceIte]
-        change wMem.read8 (addr k) = 0#8
-        simp [Arm64.Memory.read8, hcell]
-      have hb00 : ∀ k, 33554432 ≤ k → k < 33554440 → wMemory (addr k) = 0#8 := hb
-      simp only [u64At, readLE, byteAt, Nat.reduceAdd]
-      rw [hb00 33554432 (by decide) (by decide), hb00 33554433 (by decide) (by decide),
-        hb00 33554434 (by decide) (by decide), hb00 33554435 (by decide) (by decide),
-        hb00 33554436 (by decide) (by decide), hb00 33554437 (by decide) (by decide),
-        hb00 33554438 (by decide) (by decide), hb00 33554439 (by decide) (by decide)]
-      rfl
     unfold entry Fits Apart wArgs
-    simp [beaconStateMinBytes, epochsPerHistoricalVector, hep]
-  · refine ⟨⟨rfl, rfl, rfl, rfl, by decide, by decide, by decide, wCryProg_loaded⟩, ?_⟩
+    decide
+  · refine ⟨?_, ?_⟩
+    · exact
+        { mixBeforeShort := by decide
+          shortBeforeSeed := by decide
+          seedBeforeCrypto := by decide
+          mixSigned := by decide
+          shortSigned := by decide
+          event := rfl
+          program := rfl
+          mixName := rfl
+          shortName := rfl
+          cryptoName := rfl
+          mixLoaded := wCodeLoaded.1
+          shortLoaded := wCodeLoaded.2.1
+          cryptoLoaded := wCryProg_loaded
+          cryptoDecode := by decide }
     refine
-      { loaded := wProg_loaded
+      { loaded := wCodeLoaded.2.2
         placed := by decide
         running := rfl
         pc := rfl
@@ -4833,8 +4911,8 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
       rw [show wSp.toNat = 0x400000 from rfl] at hp
       refine ⟨?_, ?_, ?_⟩
       · intro hc; unfold image Within at hc
-        change wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + presetTextBytes .mainnet at hc
-        rw [show wBase.toNat = 0x100000 from rfl, show presetTextBytes .mainnet = 1116 from rfl] at hc; omega
+        change wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + 1168 at hc
+        rw [show wBase.toNat = 0x100000 from rfl] at hc; omega
       · intro hr
         rcases hr with hr1 | hr2 | hr3
         · change Within wArgs.state (beaconStateMinBytes .mainnet) p at hr1
@@ -4850,28 +4928,29 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
       change Within wArgs.out 32 p at hw
       unfold Within wArgs at hw; dsimp only at hw
       unfold image Within at hc
-      change wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + presetTextBytes .mainnet at hc
-      rw [show wBase.toNat = 0x100000 from rfl, show presetTextBytes .mainnet = 1116 from rfl] at hc; omega
+      change wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + 1168 at hc
+      rw [show wBase.toNat = 0x100000 from rfl] at hc; omega
     · intro p hp
       unfold stack at hp
       change wSp.toNat - 640 ≤ p.toNat ∧ p.toNat < wSp.toNat at hp
-      have hnot1 : ¬(wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + cryOff .mainnet) := by
+      have hnot1 : ¬(wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + 272) := by
         rw [show wBase.toNat = 0x100000 from rfl, show wSp.toNat = 0x400000 from rfl,
-          show cryOff .mainnet = 220 from rfl] at *; omega
+          show 272 = 272 from rfl] at *; omega
       have hnot2 : ¬(wCryBase.toNat ≤ p.toNat ∧ p.toNat < wCryBase.toNat + 896) := by
-        rw [show wCryBase.toNat = 0x1000dc from rfl, show wSp.toNat = 0x400000 from rfl] at *; omega
+        rw [show wCryBase.toNat = 0x100110 from rfl, show wSp.toNat = 0x400000 from rfl] at *; omega
       have hcell : wMem.cells p = some (some Perm.rw, 0#8) := by
         dsimp only [wMem]
         simp [hnot1, hnot2, hp]
       have hmemRw : wMem.perm p = some Perm.rw ∧ wMem.isLazyFree p = false := by
         simp only [Arm64.Memory.perm, Arm64.Memory.isLazyFree, hcell]
         exact ⟨rfl, rfl⟩
+      change wMem.canRead p 1 = true ∧ wMem.canWrite p 1 = true
       simp only [Arm64.Memory.canRead, Arm64.Memory.canWrite, Arm64.Memory.allPerm,
-        Arm64.Memory.allNoLazyFree, wEnv, wState, hmemRw.1, hmemRw.2]
+        Arm64.Memory.allNoLazyFree, hmemRw.1, hmemRw.2]
       exact ⟨rfl, rfl⟩
     · intro p hp
-      have hnot1 : ¬(wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + cryOff .mainnet) := by
-        rw [show wBase.toNat = 0x100000 from rfl, show cryOff .mainnet = 220 from rfl]
+      have hnot1 : ¬(wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + 272) := by
+        rw [show wBase.toNat = 0x100000 from rfl]
         rcases hp with h | h | h
         · change Within wArgs.state (beaconStateMinBytes .mainnet) p at h
           unfold Within wArgs at h; dsimp only at h
@@ -4879,7 +4958,7 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
         · change Within wArgs.epoch 8 p at h; unfold Within wArgs at h; dsimp only at h; omega
         · change Within wArgs.domain_type 4 p at h; unfold Within wArgs at h; dsimp only at h; omega
       have hnot2 : ¬(wCryBase.toNat ≤ p.toNat ∧ p.toNat < wCryBase.toNat + 896) := by
-        rw [show wCryBase.toNat = 0x1000dc from rfl]
+        rw [show wCryBase.toNat = 0x100110 from rfl]
         rcases hp with h | h | h
         · change Within wArgs.state (beaconStateMinBytes .mainnet) p at h
           unfold Within wArgs at h; dsimp only at h
@@ -4917,16 +4996,17 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
       have hmemRw : wMem.perm p = some Perm.rw ∧ wMem.isLazyFree p = false := by
         simp only [Arm64.Memory.perm, Arm64.Memory.isLazyFree, hcell]
         exact ⟨rfl, rfl⟩
+      change wMem.canRead p 1 = true
       simp only [Arm64.Memory.canRead, Arm64.Memory.allPerm,
-        Arm64.Memory.allNoLazyFree, wEnv, wState, hmemRw.1, hmemRw.2]
+        Arm64.Memory.allNoLazyFree, hmemRw.1, hmemRw.2]
       rfl
     · intro p hp
       change Within wArgs.out 32 p at hp
       unfold Within wArgs at hp; dsimp only at hp
-      have hnot1 : ¬(wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + cryOff .mainnet) := by
-        rw [show wBase.toNat = 0x100000 from rfl, show cryOff .mainnet = 220 from rfl]; omega
+      have hnot1 : ¬(wBase.toNat ≤ p.toNat ∧ p.toNat < wBase.toNat + 272) := by
+        rw [show wBase.toNat = 0x100000 from rfl]; omega
       have hnot2 : ¬(wCryBase.toNat ≤ p.toNat ∧ p.toNat < wCryBase.toNat + 896) := by
-        rw [show wCryBase.toNat = 0x1000dc from rfl]; omega
+        rw [show wCryBase.toNat = 0x100110 from rfl]; omega
       have hnot3 : ¬(wSp.toNat - 640 ≤ p.toNat ∧ p.toNat < wSp.toNat) := by
         rw [show wSp.toNat = 0x400000 from rfl]; omega
       have hnot4 : ¬(0x1000000 ≤ p.toNat ∧ p.toNat < 0x1000000 + beaconStateMinBytes .mainnet) := by
@@ -4940,8 +5020,9 @@ theorem nonVacuity : ∃ e m a, spec.entry m a ∧ machine.admissible e m a := b
       have hmemRw : wMem.perm p = some Perm.rw ∧ wMem.isLazyFree p = false := by
         simp only [Arm64.Memory.perm, Arm64.Memory.isLazyFree, hcell]
         exact ⟨rfl, rfl⟩
+      change wMem.canRead p 1 = true ∧ wMem.canWrite p 1 = true
       simp only [Arm64.Memory.canRead, Arm64.Memory.canWrite, Arm64.Memory.allPerm,
-        Arm64.Memory.allNoLazyFree, wEnv, wState, hmemRw.1, hmemRw.2]
+        Arm64.Memory.allNoLazyFree, hmemRw.1, hmemRw.2]
       exact ⟨rfl, rfl⟩
 
 end Lantern.Proofs.ARM64.lantern_get_seed

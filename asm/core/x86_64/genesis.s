@@ -13,12 +13,13 @@
 .set BODY_BYTES, (BeaconBlockBody__fixed + 7) / 8 * 8   /* BeaconBlockBody() */
 .set GENESIS_EXTRA, TREE_BYTES + ZEROS_BYTES + BODY_BYTES
 
-/* Append the 32-byte leaf rsi to tree rdi, as the deposit contract does. rbx tree, rbp size, r12 level. Locals: L a pair (64). */
+/* Append the 32-byte leaf rsi to tree rdi, as the deposit contract does. rbx tree, rbp size, r12 level. Locals: L the hash input pair, L+64 the digest, L+96 the input length. */
 LOCAL_FUNCTION lantern_merkle_add
-    ENTER 64
+    ENTER 112
     mov     %rdi, %rbx
     lea     (L + 32)(%rsp), %rax            # node = leaf, in the pair's right half
     COPY32  %rax, %rsi
+    movq    $64, (L + 96)(%rsp)
     mov     (%rbx), %rbp
     inc     %rbp
     mov     %rbp, (%rbx)
@@ -31,9 +32,12 @@ LOCAL_FUNCTION lantern_merkle_add
     lea     L(%rsp), %rcx
     COPY32  %rcx, %rax
     lea     L(%rsp), %rdi
-    mov     $64, %esi
-    lea     (L + 32)(%rsp), %rdx
+    lea     (L + 96)(%rsp), %rsi
+    lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
+    lea     (L + 32)(%rsp), %rcx
+    lea     (L + 64)(%rsp), %rax
+    COPY32  %rcx, %rax
     shr     $1, %rbp
     inc     %r12
     cmp     $MERKLE_DEPTH, %r12
@@ -44,15 +48,16 @@ LOCAL_FUNCTION lantern_merkle_add
     lea     8(%rbx,%rax), %rax
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rax, %rcx
-3:  LEAVE 64
+3:  xor     %eax, %eax
+    LEAVE 112
 END_FUNCTION lantern_merkle_add
 
 /*
  * The root of tree rdi as a list of depth rdx levels, its length mixed in, at rcx; rsi holds the zero hashes.
- * rbx tree, rbp zeros, r12 depth, r13 out, r14 size, r15 level. Locals: L a pair (64).
+ * rbx tree, rbp zeros, r12 depth, r13 out, r14 size, r15 level. Locals: L the hash pair, L+64 the digest.
  */
 LOCAL_FUNCTION lantern_merkle_root
-    ENTER 64
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -81,9 +86,12 @@ LOCAL_FUNCTION lantern_merkle_root
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rcx, %rax
 3:  lea     L(%rsp), %rdi
-    mov     $64, %esi
-    lea     (L + 32)(%rsp), %rdx
+    ADDRESS %rsi, .Lsha256_length_64
+    lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
+    lea     (L + 32)(%rsp), %rcx
+    lea     (L + 64)(%rsp), %rax
+    COPY32  %rcx, %rax
     shr     $1, %r14
     inc     %r15
     jmp     1b
@@ -96,10 +104,10 @@ LOCAL_FUNCTION lantern_merkle_root
     mov     (%rbx), %rax
     mov     %rax, (L + 32)(%rsp)
     lea     L(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     mov     %r13, %rdx
     call    lantern_sha256_short
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_merkle_root
 
 /* The zero hashes of levels 0 to MERKLE_DEPTH - 1 at rdi. rbx zeros, rbp level. Locals: L a pair (64). */
@@ -119,7 +127,7 @@ LOCAL_FUNCTION lantern_merkle_zeros
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rcx, %rax
     lea     L(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     mov     %rbp, %rdx
     shl     $5, %rdx
     add     %rbx, %rdx

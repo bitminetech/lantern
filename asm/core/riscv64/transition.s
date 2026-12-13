@@ -85,7 +85,7 @@ LOCAL_FUNCTION lantern_randao_step
     li      a0, LANTERN_INVALID_RANDAO_REVEAL
     beqz    a1, 6f
 3:  addi    a0, s2, BeaconBlockBody_randao_reveal   # mix = xor(get_randao_mix(state, epoch), sha256(randao_reveal))
-    li      a1, 96
+    ADDRESS a1, .Lsha256_length_96
     addi    a2, sp, (L + 112)
     call    lantern_sha256_short
     mv      a0, s1

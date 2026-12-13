@@ -169,7 +169,7 @@ SPEC_FUNCTION process_bls_to_execution_change
     cmpb    $BLS_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%r15)  # assert prefix == BLS_WITHDRAWAL_PREFIX
     jne     6f
     lea     (SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)(%rbp), %rdi
-    mov     $48, %esi
+    ADDRESS %rsi, .Lsha256_length_48
     lea     L(%rsp), %rdx
     call    lantern_sha256_short                    # assert withdrawal_credentials[1:] == sha256(from_bls_pubkey)[1:]
     movb    $BLS_WITHDRAWAL_PREFIX, L(%rsp) # the digest with its first byte set to the prefix just checked

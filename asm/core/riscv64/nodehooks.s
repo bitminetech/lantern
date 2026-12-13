@@ -3348,7 +3348,7 @@ SPEC_FUNCTION node_backfill
     addi    t0, sp, L + 80                  # compute_signing_root: hash_tree_root(SigningData(root, domain))
     COPY32  t0, s4
     addi    a0, sp, L + 80
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L + 48
     call    lantern_sha256_short
     addi    a0, s8, Validator_pubkey

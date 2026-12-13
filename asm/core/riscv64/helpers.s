@@ -190,7 +190,7 @@ SPEC_FUNCTION is_valid_merkle_branch
     addi    t2, t2, 32
     COPY32  t2, t0
 21: addi    a0, sp, (L + 32)
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L
     call    lantern_sha256_short
     addi    s6, s6, 1

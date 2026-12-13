@@ -38,7 +38,7 @@ SPEC_FUNCTION get_beacon_proposer_index
     mov     BeaconState_slot(%rbx), %rax
     mov     %rax, (L + 48)(%rsp)
     lea     (L + 16)(%rsp), %rdi
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 56)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (BeaconState_validators + 8)(%rbx), %rcx

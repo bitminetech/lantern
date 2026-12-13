@@ -197,7 +197,7 @@ SPEC_FUNCTION is_valid_merkle_branch
     add     $32, %rsi
     COPY32  %rsi, %rax
 21: lea     (L + 32)(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     L(%rsp), %rdx
     call    lantern_sha256_short
     inc     %r15

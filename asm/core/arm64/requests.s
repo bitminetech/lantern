@@ -178,7 +178,7 @@ SPEC_FUNCTION process_bls_to_execution_change
     cmp     w9, #BLS_WITHDRAWAL_PREFIX
     b.ne    6f
     add     x0, x20, #(SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)
-    mov     x1, #48
+    ADDRESS x1, .Lsha256_length_48
     add     x2, sp, #L
     bl      lantern_sha256_short                    /* assert withdrawal_credentials[1:] == sha256(from_bls_pubkey)[1:] */
     mov     w9, #BLS_WITHDRAWAL_PREFIX      /* the digest with its first byte set to the prefix just checked */

@@ -38,8 +38,8 @@ R_RISCV_JAL = 17
 R_RISCV_CALL_PLT = 19
 R_RISCV_PCREL_HI20 = 23
 R_RISCV_PCREL_LO12_I = 24
-R_RISCV_RVC_JUMP = 44
-R_RISCV_RVC_BRANCH = 45
+R_RISCV_RVC_BRANCH = 44
+R_RISCV_RVC_JUMP = 45
 R_RISCV_ALIGN = 43
 R_RISCV_RELAX = 51
 
@@ -60,6 +60,59 @@ IMAGE_REL_AMD64_REL32 = 4
 IMAGE_REL_ARM64_BRANCH26 = 3
 IMAGE_REL_ARM64_PAGEBASE_REL21 = 4
 IMAGE_REL_ARM64_PAGEOFFSET_12A = 6
+
+# These existing Lean image modules serialize the inverted names produced by
+# the previous ELF decoder. Keep their checked-in strings stable for proofs
+# that refer to them. The exception applies only to Lean image I/O.
+# Remove a function from this frozen set when its image and proof migrate.
+_LEGACY_RISCV_COMPRESSED_IMAGES = frozenset({
+    "lantern_all_zero",
+    "lantern_base64url",
+    "lantern_compute_fork_version",
+    "lantern_compute_max_data_column_sidecar_size",
+    "lantern_compute_max_request_blob_sidecars",
+    "lantern_compute_max_request_data_column_sidecars",
+    "lantern_compute_start_slot_at_epoch",
+    "lantern_compute_subnet_for_blob_sidecar",
+    "lantern_copy",
+    "lantern_get_active_validator_indices",
+    "lantern_get_balance_after_withdrawals",
+    "lantern_get_blob_parameters",
+    "lantern_get_block_root",
+    "lantern_get_builder_balance_after_withdrawals",
+    "lantern_get_committee_indices",
+    "lantern_get_index_for_new_builder",
+    "lantern_get_max_effective_balance",
+    "lantern_get_max_payload_gas_limit",
+    "lantern_get_pending_balance_to_withdraw",
+    "lantern_get_pending_balance_to_withdraw_for_builder",
+    "lantern_get_set_bit_count",
+    "lantern_get_total_active_balance",
+    "lantern_get_total_balance",
+    "lantern_get_validator_churn_limit",
+    "lantern_integer_squareroot",
+    "lantern_is_current_or_next_slot",
+    "lantern_is_current_or_previous_epoch",
+    "lantern_is_eligible_for_partial_withdrawals",
+    "lantern_is_gas_limit_target_compatible",
+    "lantern_is_proposer_equivocation",
+    "lantern_is_slashable_attestation_data",
+    "lantern_is_slashable_validator",
+    "lantern_is_valid_dependent_root",
+    "lantern_is_valid_genesis_state",
+    "lantern_max_compressed_len",
+    "lantern_max_message_size",
+    "lantern_on_tick_per_slot",
+    "lantern_update_next_withdrawal_builder_index",
+    "lantern_update_next_withdrawal_index",
+    "lantern_update_next_withdrawal_validator_index",
+    "lantern_zero",
+})
+
+_RISCV_COMPRESSED_NAME_SWAP = {
+    "R_RISCV_RVC_BRANCH": "R_RISCV_RVC_JUMP",
+    "R_RISCV_RVC_JUMP": "R_RISCV_RVC_BRANCH",
+}
 
 A64_BL_OPCODE = 0x94000000
 A64_B_OPCODE = 0x14000000
@@ -88,6 +141,61 @@ def cstring(data, offset):
     end = data.find(b"\0", offset)
     require(end >= 0, "unterminated string")
     return data[offset:end].decode("ascii", errors="replace")
+
+
+def validate_riscv_compressed_relocation(data, offset, kind):
+    """Match a canonical compressed ELF relocation with its RV64GC opcode."""
+    if kind not in _RISCV_COMPRESSED_NAME_SWAP:
+        return
+    require(offset % 2 == 0, f"unaligned {kind} at 0x{offset:x}")
+    word, = unpack("<H", data, offset)
+    opcode = word & 0xe003
+    if kind == "R_RISCV_RVC_BRANCH":
+        require(opcode in (0xc001, 0xe001),
+                f"{kind} at 0x{offset:x}: expected C.BEQZ or C.BNEZ, got 0x{word:04x}")
+    else:
+        require(opcode == 0xa001, f"{kind} at 0x{offset:x}: expected C.J, got 0x{word:04x}")
+
+
+def _image_reloc_spelling(isa, fn_name, kind):
+    """Translate legacy Lean spelling in either direction at the image boundary."""
+    if isa == "riscv64" and fn_name in _LEGACY_RISCV_COMPRESSED_IMAGES:
+        return _RISCV_COMPRESSED_NAME_SWAP.get(kind, kind)
+    return kind
+
+
+# Temporary labels on the pointer-ABI SHA length table are omitted by
+# ELF/COFF assemblers. Recover the label only at the corresponding bytes in
+# the complete, unique, aligned table. Each OS's relocation is checked first.
+_SHA_LENGTHS = (8, 16, 32, 33, 37, 40, 48, 64, 96)
+_SHA_LENGTH_TABLE = struct.pack("<9Q", *_SHA_LENGTHS)
+_SHA_LENGTH_PREFIX = ".Lsha256_length_"
+
+
+def _sha_length_slots(rodata, relocated_offsets):
+    base = rodata.find(_SHA_LENGTH_TABLE)
+    if base < 0 or base % 8 or rodata.find(_SHA_LENGTH_TABLE, base + 1) >= 0:
+        return {}
+    end = base + len(_SHA_LENGTH_TABLE)
+    if any(base - 7 <= off < end for off in relocated_offsets):
+        return {}
+    return {base + 8 * i: f"{_SHA_LENGTH_PREFIX}{n}" for i, n in enumerate(_SHA_LENGTHS)}
+
+
+def _sha_length_operand(isa, text, offset, kind):
+    if isa == "x86_64":
+        return (
+            kind in ("PC32", "REL32", "SIGNED")
+            and 3 <= offset <= len(text) - 4
+            and text[offset - 3:offset] == b"\x48\x8d\x35"
+        )
+    if isa == "arm64" and offset % 4 == 0 and 0 <= offset <= len(text) - 4:
+        word, = unpack("<I", text, offset)
+        if kind in ("ADR_PG_HI21", "PAGEBASE_REL21", "PAGE21"):
+            return word & 0x9f00001f == 0x90000001
+        if kind in ("ADD_LO12", "PAGEOFFSET_12A", "PAGEOFF12"):
+            return word & 0xffc003ff == 0x91000021
+    return False
 
 
 def is_function_name(name):
@@ -192,6 +300,19 @@ def parse_elf(data, os_name, isa):
     text_bytes = chunk(data, text_sec[4], text_sec[5])
     rodata_idx = by_name[".rodata"][0] if ".rodata" in by_name else -1
 
+    length_slots = {}
+    if isa in ("x86_64", "arm64") and rodata_idx >= 0:
+        rodata = sections[rodata_idx]
+        if rodata[2] & 3 == 2 and rodata[8] >= 8:
+            offsets = []
+            for section in sections:
+                if section[1] in (4, 9) and section[7] == rodata_idx:
+                    stride = 24 if section[1] == 4 else 16
+                    require(section[9] == stride, "invalid ELF read-only relocation table")
+                    offsets.extend(unpack("<Q", data, i)[0]
+                                   for i in range(section[4], section[4] + section[5], stride))
+            length_slots = _sha_length_slots(chunk(data, rodata[4], rodata[5]), offsets)
+
     sym_idx, symtab = by_name[".symtab"]
     strtab_sec = sections[symtab[6]]
     strtab = chunk(data, strtab_sec[4], strtab_sec[5])
@@ -247,6 +368,8 @@ def parse_elf(data, os_name, isa):
             rtype = r_info & 0xFFFFFFFF
             kind = elf_kinds.get(rtype)
             require(kind is not None, f"unsupported ELF relocation type {rtype} at 0x{r_off:x}")
+            if isa == "riscv64":
+                validate_riscv_compressed_relocation(text_bytes, r_off, kind)
             sname, _, stype, sshndx, sval, _ = raw_syms[sym_i]
             sec_target = None
             target = sname
@@ -269,6 +392,13 @@ def parse_elf(data, os_name, isa):
                     target = sec_name or "*ABS*"
             elif not target:
                 target = "*ABS*"
+            if sshndx == rodata_idx and isa in ("x86_64", "arm64"):
+                adjustment = 4 if isa == "x86_64" else 0
+                length = length_slots.get(sval + r_addend + adjustment)
+                if length and _sha_length_operand(isa, text_bytes, r_off, kind):
+                    require(not sname.startswith(_SHA_LENGTH_PREFIX) or length == sname,
+                            f"ELF SHA length identity disagrees with symbol {sname}")
+                    target = length
             relocations.append(RawReloc(r_off, kind, target, r_addend, sec_target))
 
     relocations.sort(key=lambda r: (r.offset, r.kind))
@@ -381,6 +511,12 @@ def parse_macho(data, os_name, isa):
         },
     }[isa]
 
+    length_slots = {}
+    const_idx, const = sections.get(b"__const", (None, None))
+    if const and const[1].rstrip(b"\0") == b"__TEXT" and const[5] >= 3:
+        offsets = [unpack("<I", data, const[6] + 8 * i)[0] for i in range(const[7])]
+        length_slots = _sha_length_slots(chunk(data, const[4], const[3]), offsets)
+
     relocations = []
     reloff, nreloc = text_sec[6], text_sec[7]
     for i in range(nreloc):
@@ -392,9 +528,23 @@ def parse_macho(data, os_name, isa):
         kind = macho_kinds.get(rtype)
         require(kind is not None, f"unsupported Mach-O relocation type {rtype} at 0x{r_addr:x}")
         if extern:
-            target = raw_syms[symnum][0]
+            target, _, target_idx, target_addr = raw_syms[symnum]
             if target.startswith("_"):
                 target = target[1:]
+            if target.startswith(_SHA_LENGTH_PREFIX):
+                require(const is not None and target_idx == const_idx
+                        and length_slots.get(target_addr - const[2]) == target
+                        and _sha_length_operand(isa, text_bytes, r_addr, kind),
+                        f"Mach-O SHA length relocation does not bind {target} in __TEXT,__const")
+                word, = unpack("<I", text_bytes, r_addr)
+                pc_rel, mask = {
+                    "SIGNED": (True, 0xFFFFFFFF),
+                    "PAGE21": (True, 0x60FFFFE0),
+                    "PAGEOFF12": (False, 0x003FFC00),
+                }[kind]
+                require(bool(r_info & (1 << 24)) == pc_rel and (r_info >> 25) & 3 == 2
+                        and word & mask == 0,
+                        f"Mach-O SHA length relocation at 0x{r_addr:x} has an invalid addend or width")
         else:
             target = f".section_{symnum}"
         relocations.append(RawReloc(r_addr, kind, target, 0))
@@ -427,6 +577,14 @@ def parse_coff(data, os_name, isa):
     str_size, = unpack("<I", data, str_ptr)
     strings = chunk(data, str_ptr, str_size)
 
+    rdata_idx, rdata = sections.get(b".rdata", (None, None))
+    length_slots = {}
+    if rdata and rdata[9] & 0xC0000000 == 0x40000000 and (rdata[9] >> 20) & 0xF >= 4:
+        require(not (rdata[7] == 0xFFFF and rdata[9] & 0x01000000),
+                "unsupported COFF read-only relocation overflow table")
+        offsets = [unpack("<I", data, rdata[5] + 10 * i)[0] for i in range(rdata[7])]
+        length_slots = _sha_length_slots(chunk(data, rdata[4], rdata[3]), offsets)
+
     sym_table = {}
     text_labels = {}
     func_starts = []
@@ -437,7 +595,7 @@ def parse_coff(data, os_name, isa):
             name = cstring(strings, struct.unpack("<I", raw_name[4:])[0])
         else:
             name = raw_name.rstrip(b"\0").decode("ascii", errors="replace")
-        sym_table[i] = name
+        sym_table[i] = (name, secnum, val)
         if secnum == text_idx and name:
             text_labels[name] = val
             if (sym_type == 0x20 or name in ENTRY_NAMES) and is_function_name(name):
@@ -462,11 +620,37 @@ def parse_coff(data, os_name, isa):
         nreloc, _, _ = unpack("<IIH", data, rel_ptr)
         start_idx = 1
     relocations = []
-    for j in range(start_idx, nreloc):
-        r_addr, r_sym, r_type = unpack("<IIH", data, rel_ptr + 10 * j)
+    raw_relocations = [unpack("<IIH", data, rel_ptr + 10 * j) for j in range(start_idx, nreloc)]
+    reloc_at = {off: (sym, typ) for off, sym, typ in raw_relocations}
+    for r_addr, r_sym, r_type in raw_relocations:
         kind = coff_kinds.get(r_type)
         require(kind is not None, f"unsupported COFF relocation type {r_type} at 0x{r_addr:x}")
-        relocations.append(RawReloc(r_addr, kind, sym_table[r_sym], 0))
+        target, target_idx, target_offset = sym_table[r_sym]
+        if target_idx == rdata_idx and _sha_length_operand(isa, text_bytes, r_addr, kind):
+            addend = None
+            if isa == "x86_64":
+                addend, = unpack("<i", text_bytes, r_addr)
+            else:
+                hi_off = r_addr if kind == "PAGEBASE_REL21" else r_addr - 4
+                lo_off = hi_off + 4
+                pair = (reloc_at.get(hi_off), reloc_at.get(lo_off))
+                if (pair == ((r_sym, IMAGE_REL_ARM64_PAGEBASE_REL21),
+                             (r_sym, IMAGE_REL_ARM64_PAGEOFFSET_12A))
+                    and _sha_length_operand(isa, text_bytes, hi_off, "PAGEBASE_REL21")
+                    and _sha_length_operand(isa, text_bytes, lo_off, "PAGEOFFSET_12A")):
+                    hi, = unpack("<I", text_bytes, hi_off)
+                    lo, = unpack("<I", text_bytes, lo_off)
+                    # COFF embeds the unscaled signed addend in ADRP's imm21.
+                    embedded = ((hi >> 29) & 3) | (((hi >> 5) & 0x7FFFF) << 2)
+                    signed = embedded - (1 << 21) if embedded & (1 << 20) else embedded
+                    if (lo >> 10) & 0xFFF == signed & 0xFFF:
+                        addend = signed
+            length = length_slots.get(target_offset + addend) if addend is not None else None
+            if length:
+                require(not target.startswith(_SHA_LENGTH_PREFIX) or length == target,
+                        f"COFF SHA length identity disagrees with symbol {target}")
+                target = length
+        relocations.append(RawReloc(r_addr, kind, target, 0))
 
     relocations.sort(key=lambda r: (r.offset, r.kind))
     return ObjectFile(os_name, isa, "coff", text_bytes, text_align, functions, func_by_offset,
@@ -987,6 +1171,9 @@ def render_lean_image(isa, fn_name, source, variants):
         if nslice.relocations:
             lines.append(f"def relocations{idx} : List Relocation := [")
             for j, (off, tgt, kind) in enumerate(nslice.relocations):
+                if isa == "riscv64":
+                    validate_riscv_compressed_relocation(data, off, kind)
+                kind = _image_reloc_spelling(isa, fn_name, kind)
                 comma = "," if j + 1 < len(nslice.relocations) else ""
                 lines.append(f"  ⟨0x{off:x}, \"{tgt}\", \"{kind}\"⟩{comma}")
             lines.append("]")
@@ -1055,11 +1242,15 @@ def parse_lean_image(path, isa):
     relocs_map = {}
     for idx_s, body in re.findall(r'^def relocations(\d+) : List Relocation := \[([\s\S]*?)^\]', text, re.M):
         relocs_map[int(idx_s)] = [
-            (int(off, 16), tgt, kind)
+            (int(off, 16), tgt, _image_reloc_spelling(isa, fn_name, kind))
             for off, tgt, kind in re.findall(r'⟨0x([0-9a-fA-F]+), "([^"]*)", "([^"]*)"⟩', body)
         ]
 
     require(bytes_map and bytes_map.keys() == relocs_map.keys(), f"{path}: mismatched bytes/relocations definitions")
+    if isa == "riscv64":
+        for idx, relocs in relocs_map.items():
+            for off, _, kind in relocs:
+                validate_riscv_compressed_relocation(bytes_map[idx], off, kind)
 
     m_var = re.search(r'^def variants : List Variant := \[([\s\S]*?)^\]', text, re.M)
     require(m_var, f"{path}: missing variants table")
@@ -1099,6 +1290,8 @@ def module_closure(root, modules):
 
 
 
+# Unconditional RISC-V transfers can call or tail-call a function. Conditional
+# C.BEQZ/C.BNEZ branches do not enter the external call registration check.
 CALL_RELOC_KINDS = {
     "x86_64": {"rel32"},
     "arm64": {"call"},

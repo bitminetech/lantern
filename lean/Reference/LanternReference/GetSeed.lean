@@ -14,7 +14,7 @@ Arguments: `(state, epoch, domain_type, out)` where `state` points to a `BeaconS
 `domain_type` points to a 4-byte `DomainType`, and `out` points to a 32-byte `Bytes32` output buffer.
 Returns `Status.OK` (`0`) and writes `sha256(domain_type || uint_to_bytes(epoch) || mix)` to `out`
 when `epoch + EPOCHS_PER_HISTORICAL_VECTOR < 2^64`, or returns `Status.INVALID_OVERFLOW` (`4`)
-leaving `out` unchanged when `epoch + (EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1) ≥ 2^64`.
+leaving `out` unchanged when `2^64 ≤ epoch + EPOCHS_PER_HISTORICAL_VECTOR`.
 -/
 namespace Lantern.Reference.GetSeed
 
@@ -30,6 +30,8 @@ structure Args where
   epoch : Nat
   domain_type : Nat
   out : Nat
+  /-- Complete accessible BeaconState input extent, supplied by the caller’s memory contract. -/
+  stateBytes : Nat
   deriving DecidableEq, Repr
 
 /-- Extract the pointer argument list in core ABI order (`state`, `epoch`, `domain_type`, `out`). -/
@@ -61,7 +63,7 @@ def seedMixAt (m : Memory) (a : Args) : Vector UInt8 32 :=
     byteAt m (a.state + randaoMixesOffset a.preset +
       32 * (shiftedEpoch a.preset (u64At m a.epoch) % epochsPerHistoricalVector a.preset) + b.val)
 
-private theorem byteAt_eq_readLE_shift (m : Memory) (a : Nat) :
+theorem byteAt_eq_readLE_shift (m : Memory) (a : Nat) :
     ∀ (w i : Nat), i < w →
       UInt8.ofNat (readLE m a w >>> (8 * i)) = byteAt m (a + i)
   | 0, _, hi => by omega
@@ -225,42 +227,47 @@ theorem ethLibSeed_eq_overflow (m : Memory) (a : Args)
 
 /-- Bridge `Sha256Short.sha256Digest` over a 44-byte stack message matching `seedMsgBytes mPre a`
 into `HoldsBytes mFinal a.out ⟨seed.toArray⟩`. -/
-theorem holdsBytes_of_sha256Short (mPre mMsg mFinal : Memory) (a : Args) (msgAddr : Nat)
+theorem holdsBytes_of_sha256Short (mPre mMsg mFinal : Memory) (a : Args) (msgAddr lenAddr : Nat)
+    (hcount : u64At mMsg lenAddr = 44)
     (hnoOv : u64At mPre a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64)
     (hmsg : bytesAt mMsg msgAddr 44 = seedMsgBytes mPre a)
-    (hsha : HoldsBytes mFinal a.out (Sha256Short.sha256Digest mMsg ⟨msgAddr, 44, a.out⟩)) :
+    (hsha : HoldsBytes mFinal a.out (Sha256Short.sha256Digest mMsg ⟨msgAddr, lenAddr, a.out⟩)) :
     ∃ seed, ethLibSeed mPre a = .ok seed ∧ HoldsBytes mFinal a.out ⟨seed.toArray⟩ := by
   refine ⟨EthLib.Cryptography.Hash.Sha256.hash32 (seedMsgBytes mPre a), ethLibSeed_eq_ok mPre a hnoOv, ?_⟩
-  unfold Sha256Short.sha256Digest ExternalBridge.digestToBytes at hsha
-  rw [hmsg] at hsha
+  unfold Sha256Short.sha256Digest Sha256Short.Args.byteCount ExternalBridge.digestToBytes at hsha
+  rw [hcount, hmsg] at hsha
   exact hsha
 
-/-- Caller must:
-- `state` is an 8-byte aligned, non-wrapping `BeaconState` buffer of at least
-  `beaconStateMinBytes a.preset` bytes (`0x2901e8` for `mainnet`, `0x1be8` for `minimal`).
-- `epoch` is an 8-byte aligned, non-wrapping 8-byte `u64` buffer.
-- `domain_type` is a 4-byte aligned, non-wrapping 4-byte `DomainType` buffer.
-- `out` is an 8-byte aligned, non-wrapping 32-byte `Bytes32` output buffer, byte-disjoint from
-  `state`, `epoch`, and `domain_type`.
-- `epoch + EPOCHS_PER_HISTORICAL_VECTOR < 2^64` or
-  `2^64 ≤ epoch + (EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1)` (excluding the two
-  boundary epochs where `epoch + V` wraps `u64` while `epoch + V - 2` does not). -/
-def entry (m : Memory) (a : Args) : Prop :=
-  a.state % 8 = 0 ∧ Fits a.state (beaconStateMinBytes a.preset) ∧
+/-- The caller supplies the complete readable BeaconState extent, aligned scalar inputs and
+a separate 32-byte output. The BeaconState representation may include variable-size parts. -/
+def entry (_m : Memory) (a : Args) : Prop :=
+  a.state % 8 = 0 ∧ Fits a.state a.stateBytes ∧
   a.epoch % 8 = 0 ∧ Fits a.epoch 8 ∧
   a.domain_type % 4 = 0 ∧ Fits a.domain_type 4 ∧
   a.out % 8 = 0 ∧ Fits a.out 32 ∧
-  Apart a.out 32 a.state (beaconStateMinBytes a.preset) ∧
+  Apart a.out 32 a.state a.stateBytes ∧
   Apart a.out 32 a.epoch 8 ∧
   Apart a.out 32 a.domain_type 4 ∧
-  (u64At m a.epoch + epochsPerHistoricalVector a.preset < 2 ^ 64 ∨
-   2 ^ 64 ≤ u64At m a.epoch + seedLookaheadOffset a.preset)
+  beaconStateMinBytes a.preset ≤ a.stateBytes
 
-/-- Declared readable footprint: `state`, `epoch`, and `domain_type`. -/
+/-- Declared readable footprint: the full state extent and both scalar inputs. -/
 def readable (_m : Memory) (a : Args) (p : Address) : Prop :=
-  Within a.state (beaconStateMinBytes a.preset) p ∨
+  Within a.state a.stateBytes p ∨
   Within a.epoch 8 p ∨
   Within a.domain_type 4 p
+
+theorem statePrefixFits {m : Memory} {a : Args} (h : entry m a) :
+    Fits a.state (beaconStateMinBytes a.preset) := by
+  rcases h with ⟨_, hfit, _, _, _, _, _, _, _, _, _, hlen⟩
+  unfold Fits at *
+  omega
+
+theorem statePrefixReadable {m : Memory} {a : Args} (h : entry m a) {p : Address}
+    (hp : Within a.state (beaconStateMinBytes a.preset) p) : readable m a p := by
+  rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, hlen⟩
+  left
+  unfold Within at *
+  omega
 
 /-- Declared writable footprint: the 32-byte `out` buffer. -/
 def writable (_m : Memory) (a : Args) (p : Address) : Prop :=
