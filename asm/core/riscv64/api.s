@@ -662,17 +662,22 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     sd      a2, 72(sp)
     mv      a0, a1
     addi    a1, s5, (NodeEvent_api + 16 + 48)
-    sd      zero, 0(a1)
-    sd      zero, 8(a1)
     ld      t6, NodeApi_fork(s4)
     FORK_CALL node_builders
-    ld      a2, 72(sp)
-    ld      t0, 64(sp)
-    LDQ     t1, t0, NODE_STATE_FINALIZED    # its epoch
+    beqz    a0, 12f
+    sd      zero, (NodeEvent_api + 16 + 48)(s5)   # the pre-Gloas empty view
+    sd      zero, (NodeEvent_api + 16 + 56)(s5)
+    sd      zero, (NodeEvent_api + 16 + 64)(s5)
+12: ld      a2, 72(sp)
+    ld      t3, 64(sp)
+    LDQ     t1, t3, NODE_STATE_FINALIZED    # its epoch
     sd      t1, (NodeEvent_api + 16 + 24)(s5)
-    ld      t0, (NodeEvent_api + 16 + 48)(s5)
     ld      t1, (NodeEvent_api + 16 + 56)(s5)
     ld      t2, (NodeEvent_api + 16 + 64)(s5)
+    li      t0, 0
+    beqz    t1, 11f
+    ld      t0, (NodeEvent_api + 16 + 48)(s5)
+    add     t0, t3, t0                     # nonempty; local to this call
     j       11f
 10: ld      t0, NODE_STATE_SLOT(a1)         # the epoch
     li      t1, SLOTS_PER_EPOCH
@@ -701,9 +706,15 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     ld      t1, 8(sp)
     bgtu    t0, t1, 97f
     sd      t0, 0(sp)
-    sd      a0, (NodeEvent_api + 16 + 16)(s5)
+    sd      a0, 72(sp)                     # bitmap borrow for this call
+    mv      t0, a0
+    ld      t1, NodeApi_op(s4)
+    li      t2, API_OP_GET_STATE_BUILDERS
+    bne     t1, t2, 13f
+    li      t0, 16                         # builder cursor uses a scratch-relative offset
+13: sd      t0, (NodeEvent_api + 16 + 16)(s5)
     ZERO_SPAN a0, a1, (8 + 80)
-    ld      t4, (NodeEvent_api + 16 + 16)(s5)   # index items: their bits; then count the public keys
+    ld      t4, 72(sp)   # index items: their bits; then count the public keys
     ld      t0, 32(sp)
     ld      t1, 40(sp)
     ld      t2, 24(sp)
@@ -766,7 +777,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     j       4b
 5:  ld      t0, 16(sp)                      # each validator whose key the table holds: its bit
     li      t1, 0
-    ld      t4, (NodeEvent_api + 16 + 16)(s5)
+    ld      t4, 72(sp)
     ld      a3, 24(sp)
 51: bgeu    t1, a3, 80f
     ld      t5, 8(t0)
@@ -807,7 +818,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
 80: ld      t0, 24(sp)                      # the count: the bits set
     addi    t0, t0, 63
     srli    t0, t0, 6
-    ld      t1, (NodeEvent_api + 16 + 16)(s5)
+    ld      t1, 72(sp)
     li      t2, 0
 81: beqz    t0, 83f
     ld      t3, 0(t1)
@@ -1183,18 +1194,22 @@ END_FUNCTION lantern_api_builder_item
 
 /*
  * The items of the builder stream of the entry s4 (getStateBuilders), from the cursor at
- * NodeEvent_api + 16 of the event s5 (+0 the next index, +8 the status bits, +16 the bitmap,
- * +24 the finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes
- * of one), at the writer's cursor s6 up to s8; then ]} once they are all written. a0 = 1 when
- * whole, else 0. Locals: the builder, its status.
+ * NodeEvent_api + 16 of the event s5 (+0 the next index, +8 the status bits,
+ * +16 the scratch-relative bitmap offset or zero, +24 the finalized epoch, +32 the items
+ * written, +48 the state-relative builders offset, +56 the count, +64 the stride).
+ * The live state is s3 and scratch is a2. Write at s6 up to s8, ending with ]}.
+ * Return a0 = 1 when whole, else 0.
  */
 LOCAL_FUNCTION lantern_api_builders_json
     FRAME 32
+    sd      a2, 16(sp)                     # the live scratch borrow
 1:  ld      t1, (NodeEvent_api + 16)(s5)
     ld      t0, (NodeEvent_api + 16 + 56)(s5)
     bgeu    t1, t0, 8f
     ld      t2, (NodeEvent_api + 16 + 16)(s5)   # with a bitmap: the next builder it names
     beqz    t2, 2f
+    ld      t3, 16(sp)
+    add     t2, t3, t2
     srli    t3, t1, 6
     slli    t3, t3, 3
     add     t3, t2, t3
@@ -1216,7 +1231,8 @@ LOCAL_FUNCTION lantern_api_builders_json
 2:  ld      t0, (NodeEvent_api + 16 + 48)(s5)   # its status; with status bits, only one of a bit
     ld      t2, (NodeEvent_api + 16 + 64)(s5)
     mul     t2, t1, t2
-    add     a0, t0, t2
+    add     t2, t0, t2
+    add     a0, s3, t2
     sd      a0, 0(sp)
     ld      a1, (NodeEvent_api + 16 + 24)(s5)
     call    lantern_api_builder_status
@@ -11292,6 +11308,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     call    lantern_api_bool
     API_LIT api_j_data
 36: ld      a1, (L + 48)(sp)            # state_a: the blob stream's versioned hashes
+    ld      a2, (L + 56)(sp)            # builder scratch borrow
     call    lantern_api_stream_json
     li      t0, 3
     beq     a0, t0, 97f
@@ -11355,6 +11372,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ld      s8, (L + 0)(sp)
     addi    s8, s8, -7
     ld      a1, (L + 48)(sp)
+    ld      a2, (L + 56)(sp)            # builder scratch borrow
     call    lantern_api_stream_json
     li      t0, 3
     beq     a0, t0, 97f
@@ -11384,6 +11402,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     API_LIT api_last_chunk
     j       44f
 45: ld      a1, (L + 48)(sp)            # HTTP/1.0: the bytes alone
+    ld      a2, (L + 56)(sp)            # builder scratch borrow
     call    lantern_api_stream_json
     li      t0, 3
     beq     a0, t0, 97f

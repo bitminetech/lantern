@@ -9179,7 +9179,8 @@ lantern_node_api_validators_prep(scratch, state, data) -> status
 ### Function does
 
 - At the cursor at `NodeEvent_api` + 16 of the event (node.md, NODE_WORK_API_CHUNK): +16 a bitmap, in `scratch`, of the validators of the state that the items name (0 with no data); +24 the epoch of the state's slot; +40 the count of the validators selected.
-- getStateBuilders, the operation of the entry: the same of the state's builders, from lantern_node_builders of the entry's fork at +48 (their address, their count, the bytes of one); +24 the state's finalized epoch.
+- For getStateBuilders, +16 holds the bitmap's offset from `scratch`, or zero when there is no bitmap. The three u64 values at +48 hold the result of lantern_node_builders for the entry's fork: the builders' offset from `state`, their count, and their stride. When the helper returns `LANTERN_NO_STATE_ANSWER`, preparation sets all three words to zero. An empty Gloas registry retains its actual offset and stride. The finalized epoch is at +24.
+- Each builder chunk resolves these offsets from the live state and scratch for the entry. Builder addresses are used only within a chunk and only for indices below the count.
 
 ### Function never
 

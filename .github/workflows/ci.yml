@@ -199,6 +199,15 @@ jobs:
             python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
             python3 -I tests/runner/node_size.py build "$1"
           ' sh "$target"
+      - name: Bind the Node builder view and build ABI and caller checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            dir="build/$1"
+            python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$1" \
+              --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
+            sh tests/runner/node_builders.sh build "$1"
+          ' sh "$target"
       - name: Bind and build the Phase 0 genesis sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -235,6 +244,7 @@ jobs:
             build/linux-${{ matrix.isa }}/genesis-size-*
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/node-size-*
+            build/linux-${{ matrix.isa }}/node-builders-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-init-*
             build/linux-${{ matrix.isa }}/committee-cache-size-*
@@ -275,6 +285,7 @@ jobs:
             build/windows-${{ matrix.isa }}/genesis-size-*
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/node-size-*
+            build/windows-${{ matrix.isa }}/node-builders-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-init-*
             build/windows-${{ matrix.isa }}/committee-cache-size-*
@@ -415,6 +426,13 @@ jobs:
       - name: Run Node sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/node_size.py run linux-${{ matrix.isa }}
+      - name: Run direct and mapped Node builder vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          sh tests/runner/node_builders.sh run "$target"
+          sh tests/runner/node_builders.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -745,6 +763,13 @@ jobs:
       - name: Run Node sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/node_size.py run windows-${{ matrix.isa }}
+      - name: Run direct and mapped Node builder vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          sh tests/runner/node_builders.sh run "$target"
+          sh tests/runner/node_builders.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -943,6 +968,23 @@ jobs:
           path: |
             build/macos-${{ matrix.isa }}/node-size-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-size-placement.lean
+      - name: Bind the Node builder view and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          dir="build/$target"
+          python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
+          sh tests/runner/node_builders.sh build "$target"
+          sh tests/runner/node_builders.sh run "$target"
+          sh tests/runner/node_builders.sh mapped "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-builders-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/node-builders-bindings.json
+            build/macos-${{ matrix.isa }}/node-builders-placement.lean
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

@@ -646,16 +646,23 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     jne     10f
     mov     %rsi, %rdi                      # getStateBuilders: the state's builders; none before gloas
     lea     (NodeEvent_api + 16 + 48)(%rbp), %rsi
-    movq    $0, (%rsi)
-    movq    $0, 8(%rsi)
     mov     NodeApi_fork(%rbx), %r10
     FORK_CALL node_builders
-    mov     80(%rsp), %rsi                  # its epoch
+    test    %rax, %rax
+    jz      12f
+    movq    $0, (NodeEvent_api + 16 + 48)(%rbp)   # the pre-Gloas empty view
+    movq    $0, (NodeEvent_api + 16 + 56)(%rbp)
+    movq    $0, (NodeEvent_api + 16 + 64)(%rbp)
+12: mov     80(%rsp), %rsi                  # its epoch
     mov     NODE_STATE_FINALIZED(%rsi), %rax
     mov     %rax, (NodeEvent_api + 16 + 24)(%rbp)
-    mov     (NodeEvent_api + 16 + 48)(%rbp), %rax
     mov     (NodeEvent_api + 16 + 56)(%rbp), %rcx
     mov     (NodeEvent_api + 16 + 64)(%rbp), %r9
+    xor     %eax, %eax
+    test    %rcx, %rcx
+    jz      11f
+    mov     (NodeEvent_api + 16 + 48)(%rbp), %rax
+    add     %rsi, %rax                      # nonempty; local to this call
     jmp     11f
 10: mov     NODE_STATE_SLOT(%rsi), %rax     # the epoch
     xor     %edx, %edx
@@ -687,9 +694,14 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     cmp     8(%rsp), %rax
     ja      97f
     mov     %rax, (%rsp)
-    mov     %rdi, (NodeEvent_api + 16 + 16)(%rbp)
+    mov     %rdi, 88(%rsp)                  # bitmap borrow for this call
+    mov     %rdi, %rcx
+    cmpq    $API_OP_GET_STATE_BUILDERS, NodeApi_op(%rbx)
+    jne     13f
+    mov     $16, %ecx                       # builder cursor uses a scratch-relative offset
+13: mov     %rcx, (NodeEvent_api + 16 + 16)(%rbp)
     ZERO_SPAN %rdi, %rsi, (96)
-    mov     (NodeEvent_api + 16 + 16)(%rbp), %r11   # index items: their bits; then count the public keys
+    mov     88(%rsp), %r11   # index items: their bits; then count the public keys
     mov     32(%rsp), %r8
     mov     40(%rsp), %r9
     mov     24(%rsp), %r10
@@ -746,7 +758,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     jmp     4b
 5:  mov     16(%rsp), %r8                   # each validator whose key the table holds: its bit
     xor     %ecx, %ecx
-    mov     (NodeEvent_api + 16 + 16)(%rbp), %rsi
+    mov     88(%rsp), %rsi
 51: cmp     24(%rsp), %rcx
     jae     80f
     mov     8(%r8), %rax
@@ -774,7 +786,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
 80: mov     24(%rsp), %rcx                  # the count: the bits set
     add     $63, %rcx
     shr     $6, %rcx
-    mov     (NodeEvent_api + 16 + 16)(%rbp), %rsi
+    mov     88(%rsp), %rsi
     xor     %edx, %edx
 81: test    %rcx, %rcx
     jz      83f
@@ -1122,18 +1134,21 @@ LOCAL_FUNCTION lantern_api_builder_item
 END_FUNCTION lantern_api_builder_item
 
 # The items of the builder stream of the entry rbx (getStateBuilders), from the cursor at
-# NodeEvent_api + 16 of the event rbp (+0 the next index, +8 the status bits, +16 the bitmap, +24 the
-# finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes of one), at
+# NodeEvent_api + 16 of the event rbp (+0 the next index, +8 the status bits, +16 the scratch-relative bitmap offset,
+# +24 the finalized epoch, +32 the items written, +48 the builders' state offset, +56 their count, +64 the bytes of one), at
 # the writer's cursor r12 up to r14; then ]} once they are all written. rax = 1 when whole, else 0.
 # Locals: the builder, its status.
 LOCAL_FUNCTION lantern_api_builders_json
-    FRAME 16
+    FRAME 32
+    mov     %rdi, 16(%rsp)                 # the live state borrow
+    mov     %rdx, 24(%rsp)                 # the live scratch borrow
 1:  mov     (NodeEvent_api + 16)(%rbp), %rcx
     cmp     (NodeEvent_api + 16 + 56)(%rbp), %rcx
     jae     8f
     mov     (NodeEvent_api + 16 + 16)(%rbp), %rdx   # with a bitmap: the next builder it names
     test    %rdx, %rdx
     jz      2f
+    add     24(%rsp), %rdx
     mov     %rcx, %rax
     shr     $6, %rax
     mov     (%rdx,%rax,8), %rax
@@ -1150,6 +1165,7 @@ LOCAL_FUNCTION lantern_api_builders_json
 2:  mov     %rcx, %rdi                      # its status; with status bits, only one of a bit
     imul    (NodeEvent_api + 16 + 64)(%rbp), %rdi
     add     (NodeEvent_api + 16 + 48)(%rbp), %rdi
+    add     16(%rsp), %rdi
     mov     %rdi, (%rsp)
     mov     (NodeEvent_api + 16 + 24)(%rbp), %rsi
     call    lantern_api_builder_status
@@ -1181,9 +1197,9 @@ LOCAL_FUNCTION lantern_api_builders_json
     jb      9f
     API_LIT api_v_end
     mov     $1, %eax
-    UNFRAME 16
+    UNFRAME 32
 9:  xor     %eax, %eax
-    UNFRAME 16
+    UNFRAME 32
 END_FUNCTION lantern_api_builders_json
 
 # The fields ,"head":…,"target":…,"source":…,"inactivity":…} of the 48-byte item rdi of
@@ -11232,6 +11248,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     API_LIT api_j_data
 36: mov     (L + 40)(%rsp), %rdi
     mov     (L + 48)(%rsp), %rsi            # state_a: the blob stream's versioned hashes
+    mov     (L + 64)(%rsp), %rdx        # builder scratch borrow
     call    lantern_api_stream_json
     cmp     $3, %rax
     je      97f
@@ -11292,6 +11309,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     sub     $7, %r14
     mov     (L + 40)(%rsp), %rdi
     mov     (L + 48)(%rsp), %rsi
+    mov     (L + 64)(%rsp), %rdx        # builder scratch borrow
     call    lantern_api_stream_json
     cmp     $3, %rax
     je      97f
@@ -11321,6 +11339,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     jmp     44f
 45: mov     (L + 40)(%rsp), %rdi            # HTTP/1.0: the bytes alone
     mov     (L + 48)(%rsp), %rsi
+    mov     (L + 64)(%rsp), %rdx        # builder scratch borrow
     call    lantern_api_stream_json
     cmp     $3, %rax
     je      97f

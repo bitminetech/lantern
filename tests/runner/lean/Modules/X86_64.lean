@@ -91,6 +91,7 @@ import LanternModels.X86_64.lantern_kzg_commitment_to_versioned_hashImage
 import LanternModels.X86_64.lantern_max_compressed_lenImage
 import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_merkle_addImage
+import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
@@ -256,6 +257,11 @@ import LanternProofs.X86_64.lantern_merkle_add.PublicTrace
 import LanternProofs.X86_64.lantern_merkle_add.Replay
 import LanternProofs.X86_64.lantern_merkle_add.Trace
 import LanternProofs.X86_64.lantern_merkle_add.Witness
+import LanternProofs.X86_64.lantern_node_builders.Equal
+import LanternProofs.X86_64.lantern_node_builders.Execution
+import LanternProofs.X86_64.lantern_node_builders.Facts
+import LanternProofs.X86_64.lantern_node_builders.Placement
+import LanternProofs.X86_64.lantern_node_builders.Replay
 import LanternProofs.X86_64.lantern_node_size.Complete
 import LanternProofs.X86_64.lantern_node_size.End
 import LanternProofs.X86_64.lantern_node_size.Equal

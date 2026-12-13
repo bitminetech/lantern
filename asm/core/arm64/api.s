@@ -639,15 +639,21 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     cmp     x9, #API_OP_GET_STATE_BUILDERS
     b.ne    10f
     add     x1, x23, #(NodeEvent_api + 16 + 48)    /* getStateBuilders: the state's builders; none before gloas */
-    stp     xzr, xzr, [x1]
     mov     x0, x20
     ldr     x15, [x22, #NodeApi_fork]
     FORK_CALL node_builders
     add     x11, x23, #(NodeEvent_api + 16)
-    LDQ     x9, x20, NODE_STATE_FINALIZED   /* its epoch */
+    cbz     x0, 12f
+    stp     xzr, xzr, [x11, #48]           /* the pre-Gloas empty view */
+    str     xzr, [x11, #64]
+12: LDQ     x9, x20, NODE_STATE_FINALIZED   /* its epoch */
     str     x9, [x11, #24]
-    ldp     x9, x10, [x11, #48]
+    ldr     x10, [x11, #56]
     ldr     x12, [x11, #64]
+    mov     x9, #0
+    cbz     x10, 11f
+    ldr     x9, [x11, #48]
+    add     x9, x20, x9                     /* nonempty; local to this call */
     b       11f
 10: add     x11, x23, #(NodeEvent_api + 16)
     ldr     x9, [x20, #NODE_STATE_SLOT]
@@ -676,10 +682,14 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     b.hi    97f
     str     x14, [sp, #16]
     add     x11, x23, #(NodeEvent_api + 16)
-    str     x0, [x11, #16]
+    str     x0, [sp, #88]                 /* bitmap borrow for this call */
+    ldr     x9, [x22, #NodeApi_op]
+    cmp     x9, #API_OP_GET_STATE_BUILDERS
+    mov     x9, #16                        /* builder cursor uses a scratch-relative offset */
+    csel    x9, x9, x0, eq
+    str     x9, [x11, #16]
     ZERO_SPAN x0, x1, (16 + 80)
-    add     x11, x23, #(NodeEvent_api + 16)  /* index items: their bits; then count the public keys */
-    ldr     x11, [x11, #16]
+    ldr     x11, [sp, #88]                 /* index items: their bits; then count the public keys */
     ldp     x9, x10, [sp, #48]
     ldr     x12, [sp, #40]
     mov     x13, #0
@@ -738,8 +748,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     b       4b
 5:  ldp     x9, x10, [sp, #32]              /* each validator whose key the table holds: its bit */
     mov     x13, #0
-    add     x16, x23, #(NodeEvent_api + 16)
-    ldr     x16, [x16, #16]
+    ldr     x16, [sp, #88]
 51: cmp     x13, x10
     b.hs    80f
     ldr     x14, [x9, #8]
@@ -783,7 +792,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     add     x9, x9, #63
     lsr     x9, x9, #6
     add     x16, x23, #(NodeEvent_api + 16)
-    ldr     x10, [x16, #16]
+    ldr     x10, [sp, #88]
     mov     x11, #0
 81: cbz     x9, 83f
     ldr     x12, [x10], #8
@@ -1164,15 +1173,17 @@ END_FUNCTION lantern_api_builder_item
 
 /*
  * The items of the builder stream of the entry x22 (getStateBuilders), from the cursor at
- * NodeEvent_api + 16 of the event x23 (+0 the next index, +8 the status bits, +16 the bitmap,
- * +24 the finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes
- * of one), at the writer's cursor x24 up to x26; then ]} once they are all written. x0 = 1 when
- * whole, else 0. Locals: L the cursor, L+8 the builder, L+16 its status.
+ * NodeEvent_api + 16 of the event x23 (+0 the next index, +8 the status bits,
+ * +16 the scratch-relative bitmap offset or zero, +24 the finalized epoch, +32 the items
+ * written, +48 the state-relative builders offset, +56 the count, +64 the stride).
+ * The live state is x20 and scratch is x2. Write at x24 up to x26, ending with ]}.
+ * Return x0 = 1 when whole, else 0.
  */
 LOCAL_FUNCTION lantern_api_builders_json
     FRAME 32
     add     x9, x23, #(NodeEvent_api + 16)
     str     x9, [sp, #16]
+    str     x2, [sp, #40]              /* cursor and live scratch borrow */
 1:  ldr     x9, [sp, #16]
     ldr     x10, [x9]
     ldr     x11, [x9, #56]
@@ -1180,6 +1191,8 @@ LOCAL_FUNCTION lantern_api_builders_json
     b.hs    8f
     ldr     x12, [x9, #16]                  /* with a bitmap: the next builder it names */
     cbz     x12, 2f
+    ldr     x13, [sp, #40]
+    add     x12, x13, x12
     lsr     x13, x10, #6
     ldr     x14, [x12, x13, lsl #3]
     lsr     x14, x14, x10
@@ -1195,6 +1208,7 @@ LOCAL_FUNCTION lantern_api_builders_json
 2:  ldp     x11, x12, [x9, #48]             /* its status; with status bits, only one of a bit */
     ldr     x13, [x9, #64]
     madd    x0, x10, x13, x11
+    add     x0, x20, x0
     str     x0, [sp, #24]
     ldr     x1, [x9, #24]
     bl      lantern_api_builder_status
@@ -11006,7 +11020,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ubfx    x0, x9, #9, #1
     bl      lantern_api_bool
     API_LIT api_j_data
-36: bl      lantern_api_stream_json
+36: ldr     x2, [sp, #(L + 48)]        /* builder scratch borrow */
+    bl      lantern_api_stream_json
     cmp     x0, #3
     b.eq    97f
     cmp     x0, #2
@@ -11064,6 +11079,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     add     x24, x28, #6
     ldr     x9, [sp, #L]
     sub     x26, x9, #7
+    ldr     x2, [sp, #(L + 48)]
     bl      lantern_api_stream_json
     cmp     x0, #3
     b.eq    97f
@@ -11090,7 +11106,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     cbz     x9, 80f
     API_LIT api_last_chunk
     b       44f
-45: bl      lantern_api_stream_json                 /* HTTP/1.0: the bytes alone */
+45: ldr     x2, [sp, #(L + 48)]        /* HTTP/1.0: the bytes alone */
+    bl      lantern_api_stream_json                 /* HTTP/1.0: the bytes alone */
     cmp     x0, #3
     b.eq    97f
     cmp     x0, #2

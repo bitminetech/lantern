@@ -3785,13 +3785,14 @@ SPEC_END node_pending
 .endif
 
 /*
- * (state, out) -> status: the state's builders, at out their address, at out + 8 their count, at
+ * (state, out) -> status: the state's builders, at out their state-relative offset, at out + 8 their count, at
  * out + 16 the bytes of one; before gloas LANTERN_NO_STATE_ANSWER (node.md, lantern_node_builders).
  */
-SPEC_FUNCTION node_builders
-    FRAME 0
+SPEC_LEAF node_builders
 .if FORK >= FORK_GLOAS
-    PART    x9, x10, x0, BeaconState_builders
+    ADDQ    x16, x0, BeaconState_builders
+    ldr     x9, [x16]
+    ldr     x10, [x16, #8]
     stp     x9, x10, [x1]
     mov     x9, #Builder__mem
     str     x9, [x1, #16]
@@ -3799,7 +3800,7 @@ SPEC_FUNCTION node_builders
 .else
     mov     x0, #LANTERN_NO_STATE_ANSWER
 .endif
-    UNFRAME 0
+    ret
 SPEC_END node_builders
 .if FORK >= FORK_GLOAS
 .if Builder__mem != 96 || Builder_pubkey != 0 || Builder_version != 48 || Builder_execution_address != 49 || Builder_balance != 72 || Builder_deposit_epoch != 80 || Builder_withdrawable_epoch != 88

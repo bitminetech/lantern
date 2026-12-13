@@ -1033,7 +1033,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
   - The pending streams: the items of lantern_node_pending of the fork `fork` of `state_a` (`kind` lantern_api_pending_kind: 0 for getPendingDeposits, 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments, 4 getBuilderPendingWithdrawals). JSON: the head and `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[`, then from the index at byte 0 of the cursor (`position`) the JSON of each item as many as fit, with `,` between, then `]}`; `position` then the next index. SSZ: the items' bytes, as the SSZ bytes of a getStateV2 (their count times their size is the `Content-Length`), from `sent`. A `state_a` whose slot is not the entry's gives the result `LANTERN_INVALID_SLOT`, and `LANTERN_NO_STATE_ANSWER` of lantern_node_pending the result `LANTERN_INVALID_ENCODING`.
   - The validator streams: the items of the validators of `state_a` from the index at byte 0 of the cursor (`position`), with the status bits at byte 8 of it and the `ValidatorRef` items of `data` (none with `data` 0), as many as fit; `position` then the next index. A `state_a` whose slot is not the entry's gives the result `LANTERN_INVALID_SLOT`.
   - Their `scratch`: 8 bytes for every 64 validators, a bit for each that the items name; with public keys among the items, 8 bytes more for each slot of a table of the keys, the least power of two at least twice their count.
-  - getStateBuilders: as the validator streams, of the builders of lantern_node_builders of the entry's fork of `state_a` (lantern_api_builders_json), each with its status at the state's finalized epoch; its `scratch` as theirs, with builders in place of validators.
+  - getStateBuilders: as the validator streams, of the builders of lantern_node_builders of the entry's fork of `state_a` (lantern_api_builders_json), each with its status at the state's finalized epoch; its `scratch` as theirs, with builders in place of validators. Each chunk uses the live state and scratch for this entry. The builder cursor keeps offsets into those extents across chunks.
   - getEpochCommittees: the committees of `state_a` (lantern_get_beacon_committee of the fork of the state's slot, with the node's `CommitteeCache`) from the slot at byte 0 of the cursor and the index at byte 8, and within a committee from the member at byte 16, as many as fit; get_committee_count_per_slot of the epoch at byte 56. In the first chunk, an `index` at or past that count gives the error 400 as the whole answer. Its `scratch`: a list of (validators / (SLOTS_PER_EPOCH * the count) + 1) u64, then that of lantern_get_beacon_committee.
   - The sidecar streams: as JSON, the head and `{"version":"<fork>","execution_optimistic":…,"finalized":…,"data":[`, the fork `fork`; then, with `data`, the JSON of its bytes by lantern_node_json of the fork `fork`, `NODE_JSON_BLOB_SIDECAR` or `NODE_JSON_DATA_COLUMN_SIDECAR`, from `cursor`, after `,` when `API_STREAM_ITEMS` is set and the cursor is at its start; once it is whole, `API_STREAM_ITEMS` and `API_STREAM_ITEM_DONE`. With `data` 0: `]}`. As SSZ, the head, then the bytes of `data` from `sent`; at their end `API_STREAM_ITEM_DONE`; with `data` 0, nothing more. The answer, whole after the first chunk or not, as a JSON answer; a chunk holds one sidecar at most.
   - The blob stream: as JSON, the head and `{"execution_optimistic":…,"finalized":…,"data":[`, with no `Eth-Consensus-Version`; as SSZ, the head. With `data` 0: as JSON `]}`, as SSZ nothing more, and `API_STREAM_DONE`. `state_a`: the versioned hashes (Root items of a ByteList), or 0 for every blob. A blob starts with `,` when `API_STREAM_ITEMS` is set, then `"0x`, as JSON; its bytes follow, as lower case hex as JSON; as JSON `"` follows its last byte; at its end, `API_STREAM_ITEMS`.
@@ -2238,7 +2238,7 @@ lantern_node_ptc(state, slot, config, out) -> status
 
 ## Function `lantern_node_builders`
 
-The builders of a state (beacon-api.md, getStateBuilders).
+The builder registry of a state for getStateBuilders (beacon-api.md).
 
 ### Signature
 
@@ -2251,35 +2251,52 @@ lantern_node_builders(state, out) -> status
 | Name | Role | Type |
 |---|---|---|
 | `state` | input | `BeaconState` of the fork |
-| `out` | output | 3 u64: the address of the first builder, the count, the bytes of a builder |
+| `out` | output | Three u64 values holding the builders' byte offset from `state`, their count, and their stride |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds them.
-- `LANTERN_NO_STATE_ANSWER`: the fork is before gloas, whose `BeaconState` has no `builders`.
+- `LANTERN_OK` from Gloas. The offset and count are the two words of the state's `builders` PartRef. The stride is 96, including when the list is empty.
+- `LANTERN_NO_STATE_ANSWER` before Gloas. All 24 bytes of `out` are preserved and the helper reads no state bytes.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply a live, aligned `BeaconState` for the selected fork and preset, with every PartRef in its accessible extent. The builder range starts at the aligned offset given by the PartRef and occupies exactly count times 96 bytes.
+- Supply a writable, 8-byte-aligned 24-byte output disjoint from the state. On x86-64 the output is also disjoint from the return slot.
+- Check the status before reading the view. Resolve a builder address only while borrowing the same state, after confirming that the index is below the returned count. The offset alone carries no borrow.
 
 ### Function does
 
-- The builders lie one after another in the state in place, not in their SSZ encoding: `Builder` 96 bytes (`pubkey` 0, `version` 48, `execution_address` 49, `balance` 72, `deposit_epoch` 80, `withdrawable_epoch` 88).
+- Reads the Gloas builder registry’s offset and count. The registry corresponds to `BeaconState.builders` in ETHLIB's Glamsterdam state. The registry is an ETHLIB `Builders` progressive list of `Builder`.
+- Describes the in-place layout of each builder: `pubkey` at 0, `version` at 48, `execution_address` at 49, `balance` at 72, `deposit_epoch` at 80, and `withdrawable_epoch` at 88. These offsets describe the internal 96-byte value in include/types.inc.
 
 ### Function never
 
-- Makes an OS call.
+- Mutates the state or calls another function.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack: 8 bytes on x86-64 for the return address, and 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_builders` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_builders` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Symbol: `lantern_<fork>_node_builders` in the object of Phase0 to Gloas, with `_` before it on macOS. Each fork object calls it as `lantern_node_builders`.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `out`.
+
+### Reference
+
+- Pinned ETHLIB [`BeaconState.builders`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/State.lean#L191) and [`Builder` and `Builders`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Builder.lean). The [portable storage adapter](../../lean/Reference/LanternReference/NodeBuilders.lean) relates the ordered ETHLIB registry entries to the fork and preset's layout.
+
+### Proofs
+
+- The registered `equal` claims cover fork-specific status, exact output and memory preservation, ordered accesses, modeled register preservation, stack bound, absence of calls and effects, and return within the stated step bound. The two-run claims compare retired PCs and visible data access traces. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_node_builders/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_node_builders/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_node_builders/Statement.lean).
+- The [linked-image check](../../tests/runner/check_node_builders_linked.py) verifies the exact bodies, preset layout constants and eight signed direct calls from `lantern_node_api_validators_prep` on each supported target. It checks scalar and LX profiles where available and supplies admissible witnesses for the checked placements.
+- The x86-64 proof preserves XMM, MXCSR and MMX, and its modeled return reads the eight-byte return slot. The ARM64 proof preserves vector registers and FPSR. The pinned models omit the x87 control word and FPCR. Scalar RISC-V Sail preserves its modeled non-GPR state and places the code, data and stack in the board's RAM window. The binder checks two additional readable bytes beyond the body for the compressed-instruction fetch.
+
+### Test vectors
+
+- The [direct ABI and caller suite](../../tests/runner/node_builders.sh) tests every fork, both presets, empty and populated Gloas states, chunk continuation with relocated state and scratch buffers, filtering by index and public key, and scratch exhaustion before and after allocating the selection bitmap. Guarded checks exercise the leaf bytes mapped from each linked target against read-only state with red zones around the output. The ABI harness verifies the x87 control word and FPCR with non-default settings.
 
 ## Function `lantern_node_weights`
 

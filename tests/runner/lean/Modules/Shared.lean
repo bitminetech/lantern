@@ -93,6 +93,8 @@ import LanternReference.MaxCompressedLen
 import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
+import LanternReference.NodeBuilders
+import LanternReference.NodeBuildersWitness
 import LanternReference.NodeSize
 import LanternReference.OnTickPerSlot
 import LanternReference.PubkeyCacheInit
