@@ -245,7 +245,7 @@ SPEC_FUNCTION node_payload_attributes
     bgeu    t0, t1, 1f
     addi    a0, sp, L + 128
     li      a1, PREPARE_REQUESTS_ROOM
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 128 + PREPARE_REQUESTS_ROOM)
     li      t0, ExecutionRequests__fixed
     sd      t0, (L + 128)(sp)
     .irp f, deposits, withdrawals, consolidations, builder_deposits, builder_exits
@@ -267,7 +267,7 @@ SPEC_FUNCTION node_payload_attributes
     sd      t0, NodePrepare_full(s2)
 3:  addi    a0, sp, L                       # the preferences for (state.slot, get_shuffling_dependent_root(store, head.root, epoch))
     li      a1, SeenRoot__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 128 + PREPARE_REQUESTS_ROOM)
     li      t0, SEEN_ROOT_PREFERENCES
     sd      t0, (L + SeenRoot_kind)(sp)
     LDQ     t0, s3, BeaconState_slot
@@ -816,7 +816,7 @@ SPEC_FUNCTION node_attester_duties
     addi    a0, s5, 40                      # no assignment yet
     li      t0, 48
     mul     a1, s6, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 192)
     LDQ     t0, s1, BeaconState_validators + 8  # the bits and a committee's list at the end of scratch, S(2) before them
     sd      t0, (L + 16)(sp)
     addi    t1, t0, 63
@@ -848,7 +848,7 @@ SPEC_FUNCTION node_attester_duties
     sd      zero, LIST_COUNT(s8)
     mv      a0, s7
     mv      a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 192)
     li      t0, 0                           # a bit for each item's index
 1:  bgeu    t0, s6, 2f
     slli    t1, t0, 6
@@ -975,7 +975,7 @@ SPEC_FUNCTION node_ptc_duties
     addi    a0, s5, 40                      # no assignment yet
     li      t0, 48
     mul     a1, s6, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 192)
     LDQ     t0, s1, BeaconState_validators + 8  # the bits at the end of scratch, S(2) before them
     sd      t0, (L + 8)(sp)
     addi    t1, t0, 63
@@ -990,7 +990,7 @@ SPEC_FUNCTION node_ptc_duties
     add     s7, s4, t5
     mv      a0, s7
     mv      a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 192)
     li      t0, 0                           # a bit for each item's index
 1:  bgeu    t0, s6, 3f
     slli    t1, t0, 6
@@ -1228,7 +1228,7 @@ SPEC_FUNCTION node_liveness
     addi    s8, s8, LIST_FIXED              # a byte for each validator, 0
     mv      a0, s8
     mv      a1, s9
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 48)
     mv      a0, s1
     addi    a1, sp, L + 0
     call    lantern_get_previous_epoch
@@ -1459,7 +1459,7 @@ SPEC_FUNCTION node_block_rewards
     addi    s8, s8, LIST_FIXED
     mv      a0, s8
     slli    a1, s9, 2
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 176)
     mv      a0, s1
     addi    a1, sp, 8
     call    lantern_get_current_epoch
@@ -2769,7 +2769,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
     beqz    s6, 1f
     mv      a0, s3                          # a fixed size type: zero bytes
     mv      a1, s6
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     j       9f
 1:  ld      t0, SSZ_NODE_KIND(s2)
     li      t1, SSZ_KIND_BIT_LIST
@@ -2814,7 +2814,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
     mv      s8, t2
     add     a0, s3, s6
     mv      a1, t2
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     mv      t2, s8
 61: add     s6, s6, t2
     addi    s4, s4, 1
@@ -3528,7 +3528,7 @@ SPEC_FUNCTION node_weights
     add     s5, s2, t0
     mv      a0, s5
     mv      a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     mv      a0, s1
 .if FORK >= FORK_GLOAS
     slli    a1, s4, 3
@@ -6571,7 +6571,7 @@ SPEC_FUNCTION node_produce_block
     bnez    t0, 6f
     addi    a0, s8, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)
     li      a1, 96
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 352)
     li      t0, 0xc0
     sb      t0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(s8)
 6:
@@ -6632,7 +6632,7 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
     mv      a0, s6
     li      a1, 508
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 352)
     li      t0, 508
     SWB     t0, s6, 436, t1
     SWB     t0, s6, 504, t1
@@ -7036,7 +7036,7 @@ SPEC_FUNCTION node_produce_block
     bnez    t0, 6f
     addi    a0, s8, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)
     li      a1, 96
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 352)
     li      t0, 0xc0
     sb      t0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(s8)
 6:  ADDQ    s6, s8, BeaconBlockBody__ssz_at
@@ -7099,7 +7099,7 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
     mv      a0, s6
     li      a1, 100 + ExecutionPayloadBid__ssz_at
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 352)
     li      t0, 100
     sb      t0, 0(s6)
     li      t0, 0xc0
@@ -7217,7 +7217,7 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
     mv      a0, s6
     li      a1, ExecutionPayloadEnvelope__ssz_at
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 352)
     li      t0, ExecutionPayloadEnvelope__ssz_at
     SWB     t0, s6, ExecutionPayloadEnvelope_payload__ssz, t1
     ld      t2, (L + 32)(sp)
@@ -8074,7 +8074,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     s8, s4, t0
     mv      a0, s8
     mv      a1, s7
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 32)
     add     s8, s8, s7                      # the chosen indices after the flags
     addi    s8, s8, 7
     andi    s8, s8, -8
@@ -8201,7 +8201,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     srli    a1, a1, 3
     addi    a1, a1, PB_ATT_COMMITTEE
     addi    a0, s9, 228
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 32)
     sd      zero, (L + 16)(sp)              # the bits' cursor
 .if FORK >= FORK_ELECTRA
     sd      zero, (L + 24)(sp)              # each committee in order: its aggregate of the data

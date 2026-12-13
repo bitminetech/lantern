@@ -101,12 +101,12 @@ END_FUNCTION lantern_db_find
  * blocks their count. x19 db, x20 an entry, x21 its index, x22 the entries in use.
  */
 LOCAL_FUNCTION lantern_db_rehash
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     ldp     x9, x10, [x19, #Db_roots]
     add     x0, x19, x9
     lsl     x1, x10, #3
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     str     xzr, [x19, #Db_blocks]
     ldp     x9, x10, [x19, #Db_first_slot]
     sub     x22, x10, x9
@@ -127,12 +127,12 @@ LOCAL_FUNCTION lantern_db_rehash
 2:  add     x20, x20, #DbSlot__mem
     add     x21, x21, #1
     b       1b
-9:  LEAVE 0
+9:  LEAVE 16
 END_FUNCTION lantern_db_rehash
 
 /* (room, slot, db): no records; first_slot and end_slot the slot. x19 room, x20 the slot, x21 db. Locals: L the size. */
 FUNCTION lantern_db_init
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     ldr     x20, [x1]
     mov     x21, x2
@@ -145,15 +145,15 @@ FUNCTION lantern_db_init
     b.lo    8f
     add     x0, x21, #8
     sub     x1, x10, #8
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     stp     x20, x20, [x21, #Db_first_slot]
     mov     x0, x21
     mov     x1, x19
     bl      lantern_db_layout
     mov     x0, #LANTERN_OK
-9:  LEAVE 16
+9:  LEAVE (16 + 16)
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_db_init
 
 /*
@@ -161,7 +161,7 @@ END_FUNCTION lantern_db_init
  * x22 the entries in use. Locals: L the size.
  */
 FUNCTION lantern_db_copy
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -186,7 +186,7 @@ FUNCTION lantern_db_copy
     add     x0, x21, #8
     ldr     x1, [sp, #L]
     sub     x1, x1, #8
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     ldp     x9, x10, [x19, #Db_first_slot]
     stp     x9, x10, [x21, #Db_first_slot]
     mov     x0, x21
@@ -202,9 +202,9 @@ FUNCTION lantern_db_copy
     mov     x0, x21
     bl      lantern_db_rehash
     mov     x0, #LANTERN_OK
-9:  LEAVE 16
+9:  LEAVE (16 + 16)
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_db_copy
 
 /*
@@ -451,7 +451,7 @@ END_FUNCTION lantern_db_find_root
  * x22 end_slot, x23 the entries dropped, x24 those kept, x25 the entries.
  */
 FUNCTION lantern_db_prune
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     ldr     x20, [x1]
     ldp     x21, x22, [x19, #Db_first_slot]
@@ -471,12 +471,12 @@ FUNCTION lantern_db_prune
     mov     x9, #DbSlot__mem
     madd    x0, x24, x9, x25
     mul     x1, x23, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     str     x20, [x19, #Db_first_slot]
     mov     x0, x19
     bl      lantern_db_rehash
 9:  mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_db_prune
 
 /*
@@ -485,7 +485,7 @@ END_FUNCTION lantern_db_prune
  * the entries left.
  */
 FUNCTION lantern_db_drop_sidecars
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     ldr     x9, [x1]
     ldp     x10, x11, [x19, #Db_first_slot]
@@ -499,12 +499,12 @@ FUNCTION lantern_db_drop_sidecars
 1:  cbz     x21, 9f
     add     x0, x20, #DbSlot_sidecars
     mov     x1, #(DbSlot_state - DbSlot_sidecars)
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L)
     add     x20, x20, #DbSlot__mem
     sub     x21, x21, #1
     b       1b
 9:  mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_db_drop_sidecars
 
 /* x0 = the u64 of the x2 bytes at x1 (as a signed count: 8 or more a whole word, 0 or less none), zero above them. Uses x9-x11. */

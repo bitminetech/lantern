@@ -329,6 +329,21 @@ import LanternProofs.ARM64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.ARM64.lantern_xor.Equal
 import LanternProofs.ARM64.lantern_zero.Equal
+import LanternProofs.ARM64.lantern_zero_deltas.Branches
+import LanternProofs.ARM64.lantern_zero_deltas.Call
+import LanternProofs.ARM64.lantern_zero_deltas.Capacity
+import LanternProofs.ARM64.lantern_zero_deltas.Count
 import LanternProofs.ARM64.lantern_zero_deltas.Equal
+import LanternProofs.ARM64.lantern_zero_deltas.Evaluate
+import LanternProofs.ARM64.lantern_zero_deltas.Execution
+import LanternProofs.ARM64.lantern_zero_deltas.Failure
+import LanternProofs.ARM64.lantern_zero_deltas.Leaf
+import LanternProofs.ARM64.lantern_zero_deltas.Observe
+import LanternProofs.ARM64.lantern_zero_deltas.Prefix
+import LanternProofs.ARM64.lantern_zero_deltas.Result
+import LanternProofs.ARM64.lantern_zero_deltas.Return
+import LanternProofs.ARM64.lantern_zero_deltas.Success
+import LanternProofs.ARM64.lantern_zero_deltas.TraceSafety
+import LanternProofs.ARM64.lantern_zero_deltas.Witness
 
 /-! Modules for ARM64. -/

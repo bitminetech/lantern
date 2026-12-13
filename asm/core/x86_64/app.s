@@ -911,7 +911,10 @@ LOCAL_FUNCTION lantern_app_start
     mov     $app_m_short_len, %esi
     call    lantern_app_line_text
     jmp     98f
-2:  xor     %eax, %eax                      # BeaconState.slot, after the ByteList header of anchor.ssz's state
+2:  movabs  $APP_ANCHOR_FILE_MAX, %rax
+    cmp     %rax, %r12
+    ja      97f
+    xor     %eax, %eax                      # BeaconState.slot, after the ByteList header of anchor.ssz's state
     mov     $24, %ecx
     cmpq    $0, S7(%rsp)
     cmovne  %rcx, %rax
@@ -926,7 +929,8 @@ LOCAL_FUNCTION lantern_app_start
     lea     (%r12,%r12,2), %r13             # the state: 3 times the file and 16 MiB; scratch: 2 times and 64 MiB
     add     $(1 << 24), %r13
     lea     (%r12,%r12), %r14
-    add     $(1 << 26), %r14
+    add     $((1 << 26) + 7), %r14
+    and     $-8, %r14                       # use the aligned extent for the allocation and its header
     xor     %r15d, %r15d
     movq    $APP_BLOCK_BYTES, S8(%rsp)      # the block: of genesis, or of anchor.ssz
     cmpq    $0, S7(%rsp)
@@ -963,6 +967,10 @@ LOCAL_FUNCTION lantern_app_start
     jz      4f
     cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
     jne     96f
+    mov     %r13, %rcx
+    or      %r14, %rcx
+    or      S8(%rsp), %rcx
+    js      96f
     mov     $APP_STATE, %edi                # more room, a few times
     call    lantern_app_unmap
     mov     $APP_SCRATCH, %edi
@@ -1964,6 +1972,7 @@ LOCAL_FUNCTION lantern_app_work
     jnz     91f
 181: mov    (APP_SCRATCH + 8)(%rbx), %rax
     shl     $1, %rax
+    jc      91f
     mov     %rax, S9(%rsp)
     mov     $APP_SCRATCH, %edi
     call    lantern_app_unmap
@@ -3456,6 +3465,7 @@ LOCAL_FUNCTION lantern_app_step
     mov     $APP_SCRATCH, %r14d
 12: mov     8(%rbx,%r14), %r15
     shl     $1, %r15
+    jc      21f
     mov     %r14, %rdi
     call    lantern_app_unmap
     mov     %r14, %rdi
@@ -4720,7 +4730,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     movq    $0, 16(%rax)
     lea     L(%rsp), %rdi                   # the config: key, seq, entropy, now, endpoint, limits
     mov     $DISCV5_CFG_SIZE, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 256)
     lea     (L + DISCV5_CFG_KEY)(%rsp), %rdi
     lea     APP_KEY(%rbx), %rsi
     mov     $32, %edx
@@ -4767,7 +4777,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     movq    $0, APP_DV_WAKE(%rbx)
     lea     L(%rsp), %rdi                   # the entry tcp: --port, big endian
     mov     $56, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 256)
     movq    $56, L(%rsp)
     movq    $DISCV5_EVENT_SET_ENTRY, (L + 8)(%rsp)
     movq    $3, (L + 16)(%rsp)

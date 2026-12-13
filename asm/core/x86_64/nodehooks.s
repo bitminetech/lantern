@@ -251,7 +251,7 @@ SPEC_FUNCTION node_payload_attributes
     jae     1f
     lea     (L + 128)(%rsp), %rdi
     mov     $PREPARE_REQUESTS_ROOM, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 128 + PREPARE_REQUESTS_ROOM)
     mov     $ExecutionRequests__fixed, %eax
     mov     %rax, (L + 128)(%rsp)
     .irp f, deposits, withdrawals, consolidations, builder_deposits, builder_exits
@@ -275,7 +275,7 @@ SPEC_FUNCTION node_payload_attributes
 2:  movq    $1, NodePrepare_full(%rbp)
 3:  lea     L(%rsp), %rdi                   # the preferences for (state.slot, get_shuffling_dependent_root(store, head.root, epoch))
     mov     $SeenRoot__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 128 + PREPARE_REQUESTS_ROOM)
     movq    $SEEN_ROOT_PREFERENCES, (L + SeenRoot_kind)(%rsp)
     mov     BeaconState_slot(%r12), %rdx
     mov     %rdx, (L + SeenRoot_slot)(%rsp)
@@ -782,7 +782,7 @@ SPEC_END node_attestation_data
  * slot, L+40 a committee index, L+64 lantern_node_event_roots's out (128).
  */
 SPEC_FUNCTION node_attester_duties
-    ENTER 192
+    ENTER (192 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     8(%rdx), %r12
@@ -821,7 +821,7 @@ SPEC_FUNCTION node_attester_duties
     mov     %rax, 32(%r14)
     lea     40(%r14), %rdi                  # no assignment yet
     imul    $48, %r15, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 192)
     mov     (BeaconState_validators + 8)(%rbx), %rax    # the bits and a committee's list at the end of scratch, S(2) before them
     mov     %rax, (L + 16)(%rsp)
     lea     63(%rax), %rcx
@@ -854,7 +854,7 @@ SPEC_FUNCTION node_attester_duties
     movq    $LIST_FIXED, LIST_OFFSET(%rax)
     movq    $0, LIST_COUNT(%rax)
     mov     %rcx, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 192)
     xor     %ecx, %ecx                      # a bit for each item's index
 1:  cmp     %r15, %rcx
     jae     2f
@@ -924,11 +924,11 @@ SPEC_FUNCTION node_attester_duties
     xor     %eax, %eax
 98: mov     (L + 24)(%rsp), %rcx
     mov     %rcx, (%r13)
-99: LEAVE 192
+99: LEAVE (192 + 16)
 95: mov     $LANTERN_INVALID_SLOT, %eax
-    LEAVE 192
+    LEAVE (192 + 16)
 97: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 192
+    LEAVE (192 + 16)
 SPEC_END node_attester_duties
 
 /*
@@ -940,10 +940,10 @@ SPEC_END node_attester_duties
  * scratch's size, L+8 the validators, L+64 lantern_node_event_roots's out (128).
  */
 SPEC_FUNCTION node_ptc_duties
-    ENTER 192
+    ENTER (192 + 16)
 .if FORK < FORK_GLOAS
     mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 192
+    LEAVE (192 + 16)
 .else
     mov     %rdi, %rbx
     mov     %rsi, %rbp
@@ -973,7 +973,7 @@ SPEC_FUNCTION node_ptc_duties
     movq    $0, 32(%r14)                    # no committee fields
     lea     40(%r14), %rdi                  # no assignment yet
     imul    $48, %r15, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 192)
     mov     (BeaconState_validators + 8)(%rbx), %rax    # the bits at the end of scratch, S(2) before them
     mov     %rax, (L + 8)(%rsp)
     lea     63(%rax), %rcx
@@ -989,7 +989,7 @@ SPEC_FUNCTION node_ptc_duties
     lea     (%r13,%r9), %rdi
     mov     %rdi, S7(%rsp)
     mov     %rcx, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 192)
     xor     %ecx, %ecx                      # a bit for each item's index
 1:  cmp     %r15, %rcx
     jae     3f
@@ -1046,11 +1046,11 @@ SPEC_FUNCTION node_ptc_duties
     xor     %eax, %eax
 98: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-99: LEAVE 192
+99: LEAVE (192 + 16)
 95: mov     $LANTERN_INVALID_SLOT, %eax
-    LEAVE 192
+    LEAVE (192 + 16)
 97: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 192
+    LEAVE (192 + 16)
 .endif
 SPEC_END node_ptc_duties
 
@@ -1189,7 +1189,7 @@ SPEC_END node_sidecar_root
  * CommitteeCache.
  */
 SPEC_FUNCTION node_liveness
-    ENTER 48
+    ENTER (48 + 16)
     mov     %rdi, %rbx
     mov     CONFIG_COMMITTEE_CACHE(%rsi), %rax
     mov     %rax, (L + 32)(%rsp)
@@ -1201,7 +1201,7 @@ SPEC_FUNCTION node_liveness
     mov     %rax, S8(%rsp)
     mov     %r8, S9(%rsp)
     mov     %r9, %r13
-    mov     (48 + 96)(%rsp), %rax           # the seventh argument
+    mov     (64 + 96)(%rsp), %rax           # the seventh argument
     mov     %rax, S7(%rsp)
 .if FORK == FORK_PHASE0
     NEED_SCRATCH %r13, %rbx, 6, 98f
@@ -1215,7 +1215,7 @@ SPEC_FUNCTION node_liveness
     add     $LIST_FIXED, %r14               # a byte for each validator, 0
     mov     %r14, %rdi
     mov     %r15, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 48)
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
     call    lantern_get_previous_epoch
@@ -1277,9 +1277,9 @@ SPEC_FUNCTION node_liveness
 8:  xor     %eax, %eax
 99: mov     S10(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 48
+    LEAVE (48 + 16)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 48
+    LEAVE (48 + 16)
 SPEC_END node_liveness
 
 /* ---------------------------------------------------------------- Rewards (beacon-api.md, getBlockRewards) */
@@ -1426,13 +1426,13 @@ END_FUNCTION lantern_node_sync_values
  * (process_parent_execution_payload makes it available).
  */
 SPEC_FUNCTION node_block_rewards
-    ENTER 176
+    ENTER (176 + 16)
     mov     %rdi, %rbx
     mov     %rdx, S8(%rsp)
     mov     %rcx, S9(%rsp)
     mov     %r8, %r12
     mov     %r9, %r13
-    mov     (176 + 96)(%rsp), %rax          # the seventh argument
+    mov     (192 + 96)(%rsp), %rax          # the seventh argument
     mov     %rax, S7(%rsp)
     mov     (%r13), %rax
     mov     %rax, L(%rsp)
@@ -1480,7 +1480,7 @@ SPEC_FUNCTION node_block_rewards
     add     $LIST_FIXED, %r14
     mov     %r14, %rdi
     lea     (,%r15,4), %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 176)
     mov     %rbx, %rdi
     lea     (L + 8)(%rsp), %rsi
     call    lantern_get_current_epoch
@@ -1844,7 +1844,7 @@ SPEC_FUNCTION node_block_rewards
     xor     %eax, %eax
 99: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 176
+    LEAVE (176 + 16)
 95: mov     $LANTERN_INVALID_SLOT, %eax
     jmp     99b
 96: mov     $LANTERN_INVALID_ENCODING, %eax
@@ -2819,7 +2819,7 @@ SPEC_END node_json_decode
  * the first field or an index, S8 a size or a place in the fixed part.
  */
 LOCAL_FUNCTION lantern_node_ssz_default
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rdx, %r12
     imul    $SSZ_NODE_STRIDE, %rsi, %rbp
@@ -2830,7 +2830,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
     jz      1f
     mov     %r12, %rdi                      # a fixed size type: zero bytes
     mov     %r15, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     jmp     9f
 1:  mov     SSZ_NODE_KIND(%rbp), %rax
     cmp     $SSZ_KIND_BIT_LIST, %rax
@@ -2879,7 +2879,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
     mov     %rcx, S8(%rsp)
     lea     (%r12,%r15), %rdi
     mov     %rcx, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     mov     S8(%rsp), %rcx
 61: add     %rcx, %r15
     inc     %r13
@@ -2910,7 +2910,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
 73: inc     %r13
     jmp     71b
 9:  mov     %r15, %rax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_ssz_default
 
 /*
@@ -3620,7 +3620,7 @@ SPEC_END node_randao
  * count, r14 the flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights; r15 all.
  */
 SPEC_FUNCTION node_weights
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -3641,7 +3641,7 @@ SPEC_FUNCTION node_weights
     lea     (%rbp,%rax), %r14
     mov     %r14, %rdi
     mov     %rcx, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     mov     %rbx, %rdi
 .if FORK >= FORK_GLOAS
     lea     (%r14,%r13,8), %rsi
@@ -3716,11 +3716,11 @@ SPEC_FUNCTION node_weights
     lea     1(%rcx), %rcx
     jz      1b
 6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-7:  LEAVE 0
+7:  LEAVE 16
 8:  mov     $LANTERN_NEED_JUSTIFIED_STATE, %eax
-    LEAVE 0
+    LEAVE 16
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 16
 SPEC_END node_weights
 .if EPOCHS_PER_HISTORICAL_VECTOR & (EPOCHS_PER_HISTORICAL_VECTOR - 1)
 .error "lantern_node_randao takes EPOCHS_PER_HISTORICAL_VECTOR as a power of two"
@@ -6492,7 +6492,7 @@ END_FUNCTION lantern_produce_blind_root
  * params (56 bytes).
  */
 SPEC_FUNCTION node_produce_block
-    ENTER 352
+    ENTER (352 + 16)
     mov     %rdi, %rbx
     mov     8(%rsi), %rax
     lea     (%rsi,%rax), %rbp
@@ -6501,14 +6501,14 @@ SPEC_FUNCTION node_produce_block
     mov     %rcx, 8(%r12)                   # config
     mov     %r8, 16(%r12)                   # result
     mov     %r9, 40(%r12)                   # bid
-    mov     (352 + 96 + 16)(%rsp), %rax     # the ninth argument: values
+    mov     (368 + 96 + 16)(%rsp), %rax     # the ninth argument: values
     mov     %rax, 48(%r12)                  # blinded
     lea     8(%rax), %rcx
     mov     %rcx, 24(%r12)                  # payload_value
     lea     40(%rax), %rcx
     mov     %rcx, 32(%r12)                  # block_value
-    mov     (352 + 96)(%rsp), %r13          # the seventh and eighth arguments: scratch, out
-    mov     (352 + 96 + 8)(%rsp), %r14
+    mov     (368 + 96)(%rsp), %r13          # the seventh and eighth arguments: scratch, out
+    mov     (368 + 96 + 8)(%rsp), %r14
     mov     (%r13), %rax
     mov     %rax, (L + 80)(%rsp)
     mov     (%r12), %rax                    # execution_valid 1, + 2 with skip_randao_verification
@@ -6665,7 +6665,7 @@ SPEC_FUNCTION node_produce_block
     mov     S8(%rsp), %rdi
     add     $(PB_SYNC + SYNC_COMMITTEE_SIZE / 8), %rdi
     mov     $96, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 352)
     mov     S8(%rsp), %rdi
     movb    $0xc0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(%rdi)
 6:
@@ -6729,7 +6729,7 @@ SPEC_FUNCTION node_produce_block
     jnz     98f
     mov     %r15, %rdi
     mov     $508, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 352)
     movl    $508, 436(%r15)
     movl    $508, 504(%r15)
     add     $508, %r15
@@ -6970,7 +6970,7 @@ SPEC_FUNCTION node_produce_block
     mov     48(%r12), %rax
     movq    $1, (%rax)
     xor     %eax, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 77:
 .endif
 .if FORK >= FORK_DENEB
@@ -6980,18 +6980,18 @@ SPEC_FUNCTION node_produce_block
     jnz     98f
 .endif
     xor     %eax, %eax
-99: LEAVE 352
+99: LEAVE (352 + 16)
 95: mov     (L + 80)(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 352
+    LEAVE (352 + 16)
 96: mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 97: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 98: mov     (L + 80)(%rsp), %rcx
     mov     %rcx, (%r13)
     mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 SPEC_END node_produce_block
 .else
 .if ExecutionRequests__ssz_at != 20
@@ -7009,7 +7009,7 @@ SPEC_END node_produce_block
  * L+288 the params (56 bytes).
  */
 SPEC_FUNCTION node_produce_block
-    ENTER 352
+    ENTER (352 + 16)
     mov     %rdi, %rbx
     mov     8(%rsi), %rax
     lea     (%rsi,%rax), %rbp
@@ -7018,14 +7018,14 @@ SPEC_FUNCTION node_produce_block
     mov     %rcx, 8(%r12)                   # config
     mov     %r8, 16(%r12)                   # result
     mov     %r9, 40(%r12)                   # envelope
-    mov     (352 + 96 + 16)(%rsp), %rax     # the ninth argument: values
+    mov     (368 + 96 + 16)(%rsp), %rax     # the ninth argument: values
     mov     %rax, 48(%r12)                  # blinded
     lea     8(%rax), %rcx
     mov     %rcx, 24(%r12)                  # payload_value
     lea     40(%rax), %rcx
     mov     %rcx, 32(%r12)                  # block_value
-    mov     (352 + 96)(%rsp), %r13          # the seventh and eighth arguments: scratch, out
-    mov     (352 + 96 + 8)(%rsp), %r14
+    mov     (368 + 96)(%rsp), %r13          # the seventh and eighth arguments: scratch, out
+    mov     (368 + 96 + 8)(%rsp), %r14
     mov     (%r13), %rax
     mov     %rax, (L + 80)(%rsp)
     mov     (%r12), %rax                    # execution_valid 1, + 2 with skip_randao_verification
@@ -7155,7 +7155,7 @@ SPEC_FUNCTION node_produce_block
     mov     S8(%rsp), %rdi
     add     $(PB_SYNC + SYNC_COMMITTEE_SIZE / 8), %rdi
     mov     $96, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 352)
     mov     S8(%rsp), %rdi
     movb    $0xc0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(%rdi)
 6:  mov     S8(%rsp), %r15
@@ -7222,7 +7222,7 @@ SPEC_FUNCTION node_produce_block
     jnz     98f
     mov     %r15, %rdi
     mov     $(100 + ExecutionPayloadBid__ssz_at), %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 352)
     movl    $100, (%r15)
     movb    $0xc0, 4(%r15)
     lea     100(%r15), %rdi                 # the message
@@ -7344,7 +7344,7 @@ SPEC_FUNCTION node_produce_block
     jnz     98f
     mov     %r15, %rdi
     mov     $ExecutionPayloadEnvelope__ssz_at, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 352)
     movl    $ExecutionPayloadEnvelope__ssz_at, ExecutionPayloadEnvelope_payload__ssz(%r15)
     mov     (L + 32)(%rsp), %rax
     add     $ExecutionPayloadEnvelope__ssz_at, %eax
@@ -7537,7 +7537,7 @@ SPEC_FUNCTION node_produce_block
     lea     4(%rsi,%rax), %rsi
     COPY32  %rdi, %rsi
     xor     %eax, %eax
-99: LEAVE 352
+99: LEAVE (352 + 16)
 91: mov     $LANTERN_INVALID_ENCODING, %eax # the 24 bytes before the requests back, then the status
     jmp     90f
 92: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
@@ -7549,21 +7549,21 @@ SPEC_FUNCTION node_produce_block
     mov     %rcx, -8(%r15)
     mov     (L + 80)(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 352
+    LEAVE (352 + 16)
 93: mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 94: mov     $LANTERN_INVALID_PARENT_PAYLOAD, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 96: mov     (L + 80)(%rsp), %rcx
     mov     %rcx, (%r13)
     mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 97: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 98: mov     (L + 80)(%rsp), %rcx
     mov     %rcx, (%r13)
     mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 352
+    LEAVE (352 + 16)
 SPEC_END node_produce_block
 .endif
 
@@ -8180,7 +8180,7 @@ END_FUNCTION lantern_produce_same_data
  * aggregate. Locals: L the scratch size, L+8 an index, L+16 the bits' cursor, L+24 a committee.
  */
 LOCAL_FUNCTION lantern_produce_attestations
-    ENTER 32
+    ENTER (32 + 16)
     mov     %rsi, %r15
     mov     ProduceDraft_aggregates(%rbp), %rbx
     lea     PRODUCE_DRAFT_AGGREGATES(%rbp), %r12
@@ -8196,7 +8196,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     lea     (%r13,%rax), %rdi
     mov     %rdi, S7(%rsp)
     mov     %rbx, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 32)
     mov     S7(%rsp), %rax                  # the chosen indices after the flags
     add     %rbx, %rax
     add     $7, %rax
@@ -8316,7 +8316,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     shr     $3, %rsi
     add     $PB_ATT_COMMITTEE, %rsi
     lea     228(%r15), %rdi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 32)
     movq    $0, (L + 16)(%rsp)              # the bits' cursor
 .if FORK >= FORK_ELECTRA
     movq    $0, (L + 24)(%rsp)              # each committee in order: its aggregate of the data
@@ -8379,16 +8379,16 @@ LOCAL_FUNCTION lantern_produce_attestations
     mov     %rax, (%r13)
     xor     %eax, %eax
     mov     %r15, %rdx
-    LEAVE 32
+    LEAVE (32 + 16)
 96: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
     mov     %r15, %rdx
-    LEAVE 32
+    LEAVE (32 + 16)
 97: mov     L(%rsp), %rax
     mov     %rax, (%r13)
 98: mov     $1, %eax
     mov     %r15, %rdx
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_produce_attestations
 
 /*

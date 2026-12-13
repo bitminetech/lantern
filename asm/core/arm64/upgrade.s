@@ -202,7 +202,7 @@ STATE_PARTS STATE_PART_COUNT
 .elseif (\how) == UP_ZEROS
     mov     x13, #\stride
     mul     x1, x10, x13
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 240)
 .elseif (\how) == UP_HEADER_EMPTY
     bl      lantern_upgrade_empty_header
 .elseif (\how) == UP_HEADER
@@ -219,15 +219,15 @@ STATE_PARTS STATE_PART_COUNT
 .if FORK == FORK_BELLATRIX
 /* ExecutionPayloadHeader() at x0. */
 LOCAL_FUNCTION lantern_upgrade_empty_header
-    FRAME 16
+    FRAME (16 + 16)
     str     x0, [sp, #16]
     MOVQ    x1, ExecutionPayloadHeader__fixed
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 16)
     ldr     x0, [sp, #16]
     MOVQ    x9, ExecutionPayloadHeader__fixed
     str     x9, [x0]                        /* its size */
     STQ     x9, x0, ExecutionPayloadHeader_extra_data   /* the empty extra_data part, after the fixed fields */
-    UNFRAME 16
+    UNFRAME (16 + 16)
 END_FUNCTION lantern_upgrade_empty_header
 .endif
 
@@ -262,10 +262,10 @@ END_FUNCTION lantern_upgrade_empty_header
 
 /* The header of the fork at x0 from the header x1 of the fork before: its fields and extra_data, the new fields zero. */
 LOCAL_FUNCTION lantern_upgrade_header
-    FRAME 32
+    FRAME (32 + 16)
     stp     x0, x1, [sp, #16]
     MOVQ    x1, ExecutionPayloadHeader__fixed
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 32)
     UP_HEADER_FIELDS UP_COPY_HEADER_FIELD
     ldp     x0, x3, [sp, #16]
     PART    x1, x2, x3, PRE_ExecutionPayloadHeader_extra_data
@@ -278,7 +278,7 @@ LOCAL_FUNCTION lantern_upgrade_header
     str     x10, [x0]                       /* its size */
     add     x0, x0, x9
     bl      lantern_copy
-    UNFRAME 32
+    UNFRAME (32 + 16)
 END_FUNCTION lantern_upgrade_header
 .endif
 
@@ -539,12 +539,12 @@ END_FUNCTION lantern_upgrade_builder_count
  */
 .set UP_REQUESTS_AT, (ExecutionRequests__fixed + 15) / 16 * 16
 LOCAL_FUNCTION lantern_upgrade_bid
-    ENTER UP_REQUESTS_AT
+    ENTER (UP_REQUESTS_AT + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
     MOVQ    x1, ExecutionPayloadBid__fixed
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + UP_REQUESTS_AT)
     MOVQ    x9, ExecutionPayloadBid__fixed
     str     x9, [x19]                       /* its size; blob_kzg_commitments empty, after the fixed fields */
     STQ     x9, x19, ExecutionPayloadBid_blob_kzg_commitments
@@ -569,7 +569,7 @@ LOCAL_FUNCTION lantern_upgrade_bid
     STQ     x9, x19, ExecutionPayloadBid_slot
     add     x0, sp, #L                      /* ExecutionRequests(): each list empty, after the fixed fields */
     MOVQ    x1, ExecutionRequests__fixed
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + UP_REQUESTS_AT)
     MOVQ    x9, ExecutionRequests__fixed
     add     x10, sp, #L
     str     x9, [x10]
@@ -583,12 +583,12 @@ LOCAL_FUNCTION lantern_upgrade_bid
     mov     x2, x21
     ADDQ    x3, x19, ExecutionPayloadBid_execution_requests_root
     CALL_GLOBAL ssz_hash_tree_root
-    LEAVE UP_REQUESTS_AT
+    LEAVE (UP_REQUESTS_AT + 16)
 END_FUNCTION lantern_upgrade_bid
 
 /* x19 state, x20 cache, x21 scratch, x22 the window entry, x23 slot, x24 slots left, x25 scratch size. Locals: L slot. */
 SPEC_FUNCTION initialize_ptc_window
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -597,7 +597,7 @@ SPEC_FUNCTION initialize_ptc_window
     ldr     x25, [x21]
     mov     x0, x22                         /* empty_previous_epoch: SLOTS_PER_EPOCH committees of index 0 */
     MOVQ    x1, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     MOVQ    x9, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
     add     x22, x22, x9
     LDQ     x23, x19, BeaconState_slot
@@ -622,11 +622,11 @@ SPEC_FUNCTION initialize_ptc_window
     b       1b
 8:  mov     x0, #LANTERN_OK
 7:  str     x25, [x21]
-    LEAVE 16
+    LEAVE (16 + 16)
 6:  mov     x0, #LANTERN_INVALID_OVERFLOW
     b       7b
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END initialize_ptc_window
 
 /*
@@ -753,7 +753,7 @@ SPEC_END onboard_builders_from_pending_deposits
  */
 .macro UPGRADE_FUNCTION name, version
 SPEC_FUNCTION \name
-    ENTER 240
+    ENTER (240 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -787,7 +787,7 @@ SPEC_FUNCTION \name
 .endif
     add     x0, x23, #8                     /* the fixed part, after out's own size: zero, then the shared fields */
     MOVQ    x1, BeaconState__fixed - 8
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 240)
     UP_FIXED UP_COPY_FIELD
     ADDQ    x9, x19, PRE_BeaconState_fork + PRE_Fork_current_version
     ldr     w10, [x9]
@@ -883,7 +883,7 @@ SPEC_FUNCTION \name
     bl      lantern_sort_by_eligibility
     add     x0, sp, #(L + 32 + PendingDeposit_signature)   /* signature: G2_POINT_AT_INFINITY; slot: GENESIS_SLOT */
     mov     x1, #96
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 240)
     mov     w9, #0xc0
     strb    w9, [sp, #(L + 32 + PendingDeposit_signature)]
     str     xzr, [sp, #(L + 32 + PendingDeposit_slot)]
@@ -976,11 +976,11 @@ SPEC_FUNCTION \name
 .endif
 8:  mov     x0, #LANTERN_OK
 7:  str     x27, [x22]
-    LEAVE 240
+    LEAVE (240 + 16)
 6:  mov     x0, #LANTERN_INVALID_OVERFLOW
     b       7b
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 240
+    LEAVE (240 + 16)
 SPEC_END \name
 .endm
 

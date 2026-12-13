@@ -630,7 +630,7 @@ END_FUNCTION lantern_node_api_find_validator
  * items, L+40 their count, L+48 the table of the public keys, L+56 its mask, L+64 the bytes of a validator.
  */
 LOCAL_FUNCTION lantern_node_api_validators_prep
-    FRAME 80
+    FRAME (80 + 16)
     ldr     x9, [x0]
     add     x10, x0, x9
     add     x9, x0, #16
@@ -677,7 +677,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     str     x14, [sp, #16]
     add     x11, x23, #(NodeEvent_api + 16)
     str     x0, [x11, #16]
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 80)
     add     x11, x23, #(NodeEvent_api + 16)  /* index items: their bits; then count the public keys */
     ldr     x11, [x11, #16]
     ldp     x9, x10, [sp, #48]
@@ -716,7 +716,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     cmp     x14, x13
     b.hi    97f
     str     x0, [sp, #64]
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 80)
     ldp     x9, x10, [sp, #48]              /* each public key item: its number + 1, at bytes 8 to 16 of the key */
     ldp     x11, x12, [sp, #64]
     mov     x13, #0
@@ -796,9 +796,9 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     b       81b
 83: str     x11, [x16, #40]
 90: mov     x0, #0
-    UNFRAME 80
+    UNFRAME (80 + 16)
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 80
+    UNFRAME (80 + 16)
 END_FUNCTION lantern_node_api_validators_prep
 
 /*
@@ -3517,10 +3517,10 @@ END_FUNCTION lantern_api_respond
  * lantern_node_api_event); the header and the checkpoints zero. Locals: L the view.
  */
 LOCAL_FUNCTION lantern_node_api_view
-    FRAME 16
+    FRAME (16 + 16)
     str     x0, [sp, #16]
     MOVQ    x1, ApiView__size
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 16)
     ldr     x0, [sp, #16]
     ldr     x9, [x20, #Store_genesis_time_ms]
     mov     x10, #1000
@@ -3575,7 +3575,7 @@ LOCAL_FUNCTION lantern_node_api_view
     bl      lantern_copy
     ldr     x0, [sp, #16]
     bl      lantern_api_view_finalized
-    UNFRAME 16
+    UNFRAME (16 + 16)
 END_FUNCTION lantern_node_api_view
 
 /* ApiView_head_finalized of the view x0: 1 when its head_root is the root of the store x20's finalized checkpoint. Uses x9-x16. */
@@ -3612,7 +3612,7 @@ END_FUNCTION lantern_copy_root
  * connection, L+8 the flags, L+16 the action.
  */
 LOCAL_FUNCTION lantern_node_api_send
-    FRAME 48
+    FRAME (48 + 16)
     stp     x0, x4, [sp, #16]
     ldp     x9, x10, [x24, #8]              /* the action, and the room after it */
     add     x11, x24, x9
@@ -3645,7 +3645,7 @@ LOCAL_FUNCTION lantern_node_api_send
     sub     x1, x10, #56
     sub     x1, x1, x9
     str     x10, [sp, #40]
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 48)
     ldr     x11, [sp, #32]
     ldr     x10, [sp, #40]
     mov     x9, #NODE_ACT_API_SEND
@@ -3665,7 +3665,7 @@ LOCAL_FUNCTION lantern_node_api_send
     bl      lantern_node_act
     ldr     x9, [sp, #16]
     str     x9, [x0, #16]
-9:  UNFRAME 48
+9:  UNFRAME (48 + 16)
 END_FUNCTION lantern_node_api_send
 
 /*
@@ -4837,7 +4837,7 @@ END_FUNCTION lantern_node_api_rewards
  * x22 the action, x23 the response's bytes, x25 the flags.
  */
 LOCAL_FUNCTION lantern_node_api_done
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     ldr     x9, [x21, #NodeAction_arg]
     and     x10, x9, #255                   /* getSyncCommitteeRewards: its ids in state_b go */
@@ -4911,21 +4911,21 @@ LOCAL_FUNCTION lantern_node_api_done
     ldr     x10, [x22]
     sub     x1, x10, #56
     sub     x1, x1, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     tbz     x25, #0, 9f
     mov     x0, #NODE_ACT_API_CLOSE
     mov     x1, #NODE_ACT_API_CLOSE_SIZE
     bl      lantern_node_act
     ldr     x9, [x21, #NodeAction_target]
     str     x9, [x0, #16]
-    LEAVE 0
+    LEAVE 16
 5:  ldr     x0, [x21, #NodeAction_target]   /* not valid: the error 500 */
     mov     x1, #0
     mov     x2, #500
     mov     x3, #API_BODY_ERROR
     mov     x4, x25
     bl      lantern_node_api_send
-9:  LEAVE 0
+9:  LEAVE 16
 END_FUNCTION lantern_node_api_done
 
 /*
@@ -6413,7 +6413,7 @@ END_FUNCTION lantern_node_api_encode
  * entry's index, L+8 the entry.
  */
 LOCAL_FUNCTION lantern_node_api_lookup
-    ENTER 16
+    ENTER (16 + 16)
     mov     x27, x0
     mov     x21, x1
     mov     x26, x3
@@ -6435,7 +6435,7 @@ LOCAL_FUNCTION lantern_node_api_lookup
     stp     x0, x1, [sp, #L]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     ldr     x1, [sp, #(L + 8)]
     str     x27, [x1, #NodeApi_connection]
     ldr     x9, [x21, #ApiRoute_op]
@@ -6484,7 +6484,7 @@ LOCAL_FUNCTION lantern_node_api_lookup
     csel    x10, x10, xzr, eq
     str     x10, [x1, #(NodeApi_cursor + API_REPLAY_SLOT)]
     mov     x0, #0
-    LEAVE 16
+    LEAVE (16 + 16)
 4:  add     x0, x19, #Node_head_root
     bl      lantern_node_find_block
     ldr     x1, [x1, #NodeBlock_state_id]
@@ -6495,9 +6495,9 @@ LOCAL_FUNCTION lantern_node_api_lookup
     ldr     x5, [sp, #L]
     bl      lantern_node_work
     mov     x0, #0
-    LEAVE 16
+    LEAVE (16 + 16)
 80: mov     x0, #404
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_node_api_lookup
 
 /*
@@ -6539,7 +6539,7 @@ END_FUNCTION lantern_node_api_lookup_done
  * slot, index and present, L+128 the slot, L+136 replay, then the status.
  */
 LOCAL_FUNCTION lantern_node_api_rerun
-    ENTER 144
+    ENTER (144 + 16)
     mov     x22, x0
     str     x1, [sp, #(L + 128)]
     str     x2, [sp, #(L + 136)]
@@ -6574,7 +6574,7 @@ LOCAL_FUNCTION lantern_node_api_rerun
     add     x0, x26, x9
     str     x0, [sp, #(L + 8)]
     mov     x1, #API_ROUTE_FIXED
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 144)
     ldr     x0, [sp, #(L + 8)]
     mov     x9, #API_ROUTE_FIXED
     str     x9, [x0]
@@ -6659,7 +6659,7 @@ LOCAL_FUNCTION lantern_node_api_rerun
 81: bl      lantern_node_api_send
 90: ldr     x9, [sp, #L]
     str     x9, [x23]
-99: LEAVE 144
+99: LEAVE (144 + 16)
 END_FUNCTION lantern_node_api_rerun
 
 /*
@@ -6698,7 +6698,7 @@ END_FUNCTION lantern_node_replay_block
  * count. Locals: L the scratch's size, L+8 the path list, L+16 replay.
  */
 LOCAL_FUNCTION lantern_node_replay_due
-    ENTER 32
+    ENTER (32 + 16)
     LDQ     x9, x19, Node_replay_copy
     cbz     x9, 99f
     LDQ     x25, x19, Node_replay_next
@@ -6799,7 +6799,7 @@ LOCAL_FUNCTION lantern_node_replay_due
     STQ     xzr, x19, Node_replay_copy
     ADDQ    x0, x19, Node_replay_root
     mov     x1, #32
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     mov     x9, #0
 70: str     x9, [sp, #(L + 16)]             /* the entries that wait run again */
     ldr     x9, [sp, #L]
@@ -6822,7 +6822,7 @@ LOCAL_FUNCTION lantern_node_replay_due
     b       71b
 90: ldr     x9, [sp, #L]
     str     x9, [x23]
-99: LEAVE 32
+99: LEAVE (32 + 16)
 END_FUNCTION lantern_node_replay_due
 
 /*
@@ -6960,7 +6960,7 @@ END_FUNCTION lantern_node_api_find
  * the body, L+24 the request.
  */
 LOCAL_FUNCTION lantern_node_api_produce
-    ENTER 32
+    ENTER (32 + 16)
     mov     x27, x0
     mov     x25, x1
     mov     x28, x2
@@ -6986,7 +6986,7 @@ LOCAL_FUNCTION lantern_node_api_produce
     mov     x21, x1
     mov     x0, x21
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     str     x27, [x21, #NodeApi_connection]
     mov     x9, #API_OP_PRODUCE_BLOCK_V3
     str     x9, [x21, #NodeApi_op]
@@ -7044,9 +7044,9 @@ LOCAL_FUNCTION lantern_node_api_produce
     mov     x4, x22
     bl      lantern_node_work
     mov     x0, #0
-    LEAVE 32
+    LEAVE (32 + 16)
 8:  mov     x0, #500
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_node_api_produce
 
 /*
@@ -7055,7 +7055,7 @@ END_FUNCTION lantern_node_api_produce
  * x25 the result.
  */
 LOCAL_FUNCTION lantern_node_produce_done
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     ldr     x9, [x21, #NodeAction_target]
     PART    x22, x10, x19, Node_api
@@ -7091,7 +7091,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     bl      lantern_node_produce_release
     mov     x0, x22
     bl      lantern_node_api_end
-    LEAVE 0
+    LEAVE 16
 3:  ldr     x9, [x21, #NodeAction_work_kind]
     cmp     x9, #NODE_WORK_PRODUCE_CHECK
     b.ne    20f
@@ -7129,18 +7129,18 @@ LOCAL_FUNCTION lantern_node_produce_done
     mov     x0, x22
     mov     x1, x21
     bl      lantern_node_produce_header
-    LEAVE 0
+    LEAVE 16
 10: mov     x9, #NODE_PRODUCE_FOLD
     str     x9, [x22, #NodeApi_member]
     str     xzr, [x22, #NodeApi_filter_slot]
     mov     x0, x22
     bl      lantern_node_produce_next
-    LEAVE 0
+    LEAVE 16
 20: cmp     x9, #NODE_WORK_PRODUCE_FOLD     /* the draft holds the entry, or the rules left it out: the next */
     b.ne    25f
     mov     x0, x22
     bl      lantern_node_produce_next
-    LEAVE 0
+    LEAVE 16
 25: cmp     x9, #NODE_WORK_PRODUCE_ETH1     /* PRODUCE_ETH1: the snapshot goes; then the header call's wait, at the quiet point */
     b.ne    30f
     ldr     x1, [x22, #(NodeApi_cursor + PRODUCE_ETH1_SNAP)]
@@ -7152,7 +7152,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     cbnz    x25, 8f
     mov     x9, #NODE_PRODUCE_BID
     str     x9, [x22, #NodeApi_member]
-    LEAVE 0
+    LEAVE 16
 30: cmp     x9, #NODE_WORK_PRODUCE_BID      /* PRODUCE_BID: the answer goes, a valid bid stays; then the build */
     b.ne    31f
     ldr     x1, [x22, #(NodeApi_cursor + PRODUCE_BID)]
@@ -7166,7 +7166,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     str     x0, [x22, #(NodeApi_cursor + PRODUCE_BID)]
 32: mov     x0, x22
     bl      lantern_node_produce_build
-    LEAVE 0
+    LEAVE 16
 31: mov     x1, #500                        /* PRODUCE_BLOCK: the block's bytes, answered as a block's */
     cbnz    x25, 8f
     mov     x0, x22
@@ -7194,13 +7194,13 @@ LOCAL_FUNCTION lantern_node_produce_done
     str     x9, [x22, #NodeApi_filter_slot]
     add     x0, x22, #NodeApi_cursor        /* the request goes: the cursor is the answer's JsonCursor */
     mov     x1, #(NodeApi_slot - NodeApi_cursor)
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L)
     mov     x0, x22
     bl      lantern_node_produce_answer
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, x22
     bl      lantern_node_produce_fail
-9:  LEAVE 0
+9:  LEAVE 16
 END_FUNCTION lantern_node_produce_done
 
 /* The answer of the produceBlockV3 entry x0, whose block's bytes are its data: its first chunk. Uses x9-x12. */
@@ -7551,7 +7551,7 @@ END_FUNCTION lantern_node_produce_fail
  * Locals: L a ByteList view of the body.
  */
 LOCAL_FUNCTION lantern_node_api_publish
-    ENTER 32
+    ENTER (32 + 16)
     mov     x27, x0
     mov     x25, x1
     mov     x28, x2
@@ -7574,7 +7574,7 @@ LOCAL_FUNCTION lantern_node_api_publish
     mov     x21, x1
     mov     x0, x21
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     str     x27, [x21, #NodeApi_connection]
     mov     x9, #API_OP_PUBLISH_BLOCK_V2
     str     x9, [x21, #NodeApi_op]
@@ -7622,9 +7622,9 @@ LOCAL_FUNCTION lantern_node_api_publish
     orr     x5, x5, x9, lsl #11
     bl      lantern_node_work
     mov     x0, #0
-    LEAVE 32
+    LEAVE (32 + 16)
 8:  mov     x0, #400
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_node_api_publish
 
 /*
@@ -8672,7 +8672,7 @@ END_FUNCTION lantern_api_event_text
  * x22 the fork, x23 out, x28 the topic.
  */
 LOCAL_FUNCTION lantern_api_op_event_text
-    ENTER 0
+    ENTER 16
     mov     x23, x0
     mov     x28, x1
     mov     x19, x2
@@ -8738,7 +8738,7 @@ LOCAL_FUNCTION lantern_api_op_event_text
     stp     x10, x9, [x23, #8]
     mov     x0, x21
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     mov     x15, x22
     mov     x0, x19
     mov     x1, x20
@@ -8765,11 +8765,11 @@ LOCAL_FUNCTION lantern_api_op_event_text
     mov     x10, #24
     stp     x10, x9, [x23, #8]
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_api_op_event_text
 
 /*
@@ -9227,7 +9227,7 @@ END_FUNCTION lantern_node_api_event_count
  * bytes the entry's sent. Locals: L the entry, L+8 the action.
  */
 LOCAL_FUNCTION lantern_node_api_subscribe
-    ENTER 16
+    ENTER (16 + 16)
     mov     x21, x0
     mov     x22, x1
     mov     x25, x2
@@ -9235,7 +9235,7 @@ LOCAL_FUNCTION lantern_node_api_subscribe
     str     x1, [sp, #L]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     ldr     x1, [sp, #L]
     str     x21, [x1, #NodeApi_connection]
     mov     x9, #API_OP_EVENTSTREAM
@@ -9256,7 +9256,7 @@ LOCAL_FUNCTION lantern_node_api_subscribe
     str     x0, [sp, #(L + 8)]
     add     x0, x0, #16
     mov     x1, #(56 + 128 - 16)
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     ldr     x0, [sp, #(L + 8)]
     str     x21, [x0, #16]
     mov     x9, #(128 + 24)
@@ -9268,7 +9268,7 @@ LOCAL_FUNCTION lantern_node_api_subscribe
     ldr     x9, [x0, #48]
     ldr     x1, [sp, #L]
     str     x9, [x1, #NodeApi_sent]
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_node_api_subscribe
 
 /*
@@ -9278,7 +9278,7 @@ END_FUNCTION lantern_node_api_subscribe
  * x21 the text, x22 the topic, x25 the entry, x26 its index, x27 the bytes sent, x28 the action.
  */
 LOCAL_FUNCTION lantern_node_api_events
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     mov     x22, x1
     mov     x26, #0
@@ -9314,7 +9314,7 @@ LOCAL_FUNCTION lantern_node_api_events
     add     x0, x28, #16
     ldr     x1, [x28]
     sub     x1, x1, #16
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     ldr     x9, [x25, #NodeApi_connection]
     str     x9, [x28, #16]
     ldr     x9, [x28]
@@ -9357,7 +9357,7 @@ LOCAL_FUNCTION lantern_node_api_events
     bl      lantern_node_api_end
 8:  add     x26, x26, #1
     b       1b
-9:  LEAVE 0
+9:  LEAVE 16
 END_FUNCTION lantern_node_api_events
 
 /*
@@ -9738,7 +9738,7 @@ END_FUNCTION lantern_node_api_closed
  * index, L+8 the entry.
  */
 LOCAL_FUNCTION lantern_node_api_stream
-    ENTER 32
+    ENTER (32 + 16)
     str     xzr, [sp, #(L + 16)]
     mov     x27, x0
     mov     x25, x1
@@ -9813,7 +9813,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     mov     x2, #0
     bl      lantern_node_ids
 33: mov     x0, #400
-    LEAVE 32
+    LEAVE (32 + 16)
 4:  ldr     x21, [x26, #ApiView_look_data]  /* getBlockV2: the block's bytes; getSignedExecutionPayloadEnvelope the envelope's; getExecutionPayloadEnvelope the cache's */
     cbz     x21, 80f
     ldr     x9, [x25, #ApiRoute_op]         /* getBlindedBlock of a gloas block: 404, as it has no blinded form */
@@ -9843,7 +9843,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     stp     x0, x1, [sp, #L]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     ldr     x0, [x26, #ApiView_head_slot]
     ldr     x1, [sp, #(L + 8)]
     str     x0, [x1, #NodeApi_slot]
@@ -9869,9 +9869,9 @@ LOCAL_FUNCTION lantern_node_api_stream
 7:  ldp     x0, x1, [sp, #L]
     bl      lantern_node_api_chunk_work
     mov     x0, #0
-    LEAVE 32
+    LEAVE (32 + 16)
 80: mov     x0, #404
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_node_api_stream
 
 /*
@@ -9879,7 +9879,7 @@ END_FUNCTION lantern_node_api_stream
  * node, x24 the actions. x21 the event, x22 the entry, x23 the action, x25 the flags.
  */
 LOCAL_FUNCTION lantern_node_api_chunk_done
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     ldr     x9, [x21, #NodeAction_arg]
     PART    x10, x11, x19, Node_api
@@ -9968,7 +9968,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
     str     xzr, [x22, #NodeApi_sent]
     add     x0, x22, #NodeApi_cursor
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L)
 12: ldr     x0, [x21, #NodeAction_arg]
     mov     x1, x22
     bl      lantern_node_api_chunk_work
@@ -10007,7 +10007,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
     ldr     x10, [x23]
     sub     x1, x10, #56
     sub     x1, x1, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     tbz     x25, #10, 99f                   /* not the last: the next chunk at the next API_SENT */
     tbz     x25, #0, 90f                    /* API_STREAM_CLOSE: a CLOSE after it */
     b       60f
@@ -10030,7 +10030,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
     str     x9, [x0, #16]
 90: mov     x0, x22
     bl      lantern_node_api_end
-99: LEAVE 0
+99: LEAVE 16
 END_FUNCTION lantern_node_api_chunk_done
 
 /* The name of the fork x0 joins the response. */
@@ -10314,7 +10314,7 @@ END_FUNCTION lantern_api_stream_json
  * bytes, L+40 1 for a validator stream, L+48 the scratch, L+64 a view of an envelope.
  */
 LOCAL_FUNCTION lantern_node_api_chunk_run
-    ENTER 96
+    ENTER (96 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -10774,7 +10774,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     bl      lantern_copy
     add     x0, x27, #112
     mov     x1, #96
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 96)
     ldp     x9, x10, [x27, #48]
     ldp     x11, x12, [x27, #64]
     orr     x9, x9, x10
@@ -11111,9 +11111,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mov     x0, x24
     sub     x1, x10, #24
     sub     x1, x1, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 96)
     mov     x0, #LANTERN_OK
-    LEAVE 96
+    LEAVE (96 + 16)
 95: mov     x9, #LANTERN_INVALID_SLOT       /* a state at another slot */
     b       94f
 96: mov     x9, #LANTERN_INVALID_ENCODING   /* bytes that are no encoding of the type */
@@ -11121,11 +11121,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mov     x9, #NODE_EV_WORK_DONE_SIZE
     str     x9, [x23]
     mov     x0, #LANTERN_OK
-    LEAVE 96
+    LEAVE (96 + 16)
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 96
+    LEAVE (96 + 16)
 98: mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 96
+    LEAVE (96 + 16)
 END_FUNCTION lantern_node_api_chunk_run
 
 /* ------------------------------------------------------------ The pools (beacon-api.md, node.md) */
@@ -11140,7 +11140,7 @@ END_FUNCTION lantern_node_api_chunk_run
  * Locals: the ByteList, the SingleAttestation, the committee index, the place, the length.
  */
 LOCAL_FUNCTION lantern_node_pool_attestation
-    FRAME 48
+    FRAME (48 + 16)
     ldr     x9, [x1, #16]
     cmp     x9, #240
     b.ne    81f
@@ -11165,7 +11165,7 @@ LOCAL_FUNCTION lantern_node_pool_attestation
     stp     x12, x13, [sp, #40]
     add     x0, x15, #24
     mov     x1, #(NODE_POOL_ATTESTATION_ROOM - 24)
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 48)
     ldr     x15, [sp, #16]                  /* its head: size, offset 24, count */
     mov     x9, #NODE_POOL_ATTESTATION_ROOM
     mov     x10, #24
@@ -11207,11 +11207,11 @@ LOCAL_FUNCTION lantern_node_pool_attestation
     strb    w11, [x9, x10]
     ldr     x1, [sp, #16]
     mov     x0, #0
-    UNFRAME 48
+    UNFRAME (48 + 16)
 81: mov     x0, #1
-    UNFRAME 48
+    UNFRAME (48 + 16)
 82: mov     x0, #2
-    UNFRAME 48
+    UNFRAME (48 + 16)
 END_FUNCTION lantern_node_pool_attestation
 
 /* x0 = the new id of a NODE_ACT_BYTES_PUT of the 8 bytes at x0. Locals: a ByteList head whose offset reaches them. */
@@ -11403,7 +11403,7 @@ END_FUNCTION lantern_node_pool_next
  * fork, the entry's index and address.
  */
 LOCAL_FUNCTION lantern_node_api_pool_stream
-    FRAME 48
+    FRAME (48 + 16)
     stp     x0, x1, [sp, #16]
     str     x2, [sp, #32]
     ldr     x9, [x3, #ApiView_fork]
@@ -11412,7 +11412,7 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     stp     x0, x1, [sp, #48]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 48)
     ldr     x1, [sp, #56]
     ldp     x9, x10, [sp, #16]
     str     x9, [x1, #NodeApi_connection]
@@ -11470,7 +11470,7 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
 3:  ldp     x0, x1, [sp, #48]
     bl      lantern_node_api_chunk_work
     mov     x0, #0
-    UNFRAME 48
+    UNFRAME (48 + 16)
 1:  ldr     x10, [x9, #NodeApi_op]          /* none: the folds 404, and no stream */
     cmp     x10, #API_OP_GET_AGGREGATED_ATTESTATION_V2
     mov     x11, #API_OP_PRODUCE_SYNC_COMMITTEE_CONTRIBUTION
@@ -11479,7 +11479,7 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     mov     x0, x9
     bl      lantern_node_api_end
     mov     x0, #404
-    UNFRAME 48
+    UNFRAME (48 + 16)
 23: ldr     x9, [x10, #ApiRoute_subcommittee_index] /* produceSyncCommitteeContribution: a fold of slot and subcommittee_index, */
     cmp     x9, #SYNC_COMMITTEE_SUBNET_COUNT        /* beacon_block_root in cursor, the head's post-state; 400, 500 */
     b.hs    25f
@@ -11551,11 +11551,11 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
 25: ldr     x0, [sp, #56]
     bl      lantern_node_api_end
     mov     x0, #400
-    UNFRAME 48
+    UNFRAME (48 + 16)
 26: ldr     x0, [sp, #56]
     bl      lantern_node_api_end
     mov     x0, #500
-    UNFRAME 48
+    UNFRAME (48 + 16)
 END_FUNCTION lantern_node_api_pool_stream
 
 /*
@@ -11701,14 +11701,14 @@ END_FUNCTION lantern_node_headers_next
  * connection, the route, the flags, the entry's index and address, the position.
  */
 LOCAL_FUNCTION lantern_node_api_headers_stream
-    FRAME 48
+    FRAME (48 + 16)
     stp     x0, x1, [sp, #16]
     str     x2, [sp, #32]
     bl      lantern_node_api_new
     stp     x0, x1, [sp, #40]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 48)
     ldr     x1, [sp, #48]
     ldp     x9, x10, [sp, #16]
     str     x9, [x1, #NodeApi_connection]
@@ -11777,7 +11777,7 @@ LOCAL_FUNCTION lantern_node_api_headers_stream
     bl      lantern_node_headers_next
     ldp     x0, x1, [sp, #40]
     bl      lantern_node_api_chunk_work
-    UNFRAME 48
+    UNFRAME (48 + 16)
 END_FUNCTION lantern_node_api_headers_stream
 
 /*
@@ -11811,7 +11811,7 @@ END_FUNCTION lantern_node_sidecar_of
  * the count of the first half's columns held, 1 with any held, a ByteList head (24).
  */
 LOCAL_FUNCTION lantern_node_api_blob_stream
-    FRAME 112
+    FRAME (112 + 16)
     stp     x0, x1, [sp, #16]
     stp     x2, x3, [sp, #32]
     ldr     x0, [x3, #ApiView_head_slot]
@@ -11849,7 +11849,7 @@ LOCAL_FUNCTION lantern_node_api_blob_stream
     stp     x0, x1, [sp, #56]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 112)
     ldr     x1, [sp, #64]
     ldp     x9, x10, [sp, #16]
     str     x9, [x1, #NodeApi_connection]
@@ -11918,9 +11918,9 @@ LOCAL_FUNCTION lantern_node_api_blob_stream
 7:  ldp     x0, x1, [sp, #56]
     bl      lantern_node_api_chunk_work
     mov     x0, #0
-    UNFRAME 112
+    UNFRAME (112 + 16)
 8:  mov     x0, #404
-    UNFRAME 112
+    UNFRAME (112 + 16)
 END_FUNCTION lantern_node_api_blob_stream
 
 /*
@@ -12182,7 +12182,7 @@ END_FUNCTION lantern_api_blob_body
  * entry, x22 the index.
  */
 LOCAL_FUNCTION lantern_node_sidecar_next
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     mov     x22, x1
 1:  cmp     x22, #128
@@ -12213,14 +12213,14 @@ LOCAL_FUNCTION lantern_node_sidecar_next
     str     xzr, [x21, #NodeApi_sent]
     add     x0, x21, #NodeApi_cursor
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L)
     mov     x0, #1
-    LEAVE 0
+    LEAVE 16
 7:  add     x22, x22, #1
     b       1b
 8:  str     xzr, [x21, #NodeApi_data]
     mov     x0, #0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_sidecar_next
 
 /*
@@ -12229,7 +12229,7 @@ END_FUNCTION lantern_node_sidecar_next
  * Locals: the connection, the route, the flags, the view, the fork, the entry's index and address.
  */
 LOCAL_FUNCTION lantern_node_api_sidecar_stream
-    FRAME 64
+    FRAME (64 + 16)
     stp     x0, x1, [sp, #16]
     stp     x2, x3, [sp, #32]
     ldr     x0, [x3, #ApiView_head_slot]
@@ -12251,7 +12251,7 @@ LOCAL_FUNCTION lantern_node_api_sidecar_stream
     stp     x0, x1, [sp, #56]
     mov     x0, x1
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 64)
     ldr     x1, [sp, #64]
     ldp     x9, x10, [sp, #16]
     str     x9, [x1, #NodeApi_connection]
@@ -12310,9 +12310,9 @@ LOCAL_FUNCTION lantern_node_api_sidecar_stream
     ldp     x0, x1, [sp, #56]
     bl      lantern_node_api_chunk_work
     mov     x0, #0
-    UNFRAME 64
+    UNFRAME (64 + 16)
 8:  mov     x0, #400
-    UNFRAME 64
+    UNFRAME (64 + 16)
 END_FUNCTION lantern_node_api_sidecar_stream
 
 /*
@@ -12398,7 +12398,7 @@ END_FUNCTION lantern_api_sidecar_body
  * get a NODE_ACT_BYTES_FREE, and API_STREAM_OWN clears. Locals: the entry, the old data, the flags.
  */
 LOCAL_FUNCTION lantern_node_api_pool_advance
-    FRAME 32
+    FRAME (32 + 16)
     str     x0, [sp, #16]
     ldr     x9, [x0, #NodeApi_data]
     ldr     x10, [x0, #NodeApi_flags]
@@ -12424,14 +12424,14 @@ LOCAL_FUNCTION lantern_node_api_pool_advance
     tbnz    x10, #15, 2f                    /* API_STREAM_FOLD: the cursor holds the aggregate */
     add     x0, x9, #NodeApi_cursor
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 32)
 2:  ldr     x10, [sp, #32]
     tbz     x10, #3, 9f                     /* API_STREAM_OWN: the old bytes go */
     mov     x0, #NODE_ACT_BYTES_FREE
     ldr     x1, [sp, #24]
     mov     x2, #0
     bl      lantern_node_ids
-9:  UNFRAME 32
+9:  UNFRAME (32 + 16)
 END_FUNCTION lantern_node_api_pool_advance
 
 /*
@@ -12848,7 +12848,7 @@ END_FUNCTION lantern_node_api_contribution
  * index not below MAX_COMMITTEES_PER_SLOT. Locals: out, the fixed part's size, the count.
  */
 LOCAL_FUNCTION lantern_node_api_aggregate
-    FRAME 32
+    FRAME (32 + 16)
     str     x0, [sp, #16]
     mov     x9, #228                        /* the fixed part: 228 bytes, from electra with committee_bits */
     ldr     x10, [x22, #NodeApi_fork]
@@ -12861,7 +12861,7 @@ LOCAL_FUNCTION lantern_node_api_aggregate
     add     x10, x9, x14
     stp     x9, x10, [sp, #24]
     mov     x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 32)
     ldp     x0, x9, [sp, #16]
     str     w9, [x0]                        /* the offset of aggregation_bits, data and signature */
     add     x0, x0, #4
@@ -12898,9 +12898,9 @@ LOCAL_FUNCTION lantern_node_api_aggregate
     strb    w10, [x11, x12]
     ldr     x1, [sp, #32]
     mov     x0, #0
-    UNFRAME 32
+    UNFRAME (32 + 16)
 71: mov     x0, #1
-    UNFRAME 32
+    UNFRAME (32 + 16)
 END_FUNCTION lantern_node_api_aggregate
 .if NODE_API_FIRST_ROOM < API_HEAD_ROOM + NODE_POOL_ATTESTATION_FIXED + MAX_VALIDATORS_PER_COMMITTEE / 8 + 1
 .error "node_api_aggregate: an Attestation of one committee fits the first chunk"
@@ -13103,7 +13103,7 @@ END_FUNCTION lantern_node_api_ptc_fold
  * the rest of the fold zero. x0 = 0; 2 for a short scratch. Locals: scratch, the ByteList.
  */
 LOCAL_FUNCTION lantern_node_api_ptc_pass
-    FRAME 16
+    FRAME (16 + 16)
     stp     x0, xzr, [sp, #16]
     ldr     x9, [x23, #(NodeEvent_api + 16 + 104)]
     cbz     x9, 2f
@@ -13115,7 +13115,7 @@ LOCAL_FUNCTION lantern_node_api_ptc_pass
     str     x10, [x0]
     add     x0, x0, x10
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 16)
     ldr     x0, [sp, #16]
     ldr     x10, [x0]
     MOVQ    x11, JSON_CURSOR_SIZE
@@ -13152,13 +13152,13 @@ LOCAL_FUNCTION lantern_node_api_ptc_pass
 3:  str     x11, [x23, #(NodeEvent_api + 16 + 48)]
     add     x0, x23, #(NodeEvent_api + 16 + 56)
     mov     x1, #(176 + 96 - 56)
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 16)
     ldr     x1, [sp, #24]
     mov     x0, #0
-    UNFRAME 16
+    UNFRAME (16 + 16)
 72: mov     x0, #2
     mov     x1, #0
-    UNFRAME 16
+    UNFRAME (16 + 16)
 END_FUNCTION lantern_node_api_ptc_pass
 .if JSON_CURSOR_SIZE % 8 || NODE_API_FIRST_ROOM < API_HEAD_ROOM + 32 + 1 + 64 + 2 * API_PTC_ITEM + 200 + 2 + 7
 .error "node_api_ptc_pass: the cursor is whole words; a PayloadAttestation's JSON fits the first chunk"
@@ -13517,7 +13517,7 @@ END_FUNCTION lantern_node_proposer_put
  * index, x28 the answer flags. Locals: L the records left, L+8 the place, L+16 the message.
  */
 LOCAL_FUNCTION lantern_node_api_local_start
-    ENTER 32
+    ENTER (32 + 16)
     mov     x21, x0
     mov     x28, x1
     ldr     x0, [x21, #NodeAction_arg]
@@ -13543,7 +13543,7 @@ LOCAL_FUNCTION lantern_node_api_local_start
     mov     x25, x1
     mov     x0, x25
     mov     x1, #NodeApi__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     ldr     x9, [x21, #NodeAction_target]
     str     x9, [x25, #NodeApi_connection]
     ldr     x9, [x21, #NodeAction_arg]
@@ -13571,7 +13571,7 @@ LOCAL_FUNCTION lantern_node_api_local_start
     str     x10, [x19, #(Node_messages + 8)]
     str     x0, [sp, #(L + 16)]
     mov     x1, #NodeMessage__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     ldr     x0, [sp, #(L + 16)]
     ldr     x9, [sp, #(L + 8)]
     orr     x9, x9, x27, lsl #32
@@ -13591,21 +13591,21 @@ LOCAL_FUNCTION lantern_node_api_local_start
     add     x10, x10, #1
     stp     x9, x10, [sp, #L]
     b       1b
-9:  LEAVE 32
+9:  LEAVE (32 + 16)
 80: ldr     x0, [x21, #NodeAction_target]   /* no record: 200 */
     mov     x1, #0
     mov     x2, #200
     mov     x3, #0
     mov     x4, x28
     bl      lantern_node_api_send
-    LEAVE 32
+    LEAVE (32 + 16)
 81: ldr     x0, [x21, #NodeAction_target]   /* no room: 500 */
     mov     x1, #0
     mov     x2, #500
     mov     x3, #API_BODY_ERROR
     mov     x4, x28
     bl      lantern_node_api_send
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_node_api_local_start
 
 /*
@@ -13949,7 +13949,7 @@ END_FUNCTION lantern_node_api_submit_done
  * message-id (24).
  */
 LOCAL_FUNCTION lantern_node_publish
-    ENTER 208
+    ENTER (208 + 16)
     mov     x21, x1
     stp     x0, x2, [sp, #(L + GossipTopic_name)]
     ldr     w25, [x19, #Node_fork_digest]
@@ -14042,19 +14042,19 @@ LOCAL_FUNCTION lantern_node_publish
     add     x0, x0, x25
     sub     x1, x26, #LIBP2P_EV_PUB_TOPIC
     sub     x1, x1, x25
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 208)
     add     x0, x22, x26
     add     x0, x0, x21
     sub     x1, x27, x26
     sub     x1, x1, x21
-    bl      lantern_zero
-9:  LEAVE 208
+    ZERO_SPAN x0, x1, (L + 208)
+9:  LEAVE (208 + 16)
 8:  ldr     x13, [x19, #Node_p2p_out]       /* no publish: the room goes back */
     add     x13, x19, x13
     ldr     x14, [x13, #16]
     sub     x14, x14, x27
     str     x14, [x13, #16]
-    LEAVE 208
+    LEAVE (208 + 16)
 END_FUNCTION lantern_node_publish
 
 /*
@@ -14064,7 +14064,7 @@ END_FUNCTION lantern_node_publish
  * 1 for a text that is no such value, 2 for too little room. Locals: a ByteList head of the text.
  */
 LOCAL_FUNCTION lantern_node_submit_decode
-    FRAME 32
+    FRAME (32 + 16)
     add     x9, sp, #16
     sub     x10, x0, x9
     sub     x11, x1, x0
@@ -14094,16 +14094,16 @@ LOCAL_FUNCTION lantern_node_submit_decode
     add     x0, x0, x10
     sub     x1, x9, #24
     sub     x1, x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 32)
     ldr     x9, [x27, #16]
     add     x27, x27, #16
     add     x27, x27, x9
     mov     x0, #0
-    UNFRAME 32
+    UNFRAME (32 + 16)
 7:  mov     x0, #1
-    UNFRAME 32
+    UNFRAME (32 + 16)
 8:  mov     x0, #2
-    UNFRAME 32
+    UNFRAME (32 + 16)
 END_FUNCTION lantern_node_submit_decode
 
 /*
@@ -14112,7 +14112,7 @@ END_FUNCTION lantern_node_submit_decode
  * the next record. x0 = 0, or 2 for too little room. Locals: the record's size, the length.
  */
 LOCAL_FUNCTION lantern_node_submit_copy
-    FRAME 16
+    FRAME (16 + 16)
     add     x9, x1, #(16 + 24 + 7)
     and     x9, x9, #~7
     add     x10, x27, x9
@@ -14133,13 +14133,13 @@ LOCAL_FUNCTION lantern_node_submit_copy
     add     x0, x0, x10
     sub     x1, x9, #40
     sub     x1, x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 16)
     ldr     x9, [sp, #16]
     add     x27, x27, x9
     mov     x0, #0
-    UNFRAME 16
+    UNFRAME (16 + 16)
 8:  mov     x0, #2
-    UNFRAME 16
+    UNFRAME (16 + 16)
 END_FUNCTION lantern_node_submit_copy
 
 /*

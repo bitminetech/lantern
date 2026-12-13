@@ -884,7 +884,7 @@ END_FUNCTION lantern_viable_leaf
  * check of node i (-1 before it is made), x28 nodes.
  */
 LOCAL_FUNCTION lantern_filter_tree
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     LDQ     x21, x19, Store_blocks + 8
     ldr     x9, [x1]                        /* scratch: the flags at its end */
@@ -908,7 +908,7 @@ LOCAL_FUNCTION lantern_filter_tree
     lsr     x23, x23, #LOG2_SLOTS_PER_EPOCH /* get_current_store_epoch(store) */
     mov     x0, x20
     lsl     x1, x21, #3
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     mov     x9, #BlockNode__mem             /* the nodes below (justified, PENDING): parents come first */
     madd    x13, x22, x9, x28
     FULL_OK x12, x13
@@ -992,13 +992,13 @@ LOCAL_FUNCTION lantern_filter_tree
 6:  mov     x1, x20
     mov     x2, x22
     mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 16)
 8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 16
+    LEAVE (16 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 10: mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_filter_tree
 
 /*
@@ -1009,7 +1009,7 @@ END_FUNCTION lantern_filter_tree
  * x25 the boosted node, x26 its parent, x28 nodes. Locals: L the status of the boost.
  */
 LOCAL_FUNCTION lantern_weights
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x23, x1
     mov     x20, x2
@@ -1019,7 +1019,7 @@ LOCAL_FUNCTION lantern_weights
     mov     x0, x23
     mov     x9, #24
     mul     x1, x21, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     PART    x5, x6, x19, Store_validators   /* each counted latest message, on its supported node */
     mov     x3, #BlockNode__mem
 1:  cbz     x6, 3f
@@ -1196,7 +1196,7 @@ LOCAL_FUNCTION lantern_weights
 59: mov     x9, #LANTERN_INVALID_UNKNOWN_BLOCK
     str     x9, [sp, #L]
 60: ldr     x0, [sp, #L]
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_weights
 
 /*
@@ -1359,7 +1359,7 @@ END_FUNCTION lantern_head
  * x26 correct_justified, x28 nodes.
  */
 LOCAL_FUNCTION lantern_filter_tree
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     LDQ     x21, x19, Store_blocks + 8
     ldr     x9, [x1]                        /* scratch: the flags at its end */
@@ -1383,7 +1383,7 @@ LOCAL_FUNCTION lantern_filter_tree
     lsr     x23, x23, #LOG2_SLOTS_PER_EPOCH /* get_current_store_epoch(store) */
     mov     x0, x20
     lsl     x1, x21, #3
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     mov     x9, #F_SUBTREE                  /* the subtree of the justified node: parents come first */
     str     x9, [x20, x22, lsl #3]
     add     x24, x22, #1
@@ -1459,13 +1459,13 @@ LOCAL_FUNCTION lantern_filter_tree
 6:  mov     x1, x20
     mov     x2, x22
     mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 16)
 8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 16
+    LEAVE (16 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 10: mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_filter_tree
 
 /*
@@ -1476,7 +1476,7 @@ END_FUNCTION lantern_filter_tree
  * count, x23 the weights, x24 i, x28 nodes. Locals: L the status of the boost.
  */
 LOCAL_FUNCTION lantern_weights
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x23, x1
     mov     x20, x2
@@ -1485,7 +1485,7 @@ LOCAL_FUNCTION lantern_weights
     add     x28, x19, x28
     mov     x0, x23
     lsl     x1, x21, #3
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     PART    x5, x6, x19, Store_validators   /* each counted latest message, on its node */
     mov     x3, #BlockNode__mem
 1:  cbz     x6, 3f
@@ -1566,7 +1566,7 @@ LOCAL_FUNCTION lantern_weights
 44: sub     x24, x24, #1
     b       41b
 60: ldr     x0, [sp, #L]
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_weights
 
 /*
@@ -1864,7 +1864,7 @@ SPEC_END store_justified_checkpoint_state
  * Locals: L state root (32), L+32 anchor root (32), L+64 size.
  */
 SPEC_FUNCTION get_forkchoice_store
-    ENTER 80
+    ENTER (80 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1974,7 +1974,7 @@ SPEC_FUNCTION get_forkchoice_store
     COPY32  x9, x10
     add     x0, x28, #BlockNode_gas_limit   /* gas_limit 0, payload_timeliness_vote and payload_data_availability_vote: [None] * PTC_SIZE */
     mov     x1, #(8 + PTC_SIZE / 2)
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 80)
 .if FORK >= FORK_GLOAS
     mov     x9, #((1 << ATTESTATION_TIMELINESS_INDEX) | (1 << PTC_TIMELINESS_INDEX))   /* block_timeliness: [True, True] */
     str     x9, [x28, #BlockNode_timely]
@@ -2030,13 +2030,13 @@ SPEC_FUNCTION get_forkchoice_store
 2:  mov     x0, x24                         /* checkpoint_states = {justified_checkpoint: anchor_state} */
     mov     x1, x19
     bl      lantern_store_justified_checkpoint_state
-7:  LEAVE 80
+7:  LEAVE (80 + 16)
 5:  mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 80
+    LEAVE (80 + 16)
 6:  mov     x0, #LANTERN_INVALID_ANCHOR
-    LEAVE 80
+    LEAVE (80 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE (80 + 16)
 SPEC_END get_forkchoice_store
 
 /* ---------------------------------------------------------------- Attestations */
@@ -2683,7 +2683,7 @@ SPEC_END validate_merge_block
 .set ON_BLOCK_LOCALS, 304
 .endif
 SPEC_FUNCTION on_block
-    ENTER ON_BLOCK_LOCALS
+    ENTER (ON_BLOCK_LOCALS + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3017,7 +3017,7 @@ SPEC_FUNCTION on_block
     str     x9, [x28, #BlockNode_timely]
     add     x0, x28, #BlockNode_gas_limit   /* gas_limit 0, payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE */
     mov     x1, #(8 + PTC_SIZE / 2)
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + ON_BLOCK_LOCALS)
 .if FORK >= FORK_GLOAS
     PART    x9, x10, x25, BeaconBlock_body  /* the hashes of its bid: of the payload it commits to, and its parent's */
     PART    x11, x10, x9, BeaconBlockBody_signed_execution_payload_bid
@@ -3130,16 +3130,16 @@ SPEC_FUNCTION on_block
     add     x2, sp, #(L + 104)
     bl      lantern_update_checkpoints
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE ON_BLOCK_LOCALS
+7:  LEAVE (ON_BLOCK_LOCALS + 16)
 6:  str     x0, [x24]
     mov     x0, #LANTERN_OK
-    LEAVE ON_BLOCK_LOCALS
+    LEAVE (ON_BLOCK_LOCALS + 16)
 5:  mov     x0, #LANTERN_INVALID_OVERFLOW
     b       6b
 4:  mov     x0, #LANTERN_NEED_JUSTIFIED_STATE
-    LEAVE ON_BLOCK_LOCALS
+    LEAVE (ON_BLOCK_LOCALS + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE ON_BLOCK_LOCALS
+    LEAVE (ON_BLOCK_LOCALS + 16)
 SPEC_END on_block
 
 .if FORK >= FORK_GLOAS

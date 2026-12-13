@@ -448,7 +448,7 @@ lantern_node_init(room, config, anchor, flags, node) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -1065,7 +1065,7 @@ lantern_node_run(node, store, seen, work, state_a, state_b, state_c, data, setti
 
 ### Limits
 
-- Stack of its own: 368 bytes on x86-64 (return address included), 352 bytes on ARM64, 352 bytes on RISC-V.
+- Stack of its own: 384 bytes on x86-64 (return address included), 368 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 
@@ -1102,7 +1102,7 @@ lantern_node_protocols(out, count) -> status
 
 ### Limits
 
-- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 272 bytes on RISC-V.
 
 ### ABI
 
@@ -1309,7 +1309,7 @@ lantern_node_payload_attributes(store, prepare, state, data, scratch, out) -> st
 
 ### Limits
 
-- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
+- Stack of its own: 320 bytes on x86-64 (return address included), 336 bytes on ARM64, 320 bytes on RISC-V.
 
 ### ABI
 
@@ -1597,7 +1597,7 @@ lantern_node_attester_duties(state, config, ids, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 304 bytes on RISC-V.
 
 ### ABI
 
@@ -1649,7 +1649,7 @@ lantern_node_ptc_duties(state, config, ids, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 304 bytes on RISC-V.
 
 ### ABI
 
@@ -1705,7 +1705,7 @@ lantern_node_liveness(state, config, seen, ids, epoch, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 144 bytes on RISC-V.
 - Scratch: S(1) from altair; S(6) in phase0, the bytes and the attesting indices of one attestation, then the S(4) of lantern_get_attesting_indices.
 
 ### ABI
@@ -1760,7 +1760,7 @@ lantern_node_block_rewards(pre, block, early, late, config, scratch, out) -> sta
 
 ### Limits
 
-- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 272 bytes on RISC-V.
 - Scratch: S(6) of the validator count of `pre`, and in phase0 of each of `early` and `late` that is not 0: S(1) for the bytes of the validators, S(1) for the attesting indices of one attestation, and the S(4) of lantern_get_attesting_indices. The decoded block takes the end of `scratch` first.
 
 ### ABI
@@ -2324,7 +2324,7 @@ lantern_node_weights(store, scratch, out, all) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -2853,7 +2853,7 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
 
 ### Limits
 
-- Stack of its own: 448 bytes on x86-64 (return address included), 448 bytes on ARM64, 448 bytes on RISC-V.
+- Stack of its own: 464 bytes on x86-64 (return address included), 464 bytes on ARM64, 448 bytes on RISC-V.
 
 ### ABI
 
@@ -5921,7 +5921,7 @@ lantern_node_enr(event)
 
 ### Limits
 
-- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -7820,7 +7820,7 @@ lantern_node_message(notice, p2p)
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -8142,7 +8142,7 @@ lantern_node_notice(notice, p2p)
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 208 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -8225,7 +8225,7 @@ lantern_node_open(method, version, handle, bytes, length) -> entry
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Stack of its own: 352 bytes on x86-64 (return address included), 352 bytes on ARM64, 336 bytes on RISC-V.
 
 ### ABI
 
@@ -9527,7 +9527,7 @@ lantern_node_request(entry)
 
 ### Limits
 
-- Stack of its own: 272 bytes on x86-64 (return address included), 256 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 304 bytes on RISC-V.
 
 ### ABI
 
@@ -10230,7 +10230,7 @@ lantern_node_ssz_default(descriptor, type, out) -> bytes
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -10265,7 +10265,7 @@ lantern_node_status_bytes(out)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -11156,7 +11156,7 @@ lantern_produce_attestations(locals, position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 

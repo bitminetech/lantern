@@ -209,7 +209,7 @@ SPEC_FUNCTION settle_builder_payment
     jnz     7f
 1:  mov     %rbp, %rdi                      # state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty()
     mov     $BuilderPendingPayment__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L)
     xor     %eax, %eax
 7:  LEAVE 0
 6:  mov     $LANTERN_INVALID_INDEX, %eax
@@ -355,7 +355,7 @@ SPEC_FUNCTION add_builder_to_registry
     mov     %r9, %r15
     lea     L(%rsp), %rdi
     mov     $Builder__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + BUILDER_INDEX_AT + 16)
     movdqu  (%rbp), %xmm0                   # Builder(pubkey, version, execution_address, balance, deposit_epoch, FAR_FUTURE_EPOCH)
     movdqu  16(%rbp), %xmm1
     movdqu  32(%rbp), %xmm2
@@ -542,7 +542,7 @@ SPEC_FUNCTION process_builder_pending_payments
     call    lantern_copy
     lea     (BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem)(%rbx), %rdi
     MOVQ    %rsi, SLOTS_PER_EPOCH * BuilderPendingPayment__mem  # [SLOTS_PER_EPOCH:]: empty payments
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 16)
 8:  xor     %eax, %eax
 7:  LEAVE 16
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax

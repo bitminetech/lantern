@@ -158,7 +158,7 @@ LOCAL_FUNCTION lantern_node_api_lc_read
     jne     9f
     mov     S10(%rsp), %rdi
     mov     $JSON_CURSOR_SIZE, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 32)
     mov     $NODE_JSON_LC_BOOTSTRAP, %edi   # the JSON of the kind
     mov     $NODE_JSON_LC_FINALITY_UPDATE, %eax
     cmpq    $LC_OBJECT_FINALITY_UPDATE, S7(%rsp)
@@ -276,7 +276,7 @@ LOCAL_FUNCTION lantern_api_lc_updates_body
     movq    $0, 16(%rax)
     mov     ApiView_lc_cursor(%rbp), %rdi
     mov     $JSON_CURSOR_SIZE, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (48)
     mov     $NODE_JSON_LC_UPDATE, %edi
     mov     ApiView_lc_bytes(%rbp), %rsi
     mov     ApiView_lc_cursor(%rbp), %rdx
@@ -587,7 +587,7 @@ END_FUNCTION lantern_node_lc_event
 # registers r12-r15; rbx out, rbp the topic; S7 lc, S8 scratch, S9 the object, S10 the kind.
 # Locals: L the fork, L + 8 the scratch's size.
 LOCAL_FUNCTION lantern_api_lc_event_text
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, S7(%rsp)
@@ -640,7 +640,7 @@ LOCAL_FUNCTION lantern_api_lc_event_text
     mov     S9(%rsp), %rdi
     add     $(24 + LC_UPDATE_ROOM), %rdi
     mov     $JSON_CURSOR_SIZE, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     mov     $NODE_JSON_LC_FINALITY_UPDATE, %edi
     mov     $NODE_JSON_LC_OPTIMISTIC_UPDATE, %eax
     cmpq    $LC_OBJECT_FINALITY_UPDATE, S10(%rsp)
@@ -671,7 +671,7 @@ LOCAL_FUNCTION lantern_api_lc_event_text
 9:  mov     S8(%rsp), %rcx
     mov     (L + 8)(%rsp), %rdx
     mov     %rdx, (%rcx)
-    LEAVE 16
+    LEAVE (16 + 16)
 97: mov     $LANTERN_INVALID_ENCODING, %eax
     jmp     9b
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax

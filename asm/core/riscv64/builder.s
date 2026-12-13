@@ -946,7 +946,7 @@ LOCAL_FUNCTION lantern_node_registrations_find
     add     s5, s4, t2
     mv      a0, s5
     mv      a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     mv      a0, s2                          # each record's pubkey: its bytes at 36
     mv      a1, s3
 3:  beqz    a1, 4f

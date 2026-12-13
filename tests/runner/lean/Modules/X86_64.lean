@@ -313,6 +313,21 @@ import LanternProofs.X86_64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.X86_64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.X86_64.lantern_xor.Equal
 import LanternProofs.X86_64.lantern_zero.Equal
+import LanternProofs.X86_64.lantern_zero_deltas.Bridge
+import LanternProofs.X86_64.lantern_zero_deltas.Call
+import LanternProofs.X86_64.lantern_zero_deltas.Capacity
 import LanternProofs.X86_64.lantern_zero_deltas.Equal
+import LanternProofs.X86_64.lantern_zero_deltas.Evaluate
+import LanternProofs.X86_64.lantern_zero_deltas.Execution
+import LanternProofs.X86_64.lantern_zero_deltas.Leaf
+import LanternProofs.X86_64.lantern_zero_deltas.Memory
+import LanternProofs.X86_64.lantern_zero_deltas.Nested
+import LanternProofs.X86_64.lantern_zero_deltas.Observation
+import LanternProofs.X86_64.lantern_zero_deltas.Prefix
+import LanternProofs.X86_64.lantern_zero_deltas.Result
+import LanternProofs.X86_64.lantern_zero_deltas.Return
+import LanternProofs.X86_64.lantern_zero_deltas.Success
+import LanternProofs.X86_64.lantern_zero_deltas.SuccessTrace
+import LanternProofs.X86_64.lantern_zero_deltas.Witness
 
 /-! Modules for X86_64. -/

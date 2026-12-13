@@ -832,7 +832,10 @@ LOCAL_FUNCTION lantern_app_start
     mov     x1, #app_m_short_len
     bl      lantern_app_line_text
     b       98f
-2:  mov     x9, #24                         /* BeaconState.slot, after the ByteList header of anchor.ssz's state */
+2:  MOVQ    x9, APP_ANCHOR_FILE_MAX
+    cmp     x21, x9
+    b.hi    97f
+    mov     x9, #24                         /* BeaconState.slot, after the ByteList header of anchor.ssz's state */
     cmp     x25, #0
     csel    x9, x9, xzr, ne
     add     x9, x20, x9
@@ -850,6 +853,8 @@ LOCAL_FUNCTION lantern_app_start
     lsl     x23, x21, #1
     MOVQ    x9, 1 << 26
     add     x23, x23, x9
+    add     x23, x23, #7
+    and     x23, x23, #-8                   /* the allocation and its header use the aligned extent */
     mov     x24, #0
     /* the block: of genesis, or of anchor.ssz */
     MOVQ    x26, APP_BLOCK_BYTES
@@ -881,6 +886,9 @@ LOCAL_FUNCTION lantern_app_start
 32: cbz     x0, 4f
     cmp     x0, #LANTERN_BUFFER_TOO_SMALL
     b.ne    96f
+    orr     x9, x22, x23
+    orr     x9, x9, x26
+    tbnz    x9, #63, 96f
     mov     x0, #APP_STATE                  /* more room, a few times */
     bl      lantern_app_unmap
     mov     x0, #APP_SCRATCH
@@ -1836,7 +1844,8 @@ LOCAL_FUNCTION lantern_app_work
     bl      lantern_app_regrow
     cbnz    x0, 91f
 181: ldr    x9, [x19, #(APP_SCRATCH + 8)]
-    lsl     x9, x9, #1
+    adds    x9, x9, x9
+    b.cs    91f
     str     x9, [sp, #-16]!
     mov     x0, #APP_SCRATCH
     bl      lantern_app_unmap
@@ -3308,7 +3317,8 @@ LOCAL_FUNCTION lantern_app_step
     mov     x23, #APP_SCRATCH
 12: add     x9, x19, x23
     ldr     x9, [x9, #8]
-    lsl     x24, x9, #1
+    adds    x24, x9, x9
+    b.cs    21f
     mov     x0, x23
     bl      lantern_app_unmap
     mov     x0, x23
@@ -4556,7 +4566,7 @@ END_FUNCTION lantern_app_dv_put
  * Locals: L the Config (152), then an Address and a BindResult, and the tcp event.
  */
 LOCAL_FUNCTION lantern_app_dv_start
-    ENTER 256
+    ENTER (256 + 16)
     mov     x0, #APP_DV
     MOVQ    x1, DISCV5_STATE_SIZE
     bl      lantern_app_alloc
@@ -4583,7 +4593,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     stp     x9, xzr, [x0, #8]
     add     x0, sp, #L                      /* the config: key, seq, entropy, now, endpoint, limits */
     mov     x1, #DISCV5_CFG_SIZE
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 256)
     add     x0, sp, #(L + DISCV5_CFG_KEY)
     add     x1, x19, #APP_KEY
     mov     x2, #32
@@ -4632,7 +4642,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     str     xzr, [x19, #APP_DV_WAKE]
     add     x0, sp, #L                      /* the entry tcp: --port, big endian */
     mov     x1, #56
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 256)
     mov     x9, #56
     mov     x10, #DISCV5_EVENT_SET_ENTRY
     stp     x9, x10, [sp, #L]
@@ -4648,7 +4658,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     mov     x1, #56
     bl      lantern_app_dv_put
     mov     x0, #0
-    LEAVE 256
+    LEAVE (256 + 16)
 95: bl      lantern_app_line_start                  /* bind UDP port <p>: error <n> */
     ADDRESS x0, app_m_bind
     mov     x1, #app_m_bind_len
@@ -4663,13 +4673,13 @@ LOCAL_FUNCTION lantern_app_dv_start
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
-    LEAVE 256
+    LEAVE (256 + 16)
 96: mov     x2, x0                          /* discv5: status <n> */
     AM_INC  dv_failures
     ADDRESS x0, app_m_discv5
     mov     x1, #app_m_discv5_len
     bl      lantern_app_fail_status
-    LEAVE 256
+    LEAVE (256 + 16)
 97: bl      lantern_app_line_start
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
@@ -4677,7 +4687,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
-    LEAVE 256
+    LEAVE (256 + 16)
 END_FUNCTION lantern_app_dv_start
 
 /*

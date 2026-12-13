@@ -886,7 +886,7 @@ END_FUNCTION lantern_node_registration_put
  * its index, x28 the epoch.
  */
 LOCAL_FUNCTION lantern_node_registrations_find
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -906,7 +906,7 @@ LOCAL_FUNCTION lantern_node_registrations_find
     add     x23, x22, x11
     mov     x0, x23
     mov     x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     mov     x9, x20                         /* each record's pubkey: its bytes at 36 */
     mov     x10, x21
 3:  cbz     x10, 4f
@@ -961,7 +961,7 @@ LOCAL_FUNCTION lantern_node_registrations_find
     sub     x26, x26, #1
     b       5b
 8:  mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_registrations_find

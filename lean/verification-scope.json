@@ -2102,6 +2102,7 @@
           "machine": "Lantern.X86_64.lantern_zero.machine",
           "public_trace": "Lantern.X86_64.lantern_zero.publicTrace",
           "non_vacuity": "Lantern.X86_64.lantern_zero.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_zero.controlTrace",
           "modules": [
             "LanternProofs.X86_64.lantern_zero.Equal"
           ]
@@ -2112,6 +2113,7 @@
           "machine": "Lantern.ARM64.lantern_zero.machine",
           "public_trace": "Lantern.ARM64.lantern_zero.publicTrace",
           "non_vacuity": "Lantern.ARM64.lantern_zero.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_zero.controlTrace",
           "modules": [
             "LanternProofs.ARM64.lantern_zero.Equal"
           ]
@@ -2122,6 +2124,7 @@
           "machine": "Lantern.RISCV64.lantern_zero.machine",
           "public_trace": "Lantern.RISCV64.lantern_zero.publicTrace",
           "non_vacuity": "Lantern.RISCV64.lantern_zero.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_zero.controlTrace",
           "modules": [
             "LanternProofs.RISCV64.lantern_zero.Equal"
           ]
@@ -2666,6 +2669,7 @@
           "machine": "Lantern.X86_64.lantern_zero_deltas.machine",
           "public_trace": "Lantern.X86_64.lantern_zero_deltas.publicTrace",
           "non_vacuity": "Lantern.X86_64.lantern_zero_deltas.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_zero_deltas.controlTrace",
           "modules": [
             "LanternProofs.X86_64.lantern_zero_deltas.Equal"
           ]
@@ -2676,6 +2680,7 @@
           "machine": "Lantern.ARM64.lantern_zero_deltas.machine",
           "public_trace": "Lantern.ARM64.lantern_zero_deltas.publicTrace",
           "non_vacuity": "Lantern.ARM64.lantern_zero_deltas.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_zero_deltas.controlTrace",
           "modules": [
             "LanternProofs.ARM64.lantern_zero_deltas.Equal"
           ]
@@ -2686,6 +2691,7 @@
           "machine": "Lantern.RISCV64.lantern_zero_deltas.machine",
           "public_trace": "Lantern.RISCV64.lantern_zero_deltas.publicTrace",
           "non_vacuity": "Lantern.RISCV64.lantern_zero_deltas.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_zero_deltas.controlTrace",
           "modules": [
             "LanternProofs.RISCV64.lantern_zero_deltas.Equal"
           ]

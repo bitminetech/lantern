@@ -524,7 +524,7 @@ lantern_verify_blob_sidecar_inclusion_proof(sidecar, out) -> status
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 
@@ -1515,7 +1515,7 @@ lantern_seen_init(room, seen) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -1641,7 +1641,7 @@ lantern_seen_restore(seen, counts) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -1699,7 +1699,7 @@ lantern_seen_prune(seen, store) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 - Time: the entries of `keys`, `bits` and `roots`, then the `index`; a `roots` entry below f, the nodes of the store and the entries of `blocks`.
 
 ### ABI
@@ -2491,7 +2491,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 ### Limits
 
 - Stack of its own, fulu: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
-- Stack of its own, gloas: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own, gloas: 240 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
 
@@ -3836,7 +3836,7 @@ lantern_seen_add_bits(seen, kind, root, a, b, bits, length)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 

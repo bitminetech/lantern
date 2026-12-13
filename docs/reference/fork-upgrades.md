@@ -633,7 +633,7 @@ lantern_initialize_ptc_window(state, cache, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 - Scratch: S(4), the scratch of lantern_compute_ptc.
 
 ### ABI
@@ -811,7 +811,7 @@ lantern_upgrade_empty_header(header)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 32 bytes on RISC-V.
 
 ### ABI
 
@@ -855,7 +855,7 @@ lantern_upgrade_header(header, pre)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 32 bytes on x86-64 (return address included), 64 bytes on ARM64, 32 bytes on RISC-V.
 
 ### ABI
 
@@ -952,7 +952,7 @@ lantern_upgrade_bid(bid, pre, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V. Its locals hold the empty ExecutionRequests: ExecutionRequests__fixed bytes, rounded up to 16.
+- Stack of its own: 192 bytes on x86-64 (return address included), 208 bytes on ARM64, 192 bytes on RISC-V. Its locals hold the empty ExecutionRequests: ExecutionRequests__fixed bytes, rounded up to 16.
 - Scratch: the scratch of ssz_hash_tree_root.
 
 ### ABI

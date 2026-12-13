@@ -468,7 +468,7 @@ SPEC_END block_to_light_client_header
  * index, L + 8 the extra_data bytes, then the payload header's type.
  */
 SPEC_FUNCTION upgrade_lc_header
-    ENTER 16
+    ENTER (16 + 16)
     cmp     x1, #FORK
     b.hi    97f
     ldr     x9, [x0, #8]
@@ -515,7 +515,7 @@ SPEC_FUNCTION upgrade_lc_header
     b.ne    96f
 3:  mov     x0, x23                         /* out: zero, then pre.beacon */
     MOVQ    x1, LCH_FIXED
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     mov     x0, x23
     mov     x1, x19
     mov     x2, #112
@@ -575,7 +575,7 @@ SPEC_FUNCTION upgrade_lc_header
     str     x14, [x24, #16]
     add     x0, x24, #24
     mov     x1, x28
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     cbz     x26, 62f
     cmp     x26, x28                        /* the fields both have, then extra_data; deneb's blob gas fields 0 from capella */
     csel    x2, x26, x28, lo
@@ -657,7 +657,7 @@ SPEC_FUNCTION upgrade_lc_header
     b.lo    98f
     mov     x0, x23
     mov     x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     mov     x0, x23
     mov     x1, x19
     mov     x2, #112
@@ -718,13 +718,13 @@ SPEC_FUNCTION upgrade_lc_header
 8:  mov     x9, #24
     stp     x9, x20, [x22, #8]
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 16
+    LEAVE (16 + 16)
 97: mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END upgrade_lc_header
 
 /* The offsets that the LcStore functions of the common object read in a state of any fork. */
@@ -745,10 +745,10 @@ SPEC_END upgrade_lc_header
  * the bytes of out, x27 and x28 a branch's bytes and roots. Locals: L the parts (72 bytes).
  */
 SPEC_FUNCTION lc_object
-    ENTER 80
+    ENTER (80 + 16)
 .if FORK == FORK_PHASE0
     mov     x0, #LANTERN_NO_STATE_ANSWER
-    LEAVE 80
+    LEAVE (80 + 16)
 .else
     add     x19, sp, #L                     /* its parts, in a table of its own */
     stp     x1, x2, [x19, #LcParts_header]
@@ -758,7 +758,7 @@ SPEC_FUNCTION lc_object
     stp     x9, x10, [x19, #LcParts_branch_count]
     ldr     x9, [x7, #16]
     str     x9, [x19, #LcParts_signature_slot]
-    ldr     x20, [sp, #(96 + 80)]           /* the ninth argument: out */
+    ldr     x20, [sp, #(96 + 96)]           /* the ninth argument: out */
     MOVQ    x21, LCO_BOOTSTRAP_FIELDS
     cbz     x0, 1f
     MOVQ    x21, LCO_UPDATE_FIELDS
@@ -863,7 +863,7 @@ SPEC_FUNCTION lc_object
     lsl     x1, x1, #5
     mov     x0, x24
     add     x24, x24, x1
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 80)
     lsl     x2, x27, #5
     mov     x0, x24
     mov     x1, x28
@@ -902,13 +902,13 @@ SPEC_FUNCTION lc_object
     add     x10, x22, x23
     stp     x9, x10, [x20, #8]
     mov     x0, #LANTERN_OK
-    LEAVE 80
+    LEAVE (80 + 16)
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 80
+    LEAVE (80 + 16)
 97: mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 80
+    LEAVE (80 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE (80 + 16)
 .endif
 SPEC_END lc_object
 
@@ -919,7 +919,7 @@ SPEC_END lc_object
  * entry, x23 the SignedBeaconBlock ByteList, x24 the block's SSZ bytes. Locals: L the serialized size.
  */
 SPEC_FUNCTION lc_anchor_header
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -957,7 +957,7 @@ SPEC_FUNCTION lc_anchor_header
     bl      lantern_copy
     add     x0, x23, #28
     mov     x1, #96
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     mov     w9, #100
     str     w9, [x23, #24]
     add     x9, x24, #(24 + 100)
@@ -970,15 +970,15 @@ SPEC_FUNCTION lc_anchor_header
     mov     x2, x21
     bl      lantern_block_to_light_client_header
     str     x22, [x20]
-    LEAVE 16
+    LEAVE (16 + 16)
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 16
+    LEAVE (16 + 16)
 97: str     x22, [x20]
     cmp     x0, #SSZ_BUFFER_TOO_SMALL
     b.eq    98f
     mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 16
+    LEAVE (16 + 16)
 98: str     x22, [x20]
     mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END lc_anchor_header

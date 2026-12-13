@@ -1923,7 +1923,7 @@ lantern_settle_builder_payment(state, payment_index) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 - Room: one more entry in state.builder_pending_withdrawals when the payment's amount is not 0.
 
 ### ABI
@@ -3405,7 +3405,7 @@ lantern_queue_excess_active_balance(state, index) -> status
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 304 bytes on ARM64, 288 bytes on RISC-V.
 
 ### ABI
 
@@ -3670,7 +3670,7 @@ lantern_add_builder_to_registry(state, pubkey, version, execution_address, amoun
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
 - Room: one more entry in state.builders when no index is free.
 
 ### ABI

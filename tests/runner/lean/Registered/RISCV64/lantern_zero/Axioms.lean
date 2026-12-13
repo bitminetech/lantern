@@ -9,7 +9,8 @@ run_cmd do
   let names := #[
       ``Lantern.RISCV64.lantern_zero.equal,
       ``Lantern.RISCV64.lantern_zero.publicTrace,
-      ``Lantern.RISCV64.lantern_zero.nonVacuity]
+      ``Lantern.RISCV64.lantern_zero.nonVacuity,
+      ``Lantern.RISCV64.lantern_zero.controlTrace]
   for name in names do
     let axioms ← collectAxioms name
     let forbidden := axioms.filter fun a => !allowed.contains a

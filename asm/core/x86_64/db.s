@@ -94,13 +94,13 @@ END_FUNCTION lantern_db_find
 # The root table of the Db rdi again from its entries: zeroed, then the root of each block; blocks
 # their count. rbx db, r12 an entry, r13 its index, r14 the entries in use.
 LOCAL_FUNCTION lantern_db_rehash
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     Db_roots(%rbx), %rdi
     add     %rbx, %rdi
     mov     (Db_roots + 8)(%rbx), %rsi
     shl     $3, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     movq    $0, Db_blocks(%rbx)
     mov     Db_end_slot(%rbx), %r14
     sub     Db_first_slot(%rbx), %r14
@@ -119,12 +119,12 @@ LOCAL_FUNCTION lantern_db_rehash
 2:  add     $DbSlot__mem, %r12
     inc     %r13
     jmp     1b
-9:  LEAVE 0
+9:  LEAVE 16
 END_FUNCTION lantern_db_rehash
 
 # (room, slot, db): no records; first_slot and end_slot the slot. rbx room, rbp the slot, r12 db. Locals: L the size.
 FUNCTION lantern_db_init
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     (%rsi), %rbp
     mov     %rdx, %r12
@@ -137,22 +137,22 @@ FUNCTION lantern_db_init
     jb      8f
     lea     8(%r12), %rdi
     lea     -8(%rax), %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     mov     %rbp, Db_first_slot(%r12)
     mov     %rbp, Db_end_slot(%r12)
     mov     %r12, %rdi
     mov     %rbx, %rsi
     call    lantern_db_layout
     xor     %eax, %eax
-9:  LEAVE 16
+9:  LEAVE (16 + 16)
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_db_init
 
 # (db, room, out): the index in out with the capacities of room. rbx db, rbp room, r12 out, r13 the
 # entries in use. Locals: L the size.
 FUNCTION lantern_db_copy
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -175,7 +175,7 @@ FUNCTION lantern_db_copy
     lea     8(%r12), %rdi
     mov     L(%rsp), %rsi
     sub     $8, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     mov     Db_first_slot(%rbx), %rax
     mov     %rax, Db_first_slot(%r12)
     mov     Db_end_slot(%rbx), %rax
@@ -192,9 +192,9 @@ FUNCTION lantern_db_copy
     mov     %r12, %rdi
     call    lantern_db_rehash
     xor     %eax, %eax
-9:  LEAVE 16
+9:  LEAVE (16 + 16)
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_db_copy
 
 # (db, record, offset): one record at an offset of its segment into the index; nothing changes on a
@@ -434,7 +434,7 @@ END_FUNCTION lantern_db_find_root
 # again. A slot not after first_slot changes nothing. rbx db, rbp the new first slot, r12 first_slot,
 # r13 end_slot, r14 the entries dropped, r15 those kept, S7 the entries.
 FUNCTION lantern_db_prune
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     (%rsi), %rbp
     mov     Db_first_slot(%rbx), %r12
@@ -458,12 +458,12 @@ FUNCTION lantern_db_prune
     imul    $DbSlot__mem, %r15, %rdi
     add     S7(%rsp), %rdi
     imul    $DbSlot__mem, %r14, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     mov     %rbp, Db_first_slot(%rbx)
     mov     %rbx, %rdi
     call    lantern_db_rehash
 9:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_db_prune
 
 /*
@@ -489,7 +489,7 @@ FUNCTION lantern_db_drop_sidecars
     jz      9f
     lea     DbSlot_sidecars(%r12), %rdi
     mov     $(DbSlot_state - DbSlot_sidecars), %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L)
     add     $DbSlot__mem, %r12
     dec     %r13
     jmp     1b

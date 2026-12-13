@@ -958,7 +958,7 @@ END_FUNCTION lantern_jd_hexdigit
  * an item's size, 112 the bytes of a number (32), 144 a string's content start, 152 its end.
  */
 LOCAL_FUNCTION lantern_jd_value
-    FRAME 160
+    FRAME (160 + 16)
     mov     %rdi, (%rsp)
     mov     %rdx, 8(%rsp)
     mov     %rsi, %rdi
@@ -1071,7 +1071,7 @@ LOCAL_FUNCTION lantern_jd_value
     call    lantern_jd_out
     mov     24(%rsp), %rdi
     xor     %eax, %eax
-    UNFRAME 160
+    UNFRAME (160 + 16)
 400: mov    JD_NAMES(%rbx), %rax            # the text type: a string of at most N bytes, its bytes
     mov     %rax, %rcx
     sub     JD_FIELDS(%rbx), %rcx           # its node after the names, 64 bytes a field
@@ -1087,7 +1087,7 @@ LOCAL_FUNCTION lantern_jd_value
     call    lantern_jd_out
     mov     24(%rsp), %rdi
     xor     %eax, %eax
-    UNFRAME 160
+    UNFRAME (160 + 16)
 401: cmp    $2, %r10                        # a byte or bit string: 0x and pairs of hex digits
     jb      850f
     cmpb    $0x30, (%r8)
@@ -1177,7 +1177,7 @@ LOCAL_FUNCTION lantern_jd_value
     jmp     48b
 49: mov     24(%rsp), %rdi
     xor     %eax, %eax
-    UNFRAME 160
+    UNFRAME (160 + 16)
 300: lea    api_true(%rip), %rsi            # Boolean: true or false
     mov     $4, %edx
     call    lantern_jd_literal
@@ -1203,7 +1203,7 @@ LOCAL_FUNCTION lantern_jd_value
     call    lantern_jd_out
     mov     24(%rsp), %rdi
     xor     %eax, %eax
-    UNFRAME 160
+    UNFRAME (160 + 16)
 100: cmp    $0x7b, %ecx                     # a container: an object
     jne     870f
     mov     8(%rsp), %rax                   # its field table: zero
@@ -1212,7 +1212,7 @@ LOCAL_FUNCTION lantern_jd_value
     mov     %rax, 64(%rsp)
     mov     %rax, %rdi
     mov     $512, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (160)
     mov     16(%rsp), %rdi
     inc     %rdi
     call    lantern_jd_ws
@@ -1434,7 +1434,7 @@ LOCAL_FUNCTION lantern_jd_value
 139: mov    56(%rsp), %r13
     mov     24(%rsp), %rdi
     xor     %eax, %eax
-    UNFRAME 160
+    UNFRAME (160 + 16)
 200: cmp    $0x5b, %ecx                     # a list or vector: an array, its items counted
     jne     870f
     mov     16(%rsp), %rdi
@@ -1539,7 +1539,7 @@ LOCAL_FUNCTION lantern_jd_value
     mov     56(%rsp), %r13
 2291: mov   24(%rsp), %rdi
     xor     %eax, %eax
-    UNFRAME 160
+    UNFRAME (160 + 16)
 830: mov    $JSON_FAULT_LENGTH, %edi        # the faults of this level
     mov     16(%rsp), %rsi
     jmp     898f
@@ -1563,7 +1563,7 @@ LOCAL_FUNCTION lantern_jd_value
     mov     72(%rsp), %rsi
 898: mov    8(%rsp), %rdx
     call    lantern_jd_fault
-899: UNFRAME 160
+899: UNFRAME (160 + 16)
 END_FUNCTION lantern_jd_value
 
 /* (type, json, scratch, out, fault): docs/reference/beacon-api.md. */

@@ -1,88 +1,130 @@
-import LanternReference.Common
+import LanternReference.AllZero
 
 /-!
-ISA-independent reference and contract for `lantern_zero`
-(`docs/reference/state.md`, `asm/core/*/memory.s`).
-
-Role: L0. Leaf function (`common` object, identical across `mainnet`/`minimal` and all forks).
-Void return ABI (`x0`/`a0` not zeroed on ARM64/RISC-V; status unconstrained in `Spec.result`,
-`Spec.state := fun _ _ _ => False`).
-Arguments: `(dst, n)` where `dst` is an output pointer to `n` bytes (`Fits dst n`),
-and `n` is a u64 byte count in a register.
+Reference and contract for the L0 `lantern_zero` helper.
+The first pointer supplies the extent of the second. Status is zero on every valid call.
 -/
 namespace Lantern.Reference.Zero
 
 open Lantern.Reference Lantern.Contract Lantern.Models
 
-/-- ABI arguments of `lantern_zero(dst, n)`. -/
 structure Args where
+  length : Nat
   dst : Nat
-  n : Nat
   deriving DecidableEq, Repr
 
-/-- Extract the argument register list in core ABI order. -/
-def argsList (a : Args) : List Nat := [a.dst, a.n]
+def argsList (a : Args) : List Nat := [a.length, a.dst]
 
-/-- Memory `[dst, dst + n)` holds `n` zero bytes. -/
-def ZeroBytes (m' : Memory) (dst n : Nat) : Prop :=
-  ∀ i < n, m' (addr (dst + i)) = 0#8
+def count (m : Memory) (a : Args) : Nat := u64At m a.length
 
-/-- Caller must:
-- `dst < 2^64` and `n < 2^64`.
-- `dst` points to a writable region of `n` bytes fitting in the 64-bit address space (`Fits dst n`). -/
-def entry (_m : Memory) (a : Args) : Prop :=
-  a.dst < 2 ^ 64 ∧ a.n < 2 ^ 64 ∧ Fits a.dst a.n
+private theorem readLE_lt (m : Memory) (a k : Nat) : readLE m a k < 256 ^ k := by
+  induction k generalizing a with
+  | zero => simp [readLE]
+  | succ k ih =>
+    rw [readLE, Nat.pow_succ]
+    have hb : (byteAt m a).toNat < 256 := (byteAt m a).toBitVec.isLt
+    have ht := ih (a + 1)
+    omega
 
-/-- Declared readable footprint: none (`lantern_zero` reads no data bytes). -/
-def readable (_m : Memory) (_a : Args) (_p : Address) : Prop := False
+theorem count_lt (m : Memory) (a : Args) : count m a < 2 ^ 64 :=
+  readLE_lt m a.length 8
 
-/-- Declared writable footprint: the `n`-byte output region `[dst, dst + n)`. -/
-def writable (_m : Memory) (a : Args) (p : Address) : Prop :=
-  Within a.dst a.n p
+structure Entry (m : Memory) (a : Args) : Prop where
+  lengthAligned : a.length % 8 = 0
+  lengthFits : Fits a.length 8
+  dstValid : a.dst < 2 ^ 64
+  dstAligned : a.dst % 8 = 0
+  dstFits : Fits a.dst (count m a)
+  disjoint : count m a = 0 ∨ Apart a.dst (count m a) a.length 8
 
-/-- Reference behaviour: writes `n` zero bytes at `dst`. Void ABI leaves `status` unconstrained. -/
-def result (_m : Memory) (a : Args) (_status : Nat) (m' : Memory) : Prop :=
-  ZeroBytes m' a.dst a.n
+def readable (_m : Memory) (a : Args) (p : Address) : Prop :=
+  Within a.length 8 p
 
-/-- Equivalence with `HoldsBytes` over an all-zero `ByteArray` of length `n`. -/
-theorem zeroBytes_iff_holdsBytes (m' : Memory) (dst n : Nat) :
-    ZeroBytes m' dst n ↔ HoldsBytes m' dst ⟨Array.replicate n 0⟩ := by
+def writable (m : Memory) (a : Args) (p : Address) : Prop :=
+  Within a.dst (count m a) p
+
+/-- Pointwise formulation for proving the pinned zero predicate on the exact output extent. -/
+def ZeroBytes (m : Memory) (dst n : Nat) : Prop :=
+  ∀ i < n, m (addr (dst + i)) = 0#8
+
+def expected (m : Memory) (a : Args) (m' : Memory) : Prop :=
+  EthLib.Cryptography.Bls.tailAllZero (bytesAt m' a.dst (count m a)) 0 = true
+
+theorem expected_iff (m : Memory) (a : Args) (m' : Memory) :
+    expected m a m' ↔ ZeroBytes m' a.dst (count m a) := by
+  change AllZero.allZero (bytesAt m' a.dst (count m a)) = true ↔ _
+  rw [AllZero.allZero_iff]
   constructor
-  · intro h i
-    have hi : i.val < n := by
-      have hlt := i.isLt
-      simpa [ByteArray.size] using hlt
-    have hbyte : m' (addr (dst + i.val)) = 0#8 := h i.val hi
-    apply UInt8.eq_of_toBitVec_eq
-    change (byteAt m' (dst + i.val)).toBitVec =
-      ((⟨Array.replicate n (0 : UInt8)⟩ : ByteArray).data[i.val]'(by simpa using hi)).toBitVec
-    simp [byteAt, hbyte]
   · intro h i hi
-    have hi' : i < (⟨Array.replicate n (0 : UInt8)⟩ : ByteArray).size := by
-      simpa [ByteArray.size] using hi
-    have hb := h ⟨i, hi'⟩
-    have htv := congrArg UInt8.toBitVec hb
-    change (byteAt m' (dst + i)).toBitVec =
-      ((⟨Array.replicate n (0 : UInt8)⟩ : ByteArray).data[i]'(by simpa using hi)).toBitVec at htv
-    simp only [Array.getElem_replicate] at htv
-    simpa [byteAt] using htv
+    have hlt : i < (bytesAt m' a.dst (count m a)).size := by rwa [bytesAt_size]
+    have hb := h ⟨i, hlt⟩
+    simp only [bytesAt, ByteArray.getElem_eq_getElem_data, List.getElem_toArray,
+      List.getElem_map, List.getElem_range, byteAt] at hb
+    exact congrArg UInt8.toBitVec hb
+  · intro h i
+    have hi : i.val < count m a := by simpa [bytesAt_size] using i.isLt
+    simp only [bytesAt, ByteArray.getElem_eq_getElem_data, List.getElem_toArray,
+      List.getElem_map, List.getElem_range, byteAt]
+    exact UInt8.eq_of_toBitVec_eq (h i.val hi)
 
-/-- Function contract for `lantern_zero` (`ARCHITECTURE.md` section 8). -/
+
+theorem expected_bytes32 (m : Memory) (a : Args) (m' : Memory) (word : EthLib.Base.Bytes32)
+    (image : bytesAt m' a.dst (count m a) = EthLib.Base.packBytes word) :
+    expected m a m' ↔ word = EthLib.Base.ZERO_HASH := by
+  change AllZero.allZero (bytesAt m' a.dst (count m a)) = true ↔ _
+  rw [image]
+  exact AllZero.allZero_bytes32_iff word
+
+def result (m : Memory) (a : Args) (status : Nat) (m' : Memory) : Prop :=
+  status = Status.OK ∧ expected m a m' ∧
+    ∀ p, ¬writable m a p → m' p = m p
+
+def stackBound (isa : Isa) (_m : Memory) (_a : Args) : Nat :=
+  match isa with
+  | .x86_64 => 8
+  | .arm64 | .riscv64 => 0
+
+def secret (m : Memory) (a : Args) (p : Address) : Prop :=
+  ¬readable m a p
+
 def spec : Spec Args where
   name := "lantern_zero"
-  entry := entry
+  entry := Entry
   readable := readable
   writable := writable
   state := fun _ _ _ => False
   resourceFootprint := fun _ _ _ => False
   result := result
   sufficient := fun _ _ => True
-  secret := fun _ _ _ => False
+  secret := secret
   callees := []
   effects := fun _ _ _ effs => effs = []
-  stackBound
-    | .x86_64, _, _ => 8
-    | .arm64, _, _ => 0
-    | .riscv64, _, _ => 0
+  stackBound := stackBound
+
+theorem capacity : spec.CapacityRulesOutTooSmall := by
+  intro _ _ _ _ _ _ hr
+  rw [hr.1]
+  decide
+
+theorem Entry.outputDisjoint {m : Memory} {a : Args} (he : Entry m a) (p : Address) :
+    writable m a p → ¬readable m a p := by
+  intro hw hr
+  unfold writable Within at hw
+  unfold readable Within at hr
+  rcases he.disjoint with h | h
+  · omega
+  · rcases h with h | h <;> omega
+
+theorem count_public (m₁ m₂ : Memory) (a : Args) (he : Entry m₁ a)
+    (agree : ∀ p, readable m₁ a p → ¬secret m₁ a p → m₁ p = m₂ p) :
+    count m₁ a = count m₂ a := by
+  apply AllZero.readLE_agree
+  intro i hi
+  have hf : a.length + i < 2 ^ 64 := by have := he.lengthFits; unfold Fits at this; omega
+  have hr : readable m₁ a (addr (a.length + i)) := by
+    unfold readable Within
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hf]
+    omega
+  exact agree _ hr (fun hs => hs hr)
 
 end Lantern.Reference.Zero

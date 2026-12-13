@@ -182,7 +182,7 @@ SPEC_FUNCTION get_unslashed_attesting_indices
     SCRATCH_LIST s8, s3, s5, 1, s6
     addi    a0, s7, LIST_FIXED
     mv      a1, s6
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     addi    s9, s2, LIST_FIXED
     ld      t0, LIST_COUNT(s2)
     slli    t0, t0, 3
@@ -297,12 +297,14 @@ SPEC_FUNCTION get_attestation_component_deltas
     LDQ     s6, s1, BeaconState_validators + 8
     ld      t0, 0(s3)
     sd      t0, (L + 32)(sp)
-    mv      a0, s4
-    mv      a1, s6
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s4
     call    lantern_zero_deltas
-    mv      a0, s5
-    mv      a1, s6
+    bnez    a0, 7f
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s5
     call    lantern_zero_deltas
+    bnez    a0, 7f
     ld      t0, (L + 32)(sp)
     SCRATCH_LIST s7, s3, t0, 0, s6
     SCRATCH_LIST s8, s3, t0, 1, s6
@@ -449,12 +451,14 @@ SPEC_FUNCTION get_inclusion_delay_deltas
     mv      s4, a3
     NEED_SCRATCH_B s2, s1, 9, PENDING_REFS_BYTES, 9f
     LDQ     s7, s1, BeaconState_validators + 8
-    mv      a0, s3
-    mv      a1, s7
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s3
     call    lantern_zero_deltas
-    mv      a0, s4
-    mv      a1, s7
+    bnez    a0, 7f
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s4
     call    lantern_zero_deltas
+    bnez    a0, 7f
     TAKE_REFS s5, s2, s6
     SCRATCH_LIST s8, s2, s6, 0, s7
     SCRATCH_LIST s9, s2, s6, 1, s7
@@ -596,12 +600,14 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     mv      s4, a4
     NEED_SCRATCH_B s2, s1, 7, PENDING_REFS_BYTES, 9f
     LDQ     s7, s1, BeaconState_validators + 8
-    mv      a0, s3
-    mv      a1, s7
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s3
     call    lantern_zero_deltas
-    mv      a0, s4
-    mv      a1, s7
+    bnez    a0, 7f
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s4
     call    lantern_zero_deltas
+    bnez    a0, 7f
     mv      a0, s1
     addi    a1, sp, (L + 32)
     call    lantern_is_in_inactivity_leak
@@ -751,12 +757,14 @@ SPEC_FUNCTION get_attestation_deltas
     mv      s4, a4
     NEED_SCRATCH_B s2, s1, 11, PENDING_REFS_BYTES, 9f
     LDQ     s6, s1, BeaconState_validators + 8
-    mv      a0, s3
-    mv      a1, s6
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s3
     call    lantern_zero_deltas
-    mv      a0, s4
-    mv      a1, s6
+    bnez    a0, 7f
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s4
     call    lantern_zero_deltas
+    bnez    a0, 7f
     ld      s5, 0(s2)
     SCRATCH_LIST s7, s2, s5, 0, s6
     SCRATCH_LIST s8, s2, s5, 1, s6

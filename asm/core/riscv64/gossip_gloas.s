@@ -21,8 +21,7 @@ END_FUNCTION lantern_is_past_slot
 /* The SeenRoot at sp + at: every byte 0, then kind k. Uses the registers a call may change. */
 .macro SEEN_ROOT_AT at, k
     addi    a0, sp, (\at)
-    li      a1, SeenRoot__mem
-    call    lantern_zero
+    ZERO_LENGTH a0, .Lseen_root_zero_size
     li      t0, \k
     sd      t0, ((\at) + SeenRoot_kind)(sp)
 .endm
@@ -902,3 +901,9 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     LEAVE 192
 SPEC_END validate_proposer_preferences_gossip
 .endif
+
+RODATA
+.p2align 3
+.Lseen_root_zero_size:
+.quad SeenRoot__mem
+.text

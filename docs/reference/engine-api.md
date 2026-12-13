@@ -356,7 +356,7 @@ lantern_get_execution_requests(list, out) -> status
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V; 176 bytes on each ISA in gloas.
+- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 144 bytes on RISC-V; 176 bytes on each ISA in gloas.
 
 ### ABI
 

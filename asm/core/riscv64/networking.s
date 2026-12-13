@@ -227,7 +227,7 @@ LOCAL_FUNCTION lantern_seen_add_bits
     sd      a6, 16(sp)
     addi    a0, t0, SeenBits_bits
     li      a1, SEEN_BITS_BYTES
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 32)
     ld      a0, 0(sp)
     addi    a0, a0, SeenBits_bits
     ld      a1, 8(sp)
@@ -2956,7 +2956,7 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     mv      s2, a1
     addi    a0, sp, L
     li      a1, 64
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 112)
     addi    a0, sp, L
     ADDQ    a1, s1, BlobSidecar_kzg_commitment
     li      a2, 48
@@ -3391,7 +3391,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mv      s9, a0
     addi    a0, sp, L + 16                  # [IGNORE] the first sidecar for (beacon_block_root, index)
     li      a1, SeenRoot__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 144)
     li      t0, SEEN_ROOT_COLUMN
     sd      t0, (L + 16 + SeenRoot_kind)(sp)
     ld      t0, DataColumnSidecar_index(s3)

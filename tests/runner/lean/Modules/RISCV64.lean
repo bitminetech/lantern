@@ -404,6 +404,26 @@ import LanternProofs.RISCV64.lantern_update_next_withdrawal_validator_index.Equa
 import LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.RISCV64.lantern_xor.Equal
 import LanternProofs.RISCV64.lantern_zero.Equal
+import LanternProofs.RISCV64.lantern_zero_deltas.Call
+import LanternProofs.RISCV64.lantern_zero_deltas.Capacity
+import LanternProofs.RISCV64.lantern_zero_deltas.Context
+import LanternProofs.RISCV64.lantern_zero_deltas.Decode
 import LanternProofs.RISCV64.lantern_zero_deltas.Equal
+import LanternProofs.RISCV64.lantern_zero_deltas.Evaluate
+import LanternProofs.RISCV64.lantern_zero_deltas.Execution
+import LanternProofs.RISCV64.lantern_zero_deltas.Failure
+import LanternProofs.RISCV64.lantern_zero_deltas.Fetch
+import LanternProofs.RISCV64.lantern_zero_deltas.Leaf
+import LanternProofs.RISCV64.lantern_zero_deltas.Linked
+import LanternProofs.RISCV64.lantern_zero_deltas.Observe
+import LanternProofs.RISCV64.lantern_zero_deltas.Prefix
+import LanternProofs.RISCV64.lantern_zero_deltas.Publish
+import LanternProofs.RISCV64.lantern_zero_deltas.Result
+import LanternProofs.RISCV64.lantern_zero_deltas.Retire
+import LanternProofs.RISCV64.lantern_zero_deltas.Return
+import LanternProofs.RISCV64.lantern_zero_deltas.Step
+import LanternProofs.RISCV64.lantern_zero_deltas.Success
+import LanternProofs.RISCV64.lantern_zero_deltas.TraceSafety
+import LanternProofs.RISCV64.lantern_zero_deltas.Witness
 
 /-! Modules for RISCV64. -/

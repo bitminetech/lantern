@@ -107,7 +107,7 @@ LOCAL_FUNCTION lantern_db_rehash
     add     a0, s1, t0
     ld      a1, (Db_roots + 8)(s1)
     slli    a1, a1, 3
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     sd      zero, Db_blocks(s1)
     ld      t0, Db_first_slot(s1)
     ld      s4, Db_end_slot(s1)
@@ -145,7 +145,7 @@ FUNCTION lantern_db_init
     bltu    t0, t1, 8f
     addi    a0, s3, 8
     addi    a1, t1, -8
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     sd      s2, Db_first_slot(s3)
     sd      s2, Db_end_slot(s3)
     mv      a0, s3
@@ -183,7 +183,7 @@ FUNCTION lantern_db_copy
     addi    a0, s3, 8
     ld      a1, L(sp)
     addi    a1, a1, -8
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     ld      t0, Db_first_slot(s1)
     sd      t0, Db_first_slot(s3)
     ld      t0, Db_end_slot(s1)
@@ -469,7 +469,7 @@ FUNCTION lantern_db_prune
     mul     a0, s6, t0
     add     a0, a0, s7
     mul     a1, s5, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     sd      s2, Db_first_slot(s1)
     mv      a0, s1
     call    lantern_db_rehash
@@ -497,7 +497,7 @@ FUNCTION lantern_db_drop_sidecars
 2:  beqz    s3, 9f
     addi    a0, s2, DbSlot_sidecars
     li      a1, DbSlot_state - DbSlot_sidecars
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88)
     addi    s2, s2, DbSlot__mem
     addi    s3, s3, -1
     j       2b

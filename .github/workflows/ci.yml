@@ -135,6 +135,21 @@ jobs:
             sh tests/runner/get_builder_bid_limit.sh build "$1"
             python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$1" --include-direct >"build/$1/get-builder-bid-limit-bindings.jsonl"
           ' sh "$target"
+      - name: Bind the zero leaf and build guarded ABI vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_zero_linked.py "$1" --bodies "build/$1" >"build/$1/zero-bindings.jsonl"
+            sh tests/runner/zero_leaf.sh build "$1"
+          ' sh "$target"
+      - name: Bind zero-deltas and app scratch rounding and build guarded vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_zero_deltas_linked.py "$1" --bodies "build/$1" >"build/$1/zero-deltas-bindings.jsonl"
+            python3 -I tests/runner/check_app_scratch_rounding.py "$1" --bodies "build/$1" >"build/$1/app-scratch-bindings.jsonl"
+            sh tests/runner/zero_deltas.sh build "$1"
+          ' sh "$target"
       - name: Bind Bellatrix all-zero code and build direct vectors
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -234,6 +249,15 @@ jobs:
             build/linux-${{ matrix.isa }}/all-zero-bellatrix-minimal*
             build/linux-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
             build/linux-${{ matrix.isa }}/merge-transition-complete/
+            build/linux-${{ matrix.isa }}/zero-leaf
+            build/linux-${{ matrix.isa }}/zero-mainnet.bin
+            build/linux-${{ matrix.isa }}/zero-minimal.bin
+            build/linux-${{ matrix.isa }}/zero-bindings.jsonl
+            build/linux-${{ matrix.isa }}/zero-deltas
+            build/linux-${{ matrix.isa }}/zero-deltas-*.bin
+            build/linux-${{ matrix.isa }}/zero-deltas-bindings.jsonl
+            build/linux-${{ matrix.isa }}/app-scratch-*.bin
+            build/linux-${{ matrix.isa }}/app-scratch-bindings.jsonl
             build/linux-${{ matrix.isa }}/sha256-at-*-scalar
             build/linux-${{ matrix.isa }}/sha256-at-*-sha
             build/linux-${{ matrix.isa }}/sha256-at-*-lx
@@ -265,6 +289,15 @@ jobs:
             build/windows-${{ matrix.isa }}/all-zero-bellatrix-minimal*
             build/windows-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
             build/windows-${{ matrix.isa }}/merge-transition-complete/
+            build/windows-${{ matrix.isa }}/zero-leaf.exe
+            build/windows-${{ matrix.isa }}/zero-mainnet.bin
+            build/windows-${{ matrix.isa }}/zero-minimal.bin
+            build/windows-${{ matrix.isa }}/zero-bindings.jsonl
+            build/windows-${{ matrix.isa }}/zero-deltas.exe
+            build/windows-${{ matrix.isa }}/zero-deltas-*.bin
+            build/windows-${{ matrix.isa }}/zero-deltas-bindings.jsonl
+            build/windows-${{ matrix.isa }}/app-scratch-*.bin
+            build/windows-${{ matrix.isa }}/app-scratch-bindings.jsonl
             build/windows-${{ matrix.isa }}/sha256-at-*.exe
             build/windows-${{ matrix.isa }}/shell-test.exe
             build/windows-${{ matrix.isa }}/lantern-minimal.exe
@@ -365,6 +398,14 @@ jobs:
         if: matrix.fork == 'bellatrix'
         shell: bash
         run: sh tests/runner/is_merge_transition_complete.sh run linux-${{ matrix.isa }}
+      - name: Run guarded zero leaf ABI vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_leaf.sh run linux-${{ matrix.isa }}
+      - name: Run guarded zero-deltas and scratch rounding vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_deltas.sh run linux-${{ matrix.isa }}
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
@@ -687,6 +728,14 @@ jobs:
         if: matrix.fork == 'bellatrix'
         shell: bash
         run: sh tests/runner/is_merge_transition_complete.sh run windows-${{ matrix.isa }}
+      - name: Run guarded zero leaf ABI vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_leaf.sh run windows-${{ matrix.isa }}
+      - name: Run guarded zero-deltas and scratch rounding vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_deltas.sh run windows-${{ matrix.isa }}
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
@@ -772,6 +821,33 @@ jobs:
           set -o pipefail
           tests/runner/macos.sh vectors | tee results-macos-${{ matrix.isa }}-${{ matrix.fork }}.txt
       # macos.sh links the applications and runners from the downloaded archives.
+      - name: Bind the zero leaf and run guarded ABI vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_zero_linked.py "$target" --nm nm --bodies "build/$target" >"build/$target/zero-bindings.jsonl"
+          sh tests/runner/zero_leaf.sh build "$target"
+          sh tests/runner/zero_leaf.sh run "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/zero-bindings.jsonl
+      - name: Bind and run guarded zero-deltas and scratch rounding vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_zero_deltas_linked.py "$target" --nm nm --bodies "build/$target" >"build/$target/zero-deltas-bindings.jsonl"
+          python3 -I tests/runner/check_app_scratch_rounding.py "$target" --nm nm --bodies "build/$target" >"build/$target/app-scratch-bindings.jsonl"
+          sh tests/runner/zero_deltas.sh build "$target"
+          sh tests/runner/zero_deltas.sh run "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-deltas-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/zero-deltas-bindings.jsonl
+            build/macos-${{ matrix.isa }}/app-scratch-bindings.jsonl
       - name: Bind Bellatrix all-zero code and run caller and mapped vectors
         if: matrix.fork == 'bellatrix'
         run: |

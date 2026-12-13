@@ -198,7 +198,7 @@ lantern_app_options(args, options, fault) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -291,7 +291,9 @@ lantern_app_main(args) -> status
   - WARN: `block <slot> not imported: result <n>` for a `NODE_WORK_IMPORT_BLOCK` whose result is neither `LANTERN_VALID` nor `LANTERN_NEED_JUSTIFIED_STATE`.
   - INFO: the lines of the start, `checkpoint at slot`, `restart at slot`, the slot line and the `peers` line; and `block <slot> imported, <a> attestations` for a `NODE_WORK_IMPORT_BLOCK` with `LANTERN_VALID`, with the count of the event.
   - DEBUG: `work <kind> result <n>` for each work that lantern_node_run ran, with its `NODE_WORK_*` kind and result.
-- Writes the size of its scratch buffer into the buffer's first 8 bytes before each call that takes it (ARCHITECTURE.md section 6: a callee may leave scratch invalid, and the caller reinitialises it before reuse).
+- Allocates scratch for twice the anchor-file extent plus 64 MiB, rounded up to eight bytes.
+- Checks the initial allocation formulas and retry doubling for overflow before allocating or releasing their mappings.
+- Writes the actual scratch extent into its first eight bytes before each call that takes it. Lists carved from its end stay 8-byte aligned.
 
 ### Function never
 
@@ -2197,7 +2199,7 @@ lantern_app_dv_start() -> status
 
 ### Limits
 
-- Stack of its own: 352 bytes on x86-64 (return address included), 352 bytes on ARM64, 352 bytes on RISC-V.
+- Stack of its own: 352 bytes on x86-64 (return address included), 368 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 

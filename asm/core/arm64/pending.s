@@ -162,7 +162,7 @@ SPEC_END get_matching_head_attestations
  * Scratch: list 0 the bytes, list 1 the attesting indices, then get_attesting_indices's S(3).
  */
 SPEC_FUNCTION get_unslashed_attesting_indices
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -179,7 +179,7 @@ SPEC_FUNCTION get_unslashed_attesting_indices
     SCRATCH_LIST x26, x21, x23, 1, x24
     add     x0, x25, #LIST_FIXED
     mov     x1, x24
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     add     x27, x20, #LIST_FIXED
     ldr     x9, [x20, #LIST_COUNT]
     add     x28, x27, x9, lsl #3
@@ -223,9 +223,9 @@ SPEC_FUNCTION get_unslashed_attesting_indices
     b       4b
 5:  str     x14, [x22, #LIST_COUNT]
     mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END get_unslashed_attesting_indices
 
 /* x19 state, x20 attestations, x21 scratch, x22 out, x23 scratch size, x24 n, x25 the indices. Scratch: list 0, then S(5). */
@@ -289,12 +289,14 @@ SPEC_FUNCTION get_attestation_component_deltas
     LDQ     x24, x19, BeaconState_validators + 8
     ldr     x9, [x21]
     str     x9, [sp, #(L + 32)]
-    mov     x0, x22
-    mov     x1, x24
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x22
     bl      lantern_zero_deltas
-    mov     x0, x23
-    mov     x1, x24
+    cbnz    x0, 7f
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x23
     bl      lantern_zero_deltas
+    cbnz    x0, 7f
     ldr     x9, [sp, #(L + 32)]
     SCRATCH_LIST x25, x21, x9, 0, x24
     SCRATCH_LIST x26, x21, x9, 1, x24
@@ -435,12 +437,14 @@ SPEC_FUNCTION get_inclusion_delay_deltas
     mov     x22, x3
     NEED_SCRATCH_B x20, x19, 9, PENDING_REFS_BYTES, 9f
     LDQ     x25, x19, BeaconState_validators + 8
-    mov     x0, x21
-    mov     x1, x25
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x21
     bl      lantern_zero_deltas
-    mov     x0, x22
-    mov     x1, x25
+    cbnz    x0, 7f
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x22
     bl      lantern_zero_deltas
+    cbnz    x0, 7f
     TAKE_REFS x23, x20, x24
     SCRATCH_LIST x26, x20, x24, 0, x25
     SCRATCH_LIST x27, x20, x24, 1, x25
@@ -567,12 +571,14 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     mov     x22, x4
     NEED_SCRATCH_B x20, x19, 7, PENDING_REFS_BYTES, 9f
     LDQ     x25, x19, BeaconState_validators + 8
-    mov     x0, x21
-    mov     x1, x25
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x21
     bl      lantern_zero_deltas
-    mov     x0, x22
-    mov     x1, x25
+    cbnz    x0, 7f
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x22
     bl      lantern_zero_deltas
+    cbnz    x0, 7f
     mov     x0, x19
     add     x1, sp, #(L + 32)
     bl      lantern_is_in_inactivity_leak
@@ -712,12 +718,14 @@ SPEC_FUNCTION get_attestation_deltas
     mov     x22, x4
     NEED_SCRATCH_B x20, x19, 11, PENDING_REFS_BYTES, 9f
     LDQ     x24, x19, BeaconState_validators + 8
-    mov     x0, x21
-    mov     x1, x24
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x21
     bl      lantern_zero_deltas
-    mov     x0, x22
-    mov     x1, x24
+    cbnz    x0, 7f
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x22
     bl      lantern_zero_deltas
+    cbnz    x0, 7f
     ldr     x23, [x20]
     SCRATCH_LIST x25, x20, x23, 0, x24
     SCRATCH_LIST x26, x20, x23, 1, x24

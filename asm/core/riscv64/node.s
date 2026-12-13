@@ -311,7 +311,7 @@ FUNCTION lantern_node_init
     beqz    t0, 8f
     addi    a0, s6, 8                       # the fixed fields: zero, then set
     li      a1, NODE_FIXED - 8
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
     li      t0, 3                           # 1 the anchor state, 2 the light client store
     sd      t0, Node_next_id(s6)
     li      t0, 1
@@ -411,7 +411,7 @@ FUNCTION lantern_node_init
     call    lantern_node_layout
     PART    a0, t1, s6, Node_blocks         # the anchor block
     li      a1, NodeBlock__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
     PART    t0, t1, s6, Node_blocks
     COPY32  t0, s3
     sd      s4, NodeBlock_slot(t0)
@@ -6690,7 +6690,7 @@ LOCAL_FUNCTION lantern_node_request
     LEAVE 208
 50: addi    a0, sp, L + 64                  # MetaData: seq_number, attnets, syncnets, custody_group_count
     li      a1, 32
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 208)
     ld      t0, Node_metadata_seq(s1)
     sd      t0, (L + 64)(sp)
     ld      t0, Node_attnets(s1)
@@ -7685,7 +7685,7 @@ LOCAL_FUNCTION lantern_node_status_bytes
     bnez    t0, 2f
     addi    a0, s3, 4
     li      a1, 32
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 32)
 2:  addi    a0, s3, 44                      # head_root, head_slot
     addi    a1, s1, Node_head_root
     li      a2, 32
@@ -8021,7 +8021,7 @@ LOCAL_FUNCTION lantern_node_enr
     sd      t0, LIBP2P_EV_DIAL_ID_LEN(s9)
     addi    a0, s9, LIBP2P_EV_DIAL_ID
     li      a1, 48
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 144)
     addi    a0, s9, LIBP2P_EV_DIAL_ID
     addi    a1, sp, L
     li      a2, 39
@@ -9195,7 +9195,7 @@ LOCAL_FUNCTION lantern_node_message
     sd      t1, (Node_messages + 8)(s1)
     mv      a0, s7
     li      a1, NodeMessage__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 64)
     ld      t0, LIBP2P_ACT_HANDLE(s3)
     sd      t0, NodeMessage_handle(s7)
     ld      t0, LIBP2P_ACT_MSG_PEER(s3)
@@ -9776,7 +9776,7 @@ LOCAL_FUNCTION lantern_node_open
     call    lantern_copy
     mv      a0, s3                          # the entry, its list empty
     li      a1, NodeStream__fixed
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 240)
     ld      t0, Node_stream_bytes(s1)
     addi    t0, t0, -NodeStream_list
     sd      t0, NodeStream_list(s3)
@@ -9824,7 +9824,7 @@ LOCAL_FUNCTION lantern_node_open
     sd      t0, 40(s4)
     addi    a0, s4, 48
     li      a1, 128
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 240)
     addi    a0, s4, 48
     addi    a1, sp, L + 88
     ld      a2, (L + 80)(sp)
@@ -11224,7 +11224,7 @@ LOCAL_FUNCTION lantern_node_notice
     sd      t4, (Node_peers + 8)(s1)
     mv      a0, s4
     li      a1, NodePeer__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 96)
     ld      t0, LIBP2P_ACT_PEER(s3)
     sd      t0, NodePeer_handle(s4)
     ld      t0, LIBP2P_ACT_PC_DIRECTION(s3)
@@ -11592,7 +11592,7 @@ FUNCTION lantern_node_protocols
     sd      a1, (L + 8)(sp)
     mv      a0, s5
     li      a1, LIBP2P_PROTO_SIZE
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 176)
     li      t0, 24 + 128
     sd      t0, (L + 16)(sp)
     li      t0, 24
@@ -12521,7 +12521,7 @@ FUNCTION lantern_node_run
     .endr
     addi    a0, s7, NodeEvent_result
     li      a1, NODE_EV_WORK_DONE_SIZE - NodeEvent_result
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 208)
     ld      t0, NodeAction_work_kind(s3)
     li      t1, NODE_WORK_LC_SERVE          # LC_SERVE: the answer of a light client method, in the event's room
     bne     t0, t1, 4f
@@ -12965,7 +12965,7 @@ FUNCTION lantern_node_run
     ld      a1, 0(s7)
     addi    a1, a1, -(NodeEvent_chunk + 24)
     sub     a1, a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 208)
     li      a0, LANTERN_OK
 67: LEAVE 208
 68: li      a0, LANTERN_BUFFER_TOO_SMALL
@@ -13919,7 +13919,7 @@ FUNCTION lantern_node_run
     sd      t0, (L + 176)(sp)
     mv      a0, t0
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 208)
     addi    t0, s7, NodeEvent_chunk
     ld      t1, (L + 176)(sp)
     sub     t1, t1, t0

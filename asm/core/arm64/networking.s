@@ -191,7 +191,7 @@ END_FUNCTION lantern_seen_superset
 
 /* Append the SeenBits of key (x1 kind, root at x2, x3 a, x4 b) and the x6 bits at x5 to seen x0, which has room. */
 LOCAL_FUNCTION lantern_seen_add_bits
-    FRAME 32
+    FRAME (32 + 16)
     PART    x7, x8, x0, Seen_bits
     mov     x9, #SeenBits__mem
     madd    x7, x8, x9, x7
@@ -206,14 +206,14 @@ LOCAL_FUNCTION lantern_seen_add_bits
     stp     x5, x6, [sp, #24]
     add     x0, x7, #SeenBits_bits
     mov     x1, #SEEN_BITS_BYTES
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 32)
     ldr     x0, [sp, #16]
     add     x0, x0, #SeenBits_bits
     ldp     x1, x2, [sp, #24]
     add     x2, x2, #7
     lsr     x2, x2, #3
     bl      lantern_copy
-    UNFRAME 32
+    UNFRAME (32 + 16)
 END_FUNCTION lantern_seen_add_bits
 
 /* x0 = the SeenHeader of block root x1 in seen x0, or 0. A leaf; uses x2-x10. */
@@ -2954,12 +2954,12 @@ SPEC_END compute_subnet_for_blob_sidecar
  * Locals: L the commitment as two chunks (64), L+64 its root (32), L+96 depth, L+104 index.
  */
 SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
-    ENTER 112
+    ENTER (112 + 16)
     mov     x19, x0
     mov     x20, x1
     add     x0, sp, #L
     mov     x1, #64
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 112)
     add     x0, sp, #L
     ADDQ    x1, x19, BlobSidecar_kzg_commitment
     mov     x2, #48
@@ -2981,7 +2981,7 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     ADDQ    x4, x19, BlobSidecar_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_body_root
     mov     x5, x20
     bl      lantern_is_valid_merkle_branch
-    LEAVE 112
+    LEAVE (112 + 16)
 SPEC_END verify_blob_sidecar_inclusion_proof
 .if (1 << (KZG_COMMITMENT_INCLUSION_PROOF_DEPTH - 5)) != MAX_BLOB_COMMITMENTS_PER_BLOCK
 .error "verify_blob_sidecar_inclusion_proof assumes a body of 16 leaves and a list of MAX_BLOB_COMMITMENTS_PER_BLOCK"
@@ -3386,7 +3386,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER 144
+    ENTER (144 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3396,7 +3396,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     x23, x5
     mov     x24, x6
     mov     x25, x7
-    ldr     x26, [sp, #(96 + 144)]          /* the ninth argument */
+    ldr     x26, [sp, #(96 + 160)]          /* the ninth argument */
     str     xzr, [x26]
     mov     x0, x20                         /* the block first (networking.md): [IGNORE] it has been seen */
     mov     x1, x19
@@ -3408,7 +3408,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     x27, x0
     add     x0, sp, #(L + 16)               /* [IGNORE] the first sidecar for (beacon_block_root, index) */
     mov     x1, #SeenRoot__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 144)
     mov     x9, #SEEN_ROOT_COLUMN
     str     x9, [sp, #(L + 16 + SeenRoot_kind)]
     ldr     x9, [x21, #DataColumnSidecar_index]
@@ -3470,9 +3470,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 144
+7:  LEAVE (144 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+    LEAVE (144 + 16)
 SPEC_END validate_data_column_sidecar_gossip
 
 /*

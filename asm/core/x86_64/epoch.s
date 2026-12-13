@@ -295,14 +295,28 @@ SPEC_END process_inactivity_updates
 
 /* ---------------------------------------------------------------- Rewards and penalties */
 
-/* Write count n to an output IndexList and zero its n entries. list rdi, n rsi. */
+/* n points to a u64 entry count. list starts with an accurate accessible-size word. */
 LOCAL_FUNCTION lantern_zero_deltas
-    UNWIND_END_PROLOGUE
-    movq    $LIST_FIXED, LIST_OFFSET(%rdi)
-    mov     %rsi, LIST_COUNT(%rdi)
-    add     $LIST_FIXED, %rdi
-    shl     $3, %rsi
-    jmp     lantern_zero
+    FRAME   0
+    mov     (%rdi), %rdx
+    movabs  $VALIDATOR_REGISTRY_LIMIT, %rax
+    cmp     %rdx, %rax
+    jb      1f
+    lea     LIST_FIXED(,%rdx,8), %rcx
+    cmp     %rcx, LIST_SIZE(%rsi)
+    jb      2f
+    movq    $LIST_FIXED, LIST_OFFSET(%rsi)
+    mov     %rdx, LIST_COUNT(%rsi)
+    shl     $3, %rdx
+    mov     %rdx, (%rsp)
+    mov     %rsp, %rdi
+    add     $LIST_FIXED, %rsi
+    call    lantern_zero
+    jmp     3f
+1:  mov     $LANTERN_INVALID_INDEX, %eax
+    jmp     3f
+2:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+3:  UNFRAME 0
 END_FUNCTION lantern_zero_deltas
 
 .if FORK >= FORK_ALTAIR
@@ -327,12 +341,16 @@ SPEC_FUNCTION get_flag_index_deltas
     jb      9f
     cmp     %rcx, LIST_SIZE(%r14)
     jb      9f
-    mov     %r13, %rdi
-    mov     %rax, %rsi
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r13, %rsi
     call    lantern_zero_deltas
-    mov     %r14, %rdi
-    mov     (BeaconState_validators + 8)(%rbx), %rsi
+    test    %rax, %rax
+    jnz     8f
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r14, %rsi
     call    lantern_zero_deltas
+    test    %rax, %rax
+    jnz     8f
     mov     (%r12), %rax
     mov     %rax, (L + 88)(%rsp)
     mov     %rbx, %rdi
@@ -471,12 +489,16 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     jb      9f
     cmp     %rcx, LIST_SIZE(%r14)
     jb      9f
-    mov     %r13, %rdi
-    mov     %rax, %rsi
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r13, %rsi
     call    lantern_zero_deltas
-    mov     %r14, %rdi
-    mov     (BeaconState_validators + 8)(%rbx), %rsi
+    test    %rax, %rax
+    jnz     8f
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r14, %rsi
     call    lantern_zero_deltas
+    test    %rax, %rax
+    jnz     8f
     mov     (%r12), %rax
     mov     %rax, (L + 40)(%rsp)
     mov     %rbx, %rdi
@@ -1684,7 +1706,7 @@ SPEC_END process_historical_summaries_update
 .if FORK >= FORK_ALTAIR
 /* rbx state, rbp result. previous_epoch_participation = current; current = zeros, one per validator. */
 SPEC_FUNCTION process_participation_flag_updates
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rcx, %rbp
     PART    %rsi, %rdx, %rbx, BeaconState_current_epoch_participation
@@ -1694,10 +1716,10 @@ SPEC_FUNCTION process_participation_flag_updates
     mov     (BeaconState_validators + 8)(%rbx), %rsi
     mov     %rsi, (BeaconState_current_epoch_participation + 8)(%rbx)
     PART    %rdi, %rcx, %rbx, BeaconState_current_epoch_participation
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     movq    $0, (%rbp)
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END process_participation_flag_updates
 .endif
 

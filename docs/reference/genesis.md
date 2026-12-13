@@ -139,7 +139,7 @@ lantern_initialize_beacon_state_from_eth1(eth1_block_hash, eth1_timestamp, depos
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
 - Scratch: the scratch of lantern_process_deposit, plus about 2.6 KiB for the trees and an empty `BeaconBlockBody`.
 
 ### ABI
@@ -310,7 +310,7 @@ lantern_merkle_root(tree, zeros, depth, out)
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -346,7 +346,7 @@ lantern_merkle_zeros(zeros)
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 

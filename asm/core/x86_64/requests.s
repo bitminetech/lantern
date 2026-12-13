@@ -501,7 +501,7 @@ SPEC_FUNCTION queue_excess_active_balance
     call    lantern_copy
     lea     (L + PendingDeposit_signature)(%rsp), %rdi  # G2_POINT_AT_INFINITY
     mov     $96, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 192)
     movb    $0xc0, (L + PendingDeposit_signature)(%rsp)
     movq    $GENESIS_SLOT, (L + PendingDeposit_slot)(%rsp)
     mov     %rbx, %rdi

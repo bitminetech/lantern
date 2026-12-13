@@ -68,7 +68,7 @@ END_FUNCTION lantern_seen_size
 
 /* Locals: sp+16 room, sp+24 seen, sp+32 size. */
 FUNCTION lantern_seen_init
-    FRAME 32
+    FRAME (32 + 16)
     stp     x0, x1, [sp, #16]
     add     x1, sp, #32
     bl      lantern_seen_size
@@ -105,11 +105,11 @@ FUNCTION lantern_seen_init
     sub     x9, x9, #SEEN_FIXED
     add     x0, x1, #SEEN_FIXED
     mov     x1, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 32)
     mov     x0, #LANTERN_OK
-    UNFRAME 32
+    UNFRAME (32 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 32
+    UNFRAME (32 + 16)
 END_FUNCTION lantern_seen_init
 
 /* x19 seen, x20 room, x21 out, x22 count. */
@@ -223,7 +223,7 @@ END_FUNCTION lantern_seen_floors
  * x24 the finalized slot; x4 the entry read, x6 the entry written, x5 the entries left; for roots x25, x27, x26.
  */
 FUNCTION lantern_seen_prune
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     bl      lantern_seen_floors
@@ -277,7 +277,7 @@ FUNCTION lantern_seen_prune
     sub     x1, x13, x12
     lsl     x1, x1, #5
     mov     x0, x6
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     mov     x0, x19                         /* the index of the keys that stay */
     bl      lantern_seen_index
     PART    x4, x5, x19, Seen_bits          /* the bits that stay, moved down; zero after them */
@@ -319,7 +319,7 @@ FUNCTION lantern_seen_prune
     sub     x1, x14, x12
     mul     x1, x1, x13
     mov     x0, x6
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     PART    x25, x26, x19, Seen_roots       /* the roots that stay, moved down; zero after them */
     mov     x27, x25
 3:  cbz     x26, 39f
@@ -360,9 +360,9 @@ FUNCTION lantern_seen_prune
     sub     x1, x14, x12
     lsl     x1, x1, #7
     mov     x0, x27
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_seen_prune
 
 /*
@@ -430,13 +430,13 @@ END_FUNCTION lantern_seen_known
     ldr     x0, [x19, #(\ref)]
     add     x0, x19, x0
     madd    x0, x9, x11, x0
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
 107:
 .endm
 
 /* (seen, counts): networking.md. x19 seen, x20 counts. */
 FUNCTION lantern_seen_restore
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     ldr     x21, [x19, #(Seen_keys + 8)]    /* keys removed: the index of those left */
@@ -460,7 +460,7 @@ FUNCTION lantern_seen_restore
     ldr     x0, [x19, #Seen_headers]
     add     x0, x19, x0
     add     x0, x0, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
 9:  mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_seen_restore

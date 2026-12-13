@@ -1230,7 +1230,7 @@ LOCAL_FUNCTION lantern_jd_value
     sd      t0, 64(sp)
     mv      a0, t0
     li      a1, 512
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 160)
     ld      a0, 16(sp)
     addi    a0, a0, 1
     call    lantern_jd_ws
@@ -1621,7 +1621,7 @@ LOCAL_FUNCTION lantern_json_decode_mode
     mv      s3, a2
     mv      a0, s10                         # the fault: zero
     li      a1, JSON_FAULT_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     ld      t0, 0(s3)
     li      t1, JSON_DECODE_SCRATCH
     bltu    t0, t1, 97f

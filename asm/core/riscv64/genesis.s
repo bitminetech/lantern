@@ -66,7 +66,7 @@ LOCAL_FUNCTION lantern_merkle_root
     ld      s5, 0(s1)
     addi    a0, sp, (L + 32)                # node = zero, in the pair's right half
     li      a1, 32
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 96)
     li      s6, 0
 1:  bgeu    s6, s3, 4f
     andi    t0, s5, 1
@@ -99,7 +99,7 @@ LOCAL_FUNCTION lantern_merkle_root
     COPY32  t0, t1
     addi    a0, sp, (L + 32)
     li      a1, 32
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 96)
     ld      t0, 0(s1)
     sd      t0, (L + 32)(sp)
     addi    a0, sp, L
@@ -114,7 +114,7 @@ LOCAL_FUNCTION lantern_merkle_zeros
     ENTER 64
     mv      s1, a0
     li      a1, 32
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 64)
     li      s2, 1
 1:  li      t0, MERKLE_DEPTH
     bgeu    s2, t0, 2f
@@ -232,7 +232,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     add     s10, s4, t0                     # the extras, at the end of scratch
     addi    a0, s5, 8                       # state = BeaconState.empty(), after out's own size
     li      a1, BeaconState__fixed - 8
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 80)
     ld      t0, L(sp)                       # genesis_time = eth1_timestamp + GENESIS_DELAY
     LDQ     t1, s3, CONFIG_GENESIS_DELAY
     add     t1, t0, t1
@@ -255,7 +255,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     add     s6, s10, t0
     mv      a0, s6
     li      a1, BODY_BYTES
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 80)
     li      t0, BeaconBlockBody__fixed
     sd      t0, 0(s6)
     .irp f, proposer_slashings, attester_slashings, attestations, deposits, voluntary_exits

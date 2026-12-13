@@ -680,7 +680,7 @@ FUNCTION lantern_metrics_node
     mov     %rdx, %rbp
     mov     %rbp, %rdi
     mov     $MetricsNode__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + (8 * MN_CHAIN + 16))
     mov     (Node_peers + 8)(%rbx), %rax
     mov     %rax, MetricsNode_peers(%rbp)
     mov     %r12, %rdi

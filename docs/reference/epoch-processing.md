@@ -299,7 +299,7 @@ lantern_get_unslashed_attesting_indices(state, attestations, scratch, out) -> st
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 - Scratch: S(5).
 
 ### ABI
@@ -1430,7 +1430,7 @@ lantern_process_participation_flag_updates(state, config, scratch, result) -> st
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -2534,7 +2534,7 @@ lantern_process_builder_pending_payments(state, config, scratch, result) -> stat
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 - Scratch: S(1).
 - Room: SLOTS_PER_EPOCH more entries in state.builder_pending_withdrawals.
 
@@ -2784,55 +2784,77 @@ lantern_record_room(state) -> status
 
 ## Function `lantern_zero_deltas`
 
-Sets the count of an output IndexList and zeros its entries.
+Initializes the zero rewards or penalties for the validators of a state.
 
 ### Signature
 
 ```
-lantern_zero_deltas(list, n)
+lantern_zero_deltas(n, list) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
+| `n` | input | One little-endian u64 entry count |
 | `list` | output | [`IndexList`](helpers.md#type-indexlist) |
-| `n` | input | u64 in a register |
+
+### Returns
+
+- `LANTERN_OK` when the count is valid and the complete initialized list fits.
+- `LANTERN_INVALID_INDEX` when the count exceeds `VALIDATOR_REGISTRY_LIMIT`. This check precedes the capacity check.
+- `LANTERN_BUFFER_TOO_SMALL` when a valid count requires more bytes than `list.size`. This includes an extent of eight to 23 bytes.
 
 ### Caller must
 
-- `list` is 8-byte aligned (`list % 8 = 0`), `list + 24 < 2^64`, and `[list, list + 24 + 8 * n)` fits in the 64-bit address space (`Fits list (24 + 8 * n)`).
+- Supply one readable, 8-byte-aligned count word.
+- Supply an 8-byte-aligned output with an independently established accessible extent of at least eight bytes. The first word records that exact extent.
+- Keep the complete output extent disjoint from the count word, stack, code and constants, and keep both pointers valid until return. The size word describes memory already established by the allocation or enclosing scratch partition.
+- Treat the pointers, their extents, the count, the size word and call placement as public. Do not expose prior contents or unused output room through the enclosing caller.
 
 ### Function does
 
-- Writes `24` as `list.offset` (`[list + 8, list + 16)`), `n` as `list.count` (`[list + 16, list + 24)`), leaves `list.size` (`[list, list + 8)`) unchanged, and zeros `8 * n` bytes starting at `list + 24` (`n` `u64` entries) by tail-calling `lantern_zero(list + 24, 8 * n)`. Return value unconstrained (void ABI).
+- Checks the count before forming `24 + 8 * n`.
+- On success writes the offset 24 and count `n`, then calls `lantern_zero` with an aligned private byte-count word and the list's entry address.
+- Preserves the size word and all unused room. On either failure preserves the entire output.
+- Reads the count and, for a valid count, the size word. Prior contents of the offset, count, entries and unused room cannot affect status, results, addresses or control flow.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Retains a pointer or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Both presets bound `n` at 2^40 and require `24 + 8 * n` bytes for a successful call.
+- Stack including the call to `lantern_zero`: 24 bytes on x86-64, 32 on ARM64 and 16 on RISC-V. The x86-64 count includes both return slots.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_zero_deltas`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x0 to x3.
-- Argument order: `list`, `n`.
+- Symbol: `lantern_zero_deltas`, local to each fork object.
+- Convention: core ABI. Argument registers hold pointers and the unsigned 64-bit result register holds status.
+- Argument order: `n`, `list`.
 
 ### Reference
 
-- `lean/Reference/LanternReference/ZeroDeltas.lean`: `Lantern.Reference.ZeroDeltas.spec` (`callees := ["lantern_zero"]`), reusing `Lantern.Reference.Zero` and tying the zeroed `n`-entry delta buffer (`expectedDeltas n = Array.replicate n 0`) to `EthLib.Consensus.Transition.EpochRewards`.
+- The initializer is the zero array in pinned [ETHLIB EpochRewards](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochRewards.lean#L121-L134).
+- [`ZeroDeltas.spec`](../../lean/Reference/LanternReference/ZeroDeltas.lean) describes the portable list layout and status checks. Its result lemma relates the zero bytes to the ETHLIB initializer.
 
 ### Proofs
 
-- **x86-64** (`LanternProofs.X86_64.lantern_zero_deltas.Equal`): `Lantern.X86_64.lantern_zero_deltas.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8 * a.n + 9`, `stackBound = 8`).
-- **ARM64** (`LanternProofs.ARM64.lantern_zero_deltas.Equal`): `Lantern.ARM64.lantern_zero_deltas.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32 * a.n + 10`, `stackBound = 0`).
-- **RISC-V** (`LanternProofs.RISCV64.lantern_zero_deltas.Equal`): `Lantern.RISCV64.lantern_zero_deltas.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 5 * a.n + 13`, `stackBound = 0`).
+- `equal` establishes the status, initialized list, rollback, preserved memory and ABI state, and stack and step bounds for the exact linked code.
+- `publicTrace` establishes equal projected reads, writes, calls, effects and step counts when the public inputs agree.
+- `controlTrace` establishes equal sequences of executed instruction addresses under the same public-input condition.
+- The claims use the caller requirements above and the linked placement of the verified `lantern_zero` callee. The traces describe architectural execution and the proofs cover the helper's call boundary.
+- Registered expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_zero_deltas/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_zero_deltas/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_zero_deltas/Statement.lean).
+
+### Caller paths
+
+- The Altair and later flag and inactivity functions take the count directly from the validated state and pass their independently sized reward and penalty output lists.
+- The phase0 reward and penalty step carves two lists of `L(n) = 24 + 8 * n` bytes from `S(13)` plus the pending-attestation room. It passes the remaining `S(11)` plus pending-attestation room to the attestation-delta function.
+- That function carves two equally sized component outputs and delegates with `S(9)` plus pending-attestation room. Its source, target and head calls reserve the pending-attestation list and pass the component function scratch with at least `S(7)` bytes. The inclusion-delay and inactivity calls also use the two component outputs.
+- Each carved list records its own exact accessible extent. Those extents and the phase0 pending-attestation room are multiples of eight.
+- Each direct caller propagates a failed status from either initialization. An enclosing call can leave partial outputs and scratch on failure.
 
 ## Type `PartSpec`
 

@@ -140,13 +140,13 @@ END_FUNCTION lantern_jdecimal
  * its address and its bytes, for each of the REQUEST_KINDS types.
  */
 SPEC_FUNCTION get_execution_requests
-    ENTER REQUESTS_LOCALS
+    ENTER (REQUESTS_LOCALS + 16)
     ldp     x9, x20, [x0, #8]
     add     x19, x0, x9
     mov     x21, x1
     add     x0, sp, #L
     mov     x1, #REQUESTS_LOCALS
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + REQUESTS_LOCALS)
     cbz     x20, 5f                         /* the SSZ list: no item, or the first offset, 4 an item, at most a type each */
     cmp     x20, #4
     b.lo    9f
@@ -257,11 +257,11 @@ SPEC_FUNCTION get_execution_requests
     cmp     x23, #REQUEST_KINDS
     b.lo    7b
     mov     x0, #LANTERN_OK
-    LEAVE REQUESTS_LOCALS
+    LEAVE (REQUESTS_LOCALS + 16)
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE REQUESTS_LOCALS
+    LEAVE (REQUESTS_LOCALS + 16)
 9:  mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE REQUESTS_LOCALS
+    LEAVE (REQUESTS_LOCALS + 16)
 SPEC_END get_execution_requests
 .endif
 

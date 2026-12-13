@@ -908,7 +908,9 @@ LOCAL_FUNCTION lantern_app_start
     li      a1, app_m_short_len
     call    lantern_app_line_text
     j       98f
-2:  snez    t0, s7                          # BeaconState.slot, after the ByteList header of anchor.ssz's state
+2:  li      t0, APP_ANCHOR_FILE_MAX
+    bltu    t0, s3, 97f
+    snez    t0, s7                          # BeaconState.slot, after the ByteList header of anchor.ssz's state
     li      t1, 24
     mul     t0, t0, t1
     add     t0, s2, t0
@@ -927,6 +929,8 @@ LOCAL_FUNCTION lantern_app_start
     slli    s5, s3, 1
     li      t0, (1 << 26)
     add     s5, s5, t0
+    addi    s5, s5, 7
+    andi    s5, s5, -8                      # the allocation and its header use the aligned extent
     li      s6, 0
     li      s8, APP_BLOCK_BYTES             # the block: of genesis, or of anchor.ssz
     beqz    s7, 3f
@@ -957,6 +961,9 @@ LOCAL_FUNCTION lantern_app_start
 32: beqz    a0, 4f
     li      t0, LANTERN_BUFFER_TOO_SMALL
     bne     a0, t0, 96f
+    or      t0, s4, s5
+    or      t0, t0, s8
+    bltz    t0, 96f
     li      a0, APP_STATE                   # more room, a few times
     call    lantern_app_unmap
     li      a0, APP_SCRATCH
@@ -1927,6 +1934,7 @@ LOCAL_FUNCTION lantern_app_work
     call    lantern_app_regrow
     bnez    a0, 91f
 181: LDQ    t0, s1, (APP_SCRATCH + 8)
+    bltz    t0, 91f
     slli    s9, t0, 1
     li      a0, APP_SCRATCH
     call    lantern_app_unmap
@@ -3425,6 +3433,7 @@ LOCAL_FUNCTION lantern_app_step
     li      s5, APP_SCRATCH
 12: add     t0, s1, s5
     ld      s6, 8(t0)
+    bltz    s6, 21f
     slli    s6, s6, 1
     mv      a0, s5
     call    lantern_app_unmap
@@ -4737,7 +4746,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     sd      zero, 16(a0)
     addi    a0, sp, L                       # the config: key, seq, entropy, now, endpoint, limits
     li      a1, DISCV5_CFG_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 256)
     addi    a0, sp, (L + DISCV5_CFG_KEY)
     ADDQ    a1, s1, APP_KEY
     li      a2, 32
@@ -4788,7 +4797,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     STQ     zero, s1, APP_DV_WAKE
     addi    a0, sp, L                       # the entry tcp: --port, big endian
     li      a1, 56
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 256)
     li      t0, 56
     sd      t0, L(sp)
     li      t0, DISCV5_EVENT_SET_ENTRY

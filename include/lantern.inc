@@ -10,6 +10,12 @@
 .set LANTERN_OK, 0
 .set LANTERN_BUFFER_TOO_SMALL, 1
 
+/* lantern_zero(length, dst) is local to each object.
+ * Two eight-byte-aligned pointers. Reads one u64, fills that exact writable extent
+ * with zero, and returns LANTERN_OK. A nonempty output is disjoint from the length.
+ * docs/reference/state.md#function-lantern_zero
+ */
+
 /* ------------------------------------------------------------ phase0 */
 
 /* lantern_phase0_initialize_beacon_state_from_eth1_size callable requirements:

@@ -167,7 +167,7 @@ SPEC_END get_matching_head_attestations
  * Scratch: list 0 the bytes, list 1 the attesting indices, then get_attesting_indices's S(3).
  */
 SPEC_FUNCTION get_unslashed_attesting_indices
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -185,7 +185,7 @@ SPEC_FUNCTION get_unslashed_attesting_indices
     mov     S7(%rsp), %rdi
     add     $LIST_FIXED, %rdi
     mov     %r15, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     lea     LIST_FIXED(%rbp), %rax
     mov     %rax, S9(%rsp)
     mov     LIST_COUNT(%rbp), %rcx
@@ -239,9 +239,9 @@ SPEC_FUNCTION get_unslashed_attesting_indices
     jmp     4b
 5:  mov     %rdx, LIST_COUNT(%r13)
     xor     %eax, %eax
-7:  LEAVE 16
+7:  LEAVE (16 + 16)
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END get_unslashed_attesting_indices
 
 /* rbx state, rbp attestations, r12 scratch, r13 out, r14 scratch size, r15 the indices. Scratch: list 0, then S(5). */
@@ -310,12 +310,16 @@ SPEC_FUNCTION get_attestation_component_deltas
     mov     (BeaconState_validators + 8)(%rbx), %r15
     mov     (%r12), %rax
     mov     %rax, (L + 32)(%rsp)
-    mov     %r13, %rdi
-    mov     %r15, %rsi
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r13, %rsi
     call    lantern_zero_deltas
-    mov     %r14, %rdi
-    mov     %r15, %rsi
+    test    %rax, %rax
+    jnz     7f
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r14, %rsi
     call    lantern_zero_deltas
+    test    %rax, %rax
+    jnz     7f
     mov     (L + 32)(%rsp), %rcx
     SCRATCH_LIST %rax, %r12, %rcx, 0, %r15
     mov     %rax, S7(%rsp)
@@ -470,12 +474,16 @@ SPEC_FUNCTION get_inclusion_delay_deltas
     NEED_SCRATCH_B %rbp, %rbx, 9, PENDING_REFS_BYTES, 9f
     mov     (BeaconState_validators + 8)(%rbx), %rax
     mov     %rax, (L + 24)(%rsp)
-    mov     %r12, %rdi
-    mov     (L + 24)(%rsp), %rsi
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r12, %rsi
     call    lantern_zero_deltas
-    mov     %r13, %rdi
-    mov     (L + 24)(%rsp), %rsi
+    test    %rax, %rax
+    jnz     7f
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r13, %rsi
     call    lantern_zero_deltas
+    test    %rax, %rax
+    jnz     7f
     TAKE_REFS %r14, %rbp, %r15
     mov     (L + 24)(%rsp), %rcx
     SCRATCH_LIST %rax, %rbp, %r15, 0, %rcx
@@ -625,12 +633,16 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     NEED_SCRATCH_B %rbp, %rbx, 7, PENDING_REFS_BYTES, 9f
     mov     (BeaconState_validators + 8)(%rbx), %rax
     mov     %rax, S9(%rsp)
-    mov     %r12, %rdi
-    mov     S9(%rsp), %rsi
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r12, %rsi
     call    lantern_zero_deltas
-    mov     %r13, %rdi
-    mov     S9(%rsp), %rsi
+    test    %rax, %rax
+    jnz     7f
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r13, %rsi
     call    lantern_zero_deltas
+    test    %rax, %rax
+    jnz     7f
     mov     %rbx, %rdi
     lea     (L + 32)(%rsp), %rsi
     call    lantern_is_in_inactivity_leak
@@ -785,12 +797,16 @@ SPEC_FUNCTION get_attestation_deltas
     mov     %r8, %r13
     NEED_SCRATCH_B %rbp, %rbx, 11, PENDING_REFS_BYTES, 9f
     mov     (BeaconState_validators + 8)(%rbx), %r15
-    mov     %r12, %rdi
-    mov     %r15, %rsi
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r12, %rsi
     call    lantern_zero_deltas
-    mov     %r13, %rdi
-    mov     %r15, %rsi
+    test    %rax, %rax
+    jnz     7f
+    lea     (BeaconState_validators + 8)(%rbx), %rdi
+    mov     %r13, %rsi
     call    lantern_zero_deltas
+    test    %rax, %rax
+    jnz     7f
     mov     (%rbp), %r14
     SCRATCH_LIST %rax, %rbp, %r14, 0, %r15
     mov     %rax, S7(%rsp)

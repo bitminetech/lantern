@@ -74,7 +74,7 @@ END_FUNCTION lantern_node_api_lc
  * x26 the JSON, x27 the cursor, x28 1 for SSZ. Locals: L the fork.
  */
 LOCAL_FUNCTION lantern_node_api_lc_read
-    ENTER 16
+    ENTER (16 + 16)
     mov     x12, x19                        /* the node */
     str     x12, [sp, #(L + 8)]
     mov     x19, x0
@@ -138,7 +138,7 @@ LOCAL_FUNCTION lantern_node_api_lc_read
     STQ     x11, x23, ApiView_lc_end
     STQ     x12, x23, ApiView_node
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 3:  mov     x0, x19
     mov     x1, x24
     mov     x2, #0
@@ -158,7 +158,7 @@ LOCAL_FUNCTION lantern_node_api_lc_read
     cbnz    x28, 9f
     mov     x0, x27
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     mov     x0, #NODE_JSON_LC_BOOTSTRAP     /* the JSON of the kind */
     cmp     x24, #LC_OBJECT_FINALITY_UPDATE
     mov     x9, #NODE_JSON_LC_FINALITY_UPDATE
@@ -178,19 +178,19 @@ LOCAL_FUNCTION lantern_node_api_lc_read
     cbnz    x0, 81f
     STQ     x26, x23, ApiView_lc_json
 9:  mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 80: mov     x9, #404
     str     x9, [x23, #ApiView_status]
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 81: mov     x9, #500
     str     x9, [x23, #ApiView_status]
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 97: mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_node_api_lc_read
 
 /*
@@ -200,7 +200,7 @@ END_FUNCTION lantern_node_api_lc_read
  * epoch, 56 a digest.
  */
 LOCAL_FUNCTION lantern_api_lc_updates_body
-    FRAME 48
+    FRAME (48 + 16)
     stp     xzr, xzr, [sp, #16]
     LDQ     x9, x22, ApiView_lc_start
     str     x9, [sp, #32]
@@ -282,7 +282,7 @@ LOCAL_FUNCTION lantern_api_lc_updates_body
     str     xzr, [x9, #16]
     LDQ     x0, x22, ApiView_lc_cursor
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 48)
     mov     x0, #NODE_JSON_LC_UPDATE
     LDQ     x1, x22, ApiView_lc_bytes
     LDQ     x2, x22, ApiView_lc_cursor
@@ -305,7 +305,7 @@ LOCAL_FUNCTION lantern_api_lc_updates_body
 8:  LDQ     x9, x22, ApiView_lc_ssz
     cbnz    x9, 9f
     API_LIT api_lc_close
-9:  UNFRAME 48
+9:  UNFRAME (48 + 16)
 END_FUNCTION lantern_api_lc_updates_body
 
 /*
@@ -633,7 +633,7 @@ END_FUNCTION lantern_node_lc_event
  * the fork, L + 8 the scratch's size.
  */
 LOCAL_FUNCTION lantern_api_lc_event_text
-    ENTER 16
+    ENTER (16 + 16)
     mov     x23, x0
     mov     x19, x1
     mov     x20, x2
@@ -685,7 +685,7 @@ LOCAL_FUNCTION lantern_api_lc_event_text
     add     x2, x22, x2
     mov     x0, x2
     mov     x1, #JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     mov     x0, #NODE_JSON_LC_FINALITY_UPDATE
     cmp     x28, #LC_OBJECT_FINALITY_UPDATE
     mov     x9, #NODE_JSON_LC_OPTIMISTIC_UPDATE
@@ -714,7 +714,7 @@ LOCAL_FUNCTION lantern_api_lc_event_text
     mov     x0, #LANTERN_OK
 9:  ldr     x9, [sp, #(L + 8)]
     str     x9, [x21]
-    LEAVE 16
+    LEAVE (16 + 16)
 97: mov     x0, #LANTERN_INVALID_ENCODING
     b       9b
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL

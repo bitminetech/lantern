@@ -3,77 +3,126 @@ import LanternReference.Common
 import LanternReference.Zero
 
 /-!
-Local reference and ISA-independent contract for `lantern_zero_deltas`
-(`docs/reference/epoch-processing.md`, `asm/core/*/epoch.s`).
-
-Role: L0 (`LOCAL_FUNCTION`, `<fork>.o`, `phase0..gloas` × `mainnet`/`minimal`,
-tail-calls `lantern_zero`).
-Void return ABI (`status` unconstrained in `Spec.result`, `Spec.state := fun _ _ _ => False`).
-Arguments: `(list, n)` where `list` is an 8-byte aligned output `IndexList` buffer with room
-for `n` `u64` entries (`list % 8 = 0`, `list + 24 < 2^64`, `Fits list (24 + 8 * n)`), and `n`
-is a `u64` entry count in a register.
-
-Writes `offset = 24` at `[list + 8, list + 16)`, `count = n` at `[list + 16, list + 24)`,
-and tail-calls `lantern_zero(list + 24, 8 * n)` to write `8 * n` zero bytes at `[list + 24, list + 24 + 8 * n)`,
-initializing the zero-valued `Array Gwei` delta buffer used in
-`EthLib.Consensus.Transition.EpochRewards` (`Array.replicate n 0`).
+The portable IndexList representation of the pinned ETHLIB EpochRewards
+zero initializer. The extent is an entry witness supplied by the caller's
+allocation or enclosing value. Only the two aligned pointers are passed in
+registers. No capacity condition is part of entry.
 -/
 namespace Lantern.Reference.ZeroDeltas
 
 open Lantern.Reference Lantern.Contract Lantern.Models
 
-/-- ABI arguments of `lantern_zero_deltas(list, n)`. -/
 structure Args where
+  countPtr : Nat
   list : Nat
-  n : Nat
+  extent : Nat
   deriving DecidableEq, Repr
 
-/-- Extract the argument register list in core ABI order. -/
-def argsList (a : Args) : List Nat := [a.list, a.n]
+def argsList (a : Args) : List Nat := [a.countPtr, a.list]
 
-/-- Expected delta array matching `zeros : Array EthLib.Consensus.Gwei := Array.replicate n 0`
-in `EthLib.Consensus.Transition.EpochRewards.getAttestationComponentDeltas`. -/
+def count (m : Memory) (a : Args) : Nat := u64At m a.countPtr
+
+def validatorLimit : Nat :=
+  EthLib.Consensus.Preset.mainnet.VALIDATOR_REGISTRY_LIMIT.toNat
+
+theorem validatorLimit_mainnet : validatorLimit = 2 ^ 40 := by decide
+
+theorem validatorLimit_minimal :
+    EthLib.Consensus.Preset.minimal.VALIDATOR_REGISTRY_LIMIT.toNat = validatorLimit := by decide
+
+def required (m : Memory) (a : Args) : Nat := 24 + 8 * count m a
+
+def invalidIndex : Nat := 70
+
+structure Entry (m : Memory) (a : Args) : Prop where
+  countAligned : a.countPtr % 8 = 0
+  countFits : Fits a.countPtr 8
+  listAligned : a.list % 8 = 0
+  listFits : Fits a.list a.extent
+  headerFits : 8 ≤ a.extent
+  accurate : listSize m a.list = a.extent
+  apart : Apart a.list a.extent a.countPtr 8
+
+def readable (_m : Memory) (a : Args) (p : Address) : Prop :=
+  Within a.countPtr 8 p ∨ Within a.list 8 p
+
+def writable (_m : Memory) (a : Args) (p : Address) : Prop :=
+  Within a.list a.extent p
+
+def sufficient (m : Memory) (a : Args) : Prop :=
+  required m a ≤ a.extent
+
+def expectedStatus (m : Memory) (a : Args) : Nat :=
+  if validatorLimit < count m a then invalidIndex
+  else if a.extent < required m a then Status.BUFFER_TOO_SMALL else Status.OK
+
+def initialized (m : Memory) (a : Args) (p : Address) : Prop :=
+  Within (a.list + 8) (16 + 8 * count m a) p
+
+/-- The term supplied to the pinned ETHLIB epoch rewards fold. -/
 def expectedDeltas (n : Nat) : Array EthLib.Consensus.Gwei :=
   Array.replicate n 0
 
-/-- Caller must:
-- `list` is 8-byte aligned (`list % 8 = 0`).
-- `list + 24 < 2^64` (so `list + 24` does not wrap when forwarded to `lantern_zero`).
-- `[list, list + 24 + 8 * n)` fits in the 64-bit address space (`Fits list (24 + 8 * n)`). -/
-def entry (_m : Memory) (a : Args) : Prop :=
-  a.list % 8 = 0 ∧ a.list + 24 < 2 ^ 64 ∧ Fits a.list (24 + 8 * a.n)
+def result (m : Memory) (a : Args) (status : Nat) (m' : Memory) : Prop :=
+  status = expectedStatus m a ∧
+  if status = Status.OK then
+    listOffset m' a.list = 24 ∧
+    listCount m' a.list = count m a ∧
+    Zero.ZeroBytes m' (a.list + 24) (8 * count m a) ∧
+    (∀ p, writable m a p → ¬initialized m a p → m' p = m p)
+  else ∀ p, writable m a p → m' p = m p
 
-/-- Declared readable footprint: none (`lantern_zero_deltas` reads no data bytes). -/
-def readable (_m : Memory) (_a : Args) (_p : Address) : Prop := False
+def spec : Spec Args where
+  name := "lantern_zero_deltas"
+  entry := Entry
+  readable := readable
+  writable := writable
+  state := fun _ _ _ => False
+  resourceFootprint := fun _ _ _ => False
+  result := result
+  sufficient := sufficient
+  secret := fun m a p => ¬readable m a p
+  callees := ["lantern_zero"]
+  effects := fun _ _ _ effs => effs = []
+  stackBound
+    | .x86_64, _, _ => 24
+    | .arm64, _, _ => 32
+    | .riscv64, _, _ => 16
 
-/-- Declared writable footprint: `[list + 8, list + 24 + 8 * n)` (`offset`, `count`, and
-`n` 8-byte `u64` entries; `[list, list + 8)` (`size`) is preserved unchanged). -/
-def writable (_m : Memory) (a : Args) (p : Address) : Prop :=
-  Within (a.list + 8) (16 + 8 * a.n) p
+theorem capacity : spec.CapacityRulesOutTooSmall := by
+  intro m a status m' _ hs hr
+  change required m a ≤ a.extent at hs
+  change result m a status m' at hr
+  rw [hr.1]
+  simp [expectedStatus, Nat.not_lt.mpr hs]
+  split <;> decide
 
-/-- Reference behaviour: writes `offset = 24`, `count = n`, and `8 * n` zero bytes starting at
-`list + 24`. Void ABI leaves `status` unconstrained. -/
-def result (_m : Memory) (a : Args) (_status : Nat) (m' : Memory) : Prop :=
-  listOffset m' a.list = 24 ∧
-  listCount m' a.list = a.n ∧
-  Zero.ZeroBytes m' (a.list + 24) (8 * a.n)
-
-/-- `entry` for `lantern_zero_deltas` implies `Zero.entry` for `(list + 24, 8 * n)`. -/
-theorem zeroEntry_of_entry {m : Memory} {a : Args} (hent : entry m a) :
-    Zero.entry m ⟨a.list + 24, 8 * a.n⟩ := by
-  rcases hent with ⟨_, hlt24, hfit⟩
-  unfold Fits at hfit
-  dsimp only [Zero.entry, Fits]
-  exact ⟨hlt24, by omega, by omega⟩
-
-/-- Every byte writable by `lantern_zero(list + 24, 8 * n)` lies in `writable m a`. -/
-theorem writable_zero_subset {m : Memory} {a : Args} {p : Address}
-    (hw : Zero.writable m ⟨a.list + 24, 8 * a.n⟩ p) :
-    writable m a p := by
-  change Within (a.list + 24) (8 * a.n) p at hw
-  change Within (a.list + 8) (16 + 8 * a.n) p
-  unfold Within at hw ⊢
+theorem required_fits {m : Memory} {a : Args} (h : count m a ≤ validatorLimit) :
+    required m a < 2 ^ 64 := by
+  rw [validatorLimit_mainnet] at h
+  unfold required
   omega
+
+theorem initialized_subset {m : Memory} {a : Args} {p : Address}
+    (hcap : sufficient m a) (hp : initialized m a p) :
+    writable m a p := by
+  unfold sufficient required at hcap
+  unfold initialized Within at hp
+  unfold writable Within
+  omega
+
+theorem count_public (m₁ m₂ : Memory) (a : Args) (he : Entry m₁ a)
+    (agree : ∀ p, readable m₁ a p → ¬(¬readable m₁ a p) → m₁ p = m₂ p) :
+    count m₁ a = count m₂ a := by
+  apply AllZero.readLE_agree
+  intro i hi
+  have hf : a.countPtr + i < 2 ^ 64 := by have := he.countFits; unfold Fits at this; omega
+  have hr : readable m₁ a (addr (a.countPtr + i)) := by
+    left
+    unfold Within
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hf]
+    omega
+  exact agree _ hr (fun hs => hs hr)
 
 private theorem readLE_zero_of_all_zero (m' : Memory) (base : Nat) :
     ∀ w, (∀ i < w, m' (addr (base + i)) = 0#8) → readLE m' base w = 0
@@ -90,19 +139,23 @@ private theorem readLE_zero_of_all_zero (m' : Memory) (base : Nat) :
     unfold readLE
     rw [hbyte, hrest]
 
-/-- Connect `result` to `expectedDeltas a.n` (`EthLib.Consensus.Transition.EpochRewards`
+set_option maxHeartbeats 2000000 in
+/-- Connect `result` to `expectedDeltas (count m a)` (`EthLib.Consensus.Transition.EpochRewards`
 `Array.replicate n 0` of `Gwei`). -/
 theorem result_holds_expectedDeltas {m : Memory} {a : Args} {status : Nat} {m' : Memory}
-    (hres : result m a status m') :
+    (hres : result m a status m') (hstatus : status = Status.OK) :
     listOffset m' a.list = 24 ∧
-    listCount m' a.list = (expectedDeltas a.n).size ∧
-    ∀ i : Fin (expectedDeltas a.n).size,
-      HoldsU64 m' (a.list + 24 + 8 * i.val) (expectedDeltas a.n)[i].toNat := by
-  rcases hres with ⟨hoff, hcnt, hzero⟩
+    listCount m' a.list = (expectedDeltas (count m a)).size ∧
+    ∀ i : Fin (expectedDeltas (count m a)).size,
+      HoldsU64 m' (a.list + 24 + 8 * i.val) (expectedDeltas (count m a))[i].toNat := by
+  rcases hres with ⟨_, hres⟩
+  subst status
+  simp only [ite_true] at hres
+  rcases hres with ⟨hoff, hcnt, hzero, _⟩
   refine ⟨hoff, by simpa [expectedDeltas, Array.size_replicate] using hcnt, fun i => ?_⟩
-  have hi : i.val < a.n := by simpa [expectedDeltas, Array.size_replicate] using i.isLt
-  have hval : (expectedDeltas a.n)[i].toNat = 0 := by
-    change ((Array.replicate a.n (0 : EthLib.Consensus.Gwei))[i.val]'(by simpa [Array.size_replicate] using hi)).toNat = 0
+  have hi : i.val < (count m a) := by simpa [expectedDeltas, Array.size_replicate] using i.isLt
+  have hval : (expectedDeltas (count m a))[i].toNat = 0 := by
+    change ((Array.replicate (count m a) (0 : EthLib.Consensus.Gwei))[i.val]'(by simpa [Array.size_replicate] using hi)).toNat = 0
     rw [Array.getElem_replicate]
     rfl
   rw [hval]
@@ -110,26 +163,7 @@ theorem result_holds_expectedDeltas {m : Memory} {a : Args} {status : Nat} {m' :
   change readLE m' (a.list + 24 + 8 * i.val) 8 = 0
   apply readLE_zero_of_all_zero
   intro j hj
-  have hidx : 8 * i.val + j < 8 * a.n := by omega
+  have hidx : 8 * i.val + j < 8 * (count m a) := by omega
   simpa [Nat.add_assoc] using hzero (8 * i.val + j) hidx
 
-/-- Function contract for `lantern_zero_deltas` (`ARCHITECTURE.md` section 8). -/
-def spec : Spec Args where
-  name := "lantern_zero_deltas"
-  entry := entry
-  readable := readable
-  writable := writable
-  state := fun _ _ _ => False
-  resourceFootprint := fun _ _ _ => False
-  result := result
-  sufficient := fun _ _ => True
-  secret := fun _ _ _ => False
-  callees := ["lantern_zero"]
-  effects := fun _ _ _ effs => effs = []
-  stackBound
-    | .x86_64, _, _ => 8
-    | .arm64, _, _ => 0
-    | .riscv64, _, _ => 0
-
 end Lantern.Reference.ZeroDeltas
-

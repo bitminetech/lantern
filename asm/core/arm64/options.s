@@ -137,13 +137,13 @@ END_FUNCTION lantern_app_categories
  * L+8 its length, L+16 the option's argument, L+24 a log level.
  */
 FUNCTION lantern_app_options
-    ENTER 32
+    ENTER (32 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
     mov     x0, x20                         /* the defaults */
     mov     x1, #AppOptions__size
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     mov     x9, #APP_DEFAULT_PORT
     str     x9, [x20, #AppOptions_port]
     mov     x9, #APP_DEFAULT_HTTP_PORT
@@ -321,9 +321,9 @@ FUNCTION lantern_app_options
     cbz     x9, 90f
 51: str     xzr, [x21]
     mov     x0, #LANTERN_OK
-    LEAVE 32
+    LEAVE (32 + 16)
 91: ldr     x28, [sp, #(L + 16)]            /* a fault of the option's argument */
 90: str     x28, [x21]                      /* a fault of the value's argument */
     mov     x0, #LANTERN_INVALID_OPTION
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_app_options

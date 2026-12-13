@@ -497,7 +497,7 @@ SPEC_FUNCTION queue_excess_active_balance
     call    lantern_copy
     addi    a0, sp, (L + PendingDeposit_signature)      # G2_POINT_AT_INFINITY
     li      a1, 96
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 192)
     li      t0, 0xc0
     sb      t0, (L + PendingDeposit_signature)(sp)
     li      t0, GENESIS_SLOT

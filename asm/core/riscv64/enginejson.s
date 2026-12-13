@@ -154,7 +154,7 @@ SPEC_FUNCTION get_execution_requests
     mv      s3, a1
     addi    a0, sp, L
     li      a1, REQUESTS_LOCALS
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + REQUESTS_LOCALS)
     beqz    s2, 5f                          # the SSZ list: no item, or the first offset, 4 an item, at most a type each
     li      t0, 4
     bltu    s2, t0, 9f

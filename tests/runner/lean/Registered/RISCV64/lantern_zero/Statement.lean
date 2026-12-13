@@ -15,4 +15,17 @@ example : Lantern.Reference.Zero.spec.PublicTrace machine :=
 example : ∃ e m a, Lantern.Reference.Zero.spec.entry m a ∧ machine.admissible e m a :=
   Lantern.RISCV64.lantern_zero.nonVacuity
 
+private def controlExecution (e : machine.Env) (f : machine.Final)
+    (pcs : List Lantern.Reference.Address) : Prop :=
+  ∃ trace : List Lantern.Proofs.RISCV64.Contract.Event, e.execRun e.sail e.cpu f.sail f.cpu trace ∧ pcs = trace.map Lantern.Proofs.RISCV64.Contract.Event.pc
+
+example :
+    ∀ (e₁ e₂ : machine.Env) (m₁ m₂ : Lantern.Reference.Memory)
+      (a : Lantern.Reference.Zero.Args) (f₁ f₂ : machine.Final) (pcs₁ pcs₂ : List Lantern.Reference.Address),
+      Lantern.Reference.Zero.spec.entry m₁ a → Lantern.Reference.Zero.spec.entry m₂ a →
+      machine.admissible e₁ m₁ a → machine.admissible e₂ m₂ a → machine.samePublic e₁ e₂ →
+      (∀ p, Lantern.Reference.Zero.spec.readable m₁ a p → ¬Lantern.Reference.Zero.spec.secret m₁ a p → m₁ p = m₂ p) →
+      controlExecution e₁ f₁ pcs₁ → controlExecution e₂ f₂ pcs₂ → pcs₁ = pcs₂ :=
+  Lantern.RISCV64.lantern_zero.controlTrace
+
 end LanternRegistered.RISCV64.lantern_zero

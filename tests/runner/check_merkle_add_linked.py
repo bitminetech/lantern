@@ -90,10 +90,10 @@ def check(binary, target, preset, build, nm, root=ac.ROOT, sha_root=ac.ROOT):
     wrapper_image = image(sha_root, wrapper_name)
     entries = symbols.get(caller_name, set())
     initializer = "lantern_phase0_initialize_beacon_state_from_eth1"
-    initializer_offsets = {"x86_64": (0x2f4, 0x43c), "arm64": (0x2f0, 0x43c),
-                           "riscv64": (0x2ec, 0x430)}[isa]
+    initializer_offsets = {"x86_64": (0x33d, 0x485), "arm64": (0x328, 0x474),
+                           "riscv64": (0x30e, 0x452)}[isa]
     if preset == "minimal":
-        initializer_offsets = {"arm64": (0x274, 0x384), "riscv64": (0x2cc, 0x400)}.get(isa, initializer_offsets)
+        initializer_offsets = {"arm64": (0x2ac, 0x3bc), "riscv64": (0x2ee, 0x422)}.get(isa, initializer_offsets)
 
 
     def direct_call_target(site):

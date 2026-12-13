@@ -702,7 +702,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     bgtu    t0, t1, 97f
     sd      t0, 0(sp)
     sd      a0, (NodeEvent_api + 16 + 16)(s5)
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 80)
     ld      t4, (NodeEvent_api + 16 + 16)(s5)   # index items: their bits; then count the public keys
     ld      t0, 32(sp)
     ld      t1, 40(sp)
@@ -741,7 +741,7 @@ LOCAL_FUNCTION lantern_node_api_validators_prep
     ld      t1, 8(sp)
     bgtu    t0, t1, 97f
     sd      a0, 48(sp)
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 80)
     ld      t0, 32(sp)                      # each public key item: its number + 1, at bytes 8 to 16 of the key
     ld      t1, 40(sp)
     ld      t2, 48(sp)
@@ -3603,7 +3603,7 @@ LOCAL_FUNCTION lantern_node_api_view
     FRAME 16
     sd      a0, 0(sp)
     li      a1, ApiView__size
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 16)
     ld      a0, 0(sp)
     ld      t0, Store_genesis_time_ms(s2)
     li      t1, 1000
@@ -3715,7 +3715,7 @@ LOCAL_FUNCTION lantern_node_api_send
     addi    a0, a0, 56
     addi    a1, t1, -56
     sub     a1, a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 32)
     ld      t2, 16(sp)
     ld      t1, 24(sp)
     sd      t1, 0(t2)
@@ -4991,7 +4991,7 @@ LOCAL_FUNCTION lantern_node_api_done
     ld      a1, 0(s4)
     addi    a1, a1, -56
     sub     a1, a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     andi    t0, s7, API_R_CLOSE
     beqz    t0, 9f
     li      a0, NODE_ACT_API_CLOSE
@@ -6268,7 +6268,7 @@ LOCAL_FUNCTION lantern_node_api_lookup
     mv      s4, a1
     mv      a0, a1
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
     sd      s9, NodeApi_connection(s4)
     ld      t0, ApiRoute_op(s3)
     sd      t0, NodeApi_op(s4)
@@ -6403,7 +6403,7 @@ LOCAL_FUNCTION lantern_node_api_rerun
     add     s4, s8, t0
     mv      a0, s4
     li      a1, API_ROUTE_FIXED
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 144)
     li      t0, API_ROUTE_FIXED
     sd      t0, 0(s4)
     sd      s10, ApiRoute_op(s4)
@@ -6630,7 +6630,7 @@ LOCAL_FUNCTION lantern_node_replay_due
     STQ     zero, s1, Node_replay_copy
     ADDQ    a0, s1, Node_replay_root
     li      a1, 32
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     li      t0, 0
 70: sd      t0, (L + 16)(sp)                # the entries that wait run again
     ld      t0, L(sp)
@@ -6797,7 +6797,7 @@ LOCAL_FUNCTION lantern_node_api_publish
     mv      s3, a1
     mv      a0, s3
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     sd      s9, NodeApi_connection(s3)
     li      t0, API_OP_PUBLISH_BLOCK_V2
     sd      t0, NodeApi_op(s3)
@@ -7634,7 +7634,7 @@ LOCAL_FUNCTION lantern_node_api_produce
     mv      s3, a1
     mv      a0, s3
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     sd      s9, NodeApi_connection(s3)
     li      t0, API_OP_PRODUCE_BLOCK_V3
     sd      t0, NodeApi_op(s3)
@@ -7858,7 +7858,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     sd      t0, NodeApi_filter_slot(s4)
     addi    a0, s4, NodeApi_cursor          # the request goes: the cursor is the answer's JsonCursor
     li      a1, (NodeApi_slot - NodeApi_cursor)
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88)
     mv      a0, s4
     call    lantern_node_produce_answer
     LEAVE 0
@@ -8600,7 +8600,7 @@ LOCAL_FUNCTION lantern_api_op_event_text
     sd      t0, 16(s5)
     mv      a0, s3
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     mv      t6, s4
     mv      a0, s1
     mv      a1, s2
@@ -9128,7 +9128,7 @@ LOCAL_FUNCTION lantern_node_api_subscribe
     mv      s7, a1
     mv      a0, s7
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
     sd      s3, NodeApi_connection(s7)
     li      t0, API_OP_EVENTSTREAM
     sd      t0, NodeApi_op(s7)
@@ -9151,7 +9151,7 @@ LOCAL_FUNCTION lantern_node_api_subscribe
     mv      s8, a0
     addi    a0, s8, 16
     li      a1, 56 + 128 - 16
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
     sd      s3, 16(s8)
     li      t0, 128 + 24
     sd      t0, 32(s8)
@@ -9206,7 +9206,7 @@ LOCAL_FUNCTION lantern_node_api_events
     addi    a0, s10, 16
     ld      a1, 0(s10)
     addi    a1, a1, -16
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     ld      t0, NodeApi_connection(s8)
     sd      t0, 16(s10)
     ld      t0, 0(s10)
@@ -10034,7 +10034,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     sd      a1, (L + 8)(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     ld      a0, ApiView_head_slot(s8)
     ld      a1, (L + 8)(sp)
     sd      a0, NodeApi_slot(a1)
@@ -10171,7 +10171,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
     sd      zero, NodeApi_sent(s4)
     addi    a0, s4, NodeApi_cursor
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88)
 12: ld      a0, NodeAction_arg(s3)
     mv      a1, s4
     call    lantern_node_api_chunk_work
@@ -10215,7 +10215,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_done
     ld      a1, 0(s7)
     addi    a1, a1, -56
     sub     a1, a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     srli    t0, s8, 10                      # not the last: the next chunk at the next API_SENT
     andi    t0, t0, 1
     beqz    t0, 99f
@@ -10948,7 +10948,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ld      a0, (L + 32)(sp)
     addi    a0, a0, 112
     li      a1, 96
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 96)
     ld      t0, (L + 32)(sp)
     ld      t1, 48(t0)
     ld      t2, 56(t0)
@@ -11405,7 +11405,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mv      a0, s6
     addi    a1, t1, -24
     sub     a1, a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 96)
     li      a0, LANTERN_OK
     LEAVE 96
 95: li      t0, LANTERN_INVALID_SLOT        # a state at another slot
@@ -11462,7 +11462,7 @@ LOCAL_FUNCTION lantern_node_pool_attestation
     sd      t3, 32(sp)
     addi    a0, t4, 24
     li      a1, NODE_POOL_ATTESTATION_ROOM - 24
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 48)
     ld      t4, 0(sp)                       # its head: size, offset 24, count
     li      t0, NODE_POOL_ATTESTATION_ROOM
     sd      t0, 0(t4)
@@ -11707,7 +11707,7 @@ LOCAL_FUNCTION lantern_node_api_pool_stream
     sd      a1, 40(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 48)
     ld      t0, 40(sp)
     ld      t1, 0(sp)
     sd      t1, NodeApi_connection(t0)
@@ -12024,7 +12024,7 @@ LOCAL_FUNCTION lantern_node_api_headers_stream
     sd      a1, 32(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 48)
     ld      a1, 32(sp)
     ld      t0, 0(sp)
     sd      t0, NodeApi_connection(a1)
@@ -12173,7 +12173,7 @@ LOCAL_FUNCTION lantern_node_api_blob_stream
     sd      a1, 48(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 112)
     ld      a1, 48(sp)
     ld      t0, 0(sp)
     sd      t0, NodeApi_connection(a1)
@@ -12553,7 +12553,7 @@ LOCAL_FUNCTION lantern_node_sidecar_next
     sd      zero, NodeApi_sent(s9)
     addi    a0, s9, NodeApi_cursor
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88)
     li      a0, 1
     LEAVE 0
 7:  addi    s3, s3, 1
@@ -12595,7 +12595,7 @@ LOCAL_FUNCTION lantern_node_api_sidecar_stream
     sd      a1, 48(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 64)
     ld      a1, 48(sp)
     ld      t0, 0(sp)
     sd      t0, NodeApi_connection(a1)
@@ -12780,7 +12780,7 @@ LOCAL_FUNCTION lantern_node_api_pool_advance
     bnez    t2, 2f
     addi    a0, t0, NodeApi_cursor
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 32)
 2:  ld      t0, 16(sp)                      # API_STREAM_OWN: the old bytes go
     andi    t0, t0, API_STREAM_OWN
     beqz    t0, 9f
@@ -13123,7 +13123,7 @@ LOCAL_FUNCTION lantern_node_api_aggregate
     add     a1, t0, t1
     addi    a1, a1, 1
     sd      a1, 16(sp)
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 32)
     ld      a0, 0(sp)
     ld      t0, 8(sp)
     sw      t0, 0(a0)                       # the offset of aggregation_bits, data and signature
@@ -13385,7 +13385,7 @@ LOCAL_FUNCTION lantern_node_api_ptc_pass
     sd      t0, 0(a0)
     add     a0, a0, t0
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 16)
     ld      a0, 0(sp)
     ld      t0, 0(a0)
     add     t0, a0, t0
@@ -13425,7 +13425,7 @@ LOCAL_FUNCTION lantern_node_api_ptc_pass
 4:  sd      t1, (NodeEvent_api + 16 + 48)(s5)
     addi    a0, s5, (NodeEvent_api + 16 + 56)
     li      a1, 176 + 96 - 56
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 16)
     li      a0, 0
     ld      a1, 8(sp)
     UNFRAME 16
@@ -13918,7 +13918,7 @@ LOCAL_FUNCTION lantern_node_api_local_start
     mv      s5, a1
     mv      a0, s5
     li      a1, NodeApi__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     ld      t0, NodeAction_target(s3)
     sd      t0, NodeApi_connection(s5)
     ld      t0, NodeAction_arg(s3)
@@ -13948,7 +13948,7 @@ LOCAL_FUNCTION lantern_node_api_local_start
     STQ     t1, s1, Node_messages + 8
     sd      a0, (L + 16)(sp)
     li      a1, NodeMessage__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     ld      a0, (L + 16)(sp)
     ld      t0, (L + 8)(sp)
     slli    t1, s8, 32
@@ -14447,12 +14447,12 @@ LOCAL_FUNCTION lantern_node_publish
     add     a0, a0, s7
     addi    a1, s8, -LIBP2P_EV_PUB_TOPIC
     sub     a1, a1, s7
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 208)
     add     a0, s4, s8
     add     a0, a0, s3
     sub     a1, s9, s8
     sub     a1, a1, s3
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 208)
 9:  LEAVE 208
 8:  ld      t1, Node_p2p_out(s1)            # no publish: the room goes back
     add     t1, s1, t1
@@ -14502,7 +14502,7 @@ LOCAL_FUNCTION lantern_node_submit_decode
     add     a0, a0, t1
     addi    a1, t0, -24
     sub     a1, a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 32)
     ld      a5, 24(sp)
     ld      t0, 16(a5)
     addi    a1, a5, 16
@@ -14547,7 +14547,7 @@ LOCAL_FUNCTION lantern_node_submit_copy
     ld      a1, 8(sp)
     addi    a1, a1, -40
     sub     a1, a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 32)
     ld      a1, 0(sp)
     ld      t0, 8(sp)
     add     a1, a1, t0

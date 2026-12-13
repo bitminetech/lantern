@@ -205,7 +205,7 @@ LOCAL_FUNCTION lantern_seen_add_bits
     mov     %r10, 0(%rsp)
     lea     SeenBits_bits(%r10), %rdi
     mov     $SEEN_BITS_BYTES, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (32)
     mov     0(%rsp), %rdi
     add     $SeenBits_bits, %rdi
     mov     8(%rsp), %rsi
@@ -3034,7 +3034,7 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     mov     %rsi, %rbp
     lea     L(%rsp), %rdi
     mov     $64, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 112)
     lea     L(%rsp), %rdi
     lea     BlobSidecar_kzg_commitment(%rbx), %rsi
     mov     $48, %edx
@@ -3500,7 +3500,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     %rax, %r15
     lea     (L + 16)(%rsp), %rdi            # [IGNORE] the first sidecar for (beacon_block_root, index)
     mov     $SeenRoot__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 144)
     movq    $SEEN_ROOT_COLUMN, (L + 16 + SeenRoot_kind)(%rsp)
     mov     DataColumnSidecar_index(%r12), %rax
     mov     %rax, (L + 16 + SeenRoot_index)(%rsp)

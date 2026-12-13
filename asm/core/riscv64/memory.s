@@ -40,20 +40,60 @@ LOCAL_FUNCTION lantern_copy
 4:  ret
 END_FUNCTION lantern_copy
 
+/* In: aligned little-endian u64 length pointer, aligned output. Status: LANTERN_OK. */
 LOCAL_FUNCTION lantern_zero
     UNWIND_END_PROLOGUE
-    andi    a2, a0, 7
-    bnez    a2, 3f
+    ld      a0, 0(a0)
     li      a2, 8
-1:  bltu    a1, a2, 3f
-    sd      zero, 0(a0)
-    addi    a0, a0, 8
-    addi    a1, a1, -8
+1:  bltu    a0, a2, 3f
+    sd      zero, 0(a1)
+    addi    a1, a1, 8
+    addi    a0, a0, -8
     j       1b
-3:  beqz    a1, 4f
-    sb      zero, 0(a0)
-    addi    a0, a0, 1
-    addi    a1, a1, -1
+3:  beqz    a0, 4f
+    sb      zero, 0(a1)
+    addi    a1, a1, 1
+    addi    a0, a0, -1
     j       3b
 4:  ret
 END_FUNCTION lantern_zero
+
+/* Pass an aligned fixed length word and an aligned destination. */
+.macro ZERO_LENGTH dst, length
+    mv      a1, \dst
+    ADDRESS a0, \length
+    call    lantern_zero
+.endm
+
+/* The caller's length word at slot is separate from the aligned destination. */
+.macro ZERO_ALIGNED dst, bytes, slot
+    sd      \bytes, (\slot)(sp)
+    mv      a1, \dst
+    addi    a0, sp, (\slot)
+    call    lantern_zero
+.endm
+
+/*
+ * Zero a span that may start inside a packed field. Write only its unaligned
+ * prefix here, then pass the remaining aligned span to lantern_zero. The caller
+ * uses the aligned frame padding word at slot, separate from the destination.
+ */
+.macro ZERO_SPAN dst, bytes, slot
+1251:
+    andi    a2, \dst, 7
+    beqz    a2, 1252f
+    beqz    \bytes, 1253f
+    sb      zero, 0(\dst)
+    addi    \dst, \dst, 1
+    addi    \bytes, \bytes, -1
+    j       1251b
+1252:
+    sd      \bytes, (\slot)(sp)
+    mv      a1, \dst
+    addi    a0, sp, (\slot)
+    call    lantern_zero
+    j       1254f
+1253:
+    li      a0, LANTERN_OK
+1254:
+.endm

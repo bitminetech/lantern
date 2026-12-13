@@ -273,7 +273,7 @@ END_FUNCTION lantern_node_layout
  * x19 room, x20 config, x21 anchor, x22 anchor slot, x23 flags, x24 node. Locals: L the size.
  */
 FUNCTION lantern_node_init
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -293,7 +293,7 @@ FUNCTION lantern_node_init
     cbz     x9, 8f
     add     x0, x24, #8                     /* the fixed fields: zero, then set */
     MOVQ    x1, NODE_FIXED - 8
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     mov     x9, #3                          /* 1 the anchor state, 2 the light client store */
     str     x9, [x24, #Node_next_id]
     mov     x9, #1
@@ -387,7 +387,7 @@ FUNCTION lantern_node_init
     PART    x9, x10, x24, Node_blocks       /* the anchor block */
     mov     x0, x9
     mov     x1, #NodeBlock__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
     PART    x9, x10, x24, Node_blocks
     COPY32  x9, x21
     str     x22, [x9, #NodeBlock_slot]
@@ -447,11 +447,11 @@ FUNCTION lantern_node_init
     add     x9, x24, #Node_backfill_root
     COPY32  x9, x21
     mov     x0, #LANTERN_OK
-9:  LEAVE 16
+9:  LEAVE (16 + 16)
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 7:  mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_node_init
 
 /* The node x21 gets the entries of the part at ref of the node x19, of width bytes each. */
@@ -6467,7 +6467,7 @@ END_FUNCTION lantern_node_serve_slot
  * ByteList. Locals: L a ChunkHeader, L+48 consumed, L+56 a fork digest, L+64 a payload (96).
  */
 LOCAL_FUNCTION lantern_node_request
-    ENTER 160
+    ENTER (160 + 16)
     mov     x21, x0
     ldr     x9, [x21, #NodeStream_state]    /* a request already answered: nothing */
     cmp     x9, #NODE_STREAM_EOF
@@ -6661,7 +6661,7 @@ LOCAL_FUNCTION lantern_node_request
     bl      lantern_node_out_handle
     mov     x0, x21
     bl      lantern_node_drop_stream
-    LEAVE 160
+    LEAVE (160 + 16)
 10: cmp     x22, #REQRESP_PING
     b.ne    20f
     ldr     x9, [x19, #Node_metadata_seq]   /* Ping: our seq_number */
@@ -6671,7 +6671,7 @@ LOCAL_FUNCTION lantern_node_request
     add     x2, sp, #(L + 64)
     mov     x3, #8
     bl      lantern_node_respond
-    LEAVE 160
+    LEAVE (160 + 16)
 20: ldr     x0, [x21, #NodeStream_peer]     /* Status: the peer's, then ours */
     mov     x1, x27
     mov     x2, x25
@@ -6683,10 +6683,10 @@ LOCAL_FUNCTION lantern_node_request
     add     x2, sp, #(L + 64)
     mov     x3, x25
     bl      lantern_node_respond
-    LEAVE 160
+    LEAVE (160 + 16)
 50: add     x0, sp, #(L + 64)               /* MetaData: seq_number, attnets, syncnets, custody_group_count */
     mov     x1, #32
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 160)
     ldr     x9, [x19, #Node_metadata_seq]
     ldr     x10, [x19, #Node_attnets]
     stp     x9, x10, [sp, #(L + 64)]
@@ -6709,7 +6709,7 @@ LOCAL_FUNCTION lantern_node_request
     mov     x1, #0
     add     x2, sp, #(L + 64)
     bl      lantern_node_respond
-    LEAVE 160
+    LEAVE (160 + 16)
 60: ldp     x25, x26, [x27]             /* BlocksByRange: start_slot, count; from the lower of earliest_slot and backfill_slot */
     ldr     x9, [x19, #Node_earliest_slot]
     ldr     x10, [x19, #Node_backfill_slot]
@@ -6950,13 +6950,13 @@ LOCAL_FUNCTION lantern_node_request
     str     xzr, [x21, #NodeStream_next]
     mov     x9, #NODE_STREAM_SERVE
     str     x9, [x21, #NodeStream_state]
-    LEAVE 160
+    LEAVE (160 + 16)
 78: mov     x0, #LIBP2P_EVENT_STREAM_CLOSE  /* no block: an empty answer */
     ldr     x1, [x21, #NodeStream_handle]
     bl      lantern_node_out_handle
     mov     x0, x21
     bl      lantern_node_drop_stream
-    LEAVE 160
+    LEAVE (160 + 16)
 94: ldr     x26, [x27, #32]                 /* BlocksByHead: the ancestry of beacon_root, from it, in descending slot order */
     bl      lantern_node_max_blocks                 /* at most count, the limit, and the room of the list */
     cmp     x26, x0
@@ -7362,18 +7362,18 @@ LOCAL_FUNCTION lantern_node_request
 80: ldr     x9, [x21, #NodeStream_state]    /* more bytes come, unless the peer closed */
     cmp     x9, #NODE_STREAM_EOF
     b.eq    90f
-    LEAVE 160
+    LEAVE (160 + 16)
 90: mov     x1, #1                          /* InvalidRequest */
 91: mov     x0, x21
     mov     x2, sp
     mov     x3, #0
     bl      lantern_node_respond
-99: LEAVE 160
+99: LEAVE (160 + 16)
 55: mov     x0, x21                         /* a light client method: its work */
     mov     x1, x27
     mov     x2, x25
     bl      lantern_node_lc_request
-    LEAVE 160
+    LEAVE (160 + 16)
 END_FUNCTION lantern_node_request
 
 /*
@@ -7607,7 +7607,7 @@ END_FUNCTION lantern_node_sub
  * x21 out, x22 the slot. Locals: L an epoch, L+8 a ForkDigest, L+16 a slot.
  */
 LOCAL_FUNCTION lantern_node_status_bytes
-    ENTER 32
+    ENTER (32 + 16)
     mov     x21, x0
     mov     x0, x20
     bl      lantern_node_store_slot
@@ -7641,7 +7641,7 @@ LOCAL_FUNCTION lantern_node_status_bytes
     cbnz    x9, 2f
     add     x0, x21, #4
     mov     x1, #32
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 32)
 2:  add     x0, x21, #44                    /* head_root, head_slot */
     add     x1, x19, #Node_head_root
     mov     x2, #32
@@ -7678,7 +7678,7 @@ LOCAL_FUNCTION lantern_node_status_bytes
     add     x1, sp, #(L + 16)
     mov     x2, #8
     bl      lantern_copy
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_node_status_bytes
 
 /*
@@ -7837,7 +7837,7 @@ END_FUNCTION lantern_node_enr_pair
  * node's Status (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER 144
+    ENTER (144 + 16)
     add     x21, x0, #NodeEvent_bytes
     ldr     x25, [x23]
     MOVQ    x9, DISCV5_ENR_SIZE + DISCV5_ENR_SCRATCH    /* the Enr and its scratch at the end of scratch */
@@ -7978,7 +7978,7 @@ LOCAL_FUNCTION lantern_node_enr
     str     x9, [x27, #LIBP2P_EV_DIAL_ID_LEN]
     add     x0, x27, #LIBP2P_EV_DIAL_ID
     mov     x1, #48
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 144)
     add     x0, x27, #LIBP2P_EV_DIAL_ID
     add     x1, sp, #L
     mov     x2, #39
@@ -7989,7 +7989,7 @@ LOCAL_FUNCTION lantern_node_enr
     add     x9, x9, #1
     str     x9, [x19, #Node_dialing]
 9:  str     x25, [x23]
-    LEAVE 144
+    LEAVE (144 + 16)
 END_FUNCTION lantern_node_enr
 
 /*
@@ -9052,7 +9052,7 @@ END_FUNCTION lantern_node_subscribe
  * bytes', x28 the data's ByteList. Locals: L a GossipTopic, L+24 the message-id, L+48 a length.
  */
 LOCAL_FUNCTION lantern_node_message
-    ENTER 64
+    ENTER (64 + 16)
     mov     x21, x0
     mov     x22, x1
     ldr     x26, [x23]
@@ -9133,7 +9133,7 @@ LOCAL_FUNCTION lantern_node_message
     str     x10, [x19, #(Node_messages + 8)]
     mov     x0, x25
     mov     x1, #NodeMessage__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 64)
     ldr     x9, [x21, #LIBP2P_ACT_HANDLE]
     ldr     x10, [x21, #LIBP2P_ACT_MSG_PEER]
     stp     x9, x10, [x25, #NodeMessage_handle]
@@ -9199,7 +9199,7 @@ LOCAL_FUNCTION lantern_node_message
     mov     x1, x27
     bl      lantern_node_message_bytes
 99: str     x26, [x23]
-    LEAVE 64
+    LEAVE (64 + 16)
 END_FUNCTION lantern_node_message
 
 /*
@@ -9665,7 +9665,7 @@ END_FUNCTION lantern_node_end_stream
  * a ByteList of the protocol ID (152), L+216 the tag, L+224 the NodeResponse's index + 1, or 0.
  */
 LOCAL_FUNCTION lantern_node_open
-    ENTER 240
+    ENTER (240 + 16)
     stp     x0, x1, [sp, #(L + 48)]
     mov     x26, x2
     mov     x27, x3
@@ -9711,7 +9711,7 @@ LOCAL_FUNCTION lantern_node_open
     bl      lantern_copy
     mov     x0, x21                         /* the entry, its list empty */
     mov     x1, #NodeStream__fixed
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 240)
     ldr     x9, [x19, #Node_stream_bytes]
     sub     x9, x9, #NodeStream_list
     mov     x10, #24
@@ -9753,7 +9753,7 @@ LOCAL_FUNCTION lantern_node_open
     stp     x9, x10, [x22, #32]
     add     x0, x22, #48
     mov     x1, #128
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 240)
     add     x0, x22, #48
     add     x1, sp, #(L + 88)
     ldr     x2, [sp, #(L + 80)]
@@ -9785,10 +9785,10 @@ LOCAL_FUNCTION lantern_node_open
     str     x9, [x19, #(Node_streams + 8)]
     str     x25, [x23]
     mov     x0, x21
-    LEAVE 240
+    LEAVE (240 + 16)
 8:  str     x25, [x23]
     mov     x0, #0
-    LEAVE 240
+    LEAVE (240 + 16)
 END_FUNCTION lantern_node_open
 
 /* x0 = the ByteList that holds the bytes of the stream entry x0: its NodeResponse's list, else its own. Uses x9, x10, x16. */
@@ -11006,7 +11006,7 @@ END_FUNCTION lantern_node_sync
  * method, x26 version, x27 the state. Locals: L a Status (96).
  */
 LOCAL_FUNCTION lantern_node_notice
-    ENTER 96
+    ENTER (96 + 16)
     mov     x21, x0
     mov     x27, x1
     ldr     x9, [x21, #LIBP2P_ACT_KIND]
@@ -11015,12 +11015,12 @@ LOCAL_FUNCTION lantern_node_notice
     mov     x0, x21
     mov     x1, x27
     bl      lantern_node_message
-    LEAVE 96
+    LEAVE (96 + 16)
 60: cmp     x9, #LIBP2P_ACTION_MESSAGE_STATUS
     b.ne    62f
     mov     x0, x21
     bl      lantern_node_message_status
-    LEAVE 96
+    LEAVE (96 + 16)
 62: cmp     x9, #LIBP2P_ACTION_STREAM_OPENED
     b.ne    63f
     ldr     x0, [x21, #LIBP2P_ACT_SO_TAG]   /* the node's request stream: the request, then the close of our side */
@@ -11030,7 +11030,7 @@ LOCAL_FUNCTION lantern_node_notice
     mov     x0, #LIBP2P_EVENT_STREAM_RESET  /* a tag of no stream of the node: the stream goes */
     ldr     x1, [x21, #LIBP2P_ACT_STREAM]
     bl      lantern_node_out_handle
-    LEAVE 96
+    LEAVE (96 + 16)
 620: mov    x22, x1
     ldr     x9, [x21, #LIBP2P_ACT_STREAM]
     str     x9, [x22, #NodeStream_handle]
@@ -11063,7 +11063,7 @@ LOCAL_FUNCTION lantern_node_notice
     mov     x2, x26
     bl      lantern_copy
     str     xzr, [x22, #(NodeStream_list + 16)]
-69: LEAVE 96
+69: LEAVE (96 + 16)
 66: mov     x0, #24
     bl      lantern_node_out
     cbz     x0, 68f
@@ -11072,13 +11072,13 @@ LOCAL_FUNCTION lantern_node_notice
     stp     x9, x10, [x0]
     ldr     x10, [x22, #NodeStream_handle]
     str     x10, [x0, #16]
-    LEAVE 96
+    LEAVE (96 + 16)
 68: mov     x0, #LIBP2P_EVENT_STREAM_RESET  /* no room: a reset */
     ldr     x1, [x22, #NodeStream_handle]
     bl      lantern_node_out_handle
     mov     x0, x22
     bl      lantern_node_end_stream
-    LEAVE 96
+    LEAVE (96 + 16)
 63: cmp     x9, #LIBP2P_ACTION_STREAM_FAILED
     b.ne    61f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]   /* its tag */
@@ -11087,7 +11087,7 @@ LOCAL_FUNCTION lantern_node_notice
     b.eq    69b
     mov     x0, x1
     bl      lantern_node_end_stream
-    LEAVE 96
+    LEAVE (96 + 16)
 61: cmp     x9, #LIBP2P_ACTION_PEER_CONNECTED
     b.ne    64f
     ldr     x10, [x21, #LIBP2P_ACT_PC_TAG]  /* a dial of the node ends */
@@ -11109,14 +11109,14 @@ LOCAL_FUNCTION lantern_node_notice
 651: mov    x0, #LIBP2P_EVENT_DISCONNECT
     ldr     x1, [x21, #LIBP2P_ACT_PEER]
     bl      lantern_node_out_handle
-    LEAVE 96
+    LEAVE (96 + 16)
 652: mov    x13, #NodePeer__mem
 1:  madd    x22, x11, x13, x10
     add     x11, x11, #1
     str     x11, [x19, #(Node_peers + 8)]
     mov     x0, x22
     mov     x1, #NodePeer__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 96)
     ldr     x9, [x21, #LIBP2P_ACT_PEER]
     str     x9, [x22, #NodePeer_handle]
     ldr     x9, [x21, #LIBP2P_ACT_PC_DIRECTION]
@@ -11154,7 +11154,7 @@ LOCAL_FUNCTION lantern_node_notice
     ldr     x2, [x22, #NodePeer_handle]
     add     x3, sp, #L
     bl      lantern_node_open
-    LEAVE 96
+    LEAVE (96 + 16)
 64: cmp     x9, #LIBP2P_ACTION_DIAL_FAILED
     b.ne    10f
     ldr     x10, [x21, #LIBP2P_ACT_TAG]     /* a dial of the node ends */
@@ -11164,7 +11164,7 @@ LOCAL_FUNCTION lantern_node_notice
     cbz     x10, 69b
     sub     x10, x10, #1
     str     x10, [x19, #Node_dialing]
-    LEAVE 96
+    LEAVE (96 + 16)
 10: cmp     x9, #LIBP2P_ACTION_PEER_DISCONNECTED
     b.ne    20f
     ldr     x0, [x21, #LIBP2P_ACT_PEER]
@@ -11173,7 +11173,7 @@ LOCAL_FUNCTION lantern_node_notice
     b.eq    19f
     mov     x0, x1
     bl      lantern_node_drop_peer
-19: LEAVE 96
+19: LEAVE (96 + 16)
 20: cmp     x9, #LIBP2P_ACTION_STREAM_INBOUND
     b.ne    30f
     ldr     x0, [x21, #LIBP2P_ACT_SI_PROTOCOL]      /* a request stream: its entry, or a reset */
@@ -11205,11 +11205,11 @@ LOCAL_FUNCTION lantern_node_notice
     str     xzr, [x22, #(NodeStream_list + 16)]
     mov     x0, x22
     bl      lantern_node_request
-    LEAVE 96
+    LEAVE (96 + 16)
 28: mov     x0, #LIBP2P_EVENT_STREAM_RESET
     ldr     x1, [x21, #LIBP2P_ACT_STREAM]
     bl      lantern_node_out_handle
-    LEAVE 96
+    LEAVE (96 + 16)
 30: cmp     x9, #LIBP2P_ACTION_STREAM_DATA
     b.ne    40f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]   /* request bytes: kept, then read */
@@ -11248,15 +11248,15 @@ LOCAL_FUNCTION lantern_node_notice
     cmp     x9, #NODE_STREAM_RESPONSE
     b.ne    37f
     bl      lantern_node_response                   /* response bytes of the node's request */
-    LEAVE 96
+    LEAVE (96 + 16)
 37: bl      lantern_node_request
-39: LEAVE 96
+39: LEAVE (96 + 16)
 38: mov     x0, #LIBP2P_EVENT_STREAM_RESET  /* more than the room: a reset */
     ldr     x1, [x22, #NodeStream_handle]
     bl      lantern_node_out_handle
     mov     x0, x22
     bl      lantern_node_end_stream
-    LEAVE 96
+    LEAVE (96 + 16)
 40: cmp     x9, #LIBP2P_ACTION_STREAM_EOF
     b.ne    50f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]
@@ -11270,14 +11270,14 @@ LOCAL_FUNCTION lantern_node_notice
     str     x9, [x1, #NodeStream_next]
     mov     x0, x1
     bl      lantern_node_response
-    LEAVE 96
+    LEAVE (96 + 16)
 41: cmp     x9, #NODE_STREAM_EOF            /* while its request is read */
     b.hi    49f
     mov     x9, #NODE_STREAM_EOF
     str     x9, [x1, #NodeStream_state]
     mov     x0, x1
     bl      lantern_node_request
-49: LEAVE 96
+49: LEAVE (96 + 16)
 50: cmp     x9, #LIBP2P_ACTION_STREAM_RESET
     b.ne    59f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]
@@ -11286,7 +11286,7 @@ LOCAL_FUNCTION lantern_node_notice
     b.eq    59f
     mov     x0, x1
     bl      lantern_node_end_stream
-59: LEAVE 96
+59: LEAVE (96 + 16)
 END_FUNCTION lantern_node_notice
 
 /* x0 = the WAKEUP time of the libp2p actions in the ByteList x0, after their application notices, of the libp2p state x1. x21 an action, x22 the end, x25 the time, x26 the state. */
@@ -11453,7 +11453,7 @@ END_FUNCTION lantern_node_p2p_round
  * L+16 a ByteList of an ID.
  */
 FUNCTION lantern_node_protocols
-    ENTER 176
+    ENTER (176 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, #0
@@ -11480,7 +11480,7 @@ FUNCTION lantern_node_protocols
     stp     x0, x1, [sp, #L]
     mov     x0, x23
     mov     x1, #LIBP2P_PROTO_SIZE
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 176)
     mov     x9, #(24 + 128)
     mov     x10, #24
     stp     x9, x10, [sp, #(L + 16)]
@@ -11497,9 +11497,9 @@ FUNCTION lantern_node_protocols
     add     x22, x22, #1
     b       3b
 7:  mov     x0, #LANTERN_OK
-    LEAVE 176
+    LEAVE (176 + 16)
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 176
+    LEAVE (176 + 16)
 END_FUNCTION lantern_node_protocols
 
 /*
@@ -12366,7 +12366,7 @@ node_upgrade_room:
     .quad 1024, 2048, 64, 1024, 64, 64, 4, 4096, 1024, 1024
 
 FUNCTION lantern_node_run
-    ENTER 208
+    ENTER (208 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x3
@@ -12374,9 +12374,9 @@ FUNCTION lantern_node_run
     stp     x2, x5, [sp, #(L + 64)]         /* seen, state_b, state_c, settings */
     str     x6, [sp, #(L + 80)]
     mov     x23, x7
-    ldp     x9, x24, [sp, #(96 + 208)]      /* the ninth to eleventh arguments */
+    ldp     x9, x24, [sp, #(96 + 224)]      /* the ninth to eleventh arguments */
     str     x9, [sp, #(L + 88)]
-    ldr     x25, [sp, #(96 + 208 + 16)]
+    ldr     x25, [sp, #(96 + 224 + 16)]
     ldr     x26, [x25]                      /* the event's room */
     cmp     x26, #NODE_EV_WORK_DONE_SIZE
     b.lo    7f
@@ -12389,7 +12389,7 @@ FUNCTION lantern_node_run
     .endr
     add     x0, x25, #NodeEvent_result
     mov     x1, #(NODE_EV_WORK_DONE_SIZE - NodeEvent_result)
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 208)
     ldr     x9, [x21, #NodeAction_work_kind]
     sub     x10, x9, #NODE_WORK_LC_BLOCK    /* the light client works: of the light client store, state_c */
     cmp     x10, #(NODE_WORK_LC_PUBLISH - NODE_WORK_LC_BLOCK)
@@ -12404,7 +12404,7 @@ FUNCTION lantern_node_run
     mov     x6, x24
     mov     x7, x25
     bl      lantern_node_run_lc
-    LEAVE 208
+    LEAVE (208 + 16)
 5:  cmp     x9, #NODE_WORK_IMPORT_BLOCK
     b.ne    10f
     ldr     x9, [x19, #Node_flags]          /* IMPORT_BLOCK: the options, then the fork's on_block */
@@ -12467,7 +12467,7 @@ FUNCTION lantern_node_run
     b.ne    972f
     str     x0, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 972: cbnz   x0, 973f                        /* valid: the counts of its votes */
     ldr     x9, [x25, #NodeEvent_result]
     cbnz    x9, 973f
@@ -12475,15 +12475,15 @@ FUNCTION lantern_node_run
     mov     x1, x25
     bl      lantern_node_vote_counts
     mov     x0, #LANTERN_OK
-973: LEAVE 208
+973: LEAVE (208 + 16)
 18: mov     x9, #LANTERN_INVALID_ENCODING
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 19: mov     x9, #LANTERN_INVALID_SLOT
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 10: sub     x10, x9, #NODE_WORK_IMPORT_ENVELOPE
     cmp     x10, #(NODE_WORK_PTC_MESSAGE - NODE_WORK_IMPORT_ENVELOPE)
     b.hi    102f
@@ -12513,14 +12513,14 @@ FUNCTION lantern_node_run
     mov     x4, x24
     add     x5, x25, #NodeEvent_result
     CALL_GLOBAL lantern_gloas_node_import_envelope
-    LEAVE 208
+    LEAVE (208 + 16)
 101: mov    x0, x20                         /* PTC_MESSAGE: on_payload_attestation_message from the wire */
     mov     x1, x23
     mov     x2, x22
     mov     x3, x24
     add     x4, x25, #NodeEvent_result
     CALL_GLOBAL lantern_gloas_node_ptc_message
-    LEAVE 208
+    LEAVE (208 + 16)
 102: cmp    x9, #NODE_WORK_JUSTIFIED_STATE
     b.ne    20f
     ldr     x0, [x22, #NODE_STATE_SLOT]     /* JUSTIFIED_STATE: the fork of the state's slot */
@@ -12530,7 +12530,7 @@ FUNCTION lantern_node_run
     mov     x0, x20
     mov     x1, x22
     FORK_CALL store_justified_checkpoint_state
-    LEAVE 208
+    LEAVE (208 + 16)
 20: cmp     x9, #NODE_WORK_TARGET_STATE
     b.ne    30f
     ldr     x0, [x22, #NODE_STATE_SLOT]     /* TARGET_STATE: store_target_checkpoint_state of the checkpoint */
@@ -12548,7 +12548,7 @@ FUNCTION lantern_node_run
     mov     x3, x24
     add     x4, x25, #NodeEvent_result
     FORK_CALL store_target_checkpoint_state
-    LEAVE 208
+    LEAVE (208 + 16)
 30: cmp     x9, #NODE_WORK_ATTESTATION
     b.ne    40f
     ldr     x9, [x23, #16]                  /* ATTESTATION: the fork of its slot */
@@ -12568,7 +12568,7 @@ FUNCTION lantern_node_run
     add     x5, x25, #NodeEvent_result
     add     x6, x25, #NodeEvent_checkpoint
     FORK_CALL node_attestation
-    LEAVE 208
+    LEAVE (208 + 16)
 40: cmp     x9, #NODE_WORK_ATTESTER_SLASHING
     b.ne    50f
     mov     x0, x20                         /* ATTESTER_SLASHING: the fork of the store's slot */
@@ -12589,11 +12589,11 @@ FUNCTION lantern_node_run
     mov     x3, x24
     add     x4, x25, #NodeEvent_result
     FORK_CALL node_attester_slashing
-99: LEAVE 208
+99: LEAVE (208 + 16)
 42: mov     x9, #LANTERN_NEED_JUSTIFIED_STATE
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 50: cmp     x9, #NODE_WORK_SERVE
     b.ne    60f
     ldr     x10, [x21, #NodeAction_arg]     /* SERVE: the chunk of the block's or sidecar's bytes, with room for it */
@@ -12701,7 +12701,7 @@ FUNCTION lantern_node_run
     add     x9, x9, #NodeEvent_chunk
     str     x9, [x25]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 60: cmp     x9, #NODE_WORK_GOSSIP
     b.ne    70f
     ldr     x9, [x21, #NodeAction_target]   /* GOSSIP of a local message (node.md, Local messages): room for its bytes */
@@ -12805,15 +12805,15 @@ FUNCTION lantern_node_run
     ldr     x1, [x25]
     sub     x1, x1, #(NodeEvent_chunk + 24)
     sub     x1, x1, x2
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 208)
     mov     x0, #LANTERN_OK
-67: LEAVE 208
+67: LEAVE (208 + 16)
 68: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE (208 + 16)
 69: mov     x9, #LANTERN_GOSSIP_IGNORE
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 70: cmp     x9, #NODE_WORK_SYNC_BLOCK
     b.ne    80f
     ldr     x9, [x23, #16]                  /* SYNC_BLOCK: node_block_root of the fork of its slot */
@@ -12832,7 +12832,7 @@ FUNCTION lantern_node_run
     add     x4, x25, #NodeEvent_index
     add     x5, x25, #NodeEvent_hash
     FORK_CALL node_block_root
-    LEAVE 208
+    LEAVE (208 + 16)
 80: cmp     x9, #NODE_WORK_BLOB
     b.ne    82f
     ldr     x10, [x21, #NodeAction_arg]
@@ -12856,11 +12856,11 @@ FUNCTION lantern_node_run
     cmp     x15, #FORK_DENEB
     b.ne    81f
     CALL_GLOBAL lantern_deneb_node_blob_sidecar
-    LEAVE 208
+    LEAVE (208 + 16)
 81: cmp     x15, #FORK_ELECTRA
     b.ne    18b
     CALL_GLOBAL lantern_electra_node_blob_sidecar
-    LEAVE 208
+    LEAVE (208 + 16)
 88: ldr     x9, [x23, #16]                  /* arg 1: node_column_sidecar, of a slot of fulu; gloas with state_a */
     cmp     x9, #(NODE_COLUMN_HEADER + 8)
     b.lo    18b
@@ -12881,7 +12881,7 @@ FUNCTION lantern_node_run
     add     x4, x25, #NodeEvent_result
     add     x5, x25, #NodeEvent_root
     CALL_GLOBAL lantern_fulu_node_column_sidecar
-    LEAVE 208
+    LEAVE (208 + 16)
 806: ldr    x0, [x9, #NODE_COLUMN_GLOAS_SLOT]  /* gloas: its first offset is its fixed size */
     add     x1, x19, #Node_config
     bl      lantern_node_fork
@@ -12896,7 +12896,7 @@ FUNCTION lantern_node_run
     add     x5, x25, #NodeEvent_root
     mov     x6, x22
     CALL_GLOBAL lantern_gloas_node_column_sidecar
-    LEAVE 208
+    LEAVE (208 + 16)
 82: cmp     x9, #NODE_WORK_NEW_PAYLOAD
     b.ne    83f
     cbnz    x22, 821f                       /* gloas: an envelope, with its block's post-state */
@@ -13102,22 +13102,22 @@ FUNCTION lantern_node_run
     add     x9, x9, x11
     str     x9, [x25]
 841: mov    x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 842: mov    x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE (208 + 16)
 85: str     x27, [x24]                      /* a status, with the scratch's size back */
-    LEAVE 208
+    LEAVE (208 + 16)
 832: str    x27, [x24]                      /* too little room, with the scratch's size back */
     mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE (208 + 16)
 86: mov     x9, #LANTERN_NO_PAYLOAD
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 87: mov     x9, #LANTERN_INVALID_UNKNOWN_BLOCK
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 830: cmp    x9, #NODE_WORK_PREPARE_PAYLOAD
     b.ne    890f
     cbz     x22, 837f                       /* PREPARE_PAYLOAD: of the fork of the state's slot; the state at L+32 */
@@ -13269,19 +13269,19 @@ FUNCTION lantern_node_run
     b       836f
 838: str    x0, [x25, #NodeEvent_result]     /* a failed check: the result */
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 836: mov    x9, #LANTERN_NO_PAYLOAD
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 837: mov    x0, #LANTERN_INVALID_EVENT
-    LEAVE 208
+    LEAVE (208 + 16)
 835: str    x27, [x24]                      /* a status, with the scratch's size back */
-    LEAVE 208
+    LEAVE (208 + 16)
 839: mov    x9, #LANTERN_INVALID_UNKNOWN_BLOCK
     str     x9, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 890: cmp    x9, #NODE_WORK_PRODUCE_CHECK
     b.ne    8410f
     cbz     x22, 837b                       /* PRODUCE_CHECK: lantern_node_produce_check of the request in the entry's cursor */
@@ -13303,7 +13303,7 @@ FUNCTION lantern_node_run
     cbz     x0, 8403f
     str     x0, [x25, #NodeEvent_result]    /* no BuilderConfig: LANTERN_INVALID_ENCODING */
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8403: add   x9, x25, #NodeEvent_chunk       /* the sizes of the list and the event */
     ldr     x10, [x9, #16]
     add     x10, x10, #(24 + 7)
@@ -13330,7 +13330,7 @@ FUNCTION lantern_node_run
     b.eq    8401f
     str     x0, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-8401: LEAVE 208
+8401: LEAVE (208 + 16)
 8410: cmp   x9, #NODE_WORK_GET_PAYLOAD
     b.ne    8420f
     ldr     x9, [x21, #NodeAction_target]   /* GET_PAYLOAD: engine_getPayload of the fork of the entry's slot */
@@ -13403,11 +13403,11 @@ FUNCTION lantern_node_run
     add     x10, x10, #NodeEvent_chunk
     str     x10, [x25]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8418: str   x27, [x24]
-    LEAVE 208
+    LEAVE (208 + 16)
 8419: mov   x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE (208 + 16)
 8420: cmp   x9, #NODE_WORK_PRODUCE_FOLD
     b.ne    8425f
     cbz     x22, 837b                       /* PRODUCE_FOLD: lantern_node_produce_fold of the pool entry in state_b, into the draft in place */
@@ -13429,7 +13429,7 @@ FUNCTION lantern_node_run
     b.eq    8449f
     str     x0, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8425: cmp   x9, #NODE_WORK_PRODUCE_ETH1
     b.ne    8426f
     cbz     x22, 837b                       /* PRODUCE_ETH1: lantern_node_produce_eth1 into the draft, from the snapshot in state_b */
@@ -13450,7 +13450,7 @@ FUNCTION lantern_node_run
     b.eq    8449f
     str     x0, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8426: cmp   x9, #NODE_WORK_ETH1_CHECK
     b.ne    8427f
     cbz     x22, 837b                       /* ETH1_CHECK: lantern_node_eth1_check, its two words at index and checkpoint */
@@ -13465,7 +13465,7 @@ FUNCTION lantern_node_run
     str     x9, [x25, #NodeEvent_index]
     str     x10, [x25, #NodeEvent_checkpoint]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8427: cmp   x9, #NODE_WORK_ARCHIVE_LOAD
     b.ne    8428f
     cbz     x22, 837b                       /* ARCHIVE_LOAD: the state of a Db state record into state_a */
@@ -13480,7 +13480,7 @@ FUNCTION lantern_node_run
     b.eq    8449f
     str     x0, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8428: cmp   x9, #NODE_WORK_CUSTODY
     b.ne    8429f
     cbz     x22, 837b                       /* CUSTODY: lantern_node_custody with the store's epoch, its count at NodeEvent_index */
@@ -13501,7 +13501,7 @@ FUNCTION lantern_node_run
     ldr     x9, [sp, #(L + 104)]
     str     x9, [x25, #NodeEvent_index]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8429: cmp   x9, #NODE_WORK_RECONSTRUCT
     b.ne    8430f
     cbz     x23, 837b                       /* RECONSTRUCT: lantern_node_reconstruct of data into state_b */
@@ -13515,7 +13515,7 @@ FUNCTION lantern_node_run
     b.eq    8449f
     str     x0, [x25, #NodeEvent_result]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8430: cmp   x9, #NODE_WORK_PRODUCE_BLOCK
     b.ne    8445f
     cbz     x22, 837b                       /* PRODUCE_BLOCK: lantern_node_produce_block, as a ByteList at NodeEvent_chunk */
@@ -13557,7 +13557,7 @@ FUNCTION lantern_node_run
     cbz     x0, 8441f
     str     x0, [x25, #NodeEvent_result]    /* a failed check: the result, no bytes */
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8441: add   x9, x25, #NodeEvent_chunk       /* the sizes of the list and the event */
     ldr     x10, [x9, #16]
     add     x10, x10, #(24 + 7)
@@ -13566,7 +13566,7 @@ FUNCTION lantern_node_run
     add     x10, x10, #NodeEvent_chunk
     str     x10, [x25]
     mov     x0, #LANTERN_OK
-8449: LEAVE 208
+8449: LEAVE (208 + 16)
 8445: cmp   x9, #NODE_WORK_PRODUCE_BID
     b.ne    8450f
     cbz     x22, 837b                       /* PRODUCE_BID: the bid's JSON of the answer, lantern_node_produce_bid as a ByteList at NodeEvent_chunk */
@@ -13666,7 +13666,7 @@ FUNCTION lantern_node_run
     b       8441b
 8458: str   x0, [x25, #NodeEvent_result]    /* a failed check: the result, no bytes */
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 16)
 8460: cmp   x9, #NODE_WORK_PUBLISH_CHECK
     b.ne    8470f
     cbz     x22, 837b                       /* PUBLISH_CHECK: lantern_node_publish_check, then the block's bytes at NodeEvent_chunk */
@@ -13732,7 +13732,7 @@ FUNCTION lantern_node_run
     str     x10, [sp, #(L + 176)]
     mov     x0, x10
     MOVQ    x1, JSON_CURSOR_SIZE
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 208)
     add     x9, x25, #NodeEvent_chunk
     ldr     x10, [sp, #(L + 176)]
     sub     x10, x10, x9
@@ -13782,7 +13782,7 @@ FUNCTION lantern_node_run
 8473: cmp   x0, #LANTERN_BUFFER_TOO_SMALL
     b.eq    8449b
     cbnz    x0, 8458b
-    LEAVE 208
+    LEAVE (208 + 16)
 8480: cmp   x9, #NODE_WORK_PUBLISH_SIDECAR
     b.ne    8490f
     ldr     x10, [sp, #(L + 72)]            /* PUBLISH_SIDECAR: the sidecar arg of state_b, as a ByteList at NodeEvent_chunk */
@@ -13851,7 +13851,7 @@ FUNCTION lantern_node_run
     mov     x3, x24
     add     x4, x25, #NodeEvent_result
     FORK_CALL process_slots
-    LEAVE 208
+    LEAVE (208 + 16)
 90: cmp     x9, #NODE_WORK_UPGRADE
     b.ne    97f
     ldr     x15, [x21, #NodeAction_arg]     /* UPGRADE: node_upgrade of the fork arg, of a state at its first slot */
@@ -13875,7 +13875,7 @@ FUNCTION lantern_node_run
     mov     x3, x24
     ldr     x4, [sp, #(L + 72)]
     FORK_CALL node_upgrade
-    LEAVE 208
+    LEAVE (208 + 16)
 97: cmp     x9, #NODE_WORK_REPLAY
     b.ne    971f
     ldr     x9, [x23, #16]                  /* REPLAY: node_replay of the fork of the block's slot, of a state of that fork */
@@ -13899,14 +13899,14 @@ FUNCTION lantern_node_run
     mov     x3, x24
     add     x4, x25, #NodeEvent_result
     FORK_CALL node_replay
-    LEAVE 208
+    LEAVE (208 + 16)
 971: cmp    x9, #NODE_WORK_BLOCK_ATTESTATION
     ccmp    x9, #NODE_WORK_BLOCK_SLASHING, #4, ne
     ccmp    x9, #NODE_WORK_GOSSIP_VOTE, #4, ne
     b.ne    974f
     mov     x0, x9                          /* BLOCK_ATTESTATION, BLOCK_SLASHING */
     bl      lantern_node_run_vote
-    LEAVE 208
+    LEAVE (208 + 16)
 974: cmp    x9, #NODE_WORK_BACKFILL
     b.ne    975f
     ldr     x9, [x23, #16]                  /* BACKFILL: its root, then the signature with state_a */
@@ -13918,7 +13918,7 @@ FUNCTION lantern_node_run
     mov     x2, x24
     mov     x3, x25
     bl      lantern_node_run_backfill
-    LEAVE 208
+    LEAVE (208 + 16)
 975: cmp    x9, #NODE_WORK_API_ENCODE
     b.ne    976f
     mov     x0, x19                         /* API_ENCODE: the response of an answer; the seen in x8 */
@@ -13931,7 +13931,7 @@ FUNCTION lantern_node_run
     mov     x7, x26
     add     x8, sp, #(L + 64)               /* the seen, state_b and state_c */
     bl      lantern_node_api_run
-    LEAVE 208
+    LEAVE (208 + 16)
 976: cmp    x9, #NODE_WORK_API_CHUNK
     b.ne    977f
     mov     x0, x19                         /* API_CHUNK: the next chunk of a stream */
@@ -13942,7 +13942,7 @@ FUNCTION lantern_node_run
     mov     x5, x26
     mov     x6, x22
     bl      lantern_node_api_chunk_run
-    LEAVE 208
+    LEAVE (208 + 16)
 977: cmp    x9, #NODE_WORK_API_EVENT
     b.ne    978f
     mov     x0, x19                         /* API_EVENT: the text of an event */
@@ -13954,7 +13954,7 @@ FUNCTION lantern_node_run
     mov     x6, x26
     ldr     x7, [sp, #(L + 80)]
     bl      lantern_node_api_event_run
-    LEAVE 208
+    LEAVE (208 + 16)
 978: cmp    x9, #NODE_WORK_API_SUBMIT
     b.ne    979f
     mov     x0, x19                         /* API_SUBMIT: the operations of a body, checked */
@@ -13967,7 +13967,7 @@ FUNCTION lantern_node_run
     mov     x7, x25
     mov     x8, x26
     bl      lantern_node_api_submit_run
-    LEAVE 208
+    LEAVE (208 + 16)
 979: cmp    x9, #NODE_WORK_POOL_CHECK
     b.ne    9780f
     cbz     x22, 8f                         /* POOL_CHECK: the gossip validation of the bytes, with an empty Seen */
@@ -14054,7 +14054,7 @@ FUNCTION lantern_node_run
 9781: mov   x9, #LANTERN_GOSSIP_IGNORE
     str     x9, [x25, #NodeEvent_result]
 9783: mov   x0, #LANTERN_OK
-9784: LEAVE 208
+9784: LEAVE (208 + 16)
 9780: cmp   x9, #NODE_WORK_API_LOOKUP
     b.ne    8f
     mov     x0, x19                         /* API_LOOKUP: the slot of a state root */
@@ -14063,11 +14063,11 @@ FUNCTION lantern_node_run
     mov     x3, x24
     mov     x4, x25
     bl      lantern_node_api_lookup_run
-    LEAVE 208
+    LEAVE (208 + 16)
 8:  mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 208
+    LEAVE (208 + 16)
 7:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE (208 + 16)
 END_FUNCTION lantern_node_run
 
 /* The counts of the votes of the block in data x0, at NodeEvent_index and NodeEvent_root of the event x1. */

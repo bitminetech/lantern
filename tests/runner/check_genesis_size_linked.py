@@ -18,11 +18,12 @@ FN = "lantern_initialize_beacon_state_from_eth1_size"
 ENTRY = "lantern_phase0_initialize_beacon_state_from_eth1_size"
 CALLER = "lantern_phase0_initialize_beacon_state_from_eth1"
 # Fixed x86-64 initializer instructions from entry through the final argument setup.
+# The frame reserves two additional words for the aligned zero-span call.
 # Checking from entry excludes an E8 byte embedded in another instruction.
 X86_CALL_PREFIX = bytes.fromhex(
-    "53 55 41 54 41 55 41 56 41 57 48 83 ec 78 48 89 fb 48 8b 06 "
+    "53 55 41 54 41 55 41 56 41 57 48 81 ec 88 00 00 00 48 89 fb 48 8b 06 "
     "48 89 44 24 20 48 89 54 24 08 48 8b 01 48 89 04 24 48 89 44 24 58 "
-    "4c 89 c5 4d 89 cc 4c 8b ac 24 b0 00 00 00 4c 8b b4 24 b8 00 00 00 "
+    "4c 89 c5 4d 89 cc 4c 8b ac 24 c0 00 00 00 4c 8b b4 24 c8 00 00 00 "
     "49 8b 45 00 48 89 44 24 10 48 8d 7c 24 58 48 89 ee 48 8d 54 24 28"
 )
 BRANCH_SITES = (0x2E, 0x3A, 0x46, 0x58, 0x64, 0x76, 0x82, 0x94, 0xA0)

@@ -65,7 +65,7 @@ LOCAL_FUNCTION lantern_merkle_root
     mov     (%rbx), %r14
     lea     (L + 32)(%rsp), %rdi            # node = zero, in the pair's right half
     mov     $32, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 96)
     xor     %r15d, %r15d
 1:  cmp     %r12, %r15
     jae     4f
@@ -100,7 +100,7 @@ LOCAL_FUNCTION lantern_merkle_root
     COPY32  %rcx, %rax
     lea     (L + 32)(%rsp), %rdi
     mov     $32, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 96)
     mov     (%rbx), %rax
     mov     %rax, (L + 32)(%rsp)
     lea     L(%rsp), %rdi
@@ -112,10 +112,10 @@ END_FUNCTION lantern_merkle_root
 
 /* The zero hashes of levels 0 to MERKLE_DEPTH - 1 at rdi. rbx zeros, rbp level. Locals: L a pair (64). */
 LOCAL_FUNCTION lantern_merkle_zeros
-    ENTER 64
+    ENTER (64 + 16)
     mov     %rdi, %rbx
     mov     $32, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 64)
     mov     $1, %ebp
 1:  cmp     $MERKLE_DEPTH, %rbp
     jae     2f
@@ -134,7 +134,7 @@ LOCAL_FUNCTION lantern_merkle_zeros
     call    lantern_sha256_short
     inc     %rbp
     jmp     1b
-2:  LEAVE 64
+2:  LEAVE (64 + 16)
 END_FUNCTION lantern_merkle_zeros
 
 /* rcx = the bytes of an empty part of the genesis state with room rbp, for S7 deposits, rounded up to 8. */
@@ -203,7 +203,7 @@ SPEC_END initialize_beacon_state_from_eth1_size
  * Locals: L eth1_timestamp, L+8 size, L+16 result, L+24 root (32), L+56 count.
  */
 SPEC_FUNCTION initialize_beacon_state_from_eth1
-    ENTER 80
+    ENTER (80 + 16)
     mov     %rdi, %rbx
     mov     (%rsi), %rax
     mov     %rax, L(%rsp)
@@ -213,8 +213,8 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mov     %rax, (L + 56)(%rsp)
     mov     %r8, %rbp
     mov     %r9, %r12
-    mov     (80 + 96)(%rsp), %r13           # the seventh and eighth arguments
-    mov     (80 + 96 + 8)(%rsp), %r14
+    mov     (96 + 96)(%rsp), %r13           # the seventh and eighth arguments
+    mov     (96 + 96 + 8)(%rsp), %r14
     mov     (%r13), %rax
     mov     %rax, S9(%rsp)
     lea     (L + 56)(%rsp), %rdi
@@ -235,7 +235,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mov     %rax, S10(%rsp)                 # the extras, at the end of scratch
     lea     8(%r14), %rdi                   # state = BeaconState.empty(), after out's own size
     MOVQ    %rsi, BeaconState__fixed - 8
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 80)
     mov     L(%rsp), %rax                   # genesis_time = eth1_timestamp + GENESIS_DELAY
     add     CONFIG_GENESIS_DELAY(%r12), %rax
     jc      6f
@@ -257,7 +257,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     add     $(TREE_BYTES + ZEROS_BYTES), %r15
     mov     %r15, %rdi
     MOVQ    %rsi, BODY_BYTES
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 80)
     MOVQ    %rax, BeaconBlockBody__fixed
     mov     %rax, (%r15)
     .irp f, proposer_slashings, attester_slashings, attestations, deposits, voluntary_exits
@@ -371,11 +371,11 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
 8:  xor     %eax, %eax
 7:  mov     S9(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 80
+    LEAVE (80 + 16)
 6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     jmp     7b
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-10: LEAVE 80
+10: LEAVE (80 + 16)
 SPEC_END initialize_beacon_state_from_eth1
 
 .if (Validator__mem != 128) || (STATE_NESTED != -1)

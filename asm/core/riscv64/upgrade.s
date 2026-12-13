@@ -203,7 +203,7 @@ STATE_PARTS STATE_PART_COUNT
 .elseif (\how) == UP_ZEROS
     li      t2, \stride
     mul     a1, t0, t2
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 240)
 .elseif (\how) == UP_HEADER_EMPTY
     call    lantern_upgrade_empty_header
 .elseif (\how) == UP_HEADER
@@ -223,7 +223,7 @@ LOCAL_FUNCTION lantern_upgrade_empty_header
     FRAME 16
     sd      a0, 0(sp)
     li      a1, ExecutionPayloadHeader__fixed
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 16)
     ld      a0, 0(sp)
     li      t0, ExecutionPayloadHeader__fixed
     sd      t0, 0(a0)                       # its size
@@ -268,7 +268,7 @@ LOCAL_FUNCTION lantern_upgrade_header
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     li      a1, ExecutionPayloadHeader__fixed
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 16)
     UP_HEADER_FIELDS UP_COPY_HEADER_FIELD
     ld      a0, 0(sp)
     ld      t3, 8(sp)
@@ -570,7 +570,7 @@ LOCAL_FUNCTION lantern_upgrade_bid
     mv      s2, a1
     mv      s3, a2
     li      a1, ExecutionPayloadBid__fixed
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + UP_REQUESTS_AT)
     li      t0, ExecutionPayloadBid__fixed
     sd      t0, 0(s1)                       # its size; blob_kzg_commitments empty, after the fixed fields
     STQ     t0, s1, ExecutionPayloadBid_blob_kzg_commitments
@@ -587,7 +587,7 @@ LOCAL_FUNCTION lantern_upgrade_bid
     STQ     t0, s1, ExecutionPayloadBid_slot
     addi    a0, sp, L                       # ExecutionRequests(): each list empty, after the fixed fields
     li      a1, ExecutionRequests__fixed
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + UP_REQUESTS_AT)
     li      t0, ExecutionRequests__fixed
     sd      t0, L(sp)
     sd      t0, (L + ExecutionRequests_deposits)(sp)
@@ -614,7 +614,7 @@ SPEC_FUNCTION initialize_ptc_window
     ld      s7, 0(s3)
     mv      a0, s4                          # empty_previous_epoch: SLOTS_PER_EPOCH committees of index 0
     li      a1, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
     li      t0, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
     add     s4, s4, t0
     LDQ     s5, s1, BeaconState_slot
@@ -802,7 +802,7 @@ SPEC_FUNCTION \name
 .endif
     addi    a0, s5, 8                       # the fixed part, after out's own size: zero, then the shared fields
     li      a1, BeaconState__fixed - 8
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 240)
     UP_FIXED UP_COPY_FIELD
     ADDQ    t0, s1, PRE_BeaconState_fork + PRE_Fork_current_version
     lw      t1, 0(t0)
@@ -898,7 +898,7 @@ SPEC_FUNCTION \name
     call    lantern_sort_by_eligibility
     addi    a0, sp, (L + 32 + PendingDeposit_signature)   # signature: G2_POINT_AT_INFINITY; slot: GENESIS_SLOT
     li      a1, 96
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 240)
     li      t0, 0xc0
     sb      t0, (L + 32 + PendingDeposit_signature)(sp)
     sd      zero, (L + 32 + PendingDeposit_slot)(sp)

@@ -144,6 +144,7 @@
 .set APP_SIG_JOBS, 16                       /* the jobs of a batch at most */
 .set APP_SIG_SCRATCH, 8448                  /* a job's scratch: CRYPTO_BLS_SCRATCH and a message of 32 bytes */
 .set APP_SIZE, (APP_SIGS + 16 + APP_SIG_JOBS * APP_SIG_SCRATCH + 4095) & ~4095
+.set APP_ANCHOR_FILE_MAX, 0x5555555554ffffff  /* floor((UINT64_MAX - 16 MiB) / 3) */
 .set APP_BLOCK_BYTES, 1 << 16               /* the anchor block */
 .set APP_BUF_ENTRY, 24                      /* a BufferId table entry: id, address, size */
 .set APP_BUFS_CAP, 64                      /* the BufferId table's first room; it doubles when full */
