@@ -23,6 +23,7 @@ import LanternReference.Copy
 import LanternReference.DecreaseBalance
 import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
+import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRoot

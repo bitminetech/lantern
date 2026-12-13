@@ -1080,7 +1080,7 @@ lantern_get_randao_mix(state, epoch, out) -> status
 
 ## Function `lantern_get_active_validator_indices`
 
-The indices of the validators active in epoch, ascending.
+The indices of validators active in the given epoch, in ascending order.
 
 ### Signature
 
@@ -1098,13 +1098,23 @@ lantern_get_active_validator_indices(state, epoch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the indices.
-- `LANTERN_BUFFER_TOO_SMALL`: `out` has room for fewer entries than there are validators.
+- `LANTERN_OK` when `out` holds the indices.
+- `LANTERN_BUFFER_TOO_SMALL` when the output extent is less than `24 + 8 * state.validators.count` bytes.
 
 ### Caller must
 
-- Set `out`'s size to its buffer size.
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a readable, 8-byte aligned `BeaconState` of the selected fork and preset with every `PartRef` in range. Its size field must describe the independently established readable extent. The fixed part and contiguous array of 128-byte validators must fit in that extent without address wraparound.
+- Pass a readable, 8-byte aligned `epoch` buffer of 8 bytes that fits without address wraparound.
+- Pass an 8-byte aligned, writable `out` buffer that fits without address wraparound and is disjoint from the input buffers and code. Initialize its 8-byte size field to the independently established accessible extent. An extent of at least 8 bytes permits the call, and an extent of at least `24 + 8 * state.validators.count` bytes guarantees success.
+- Establish the core ABI entry conditions for the target, including stack alignment, a disjoint committed stack, and a direct binding to the loaded `lantern_is_active_validator` implementation for the selected fork and preset.
+- Keep borrowed inputs stable and give the call exclusive access to its output and stack until it returns. Concurrent calls may share read-only inputs and must have separate outputs and stacks.
+- Treat pointer values, output capacity, registry layout and count, requested epoch, and validator activation and exit epochs as public when preparing, timing and consuming the call. Publish only the encoded result fields.
+
+### Function does
+
+- Tests each validator in registry order on success. A validator is active when `activation_epoch <= epoch < exit_epoch`.
+- Writes the offset `24`, the active count, and one little-endian u64 index per active validator. The size field and unused output bytes retain their entry values.
+- Returns `LANTERN_BUFFER_TOO_SMALL` before writing any output when the accessible extent is insufficient.
 
 ### Function never
 
@@ -1113,14 +1123,33 @@ lantern_get_active_validator_indices(state, epoch, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack including callees is at most 120 bytes on x86-64, including return addresses, and 112 bytes on ARM64 and RISC-V.
+- For `n = state.validators.count`, the modeled instruction bounds including callees are `36 + 22*n` on x86-64, `40 + 21*n` on ARM64, and `51 + 23*n` on RISC-V.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_active_validator_indices` in the object of every fork, with `_` before it on macOS; `lantern_get_active_validator_indices` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Symbol: `lantern_<fork>_get_active_validator_indices` in each fork object, with an underscore prefix on macOS. The internal symbol is `lantern_get_active_validator_indices`.
+- Convention: The core ABI for each ISA (ARCHITECTURE.md section 6). The arguments are pointers and the epoch pointer points to a u64.
 - Argument order: `state`, `epoch`, `out`.
+
+### Reference
+
+- The local reference decodes the validator registry and epoch and uses the pinned EthLib accessor. [Lean reference](../../lean/Reference/LanternReference/GetActiveValidatorIndices.lean), [EthLib accessor](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Accessors.lean#L117)
+
+### Proofs
+
+- x86-64 `Lantern.X86_64.lantern_get_active_validator_indices.equal`, `publicTrace`, `nonVacuity`. [Expected statements](../../tests/runner/lean/Registered/X86_64/lantern_get_active_validator_indices/Statement.lean)
+- ARM64 `Lantern.ARM64.lantern_get_active_validator_indices.equal`, `publicTrace`, `nonVacuity`. [Expected statements](../../tests/runner/lean/Registered/ARM64/lantern_get_active_validator_indices/Statement.lean)
+- RISC-V `Lantern.RISCV64.lantern_get_active_validator_indices.equal`, `publicTrace`, `nonVacuity`. [Expected statements](../../tests/runner/lean/Registered/RISCV64/lantern_get_active_validator_indices/Statement.lean)
+
+The trace proofs cover modeled branches, calls, memory accesses and instruction counts. The RISC-V proof uses the scalar Sail board profile, with the caller, callee, and accessed data and stack in the modeled RAM window. The linked artifacts establish the code bytes and direct-call targets. The default RISC-V Linux application links text below the Sail RAM window. The focused RISC-V test executable places its code, data, and stack in that window. Complete runtime memory placement comes from the caller and execution environment.
+
+### Test vectors
+
+- The focused vectors cover both presets and all eight fork objects. They exercise activation and exit boundaries, unsigned epochs, empty and mixed registries, exact and short capacities, and preservation of inputs and unused output storage. The C fixture builds its state from the fork descriptor and checks the return status, preserved ABI state and stack bound.
+- Generate the table with `lake env lean --run tests/generator/active_validator_indices.lean VECTOR_DIR/active_validator_indices_vectors.h`. Run `tests/runner/active_validator_indices.sh VECTOR_DIR TARGET ...` with the platform archives built. Run `python3 -I tests/runner/check_active_validator_indices_link.py VECTOR_DIR TARGET ...` to check the executable entry and callee bytes at their linked addresses. Add `--production TARGET=DIRECTORY` to check the platform's application binaries as well. The checker trusts `llvm-nm` symbol extraction and its ELF, PE and Mach-O load mapping. The loader must map the recorded bytes and preserve the checked direct-call binding.
+- [Vector generator](../../tests/generator/active_validator_indices.lean), [ABI fixture](../../tests/runner/active_validator_indices.c), [Linked image checker](../../tests/runner/check_active_validator_indices_link.py)
 
 ## Function `lantern_get_total_balance`
 

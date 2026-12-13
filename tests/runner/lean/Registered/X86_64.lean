@@ -122,6 +122,8 @@ import Registered.X86_64.lantern_update_checkpoints.Statement
 import Registered.X86_64.lantern_update_checkpoints.Axioms
 import Registered.X86_64.lantern_update_unrealized_checkpoints.Statement
 import Registered.X86_64.lantern_update_unrealized_checkpoints.Axioms
+import Registered.X86_64.lantern_get_active_validator_indices.Statement
+import Registered.X86_64.lantern_get_active_validator_indices.Axioms
 import Registered.X86_64.lantern_get_total_balance.Statement
 import Registered.X86_64.lantern_get_total_balance.Axioms
 import Registered.X86_64.lantern_compute_columns_for_custody_group.Statement
