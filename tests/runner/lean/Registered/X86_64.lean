@@ -2,6 +2,8 @@
 import Registered.X86_64.ExternalCallees
 import Registered.X86_64.lantern_seen_size.Statement
 import Registered.X86_64.lantern_seen_size.Axioms
+import Registered.X86_64.lantern_all_zero.Statement
+import Registered.X86_64.lantern_all_zero.Axioms
 import Registered.X86_64.lantern_db_size.Statement
 import Registered.X86_64.lantern_db_size.Axioms
 import Registered.X86_64.lantern_can_builder_cover_bid.Statement

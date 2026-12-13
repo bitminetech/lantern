@@ -2022,7 +2022,7 @@ lantern_is_merge_transition_complete(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -2065,7 +2065,7 @@ lantern_is_merge_transition_block(state, body, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -5896,42 +5896,70 @@ lantern_concat_withdrawals(all, prior, new)
 
 ## Function `lantern_all_zero`
 
-Whether bytes are all zero.
+Tests whether every byte in the input span is zero.
 
 ### Signature
 
 ```
-lantern_all_zero(bytes, n) -> flag
+lantern_all_zero(bytes, length, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | `n` bytes |
-| `n` | input | u64 in a register |
+| `bytes` | input | `*length` bytes |
+| `length` | input | pointer to one little-endian u64 |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (unsigned u64 zero) for every admitted invocation. The eight output bytes encode 1 if every input byte is zero and 0 otherwise.
+
+### Caller must
+
+- Supply 8-byte-aligned pointers for all three arguments. The complete length word and the span of `*length` bytes must be readable, and the eight output bytes must be writable.
+- Supply non-wrapping address ranges. The output range must be disjoint from both readable ranges. The two readable ranges may overlap. An empty span requires no readable byte and can share an address with either word.
+- Supply a core ABI entry frame with the loaded image disjoint from the output and the stack separate from the borrowed ranges.
+- Keep input memory stable throughout the call. Use the public lengths and addresses to prepare and schedule the invocation. Handle the result according to the permissions of the calling context.
 
 ### Function does
 
-- Returns 1 when the `n` bytes are all zero, else 0.
+- Reads the length word once and reads every byte in ascending address order. A zero length reads no input byte and writes 1.
+- Writes exactly the output word and preserves every other byte.
+- Each load uses an address strictly inside the input range. If the inclusive last address is the largest 64-bit address, the final increment wraps the one-past cursor and the loop exits without using it for an access.
+- Clears the temporary register holding the last loaded data byte on ARM64 and RISC-V, including for empty inputs.
+- Computes the pinned EthLib predicate for every length. For 32 bytes it recognizes precisely `ZERO_HASH`. The Bellatrix merge callers use it on aligned runs of packed fields and combine its result with the lengths of variable fields.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or makes an OS call.
 - Keeps a pointer after it returns.
+- Branches on an input byte or selects a memory address from its value.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The leaf uses 8 bytes of stack on x86-64 including the return address and 0 bytes on ARM64 and RISC-V.
+- For `n = *length`, the return-delimited execution consumes `6n + 9` instructions on x86-64, `5n + 9` on ARM64 and `6n + 8` on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_all_zero`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `bytes`, `n`.
+- Symbol: `lantern_all_zero` is local to its Bellatrix object.
+- The core ABI passes `bytes`, `length`, and `out` in that order and returns the unsigned status.
+- The leaf may change `rax`, `rdi`, `rsi` and arithmetic condition flags on x86-64, `x0`, `x1`, `x9`, `x10` and NZCV on ARM64, and `a0`, `a1`, `t0`, `t1` on RISC-V.
+
+### Reference
+
+The Lean contract uses the pinned EthLib operation `tailAllZero` starting at index zero for arbitrary input lengths. It proves that a zero 32-byte chunk is exactly `ZERO_HASH`, as used in the Bellatrix merge predicates. [Lean reference contract](../../lean/Reference/LanternReference/AllZero.lean), [EthLib predicate](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/Compress.lean#L50), [ZERO_HASH](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Hash32.lean#L36), [Bellatrix merge predicates](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Execution.lean#L83)
+
+### Proofs
+
+The length word is public. The payload bytes are secret except where they share addresses with that word. The theorem `equal` establishes EthLib agreement, the write boundary, the modeled ABI and the instruction bound. The registered trace results compare actual instruction addresses and data accesses for two executions with the same public inputs. The output word discloses the predicate. Bellatrix uses that predicate on public consensus fields.
+
+The RV64 proof uses the pinned scalar Sail board and models readable memory within its RAM window from `0x80000000` through `0xffffffff`. The linked-code check places each image in that window with a fixed address translation when needed and checks that the local branches retain their signed displacements. The x86-64 model omits x87 controls and the ARM64 model omits FPCR. The executable ABI tests check those registers separately. The linker check compares each scalar and LX leaf body with its ISA image.
+
+Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_all_zero/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_all_zero/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_all_zero/Statement.lean).
 
 ## Function `lantern_build_payload_header`
 

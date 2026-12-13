@@ -62,6 +62,12 @@
 
 /* ------------------------------------------------------------ bellatrix */
 
+/* lantern_all_zero(bytes, length, out) is local to Bellatrix.
+ * Three 8-byte-aligned pointers. Reads the u64 length and that many input bytes.
+ * Writes one u64 flag to an output disjoint from both read-only ranges. Returns LANTERN_OK.
+ * docs/reference/block-processing.md#function-lantern_all_zero
+ */
+
 .set SAFE_SLOTS_TO_IMPORT_OPTIMISTICALLY, 128
 .set PAYLOAD_STATUS_VALID, 0
 .set PAYLOAD_STATUS_INVALIDATED, 1

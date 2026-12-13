@@ -2,6 +2,8 @@
 import Registered.RISCV64.ExternalCallees
 import Registered.RISCV64.lantern_seen_size.Statement
 import Registered.RISCV64.lantern_seen_size.Axioms
+import Registered.RISCV64.lantern_all_zero.Statement
+import Registered.RISCV64.lantern_all_zero.Axioms
 import Registered.RISCV64.lantern_db_size.Statement
 import Registered.RISCV64.lantern_db_size.Axioms
 import Registered.RISCV64.lantern_can_builder_cover_bid.Statement
