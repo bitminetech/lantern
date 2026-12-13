@@ -122,6 +122,16 @@ jobs:
             python3 -I tests/runner/db_size.py mapped "build/$1/db-size-bindings.jsonl" "$bodies"
             python3 -I tests/runner/db_size.py build "$1"
           ' sh "$target"
+      - name: Bind and build the Seen sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/seen-size-bindings.jsonl"
+            python3 -I tests/runner/check_seen_size_linked.py "$1" --runners --bodies "$bodies" >"$report"
+            python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
+            python3 -I tests/runner/seen_size.py build "$1"
+          ' sh "$target"
       - name: Bind the linked builder cover-bid code
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -146,6 +156,7 @@ jobs:
             build/linux-${{ matrix.isa }}/runner-*
             build/linux-${{ matrix.isa }}/cover-bid-linked.*
             build/linux-${{ matrix.isa }}/db-size-*
+            build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/committee-cache-size-*
             build/linux-${{ matrix.isa }}/pending-builder-balance-mainnet*
@@ -168,6 +179,7 @@ jobs:
             build/windows-${{ matrix.isa }}/runner-*
             build/windows-${{ matrix.isa }}/cover-bid-linked.*
             build/windows-${{ matrix.isa }}/db-size-*
+            build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/committee-cache-size-*
             build/windows-${{ matrix.isa }}/pending-builder-balance-mainnet*
@@ -267,6 +279,9 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
+      - name: Run Seen sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/seen_size.py run linux-${{ matrix.isa }}
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -568,6 +583,9 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
+      - name: Run Seen sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/seen_size.py run windows-${{ matrix.isa }}
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -655,6 +673,21 @@ jobs:
         with:
           name: db-size-bindings-macos-${{ matrix.isa }}
           path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
+      - name: Bind the Seen sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/seen-size-bodies"
+          report="build/$target/seen-size-bindings.jsonl"
+          python3 -I tests/runner/check_seen_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"$report"
+          python3 -I tests/runner/seen_size.py build "$target"
+          python3 -I tests/runner/seen_size.py run "$target"
+          python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: seen-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/seen-size-bindings.jsonl
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

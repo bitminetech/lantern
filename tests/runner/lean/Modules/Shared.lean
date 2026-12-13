@@ -92,6 +92,7 @@ import LanternReference.MerkleAddEthLib
 import LanternReference.OnTickPerSlot
 import LanternReference.PubkeyCacheSize
 import LanternReference.SaturatingSub
+import LanternReference.SeenSize
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.U256Lo
@@ -108,6 +109,7 @@ import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.Baseline
 import LanternProofs.DbSize.Arithmetic
+import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 
 /-! Modules for Shared. -/

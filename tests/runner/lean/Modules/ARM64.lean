@@ -90,6 +90,7 @@ import LanternModels.ARM64.lantern_merkle_addImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_saturating_subImage
+import LanternModels.ARM64.lantern_seen_sizeImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
 import LanternModels.ARM64.lantern_u256_loImage
@@ -227,6 +228,16 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Execution
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Memory
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
+import LanternProofs.ARM64.lantern_seen_size.Checks
+import LanternProofs.ARM64.lantern_seen_size.Complete
+import LanternProofs.ARM64.lantern_seen_size.Equal
+import LanternProofs.ARM64.lantern_seen_size.Execution
+import LanternProofs.ARM64.lantern_seen_size.Finish
+import LanternProofs.ARM64.lantern_seen_size.Products
+import LanternProofs.ARM64.lantern_seen_size.Replay
+import LanternProofs.ARM64.lantern_seen_size.Suffix
+import LanternProofs.ARM64.lantern_seen_size.TailOps
+import LanternProofs.ARM64.lantern_seen_size.Traversal
 import LanternProofs.ARM64.lantern_sha256_at.Equal
 import LanternProofs.ARM64.lantern_sha256_at.Guards
 import LanternProofs.ARM64.lantern_sha256_at.Linked

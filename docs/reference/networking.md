@@ -1416,16 +1416,34 @@ lantern_seen_size(room, size) -> status
 ### Returns
 
 - `LANTERN_OK`: `size` holds `SEEN_FIXED` + the bytes of the `index` + `room.keys` * `SeenKey__mem` + `room.bits` * `SeenBits__mem` + `room.blocks` * `SeenBlock__mem` + `room.roots` * `SeenRoot__mem` + `room.header_bytes`.
-- `LANTERN_INVALID_OVERFLOW`: `room.keys` is `SEEN_KEYS_MAX` or more, or the size does not fit in a u64.
+- `LANTERN_INVALID_OVERFLOW`: `room.keys` is `SEEN_KEYS_MAX` or more, or the size does not fit in a u64. The eight output bytes remain unchanged.
+
+### Caller must
+
+- Supply an 8-byte aligned readable 40-byte `room` and an 8-byte aligned writable 8-byte `size`. The accessible extents are established by the caller. All five input words and the original output bytes may be arbitrary.
+- Keep the complete output extent disjoint from the input, the leaf's stack and the loaded instructions and constants. Protect both borrowed regions for the duration of the call.
+- Return through the target's core calling convention. Establish the required CPU features, stack, permissions and immutable instruction mapping before entry.
+- Treat the room values, layout addresses and sizes as public. The caller controls when it invokes sizing and how it releases the result.
+
+### Function does
+
+- Reads the room as five little-endian u64 fields. The index starts with one slot and doubles until its slot count reaches twice the key capacity. The index reserves four bytes per slot rounded up to a whole eight-byte word.
+- Computes the exact total in the Returns section across the full u64 input domain. The header part is last and may have an arbitrary byte extent. Each part starts at an aligned offset.
+- Writes precisely the output word on success and makes no writes on overflow. The result and architectural execution trace depend on the public room values and buffer addresses.
+- Uses the same input layout at application startup and growth, in Seen initialization, and for the temporary Seen created by node work. Startup copies the fixed room from `include/app.inc` and consumes its guaranteed successful result of 26,935,408 bytes. Growth and node work check status before consuming the output. Initialization maps a sizing failure to `LANTERN_BUFFER_TOO_SMALL` before reading the output.
 
 ### Function never
 
-- Makes an OS call.
+- Reads previous output bytes or modifies the input.
+- Calls another function, allocates, or makes an OS call.
 - Keeps a pointer after it returns.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The index loop doubles a slot count at most 32 times before reaching twice the admitted key capacity.
+- Sizing has no scratch or resource context. It reads only the five room words and, on x86-64, the ABI return slot.
+- Architectural trace coverage uses the models' memory, status and retired PC observations. It assumes the hardware executes the instructions in the documented target profiles. Microarchitectural timing is outside that observation model.
 
 ### ABI
 
@@ -1433,6 +1451,26 @@ lantern_seen_size(room, size) -> status
 - Symbol: `lantern_seen_size`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `room`, `size`.
+
+### Reference
+
+- [Lantern.Reference.SeenSize.spec](../../lean/Reference/LanternReference/SeenSize.lean) defines the fixed-layout pointer ABI. Pinned EthLib supplies [consensus Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean#L35), [little-endian decoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean#L71), and [checked u64 arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean). The storage index, strides and bounds come from this document's Seen and SeenRoom layouts.
+
+### Proofs
+
+For each expected statement below, `equal` proves that an admitted call to `lantern_seen_size` executes the bound instruction image through return and implements [the Seen sizing specification](../../lean/Reference/LanternReference/SeenSize.lean). This covers every value of the five room words under the documented pointer ABI and each machine's entry, memory mapping, and ISA conditions. The companion proofs cover non-vacuity and equality of the retired instruction PCs and architectural access traces when the public inputs agree.
+
+| ISA | Expected Lean statement | Instruction bound | Own stack bytes |
+|---|---|---:|---:|
+| x86-64 | [Expected statement](../../tests/runner/lean/Registered/X86_64/lantern_seen_size/Statement.lean) | 170 | 8 |
+| ARM64 | [Expected statement](../../tests/runner/lean/Registered/ARM64/lantern_seen_size/Statement.lean) | 166 | 0 |
+| RISC-V | [Expected statement](../../tests/runner/lean/Registered/RISCV64/lantern_seen_size/Statement.lean) | 140 | 0 |
+
+- The x86-64 proof uses the SysV AMD64 core entry convention, including the readable canonical return address on the aligned stack and a clear direction flag. It checks preservation of XMM, MXCSR, and MMX state. The x86lean state omits the x87 control word and upper YMM/ZMM lanes.
+- The ARM64 proof uses the AAPCS64 core entry convention with aligned SP and the modeled link-register return. It checks preservation of the full SIMD register file and FPSR. The ARM model omits FPCR and SVE state.
+- The RISC-V proof uses LP64D with an aligned stack, an even return address, and the scalar RV64 Sail machine-mode board. Sail fetches the relocated code at a four-byte aligned address. The admitted code, readable bytes and stack placement use scalar RAM in `[0x80000000, 0x100000000)`. The return proof preserves the modeled floating-point registers and FCSR. Linux ELF bytes are checked against that proof image and tested through QEMU or mapped execution. Linux's loader, user-mode virtual memory and OS state lie outside the Sail admission theorem.
+
+The [x86-64](../../lean/Models/LanternModels/X86_64/lantern_seen_sizeImage.lean), [ARM64](../../lean/Models/LanternModels/ARM64/lantern_seen_sizeImage.lean), and [RISC-V](../../lean/Models/LanternModels/RISCV64/lantern_seen_sizeImage.lean) images bind the instructions for both presets. The [linked checker](../../tests/runner/check_seen_size_linked.py) checks the final entry bytes and direct caller targets for all applicable linked ELF, PE, and Mach-O variants.
 
 ## Function `lantern_seen_init`
 
@@ -5332,6 +5370,8 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/merkle_proof/single_merkle_proof/BeaconBlockBody/` of deneb to fulu.
   - Deneb and electra: the runner builds a `BlobSidecar` of the commitment that the case's `leaf_index` names, the case's `branch` and a block header with the body's root, and checks that lantern_verify_blob_sidecar_inclusion_proof accepts it, and rejects it with one branch byte changed.
   - Fulu: the runner builds a `PartialDataColumnHeader` of the body's `blob_kzg_commitments`, the case's `branch` and a block header with the body's root, and checks that lantern_verify_partial_data_column_header_inclusion_proof accepts it, and rejects it with one branch byte changed.
+
+- The [Seen size generator](../../tests/generator/direct/seen_size.py) computes expected values from the documented layout using unbounded arithmetic. The vectors cover the power-of-two index transitions, the key limit, the exact u64 maximum, each product and sum overflow, and odd header sizes. The [native runner](../../tests/runner/check_seen_size_vectors.c) checks two initial output values, buffer guards, the ABI and the actual Seen initializer's sizing paths. The same rows exercise the pinned EthLib adapter.
 
 - The [SHA-at generator](../../tests/generator/direct/sha256_at.py) uses Python SHA-256 for the direct vectors and EIP-7685 request hashing, and OpenSSL Keccak-256 for the Gloas block header. The [runner](../../tests/runner/check_sha256_at_vectors.c) tests zero length, SHA padding and block boundaries, distinct and overlapping readonly inputs, both output placements, unchanged bytes and overflow. Gloas caller cases exercise the empty list, multiple records across every packed alignment residue, exact request-list capacity and one-byte-short rejection.
 
