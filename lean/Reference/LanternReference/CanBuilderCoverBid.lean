@@ -446,6 +446,151 @@ def stackBytes : Isa → Nat
   | .arm64 => 112
   | .riscv64 => 112
 
+/-- Readable bytes that affect an observed address or branch. The final bid
+comparison is branchless and its amount can remain secret unless it aliases a
+public word. -/
+inductive PublicByte (m : Memory) (a : Args) : Address → Prop
+  | builders {p} : Within (a.state + buildersOffset a.preset) 16 p → PublicByte m a p
+  | balance {p} (valid : builderIndexVal m a < buildersCount m a) :
+      Within (builderAddr m a (builderIndexVal m a) + builderBalanceOffset) 8 p → PublicByte m a p
+  | leaf {p out} :
+      GetPendingBalanceToWithdrawForBuilder.ABI.PublicByte m (toCalleeArgs a out) p → PublicByte m a p
+
+private theorem buildersRefWithin (p : Preset) :
+    buildersOffset p + 16 ≤ beaconStateMinBytes p := by
+  cases p <;> decide
+
+theorem PublicByte.inFootprint {m : Memory} {a : Args} {p : Address} (h : PublicByte m a p) :
+    readable m a p := by
+  cases h with
+  | builders hp =>
+    left
+    have := buildersRefWithin a.preset
+    unfold Within at hp ⊢
+    omega
+  | balance valid hp =>
+    right; left
+    have hs := Nat.mul_le_mul_left builderMemBytes (Nat.succ_le_iff.mpr valid)
+    rw [Nat.mul_succ] at hs
+    unfold Within builderAddr builderBalanceOffset at hp
+    unfold Within
+    unfold builderMemBytes at hs hp ⊢
+    omega
+  | leaf hp =>
+    rcases hp.inFootprint with hf | hw | hi
+    · exact Or.inl hf
+    · exact Or.inr (Or.inr (Or.inl hw))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl hi)))
+
+structure PublicInputsAgree (m₁ m₂ : Memory) (a : Args) : Prop where
+  offset : buildersPartOffset m₁ a = buildersPartOffset m₂ a
+  count : buildersCount m₁ a = buildersCount m₂ a
+  balance : builderIndexVal m₁ a < buildersCount m₁ a →
+    builderBalance m₁ a (builderIndexVal m₁ a) = builderBalance m₂ a (builderIndexVal m₂ a)
+  leaf : ∀ out, GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ (toCalleeArgs a out)
+
+private theorem readLE_public {m₁ m₂ : Memory} :
+    ∀ n b, Fits b n → (∀ p, Within b n p → m₁ p = m₂ p) →
+      readLE m₁ b n = readLE m₂ b n := by
+  intro n
+  induction n with
+  | zero => intros; rfl
+  | succ n ih =>
+    intro b fit agree
+    unfold Fits at fit
+    have hb : b < 2 ^ 64 := by omega
+    have h := agree (addr b) (by simp only [Within, addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb]; omega)
+    rw [readLE, readLE]
+    unfold byteAt
+    rw [h, ih (b + 1)]
+    · unfold Fits; omega
+    · intro p hp
+      apply agree
+      unfold Within at hp ⊢
+      omega
+
+theorem publicInputsAgree {m₁ m₂ : Memory} {a : Args} (valid : entry m₁ a)
+    (agree : ∀ p, PublicByte m₁ a p → m₁ p = m₂ p) :
+    PublicInputsAgree m₁ m₂ a := by
+  obtain ⟨sa, fs, _, _, fb, wa, wr, fw, ia, fi, _, _, oa, fo, os, _, ow, oi, _⟩ := valid
+  have leafOut : GetPendingBalanceToWithdrawForBuilder.entry m₁ (toCalleeArgs a a.out) :=
+    ⟨sa, fs, wa, wr, fw, ia, fi, oa, fo, os, ow, oi⟩
+  have leaf : ∀ out, GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ (toCalleeArgs a out) := by
+    intro out
+    have same := GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree leafOut
+      (fun p hp => agree p (.leaf hp))
+    exact ⟨same.index, same.offset, same.count, same.withdrawals, same.payments⟩
+  have hf := buildersRefWithin a.preset
+  have word (i : Nat) (hi : i + 8 ≤ 16) :
+      u64At m₁ (a.state + buildersOffset a.preset + i) =
+        u64At m₂ (a.state + buildersOffset a.preset + i) := by
+    apply readLE_public 8
+    · unfold Fits at fs ⊢; omega
+    · intro p hp
+      apply agree p ∘ PublicByte.builders
+      unfold Within at hp ⊢
+      omega
+  have off : buildersPartOffset m₁ a = buildersPartOffset m₂ a := word 0 (by decide)
+  have cnt : buildersCount m₁ a = buildersCount m₂ a := by
+    simpa only [buildersCount, buildersCountOffset, Nat.add_assoc] using word 8 (by decide)
+  have ix : builderIndexVal m₁ a = builderIndexVal m₂ a := (leaf 0).index
+  refine ⟨off, cnt, ?_, leaf⟩
+  intro hvalid
+  have addrSame : builderAddr m₁ a (builderIndexVal m₁ a) = builderAddr m₂ a (builderIndexVal m₂ a) := by
+    simp only [builderAddr, off, ix]
+  unfold builderBalance
+  rw [← addrSame]
+  apply readLE_public 8
+  · have hs := Nat.mul_le_mul_left builderMemBytes (Nat.succ_le_iff.mpr hvalid)
+    rw [Nat.mul_succ] at hs
+    unfold Fits builderAddr builderBalanceOffset at *
+    unfold builderMemBytes at fb hs ⊢
+    omega
+  · exact fun p hp => agree p (.balance hvalid hp)
+
+theorem pendingOutcome_public {m₁ m₂ : Memory} {a : GetPendingBalanceToWithdrawForBuilder.Args}
+    (inputs : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a) :
+    GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₁ a =
+      GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₂ a := by
+  have hw : ∀ rem idx acc, idx + rem ≤ GetPendingBalanceToWithdrawForBuilder.partCount m₁ a →
+      GetPendingBalanceToWithdrawForBuilder.withdrawalsLoopOutcome m₁ a acc idx rem =
+      GetPendingBalanceToWithdrawForBuilder.withdrawalsLoopOutcome m₂ a acc idx rem := by
+    intro rem
+    induction rem with
+    | zero => intros; rfl
+    | succ rem ih =>
+      intro idx acc hle
+      simp only [GetPendingBalanceToWithdrawForBuilder.withdrawalsLoopOutcome]
+      have hitem := inputs.withdrawals idx (by omega)
+      rw [inputs.index, hitem.1, hitem.2]
+      split
+      · split
+        · exact ih _ _ (by omega)
+        · rfl
+      · exact ih _ _ (by omega)
+  have hp : ∀ rem idx acc, idx + rem ≤ GetPendingBalanceToWithdrawForBuilder.paymentsCount a.preset →
+      GetPendingBalanceToWithdrawForBuilder.paymentsLoopOutcome m₁ a acc idx rem =
+      GetPendingBalanceToWithdrawForBuilder.paymentsLoopOutcome m₂ a acc idx rem := by
+    intro rem
+    induction rem with
+    | zero => intros; rfl
+    | succ rem ih =>
+      intro idx acc hle
+      simp only [GetPendingBalanceToWithdrawForBuilder.paymentsLoopOutcome]
+      have hitem := inputs.payments idx (by omega)
+      rw [inputs.index, hitem.1, hitem.2]
+      split
+      · split
+        · exact ih _ _ (by omega)
+        · rfl
+      · exact ih _ _ (by omega)
+  simp only [GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome]
+  rw [← inputs.count, hw _ 0 0 (by omega)]
+  cases GetPendingBalanceToWithdrawForBuilder.withdrawalsLoopOutcome m₂ a 0 0
+      (GetPendingBalanceToWithdrawForBuilder.partCount m₁ a) with
+  | none => rfl
+  | some acc => exact hp _ 0 acc (by omega)
+
 /-- Function contract for `lantern_can_builder_cover_bid` (`ARCHITECTURE.md` section 8). -/
 def spec : Spec Args where
   name := "lantern_can_builder_cover_bid"
@@ -456,7 +601,7 @@ def spec : Spec Args where
   resourceFootprint _ _ _ := False
   result := result
   sufficient _ _ := True
-  secret _ _ _ := False
+  secret m a p := ¬PublicByte m a p
   callees := ["lantern_get_pending_balance_to_withdraw_for_builder"]
   effects _ _ _ effs := effs = []
   stackBound isa _ _ := stackBytes isa
@@ -483,6 +628,22 @@ end Lantern.Reference.CanBuilderCoverBid
 namespace Lantern.Reference.CanBuilderCoverBid
 
 open Lantern.Reference Lantern.Contract Lantern.Models
+
+theorem leafPublicAcross {m₁ m₂ u₁ u₂ : Memory} {a : GetPendingBalanceToWithdrawForBuilder.Args}
+    (w₁ : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ u₁ a) (w₂ : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₂ u₂ a)
+    (words : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a) : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree u₁ u₂ a := by
+  refine ⟨w₁.index.symm.trans (words.index.trans w₂.index), w₁.offset.symm.trans (words.offset.trans w₂.offset),
+    w₁.count.symm.trans (words.count.trans w₂.count), ?_, ?_⟩
+  · intro i hi
+    have ha := w₁.withdrawals i (w₁.count.symm ▸ hi)
+    have hb := words.withdrawals i (w₁.count.symm ▸ hi)
+    have hc := w₂.withdrawals i (words.count ▸ (w₁.count.symm ▸ hi))
+    exact ⟨ha.1.symm.trans (hb.1.trans hc.1), ha.2.symm.trans (hb.2.trans hc.2)⟩
+  · intro i hi
+    obtain ⟨ha, hb⟩ := w₁.payments i hi
+    obtain ⟨hc, hd⟩ := words.payments i hi
+    obtain ⟨he, hf⟩ := w₂.payments i hi
+    exact ⟨ha.symm.trans (hc.trans he), hb.symm.trans (hd.trans hf)⟩
 
 /-- The state extent is an independent caller-supplied memory grant, not an ABI argument. -/
 structure AbiArgs extends Args where
@@ -531,6 +692,67 @@ theorem abiEntry_footprint {m : Memory} {a : AbiArgs} (h : abiEntry m a) : entry
   exact ⟨hs, by omega, hb, by omega, by omega, hw, by omega, by omega,
     hbi, hbif, hbid, hbidf, ho, hof, by omega, by omega, by omega, hobi, hobid⟩
 
+/-- The actual callee receives the same full input extent and the caller's
+separate aligned scratch word as its output. -/
+def leafAbiArgs (a : AbiArgs) (out : Nat) : GetPendingBalanceToWithdrawForBuilder.ABI.Args :=
+  { toArgs := toCalleeArgs a.toArgs out, stateBytes := a.stateBytes }
+
+theorem leafAbiEntry {m : Memory} {a : AbiArgs} {out : Nat}
+    (h : abiEntry m a) (aligned : out % 8 = 0) (fits : Fits out 8)
+    (stateApart : Apart out 8 a.state a.stateBytes) (indexApart : Apart out 8 a.builderIndex 8) :
+    GetPendingBalanceToWithdrawForBuilder.ABI.Entry m (leafAbiArgs a out) := by
+  obtain ⟨sa, layout, _, ia, fi, _⟩ := h
+  obtain ⟨fs, fixed, _, wa, _, buildersFit, withdrawalsFit, finalPart, sizeFit⟩ := layout
+  refine ⟨sa, fs, wa, ?_, ?_, ia, fi, aligned, fits, stateApart, indexApart⟩
+  · change fullFixedBytes a.preset ≤ withdrawalsPartOffset m a.toArgs
+    omega
+  · change withdrawalsPartOffset m a.toArgs +
+      withdrawalMemBytes * withdrawalsPartCount m a.toArgs ≤ a.stateBytes
+    omega
+
+private theorem apart_of_disjoint {a n b m : Nat}
+    (ha : Fits a n) (hn : 0 < n) (hm : 0 < m)
+    (disjoint : ∀ q, Within a n q → ¬Within b m q) : Apart a n b m := by
+  classical
+  by_cases h : Apart a n b m
+  · exact h
+  · exfalso
+    unfold Apart at h
+    let j := max a b
+    have jlt : j < 2 ^ 64 := by unfold Fits at ha; dsimp [j]; omega
+    have qval : (addr j).toNat = j := by unfold addr; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt jlt]
+    have hq : Within a n (addr j) := by unfold Within; rw [qval]; dsimp [j]; omega
+    apply disjoint _ hq
+    unfold Within
+    rw [qval]
+    dsimp [j]
+    omega
+
+theorem leafAbiEntryOfScratch {m : Memory} {a : AbiArgs} {out : Nat}
+    (entry : abiEntry m a) (aligned : out % 8 = 0) (fits : Fits out 8)
+    (stateApart : ∀ q, Within out 8 q → ¬Within a.state a.stateBytes q)
+    (indexApart : ∀ q, Within out 8 q → ¬Within a.builderIndex 8 q) :
+    GetPendingBalanceToWithdrawForBuilder.ABI.Entry m (leafAbiArgs a out) := by
+  have stateBytesPos : 0 < a.stateBytes := by
+    obtain ⟨_, fixed, _, _, _, buildersFit, withdrawalsFit, finalPart, sizeFit⟩ := entry.2.1
+    have hfixed : 0 < fullFixedBytes a.preset := by cases a.preset <;> decide
+    omega
+  exact leafAbiEntry entry aligned fits
+    (apart_of_disjoint fits (by decide) stateBytesPos stateApart)
+    (apart_of_disjoint fits (by decide) (by decide) indexApart)
+
+theorem leafAbiEntry_transfer {m n : Memory} {a : AbiArgs} {out : Nat}
+    (entry : GetPendingBalanceToWithdrawForBuilder.ABI.Entry m (leafAbiArgs a out))
+    (offset : GetPendingBalanceToWithdrawForBuilder.partOffset n (toCalleeArgs a.toArgs out) =
+      GetPendingBalanceToWithdrawForBuilder.partOffset m (toCalleeArgs a.toArgs out))
+    (count : GetPendingBalanceToWithdrawForBuilder.partCount n (toCalleeArgs a.toArgs out) =
+      GetPendingBalanceToWithdrawForBuilder.partCount m (toCalleeArgs a.toArgs out)) :
+    GetPendingBalanceToWithdrawForBuilder.ABI.Entry n (leafAbiArgs a out) :=
+  ⟨entry.stateAligned, entry.stateFits, offset.symm ▸ entry.partAligned,
+    offset.symm ▸ entry.partAfterFixed, offset.symm ▸ count.symm ▸ entry.partInside,
+    entry.indexAligned, entry.indexFits, entry.outAligned, entry.outFits,
+    entry.outStateApart, entry.outIndexApart⟩
+
 def abiReadable (_m : Memory) (a : AbiArgs) (p : Address) : Prop :=
   Within a.state a.stateBytes p ∨ Within a.builderIndex 8 p ∨ Within a.bidAmount 8 p
 
@@ -555,7 +777,7 @@ def abiSpec : Spec AbiArgs where
   resourceFootprint _ _ _ := False
   result m a status after := result m a.toArgs status after ∧ SameBytes m after a.state a.stateBytes
   sufficient _ _ := True
-  secret _ _ _ := False
+  secret m a p := ¬PublicByte m a.toArgs p
   callees := spec.callees
   effects m a status := spec.effects m a.toArgs status
   stackBound isa _ _ := stackBytes isa
@@ -566,25 +788,29 @@ theorem abiCapacity : abiSpec.CapacityRulesOutTooSmall := by
 
 /-- Lift the precise instruction-access proof to full caller-owned argument regions.
 The model's authority grants cover the full read-only state, including its unused capacity. -/
-def abiMachine (M : Machine Args) (readableAt : M.Env → Address → Prop) : Machine AbiArgs where
+def abiMachine (M : Machine Args) (readableAt : M.Env → Address → Prop)
+    (preserves : M.Env → M.Final → Prop) (controlConfig : M.Env → M.Env → Prop) : Machine AbiArgs where
   Env := M.Env
   Final := M.Final
   admissible e m a := M.admissible e m a.toArgs ∧
     (∀ p, Within a.state a.stateBytes p → readableAt e p ∧ ¬M.stack e p)
   stack := M.stack
   exec := M.exec
-  returned := M.returned
-  samePublic := M.samePublic
+  returned e f := M.returned e f ∧ preserves e f
+  samePublic e e' := M.samePublic e e' ∧ controlConfig e e'
 
 theorem abiEqual {isa : Isa} {bound : Memory → Args → Nat} {M : Machine Args}
-    (authority : M.Env → Address → Prop) (h : spec.Equal isa bound M) :
-    abiSpec.Equal isa (fun m a => bound m a.toArgs) (abiMachine M authority) := by
+    (authority : M.Env → Address → Prop) (preserves : M.Env → M.Final → Prop) (controlConfig : M.Env → M.Env → Prop)
+    (h : spec.Equal isa bound M)
+    (hpreserves : ∀ e m a f run, abiSpec.entry m a → (abiMachine M authority preserves controlConfig).admissible e m a →
+      M.exec e f run → preserves e f) :
+    abiSpec.Equal isa (fun m a => bound m a.toArgs) (abiMachine M authority preserves controlConfig) := by
   intro e m a he ⟨ha, hfull⟩
   obtain ⟨hexists, hrun⟩ := h e m a.toArgs (abiEntry_footprint he) ha
   refine ⟨hexists, fun f run hx => ?_⟩
   obtain ⟨hg, hr⟩ := hrun f run hx
   refine ⟨⟨⟨hg.result, ?_⟩, hg.writes, ?_, hg.unchanged, ?_, hg.noFailedEffects,
-    hg.calls, hg.stack, hg.steps, hg.effects⟩, hr⟩
+    hg.calls, hg.stack, hg.steps, hg.effects⟩, hr, hpreserves e m a f run he ⟨ha, hfull⟩ hx⟩
   · intro i hi
     have hfit : a.state + i < 2 ^ 64 := by
       have := he.2.1.1
@@ -609,10 +835,20 @@ theorem abiEqual {isa : Isa} {bound : Memory → Args → Nat} {M : Machine Args
   · exact fun _ _ h => False.elim h
 
 theorem abiPublicTrace {M : Machine Args} (authority : M.Env → Address → Prop)
-    (h : spec.PublicTrace M) : abiSpec.PublicTrace (abiMachine M authority) := by
+    (preserves : M.Env → M.Final → Prop) (controlConfig : M.Env → M.Env → Prop)
+    (h : spec.PublicTrace M) : abiSpec.PublicTrace (abiMachine M authority preserves controlConfig) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ hs hp hr₁ hr₂
   exact h e₁ e₂ m₁ m₂ a.toArgs f₁ f₂ r₁ r₂ (abiEntry_footprint he₁) (abiEntry_footprint he₂)
-    ha₁.1 ha₂.1 hs (fun p hread _ => hp p (footprint_readable he₁ hread) id) hr₁ hr₂
+    ha₁.1 ha₂.1 hs.1 (fun p hread hpub => hp p (footprint_readable he₁ hread) hpub) hr₁ hr₂
+
+/-- Equality of the PCs from the architecture's actual execution relation. -/
+def ControlTrace (M : Machine AbiArgs)
+    (execPCs : M.Env → M.Final → List Address → Prop) : Prop :=
+  ∀ e₁ e₂ m₁ m₂ a f₁ f₂ pcs₁ pcs₂,
+    abiSpec.entry m₁ a → abiSpec.entry m₂ a →
+    M.admissible e₁ m₁ a → M.admissible e₂ m₂ a → M.samePublic e₁ e₂ →
+    (∀ p, abiSpec.readable m₁ a p → ¬abiSpec.secret m₁ a p → m₁ p = m₂ p) →
+    execPCs e₁ f₁ pcs₁ → execPCs e₂ f₂ pcs₂ → pcs₁ = pcs₂
 
 namespace ABI
 

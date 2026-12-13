@@ -151,6 +151,15 @@ theorem lookupRegs (p : Preset) (afterCall : Bool) (s : CPU) (r : Reg)
       try simp only [pc_reg, mem_pc_reg, cpuAdvance_reg, cpuPut_reg, hr, h5, h6, h10, h11, h17, ↓reduceIte]
 
 
+theorem lookupReg17 (p : Preset) (afterCall : Bool) (s : CPU) (state : Nat)
+    (hs : s.reg 9#5 = addr state) :
+    (afterBlock p s (lookupSites afterCall)).reg 17#5 = addr (state + buildersOffset p) := by
+  cases p <;> cases afterCall
+  all_goals
+    reduceLookup
+    simp (config := {decide := true}) only [hs, cpuAdvance_reg, cpuPut_reg, pc_reg, mem_pc_reg,
+      partAddressMainnetNorm, partAddressMinimalNorm, partAddressMainnetRaw, partAddressMinimalRaw, ↓reduceIte]
+
 theorem lookupEffect {l : Placement} (p : Preset) (afterCall : Bool) (s : CPU)
     (state index idx count part : Nat) (hidx : idx < 2 ^ 64) (hcnt : count < 2 ^ 64)
     (hpc : s.pc = l.caller + BitVec.ofNat 64 (lookupStart p afterCall))

@@ -9,7 +9,8 @@ run_cmd do
   let names := #[
       ``Lantern.ARM64.lantern_can_builder_cover_bid.equal,
       ``Lantern.ARM64.lantern_can_builder_cover_bid.publicTrace,
-      ``Lantern.ARM64.lantern_can_builder_cover_bid.nonVacuity]
+      ``Lantern.ARM64.lantern_can_builder_cover_bid.nonVacuity,
+      ``Lantern.ARM64.lantern_can_builder_cover_bid.controlTrace]
   for name in names do
     let axioms ← collectAxioms name
     let forbidden := axioms.filter fun a => !allowed.contains a

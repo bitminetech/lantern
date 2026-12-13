@@ -110,6 +110,103 @@ theorem pending_admissible (l : Placement) (a : Pending) (mem : Memory) (mc : Sa
 
 /-- The real linked leaf returns to the caller's next instruction with the proved
 pending-balance result. The continuation composes directly with the Sail caller walk. -/
+private def actualPendingEnv (l : Placement) (p : Preset) (m : SailMachine) (s : CPU) : Env :=
+  { pendingEnv l p m s with execRun := Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.SailWalk ramWindowPred }
+
+private theorem actualPendingVariant (l : Placement) (p : Preset) (m : SailMachine) (s : CPU) :
+    Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.VariantMatch (actualPendingEnv l p m s) p := by
+  cases p
+  · exact ⟨⟨none, .mainnet, some .gloas, 0⟩, by decide, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨⟨none, .minimal, some .gloas, 1⟩, by decide, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem actualPendingAdmissible (l : Placement) (a : Pending) (mem : Memory)
+    (m : SailMachine) (s : CPU)
+    (h : Admissible (CalleeTrace.argsList a) 0 (pendingSpec.readable mem a) (pendingSpec.writable mem a)
+      (pendingEnv l a.preset m s) mem) :
+    Admissible (Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.argsList a) 0 (pendingSpec.readable mem a) (pendingSpec.writable mem a)
+      (actualPendingEnv l a.preset m s) mem := by
+  exact ⟨h.board, h.view, h.placed, h.imageRead, h.memory, h.pc, h.argCount, h.argRegs, h.argFit,
+    h.spAligned, h.stackBound, h.stackRAM, h.raEven, h.stackApart, h.dataApart, h.stackPerm,
+    h.readPerm, h.writePerm⟩
+
+/-- The actual call reaches the registered leaf with this public entry state. -/
+def LeafControlAt (l : Placement) (a : Pending) (mem : Memory) (caller : CPU) (pcs : List Addr) : Prop :=
+  ∃ mc sc fm fc evs,
+    let e := actualPendingEnv l a.preset mc sc
+    pendingSpec.entry mem a ∧ Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.machine.admissible e mem a ∧
+    sc.pc = l.callee ∧ sc.reg 1#5 = l.caller + BitVec.ofNat 64 (callOffset a.preset + 8) ∧
+    sc.reg 2#5 = caller.reg 2#5 ∧
+    (∀ r : Nat, 13 ≤ r → r ≤ 17 → sc.reg (BitVec.ofNat 5 r) = caller.reg (BitVec.ofNat 5 r)) ∧
+    Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.SailWalk ramWindowPred mc sc fm fc evs ∧
+    evs.map Event.pc = pcs
+
+theorem LeafControlAt.public {l : Placement} {a : Pending} {m₁ m₂ : Memory}
+    {s₁ s₂ : CPU} {pcs₁ pcs₂ : List Addr}
+    (left : LeafControlAt l a m₁ s₁ pcs₁) (right : LeafControlAt l a m₂ s₂ pcs₂)
+    (inputs : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a)
+    (sp : s₁.reg 2#5 = s₂.reg 2#5)
+    (args : ∀ r : Nat, 13 ≤ r → r ≤ 17 → s₁.reg (BitVec.ofNat 5 r) = s₂.reg (BitVec.ofNat 5 r)) :
+    pcs₁ = pcs₂ := by
+  obtain ⟨mc, sc, fm, fc, evs, entry₁, admitted₁, pc₁, ra₁, sp₁, args₁, walk₁, rfl⟩ := left
+  obtain ⟨md, sd, fn, fd, trace, entry₂, admitted₂, pc₂, ra₂, sp₂, args₂, walk₂, rfl⟩ := right
+  let e₁ := actualPendingEnv l a.preset mc sc
+  let e₂ := actualPendingEnv l a.preset md sd
+  have samePublic : SamePublic e₁ e₂ := by
+    refine ⟨rfl, rfl, rfl, rfl, pc₁.trans pc₂.symm, ra₁.trans ra₂.symm, sp₁.trans (sp.trans sp₂.symm), ?_⟩
+    intro r hr
+    have bounds : 10 ≤ r ∧ r ≤ 17 := by
+      simp only [lp64dArgRegs, List.mem_cons, List.not_mem_nil, or_false] at hr
+      omega
+    rcases (by omega : r = 10 ∨ r = 11 ∨ r = 12 ∨ 13 ≤ r) with rfl | rfl | rfl | rge
+    · exact ((admitted₁.1.2).argRegs 0 (by change 0 < 3; decide)).trans ((admitted₂.1.2).argRegs 0 (by change 0 < 3; decide)).symm
+    · exact ((admitted₁.1.2).argRegs 1 (by change 1 < 3; decide)).trans ((admitted₂.1.2).argRegs 1 (by change 1 < 3; decide)).symm
+    · exact ((admitted₁.1.2).argRegs 2 (by change 2 < 3; decide)).trans ((admitted₂.1.2).argRegs 2 (by change 2 < 3; decide)).symm
+    · exact (args₁ r rge bounds.2).trans ((args r rge bounds.2).trans (args₂ r rge bounds.2).symm)
+  exact Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.pcTrace_eq
+    e₁ e₂ m₁ m₂ a entry₁ entry₂ admitted₁ admitted₂ samePublic inputs
+    (f₁ := ⟨fm, fc⟩) (f₂ := ⟨fn, fd⟩) walk₁ walk₂
+
+open Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder in
+/-- The full leaf contract for one concrete segment of the caller trace. -/
+def FullLeafCall (mem : Memory) (a : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Args)
+    (callee ra sp : Addr) (pcs : List Addr) : Prop :=
+  ∃ (e : Env) (f : Final) (trace : List Event),
+    let run := project e f.cpu trace
+    e.cpu.pc = callee ∧ e.cpu.reg 1#5 = ra ∧ e.cpu.reg 2#5 = sp ∧ trace.map Event.pc = pcs ∧
+    Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.entry mem a ∧
+    ABI.machine.admissible e mem a ∧ e.execRun e.sail e.cpu f.sail f.cpu trace ∧
+    Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.spec.Guarantees
+      .riscv64 ABI.stepBound (ABI.machine.stack e) mem a run ∧ ABI.machine.returned e f
+
+theorem LeafControlAt.full {l : Placement} {a : Pending} {mem : Memory} {t : CPU} {pcs : List Addr}
+    (h : LeafControlAt l a mem t pcs)
+    (extent : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Args)
+    (args : extent.toArgs = a)
+    (entry : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.Entry mem extent)
+    (grant : ∀ q, Within extent.state extent.stateBytes q → ramWindowPred q 1 = true) :
+    FullLeafCall mem extent l.callee (l.caller + BitVec.ofNat 64 (callOffset a.preset + 8))
+      (t.reg 2#5) pcs := by
+  subst a
+  obtain ⟨mc, sc, fm, fc, evs, _, admitted, pc, ra, sp, _, execution, hpcs⟩ := h
+  let e := actualPendingEnv l extent.preset mc sc
+  let f : Final := ⟨fm, fc⟩
+  let run := project e f.cpu evs
+  have actual : e.execRun e.sail e.cpu f.sail f.cpu evs := execution
+  have admission : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.machine.admissible e mem extent := by
+    refine ⟨admitted, fun q hq => ⟨grant q hq, ?_⟩⟩
+    change ¬stack e q
+    unfold stack
+    have hz : e.bound = 0 := rfl
+    omega
+  have executed : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.machine.exec e f run :=
+    ⟨evs, actual, rfl⟩
+  have checked := (Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.equal
+    e mem extent entry admission).2 f run executed
+  exact ⟨e, f, evs, pc, ra, sp, hpcs, entry, admission, actual, checked⟩
+
+def callPCs (l : Placement) (p : Preset) : List Addr :=
+  [l.caller + BitVec.ofNat 64 (callOffset p), l.caller + BitVec.ofNat 64 (callOffset p) + 4#64]
+
 theorem pending_call {l : Placement} {m : SailMachine} {s : CPU} {a : Args}
     (hp : l.Valid a.preset) (board : ScalarBoard m) (agree : StateAgrees ramWindowPred m s)
     (hload : CallerCodePlaced l a.preset s.mem)
@@ -135,8 +232,10 @@ theorem pending_call {l : Placement} {m : SailMachine} {s : CPU} {a : Args}
       ScalarBoard fm ∧ StateAgrees ramWindowPred fm f ∧
       (∀ r ∈ lp64dPreservedRegs, r ≠ 1 → f.reg (BitVec.ofNat 5 r) = s.reg (BitVec.ofNat 5 r)) ∧
       (∀ ev ∈ evs, ev.sp = s.reg 2#5) ∧
-      (evs.filterMap Event.target = [l.callee]) := by
-  obtain ⟨m₂, s₂, hb, ha, hpc₂, hra, hmem₂, hregs₂, hwalk₂⟩ := linked_call_walk hp board agree hload hpc
+      (evs.filterMap Event.target = [l.callee]) ∧ SystemRegistersAgree m fm ∧
+      (∃ pcs, LeafControlAt l (toCalleeArgs a (s.reg 2#5).toNat) s.mem s pcs ∧
+        evs.map Event.pc = callPCs l a.preset ++ pcs) := by
+  obtain ⟨m₂, s₂, hb, ha, hpc₂, hra, hmem₂, hregs₂, callSystem, hwalk₂⟩ := linked_call_walk hp board agree hload hpc
   let ca := toCalleeArgs a (s.reg 2#5).toNat
   let env := pendingEnv l a.preset m₂ s₂
   have hv : CalleeTrace.VariantMatch env ca.preset := pendingPlacement l a.preset m₂ s₂
@@ -144,11 +243,25 @@ theorem pending_call {l : Placement} {m : SailMachine} {s : CPU} {a : Args}
       env s.mem := hprepared m₂ s₂ hb ha hpc₂ hra hmem₂ hregs₂
   obtain ⟨fm, f, trace, hsplice, hw, hacc, hlen, htrace, hreturned, hnone, hsome⟩ :=
     CalleeTrace.callee_trace_run env s.mem ca hentry hv hadm
+  let leaf := actualPendingEnv l a.preset m₂ s₂
+  have variant : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.VariantMatch leaf ca.preset := actualPendingVariant l a.preset m₂ s₂
+  have admitted := actualPendingAdmissible l ca s.mem m₂ s₂ hadm
+  have image : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.fixEnv leaf := by
+    obtain ⟨v, hv, _, himage⟩ := variant
+    exact ⟨v, hv, himage⟩
+  have leafAdmitted : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.machine.admissible leaf s.mem ca :=
+    ⟨⟨image, admitted⟩, variant⟩
+  obtain ⟨⟨actual, _, evs, leafWalk, _⟩, _⟩ :=
+    Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.equal leaf s.mem ca hentry leafAdmitted
+  have hactual : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.SailWalk ramWindowPred m₂ s₂ actual.sail actual.cpu evs := leafWalk
+  have preserve := Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.sailWalk_preserves_system leaf s.mem ca hentry variant admitted hactual
+  have same := CalleeTrace.dwalk_final_eq_of_generic hactual hw
+  have fullSystem : SystemRegistersAgree m fm := callSystem.trans (same.1 ▸ preserve)
   let trace₀ : List Event := [⟨s.pc, s.reg 2#5, [], none⟩,
     ⟨s.pc + 4#64, s.reg 2#5, [], some l.callee⟩]
   have hret : f.pc = l.caller + BitVec.ofNat 64 (callOffset a.preset + 8) := hreturned.1.trans hra
   have hstate := hw.finalState
-  refine ⟨fm, f, trace₀ ++ trace, hret, ?_, ?_, ?_, ?_, ?_, hstate.1, hstate.2, ?_, ?_, ?_⟩
+  refine ⟨fm, f, trace₀ ++ trace, hret, ?_, ?_, ?_, ?_, ?_, hstate.1, hstate.2, ?_, ?_, ?_, fullSystem, ?_⟩
   · simp only [trace₀, List.cons_append, List.nil_append, List.flatMap_cons, List.nil_append]
     exact hacc
   · rw [List.length_append, hlen]; rfl
@@ -185,5 +298,16 @@ theorem pending_call {l : Placement} {m : SailMachine} {s : CPU} {a : Args}
       exact fun ev he => (htrace ev he).1
     rw [List.filterMap_append, hnoneTrace]
     rfl
+
+  · refine ⟨evs.map Event.pc, ⟨m₂, s₂, actual.sail, actual.cpu, evs, hentry, leafAdmitted,
+      hpc₂, hra, hregs₂ 2#5 (by decide), ?_, hactual, rfl⟩, ?_⟩
+    · intro r hr hmax
+      apply hregs₂
+      intro he
+      have ht := congrArg BitVec.toNat he
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : r < 2 ^ 5)] at ht
+      change r = 1 at ht
+      omega
+    · simp only [List.map_append, same.2.2.symm, trace₀, List.map_cons, List.map_nil, callPCs, hpc]
 
 end Lantern.Proofs.RISCV64.lantern_can_builder_cover_bid

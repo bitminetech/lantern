@@ -3622,14 +3622,12 @@ theorem callee_trace_info {calleeBase : Val}
   obtain ⟨rfl, rfl⟩ := closes_unique hrun' hcl' hrun hcl
   exact ⟨hmap', hacc', hnc', hrsp'⟩
 
-theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {cArgs : Args}
-    (hent : GetPendingBalanceToWithdrawForBuilder.entry m₁ cArgs)
-    (hnonsec : ∀ p, GetPendingBalanceToWithdrawForBuilder.readable m₁ cArgs p → m₁ p = m₂ p)
+theorem full_publicInputs_eq {m₁ m₂ : Lantern.Reference.Memory} {cArgs : Args}
+    (inputs : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ cArgs)
     (rsp0 : Val) :
     fullInstrs m₁ cArgs = fullInstrs m₂ cArgs ∧
     fullAccesses m₁ cArgs rsp0 = fullAccesses m₂ cArgs rsp0 := by
-  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ :=
-    pub_readable_eq hent (fun p hp _ => hnonsec p hp)
+  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := inputs
   obtain ⟨hlo1, hli1, hla1⟩ := loop1_pub_eq hvi hpo hwitems (partCount m₁ cArgs) 0 0 (Nat.zero_add _)
   have hpc_ge : 1 ≤ paymentsCount cArgs.preset := by cases cArgs.preset <;> decide
   have hpc_eq : paymentsCount cArgs.preset - 1 + 1 = paymentsCount cArgs.preset := Nat.sub_add_cancel hpc_ge
@@ -3650,6 +3648,15 @@ theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {cArgs : Args}
   refine ⟨?_, ?_⟩
   · simp only [fullInstrs, tailInstrs]; rw [hli1, hmi, htwo, hpc]
   · simp only [fullAccesses, tailAccesses]; rw [hla1, hma, htwo, hpc]
+
+theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {cArgs : Args}
+    (hent : GetPendingBalanceToWithdrawForBuilder.entry m₁ cArgs)
+    (hnonsec : ∀ p, GetPendingBalanceToWithdrawForBuilder.readable m₁ cArgs p → m₁ p = m₂ p)
+    (rsp0 : Val) :
+    fullInstrs m₁ cArgs = fullInstrs m₂ cArgs ∧
+    fullAccesses m₁ cArgs rsp0 = fullAccesses m₂ cArgs rsp0 :=
+  full_publicInputs_eq (GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree hent
+    (fun p hp => hnonsec p hp.inFootprint)) rsp0
 
 theorem fullInstrs_nonempty_last (m : Lantern.Reference.Memory) (a : Args) :
     ∃ hne : fullInstrs m a ≠ [], (fullInstrs m a).getLast hne = iRet := by

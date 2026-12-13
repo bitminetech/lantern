@@ -98,11 +98,12 @@ theorem stepSite {l : Placement} {p : Preset} (x : Site) (m : SailMachine) (s : 
     (hd : dataReady s (x.encoding p).ins) :
     let i := (x.encoding p).ins
     ∃ mf, stepScalar.run m = .ok (some i) mf ∧
-      ScalarBoard mf ∧ StateAgrees ramWindowPred mf (CalleeTrace.cpuStep s i) := by
+      ScalarBoard mf ∧ StateAgrees ramWindowPred mf (CalleeTrace.cpuStep s i) ∧ SystemRegistersAgree m mf := by
   have h := siteVerified p x
   have hn : 0 < (x.encoding p).width := by cases x.encoding p <;> simp [Encoding.width]
   have hf := h.fits
   have he : s.pc.toNat % 2 = 0 := by rw [hpc]; exact evenAt hp h.even (by unfold fetchBytes; omega)
+
   exact stepEncoding hp hb ha hload hpc h (siteRetires p x m s hb ha he hd)
 
 def afterBlock (p : Preset) : CPU → List Site → CPU
@@ -119,22 +120,35 @@ def blockReady (l : Placement) (p : Preset) : CPU → List Site → Prop
   | s, x :: xs => s.pc = l.caller + BitVec.ofNat 64 (x.offset p) ∧ CallerCodePlaced l p s.mem ∧
       dataReady s (x.encoding p).ins ∧ blockReady l p (CalleeTrace.cpuStep s (x.encoding p).ins) xs
 
+def sitePCs (l : Placement) (p : Preset) (sites : List Site) : List Addr :=
+  sites.map (fun site => l.caller + BitVec.ofNat 64 (site.offset p))
+
+theorem blockTrace_pcs {l : Placement} {p : Preset} (sites : List Site) (s : CPU)
+    (ready : blockReady l p s sites) :
+    (blockTrace p s sites).map Event.pc = sitePCs l p sites := by
+  induction sites generalizing s with
+  | nil => rfl
+  | cons site rest ih =>
+    change s.pc :: (blockTrace p (CalleeTrace.cpuStep s (site.encoding p).ins) rest).map Event.pc = _
+    rw [ready.1, ih _ ready.2.2.2]
+    rfl
+
 theorem runBlock {l : Placement} {p : Preset} (xs : List Site) (m : SailMachine) (s : CPU)
     (hp : l.Valid p) (hb : ScalarBoard m) (ha : StateAgrees ramWindowPred m s)
     (hready : blockReady l p s xs) :
     let f := afterBlock p s xs
     let evs := blockTrace p s xs
-    ∃ mf, ScalarBoard mf ∧ StateAgrees ramWindowPred mf f ∧
+    ∃ mf, ScalarBoard mf ∧ StateAgrees ramWindowPred mf f ∧ SystemRegistersAgree m mf ∧
       ∀ mg g tail, CalleeTrace.SailDWalk ramWindowPred 0 mf f mg g tail →
         CalleeTrace.SailDWalk ramWindowPred 0 m s mg g (evs ++ tail) := by
   induction xs generalizing m s with
-  | nil => exact ⟨m, hb, ha, fun _ _ _ hw => hw⟩
+  | nil => exact ⟨m, hb, ha, .refl m, fun _ _ _ hw => hw⟩
   | cons x xs ih =>
     obtain ⟨hpc, hload, hd, hrest⟩ := hready
-    obtain ⟨m', hs, hb', ha'⟩ := stepSite x m s hp hb ha hload hpc hd
-    obtain ⟨mf, hbf, haf, hw⟩ := ih m' _ hb' ha' hrest
+    obtain ⟨m', hs, hb', ha', hsSys⟩ := stepSite x m s hp hb ha hload hpc hd
+    obtain ⟨mf, hbf, haf, htSys, hw⟩ := ih m' _ hb' ha' hrest
     have hi := siteStraight p x s
-    exact ⟨mf, hbf, haf, fun mg g tail ht => .step hi.1 hi.2.1 hs rfl ha' (hw mg g tail ht)⟩
+    exact ⟨mf, hbf, haf, hsSys.trans htSys, fun mg g tail ht => .step hi.1 hi.2.1 hs rfl ha' (hw mg g tail ht)⟩
 
 theorem blockTrace_length (p : Preset) (s : CPU) (xs : List Site) :
     (blockTrace p s xs).length = xs.length := by

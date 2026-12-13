@@ -1,4 +1,4 @@
-import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Linked
+import LanternProofs.RISCV64.lantern_can_builder_cover_bid.System
 
 /-! Compressed instructions that allocate, save, restore and release the 112-byte frame. -/
 
@@ -71,7 +71,7 @@ theorem retireLoadSlot (m : SailMachine) (s : CPU) (board : ScalarBoard m)
     (hwin : RAMWindow (s.reg 2#5 + (off +++ 0#3).zeroExtend 64) 8)
     (hal : (s.reg 2#5 + (off +++ 0#3).zeroExtend 64).toNat % 8 = 0) :
     ∃ m', (retireScalar 2 (loadSlot off r)).run m = .ok true m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (loadSlot off r)) := by
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (loadSlot off r)) ∧ SystemRegistersAgree m m' := by
   let imm := 0#3 +++ (off +++ 0#3)
   let i := instruction.Make_instruction_L (.LOAD (imm, .Regidx 2#5, .Regidx r, false, 8))
   let next := setNextPC m (cpuAdvance s 2).pc
@@ -84,8 +84,8 @@ theorem retireLoadSlot (m : SailMachine) (s : CPU) (board : ScalarBoard m)
   have hret := execute_LOAD8_RAM next s 2#5 r imm
     (board.of_system (SystemRegistersAgree.setNextPC m _)) (agree.regs.next _)
     (agree.ram.of_mem_eq rfl) hwin' hal' (canReadSpan_of_ramWindow _ _ hwin')
-  obtain ⟨m', h, hb, ha⟩ := retire_gpr_expanded m s agree board 2 (loadSlot off r) i r _ hexpand hret
-  refine ⟨m', h, hb, ?_⟩
+  obtain ⟨m', h, hb, ha, hsys⟩ := retireExpandedGpr m s agree board 2 (loadSlot off r) i r _ hexpand hret
+  refine ⟨m', h, hb, ?_, hsys⟩
   simpa only [CalleeTrace.cpuStep, loadSlot, heq] using ha
 
 /-- Retire a compressed store to the ABI frame, preserving every other byte. -/
@@ -94,7 +94,7 @@ theorem retireSaveSlot (m : SailMachine) (s : CPU) (board : ScalarBoard m)
     (hwin : RAMWindow (s.reg 2#5 + (off +++ 0#3).zeroExtend 64) 8)
     (hal : (s.reg 2#5 + (off +++ 0#3).zeroExtend 64).toNat % 8 = 0) :
     ∃ m', (retireScalar 2 (saveSlot off r)).run m = .ok true m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (saveSlot off r)) := by
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (saveSlot off r)) ∧ SystemRegistersAgree m m' := by
   let imm := 0#3 +++ (off +++ 0#3)
   let i := instruction.Make_instruction_S (.STORE (imm, .Regidx r, .Regidx 2#5, 8))
   let pc := (cpuAdvance s 2).pc
@@ -109,7 +109,11 @@ theorem retireSaveSlot (m : SailMachine) (s : CPU) (board : ScalarBoard m)
   have hregs := agree.regs.next pc
   obtain ⟨written, hexec, hr, hram⟩ := execute_STORE8_RAM next s r 2#5 imm hb hregs
     (agree.ram.of_mem_eq rfl) hwin' hal'
-  refine ⟨setPC written pc, ?_, (hb.of_regs_eq hr).of_system (SystemRegistersAgree.setPC written pc), ?_⟩
+  have hsys : SystemRegistersAgree m (setPC written pc) := by
+    apply (SystemRegistersAgree.setNextPC m pc).trans
+    intro reg hreg
+    exact (SystemRegistersAgree.setPC written pc reg hreg).trans (congrArg (fun rs => rs.get? reg) hr)
+  refine ⟨setPC written pc, ?_, board.of_system hsys, ?_, hsys⟩
   · have hexec' : (executeSupported i).run next = .ok (.Retire_Success ()) written := hexec
     dsimp only [next, pc] at hexec' hexpand
     simp only [retireScalar, run_bind, run_get_arch_pc m s agree.regs, run_set_next_pc, ← cpuAdvance_pc,
@@ -125,7 +129,7 @@ theorem retireSaveSlot (m : SailMachine) (s : CPU) (board : ScalarBoard m)
 theorem retireAdjustFrame (m : SailMachine) (s : CPU) (board : ScalarBoard m)
     (agree : StateAgrees ramWindowPred m s) (off : BitVec 6) :
     ∃ m', (retireScalar 2 (adjustFrame off)).run m = .ok true m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (adjustFrame off)) := by
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (adjustFrame off)) ∧ SystemRegistersAgree m m' := by
   let imm := ((off +++ 0#4).signExtend 12)
   let i := instruction.Make_instruction_I (.ITYPE (imm, .Regidx 2#5, .Regidx 2#5, .ADDI))
   let next := setNextPC m (cpuAdvance s 2).pc
@@ -135,9 +139,9 @@ theorem retireAdjustFrame (m : SailMachine) (s : CPU) (board : ScalarBoard m)
     rfl
   have heq : ∀ x : BitVec 6, ((x +++ 0#4).signExtend 12).signExtend 64 = (x +++ 0#4).signExtend 64 := by
     decide +kernel
-  obtain ⟨m', hr, hb, ha⟩ := retire_gpr_expanded m s agree board 2 (adjustFrame off) i 2#5 _ hexpand
+  obtain ⟨m', hr, hb, ha, hsys⟩ := retireExpandedGpr m s agree board 2 (adjustFrame off) i 2#5 _ hexpand
     (exec_ITYPE next s (agree.regs.next _) imm 2#5 2#5 .ADDI)
-  exact ⟨m', hr, hb, by simpa only [CalleeTrace.cpuStep, adjustFrame, imm, heq] using ha⟩
+  exact ⟨m', hr, hb, by simpa only [CalleeTrace.cpuStep, adjustFrame, imm, heq] using ha, hsys⟩
 
 
 private theorem runZca (s : SailMachine)
@@ -270,7 +274,7 @@ private theorem returnMask (a : Addr) (heven : a.toNat % 2 = 0) :
 theorem retireFrameReturn (m : SailMachine) (s : CPU) (board : ScalarBoard m)
     (agree : StateAgrees ramWindowPred m s) (heven : (s.reg 1#5).toNat % 2 = 0) :
     ∃ m', (retireScalar 2 frameReturn).run m = .ok true m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s frameReturn) := by
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s frameReturn) ∧ SystemRegistersAgree m m' := by
   let fall := (cpuAdvance s 2).pc
   let next := setNextPC m fall
   let expanded := instruction.Make_instruction_J (.JALR (0#12, .Regidx 1#5, .Regidx 0#5))
@@ -281,16 +285,17 @@ theorem retireFrameReturn (m : SailMachine) (s : CPU) (board : ScalarBoard m)
     retire_jump_expanded m s agree board 2 frameReturn expanded (s.reg 1#5) hexpand hexec
   have hcpu : CalleeTrace.cpuStep s frameReturn = { s with pc := s.reg 1#5 &&& ~~~(1 : Addr) } := rfl
   rw [hcpu, returnMask _ heven]
-  exact ⟨m', hret, hb, ha⟩
+  exact ⟨m', hret, hb, ha, retireExpandedKeepsSystem agree hexpand hexec (lookup_setNextPC _ _) hret
+    ((SystemRegistersAgree.setNextPC m fall).trans (SystemRegistersAgree.setNextPC next _))⟩
 
 /-- Retire the frame allocation instruction in the actual linked caller. -/
 theorem stepFrameEnter {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
     (hp : l.Valid p) (b : ScalarBoard m) (a : StateAgrees ramWindowPred m s)
     (hload : CallerCodePlaced l p s.mem) (hpc : s.pc = l.caller) :
     ∃ m', stepScalar.run m = .ok (some (adjustFrame 0x39#6)) m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (adjustFrame 0x39#6)) := by
-  obtain ⟨m', hr, hb, ha⟩ := retireAdjustFrame m s b a 0x39#6
-  refine ⟨m', ?_, hb, ha⟩
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (adjustFrame 0x39#6)) ∧ SystemRegistersAgree m m' := by
+  obtain ⟨m', hr, hb, ha, hsys⟩ := retireAdjustFrame m s b a 0x39#6
+  refine ⟨m', ?_, hb, ha, hsys⟩
   exact stepCompressed hp b a hload 0 (by simpa using hpc) (by decide) (by cases p <;> decide)
     0x7159#16 (enterWord l p) (by decide) _ (decodeEnter m b) hr
 
@@ -303,13 +308,13 @@ theorem stepFrameSave {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
     (hal : (s.reg 2#5 + (frameSlot k +++ 0#3).zeroExtend 64).toNat % 8 = 0) :
     let i := saveSlot (frameSlot k) (slotRegister k)
     ∃ m', stepScalar.run m = .ok (some i) m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s i) := by
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s i) ∧ SystemRegistersAgree m m' := by
   have hsize : 24 ≤ (objectBytes p).size := by cases p <;> decide
   have hrvc : isRVC (saveWord k) = true := by
     rcases slotCases k hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  obtain ⟨m', hr, hb, ha⟩ := retireSaveSlot m s b a (frameSlot k) (slotRegister k) hwin hal
+  obtain ⟨m', hr, hb, ha, hsys⟩ := retireSaveSlot m s b a (frameSlot k) (slotRegister k) hwin hal
   exact ⟨m', stepCompressed hp b a hload _ hpc (by omega) (by omega) _
-    (saveWordAt l p k hk) hrvc _ (decodeSave m b k hk) hr, hb, ha⟩
+    (saveWordAt l p k hk) hrvc _ (decodeSave m b k hk) hr, hb, ha, hsys⟩
 
 /-- Retire the matching restores at any of the three epilogue placements. -/
 theorem stepFrameLoad {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
@@ -320,14 +325,14 @@ theorem stepFrameLoad {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
     (hal : (s.reg 2#5 + (frameSlot k +++ 0#3).zeroExtend 64).toNat % 8 = 0) :
     let i := loadSlot (frameSlot k) (slotRegister k)
     ∃ m', stepScalar.run m = .ok (some i) m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s i) := by
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s i) ∧ SystemRegistersAgree m m' := by
   have hsize : epilogueOffset p exit + 26 ≤ (objectBytes p).size := by cases p <;> cases exit <;> decide
   have heven : epilogueOffset p exit % 2 = 0 := by cases p <;> cases exit <;> decide
   have hrvc : isRVC (loadWord k) = true := by
     rcases slotCases k hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  obtain ⟨m', hr, hb, ha⟩ := retireLoadSlot m s b a (frameSlot k) (slotRegister k) hwin hal
+  obtain ⟨m', hr, hb, ha, hsys⟩ := retireLoadSlot m s b a (frameSlot k) (slotRegister k) hwin hal
   exact ⟨m', stepCompressed hp b a hload _ hpc (by omega) (by omega) _
-    (loadWordAt l p exit k hk) hrvc _ (decodeLoad m b k hk) hr, hb, ha⟩
+    (loadWordAt l p exit k hk) hrvc _ (decodeLoad m b k hk) hr, hb, ha, hsys⟩
 
 /-- Retire the restoration of the stack pointer at the selected epilogue. -/
 theorem stepFrameLeave {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
@@ -335,9 +340,9 @@ theorem stepFrameLeave {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
     (hload : CallerCodePlaced l p s.mem) (exit : Epilogue)
     (hpc : s.pc = l.caller + BitVec.ofNat 64 (epilogueOffset p exit + 22)) :
     ∃ m', stepScalar.run m = .ok (some (adjustFrame 7#6)) m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (adjustFrame 7#6)) := by
-  obtain ⟨m', hr, hb, ha⟩ := retireAdjustFrame m s b a 7#6
-  refine ⟨m', ?_, hb, ha⟩
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s (adjustFrame 7#6)) ∧ SystemRegistersAgree m m' := by
+  obtain ⟨m', hr, hb, ha, hsys⟩ := retireAdjustFrame m s b a 7#6
+  refine ⟨m', ?_, hb, ha, hsys⟩
   exact stepCompressed hp b a hload _ hpc (by cases p <;> cases exit <;> decide)
     (by cases p <;> cases exit <;> decide) _ (leaveWord l p exit) (by decide) _ (decodeLeave m b) hr
 
@@ -348,11 +353,11 @@ theorem stepFrameReturn {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
     (hpc : s.pc = l.caller + BitVec.ofNat 64 (epilogueOffset p exit + 24))
     (heven : (s.reg 1#5).toNat % 2 = 0) :
     ∃ m', CalleeTrace.SailDWalk ramWindowPred 0 m s m' (CalleeTrace.cpuStep s frameReturn)
-      [CalleeTrace.mkEvent s frameReturn] := by
-  obtain ⟨m', hr, _, ha⟩ := retireFrameReturn m s b a heven
+      [CalleeTrace.mkEvent s frameReturn] ∧ SystemRegistersAgree m m' := by
+  obtain ⟨m', hr, _, ha, hsys⟩ := retireFrameReturn m s b a heven
   exact ⟨m', .done rfl (stepCompressed hp b a hload _ hpc (by cases p <;> cases exit <;> decide)
     (by cases p <;> cases exit <;> decide) _ (returnWord l p exit) (by decide) _ (decodeReturn m b) hr)
-    rfl ha⟩
+    rfl ha, hsys⟩
 
 
 def slotAddr (base : Addr) (k : Nat) : Addr :=
@@ -398,10 +403,20 @@ private theorem loadFrameRegs (s : CPU) (k : Nat) (hk : k < 11) (r : Reg) :
 def frameAccesses (store : Bool) (base : Addr) (k n : Nat) : List DataAccess :=
   (List.range' k n).map (fun j => ⟨store, slotAddr base j, 8⟩)
 
+/-- Program counters for a consecutive sequence of compressed frame instructions. -/
+def framePCs (caller : Addr) (start first count : Nat) : List Addr :=
+  (List.range' first count).map (fun j => caller + BitVec.ofNat 64 (start + 2 * j))
+
+def epiloguePCs (l : Placement) (p : Preset) (exit : Epilogue) : List Addr :=
+  let start := epilogueOffset p exit
+  framePCs l.caller start 0 11 ++
+    [l.caller + BitVec.ofNat 64 (start + 22), l.caller + BitVec.ofNat 64 (start + 24)]
+
 private structure RestoredSlots (l : Placement) (p : Preset) (exit : Epilogue)
     (k n : Nat) (m : SailMachine) (s : CPU) (mf : SailMachine) (f : CPU) (evs : List Event) : Prop where
   board : ScalarBoard mf
   agree : StateAgrees ramWindowPred mf f
+  system : SystemRegistersAgree m mf
   pc : f.pc = l.caller + BitVec.ofNat 64 (epilogueOffset p exit + 2 * (k + n))
   mem : f.mem = s.mem
   sp : f.reg 2#5 = s.reg 2#5
@@ -413,6 +428,7 @@ private structure RestoredSlots (l : Placement) (p : Preset) (exit : Epilogue)
   accesses : evs.flatMap Event.accesses = frameAccesses false (s.reg 2#5) k n
   spTrace : ∀ e ∈ evs, e.sp = s.reg 2#5 ∧ e.target = none
   len : evs.length = n
+  pcs : evs.map Event.pc = framePCs l.caller (epilogueOffset p exit) k n
 
 private theorem restoreSlots {l : Placement} {p : Preset} (exit : Epilogue) (n k : Nat)
     (hn : k + n ≤ 11) (m : SailMachine) (s : CPU) (hp : l.Valid p) (b : ScalarBoard m)
@@ -422,15 +438,15 @@ private theorem restoreSlots {l : Placement} {p : Preset} (exit : Epilogue) (n k
     ∃ mf f evs, RestoredSlots l p exit k n m s mf f evs := by
   induction n generalizing k m s with
   | zero =>
-    exact ⟨m, s, [], ⟨b, a, hpc, rfl, rfl, fun _ _ => rfl,
+    exact ⟨m, s, [], ⟨b, a, .refl m, hpc, rfl, rfl, fun _ _ => rfl,
       fun _ hj hstop => False.elim (by omega), fun _ _ _ h => h, rfl,
-      fun _ he => False.elim (List.not_mem_nil he), rfl⟩⟩
+      fun _ he => False.elim (List.not_mem_nil he), rfl, rfl⟩⟩
   | succ n ih =>
     have hk : k < 11 := by omega
     let i := loadSlot (frameSlot k) (slotRegister k)
     let s' := CalleeTrace.cpuStep s i
     have hwindow := slotWindow (s.reg 2#5) hram hal k hk
-    obtain ⟨m', hs, hb, ha⟩ := stepFrameLoad hp b a hload exit k hk hpc hwindow.1 hwindow.2
+    obtain ⟨m', hs, hb, ha, hsys⟩ := stepFrameLoad hp b a hload exit k hk hpc hwindow.1 hwindow.2
     have hsp : s'.reg 2#5 = s.reg 2#5 := by
       rw [loadFrameRegs s k hk, ite_eq_right (Ne.symm (slotNeSp k hk))]
     have hmem : s'.mem = s.mem := cpuPut_mem _ _ _
@@ -442,8 +458,8 @@ private theorem restoreSlots {l : Placement} {p : Preset} (exit : Epilogue) (n k
     obtain ⟨mf, f, evs, hf⟩ := ih (k + 1) (by omega) m' s' hb ha hload' hpc' (hsp.symm ▸ hram) (hsp.symm ▸ hal)
     have hkadd : k + 1 + n = k + (n + 1) := by omega
     refine ⟨mf, f, CalleeTrace.mkEvent s i :: evs,
-      ⟨hf.board, hf.agree, by simpa only [hkadd] using hf.pc, hf.mem.trans hmem, hf.sp.trans hsp,
-        ?_, ?_, ?_, ?_, ?_, by rw [List.length_cons, hf.len]⟩⟩
+      ⟨hf.board, hf.agree, hsys.trans hf.system, by simpa only [hkadd] using hf.pc, hf.mem.trans hmem, hf.sp.trans hsp,
+        ?_, ?_, ?_, ?_, ?_, by rw [List.length_cons, hf.len], ?_⟩⟩
     · intro r hr
       rw [hf.regs r (fun j hj hn' => hr j (by omega) (by omega))]
       rw [loadFrameRegs s k hk, ite_eq_right (Ne.symm (hr k (by omega) (by omega)))]
@@ -462,6 +478,9 @@ private theorem restoreSlots {l : Placement} {p : Preset} (exit : Epilogue) (n k
       · exact ⟨rfl, rfl⟩
       · obtain ⟨h, htarget⟩ := hf.spTrace e he
         exact ⟨h.trans hsp, htarget⟩
+    · change s.pc :: evs.map Event.pc = _
+      rw [hpc, hf.pcs]
+      rfl
 
 /-- Run a complete linked epilogue on the restored frame, retaining the three
 possible embedded return addresses and their exact Sail traces. -/
@@ -479,10 +498,10 @@ theorem runEpilogue {l : Placement} {p : Preset} (exit : Epilogue)
       (∀ j < 11, f.reg (slotRegister j) = read64Mem s.mem (slotAddr (s.reg 2#5) j)) ∧
       evs.flatMap Event.accesses = frameAccesses false (s.reg 2#5) 0 11 ∧
       (∀ e ∈ evs, (e.sp = s.reg 2#5 ∨ e.sp = s.reg 2#5 + 112#64) ∧ e.target = none) ∧
-      evs.length = 13 := by
+      evs.length = 13 ∧ SystemRegistersAgree m m' ∧ evs.map Event.pc = epiloguePCs l p exit := by
   obtain ⟨ml, sl, restored, h⟩ :=
     restoreSlots exit 11 0 (by decide) m s hp b a hload (by simpa using hpc) hram hal
-  obtain ⟨ma, hr, hb, ha⟩ := stepFrameLeave hp h.board h.agree (h.mem.symm ▸ hload) exit h.pc
+  obtain ⟨ma, hr, hb, ha, hadjSys⟩ := stepFrameLeave hp h.board h.agree (h.mem.symm ▸ hload) exit h.pc
   let sa := CalleeTrace.cpuStep sl (adjustFrame 7#6)
   have hsaPC : sa.pc = l.caller + BitVec.ofNat 64 (epilogueOffset p exit + 24) := by
     change (cpuPut (cpuAdvance sl 2) _ _).pc = _
@@ -496,14 +515,14 @@ theorem runEpilogue {l : Placement} {p : Preset} (exit : Epilogue)
     exact reg_writeRegCpu_other _ hr _
   have hra : sa.reg 1#5 = read64Mem s.mem (slotAddr (s.reg 2#5) 0) :=
     (hsaReg 1#5 (by decide)).trans (h.slot 0 (by decide) (by decide))
-  obtain ⟨mf, hreturn⟩ := stepFrameReturn hp hb ha (hsaMem.symm ▸ hload) exit hsaPC (hra.symm ▸ heven)
+  obtain ⟨mf, hreturn, hretSys⟩ := stepFrameReturn hp hb ha (hsaMem.symm ▸ hload) exit hsaPC (hra.symm ▸ heven)
   let tail := [CalleeTrace.mkEvent sl (adjustFrame 7#6), CalleeTrace.mkEvent sa frameReturn]
   let f := CalleeTrace.cpuStep sa frameReturn
   have hfpc : f.pc = read64Mem s.mem (slotAddr (s.reg 2#5) 0) := by
     change sa.reg 1#5 &&& ~~~(1 : Addr) = _
     rw [hra, returnMask _ heven]
   refine ⟨mf, f, restored ++ tail, h.walk _ _ _ (.step rfl rfl hr rfl ha hreturn), hfpc, hsaMem, hsaSp,
-    ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, (h.system.trans hadjSys).trans hretSys, ?_⟩
   · intro r hr hnone
     exact (hsaReg r hr).trans (h.regs r (fun j _ hj => hnone j hj))
   · intro j hj
@@ -519,6 +538,10 @@ theorem runEpilogue {l : Placement} {p : Preset} (exit : Epilogue)
       · exact ⟨Or.inl h.sp, rfl⟩
       · exact ⟨Or.inr hsaSp, rfl⟩
   · rw [List.length_append, h.len]
+    rfl
+  · rw [List.map_append, h.pcs]
+    change framePCs l.caller (epilogueOffset p exit) 0 11 ++ [sl.pc, sa.pc] = _
+    rw [h.pc, hsaPC]
     rfl
 
 
@@ -600,6 +623,7 @@ private structure SavedSlots (l : Placement) (k n : Nat)
     (m : SailMachine) (s : CPU) (mf : SailMachine) (f : CPU) (evs : List Event) : Prop where
   board : ScalarBoard mf
   agree : StateAgrees ramWindowPred mf f
+  system : SystemRegistersAgree m mf
   pc : f.pc = l.caller + BitVec.ofNat 64 (2 + 2 * (k + n))
   regs : ∀ r, f.reg r = s.reg r
   other : ∀ q, (∀ j, k ≤ j → j < k + n → ¬Within (slotAddr (s.reg 2#5) j).toNat 8 q) →
@@ -610,6 +634,7 @@ private structure SavedSlots (l : Placement) (k n : Nat)
   accesses : evs.flatMap Event.accesses = frameAccesses true (s.reg 2#5) k n
   spTrace : ∀ e ∈ evs, e.sp = s.reg 2#5 ∧ e.target = none
   len : evs.length = n
+  pcs : evs.map Event.pc = framePCs l.caller 2 k n
 
 private theorem saveSlots {l : Placement} {p : Preset} (n k : Nat) (hn : k + n ≤ 11)
     (m : SailMachine) (s : CPU) (hp : l.Valid p) (b : ScalarBoard m)
@@ -621,15 +646,15 @@ private theorem saveSlots {l : Placement} {p : Preset} (n k : Nat) (hn : k + n �
     ∃ mf f evs, SavedSlots l k n m s mf f evs := by
   induction n generalizing k m s with
   | zero =>
-    exact ⟨m, s, [], ⟨b, a, hpc, fun _ => rfl, fun _ _ => rfl,
+    exact ⟨m, s, [], ⟨b, a, .refl m, hpc, fun _ => rfl, fun _ _ => rfl,
       fun _ hj hstop => False.elim (by omega), fun _ _ _ h => h, rfl,
-      fun _ he => False.elim (List.not_mem_nil he), rfl⟩⟩
+      fun _ he => False.elim (List.not_mem_nil he), rfl, rfl⟩⟩
   | succ n ih =>
     have hk : k < 11 := by omega
     let i := saveSlot (frameSlot k) (slotRegister k)
     let s' := CalleeTrace.cpuStep s i
     have hwindow := slotWindow (s.reg 2#5) hram hal k hk
-    obtain ⟨m', hs, hb, ha⟩ := stepFrameSave hp b a hload k hk hpc hwindow.1 hwindow.2
+    obtain ⟨m', hs, hb, ha, hsys⟩ := stepFrameSave hp b a hload k hk hpc hwindow.1 hwindow.2
     have hregs (r : Reg) : s'.reg r = s.reg r := rfl
     have hmem : s'.mem = store64Mem s.mem (slotAddr (s.reg 2#5) k) (s.reg (slotRegister k)) := rfl
     have hpc' : s'.pc = l.caller + BitVec.ofNat 64 (2 + 2 * (k + 1)) := by
@@ -646,8 +671,8 @@ private theorem saveSlots {l : Placement} {p : Preset} (n k : Nat) (hn : k + n �
       (hsp.symm ▸ hram) (hsp.symm ▸ hal) (hsp.symm ▸ hsep)
     have hkadd : k + 1 + n = k + (n + 1) := by omega
     refine ⟨mf, f, CalleeTrace.mkEvent s i :: evs,
-      ⟨hf.board, hf.agree, by simpa only [hkadd] using hf.pc, fun r => (hf.regs r).trans (hregs r),
-        ?_, ?_, ?_, ?_, ?_, by rw [List.length_cons, hf.len]⟩⟩
+      ⟨hf.board, hf.agree, hsys.trans hf.system, by simpa only [hkadd] using hf.pc, fun r => (hf.regs r).trans (hregs r),
+        ?_, ?_, ?_, ?_, ?_, by rw [List.length_cons, hf.len], ?_⟩⟩
     · intro q hq
       rw [hf.other q (fun j hj hn' h => hq j (by omega) (by omega) (hsp ▸ h)),
         hmem, storeSlotOutside _ hram _ _ hk _ _ (hq k (by omega) (by omega))]
@@ -667,6 +692,9 @@ private theorem saveSlots {l : Placement} {p : Preset} (n k : Nat) (hn : k + n �
       · exact ⟨rfl, rfl⟩
       · obtain ⟨h, htarget⟩ := hf.spTrace e he
         exact ⟨h.trans hsp, htarget⟩
+    · change s.pc :: evs.map Event.pc = _
+      rw [hpc, hf.pcs]
+      rfl
 
 /-- Execute the linked frame prefix up to the argument moves, with exact
 preservation outside the eleven saved words. -/
@@ -685,8 +713,9 @@ theorem runPrologue {l : Placement} {p : Preset} (m : SailMachine) (s : CPU)
         CalleeTrace.SailDWalk ramWindowPred 0 m s mg g (evs ++ tail)) ∧
       evs.flatMap Event.accesses = frameAccesses true (f.reg 2#5) 0 11 ∧
       (∀ e ∈ evs, (e.sp = s.reg 2#5 ∨ e.sp = f.reg 2#5) ∧ e.target = none) ∧
-      evs.length = 12 := by
-  obtain ⟨m', hr, hb, ha⟩ := stepFrameEnter hp b a hload hpc
+      evs.length = 12 ∧ SystemRegistersAgree m mf ∧
+      evs.map Event.pc = l.caller :: framePCs l.caller 2 0 11 := by
+  obtain ⟨m', hr, hb, ha, hentSys⟩ := stepFrameEnter hp b a hload hpc
   let s' := CalleeTrace.cpuStep s (adjustFrame 0x39#6)
   have hsp : s'.reg 2#5 = s.reg 2#5 - 112#64 := by
     change (cpuPut (cpuAdvance s 2) 2#5 (s.reg 2#5 + (-112#64 : Addr))).reg 2#5 = _
@@ -701,7 +730,7 @@ theorem runPrologue {l : Placement} {p : Preset} (m : SailMachine) (s : CPU)
   obtain ⟨mf, f, saved, h⟩ := saveSlots 11 0 (by decide) m' s' hp hb ha (hm.symm ▸ hload) hpc'
       (hsp.symm ▸ hram) (hsp.symm ▸ hal) (hsp.symm ▸ hsep)
   refine ⟨mf, f, CalleeTrace.mkEvent s (adjustFrame 0x39#6) :: saved, h.board, h.agree, h.pc,
-    (h.regs _).trans hsp, ?_, ?_, ?_, ?_, ?_, ?_, by rw [List.length_cons, h.len]⟩
+    (h.regs _).trans hsp, ?_, ?_, ?_, ?_, ?_, ?_, by rw [List.length_cons, h.len], hentSys.trans h.system, ?_⟩
   · intro r hr'
     exact (h.regs r).trans (hregs r hr')
   · intro q hq
@@ -717,5 +746,8 @@ theorem runPrologue {l : Placement} {p : Preset} (m : SailMachine) (s : CPU)
     · exact ⟨Or.inl rfl, rfl⟩
     · obtain ⟨hs, ht⟩ := h.spTrace e he
       exact ⟨Or.inr (hs.trans (h.regs 2#5).symm), ht⟩
+
+  · change s.pc :: saved.map Event.pc = _
+    rw [hpc, h.pcs]
 
 end Lantern.Proofs.RISCV64.lantern_can_builder_cover_bid

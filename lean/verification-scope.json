@@ -205,6 +205,7 @@
           "step_bound": "Lantern.X86_64.lantern_can_builder_cover_bid.stepBound",
           "machine": "Lantern.X86_64.lantern_can_builder_cover_bid.machine",
           "public_trace": "Lantern.X86_64.lantern_can_builder_cover_bid.publicTrace",
+          "control_trace": "Lantern.X86_64.lantern_can_builder_cover_bid.controlTrace",
           "non_vacuity": "Lantern.X86_64.lantern_can_builder_cover_bid.nonVacuity",
           "modules": [
             "LanternProofs.X86_64.lantern_can_builder_cover_bid.ABI"
@@ -215,6 +216,7 @@
           "step_bound": "Lantern.ARM64.lantern_can_builder_cover_bid.stepBound",
           "machine": "Lantern.ARM64.lantern_can_builder_cover_bid.machine",
           "public_trace": "Lantern.ARM64.lantern_can_builder_cover_bid.publicTrace",
+          "control_trace": "Lantern.ARM64.lantern_can_builder_cover_bid.controlTrace",
           "non_vacuity": "Lantern.ARM64.lantern_can_builder_cover_bid.nonVacuity",
           "modules": [
             "LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI"
@@ -225,6 +227,7 @@
           "step_bound": "Lantern.RISCV64.lantern_can_builder_cover_bid.stepBound",
           "machine": "Lantern.RISCV64.lantern_can_builder_cover_bid.machine",
           "public_trace": "Lantern.RISCV64.lantern_can_builder_cover_bid.publicTrace",
+          "control_trace": "Lantern.RISCV64.lantern_can_builder_cover_bid.controlTrace",
           "non_vacuity": "Lantern.RISCV64.lantern_can_builder_cover_bid.nonVacuity",
           "modules": [
             "LanternProofs.RISCV64.lantern_can_builder_cover_bid.ABI"

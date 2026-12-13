@@ -1,4 +1,4 @@
-import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Linked
+import LanternProofs.RISCV64.lantern_can_builder_cover_bid.System
 import LanternProofs.RISCV64.lantern_sha256_short.Equal
 
 /-! Sail execution of the relocated AUIPC/JALR pair at the direct call site. -/
@@ -105,6 +105,24 @@ private theorem updateZeroOfEven (v : Addr) (h : v.toNat % 2 = 0) :
   · have hm : (18446744073709551614#64 : BitVec 64)[i] = true := by revert hi he; revert i; decide
     simp [Sail.BitVec.update, Sail.BitVec.updateSubrange', hm]
 
+private theorem runLinkedJalr (m : SailMachine) (s : CPU) (h : RegistersAgree m s)
+    (board : ScalarBoard m) (imm : BitVec 12) (x d : Reg) (link : Addr)
+    (hlink : m.regs.get? .nextPC = some link)
+    (even : (s.reg x + imm.signExtend 64).toNat % 2 = 0) :
+    (executeSupported (.Make_instruction_J (.JALR (imm, .Regidx x, .Regidx d)))).run m =
+      .ok (.Retire_Success ()) (writeGpr (setNextPC m (s.reg x + imm.signExtend 64)) d link) := by
+  let dest := s.reg x + imm.signExtend 64
+  have hz : dest[0] = false := by
+    rw [BitVec.getElem_eq_testBit_toNat]
+    exact Nat.mod_two_eq_zero_iff_testBit_zero.mp even
+  have hJump := run_jump_to m dest board.bare (congrArg BitVec.ofBool hz)
+  have hcf := run_zicfilp_off m board.bare
+  have hElp : (update_elp_state (.Regidx x)).run m = .ok () m := by simp [update_elp_state, hcf]
+  change (execute_JALR imm (.Regidx x) (.Regidx d)).run m = _
+  unfold execute_JALR
+  simp [run_map, hElp, get_next_pc, sign_extend, Sail.BitVec.signExtend,
+    run_readGpr _ _ h, run_readRegister _ hlink, updateZeroOfEven _ even, hJump, run_writeGpr, dest]
+
 /-- At the loaded call site, the next two Sail retirements land at the linked
 callee and write the caller's actual return PC. Neither instruction uses data memory. -/
 theorem linked_call {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
@@ -118,11 +136,11 @@ theorem linked_call {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
       stepScalar.run m₁ = .ok (some (jalr l.lowerImmediate)) m₂ ∧
       ScalarBoard m₂ ∧ StateAgrees ramWindowPred m₂ s₂ ∧
       s₂.pc = l.callee ∧ s₂.reg 1#5 = l.caller + BitVec.ofNat 64 (callOffset p + 8) ∧
-      s₂.mem = s.mem ∧ ∀ r ≠ 1#5, s₂.reg r = s.reg r := by
+      s₂.mem = s.mem ∧ (∀ r ≠ 1#5, s₂.reg r = s.reg r) ∧ SystemRegistersAgree m m₂ := by
   let s₁ := CalleeTrace.cpuStep s (auipc l.upperImmediate)
   let s₂ := CalleeTrace.cpuStep s₁ (jalr l.lowerImmediate)
   have exec₁ := run_UTYPE_AUIPC (setNextPC m (cpuAdvance s 4).pc) s (agree.regs.next _) 1#5 l.upperImmediate
-  obtain ⟨m₁, hret₁, hb₁, ha₁⟩ := retire_gpr m s agree board 4 (auipc l.upperImmediate) 1#5 _ exec₁
+  obtain ⟨m₁, hret₁, hb₁, ha₁, hsys₁⟩ := retireGpr m s agree board 4 (auipc l.upperImmediate) 1#5 _ exec₁
   change StateAgrees ramWindowPred m₁ s₁ at ha₁
   have ⟨hw₁, hw₁Base⟩ := readAuipc l p s hload
   have step₁ := step32At hp board agree _ hpc (by cases p <;> decide) (by cases p <;> decide)
@@ -142,8 +160,21 @@ theorem linked_call {l : Placement} {p : Preset} {m : SailMachine} {s : CPU}
   have ⟨hw₂, hw₂Base⟩ := readJalr l p s₁ (by rw [hmem₁]; exact hload)
   have step₂ := step32At hp hb₁ ha₁ _ hpc₁ (by cases p <;> decide) (by cases p <;> decide)
     _ _ (hpc₁ ▸ hw₂) (hpc₁ ▸ hw₂Base) (decode_JALR m₁ hb₁ l.lowerImmediate) hret₂
+  let link := (cpuAdvance s₁ 4).pc
+  let next := setNextPC m₁ link
+  let dest := s₁.reg 1#5 + l.lowerImmediate.signExtend 64
+  let redirected := setNextPC next dest
+  let written := writeGpr redirected 1#5 link
+  have hsys₂ : SystemRegistersAgree m₁ m₂ :=
+    retireKeepsSystem ha₁
+      (runLinkedJalr next s₁ (ha₁.regs.next link) (hb₁.of_system (SystemRegistersAgree.setNextPC m₁ link))
+        l.lowerImmediate 1#5 1#5 link (lookup_setNextPC m₁ link) heven)
+      (show written.regs.get? .nextPC = some dest by rw [lookup_writeGpr_nextPC, lookup_setNextPC])
+      hret₂ (((SystemRegistersAgree.setNextPC m₁ link).trans
+        (SystemRegistersAgree.setNextPC next dest)).trans
+        (SystemRegistersAgree.writeGpr redirected 1#5 link))
   have hu := updateZeroOfEven _ heven
-  refine ⟨m₁, m₂, step₁, ha₁, step₂, hb₂, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨m₁, m₂, step₁, ha₁, step₂, hb₂, ?_, ?_, ?_, ?_, ?_, hsys₁.trans hsys₂⟩
   · change StateAgrees ramWindowPred m₂
       { cpuPut s₁ 1#5 (cpuAdvance s₁ 4).pc with
         pc := Sail.BitVec.update (s₁.reg 1#5 + l.lowerImmediate.signExtend 64) 0 0#1 }
@@ -171,11 +202,11 @@ theorem linked_call_walk {l : Placement} {p : Preset} {m : SailMachine} {s : CPU
     ∃ atCallee cpu, ScalarBoard atCallee ∧ StateAgrees ramWindowPred atCallee cpu ∧
       cpu.pc = l.callee ∧ cpu.reg 1#5 = l.caller + BitVec.ofNat 64 (callOffset p + 8) ∧
       cpu.mem = s.mem ∧ (∀ r ≠ 1#5, cpu.reg r = s.reg r) ∧
-      ∀ fm f evs, CalleeTrace.SailDWalk ramWindowPred 1 atCallee cpu fm f evs →
+      SystemRegistersAgree m atCallee ∧ ∀ fm f evs, CalleeTrace.SailDWalk ramWindowPred 1 atCallee cpu fm f evs →
         CalleeTrace.SailDWalk ramWindowPred 0 m s fm f
           (⟨s.pc, s.reg 2#5, [], none⟩ ::
             ⟨s.pc + 4#64, s.reg 2#5, [], some l.callee⟩ :: evs) := by
-  obtain ⟨m₁, m₂, run₁, agree₁, run₂, board₂, agree₂, pc₂, ra₂, mem₂, reg₂⟩ :=
+  obtain ⟨m₁, m₂, run₁, agree₁, run₂, board₂, agree₂, pc₂, ra₂, mem₂, reg₂, hsys⟩ :=
     linked_call hp board agree hload hpc
   let s₁ := CalleeTrace.cpuStep s (auipc l.upperImmediate)
   let s₂ := CalleeTrace.cpuStep s₁ (jalr l.lowerImmediate)
@@ -184,7 +215,7 @@ theorem linked_call_walk {l : Placement} {p : Preset} {m : SailMachine} {s : CPU
   have hs₁_sp : s₁.reg 2#5 = s.reg 2#5 := by
     simp only [s₁, CalleeTrace.cpuStep, cpuPut_reg, cpuAdvance_reg,
       show (2#5 : Reg) ≠ 0 from by decide, show (2#5 : Reg) ≠ 1#5 from by decide, ↓reduceIte]
-  refine ⟨m₂, s₂, board₂, agree₂, pc₂, ra₂, mem₂, reg₂, fun fm f evs hw => ?_⟩
+  refine ⟨m₂, s₂, board₂, agree₂, pc₂, ra₂, mem₂, reg₂, hsys, fun fm f evs hw => ?_⟩
   have hrun := CalleeTrace.SailDWalk.step (d := 0) rfl rfl run₁ rfl agree₁
     (CalleeTrace.SailDWalk.call rfl run₂ rfl agree₂ hw)
   change CalleeTrace.SailDWalk ramWindowPred 0 m s fm f

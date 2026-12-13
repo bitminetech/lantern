@@ -19,14 +19,17 @@ set_option maxHeartbeats 3000000
 
 abbrev Walk := CalleeTrace.SailDWalk ramWindowPred 0
 
-def Continues (m : SailMachine) (s : CPU) (m' : SailMachine) (s' : CPU) (trace : List Event) : Prop :=
-  ∀ fm f tail, Walk m' s' fm f tail → Walk m s fm f (trace ++ tail)
+structure Continues (m : SailMachine) (s : CPU) (m' : SailMachine) (s' : CPU)
+    (trace : List Event) : Prop where
+  system : SystemRegistersAgree m m'
+  walk : ∀ fm f tail, Walk m' s' fm f tail → Walk m s fm f (trace ++ tail)
 
 theorem composeFlow {m n k : SailMachine} {s t u : CPU} {ta tb : List Event}
     (a : Continues m s n t ta) (b : Continues n t k u tb) : Continues m s k u (ta ++ tb) := by
+  refine ⟨a.system.trans b.system, ?_⟩
   intro f x tail hw
   rw [List.append_assoc]
-  exact a f x _ (b f x tail hw)
+  exact a.walk f x _ (b.walk f x tail hw)
 
 structure Context (l : Placement) (a : Args) (mem : Memory) (m : SailMachine) (s : CPU) : Prop where
   valid : l.Valid a.preset
@@ -104,6 +107,26 @@ theorem traceRegister {trace : List Event} {sp : Addr} {n : Nat}
   rw [h] at hm
   exact (List.mem_replicate.mp hm).2
 
+/-- The first three ABI arguments are reloaded for the leaf. These other
+argument registers remain public through the caller's prologue and call setup. -/
+def ExtraArgsAgree (s t : CPU) : Prop :=
+  ∀ r : Nat, 13 ≤ r → r < 17 → t.reg (BitVec.ofNat 5 r) = s.reg (BitVec.ofNat 5 r)
+
+theorem ExtraArgsAgree.trans {s t u : CPU} (h₁ : ExtraArgsAgree s t) (h₂ : ExtraArgsAgree t u) :
+    ExtraArgsAgree s u := fun r lo hi => (h₂ r lo hi).trans (h₁ r lo hi)
+
+theorem extraArg_ne {r : Nat} (lo : 13 ≤ r) (hi : r < 17)
+    (q : Nat) (qfit : q < 32) (outside : q < 13 ∨ 17 ≤ q) :
+    BitVec.ofNat 5 r ≠ BitVec.ofNat 5 q := by
+  intro he
+  have ht := congrArg BitVec.toNat he
+  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show r < 2 ^ 5 by omega),
+    Nat.mod_eq_of_lt qfit] at ht
+  omega
+
+def prefixPCs (l : Placement) (p : Preset) : List Addr :=
+  (l.caller :: framePCs l.caller 2 0 11) ++ sitePCs l p saveArgsSites
+
 theorem runPrefix {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s : CPU}
     (entry : spec.entry mem a) (h : Context l a mem m s) :
     ∃ mf f trace, ScalarBoard mf ∧ StateAgrees ramWindowPred mf f ∧ Continues m s mf f trace ∧
@@ -111,8 +134,9 @@ theorem runPrefix {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
       Lantern.Reference.HoldsU64 f.mem a.out 0 ∧
       trace.flatMap Event.accesses = frameAccesses true (frameBase s) 0 11 ++ [⟨true, addr a.out, 8⟩] ∧
       trace.length = 17 ∧ (trace.filterMap Event.target = []) ∧
-      (∀ ev ∈ trace, ev.sp = s.reg 2#5 ∨ ev.sp = frameBase s) := by
-  obtain ⟨mp, p, pro, pb, pa, ppc, psp, pr, pm, psaved, pflow, pacc, pspTrace, plen⟩ :=
+      (∀ ev ∈ trace, ev.sp = s.reg 2#5 ∨ ev.sp = frameBase s) ∧
+      trace.map Event.pc = prefixPCs l a.preset ∧ ExtraArgsAgree s f := by
+  obtain ⟨mp, p, pro, pb, pa, ppc, psp, pr, pm, psaved, pflow, pacc, pspTrace, plen, psys, ppcs⟩ :=
     runPrologue m s h.valid h.board h.agrees h.code.1 h.pc h.frame (by change (frameBase s).toNat % 8 = 0; have := h.align; omega)
       (fun i hi hf => (h.frameSeparate _ hf).1 (codeByteIn h.valid.1 (by unfold fetchBytes; omega)))
   have hpcode : codeMem l a.preset p := keepCode h.valid h.code (fun q hq => pm q (fun hf => by
@@ -121,7 +145,8 @@ theorem runPrefix {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
   have hpout := (pr 13#5 (by decide)).trans h.out
   have ho := outputWord entry
   have halign : alignRAM (p.reg 13#5) := hpout.symm ▸ alignedRAM ho.1 ho.2 h.write
-  obtain ⟨mf, fb, fa, fflow⟩ := runBlock saveArgsSites mp p h.valid pb pa (saveArgsReady a.preset p ppc hpcode.1 halign)
+  have ready := saveArgsReady a.preset p ppc hpcode.1 halign
+  obtain ⟨mf, fb, fa, fsys, fflow⟩ := runBlock saveArgsSites mp p h.valid pb pa ready
   let f := afterBlock a.preset p saveArgsSites
   let tail := blockTrace a.preset p saveArgsSites
   obtain ⟨fpc, fm, fstate, findex, fbid, fout, fr, facc, fsp⟩ := saveArgsEffect a.preset p ppc
@@ -137,7 +162,7 @@ theorem runPrefix {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
     have hsp : p.reg 2#5 = frameBase s := psp
     simpa only [hsp] using psaved j hj
   have fspr : f.reg 2#5 = frameBase s := (fr _ (by decide) (by decide) (by decide) (by decide)).trans psp
-  refine ⟨mf, f, pro ++ tail, fb, fa, composeFlow pflow fflow, ?_, fpc, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨mf, f, pro ++ tail, fb, fa, composeFlow ⟨psys, pflow⟩ ⟨fsys, fflow⟩, ?_, fpc, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · refine ⟨fcode, fspr, fstate.trans ((pr _ (by decide)).trans h.state),
       findex.trans ((pr _ (by decide)).trans h.index), fbid.trans ((pr _ (by decide)).trans h.bid),
       fout.trans hpout, (fr _ (by decide) (by decide) (by decide) (by decide)).trans (pr _ (by decide)),
@@ -161,6 +186,14 @@ theorem runPrefix {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
     rcases List.mem_append.mp he with he | he
     · exact (pspTrace ev he).1.imp id (fun hh => hh.trans psp)
     · exact Or.inr ((traceRegister fsp ev he).trans psp)
+  · rw [List.map_append, ppcs, blockTrace_pcs _ _ ready]
+    rfl
+  · intro r lo hi
+    exact (fr _ (extraArg_ne lo hi 9 (by decide) (by decide))
+      (extraArg_ne lo hi 18 (by decide) (by decide))
+      (extraArg_ne lo hi 19 (by decide) (by decide))
+      (extraArg_ne lo hi 20 (by decide) (by decide))).trans
+      (pr _ (extraArg_ne lo hi 2 (by decide) (by decide)))
 
 def lookupAccesses (a : Args) : List DataAccess :=
   [⟨false, addr a.builderIndex, 8⟩, ⟨false, addr (a.state + buildersCountOffset a.preset), 8⟩,
@@ -175,7 +208,9 @@ theorem lookupRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
       f.pc = l.caller + addr (lookupExit a.preset later (decide (buildersCount mem a ≤ builderIndexVal mem a))) ∧
       f.reg 5#5 = addr (a.state + buildersPartOffset mem a) ∧ f.reg 11#5 = addr (builderIndexVal mem a) ∧
       trace.flatMap Event.accesses = lookupAccesses a ∧ trace.length = 12 ∧ trace.filterMap Event.target = [] ∧
-      (∀ ev ∈ trace, ev.sp = frameBase s) := by
+      (∀ ev ∈ trace, ev.sp = frameBase s) ∧
+      trace.map Event.pc = sitePCs l a.preset (lookupSites later) ∧
+      ExtraArgsAgree t f ∧ f.reg 17#5 = addr (a.state + buildersOffset a.preset) := by
   obtain ⟨hi, hai, ri⟩ := stateIndexWord entry
   obtain ⟨hc, hac, rc⟩ := countWord entry
   obtain ⟨hp, hap, rp⟩ := partWord entry
@@ -183,7 +218,7 @@ theorem lookupRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
     (alignedRAM hi hai (fun q hq => h.read q (ri q hq)))
     (alignedRAM hc hac (fun q hq => h.read q (rc q hq)))
     (alignedRAM hp hap (fun q hq => h.read q (rp q hq)))
-  obtain ⟨mf, fb, fa, fflow⟩ := runBlock _ mt t h.valid tb ta ready
+  obtain ⟨mf, fb, fa, fsys, fflow⟩ := runBlock _ mt t h.valid tb ta ready
   have hf := lookupEffect a.preset later t a.state a.builderIndex (builderIndexVal mem a)
     (buildersCount mem a) (buildersPartOffset mem a)
     (Lantern.Reference.CanBuilderCoverBid.u64At_lt _ _) (Lantern.Reference.CanBuilderCoverBid.u64At_lt _ _)
@@ -203,7 +238,14 @@ theorem lookupRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
     (fr _ (by decide) (by decide) (by decide) (by decide) (by decide))
     (fr _ (by decide) (by decide) (by decide) (by decide) (by decide))
     (fr _ (by decide) (by decide) (by decide) (by decide) (by decide))
-  exact ⟨mf, _, _, fb, fa, fflow, flocal, fmem, fpc, ftable, findex, ftrace, blockTrace_length _ _ _,
-    blockTrace_targets _ _ _, fun ev he => (traceRegister fsp ev he).trans hlocal.sp⟩
+  refine ⟨mf, _, _, fb, fa, ⟨fsys, fflow⟩, flocal, fmem, fpc, ftable, findex, ftrace, blockTrace_length _ _ _,
+    blockTrace_targets _ _ _, fun ev he => (traceRegister fsp ev he).trans hlocal.sp,
+    blockTrace_pcs _ _ ready, ?_, lookupReg17 a.preset later t a.state hlocal.state⟩
+  intro r lo hi
+  exact fr _ (extraArg_ne lo hi 5 (by decide) (by decide))
+    (extraArg_ne lo hi 6 (by decide) (by decide))
+    (extraArg_ne lo hi 10 (by decide) (by decide))
+    (extraArg_ne lo hi 11 (by decide) (by decide))
+    (extraArg_ne lo hi 17 (by decide) (by decide))
 
 end Lantern.Proofs.RISCV64.lantern_can_builder_cover_bid

@@ -908,7 +908,7 @@ theorem dwalk_final_eq_of_generic {canRead : Addr → Nat → Bool}
     {m m1 m2 : SailMachine} {s s1 s2 : CPU} {evs1 evs2 : List Event}
     (wg : Lantern.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.SailWalk canRead m s m1 s1 evs1)
     (wc : CalleeWalk canRead m s m2 s2 evs2) :
-    m1 = m2 ∧ s1 = s2 := by
+    m1 = m2 ∧ s1 = s2 ∧ evs1.map Event.pc = evs2.map Event.pc := by
   induction wg generalizing m2 s2 evs2 with
   | last hret1 hstep1 hs1 _ =>
     cases wc with
@@ -916,7 +916,7 @@ theorem dwalk_final_eq_of_generic {canRead : Addr → Nat → Bool}
       rw [hstep1] at hstep2
       obtain ⟨rfl⟩ := Option.some.inj (EStateM.Result.ok.inj hstep2).1
       obtain rfl := (EStateM.Result.ok.inj hstep2).2
-      exact ⟨rfl, hs1.trans (hcpu.trans hs2.symm)⟩
+      exact ⟨rfl, hs1.trans (hcpu.trans hs2.symm), rfl⟩
     | step _ hnr2 hstep2 _ _ _ _ =>
       rw [hstep1] at hstep2
       obtain ⟨rfl⟩ := Option.some.inj (EStateM.Result.ok.inj hstep2).1
@@ -935,7 +935,8 @@ theorem dwalk_final_eq_of_generic {canRead : Addr → Nat → Bool}
       obtain rfl := (EStateM.Result.ok.inj hstep2).2
       have hseq := hs1.trans (hcpu.trans hs2.symm)
       cases hseq
-      exact ih rest2
+      obtain ⟨hm, hs, hpcs⟩ := ih rest2
+      exact ⟨hm, hs, congrArg (fun tail => _ :: tail) hpcs⟩
 
 def HasImage (e : Env) (v : Variant) : Prop :=
   v.fork = some .gloas ∧
@@ -4616,56 +4617,18 @@ private theorem paymentsLoopOutcome_public_eq (m₁ m₂ : Lantern.Reference.Mem
       exact ih acc (idx + 1) (by omega)
 
 
-theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (hent1 : spec.entry m₁ a)
-    (hagree : ∀ p, spec.readable m₁ a p → m₁ p = m₂ p) :
+theorem full_publicInputs_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (inputs : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a) :
     expectedAccesses m₁ a = expectedAccesses m₂ a ∧
     expectedSteps m₁ a = expectedSteps m₂ a ∧
     twoPhaseOutcome m₁ a = twoPhaseOutcome m₂ a := by
-  have hfit_st : Fits a.state (beaconStateMinBytes a.preset) := hent1.2.1
-  have hfit_part : Fits (a.state + partOffset m₁ a) (withdrawalMemBytes * partCount m₁ a) := hent1.2.2.2.2.1
-  have hfit_bi : Fits a.builderIndex 8 := hent1.2.2.2.2.2.2.1
-  have hbidx_eq : builderIndexVal m₁ a = builderIndexVal m₂ a := by
-    apply u64At_eq_of_agree_within m₁ m₂ a.builderIndex hfit_bi; intro j hj
-    exact hagree _ (Or.inr (Or.inr (within_builder_idx a hfit_bi j hj)))
-  have hcnt_eq : partCount m₁ a = partCount m₂ a := by
-    apply u64At_eq_of_agree_within m₁ m₂ (a.state + builderPendingWithdrawalsCountOffset a.preset)
-      (fits_state_field a hfit_st _ (state_cnt_fits a.preset)); intro j hj
-    exact hagree _ (Or.inl (within_state_field a hfit_st _ (state_cnt_fits a.preset) j hj))
-  have hoff_eq : partOffset m₁ a = partOffset m₂ a := by
-    apply u64At_eq_of_agree_within m₁ m₂ (a.state + builderPendingWithdrawalsOffset a.preset)
-      (fits_state_field a hfit_st _ (state_off_fits a.preset)); intro j hj
-    exact hagree _ (Or.inl (within_state_field a hfit_st _ (state_off_fits a.preset) j hj))
-  have hwi_eq : ∀ idx < partCount m₁ a,
-      withdrawalBuilderIndex m₁ a idx = withdrawalBuilderIndex m₂ a idx := by
-    intro idx hidx
-    unfold withdrawalBuilderIndex withdrawalAddr; rw [← hoff_eq]
-    apply u64At_eq_of_agree_within m₁ m₂ (withdrawalAddr m₁ a idx + withdrawalBuilderIndexOffset)
-      (fits_withdrawal_field m₁ a hfit_part hidx (by unfold withdrawalBuilderIndexOffset withdrawalMemBytes; decide)); intro j hj
-    exact hagree _ (Or.inr (Or.inl (within_withdrawal_field m₁ a hfit_part hidx
-      (by unfold withdrawalBuilderIndexOffset withdrawalMemBytes; decide) j hj)))
-  have hwa_eq : ∀ idx < partCount m₁ a,
-      withdrawalAmount m₁ a idx = withdrawalAmount m₂ a idx := by
-    intro idx hidx
-    unfold withdrawalAmount withdrawalAddr; rw [← hoff_eq]
-    apply u64At_eq_of_agree_within m₁ m₂ (withdrawalAddr m₁ a idx + withdrawalAmountOffset)
-      (fits_withdrawal_field m₁ a hfit_part hidx (by unfold withdrawalAmountOffset withdrawalMemBytes; decide)); intro j hj
-    exact hagree _ (Or.inr (Or.inl (within_withdrawal_field m₁ a hfit_part hidx
-      (by unfold withdrawalAmountOffset withdrawalMemBytes; decide) j hj)))
-  have hpi_eq : ∀ idx < paymentsCount a.preset,
-      paymentBuilderIndex m₁ a idx = paymentBuilderIndex m₂ a idx := by
-    intro idx hidx
-    apply u64At_eq_of_agree_within m₁ m₂ (paymentAddr a idx + paymentBuilderIndexOffset)
-      (fits_payment_field a hfit_st hidx (by unfold paymentBuilderIndexOffset paymentMemBytes; decide)); intro j hj
-    exact hagree _ (Or.inl (within_payment_field a hfit_st hidx
-      (by unfold paymentBuilderIndexOffset paymentMemBytes; decide) j hj))
-  have hpa_eq : ∀ idx < paymentsCount a.preset,
-      paymentAmount m₁ a idx = paymentAmount m₂ a idx := by
-    intro idx hidx
-    apply u64At_eq_of_agree_within m₁ m₂ (paymentAddr a idx + paymentAmountOffset)
-      (fits_payment_field a hfit_st hidx (by unfold paymentAmountOffset paymentMemBytes; decide)); intro j hj
-    exact hagree _ (Or.inl (within_payment_field a hfit_st hidx
-      (by unfold paymentAmountOffset paymentMemBytes; decide) j hj))
+  have hbidx_eq := inputs.index
+  have hcnt_eq := inputs.count
+  have hoff_eq := inputs.offset
+  have hwi_eq i hi := (inputs.withdrawals i hi).1
+  have hwa_eq i hi := (inputs.withdrawals i hi).2
+  have hpi_eq i hi := (inputs.payments i hi).1
+  have hpa_eq i hi := (inputs.payments i hi).2
   have hl1_eq := loop1_public_eq m₁ m₂ a hoff_eq hbidx_eq hwi_eq hwa_eq
   have hl2A_eq := loop2Accesses_public_eq m₁ m₂ a hbidx_eq hpi_eq hpa_eq
   have hl2S_eq := loop2Steps_public_eq m₁ m₂ a hbidx_eq hpi_eq hpa_eq
@@ -4699,6 +4662,15 @@ theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     | some acc1 =>
       dsimp only
       exact hl2O_eq (paymentsCount a.preset) acc1 0 (by omega)
+
+theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (hent1 : spec.entry m₁ a)
+    (hagree : ∀ p, spec.readable m₁ a p → m₁ p = m₂ p) :
+    expectedAccesses m₁ a = expectedAccesses m₂ a ∧
+    expectedSteps m₁ a = expectedSteps m₂ a ∧
+    twoPhaseOutcome m₁ a = twoPhaseOutcome m₂ a :=
+  full_publicInputs_eq (GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree hent1
+    (fun p hp => hagree p hp.inFootprint))
 
 theorem expectedSteps_out_irrel (m : Lantern.Reference.Memory) (a₁ a₂ : Args)
     (hp : a₁.preset = a₂.preset) (hs : a₁.state = a₂.state) (hb : a₁.builderIndex = a₂.builderIndex) :

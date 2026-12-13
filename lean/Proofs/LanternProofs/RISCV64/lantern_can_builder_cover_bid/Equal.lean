@@ -209,7 +209,7 @@ private theorem callsOf {e : Env} {mem : Memory} {a : Args} {l : Placement} {tra
 theorem equal : spec.Equal .riscv64 stepBound machine := by
   intro e mem a he ⟨l, h⟩
   have hc := configContext h
-  obtain ⟨fm, f, trace, walk, run⟩ := evaluate he hc
+  obtain ⟨fm, f, trace, walk, _, run⟩ := evaluate he hc
   have ex : Exec e ⟨fm, f⟩ (project e f trace) := ⟨trace, (envWalk h).symm ▸ walk, rfl⟩
   refine ⟨⟨_, _, ex⟩, ?_⟩
   intro f' r ⟨trace', walk', hr⟩
@@ -247,26 +247,30 @@ theorem equal : spec.Equal .riscv64 stepBound machine := by
     rw [run.steps]
     exact boundExpected mem a
 
-private theorem pubData {l : Placement} {m₁ m₂ : Memory} {a : Args} {m : SailMachine} {s : CPU}
-    (he : spec.entry m₁ a) (h : Context l a m₁ m s)
-    (pub : ∀ q, spec.readable m₁ a q → m₁ q = m₂ q) :
+/-- The actual caller execution preserves the modeled LP64D floating-point state,
+FCSR, and the other modeled non-GPR system register files. -/
+theorem exec_preserves_system (e : Env) (m : Memory) (a : Args)
+    (entry : spec.entry m a) (admitted : machine.admissible e m a)
+    {f : Final} {run : Lantern.Contract.Run} (executed : machine.exec e f run) :
+    SystemRegistersAgree e.sail f.sail := by
+  obtain ⟨l, loaded⟩ := admitted
+  obtain ⟨_, _, _, walked, system, _⟩ := evaluate entry (configContext loaded)
+  obtain ⟨_, actual, _⟩ := executed
+  obtain ⟨same, _, _⟩ := CalleeTrace.SailDWalk.unique walked (envWalk loaded ▸ actual)
+  exact same ▸ system
+
+private theorem pubData {m₁ m₂ : Memory} {a : Args} (s : CPU)
+    (inputs : PublicInputsAgree m₁ m₂ a) :
     buildersCount m₁ a = buildersCount m₂ a ∧ builderIndexVal m₁ a = builderIndexVal m₂ a ∧
     expectedData m₁ a (frameBase s) = expectedData m₂ a (frameBase s) ∧
     expectedLength m₁ a = expectedLength m₂ a := by
-  obtain ⟨hf, _, hp⟩ := countWord he
-  have hc : buildersCount m₂ a = buildersCount m₁ a := readWordAgree hf (fun q hq => (pub q (hp q hq)).symm)
-  obtain ⟨hi, _, hpi⟩ := stateIndexWord he
-  have hidx : builderIndexVal m₂ a = builderIndexVal m₁ a := readWordAgree hi (fun q hq => (pub q (hpi q hq)).symm)
-  obtain ⟨hb, _, hpb⟩ := partWord he
-  have hpart : buildersPartOffset m₂ a = buildersPartOffset m₁ a := readWordAgree hb (fun q hq => (pub q (hpb q hq)).symm)
+  have hc := inputs.count.symm
+  have hidx : builderIndexVal m₂ a = builderIndexVal m₁ a := (inputs.leaf 0).index.symm
+  have hpart := inputs.offset.symm
   have hbAddr : balanceAddr m₂ a = balanceAddr m₁ a := by simp [balanceAddr, builderAddr, hidx, hpart]
-  have hbalance (hi : builderIndexVal m₁ a < buildersCount m₁ a) : selectedBalance m₂ a = selectedBalance m₁ a := by
-    obtain ⟨hbs, _, hbr⟩ := balanceWord he hi
-    change Lantern.Reference.u64At m₂ (balanceAddr m₂ a) = Lantern.Reference.u64At m₁ (balanceAddr m₁ a)
-    rw [hbAddr]
-    exact readWordAgree hbs (fun q hq => (pub q (hbr q hq)).symm)
-  obtain ⟨hleaf, hsteps, hpend⟩ := CalleeTrace.full_pub_eq (leafEntryAt he h)
-    (fun q hq => pub q (leafReadable m₁ a _ hq))
+  have hbalance (hi : builderIndexVal m₁ a < buildersCount m₁ a) : selectedBalance m₂ a = selectedBalance m₁ a :=
+    (inputs.balance hi).symm
+  obtain ⟨hleaf, hsteps, hpend⟩ := CalleeTrace.full_publicInputs_eq (inputs.leaf (frameBase s).toNat)
   have hp : pendingOutcome m₁ (toCalleeArgs a 0) = pendingOutcome m₂ (toCalleeArgs a 0) :=
     (twoPhaseOutcome_out_irrel m₁ a 0 (frameBase s).toNat).trans
       (hpend.trans (twoPhaseOutcome_out_irrel m₂ a (frameBase s).toNat 0))
@@ -292,15 +296,98 @@ private theorem pubData {l : Placement} {m₁ m₂ : Memory} {a : Args} {m : Sai
       · rfl
       · simp only [tailSteps, hbalance (Nat.lt_of_not_ge hh)]
 
+/-- The concrete signed call segment satisfies the full pending-balance ABI. -/
+theorem exec_checked_leaf (e : Env) (m : Memory) (a : AbiArgs)
+    (entry : abiEntry m a) (admitted : machine.admissible e m a.toArgs)
+    (grant : ∀ q, Within a.state a.stateBytes q → e.canRead q 1 = true ∧ ¬stack e q)
+    (valid : builderIndexVal m a.toArgs < buildersCount m a.toArgs)
+    {f : Final} {trace : List Event} (run : e.execRun e.sail e.cpu f.sail f.cpu trace) :
+    ∃ (l : Placement) (leafMem : Memory) (pcs : List Addr),
+      trace.map Event.pc = expectedPCs l m a.toArgs pcs ∧
+      FullLeafCall leafMem (leafAbiArgs a (frameBase e.cpu).toNat) l.callee
+        (l.caller + addr (callOffset a.preset + 8)) (frameBase e.cpu) pcs := by
+  obtain ⟨l, h⟩ := admitted
+  obtain ⟨_, _, chosen, walked, _, evaluated⟩ := evaluate (abiEntry_footprint entry) (configContext h)
+  obtain ⟨_, _, rfl⟩ := CalleeTrace.SailDWalk.unique walked (envWalk h ▸ run)
+  obtain ⟨pcs, leaf, hpcs⟩ := evaluated.control
+  obtain ⟨leafMem, _, _, _, _, _, _, checked⟩ := leaf valid
+  refine ⟨l, leafMem, pcs, hpcs, checked a rfl entry ?_⟩
+  intro q hq
+  obtain ⟨readable, disjoint⟩ := grant q hq
+  have fixed : e.canRead = ramWindowPred := (congrArg Env.canRead h.config).trans rfl
+  exact ⟨fixed ▸ readable, fun hs => disjoint ((configStack h q).mpr hs)⟩
+
+private theorem controlPlacement {l₁ l₂ : Placement} (caller : l₁.caller = l₂.caller)
+    (callee : l₁.callee = l₂.callee) (m : Memory) (a : Args) (s : CPU) (pcs : List Addr) :
+    (LeafControl l₁ a m s pcs ↔ LeafControl l₂ a m s pcs) ∧
+      expectedPCs l₁ m a pcs = expectedPCs l₂ m a pcs := by
+  cases l₁
+  cases l₂
+  simp only at caller callee
+  cases caller
+  cases callee
+  exact ⟨Iff.rfl, rfl⟩
+
+/-- Exact executed PCs of the linked caller and of the registered leaf. -/
+theorem pcTrace_eq (e₁ e₂ : Env) (m₁ m₂ : Memory) (a : Args)
+    (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
+    (admitted₁ : machine.admissible e₁ m₁ a) (admitted₂ : machine.admissible e₂ m₂ a)
+    (same : SamePublic e₁ e₂) (calleeLayout : e₁.calleeName = e₂.calleeName)
+    (inputs : PublicInputsAgree m₁ m₂ a) {f₁ f₂ : Final} {tr₁ tr₂ : List Event}
+    (walked₁ : e₁.execRun e₁.sail e₁.cpu f₁.sail f₁.cpu tr₁)
+    (walked₂ : e₂.execRun e₂.sail e₂.cpu f₂.sail f₂.cpu tr₂) :
+    tr₁.map Event.pc = tr₂.map Event.pc := by
+  obtain ⟨l₁, h₁⟩ := admitted₁
+  obtain ⟨l₂, h₂⟩ := admitted₂
+  have hcaller : l₁.caller = l₂.caller := by
+    have hb := same.1
+    rw [h₁.config, h₂.config] at hb
+    exact hb
+  have hcallee : l₁.callee = l₂.callee := by
+    have hs := congrFun calleeLayout l₁.callee
+    rw [h₁.config, h₂.config] at hs
+    by_contra heq
+    simp [callerEnv, heq, calleeSymbol] at hs
+  obtain ⟨fm₁, s₁, t₁, w₁, _, g₁⟩ := evaluate entry₁ (configContext h₁)
+  obtain ⟨fm₂, s₂, t₂, w₂, _, g₂⟩ := evaluate entry₂ (configContext h₂)
+  obtain ⟨_, _, rfl⟩ := CalleeTrace.SailDWalk.unique w₁ (envWalk h₁ ▸ walked₁)
+  obtain ⟨_, _, rfl⟩ := CalleeTrace.SailDWalk.unique w₂ (envWalk h₂ ▸ walked₂)
+  obtain ⟨p₁, leaf₁, hpcs₁⟩ := g₁.control
+  obtain ⟨p₂, leaf₂, hpcs₂⟩ := g₂.control
+  have count := inputs.count
+  have index : builderIndexVal m₁ a = builderIndexVal m₂ a := (inputs.leaf 0).index
+  have pending : pendingOutcome m₁ (toCalleeArgs a 0) = pendingOutcome m₂ (toCalleeArgs a 0) :=
+    pendingOutcome_public (inputs.leaf 0)
+  rw [hpcs₁, hpcs₂, ← (controlPlacement hcaller hcallee m₂ a e₂.cpu p₂).2]
+  by_cases hbad : buildersCount m₁ a ≤ builderIndexVal m₁ a
+  · simp only [expectedPCs, ← count, ← index, hbad, ite_true]
+  · have hi := Nat.lt_of_not_ge hbad
+    have hi₂ : builderIndexVal m₂ a < buildersCount m₂ a := by rwa [← index, ← count]
+    have sp : e₁.cpu.reg 2#5 = e₂.cpu.reg 2#5 := same.2.2.2.2.2.2.1
+    have frame : frameBase e₁.cpu = frameBase e₂.cpu := by unfold frameBase; rw [sp]
+    have regs : ExtraArgsAgree e₁.cpu e₂.cpu := by
+      intro r lo hu
+      symm
+      apply same.2.2.2.2.2.2.2
+      simp only [lp64dArgRegs, List.mem_cons, List.not_mem_nil, or_false]
+      omega
+    have lp : p₁ = p₂ := LeafControl.public (leaf₁ hi)
+      ((controlPlacement hcaller hcallee m₂ a e₂.cpu p₂).1.mpr (leaf₂ hi₂)) frame regs
+      (inputs.leaf (frameBase e₁.cpu).toNat)
+    simp only [expectedPCs, ← count, ← index, hbad, ite_false, lp, pending]
+    cases pendingOutcome m₂ (toCalleeArgs a 0) with
+    | none => rfl
+    | some n => simp only [tailPCs, selectedBalance, inputs.balance hi]; rfl
+
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ⟨l₁, h₁⟩ ⟨l₂, h₂⟩ hpub ha ⟨tr₁, w₁, hr₁⟩ ⟨tr₂, w₂, hr₂⟩
   have c₁ := configContext h₁
   have c₂ := configContext h₂
-  obtain ⟨fm₁, s₁, t₁, walk₁, g₁⟩ := evaluate he₁ c₁
-  obtain ⟨fm₂, s₂, t₂, walk₂, g₂⟩ := evaluate he₂ c₂
+  obtain ⟨fm₁, s₁, t₁, walk₁, _, g₁⟩ := evaluate he₁ c₁
+  obtain ⟨fm₂, s₂, t₂, walk₂, _, g₂⟩ := evaluate he₂ c₂
   obtain ⟨_, _, ht₁⟩ := CalleeTrace.SailDWalk.unique walk₁ (envWalk h₁ ▸ w₁)
   obtain ⟨_, _, ht₂⟩ := CalleeTrace.SailDWalk.unique walk₂ (envWalk h₂ ▸ w₂)
-  obtain ⟨hc, hi, hdata, hlen⟩ := pubData he₁ c₁ (fun q hq => ha q hq id)
+  obtain ⟨hc, hi, hdata, hlen⟩ := pubData e₁.cpu (publicInputsAgree he₁ (fun q hp => ha q hp.inFootprint (fun h => h hp)))
   have himage (q : Addr) : image e₁ q = image e₂ q := by
     unfold image
     rw [hpub.1, hpub.2.1]

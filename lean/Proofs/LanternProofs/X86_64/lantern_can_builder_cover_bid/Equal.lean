@@ -1038,6 +1038,12 @@ private theorem epilogueInstrs_instrAt (p : Preset) (disp : Val) (off : Nat)
   rcases hoff with rfl | rfl | rfl <;>
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by decide⟩
 
+private def bytePCs (base : Val) (offsets : List Nat) : List Val :=
+  offsets.map fun off => base + BitVec.ofNat 64 off
+
+private def epiloguePCs (base : Val) (off : Nat) : List Val :=
+  bytePCs base [off, off + 4, off + 6, off + 8, off + 10, off + 12, off + 13, off + 14]
+
 private theorem epilogue_run
     (e : Contract.Env) (p : Preset) (disp calleeBase : Val)
     (hfetch : e.fetch = combinedFetch p disp e.base calleeBase)
@@ -1069,7 +1075,8 @@ private theorem epilogue_run
       (∀ g, g ∈ sysvCalleeSaved → g ≠ .r15 → g ≠ .r14 → g ≠ .r13 → g ≠ .r12 → g ≠ .rbp → g ≠ .rbx →
         f.regs.get g = s.regs.get g) ∧
       (∀ x ∈ observe s epilogueInstrs, isCall x.2 = false) ∧
-      (∀ x ∈ observe s epilogueInstrs, ∃ k : Nat, k ≤ 104 ∧ x.1.regs.get .rsp = rsp0 - BitVec.ofNat 64 k) := by
+      (∀ x ∈ observe s epilogueInstrs, ∃ k : Nat, k ≤ 104 ∧ x.1.regs.get .rsp = rsp0 - BitVec.ofNat 64 k) ∧
+      tr.map Prod.fst = epiloguePCs e.base off := by
   obtain ⟨hi0, hi1, hi2, hi3, hi4, hi5, hi6, hi7, hfit⟩ := epilogueInstrs_instrAt p disp off hoff
   have hf0 : e.fetch s = some iAddRsp := by
     rw [hfetch]; exact fetch_caller_lift s off iAddRsp hload hrip hi0 (by dsimp; omega)
@@ -1162,7 +1169,7 @@ private theorem epilogue_run
       [(s, iAddRsp), (s1, iPopR15), (s2, iPopR14), (s3, iPopR13),
        (s4, iPopR12), (s5, iPopRbp), (s6, iPopRbx), (s7, iRet)] := by
     simp [epilogueInstrs, observe, ← hs1_def, ← hs2_def, ← hs3_def, ← hs4_def, ← hs5_def, ← hs6_def, ← hs7_def]
-  refine ⟨s8, tr, hrun, hcl, rfl, rfl, hs8_live, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨s8, tr, hrun, hcl, rfl, rfl, hs8_live, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hs8_mem, hs7_mem_eq]
   · rw [hs8_rip', hs7_mem_eq, hs7_rsp]
   · rw [hs8_rsp', hs7_rsp]
@@ -1207,6 +1214,8 @@ private theorem epilogue_run
     · exact ⟨16, by decide, hs5_rsp⟩
     · exact ⟨8, by decide, hs6_rsp⟩
     · exact ⟨0, by decide, by rw [hs7_rsp, bv_sub_zero]⟩
+  · simp only [tr, List.map_cons, List.map_nil, hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip,
+      hs5_rip, hs6_rip, hs7_rip, epiloguePCs, bytePCs]
 
 private theorem addr_eq_of_within_range {base n : Nat} (hfit : Fits base n)
     {j : Nat} (hj : j < n) :
@@ -1429,6 +1438,16 @@ private def prologuePrefixInstrs (p : Preset) : List Instr :=
   [iPushRbx, iPushRbp, iPushR12, iPushR13, iPushR14, iPushR15, iSubRsp,
    iMovRbxRdi, iMovRbpRsi, iMovR12Rdx, iMovR13Rcx, iZeroOut, iLdIdx, iCmpCnt p, iJae1]
 
+private def prologuePCs (base : Val) : List Val :=
+  bytePCs base [0, 1, 2, 4, 6, 8, 10, 14, 17, 20, 23, 26, 34, 38, 45]
+
+private def ExtraArgRegs (before after : Cpu) : Prop :=
+  ∀ r : GPR, r = .rcx ∨ r = .r8 → after.regs.get r = before.regs.get r
+
+private theorem ExtraArgRegs.trans {before mid after : Cpu}
+    (left : ExtraArgRegs before mid) (right : ExtraArgRegs mid after) : ExtraArgRegs before after :=
+  fun r hr => (right r hr).trans (left r hr)
+
 private theorem prologue_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hcp : HasCalleePreset e a.preset)
@@ -1470,7 +1489,8 @@ private theorem prologue_run
       (∀ x ∈ observe e.cpu (prologuePrefixInstrs a.preset),
         ∃ k : Nat, k ≤ 104 ∧ x.1.regs.get .rsp = e.cpu.regs.get .rsp - BitVec.ofNat 64 k) ∧
       (buildersCount m a ≤ builderIndexVal m a → sPost.rip = e.base + 0xc0#64) ∧
-      (builderIndexVal m a < buildersCount m a → sPost.rip = e.base + 0x33#64) := by
+      (builderIndexVal m a < buildersCount m a → sPost.rip = e.base + 0x33#64) ∧
+      trPre.map Prod.fst = prologuePCs e.base ∧ ExtraArgRegs e.cpu sPost := by
   rcases hent with ⟨_hsa, hsfit, _hboff_al, _hboff_ge, _hbpart, _hwoff_al, _hwoff_ge, _hwpart,
     _hbidx_al, hbidx_fit, _hbid_al, _hbid_fit, _hout_al, hout_fit, hout_state, _hout_bpart, _hout_wpart,
     hout_bidx, _hout_bid⟩
@@ -1884,7 +1904,7 @@ private theorem prologue_run
   refine ⟨s15, tr, hrun, rfl, rfl, hnon_rc, hs15_branch.1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     hreads_pre, hwrites_pre, hcalls_pre, hobs_rsp,
-    hs15_branch.2.2.2.2.1, hs15_branch.2.2.2.2.2⟩
+    hs15_branch.2.2.2.2.1, hs15_branch.2.2.2.2.2, ?_, ?_⟩
   · rw [hs15_branch.2.2.2.1, hs14_df', hs13_flags, hs12_flags, hs11_df]
   · rw [hs15_regs_eq, hs13_other .rsp (by decide), hs12_regs, hs11_rsp]
   · rw [hs15_regs_eq, hs13_rdi]
@@ -1903,7 +1923,14 @@ private theorem prologue_run
   · intro q hns hno; rw [hs15_mem_eq]; exact hs12_agree q hns hno
   · intro j hj; rw [hs15_mem_eq]; exact hs12_out0_bytes j hj
   · rw [hs15_mem_eq]; exact hs12_out0
+  · simp only [tr, List.map_cons, List.map_nil, prologuePCs, bytePCs, hrip0,
+      hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hs7_rip, hs8_rip,
+      hs9_rip, hs10_rip, hs11_rip, hs12_rip, hs13_rip, hs14_rip]
 
+  · intro r hr
+    rcases hr with rfl | rfl <;> rw [hs15_regs_eq, hs13_other _ (by decide), hs12_regs,
+      hs11_other _ (by decide), hs10_other _ (by decide), hs9_other _ (by decide),
+      hs8_other _ (by decide), hs7_regs_arg _ (by decide)]
 
 /-! ### Precall & Callee Invocation (`0x33 .. 0x51`) -/
 
@@ -2122,13 +2149,18 @@ private theorem apart_of_stack_disjoint_aligned8 {x y len : Nat}
   · subst hlen; unfold Apart; omega
   · exact apart_of_stack_disjoint_pos hx hy (Nat.pos_of_ne_zero hlen) hdisj
 
+private def callPCs (base : Val) : List Val :=
+  bytePCs base [0x33, 0x37, 0x3e, 0x41, 0x44, 0x47, 0x4c]
+
 private theorem pre6_run
     (e : Contract.Env) (a : Args)
     (hsfit : Fits a.state (beaconStateMinBytes a.preset))
     (_htext : e.textSize = (presetBytes a.preset).size)
     (calleeBase : Val) (hcan_cb : canonical calleeBase = true)
     (hfetch : e.fetch = combinedFetch a.preset (calleeBase - (e.base + 0x51#64)) e.base calleeBase)
-    (sPre : Cpu) (rsp0 : Val)
+    (sPre : Cpu) (rsp0 : Val) (index part : Val)
+    (indexReg : sPre.regs.get .rsi = index)
+    (partWord : sPre.mem.readSize .q (addr (a.state + buildersOffset a.preset)) = part)
     (hloadCaller : bytesLoaded (linkedBytes a.preset (calleeBase - (e.base + 0x51#64))) e.base sPre.mem)
     (hstackFits : 120 ≤ rsp0.toNat + 8 ∧ rsp0.toNat + 8 ≤ 2 ^ 64)
     (hlive : sPre.ms = none) (hrip : sPre.rip = e.base + 0x33#64) (hdf : sPre.flags.df = false)
@@ -2156,7 +2188,10 @@ private theorem pre6_run
         ∃ k : Nat, k ≤ 112 ∧ x.1.regs.get .rsp = rsp0 - BitVec.ofNat 64 k) ∧
       calls e (observe sPre (trPre6.map Prod.snd)) = ["lantern_get_pending_balance_to_withdraw_for_builder"] ∧
       accessList (observe sPre (trPre6.map Prod.snd)) =
-        [⟨false, addr (a.state + buildersOffset a.preset), 8⟩, ⟨true, rsp0 - 112#64, 8⟩] := by
+        [⟨false, addr (a.state + buildersOffset a.preset), 8⟩, ⟨true, rsp0 - 112#64, 8⟩] ∧
+      trPre6.map Prod.fst = callPCs e.base ∧
+      ExtraArgRegs sPre sC ∧
+      sC.regs.get .r9 = (Value.imulPair .q index (BitVec.ofNat 64 builderMemBytes)).1 + part + addr a.state := by
   let disp := calleeBase - (e.base + 0x51#64)
   obtain ⟨hsub104_8, hadd104_32, _hadd112_8, _hcstkFits, _hcalign, _htmpalign,
     _hdisjOutStack, _hstk_sub, _htmp_sub, _h112j_sub⟩ := callee_stack_helpers rsp0 hstackFits
@@ -2347,7 +2382,15 @@ private theorem pre6_run
     rfl
   refine ⟨sC, trPre6, rfl, hclPre6, hrunPre6, hobsPre6, hsC_live, hsC_rip, hsC_rsp, hsC_df,
     hsC_rdi, hsC_rsi, hsC_rdx, hsC_rbx, hsC_rbp, hsC_r12, hsC_r13, hsC_cs, hsC_mem_eq,
-    hobs_rsp, hcallsPre6, haccPre6⟩
+    hobs_rsp, hcallsPre6, haccPre6, ?_, ?_, ?_⟩
+  · simp only [trPre6, List.map_cons, List.map_nil, callPCs, bytePCs,
+      hrip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip]
+  · intro r hr
+    rcases hr with rfl | rfl <;> rw [hsC_other _ (by decide), hs6_other _ (by decide),
+      hs5_other _ (by decide), hs4_other _ (by decide), hs3_other _ (by decide),
+      hs2_other _ (by decide), hs1_other _ (by decide)]
+  · rw [hsC_other _ (by decide), hs6_other _ (by decide), hs5_other _ (by decide), hs4_other _ (by decide),
+      _hs3_r9', _hs2_r9', _hs1_r9', hea37, hs1_mem, partWord, indexReg, hs2_other .rdi (by decide), hs1_rdi]
 
 private def mkCalleeEnv (e : Contract.Env) (p : Preset) (calleeBase : Val) (sC : Cpu) : Contract.Env :=
   { base := calleeBase
@@ -2360,6 +2403,42 @@ private def mkCalleeEnv (e : Contract.Env) (p : Preset) (calleeBase : Val) (sC :
     authority := e.authority
     bound := 8
     entryOffset := 0 }
+
+private abbrev leafABIMachine := Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.machine
+private abbrev leafABISpec := GetPendingBalanceToWithdrawForBuilder.ABI.spec
+private abbrev leafABISteps := Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.stepBound
+
+def FullLeafChecked (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (sC fC : Cpu) (trC : List (Val × Instr)) (calleeBase : Val) : Prop :=
+  ∀ full : AbiArgs, full.toArgs = a → abiEntry m full →
+    (∀ q, Within full.state full.stateBytes q → e.authority.readable q ∧ ¬stack e q) →
+    let leaf := mkCalleeEnv e a.preset calleeBase sC
+    let ca := leafAbiArgs full (e.cpu.regs.get .rsp - 72#64).toNat
+    let leafMem := sC.mem.read
+    leafABISpec.entry leafMem ca ∧ leafABIMachine.admissible leaf leafMem ca ∧
+    Run leaf.fetch sC trC fC ∧ closes 0 trC = true ∧
+    leafABISpec.Guarantees .x86_64 leafABISteps (leafABIMachine.stack leaf) leafMem ca (project leaf fC trC) ∧
+    leafABIMachine.returned leaf fC
+
+private abbrev leafLegacyMachine := Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.machine
+private abbrev leafLegacySpec := GetPendingBalanceToWithdrawForBuilder.spec
+
+private def LeafControlAt (e : Env) (m : Lantern.Reference.Memory) (a : Args) (calleeBase : Val)
+    (sC fC : Cpu) (trC : List (Val × Instr)) : Prop :=
+  let ca := toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat
+  let leaf := mkCalleeEnv e a.preset calleeBase sC
+  leafLegacySpec.entry sC.mem.read ca ∧ leafLegacyMachine.admissible leaf sC.mem.read ca ∧
+  GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m sC.mem.read ca ∧
+  Run leaf.fetch sC trC fC ∧ closes 0 trC = true
+
+private def LeafControl (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (calleeBase : Val) (pcs : List Val) : Prop :=
+  ∃ sC fC trC,
+    LeafControlAt e m a calleeBase sC fC trC ∧ trC.map Prod.fst = pcs ∧
+    sC.rip = calleeBase ∧ sC.regs.get .rsp = e.cpu.regs.get .rsp - 112#64 ∧
+    sC.flags.df = false ∧ ExtraArgRegs e.cpu sC ∧
+    sC.regs.get .r9 = (Value.imulPair .q (addr (builderIndexVal m a)) (BitVec.ofNat 64 builderMemBytes)).1 +
+      addr (buildersPartOffset m a) + addr a.state
 
 private theorem callee_adm_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -2397,7 +2476,9 @@ private theorem callee_adm_run
       (∀ q, ¬Within (e.cpu.regs.get .rsp - 72#64).toNat 8 q →
         ¬stack (mkCalleeEnv e a.preset calleeBase sC) q → fC.mem.read q = sC.mem.read q) ∧
       GetPendingBalanceToWithdrawForBuilder.result sC.mem.read
-        (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat) (fC.regs.get .rax).toNat fC.mem.read := by
+        (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat) (fC.regs.get .rax).toNat fC.mem.read ∧
+      FullLeafChecked e m a sC fC trC calleeBase ∧
+      LeafControlAt e m a calleeBase sC fC trC := by
   let disp := calleeBase - (e.base + 0x51#64)
   rcases hent with ⟨hsa, hsfit, _hboff_al, _hboff_ge, _hbpart, hwoff_al, hwoff_ge, hwpart,
     hbidx_al, hbidx_fit, _hbid_al, _hbid_fit, _hout_al, hout_fit, hout_state, hout_bpart, hout_wpart,
@@ -2532,8 +2613,45 @@ private theorem callee_adm_run
   have hrunC_e : Run e.fetch sC trC fC := by
     rw [hfetch]
     exact run_mono (fetch_callee_lift fun q hq => hdisjCode q (by unfold code; rwa [htext, presetBytes_size])) hrunC_callee
+  have fullLeaf : FullLeafChecked e m a sC fC trC calleeBase := by
+    intro full same layout grant
+    cases same
+    have entry := leafAbiEntryOfScratch layout (htmpalign hadm.aligned) htmpOut_fit
+      (fun q hq hs => (grant q hs).2 (htmp_in_stack q hq))
+      (fun q hq hi => (hadm.stackApart q (htmp_in_stack q hq)).2.1 (Or.inr (Or.inr (Or.inr (Or.inl hi)))))
+    have entry' := leafAbiEntry_transfer entry hsC_woff hsC_wcnt
+    have admission : leafABIMachine.admissible calleeEnv sC.mem.read (leafAbiArgs full tmpOut) :=
+      ⟨hcAdm, fun q hq => ⟨(grant q hq).1, fun hstk => (grant q hq).2 (hcStack_in_stack q hstk)⟩⟩
+    have checked := (Lantern.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.ABI.equal
+      calleeEnv sC.mem.read (leafAbiArgs full tmpOut) entry' admission).2 fC (project calleeEnv fC trC)
+        ⟨trC, hrunC_callee, hclC, rfl⟩
+    exact ⟨entry', admission, hrunC_callee, hclC, checked⟩
+  have leafControl : LeafControlAt e m a calleeBase sC fC trC := by
+    refine ⟨hcEntry, hcAdm, ?_, hrunC_callee, hclC⟩
+    have initial : GetPendingBalanceToWithdrawForBuilder.entry m cArgs := by
+      have hinit := hcEntry
+      unfold GetPendingBalanceToWithdrawForBuilder.spec at hinit
+      change GetPendingBalanceToWithdrawForBuilder.entry sC.mem.read cArgs at hinit
+      unfold GetPendingBalanceToWithdrawForBuilder.entry at hinit ⊢
+      rwa [hsC_woff, hsC_wcnt] at hinit
+    apply GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree initial
+    intro q hq
+    have readable := hq.inFootprint
+    have hread : spec.readable m a q := by
+      rcases readable with hp | hp | hp
+      · exact Or.inl hp
+      · exact Or.inr (Or.inr (Or.inl hp))
+      · exact Or.inr (Or.inr (Or.inr (Or.inl hp)))
+    have hns : ¬stack e q := fun hs => (hadm.stackApart _ hs).2.1 hread
+    have hno : ¬Within a.out 8 q := by
+      intro hwo
+      rcases readable with hp | hp | hp
+      · exact apart_not_both hout_state hwo hp
+      · exact apart_not_both hout_wpart hwo hp
+      · exact apart_not_both hout_bidx hwo hp
+    exact (hsC_agree q hns hno).symm
   refine ⟨hcEntry, fC, trC, hrunC_callee, hrunC_e, hclC, hretC.1, hretC.2.1, ?_, hretC.2.2.2,
-    (fun q hnw hnst => hguarsC.unchanged q hnw not_false hnst), hguarsC.result⟩
+    (fun q hnw hnst => hguarsC.unchanged q hnw not_false hnst), hguarsC.result, fullLeaf, leafControl⟩
   intro g hg
   have h1 := hretC.2.2.1 g hg
   dsimp only [calleeEnv, mkCalleeEnv] at h1
@@ -2764,7 +2882,9 @@ private theorem callee_trace_step
       (∀ x ∈ observe sC (trC.map Prod.snd), x.1.regs.get .rsp = sC.regs.get .rsp) ∧
       (∀ x ∈ observe sC (trC.map Prod.snd), isCall x.2 = false) ∧
       accessList (observe sC (trC.map Prod.snd)) =
-        CalleeTrace.fullAccesses m (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat) (sC.regs.get .rsp) := by
+        CalleeTrace.fullAccesses m (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat) (sC.regs.get .rsp) ∧
+      FullLeafChecked e m a sC fC trC calleeBase ∧
+      LeafControlAt e m a calleeBase sC fC trC := by
   let rsp0 := e.cpu.regs.get .rsp
   have hstackFits : 120 ≤ rsp0.toNat + 8 ∧ rsp0.toNat + 8 ≤ 2 ^ 64 := by
     simpa [hbound, show spec.stackBound .x86_64 m a = 120 from rfl] using hadm.stackFits
@@ -2773,7 +2893,7 @@ private theorem callee_trace_step
   have hsC_ret_val : sC.mem.readSize .q (sC.regs.get .rsp) = e.base + 0x51#64 := by
     rw [hsC_rsp, hsC_mem_eq]
     exact stack_slot_read_eq sPre.mem rsp0 hstackFits 112 (by decide) (e.base + 0x51#64)
-  obtain ⟨hcEntry, fC, trC, hrunC_callee, hrunC_e, hclC, hfC_rip0, hfC_rsp0, hfC_cs, hfC_df, hfC_unch, hresC⟩ :=
+  obtain ⟨hcEntry, fC, trC, hrunC_callee, hrunC_e, hclC, hfC_rip0, hfC_rsp0, hfC_cs, hfC_df, hfC_unch, hresC, fullLeaf, leafControl⟩ :=
     callee_adm_run e m a hent hadm hbound htext calleeBase hcauth hdisjCode hfetch hloaded
       sPre sC hagree hsC_live hsC_rip hsC_rsp hsC_df hsC_rdi hsC_rsi hsC_rdx hsC_mem_eq
       hsC_agree hsC_loadCallee hsC_loadCaller
@@ -2787,7 +2907,7 @@ private theorem callee_trace_step
   have hfC_outcome := callee_outcome_of_res m a (e.cpu.regs.get .rsp - 72#64).toNat hcEntry hsC_agree_read_c
     (fC.regs.get .rax) fC.mem.read hresC
   exact ⟨fC, trC, hrunC_e, hclC, hlenC, hfC_ms, hfC_rip, hfC_rsp, hfC_df, hfC_cs,
-    hfC_unch, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc⟩
+    hfC_unch, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc, fullLeaf, leafControl⟩
 
 private theorem callee_saved_and_out
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -2953,9 +3073,11 @@ private theorem callee_part_run
       (∀ x ∈ observe sC (trC.map Prod.snd), x.1.regs.get .rsp = sC.regs.get .rsp) ∧
       (∀ x ∈ observe sC (trC.map Prod.snd), isCall x.2 = false) ∧
       accessList (observe sC (trC.map Prod.snd)) =
-        CalleeTrace.fullAccesses m (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat) (sC.regs.get .rsp) := by
+        CalleeTrace.fullAccesses m (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat) (sC.regs.get .rsp) ∧
+      FullLeafChecked e m a sC fC trC calleeBase ∧
+      LeafControlAt e m a calleeBase sC fC trC := by
   obtain ⟨fC, trC, hrunC_e, hclC, hlenC, hfC_ms, hfC_rip, hfC_rsp, hfC_df, hfC_cs,
-      hfC_unch, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc⟩ :=
+      hfC_unch, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc, fullLeaf, leafControl⟩ :=
     callee_trace_step e m a hent hadm hbound htext calleeBase hcauth hdisjCode hfetch hloaded
       sPre sC hagree hsC_live hsC_rip hsC_rsp hsC_df hsC_rdi hsC_rsi hsC_rdx hsC_mem_eq
       hsC_agree hsC_loadCallee hsC_loadCaller
@@ -2975,7 +3097,7 @@ private theorem callee_part_run
   exact ⟨fC, trC, hrunC_e, hclC, hlenC, hfC_ms, hfC_df, hfC_rip, hfC_rsp,
     hfC_rbx, hfC_rbp, hfC_r12, hfC_r13,
     hfC_s0, hfC_s8, hfC_s16, hfC_s24, hfC_s32, hfC_s40, hfC_s48,
-    hfC_agree, hfC_out0_bytes, hfC_out0, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc⟩
+    hfC_agree, hfC_out0_bytes, hfC_out0, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc, fullLeaf, leafControl⟩
 
 private theorem preCall_and_callee_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -3011,7 +3133,9 @@ private theorem preCall_and_callee_run
     (hsaved_r13 : sPre.mem.readSize .q (e.cpu.regs.get .rsp - 32#64) = e.cpu.regs.get .r13)
     (hsaved_r14 : sPre.mem.readSize .q (e.cpu.regs.get .rsp - 40#64) = e.cpu.regs.get .r14)
     (hsaved_r15 : sPre.mem.readSize .q (e.cpu.regs.get .rsp - 48#64) = e.cpu.regs.get .r15)
-    (hout0 : ∀ j < 8, sPre.mem.read (addr (a.out + j)) = 0#8) :
+    (hout0 : ∀ j < 8, sPre.mem.read (addr (a.out + j)) = 0#8)
+    (indexReg : sPre.regs.get .rsi = addr (builderIndexVal m a))
+    (extra : ExtraArgRegs e.cpu sPre) :
     ∃ (fc : Cpu) (trMid : List (Val × Instr)),
       Run e.fetch sPre trMid fc ∧
       (∀ trPost, closes 0 trPost = true → closes 0 (trMid ++ trPost) = true) ∧
@@ -3046,7 +3170,9 @@ private theorem preCall_and_callee_run
           CalleeTrace.fullAccesses m (toCalleeArgs a (e.cpu.regs.get .rsp - 72#64).toNat)
             (e.cpu.regs.get .rsp - 112#64)).filter (·.write == false)).flatMap DataAccess.addresses).filter
           (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
-      dataBytes e true (observe sPre (trMid.map Prod.snd)) = [] := by
+      dataBytes e true (observe sPre (trMid.map Prod.snd)) = [] ∧
+      (∃ beforeLeaf trC sC, trMid = beforeLeaf ++ trC ∧ FullLeafChecked e m a sC fc trC calleeBase ∧
+        beforeLeaf.map Prod.fst = callPCs e.base ∧ LeafControl e m a calleeBase (trC.map Prod.fst)) := by
   let disp := calleeBase - (e.base + 0x51#64)
   have hent' := hent
   rcases hent' with ⟨hsa, hsfit, _hboff_al, _hboff_ge, _hbpart, hwoff_al, hwoff_ge, hwpart,
@@ -3062,10 +3188,17 @@ private theorem preCall_and_callee_run
     simpa [hbound, show spec.stackBound .x86_64 m a = 120 from rfl] using hadm.stackFits
   obtain ⟨hsub104_8, hadd104_32, hadd112_8, hcstkFits, hcalign, htmpalign,
     hdisjOutStack, hstk_sub, htmp_sub, h112j_sub⟩ := callee_stack_helpers rsp0 hstackFits
+  have offsetWord : sPre.mem.readSize .q (addr (a.state + buildersOffset a.preset)) = addr (buildersPartOffset m a) := by
+    apply readSize_q_of_agree sPre.mem m (a.state + buildersOffset a.preset)
+      (fits_builders_off a hsfit)
+    intro j hj
+    have hw := within_state_field_add a hsfit (builders_offset_fits a.preset) j hj
+    exact hagree _ (fun hst => (hadm.stackApart _ hst).2.1 (Or.inl hw))
+      (fun hwo => apart_not_both hout_state hwo hw)
   obtain ⟨sC, trPre6, hlenPre6, hclPre6, hrunPre6_app, hobsPre6_app,
       hsC_live, hsC_rip, hsC_rsp, hsC_df, hsC_rdi, hsC_rsi, hsC_rdx,
-      hsC_rbx, hsC_rbp, hsC_r12, hsC_r13, hsC_cs, hsC_mem_eq, hobs_rsp6, hcallsPre6, haccPre6⟩ :=
-    pre6_run e a hsfit htext calleeBase hcan_cb hfetch sPre rsp0 hloadCaller hstackFits
+      hsC_rbx, hsC_rbp, hsC_r12, hsC_r13, hsC_cs, hsC_mem_eq, hobs_rsp6, hcallsPre6, haccPre6, callPCsExact, callExtra, r9⟩ :=
+    pre6_run e a hsfit htext calleeBase hcan_cb hfetch sPre rsp0 _ _ indexReg offsetWord hloadCaller hstackFits
       hlive hrip hdf hrsp hrdi hrbx hrbp hr12 hr13 hcname
   have hsC_agree : ∀ q, ¬stack e q → ¬Within a.out 8 q → sC.mem.read q = m q := by
     intro q hns hno
@@ -3077,7 +3210,7 @@ private theorem preCall_and_callee_run
     bytesLoaded_caller_of_agree e m a hadm htext disp hloadPair0.1 sC.mem hsC_agree
   obtain ⟨fC, trC, hrunC_e, hclC, hlenC, hfC_ms, hfC_df, hfC_rip, hfC_rsp,
       hfC_rbx, hfC_rbp, hfC_r12, hfC_r13, hfC_s0, hfC_s8, hfC_s16, hfC_s24, hfC_s32, hfC_s40, hfC_s48,
-      hfC_agree, hfC_out0_bytes, hfC_out0, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc⟩ :=
+      hfC_agree, hfC_out0_bytes, hfC_out0, hfC_outcome, htrC_rsp, htrC_nocall, htrC_acc, fullLeaf, leafControl⟩ :=
     callee_part_run e m a hent hadm hbound htext calleeBase hcauth hdisjCode hfetch hloaded
       sPre sC hsaved_ret hsaved_rbx hsaved_rbp hsaved_r12 hsaved_r13 hsaved_r14 hsaved_r15
       hagree hout0 hrbx hrbp hr12 hr13 hsC_live hsC_rip hsC_rsp hsC_df hsC_rdi hsC_rsi hsC_rdx
@@ -3148,7 +3281,8 @@ private theorem preCall_and_callee_run
   refine ⟨fC, trPre6 ++ trC, hrunMid, hclMid, ?_, hfC_ms, hfC_df, hfC_rip, hfC_rsp,
     hfC_rbx, hfC_rbp, hfC_r12, hfC_r13,
     hfC_s0, hfC_s8, hfC_s16, hfC_s24, hfC_s32, hfC_s40, hfC_s48,
-    hfC_agree, hfC_out0_bytes, hfC_out0, hfC_outcome, hobs_rsp, hcallsMid, hreadsMid, hwritesMid⟩
+    hfC_agree, hfC_out0_bytes, hfC_out0, hfC_outcome, hobs_rsp, hcallsMid, hreadsMid, hwritesMid, ⟨trPre6, trC, sC, rfl, fullLeaf, callPCsExact,
+      sC, fC, trC, leafControl, rfl, hsC_rip, hsC_rsp, hsC_df, extra.trans callExtra, r9⟩⟩
   simp only [hlenPre6, List.length_append, hlenC]
 
 
@@ -3240,6 +3374,24 @@ private theorem holdsU64_of_write_val (mem : Mem) (a : Nat) (hfit : Fits a 8)
   rw [hle]
   simp [BitVec.toNat_ofNat, show (256 : Nat) ^ 8 = 2 ^ 64 from by decide, Nat.mod_eq_of_lt hv]
 
+private def afterCallPCs (base : Val) : List Val :=
+  bytePCs base [0x51, 0x54, 0x56, 0x59, 0x5d, 0x64, 0x66, 0x6a, 0x71, 0x74, 0x78, 0x7f]
+
+private def overflowPCs (base : Val) : List Val :=
+  bytePCs base [0x84, 0xac] ++ epiloguePCs base 0xb1
+
+private def nonOverflowPCs (base : Val) (m : Lantern.Reference.Memory) (a : Args) (pending : Nat) : List Val :=
+  bytePCs base [0x84, 0x86] ++
+    (if builderBalance m a (builderIndexVal m a) < minDepositAmount + pending then bytePCs base [0x89, 0x9b]
+      else bytePCs base [0x89, 0x8b, 0x8e, 0x90, 0x94, 0x97, 0x9b]) ++ epiloguePCs base 0x9d
+
+private def postPCs (base : Val) (m : Lantern.Reference.Memory) (a : Args) : List Val :=
+  match GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m (toCalleeArgs a 0) with
+  | none => bytePCs base [0x51, 0x54] ++ epiloguePCs base 0x9d
+  | some pending => afterCallPCs base ++
+      if 2 ^ 64 ≤ minDepositAmount + pending then overflowPCs base
+      else nonOverflowPCs base m a pending
+
 private theorem postcall_prefix12_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a)
@@ -3290,7 +3442,8 @@ private theorem postcall_prefix12_run
             ⟨false, addr (builderAddr m a (builderIndexVal m a) + builderBalanceOffset), 8⟩].filter
               (·.write == false)).flatMap DataAccess.addresses).filter
           fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
-      dataBytes e true (observe sPost (tr12.map Prod.snd)) = [] := by
+      dataBytes e true (observe sPost (tr12.map Prod.snd)) = [] ∧
+      tr12.map Prod.fst = afterCallPCs e.base := by
   let disp := calleeBase - (e.base + 0x51#64)
   rcases hent with ⟨_hsa, hsfit, _hboff_al, _hboff_ge, hbpart, _hwoff_al, _hwoff_ge, _hwpart,
     _hbidx_al, hbidx_fit, _hbid_al, _hbid_fit, _hout_al, _hout_fit, hout_state, hout_bpart, _hout_wpart,
@@ -3714,9 +3867,11 @@ private theorem postcall_prefix12_run
         List.cons_append, List.nil_append, hobs_cons, ← hs12_def, hobsEq12]
     rfl
   rw [← hobsEq12] at hobs12_rsp hcalls12 hreads12 hwrites12
-  exact ⟨s12, tr12, hrun12, hcl12, rfl, hobs12_app, hs12_live, hs12_rip, hs12_mem_eq,
+  refine ⟨s12, tr12, hrun12, hcl12, rfl, hobs12_app, hs12_live, hs12_rip, hs12_mem_eq,
     hs12_df, hs12_rsp, hs12_rax, hs12_rcx, hpre12_r12, hpre12_r13, hcc84,
-    hobs12_rsp, hcalls12, hreads12, hwrites12⟩
+    hobs12_rsp, hcalls12, hreads12, hwrites12, ?_⟩
+  simp only [tr12, List.map_cons, List.map_nil, afterCallPCs, bytePCs, hrip, hs1_rip, hs2_rip,
+    hs3_rip, hs4_rip, hs5_rip, hs6_rip, hs7_rip, hs8_rip, hs9_rip, hs10_rip, hs11_rip]
 
 private theorem postcall_ov_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -3756,7 +3911,8 @@ private theorem postcall_ov_run
         ∃ k : Nat, k ≤ 104 ∧ x.1.regs.get .rsp = e.cpu.regs.get .rsp - BitVec.ofNat 64 k) ∧
       calls e (observe s12 (trTail.map Prod.snd)) = [] ∧
       dataBytes e false (observe s12 (trTail.map Prod.snd)) = [] ∧
-      dataBytes e true (observe s12 (trTail.map Prod.snd)) = [] := by
+      dataBytes e true (observe s12 (trTail.map Prod.snd)) = [] ∧
+      trTail.map Prod.fst = overflowPCs e.base := by
   let disp := calleeBase - (e.base + 0x51#64)
   let rsp0 := e.cpu.regs.get .rsp
   have hloadPair0 : bytesLoaded (linkedBytes a.preset disp) e.base e.cpu.mem ∧
@@ -3796,7 +3952,7 @@ private theorem postcall_ov_run
   have hs14_rsp : s14.regs.get .rsp = rsp0 - 104#64 := by rw [hs14_other .rsp (by decide), hs13_rsp]
   have hs14_rax : s14.regs.get .rax = 4#64 := by rw [hs14_rax', writeView_d_trunc]; rfl
   obtain ⟨f, trEp, hrunEp, hclEp, hmapEp, hlenEp, _hf_ms, hf_mem, hf_rip, hf_rsp, hf_df,
-      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp⟩ :=
+      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp, pcsEp⟩ :=
     epilogue_run e a.preset disp calleeBase hfetch s14 0xb1 (Or.inr (Or.inl rfl)) rsp0
       (hs14_mem_eq ▸ hloadCaller) hs14_live hs14_rip hs14_rsp hs14_df (by rw [hs14_mem_eq]; exact hcan_ret_post)
   let trTail : List (Val × Instr) := (s12.rip, iJbOv) :: (s13.rip, iMovOv) :: trEp
@@ -3829,7 +3985,7 @@ private theorem postcall_ov_run
     apply dataBytes_eq_nil_of_stack; intro x hx da hda _ _
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl <;> simp [accessOf, dataAccesses, operandAccess] at hda
-  refine ⟨f, trTail, hrun, hcl, by simp [trTail, hlenEp], hret, hres, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨f, trTail, hrun, hcl, by simp [trTail, hlenEp], hret, hres, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro q hns hno; rw [hf_mem, hs14_mem_eq]; exact hagree q hns hno
   · intro x hx
     rw [hobs, List.mem_append] at hx
@@ -3851,6 +4007,8 @@ private theorem postcall_ov_run
         epilogue_dataBytes_nil e m a hbound s14 rsp0 hobsEp_rsp rfl false]; rfl
   · rw [hobs, dataBytes_append, hmid2_nil true,
         epilogue_dataBytes_nil e m a hbound s14 rsp0 hobsEp_rsp rfl true]; rfl
+  · simp only [trTail, List.map_cons, hs12_rip, hs13_rip, pcsEp, overflowPCs, bytePCs,
+      List.map_nil, List.cons_append, List.nil_append]
 
 private theorem postcall_cmp_nonov_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -3890,7 +4048,8 @@ private theorem postcall_cmp_nonov_run
         ∃ k : Nat, k ≤ 104 ∧ x.1.regs.get .rsp = e.cpu.regs.get .rsp - BitVec.ofNat 64 k) ∧
       calls e (observe s12 (tr2.map Prod.snd)) = [] ∧
       dataBytes e false (observe s12 (tr2.map Prod.snd)) = [] ∧
-      dataBytes e true (observe s12 (tr2.map Prod.snd)) = [] := by
+      dataBytes e true (observe s12 (tr2.map Prod.snd)) = [] ∧
+      tr2.map Prod.fst = bytePCs e.base [0x84, 0x86] := by
   let disp := calleeBase - (e.base + 0x51#64)
   let rsp0 := e.cpu.regs.get .rsp
   have hloadPair0 : bytesLoaded (linkedBytes a.preset disp) e.base e.cpu.mem ∧
@@ -3963,9 +4122,10 @@ private theorem postcall_cmp_nonov_run
     rw [hobsEq2]; apply dataBytes_eq_nil_of_stack; intro x hx da hda _ _
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl <;> simp [accessOf, dataAccesses, operandAccess] at hda
-  exact ⟨s14, tr2, hrun2, hcl2, rfl, hobs2_app, hs14_live, hs14_rip, hs14_mem_eq,
+  refine ⟨s14, tr2, hrun2, hcl2, rfl, hobs2_app, hs14_live, hs14_rip, hs14_mem_eq,
     hs14_df, hs14_rsp, hs14_rax, hs14_rcx, hs14_r12, hs14_r13, hcc89,
-    hobs2_rsp, hcalls2, hdb2 false, hdb2 true⟩
+    hobs2_rsp, hcalls2, hdb2 false, hdb2 true, ?_⟩
+  simp only [tr2, List.map_cons, List.map_nil, hs12_rip, hs13_rip, bytePCs]
 
 private theorem postcall_false_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -4006,7 +4166,8 @@ private theorem postcall_false_run
         ∃ k : Nat, k ≤ 104 ∧ x.1.regs.get .rsp = e.cpu.regs.get .rsp - BitVec.ofNat 64 k) ∧
       calls e (observe s14 (trTail.map Prod.snd)) = [] ∧
       dataBytes e false (observe s14 (trTail.map Prod.snd)) = [] ∧
-      dataBytes e true (observe s14 (trTail.map Prod.snd)) = [] := by
+      dataBytes e true (observe s14 (trTail.map Prod.snd)) = [] ∧
+      trTail.map Prod.fst = bytePCs e.base [0x89, 0x9b] ++ epiloguePCs e.base 0x9d := by
   let disp := calleeBase - (e.base + 0x51#64)
   let rsp0 := e.cpu.regs.get .rsp
   have hloadPair0 : bytesLoaded (linkedBytes a.preset disp) e.base e.cpu.mem ∧
@@ -4045,7 +4206,7 @@ private theorem postcall_false_run
   have hs16_df : s16.flags.df = false := by rw [hs16_df', hs15_df]
   have hs16_rsp : s16.regs.get .rsp = rsp0 - 104#64 := by rw [hs16_other .rsp (by decide), hs15_rsp]
   obtain ⟨f, trEp, hrunEp, hclEp, hmapEp, hlenEp, _hf_ms, hf_mem, hf_rip, hf_rsp, hf_df,
-      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp⟩ :=
+      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp, pcsEp⟩ :=
     epilogue_run e a.preset disp calleeBase hfetch s16 0x9d (Or.inl rfl) rsp0
       (hs16_mem_eq ▸ hloadCaller) hs16_live hs16_rip hs16_rsp hs16_df (by rw [hs16_mem_eq]; exact hcan_ret_post)
   let trTail : List (Val × Instr) := (s14.rip, iJbFalse) :: (s15.rip, iXorEax) :: trEp
@@ -4079,7 +4240,7 @@ private theorem postcall_false_run
     apply dataBytes_eq_nil_of_stack; intro x hx da hda _ _
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl <;> simp [accessOf, dataAccesses, operandAccess] at hda
-  refine ⟨f, trTail, hrun, hcl, by simp [trTail, hlenEp], hret, hres, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨f, trTail, hrun, hcl, by simp [trTail, hlenEp], hret, hres, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro q hns hno; rw [hf_mem, hs16_mem_eq]; exact hagree q hns hno
   · intro x hx
     rw [hobs, List.mem_append] at hx
@@ -4101,6 +4262,8 @@ private theorem postcall_false_run
         epilogue_dataBytes_nil e m a hbound s16 rsp0 hobsEp_rsp rfl false]; rfl
   · rw [hobs, dataBytes_append, hmid2_nil true,
         epilogue_dataBytes_nil e m a hbound s16 rsp0 hobsEp_rsp rfl true]; rfl
+  · simp only [trTail, List.map_cons, hs14_rip, hs15_rip, pcsEp, bytePCs, List.map_nil,
+      List.cons_append, List.nil_append]
 
 private theorem postcall_cover_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -4149,7 +4312,8 @@ private theorem postcall_cover_run
           (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
       dataBytes e true (observe s14 (trTail.map Prod.snd)) =
         (([⟨true, addr a.out, 8⟩].filter (·.write == true)).flatMap DataAccess.addresses).filter
-          (fun p => !(decide (stack e p)) && !(decide (code e p))) := by
+          (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
+      trTail.map Prod.fst = bytePCs e.base [0x89, 0x8b, 0x8e, 0x90, 0x94, 0x97, 0x9b] ++ epiloguePCs e.base 0x9d := by
   let disp := calleeBase - (e.base + 0x51#64)
   let rsp0 := e.cpu.regs.get .rsp
   rcases hent with ⟨_hsa, _hsfit, _hboff_al, _hboff_ge, _hbpart, _hwoff_al, _hwoff_ge, _hwpart,
@@ -4314,7 +4478,7 @@ private theorem postcall_cover_run
   have hs21_can_ret : canonical (s21.mem.readSize .q rsp0) = true := by
     rw [hs21_ret]; exact hadm.returnCanonical
   obtain ⟨f, trEp, hrunEp, hclEp, hmapEp, hlenEp, _hf_ms, hf_mem, hf_rip, hf_rsp, hf_df,
-      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp⟩ :=
+      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp, pcsEp⟩ :=
     epilogue_run e a.preset disp calleeBase hfetch s21 0x9d (Or.inl rfl) rsp0
       (hs21_mem_eq ▸ hs20_load) hs21_live hs21_rip hs21_rsp hs21_df hs21_can_ret
   let trMid7 : List (Val × Instr) :=
@@ -4379,7 +4543,7 @@ private theorem postcall_cover_run
       (([⟨true, addr a.out, 8⟩].filter (·.write == true)).flatMap DataAccess.addresses).filter
         (fun p => !(decide (stack e p)) && !(decide (code e p))) := by
     rw [dataBytes_filter_accessList, haccMid7]; rfl
-  refine ⟨f, trMid7 ++ trEp, hrun, hcl, by simp [trMid7, hlenEp], hret, hres, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨f, trMid7 ++ trEp, hrun, hcl, by simp [trMid7, hlenEp], hret, hres, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro q hns hno; rw [hf_mem, hs21_mem_eq]; exact hs20_agree q hns hno
   · intro x hx
     rw [hobs, List.mem_append] at hx
@@ -4406,6 +4570,8 @@ private theorem postcall_cover_run
         epilogue_dataBytes_nil e m a hbound s21 rsp0 hobsEp_rsp rfl false, List.append_nil]
   · rw [hobs, dataBytes_append, hmid7_writes,
         epilogue_dataBytes_nil e m a hbound s21 rsp0 hobsEp_rsp rfl true, List.append_nil]
+  · simp only [trMid7, List.map_append, List.map_cons, List.map_nil, hs14_rip, hs15_rip,
+      hs16_rip, hs17_rip, hs18_rip, hs19_rip, hs20_rip, pcsEp, bytePCs]
 
 private theorem postcall_nonov_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -4456,20 +4622,21 @@ private theorem postcall_nonov_run
       dataBytes e true (observe s12 (trTail.map Prod.snd)) =
         (if builderBalance m a (builderIndexVal m a) < minDepositAmount + pending then []
          else (([⟨true, addr a.out, 8⟩].filter (·.write == true)).flatMap DataAccess.addresses).filter
-           (fun p => !(decide (stack e p)) && !(decide (code e p)))) := by
+           (fun p => !(decide (stack e p)) && !(decide (code e p)))) ∧
+      trTail.map Prod.fst = nonOverflowPCs e.base m a pending := by
   obtain ⟨s14, tr2, hrun2, hcl2, hlen2, hobs2_app, hs14_live, hs14_rip, hs14_mem_eq,
       hs14_df, hs14_rsp, hs14_rax, hs14_rcx, hs14_r12, hs14_r13, hcc89,
-      hobs2_rsp, hcalls2, hreads2, hwrites2⟩ :=
+      hobs2_rsp, hcalls2, hreads2, hwrites2, pcs2⟩ :=
     postcall_cmp_nonov_run e m a hadm htext calleeBase hfetch hloaded sPost s12
       hagree pending hov hs12_live hs12_rip hs12_mem_eq hs12_df hs12_rsp
       hs12_rax hs12_rcx hs12_r12 hs12_r13 hcc84
   by_cases hblt : builderBalance m a (builderIndexVal m a) < minDepositAmount + pending
   · obtain ⟨f, trTail, hrunTail, hclTail, hlenTail, hret, hres, hf_agree,
-        hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail⟩ :=
+        hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail, pcsTail⟩ :=
       postcall_false_run e m a hadm hbound htext calleeBase hfetch hloaded sPost s14 hlt hagree
         hsaved_ret hsaved_rbx hsaved_rbp hsaved_r12 hsaved_r13 hsaved_r14 hsaved_r15 hout0_u64
         pending htp hov hblt hs14_live hs14_rip hs14_mem_eq hs14_df hs14_rsp hcc89
-    refine ⟨f, tr2 ++ trTail, hrun2 f trTail hrunTail, hcl2 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_⟩
+    refine ⟨f, tr2 ++ trTail, hrun2 f trTail hrunTail, hcl2 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_, ?_⟩
     · simp [hlen2, hlenTail, hblt]
     · intro x hx; rw [hobs2_app, List.mem_append] at hx
       rcases hx with hx | hx
@@ -4478,13 +4645,14 @@ private theorem postcall_nonov_run
     · rw [hobs2_app, calls_append, hcalls2, hcallsTail]; rfl
     · rw [hobs2_app, dataBytes_append, hreads2, hreadsTail]; simp [hblt]
     · rw [hobs2_app, dataBytes_append, hwrites2, hwritesTail]; simp [hblt]
+    · simp only [List.map_append, pcs2, pcsTail, nonOverflowPCs, hblt, List.append_assoc, ite_true]
   · obtain ⟨f, trTail, hrunTail, hclTail, hlenTail, hret, hres, hf_agree,
-        hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail⟩ :=
+        hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail, pcsTail⟩ :=
       postcall_cover_run e m a hent hadm hbound htext calleeBase hfetch hloaded sPost s14 hlt hagree
         hsaved_ret hsaved_rbx hsaved_rbp hsaved_r12 hsaved_r13 hsaved_r14 hsaved_r15
         pending htp hov hblt hs14_live hs14_rip hs14_mem_eq hs14_df hs14_rsp
         hs14_rax hs14_rcx hs14_r12 hs14_r13 hcc89
-    refine ⟨f, tr2 ++ trTail, hrun2 f trTail hrunTail, hcl2 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_⟩
+    refine ⟨f, tr2 ++ trTail, hrun2 f trTail hrunTail, hcl2 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_, ?_⟩
     · simp [hlen2, hlenTail, hblt]
     · intro x hx; rw [hobs2_app, List.mem_append] at hx
       rcases hx with hx | hx
@@ -4493,6 +4661,7 @@ private theorem postcall_nonov_run
     · rw [hobs2_app, calls_append, hcalls2, hcallsTail]; rfl
     · rw [hobs2_app, dataBytes_append, hreads2, hreadsTail]; simp [hblt]
     · rw [hobs2_app, dataBytes_append, hwrites2, hwritesTail]; simp [hblt]
+    · simp only [List.map_append, pcs2, pcsTail, nonOverflowPCs, hblt, List.append_assoc, ite_false]
 
 private theorem postcall_run
     (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -4544,7 +4713,8 @@ private theorem postcall_run
           (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
       dataBytes e true (observe sPost (trPost.map Prod.snd)) =
         (((postWrites m a).filter (·.write == true)).flatMap DataAccess.addresses).filter
-          (fun p => !(decide (stack e p)) && !(decide (code e p))) := by
+          (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
+      trPost.map Prod.fst = postPCs e.base m a := by
   let disp := calleeBase - (e.base + 0x51#64)
   have hent' := hent
   rcases hent' with ⟨_hsa, hsfit, _hboff_al, _hboff_ge, hbpart, _hwoff_al, _hwoff_ge, _hwpart,
@@ -4595,7 +4765,7 @@ private theorem postcall_run
     have hs2_rsp : s2.regs.get .rsp = rsp0 - 104#64 := by rw [hs2_regs, hs1_rsp]
     have hs2_rax : s2.regs.get .rax = 4#64 := by rw [hs2_regs, hs1_regs, hcal]
     obtain ⟨f, trEp, hrunEp, hclEp, hmapEp, hlenEp, _hf_ms, hf_mem, hf_rip, hf_rsp, hf_df,
-        hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp⟩ :=
+        hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp, pcsEp⟩ :=
       epilogue_run e a.preset disp calleeBase hfetch s2 0x9d (Or.inl rfl) rsp0
         (hs2_mem_eq ▸ hloadCaller) hs2_live hs2_rip hs2_rsp hs2_df (by rw [hs2_mem_eq]; exact hcan_ret_post)
     let tr := (sPost.rip, iTestRax) :: (s1.rip, iJneErr) :: trEp
@@ -4633,7 +4803,7 @@ private theorem postcall_run
       intro x hx da hda _ _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
       rcases hx with rfl | rfl <;> simp [accessOf, dataAccesses, operandAccess] at hda
-    refine ⟨f, tr, hrun, hcl, ?_, hret, hres, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨f, tr, hrun, hcl, ?_, hret, hres, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · simp only [tr, List.length_cons, hlenEp, postSteps, htp]
     · intro q hns hno; rw [hf_mem, hs2_mem_eq]; exact hagree q hns hno
     · intro x hx
@@ -4656,20 +4826,22 @@ private theorem postcall_run
       simp [postReads, htp]
     · rw [hobs, dataBytes_append, hpre_nil true, hepi_nil true]
       simp [postWrites, htp]
+    · simp only [tr, List.map_cons, hrip, hs1_rip, pcsEp, postPCs, htp, bytePCs, List.map_nil,
+        List.cons_append, List.nil_append]
   | some pending =>
     obtain ⟨hrax0, htmp_hold⟩ := hcal_some pending htp
     obtain ⟨s12, tr12, hrun12, hcl12, hlen12, hobs12_app, hs12_live, hs12_rip, hs12_mem_eq,
         hs12_df, hs12_rsp, hs12_rax, hs12_rcx, hs12_r12, hs12_r13, hcc84,
-        hobs12_rsp, hcalls12, hreads12, hwrites12⟩ :=
+        hobs12_rsp, hcalls12, hreads12, hwrites12, pcs12⟩ :=
       postcall_prefix12_run e m a hent hadm hbound htext calleeBase hfetch hloaded sPost hlt
         hlive hrip hdf hrsp hrbx hrbp hr12 hr13 hagree pending hrax0 htmp_hold
     by_cases hov : 2 ^ 64 ≤ minDepositAmount + pending
     · obtain ⟨f, trTail, hrunTail, hclTail, hlenTail, hret, hres, hf_agree,
-          hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail⟩ :=
+          hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail, pcsTail⟩ :=
         postcall_ov_run e m a hadm hbound htext calleeBase hfetch hloaded sPost s12 hlt hagree
           hsaved_ret hsaved_rbx hsaved_rbp hsaved_r12 hsaved_r13 hsaved_r14 hsaved_r15 hout0_u64
           pending htp hov hs12_live hs12_rip hs12_mem_eq hs12_df hs12_rsp hcc84
-      refine ⟨f, tr12 ++ trTail, hrun12 f trTail hrunTail, hcl12 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_⟩
+      refine ⟨f, tr12 ++ trTail, hrun12 f trTail hrunTail, hcl12 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_, ?_⟩
       · simp [hlen12, hlenTail, postSteps, htp, hov]
       · intro x hx; rw [hobs12_app, List.mem_append] at hx
         rcases hx with hx | hx
@@ -4678,13 +4850,14 @@ private theorem postcall_run
       · rw [hobs12_app, calls_append, hcalls12, hcallsTail]; rfl
       · rw [hobs12_app, dataBytes_append, hreads12, hreadsTail, List.append_nil]; simp [postReads, htp, hov]
       · rw [hobs12_app, dataBytes_append, hwrites12, hwritesTail]; simp [postWrites, htp, hov]
+      · simp only [List.map_append, pcs12, pcsTail, postPCs, htp, hov, ite_true]
     · obtain ⟨f, trTail, hrunTail, hclTail, hlenTail, hret, hres, hf_agree,
-          hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail⟩ :=
+          hobsTail_rsp, hcallsTail, hreadsTail, hwritesTail, pcsTail⟩ :=
         postcall_nonov_run e m a hent hadm hbound htext calleeBase hfetch hloaded sPost s12 hlt hagree
           hsaved_ret hsaved_rbx hsaved_rbp hsaved_r12 hsaved_r13 hsaved_r14 hsaved_r15 hout0_u64
           pending htp hov hs12_live hs12_rip hs12_mem_eq hs12_df hs12_rsp hs12_rax hs12_rcx
           hs12_r12 hs12_r13 hcc84
-      refine ⟨f, tr12 ++ trTail, hrun12 f trTail hrunTail, hcl12 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_⟩
+      refine ⟨f, tr12 ++ trTail, hrun12 f trTail hrunTail, hcl12 trTail hclTail, ?_, hret, hres, hf_agree, ?_, ?_, ?_, ?_, ?_⟩
       · simp only [List.length_append, hlen12, hlenTail, postSteps, htp, hov, ↓reduceIte]
         split <;> omega
       · intro x hx; rw [hobs12_app, List.mem_append] at hx
@@ -4700,6 +4873,7 @@ private theorem postcall_run
         by_cases hblt : builderBalance m a (builderIndexVal m a) < minDepositAmount + pending
         · simp [postWrites, htp, hov, hblt]
         · simp [postWrites, htp, hov, hblt]
+      · simp only [List.map_append, pcs12, pcsTail, postPCs, htp, hov, ite_false]
 
 /-! ### Top-Level Evaluation, `equal`, `publicTrace`, `nonVacuity` -/
 
@@ -4752,6 +4926,31 @@ private theorem fullInstrs_out_irrel (m : Lantern.Reference.Memory) (a : Args) (
     CalleeTrace.fullInstrs m (toCalleeArgs a o1) = CalleeTrace.fullInstrs m (toCalleeArgs a o2) :=
   CalleeTrace.fullInstrs_out_irrel m a.preset a.state a.builderIndex o1 o2
 
+/-- The relocated call instruction is part of the public executable configuration. -/
+def linkedCallInstruction (e : Env) : Option Instr :=
+  e.fetch { e.cpu with rip := e.base + 0x4c#64 }
+
+private theorem linkedCallInstruction_eq {e : Env} {p : Preset} {calleeBase : Val}
+    (fetch : e.fetch = combinedFetch p (calleeBase - (e.base + 0x51#64)) e.base calleeBase)
+    (loaded : bytesLoaded (linkedBytes p (calleeBase - (e.base + 0x51#64))) e.base e.cpu.mem) :
+    linkedCallInstruction e = some (iCall (calleeBase - (e.base + 0x51#64))) := by
+  rw [linkedCallInstruction, fetch]
+  exact fetch_caller_lift { e.cpu with rip := e.base + 0x4c#64 } 0x4c _ loaded rfl rfl (by change 76 + 5 ≤ 212; decide)
+
+private def expectedPCs (base : Val) (m : Lantern.Reference.Memory) (a : Args)
+    (leaf : List Val) : List Val :=
+  prologuePCs base ++
+    if buildersCount m a ≤ builderIndexVal m a then
+      bytePCs base [0xc0] ++ epiloguePCs base 0xc5
+    else callPCs base ++ leaf ++ postPCs base m a
+
+private def ControlChecked (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (trace : List (Val × Instr)) : Prop :=
+  ∃ calleeBase leaf,
+    linkedCallInstruction e = some (iCall (calleeBase - (e.base + 0x51#64))) ∧
+    (builderIndexVal m a < buildersCount m a → LeafControl e m a calleeBase leaf) ∧
+    trace.map Prod.fst = expectedPCs e.base m a leaf
+
 private theorem eval_fn_invalid (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a)
     (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
@@ -4771,14 +4970,18 @@ private theorem eval_fn_invalid (e : Contract.Env) (m : Lantern.Reference.Memory
           DataAccess.addresses).filter (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
       (project e f trace).calls = fullCalls m a ∧
       (project e f trace).effects = [] ∧
-      (project e f trace).steps = fullSteps m a := by
+      (project e f trace).steps = fullSteps m a ∧
+      (builderIndexVal m a < buildersCount m a →
+        ∃ beforeLeaf leafTrace afterLeaf sC fC calleeBase, trace = beforeLeaf ++ leafTrace ++ afterLeaf ∧
+          FullLeafChecked e m a sC fC leafTrace calleeBase) ∧
+      ControlChecked e m a trace := by
   have hhas' := hhas
   obtain ⟨htext, _heo, _hval, calleeBase, _hsig, hcan_cb, _hcb_fit, hcname, hcauth, hdisjCode, hfetch, hloaded⟩ := hhas'
   obtain ⟨sPre, trPre, hrunPre, hobsPre_len, hlenPre, hnonrcPre, hsPre_live, hsPre_df,
       hsPre_rsp, _hsPre_rdi, hsPre_rbx, hsPre_rbp, hsPre_r12, hsPre_r13, _hsPre_rsi,
       hsPre_ret, hsPre_rbx_slot, hsPre_rbp_slot, hsPre_r12_slot, hsPre_r13_slot,
       hsPre_r14_slot, hsPre_r15_slot, hsPre_agree, hsPre_out0_bytes, hsPre_out0,
-      hreadsPre, hwritesPre, hcallsPre, hobsPre_rsp, hsPre_inv, hsPre_val⟩ :=
+      hreadsPre, hwritesPre, hcallsPre, hobsPre_rsp, hsPre_inv, hsPre_val, prePCs, preExtra⟩ :=
     prologue_run e m a hent hhas hadm hbound
   have hrun_split : ∀ {s1 s2 s3 : Cpu} {t1 t2 : List (Val × Instr)},
       Run e.fetch s1 t1 s2 → Run e.fetch s2 t2 s3 → Run e.fetch s1 (t1 ++ t2) s3 := by
@@ -4814,7 +5017,7 @@ private theorem eval_fn_invalid (e : Contract.Env) (m : Lantern.Reference.Memory
   have hcan_ret_s1 : canonical (s1.mem.readSize .q (e.cpu.regs.get .rsp)) = true := by
     rw [hs1_mem_eq, hsPre_ret]; exact hadm.returnCanonical
   obtain ⟨f, trEp, hrunEp, hclEp, hmapEp, hlenEp, _hf_ms, hf_mem, hf_rip, hf_rsp, hf_df,
-      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp⟩ :=
+      hf_rax, hf_r15, hf_r14, hf_r13, hf_r12, hf_rbp, hf_rbx, hf_other, hnocallEp, hobsEp_rsp, pcsEp⟩ :=
     epilogue_run e a.preset disp calleeBase hfetch s1 0xc5 (Or.inr (Or.inr rfl)) (e.cpu.regs.get .rsp)
       (hs1_mem_eq ▸ hloadPre) hs1_live hs1_rip hs1_rsp hs1_df hcan_ret_s1
   let trTail : List (Val × Instr) := (sPre.rip, iMovInv) :: trEp
@@ -4935,7 +5138,13 @@ private theorem eval_fn_invalid (e : Contract.Env) (m : Lantern.Reference.Memory
           · exact hobsEp_rsp x hx
         steps := by rw [hsteps]; exact fullSteps_le m a
         effects := rfl }
-  exact ⟨f, trPre ++ trTail, hrun, hcl, hguar, hret, hreads, hwrites, hcalls, rfl, hsteps⟩
+  refine ⟨f, trPre ++ trTail, hrun, hcl, hguar, hret, hreads, hwrites, hcalls, rfl, hsteps,
+    fun hi => False.elim (Nat.not_lt_of_ge hge hi), calleeBase, [], linkedCallInstruction_eq hfetch hloadPair0.1,
+    fun hi => False.elim (Nat.not_lt_of_ge hge hi), ?_⟩
+  rw [List.map_append, prePCs, expectedPCs, ite_eq_left hge]
+  change prologuePCs e.base ++ (sPre.rip :: trEp.map Prod.fst) = _
+  rw [sInv_rip, pcsEp]
+  rfl
 
 private theorem valid_writes_subset (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hge : ¬(buildersCount m a ≤ builderIndexVal m a))
@@ -5104,14 +5313,18 @@ private theorem eval_fn_valid (e : Contract.Env) (m : Lantern.Reference.Memory) 
           DataAccess.addresses).filter (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
       (project e f trace).calls = fullCalls m a ∧
       (project e f trace).effects = [] ∧
-      (project e f trace).steps = fullSteps m a := by
+      (project e f trace).steps = fullSteps m a ∧
+      (builderIndexVal m a < buildersCount m a →
+        ∃ beforeLeaf leafTrace afterLeaf sC fC calleeBase, trace = beforeLeaf ++ leafTrace ++ afterLeaf ∧
+          FullLeafChecked e m a sC fC leafTrace calleeBase) ∧
+      ControlChecked e m a trace := by
   have hhas' := hhas
   obtain ⟨htext, _heo, _hval, calleeBase, _hsig, hcan_cb, _hcb_fit, hcname, hcauth, hdisjCode, hfetch, hloaded⟩ := hhas'
   obtain ⟨sPre, trPre, hrunPre, hobsPre_len, hlenPre, hnonrcPre, hsPre_live, hsPre_df,
       hsPre_rsp, _hsPre_rdi, hsPre_rbx, hsPre_rbp, hsPre_r12, hsPre_r13, _hsPre_rsi,
       hsPre_ret, hsPre_rbx_slot, hsPre_rbp_slot, hsPre_r12_slot, hsPre_r13_slot,
       hsPre_r14_slot, hsPre_r15_slot, hsPre_agree, hsPre_out0_bytes, hsPre_out0,
-      hreadsPre, hwritesPre, hcallsPre, hobsPre_rsp, hsPre_inv, hsPre_val⟩ :=
+      hreadsPre, hwritesPre, hcallsPre, hobsPre_rsp, hsPre_inv, hsPre_val, prePCs, preExtra⟩ :=
     prologue_run e m a hent hhas hadm hbound
   have hrun_split : ∀ {s1 s2 s3 : Cpu} {t1 t2 : List (Val × Instr)},
       Run e.fetch s1 t1 s2 → Run e.fetch s2 t2 s3 → Run e.fetch s1 (t1 ++ t2) s3 := by
@@ -5130,14 +5343,14 @@ private theorem eval_fn_valid (e : Contract.Env) (m : Lantern.Reference.Memory) 
   obtain ⟨fc, trMid, hrunMid, hclMid, hlenMid, hfc_live, hfc_df, hfc_rip, hfc_rsp,
       hfc_rbx, hfc_rbp, hfc_r12, hfc_r13, hfc_ret, hfc_rbx_slot, hfc_rbp_slot,
       hfc_r12_slot, hfc_r13_slot, hfc_r14_slot, hfc_r15_slot, hfc_agree, hfc_out0_bytes,
-      hfc_out0, ⟨hfc_none, hfc_some⟩, hobsMid_rsp, hcallsMid, hreadsMid, hwritesMid⟩ :=
+      hfc_out0, ⟨hfc_none, hfc_some⟩, hobsMid_rsp, hcallsMid, hreadsMid, hwritesMid, fullLeaf⟩ :=
     preCall_and_callee_run e m a hent hadm hbound htext calleeBase hcan_cb hcname hcauth hdisjCode
       hfetch hloaded sPre hlt hsPre_live hsVal_rip hsPre_df hsPre_rsp
       _hsPre_rdi hsPre_rbx hsPre_rbp hsPre_r12 hsPre_r13 hsPre_agree
       hsPre_ret hsPre_rbx_slot hsPre_rbp_slot hsPre_r12_slot hsPre_r13_slot
-      hsPre_r14_slot hsPre_r15_slot hsPre_out0_bytes
+      hsPre_r14_slot hsPre_r15_slot hsPre_out0_bytes _hsPre_rsi preExtra
   obtain ⟨f, trPost, hrunPost, hclPost, hlenPost, hret, hresPost, hf_agree,
-      hobsPost_rsp, hcallsPost, hreadsPost, hwritesPost⟩ :=
+      hobsPost_rsp, hcallsPost, hreadsPost, hwritesPost, postPCsExact⟩ :=
     postcall_run e m a hent hadm hbound htext calleeBase hfetch hloaded fc hlt
       hfc_live hfc_rip hfc_df hfc_rsp hfc_rbx hfc_rbp hfc_r12 hfc_r13
       hfc_ret hfc_rbx_slot hfc_rbp_slot hfc_r12_slot hfc_r13_slot
@@ -5218,7 +5431,16 @@ private theorem eval_fn_valid (e : Contract.Env) (m : Lantern.Reference.Memory) 
           · obtain ⟨k, hk, hxrsp⟩ := hobsPost_rsp x hx; exact ⟨k, by omega, hxrsp⟩
         steps := by rw [hsteps]; exact fullSteps_le m a
         effects := rfl }
-  exact ⟨f, tr, hrun, hcl, hguar, hret, hreads, hwrites, hcalls, rfl, hsteps⟩
+  obtain ⟨beforeLeaf, leafTrace, sC, shape, checked, callPCsExact, control⟩ := fullLeaf
+  have pairs := hadm.loaded
+  rw [hloaded] at pairs
+  refine ⟨f, tr, hrun, hcl, hguar, hret, hreads, hwrites, hcalls, rfl, hsteps, ?_,
+    calleeBase, leafTrace.map Prod.fst, linkedCallInstruction_eq hfetch pairs.1, fun _ => control, ?_⟩
+  · intro _
+    refine ⟨trPre ++ beforeLeaf, leafTrace, trPost, sC, fc, calleeBase, ?_, checked⟩
+    simp only [tr, shape, List.append_assoc]
+  · rw [expectedPCs, ite_eq_right hge]
+    simp only [tr, shape, List.map_append, prePCs, callPCsExact, postPCsExact, List.append_assoc]
 
 
 private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
@@ -5239,10 +5461,28 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
           DataAccess.addresses).filter (fun p => !(decide (stack e p)) && !(decide (code e p))) ∧
       (project e f trace).calls = fullCalls m a ∧
       (project e f trace).effects = [] ∧
-      (project e f trace).steps = fullSteps m a := by
+      (project e f trace).steps = fullSteps m a ∧
+      (builderIndexVal m a < buildersCount m a →
+        ∃ beforeLeaf leafTrace afterLeaf sC fC calleeBase, trace = beforeLeaf ++ leafTrace ++ afterLeaf ∧
+          FullLeafChecked e m a sC fC leafTrace calleeBase) ∧
+      ControlChecked e m a trace := by
   by_cases hge : buildersCount m a ≤ builderIndexVal m a
   · exact eval_fn_invalid e m a hent hadm hbound hhas hge
   · exact eval_fn_valid e m a hent hadm hbound hhas hge
+
+/-- The stack scratch used by the concrete call satisfies the full pending-balance ABI. -/
+theorem exec_checked_leaf (e : Env) (m : Lantern.Reference.Memory) (a : AbiArgs)
+    (entry : abiEntry m a) (admitted : machine.admissible e m a.toArgs)
+    (valid : builderIndexVal m a.toArgs < buildersCount m a.toArgs)
+    {f : Cpu} {trace : List (Val × Instr)} (run : Run e.fetch e.cpu trace f)
+    (closed : closes 0 trace = true) :
+    ∃ beforeLeaf leafTrace afterLeaf sC fC calleeBase,
+      trace = beforeLeaf ++ leafTrace ++ afterLeaf ∧ FullLeafChecked e m a.toArgs sC fC leafTrace calleeBase := by
+  obtain ⟨⟨_, hadm, bound⟩, c⟩ := admitted
+  obtain ⟨_, chosen, hrun, hclose, _, _, _, _, _, _, _, checked, _⟩ :=
+    eval_fn e m a.toArgs (abiEntry_footprint entry) hadm bound c
+  obtain ⟨same, _⟩ := closes_unique hrun hclose run closed
+  exact same ▸ checked valid
 
 theorem equal : spec.Equal .x86_64 stepBound machine := by
   intro e m a hent ⟨⟨_hfix, hadm, hbound⟩, hhas⟩
@@ -5253,74 +5493,323 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
   rw [hproj]
   exact ⟨hguar, hret⟩
 
-/-! ### PublicTrace & NonVacuity -/
+private theorem LeafControl.public {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    {base : Val} {pcs₁ pcs₂ : List Val}
+    (same : SamePublic e₁ e₂) (inputs : PublicInputsAgree m₁ m₂ a)
+    (left : LeafControl e₁ m₁ a base pcs₁) (right : LeafControl e₂ m₂ a base pcs₂) : pcs₁ = pcs₂ := by
+  rcases same with ⟨_, _, _, _, _, outerSp, _, outerRegs⟩
+  rcases left with ⟨s₁, f₁, tr₁, left, rfl, pc₁, sp₁, df₁, extra₁, calc₁⟩
+  rcases right with ⟨s₂, f₂, tr₂, right, rfl, pc₂, sp₂, df₂, extra₂, calc₂⟩
+  rcases left with ⟨ent₁, adm₁, words₁, run₁, close₁⟩
+  rcases right with ⟨ent₂, adm₂, words₂, run₂, close₂⟩
+  let l₁ := mkCalleeEnv e₁ a.preset base s₁
+  let l₂ := mkCalleeEnv e₂ a.preset base s₂
+  rw [← outerSp] at ent₂ adm₂ words₂
+  have index : builderIndexVal m₁ a = builderIndexVal m₂ a := (inputs.leaf 0).index
+  have leafSame : SamePublic l₁ l₂ := by
+    refine ⟨rfl, rfl, rfl, rfl, pc₁.trans pc₂.symm, by change s₁.regs.get .rsp = s₂.regs.get .rsp; rw [sp₁, sp₂, outerSp],
+      df₁.trans df₂.symm, ?_⟩
+    intro g hg
+    change s₁.regs.get g = s₂.regs.get g
+    simp only [sysvArgRegs, List.mem_cons, List.not_mem_nil, or_false] at hg
+    rcases hg with rfl | rfl | rfl | rfl | rfl | rfl
+    · exact (adm₁.1.2.1.argValues 0 (by change 0 < 3; decide)).trans (adm₂.1.2.1.argValues 0 (by change 0 < 3; decide)).symm
+    · exact (adm₁.1.2.1.argValues 1 (by change 1 < 3; decide)).trans (adm₂.1.2.1.argValues 1 (by change 1 < 3; decide)).symm
+    · exact (adm₁.1.2.1.argValues 2 (by change 2 < 3; decide)).trans (adm₂.1.2.1.argValues 2 (by change 2 < 3; decide)).symm
+    · rw [extra₁ _ (Or.inl rfl), extra₂ _ (Or.inl rfl), outerRegs _ (by simp [sysvArgRegs])]
+    · rw [extra₁ _ (Or.inr rfl), extra₂ _ (Or.inr rfl), outerRegs _ (by simp [sysvArgRegs])]
+    · rw [calc₁, calc₂, index, inputs.offset]
+  exact Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.pcTrace_eq
+    l₁ l₂ s₁.mem.read s₂.mem.read _ ent₁ ent₂ adm₁ adm₂ leafSame
+    (leafPublicAcross words₁ words₂ (inputs.leaf _)) run₁ run₂ close₁ close₂
 
-private theorem pub_readable_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (hent1 : spec.entry m₁ a)
-    (hnonsec : ∀ p, spec.readable m₁ a p → ¬spec.secret m₁ a p → m₁ p = m₂ p) :
-    builderIndexVal m₁ a = builderIndexVal m₂ a ∧
-    buildersPartOffset m₁ a = buildersPartOffset m₂ a ∧
-    buildersCount m₁ a = buildersCount m₂ a ∧
-    bidAmountVal m₁ a = bidAmountVal m₂ a ∧
-    (builderIndexVal m₁ a < buildersCount m₁ a →
-      builderBalance m₁ a (builderIndexVal m₁ a) = builderBalance m₂ a (builderIndexVal m₁ a)) ∧
-    GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₁ (toCalleeArgs a 0) =
-      GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₂ (toCalleeArgs a 0) := by
-  rcases hent1 with ⟨hsa, hsfit, _hboff_al, _hboff_ge, hbpart, hwoff_al, hwoff_ge, hwpart,
-    hbidx_al, hbidx_fit, _hbid_al, hbid_fit, hout_al, hout_fit, hout_state, _hout_bpart, hout_wpart,
-    hout_bidx, _hout_bid⟩
-  have hbi : builderIndexVal m₁ a = builderIndexVal m₂ a := by
-    apply CalleeTrace.u64At_eq_of_agree hbidx_fit; intro j hj
-    exact hnonsec _ (Or.inr (Or.inr (Or.inr (Or.inl (within_out_of_within_range hbidx_fit hj)))))
-      (by dsimp [spec]; exact not_false)
-  have hbo : buildersPartOffset m₁ a = buildersPartOffset m₂ a := by
-    apply CalleeTrace.u64At_eq_of_agree (fits_builders_off a hsfit); intro j hj
-    exact hnonsec _ (Or.inl (within_state_field_add a hsfit (builders_offset_fits a.preset) j hj))
-      (by dsimp [spec]; exact not_false)
-  have hbc : buildersCount m₁ a = buildersCount m₂ a := by
-    apply CalleeTrace.u64At_eq_of_agree (fits_builders_cnt a hsfit); intro j hj
-    exact hnonsec _ (Or.inl (within_state_field_add a hsfit (builders_count_offset_fits a.preset) j hj))
-      (by dsimp [spec]; exact not_false)
-  have hbid : bidAmountVal m₁ a = bidAmountVal m₂ a := by
-    apply CalleeTrace.u64At_eq_of_agree hbid_fit; intro j hj
-    exact hnonsec _ (Or.inr (Or.inr (Or.inr (Or.inr (within_out_of_within_range hbid_fit hj)))))
-      (by dsimp [spec]; exact not_false)
-  have hbal : builderIndexVal m₁ a < buildersCount m₁ a →
-      builderBalance m₁ a (builderIndexVal m₁ a) = builderBalance m₂ a (builderIndexVal m₁ a) := by
-    intro hlt
-    have haddr : builderAddr m₁ a (builderIndexVal m₁ a) = builderAddr m₂ a (builderIndexVal m₁ a) := by
-      simp only [builderAddr, hbo, hbi]
-    unfold builderBalance; rw [← haddr]
-    apply CalleeTrace.u64At_eq_of_agree (fits_builder_balance m₁ a hbpart hlt); intro j hj
-    exact hnonsec _ (Or.inr (Or.inl (within_builder_balance_add m₁ a hbpart hlt j hj)))
-      (by dsimp [spec]; exact not_false)
-  have hcEntryOut : GetPendingBalanceToWithdrawForBuilder.entry m₁ (toCalleeArgs a a.out) :=
-    ⟨hsa, hsfit, hwoff_al, hwoff_ge, hwpart, hbidx_al, hbidx_fit, hout_al, hout_fit,
-      hout_state, hout_wpart, hout_bidx⟩
-  have hcAgreeOut : ∀ p, GetPendingBalanceToWithdrawForBuilder.readable m₁ (toCalleeArgs a a.out) p → m₁ p = m₂ p := by
-    intro p hp
-    apply hnonsec p _ (by dsimp [spec]; exact not_false)
-    rcases hp with h1 | h2 | h3
-    · exact Or.inl h1
-    · exact Or.inr (Or.inr (Or.inl h2))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl h3)))
-  have htwo_out := twoPhaseOutcome_eq_of_agree hcEntryOut hcAgreeOut
-  rw [twoPhaseOutcome_out_irrel m₁ a a.out 0, twoPhaseOutcome_out_irrel m₂ a a.out 0] at htwo_out
-  exact ⟨hbi, hbo, hbc, hbid, hbal, htwo_out⟩
+/-- Equal public inputs yield equal retired PCs in the two real, linked executions. -/
+theorem pcTrace_eq (e₁ e₂ : Env) (m₁ m₂ : Lantern.Reference.Memory) (a : Args)
+    (entry₁ : spec.entry m₁ a) (entry₂ : spec.entry m₂ a)
+    (adm₁ : machine.admissible e₁ m₁ a) (adm₂ : machine.admissible e₂ m₂ a)
+    (same : SamePublic e₁ e₂) (sameCall : linkedCallInstruction e₁ = linkedCallInstruction e₂)
+    (inputs : PublicInputsAgree m₁ m₂ a)
+    {f₁ f₂ : Cpu} {tr₁ tr₂ : List (Val × Instr)}
+    (run₁ : Run e₁.fetch e₁.cpu tr₁ f₁) (run₂ : Run e₂.fetch e₂.cpu tr₂ f₂)
+    (close₁ : closes 0 tr₁ = true) (close₂ : closes 0 tr₂ = true) :
+    tr₁.map Prod.fst = tr₂.map Prod.fst := by
+  obtain ⟨⟨_, core₁, bound₁⟩, variant₁⟩ := adm₁
+  obtain ⟨⟨_, core₂, bound₂⟩, variant₂⟩ := adm₂
+  obtain ⟨_, _, w₁, ret₁, _, _, _, _, _, _, _, _, c₁, leaf₁, call₁, ctrl₁, pcs₁⟩ :=
+    eval_fn e₁ m₁ a entry₁ core₁ bound₁ variant₁
+  obtain ⟨_, _, w₂, ret₂, _, _, _, _, _, _, _, _, c₂, leaf₂, call₂, ctrl₂, pcs₂⟩ :=
+    eval_fn e₂ m₂ a entry₂ core₂ bound₂ variant₂
+  obtain ⟨rfl, _⟩ := closes_unique run₁ close₁ w₁ ret₁
+  obtain ⟨rfl, _⟩ := closes_unique run₂ close₂ w₂ ret₂
+  rw [call₁, call₂] at sameCall
+  have displacement : c₁ - (e₁.base + 0x51#64) = c₂ - (e₂.base + 0x51#64) := by
+    simpa only [iCall, Instr.mk.injEq, Op.call.injEq, JmpTarget.rel.injEq, and_true] using Option.some.inj sameCall
+  rw [same.1] at displacement
+  have place : c₁ = c₂ := by bv_omega
+  have index : builderIndexVal m₁ a = builderIndexVal m₂ a := (inputs.leaf 0).index
+  have count := inputs.count
+  rw [pcs₁, pcs₂, same.1]
+  unfold expectedPCs
+  by_cases invalid : buildersCount m₁ a ≤ builderIndexVal m₁ a
+  · have invalid₂ : buildersCount m₂ a ≤ builderIndexVal m₂ a := by rwa [← index, ← count]
+    rw [ite_eq_left invalid, ite_eq_left invalid₂]
+  · have invalid₂ : ¬(buildersCount m₂ a ≤ builderIndexVal m₂ a) := by rwa [← index, ← count]
+    have valid := Nat.lt_of_not_ge invalid
+    have valid₂ := Nat.lt_of_not_ge invalid₂
+    have right := ctrl₂ valid₂
+    rw [← place] at right
+    rw [ite_eq_right invalid, ite_eq_right invalid₂, LeafControl.public same inputs (ctrl₁ valid) right]
+    have post : postPCs e₂.base m₁ a = postPCs e₂.base m₂ a := by
+      unfold postPCs
+      rw [pendingOutcome_public (inputs.leaf 0)]
+      cases GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₂ (toCalleeArgs a 0) with
+      | none => rfl
+      | some pending =>
+        simp only [nonOverflowPCs, ← index, inputs.balance valid]
+    rw [post]
+
+/-! ### Modeled noninteger state preservation -/
+
+abbrev nonintegerState :=
+  Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.nonintegerState
+
+private theorem nonintegerState_halt (s : Cpu) (err : MsErr) :
+    nonintegerState (s.halt err) = nonintegerState s := by
+  unfold Cpu.halt
+  split <;> rfl
+
+private theorem nonintegerState_setRipChecked (s : Cpu) (target : Val) :
+    nonintegerState (s.setRipChecked target) = nonintegerState s := by
+  unfold Cpu.setRipChecked
+  split
+  · rfl
+  · exact nonintegerState_halt _ _
+
+set_option maxHeartbeats 4000000 in
+private theorem callerInstruction_preserves_nonintegerState (p : Preset) (disp : Val) (s : Cpu)
+    {offset : Nat} {instruction : Instr} (decoded : instrAt p disp offset = some instruction)
+    (live : Live s) : nonintegerState (X86.step instruction s) = nonintegerState s := by
+  unfold instrAt at decoded
+  split at decoded <;> cases decoded
+  all_goals simp only [iPushRbx, iPushRbp, iPushR12, iPushR13, iPushR14, iPushR15, iSubRsp,
+    iMovRbxRdi, iMovRbpRsi, iMovR12Rdx, iMovR13Rcx, iZeroOut, iLdIdx, iCmpCnt, iJae1,
+    iImul, iAddOff, iAddRdiR9, iMovRdiRbx, iMovRsiRbp, iLeaRdx, iCall, iTestRax,
+    iJneErr, iJae2, iLdBal, iMovMin, iAddPend, iJbOv, iCmpBalMin, iJbFalse, iSubBalMin,
+    iXorEax, iCmpBid, iSetae, iStoreOut, iMovOv, iMovInv, iAddRsp,
+    iPopR15, iPopR14, iPopR13, iPopR12, iPopRbp, iPopRbx, iRet]
+  all_goals
+    first
+    | (rw [step_push_reg .q _ live] <;> rfl)
+    | (rw [step_pop_reg .q _ live (by decide)] <;> rfl)
+    | (rw [step_sub_reg_imm .q _ _ live] <;> rfl)
+    | (rw [step_add_reg_op .q _ false _ live rfl] <;> rfl)
+    | (rw [step_add_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_sub_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_mov_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_mov_reg_mem .q _ _ live rfl] <;> rfl)
+    | (rw [step_mov_mem_reg .q _ _ live rfl] <;> rfl)
+    | (rw [step_mov_reg_imm .q _ _ live] <;> rfl)
+    | (rw [step_mov_reg_imm .d _ _ live] <;> rfl)
+    | (rw [step_cmp_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_test_reg_reg .q _ _ live] <;> rfl)
+    | (rw [step_xor_reg_reg .d _ _ live] <;> rfl)
+    | (rw [step_imulr .q _ _ _ live rfl] <;> rfl)
+    | (rw [step_lea .q _ _ live rfl] <;> rfl)
+    | (rw [step_setcc_reg .ae .rax live] <;> rfl)
+    | simp only [X86.step, stopped_of_live live, Op.lockIllegal, Op.anyLocked,
+        Bool.false_eq_true, Bool.false_and, ↓reduceIte]
+      first
+      | rfl
+      | apply nonintegerState_setRipChecked
+      | (split <;> first | rfl | apply nonintegerState_setRipChecked | apply nonintegerState_halt)
+
+private abbrev pendingI0 : Instr := ⟨.mov .q (.reg .rsi) (.mem { base := some .rsi }), 3⟩
+private abbrev pendingI1 (p : Preset) : Instr :=
+  ⟨.mov .q (.reg .rcx)
+    (.mem { base := some .rdi, disp := BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.builderPendingWithdrawalsCountOffset p) }), 7⟩
+private abbrev pendingI2 (p : Preset) : Instr :=
+  ⟨.mov .q (.reg .r8)
+    (.mem { base := some .rdi, disp := BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.builderPendingWithdrawalsOffset p) }), 7⟩
+private abbrev pendingI3 : Instr := ⟨.bin .add .q (.reg .r8) (.reg .rdi), 3⟩
+private abbrev pendingI4 : Instr := ⟨.bin .xor .d (.reg .rax) (.reg .rax), 2⟩
+private abbrev pendingI5 : Instr := ⟨.bin .test .q (.reg .rcx) (.reg .rcx), 3⟩
+private abbrev pendingI6 : Instr := ⟨.jcc .e 0x15#64, 2⟩
+private abbrev pendingI7 : Instr :=
+  ⟨.bin .cmp .q (.reg .rsi) (.mem { base := some .r8, disp := 0x20#64 }), 4⟩
+private abbrev pendingI8 : Instr := ⟨.jcc .ne 0x06#64, 2⟩
+private abbrev pendingI9 : Instr :=
+  ⟨.bin .add .q (.reg .rax) (.mem { base := some .r8, disp := 0x18#64 }), 4⟩
+private abbrev pendingI10 : Instr := ⟨.jcc .b 0x30#64, 2⟩
+private abbrev pendingI11 : Instr :=
+  ⟨.bin .add .q (.reg .r8) (.imm (BitVec.ofNat 64 withdrawalMemBytes)), 4⟩
+private abbrev pendingI12 : Instr := ⟨.un .dec .q (.reg .rcx), 3⟩
+private abbrev pendingI13 : Instr := ⟨.jmp (.rel 0xffffffffffffffe6#64), 2⟩
+private abbrev pendingI14 (p : Preset) : Instr :=
+  ⟨.lea .q .r8 { base := some .rdi, disp := BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.builderPendingPaymentsOffset p) }, 7⟩
+private abbrev pendingI15 (p : Preset) : Instr :=
+  ⟨.mov .d (.reg .rcx) (.imm (BitVec.ofNat 64 (GetPendingBalanceToWithdrawForBuilder.paymentsCount p))), 5⟩
+private abbrev pendingI16 : Instr :=
+  ⟨.bin .cmp .q (.reg .rsi) (.mem { base := some .r8, disp := 0x28#64 }), 4⟩
+private abbrev pendingI17 : Instr := ⟨.jcc .ne 0x06#64, 2⟩
+private abbrev pendingI18 : Instr :=
+  ⟨.bin .add .q (.reg .rax) (.mem { base := some .r8, disp := 0x20#64 }), 4⟩
+private abbrev pendingI19 : Instr := ⟨.jcc .b 0x0f#64, 2⟩
+private abbrev pendingI20 : Instr :=
+  ⟨.bin .add .q (.reg .r8) (.imm (BitVec.ofNat 64 GetPendingBalanceToWithdrawForBuilder.paymentMemBytes)), 4⟩
+private abbrev pendingI21 : Instr := ⟨.un .dec .q (.reg .rcx), 3⟩
+private abbrev pendingI22 : Instr := ⟨.jcc .ne 0xffffffffffffffeb#64, 2⟩
+private abbrev pendingI23 : Instr := ⟨.mov .q (.mem { base := some .rdx }) (.reg .rax), 3⟩
+private abbrev pendingI24 : Instr := ⟨.bin .xor .d (.reg .rax) (.reg .rax), 2⟩
+private abbrev pendingIRet : Instr := ⟨.ret, 1⟩
+private abbrev pendingI26 : Instr := ⟨.mov .d (.reg .rax) (.imm 4#64), 5⟩
+
+local macro "solve_pending_scalar " live:ident : tactic =>
+  `(tactic| first
+    | (rw [step_mov_reg_mem .q _ _ $live rfl] <;> rfl)
+    | (rw [step_mov_mem_reg .q _ _ $live rfl] <;> rfl)
+    | (rw [step_mov_reg_imm .d _ _ $live] <;> rfl)
+    | (rw [step_lea .q _ _ $live rfl] <;> rfl)
+    | (rw [step_add_reg_op .q _ false _ $live rfl] <;> rfl)
+    | (rw [step_add_reg_reg .q _ _ $live] <;> rfl)
+    | (rw [step_xor_reg_reg .d _ _ $live] <;> rfl)
+    | (rw [step_test_reg_reg .q _ _ $live] <;> rfl)
+    | (rw [step_dec_reg .q _ $live] <;> rfl)
+    | simp only [X86.step, stopped_of_live $live, Op.lockIllegal, Op.anyLocked,
+        Bool.false_eq_true, Bool.false_and, ↓reduceIte]
+      first
+      | rfl
+      | apply nonintegerState_setRipChecked
+      | (split <;> first | rfl | apply nonintegerState_setRipChecked | apply nonintegerState_halt)
+      | simp [Cpu.readOperand, Cpu.writeOperand, Cpu.readMem, Cpu.setRip, Cpu.setFlags, wellFormed2, Operand.isMem])
+
+set_option maxHeartbeats 4000000 in
+private theorem calleeInstruction_preserves_nonintegerState (p : Preset) (s : Cpu)
+    {offset : Nat} {instruction : Instr} (decoded : cInstrAt p offset = some instruction)
+    (live : Live s) : nonintegerState (X86.step instruction s) = nonintegerState s := by
+  unfold cInstrAt Lantern.Proofs.X86_64.lantern_get_pending_balance_to_withdraw_for_builder.instrAt at decoded
+  split at decoded <;> cases decoded
+  · change nonintegerState (X86.step (pendingI0) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI1 p) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI2 p) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI3) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI4) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI5) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI6) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI7) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI8) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI9) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI10) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI11) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI12) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI13) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI14 p) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI15 p) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI16) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI17) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI18) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI19) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI20) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI21) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI22) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI23) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI24) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingIRet) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingI26) s) = nonintegerState s
+    solve_pending_scalar live
+  · change nonintegerState (X86.step (pendingIRet) s) = nonintegerState s
+    solve_pending_scalar live
+
+private theorem fetchedInstruction_preserves_nonintegerState {p : Preset}
+    {disp caller callee : Val} {s : Cpu} {instruction : Instr}
+    (hit : combinedFetch p disp caller callee s = some instruction) (live : Live s) :
+    nonintegerState (X86.step instruction s) = nonintegerState s := by
+  unfold combinedFetch at hit
+  split at hit
+  · rename_i fetched hf
+    cases hit
+    unfold fetchAt at hf
+    dsimp only at hf
+    split at hf
+    · rename_i offset decoded
+      split at hf
+      · cases hf
+        exact callerInstruction_preserves_nonintegerState p disp s decoded live
+      · contradiction
+    · contradiction
+  · unfold fetchAt at hit
+    dsimp only at hit
+    split at hit
+    · rename_i offset decoded
+      split at hit
+      · cases hit
+        exact calleeInstruction_preserves_nonintegerState p s decoded live
+      · contradiction
+    · contradiction
+
+private theorem walk_preserves_nonintegerState {p : Preset} {disp caller callee : Val}
+    {s f : Cpu} {trace : List (Val × Instr)}
+    (execution : Run (combinedFetch p disp caller callee) s trace f) :
+    nonintegerState f = nonintegerState s := by
+  induction execution with
+  | nil _ => rfl
+  | step live hit _ ih =>
+    exact ih.trans (fetchedInstruction_preserves_nonintegerState hit live)
+
+/-- The real caller and pending-balance instruction stream preserves modeled noninteger state. -/
+theorem exec_preserves_nonintegerState (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+    (admitted : machine.admissible e m a) {f : Cpu} {run : Lantern.Contract.Run}
+    (execution : machine.exec e f run) : nonintegerState f = nonintegerState e.cpu := by
+  obtain ⟨_, _, _, callee, _, _, _, _, _, _, fetch, _⟩ := admitted.2
+  obtain ⟨_, walked, _, _⟩ := execution
+  rw [fetch] at walked
+  exact walk_preserves_nonintegerState walked
+
+/-! ### PublicTrace & NonVacuity -/
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2
     ⟨⟨_hfix1, hadm1, hb1⟩, hhas1⟩ ⟨⟨_hfix2, hadm2, hb2⟩, hhas2⟩ hpub hnonsec hex1 hex2
   change Env at e₁ e₂
-  obtain ⟨f1', tr1', hrun1', hcl1', _, _, hrds1, hwrs1, hcls1, heff1, hstp1⟩ :=
+  obtain ⟨f1', tr1', hrun1', hcl1', _, _, hrds1, hwrs1, hcls1, heff1, hstp1, _, _⟩ :=
     eval_fn e₁ m₁ a hent1 hadm1 hb1 hhas1
-  obtain ⟨f2', tr2', hrun2', hcl2', _, _, hrds2, hwrs2, hcls2, heff2, hstp2⟩ :=
+  obtain ⟨f2', tr2', hrun2', hcl2', _, _, hrds2, hwrs2, hcls2, heff2, hstp2, _, _⟩ :=
     eval_fn e₂ m₂ a hent2 hadm2 hb2 hhas2
   rcases hex1 with ⟨tr₁, hr₁, hc₁, hproj₁⟩
   rcases hex2 with ⟨tr₂, hr₂, hc₂, hproj₂⟩
   obtain ⟨rfl, rfl⟩ := closes_unique hrun1' hcl1' hr₁ hc₁
   obtain ⟨rfl, rfl⟩ := closes_unique hrun2' hcl2' hr₂ hc₂
-  obtain ⟨hbi, hbo, hbc, _hbid, hbal, htwo⟩ := pub_readable_eq hent1 hnonsec
+  have inputs := publicInputsAgree hent1 (fun p hp => hnonsec p hp.inFootprint (fun h => h hp))
+  have hbi : builderIndexVal m₁ a = builderIndexVal m₂ a := (inputs.leaf 0).index
+  have hbo := inputs.offset
+  have hbc := inputs.count
+  have hbal := inputs.balance
+  have htwo := pendingOutcome_public (inputs.leaf 0)
   have hrsp_eq : e₁.cpu.regs.get .rsp = e₂.cpu.regs.get .rsp := hpub.2.2.2.2.2.1
   have hfilt : (fun p => !(decide (stack e₁ p)) && !(decide (code e₁ p))) =
       (fun p => !(decide (stack e₂ p)) && !(decide (code e₂ p))) := by
@@ -5335,39 +5824,13 @@ theorem publicTrace : spec.PublicTrace machine := by
       simp only [fullReads, fullWrites, fullCalls, fullSteps, hge, hge2, ↓reduceIte, hfilt]
   · have hlt : builderIndexVal m₁ a < buildersCount m₁ a := Nat.lt_of_not_le hge
     have hge2 : ¬(buildersCount m₂ a ≤ builderIndexVal m₂ a) := by rw [← hbc, ← hbi]; exact hge
-    have hstackFits : 120 ≤ (e₁.cpu.regs.get .rsp).toNat + 8 ∧ (e₁.cpu.regs.get .rsp).toNat + 8 ≤ 2 ^ 64 := by
-      simpa [hb1, show spec.stackBound .x86_64 m₁ a = 120 from rfl] using hadm1.stackFits
-    obtain ⟨_, _, _, _, _, htmpalign, _, _, htmp_sub, _⟩ := callee_stack_helpers (e₁.cpu.regs.get .rsp) hstackFits
-    have htmp_fit : Fits (e₁.cpu.regs.get .rsp - 72#64).toNat 8 :=
-      (fits_stack_slot (e₁.cpu.regs.get .rsp) hstackFits (by decide : 72 ≤ 112)).1
-    have htmp8 : (e₁.cpu.regs.get .rsp - 72#64).toNat % 8 = 0 := htmpalign hadm1.aligned
-    have htmp_st : ∀ q, Within (e₁.cpu.regs.get .rsp - 72#64).toNat 8 q → stack e₁ q := fun q hq => by
-      unfold stack stackLow; rw [hb1, show spec.stackBound .x86_64 m₁ a = 120 from rfl]; exact htmp_sub q hq
-    have hcEntryTmp : GetPendingBalanceToWithdrawForBuilder.entry m₁
-        (toCalleeArgs a (e₁.cpu.regs.get .rsp - 72#64).toNat) := by
-      rcases hent1 with ⟨hsa, hsfit, _, _, _, hwoff_al, hwoff_ge, hwpart, hbidx_al, hbidx_fit, _⟩
-      refine ⟨hsa, hsfit, hwoff_al, hwoff_ge, hwpart, hbidx_al, hbidx_fit, htmp8, htmp_fit, ?_, ?_, ?_⟩
-      · exact apart_of_stack_disjoint_aligned8 htmp_fit hsfit htmp8 hsa fun q hq1 hq2 =>
-          (hadm1.stackApart q (htmp_st q hq1)).2.1 (Or.inl hq2)
-      · have hwo8 : (a.state + withdrawalsPartOffset m₁ a) % 8 = 0 := by omega
-        exact apart_of_stack_disjoint_aligned8 htmp_fit hwpart htmp8 hwo8 fun q hq1 hq2 =>
-          (hadm1.stackApart q (htmp_st q hq1)).2.1 (Or.inr (Or.inr (Or.inl hq2)))
-      · exact apart_of_stack_disjoint_aligned8 htmp_fit hbidx_fit htmp8 hbidx_al fun q hq1 hq2 =>
-          (hadm1.stackApart q (htmp_st q hq1)).2.1 (Or.inr (Or.inr (Or.inr (Or.inl hq2))))
-    have hcAgreeTmp : ∀ p, GetPendingBalanceToWithdrawForBuilder.readable m₁
-        (toCalleeArgs a (e₁.cpu.regs.get .rsp - 72#64).toNat) p → m₁ p = m₂ p := by
-      intro p hp
-      apply hnonsec p _ (by dsimp [spec]; exact not_false)
-      rcases hp with h1 | h2 | h3
-      · exact Or.inl h1
-      · exact Or.inr (Or.inr (Or.inl h2))
-      · exact Or.inr (Or.inr (Or.inr (Or.inl h3)))
-    obtain ⟨_, hfa⟩ := CalleeTrace.full_pub_eq hcEntryTmp hcAgreeTmp (e₁.cpu.regs.get .rsp - 112#64)
+    have leafWords := inputs.leaf (e₁.cpu.regs.get .rsp - 72#64).toNat
+    obtain ⟨_, hfa⟩ := CalleeTrace.full_publicInputs_eq leafWords (e₁.cpu.regs.get .rsp - 112#64)
     have hfi0 : CalleeTrace.fullInstrs m₁ (toCalleeArgs a 0) =
         CalleeTrace.fullInstrs m₂ (toCalleeArgs a 0) := by
       rw [← fullInstrs_out_irrel m₁ a (e₁.cpu.regs.get .rsp - 72#64).toNat 0,
           ← fullInstrs_out_irrel m₂ a (e₁.cpu.regs.get .rsp - 72#64).toNat 0]
-      exact (CalleeTrace.full_pub_eq hcEntryTmp hcAgreeTmp (e₁.cpu.regs.get .rsp - 112#64)).1
+      exact (CalleeTrace.full_publicInputs_eq leafWords (e₁.cpu.regs.get .rsp - 112#64)).1
     have hba : builderAddr m₁ a (builderIndexVal m₁ a) = builderAddr m₂ a (builderIndexVal m₂ a) := by
       simp only [builderAddr, hbo, hbi]
     have hbal' := hbal hlt
@@ -5376,19 +5839,19 @@ theorem publicTrace : spec.PublicTrace machine := by
       rw [htwo]
       cases GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₂ (toCalleeArgs a 0) with
       | none => rfl
-      | some pending => dsimp only; rw [hba, hbal', hbi]
+      | some pending => dsimp only; rw [hba, hbal']
     have hpw : postWrites m₁ a = postWrites m₂ a := by
       unfold postWrites
       rw [htwo]
       cases GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₂ (toCalleeArgs a 0) with
       | none => rfl
-      | some pending => dsimp only; rw [hbal', hbi]
+      | some pending => dsimp only; rw [hbal']
     have hps : postSteps m₁ a = postSteps m₂ a := by
       unfold postSteps
       rw [htwo]
       cases GetPendingBalanceToWithdrawForBuilder.twoPhaseOutcome m₂ (toCalleeArgs a 0) with
       | none => rfl
-      | some pending => dsimp only; rw [hbal', hbi]
+      | some pending => dsimp only; rw [hbal']
     have hfr_eq : fullReads m₁ a (e₁.cpu.regs.get .rsp) = fullReads m₂ a (e₂.cpu.regs.get .rsp) := by
       unfold fullReads
       simp only [hge, hge2, ↓reduceIte]

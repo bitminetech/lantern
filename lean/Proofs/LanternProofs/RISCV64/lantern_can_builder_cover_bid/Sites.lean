@@ -57,9 +57,9 @@ theorem stepEncoding {l : Placement} {p : Preset} {off : Nat} {e : Encoding} {m 
     (hload : CallerCodePlaced l p s.mem) (hpc : s.pc = l.caller + BitVec.ofNat 64 off)
     (hat : e.At p off) (hexec : Retires e.width e.ins m s) :
     ∃ m', stepScalar.run m = .ok (some e.ins) m' ∧
-      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s e.ins) := by
-  obtain ⟨m', hr, hb', ha'⟩ := hexec
-  refine ⟨m', ?_, hb', ha'⟩
+      ScalarBoard m' ∧ StateAgrees ramWindowPred m' (CalleeTrace.cpuStep s e.ins) ∧ SystemRegistersAgree m m' := by
+  obtain ⟨m', hr, hb', ha', hsys⟩ := hexec
+  refine ⟨m', ?_, hb', ha', hsys⟩
   cases e with
   | half raw i =>
     exact stepCompressed hp hb ha hload off hpc hat.even hat.fits raw (hat.bytes l)

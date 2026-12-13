@@ -131,6 +131,7 @@ import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Pending
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.ReturnFlow
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Scalar
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Sites
+import LanternProofs.RISCV64.lantern_can_builder_cover_bid.System
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Witness
 import LanternProofs.RISCV64.lantern_chunk_bound.Equal
 import LanternProofs.RISCV64.lantern_committee_cache_size.Equal

@@ -3689,12 +3689,11 @@ private theorem loop2_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
       simp only [hm, ↓reduceIte, ih1, ih2, ih3, and_self]
 
 
-theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (hent1 : spec.entry m₁ a)
-    (hnonsec : ∀ p, spec.readable m₁ a p → ¬spec.secret m₁ a p → m₁ p = m₂ p) :
+theorem full_publicInputs_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (inputs : GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree m₁ m₂ a) :
     expectedAccesses m₁ a = expectedAccesses m₂ a ∧
     expectedSteps m₁ a = expectedSteps m₂ a := by
-  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := pub_readable_eq hent1 hnonsec
+  obtain ⟨hvi, hpo, hpc, hwitems, hpitems⟩ := inputs
   obtain ⟨hlo1, hls1, hla1⟩ := loop1_pub_eq hvi hpo hwitems (partCount m₁ a) 0 0 (Nat.zero_add _)
   have hpc_ge : 1 ≤ paymentsCount a.preset := by cases a.preset <;> decide
   have hpc_eq : paymentsCount a.preset - 1 + 1 = paymentsCount a.preset := Nat.sub_add_cancel hpc_ge
@@ -3721,6 +3720,14 @@ theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
       rw [hpc_eq] at hlo2
       rw [hls2, hlo2]
   exact ⟨hacc_eq, hlen_eq⟩
+
+theorem full_pub_eq {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (hent1 : spec.entry m₁ a)
+    (hnonsec : ∀ p, spec.readable m₁ a p → ¬spec.secret m₁ a p → m₁ p = m₂ p) :
+    expectedAccesses m₁ a = expectedAccesses m₂ a ∧
+    expectedSteps m₁ a = expectedSteps m₂ a :=
+  full_publicInputs_eq (GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree hent1
+    (fun p hp => hnonsec p hp.inFootprint id))
 
 theorem expectedSteps_out_irrel (m : Lantern.Reference.Memory) (a₁ a₂ : Args)
     (hp : a₁.preset = a₂.preset) (hs : a₁.state = a₂.state) (hb : a₁.builderIndex = a₂.builderIndex) :

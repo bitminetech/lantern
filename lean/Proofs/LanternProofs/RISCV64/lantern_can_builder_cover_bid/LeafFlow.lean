@@ -8,7 +8,7 @@ namespace Lantern.Proofs.RISCV64.lantern_can_builder_cover_bid
 open Lantern.Models Lantern.Models.RISCV64
 open Lantern.Proofs.RISCV64.Contract Lantern.Proofs.RISCV64.Helpers
 open Lantern.Proofs.RISCV64.SailData Lantern.Proofs.RISCV64.SailData.Mem
-open Lantern.Reference (Memory Address Within Fits addr)
+open Lantern.Reference (Memory Address Within Fits Apart addr)
 open Lantern.Reference.CanBuilderCoverBid
 open Lantern.Reference.CanBuilderCoverBid (Args spec)
 open Lantern.Reference.GetPendingBalanceToWithdrawForBuilder
@@ -113,16 +113,22 @@ theorem setupCall {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
       LocalState l a mem s f ∧ f.mem = t.mem ∧ f.pc = l.caller + addr (callOffset a.preset) ∧
       f.reg 10#5 = addr a.state ∧ f.reg 11#5 = addr a.builderIndex ∧ f.reg 12#5 = frameBase s ∧
       trace.flatMap Event.accesses = [] ∧ trace.length = 3 ∧ trace.filterMap Event.target = [] ∧
-      (∀ ev ∈ trace, ev.sp = frameBase s) := by
-  obtain ⟨fm, fb, fa, flow⟩ := runBlock _ mt t h.valid tb ta (callArgsReady a.preset t pc hl.code.1)
+      (∀ ev ∈ trace, ev.sp = frameBase s) ∧
+      trace.map Event.pc = sitePCs l a.preset callArgsSites ∧ ExtraArgsAgree t f ∧ f.reg 17#5 = t.reg 17#5 := by
+  have ready := callArgsReady a.preset t pc hl.code.1
+  obtain ⟨fm, fb, fa, fsys, flow⟩ := runBlock _ mt t h.valid tb ta ready
   obtain ⟨fpc, fmem, fst, fi, ftemp, fr, facc, fsp⟩ := callArgsEffect a.preset t pc
   have fl := afterReadOnly hl fmem (fr _ (by decide) (by decide) (by decide))
     (fr _ (by decide) (by decide) (by decide)) (fr _ (by decide) (by decide) (by decide))
     (fr _ (by decide) (by decide) (by decide)) (fr _ (by decide) (by decide) (by decide))
     (fr _ (by decide) (by decide) (by decide)) (fr _ (by decide) (by decide) (by decide))
     (fr _ (by decide) (by decide) (by decide)) (fr _ (by decide) (by decide) (by decide))
-  exact ⟨fm, _, _, fb, fa, flow, fl, fmem, fpc, fst.trans hl.state, fi.trans hl.index, ftemp.trans hl.sp,
-    facc, blockTrace_length _ _ _, blockTrace_targets _ _ _, fun ev he => (traceRegister fsp ev he).trans hl.sp⟩
+  refine ⟨fm, _, _, fb, fa, ⟨fsys, flow⟩, fl, fmem, fpc, fst.trans hl.state, fi.trans hl.index, ftemp.trans hl.sp,
+    facc, blockTrace_length _ _ _, blockTrace_targets _ _ _, fun ev he => (traceRegister fsp ev he).trans hl.sp,
+    blockTrace_pcs _ _ ready, ?_, fr _ (by decide) (by decide) (by decide)⟩
+  intro r lo hi
+  exact fr _ (extraArg_ne lo hi 10 (by decide) (by decide))
+    (extraArg_ne lo hi 11 (by decide) (by decide)) (extraArg_ne lo hi 12 (by decide) (by decide))
 
 theorem selectRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s t : CPU}
     (h : Context l a mem m s) (hl : LocalState l a mem s t)
@@ -134,16 +140,64 @@ theorem selectRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s
       LocalState l a mem s f ∧ f.mem = t.mem ∧ f.pc = l.caller + addr (selectedExit a.preset later) ∧
       f.reg 5#5 = addr (builderAddr mem a (builderIndexVal mem a)) ∧
       trace.flatMap Event.accesses = [] ∧ trace.length = 3 ∧ trace.filterMap Event.target = [] ∧
-      (∀ ev ∈ trace, ev.sp = frameBase s) := by
-  obtain ⟨fm, fb, fa, flow⟩ := runBlock _ mt t h.valid tb ta (selectReady a.preset later t pc hl.code.1)
+      (∀ ev ∈ trace, ev.sp = frameBase s) ∧
+      trace.map Event.pc = sitePCs l a.preset (selectSites later) ∧
+      ExtraArgsAgree t f ∧ f.reg 17#5 = t.reg 17#5 := by
+  have ready := selectReady a.preset later t pc hl.code.1
+  obtain ⟨fm, fb, fa, fsys, flow⟩ := runBlock _ mt t h.valid tb ta ready
   obtain ⟨fpc, fmem, fbaddr, fr, facc, fsp⟩ := selectEffect a.preset later t a.state
     (buildersPartOffset mem a) (builderIndexVal mem a) (Lantern.Reference.CanBuilderCoverBid.u64At_lt _ _) pc htable hi
   have fl := afterReadOnly hl fmem (fr _ (by decide) (by decide)) (fr _ (by decide) (by decide))
     (fr _ (by decide) (by decide)) (fr _ (by decide) (by decide)) (fr _ (by decide) (by decide))
     (fr _ (by decide) (by decide)) (fr _ (by decide) (by decide))
     (fr _ (by decide) (by decide)) (fr _ (by decide) (by decide))
-  exact ⟨fm, _, _, fb, fa, flow, fl, fmem, fpc, fbaddr, facc, blockTrace_length _ _ _,
-    blockTrace_targets _ _ _, fun ev he => (traceRegister fsp ev he).trans hl.sp⟩
+  refine ⟨fm, _, _, fb, fa, ⟨fsys, flow⟩, fl, fmem, fpc, fbaddr, facc, blockTrace_length _ _ _,
+    blockTrace_targets _ _ _, fun ev he => (traceRegister fsp ev he).trans hl.sp,
+    blockTrace_pcs _ _ ready, ?_, fr _ (by decide) (by decide)⟩
+  intro r lo hi
+  exact fr _ (extraArg_ne lo hi 5 (by decide) (by decide))
+    (extraArg_ne lo hi 6 (by decide) (by decide))
+
+def LeafControl (l : Placement) (a : Args) (mem : Memory) (s : CPU) (pcs : List Addr) : Prop :=
+  ∃ mid t,
+    let ca := toCalleeArgs a (frameBase s).toNat
+    LeafControlAt l ca mid t pcs ∧
+    Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree mem mid ca ∧
+    t.reg 2#5 = frameBase s ∧ ExtraArgsAgree s t ∧
+    t.reg 17#5 = addr (a.state + buildersOffset a.preset) ∧
+    ∀ (outer : AbiArgs), outer.toArgs = a → abiEntry mem outer →
+      (∀ q, Within outer.state outer.stateBytes q →
+        ramWindowPred q 1 = true ∧ ¬Within (frameBase s).toNat 112 q) →
+      FullLeafCall mid (leafAbiArgs outer (frameBase s).toNat) l.callee
+        (l.caller + addr (callOffset a.preset + 8)) (frameBase s) pcs
+
+theorem LeafControl.public {l : Placement} {a : Args} {m₁ m₂ : Memory} {s₁ s₂ : CPU}
+    {pcs₁ pcs₂ : List Addr} (left : LeafControl l a m₁ s₁ pcs₁) (right : LeafControl l a m₂ s₂ pcs₂)
+    (frame : frameBase s₁ = frameBase s₂) (args : ExtraArgsAgree s₁ s₂)
+    (words : Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.PublicInputsAgree
+      m₁ m₂ (toCalleeArgs a (frameBase s₁).toNat)) : pcs₁ = pcs₂ := by
+  obtain ⟨mid₁, t₁, h₁, w₁, sp₁, r₁, a₁, _⟩ := left
+  obtain ⟨mid₂, t₂, h₂, w₂, sp₂, r₂, a₂, _⟩ := right
+  rw [← frame] at h₂ w₂ sp₂
+  refine LeafControlAt.public h₁ h₂ ?_ (sp₁.trans sp₂.symm) ?_
+  · refine ⟨w₁.index.symm.trans (words.index.trans w₂.index), w₁.offset.symm.trans (words.offset.trans w₂.offset),
+      w₁.count.symm.trans (words.count.trans w₂.count), ?_, ?_⟩
+    · intro i hi
+      have ha := w₁.withdrawals i (w₁.count.symm ▸ hi)
+      have hb := words.withdrawals i (w₁.count.symm ▸ hi)
+      have hc := w₂.withdrawals i (words.count ▸ (w₁.count.symm ▸ hi))
+      exact ⟨ha.1.symm.trans (hb.1.trans hc.1), ha.2.symm.trans (hb.2.trans hc.2)⟩
+    · intro i hi
+      obtain ⟨ha, hb⟩ := w₁.payments i hi
+      obtain ⟨hc, hd⟩ := words.payments i hi
+      obtain ⟨he, hf⟩ := w₂.payments i hi
+      exact ⟨ha.symm.trans (hc.trans he), hb.symm.trans (hd.trans hf)⟩
+  · intro r lo hi
+    by_cases ha : r = 17
+    · subst r
+      exact a₁.trans a₂.symm
+    · have hu : r < 17 := by omega
+      exact (r₁ r lo hu).trans ((args r lo hu).symm.trans (r₂ r lo hu).symm)
 
 structure LeafResult (l : Placement) (a : Args) (mem : Memory) (s t f : CPU) (trace : List Event) : Prop where
   localState : LocalState l a mem s f
@@ -156,12 +210,14 @@ structure LeafResult (l : Placement) (a : Args) (mem : Memory) (s t f : CPU) (tr
   overflow : pendingOutcome mem (toCalleeArgs a 0) = none → f.reg 10#5 = 4#64
   amount : ∀ v, pendingOutcome mem (toCalleeArgs a 0) = some v →
     v < 2 ^ 64 ∧ f.reg 10#5 = 0#64 ∧ read64Mem f.mem (frameBase s) = addr v
+  control : ∃ pcs, LeafControl l a mem s pcs ∧ trace.map Event.pc = callPCs l a.preset ++ pcs
 
 theorem leafRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s t : CPU}
     (entry : spec.entry mem a) (h : Context l a mem m s) (hl : LocalState l a mem s t)
     (mt : SailMachine) (tb : ScalarBoard mt) (ta : StateAgrees ramWindowPred mt t)
     (pc : t.pc = l.caller + addr (callOffset a.preset))
-    (hs : t.reg 10#5 = addr a.state) (hi : t.reg 11#5 = addr a.builderIndex) (hout : t.reg 12#5 = frameBase s) :
+    (hs : t.reg 10#5 = addr a.state) (hi : t.reg 11#5 = addr a.builderIndex) (hout : t.reg 12#5 = frameBase s)
+    (extra : ExtraArgsAgree s t) (r17 : t.reg 17#5 = addr (a.state + buildersOffset a.preset)) :
     ∃ fm f trace, ScalarBoard fm ∧ StateAgrees ramWindowPred fm f ∧ Continues mt t fm f trace ∧
       LeafResult l a mem s t f trace := by
   let base := frameBase s
@@ -203,7 +259,7 @@ theorem leafRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s t
       (csp.symm ▸ h.align) (csp.symm ▸ hspan) hen
       (fun q hq => h.read q (leafReadable mem a _ (hleafread q hq)))
       (fun q hq => ⟨tempByteRAM h.frame hq, (h.frameSeparate q (tempInside hq)).2.1⟩)
-  obtain ⟨fm, f, trace, fpc, facc, flen, flow, hnone, hsome, fb, fa, freg, fsp, ftarg⟩ :=
+  obtain ⟨fm, f, trace, fpc, facc, flen, flow, hnone, hsome, fb, fa, freg, fsp, ftarg, fsys, hpcs⟩ :=
     pending_call h.valid tb ta hl.code.1 pc hen' hprepared
   have hpub := CalleeTrace.full_pub_eq he (fun q hq => (hl.inputs q (leafReadable mem a _ hq)).symm)
   have hacc : trace.flatMap Event.accesses = CalleeTrace.expectedAccesses mem args := by
@@ -243,7 +299,7 @@ theorem leafRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s t
       rw [fstable q (fun hf => hq (tempInside hf)), hl.unchanged q hq hp]
     · intro q hq
       rw [fstable q (fun hf => (h.frameSeparate q (tempInside hf)).2.2.1 hq), hl.inputs q hq]
-  refine ⟨fm, f, trace, fb, fa, flow, flocal, ?_, hacc, hlen, ftarg, ?_, ?_, ?_, ?_⟩
+  refine ⟨fm, f, trace, fb, fa, ⟨fsys, flow⟩, flocal, ?_, hacc, hlen, ftarg, ?_, ?_, ?_, ?_, ?_⟩
   · exact fpc.trans (congrArg (fun n : Nat => l.caller + addr n) (by cases a.preset <;> decide))
   · exact fun ev he => (fsp ev he).trans hl.sp
   · exact readWordAgree (outputWord entry).1 (fun q hq => fstable q (fun hf =>
@@ -258,5 +314,21 @@ theorem leafRun {l : Placement} {a : Args} {mem : Memory} {m : SailMachine} {s t
     have hb : addr (frameBase s).toNat = frameBase s := by simp [addr, BitVec.ofNat_toNat]
     rw [← hb, read64Mem_eq_ofNat_u64At _ _ hfit, u64At_store64Mem _ _ _ hfit]
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hvlt]
+
+  · obtain ⟨pcs, hleaf, htrace⟩ := hpcs
+    rw [hl.sp] at hleaf
+    refine ⟨pcs, ⟨t.mem, t, hleaf, ?_, hl.sp, extra, r17, ?_⟩, htrace⟩
+    · apply Lantern.Reference.GetPendingBalanceToWithdrawForBuilder.ABI.publicInputsAgree he
+      intro q hq
+      exact (hl.inputs q (leafReadable mem a _ hq.inFootprint)).symm
+    · intro outer same layout grant
+      cases same
+      have entryOld := leafAbiEntryOfScratch layout hib hfit
+        (fun q hq hs => (grant q hs).2 (tempInside hq))
+        (fun q hq hi => (h.frameSeparate q (tempInside hq)).2.2.1 (Or.inr (Or.inr (Or.inr (Or.inl hi)))))
+      have entryNew := leafAbiEntry_transfer entryOld hoff hcount
+      have checked := hleaf.full (leafAbiArgs outer (frameBase s).toNat) rfl entryNew (fun q hq => (grant q hq).1)
+      rw [hl.sp] at checked
+      exact checked
 
 end Lantern.Proofs.RISCV64.lantern_can_builder_cover_bid
