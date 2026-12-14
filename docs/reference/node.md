@@ -10032,32 +10032,54 @@ lantern_node_rebuild(entry) -> id
 
 ## Function `lantern_node_recon_count`
 
-The valid sidecars of a root.
+Count valid sidecars with a given block root.
 
 ### Signature
 
 ```
-lantern_node_recon_count(root) -> count
+lantern_node_recon_count(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32 |
+| `table` | input | pointer to the NodeBlob table |
+| `query` | input | pointer to a 32-byte block root followed by two little-endian u64 words (row count and byte stride) |
+| `out` | output | pointer to a little-endian u64 count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Keep the table and query readable and the output writable throughout the call.
+  Use the PartRef and byte stride from the same node as the table.
+  Synchronize access and separate the output from code and the return address.
+  The layout, roots and status words are public.
 
 ### Function does
 
-- Returns the count of `NODE_BLOB_VALID` entries of the root.
+- Reads the block root and status word at byte offset 56 of each row.
+  Writes the number of rows whose root matches the query and whose status
+  is `NODE_BLOB_VALID` (2). An empty table yields a count of zero.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 64 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -10065,9 +10087,19 @@ lantern_node_recon_count(root) -> count
 - Role: L0.
 - Symbol: `lantern_node_recon_count`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x15; rax, rcx, rdx, rsi, r8 to r11; a0, a6, a7, t0 to t4.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x13, on x86-64 rax, rdi, rcx, r8 and r9, and on RISC-V a0 and t0 to t4.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodeReconCount.spec`](../../lean/Reference/LanternReference/NodeReconCount.lean) compares [ETHLIB roots](../../lean/Reference/LanternReference/ConsensusEquality.lean) and counts matches with a valid status decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_recon_count/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_recon_count/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_recon_count/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public table layout, roots and status words. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_recon_count_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_recon_count.c) exercise empty tables, every match count up to 16 rows, differences at all 256 root bits, invalid statuses and varying strides.
 
 ## Function `lantern_node_reconstruct_due`
 
@@ -10091,7 +10123,7 @@ lantern_node_reconstruct_due()
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 

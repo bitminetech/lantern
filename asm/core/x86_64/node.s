@@ -8611,34 +8611,39 @@ LOCAL_FUNCTION lantern_node_column_raise_topics
 9:  LEAVE 0
 END_FUNCTION lantern_node_column_raise_topics
 
-/* rax = the NODE_BLOB_VALID entries of the root at rdi. Uses rcx, rdx, rsi, r8-r11. */
+/* Count rows with a matching root and valid status. Query is a root,
+ * row count and byte stride. The output is a separate count word. */
+.if NodeBlob_status != 56 || NODE_BLOB_VALID != 2
+.error "reconstruction count requires the NodeBlob status layout"
+.endif
 LOCAL_FUNCTION lantern_node_recon_count
     UNWIND_END_PROLOGUE
-    mov     Node_blobs(%rbx), %rsi
-    add     %rbx, %rsi
-    mov     (Node_blobs + 8)(%rbx), %rdx
     xor     %eax, %eax
-1:  test    %rdx, %rdx
-    jz      9f
-    cmpq    $NODE_BLOB_VALID, NodeBlob_status(%rsi)
-    jne     2f
-    mov     (%rsi), %r8
-    cmp     (%rdi), %r8
-    jne     2f
-    mov     8(%rsi), %r8
-    cmp     8(%rdi), %r8
-    jne     2f
-    mov     16(%rsi), %r8
-    cmp     16(%rdi), %r8
-    jne     2f
-    mov     24(%rsi), %r8
-    cmp     24(%rdi), %r8
-    jne     2f
-    inc     %rax
-2:  add     $NodeBlob__mem, %rsi
-    dec     %rdx
+    xor     %r9d, %r9d
+1:  cmp     32(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    mov     NodeBlob_status(%rdi), %r8
+    xor     $NODE_BLOB_VALID, %r8
+    or      %r8, %rcx
+    jne     3f
+    add     $1, %r9
+3:  add     40(%rsi), %rdi
+    add     $1, %rax
     jmp     1b
-9:  ret
+2:  mov     %r9, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_recon_count
 
 /*
@@ -8653,7 +8658,7 @@ END_FUNCTION lantern_node_recon_count
  * action, L+8 the ids written.
  */
 LOCAL_FUNCTION lantern_node_reconstruct_due
-    ENTER (NODE_FORK_LOCALS + 16)
+    ENTER (NODE_FORK_LOCALS + 80)
     mov     Node_recon_state(%rbx), %rax
     cmp     $2, %rax
     je      50f
@@ -8687,8 +8692,17 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     lea     Node_recon_failed(%rbx), %rdi
     NE32    %rdi, %r12, 11f
     jmp     3f
-11: mov     %r12, %rdi
+11: PART    %rdi, %rcx, %rbx, Node_blobs
+    lea     (L + NODE_FORK_LOCALS + 16)(%rsp), %rsi
+    mov     %rcx, 32(%rsi)
+    movq    $NodeBlob__mem, 40(%rsi)
+    .irp off, 0, 8, 16, 24
+    mov     \off(%r12), %rax
+    mov     %rax, \off(%rsi)
+    .endr
+    lea     48(%rsi), %rdx
     call    lantern_node_recon_count
+    mov     (L + NODE_FORK_LOCALS + 64)(%rsp), %rax
     cmp     $(NUMBER_OF_COLUMNS / 2), %rax
     jb      3f
     cmp     $NUMBER_OF_COLUMNS, %rax
@@ -8811,7 +8825,7 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     xor     %edx, %edx
     call    lantern_node_ids
     movq    $0, Node_recon_state(%rbx)
-99: LEAVE (NODE_FORK_LOCALS + 16)
+99: LEAVE (NODE_FORK_LOCALS + 80)
 END_FUNCTION lantern_node_reconstruct_due
 
 /*

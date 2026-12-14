@@ -128,6 +128,7 @@ import LanternModels.ARM64.lantern_node_op_forkImage
 import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_pow_blockImage
+import LanternModels.ARM64.lantern_node_recon_countImage
 import LanternModels.ARM64.lantern_node_seg_endImage
 import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
@@ -171,6 +172,7 @@ import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
 import LanternProofs.ARM64.NodeFreeResponses
 import LanternProofs.ARM64.NodePeerServes
+import LanternProofs.ARM64.NodeReconCount
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeStreamList
@@ -424,6 +426,7 @@ import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
 import LanternProofs.ARM64.lantern_node_pow_block.Equal
+import LanternProofs.ARM64.lantern_node_recon_count.Equal
 import LanternProofs.ARM64.lantern_node_seg_end.Equal
 import LanternProofs.ARM64.lantern_node_side_end.Equal
 import LanternProofs.ARM64.lantern_node_size.Advance

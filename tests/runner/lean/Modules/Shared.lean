@@ -140,6 +140,7 @@ import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodePowBlock
+import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd

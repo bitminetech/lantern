@@ -272,6 +272,8 @@ import Registered.RISCV64.lantern_builder_find.Statement
 import Registered.RISCV64.lantern_builder_find.Axioms
 import Registered.RISCV64.lantern_seen_find_root.Statement
 import Registered.RISCV64.lantern_seen_find_root.Axioms
+import Registered.RISCV64.lantern_node_recon_count.Statement
+import Registered.RISCV64.lantern_node_recon_count.Axioms
 import Registered.RISCV64.lantern_node_find_peer.Statement
 import Registered.RISCV64.lantern_node_find_peer.Axioms
 import Registered.RISCV64.lantern_node_find_message.Statement
