@@ -3771,29 +3771,32 @@ LOCAL_FUNCTION lantern_app_net
     LEAVE 112
 END_FUNCTION lantern_app_net
 
-/* x0 = 0 and x1 = the u64 of the decimal digits x0 to x1, one or more; else x0 = 1. Uses x9-x12. */
+/* Parse nonempty ASCII decimal digits. Pointers: text, byte count, u64 output. */
 LOCAL_FUNCTION lantern_app_number
     UNWIND_END_PROLOGUE
-    cmp     x0, x1
-    b.hs    9f
+    ldr     x1, [x1]
+    cmp     x1, #0
+    b.eq    9f
     mov     x9, #0
-1:  cmp     x0, x1
-    b.hs    8f
-    ldrb    w10, [x0], #1
-    sub     w10, w10, #0x30
-    cmp     w10, #9
-    b.hi    9f
     mov     x11, #10
+1:  ldrb    w10, [x0]
+    sub     x10, x10, #48
+    cmp     x10, #9
+    b.hi    9f
     umulh   x12, x9, x11
-    cbnz    x12, 9f
+    cmp     x12, #0
+    b.ne    9f
     mul     x9, x9, x11
     adds    x9, x9, x10
     b.cs    9f
-    b       1b
-8:  mov     x1, x9
+    add     x0, x0, #1
+    sub     x1, x1, #1
+    cmp     x1, #0
+    b.ne    1b
+    str     x9, [x2]
     mov     x0, #0
     ret
-9:  mov     x0, #1
+9:  mov     x0, #LANTERN_INVALID_OPTION
     ret
 END_FUNCTION lantern_app_number
 
@@ -3871,8 +3874,13 @@ LOCAL_FUNCTION lantern_app_engine_conf
     add     x0, x20, x22                    /* the port */
     add     x0, x0, #1
     add     x1, x20, x21
+    sub     x1, x1, x0
+    str     x1, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
     bl      lantern_app_number
     cbnz    x0, 90f
+    ldr     x1, [sp, #(L + 8)]
     cbz     x1, 90f
     mov     x9, #65535
     cmp     x1, x9
@@ -4288,8 +4296,13 @@ LOCAL_FUNCTION lantern_app_builder_conf
     add     x0, x20, x22                    /* the port */
     add     x0, x0, #1
     add     x1, x20, x21
+    sub     x1, x1, x0
+    str     x1, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
     bl      lantern_app_number
     cbnz    x0, 90f
+    ldr     x1, [sp, #(L + 8)]
     cbz     x1, 90f
     mov     x9, #65535
     cmp     x1, x9

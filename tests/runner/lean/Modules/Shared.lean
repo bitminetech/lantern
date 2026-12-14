@@ -7,6 +7,7 @@ import LanternReference.AppApiSlot
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
+import LanternReference.AppDecimal
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
@@ -15,6 +16,7 @@ import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
+import LanternReference.AppNumber
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits

@@ -5,31 +5,30 @@
     RODATA
 .include "app_options.inc"
 
-/* rax = 0 and rdx = the u64 of the decimal digits rdi to rsi, one or more; else rax = 1. Uses rcx, rdi, r8, r9. */
+/* Parse nonempty ASCII decimal digits. Pointers: text, byte count, u64 output. */
 LOCAL_FUNCTION lantern_app_decimal
     UNWIND_END_PROLOGUE
-    cmp     %rsi, %rdi
-    jae     9f
-    xor     %r8d, %r8d
-1:  cmp     %rsi, %rdi
-    jae     8f
-    movzbl  (%rdi), %r9d
-    inc     %rdi
-    sub     $0x30, %r9d
-    cmp     $9, %r9d
+    mov     (%rsi), %rsi
+    test    %rsi, %rsi
+    jz      9f
+    mov     %rdx, %r10
+    mov     $0, %eax
+    mov     $10, %r9d
+1:  movzbl  (%rdi), %ecx
+    sub     $48, %rcx
+    cmp     $9, %rcx
     ja      9f
-    mov     %r8, %rax
-    mov     $10, %ecx
-    mul     %rcx
+    mul     %r9
     jc      9f
-    add     %r9, %rax
+    add     %rcx, %rax
     jc      9f
-    mov     %rax, %r8
-    jmp     1b
-8:  mov     %r8, %rdx
+    add     $1, %rdi
+    sub     $1, %rsi
+    jnz     1b
+    mov     %rax, (%r10)
     xor     %eax, %eax
     ret
-9:  mov     $1, %eax
+9:  mov     $LANTERN_INVALID_OPTION, %eax
     ret
 END_FUNCTION lantern_app_decimal
 
@@ -269,9 +268,14 @@ FUNCTION lantern_app_options
     add     %rdi, %rsi
     cmp     $APP_OPTION_ADDRESS, %rax
     je      21f
+    sub     %rdi, %rsi
+    mov     %rsi, L(%rsp)
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_app_decimal
     test    %rax, %rax
     jnz     90f
+    mov     (L + 8)(%rsp), %rdx
     test    %rdx, %rdx
     jz      90f
     mov     S7(%rsp), %rax

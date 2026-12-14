@@ -274,6 +274,10 @@ import Registered.RISCV64.lantern_seen_find_root.Statement
 import Registered.RISCV64.lantern_seen_find_root.Axioms
 import Registered.RISCV64.lantern_node_recon_count.Statement
 import Registered.RISCV64.lantern_node_recon_count.Axioms
+import Registered.RISCV64.lantern_app_decimal.Statement
+import Registered.RISCV64.lantern_app_decimal.Axioms
+import Registered.RISCV64.lantern_app_number.Statement
+import Registered.RISCV64.lantern_app_number.Axioms
 import Registered.RISCV64.lantern_app_name_is.Statement
 import Registered.RISCV64.lantern_app_name_is.Axioms
 import Registered.RISCV64.lantern_node_out_count.Statement
