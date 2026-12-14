@@ -115,6 +115,10 @@ import LanternReference.NodeBuildersWitness
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
+import LanternReference.NodeFindHandle
+import LanternReference.NodeFindMessage
+import LanternReference.NodeFindPeer
+import LanternReference.NodeFindStream
 import LanternReference.NodeFork
 import LanternReference.NodeForkLimit
 import LanternReference.NodeMaxBlobs

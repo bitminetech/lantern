@@ -248,6 +248,12 @@ import Registered.X86_64.lantern_api_builder_status.Statement
 import Registered.X86_64.lantern_api_builder_status.Axioms
 import Registered.X86_64.lantern_api_pending_kind.Statement
 import Registered.X86_64.lantern_api_pending_kind.Axioms
+import Registered.X86_64.lantern_node_find_peer.Statement
+import Registered.X86_64.lantern_node_find_peer.Axioms
+import Registered.X86_64.lantern_node_find_message.Statement
+import Registered.X86_64.lantern_node_find_message.Axioms
+import Registered.X86_64.lantern_node_find_stream.Statement
+import Registered.X86_64.lantern_node_find_stream.Axioms
 import Registered.X86_64.lantern_node_max_blobs.Statement
 import Registered.X86_64.lantern_node_max_blobs.Axioms
 import Registered.X86_64.lantern_node_max_blocks.Statement

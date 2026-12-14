@@ -6973,16 +6973,71 @@ The message entry of a libp2p handle.
 ### Signature
 
 ```
-lantern_node_find_message(handle) -> (index, entry)
+lantern_node_find_message(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `handle` | input | u64 in a register |
+| `table` | input | pointer to the message table |
+| `query` | input | pointer to three little-endian u64 words (handle, count, byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the handle was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The handles and layout are public.
 
 ### Function does
+
+- Reads the handle at the start of each row in order, stopping at the first match.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
+
+### Function never
+
+- Calls another function.
+- Writes outside the output word.
+- Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least eight bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_find_message`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rdi and rcx, and on RISC-V a0 and t0 to t2.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodeFindMessage.spec`](../../lean/Reference/LanternReference/NodeFindMessage.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/NodeFindHandle.lean) on unsigned handles decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_find_message/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_find_message/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_find_message/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public handle and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_find_handle_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_find_handle.c) exercise empty tables, missing handles, duplicate matches and varying strides.
+
+## Function does
 
 - Returns the index of the message of the libp2p handle, or 2^64 - 1, and its entry.
 
@@ -7053,16 +7108,71 @@ The peer entry of a libp2p handle.
 ### Signature
 
 ```
-lantern_node_find_peer(handle) -> (index, entry)
+lantern_node_find_peer(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `handle` | input | u64 in a register |
+| `table` | input | pointer to the peer table |
+| `query` | input | pointer to three little-endian u64 words (handle, count, byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the handle was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The handles and layout are public.
 
 ### Function does
+
+- Reads the handle at the start of each row in order, stopping at the first match.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
+
+### Function never
+
+- Calls another function.
+- Writes outside the output word.
+- Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least eight bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_find_peer`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rdi and rcx, and on RISC-V a0 and t0 to t2.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodeFindPeer.spec`](../../lean/Reference/LanternReference/NodeFindPeer.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/NodeFindHandle.lean) on unsigned handles decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_find_peer/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_find_peer/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_find_peer/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public handle and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_find_handle_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_find_handle.c) exercise empty tables, missing handles, duplicate matches and varying strides.
+
+## Function does
 
 - Returns the index of the peer of the libp2p handle, or 2^64 - 1, and its entry.
 
@@ -7093,16 +7203,71 @@ The stream entry of a libp2p handle.
 ### Signature
 
 ```
-lantern_node_find_stream(handle) -> (index, entry)
+lantern_node_find_stream(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `handle` | input | u64 in a register |
+| `table` | input | pointer to the stream table |
+| `query` | input | pointer to three little-endian u64 words (handle, count, byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the handle was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The handles and layout are public.
 
 ### Function does
+
+- Reads the handle at the start of each row in order, stopping at the first match.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
+
+### Function never
+
+- Calls another function.
+- Writes outside the output word.
+- Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least eight bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_find_stream`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rdi and rcx, and on RISC-V a0 and t0 to t2.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodeFindStream.spec`](../../lean/Reference/LanternReference/NodeFindStream.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/NodeFindHandle.lean) on unsigned handles decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_find_stream/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_find_stream/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_find_stream/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public handle and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_find_handle_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_find_handle.c) exercise empty tables, missing handles, duplicate matches and varying strides.
+
+## Function does
 
 - Returns the index of the stream of the libp2p handle, or 2^64 - 1, and its entry.
 
@@ -8209,7 +8374,7 @@ lantern_node_message_status(notice)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -9061,7 +9226,7 @@ lantern_node_peer_status(handle, bytes, length)
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 
@@ -9908,7 +10073,7 @@ lantern_node_response(entry) -> flag
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 

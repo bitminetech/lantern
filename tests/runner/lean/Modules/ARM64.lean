@@ -107,6 +107,9 @@ import LanternModels.ARM64.lantern_metrics_observeImage
 import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
+import LanternModels.ARM64.lantern_node_find_messageImage
+import LanternModels.ARM64.lantern_node_find_peerImage
+import LanternModels.ARM64.lantern_node_find_streamImage
 import LanternModels.ARM64.lantern_node_forkImage
 import LanternModels.ARM64.lantern_node_max_blobsImage
 import LanternModels.ARM64.lantern_node_max_blocksImage
@@ -145,6 +148,7 @@ import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
 import LanternProofs.ARM64.Helpers
+import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.SszCall
@@ -360,6 +364,9 @@ import LanternProofs.ARM64.lantern_node_eth1_check.Placement
 import LanternProofs.ARM64.lantern_node_eth1_check.Publish
 import LanternProofs.ARM64.lantern_node_eth1_check.Select
 import LanternProofs.ARM64.lantern_node_eth1_reach.Equal
+import LanternProofs.ARM64.lantern_node_find_message.Equal
+import LanternProofs.ARM64.lantern_node_find_peer.Equal
+import LanternProofs.ARM64.lantern_node_find_stream.Equal
 import LanternProofs.ARM64.lantern_node_fork.Equal
 import LanternProofs.ARM64.lantern_node_fork.Model
 import LanternProofs.ARM64.lantern_node_fork.Placement
