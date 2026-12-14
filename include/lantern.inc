@@ -545,6 +545,15 @@
 .set Store_config, 296
 .set STORE_FIXED, 296 + CONFIG_SIZE
 
+/* StoreTimeView and lantern_app_store_slot: docs/reference/app.md.
+ * The caller borrows Store starting at Store_time_ms through the duration word.
+ * The aligned, disjoint 8-byte output holds a Slot. Status is always LANTERN_OK.
+ */
+.set StoreTimeView_time_ms, 0
+.set StoreTimeView_genesis_time_ms, Store_genesis_time_ms - Store_time_ms
+.set StoreTimeView_slot_duration_ms, Store_config + CONFIG_SLOT_DURATION_MS - Store_time_ms
+.set StoreTimeView__mem, StoreTimeView_slot_duration_ms + 8
+
 /* BlockNode */
 .set BlockNode_root, 0
 .set BlockNode_parent_root, 32

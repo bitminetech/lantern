@@ -63,19 +63,35 @@ LOCAL_FUNCTION lantern_app_fork
     ret
 END_FUNCTION lantern_app_fork
 
-/* a0 = the current slot of the store a0: (time_ms - genesis_time_ms) // SLOT_DURATION_MS, 0 before genesis. Uses t0-t2, a7. */
+/* Compute the current slot from a0 and write it to a1. Return status 0. */
 LOCAL_FUNCTION lantern_app_store_slot
     UNWIND_END_PROLOGUE
-    LDQ     t0, a0, Store_time_ms
-    LDQ     t1, a0, Store_genesis_time_ms
-    sub     t2, t0, t1
-    bgeu    t0, t1, 1f
+    .option push
+    .option norvc
+    li      t5, 0
+    ld      t0, StoreTimeView_time_ms(a0)
+    ld      t1, StoreTimeView_genesis_time_ms(a0)
+    bltu    t0, t1, 3f
+    sub     t0, t0, t1
+    ld      t1, StoreTimeView_slot_duration_ms(a0)
+    beqz    t1, 3f
     li      t2, 0
-1:  LDQ     t1, a0, (Store_config + CONFIG_SLOT_DURATION_MS)
+    li      t3, 64
+    # Consume one numerator bit and append one quotient bit each round.
+1:  srli    t4, t0, 63
+    slli    t0, t0, 1
+    slli    t2, t2, 1
+    add     t2, t2, t4
+    slli    t5, t5, 1
+    bltu    t2, t1, 2f
+    sub     t2, t2, t1
+    addi    t5, t5, 1
+2:  addi    t3, t3, -1
+    bnez    t3, 1b
+3:  sd      t5, 0(a1)
     li      a0, 0
-    beqz    t1, 2f
-    divu    a0, t2, t1
-2:  ret
+    ret
+    .option pop
 END_FUNCTION lantern_app_store_slot
 
 /* a0 = 1 when the a1 bytes at a0 are the a3 bytes at a2, else 0. Uses t0, t1. */
@@ -6766,7 +6782,7 @@ END_FUNCTION lantern_app_p2p_events
 /*
  * The loop: the clock, a NODE_EV_TICK of the time and the shell's events, lantern_node_step
  * with libp2p, a line at each new slot, then a wait for the sockets until the node's wakeup, at
- * most APP_WAIT_MS. Locals: L the time, L+8 the wait, L+16 the NODE_EV_TICK.
+ * most APP_WAIT_MS. Locals: L the time, L+8 the slot or wait, L+16 the NODE_EV_TICK.
  */
 LOCAL_FUNCTION lantern_app_loop
     ENTER 48
@@ -6789,11 +6805,13 @@ LOCAL_FUNCTION lantern_app_loop
     call    lantern_app_step
     call    lantern_app_discv5
     LDQ     a0, s1, APP_STORE               # a line at each new slot
+    addi    a0, a0, Store_time_ms
+    addi    a1, sp, (L + 8)
     call    lantern_app_store_slot
+    ld      a0, (L + 8)(sp)
     LDQ     t0, s1, APP_LAST_SLOT
     beq     a0, t0, 3f
     STQ     a0, s1, APP_LAST_SLOT
-    sd      a0, (L + 8)(sp)
     LDQ     a0, s1, APP_SEEN                # the Seen: the entries of past epochs and slots go
     LDQ     a1, s1, APP_STORE
     CALL_GLOBAL lantern_seen_prune

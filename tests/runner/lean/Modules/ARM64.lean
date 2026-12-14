@@ -4,6 +4,7 @@ import LanternModels.ARM64.lantern_add_flagImage
 import LanternModels.ARM64.lantern_all_zeroImage
 import LanternModels.ARM64.lantern_api_builder_statusImage
 import LanternModels.ARM64.lantern_api_pending_kindImage
+import LanternModels.ARM64.lantern_app_store_slotImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
 import LanternModels.ARM64.lantern_chunk_boundImage
@@ -131,6 +132,12 @@ import LanternProofs.ARM64.lantern_api_builder_status.Witness
 import LanternProofs.ARM64.lantern_api_pending_kind.Equal
 import LanternProofs.ARM64.lantern_api_pending_kind.Execution
 import LanternProofs.ARM64.lantern_api_pending_kind.Replay
+import LanternProofs.ARM64.lantern_app_store_slot.Body
+import LanternProofs.ARM64.lantern_app_store_slot.Equal
+import LanternProofs.ARM64.lantern_app_store_slot.Execution
+import LanternProofs.ARM64.lantern_app_store_slot.Loop
+import LanternProofs.ARM64.lantern_app_store_slot.Replay
+import LanternProofs.ARM64.lantern_app_store_slot.Witness
 import LanternProofs.ARM64.lantern_base64url.Decode
 import LanternProofs.ARM64.lantern_base64url.Equal
 import LanternProofs.ARM64.lantern_base64url.Loop

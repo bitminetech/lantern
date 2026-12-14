@@ -1529,6 +1529,12 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
             "unique_images": len(bytes_map),
             "image_sha256": hashlib.sha256(img_path.read_bytes()).hexdigest(),
         }
+        if fn_name == "lantern_app_store_slot":
+            from check_app_store_slot_linked import check_target as check_app_store_slot
+
+            for target in targets:
+                linked = check_app_store_slot(build_dir / target, target, _find_llvm_nm())
+                record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
         if fn_name == "lantern_metrics_observe":
             from check_metrics_observe_linked import check_target
 

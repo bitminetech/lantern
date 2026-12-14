@@ -4,6 +4,7 @@ import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
+import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
@@ -140,6 +141,14 @@ import LanternProofs.RISCV64.lantern_api_pending_kind.Execution
 import LanternProofs.RISCV64.lantern_api_pending_kind.Placement
 import LanternProofs.RISCV64.lantern_api_pending_kind.Replay
 import LanternProofs.RISCV64.lantern_api_pending_kind.Steps
+import LanternProofs.RISCV64.lantern_app_store_slot.Body
+import LanternProofs.RISCV64.lantern_app_store_slot.Equal
+import LanternProofs.RISCV64.lantern_app_store_slot.Execution
+import LanternProofs.RISCV64.lantern_app_store_slot.Fetch
+import LanternProofs.RISCV64.lantern_app_store_slot.Loop
+import LanternProofs.RISCV64.lantern_app_store_slot.Replay
+import LanternProofs.RISCV64.lantern_app_store_slot.Retire
+import LanternProofs.RISCV64.lantern_app_store_slot.Witness
 import LanternProofs.RISCV64.lantern_base64url.Decode
 import LanternProofs.RISCV64.lantern_base64url.Equal
 import LanternProofs.RISCV64.lantern_base64url.Loop

@@ -3,6 +3,7 @@ import LanternReference.AddFlag
 import LanternReference.AllZero
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
+import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
@@ -135,5 +136,6 @@ import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
+import LanternProofs.StoreSlotDivision
 
 /-! Modules for Shared. -/

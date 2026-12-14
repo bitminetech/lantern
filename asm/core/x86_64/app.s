@@ -53,20 +53,33 @@ LOCAL_FUNCTION lantern_app_fork
     ret
 END_FUNCTION lantern_app_fork
 
-/* rax = the current slot of the store rdi: (time_ms - genesis_time_ms) // SLOT_DURATION_MS, 0 before genesis. Uses rcx, rdx. */
+/* Compute the current slot from rdi and write it to rsi. Return status 0. */
 LOCAL_FUNCTION lantern_app_store_slot
     UNWIND_END_PROLOGUE
-    mov     Store_time_ms(%rdi), %rax
-    sub     Store_genesis_time_ms(%rdi), %rax
-    jae     1f
-    xor     %eax, %eax
-1:  mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rdi), %rcx
-    test    %rcx, %rcx
-    jz      2f
     xor     %edx, %edx
-    div     %rcx
-    ret
-2:  xor     %eax, %eax
+    mov     StoreTimeView_time_ms(%rdi), %rax
+    sub     StoreTimeView_genesis_time_ms(%rdi), %rax
+    jb      3f
+    mov     StoreTimeView_slot_duration_ms(%rdi), %r8
+    test    %r8, %r8
+    jz      3f
+    xor     %edi, %edi
+    mov     $64, %ecx
+    # Restore the remainder whenever the new prefix is smaller than the divisor.
+1:  mov     %rax, %r9
+    shr     $63, %r9
+    add     %rax, %rax
+    add     %rdi, %rdi
+    add     %r9, %rdi
+    add     %rdx, %rdx
+    cmp     %r8, %rdi
+    jb      2f
+    sub     %r8, %rdi
+    add     $1, %rdx
+2:  sub     $1, %rcx
+    jne     1b
+3:  mov     %rdx, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_store_slot
 
@@ -6682,7 +6695,7 @@ END_FUNCTION lantern_app_p2p_events
 /*
  * The loop: the clock, a NODE_EV_TICK of the time and the shell's events, lantern_node_step
  * with libp2p, a line at each new slot, then a wait for the sockets until the node's wakeup, at
- * most APP_WAIT_MS. Locals: L the time, L+8 the wait, L+16 the NODE_EV_TICK.
+ * most APP_WAIT_MS. Locals: L the time, L+8 the slot or wait, L+16 the NODE_EV_TICK.
  */
 LOCAL_FUNCTION lantern_app_loop
     ENTER 48
@@ -6703,11 +6716,13 @@ LOCAL_FUNCTION lantern_app_loop
     call    lantern_app_step
     call    lantern_app_discv5
     mov     APP_STORE(%rbx), %rdi           # a line at each new slot
+    add     $Store_time_ms, %rdi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_app_store_slot
+    mov     (L + 8)(%rsp), %rax
     cmp     APP_LAST_SLOT(%rbx), %rax
     je      3f
     mov     %rax, APP_LAST_SLOT(%rbx)
-    mov     %rax, (L + 8)(%rsp)
     mov     APP_SEEN(%rbx), %rdi            # the Seen: the entries of past epochs and slots go
     mov     APP_STORE(%rbx), %rsi
     CALL_GLOBAL lantern_seen_prune

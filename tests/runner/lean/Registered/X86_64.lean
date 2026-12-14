@@ -14,6 +14,8 @@ import Registered.X86_64.lantern_all_zero.Statement
 import Registered.X86_64.lantern_all_zero.Axioms
 import Registered.X86_64.lantern_db_size.Statement
 import Registered.X86_64.lantern_db_size.Axioms
+import Registered.X86_64.lantern_app_store_slot.Statement
+import Registered.X86_64.lantern_app_store_slot.Axioms
 import Registered.X86_64.lantern_db_layout.Statement
 import Registered.X86_64.lantern_db_layout.Axioms
 import Registered.X86_64.lantern_can_builder_cover_bid.Statement

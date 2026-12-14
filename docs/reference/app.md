@@ -140,6 +140,10 @@ The binary: options, startup and the loop.
 - Section: the binary's startup from a network directory, and its loop over the node core, libp2p, discv5 and the execution engine.
 
 - Use: the application code is core code: the same instructions on every OS of an ISA, `asm/core/<ISA>/app.s`. It calls the functions of [shell.md](shell.md) and the shell functions of asm-libp2p.
+### Types
+
+- [`StoreTimeView`](#type-storetimeview)
+
 ## Function `lantern_app_options`
 
 Reads the command line options into an `AppOptions`.
@@ -4377,41 +4381,96 @@ lantern_app_step(p2p, tick) -> status
 
 ## Function `lantern_app_store_slot`
 
-The current slot of the store.
+Writes the current slot from the Store's time fields.
 
 ### Signature
 
 ```
-lantern_app_store_slot(store) -> slot
+lantern_app_store_slot(time_view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `time_view` | input | [`StoreTimeView`](#type-storetimeview) |
+| `out` | output | 8-byte unsigned little-endian Slot |
+
+### Returns
+
+- `LANTERN_OK` (0) after writing the slot.
+
+### Caller must
+
+- Supply an 8-byte-aligned, readable 416-byte time view with a non-wrapping extent.
+- Supply an 8-byte-aligned, writable 8-byte output with a non-wrapping extent.
+- Keep the complete output disjoint from the input view, code, constants, and callee stack.
+- Keep the borrowed ranges valid and free of conflicting accesses until return.
+- Treat the time, genesis time, slot duration, and resulting slot as public. The caller controls invocation timing and use of the result.
 
 ### Function does
 
-- Returns (time_ms - genesis_time_ms) // `SLOT_DURATION_MS`, 0 before genesis.
+- Writes the unsigned quotient `(time_ms - genesis_time_ms) / slot_duration_ms` rounded down at or after genesis when the duration is positive.
+- Writes zero before genesis or when the duration is zero.
+- Writes all eight output bytes independently of their initial contents.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the output or unused input bytes.
+- Changes memory outside the output.
+- Calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack including the return record: 8 bytes on x86-64, 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 780 retired instructions on every ISA. The positive-duration path at or after genesis uses 64 shift-and-subtract rounds.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_store_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rcx, rdx; a0, a7, t0 to t2.
-- Argument order: `store`.
+- Argument order: `time_view`, `out`.
+
+### Reference
+
+- [Pinned ETHLIB `Store.getCurrentSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Store.lean#L549-L552) calls [`computeSlotAtTimeMs`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L52-L61).
+- The application maps ETHLIB's subtraction underflow and zero-divisor errors to a successful zero slot. Checked subtraction precedes the divisor check.
+
+### Proofs
+
+- The [Lean contract](../../lean/Reference/LanternReference/AppStoreSlot.lean) relates the three input words to the pinned ETHLIB result and the output write.
+- The registered `equal` statements check execution, ABI preservation, writes, termination, and external effects. The accompanying checks cover public observations and retired instruction addresses on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_store_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_store_slot/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_store_slot/Statement.lean).
+- Under the target timing model, the allowed arithmetic is fixed-width register arithmetic, comparisons, single-bit shifts, and conditional branches on public values. The two executions use the same retired instruction addresses and data access addresses whenever their public inputs and entry placement agree.
+
+- The x86-64 model covers XMM, MXCSR and MMX, and the ARM64 model covers vector registers and FPSR. The native ABI guards check the [x87 control word](../../tests/runner/abi_x86_64.s) and [FPCR](../../tests/runner/abi_arm64.s).
+- The RISC-V proof places the scalar executable bytes and readable words in the Sail RAM window. The linked-image check records a shared address bias when the linked entry and return addresses need rebasing into that window.
+
+### Test vectors
+
+- Each preset has 592 shared vectors across eight forks. They cover genesis boundaries, zero and large durations, full-width quotients, and two fills for unused bytes. The native guard and pinned [Lean reference replay](../../tests/runner/app_store_slot.lean) use the same binary corpus.
+- The [linked-image check](../../tests/runner/check_app_store_slot_linked.py) verifies the body, call target, output pointer, output reload, unchanged-slot branch, update, and log call in both presets and all shipped profiles.
+
+## Type `StoreTimeView`
+
+The fixed byte range borrowed from a Store to calculate the current slot.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `time_ms` | u64 | Current Store time in milliseconds |
+| 8 | `genesis_time_ms` | u64 | Genesis time in milliseconds |
+| 16 | Unused bytes | 392 bytes | Arbitrary bytes |
+| 408 | `slot_duration_ms` | u64 | Configured duration of a slot in milliseconds |
+
+### Rules
+
+- The view is 416 bytes, has 8-byte alignment, and stores each integer in little-endian order.
+- In the app loop, the view starts at byte 8 of its [`Store`](fork-choice.md#type-store) allocation and ends before byte 424. The Store's fixed extent is 2224 bytes and its two variable parts follow it.
+- The time fields occupy Store bytes 8 and 16. The duration starts at Config byte 120 inside Store byte 296.
+- The view excludes the Store size header, the Store's variable parts, and the Config cache addresses.
+- The app loop takes an independent output in its existing stack local at `L+8`, compares the written value with its last slot and uses the value when logging a new slot.
 
 ## Function `lantern_app_time_text`
 

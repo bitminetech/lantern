@@ -59,18 +59,33 @@ LOCAL_FUNCTION lantern_app_fork
     ret
 END_FUNCTION lantern_app_fork
 
-/* x0 = the current slot of the store x0: (time_ms - genesis_time_ms) // SLOT_DURATION_MS, 0 before genesis. Uses x9, x10. */
+/* Compute the current slot from x0 and write it to x1. Return status 0. */
 LOCAL_FUNCTION lantern_app_store_slot
     UNWIND_END_PROLOGUE
-    ldr     x9, [x0, #Store_time_ms]
-    ldr     x10, [x0, #Store_genesis_time_ms]
+    mov     x14, #0
+    ldr     x9, [x0, #StoreTimeView_time_ms]
+    ldr     x10, [x0, #StoreTimeView_genesis_time_ms]
     subs    x9, x9, x10
-    csel    x9, xzr, x9, lo
-    ldr     x10, [x0, #(Store_config + CONFIG_SLOT_DURATION_MS)]
+    b.lo    3f
+    ldr     x10, [x0, #StoreTimeView_slot_duration_ms]
+    cbz     x10, 3f
+    mov     x11, #0
+    mov     x12, #64
+    /* Consume one numerator bit and append one quotient bit each round. */
+1:  lsr     x13, x9, #63
+    lsl     x9, x9, #1
+    lsl     x11, x11, #1
+    add     x11, x11, x13
+    lsl     x14, x14, #1
+    cmp     x11, x10
+    b.lo    2f
+    sub     x11, x11, x10
+    add     x14, x14, #1
+2:  subs    x12, x12, #1
+    b.ne    1b
+3:  str     x14, [x1]
     mov     x0, #0
-    cbz     x10, 1f
-    udiv    x0, x9, x10
-1:  ret
+    ret
 END_FUNCTION lantern_app_store_slot
 
 /* x0 = 1 when the x1 bytes at x0 are the x3 bytes at x2, else 0. Uses x9, x10. */
@@ -6559,7 +6574,7 @@ END_FUNCTION lantern_app_p2p_events
 /*
  * The loop: the clock, a NODE_EV_TICK of the time and the shell's events, lantern_node_step
  * with libp2p, a line at each new slot, then a wait for the sockets until the node's wakeup, at
- * most APP_WAIT_MS. Locals: L the time, L+8 the wait.
+ * most APP_WAIT_MS. Locals: L the time, L+8 the slot or wait.
  */
 LOCAL_FUNCTION lantern_app_loop
     ENTER 16
@@ -6582,12 +6597,14 @@ LOCAL_FUNCTION lantern_app_loop
     bl      lantern_app_step
     bl      lantern_app_discv5
     ldr     x0, [x19, #APP_STORE]           /* a line at each new slot */
+    add     x0, x0, #Store_time_ms
+    add     x1, sp, #(L + 8)
     bl      lantern_app_store_slot
+    ldr     x0, [sp, #(L + 8)]
     ldr     x9, [x19, #APP_LAST_SLOT]
     cmp     x0, x9
     b.eq    3f
     str     x0, [x19, #APP_LAST_SLOT]
-    str     x0, [sp, #(L + 8)]
     LDQ     x0, x19, APP_SEEN               /* the Seen: the entries of past epochs and slots go */
     LDQ     x1, x19, APP_STORE
     CALL_GLOBAL lantern_seen_prune
