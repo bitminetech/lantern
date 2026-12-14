@@ -337,19 +337,19 @@ LOCAL_FUNCTION lantern_seen_find_root
     ret
 END_FUNCTION lantern_seen_find_root
 
-/* Append the SeenRoot at x1 to seen x0, which has room. A leaf; uses x2-x6. */
+/* Append the SeenRoot at x1 to seen x0, which has room. Uses x0 and x2-x5. */
 LOCAL_FUNCTION lantern_seen_add_root
     UNWIND_END_PROLOGUE
     PART    x2, x3, x0, Seen_roots
-    add     x2, x2, x3, lsl #7
+    lsl     x4, x3, #7
+    add     x2, x2, x4
+    .irp off, 0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120
+    ldr     x5, [x1, #\off]
+    str     x5, [x2, #\off]
+    .endr
     add     x3, x3, #1
     str     x3, [x0, #(Seen_roots + 8)]
-    mov     x4, #0
-1:  ldr     x5, [x1, x4]
-    str     x5, [x2, x4]
-    add     x4, x4, #8
-    cmp     x4, #SeenRoot__mem
-    b.lo    1b
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_seen_add_root
 .endif

@@ -18,6 +18,8 @@ import LanternModels.RISCV64.lantern_app_name_isImage
 import LanternModels.RISCV64.lantern_app_numberImage
 import LanternModels.RISCV64.lantern_app_spaceImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
+import LanternModels.RISCV64.lantern_append_address_withdrawalImage
+import LanternModels.RISCV64.lantern_append_withdrawalImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_builder_findImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -42,6 +44,7 @@ import LanternModels.RISCV64.lantern_compute_time_at_slotImage
 import LanternModels.RISCV64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.RISCV64.lantern_copyImage
+import LanternModels.RISCV64.lantern_db_insertImage
 import LanternModels.RISCV64.lantern_db_layoutImage
 import LanternModels.RISCV64.lantern_db_sizeImage
 import LanternModels.RISCV64.lantern_db_wordImage
@@ -151,6 +154,7 @@ import LanternModels.RISCV64.lantern_pubkey_cache_initImage
 import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_record_roomImage
 import LanternModels.RISCV64.lantern_saturating_subImage
+import LanternModels.RISCV64.lantern_seen_add_rootImage
 import LanternModels.RISCV64.lantern_seen_bits_roomImage
 import LanternModels.RISCV64.lantern_seen_find_blockImage
 import LanternModels.RISCV64.lantern_seen_find_headerImage
@@ -194,6 +198,9 @@ import LanternProofs.RISCV64.CommitteeFraction.Program
 import LanternProofs.RISCV64.CommitteeFraction.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
+import LanternProofs.RISCV64.DbInsert
+import LanternProofs.RISCV64.DbInsert.Program
+import LanternProofs.RISCV64.DbInsert.Replay
 import LanternProofs.RISCV64.DbWord
 import LanternProofs.RISCV64.DbWord.Program
 import LanternProofs.RISCV64.DbWord.Replay
@@ -252,6 +259,9 @@ import LanternProofs.RISCV64.RootLookup
 import LanternProofs.RISCV64.RootLookup.Program
 import LanternProofs.RISCV64.RootLookup.Replay
 import LanternProofs.RISCV64.SailDataHelpers
+import LanternProofs.RISCV64.SeenAddRoot
+import LanternProofs.RISCV64.SeenAddRoot.Program
+import LanternProofs.RISCV64.SeenAddRoot.Replay
 import LanternProofs.RISCV64.SeenFindHeader
 import LanternProofs.RISCV64.SeenFindHeader.Program
 import LanternProofs.RISCV64.SeenFindHeader.Replay
@@ -265,6 +275,9 @@ import LanternProofs.RISCV64.UpgradeBuilderCount.Replay
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Program
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Replay
+import LanternProofs.RISCV64.WithdrawalAppend
+import LanternProofs.RISCV64.WithdrawalAppend.Program
+import LanternProofs.RISCV64.WithdrawalAppend.Replay
 import LanternProofs.RISCV64.lantern_add_flag.Equal
 import LanternProofs.RISCV64.lantern_all_zero.Decode
 import LanternProofs.RISCV64.lantern_all_zero.Equal
@@ -318,6 +331,8 @@ import LanternProofs.RISCV64.lantern_app_store_slot.Loop
 import LanternProofs.RISCV64.lantern_app_store_slot.Replay
 import LanternProofs.RISCV64.lantern_app_store_slot.Retire
 import LanternProofs.RISCV64.lantern_app_store_slot.Witness
+import LanternProofs.RISCV64.lantern_append_address_withdrawal.Equal
+import LanternProofs.RISCV64.lantern_append_withdrawal.Equal
 import LanternProofs.RISCV64.lantern_base64url.Decode
 import LanternProofs.RISCV64.lantern_base64url.Equal
 import LanternProofs.RISCV64.lantern_base64url.Loop
@@ -386,6 +401,7 @@ import LanternProofs.RISCV64.lantern_compute_time_at_slot.Equal
 import LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.RISCV64.lantern_copy.Equal
+import LanternProofs.RISCV64.lantern_db_insert.Equal
 import LanternProofs.RISCV64.lantern_db_layout.Decode
 import LanternProofs.RISCV64.lantern_db_layout.Equal
 import LanternProofs.RISCV64.lantern_db_layout.Execution
@@ -673,6 +689,7 @@ import LanternProofs.RISCV64.lantern_pubkey_cache_size.Replay
 import LanternProofs.RISCV64.lantern_pubkey_cache_size.Retire
 import LanternProofs.RISCV64.lantern_record_room.Equal
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
+import LanternProofs.RISCV64.lantern_seen_add_root.Equal
 import LanternProofs.RISCV64.lantern_seen_bits_room.Equal
 import LanternProofs.RISCV64.lantern_seen_bits_room.Program
 import LanternProofs.RISCV64.lantern_seen_bits_room.Replay

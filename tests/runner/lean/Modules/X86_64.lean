@@ -18,6 +18,8 @@ import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
 import LanternModels.X86_64.lantern_app_spaceImage
 import LanternModels.X86_64.lantern_app_store_slotImage
+import LanternModels.X86_64.lantern_append_address_withdrawalImage
+import LanternModels.X86_64.lantern_append_withdrawalImage
 import LanternModels.X86_64.lantern_base64urlImage
 import LanternModels.X86_64.lantern_builder_findImage
 import LanternModels.X86_64.lantern_can_builder_cover_bidImage
@@ -42,6 +44,7 @@ import LanternModels.X86_64.lantern_compute_time_at_slotImage
 import LanternModels.X86_64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.X86_64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.X86_64.lantern_copyImage
+import LanternModels.X86_64.lantern_db_insertImage
 import LanternModels.X86_64.lantern_db_layoutImage
 import LanternModels.X86_64.lantern_db_sizeImage
 import LanternModels.X86_64.lantern_db_wordImage
@@ -151,6 +154,7 @@ import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_record_roomImage
 import LanternModels.X86_64.lantern_saturating_subImage
+import LanternModels.X86_64.lantern_seen_add_rootImage
 import LanternModels.X86_64.lantern_seen_bits_roomImage
 import LanternModels.X86_64.lantern_seen_find_blockImage
 import LanternModels.X86_64.lantern_seen_find_headerImage
@@ -182,6 +186,7 @@ import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFraction
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
+import LanternProofs.X86_64.DbInsert
 import LanternProofs.X86_64.DbWord
 import LanternProofs.X86_64.E1Close
 import LanternProofs.X86_64.FindNode
@@ -201,11 +206,13 @@ import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
 import LanternProofs.X86_64.RootLookup
+import LanternProofs.X86_64.SeenAddRoot
 import LanternProofs.X86_64.SeenFindHeader
 import LanternProofs.X86_64.SeenFindRoot
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.UpgradeBuilderCount
 import LanternProofs.X86_64.VerifyAttestationPayloadStatus
+import LanternProofs.X86_64.WithdrawalAppend
 import LanternProofs.X86_64.lantern_add_flag.Equal
 import LanternProofs.X86_64.lantern_all_zero.Equal
 import LanternProofs.X86_64.lantern_all_zero.Execution
@@ -241,6 +248,8 @@ import LanternProofs.X86_64.lantern_app_store_slot.Execution
 import LanternProofs.X86_64.lantern_app_store_slot.Loop
 import LanternProofs.X86_64.lantern_app_store_slot.Replay
 import LanternProofs.X86_64.lantern_app_store_slot.Witness
+import LanternProofs.X86_64.lantern_append_address_withdrawal.Equal
+import LanternProofs.X86_64.lantern_append_withdrawal.Equal
 import LanternProofs.X86_64.lantern_base64url.Decode
 import LanternProofs.X86_64.lantern_base64url.Equal
 import LanternProofs.X86_64.lantern_base64url.Loop
@@ -282,6 +291,7 @@ import LanternProofs.X86_64.lantern_compute_time_at_slot.Equal
 import LanternProofs.X86_64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.X86_64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.X86_64.lantern_copy.Equal
+import LanternProofs.X86_64.lantern_db_insert.Equal
 import LanternProofs.X86_64.lantern_db_layout.Equal
 import LanternProofs.X86_64.lantern_db_layout.Execution
 import LanternProofs.X86_64.lantern_db_layout.Replay
@@ -498,6 +508,7 @@ import LanternProofs.X86_64.lantern_pubkey_cache_size.Execution
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
 import LanternProofs.X86_64.lantern_record_room.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
+import LanternProofs.X86_64.lantern_seen_add_root.Equal
 import LanternProofs.X86_64.lantern_seen_bits_room.Equal
 import LanternProofs.X86_64.lantern_seen_find_block.Equal
 import LanternProofs.X86_64.lantern_seen_find_header.Equal

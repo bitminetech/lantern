@@ -217,56 +217,70 @@ LOCAL_FUNCTION lantern_concat_withdrawals
 4:  ret
 END_FUNCTION lantern_concat_withdrawals
 
-/*
- * Append Withdrawal(index, validator_index, address of validator, amount) to Withdrawals a0.
- * a1 index, a2 validator index, a3 validator, a4 amount. The address is 4-aligned in the credentials.
- */
+/* Pointers to withdrawals, withdrawal index, validator index, validator and amount.
+ * Fail before writing if ETHLIB cannot advance the withdrawal index. */
 LOCAL_FUNCTION lantern_append_withdrawal
     UNWIND_END_PROLOGUE
-    ld      t0, LIST_COUNT(a0)
+    .option push
+    .option norvc
+    ld      t0, 0(a1)
     addi    t1, t0, 1
-    sd      t1, LIST_COUNT(a0)
-    li      t1, Withdrawal__mem
-    mul     t0, t0, t1
-    add     t0, t0, a0
-    addi    t0, t0, LIST_FIXED
-    sd      a1, Withdrawal_index(t0)
-    sd      a2, Withdrawal_validator_index(t0)
-    .irp k, 0, 4, 8, 12, 16                 # address = withdrawal_credentials[12:]
-    lw      t1, (Validator_withdrawal_credentials + 12 + \k)(a3)
-    sw      t1, (Withdrawal_address + \k)(t0)
+    beq     t1, zero, 8f
+    ld      t1, LIST_COUNT(a0)
+    add     t2, t1, t1
+    add     t2, t2, t1
+    slli    t2, t2, 4
+    add     t2, a0, t2
+    sd      t0, (LIST_FIXED + Withdrawal_index)(t2)
+    ld      t0, 0(a2)
+    sd      t0, (LIST_FIXED + Withdrawal_validator_index)(t2)
+    sd      zero, (LIST_FIXED + Withdrawal_address + 16)(t2)
+    .irp off, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+    lbu     t0, (Validator_withdrawal_credentials + 12 + \off)(a3)
+    sb      t0, (LIST_FIXED + Withdrawal_address + \off)(t2)
     .endr
-    sw      zero, (Withdrawal_address + 20)(t0)     # padding
-    sd      a4, Withdrawal_amount(t0)
+    ld      t0, 0(a4)
+    sd      t0, (LIST_FIXED + Withdrawal_amount)(t2)
+    addi    t1, t1, 1
+    sd      t1, LIST_COUNT(a0)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+8:  li      a0, LANTERN_INVALID_OVERFLOW
     ret
 END_FUNCTION lantern_append_withdrawal
 
 .if FORK >= FORK_GLOAS
-/*
- * Append Withdrawal(index, validator_index, address, amount) to Withdrawals a0.
- * a1 index, a2 validator index, a3 the 20 byte address (any alignment), a4 amount. Uses t0-t2. A leaf.
- */
+/* Pointers to withdrawals, withdrawal index, validator index, 20-byte execution address and amount.
+ * Fail before writing if ETHLIB cannot advance the withdrawal index. */
 LOCAL_FUNCTION lantern_append_address_withdrawal
     UNWIND_END_PROLOGUE
-    ld      t0, LIST_COUNT(a0)
+    .option push
+    .option norvc
+    ld      t0, 0(a1)
     addi    t1, t0, 1
+    beq     t1, zero, 8f
+    ld      t1, LIST_COUNT(a0)
+    add     t2, t1, t1
+    add     t2, t2, t1
+    slli    t2, t2, 4
+    add     t2, a0, t2
+    sd      t0, (LIST_FIXED + Withdrawal_index)(t2)
+    ld      t0, 0(a2)
+    sd      t0, (LIST_FIXED + Withdrawal_validator_index)(t2)
+    sd      zero, (LIST_FIXED + Withdrawal_address + 16)(t2)
+    .irp off, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+    lbu     t0, (0 + \off)(a3)
+    sb      t0, (LIST_FIXED + Withdrawal_address + \off)(t2)
+    .endr
+    ld      t0, 0(a4)
+    sd      t0, (LIST_FIXED + Withdrawal_amount)(t2)
+    addi    t1, t1, 1
     sd      t1, LIST_COUNT(a0)
-    li      t1, Withdrawal__mem
-    mul     t0, t0, t1
-    add     t0, t0, a0
-    addi    t0, t0, LIST_FIXED
-    sd      a1, Withdrawal_index(t0)
-    sd      a2, Withdrawal_validator_index(t0)
-    sd      a4, Withdrawal_amount(t0)
-    sw      zero, (Withdrawal_address + 20)(t0)     # padding
-    addi    t0, t0, Withdrawal_address
-    li      t1, 20
-1:  lbu     t2, 0(a3)                       # the address may sit at an odd offset, as in a Builder
-    sb      t2, 0(t0)
-    addi    a3, a3, 1
-    addi    t0, t0, 1
-    addi    t1, t1, -1
-    bnez    t1, 1b
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+8:  li      a0, LANTERN_INVALID_OVERFLOW
     ret
 END_FUNCTION lantern_append_address_withdrawal
 
@@ -281,7 +295,7 @@ END_FUNCTION lantern_append_address_withdrawal
 
 /* (state, withdrawal_index, prior_withdrawals, out): out a WithdrawalsSweep. s1 state, s2 withdrawal index, s3 prior, s5 out, s7 entry, s8 entries left, s10 processed. */
 SPEC_FUNCTION get_builder_withdrawals
-    ENTER 16
+    ENTER 48
     mv      s1, a0
     ld      s2, 0(a1)
     mv      s3, a2
@@ -306,7 +320,14 @@ SPEC_FUNCTION get_builder_withdrawals
     or      a2, a2, t0                      # convert_builder_index_to_validator_index(builder_index)
     addi    a3, s7, BuilderPendingWithdrawal_fee_recipient
     ld      a4, BuilderPendingWithdrawal_amount(s7)
+    sd      a1, (L + 16)(sp)
+    sd      a2, (L + 24)(sp)
+    sd      a4, (L + 32)(sp)
+    addi    a1, sp, (L + 16)
+    addi    a2, sp, (L + 24)
+    addi    a4, sp, (L + 32)
     call    lantern_append_address_withdrawal
+    bnez    a0, 77f
     addi    s2, s2, 1
     addi    s10, s10, 1
     addi    s7, s7, BuilderPendingWithdrawal__mem
@@ -315,9 +336,9 @@ SPEC_FUNCTION get_builder_withdrawals
 5:  sd      s2, 0(s5)
     sd      s10, 8(s5)
     li      a0, LANTERN_OK
-    LEAVE 16
+77: LEAVE 48
 8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 16
+    LEAVE 48
 SPEC_END get_builder_withdrawals
 
 /* (state, builder_index, withdrawals, out). */
@@ -361,7 +382,7 @@ SPEC_END get_builder_balance_after_withdrawals
  * Locals: L epoch, L+8 builder index, L+16 balance.
  */
 SPEC_FUNCTION get_builders_sweep_withdrawals
-    ENTER 32
+    ENTER 80
     mv      s1, a0
     ld      s2, 0(a1)
     mv      s3, a2
@@ -417,7 +438,20 @@ SPEC_FUNCTION get_builders_sweep_withdrawals
     li      t1, BUILDER_INDEX_FLAG
     or      a2, s8, t1
     addi    a3, t0, Builder_execution_address
+    # Pass an aligned copy of the packed Builder.execution_address.
+    .irp byte, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19
+    lbu     t1, \byte(a3)
+    sb      t1, (L + 56 + \byte)(sp)
+    .endr
+    addi    a3, sp, (L + 56)
+    sd      a1, (L + 32)(sp)
+    sd      a2, (L + 40)(sp)
+    sd      a4, (L + 48)(sp)
+    addi    a1, sp, (L + 32)
+    addi    a2, sp, (L + 40)
+    addi    a4, sp, (L + 48)
     call    lantern_append_address_withdrawal
+    bnez    a0, 7f
     addi    s2, s2, 1
 4:  addi    s8, s8, 1                       # builder_index = (builder_index + 1) % len(state.builders)
     bltu    s8, s9, 41f
@@ -428,11 +462,11 @@ SPEC_FUNCTION get_builders_sweep_withdrawals
 5:  sd      s2, 0(s5)
     sd      s10, 8(s5)
     li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 80
 8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 32
+    LEAVE 80
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 80
 SPEC_END get_builders_sweep_withdrawals
 .endif
 
@@ -443,7 +477,7 @@ SPEC_END get_builders_sweep_withdrawals
  * Locals: L epoch, L+8 validator index, L+16 balance, L+24 eligible.
  */
 SPEC_FUNCTION get_pending_partial_withdrawals
-    ENTER 32
+    ENTER 64
     mv      s1, a0
     ld      s2, 0(a1)
     mv      s3, a2
@@ -513,7 +547,14 @@ SPEC_FUNCTION get_pending_partial_withdrawals
     add     a3, a3, t0
     addi    a0, s5, 16
     mv      a1, s2
+    sd      a1, (L + 32)(sp)
+    sd      a2, (L + 40)(sp)
+    sd      a4, (L + 48)(sp)
+    addi    a1, sp, (L + 32)
+    addi    a2, sp, (L + 40)
+    addi    a4, sp, (L + 48)
     call    lantern_append_withdrawal
+    bnez    a0, 7f
     addi    s2, s2, 1
 3:  addi    s10, s10, 1
     addi    s8, s8, PendingPartialWithdrawal__mem
@@ -522,13 +563,13 @@ SPEC_FUNCTION get_pending_partial_withdrawals
 5:  sd      s2, 0(s5)
     sd      s10, 8(s5)
     li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 64
 6:  li      a0, LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 32
+    LEAVE 64
 8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 32
+    LEAVE 64
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 64
 SPEC_END get_pending_partial_withdrawals
 .endif
 
@@ -538,7 +579,7 @@ SPEC_END get_pending_partial_withdrawals
  * Locals: L epoch, L+8 validator index, L+16 balance, L+24 predicate, L+32 max effective balance.
  */
 SPEC_FUNCTION get_validators_sweep_withdrawals
-    ENTER 48
+    ENTER 80
     mv      s1, a0
     ld      s2, 0(a1)
     mv      s3, a2
@@ -624,7 +665,14 @@ SPEC_FUNCTION get_validators_sweep_withdrawals
     addi    a0, s5, 16
     mv      a1, s2
     mv      a2, s8
+    sd      a1, (L + 48)(sp)
+    sd      a2, (L + 56)(sp)
+    sd      a4, (L + 64)(sp)
+    addi    a1, sp, (L + 48)
+    addi    a2, sp, (L + 56)
+    addi    a4, sp, (L + 64)
     call    lantern_append_withdrawal
+    bnez    a0, 7f
     addi    s2, s2, 1
 41: addi    s8, s8, 1                       # validator_index = (validator_index + 1) % len(state.validators)
     bltu    s8, s9, 42f
@@ -635,13 +683,13 @@ SPEC_FUNCTION get_validators_sweep_withdrawals
 5:  sd      s2, 0(s5)
     sd      s10, 8(s5)
     li      a0, LANTERN_OK
-7:  LEAVE 48
+7:  LEAVE 80
 6:  li      a0, LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 48
+    LEAVE 80
 8:  li      a0, LANTERN_INVALID_WITHDRAWALS_LIMIT
-    LEAVE 48
+    LEAVE 80
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 80
 SPEC_END get_validators_sweep_withdrawals
 
 .if FORK >= FORK_GLOAS

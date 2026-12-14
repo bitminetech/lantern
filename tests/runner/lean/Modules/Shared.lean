@@ -19,6 +19,8 @@ import LanternReference.AppNameIs
 import LanternReference.AppNumber
 import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
+import LanternReference.AppendAddressWithdrawal
+import LanternReference.AppendWithdrawal
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
 import LanternReference.BuilderFind
@@ -46,6 +48,7 @@ import LanternReference.ConsensusEquality
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbInsert
 import LanternReference.DbLayout
 import LanternReference.DbSize
 import LanternReference.DbWord
@@ -168,6 +171,7 @@ import LanternReference.PubkeyLookup
 import LanternReference.RecordRoom
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
+import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
 import LanternReference.SeenFindHeader
@@ -186,6 +190,7 @@ import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.VerifyAttestationPayloadStatus
+import LanternReference.WithdrawalAppend
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas

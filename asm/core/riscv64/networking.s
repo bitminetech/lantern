@@ -379,22 +379,22 @@ LOCAL_FUNCTION lantern_seen_find_root
     .option pop
 END_FUNCTION lantern_seen_find_root
 
-/* Append the SeenRoot at a1 to seen a0, which has room. A leaf; uses a2-a5. */
+/* Append the SeenRoot at a1 to seen a0, which has room. Uses a0 and a2-a5. */
 LOCAL_FUNCTION lantern_seen_add_root
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     PART    a2, a3, a0, Seen_roots
     slli    a4, a3, 7
     add     a2, a2, a4
+    .irp off, 0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120
+    ld      a5, \off(a1)
+    sd      a5, \off(a2)
+    .endr
     addi    a3, a3, 1
     sd      a3, (Seen_roots + 8)(a0)
-    li      a4, 0
-1:  add     a5, a1, a4
-    ld      a5, 0(a5)
-    add     a3, a2, a4
-    sd      a5, 0(a3)
-    addi    a4, a4, 8
-    li      a5, SeenRoot__mem
-    bltu    a4, a5, 1b
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_seen_add_root
 .endif

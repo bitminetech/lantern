@@ -188,6 +188,10 @@ import Registered.X86_64.lantern_get_max_payload_gas_limit.Statement
 import Registered.X86_64.lantern_get_max_payload_gas_limit.Axioms
 import Registered.X86_64.lantern_is_valid_genesis_state.Statement
 import Registered.X86_64.lantern_is_valid_genesis_state.Axioms
+import Registered.X86_64.lantern_append_withdrawal.Statement
+import Registered.X86_64.lantern_append_withdrawal.Axioms
+import Registered.X86_64.lantern_append_address_withdrawal.Statement
+import Registered.X86_64.lantern_append_address_withdrawal.Axioms
 import Registered.X86_64.lantern_get_balance_after_withdrawals.Statement
 import Registered.X86_64.lantern_get_balance_after_withdrawals.Axioms
 import Registered.X86_64.lantern_initiate_builder_exit.Statement
@@ -264,6 +268,10 @@ import Registered.X86_64.lantern_node_peer_room.Statement
 import Registered.X86_64.lantern_node_peer_room.Axioms
 import Registered.X86_64.lantern_verify_attestation_payload_status.Statement
 import Registered.X86_64.lantern_verify_attestation_payload_status.Axioms
+import Registered.X86_64.lantern_seen_add_root.Statement
+import Registered.X86_64.lantern_seen_add_root.Axioms
+import Registered.X86_64.lantern_db_insert.Statement
+import Registered.X86_64.lantern_db_insert.Axioms
 import Registered.X86_64.lantern_node_peer_serves.Statement
 import Registered.X86_64.lantern_node_peer_serves.Axioms
 import Registered.X86_64.lantern_node_free_responses.Statement
