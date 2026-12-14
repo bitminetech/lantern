@@ -296,6 +296,8 @@ import Registered.ARM64.lantern_record_room.Statement
 import Registered.ARM64.lantern_record_room.Axioms
 import Registered.ARM64.lantern_db_word.Statement
 import Registered.ARM64.lantern_db_word.Axioms
+import Registered.ARM64.lantern_app_space.Statement
+import Registered.ARM64.lantern_app_space.Axioms
 import Registered.ARM64.lantern_node_find_peer.Statement
 import Registered.ARM64.lantern_node_find_peer.Axioms
 import Registered.ARM64.lantern_node_find_message.Statement

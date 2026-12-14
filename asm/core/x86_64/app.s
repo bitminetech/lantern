@@ -4083,7 +4083,20 @@ LOCAL_FUNCTION lantern_app_engine_conf
     mov     16(%rax), %rcx
     lea     24(%rax), %r14
     lea     (%r14,%rcx), %r15
+    mov     (APP_FILE + 8)(%rbx), %rdi
+    add     $24, %rdi
+    mov     %r14, %rax
+    sub     %rdi, %rax
+    mov     %rax, L(%rsp)
+    mov     %r15, %rax
+    sub     %rdi, %rax
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_app_space
+    mov     (APP_FILE + 8)(%rbx), %r14
+    add     $24, %r14
+    add     (L + 16)(%rsp), %r14
     mov     %r15, %rax
     sub     %r14, %rax
     cmp     $2, %rax
@@ -4125,7 +4138,21 @@ LOCAL_FUNCTION lantern_app_engine_conf
     add     $2, %r14
     inc     %r13
     jmp     4b
-5:  call    lantern_app_space
+5:
+    mov     (APP_FILE + 8)(%rbx), %rdi
+    add     $24, %rdi
+    mov     %r14, %rax
+    sub     %rdi, %rax
+    mov     %rax, L(%rsp)
+    mov     %r15, %rax
+    sub     %rdi, %rax
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
+    call    lantern_app_space
+    mov     (APP_FILE + 8)(%rbx), %r14
+    add     $24, %r14
+    add     (L + 16)(%rsp), %r14
     cmp     %r15, %r14
     jne     92f
     call    lantern_app_file_free
@@ -4157,21 +4184,29 @@ LOCAL_FUNCTION lantern_app_engine_conf
     LEAVE 64
 END_FUNCTION lantern_app_engine_conf
 
-/* r14 moves past spaces, tabs, CR and LF, to at most r15. Uses rax. */
+/* text, [start,end), output index. Match only space, HT, LF and CR. */
 LOCAL_FUNCTION lantern_app_space
     UNWIND_END_PROLOGUE
-1:  cmp     %r15, %r14
-    jae     2f
-    movzbl  (%r14), %eax
-    cmp     $0x20, %eax
+    mov     (%rsi), %rcx
+    mov     8(%rsi), %rsi
+    add     %rcx, %rdi
+1:  cmp     %rsi, %rcx
+    je      2f
+    movzbl  (%rdi), %eax
+    cmp     $32, %rax
     je      3f
-    cmp     $9, %eax
-    jb      2f
-    cmp     $13, %eax
-    ja      2f
-3:  inc     %r14
+    cmp     $9, %rax
+    je      3f
+    cmp     $10, %rax
+    je      3f
+    cmp     $13, %rax
+    jne     2f
+3:  add     $1, %rdi
+    add     $1, %rcx
     jmp     1b
-2:  ret
+2:  mov     %rcx, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_space
 
 /* Decode a zero-extended secret byte without data-dependent control flow. */

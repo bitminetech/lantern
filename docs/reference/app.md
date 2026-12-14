@@ -2358,6 +2358,7 @@ lantern_app_engine_conf() -> status
 ### Function does
 
 - Passes the numeric substring, a byte count and a separate output word to `lantern_app_number`. Checks the status before loading the parsed value.
+- Pass the file data base, two offsets and an aligned result word to `lantern_app_space` before and after the secret. Add the returned offset to the data base to restore the cursor.
 - Decode pairs of bytes with `lantern_app_hex_digit` and clear the three temporary stack words after each pair.
 
 - With `--execution-endpoint`: the engine's Address, the anchor's engine_host, the jwt_secret of `--jwt-secret`, and `NODE_FLAG_ENGINE`.
@@ -4626,35 +4627,64 @@ lantern_app_sigs()
 
 ## Function `lantern_app_space`
 
-Skips white space of a text.
+Skip a run of whitespace in a bounded byte range.
 
 ### Signature
 
 ```
-lantern_app_space()
+lantern_app_space(text, range, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `text` | input | Pointer to the start of the text bytes |
+| `range` | input | Pointer to two little-endian u64 byte offsets, start and exclusive end |
+| `out` | output | Pointer to a little-endian u64 byte offset |
+
+### Returns
+
+- `LANTERN_OK` (0).
+
+### Caller must
+
+- Pass eight-byte aligned buffers. Supply readable bytes from the text base to the exclusive end and a readable 16-byte range. The start must not exceed the end. Keep the writable output exclusive and separate from the inputs, code, constants and callee stack.
+- Keep offsets, whitespace formatting, timing and the resulting cursor public. A confidential range may hold any non-whitespace bytes, including the hexadecimal digits of a JWT secret. The caller protects secret contents when preparing and using the text.
 
 ### Function does
 
-- Moves the cursor past spaces, tabs, CR and LF, to at most the end.
+- Write the position of the first byte from start to end that is neither space, horizontal tab, LF nor CR. Write end if there is no such byte. Vertical tab and form feed stop the scan.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the byte at end, writes outside the result, retains pointers, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- With end offset `n`, at most `14*n+8` instructions on ARM64 and x86-64 and `13*n+7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_space`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it uses, on ARM64, x86-64, RISC-V: the cursor in x23, r14, s5, which it moves; the end in x24, r15, s6.
-- Registers it changes, on ARM64, x86-64, RISC-V: x9; rax; t0, t1.
+- Registers it changes on ARM64 are x0, x3, x4 and x9, on x86-64 rax, rcx, rdi and rsi, and on RISC-V a0, a1 and t0 to t2.
+- Argument order: `text`, `range`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppSpace.lean) applies ETHLIB's `EthLib.Base.Json.whitespace` to each byte. The [vectors](../../tests/generator/app_space.py) cover all byte values, empty ranges, skipped prefixes and both stopping conditions. [Lean](../../tests/runner/lean/AppSpaceVectors.lean) checks both presets. The [guarded runner](../../tests/runner/app_space.c) checks preserved registers, input permissions and output guards.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_space/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_space/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_space/Statement.lean) cover the scan, frame, execution bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_space_linked.py) checks the arguments, destination and cursor reload at both calls in `lantern_app_engine_conf`.
 
 ## Function `lantern_app_start`
 

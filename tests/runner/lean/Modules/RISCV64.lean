@@ -16,6 +16,7 @@ import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_name_isImage
 import LanternModels.RISCV64.lantern_app_numberImage
+import LanternModels.RISCV64.lantern_app_spaceImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_builder_findImage
@@ -185,6 +186,9 @@ import LanternProofs.RISCV64.AppHandle.Replay
 import LanternProofs.RISCV64.AppNameIs
 import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
+import LanternProofs.RISCV64.AppSpace
+import LanternProofs.RISCV64.AppSpace.Program
+import LanternProofs.RISCV64.AppSpace.Replay
 import LanternProofs.RISCV64.CommitteeFraction
 import LanternProofs.RISCV64.CommitteeFraction.Program
 import LanternProofs.RISCV64.CommitteeFraction.Replay
@@ -305,6 +309,7 @@ import LanternProofs.RISCV64.lantern_app_line_start.Replay
 import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_name_is.Equal
 import LanternProofs.RISCV64.lantern_app_number.Equal
+import LanternProofs.RISCV64.lantern_app_space.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Execution

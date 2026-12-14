@@ -4069,7 +4069,19 @@ LOCAL_FUNCTION lantern_app_engine_conf
     ld      t1, 16(t0)
     addi    s5, t0, 24
     add     s6, s5, t1
+    LDQ     a0, s1, (APP_FILE + 8)
+    addi    a0, a0, 24
+    sub     t0, s5, a0
+    sub     t1, s6, a0
+    sd      t0, L(sp)
+    sd      t1, (L + 8)(sp)
+    addi    a1, sp, L
+    addi    a2, sp, L + 16
     call    lantern_app_space
+    ld      t0, (L + 16)(sp)
+    LDQ     s5, s1, (APP_FILE + 8)
+    addi    s5, s5, 24
+    add     s5, s5, t0
     sub     t0, s6, s5
     li      t1, 2
     bltu    t0, t1, 3f
@@ -4112,7 +4124,20 @@ LOCAL_FUNCTION lantern_app_engine_conf
     addi    s5, s5, 2
     addi    s4, s4, 1
     j       4b
-5:  call    lantern_app_space
+5:
+    LDQ     a0, s1, (APP_FILE + 8)
+    addi    a0, a0, 24
+    sub     t0, s5, a0
+    sub     t1, s6, a0
+    sd      t0, L(sp)
+    sd      t1, (L + 8)(sp)
+    addi    a1, sp, L
+    addi    a2, sp, L + 16
+    call    lantern_app_space
+    ld      t0, (L + 16)(sp)
+    LDQ     s5, s1, (APP_FILE + 8)
+    addi    s5, s5, 24
+    add     s5, s5, t0
     bne     s5, s6, 92f
     call    lantern_app_file_free
     LDQ     t0, s1, APP_FLAGS
@@ -4147,20 +4172,31 @@ LOCAL_FUNCTION lantern_app_engine_conf
     LEAVE 64
 END_FUNCTION lantern_app_engine_conf
 
-/* s5 moves past spaces, tabs, CR and LF, to at most s6. Uses t0, t1. */
+/* text, [start,end), output index. Match only space, HT, LF and CR. */
 LOCAL_FUNCTION lantern_app_space
     UNWIND_END_PROLOGUE
-1:  bgeu    s5, s6, 2f
-    lbu     t0, 0(s5)
-    li      t1, 0x20
-    beq     t0, t1, 3f
-    li      t1, 9
-    bltu    t0, t1, 2f
-    li      t1, 13
-    bgtu    t0, t1, 2f
-3:  addi    s5, s5, 1
-    j       1b
-2:  ret
+    .option push
+    .option norvc
+    ld      t0, 0(a1)
+    ld      t1, 8(a1)
+    add     a0, a0, t0
+1:  beq     t0, t1, 2f
+    lbu     t2, 0(a0)
+    li      a1, 32
+    beq     t2, a1, 3f
+    li      a1, 9
+    beq     t2, a1, 3f
+    li      a1, 10
+    beq     t2, a1, 3f
+    li      a1, 13
+    bne     t2, a1, 2f
+3:  addi    a0, a0, 1
+    addi    t0, t0, 1
+    beq     zero, zero, 1b
+2:  sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
 END_FUNCTION lantern_app_space
 
 /* Decode a zero-extended secret byte without data-dependent control flow. */
