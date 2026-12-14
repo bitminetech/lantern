@@ -14,6 +14,7 @@ import LanternReference.AppHexDigit
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppMetSlot
+import LanternReference.AppNameIs
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits

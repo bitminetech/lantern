@@ -90,21 +90,28 @@ LOCAL_FUNCTION lantern_app_store_slot
     ret
 END_FUNCTION lantern_app_store_slot
 
-/* x0 = 1 when the x1 bytes at x0 are the x3 bytes at x2, else 0. Uses x9, x10. */
+/* Compare the public byte strings using the pair of lengths. Write the flag and return OK. */
 LOCAL_FUNCTION lantern_app_name_is
     UNWIND_END_PROLOGUE
-    cmp     x1, x3
+    ldr     x9, [x1, #8]
+    ldr     x1, [x1]
+    cmp     x1, x9
     b.ne    2f
-1:  cbz     x1, 3f
-    ldrb    w9, [x0], #1
-    ldrb    w10, [x2], #1
-    cmp     w9, w10
+1:  cmp     x1, #0
+    b.eq    3f
+    ldrb    w9, [x0]
+    ldrb    w10, [x2]
+    cmp     x9, x10
     b.ne    2f
+    add     x0, x0, #1
+    add     x2, x2, #1
     sub     x1, x1, #1
     b       1b
-2:  mov     x0, #0
-    ret
-3:  mov     x0, #1
+2:  mov     x9, #0
+    b       4f
+3:  mov     x9, #1
+4:  str     x9, [x3]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_name_is
 
@@ -3486,7 +3493,7 @@ END_FUNCTION lantern_app_base64url
  * the record's start, x23 the record's number, x24 the event at APP_RECORD. Locals: L the record's length.
  */
 LOCAL_FUNCTION lantern_app_boot_nodes
-    ENTER 16
+    ENTER 48
     add     x24, x19, #APP_RECORD
     ldr     x9, [x19, #APP_ARGS]
     ldp     x10, x11, [x19, #(APP_OPTIONS + AppOptions_boot_nodes)]
@@ -3513,7 +3520,12 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     x1, #4
     ADDRESS x2, app_enr_prefix
     mov     x3, #4
+    add     x9, sp, #(L + 16)
+    stp     x1, x3, [x9]
+    mov     x1, x9
+    add     x3, x9, #16
     bl      lantern_app_name_is
+    ldr     x0, [sp, #(L + 32)]
     cbz     x0, 7f
     add     x0, x22, #4                     /* its bytes, after the event and ByteList headers */
     ldr     x1, [sp, #L]
@@ -3557,7 +3569,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     b       1b
-9:  LEAVE 16
+9:  LEAVE 48
 END_FUNCTION lantern_app_boot_nodes
 
 /*
@@ -3838,7 +3850,7 @@ END_FUNCTION lantern_app_dotted
  * its end.
  */
 LOCAL_FUNCTION lantern_app_engine_conf
-    ENTER 32
+    ENTER 64
     ldp     x20, x21, [x19, #(APP_OPTIONS + AppOptions_execution)]
     cbz     x21, 8f
     ldr     x9, [x19, #APP_ARGS]
@@ -3873,7 +3885,12 @@ LOCAL_FUNCTION lantern_app_engine_conf
     mov     x1, x22
     ADDRESS x2, app_localhost
     mov     x3, #9
+    add     x9, sp, #(L + 32)
+    stp     x1, x3, [x9]
+    mov     x1, x9
+    add     x3, x9, #16
     bl      lantern_app_name_is
+    ldr     x0, [sp, #(L + 48)]
     MOVQ    x1, 0x0100007f                  /* 127.0.0.1 */
     cbnz    x0, 2f
     mov     x0, x20
@@ -3948,7 +3965,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
     orr     x9, x9, #NODE_FLAG_ETH1
     str     x9, [x19, #APP_FLAGS]
 8:  mov     x0, #0
-    LEAVE 32
+    LEAVE 64
 90: ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* the endpoint's form */
     ADDRESS x0, app_m_endpoint
@@ -3971,7 +3988,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
 98: mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
 99: mov     x0, #2
-    LEAVE 32
+    LEAVE 64
 END_FUNCTION lantern_app_engine_conf
 
 /* x23 moves past spaces, tabs, CR and LF, to at most x24. Uses x9. */
@@ -4250,7 +4267,7 @@ END_FUNCTION lantern_app_engine_event
  * count, x22 the colon.
  */
 LOCAL_FUNCTION lantern_app_builder_conf
-    ENTER 0
+    ENTER 32
     ldp     x20, x21, [x19, #(APP_OPTIONS + AppOptions_builder)]
     cbz     x21, 8f
     ldr     x9, [x19, #APP_ARGS]
@@ -4285,7 +4302,12 @@ LOCAL_FUNCTION lantern_app_builder_conf
     mov     x1, x22
     ADDRESS x2, app_localhost
     mov     x3, #9
+    add     x9, sp, #(L + 0)
+    stp     x1, x3, [x9]
+    mov     x1, x9
+    add     x3, x9, #16
     bl      lantern_app_name_is
+    ldr     x0, [sp, #(L + 16)]
     MOVQ    x1, 0x0100007f                  /* 127.0.0.1 */
     cbnz    x0, 2f
     mov     x0, x20
@@ -4298,7 +4320,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
     orr     x9, x9, #NODE_FLAG_BUILDER
     str     x9, [x19, #APP_FLAGS]
 8:  mov     x0, #0
-    LEAVE 0
+    LEAVE 32
 90: ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* the endpoint's form */
     ADDRESS x0, app_m_builder
@@ -4307,7 +4329,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_builder_conf
 
 /* Pack the builder connection from max_connections, slot offset and generation. */

@@ -900,7 +900,7 @@ lantern_app_boot_nodes()
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -1157,7 +1157,7 @@ lantern_app_builder_conf() -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -2340,7 +2340,7 @@ lantern_app_engine_conf() -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -4188,44 +4188,68 @@ lantern_app_multiaddr(transport, field)
 
 ## Function `lantern_app_name_is`
 
-Whether two byte strings are equal.
+Compare two public byte strings, such as the ENR prefix or the host name `localhost`.
 
 ### Signature
 
 ```
-lantern_app_name_is(a, a_n, b, b_n) -> flag
+lantern_app_name_is(a, lengths, b, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `a` | input | `a_n` bytes |
-| `a_n` | input | u64 in a register |
-| `b` | input | `b_n` bytes |
-| `b_n` | input | u64 in a register |
+| `a` | input | Pointer to the first string of `a_n` bytes |
+| `lengths` | input | Pointer to two little-endian u64 words, `a_n` followed by `b_n` |
+| `b` | input | Pointer to the second string of `b_n` bytes |
+| `out` | output | Pointer to a writable little-endian u64 flag |
+
+### Returns
+
+- `LANTERN_OK` (0) on every admitted call.
+
+### Caller must
+
+- Supply readable ranges of the stated lengths and an eight-byte aligned length pair. The strings may alias and need no terminator or alignment.
+- Provide a separate eight-byte aligned output word. All data must be public. Keep writable storage disjoint from the inputs, code, constants and callee stack, with all ranges fitting in the address space.
 
 ### Function does
 
-- Returns 1 when the bytes are equal, else 0.
+- Write 1 if the lengths and all corresponding bytes agree, including the case of two empty strings. Write 0 otherwise.
+- Check lengths first and stop at the first differing byte.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads beyond either string, writes outside the output word, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most `10 * a_n + 10` instructions on x86-64 and ARM64, and `8 * a_n + 8` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_name_is`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rdx, rsi, rdi, r8; a0, t0, t1.
-- Argument order: `a`, `a_n`, `b`, `b_n`.
+- Registers it changes on ARM64 are x0 to x2, x9 and x10, on x86-64 rax, rdi, rsi, rdx and r8, and on RISC-V a0 to a2, t0 and t1.
+- Argument order: `a`, `lengths`, `b`, `out`.
+
+### Reference
+
+- The [application adapter](../../lean/Reference/LanternReference/AppNameIs.lean) compares the results of [ETHLIB packBytes](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Bytes.lean) for the two ranges.
+- The [vectors](../../tests/generator/app_name_is.py) cover every pair of lengths through 32 bytes and each possible single-bit difference in a 32-byte string. [Lean](../../tests/runner/lean/AppNameIsVectors.lean) checks the reference and the [guarded runner](../../tests/runner/app_name_is.c) checks the linked code at page boundaries and unaligned interior addresses.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_name_is/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_name_is/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_name_is/Statement.lean) cover the write, status, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_name_is_linked.py) checks the length records, output addresses, call destinations and flag reloads in the boot node, engine and builder configuration routines. Caller behavior outside the transfer is a separate obligation.
+- The models omit x87 control state and ARM64 FPCR. RISC-V uses the scalar Sail RAM window with the recorded address bias and four-byte aligned code. Executable mapping is a loader assumption.
 
 ## Function `lantern_app_net`
 

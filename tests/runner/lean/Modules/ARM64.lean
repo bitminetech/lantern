@@ -13,6 +13,7 @@ import LanternModels.ARM64.lantern_app_hex_digitImage
 import LanternModels.ARM64.lantern_app_line_clearImage
 import LanternModels.ARM64.lantern_app_line_startImage
 import LanternModels.ARM64.lantern_app_met_slotImage
+import LanternModels.ARM64.lantern_app_name_isImage
 import LanternModels.ARM64.lantern_app_store_slotImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_builder_findImage
@@ -163,6 +164,7 @@ import LanternModels.ARM64.lantern_zeroImage
 import LanternModels.ARM64.lantern_zero_deltasImage
 import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppHandle
+import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
 import LanternProofs.ARM64.E1Close
@@ -203,6 +205,7 @@ import LanternProofs.ARM64.lantern_app_hex_digit.Equal
 import LanternProofs.ARM64.lantern_app_line_clear.Equal
 import LanternProofs.ARM64.lantern_app_line_start.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
+import LanternProofs.ARM64.lantern_app_name_is.Equal
 import LanternProofs.ARM64.lantern_app_store_slot.Body
 import LanternProofs.ARM64.lantern_app_store_slot.Equal
 import LanternProofs.ARM64.lantern_app_store_slot.Execution
