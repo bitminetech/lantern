@@ -3499,21 +3499,23 @@ LOCAL_FUNCTION lantern_node_db_append
     ret
 END_FUNCTION lantern_node_db_append
 
-/*
- * rax = the end of the block segment rdi: db_block_end for db_block_segment, else backfill_end
- * for backfill_segment, else 0, a new segment. Uses rax only.
+/* Look up the block segment's end. Pointers in order give the requested
+ * number, current pair, backfill pair and result. A current match takes priority.
  */
 LOCAL_FUNCTION lantern_node_seg_end
     UNWIND_END_PROLOGUE
-    cmp     Node_db_block_segment(%rbx), %rdi
-    jne     1f
-    mov     Node_db_block_end(%rbx), %rax
-    ret
-1:  cmp     Node_backfill_segment(%rbx), %rdi
-    jne     2f
-    mov     Node_backfill_end(%rbx), %rax
-    ret
-2:  xor     %eax, %eax
+    mov     (%rdi), %rdi
+    mov     (%rdx), %r8
+    mov     8(%rdx), %r9
+    mov     $0, %eax
+    cmp     %r8, %rdi
+    cmove   %r9, %rax
+    mov     (%rsi), %r8
+    mov     8(%rsi), %r9
+    cmp     %r8, %rdi
+    cmove   %r9, %rax
+    mov     %rax, (%rcx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_seg_end
 
@@ -3567,7 +3569,7 @@ END_FUNCTION lantern_node_free_envelope
  * (80), L+80 the offset.
  */
 LOCAL_FUNCTION lantern_node_backfill_link
-    ENTER 96
+    ENTER 112
     testq   $NODE_FLAG_DB, Node_flags(%rbx)
     jz      99f
 1:  PART    %r12, %r13, %rbx, Node_blocks   # the next block of the chain
@@ -3602,8 +3604,12 @@ LOCAL_FUNCTION lantern_node_backfill_link
     mov     NodeBlock_slot(%r12), %rdi
     shr     $DB_SEGMENT_SHIFT, %rdi
     mov     %rdi, S7(%rsp)
+    mov     %rdi, (L + 96)(%rsp)
+    lea     (L + 96)(%rsp), %rdi
+    lea     Node_db_block_segment(%rbx), %rsi
+    lea     Node_backfill_segment(%rbx), %rdx
+    lea     (L + 80)(%rsp), %rcx
     call    lantern_node_seg_end
-    mov     %rax, (L + 80)(%rsp)
     mov     Node_db(%rbx), %rdi
     add     %rbx, %rdi
     lea     L(%rsp), %rsi
@@ -3709,7 +3715,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     mov     %rax, Node_backfill_ms(%rbx)
     incq    Node_backfill_peer(%rbx)
 29: movq    $-1, Node_backfill_start(%rbx)
-99: LEAVE 96
+99: LEAVE 112
 END_FUNCTION lantern_node_backfill_link
 
 /*
@@ -4046,21 +4052,23 @@ LOCAL_FUNCTION lantern_node_vote_due
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_vote_due
 
-/*
- * rax = the end of the sidecar segment rdi: db_sidecar_end for db_sidecar_segment, else
- * backfill_sidecar_end for backfill_sidecar_segment, else 0, a new segment. Uses rax only.
+/* Look up the sidecar segment's end. Pointers in order give the requested
+ * number, current pair, backfill pair and result. A current match takes priority.
  */
 LOCAL_FUNCTION lantern_node_side_end
     UNWIND_END_PROLOGUE
-    cmp     Node_db_sidecar_segment(%rbx), %rdi
-    jne     1f
-    mov     Node_db_sidecar_end(%rbx), %rax
-    ret
-1:  cmp     Node_backfill_sidecar_segment(%rbx), %rdi
-    jne     2f
-    mov     Node_backfill_sidecar_end(%rbx), %rax
-    ret
-2:  xor     %eax, %eax
+    mov     (%rdi), %rdi
+    mov     (%rdx), %r8
+    mov     8(%rdx), %r9
+    mov     $0, %eax
+    cmp     %r8, %rdi
+    cmove   %r9, %rax
+    mov     (%rsi), %r8
+    mov     8(%rsi), %r9
+    cmp     %r8, %rdi
+    cmove   %r9, %rax
+    mov     %rax, (%rcx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_side_end
 
@@ -4110,8 +4118,11 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     mov     S10(%rsp), %rdi                 # its segment, and its offset at the segment's end
     shr     $DB_SEGMENT_SHIFT, %rdi
     mov     %rdi, (L + 104)(%rsp)
+    lea     (L + 104)(%rsp), %rdi
+    lea     Node_db_sidecar_segment(%rbx), %rsi
+    lea     Node_backfill_sidecar_segment(%rbx), %rdx
+    lea     (L + 80)(%rsp), %rcx
     call    lantern_node_side_end
-    mov     %rax, (L + 80)(%rsp)
     mov     Node_db(%rbx), %rdi
     add     %rbx, %rdi
     lea     L(%rsp), %rsi
@@ -4416,7 +4427,7 @@ END_FUNCTION lantern_node_archive
  * Locals: L a DbRecord, L+80 the offset, L+88 the BufferId.
  */
 LOCAL_FUNCTION lantern_node_db_put
-    ENTER 96
+    ENTER 112
     mov     %rdi, L(%rsp)
     mov     %rcx, (L + 8)(%rsp)
     movq    $0, (L + 16)(%rsp)
@@ -4432,7 +4443,14 @@ LOCAL_FUNCTION lantern_node_db_put
     cmp     Node_db_block_segment(%rbx), %rax
     je      1f
     mov     %rax, %rdi
+    mov     %rdi, (L + 96)(%rsp)
+    lea     (L + 96)(%rsp), %rdi
+    lea     Node_db_block_segment(%rbx), %rsi
+    lea     Node_backfill_segment(%rbx), %rdx
+    lea     (L + 80)(%rsp), %rcx
     call    lantern_node_seg_end
+    mov     (L + 96)(%rsp), %rdi
+    mov     (L + 80)(%rsp), %rax
     mov     %rdi, Node_db_block_segment(%rbx)
     mov     %rax, Node_db_block_end(%rbx)
 1:  mov     Node_db_block_end(%rbx), %rax
@@ -4460,7 +4478,7 @@ LOCAL_FUNCTION lantern_node_db_put
     mov     Node_db_block_end(%rbx), %rax
     mov     %rax, Node_backfill_end(%rbx)
 2:  xor     %eax, %eax
-9:  LEAVE 96
+9:  LEAVE 112
 END_FUNCTION lantern_node_db_put
 
 /*

@@ -10143,21 +10143,68 @@ lantern_node_sampled(column) -> flag
 
 ## Function `lantern_node_seg_end`
 
-The end of a block segment.
+Looks up the end of a block segment.
 
 ### Signature
 
 ```
-lantern_node_seg_end(segment) -> end
+lantern_node_seg_end(query, current, backfill, end) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `segment` | input | u64 in a register |
+| `query` | input | pointer to an unsigned 64-bit segment number |
+| `current` | input | pointer to the 16-byte pair `db_block_segment`, `db_block_end` |
+| `backfill` | input | pointer to the 16-byte pair `backfill_segment`, `backfill_end` |
+| `end` | output | pointer to an unsigned 64-bit byte offset |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the three inputs readable and the output writable and disjoint from all inputs, code, constants and the callee stack through return. Synchronize conflicting accesses.
+- Use little-endian unsigned 64-bit words. Treat addresses and input words as public.
 
 ### Function does
+
+- Write the current end when the query matches the current segment, even when it also matches the backfill segment. Otherwise write the backfill end on a backfill match or zero for a new segment.
+
+### Function never
+
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_seg_end`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The four pointers arrive in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdi, r8 and r9 on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeSegEnd.spec`](../../lean/Reference/LanternReference/NodeSegEnd.lean) uses the [journal lookup](../../lean/Reference/LanternReference/NodeSegmentEnd.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The local journal layout is the same for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_seg_end/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_seg_end/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_seg_end/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes both comparisons of the public segment numbers.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_segment_end_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_segment_end.c) tests both page edges and an interior offset with read-only input and guarded output.
+
+## Function does
 
 - Returns `db_block_end` for `db_block_segment`, else `backfill_end` for `backfill_segment`, else 0, a new segment.
 
@@ -10344,21 +10391,68 @@ lantern_node_short_columns() -> (low, high)
 
 ## Function `lantern_node_side_end`
 
-The end of a sidecar segment.
+Looks up the end of a sidecar segment.
 
 ### Signature
 
 ```
-lantern_node_side_end(segment) -> end
+lantern_node_side_end(query, current, backfill, end) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `segment` | input | u64 in a register |
+| `query` | input | pointer to an unsigned 64-bit segment number |
+| `current` | input | pointer to the 16-byte pair `db_sidecar_segment`, `db_sidecar_end` |
+| `backfill` | input | pointer to the 16-byte pair `backfill_sidecar_segment`, `backfill_sidecar_end` |
+| `end` | output | pointer to an unsigned 64-bit byte offset |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the three inputs readable and the output writable and disjoint from all inputs, code, constants and the callee stack through return. Synchronize conflicting accesses.
+- Use little-endian unsigned 64-bit words. Treat addresses and input words as public.
 
 ### Function does
+
+- Write the current end when the query matches the current segment, even when it also matches the backfill segment. Otherwise write the backfill end on a backfill match or zero for a new segment.
+
+### Function never
+
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_side_end`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The four pointers arrive in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdi, r8 and r9 on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeSideEnd.spec`](../../lean/Reference/LanternReference/NodeSideEnd.lean) uses the [journal lookup](../../lean/Reference/LanternReference/NodeSegmentEnd.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The local journal layout is the same for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_side_end/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_side_end/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_side_end/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes both comparisons of the public segment numbers.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_segment_end_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_segment_end.c) tests both page edges and an interior offset with read-only input and guarded output.
+
+## Function does
 
 - Returns `db_sidecar_end` for `db_sidecar_segment`, else `backfill_sidecar_end` for `backfill_sidecar_segment`, else 0, a new segment.
 

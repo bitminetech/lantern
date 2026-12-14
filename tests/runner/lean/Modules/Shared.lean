@@ -116,6 +116,9 @@ import LanternReference.NodeMaxPayloads
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodeRequestLimit
+import LanternReference.NodeSegEnd
+import LanternReference.NodeSegmentEnd
+import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.OnTickPerSlot

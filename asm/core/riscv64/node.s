@@ -3557,21 +3557,24 @@ LOCAL_FUNCTION lantern_node_db_append
     ret
 END_FUNCTION lantern_node_db_append
 
-/*
- * a0 = the end of the block segment a0: db_block_end for db_block_segment, else backfill_end
- * for backfill_segment, else 0, a new segment. Uses t1 only.
+/* Look up the block segment's end. Pointers in order give the requested
+ * number, current pair, backfill pair and result. A current match takes priority.
  */
 LOCAL_FUNCTION lantern_node_seg_end
     UNWIND_END_PROLOGUE
-    ld      t1, Node_db_block_segment(s1)
-    bne     a0, t1, 1f
-    ld      a0, Node_db_block_end(s1)
-    ret
-1:  ld      t1, Node_backfill_segment(s1)
-    bne     a0, t1, 2f
-    ld      a0, Node_backfill_end(s1)
-    ret
-2:  li      a0, 0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a2)
+    addi    t2, zero, 0
+    bne     t0, t1, 1f
+    ld      t2, 8(a2)
+1:  ld      t1, 0(a1)
+    bne     t0, t1, 2f
+    ld      t2, 8(a1)
+2:  sd      t2, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_seg_end
 
@@ -3628,7 +3631,7 @@ END_FUNCTION lantern_node_free_envelope
  * its segment. Locals: L a DbRecord (80), L+80 the offset.
  */
 LOCAL_FUNCTION lantern_node_backfill_link
-    ENTER 96
+    ENTER 112
     ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_DB
     beqz    t0, 99f
@@ -3665,8 +3668,12 @@ LOCAL_FUNCTION lantern_node_backfill_link
     ld      s7, NodeBlock_slot(s3)
     srli    s7, s7, DB_SEGMENT_SHIFT
     mv      a0, s7
+    sd      a0, (L + 96)(sp)
+    addi    a0, sp, L + 96
+    addi    a1, s1, Node_db_block_segment
+    addi    a2, s1, Node_backfill_segment
+    addi    a3, sp, L + 80
     call    lantern_node_seg_end
-    sd      a0, (L + 80)(sp)
     ld      a0, Node_db(s1)
     add     a0, s1, a0
     addi    a1, sp, L
@@ -3777,7 +3784,7 @@ LOCAL_FUNCTION lantern_node_backfill_link
     sd      t0, Node_backfill_peer(s1)
 29: li      t0, -1
     sd      t0, Node_backfill_start(s1)
-99: LEAVE 96
+99: LEAVE 112
 END_FUNCTION lantern_node_backfill_link
 
 /*
@@ -4103,21 +4110,24 @@ LOCAL_FUNCTION lantern_node_vote_due
     LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_vote_due
 
-/*
- * a0 = the end of the sidecar segment a0: db_sidecar_end for db_sidecar_segment, else
- * backfill_sidecar_end for backfill_sidecar_segment, else 0, a new segment. Uses t1 only.
+/* Look up the sidecar segment's end. Pointers in order give the requested
+ * number, current pair, backfill pair and result. A current match takes priority.
  */
 LOCAL_FUNCTION lantern_node_side_end
     UNWIND_END_PROLOGUE
-    ld      t1, Node_db_sidecar_segment(s1)
-    bne     a0, t1, 1f
-    ld      a0, Node_db_sidecar_end(s1)
-    ret
-1:  ld      t1, Node_backfill_sidecar_segment(s1)
-    bne     a0, t1, 2f
-    ld      a0, Node_backfill_sidecar_end(s1)
-    ret
-2:  li      a0, 0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a2)
+    addi    t2, zero, 0
+    bne     t0, t1, 1f
+    ld      t2, 8(a2)
+1:  ld      t1, 0(a1)
+    bne     t0, t1, 2f
+    ld      t2, 8(a1)
+2:  sd      t2, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_side_end
 
@@ -4163,8 +4173,11 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     sd      t0, (L + DbRecord_bytes + 8)(sp)
     srli    a0, s10, DB_SEGMENT_SHIFT       # its segment, and its offset at the segment's end
     sd      a0, (L + 104)(sp)
+    addi    a0, sp, L + 104
+    addi    a1, s1, Node_db_sidecar_segment
+    addi    a2, s1, Node_backfill_sidecar_segment
+    addi    a3, sp, L + 80
     call    lantern_node_side_end
-    sd      a0, (L + 80)(sp)
     ld      a0, Node_db(s1)
     add     a0, s1, a0
     addi    a1, sp, L
@@ -4464,7 +4477,7 @@ END_FUNCTION lantern_node_archive
  * Locals: L a DbRecord, L+80 the offset, L+88 the BufferId.
  */
 LOCAL_FUNCTION lantern_node_db_put
-    ENTER 96
+    ENTER 112
     sd      a0, L(sp)
     sd      a3, (L + 8)(sp)
     sd      zero, (L + 16)(sp)
@@ -4480,7 +4493,14 @@ LOCAL_FUNCTION lantern_node_db_put
     ld      t1, Node_db_block_segment(s1)
     beq     t0, t1, 1f
     mv      a0, t0
+    sd      a0, (L + 96)(sp)
+    addi    a0, sp, L + 96
+    addi    a1, s1, Node_db_block_segment
+    addi    a2, s1, Node_backfill_segment
+    addi    a3, sp, L + 80
     call    lantern_node_seg_end
+    ld      t0, (L + 96)(sp)
+    ld      a0, (L + 80)(sp)
     sd      t0, Node_db_block_segment(s1)
     sd      a0, Node_db_block_end(s1)
 1:  ld      t0, Node_db_block_end(s1)
@@ -4508,7 +4528,7 @@ LOCAL_FUNCTION lantern_node_db_put
     bne     t2, t3, 2f
     sd      t1, Node_backfill_end(s1)
 2:  li      a0, LANTERN_OK
-9:  LEAVE 96
+9:  LEAVE 112
 END_FUNCTION lantern_node_db_put
 
 /*
