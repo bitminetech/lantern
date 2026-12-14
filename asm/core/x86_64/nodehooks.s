@@ -7611,19 +7611,22 @@ LOCAL_FUNCTION lantern_e1v_match
     ret
 END_FUNCTION lantern_e1v_match
 
-/* rax = 1 when the 72 bytes at rdi and rsi are equal, else 0. Uses rcx, rdx. */
+/* Compare 72 public bytes. Write the equality flag through the third pointer. */
 LOCAL_FUNCTION lantern_e1v_same
     UNWIND_END_PROLOGUE
     xor     %ecx, %ecx
 1:  mov     (%rdi,%rcx), %rax
     cmp     (%rsi,%rcx), %rax
     jne     9f
-    add     $8, %ecx
-    cmp     $Eth1Data__mem, %ecx
+    add     $8, %rcx
+    cmp     $Eth1Data__mem, %rcx
     jb      1b
     mov     $1, %eax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 9:  xor     %eax, %eax
+    mov     %rax, (%rdx)
     ret
 END_FUNCTION lantern_e1v_same
 
@@ -7758,7 +7761,9 @@ SPEC_FUNCTION node_produce_eth1
     add     S7(%rsp), %rdi
     imul    $Eth1Data__mem, S9(%rsp), %rsi
     add     S7(%rsp), %rsi
+    lea     (L + 232)(%rsp), %rdx
     call    lantern_e1v_same
+    mov     (L + 232)(%rsp), %rax
     test    %rax, %rax
     jnz     7f
     incq    (L + 32)(%rsp)
@@ -7773,7 +7778,9 @@ SPEC_FUNCTION node_produce_eth1
     add     S7(%rsp), %rdi
     imul    $Eth1Data__mem, S9(%rsp), %rsi
     add     S7(%rsp), %rsi
+    lea     (L + 232)(%rsp), %rdx
     call    lantern_e1v_same
+    mov     (L + 232)(%rsp), %rax
     add     %rax, (L + 24)(%rsp)
     incq    (L + 32)(%rsp)
     jmp     6b
@@ -7798,7 +7805,9 @@ SPEC_FUNCTION node_produce_eth1
     je      81f
     mov     S7(%rsp), %rdi
     mov     %r13, %rsi
+    lea     (L + 232)(%rsp), %rdx
     call    lantern_e1v_same
+    mov     (L + 232)(%rsp), %rax
     add     %rax, (L + 24)(%rsp)
     addq    $Eth1Data__mem, S7(%rsp)
     decq    S8(%rsp)
@@ -8157,19 +8166,22 @@ END_FUNCTION lantern_produce_takes_slashing
 .endif
 .set PB_ATT_FIXED, 228 + PB_ATT_COMMITTEE
 
-/* rax = 1 when the 128 bytes at rdi and rsi are equal, else 0. Uses rcx, rdx. */
+/* Compare 128 public bytes. Write the equality flag through the third pointer. */
 LOCAL_FUNCTION lantern_produce_same_data
     UNWIND_END_PROLOGUE
     xor     %ecx, %ecx
-1:  mov     (%rdi,%rcx), %rdx
-    cmp     (%rsi,%rcx), %rdx
-    jne     2f
+1:  mov     (%rdi,%rcx), %rax
+    cmp     (%rsi,%rcx), %rax
+    jne     9f
     add     $8, %rcx
     cmp     $128, %rcx
     jb      1b
     mov     $1, %eax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
-2:  xor     %eax, %eax
+9:  xor     %eax, %eax
+    mov     %rax, (%rdx)
     ret
 END_FUNCTION lantern_produce_same_data
 
@@ -8246,7 +8258,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     %r12, %rsi
     mov     (L + 8)(%rsp), %rdi
     mov     %rcx, (L + 16)(%rsp)
+    lea     (L + 32)(%rsp), %rdx
     call    lantern_produce_same_data
+    mov     (L + 32)(%rsp), %rax
     mov     (L + 16)(%rsp), %rcx
     test    %rax, %rax
     jz      25f
@@ -8336,7 +8350,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     cmp     %rcx, DraftAggregate_committee_index(%rsi)
     jne     65f
     mov     S9(%rsp), %rdi
+    lea     (L + 32)(%rsp), %rdx
     call    lantern_produce_same_data
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      65f
     mov     S10(%rsp), %r8

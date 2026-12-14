@@ -47,6 +47,55 @@ LOCAL_FUNCTION lantern_node_fork
     ret
 END_FUNCTION lantern_node_fork
 
+/* The caller supplies a contiguous table and a three-word query
+ * (handle, count, stride). The output index occupies the following word.
+ * Event and notice reuse the 48-byte current-slot temporary between calls.
+ * Form an entry address only after ruling out the missing-index sentinel. */
+.macro NODE_LOOKUP lookup, part, width, slot, miss
+    str     x0, [sp, #(\slot)]
+    PART    x0, x9, x19, \part
+    str     x9, [sp, #(\slot + 8)]
+    .if \part == Node_streams
+    ldr     x9, [x19, #Node_stream_bytes]
+    .else
+    mov     x9, #\width
+    .endif
+    str     x9, [sp, #(\slot + 16)]
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      \lookup
+    ldr     x0, [sp, #(\slot + 24)]
+    cmn     x0, #1
+    b.eq    \miss
+    ldr     x9, [sp, #(\slot + 16)]
+    ldr     x1, [x19, #(\part)]
+    madd    x1, x9, x0, x1
+    add     x1, x19, x1
+.endm
+
+/* The three Node tables store the handle in the first word of each entry. */
+.if NodePeer_handle | NodeMessage_handle | NodeStream_handle
+.error "Node handle offset changed"
+.endif
+.macro NODE_FIND_HANDLE
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
+    b       1b
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
+.endm
+
 /* Select the operation fork from the validation fork and topic. */
 LOCAL_FUNCTION lantern_node_op_fork
     UNWIND_END_PROLOGUE
@@ -5650,9 +5699,7 @@ LOCAL_FUNCTION lantern_node_event
     bl      lantern_node_work
     LEAVE (NODE_FORK_LOCALS + 48 + NODE_CURRENT_SLOT_BYTES)
 6221: ldr   x0, [x21, #NodeAction_target]
-    bl      lantern_node_find_message
-    cmn     x0, #1
-    b.eq    79f
+    NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, (L + 48), 79f
     mov     x22, x1
     ldr     x10, [x21, #NodeEvent_result]
     cmp     x10, #LANTERN_INVALID_FUTURE_SLOT
@@ -5670,9 +5717,7 @@ LOCAL_FUNCTION lantern_node_event
 623: cmp    x9, #NODE_WORK_SERVE               /* SERVE: the chunk to its stream, then the next block or the close */
     b.ne    63f
     ldr     x0, [x21, #NodeAction_target]
-    bl      lantern_node_find_stream
-    cmn     x0, #1
-    b.eq    69f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + 48), 69f
     mov     x22, x1
     ldr     x9, [x21, #NodeEvent_result]
     cbnz    x9, 68f
@@ -5739,9 +5784,7 @@ LOCAL_FUNCTION lantern_node_event
     ldr     x0, [x21, #NodeAction_state_b]     /* the proposer state: 1 use less, or it goes */
     bl      lantern_node_gossip_state_done
 64: ldr     x0, [x21, #NodeAction_target]
-    bl      lantern_node_find_message
-    cmn     x0, #1
-    b.eq    66f
+    NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, (L + 48), 66f
     mov     x22, x1
     cmp     x25, #LIBP2P_ACCEPT
     b.ne    65f
@@ -6282,43 +6325,16 @@ LOCAL_FUNCTION lantern_node_out_consume
     UNFRAME 16
 END_FUNCTION lantern_node_out_consume
 
-/* x0 = the index of the peer of libp2p handle x0, or 2^64 - 1; x1 = its entry. Uses x9-x11. */
+/* Find the first matching peer handle in the supplied table. */
 LOCAL_FUNCTION lantern_node_find_peer
     UNWIND_END_PROLOGUE
-    PART    x1, x10, x19, Node_peers
-    mov     x9, #0
-1:  cmp     x9, x10
-    b.hs    2f
-    ldr     x11, [x1, #NodePeer_handle]
-    cmp     x11, x0
-    b.eq    3f
-    add     x1, x1, #NodePeer__mem
-    add     x9, x9, #1
-    b       1b
-2:  mov     x0, #-1
-    ret
-3:  mov     x0, x9
-    ret
+    NODE_FIND_HANDLE
 END_FUNCTION lantern_node_find_peer
 
-/* x0 = the index of the stream of libp2p handle x0, or 2^64 - 1; x1 = its entry. Uses x9-x12. */
+/* Find the first matching stream handle in the supplied table. */
 LOCAL_FUNCTION lantern_node_find_stream
     UNWIND_END_PROLOGUE
-    PART    x1, x10, x19, Node_streams
-    ldr     x12, [x19, #Node_stream_bytes]
-    mov     x9, #0
-1:  cmp     x9, x10
-    b.hs    2f
-    ldr     x11, [x1, #NodeStream_handle]
-    cmp     x11, x0
-    b.eq    3f
-    add     x1, x1, x12
-    add     x9, x9, #1
-    b       1b
-2:  mov     x0, #-1
-    ret
-3:  mov     x0, x9
-    ret
+    NODE_FIND_HANDLE
 END_FUNCTION lantern_node_find_stream
 
 /* Removes the stream entry x0, its NodeResponse free: the last entry takes its place. */
@@ -7628,23 +7644,10 @@ END_FUNCTION lantern_node_serve
 
 /* ------------------------------------------------------------ gossip */
 
-/* x0 = the index of the message of libp2p handle x0, or 2^64 - 1; x1 = its entry. Uses x9-x11. */
+/* Find the first matching message handle in the supplied table. */
 LOCAL_FUNCTION lantern_node_find_message
     UNWIND_END_PROLOGUE
-    PART    x1, x10, x19, Node_messages
-    mov     x9, #0
-1:  cmp     x9, x10
-    b.hs    2f
-    ldr     x11, [x1, #NodeMessage_handle]
-    cmp     x11, x0
-    b.eq    3f
-    add     x1, x1, #NodeMessage__mem
-    add     x9, x9, #1
-    b       1b
-2:  mov     x0, #-1
-    ret
-3:  mov     x0, x9
-    ret
+    NODE_FIND_HANDLE
 END_FUNCTION lantern_node_find_message
 
 /* Removes the message entry x0: the last entry takes its place. */
@@ -9446,17 +9449,15 @@ END_FUNCTION lantern_node_message_bytes
 
 /* The MESSAGE_STATUS x0 of libp2p: lantern_node_message_run of its message's entry, when the node holds one. Locals: the status. */
 LOCAL_FUNCTION lantern_node_message_status
-    FRAME 16
+    FRAME (16 + 32)
     ldr     x9, [x0, #LIBP2P_ACT_STATUS]
     str     x9, [sp, #16]
     ldr     x0, [x0, #LIBP2P_ACT_HANDLE]
-    bl      lantern_node_find_message
-    cmn     x0, #1
-    b.eq    9f
+    NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, (16 + 16), 9f
     mov     x0, x1
     ldr     x1, [sp, #16]
     bl      lantern_node_message_run
-9:  UNFRAME 16
+9:  UNFRAME (16 + 32)
 END_FUNCTION lantern_node_message_status
 
 /*
@@ -9629,12 +9630,10 @@ END_FUNCTION lantern_node_message_run
  * epoch, x27 a slot. Locals: L the node's Status (92).
  */
 LOCAL_FUNCTION lantern_node_peer_status
-    ENTER 96
+    ENTER (96 + 32)
     mov     x21, x1
     mov     x22, x2
-    bl      lantern_node_find_peer
-    cmn     x0, #1
-    b.eq    9f
+    NODE_LOOKUP lantern_node_find_peer, Node_peers, NodePeer__mem, (L + 96), 9f
     mov     x25, x1
     str     xzr, [x25, #NodePeer_fork_digest]
     add     x0, x25, #NodePeer_fork_digest
@@ -9710,7 +9709,7 @@ LOCAL_FUNCTION lantern_node_peer_status
     ldr     x9, [x25, #NodePeer_flags]
     bic     x9, x9, #NODE_PEER_STATUS
     str     x9, [x25, #NodePeer_flags]
-9:  LEAVE 96
+9:  LEAVE (96 + 32)
 END_FUNCTION lantern_node_peer_status
 
 /* x0 = the index of the node's stream in NODE_STREAM_OPENING of tag x0, or 2^64 - 1; x1 = its entry. Uses x9-x13. */
@@ -10006,7 +10005,7 @@ END_FUNCTION lantern_node_next_peer
  * the payload bytes read, L+72 the ByteList of the response bytes (lantern_node_stream_list).
  */
 LOCAL_FUNCTION lantern_node_response
-    ENTER 80
+    ENTER (80 + 32)
     mov     x21, x0
     ldr     x22, [x21, #NodeStream_method]
     ldr     x25, [x23]
@@ -10150,9 +10149,7 @@ LOCAL_FUNCTION lantern_node_response
 6:  cmp     x22, #REQRESP_METADATA
     b.ne    62f
     ldr     x0, [x21, #NodeStream_peer]     /* MetaData: the peer's custody */
-    bl      lantern_node_find_peer
-    cmn     x0, #1
-    b.eq    7f
+    NODE_LOOKUP lantern_node_find_peer, Node_peers, NodePeer__mem, (L + 80), 7f
     mov     x0, x1
     ldur    x1, [x26, #(24 + 17)]           /* custody_group_count */
     bl      lantern_node_peer_custody
@@ -10322,9 +10319,9 @@ LOCAL_FUNCTION lantern_node_response
     ldr     x9, [x21, #NodeStream_next]
     cbnz    x9, 80f
 90: mov     x0, #0
-    LEAVE 80
+    LEAVE (80 + 32)
 95: mov     x0, #1
-    LEAVE 80
+    LEAVE (80 + 32)
 85: str     x25, [x23]                      /* a bad chunk: a reset */
     mov     x0, #LIBP2P_EVENT_STREAM_RESET
     ldr     x1, [x21, #NodeStream_handle]
@@ -10332,7 +10329,7 @@ LOCAL_FUNCTION lantern_node_response
 80: mov     x0, x21
     bl      lantern_node_end_stream
     mov     x0, #0
-    LEAVE 80
+    LEAVE (80 + 32)
 END_FUNCTION lantern_node_response
 
 /*
@@ -11299,9 +11296,7 @@ LOCAL_FUNCTION lantern_node_notice
 10: cmp     x9, #LIBP2P_ACTION_PEER_DISCONNECTED
     b.ne    20f
     ldr     x0, [x21, #LIBP2P_ACT_PEER]
-    bl      lantern_node_find_peer
-    cmn     x0, #1
-    b.eq    19f
+    NODE_LOOKUP lantern_node_find_peer, Node_peers, NodePeer__mem, (L + (96 + 16)), 19f
     mov     x0, x1
     bl      lantern_node_drop_peer
 19: LEAVE (NODE_FORK_LOCALS + (96 + 16) + NODE_CURRENT_SLOT_BYTES)
@@ -11344,9 +11339,7 @@ LOCAL_FUNCTION lantern_node_notice
 30: cmp     x9, #LIBP2P_ACTION_STREAM_DATA
     b.ne    40f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]   /* request bytes: kept, then read */
-    bl      lantern_node_find_stream
-    cmn     x0, #1
-    b.eq    39f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + (96 + 16)), 39f
     mov     x22, x1
     mov     x0, x1                          /* its list: of its NodeResponse, else its own */
     bl      lantern_node_stream_list
@@ -11391,9 +11384,7 @@ LOCAL_FUNCTION lantern_node_notice
 40: cmp     x9, #LIBP2P_ACTION_STREAM_EOF
     b.ne    50f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]
-    bl      lantern_node_find_stream
-    cmn     x0, #1
-    b.eq    49f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + (96 + 16)), 49f
     ldr     x9, [x1, #NodeStream_state]
     cmp     x9, #NODE_STREAM_RESPONSE
     b.ne    41f
@@ -11412,9 +11403,7 @@ LOCAL_FUNCTION lantern_node_notice
 50: cmp     x9, #LIBP2P_ACTION_STREAM_RESET
     b.ne    59f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]
-    bl      lantern_node_find_stream
-    cmn     x0, #1
-    b.eq    59f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + (96 + 16)), 59f
     mov     x0, x1
     bl      lantern_node_end_stream
 59: LEAVE (NODE_FORK_LOCALS + (96 + 16) + NODE_CURRENT_SLOT_BYTES)

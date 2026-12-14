@@ -38,6 +38,7 @@ import LanternModels.ARM64.lantern_db_sizeImage
 import LanternModels.ARM64.lantern_decrease_balanceImage
 import LanternModels.ARM64.lantern_deposit_tree_rootImage
 import LanternModels.ARM64.lantern_e1_hash2Image
+import LanternModels.ARM64.lantern_e1v_sameImage
 import LanternModels.ARM64.lantern_finalized_slotImage
 import LanternModels.ARM64.lantern_get_active_validator_indicesImage
 import LanternModels.ARM64.lantern_get_balance_after_withdrawalsImage
@@ -106,6 +107,9 @@ import LanternModels.ARM64.lantern_metrics_observeImage
 import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
+import LanternModels.ARM64.lantern_node_find_messageImage
+import LanternModels.ARM64.lantern_node_find_peerImage
+import LanternModels.ARM64.lantern_node_find_streamImage
 import LanternModels.ARM64.lantern_node_forkImage
 import LanternModels.ARM64.lantern_node_max_blobsImage
 import LanternModels.ARM64.lantern_node_max_blocksImage
@@ -118,6 +122,7 @@ import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_node_store_slotImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
+import LanternModels.ARM64.lantern_produce_same_dataImage
 import LanternModels.ARM64.lantern_pubkey_cache_initImage
 import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_saturating_subImage
@@ -143,6 +148,7 @@ import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
 import LanternProofs.ARM64.Helpers
+import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.SszCall
@@ -222,6 +228,7 @@ import LanternProofs.ARM64.lantern_db_size.Replay
 import LanternProofs.ARM64.lantern_decrease_balance.Equal
 import LanternProofs.ARM64.lantern_deposit_tree_root.Equal
 import LanternProofs.ARM64.lantern_e1_hash2.Equal
+import LanternProofs.ARM64.lantern_e1v_same.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Execution
 import LanternProofs.ARM64.lantern_finalized_slot.Replay
@@ -357,6 +364,9 @@ import LanternProofs.ARM64.lantern_node_eth1_check.Placement
 import LanternProofs.ARM64.lantern_node_eth1_check.Publish
 import LanternProofs.ARM64.lantern_node_eth1_check.Select
 import LanternProofs.ARM64.lantern_node_eth1_reach.Equal
+import LanternProofs.ARM64.lantern_node_find_message.Equal
+import LanternProofs.ARM64.lantern_node_find_peer.Equal
+import LanternProofs.ARM64.lantern_node_find_stream.Equal
 import LanternProofs.ARM64.lantern_node_fork.Equal
 import LanternProofs.ARM64.lantern_node_fork.Model
 import LanternProofs.ARM64.lantern_node_fork.Placement
@@ -398,6 +408,7 @@ import LanternProofs.ARM64.lantern_node_store_slot.Equal
 import LanternProofs.ARM64.lantern_node_store_slot.Model
 import LanternProofs.ARM64.lantern_node_store_slot.Placement
 import LanternProofs.ARM64.lantern_on_tick_per_slot.Equal
+import LanternProofs.ARM64.lantern_produce_same_data.Equal
 import LanternProofs.ARM64.lantern_pubkey_cache_init.Complete
 import LanternProofs.ARM64.lantern_pubkey_cache_init.Control
 import LanternProofs.ARM64.lantern_pubkey_cache_init.Equal
