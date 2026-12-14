@@ -2839,6 +2839,7 @@ lantern_zero_deltas(n, list) -> status
 
 - The initializer is the zero array in pinned [ETHLIB EpochRewards](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochRewards.lean#L121-L134).
 - [`ZeroDeltas.spec`](../../lean/Reference/LanternReference/ZeroDeltas.lean) describes the portable list layout and status checks. Its result lemma relates the zero bytes to the ETHLIB initializer.
+- Run `sh tests/runner/zero_deltas_reference.sh` to replay the 588 guarded cases used by each preset against the Lean reference. The shared generator supplies the native harness and the replay checks the initialized list, both failure statuses and rollback, the unchanged count input and size word, and the full input and output page contents. CI replays both 4 KiB and 16 KiB page layouts. The native harness checks page protections and ABI state.
 
 ### Proofs
 

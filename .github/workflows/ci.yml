@@ -105,6 +105,21 @@ jobs:
           name: zero-leaf-reference
           path: ${{ runner.temp }}/zero-leaf-reference/
           if-no-files-found: error
+      - name: Replay the guarded zero-deltas vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/zero-deltas-reference"
+          mkdir -p "$vectors"
+          for page in 4096 16384; do
+            python3 -I tests/generator/zero_deltas_vectors.py --reference --page-size "$page" > "$vectors/vectors-$page.bin"
+            sh tests/runner/zero_deltas_reference.sh "$vectors/vectors-$page.bin" > "$vectors/reference-$page.txt"
+            cat "$vectors/reference-$page.txt"
+          done
+          (cd "$vectors" && sha256sum vectors-*.bin reference-*.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-deltas-reference
+          path: ${{ runner.temp }}/zero-deltas-reference/
+          if-no-files-found: error
       - name: Generate and replay the Node builder vectors against Lean
         run: |
           vectors="$RUNNER_TEMP/node-builders-vectors"
