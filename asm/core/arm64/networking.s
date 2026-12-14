@@ -1120,7 +1120,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     x0, x20                         /* verify_attestation_payload_status(store, data, block_payload_statuses) */
     add     x1, x21, #SingleAttestation_data
     ldr     x2, [sp, #(L + 16)]
+    NODE    x0, x0, x2
+    add     x2, sp, #(L + 16)
     bl      lantern_verify_attestation_payload_status
+    ldr     x0, [sp, #(L + 16)]
     cbnz    x0, 6f
 .endif
     add     x0, x19, #Seen_keys            /* seen.attestation_validator_epochs.add(...) */
@@ -1571,7 +1574,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     x0, x20                         /* verify_attestation_payload_status(store, data, block_payload_statuses) */
     add     x1, x26, #Attestation_data
     ldr     x2, [sp, #(L + 48)]
+    NODE    x0, x0, x2
+    add     x2, sp, #(L + 48)
     bl      lantern_verify_attestation_payload_status
+    ldr     x0, [sp, #(L + 48)]
     cbnz    x0, 6f
 .endif
     add     x0, x19, #Seen_keys            /* seen: the aggregator epoch and the bits of the data root */
@@ -2625,33 +2631,36 @@ LOCAL_FUNCTION lantern_verify_execution_requests_limits
     ret
 END_FUNCTION lantern_verify_execution_requests_limits
 
-/*
- * x0 = 0 when the payload status attested by the AttestationData x1 of the block of node x2 of store x0
- * is consistent (verify_attestation_payload_status), else LANTERN_GOSSIP_IGNORE or LANTERN_GOSSIP_REJECT. A leaf.
- */
+/* Gloas payload validation for a resolved BlockNode and AttestationData.
+ * Publish the gossip outcome separately from the call status. */
 LOCAL_FUNCTION lantern_verify_attestation_payload_status
     UNWIND_END_PROLOGUE
-    NODE    x9, x0, x2
-    ldr     x10, [x9, #BlockNode_slot]
-    ldr     x11, [x1, #AttestationData_slot]
-    ldr     x12, [x1, #AttestationData_index]
-    cmp     x10, x11                        /* [REJECT] a same-slot attestation attests with index 0 */
-    b.ne    1f
-    cbnz    x12, 5f
-1:  cmp     x12, #1                         /* index 1 only: */
-    b.ne    8f
-    ldr     x10, [x9, #BlockNode_payload_verified]  /* [IGNORE] the payload envelope is seen and verified */
-    cbz     x10, 4f
-    ldr     x10, [x9, #BlockNode_payload_status]    /* block_payload_statuses.get(root, NOT_VALIDATED) */
-    cmp     x10, #PAYLOAD_STATUS_NOT_VALIDATED      /* [IGNORE] the attested payload is optimistic */
-    b.eq    4f
-    cmp     x10, #PAYLOAD_STATUS_INVALIDATED        /* [REJECT] the attested payload is invalid */
+    ldr     x3, [x1, #AttestationData_index]
+    cbz     x3, 8f
+    ldr     x4, [x0, #BlockNode_slot]
+    ldr     x5, [x1, #AttestationData_slot]
+    cmp     x4, x5
     b.eq    5f
-8:  mov     x0, #0
+    cmp     x3, #1
+    b.ne    8f
+    ldr     x4, [x0, #BlockNode_payload_verified]
+    cbz     x4, 4f
+    ldr     x4, [x0, #BlockNode_payload_status]
+    cmp     x4, #PAYLOAD_STATUS_NOT_VALIDATED
+    b.eq    4f
+    cmp     x4, #PAYLOAD_STATUS_INVALIDATED
+    b.eq    5f
+8:  mov     x3, #0
+    str     x3, [x2]
+    mov     x0, #0
     ret
-4:  mov     x0, #LANTERN_GOSSIP_IGNORE
+4:  mov     x3, #LANTERN_GOSSIP_IGNORE
+    str     x3, [x2]
+    mov     x0, #0
     ret
-5:  mov     x0, #LANTERN_GOSSIP_REJECT
+5:  mov     x3, #LANTERN_GOSSIP_REJECT
+    str     x3, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_verify_attestation_payload_status
 .endif

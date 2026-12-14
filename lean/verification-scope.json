@@ -4599,6 +4599,42 @@
           ]
         }
       },
+      "lantern_verify_attestation_payload_status": {
+        "contract": "Lantern.Reference.VerifyAttestationPayloadStatus",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_verify_attestation_payload_status.equal",
+          "step_bound": "Lantern.X86_64.lantern_verify_attestation_payload_status.stepBound",
+          "machine": "Lantern.X86_64.lantern_verify_attestation_payload_status.machine",
+          "public_trace": "Lantern.X86_64.lantern_verify_attestation_payload_status.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_verify_attestation_payload_status.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_verify_attestation_payload_status.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_verify_attestation_payload_status.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_verify_attestation_payload_status.equal",
+          "step_bound": "Lantern.ARM64.lantern_verify_attestation_payload_status.stepBound",
+          "machine": "Lantern.ARM64.lantern_verify_attestation_payload_status.machine",
+          "public_trace": "Lantern.ARM64.lantern_verify_attestation_payload_status.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_verify_attestation_payload_status.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_verify_attestation_payload_status.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_verify_attestation_payload_status.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_verify_attestation_payload_status.equal",
+          "step_bound": "Lantern.RISCV64.lantern_verify_attestation_payload_status.stepBound",
+          "machine": "Lantern.RISCV64.lantern_verify_attestation_payload_status.machine",
+          "public_trace": "Lantern.RISCV64.lantern_verify_attestation_payload_status.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_verify_attestation_payload_status.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_verify_attestation_payload_status.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_verify_attestation_payload_status.Equal"
+          ]
+        }
+      },
       "lantern_node_peer_serves": {
         "contract": "Lantern.Reference.NodePeerServes",
         "x86_64": {

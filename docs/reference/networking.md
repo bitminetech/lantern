@@ -1962,7 +1962,7 @@ lantern_validate_beacon_aggregate_and_proof_gossip(seen, store, signed_aggregate
 - is_non_strict_superset skips a seen bitfield of another length, where the spec's `zip(strict=True)` raises.
 - `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, phase0 to capella: the slot is within `ATTESTATION_PROPAGATION_SLOT_RANGE` of the current slot (is_within_slot_range). Deneb and later: the slot is not in the future and its epoch is the current or previous epoch.
 - `beacon_aggregate_and_proof`, phase0 to deneb: the committee index is `data.index`, and `aggregate_data_roots` is keyed by the data root alone. Electra and later key it by the data root and the committee index.
-- `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, gloas: `data.index` is 0 or 1, and verify_attestation_payload_status runs after the finalized checkpoint check; `block_payload_statuses` is the node's `payload_status`.
+- `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, gloas: `data.index` is 0 or 1, and `lantern_verify_attestation_payload_status` runs after the finalized checkpoint check. Pass the resolved node, attestation data and an aligned local output word. Read the gossip result from that word. The node supplies `payload_status`.
 - `beacon_aggregate_and_proof`: the `SeenBits` entry holds the target epoch in `b`, for lantern_seen_prune; the data root fixes the target epoch, so an entry matches the same messages.
 - `beacon_attestation`: the attester's signature check takes the answer of the SigTable of the store's config's PubkeyCache when it holds the same key, signing root and signature (lantern_verify_signed_cached).
 - Reads the config values of the store's copy.
@@ -2024,7 +2024,7 @@ lantern_validate_beacon_attestation_gossip(seen, store, attestation, current_tim
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
 - `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, phase0 to capella: the slot is within `ATTESTATION_PROPAGATION_SLOT_RANGE` of the current slot (is_within_slot_range). Deneb and later: the slot is not in the future and its epoch is the current or previous epoch.
 - `beacon_attestation_{subnet_id}`, phase0 to deneb: the message is an `Attestation`. It has exactly one aggregation bit set and as many bits as the committee; the participant is the committee member at the set bit, and is_valid_indexed_attestation checks its one signature.
-- `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, gloas: `data.index` is 0 or 1, and verify_attestation_payload_status runs after the finalized checkpoint check; `block_payload_statuses` is the node's `payload_status`.
+- `beacon_attestation_{subnet_id}` and `beacon_aggregate_and_proof`, gloas: `data.index` is 0 or 1, and `lantern_verify_attestation_payload_status` runs after the finalized checkpoint check. Pass the resolved node, attestation data and an aligned local output word. Read the gossip result from that word. The node supplies `payload_status`.
 - Reads the config values of the store's copy.
 
 ### Function never
@@ -3836,44 +3836,67 @@ lantern_verify_execution_requests_limits(execution_requests) -> status
 
 ## Function `lantern_verify_attestation_payload_status`
 
-verify_attestation_payload_status of the gloas p2p spec.
+Check the Gloas attestation payload after resolving the attested block.
 
 ### Signature
 
 ```
-lantern_verify_attestation_payload_status(store, data, node) -> result
+lantern_verify_attestation_payload_status(node, data, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
-| `data` | input | `AttestationData` |
-| `node` | input | u64 in a register: the index of the node of `data.beacon_block_root` |
+| `node` | input | Pointer to the first 280 bytes of the resolved block node |
+| `data` | input | Pointer to the 16-byte slot and index prefix of `AttestationData` |
+| `out` | output | Pointer to a little-endian u64 gossip result |
+
+### Returns
+
+- `LANTERN_OK` (0) for every completed check. Read the validation outcome from `out`.
+
+### Caller must
+
+- Resolve `data.beacon_block_root` to the corresponding node. Validate the Gloas index before using this check for gossip.
+- Supply eight-byte aligned readable inputs and an exclusive writable output disjoint from the inputs, code, constants and callee stack. Use public data and little-endian u64 fields.
+- Supply the block slot at node offset 64, payload status at 208 and verified flag at 272. Supply the vote slot at data offset 0 and index at 8.
 
 ### Function does
 
-- Returns 0 when the attested payload status is consistent with the block's payload, else `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT` for the first failed check, in spec order.
-- `block_payload_statuses[root]` is the node's `payload_status`: on_execution_payload_envelope writes the payload's status there, and lantern_store_payload_status an `INVALIDATED` one; a node with no verified payload fails the check before it.
+- Write 0 for index zero. Otherwise reject a same-slot vote. For a different slot, only index one needs a payload check. Other indices yield 0 here.
+- Ignore an unseen envelope (zero verified flag) before checking status. Ignore an optimistic payload (tag 2), reject an invalidated payload (tag 1), and otherwise write 0.
+- Encode ignore as `LANTERN_GOSSIP_IGNORE` (44) and reject as `LANTERN_GOSSIP_REJECT` (45).
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the previous output, writes outside it, retains pointers, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 21 instructions on x86-64, 19 on ARM64 and 18 on RISC-V.
 
 ### ABI
 
 - Role: L1.
 - Symbol: `lantern_verify_attestation_payload_status`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `store`, `data`, `node`.
+- Registers it changes on ARM64 are x0 and x3 to x5, on x86-64 rax, rcx and r8, and on RISC-V a0 and t0 to t2.
+- Argument order: `node`, `data`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/VerifyAttestationPayloadStatus.lean) proves agreement with ETHLIB's `attestationPayloadOutcome` given successful block lookup. The [vectors](../../tests/generator/verify_attestation_payload_status.py) exercise all seven paths. [Lean](../../tests/runner/lean/VerifyAttestationPayloadStatusVectors.lean) checks both presets and the [runner](../../tests/runner/verify_attestation_payload_status.c) checks output, input guards and preserved registers.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_verify_attestation_payload_status/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_verify_attestation_payload_status/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_verify_attestation_payload_status/Statement.lean) cover the outcome, frame, bounded execution and public traces.
+- The [linked checker](../../tests/runner/check_verify_attestation_payload_status_linked.py) binds the helper body and both Gloas gossip call sites.
 
 ## Function `lantern_seen_add_bits`
 

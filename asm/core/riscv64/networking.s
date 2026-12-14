@@ -1161,7 +1161,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mv      a0, s2                          # verify_attestation_payload_status(store, data, block_payload_statuses)
     addi    a1, s3, SingleAttestation_data
     ld      a2, (L + 16)(sp)
+    NODE    a0, a0, a2
+    addi    a2, sp, (L + 16)
     call    lantern_verify_attestation_payload_status
+    ld      a0, (L + 16)(sp)
     bnez    a0, 6f
 .endif
     addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
@@ -1611,7 +1614,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mv      a0, s2                          # verify_attestation_payload_status(store, data, block_payload_statuses)
     addi    a1, s8, Attestation_data
     ld      a2, (L + 48)(sp)
+    NODE    a0, a0, a2
+    addi    a2, sp, (L + 48)
     call    lantern_verify_attestation_payload_status
+    ld      a0, (L + 48)(sp)
     bnez    a0, 6f
 .endif
     addi    a0, s1, Seen_keys              # seen: the aggregator epoch and the bits of the data root
@@ -2644,33 +2650,44 @@ LOCAL_FUNCTION lantern_verify_execution_requests_limits
     ret
 END_FUNCTION lantern_verify_execution_requests_limits
 
-/*
- * a0 = 0 when the payload status attested by the AttestationData a1 of the block of node a2 of store a0
- * is consistent (verify_attestation_payload_status), else LANTERN_GOSSIP_IGNORE or LANTERN_GOSSIP_REJECT.
- * A leaf; uses t0-t3, a6, a7.
- */
+/* Gloas payload validation for a resolved BlockNode and AttestationData.
+ * Publish the gossip outcome separately from the call status. */
 LOCAL_FUNCTION lantern_verify_attestation_payload_status
     UNWIND_END_PROLOGUE
-    NODE    t0, a0, a2
-    ld      t1, BlockNode_slot(t0)
+    .option push
+    .option norvc
+    ld      t0, AttestationData_index(a1)
+    beq     t0, zero, 8f
+    ld      t1, BlockNode_slot(a0)
     ld      t2, AttestationData_slot(a1)
-    ld      t3, AttestationData_index(a1)
-    bne     t1, t2, 1f                      # [REJECT] a same-slot attestation attests with index 0
-    bnez    t3, 5f
-1:  li      t1, 1                           # index 1 only:
-    bne     t3, t1, 8f
-    ld      t1, BlockNode_payload_verified(t0)  # [IGNORE] the payload envelope is seen and verified
-    beqz    t1, 4f
-    ld      t1, BlockNode_payload_status(t0)    # block_payload_statuses.get(root, NOT_VALIDATED)
-    li      t2, PAYLOAD_STATUS_NOT_VALIDATED    # [IGNORE] the attested payload is optimistic
-    beq     t1, t2, 4f
-    li      t2, PAYLOAD_STATUS_INVALIDATED      # [REJECT] the attested payload is invalid
     beq     t1, t2, 5f
-8:  li      a0, 0
+    li      t2, 1
+    bne     t0, t2, 8f
+    ld      t1, BlockNode_payload_verified(a0)
+    beq     t1, zero, 4f
+    ld      t1, BlockNode_payload_status(a0)
+    li      t2, PAYLOAD_STATUS_NOT_VALIDATED
+    beq     t1, t2, 4f
+    li      t2, PAYLOAD_STATUS_INVALIDATED
+    beq     t1, t2, 5f
+8:  li      t0, 0
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-4:  li      a0, LANTERN_GOSSIP_IGNORE
+    .option push
+    .option norvc
+4:  li      t0, LANTERN_GOSSIP_IGNORE
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-5:  li      a0, LANTERN_GOSSIP_REJECT
+    .option push
+    .option norvc
+5:  li      t0, LANTERN_GOSSIP_REJECT
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_verify_attestation_payload_status
 .endif
