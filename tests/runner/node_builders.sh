@@ -71,6 +71,14 @@ case $action in
                 riscv64:*) emulator=qemu-riscv64 ;;
             esac
         fi
+        vectors_dir=${NODE_BUILDERS_VECTOR_DIR:-}
+        if [ -z "$vectors_dir" ]; then
+            vectors_dir=$(mktemp -d)
+            trap 'rm -rf "$vectors_dir"' EXIT
+            python=python3
+            command -v "$python" >/dev/null 2>&1 || python=python
+            "$python" -I tests/generator/node_builders.py "$vectors_dir"
+        fi
         for preset in mainnet minimal; do
             for variant in $variants; do
                 variant_suffix=
@@ -78,14 +86,15 @@ case $action in
                 printf '%s %s %s ' "$target" "$preset" "$variant"
                 binary=$build/node-builders-$preset$variant_suffix$suffix
                 chmod +x "$binary"
+                vectors=$vectors_dir/node-builders-vectors-$preset.bin
                 if [ "$action" = mapped ]; then
                     set --
                     for fork in phase0 altair bellatrix capella deneb electra fulu gloas; do
                         set -- "$@" "build/$source_target/node-builders-$preset-$fork.bin"
                     done
-                    $emulator "$binary" "$@"
+                    $emulator "$binary" "$vectors" "$@"
                 else
-                    $emulator "$binary"
+                    $emulator "$binary" "$vectors"
                 fi
             done
         done ;;

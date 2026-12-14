@@ -2296,6 +2296,8 @@ lantern_node_builders(state, out) -> status
 
 ### Test vectors
 
+- The [generator](../../tests/generator/node_builders.py) writes one binary corpus per preset. Each has 31 vectors spanning all eight forks, empty and populated Gloas views at several aligned offsets, two paint settings, and seven caller fixtures. Each vector supplies the initial state bytes, status and complete 24-byte expected output. The expected results follow the pinned ETHLIB fork availability and the portable layout documented above.
+- The [reference replay](../../tests/runner/node_builders_reference.sh) checks every generated vector against the Lean entry and result predicates. Its admission check constructs witnesses using ETHLIB's typed `Builders` and `Builder` fields. It checks fork-specific status and all output bytes, including the painted output before Gloas. CI sends the checked corpus to the native runners.
 - The [direct ABI and caller suite](../../tests/runner/node_builders.sh) tests every fork, both presets, empty and populated Gloas states, chunk continuation with relocated state and scratch buffers, filtering by index and public key, and scratch exhaustion before and after allocating the selection bitmap. Guarded checks exercise the leaf bytes mapped from each linked target against read-only state with red zones around the output. The ABI harness verifies the x87 control word and FPCR with non-default settings.
 
 ## Function `lantern_node_weights`

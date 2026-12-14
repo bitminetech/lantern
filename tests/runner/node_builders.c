@@ -53,15 +53,13 @@ enum {
     API_ENTRY = 8192, ENTRY_CURSOR = 48, API_BUILDERS = 80,
     WORK_API_CHUNK = 20, EVENT_RESULT = 72, EVENT_API = 200, EVENT_BYTES = EVENT_API + 616,
     STREAM_DONE = 1024, STREAM_HTTP10 = 2,
-    ITEM_BYTES = 96, STATE_SLOT = 48, STATE_ROOM = 0x330000, RESULT_BYTES = 24
+    STATE_ROOM = 0x330000, RESULT_BYTES = 24, REQUEST_BYTES = 24 + 4 * 64
 };
-#if BUILDERS_MAINNET
-enum { BUILDERS_REF = 0x29c4f8, NEXT_REF = 0x29d710, GLOAS_FIXED = 0x2fd740 };
-static const size_t fixed[] = {0x2901e8, 0x29c258, 0x29c268, 0x29c288, 0x29c288, 0x29c2e8, 0x29c4e8, GLOAS_FIXED};
-#else
-enum { BUILDERS_REF = 0x2978, NEXT_REF = 0x2d18, GLOAS_FIXED = 0x3948 };
-static const size_t fixed[] = {0x1be8, 0x2858, 0x2868, 0x2888, 0x2888, 0x28e8, 0x2968, GLOAS_FIXED};
-#endif
+struct vector {
+    uint64_t fork, control, stream, http10, scratch, extent, patches, status, request_size;
+    uint8_t before[RESULT_BYTES], after[RESULT_BYTES];
+    _Alignas(8) uint8_t request[REQUEST_BYTES];
+};
 
 static uint64_t get(const uint8_t *p) {
     uint64_t n;
@@ -73,29 +71,44 @@ static void put(uint8_t *p, uint64_t n) {
     memcpy(p, &n, sizeof n);
 }
 
-static size_t setup_state(uint8_t *state, unsigned fork, size_t items, size_t gap, unsigned paint) {
-    const size_t offset = fixed[fork] + gap;
-    const size_t end = offset + items * ITEM_BYTES;
-    const size_t extent = end + 32;
-    memset(state, 0, extent);
-    put(state, extent);
-    put(state + STATE_SLOT, 17);
-    if (fork == 7) {
-        put(state + BUILDERS_REF, offset);
-        put(state + BUILDERS_REF + 8, items);
-        put(state + NEXT_REF, end);
-        for (size_t i = 0; i < items; ++i) {
-            uint8_t *builder = state + offset + i * ITEM_BYTES;
-            builder[0] = (uint8_t)i;
-            builder[48] = (uint8_t)(i + 1);
-            memset(builder + 49, (int)(i + 2), 20);
-            memset(builder + 69, (int)paint, 3);
-            put(builder + 72, 10000 + i);
-            put(builder + 80, 0);
-            put(builder + 88, i % 2 ? UINT64_MAX : 900 + i);
-        }
+static int read_bytes(FILE *file, void *out, size_t size) {
+    return fread(out, 1, size, file) == size;
+}
+
+static int read_word(FILE *file, uint64_t *word) {
+    uint8_t bytes[8];
+    if (!read_bytes(file, bytes, sizeof bytes)) return 0;
+    *word = 0;
+    for (unsigned i = 0; i < sizeof bytes; ++i)
+        *word |= (uint64_t)bytes[i] << (8 * i);
+    return 1;
+}
+
+static int read_vector(FILE *file, struct vector *v, uint8_t *state) {
+    uint64_t *fields[] = {
+        &v->fork, &v->control, &v->stream, &v->http10, &v->scratch, &v->extent,
+        &v->patches, &v->status, &v->request_size
+    };
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i)
+        if (!read_word(file, fields[i])) return 0;
+
+    if (v->fork >= 8 || v->control > 1 || v->stream > 1 || v->http10 > 1 ||
+        v->extent == 0 || v->extent > STATE_ROOM || v->extent % 8 ||
+        (v->request_size != 0 && v->request_size != sizeof v->request) ||
+        !read_bytes(file, v->before, sizeof v->before) ||
+        !read_bytes(file, v->after, sizeof v->after) ||
+        !read_bytes(file, v->request, v->request_size)) return 0;
+
+    memset(state, 0, v->extent);
+    uint64_t next = 0;
+    for (uint64_t i = 0; i < v->patches; ++i) {
+        uint64_t offset, size;
+        if (!read_word(file, &offset) || !read_word(file, &size) ||
+            offset < next || offset > v->extent || size == 0 || size > v->extent - offset ||
+            !read_bytes(file, state + offset, size)) return 0;
+        next = offset + size;
     }
-    return extent;
+    return 1;
 }
 
 static size_t page_size(void) {
@@ -187,79 +200,57 @@ static int check_controls(struct abi_ctx *ctx, unsigned variant) {
 #endif
 }
 
-static int leaf_cases(uint8_t *readable, size_t usable, uint8_t *copy, const builder_leaf fn[8]) {
-    const struct {size_t count, gap;} cases[] = {{0, 0}, {0, 24}, {1, 0}, {17, 72}, {129, 16}};
-    for (unsigned fork = 0; fork < 8; ++fork) {
-        for (size_t j = 0; j < (fork == 7 ? sizeof cases / sizeof cases[0] : 1); ++j) {
-            for (unsigned paint = 0; paint < 2; ++paint) {
-                const size_t size = setup_state(copy, fork, cases[j].count, cases[j].gap, 0x32 + paint);
-                if (!protect_data(readable, usable, 1)) return 0;
-                uint8_t *state = paint ? readable : readable + usable - size;
-                memcpy(state, copy, size);
-                if (!protect_data(readable, usable, 0)) return 0;
-                _Alignas(8) uint8_t area[16 + RESULT_BYTES + 16];
-                uint8_t original[sizeof area];
-                memset(area, 0xc0 + (int)paint, sizeof area);
-                memcpy(original, area, sizeof area);
-                uint8_t *out = area + 16;
-                struct abi_ctx ctx = {
-                    .fn = (uintptr_t)fn[fork], .arg = {(uintptr_t)state, (uintptr_t)out},
-                    .paint = 4096
-                };
-                const int controls_ok = check_controls(&ctx, paint);
+static int leaf_case(uint8_t *readable, size_t usable, const uint8_t *copy,
+                     const builder_leaf fn[8], const struct vector *v) {
+    const size_t size = v->extent;
+    if (!protect_data(readable, usable, 1)) return 0;
+    uint8_t *state = v->control ? readable : readable + usable - size;
+    memcpy(state, copy, size);
+    if (!protect_data(readable, usable, 0)) return 0;
+    _Alignas(8) uint8_t area[16 + RESULT_BYTES + 16];
+    uint8_t redzone[16];
+    memset(redzone, v->before[0], sizeof redzone);
+    memcpy(area, redzone, sizeof redzone);
+    memcpy(area + 16 + RESULT_BYTES, redzone, sizeof redzone);
+    uint8_t *out = area + 16;
+    memcpy(out, v->before, RESULT_BYTES);
+    struct abi_ctx ctx = {
+        .fn = (uintptr_t)fn[v->fork], .arg = {(uintptr_t)state, (uintptr_t)out}, .paint = 4096
+    };
+    const int controls_ok = check_controls(&ctx, (unsigned)v->control);
 #if defined(__x86_64__)
-                const uint64_t stack_limit = 48 + 8;
+    const uint64_t stack_limit = 48 + 8;
 #else
-                const uint64_t stack_limit = 32;
+    const uint64_t stack_limit = 32;
 #endif
-                if (!controls_ok || ctx.stack > stack_limit || ctx.status != (fork == 7 ? 0u : 66u) || ctx.fault || memcmp(state, copy, size) ||
-                    memcmp(area, original, 16) || memcmp(area + 40, original + 40, 16))
-                    return 0;
-                if (fork < 7) {
-                    if (memcmp(area, original, sizeof area)) return 0;
-                } else if (get(out) != fixed[fork] + cases[j].gap || get(out + 8) != cases[j].count ||
-                           get(out + 16) != ITEM_BYTES) {
-                    return 0;
-                }
-            }
-        }
-    }
-    return 1;
+    return controls_ok && ctx.stack <= stack_limit && ctx.status == v->status && !ctx.fault &&
+           !memcmp(state, copy, size) && !memcmp(area, redzone, sizeof redzone) &&
+           !memcmp(area + 16 + RESULT_BYTES, redzone, sizeof redzone) &&
+           !memcmp(out, v->after, RESULT_BYTES);
 }
 
-static int stream_case(uint8_t *state, uint8_t *copy, unsigned fork, size_t count, int filter, int http10,
-                       size_t short_scratch) {
+static int stream_case(uint8_t *state, uint8_t *copy, const struct vector *v) {
     _Alignas(8) uint8_t node[API_ENTRY + 720] = {0}, scratch[2][4096], action[72] = {0};
     _Alignas(8) uint8_t event[EVENT_BYTES + 24 + 1024];
-    _Alignas(8) uint8_t request[24 + 4 * 64] = {0};
     char response[65536] = {0};
     size_t response_bytes = 0;
     uint8_t *entry = node + API_ENTRY;
-    const size_t state_size = setup_state(state, fork, count, 24, 0x71);
-    memcpy(copy, state, state_size);
+    const size_t state_size = v->extent, short_scratch = v->scratch;
+    const uint64_t offset = v->status ? 0 : get(v->after);
+    const size_t count = v->status ? 0 : get(v->after + 8);
+    const uint64_t stride = v->status ? 0 : get(v->after + 16);
+    const void *request = v->request_size ? v->request : NULL;
+    memcpy(state, copy, state_size);
     put(node, sizeof node);
     put(node + NODE_API, API_ENTRY);
     put(node + NODE_API + 8, 1);
     put(entry, 1);
     put(entry + 8, API_BUILDERS);
-    put(entry + 16, http10 ? STREAM_HTTP10 : 0);
-    put(entry + 32, fork);
+    put(entry + 16, v->http10 ? STREAM_HTTP10 : 0);
+    put(entry + 32, v->fork);
     put(entry + 648, 17);
     put(action, sizeof action);
     put(action + 16, WORK_API_CHUNK);
-    if (filter) {
-        put(request, sizeof request);
-        put(request + 8, 24);
-        put(request + 16, sizeof request - 24);
-        put(request + 24, 1);
-        put(request + 32, 0);
-        put(request + 88, 2);
-        request[104] = 66;
-        put(request + 152, 1);
-        put(request + 160, 128);
-        put(request + 216, 1);
-        put(request + 224, UINT64_MAX);
-    }
 
     for (unsigned i = 0; i < 256; ++i) {
         uint8_t *live_state = i % 2 ? copy : state;
@@ -269,23 +260,23 @@ static int stream_case(uint8_t *state, uint8_t *copy, unsigned fork, size_t coun
         memset(event, 0xb3, sizeof event);
         put(event, sizeof event);
         uint64_t status = NODE_RUN(node, NULL, NULL, action, live_state, NULL, NULL,
-                                   filter ? request : NULL, NULL, live_scratch, event);
+                                   request, NULL, live_scratch, event);
         const uint8_t *cursor = event + EVENT_API + 16;
         if (short_scratch) {
             const uint64_t bitmap = short_scratch == 16 ? 0 : 16;
-            return status == 1 && get(cursor + 16) == bitmap && get(cursor + 48) == GLOAS_FIXED + 24u &&
-                   get(cursor + 56) == count && get(cursor + 64) == ITEM_BYTES &&
+            return status == 1 && get(cursor + 16) == bitmap && get(cursor + 48) == offset &&
+                   get(cursor + 56) == count && get(cursor + 64) == stride &&
                    !memcmp(copy, state, state_size);
         }
         if (status || get(event + EVENT_RESULT)) {
-            fprintf(stderr, "chunk %u fork %u count %zu status %llu result %llu\n", i, fork, count,
+            fprintf(stderr, "chunk %u fork %u count %zu status %llu result %llu\n", i, (unsigned)v->fork, count,
                     (unsigned long long)status, (unsigned long long)get(event + EVENT_RESULT));
             return 0;
         }
-        if (memcmp(copy, state, state_size) || get(cursor + 16) != (filter ? 16u : 0u) ||
-            get(cursor + 48) != (fork == 7 ? GLOAS_FIXED + 24u : 0u) ||
-            get(cursor + 56) != (fork == 7 ? count : 0u) ||
-            get(cursor + 64) != (fork == 7 ? ITEM_BYTES : 0)) return 0;
+        if (memcmp(copy, state, state_size) || get(cursor + 16) != (request ? 16u : 0u) ||
+            get(cursor + 48) != offset ||
+            get(cursor + 56) != count ||
+            get(cursor + 64) != stride) return 0;
         const size_t emitted = get(event + EVENT_BYTES + 16);
         if (emitted > sizeof event - EVENT_BYTES - 24 || emitted >= sizeof response - response_bytes)
             return 0;
@@ -298,7 +289,7 @@ static int stream_case(uint8_t *state, uint8_t *copy, unsigned fork, size_t coun
             if (!count) return strstr(response, "\"data\":[]}") != NULL;
             if (i == 0 || !strstr(response, "\"index\":\"0\"") || !strstr(response, "\"index\":\"128\""))
                 return 0;
-            if (filter)
+            if (request)
                 return strstr(response, "\"index\":\"66\"") && !strstr(response, "\"index\":\"1\"");
             return strstr(response, "\"index\":\"1\"") != NULL;
         }
@@ -311,43 +302,59 @@ int main(int argc, char **argv) {
         BUILDER_LEAF(phase0), BUILDER_LEAF(altair), BUILDER_LEAF(bellatrix), BUILDER_LEAF(capella),
         BUILDER_LEAF(deneb), BUILDER_LEAF(electra), BUILDER_LEAF(fulu), BUILDER_LEAF(gloas)
     };
-    if (argc != 1 && argc != 9) return 2;
+    if (argc != 2 && argc != 10) return 2;
+    const int mapped = argc == 10;
+    FILE *file = fopen(argv[1], "rb");
+    uint8_t magic[8];
+    uint64_t preset, rows;
+    if (!file || !read_bytes(file, magic, sizeof magic) || memcmp(magic, "NODEBLD1", sizeof magic) ||
+        !read_word(file, &preset) || preset != BUILDERS_MAINNET ||
+        !read_word(file, &rows) || rows == 0) {
+        fprintf(stderr, "Invalid Node builder corpus: %s\n", argv[1]);
+        return 2;
+    }
     const size_t page = page_size();
     const size_t usable = (STATE_ROOM + page - 1) / page * page;
     uint8_t *readable = guarded_region(usable, page);
-    uint8_t *copy = malloc(STATE_ROOM);
-    if (!readable || !copy) return 2;
-    if (argc == 9) {
-        uint8_t *code = guarded_region(8 * page, page);
+    uint8_t *copy = malloc(STATE_ROOM), *state = malloc(STATE_ROOM);
+    if (!readable || !copy || !state) return 2;
+    uint8_t *code = NULL;
+    if (mapped) {
+        code = guarded_region(8 * page, page);
         if (!code || !protect_data(code + page, 8 * page, 1)) return 2;
         for (unsigned fork = 0; fork < 8; ++fork) {
             uint8_t *pc = code + (1 + fork) * page;
-            if (!load_body(argv[1 + fork], pc, page)) return 2;
+            if (!load_body(argv[2 + fork], pc, page)) return 2;
             fn[fork] = (builder_leaf)(uintptr_t)pc;
         }
-        const int leaf = leaf_cases(readable + page, usable, copy, fn);
-        release_region(code, 10 * page);
-        release_region(readable, usable + 2 * page);
-        free(copy);
-        printf("mapped builder leaves %s\n", leaf ? "PASS" : "FAIL");
-        return !leaf;
     }
-    const int leaf = leaf_cases(readable + page, usable, copy, fn);
+    int passed = 1;
+    unsigned streams = 0;
+    for (uint64_t i = 0; i < rows; ++i) {
+        struct vector v;
+        if (!read_vector(file, &v, copy)) {
+            fprintf(stderr, "Invalid Node builder vector %llu\n", (unsigned long long)i);
+            return 2;
+        }
+        if (!leaf_case(readable + page, usable, copy, fn, &v)) {
+            fprintf(stderr, "Node builder leaf failed for vector %llu\n", (unsigned long long)i);
+            passed = 0;
+        }
+        if (!mapped && v.stream) {
+            ++streams;
+            if (!stream_case(state, copy, &v)) {
+                fprintf(stderr, "Node builder stream failed for vector %llu\n", (unsigned long long)i);
+                passed = 0;
+            }
+        }
+    }
+    if (fgetc(file) != EOF || ferror(file)) return 2;
+    fclose(file);
+    if (mapped) release_region(code, 10 * page);
     release_region(readable, usable + 2 * page);
-    uint8_t *state = malloc(STATE_ROOM);
-    if (!state) return 2;
-    const int absent = stream_case(state, copy, 6, 0, 0, 0, 0);
-    const int empty = stream_case(state, copy, 7, 0, 0, 0, 0);
-    const int listed = stream_case(state, copy, 7, 129, 0, 0, 0);
-    const int filtered = stream_case(state, copy, 7, 129, 1, 0, 0);
-    const int old_http = stream_case(state, copy, 7, 129, 1, 1, 0);
-    const int short_bitmap = stream_case(state, copy, 7, 129, 1, 0, 16);
-    const int short_table = stream_case(state, copy, 7, 129, 1, 0, 40);
     free(copy);
     free(state);
-    printf("builder leaf %s, pre-Gloas %s, empty %s, listed %s, filtered %s, HTTP/1.0 %s, short scratch %s\n",
-           leaf ? "PASS" : "FAIL", absent ? "PASS" : "FAIL", empty ? "PASS" : "FAIL",
-           listed ? "PASS" : "FAIL", filtered ? "PASS" : "FAIL", old_http ? "PASS" : "FAIL",
-           short_bitmap && short_table ? "PASS" : "FAIL");
-    return !(leaf && absent && empty && listed && filtered && old_http && short_bitmap && short_table);
+    printf("%s builder leaf vectors %llu, stream vectors %u: %s\n",
+           mapped ? "mapped" : "linked", (unsigned long long)rows, streams, passed ? "PASS" : "FAIL");
+    return !passed;
 }
