@@ -650,7 +650,7 @@ END_FUNCTION lantern_verify_signed_cached
  * unknown). Locals: store, seen, root.
  */
 LOCAL_FUNCTION lantern_block_lookup
-    FRAME 32
+    FRAME 96
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
@@ -663,21 +663,21 @@ LOCAL_FUNCTION lantern_block_lookup
     ld      a2, BlockNode_payload_status(t2)
     ld      a3, BlockNode_slot(t2)
     li      a1, 2
-    UNFRAME 32
+    UNFRAME 96
 1:  ld      a0, 8(sp)
     ld      a1, 16(sp)
-    call    lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 32
     beqz    a0, 2f
     ld      a2, SeenBlock_payload_status(a0)
     ld      a3, SeenBlock_slot(a0)
     li      a0, -1
     li      a1, 1
-    UNFRAME 32
+    UNFRAME 96
 2:  li      a0, -1
     li      a1, 0
     li      a2, PAYLOAD_STATUS_NOT_VALIDATED
     li      a3, 0
-    UNFRAME 32
+    UNFRAME 96
 END_FUNCTION lantern_block_lookup
 
 /* ---------------------------------------------------------------- Gossip: operations */

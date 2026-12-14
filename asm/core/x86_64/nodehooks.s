@@ -19,21 +19,10 @@
 .endif
 
 .if FORK == FORK_BELLATRIX
-/* rax = the PowBlock of the node rdi whose block_hash is the 32 bytes at rsi, or 0. Uses rcx, rdx, r8, r11, xmm0-xmm2. */
+/* Table, root query, output index. */
 LOCAL_FUNCTION lantern_node_pow_block
     UNWIND_END_PROLOGUE
-    PART    %rcx, %rdx, %rdi, Node_pow_blocks
-1:  test    %rdx, %rdx
-    jz      3f
-    lea     PowBlock_block_hash(%rcx), %r8
-    NE32    %r8, %rsi, 2f
-    mov     %rcx, %rax
-    ret
-2:  add     $POW_BLOCK_BYTES, %rcx
-    dec     %rdx
-    jmp     1b
-3:  xor     %eax, %eax
-    ret
+    ROOT_LOOKUP
 END_FUNCTION lantern_node_pow_block
 .endif
 
@@ -61,14 +50,14 @@ END_FUNCTION lantern_node_pow_block
  * S8 the scratch size, restored on return, S9 the PowBlock.
  */
 SPEC_FUNCTION node_import
-    ENTER 240
+    ENTER 304
     mov     %rdi, %rbx
     mov     %rsi, S7(%rsp)
     mov     %rdx, %rbp
     mov     %rcx, %r12
     mov     %r8, %r13
     mov     %r9, %r14
-    mov     (240 + 96)(%rsp), %r15          # the seventh argument
+    mov     (304 + 96)(%rsp), %r15          # the seventh argument
     mov     (%r14), %rax
     mov     %rax, S8(%rsp)
     movq    $0, (%r15)
@@ -93,7 +82,7 @@ SPEC_FUNCTION node_import
     PART    %rcx, %rax, %rdx, BeaconBlockBody_execution_payload
     mov     S7(%rsp), %rdi
     lea     ExecutionPayload_parent_hash(%rcx), %rsi
-    call    lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     test    %rax, %rax
     jz      1f
     mov     %rax, S9(%rsp)
@@ -105,7 +94,7 @@ SPEC_FUNCTION node_import
     mov     S7(%rsp), %rdi
     mov     S9(%rsp), %rsi
     add     $PowBlock_parent_hash, %rsi
-    call    lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     test    %rax, %rax
     jz      1f
     movq    $1, BlockOptions_has_pow_parent(%r13)
@@ -129,7 +118,7 @@ SPEC_FUNCTION node_import
     xor     %eax, %eax
 99: mov     S8(%rsp), %rcx
     mov     %rcx, (%r14)
-    LEAVE 240
+    LEAVE 304
 SPEC_END node_import
 
 .if FORK >= FORK_GLOAS

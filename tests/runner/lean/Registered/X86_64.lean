@@ -262,6 +262,10 @@ import Registered.X86_64.lantern_node_peer_serves.Statement
 import Registered.X86_64.lantern_node_peer_serves.Axioms
 import Registered.X86_64.lantern_node_free_responses.Statement
 import Registered.X86_64.lantern_node_free_responses.Axioms
+import Registered.X86_64.lantern_seen_find_block.Statement
+import Registered.X86_64.lantern_seen_find_block.Axioms
+import Registered.X86_64.lantern_node_pow_block.Statement
+import Registered.X86_64.lantern_node_pow_block.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement
 import Registered.X86_64.lantern_node_find_peer.Axioms
 import Registered.X86_64.lantern_node_find_message.Statement

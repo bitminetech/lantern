@@ -125,6 +125,7 @@ import LanternModels.X86_64.lantern_node_max_payloadsImage
 import LanternModels.X86_64.lantern_node_op_forkImage
 import LanternModels.X86_64.lantern_node_peer_servesImage
 import LanternModels.X86_64.lantern_node_pendingImage
+import LanternModels.X86_64.lantern_node_pow_blockImage
 import LanternModels.X86_64.lantern_node_seg_endImage
 import LanternModels.X86_64.lantern_node_side_endImage
 import LanternModels.X86_64.lantern_node_sizeImage
@@ -137,6 +138,7 @@ import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_seen_bits_roomImage
+import LanternModels.X86_64.lantern_seen_find_blockImage
 import LanternModels.X86_64.lantern_seen_key_roomImage
 import LanternModels.X86_64.lantern_seen_root_roomImage
 import LanternModels.X86_64.lantern_seen_sizeImage
@@ -170,6 +172,7 @@ import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.ProduceRoom
+import LanternProofs.X86_64.RootLookup
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.UpgradeBuilderCount
 import LanternProofs.X86_64.lantern_add_flag.Equal
@@ -407,6 +410,7 @@ import LanternProofs.X86_64.lantern_node_pending.Placement
 import LanternProofs.X86_64.lantern_node_pending.Points
 import LanternProofs.X86_64.lantern_node_pending.Replay
 import LanternProofs.X86_64.lantern_node_pending.Trace
+import LanternProofs.X86_64.lantern_node_pow_block.Equal
 import LanternProofs.X86_64.lantern_node_seg_end.Equal
 import LanternProofs.X86_64.lantern_node_side_end.Equal
 import LanternProofs.X86_64.lantern_node_size.Complete
@@ -450,6 +454,7 @@ import LanternProofs.X86_64.lantern_pubkey_cache_size.Execution
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_seen_bits_room.Equal
+import LanternProofs.X86_64.lantern_seen_find_block.Equal
 import LanternProofs.X86_64.lantern_seen_key_room.Equal
 import LanternProofs.X86_64.lantern_seen_root_room.Equal
 import LanternProofs.X86_64.lantern_seen_size.Base

@@ -125,6 +125,7 @@ import LanternModels.ARM64.lantern_node_max_payloadsImage
 import LanternModels.ARM64.lantern_node_op_forkImage
 import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
+import LanternModels.ARM64.lantern_node_pow_blockImage
 import LanternModels.ARM64.lantern_node_seg_endImage
 import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
@@ -137,6 +138,7 @@ import LanternModels.ARM64.lantern_pubkey_cache_initImage
 import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_seen_bits_roomImage
+import LanternModels.ARM64.lantern_seen_find_blockImage
 import LanternModels.ARM64.lantern_seen_key_roomImage
 import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
@@ -170,6 +172,7 @@ import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.ProduceRoom
+import LanternProofs.ARM64.RootLookup
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.UpgradeBuilderCount
 import LanternProofs.ARM64.lantern_add_flag.Equal
@@ -413,6 +416,7 @@ import LanternProofs.ARM64.lantern_node_pending.Placement
 import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
+import LanternProofs.ARM64.lantern_node_pow_block.Equal
 import LanternProofs.ARM64.lantern_node_seg_end.Equal
 import LanternProofs.ARM64.lantern_node_side_end.Equal
 import LanternProofs.ARM64.lantern_node_size.Advance
@@ -456,6 +460,7 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Memory
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal
+import LanternProofs.ARM64.lantern_seen_find_block.Equal
 import LanternProofs.ARM64.lantern_seen_key_room.Equal
 import LanternProofs.ARM64.lantern_seen_root_room.Equal
 import LanternProofs.ARM64.lantern_seen_size.Checks

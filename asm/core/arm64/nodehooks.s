@@ -19,28 +19,10 @@
 .endif
 
 .if FORK == FORK_BELLATRIX
-/* x0 = the PowBlock of the node x0 whose block_hash is the 32 bytes at x1, or 0. Uses x9-x13. */
+/* Table, root query, output index. */
 LOCAL_FUNCTION lantern_node_pow_block
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x0, Node_pow_blocks
-1:  cbz     x10, 3f
-    ldp     x11, x12, [x9, #PowBlock_block_hash]
-    ldp     x13, x14, [x1]
-    cmp     x11, x13
-    ccmp    x12, x14, #0, eq
-    b.ne    2f
-    ldp     x11, x12, [x9, #(PowBlock_block_hash + 16)]
-    ldp     x13, x14, [x1, #16]
-    cmp     x11, x13
-    ccmp    x12, x14, #0, eq
-    b.ne    2f
-    mov     x0, x9
-    ret
-2:  add     x9, x9, #POW_BLOCK_BYTES
-    sub     x10, x10, #1
-    b       1b
-3:  mov     x0, #0
-    ret
+    ROOT_LOOKUP
 END_FUNCTION lantern_node_pow_block
 .endif
 
@@ -66,7 +48,7 @@ END_FUNCTION lantern_node_pow_block
  * Bellatrix: pow_block and pow_parent from the PowBlocks of the node.
  */
 SPEC_FUNCTION node_import
-    ENTER 240
+    ENTER 304
     mov     x19, x0
     mov     x25, x1
     mov     x20, x2
@@ -97,7 +79,7 @@ SPEC_FUNCTION node_import
     PART    x9, x10, x11, BeaconBlockBody_execution_payload
     mov     x0, x25
     add     x1, x9, #ExecutionPayload_parent_hash
-    bl      lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     cbz     x0, 1f
     mov     x26, x0
     mov     x9, #1
@@ -108,7 +90,7 @@ SPEC_FUNCTION node_import
     bl      lantern_copy
     mov     x0, x25
     add     x1, x26, #PowBlock_parent_hash
-    bl      lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     cbz     x0, 1f
     mov     x1, x0
     mov     x9, #1
@@ -132,7 +114,7 @@ SPEC_FUNCTION node_import
     str     x9, [x24]
     mov     x0, #LANTERN_OK
 99: str     x28, [x23]
-    LEAVE 240
+    LEAVE 304
 SPEC_END node_import
 
 .if FORK >= FORK_GLOAS

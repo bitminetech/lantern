@@ -411,3 +411,61 @@
     ldr     x0, [sp, #(\off + 8)]
     ldr     x2, [sp, #(\off + 16)]
 .endm
+
+/* Search a table by its first 32 bytes. The query contains the root,
+ * row count and byte stride. Write the first index or UINT64_MAX. */
+.macro ROOT_LOOKUP
+    mov     x9, #0
+1:  ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x1, #40]
+    add     x0, x0, x10
+    add     x9, x9, #1
+    b       1b
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
+    ret
+.endm
+
+/* The owner and key arrive in the first two argument registers. Reserve
+ * 64 bytes at the caller's stack offset for query, index and saved base.
+ * Convert the result index to a borrowed row address, or zero on a miss. */
+.macro FIND_ROOT_ROW target, field, stride, at
+    ldp     x9, x10, [x0, #\field]
+    add     x0, x0, x9
+    mov     x11, #\stride
+    add     x2, sp, #\at
+    stp     x10, x11, [x2, #32]
+    str     x0, [x2, #56]
+    ldp     x9, x10, [x1]
+    stp     x9, x10, [x2]
+    ldp     x9, x10, [x1, #16]
+    stp     x9, x10, [x2, #16]
+    mov     x1, x2
+    add     x2, x2, #48
+    bl      \target
+    ldp     x9, x10, [sp, #(\at + 48)]
+    mov     x11, #\stride
+    cmn     x9, #1
+    madd    x0, x9, x11, x10
+    csel    x0, xzr, x0, eq
+.endm

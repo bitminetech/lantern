@@ -19,20 +19,10 @@
 .endif
 
 .if FORK == FORK_BELLATRIX
-/* a0 = the PowBlock of the node a0 whose block_hash is the 32 bytes at a1, or 0. Uses t0-t2, a6, a7. */
+/* Table, root query, output index. */
 LOCAL_FUNCTION lantern_node_pow_block
     UNWIND_END_PROLOGUE
-    PART    t0, t1, a0, Node_pow_blocks
-1:  beqz    t1, 3f
-    addi    t2, t0, PowBlock_block_hash
-    NE32    t2, a1, 2f
-    mv      a0, t0
-    ret
-2:  addi    t0, t0, POW_BLOCK_BYTES
-    addi    t1, t1, -1
-    j       1b
-3:  li      a0, 0
-    ret
+    ROOT_LOOKUP
 END_FUNCTION lantern_node_pow_block
 .endif
 
@@ -63,7 +53,7 @@ END_FUNCTION lantern_node_pow_block
  * s8 the PowBlock, s10 the scratch size, restored on return.
  */
 SPEC_FUNCTION node_import
-    ENTER 240
+    ENTER 304
     mv      s1, a0
     mv      s7, a1
     mv      s2, a2
@@ -94,7 +84,7 @@ SPEC_FUNCTION node_import
     PART    t0, t1, t2, BeaconBlockBody_execution_payload
     mv      a0, s7
     ADDQ    a1, t0, ExecutionPayload_parent_hash
-    call    lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     beqz    a0, 1f
     mv      s8, a0
     li      t0, 1
@@ -105,7 +95,7 @@ SPEC_FUNCTION node_import
     call    lantern_copy
     addi    a1, s8, PowBlock_parent_hash
     mv      a0, s7
-    call    lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     beqz    a0, 1f
     mv      a1, a0
     li      t0, 1
@@ -129,7 +119,7 @@ SPEC_FUNCTION node_import
     sd      t0, 0(s6)
     li      a0, LANTERN_OK
 99: sd      s10, 0(s5)
-    LEAVE 240
+    LEAVE 304
 SPEC_END node_import
 
 .if FORK >= FORK_GLOAS

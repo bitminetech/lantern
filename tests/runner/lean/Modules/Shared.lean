@@ -137,6 +137,7 @@ import LanternReference.NodeOpFork
 import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
+import LanternReference.NodePowBlock
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
@@ -150,8 +151,10 @@ import LanternReference.ProduceSameData
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
+import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom
+import LanternReference.SeenFindBlock
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize

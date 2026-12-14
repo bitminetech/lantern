@@ -422,3 +422,81 @@
     ld      a0, (\off + 8)(sp)
     ld      a2, (\off + 16)(sp)
 .endm
+
+/* Search a table by its first 32 bytes. The query contains the root,
+ * row count and byte stride. Write the first index or UINT64_MAX. */
+.macro ROOT_LOOKUP
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 32(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 40(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
+.endm
+
+/* The owner and key arrive in the first two argument registers. Reserve
+ * 64 bytes at the caller's stack offset for query, index and saved base.
+ * Convert the result index to a borrowed row address, or zero on a miss. */
+.macro FIND_ROOT_ROW target, field, stride, at
+    ld      t0, \field(a0)
+    ld      t1, (\field + 8)(a0)
+    add     a0, a0, t0
+    li      t2, \stride
+    addi    a2, sp, \at
+    sd      t1, 32(a2)
+    sd      t2, 40(a2)
+    sd      a0, 56(a2)
+    ld      t0, 0(a1)
+    ld      t1, 8(a1)
+    sd      t0, 0(a2)
+    sd      t1, 8(a2)
+    ld      t0, 16(a1)
+    ld      t1, 24(a1)
+    sd      t0, 16(a2)
+    sd      t1, 24(a2)
+    mv      a1, a2
+    addi    a2, a2, 48
+    call    \target
+    ld      t0, (\at + 48)(sp)
+    ld      t1, (\at + 56)(sp)
+    li      t2, -1
+    li      a0, 0
+    beq     t0, t2, .LrootEnd\@
+    li      t2, \stride
+    mul     t0, t0, t2
+    add     a0, t1, t0
+.LrootEnd\@:
+.endm

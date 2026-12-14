@@ -1154,7 +1154,7 @@ lantern_node_import(store, node, data, state, options, scratch, result) -> statu
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Stack of its own: 400 bytes on x86-64 (return address included), 400 bytes on ARM64, 400 bytes on RISC-V.
 
 ### ABI
 
@@ -9584,33 +9584,55 @@ lantern_node_post_state(root) -> id, entry
 
 ## Function `lantern_node_pow_block`
 
-The PowBlock of a block hash.
+Find the first Bellatrix PowBlock with a given block hash.
 
 ### Signature
 
 ```
-lantern_node_pow_block(node, hash) -> block
+lantern_node_pow_block(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | input | the node |
-| `hash` | input | Bytes32 |
+| `table` | input | pointer to the PowBlock table |
+| `query` | input | pointer to a 32-byte root followed by two little-endian u64 words (count and byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the root was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The roots and layout are public.
 
 ### Function does
 
-- Returns the node's PowBlock whose block_hash is `hash`, or 0.
+- Compares the leading 32 bytes of each row in order and stops at the first match.
+  The PowBlock callers use a 96-byte stride.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 32 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -9618,8 +9640,21 @@ lantern_node_pow_block(node, hash) -> block
 - Role: L0.
 - Symbol: `lantern_node_pow_block`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x13; rax, rcx, rdx, r8, r11, xmm0 to xmm2; a0, a6, a7, t0 to t2.
-- Argument order: `node`, `hash`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodePowBlock.spec`](../../lean/Reference/LanternReference/NodePowBlock.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/RootLookup.lean).
+  The proof relates four word comparisons to equality on [ETHLIB roots](../../lean/Reference/LanternReference/ConsensusEquality.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_pow_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_pow_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_pow_block/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public root and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_root_lookup_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/root_lookup.c) exercise empty tables, missing and duplicate roots and differences at all 256 bit positions.
 
 ## Function `lantern_node_prepare`
 

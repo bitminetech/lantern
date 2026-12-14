@@ -174,14 +174,14 @@ END_FUNCTION lantern_seen_copy
 
 /* Locals: sp+0 seen, sp+8 root, sp+16 payload_status, sp+24 slot. */
 FUNCTION lantern_seen_add_block
-    FRAME 32
+    FRAME 96
     ld      a2, 0(a2)
     ld      a3, 0(a3)
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
     sd      a3, 24(sp)
-    call    lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 32
     bnez    a0, 2f
     ld      a0, 0(sp)
     ld      a1, 8(sp)
@@ -203,9 +203,9 @@ FUNCTION lantern_seen_add_block
     ld      a2, 24(sp)
     sd      a2, SeenBlock_slot(a0)
     li      a0, LANTERN_OK
-    UNFRAME 32
+    UNFRAME 96
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 32
+    UNFRAME 96
 END_FUNCTION lantern_seen_add_block
 
 /*
@@ -393,7 +393,7 @@ END_FUNCTION lantern_seen_prune
  * of a node. Uses a3-a7, t0-t3.
  */
 LOCAL_FUNCTION lantern_seen_known
-    UNWIND_END_PROLOGUE
+    FRAME 64
     PART    a3, a4, a0, Store_blocks
     ld      t0, SeenRoot_kind(a2)
     li      t1, SEEN_ROOT_PAYLOAD
@@ -408,7 +408,8 @@ LOCAL_FUNCTION lantern_seen_known
     j       1b
 3:  mv      a0, a1                          # the roots of seen's blocks
     mv      a1, a5
-    tail    lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 0
+    UNFRAME 64
 5:  addi    a5, a2, SeenRoot_hash
 6:  beqz    a4, 8f                          # the nodes' block hashes and parent block hashes
     addi    t0, a3, BlockNode_block_hash
@@ -421,9 +422,9 @@ LOCAL_FUNCTION lantern_seen_known
     addi    a4, a4, -1
     j       6b
 8:  li      a0, 0
-    ret
+    UNFRAME 64
 9:  li      a0, 1
-    ret
+    UNFRAME 64
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen s1 takes the count at s2 + at; zero the bytes of the entries past it, of size bytes each. */
