@@ -124,15 +124,17 @@ SPEC_END compute_columns_for_custody_group
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
-/* a0 = the free SeenKey entries of seen a0. A leaf; uses a1, a2. */
+/* a0 = SeenKeyRoomView, a1 = output u64. A leaf; uses a2 and a3. */
 LOCAL_FUNCTION lantern_seen_key_room
     UNWIND_END_PROLOGUE
-    ld      a1, Seen_keys(a0)
-    ld      a2, Seen_bits(a0)
-    sub     a2, a2, a1
-    srli    a2, a2, 5
-    ld      a1, (Seen_keys + 8)(a0)
-    sub     a0, a2, a1
+    ld      a2, SeenKeyRoomView_keys_offset(a0)
+    ld      a3, SeenKeyRoomView_bits_offset(a0)
+    sub     a3, a3, a2
+    srli    a3, a3, 5
+    ld      a2, SeenKeyRoomView_keys_count(a0)
+    sub     a3, a3, a2
+    sd      a3, 0(a1)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_seen_key_room
 
@@ -763,8 +765,10 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
 .endif
     bnez    a0, 7f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.voluntary_exit_indices.add(validator_index)
+    addi    a0, s1, Seen_keys              # seen.voluntary_exit_indices.add(validator_index)
+    addi    a1, sp, 152
     call    lantern_seen_key_room
+    ld      a0, 152(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_VOLUNTARY_EXIT
@@ -852,8 +856,10 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     beq     s10, t0, 22f
     mv      s10, t0
     j       21b
-22: mv      a0, s1                          # seen.proposer_slashing_indices.add(proposer_index)
+22: addi    a0, s1, Seen_keys              # seen.proposer_slashing_indices.add(proposer_index)
+    addi    a1, sp, 104
     call    lantern_seen_key_room
+    ld      a0, 104(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLASHING
@@ -932,8 +938,10 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     call    lantern_verify_with_domain
     bnez    a0, 7f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.bls_to_execution_change_indices.add(validator_index)
+    addi    a0, s1, Seen_keys              # seen.bls_to_execution_change_indices.add(validator_index)
+    addi    a1, sp, 168
     call    lantern_seen_key_room
+    ld      a0, 168(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_BLS_CHANGE
@@ -1083,8 +1091,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     call    lantern_verify_attestation_payload_status
     bnez    a0, 6f
 .endif
-    mv      a0, s1                          # seen.attestation_validator_epochs.add(...)
+    addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
+    addi    a1, sp, 120
     call    lantern_seen_key_room
+    ld      a0, 120(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_ATTESTATION
@@ -1243,8 +1253,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     call    lantern_finalized_is_ancestor
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 4f
-    mv      a0, s1                          # seen.attestation_validator_epochs.add(...)
+    addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
+    addi    a1, sp, 136
     call    lantern_seen_key_room
+    ld      a0, 136(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_ATTESTATION
@@ -1529,8 +1541,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     call    lantern_verify_attestation_payload_status
     bnez    a0, 6f
 .endif
-    mv      a0, s1                          # seen: the aggregator epoch and the bits of the data root
+    addi    a0, s1, Seen_keys              # seen: the aggregator epoch and the bits of the data root
+    addi    a1, sp, 232
     call    lantern_seen_key_room
+    ld      a0, 232(sp)
     beqz    a0, 9f
     mv      a0, s1
     call    lantern_seen_bits_room
@@ -1654,8 +1668,10 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     call    lantern_verify_signed
     bnez    a0, 7f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.sync_message_validator_slots.add(...)
+    addi    a0, s1, Seen_keys              # seen.sync_message_validator_slots.add(...)
+    addi    a1, sp, 88
     call    lantern_seen_key_room
+    ld      a0, 88(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_SYNC_MESSAGE
@@ -1852,8 +1868,10 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     bnez    a0, 7f
     ld      t0, (L + 168)(sp)
     beqz    t0, 5f
-    mv      a0, s1                          # seen: the aggregator slot and the bits of the contribution
+    addi    a0, s1, Seen_keys              # seen: the aggregator slot and the bits of the contribution
+    addi    a1, sp, 264
     call    lantern_seen_key_room
+    ld      a0, 264(sp)
     beqz    a0, 9f
     mv      a0, s1
     call    lantern_seen_bits_room
@@ -2130,8 +2148,10 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ld      t0, (L + 40)(sp)
     addi    s4, s4, 1
     beqz    t0, 26b
-    mv      a0, s1                          # seen.attester_slashing_indices.update(slashable_indices)
+    addi    a0, s1, Seen_keys              # seen.attester_slashing_indices.update(slashable_indices)
+    addi    a1, sp, 136
     call    lantern_seen_key_room
+    ld      a0, 136(sp)
     ld      t0, (L + 24)(sp)
     bltu    a0, t0, 9f
     li      s4, 0
@@ -2339,8 +2359,10 @@ SPEC_FUNCTION \name
     ld      t0, (L + 16)(sp)
     ld      t1, BeaconBlock_proposer_index(s9)
     bne     t0, t1, 5f
-    mv      a0, s1                          # seen.proposer_slots.add(...)
+    addi    a0, s1, Seen_keys              # seen.proposer_slots.add(...)
+    addi    a1, sp, 152
     call    lantern_seen_key_room
+    ld      a0, 152(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLOT
@@ -2487,8 +2509,10 @@ SPEC_FUNCTION validate_beacon_block_gossip
     addi    t5, t5, ExecutionPayloadBid_parent_block_hash
     ADDQ    t6, s6, BeaconState_latest_block_hash
     NE32    t5, t6, 5f
-2:  mv      a0, s1                          # seen.proposer_slots.add(...)
+2:  addi    a0, s1, Seen_keys              # seen.proposer_slots.add(...)
+    addi    a1, sp, 136
     call    lantern_seen_key_room
+    ld      a0, 136(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLOT
@@ -3097,8 +3121,10 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ld      t0, (L + 24)(sp)
     ld      t1, BeaconBlockHeader_proposer_index(s9)
     bne     t0, t1, 5f
-    mv      a0, s1                          # seen.blob_sidecar_tuples.add(...)
+    addi    a0, s1, Seen_keys              # seen.blob_sidecar_tuples.add(...)
+    addi    a1, sp, 120
     call    lantern_seen_key_room
+    ld      a0, 120(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_BLOB_SIDECAR
@@ -3195,8 +3221,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ld      t0, (L + 24)(sp)
     ld      t1, BeaconBlockHeader_proposer_index(s9)
     bne     t0, t1, 5f
-    mv      a0, s1                          # seen.data_column_sidecar_tuples.add(...)
+    addi    a0, s1, Seen_keys              # seen.data_column_sidecar_tuples.add(...)
+    addi    a1, sp, 120
     call    lantern_seen_key_room
+    ld      a0, 120(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_DATA_COLUMN

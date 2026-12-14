@@ -622,6 +622,17 @@
 .set Seen_index, 80                    /* PartRef of u32 slots: the hash index of keys */
 .set Seen_roots, 96                    /* PartRef of SeenRoot */
 .set SEEN_FIXED, 112
+
+/*
+ * lantern_seen_key_room(view, out) -> LANTERN_OK.
+ * The fixed 24-byte view begins at Seen_keys in a valid Seen. It spans
+ * keys.offset, keys.count and bits.offset, in that order. Out is an
+ * independent, aligned u64. Requirements: docs/reference/networking.md.
+ */
+.set SeenKeyRoomView_keys_offset, 0
+.set SeenKeyRoomView_keys_count, 8
+.set SeenKeyRoomView_bits_offset, 16
+.set SeenKeyRoomView__mem, 24
 .set SEEN_HASH_M, -0x61C8864F          /* 0xFFFFFFFF9E3779B1: the multiplier of the index hash */
 .set SEEN_KEYS_MAX, 1 << 31            /* most keys of a Seen: a slot holds a position + 1 in a u32 */
 .set SEEN_EPOCHS, 4                    /* lantern_seen_prune keeps the epoch keys of this many epochs, the current one included */

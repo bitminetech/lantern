@@ -466,8 +466,10 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     call    lantern_verify_signed
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.payload_attestation_validators.add(payload_attestation_key)
+    addi    a0, s1, Seen_keys              # seen.payload_attestation_validators.add(payload_attestation_key)
+    addi    a1, sp, 104
     call    lantern_seen_key_room
+    ld      a0, 104(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PAYLOAD_ATTESTATION

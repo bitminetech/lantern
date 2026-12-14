@@ -496,8 +496,10 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     CHECK_RESULT S9, 7f, 8f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.payload_attestation_validators.add(payload_attestation_key)
+    lea     Seen_keys(%rbx), %rdi           # seen.payload_attestation_validators.add(payload_attestation_key)
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 16)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi

@@ -115,15 +115,17 @@ SPEC_END compute_columns_for_custody_group
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
-/* x0 = the free SeenKey entries of seen x0. A leaf; uses x1-x2. */
+/* x0 = SeenKeyRoomView, x1 = output u64. A leaf; uses x2 and x3. */
 LOCAL_FUNCTION lantern_seen_key_room
     UNWIND_END_PROLOGUE
-    ldr     x1, [x0, #Seen_keys]
-    ldr     x2, [x0, #Seen_bits]
-    sub     x2, x2, x1
-    lsr     x2, x2, #5
-    ldr     x1, [x0, #(Seen_keys + 8)]
-    sub     x0, x2, x1
+    ldr     x2, [x0, #SeenKeyRoomView_keys_offset]
+    ldr     x3, [x0, #SeenKeyRoomView_bits_offset]
+    sub     x3, x3, x2
+    lsr     x3, x3, #5
+    ldr     x2, [x0, #SeenKeyRoomView_keys_count]
+    sub     x3, x3, x2
+    str     x3, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_seen_key_room
 
@@ -701,8 +703,10 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
 .endif
     cbnz    x0, 7f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.voluntary_exit_indices.add(validator_index) */
+    add     x0, x19, #Seen_keys            /* seen.voluntary_exit_indices.add(validator_index) */
+    add     x1, sp, #(L + 16)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 16)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_VOLUNTARY_EXIT
@@ -792,8 +796,10 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     cmp     x28, x9
     mov     x28, x9
     b.ne    21b
-    mov     x0, x19                         /* seen.proposer_slashing_indices.add(proposer_index) */
+    add     x0, x19, #Seen_keys            /* seen.proposer_slashing_indices.add(proposer_index) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PROPOSER_SLASHING
@@ -873,8 +879,10 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     bl      lantern_verify_with_domain
     cbnz    x0, 7f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.bls_to_execution_change_indices.add(validator_index) */
+    add     x0, x19, #Seen_keys            /* seen.bls_to_execution_change_indices.add(validator_index) */
+    add     x1, sp, #(L + 32)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 32)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_BLS_CHANGE
@@ -1061,8 +1069,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     bl      lantern_verify_attestation_payload_status
     cbnz    x0, 6f
 .endif
-    mov     x0, x19                         /* seen.attestation_validator_epochs.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.attestation_validator_epochs.add(...) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_ATTESTATION
@@ -1221,8 +1231,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x25, 7f, 8f
     cbz     x1, 4f
-    mov     x0, x19                         /* seen.attestation_validator_epochs.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.attestation_validator_epochs.add(...) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_ATTESTATION
@@ -1508,8 +1520,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     bl      lantern_verify_attestation_payload_status
     cbnz    x0, 6f
 .endif
-    mov     x0, x19                         /* seen: the aggregator epoch and the bits of the data root */
+    add     x0, x19, #Seen_keys            /* seen: the aggregator epoch and the bits of the data root */
+    add     x1, sp, #(L + 56)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 56)]
     cbz     x0, 9f
     mov     x0, x19
     bl      lantern_seen_bits_room
@@ -1600,7 +1614,7 @@ SPEC_END validate_beacon_aggregate_and_proof_gossip
  * x26 subnet_id, x27 validator, x28 i.
  */
 SPEC_FUNCTION validate_sync_committee_message_gossip
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1655,8 +1669,10 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     bl      lantern_verify_signed
     cbnz    x0, 7f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.sync_message_validator_slots.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.sync_message_validator_slots.add(...) */
+    add     x1, sp, #L
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #L]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_SYNC_MESSAGE
@@ -1670,9 +1686,9 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x25]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 16
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 SPEC_END validate_sync_committee_message_gossip
 
 /*
@@ -1848,8 +1864,10 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     cbnz    x0, 7f
     ldr     x9, [sp, #(L + 168)]
     cbz     x9, 5f
-    mov     x0, x19                         /* seen: the aggregator slot and the bits of the contribution */
+    add     x0, x19, #Seen_keys            /* seen: the aggregator slot and the bits of the contribution */
+    add     x1, sp, #(L + 168)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 168)]
     cbz     x0, 9f
     mov     x0, x19
     bl      lantern_seen_bits_room
@@ -2122,8 +2140,10 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ldr     x9, [sp, #(L + 40)]
     add     x22, x22, #1
     cbz     x9, 25b
-    mov     x0, x19                         /* seen.attester_slashing_indices.update(slashable_indices) */
+    add     x0, x19, #Seen_keys            /* seen.attester_slashing_indices.update(slashable_indices) */
+    add     x1, sp, #(L + 40)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 40)]
     ldr     x9, [sp, #(L + 24)]
     cmp     x0, x9
     b.lo    9f
@@ -2336,8 +2356,10 @@ SPEC_FUNCTION \name
     ldr     x10, [x27, #BeaconBlock_proposer_index]
     cmp     x9, x10
     b.ne    5f
-    mov     x0, x19                         /* seen.proposer_slots.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.proposer_slots.add(...) */
+    add     x1, sp, #(L + 48)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 48)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PROPOSER_SLOT
@@ -2488,8 +2510,10 @@ SPEC_FUNCTION validate_beacon_block_gossip
     add     x14, x14, #ExecutionPayloadBid_parent_block_hash
     ADDQ    x15, x24, BeaconState_latest_block_hash
     NE32    x14, x15, 5f
-2:  mov     x0, x19                         /* seen.proposer_slots.add(...) */
+2:  add     x0, x19, #Seen_keys            /* seen.proposer_slots.add(...) */
+    add     x1, sp, #(L + 24)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 24)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PROPOSER_SLOT
@@ -3100,8 +3124,10 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ldr     x10, [x27, #BeaconBlockHeader_proposer_index]
     cmp     x9, x10
     b.ne    5f
-    mov     x0, x19                         /* seen.blob_sidecar_tuples.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.blob_sidecar_tuples.add(...) */
+    add     x1, sp, #(L + 24)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 24)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_BLOB_SIDECAR
@@ -3200,8 +3226,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ldr     x10, [x27, #BeaconBlockHeader_proposer_index]
     cmp     x9, x10
     b.ne    5f
-    mov     x0, x19                         /* seen.data_column_sidecar_tuples.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.data_column_sidecar_tuples.add(...) */
+    add     x1, sp, #(L + 24)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 24)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_DATA_COLUMN

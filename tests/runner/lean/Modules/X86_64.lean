@@ -108,6 +108,7 @@ import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_saturating_subImage
+import LanternModels.X86_64.lantern_seen_key_roomImage
 import LanternModels.X86_64.lantern_seen_sizeImage
 import LanternModels.X86_64.lantern_sha256_atImage
 import LanternModels.X86_64.lantern_sha256_shortImage
@@ -371,6 +372,7 @@ import LanternProofs.X86_64.lantern_pubkey_cache_size.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Execution
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
+import LanternProofs.X86_64.lantern_seen_key_room.Equal
 import LanternProofs.X86_64.lantern_seen_size.Base
 import LanternProofs.X86_64.lantern_seen_size.Begin
 import LanternProofs.X86_64.lantern_seen_size.Complete

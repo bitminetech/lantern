@@ -476,8 +476,10 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     bl      lantern_verify_signed
     CHECK_STATUS x25, 7f, 8f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.payload_attestation_validators.add(payload_attestation_key) */
+    add     x0, x19, #Seen_keys            /* seen.payload_attestation_validators.add(payload_attestation_key) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PAYLOAD_ATTESTATION

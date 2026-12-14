@@ -116,13 +116,15 @@ SPEC_END compute_columns_for_custody_group
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
-/* rax = the free SeenKey entries of seen rdi. A leaf. */
+/* rdi = SeenKeyRoomView, rsi = output u64. A leaf. */
 LOCAL_FUNCTION lantern_seen_key_room
     UNWIND_END_PROLOGUE
-    mov     Seen_bits(%rdi), %rax
-    sub     Seen_keys(%rdi), %rax
+    mov     SeenKeyRoomView_bits_offset(%rdi), %rax
+    sub     SeenKeyRoomView_keys_offset(%rdi), %rax
     shr     $5, %rax
-    sub     (Seen_keys + 8)(%rdi), %rax
+    sub     SeenKeyRoomView_keys_count(%rdi), %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_key_room
 
@@ -761,8 +763,10 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
     jnz     7f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.voluntary_exit_indices.add(validator_index)
+    lea     Seen_keys(%rbx), %rdi           # seen.voluntary_exit_indices.add(validator_index)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -851,8 +855,10 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     je      22f
     mov     %rax, %r13
     jmp     21b
-22: mov     %rbx, %rdi                      # seen.proposer_slashing_indices.add(proposer_index)
+22: lea     Seen_keys(%rbx), %rdi           # seen.proposer_slashing_indices.add(proposer_index)
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -932,8 +938,10 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     jnz     7f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.bls_to_execution_change_indices.add(validator_index)
+    lea     Seen_keys(%rbx), %rdi           # seen.bls_to_execution_change_indices.add(validator_index)
+    lea     (L + 80)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 80)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1099,8 +1107,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     test    %rax, %rax
     jnz     6f
 .endif
-    mov     %rbx, %rdi                      # seen.attestation_validator_epochs.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.attestation_validator_epochs.add(...)
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 48)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1266,8 +1276,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     CHECK_RESULT L, 7f, 8f
     test    %rdx, %rdx
     jz      4f
-    mov     %rbx, %rdi                      # seen.attestation_validator_epochs.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.attestation_validator_epochs.add(...)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1571,8 +1583,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     test    %rax, %rax
     jnz     6f
 .endif
-    mov     %rbx, %rdi                      # seen: the aggregator epoch and the bits of the data root
+    lea     Seen_keys(%rbx), %rdi           # seen: the aggregator epoch and the bits of the data root
+    lea     (L + 160)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 160)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1713,8 +1727,10 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     jnz     7f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.sync_message_validator_slots.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.sync_message_validator_slots.add(...)
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1913,8 +1929,10 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     jnz     7f
     cmpq    $0, (L + 184)(%rsp)
     je      5f
-    mov     %rbx, %rdi                      # seen: the aggregator slot and the bits of the contribution
+    lea     Seen_keys(%rbx), %rdi           # seen: the aggregator slot and the bits of the contribution
+    lea     (L + 208)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 208)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -2188,8 +2206,10 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     inc     %r13
     cmpq    $0, (L + 56)(%rsp)
     je      26b
-    mov     %rbx, %rdi                      # seen.attester_slashing_indices.update(slashable_indices)
+    lea     Seen_keys(%rbx), %rdi           # seen.attester_slashing_indices.update(slashable_indices)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     cmp     (L + 40)(%rsp), %rax
     jb      9f
     xor     %r13d, %r13d
@@ -2403,8 +2423,10 @@ SPEC_FUNCTION \name
     mov     (L + 32)(%rsp), %rax
     cmp     BeaconBlock_proposer_index(%r15), %rax
     jne     5f
-    mov     %rbx, %rdi                      # seen.proposer_slots.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.proposer_slots.add(...)
+    lea     (L + 80)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 80)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -2560,8 +2582,10 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mov     S9(%rsp), %rcx
     add     $BeaconState_latest_block_hash, %rcx
     NE32    %rax, %rcx, 5f
-2:  mov     %rbx, %rdi                      # seen.proposer_slots.add(...)
+2:  lea     Seen_keys(%rbx), %rdi           # seen.proposer_slots.add(...)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -3186,8 +3210,10 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     mov     (L + 40)(%rsp), %rax
     cmp     BeaconBlockHeader_proposer_index(%rcx), %rax
     jne     5f
-    mov     %rbx, %rdi                      # seen.blob_sidecar_tuples.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.blob_sidecar_tuples.add(...)
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 48)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     S9(%rsp), %rax
@@ -3291,8 +3317,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     (L + 40)(%rsp), %rax
     cmp     BeaconBlockHeader_proposer_index(%rcx), %rax
     jne     5f
-    mov     %rbx, %rdi                      # seen.data_column_sidecar_tuples.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.data_column_sidecar_tuples.add(...)
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 48)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     S9(%rsp), %rax
