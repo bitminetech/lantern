@@ -3924,7 +3924,18 @@ LOCAL_FUNCTION lantern_app_engine_conf
     ldr     x10, [x9, #16]
     add     x23, x9, #24
     add     x24, x23, x10
+    ldr     x0, [x19, #(APP_FILE + 8)]
+    add     x0, x0, #24
+    sub     x9, x23, x0
+    sub     x10, x24, x0
+    stp     x9, x10, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 16)
     bl      lantern_app_space
+    ldr     x9, [sp, #(L + 16)]
+    ldr     x23, [x19, #(APP_FILE + 8)]
+    add     x23, x23, #24
+    add     x23, x23, x9
     sub     x9, x24, x23
     cmp     x9, #2
     b.lo    3f
@@ -3964,7 +3975,19 @@ LOCAL_FUNCTION lantern_app_engine_conf
     add     x23, x23, #2
     add     x22, x22, #1
     b       4b
-5:  bl      lantern_app_space
+5:
+    ldr     x0, [x19, #(APP_FILE + 8)]
+    add     x0, x0, #24
+    sub     x9, x23, x0
+    sub     x10, x24, x0
+    stp     x9, x10, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 16)
+    bl      lantern_app_space
+    ldr     x9, [sp, #(L + 16)]
+    ldr     x23, [x19, #(APP_FILE + 8)]
+    add     x23, x23, #24
+    add     x23, x23, x9
     cmp     x23, x24
     b.ne    92f
     bl      lantern_app_file_free
@@ -3999,21 +4022,29 @@ LOCAL_FUNCTION lantern_app_engine_conf
     LEAVE 64
 END_FUNCTION lantern_app_engine_conf
 
-/* x23 moves past spaces, tabs, CR and LF, to at most x24. Uses x9. */
+/* text, [start,end), output index. Match only space, HT, LF and CR. */
 LOCAL_FUNCTION lantern_app_space
     UNWIND_END_PROLOGUE
-1:  cmp     x23, x24
-    b.hs    2f
-    ldrb    w9, [x23]
-    cmp     w9, #0x20
+    ldr     x3, [x1]
+    ldr     x4, [x1, #8]
+    add     x0, x0, x3
+1:  cmp     x3, x4
+    b.eq    2f
+    ldrb    w9, [x0]
+    cmp     x9, #32
     b.eq    3f
-    cmp     w9, #9
-    b.lo    2f
-    cmp     w9, #13
-    b.hi    2f
-3:  add     x23, x23, #1
+    cmp     x9, #9
+    b.eq    3f
+    cmp     x9, #10
+    b.eq    3f
+    cmp     x9, #13
+    b.ne    2f
+3:  add     x0, x0, #1
+    add     x3, x3, #1
     b       1b
-2:  ret
+2:  str     x3, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_space
 
 /* Decode a zero-extended secret byte without data-dependent control flow. */

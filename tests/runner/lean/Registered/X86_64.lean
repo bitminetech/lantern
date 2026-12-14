@@ -258,6 +258,12 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_committee_fraction.Statement
+import Registered.X86_64.lantern_committee_fraction.Axioms
+import Registered.X86_64.lantern_node_peer_room.Statement
+import Registered.X86_64.lantern_node_peer_room.Axioms
+import Registered.X86_64.lantern_verify_attestation_payload_status.Statement
+import Registered.X86_64.lantern_verify_attestation_payload_status.Axioms
 import Registered.X86_64.lantern_node_peer_serves.Statement
 import Registered.X86_64.lantern_node_peer_serves.Axioms
 import Registered.X86_64.lantern_node_free_responses.Statement
@@ -290,6 +296,8 @@ import Registered.X86_64.lantern_record_room.Statement
 import Registered.X86_64.lantern_record_room.Axioms
 import Registered.X86_64.lantern_db_word.Statement
 import Registered.X86_64.lantern_db_word.Axioms
+import Registered.X86_64.lantern_app_space.Statement
+import Registered.X86_64.lantern_app_space.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement
 import Registered.X86_64.lantern_node_find_peer.Axioms
 import Registered.X86_64.lantern_node_find_message.Statement

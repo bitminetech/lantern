@@ -378,19 +378,19 @@ LOCAL_FUNCTION lantern_attestation_score
 END_FUNCTION lantern_attestation_score
 .endif
 
-/*
- * x0 = status, x1 = calculate_committee_fraction(justified state, percent x1), from the
- * store's total balance. A leaf; uses x2, x3.
- */
+/* calculate_committee_fraction. Pointers to total balance, percent and output. */
 LOCAL_FUNCTION lantern_committee_fraction
     UNWIND_END_PROLOGUE
-    ldr     x2, [x0, #Store_balances_total]
-    lsr     x2, x2, #LOG2_SLOTS_PER_EPOCH   /* committee_weight = total_balance // SLOTS_PER_EPOCH */
-    umulh   x3, x2, x1
-    cbnz    x3, 9f
-    mul     x2, x2, x1
-    mov     x3, #100
-    udiv    x1, x2, x3
+    ldr     x3, [x0]
+    lsr     x3, x3, #LOG2_SLOTS_PER_EPOCH
+    ldr     x4, [x1]
+    umulh   x5, x3, x4
+    cmp     x5, #0
+    b.ne    9f
+    mul     x3, x3, x4
+    mov     x4, #100
+    udiv    x3, x3, x4
+    str     x3, [x2]
     mov     x0, #LANTERN_OK
     ret
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
@@ -555,16 +555,18 @@ END_FUNCTION lantern_is_valid_dependent_root
  * the boost applies. x19 store, x20 the boosted node, x21 head weight, x22 the parent, x23 threshold.
  */
 LOCAL_FUNCTION lantern_boost_applies
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
     NODE    x9, x19, x20
     ldr     x22, [x9, #BlockNode_parent]
-    mov     x0, x19                         /* is_head_weak(store, parent_root): reorg_threshold */
-    LDQ     x1, x19, Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD
+    add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
+    add     x2, sp, #L
     bl      lantern_committee_fraction
     cbnz    x0, 7f
+    ldr     x1, [sp, #L]
     mov     x23, x1
     PART    x9, x10, x19, Store_validators  /* the equivocating members of the parent slot's committees */
 1:  cbz     x10, 3f
@@ -584,7 +586,7 @@ LOCAL_FUNCTION lantern_boost_applies
     b.lo    4f
     mov     x1, #1                          /* not weak: apply */
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 4:  NODE    x9, x19, x22                    /* weak: apply when no early equivocation */
     ldr     x13, [x9, #BlockNode_proposer_index]
     NODE    x10, x19, x20
@@ -606,17 +608,17 @@ LOCAL_FUNCTION lantern_boost_applies
     b.ne    42f
     mov     x1, #0
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 42: add     x11, x11, #BlockNode__mem
     add     x15, x15, #1
     b       41b
 5:  mov     x1, #1
     mov     x0, #LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 16
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 0
+    LEAVE 16
 10: mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_boost_applies
 
 /*
@@ -743,10 +745,12 @@ LOCAL_FUNCTION lantern_weight
     cmp     x21, #PAYLOAD_STATUS_PENDING
     ccmp    x7, x21, #4, ne
     b.ne    6f
-    mov     x0, x19                         /* get_proposer_score(store) */
-    LDQ     x1, x19, Store_config + CONFIG_PROPOSER_SCORE_BOOST
+    add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_PROPOSER_SCORE_BOOST)
+    add     x2, sp, #L
     bl      lantern_committee_fraction
     cbnz    x0, 7f
+    ldr     x1, [sp, #L]
     adds    x22, x22, x1
     b.cs    9f
 6:  mov     x1, x22
@@ -789,10 +793,12 @@ LOCAL_FUNCTION lantern_weight
     cbnz    x0, 7f
     cmp     x1, x20
     b.ne    6f
-    mov     x0, x19                         /* get_proposer_score(store) */
-    LDQ     x1, x19, Store_config + CONFIG_PROPOSER_SCORE_BOOST
+    add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_PROPOSER_SCORE_BOOST)
+    add     x2, sp, #L
     bl      lantern_committee_fraction
     cbnz    x0, 7f
+    ldr     x1, [sp, #L]
     adds    x21, x21, x1
     b.cs    9f
 6:  mov     x1, x21
@@ -1162,13 +1168,15 @@ LOCAL_FUNCTION lantern_weights
     str     x0, [sp, #L]
     b       60f
 44: cbz     x1, 60f
-45: mov     x0, x19                         /* get_proposer_score(store) */
-    LDQ     x1, x19, Store_config + CONFIG_PROPOSER_SCORE_BOOST
+45: add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_PROPOSER_SCORE_BOOST)
+    add     x2, sp, #(L + 8)
     bl      lantern_committee_fraction
     cbz     x0, 46f
     str     x0, [sp, #L]
     b       60f
-46: mov     x9, #24                         /* the boosted pending node, and each node it descends from */
+46: ldr     x1, [sp, #(L + 8)]
+    mov     x9, #24                         /* the boosted pending node, and each node it descends from */
     madd    x12, x25, x9, x23
     ldr     x7, [x12]
     adds    x7, x7, x1
@@ -1540,13 +1548,15 @@ LOCAL_FUNCTION lantern_weights
     ldr     x9, [x9, #BlockNode_payload_status]
     cmp     x9, #PAYLOAD_STATUS_INVALIDATED
     b.eq    4f
-    mov     x0, x19                         /* get_proposer_score(store) */
-    LDQ     x1, x19, Store_config + CONFIG_PROPOSER_SCORE_BOOST
+    add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_PROPOSER_SCORE_BOOST)
+    add     x2, sp, #(L + 8)
     bl      lantern_committee_fraction
     cbz     x0, 32f
     str     x0, [sp, #L]
     b       4f
-32: ldr     x11, [x23, x24, lsl #3]
+32: ldr     x1, [sp, #(L + 8)]
+    ldr     x11, [x23, x24, lsl #3]
     adds    x11, x11, x1
     b.cc    33f
     ldr     x12, [x20, x24, lsl #3]
@@ -2454,10 +2464,12 @@ SPEC_FUNCTION get_proposer_head
     NE32    x14, x9, 31f
     mov     x0, #LANTERN_INVALID_PROPOSER_BOOST
     b       7f
-31: mov     x0, x19                         /* is_head_weak: reorg_threshold */
-    LDQ     x1, x19, Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD
+31: add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)
+    add     x2, sp, #L
     bl      lantern_committee_fraction
     cbnz    x0, 7f
+    ldr     x1, [sp, #L]
     str     x1, [sp, #(L + 32)]
     mov     x0, x19                         /* head_weight = get_attestation_score(store, head_node, justified_state) */
     mov     x1, x20
@@ -2521,10 +2533,12 @@ SPEC_FUNCTION get_proposer_head
     cmp     x28, x9
     b.hs    61f
     orr     x26, x26, #32
-61: mov     x0, x19                         /* is_parent_strong */
-    LDQ     x1, x19, Store_config + CONFIG_REORG_PARENT_WEIGHT_THRESHOLD
+61: add     x0, x19, #Store_balances_total
+    add     x1, x19, #(Store_config + CONFIG_REORG_PARENT_WEIGHT_THRESHOLD)
+    add     x2, sp, #L
     bl      lantern_committee_fraction
     cbnz    x0, 7f
+    ldr     x1, [sp, #L]
     mov     x28, x1
     mov     x0, x19
     mov     x1, x25

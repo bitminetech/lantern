@@ -17,6 +17,7 @@ import LanternReference.AppLineStart
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber
+import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
@@ -25,6 +26,7 @@ import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
+import LanternReference.CommitteeFraction
 import LanternReference.Common
 import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch
@@ -143,6 +145,7 @@ import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
+import LanternReference.NodePeerRoom
 import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
@@ -182,6 +185,7 @@ import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
+import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas

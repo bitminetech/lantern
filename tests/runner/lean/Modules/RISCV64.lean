@@ -16,6 +16,7 @@ import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_name_isImage
 import LanternModels.RISCV64.lantern_app_numberImage
+import LanternModels.RISCV64.lantern_app_spaceImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_builder_findImage
@@ -23,6 +24,7 @@ import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
 import LanternModels.RISCV64.lantern_committee_cache_initImage
 import LanternModels.RISCV64.lantern_committee_cache_sizeImage
+import LanternModels.RISCV64.lantern_committee_fractionImage
 import LanternModels.RISCV64.lantern_compressed_lenImage
 import LanternModels.RISCV64.lantern_compute_activation_exit_epochImage
 import LanternModels.RISCV64.lantern_compute_attestation_subnet_prefix_bitsImage
@@ -132,6 +134,7 @@ import LanternModels.RISCV64.lantern_node_max_columnsImage
 import LanternModels.RISCV64.lantern_node_max_payloadsImage
 import LanternModels.RISCV64.lantern_node_op_forkImage
 import LanternModels.RISCV64.lantern_node_out_countImage
+import LanternModels.RISCV64.lantern_node_peer_roomImage
 import LanternModels.RISCV64.lantern_node_peer_servesImage
 import LanternModels.RISCV64.lantern_node_pendingImage
 import LanternModels.RISCV64.lantern_node_pow_blockImage
@@ -165,6 +168,7 @@ import LanternModels.RISCV64.lantern_update_next_withdrawal_indexImage
 import LanternModels.RISCV64.lantern_update_next_withdrawal_validator_indexImage
 import LanternModels.RISCV64.lantern_update_unrealized_checkpointsImage
 import LanternModels.RISCV64.lantern_upgrade_builder_countImage
+import LanternModels.RISCV64.lantern_verify_attestation_payload_statusImage
 import LanternModels.RISCV64.lantern_verify_block_body_operation_limitsImage
 import LanternModels.RISCV64.lantern_verify_execution_requests_limitsImage
 import LanternModels.RISCV64.lantern_xorImage
@@ -182,6 +186,12 @@ import LanternProofs.RISCV64.AppHandle.Replay
 import LanternProofs.RISCV64.AppNameIs
 import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
+import LanternProofs.RISCV64.AppSpace
+import LanternProofs.RISCV64.AppSpace.Program
+import LanternProofs.RISCV64.AppSpace.Replay
+import LanternProofs.RISCV64.CommitteeFraction
+import LanternProofs.RISCV64.CommitteeFraction.Program
+import LanternProofs.RISCV64.CommitteeFraction.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
 import LanternProofs.RISCV64.DbWord
@@ -210,6 +220,9 @@ import LanternProofs.RISCV64.NodeFreeResponses.Replay
 import LanternProofs.RISCV64.NodeOutCount
 import LanternProofs.RISCV64.NodeOutCount.Program
 import LanternProofs.RISCV64.NodeOutCount.Replay
+import LanternProofs.RISCV64.NodePeerRoom
+import LanternProofs.RISCV64.NodePeerRoom.Program
+import LanternProofs.RISCV64.NodePeerRoom.Replay
 import LanternProofs.RISCV64.NodePeerServes
 import LanternProofs.RISCV64.NodePeerServes.Program
 import LanternProofs.RISCV64.NodePeerServes.Replay
@@ -249,6 +262,9 @@ import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.UpgradeBuilderCount
 import LanternProofs.RISCV64.UpgradeBuilderCount.Program
 import LanternProofs.RISCV64.UpgradeBuilderCount.Replay
+import LanternProofs.RISCV64.VerifyAttestationPayloadStatus
+import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Program
+import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Replay
 import LanternProofs.RISCV64.lantern_add_flag.Equal
 import LanternProofs.RISCV64.lantern_all_zero.Decode
 import LanternProofs.RISCV64.lantern_all_zero.Equal
@@ -293,6 +309,7 @@ import LanternProofs.RISCV64.lantern_app_line_start.Replay
 import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_name_is.Equal
 import LanternProofs.RISCV64.lantern_app_number.Equal
+import LanternProofs.RISCV64.lantern_app_space.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Execution
@@ -351,6 +368,7 @@ import LanternProofs.RISCV64.lantern_committee_cache_size.Prefix
 import LanternProofs.RISCV64.lantern_committee_cache_size.Replay
 import LanternProofs.RISCV64.lantern_committee_cache_size.Start
 import LanternProofs.RISCV64.lantern_committee_cache_size.Witness
+import LanternProofs.RISCV64.lantern_committee_fraction.Equal
 import LanternProofs.RISCV64.lantern_compressed_len.Equal
 import LanternProofs.RISCV64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.RISCV64.lantern_compute_attestation_subnet_prefix_bits.Equal
@@ -585,6 +603,7 @@ import LanternProofs.RISCV64.lantern_node_op_fork.Equal
 import LanternProofs.RISCV64.lantern_node_op_fork.Program
 import LanternProofs.RISCV64.lantern_node_op_fork.Replay
 import LanternProofs.RISCV64.lantern_node_out_count.Equal
+import LanternProofs.RISCV64.lantern_node_peer_room.Equal
 import LanternProofs.RISCV64.lantern_node_peer_serves.Equal
 import LanternProofs.RISCV64.lantern_node_pending.Complete
 import LanternProofs.RISCV64.lantern_node_pending.Decode
@@ -709,6 +728,7 @@ import LanternProofs.RISCV64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.RISCV64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.RISCV64.lantern_upgrade_builder_count.Equal
+import LanternProofs.RISCV64.lantern_verify_attestation_payload_status.Equal
 import LanternProofs.RISCV64.lantern_verify_block_body_operation_limits.Equal
 import LanternProofs.RISCV64.lantern_verify_block_body_operation_limits.Program
 import LanternProofs.RISCV64.lantern_verify_block_body_operation_limits.Replay

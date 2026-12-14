@@ -1148,7 +1148,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     %rbp, %rdi                      # verify_attestation_payload_status(store, data, block_payload_statuses)
     lea     SingleAttestation_data(%r12), %rsi
     mov     (L + 32)(%rsp), %rdx
+    NODE    %rdi, %rdi, %rdx
+    lea     (L + 32)(%rsp), %rdx
     call    lantern_verify_attestation_payload_status
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jnz     6f
 .endif
@@ -1624,7 +1627,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     S9(%rsp), %rsi
     add     $Attestation_data, %rsi
     mov     (L + 56)(%rsp), %rdx
+    NODE    %rdi, %rdi, %rdx
+    lea     (L + 56)(%rsp), %rdx
     call    lantern_verify_attestation_payload_status
+    mov     (L + 56)(%rsp), %rax
     test    %rax, %rax
     jnz     6f
 .endif
@@ -2683,34 +2689,38 @@ LOCAL_FUNCTION lantern_verify_execution_requests_limits
     ret
 END_FUNCTION lantern_verify_execution_requests_limits
 
-/*
- * rax = 0 when the payload status attested by the AttestationData rsi of the block of node rdx of store rdi
- * is consistent (verify_attestation_payload_status), else LANTERN_GOSSIP_IGNORE or LANTERN_GOSSIP_REJECT.
- * A leaf; uses rcx, r8, r11.
- */
+/* Gloas payload validation for a resolved BlockNode and AttestationData.
+ * Publish the gossip outcome separately from the call status. */
 LOCAL_FUNCTION lantern_verify_attestation_payload_status
     UNWIND_END_PROLOGUE
-    NODE    %rcx, %rdi, %rdx
-    mov     AttestationData_index(%rsi), %r8
-    mov     BlockNode_slot(%rcx), %rax
-    cmp     AttestationData_slot(%rsi), %rax    # [REJECT] a same-slot attestation attests with index 0
-    jne     1f
-    test    %r8, %r8
-    jnz     5f
-1:  cmp     $1, %r8                         # index 1 only:
-    jne     8f
-    cmpq    $0, BlockNode_payload_verified(%rcx)    # [IGNORE] the payload envelope is seen and verified
-    je      4f
-    mov     BlockNode_payload_status(%rcx), %rax    # block_payload_statuses.get(root, NOT_VALIDATED)
-    cmp     $PAYLOAD_STATUS_NOT_VALIDATED, %rax     # [IGNORE] the attested payload is optimistic
-    je      4f
-    cmp     $PAYLOAD_STATUS_INVALIDATED, %rax       # [REJECT] the attested payload is invalid
+    mov     AttestationData_index(%rsi), %rcx
+    test    %rcx, %rcx
+    je      8f
+    mov     BlockNode_slot(%rdi), %rax
+    mov     AttestationData_slot(%rsi), %r8
+    cmp     %r8, %rax
     je      5f
-8:  xor     %eax, %eax
+    cmp     $1, %rcx
+    jne     8f
+    mov     BlockNode_payload_verified(%rdi), %rax
+    test    %rax, %rax
+    je      4f
+    mov     BlockNode_payload_status(%rdi), %rax
+    cmp     $PAYLOAD_STATUS_NOT_VALIDATED, %rax
+    je      4f
+    cmp     $PAYLOAD_STATUS_INVALIDATED, %rax
+    je      5f
+8:  mov     $0, %ecx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
     ret
-4:  mov     $LANTERN_GOSSIP_IGNORE, %eax
+4:  mov     $LANTERN_GOSSIP_IGNORE, %ecx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
     ret
-5:  mov     $LANTERN_GOSSIP_REJECT, %eax
+5:  mov     $LANTERN_GOSSIP_REJECT, %ecx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_verify_attestation_payload_status
 .endif

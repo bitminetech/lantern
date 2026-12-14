@@ -6051,6 +6051,7 @@ lantern_node_enr(event)
 
 ### Function does
 
+- Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - Queues a DIAL of its TCP address when the record has an ip, a tcp pair of 1 or 2 bytes, an eth2 pair of compute_fork_digest at the store's epoch, a peer ID no NodePeer has, and there is room for a peer.
 - Leaves the size of the scratch as it came.
 
@@ -8045,6 +8046,7 @@ lantern_node_lookup(tick)
 
 ### Function does
 
+- Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - With `NODE_FLAG_DISCV5`, below the open room or with short columns (node.md, the peer room), when `lookup_ms` is 0 or `NODE_LOOKUP_MS` before `time_ms`: a NODE_ACT_DISCV5 of a LOOKUP whose target is the 32 entropy bytes of the tick.
 - Then, with short columns and dialing + the peers at the capacity: a DISCONNECT of the last peer with `NODE_PEER_METADATA` whose custody holds none of the node's columns.
 
@@ -8054,7 +8056,7 @@ lantern_node_lookup(tick)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -8708,6 +8710,7 @@ lantern_node_notice(notice, p2p)
 
 ### Function does
 
+- Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - Does what node.md says the step does for the notice's kind.
 
 ### Function never
@@ -9294,36 +9297,64 @@ lantern_node_peer_custody(peer, groups)
 
 ## Function `lantern_node_peer_room`
 
-The peer room of the node.
+Compute the peer capacity, open room and usage for a dial, lookup or connection.
 
 ### Signature
 
 ```
-lantern_node_peer_room() -> (capacity, open, used)
+lantern_node_peer_room(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | Pointer to the first 440 bytes of the node header |
+| `out` | output | Pointer to three little-endian u64 words for capacity, open room and usage |
+
+### Returns
+
+- `LANTERN_OK` (0).
+
+### Caller must
+
+- Supply independently accessible, eight-byte aligned regions of 440 readable and 24 writable bytes. Keep the output exclusive and disjoint from input, code, constants and callee stack. Use public header data, timing and results.
+- Supply little-endian u64 fields. The stream offset at 136 must be at least the peer offset at 120. The peer count at 128 plus the dial count at 432 must fit in a u64. No field grants permission to access further memory.
 
 ### Function does
 
-- Returns the capacity of the peers part, its open room (the capacity less capacity >> `NODE_PEER_SPARE_SHIFT`), and dialing + the peers (node.md, the peer room).
+- Divide the distance from peers to streams by the 240-byte peer stride, rounding down to capacity. Write capacity at 0 and capacity less one eighth rounded down at 8.
+- Write the peer count plus the dial count at 16, including when that sum reaches or exceeds capacity.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Follows either offset, reads the previous output, writes outside the three words, retains pointers, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most 18 instructions on x86-64, 15 on ARM64 and 15 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_peer_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0 to x2; rax, rdx, rcx; a0 to a2.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x2, x9; rax, rdx, rcx, r8; a0 to a2, t0.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Registers it changes on ARM64 are x0 and x2 to x5, on x86-64 rax, rcx, rdx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/NodePeerRoom.lean) uses ETHLIB little-endian decoding and the peer room rule in this section. The [vectors](../../tests/generator/node_peer_room.py) cover rounding, partial rows, high offsets and usage up to the u64 limit. [Lean](../../tests/runner/lean/NodePeerRoomVectors.lean) checks both presets. The [runner](../../tests/runner/node_peer_room.c) guards the input and output and checks preserved registers.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_peer_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_peer_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_peer_room/Statement.lean) cover the decoded results, framed stores, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_node_peer_room_linked.py) checks the header pointer, output slot, call destination and all three reloads. Callers establish the header invariants.
 
 ## Function `lantern_node_peer_serves`
 
