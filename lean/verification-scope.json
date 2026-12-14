@@ -4887,6 +4887,42 @@
           ]
         }
       },
+      "lantern_seen_find_header": {
+        "contract": "Lantern.Reference.SeenFindHeader",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_seen_find_header.equal",
+          "step_bound": "Lantern.X86_64.lantern_seen_find_header.stepBound",
+          "machine": "Lantern.X86_64.lantern_seen_find_header.machine",
+          "public_trace": "Lantern.X86_64.lantern_seen_find_header.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_seen_find_header.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_seen_find_header.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_seen_find_header.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_seen_find_header.equal",
+          "step_bound": "Lantern.ARM64.lantern_seen_find_header.stepBound",
+          "machine": "Lantern.ARM64.lantern_seen_find_header.machine",
+          "public_trace": "Lantern.ARM64.lantern_seen_find_header.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_seen_find_header.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_seen_find_header.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_seen_find_header.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_seen_find_header.equal",
+          "step_bound": "Lantern.RISCV64.lantern_seen_find_header.stepBound",
+          "machine": "Lantern.RISCV64.lantern_seen_find_header.machine",
+          "public_trace": "Lantern.RISCV64.lantern_seen_find_header.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_seen_find_header.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_seen_find_header.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_seen_find_header.Equal"
+          ]
+        }
+      },
       "lantern_node_find_peer": {
         "contract": "Lantern.Reference.NodeFindPeer",
         "x86_64": {

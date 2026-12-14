@@ -220,29 +220,38 @@ LOCAL_FUNCTION lantern_seen_add_bits
     UNFRAME (32 + 16)
 END_FUNCTION lantern_seen_add_bits
 
-/* x0 = the SeenHeader of block root x1 in seen x0, or 0. A leaf; uses x2-x10. */
+/* table, query (block root and used bytes), out (byte offset or UINT64_MAX). */
 LOCAL_FUNCTION lantern_seen_find_header
     UNWIND_END_PROLOGUE
-    PART    x2, x3, x0, Seen_headers
-    ldp     x4, x5, [x1]
-    ldp     x6, x7, [x1, #16]
-1:  cbz     x3, 3f
-    ldp     x8, x9, [x2, #SeenHeader_block_root]
-    cmp     x8, x4
-    ccmp    x9, x5, #0, eq
-    b.ne    2f
-    ldp     x8, x9, [x2, #(SeenHeader_block_root + 16)]
-    cmp     x8, x6
-    ccmp    x9, x7, #0, eq
-    b.eq    4f
-2:  ldr     x10, [x2, #SeenHeader_header]   /* the next entry: 64 + the header value's size */
-    add     x2, x2, x10
-    add     x2, x2, #SeenHeader_header
-    sub     x3, x3, #1
+    mov     x9, #0
+1:  ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x0, #SeenHeader_header]
+    add     x10, x10, #SeenHeader_header
+    add     x0, x0, x10
+    add     x9, x9, x10
     b       1b
-3:  mov     x0, #0
-    ret
-4:  mov     x0, x2
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_seen_find_header
 
@@ -3304,8 +3313,30 @@ SPEC_END validate_data_column_sidecar_gossip
  * L+64 expected proposer, L+72 the block header root (32), then the epoch at L+72 and the blob
  * parameters at L+80 (16).
  */
+/* Return the matching address or zero to the gossip check. */
+.macro LOOKUP_SEEN_HEADER
+    ldr     x0, [x19, #Seen_headers]
+    add     x0, x19, x0
+    ldr     x9, [sp, #L]
+    add     x1, sp, #(L + 112)
+    add     x2, x1, #40
+    ldp     x10, x11, [x9]
+    stp     x10, x11, [x1]
+    ldp     x10, x11, [x9, #16]
+    stp     x10, x11, [x1, #16]
+    ldr     x10, [x19, #Seen_header_bytes]
+    str     x10, [x1, #32]
+    bl      lantern_seen_find_header
+    ldr     x0, [sp, #(L + 152)]
+    ldr     x9, [x19, #Seen_headers]
+    add     x9, x19, x9
+    cmn     x0, #1
+    add     x0, x9, x0
+    csel    x0, xzr, x0, eq
+.endm
+
 SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
-    ENTER 112
+    ENTER 160
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3315,10 +3346,10 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     str     x9, [sp, #(L + 8)]
     mov     x23, x6
     mov     x24, x7
-    ldr     x9, [sp, #(96 + 112)]           /* the ninth to eleventh arguments */
+    ldr     x9, [sp, #(96 + 160)]           /* the ninth to eleventh arguments */
     str     x9, [sp, #(L + 16)]
-    ldr     x25, [sp, #(96 + 112 + 8)]
-    ldr     x26, [sp, #(96 + 112 + 16)]
+    ldr     x25, [sp, #(96 + 160 + 8)]
+    ldr     x26, [sp, #(96 + 160 + 16)]
     str     xzr, [x26]
     NEED_SCRATCH x25, x23, 0, 9f
     mov     x27, #0                         /* has_header: the optional header holds one */
@@ -3342,9 +3373,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     add     x3, sp, #(L + 32)
     CALL_GLOBAL ssz_hash_tree_root
     cbnz    x0, 7f
-    mov     x0, x19
-    ldr     x1, [sp, #L]
-    bl      lantern_seen_find_header
+    LOOKUP_SEEN_HEADER
     cbz     x0, 2f
     add     x14, x0, #SeenHeader_header_root
     add     x15, sp, #(L + 32)
@@ -3417,9 +3446,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     ldr     x10, [x25]
     cmp     x10, x9
     b.lo    9f
-23: mov     x0, x19                         /* seen.partial_data_column_headers[group_id.beacon_block_root] = header */
-    ldr     x1, [sp, #L]
-    bl      lantern_seen_find_header
+23: LOOKUP_SEEN_HEADER
     cbnz    x0, 3f
     ldr     x9, [x27]                       /* room for 64 + the header value */
     add     x9, x9, #SeenHeader_header
@@ -3447,9 +3474,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     ldr     x2, [x27]
     bl      lantern_copy
 3:  cbz     x28, 8f                         /* has_cells */
-    mov     x0, x19                         /* [IGNORE] a valid header for the group has been seen */
-    ldr     x1, [sp, #L]
-    bl      lantern_seen_find_header
+    LOOKUP_SEEN_HEADER
     cbz     x0, 4f
     add     x27, x0, #SeenHeader_header
     mov     x0, x20                         /* [IGNORE] its slot is not in the future */
@@ -3490,9 +3515,9 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 112
+7:  LEAVE 160
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 112
+    LEAVE 160
 SPEC_END validate_partial_data_column_sidecar_gossip
 .endif
 

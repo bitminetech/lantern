@@ -2556,7 +2556,7 @@ lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, group_
 
 ### Limits
 
-- Stack of its own, fulu: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own, fulu: 272 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 - Stack of its own, gloas: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
@@ -4134,34 +4134,57 @@ lantern_seen_find_block(table, query, out) -> status
 
 ## Function `lantern_seen_find_header`
 
-The SeenHeader of a block root in seen.
+Find the first SeenHeader with a given root.
 
 ### Signature
 
 ```
-lantern_seen_find_header(seen, root) -> entry
+lantern_seen_find_header(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
-| `root` | input | Bytes32: the block root |
+| `table` | input | pointer to the SeenHeader table |
+| `query` | input | pointer to a 32-byte root followed by a little-endian u64 giving the occupied table length in bytes |
+| `out` | output | pointer to a little-endian u64 byte offset |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the root was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Supply a complete sequence of SeenHeader entries. Obtain the occupied length from Seen.header_bytes and validate it against the accessible extent.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The roots and layout are public.
 
 ### Function does
 
-- Returns the SeenHeader of `root`, or 0.
+- Compares the leading 32 bytes of each row in order and stops at the first match.
+  Advance by 64 bytes plus the little-endian size at byte 64 of each unmatched entry.
+- Writes the byte offset relative to the table or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching offset.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. Each entry holds two 32-byte roots and a header
+  of at least eight bytes including its size word. The header size is a multiple of eight.
+  The empty sequence takes zero bytes. For n entries the instruction bounds are
+  25*n + 8 on ARM64, 19*n + 7 on x86-64 and 23*n + 7 on RISC-V.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -4169,8 +4192,21 @@ lantern_seen_find_header(seen, root) -> entry
 - Role: L0.
 - Symbol: `lantern_seen_find_header`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and x86-64: x0, x2 to x10; rax, rcx, rdx, r11, xmm0 to xmm2.
-- Argument order: `seen`, `root`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`SeenFindHeader.spec`](../../lean/Reference/LanternReference/SeenFindHeader.lean) searches a sequence of public record boundaries checked against the sizes decoded with ETHLIB.
+  The proof relates four word comparisons to equality on [ETHLIB roots](../../lean/Reference/LanternReference/ConsensusEquality.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_find_header/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_find_header/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_find_header/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public root and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_seen_find_header_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/seen_find_header.c) exercise constant and varying record lengths, empty tables, missing and duplicate roots and differences at all 256 bit positions.
 
 ## Function `lantern_seen_find_key`
 
