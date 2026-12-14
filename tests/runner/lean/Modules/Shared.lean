@@ -129,6 +129,7 @@ import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
+import LanternReference.NodeAggregate
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
@@ -210,6 +211,7 @@ import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
+import LanternProofs.NodeAggregateStores
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic

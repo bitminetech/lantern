@@ -4037,36 +4037,35 @@ LOCAL_FUNCTION lantern_node_votes
 9:  LEAVE 0
 END_FUNCTION lantern_node_votes
 
-/*
- * The aggregate of the SignedAggregateAndProof in the ByteList rdi: rax = 0 and rdx its SSZ bytes,
- * rcx their length; rax = 2^64 - 1 when the bytes do not hold it. The message's offset is at byte
- * 0, the aggregate's at byte 8 of the message; the aggregate runs to the end. Uses r8-r10.
- */
+/* (bytes, out) -> status. On success publish the aggregate's offset from
+ * the ByteList base and its length. Reject out-of-range SSZ offsets before
+ * using them. The caller validates the selected bytes separately. */
 LOCAL_FUNCTION lantern_node_aggregate
     UNWIND_END_PROLOGUE
     mov     16(%rdi), %r8
     mov     8(%rdi), %r9
-    add     %rdi, %r9
     cmp     $4, %r8
     jb      9f
-    mov     (%r9), %r10d                    # the message
+    mov     %rdi, %rcx
+    add     %r9, %rcx
+    mov     (%rcx), %r10d
+    cmp     %r8, %r10
+    ja      9f
+    sub     %r10, %r8
+    cmp     $12, %r8
+    jb      9f
+    add     %r10, %r9
+    add     %r10, %rcx
+    mov     8(%rcx), %r10d
     cmp     %r8, %r10
     ja      9f
     add     %r10, %r9
     sub     %r10, %r8
-    cmp     $12, %r8
-    jb      9f
-    mov     8(%r9), %r10d                   # the aggregate
-    cmp     %r8, %r10
-    ja      9f
-    lea     (%r9,%r10), %rdx
-    mov     %r8, %rcx
-    sub     %r10, %rcx
+    mov     %r9, (%rsi)
+    mov     %r8, 8(%rsi)
     xor     %eax, %eax
     ret
 9:  mov     $-1, %rax
-    xor     %edx, %edx
-    xor     %ecx, %ecx
     ret
 END_FUNCTION lantern_node_aggregate
 
@@ -9601,10 +9600,14 @@ LOCAL_FUNCTION lantern_node_message_bytes
 32: cmp     $GOSSIP_BEACON_AGGREGATE_AND_PROOF, %rax  # an aggregate: the slot of its data
     jne     35b
     mov     S9(%rsp), %rdi
+    lea     (L + 0)(%rsp), %rsi
     call    lantern_node_aggregate
     mov     $-1, %rsi
     test    %rax, %rax
     jnz     33f
+    mov     (L + 0)(%rsp), %rdx
+    mov     (L + 8)(%rsp), %rcx
+    add     S9(%rsp), %rdx
     cmp     $12, %rcx
     jb      33f
     mov     4(%rdx), %rsi
@@ -14652,9 +14655,13 @@ LOCAL_FUNCTION lantern_node_run_vote
     cmp     $NODE_WORK_GOSSIP_VOTE, %rdi
     jne     1f
     mov     %r14, %rdi                      # GOSSIP_VOTE: the aggregate
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_node_aggregate
     test    %rax, %rax
     jnz     7f
+    mov     (L + 32)(%rsp), %rdx
+    mov     (L + 40)(%rsp), %rcx
+    add     %r14, %rdx
     jmp     2f
 1:  xor     %esi, %esi
     cmp     $NODE_WORK_BLOCK_ATTESTATION, %rdi

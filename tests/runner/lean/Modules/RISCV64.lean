@@ -122,6 +122,7 @@ import LanternModels.RISCV64.lantern_max_compressed_lenImage
 import LanternModels.RISCV64.lantern_max_message_sizeImage
 import LanternModels.RISCV64.lantern_merkle_addImage
 import LanternModels.RISCV64.lantern_metrics_observeImage
+import LanternModels.RISCV64.lantern_node_aggregateImage
 import LanternModels.RISCV64.lantern_node_buildersImage
 import LanternModels.RISCV64.lantern_node_column_countImage
 import LanternModels.RISCV64.lantern_node_eth1_checkImage
@@ -590,6 +591,14 @@ import LanternProofs.RISCV64.lantern_metrics_observe.Scan
 import LanternProofs.RISCV64.lantern_metrics_observe.Select
 import LanternProofs.RISCV64.lantern_metrics_observe.Start
 import LanternProofs.RISCV64.lantern_metrics_observe.Witness
+import LanternProofs.RISCV64.lantern_node_aggregate.Body
+import LanternProofs.RISCV64.lantern_node_aggregate.Equal
+import LanternProofs.RISCV64.lantern_node_aggregate.Execution
+import LanternProofs.RISCV64.lantern_node_aggregate.Fetch
+import LanternProofs.RISCV64.lantern_node_aggregate.Loop
+import LanternProofs.RISCV64.lantern_node_aggregate.Replay
+import LanternProofs.RISCV64.lantern_node_aggregate.Retire
+import LanternProofs.RISCV64.lantern_node_aggregate.Witness
 import LanternProofs.RISCV64.lantern_node_builders.Decode
 import LanternProofs.RISCV64.lantern_node_builders.Equal
 import LanternProofs.RISCV64.lantern_node_builders.Execution

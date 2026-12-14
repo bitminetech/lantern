@@ -3637,35 +3637,34 @@ LOCAL_FUNCTION lantern_node_votes
 9:  LEAVE 0
 END_FUNCTION lantern_node_votes
 
-/*
- * The aggregate of the SignedAggregateAndProof in the ByteList x0: x0 = 0 and x1 its SSZ bytes,
- * x2 their length; x0 = 2^64 - 1 when the bytes do not hold it. The message's offset is at byte 0,
- * the aggregate's at byte 8 of the message; the aggregate runs to the end. Uses x9-x13.
- */
+/* (bytes, out) -> status. On success publish the aggregate's offset from
+ * the ByteList base and its length. Reject out-of-range SSZ offsets before
+ * using them. The caller validates the selected bytes separately. */
 LOCAL_FUNCTION lantern_node_aggregate
     UNWIND_END_PROLOGUE
     ldr     x9, [x0, #16]
     ldr     x10, [x0, #8]
-    add     x10, x0, x10
     cmp     x9, #4
     b.lo    9f
-    ldr     w11, [x10]                      /* the message */
+    add     x12, x0, x10
+    ldr     w11, [x12]
+    cmp     x11, x9
+    b.hi    9f
+    sub     x9, x9, x11
+    cmp     x9, #12
+    b.lo    9f
+    add     x10, x10, x11
+    add     x12, x0, x10
+    ldr     w11, [x12, #8]
     cmp     x11, x9
     b.hi    9f
     add     x10, x10, x11
     sub     x9, x9, x11
-    cmp     x9, #12
-    b.lo    9f
-    ldr     w11, [x10, #8]                  /* the aggregate */
-    cmp     x11, x9
-    b.hi    9f
-    add     x1, x10, x11
-    sub     x2, x9, x11
+    str     x10, [x1]
+    str     x9, [x1, #8]
     mov     x0, #0
     ret
 9:  mov     x0, #-1
-    mov     x1, #0
-    mov     x2, #0
     ret
 END_FUNCTION lantern_node_aggregate
 
@@ -9490,9 +9489,13 @@ LOCAL_FUNCTION lantern_node_message_bytes
 32: cmp     x9, #GOSSIP_BEACON_AGGREGATE_AND_PROOF  /* an aggregate: the slot of its data */
     b.ne    35b
     mov     x0, x27
+    add     x1, sp, #(L + 0)
     bl      lantern_node_aggregate
     mov     x12, #-1
     cbnz    x0, 33f
+    ldr     x1, [sp, #(L + 0)]
+    ldr     x2, [sp, #(L + 8)]
+    add     x1, x27, x1
     cmp     x2, #12
     b.lo    33f
     ldr     x12, [x1, #4]
@@ -14348,8 +14351,12 @@ LOCAL_FUNCTION lantern_node_run_vote
     cmp     x26, #NODE_WORK_GOSSIP_VOTE
     b.ne    1f
     mov     x0, x23                         /* GOSSIP_VOTE: the aggregate */
+    add     x1, sp, #(L + 16)
     bl      lantern_node_aggregate
     cbnz    x0, 7f
+    ldr     x1, [sp, #(L + 16)]
+    ldr     x2, [sp, #(L + 24)]
+    add     x1, x23, x1
     b       2f
 1:  cmp     x26, #NODE_WORK_BLOCK_ATTESTATION
     cset    x1, eq

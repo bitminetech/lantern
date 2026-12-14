@@ -4345,12 +4345,12 @@ lantern_node_act(kind, bytes) -> action
 
 ## Function `lantern_node_aggregate`
 
-The aggregate of a SignedAggregateAndProof's bytes.
+Locates the aggregate in the bytes of a SignedAggregateAndProof.
 
 ### Signature
 
 ```
-lantern_node_aggregate(bytes) -> (status, aggregate, length)
+lantern_node_aggregate(bytes, out) -> status
 ```
 
 ### Arguments
@@ -4358,30 +4358,53 @@ lantern_node_aggregate(bytes) -> (status, aggregate, length)
 | Name | Role | Type |
 |---|---|---|
 | `bytes` | input | ByteList |
+| `out` | output | 16 bytes for a little-endian u64 offset and a little-endian u64 length |
+
+### Returns
+
+- `LANTERN_OK` after locating the suffix.
+- `2^64 - 1` if either offset field is truncated or points beyond its enclosing range. The output remains unchanged.
+
+### Caller must
+
+- Provide an eight-byte-aligned, well-formed ByteList. Establish its accessible extent independently of its size header. Its byte part starts at an aligned offset of at least 24 and the full byte count fits in the part. The bytes themselves may be arbitrary.
+- Keep both regions live and disjoint, the input stable and the aligned output exclusively writable until return.
 
 ### Function does
 
-- Returns 0, the aggregate's SSZ bytes and their length; 2^64 - 1 when the bytes do not hold it.
-- The message's offset is at byte 0, the aggregate's at byte 8 of the message; the aggregate runs to the end.
+- Reads a four-byte unsigned little-endian message offset from the start of the byte part and an aggregate offset at byte 8 of that message. Checks the space for each offset before reading and the remaining length before using each offset.
+- Writes the aggregate offset from the ByteList base at byte 0 of `out` and its byte count at byte 8. The slice ends at the end of the used bytes. An offset exactly at that end yields an empty slice.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Validates the SSZ encoding or the signature. The caller must validate the selected bytes before accepting them.
+- Calls another function, retains an address or returns `BUFFER_TOO_SMALL`.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 23 instructions on x86-64, 22 on ARM64 and 29 on RISC-V.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_aggregate`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0 to x2; rax, rdx, rcx; a0 to a2.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x2, x9 to x13; rax, rcx, rdx, r8 to r10; a0 to a2, t0 to t3, t6.
-- Argument order: `bytes`.
+- Pass pointers in signature order using the section 6 core ABI. Return status in rax, x0 or a0.
+- x86-64 changes rax, rcx, r8 through r10 and flags. ARM64 changes x0, x9 through x12 and flags. RISC-V changes a0, t0 through t3 and t6.
+
+### Reference
+
+- [NodeAggregate.ref](../../lean/Reference/LanternReference/NodeAggregate.lean) selects the suffix using ETHLIB's [SSZ offset width](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Ssz/Type/Desc.lean), [ByteOrder.ofLE](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean) and the [SignedAggregateAndProof and AggregateAndProof field order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Attestation.lean).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_aggregate/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_aggregate/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_aggregate/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the entry conditions and a loader preserving the checked code and execution profile. The ByteList contents, addresses and preset are public. The caller controls preparation, invocation timing and handling of the selected bytes.
+- [Linked checks](../../tests/runner/check_node_aggregate_linked.py) cover the status branches, output loads and base additions in `lantern_node_message_bytes` and `lantern_node_run_vote`. [Vectors](../../tests/runner/node_aggregate.c) exercise aligned and unaligned messages, truncated fields, out-of-bounds offsets, empty slices and both presets.
 
 ## Function `lantern_node_archive`
 
