@@ -7519,29 +7519,31 @@ SPEC_FUNCTION node_eth1_check
     LEAVE 0
 SPEC_END node_eth1_check
 
-# a0 = 1 when the Eth1Data at a0 is get_eth1_data of the Eth1Block at a1, else 0. Uses t0-t3.
+/* Compare public Eth1 keys (count, hash, root). Store the flag and return OK. */
 LOCAL_FUNCTION lantern_e1v_match
     UNWIND_END_PROLOGUE
-    ld      t0, Eth1Data_deposit_count(a0)
-    ld      t1, Eth1Block_deposit_count(a1)
-    bne     t0, t1, 9f
+    .option push
+    .option norvc
     li      t2, 0
-1:  add     t3, a0, t2                      # deposit_root
-    ld      t0, 0(t3)
-    add     t3, a1, t2
-    ld      t1, Eth1Block_deposit_root(t3)
-    bne     t0, t1, 9f
-    add     t3, a0, t2                      # block_hash
-    ld      t0, Eth1Data_block_hash(t3)
-    add     t3, a1, t2
-    ld      t1, Eth1Block_hash(t3)
+1:  add     t0, a0, t2
+    ld      t0, 0(t0)
+    add     t1, a1, t2
+    ld      t1, 0(t1)
     bne     t0, t1, 9f
     addi    t2, t2, 8
-    li      t3, 32
-    bltu    t2, t3, 1b
-    li      a0, 1
+    li      t0, Eth1Data__mem
+    bltu    t2, t0, 1b
+    li      t0, 1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-9:  li      a0, 0
+    .option push
+    .option norvc
+9:  li      t0, 0
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_e1v_match
 
@@ -7578,8 +7580,26 @@ END_FUNCTION lantern_e1v_same
 # least it) whose deposit_count is at least the state's. The blocks at a1, their count a2, the
 # period start and S * F at a3, the state's deposit_count a4. Uses t0-t5.
 LOCAL_FUNCTION lantern_e1v_consider
-    FRAME 48
-    sd      a0, 0(sp)
+    FRAME 112
+    /* Pack the vote once in Eth1Block field order before scanning candidates. */
+    ld      t0, 32(a0)
+    sd      t0, 40(sp)
+    ld      t0, 40(a0)
+    sd      t0, 48(sp)
+    ld      t0, 48(a0)
+    sd      t0, 56(sp)
+    ld      t0, 56(a0)
+    sd      t0, 64(sp)
+    ld      t0, 64(a0)
+    sd      t0, 72(sp)
+    ld      t0, 0(a0)
+    sd      t0, 80(sp)
+    ld      t0, 8(a0)
+    sd      t0, 88(sp)
+    ld      t0, 16(a0)
+    sd      t0, 96(sp)
+    ld      t0, 24(a0)
+    sd      t0, 104(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
     sd      a3, 24(sp)
@@ -7598,8 +7618,11 @@ LOCAL_FUNCTION lantern_e1v_consider
     ld      t0, Eth1Block_deposit_count(a1)
     ld      t1, 32(sp)
     bltu    t0, t1, 2f
-    ld      a0, 0(sp)
+    addi    a0, sp, 40
+    addi    a1, a1, Eth1Block_deposit_count
+    mv      a2, sp
     call    lantern_e1v_match
+    ld      a0, 0(sp)
     bnez    a0, 9f
 2:  ld      t0, 8(sp)
     addi    t0, t0, Eth1Block__mem
@@ -7609,7 +7632,7 @@ LOCAL_FUNCTION lantern_e1v_consider
     sd      t0, 16(sp)
     j       1b
 8:  li      a0, 0
-9:  UNFRAME 48
+9:  UNFRAME 112
 END_FUNCTION lantern_e1v_consider
 
 # (state, draft, snapshot, config, scratch): node.md, lantern_node_produce_eth1. s1 state, s2 the

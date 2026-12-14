@@ -7643,25 +7643,22 @@ SPEC_FUNCTION node_eth1_check
     LEAVE 0
 SPEC_END node_eth1_check
 
-/* rax = 1 when the Eth1Data at rdi is get_eth1_data of the Eth1Block at rsi, else 0. Uses rcx, rdx, r8. */
+/* Compare public Eth1 keys (count, hash, root). Store the flag and return OK. */
 LOCAL_FUNCTION lantern_e1v_match
     UNWIND_END_PROLOGUE
-    mov     Eth1Data_deposit_count(%rdi), %rax
-    cmp     Eth1Block_deposit_count(%rsi), %rax
-    jne     9f
     xor     %ecx, %ecx
-1:  mov     (%rdi,%rcx), %rax               # deposit_root
-    cmp     Eth1Block_deposit_root(%rsi,%rcx), %rax
+1:  mov     (%rdi,%rcx), %rax
+    cmp     (%rsi,%rcx), %rax
     jne     9f
-    mov     Eth1Data_block_hash(%rdi,%rcx), %rax    # block_hash
-    cmp     Eth1Block_hash(%rsi,%rcx), %rax
-    jne     9f
-    add     $8, %ecx
-    cmp     $32, %ecx
+    add     $8, %rcx
+    cmp     $Eth1Data__mem, %rcx
     jb      1b
     mov     $1, %eax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 9:  xor     %eax, %eax
+    mov     %rax, (%rdx)
     ret
 END_FUNCTION lantern_e1v_match
 
@@ -7691,8 +7688,26 @@ END_FUNCTION lantern_e1v_same
  * period start and S * F at rcx, the state's deposit_count r8. Uses r9-r11.
  */
 LOCAL_FUNCTION lantern_e1v_consider
-    FRAME 32
-    mov     %rdi, (%rsp)
+    FRAME 96
+    /* Pack the vote once in Eth1Block field order before scanning candidates. */
+    mov     32(%rdi), %rax
+    mov     %rax, 24(%rsp)
+    mov     40(%rdi), %rax
+    mov     %rax, 32(%rsp)
+    mov     48(%rdi), %rax
+    mov     %rax, 40(%rsp)
+    mov     56(%rdi), %rax
+    mov     %rax, 48(%rsp)
+    mov     64(%rdi), %rax
+    mov     %rax, 56(%rsp)
+    mov     0(%rdi), %rax
+    mov     %rax, 64(%rsp)
+    mov     8(%rdi), %rax
+    mov     %rax, 72(%rsp)
+    mov     16(%rdi), %rax
+    mov     %rax, 80(%rsp)
+    mov     24(%rdi), %rax
+    mov     %rax, 88(%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rdx, 16(%rsp)
     mov     %rcx, %r10
@@ -7709,15 +7724,18 @@ LOCAL_FUNCTION lantern_e1v_consider
     jb      2f
     cmp     Eth1Block_deposit_count(%rsi), %r11
     ja      2f
-    mov     (%rsp), %rdi
+    lea     24(%rsp), %rdi
+    add     $Eth1Block_deposit_count, %rsi
+    mov     %rsp, %rdx
     call    lantern_e1v_match
+    mov     (%rsp), %rax
     test    %rax, %rax
     jnz     9f
 2:  addq    $Eth1Block__mem, 8(%rsp)
     decq    16(%rsp)
     jmp     1b
 8:  xor     %eax, %eax
-9:  UNFRAME 32
+9:  UNFRAME 96
 END_FUNCTION lantern_e1v_consider
 
 /*

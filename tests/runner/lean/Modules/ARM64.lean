@@ -7,6 +7,7 @@ import LanternModels.ARM64.lantern_api_pending_kindImage
 import LanternModels.ARM64.lantern_app_api_slotImage
 import LanternModels.ARM64.lantern_app_buf_findImage
 import LanternModels.ARM64.lantern_app_builder_handleImage
+import LanternModels.ARM64.lantern_app_decimalImage
 import LanternModels.ARM64.lantern_app_engine_handleImage
 import LanternModels.ARM64.lantern_app_forkImage
 import LanternModels.ARM64.lantern_app_hex_digitImage
@@ -14,6 +15,7 @@ import LanternModels.ARM64.lantern_app_line_clearImage
 import LanternModels.ARM64.lantern_app_line_startImage
 import LanternModels.ARM64.lantern_app_met_slotImage
 import LanternModels.ARM64.lantern_app_name_isImage
+import LanternModels.ARM64.lantern_app_numberImage
 import LanternModels.ARM64.lantern_app_store_slotImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_builder_findImage
@@ -40,10 +42,12 @@ import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
 import LanternModels.ARM64.lantern_db_layoutImage
 import LanternModels.ARM64.lantern_db_sizeImage
+import LanternModels.ARM64.lantern_db_wordImage
 import LanternModels.ARM64.lantern_decrease_balanceImage
 import LanternModels.ARM64.lantern_deposit_tree_rootImage
 import LanternModels.ARM64.lantern_e1_closeImage
 import LanternModels.ARM64.lantern_e1_hash2Image
+import LanternModels.ARM64.lantern_e1v_matchImage
 import LanternModels.ARM64.lantern_e1v_sameImage
 import LanternModels.ARM64.lantern_finalized_slotImage
 import LanternModels.ARM64.lantern_find_nodeImage
@@ -167,10 +171,12 @@ import LanternModels.ARM64.lantern_xorImage
 import LanternModels.ARM64.lantern_zeroImage
 import LanternModels.ARM64.lantern_zero_deltasImage
 import LanternProofs.ARM64.AppConnectionSlot
+import LanternProofs.ARM64.AppDecimal
 import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
+import LanternProofs.ARM64.DbWord
 import LanternProofs.ARM64.E1Close
 import LanternProofs.ARM64.FindNode
 import LanternProofs.ARM64.Helpers
@@ -207,6 +213,7 @@ import LanternProofs.ARM64.lantern_api_pending_kind.Replay
 import LanternProofs.ARM64.lantern_app_api_slot.Equal
 import LanternProofs.ARM64.lantern_app_buf_find.Equal
 import LanternProofs.ARM64.lantern_app_builder_handle.Equal
+import LanternProofs.ARM64.lantern_app_decimal.Equal
 import LanternProofs.ARM64.lantern_app_engine_handle.Equal
 import LanternProofs.ARM64.lantern_app_fork.Equal
 import LanternProofs.ARM64.lantern_app_hex_digit.Equal
@@ -214,6 +221,7 @@ import LanternProofs.ARM64.lantern_app_line_clear.Equal
 import LanternProofs.ARM64.lantern_app_line_start.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
 import LanternProofs.ARM64.lantern_app_name_is.Equal
+import LanternProofs.ARM64.lantern_app_number.Equal
 import LanternProofs.ARM64.lantern_app_store_slot.Body
 import LanternProofs.ARM64.lantern_app_store_slot.Equal
 import LanternProofs.ARM64.lantern_app_store_slot.Execution
@@ -270,10 +278,12 @@ import LanternProofs.ARM64.lantern_db_layout.Replay
 import LanternProofs.ARM64.lantern_db_size.Equal
 import LanternProofs.ARM64.lantern_db_size.Execution
 import LanternProofs.ARM64.lantern_db_size.Replay
+import LanternProofs.ARM64.lantern_db_word.Equal
 import LanternProofs.ARM64.lantern_decrease_balance.Equal
 import LanternProofs.ARM64.lantern_deposit_tree_root.Equal
 import LanternProofs.ARM64.lantern_e1_close.Equal
 import LanternProofs.ARM64.lantern_e1_hash2.Equal
+import LanternProofs.ARM64.lantern_e1v_match.Equal
 import LanternProofs.ARM64.lantern_e1v_same.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Execution

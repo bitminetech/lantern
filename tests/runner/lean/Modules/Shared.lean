@@ -7,6 +7,7 @@ import LanternReference.AppApiSlot
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
+import LanternReference.AppDecimal
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
@@ -15,6 +16,7 @@ import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
+import LanternReference.AppNumber
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
@@ -44,10 +46,12 @@ import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
 import LanternReference.DbLayout
 import LanternReference.DbSize
+import LanternReference.DbWord
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Close
 import LanternReference.E1Hash2
+import LanternReference.E1vMatch
 import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge

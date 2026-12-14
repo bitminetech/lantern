@@ -5,29 +5,33 @@
     RODATA
 .include "app_options.inc"
 
-/* a0 = 0 and a1 = the u64 of the decimal digits a0 to a1, one or more; else a0 = 1. Uses t0-t3. */
+/* Parse nonempty ASCII decimal digits. Pointers: text, byte count, u64 output. */
 LOCAL_FUNCTION lantern_app_decimal
     UNWIND_END_PROLOGUE
-    bgeu    a0, a1, 9f
+    .option push
+    .option norvc
+    ld      a1, 0(a1)
+    beqz    a1, 9f
     li      t0, 0
-    li      t3, 10
-1:  bgeu    a0, a1, 8f
-    lbu     t1, 0(a0)
+    li      t1, 10
+1:  lbu     t2, 0(a0)
+    addi    t2, t2, -48
+    li      t3, 9
+    bltu    t3, t2, 9f
+    mulhu   t3, t0, t1
+    bnez    t3, 9f
+    mul     t0, t0, t1
+    add     t3, t0, t2
+    bltu    t3, t0, 9f
+    mv      t0, t3
     addi    a0, a0, 1
-    addi    t1, t1, -0x30
-    li      t2, 9
-    bgtu    t1, t2, 9f
-    mulhu   t2, t0, t3
-    bnez    t2, 9f
-    mul     t0, t0, t3
-    add     t2, t0, t1
-    bltu    t2, t0, 9f
-    mv      t0, t2
-    j       1b
-8:  mv      a1, t0
+    addi    a1, a1, -1
+    bnez    a1, 1b
+    sd      t0, 0(a2)
     li      a0, 0
+    .option pop
     ret
-9:  li      a0, 1
+9:  li      a0, LANTERN_INVALID_OPTION
     ret
 END_FUNCTION lantern_app_decimal
 
@@ -254,8 +258,13 @@ FUNCTION lantern_app_options
     add     a1, a0, s9
     li      t1, APP_OPTION_ADDRESS
     beq     t0, t1, 21f
+    sub     a1, a1, a0
+    sd      a1, L(sp)
+    addi    a1, sp, L
+    addi    a2, sp, (L + 8)
     call    lantern_app_decimal
     bnez    a0, 90f
+    ld      a1, (L + 8)(sp)
     beqz    a1, 90f
     ld      t0, 16(s7)
     li      t1, 65535

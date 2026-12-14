@@ -3930,31 +3930,30 @@ LOCAL_FUNCTION lantern_app_net
     LEAVE 112
 END_FUNCTION lantern_app_net
 
-/* rax = 0 and rdx = the u64 of the decimal digits rdi to rsi, one or more; else rax = 1. Uses rcx, rdi, r8. */
+/* Parse nonempty ASCII decimal digits. Pointers: text, byte count, u64 output. */
 LOCAL_FUNCTION lantern_app_number
     UNWIND_END_PROLOGUE
-    cmp     %rsi, %rdi
-    jae     9f
-    xor     %r8d, %r8d
-1:  cmp     %rsi, %rdi
-    jae     8f
-    movzbl  (%rdi), %ecx
-    inc     %rdi
-    sub     $0x30, %ecx
-    cmp     $9, %ecx
+    mov     (%rsi), %rsi
+    test    %rsi, %rsi
+    jz      9f
+    mov     %rdx, %r10
+    mov     $0, %eax
+    mov     $10, %r9d
+1:  movzbl  (%rdi), %ecx
+    sub     $48, %rcx
+    cmp     $9, %rcx
     ja      9f
-    mov     %r8, %rax
-    mov     $10, %edx
-    mul     %rdx
+    mul     %r9
     jc      9f
     add     %rcx, %rax
     jc      9f
-    mov     %rax, %r8
-    jmp     1b
-8:  mov     %r8, %rdx
+    add     $1, %rdi
+    sub     $1, %rsi
+    jnz     1b
+    mov     %rax, (%r10)
     xor     %eax, %eax
     ret
-9:  mov     $1, %eax
+9:  mov     $LANTERN_INVALID_OPTION, %eax
     ret
 END_FUNCTION lantern_app_number
 
@@ -4033,9 +4032,14 @@ LOCAL_FUNCTION lantern_app_engine_conf
     jne     1b
     lea     1(%rbp,%r13), %rdi              # the port
     lea     (%rbp,%r12), %rsi
+    sub     %rdi, %rsi
+    mov     %rsi, L(%rsp)
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_app_number
     test    %rax, %rax
     jnz     90f
+    mov     (L + 8)(%rsp), %rdx
     test    %rdx, %rdx
     jz      90f
     cmp     $65535, %rdx
@@ -4434,9 +4438,14 @@ LOCAL_FUNCTION lantern_app_builder_conf
     jne     1b
     lea     1(%rbp,%r13), %rdi              # the port
     lea     (%rbp,%r12), %rsi
+    sub     %rdi, %rsi
+    mov     %rsi, L(%rsp)
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_app_number
     test    %rax, %rax
     jnz     90f
+    mov     (L + 8)(%rsp), %rdx
     test    %rdx, %rdx
     jz      90f
     cmp     $65535, %rdx

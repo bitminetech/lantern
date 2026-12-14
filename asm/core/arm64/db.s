@@ -507,26 +507,26 @@ FUNCTION lantern_db_drop_sidecars
     LEAVE 16
 END_FUNCTION lantern_db_drop_sidecars
 
-/* x0 = the u64 of the x2 bytes at x1 (as a signed count: 8 or more a whole word, 0 or less none), zero above them. Uses x9-x11. */
+/* bytes, signed count, out. Decode at most eight bytes without reading padding. */
 LOCAL_FUNCTION lantern_db_word
     UNWIND_END_PROLOGUE
-    cmp     x2, #8
-    b.lt    1f
-    ldr     x0, [x1]
-    ret
-1:  mov     x0, #0
-    cmp     x2, #0
-    b.le    3f
     mov     x9, #0
-    mov     x10, #0
-2:  ldrb    w11, [x1, x10]
-    lsl     x11, x11, x9
-    orr     x0, x0, x11
-    add     x10, x10, #1
-    add     x9, x9, #8
-    cmp     x10, x2
-    b.lo    2b
-3:  ret
+    ldr     x10, [x1]
+    cmp     x10, #8
+    b.lo    1f
+    lsr     x11, x10, #63
+    cbnz    x11, 2f
+    mov     x10, #8
+1:  cbz     x10, 2f
+    sub     x10, x10, #1
+    add     x11, x0, x10
+    ldrb    w11, [x11]
+    lsl     x9, x9, #8
+    add     x9, x9, x11
+    b       1b
+2:  str     x9, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_db_word
 
 /*
@@ -535,7 +535,7 @@ END_FUNCTION lantern_db_word
  * their count. Uses x1, x2, x9-x14.
  */
 LOCAL_FUNCTION lantern_db_differ
-    FRAME 0
+    FRAME 16
     lsl     x13, x1, #3
     add     x12, x13, #8
     cmp     x12, x20
@@ -545,14 +545,24 @@ LOCAL_FUNCTION lantern_db_differ
     b       2f
 1:  add     x1, x21, x13
     sub     x2, x22, x13
+    mov     x0, x1
+    str     x2, [sp, #16]
+    add     x1, sp, #16
+    add     x2, x1, #8
     bl      lantern_db_word
+    ldr     x0, [sp, #(16 + 8)]
     mov     x14, x0
     add     x1, x19, x13
     sub     x2, x20, x13
+    mov     x0, x1
+    str     x2, [sp, #16]
+    add     x1, sp, #16
+    add     x2, x1, #8
     bl      lantern_db_word
+    ldr     x0, [sp, #(16 + 8)]
 2:  cmp     x0, x14
     cset    x0, ne
-    UNFRAME 0
+    UNFRAME 16
 END_FUNCTION lantern_db_differ
 
 /*
@@ -563,7 +573,7 @@ END_FUNCTION lantern_db_differ
  * Locals: L out, L+8 size, L+16 the first equal word after a group.
  */
 FUNCTION lantern_db_state_diff
-    ENTER 32
+    ENTER 48
     stp     x2, x3, [sp, #L]
     ldp     x9, x10, [x0, #8]
     add     x19, x0, x9
@@ -631,7 +641,12 @@ FUNCTION lantern_db_state_diff
     lsl     x14, x13, #3
     add     x1, x21, x14
     sub     x2, x22, x14
+    mov     x0, x1
+    str     x2, [sp, #(L + 32)]
+    add     x1, sp, #(L + 32)
+    add     x2, x1, #8
     bl      lantern_db_word
+    ldr     x0, [sp, #((L + 32) + 8)]
     str     x0, [x12], #8
     add     x13, x13, #1
     b       21b
@@ -647,9 +662,9 @@ FUNCTION lantern_db_state_diff
     add     x24, x2, #24
     b       10b
 9:  mov     x0, #LANTERN_OK
-    LEAVE 32
+    LEAVE 48
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 48
 END_FUNCTION lantern_db_state_diff
 
 /*

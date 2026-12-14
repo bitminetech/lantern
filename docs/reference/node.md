@@ -4157,16 +4157,17 @@ lantern_e1v_consider(data) -> flag
 
 ### Function does
 
+- Copies the vote to a private 72-byte key once before scanning the blocks and passes a separate flag word to `lantern_e1v_match`.
 - Returns 1 when the data is that of a candidate block (phase0 get_eth1_vote): its timestamp + S * F at most the period start, + 2 * S * F at least it, and its deposit_count at least the state's; else 0.
 
 ### Function never
 
-- Writes memory.
+- Writes outside its private stack.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 32 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 96 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -4174,47 +4175,72 @@ lantern_e1v_consider(data) -> flag
 - Symbol: `lantern_e1v_consider`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it reads, on ARM64: the blocks in x23, their count in x24, the state in x19, and S * F at L+8 of the caller's locals at x28.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x14; rax, r9 to r11; a0, t0 to t5.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x2, x9 to x14; rax, rcx, rdx, rdi, rsi, r9 to r11; a0 to a2, t0 to t5.
 - Argument order: `data`.
 
 ## Function `lantern_e1v_match`
 
-Whether an Eth1Data is get_eth1_data of an Eth1Block.
+Whether a vote matches the deposit count, block hash and deposit root of a candidate block.
 
 ### Signature
 
 ```
-lantern_e1v_match(data, block) -> flag
+lantern_e1v_match(a, b, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `data` | input | `Eth1Data` |
-| `block` | input | [`Eth1Block`](eth1.md#type-eth1block) |
+| `a` | input | pointer to a 72-byte comparison key |
+| `b` | input | pointer to a 72-byte comparison key |
+| `out` | output | pointer to an eight-byte equality flag |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on both equality and inequality.
+
+### Caller must
+
+- Pack the vote at `a` as its eight-byte little-endian deposit count, 32-byte block hash and 32-byte deposit root. Pass the address of the deposit count (offset 16) of the candidate [`Eth1Block`](eth1.md#type-eth1block) at `b`. Number and timestamp are outside the key.
+- Provide eight-byte-aligned, non-wrapping spans of 72 readable bytes at each input and eight writable bytes at `out`. The two inputs may overlap. Keep the output separate from both inputs, the code and the return address.
+- Keep all three spans live and synchronize access through return. All addresses and input bytes are public.
 
 ### Function does
 
-- Returns 1 when `data` is get_eth1_data of the block, else 0.
+- Compare consecutive little-endian words in order. Stop on the first difference or after all 9 words. Write a little-endian 64-bit 1 for equality or 0 for inequality.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The instruction bounds are 59 on x86-64, 68 on ARM64 and 77 on RISC-V.
+- Stack use is eight bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_e1v_match`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x12; rax, rcx, rdx, r8; a0, t0 to t3.
-- Argument order: `data`, `block`.
+- Symbol: `lantern_e1v_match`, local to the fork object.
+- Convention: the core ABI for each ISA.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0 through x2 on ARM64 and a0 through a2 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0 and x9 through x11 on ARM64 and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`E1vMatch.spec`](../../lean/Reference/LanternReference/E1vMatch.lean) compares two pinned ETHLIB [`Eth1Data`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Misc.lean) values. [The shared proof](../../lean/Reference/LanternReference/ConsensusEquality.lean) relates roots and unsigned scalars to their little-endian memory representation.
+- `from_vote_and_block` relates the packed vote and block slice to the original ETHLIB deposit fields and execution hash. These give the block conversion accepted by [`votesToConsider`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/HonestProposer.lean).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_e1v_match/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_e1v_match/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_e1v_match/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on public input data. The caller establishes the memory, lifetime and synchronization requirements. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_e1v_match_linked.py) bind both presets and all fork bodies, including the vote key permutation, direct call, output address and flag reload. The [vectors](../../tests/runner/consensus_equality.c) cover equal copies, identical pointers and differences at every byte position.
 
 ## Function `lantern_e1v_same`
 

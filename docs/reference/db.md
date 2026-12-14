@@ -455,7 +455,7 @@ lantern_db_state_diff(base, state, out, size) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -539,7 +539,7 @@ lantern_db_differ(word) -> flag
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
 
 ### ABI
 
@@ -751,7 +751,7 @@ The u64 of up to 8 bytes, zero above them.
 ### Signature
 
 ```
-lantern_db_word(bytes, count) -> word
+lantern_db_word(bytes, count, out) -> status
 ```
 
 ### Arguments
@@ -759,21 +759,41 @@ lantern_db_word(bytes, count) -> word
 | Name | Role | Type |
 |---|---|---|
 | `bytes` | input | the bytes |
-| `count` | input | u64 in a register, a signed count: 8 or more for a whole word, 0 or less for none |
+| `count` | input | signed little-endian 64-bit byte count |
+| `out` | output | little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` for every admitted input.
+
+### Caller must
+
+- Provide an aligned eight-byte count and an aligned, writable eight-byte output
+  disjoint from the inputs. Provide the readable prefix of `bytes` described below.
+  Its address can be unaligned. Each range must fit in the address space.
 
 ### Function does
 
-- Returns the little endian u64 of the first min(`count`, 8) bytes, zero above them.
+- Read the first eight bytes when the count is at least eight. For a count from one
+  through seven read exactly that many bytes. For zero or a negative count read none.
+- Write the little-endian value of the prefix to `out`, filling unused high bytes with zero.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 - Reads a file.
 
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
 ### Limits
+
+- For `n` bytes after clamping, the instruction bound is `7*n + 12` on x86-64
+  and `7*n + 11` on ARM64 and RISC-V.
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
@@ -782,9 +802,19 @@ lantern_db_word(bytes, count) -> word
 - Role: L0.
 - Symbol: `lantern_db_word`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On ARM64 `bytes` and `count` are in x1 and x2; on x86-64 in rdi and rsi; on RISC-V in a0 and a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx, r8; a0, t0 to t3.
-- Argument order: `bytes`, `count`.
+- The status register is x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rcx and r8, and on RISC-V a0 and t0 to t2.
+- Argument order: `bytes`, `count`, `out`.
+
+### Reference
+
+- [`DbWord.spec`](../../lean/Reference/LanternReference/DbWord.lean) decodes the signed count and the selected prefix using pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). Lantern clamps the signed count to the range from zero to eight before decoding the prefix.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_db_word/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_db_word/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_db_word/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on addresses and the public count, independently of the data bytes. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_db_word_linked.py) cover all three direct calls, the three-pointer setup and the word reloads. [Vectors](../../tests/runner/db_word.c) exercise all partial lengths, full words, both signed extremes and unaligned reads.
 
 ## Type `Db`
 

@@ -274,6 +274,10 @@ import Registered.ARM64.lantern_seen_find_root.Statement
 import Registered.ARM64.lantern_seen_find_root.Axioms
 import Registered.ARM64.lantern_node_recon_count.Statement
 import Registered.ARM64.lantern_node_recon_count.Axioms
+import Registered.ARM64.lantern_app_decimal.Statement
+import Registered.ARM64.lantern_app_decimal.Axioms
+import Registered.ARM64.lantern_app_number.Statement
+import Registered.ARM64.lantern_app_number.Axioms
 import Registered.ARM64.lantern_app_name_is.Statement
 import Registered.ARM64.lantern_app_name_is.Axioms
 import Registered.ARM64.lantern_node_out_count.Statement
@@ -284,6 +288,8 @@ import Registered.ARM64.lantern_find_node.Statement
 import Registered.ARM64.lantern_find_node.Axioms
 import Registered.ARM64.lantern_record_room.Statement
 import Registered.ARM64.lantern_record_room.Axioms
+import Registered.ARM64.lantern_db_word.Statement
+import Registered.ARM64.lantern_db_word.Axioms
 import Registered.ARM64.lantern_node_find_peer.Statement
 import Registered.ARM64.lantern_node_find_peer.Axioms
 import Registered.ARM64.lantern_node_find_message.Statement
@@ -294,6 +300,8 @@ import Registered.ARM64.lantern_node_max_blobs.Statement
 import Registered.ARM64.lantern_node_max_blobs.Axioms
 import Registered.ARM64.lantern_node_max_blocks.Statement
 import Registered.ARM64.lantern_node_max_blocks.Axioms
+import Registered.ARM64.lantern_e1v_match.Statement
+import Registered.ARM64.lantern_e1v_match.Axioms
 import Registered.ARM64.lantern_e1v_same.Statement
 import Registered.ARM64.lantern_e1v_same.Axioms
 import Registered.ARM64.lantern_produce_room.Statement

@@ -505,32 +505,36 @@ FUNCTION lantern_db_drop_sidecars
     LEAVE 0
 END_FUNCTION lantern_db_drop_sidecars
 
-# a0 = the u64 of the a1 bytes at a0 (as a signed count: 8 or more a whole word, 0 or less none), zero above them. Uses t0-t3.
+/* bytes, signed count, out. Decode at most eight bytes without reading padding. */
 LOCAL_FUNCTION lantern_db_word
     UNWIND_END_PROLOGUE
-    li      t0, 8
-    blt     a1, t0, 1f
-    ld      a0, 0(a0)
-    ret
-1:  mv      t1, a0
-    li      a0, 0
-    blez    a1, 3f
+    .option push
+    .option norvc
     li      t0, 0
-2:  add     t2, t1, t0
+    ld      t1, 0(a1)
+    li      t2, 8
+    bltu    t1, t2, 1f
+    srli    t2, t1, 63
+    bnez    t2, 2f
+    li      t1, 8
+1:  beqz    t1, 2f
+    addi    t1, t1, -1
+    add     t2, a0, t1
     lbu     t2, 0(t2)
-    slli    t3, t0, 3
-    sll     t2, t2, t3
-    or      a0, a0, t2
-    addi    t0, t0, 1
-    bltu    t0, a1, 2b
-3:  ret
+    slli    t0, t0, 8
+    add     t0, t0, t2
+    beq     zero, zero, 1b
+2:  sd      t0, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
 END_FUNCTION lantern_db_word
 
 # a0 = 1 when word a0 of the state differs from the patch's start, else 0 (db.md, the state
 # diffs). Reads s1 the base's bytes, s2 min(their count, the state's), s3 the state's bytes, s4
-# their count. Uses a1, t0-t6.
+# their count. Uses a1, a2, t0-t6.
 LOCAL_FUNCTION lantern_db_differ
-    FRAME 0
+    FRAME 16
     slli    t5, a0, 3
     addi    t4, t5, 8
     bgtu    t4, s2, 1f
@@ -541,15 +545,23 @@ LOCAL_FUNCTION lantern_db_differ
     j       2f
 1:  add     a0, s3, t5
     sub     a1, s4, t5
+    sd      a1, 0(sp)
+    addi    a1, sp, 0
+    addi    a2, a1, 8
     call    lantern_db_word
+    ld      a0, (0 + 8)(sp)
     mv      t6, a0
     add     a0, s1, t5
     sub     a1, s2, t5
+    sd      a1, 0(sp)
+    addi    a1, sp, 0
+    addi    a2, a1, 8
     call    lantern_db_word
+    ld      a0, (0 + 8)(sp)
     mv      t4, a0
 2:  sub     a0, t6, t4
     snez    a0, a0
-    UNFRAME 0
+    UNFRAME 16
 END_FUNCTION lantern_db_differ
 
 # (base, state, out, size): the diff of the state's bytes against the base's (db.md, the state
@@ -558,7 +570,7 @@ END_FUNCTION lantern_db_differ
 # counting), s7 the diff's length so far, s8 the word, s9 a run's first word, s10 its last.
 # Locals: L out, L+8 size, L+16 the first equal word after a group, then a word, L+24 a place.
 FUNCTION lantern_db_state_diff
-    ENTER 32
+    ENTER 48
     sd      a2, L(sp)
     sd      a3, (L + 8)(sp)
     ld      t0, 8(a0)
@@ -626,7 +638,11 @@ FUNCTION lantern_db_state_diff
     slli    t0, t0, 3
     add     a0, s3, t0
     sub     a1, s4, t0
+    sd      a1, (L + 32)(sp)
+    addi    a1, sp, (L + 32)
+    addi    a2, a1, 8
     call    lantern_db_word
+    ld      a0, ((L + 32) + 8)(sp)
     ld      t3, (L + 24)(sp)
     sd      a0, 0(t3)
     addi    t3, t3, 8
@@ -648,9 +664,9 @@ FUNCTION lantern_db_state_diff
     addi    s6, t0, 24
     j       10b
 9:  li      a0, LANTERN_OK
-    LEAVE 32
+    LEAVE 48
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 48
 END_FUNCTION lantern_db_state_diff
 
 # (base, diff, out, size): the state's bytes from the base's and the diff (db.md, the state

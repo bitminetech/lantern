@@ -168,6 +168,7 @@ lantern_app_options(args, options, fault) -> status
 
 ### Function does
 
+- Passes the numeric substring, a byte count and a separate output word to `lantern_app_decimal`. Checks the status before loading the parsed value.
 - Takes each option as `--name value` or `--name=value`; `--supernode` and `--archive` as `--name` alone.
 - `--network-dir` sets `network_dir`: a directory with `config.yaml` and `genesis.ssz`. Without it: required.
 - `--execution-endpoint` sets `execution`: `host:port`, with or without `http://`. Without it: no execution engine.
@@ -1149,6 +1150,7 @@ lantern_app_builder_conf() -> status
 
 ### Function does
 
+- Passes the numeric substring, a byte count and a separate output word to `lantern_app_number`. Checks the status before loading the parsed value.
 - With `--builder`: the builder's Address, the anchor's builder_host, and `NODE_FLAG_BUILDER` (app.md).
 
 ### Function never
@@ -2018,43 +2020,68 @@ lantern_app_db_write(action, entry) -> status
 
 ## Function `lantern_app_decimal`
 
-Reads a decimal number of an option.
+Read a public decimal command-line option.
 
 ### Signature
 
 ```
-lantern_app_decimal(start, end) -> (status, value)
+lantern_app_decimal(text, count, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `start` | input | the text's first byte |
-| `end` | input | the address after its last byte |
+| `text` | input | Pointer to `n` bytes |
+| `count` | input | Pointer to the little-endian u64 byte count `n` |
+| `out` | output | Pointer to a writable little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) for a nonempty string of ASCII digits whose value fits in a u64.
+- `LANTERN_INVALID_OPTION` (61) for empty input, a byte outside 48 through 57, or overflow.
+
+### Caller must
+
+- Establish the readable extent of `text` independently of the count. No terminator or string alignment is required. The count must be readable and both words must be eight-byte aligned.
+- Keep all ranges within the address space. Give the callee exclusive use of the output word, separate from inputs, code, constants and callee stack.
+- Use public input and lengths. Invocation timing and use of the result are the caller's responsibility.
 
 ### Function does
 
-- Returns 0 and the u64 of one or more decimal digits; else 1.
+- Accumulate digits in base ten, allowing leading zeroes. Check the product and sum before proceeding to the next digit.
+- Write the complete value on success. Leave the output untouched on failure.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads past the given length, reads the previous output, writes outside the output word, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most `11*n + 9` instructions on x86-64, `14*n + 8` on ARM64 and `13*n + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_decimal`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x12; rax, rcx, rdx, rdi, r8, r9; a0, a1, t0 to t3.
-- Argument order: `start`, `end`.
+- Registers it changes on ARM64 are x0, x1 and x9 to x12, on x86-64 rax, rdi, rsi, rdx, rcx, r9 and r10, and on RISC-V a0, a1 and t0 to t3.
+- Argument order: `text`, `count`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppDecimal.lean) uses the [shared conversion](../../lean/Reference/LanternReference/AppDecimal.lean) with ETHLIB [decimalValue](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/KeyPath.lean) and [Uint64.ofNat?](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean).
+- [Lean](../../tests/runner/lean/AppDecimalVectors.lean) checks the [vectors](../../tests/generator/app_decimal.py) for empty input, all single bytes, invalid digits in every position of a 20-byte string, leading zeroes and overflow. The [runner](../../tests/runner/app_decimal.c) tests the linked routine at both guard pages and an interior offset.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_decimal/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_decimal/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_decimal/Statement.lean) cover the status, result, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_decimal_linked.py) checks the identical parser bodies and the length calculation, argument setup, destination, status test and output load at the three calls. Caller range validation is a separate obligation.
 
 ## Function `lantern_app_digits`
 
@@ -2330,6 +2357,7 @@ lantern_app_engine_conf() -> status
 
 ### Function does
 
+- Passes the numeric substring, a byte count and a separate output word to `lantern_app_number`. Checks the status before loading the parsed value.
 - Decode pairs of bytes with `lantern_app_hex_digit` and clear the three temporary stack words after each pair.
 
 - With `--execution-endpoint`: the engine's Address, the anchor's engine_host, the jwt_secret of `--jwt-secret`, and `NODE_FLAG_ENGINE`.
@@ -4290,43 +4318,68 @@ lantern_app_net() -> status
 
 ## Function `lantern_app_number`
 
-Reads a decimal number of an endpoint.
+Read a public decimal port in an endpoint.
 
 ### Signature
 
 ```
-lantern_app_number(start, end) -> (status, value)
+lantern_app_number(text, count, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `start` | input | the text's first byte |
-| `end` | input | the address after its last byte |
+| `text` | input | Pointer to `n` bytes |
+| `count` | input | Pointer to the little-endian u64 byte count `n` |
+| `out` | output | Pointer to a writable little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) for a nonempty string of ASCII digits whose value fits in a u64.
+- `LANTERN_INVALID_OPTION` (61) for empty input, a byte outside 48 through 57, or overflow.
+
+### Caller must
+
+- Establish the readable extent of `text` independently of the count. No terminator or string alignment is required. The count must be readable and both words must be eight-byte aligned.
+- Keep all ranges within the address space. Give the callee exclusive use of the output word, separate from inputs, code, constants and callee stack.
+- Use public input and lengths. Invocation timing and use of the result are the caller's responsibility.
 
 ### Function does
 
-- Returns 0 and the u64 of one or more decimal digits; else 1.
+- Accumulate digits in base ten, allowing leading zeroes. Check the product and sum before proceeding to the next digit.
+- Write the complete value on success. Leave the output untouched on failure.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads past the given length, reads the previous output, writes outside the output word, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most `11*n + 9` instructions on x86-64, `14*n + 8` on ARM64 and `13*n + 7` on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_number`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x12; rax, rcx, rdx, rdi, r8; a0, a1, t0 to t3.
-- Argument order: `start`, `end`.
+- Registers it changes on ARM64 are x0, x1 and x9 to x12, on x86-64 rax, rdi, rsi, rdx, rcx, r9 and r10, and on RISC-V a0, a1 and t0 to t3.
+- Argument order: `text`, `count`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppNumber.lean) uses the [shared conversion](../../lean/Reference/LanternReference/AppDecimal.lean) with ETHLIB [decimalValue](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/KeyPath.lean) and [Uint64.ofNat?](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean).
+- [Lean](../../tests/runner/lean/AppDecimalVectors.lean) checks the [vectors](../../tests/generator/app_decimal.py) for empty input, all single bytes, invalid digits in every position of a 20-byte string, leading zeroes and overflow. The [runner](../../tests/runner/app_decimal.c) tests the linked routine at both guard pages and an interior offset.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_number/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_number/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_number/Statement.lean) cover the status, result, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_decimal_linked.py) checks the identical parser bodies and the length calculation, argument setup, destination, status test and output load at the three calls. Caller range validation is a separate obligation.
 
 ## Function `lantern_app_p2p_events`
 
