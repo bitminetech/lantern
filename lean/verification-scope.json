@@ -4527,6 +4527,42 @@
           ]
         }
       },
+      "lantern_committee_fraction": {
+        "contract": "Lantern.Reference.CommitteeFraction",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_committee_fraction.equal",
+          "step_bound": "Lantern.X86_64.lantern_committee_fraction.stepBound",
+          "machine": "Lantern.X86_64.lantern_committee_fraction.machine",
+          "public_trace": "Lantern.X86_64.lantern_committee_fraction.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_committee_fraction.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_committee_fraction.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_committee_fraction.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_committee_fraction.equal",
+          "step_bound": "Lantern.ARM64.lantern_committee_fraction.stepBound",
+          "machine": "Lantern.ARM64.lantern_committee_fraction.machine",
+          "public_trace": "Lantern.ARM64.lantern_committee_fraction.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_committee_fraction.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_committee_fraction.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_committee_fraction.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_committee_fraction.equal",
+          "step_bound": "Lantern.RISCV64.lantern_committee_fraction.stepBound",
+          "machine": "Lantern.RISCV64.lantern_committee_fraction.machine",
+          "public_trace": "Lantern.RISCV64.lantern_committee_fraction.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_committee_fraction.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_committee_fraction.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_committee_fraction.Equal"
+          ]
+        }
+      },
       "lantern_node_peer_serves": {
         "contract": "Lantern.Reference.NodePeerServes",
         "x86_64": {

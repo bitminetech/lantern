@@ -391,19 +391,18 @@ LOCAL_FUNCTION lantern_attestation_score
 END_FUNCTION lantern_attestation_score
 .endif
 
-/*
- * rax = status, rdx = calculate_committee_fraction(justified state, percent rsi), from the
- * store's total balance. A leaf; uses rcx.
- */
+/* calculate_committee_fraction. Pointers to total balance, percent and output. */
 LOCAL_FUNCTION lantern_committee_fraction
     UNWIND_END_PROLOGUE
-    mov     Store_balances_total(%rdi), %rax
-    shr     $LOG2_SLOTS_PER_EPOCH, %rax     # committee_weight = total_balance // SLOTS_PER_EPOCH
-    mul     %rsi
+    mov     %rdx, %r8
+    mov     (%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    mov     (%rsi), %rcx
+    mul     %rcx
     jc      9f
     mov     $100, %ecx
     div     %rcx
-    mov     %rax, %rdx
+    mov     %rax, (%r8)
     xor     %eax, %eax
     ret
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
@@ -568,17 +567,19 @@ END_FUNCTION lantern_is_valid_dependent_root
  * the boost applies. rbx store, rbp the boosted node, r12 head weight, r13 the parent, r14 threshold.
  */
 LOCAL_FUNCTION lantern_boost_applies
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     NODE    %rax, %rbx, %rbp
     mov     BlockNode_parent(%rax), %r13
-    mov     %rbx, %rdi                      # is_head_weak(store, parent_root): reorg_threshold
-    mov     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+    lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+    lea     L(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jnz     7f
+    mov     L(%rsp), %rdx
     mov     %rdx, %r14
     PART    %rcx, %r8, %rbx, Store_validators   # the equivocating members of the parent slot's committees
 1:  test    %r8, %r8
@@ -599,7 +600,7 @@ LOCAL_FUNCTION lantern_boost_applies
     jb      4f
     mov     $1, %edx                        # not weak: apply
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 4:  NODE    %rax, %rbx, %r13                # weak: apply when no early equivocation
     mov     BlockNode_proposer_index(%rax), %r9
     NODE    %rax, %rbx, %rbp
@@ -619,17 +620,17 @@ LOCAL_FUNCTION lantern_boost_applies
     jne     42f
     xor     %edx, %edx
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 42: add     $BlockNode__mem, %rcx
     inc     %rsi
     jmp     41b
 5:  mov     $1, %edx
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE 16
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 0
+    LEAVE 16
 10: mov     $LANTERN_INVALID_VALIDATOR_INDEX, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_boost_applies
 
 /*
@@ -743,11 +744,13 @@ LOCAL_FUNCTION lantern_weight
     je      31f
     cmp     %r12, %r9
     jne     6f
-31: mov     %rbx, %rdi                      # get_proposer_score(store)
-    mov     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+31: lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    lea     L(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jnz     7f
+    mov     L(%rsp), %rdx
     add     %rdx, %r13
     jc      9f
 6:  mov     %r13, %rdx
@@ -790,11 +793,13 @@ LOCAL_FUNCTION lantern_weight
     jnz     7f
     cmp     %rbp, %rdx
     jne     6f
-    mov     %rbx, %rdi                      # get_proposer_score(store)
-    mov     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    lea     L(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jnz     7f
+    mov     L(%rsp), %rdx
     add     %rdx, %r12
     jc      9f
 6:  mov     %r12, %rdx
@@ -1161,14 +1166,16 @@ LOCAL_FUNCTION lantern_weights
     jmp     60f
 44: test    %rdx, %rdx
     jz      60f
-45: mov     %rbx, %rdi                      # get_proposer_score(store)
-    mov     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+45: lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jz      46f
     mov     %rax, L(%rsp)
     jmp     60f
-46: mov     S7(%rsp), %r14                  # the boosted pending node, and each node it descends from
+46: mov     (L + 8)(%rsp), %rdx
+    mov     S7(%rsp), %r14                  # the boosted pending node, and each node it descends from
     imul    $24, %r14, %rax
     add     %rdx, (%r15,%rax)
     jnc     48f
@@ -1523,14 +1530,16 @@ LOCAL_FUNCTION lantern_weights
     imul    $BlockNode__mem, %r14, %rcx     # no boost from an INVALIDATED block (optimistic sync)
     cmpq    $PAYLOAD_STATUS_INVALIDATED, BlockNode_payload_status(%r13,%rcx)
     je      4f
-    mov     %rbx, %rdi                      # get_proposer_score(store)
-    mov     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_PROPOSER_SCORE_BOOST)(%rbx), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jz      32f
     mov     %rax, L(%rsp)
     jmp     4f
-32: mov     S8(%rsp), %rax
+32: mov     (L + 8)(%rsp), %rdx
+    mov     S8(%rsp), %rax
     add     %rdx, (%rax,%r14,8)
     jnc     4f
     orq     $F_OVERFLOW, (%rbp,%r14,8)
@@ -2483,11 +2492,13 @@ SPEC_FUNCTION get_proposer_head
     NE32    %rax, %rsi, 31f
     mov     $LANTERN_INVALID_PROPOSER_BOOST, %eax
     jmp     7f
-31: mov     %rbx, %rdi                      # is_head_weak: reorg_threshold
-    mov     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+31: lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_REORG_HEAD_WEIGHT_THRESHOLD)(%rbx), %rsi
+    lea     L(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jnz     7f
+    mov     L(%rsp), %rdx
     mov     %rdx, (L + 32)(%rsp)
     mov     %rbx, %rdi                      # head_weight = get_attestation_score(store, head_node, justified_state)
     mov     %rbp, %rsi
@@ -2558,11 +2569,13 @@ SPEC_FUNCTION get_proposer_head
     cmp     (L + 32)(%rsp), %rax
     jae     61f
     orq     $32, S8(%rsp)
-61: mov     %rbx, %rdi                      # is_parent_strong
-    mov     (Store_config + CONFIG_REORG_PARENT_WEIGHT_THRESHOLD)(%rbx), %rsi
+61: lea     Store_balances_total(%rbx), %rdi
+    lea     (Store_config + CONFIG_REORG_PARENT_WEIGHT_THRESHOLD)(%rbx), %rsi
+    lea     L(%rsp), %rdx
     call    lantern_committee_fraction
     test    %rax, %rax
     jnz     7f
+    mov     L(%rsp), %rdx
     mov     %rdx, S10(%rsp)
     mov     %rbx, %rdi
     mov     S7(%rsp), %rsi

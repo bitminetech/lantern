@@ -25,6 +25,7 @@ import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
+import LanternReference.CommitteeFraction
 import LanternReference.Common
 import LanternReference.CompressedLen
 import LanternReference.ComputeActivationExitEpoch

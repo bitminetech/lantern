@@ -1285,6 +1285,7 @@ lantern_get_proposer_head(store, head, slot, head_state, scratch, out) -> status
 
 ### Function does
 
+- Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
 - Computes every condition, as the spec does, before it decides; is_head_weak reads the committees of `head_state` and the `effective_balance` of the store's entries.
 - Before fulu: the reorg also needs shuffling_stable: slot % SLOTS_PER_EPOCH != 0.
 - head_late reads bit `ATTESTATION_TIMELINESS_INDEX` of `timely`.
@@ -1678,6 +1679,7 @@ lantern_boost_applies(store, boosted, parent_score) -> (status, answer)
 
 ### Function does
 
+- Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
 - is_head_weak of the parent: its score plus the `effective_balance` of each `STORE_BOOST_COMMITTEE` entry with `STORE_EQUIVOCATING`, against REORG_HEAD_WEIGHT_THRESHOLD of the committee fraction. Not weak: 1.
 - Weak: 1 unless a block of the boosted block's proposer, of the slot after the parent's, with another root and the parent's root as parent, came before it (an early equivocation).
 
@@ -1688,7 +1690,7 @@ lantern_boost_applies(store, boosted, parent_score) -> (status, answer)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -1795,48 +1797,67 @@ lantern_checkpoint_block(store, node, epoch) -> (status, checkpoint)
 
 ## Function `lantern_committee_fraction`
 
-calculate_committee_fraction of the justified state, from the store's total balance.
+Calculate a percentage of the justified state's committee weight.
 
 ### Signature
 
 ```
-lantern_committee_fraction(store, percent) -> (status, fraction)
+lantern_committee_fraction(total, percent, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](#type-store) |
-| `percent` | input | u64 in a register |
+| `total` | input | Pointer to the cached total balance in Gwei, little-endian u64 |
+| `percent` | input | Pointer to a little-endian u64 percentage |
+| `out` | output | Pointer to a writable little-endian u64 balance in Gwei |
 
 ### Returns
 
-- `LANTERN_OK`: the second value is the fraction.
-- `LANTERN_INVALID_OVERFLOW`: a product leaves the u64 range.
+- `LANTERN_OK` (0) when the product fits in a u64.
+- `LANTERN_INVALID_OVERFLOW` (4) when the product exceeds the u64 range.
+
+### Caller must
+
+- Supply three public, eight-byte aligned words in the address space. Both inputs must be readable. Reserve the output exclusively, separate from inputs, code, constants and callee stack. Use public invocation timing and results.
+- For fork choice, pass the address of `Store_balances_total` at offset 256. The caller maintains its correspondence with ETHLIB's total balance of unslashed active validators in the justified state. The arithmetic accepts every u64 pair.
 
 ### Function does
 
+- Divide the balance by the preset's slots per epoch, rounding down. Multiply by the percentage with checked u64 arithmetic, divide by 100 rounding down and write the result.
+- Leave the output unchanged on overflow, even if dividing the full product by 100 would have produced a value within range.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the previous output, writes outside the output word, retains pointers, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most 11 instructions on x86-64, 12 on ARM64 and 11 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_committee_fraction`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64: x0 to x3.
-- Argument order: `store`, `percent`.
+- Registers it changes on ARM64 are x0 and x3 to x5, on x86-64 rax, rcx, rdx and r8, and on RISC-V a0 and a3 to a5.
+- Argument order: `total`, `percent`, `out`.
+
+### Reference
+
+- The [reference and cache agreement theorem](../../lean/Reference/LanternReference/CommitteeFraction.lean) use ETHLIB [calculateCommitteeFraction](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Head.lean) and its checked u64 operations.
+- The [vectors](../../tests/generator/committee_fraction.py) exercise both presets, rounding boundaries and overflow. [Lean](../../tests/runner/lean/CommitteeFractionVectors.lean) checks expected values and the [guarded runner](../../tests/runner/committee_fraction.c) tests linked code and write confinement.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_committee_fraction/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_committee_fraction/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_committee_fraction/Statement.lean) cover the result, frame, ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_committee_fraction_linked.py) checks the fork-specific callers, argument offsets, status tests, success loads and resolved transfers. Cache construction remains a separate caller obligation.
 
 ## Function `lantern_filter_tree`
 
@@ -2691,6 +2712,7 @@ lantern_weight(store, node, payload_status) -> (status, weight)
 
 ### Function does
 
+- Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
 - Adds the proposer score when the proposer boost root is the node or a descendant of it, as get_weight does.
 - Gloas: get_weight of (node, payload_status), as lantern_get_weight describes; should_apply_proposer_boost is lantern_boost_applies.
 
@@ -2737,6 +2759,7 @@ lantern_weights(store, weights, flags) -> status
 
 ### Function does
 
+- Passes the cached total and the applicable configuration percentage by address to `lantern_committee_fraction`. Reads the stack result only on success.
 - Each weight is get_weight of its node.
 - A sum past 2^64 - 1 sets `F_OVERFLOW` in the flags of the node and of each node above it.
 - Gloas: the weights are get_weight before is_previous_slot_payload_decision, which lantern_head applies; an overflow of the empty or full node's weight sets `F_OVERFLOW_E` or `F_OVERFLOW_F`.

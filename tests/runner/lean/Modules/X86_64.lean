@@ -23,6 +23,7 @@ import LanternModels.X86_64.lantern_can_builder_cover_bidImage
 import LanternModels.X86_64.lantern_chunk_boundImage
 import LanternModels.X86_64.lantern_committee_cache_initImage
 import LanternModels.X86_64.lantern_committee_cache_sizeImage
+import LanternModels.X86_64.lantern_committee_fractionImage
 import LanternModels.X86_64.lantern_compressed_lenImage
 import LanternModels.X86_64.lantern_compute_activation_exit_epochImage
 import LanternModels.X86_64.lantern_compute_attestation_subnet_prefix_bitsImage
@@ -174,6 +175,7 @@ import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
 import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.AppNameIs
+import LanternProofs.X86_64.CommitteeFraction
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.DbWord
@@ -255,6 +257,7 @@ import LanternProofs.X86_64.lantern_committee_cache_size.ABI
 import LanternProofs.X86_64.lantern_committee_cache_size.Equal
 import LanternProofs.X86_64.lantern_committee_cache_size.Execution
 import LanternProofs.X86_64.lantern_committee_cache_size.Replay
+import LanternProofs.X86_64.lantern_committee_fraction.Equal
 import LanternProofs.X86_64.lantern_compressed_len.Equal
 import LanternProofs.X86_64.lantern_compute_activation_exit_epoch.Equal
 import LanternProofs.X86_64.lantern_compute_attestation_subnet_prefix_bits.Equal
