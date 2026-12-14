@@ -106,6 +106,7 @@ import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
+import LanternReference.NodeEth1Reach
 import LanternReference.NodeFork
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
@@ -146,6 +147,7 @@ import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
+import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck

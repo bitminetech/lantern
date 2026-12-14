@@ -248,6 +248,8 @@ import Registered.ARM64.lantern_node_max_columns.Statement
 import Registered.ARM64.lantern_node_max_columns.Axioms
 import Registered.ARM64.lantern_node_max_payloads.Statement
 import Registered.ARM64.lantern_node_max_payloads.Axioms
+import Registered.ARM64.lantern_node_eth1_reach.Statement
+import Registered.ARM64.lantern_node_eth1_reach.Axioms
 import Registered.ARM64.lantern_app_line_start.Statement
 import Registered.ARM64.lantern_app_line_start.Axioms
 import Registered.ARM64.lantern_app_line_clear.Statement

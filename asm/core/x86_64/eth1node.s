@@ -58,12 +58,21 @@ LOCAL_FUNCTION lantern_node_eth1_period
     UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_period
 
-/* rax = 2 * SECONDS_PER_ETH1_BLOCK * ETH1_FOLLOW_DISTANCE of the config. */
+/* Read the adjacent seconds-per-block and follow-distance words.
+ * Write twice their product or return INVALID_OVERFLOW without storing.
+ */
 LOCAL_FUNCTION lantern_node_eth1_reach
     UNWIND_END_PROLOGUE
-    mov     (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)(%rbx), %rax
-    imul    (Node_config + CONFIG_ETH1_FOLLOW_DISTANCE)(%rbx), %rax
-    shl     $1, %rax
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mul     %rcx
+    jo      1f
+    add     %rax, %rax
+    jc      1f
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
+1:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret
 END_FUNCTION lantern_node_eth1_reach
 
@@ -74,7 +83,7 @@ END_FUNCTION lantern_node_eth1_reach
  * logs' first, S9 the logs' last, S10 the period start.
  */
 LOCAL_FUNCTION lantern_node_eth1_next
-    ENTER 0
+    ENTER 16
     cmpq    $1, Node_eth1_state(%rbx)
     jne     8f
     movq    $ENGINE_METHOD_ETH_BLOCK, S7(%rsp)
@@ -118,7 +127,12 @@ LOCAL_FUNCTION lantern_node_eth1_next
     mov     %rax, S8(%rsp)
     call    lantern_node_eth1_period
     mov     %rax, S10(%rsp)
+    lea     (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)(%rbx), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_eth1_reach
+    test    %rax, %rax
+    jnz     8f
+    mov     L(%rsp), %rax
     add     Eth1Block_timestamp(%r12), %rax
     cmp     S10(%rsp), %rax
     jb      8f
@@ -126,9 +140,9 @@ LOCAL_FUNCTION lantern_node_eth1_next
     mov     S8(%rsp), %rsi
     mov     S9(%rsp), %rdx
     call    lantern_node_eth1_send
-    LEAVE 0
+    LEAVE 16
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_eth1_next
 
 /*
@@ -452,8 +466,11 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     call    lantern_copy
 6:  call    lantern_node_eth1_period                # while the second entry is before the period's reach, the lowest goes
     mov     %rax, (L + 8)(%rsp)
+    lea     (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)(%rbx), %rdi
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_node_eth1_reach
-    mov     %rax, (L + 16)(%rsp)
+    test    %rax, %rax
+    jnz     9f
 7:  PART    %rax, %rcx, %rbx, Node_eth1_blocks
     cmp     $1, %rcx
     jbe     9f

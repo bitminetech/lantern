@@ -58,14 +58,23 @@ LOCAL_FUNCTION lantern_node_eth1_period
     UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_period
 
-/* x0 = 2 * SECONDS_PER_ETH1_BLOCK * ETH1_FOLLOW_DISTANCE of the config. Uses x9, x10. */
+/* Read the adjacent seconds-per-block and follow-distance words.
+ * Write twice their product or return INVALID_OVERFLOW without storing.
+ */
 LOCAL_FUNCTION lantern_node_eth1_reach
     UNWIND_END_PROLOGUE
-    LDQ     x9, x19, Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK
-    LDQ     x10, x19, Node_config + CONFIG_ETH1_FOLLOW_DISTANCE
-    mul     x0, x9, x10
-    lsl     x0, x0, #1
-    ret
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    umulh   x11, x9, x10
+    mul     x9, x9, x10
+    lsr     x10, x9, #63
+    orr     x11, x11, x10
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    cbnz    x11, 1f
+    add     x9, x9, x9
+    str     x9, [x1]
+    mov     x0, #LANTERN_OK
+1:  ret
 END_FUNCTION lantern_node_eth1_reach
 
 /*
@@ -75,7 +84,7 @@ END_FUNCTION lantern_node_eth1_reach
  * logs' first, x27 the logs' last, x28 the method.
  */
 LOCAL_FUNCTION lantern_node_eth1_next
-    ENTER 0
+    ENTER 16
     LDQ     x9, x19, Node_eth1_state
     cmp     x9, #1
     b.ne    8f
@@ -117,7 +126,11 @@ LOCAL_FUNCTION lantern_node_eth1_next
     cbz     x26, 8f
     bl      lantern_node_eth1_period
     mov     x27, x0
+    add     x0, x19, #(Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)
+    add     x1, sp, #L
     bl      lantern_node_eth1_reach
+    cbnz    x0, 8f
+    ldr     x0, [sp, #L]
     ldr     x9, [x21, #Eth1Block_timestamp]
     add     x9, x9, x0
     cmp     x9, x27
@@ -127,9 +140,9 @@ LOCAL_FUNCTION lantern_node_eth1_next
     mov     x1, x26
     mov     x2, x27
     bl      lantern_node_eth1_send
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, #0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_eth1_next
 
 /*
@@ -432,8 +445,11 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     bl      lantern_copy
 6:  bl      lantern_node_eth1_period                /* while the second entry is before the period's reach, the lowest goes */
     mov     x21, x0
+    add     x0, x19, #(Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)
+    add     x1, sp, #L
     bl      lantern_node_eth1_reach
-    mov     x22, x0
+    cbnz    x0, 9f
+    ldr     x22, [sp, #L]
 7:  PART    x25, x26, x19, Node_eth1_blocks
     cmp     x26, #1
     b.ls    9f
