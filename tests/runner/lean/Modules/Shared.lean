@@ -44,6 +44,7 @@ import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
 import LanternReference.DbLayout
 import LanternReference.DbSize
+import LanternReference.DbWord
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Close

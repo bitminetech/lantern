@@ -40,6 +40,7 @@ import LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexIma
 import LanternModels.RISCV64.lantern_copyImage
 import LanternModels.RISCV64.lantern_db_layoutImage
 import LanternModels.RISCV64.lantern_db_sizeImage
+import LanternModels.RISCV64.lantern_db_wordImage
 import LanternModels.RISCV64.lantern_decrease_balanceImage
 import LanternModels.RISCV64.lantern_deposit_tree_rootImage
 import LanternModels.RISCV64.lantern_e1_closeImage
@@ -177,6 +178,9 @@ import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
+import LanternProofs.RISCV64.DbWord
+import LanternProofs.RISCV64.DbWord.Program
+import LanternProofs.RISCV64.DbWord.Replay
 import LanternProofs.RISCV64.E1Close
 import LanternProofs.RISCV64.E1Close.Program
 import LanternProofs.RISCV64.E1Close.Replay
@@ -368,6 +372,7 @@ import LanternProofs.RISCV64.lantern_db_size.Execution
 import LanternProofs.RISCV64.lantern_db_size.Fetch
 import LanternProofs.RISCV64.lantern_db_size.Replay
 import LanternProofs.RISCV64.lantern_db_size.Retire
+import LanternProofs.RISCV64.lantern_db_word.Equal
 import LanternProofs.RISCV64.lantern_decrease_balance.Equal
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Copy
 import LanternProofs.RISCV64.lantern_deposit_tree_root.E1Call

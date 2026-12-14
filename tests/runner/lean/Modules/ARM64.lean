@@ -40,6 +40,7 @@ import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
 import LanternModels.ARM64.lantern_db_layoutImage
 import LanternModels.ARM64.lantern_db_sizeImage
+import LanternModels.ARM64.lantern_db_wordImage
 import LanternModels.ARM64.lantern_decrease_balanceImage
 import LanternModels.ARM64.lantern_deposit_tree_rootImage
 import LanternModels.ARM64.lantern_e1_closeImage
@@ -171,6 +172,7 @@ import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
+import LanternProofs.ARM64.DbWord
 import LanternProofs.ARM64.E1Close
 import LanternProofs.ARM64.FindNode
 import LanternProofs.ARM64.Helpers
@@ -270,6 +272,7 @@ import LanternProofs.ARM64.lantern_db_layout.Replay
 import LanternProofs.ARM64.lantern_db_size.Equal
 import LanternProofs.ARM64.lantern_db_size.Execution
 import LanternProofs.ARM64.lantern_db_size.Replay
+import LanternProofs.ARM64.lantern_db_word.Equal
 import LanternProofs.ARM64.lantern_decrease_balance.Equal
 import LanternProofs.ARM64.lantern_deposit_tree_root.Equal
 import LanternProofs.ARM64.lantern_e1_close.Equal
