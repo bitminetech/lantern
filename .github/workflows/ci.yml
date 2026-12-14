@@ -104,6 +104,8 @@ jobs:
           name: node-builders-vectors
           path: ${{ runner.temp }}/node-builders-vectors/
           if-no-files-found: error
+      - name: Replay the Node pending vectors against Lean
+        run: sh tests/runner/node_pending_reference.sh
 
   # One job for each target, all at once: the tests wait for the slowest build, not for 7 builds in
   # a row. The macOS targets have a job of their own (build-macos, below): their tests are the
@@ -254,6 +256,15 @@ jobs:
             python3 -I tests/runner/check_node_eth1_check_vectors.py "$dir/node-eth1-check-work/vectors.bin" \
               "$dir/node-eth1-check-reference.lean"
           ' sh "$target"
+      - name: Bind the Node pending view and build ABI and caller checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            dir="build/$1"
+            python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$1" \
+              --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+            sh tests/runner/node_pending.sh build "$1"
+          ' sh "$target"
       - name: Bind and build the Phase 0 genesis sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -291,6 +302,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/node-size-*
             build/linux-${{ matrix.isa }}/node-builders-*
+            build/linux-${{ matrix.isa }}/node-pending-*
             build/linux-${{ matrix.isa }}/node-eth1-check-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-init-*
@@ -333,6 +345,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/node-size-*
             build/windows-${{ matrix.isa }}/node-builders-*
+            build/windows-${{ matrix.isa }}/node-pending-*
             build/windows-${{ matrix.isa }}/node-eth1-check-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-init-*
@@ -489,6 +502,13 @@ jobs:
           sh tests/runner/node_builders.sh mapped "$target"
           sh tests/runner/node_eth1_check.sh run "$target"
           sh tests/runner/node_eth1_check.sh mapped "$target"
+      - name: Run direct and mapped Node pending vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -835,6 +855,13 @@ jobs:
           sh tests/runner/node_builders.sh mapped "$target"
           sh tests/runner/node_eth1_check.sh run "$target"
           sh tests/runner/node_eth1_check.sh mapped "$target"
+      - name: Run direct and mapped Node pending vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -1066,6 +1093,23 @@ jobs:
             build/macos-${{ matrix.isa }}/node-eth1-check-bindings.json
             build/macos-${{ matrix.isa }}/node-eth1-check-placement.lean
             build/macos-${{ matrix.isa }}/node-eth1-check-reference.lean
+      - name: Bind the Node pending view and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          dir="build/$target"
+          python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+          sh tests/runner/node_pending.sh build "$target"
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-pending-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/node-pending-bindings.json
+            build/macos-${{ matrix.isa }}/node-pending-placement.lean
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

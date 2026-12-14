@@ -3839,52 +3839,53 @@ SPEC_FUNCTION node_blinded_block
 SPEC_END node_blinded_block
 
 /*
- * (state a0, kind a1, out a2) -> a0: the address of the first item, the count and the bytes of an
- * item of the state's pending_deposits (kind 0), pending_partial_withdrawals (1) or
- * pending_consolidations (2), from gloas builder_pending_payments (3) or builder_pending_withdrawals
- * (4); before electra, and kinds 3 and 4 before gloas, LANTERN_NO_STATE_ANSWER (node.md,
- * lantern_node_pending).
+ * (state, kind pointer, out) -> status. The view is the state-relative offset, count and stride
+ * of the selected pending list (node.md, lantern_node_pending).
  */
-SPEC_FUNCTION node_pending
-    FRAME 0
+SPEC_LEAF node_pending
+.if FORK >= FORK_ELECTRA
+    ld      a1, 0(a1)
+    beqz    a1, 1f
+    li      t0, 1
+    beq     a1, t0, 2f
+    li      t0, 2
+    beq     a1, t0, 3f
 .if FORK >= FORK_GLOAS
     li      t0, 3
-    bltu    a1, t0, 7f
-    bgtu    a1, t0, 3f
-    ADDQ    t1, a0, BeaconState_builder_pending_payments
+    beq     a1, t0, 4f
+    li      t0, 4
+    beq     a1, t0, 5f
+.endif
+.endif
+    li      a0, LANTERN_NO_STATE_ANSWER
+    ret
+.if FORK >= FORK_ELECTRA
+1:  li      t1, BeaconState_pending_deposits
+    li      t3, PendingDeposit__mem
+    j       6f
+2:  li      t1, BeaconState_pending_partial_withdrawals
+    li      t3, PendingPartialWithdrawal__mem
+    j       6f
+3:  li      t1, BeaconState_pending_consolidations
+    li      t3, PendingConsolidation__mem
+.if FORK >= FORK_GLOAS
+    j       6f
+4:  li      t1, BeaconState_builder_pending_payments
     li      t2, 2 * SLOTS_PER_EPOCH
     li      t3, BuilderPendingPayment__mem
-    j       5f
-3:  li      t0, 4
-    bne     a1, t0, 8f
-    PART    t1, t2, a0, BeaconState_builder_pending_withdrawals
+    j       7f
+5:  li      t1, BeaconState_builder_pending_withdrawals
     li      t3, BuilderPendingWithdrawal__mem
-    j       5f
-7:
 .endif
-.if FORK >= FORK_ELECTRA
-    li      t0, 1
-    beq     a1, t0, 1f
-    bgtu    a1, t0, 2f
-    PART    t1, t2, a0, BeaconState_pending_deposits
-    li      t3, PendingDeposit__mem
-    j       5f
-1:  PART    t1, t2, a0, BeaconState_pending_partial_withdrawals
-    li      t3, PendingPartialWithdrawal__mem
-    j       5f
-2:  li      t0, 2
-    bne     a1, t0, 8f
-    PART    t1, t2, a0, BeaconState_pending_consolidations
-    li      t3, PendingConsolidation__mem
-5:  sd      t1, 0(a2)
+6:  add     a7, a0, t1
+    ld      t1, 0(a7)
+    ld      t2, 8(a7)
+7:  sd      t1, 0(a2)
     sd      t2, 8(a2)
     sd      t3, 16(a2)
     li      a0, LANTERN_OK
-    UNFRAME 0
-8:
+    ret
 .endif
-    li      a0, LANTERN_NO_STATE_ANSWER
-    UNFRAME 0
 SPEC_END node_pending
 .if FORK >= FORK_ELECTRA
 .if PendingDeposit__mem != 192 || PendingPartialWithdrawal__mem != 24 || PendingConsolidation__mem != 16

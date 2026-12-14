@@ -3941,50 +3941,54 @@ SPEC_FUNCTION node_blinded_block
 SPEC_END node_blinded_block
 
 /*
- * (state rdi, kind rsi, out rdx) -> rax: the address of the first item, the count and the bytes of
- * an item of the state's pending_deposits (kind 0), pending_partial_withdrawals (1) or
- * pending_consolidations (2); before electra LANTERN_NO_STATE_ANSWER (node.md, lantern_node_pending).
+ * (state, kind pointer, out) -> status. The view is the state-relative offset, count and stride
+ * of the selected pending list (node.md, lantern_node_pending).
  */
-SPEC_FUNCTION node_pending
-    FRAME 0
+SPEC_LEAF node_pending
+.if FORK >= FORK_ELECTRA
+    mov     (%rsi), %rsi
+    test    %rsi, %rsi
+    je      1f
+    cmp     $1, %rsi
+    je      2f
+    cmp     $2, %rsi
+    je      3f
 .if FORK >= FORK_GLOAS
     cmp     $3, %rsi
-    jb      7f
-    ja      3f
-    lea     BeaconState_builder_pending_payments(%rdi), %rax
+    je      4f
+    cmp     $4, %rsi
+    je      5f
+.endif
+.endif
+    mov     $LANTERN_NO_STATE_ANSWER, %eax
+    ret
+.if FORK >= FORK_ELECTRA
+1:  mov     $BeaconState_pending_deposits, %eax
+    mov     $PendingDeposit__mem, %esi
+    jmp     6f
+2:  mov     $BeaconState_pending_partial_withdrawals, %eax
+    mov     $PendingPartialWithdrawal__mem, %esi
+    jmp     6f
+3:  mov     $BeaconState_pending_consolidations, %eax
+    mov     $PendingConsolidation__mem, %esi
+.if FORK >= FORK_GLOAS
+    jmp     6f
+4:  mov     $BeaconState_builder_pending_payments, %eax
     mov     $(2 * SLOTS_PER_EPOCH), %ecx
     mov     $BuilderPendingPayment__mem, %esi
-    jmp     5f
-3:  cmp     $4, %rsi
-    jne     8f
-    PART    %rax, %rcx, %rdi, BeaconState_builder_pending_withdrawals
+    jmp     7f
+5:  mov     $BeaconState_builder_pending_withdrawals, %eax
     mov     $BuilderPendingWithdrawal__mem, %esi
-    jmp     5f
-7:
 .endif
-.if FORK >= FORK_ELECTRA
-    cmp     $1, %rsi
-    je      1f
-    ja      2f
-    PART    %rax, %rcx, %rdi, BeaconState_pending_deposits
-    mov     $PendingDeposit__mem, %esi
-    jmp     5f
-1:  PART    %rax, %rcx, %rdi, BeaconState_pending_partial_withdrawals
-    mov     $PendingPartialWithdrawal__mem, %esi
-    jmp     5f
-2:  cmp     $2, %rsi
-    jne     8f
-    PART    %rax, %rcx, %rdi, BeaconState_pending_consolidations
-    mov     $PendingConsolidation__mem, %esi
-5:  mov     %rax, (%rdx)
+6:  mov     (%rdi,%rax), %r8
+    mov     8(%rdi,%rax), %rcx
+    mov     %r8, %rax
+7:  mov     %rax, (%rdx)
     mov     %rcx, 8(%rdx)
     mov     %rsi, 16(%rdx)
     xor     %eax, %eax
-    UNFRAME 0
-8:
+    ret
 .endif
-    mov     $LANTERN_NO_STATE_ANSWER, %eax
-    UNFRAME 0
 SPEC_END node_pending
 .if FORK >= FORK_ELECTRA
 .if PendingDeposit__mem != 192 || PendingPartialWithdrawal__mem != 24 || PendingConsolidation__mem != 16

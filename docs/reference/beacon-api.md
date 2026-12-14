@@ -4491,6 +4491,7 @@ lantern_api_pending_json(state) -> status
 ### Function does
 
 - Writes the items from the index at `NodeEvent_api` + 16 of the event, with , between; then `]}` once they are all written (node.md, NODE_WORK_API_CHUNK).
+- Passes the kind in a separate aligned stack slot and checks the status from `lantern_node_pending`. Resolves each nonempty item against the current chunk's state. The cursor retains the next item index.
 
 ### Function never
 
@@ -4498,7 +4499,7 @@ lantern_api_pending_json(state) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -6098,7 +6099,7 @@ lantern_node_api_chunk_run(node, work, data, scratch, event, room, state_a) -> s
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `event` | output | `NodeEvent` |
 | `room` | input | u64 in a register: the bytes of the event's buffer |
-| `state_a` | input | `BeaconState`, for a validator stream |
+| `state_a` | input | `BeaconState` for a state-backed stream, including the pending streams |
 
 ### Returns
 
@@ -6107,6 +6108,7 @@ lantern_node_api_chunk_run(node, work, data, scratch, event, room, state_a) -> s
 ### Function does
 
 - Writes the next chunk of the NodeApi entry at the work's `arg` at `NodeEvent_api` of the event (node.md, NODE_WORK_API_CHUNK).
+- For pending streams, checks the status from `lantern_node_pending` before reading the view. SSZ borrows ordinary list bytes from the current state. Builder SSZ encodes a nonempty list in the current scratch and uses a scratch-relative offset to its bytes. An empty list emits no item bytes. The pending stream retains its item index or sent byte count across chunks.
 
 ### Function never
 

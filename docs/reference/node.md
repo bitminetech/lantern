@@ -3110,7 +3110,7 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 
 ## Function `lantern_node_pending`
 
-The items of a pending list of a state (beacon-api.md, getPendingDeposits, getPendingPartialWithdrawals, getPendingConsolidations, getBuilderPendingPayments, getBuilderPendingWithdrawals).
+Borrows a view of a pending queue or the pending payment vector in a BeaconState.
 
 ### Signature
 
@@ -3122,38 +3122,58 @@ lantern_node_pending(state, kind, out) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` of the fork |
-| `kind` | input | u64: 0 `pending_deposits`, 1 `pending_partial_withdrawals`, 2 `pending_consolidations`, 3 `builder_pending_payments`, 4 `builder_pending_withdrawals` |
-| `out` | output | 3 u64: the address of the first item, the count, the bytes of an item |
+| `state` | input | portable `BeaconState` of the selected fork and preset |
+| `kind` | input | little-endian u64, with 0 for `pending_deposits`, 1 for `pending_partial_withdrawals`, 2 for `pending_consolidations`, 3 for `builder_pending_payments`, and 4 for `builder_pending_withdrawals` |
+| `out` | output | 24 bytes containing the state-relative byte offset, item count and item stride as little-endian u64s at bytes 0, 8 and 16 |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds them.
-- `LANTERN_NO_STATE_ANSWER`: the fork's `BeaconState` has no such list (kinds 0 to 2 before electra, kinds 3 and 4 before gloas), or `kind` is above 4.
+- `LANTERN_OK` when the requested field exists at the selected fork. Empty queues have count zero with their current offset and the same stride as nonempty queues.
+- `LANTERN_NO_STATE_ANSWER` for kinds 0 to 2 before Electra, kinds 3 and 4 before Gloas, and every u64 value above 4. All 24 output bytes are preserved on this status.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply an eight-byte aligned, readable, non-wrapping `BeaconState` with its full accessible extent for the selected fork and preset. The embedded size fits that extent. Each PartRef points to a part within the state. The variable pending arrays start at eight-byte aligned offsets at or beyond the fixed prefix. The selected array's count times its stride fits in the part's extent.
+- Supply a readable, eight-byte aligned, non-wrapping kind buffer and a writable, eight-byte aligned, non-wrapping output buffer. Keep the full output extent byte-disjoint from both input extents, code, constants and stack.
+- Check status before reading the view. Resolve it against a live state in the same layout, and check the count or nonempty requested byte range before forming a native item address. Keep state-relative offsets across chunks and use the current state buffer when consuming the view. State mutation that changes the pending layout or count invalidates a previously borrowed view.
 
 ### Function does
 
-- The items lie one after another in the state, each in its SSZ encoding: `PendingDeposit` 192 bytes (`pubkey` 0, `withdrawal_credentials` 48, `amount` 80, `signature` 88, `slot` 184), `PendingPartialWithdrawal` 24 (`validator_index` 0, `amount` 8, `withdrawable_epoch` 16), `PendingConsolidation` 16 (`source_index` 0, `target_index` 8).
-- Gloas: the builder items lie one after another in the state in place, not in their SSZ encoding: `BuilderPendingPayment` 56 bytes (`weight` 0, `withdrawal` 8, `proposer_index` 48), `BuilderPendingWithdrawal` 40 (`fee_recipient` 0, `amount` 24, `builder_index` 32). `builder_pending_payments` is a vector of 2 * SLOTS_PER_EPOCH items.
+- Before Electra, returns without reading either input. Starting at Electra it reads the kind word. For each available variable queue it reads only its two PartRef words. Gloas builder payments use a fixed offset and a count of twice `SLOTS_PER_EPOCH`.
+- The first three item types are in SSZ order. `PendingDeposit` has stride 192 with pubkey, withdrawal credentials, amount, signature and slot at bytes 0, 48, 80, 88 and 184. `PendingPartialWithdrawal` has stride 24 with validator index, amount and withdrawable epoch at bytes 0, 8 and 16. `PendingConsolidation` has stride 16 with source and target validator indices at bytes 0 and 8. ETHLIB's preset-specific limits apply before Gloas. Gloas uses progressive lists for the three queues.
+- Gloas stores a `BuilderPendingPayment` with stride 56, weight at byte 0, withdrawal at byte 8 and proposer index at byte 48. A `BuilderPendingWithdrawal` has stride 40 with fee recipient at byte 0, amount at byte 24 and builder index at byte 32. The in-place builder types have four padding bytes after the fee recipient.
+- The kind and fork are public. Queue contents, descriptor values and pre-call output contents may be private. Both inputs remain byte-for-byte unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function, makes an OS call or records an external effect.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Own stack usage is eight bytes on x86-64, including the return slot, and zero bytes on ARM64 and RISC-V.
+- The function executes a bounded sequence independent of the item counts. There is no item traversal.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_node_pending` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_pending` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
+- Symbol: `lantern_<fork>_node_pending` in the objects for Phase 0 through Gloas, with `_` before it on macOS, and `lantern_node_pending` inside each object. Each x86-64 and ARM64 accelerated object provides its corresponding `lx_` entry.
+- Convention: the core ABI for each ISA. Each argument is one pointer, and the return register holds an unsigned 64-bit status.
 - Argument order: `state`, `kind`, `out`.
+
+### Reference
+
+- The pinned ETHLIB [BeaconState field definitions](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/State.lean#L180) give the fork gates and [queue types and limits](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/State.lean#L55). The element types are defined in [Requests.lean](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Requests.lean#L41) and [Builder.lean](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Builder.lean#L54).
+- [Lantern.Reference.NodePending](../../lean/Reference/LanternReference/NodePending.lean) projects the pinned fields and relates their values to the portable layout.
+
+### Proofs
+
+- The registered `equal` claims cover status, all three output words and frame preservation for both presets and every fork and kind. They establish the modeled ABI, stack and step bounds, permitted reads and writes, and absence of calls and effects. The two-run proofs compare retired PCs and the ordered visible access traces for public kind words. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_node_pending/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_node_pending/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_node_pending/Statement.lean).
+- The linked-image checker verifies the two caller dispatches, each exact executable leaf body, its preset constants and signed branches, and admissibility at the checked addresses. It covers scalar and LX profiles where available. RISC-V placement uses a uniform public load bias when an ELF image starts below the board's RAM window. The checker also verifies two readable bytes past the RISC-V leaf for compressed-instruction fetch. [Linked-image checker](../../tests/runner/check_node_pending_linked.py).
+- The x86-64 model preserves XMM, MXCSR and MMX and accounts for the return-address read. The ARM64 model preserves vector registers and FPSR. The guarded ABI checks cover the x87 control word and FPCR, which the respective formal models omit. The RISC-V proof preserves Sail's modeled non-GPR state.
+
+### Test vectors
+
+- The shared corpus checks the same 960 cases against the Lean reference and the native harness. It covers empty and populated fields, full-width unknown kinds, and kind and state reads at each fork gate. The native and mapped suite checks protected input extents, output bounds and floating-point control registers. Its caller cases exercise the actual JSON and SSZ entry points with relocated state and scratch buffers, short scratch and empty queues. [Vector generator](../../tests/generator/node_pending.py), [runtime runner](../../tests/runner/node_pending.sh), [reference runner](../../tests/runner/node_pending_reference.sh).
 
 ## Function `lantern_node_blinded_block`
 

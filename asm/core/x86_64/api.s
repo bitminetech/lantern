@@ -812,13 +812,13 @@ END_FUNCTION lantern_node_api_validators_prep
 # , between; then ]} once they are all written. rax = 1 when whole, 0 when more is to come, 2 when
 # the state has no such list. Locals: lantern_node_pending's out, the kind.
 LOCAL_FUNCTION lantern_api_pending_json
-    FRAME 32
-    mov     %rdi, %r8                       # the kind of lantern_node_pending
+    FRAME 48
+    mov     %rdi, 32(%rsp)                  # the state for this chunk
     mov     NodeApi_op(%rbx), %rdi
     call    lantern_api_pending_kind
-    mov     %r8, %rdi
-    mov     %rax, %rsi
-    mov     %rsi, 24(%rsp)
+    mov     32(%rsp), %rdi
+    mov     %rax, 24(%rsp)
+    lea     24(%rsp), %rsi
     mov     %rsp, %rdx
     mov     NodeApi_fork(%rbx), %r10
     FORK_CALL node_pending
@@ -837,17 +837,18 @@ LOCAL_FUNCTION lantern_api_pending_json
 2:  mov     (NodeEvent_api + 16)(%rbp), %rdi
     imul    16(%rsp), %rdi
     add     (%rsp), %rdi
+    add     32(%rsp), %rdi
     mov     24(%rsp), %rsi
     call    lantern_api_pending_item
     incq    (NodeEvent_api + 16)(%rbp)
     jmp     1b
 8:  API_LIT api_v_end
     mov     $1, %eax
-    UNFRAME 32
+    UNFRAME 48
 9:  xor     %eax, %eax
-    UNFRAME 32
+    UNFRAME 48
 7:  mov     $2, %eax
-    UNFRAME 32
+    UNFRAME 48
 END_FUNCTION lantern_api_pending_json
 
 # The JSON of the pending item at rdi of the kind rsi (lantern_node_pending): a PendingDeposit, a
@@ -10837,7 +10838,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     jmp     66f
 68: mov     NodeApi_op(%rbx), %rdi          # a pending stream: its items; for SSZ their bytes and their count
     call    lantern_api_pending_kind
-    mov     %rax, %rsi
+    mov     %rax, (L + 80)(%rsp)
+    lea     (L + 80)(%rsp), %rsi
     mov     (L + 48)(%rsp), %rdi
     lea     (L + 8)(%rsp), %rdx
     mov     NodeApi_fork(%rbx), %r10
@@ -10854,6 +10856,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     jmp     6f
 785: testq  $API_STREAM_SSZ, (NodeEvent_api + 8)(%rbp)  # the builder lists as SSZ: their SSZ bytes, a ByteList at the end of scratch
     jz      786b
+    cmpq    $0, (L + 16)(%rsp)
+    je      786b
     mov     $52, %eax
     mov     $36, %ecx
     cmpq    $56, (L + 24)(%rsp)
@@ -10874,9 +10878,12 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mov     %rax, 16(%rsi)
     lea     24(%rsi), %rdi
     mov     (L + 8)(%rsp), %rsi
+    add     (L + 48)(%rsp), %rsi
     mov     (L + 16)(%rsp), %rdx
     mov     (L + 24)(%rsp), %rcx
-    mov     %rdi, (L + 8)(%rsp)
+    mov     %rdi, %r8
+    sub     (L + 64)(%rsp), %r8              # keep the encoded bytes' scratch-relative offset
+    mov     %r8, (L + 8)(%rsp)
     call    lantern_api_pending_ssz
     mov     %rax, (L + 16)(%rsp)
     jmp     786b
@@ -11092,12 +11099,21 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     jbe     12f
     mov     %rcx, %rdx
 12: mov     (L + 8)(%rsp), %rsi
-    add     %rax, %rsi
+    cmpq    $4, (L + 56)(%rsp)
+    jne     122f
+    test    %rdx, %rdx                       # do not resolve an empty pending view
+    jz      123f
+    cmpq    $API_OP_GET_BUILDER_PENDING_PAYMENTS, NodeApi_op(%rbx)
+    jae     121f
+    add     (L + 48)(%rsp), %rsi             # the pending list is in this chunk's state
+    jmp     122f
+121: add    (L + 64)(%rsp), %rsi             # the encoded builder list is in this chunk's scratch
+122: add    %rax, %rsi
     add     %rdx, NodeEvent_api(%rbp)
     mov     %r12, %rdi
     add     %rdx, %r12
     call    lantern_copy
-    orq     $API_STREAM_STARTED, (NodeEvent_api + 8)(%rbp)
+123: orq    $API_STREAM_STARTED, (NodeEvent_api + 8)(%rbp)
     mov     NodeEvent_api(%rbp), %rax
     cmp     (L + 16)(%rsp), %rax
     jne     80f

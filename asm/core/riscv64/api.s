@@ -847,8 +847,8 @@ LOCAL_FUNCTION lantern_api_pending_json
     FRAME 32
     ld      a0, NodeApi_op(s4)              # the kind of lantern_node_pending
     call    lantern_api_pending_kind
-    mv      a1, a0
-    sd      a1, 24(sp)
+    sd      a0, 24(sp)
+    addi    a1, sp, 24
     mv      a0, s3
     mv      a2, sp
     ld      t6, NodeApi_fork(s4)
@@ -867,6 +867,7 @@ LOCAL_FUNCTION lantern_api_pending_json
     mul     t0, t0, t1
     ld      t1, 0(sp)
     add     a0, t1, t0
+    add     a0, s3, a0
     ld      a1, 24(sp)
     call    lantern_api_pending_item
     ld      t0, (NodeEvent_api + 16)(s5)
@@ -10877,7 +10878,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     j       66f
 68: ld      a0, NodeApi_op(s4)              # a pending stream: its items; for SSZ their bytes and their count
     call    lantern_api_pending_kind
-    mv      a1, a0
+    sd      a0, (L + 72)(sp)
+    addi    a1, sp, L + 72
     ld      a0, (L + 48)(sp)
     addi    a2, sp, L + 8
     ld      t6, NodeApi_fork(s4)
@@ -10894,6 +10896,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     j       6f
 785: ld     t0, (NodeEvent_api + 8)(s5)     # the builder lists as SSZ: their SSZ bytes, a ByteList at the end of scratch
     andi    t0, t0, API_STREAM_SSZ
+    beqz    t0, 786b
+    ld      t0, (L + 16)(sp)
     beqz    t0, 786b
     ld      t1, (L + 24)(sp)
     li      t0, 56
@@ -10917,9 +10921,13 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     sd      t3, 16(t1)
     addi    a0, t1, 24
     ld      a1, (L + 8)(sp)
+    ld      t0, (L + 48)(sp)
+    add     a1, t0, a1
     ld      a2, (L + 16)(sp)
     ld      a3, (L + 24)(sp)
-    sd      a0, (L + 8)(sp)
+    ld      t0, (L + 56)(sp)
+    sub     t0, a0, t0                      # keep the encoded bytes' scratch-relative offset
+    sd      t0, (L + 8)(sp)
     call    lantern_api_pending_ssz
     sd      a0, (L + 16)(sp)
     j       786b
@@ -11136,13 +11144,24 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     bleu    a2, t1, 12f
     mv      a2, t1
 12: ld      a1, (L + 8)(sp)
-    add     a1, a1, t0
+    ld      t1, (L + 40)(sp)
+    li      t2, 4
+    bne     t1, t2, 122f
+    beqz    a2, 123f                         # do not resolve an empty pending view
+    ld      t1, NodeApi_op(s4)
+    li      t2, API_OP_GET_BUILDER_PENDING_PAYMENTS
+    bgeu    t1, t2, 121f
+    ld      t1, (L + 48)(sp)                # the pending list is in this chunk's state
+    j       120f
+121: ld     t1, (L + 56)(sp)                # the encoded builder list is in this chunk's scratch
+120: add    a1, t1, a1
+122: add    a1, a1, t0
     add     t0, t0, a2
     sd      t0, NodeEvent_api(s5)
     mv      a0, s6
     add     s6, s6, a2
     call    lantern_copy
-    ld      t0, (NodeEvent_api + 8)(s5)
+123: ld     t0, (NodeEvent_api + 8)(s5)
     ori     t0, t0, API_STREAM_STARTED
     ld      t1, NodeEvent_api(s5)
     ld      t2, (L + 16)(sp)

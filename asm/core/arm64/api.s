@@ -823,8 +823,8 @@ LOCAL_FUNCTION lantern_api_pending_json
     str     x9, [sp, #16]
     ldr     x0, [x22, #NodeApi_op]          /* the kind of lantern_node_pending */
     bl      lantern_api_pending_kind
-    mov     x1, x0
-    str     x1, [sp, #48]
+    str     x0, [sp, #48]
+    add     x1, sp, #48
     mov     x0, x20
     add     x2, sp, #24
     ldr     x15, [x22, #NodeApi_fork]
@@ -845,6 +845,7 @@ LOCAL_FUNCTION lantern_api_pending_json
     ldr     x11, [sp, #24]
     ldr     x12, [sp, #40]
     madd    x0, x10, x12, x11
+    add     x0, x20, x0
     ldr     x1, [sp, #48]
     bl      lantern_api_pending_item
     ldr     x9, [sp, #16]
@@ -10713,7 +10714,8 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     b       80f
 67: ldr     x0, [x22, #NodeApi_op]          /* a pending stream: its items; for SSZ their bytes and their count */
     bl      lantern_api_pending_kind
-    mov     x1, x0
+    str     x0, [sp, #(L + 64)]
+    add     x1, sp, #(L + 64)
     mov     x0, x20
     add     x2, sp, #(L + 8)
     ldr     x15, [x22, #NodeApi_fork]
@@ -10728,6 +10730,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     b       6f
 785: ldr    x12, [x23, #(NodeEvent_api + 8)]   /* the builder lists as SSZ: their SSZ bytes, a ByteList at the end of scratch */
     tbz     x12, #2, 6f
+    cbz     x10, 6f
     mov     x12, #52
     cmp     x11, #56
     mov     x13, #36
@@ -10748,8 +10751,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     str     x14, [x15, #16]
     add     x0, x15, #24
     ldp     x1, x2, [sp, #(L + 8)]
+    add     x1, x20, x1
     ldr     x3, [sp, #(L + 24)]
-    str     x0, [sp, #(L + 8)]
+    ldr     x9, [sp, #(L + 48)]
+    sub     x9, x0, x9                      /* keep the encoded bytes' scratch-relative offset */
+    str     x9, [sp, #(L + 8)]
     bl      lantern_api_pending_ssz
     str     x0, [sp, #(L + 16)]
     b       6f
@@ -10863,13 +10869,24 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     sub     x11, x26, x24
     cmp     x2, x11
     csel    x2, x11, x2, hi
-    add     x1, x1, x9
+    ldr     x11, [sp, #(L + 40)]
+    cmp     x11, #4
+    b.ne    122f
+    cbz     x2, 123f                         /* do not resolve an empty pending view */
+    ldr     x11, [x22, #NodeApi_op]
+    cmp     x11, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    b.hs    121f
+    add     x1, x20, x1                     /* the pending list is in this chunk's state */
+    b       122f
+121: ldr    x11, [sp, #(L + 48)]
+    add     x1, x11, x1                     /* the encoded builder list is in this chunk's scratch */
+122: add    x1, x1, x9
     add     x9, x9, x2
     str     x9, [x23, #NodeEvent_api]
     mov     x0, x24
     add     x24, x24, x2
     bl      lantern_copy
-    ldr     x9, [x23, #NodeEvent_api]
+123: ldr    x9, [x23, #NodeEvent_api]
     ldr     x10, [sp, #(L + 16)]
     ldr     x11, [x23, #(NodeEvent_api + 8)]
     orr     x11, x11, #API_STREAM_STARTED

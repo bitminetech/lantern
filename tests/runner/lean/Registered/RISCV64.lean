@@ -220,5 +220,7 @@ import Registered.RISCV64.lantern_initialize_beacon_state_from_eth1_size.Stateme
 import Registered.RISCV64.lantern_initialize_beacon_state_from_eth1_size.Axioms
 import Registered.RISCV64.lantern_is_merge_transition_complete.Statement
 import Registered.RISCV64.lantern_is_merge_transition_complete.Axioms
+import Registered.RISCV64.lantern_node_pending.Statement
+import Registered.RISCV64.lantern_node_pending.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

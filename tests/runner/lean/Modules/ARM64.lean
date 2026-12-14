@@ -93,6 +93,7 @@ import LanternModels.ARM64.lantern_max_message_sizeImage
 import LanternModels.ARM64.lantern_merkle_addImage
 import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
+import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_pubkey_cache_initImage
@@ -288,6 +289,16 @@ import LanternProofs.ARM64.lantern_node_eth1_check.Leave
 import LanternProofs.ARM64.lantern_node_eth1_check.Placement
 import LanternProofs.ARM64.lantern_node_eth1_check.Publish
 import LanternProofs.ARM64.lantern_node_eth1_check.Select
+import LanternProofs.ARM64.lantern_node_pending.Body
+import LanternProofs.ARM64.lantern_node_pending.Complete
+import LanternProofs.ARM64.lantern_node_pending.Dispatch
+import LanternProofs.ARM64.lantern_node_pending.Equal
+import LanternProofs.ARM64.lantern_node_pending.Execution
+import LanternProofs.ARM64.lantern_node_pending.Facts
+import LanternProofs.ARM64.lantern_node_pending.Placement
+import LanternProofs.ARM64.lantern_node_pending.Points
+import LanternProofs.ARM64.lantern_node_pending.Route
+import LanternProofs.ARM64.lantern_node_pending.Values
 import LanternProofs.ARM64.lantern_node_size.Advance
 import LanternProofs.ARM64.lantern_node_size.Complete
 import LanternProofs.ARM64.lantern_node_size.Counted
