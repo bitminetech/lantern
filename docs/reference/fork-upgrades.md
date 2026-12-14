@@ -688,7 +688,7 @@ lantern_onboard_builders_from_pending_deposits(state, config, scratch, result) -
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 - Scratch: S(0).
 - Room: one more entry in state.builders for each pending deposit with a builder credential.
 

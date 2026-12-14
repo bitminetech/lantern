@@ -2855,7 +2855,7 @@ lantern_apply_deposit(state, data, config, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 384 bytes on x86-64 (return address included), 384 bytes on ARM64, 384 bytes on RISC-V. This maximum applies to Electra. Earlier forks use 192 bytes on each ISA.
 
 ### ABI
 
@@ -3228,7 +3228,7 @@ lantern_process_withdrawal_request(state, withdrawal_request, config, scratch, r
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 - Scratch: S(1).
 
 ### ABI
@@ -3279,7 +3279,7 @@ lantern_process_consolidation_request(state, consolidation_request, config, scra
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 - Scratch: S(1).
 
 ### ABI
@@ -3323,7 +3323,7 @@ lantern_is_valid_switch_to_compounding_request(state, consolidation_request, out
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -3725,7 +3725,7 @@ lantern_process_builder_deposit_request(state, request, config, scratch, result)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 - Scratch: S(0).
 - Room: one more entry in state.builders.
 
@@ -3777,7 +3777,7 @@ lantern_process_builder_exit_request(state, request, config, scratch, result) ->
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -5584,38 +5584,55 @@ lantern_committee_key(state, epoch, key) -> status
 
 ## Function `lantern_find_pubkey`
 
-The index of the validator with a public key.
+Find the first validator with a given public key.
 
 ### Signature
 
 ```
-lantern_find_pubkey(state, pubkey) -> index
+lantern_find_pubkey(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `pubkey` | input | 48 bytes; 4-aligned on RISC-V |
+| `table` | input | pointer to the Validator table |
+| `query` | input | pointer to a 48-byte public key followed by two little-endian u64 words (count and byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the public key was found or missing.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The public keys and layout are public.
 
 ### Function does
 
-- Returns the index of the first validator whose pubkey is `pubkey`, or -1.
+- Compares the leading 48 bytes of each row in order and stops at the first match.
+  The Validator callers use a 128-byte stride.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 48 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -5623,8 +5640,21 @@ lantern_find_pubkey(state, pubkey) -> index
 - Role: L0.
 - Symbol: `lantern_find_pubkey`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on x86-64: rax, rcx, rdx, r8, r9 and xmm0 to xmm4.
-- Argument order: `state`, `pubkey`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`FindPubkey.spec`](../../lean/Reference/LanternReference/FindPubkey.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/PubkeyLookup.lean).
+  The proof relates six word comparisons to equality on [ETHLIB BLSPubkey](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/Types.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_find_pubkey/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_find_pubkey/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_find_pubkey/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public key and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_pubkey_lookup_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/pubkey_lookup.c) exercise empty tables, missing and duplicate public keys and differences at all 384 bit positions.
 
 ## Function `lantern_sync_indices`
 
@@ -5722,38 +5752,55 @@ lantern_find_pubkeys(state, pubkeys, out, table) -> status
 
 ## Function `lantern_builder_find`
 
-The index of the builder with a public key, or the builder count.
+Find the first builder with a given public key.
 
 ### Signature
 
 ```
-lantern_builder_find(state, pubkey) -> index
+lantern_builder_find(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `pubkey` | input | 48 bytes |
+| `table` | input | pointer to the Builder table |
+| `query` | input | pointer to a 48-byte public key followed by two little-endian u64 words (count and byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the public key was found or missing.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The public keys and layout are public.
 
 ### Function does
 
-- Returns the index of the first builder whose pubkey is `pubkey`, else len(state.builders).
+- Compares the leading 48 bytes of each row in order and stops at the first match.
+  The Builder callers use a 96-byte stride.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 48 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -5761,7 +5808,21 @@ lantern_builder_find(state, pubkey) -> index
 - Role: L0.
 - Symbol: `lantern_builder_find`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `state`, `pubkey`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`BuilderFind.spec`](../../lean/Reference/LanternReference/BuilderFind.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/PubkeyLookup.lean).
+  The proof relates six word comparisons to equality on [ETHLIB BLSPubkey](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/Types.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_builder_find/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_builder_find/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_builder_find/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public key and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_pubkey_lookup_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/pubkey_lookup.c) exercise empty tables, missing and duplicate public keys and differences at all 384 bit positions.
 
 ## Function `lantern_ptc_at`
 

@@ -15,6 +15,7 @@ import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
+import LanternModels.RISCV64.lantern_builder_findImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
 import LanternModels.RISCV64.lantern_committee_cache_initImage
@@ -44,6 +45,7 @@ import LanternModels.RISCV64.lantern_e1_closeImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
 import LanternModels.RISCV64.lantern_e1v_sameImage
 import LanternModels.RISCV64.lantern_finalized_slotImage
+import LanternModels.RISCV64.lantern_find_pubkeyImage
 import LanternModels.RISCV64.lantern_get_active_validator_indicesImage
 import LanternModels.RISCV64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.RISCV64.lantern_get_blob_parametersImage
@@ -198,6 +200,9 @@ import LanternProofs.RISCV64.NodeStreamList.Replay
 import LanternProofs.RISCV64.ProduceRoom
 import LanternProofs.RISCV64.ProduceRoom.Program
 import LanternProofs.RISCV64.ProduceRoom.Replay
+import LanternProofs.RISCV64.PubkeyLookup
+import LanternProofs.RISCV64.PubkeyLookup.Program
+import LanternProofs.RISCV64.PubkeyLookup.Replay
 import LanternProofs.RISCV64.RootLookup
 import LanternProofs.RISCV64.RootLookup.Program
 import LanternProofs.RISCV64.RootLookup.Replay
@@ -261,6 +266,7 @@ import LanternProofs.RISCV64.lantern_base64url.Loop
 import LanternProofs.RISCV64.lantern_base64url.SailExec
 import LanternProofs.RISCV64.lantern_base64url.SailStep
 import LanternProofs.RISCV64.lantern_base64url.Steps
+import LanternProofs.RISCV64.lantern_builder_find.Equal
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.ABI
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Arguments
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.BalanceFlow
@@ -349,6 +355,7 @@ import LanternProofs.RISCV64.lantern_finalized_slot.Execution
 import LanternProofs.RISCV64.lantern_finalized_slot.Fetch
 import LanternProofs.RISCV64.lantern_finalized_slot.Replay
 import LanternProofs.RISCV64.lantern_finalized_slot.Retire
+import LanternProofs.RISCV64.lantern_find_pubkey.Equal
 import LanternProofs.RISCV64.lantern_get_active_validator_indices.Equal
 import LanternProofs.RISCV64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.RISCV64.lantern_get_blob_parameters.Equal

@@ -15,6 +15,7 @@ import LanternModels.ARM64.lantern_app_line_startImage
 import LanternModels.ARM64.lantern_app_met_slotImage
 import LanternModels.ARM64.lantern_app_store_slotImage
 import LanternModels.ARM64.lantern_base64urlImage
+import LanternModels.ARM64.lantern_builder_findImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
 import LanternModels.ARM64.lantern_chunk_boundImage
 import LanternModels.ARM64.lantern_committee_cache_initImage
@@ -44,6 +45,7 @@ import LanternModels.ARM64.lantern_e1_closeImage
 import LanternModels.ARM64.lantern_e1_hash2Image
 import LanternModels.ARM64.lantern_e1v_sameImage
 import LanternModels.ARM64.lantern_finalized_slotImage
+import LanternModels.ARM64.lantern_find_pubkeyImage
 import LanternModels.ARM64.lantern_get_active_validator_indicesImage
 import LanternModels.ARM64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.ARM64.lantern_get_blob_parametersImage
@@ -172,6 +174,7 @@ import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.ProduceRoom
+import LanternProofs.ARM64.PubkeyLookup
 import LanternProofs.ARM64.RootLookup
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.UpgradeBuilderCount
@@ -206,6 +209,7 @@ import LanternProofs.ARM64.lantern_base64url.Decode
 import LanternProofs.ARM64.lantern_base64url.Equal
 import LanternProofs.ARM64.lantern_base64url.Loop
 import LanternProofs.ARM64.lantern_base64url.Steps
+import LanternProofs.ARM64.lantern_builder_find.Equal
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.CalleeTrace
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.Equal
@@ -259,6 +263,7 @@ import LanternProofs.ARM64.lantern_e1v_same.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Execution
 import LanternProofs.ARM64.lantern_finalized_slot.Replay
+import LanternProofs.ARM64.lantern_find_pubkey.Equal
 import LanternProofs.ARM64.lantern_get_active_validator_indices.Equal
 import LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.ARM64.lantern_get_blob_parameters.Equal

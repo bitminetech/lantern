@@ -302,23 +302,10 @@ SPEC_FUNCTION is_pending_validator
     LEAVE 16
 SPEC_END is_pending_validator
 
-/* rax = the index of the builder of state rdi whose pubkey is the 48 bytes at rsi, or the builder count. A leaf; uses rcx, rdx, r8. */
+/* Public-key rows, aligned query and output index. */
 LOCAL_FUNCTION lantern_builder_find
     UNWIND_END_PROLOGUE
-    PART    %rdx, %rcx, %rdi, BeaconState_builders
-    xor     %eax, %eax
-1:  cmp     %rcx, %rax
-    jae     2f
-    .irp o, 0, 8, 16, 24, 32, 40
-    mov     (Builder_pubkey + \o)(%rdx), %r8
-    cmp     \o(%rsi), %r8
-    jne     11f
-    .endr
-    ret
-11: add     $Builder__mem, %rdx
-    inc     %rax
-    jmp     1b
-2:  ret
+    PUBKEY_LOOKUP
 END_FUNCTION lantern_builder_find
 
 SPEC_LEAF get_index_for_new_builder
@@ -390,7 +377,7 @@ SPEC_END add_builder_to_registry
  * Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION.
  */
 SPEC_FUNCTION process_builder_deposit_request
-    ENTER 16
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -404,7 +391,7 @@ SPEC_FUNCTION process_builder_deposit_request
     je      8f                              # an unexpected prefix: ignored
     mov     %rbx, %rdi                      # request.pubkey in builder_pubkeys
     lea     BuilderDepositRequest_pubkey(%rbp), %rsi
-    call    lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
     cmp     (BeaconState_builders + 8)(%rbx), %rax
     jb      2f
     mov     %rbp, %rdi                      # if is_valid_builder_deposit_signature(request):
@@ -442,24 +429,24 @@ SPEC_FUNCTION process_builder_deposit_request
     jc      5f
     mov     %rax, Builder_balance(%r15)
 8:  xor     %eax, %eax
-7:  LEAVE 16
+7:  LEAVE 96
 5:  movq    $LANTERN_INVALID_OVERFLOW, (%r14)
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE 96
 SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
 
 /* rbx state, rbp request, r12 config, r13 builder index, r14 result. Locals: L builder index, L+8 the answer. */
 SPEC_FUNCTION process_builder_exit_request
-    ENTER 16
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     %r8, %r14
     movq    $0, (%r14)
     lea     BuilderExitRequest_pubkey(%rbp), %rsi   # request.pubkey in builder_pubkeys
-    call    lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
     mov     %rax, %r13
     cmp     (BeaconState_builders + 8)(%rbx), %r13
     jae     8f
@@ -496,7 +483,7 @@ SPEC_FUNCTION process_builder_exit_request
     mov     %r14, %rcx
     call    lantern_initiate_builder_exit
 8:  xor     %eax, %eax
-7:  LEAVE 16
+7:  LEAVE 96
 SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */

@@ -266,6 +266,10 @@ import Registered.RISCV64.lantern_seen_find_block.Statement
 import Registered.RISCV64.lantern_seen_find_block.Axioms
 import Registered.RISCV64.lantern_node_pow_block.Statement
 import Registered.RISCV64.lantern_node_pow_block.Axioms
+import Registered.RISCV64.lantern_find_pubkey.Statement
+import Registered.RISCV64.lantern_find_pubkey.Axioms
+import Registered.RISCV64.lantern_builder_find.Statement
+import Registered.RISCV64.lantern_builder_find.Axioms
 import Registered.RISCV64.lantern_node_find_peer.Statement
 import Registered.RISCV64.lantern_node_find_peer.Axioms
 import Registered.RISCV64.lantern_node_find_message.Statement

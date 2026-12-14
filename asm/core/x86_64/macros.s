@@ -382,3 +382,53 @@
     xor     %eax, %eax
 982:
 .endm
+
+/* Search each row's leading 48-byte public key. The query ends with the
+ * row count and byte stride. Return the first index or UINT64_MAX via out. */
+.macro PUBKEY_LOOKUP
+    xor     %eax, %eax
+1:  cmp     48(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    mov     32(%rdi), %r8
+    xor     32(%rsi), %r8
+    or      %r8, %rcx
+    mov     40(%rdi), %r8
+    xor     40(%rsi), %r8
+    or      %r8, %rcx
+    je      3f
+    add     56(%rsi), %rdi
+    add     $(1), %rax
+    jmp     1b
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
+.endm
+
+/* The caller reserves 80 bytes for an aligned key copy, count, stride and
+ * output index. Request keys may start four bytes past an aligned address. */
+.macro FIND_PUBKEY_INDEX target, field, stride, at
+    PART    %rcx, %rdx, %rdi, \field
+    mov     %rcx, %rdi
+    mov     %rdx, (\at + 48)(%rsp)
+    movq    $\stride, (\at + 56)(%rsp)
+    .irp off, 0, 8, 16, 24, 32, 40
+    mov     \off(%rsi), %rax
+    mov     %rax, (\at + \off)(%rsp)
+    .endr
+    lea     \at(%rsp), %rsi
+    lea     (\at + 64)(%rsp), %rdx
+    call    \target
+    mov     (\at + 64)(%rsp), %rax
+.endm

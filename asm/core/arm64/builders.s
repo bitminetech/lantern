@@ -310,33 +310,10 @@ SPEC_FUNCTION is_pending_validator
     LEAVE 16
 SPEC_END is_pending_validator
 
-/* x0 = the index of the builder of state x0 whose pubkey is the 48 bytes at x1, or the builder count. A leaf; uses x2-x8. */
+/* Public-key rows, aligned query and output index. */
 LOCAL_FUNCTION lantern_builder_find
     UNWIND_END_PROLOGUE
-    PART    x2, x3, x0, BeaconState_builders
-    mov     x4, #0
-1:  cmp     x4, x3
-    b.hs    2f
-    ldp     x5, x6, [x2, #Builder_pubkey]
-    ldp     x7, x8, [x1]
-    cmp     x5, x7
-    ccmp    x6, x8, #0, eq
-    b.ne    11f
-    ldp     x5, x6, [x2, #(Builder_pubkey + 16)]
-    ldp     x7, x8, [x1, #16]
-    cmp     x5, x7
-    ccmp    x6, x8, #0, eq
-    b.ne    11f
-    ldp     x5, x6, [x2, #(Builder_pubkey + 32)]
-    ldp     x7, x8, [x1, #32]
-    cmp     x5, x7
-    ccmp    x6, x8, #0, eq
-    b.eq    2f
-11: add     x2, x2, #Builder__mem
-    add     x4, x4, #1
-    b       1b
-2:  mov     x0, x4
-    ret
+    PUBKEY_LOOKUP
 END_FUNCTION lantern_builder_find
 
 SPEC_LEAF get_index_for_new_builder
@@ -412,7 +389,7 @@ SPEC_END add_builder_to_registry
  * Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION.
  */
 SPEC_FUNCTION process_builder_deposit_request
-    ENTER 16
+    ENTER 96
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -426,7 +403,7 @@ SPEC_FUNCTION process_builder_deposit_request
     cbz     x9, 8f                          /* an unexpected prefix: ignored */
     mov     x0, x19                         /* request.pubkey in builder_pubkeys */
     add     x1, x20, #BuilderDepositRequest_pubkey
-    bl      lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
     PART    x9, x10, x19, BeaconState_builders
     cmp     x0, x10
     b.lo    2f
@@ -467,18 +444,18 @@ SPEC_FUNCTION process_builder_deposit_request
     b.cs    5f
     str     x9, [x24, #Builder_balance]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 96
 5:  mov     x9, #LANTERN_INVALID_OVERFLOW
     str     x9, [x23]
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE 96
 SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
 
 /* x19 state, x20 request, x21 config, x22 builder index, x23 result. Locals: L builder index, L+8 the answer. */
 SPEC_FUNCTION process_builder_exit_request
-    ENTER 16
+    ENTER 96
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -486,7 +463,7 @@ SPEC_FUNCTION process_builder_exit_request
     str     xzr, [x23]
     mov     x0, x19                         /* request.pubkey in builder_pubkeys */
     add     x1, x20, #BuilderExitRequest_pubkey
-    bl      lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
     mov     x22, x0
     LDQ     x9, x19, BeaconState_builders + 8
     cmp     x22, x9
@@ -529,7 +506,7 @@ SPEC_FUNCTION process_builder_exit_request
     mov     x3, x23
     bl      lantern_initiate_builder_exit
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 96
 SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */
