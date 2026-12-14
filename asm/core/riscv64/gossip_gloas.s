@@ -243,8 +243,16 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     li      t0, 2
     bne     a1, t0, 5f
     sd      a0, (L + 216)(sp)
-    mv      a0, s2                          # [IGNORE] payload.slot_number >= the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 168)
     call    lantern_finalized_slot
+    ld      a0, (L + 168)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, ExecutionPayload_slot_number(s8)
     bltu    t0, a0, 4f
     ld      t0, (L + 216)(sp)

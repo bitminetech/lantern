@@ -393,16 +393,17 @@ LOCAL_FUNCTION lantern_is_future_epoch
     ret
 END_FUNCTION lantern_is_future_epoch
 
-/* rax = compute_start_slot_at_epoch(finalized epoch of store rdi), UINT64_MAX when it does not fit. A leaf; uses rcx. */
+/* rdi: finalized epoch, rsi: slot output. Both point to one u64. */
 LOCAL_FUNCTION lantern_finalized_slot
     UNWIND_END_PROLOGUE
-    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rdi), %rax
+    mov     (%rdi), %rax
     mov     %rax, %rcx
-    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rcx
-    jnz     9f
     shl     $LOG2_SLOTS_PER_EPOCH, %rax
-    ret
-9:  mov     $-1, %rax
+    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rcx
+    jz      9f
+    mov     $-1, %rax
+9:  mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_finalized_slot
 
@@ -2266,8 +2267,16 @@ SPEC_FUNCTION \name
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 32)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     cmp     %rax, BeaconBlock_slot(%r15)
     jbe     4f
     mov     %rbp, %rdi                      # [IGNORE] the parent has been seen
@@ -2453,8 +2462,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 32)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     cmp     %rax, BeaconBlock_slot(%r15)
     jbe     4f
     PART    %rdi, %rax, %r15, BeaconBlock_body  # [REJECT] verify_block_body_operation_limits(block.body)
@@ -2900,21 +2917,28 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 /*
  * The time checks of a sidecar before its Seen check (networking.md): rax = 1 when the BeaconBlockHeader at rax
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes rbp store, r13
- * current_time_ms. Uses rcx, rdx, rsi, rdi, r8.
+ * current_time_ms. Locals: rsp+0 the header slot, rsp+8 the finalized slot.
  */
 LOCAL_FUNCTION lantern_sidecar_time
     FRAME 16
     mov     BeaconBlockHeader_slot(%rax), %rsi
+    mov     %rsi, 0(%rsp)
     mov     %rbp, %rdi
     mov     %r13, %rdx
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     1f
-    mov     %rbp, %rdi
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     8(%rsp), %rsi
     call    lantern_finalized_slot
-    cmp     %rax, %rsi
+    mov     8(%rsp), %rax
+    cmp     $-1, %rax
+    je      2f                              # defer overflow to lantern_header_checks
+    cmp     %rax, 0(%rsp)
     setbe   %al
     movzx   %al, %eax
+    jmp     1f
+2:  xor     %eax, %eax
 1:  UNFRAME 16
 END_FUNCTION lantern_sidecar_time
 
@@ -2935,8 +2959,18 @@ LOCAL_FUNCTION lantern_header_checks
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     24(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     24(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %edx
+    xor     %eax, %eax
+    xor     %ecx, %ecx
+    jmp     7f
+90:
     mov     16(%rsp), %rcx
     cmp     %rax, (SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(%rcx)
     jbe     4f
@@ -3443,8 +3477,16 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] its slot is after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 40)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 40)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     mov     S9(%rsp), %rcx
     cmp     %rax, (PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(%rcx)
     jbe     4f

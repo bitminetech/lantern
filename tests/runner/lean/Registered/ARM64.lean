@@ -230,6 +230,8 @@ import Registered.ARM64.lantern_node_pending.Statement
 import Registered.ARM64.lantern_node_pending.Axioms
 import Registered.ARM64.lantern_node_store_slot.Statement
 import Registered.ARM64.lantern_node_store_slot.Axioms
+import Registered.ARM64.lantern_finalized_slot.Statement
+import Registered.ARM64.lantern_finalized_slot.Axioms
 import Registered.ARM64.lantern_api_builder_status.Statement
 import Registered.ARM64.lantern_api_builder_status.Axioms
 import Registered.ARM64.lantern_api_pending_kind.Statement

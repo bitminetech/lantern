@@ -33,6 +33,7 @@ import LanternModels.X86_64.lantern_db_sizeImage
 import LanternModels.X86_64.lantern_decrease_balanceImage
 import LanternModels.X86_64.lantern_deposit_tree_rootImage
 import LanternModels.X86_64.lantern_e1_hash2Image
+import LanternModels.X86_64.lantern_finalized_slotImage
 import LanternModels.X86_64.lantern_get_active_validator_indicesImage
 import LanternModels.X86_64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.X86_64.lantern_get_blob_parametersImage
@@ -193,6 +194,9 @@ import LanternProofs.X86_64.lantern_db_size.Replay
 import LanternProofs.X86_64.lantern_decrease_balance.Equal
 import LanternProofs.X86_64.lantern_deposit_tree_root.Equal
 import LanternProofs.X86_64.lantern_e1_hash2.Equal
+import LanternProofs.X86_64.lantern_finalized_slot.Equal
+import LanternProofs.X86_64.lantern_finalized_slot.Execution
+import LanternProofs.X86_64.lantern_finalized_slot.Replay
 import LanternProofs.X86_64.lantern_get_active_validator_indices.Equal
 import LanternProofs.X86_64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.X86_64.lantern_get_blob_parameters.Equal

@@ -34,6 +34,7 @@ import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Hash2
 import LanternReference.ExternalBridge
+import LanternReference.FinalizedSlot
 import LanternReference.GenesisSize
 import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetBalanceAfterWithdrawals

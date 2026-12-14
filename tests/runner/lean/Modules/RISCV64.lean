@@ -33,6 +33,7 @@ import LanternModels.RISCV64.lantern_db_sizeImage
 import LanternModels.RISCV64.lantern_decrease_balanceImage
 import LanternModels.RISCV64.lantern_deposit_tree_rootImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
+import LanternModels.RISCV64.lantern_finalized_slotImage
 import LanternModels.RISCV64.lantern_get_active_validator_indicesImage
 import LanternModels.RISCV64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.RISCV64.lantern_get_blob_parametersImage
@@ -242,6 +243,12 @@ import LanternProofs.RISCV64.lantern_deposit_tree_root.E1Call
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Equal
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Steps
 import LanternProofs.RISCV64.lantern_e1_hash2.Equal
+import LanternProofs.RISCV64.lantern_finalized_slot.Decode
+import LanternProofs.RISCV64.lantern_finalized_slot.Equal
+import LanternProofs.RISCV64.lantern_finalized_slot.Execution
+import LanternProofs.RISCV64.lantern_finalized_slot.Fetch
+import LanternProofs.RISCV64.lantern_finalized_slot.Replay
+import LanternProofs.RISCV64.lantern_finalized_slot.Retire
 import LanternProofs.RISCV64.lantern_get_active_validator_indices.Equal
 import LanternProofs.RISCV64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.RISCV64.lantern_get_blob_parameters.Equal

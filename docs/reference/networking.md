@@ -2412,7 +2412,7 @@ lantern_validate_blob_sidecar_gossip(seen, store, blob_sidecar, current_time_ms,
 
 ### Function does
 
-- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
+- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar with a representable finalized slot gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
 - Writes to seen only after the last check: "If the result is `valid`, update the store as the validation function would".
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
 - `prior_header != header` compares the two headers: their hash_tree_root, then, when those are equal, their decoded bytes, so that a hash collision cannot pass.
@@ -2476,7 +2476,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 
 ### Function does
 
-- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
+- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar with a representable finalized slot gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
 - Writes to seen only after the last check: "If the result is `valid`, update the store as the validation function would".
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
 - Gloas: the checks of the sidecar's block (it has been seen, it passed validation) come first, before the seen check, so a sidecar whose key lantern_seen_prune dropped gets [IGNORE]. The bid of the spec's steps is `block_state.latest_execution_payload_bid`: the post-state of a block holds the bid of its body.
@@ -2985,43 +2985,72 @@ lantern_finalized_is_ancestor(store, node) -> (status, flag)
 
 ## Function `lantern_finalized_slot`
 
-The first slot of the store's finalized epoch.
+The first slot of the store's finalized epoch, using the configured preset.
 
 ### Signature
 
 ```
-lantern_finalized_slot(store) -> slot
+lantern_finalized_slot(epoch, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `epoch` | input | Pointer to the little-endian u64 `Store.finalized_checkpoint.epoch` |
+| `out` | output | Pointer to a writable little-endian u64 slot |
+
+### Returns
+
+- `LANTERN_OK` (0) after writing the complete slot word.
+
+### Caller must
+
+- Supply an eight-byte-aligned, readable epoch word and an eight-byte-aligned, writable output word. Both extents must fit the address space.
+- Keep the output disjoint from the input, code, constants and callee stack. Keep the input stable and retain exclusive write access to the output until return.
+- When borrowing the epoch from a Store, establish the enclosing extent independently. The epoch starts at Store byte 64. The caller supplies a separate output on its stack.
+- Provide the core ABI entry state and valid return path. The epoch, preset, addresses and result are public. The caller controls scheduling and disclosure of the result.
 
 ### Function does
 
-- Returns compute_start_slot_at_epoch of the finalized epoch, or `UINT64_MAX` when it does not fit in a u64.
-- Reads the config values of the store's copy.
-
+- Replaces all eight output bytes with the checked product of the finalized
+  epoch and `SLOTS_PER_EPOCH` (32 for mainnet, 8 for minimal).
+- Writes `UINT64_MAX` if the product overflows. No successful product is
+  `UINT64_MAX` with either preset.
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Modifies bytes outside the output word.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
+### Effects
+
+- Earlier gossip outcomes take precedence. At a protocol finality check the caller maps the sentinel to `LANTERN_INVALID_OVERFLOW` in the result, preserving Seen. Early sidecar pruning defers this error to the ordered check.
+- A representable finalized slot is an inclusive lower bound for the payload envelope. Blocks and sidecars must be strictly later.
+
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- Retired instructions, including return: at most 9 on x86-64 and 8 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_finalized_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and x86-64: x0, x1; rax, rcx.
-- Argument order: `store`.
+- Argument order: `epoch`, `out`.
+
+### Reference
+
+- The [Lean adapter](../../lean/Reference/LanternReference/FinalizedSlot.lean) maps the checked product from [ETHLIB computeStartSlotAtEpoch](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L85) to the slot word. The maximum unsigned word encodes exactly the overflow outcome for both presets.
+- The [generator](../../tests/generator/finalized_slot.py) supplies independent boundary and guard cases for the [reference replay](../../tests/runner/finalized_slot.lean) and [guarded runner](../../tests/runner/finalized_slot.c). The [caller tests](../../tests/runner/finalized_slot_callers.c) check ordering and preservation in actual gossip operations.
+
+### Proofs
+
+- `equal` establishes the status, exact output and memory frame, permitted accesses, modeled ABI and execution bounds. The two-run claims compare data accesses and retired instruction addresses for the same public inputs. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_finalized_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_finalized_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_finalized_slot/Statement.lean).
+- The [linked-code check](../../tests/runner/check_finalized_slot_linked.py) checks the leaf bytes, epoch address, output location, direct transfer and sentinel comparison. Full proofs of enclosing gossip operations remain separate.
+- The x86-64 model omits the x87 control word and the ARM64 model omits FPCR. RISC-V requires the scalar Sail memory mapping. Runtime loading and executable permissions are caller and loader obligations. The traces describe architectural behavior.
 
 ## Function `lantern_sidecar_time`
 
@@ -3045,7 +3074,12 @@ lantern_sidecar_time(header) -> flag
 
 ### Function does
 
-- Makes the two time checks of lantern_header_checks, so a sidecar they rule out gets [IGNORE] whatever seen holds (lantern_seen_prune).
+- Runs the early future-slot and finalized-slot pruning checks
+  (`lantern_seen_prune`). A future slot or a successfully computed finalized
+  slot at or above the header slot still produces [IGNORE] ahead of Seen.
+- A finalized-slot multiplication overflow returns 0 here. The caller's
+  ordered header check publishes the exception if earlier protocol checks
+  permit reaching the finalized-slot check.
 
 ### Function never
 
@@ -3083,12 +3117,14 @@ lantern_header_checks(header) -> (status, result, parent)
 
 ### Returns
 
-- `LANTERN_OK`: the second value is `LANTERN_VALID`, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT`, the third the parent node.
+- `LANTERN_OK`: the second value is `LANTERN_VALID`, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT`, the third the parent node. For finalized epoch multiplication overflow it returns `LANTERN_INVALID_OVERFLOW` as the second value and a null third value.
 - `LANTERN_BUFFER_TOO_SMALL`: the scratch is short.
 
 ### Function does
 
-- Makes the checks of the sidecar topics from lantern_is_future_slot to the finalized ancestor, in spec order.
+- Makes the checks of the sidecar topics from `lantern_is_future_slot` to the
+  finalized ancestor, in spec order. On reaching the finalized-slot check it
+  propagates an overflow before comparing against the wire slot.
 
 ### Function never
 

@@ -422,16 +422,20 @@ LOCAL_FUNCTION lantern_is_future_epoch
     ret
 END_FUNCTION lantern_is_future_epoch
 
-/* a0 = compute_start_slot_at_epoch(finalized epoch of store a0), UINT64_MAX when it does not fit. A leaf; uses a1. */
+/* a0: finalized epoch, a1: slot output. Both point to one u64. */
 LOCAL_FUNCTION lantern_finalized_slot
     UNWIND_END_PROLOGUE
-    ld      a0, (Store_finalized_checkpoint + Checkpoint_epoch)(a0)
-    srli    a1, a0, (64 - LOG2_SLOTS_PER_EPOCH)
-    bnez    a1, 9f
-    slli    a0, a0, LOG2_SLOTS_PER_EPOCH
+    .option push
+    .option norvc
+    ld      a2, 0(a0)
+    slli    a3, a2, LOG2_SLOTS_PER_EPOCH
+    srli    a2, a2, (64 - LOG2_SLOTS_PER_EPOCH)
+    beqz    a2, 9f
+    li      a3, -1
+9:  sd      a3, 0(a1)
+    li      a0, 0
     ret
-9:  li      a0, -1
-    ret
+    .option pop
 END_FUNCTION lantern_finalized_slot
 
 /*
@@ -2206,8 +2210,16 @@ SPEC_FUNCTION \name
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 16)
     call    lantern_finalized_slot
+    ld      a0, (L + 16)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, BeaconBlock_slot(s9)
     bgeu    a0, t0, 4f
     mv      a0, s2                          # [IGNORE] the parent has been seen
@@ -2387,8 +2399,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 16)
     call    lantern_finalized_slot
+    ld      a0, (L + 16)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, BeaconBlock_slot(s9)
     bgeu    a0, t0, 4f
     PART    a0, t0, s9, BeaconBlock_body    # [REJECT] verify_block_body_operation_limits(block.body)
@@ -2833,7 +2853,7 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 /*
  * The time checks of a sidecar before its Seen check (networking.md): a0 = 1 when the BeaconBlockHeader at a0
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes s2 store, s4
- * current_time_ms. Locals: sp+0 the slot.
+ * current_time_ms. Locals: sp+0 the header slot, sp+8 the finalized slot.
  */
 LOCAL_FUNCTION lantern_sidecar_time
     FRAME 16
@@ -2843,11 +2863,17 @@ LOCAL_FUNCTION lantern_sidecar_time
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 1f
-    mv      a0, s2
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, 8
     call    lantern_finalized_slot
+    ld      a0, 8(sp)
+    addi    t1, a0, 1
+    beqz    t1, 2f                          # defer overflow to lantern_header_checks
     ld      t0, 0(sp)
     sltu    a0, a0, t0
     xori    a0, a0, 1
+    j       1f
+2:  li      a0, 0
 1:  UNFRAME 16
 END_FUNCTION lantern_sidecar_time
 
@@ -2866,8 +2892,18 @@ LOCAL_FUNCTION lantern_header_checks
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, 8
     call    lantern_finalized_slot
+    ld      a0, 8(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a1, LANTERN_INVALID_OVERFLOW
+    li      a0, LANTERN_OK
+    li      a2, 0
+    j       7f
+90:
     ld      t0, 0(sp)
     ld      t0, (SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(t0)
     bgeu    a0, t0, 4f
@@ -3332,8 +3368,16 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] its slot is after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 24)
     call    lantern_finalized_slot
+    ld      a0, (L + 24)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, (PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(s9)
     bgeu    a0, t0, 4f
     ld      t0, (PartialDataColumnSidecar_cells_present_bitmap + 8)(s3)    # [REJECT] one bit per commitment

@@ -255,8 +255,16 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     cmp     $2, %rdx
     jne     5f
     mov     %rax, (L + 216)(%rsp)
-    mov     %rbp, %rdi                      # [IGNORE] payload.slot_number >= the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 168)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 168)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     cmp     %rax, ExecutionPayload_slot_number(%r15)
     jb      4f
     mov     (L + 216)(%rsp), %rax

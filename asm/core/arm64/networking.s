@@ -398,15 +398,16 @@ LOCAL_FUNCTION lantern_is_future_epoch
     ret
 END_FUNCTION lantern_is_future_epoch
 
-/* x0 = compute_start_slot_at_epoch(finalized epoch of store x0), UINT64_MAX when it does not fit. A leaf; uses x1. */
+/* x0: finalized epoch, x1: slot output. Both point to one u64. */
 LOCAL_FUNCTION lantern_finalized_slot
     UNWIND_END_PROLOGUE
-    ldr     x0, [x0, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    lsr     x1, x0, #(64 - LOG2_SLOTS_PER_EPOCH)
-    cbnz    x1, 9f
-    lsl     x0, x0, #LOG2_SLOTS_PER_EPOCH
-    ret
-9:  mov     x0, #-1
+    ldr     x2, [x0]
+    lsl     x3, x2, #LOG2_SLOTS_PER_EPOCH
+    lsr     x2, x2, #(64 - LOG2_SLOTS_PER_EPOCH)
+    cbz     x2, 9f
+    mov     x3, #-1
+9:  str     x3, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_finalized_slot
 
@@ -2201,8 +2202,16 @@ SPEC_FUNCTION \name
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #(L + 16)
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #(L + 16)]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       6f
+90:
     ldr     x9, [x27, #BeaconBlock_slot]
     cmp     x9, x0
     b.ls    4f
@@ -2387,8 +2396,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #(L + 16)
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #(L + 16)]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       6f
+90:
     ldr     x9, [x27, #BeaconBlock_slot]
     cmp     x9, x0
     b.ls    4f
@@ -2833,7 +2850,7 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 /*
  * The time checks of a sidecar before its Seen check (networking.md): x0 = 1 when the BeaconBlockHeader at x0
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes x20 store, x22
- * current_time_ms. Locals: sp+16 the slot.
+ * current_time_ms. Locals: sp+16 the header slot, sp+24 the finalized slot.
  */
 LOCAL_FUNCTION lantern_sidecar_time
     FRAME 16
@@ -2843,11 +2860,17 @@ LOCAL_FUNCTION lantern_sidecar_time
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 1f
-    mov     x0, x20
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #24
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #24]
+    cmn     x0, #1
+    b.eq    2f                              /* defer overflow to lantern_header_checks */
     ldr     x1, [sp, #16]
     cmp     x1, x0
     cset    x0, ls
+    b       1f
+2:  mov     x0, #0
 1:  UNFRAME 16
 END_FUNCTION lantern_sidecar_time
 
@@ -2866,8 +2889,18 @@ LOCAL_FUNCTION lantern_header_checks
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #24
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #24]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x1, #LANTERN_INVALID_OVERFLOW
+    mov     x0, #LANTERN_OK
+    mov     x2, #0
+    b       7f
+90:
     ldr     x9, [sp, #16]
     ldr     x9, [x9, #(SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)]
     cmp     x9, x0
@@ -3347,8 +3380,16 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] its slot is after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #(L + 24)
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #(L + 24)]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       6f
+90:
     ldr     x9, [x27, #(PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)]
     cmp     x9, x0
     b.ls    4f

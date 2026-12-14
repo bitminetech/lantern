@@ -536,6 +536,10 @@
 .set Store_time_ms, 8
 .set Store_genesis_time_ms, 16
 .set Store_justified_checkpoint, 24
+/* lantern_finalized_slot(finalized_epoch, out) borrows only the aligned eight
+ * bytes at Store_finalized_checkpoint + Checkpoint_epoch. Its independent
+ * eight-byte Slot output receives UINT64_MAX on overflow. Status is LANTERN_OK.
+ */
 .set Store_finalized_checkpoint, 64
 .set Store_unrealized_justified_checkpoint, 104
 .set Store_unrealized_finalized_checkpoint, 144
