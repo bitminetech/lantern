@@ -56,14 +56,26 @@ LOCAL_FUNCTION lantern_node_eth1_period
     UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_period
 
-# a0 = 2 * SECONDS_PER_ETH1_BLOCK * ETH1_FOLLOW_DISTANCE of the config. Uses t0, a7.
+/* Read the adjacent seconds-per-block and follow-distance words.
+ * Write twice their product or return INVALID_OVERFLOW without storing.
+ */
 LOCAL_FUNCTION lantern_node_eth1_reach
     UNWIND_END_PROLOGUE
-    LDQ     t0, s1, Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK
-    LDQ     a0, s1, Node_config + CONFIG_ETH1_FOLLOW_DISTANCE
-    mul     a0, a0, t0
-    slli    a0, a0, 1
-    ret
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    mulhu   t2, t0, t1
+    mul     t0, t0, t1
+    srli    t1, t0, 63
+    or      t2, t2, t1
+    li      a0, LANTERN_INVALID_OVERFLOW
+    bnez    t2, 1f
+    add     t0, t0, t0
+    sd      t0, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
+1:  ret
 END_FUNCTION lantern_node_eth1_reach
 
 # With eth1_state 1, the next eth1 call (node.md, the eth1 follower): the latest block when its poll
@@ -71,7 +83,7 @@ END_FUNCTION lantern_node_eth1_reach
 # else 0. s3 the blocks, s4 their count, s7 the follow head, s8 a block's number or the logs' first,
 # s9 the logs' last, s10 the method.
 LOCAL_FUNCTION lantern_node_eth1_next
-    ENTER 0
+    ENTER 16
     LDQ     t0, s1, Node_eth1_state
     li      t1, 1
     bne     t0, t1, 8f
@@ -113,7 +125,11 @@ LOCAL_FUNCTION lantern_node_eth1_next
     addi    s8, s8, -1
     call    lantern_node_eth1_period
     mv      s9, a0
+    addi    a0, s1, (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)
+    addi    a1, sp, L
     call    lantern_node_eth1_reach
+    bnez    a0, 8f
+    ld      a0, L(sp)
     ld      t0, Eth1Block_timestamp(s3)
     add     t0, t0, a0
     bltu    t0, s9, 8f
@@ -122,9 +138,9 @@ LOCAL_FUNCTION lantern_node_eth1_next
     mv      a1, s8
     mv      a2, s9
     call    lantern_node_eth1_send
-    LEAVE 0
+    LEAVE 16
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_eth1_next
 
 # (method a0, number or first a1, last a2): the eth1 call's request, with the id engine_id, in
@@ -436,8 +452,10 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     call    lantern_copy
 6:  call    lantern_node_eth1_period                # while the second entry is before the period's reach, the lowest goes
     sd      a0, (L + 8)(sp)
+    addi    a0, s1, (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)
+    addi    a1, sp, (L + 16)
     call    lantern_node_eth1_reach
-    sd      a0, (L + 16)(sp)
+    bnez    a0, 9f
 7:  PART    t0, t1, s1, Node_eth1_blocks
     li      t2, 1
     bleu    t1, t2, 9f

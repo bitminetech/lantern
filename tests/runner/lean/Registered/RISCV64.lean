@@ -248,6 +248,8 @@ import Registered.RISCV64.lantern_node_max_columns.Statement
 import Registered.RISCV64.lantern_node_max_columns.Axioms
 import Registered.RISCV64.lantern_node_max_payloads.Statement
 import Registered.RISCV64.lantern_node_max_payloads.Axioms
+import Registered.RISCV64.lantern_node_eth1_reach.Statement
+import Registered.RISCV64.lantern_node_eth1_reach.Axioms
 import Registered.RISCV64.lantern_app_line_start.Statement
 import Registered.RISCV64.lantern_app_line_start.Axioms
 import Registered.RISCV64.lantern_app_line_clear.Statement

@@ -157,6 +157,7 @@ jobs:
           python3 -I tests/generator/app_line_clear.py "$vectors/app-line-clear.csv"
           python3 -I tests/generator/app_line_start.py "$vectors/app-line-start.csv"
           python3 -I tests/generator/node_request_limit.py "$vectors/node-request-limit.csv"
+          python3 -I tests/generator/node_eth1_reach.py "$vectors/node-eth1-reach.csv"
           python3 -I tests/generator/seen_bits_room.py "$vectors/seen-bits-room.csv"
           python3 -I tests/generator/store_size.py "$vectors/store-size.csv"
           sh tests/runner/node_builders_reference.sh "$vectors" > "$vectors/reference.txt"
@@ -169,10 +170,11 @@ jobs:
           sh tests/runner/app_line_clear_reference.sh "$vectors/app-line-clear.csv" > "$vectors/app-line-clear-reference.txt"
           sh tests/runner/app_line_start_reference.sh "$vectors/app-line-start.csv" > "$vectors/app-line-start-reference.txt"
           sh tests/runner/node_request_limit_reference.sh "$vectors/node-request-limit.csv" > "$vectors/node-request-limit-reference.txt"
+          sh tests/runner/node_eth1_reach_reference.sh "$vectors/node-eth1-reach.csv" > "$vectors/node-eth1-reach-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
           sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-eth1-reach-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -378,6 +380,7 @@ jobs:
             sh tests/runner/app_line_clear.sh bind "$1" > "$dir/app-line-clear-bindings.jsonl"
             sh tests/runner/app_line_start.sh bind "$1" > "$dir/app-line-start-bindings.jsonl"
             sh tests/runner/node_request_limit.sh bind "$1" > "$dir/node-request-limit-bindings.jsonl"
+            sh tests/runner/node_eth1_reach.sh bind "$1" > "$dir/node-eth1-reach-bindings.jsonl"
             sh tests/runner/seen_bits_room.sh bind "$1" > "$dir/seen-bits-room-bindings.jsonl"
             sh tests/runner/store_size.sh bind "$1" > "$dir/store-size-bindings.jsonl"
             sh tests/runner/finalized_slot.sh build "$1"
@@ -386,6 +389,7 @@ jobs:
             sh tests/runner/app_line_clear.sh build "$1"
             sh tests/runner/app_line_start.sh build "$1"
             sh tests/runner/node_request_limit.sh build "$1"
+            sh tests/runner/node_eth1_reach.sh build "$1"
             sh tests/runner/seen_bits_room.sh build "$1"
             sh tests/runner/store_size.sh build "$1"
             python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$1" --write-bodies \
@@ -463,6 +467,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-line-clear
             build/linux-${{ matrix.isa }}/app-line-start
             build/linux-${{ matrix.isa }}/node-request-limit
+            build/linux-${{ matrix.isa }}/node-eth1-reach
             build/linux-${{ matrix.isa }}/seen-bits-room
             build/linux-${{ matrix.isa }}/store-size
             build/linux-${{ matrix.isa }}/finalized-slot-callers-*
@@ -473,6 +478,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-line-start-*.bin
             build/linux-${{ matrix.isa }}/node-max-columns-*.bin
             build/linux-${{ matrix.isa }}/node-max-payloads-*.bin
+            build/linux-${{ matrix.isa }}/node-eth1-reach-*.bin
             build/linux-${{ matrix.isa }}/seen-bits-room.bin
             build/linux-${{ matrix.isa }}/store-size-*.bin
             build/linux-${{ matrix.isa }}/finalized-slot-bindings.jsonl
@@ -481,6 +487,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-start-bindings.jsonl
             build/linux-${{ matrix.isa }}/node-request-limit-bindings.jsonl
+            build/linux-${{ matrix.isa }}/node-eth1-reach-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/store-size-bindings.jsonl
             build/linux-${{ matrix.isa }}/api-builder-status
@@ -549,6 +556,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-line-clear.exe
             build/windows-${{ matrix.isa }}/app-line-start.exe
             build/windows-${{ matrix.isa }}/node-request-limit.exe
+            build/windows-${{ matrix.isa }}/node-eth1-reach.exe
             build/windows-${{ matrix.isa }}/seen-bits-room.exe
             build/windows-${{ matrix.isa }}/store-size.exe
             build/windows-${{ matrix.isa }}/finalized-slot-callers-*.exe
@@ -559,6 +567,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-line-start-*.bin
             build/windows-${{ matrix.isa }}/node-max-columns-*.bin
             build/windows-${{ matrix.isa }}/node-max-payloads-*.bin
+            build/windows-${{ matrix.isa }}/node-eth1-reach-*.bin
             build/windows-${{ matrix.isa }}/seen-bits-room.bin
             build/windows-${{ matrix.isa }}/store-size-*.bin
             build/windows-${{ matrix.isa }}/finalized-slot-bindings.jsonl
@@ -567,6 +576,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-start-bindings.jsonl
             build/windows-${{ matrix.isa }}/node-request-limit-bindings.jsonl
+            build/windows-${{ matrix.isa }}/node-eth1-reach-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/store-size-bindings.jsonl
             build/windows-${{ matrix.isa }}/api-builder-status.exe
@@ -778,6 +788,7 @@ jobs:
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
           sh tests/runner/node_request_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-request-limit.csv"
+          sh tests/runner/node_eth1_reach.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-eth1-reach.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
           sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
@@ -1174,6 +1185,7 @@ jobs:
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
           sh tests/runner/node_request_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-request-limit.csv"
+          sh tests/runner/node_eth1_reach.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-eth1-reach.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
           sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
@@ -1446,6 +1458,7 @@ jobs:
           sh tests/runner/app_line_clear.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-clear-bindings.jsonl"
           sh tests/runner/app_line_start.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-start-bindings.jsonl"
           sh tests/runner/node_request_limit.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-request-limit-bindings.jsonl"
+          sh tests/runner/node_eth1_reach.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-eth1-reach-bindings.jsonl"
           sh tests/runner/seen_bits_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-bits-room-bindings.jsonl"
           sh tests/runner/store_size.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/store-size-bindings.jsonl"
           sh tests/runner/finalized_slot.sh build "$target"
@@ -1454,6 +1467,7 @@ jobs:
           sh tests/runner/app_line_clear.sh build "$target"
           sh tests/runner/app_line_start.sh build "$target"
           sh tests/runner/node_request_limit.sh build "$target"
+          sh tests/runner/node_eth1_reach.sh build "$target"
           sh tests/runner/seen_bits_room.sh build "$target"
           sh tests/runner/store_size.sh build "$target"
           python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
@@ -1471,6 +1485,7 @@ jobs:
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
           sh tests/runner/node_request_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-request-limit.csv"
+          sh tests/runner/node_eth1_reach.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-eth1-reach.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
           sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
@@ -1497,6 +1512,7 @@ jobs:
             build/macos-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-start-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-request-limit-bindings.jsonl
+            build/macos-${{ matrix.isa }}/node-eth1-reach-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/store-size-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-store-slot-bindings.jsonl

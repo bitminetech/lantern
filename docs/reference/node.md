@@ -6494,6 +6494,7 @@ lantern_node_eth1_block_add(block)
 
 - The block joins `eth1_blocks` after the highest or before the lowest (node.md, the eth1 follower).
 - Its deposit count and root are those of the last `eth1_counts` entry at or below its number.
+- If the follow reach overflows, keep the inserted block and skip pruning the queue.
 
 ### Function never
 
@@ -6582,7 +6583,7 @@ lantern_node_eth1_next() -> sent
 ### Function does
 
 - With `eth1_state` 1: the latest block when its poll is due, else the logs up to the follow head, else a block of the window (node.md, the eth1 follower).
-- Returns 1 when a call went, else 0.
+- Returns 1 when a call went, else 0. If computing the follow reach overflows, return 0 without requesting an older block.
 
 ### Function never
 
@@ -6590,7 +6591,7 @@ lantern_node_eth1_next() -> sent
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -6633,35 +6634,65 @@ lantern_node_eth1_period() -> seconds
 
 ## Function `lantern_node_eth1_reach`
 
-The follow reach of the config.
+Computes the follow reach used in the eth1 candidate block time window.
 
 ### Signature
 
 ```
-lantern_node_eth1_reach() -> seconds
+lantern_node_eth1_reach(config_words, reach) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `config_words` | input | pointer to two consecutive little-endian u64 values, `SECONDS_PER_ETH1_BLOCK` followed by `ETH1_FOLLOW_DISTANCE` |
+| `reach` | output | pointer to one little-endian u64 containing seconds |
+
+### Returns
+
+- `LANTERN_OK` (0) when the result fits in 64 bits.
+- `LANTERN_INVALID_OVERFLOW` (4) when either multiplication overflows. In this case the output remains unchanged.
+
+### Caller must
+
+- Provide disjoint, 8-byte aligned, non-wrapping regions of 16 readable bytes and 8 writable bytes. Keep both available until return and synchronize conflicting access.
+- Pass the address of the first field in the node configuration or equivalent borrowed storage. Both addresses and both input values are public.
+- Keep the output separate from the code and constants, and both regions separate from the callee stack. Check the status before consuming the result.
 
 ### Function does
 
-- Returns 2 * `SECONDS_PER_ETH1_BLOCK` * `ETH1_FOLLOW_DISTANCE` of the config.
+- Multiply the two unsigned input words and double the product, checking the full precision result before storing the duration in `reach`.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_eth1_reach`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and RISC-V: x0, x9, x10; a0, a7, t0.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Inputs arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax, rcx and rdx on x86-64, x0 and x9 through x11 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeEth1Reach.spec`](../../lean/Reference/LanternReference/NodeEth1Reach.lean) uses ETHLIB checked multiplication. The `candidateExact` theorem relates the duration to the upper time bound in pinned ETHLIB’s [`isCandidateBlock`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/HonestProposer.lean#L155). The caller supplies the timestamp and performs the time comparison separately.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_eth1_reach/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_eth1_reach/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_eth1_reach/Statement.lean) cover status, output, frame, stack, return convention, accesses, effects and termination. Separate theorems establish non-vacuity and equality of traces for equal public inputs and placement.
+- The loader must preserve checked code, mappings and ISA profile. [Linked-code checks](../../tests/runner/check_node_eth1_reach_linked.py) verify the leaf and both call sites. The [vector runner](../../tests/runner/node_eth1_reach.c) checks success and both overflow conditions with protected input and guarded output.
 
 ## Function `lantern_node_eth1_send`
 
