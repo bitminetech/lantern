@@ -168,6 +168,7 @@ import LanternReference.PubkeyLookup
 import LanternReference.RecordRoom
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
+import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
 import LanternReference.SeenFindHeader

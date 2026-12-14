@@ -151,6 +151,7 @@ import LanternModels.ARM64.lantern_pubkey_cache_initImage
 import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_record_roomImage
 import LanternModels.ARM64.lantern_saturating_subImage
+import LanternModels.ARM64.lantern_seen_add_rootImage
 import LanternModels.ARM64.lantern_seen_bits_roomImage
 import LanternModels.ARM64.lantern_seen_find_blockImage
 import LanternModels.ARM64.lantern_seen_find_headerImage
@@ -201,6 +202,7 @@ import LanternProofs.ARM64.ProduceRoom
 import LanternProofs.ARM64.PubkeyLookup
 import LanternProofs.ARM64.RecordRoom
 import LanternProofs.ARM64.RootLookup
+import LanternProofs.ARM64.SeenAddRoot
 import LanternProofs.ARM64.SeenFindHeader
 import LanternProofs.ARM64.SeenFindRoot
 import LanternProofs.ARM64.SszCall
@@ -504,6 +506,7 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Memory
 import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_record_room.Equal
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
+import LanternProofs.ARM64.lantern_seen_add_root.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal
 import LanternProofs.ARM64.lantern_seen_find_block.Equal
 import LanternProofs.ARM64.lantern_seen_find_header.Equal

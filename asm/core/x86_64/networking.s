@@ -319,15 +319,16 @@ END_FUNCTION lantern_seen_find_root
 LOCAL_FUNCTION lantern_seen_add_root
     UNWIND_END_PROLOGUE
     PART    %rax, %rcx, %rdi, Seen_roots
-    shl     $7, %rcx
-    add     %rcx, %rax
-    incq    (Seen_roots + 8)(%rdi)
-    xor     %ecx, %ecx
-1:  mov     (%rsi,%rcx), %rdx
-    mov     %rdx, (%rax,%rcx)
-    add     $8, %rcx
-    cmp     $SeenRoot__mem, %rcx
-    jb      1b
+    mov     %rcx, %rdx
+    shl     $7, %rdx
+    add     %rdx, %rax
+    .irp off, 0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120
+    mov     \off(%rsi), %rdx
+    mov     %rdx, \off(%rax)
+    .endr
+    add     $1, %rcx
+    mov     %rcx, (Seen_roots + 8)(%rdi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_add_root
 .endif

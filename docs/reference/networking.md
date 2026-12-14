@@ -4536,7 +4536,7 @@ Appends a `SeenRoot` entry to seen.
 ### Signature
 
 ```
-lantern_seen_add_root(seen, entry)
+lantern_seen_add_root(seen, entry) -> status
 ```
 
 ### Arguments
@@ -4548,11 +4548,12 @@ lantern_seen_add_root(seen, entry)
 
 ### Caller must
 
-- Make sure the `roots` part has room for the entry.
+- Supply separate, 8-byte-aligned spans for the entire live `Seen` allocation and the 128-byte entry. The public offset and count must match the roots descriptor at offsets 96 and 104.
+- The roots offset must be an 8-byte multiple at or above 112. The next complete row must fit before the headers offset at 56, within the allocation.
 
 ### Function does
 
-- Copies the `SeenRoot__mem` bytes of `entry` after the last entry of the `roots` part, and adds 1 to its count.
+- Copies the `SeenRoot__mem` bytes of `entry` after the last entry of the `roots` part, and adds 1 to its count. Returns `OK`. Leaves every other byte unchanged.
 
 ### Function never
 
@@ -4563,6 +4564,7 @@ lantern_seen_add_root(seen, entry)
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Executes 42 instructions on x86-64 and 41 on ARM64 and RISC-V.
 
 ### ABI
 
@@ -4570,6 +4572,17 @@ lantern_seen_add_root(seen, entry)
 - Symbol: `lantern_seen_add_root`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `seen`, `entry`.
+- Returns status in rax on x86-64, x0 on ARM64 and a0 on RISC-V. Other scratch registers are rcx and rdx on x86-64, x2 through x5 on ARM64 and a2 through a5 on RISC-V.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/SeenAddRoot.lean) uses ETHLIB little-endian decoding and encoding for the count and sixteen row words. The record layout and append operation are internal to Lantern.
+- All fields are public. The sequence of addresses depends only on the pointers, roots offset and count. The caller is responsible for memory lifetime and capacity.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_add_root/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_add_root/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_add_root/Statement.lean) cover the whole row, the incremented count, the memory frame and bounded execution.
+- The [linked checker](../../tests/runner/check_seen_add_root_linked.py) binds the Fulu and Gloas implementations and verifies both arguments at each direct call. The [vectors](../../tests/generator/seen_add_root.py) exercise all 1024 row bits, including padding, and mixed patterns. The [reference runner](../../tests/runner/lean/SeenAddRootVectors.lean) checks both presets and the [binary runner](../../tests/runner/seen_add_root.c) checks the full writable page, guards and ABI.
 
 ## Function `lantern_seen_root_room`
 
