@@ -207,40 +207,59 @@ FUNCTION lantern_seen_add_block
     UNFRAME 96
 END_FUNCTION lantern_seen_add_block
 
-/*
- * The floors of store rsi (networking.md, lantern_seen_prune): r8 the first epoch kept, r9 the first
- * sync slot kept, r11 the finalized slot. A leaf; uses rax, rcx, rdx.
- */
+.if SLOTS_PER_EPOCH == 32
+.set SEEN_EPOCH_SHIFT, 5
+.elseif SLOTS_PER_EPOCH == 8
+.set SEEN_EPOCH_SHIFT, 3
+.else
+.error "unsupported SLOTS_PER_EPOCH for lantern_seen_floors"
+.endif
+
+/* StoreTimeView and a writable three-word result. The same restoring
+ * division as the Store slot helper gives zero before genesis or at zero
+ * duration. Keep four epochs, two sync slots and saturate the finalized slot. */
 LOCAL_FUNCTION lantern_seen_floors
     UNWIND_END_PROLOGUE
-    mov     Store_time_ms(%rsi), %rax       # s: the current slot, 0 before genesis
-    sub     Store_genesis_time_ms(%rsi), %rax
-    jae     1f
-    xor     %eax, %eax
-1:  mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rsi), %rcx
-    test    %rcx, %rcx
-    jz      2f
     xor     %edx, %edx
-    div     %rcx
-    jmp     3f
-2:  xor     %eax, %eax
-3:  mov     %rax, %r9                       # the first sync slot kept: s - 1
+    mov     StoreTimeView_time_ms(%rdi), %rax
+    sub     StoreTimeView_genesis_time_ms(%rdi), %rax
+    jb      3f
+    mov     StoreTimeView_slot_duration_ms(%rdi), %r8
+    test    %r8, %r8
+    jz      3f
+    xor     %r10d, %r10d
+    mov     $64, %ecx
+    # Restore the remainder whenever the new prefix is smaller than the divisor.
+1:  mov     %rax, %r9
+    shr     $63, %r9
+    add     %rax, %rax
+    add     %r10, %r10
+    add     %r9, %r10
+    add     %rdx, %rdx
+    cmp     %r8, %r10
+    jb      2f
+    sub     %r8, %r10
+    add     $1, %rdx
+2:  sub     $1, %rcx
+    jne     1b
+3:  mov     %rdx, %r9
     sub     $1, %r9
     jae     4f
     xor     %r9d, %r9d
-4:  xor     %edx, %edx                      # the first epoch kept: the epoch of s - (SEEN_EPOCHS - 1)
-    mov     $SLOTS_PER_EPOCH, %ecx
-    div     %rcx
-    sub     $(SEEN_EPOCHS - 1), %rax
-    jae     6f
-    xor     %eax, %eax
-6:  mov     %rax, %r8
-    mov     Store_finalized_checkpoint(%rsi), %rax  # f: the first slot of the finalized epoch
-    mov     $SLOTS_PER_EPOCH, %ecx
-    mul     %rcx
-    jno     7f
+4:  shr     $SEEN_EPOCH_SHIFT, %rdx
+    sub     $(SEEN_EPOCHS - 1), %rdx
+    jae     5f
+    xor     %edx, %edx
+5:  mov     (Store_finalized_checkpoint - Store_time_ms)(%rdi), %rax
+    mov     %rax, %rcx
+    shl     $SEEN_EPOCH_SHIFT, %rax
+    shr     $(64 - SEEN_EPOCH_SHIFT), %rcx
+    jz      6f
     mov     $-1, %rax
-7:  mov     %rax, %r11
+6:  mov     %rdx, (%rsi)
+    mov     %r9, 8(%rsi)
+    mov     %rax, 16(%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_floors
 
@@ -250,13 +269,15 @@ END_FUNCTION lantern_seen_floors
  * entry read, r13 the entries left, S7 the entry written.
  */
 FUNCTION lantern_seen_prune
-    ENTER 16
+    ENTER 32
     mov     %rdi, %rbx
     mov     %rsi, %rbp
+    lea     Store_time_ms(%rbp), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_seen_floors
-    mov     %r8, %r13
-    mov     %r9, %r14
-    mov     %r11, %r15
+    mov     L(%rsp), %r13
+    mov     (L + 8)(%rsp), %r14
+    mov     (L + 16)(%rsp), %r15
     PART    %rsi, %rcx, %rbx, Seen_keys     # the keys that stay, moved down; zero after them
     mov     %rsi, %rdx
 1:  test    %rcx, %rcx
@@ -391,7 +412,7 @@ FUNCTION lantern_seen_prune
     shl     $7, %rsi
     ZERO_SPAN %rdi, %rsi, (L)
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_seen_prune
 
 /*

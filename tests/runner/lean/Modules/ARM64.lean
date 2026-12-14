@@ -162,6 +162,7 @@ import LanternModels.ARM64.lantern_seen_bits_roomImage
 import LanternModels.ARM64.lantern_seen_find_blockImage
 import LanternModels.ARM64.lantern_seen_find_headerImage
 import LanternModels.ARM64.lantern_seen_find_rootImage
+import LanternModels.ARM64.lantern_seen_floorsImage
 import LanternModels.ARM64.lantern_seen_key_roomImage
 import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
@@ -528,6 +529,12 @@ import LanternProofs.ARM64.lantern_seen_bits_room.Equal
 import LanternProofs.ARM64.lantern_seen_find_block.Equal
 import LanternProofs.ARM64.lantern_seen_find_header.Equal
 import LanternProofs.ARM64.lantern_seen_find_root.Equal
+import LanternProofs.ARM64.lantern_seen_floors.Body
+import LanternProofs.ARM64.lantern_seen_floors.Equal
+import LanternProofs.ARM64.lantern_seen_floors.Execution
+import LanternProofs.ARM64.lantern_seen_floors.Loop
+import LanternProofs.ARM64.lantern_seen_floors.Replay
+import LanternProofs.ARM64.lantern_seen_floors.Witness
 import LanternProofs.ARM64.lantern_seen_key_room.Equal
 import LanternProofs.ARM64.lantern_seen_root_room.Equal
 import LanternProofs.ARM64.lantern_seen_size.Checks

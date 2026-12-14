@@ -192,29 +192,56 @@ FUNCTION lantern_seen_add_block
     UNFRAME 96
 END_FUNCTION lantern_seen_add_block
 
-/*
- * The floors of store x1 (networking.md, lantern_seen_prune): x8 the first epoch kept, x9 the first
- * sync slot kept, x10 the finalized slot. A leaf; uses x2-x4.
- */
+.if SLOTS_PER_EPOCH == 32
+.set SEEN_EPOCH_SHIFT, 5
+.elseif SLOTS_PER_EPOCH == 8
+.set SEEN_EPOCH_SHIFT, 3
+.else
+.error "unsupported SLOTS_PER_EPOCH for lantern_seen_floors"
+.endif
+
+/* StoreTimeView and a writable three-word result. The same restoring
+ * division as the Store slot helper gives zero before genesis or at zero
+ * duration. Keep four epochs, two sync slots and saturate the finalized slot. */
 LOCAL_FUNCTION lantern_seen_floors
     UNWIND_END_PROLOGUE
-    ldr     x2, [x1, #Store_time_ms]        /* s: the current slot, 0 before genesis */
-    ldr     x3, [x1, #Store_genesis_time_ms]
-    subs    x2, x2, x3
-    csel    x2, xzr, x2, lo
-    ldr     x3, [x1, #(Store_config + CONFIG_SLOT_DURATION_MS)]
-    udiv    x2, x2, x3
-    subs    x9, x2, #1                      /* the first sync slot kept: s - 1 */
-    csel    x9, xzr, x9, lo
-    mov     x3, #SLOTS_PER_EPOCH            /* the first epoch kept: the epoch of s - (SEEN_EPOCHS - 1) */
-    udiv    x2, x2, x3
-    subs    x8, x2, #(SEEN_EPOCHS - 1)
-    csel    x8, xzr, x8, lo
-    ldr     x2, [x1, #Store_finalized_checkpoint]   /* f: the first slot of the finalized epoch */
-    umulh   x4, x2, x3
-    mul     x10, x2, x3
-    cmp     x4, #0
-    csinv   x10, x10, xzr, eq
+    mov     x14, #0
+    ldr     x9, [x0, #StoreTimeView_time_ms]
+    ldr     x10, [x0, #StoreTimeView_genesis_time_ms]
+    subs    x9, x9, x10
+    b.lo    3f
+    ldr     x10, [x0, #StoreTimeView_slot_duration_ms]
+    cbz     x10, 3f
+    mov     x11, #0
+    mov     x12, #64
+    /* Consume one numerator bit and append one quotient bit each round. */
+1:  lsr     x13, x9, #63
+    lsl     x9, x9, #1
+    lsl     x11, x11, #1
+    add     x11, x11, x13
+    lsl     x14, x14, #1
+    cmp     x11, x10
+    b.lo    2f
+    sub     x11, x11, x10
+    add     x14, x14, #1
+2:  subs    x12, x12, #1
+    b.ne    1b
+3:  subs    x11, x14, #1
+    b.hs    4f
+    mov     x11, #0
+4:  lsr     x12, x14, #SEEN_EPOCH_SHIFT
+    subs    x12, x12, #(SEEN_EPOCHS - 1)
+    b.hs    5f
+    mov     x12, #0
+5:  ldr     x9, [x0, #(Store_finalized_checkpoint - Store_time_ms)]
+    lsl     x10, x9, #SEEN_EPOCH_SHIFT
+    lsr     x9, x9, #(64 - SEEN_EPOCH_SHIFT)
+    cbz     x9, 6f
+    mov     x10, #-1
+6:  str     x12, [x1]
+    str     x11, [x1, #8]
+    str     x10, [x1, #16]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_seen_floors
 
@@ -223,13 +250,15 @@ END_FUNCTION lantern_seen_floors
  * x24 the finalized slot; x4 the entry read, x6 the entry written, x5 the entries left; for roots x25, x27, x26.
  */
 FUNCTION lantern_seen_prune
-    ENTER 16
+    ENTER 32
     mov     x19, x0
     mov     x20, x1
+    add     x0, x20, #Store_time_ms
+    add     x1, sp, #L
     bl      lantern_seen_floors
-    mov     x22, x8
-    mov     x23, x9
-    mov     x24, x10
+    ldr     x22, [sp, #L]
+    ldr     x23, [sp, #(L + 8)]
+    ldr     x24, [sp, #(L + 16)]
     PART    x4, x5, x19, Seen_keys          /* the keys that stay, moved down; zero after them */
     mov     x6, x4
 1:  cbz     x5, 19f
@@ -362,7 +391,7 @@ FUNCTION lantern_seen_prune
     mov     x0, x27
     ZERO_SPAN x0, x1, (L)
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_seen_prune
 
 /*

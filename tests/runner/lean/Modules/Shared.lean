@@ -179,6 +179,7 @@ import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
 import LanternReference.SeenFindHeader
 import LanternReference.SeenFindRoot
+import LanternReference.SeenFloors
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
@@ -211,6 +212,7 @@ import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
+import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic

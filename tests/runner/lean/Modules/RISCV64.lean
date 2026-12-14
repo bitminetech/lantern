@@ -162,6 +162,7 @@ import LanternModels.RISCV64.lantern_seen_bits_roomImage
 import LanternModels.RISCV64.lantern_seen_find_blockImage
 import LanternModels.RISCV64.lantern_seen_find_headerImage
 import LanternModels.RISCV64.lantern_seen_find_rootImage
+import LanternModels.RISCV64.lantern_seen_floorsImage
 import LanternModels.RISCV64.lantern_seen_key_roomImage
 import LanternModels.RISCV64.lantern_seen_root_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
@@ -712,6 +713,14 @@ import LanternProofs.RISCV64.lantern_seen_bits_room.Retire
 import LanternProofs.RISCV64.lantern_seen_find_block.Equal
 import LanternProofs.RISCV64.lantern_seen_find_header.Equal
 import LanternProofs.RISCV64.lantern_seen_find_root.Equal
+import LanternProofs.RISCV64.lantern_seen_floors.Body
+import LanternProofs.RISCV64.lantern_seen_floors.Equal
+import LanternProofs.RISCV64.lantern_seen_floors.Execution
+import LanternProofs.RISCV64.lantern_seen_floors.Fetch
+import LanternProofs.RISCV64.lantern_seen_floors.Loop
+import LanternProofs.RISCV64.lantern_seen_floors.Replay
+import LanternProofs.RISCV64.lantern_seen_floors.Retire
+import LanternProofs.RISCV64.lantern_seen_floors.Witness
 import LanternProofs.RISCV64.lantern_seen_key_room.Equal
 import LanternProofs.RISCV64.lantern_seen_key_room.Program
 import LanternProofs.RISCV64.lantern_seen_key_room.Replay
