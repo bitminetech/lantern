@@ -11727,19 +11727,21 @@ LOCAL_FUNCTION lantern_node_p2p_left
     ret
 END_FUNCTION lantern_node_p2p_left
 
-/* rax = the events in the first rdi bytes of the node's queue. Uses rcx, rdx. */
+/* Count the whole events in a valid queue prefix, store the count and return OK. */
 LOCAL_FUNCTION lantern_node_out_count
     UNWIND_END_PROLOGUE
-    P2P_OUT %rdx
-    add     $24, %rdx
-    xor     %ecx, %ecx
     xor     %eax, %eax
-1:  cmp     %rdi, %rcx
-    jae     2f
-    add     (%rdx,%rcx), %rcx
-    inc     %rax
+    mov     $0, %ecx
+1:  cmp     (%rsi), %rcx
+    je      2f
+    mov     (%rdi), %r8
+    add     %r8, %rdi
+    add     %r8, %rcx
+    add     $1, %rax
     jmp     1b
-2:  ret
+2:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_out_count
 
 /*
@@ -12492,8 +12494,14 @@ FUNCTION lantern_node_step
     movq    $NODE_SHORT_ACTIONS, NodeStepResult_short(%rcx)
     jmp     14f
 24: mov     %rdx, (L + 96)(%rsp)            # from here on the step holds
-    mov     S10(%rsp), %rdi                 # the P2P events libp2p took: k less the queued ones
+    mov     S9(%rsp), %rdi                  # count queued events before the P2P suffix
+    add     $24, %rdi
+    mov     S10(%rsp), %rax
+    mov     %rax, (L + 104)(%rsp)
+    lea     (L + 104)(%rsp), %rsi
+    lea     (L + 112)(%rsp), %rdx
     call    lantern_node_out_count
+    mov     (L + 112)(%rsp), %rax
     mov     (L + 88)(%rsp), %rdx
     sub     %rax, %rdx
     jae     23f

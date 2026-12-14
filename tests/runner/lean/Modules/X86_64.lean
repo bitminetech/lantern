@@ -46,6 +46,7 @@ import LanternModels.X86_64.lantern_e1_closeImage
 import LanternModels.X86_64.lantern_e1_hash2Image
 import LanternModels.X86_64.lantern_e1v_sameImage
 import LanternModels.X86_64.lantern_finalized_slotImage
+import LanternModels.X86_64.lantern_find_nodeImage
 import LanternModels.X86_64.lantern_find_pubkeyImage
 import LanternModels.X86_64.lantern_get_active_validator_indicesImage
 import LanternModels.X86_64.lantern_get_balance_after_withdrawalsImage
@@ -126,6 +127,7 @@ import LanternModels.X86_64.lantern_node_max_blocksImage
 import LanternModels.X86_64.lantern_node_max_columnsImage
 import LanternModels.X86_64.lantern_node_max_payloadsImage
 import LanternModels.X86_64.lantern_node_op_forkImage
+import LanternModels.X86_64.lantern_node_out_countImage
 import LanternModels.X86_64.lantern_node_peer_servesImage
 import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_pow_blockImage
@@ -140,9 +142,11 @@ import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
+import LanternModels.X86_64.lantern_record_roomImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_seen_bits_roomImage
 import LanternModels.X86_64.lantern_seen_find_blockImage
+import LanternModels.X86_64.lantern_seen_find_headerImage
 import LanternModels.X86_64.lantern_seen_find_rootImage
 import LanternModels.X86_64.lantern_seen_key_roomImage
 import LanternModels.X86_64.lantern_seen_root_roomImage
@@ -168,11 +172,13 @@ import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.E1Close
+import LanternProofs.X86_64.FindNode
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
 import LanternProofs.X86_64.NodeFreeResponses
+import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodePeerServes
 import LanternProofs.X86_64.NodeReconCount
 import LanternProofs.X86_64.NodeRequestLimit
@@ -180,7 +186,9 @@ import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
+import LanternProofs.X86_64.RecordRoom
 import LanternProofs.X86_64.RootLookup
+import LanternProofs.X86_64.SeenFindHeader
 import LanternProofs.X86_64.SeenFindRoot
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.UpgradeBuilderCount
@@ -270,6 +278,7 @@ import LanternProofs.X86_64.lantern_e1v_same.Equal
 import LanternProofs.X86_64.lantern_finalized_slot.Equal
 import LanternProofs.X86_64.lantern_finalized_slot.Execution
 import LanternProofs.X86_64.lantern_finalized_slot.Replay
+import LanternProofs.X86_64.lantern_find_node.Equal
 import LanternProofs.X86_64.lantern_find_pubkey.Equal
 import LanternProofs.X86_64.lantern_get_active_validator_indices.Equal
 import LanternProofs.X86_64.lantern_get_balance_after_withdrawals.Equal
@@ -410,6 +419,7 @@ import LanternProofs.X86_64.lantern_node_max_blocks.Equal
 import LanternProofs.X86_64.lantern_node_max_columns.Equal
 import LanternProofs.X86_64.lantern_node_max_payloads.Equal
 import LanternProofs.X86_64.lantern_node_op_fork.Equal
+import LanternProofs.X86_64.lantern_node_out_count.Equal
 import LanternProofs.X86_64.lantern_node_peer_serves.Equal
 import LanternProofs.X86_64.lantern_node_pending.Body
 import LanternProofs.X86_64.lantern_node_pending.Complete
@@ -465,9 +475,11 @@ import LanternProofs.X86_64.lantern_pubkey_cache_init.Witness
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Execution
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
+import LanternProofs.X86_64.lantern_record_room.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_seen_bits_room.Equal
 import LanternProofs.X86_64.lantern_seen_find_block.Equal
+import LanternProofs.X86_64.lantern_seen_find_header.Equal
 import LanternProofs.X86_64.lantern_seen_find_root.Equal
 import LanternProofs.X86_64.lantern_seen_key_room.Equal
 import LanternProofs.X86_64.lantern_seen_root_room.Equal

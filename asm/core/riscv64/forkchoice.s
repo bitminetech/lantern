@@ -118,31 +118,42 @@
 
 /* ---------------------------------------------------------------- Nodes */
 
-/* a0 = the node of the root at a1 in store a0, or NODE_NONE. A leaf; uses a2-a5, t0-t4, a7. */
+/* Convert a newest-first distance back to the store's zero-based index. */
+.macro FIND_STORE_NODE base
+    addi    a2, sp, (\base)
+    COPY32  a2, a1
+    mv      a1, a2
+    addi    a2, a1, 56
+    ld      t0, Store_blocks(a0)
+    ld      t1, (Store_blocks + 8)(a0)
+    add     a0, a0, t0
+    li      t2, BlockNode__mem
+    neg     t0, t2
+    sd      t1, 32(a1)
+    sd      t0, 40(a1)
+    snez    t0, t1
+    sub     t1, t1, t0
+    mul     t1, t1, t2
+    sd      t1, 48(a1)
+    call    lantern_find_node
+    ld      a0, (\base + 56)(sp)
+    ld      t0, (\base + 32)(sp)
+    li      t1, -1
+    beq     a0, t1, 98f
+    addi    t0, t0, -1
+    sub     a0, t0, a0
+98:
+.endm
+
+/* BlockNode table, root and reverse traversal layout, distance or NODE_NONE. */
 LOCAL_FUNCTION lantern_find_node
     UNWIND_END_PROLOGUE
-    PART    a2, a3, a0, Store_blocks
-    ld      a4, 0(a1)
-    ld      a5, 8(a1)
-    ld      t0, 16(a1)
-    ld      t1, 24(a1)
-    li      t2, BlockNode__mem
-1:  beqz    a3, 9f                          # newest first
-    addi    a3, a3, -1
-    mul     t3, a3, t2
-    add     t3, a2, t3
-    ld      t4, 0(t3)
-    bne     t4, a4, 1b
-    ld      t4, 8(t3)
-    bne     t4, a5, 1b
-    ld      t4, 16(t3)
-    bne     t4, t0, 1b
-    ld      t4, 24(t3)
-    bne     t4, t1, 1b
-    mv      a0, a3
-    ret
-9:  li      a0, -1                          # NODE_NONE
-    ret
+    .option push
+    .option norvc
+    ld      t1, 48(a1)
+    add     a0, a0, t1
+    .option pop
+    ROOT_LOOKUP
 END_FUNCTION lantern_find_node
 
 /*
@@ -218,12 +229,12 @@ SPEC_END get_ancestor
 
 /* Locals: F store, F+8 out, F+16 epoch. */
 SPEC_FUNCTION get_checkpoint_block
-    FRAME 32
+    FRAME (32 + 64)
     sd      a0, F(sp)
     sd      a3, (F + 8)(sp)
     ld      a2, 0(a2)
     sd      a2, (F + 16)(sp)
-    call    lantern_find_node
+    FIND_STORE_NODE (32)
     li      t0, -1
     beq     a0, t0, 8f
     mv      a1, a0
@@ -236,9 +247,9 @@ SPEC_FUNCTION get_checkpoint_block
     NODE    a1, a0, a1
     COPY32  a3, a1
     li      a0, LANTERN_OK
-7:  UNFRAME 32
+7:  UNFRAME (32 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    UNFRAME 32
+    UNFRAME (32 + 64)
 SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */
@@ -439,7 +450,7 @@ END_FUNCTION lantern_payload_vote
  * s1 store, s2 the node, s3 timely and available.
  */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER 0
+    ENTER (0 + 64)
     mv      s1, a0
     NODE    s2, s1, a1
     ld      t0, BlockNode_payload_verified(s2)
@@ -465,7 +476,7 @@ LOCAL_FUNCTION lantern_should_extend_payload
     or      t0, t0, t2
     beqz    t0, 61f
     mv      a0, s1                          # store.blocks[proposer_root]
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     beq     a0, t0, 8f
     NODE    t0, s1, a0
@@ -475,15 +486,15 @@ LOCAL_FUNCTION lantern_should_extend_payload
     addi    t1, t1, -PAYLOAD_STATUS_FULL
     seqz    a1, t1
     li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE (0 + 64)
 60: li      a1, 0
     li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE (0 + 64)
 61: li      a1, 1
     li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE (0 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_should_extend_payload
 
 /*
@@ -668,7 +679,7 @@ END_FUNCTION lantern_ptc_vote
  * weight. s1 store, s2 node, s3 status, s4 score, s5 the boosted node.
  */
 LOCAL_FUNCTION lantern_weight
-    ENTER 0
+    ENTER (0 + 64)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -682,7 +693,7 @@ LOCAL_FUNCTION lantern_weight
     bne     t1, t0, 1f
     li      a1, 0
     li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE (0 + 64)
 1:  mv      a0, s1                          # get_attestation_score(store, node, state)
     mv      a1, s2
     mv      a2, s3
@@ -699,7 +710,7 @@ LOCAL_FUNCTION lantern_weight
     or      t0, t0, t2
     beqz    t0, 6f
     mv      a0, s1
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s5, a0
@@ -750,16 +761,16 @@ LOCAL_FUNCTION lantern_weight
     mv      s4, t0
 6:  mv      a1, s4
     li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 0
+    LEAVE (0 + 64)
 9:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_weight
 .else
 /* a0 = status, a1 = get_weight(store a0, node a1) with the store's balances. s1 store, s2 node, s3 score. */
 LOCAL_FUNCTION lantern_weight
-    ENTER 0
+    ENTER (0 + 64)
     mv      s1, a0
     mv      s2, a1
     call    lantern_attestation_score
@@ -775,7 +786,7 @@ LOCAL_FUNCTION lantern_weight
     or      t0, t0, t2
     beqz    t0, 6f                          # no proposer_boost_root: the attestation score
     mv      a0, s1
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     beq     a0, t0, 8f
     NODE    t0, s1, a0                      # no boost from an INVALIDATED block (optimistic sync)
@@ -798,11 +809,11 @@ LOCAL_FUNCTION lantern_weight
     mv      s3, t0
 6:  mv      a1, s3
     li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 0
+    LEAVE (0 + 64)
 9:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_weight
 .endif
 
@@ -888,7 +899,7 @@ END_FUNCTION lantern_viable_leaf
  * check of node i (-1 before it is made), s10 nodes.
  */
 LOCAL_FUNCTION lantern_filter_tree
-    ENTER 16
+    ENTER (16 + 64)
     mv      s1, a0
     LDQ     s3, s1, Store_blocks + 8
     ld      t0, 0(a1)                       # scratch: the flags at its end
@@ -903,7 +914,7 @@ LOCAL_FUNCTION lantern_filter_tree
     add     s10, s1, s10
     mv      a0, s1
     addi    a1, s1, (Store_justified_checkpoint + Checkpoint_root)
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 16)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s4, a0
@@ -1018,13 +1029,13 @@ LOCAL_FUNCTION lantern_filter_tree
 6:  mv      a1, s2
     mv      a2, s4
     li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 16
+    LEAVE (16 + 64)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 64)
 10: li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 16
+    LEAVE (16 + 64)
 END_FUNCTION lantern_filter_tree
 
 /*
@@ -1035,7 +1046,7 @@ END_FUNCTION lantern_filter_tree
  * s7 the boosted node, s8 its parent, s10 nodes. Locals: L the status of the boost.
  */
 LOCAL_FUNCTION lantern_weights
-    ENTER 16
+    ENTER (16 + 64)
     mv      s1, a0
     mv      s5, a1
     mv      s2, a2
@@ -1160,7 +1171,7 @@ LOCAL_FUNCTION lantern_weights
     or      t0, t0, t2
     beqz    t0, 60f
     mv      a0, s1
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 16)
     li      t0, -1
     beq     a0, t0, 59f
     mv      s7, a0
@@ -1249,7 +1260,7 @@ LOCAL_FUNCTION lantern_weights
 59: li      t0, LANTERN_INVALID_UNKNOWN_BLOCK
     sd      t0, L(sp)
 60: ld      a0, L(sp)
-    LEAVE 16
+    LEAVE (16 + 64)
 END_FUNCTION lantern_weights
 
 /*
@@ -1426,7 +1437,7 @@ END_FUNCTION lantern_head
  * s8 correct_justified, s10 nodes.
  */
 LOCAL_FUNCTION lantern_filter_tree
-    ENTER 16
+    ENTER (16 + 64)
     mv      s1, a0
     ld      s3, (Store_blocks + 8)(s1)
     ld      t0, 0(a1)                       # scratch: the flags at its end
@@ -1441,7 +1452,7 @@ LOCAL_FUNCTION lantern_filter_tree
     add     s10, s1, s10
     mv      a0, s1
     addi    a1, s1, (Store_justified_checkpoint + Checkpoint_root)
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 16)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s4, a0
@@ -1538,13 +1549,13 @@ LOCAL_FUNCTION lantern_filter_tree
 6:  mv      a1, s2
     mv      a2, s4
     li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 16
+    LEAVE (16 + 64)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 64)
 10: li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 16
+    LEAVE (16 + 64)
 END_FUNCTION lantern_filter_tree
 
 /*
@@ -1555,7 +1566,7 @@ END_FUNCTION lantern_filter_tree
  * count, s5 the weights, s6 i, s10 nodes. Locals: L the status of the boost.
  */
 LOCAL_FUNCTION lantern_weights
-    ENTER 16
+    ENTER (16 + 64)
     mv      s1, a0
     mv      s5, a1
     mv      s2, a2
@@ -1605,7 +1616,7 @@ LOCAL_FUNCTION lantern_weights
     or      t0, t0, t2
     beqz    t0, 4f
     mv      a0, s1
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 16)
     li      t0, -1
     bne     a0, t0, 31f
     li      t0, LANTERN_INVALID_UNKNOWN_BLOCK
@@ -1662,7 +1673,7 @@ LOCAL_FUNCTION lantern_weights
 44: addi    s6, s6, -1
     j       41b
 60: ld      a0, L(sp)
-    LEAVE 16
+    LEAVE (16 + 64)
 END_FUNCTION lantern_weights
 
 /*
@@ -2160,7 +2171,7 @@ SPEC_END get_forkchoice_store
  * a1 = the node of the head vote. s1 store, s2 data, s3 target node, s4 head node.
  */
 LOCAL_FUNCTION lantern_validate_attestation
-    ENTER 0
+    ENTER (0 + 64)
     mv      s1, a0
     mv      s2, a1
     ld      t0, (AttestationData_target + Checkpoint_epoch)(s2)
@@ -2176,13 +2187,13 @@ LOCAL_FUNCTION lantern_validate_attestation
     bne     t0, t1, 6f
     mv      a0, s1                          # target.root in store.blocks
     addi    a1, s2, (AttestationData_target + Checkpoint_root)
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s3, a0
     mv      a0, s1                          # beacon_block_root in store.blocks
     addi    a1, s2, AttestationData_beacon_block_root
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s4, a0
@@ -2214,20 +2225,20 @@ LOCAL_FUNCTION lantern_validate_attestation
     bltu    t0, t1, 4f
     mv      a1, s4
     li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 4:  li      a0, LANTERN_INVALID_FUTURE_SLOT
-    LEAVE 0
+    LEAVE (0 + 64)
 5:  li      a0, LANTERN_INVALID_ATTESTATION_SLOT
-    LEAVE 0
+    LEAVE (0 + 64)
 6:  li      a0, LANTERN_INVALID_ATTESTATION_TARGET
-    LEAVE 0
+    LEAVE (0 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 0
+    LEAVE (0 + 64)
 10: li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 0
+    LEAVE (0 + 64)
 .if FORK >= FORK_GLOAS
 3:  li      a0, LANTERN_INVALID_ATTESTATION
-    LEAVE 0
+    LEAVE (0 + 64)
 .endif
 END_FUNCTION lantern_validate_attestation
 
@@ -2801,7 +2812,7 @@ SPEC_END validate_merge_block
 .set ON_BLOCK_LOCALS, 304
 .endif
 SPEC_FUNCTION on_block
-    ENTER ON_BLOCK_LOCALS
+    ENTER (ON_BLOCK_LOCALS + 64)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -2819,12 +2830,12 @@ SPEC_FUNCTION on_block
     bnez    a0, 7f
     mv      a0, s1                          # return early if the block is already known
     addi    a1, sp, L
-    call    lantern_find_node
+    FIND_STORE_NODE (L + ON_BLOCK_LOCALS)
     li      t0, -1
     bne     a0, t0, 8f
     mv      a0, s1                          # assert block.parent_root in store.block_states
     addi    a1, s7, BeaconBlock_parent_root
-    call    lantern_find_node
+    FIND_STORE_NODE (L + ON_BLOCK_LOCALS)
     mv      s9, a0
     li      t0, -1
     li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
@@ -3248,16 +3259,16 @@ SPEC_FUNCTION on_block
     addi    a2, sp, (L + 104)
     call    lantern_update_checkpoints
 8:  li      a0, LANTERN_OK
-7:  LEAVE ON_BLOCK_LOCALS
+7:  LEAVE (ON_BLOCK_LOCALS + 64)
 6:  sd      a0, 0(s6)
     li      a0, LANTERN_OK
-    LEAVE ON_BLOCK_LOCALS
+    LEAVE (ON_BLOCK_LOCALS + 64)
 5:  li      a0, LANTERN_INVALID_OVERFLOW
     j       6b
 4:  li      a0, LANTERN_NEED_JUSTIFIED_STATE
-    LEAVE ON_BLOCK_LOCALS
+    LEAVE (ON_BLOCK_LOCALS + 64)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE ON_BLOCK_LOCALS
+    LEAVE (ON_BLOCK_LOCALS + 64)
 SPEC_END on_block
 
 .if FORK >= FORK_GLOAS
@@ -3339,7 +3350,7 @@ END_FUNCTION lantern_boost_committee
  * s1 store, s2 state, s3 payload attestation, s4 left, s5 write, s6 PTC, s7 the node, s8 k.
  */
 LOCAL_FUNCTION lantern_notify_ptc_messages
-    ENTER 0
+    ENTER (0 + 64)
     mv      s1, a0
     mv      s2, a1
     mv      s5, a3
@@ -3365,7 +3376,7 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     beqz    t2, 5f
     mv      a0, s1                          # assert data.beacon_block_root in store.block_states
     addi    a1, s3, (PayloadAttestation_data + PayloadAttestationData_beacon_block_root)
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     beq     a0, t0, 8f
     NODE    s7, s1, a0
@@ -3398,9 +3409,9 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     addi    s4, s4, -1
     j       1b
 6:  li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_notify_ptc_messages
 
 /* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
@@ -3413,7 +3424,7 @@ END_FUNCTION lantern_notify_ptc_messages
  * s9 the IndexedPayloadAttestation, s10 scratch size. Locals: L valid.
  */
 SPEC_FUNCTION on_payload_attestation_message
-    ENTER 16
+    ENTER (16 + 64)
     mv      s1, a0
     mv      s2, a1
     ld      s3, 0(a2)
@@ -3426,7 +3437,7 @@ SPEC_FUNCTION on_payload_attestation_message
     bltu    s10, t0, 9f
     mv      a0, s1                          # assert data.beacon_block_root in store.block_states
     addi    a1, s2, (PayloadAttestationMessage_data + PayloadAttestationData_beacon_block_root)
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 16)
     li      t0, -1
     li      t1, LANTERN_INVALID_UNKNOWN_BLOCK
     beq     a0, t0, 6f
@@ -3491,12 +3502,12 @@ SPEC_FUNCTION on_payload_attestation_message
     li      a5, 1
     call    lantern_ptc_vote
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 64)
 6:  sd      t1, 0(s6)
     li      a0, LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 64)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 64)
 10: li      t1, LANTERN_INVALID_OVERFLOW
     j       6b
 SPEC_END on_payload_attestation_message
@@ -3655,7 +3666,7 @@ SPEC_END verify_execution_payload_envelope
 
 /* s1 store, s2 signed envelope, s3 state, s4 options, s5 scratch, s6 result, s7 the node. */
 SPEC_FUNCTION on_execution_payload_envelope
-    ENTER 0
+    ENTER (0 + 64)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -3666,7 +3677,7 @@ SPEC_FUNCTION on_execution_payload_envelope
     PART    t0, t1, s2, SignedExecutionPayloadEnvelope_message
     mv      a0, s1                          # assert envelope.beacon_block_root in store.block_states
     addi    a1, t0, ExecutionPayloadEnvelope_beacon_block_root
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     li      t0, -1
     li      t1, LANTERN_INVALID_UNKNOWN_BLOCK
     beq     a0, t0, 6f
@@ -3709,10 +3720,10 @@ SPEC_FUNCTION on_execution_payload_envelope
     ld      t2, BlockNode_payload_parent(t3)
     j       2b
 8:  li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 6:  sd      t1, 0(s6)
     li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE (0 + 64)
 SPEC_END on_execution_payload_envelope
 .endif
 

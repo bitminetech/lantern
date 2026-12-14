@@ -276,6 +276,14 @@ import Registered.X86_64.lantern_node_recon_count.Statement
 import Registered.X86_64.lantern_node_recon_count.Axioms
 import Registered.X86_64.lantern_app_name_is.Statement
 import Registered.X86_64.lantern_app_name_is.Axioms
+import Registered.X86_64.lantern_node_out_count.Statement
+import Registered.X86_64.lantern_node_out_count.Axioms
+import Registered.X86_64.lantern_seen_find_header.Statement
+import Registered.X86_64.lantern_seen_find_header.Axioms
+import Registered.X86_64.lantern_find_node.Statement
+import Registered.X86_64.lantern_find_node.Axioms
+import Registered.X86_64.lantern_record_room.Statement
+import Registered.X86_64.lantern_record_room.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement
 import Registered.X86_64.lantern_node_find_peer.Axioms
 import Registered.X86_64.lantern_node_find_message.Statement

@@ -52,6 +52,7 @@ import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedSlot
+import LanternReference.FindNode
 import LanternReference.FindPubkey
 import LanternReference.GenesisSize
 import LanternReference.GetActiveValidatorIndices
@@ -137,6 +138,7 @@ import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
 import LanternReference.NodeOpFork
+import LanternReference.NodeOutCount
 import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
@@ -156,10 +158,12 @@ import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
+import LanternReference.RecordRoom
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
+import LanternReference.SeenFindHeader
 import LanternReference.SeenFindRoot
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenRootRoom

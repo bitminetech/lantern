@@ -220,19 +220,32 @@ LOCAL_FUNCTION lantern_seen_add_bits
     UNFRAME 32
 END_FUNCTION lantern_seen_add_bits
 
-/* rax = the SeenHeader of block root rsi in seen rdi, or 0. A leaf; uses rcx, rdx, r11, xmm0-xmm2. */
+/* table, query (block root and used bytes), out (byte offset or UINT64_MAX). */
 LOCAL_FUNCTION lantern_seen_find_header
     UNWIND_END_PROLOGUE
-    PART    %rax, %rcx, %rdi, Seen_headers
-1:  test    %rcx, %rcx
-    jz      3f
-    NE32    %rax, %rsi, 2f
-    ret
-2:  mov     SeenHeader_header(%rax), %rdx   # the next entry: 64 + the header value's size
-    lea     SeenHeader_header(%rax,%rdx), %rax
-    dec     %rcx
+    xor     %eax, %eax
+1:  cmp     32(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    je      3f
+    mov     SeenHeader_header(%rdi), %r8
+    add     $SeenHeader_header, %r8
+    add     %r8, %rdi
+    add     %r8, %rax
     jmp     1b
-3:  xor     %eax, %eax
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_find_header
 
@@ -645,12 +658,12 @@ END_FUNCTION lantern_verify_signed_cached
  * unknown). Locals: store, seen, root.
  */
 LOCAL_FUNCTION lantern_block_lookup
-    FRAME 96
+    FRAME (96 + 64)
     mov     %rdi, 0(%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rdx, 16(%rsp)
     mov     %rdx, %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (96)
     cmp     $-1, %rax
     je      1f
     mov     0(%rsp), %rdi
@@ -658,7 +671,7 @@ LOCAL_FUNCTION lantern_block_lookup
     mov     BlockNode_payload_status(%rsi), %rcx
     mov     BlockNode_slot(%rsi), %r8
     mov     $2, %edx
-    UNFRAME 96
+    UNFRAME (96 + 64)
 1:  mov     8(%rsp), %rdi
     mov     16(%rsp), %rsi
     FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 32
@@ -668,12 +681,12 @@ LOCAL_FUNCTION lantern_block_lookup
     mov     SeenBlock_slot(%rax), %r8
     mov     $-1, %rax
     mov     $1, %edx
-    UNFRAME 96
+    UNFRAME (96 + 64)
 2:  mov     $-1, %rax
     xor     %edx, %edx
     mov     $PAYLOAD_STATUS_NOT_VALIDATED, %ecx
     xor     %r8d, %r8d
-    UNFRAME 96
+    UNFRAME (96 + 64)
 END_FUNCTION lantern_block_lookup
 
 /* The gossip results: rax into the Result whose pointer is in local slot off. Uses rcx. */
@@ -3376,8 +3389,31 @@ SPEC_END validate_data_column_sidecar_gossip
  * L+40 out, L+48 header root (32), L+80 expected proposer, L+88 the block header root (32), then the
  * epoch at L+88 and the blob parameters at L+96 (16).
  */
+/* Return the matching address or zero to the gossip check. */
+.macro LOOKUP_SEEN_HEADER
+    mov     Seen_headers(%rbx), %rdi
+    add     %rbx, %rdi
+    mov     (L + 8)(%rsp), %rax
+    lea     (L + 128)(%rsp), %rsi
+    lea     40(%rsi), %rdx
+    movdqu  (%rax), %xmm0
+    movdqu  16(%rax), %xmm1
+    movdqu  %xmm0, (%rsi)
+    movdqu  %xmm1, 16(%rsi)
+    mov     Seen_header_bytes(%rbx), %rcx
+    mov     %rcx, 32(%rsi)
+    call    lantern_seen_find_header
+    mov     (L + 168)(%rsp), %rcx
+    cmp     $-1, %rcx
+    je      98f
+    mov     Seen_headers(%rbx), %rax
+    add     %rbx, %rax
+    add     %rcx, %rax
+98:
+.endm
+
 SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
-    ENTER 128
+    ENTER 176
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -3385,13 +3421,13 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mov     %r8, (L + 8)(%rsp)
     mov     (%r9), %rax
     mov     %rax, (L + 16)(%rsp)
-    mov     (128 + 96)(%rsp), %r14          # the seventh to eleventh arguments
-    mov     (128 + 96 + 8)(%rsp), %rax
+    mov     (176 + 96)(%rsp), %r14          # the seventh to eleventh arguments
+    mov     (176 + 96 + 8)(%rsp), %rax
     mov     %rax, (L + 24)(%rsp)
-    mov     (128 + 96 + 16)(%rsp), %rax
+    mov     (176 + 96 + 16)(%rsp), %rax
     mov     %rax, (L + 32)(%rsp)
-    mov     (128 + 96 + 24)(%rsp), %r15
-    mov     (128 + 96 + 32)(%rsp), %rax
+    mov     (176 + 96 + 24)(%rsp), %r15
+    mov     (176 + 96 + 32)(%rsp), %rax
     mov     %rax, L(%rsp)
     movq    $0, (%rax)
     NEED_SCRATCH %r15, %r14, 0, 9f
@@ -3419,9 +3455,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     CALL_GLOBAL ssz_hash_tree_root
     test    %rax, %rax
     jnz     7f
-    mov     %rbx, %rdi
-    mov     (L + 8)(%rsp), %rsi
-    call    lantern_seen_find_header
+    LOOKUP_SEEN_HEADER
     test    %rax, %rax
     jz      2f
     add     $SeenHeader_header_root, %rax
@@ -3500,9 +3534,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     jc      9f
     cmp     %rax, (%r15)
     jb      9f
-23: mov     %rbx, %rdi                      # seen.partial_data_column_headers[group_id.beacon_block_root] = header
-    mov     (L + 8)(%rsp), %rsi
-    call    lantern_seen_find_header
+23: LOOKUP_SEEN_HEADER
     test    %rax, %rax
     jnz     3f
     mov     S9(%rsp), %rsi                  # room for 64 + the header value
@@ -3528,9 +3560,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     call    lantern_copy
 3:  cmpq    $0, S10(%rsp)                   # has_cells
     je      8f
-    mov     %rbx, %rdi                      # [IGNORE] a valid header for the group has been seen
-    mov     (L + 8)(%rsp), %rsi
-    call    lantern_seen_find_header
+    LOOKUP_SEEN_HEADER
     test    %rax, %rax
     jz      4f
     add     $SeenHeader_header, %rax
@@ -3569,7 +3599,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     cmpq    $0, (L + 40)(%rsp)
     je      5f
     jmp     8f
-    GOSSIP_TAIL L, 128
+    GOSSIP_TAIL L, 176
 SPEC_END validate_partial_data_column_sidecar_gossip
 .endif
 

@@ -968,37 +968,45 @@ SPEC_END process_justification_and_finalization
 
 /* ---------------------------------------------------------------- Record updates */
 
-/*
- * rax = LANTERN_OK when state rdi's previous_epoch_attestations can take the current ones,
- * else LANTERN_BUFFER_TOO_SMALL. A leaf. Uses rcx, rdx, rsi, r8.
- */
-LOCAL_FUNCTION lantern_record_room
-    UNWIND_END_PROLOGUE
+/* Current list, count and previous list capacity from the Phase 0 state. */
+.macro CHECK_RECORD_ROOM
     mov     BeaconState_current_epoch_attestations(%rdi), %rcx
     mov     (BeaconState_current_epoch_attestations + 8)(%rdi), %rdx
-    lea     (%rdi,%rcx), %rsi
+    mov     %rdx, L(%rsp)
+    mov     %rcx, %rdx
+    sub     BeaconState_previous_epoch_attestations(%rdi), %rdx
+    mov     %rdx, (L + 8)(%rsp)
+    add     %rcx, %rdi
+    lea     L(%rsp), %rsi
+    call    lantern_record_room
+.endm
+
+/* records, layout (count and capacity). Reads only the inclusive size words. */
+LOCAL_FUNCTION lantern_record_room
+    UNWIND_END_PROLOGUE
     xor     %eax, %eax
-1:  test    %rdx, %rdx
-    jz      2f
-    mov     (%rsi,%rax), %r8
-    add     %r8, %rax
-    dec     %rdx
+    mov     $0, %ecx
+1:  cmp     (%rsi), %rax
+    je      2f
+    mov     (%rdi), %r8
+    add     %r8, %rdi
+    add     %r8, %rcx
+    add     $1, %rax
     jmp     1b
-2:  sub     BeaconState_previous_epoch_attestations(%rdi), %rcx
-    cmp     %rcx, %rax
-    ja      9f
+2:  mov     8(%rsi), %rdi
+    mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    cmp     %rcx, %rdi
+    jb      3f
     xor     %eax, %eax
-    ret
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    ret
+3:  ret
 END_FUNCTION lantern_record_room
 
 /* rbx state, rbp result. */
 SPEC_FUNCTION process_participation_record_updates
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rcx, %rbp
-    call    lantern_record_room                     # previous_epoch_attestations = current_epoch_attestations
+    CHECK_RECORD_ROOM
     test    %rax, %rax
     jnz     7f
     mov     BeaconState_current_epoch_attestations(%rbx), %rcx
@@ -1019,5 +1027,5 @@ SPEC_FUNCTION process_participation_record_updates
     movq    $0, (BeaconState_current_epoch_attestations + 8)(%rbx)  # current_epoch_attestations = []
     movq    $0, (%rbp)
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE 16
 SPEC_END process_participation_record_updates

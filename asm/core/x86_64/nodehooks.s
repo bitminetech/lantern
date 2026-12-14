@@ -8919,7 +8919,7 @@ SPEC_END node_publish_decode
  * of seen's parts (48).
  */
 SPEC_FUNCTION node_publish_check
-    ENTER 208
+    ENTER (208 + 64)
     lea     (L + 128)(%rsp), %rbx           # its inputs, in a table of its own
     mov     %rdi, NodeGossip_seen(%rbx)
     mov     %rsi, NodeGossip_store(%rbx)
@@ -8932,14 +8932,14 @@ SPEC_FUNCTION node_publish_check
     mov     %rcx, NodeGossip_head(%rbx)
     mov     %r8, NodeGossip_proposer(%rbx)
     mov     %r9, NodeGossip_justified(%rbx)
-    mov     (208 + 96)(%rsp), %rax          # the seventh and eighth arguments: settings, config
+    mov     (272 + 96)(%rsp), %rax          # the seventh and eighth arguments: settings, config
     mov     %rax, NodeGossip_settings(%rbx)
-    mov     (208 + 96 + 8)(%rsp), %rax
+    mov     (272 + 96 + 8)(%rsp), %rax
     mov     %rax, NodeGossip_config(%rbx)
-    mov     (208 + 96 + 16)(%rsp), %rbp     # block, sidecars, level, scratch
-    mov     (208 + 96 + 24)(%rsp), %r12
-    mov     (208 + 96 + 32)(%rsp), %r13
-    mov     (208 + 96 + 40)(%rsp), %r14
+    mov     (272 + 96 + 16)(%rsp), %rbp     # block, sidecars, level, scratch
+    mov     (272 + 96 + 24)(%rsp), %r12
+    mov     (272 + 96 + 32)(%rsp), %r13
+    mov     (272 + 96 + 40)(%rsp), %r14
     mov     (%r14), %rax
     mov     %rax, (L + 56)(%rsp)
     mov     NodeGossip_seen(%rbx), %rcx     # the counts of seen's parts, for a check that fails
@@ -9051,7 +9051,7 @@ SPEC_FUNCTION node_publish_check
 7:  mov     (L + 56)(%rsp), %rcx
     mov     %rcx, (%r14)
     xor     %eax, %eax
-    LEAVE 208
+    LEAVE (208 + 64)
 6:  mov     (L + 56)(%rsp), %rcx
     mov     %rcx, (%r14)
     mov     $LANTERN_BUFFER_TOO_SMALL, %eax
@@ -9064,7 +9064,7 @@ SPEC_FUNCTION node_publish_check
     lea     (L + 64)(%rsp), %rsi
     CALL_GLOBAL lantern_seen_restore
     mov     %r15, %rax
-    LEAVE 208
+    LEAVE (208 + 64)
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 60: and     $255, %r13                      # blinded: the checks of beacon_block on it, then its transition; seen as it was
     movq    $GOSSIP_BLINDED_BLOCK, NodeGossip_topic(%rbx)
@@ -9131,7 +9131,7 @@ SPEC_FUNCTION node_publish_check
     mov     NodeGossip_store(%rbx), %rdi
     mov     8(%rbp), %rsi
     lea     (100 + 16)(%rbp,%rsi), %rsi     # the envelope's beacon_block_root
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 208)
     cmp     $-1, %rax
     je      7b
     mov     NodeGossip_store(%rbx), %rcx

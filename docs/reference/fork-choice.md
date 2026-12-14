@@ -504,7 +504,7 @@ lantern_get_checkpoint_block(store, root, epoch, out) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -769,7 +769,7 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 416 bytes on x86-64 (return address included), 416 bytes on ARM64, 400 bytes on RISC-V; gloas: 432 bytes on each.
+- Stack of its own including return address on x86-64 is 480 bytes on x86-64, 416 bytes on ARM64 and 464 bytes on RISC-V before Gloas. For Gloas it is 512 bytes on x86-64, 448 bytes on ARM64 and 496 bytes on RISC-V.
 - Scratch: that of lantern_state_transition, and S(2) with n the node count of the store, for get_head; gloas: S(4) for get_head.
 - Gloas: one more list of L(n) at the end, with n the validators of `state` before the block, for the members of the committees; and at least S(4) of them, for lantern_boost_committee. The store has a `StoreValidator` entry for each of those validators.
 
@@ -827,7 +827,7 @@ lantern_on_execution_payload_envelope(store, signed_envelope, state, options, sc
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: that of lantern_verify_execution_payload_envelope.
 
 ### ABI
@@ -936,7 +936,7 @@ lantern_on_payload_attestation_message(store, ptc_message, is_from_block, state,
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 - Scratch: `PAM_SCRATCH` bytes: `LANTERN_SCRATCH_FIXED`, the IndexedPayloadAttestation of the one index at the end, and 72 bytes for is_valid_indexed_payload_attestation.
 
 ### ABI
@@ -1878,7 +1878,7 @@ lantern_filter_tree(store, scratch) -> (status, flags, justified)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -1890,34 +1890,61 @@ lantern_filter_tree(store, scratch) -> (status, flags, justified)
 
 ## Function `lantern_find_node`
 
-The node of a block root in the store.
+Find the newest BlockNode with a given root.
 
 ### Signature
 
 ```
-lantern_find_node(store, root) -> node
+lantern_find_node(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](#type-store) |
-| `root` | input | Bytes32 |
+| `table` | input | pointer to the BlockNode table |
+| `query` | input | pointer to a 32-byte root followed by three little-endian u64 words (row count, backwards step and starting offset) |
+| `out` | output | pointer to a little-endian u64 distance from the newest node |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the root was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Establish the number of accessible rows and their byte stride independently.
+  Encode the backwards step as the two’s complement of the stride. The starting offset
+  is zero for an empty table and (count − 1) × stride otherwise.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The roots and layout are public.
 
 ### Function does
 
-- Returns the node whose root is `root`, or `NODE_NONE`.
+- Compares the leading root of each row, from newest to oldest.
+- Writes the number of newer nodes before the first match or `NODE_NONE` (2^64 − 1)
+  for no match, including an empty table. The caller converts a match to a store index
+  by subtracting this distance from count − 1.
+- Returns OK.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 32 bytes for a nonempty table.
+  BlockNode rows are 328 bytes for minimal and 576 bytes for mainnet.
+  For n rows, the instruction bounds are 24*n + 10 on ARM64, 17*n + 8 on x86-64
+  and 22*n + 9 on RISC-V.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -1925,8 +1952,21 @@ lantern_find_node(store, root) -> node
 - Role: L0.
 - Symbol: `lantern_find_node`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x0, x2 to x11.
-- Argument order: `store`, `root`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`FindNode.spec`](../../lean/Reference/LanternReference/FindNode.lean) searches the store in reverse insertion order.
+  The proof relates four word comparisons to equality on [ETHLIB roots](../../lean/Reference/LanternReference/ConsensusEquality.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_find_node/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_find_node/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_find_node/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public root and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_find_node_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/find_node.c) exercise both preset strides, empty tables, missing and duplicate roots and differences at all 256 bit positions.
 
 ## Function `lantern_is_proposer_equivocation`
 
@@ -2135,7 +2175,7 @@ lantern_notify_ptc_messages(store, state, body, write) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -2358,7 +2398,7 @@ lantern_should_extend_payload(store, node) -> (status, answer)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -2569,7 +2609,7 @@ lantern_validate_attestation(store, data, is_from_block) -> (status, head)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -2662,7 +2702,7 @@ lantern_weight(store, node, payload_status) -> (status, weight)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -2708,7 +2748,7 @@ lantern_weights(store, weights, flags) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
