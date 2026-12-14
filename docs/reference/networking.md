@@ -4404,21 +4404,71 @@ lantern_seen_add_root(seen, entry)
 
 ## Function `lantern_seen_root_room`
 
-The free `SeenRoot` entries of seen.
+Compute how many further 128-byte SeenRoot records fit before the header region.
 
 ### Signature
 
 ```
-lantern_seen_root_room(seen) -> count
+lantern_seen_root_room(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
+| `view` | input | Pointer to the 56 bytes beginning at byte 56 of [Seen](#type-seen) |
+| `out` | output | Pointer to one writable little-endian u64 |
+
+The leaf reads three little-endian u64 words. The header offset is at byte 0, the root offset at byte 40 and the used root count at byte 48 of the view. Both offsets are relative to the enclosing Seen.
+
+### Returns
+
+- `LANTERN_OK` (0) after publishing the room.
+
+### Caller must
+
+- Supply a valid Seen, independently establish its extent, and keep the view readable and stable throughout the call. The blocks fit before the roots, and used root records fit before the header region. See the [geometry predicate](../../lean/Reference/LanternReference/SeenRootRoom.lean) for the other part bounds.
+- Align both pointers to eight bytes. Keep the output disjoint from Seen, code, constants and the callee stack. Hold exclusive write access to the output until return.
+- Meet the core ABI entry and return conditions. The geometry, pointers and free count are public.
 
 ### Function does
+
+- Divides the gap between offsets by 128, rounding down, and subtracts the used count. The result is the largest number of additional complete records that fit.
+- Replaces all eight output bytes. A full root region produces zero.
+
+### Function never
+
+- Reads a root record or a header payload.
+- Writes outside the output word, calls another function, makes an OS call or retains a pointer.
+
+### Effects
+
+- No external effects. The enclosing Seen stays unchanged.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- Retired instructions including return: 7 on x86-64 and 9 on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_root_room`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean) defines the logical gossip state. The [adapter](../../lean/Reference/LanternReference/SeenRootRoom.lean) uses Lantern's local byte layout and ETHLIB checked subtraction and division.
+- The [independent generator](../../tests/generator/seen_root_room.py) exercises capacity boundaries and padding. The [Lean replay](../../tests/runner/lean/SeenRootRoomVectors.lean) and [guarded runner](../../tests/runner/seen_root_room.c) consume the same vectors.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_root_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_root_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_root_room/Statement.lean) cover status, output, memory accesses, frame, modeled ABI, instruction bounds and two-run traces.
+- The [linked checker](../../tests/runner/check_seen_root_room_linked.py) verifies the Fulu and Gloas call destinations, view displacement, output location, reload and exact body. Enclosing gossip functions have separate proof obligations.
+- The models omit x87 control state and ARM64 FPCR. RISC-V assumes scalar Sail RAM and a mapped two-byte fetch margin beyond the 18-byte body. The loader supplies executable mappings.
+
+## Function does
 
 - Returns the count of `SeenRoot` entries the `roots` part has room for after its last entry.
 

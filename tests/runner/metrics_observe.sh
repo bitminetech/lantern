@@ -80,6 +80,8 @@ case $action in
         for preset in mainnet minimal; do
             for variant in $variants; do
                 binary=$out/$preset-$variant$suffix
+                # Downloaded CI artifacts lose their executable bits.
+                if [ "$os" = linux ] && [ ! -x "$binary" ]; then chmod u+x "$binary"; fi
                 printf '%s %s %s %s ' "$action" "$source_target" "$preset" "$variant"
                 if [ "$action" = mapped ]; then
                     file="$bodies/$source_target-$preset-$variant"

@@ -1555,6 +1555,22 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
             for target in targets:
                 linked, _ = check_target(build_dir / target, target, _find_llvm_nm())
                 record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
+        if fn_name == "lantern_app_line_start":
+            from check_app_line_start_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_app_line_clear":
+            from check_app_line_clear_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_app_fork":
             from check_app_fork_linked import check_target
 
@@ -1584,6 +1600,13 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
 
             for target in targets:
                 linked = list(check_seen_bits_room(build_dir / target, target, _find_llvm_nm()))
+                record.setdefault("linked_bodies", {})[target] = sum(len(row["entries"]) for row in linked)
+                record.setdefault("linked_calls", {})[target] = sum(len(row["calls"]) for row in linked)
+        if fn_name == "lantern_seen_root_room":
+            from check_seen_root_room_linked import check_target as check_seen_root_room
+
+            for target in targets:
+                linked = list(check_seen_root_room(build_dir / target, target, _find_llvm_nm()))
                 record.setdefault("linked_bodies", {})[target] = sum(len(row["entries"]) for row in linked)
                 record.setdefault("linked_calls", {})[target] = sum(len(row["calls"]) for row in linked)
         if fn_name == "lantern_seen_key_room":

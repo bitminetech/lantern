@@ -234,6 +234,8 @@ import Registered.RISCV64.lantern_node_store_slot.Statement
 import Registered.RISCV64.lantern_node_store_slot.Axioms
 import Registered.RISCV64.lantern_seen_bits_room.Statement
 import Registered.RISCV64.lantern_seen_bits_room.Axioms
+import Registered.RISCV64.lantern_seen_root_room.Statement
+import Registered.RISCV64.lantern_seen_root_room.Axioms
 import Registered.RISCV64.lantern_seen_key_room.Statement
 import Registered.RISCV64.lantern_seen_key_room.Axioms
 import Registered.RISCV64.lantern_finalized_slot.Statement
@@ -242,6 +244,10 @@ import Registered.RISCV64.lantern_api_builder_status.Statement
 import Registered.RISCV64.lantern_api_builder_status.Axioms
 import Registered.RISCV64.lantern_api_pending_kind.Statement
 import Registered.RISCV64.lantern_api_pending_kind.Axioms
+import Registered.RISCV64.lantern_app_line_start.Statement
+import Registered.RISCV64.lantern_app_line_start.Axioms
+import Registered.RISCV64.lantern_app_line_clear.Statement
+import Registered.RISCV64.lantern_app_line_clear.Axioms
 import Registered.RISCV64.lantern_app_fork.Statement
 import Registered.RISCV64.lantern_app_fork.Axioms
 import Registered.RISCV64.lantern_node_fork.Statement

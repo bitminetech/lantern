@@ -44,6 +44,8 @@ case "$action" in
                 riscv64:*) emulator=qemu-riscv64 ;;
             esac
         fi
+        # Downloaded CI artifacts lose their executable bits.
+        if [ "$os" = linux ] && [ ! -x "$bin" ]; then chmod u+x "$bin"; fi
         input=${MERGE_COMPLETE_FIXTURES:-$out/vectors.txt}
         spans=${MERGE_COMPLETE_BODIES:-$out}
         for preset in mainnet minimal; do

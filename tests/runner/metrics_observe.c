@@ -83,7 +83,7 @@ static int permit(void *p, size_t n, enum permission access) {
 #else
     int protection = PROT_READ | (access == WRITABLE ? PROT_WRITE : 0) |
                      (access == EXECUTABLE ? PROT_EXEC : 0);
-    if (access == EXECUTABLE) __builtin___clear_cache(p, (uint8_t *)p + n);
+    if (access == EXECUTABLE) __builtin___clear_cache((char *)p, (char *)p + n);
     if (mprotect(p, n, protection) != 0) return 0;
 #endif
     return 1;

@@ -5,6 +5,8 @@ import LanternModels.ARM64.lantern_all_zeroImage
 import LanternModels.ARM64.lantern_api_builder_statusImage
 import LanternModels.ARM64.lantern_api_pending_kindImage
 import LanternModels.ARM64.lantern_app_forkImage
+import LanternModels.ARM64.lantern_app_line_clearImage
+import LanternModels.ARM64.lantern_app_line_startImage
 import LanternModels.ARM64.lantern_app_store_slotImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
@@ -110,6 +112,7 @@ import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_seen_bits_roomImage
 import LanternModels.ARM64.lantern_seen_key_roomImage
+import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
@@ -140,6 +143,8 @@ import LanternProofs.ARM64.lantern_api_pending_kind.Equal
 import LanternProofs.ARM64.lantern_api_pending_kind.Execution
 import LanternProofs.ARM64.lantern_api_pending_kind.Replay
 import LanternProofs.ARM64.lantern_app_fork.Equal
+import LanternProofs.ARM64.lantern_app_line_clear.Equal
+import LanternProofs.ARM64.lantern_app_line_start.Equal
 import LanternProofs.ARM64.lantern_app_store_slot.Body
 import LanternProofs.ARM64.lantern_app_store_slot.Equal
 import LanternProofs.ARM64.lantern_app_store_slot.Execution
@@ -384,6 +389,7 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal
 import LanternProofs.ARM64.lantern_seen_key_room.Equal
+import LanternProofs.ARM64.lantern_seen_root_room.Equal
 import LanternProofs.ARM64.lantern_seen_size.Checks
 import LanternProofs.ARM64.lantern_seen_size.Complete
 import LanternProofs.ARM64.lantern_seen_size.Equal

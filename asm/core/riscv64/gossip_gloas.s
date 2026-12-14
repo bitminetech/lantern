@@ -355,8 +355,10 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     CHECK_STATUS s6, 7f, 8f
     ld      t0, (L + 208)(sp)
     beqz    t0, 5f
-    mv      a0, s1                          # room for the envelope key and the payload
+    addi    a0, s1, Seen_headers            # room for the envelope key and the payload
+    addi    a1, sp, L + 208
     call    lantern_seen_root_room
+    ld      a0, (L + 208)(sp)
     li      t0, 2
     bltu    a0, t0, 9f
     mv      a0, s1                          # seen.execution_payload_envelopes.add(envelope_key)
@@ -733,8 +735,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     CHECK_STATUS s8, 7f, 8f
     ld      t0, (L + 344)(sp)
     beqz    t0, 5f
-    mv      a0, s1                          # room for the count and the best bid
+    addi    a0, s1, Seen_headers            # room for the count and the best bid
+    addi    a1, sp, L + 344
     call    lantern_seen_root_room
+    ld      a0, (L + 344)(sp)
     li      t0, 2
     bltu    a0, t0, 9f
     mv      a0, s1                          # seen.execution_payload_bid_counts[bid_key] += 1
@@ -886,8 +890,10 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     call    lantern_verify_with_domain
     CHECK_STATUS s8, 7f, 8f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.proposer_preferences[prefs_key] = preferences
+    addi    a0, s1, Seen_headers            # seen.proposer_preferences[prefs_key] = preferences
+    addi    a1, sp, L + 184
     call    lantern_seen_root_room
+    ld      a0, (L + 184)(sp)
     beqz    a0, 9f
     ld      t0, ProposerPreferences_target_gas_limit(s10)
     sd      t0, (L + SeenRoot_value)(sp)

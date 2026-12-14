@@ -5,6 +5,8 @@ import LanternModels.RISCV64.lantern_all_zeroImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_forkImage
+import LanternModels.RISCV64.lantern_app_line_clearImage
+import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -110,6 +112,7 @@ import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternModels.RISCV64.lantern_seen_bits_roomImage
 import LanternModels.RISCV64.lantern_seen_key_roomImage
+import LanternModels.RISCV64.lantern_seen_root_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
 import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
@@ -155,6 +158,12 @@ import LanternProofs.RISCV64.lantern_app_fork.Loop
 import LanternProofs.RISCV64.lantern_app_fork.Placement
 import LanternProofs.RISCV64.lantern_app_fork.Program
 import LanternProofs.RISCV64.lantern_app_fork.Steps
+import LanternProofs.RISCV64.lantern_app_line_clear.Equal
+import LanternProofs.RISCV64.lantern_app_line_clear.Program
+import LanternProofs.RISCV64.lantern_app_line_clear.Replay
+import LanternProofs.RISCV64.lantern_app_line_start.Equal
+import LanternProofs.RISCV64.lantern_app_line_start.Program
+import LanternProofs.RISCV64.lantern_app_line_start.Replay
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Execution
@@ -483,6 +492,10 @@ import LanternProofs.RISCV64.lantern_seen_key_room.Equal
 import LanternProofs.RISCV64.lantern_seen_key_room.Program
 import LanternProofs.RISCV64.lantern_seen_key_room.Replay
 import LanternProofs.RISCV64.lantern_seen_key_room.Retire
+import LanternProofs.RISCV64.lantern_seen_root_room.Equal
+import LanternProofs.RISCV64.lantern_seen_root_room.Program
+import LanternProofs.RISCV64.lantern_seen_root_room.Replay
+import LanternProofs.RISCV64.lantern_seen_root_room.Retire
 import LanternProofs.RISCV64.lantern_seen_size.Base
 import LanternProofs.RISCV64.lantern_seen_size.Begin
 import LanternProofs.RISCV64.lantern_seen_size.Complete

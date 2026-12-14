@@ -362,8 +362,10 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     CHECK_STATUS x24, 7f, 8f
     ldr     x9, [sp, #(L + 208)]
     cbz     x9, 5f
-    mov     x0, x19                         /* room for the envelope key and the payload */
+    add     x0, x19, #Seen_headers          /* room for the envelope key and the payload */
+    add     x1, sp, #(L + 208)
     bl      lantern_seen_root_room
+    ldr     x0, [sp, #(L + 208)]
     cmp     x0, #2
     b.lo    9f
     mov     x0, x19                         /* seen.execution_payload_envelopes.add(envelope_key) */
@@ -752,8 +754,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     CHECK_STATUS x26, 7f, 8f
     ldr     x9, [sp, #(L + 344)]
     cbz     x9, 5f
-    mov     x0, x19                         /* room for the count and the best bid */
+    add     x0, x19, #Seen_headers          /* room for the count and the best bid */
+    add     x1, sp, #(L + 344)
     bl      lantern_seen_root_room
+    ldr     x0, [sp, #(L + 344)]
     cmp     x0, #2
     b.lo    9f
     mov     x0, x19                         /* seen.execution_payload_bid_counts[bid_key] += 1 */
@@ -903,8 +907,10 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     bl      lantern_verify_with_domain
     CHECK_STATUS x26, 7f, 8f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.proposer_preferences[prefs_key] = preferences */
+    add     x0, x19, #Seen_headers          /* seen.proposer_preferences[prefs_key] = preferences */
+    add     x1, sp, #(L + 184)
     bl      lantern_seen_root_room
+    ldr     x0, [sp, #(L + 184)]
     cbz     x0, 9f
     ldr     x9, [x28, #ProposerPreferences_target_gas_limit]
     str     x9, [sp, #(L + SeenRoot_value)]
