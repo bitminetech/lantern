@@ -367,3 +367,47 @@
 95: CALL_GLOBAL lantern_gloas_\name
 96:
 .endm
+
+/*
+ * Call the total node slot query. The caller reserves these bytes at the end of its
+ * fixed frame. The first word is the output, followed by saves for the registers
+ * used across the call. Leave the clock projection and output disjoint.
+ * Status zero supplies the slot. Treat any nonzero status as an unavailable slot
+ * and use the zero-slot fallback without consuming an uninitialized word.
+ */
+.set NODE_CURRENT_SLOT_BYTES, 48
+
+.macro NODE_CURRENT_SLOT slot
+    str     x1, [sp, #(\slot + 8)]
+    str     x11, [sp, #(\slot + 16)]
+    str     x12, [sp, #(\slot + 24)]
+    str     x13, [sp, #(\slot + 32)]
+    str     x14, [sp, #(\slot + 40)]
+    add     x0, x0, #Store_time_ms
+    add     x1, sp, #\slot
+    bl      lantern_node_store_slot
+    cbz     x0, 991f
+    str     xzr, [sp, #\slot]
+991:
+    ldr     x0, [sp, #\slot]
+    ldr     x1, [sp, #(\slot + 8)]
+    ldr     x11, [sp, #(\slot + 16)]
+    ldr     x12, [sp, #(\slot + 24)]
+    ldr     x13, [sp, #(\slot + 32)]
+    ldr     x14, [sp, #(\slot + 40)]
+.endm
+
+/* Separate words hold the slot, the fork output, and the saved x2. */
+.set NODE_FORK_LOCALS, 32
+.macro NODE_FORK off
+    str     x0, [sp, #\off]
+    str     x2, [sp, #(\off + 16)]
+    add     x0, sp, #\off
+    add     x2, sp, #(\off + 8)
+    bl      lantern_node_fork
+    cbz     x0, 992f
+    str     xzr, [sp, #(\off + 8)]
+992:
+    ldr     x0, [sp, #(\off + 8)]
+    ldr     x2, [sp, #(\off + 16)]
+.endm

@@ -197,7 +197,7 @@ SPEC_FUNCTION is_valid_merkle_branch
     add     $32, %rsi
     COPY32  %rsi, %rax
 21: lea     (L + 32)(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     L(%rsp), %rdx
     call    lantern_sha256_short
     inc     %r15
@@ -366,6 +366,7 @@ SPEC_FUNCTION get_total_active_balance
     cmp     Validator_exit_epoch(%rcx), %rsi
     jae     3f
     add     Validator_effective_balance(%rcx), %rax
+    jc      8f
 3:  add     $Validator__mem, %rcx
     dec     %rdx
     jnz     1b
@@ -374,6 +375,8 @@ SPEC_FUNCTION get_total_active_balance
     cmovbe  %r8, %rax                       # max(EFFECTIVE_BALANCE_INCREMENT, sum)
     mov     %rax, (%r12)
     xor     %eax, %eax
+    LEAVE 16
+8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     LEAVE 16
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 16

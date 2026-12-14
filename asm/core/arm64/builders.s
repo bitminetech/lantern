@@ -196,7 +196,7 @@ SPEC_END initiate_builder_exit
 
 /* x19 state, x20 the payment. */
 SPEC_FUNCTION settle_builder_payment
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     ldr     x9, [x1]
     cmp     x9, #(2 * SLOTS_PER_EPOCH)      /* assert payment_index < len(state.builder_pending_payments) */
@@ -214,11 +214,11 @@ SPEC_FUNCTION settle_builder_payment
     cbnz    x0, 7f
 1:  mov     x0, x20                         /* state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty() */
     mov     x1, #BuilderPendingPayment__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L)
     mov     x0, #LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 16
 6:  mov     x0, #LANTERN_INVALID_INDEX
-    LEAVE 0
+    LEAVE 16
 SPEC_END settle_builder_payment
 
 /* ---------------------------------------------------------------- Builder deposit requests */
@@ -365,7 +365,7 @@ SPEC_END get_index_for_new_builder
  */
 .set BUILDER_INDEX_AT, (Builder__mem + 15) / 16 * 16
 SPEC_FUNCTION add_builder_to_registry
-    ENTER BUILDER_INDEX_AT + 16
+    ENTER (BUILDER_INDEX_AT + 16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -374,7 +374,7 @@ SPEC_FUNCTION add_builder_to_registry
     mov     x24, x5
     add     x0, sp, #L
     mov     x1, #Builder__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + BUILDER_INDEX_AT + 16)
     add     x9, sp, #L                      /* Builder(pubkey, version, execution_address, balance, deposit_epoch, FAR_FUTURE_EPOCH) */
     ldp     x10, x11, [x20]
     stp     x10, x11, [x9, #Builder_pubkey]
@@ -404,7 +404,7 @@ SPEC_FUNCTION add_builder_to_registry
     add     x2, sp, #(L + BUILDER_INDEX_AT)
     add     x3, sp, #L
     bl      lantern_set_or_append_list
-    LEAVE BUILDER_INDEX_AT + 16
+    LEAVE (BUILDER_INDEX_AT + 16 + 16)
 SPEC_END add_builder_to_registry
 
 /*
@@ -536,7 +536,7 @@ SPEC_END process_builder_exit_request
 
 /* x19 state, x20 config, x21 scratch, x22 result, x23 quorum, x24 payment, x25 payments left. Locals: L quorum. */
 SPEC_FUNCTION process_builder_pending_payments
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -577,9 +577,9 @@ SPEC_FUNCTION process_builder_pending_payments
     bl      lantern_copy
     ADDQ    x0, x19, BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem
     MOVQ    x1, SLOTS_PER_EPOCH * BuilderPendingPayment__mem    /* [SLOTS_PER_EPOCH:]: empty payments */
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE (16 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END process_builder_pending_payments

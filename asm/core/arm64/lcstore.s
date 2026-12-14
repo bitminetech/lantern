@@ -431,13 +431,13 @@ END_FUNCTION lantern_lc_committee
  * digest, L + 64 the chunks.
  */
 LOCAL_FUNCTION lantern_lc_beacon_root
-    ENTER 320
+    ENTER (320 + 16)
     mov     x19, x0
     mov     x20, x1
     add     x21, sp, #(L + 64)
     mov     x0, x21
     mov     x1, #256
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 320)
     ldr     x9, [x19]                       /* slot, proposer_index, then the three roots */
     str     x9, [x21]
     ldr     x9, [x19, #8]
@@ -467,7 +467,7 @@ LOCAL_FUNCTION lantern_lc_beacon_root
     lsr     x22, x22, #1
     cbnz    x22, 1b
     COPY32  x20, x21
-    LEAVE 320
+    LEAVE (320 + 16)
 END_FUNCTION lantern_lc_beacon_root
 
 /*
@@ -477,14 +477,14 @@ END_FUNCTION lantern_lc_beacon_root
  * ByteList of the zero bytes.
  */
 LOCAL_FUNCTION lantern_lc_empty_header
-    ENTER 144
+    ENTER (144 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x22, x2
     mov     x23, x3
     add     x0, sp, #L
     mov     x1, #144
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 144)
     mov     x9, #136
     mov     x10, #24
     mov     x11, #112
@@ -509,7 +509,7 @@ LOCAL_FUNCTION lantern_lc_empty_header
     mov     x15, x20
     FORK_CALL upgrade_lc_header
     mov     x0, x21
-    LEAVE 144
+    LEAVE (144 + 16)
 END_FUNCTION lantern_lc_empty_header
 
 /*
@@ -522,7 +522,7 @@ END_FUNCTION lantern_lc_empty_header
  * config, L + 8 scratch.
  */
 LOCAL_FUNCTION lantern_lc_make_update
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -615,14 +615,14 @@ LOCAL_FUNCTION lantern_lc_make_update
     b       6f
 5:  add     x0, x26, #LcUpdate_finality_branch  /* no finalized block: the empty header, a zero branch */
     mov     x1, #LC_FINALITY_BRANCH_ROOM
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 16)
 6:  mov     x0, x19
     mov     x1, x27
     ldp     x2, x3, [sp, #L]
     bl      lantern_lc_empty_header
     str     x0, [x26, #LcUpdate_finalized_header]
 7:  mov     x0, x25
-    LEAVE 16
+    LEAVE (16 + 16)
 END_FUNCTION lantern_lc_make_update
 
 /*
@@ -773,7 +773,7 @@ END_FUNCTION lantern_lc_better
  * bytes, L + 24 the root, L + 56 the parent's reference, L + 64 the update, L + 72 the header.
  */
 LOCAL_FUNCTION lantern_lc_add_block
-    ENTER 80
+    ENTER (NODE_FORK_LOCALS + 80 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -809,7 +809,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     b.hi    96f
     ldr     x0, [x9, x11]
 5:  mov     x1, x20
-    bl      lantern_node_fork
+    NODE_FORK (L + (80 + 16))
     mov     x26, x0
     mov     x0, x19                         /* the header */
     mov     x1, #LC_PART_HEADERS
@@ -855,7 +855,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     bl      lantern_lc_at
     mov     x25, x0
     MOVQ    x1, LcBlock__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 80)
     add     x9, x25, #LcBlock_root
     add     x10, sp, #(L + 24)
     COPY32  x9, x10
@@ -988,22 +988,22 @@ LOCAL_FUNCTION lantern_lc_add_block
     add     x9, x9, #1
     str     x9, [x19, #LcStore_blocks]
     mov     x0, #LANTERN_OK
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 90: ldr     x9, [sp, #(L + 72)]             /* a status: the header's record is free again */
     str     xzr, [x9]
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 94: ldr     x9, [sp, #(L + 72)]
     str     xzr, [x9]
     mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 95: ldr     x9, [sp, #(L + 72)]
     str     xzr, [x9]
     mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 END_FUNCTION lantern_lc_add_block
 
 /*
@@ -1206,7 +1206,7 @@ END_FUNCTION lantern_lc_store_size
  * its LcFinalized. Locals: L the size.
  */
 FUNCTION lantern_lc_store_init
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1230,7 +1230,7 @@ FUNCTION lantern_lc_store_init
     add     x0, x24, #8                     /* every field 0, every record LC_FREE */
     ldr     x1, [sp, #L]
     sub     x1, x1, #8
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     add     x0, x24, #LcStore_room
     mov     x1, x19
     mov     x2, #LcRoom__mem
@@ -1277,9 +1277,9 @@ FUNCTION lantern_lc_store_init
     mov     x1, x26
     bl      lantern_lc_add_bootstrap
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-99: LEAVE 16
+99: LEAVE (16 + 16)
 END_FUNCTION lantern_lc_store_init
 
 /*
@@ -1288,7 +1288,7 @@ END_FUNCTION lantern_lc_store_init
  * bytes. Locals: L the size.
  */
 FUNCTION lantern_lc_store_copy
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1348,14 +1348,14 @@ FUNCTION lantern_lc_store_copy
     mul     x1, x9, x25
     sub     x1, x1, x26
     add     x0, x24, x26
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
 4:  add     x22, x22, #1
     cmp     x22, #LC_PART_UPDATES
     b.ls    2b
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-99: LEAVE 16
+99: LEAVE (16 + 16)
 END_FUNCTION lantern_lc_store_copy
 
 /* (lc, config, state, block, cache, scratch) -> status: lantern_lc_on_block (light-client.md). */

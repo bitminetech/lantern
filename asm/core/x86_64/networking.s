@@ -37,7 +37,7 @@ SPEC_FUNCTION get_custody_groups
 3:  cmp     %r12, %r13                      # while len(custody_groups) < custody_group_count
     jae     6f
     lea     L(%rsp), %rdi                   # sha256(uint_to_bytes(current_id))
-    mov     $32, %esi
+    ADDRESS %rsi, .Lsha256_length_32
     lea     (L + 32)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 32)(%rsp), %rax            # bytes_to_uint64(digest[0:8]) % NUMBER_OF_CUSTODY_GROUPS
@@ -116,25 +116,29 @@ SPEC_END compute_columns_for_custody_group
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
-/* rax = the free SeenKey entries of seen rdi. A leaf. */
+/* rdi = SeenKeyRoomView, rsi = output u64. A leaf. */
 LOCAL_FUNCTION lantern_seen_key_room
     UNWIND_END_PROLOGUE
-    mov     Seen_bits(%rdi), %rax
-    sub     Seen_keys(%rdi), %rax
+    mov     SeenKeyRoomView_bits_offset(%rdi), %rax
+    sub     SeenKeyRoomView_keys_offset(%rdi), %rax
     shr     $5, %rax
-    sub     (Seen_keys + 8)(%rdi), %rax
+    sub     SeenKeyRoomView_keys_count(%rdi), %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_key_room
 
-/* rax = the free SeenBits entries of seen rdi. A leaf; uses rcx, rdx. */
+/* SeenBitsRoomView and output u64 pointers. The leaf returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_bits_room
     UNWIND_END_PROLOGUE
-    mov     Seen_blocks(%rdi), %rax
-    sub     Seen_bits(%rdi), %rax
+    mov     SeenBitsRoomView_blocks_offset(%rdi), %rax
+    sub     SeenBitsRoomView_bits_offset(%rdi), %rax
     xor     %edx, %edx
     mov     $SeenBits__mem, %ecx
     div     %rcx
-    sub     (Seen_bits + 8)(%rdi), %rax
+    sub     SeenBitsRoomView_bits_count(%rdi), %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_bits_room
 
@@ -205,7 +209,7 @@ LOCAL_FUNCTION lantern_seen_add_bits
     mov     %r10, 0(%rsp)
     lea     SeenBits_bits(%r10), %rdi
     mov     $SEEN_BITS_BYTES, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (32)
     mov     0(%rsp), %rdi
     add     $SeenBits_bits, %rdi
     mov     8(%rsp), %rsi
@@ -393,16 +397,17 @@ LOCAL_FUNCTION lantern_is_future_epoch
     ret
 END_FUNCTION lantern_is_future_epoch
 
-/* rax = compute_start_slot_at_epoch(finalized epoch of store rdi), UINT64_MAX when it does not fit. A leaf; uses rcx. */
+/* rdi: finalized epoch, rsi: slot output. Both point to one u64. */
 LOCAL_FUNCTION lantern_finalized_slot
     UNWIND_END_PROLOGUE
-    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rdi), %rax
+    mov     (%rdi), %rax
     mov     %rax, %rcx
-    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rcx
-    jnz     9f
     shl     $LOG2_SLOTS_PER_EPOCH, %rax
-    ret
-9:  mov     $-1, %rax
+    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rcx
+    jz      9f
+    mov     $-1, %rax
+9:  mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_finalized_slot
 
@@ -760,8 +765,10 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
     jnz     7f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.voluntary_exit_indices.add(validator_index)
+    lea     Seen_keys(%rbx), %rdi           # seen.voluntary_exit_indices.add(validator_index)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -850,8 +857,10 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     je      22f
     mov     %rax, %r13
     jmp     21b
-22: mov     %rbx, %rdi                      # seen.proposer_slashing_indices.add(proposer_index)
+22: lea     Seen_keys(%rbx), %rdi           # seen.proposer_slashing_indices.add(proposer_index)
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -903,7 +912,7 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     cmpb    $BLS_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%rcx)  # [REJECT] BLS withdrawal credentials
     jne     5f
     lea     (SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)(%r12), %rdi
-    mov     $48, %esi
+    ADDRESS %rsi, .Lsha256_length_48
     lea     (L + 8)(%rsp), %rdx
     call    lantern_sha256_short                    # [REJECT] withdrawal_credentials[1:] == sha256(pubkey)[1:]
     movb    $BLS_WITHDRAWAL_PREFIX, (L + 8)(%rsp)
@@ -931,8 +940,10 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     jnz     7f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.bls_to_execution_change_indices.add(validator_index)
+    lea     Seen_keys(%rbx), %rdi           # seen.bls_to_execution_change_indices.add(validator_index)
+    lea     (L + 80)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 80)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1098,8 +1109,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     test    %rax, %rax
     jnz     6f
 .endif
-    mov     %rbx, %rdi                      # seen.attestation_validator_epochs.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.attestation_validator_epochs.add(...)
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 48)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1265,8 +1278,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     CHECK_RESULT L, 7f, 8f
     test    %rdx, %rdx
     jz      4f
-    mov     %rbx, %rdi                      # seen.attestation_validator_epochs.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.attestation_validator_epochs.add(...)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1462,7 +1477,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     je      5f
     mov     S10(%rsp), %rdi                 # [REJECT] is_aggregator(state, slot, index, selection_proof)
     add     $AggregateAndProof_selection_proof, %rdi
-    mov     $96, %esi
+    ADDRESS %rsi, .Lsha256_length_96
     lea     (L + 104)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 64)(%rsp), %rcx
@@ -1570,12 +1585,16 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     test    %rax, %rax
     jnz     6f
 .endif
-    mov     %rbx, %rdi                      # seen: the aggregator epoch and the bits of the data root
+    lea     Seen_keys(%rbx), %rdi           # seen: the aggregator epoch and the bits of the data root
+    lea     (L + 160)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 160)(%rsp), %rax
     test    %rax, %rax
     jz      9f
-    mov     %rbx, %rdi
+    lea     Seen_bits(%rbx), %rdi
+    lea     (L + 160)(%rsp), %rsi
     call    lantern_seen_bits_room
+    mov     (L + 160)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1712,8 +1731,10 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     jnz     7f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.sync_message_validator_slots.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.sync_message_validator_slots.add(...)
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1795,7 +1816,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
 2:  test    %eax, %eax
     jz      5f
     lea     (SignedContributionAndProof_message + ContributionAndProof_selection_proof)(%r12), %rdi
-    mov     $96, %esi                       # [REJECT] is_sync_committee_aggregator(selection_proof)
+    ADDRESS %rsi, .Lsha256_length_96                       # [REJECT] is_sync_committee_aggregator(selection_proof)
     lea     (L + 32)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 32)(%rsp), %rax
@@ -1912,12 +1933,16 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     jnz     7f
     cmpq    $0, (L + 184)(%rsp)
     je      5f
-    mov     %rbx, %rdi                      # seen: the aggregator slot and the bits of the contribution
+    lea     Seen_keys(%rbx), %rdi           # seen: the aggregator slot and the bits of the contribution
+    lea     (L + 208)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 208)(%rsp), %rax
     test    %rax, %rax
     jz      9f
-    mov     %rbx, %rdi
+    lea     Seen_bits(%rbx), %rdi
+    lea     (L + 208)(%rsp), %rsi
     call    lantern_seen_bits_room
+    mov     (L + 208)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -2187,8 +2212,10 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     inc     %r13
     cmpq    $0, (L + 56)(%rsp)
     je      26b
-    mov     %rbx, %rdi                      # seen.attester_slashing_indices.update(slashable_indices)
+    lea     Seen_keys(%rbx), %rdi           # seen.attester_slashing_indices.update(slashable_indices)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     cmp     (L + 40)(%rsp), %rax
     jb      9f
     xor     %r13d, %r13d
@@ -2266,8 +2293,16 @@ SPEC_FUNCTION \name
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 32)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     cmp     %rax, BeaconBlock_slot(%r15)
     jbe     4f
     mov     %rbp, %rdi                      # [IGNORE] the parent has been seen
@@ -2394,8 +2429,10 @@ SPEC_FUNCTION \name
     mov     (L + 32)(%rsp), %rax
     cmp     BeaconBlock_proposer_index(%r15), %rax
     jne     5f
-    mov     %rbx, %rdi                      # seen.proposer_slots.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.proposer_slots.add(...)
+    lea     (L + 80)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 80)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -2453,8 +2490,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 32)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     cmp     %rax, BeaconBlock_slot(%r15)
     jbe     4f
     PART    %rdi, %rax, %r15, BeaconBlock_body  # [REJECT] verify_block_body_operation_limits(block.body)
@@ -2543,8 +2588,10 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mov     S9(%rsp), %rcx
     add     $BeaconState_latest_block_hash, %rcx
     NE32    %rax, %rcx, 5f
-2:  mov     %rbx, %rdi                      # seen.proposer_slots.add(...)
+2:  lea     Seen_keys(%rbx), %rdi           # seen.proposer_slots.add(...)
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 64)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -2728,7 +2775,7 @@ LOCAL_FUNCTION lantern_commitments_in_body
     add     $32, %rdi
     COPY32  %rdi, %rax
 21: lea     (L + 32)(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     L(%rsp), %rdx
     call    lantern_sha256_short
     inc     %r13
@@ -2900,21 +2947,28 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 /*
  * The time checks of a sidecar before its Seen check (networking.md): rax = 1 when the BeaconBlockHeader at rax
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes rbp store, r13
- * current_time_ms. Uses rcx, rdx, rsi, rdi, r8.
+ * current_time_ms. Locals: rsp+0 the header slot, rsp+8 the finalized slot.
  */
 LOCAL_FUNCTION lantern_sidecar_time
     FRAME 16
     mov     BeaconBlockHeader_slot(%rax), %rsi
+    mov     %rsi, 0(%rsp)
     mov     %rbp, %rdi
     mov     %r13, %rdx
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     1f
-    mov     %rbp, %rdi
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     8(%rsp), %rsi
     call    lantern_finalized_slot
-    cmp     %rax, %rsi
+    mov     8(%rsp), %rax
+    cmp     $-1, %rax
+    je      2f                              # defer overflow to lantern_header_checks
+    cmp     %rax, 0(%rsp)
     setbe   %al
     movzx   %al, %eax
+    jmp     1f
+2:  xor     %eax, %eax
 1:  UNFRAME 16
 END_FUNCTION lantern_sidecar_time
 
@@ -2935,8 +2989,18 @@ LOCAL_FUNCTION lantern_header_checks
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     24(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     24(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %edx
+    xor     %eax, %eax
+    xor     %ecx, %ecx
+    jmp     7f
+90:
     mov     16(%rsp), %rcx
     cmp     %rax, (SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(%rcx)
     jbe     4f
@@ -3034,13 +3098,13 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     mov     %rsi, %rbp
     lea     L(%rsp), %rdi
     mov     $64, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 112)
     lea     L(%rsp), %rdi
     lea     BlobSidecar_kzg_commitment(%rbx), %rsi
     mov     $48, %edx
     call    lantern_copy
     lea     L(%rsp), %rdi                   # hash_tree_root(Bytes48): its two chunks
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
     movq    $KZG_COMMITMENT_INCLUSION_PROOF_DEPTH, (L + 96)(%rsp)
@@ -3152,8 +3216,10 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     mov     (L + 40)(%rsp), %rax
     cmp     BeaconBlockHeader_proposer_index(%rcx), %rax
     jne     5f
-    mov     %rbx, %rdi                      # seen.blob_sidecar_tuples.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.blob_sidecar_tuples.add(...)
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 48)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     S9(%rsp), %rax
@@ -3257,8 +3323,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     (L + 40)(%rsp), %rax
     cmp     BeaconBlockHeader_proposer_index(%rcx), %rax
     jne     5f
-    mov     %rbx, %rdi                      # seen.data_column_sidecar_tuples.add(...)
+    lea     Seen_keys(%rbx), %rdi           # seen.data_column_sidecar_tuples.add(...)
+    lea     (L + 48)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 48)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     S9(%rsp), %rax
@@ -3443,8 +3511,16 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     call    lantern_is_future_slot
     test    %rax, %rax
     jnz     4f
-    mov     %rbp, %rdi                      # [IGNORE] its slot is after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 40)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 40)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     mov     S9(%rsp), %rcx
     cmp     %rax, (PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(%rcx)
     jbe     4f
@@ -3500,7 +3576,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     %rax, %r15
     lea     (L + 16)(%rsp), %rdi            # [IGNORE] the first sidecar for (beacon_block_root, index)
     mov     $SeenRoot__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 144)
     movq    $SEEN_ROOT_COLUMN, (L + 16 + SeenRoot_kind)(%rsp)
     mov     DataColumnSidecar_index(%r12), %rax
     mov     %rax, (L + 16 + SeenRoot_index)(%rsp)

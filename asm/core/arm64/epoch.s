@@ -289,15 +289,29 @@ SPEC_END process_inactivity_updates
 
 /* ---------------------------------------------------------------- Rewards and penalties */
 
-/* Write count n to an output IndexList and zero its n entries. list x0, n x1. Uses x0-x3. */
+/* n points to a u64 entry count. list starts with an accurate accessible-size word. */
 LOCAL_FUNCTION lantern_zero_deltas
-    UNWIND_END_PROLOGUE
-    mov     x2, #LIST_FIXED
-    str     x2, [x0, #LIST_OFFSET]
-    str     x1, [x0, #LIST_COUNT]
-    add     x0, x0, #LIST_FIXED
-    lsl     x1, x1, #3
-    b       lantern_zero
+    FRAME   16
+    ldr     x2, [x0]
+    mov     x3, #VALIDATOR_REGISTRY_LIMIT
+    cmp     x3, x2
+    b.lo    1f
+    lsl     x3, x2, #3
+    add     x4, x3, #LIST_FIXED
+    ldr     x5, [x1, #LIST_SIZE]
+    cmp     x5, x4
+    b.lo    2f
+    mov     x4, #LIST_FIXED
+    stp     x4, x2, [x1, #LIST_OFFSET]
+    str     x3, [sp, #16]
+    add     x0, sp, #16
+    add     x1, x1, #LIST_FIXED
+    bl      lantern_zero
+    b       3f
+1:  mov     x0, #LANTERN_INVALID_INDEX
+    b       3f
+2:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+3:  UNFRAME 16
 END_FUNCTION lantern_zero_deltas
 
 .if FORK >= FORK_ALTAIR
@@ -325,12 +339,14 @@ SPEC_FUNCTION get_flag_index_deltas
     ldr     x10, [x23, #LIST_SIZE]
     cmp     x10, x9
     b.lo    9f
-    mov     x0, x22
-    mov     x1, x24
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x22
     bl      lantern_zero_deltas
-    mov     x0, x23
-    mov     x1, x24
+    cbnz    x0, 8f
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x23
     bl      lantern_zero_deltas
+    cbnz    x0, 8f
     ldr     x9, [x21]
     str     x9, [sp, #(L + 88)]             /* the scratch size on entry */
     mov     x0, x19
@@ -475,12 +491,14 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     ldr     x10, [x23, #LIST_SIZE]
     cmp     x10, x9
     b.lo    9f
-    mov     x0, x22
-    mov     x1, x24
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x22
     bl      lantern_zero_deltas
-    mov     x0, x23
-    mov     x1, x24
+    cbnz    x0, 8f
+    ADDQ    x0, x19, BeaconState_validators + 8
+    mov     x1, x23
     bl      lantern_zero_deltas
+    cbnz    x0, 8f
     ldr     x9, [x21]
     str     x9, [sp, #(L + 40)]             /* the scratch size on entry */
     mov     x0, x19
@@ -1584,7 +1602,7 @@ SPEC_END process_historical_summaries_update
 .if FORK >= FORK_ALTAIR
 /* x19 state, x20 result. previous_epoch_participation = current; current = zeros, one per validator. */
 SPEC_FUNCTION process_participation_flag_updates
-    ENTER 16
+    ENTER (16 + 16)
     mov     x19, x0
     mov     x20, x3
     PART    x1, x9, x19, BeaconState_current_epoch_participation
@@ -1596,10 +1614,10 @@ SPEC_FUNCTION process_participation_flag_updates
     STQ     x9, x19, BeaconState_current_epoch_participation + 8
     PART    x0, x10, x19, BeaconState_current_epoch_participation
     mov     x1, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 16)
     str     xzr, [x20]
     mov     x0, #LANTERN_OK
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END process_participation_flag_updates
 .endif
 

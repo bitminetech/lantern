@@ -3,6 +3,15 @@
  * docs/reference/app.md). Included once by app.s. The same on every ISA.
  */
 
+/* log2(SLOTS_PER_EPOCH) for the two supported presets. */
+.if SLOTS_PER_EPOCH == 32
+.set APP_FORK_EPOCH_SHIFT, 5
+.elseif SLOTS_PER_EPOCH == 8
+.set APP_FORK_EPOCH_SHIFT, 3
+.else
+.error "unsupported SLOTS_PER_EPOCH for lantern_app_fork"
+.endif
+
 /*
  * The App: the state of lantern_app_main, in memory from lantern_shell_map. Pairs are an address
  * and a size. The functions of app.s read it from the App register (x19, rbx, s1).
@@ -144,6 +153,7 @@
 .set APP_SIG_JOBS, 16                       /* the jobs of a batch at most */
 .set APP_SIG_SCRATCH, 8448                  /* a job's scratch: CRYPTO_BLS_SCRATCH and a message of 32 bytes */
 .set APP_SIZE, (APP_SIGS + 16 + APP_SIG_JOBS * APP_SIG_SCRATCH + 4095) & ~4095
+.set APP_ANCHOR_FILE_MAX, 0x5555555554ffffff  /* floor((UINT64_MAX - 16 MiB) / 3) */
 .set APP_BLOCK_BYTES, 1 << 16               /* the anchor block */
 .set APP_BUF_ENTRY, 24                      /* a BufferId table entry: id, address, size */
 .set APP_BUFS_CAP, 64                      /* the BufferId table's first room; it doubles when full */

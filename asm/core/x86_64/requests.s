@@ -169,7 +169,7 @@ SPEC_FUNCTION process_bls_to_execution_change
     cmpb    $BLS_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%r15)  # assert prefix == BLS_WITHDRAWAL_PREFIX
     jne     6f
     lea     (SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)(%rbp), %rdi
-    mov     $48, %esi
+    ADDRESS %rsi, .Lsha256_length_48
     lea     L(%rsp), %rdx
     call    lantern_sha256_short                    # assert withdrawal_credentials[1:] == sha256(from_bls_pubkey)[1:]
     movb    $BLS_WITHDRAWAL_PREFIX, L(%rsp) # the digest with its first byte set to the prefix just checked
@@ -501,7 +501,7 @@ SPEC_FUNCTION queue_excess_active_balance
     call    lantern_copy
     lea     (L + PendingDeposit_signature)(%rsp), %rdi  # G2_POINT_AT_INFINITY
     mov     $96, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 192)
     movb    $0xc0, (L + PendingDeposit_signature)(%rsp)
     movq    $GENESIS_SLOT, (L + PendingDeposit_slot)(%rsp)
     mov     %rbx, %rdi

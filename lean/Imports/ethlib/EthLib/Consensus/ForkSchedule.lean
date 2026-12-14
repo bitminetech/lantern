@@ -1,0 +1,224 @@
+module
+
+public import EthLib.Base.Fork
+public import EthLib.Consensus.Config
+public import EthLib.Consensus.Preset
+
+/-!
+# `Consensus.ForkSchedule`
+
+A configuration gives the first epoch and the version of each fork of the consensus layer.
+
+The fork at an epoch is the latest of these forks whose first epoch is at or before it.
+
+From Fulu on, the blob schedule raises the most blobs in a block at given epochs.
+
+Such a change is not a fork of the consensus layer.
+
+So the fork at an epoch is never one of BPO1 to BPO5, and the version of each is that of Fulu.
+
+From Gloas, the largest blob limit bounds the size of a data column sidecar.
+
+From Gloas on, a gas limit schedule recommends a gas limit at given epochs, without a validity rule.
+-/
+
+@[expose] public section
+
+namespace EthLib.Base.Fork
+
+/-- From Phase 0, the consensus fork in force at a fork: the latest consensus fork at or before it.
+
+[EIP-7892] keeps the fork version of a BPO fork that of the fork that it applies to.
+
+[EIP-7892]: https://eips.ethereum.org/EIPS/eip-7892#modified-compute_fork_digest -/
+def consensus (fork : Fork) : Fork :=
+  -- From the latest consensus fork down, the first at or before the fork.
+  --
+  -- A fork of only the execution layer keeps the consensus fork before it.
+  --
+  -- So does a fork of only the blob schedule: BPO1 to BPO5 are Fusaka on the consensus layer.
+  if hegota ≤ fork then hegota
+  else if glamsterdam ≤ fork then glamsterdam
+  else if fusaka ≤ fork then fusaka
+  else if pectra ≤ fork then pectra
+  else if dencun ≤ fork then dencun
+  else if shapella ≤ fork then shapella
+  else if bellatrix ≤ fork then bellatrix
+  else if altair ≤ fork then altair
+  -- Before Phase 0 there is no beacon chain, and Phase 0 stands for it.
+  else phase0
+
+end EthLib.Base.Fork
+
+namespace EthLib.Consensus
+
+open Base
+
+namespace Config
+
+/-- The fork of the consensus layer at an epoch.
+
+It is the latest consensus fork whose first epoch is at or before the epoch. -/
+def forkAtEpoch (config : Config) (epoch : Epoch) : Fork :=
+  -- From the latest fork down, the first whose fork epoch is at most the epoch.
+  if config.HEZE_FORK_EPOCH ≤ epoch then .hegota
+  else if config.GLOAS_FORK_EPOCH ≤ epoch then .glamsterdam
+  else if config.FULU_FORK_EPOCH ≤ epoch then .fusaka
+  else if config.ELECTRA_FORK_EPOCH ≤ epoch then .pectra
+  else if config.DENEB_FORK_EPOCH ≤ epoch then .dencun
+  else if config.CAPELLA_FORK_EPOCH ≤ epoch then .shapella
+  else if config.BELLATRIX_FORK_EPOCH ≤ epoch then .bellatrix
+  else if config.ALTAIR_FORK_EPOCH ≤ epoch then .altair
+  else .phase0
+
+/-- The version of a fork: that of the consensus fork in force at it. -/
+def forkVersion (config : Config) (fork : Fork) : Version :=
+  -- A fork that changes only the execution layer, or only the blob schedule, keeps that version.
+  --
+  -- The configuration lists the forks up to Heze, the last fork on the timeline.
+  match fork.consensus with
+  | .altair => config.ALTAIR_FORK_VERSION
+  | .bellatrix => config.BELLATRIX_FORK_VERSION
+  | .shapella => config.CAPELLA_FORK_VERSION
+  | .dencun => config.DENEB_FORK_VERSION
+  | .pectra => config.ELECTRA_FORK_VERSION
+  | .fusaka => config.FULU_FORK_VERSION
+  | .glamsterdam => config.GLOAS_FORK_VERSION
+  | .hegota => config.HEZE_FORK_VERSION
+  -- Phase 0 has the genesis version.
+  | _ => config.GENESIS_FORK_VERSION
+
+/-- The version of the fork at an epoch. -/
+def computeForkVersion (config : Config) (epoch : Epoch) : Version :=
+  -- The version of the fork at the epoch.
+  config.forkVersion (config.forkAtEpoch epoch)
+
+/-- The consensus fork after a consensus fork, with its first epoch. -/
+def nextFork (config : Config) : Fork → Option (Fork × Epoch)
+  -- Each consensus fork to the next, with the fork epoch of the configuration.
+  | .phase0 => some (.altair, config.ALTAIR_FORK_EPOCH)
+  | .altair => some (.bellatrix, config.BELLATRIX_FORK_EPOCH)
+  | .bellatrix => some (.shapella, config.CAPELLA_FORK_EPOCH)
+  | .shapella => some (.dencun, config.DENEB_FORK_EPOCH)
+  | .dencun => some (.pectra, config.ELECTRA_FORK_EPOCH)
+  | .pectra => some (.fusaka, config.FULU_FORK_EPOCH)
+  | .fusaka => some (.glamsterdam, config.GLOAS_FORK_EPOCH)
+  | .glamsterdam => some (.hegota, config.HEZE_FORK_EPOCH)
+  -- Heze has none yet.
+  --
+  -- A fork that is not a consensus fork has none: no state is of it, so nothing upgrades from it.
+  --
+  -- So BPO1 to BPO5, which are Fusaka on the consensus layer, start no upgrade of the state.
+  --
+  -- The node record still counts them as next forks, since the fork digest changes at each.
+  | _ => none
+
+end Config
+
+/-- From Fulu: the blob limit in force at an epoch, with the epoch from which it holds. -/
+structure BlobParameters where
+  /-- The first epoch of the limit. -/
+  epoch : Epoch
+  /-- The most blobs in one block. -/
+  maxBlobsPerBlock : UInt64
+  deriving DecidableEq, Repr
+
+/-- The entry of a schedule with the latest first epoch at or before an epoch.
+
+Among entries with that same first epoch, the first in the schedule wins. -/
+def latestStarted {α : Type} (first : α → Epoch) (entries : List α) (epoch : Epoch) :
+    Option α :=
+  -- The merge sort is stable, so entries with equal epochs keep their order.
+  (entries.mergeSort fun a b => first b ≤ first a).find? (first · ≤ epoch)
+
+namespace Config
+
+/-- From Fulu: the blob limit at an epoch.
+
+It is the limit of the schedule entry with the latest first epoch at or before the epoch.
+
+Among entries with that same first epoch, the first in the schedule wins.
+
+With no such entry, the limit of Electra holds, from the first epoch of Electra.
+
+[EIP-7892] adds the schedule.
+
+[EIP-7892]: https://eips.ethereum.org/EIPS/eip-7892#consensus-layer-configuration
+-/
+def getBlobParameters (config : Config) (epoch : Epoch) : BlobParameters :=
+  -- The entry with the latest first epoch at or before the epoch, as EIP-7892 specifies.
+  match latestStarted (·.EPOCH) config.BLOB_SCHEDULE epoch with
+  | some entry => ⟨entry.EPOCH, entry.MAX_BLOBS_PER_BLOCK⟩
+  -- Else the limit of Electra, from the first epoch of Electra.
+  | none => ⟨config.ELECTRA_FORK_EPOCH, config.MAX_BLOBS_PER_BLOCK_ELECTRA⟩
+
+/-- The largest blob limit, among the limit of Electra and the limits of the schedule.
+
+It need not be the limit at the current epoch. -/
+def largestBlobLimit (config : Config) : UInt64 :=
+  -- The maximum of `MAX_BLOBS_PER_BLOCK_ELECTRA` and every limit of the schedule.
+  config.BLOB_SCHEDULE.foldl (fun largest entry => max largest entry.MAX_BLOBS_PER_BLOCK)
+    config.MAX_BLOBS_PER_BLOCK_ELECTRA
+
+/-- From Fulu: whether the blob schedule of a configuration meets the rules of Fulu.
+
+[EIP-7892] adds the schedule, with entries after Electra.
+
+The Fulu configuration states the rules.
+
+[EIP-7892]: https://eips.ethereum.org/EIPS/eip-7892#consensus-layer-configuration -/
+def blobScheduleValid (preset : Preset) (config : Config) : Bool :=
+  -- A schedule that breaks one of these rules makes the configuration invalid.
+  --
+  -- The schedule may be empty.
+  --
+  -- Increasing order of epoch is only recommended, so any order passes.
+  --
+  -- Fulu: no two entries share an epoch.
+  decide (config.BLOB_SCHEDULE.map (·.EPOCH)).Nodup &&
+    config.BLOB_SCHEDULE.all fun entry =>
+      -- Fulu: each entry starts at or after the first epoch of Fulu.
+      config.FULU_FORK_EPOCH ≤ entry.EPOCH &&
+        -- Fulu: the limit of each entry is at most the number of blob commitments in a block.
+        entry.MAX_BLOBS_PER_BLOCK ≤ preset.MAX_BLOB_COMMITMENTS_PER_BLOCK
+
+/-- From Gloas: the gas limit that the schedule recommends at an epoch, if any.
+
+It is the limit of the entry with the latest first epoch at or before the epoch.
+
+With no such entry, the schedule recommends nothing.
+
+[EIP-8261] adds the schedule, which changes no validity rule.
+
+The EIP also has clients ignore the schedule for duties before the first epoch of Gloas.
+
+Every entry starts at or after that epoch, so the schedule recommends nothing before it anyway.
+
+[EIP-8261]: https://eips.ethereum.org/EIPS/eip-8261#gas-limit-schedule
+-/
+def getScheduledGasLimit (config : Config) (epoch : Epoch) : Option UInt64 :=
+  -- The limit of the entry with the latest start at or before the epoch, as EIP-8261 says.
+  (latestStarted (·.EPOCH) config.GAS_LIMIT_SCHEDULE epoch).map (·.GAS_LIMIT)
+
+/-- From Gloas: whether the gas limit schedule of a configuration meets the rules of Gloas.
+
+[EIP-8261] adds the schedule and ignores it before Gloas.
+
+The Gloas configuration states the rules.
+
+[EIP-8261]: https://eips.ethereum.org/EIPS/eip-8261#gas-limit-schedule -/
+def gasLimitScheduleValid (config : Config) : Bool :=
+  -- A schedule that breaks one of these rules makes the configuration invalid.
+  --
+  -- The schedule may be empty.
+  --
+  -- Increasing order of epoch is only recommended, so any order passes.
+  --
+  -- Gloas: no two entries share an epoch.
+  decide (config.GAS_LIMIT_SCHEDULE.map (·.EPOCH)).Nodup &&
+    -- Gloas: each entry starts at or after the first epoch of Gloas, so none is left to ignore.
+    config.GAS_LIMIT_SCHEDULE.all fun entry => config.GLOAS_FORK_EPOCH ≤ entry.EPOCH
+
+end Config
+
+end EthLib.Consensus

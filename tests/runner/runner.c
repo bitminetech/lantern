@@ -760,7 +760,10 @@ static uint64_t current_case_len;
 
 /* The next case: its name (not zero ended) and its parts map. */
 static tv next_case(case_file *f, const char **name, uint64_t *name_len) {
-    if (committee_cache) CALL(LF(committee_cache_init), &committee_validators, committee_cache);
+    if (committee_cache && CALL(LF(committee_cache_init), &committee_validators, committee_cache) != 0) {
+        fprintf(stderr, "committee_cache_init status before vector case\n");
+        exit(2);
+    }
     *name_len = rd64(f->data + f->at);
     *name = (const char *)(f->data + f->at + 8);
     NOTE_CASE(*name, *name_len);
@@ -1159,7 +1162,10 @@ static void load_config(const char *dir) {
         }
         wr64(state_cache + 16, (uint64_t)(uintptr_t)runner_pool);
     }
-    CALL(LF(committee_cache_size), &committee_validators, &csize);
+    if (CALL(LF(committee_cache_size), &committee_validators, &csize) != 0) {
+        fprintf(stderr, "committee_cache_size status\n");
+        exit(2);
+    }
     committee_cache = buffer(csize);
     wr64(committee_cache, csize);
     if (CALL(LF(committee_cache_init), &committee_validators, committee_cache) != 0) {
@@ -1168,7 +1174,10 @@ static void load_config(const char *dir) {
     }
     wr64(config + CONFIG_COMMITTEE_CACHE, (uint64_t)(uintptr_t)committee_cache);
 #ifndef BLS_OFF /* the spec's tests with signatures off check no key: no PubkeyCache there (block-processing.md) */
-    CALL(LF(pubkey_cache_size), &committee_validators, &csize);
+    if (CALL(LF(pubkey_cache_size), &committee_validators, &csize) != 0) {
+        fprintf(stderr, "pubkey_cache_size status\n");
+        exit(2);
+    }
     uint8_t *pubkey_cache = buffer(csize);
     wr64(pubkey_cache, csize);
     if (CALL(LF(pubkey_cache_init), &committee_validators, pubkey_cache) != 0) {
@@ -1920,16 +1929,25 @@ static void run_genesis_init(const char *file, case_file *f) {
         if (!why && hlen != 32) why = "eth1_block_hash: not 32 bytes";
         if (!why) {
             uint64_t room[10] = {64, 64, 4, 9000, 64, 64, 4, 4096, 64, 64}, need = 0;
-            CALL(LF(initialize_beacon_state_from_eth1_size), &n, room, &need);
-            uint8_t *state = buffer(need + 4096);
-            wr64(state, need + 4096);
-            uint64_t st = CALL(LF(initialize_beacon_state_from_eth1), hash, &timestamp, deposits ? deposits : state, &n,
-                               room, config, fresh_scratch(), state);
-            if (st != 0) why = "status not 0";
-            else if (!guard_ok(state, need + 4096)) why = "wrote past the state";
-            else if (!guard_ok(scratch_buf, SCRATCH_BYTES)) why = "wrote past the scratch";
-            else state_equals(state, tv_bytes(tv_get(parts, "state"), &qlen), qlen, &why);
-            free(state);
+            uint64_t sizing = CALL(LF(initialize_beacon_state_from_eth1_size), &n, room, &need);
+            if (sizing != 0 || need > SIZE_MAX - 4096 - GUARD) {
+                why = "genesis state sizing failed";
+            } else {
+                uint8_t *state = buffer(need + 4096);
+                wr64(state, need + 4096);
+                uint64_t empty_deposit = 0;
+                const void *entries = deposits ? (const void *)deposits : &empty_deposit;
+                uint64_t st = CALL(LF(initialize_beacon_state_from_eth1), hash, &timestamp, entries, &n,
+                                   room, config, fresh_scratch(), state);
+                if (st != 0) why = "status not 0";
+                else if (!guard_ok(state, need + 4096)) why = "wrote past the state";
+                else if (!guard_ok(scratch_buf, SCRATCH_BYTES)) why = "wrote past the scratch";
+                else {
+                    const uint8_t *expected = tv_bytes(tv_get(parts, "state"), &qlen);
+                    state_equals(state, expected, qlen, &why);
+                }
+                free(state);
+            }
         }
         free(deposits);
         report(file, name, len, why == NULL, why);
@@ -14300,28 +14318,7 @@ static LONG WINAPI crash_report(EXCEPTION_POINTERS *e) {
 #endif
 
 #ifdef LANTERN_SHA_VARIANT
-/* The CPU features of asm-crypto's sha variant (shell.md, The sha variant). */
-#if defined(__x86_64__)
-#include <cpuid.h>
-static int sha_variant_supported(void) {
-    unsigned a, b, c, d;
-    if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & bit_SSSE3)) return 0;
-    if (!__get_cpuid_count(7, 0, &a, &b, &c, &d)) return 0;
-    return (b & bit_SHA) != 0;
-}
-#elif defined(_WIN32)
-static int sha_variant_supported(void) { return IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE) != 0; }
-#elif defined(__APPLE__)
-#include <sys/sysctl.h>
-static int sha_variant_supported(void) {
-    int v = 0;
-    size_t n = sizeof v;
-    return sysctlbyname("hw.optional.arm.FEAT_SHA256", &v, &n, NULL, 0) == 0 && v == 1;
-}
-#else
-#include <sys/auxv.h>
-static int sha_variant_supported(void) { return (getauxval(AT_HWCAP) & (1UL << 6)) != 0; }   /* HWCAP_SHA2 */
-#endif
+#include "sha_variant.h"
 #endif
 
 int main(int argc, char **argv) {

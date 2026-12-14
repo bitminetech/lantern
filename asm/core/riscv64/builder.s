@@ -817,13 +817,13 @@ END_FUNCTION lantern_node_builder_register
 # registered 0), else a new one when the part has room; else none. s1 the node. Locals: the bytes,
 # the index or the entry, the epoch.
 LOCAL_FUNCTION lantern_node_registration_put
-    FRAME 32
+    FRAME (32 + NODE_CURRENT_SLOT_BYTES)
     ld      t0, 8(a0)
     add     t0, a0, t0
     sd      t0, 0(sp)
     sd      a1, 8(sp)
     mv      a0, s2
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (32)
     li      t0, SLOTS_PER_EPOCH
     divu    a0, a0, t0
     sd      a0, 16(sp)
@@ -893,7 +893,7 @@ LOCAL_FUNCTION lantern_node_registration_put
     addi    a1, a1, 36
     li      a2, 48
     call    lantern_copy
-9:  UNFRAME 32
+9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_registration_put
 
 # The table slot of a record's pubkey at key, which has no alignment: its bytes 8 to 16 and 16 to 24, mixed, and the mask. Uses t3-t6.
@@ -946,7 +946,7 @@ LOCAL_FUNCTION lantern_node_registrations_find
     add     s5, s4, t2
     mv      a0, s5
     mv      a1, t1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     mv      a0, s2                          # each record's pubkey: its bytes at 36
     mv      a1, s3
 3:  beqz    a1, 4f

@@ -488,7 +488,14 @@ lantern_get_balance_after_withdrawals(state, validator_index, withdrawals, out) 
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, `state % 8 == 0`, `Fits state (beaconStateMinBytes preset)`, `balances` `PartRef` at `balancesOffset preset` (`0x80138` mainnet, `0x1138` minimal) has 8-byte aligned offset `>= beaconStateMinBytes preset`, and `Fits (state + balances.offset) (8 * balances.count)`.
+- Pass a supported fork (`capella..gloas`), a valid readable 8-byte `u64` pointer (`validator_index`) with `validator_index % 8 == 0`, `Fits validator_index 8`, and `*validator_index < balances.count`, a valid readable `Withdrawals` list pointer (`withdrawals`) with `withdrawals % 8 == 0` and `Fits withdrawals (24 + withdrawals.count * 48)`, and a valid writable 8-byte `u64` output pointer (`out`) with `out % 8 == 0`, `Fits out 8`, and `out` byte-disjoint from `state`, `state.balances`, `validator_index`, and `withdrawals`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `*validator_index` (`+0`) and `withdrawals.count` (`+16`), iterates over each 48-byte `Withdrawal` entry starting at `withdrawals + 24`, adding `withdrawal.amount` (`+40`) whenever `withdrawal.validator_index` (`+8`) equals `*validator_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the running sum overflows `u64`.
+- Reads the `state.balances` `PartRef` (`+0x80138` mainnet / `+0x1138` minimal) and `balances[*validator_index]`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the withdrawn sum exceeds the balance, and otherwise writes `balance - sum` as an 8-byte little-endian `u64` to `out` and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getBalanceAfterWithdrawals` across `mainnet`/`minimal` presets and `capella..gloas` forks.
 
 ### Function never
 
@@ -505,6 +512,16 @@ lantern_get_balance_after_withdrawals(state, validator_index, withdrawals, out) 
 - Symbol: `lantern_<fork>_get_balance_after_withdrawals` in the object of capella to gloas, with `_` before it on macOS; `lantern_get_balance_after_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `validator_index`, `withdrawals`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBalanceAfterWithdrawals.lean`: `Lantern.Reference.GetBalanceAfterWithdrawals.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getBalanceAfterWithdrawals`), with `Lantern.Reference.GetBalanceAfterWithdrawals.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_balance_after_withdrawals.Equal`): `Lantern.X86_64.lantern_get_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14 + 9 * withdrawalsCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal`): `Lantern.ARM64.lantern_get_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (mainnet => 18 | minimal => 14) + 10 * withdrawalsCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_balance_after_withdrawals.Equal`): `Lantern.RISCV64.lantern_get_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 22 + 10 * withdrawalsCount m a`, `stackBound = 0`).
 
 ## Function `lantern_apply_withdrawals`
 
@@ -575,7 +592,17 @@ lantern_update_next_withdrawal_index(state, withdrawals) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supported fork: `capella` through `gloas`.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, 8-byte aligned (`state % 8 == 0`), fitting in 64-bit address space through `next_withdrawal_index + 8` (`Fits state (beaconStateMinBytes preset fork)`).
+- `withdrawals` is a valid `Withdrawals` value (`capella..gloas`, stride 48 bytes), 8-byte aligned (`withdrawals % 8 == 0`), with `count <= MAX_WITHDRAWALS_PER_PAYLOAD` (`16` mainnet, `4` minimal), fitting in 64-bit address space (`Fits withdrawals (24 + count * 48)`), and byte-disjoint from `state` (`Apart state (beaconStateMinBytes preset fork) withdrawals (24 + count * 48)`).
+- If `0 < count`, the last withdrawal's `index` (`u64At m (withdrawals + 24 + (count - 1) * 48)`) is `< 2^64 - 1` so `EthLib.Consensus.updateNextWithdrawalIndex` does not overflow.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `state` regions.
+
+### Function does
+
+- Reads `withdrawals.count` at `withdrawals + 16`.
+- When `count == 0`, leaves `state` unchanged and returns `LANTERN_OK` (`0`).
+- When `0 < count`, reads the last withdrawal's `index` at `withdrawals + 24 + (count - 1) * 48`, writes `last.index + 1` as an 8-byte little-endian `u64` to `state.next_withdrawal_index` (`state + 0x29c268` mainnet / `0x2868` minimal for `capella..fulu`, `state + 0x29c278` mainnet / `0x2878` minimal for `gloas`, matching `EthLib.Consensus.updateNextWithdrawalIndex`), preserves all other bytes in `state`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -592,6 +619,16 @@ lantern_update_next_withdrawal_index(state, withdrawals) -> status
 - Symbol: `lantern_<fork>_update_next_withdrawal_index` in the object of capella to gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateNextWithdrawalIndex.lean`: `Lantern.Reference.UpdateNextWithdrawalIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.updateNextWithdrawalIndex`), with `Lantern.Reference.UpdateNextWithdrawalIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_next_withdrawal_index.Equal`): `Lantern.X86_64.lantern_update_next_withdrawal_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_next_withdrawal_index.Equal`): `Lantern.ARM64.lantern_update_next_withdrawal_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_next_withdrawal_index.Equal`): `Lantern.RISCV64.lantern_update_next_withdrawal_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
 
 ## Function `lantern_update_pending_partial_withdrawals`
 
@@ -657,7 +694,15 @@ lantern_update_next_withdrawal_validator_index(state, withdrawals) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, readable and writable across its fixed prefix (`beaconStateMinBytes preset fork`), 8-byte aligned (`state % 8 = 0`), with `state + beaconStateMinBytes <= 2^64`, for a supported fork in `capella..gloas`.
+- `state.validators_count > 0`.
+- `withdrawals` is a valid 8-byte aligned (`withdrawals % 8 = 0`) `Withdrawals` value with `listCount <= MAX_WITHDRAWALS_PER_PAYLOAD`, readable across `24 + listCount * 48` bytes (`withdrawals + 24 + listCount * 48 <= 2^64`), and disjoint (`Apart`) from `state`.
+- When `listCount = MAX_WITHDRAWALS_PER_PAYLOAD`, `last_validator_index + 1 < 2^64`; otherwise `state.next_withdrawal_validator_index + MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP < 2^64`.
+
+### Function does
+
+- Updates `state.next_withdrawal_validator_index` (`offset +0x81270`/`+0x81280` on `mainnet`, `+0x3870`/`+0x3880` on `minimal`) to match `EthLib.Consensus.Transition.Withdrawals.updateNextWithdrawalValidatorIndex` (`(last_validator_index + 1) % validators_count` when `listCount = MAX_WITHDRAWALS_PER_PAYLOAD`, else `(next_withdrawal_validator_index + MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP) % validators_count`).
+- Leaves every other byte in `state` unchanged and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -674,6 +719,16 @@ lantern_update_next_withdrawal_validator_index(state, withdrawals) -> status
 - Symbol: `lantern_<fork>_update_next_withdrawal_validator_index` in the object of capella to gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_validator_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateNextWithdrawalValidatorIndex.lean`: `Lantern.Reference.UpdateNextWithdrawalValidatorIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Transition.Withdrawals.updateNextWithdrawalValidatorIndex`), with `Lantern.Reference.UpdateNextWithdrawalValidatorIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_next_withdrawal_validator_index.Equal`): `Lantern.X86_64.lantern_update_next_withdrawal_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_next_withdrawal_validator_index.Equal`): `Lantern.ARM64.lantern_update_next_withdrawal_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_next_withdrawal_validator_index.Equal`): `Lantern.RISCV64.lantern_update_next_withdrawal_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 0`).
 
 ## Function `lantern_get_builder_withdrawals`
 
@@ -744,17 +799,21 @@ lantern_get_builder_balance_after_withdrawals(state, builder_index, withdrawals,
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the balance.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder.
-- `LANTERN_INVALID_OVERFLOW`: the withdrawn sum passes 2^64 - 1.
+- `LANTERN_OK` (`0`): `out` holds `saturating_sub(state.builders[*builder_index].balance, sum)`.
+- `LANTERN_INVALID_VALIDATOR_INDEX` (`31`): `*builder_index >= state.builders.count` (`out` unchanged).
+- `LANTERN_INVALID_OVERFLOW` (`4`): `*builder_index < state.builders.count` and the withdrawn sum passes 2^64 - 1 (`out` unchanged).
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range, `state % 8 == 0`, `Fits state (beaconStateMinBytes preset)`, `builders` `PartRef` at `buildersOffset preset` (`0x29c4f8` mainnet, `0x2978` minimal) has 8-byte aligned offset `>= beaconStateMinBytes preset` (`0x29c508` mainnet, `0x2988` minimal), and `Fits (state + builders.offset) (96 * builders.count)`.
+- Pass the `gloas` fork, a valid readable 8-byte `u64` pointer (`builder_index`) with `builder_index % 8 == 0` and `Fits builder_index 8`, a valid readable `Withdrawals` list pointer (`withdrawals`) with `withdrawals % 8 == 0` and `Fits withdrawals (24 + withdrawals.count * 48)`, and a valid writable 8-byte `u64` output pointer (`out`) with `out % 8 == 0`, `Fits out 8`, and `out` byte-disjoint from `state`'s fixed prefix, `state.builders`, `builder_index`, and `withdrawals`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
 
 ### Function does
 
-- A withdrawal is to the builder when its validator index is `builder_index` with BUILDER_INDEX_FLAG.
+- Reads `*builder_index` (`+0`), `state.builders.count` (`+0x29c500` mainnet / `+0x2980` minimal), and `state.builders.offset` (`+0x29c4f8` mainnet / `+0x2978` minimal); if `*builder_index >= state.builders.count`, returns `LANTERN_INVALID_VALIDATOR_INDEX` (`31`) without writing `out`.
+- Computes `named_validator_index = *builder_index | (1 << 40)` (`BUILDER_INDEX_FLAG`), reads `withdrawals.count` (`+16`), and iterates over each 48-byte `Withdrawal` entry starting at `withdrawals + 24`, adding `withdrawal.amount` (`+40`) whenever `withdrawal.validator_index` (`+8`) equals `named_validator_index` and returning `LANTERN_INVALID_OVERFLOW` (`4`) without writing `out` if the running sum reaches `2^64`.
+- Reads `state.builders[*builder_index].balance` (`state + state.builders.offset + 96 * (*builder_index) + 0x48`), clamps `balance - sum` at `0` when `sum > balance`, writes the result as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getBuilderBalanceAfterWithdrawals` across `mainnet`/`minimal` presets in `gloas` (with upfront `getBuilder` index validation).
 
 ### Function never
 
@@ -771,6 +830,16 @@ lantern_get_builder_balance_after_withdrawals(state, builder_index, withdrawals,
 - Symbol: `lantern_<fork>_get_builder_balance_after_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_get_builder_balance_after_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `withdrawals`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetBuilderBalanceAfterWithdrawals.lean`: `Lantern.Reference.GetBuilderBalanceAfterWithdrawals.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getBuilderBalanceAfterWithdrawals` and `EthLib.Consensus.getBuilder`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_builder_balance_after_withdrawals.Equal`): `Lantern.X86_64.lantern_get_builder_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19 + 9 * withdrawalsCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_builder_balance_after_withdrawals.Equal`): `Lantern.ARM64.lantern_get_builder_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (mainnet => 23 | minimal => 19) + 10 * withdrawalsCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_builder_balance_after_withdrawals.Equal`): `Lantern.RISCV64.lantern_get_builder_balance_after_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 28 + 10 * withdrawalsCount m a`, `stackBound = 0`).
 
 ## Function `lantern_get_builders_sweep_withdrawals`
 
@@ -937,7 +1006,16 @@ lantern_update_next_withdrawal_builder_index(state, processed_builders_sweep_cou
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supported fork: `gloas` (`mainnet` and `minimal`).
+- `state` is a valid `BeaconState` value (`include/types.inc`) with every PartRef in range, 8-byte aligned (`state % 8 == 0`), fitting in 64-bit address space through `next_withdrawal_builder_index + 8` (`Fits state (beaconStateMinBytes preset)`: `0x29c510` mainnet / `0x2990` minimal).
+- `processed_builders_sweep_count` is an 8-byte aligned `u64*` pointer (`processed_builders_sweep_count % 8 == 0`) fitting 8 bytes in 64-bit address space (`Fits processed_builders_sweep_count 8`) and byte-disjoint from `state` (`Apart state (beaconStateMinBytes preset) processed_builders_sweep_count 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `state` regions.
+
+### Function does
+
+- Reads `state.builders.count` at `state + buildersCountOffset preset` (`0x29c500` mainnet / `0x2980` minimal).
+- When `builders.count == 0`, leaves `state` unchanged and returns `LANTERN_OK` (`0`).
+- When `0 < builders.count`, reads `cur := state.next_withdrawal_builder_index` at `state + nextWithdrawalBuilderIndexOffset preset` (`0x29c508` mainnet / `0x2988` minimal) and `sweep := *processed_builders_sweep_count`. If `2^64 <= cur + sweep`, leaves `state` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`). Otherwise writes `(cur + sweep) % builders.count` as an 8-byte little-endian `u64` to `state.next_withdrawal_builder_index`, preserves all other bytes in `state`, and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.updateNextWithdrawalBuilderIndex`.
 
 ### Function never
 
@@ -954,6 +1032,16 @@ lantern_update_next_withdrawal_builder_index(state, processed_builders_sweep_cou
 - Symbol: `lantern_<fork>_update_next_withdrawal_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_update_next_withdrawal_builder_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `processed_builders_sweep_count`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateNextWithdrawalBuilderIndex.lean`: `Lantern.Reference.UpdateNextWithdrawalBuilderIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.updateNextWithdrawalBuilderIndex`), with `Lantern.Reference.UpdateNextWithdrawalBuilderIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_next_withdrawal_builder_index.Equal`): `Lantern.X86_64.lantern_update_next_withdrawal_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_next_withdrawal_builder_index.Equal`): `Lantern.ARM64.lantern_update_next_withdrawal_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_next_withdrawal_builder_index.Equal`): `Lantern.RISCV64.lantern_update_next_withdrawal_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 0`).
 
 ## Function `lantern_is_fully_withdrawable_validator`
 
@@ -978,9 +1066,16 @@ lantern_is_fully_withdrawable_validator(validator, balance, epoch, out) -> statu
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Invoke for a supported fork in `capella..gloas` (`isSupportedFork a.fork = true`).
+- Pass valid, readable 8-byte-aligned pointers for `validator` (`128`-byte `Validator`), `balance` (`8`-byte `u64`), and `epoch` (`8`-byte `u64`), and a valid, writable 8-byte-aligned pointer for `out` (`8`-byte `u64`), each fitting within 64-bit address space (`Fits validator 128`, `Fits balance 8`, `Fits epoch 8`, `Fits out 8`), with `out` disjoint from `validator`, `balance`, and `epoch` (`Apart out 8 validator 128`, `Apart out 8 balance 8`, `Apart out 8 epoch 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
 ### Function does
 
-- Capella and deneb: the credential check is lantern_has_eth1_withdrawal_credential; electra and later: lantern_has_execution_withdrawal_credential.
+- Dispatches on fork: in `capella..deneb`, calls `lantern_has_eth1_withdrawal_credential(validator, &cred)`; in `electra..gloas`, calls `lantern_has_execution_withdrawal_credential(validator, &cred)` on a local stack slot.
+- Checks `cred != 0`, `validator.withdrawable_epoch <= *epoch`, and `*balance > 0`, writing `1` if all three hold and `0` otherwise (`EthLib.Consensus.isFullyWithdrawableValidator`) as an 8-byte little-endian `u64` to `out`, leaving all other non-stack memory unchanged, and returning `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -997,6 +1092,16 @@ lantern_is_fully_withdrawable_validator(validator, balance, epoch, out) -> statu
 - Symbol: `lantern_<fork>_is_fully_withdrawable_validator` in the object of capella to gloas, with `_` before it on macOS; `lantern_is_fully_withdrawable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `epoch`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsFullyWithdrawableValidator.lean`: `Lantern.Reference.IsFullyWithdrawableValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isFullyWithdrawableValidator`), with `Lantern.Reference.IsFullyWithdrawableValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_fully_withdrawable_validator.Equal`): `Lantern.X86_64.lantern_is_fully_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if isElectraOrLater then (if hasEth1Bool then 41 else 49) else 28`, `stackBound = if isElectraOrLater then 120 else 72`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_fully_withdrawable_validator.Equal`): `Lantern.ARM64.lantern_is_fully_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if isElectraOrLater then (if hasEth1Bool then 38 else 49) else 26`, `stackBound = if isElectraOrLater then 128 else 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_fully_withdrawable_validator.Equal`): `Lantern.RISCV64.lantern_is_fully_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = (if isElectraOrLater then (if hasEth1Bool then 21 else 36) else 6) + 24 + (if withdrawable_epoch <= epoch then 0 else 1) + (if 0 < balance then 0 else 1)`, `stackBound = if isElectraOrLater then 128 else 64`).
 
 ## Function `lantern_is_partially_withdrawable_validator`
 
@@ -1020,9 +1125,15 @@ lantern_is_partially_withdrawable_validator(validator, balance, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a supported fork (`capella..gloas`), a valid readable 128-byte `Validator` pointer (`validator`), a valid readable 8-byte `u64` pointer (`balance`), and a valid writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `balance % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits balance 8`, `Fits out 8`), with `out` disjoint from `validator` and `balance` (`Apart out 8 validator 128`, `Apart out 8 balance 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
 ### Function does
 
-- Capella and deneb: lantern_has_eth1_withdrawal_credential and MAX_EFFECTIVE_BALANCE; electra and later: lantern_has_execution_withdrawal_credential and lantern_get_max_effective_balance.
+- On Capella and Deneb, calls `lantern_has_eth1_withdrawal_credential(validator, &tmp)` on a stack slot; if `tmp != 0`, compares `validator.effective_balance == 32000000000` (`MAX_EFFECTIVE_BALANCE`) and `*balance > 32000000000`, storing `1` or `0` (`u64`) to `out`.
+- On Electra and later (`electra..gloas`), calls `lantern_has_execution_withdrawal_credential(validator, &tmp)`; if `tmp != 0`, calls `lantern_get_max_effective_balance(validator, &max_eff)` and checks `validator.effective_balance == max_eff && *balance > max_eff`, storing `1` or `0` (`u64`) to `out` (matching `EthLib.Consensus.isPartiallyWithdrawableValidator`), leaving all other non-stack memory unchanged, and returning `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1039,6 +1150,16 @@ lantern_is_partially_withdrawable_validator(validator, balance, out) -> status
 - Symbol: `lantern_<fork>_is_partially_withdrawable_validator` in the object of capella to gloas, with `_` before it on macOS; `lantern_is_partially_withdrawable_validator` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsPartiallyWithdrawableValidator.lean`: `Lantern.Reference.IsPartiallyWithdrawableValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isPartiallyWithdrawableValidator`), with `Lantern.Reference.IsPartiallyWithdrawableValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_partially_withdrawable_validator.Equal`): `Lantern.X86_64.lantern_is_partially_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 71`, `stackBound = 120`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_partially_withdrawable_validator.Equal`): `Lantern.ARM64.lantern_is_partially_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if 5 <= fork then (if hasEth1Bool then 72 else 83) else 31`, `stackBound = 128`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_partially_withdrawable_validator.Equal`): `Lantern.RISCV64.lantern_is_partially_withdrawable_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if 5 <= fork then 26 + gmb.stepBound + exec.stepBound + tailExtraSteps else 33 + tailExtraSteps`, `stackBound = 128`).
 
 ## Function `lantern_has_eth1_withdrawal_credential`
 
@@ -1061,6 +1182,15 @@ lantern_has_eth1_withdrawal_credential(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 128-byte `Validator` pointer (`validator`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits out 8`), and disjoint (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads byte `withdrawal_credentials[0]` at `validator + 48`, writes `(if byte == 0x01 then 1 else 0)` (`EthLib.Consensus.Credentials.hasEth1WithdrawalCredential`) as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1076,6 +1206,16 @@ lantern_has_eth1_withdrawal_credential(validator, out) -> status
 - Symbol: `lantern_<fork>_has_eth1_withdrawal_credential` in the object of capella to gloas, with `_` before it on macOS; `lantern_has_eth1_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/HasEth1WithdrawalCredential.lean`: `Lantern.Reference.HasEth1WithdrawalCredential.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Credentials.hasEth1WithdrawalCredential`, `ETH1_ADDRESS_WITHDRAWAL_PREFIX = 0x01`), with `Lantern.Reference.HasEth1WithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_has_eth1_withdrawal_credential.Equal`): `Lantern.X86_64.lantern_has_eth1_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_has_eth1_withdrawal_credential.Equal`): `Lantern.ARM64.lantern_has_eth1_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_has_eth1_withdrawal_credential.Equal`): `Lantern.RISCV64.lantern_has_eth1_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
 
 ## Function `lantern_has_execution_withdrawal_credential`
 
@@ -1098,6 +1238,15 @@ lantern_has_execution_withdrawal_credential(validator, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 128-byte `Validator` pointer (`validator`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits out 8`), and disjoint (`Apart out 8 validator 128`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_has_eth1_withdrawal_credential(validator, &tmp)` on a stack slot; if `tmp != 0`, stores `1` (`u64`) to `out` and returns `LANTERN_OK`. Otherwise calls `lantern_has_compounding_withdrawal_credential(validator, out)` (which delegates to `lantern_is_compounding_withdrawal_credential(validator + 48, out)`), writing `1` if `validator.withdrawal_credentials[0]` is `0x01` or `0x02` (`EthLib.Consensus.Credentials.hasExecutionWithdrawalCredential`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaving all other non-stack memory unchanged, and returning `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1113,6 +1262,16 @@ lantern_has_execution_withdrawal_credential(validator, out) -> status
 - Symbol: `lantern_<fork>_has_execution_withdrawal_credential` in the object of electra to gloas, with `_` before it on macOS; `lantern_has_execution_withdrawal_credential` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/HasExecutionWithdrawalCredential.lean`: `Lantern.Reference.HasExecutionWithdrawalCredential.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Credentials.hasExecutionWithdrawalCredential`), with `Lantern.Reference.HasExecutionWithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_has_execution_withdrawal_credential.Equal`): `Lantern.X86_64.lantern_has_execution_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 27`, `stackBound = 56`).
+- **ARM64** (`LanternProofs.ARM64.lantern_has_execution_withdrawal_credential.Equal`): `Lantern.ARM64.lantern_has_execution_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if hasEth1Bool then 18 else 29`, `stackBound = 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_has_execution_withdrawal_credential.Equal`): `Lantern.RISCV64.lantern_has_execution_withdrawal_credential.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if hasEth1Bool then 21 else 36`, `stackBound = 64`).
 
 ## Function `lantern_is_eligible_for_partial_withdrawals`
 
@@ -1136,6 +1295,15 @@ lantern_is_eligible_for_partial_withdrawals(validator, balance, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a supported fork (`electra..gloas`), a valid readable 128-byte `Validator` pointer (`validator`), a valid readable 8-byte `u64` pointer (`balance`), and a valid writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`validator % 8 == 0`, `balance % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits validator 128`, `Fits balance 8`, `Fits out 8`), with `out` disjoint from `validator` and `balance` (`Apart out 8 validator 128`, `Apart out 8 balance 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `validator.exit_epoch` (`+112`), `validator.effective_balance` (`+80`), and `*balance` (`+0`), evaluates `EthLib.Consensus.isEligibleForPartialWithdrawals` (`exit_epoch == FAR_FUTURE_EPOCH && 32000000000 <= effective_balance && 32000000000 < balance`, identical across `mainnet`/`minimal` presets and `electra..gloas` forks), writes `1` or `0` as an 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1151,6 +1319,16 @@ lantern_is_eligible_for_partial_withdrawals(validator, balance, out) -> status
 - Symbol: `lantern_<fork>_is_eligible_for_partial_withdrawals` in the object of electra to gloas, with `_` before it on macOS; `lantern_is_eligible_for_partial_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator`, `balance`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsEligibleForPartialWithdrawals.lean`: `Lantern.Reference.IsEligibleForPartialWithdrawals.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isEligibleForPartialWithdrawals`, `FAR_FUTURE_EPOCH`, `MIN_ACTIVATION_BALANCE = 32000000000`), with `Lantern.Reference.IsEligibleForPartialWithdrawals.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_eligible_for_partial_withdrawals.Equal`): `Lantern.X86_64.lantern_is_eligible_for_partial_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_eligible_for_partial_withdrawals.Equal`): `Lantern.ARM64.lantern_is_eligible_for_partial_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_eligible_for_partial_withdrawals.Equal`): `Lantern.RISCV64.lantern_is_eligible_for_partial_withdrawals.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
 
 ## Function `lantern_get_pending_balance_to_withdraw`
 
@@ -1177,7 +1355,18 @@ lantern_get_pending_balance_to_withdraw(state, validator_index, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a supported fork (`electra..gloas`, `mainnet` or `minimal`).
+- `state` is an 8-byte aligned `BeaconState` buffer (`state % 8 == 0`) covering its fixed prefix through `pending_partial_withdrawals` (`Fits state (beaconStateMinBytes preset fork)`: `0x29c2d8` mainnet `electra`/`fulu`, `0x29c2e8` mainnet `gloas`, `0x28d8` minimal `electra`/`fulu`, `0x28e8` minimal `gloas`).
+- `state.pending_partial_withdrawals` `PartRef` points to an 8-byte aligned, non-wrapping `PendingPartialWithdrawal` array after the fixed prefix (`partOffset % 8 == 0`, `beaconStateMinBytes preset fork <= partOffset`, `Fits (state + partOffset) (24 * partCount)`).
+- `validator_index` is a valid readable 8-byte aligned `u64` pointer (`validator_index % 8 == 0`, `Fits validator_index 8`).
+- `out` is a valid writable 8-byte aligned `u64` pointer (`out % 8 == 0`, `Fits out 8`), byte-disjoint from `state`'s fixed prefix, `state.pending_partial_withdrawals` array, and `validator_index`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `*validator_index`, `state.pending_partial_withdrawals` `PartRef.offset` (`pendingPartialWithdrawalsOffset`: `0x29c2c8` mainnet `electra`/`fulu`, `0x29c2d8` mainnet `gloas`, `0x28c8` minimal `electra`/`fulu`, `0x28d8` minimal `gloas`), and `PartRef.count` (`+8`).
+- Scans `i = 0 .. partCount - 1` (`24` bytes per `PendingPartialWithdrawal`: `validator_index` at `+0`, `amount` at `+8`) accumulating `amount` for matching entries where `entry.validator_index == *validator_index`.
+- If any addition overflows `u64` (`>= 2^64`), returns `LANTERN_INVALID_OVERFLOW` (`4`) immediately leaving `*out` and all memory unchanged; otherwise writes the sum as an 8-byte little-endian `u64` to `*out` and returns `LANTERN_OK` (`0`), matching `EthLib.Consensus.getPendingBalanceToWithdraw`.
 
 ### Function never
 
@@ -1194,6 +1383,16 @@ lantern_get_pending_balance_to_withdraw(state, validator_index, out) -> status
 - Symbol: `lantern_<fork>_get_pending_balance_to_withdraw` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `validator_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetPendingBalanceToWithdraw.lean`: `Lantern.Reference.GetPendingBalanceToWithdraw.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getPendingBalanceToWithdraw`), with `Lantern.Reference.GetPendingBalanceToWithdraw.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_pending_balance_to_withdraw.Equal`): `Lantern.X86_64.lantern_get_pending_balance_to_withdraw.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 + 9 * partCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_pending_balance_to_withdraw.Equal`): `Lantern.ARM64.lantern_get_pending_balance_to_withdraw.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13 + 10 * partCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw.Equal`): `Lantern.RISCV64.lantern_get_pending_balance_to_withdraw.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15 + 10 * partCount m a`, `stackBound = 0`).
 
 ## Function `lantern_is_builder_index`
 
@@ -1216,6 +1415,15 @@ lantern_is_builder_index(validator_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 8-byte `ValidatorIndex` (`u64`) pointer for `validator_index` (`Fits validator_index 8`), and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`Fits out 8`), with `out` disjoint from `validator_index` (`Apart validator_index 8 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `*validator_index`, writes `1` if `EthLib.Consensus.Builders.isBuilderIndex` holds (`(*validator_index &&& BUILDER_INDEX_FLAG) != 0`, where `BUILDER_INDEX_FLAG = 2 ^ 40 = 0x10000000000`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1231,6 +1439,16 @@ lantern_is_builder_index(validator_index, out) -> status
 - Symbol: `lantern_<fork>_is_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_is_builder_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsBuilderIndex.lean`: `Lantern.Reference.IsBuilderIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Builders.isBuilderIndex`, `EthLib.Consensus.Constants.BUILDER_INDEX_FLAG`), with `Lantern.Reference.IsBuilderIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_builder_index.Equal`): `Lantern.X86_64.lantern_is_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_builder_index.Equal`): `Lantern.ARM64.lantern_is_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_builder_index.Equal`): `Lantern.RISCV64.lantern_is_builder_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
 
 ## Function `lantern_convert_builder_index_to_validator_index`
 
@@ -1253,6 +1471,15 @@ lantern_convert_builder_index_to_validator_index(builder_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a valid, readable 8-byte pointer for `builder_index` and a valid, writable 8-byte pointer for `out`, each 8-byte aligned (`builder_index % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits builder_index 8`, `Fits out 8`), and disjoint from each other (`Apart builder_index 8 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 8-byte little-endian `u64` at `builder_index`, sets `BUILDER_INDEX_FLAG` (`2^40`, `EthLib.Consensus.convertBuilderIndexToValidatorIndex`), writes the resulting 8-byte little-endian `u64` to `out`, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1268,6 +1495,16 @@ lantern_convert_builder_index_to_validator_index(builder_index, out) -> status
 - Symbol: `lantern_<fork>_convert_builder_index_to_validator_index` in the object of gloas, with `_` before it on macOS; `lantern_convert_builder_index_to_validator_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `builder_index`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ConvertBuilderIndexToValidatorIndex.lean`: `Lantern.Reference.ConvertBuilderIndexToValidatorIndex.spec` backed by `ImportedEthLib` (`EthLib.Consensus.convertBuilderIndexToValidatorIndex`), with `Lantern.Reference.ConvertBuilderIndexToValidatorIndex.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_convert_builder_index_to_validator_index.Equal`): `Lantern.X86_64.lantern_convert_builder_index_to_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 5`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equal`): `Lantern.ARM64.lantern_convert_builder_index_to_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 5`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal`): `Lantern.RISCV64.lantern_convert_builder_index_to_validator_index.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_convert_validator_index_to_builder_index`
 
@@ -1290,6 +1527,17 @@ lantern_convert_validator_index_to_builder_index(validator_index, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- `validator_index` points to a readable 8-byte little-endian unsigned 64-bit integer (`u64`), 8-byte aligned and non-wrapping (`Fits validator_index 8`).
+- `out` points to a writable 8-byte region, 8-byte aligned, non-wrapping (`Fits out 8`), and apart from `[validator_index, validator_index + 8)` (`Apart validator_index 8 out 8`).
+
+### Function does
+
+- Reads the 64-bit unsigned integer at `validator_index`.
+- Clears `BUILDER_INDEX_FLAG` (`2^40`, bit 40) via `EthLib.Consensus.convertValidatorIndexToBuilderIndex` and writes the resulting little-endian `u64` to `out`.
+- Leaves every byte outside `[out, out + 8)` unchanged and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1305,6 +1553,16 @@ lantern_convert_validator_index_to_builder_index(validator_index, out) -> status
 - Symbol: `lantern_<fork>_convert_validator_index_to_builder_index` in the object of gloas, with `_` before it on macOS; `lantern_convert_validator_index_to_builder_index` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `validator_index`, `out`.
+
+### Reference
+
+- `Lantern.Reference.ConvertValidatorIndexToBuilderIndex` (`lean/Reference/LanternReference/ConvertValidatorIndexToBuilderIndex.lean`), backed by `EthLib.Consensus.convertValidatorIndexToBuilderIndex` (`ImportedEthLib`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_convert_validator_index_to_builder_index.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_convert_validator_index_to_builder_index.Equal`).
+- ARM64: `Lantern.ARM64.lantern_convert_validator_index_to_builder_index.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_convert_validator_index_to_builder_index.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal`).
 
 ## Function `lantern_is_builder_withdrawal_credential`
 
@@ -1327,6 +1585,15 @@ lantern_is_builder_withdrawal_credential(withdrawal_credentials, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `withdrawal_credentials` (`withdrawal_credentials % 8 == 0`, `Fits withdrawal_credentials 32`) and a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer for `out` (`out % 8 == 0`, `Fits out 8`), with `out` byte-disjoint from `withdrawal_credentials` (`Apart out 8 withdrawal_credentials 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads byte `0` at `withdrawal_credentials`, writes `1` if `withdrawal_credentials[0] == BUILDER_WITHDRAWAL_PREFIX` (`0xb0`, `EthLib.Consensus.isBuilderWithdrawalCredential`) and `0` otherwise as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1343,9 +1610,26 @@ lantern_is_builder_withdrawal_credential(withdrawal_credentials, out) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `withdrawal_credentials`, `out`.
 
+### Reference
+
+- `Lantern.Reference.IsBuilderWithdrawalCredential` (`lean/Reference/LanternReference/IsBuilderWithdrawalCredential.lean`), backed by `EthLib.Consensus.isBuilderWithdrawalCredential` (`ImportedEthLib`), with `Lantern.Reference.IsBuilderWithdrawalCredential.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- x86-64: `Lantern.X86_64.lantern_is_builder_withdrawal_credential.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_is_builder_withdrawal_credential.Equal`).
+- ARM64: `Lantern.ARM64.lantern_is_builder_withdrawal_credential.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_is_builder_withdrawal_credential.Equal`).
+- RISC-V: `Lantern.RISCV64.lantern_is_builder_withdrawal_credential.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_is_builder_withdrawal_credential.Equal`).
+
 ## Function `lantern_is_active_builder`
 
 A builder whose deposit epoch is finalized and who has not started an exit.
+
+### Function does
+
+- Reads `builders_count = u64(state + buildersCountOffset(preset))` and `idx = u64(builder_index)`.
+- If `idx >= builders_count`, returns `LANTERN_INVALID_VALIDATOR_INDEX` (31) without writing `out`.
+- Otherwise computes `builders_part = u64(state + buildersOffset(preset))` and `builder_addr = state + builders_part + idx * 96`, reads `deposit_epoch = u64(builder_addr + 0x50)` and `finalized_epoch = u64(state + finalizedCheckpointEpochOffset(preset))`, writes `0` to `out`, and if `deposit_epoch < finalized_epoch`, reads `withdrawable_epoch = u64(builder_addr + 0x58)` and writes `1` to `out` when `withdrawable_epoch == FAR_FUTURE_EPOCH` (`0xffffffffffffffff`; otherwise `0`). Returns `LANTERN_OK` (0).
+- Matches `EthLib.Consensus.isActiveBuilder`.
 
 ### Signature
 
@@ -1363,12 +1647,16 @@ lantern_is_active_builder(state, builder_index, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds 1 or 0.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder; `out` is not written.
+- `LANTERN_OK` (0): `out` holds `1` (`deposit_epoch < finalized_epoch && withdrawable_epoch == FAR_FUTURE_EPOCH`) or `0`.
+- `LANTERN_INVALID_VALIDATOR_INDEX` (31): `builder_index` names no builder (`idx >= builders_count`); `out` is not written.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is 8-byte aligned and fits `beaconStateMinBytes(preset)` (`0x29c508` mainnet / `0x2988` minimal) within 64-bit address space.
+- The `builders` `PartRef` at `state + buildersOffset(preset)` satisfies `buildersPartOffset % 8 == 0`, `beaconStateMinBytes(preset) <= buildersPartOffset`, and `state + buildersPartOffset` fits `96 * buildersCount` bytes.
+- `builder_index` is 8-byte aligned and fits 8 bytes; `out` is 8-byte aligned and fits 8 bytes.
+- `out` (8 bytes) is pairwise disjoint (`Apart`) from `state` (`beaconStateMinBytes`), the `builders` table (`96 * buildersCount`), and `builder_index` (8 bytes).
+- Core ISA ABI preconditions hold (valid/even return address, callee-saved registers, stack bound, and loaded readable code image).
 
 ### Function never
 
@@ -1378,6 +1666,7 @@ lantern_is_active_builder(state, builder_index, out) -> status
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Step bound (`stepBound`): 16 on x86-64, 25 on ARM64, 27 on RISC-V.
 
 ### ABI
 
@@ -1386,9 +1675,19 @@ lantern_is_active_builder(state, builder_index, out) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `out`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsActiveBuilder.lean` (`Lantern.Reference.IsActiveBuilder.spec`, backed by `EthLib.Consensus.isActiveBuilder` from `ImportedEthLib` / `EthLib.Consensus.Builders.isActiveBuilder`).
+
+### Proofs
+
+- `lean/Proofs/LanternProofs/X86_64/lantern_is_active_builder/Equal.lean` (`Lantern.X86_64.lantern_is_active_builder.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/ARM64/lantern_is_active_builder/Equal.lean` (`Lantern.ARM64.lantern_is_active_builder.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/RISCV64/lantern_is_active_builder/Equal.lean` (`Lantern.RISCV64.lantern_is_active_builder.equal`, `publicTrace`, `nonVacuity`)
+
 ## Function `lantern_get_pending_balance_to_withdraw_for_builder`
 
-The amounts of a builder's pending withdrawals and pending payments.
+Sums a builder's pending withdrawals and payments in Gloas.
 
 ### Signature
 
@@ -1400,38 +1699,60 @@ lantern_get_pending_balance_to_withdraw_for_builder(state, builder_index, out) -
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
+| `state` | input | Gloas `BeaconState` |
 | `builder_index` | input | u64 |
-| `out` | output | u64: Gwei |
+| `out` | output | u64 Gwei |
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the sum.
-- `LANTERN_INVALID_OVERFLOW`: the sum passes 2^64 - 1.
+- `LANTERN_OK` (`0`). `out` holds the sum of the matching amounts.
+- `LANTERN_INVALID_OVERFLOW` (`4`). The running sum exceeds `2^64 - 1`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Borrow a well-formed Gloas `BeaconState` in the active preset, with a readable extent established independently of the embedded size. The complete fixed prefix is `0x2fd740` bytes on mainnet and `0x3948` bytes on minimal.
+- Keep each part after the fixed prefix and within the logical state size and the granted extent. The proof uses the aligned withdrawal PartRef offset and the bound `offset + 40 * count ≤ stateBytes` for that part.
+- Provide an eight-byte readable `builder_index` and an eight-byte writable `out`. All three pointers are eight-byte aligned, and their complete accessible ranges fit without address wraparound.
+- Keep `out` disjoint from the complete state allocation, including its unused capacity, and from `builder_index`, executable text, constants, and stack. The two input ranges may overlap each other.
+- Supply the core ABI entry, an executable loaded image, and a valid return context. Keep state and argument bytes stable during the borrow. Concurrent calls may share read-only input ranges and use separate writable ranges and call stacks.
+- Treat the preset, argument addresses, withdrawal offset and count, queried builder index, and the examined builder indices and amounts as public when preparing the call and disclosing its timing, status, and result. The function does not inspect the remaining state bytes or prior output.
 
 ### Function does
 
-- Adds the amount of each entry of state.builder_pending_withdrawals, then of each of the 2 * SLOTS_PER_EPOCH state.builder_pending_payments, whose builder index is `builder_index`.
+- Visits the 40-byte entries in `builder_pending_withdrawals`, then the 56-byte entries in `builder_pending_payments`. The payment vector has 64 entries on mainnet and 16 on minimal.
+- Adds each matching amount with checked unsigned 64-bit arithmetic. It writes one little-endian u64 on success.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or the operating system, or retains borrowed pointers.
+
+### Effects
+
+- Preserves the complete state and builder-index buffers on every return. Overflow leaves all eight output bytes unchanged.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack is eight bytes on x86-64, including the return address, and zero on ARM64 and RV64.
+- For `n` withdrawals and `p` payments, the instruction bounds are `12 + 9*n + 7*p` on x86-64 and `19 + 10*n + 9*p` on RV64. On ARM64 they are `17 + 10*n + 9*p` on mainnet and `12 + 10*n + 9*p` on minimal.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_<fork>_get_pending_balance_to_withdraw_for_builder` in the object of gloas, with `_` before it on macOS; `lantern_get_pending_balance_to_withdraw_for_builder` inside the object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
-- Argument order: `state`, `builder_index`, `out`.
+- Symbol: `lantern_gloas_get_pending_balance_to_withdraw_for_builder` in the linked library, with the Mach-O leading underscore.
+- Convention: core ABI. Each argument is passed by pointer and status is returned as a u64.
+- Argument order: `state`, `builder_index`, `out`. The state extent is caller-established proof metadata.
+
+### Reference
+
+- The pinned [EthLib accessor](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Builders.lean#L106) defines the sum and overflow outcome.
+- The [Lean reference and complete-extent contract](../../lean/Reference/LanternReference/GetPendingBalanceToWithdrawForBuilder.lean) prove the byte adapter agrees with EthLib for both presets.
+
+### Proofs
+
+- `x86_64`. Equal, public trace, and non-vacuity for loaded SysV instructions, with the modeled noninteger registers and MXCSR preserved. [Statement](../../tests/runner/lean/Registered/X86_64/lantern_get_pending_balance_to_withdraw_for_builder/Statement.lean).
+- `arm64`. Equal, public trace, and non-vacuity for loaded AAPCS64 instructions, with all modeled vector registers and FPSR preserved. [Statement](../../tests/runner/lean/Registered/ARM64/lantern_get_pending_balance_to_withdraw_for_builder/Statement.lean).
+- `riscv64`. Equal, public trace, and non-vacuity for real RV64 Sail retirement in its ordinary RAM scalar profile. The register-file frame includes every modeled FPR and FCSR. [Statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_pending_balance_to_withdraw_for_builder/Statement.lean).
+- The two-run proofs compare every executed instruction address, data-access addresses, instruction counts, calls, and effects while leaving unread input bytes arbitrary. Direct ABI vectors exercise ARM64 FPCR, x86-64 x87 control, and the RISC-V LP64D floating state with floating point enabled.
 
 ## Function `lantern_can_builder_cover_bid`
 
@@ -1455,21 +1776,29 @@ lantern_can_builder_cover_bid(state, builder_index, bid_amount, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds 1 or 0.
-- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder.
-- `LANTERN_INVALID_OVERFLOW`: a sum passes 2^64 - 1.
+- `LANTERN_INVALID_VALIDATOR_INDEX`: `builder_index` names no builder. `out` holds 0.
+- `LANTERN_INVALID_OVERFLOW`: pending withdrawals and payments, or their sum with `MIN_DEPOSIT_AMOUNT`, exceed `2^64 - 1`. `out` holds 0.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Pass a valid, 8-byte-aligned Gloas `BeaconState` with its complete allocated extent readable. Its size header and each `PartRef` must fit the extent. In memory, the builder entries fit between the builders and pending-withdrawals offsets, and the withdrawal entries fit before the latest execution payload bid.
+- Pass two readable, 8-byte-aligned u64 inputs and a writable, 8-byte-aligned u64 output. Keep the output disjoint from both input words and the entire state extent.
+- Supply the core ABI stack and return state. Keep the stack separate from the input, output, and linked executable regions.
+
+### Function does
+
+- Clear `out` and check the unsigned builder index against the builder count.
+- Read the selected builder's pending withdrawals and payments through `lantern_get_pending_balance_to_withdraw_for_builder`. Check the sum with `MIN_DEPOSIT_AMOUNT` for overflow.
+- Return whether the builder's balance covers that sum and the bid. An insufficient balance yields `LANTERN_OK` with `out` equal to 0.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies the state or either input word, including on an error.
+- Makes an OS call or keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Own stack use is 112 bytes on each ISA, including the incoming return address on x86-64. The total along the call chain is 120 bytes on x86-64 and 112 bytes on ARM64 and RISC-V.
 
 ### ABI
 
@@ -1478,9 +1807,29 @@ lantern_can_builder_cover_bid(state, builder_index, bid_amount, out) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `bid_amount`, `out`.
 
+### Reference
+
+- The reference is [EthLib `canBuilderCoverBid`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Builders.lean#L117) at `1db5572e8a2fe0b0404741f619511cb9f2a496ef`. The [Lean contract](../../lean/Reference/LanternReference/CanBuilderCoverBid.lean) checks status, output, and preservation across the full caller-owned state extent.
+
+### Proofs
+
+- The [x86-64 `equal` statement](../../tests/runner/lean/Registered/X86_64/lantern_can_builder_cover_bid/Statement.lean), [ARM64 `equal` statement](../../tests/runner/lean/Registered/ARM64/lantern_can_builder_cover_bid/Statement.lean), and [RISC-V `equal` statement](../../tests/runner/lean/Registered/RISCV64/lantern_can_builder_cover_bid/Statement.lean) cover both presets under the core ABI. On the call path the pending-balance proof receives the complete readable state grant and a separate aligned stack word for its output.
+- The registered control-trace proof compares the exact instruction PCs in the actual linked caller and callee executions, including the matching returns. The public memory inputs are the builder index, builder offset and count, the selected balance, the withdrawal offset and count, and the identifier and amount fields in pending withdrawals and payments. Equal public executable configuration fixes the signed call placement. The bid amount, prior output and unused state bytes can vary where they do not alias a public input. The boolean written on success is the permitted disclosure about the bid. External callers are responsible for keeping their own timing and use of the result within that disclosure policy.
+- The return proofs preserve the ABI integer state and the modeled noninteger state. x86-64 preserves XMM, MXCSR, the modeled MMX state including x87 tag and TOP, and FS/GS bases. ARM64 preserves all modeled vector registers and FPSR. RISC-V preserves the modeled system registers, including LP64D `fs0`–`fs11` and FCSR, on the pinned Sail scalar RAM execution. The pinned ARM64 model has no FPCR field. The pinned x86-64 model has no x87 control word or full x87 arithmetic state.
+- The [linked artifact checks](../../tests/runner/check_can_builder_cover_bid_link.py) bind the signed direct call and reachable caller and callee instructions in each executable. The [Lean vector source](../../tests/generator/can_builder_cover_bid.lean) and [compiled runner](../../tests/runner/can_builder_cover_bid.sh) exercise both presets. The [scoped runner](../../tests/runner/can_builder_cover_bid_ci.sh) regenerates the vectors and replays the checked statements and linked placements.
+
 ## Function `lantern_initiate_builder_exit`
 
 Sets a builder's withdrawable epoch to the current epoch plus MIN_BUILDER_WITHDRAWABILITY_DELAY.
+
+### Function does
+
+- Clears `result` to `LANTERN_VALID` (`0`), then reads `idx = u64(builder_index)` and `builders_count = u64(state + buildersCountOffset(preset))`.
+- If `idx >= builders_count`, writes `LANTERN_INVALID_VALIDATOR_INDEX` (`31`) to `result` and returns `LANTERN_OK` (`0`) without modifying `state` or its `builders` table.
+- Otherwise computes `builders_part = u64(state + buildersOffset(preset))` and `builder_addr = state + builders_part + idx * 96`, reads `slot = u64(state + 0x30)` (`current_epoch = slot >> log2SlotsPerEpoch(preset)`, where `log2SlotsPerEpoch` is `5` for mainnet and `3` for minimal) and `delay = u64(config + 1312)`, and checks whether `current_epoch + delay >= 2^64`.
+- On overflow, writes `LANTERN_INVALID_OVERFLOW` (`4`) to `result` and returns `LANTERN_OK` (`0`) without modifying `state` or its `builders` table.
+- Otherwise writes `current_epoch + delay` to `u64(builder_addr + 0x58)` and returns `LANTERN_OK` (`0`) (leaving `result` as `LANTERN_VALID` (`0`)).
+- Matches `EthLib.Consensus.Builders.initiateBuilderExit` / `EthLib.Consensus.initiateBuilderExit`.
 
 ### Signature
 
@@ -1499,11 +1848,15 @@ lantern_initiate_builder_exit(state, builder_index, config, result) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `result` is `LANTERN_VALID`, `LANTERN_INVALID_VALIDATOR_INDEX` when `builder_index` names no builder, or `LANTERN_INVALID_OVERFLOW` when the epoch passes 2^64 - 1.
+- `LANTERN_OK` (`0`): `result` is `LANTERN_VALID` (`0`), `LANTERN_INVALID_VALIDATOR_INDEX` (`31`) when `builder_index` names no builder (`idx >= builders_count`), or `LANTERN_INVALID_OVERFLOW` (`4`) when `current_epoch + delay` passes `2^64 - 1`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is 8-byte aligned and fits `beaconStateMinBytes(preset)` (`0x29c508` mainnet / `0x2988` minimal) within 64-bit address space.
+- The `builders` `PartRef` at `state + buildersOffset(preset)` satisfies `buildersPartOffset % 8 == 0`, `beaconStateMinBytes(preset) <= buildersPartOffset`, and `state + buildersPartOffset` fits `96 * buildersCount` bytes.
+- `builder_index` is 8-byte aligned and fits 8 bytes; `config` is 8-byte aligned and fits `CONFIG_SIZE` (`1928`) bytes; `result` is 8-byte aligned and fits 8 bytes.
+- `result` (8 bytes) is pairwise disjoint (`Apart`) from `state` (`beaconStateMinBytes`), the `builders` table (`96 * buildersCount`), `builder_index` (8 bytes), and `config` (`1928` bytes); `builder_index` and `config` are also disjoint (`Apart`) from `state` and the `builders` table.
+- Core ISA ABI preconditions hold (valid/even return address, callee-saved registers, stack bound, and loaded readable code image).
 
 ### Function never
 
@@ -1513,6 +1866,7 @@ lantern_initiate_builder_exit(state, builder_index, config, result) -> status
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Step bound (`stepBound`): 14 on x86-64, 23 on ARM64, 25 on RISC-V.
 
 ### ABI
 
@@ -1520,6 +1874,16 @@ lantern_initiate_builder_exit(state, builder_index, config, result) -> status
 - Symbol: `lantern_<fork>_initiate_builder_exit` in the object of gloas, with `_` before it on macOS; `lantern_initiate_builder_exit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `builder_index`, `config`, `result`.
+
+### Reference
+
+- `lean/Reference/LanternReference/InitiateBuilderExit.lean` (`Lantern.Reference.InitiateBuilderExit.spec`, backed by `EthLib.Consensus.Builders.initiateBuilderExit` from `ImportedEthLib`).
+
+### Proofs
+
+- `lean/Proofs/LanternProofs/X86_64/lantern_initiate_builder_exit/Equal.lean` (`Lantern.X86_64.lantern_initiate_builder_exit.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/ARM64/lantern_initiate_builder_exit/Equal.lean` (`Lantern.ARM64.lantern_initiate_builder_exit.equal`, `publicTrace`, `nonVacuity`)
+- `lean/Proofs/LanternProofs/RISCV64/lantern_initiate_builder_exit/Equal.lean` (`Lantern.RISCV64.lantern_initiate_builder_exit.equal`, `publicTrace`, `nonVacuity`)
 
 ## Function `lantern_settle_builder_payment`
 
@@ -1559,7 +1923,7 @@ lantern_settle_builder_payment(state, payment_index) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 - Room: one more entry in state.builder_pending_withdrawals when the payment's amount is not 0.
 
 ### ABI
@@ -1649,7 +2013,13 @@ lantern_is_merge_transition_complete(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supply an eight-byte-aligned Bellatrix `BeaconState` and its accessible extent. The extent covers the state size word, the singleton latest-header PartRef, and the complete referenced header. The header's ExtraData PartRef describes an in-range byte list within the header extent.
+- Supply a separate eight-byte-aligned writable `out` word. Keep the state and output extents, linked code, and caller stack frame disjoint as required by the ABI.
+
+### Function does
+
+- Resolve the header through the state PartRef. Test its fixed consensus fields and its ExtraData count, then store 1 for a nonempty header or 0 for an empty one.
+- Treat the header offset, bytes at header offsets `0x8..0x19b`, `0x1a0..0x1bf`, `0x1c8..0x1cf` and `0x1d0..0x22f` as public. The proof establishes trace independence from every other state byte, including the four padding bytes after `prev_randao`, and from the old output and stack scratch.
 
 ### Function never
 
@@ -1658,7 +2028,7 @@ lantern_is_merge_transition_complete(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Peak stack usage is 136 bytes on x86-64, including the incoming return address and nested call slot, and 128 bytes on ARM64 and RISC-V. The respective retirement bounds are 3,312, 2,754 and 3,298 instructions.
 
 ### ABI
 
@@ -1666,6 +2036,19 @@ lantern_is_merge_transition_complete(state, out) -> status
 - Symbol: `lantern_<fork>_is_merge_transition_complete` in the object of bellatrix, with `_` before it on macOS; `lantern_is_merge_transition_complete` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
+
+### Reference
+
+The reference reconstructs the Bellatrix payload header and projects the pinned EthLib `isMergeTransitionComplete` predicate onto it. [Lantern reference](../../lean/Reference/LanternReference/IsMergeTransitionComplete.lean), [pinned EthLib execution transition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Execution.lean).
+
+### Proofs
+
+- `equal` proves the exact eight-byte result, success status, output and frame boundaries, ABI restoration, and return. `publicTrace` and `controlTrace` prove equality of public observations and ordered control flow for executions with equal declared public bytes and calling layout. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_is_merge_transition_complete/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_is_merge_transition_complete/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_is_merge_transition_complete/Statement.lean).
+- The linked-image check binds all four calls to the verified aligned `lantern_all_zero` pointer ABI and their real return sites. It binds the incoming calls from `lantern_is_merge_transition_block`, `lantern_is_execution_enabled` and `lantern_process_execution_payload` in each supported executable profile. The RV64 witness uniformly translates the exact ELF addresses into Sail RAM. [Linked-image check](../../tests/runner/check_is_merge_transition_complete_linked.py).
+
+### Test vectors
+
+The direct fixtures exercise every fixed field, the four packed-header padding bytes, relocated header and ExtraData offsets, empty and occupied ExtraData, and allocations with spare capacity. The test harness maps the exact linked wrapper and helper span and checks output, stack use and ABI preservation. [Fixture generator](../../tests/generator/direct/is_merge_transition_complete.py), [mapped harness](../../tests/runner/is_merge_transition_complete.c).
 
 ## Function `lantern_is_merge_transition_block`
 
@@ -1701,7 +2084,7 @@ lantern_is_merge_transition_block(state, body, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -1775,6 +2158,15 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- `epoch`, `config`, and `out` are 8-byte aligned and fit within the 64-bit address space, with `out` (16 bytes) disjoint from `epoch` (8 bytes) and `config` (`configSize` bytes).
+- The values of `config` are those of [Type Config](helpers.md#type-config): `CONFIG_BLOB_SCHEDULE_COUNT` is at most 32 and entries `0..CONFIG_BLOB_SCHEDULE_COUNT-1` in `CONFIG_BLOB_SCHEDULE` have strictly ascending `EPOCH` values.
+
+### Function does
+
+- Scans `CONFIG_BLOB_SCHEDULE` in reverse and writes to `out` the `(epoch, max_blobs_per_block)` pair of the last entry whose `EPOCH` is at most `epoch`, or `(ELECTRA_FORK_EPOCH, MAX_BLOBS_PER_BLOCK_ELECTRA)` if no entry matches, returning `LANTERN_OK`.
+
 ### Function never
 
 - Makes an OS call.
@@ -1791,9 +2183,19 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `epoch`, `config`, `out`.
 
+### Reference
+
+- `lean/Reference/LanternReference/GetBlobParameters.lean`: `Lantern.Reference.GetBlobParameters.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Config.getBlobParameters`), with `Lantern.Reference.GetBlobParameters.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_blob_parameters.Equal`): `Lantern.X86_64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 266`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_blob_parameters.Equal`): `Lantern.ARM64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 201`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_blob_parameters.Equal`): `Lantern.RISCV64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 202`, `stackBound = 0`).
+
 ## Function `lantern_kzg_commitment_to_versioned_hash`
 
-VERSIONED_HASH_VERSION_KZG + sha256(kzg_commitment)[1:].
+Replaces the first byte of the 48-byte commitment’s SHA-256 digest with VERSIONED_HASH_VERSION_KZG.
 
 ### Signature
 
@@ -1812,6 +2214,15 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, non-wrapping 48-byte `KZGCommitment` pointer `kzg_commitment` (`Fits kzg_commitment 48`) and an 8-byte aligned, writable, non-wrapping 32-byte `Bytes32` output pointer `out` (`out % 8 = 0`, `Fits out 32`), byte-disjoint from `kzg_commitment` (`Apart kzg_commitment 48 out 32`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack (`688` bytes on x86-64 including `656` for `lantern_sha256_short`, `592` bytes on ARM64 including `560` for `lantern_sha256_short`, `656` bytes on RISC-V including `624` for `lantern_sha256_short`), readable `kzg_commitment`, and writable `out` regions.
+
+### Function does
+
+- Writes 48 as a little-endian u64 in an aligned private stack slot and passes the address of that slot to `lantern_sha256_short(kzg_commitment, &length, out)`. Replaces byte 0 of the result with `VERSIONED_HASH_VERSION_KZG` (`0x01`), preserves memory outside the stack and output spans, restores callee-saved registers, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1827,6 +2238,23 @@ lantern_kzg_commitment_to_versioned_hash(kzg_commitment, out) -> status
 - Symbol: `lantern_<fork>_kzg_commitment_to_versioned_hash` in the object of deneb to gloas, with `_` before it on macOS; `lantern_kzg_commitment_to_versioned_hash` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `kzg_commitment`, `out`.
+
+### Reference
+
+- [Pinned ETHLIB `kzgCommitmentToVersionedHash`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Kzg/VersionedHash.lean) and the [Lantern contract and capacity theorem](../../lean/Reference/LanternReference/KzgCommitmentToVersionedHash.lean).
+
+### Proofs
+
+- **x86-64** uses the signed linked CALL displacement and the scalar SHA contract. [Proof](../../lean/Proofs/LanternProofs/X86_64/lantern_kzg_commitment_to_versioned_hash/Equal.lean) · [Registered statements for functional equality, public trace, capacity, and non-vacuity](../../tests/runner/lean/Registered/X86_64/lantern_kzg_commitment_to_versioned_hash/Statement.lean).
+- **ARM64** uses the signed linked BL displacement and the scalar SHA contract. [Proof](../../lean/Proofs/LanternProofs/ARM64/lantern_kzg_commitment_to_versioned_hash/Equal.lean) · [Registered statements for functional equality, public trace, capacity, and non-vacuity](../../tests/runner/lean/Registered/ARM64/lantern_kzg_commitment_to_versioned_hash/Statement.lean).
+- **RISC-V** uses the unrelaxed AUIPC/JALR pair to reach the preceding SHA wrapper in the pinned Sail model. [Proof](../../lean/Proofs/LanternProofs/RISCV64/lantern_kzg_commitment_to_versioned_hash/Equal.lean) · [Registered statements for functional equality, public trace, capacity, and non-vacuity](../../tests/runner/lean/Registered/RISCV64/lantern_kzg_commitment_to_versioned_hash/Statement.lean).
+
+### Linked executables
+
+- The executable check compares mapped caller and callee instructions on Linux, Windows, and macOS for the supported architectures. It trusts LLVM 23.1.5 `llvm-nm` for symbol extraction and the Python ELF, PE and Mach-O parsers and signed call checks for mapping and byte comparison. The x86-64 proof uses a reviewed byte-to-instruction table. [Executable checker](../../tests/runner/check_kzg_versioned_hash_linked.py).
+- The loader must map the checked bytes with the modeled permissions and preserve the linked direct-call bindings. The platform establishes the ISA and feature state. The caller establishes the entry ABI, stack reserve, and owned memory spans. The RISC-V model uses RAM at `[0x80000000, 0x100000000)`.
+- Scalar crypto bytes are tied to the pinned model. Executable byte checks and Linux vector tests cover the optional x86-64 and ARM64 LX crypto paths. Machine equivalence for those accelerated implementations is pending at the pinned crypto revision.
+- The vector runner exercises all four fork entry points with arbitrary 48-byte commitments at all eight input byte alignments. It can remap and execute unchanged code spans from the verified ELF, PE and Mach-O images inside a matching Linux ISA process. The native OS loader is a separate environment boundary. The Lean vector runner evaluates the same vectors through the pinned reference. [Executable vectors](../../tests/runner/check_kzg_versioned_hash_vectors.py) · [Lean vectors](../../tests/runner/lean/KzgVersionedHashVectors.lean).
 
 ## Function `lantern_compute_time_at_slot`
 
@@ -1852,6 +2280,22 @@ lantern_compute_time_at_slot(genesis_time, slot, config, out) -> status
 - `LANTERN_OK`: `out` holds the time.
 - `LANTERN_INVALID_OVERFLOW`: the time in ms leaves the Uint64 range.
 
+### Caller must
+
+- Supported fork: `phase0` through `gloas` (`mainnet` and `minimal` presets).
+- `genesis_time` is an 8-byte aligned pointer to a `u64` (`genesis_time % 8 == 0`, `Fits genesis_time 8`).
+- `slot` is an 8-byte aligned pointer to a `u64` (`slot % 8 == 0`, `Fits slot 8`).
+- `config` is an 8-byte aligned pointer to a [`Config`](helpers.md#type-config) (`config % 8 == 0`, `Fits config 1928`) with `SLOT_DURATION_MS` at offset `120`.
+- `out` is an 8-byte aligned pointer to a writable `u64` (`out % 8 == 0`, `Fits out 8`), byte-disjoint from `genesis_time`, `slot`, and `config`.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `genesis_time` (`u64`), `slot` (`u64`), and `config.SLOT_DURATION_MS` at `config + 120` (`u64`).
+- Saturates `genesis_time * 1000` to `2^64 - 1` (`EthLib.Consensus.Time.secondsToMilliseconds`).
+- Checks `slot * config.SLOT_DURATION_MS < 2^64` and `genesis_time_ms + slot * config.SLOT_DURATION_MS < 2^64`; if either overflows `u64`, leaves `out` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+- Otherwise writes `(genesis_time_ms + slot * config.SLOT_DURATION_MS) / 1000` as an 8-byte little-endian `u64` to `out` (matching `EthLib.Consensus.Time.computeTimeAtSlot`) and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -1867,6 +2311,16 @@ lantern_compute_time_at_slot(genesis_time, slot, config, out) -> status
 - Symbol: `lantern_<fork>_compute_time_at_slot` in the object of every fork, with `_` before it on macOS; `lantern_compute_time_at_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `genesis_time`, `slot`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeTimeAtSlot.lean`: `Lantern.Reference.ComputeTimeAtSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Time.computeTimeAtSlot`, `CONFIG_SLOT_DURATION_MS = 120`, `CONFIG_SIZE = 1928`), with `Lantern.Reference.ComputeTimeAtSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_time_at_slot.Equal`): `Lantern.X86_64.lantern_compute_time_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_time_at_slot.Equal`): `Lantern.ARM64.lantern_compute_time_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 18`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_time_at_slot.Equal`): `Lantern.RISCV64.lantern_compute_time_at_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 0`).
 
 ## Function `lantern_verify_execution_payload_bid_signature`
 
@@ -2951,7 +3405,7 @@ lantern_queue_excess_active_balance(state, index) -> status
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 304 bytes on ARM64, 288 bytes on RISC-V.
 
 ### ABI
 
@@ -3136,11 +3590,18 @@ lantern_get_index_for_new_builder(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Supported fork: `gloas` (`mainnet` and `minimal`).
+- `state` is a valid `BeaconState` value (`include/types.inc`) with every PartRef in range, 8-byte aligned (`state % 8 == 0`), fitting in 64-bit address space through `builders` (`Fits state (beaconStateMinBytes preset)`: `0x29c508` mainnet / `0x2988` minimal).
+- `state.builders` `PartRef` points to an 8-byte aligned, non-wrapping `Builder` array after the fixed prefix (`buildersPartOffset % 8 == 0`, `beaconStateMinBytes preset <= buildersPartOffset`, `Fits (state + buildersPartOffset) (96 * buildersCount)`).
+- `out` is an 8-byte aligned `u64*` pointer (`out % 8 == 0`), fitting 8 bytes in 64-bit address space (`Fits out 8`), and byte-disjoint from `state`'s fixed prefix and `state.builders` array.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
 
 ### Function does
 
-- A builder has exited when its withdrawable epoch is at or before the current epoch.
+- Reads `state.slot` at `state + 0x30` and derives `current_epoch := slot >>> 5` (mainnet) / `slot >>> 3` (minimal), matching `slot / SLOTS_PER_EPOCH`.
+- Reads `state.builders` `PartRef` (`buildersOffset preset`: `0x29c4f8` mainnet / `0x2978` minimal) and `state.builders.count` (`buildersCountOffset preset`: `0x29c500` mainnet / `0x2980` minimal).
+- Scans builders `i = 0 .. state.builders.count - 1` in order (`96` bytes per `Builder`, `withdrawable_epoch` at `+0x58`, `balance` at `+0x48`) and selects the first index `i` with `builder.withdrawable_epoch <= current_epoch` and `builder.balance == 0`, or `state.builders.count` if none matches, matching `EthLib.Consensus.getIndexForNewBuilder`.
+- Writes that index as an 8-byte little-endian `u64` to `*out`, preserves all memory outside `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -3157,6 +3618,16 @@ lantern_get_index_for_new_builder(state, out) -> status
 - Symbol: `lantern_<fork>_get_index_for_new_builder` in the object of gloas, with `_` before it on macOS; `lantern_get_index_for_new_builder` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetIndexForNewBuilder.lean`: `Lantern.Reference.GetIndexForNewBuilder.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getIndexForNewBuilder`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_index_for_new_builder.Equal`): `Lantern.X86_64.lantern_get_index_for_new_builder.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11 + 9 * buildersCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal`): `Lantern.ARM64.lantern_get_index_for_new_builder.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15 + 10 * buildersCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_index_for_new_builder.Equal`): `Lantern.RISCV64.lantern_get_index_for_new_builder.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 16 + 8 * buildersCount m a`, `stackBound = 0`).
 
 ## Function `lantern_add_builder_to_registry`
 
@@ -3199,7 +3670,7 @@ lantern_add_builder_to_registry(state, pubkey, version, execution_address, amoun
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
 - Room: one more entry in state.builders when no index is free.
 
 ### ABI
@@ -3750,6 +4221,19 @@ lantern_is_slashable_attestation_data(data_1, data_2, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass valid, readable 128-byte pointers for `data_1` and `data_2` (`AttestationData`, `include/types.inc`), and a valid, writable 8-byte pointer for `out`, each 8-byte aligned (`data_1 % 8 == 0`, `data_2 % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits data_1 128`, `Fits data_2 128`, `Fits out 8`), and with `data_1` and `data_2` disjoint from `out` (`Apart data_1 128 out 8`, `Apart data_2 128 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Compares the two 128-byte `AttestationData` values (`slot`, `index`, `beacon_block_root`, `source.{epoch,root}`, `target.{epoch,root}`) word-by-word across all 16 8-byte little-endian words:
+  - Double vote: if `data_1 != data_2` and `data_1.target.epoch == data_2.target.epoch` (at offset `0x58`), stores `1`.
+  - Surround vote: if `data_1.source.epoch < data_2.source.epoch` (at offset `0x30`) and `data_2.target.epoch < data_1.target.epoch` (at offset `0x58`), stores `1`.
+  - Otherwise stores `0`.
+- Writes `1` or `0` as an 8-byte little-endian `u64` to `out` and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -3765,6 +4249,16 @@ lantern_is_slashable_attestation_data(data_1, data_2, out) -> status
 - Symbol: `lantern_<fork>_is_slashable_attestation_data` in the object of every fork, with `_` before it on macOS; `lantern_is_slashable_attestation_data` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `data_1`, `data_2`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsSlashableAttestationData.lean`: `Lantern.Reference.IsSlashableAttestationData.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isSlashableAttestationData`), with `Lantern.Reference.IsSlashableAttestationData.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_slashable_attestation_data.Equal`): `Lantern.X86_64.lantern_is_slashable_attestation_data.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 107`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_slashable_attestation_data.Equal`): `Lantern.ARM64.lantern_is_slashable_attestation_data.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 126`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_slashable_attestation_data.Equal`): `Lantern.RISCV64.lantern_is_slashable_attestation_data.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 125`, `stackBound = 0`).
 
 ## Function `lantern_is_valid_indexed_attestation`
 
@@ -3852,7 +4346,15 @@ lantern_get_committee_indices(committee_bits, out) -> status
 
 ### Caller must
 
-- Give `out` room for MAX_COMMITTEES_PER_SLOT entries.
+- Supported fork: `electra` through `gloas`.
+- `committee_bits` points to a valid `Bitvector[MAX_COMMITTEES_PER_SLOT]` (`8` bytes mainnet, `1` byte minimal), fitting in 64-bit address space (`Fits committee_bits (committeeBitsBytes preset)`).
+- `out` points to an 8-byte aligned (`out % 8 == 0`) `IndexList` buffer with room for at least `MAX_COMMITTEES_PER_SLOT` `u64` entries (`64` mainnet, `4` minimal), fitting in 64-bit address space (`Fits out (24 + 8 * MAX_COMMITTEES_PER_SLOT)`, i.e. `536` bytes mainnet, `56` bytes minimal), and byte-disjoint from `committee_bits` (`Apart committee_bits (committeeBitsBytes preset) out (outMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack/return alignment and disjoint code, stack, and writable `out` regions.
+
+### Function does
+
+- Scans bit indices `0 .. MAX_COMMITTEES_PER_SLOT - 1` of `committee_bits` in ascending order (`bitAt m committee_bits idx`), writing each set index as an 8-byte little-endian `u64` at `out + 24 + 8 * k` (matching `EthLib.Consensus.getCommitteeIndices`).
+- Preserves `out.size` at `out + 0`, sets `out.offset := 24` at `out + 8`, sets `out.count := indices.length` at `out + 16`, leaves all bytes outside `out .. out + outMinBytes preset` unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -3869,6 +4371,16 @@ lantern_get_committee_indices(committee_bits, out) -> status
 - Symbol: `lantern_<fork>_get_committee_indices` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_committee_indices` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `committee_bits`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCommitteeIndices.lean`: `Lantern.Reference.GetCommitteeIndices.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getCommitteeIndices`), with `Lantern.Reference.GetCommitteeIndices.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_committee_indices.Equal`): `Lantern.X86_64.lantern_get_committee_indices.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11 + 8 * MAX_COMMITTEES_PER_SLOT`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_committee_indices.Equal`): `Lantern.ARM64.lantern_get_committee_indices.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12 + 10 * MAX_COMMITTEES_PER_SLOT`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_committee_indices.Equal`): `Lantern.RISCV64.lantern_get_committee_indices.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12 + 12 * MAX_COMMITTEES_PER_SLOT`, `stackBound = 0`).
 
 ## Function `lantern_get_committee_count_per_slot`
 
@@ -4303,6 +4815,15 @@ lantern_get_set_bit_count(bits, length, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass a readable, 8-byte aligned, non-wrapping `u64` pointer for `length` (`length % 8 == 0`, `Fits length 8`) with bit count `n = u64At m length < 2^63`, a readable, non-wrapping byte buffer for `bits` of `byteLen n = (n + 7) / 8` bytes (`Fits bits (byteLen n)`), and a writable, 8-byte aligned, non-wrapping `u64` pointer for `out` (`out % 8 == 0`, `Fits out 8`) that is byte-disjoint from both `bits` (`Apart out 8 bits (byteLen n)`) and `length` (`Apart out 8 length 8`); `bits` and `length` may overlap as read-only inputs.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the `u64` bit length `n = u64At m length` and the `byteLen n` packed bytes at `bits` (bit `i` at bit `i % 8` of byte `bits + i / 8`), counts the set (`1`) bits (`EthLib.Base.BitVec.cpop`), writes the count as a `u64` (`HoldsU64 m' out (setBitCount m bits n)`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -4318,6 +4839,16 @@ lantern_get_set_bit_count(bits, length, out) -> status
 - Symbol: `lantern_<fork>_get_set_bit_count` in the object of every fork, with `_` before it on macOS; `lantern_get_set_bit_count` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `bits`, `length`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetSetBitCount.lean`: `Lantern.Reference.GetSetBitCount.spec` backed by `ImportedEthLib` (`EthLib.Base.BitVec.toNat_cpop_eq_sum`, `EthLib.Serialization.Ssz.Packing`), with `Lantern.Reference.GetSetBitCount.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_set_bit_count.Equal`): `Lantern.X86_64.lantern_get_set_bit_count.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6 * n + 8`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_set_bit_count.Equal`): `Lantern.ARM64.lantern_get_set_bit_count.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * n + 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_set_bit_count.Equal`): `Lantern.RISCV64.lantern_get_set_bit_count.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * n + 7`, `stackBound = 0`).
 
 ## Function `lantern_xor`
 
@@ -4341,6 +4872,15 @@ lantern_xor(bytes_1, bytes_2, out) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Pass readable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointers for `bytes_1` (`bytes_1 % 8 == 0`, `Fits bytes_1 32`) and `bytes_2` (`bytes_2 % 8 == 0`, `Fits bytes_2 32`), and a writable, 8-byte aligned, non-wrapping 32-byte `Bytes32` pointer for `out` (`out % 8 == 0`, `Fits out 32`), with `out` byte-disjoint from both `bytes_1` (`Apart out 32 bytes_1 32`) and `bytes_2` (`Apart out 32 bytes_2 32`); `bytes_1` and `bytes_2` may overlap as read-only inputs.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 32 bytes at `bytes_1` and the 32 bytes at `bytes_2`, writes `bytes_1[i] ^^^ bytes_2[i]` for `i < 32` (`EthLib.Base.xorByteArray`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+
 ### Function never
 
 - Makes an OS call.
@@ -4356,6 +4896,16 @@ lantern_xor(bytes_1, bytes_2, out) -> status
 - Symbol: `lantern_<fork>_xor` in the object of every fork, with `_` before it on macOS; `lantern_xor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `bytes_1`, `bytes_2`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/Xor.lean`: `Lantern.Reference.Xor.spec` backed by `ImportedEthLib` (`EthLib.Base.xorByteArray`, `EthLib.Base.xorBytes`), with `Lantern.Reference.Xor.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_xor.Equal`): `Lantern.X86_64.lantern_xor.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_xor.Equal`): `Lantern.ARM64.lantern_xor.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_xor.Equal`): `Lantern.RISCV64.lantern_xor.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 18`, `stackBound = 0`).
 
 ## Function `lantern_committee_cache_size`
 
@@ -4374,13 +4924,26 @@ lantern_committee_cache_size(validators, size) -> status
 | `validators` | input | u64: the number of validators |
 | `size` | output | u64 |
 
+### Caller must
+
+- Provide a readable 8-byte `validators` buffer and a writable 8-byte `size` buffer, each aligned to 8 bytes and disjoint from one another, the code and the stack.
+- Use the size only after checking that the call succeeded.
+
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK` (0) when the computed size fits in a u64. The function writes that size.
+- `LANTERN_INVALID_OVERFLOW` (4) when the computed size exceeds the largest u64. The function preserves all eight output bytes.
 
 ### Function does
 
-- `COMMITTEE_CACHE_FIXED` + `COMMITTEE_CACHE_ENTRIES` * (`CommitteeEntry__mem` + 24 + 8 * `validators` + `KEYSUM_BLOCK_BYTES`) bytes.
+- Computes `COMMITTEE_CACHE_FIXED` + `COMMITTEE_CACHE_ENTRIES` * (`CommitteeEntry__mem` + 24 + 8 * `validators` + `KEYSUM_BLOCK_BYTES`) bytes.
+- Accepts every u64 validator count. All counts through the preset's validator registry limit fit in a u64 size.
+- Treats the validator count as public. It determines whether the function writes a size or returns overflow.
+
+### Reference
+
+- [Lantern cache layout and checked sizing specification](../../lean/Reference/LanternReference/CommitteeCacheSize.lean).
+- [ETHLIB preset fields](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean#L227-L247), [ETHLIB Preset projections](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean#L303-L310) and [ETHLIB checked u64 conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L46-L53).
 
 ### Function never
 
@@ -4398,6 +4961,16 @@ lantern_committee_cache_size(validators, size) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `size`.
 
+### Proofs
+
+- **x86-64** checks the return state, 32-byte frame, 12-step bound and public trace for Linux, Windows and macOS. The model checks MXCSR and the ABI vector harness also checks x87 control-word preservation. [`equal` and `publicTrace` statements](../../tests/runner/lean/Registered/X86_64/lantern_committee_cache_size/Statement.lean).
+- **ARM64** checks the return state, 32-byte frame, 15-step bound and public trace for Linux, Windows and macOS. The return proof includes X18, X19–X30, all vector registers and FPSR. The ABI vector harness also checks FPCR preservation. [`equal` and `publicTrace` statements](../../tests/runner/lean/Registered/ARM64/lantern_committee_cache_size/Statement.lean).
+- **RISC-V** checks the return state, 32-byte frame, 16-step bound and public trace for Linux. The pinned Sail model proves LP64D floating-point register and status preservation. The proof uses the physical RAM window `[0x80000000, 0x100000000)`. [`equal` and `publicTrace` statements](../../tests/runner/lean/Registered/RISCV64/lantern_committee_cache_size/Statement.lean).
+
+### Linked executables
+
+The linked-image check verifies the exact leaf bytes, call destinations and overflow fallback across Linux, Windows and macOS. The runtime vectors exercise both presets, the overflow boundary and byte preservation. The mapped RISC-V witness uses the final Linux minimal phase0 entry and return addresses rebased by `0x80000000`. The loader establishes the modeled code placement and permissions, and the caller establishes the argument and stack spans. [Executable checker](../../tests/runner/check_committee_cache_size_linked.py) · [Direct vectors](../../tests/runner/committee_cache_size.py).
+
 ## Function `lantern_committee_cache_init`
 
 Lays out an empty `CommitteeCache` for a number of validators.
@@ -4412,22 +4985,38 @@ lantern_committee_cache_init(validators, cache) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `validators` | input | u64: the number of validators |
-| `cache` | output | [`CommitteeCache`](block-processing.md#type-committeecache), its `size` set by the caller |
+| `validators` | input | Readable little-endian u64 validator count |
+| `cache` | output | [`CommitteeCache`](#type-committeecache) with a caller-initialized size header |
 
 ### Returns
 
-- `LANTERN_OK`: `cache` holds no entry.
-- `LANTERN_BUFFER_TOO_SMALL`: the `size` of `cache` is below what lantern_committee_cache_size gives.
+- `LANTERN_OK` (0) when the exact required size fits the accessible cache extent.
+- `LANTERN_INVALID_OVERFLOW` (4) when the exact required size exceeds the largest u64. This check precedes the capacity check.
+- `LANTERN_BUFFER_TOO_SMALL` (1) when the exact required size fits in a u64 and exceeds the accessible extent.
+
+### Caller must
+
+- Provide an 8-byte aligned, readable input and a disjoint 8-byte aligned cache output. Keep the complete output extent disjoint from code, constants and the callee frame.
+- Establish the readable and writable cache extent separately from the header. Provide at least 8 accessible bytes and write the actual byte extent as a little-endian u64 at offset 0.
+- Serialize initialization and all other accesses to the cache until the call returns. Leave the input and size header unchanged while sizing and initializing the same allocation.
+
+### Function does
+
+- Accepts every u64 validator count and checks the same preset-dependent size as [`lantern_committee_cache_size`](#function-lantern_committee_cache_size).
+- Writes the validator count and resets the next entry index to zero on success. Clears the eight-byte valid marker of each of the four entries.
+- Preserves the size header and all bytes outside those six fields on success. All other output bytes may be arbitrary at entry and remain unused while the cache is empty.
+- Preserves the complete cache byte for byte on either failure. The count and accessible extent are public and determine the status and architectural memory access pattern.
 
 ### Function never
 
 - Makes an OS call.
 - Keeps a pointer after it returns.
+- Reads any pre-call output bytes beyond the required size header.
 
 ### Limits
 
 - Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- A successful call writes six eight-byte words and clears exactly four entry markers for either preset.
 
 ### ABI
 
@@ -4436,9 +5025,30 @@ lantern_committee_cache_init(validators, cache) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `cache`.
 
+### Reference
+
+- [Lantern cache initialization and checked capacity](../../lean/Reference/LanternReference/CommitteeCacheInit.lean).
+- [ETHLIB preset fields](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean#L227-L247) and [ETHLIB checked u64 conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L46-L53).
+
+### Proofs
+
+The `equal` theorem covers the exact status and cache bytes for every u64 count, the six success writes and the output preserved on either failure. It also checks the frame, preserved modeled ABI state, return and bounded steps. The `controlTrace` and `publicTrace` theorems cover two runs with the same public inputs. The caller lemma uses successful checked sizing, the same validator count and the exact header of the accessible mapping to establish successful initialization. [Caller lemma](../../lean/Reference/LanternReference/CommitteeCacheInit.lean).
+
+- **x86-64** uses a 37-step bound and checks the System V return state including MXCSR, FS base and GS base. The ABI harness checks the x87 control word outside this return theorem. [Proof statements](../../tests/runner/lean/Registered/X86_64/lantern_committee_cache_init/Statement.lean).
+- **ARM64** uses a 40-step bound and checks the AAPCS64 return state including X18, the link register, all vector registers and FPSR. The ABI harness checks FPCR outside this return theorem. [Proof statements](../../tests/runner/lean/Registered/ARM64/lantern_committee_cache_init/Statement.lean).
+- **RISC-V** uses a 40-step bound and the pinned RV64GC Sail semantics. The LP64D return proof checks preserved integer and floating-point registers and floating-point state. The modeled entry and resume addresses share a load bias of `0x80000000` into the Sail physical RAM window. [Proof statements](../../tests/runner/lean/Registered/RISCV64/lantern_committee_cache_init/Statement.lean).
+
+### Linked executables
+
+The linked checker verifies the exact production bytes, fork dispatch, sizer and allocator calls, cache header and status branches through publication. It can emit a Lean placement certificate for each linked entry and caller resume address. [Executable checker](../../tests/runner/check_committee_cache_init_linked.py).
+
+### Test vectors
+
+- The generator derives expected statuses and the four valid marker offsets from the capacity and layout of both ETHLIB presets. The runner checks the complete cache, input, guard bytes and ABI state over two different initial fills. [Generator](../../tests/generator/committee_cache_init.py) · [Runner](../../tests/runner/committee_cache_init.py).
+
 ## Function `lantern_pubkey_cache_size`
 
-The bytes of a `PubkeyCache` for a number of validators.
+Computes the bytes required for a `PubkeyCache` with the requested capacity.
 
 ### Signature
 
@@ -4450,36 +5060,64 @@ lantern_pubkey_cache_size(validators, size) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `validators` | input | u64: the number of validators |
-| `size` | output | u64 |
+| `validators` | input | Pointer to a little-endian `u64` count |
+| `size` | output | Pointer to a little-endian `u64` byte size |
 
 ### Returns
 
-- `LANTERN_OK`, always.
+- `LANTERN_OK` (0) when the exact size fits in a `u64`.
+- `LANTERN_INVALID_OVERFLOW` (4) when the exact size exceeds `2^64 - 1`. All eight bytes at `size` retain their entry values.
+
+### Caller must
+
+- Provide an 8-byte aligned, readable count and an 8-byte aligned, writable output. Supply the two full eight-byte ranges independently. The ranges must fit in the address space and be byte-disjoint.
+- Keep both ranges live throughout the call, protect the count from concurrent writes, and own the output exclusively. Provide the stack, return address and loaded code required by the core ABI.
+- Check the status before reading the result or obtaining storage for a cache. The app continues along its optional-cache path when the requested size overflows.
+- Treat the requested count, addresses, preset and fork as public when preparing and invoking the function. The fit decision may be disclosed through status and the branch trace.
 
 ### Function does
 
-- `PUBKEY_ENTRIES` + `CRYPTO_BLS_ENTRY_BYTES` * `validators` bytes (asm-crypto `include/bls12381.inc`): the fixed fields, the [`SigTable`](#type-sigtable), the SyncIndices, then the entries.
+- Computes `PUBKEY_ENTRIES + CRYPTO_BLS_ENTRY_BYTES * validators` in exact arithmetic. The preset-specific prefix contains the four fixed fields, the [SigTable](#type-sigtable) and the aligned SyncIndices. Each entry occupies 152 bytes.
+- Accepts the entire `u64` count domain. On success it stores exactly one `u64`, ignoring the previous output contents.
+- Branches on whether the requested size fits. Its instruction and address traces depend on that public decision and the public addresses.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Writes through `validators` or changes memory outside its stack and the successful output.
+- Invokes a callee, allocates or acquires a resource, makes an OS call, or retains a pointer.
+
+### Effects
+
+- The only persistent effect is the eight-byte size store on success. Overflow leaves the caller's memory and resources unchanged.
 
 ### Limits
 
 - Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- The fixed prefixes occupy 33,558,624 bytes for mainnet and 33,554,784 bytes for minimal. The greatest capacities with representable sizes are 121,360,158,379,447,322 and 121,360,158,379,447,347 validators, respectively.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_pubkey_cache_size` in the object of every fork, with `_` before it on macOS; `lantern_pubkey_cache_size` inside the object.
+- Symbol: `lantern_<fork>_pubkey_cache_size` and, in LX builds, `lx_lantern_<fork>_pubkey_cache_size`, with a leading underscore on macOS. The spelling inside each fork object is `lantern_pubkey_cache_size`.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `size`.
 
+### Reference
+
+- [Lantern.Reference.PubkeyCacheSize.spec](../../lean/Reference/LanternReference/PubkeyCacheSize.lean) defines the pointer and status contract using the [PubkeyCache layout](#type-pubkeycache), the pinned [asm-crypto entry layout](https://github.com/bitminetech/asm-crypto/blob/160e3959870a236ec4affc7b8c9d89bd58dbb77e/docs/reference/bls-signatures.md#type-blskeycache), and pinned EthLib's [preset constants](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean) and [checked arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean). The proof of the threshold uses the exact unbounded size. The protocol validator limit fits under both thresholds.
+
+### Proofs
+
+- The baseline `equal` statements cover status, output, memory preservation, permitted accesses, return ABI, bounds and effects. The corresponding `publicTrace` statements cover the public-data trace. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_pubkey_cache_size/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_pubkey_cache_size/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_pubkey_cache_size/Statement.lean).
+- The [linked-image check](../../tests/runner/check_pubkey_cache_size_linked.py) binds the proof image to the exact callable bodies at their linked virtual addresses and verifies the matching fork and LX targets and caller overflow guards. It relies on the assembler, linker, extraction tools and loader to provide the recorded immutable text under the platform's load mapping.
+
+### Test vectors
+
+- The [independent vector generator](../../tests/generator/direct/pubkey_cache_size.py) calculates the expected size from the documented layout. Cases cover zero, the protocol validator limit, both preset-specific overflow boundaries and the full count domain. The [direct vector runner](../../tests/runner/pubkey_cache_size.py) checks the status, output, guard words, retained registers and stack watermark with different initial output bytes. For mapped evidence, it executes the checked linked leaf spans under the corresponding Linux ISA calling convention. Native linked runs exercise the target format and ABI directly.
+
 ## Function `lantern_pubkey_cache_init`
 
-Lays out an empty `PubkeyCache` for a number of validators.
+Initializes an empty `PubkeyCache` for the requested validator capacity.
 
 ### Signature
 
@@ -4491,29 +5129,65 @@ lantern_pubkey_cache_init(validators, cache) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `validators` | input | u64: the number of validators |
-| `cache` | output | [`PubkeyCache`](block-processing.md#type-pubkeycache), its `size` set by the caller |
+| `validators` | input | Pointer to a little-endian `u64` count |
+| `cache` | output | Pointer to a [`PubkeyCache`](#type-pubkeycache) buffer |
 
 ### Returns
 
-- `LANTERN_OK`: `key_stride` is `Validator__mem`, `offset` is `PUBKEY_ENTRIES`, `count` is `validators`, the SigTable at `PUBKEY_SIGS` is empty (`used` 0, `room` `SIG_TABLE_BYTES` - 16), the SyncIndices hold none (`valid` 0), and every entry's `status` is 0.
-- `LANTERN_BUFFER_TOO_SMALL`: the `size` of `cache` is below what lantern_pubkey_cache_size gives.
+- `LANTERN_INVALID_OVERFLOW` (4) if the exact layout size exceeds `2^64 - 1`. This takes priority over insufficient capacity.
+- `LANTERN_BUFFER_TOO_SMALL` (1) if the exact layout size fits in a `u64` and exceeds the accessible cache extent.
+- `LANTERN_OK` (0) if the exact layout fits in the cache.
+
+### Caller must
+
+- Supply an 8-byte aligned, readable validator count and an independently accessible, 8-byte aligned, writable cache of at least 8 bytes. Both full spans fit the address space and are disjoint. Keep the cache disjoint from code, constants and the callee's stack.
+- Put the actual accessible extent into the cache's first little-endian `u64`. The remaining bytes can have arbitrary values.
+- Keep both buffers live throughout the call. Protect the count from conflicting writes and own the cache exclusively until publication. Supply the loaded text and applicable call and return state under the core ABI.
+- Use the same validator count and preset for sizing and initialization. On overflow or a failed allocation, omit the optional cache. On success, publish the initialized value and keep its reserved bytes private until the corresponding entry or part is initialized.
+
+### Function does
+
+- Checks the complete `u64` count domain. The required capacity is the preset-specific `PUBKEY_ENTRIES` plus 152 bytes per validator, as in [`lantern_pubkey_cache_size`](#function-lantern_pubkey_cache_size).
+- Holds the supplied extent in the successful output. Writes `Validator__mem` (128), `PUBKEY_ENTRIES` and the requested validator capacity in the fixed fields.
+- Sets the signature table's used bytes to zero and its room to 32 MiB minus 16. Sets the SyncIndices valid flag and each reserved key entry's status to zero. Leaves inactive payload, unused room and any allocation tail unchanged.
+- Reads only the public validator count and extent. Branches and access addresses depend on those values, the buffer pointers, the linked preset and the public control state.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Uses any pre-call cache bytes other than the extent. A failure leaves the full allocation, input and resources unchanged.
+- Exposes reserved cache bytes, makes a call, acquires a resource, invokes the OS or retains a pointer.
+
+### Effects
+
+- A success initializes only the documented metadata and entry status words. The caller owns the initialized cache and controls its publication.
+- Calls with disjoint caches can execute concurrently. The caller enforces exclusivity when preparing and publishing each cache.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own is 8 bytes on x86-64 for the return address and zero bytes on ARM64 and RISC-V.
+- The layout prefix is 33,558,624 bytes for mainnet and 33,554,784 bytes for minimal. The greatest representable capacities are 121,360,158,379,447,322 and 121,360,158,379,447,347 validator entries, respectively.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_pubkey_cache_init` in the object of every fork, with `_` before it on macOS; `lantern_pubkey_cache_init` inside the object.
+- Symbol: `lantern_<fork>_pubkey_cache_init` and, in LX builds, `lx_lantern_<fork>_pubkey_cache_init`, with a leading underscore on macOS. The spelling inside each fork object is `lantern_pubkey_cache_init`.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `cache`.
+
+### Reference
+
+- The [cache initializer](../../lean/Reference/LanternReference/PubkeyCacheInit.lean) uses the [checked cache sizer](../../lean/Reference/LanternReference/PubkeyCacheSize.lean) and the pinned EthLib [Validator description](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Misc.lean), [preset constants](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean) and [checked arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean).
+
+### Proofs
+
+- The `equal` theorem covers all three statuses, the exact byte writes and failure frame, the step bound, return and preserved modeled ABI state. The `publicTrace` and `controlTrace` theorems cover architectural data access and instruction PCs for two executions with the same public inputs. The `nonVacuity` theorem establishes admissibility at supported linked entry addresses. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_pubkey_cache_init/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_pubkey_cache_init/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_pubkey_cache_init/Statement.lean).
+- The x86-64 theorem covers modeled System V return state and preserves XMM, MMX and MXCSR. The ARM64 theorem covers modeled AAPCS64 return state and preserves the vector registers and FPSR. The pinned models omit x87 control on x86-64 and FPCR on ARM64. The ABI harness exercises those controls during runtime checks.
+- The RISC-V theorem uses LP64D return state and the pinned RV64GC Sail scalar execution, including the modeled floating-point register and control state. Linked ELF entry addresses use a `0x80000000` load bias into the Sail physical RAM window.
+- The linked-image check binds initializer bytes, local branches, both fork dispatches, the external map wrapper call, fallback branches and publication order. The caller composition uses an explicit external map contract for a fresh, disjoint extent of the checked size that remains live through publication. The map wrapper implementation is outside that composition. [Linked-image check](../../tests/runner/check_pubkey_cache_init_linked.py), [caller composition](../../lean/Reference/LanternReference/PubkeyCacheInitCaller.lean).
+
+### Test vectors
+
+- The [direct generator](../../tests/generator/direct/pubkey_cache_init.py) derives expected statuses and byte writes from the pinned layout. It covers both presets, exact and oversized cache extents, one-byte shortages, zero entries, multiple iterations, unsigned overflow and sizes that used to wrap. The [runner](../../tests/runner/pubkey_cache_init.py) checks the complete output and surrounding sentinels with two initial byte values and exercises the target register and stack ABI.
 
 ## Function `lantern_attestation_memo`
 
@@ -5314,42 +5988,72 @@ lantern_concat_withdrawals(all, prior, new)
 
 ## Function `lantern_all_zero`
 
-Whether bytes are all zero.
+Tests whether every byte in the input span is zero.
 
 ### Signature
 
 ```
-lantern_all_zero(bytes, n) -> flag
+lantern_all_zero(bytes, length, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | `n` bytes |
-| `n` | input | u64 in a register |
+| `bytes` | input | `*length` bytes |
+| `length` | input | pointer to one little-endian u64 |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (unsigned u64 zero) for every admitted invocation. The eight output bytes encode 1 if every input byte is zero and 0 otherwise.
+
+### Caller must
+
+- Supply 8-byte-aligned pointers for all three arguments. The complete length word and the span of `*length` bytes must be readable, and the eight output bytes must be writable.
+- Supply non-wrapping address ranges. The output range must be disjoint from both readable ranges. The two readable ranges may overlap. An empty span requires no readable byte and can share an address with either word.
+- Supply a core ABI entry frame with the loaded image disjoint from the output and the stack separate from the borrowed ranges.
+- Keep input memory stable throughout the call. Use the public lengths and addresses to prepare and schedule the invocation. Handle the result according to the permissions of the calling context.
 
 ### Function does
 
-- Returns 1 when the `n` bytes are all zero, else 0.
+- Reads the length word once and reads every byte in ascending address order. A zero length reads no input byte and writes 1.
+- Writes exactly the output word and preserves every other byte.
+- Each load uses an address strictly inside the input range. If the inclusive last address is the largest 64-bit address, the final increment wraps the one-past cursor and the loop exits without using it for an access.
+- Clears the temporary register holding the last loaded data byte on ARM64 and RISC-V, including for empty inputs.
+- Computes the pinned EthLib predicate for every length. For 32 bytes it recognizes precisely `ZERO_HASH`. The Bellatrix merge callers use it on aligned runs of packed fields and combine its result with the lengths of variable fields.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or makes an OS call.
 - Keeps a pointer after it returns.
+- Branches on an input byte or selects a memory address from its value.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The leaf uses 8 bytes of stack on x86-64 including the return address and 0 bytes on ARM64 and RISC-V.
+- For `n = *length`, the return-delimited execution consumes `6n + 9` instructions on x86-64, `5n + 9` on ARM64 and `6n + 8` on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_all_zero`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `bytes`, `n`.
+- Symbol: `lantern_all_zero` is local to its Bellatrix object.
+- The core ABI passes `bytes`, `length`, and `out` in that order and returns the unsigned status.
+- The leaf may change `rax`, `rdi`, `rsi` and arithmetic condition flags on x86-64, `x0`, `x1`, `x9`, `x10` and NZCV on ARM64, and `a0`, `a1`, `t0`, `t1` on RISC-V.
+
+### Reference
+
+The Lean contract uses the pinned EthLib operation `tailAllZero` starting at index zero for arbitrary input lengths. It proves that a zero 32-byte chunk is exactly `ZERO_HASH`, as used in the Bellatrix merge predicates. [Lean reference contract](../../lean/Reference/LanternReference/AllZero.lean), [EthLib predicate](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/Compress.lean#L50), [ZERO_HASH](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Hash32.lean#L36), [Bellatrix merge predicates](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Execution.lean#L83)
+
+The guarded vectors and the Bellatrix complete, block and enabled cases share one fixture generator. The Lean replay checks the leaf's unsigned status, full output word and preserved memory, including overlapping reads and empty aliases. It also evaluates the pinned predicate on the packed spans used by the three callers. The replay covers 4, 16 and 64 KiB page layouts. The native guard selects the host layout and checks the mapped code, page protections and ABI. [Vector generator](../../tests/generator/all_zero_vectors.py), [reference replay](../../tests/runner/all_zero_reference.sh)
+
+### Proofs
+
+The length word is public. The payload bytes are secret except where they share addresses with that word. The theorem `equal` establishes EthLib agreement, the write boundary, the modeled ABI and the instruction bound. The registered trace results compare actual instruction addresses and data accesses for two executions with the same public inputs. The output word discloses the predicate. Bellatrix uses that predicate on public consensus fields.
+
+The RV64 proof uses the pinned scalar Sail board and models readable memory within its RAM window from `0x80000000` through `0xffffffff`. The linked-code check places each image in that window with a fixed address translation when needed and checks that the local branches retain their signed displacements. The x86-64 model omits x87 controls and the ARM64 model omits FPCR. The executable ABI tests check those registers separately. The linker check compares each scalar and LX leaf body with its ISA image.
+
+Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_all_zero/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_all_zero/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_all_zero/Statement.lean).
 
 ## Function `lantern_build_payload_header`
 
@@ -5818,7 +6522,19 @@ lantern_block_sig_job(record, index)
 
 ## Type `PubkeyCache`
 
-The checked public key of each validator index: asm-crypto's [`BlsKeyCache`](https://github.com/bitminetech/asm-crypto/blob/0f80dd746dfa7a561610165065b9473e4d16a0ce/docs/reference/bls-signatures.md#type-blskeycache), whose keys are a state's validators' pubkeys.
+The checked public key of each validator index: asm-crypto's [`BlsKeyCache`](https://github.com/bitminetech/asm-crypto/blob/160e3959870a236ec4affc7b8c9d89bd58dbb77e/docs/reference/bls-signatures.md#type-blskeycache), whose keys are a state's validators' pubkeys.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | size | u64 | Actual accessible extent in bytes |
+| 8 | key_stride | u64 | 128-byte in-memory Validator stride |
+| 16 | offset | u64 | Byte offset of the key entries |
+| 24 | count | u64 | Number of reserved key entries |
+| 32 | signatures | SigTable | Fixed-capacity region of 32 MiB |
+| 33,554,464 | sync | SyncIndices | Valid flag, preset-sized index storage and alignment padding |
+| 33,558,624 mainnet, 33,554,784 minimal | entries | BlsKeyCache entries | 152 bytes per entry, with an 8-byte status at offset zero |
 
 ### Rules
 
@@ -5826,6 +6542,7 @@ The checked public key of each validator index: asm-crypto's [`BlsKeyCache`](htt
 - Between its fixed fields and its entries, at `PUBKEY_SIGS` (`CRYPTO_BLS_CACHE_FIXED`), a [`SigTable`](#type-sigtable) of `SIG_TABLE_BYTES` (32 MiB: the entries of a block of 8 attestations of every committee of a slot, about 1.8 MB each at 1.2M validators, and a step's gossip): asm-crypto reads only the fixed fields and the entries.
 - After the SigTable, at `PUBKEY_SYNC`, `PUBKEY_SYNC_BYTES` bytes of SyncIndices: a u64 `valid` (1 when they hold indices), then `SYNC_COMMITTEE_SIZE` u64 validator indices: the last indices lantern_sync_indices found. Then, at `PUBKEY_ENTRIES`, the entries.
 - Only crypto_bls_fast_aggregate_verify_cached writes its entries, after lantern_pubkey_cache_init empties them.
+- A zero entry status makes its key and affine point inactive. A zero signature-table used count and a zero sync valid flag make those payloads inactive. The inactive bytes and unused tail are reserved storage.
 - An entry answers only for the key of its 48 bytes, so one cache serves states of any chain.
 
 ## Type `BlockSigs`
@@ -5990,8 +6707,10 @@ An epoch and the blob limit from it.
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/operations/<handler>/` of each fork, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
   - Cases with `bls_setting` 2 were made with signature checks turned off. `runner-<preset>` skips them; `runner-<preset>-bls-off` runs only them, with the three asm-crypto signature checks replaced by tests/runner/bls_off.c as in the spec's test mode.
-- Each runner process keeps one `PubkeyCache` of lantern_pubkey_cache_size(4096), named at `CONFIG_PUBKEY_CACHE` of every call's config; `runner-<preset>-bls-off` names none, as the spec's tests with signatures off check no key.
+- Each runner process keeps one `PubkeyCache` sized by a successful lantern_pubkey_cache_size call for 4096 validators, named at `CONFIG_PUBKEY_CACHE` of every call's config; `runner-<preset>-bls-off` names none, as the spec's tests with signatures off check no key.
 - Each runner process keeps one `CommitteeCache` of lantern_committee_cache_size(4096); the config of every call names it at `CONFIG_COMMITTEE_CACHE`, and lantern_committee_cache_init empties it before each case, so the states of one case are those of one chain.
+
+- Gloas pending builder balance [direct vectors](../../tests/generator/direct/pending_builder_balance.txt) cover both presets, read-only aliasing, exact maximum, and overflow in either loop. The [Lean vector check](../../tests/generator/direct/pending_builder_balance.lean) runs the pinned EthLib accessor and the proof reference.
 
 ## Results
 
@@ -6049,9 +6768,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_apply_withdrawals`
 
@@ -6065,9 +6784,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_update_pending_partial_withdrawals`
 
@@ -6081,9 +6800,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_builder_withdrawals`
 
@@ -6097,9 +6816,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_builders_sweep_withdrawals`
 
@@ -6129,121 +6848,121 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_fully_withdrawable_validator`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_partially_withdrawable_validator`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_has_eth1_withdrawal_credential`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_has_execution_withdrawal_credential`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_eligible_for_partial_withdrawals`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_pending_balance_to_withdraw`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_builder_index`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_convert_builder_index_to_validator_index`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_convert_validator_index_to_builder_index`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_builder_withdrawal_credential`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_active_builder`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_pending_balance_to_withdraw_for_builder`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_can_builder_cover_bid`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_initiate_builder_exit`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_settle_builder_payment`
 
@@ -6265,9 +6984,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_merge_transition_block`
 
@@ -6289,25 +7008,25 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_kzg_commitment_to_versioned_hash`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_compute_time_at_slot`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_verify_execution_payload_bid_signature`
 
@@ -6505,9 +7224,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_add_builder_to_registry`
 
@@ -6601,9 +7320,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_valid_indexed_attestation`
 
@@ -6617,9 +7336,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_committee_count_per_slot`
 
@@ -6689,49 +7408,49 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_xor`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_committee_cache_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_committee_cache_init`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_pubkey_cache_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_pubkey_cache_init`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_attestation_memo`
 
@@ -6873,9 +7592,9 @@ An epoch and the blob limit from it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_build_payload_header`
 

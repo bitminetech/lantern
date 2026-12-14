@@ -24,8 +24,7 @@ END_FUNCTION lantern_is_past_slot
 /* The SeenRoot at rsp + at: every byte 0, then kind k. Uses the registers a call may change. */
 .macro SEEN_ROOT_AT at, k
     lea     (\at)(%rsp), %rdi
-    mov     $SeenRoot__mem, %esi
-    call    lantern_zero
+    ZERO_LENGTH %rdi, .Lseen_root_zero_size
     movq    $(\k), ((\at) + SeenRoot_kind)(%rsp)
 .endm
 
@@ -93,12 +92,14 @@ LOCAL_FUNCTION lantern_is_gas_limit_target_compatible
 END_FUNCTION lantern_is_gas_limit_target_compatible
 
 /*
- * rax = status, rdx = get_builder_bid_limit(state rdi, builder_index rsi). Locals: rsp+0 builder_index,
- * rsp+8 the pending amount, rsp+16 state.
+ * rax = get_builder_bid_limit(state rdi, builder_index* rsi, limit* rdx).
+ * Frame words: index, pending amount, state pointer, limit pointer.
  */
 LOCAL_FUNCTION lantern_get_builder_bid_limit
     FRAME 32
     mov     %rdi, 16(%rsp)
+    mov     %rdx, 24(%rsp)
+    mov     (%rsi), %rsi
     mov     %rsi, 0(%rsp)
     mov     %rsp, %rsi
     lea     8(%rsp), %rdx
@@ -115,7 +116,8 @@ LOCAL_FUNCTION lantern_get_builder_bid_limit
 1:  MOVQ    %rcx, ETH_TO_GWEI
     xor     %edx, %edx
     div     %rcx
-    mov     %rax, %rdx
+    mov     24(%rsp), %rdx
+    mov     %rax, (%rdx)
     xor     %eax, %eax
 9:  UNFRAME 32
 END_FUNCTION lantern_get_builder_bid_limit
@@ -253,8 +255,16 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     cmp     $2, %rdx
     jne     5f
     mov     %rax, (L + 216)(%rsp)
-    mov     %rbp, %rdi                      # [IGNORE] payload.slot_number >= the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
+    lea     (L + 168)(%rsp), %rsi
     call    lantern_finalized_slot
+    mov     (L + 168)(%rsp), %rax
+    cmp     $-1, %rax
+    jne     90f
+    mov     $LANTERN_INVALID_OVERFLOW, %eax
+    jmp     6f
+90:
     cmp     %rax, ExecutionPayload_slot_number(%r15)
     jb      4f
     mov     (L + 216)(%rsp), %rax
@@ -486,8 +496,10 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     CHECK_RESULT S9, 7f, 8f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.payload_attestation_validators.add(payload_attestation_key)
+    lea     Seen_keys(%rbx), %rdi           # seen.payload_attestation_validators.add(payload_attestation_key)
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_seen_key_room
+    mov     (L + 16)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -702,11 +714,11 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     lea     ExecutionPayloadBid_parent_block_hash(%r15), %rcx
     COPY32  %rax, %rcx
     mov     %r14, %rdi
-    mov     ExecutionPayloadBid_builder_index(%r15), %rsi
+    lea     ExecutionPayloadBid_builder_index(%r15), %rsi
+    lea     (L + 344)(%rsp), %rdx
     call    lantern_get_builder_bid_limit
     test    %rax, %rax
     jnz     6f
-    mov     %rdx, (L + 344)(%rsp)
     mov     %rbx, %rdi
     lea     (L + 128)(%rsp), %rsi
     call    lantern_seen_find_root
@@ -943,3 +955,9 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     GOSSIP_TAIL S9, 192
 SPEC_END validate_proposer_preferences_gossip
 .endif
+
+RODATA
+.p2align 3
+.Lseen_root_zero_size:
+.quad SeenRoot__mem
+.text

@@ -159,7 +159,7 @@ LOCAL_FUNCTION lantern_node_api_lc_read
     bnez    t0, 9f
     ld      a0, (L + 16)(sp)
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 32)
     li      a0, NODE_JSON_LC_BOOTSTRAP      # the JSON of the kind
     li      t0, LC_OBJECT_FINALITY_UPDATE
     bne     s8, t0, 32f
@@ -283,7 +283,7 @@ LOCAL_FUNCTION lantern_api_lc_updates_body
     sd      zero, 16(t0)
     LDQ     a0, s4, ApiView_lc_cursor
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 48)
     li      a0, NODE_JSON_LC_UPDATE
     LDQ     a1, s4, ApiView_lc_bytes
     LDQ     a2, s4, ApiView_lc_cursor
@@ -646,7 +646,7 @@ LOCAL_FUNCTION lantern_api_lc_event_text
     li      t0, 24 + LC_UPDATE_ROOM
     add     a0, s5, t0
     li      a1, JSON_CURSOR_SIZE
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     li      a0, NODE_JSON_LC_FINALITY_UPDATE
     li      t0, LC_OBJECT_FINALITY_UPDATE
     beq     s10, t0, 4f

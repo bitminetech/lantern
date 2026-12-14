@@ -189,7 +189,7 @@ SPEC_FUNCTION is_valid_merkle_branch
     add     x11, x11, #32
     COPY32  x11, x9
 21: add     x0, sp, #(L + 32)
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     add     x2, sp, #L
     bl      lantern_sha256_short
     add     x24, x24, #1
@@ -354,7 +354,8 @@ SPEC_FUNCTION get_total_active_balance
     cmp     x9, x8                          /* is_active_validator(validator, epoch) */
     ccmp    x8, x10, #2, ls
     csel    x11, x11, xzr, lo
-    add     x7, x7, x11
+    adds    x7, x7, x11
+    b.cs    8f
     add     x3, x3, #Validator__mem
     subs    x4, x4, #1
     b.ne    1b
@@ -364,6 +365,8 @@ SPEC_FUNCTION get_total_active_balance
     ldr     x2, [sp, #16]
     str     x7, [x2]
     mov     x0, #LANTERN_OK
+    UNFRAME 32
+8:  mov     x0, #LANTERN_INVALID_OVERFLOW
     UNFRAME 32
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
     UNFRAME 32

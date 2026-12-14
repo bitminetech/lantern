@@ -9,7 +9,7 @@
 # With NODE_FLAG_ENGINE and NODE_FLAG_ETH1, after the head: when the store's epoch + 1 is above
 # eth1_check_epoch and the head's post-state is held, an ETH1_CHECK work of it. s3 the epoch + 1.
 LOCAL_FUNCTION lantern_node_eth1_check_due
-    ENTER 0
+    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
     ld      t0, Node_flags(s1)
     andi    t1, t0, NODE_FLAG_ENGINE
     beqz    t1, 9f
@@ -17,7 +17,7 @@ LOCAL_FUNCTION lantern_node_eth1_check_due
     and     t1, t0, t1
     beqz    t1, 9f
     mv      a0, s2
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 0)
     li      t0, SLOTS_PER_EPOCH
     divu    s3, a0, t0
     addi    s3, s3, 1
@@ -36,14 +36,14 @@ LOCAL_FUNCTION lantern_node_eth1_check_due
     li      a4, 0
     li      a5, 0
     call    lantern_node_work
-9:  LEAVE 0
+9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_check_due
 
 # a0 = the start in seconds of the voting period of the store's slot (phase0 voting_period_start_time). Uses t0-t2, a7.
 LOCAL_FUNCTION lantern_node_eth1_period
-    FRAME 0
+    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
     mv      a0, s2
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (0)
     li      t0, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH
     divu    t1, a0, t0
     mul     t1, t1, t0
@@ -53,7 +53,7 @@ LOCAL_FUNCTION lantern_node_eth1_period
     add     t1, t1, t2
     li      t0, 1000
     divu    a0, t1, t0
-    UNFRAME 0
+    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_period
 
 # a0 = 2 * SECONDS_PER_ETH1_BLOCK * ETH1_FOLLOW_DISTANCE of the config. Uses t0, a7.

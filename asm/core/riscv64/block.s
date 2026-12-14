@@ -41,7 +41,7 @@ SPEC_FUNCTION get_beacon_proposer_index
     LDQ     t0, s1, BeaconState_slot
     sd      t0, (L + 48)(sp)
     addi    a0, sp, (L + 16)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 56)
     call    lantern_sha256_short
     LDQ     t0, s1, BeaconState_validators + 8

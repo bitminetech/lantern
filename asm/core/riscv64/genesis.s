@@ -13,12 +13,14 @@
 .set BODY_BYTES, (BeaconBlockBody__fixed + 7) / 8 * 8   /* BeaconBlockBody() */
 .set GENESIS_EXTRA, TREE_BYTES + ZEROS_BYTES + BODY_BYTES
 
-/* Append the 32-byte leaf a1 to tree a0, as the deposit contract does. s1 tree, s2 size, s3 level. Locals: L a pair (64). */
+/* Append the 32-byte leaf a1 to tree a0, as the deposit contract does. s1 tree, s2 size, s3 level. Locals: L the hash input pair, L+64 the digest, L+96 the input length. */
 LOCAL_FUNCTION lantern_merkle_add
-    ENTER 64
+    ENTER 112
     mv      s1, a0
     addi    t0, sp, (L + 32)                # node = leaf, in the pair's right half
     COPY32  t0, a1
+    li      t0, 64
+    sd      t0, (L + 96)(sp)
     ld      s2, 0(s1)
     addi    s2, s2, 1
     sd      s2, 0(s1)
@@ -31,9 +33,12 @@ LOCAL_FUNCTION lantern_merkle_add
     addi    t0, sp, L
     COPY32  t0, t1
     addi    a0, sp, L
-    li      a1, 64
-    addi    a2, sp, (L + 32)
+    addi    a1, sp, (L + 96)
+    addi    a2, sp, (L + 64)
     call    lantern_sha256_short
+    addi    t0, sp, (L + 32)
+    addi    t1, sp, (L + 64)
+    COPY32  t0, t1
     srli    s2, s2, 1
     addi    s3, s3, 1
     li      t0, MERKLE_DEPTH
@@ -44,15 +49,16 @@ LOCAL_FUNCTION lantern_merkle_add
     addi    t1, t1, 8
     addi    t0, sp, (L + 32)
     COPY32  t1, t0
-3:  LEAVE 64
+3:  li      a0, LANTERN_OK
+    LEAVE 112
 END_FUNCTION lantern_merkle_add
 
 /*
  * The root of tree a0 as a list of depth a2 levels, its length mixed in, at a3; a1 holds the zero hashes.
- * s1 tree, s2 zeros, s3 depth, s4 out, s5 size, s6 level. Locals: L a pair (64).
+ * s1 tree, s2 zeros, s3 depth, s4 out, s5 size, s6 level. Locals: L the hash pair, L+64 the digest.
  */
 LOCAL_FUNCTION lantern_merkle_root
-    ENTER 64
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -60,7 +66,7 @@ LOCAL_FUNCTION lantern_merkle_root
     ld      s5, 0(s1)
     addi    a0, sp, (L + 32)                # node = zero, in the pair's right half
     li      a1, 32
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 96)
     li      s6, 0
 1:  bgeu    s6, s3, 4f
     andi    t0, s5, 1
@@ -79,9 +85,12 @@ LOCAL_FUNCTION lantern_merkle_root
     addi    t0, sp, (L + 32)
     COPY32  t0, t1
 3:  addi    a0, sp, L
-    li      a1, 64
-    addi    a2, sp, (L + 32)
+    ADDRESS a1, .Lsha256_length_64
+    addi    a2, sp, (L + 64)
     call    lantern_sha256_short
+    addi    t0, sp, (L + 32)
+    addi    t1, sp, (L + 64)
+    COPY32  t0, t1
     srli    s5, s5, 1
     addi    s6, s6, 1
     j       1b
@@ -90,14 +99,14 @@ LOCAL_FUNCTION lantern_merkle_root
     COPY32  t0, t1
     addi    a0, sp, (L + 32)
     li      a1, 32
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 96)
     ld      t0, 0(s1)
     sd      t0, (L + 32)(sp)
     addi    a0, sp, L
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     mv      a2, s4
     call    lantern_sha256_short
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_merkle_root
 
 /* The zero hashes of levels 0 to MERKLE_DEPTH - 1 at a0. s1 zeros, s2 level. Locals: L a pair (64). */
@@ -105,7 +114,7 @@ LOCAL_FUNCTION lantern_merkle_zeros
     ENTER 64
     mv      s1, a0
     li      a1, 32
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 64)
     li      s2, 1
 1:  li      t0, MERKLE_DEPTH
     bgeu    s2, t0, 2f
@@ -117,7 +126,7 @@ LOCAL_FUNCTION lantern_merkle_zeros
     addi    t0, sp, (L + 32)
     COPY32  t0, t1
     addi    a0, sp, L
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     slli    a2, s2, 5
     add     a2, s1, a2
     call    lantern_sha256_short
@@ -142,9 +151,15 @@ END_FUNCTION lantern_merkle_zeros
     andi    t1, t1, -8
 .endm
 
-.macro GENESIS_SIZE_PART ref, stride, room
-    GENESIS_CAPACITY \ref, \stride, \room
-    add     s6, s6, t1
+/* Add t1*stride to s6, rejecting either unsigned overflow. */
+.macro GENESIS_SIZE_TERM stride
+    li      t2, \stride
+    mulhu   t3, t1, t2
+    bnez    t3, 9f
+    mul     t1, t1, t2
+    add     t3, s6, t1
+    bltu    t3, s6, 9f
+    mv      s6, t3
 .endm
 
 /* An empty part of out s5 at cursor s6; moves the cursor. */
@@ -155,17 +170,33 @@ END_FUNCTION lantern_merkle_zeros
     add     s6, s6, t1
 .endm
 
-/* s2 room, s3 size, s6 total, s7 deposit count. */
+/* Genesis layout uses whole aligned entries in the six Phase0 parts. */
+.if (BeaconState__fixed | Bytes32__mem | Eth1Data__mem | Validator__mem | PENDING_ATTESTATION_ROOM) & 7
+.error "genesis: state sizing requires 8-byte-aligned strides and fixed fields"
+.endif
+
+/* s2 room, s3 size, s6 total. Each Phase0 part already has an aligned stride. */
 SPEC_FUNCTION initialize_beacon_state_from_eth1_size
     ENTER 16
-    ld      s7, 0(a0)
     mv      s2, a1
     mv      s3, a2
     li      s6, BeaconState__fixed
-    STATE_PARTS GENESIS_SIZE_PART
+    ld      t1, 0(a0)
+    ld      t2, 0(s2)
+    add     t1, t1, t2
+    bltu    t1, t2, 9f
+    GENESIS_SIZE_TERM (Validator__mem + 8)
+    ld      t1, 8(s2)
+    GENESIS_SIZE_TERM Eth1Data__mem
+    ld      t1, 48(s2)
+    GENESIS_SIZE_TERM Bytes32__mem
+    ld      t1, 56(s2)
+    GENESIS_SIZE_TERM (2 * PENDING_ATTESTATION_ROOM)
     sd      s6, 0(s3)
     li      a0, LANTERN_OK
-    LEAVE 16
+    j       8f
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+8:  LEAVE 16
 SPEC_END initialize_beacon_state_from_eth1_size
 
 /*
@@ -190,6 +221,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mv      a1, s2
     addi    a2, sp, (L + 8)
     call    lantern_initialize_beacon_state_from_eth1_size
+    bnez    a0, 10f
     ld      t0, (L + 8)(sp)
     ld      t1, 0(s5)
     bltu    t1, t0, 9f
@@ -200,7 +232,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     add     s10, s4, t0                     # the extras, at the end of scratch
     addi    a0, s5, 8                       # state = BeaconState.empty(), after out's own size
     li      a1, BeaconState__fixed - 8
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 80)
     ld      t0, L(sp)                       # genesis_time = eth1_timestamp + GENESIS_DELAY
     LDQ     t1, s3, CONFIG_GENESIS_DELAY
     add     t1, t0, t1
@@ -223,7 +255,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     add     s6, s10, t0
     mv      a0, s6
     li      a1, BODY_BYTES
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 80)
     li      t0, BeaconBlockBody__fixed
     sd      t0, 0(s6)
     .irp f, proposer_slashings, attester_slashings, attestations, deposits, voluntary_exits
@@ -333,7 +365,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
 6:  li      a0, LANTERN_INVALID_OVERFLOW
     j       7b
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+10: LEAVE 80
 SPEC_END initialize_beacon_state_from_eth1
 
 .if (Validator__mem != 128) || (STATE_NESTED != -1)

@@ -533,6 +533,61 @@ LOCAL_FUNCTION lantern_e1_abi_check
     ret
 END_FUNCTION lantern_e1_abi_check
 
+/*
+ * (tree, out): get_deposit_root. r12 the tree, r13 out, S7 the size, S8 the height. Locals: L the
+ * node (32), L+32 the zero hash of the height (32), L+64 the hash output, reused for the 32-byte count word.
+ */
+FUNCTION lantern_deposit_tree_root
+    ENTER 96
+    mov     %rdi, %r12
+    mov     %rsi, %r13
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, L(%rsp)
+    movdqu  %xmm0, (L + 16)(%rsp)
+    movdqu  %xmm0, (L + 32)(%rsp)
+    movdqu  %xmm0, (L + 48)(%rsp)
+    mov     DepositTree_count(%r12), %rax
+    mov     %rax, S7(%rsp)
+    movq    $0, S8(%rsp)
+1:  mov     S8(%rsp), %rcx
+    shl     $5, %rcx
+    lea     DepositTree_branch(%r12,%rcx), %rdi
+    lea     L(%rsp), %rsi
+    testq   $1, S7(%rsp)
+    jnz     2f
+    lea     L(%rsp), %rdi                   # an even size: the node, then the zero hash
+    lea     (L + 32)(%rsp), %rsi
+2:  lea     (L + 64)(%rsp), %rdx
+    call    lantern_e1_hash2
+    movdqu  (L + 64)(%rsp), %xmm0
+    movdqu  (L + 80)(%rsp), %xmm1
+    movdqu  %xmm0, L(%rsp)
+    movdqu  %xmm1, (L + 16)(%rsp)
+    lea     (L + 32)(%rsp), %rdi            # the zero hash of the next height
+    mov     %rdi, %rsi
+    lea     (L + 64)(%rsp), %rdx
+    call    lantern_e1_hash2
+    movdqu  (L + 64)(%rsp), %xmm0
+    movdqu  (L + 80)(%rsp), %xmm1
+    movdqu  %xmm0, (L + 32)(%rsp)
+    movdqu  %xmm1, (L + 48)(%rsp)
+    shrq    S7(%rsp)
+    incq    S8(%rsp)
+    cmpq    $DEPOSIT_CONTRACT_TREE_DEPTH, S8(%rsp)
+    jb      1b
+    mov     DepositTree_count(%r12), %rax   # the count, little endian, and 24 zero bytes
+    pxor    %xmm0, %xmm0
+    movdqu  %xmm0, (L + 64)(%rsp)
+    movdqu  %xmm0, (L + 80)(%rsp)
+    mov     %rax, (L + 64)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 64)(%rsp), %rsi
+    mov     %r13, %rdx
+    call    lantern_e1_hash2
+    xor     %eax, %eax
+    LEAVE 96
+END_FUNCTION lantern_deposit_tree_root
+
 /* SHA-256 of the 32 bytes at rdi and the 32 bytes at rsi, to rdx. Locals: out, then a ByteList of 64 bytes. */
 LOCAL_FUNCTION lantern_e1_hash2
     FRAME 96
@@ -637,53 +692,6 @@ FUNCTION lantern_deposit_tree_push
 8:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     LEAVE 32
 END_FUNCTION lantern_deposit_tree_push
-
-/*
- * (tree, out): get_deposit_root. r12 the tree, r13 out, S7 the size, S8 the height. Locals: L the
- * node (32), L+32 the zero hash of the height (32), L+64 the count's 32 bytes.
- */
-FUNCTION lantern_deposit_tree_root
-    ENTER 96
-    mov     %rdi, %r12
-    mov     %rsi, %r13
-    pxor    %xmm0, %xmm0
-    movdqu  %xmm0, L(%rsp)
-    movdqu  %xmm0, (L + 16)(%rsp)
-    movdqu  %xmm0, (L + 32)(%rsp)
-    movdqu  %xmm0, (L + 48)(%rsp)
-    mov     DepositTree_count(%r12), %rax
-    mov     %rax, S7(%rsp)
-    movq    $0, S8(%rsp)
-1:  mov     S8(%rsp), %rcx
-    shl     $5, %rcx
-    lea     DepositTree_branch(%r12,%rcx), %rdi
-    lea     L(%rsp), %rsi
-    testq   $1, S7(%rsp)
-    jnz     2f
-    lea     L(%rsp), %rdi                   # an even size: the node, then the zero hash
-    lea     (L + 32)(%rsp), %rsi
-2:  lea     L(%rsp), %rdx
-    call    lantern_e1_hash2
-    lea     (L + 32)(%rsp), %rdi            # the zero hash of the next height
-    mov     %rdi, %rsi
-    mov     %rdi, %rdx
-    call    lantern_e1_hash2
-    shrq    S7(%rsp)
-    incq    S8(%rsp)
-    cmpq    $DEPOSIT_CONTRACT_TREE_DEPTH, S8(%rsp)
-    jb      1b
-    mov     DepositTree_count(%r12), %rax   # the count, little endian, and 24 zero bytes
-    pxor    %xmm0, %xmm0
-    movdqu  %xmm0, (L + 64)(%rsp)
-    movdqu  %xmm0, (L + 80)(%rsp)
-    mov     %rax, (L + 64)(%rsp)
-    lea     L(%rsp), %rdi
-    lea     (L + 64)(%rsp), %rsi
-    mov     %r13, %rdx
-    call    lantern_e1_hash2
-    xor     %eax, %eax
-    LEAVE 96
-END_FUNCTION lantern_deposit_tree_root
 
 /*
  * (leaves, count, index, scratch, out): the proof of the leaf at index in the tree of the first

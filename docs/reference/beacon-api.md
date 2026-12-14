@@ -660,7 +660,7 @@ lantern_api_lc_event_text(out, topic, lc, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -696,7 +696,7 @@ lantern_api_lc_updates_body(view)
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 80 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -1732,7 +1732,7 @@ lantern_jd_value(node, cursor, depth) -> (cursor, flag)
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -1846,7 +1846,7 @@ lantern_json_decode_mode(type, json, scratch, out, fault, mode) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -2485,7 +2485,7 @@ lantern_node_registrations_find(state, records, count, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -3279,45 +3279,79 @@ lantern_api_builder_item(builder, index, status)
 
 ## Function `lantern_api_builder_status`
 
-The API status of a builder.
+Classifies one builder for the Beacon API using the finalized checkpoint epoch.
 
 ### Signature
 
 ```
-lantern_api_builder_status(builder, epoch) -> status
+lantern_api_builder_status(builder, finalized_epoch, builder_status) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `builder` | input | the SSZ bytes of a `Builder` |
-| `epoch` | input | u64 in a register: the finalized epoch |
+| `builder` | input | 96-byte portable `Builder` |
+| `finalized_epoch` | input | little-endian u64 |
+| `builder_status` | output | little-endian u64 containing an `API_BUILDER_*` value |
+
+### Returns
+
+- `LANTERN_OK` (0) for every admissible call. The builder's status is written to `builder_status`.
+
+### Caller must
+
+- Supply an 8-byte-aligned pointer to the full accessible 96-byte Builder record. The bytes are the 48-byte public key at offset 0, u8 version at 48, 20-byte execution address at 49, padding at 69–71, then little-endian u64 balance at 72, deposit epoch at 80 and withdrawable epoch at 88.
+- Supply separate 8-byte-aligned pointers to the full readable finalized epoch and the full writable output word. The two read-only input ranges may overlap.
+- Keep the three full extents within the address space. Keep the output disjoint from both input ranges, executable code, constants and the callee's stack. Keep the input ranges stable for the whole call and exclude concurrent access to the output.
+- Enter with the core ABI stack and return target valid. The sole caller borrows the Builder at the current state-relative position and the finalized epoch from the current cursor. It supplies its own aligned stack word for the result.
 
 ### Function does
 
-- Returns the API_BUILDER_* of the builder (the `BuilderStatus` of beacon-APIs v5).
-- `API_BUILDER_EXITED`: a `withdrawable_epoch` below FAR_FUTURE_EPOCH.
-- Else `API_BUILDER_ACTIVE`: is_active_builder holds, a `deposit_epoch` below `epoch`.
-- Else `API_BUILDER_PENDING`.
+- Writes `API_BUILDER_EXITED` (2) when the withdrawable epoch differs from `FAR_FUTURE_EPOCH`, the maximum u64.
+- Writes `API_BUILDER_ACTIVE` (1) when the withdrawable epoch is `FAR_FUTURE_EPOCH` and the deposit epoch is strictly below the finalized epoch in unsigned order.
+- Writes `API_BUILDER_PENDING` (0) in the remaining cases, including equality at the finalized epoch.
+- Accepts arbitrary pre-call output bytes and Builder padding.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output word or reads its previous bytes.
+- Calls another function, obtains resources, performs system operations or retains any borrow.
+
+### Effects
+
+- Reads the withdrawable epoch, deposit epoch and finalized epoch in that order, then writes the output word once.
+- Treats input values as private. Argument addresses, entry and return addresses, and the stack location are public. The output word is the permitted disclosure. The caller controls when it invokes the helper and who receives that result.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Own stack extent including return address on x86-64 is 8 bytes. ARM64 and RISC-V use zero stack bytes.
+- The leaf retires at most 12 modeled instructions on x86-64, 11 on ARM64 and 12 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_api_builder_status`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax; a0, t0, t1.
-- Argument order: `builder`, `epoch`.
+- Argument order is `builder`, `finalized_epoch`, `builder_status`.
+
+### Reference
+
+- The pinned definition of the six [Builder fields](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Builder.lean#L30-L43).
+- The pinned [BuilderStatus.Holds](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/BeaconApi/Validators.lean#L191-L203) and [builderStatus](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/BeaconApi/Validators.lean#L206-L213) at a valid builder index.
+- The local [portable layout and output adapter](../../lean/Reference/LanternReference/ApiBuilderStatus.lean) proves agreement with both pinned definitions.
+
+### Proofs
+
+- `equal` gives the reference result, exact access footprint, frame and return, bounded completion and modeled ABI preservation for every admissible input. The accompanying trace claims compare actual ordered retired PCs and memory accesses on two calls with the same public geometry.
+- Registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_api_builder_status/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_api_builder_status/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_api_builder_status/Statement.lean).
+- The pinned x86-64 execution model omits the x87 control word. The pinned ARM64 execution model omits FPCR. The runtime ABI harness checks both. The proof uses architectural traces and the baseline instruction profile without a physical timing model.
+- Loader mappings and execution permissions are entry conditions. The [linked-image checker](../../tests/runner/check_api_builder_status_linked.py) binds the caller's argument setup, direct call, status check and result load to the exact leaf bytes. It generates placement certificates from the built executables. The outer JSON stream's full operation and confidentiality are separate obligations.
+
+### Test vectors
+
+- The [guarded ABI runner](../../tests/runner/api_builder_status.c) executes those linked leaf bytes on the shared vectors. Inputs lie at both guarded-page edges, with write protection and an output-canary check.
+- [Generator](../../tests/generator/api_builder_status.py) with independently computed Beacon API outcomes and [Lean replay](../../tests/runner/api_builder_status.lean). The corpus covers all three outcomes, unsigned extrema, adjacent epochs, deposit/finalized equality, exit precedence and nonzero initial output bytes.
 
 ## Function `lantern_api_builders_json`
 
@@ -3339,6 +3373,7 @@ lantern_api_builders_json() -> status
 - Writes the items from the cursor at `NodeEvent_api` + 16 of the event, with `,` between; then `]}` once they are all written.
 - The cursor: +0 the next index, +8 the status bits, +16 the bitmap, +24 the finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes of one.
 - With a bitmap, only the builders it names; with status bits, only a builder whose status has its bit.
+- Passes the current Builder borrow, the cursor's finalized-epoch word and a separate aligned stack output to `lantern_api_builder_status`. It checks the call status before reading the result word. The bitmap remains relative to the current scratch borrow and the Builder remains relative to the current state borrow.
 
 ### Function never
 
@@ -3943,7 +3978,7 @@ lantern_api_fork_choice_v2_body()
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -4304,7 +4339,7 @@ lantern_api_op_event_text(out, topic, kind, ssz, cursor) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -4491,6 +4526,7 @@ lantern_api_pending_json(state) -> status
 ### Function does
 
 - Writes the items from the index at `NodeEvent_api` + 16 of the event, with , between; then `]}` once they are all written (node.md, NODE_WORK_API_CHUNK).
+- Passes the address of `NodeApi_op` and an aligned stack slot to `lantern_api_pending_kind`. Passes that kind slot to `lantern_node_pending` and checks the view status. Resolves each nonempty item against the current chunk's state. The cursor retains the next item index.
 
 ### Function never
 
@@ -4498,7 +4534,7 @@ lantern_api_pending_json(state) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -4511,44 +4547,70 @@ lantern_api_pending_json(state) -> status
 
 ## Function `lantern_api_pending_kind`
 
-The kind of a pending operation.
+Selects the Node pending list kind for a Beacon API operation.
 
 ### Signature
 
 ```
-lantern_api_pending_kind(op) -> kind
+lantern_api_pending_kind(op, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `op` | input | u64 in a register: `API_OP_GET_PENDING_DEPOSITS`, `API_OP_GET_PENDING_PARTIAL_WITHDRAWALS`, `API_OP_GET_PENDING_CONSOLIDATIONS`, `API_OP_GET_BUILDER_PENDING_PAYMENTS` or `API_OP_GET_BUILDER_PENDING_WITHDRAWALS` |
+| `op` | input | pointer to one little-endian u64 operation |
+| `out` | output | pointer to one little-endian u64 Node pending kind |
 
 ### Returns
 
-- The kind of lantern_node_pending: 0 getPendingDeposits, 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments, 4 getBuilderPendingWithdrawals.
+- `LANTERN_OK` (unsigned 0).
 
 ### Caller must
 
-- `op` is one of the five operations above.
+- Provide an aligned readable 8-byte region at `op` and a separate aligned writable 8-byte region at `out`. Each region must fit in the address space without wrapping.
+- Pass one of the five admitted full-width operation values. Both JSON and SSZ pending dispatches admit these five values.
+
+### Function does
+
+- Reads the operation word and stores the corresponding kind used by `lantern_node_pending`.
+
+| Operation | Value | Kind |
+|---|---:|---:|
+| `API_OP_GET_PENDING_DEPOSITS` | 15 | 0 |
+| `API_OP_GET_PENDING_PARTIAL_WITHDRAWALS` | 16 | 1 |
+| `API_OP_GET_PENDING_CONSOLIDATIONS` | 14 | 2 |
+| `API_OP_GET_BUILDER_PENDING_PAYMENTS` | 78 | 3 |
+| `API_OP_GET_BUILDER_PENDING_WITHDRAWALS` | 79 | 4 |
+
+### Effects
+
+- Writes the eight bytes at `out` and preserves other caller data.
 
 ### Function never
 
-- Reads or writes memory.
-- Makes an OS call.
+- Makes a call or has an external effect.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 11 retired instructions. The operation word is public and selects the branch path.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_api_pending_kind`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0; rax; a0, t0.
-- Argument order: `op`.
+- Argument order: `op`, `out`.
+
+### Reference
+
+- The reference uses the pinned ETHLIB `StateQuery` cases and their state projections for the JSON and SSZ handlers. The Beacon API operation numbers and the Node kind encoding are local framing. [ETHLIB state queries](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/BeaconApi/StateQueries.lean), [Lean reference](../../lean/Reference/LanternReference/ApiPendingKind.lean), [Node pending kind layout](node.md#function-lantern_node_pending).
+
+### Proofs
+
+- The registered `equal` claims cover the exact status, output word, memory frame, ABI state represented in each model, access bounds and absence of calls and effects. Two-run proofs compare the retired instruction addresses and ordered visible accesses at the same public operation and placement. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_api_pending_kind/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_api_pending_kind/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_api_pending_kind/Statement.lean).
+- Platform checks bind both pointer setups and their resolved local calls to the verified scalar body. The pinned x86-64 and ARM64 models omit the x87 control word and FPCR, respectively. The mapped ABI check covers both registers. [Linked-image check](../../tests/runner/check_api_pending_kind_linked.py), [Native check](../../tests/runner/node_pending.c).
 
 ## Function `lantern_api_pending_ssz`
 
@@ -5782,7 +5844,7 @@ lantern_node_api_advance(view)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -5825,7 +5887,7 @@ lantern_node_api_aggregate(out) -> (status, length)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -5908,7 +5970,7 @@ lantern_node_api_blob_stream(connection, route, flags, view) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -5989,7 +6051,7 @@ lantern_node_api_block_event(entry)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -6067,7 +6129,7 @@ lantern_node_api_chunk_done(event)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -6098,7 +6160,7 @@ lantern_node_api_chunk_run(node, work, data, scratch, event, room, state_a) -> s
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `event` | output | `NodeEvent` |
 | `room` | input | u64 in a register: the bytes of the event's buffer |
-| `state_a` | input | `BeaconState`, for a validator stream |
+| `state_a` | input | `BeaconState` for a state-backed stream, including the pending streams |
 
 ### Returns
 
@@ -6107,6 +6169,7 @@ lantern_node_api_chunk_run(node, work, data, scratch, event, room, state_a) -> s
 ### Function does
 
 - Writes the next chunk of the NodeApi entry at the work's `arg` at `NodeEvent_api` of the event (node.md, NODE_WORK_API_CHUNK).
+- For pending streams, checks the status from `lantern_node_pending` before reading the view. SSZ borrows ordinary list bytes from the current state. Builder SSZ encodes a nonempty list in the current scratch and uses a scratch-relative offset to its bytes. An empty list emits no item bytes. The pending stream retains its item index or sent byte count across chunks.
 
 ### Function never
 
@@ -6114,7 +6177,7 @@ lantern_node_api_chunk_run(node, work, data, scratch, event, room, state_a) -> s
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 
@@ -6426,7 +6489,7 @@ lantern_node_api_done(event)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -7163,7 +7226,7 @@ lantern_node_api_event(event)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 
 ### ABI
 
@@ -7278,7 +7341,7 @@ lantern_node_api_event_run(node, work, state_a, data, scratch, event, room) -> s
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -7315,7 +7378,7 @@ lantern_node_api_events(text, topic)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -7617,7 +7680,7 @@ lantern_node_api_head_full(entry) -> (full, became_full)
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -7659,7 +7722,7 @@ lantern_node_api_headers_stream(connection, route, flags)
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 80 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -7775,7 +7838,7 @@ lantern_node_api_local_start(event, flags)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -7820,7 +7883,7 @@ lantern_node_api_lookup(connection, route, flags, wait) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -7900,7 +7963,7 @@ lantern_node_api_lookup_run(node, work, state_a, scratch, event) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -8045,7 +8108,7 @@ lantern_node_api_pool_advance(entry)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -8085,7 +8148,7 @@ lantern_node_api_pool_stream(connection, route, flags, view)
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 80 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -8131,7 +8194,7 @@ lantern_node_api_produce(connection, route, flags, view, request) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -8178,7 +8241,7 @@ lantern_node_api_ptc_fold(scratch, data, state, node) -> status
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -8222,7 +8285,7 @@ lantern_node_api_ptc_pass(scratch) -> (status, item)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 32 bytes on RISC-V.
 
 ### ABI
 
@@ -8268,7 +8331,7 @@ lantern_node_api_publish(connection, route, flags, request) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -8416,7 +8479,7 @@ lantern_node_api_rerun(entry, slot, replay)
 
 ### Limits
 
-- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -8462,7 +8525,7 @@ lantern_node_api_rewards(connection, route, flags, view) -> status
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -8592,7 +8655,7 @@ lantern_node_api_run(node, store, work, state_a, data, scratch, event, room, see
 
 ### Limits
 
-- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
 
 ### ABI
 
@@ -8673,7 +8736,7 @@ lantern_node_api_send(connection, view, status, body, flags)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 80 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -8753,7 +8816,7 @@ lantern_node_api_sidecar_stream(connection, route, flags, view) -> status
 
 ### Limits
 
-- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -8887,7 +8950,7 @@ lantern_node_api_stream(connection, route, flags, view) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 176 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -9057,7 +9120,7 @@ lantern_node_api_subscribe(connection, route, flags)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -9179,7 +9242,8 @@ lantern_node_api_validators_prep(scratch, state, data) -> status
 ### Function does
 
 - At the cursor at `NodeEvent_api` + 16 of the event (node.md, NODE_WORK_API_CHUNK): +16 a bitmap, in `scratch`, of the validators of the state that the items name (0 with no data); +24 the epoch of the state's slot; +40 the count of the validators selected.
-- getStateBuilders, the operation of the entry: the same of the state's builders, from lantern_node_builders of the entry's fork at +48 (their address, their count, the bytes of one); +24 the state's finalized epoch.
+- For getStateBuilders, +16 holds the bitmap's offset from `scratch`, or zero when there is no bitmap. The three u64 values at +48 hold the result of lantern_node_builders for the entry's fork: the builders' offset from `state`, their count, and their stride. When the helper returns `LANTERN_NO_STATE_ANSWER`, preparation sets all three words to zero. An empty Gloas registry retains its actual offset and stride. The finalized epoch is at +24.
+- Each builder chunk resolves these offsets from the live state and scratch for the entry. Builder addresses are used only within a chunk and only for indices below the count.
 
 ### Function never
 
@@ -9187,7 +9251,7 @@ lantern_node_api_validators_prep(scratch, state, data) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -9225,7 +9289,7 @@ lantern_node_api_view(view)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -9384,7 +9448,7 @@ lantern_node_pool_attestation(scratch, single, member) -> status
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 80 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -9650,7 +9714,7 @@ lantern_node_produce_done(event)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -9866,7 +9930,7 @@ lantern_node_publish(topic, bytes, subnet)
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 416 bytes on x86-64 (return address included), 400 bytes on ARM64, 384 bytes on RISC-V.
 
 ### ABI
 
@@ -9945,7 +10009,7 @@ lantern_node_publish_check_work(entry) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -9981,7 +10045,7 @@ lantern_node_publish_done(event)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -10301,7 +10365,7 @@ lantern_node_replay_due()
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -10378,7 +10442,7 @@ lantern_node_sidecar_next(entry, index) -> flag
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -10499,7 +10563,7 @@ lantern_node_submit_copy(bytes, length) -> (status, next)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 32 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -10547,7 +10611,7 @@ lantern_node_submit_decode(text, end, kind, fork, fault) -> (status, next)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -11393,9 +11457,9 @@ A validator by its index or by its public key.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_api_builders_json`
 
@@ -11657,9 +11721,9 @@ A validator by its index or by its public key.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_api_pending_ssz`
 

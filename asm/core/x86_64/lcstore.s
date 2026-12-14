@@ -405,13 +405,13 @@ END_FUNCTION lantern_lc_committee
 # rbp out, r12 the 8 chunks, r13 the pairs of the level, r14 the pair. Locals: L a ByteList, L + 32
 # a digest, L + 64 the chunks.
 LOCAL_FUNCTION lantern_lc_beacon_root
-    ENTER 320
+    ENTER (320 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     lea     (L + 64)(%rsp), %r12
     mov     %r12, %rdi
     mov     $256, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 320)
     mov     (%rbx), %rax                    # slot, proposer_index, then the three roots
     mov     %rax, (%r12)
     mov     8(%rbx), %rax
@@ -443,7 +443,7 @@ LOCAL_FUNCTION lantern_lc_beacon_root
     shr     $1, %r13
     jnz     1b
     COPY32  %rbp, %r12
-    LEAVE 320
+    LEAVE (320 + 16)
 END_FUNCTION lantern_lc_beacon_root
 
 # rax = a new LcHeader of the fork rsi in the store rdi (reserved before), the empty header of
@@ -458,7 +458,7 @@ LOCAL_FUNCTION lantern_lc_empty_header
     mov     %rcx, %r14
     lea     L(%rsp), %rdi
     mov     $144, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 144)
     movq    $136, L(%rsp)
     movq    $24, (L + 8)(%rsp)
     movq    $112, (L + 16)(%rsp)
@@ -589,7 +589,7 @@ LOCAL_FUNCTION lantern_lc_make_update
     jmp     6f
 5:  lea     LcUpdate_finality_branch(%r13), %rdi  # no finalized block: the empty header, a zero branch
     mov     $LC_FINALITY_BRANCH_ROOM, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 16)
 6:  mov     %rbx, %rdi
     mov     %r14, %rsi
     mov     L(%rsp), %rdx
@@ -747,7 +747,7 @@ END_FUNCTION lantern_lc_better
 # parent entry. Locals: L the anchor flag, L + 8 the slot, L + 16 the header's bytes, L + 24 the
 # root, L + 56 the parent's reference, L + 64 the update, L + 72 the header.
 LOCAL_FUNCTION lantern_lc_add_block
-    ENTER 80
+    ENTER (NODE_FORK_LOCALS + 80)
     mov     %rax, L(%rsp)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
@@ -781,7 +781,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     ja      96f
     mov     (%rax,%rdx), %rdi
 5:  mov     %rbp, %rsi
-    call    lantern_node_fork
+    NODE_FORK (L + 80)
     mov     %rax, S8(%rsp)
     mov     %rbx, %rdi                      # the header
     mov     $LC_PART_HEADERS, %esi
@@ -830,7 +830,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     %rax, S7(%rsp)
     mov     %rax, %rdi
     mov     $LcBlock__mem, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (NODE_FORK_LOCALS + L + 80)
     mov     S7(%rsp), %rdi
     lea     (L + 24)(%rsp), %rsi
     COPY32  %rdi, %rsi
@@ -985,22 +985,22 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     %rax, LcBlock_best(%rcx)
 50: incq    LcStore_blocks(%rbx)
     xor     %eax, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 90: mov     (L + 72)(%rsp), %rcx            # a status: the header's record is free again
     movq    $LC_FREE, (%rcx)
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 94: mov     (L + 72)(%rsp), %rcx
     movq    $LC_FREE, (%rcx)
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 95: mov     (L + 72)(%rsp), %rcx
     movq    $LC_FREE, (%rcx)
     mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 96: mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 END_FUNCTION lantern_lc_add_block
 
 # An LcBootstrap of the LcFinalized rsi in the store rdi (room checked before), when the store
@@ -1198,7 +1198,7 @@ END_FUNCTION lantern_lc_store_size
 # (room, config, state, block, scratch, lc) -> status: an LcStore at an anchor (light-client.md).
 # rbx room, rbp config, r12 state, r13 block, r14 scratch, r15 lc. Locals: L the size.
 FUNCTION lantern_lc_store_init
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1221,7 +1221,7 @@ FUNCTION lantern_lc_store_init
     lea     8(%r15), %rdi                   # every field 0, every record LC_FREE
     mov     L(%rsp), %rsi
     sub     $8, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     lea     LcStore_room(%r15), %rdi
     mov     %rbx, %rsi
     mov     $LcRoom__mem, %edx
@@ -1269,16 +1269,16 @@ FUNCTION lantern_lc_store_init
     mov     %rbp, %rsi
     call    lantern_lc_add_bootstrap
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-99: LEAVE 16
+99: LEAVE (16 + 16)
 END_FUNCTION lantern_lc_store_init
 
 # (lc, room, out) -> status: the store in a new buffer (light-client.md). rbx lc, rbp room, r12
 # out, r13 the part, r14 its source, r15 its target; S7 an entry's bytes, S8 the old records'
 # bytes. Locals: L the size.
 FUNCTION lantern_lc_store_copy
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1334,14 +1334,14 @@ FUNCTION lantern_lc_store_copy
     sub     S8(%rsp), %rsi
     mov     %r15, %rdi
     add     S8(%rsp), %rdi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
 4:  inc     %r13
     cmp     $LC_PART_UPDATES, %r13
     jbe     2b
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-99: LEAVE 16
+99: LEAVE (16 + 16)
 END_FUNCTION lantern_lc_store_copy
 
 # (lc, config, state, block, cache, scratch) -> status: lantern_lc_on_block (light-client.md).

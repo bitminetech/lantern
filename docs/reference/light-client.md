@@ -335,7 +335,7 @@ lantern_upgrade_lc_header(header, from, config, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 - `LC_UPGRADE_SCRATCH` (4096) bytes of `scratch` are enough for any header.
 
 ### ABI
@@ -393,7 +393,7 @@ lantern_lc_object(kind, header, sync_committee, branch, finalized_header, finali
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -438,7 +438,7 @@ lantern_lc_anchor_header(block, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -532,7 +532,7 @@ lantern_lc_store_init(room, config, state, block, scratch, lc) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -577,7 +577,7 @@ lantern_lc_store_copy(lc, room, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -795,7 +795,7 @@ lantern_lc_add_block(store, config, state, block, cache, scratch, anchor) -> sta
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 
@@ -988,7 +988,7 @@ lantern_lc_beacon_root(header, out)
 
 ### Limits
 
-- Stack of its own: 416 bytes on x86-64 (return address included), 416 bytes on ARM64, 416 bytes on RISC-V.
+- Stack of its own: 432 bytes on x86-64 (return address included), 432 bytes on ARM64, 416 bytes on RISC-V.
 
 ### ABI
 
@@ -1143,7 +1143,7 @@ lantern_lc_empty_header(store, fork, config, scratch) -> reference
 
 ### Limits
 
-- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
 
 ### ABI
 
@@ -1346,7 +1346,7 @@ lantern_lc_make_update(store, entry, signature_slot, aggregate, committee, confi
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -2430,7 +2430,7 @@ lantern_node_api_lc_read(lc, work, data, scratch, view) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 

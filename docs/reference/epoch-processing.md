@@ -299,7 +299,7 @@ lantern_get_unslashed_attesting_indices(state, attestations, scratch, out) -> st
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 - Scratch: S(5).
 
 ### ABI
@@ -1430,7 +1430,7 @@ lantern_process_participation_flag_updates(state, config, scratch, result) -> st
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -1565,7 +1565,14 @@ lantern_get_validator_churn_limit(state, config, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (`include/types.inc`), 8-byte aligned (`state % 8 = 0`), non-wrapping over the fixed `BeaconState` header (`Fits state (beaconStateMinBytes preset)`, `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), and its `validators` table (`[state + validatorsPartOffset, state + validatorsPartOffset + 128 * validatorsCount)`) fits in 64-bit address space (`Fits (state + validatorsPartOffset) (128 * validatorsCount)`).
+- `config` is an 8-byte aligned, non-wrapping [`Config`](helpers.md#type-config) buffer (`config % 8 = 0`, `Fits config 1928`) with `config.CHURN_LIMIT_QUOTIENT != 0` (`u64` at `config + 160`).
+- `out` is a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer (`out % 8 = 0`, `Fits out 8`), disjoint from `state`, `state.validators`, and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Computes `current_epoch = state.slot / SLOTS_PER_EPOCH` (`SLOTS_PER_EPOCH` is `32` for `mainnet`, `8` for `minimal`), counts `active_count` of validators `i < state.validators.length` with `activation_epoch <= current_epoch < exit_epoch`, writes `max(config.MIN_PER_EPOCH_CHURN_LIMIT, active_count / config.CHURN_LIMIT_QUOTIENT)` (`EthLib.Consensus.Accessors.getValidatorChurnLimit`) as an 8-byte little-endian `u64` to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1583,9 +1590,19 @@ lantern_get_validator_churn_limit(state, config, out) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `out`.
 
+### Reference
+
+- `lean/Reference/LanternReference/GetValidatorChurnLimit.lean`: `Lantern.Reference.GetValidatorChurnLimit.spec` backed by `EthLib.Consensus.Accessors.getValidatorChurnLimit` (`getValidatorChurnLimit_stateAt_eq`), with `Lantern.Reference.GetValidatorChurnLimit.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_validator_churn_limit.Equal`): `Lantern.X86_64.lantern_get_validator_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17 + 10 * validatorsCount m a`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_validator_churn_limit.Equal`): `Lantern.ARM64.lantern_get_validator_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19 + 9 * validatorsCount m a`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_validator_churn_limit.Equal`): `Lantern.RISCV64.lantern_get_validator_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21 + 9 * validatorsCount m a`, `stackBound = 0`).
+
 ## Function `lantern_get_validator_activation_churn_limit`
 
-min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT, lantern_get_validator_churn_limit(state)).
+min(MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT, lantern_get_validator_churn_limit(state, config)).
 
 ### Signature
 
@@ -1607,7 +1624,14 @@ lantern_get_validator_activation_churn_limit(state, config, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (`include/types.inc`), 8-byte aligned (`state % 8 = 0`), non-wrapping over the fixed `BeaconState` header (`Fits state (beaconStateMinBytes preset)`, `0x2901e8` for `mainnet` and `0x1be8` for `minimal`), and its `validators` table (`[state + validatorsPartOffset, state + validatorsPartOffset + 128 * validatorsCount)`) fits in 64-bit address space (`Fits (state + validatorsPartOffset) (128 * validatorsCount)`).
+- `config` is an 8-byte aligned, non-wrapping [`Config`](helpers.md#type-config) buffer (`config % 8 = 0`, `Fits config 1928`) with `config.CHURN_LIMIT_QUOTIENT != 0` (`u64` at `config + 160`).
+- `out` is a writable, 8-byte aligned, non-wrapping 8-byte `u64` pointer (`out % 8 = 0`, `Fits out 8`), disjoint from `state`, `state.validators`, and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_get_validator_churn_limit(state, config, tmp)` into an 8-byte stack temporary, reads `config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT` (`u64` at `config + 168`), writes `min(config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT, lantern_get_validator_churn_limit(state, config))` (`EthLib.Consensus.Accessors.getValidatorActivationChurnLimit`) as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -1616,7 +1640,7 @@ lantern_get_validator_activation_churn_limit(state, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 56 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -1624,6 +1648,16 @@ lantern_get_validator_activation_churn_limit(state, config, out) -> status
 - Symbol: `lantern_<fork>_get_validator_activation_churn_limit` in the object of deneb, with `_` before it on macOS; `lantern_get_validator_activation_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetValidatorActivationChurnLimit.lean`: `Lantern.Reference.GetValidatorActivationChurnLimit.spec` backed by `EthLib.Consensus.Accessors.getValidatorActivationChurnLimit` (`getValidatorActivationChurnLimit_stateAt_eq`), with `Lantern.Reference.GetValidatorActivationChurnLimit.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_get_validator_churn_limit"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_validator_activation_churn_limit.Equal`): `Lantern.X86_64.lantern_get_validator_activation_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32 + 10 * validatorsCount m (toChurnArgs a)`, `stackBound = 56`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_validator_activation_churn_limit.Equal`): `Lantern.ARM64.lantern_get_validator_activation_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14 + Lantern.Proofs.ARM64.lantern_get_validator_churn_limit.stepBound m (toChurnArgs a)`, `stackBound = 48`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_validator_activation_churn_limit.Equal`): `Lantern.RISCV64.lantern_get_validator_activation_churn_limit.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 39 + 9 * validatorsCount m (toChurnArgs a)`, `stackBound = 48`).
 
 ## Function `lantern_compute_exit_epoch_and_update_churn`
 
@@ -2177,7 +2211,12 @@ lantern_get_index_for_new_validator(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits; pass a readable, 8-byte aligned, non-wrapping `BeaconState` pointer for `state` (`Fits state (beaconStateMinBytes preset)` where `beaconStateMinBytes` is `0x2901e8` for `mainnet` and `0x1be8` for `minimal`) and a writable, 8-byte aligned, non-wrapping 8-byte `ValidatorIndex` (`u64`) pointer for `out` (`Fits out 8`), with `out` disjoint from `state` (`Apart out 8 state (beaconStateMinBytes preset)`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads `state.validators.length` (`state + 0x80130` for `mainnet`, `state + 0x1130` for `minimal`), writes the 8-byte little-endian `u64` validator count (`EthLib.Consensus.getIndexForNewValidator`) to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -2194,6 +2233,16 @@ lantern_get_index_for_new_validator(state, out) -> status
 - Symbol: `lantern_<fork>_get_index_for_new_validator` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_index_for_new_validator` inside the object. The object of phase0 has only the local label.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetIndexForNewValidator.lean`: `Lantern.Reference.GetIndexForNewValidator.spec` backed by `ImportedEthLib` (`EthLib.Consensus.getIndexForNewValidator`), with `Lantern.Reference.GetIndexForNewValidator.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_index_for_new_validator.Equal`): `Lantern.X86_64.lantern_get_index_for_new_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 4`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_index_for_new_validator.Equal`): `Lantern.ARM64.lantern_get_index_for_new_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_index_for_new_validator.Equal`): `Lantern.RISCV64.lantern_get_index_for_new_validator.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_set_or_append_list`
 
@@ -2485,7 +2534,7 @@ lantern_process_builder_pending_payments(state, config, scratch, result) -> stat
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 - Scratch: S(1).
 - Room: SLOTS_PER_EPOCH more entries in state.builder_pending_withdrawals.
 
@@ -2735,45 +2784,78 @@ lantern_record_room(state) -> status
 
 ## Function `lantern_zero_deltas`
 
-Sets the count of an output IndexList and zeros its entries.
+Initializes the zero rewards or penalties for the validators of a state.
 
 ### Signature
 
 ```
-lantern_zero_deltas(list, n)
+lantern_zero_deltas(n, list) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
+| `n` | input | One little-endian u64 entry count |
 | `list` | output | [`IndexList`](helpers.md#type-indexlist) |
-| `n` | input | u64 in a register |
+
+### Returns
+
+- `LANTERN_OK` when the count is valid and the complete initialized list fits.
+- `LANTERN_INVALID_INDEX` when the count exceeds `VALIDATOR_REGISTRY_LIMIT`. This check precedes the capacity check.
+- `LANTERN_BUFFER_TOO_SMALL` when a valid count requires more bytes than `list.size`. This includes an extent of eight to 23 bytes.
 
 ### Caller must
 
-- `list` has room for `n` entries.
+- Supply one readable, 8-byte-aligned count word.
+- Supply an 8-byte-aligned output with an independently established accessible extent of at least eight bytes. The first word records that exact extent.
+- Keep the complete output extent disjoint from the count word, stack, code and constants, and keep both pointers valid until return. The size word describes memory already established by the allocation or enclosing scratch partition.
+- Treat the pointers, their extents, the count, the size word and call placement as public. Do not expose prior contents or unused output room through the enclosing caller.
 
 ### Function does
 
-- Writes `n` as the count of `list` and zeros its `n` entries.
+- Checks the count before forming `24 + 8 * n`.
+- On success writes the offset 24 and count `n`, then calls `lantern_zero` with an aligned private byte-count word and the list's entry address.
+- Preserves the size word and all unused room. On either failure preserves the entire output.
+- Reads the count and, for a valid count, the size word. Prior contents of the offset, count, entries and unused room cannot affect status, results, addresses or control flow.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Retains a pointer or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Both presets bound `n` at 2^40 and require `24 + 8 * n` bytes for a successful call.
+- Stack including the call to `lantern_zero`: 24 bytes on x86-64, 32 on ARM64 and 16 on RISC-V. The x86-64 count includes both return slots.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_zero_deltas`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x0 to x3.
-- Argument order: `list`, `n`.
+- Symbol: `lantern_zero_deltas`, local to each fork object.
+- Convention: core ABI. Argument registers hold pointers and the unsigned 64-bit result register holds status.
+- Argument order: `n`, `list`.
+
+### Reference
+
+- The initializer is the zero array in pinned [ETHLIB EpochRewards](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochRewards.lean#L121-L134).
+- [`ZeroDeltas.spec`](../../lean/Reference/LanternReference/ZeroDeltas.lean) describes the portable list layout and status checks. Its result lemma relates the zero bytes to the ETHLIB initializer.
+- Run `sh tests/runner/zero_deltas_reference.sh` to replay the 588 guarded cases used by each preset against the Lean reference. The shared generator supplies the native harness and the replay checks the initialized list, both failure statuses and rollback, the unchanged count input and size word, and the full input and output page contents. CI replays both 4 KiB and 16 KiB page layouts. The native harness checks page protections and ABI state.
+
+### Proofs
+
+- `equal` establishes the status, initialized list, rollback, preserved memory and ABI state, and stack and step bounds for the exact linked code.
+- `publicTrace` establishes equal projected reads, writes, calls, effects and step counts when the public inputs agree.
+- `controlTrace` establishes equal sequences of executed instruction addresses under the same public-input condition.
+- The claims use the caller requirements above and the linked placement of the verified `lantern_zero` callee. The traces describe architectural execution and the proofs cover the helper's call boundary.
+- Registered expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_zero_deltas/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_zero_deltas/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_zero_deltas/Statement.lean).
+
+### Caller paths
+
+- The Altair and later flag and inactivity functions take the count directly from the validated state and pass their independently sized reward and penalty output lists.
+- The phase0 reward and penalty step carves two lists of `L(n) = 24 + 8 * n` bytes from `S(13)` plus the pending-attestation room. It passes the remaining `S(11)` plus pending-attestation room to the attestation-delta function.
+- That function carves two equally sized component outputs and delegates with `S(9)` plus pending-attestation room. Its source, target and head calls reserve the pending-attestation list and pass the component function scratch with at least `S(7)` bytes. The inclusion-delay and inactivity calls also use the two component outputs.
+- Each carved list records its own exact accessible extent. Those extents and the phase0 pending-attestation room are multiples of eight.
+- Each direct caller propagates a failed status from either initialization. An enclosing call can leave partial outputs and scratch on failure.
 
 ## Type `PartSpec`
 
@@ -3044,17 +3126,17 @@ Where a list of a `BeaconState` is, for lantern_set_or_append_list.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_validator_activation_churn_limit`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_compute_exit_epoch_and_update_churn`
 
@@ -3148,9 +3230,9 @@ Where a list of a `BeaconState` is, for lantern_set_or_append_list.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_set_or_append_list`
 
@@ -3244,6 +3326,6 @@ Where a list of a `BeaconState` is, for lantern_set_or_append_list.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |

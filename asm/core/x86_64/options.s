@@ -141,7 +141,7 @@ FUNCTION lantern_app_options
     mov     %rdx, %r12
     mov     %rbp, %rdi                      # the defaults
     mov     $AppOptions__size, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 32)
     movq    $APP_DEFAULT_PORT, AppOptions_port(%rbp)
     movq    $APP_DEFAULT_HTTP_PORT, AppOptions_http_port(%rbp)
     movq    $APP_DEFAULT_TARGET_PEERS, AppOptions_target_peers(%rbp)

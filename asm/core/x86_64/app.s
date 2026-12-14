@@ -34,39 +34,51 @@
     mov     %r11, (\reg)
 .endm
 
-/* rax = the fork of the slot rdi with the config rsi: the last fork whose epoch is at most the slot's. Uses rcx, rdx. */
+/* Read slot and the portable fork schedule prefix, write the active fork, return status 0. */
 LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
-    mov     %rdi, %rax
-    xor     %edx, %edx
-    mov     $SLOTS_PER_EPOCH, %ecx
-    div     %rcx                            # the epoch
-    mov     $(16 * FORK_GLOAS), %ecx
+    mov     (%rdi), %rax
+    shr     $APP_FORK_EPOCH_SHIFT, %rax     # slot's epoch
+    mov     $CONFIG_GLOAS_FORK_EPOCH, %ecx
 1:  test    %rcx, %rcx
     jz      2f
     cmp     (%rsi,%rcx), %rax
     jae     2f
     sub     $16, %rcx
     jmp     1b
-2:  mov     %rcx, %rax
-    shr     $4, %rax
+2:  shr     $4, %rcx
+    mov     %rcx, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_fork
 
-/* rax = the current slot of the store rdi: (time_ms - genesis_time_ms) // SLOT_DURATION_MS, 0 before genesis. Uses rcx, rdx. */
+/* Compute the current slot from rdi and write it to rsi. Return status 0. */
 LOCAL_FUNCTION lantern_app_store_slot
     UNWIND_END_PROLOGUE
-    mov     Store_time_ms(%rdi), %rax
-    sub     Store_genesis_time_ms(%rdi), %rax
-    jae     1f
-    xor     %eax, %eax
-1:  mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rdi), %rcx
-    test    %rcx, %rcx
-    jz      2f
     xor     %edx, %edx
-    div     %rcx
-    ret
-2:  xor     %eax, %eax
+    mov     StoreTimeView_time_ms(%rdi), %rax
+    sub     StoreTimeView_genesis_time_ms(%rdi), %rax
+    jb      3f
+    mov     StoreTimeView_slot_duration_ms(%rdi), %r8
+    test    %r8, %r8
+    jz      3f
+    xor     %edi, %edi
+    mov     $64, %ecx
+    # Restore the remainder whenever the new prefix is smaller than the divisor.
+1:  mov     %rax, %r9
+    shr     $63, %r9
+    add     %rax, %rax
+    add     %rdi, %rdi
+    add     %r9, %rdi
+    add     %rdx, %rdx
+    cmp     %r8, %rdi
+    jb      2f
+    sub     %r8, %rdi
+    add     $1, %rdx
+2:  sub     $1, %rcx
+    jne     1b
+3:  mov     %rdx, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_store_slot
 
@@ -134,32 +146,43 @@ LOCAL_FUNCTION lantern_app_state_cache
     lea     8(%rsp), %rsi
     mov     APP_FORK(%rbx), %r10
     FORK_CALL committee_cache_size
+    test    %rax, %rax
+    jnz     2f
     mov     8(%rsp), %rdi
     call    lantern_app_map
     test    %rax, %rax
     jz      2f
     mov     8(%rsp), %rcx
     mov     %rcx, (%rax)
-    mov     %rax, (APP_CONFIG + CONFIG_COMMITTEE_CACHE)(%rbx)
+    mov     %rax, 8(%rsp)                   # keep the mapping private through initialization
     mov     %rax, %rsi
     mov     %rsp, %rdi
     mov     APP_FORK(%rbx), %r10
     FORK_CALL committee_cache_init
+    test    %rax, %rax
+    jnz     2f
+    mov     8(%rsp), %rax
+    mov     %rax, (APP_CONFIG + CONFIG_COMMITTEE_CACHE)(%rbx)
 2:  mov     %rsp, %rdi                      # the PubkeyCache, for as many validators
     lea     8(%rsp), %rsi
     mov     APP_FORK(%rbx), %r10
     FORK_CALL pubkey_cache_size
+    test    %rax, %rax
+    jnz     3f
     mov     8(%rsp), %rdi
     call    lantern_app_map
     test    %rax, %rax
     jz      3f
     mov     8(%rsp), %rcx
     mov     %rcx, (%rax)
-    mov     %rax, (APP_CONFIG + CONFIG_PUBKEY_CACHE)(%rbx)
+    mov     %rax, 8(%rsp)                  # the pending cache pointer after writing its exact extent
     mov     %rax, %rsi
     mov     %rsp, %rdi
     mov     APP_FORK(%rbx), %r10
+    # Exact sizing and the fresh allocation ensure success.
     FORK_CALL pubkey_cache_init
+    mov     8(%rsp), %rax
+    mov     %rax, (APP_CONFIG + CONFIG_PUBKEY_CACHE)(%rbx)
 3:  xor     %eax, %eax
     UNFRAME 16
 END_FUNCTION lantern_app_state_cache
@@ -894,20 +917,27 @@ LOCAL_FUNCTION lantern_app_start
     mov     (APP_FILE + 16)(%rbx), %r12
     cmp     $(40 + 8), %r12
     jae     2f
-    call    lantern_app_line_start
+121: call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_short
     mov     $app_m_short_len, %esi
     call    lantern_app_line_text
     jmp     98f
-2:  xor     %eax, %eax                      # BeaconState.slot, after the ByteList header of anchor.ssz's state
-    mov     $24, %ecx
+2:  movabs  $APP_ANCHOR_FILE_MAX, %rax
+    cmp     %rax, %r12
+    ja      97f
+    xor     %eax, %eax
     cmpq    $0, S7(%rsp)
-    cmovne  %rcx, %rax
-    mov     (24 + 40)(%rbp,%rax), %rdi
+    je      21f
+    cmp     $(24 + 40 + 8), %r12             # anchor state's ByteList then its slot
+    jb      121b
+    cmpq    $(40 + 8), (24 + 16)(%rbp)       # enough bytes in that state
+    jb      121b
+    mov     $24, %eax
+21: lea     (24 + 40)(%rbp,%rax), %rdi       # mapped file base and both offsets are aligned
     lea     APP_CONFIG(%rbx), %rsi
+    lea     APP_FORK(%rbx), %rdx
     call    lantern_app_fork
-    mov     %rax, APP_FORK(%rbx)
     lea     APP_STATE_ROOM(%rbx), %rdi
     ADDRESS %rsi, app_state_room
     mov     $80, %edx
@@ -915,7 +945,8 @@ LOCAL_FUNCTION lantern_app_start
     lea     (%r12,%r12,2), %r13             # the state: 3 times the file and 16 MiB; scratch: 2 times and 64 MiB
     add     $(1 << 24), %r13
     lea     (%r12,%r12), %r14
-    add     $(1 << 26), %r14
+    add     $((1 << 26) + 7), %r14
+    and     $-8, %r14                       # use the aligned extent for the allocation and its header
     xor     %r15d, %r15d
     movq    $APP_BLOCK_BYTES, S8(%rsp)      # the block: of genesis, or of anchor.ssz
     cmpq    $0, S7(%rsp)
@@ -952,6 +983,10 @@ LOCAL_FUNCTION lantern_app_start
     jz      4f
     cmp     $LANTERN_BUFFER_TOO_SMALL, %rax
     jne     96f
+    mov     %r13, %rcx
+    or      %r14, %rcx
+    or      S8(%rsp), %rcx
+    js      96f
     mov     $APP_STATE, %edi                # more room, a few times
     call    lantern_app_unmap
     mov     $APP_SCRATCH, %edi
@@ -1581,10 +1616,11 @@ LOCAL_FUNCTION lantern_app_regrow
     cmp     $10, %rcx
     jb      1b
     mov     8(%rbp), %rax                   # the fork of the state's slot
-    mov     NODE_STATE_SLOT(%rax), %rdi
+    lea     NODE_STATE_SLOT(%rax), %rdi
     lea     APP_CONFIG(%rbx), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_app_fork
-    mov     %rax, %r12
+    mov     (L + 8)(%rsp), %r12
     mov     8(%rbp), %rdi
     lea     APP_STATE_ROOM(%rbx), %rsi
     lea     L(%rsp), %rdx
@@ -1953,6 +1989,7 @@ LOCAL_FUNCTION lantern_app_work
     jnz     91f
 181: mov    (APP_SCRATCH + 8)(%rbx), %rax
     shl     $1, %rax
+    jc      91f
     mov     %rax, S9(%rsp)
     mov     $APP_SCRATCH, %edi
     call    lantern_app_unmap
@@ -2356,13 +2393,13 @@ LOCAL_FUNCTION lantern_app_db_archive
     test    %rax, %rax
     jz      60f
     mov     %rax, %r12
-    mov     (40 + DbRecord_slot)(%rbp), %rdi
+    lea     (40 + DbRecord_slot)(%rbp), %rdi
     lea     APP_CONFIG(%rbx), %rsi
+    lea     (L + 296)(%rsp), %rdx
     call    lantern_app_fork
-    mov     %rax, (L + 296)(%rsp)
     movq    $24, (L + 264)(%rsp)
     movq    $0, (L + 288)(%rsp)
-    mov     %rax, %r10
+    mov     (L + 296)(%rsp), %r10
     mov     8(%r12), %rdi
     SCRATCH %rsi
     lea     (L + 264)(%rsp), %rdx
@@ -2915,13 +2952,13 @@ LOCAL_FUNCTION lantern_app_db_state
     lea     (AppDb_file + 16)(%r15), %rdi
     lea     AppDb_op(%r15), %rsi
     CALL_GLOBAL lantern_shell_sync
-3:  mov     32(%rbp), %rdi                  # the state's SSZ bytes: their size, then the bytes
+3:  lea     32(%rbp), %rdi
     lea     APP_CONFIG(%rbx), %rsi
+    lea     (L + 48)(%rsp), %rdx
     call    lantern_app_fork
-    mov     %rax, (L + 48)(%rsp)
     movq    $24, L(%rsp)
     movq    $0, (L + 40)(%rsp)
-    mov     %rax, %r10
+    mov     (L + 48)(%rsp), %r10
     mov     8(%r12), %rdi
     SCRATCH %rsi
     lea     L(%rsp), %rdx
@@ -3445,6 +3482,7 @@ LOCAL_FUNCTION lantern_app_step
     mov     $APP_SCRATCH, %r14d
 12: mov     8(%rbx,%r14), %r15
     shl     $1, %r15
+    jc      21f
     mov     %r14, %rdi
     call    lantern_app_unmap
     mov     %r14, %rdi
@@ -4709,7 +4747,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     movq    $0, 16(%rax)
     lea     L(%rsp), %rdi                   # the config: key, seq, entropy, now, endpoint, limits
     mov     $DISCV5_CFG_SIZE, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 256)
     lea     (L + DISCV5_CFG_KEY)(%rsp), %rdi
     lea     APP_KEY(%rbx), %rsi
     mov     $32, %edx
@@ -4756,7 +4794,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     movq    $0, APP_DV_WAKE(%rbx)
     lea     L(%rsp), %rdi                   # the entry tcp: --port, big endian
     mov     $56, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 256)
     movq    $56, L(%rsp)
     movq    $DISCV5_EVENT_SET_ENTRY, (L + 8)(%rsp)
     movq    $3, (L + 16)(%rsp)
@@ -5607,13 +5645,13 @@ LOCAL_FUNCTION lantern_app_state_bytes
     jz      9f
     mov     %rax, %r12
     mov     8(%r12), %rax
-    mov     NODE_STATE_SLOT(%rax), %rdi
+    lea     NODE_STATE_SLOT(%rax), %rdi
     lea     APP_CONFIG(%rbx), %rsi
+    lea     (L + 32)(%rsp), %rdx
     call    lantern_app_fork
-    mov     %rax, (L + 32)(%rsp)
     movq    $24, L(%rsp)                    # the size first
     movq    $0, (L + 24)(%rsp)
-    mov     %rax, %r10
+    mov     (L + 32)(%rsp), %r10
     mov     8(%r12), %rdi
     SCRATCH %rsi
     lea     L(%rsp), %rdx
@@ -6232,7 +6270,7 @@ END_FUNCTION lantern_app_met_close
  * counters; the app's run times. Locals: L the state, L+8 the block.
  */
 LOCAL_FUNCTION lantern_app_met_sources
-    ENTER 16
+    ENTER 32
     mov     APP_NODE(%rbx), %rdi
     mov     APP_STORE(%rbx), %rsi
     lea     APP_MET_NODE(%rbx), %rdx
@@ -6256,10 +6294,11 @@ LOCAL_FUNCTION lantern_app_met_sources
     mov     8(%rax), %rax
     mov     %rax, (L + 8)(%rsp)
 3:  mov     L(%rsp), %rax
-    mov     NODE_STATE_SLOT(%rax), %rdi
+    lea     NODE_STATE_SLOT(%rax), %rdi
     lea     APP_CONFIG(%rbx), %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_app_fork
-    mov     %rax, %r10
+    mov     (L + 16)(%rsp), %r10
     mov     L(%rsp), %rdi
     mov     (L + 8)(%rsp), %rsi
     lea     APP_MET_STATE(%rbx), %rdx
@@ -6319,7 +6358,7 @@ LOCAL_FUNCTION lantern_app_met_sources
     mov     %rax, (APP_MET_SOURCES + MetricsSources_process)(%rbx)
     movq    $0, (APP_MET_SOURCES + MetricsSources_gossip)(%rbx)
     movq    $0, (APP_MET_SOURCES + MetricsSources_profile)(%rbx)
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_app_met_sources
 
 /*
@@ -6661,7 +6700,7 @@ END_FUNCTION lantern_app_p2p_events
 /*
  * The loop: the clock, a NODE_EV_TICK of the time and the shell's events, lantern_node_step
  * with libp2p, a line at each new slot, then a wait for the sockets until the node's wakeup, at
- * most APP_WAIT_MS. Locals: L the time, L+8 the wait, L+16 the NODE_EV_TICK.
+ * most APP_WAIT_MS. Locals: L the time, L+8 the slot or wait, L+16 the NODE_EV_TICK.
  */
 LOCAL_FUNCTION lantern_app_loop
     ENTER 48
@@ -6682,11 +6721,13 @@ LOCAL_FUNCTION lantern_app_loop
     call    lantern_app_step
     call    lantern_app_discv5
     mov     APP_STORE(%rbx), %rdi           # a line at each new slot
+    add     $Store_time_ms, %rdi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_app_store_slot
+    mov     (L + 8)(%rsp), %rax
     cmp     APP_LAST_SLOT(%rbx), %rax
     je      3f
     mov     %rax, APP_LAST_SLOT(%rbx)
-    mov     %rax, (L + 8)(%rsp)
     mov     APP_SEEN(%rbx), %rdi            # the Seen: the entries of past epochs and slots go
     mov     APP_STORE(%rbx), %rsi
     CALL_GLOBAL lantern_seen_prune

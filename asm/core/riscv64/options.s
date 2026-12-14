@@ -136,7 +136,7 @@ FUNCTION lantern_app_options
     mv      s3, a2
     mv      a0, s2                          # the defaults
     li      a1, AppOptions__size
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     li      t0, APP_DEFAULT_PORT
     sd      t0, AppOptions_port(s2)
     li      t0, APP_DEFAULT_HTTP_PORT

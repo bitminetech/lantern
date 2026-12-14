@@ -1,0 +1,10 @@
+{
+  "group": "base",
+  "steps": {
+    "dependencies": true,
+    "sources": true,
+    "modules": true,
+    "kernel_replay": true,
+    "generated": true
+  }
+}

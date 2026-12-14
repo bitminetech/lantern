@@ -180,6 +180,10 @@
 .set API_TOPIC_PAYLOAD_ATTESTATION_MESSAGE, 22
 .set API_TOPIC_FAST_CONFIRMATION, 23
 .set API_TOPIC_PROPOSER_PREFERENCES, 24
+/* lantern_api_builder_status (L0, core ABI) takes a 96-byte portable Builder,
+ * the 8-byte finalized epoch, and an 8-byte API_BUILDER_* output, in that order.
+ * Each is an aligned buffer pointer. The unsigned call status is always zero.
+ * See docs/reference/beacon-api.md#function-lantern_api_builder_status. */
 .set API_BUILDER_PENDING, 0
 .set API_BUILDER_ACTIVE, 1
 .set API_BUILDER_EXITED, 2

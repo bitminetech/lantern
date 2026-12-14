@@ -219,7 +219,7 @@ SPEC_FUNCTION settle_builder_payment
     bnez    a0, 7f
 1:  mv      a0, s2                          # state.builder_pending_payments[payment_index] = BuilderPendingPayment.empty()
     li      a1, BuilderPendingPayment__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88)
     li      a0, LANTERN_OK
 7:  LEAVE 0
 6:  li      a0, LANTERN_INVALID_INDEX
@@ -358,7 +358,7 @@ SPEC_FUNCTION add_builder_to_registry
     mv      s6, a5
     addi    a0, sp, L
     li      a1, Builder__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + BUILDER_INDEX_AT + 16)
     addi    a0, sp, (L + Builder_pubkey)    # Builder(pubkey, version, execution_address, balance, deposit_epoch, FAR_FUTURE_EPOCH)
     mv      a1, s2
     li      a2, 48
@@ -552,7 +552,7 @@ SPEC_FUNCTION process_builder_pending_payments
     call    lantern_copy
     ADDQ    a0, s1, BeaconState_builder_pending_payments + SLOTS_PER_EPOCH * BuilderPendingPayment__mem
     li      a1, SLOTS_PER_EPOCH * BuilderPendingPayment__mem    # [SLOTS_PER_EPOCH:]: empty payments
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
 8:  li      a0, LANTERN_OK
 7:  LEAVE 16
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL

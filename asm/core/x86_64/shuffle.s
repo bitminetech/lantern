@@ -2,9 +2,10 @@
  * Shuffling, seeds and proposer selection, x86-64. Requirements: docs/reference/helpers.md.
  */
 
-/* Digest rdx = sha256 of the rsi bytes at rdi; rsi is at most 96. Locals: a ByteList (24 + 96). */
+/* Hash the bytes at the first argument using the length at the second argument. */
 LOCAL_FUNCTION lantern_sha256_short
     FRAME 128
+    mov     (%rsi), %rsi
     lea     24(%rsi), %rax                  # a ByteList: size, offset 24, count, then the bytes
     mov     %rax, 0(%rsp)
     movq    $24, 8(%rsp)
@@ -59,7 +60,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     jae     7f
     mov     %r14b, (L + 32)(%rsp)           # round_bytes
     lea     L(%rsp), %rdi                   # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    mov     $33, %esi
+    ADDRESS %rsi, .Lsha256_length_33
     lea     (L + 40)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 40)(%rsp), %rax
@@ -72,7 +73,7 @@ SPEC_FUNCTION compute_shuffled_permutation
     jae     4f
     mov     %eax, (L + 33)(%rsp)            # uint_to_bytes(Uint32(position_bucket))
     lea     L(%rsp), %rdi
-    mov     $37, %esi
+    ADDRESS %rsi, .Lsha256_length_37
     shl     $5, %rax
     lea     (%r12,%rax), %rdx
     call    lantern_sha256_short
@@ -128,7 +129,7 @@ SPEC_FUNCTION compute_shuffled_index
     jae     3f
     mov     %r12b, (L + 32)(%rsp)           # round_bytes
     lea     L(%rsp), %rdi                   # pivot = bytes_to_uint64(sha256(seed + round_bytes)[0:8]) % index_count
-    mov     $33, %esi
+    ADDRESS %rsi, .Lsha256_length_33
     lea     (L + 40)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 40)(%rsp), %rax
@@ -147,7 +148,7 @@ SPEC_FUNCTION compute_shuffled_index
     shr     $8, %rax
     mov     %eax, (L + 33)(%rsp)            # uint_to_bytes(uint32(position // 256))
     lea     L(%rsp), %rdi                   # source = sha256(seed + round_bytes + position_bytes)
-    mov     $37, %esi
+    ADDRESS %rsi, .Lsha256_length_37
     lea     (L + 40)(%rsp), %rdx
     call    lantern_sha256_short
     mov     %r15, %rax                      # source[(position % 256) // 8]
@@ -168,23 +169,25 @@ SPEC_FUNCTION compute_shuffled_index
     LEAVE 80
 SPEC_END compute_shuffled_index
 
-/* Locals: rsp+0 the message (domain type 4, epoch 8, mix 32), rsp+48 the mix epoch, rsp+56 out. */
+/* Locals: rsp+4 the message (domain type 4, epoch 8, mix 32), rsp+48 the mix epoch, rsp+56 out. */
 SPEC_FUNCTION get_seed
     FRAME 64
     mov     (%rsi), %rax
-    MOVQ    %r8, EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1
-    add     %rax, %r8                       # epoch + EPOCHS_PER_HISTORICAL_VECTOR - MIN_SEED_LOOKAHEAD - 1
+    MOVQ    %r8, EPOCHS_PER_HISTORICAL_VECTOR
+    add     %rax, %r8                       # Check epoch + EPOCHS_PER_HISTORICAL_VECTOR first.
     jc      8f
+    sub     $(MIN_SEED_LOOKAHEAD + 1), %r8
     mov     %r8, 48(%rsp)
     mov     %rcx, 56(%rsp)
     mov     (%rdx), %r9d
-    mov     %r9d, 0(%rsp)                   # domain_type
-    mov     %rax, 4(%rsp)                   # uint_to_bytes(epoch)
+    mov     %r9d, 4(%rsp)                   # domain_type
+    mov     %rax, 8(%rsp)                   # uint_to_bytes(epoch)
     lea     48(%rsp), %rsi
-    lea     12(%rsp), %rdx
+    lea     16(%rsp), %rdx
     call    lantern_get_randao_mix
-    mov     %rsp, %rdi
-    mov     $44, %esi
+    lea     4(%rsp), %rdi
+    movq    $44, 48(%rsp)
+    lea     48(%rsp), %rsi
     mov     56(%rsp), %rdx
     call    lantern_sha256_short
     UNFRAME 64
@@ -222,7 +225,7 @@ SPEC_FUNCTION compute_proposer_index
 0:  mov     S10(%rsp), %rax
     mov     %al, (L + 128)(%rsp)
     lea     (L + 96)(%rsp), %rdi
-    mov     $33, %esi
+    ADDRESS %rsi, .Lsha256_length_33
     lea     (L + 136)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 136)(%rsp), %rax
@@ -257,7 +260,7 @@ SPEC_FUNCTION compute_proposer_index
     shr     $8, %rdx
     mov     %edx, (L + 129)(%rsp)           # uint_to_bytes(uint32(position // 256))
     lea     (L + 96)(%rsp), %rdi            # source = sha256(seed + round_bytes + position_bytes)
-    mov     $37, %esi
+    ADDRESS %rsi, .Lsha256_length_37
     lea     (L + 136)(%rsp), %rdx
     call    lantern_sha256_short
     mov     L(%rsp), %rax
@@ -287,7 +290,7 @@ SPEC_FUNCTION compute_proposer_index
     shr     $4, %rax
     mov     %rax, (L + 56)(%rsp)
     lea     (L + 24)(%rsp), %rdi
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
 14: mov     %r15, %rax
@@ -311,7 +314,7 @@ SPEC_FUNCTION compute_proposer_index
     shr     $5, %rax
     mov     %rax, (L + 56)(%rsp)
     lea     (L + 24)(%rsp), %rdi
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
 15: mov     %r15, %rax
@@ -376,7 +379,7 @@ SPEC_FUNCTION compute_balance_weighted_selection
 0:  mov     S10(%rsp), %rax
     mov     %al, (L + 128)(%rsp)
     lea     (L + 96)(%rsp), %rdi
-    mov     $33, %esi
+    ADDRESS %rsi, .Lsha256_length_33
     lea     (L + 136)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 136)(%rsp), %rax
@@ -416,7 +419,7 @@ SPEC_FUNCTION compute_balance_weighted_selection
     shr     $8, %rdx
     mov     %edx, (L + 129)(%rsp)           # uint_to_bytes(uint32(position // 256))
     lea     (L + 96)(%rsp), %rdi            # source = sha256(seed + round_bytes + position_bytes)
-    mov     $37, %esi
+    ADDRESS %rsi, .Lsha256_length_37
     lea     (L + 136)(%rsp), %rdx
     call    lantern_sha256_short
     mov     (L + 8)(%rsp), %rax
@@ -442,7 +445,7 @@ SPEC_FUNCTION compute_balance_weighted_selection
     shr     $4, %rax
     mov     %rax, (L + 56)(%rsp)
     lea     (L + 24)(%rsp), %rdi
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
 14: mov     %r15, %rax
@@ -508,7 +511,7 @@ SPEC_FUNCTION compute_proposer_indices
     jc      6f
     mov     %rax, (L + 40)(%rsp)
     lea     (L + 8)(%rsp), %rdi
-    mov     $40, %esi
+    ADDRESS %rsi, .Lsha256_length_40
     lea     (L + 48)(%rsp), %rdx
     call    lantern_sha256_short
     mov     S8(%rsp), %rax
@@ -681,3 +684,25 @@ SPEC_FUNCTION compute_signing_root
     CALL_GLOBAL ssz_hash_tree_root
 1:  UNFRAME 96
 SPEC_END compute_signing_root
+
+/* Length arguments shared by the SHA-256 callers in this fork object. */
+    RODATA
+    .p2align 3
+.Lsha256_length_8:
+    .quad 8
+.Lsha256_length_16:
+    .quad 16
+.Lsha256_length_32:
+    .quad 32
+.Lsha256_length_33:
+    .quad 33
+.Lsha256_length_37:
+    .quad 37
+.Lsha256_length_40:
+    .quad 40
+.Lsha256_length_48:
+    .quad 48
+.Lsha256_length_64:
+    .quad 64
+.Lsha256_length_96:
+    .quad 96

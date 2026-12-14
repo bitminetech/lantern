@@ -34,7 +34,7 @@ SPEC_FUNCTION get_custody_groups
 2:  li      s4, 0
 3:  bgeu    s4, s3, 6f                      # while len(custody_groups) < custody_group_count
     addi    a0, sp, L                       # sha256(uint_to_bytes(current_id))
-    li      a1, 32
+    ADDRESS a1, .Lsha256_length_32
     addi    a2, sp, L + 32
     call    lantern_sha256_short
     ld      t0, (L + 32)(sp)                # bytes_to_uint64(digest[0:8]) % NUMBER_OF_CUSTODY_GROUPS
@@ -124,28 +124,32 @@ SPEC_END compute_columns_for_custody_group
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
-/* a0 = the free SeenKey entries of seen a0. A leaf; uses a1, a2. */
+/* a0 = SeenKeyRoomView, a1 = output u64. A leaf; uses a2 and a3. */
 LOCAL_FUNCTION lantern_seen_key_room
     UNWIND_END_PROLOGUE
-    ld      a1, Seen_keys(a0)
-    ld      a2, Seen_bits(a0)
-    sub     a2, a2, a1
-    srli    a2, a2, 5
-    ld      a1, (Seen_keys + 8)(a0)
-    sub     a0, a2, a1
+    ld      a2, SeenKeyRoomView_keys_offset(a0)
+    ld      a3, SeenKeyRoomView_bits_offset(a0)
+    sub     a3, a3, a2
+    srli    a3, a3, 5
+    ld      a2, SeenKeyRoomView_keys_count(a0)
+    sub     a3, a3, a2
+    sd      a3, 0(a1)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_seen_key_room
 
-/* a0 = the free SeenBits entries of seen a0. A leaf; uses a1-a3. */
+/* SeenBitsRoomView and output u64 pointers. The leaf returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_bits_room
     UNWIND_END_PROLOGUE
-    ld      a1, Seen_bits(a0)
-    ld      a2, Seen_blocks(a0)
-    sub     a2, a2, a1
-    li      a3, SeenBits__mem
-    divu    a2, a2, a3
-    ld      a1, (Seen_bits + 8)(a0)
-    sub     a0, a2, a1
+    ld      a2, SeenBitsRoomView_bits_offset(a0)
+    ld      a3, SeenBitsRoomView_blocks_offset(a0)
+    sub     a3, a3, a2
+    li      a2, SeenBits__mem
+    divu    a3, a3, a2
+    ld      a2, SeenBitsRoomView_bits_count(a0)
+    sub     a3, a3, a2
+    sd      a3, 0(a1)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_seen_bits_room
 
@@ -227,7 +231,7 @@ LOCAL_FUNCTION lantern_seen_add_bits
     sd      a6, 16(sp)
     addi    a0, t0, SeenBits_bits
     li      a1, SEEN_BITS_BYTES
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (8 + 32)
     ld      a0, 0(sp)
     addi    a0, a0, SeenBits_bits
     ld      a1, 8(sp)
@@ -422,16 +426,20 @@ LOCAL_FUNCTION lantern_is_future_epoch
     ret
 END_FUNCTION lantern_is_future_epoch
 
-/* a0 = compute_start_slot_at_epoch(finalized epoch of store a0), UINT64_MAX when it does not fit. A leaf; uses a1. */
+/* a0: finalized epoch, a1: slot output. Both point to one u64. */
 LOCAL_FUNCTION lantern_finalized_slot
     UNWIND_END_PROLOGUE
-    ld      a0, (Store_finalized_checkpoint + Checkpoint_epoch)(a0)
-    srli    a1, a0, (64 - LOG2_SLOTS_PER_EPOCH)
-    bnez    a1, 9f
-    slli    a0, a0, LOG2_SLOTS_PER_EPOCH
+    .option push
+    .option norvc
+    ld      a2, 0(a0)
+    slli    a3, a2, LOG2_SLOTS_PER_EPOCH
+    srli    a2, a2, (64 - LOG2_SLOTS_PER_EPOCH)
+    beqz    a2, 9f
+    li      a3, -1
+9:  sd      a3, 0(a1)
+    li      a0, 0
     ret
-9:  li      a0, -1
-    ret
+    .option pop
 END_FUNCTION lantern_finalized_slot
 
 /*
@@ -759,8 +767,10 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
 .endif
     bnez    a0, 7f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.voluntary_exit_indices.add(validator_index)
+    addi    a0, s1, Seen_keys              # seen.voluntary_exit_indices.add(validator_index)
+    addi    a1, sp, 152
     call    lantern_seen_key_room
+    ld      a0, 152(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_VOLUNTARY_EXIT
@@ -848,8 +858,10 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     beq     s10, t0, 22f
     mv      s10, t0
     j       21b
-22: mv      a0, s1                          # seen.proposer_slashing_indices.add(proposer_index)
+22: addi    a0, s1, Seen_keys              # seen.proposer_slashing_indices.add(proposer_index)
+    addi    a1, sp, 104
     call    lantern_seen_key_room
+    ld      a0, 104(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLASHING
@@ -902,7 +914,7 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     li      t1, BLS_WITHDRAWAL_PREFIX
     bne     t0, t1, 5f
     addi    a0, s3, SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey
-    li      a1, 48
+    ADDRESS a1, .Lsha256_length_48
     addi    a2, sp, L
     call    lantern_sha256_short                    # [REJECT] withdrawal_credentials[1:] == sha256(pubkey)[1:]
     li      t0, BLS_WITHDRAWAL_PREFIX
@@ -928,8 +940,10 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     call    lantern_verify_with_domain
     bnez    a0, 7f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.bls_to_execution_change_indices.add(validator_index)
+    addi    a0, s1, Seen_keys              # seen.bls_to_execution_change_indices.add(validator_index)
+    addi    a1, sp, 168
     call    lantern_seen_key_room
+    ld      a0, 168(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_BLS_CHANGE
@@ -1079,8 +1093,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     call    lantern_verify_attestation_payload_status
     bnez    a0, 6f
 .endif
-    mv      a0, s1                          # seen.attestation_validator_epochs.add(...)
+    addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
+    addi    a1, sp, 120
     call    lantern_seen_key_room
+    ld      a0, 120(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_ATTESTATION
@@ -1239,8 +1255,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     call    lantern_finalized_is_ancestor
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 4f
-    mv      a0, s1                          # seen.attestation_validator_epochs.add(...)
+    addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
+    addi    a1, sp, 136
     call    lantern_seen_key_room
+    ld      a0, 136(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_ATTESTATION
@@ -1432,7 +1450,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     beqz    t0, 5f
     ld      a0, (L + 128)(sp)               # [REJECT] is_aggregator(state, slot, index, selection_proof)
     addi    a0, a0, AggregateAndProof_selection_proof
-    li      a1, 96
+    ADDRESS a1, .Lsha256_length_96
     addi    a2, sp, L + 96
     call    lantern_sha256_short
     ld      t0, (L + 56)(sp)
@@ -1525,11 +1543,15 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     call    lantern_verify_attestation_payload_status
     bnez    a0, 6f
 .endif
-    mv      a0, s1                          # seen: the aggregator epoch and the bits of the data root
+    addi    a0, s1, Seen_keys              # seen: the aggregator epoch and the bits of the data root
+    addi    a1, sp, 232
     call    lantern_seen_key_room
+    ld      a0, 232(sp)
     beqz    a0, 9f
-    mv      a0, s1
+    addi    a0, s1, Seen_bits
+    addi    a1, sp, 232
     call    lantern_seen_bits_room
+    ld      a0, 232(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_AGGREGATOR_EPOCH
@@ -1650,8 +1672,10 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     call    lantern_verify_signed
     bnez    a0, 7f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.sync_message_validator_slots.add(...)
+    addi    a0, s1, Seen_keys              # seen.sync_message_validator_slots.add(...)
+    addi    a1, sp, 88
     call    lantern_seen_key_room
+    ld      a0, 88(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_SYNC_MESSAGE
@@ -1735,7 +1759,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     j       1b
 2:  beqz    t1, 5f
     addi    a0, s3, SignedContributionAndProof_message + ContributionAndProof_selection_proof
-    li      a1, 96                          # [REJECT] is_sync_committee_aggregator(selection_proof)
+    ADDRESS a1, .Lsha256_length_96                          # [REJECT] is_sync_committee_aggregator(selection_proof)
     addi    a2, sp, L + 16
     call    lantern_sha256_short
     ld      t0, (L + 16)(sp)
@@ -1848,11 +1872,15 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     bnez    a0, 7f
     ld      t0, (L + 168)(sp)
     beqz    t0, 5f
-    mv      a0, s1                          # seen: the aggregator slot and the bits of the contribution
+    addi    a0, s1, Seen_keys              # seen: the aggregator slot and the bits of the contribution
+    addi    a1, sp, 264
     call    lantern_seen_key_room
+    ld      a0, 264(sp)
     beqz    a0, 9f
-    mv      a0, s1
+    addi    a0, s1, Seen_bits
+    addi    a1, sp, 264
     call    lantern_seen_bits_room
+    ld      a0, 264(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_SYNC_CONTRIBUTION
@@ -2126,8 +2154,10 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ld      t0, (L + 40)(sp)
     addi    s4, s4, 1
     beqz    t0, 26b
-    mv      a0, s1                          # seen.attester_slashing_indices.update(slashable_indices)
+    addi    a0, s1, Seen_keys              # seen.attester_slashing_indices.update(slashable_indices)
+    addi    a1, sp, 136
     call    lantern_seen_key_room
+    ld      a0, 136(sp)
     ld      t0, (L + 24)(sp)
     bltu    a0, t0, 9f
     li      s4, 0
@@ -2206,8 +2236,16 @@ SPEC_FUNCTION \name
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 16)
     call    lantern_finalized_slot
+    ld      a0, (L + 16)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, BeaconBlock_slot(s9)
     bgeu    a0, t0, 4f
     mv      a0, s2                          # [IGNORE] the parent has been seen
@@ -2327,8 +2365,10 @@ SPEC_FUNCTION \name
     ld      t0, (L + 16)(sp)
     ld      t1, BeaconBlock_proposer_index(s9)
     bne     t0, t1, 5f
-    mv      a0, s1                          # seen.proposer_slots.add(...)
+    addi    a0, s1, Seen_keys              # seen.proposer_slots.add(...)
+    addi    a1, sp, 152
     call    lantern_seen_key_room
+    ld      a0, 152(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLOT
@@ -2387,8 +2427,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 16)
     call    lantern_finalized_slot
+    ld      a0, (L + 16)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, BeaconBlock_slot(s9)
     bgeu    a0, t0, 4f
     PART    a0, t0, s9, BeaconBlock_body    # [REJECT] verify_block_body_operation_limits(block.body)
@@ -2467,8 +2515,10 @@ SPEC_FUNCTION validate_beacon_block_gossip
     addi    t5, t5, ExecutionPayloadBid_parent_block_hash
     ADDQ    t6, s6, BeaconState_latest_block_hash
     NE32    t5, t6, 5f
-2:  mv      a0, s1                          # seen.proposer_slots.add(...)
+2:  addi    a0, s1, Seen_keys              # seen.proposer_slots.add(...)
+    addi    a1, sp, 136
     call    lantern_seen_key_room
+    ld      a0, 136(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLOT
@@ -2655,7 +2705,7 @@ LOCAL_FUNCTION lantern_commitments_in_body
     addi    t2, t2, 32
     COPY32  t2, t0
 21: addi    a0, sp, L + 32
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L
     call    lantern_sha256_short
     addi    s4, s4, 1
@@ -2833,7 +2883,7 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 /*
  * The time checks of a sidecar before its Seen check (networking.md): a0 = 1 when the BeaconBlockHeader at a0
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes s2 store, s4
- * current_time_ms. Locals: sp+0 the slot.
+ * current_time_ms. Locals: sp+0 the header slot, sp+8 the finalized slot.
  */
 LOCAL_FUNCTION lantern_sidecar_time
     FRAME 16
@@ -2843,11 +2893,17 @@ LOCAL_FUNCTION lantern_sidecar_time
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 1f
-    mv      a0, s2
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, 8
     call    lantern_finalized_slot
+    ld      a0, 8(sp)
+    addi    t1, a0, 1
+    beqz    t1, 2f                          # defer overflow to lantern_header_checks
     ld      t0, 0(sp)
     sltu    a0, a0, t0
     xori    a0, a0, 1
+    j       1f
+2:  li      a0, 0
 1:  UNFRAME 16
 END_FUNCTION lantern_sidecar_time
 
@@ -2866,8 +2922,18 @@ LOCAL_FUNCTION lantern_header_checks
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, 8
     call    lantern_finalized_slot
+    ld      a0, 8(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a1, LANTERN_INVALID_OVERFLOW
+    li      a0, LANTERN_OK
+    li      a2, 0
+    j       7f
+90:
     ld      t0, 0(sp)
     ld      t0, (SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(t0)
     bgeu    a0, t0, 4f
@@ -2956,13 +3022,13 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     mv      s2, a1
     addi    a0, sp, L
     li      a1, 64
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 112)
     addi    a0, sp, L
     ADDQ    a1, s1, BlobSidecar_kzg_commitment
     li      a2, 48
     call    lantern_copy
     addi    a0, sp, L                       # hash_tree_root(Bytes48): its two chunks
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L + 64
     call    lantern_sha256_short
     li      t0, KZG_COMMITMENT_INCLUSION_PROOF_DEPTH
@@ -3061,8 +3127,10 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ld      t0, (L + 24)(sp)
     ld      t1, BeaconBlockHeader_proposer_index(s9)
     bne     t0, t1, 5f
-    mv      a0, s1                          # seen.blob_sidecar_tuples.add(...)
+    addi    a0, s1, Seen_keys              # seen.blob_sidecar_tuples.add(...)
+    addi    a1, sp, 120
     call    lantern_seen_key_room
+    ld      a0, 120(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_BLOB_SIDECAR
@@ -3159,8 +3227,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ld      t0, (L + 24)(sp)
     ld      t1, BeaconBlockHeader_proposer_index(s9)
     bne     t0, t1, 5f
-    mv      a0, s1                          # seen.data_column_sidecar_tuples.add(...)
+    addi    a0, s1, Seen_keys              # seen.data_column_sidecar_tuples.add(...)
+    addi    a1, sp, 120
     call    lantern_seen_key_room
+    ld      a0, 120(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_DATA_COLUMN
@@ -3332,8 +3402,16 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mv      a2, s4
     call    lantern_is_future_slot
     bnez    a0, 4f
-    mv      a0, s2                          # [IGNORE] its slot is after the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 24)
     call    lantern_finalized_slot
+    ld      a0, (L + 24)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, (PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(s9)
     bgeu    a0, t0, 4f
     ld      t0, (PartialDataColumnSidecar_cells_present_bitmap + 8)(s3)    # [REJECT] one bit per commitment
@@ -3391,7 +3469,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mv      s9, a0
     addi    a0, sp, L + 16                  # [IGNORE] the first sidecar for (beacon_block_root, index)
     li      a1, SeenRoot__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 144)
     li      t0, SEEN_ROOT_COLUMN
     sd      t0, (L + 16 + SeenRoot_kind)(sp)
     ld      t0, DataColumnSidecar_index(s3)

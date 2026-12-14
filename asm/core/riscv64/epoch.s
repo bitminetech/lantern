@@ -285,15 +285,38 @@ SPEC_END process_inactivity_updates
 
 /* ---------------------------------------------------------------- Rewards and penalties */
 
-/* Write count n to an output IndexList and zero its n entries. list a0, n a1. */
+/* n points to a u64 entry count. list starts with an accurate accessible-size word. */
 LOCAL_FUNCTION lantern_zero_deltas
+    addi    sp, sp, -16
+    UNWIND_ALLOC 16
+    sd      ra, 8(sp)
+    UNWIND_SAVE ra, 8
     UNWIND_END_PROLOGUE
-    li      a2, LIST_FIXED
-    sd      a2, LIST_OFFSET(a0)
-    sd      a1, LIST_COUNT(a0)
-    addi    a0, a0, LIST_FIXED
-    slli    a1, a1, 3
-    tail    lantern_zero
+    ld      a2, 0(a0)
+    li      a3, VALIDATOR_REGISTRY_LIMIT
+    bltu    a3, a2, 1f
+    slli    a3, a2, 3
+    addi    a4, a3, LIST_FIXED
+    ld      a5, LIST_SIZE(a1)
+    bltu    a5, a4, 2f
+    li      a4, LIST_FIXED
+    sd      a4, LIST_OFFSET(a1)
+    sd      a2, LIST_COUNT(a1)
+    sd      a3, 0(sp)
+    mv      a0, sp
+    addi    a1, a1, LIST_FIXED
+    call    lantern_zero
+    j       3f
+1:  li      a0, LANTERN_INVALID_INDEX
+    j       3f
+2:  li      a0, LANTERN_BUFFER_TOO_SMALL
+3:  UNWIND_BEGIN_EPILOGUE
+    ld      ra, 8(sp)
+    UNWIND_RESTORE ra
+    addi    sp, sp, 16
+    UNWIND_FREE 16
+    UNWIND_END_EPILOGUE
+    ret
 END_FUNCTION lantern_zero_deltas
 
 .if FORK >= FORK_ALTAIR
@@ -319,12 +342,14 @@ SPEC_FUNCTION get_flag_index_deltas
     bltu    t1, t0, 9f
     ld      t1, LIST_SIZE(s5)
     bltu    t1, t0, 9f
-    mv      a0, s4
-    mv      a1, s6
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s4
     call    lantern_zero_deltas
-    mv      a0, s5
-    mv      a1, s6
+    bnez    a0, 8f
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s5
     call    lantern_zero_deltas
+    bnez    a0, 8f
     ld      t0, 0(s3)
     sd      t0, (L + 88)(sp)
     mv      a0, s1
@@ -461,12 +486,14 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     bltu    t1, t0, 9f
     ld      t1, LIST_SIZE(s5)
     bltu    t1, t0, 9f
-    mv      a0, s4
-    mv      a1, s6
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s4
     call    lantern_zero_deltas
-    mv      a0, s5
-    mv      a1, s6
+    bnez    a0, 8f
+    ADDQ    a0, s1, BeaconState_validators + 8
+    mv      a1, s5
     call    lantern_zero_deltas
+    bnez    a0, 8f
     ld      t0, 0(s3)
     sd      t0, (L + 40)(sp)
     mv      a0, s1
@@ -1620,7 +1647,7 @@ SPEC_FUNCTION process_participation_flag_updates
     STQ     t0, s1, BeaconState_current_epoch_participation + 8
     PART    a0, t1, s1, BeaconState_current_epoch_participation
     mv      a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     sd      zero, 0(s2)
     li      a0, LANTERN_OK
     LEAVE 16

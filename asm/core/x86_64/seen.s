@@ -250,7 +250,7 @@ END_FUNCTION lantern_seen_floors
  * entry read, r13 the entries left, S7 the entry written.
  */
 FUNCTION lantern_seen_prune
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     call    lantern_seen_floors
@@ -306,7 +306,7 @@ FUNCTION lantern_seen_prune
     mov     %rdx, (Seen_keys + 8)(%rbx)
     sub     %rdx, %rsi
     shl     $5, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     mov     %rbx, %rdi                      # the index of the keys that stay
     call    lantern_seen_index
     PART    %rsi, %rcx, %rbx, Seen_bits     # the bits that stay, moved down; zero after them
@@ -347,7 +347,7 @@ FUNCTION lantern_seen_prune
     mov     %rax, (Seen_bits + 8)(%rbx)
     sub     %rax, %rsi
     imul    $SeenBits__mem, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     PART    %r12, %r13, %rbx, Seen_roots    # the roots that stay, moved down; zero after them
     mov     %r12, S7(%rsp)
 3:  test    %r13, %r13
@@ -389,9 +389,9 @@ FUNCTION lantern_seen_prune
     mov     %rdx, (Seen_roots + 8)(%rbx)
     sub     %rdx, %rsi
     shl     $7, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_seen_prune
 
 /*
@@ -445,13 +445,13 @@ END_FUNCTION lantern_seen_known
     imul    $(\size), %rax, %rdi
     add     (\ref)(%rbx), %rdi
     add     %rbx, %rdi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
 107:
 .endm
 
 /* (seen, counts): networking.md. rbx seen, rbp counts. */
 FUNCTION lantern_seen_restore
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     (Seen_keys + 8)(%rbx), %r12     # keys removed: the index of those left
@@ -475,7 +475,7 @@ FUNCTION lantern_seen_restore
     mov     Seen_headers(%rbx), %rdi
     add     %rbx, %rdi
     add     %rax, %rdi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
 9:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_seen_restore

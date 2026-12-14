@@ -39,7 +39,7 @@ SPEC_FUNCTION get_beacon_proposer_index
     LDQ     x9, x19, BeaconState_slot
     str     x9, [sp, #(L + 48)]
     add     x0, sp, #(L + 16)
-    mov     x1, #40
+    ADDRESS x1, .Lsha256_length_40
     add     x2, sp, #(L + 56)
     bl      lantern_sha256_short
     LDQ     x9, x19, BeaconState_validators + 8

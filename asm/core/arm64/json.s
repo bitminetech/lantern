@@ -927,7 +927,7 @@ END_FUNCTION lantern_jd_hexdigit
  * table, L+72 the text cursor, L+80 the kind's node entry, L+88 bytes of a number.
  */
 LOCAL_FUNCTION lantern_jd_value
-    FRAME 160
+    FRAME (160 + 16)
     stp     x0, x2, [sp, #16]
     mov     x0, x1
     bl      lantern_jd_ws
@@ -1036,7 +1036,7 @@ LOCAL_FUNCTION lantern_jd_value
     bl      lantern_jd_out
     ldr     x0, [sp, #40]
     mov     x1, #0
-    UNFRAME 160
+    UNFRAME (160 + 16)
 400: ldr    x9, [sp, #96]                   /* the text type: a string of at most N bytes, its bytes */
     sub     x10, x27, x26                   /* its node after the names, 64 bytes a field */
     add     x10, x27, x10, lsl #1
@@ -1053,7 +1053,7 @@ LOCAL_FUNCTION lantern_jd_value
     bl      lantern_jd_out
     ldr     x0, [sp, #40]
     mov     x1, #0
-    UNFRAME 160
+    UNFRAME (160 + 16)
 401: cmp    x5, #2                          /* a byte or bit string: 0x and pairs of hex digits */
     b.lo    850f
     ldrb    w12, [x3]
@@ -1136,7 +1136,7 @@ LOCAL_FUNCTION lantern_jd_value
     b       48b
 49: ldr     x0, [sp, #40]
     mov     x1, #0
-    UNFRAME 160
+    UNFRAME (160 + 16)
 300: ADDRESS x1, api_true                   /* Boolean: true or false */
     mov     x2, #4
     bl      lantern_jd_literal
@@ -1162,7 +1162,7 @@ LOCAL_FUNCTION lantern_jd_value
     bl      lantern_jd_out
     ldr     x0, [sp, #40]
     mov     x1, #0
-    UNFRAME 160
+    UNFRAME (160 + 16)
 100: cmp    w11, #0x7b                      /* a container: an object */
     b.ne    870f
     ldr     x9, [sp, #24]                   /* its field table: zero */
@@ -1170,7 +1170,7 @@ LOCAL_FUNCTION lantern_jd_value
     str     x9, [sp, #80]
     mov     x0, x9
     mov     x1, #512
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (16 + 160)
     ldr     x0, [sp, #32]
     add     x0, x0, #1
     bl      lantern_jd_ws
@@ -1386,7 +1386,7 @@ LOCAL_FUNCTION lantern_jd_value
 139: ldr    x23, [sp, #72]
     ldr     x0, [sp, #40]
     mov     x1, #0
-    UNFRAME 160
+    UNFRAME (160 + 16)
 200: cmp    w11, #0x5b                      /* a list or vector: an array, its items counted */
     b.ne    870f
     ldr     x0, [sp, #32]
@@ -1493,7 +1493,7 @@ LOCAL_FUNCTION lantern_jd_value
     ldr     x23, [sp, #72]
 2291: ldr   x0, [sp, #40]
     mov     x1, #0
-    UNFRAME 160
+    UNFRAME (160 + 16)
 830: mov    x0, #JSON_FAULT_LENGTH          /* the faults of this level */
     ldr     x1, [sp, #32]
     b       898f
@@ -1517,7 +1517,7 @@ LOCAL_FUNCTION lantern_jd_value
     ldr     x1, [sp, #88]
 898: ldr    x2, [sp, #24]
     bl      lantern_jd_fault
-899: UNFRAME 160
+899: UNFRAME (160 + 16)
 END_FUNCTION lantern_jd_value
 
 /* (type, json, scratch, out, fault): docs/reference/beacon-api.md. */
@@ -1542,7 +1542,7 @@ END_FUNCTION lantern_engine_json_decode
  * before the field tables. Locals: L out, L+8 the root node, L+16 the mode.
  */
 LOCAL_FUNCTION lantern_json_decode_mode
-    ENTER 32
+    ENTER (32 + 16)
     str     x3, [sp, #L]
     str     x5, [sp, #(L + 16)]
     mov     x28, x4
@@ -1551,7 +1551,7 @@ LOCAL_FUNCTION lantern_json_decode_mode
     mov     x21, x2
     mov     x0, x28                         /* the fault: zero */
     mov     x1, #JSON_FAULT_SIZE
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 32)
     mov     x9, x19
     mov     x1, x20
     mov     x2, x21
@@ -1598,16 +1598,16 @@ LOCAL_FUNCTION lantern_json_decode_mode
     mov     x2, #0
     bl      lantern_jd_value
     mov     x0, #LANTERN_OK
-    LEAVE 32
+    LEAVE (32 + 16)
 95: str     x23, [x28, #JsonFault_size]
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE (32 + 16)
 96: mov     x1, x0
     mov     x0, #JSON_FAULT_SYNTAX
     mov     x2, #0
     bl      lantern_jd_fault
 98: mov     x0, #LANTERN_INVALID_JSON
-    LEAVE 32
+    LEAVE (32 + 16)
 END_FUNCTION lantern_json_decode_mode
 
     RODATA

@@ -21,8 +21,7 @@ END_FUNCTION lantern_is_past_slot
 /* The SeenRoot at sp + at: every byte 0, then kind k. Uses the registers a call may change. */
 .macro SEEN_ROOT_AT at, k
     addi    a0, sp, (\at)
-    li      a1, SeenRoot__mem
-    call    lantern_zero
+    ZERO_LENGTH a0, .Lseen_root_zero_size
     li      t0, \k
     sd      t0, ((\at) + SeenRoot_kind)(sp)
 .endm
@@ -84,12 +83,14 @@ LOCAL_FUNCTION lantern_is_gas_limit_target_compatible
 END_FUNCTION lantern_is_gas_limit_target_compatible
 
 /*
- * a0 = status, a1 = get_builder_bid_limit(state a0, builder_index a1). Locals: sp+0 builder_index,
- * sp+8 the pending amount, sp+16 state.
+ * a0 = get_builder_bid_limit(state a0, builder_index* a1, limit* a2).
+ * Frame words: index, pending amount, state pointer, limit pointer.
  */
 LOCAL_FUNCTION lantern_get_builder_bid_limit
     FRAME 32
     sd      a0, 16(sp)
+    sd      a2, 24(sp)
+    ld      a1, 0(a1)
     sd      a1, 0(sp)
     mv      a1, sp
     addi    a2, sp, 8
@@ -108,6 +109,8 @@ LOCAL_FUNCTION lantern_get_builder_bid_limit
     li      t4, 0
 1:  li      t3, ETH_TO_GWEI
     divu    a1, t4, t3
+    ld      t0, 24(sp)
+    sd      a1, 0(t0)
     li      a0, LANTERN_OK
 9:  UNFRAME 32
 END_FUNCTION lantern_get_builder_bid_limit
@@ -240,8 +243,16 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     li      t0, 2
     bne     a1, t0, 5f
     sd      a0, (L + 216)(sp)
-    mv      a0, s2                          # [IGNORE] payload.slot_number >= the finalized slot
+    /* Finalized epoch overflow is a protocol exception. */
+    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
+    addi    a1, sp, (L + 168)
     call    lantern_finalized_slot
+    ld      a0, (L + 168)(sp)
+    addi    t1, a0, 1
+    bnez    t1, 90f
+    li      a0, LANTERN_INVALID_OVERFLOW
+    j       6f
+90:
     ld      t0, ExecutionPayload_slot_number(s8)
     bltu    t0, a0, 4f
     ld      t0, (L + 216)(sp)
@@ -455,8 +466,10 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     call    lantern_verify_signed
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 5f
-    mv      a0, s1                          # seen.payload_attestation_validators.add(payload_attestation_key)
+    addi    a0, s1, Seen_keys              # seen.payload_attestation_validators.add(payload_attestation_key)
+    addi    a1, sp, 104
     call    lantern_seen_key_room
+    ld      a0, 104(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PAYLOAD_ATTESTATION
@@ -662,10 +675,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     addi    t6, s9, ExecutionPayloadBid_parent_block_hash
     COPY32  t5, t6
     mv      a0, s6
-    ld      a1, ExecutionPayloadBid_builder_index(s9)
+    addi    a1, s9, ExecutionPayloadBid_builder_index
+    addi    a2, sp, L + 344
     call    lantern_get_builder_bid_limit
     bnez    a0, 6f
-    sd      a1, (L + 344)(sp)
     mv      a0, s1
     addi    a1, sp, L + 128
     call    lantern_seen_find_root
@@ -898,3 +911,9 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     LEAVE 192
 SPEC_END validate_proposer_preferences_gossip
 .endif
+
+RODATA
+.p2align 3
+.Lseen_root_zero_size:
+.quad SeenRoot__mem
+.text

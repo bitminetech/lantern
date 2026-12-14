@@ -121,7 +121,7 @@ FUNCTION lantern_seen_init
     ld      t0, 0(a1)                       # every byte of the parts zero
     addi    a0, a1, SEEN_FIXED
     addi    a1, t0, -SEEN_FIXED
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (8 + 32)
     li      a0, LANTERN_OK
     UNFRAME 32
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
@@ -301,7 +301,7 @@ FUNCTION lantern_seen_prune
     sub     a1, t2, t1
     slli    a1, a1, 5
     mv      a0, a2
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     mv      a0, s1                          # the index of the keys that stay
     call    lantern_seen_index
     PART    t3, t4, s1, Seen_bits           # the bits that stay, moved down; zero after them
@@ -342,7 +342,7 @@ FUNCTION lantern_seen_prune
     sub     a1, t3, t1
     mul     a1, a1, t2
     mv      a0, a2
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     PART    s7, s8, s1, Seen_roots          # the roots that stay, moved down; zero after them
     mv      s9, s7
 3:  beqz    s8, 39f
@@ -382,7 +382,7 @@ FUNCTION lantern_seen_prune
     sub     a1, t2, t1
     slli    a1, a1, 7
     mv      a0, s9
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
     li      a0, LANTERN_OK
     LEAVE 0
 END_FUNCTION lantern_seen_prune
@@ -439,7 +439,7 @@ END_FUNCTION lantern_seen_known
     ld      a0, (\ref)(s1)
     add     a0, s1, a0
     add     a0, a0, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
 107:
 .endm
 
@@ -468,7 +468,7 @@ FUNCTION lantern_seen_restore
     ld      a0, Seen_headers(s1)
     add     a0, s1, a0
     add     a0, a0, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88)
 9:  li      a0, LANTERN_OK
     LEAVE 0
 END_FUNCTION lantern_seen_restore

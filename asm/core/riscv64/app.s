@@ -47,35 +47,56 @@
     sd      t1, 0(\reg)
 .endm
 
-/* a0 = the fork of the slot a0 with the config a1: the last fork whose epoch is at most the slot's. Uses t0-t2. */
+/* Read slot and the portable fork schedule prefix, write the active fork, return status 0. */
 LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
-    li      t0, SLOTS_PER_EPOCH
-    divu    t0, a0, t0
-    li      t1, (16 * FORK_GLOAS)
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    srli    t0, t0, APP_FORK_EPOCH_SHIFT
+    li      t1, CONFIG_GLOAS_FORK_EPOCH
 1:  beqz    t1, 2f
     add     t2, a1, t1
     ld      t2, 0(t2)
     bgeu    t0, t2, 2f
     addi    t1, t1, -16
     j       1b
-2:  srli    a0, t1, 4
+2:  srli    t1, t1, 4
+    sd      t1, 0(a2)
+    li      a0, 0
     ret
+    .option pop
 END_FUNCTION lantern_app_fork
 
-/* a0 = the current slot of the store a0: (time_ms - genesis_time_ms) // SLOT_DURATION_MS, 0 before genesis. Uses t0-t2, a7. */
+/* Compute the current slot from a0 and write it to a1. Return status 0. */
 LOCAL_FUNCTION lantern_app_store_slot
     UNWIND_END_PROLOGUE
-    LDQ     t0, a0, Store_time_ms
-    LDQ     t1, a0, Store_genesis_time_ms
-    sub     t2, t0, t1
-    bgeu    t0, t1, 1f
+    .option push
+    .option norvc
+    li      t5, 0
+    ld      t0, StoreTimeView_time_ms(a0)
+    ld      t1, StoreTimeView_genesis_time_ms(a0)
+    bltu    t0, t1, 3f
+    sub     t0, t0, t1
+    ld      t1, StoreTimeView_slot_duration_ms(a0)
+    beqz    t1, 3f
     li      t2, 0
-1:  LDQ     t1, a0, (Store_config + CONFIG_SLOT_DURATION_MS)
+    li      t3, 64
+    # Consume one numerator bit and append one quotient bit each round.
+1:  srli    t4, t0, 63
+    slli    t0, t0, 1
+    slli    t2, t2, 1
+    add     t2, t2, t4
+    slli    t5, t5, 1
+    bltu    t2, t1, 2f
+    sub     t2, t2, t1
+    addi    t5, t5, 1
+2:  addi    t3, t3, -1
+    bnez    t3, 1b
+3:  sd      t5, 0(a1)
     li      a0, 0
-    beqz    t1, 2f
-    divu    a0, t2, t1
-2:  ret
+    ret
+    .option pop
 END_FUNCTION lantern_app_store_slot
 
 /* a0 = 1 when the a1 bytes at a0 are the a3 bytes at a2, else 0. Uses t0, t1. */
@@ -140,34 +161,42 @@ LOCAL_FUNCTION lantern_app_state_cache
     addi    a1, sp, 8
     LDQ     t6, s1, APP_FORK
     FORK_CALL committee_cache_size
+    bnez    a0, 2f
     ld      a0, 8(sp)
     call    lantern_app_map
     beqz    a0, 2f
     ld      t0, 8(sp)
     sd      t0, 0(a0)
-    li      t0, APP_CONFIG + CONFIG_COMMITTEE_CACHE
-    add     t0, s1, t0
-    sd      a0, 0(t0)
+    sd      a0, 8(sp)                      # keep the mapping private through initialization
     mv      a1, a0
     mv      a0, sp
     LDQ     t6, s1, APP_FORK
     FORK_CALL committee_cache_init
+    bnez    a0, 2f
+    ld      a0, 8(sp)
+    li      t0, APP_CONFIG + CONFIG_COMMITTEE_CACHE
+    add     t0, s1, t0
+    sd      a0, 0(t0)
 2:  mv      a0, sp                          # the PubkeyCache, for as many validators
     addi    a1, sp, 8
     LDQ     t6, s1, APP_FORK
     FORK_CALL pubkey_cache_size
+    bnez    a0, 3f
     ld      a0, 8(sp)
     call    lantern_app_map
     beqz    a0, 3f
     ld      t0, 8(sp)
     sd      t0, 0(a0)
-    li      t0, APP_CONFIG + CONFIG_PUBKEY_CACHE
-    add     t0, s1, t0
-    sd      a0, 0(t0)
+    sd      a0, 8(sp)                     # the pending cache pointer after writing its exact extent
     mv      a1, a0
     mv      a0, sp
     LDQ     t6, s1, APP_FORK
+    # Exact sizing and the fresh allocation ensure success.
     FORK_CALL pubkey_cache_init
+    ld      t1, 8(sp)
+    li      t0, APP_CONFIG + CONFIG_PUBKEY_CACHE
+    add     t0, s1, t0
+    sd      t1, 0(t0)
 3:  li      a0, LANTERN_OK
     UNFRAME 16
 END_FUNCTION lantern_app_state_cache
@@ -894,20 +923,27 @@ LOCAL_FUNCTION lantern_app_start
     LDQ     s3, s1, (APP_FILE + 16)
     li      t0, (40 + 8)
     bgeu    s3, t0, 2f
-    call    lantern_app_line_start
+121: call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS a0, app_m_short
     li      a1, app_m_short_len
     call    lantern_app_line_text
     j       98f
-2:  snez    t0, s7                          # BeaconState.slot, after the ByteList header of anchor.ssz's state
-    li      t1, 24
-    mul     t0, t0, t1
-    add     t0, s2, t0
-    ld      a0, (24 + 40)(t0)
+2:  li      t0, APP_ANCHOR_FILE_MAX
+    bltu    t0, s3, 97f
+    li      t0, 0
+    beqz    s7, 21f
+    li      t1, (24 + 40 + 8)                # anchor state's ByteList then its slot
+    bltu    s3, t1, 121b
+    ld      t1, (24 + 16)(s2)
+    li      t2, (40 + 8)                     # enough bytes in that state
+    bltu    t1, t2, 121b
+    li      t0, 24
+21: add     t0, s2, t0
+    addi    a0, t0, (24 + 40)                # mapped file base and both offsets are aligned
     ADDQ    a1, s1, APP_CONFIG
+    ADDQ    a2, s1, APP_FORK
     call    lantern_app_fork
-    STQ     a0, s1, APP_FORK
     ADDQ    a0, s1, APP_STATE_ROOM
     ADDRESS a1, app_state_room
     li      a2, 80
@@ -919,6 +955,8 @@ LOCAL_FUNCTION lantern_app_start
     slli    s5, s3, 1
     li      t0, (1 << 26)
     add     s5, s5, t0
+    addi    s5, s5, 7
+    andi    s5, s5, -8                      # the allocation and its header use the aligned extent
     li      s6, 0
     li      s8, APP_BLOCK_BYTES             # the block: of genesis, or of anchor.ssz
     beqz    s7, 3f
@@ -949,6 +987,9 @@ LOCAL_FUNCTION lantern_app_start
 32: beqz    a0, 4f
     li      t0, LANTERN_BUFFER_TOO_SMALL
     bne     a0, t0, 96f
+    or      t0, s4, s5
+    or      t0, t0, s8
+    bltz    t0, 96f
     li      a0, APP_STATE                   # more room, a few times
     call    lantern_app_unmap
     li      a0, APP_SCRATCH
@@ -1570,10 +1611,11 @@ LOCAL_FUNCTION lantern_app_regrow
     li      t2, 10
     bltu    t1, t2, 1b
     ld      t0, 8(s2)                       # the fork of the state's slot
-    LDQ     a0, t0, NODE_STATE_SLOT
+    addi    a0, t0, NODE_STATE_SLOT
     ADDQ    a1, s1, APP_CONFIG
+    addi    a2, sp, L + 8
     call    lantern_app_fork
-    mv      s3, a0
+    ld      s3, (L + 8)(sp)
     ld      a0, 8(s2)
     ADDQ    a1, s1, APP_STATE_ROOM
     addi    a2, sp, L
@@ -1919,6 +1961,7 @@ LOCAL_FUNCTION lantern_app_work
     call    lantern_app_regrow
     bnez    a0, 91f
 181: LDQ    t0, s1, (APP_SCRATCH + 8)
+    bltz    t0, 91f
     slli    s9, t0, 1
     li      a0, APP_SCRATCH
     call    lantern_app_unmap
@@ -2354,14 +2397,14 @@ LOCAL_FUNCTION lantern_app_db_archive
     call    lantern_app_buf_find
     beqz    a0, 60f
     mv      s3, a0
-    ld      a0, (40 + DbRecord_slot)(s2)
+    addi    a0, s2, 40 + DbRecord_slot
     ADDQ    a1, s1, APP_CONFIG
+    addi    a2, sp, L + 296
     call    lantern_app_fork
-    sd      a0, (L + 296)(sp)
     li      t0, 24
     sd      t0, (L + 264)(sp)
     sd      zero, (L + 288)(sp)
-    mv      t6, a0
+    ld      t6, (L + 296)(sp)
     ld      a0, 8(s3)
     SCRATCH a1
     addi    a2, sp, L + 264
@@ -2897,14 +2940,14 @@ LOCAL_FUNCTION lantern_app_db_state
     addi    a0, s10, AppDb_file + 16
     addi    a1, s10, AppDb_op
     CALL_GLOBAL lantern_shell_sync
-3:  ld      a0, 32(s2)                      # the state's SSZ bytes: their size, then the bytes
+3:  addi    a0, s2, 32
     ADDQ    a1, s1, APP_CONFIG
+    addi    a2, sp, L + 48
     call    lantern_app_fork
-    sd      a0, (L + 48)(sp)
     li      t0, 24
     sd      t0, L(sp)
     sd      zero, (L + 40)(sp)
-    mv      t6, a0
+    ld      t6, (L + 48)(sp)
     ld      a0, 8(s3)
     SCRATCH a1
     addi    a2, sp, L
@@ -3417,6 +3460,7 @@ LOCAL_FUNCTION lantern_app_step
     li      s5, APP_SCRATCH
 12: add     t0, s1, s5
     ld      s6, 8(t0)
+    bltz    s6, 21f
     slli    s6, s6, 1
     mv      a0, s5
     call    lantern_app_unmap
@@ -4729,7 +4773,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     sd      zero, 16(a0)
     addi    a0, sp, L                       # the config: key, seq, entropy, now, endpoint, limits
     li      a1, DISCV5_CFG_SIZE
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 256)
     addi    a0, sp, (L + DISCV5_CFG_KEY)
     ADDQ    a1, s1, APP_KEY
     li      a2, 32
@@ -4780,7 +4824,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     STQ     zero, s1, APP_DV_WAKE
     addi    a0, sp, L                       # the entry tcp: --port, big endian
     li      a1, 56
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 256)
     li      t0, 56
     sd      t0, L(sp)
     li      t0, DISCV5_EVENT_SET_ENTRY
@@ -5664,14 +5708,14 @@ LOCAL_FUNCTION lantern_app_state_bytes
     beqz    a0, 9f
     mv      s3, a0
     ld      t0, 8(s3)
-    ld      a0, NODE_STATE_SLOT(t0)
+    addi    a0, t0, NODE_STATE_SLOT
     ADDQ    a1, s1, APP_CONFIG
+    addi    a2, sp, L + 32
     call    lantern_app_fork
-    sd      a0, (L + 32)(sp)
     li      t0, 24                          # the size first
     sd      t0, L(sp)
     sd      zero, (L + 24)(sp)
-    mv      t6, a0
+    ld      t6, (L + 32)(sp)
     ld      a0, 8(s3)
     SCRATCH a1
     addi    a2, sp, L
@@ -6301,7 +6345,7 @@ END_FUNCTION lantern_app_met_close
  * counters; the app's run times. s2 MetricsSources. Locals: L the state, L+8 the block.
  */
 LOCAL_FUNCTION lantern_app_met_sources
-    ENTER 16
+    ENTER 32
     LDQ     a0, s1, APP_NODE
     LDQ     a1, s1, APP_STORE
     ADDQ    a2, s1, APP_MET_NODE
@@ -6323,10 +6367,11 @@ LOCAL_FUNCTION lantern_app_met_sources
     ld      t0, 8(a0)
     sd      t0, (L + 8)(sp)
 3:  ld      t0, (L + 0)(sp)
-    ld      a0, NODE_STATE_SLOT(t0)
+    addi    a0, t0, NODE_STATE_SLOT
     ADDQ    a1, s1, APP_CONFIG
+    addi    a2, sp, L + 16
     call    lantern_app_fork
-    mv      t6, a0
+    ld      t6, (L + 16)(sp)
     ld      a0, (L + 0)(sp)
     ld      a1, (L + 8)(sp)
     ADDQ    a2, s1, APP_MET_STATE
@@ -6387,7 +6432,7 @@ LOCAL_FUNCTION lantern_app_met_sources
     sd      s3, MetricsSources_process(s2)
     sd      zero, MetricsSources_gossip(s2)
     sd      zero, MetricsSources_profile(s2)
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_app_met_sources
 
 /*
@@ -6749,7 +6794,7 @@ END_FUNCTION lantern_app_p2p_events
 /*
  * The loop: the clock, a NODE_EV_TICK of the time and the shell's events, lantern_node_step
  * with libp2p, a line at each new slot, then a wait for the sockets until the node's wakeup, at
- * most APP_WAIT_MS. Locals: L the time, L+8 the wait, L+16 the NODE_EV_TICK.
+ * most APP_WAIT_MS. Locals: L the time, L+8 the slot or wait, L+16 the NODE_EV_TICK.
  */
 LOCAL_FUNCTION lantern_app_loop
     ENTER 48
@@ -6772,11 +6817,13 @@ LOCAL_FUNCTION lantern_app_loop
     call    lantern_app_step
     call    lantern_app_discv5
     LDQ     a0, s1, APP_STORE               # a line at each new slot
+    addi    a0, a0, Store_time_ms
+    addi    a1, sp, (L + 8)
     call    lantern_app_store_slot
+    ld      a0, (L + 8)(sp)
     LDQ     t0, s1, APP_LAST_SLOT
     beq     a0, t0, 3f
     STQ     a0, s1, APP_LAST_SLOT
-    sd      a0, (L + 8)(sp)
     LDQ     a0, s1, APP_SEEN                # the Seen: the entries of past epochs and slots go
     LDQ     a1, s1, APP_STORE
     CALL_GLOBAL lantern_seen_prune

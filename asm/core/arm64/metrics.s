@@ -666,7 +666,7 @@ END_FUNCTION lantern_metrics_text
  * previous epoch's first slot. Below the frame, from sp: their NodeBlock addresses (MN_CHAIN).
  */
 FUNCTION lantern_metrics_node
-    ENTER_OUT 0, (8 * MN_CHAIN)
+    ENTER_OUT (0 + NODE_CURRENT_SLOT_BYTES), (8 * MN_CHAIN)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -678,7 +678,7 @@ FUNCTION lantern_metrics_node
     LDQ     x9, x19, Node_peers + 8
     str     x9, [x21, #MetricsNode_peers]
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + (8 * MN_CHAIN))
     mov     x22, x0
     mov     x9, #SLOTS_PER_EPOCH            /* the store's epoch: from fulu, the custody groups */
     udiv    x25, x22, x9
@@ -842,7 +842,7 @@ FUNCTION lantern_metrics_node
     b       13b
 16: str     x11, [x21, #MetricsNode_orphaned_blocks]
     mov     x0, #LANTERN_OK
-    LEAVE_OUT 0, (8 * MN_CHAIN)
+    LEAVE_OUT (0 + NODE_CURRENT_SLOT_BYTES), (8 * MN_CHAIN)
 END_FUNCTION lantern_metrics_node
 
 /*

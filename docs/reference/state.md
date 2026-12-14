@@ -160,11 +160,16 @@ lantern_copy(dst, src, n) -> nothing
 
 ### Caller must
 
-- Keep `dst` and `src` apart, or pass dst below src.
+- Pass non-wrapping `n`-byte spans for `dst` (`Fits dst n`) and `src` (`Fits src n`), with `dst` and `src` either byte-disjoint (`Apart dst n src n`) or ordered (`dst ≤ src`) so ascending copy preserves unread source bytes.
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with an ABI-aligned stack pointer and non-overlapping code, stack, and writable `dst` regions.
+
+### Function does
+
+- Reads bytes `src[0 .. n - 1]`, copies them to `dst[0 .. n - 1]` (`HoldsBytes m' dst (bytesAt m src n)`), and leaves all memory outside `Within dst n` unchanged. Returns no status (`void`).
 
 ### Function never
 
-- Reads or writes outside the n bytes of each.
+- Reads or writes outside `src[0 .. n - 1]` and `dst[0 .. n - 1]`.
 - Makes an OS call.
 
 ### Limits
@@ -177,6 +182,16 @@ lantern_copy(dst, src, n) -> nothing
 - Symbol: `lantern_copy`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6). It returns no status.
 - Argument order: `dst`, `src`, `n`.
+
+### Reference
+
+- `lean/Reference/LanternReference/Copy.lean`: `Lantern.Reference.Copy.spec` (`Spec.noStatus`, `Fits a.dst a.n ∧ Fits a.src a.n ∧ (Apart a.dst a.n a.src a.n ∨ a.dst ≤ a.src)`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_copy.Equal`): `Lantern.X86_64.lantern_copy.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = a.n + 4`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_copy.Equal`): `Lantern.ARM64.lantern_copy.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * (a.n / 64) + 4 * (a.n % 64) + 4`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_copy.Equal`): `Lantern.RISCV64.lantern_copy.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.dst % 8 = 0 ∧ a.src % 8 = 0 then 13 * (a.n / 32) + 7 * ((a.n % 32) / 8) + 7 * (a.n % 8) + 9 else 7 * a.n + 5`, `stackBound = 0`).
 
 ## Function `lantern_state_cache_size`
 
@@ -918,41 +933,70 @@ lantern_sr_zeros()
 
 ## Function `lantern_zero`
 
-Writes zero bytes.
+Fills an exact byte range with zero.
 
 ### Signature
 
 ```
-lantern_zero(dst, n)
+lantern_zero(length, dst) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `dst` | output | `n` bytes |
-| `n` | input | u64 in a register |
+| `length` | read-only input | pointer to one little-endian u64 |
+| `dst` | output | pointer to the byte extent supplied by `*length` |
+
+### Caller must
+
+- Pass two eight-byte-aligned pointers. The full eight bytes at `length` must be readable, and the exact `n = *length` bytes at `dst` must be writable. Both ranges fit in the 64-bit address space.
+- Keep any nonempty output disjoint from the input length word, the function image, and the ABI stack range. An empty destination requires no accessible bytes and may equal `length`.
+- Satisfy the aligned entry stack and other platform obligations of the core ABI (ARCHITECTURE.md section 6).
+- Keep the length word stable through the call. Concurrent calls may share a read-only length word and use distinct writable ranges.
 
 ### Function does
 
-- Writes `n` zero bytes at `dst`.
+- Reads the length once and writes zero to each byte of the output extent. Returns unsigned `LANTERN_OK` (0), including for length zero.
+- Uses control flow and data addresses determined by the public length and pointers. The prior output bytes are secret and do not contribute to the observable trace.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Reads a destination byte or writes outside the output extent, including the input length word.
+- Invokes a subsidiary function or the OS, allocates a resource, or produces asynchronous effects.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The modeled instruction counts for length `n` are `n + 5` on x86-64, `4 * (n / 16) + 3 * (n % 16) + 5` on ARM64, and `5 * (n / 8) + 5 * (n % 8) + 5` on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_zero`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1; rax, rcx, rdi; a0 to a2.
-- Argument order: `dst`, `n`.
+- Symbol: `lantern_zero`, local to each object.
+- x86-64 passes `length` in rdi and `dst` in rsi and returns status in rax under the core SysV ABI. It uses rax, rcx, rdi, and rsi, with DF clear at entry and return.
+- ARM64 passes the arguments in x0 and x1 and returns status in x0. It uses x0, x1, and condition flags under AAPCS64.
+- RISC-V passes the arguments in a0 and a1 and returns status in a0. It uses a0 through a2 under LP64D.
+
+### Reference
+
+The Lean result tests the exact output extent with the pinned EthLib predicate `tailAllZero`, starting at byte zero. For a packed 32-byte value, it characterizes `ZERO_HASH`. [Lean contract](../../lean/Reference/LanternReference/Zero.lean), [EthLib predicate](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/Compress.lean#L50), [EthLib zero hash](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Hash32.lean#L36).
+
+### Proofs
+
+For all admitted entries, `equal` checks the unsigned return status, zero fill, unchanged memory outside the output, the read and write permissions, the ABI return, and termination within the modeled bounds. The registered two-run statements compare the architectural access and instruction-address traces for equal public inputs. Each ISA has a nonempty admissible witness.
+
+- x86-64 [checked statements](../../tests/runner/lean/Registered/X86_64/lantern_zero/Statement.lean).
+- ARM64 [checked statements](../../tests/runner/lean/Registered/ARM64/lantern_zero/Statement.lean).
+- RISC-V [checked statements](../../tests/runner/lean/Registered/RISCV64/lantern_zero/Statement.lean).
+
+The checks bind the proved scalar instructions in each archived and linked copy. RISC-V uses the Sail scalar RAM mapping. The x86-64 model omits x87 control state, and the ARM64 model omits FPCR. Guarded machine-code vectors check those controls on execution. The trace claim covers architectural addresses and control flow.
+
+### Tests
+
+The vector generator covers the empty range, exact and mixed word and byte extents, two output fills, and lengths crossing a byte in the little-endian length word. The runner checks a read-only length byte-for-byte, the complete output and its red zones, return status, stack, and the ABI register state. [Generator](../../tests/generator/zero_vectors.py), [runner](../../tests/runner/zero_leaf.c), [linked artifact checker](../../tests/runner/check_zero_linked.py).
+
+The Lean replay checks the same 169 cases for a 4 KiB page, including both placements of each generated length and fill and the aliased empty call. It checks the decoded count, status, exact zero output and preservation outside the destination using the pinned reference result. [Reference replay](../../tests/runner/zero_reference.sh).
 
 ## Type `StateRoom`
 
@@ -1122,9 +1166,9 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_state_cache_size`
 
@@ -1274,6 +1318,6 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |

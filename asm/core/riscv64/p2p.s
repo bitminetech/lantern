@@ -59,7 +59,7 @@ SPEC_FUNCTION compute_fork_digest
     addi    a2, sp, L + 48                  # (epoch, max_blobs_per_block): the 16 bytes the spec hashes
     call    lantern_get_blob_parameters
     addi    a0, sp, L + 48
-    li      a1, 16
+    ADDRESS a1, .Lsha256_length_16
     addi    a2, sp, L + 16
     call    lantern_sha256_short
     lw      t0, (L + 16)(sp)
@@ -247,7 +247,7 @@ SPEC_FUNCTION compute_subscribed_subnet
     divu    t0, t0, s8
     sd      t0, (L + 8)(sp)
     addi    a0, sp, L + 8                   # permutation_seed = sha256(uint_to_bytes(...))
-    li      a1, 8
+    ADDRESS a1, .Lsha256_length_8
     addi    a2, sp, L + 16
     call    lantern_sha256_short
     li      t0, 64                          # Uint64(1 << prefix_bits) raises

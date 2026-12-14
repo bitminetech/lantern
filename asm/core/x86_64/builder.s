@@ -836,13 +836,13 @@ END_FUNCTION lantern_node_builder_register
 # registered 0), else a new one when the part has room; else none. rbx the node. Locals: the bytes,
 # the index, the epoch.
 LOCAL_FUNCTION lantern_node_registration_put
-    FRAME 32
+    FRAME (32 + NODE_CURRENT_SLOT_BYTES)
     mov     8(%rdi), %rax
     add     %rdi, %rax
     mov     %rax, (%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rbp, %rdi
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (32)
     xor     %edx, %edx
     mov     $SLOTS_PER_EPOCH, %ecx
     div     %rcx
@@ -906,7 +906,7 @@ LOCAL_FUNCTION lantern_node_registration_put
     add     $36, %rsi
     mov     $48, %edx
     call    lantern_copy
-9:  UNFRAME 32
+9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_registration_put
 
 # The table slot of the pubkey at key in out: its bytes 8 to 16 and 16 to 24, mixed, and the mask.
@@ -928,7 +928,7 @@ END_FUNCTION lantern_node_registration_put
 # count, r14 the table, r15 the mask, rbp a validator; S7 the validators left, S8 its index, S9
 # the epoch.
 LOCAL_FUNCTION lantern_node_registrations_find
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %r12
     mov     %rdx, %r13
@@ -948,7 +948,7 @@ LOCAL_FUNCTION lantern_node_registrations_find
     lea     (%rcx,%r9), %r14
     mov     %r14, %rdi
     mov     %rax, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L)
     mov     %r12, %r9                       # each record's pubkey: its bytes at 36
     mov     %r13, %r10
 3:  test    %r10, %r10
@@ -1005,7 +1005,7 @@ LOCAL_FUNCTION lantern_node_registrations_find
     decq    S7(%rsp)
     jmp     5b
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_registrations_find

@@ -13,12 +13,13 @@
 .set BODY_BYTES, (BeaconBlockBody__fixed + 7) / 8 * 8   /* BeaconBlockBody() */
 .set GENESIS_EXTRA, TREE_BYTES + ZEROS_BYTES + BODY_BYTES
 
-/* Append the 32-byte leaf rsi to tree rdi, as the deposit contract does. rbx tree, rbp size, r12 level. Locals: L a pair (64). */
+/* Append the 32-byte leaf rsi to tree rdi, as the deposit contract does. rbx tree, rbp size, r12 level. Locals: L the hash input pair, L+64 the digest, L+96 the input length. */
 LOCAL_FUNCTION lantern_merkle_add
-    ENTER 64
+    ENTER 112
     mov     %rdi, %rbx
     lea     (L + 32)(%rsp), %rax            # node = leaf, in the pair's right half
     COPY32  %rax, %rsi
+    movq    $64, (L + 96)(%rsp)
     mov     (%rbx), %rbp
     inc     %rbp
     mov     %rbp, (%rbx)
@@ -31,9 +32,12 @@ LOCAL_FUNCTION lantern_merkle_add
     lea     L(%rsp), %rcx
     COPY32  %rcx, %rax
     lea     L(%rsp), %rdi
-    mov     $64, %esi
-    lea     (L + 32)(%rsp), %rdx
+    lea     (L + 96)(%rsp), %rsi
+    lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
+    lea     (L + 32)(%rsp), %rcx
+    lea     (L + 64)(%rsp), %rax
+    COPY32  %rcx, %rax
     shr     $1, %rbp
     inc     %r12
     cmp     $MERKLE_DEPTH, %r12
@@ -44,15 +48,16 @@ LOCAL_FUNCTION lantern_merkle_add
     lea     8(%rbx,%rax), %rax
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rax, %rcx
-3:  LEAVE 64
+3:  xor     %eax, %eax
+    LEAVE 112
 END_FUNCTION lantern_merkle_add
 
 /*
  * The root of tree rdi as a list of depth rdx levels, its length mixed in, at rcx; rsi holds the zero hashes.
- * rbx tree, rbp zeros, r12 depth, r13 out, r14 size, r15 level. Locals: L a pair (64).
+ * rbx tree, rbp zeros, r12 depth, r13 out, r14 size, r15 level. Locals: L the hash pair, L+64 the digest.
  */
 LOCAL_FUNCTION lantern_merkle_root
-    ENTER 64
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -60,7 +65,7 @@ LOCAL_FUNCTION lantern_merkle_root
     mov     (%rbx), %r14
     lea     (L + 32)(%rsp), %rdi            # node = zero, in the pair's right half
     mov     $32, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 96)
     xor     %r15d, %r15d
 1:  cmp     %r12, %r15
     jae     4f
@@ -81,9 +86,12 @@ LOCAL_FUNCTION lantern_merkle_root
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rcx, %rax
 3:  lea     L(%rsp), %rdi
-    mov     $64, %esi
-    lea     (L + 32)(%rsp), %rdx
+    ADDRESS %rsi, .Lsha256_length_64
+    lea     (L + 64)(%rsp), %rdx
     call    lantern_sha256_short
+    lea     (L + 32)(%rsp), %rcx
+    lea     (L + 64)(%rsp), %rax
+    COPY32  %rcx, %rax
     shr     $1, %r14
     inc     %r15
     jmp     1b
@@ -92,22 +100,22 @@ LOCAL_FUNCTION lantern_merkle_root
     COPY32  %rcx, %rax
     lea     (L + 32)(%rsp), %rdi
     mov     $32, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 96)
     mov     (%rbx), %rax
     mov     %rax, (L + 32)(%rsp)
     lea     L(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     mov     %r13, %rdx
     call    lantern_sha256_short
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_merkle_root
 
 /* The zero hashes of levels 0 to MERKLE_DEPTH - 1 at rdi. rbx zeros, rbp level. Locals: L a pair (64). */
 LOCAL_FUNCTION lantern_merkle_zeros
-    ENTER 64
+    ENTER (64 + 16)
     mov     %rdi, %rbx
     mov     $32, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 64)
     mov     $1, %ebp
 1:  cmp     $MERKLE_DEPTH, %rbp
     jae     2f
@@ -119,14 +127,14 @@ LOCAL_FUNCTION lantern_merkle_zeros
     lea     (L + 32)(%rsp), %rcx
     COPY32  %rcx, %rax
     lea     L(%rsp), %rdi
-    mov     $64, %esi
+    ADDRESS %rsi, .Lsha256_length_64
     mov     %rbp, %rdx
     shl     $5, %rdx
     add     %rbx, %rdx
     call    lantern_sha256_short
     inc     %rbp
     jmp     1b
-2:  LEAVE 64
+2:  LEAVE (64 + 16)
 END_FUNCTION lantern_merkle_zeros
 
 /* rcx = the bytes of an empty part of the genesis state with room rbp, for S7 deposits, rounded up to 8. */
@@ -144,9 +152,13 @@ END_FUNCTION lantern_merkle_zeros
     and     $-8, %rcx
 .endm
 
-.macro GENESIS_SIZE_PART ref, stride, room
-    GENESIS_CAPACITY \ref, \stride, \room
-    add     %rcx, %r15
+/* Add count*stride to r15, rejecting either unsigned overflow. */
+.macro GENESIS_SIZE_TERM stride
+    mov     $\stride, %ecx
+    mul     %rcx
+    jc      9f
+    add     %rax, %r15
+    jc      9f
 .endm
 
 /* An empty part of out r14 at cursor r15; moves the cursor. */
@@ -157,18 +169,32 @@ END_FUNCTION lantern_merkle_zeros
     add     %rcx, %r15
 .endm
 
-/* rbp room, r12 size, r15 total, S7 deposit count. */
+/* Genesis layout uses whole aligned entries in the six Phase0 parts. */
+.if (BeaconState__fixed | Bytes32__mem | Eth1Data__mem | Validator__mem | PENDING_ATTESTATION_ROOM) & 7
+.error "genesis: state sizing requires 8-byte-aligned strides and fixed fields"
+.endif
+
+/* rbp room, r12 size, r15 total. Each Phase0 part already has an aligned stride. */
 SPEC_FUNCTION initialize_beacon_state_from_eth1_size
     ENTER 16
-    mov     (%rdi), %rax
-    mov     %rax, S7(%rsp)
     mov     %rsi, %rbp
     mov     %rdx, %r12
     MOVQ    %r15, BeaconState__fixed
-    STATE_PARTS GENESIS_SIZE_PART
+    mov     (%rdi), %rax
+    add     (%rbp), %rax
+    jc      9f
+    GENESIS_SIZE_TERM (Validator__mem + 8)
+    mov     8(%rbp), %rax
+    GENESIS_SIZE_TERM Eth1Data__mem
+    mov     48(%rbp), %rax
+    GENESIS_SIZE_TERM Bytes32__mem
+    mov     56(%rbp), %rax
+    GENESIS_SIZE_TERM (2 * PENDING_ATTESTATION_ROOM)
     mov     %r15, (%r12)
     xor     %eax, %eax
-    LEAVE 16
+    jmp     8f
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+8:  LEAVE 16
 SPEC_END initialize_beacon_state_from_eth1_size
 
 /*
@@ -177,7 +203,7 @@ SPEC_END initialize_beacon_state_from_eth1_size
  * Locals: L eth1_timestamp, L+8 size, L+16 result, L+24 root (32), L+56 count.
  */
 SPEC_FUNCTION initialize_beacon_state_from_eth1
-    ENTER 80
+    ENTER (80 + 16)
     mov     %rdi, %rbx
     mov     (%rsi), %rax
     mov     %rax, L(%rsp)
@@ -187,14 +213,16 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mov     %rax, (L + 56)(%rsp)
     mov     %r8, %rbp
     mov     %r9, %r12
-    mov     (80 + 96)(%rsp), %r13           # the seventh and eighth arguments
-    mov     (80 + 96 + 8)(%rsp), %r14
+    mov     (96 + 96)(%rsp), %r13           # the seventh and eighth arguments
+    mov     (96 + 96 + 8)(%rsp), %r14
     mov     (%r13), %rax
     mov     %rax, S9(%rsp)
     lea     (L + 56)(%rsp), %rdi
     mov     %rbp, %rsi
     lea     (L + 8)(%rsp), %rdx
     call    lantern_initialize_beacon_state_from_eth1_size
+    test    %rax, %rax
+    jnz     10f
     mov     (L + 8)(%rsp), %rax
     cmp     %rax, (%r14)
     jb      9f
@@ -207,7 +235,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     mov     %rax, S10(%rsp)                 # the extras, at the end of scratch
     lea     8(%r14), %rdi                   # state = BeaconState.empty(), after out's own size
     MOVQ    %rsi, BeaconState__fixed - 8
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 80)
     mov     L(%rsp), %rax                   # genesis_time = eth1_timestamp + GENESIS_DELAY
     add     CONFIG_GENESIS_DELAY(%r12), %rax
     jc      6f
@@ -229,7 +257,7 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
     add     $(TREE_BYTES + ZEROS_BYTES), %r15
     mov     %r15, %rdi
     MOVQ    %rsi, BODY_BYTES
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 80)
     MOVQ    %rax, BeaconBlockBody__fixed
     mov     %rax, (%r15)
     .irp f, proposer_slashings, attester_slashings, attestations, deposits, voluntary_exits
@@ -343,11 +371,11 @@ SPEC_FUNCTION initialize_beacon_state_from_eth1
 8:  xor     %eax, %eax
 7:  mov     S9(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 80
+    LEAVE (80 + 16)
 6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     jmp     7b
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+10: LEAVE (80 + 16)
 SPEC_END initialize_beacon_state_from_eth1
 
 .if (Validator__mem != 128) || (STATE_NESTED != -1)

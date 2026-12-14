@@ -190,7 +190,7 @@ SPEC_FUNCTION is_valid_merkle_branch
     addi    t2, t2, 32
     COPY32  t2, t0
 21: addi    a0, sp, (L + 32)
-    li      a1, 64
+    ADDRESS a1, .Lsha256_length_64
     addi    a2, sp, L
     call    lantern_sha256_short
     addi    s6, s6, 1
@@ -360,7 +360,9 @@ SPEC_FUNCTION get_total_active_balance
     ld      t2, Validator_effective_balance(a0)
     bgtu    t0, t6, 3f                      # is_active_validator(validator, epoch)
     bgeu    t6, t1, 3f
-    add     a2, a2, t2
+    add     t2, a2, t2
+    bltu    t2, a2, 8f
+    mv      a2, t2
 3:  addi    a0, a0, Validator__mem
     addi    a1, a1, -1
     bnez    a1, 1b
@@ -369,6 +371,8 @@ SPEC_FUNCTION get_total_active_balance
     mv      a2, t0
 4:  sd      a2, 0(s3)
     li      a0, LANTERN_OK
+    LEAVE 16
+8:  li      a0, LANTERN_INVALID_OVERFLOW
     LEAVE 16
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 16

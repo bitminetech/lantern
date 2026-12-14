@@ -64,6 +64,142 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
 
+  node-builders-reference:
+    runs-on: ubuntu-24.04
+    env:
+      LEAN_NUM_THREADS: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Cache the pinned Lean toolchain and packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/node-builders-lean
+            .lake/packages
+          key: node-builders-lean-linux-x86_64-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}
+      - name: Install pinned Lean
+        run: |
+          toolchain=$(cat lean-toolchain)
+          version=${toolchain#leanprover/lean4:v}
+          tool_dir="$RUNNER_TEMP/node-builders-lean"
+          if [ ! -x "$tool_dir/bin/lean" ]; then
+            archive="$RUNNER_TEMP/lean.tar.zst"
+            curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
+            mkdir -p "$tool_dir"
+            tar --zstd -xf "$archive" --strip-components=1 -C "$tool_dir"
+            rm "$archive"
+          fi
+          "$tool_dir/bin/lean" --version | grep -F "version $version,"
+          echo "$tool_dir/bin" >> "$GITHUB_PATH"
+      - name: Replay the zero leaf vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/zero-leaf-reference"
+          mkdir -p "$vectors"
+          python3 -I tests/generator/zero_vectors.py --reference > "$vectors/zero-reference.bin"
+          sh tests/runner/zero_reference.sh "$vectors/zero-reference.bin" > "$vectors/reference.txt"
+          (cd "$vectors" && sha256sum zero-reference.bin reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-leaf-reference
+          path: ${{ runner.temp }}/zero-leaf-reference/
+          if-no-files-found: error
+      - name: Replay the guarded zero-deltas vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/zero-deltas-reference"
+          mkdir -p "$vectors"
+          for page in 4096 16384; do
+            python3 -I tests/generator/zero_deltas_vectors.py --reference --page-size "$page" > "$vectors/vectors-$page.bin"
+            sh tests/runner/zero_deltas_reference.sh "$vectors/vectors-$page.bin" > "$vectors/reference-$page.txt"
+            cat "$vectors/reference-$page.txt"
+          done
+          (cd "$vectors" && sha256sum vectors-*.bin reference-*.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-deltas-reference
+          path: ${{ runner.temp }}/zero-deltas-reference/
+          if-no-files-found: error
+      - name: Replay the database part-layout corpus against Lean
+        run: |
+          out="$RUNNER_TEMP/db-layout-reference"
+          mkdir -p "$out"
+          python3 -I tests/generator/direct/db_layout.py "$out/vectors.csv"
+          sh tests/runner/db_layout_reference.sh "$out/vectors.csv" > "$out/reference.txt"
+          cat "$out/reference.txt"
+          (cd "$out" && sha256sum vectors.csv reference.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-layout-reference
+          path: ${{ runner.temp }}/db-layout-reference/
+          if-no-files-found: error
+      - name: Replay the guarded Bellatrix all-zero vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/all-zero-reference"
+          python3 -I tests/generator/all_zero_vectors.py --directory "$vectors"
+          sh tests/runner/all_zero_reference.sh "$vectors" > "$vectors/reference.txt"
+          (cd "$vectors" && sha256sum vectors-*.bin reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: all-zero-reference
+          path: ${{ runner.temp }}/all-zero-reference/
+          if-no-files-found: error
+      - name: Generate and replay the Node builder vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/node-builders-vectors"
+          python3 -I tests/generator/node_builders.py "$vectors"
+          python3 -I tests/generator/api_builder_status.py "$vectors/api-builder-status.bin"
+          python3 -I tests/generator/app_store_slot.py "$vectors"
+          python3 -I tests/generator/finalized_slot.py "$vectors"
+          python3 -I tests/generator/seen_key_room.py "$vectors/seen-key-room.csv"
+          python3 -I tests/generator/seen_bits_room.py "$vectors/seen-bits-room.csv"
+          sh tests/runner/node_builders_reference.sh "$vectors" > "$vectors/reference.txt"
+          sh tests/runner/api_builder_status_reference.sh "$vectors/api-builder-status.bin" > "$vectors/builder-status-reference.txt"
+          sh tests/runner/app_store_slot_reference.sh "$vectors" > "$vectors/app-store-slot-reference.txt"
+          sh tests/runner/node_store_slot_reference.sh "$vectors" > "$vectors/node-store-slot-reference.txt"
+          sh tests/runner/finalized_slot_reference.sh "$vectors" > "$vectors/finalized-slot-reference.txt"
+          sh tests/runner/seen_key_room_reference.sh "$vectors/seen-key-room.csv" > "$vectors/seen-key-room-reference.txt"
+          sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-builders-vectors
+          path: ${{ runner.temp }}/node-builders-vectors/
+          if-no-files-found: error
+      - name: Replay the Node pending vectors against Lean
+        run: sh tests/runner/node_pending_reference.sh
+      - name: Replay the Beacon API pending kind and operation guards against Lean
+        run: sh tests/runner/api_pending_kind_reference.sh
+      - name: Replay the App and Node fork vectors against pinned ETHLIB
+        run: |
+          vectors="$RUNNER_TEMP/app-fork-reference"
+          mkdir -p "$vectors"
+          python3 -I tests/generator/app_fork.py "$vectors/vectors.txt"
+          sh tests/runner/app_fork_reference.sh "$vectors/vectors.txt" > "$vectors/reference.txt"
+          sh tests/runner/node_fork_reference.sh "$vectors/vectors.txt" > "$vectors/node-reference.txt"
+          (cd "$vectors" && sha256sum vectors.txt reference.txt node-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/node-reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: app-fork-reference
+          path: ${{ runner.temp }}/app-fork-reference/
+          if-no-files-found: error
+      - name: Replay the histogram observation vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/metrics-observe-reference"
+          mkdir -p "$vectors"
+          python3 -I tests/generator/metrics.py observe-vectors "$vectors/metrics-observe-vectors.bin"
+          sh tests/runner/metrics_observe_reference.sh "$vectors/metrics-observe-vectors.bin" > "$vectors/reference.txt"
+          (cd "$vectors" && sha256sum metrics-observe-vectors.bin reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: metrics-observe-reference
+          path: ${{ runner.temp }}/metrics-observe-reference/
+          if-no-files-found: error
+
   # One job for each target, all at once: the tests wait for the slowest build, not for 7 builds in
   # a row. The macOS targets have a job of their own (build-macos, below): their tests are the
   # longest stage, and they start as soon as those two builds end.
@@ -85,6 +221,203 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh ${{ matrix.os }}-${{ matrix.isa }}
+      - name: Bind App and Node fork call sites and build the guarded runner
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/app_fork.sh bind "$1" >"build/$1/app-fork-bindings.jsonl"
+            sh tests/runner/app_fork.sh build "$1"
+            sh tests/runner/node_fork.sh bind "$1"
+          ' sh "$target"
+      - name: Bind and build the pubkey cache-size checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_pubkey_cache_size_linked.py "$1" >"build/$1/pubkey-cache-size-bindings.jsonl"
+            python3 -I tests/runner/pubkey_cache_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the pubkey cache initializer checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies="$(mktemp -d)"
+            report="build/$1/pubkey-cache-init-bindings.jsonl"
+            python3 -I tests/runner/check_pubkey_cache_init_linked.py "$1" --bodies "$bodies" \
+              --placement-proof "build/$1/pubkey-cache-init-placement.lean" >"$report"
+            python3 -I tests/runner/pubkey_cache_init.py build "$1"
+            python3 -I tests/runner/pubkey_cache_init.py mapped "$report" "$bodies"
+          ' sh "$target"
+      - name: Bind and build the committee cache-size checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_committee_cache_size_linked.py "$1" >"build/$1/committee-cache-size-bindings.jsonl"
+            python3 -I tests/runner/committee_cache_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the committee cache-init checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/committee-cache-init-bindings.jsonl"
+            python3 -I tests/runner/check_committee_cache_init_linked.py "$1" --bodies "$bodies" \
+              --placement-proof "build/$1/committee-cache-init-placement.lean" >"$report"
+            python3 -I tests/runner/committee_cache_init.py mapped "$report" "$bodies"
+            python3 -I tests/runner/committee_cache_init.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the pending builder balance checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/pending_builder_balance.sh build "$1"
+            python3 -I tests/runner/check_pending_builder_balance_linked.py "$1" --include-direct >"build/$1/pending-builder-balance-bindings.jsonl"
+          ' sh "$target"
+      - name: Bind the Gloas builder bid limit and build direct vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/get_builder_bid_limit.sh build "$1"
+            python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$1" --include-direct >"build/$1/get-builder-bid-limit-bindings.jsonl"
+          ' sh "$target"
+      - name: Bind the zero leaf and build guarded ABI vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_zero_linked.py "$1" --bodies "build/$1" >"build/$1/zero-bindings.jsonl"
+            sh tests/runner/zero_leaf.sh build "$1"
+          ' sh "$target"
+      - name: Bind zero-deltas and app scratch rounding and build guarded vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_zero_deltas_linked.py "$1" --bodies "build/$1" >"build/$1/zero-deltas-bindings.jsonl"
+            python3 -I tests/runner/check_app_scratch_rounding.py "$1" --bodies "build/$1" >"build/$1/app-scratch-bindings.jsonl"
+            sh tests/runner/zero_deltas.sh build "$1"
+          ' sh "$target"
+      - name: Bind Bellatrix all-zero code and build direct vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_all_zero_linked.py "$1" --bodies "build/$1" >"build/$1/all-zero-bellatrix-bindings.jsonl"
+            sh tests/runner/all_zero_bellatrix.sh build "$1"
+          ' sh "$target"
+      - name: Bind the Bellatrix merge-complete code and build mapped vectors
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            out="build/$1/merge-transition-complete"
+            mkdir -p "$out"
+            python3 -I tests/runner/check_is_merge_transition_complete_linked.py "$1" --bodies "$out" \
+              --placement-proof "$out/placement.lean" >"$out/bindings.jsonl"
+            python3 -I tests/generator/direct/is_merge_transition_complete.py "$out/vectors.txt"
+            sh tests/runner/is_merge_transition_complete.sh build "$1"
+          ' sh "$target"
+      - name: Bind and build the database sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            python3 -I tests/runner/check_db_size_linked.py "$1" --runners --bodies "$bodies" >"build/$1/db-size-bindings.jsonl"
+            python3 -I tests/runner/db_size.py mapped "build/$1/db-size-bindings.jsonl" "$bodies"
+            python3 -I tests/runner/db_size.py build "$1"
+          ' sh "$target"
+      - name: Bind database part layout and build the native caller harnesses
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies="build/$1/db-layout-bodies"
+            report="build/$1/db-layout-bindings.jsonl"
+            python3 -I tests/runner/check_db_layout_linked.py "$1" --runners --bodies "$bodies" >"$report"
+            python3 -I tests/runner/db_layout.py mapped "$report" "$bodies"
+            python3 -I tests/runner/db_layout.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the Seen sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/seen-size-bindings.jsonl"
+            python3 -I tests/runner/check_seen_size_linked.py "$1" --runners --bodies "$bodies" \
+              --placement-proof "build/$1/seen-size-placement.lean" >"$report"
+            python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
+            python3 -I tests/runner/seen_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the Node sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/node-size-bindings.jsonl"
+            python3 -I tests/runner/check_node_size_linked.py "$1" --runners --bodies "$bodies" \
+              --placement-proof "build/$1/node-size-placement.lean" >"$report"
+            python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
+            python3 -I tests/runner/node_size.py build "$1"
+          ' sh "$target"
+      - name: Bind the Node builder view and build ABI and caller checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            dir="build/$1"
+            python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$1" \
+              --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
+            sh tests/runner/node_builders.sh build "$1"
+            sh tests/runner/node_store_slot.sh bind "$1"
+            sh tests/runner/finalized_slot.sh bind "$1" > "$dir/finalized-slot-bindings.jsonl"
+            sh tests/runner/seen_key_room.sh bind "$1" > "$dir/seen-key-room-bindings.jsonl"
+            sh tests/runner/seen_bits_room.sh bind "$1" > "$dir/seen-bits-room-bindings.jsonl"
+            sh tests/runner/finalized_slot.sh build "$1"
+            sh tests/runner/seen_key_room.sh build "$1"
+            sh tests/runner/seen_bits_room.sh build "$1"
+            python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$1" --write-bodies \
+              --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
+            sh tests/runner/api_builder_status.sh build "$1"
+            sh tests/runner/app_store_slot.sh bind "$1" > "$dir/app-store-slot-bindings.jsonl"
+            sh tests/runner/app_store_slot.sh build "$1"
+            python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$1" \
+              --report "$dir/node-eth1-check-bindings.json" --lean "$dir/node-eth1-check-placement.lean" --bodies "$dir"
+            sh tests/runner/node_eth1_check.sh build "$1"
+            python3 -I tests/runner/check_node_eth1_check_vectors.py "$dir/node-eth1-check-work/vectors.bin" \
+              "$dir/node-eth1-check-reference.lean"
+          ' sh "$target"
+      - name: Bind the Node pending view and build ABI and caller checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            dir="build/$1"
+            python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$1" \
+              --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+            python3 -I tests/runner/check_api_pending_kind_linked.py "$dir" --target "$1" \
+              --report "$dir/api-pending-kind-bindings.json" --lean "$dir/api-pending-kind-placement.lean" --bodies "$dir"
+            sh tests/runner/node_pending.sh build "$1"
+          ' sh "$target"
+      - name: Bind and build histogram observation checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/metrics_observe.sh bind "$1"
+            sh tests/runner/metrics_observe.sh build "$1"
+          ' sh "$target"
+      - name: Bind and build the Phase 0 genesis sizing checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            python3 -I tests/runner/check_genesis_size_linked.py "$1" --runners --bodies "$bodies" >"build/$1/genesis-size-bindings.jsonl"
+            python3 -I tests/runner/genesis_size.py mapped "build/$1/genesis-size-bindings.jsonl" "$bodies"
+            python3 -I tests/runner/genesis_size.py build "$1"
+          ' sh "$target"
+      - name: Bind the linked builder cover-bid code
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh tests/runner/can_builder_cover_bid_ci.sh bind "$target"
+      - name: Bind Gloas SHA-at and build direct checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_sha256_at_linked.py "$1" >"build/$1/sha256-at-bindings.jsonl"
+            python3 -I tests/runner/sha256_at.py prepare "$1"
+            python3 -I tests/runner/sha256_at.py build "$1"
+          ' sh "$target"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-${{ matrix.os }}-${{ matrix.isa }}
@@ -95,6 +428,67 @@ jobs:
           name: build-linux-${{ matrix.isa }}
           path: |
             build/linux-${{ matrix.isa }}/runner-*
+            build/linux-${{ matrix.isa }}/cover-bid-linked.*
+            build/linux-${{ matrix.isa }}/db-size-*
+            build/linux-${{ matrix.isa }}/db-layout-*
+            build/linux-${{ matrix.isa }}/db-layout-bodies/*.bin
+            build/linux-${{ matrix.isa }}/genesis-size-*
+            build/linux-${{ matrix.isa }}/seen-size-*
+            build/linux-${{ matrix.isa }}/node-size-*
+            build/linux-${{ matrix.isa }}/node-builders-*
+            build/linux-${{ matrix.isa }}/node-store-slot-*
+            build/linux-${{ matrix.isa }}/finalized-slot
+            build/linux-${{ matrix.isa }}/seen-key-room
+            build/linux-${{ matrix.isa }}/seen-bits-room
+            build/linux-${{ matrix.isa }}/finalized-slot-callers-*
+            build/linux-${{ matrix.isa }}/finalized-slot-*.bin
+            build/linux-${{ matrix.isa }}/seen-key-room.bin
+            build/linux-${{ matrix.isa }}/seen-bits-room.bin
+            build/linux-${{ matrix.isa }}/finalized-slot-bindings.jsonl
+            build/linux-${{ matrix.isa }}/seen-key-room-bindings.jsonl
+            build/linux-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/linux-${{ matrix.isa }}/api-builder-status
+            build/linux-${{ matrix.isa }}/api-builder-status-*.bin
+            build/linux-${{ matrix.isa }}/api-builder-status-bindings.jsonl
+            build/linux-${{ matrix.isa }}/api-builder-status-placement.lean
+            build/linux-${{ matrix.isa }}/app-store-slot
+            build/linux-${{ matrix.isa }}/app-store-slot-*.bin
+            build/linux-${{ matrix.isa }}/app-store-slot-bindings.jsonl
+            build/linux-${{ matrix.isa }}/node-pending-*
+            build/linux-${{ matrix.isa }}/app-fork
+            build/linux-${{ matrix.isa }}/app-fork-*.bin
+            build/linux-${{ matrix.isa }}/app-fork-bindings.jsonl
+            build/linux-${{ matrix.isa }}/node-fork-bindings.json
+            build/linux-${{ matrix.isa }}/node-fork-*.bin
+            build/linux-${{ matrix.isa }}/api-pending-kind-*
+            build/linux-${{ matrix.isa }}/metrics-observe-*
+            build/linux-${{ matrix.isa }}/node-eth1-check-*
+            build/linux-${{ matrix.isa }}/pubkey-cache-size-*
+            build/linux-${{ matrix.isa }}/pubkey-cache-init-*
+            build/linux-${{ matrix.isa }}/committee-cache-size-*
+            build/linux-${{ matrix.isa }}/committee-cache-init-*
+            build/linux-${{ matrix.isa }}/pending-builder-balance-mainnet*
+            build/linux-${{ matrix.isa }}/pending-builder-balance-minimal*
+            build/linux-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+            build/linux-${{ matrix.isa }}/get-builder-bid-limit-mainnet*
+            build/linux-${{ matrix.isa }}/get-builder-bid-limit-minimal*
+            build/linux-${{ matrix.isa }}/get-builder-bid-limit-bindings.jsonl
+            build/linux-${{ matrix.isa }}/all-zero-bellatrix-mainnet*
+            build/linux-${{ matrix.isa }}/all-zero-bellatrix-minimal*
+            build/linux-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
+            build/linux-${{ matrix.isa }}/merge-transition-complete/
+            build/linux-${{ matrix.isa }}/zero-leaf
+            build/linux-${{ matrix.isa }}/zero-mainnet.bin
+            build/linux-${{ matrix.isa }}/zero-minimal.bin
+            build/linux-${{ matrix.isa }}/zero-bindings.jsonl
+            build/linux-${{ matrix.isa }}/zero-deltas
+            build/linux-${{ matrix.isa }}/zero-deltas-*.bin
+            build/linux-${{ matrix.isa }}/zero-deltas-bindings.jsonl
+            build/linux-${{ matrix.isa }}/app-scratch-*.bin
+            build/linux-${{ matrix.isa }}/app-scratch-bindings.jsonl
+            build/linux-${{ matrix.isa }}/sha256-at-*-scalar
+            build/linux-${{ matrix.isa }}/sha256-at-*-sha
+            build/linux-${{ matrix.isa }}/sha256-at-*-lx
             build/linux-${{ matrix.isa }}/shell-test
             build/linux-${{ matrix.isa }}/lantern-minimal
             build/linux-${{ matrix.isa }}/lantern-mainnet
@@ -104,6 +498,65 @@ jobs:
           name: build-windows-${{ matrix.isa }}
           path: |
             build/windows-${{ matrix.isa }}/runner-*
+            build/windows-${{ matrix.isa }}/cover-bid-linked.*
+            build/windows-${{ matrix.isa }}/db-size-*
+            build/windows-${{ matrix.isa }}/db-layout-*
+            build/windows-${{ matrix.isa }}/db-layout-bodies/*.bin
+            build/windows-${{ matrix.isa }}/genesis-size-*
+            build/windows-${{ matrix.isa }}/seen-size-*
+            build/windows-${{ matrix.isa }}/node-size-*
+            build/windows-${{ matrix.isa }}/node-builders-*
+            build/windows-${{ matrix.isa }}/node-store-slot-*
+            build/windows-${{ matrix.isa }}/finalized-slot.exe
+            build/windows-${{ matrix.isa }}/seen-key-room.exe
+            build/windows-${{ matrix.isa }}/seen-bits-room.exe
+            build/windows-${{ matrix.isa }}/finalized-slot-callers-*.exe
+            build/windows-${{ matrix.isa }}/finalized-slot-*.bin
+            build/windows-${{ matrix.isa }}/seen-key-room.bin
+            build/windows-${{ matrix.isa }}/seen-bits-room.bin
+            build/windows-${{ matrix.isa }}/finalized-slot-bindings.jsonl
+            build/windows-${{ matrix.isa }}/seen-key-room-bindings.jsonl
+            build/windows-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/windows-${{ matrix.isa }}/api-builder-status.exe
+            build/windows-${{ matrix.isa }}/api-builder-status-*.bin
+            build/windows-${{ matrix.isa }}/api-builder-status-bindings.jsonl
+            build/windows-${{ matrix.isa }}/api-builder-status-placement.lean
+            build/windows-${{ matrix.isa }}/app-store-slot.exe
+            build/windows-${{ matrix.isa }}/app-store-slot-*.bin
+            build/windows-${{ matrix.isa }}/app-store-slot-bindings.jsonl
+            build/windows-${{ matrix.isa }}/node-pending-*
+            build/windows-${{ matrix.isa }}/app-fork.exe
+            build/windows-${{ matrix.isa }}/app-fork-*.bin
+            build/windows-${{ matrix.isa }}/app-fork-bindings.jsonl
+            build/windows-${{ matrix.isa }}/node-fork-bindings.json
+            build/windows-${{ matrix.isa }}/node-fork-*.bin
+            build/windows-${{ matrix.isa }}/api-pending-kind-*
+            build/windows-${{ matrix.isa }}/metrics-observe-*
+            build/windows-${{ matrix.isa }}/node-eth1-check-*
+            build/windows-${{ matrix.isa }}/pubkey-cache-size-*
+            build/windows-${{ matrix.isa }}/pubkey-cache-init-*
+            build/windows-${{ matrix.isa }}/committee-cache-size-*
+            build/windows-${{ matrix.isa }}/committee-cache-init-*
+            build/windows-${{ matrix.isa }}/pending-builder-balance-mainnet*
+            build/windows-${{ matrix.isa }}/pending-builder-balance-minimal*
+            build/windows-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+            build/windows-${{ matrix.isa }}/get-builder-bid-limit-mainnet*
+            build/windows-${{ matrix.isa }}/get-builder-bid-limit-minimal*
+            build/windows-${{ matrix.isa }}/get-builder-bid-limit-bindings.jsonl
+            build/windows-${{ matrix.isa }}/all-zero-bellatrix-mainnet*
+            build/windows-${{ matrix.isa }}/all-zero-bellatrix-minimal*
+            build/windows-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
+            build/windows-${{ matrix.isa }}/merge-transition-complete/
+            build/windows-${{ matrix.isa }}/zero-leaf.exe
+            build/windows-${{ matrix.isa }}/zero-mainnet.bin
+            build/windows-${{ matrix.isa }}/zero-minimal.bin
+            build/windows-${{ matrix.isa }}/zero-bindings.jsonl
+            build/windows-${{ matrix.isa }}/zero-deltas.exe
+            build/windows-${{ matrix.isa }}/zero-deltas-*.bin
+            build/windows-${{ matrix.isa }}/zero-deltas-bindings.jsonl
+            build/windows-${{ matrix.isa }}/app-scratch-*.bin
+            build/windows-${{ matrix.isa }}/app-scratch-bindings.jsonl
+            build/windows-${{ matrix.isa }}/sha256-at-*.exe
             build/windows-${{ matrix.isa }}/shell-test.exe
             build/windows-${{ matrix.isa }}/lantern-minimal.exe
 
@@ -119,6 +572,10 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh macos-${{ matrix.isa }}
+      - name: Prepare direct SHA-at test objects
+        run: |
+          docker run --rm -v "$PWD:/src" lantern-build \
+            python3 -I tests/runner/sha256_at.py prepare macos-${{ matrix.isa }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: functions-macos-${{ matrix.isa }}
@@ -144,7 +601,7 @@ jobs:
         run: python3 -I platform/check.py --docs functions/*/functions.txt
 
   linux:
-    needs: [key, vectors, build]
+    needs: [key, vectors, build, node-builders-reference]
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +634,124 @@ jobs:
         run: |
           chmod +x build/linux-${{ matrix.isa }}/lantern-minimal
           tests/app/start.sh "${{ matrix.qemu }}" build/linux-${{ matrix.isa }}/lantern-minimal vectors/network
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: app-fork-reference, path: '${{ runner.temp }}/app-fork-reference' }
+      - name: Replay the App fork vectors through the linked leaf
+        if: matrix.fork == 'phase0'
+        run: |
+          target=linux-${{ matrix.isa }}
+          vectors="$RUNNER_TEMP/app-fork-reference"
+          (cd "$vectors" && sha256sum -c SHA256SUMS)
+          sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
+          chmod +x "build/$target"/lantern-{mainnet,minimal}
+          python3 -I tests/runner/app_fork_start.py "$target"
+      - name: Run direct pubkey cache-size vectors
+        run: python3 -I tests/runner/pubkey_cache_size.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        run: python3 -I tests/runner/pubkey_cache_init.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct committee cache-size vectors
+        run: python3 -I tests/runner/committee_cache_size.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Committee cache-init ABI vectors
+        run: python3 -I tests/runner/committee_cache_init.py run linux-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct pending builder balance vectors
+        if: matrix.fork == 'gloas'
+        run: |
+          target=linux-${{ matrix.isa }}
+          sh tests/runner/pending_builder_balance.sh run "$target"
+          python3 -I tests/runner/check_pending_builder_balance_linked.py "$target" --run-mapped "build/$target/pending-builder-balance-bindings.jsonl"
+      - name: Run Bellatrix all-zero caller and mapped vectors
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/all_zero_bellatrix.sh run linux-${{ matrix.isa }}
+      - name: Run the Node slot callers through the Bellatrix producer
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: |
+          chmod +x build/linux-${{ matrix.isa }}/runner-minimal-bellatrix*
+          QEMU="${{ matrix.qemu }}" tests/runner/run.sh build/linux-${{ matrix.isa }} vectors \
+            minimal-bellatrix-node-produce.bin | tee "$RUNNER_TEMP/node-slot-producer.txt"
+          grep -Fx 'FUNCTION lantern_node_run PASS' "$RUNNER_TEMP/node-slot-producer.txt"
+      - name: Run Bellatrix merge-complete mapped vectors
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/is_merge_transition_complete.sh run linux-${{ matrix.isa }}
+      - name: Run guarded zero leaf ABI vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_leaf.sh run linux-${{ matrix.isa }}
+      - name: Run guarded zero-deltas and scratch rounding vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_deltas.sh run linux-${{ matrix.isa }}
+      - name: Run direct database sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Run the database layout body and both native callers
+        if: matrix.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          python3 -I tests/runner/db_layout.py run "$target" \
+            --report "build/$target/db-layout-bindings.jsonl" --bodies "build/$target/db-layout-bodies"
+      - name: Run Seen sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/seen_size.py run linux-${{ matrix.isa }}
+      - name: Run Node sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/node_size.py run linux-${{ matrix.isa }}
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: node-builders-vectors, path: '${{ runner.temp }}/node-builders-reference' }
+      - name: Run direct and mapped Node builder vectors
+        if: matrix.fork == 'phase0'
+        env:
+          NODE_BUILDERS_VECTOR_DIR: ${{ runner.temp }}/node-builders-reference
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
+          sh tests/runner/node_builders.sh run "$target"
+          sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
+          sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
+          sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/node_eth1_check.sh run "$target"
+          sh tests/runner/node_eth1_check.sh mapped "$target"
+      - name: Run direct and mapped Node pending vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
+      - name: Run guarded histogram observation vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
+      - name: Run direct Gloas builder bid-limit vectors
+        if: matrix.fork == 'gloas'
+        shell: bash
+        run: sh tests/runner/get_builder_bid_limit.sh run linux-${{ matrix.isa }}
+      - name: Run direct Gloas SHA-at vectors
+        if: matrix.fork == 'gloas'
+        run: python3 -I tests/runner/sha256_at.py run linux-${{ matrix.isa }}
+      - name: Run direct Phase 0 genesis sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python3 -I tests/runner/genesis_size.py run linux-${{ matrix.isa }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -440,7 +1015,7 @@ jobs:
           path: ${{ runner.temp }}/logs
 
   windows:
-    needs: [key, vectors, build]
+    needs: [key, vectors, build, node-builders-reference]
     strategy:
       fail-fast: false
       matrix:
@@ -460,6 +1035,114 @@ jobs:
           key: vectors-${{ matrix.fork }}-${{ needs.key.outputs.generator }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: app-fork-reference, path: '${{ runner.temp }}/app-fork-reference' }
+      - name: Replay the App fork vectors through the linked leaf
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          vectors="$RUNNER_TEMP/app-fork-reference"
+          (cd "$vectors" && sha256sum -c SHA256SUMS)
+          sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
+      - name: Run direct pubkey cache-size vectors
+        run: python -I tests/runner/pubkey_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        run: python -I tests/runner/pubkey_cache_init.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct committee cache-size vectors
+        run: python -I tests/runner/committee_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Committee cache-init ABI vectors
+        run: python -I tests/runner/committee_cache_init.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
+      - name: Run direct pending builder balance vectors
+        if: matrix.fork == 'gloas'
+        shell: bash
+        run: sh tests/runner/pending_builder_balance.sh run windows-${{ matrix.isa }}
+      - name: Run Bellatrix all-zero caller and mapped vectors
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/all_zero_bellatrix.sh run windows-${{ matrix.isa }}
+      - name: Run Bellatrix merge-complete mapped vectors
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/is_merge_transition_complete.sh run windows-${{ matrix.isa }}
+      - name: Run guarded zero leaf ABI vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_leaf.sh run windows-${{ matrix.isa }}
+      - name: Run guarded zero-deltas and scratch rounding vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_deltas.sh run windows-${{ matrix.isa }}
+      - name: Run direct database sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Run the database layout body and both native callers
+        if: matrix.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          python -I tests/runner/db_layout.py run "$target" \
+            --report "build/$target/db-layout-bindings.jsonl" --bodies "build/$target/db-layout-bodies"
+      - name: Run Seen sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/seen_size.py run windows-${{ matrix.isa }}
+      - name: Run Node sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/node_size.py run windows-${{ matrix.isa }}
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: node-builders-vectors, path: '${{ runner.temp }}/node-builders-reference' }
+      - name: Run direct and mapped Node builder vectors
+        if: matrix.fork == 'phase0'
+        env:
+          NODE_BUILDERS_VECTOR_DIR: ${{ runner.temp }}/node-builders-reference
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          export NODE_BUILDERS_VECTOR_DIR="$(cygpath -u "$NODE_BUILDERS_VECTOR_DIR")"
+          (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
+          sh tests/runner/node_builders.sh run "$target"
+          sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
+          sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
+          sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/node_eth1_check.sh run "$target"
+          sh tests/runner/node_eth1_check.sh mapped "$target"
+      - name: Run direct and mapped Node pending vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
+      - name: Run guarded histogram observation vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
+      - name: Run direct Gloas builder bid-limit vectors
+        if: matrix.fork == 'gloas'
+        shell: bash
+        run: sh tests/runner/get_builder_bid_limit.sh run windows-${{ matrix.isa }}
+      - name: Run direct Gloas SHA-at vectors
+        if: matrix.fork == 'gloas'
+        run: python -I tests/runner/sha256_at.py run windows-${{ matrix.isa }}
+      - name: Run direct Phase 0 genesis sizing vectors
+        if: matrix.fork == 'phase0'
+        run: python -I tests/runner/genesis_size.py run windows-${{ matrix.isa }}
       - name: Run vectors
         env:
           LANTERN_FUZZ: 100
@@ -485,7 +1168,7 @@ jobs:
   # GitHub runs at most 5 macOS jobs at once (Actions limits, Team plan), so the longest start first:
   # largest first, by the Run vectors times of the CI run of 2026-11-24 (minutes in the comments).
   macos:
-    needs: [key, vectors, build-macos]
+    needs: [key, vectors, build-macos, node-builders-reference]
     strategy:
       fail-fast: false
       matrix:
@@ -525,6 +1208,360 @@ jobs:
         run: |
           set -o pipefail
           tests/runner/macos.sh vectors | tee results-macos-${{ matrix.isa }}-${{ matrix.fork }}.txt
+      # macos.sh links the applications and runners from the downloaded archives.
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: app-fork-reference, path: '${{ runner.temp }}/app-fork-reference' }
+      - name: Replay the App fork vectors through the linked leaf
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          vectors="$RUNNER_TEMP/app-fork-reference"
+          (cd "$vectors" && shasum -a 256 -c SHA256SUMS)
+          sh tests/runner/app_fork.sh bind "$target" --nm "$(xcrun --find llvm-nm)" >"build/$target/app-fork-bindings.jsonl"
+          sh tests/runner/app_fork.sh build "$target"
+          sh tests/runner/node_fork.sh bind "$target" --nm "$(xcrun --find llvm-nm)"
+          sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
+      - name: Bind the zero leaf and run guarded ABI vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_zero_linked.py "$target" --nm nm --bodies "build/$target" >"build/$target/zero-bindings.jsonl"
+          sh tests/runner/zero_leaf.sh build "$target"
+          sh tests/runner/zero_leaf.sh run "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/zero-bindings.jsonl
+      - name: Bind and run guarded zero-deltas and scratch rounding vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_zero_deltas_linked.py "$target" --nm nm --bodies "build/$target" >"build/$target/zero-deltas-bindings.jsonl"
+          python3 -I tests/runner/check_app_scratch_rounding.py "$target" --nm nm --bodies "build/$target" >"build/$target/app-scratch-bindings.jsonl"
+          sh tests/runner/zero_deltas.sh build "$target"
+          sh tests/runner/zero_deltas.sh run "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-deltas-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/zero-deltas-bindings.jsonl
+            build/macos-${{ matrix.isa }}/app-scratch-bindings.jsonl
+      - name: Bind Bellatrix all-zero code and run caller and mapped vectors
+        if: matrix.fork == 'bellatrix'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_all_zero_linked.py "$target" --nm nm --objdump "$(xcrun --find llvm-objdump)" --bodies "build/$target" >"build/$target/all-zero-bellatrix-bindings.jsonl"
+          sh tests/runner/all_zero_bellatrix.sh build "$target"
+          sh tests/runner/all_zero_bellatrix.sh run "$target"
+      - if: matrix.fork == 'bellatrix'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: all-zero-bellatrix-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/all-zero-bellatrix-bindings.jsonl
+      - name: Bind the Bellatrix merge-complete code and run mapped vectors
+        if: matrix.fork == 'bellatrix'
+        run: |
+          target=macos-${{ matrix.isa }}
+          out="build/$target/merge-transition-complete"
+          mkdir -p "$out"
+          python3 -I tests/runner/check_is_merge_transition_complete_linked.py "$target" --nm nm \
+            --objdump "$(xcrun --find llvm-objdump)" --bodies "$out" \
+            --placement-proof "$out/placement.lean" >"$out/bindings.jsonl"
+          python3 -I tests/generator/direct/is_merge_transition_complete.py "$out/vectors.txt"
+          sh tests/runner/is_merge_transition_complete.sh build "$target"
+          sh tests/runner/is_merge_transition_complete.sh run "$target"
+      - if: matrix.fork == 'bellatrix'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: merge-transition-complete-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/merge-transition-complete/bindings.jsonl
+            build/macos-${{ matrix.isa }}/merge-transition-complete/placement.lean
+      - name: Bind the Phase 0 genesis sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/genesis-size-bodies"
+          python3 -I tests/runner/check_genesis_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"build/$target/genesis-size-bindings.jsonl"
+          python3 -I tests/runner/genesis_size.py build "$target"
+          python3 -I tests/runner/genesis_size.py run "$target"
+          python3 -I tests/runner/genesis_size.py mapped "build/$target/genesis-size-bindings.jsonl" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: genesis-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/genesis-size-bindings.jsonl
+      - name: Bind the database sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/db-size-bodies"
+          python3 -I tests/runner/check_db_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"build/$target/db-size-bindings.jsonl"
+          python3 -I tests/runner/db_size.py build "$target"
+          python3 -I tests/runner/db_size.py run "$target"
+          python3 -I tests/runner/db_size.py mapped "build/$target/db-size-bindings.jsonl" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Bind and run the database layout body and both native callers
+        if: matrix.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/db-layout-bodies"
+          report="build/$target/db-layout-bindings.jsonl"
+          python3 -I tests/runner/check_db_layout_linked.py "$target" --nm nm --runners --bodies "$bodies" >"$report"
+          python3 -I tests/runner/db_layout.py build "$target"
+          python3 -I tests/runner/db_layout.py run "$target" --report "$report" --bodies "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-layout-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/db-layout-bindings.jsonl
+      - name: Bind the Seen sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/seen-size-bodies"
+          report="build/$target/seen-size-bindings.jsonl"
+          python3 -I tests/runner/check_seen_size_linked.py "$target" --nm nm --runners --bodies "$bodies" \
+            --placement-proof "build/$target/seen-size-placement.lean" >"$report"
+          python3 -I tests/runner/seen_size.py build "$target"
+          python3 -I tests/runner/seen_size.py run "$target"
+          python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: seen-size-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/seen-size-bindings.jsonl
+            build/macos-${{ matrix.isa }}/seen-size-placement.lean
+      - name: Bind the Node sizing code and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/node-size-bodies"
+          report="build/$target/node-size-bindings.jsonl"
+          python3 -I tests/runner/check_node_size_linked.py "$target" --nm nm --runners --bodies "$bodies" \
+            --placement-proof "build/$target/node-size-placement.lean" >"$report"
+          python3 -I tests/runner/node_size.py build "$target"
+          python3 -I tests/runner/node_size.py run "$target"
+          python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-size-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/node-size-bindings.jsonl
+            build/macos-${{ matrix.isa }}/node-size-placement.lean
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: node-builders-vectors, path: '${{ runner.temp }}/node-builders-reference' }
+      - name: Bind the Node builder view and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        env:
+          NODE_BUILDERS_VECTOR_DIR: ${{ runner.temp }}/node-builders-reference
+        run: |
+          target=macos-${{ matrix.isa }}
+          dir="build/$target"
+          python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
+          sh tests/runner/node_builders.sh build "$target"
+          sh tests/runner/node_store_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)"
+          sh tests/runner/finalized_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/finalized-slot-bindings.jsonl"
+          sh tests/runner/seen_key_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-key-room-bindings.jsonl"
+          sh tests/runner/seen_bits_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-bits-room-bindings.jsonl"
+          sh tests/runner/finalized_slot.sh build "$target"
+          sh tests/runner/seen_key_room.sh build "$target"
+          sh tests/runner/seen_bits_room.sh build "$target"
+          python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --write-bodies --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
+          sh tests/runner/api_builder_status.sh build "$target"
+          sh tests/runner/app_store_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-store-slot-bindings.jsonl"
+          sh tests/runner/app_store_slot.sh build "$target"
+          (cd "$NODE_BUILDERS_VECTOR_DIR" && shasum -a 256 -c SHA256SUMS)
+          sh tests/runner/node_builders.sh run "$target"
+          sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
+          sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
+          sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
+          python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-eth1-check-bindings.json" --lean "$dir/node-eth1-check-placement.lean" --bodies "$dir"
+          sh tests/runner/node_eth1_check.sh build "$target"
+          sh tests/runner/node_eth1_check.sh run "$target"
+          sh tests/runner/node_eth1_check.sh mapped "$target"
+          python3 -I tests/runner/check_node_eth1_check_vectors.py "$dir/node-eth1-check-work/vectors.bin" \
+            "$dir/node-eth1-check-reference.lean"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-builders-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/node-builders-bindings.json
+            build/macos-${{ matrix.isa }}/node-store-slot-*
+            build/macos-${{ matrix.isa }}/api-builder-status-bindings.jsonl
+            build/macos-${{ matrix.isa }}/api-builder-status-placement.lean
+            build/macos-${{ matrix.isa }}/finalized-slot-bindings.jsonl
+            build/macos-${{ matrix.isa }}/seen-key-room-bindings.jsonl
+            build/macos-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/macos-${{ matrix.isa }}/app-store-slot-bindings.jsonl
+            build/macos-${{ matrix.isa }}/app-fork-bindings.jsonl
+            build/macos-${{ matrix.isa }}/node-fork-bindings.json
+            build/macos-${{ matrix.isa }}/node-builders-placement.lean
+            build/macos-${{ matrix.isa }}/node-eth1-check-bindings.json
+            build/macos-${{ matrix.isa }}/node-eth1-check-placement.lean
+            build/macos-${{ matrix.isa }}/node-eth1-check-reference.lean
+      - name: Bind the Node pending view and run direct and mapped vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          dir="build/$target"
+          python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+          python3 -I tests/runner/check_api_pending_kind_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/api-pending-kind-bindings.json" --lean "$dir/api-pending-kind-placement.lean" --bodies "$dir"
+          sh tests/runner/node_pending.sh build "$target"
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-pending-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/node-pending-bindings.json
+            build/macos-${{ matrix.isa }}/node-pending-placement.lean
+            build/macos-${{ matrix.isa }}/api-pending-kind-bindings.json
+            build/macos-${{ matrix.isa }}/api-pending-kind-placement.lean
+      - name: Bind histogram observation and run guarded vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          sh tests/runner/metrics_observe.sh bind "$target" "$(xcrun --find llvm-nm)"
+          sh tests/runner/metrics_observe.sh build "$target"
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: metrics-observe-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/metrics-observe-bindings.json
+            build/macos-${{ matrix.isa }}/metrics-observe-placement.lean
+      - name: Run SHA-at vectors and bind the linked Gloas SHA
+        if: matrix.fork == 'gloas'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_sha256_at_linked.py "$target" --nm nm >"build/$target/sha256-at-bindings.jsonl"
+          python3 -I tests/runner/sha256_at.py build "$target"
+          python3 -I tests/runner/sha256_at.py run "$target"
+      - name: Run direct pubkey cache-size vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/pubkey_cache_size.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/pubkey_cache_size.py run "$target" --fork ${{ matrix.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/pubkey_cache_init.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/pubkey_cache_init.py run "$target" --fork ${{ matrix.fork }}
+      - name: Bind the pubkey cache initializer to the production image
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_pubkey_cache_init_linked.py "$target" --nm nm \
+            --placement-proof "build/$target/pubkey-cache-init-placement.lean" >"build/$target/pubkey-cache-init-bindings.jsonl"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pubkey-cache-init-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/pubkey-cache-init-bindings.jsonl
+            build/macos-${{ matrix.isa }}/pubkey-cache-init-placement.lean
+      - name: Bind the pubkey cache-size code to the production image
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_pubkey_cache_size_linked.py "$target" --nm nm >"build/$target/pubkey-cache-size-bindings.jsonl"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pubkey-cache-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/pubkey-cache-size-bindings.jsonl
+      - name: Run direct committee cache-size vectors
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/committee_cache_size.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/committee_cache_size.py run "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/committee_cache_init.py build "$target" --fork ${{ matrix.fork }}
+          python3 -I tests/runner/committee_cache_init.py run "$target" --fork ${{ matrix.fork }}
+      - name: Bind the Apple-linked builder cover-bid code
+        if: matrix.fork == 'gloas'
+        run: |
+          target=macos-${{ matrix.isa }}
+          NM=nm sh tests/runner/can_builder_cover_bid_ci.sh bind "$target"
+      - if: matrix.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cover-bid-linked-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/cover-bid-linked.*
+      - name: Bind and run direct pending builder balance vectors
+        if: matrix.fork == 'gloas'
+        run: |
+          target=macos-${{ matrix.isa }}
+          sh tests/runner/pending_builder_balance.sh build "$target"
+          python3 -I tests/runner/check_pending_builder_balance_linked.py "$target" --nm nm --include-direct >"build/$target/pending-builder-balance-bindings.jsonl"
+          sh tests/runner/pending_builder_balance.sh run "$target"
+      - if: matrix.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pending-builder-balance-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/pending-builder-balance-bindings.jsonl
+      - name: Bind the Gloas builder bid limit and run direct vectors
+        if: matrix.fork == 'gloas'
+        run: |
+          target=macos-${{ matrix.isa }}
+          sh tests/runner/get_builder_bid_limit.sh build "$target"
+          python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$target" --nm nm --include-direct >"build/$target/get-builder-bid-limit-bindings.jsonl"
+          sh tests/runner/get_builder_bid_limit.sh run "$target"
+      - if: matrix.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: get-builder-bid-limit-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/get-builder-bid-limit-bindings.jsonl
+      - name: Bind the committee cache-size code to the production image
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          python3 -I tests/runner/check_committee_cache_size_linked.py "$target" --nm nm >"build/$target/committee-cache-size-bindings.jsonl"
+          python3 -I tests/runner/check_committee_cache_init_linked.py "$target" --nm nm \
+            --placement-proof "build/$target/committee-cache-init-placement.lean" >"build/$target/committee-cache-init-bindings.jsonl"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: committee-cache-size-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/committee-cache-size-bindings.jsonl
+      - name: Upload the committee cache-init bindings
+        if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: committee-cache-init-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/committee-cache-init-bindings.jsonl
+            build/macos-${{ matrix.isa }}/committee-cache-init-placement.lean
       - name: Run the shell test
         if: matrix.fork == 'phase0'
         run: build/macos-${{ matrix.isa }}/shell-test "$RUNNER_TEMP"
@@ -541,7 +1578,7 @@ jobs:
   # (ARCHITECTURE.md section 10). On a push to main, commit them when they changed. When
   # main has moved on, the push is skipped: the newer run writes the tables then.
   results:
-    needs: [key, vectors, build, build-macos, docs, linux, trusted-setup, devnet, restart, fork, checkpoint, assertoor, sync, differential, validator, windows, macos]
+    needs: [key, vectors, node-builders-reference, build, build-macos, docs, linux, trusted-setup, devnet, restart, fork, checkpoint, assertoor, sync, differential, validator, windows, macos]
     if: always()
     runs-on: ubuntu-24.04
     permissions:

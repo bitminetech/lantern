@@ -169,49 +169,57 @@ LOCAL_FUNCTION lantern_committee_find
     ret
 END_FUNCTION lantern_committee_find
 
+/* The size is the preset-dependent base plus 32 bytes per validator.
+ * Check floor((UINT64_MAX - base) / 32) before arithmetic or output stores.
+ */
+.set .Lcommittee_cache_base, COMMITTEE_CACHE_FIXED + COMMITTEE_CACHE_ENTRIES * (CommitteeEntry__mem + LIST_FIXED + KEYSUM_BLOCK_BYTES)
 SPEC_FUNCTION committee_cache_size
     FRAME 16
     ld      t0, 0(a0)
-    slli    t0, t0, 3
-    addi    t0, t0, CommitteeEntry__mem + LIST_FIXED
-    li      t1, KEYSUM_BLOCK_BYTES          # and the entry's block of key sums
+    li      t1, .Lcommittee_cache_base
+    not     t2, t1
+    srli    t2, t2, 5
+    li      a0, LANTERN_INVALID_OVERFLOW
+    bltu    t2, t0, 1f
+    slli    t0, t0, 5
     add     t0, t0, t1
-    li      t1, COMMITTEE_CACHE_ENTRIES
-    mul     t0, t0, t1
-    addi    t0, t0, COMMITTEE_CACHE_FIXED
     sd      t0, 0(a1)
     li      a0, LANTERN_OK
-    UNFRAME 16
+1:  UNFRAME 16
 SPEC_END committee_cache_size
 
 SPEC_FUNCTION committee_cache_init
     FRAME 16
     ld      t0, 0(a0)
-    slli    t1, t0, 3
-    addi    t1, t1, CommitteeEntry__mem + LIST_FIXED   # an entry and its list
-    li      t2, COMMITTEE_CACHE_ENTRIES
-    li      t3, KEYSUM_BLOCK_BYTES          # and its block of key sums
-    add     t3, t1, t3
-    mul     t3, t3, t2
-    addi    t3, t3, COMMITTEE_CACHE_FIXED
-    ld      t4, CommitteeCache_size(a1)
-    bltu    t4, t3, 9f
+    li      t1, .Lcommittee_cache_base
+    not     t2, t1
+    srli    t2, t2, 5
+    li      a0, LANTERN_INVALID_OVERFLOW
+    bltu    t2, t0, 9f
+    slli    t2, t0, 5
+    add     t2, t2, t1
+    ld      t3, CommitteeCache_size(a1)
+    li      a0, LANTERN_BUFFER_TOO_SMALL
+    bltu    t3, t2, 9f
     sd      t0, CommitteeCache_validators(a1)
     sd      zero, CommitteeCache_next(a1)
+    slli    t1, t0, 3
+    addi    t1, t1, CommitteeEntry__mem + LIST_FIXED
     addi    t3, a1, CommitteeCache_entries
+    li      t2, COMMITTEE_CACHE_ENTRIES
 1:  sd      zero, CommitteeEntry_valid(t3)
     add     t3, t3, t1
     addi    t2, t2, -1
     bnez    t2, 1b
     li      a0, LANTERN_OK
-    UNFRAME 16
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 16
+9:  UNFRAME 16
 SPEC_END committee_cache_init
 
 SPEC_FUNCTION pubkey_cache_size
     FRAME 16
     ld      t0, 0(a0)
+    li      t1, PUBKEY_MAX_VALIDATORS
+    bltu    t1, t0, 9f
     li      t1, CRYPTO_BLS_ENTRY_BYTES
     mul     t0, t0, t1
     li      t1, PUBKEY_ENTRIES          # and the SigTable and SyncIndices before the entries
@@ -219,39 +227,48 @@ SPEC_FUNCTION pubkey_cache_size
     sd      t0, 0(a1)
     li      a0, LANTERN_OK
     UNFRAME 16
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    UNFRAME 16
 SPEC_END pubkey_cache_size
 
 # A BlsKeyCache of asm-crypto whose keys are those of a state's validators: key_stride Validator__mem.
-SPEC_FUNCTION pubkey_cache_init
-    FRAME 16
+.p2align 2
+SPEC_LEAF pubkey_cache_init
+    .option push
+    .option norvc
     ld      t0, 0(a0)
+    li      t1, PUBKEY_MAX_VALIDATORS
+    bltu    t1, t0, 8f
     li      t1, CRYPTO_BLS_ENTRY_BYTES
     mul     t2, t0, t1
     li      t3, PUBKEY_ENTRIES
     add     t2, t2, t3
-    ld      t3, 0(a1)                       # size
-    bltu    t3, t2, 9f
+    ld      t4, 0(a1)
+    bltu    t4, t2, 9f
     li      t2, Validator__mem
     sd      t2, CRYPTO_BLS_CACHE_KEY_STRIDE(a1)
-    li      t2, PUBKEY_ENTRIES
-    sd      t2, CRYPTO_BLS_CACHE_OFFSET(a1)
+    sd      t3, CRYPTO_BLS_CACHE_OFFSET(a1)
     sd      t0, CRYPTO_BLS_CACHE_COUNT(a1)
-    sd      zero, (PUBKEY_SIGS + SigTable_used)(a1)   # an empty SigTable
-    li      t3, SIG_TABLE_BYTES - SigTable_entries
-    sd      t3, (PUBKEY_SIGS + SigTable_room)(a1)
-    li      t3, PUBKEY_SYNC                 # no SyncIndices
-    add     t3, a1, t3
-    sd      zero, 0(t3)
-    add     t3, a1, t2                      # every entry empty
-1:  beqz    t0, 2f
-    sd      zero, CRYPTO_BLS_ENTRY_STATUS(t3)
-    add     t3, t3, t1
+    sd      zero, (PUBKEY_SIGS + SigTable_used)(a1)
+    li      t2, SIG_TABLE_BYTES - SigTable_entries
+    sd      t2, (PUBKEY_SIGS + SigTable_room)(a1)
+    li      t2, PUBKEY_SYNC
+    add     t2, a1, t2
+    sd      zero, 0(t2)
+    addi    t3, t3, -CRYPTO_BLS_ENTRY_BYTES
+    add     t2, a1, t3
+    beqz    t0, 2f
+1:  addi    t2, t2, CRYPTO_BLS_ENTRY_BYTES
+    sd      zero, CRYPTO_BLS_ENTRY_STATUS(t2)
     addi    t0, t0, -1
-    j       1b
+    bnez    t0, 1b
 2:  li      a0, LANTERN_OK
-    UNFRAME 16
+    ret
+8:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 16
+    ret
+    .option pop
 SPEC_END pubkey_cache_init
 
 /* s1 state, s2 epoch pointer, s3 scratch, s4 out, s5 list, s6 cache. Locals: L the key (96). */
@@ -2227,7 +2244,7 @@ SPEC_FUNCTION compute_ptc
     bnez    a0, 7f
     sd      s2, (L + 48)(sp)
     addi    a0, sp, (L + 16)
-    li      a1, 40
+    ADDRESS a1, .Lsha256_length_40
     addi    a2, sp, (L + 56)
     call    lantern_sha256_short
     SCRATCH_GIVE s4, s6, 2, s10

@@ -27,12 +27,14 @@ RUN set -eu; \
     echo "$s  /tmp/llvm.tar.zst" | sha256sum -c -
 
 # The archive uses a 1 GiB zstd window, so zstd needs --long=30.
+# Archive checks also invoke the pinned llvm-ar under the standard ar command.
 RUN set -eu; \
     mkdir -p /opt/llvm; \
     tar -I 'zstd -d --long=30' -xf /tmp/llvm.tar.zst -C /opt/llvm --strip-components=1 --wildcards \
         '*/bin/clang' '*/bin/clang-23' '*/bin/lld' '*/bin/ld.lld' '*/bin/ld64.lld' '*/bin/lld-link' \
         '*/bin/llvm-ar' '*/bin/llvm-nm' '*/bin/llvm-objcopy' '*/bin/llvm-objdump' '*/bin/llvm-readobj' \
         '*/lib/clang/23/include/*'; \
+    ln -s llvm-ar /opt/llvm/bin/ar; \
     /opt/llvm/bin/clang --version
 
 # llvm-mingw 20261104 (LLVM 23.1.5), for the Windows test runner.

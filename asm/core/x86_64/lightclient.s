@@ -474,7 +474,7 @@ SPEC_END block_to_light_client_header
 # the scratch's size on entry. Locals: L the generalized index, L + 8 the extra_data bytes, then
 # the payload header's type, L + 16 the fixed part of the payload header proved, L + 24 its Branch.
 SPEC_FUNCTION upgrade_lc_header
-    ENTER 32
+    ENTER (32 + 16)
     cmp     $FORK, %rsi
     ja      97f
     mov     8(%rdi), %rax
@@ -520,7 +520,7 @@ SPEC_FUNCTION upgrade_lc_header
     jne     96f
 3:  mov     %r14, %rdi                      # out: zero, then pre.beacon
     mov     $LCH_FIXED, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 32)
     mov     %r14, %rdi
     mov     %rbx, %rsi
     mov     $112, %edx
@@ -586,7 +586,7 @@ SPEC_FUNCTION upgrade_lc_header
     mov     %rax, 16(%rsi)
     lea     24(%rsi), %rdi
     mov     (L + 16)(%rsp), %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 32)
     mov     S9(%rsp), %rdx
     test    %rdx, %rdx
     jz      62f
@@ -682,7 +682,7 @@ SPEC_FUNCTION upgrade_lc_header
     jb      98f
     mov     %r14, %rdi
     mov     $(LC_HEADER_EXECUTION + LC_EPH_FIXED), %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 32)
     mov     %r14, %rdi
     mov     %rbx, %rsi
     mov     $112, %edx
@@ -734,13 +734,13 @@ SPEC_FUNCTION upgrade_lc_header
 8:  movq    $24, 8(%r13)
     mov     %rbp, 16(%r13)
     xor     %eax, %eax
-    LEAVE 32
+    LEAVE (32 + 16)
 96: mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 32
+    LEAVE (32 + 16)
 97: mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 32
+    LEAVE (32 + 16)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+    LEAVE (32 + 16)
 SPEC_END upgrade_lc_header
 
 # The offsets that the LcStore functions of the common object read in a state of any fork.
@@ -759,10 +759,10 @@ SPEC_END upgrade_lc_header
 # of the fixed part, r14 of the variable part, r15 the fixed cursor, S7 the variable cursor, S8 the
 # bytes of out, S9 and S10 a branch's roots and bytes. Locals: L the parts (72 bytes).
 SPEC_FUNCTION lc_object
-    ENTER 80
+    ENTER (80 + 16)
 .if FORK == FORK_PHASE0
     mov     $LANTERN_NO_STATE_ANSWER, %eax
-    LEAVE 80
+    LEAVE (80 + 16)
 .else
     lea     L(%rsp), %rbx                   # its parts, in a table of its own
     mov     %rsi, LcParts_header(%rbx)
@@ -770,16 +770,16 @@ SPEC_FUNCTION lc_object
     mov     %rcx, LcParts_branch(%rbx)
     mov     %r8, LcParts_finalized_header(%rbx)
     mov     %r9, LcParts_finality_branch(%rbx)
-    mov     (80 + 96)(%rsp), %rax           # the seventh to ninth arguments: sync_aggregate, counts, out
+    mov     (96 + 96)(%rsp), %rax           # the seventh to ninth arguments: sync_aggregate, counts, out
     mov     %rax, LcParts_sync_aggregate(%rbx)
-    mov     (80 + 96 + 8)(%rsp), %rax
+    mov     (96 + 96 + 8)(%rsp), %rax
     mov     (%rax), %rcx
     mov     %rcx, LcParts_branch_count(%rbx)
     mov     8(%rax), %rcx
     mov     %rcx, LcParts_finality_count(%rbx)
     mov     16(%rax), %rcx
     mov     %rcx, LcParts_signature_slot(%rbx)
-    mov     (80 + 96 + 16)(%rsp), %rbp
+    mov     (96 + 96 + 16)(%rsp), %rbp
     mov     $LCO_BOOTSTRAP_FIELDS, %r12d
     test    %rdi, %rdi
     jz      1f
@@ -890,7 +890,7 @@ SPEC_FUNCTION lc_object
     mov     %r15, %rdi
     mov     %rax, %rsi
     add     %rax, %r15
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 80)
     mov     S9(%rsp), %rdx
     shl     $5, %rdx
     mov     %r15, %rdi
@@ -933,13 +933,13 @@ SPEC_FUNCTION lc_object
     lea     (%r13,%r14), %rax
     mov     %rax, 16(%rbp)
     xor     %eax, %eax
-    LEAVE 80
+    LEAVE (80 + 16)
 96: mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 80
+    LEAVE (80 + 16)
 97: mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 80
+    LEAVE (80 + 16)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+    LEAVE (80 + 16)
 .endif
 SPEC_END lc_object
 
@@ -948,7 +948,7 @@ SPEC_END lc_object
 # lantern_block_to_light_client_header. rbx block, rbp scratch, r12 out, r13 the scratch's size on
 # entry, r14 the SignedBeaconBlock ByteList, r15 the block's bytes. Locals: L the serialized size.
 SPEC_FUNCTION lc_anchor_header
-    ENTER 16
+    ENTER (16 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -989,7 +989,7 @@ SPEC_FUNCTION lc_anchor_header
     call    lantern_copy
     lea     28(%r14), %rdi
     mov     $96, %esi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 16)
     movl    $100, 24(%r14)
     lea     (24 + 100)(%r15), %rax
     mov     %rax, (%r14)
@@ -1001,15 +1001,15 @@ SPEC_FUNCTION lc_anchor_header
     mov     %r12, %rdx
     call    lantern_block_to_light_client_header
     mov     %r13, (%rbp)
-    LEAVE 16
+    LEAVE (16 + 16)
 96: mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 97: mov     %r13, (%rbp)
     cmp     $SSZ_BUFFER_TOO_SMALL, %rax
     je      98f
     mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 98: mov     %r13, (%rbp)
     mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE (16 + 16)
 SPEC_END lc_anchor_header

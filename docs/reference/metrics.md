@@ -182,15 +182,28 @@ lantern_metrics_observe(histogram, bounds, value) -> status
 
 ### Returns
 
-- `LANTERN_OK`.
+- `LANTERN_OK` for every permitted input.
+
+### Caller must
+
+- Provide eight-byte-aligned buffers with accessible extents of 112 bytes for the histogram and eight bytes each for the selector and sample. Each complete extent must fit the native address space. The state may contain any fourteen unsigned little-endian words.
+- Keep the writable histogram separate from the read-only arguments, linked code, constant tables and callee stack. The two read-only words may share the same address. Retain the buffers until return and serialize operations that share the histogram.
+- Supply a microsecond sample and its matching selector. The permitted selector values are 0 (default), 1 (KZG), 2 (delay) and 4 (work). Selector 3 denotes CPU ticks. Function timers resolve tick bounds against their `Profile`.
+- Establish the core calling convention and linked code and table mappings for the selected ISA and variant. The app bridge prepares its two read-only words in its own stack frame.
+
+### Reference
+
+- [Lantern.Reference.MetricsObserve](../../lean/Reference/LanternReference/MetricsObserve.lean) specifies the bucket layout and the microsecond bound sets from [the bound tables](../../include/metrics_table.inc). It uses pinned EthLib [little-endian decoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean) and [checked unsigned addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L38). Histogram addition also defines the overflow case modulo 2^64.
 
 ### Function does
 
-- `count` takes 1 more and `sum` the value more, each modulo 2^64; the bucket of the first bound at or above the value takes 1 more, or the one after the last bound when it is above them all.
+- Add one to `count`, add the sample to `sum`, and add one to the first bucket whose bound is at least the sample. Use the bucket immediately after the last bound when the sample exceeds every bound. All three additions wrap modulo 2^64.
+- Read the linked descriptor count and first index, then read threshold words in increasing index order through the matching bound or the final bound. The first-after-last case reads no threshold at the one-past index.
+- Treat the selector, sample, linked placement and argument addresses as public. Existing histogram words can vary independently between invocations. The updated histogram is the caller-owned result. The architectural trace does not measure physical timing or establish the caller's scheduling and publication policy.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function, allocates, makes an OS call, retains an argument pointer, writes an input or modifies unrelated memory.
 
 ### Limits
 
@@ -202,6 +215,18 @@ lantern_metrics_observe(histogram, bounds, value) -> status
 - Symbol: `lantern_metrics_observe`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `histogram`, `bounds`, `value`.
+
+### Proofs
+
+The `equal` claim relates execution of the linked leaf to the reference for every admitted input and initial histogram. It covers return status, stack and preserved state, the exact three updated words, and the memory frame. It bounds each table read and proves that no threshold is read past the last bound. The two-run trace claims equate actual data accesses, retired PCs and step counts when the public inputs agree.
+
+- [x86-64 equality, trace and witness statements](../../tests/runner/lean/Registered/X86_64/lantern_metrics_observe/Statement.lean)
+- [ARM64 equality, trace and witness statements](../../tests/runner/lean/Registered/ARM64/lantern_metrics_observe/Statement.lean)
+- [RISC-V equality, trace and witness statements](../../tests/runner/lean/Registered/RISCV64/lantern_metrics_observe/Statement.lean)
+
+The [linked checker](../../tests/runner/check_metrics_observe_linked.py) checks the two table addresses, file-backed read-only table bytes and the app's call and return addresses across the target images. The app bridge derives the leaf's buffer shapes from its spill words and the histogram's position in the app. Its upstream register interface and caller-side frame are separate obligations. The RISC-V model uses its scalar, bare Sail RAM execution profile with a uniform rebase where necessary. The x86-64 model omits the x87 control word, and the ARM64 model omits FPCR. The guarded executable tests check both control registers at runtime.
+
+The [reference replay](../../tests/runner/metrics_observe_reference.sh) compares the 446 generated vector rows with the pinned Lean reference. The guarded executable replay exercises the direct archive entries and the actual linked leaf and table bytes.
 
 ## Function `lantern_metrics_state`
 
@@ -1229,7 +1254,7 @@ A label table of the metric table: a label's name and its values in element orde
 ## Test vectors
 
 - Lantern's cases `<preset>-<fork>-metrics-text.bin`, made by tests/generator/metrics.py: values of each type and the text an independent Python formatter of the rules above gives; with no category, one category and all; with `present`, `electra`, `fulu`, `state_root_present` and `max_fds` 0 and 1; with sources not given; with tick rates of 24 MHz, 1 GHz and 2.4 GHz.
-- Lantern's cases `<preset>-phase0-metrics-observe.bin`, made by tests/generator/metrics.py: for each bound set of microseconds, Histograms of random counts and 40 values about the bounds, 0 and 2^64 - 1 (a sum that wraps), with the Histogram after each.
+- Lantern's cases `<preset>-phase0-metrics-observe.bin`, made by tests/generator/metrics.py: for each microsecond selector, every exact boundary and adjacent sample, 0, the selector itself, 2^63 and 2^64 - 1. State fixtures include all-zero words, arbitrary words, and 2^64 - 1 to exercise count, sum and bucket wrap. The guarded runner checks both ends of the state page, exact known state after every sample, shared read-only inputs, and preserved ABI state.
 - Lantern's cases `<preset>-phase0-metrics-answer.bin`, made by tests/generator/metrics.py: requests written out with the status each must give (GET of `/metrics` with a query, from Prometheus, over HTTP/1.0, after empty lines, two at once; other paths and methods; no Host, HTTP/2.0, a body, a transfer coding, a head past `METRICS_HEAD_MAX`; part of a head and no bytes) over the sources of the text cases; the runner gives the exact room and one byte less.
 - Lantern's cases `<preset>-<fork>-metrics-state.bin`, made by tests/generator/metrics.py with the pinned spec: states of the fork's `BeaconState` with 0 to 300 validators whose epochs lie about the state's epoch (some out of order), random participation flags, checkpoints, deposit counts and pending lists, each with no block, 179 bytes and a `SignedBeaconBlock`; and the values the spec's functions give (get_current_epoch, get_previous_epoch, is_active_validator, get_active_validator_indices).
 - `lantern_metrics_node`: after each step of the node-mode runs (node.md, Test vectors), its values against the runner's own reading of the node's and the store's bytes by the rules above.
@@ -1258,9 +1283,9 @@ A label table of the metric table: a label's name and its values in element orde
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_metrics_state`
 

@@ -1,0 +1,1038 @@
+{
+  "isa": "riscv64",
+  "functions": 122,
+  "checked_targets": [
+    "linux-riscv64"
+  ],
+  "external_callees": {
+    "crypto_sha256": {
+      "object": "deps/crypto-sha256.o",
+      "targets": {
+        "linux-riscv64": "779898bfb34a549c0eda4826bee6c7c53db27e8b4830d1a92d11a44b8a372231"
+      }
+    }
+  },
+  "records": [
+    {
+      "function": "lantern_metrics_observe",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_metrics_observeImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "52abc770872b268fbf318c66fcae1e8e6da26abed1cc48916edfa03bff6dae56",
+      "linked_bodies": {
+        "linux-riscv64": 34
+      }
+    },
+    {
+      "function": "lantern_node_builders",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_node_buildersImage",
+      "variants_checked": 16,
+      "unique_images": 3,
+      "image_sha256": "97e0fddd3a534b6a291b8bea93715cbf7c335d840f6f03c8d744c0cce5f75013"
+    },
+    {
+      "function": "lantern_node_eth1_check",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_node_eth1_checkImage",
+      "variants_checked": 16,
+      "unique_images": 6,
+      "image_sha256": "a4a78d9bf63e78f00a5030b2d0fe9ca29966a0c3f4e3fc8759127939fa3a1b62"
+    },
+    {
+      "function": "lantern_node_size",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_node_sizeImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "cccbc5e89ea91c5806b0299707ac77aa5d524f2441fef0633a071c596a4bb945"
+    },
+    {
+      "function": "lantern_seen_size",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_seen_sizeImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "094dcf4e8edf41403685a3b913f4ea1a428a05feaf123aa5e8f3e61444b092df"
+    },
+    {
+      "function": "lantern_all_zero",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_all_zeroImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "dad397156ec3faf8cccb48556abef8eb5592809926fb9031367b7dec20a2fa44"
+    },
+    {
+      "function": "lantern_db_size",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_db_sizeImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "1e8bf161820bcf4f77e556a5baf2c1fc4df8a3250c0dbc13770c9fc2f1e0811f"
+    },
+    {
+      "function": "lantern_app_store_slot",
+      "source": "app",
+      "image_module": "LanternModels.RISCV64.lantern_app_store_slotImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "8612f05f95b308bd3c9647f064acdf51b9abd5d6501fe6d279579784ca7ca1b8",
+      "linked_bodies": {
+        "linux-riscv64": 2
+      }
+    },
+    {
+      "function": "lantern_db_layout",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_db_layoutImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "aef3b6798d29d3044baf594df24c39d4a3b846a27e81abbdc661c1e95a860f03",
+      "linked_bodies": {
+        "linux-riscv64": 34
+      }
+    },
+    {
+      "function": "lantern_can_builder_cover_bid",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_can_builder_cover_bidImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "dc8771b224a2ab239bee45044a28317a31bd329b2bf394df5488c565d2da9638"
+    },
+    {
+      "function": "lantern_chunk_bound",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_chunk_boundImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "160be1c33af5502f581708f13fb99c9eeac3189a70d62ec381ab471ec358826c"
+    },
+    {
+      "function": "lantern_compute_epoch_at_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_epoch_at_slotImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "70fc46ade140e99b10ab5abc4cf3fd0331640742be7059d4b78856481ce78af9"
+    },
+    {
+      "function": "lantern_committee_cache_init",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_committee_cache_initImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "a3d5d4475685672bf5c50304eb94dd22ef87d181c2ce6abfc26c3c8d3c70352a"
+    },
+    {
+      "function": "lantern_committee_cache_size",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_committee_cache_sizeImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "129052eeab2b9dcf9f60a80f084e6cbd00393f0d67be364e59373e6cce4e7a8f"
+    },
+    {
+      "function": "lantern_saturating_sub",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_saturating_subImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "87787e0d61d73a96bc46ba212139d0159fb759ebe447e6835fdb571561782839"
+    },
+    {
+      "function": "lantern_is_active_validator",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_active_validatorImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "1ed5a7003124da135b24948d9a40105f5c9f593488105156da05eeb9a538e9f0"
+    },
+    {
+      "function": "lantern_is_eligible_for_activation_queue",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_eligible_for_activation_queueImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "7694a32350e28bd0354cf220f779cd21bb53ac9807ae2b68b9a00a648c6f3d87"
+    },
+    {
+      "function": "lantern_compressed_len",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compressed_lenImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "d5779bd34db215af1151a7675ac06021897d91645d545758306b8523abe41814"
+    },
+    {
+      "function": "lantern_base64url",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_base64urlImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "81852fd94516ecd8820ebfdc455cfa4eefd861d7908cd4b4b7c23f3ecde39e22"
+    },
+    {
+      "function": "lantern_is_slashable_validator",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_slashable_validatorImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "b54bb2fb27b0d75acaea85f683a40b309b500dfabcadfbb394c568eff8d13015"
+    },
+    {
+      "function": "lantern_integer_squareroot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_integer_squarerootImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "e78510c2efde0c3b24b293ea76314a9de0c6464f077c49230a436cc1337f2e94"
+    },
+    {
+      "function": "lantern_is_eligible_for_activation",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_eligible_for_activationImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "470e61b0e7e5c341dc9184ddb40a3852905cfebc4fb4468ea926c0af00b6231b"
+    },
+    {
+      "function": "lantern_has_eth1_withdrawal_credential",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_has_eth1_withdrawal_credentialImage",
+      "variants_checked": 10,
+      "unique_images": 1,
+      "image_sha256": "ecc9c06e4001e6fc007c023701fd11ab6184151eeb8e8810a76e63f46b861475"
+    },
+    {
+      "function": "lantern_is_compounding_withdrawal_credential",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_compounding_withdrawal_credentialImage",
+      "variants_checked": 6,
+      "unique_images": 1,
+      "image_sha256": "89dffff986f864ceec6dbf557c58bacd94dada0fef0a54d69d6ec1653dbdc87f"
+    },
+    {
+      "function": "lantern_is_builder_index",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_builder_indexImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "4c77479429d784cd8a0181addfe497e1f9e753c3cd58192a960f1ff85a6d2664"
+    },
+    {
+      "function": "lantern_convert_builder_index_to_validator_index",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_convert_builder_index_to_validator_indexImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "01fc6e24422afd785c2b12f21f658f5996becd8a0694d6bd6c418b09abeb59ac"
+    },
+    {
+      "function": "lantern_convert_validator_index_to_builder_index",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "d8f710a92a1686ad6a2a334adad3c74d288835f2c35fa798f0f12dc97c1e45b6"
+    },
+    {
+      "function": "lantern_is_builder_withdrawal_credential",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_builder_withdrawal_credentialImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "ca454b44f53b1a2b86fa1f6d1d2bf34d29e477d810d9b20e3339ab1ba9262b9f"
+    },
+    {
+      "function": "lantern_compute_start_slot_at_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_start_slot_at_epochImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "789eb48f26806c2406a2814cd5602aeeda21ae94814d385eb48cc941035b6842"
+    },
+    {
+      "function": "lantern_compute_activation_exit_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_activation_exit_epochImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "800c7f5da14f2c82fe2f68f1a6f117e949b8a9633f592c2fbd082ddd7c6dd86d"
+    },
+    {
+      "function": "lantern_u256_lo",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_u256_loImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "fb133cdeb30b8004580eeaf2b17a8690278a4151bb013e64e13a5e9b5a914a83"
+    },
+    {
+      "function": "lantern_has_compounding_withdrawal_credential",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_has_compounding_withdrawal_credentialImage",
+      "variants_checked": 6,
+      "unique_images": 1,
+      "image_sha256": "f27b31695357a0111190e801972ab515645533fa5f42120253135c3e4404aeb3"
+    },
+    {
+      "function": "lantern_get_max_effective_balance",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_max_effective_balanceImage",
+      "variants_checked": 6,
+      "unique_images": 1,
+      "image_sha256": "bfdd452f0f1be2ec8a5af961c1ae6da812e4516720d71169a8e1b4a7458309c0"
+    },
+    {
+      "function": "lantern_get_index_for_new_validator",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_index_for_new_validatorImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "e52c775f2a2d0c0b8f4a1d05cd500b1bd4875c52065bd8c5615252f0a7ef7270"
+    },
+    {
+      "function": "lantern_has_flag",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_has_flagImage",
+      "variants_checked": 14,
+      "unique_images": 1,
+      "image_sha256": "85e4d2ae96e7e9a793753ae57c4f47ad67bedf8bf4544b6f8067db3054d91bf7"
+    },
+    {
+      "function": "lantern_add_flag",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_add_flagImage",
+      "variants_checked": 14,
+      "unique_images": 1,
+      "image_sha256": "dc3af504ea31c5e0b3affc57245b3c170d71f72fd530bb77d176b754b90a245d"
+    },
+    {
+      "function": "lantern_compute_attestation_subnet_prefix_bits",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_attestation_subnet_prefix_bitsImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "4768708e29d1e2d634c87a2a283d006cb541212636d6baf118255431eba105a0"
+    },
+    {
+      "function": "lantern_compute_max_request_blob_sidecars",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_max_request_blob_sidecarsImage",
+      "variants_checked": 4,
+      "unique_images": 2,
+      "image_sha256": "4ee951cf6b9e820d1032c013b844a3ca3d17a1e804c99cab61c693edd0fd98c2"
+    },
+    {
+      "function": "lantern_compute_max_request_data_column_sidecars",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_max_request_data_column_sidecarsImage",
+      "variants_checked": 4,
+      "unique_images": 1,
+      "image_sha256": "6e93d5e298b03f6c4a1fc71fc451bbceb127c3296248bee2ff480e90da29f80e"
+    },
+    {
+      "function": "lantern_compute_subnet_for_blob_sidecar",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_subnet_for_blob_sidecarImage",
+      "variants_checked": 4,
+      "unique_images": 2,
+      "image_sha256": "47fa46d729b6ec24fafc88014cbecdd5724bfd382844c1dc3ea7f2fd9bcadf7d"
+    },
+    {
+      "function": "lantern_compute_subnet_for_data_column_sidecar",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_subnet_for_data_column_sidecarImage",
+      "variants_checked": 4,
+      "unique_images": 1,
+      "image_sha256": "f7f3ad0440cb368bb265befc0a720b6c4cfe6d6e2df77c3dbefc1502bc54803f"
+    },
+    {
+      "function": "lantern_get_current_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_current_slotImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "48d49e9944ea756c3ae6b9acf0e246d600311df00734f0e778b5a36c5e8f9841"
+    },
+    {
+      "function": "lantern_get_current_store_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_current_store_epochImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "1def858fa26d85fd793a4a8160eb8c0b2aa86dbab2f347f78619eeb07120dff0"
+    },
+    {
+      "function": "lantern_get_randao_mix",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_randao_mixImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "3a72c50f5ae95404c5c3d549516ebf37c4d23172098b70bc5e9a3048f1c7f5fa"
+    },
+    {
+      "function": "lantern_update_next_withdrawal_index",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_update_next_withdrawal_indexImage",
+      "variants_checked": 10,
+      "unique_images": 4,
+      "image_sha256": "5c8f599cd4e7cd94cb0c6bdc0a58d79b31b7146a4621f363dfbd0b6e973cb3a7"
+    },
+    {
+      "function": "lantern_xor",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_xorImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "946a853c33898f9ab7bf16715271b92aa8f293a2d501a9898997f47db7a6e81c"
+    },
+    {
+      "function": "lantern_compute_fork_version",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_fork_versionImage",
+      "variants_checked": 16,
+      "unique_images": 8,
+      "image_sha256": "a86748807dee339853a78edcb5d449e40a26835b99d006313371bcb804e43aa8"
+    },
+    {
+      "function": "lantern_has_execution_withdrawal_credential",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_has_execution_withdrawal_credentialImage",
+      "variants_checked": 6,
+      "unique_images": 1,
+      "image_sha256": "a6d7a5c17e885277b7300ddeaf47d57f1ba5f21291a7298b16d5e2d1db29b42c"
+    },
+    {
+      "function": "lantern_is_fully_withdrawable_validator",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_fully_withdrawable_validatorImage",
+      "variants_checked": 10,
+      "unique_images": 2,
+      "image_sha256": "52eab646d39f7a80d00c4e52ab85a28580f90d82f69dc9b65e869341dc0ec5eb"
+    },
+    {
+      "function": "lantern_is_eligible_for_partial_withdrawals",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_eligible_for_partial_withdrawalsImage",
+      "variants_checked": 6,
+      "unique_images": 1,
+      "image_sha256": "3fa41ce905252eac765b6b5cef4aaaad0f8d496d38e05bcb090b5ef52f60a887"
+    },
+    {
+      "function": "lantern_is_current_or_previous_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_current_or_previous_epochImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "8c53f4a595d9d8a378ad2893452679617e7702f67626d25ae48f913e4e3e0fc6"
+    },
+    {
+      "function": "lantern_is_future_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_future_epochImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "ea61fd43a97c9c93fa880109ecd261a7749d1652479fce850c9fbd22f79727ca"
+    },
+    {
+      "function": "lantern_is_future_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_future_slotImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "8ded4f26b6aa9db770f440255fdf1fbc4183ebc1f0b81efda3b2cfd485e5c503"
+    },
+    {
+      "function": "lantern_is_past_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_past_slotImage",
+      "variants_checked": 4,
+      "unique_images": 1,
+      "image_sha256": "4b9499b6ede4aa3c3456a6860cc97e8f6b3822a3b88f8e6b6c3c98e5ef139406"
+    },
+    {
+      "function": "lantern_increase_balance",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_increase_balanceImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "075186f4459a9659ba355e1ddf2d906f4609c23bf75fdbe85d939cf24a16a1e1"
+    },
+    {
+      "function": "lantern_get_set_bit_count",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_set_bit_countImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "21e64202478dd4ba245bbe2f0fa598151324a7b312c42890e5cb4c35fddbf0f0"
+    },
+    {
+      "function": "lantern_get_blob_parameters",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_blob_parametersImage",
+      "variants_checked": 4,
+      "unique_images": 1,
+      "image_sha256": "aa5f38cbeb3528e2c4bbf4be4325779698e5f701972b08007b18763e32179805"
+    },
+    {
+      "function": "lantern_get_block_root_at_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_block_root_at_slotImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "8a8fd6aa617243f03dda229180ec2d3d93f59d4a290f888a50651baecfc527a7"
+    },
+    {
+      "function": "lantern_get_block_root",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_block_rootImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "77f8ab5619d2bc8d51b75c4a8bd7d8abc50260addd219357b2347ccfc444192a"
+    },
+    {
+      "function": "lantern_is_valid_dependent_root",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_valid_dependent_rootImage",
+      "variants_checked": 4,
+      "unique_images": 2,
+      "image_sha256": "51be24f9f78cee97657f5c59db90d7c8b27ccba20f972af01b17d7e47ee698d6"
+    },
+    {
+      "function": "lantern_update_next_withdrawal_builder_index",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_update_next_withdrawal_builder_indexImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "fea90dcb16555c106c923f3b133727dab5d680a6a190e2a4cfaa57693b5c16ec"
+    },
+    {
+      "function": "lantern_compute_time_at_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_time_at_slotImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "b58d17189538a43273a435c3d93850661f380440a785db9446f8c42fe078350e"
+    },
+    {
+      "function": "lantern_get_committee_indices",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_committee_indicesImage",
+      "variants_checked": 6,
+      "unique_images": 2,
+      "image_sha256": "0d0b912e5ff479f804f8a2468c27a926758624dcca717382f9f297b5d14f8902"
+    },
+    {
+      "function": "lantern_zero",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_zeroImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "71a7d70b8be59526497b429b362847fddd19394e8d68a4575234024562dfb42d"
+    },
+    {
+      "function": "lantern_copy",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_copyImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "55714303667870c9405caf87bd45a56f90651bdcf30d131bf1ce8d585b9816a8"
+    },
+    {
+      "function": "lantern_is_gas_limit_target_compatible",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_gas_limit_target_compatibleImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "7af2d8287a76ec7c2d75e02203890add796ca7731fb2bb561ea9d0f462a34983"
+    },
+    {
+      "function": "lantern_is_proposer_equivocation",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_proposer_equivocationImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "551cf5de801b0dcd462d4f721508dfa107f0546dc9b2b77eaebd41b05e3bf326"
+    },
+    {
+      "function": "lantern_compute_min_epochs_for_block_requests",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_min_epochs_for_block_requestsImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "d5058964e3c24e133a97c4314522afe39398bee3ae9376ce3eb817d0723497be"
+    },
+    {
+      "function": "lantern_get_index_for_new_builder",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_index_for_new_builderImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "4994c4a38b178860330ca99d69ce1dac16a4c4fc5a49631d7bb6431bfc73054c"
+    },
+    {
+      "function": "lantern_sha256_at",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_sha256_atImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "e5174faaf478a526008f4ef97e04c5012549d7c8c93422fb6d22adc84c2056dc"
+    },
+    {
+      "function": "lantern_sha256_short",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_sha256_shortImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "35713d5700af8fb528f2a7dc2f805e2c6fb61fc0856a15b8f35e21642ce4a4ef"
+    },
+    {
+      "function": "lantern_compute_max_data_column_sidecar_size",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_max_data_column_sidecar_sizeImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "d2443ea7b5fdf65ca4f746ae5d71fd70e011d3144882980402ccf0dc7635ce53"
+    },
+    {
+      "function": "lantern_update_checkpoints",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_update_checkpointsImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "c2ce20f24523aa2aa9a33d39fb171ae6d07bb57c05887211db24655db4ea9ff2"
+    },
+    {
+      "function": "lantern_update_unrealized_checkpoints",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_update_unrealized_checkpointsImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "b306956c997fd67cdd38ea8aa0d272d85f07d4b0142c36816db8c23cf2b42104"
+    },
+    {
+      "function": "lantern_get_active_validator_indices",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_active_validator_indicesImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "8b5d2222ae8ad04bba7a83634232e7b8959d7eb6684eb4911c94bf6b10bda846"
+    },
+    {
+      "function": "lantern_get_total_balance",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_total_balanceImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "90dbbe993b85deaeb6fb0066acd74d09f33072960f0e786fbfb444e76c6697df"
+    },
+    {
+      "function": "lantern_get_total_active_balance",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_total_active_balanceImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "0f5aa57a923d3b760d130f83603b394c5aa357f703489a196f9ef0948318c213"
+    },
+    {
+      "function": "lantern_compute_columns_for_custody_group",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_compute_columns_for_custody_groupImage",
+      "variants_checked": 4,
+      "unique_images": 1,
+      "image_sha256": "cde241b22a897d14e6ca20a311c445cd97a50e96fedcceac446efc8c6acd247f"
+    },
+    {
+      "function": "lantern_update_next_withdrawal_validator_index",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_update_next_withdrawal_validator_indexImage",
+      "variants_checked": 10,
+      "unique_images": 4,
+      "image_sha256": "3ed12017672b25a3946a6ec05a692847dbb0d96bc2077c89e91abbe2f8c5bfa3"
+    },
+    {
+      "function": "lantern_e1_hash2",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_e1_hash2Image",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "b8c2a29ae0d4322e3fd2fa168e4f3506cb1c45436734b6f51ee4029e25c9f34b"
+    },
+    {
+      "function": "lantern_zero_deltas",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_zero_deltasImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "80666d6cd24836ff82460a8d5cc7ce531d4944dcb8a949d1e8fc552441b12f9c"
+    },
+    {
+      "function": "lantern_get_pending_balance_to_withdraw",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_pending_balance_to_withdrawImage",
+      "variants_checked": 6,
+      "unique_images": 4,
+      "image_sha256": "8193ffce75877444e0fec5b3f5227b1aff78a71367eec5aeb4768c3650460ba4"
+    },
+    {
+      "function": "lantern_get_current_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_current_epochImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "7f7cc374bedcd3f7616e869654a199293374d24a8b96d44f046b9a4635b26153"
+    },
+    {
+      "function": "lantern_get_previous_epoch",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_previous_epochImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "12eb1bc1a3bd17007b29951a7412ca521d686c1c349b944baff845ee4ed45982"
+    },
+    {
+      "function": "lantern_get_validator_churn_limit",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_validator_churn_limitImage",
+      "variants_checked": 10,
+      "unique_images": 2,
+      "image_sha256": "2c5096500c597bea99fd37332e0049920646b8ddd1e9c175e63140cff5253337"
+    },
+    {
+      "function": "lantern_is_active_builder",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_active_builderImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "aeb1b7c032fc540b567227711d7a57337bb219152ff7c9b29fa93e0386d58e61"
+    },
+    {
+      "function": "lantern_is_slashable_attestation_data",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_slashable_attestation_dataImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "beb77135cde7cebc78f6b76d1750506cc3ccb9f2465e9823aec78e97e469b776"
+    },
+    {
+      "function": "lantern_get_max_payload_gas_limit",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_max_payload_gas_limitImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "b6feeb43692466f47750a8760845a209642755bbeade6ecd384f6971ae9237b4"
+    },
+    {
+      "function": "lantern_is_valid_genesis_state",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_valid_genesis_stateImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "4ed1474ef753f774c0bae2a2f51fa92ab864583970e52befb4cc2ef507f38441"
+    },
+    {
+      "function": "lantern_get_balance_after_withdrawals",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_balance_after_withdrawalsImage",
+      "variants_checked": 10,
+      "unique_images": 2,
+      "image_sha256": "929289cfce3d6baf366b60332ec5984d8c937faca886ae99fbcfb3e982c4bd24"
+    },
+    {
+      "function": "lantern_initiate_builder_exit",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_initiate_builder_exitImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "9daae9d4afaf1b29bfa8389bd7138956f3ac0b3cf68cc64050cee9cb682e8b1c"
+    },
+    {
+      "function": "lantern_is_within_slot_range",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_within_slot_rangeImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "c738fba673643458c5868ceb59e69a68bf2c6ef98f124a10c45c1a2fdf4b9929"
+    },
+    {
+      "function": "lantern_get_validator_activation_churn_limit",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_validator_activation_churn_limitImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "8922557857a1da18986050a8e7d7a80a7f638286c03b3410007cbb352808b5c0"
+    },
+    {
+      "function": "lantern_decrease_balance",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_decrease_balanceImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "8b6733dc5e5bac273e09fd76439f665c957e9eaa6103dcac75a49bfa7bd1b7cc"
+    },
+    {
+      "function": "lantern_get_builder_balance_after_withdrawals",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_builder_balance_after_withdrawalsImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "340db8c9996d05995f8340bad9ba1f24565527a7ae0f4f3e27c3c069988e9f78"
+    },
+    {
+      "function": "lantern_kzg_commitment_to_versioned_hash",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_kzg_commitment_to_versioned_hashImage",
+      "variants_checked": 8,
+      "unique_images": 1,
+      "image_sha256": "a94cdf94be8c8401422a1238d4d1efde6dcf9fa73302768d22a1b9f386b859f4"
+    },
+    {
+      "function": "lantern_on_tick_per_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_on_tick_per_slotImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "52c62c0744ec96442e448b19662be02eaafa8204e04323924c8856d844366a0b"
+    },
+    {
+      "function": "lantern_max_compressed_len",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_max_compressed_lenImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "ef7d812797d5d3e1426c970f5316979b750edc8cd42de48698d682df1add35b1"
+    },
+    {
+      "function": "lantern_is_valid_terminal_pow_block",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_valid_terminal_pow_blockImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "b6e3e1ed866e0b3dda37be8f6d9fba8e16680fb2505c859e769301e827605aa7"
+    },
+    {
+      "function": "lantern_get_finality_delay",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_finality_delayImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "c2c8e1b3180fcfffe059c1f04337978ee9b7e578b37b84ddfa3fa987307010bb"
+    },
+    {
+      "function": "lantern_is_in_inactivity_leak",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_in_inactivity_leakImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "92d0e4c3de4ffd5547c0750f3f41b81b2eca52bcb8c4603dfe6c55dd03393d51"
+    },
+    {
+      "function": "lantern_is_current_or_next_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_current_or_next_slotImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "cf5b37ae4dc75df56d4bbc597ef2a2fa3ad3b317edd880654d8b160030eae986"
+    },
+    {
+      "function": "lantern_is_partially_withdrawable_validator",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_partially_withdrawable_validatorImage",
+      "variants_checked": 10,
+      "unique_images": 2,
+      "image_sha256": "8ed937f00ee5e7747b8abd3282ff24e475806a16d8827b8c9d848d17c3bbaf1a"
+    },
+    {
+      "function": "lantern_get_seed",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_seedImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "7720bcd2a3e21597d297427caa7fd3150fef6c3a0d24d7800f2cd9fd4e1ec983"
+    },
+    {
+      "function": "lantern_max_message_size",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_max_message_sizeImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "c73fdaee46efcebbf7ccf0283271bf0f815e12ce7ac30f5fc47782357743f744"
+    },
+    {
+      "function": "lantern_get_pending_balance_to_withdraw_for_builder",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_pending_balance_to_withdraw_for_builderImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "6a9eaa88514542069b5df8ae79cf385d9210e20a00b678b138a5c3d61d027d60"
+    },
+    {
+      "function": "lantern_deposit_tree_root",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_deposit_tree_rootImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "c78a6c262de8398f60e0b3987ff18ff732d21bbb36a6bc841263bc0507688cab"
+    },
+    {
+      "function": "lantern_pubkey_cache_init",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_pubkey_cache_initImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "4915a3a5fb1277220456dabb0f04404f6a37761a93e8a7b196d7ee1464342027"
+    },
+    {
+      "function": "lantern_pubkey_cache_size",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_pubkey_cache_sizeImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "22a7cdc6a23769b85a70a01478d7e3c0c71db2871ab189dbf67c43169eecb442"
+    },
+    {
+      "function": "lantern_merkle_add",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_merkle_addImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "1a1b53805b58926b3b244abd0b7d5a432d0f70e02d0db851c35a3e76764f6f4d"
+    },
+    {
+      "function": "lantern_get_builder_bid_limit",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_get_builder_bid_limitImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "60feafc2df6336da5fed9fd2533652cafa7b0432ce2037d8511ca30f8ca8eb6a"
+    },
+    {
+      "function": "lantern_initialize_beacon_state_from_eth1_size",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_initialize_beacon_state_from_eth1_sizeImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "b7abf4173494a44928252a31f98bc96260885c8aaf4c26156e8d262a859b2716"
+    },
+    {
+      "function": "lantern_is_merge_transition_complete",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_is_merge_transition_completeImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "4246fa661e6cf4410b836bec62b893763044269266d60ccfe0318d6422985a28"
+    },
+    {
+      "function": "lantern_node_pending",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_node_pendingImage",
+      "variants_checked": 16,
+      "unique_images": 5,
+      "image_sha256": "48a89e7f8d7db4c126d9a180dbdd352bde7a572ad6d96e98903459167d8a6ed3"
+    },
+    {
+      "function": "lantern_node_store_slot",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_node_store_slotImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "ec838503f5f5edba8480f1810ed8a0d0f6f81409068905c3ea16936b35b32c9d",
+      "linked_calls": {
+        "linux-riscv64": 138
+      }
+    },
+    {
+      "function": "lantern_seen_bits_room",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_seen_bits_roomImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "9907e2711210d4b464d40a8d6cdc810f1cfe34f8ce540c88581d7c61b183766f",
+      "linked_bodies": {
+        "linux-riscv64": 272
+      },
+      "linked_calls": {
+        "linux-riscv64": 510
+      }
+    },
+    {
+      "function": "lantern_seen_key_room",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_seen_key_roomImage",
+      "variants_checked": 16,
+      "unique_images": 1,
+      "image_sha256": "bb3496cb18494d4f719073383afc62b1768b327302ae958856c5d722cbc87829",
+      "linked_bodies": {
+        "linux-riscv64": 272
+      },
+      "linked_calls": {
+        "linux-riscv64": 2584
+      }
+    },
+    {
+      "function": "lantern_finalized_slot",
+      "source": "fork",
+      "image_module": "LanternModels.RISCV64.lantern_finalized_slotImage",
+      "variants_checked": 16,
+      "unique_images": 2,
+      "image_sha256": "7d92f3ace774461131b94fd8f755dc6b15e3b1564a843e168a825730ae31fc00",
+      "linked_bodies": {
+        "linux-riscv64": 272
+      },
+      "linked_calls": {
+        "linux-riscv64": 714
+      }
+    },
+    {
+      "function": "lantern_api_builder_status",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_api_builder_statusImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "dd950de1770784256f776c1aa0fb99ecf9fd178edd50c51337aec2dd00ce948f"
+    },
+    {
+      "function": "lantern_api_pending_kind",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_api_pending_kindImage",
+      "variants_checked": 2,
+      "unique_images": 1,
+      "image_sha256": "9792489c5668348172aee5cf1d0c11cd17284fbf041d6fea171efbeee0001f5a",
+      "linked_bodies": {
+        "linux-riscv64": 68
+      }
+    },
+    {
+      "function": "lantern_app_fork",
+      "source": "app",
+      "image_module": "LanternModels.RISCV64.lantern_app_forkImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "8e518f7c3ebd2d80350c044e6e86a3332c1f8706ef0136e6b8f038724bbbb01a",
+      "linked_bodies": {
+        "linux-riscv64": 2
+      },
+      "linked_calls": {
+        "linux-riscv64": 12
+      }
+    },
+    {
+      "function": "lantern_node_fork",
+      "source": "common",
+      "image_module": "LanternModels.RISCV64.lantern_node_forkImage",
+      "variants_checked": 2,
+      "unique_images": 2,
+      "image_sha256": "1b7d03371615a2a6a9c820a0338f3189c9608c9b9c1a68cea7bf21288a8d726d",
+      "linked_bodies": {
+        "linux-riscv64": 34
+      },
+      "linked_calls": {
+        "linux-riscv64": 4760
+      }
+    }
+  ]
+}

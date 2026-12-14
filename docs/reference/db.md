@@ -27,6 +27,7 @@ The stored history and its index.
 
 - [`Db`](#type-db): the index of the stored history.
 - [`DbRoom`](#type-dbroom): the capacities of a `Db`.
+- [`DbPartLayout`](#type-dbpartlayout): the two part references in a `Db`.
 - [`DbSlot`](#type-dbslot): what the history holds for one slot.
 - [`DbRecord`](#type-dbrecord): the header of a record in a segment.
 - [`DbSegment`](#type-dbsegment): a file of the history: the records of `DB_SEGMENT_SLOTS` slots of one kind.
@@ -55,27 +56,56 @@ lantern_db_size(room, size) -> status
 | `room` | input | `DbRoom` |
 | `size` | output | u64 |
 
+### Caller must
+
+- Provide the full 16 readable bytes of `room` and a readable, writable, eight-byte `size` word. Align both addresses to eight bytes and keep each byte span within the address space.
+- Keep the two spans disjoint and satisfy the core ABI, including a valid return address and stack where applicable. Both capacity words are public and may be any u64. The initial contents of `size` may be arbitrary.
+
 ### Returns
 
-- `LANTERN_OK`: `size` holds `DB_FIXED` plus the bytes of each part.
-- `LANTERN_INVALID_OVERFLOW`: the size is 2^64 or more, or `roots` is not a power of two.
+- `LANTERN_OK` when `room.roots` is a positive power of two and the size fits a u64. `size` holds the exact little-endian u64 result.
+- `LANTERN_INVALID_OVERFLOW` when the root capacity is zero, fails the power-of-two check, or the exact size exceeds the u64 range. All eight bytes of `size` retain their original values.
+
+### Function does
+
+- Computes `64 + room.slots * 104 + room.roots * 8` using the byte sizes of the fixed header, a `DbSlot`, and a root table word.
+- Checks both products, their sum, and the addition of the fixed header before its single write. The root count is read first and invalid root counts can return before reading the slot count.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Reads a file.
+- Writes outside `size` or changes `room`.
+- Calls another function or the OS, reads files, retains pointers, or emits any external effect.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own is eight bytes on x86-64 including the incoming return address. ARM64 and RISC-V use zero bytes.
+- At most 21 modeled instructions on x86-64 and 20 on ARM64 and RISC-V, including return.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_db_size`, with `_` before it on macOS.
+- Symbol: `lantern_db_size` and, in LX builds, `lx_lantern_db_size`, with a leading underscore on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `room`, `size`.
+
+### Effects
+
+- The only persistent change is the eight-byte size store on success. Overflow preserves the output, caller memory and resources.
+
+### Reference
+
+- [Lantern.Reference.DbSize.spec](../../lean/Reference/LanternReference/DbSize.lean) describes the pointer and status contract. It uses this document's [DbRoom](#type-dbroom) and [DbSlot](#type-dbslot) layouts and pinned EthLib's [checked multiplication](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L30) and [checked addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L38).
+
+### Proofs
+
+- The baseline `equal` statements cover the result, byte accesses and preservation, ABI, effects and execution bounds. The `publicTrace` statements compare the data access trace and step count of two executions with the same public room bytes and layout. The `controlTrace` statements compare every retired instruction address up to and including the return. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_db_size/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_db_size/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_db_size/Statement.lean).
+- The return conditions cover modeled floating-point state, including XMM, MXCSR and MMX on x86-64, vector registers and FPSR on ARM64, and the Sail floating-point registers under LP64D. The pinned x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
+- The [linked-image check](../../tests/runner/check_db_size_linked.py) compares the complete function bodies in the target executables with the modeled bodies and checks the direct calls from `lantern_db_init` and `lantern_db_copy`. It checks scalar and LX symbols where available, for both presets, and checks the same leaf and caller transfers in the runners for each fork. The proof requires these code bytes at their runtime placement with the ISA's modeled entry permissions and alignment.
+- The RISC-V Sail proof places the linked instructions and both complete buffer extents in readable scalar-board RAM at addresses in `[0x80000000, 0x100000000)`, with write permission for `size`. Its minimal Linux nonvacuity witness maps the linked entry `0x16a260` at `0x8016a260` with load bias `0x80000000`.
+
+### Test vectors
+
+- The [independent vector generator](../../tests/generator/direct/db_size.py) covers root validation and all four arithmetic overflow checks, with neighboring successful and failing cases. The [direct runner](../../tests/runner/db_size.py) checks output bytes, guard words, retained registers, stack use and both direct callers. Mapped runs execute the exact audited leaf bodies under the corresponding Linux ISA. Native runs link the target ABI assembly and check both direct callers with success, invalid rooms and short output buffers.
 
 ## Function `lantern_db_init`
 
@@ -109,7 +139,7 @@ lantern_db_init(room, slot, db) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -154,7 +184,7 @@ lantern_db_copy(db, room, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -338,7 +368,7 @@ lantern_db_prune(db, slot) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -380,7 +410,7 @@ lantern_db_drop_sidecars(db, slot) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -609,43 +639,73 @@ lantern_db_insert(db, root, value)
 
 ## Function `lantern_db_layout`
 
-Lays out the parts of a Db for a room.
+Writes the slot and root references in a prepared Db allocation.
 
 ### Signature
 
 ```
-lantern_db_layout(db, room)
+lantern_db_layout(room, layout) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `db` | output | [`Db`](#type-db) |
 | `room` | input | [`DbRoom`](#type-dbroom) |
+| `layout` | output | [`DbPartLayout`](#type-dbpartlayout) |
+
+### Caller must
+
+- Supply 16 readable bytes for `room`. Supply the first byte of the 32-byte `DbPartLayout` at offset 24 of a readable, writable Db allocation whose full accessible extent is independently established.
+- Align both buffers and the Db base to eight bytes. Keep both full spans within the address space, disjoint from one another, code, constants and the callee's stack. Protect both spans for the duration of the call.
+- Set the enclosing `Db.size` header to the actual accessible extent. The 32 layout bytes and all other enclosing bytes besides that header may be arbitrary at entry.
+- Establish that [`lantern_db_size`](#function-lantern_db_size) accepts the same room, including a positive power of two for `room.roots` and no overflow. Supply at least its exact result in accessible bytes. The enclosing caller handles invalid rooms and insufficient capacity before entering this prepared write.
+- Establish the core ABI at entry, including a valid return address and stack where applicable. The room, extent, addresses, return location and layout words are public. Keep unrelated Db and stack bytes private where required and expose only the bytes permitted by the enclosing operation.
+
+### Returns
+
+- `LANTERN_OK` (0) after writing the four layout words.
 
 ### Function does
 
-- Places `slots` at `DB_FIXED`, then `roots`; each part's count is its capacity.
+- Writes `slots.offset = 64`, `slots.count = room.slots`, `roots.offset = 64 + 104 * room.slots` and `roots.count = room.roots`.
+- Places the two aligned parts in order within the enclosing extent. The slots part ends at the roots offset. The counted root entries occupy the next `8 * room.roots` bytes. Any extra bytes at the end of the allocation are unused root-part room, outside the probe table.
+- Leaves every byte outside the output view unchanged, including the enclosing size, first slot, end slot, block count, entries and unused room.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Reads a file.
+- Reads previous layout bytes or other enclosing Db contents.
+- Calls another function or the OS, retains pointers, or publishes an external effect.
+
+### Effects
+
+- `lantern_db_init` and `lantern_db_copy` check the enclosing extent and room before they clear and populate the Db. Initialization prepares an empty index. Copy prepares the slot range before this call and copies the live entries and rebuilds the root table afterward.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 including the incoming return address, and zero bytes on ARM64 and RISC-V.
+- The leaf executes 10 instructions on x86-64, 9 on ARM64 and 12 on RISC-V, including the return.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_db_layout`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x9 to x11; rax; t0, t1.
-- Argument order: `db`, `room`.
+- Argument order: `room`, `layout`.
+
+### Reference
+
+- [Lantern.Reference.DbLayout](../../lean/Reference/LanternReference/DbLayout.lean) defines the local part layout and uses the verified [DbSize preparation reference](../../lean/Reference/LanternReference/DbSize.lean), backed by pinned EthLib's [checked arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L30).
+
+### Proofs
+
+- `equal` covers a well-formed `DbPartLayout`, exact byte accesses and frame, return ABI, effects and instruction and stack bounds. The additional trace statements compare the real retired instruction addresses and the observed data trace of two executions. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_db_layout/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_db_layout/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_db_layout/Statement.lean).
+
+The traces cover modeled instruction addresses, architectural data accesses and the modeled ABI state. The x86-64 model tracks XMM, MXCSR and MMX state. The ARM64 model tracks vector registers and FPSR. The ABI harness checks the x87 control word and ARM64 FPCR, which their execution models omit. The RISC-V proof uses Sail's scalar LP64D RAM environment. Loader behavior and hardware timing are outside these statements.
+
+### Test vectors
+
+- [`db_layout.py`](../../tests/generator/direct/db_layout.py) derives expected offsets and preparation results from the independent integer layout, including zero slots, capacity boundaries, spare bytes, invalid roots, and overflow. The vector corpus also covers mathematical capacities too large for a concrete runtime allocation.
 
 ## Function `lantern_db_rehash`
 
@@ -675,7 +735,7 @@ lantern_db_rehash(db)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -758,6 +818,25 @@ The capacities of the parts of a `Db`.
 |---|---|---|---|
 | 0 | `slots` | u64 | Capacity of `slots` |
 | 8 | `roots` | u64 | Capacity of `roots`, a power of two |
+
+## Type `DbPartLayout`
+
+The two part references beginning at offset 24 of a Db.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `slots.offset` | u64 | Offset of the slots part, relative to the Db base |
+| 8 | `slots.count` | u64 | Number of reserved `DbSlot` entries |
+| 16 | `roots.offset` | u64 | Offset of the roots part, relative to the Db base |
+| 24 | `roots.count` | u64 | Number of entries in the root probe table |
+
+### Rules
+
+- The first byte has eight-byte alignment and the view occupies 32 bytes.
+- Both offsets are aligned. The slots offset is the end of the fixed Db header. The roots offset is the end of the counted slots span.
+- The roots count is a positive power of two. The counted roots span fits in the enclosing Db extent.
 
 ## Type `DbSlot`
 
@@ -864,9 +943,9 @@ A diff that turns the SSZ bytes of the full state of a segment, `base`, into tho
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_db_init`
 
@@ -968,9 +1047,9 @@ A diff that turns the SSZ bytes of the full state of a segment, `base`, into tho
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_db_rehash`
 

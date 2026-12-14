@@ -1,0 +1,103 @@
+name = "lantern"
+version = "0.1.0"
+defaultTargets = ["ImportedEthLib", "ImportedARM64", "ImportedRISCV64", "RISCV64Platform", "LanternModels", "LanternReference", "LanternProofs"]
+
+[[require]]
+name = "x86lean"
+git = "https://github.com/bitminetech/x86lean"
+rev = "cb33c2dcb6ccdb6fe8ebab1abef3907e8a74ab6d"
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+
+[[require]]
+name = "Sail"
+git = "https://github.com/rems-project/lean-sail"
+rev = "e4745c82fe329f162700020dcd31da6b342473b9"
+
+[[lean_lib]]
+name = "ImportedRISCV64"
+srcDir = "lean/Imports/sail-riscv-lean"
+roots = ["LeanRV64D"]
+moreLeanArgs = ["--tstack=400000"]
+moreLeancArgs = ["-fbracket-depth=500"]
+leanOptions.weak.linter.style.nameCheck = false
+
+# Lake resolves the more recently declared library first. Only the external
+# platform services module is supplied locally. check_ethlib.py verifies its hash.
+[[lean_lib]]
+name = "RISCV64Platform"
+srcDir = "lean/Models/SailPlatform"
+roots = ["LeanRV64D.RiscvExtras"]
+
+[[lean_lib]]
+name = "ImportedARM64"
+srcDir = "lean/Imports/arm64/arm64-semantics"
+roots = ["Arm64"]
+globs = ["Arm64.Trusted.ISA.+", "Arm64.Trusted.Syscalls.*", "Arm64.Trusted.Syscalls"]
+
+[[lean_lib]]
+name = "ImportedEthLib"
+srcDir = "lean/Imports/ethlib"
+roots = ["EthLib"]
+globs = ["EthLib", "EthLib.+"]
+
+# Isolated external callee dependencies staged into build/bridge/ by
+# tests/runner/prepare_bridge.py from pinned build/deps/{asm-crypto,asm-ssz}.
+# EthLib784 isolates EthLib@784bccaf from lantern's EthLib@1db5572e while
+# sharing lantern's identical Arm64, LeanRV64D, x86lean, Sail, and Mathlib.
+[[lean_lib]]
+name = "EthLib784"
+srcDir = "build/bridge/ethlib"
+roots = ["EthLib784"]
+globs = ["EthLib784.+"]
+leanOptions.weak.linter.style.nameCheck = false
+
+[[lean_lib]]
+name = "AsmCrypto"
+srcDir = "build/bridge/crypto"
+roots = ["Reference", "Models", "Proofs"]
+globs = ["Reference.+", "Models.+", "Proofs.+"]
+moreLeanArgs = ["--tstack=400000"]
+leanOptions.weak.linter.style.nameCheck = false
+
+[[lean_lib]]
+name = "AsmSsz"
+srcDir = "build/bridge/ssz"
+roots = ["SszReference", "SszModels", "SszProofs"]
+globs = ["SszReference.+", "SszModels.+", "SszProofs.+"]
+moreLeanArgs = ["--tstack=400000"]
+leanOptions.weak.linter.style.nameCheck = false
+
+[[lean_lib]]
+name = "LanternModels"
+srcDir = "lean/Models"
+roots = ["LanternModels"]
+globs = ["LanternModels", "LanternModels.+"]
+leanOptions.warningAsError = true
+moreLeanArgs = ["--tstack=400000"]
+
+[[lean_lib]]
+name = "LanternReference"
+srcDir = "lean/Reference"
+roots = ["LanternReference"]
+globs = ["LanternReference", "LanternReference.+"]
+leanOptions.warningAsError = true
+
+[[lean_lib]]
+name = "LanternProofs"
+srcDir = "lean/Proofs"
+roots = ["LanternProofs"]
+globs = ["LanternProofs", "LanternProofs.+"]
+leanOptions.warningAsError = true
+moreLeanArgs = ["--tstack=400000"]
+
+[[lean_lib]]
+name = "LanternRegistered"
+srcDir = "tests/runner/lean"
+roots = ["Registered", "Modules"]
+globs = ["Registered.*", "Modules.*"]
+leanOptions.warningAsError = true
+moreLeanArgs = ["--tstack=400000"]

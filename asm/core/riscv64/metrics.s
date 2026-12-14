@@ -688,7 +688,7 @@ END_FUNCTION lantern_metrics_text
  * epoch's first slot. Locals: L their NodeBlock addresses (MN_CHAIN).
  */
 FUNCTION lantern_metrics_node
-    ENTER (8 * MN_CHAIN)
+    ENTER ((8 * MN_CHAIN) + NODE_CURRENT_SLOT_BYTES)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -701,7 +701,7 @@ FUNCTION lantern_metrics_node
     LDQ     t0, s1, Node_peers + 8
     sd      t0, MetricsNode_peers(s3)
     mv      a0, s2
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + (8 * MN_CHAIN))
     mv      s4, a0
     li      t0, SLOTS_PER_EPOCH             # the store's epoch: from fulu, the custody groups
     divu    s7, s4, t0
@@ -859,7 +859,7 @@ FUNCTION lantern_metrics_node
     j       13b
 16: sd      t2, MetricsNode_orphaned_blocks(s3)
     li      a0, LANTERN_OK
-    LEAVE (8 * MN_CHAIN)
+    LEAVE ((8 * MN_CHAIN) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_metrics_node
 
 /*

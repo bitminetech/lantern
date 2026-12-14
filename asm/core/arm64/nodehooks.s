@@ -225,7 +225,7 @@ SPEC_END node_ptc_message
  * Locals: L a SeenRoot (128), L+128 ExecutionRequests.empty().
  */
 SPEC_FUNCTION node_payload_attributes
-    ENTER 128 + PREPARE_REQUESTS_ROOM
+    ENTER (128 + PREPARE_REQUESTS_ROOM + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -249,7 +249,7 @@ SPEC_FUNCTION node_payload_attributes
     b.hs    1f
     add     x0, sp, #(L + 128)
     mov     x1, #PREPARE_REQUESTS_ROOM
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 128 + PREPARE_REQUESTS_ROOM)
     mov     x9, #ExecutionRequests__fixed
     str     x9, [sp, #(L + 128)]
     .irp f, deposits, withdrawals, consolidations, builder_deposits, builder_exits
@@ -271,7 +271,7 @@ SPEC_FUNCTION node_payload_attributes
     str     x9, [x20, #NodePrepare_full]
 3:  add     x0, sp, #L                      /* the preferences for (state.slot, get_shuffling_dependent_root(store, head.root, epoch)) */
     mov     x1, #SeenRoot__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 128 + PREPARE_REQUESTS_ROOM)
     mov     x9, #SEEN_ROOT_PREFERENCES
     str     x9, [sp, #(L + SeenRoot_kind)]
     LDQ     x9, x21, BeaconState_slot
@@ -319,7 +319,7 @@ SPEC_FUNCTION node_payload_attributes
     b       99f
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
 99: str     x28, [x23]
-    LEAVE 128 + PREPARE_REQUESTS_ROOM
+    LEAVE (128 + PREPARE_REQUESTS_ROOM + 16)
 SPEC_END node_payload_attributes
 
 /*
@@ -767,7 +767,7 @@ SPEC_END node_attestation_data
  * L+40 a committee index, L+64 lantern_node_event_roots's out (128).
  */
 SPEC_FUNCTION node_attester_duties
-    ENTER 192
+    ENTER (192 + 16)
     mov     x19, x0
     mov     x20, x1
     ldr     x9, [x2, #8]
@@ -805,7 +805,7 @@ SPEC_FUNCTION node_attester_duties
     add     x0, x23, #40                    /* no assignment yet */
     mov     x9, #48
     mul     x1, x24, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 192)
     LDQ     x9, x19, BeaconState_validators + 8 /* the bits and a committee's list at the end of scratch, S(2) before them */
     str     x9, [sp, #(L + 16)]
     add     x10, x9, #63
@@ -837,7 +837,7 @@ SPEC_FUNCTION node_attester_duties
     stp     x9, xzr, [x26, #LIST_OFFSET]
     mov     x0, x25
     mov     x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 192)
     mov     x9, #0                          /* a bit for each item's index */
 1:  cmp     x9, x24
     b.hs    2f
@@ -911,11 +911,11 @@ SPEC_FUNCTION node_attester_duties
     mov     x0, #LANTERN_OK
 98: ldr     x9, [sp, #(L + 24)]
     str     x9, [x22]
-99: LEAVE 192
+99: LEAVE (192 + 16)
 95: mov     x0, #LANTERN_INVALID_SLOT
-    LEAVE 192
+    LEAVE (192 + 16)
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE (192 + 16)
 SPEC_END node_attester_duties
 
 /*
@@ -927,10 +927,10 @@ SPEC_END node_attester_duties
  * scratch's size, L+8 the validators, L+64 lantern_node_event_roots's out (128).
  */
 SPEC_FUNCTION node_ptc_duties
-    ENTER 192
+    ENTER (192 + 16)
 .if FORK < FORK_GLOAS
     mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE 192
+    LEAVE (192 + 16)
 .else
     mov     x19, x0
     mov     x20, x1
@@ -959,7 +959,7 @@ SPEC_FUNCTION node_ptc_duties
     add     x0, x23, #40                    /* no assignment yet */
     mov     x9, #48
     mul     x1, x24, x9
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 192)
     LDQ     x9, x19, BeaconState_validators + 8 /* the bits at the end of scratch, S(2) before them */
     str     x9, [sp, #(L + 8)]
     add     x10, x9, #63
@@ -975,7 +975,7 @@ SPEC_FUNCTION node_ptc_duties
     add     x25, x22, x14
     mov     x0, x25
     mov     x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 192)
     mov     x9, #0                          /* a bit for each item's index */
 1:  cmp     x9, x24
     b.hs    3f
@@ -1034,11 +1034,11 @@ SPEC_FUNCTION node_ptc_duties
     mov     x0, #LANTERN_OK
 98: ldr     x9, [sp, #L]
     str     x9, [x22]
-99: LEAVE 192
+99: LEAVE (192 + 16)
 95: mov     x0, #LANTERN_INVALID_SLOT
-    LEAVE 192
+    LEAVE (192 + 16)
 97: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE (192 + 16)
 .endif
 SPEC_END node_ptc_duties
 
@@ -1170,7 +1170,7 @@ SPEC_END node_sidecar_root
  * current epoch, L+16 the next value and the count left of an epoch list, L+32 the CommitteeCache.
  */
 SPEC_FUNCTION node_liveness
-    ENTER 48
+    ENTER (48 + 16)
     mov     x19, x0
     LDQ     x9, x1, CONFIG_COMMITTEE_CACHE
     str     x9, [sp, #(L + 32)]
@@ -1193,7 +1193,7 @@ SPEC_FUNCTION node_liveness
     add     x26, x26, #LIST_FIXED           /* a byte for each validator, 0 */
     mov     x0, x26
     mov     x1, x27
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 48)
     mov     x0, x19
     add     x1, sp, #L
     bl      lantern_get_previous_epoch
@@ -1250,9 +1250,9 @@ SPEC_FUNCTION node_liveness
     b       7b
 8:  mov     x0, #LANTERN_OK
 99: str     x28, [x22]
-    LEAVE 48
+    LEAVE (48 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE (48 + 16)
 SPEC_END node_liveness
 
 /* ---------------------------------------------------------------- Rewards (beacon-api.md, getBlockRewards) */
@@ -1382,7 +1382,7 @@ END_FUNCTION lantern_node_sync_values
  * when the block's bid builds on the parent's payload (process_parent_execution_payload makes it available).
  */
 SPEC_FUNCTION node_block_rewards
-    ENTER 176
+    ENTER (176 + 16)
     mov     x19, x0
     mov     x24, x2
     mov     x25, x3
@@ -1425,7 +1425,7 @@ SPEC_FUNCTION node_block_rewards
     add     x26, x26, #LIST_FIXED
     mov     x0, x26
     lsl     x1, x27, #2
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 176)
     mov     x0, x19
     add     x1, sp, #(L + 8)
     bl      lantern_get_current_epoch
@@ -1750,7 +1750,7 @@ SPEC_FUNCTION node_block_rewards
     mov     x0, #LANTERN_OK
 99: ldr     x9, [sp, #L]
     str     x9, [x22]
-    LEAVE 176
+    LEAVE (176 + 16)
 95: mov     x0, #LANTERN_INVALID_SLOT
     b       99b
 96: mov     x0, #LANTERN_INVALID_ENCODING
@@ -2634,7 +2634,7 @@ SPEC_END node_json_decode
  * the first field or an index, x26 a place in the fixed part.
  */
 LOCAL_FUNCTION lantern_node_ssz_default
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x21, x2
     ldr     x9, [x19, #SSZ_DESC_NODES_OFFSET]
@@ -2645,7 +2645,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
     cbz     x24, 1f
     mov     x0, x21                         /* a fixed size type: zero bytes */
     mov     x1, x24
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     b       9f
 1:  ldr     x9, [x20, #SSZ_NODE_KIND]
     cmp     x9, #SSZ_KIND_BIT_LIST
@@ -2695,7 +2695,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
     ldr     x11, [x9, #SSZ_NODE_SSZ_SIZE]
     add     x0, x21, x24
     mov     x1, x11
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     ldr     x9, [x19, #SSZ_DESC_NODES_OFFSET]   /* its size again: lantern_zero took x1 */
     add     x9, x19, x9
     ldr     x10, [x19, #SSZ_DESC_FIELDS_OFFSET]
@@ -2734,7 +2734,7 @@ LOCAL_FUNCTION lantern_node_ssz_default
 73: add     x22, x22, #1
     b       71b
 9:  mov     x0, x24
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_ssz_default
 
 /*
@@ -3251,7 +3251,7 @@ SPEC_FUNCTION node_backfill
     add     x9, sp, #(L + 80)               /* compute_signing_root: hash_tree_root(SigningData(root, domain)) */
     COPY32  x9, x23
     add     x0, sp, #(L + 80)
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     add     x2, sp, #(L + 48)
     bl      lantern_sha256_short
     add     x0, x27, #Validator_pubkey
@@ -3406,7 +3406,7 @@ SPEC_END node_randao
  * count, x23 the flags at the end of scratch, then in gloas the 24 bytes a node of lantern_weights; x24 all.
  */
 SPEC_FUNCTION node_weights
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3427,7 +3427,7 @@ SPEC_FUNCTION node_weights
     add     x23, x20, x9
     mov     x0, x23
     mov     x1, x10
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L)
     mov     x0, x19
 .if FORK >= FORK_GLOAS
     add     x1, x23, x22, lsl #3
@@ -3495,11 +3495,11 @@ SPEC_FUNCTION node_weights
     tst     x10, x11
     b.eq    1b
 6:  mov     x0, #LANTERN_INVALID_OVERFLOW
-7:  LEAVE 0
+7:  LEAVE 16
 8:  mov     x0, #LANTERN_NEED_JUSTIFIED_STATE
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 SPEC_END node_weights
 .if EPOCHS_PER_HISTORICAL_VECTOR & (EPOCHS_PER_HISTORICAL_VECTOR - 1)
 .error "lantern_node_randao takes EPOCHS_PER_HISTORICAL_VECTOR as a power of two"
@@ -3727,51 +3727,52 @@ SPEC_FUNCTION node_blinded_block
 SPEC_END node_blinded_block
 
 /*
- * (state, kind, out) -> status: the address of the first item, the count and the bytes of an item
- * of the state's pending_deposits (kind 0), pending_partial_withdrawals (1) or
- * pending_consolidations (2), from gloas builder_pending_payments (3) or builder_pending_withdrawals
- * (4); before electra, and kinds 3 and 4 before gloas, LANTERN_NO_STATE_ANSWER (node.md,
- * lantern_node_pending).
+ * (state, kind pointer, out) -> status. The view is the state-relative offset, count and stride
+ * of the selected pending list (node.md, lantern_node_pending).
  */
-SPEC_FUNCTION node_pending
-    FRAME 0
+SPEC_LEAF node_pending
+.if FORK >= FORK_ELECTRA
+    ldr     x1, [x1]
+    cbz     x1, 1f
+    cmp     x1, #1
+    b.eq    2f
+    cmp     x1, #2
+    b.eq    3f
 .if FORK >= FORK_GLOAS
     cmp     x1, #3
-    b.lo    7f
-    b.hi    3f
-    ADDQ    x9, x0, BeaconState_builder_pending_payments
-    mov     x10, #(2 * SLOTS_PER_EPOCH)
-    mov     x11, #BuilderPendingPayment__mem
-    b       5f
-3:  cmp     x1, #4
-    b.ne    8f
-    PART    x9, x10, x0, BeaconState_builder_pending_withdrawals
-    mov     x11, #BuilderPendingWithdrawal__mem
-    b       5f
-7:
+    b.eq    4f
+    cmp     x1, #4
+    b.eq    5f
 .endif
-.if FORK >= FORK_ELECTRA
-    cmp     x1, #1
-    b.eq    1f
-    b.hi    2f
-    PART    x9, x10, x0, BeaconState_pending_deposits
-    mov     x11, #PendingDeposit__mem
-    b       5f
-1:  PART    x9, x10, x0, BeaconState_pending_partial_withdrawals
-    mov     x11, #PendingPartialWithdrawal__mem
-    b       5f
-2:  cmp     x1, #2
-    b.ne    8f
-    PART    x9, x10, x0, BeaconState_pending_consolidations
-    mov     x11, #PendingConsolidation__mem
-5:  stp     x9, x10, [x2]
-    str     x11, [x2, #16]
-    mov     x0, #LANTERN_OK
-    UNFRAME 0
-8:
 .endif
     mov     x0, #LANTERN_NO_STATE_ANSWER
-    UNFRAME 0
+    ret
+.if FORK >= FORK_ELECTRA
+1:  MOVQ    x9, BeaconState_pending_deposits
+    mov     x11, #PendingDeposit__mem
+    b       6f
+2:  MOVQ    x9, BeaconState_pending_partial_withdrawals
+    mov     x11, #PendingPartialWithdrawal__mem
+    b       6f
+3:  MOVQ    x9, BeaconState_pending_consolidations
+    mov     x11, #PendingConsolidation__mem
+.if FORK >= FORK_GLOAS
+    b       6f
+4:  MOVQ    x9, BeaconState_builder_pending_payments
+    mov     x10, #(2 * SLOTS_PER_EPOCH)
+    mov     x11, #BuilderPendingPayment__mem
+    b       7f
+5:  MOVQ    x9, BeaconState_builder_pending_withdrawals
+    mov     x11, #BuilderPendingWithdrawal__mem
+.endif
+6:  add     x16, x0, x9
+    ldr     x9, [x16]
+    ldr     x10, [x16, #8]
+7:  stp     x9, x10, [x2]
+    str     x11, [x2, #16]
+    mov     x0, #LANTERN_OK
+    ret
+.endif
 SPEC_END node_pending
 .if FORK >= FORK_ELECTRA
 .if PendingDeposit__mem != 192 || PendingPartialWithdrawal__mem != 24 || PendingConsolidation__mem != 16
@@ -3785,13 +3786,14 @@ SPEC_END node_pending
 .endif
 
 /*
- * (state, out) -> status: the state's builders, at out their address, at out + 8 their count, at
+ * (state, out) -> status: the state's builders, at out their state-relative offset, at out + 8 their count, at
  * out + 16 the bytes of one; before gloas LANTERN_NO_STATE_ANSWER (node.md, lantern_node_builders).
  */
-SPEC_FUNCTION node_builders
-    FRAME 0
+SPEC_LEAF node_builders
 .if FORK >= FORK_GLOAS
-    PART    x9, x10, x0, BeaconState_builders
+    ADDQ    x16, x0, BeaconState_builders
+    ldr     x9, [x16]
+    ldr     x10, [x16, #8]
     stp     x9, x10, [x1]
     mov     x9, #Builder__mem
     str     x9, [x1, #16]
@@ -3799,7 +3801,7 @@ SPEC_FUNCTION node_builders
 .else
     mov     x0, #LANTERN_NO_STATE_ANSWER
 .endif
-    UNFRAME 0
+    ret
 SPEC_END node_builders
 .if FORK >= FORK_GLOAS
 .if Builder__mem != 96 || Builder_pubkey != 0 || Builder_version != 48 || Builder_execution_address != 49 || Builder_balance != 72 || Builder_deposit_epoch != 80 || Builder_withdrawable_epoch != 88
@@ -6176,12 +6178,12 @@ END_FUNCTION lantern_produce_blind_root
  * bytes kept aside, L+288 the params (56 bytes).
  */
 SPEC_FUNCTION node_produce_block
-    ENTER 352
+    ENTER (352 + 16)
     mov     x19, x0
     ldr     x9, [x1, #8]
     add     x20, x1, x9
     add     x21, sp, #(L + 288)             /* its params, in a table of its own */
-    ldr     x9, [sp, #(96 + 352)]           /* the ninth argument: values */
+    ldr     x9, [sp, #(96 + 368)]           /* the ninth argument: values */
     stp     x2, x3, [x21]                   /* request, config */
     add     x10, x9, #8
     stp     x4, x10, [x21, #16]             /* result, payload_value */
@@ -6326,7 +6328,7 @@ SPEC_FUNCTION node_produce_block
     cbnz    x9, 6f
     add     x0, x26, #(PB_SYNC + SYNC_COMMITTEE_SIZE / 8)
     mov     x1, #96
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 352)
     mov     w9, #0xc0
     strb    w9, [x26, #(PB_SYNC + SYNC_COMMITTEE_SIZE / 8)]
 6:
@@ -6387,7 +6389,7 @@ SPEC_FUNCTION node_produce_block
     cbnz    x0, 98f
     mov     x0, x24
     mov     x1, #508
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 352)
     mov     w9, #508
     str     w9, [x24, #436]
     str     w9, [x24, #504]
@@ -6606,7 +6608,7 @@ SPEC_FUNCTION node_produce_block
     mov     x10, #1
     str     x10, [x9]
     mov     x0, #LANTERN_OK
-    LEAVE 352
+    LEAVE (352 + 16)
 77:
 .endif
 .if FORK >= FORK_DENEB
@@ -6615,18 +6617,18 @@ SPEC_FUNCTION node_produce_block
     cbnz    x0, 98f
 .endif
     mov     x0, #LANTERN_OK
-99: LEAVE 352
+99: LEAVE (352 + 16)
 95: ldr     x9, [sp, #(L + 80)]
     str     x9, [x22]
-    LEAVE 352
+    LEAVE (352 + 16)
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 352
+    LEAVE (352 + 16)
 97: mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 352
+    LEAVE (352 + 16)
 98: ldr     x9, [sp, #(L + 80)]
     str     x9, [x22]
     mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 352
+    LEAVE (352 + 16)
 SPEC_END node_produce_block
 .else
 .if ExecutionRequests__ssz_at != 20
@@ -6644,12 +6646,12 @@ SPEC_END node_produce_block
  * (112), L+288 the params (56 bytes).
  */
 SPEC_FUNCTION node_produce_block
-    ENTER 352
+    ENTER (352 + 16)
     mov     x19, x0
     ldr     x9, [x1, #8]
     add     x20, x1, x9
     add     x21, sp, #(L + 288)             /* its params, in a table of its own */
-    ldr     x9, [sp, #(96 + 352)]           /* the ninth argument: values */
+    ldr     x9, [sp, #(96 + 368)]           /* the ninth argument: values */
     stp     x2, x3, [x21]                   /* request, config */
     add     x10, x9, #8
     stp     x4, x10, [x21, #16]             /* result, payload_value */
@@ -6771,7 +6773,7 @@ SPEC_FUNCTION node_produce_block
     cbnz    x9, 6f
     add     x0, x26, #(PB_SYNC + SYNC_COMMITTEE_SIZE / 8)
     mov     x1, #96
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 352)
     mov     w9, #0xc0
     strb    w9, [x26, #(PB_SYNC + SYNC_COMMITTEE_SIZE / 8)]
 6:  add     x24, x26, #BeaconBlockBody__ssz_at
@@ -6834,7 +6836,7 @@ SPEC_FUNCTION node_produce_block
     cbnz    x0, 98f
     mov     x0, x24
     mov     x1, #(100 + ExecutionPayloadBid__ssz_at)
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 352)
     mov     w9, #100
     str     w9, [x24]
     mov     w9, #0xc0
@@ -6947,7 +6949,7 @@ SPEC_FUNCTION node_produce_block
     cbnz    x0, 98f
     mov     x0, x24
     mov     x1, #ExecutionPayloadEnvelope__ssz_at
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 352)
     mov     w9, #ExecutionPayloadEnvelope__ssz_at
     str     w9, [x24, #ExecutionPayloadEnvelope_payload__ssz]
     ldr     x10, [sp, #(L + 32)]
@@ -7122,7 +7124,7 @@ SPEC_FUNCTION node_produce_block
     mov     x2, #32
     bl      lantern_copy
     mov     x0, #LANTERN_OK
-99: LEAVE 352
+99: LEAVE (352 + 16)
 91: mov     x9, #LANTERN_INVALID_ENCODING   /* the 24 bytes before the requests back, then the status */
     b       90f
 92: mov     x9, #LANTERN_BUFFER_TOO_SMALL
@@ -7133,21 +7135,21 @@ SPEC_FUNCTION node_produce_block
     ldr     x10, [sp, #(L + 80)]
     str     x10, [x22]
     mov     x0, x9
-    LEAVE 352
+    LEAVE (352 + 16)
 93: mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 352
+    LEAVE (352 + 16)
 94: mov     x0, #LANTERN_INVALID_PARENT_PAYLOAD
-    LEAVE 352
+    LEAVE (352 + 16)
 96: ldr     x9, [sp, #(L + 80)]
     str     x9, [x22]
     mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE 352
+    LEAVE (352 + 16)
 97: mov     x0, #LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 352
+    LEAVE (352 + 16)
 98: ldr     x9, [sp, #(L + 80)]
     str     x9, [x22]
     mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 352
+    LEAVE (352 + 16)
 SPEC_END node_produce_block
 .endif
 
@@ -7760,7 +7762,7 @@ END_FUNCTION lantern_produce_same_data
  * L+16 an index or the attestation, L+32 the committee and the aggregate of the committee loop.
  */
 LOCAL_FUNCTION lantern_produce_attestations
-    ENTER 48
+    ENTER (48 + 16)
     mov     x27, x1
     ldr     x25, [x20, #ProduceDraft_aggregates]
     ADDQ    x21, x20, PRODUCE_DRAFT_AGGREGATES
@@ -7776,7 +7778,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     x26, x22, x9
     mov     x0, x26
     mov     x1, x25
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 48)
     add     x26, x26, x25                   /* the chosen indices after the flags */
     add     x26, x26, #7
     and     x26, x26, #~7
@@ -7889,7 +7891,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     lsr     x1, x1, #3
     add     x1, x1, #(PB_ATT_COMMITTEE)
     add     x0, x27, #228
-    bl      lantern_zero
+    ZERO_SPAN x0, x1, (L + 48)
     str     xzr, [sp, #(L + 8)]             /* the bits' cursor */
 .if FORK >= FORK_ELECTRA
     mov     x11, #0                         /* each committee in order: its aggregate of the data */
@@ -7968,17 +7970,17 @@ LOCAL_FUNCTION lantern_produce_attestations
     str     x9, [x22]
     mov     x0, #0
     mov     x1, x27
-    LEAVE 48
+    LEAVE (48 + 16)
 96: ldr     x10, [sp, #L]
     str     x10, [x22]
     mov     x0, x9
     mov     x1, x27
-    LEAVE 48
+    LEAVE (48 + 16)
 97: ldr     x9, [sp, #L]
     str     x9, [x22]
 98: mov     x0, #1
     mov     x1, x27
-    LEAVE 48
+    LEAVE (48 + 16)
 END_FUNCTION lantern_produce_attestations
 
 /*

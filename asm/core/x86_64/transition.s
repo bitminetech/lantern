@@ -89,7 +89,7 @@ LOCAL_FUNCTION lantern_randao_step
     test    %rdx, %rdx
     jz      6f
 3:  lea     BeaconBlockBody_randao_reveal(%rbp), %rdi   # mix = xor(get_randao_mix(state, epoch), sha256(randao_reveal))
-    mov     $96, %esi
+    ADDRESS %rsi, .Lsha256_length_96
     lea     (L + 112)(%rsp), %rdx
     call    lantern_sha256_short
     mov     %rbx, %rdi

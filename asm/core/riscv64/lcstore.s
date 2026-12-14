@@ -418,7 +418,7 @@ LOCAL_FUNCTION lantern_lc_beacon_root
     addi    s3, sp, (L + 64)
     mv      a0, s3
     li      a1, 256
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 320)
     ld      t0, 0(s1)                       # slot, proposer_index, then the three roots
     sd      t0, 0(s3)
     ld      t0, 8(s1)
@@ -463,7 +463,7 @@ LOCAL_FUNCTION lantern_lc_empty_header
     mv      s5, a3
     addi    a0, sp, L
     li      a1, 144
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 144)
     li      t0, 136
     sd      t0, L(sp)
     li      t0, 24
@@ -593,7 +593,7 @@ LOCAL_FUNCTION lantern_lc_make_update
     j       6f
 5:  addi    a0, s8, LcUpdate_finality_branch  # no finalized block: the empty header, a zero branch
     li      a1, LC_FINALITY_BRANCH_ROOM
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 16)
 6:  mv      a0, s1
     mv      a1, s9
     ld      a2, L(sp)
@@ -748,7 +748,7 @@ END_FUNCTION lantern_lc_better
 # parent entry. Locals: L the anchor flag, L + 8 the slot, L + 16 the header's bytes, L + 24 the
 # root, L + 56 the parent's reference, L + 64 the update, L + 72 the header.
 LOCAL_FUNCTION lantern_lc_add_block
-    ENTER 80
+    ENTER (NODE_FORK_LOCALS + 80)
     sd      a6, L(sp)
     mv      s1, a0
     mv      s2, a1
@@ -782,7 +782,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     add     t0, t0, t2
     LCS_LD64 a0, t0
 5:  mv      a1, s2
-    call    lantern_node_fork
+    NODE_FORK (L + 80)
     mv      s8, a0
     mv      a0, s1                          # the header
     li      a1, LC_PART_HEADERS
@@ -829,7 +829,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     call    lantern_lc_at
     mv      s7, a0
     li      a1, LcBlock__mem
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 88 + 80)
     addi    t0, sp, (L + 24)
     COPY32  s7, t0
     ld      t0, (L + 16)(sp)
@@ -961,22 +961,22 @@ LOCAL_FUNCTION lantern_lc_add_block
     addi    t0, t0, 1
     sd      t0, LcStore_blocks(s1)
     li      a0, LANTERN_OK
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 90: ld      t0, (L + 72)(sp)                # a status: the header's record is free again
     sd      zero, 0(t0)
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 94: ld      t0, (L + 72)(sp)
     sd      zero, 0(t0)
     li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 95: ld      t0, (L + 72)(sp)
     sd      zero, 0(t0)
     li      a0, LANTERN_INVALID_EVENT
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 96: li      a0, LANTERN_INVALID_ENCODING
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 98: li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 END_FUNCTION lantern_lc_add_block
 
 # An LcBootstrap of the LcFinalized a1 in the store a0 (room checked before), when the store
@@ -1205,7 +1205,7 @@ FUNCTION lantern_lc_store_init
     addi    a0, s6, 8                       # every field 0, every record LC_FREE
     ld      a1, L(sp)
     addi    a1, a1, -8
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     addi    a0, s6, LcStore_room
     mv      a1, s1
     li      a2, LcRoom__mem
@@ -1324,7 +1324,7 @@ FUNCTION lantern_lc_store_copy
     mul     a1, a1, s7
     sub     a1, a1, s8
     add     a0, s6, s8
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
 4:  addi    s4, s4, 1
     li      t0, LC_PART_UPDATES
     bgeu    t0, s4, 2b

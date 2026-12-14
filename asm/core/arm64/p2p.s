@@ -59,7 +59,7 @@ SPEC_FUNCTION compute_fork_digest
     add     x2, sp, #(L + 48)               /* (epoch, max_blobs_per_block): the 16 bytes the spec hashes */
     bl      lantern_get_blob_parameters
     add     x0, sp, #(L + 48)
-    mov     x1, #16
+    ADDRESS x1, .Lsha256_length_16
     add     x2, sp, #(L + 16)
     bl      lantern_sha256_short
     ldr     w9, [sp, #(L + 16)]
@@ -242,7 +242,7 @@ SPEC_FUNCTION compute_subscribed_subnet
     udiv    x9, x9, x26
     str     x9, [sp, #(L + 8)]
     add     x0, sp, #(L + 8)                /* permutation_seed = sha256(uint_to_bytes(...)) */
-    mov     x1, #8
+    ADDRESS x1, .Lsha256_length_8
     add     x2, sp, #(L + 16)
     bl      lantern_sha256_short
     cmp     x25, #64                        /* Uint64(1 << prefix_bits) raises */

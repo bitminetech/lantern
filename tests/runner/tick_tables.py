@@ -3,6 +3,7 @@ Write the tick table of every documented function into the Results section of it
 document (ARCHITECTURE.md section 10).
 
 Usage: python3 -I tests/runner/tick_tables.py RESULTS_DIR
+Use --proofs-only instead of RESULTS_DIR to refresh only the equal column.
 Runs from the repo root.
 
 - RESULTS_DIR holds results-<os>-<isa>-<fork>.txt: the output of tests/runner/run.sh
@@ -10,17 +11,21 @@ Runs from the repo root.
   "FUNCTION <symbol> FAIL" lines name each function the runners called, and
   whether every process that called it passed.
 - A symbol lantern_<fork>_<name> of a fork object counts for lantern_<name>.
-
-An OS cell gets a tick when the target has the results of all 8 forks, and the
-function is named by at least one FUNCTION line of them and by no FAIL line.
-A function the runners never call (one tested only through its callers) gets no
-tick. The `equal` column stays empty: lantern has no proofs yet.
+- If build/verification/proofs-<isa>.json exists, a function whose `equal` checks all
+  passed on all 3 ISAs (or on that ISA across every supported OS) gets ✅ in `equal`.
+  When no fresh reports are present, use the snapshot in docs/proofs only
+  if its inputs and reports match. Otherwise the equal cells stay empty.
 """
 
 import glob
+import json
 import os
 import re
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import proof_snapshot
 
 OSES = ("linux", "windows", "macos")
 ISAS = (("x86_64", "x86-64"), ("arm64", "ARM64"), ("riscv64", "RISC-V"))
@@ -56,19 +61,58 @@ def results(results_dir, os_name, isa):
     return out
 
 
-def table(function, targets):
+def proof_results():
+    """Read a complete build or its published snapshot, without mixing runs."""
+    folder = Path("build/verification")
+    if not any((folder / f"proofs-{isa}.json").exists() for isa, _ in ISAS):
+        return dict.fromkeys(proof_snapshot.published(), True)
+    proved = {}
+    for isa, _ in ISAS:
+        path = folder / f"proofs-{isa}.json"
+        if path.exists():
+            for fn in proof_snapshot.passed(json.loads(path.read_text()), isa):
+                proved[isa, fn] = True
+    return proved
+
+
+def existing_targets():
+    """Keep the last vector results intact during a proof-only publication."""
+    targets = {target: {} for target in SUPPORTED}
+    for path, functions in documented():
+        text = Path(path).read_text().split(MARKER, 1)[1]
+        for fn in functions:
+            heading = f"### `{fn}`\n"
+            if text.count(heading) != 1:
+                raise ValueError(f"{path}: expected one results table for {fn}")
+            rows = text.split(heading, 1)[1].splitlines()[3:6]
+            for index, (isa, label) in enumerate(ISAS):
+                cells = [cell.strip() for cell in rows[index].split("|")[1:-1]]
+                if len(cells) != 5 or cells[0] != label or any(c not in ("", TICK) for c in cells[1:]):
+                    raise ValueError(f"{path}: invalid {label} results for {fn}")
+                for os_name, value in zip(OSES, cells[1:4]):
+                    if (os_name, isa) in SUPPORTED:
+                        targets[os_name, isa][fn] = value == TICK
+    return targets
+
+
+def table(function, targets, proved):
     lines = [f"### `{function}`", "", "| ISA | Linux | Windows | macOS | `equal` |", "|---|---|---|---|---|"]
     for isa, label in ISAS:
         cells = []
         for o in OSES:
             r = targets.get((o, isa))
             cells.append(TICK if r is not None and r.get(function) is True else "")
-        lines.append("| " + " | ".join([label] + cells + [""]) + " |")
+        eq = TICK if proved.get((isa, function)) is True else ""
+        lines.append("| " + " | ".join([label] + cells + [eq]) + " |")
     return "\n".join(lines)
 
 
 def main(results_dir):
-    targets = {(o, i): results(results_dir, o, i) for o, i in sorted(SUPPORTED)}
+    if results_dir == "--proofs-only":
+        targets = existing_targets()
+    else:
+        targets = {(o, i): results(results_dir, o, i) for o, i in sorted(SUPPORTED)}
+    proved = proof_results()
     for path, functions in documented():
         with open(path, encoding="utf-8") as f:
             text = f.read()
@@ -77,7 +121,7 @@ def main(results_dir):
             sys.exit(f"{path}: no Results section")
         end = re.search(r"^## ", text[m.end():], re.M)
         rest = text[m.end() + end.start():] if end else ""
-        tables = "\n\n".join(table(f, targets) for f in functions)
+        tables = "\n\n".join(table(f, targets, proved) for f in functions)
         new = text[: m.end()] + "\n" + MARKER + "\n\n" + tables + "\n" + ("\n" + rest if rest else "")
         if new != text:
             with open(path, "w", encoding="utf-8") as f:

@@ -178,7 +178,7 @@ SPEC_FUNCTION process_bls_to_execution_change
     cmp     w9, #BLS_WITHDRAWAL_PREFIX
     b.ne    6f
     add     x0, x20, #(SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)
-    mov     x1, #48
+    ADDRESS x1, .Lsha256_length_48
     add     x2, sp, #L
     bl      lantern_sha256_short                    /* assert withdrawal_credentials[1:] == sha256(from_bls_pubkey)[1:] */
     mov     w9, #BLS_WITHDRAWAL_PREFIX      /* the digest with its first byte set to the prefix just checked */
@@ -480,7 +480,7 @@ SPEC_END is_valid_switch_to_compounding_request
 .if FORK >= FORK_ELECTRA
 /* x19 state, x20 index. Locals: L the PendingDeposit (PendingDeposit__mem). */
 SPEC_FUNCTION queue_excess_active_balance
-    ENTER 192
+    ENTER (192 + 16)
     mov     x19, x0
     ldr     x20, [x1]
     PART    x9, x10, x19, BeaconState_balances
@@ -508,7 +508,7 @@ SPEC_FUNCTION queue_excess_active_balance
     bl      lantern_copy
     add     x0, sp, #(L + PendingDeposit_signature)     /* G2_POINT_AT_INFINITY */
     mov     x1, #96
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 192)
     mov     w9, #0xc0
     strb    w9, [sp, #(L + PendingDeposit_signature)]
     mov     x9, #GENESIS_SLOT
@@ -516,11 +516,11 @@ SPEC_FUNCTION queue_excess_active_balance
     mov     x0, x19
     add     x1, sp, #L
     bl      lantern_append_pending_deposit
-    LEAVE 192
+    LEAVE (192 + 16)
 8:  mov     x0, #LANTERN_OK
-    LEAVE 192
+    LEAVE (192 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE (192 + 16)
 SPEC_END queue_excess_active_balance
 .endif
 

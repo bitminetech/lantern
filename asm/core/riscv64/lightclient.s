@@ -523,7 +523,7 @@ SPEC_FUNCTION upgrade_lc_header
     bne     t1, s9, 96f
 3:  mv      a0, s5                          # out: zero, then pre.beacon
     li      a1, LCH_FIXED
-    call    lantern_zero
+    ZERO_ALIGNED a0, a1, (88 + 32)
     mv      a0, s5
     mv      a1, s1
     li      a2, 112
@@ -583,7 +583,7 @@ SPEC_FUNCTION upgrade_lc_header
     sd      t0, 16(s7)
     addi    a0, s7, 24
     ld      a1, (L + 16)(sp)
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 32)
     beqz    s9, 62f
     mv      a2, s9                          # the fields both have, then extra_data; deneb's blob gas fields 0 from capella
     ld      t0, (L + 16)(sp)
@@ -675,7 +675,7 @@ SPEC_FUNCTION upgrade_lc_header
     bltu    s6, t0, 98f
     mv      a0, s5
     mv      a1, t0
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 32)
     mv      a0, s5
     mv      a1, s1
     li      a2, 112
@@ -884,7 +884,7 @@ SPEC_FUNCTION lc_object
     slli    a1, a1, 5
     mv      a0, s6
     add     s6, s6, a1
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 80)
     slli    a2, s9, 5
     mv      a0, s6
     mv      a1, s10
@@ -981,7 +981,7 @@ SPEC_FUNCTION lc_anchor_header
     call    lantern_copy
     addi    a0, s5, 28
     li      a1, 96
-    call    lantern_zero
+    ZERO_SPAN a0, a1, (88 + 16)
     li      t0, 100
     sw      t0, 24(s5)
     addi    t0, s6, 24 + 100

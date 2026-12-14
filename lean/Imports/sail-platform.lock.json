@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/bitminetech/asm-crypto",
+  "commit": "160e3959870a236ec4affc7b8c9d89bd58dbb77e",
+  "license": "BSD-2-Clause",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "sha256": {
+    "LeanRV64D/RiscvExtras.lean": "fe2cd0410d6af4770e4bdd8b1820c9735eeb52b00f53052d5dfc67fc72f0ac93"
+  }
+}

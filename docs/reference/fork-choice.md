@@ -125,7 +125,7 @@ lantern_get_forkchoice_store(anchor_state, anchor_block, config, room, scratch, 
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
 - Scratch: S(0).
 
 ### ABI
@@ -291,8 +291,18 @@ lantern_get_current_slot(store, out) -> status
 - `LANTERN_OK`: `out` holds the slot.
 - `LANTERN_INVALID_OVERFLOW`: `time_ms` is before `genesis_time_ms`.
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`).
+- Pass a valid, writable, 8-byte aligned, non-wrapping 8-byte `u64` buffer `out` (`out % 8 == 0`, `Fits out 8`).
+- Keep `store` (`2224` bytes) and `out` (`8` bytes) byte-disjoint (`Apart store 2224 out 8`).
+- Ensure `store.config.SLOT_DURATION_MS` (64-bit unsigned integer at `store + 416`) is nonzero.
+
 ### Function does
 
+- Reads `store.time_ms` (at `store + 8`) and `store.genesis_time_ms` (at `store + 16`).
+- If `store.time_ms < store.genesis_time_ms`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without modifying `out` or any other memory.
+- Otherwise, reads `store.config.SLOT_DURATION_MS` (at `store + 416`), writes `(store.time_ms - store.genesis_time_ms) // store.config.SLOT_DURATION_MS` as a little-endian 64-bit unsigned integer to `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -309,6 +319,16 @@ lantern_get_current_slot(store, out) -> status
 - Symbol: `lantern_<fork>_get_current_slot` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_current_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCurrentSlot.lean`: `Lantern.Reference.GetCurrentSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.getCurrentSlot`), with `Lantern.Reference.GetCurrentSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_current_slot.Equal`): `Lantern.X86_64.lantern_get_current_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_current_slot.Equal`): `Lantern.ARM64.lantern_get_current_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_current_slot.Equal`): `Lantern.RISCV64.lantern_get_current_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 0`).
 
 ## Function `lantern_get_current_store_epoch`
 
@@ -331,6 +351,11 @@ lantern_get_current_store_epoch(store, out) -> status
 
 - As lantern_get_current_slot.
 
+### Caller must
+
+- `store` points to an 8-byte aligned, non-wrapping `Store` buffer (fixed header `STORE_FIXED = 2224` bytes) with nonzero `store.config.SLOT_DURATION_MS`.
+- `out` points to an 8-byte aligned, non-wrapping 8-byte `u64` output buffer, byte-disjoint from `store`.
+
 ### Function does
 
 
@@ -349,6 +374,16 @@ lantern_get_current_store_epoch(store, out) -> status
 - Symbol: `lantern_<fork>_get_current_store_epoch` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_current_store_epoch` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetCurrentStoreEpoch.lean`: `Lantern.Reference.GetCurrentStoreEpoch.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.getCurrentStoreEpoch`, `EthLib.Consensus.Store.getCurrentSlot`, `EthLib.Consensus.computeSlotAtTimeMs`, `EthLib.Consensus.computeEpochAtSlot`), with `Lantern.Reference.GetCurrentStoreEpoch.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_current_store_epoch.Equal`): `Lantern.X86_64.lantern_get_current_store_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_current_store_epoch.Equal`): `Lantern.ARM64.lantern_get_current_store_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_current_store_epoch.Equal`): `Lantern.RISCV64.lantern_get_current_store_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
 
 ## Function `lantern_get_ancestor`
 
@@ -695,7 +730,7 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 400 bytes on x86-64 (return address included), 400 bytes on ARM64, 400 bytes on RISC-V; gloas: 432 bytes on each.
+- Stack of its own: 416 bytes on x86-64 (return address included), 416 bytes on ARM64, 400 bytes on RISC-V; gloas: 432 bytes on each.
 - Scratch: that of lantern_state_transition, and S(2) with n the node count of the store, for get_head; gloas: S(4) for get_head.
 - Gloas: one more list of L(n) at the end, with n the validators of `state` before the block, for the members of the committees; and at least S(4) of them, for lantern_boost_committee. The store has a `StoreValidator` entry for each of those validators.
 
@@ -941,7 +976,14 @@ lantern_is_valid_terminal_pow_block(block, parent, config, out) -> status
 
 ### Caller must
 
-- `config` is the store's copy, made by lantern_get_forkchoice_store.
+- `block` and `parent` are 8-byte aligned, non-wrapping 96-byte `PowBlock` buffers (`block % 8 = 0`, `Fits block 96`, `parent % 8 = 0`, `Fits parent 96`), with `total_difficulty` (`Uint256`: 32 bytes, little endian) at byte offset `64`.
+- `config` is an 8-byte aligned, non-wrapping 1928-byte [`Config`](helpers.md#type-config) buffer (`config % 8 = 0`, `Fits config 1928`), with `TERMINAL_TOTAL_DIFFICULTY` (`Uint256`: 32 bytes, little endian) at byte offset `952`.
+- `out` is a writable, 8-byte aligned, non-wrapping 8-byte `u64` output buffer (`out % 8 = 0`, `Fits out 8`), disjoint from `block`, `parent`, and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Calls `lantern_u256_lo(block + 64, config + 952)` and `lantern_u256_lo(parent + 64, config + 952)` (`callees := ["lantern_u256_lo"]`), computes `(!block_lo) && parent_lo` matching `EthLib.Consensus.ForkChoice.Handlers.isValidTerminalPowBlock` (`expectedValid_eq_u256Lo`), writes `1` or `0` as an 8-byte little-endian `u64` to `out`, leaves all other non-stack memory unchanged, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -950,7 +992,7 @@ lantern_is_valid_terminal_pow_block(block, parent, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 72 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -958,6 +1000,16 @@ lantern_is_valid_terminal_pow_block(block, parent, config, out) -> status
 - Symbol: `lantern_<fork>_is_valid_terminal_pow_block` in the object of bellatrix, with `_` before it on macOS; `lantern_is_valid_terminal_pow_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `block`, `parent`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsValidTerminalPowBlock.lean`: `Lantern.Reference.IsValidTerminalPowBlock.spec` backed by `ImportedEthLib` (`EthLib.Consensus.ForkChoice.Handlers.isValidTerminalPowBlock`, `expectedValid_eq_u256Lo`), with `Lantern.Reference.IsValidTerminalPowBlock.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_u256_lo"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_valid_terminal_pow_block.Equal`): `Lantern.X86_64.lantern_is_valid_terminal_pow_block.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 75`, `stackBound = 72`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_valid_terminal_pow_block.Equal`): `Lantern.ARM64.lantern_is_valid_terminal_pow_block.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 83`, `stackBound = 64`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_valid_terminal_pow_block.Equal`): `Lantern.RISCV64.lantern_is_valid_terminal_pow_block.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 96`, `stackBound = 64`).
 
 ## Function `lantern_validate_on_attestation`
 
@@ -1787,7 +1839,7 @@ lantern_filter_tree(store, scratch) -> (status, flags, justified)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -1854,9 +1906,17 @@ lantern_is_proposer_equivocation(store, node) -> flag
 | `store` | input | [`Store`](fork-choice.md#type-store) |
 | `node` | input | u64 in a register: the index of a node |
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`), with 8-byte aligned `blocksPartOffset` (`store + 264`, `blocksPartOffset >= 2224`, `blocksPartOffset % 8 == 0`) and a valid, readable, non-wrapping `store.blocks` array at `store + blocksPartOffset` of `blocksCount * blockNodeSize(preset)` bytes (`576` bytes per `BlockNode` on mainnet, `328` on minimal).
+- Pass `node < blocksCount`.
+- Ensure `store.blocks` has pairwise distinct `BlockNode.root` values over `0 ..< blocksCount`.
+
 ### Function does
 
-- Returns 1 when more than one node has the proposer index and the slot of `node`, else 0.
+- Reads `blocksPartOffset` (`store + 264`), computes `target_node = store + blocksPartOffset + node * blockNodeSize(preset)`, reads `target_proposer = BlockNode.proposer_index` (`target_node + 72`) and `target_slot = BlockNode.slot` (`target_node + 64`), and reads `blocksCount` (`store + 272`) and `blocksPartOffset` (`store + 264`).
+- Scans `i = 0 ..< blocksCount`: for each node at `store + blocksPartOffset + i * blockNodeSize(preset)`, reads `BlockNode.proposer_index` (`+72`), and if `proposer_index == target_proposer`, reads `BlockNode.slot` (`+64`) and increments `matches` when `slot == target_slot`.
+- Returns `1` when `matches > 1` (more than one node has the proposer index and slot of `node`), else `0`.
 - The spec scans `store.blocks`; lantern scans the nodes of the store.
 
 ### Function never
@@ -1877,6 +1937,16 @@ lantern_is_proposer_equivocation(store, node) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `node`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsProposerEquivocation.lean`: `Lantern.Reference.IsProposerEquivocation.spec` backed by `ImportedEthLib` (`EthLib.Consensus.ForkChoice.ProposerHead.isProposerEquivocation` / `EthLib.Consensus.Store.isProposerEquivocation`) via `Lantern.Reference.IsProposerEquivocation.isProposerEquivocation_eq_expectedBool`, with `Lantern.Reference.IsProposerEquivocation.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_proposer_equivocation.Equal`): `Lantern.X86_64.lantern_is_proposer_equivocation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * blocksCount + 15`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_proposer_equivocation.Equal`): `Lantern.ARM64.lantern_is_proposer_equivocation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 14`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_proposer_equivocation.Equal`): `Lantern.RISCV64.lantern_is_proposer_equivocation.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 15`, `stackBound = 0`).
+
 ## Function `lantern_is_valid_dependent_root`
 
 is_valid_dependent_root of the gloas fork choice.
@@ -1896,9 +1966,16 @@ lantern_is_valid_dependent_root(store, node, dependent_slot, head) -> flag
 | `dependent_slot` | input | u64 in a register |
 | `head` | input | u64 in a register: the index of the node of get_head(store) |
 
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`), with 8-byte aligned `blocksPartOffset` (`store + 264`, `blocksPartOffset >= 2224`, `blocksPartOffset % 8 == 0`) and a valid, readable, non-wrapping `store.blocks` array at `store + blocksPartOffset` of `blocksCount * blockNodeSize(preset)` bytes (`576` bytes per `BlockNode` on mainnet, `328` on minimal).
+- Pass `node < blocksCount`, `head < blocksCount`, and `dependent_slot < 2^64`.
+- Ensure `store.blocks` has pairwise distinct `BlockNode.root` values over `0 ..< blocksCount`, and consistent `BlockNode.parent` indices (`node_i.parent == node ↔ node_i.parent_root == store.blocks[node].root`).
+
 ### Function does
 
-- Returns 1 when `node` is `head`, or a node whose parent is `node` has a slot above `dependent_slot`, else 0.
+- If `node == head`, returns `1` immediately.
+- Otherwise reads `blocksCount` (`store + 272`) and `blocksPartOffset` (`store + 264`) and scans `i = 0 ..< blocksCount`: for each node at `store + blocksPartOffset + i * blockNodeSize(preset)`, reads `BlockNode.parent` (`+80`), and if `parent == node`, reads `BlockNode.slot` (`+64`); returns `1` on the first child with `slot > dependent_slot`, or `0` after scanning all nodes.
 - The spec scans `store.blocks`; lantern scans the nodes of the store.
 
 ### Function never
@@ -1918,6 +1995,16 @@ lantern_is_valid_dependent_root(store, node, dependent_slot, head) -> flag
 - Symbol: `lantern_is_valid_dependent_root`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `node`, `dependent_slot`, `head`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsValidDependentRoot.lean`: `Lantern.Reference.IsValidDependentRoot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isValidDependentRoot`, `EthLib.Consensus.Store.getHead`) via `Lantern.Reference.IsValidDependentRoot.isValidDependentRoot_eq_expectedBool`, with `Lantern.Reference.IsValidDependentRoot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_valid_dependent_root.Equal`): `Lantern.X86_64.lantern_is_valid_dependent_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 9`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_valid_dependent_root.Equal`): `Lantern.ARM64.lantern_is_valid_dependent_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * blocksCount + 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_valid_dependent_root.Equal`): `Lantern.RISCV64.lantern_is_valid_dependent_root.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * blocksCount + 8`, `stackBound = 0`).
 
 ## Function `lantern_head`
 
@@ -2059,6 +2146,16 @@ lantern_on_tick_per_slot(store, time_ms)
 - Symbol: `lantern_on_tick_per_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `time_ms`.
+
+### Reference
+
+- `lean/Reference/LanternReference/OnTickPerSlot.lean`: `Lantern.Reference.OnTickPerSlot.spec` backed by `EthLib.Consensus.ForkChoice.Handlers.onTickPerSlot` across both presets (`mainnet` and `minimal`) and tail-calling verified `lantern_update_checkpoints`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_on_tick_per_slot.Equal`): `Lantern.X86_64.lantern_on_tick_per_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 43`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_on_tick_per_slot.Equal`): `Lantern.ARM64.lantern_on_tick_per_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 45`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal`): `Lantern.RISCV64.lantern_on_tick_per_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 52`, `stackBound = 0`).
 
 ## Function `lantern_payload_vote`
 
@@ -2249,9 +2346,13 @@ lantern_u256_lo(a, b) -> flag
 | `a` | input | Uint256: 32 bytes, little endian |
 | `b` | input | Uint256: 32 bytes, little endian |
 
+### Caller must
+
+- Pass 8-byte aligned pointers `a` and `b`, each backed by 32 readable bytes.
+
 ### Function does
 
-- Returns 1 when `a` is below `b`, else 0.
+- Reads 32 little-endian bytes at `a` and 32 little-endian bytes at `b` as `EthLib.Base.U256` values (`EthLib.Base.ByteOrder.ofLE`) and returns 1 when `a` is below `b`, else 0.
 
 ### Function never
 
@@ -2272,6 +2373,16 @@ lantern_u256_lo(a, b) -> flag
 - Registers it changes, on ARM64: x0, x2 to x4.
 - Argument order: `a`, `b`.
 
+### Reference
+
+- `lean/Reference/LanternReference/U256Lo.lean`: `Lantern.Reference.U256Lo.spec` backed by `ImportedEthLib` (`EthLib.Base.U256`, `EthLib.Base.ByteOrder.ofLE`), with `Lantern.Reference.U256Lo.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_u256_lo.Equal`): `Lantern.X86_64.lantern_u256_lo.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 27`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_u256_lo.Equal`): `Lantern.ARM64.lantern_u256_lo.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 31`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_u256_lo.Equal`): `Lantern.RISCV64.lantern_u256_lo.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 35`, `stackBound = 0`).
+
 ## Function `lantern_update_checkpoints`
 
 update_checkpoints of the spec.
@@ -2290,10 +2401,14 @@ lantern_update_checkpoints(store, justified, finalized)
 | `justified` | input | `Checkpoint` |
 | `finalized` | input | `Checkpoint` |
 
+### Caller must
+
+- Pass 8-byte aligned, non-wrapping pointers `store` (2224-byte `STORE_FIXED` buffer), `justified` (40-byte `Checkpoint` buffer), and `finalized` (40-byte `Checkpoint` buffer), with `store + 24 .. store + 104` readable and writable and `justified` and `finalized` readable and disjoint from `store + 24 .. store + 104`.
+
 ### Function does
 
-- Sets the store's justified and finalized checkpoints to these when their epochs are higher, as update_checkpoints does.
-- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+- Updates `store.justified_checkpoint` to `justified` when `store.justified_checkpoint.epoch < justified.epoch` and updates `store.finalized_checkpoint` to `finalized` when `store.finalized_checkpoint.epoch < finalized.epoch`, matching `EthLib.Consensus.Store.updateCheckpoints` / `EthLib.Consensus.ForkChoice.Handlers.updateCheckpoints`.
+- Leaves all memory outside `store.justified_checkpoint` and `store.finalized_checkpoint` unchanged.
 
 ### Function never
 
@@ -2313,6 +2428,16 @@ lantern_update_checkpoints(store, justified, finalized)
 - Registers it changes, on ARM64: x3, x16, x17.
 - Argument order: `store`, `justified`, `finalized`.
 
+### Reference
+
+- `lean/Reference/LanternReference/UpdateCheckpoints.lean`: `Lantern.Reference.UpdateCheckpoints.spec` backed by `EthLib.Consensus.ForkChoice.Handlers.updateCheckpoints` / `EthLib.Consensus.Store.updateCheckpoints`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_checkpoints.Equal`): `Lantern.X86_64.lantern_update_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_checkpoints.Equal`): `Lantern.ARM64.lantern_update_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 23`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_checkpoints.Equal`): `Lantern.RISCV64.lantern_update_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 29`, `stackBound = 0`).
+
 ## Function `lantern_update_unrealized_checkpoints`
 
 update_unrealized_checkpoints of the spec.
@@ -2331,10 +2456,16 @@ lantern_update_unrealized_checkpoints(store, justified, finalized)
 | `justified` | input | `Checkpoint` |
 | `finalized` | input | `Checkpoint` |
 
+### Caller must
+
+- Pass an 8-byte aligned, non-wrapping `Store` buffer at `store` (`STORE_FIXED = 2224` bytes, writable on `unrealized_justified_checkpoint` and `unrealized_finalized_checkpoint` at offsets `+104..+184`).
+- Pass 8-byte aligned, non-wrapping 40-byte readable `Checkpoint` buffers at `justified` and `finalized`.
+- Ensure `store` (`STORE_FIXED = 2224` bytes) is byte-disjoint from both `justified` (`40` bytes) and `finalized` (`40` bytes).
+
 ### Function does
 
-- Sets the store's unrealized justified and finalized checkpoints to these when their epochs are higher, as update_unrealized_checkpoints does.
-- Makes every check before it changes `store`, so a call that fails a spec check leaves `store` unchanged ("Invalid calls to handlers must not modify store").
+- Compares `justified.epoch` against `store.unrealized_justified_checkpoint.epoch` and, if higher, copies the 40-byte `justified` checkpoint into `store + 104`, then compares `finalized.epoch` against `store.unrealized_finalized_checkpoint.epoch` and, if higher, copies the 40-byte `finalized` checkpoint into `store + 144`, matching `EthLib.Consensus.Store.updateUnrealizedCheckpoints`.
+- Leaves every byte outside `store + 104 .. store + 184` unchanged.
 
 ### Function never
 
@@ -2353,6 +2484,16 @@ lantern_update_unrealized_checkpoints(store, justified, finalized)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Registers it changes, on ARM64: x3, x16, x17.
 - Argument order: `store`, `justified`, `finalized`.
+
+### Reference
+
+- `lean/Reference/LanternReference/UpdateUnrealizedCheckpoints.lean`: `Lantern.Reference.UpdateUnrealizedCheckpoints.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.updateUnrealizedCheckpoints`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_update_unrealized_checkpoints.Equal`): `Lantern.X86_64.lantern_update_unrealized_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 21`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal`): `Lantern.ARM64.lantern_update_unrealized_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 23`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal`): `Lantern.RISCV64.lantern_update_unrealized_checkpoints.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 29`, `stackBound = 0`).
 
 ## Function `lantern_validate_attestation`
 
@@ -2528,7 +2669,7 @@ lantern_weights(store, weights, flags) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -2757,17 +2898,17 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_get_current_store_epoch`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_ancestor`
 
@@ -2861,9 +3002,9 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_validate_on_attestation`
 
@@ -3013,17 +3154,17 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_valid_dependent_root`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_head`
 
@@ -3045,9 +3186,9 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_payload_vote`
 
@@ -3085,25 +3226,25 @@ The column sidecars of a block: a standalone asm-ssz Value of List[DataColumnSid
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_update_checkpoints`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_update_unrealized_checkpoints`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_validate_attestation`
 

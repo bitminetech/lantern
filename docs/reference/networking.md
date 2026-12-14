@@ -201,7 +201,16 @@ lantern_compute_columns_for_custody_group(custody_group, config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Call on `fulu` or `gloas`; the values of `config` are those of [Type Config](helpers.md#type-config) and `NUMBER_OF_COLUMNS` (`128` for both `mainnet` and `minimal`) is a preset value.
+- Pass valid, 8-byte aligned, non-wrapping pointers `custody_group` (8 readable bytes), `config` (1928 readable bytes `CONFIG_SIZE`), and `out` (`out.size` writable bytes at `out + 0` with `out.size >= 8`), with `out` byte-disjoint from `custody_group` and `config` (`Apart`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `NUMBER_OF_CUSTODY_GROUPS` (`G`) at `config + 296` and `custody_group` (`g`) at `custody_group + 0`, matching `EthLib.Consensus.DataAvailability.Custody.computeColumnsForCustodyGroup`.
+- If `g >= G`, leaves memory unchanged and returns `LANTERN_INVALID_CUSTODY_GROUP` (`42`).
+- Otherwise computes `count = 128 / G`, reads `out.size` at `out + 0`, and if `out.size < 24 + 8 * count`, leaves memory unchanged and returns `LANTERN_BUFFER_TOO_SMALL` (`1`).
+- Otherwise writes `out.offset = 24` at `out + 8`, `out.count = count` at `out + 16`, and each 64-bit column index `G * i + g` at `out + 24 + 8 * i` for `0 <= i < count`, leaves all other memory unchanged (preserving `out.size` at `out + 0`), and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -218,6 +227,16 @@ lantern_compute_columns_for_custody_group(custody_group, config, out) -> status
 - Symbol: `lantern_<fork>_compute_columns_for_custody_group` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_columns_for_custody_group` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `custody_group`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeColumnsForCustodyGroup.lean`: `Lantern.Reference.ComputeColumnsForCustodyGroup.spec` backed by `EthLib.Consensus.DataAvailability.Custody.computeColumnsForCustodyGroup` (`EthLib.Consensus.Config.NUMBER_OF_CUSTODY_GROUPS`, `EthLib.Consensus.Preset.NUMBER_OF_COLUMNS = 128`), with `Lantern.Reference.ComputeColumnsForCustodyGroup.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_columns_for_custody_group.Equal`): `Lantern.X86_64.lantern_compute_columns_for_custody_group.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 661`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_columns_for_custody_group.Equal`): `Lantern.ARM64.lantern_compute_columns_for_custody_group.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 23 + 4 * (128 / custodyGroups m a)`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_columns_for_custody_group.Equal`): `Lantern.RISCV64.lantern_compute_columns_for_custody_group.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17 + 5 * (128 / custodyGroups m a)`, `stackBound = 0`).
 
 ## Function `lantern_compute_subnet_for_data_column_sidecar`
 
@@ -244,7 +263,16 @@ lantern_compute_subnet_for_data_column_sidecar(column_index, config, out) -> sta
 
 ### Caller must
 
+- Call only on the Fulu or Gloas fork (`fulu` or `gloas`).
+- Pass a valid, readable 8-byte pointer `column_index` aligned to 8 bytes (`column_index % 8 == 0`, `Fits column_index 8`), a valid, readable `CONFIG_SIZE`-byte (`1928`-byte) pointer `config` aligned to 8 bytes (`config % 8 == 0`, `Fits config 1928`), and a valid, writable 8-byte pointer `out` aligned to 8 bytes (`out % 8 == 0`, `Fits out 8`).
+- Keep `out` disjoint from `column_index` (`Apart out 8 column_index 8`) and disjoint from `config` (`Apart out 8 config 1928`).
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+
+### Function does
+
+- Reads the 64-bit `DATA_COLUMN_SIDECAR_SUBNET_COUNT` field from `config` at byte offset `312`.
+- If the subnet count is `0`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without modifying `out` or any other memory.
+- Otherwise, reads the 64-bit `column_index`, writes `(column_index % subnet_count)` as a little-endian 64-bit unsigned integer to `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -261,6 +289,16 @@ lantern_compute_subnet_for_data_column_sidecar(column_index, config, out) -> sta
 - Symbol: `lantern_<fork>_compute_subnet_for_data_column_sidecar` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_subnet_for_data_column_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `column_index`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeSubnetForDataColumnSidecar.lean`: `Lantern.Reference.ComputeSubnetForDataColumnSidecar.spec` backed by `ImportedEthLib` (`EthLib.Consensus.computeSubnetForDataColumnSidecar`), with `Lantern.Reference.ComputeSubnetForDataColumnSidecar.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_subnet_for_data_column_sidecar.Equal`): `Lantern.X86_64.lantern_compute_subnet_for_data_column_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_subnet_for_data_column_sidecar.Equal`): `Lantern.ARM64.lantern_compute_subnet_for_data_column_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_subnet_for_data_column_sidecar.Equal`): `Lantern.RISCV64.lantern_compute_subnet_for_data_column_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_verify_data_column_sidecar_inclusion_proof`
 
@@ -415,7 +453,16 @@ lantern_compute_subnet_for_blob_sidecar(blob_index, config, out) -> status
 
 ### Caller must
 
+- Call only on the Deneb or Electra fork (`deneb` or `electra`).
+- Pass a valid, readable 8-byte pointer `blob_index` aligned to 8 bytes (`blob_index % 8 == 0`, `Fits blob_index 8`), a valid, readable `CONFIG_SIZE`-byte (`1928`-byte) pointer `config` aligned to 8 bytes (`config % 8 == 0`, `Fits config 1928`), and a valid, writable 8-byte pointer `out` aligned to 8 bytes (`out % 8 == 0`, `Fits out 8`).
+- Keep `out` disjoint from `blob_index` (`Apart out 8 blob_index 8`) and disjoint from `config` (`Apart out 8 config 1928`).
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+
+### Function does
+
+- Reads the 64-bit `BLOB_SIDECAR_SUBNET_COUNT` field from `config` at byte offset `1032` in Deneb or `BLOB_SIDECAR_SUBNET_COUNT_ELECTRA` at byte offset `1040` in Electra.
+- If the subnet count is `0`, returns `LANTERN_INVALID_OVERFLOW` (`4`) without modifying `out` or any other memory.
+- Otherwise, reads the 64-bit `blob_index`, writes `(blob_index % subnet_count)` as a little-endian 64-bit unsigned integer to `out`, and returns `LANTERN_OK` (`0`).
 
 ### Function never
 
@@ -432,6 +479,16 @@ lantern_compute_subnet_for_blob_sidecar(blob_index, config, out) -> status
 - Symbol: `lantern_<fork>_compute_subnet_for_blob_sidecar` in the object of deneb to electra, with `_` before it on macOS; `lantern_compute_subnet_for_blob_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `blob_index`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeSubnetForBlobSidecar.lean`: `Lantern.Reference.ComputeSubnetForBlobSidecar.spec` backed by `ImportedEthLib` (`EthLib.Consensus.computeSubnetForBlobSidecar`), with `Lantern.Reference.ComputeSubnetForBlobSidecar.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_subnet_for_blob_sidecar.Equal`): `Lantern.X86_64.lantern_compute_subnet_for_blob_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_subnet_for_blob_sidecar.Equal`): `Lantern.ARM64.lantern_compute_subnet_for_blob_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_subnet_for_blob_sidecar.Equal`): `Lantern.RISCV64.lantern_compute_subnet_for_blob_sidecar.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 0`).
 
 ## Function `lantern_verify_blob_sidecar_inclusion_proof`
 
@@ -467,7 +524,7 @@ lantern_verify_blob_sidecar_inclusion_proof(sidecar, out) -> status
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 
@@ -521,6 +578,16 @@ lantern_compute_fork_version(epoch, config, out) -> status
 - Symbol: `lantern_<fork>_compute_fork_version` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_fork_version` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `epoch`, `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeForkVersion.lean`: `Lantern.Reference.ComputeForkVersion.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Config.computeForkVersion` / `EthLib.Consensus.ForkSchedule.computeForkVersion`), with `Lantern.Reference.ComputeForkVersion.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_fork_version.Equal`): `Lantern.X86_64.lantern_compute_fork_version.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 50`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_fork_version.Equal`): `Lantern.ARM64.lantern_compute_fork_version.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 49`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_fork_version.Equal`): `Lantern.RISCV64.lantern_compute_fork_version.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 50`, `stackBound = 0`).
 
 ## Function `lantern_compute_fork_digest`
 
@@ -596,6 +663,15 @@ lantern_compute_attestation_subnet_prefix_bits(config, out) -> status
 ### Caller must
 
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- `config` points to an 8-byte aligned, non-wrapping `Config` buffer (`1928` bytes) with `u64` at `config + 1128` (`ATTESTATION_SUBNET_COUNT`) equal to `64`.
+- `out` points to an 8-byte aligned, non-wrapping 8-byte `u64` output buffer, byte-disjoint from `config`.
+
+### Function does
+
+- Reads the `u64` `ATTESTATION_SUBNET_EXTRA_BITS` field at `config + 368` (`8` bytes).
+- Computes `ceillog2(64) + ATTESTATION_SUBNET_EXTRA_BITS = 6 + ATTESTATION_SUBNET_EXTRA_BITS`.
+- On no overflow (`< 2^64`), writes the sum as a `u64` to `out` and returns `LANTERN_OK` (`0`).
+- On `u64` overflow (`>= 2^64`), leaves `out` unmodified and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -612,6 +688,19 @@ lantern_compute_attestation_subnet_prefix_bits(config, out) -> status
 - Symbol: `lantern_<fork>_compute_attestation_subnet_prefix_bits` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_attestation_subnet_prefix_bits` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.Gossip.computeAttestationSubnetPrefixBits` (`EthLib.Networking.Gossip.Subnet`, `ImportedEthLib`).
+- Lean contract: `LanternReference.ComputeAttestationSubnetPrefixBits` (`Lantern.Reference.ComputeAttestationSubnetPrefixBits.spec`, `Lantern.Reference.ComputeAttestationSubnetPrefixBits.capacity`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.ComputeAttestationSubnetPrefixBits` (`Lantern.Reference.ComputeAttestationSubnetPrefixBits`).
+- x86-64: `Lantern.X86_64.lantern_compute_attestation_subnet_prefix_bits.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compute_attestation_subnet_prefix_bits.Equal`, `x86lean` `X86.step`).
+- ARM64: `Lantern.ARM64.lantern_compute_attestation_subnet_prefix_bits.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compute_attestation_subnet_prefix_bits.Equal`, `Arm64.Trusted.ISA`).
+- RISC-V: `Lantern.RISCV64.lantern_compute_attestation_subnet_prefix_bits.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compute_attestation_subnet_prefix_bits.Equal`, Sail `LeanRV64D` `stepScalar`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_compute_attestation_subnet_prefix_bits`.
 
 ## Function `lantern_compute_min_epochs_for_block_requests`
 
@@ -637,7 +726,16 @@ lantern_compute_min_epochs_for_block_requests(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Invoke one of the `phase0` to `gloas` fork objects (`Fork.phase0` through `Fork.gloas`).
+- Pass a readable [`Config`](helpers.md#type-config) struct pointer `config` (1928 bytes, 8-byte aligned, `config % 8 == 0`, `Fits config 1928`) whose values follow [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Pass a writable 8-byte `out` pointer (`out % 8 == 0`, `Fits out 8`) disjoint from `[config, config + 1928)` (`Apart config 1928 out 8`), and satisfy the core ABI entry contract (`LanternProofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`).
+
+### Function does
+
+- On `phase0` through `fulu` (`a.fork != .gloas`): reads `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`u64` at `config + 128`) and `CHURN_LIMIT_QUOTIENT` (`u64` at `config + 160`) and computes `MIN_VALIDATOR_WITHDRAWABILITY_DELAY + CHURN_LIMIT_QUOTIENT // 2` via checked `u64` addition (`EthLib.Consensus.Config.computeMinEpochsForBlockRequests`).
+- On `gloas` (`a.fork == .gloas`): reads `CHURN_LIMIT_QUOTIENT_GLOAS` (`u64` at `config + 1368`), `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` (`u64` at `config + 1376`), and (when intermediate arithmetic does not overflow and the denominator is nonzero) `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`u64` at `config + 128`), and computes `MIN_VALIDATOR_WITHDRAWABILITY_DELAY + ((3 * CHURN_LIMIT_QUOTIENT_GLOAS * CONSOLIDATION_CHURN_LIMIT_QUOTIENT) // (2 * CONSOLIDATION_CHURN_LIMIT_QUOTIENT + 3 * CHURN_LIMIT_QUOTIENT_GLOAS)) // 2` via checked `u64` arithmetic (`EthLib.Consensus.Config.computeMinEpochsForBlockRequests`).
+- If checked arithmetic succeeds (`< 2^64` and nonzero denominator on `gloas`), writes the resulting `u64` in little-endian to `out`, leaves all bytes outside `[out, out + 8)` unchanged, and returns `LANTERN_OK` (`0`).
+- If any intermediate multiplication/addition overflows `u64`, the final sum overflows `u64`, or the `gloas` denominator is `0`, leaves all bytes in memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -654,6 +752,16 @@ lantern_compute_min_epochs_for_block_requests(config, out) -> status
 - Symbol: `lantern_<fork>_compute_min_epochs_for_block_requests` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_compute_min_epochs_for_block_requests` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMinEpochsForBlockRequests.lean`: `Lantern.Reference.ComputeMinEpochsForBlockRequests.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Config.computeMinEpochsForBlockRequests`), with `Lantern.Reference.ComputeMinEpochsForBlockRequests.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_min_epochs_for_block_requests.Equal`): `Lantern.X86_64.lantern_compute_min_epochs_for_block_requests.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.fork == .gloas then 22 else 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_min_epochs_for_block_requests.Equal`): `Lantern.ARM64.lantern_compute_min_epochs_for_block_requests.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.fork == .gloas then 21 else 7`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_min_epochs_for_block_requests.Equal`): `Lantern.RISCV64.lantern_compute_min_epochs_for_block_requests.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = if a.fork = .gloas then 22 else 8`, `stackBound = 0`).
 
 ## Function `lantern_max_compressed_len`
 
@@ -677,6 +785,16 @@ lantern_max_compressed_len(n, out) -> status
 - `LANTERN_OK`: `out` holds the length.
 - `LANTERN_INVALID_OVERFLOW`: the length does not fit in a u64.
 
+### Caller must
+
+- Pass 8-byte aligned, non-wrapping pointers `n` (8-byte readable `u64`) and `out` (8-byte writable `u64`) that are byte-disjoint (`Apart a.n 8 a.out 8`), obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller stack frame.
+
+### Function does
+
+- Reads the `u64` value at `n` and calls `lantern_compressed_len` to compute `32 + n + n // 6`.
+- If it fits in a `u64`, writes the 8-byte `u64` length to `out` and returns `LANTERN_OK` (`0`).
+- On 64-bit overflow, leaves `out` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
+
 ### Function never
 
 - Makes an OS call.
@@ -692,6 +810,19 @@ lantern_max_compressed_len(n, out) -> status
 - Symbol: `lantern_<fork>_max_compressed_len` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_max_compressed_len` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `n`, `out`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.ReqResp.Encoding.maxCompressedLen`.
+- Lean contract: `LanternReference.MaxCompressedLen` (`Lantern.Reference.MaxCompressedLen.spec`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.MaxCompressedLen` (`Lantern.Reference.MaxCompressedLen`).
+- **x86-64** (`LanternProofs.X86_64.lantern_max_compressed_len.Equal`): `Lantern.X86_64.lantern_max_compressed_len.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15`, `stackBound = 16`).
+- **ARM64** (`LanternProofs.ARM64.lantern_max_compressed_len.Equal`): `Lantern.ARM64.lantern_max_compressed_len.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 17`, `stackBound = 32`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_max_compressed_len.Equal`): `Lantern.RISCV64.lantern_max_compressed_len.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6 + (if 2 ^ 64 ≤ n + 32 then 6 else 8) + (if 2 ^ 64 ≤ boundNat n then 5 else 7)`, `stackBound = 32`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_max_compressed_len`.
 
 ## Function `lantern_max_message_size`
 
@@ -718,6 +849,13 @@ lantern_max_message_size(config, out) -> status
 ### Caller must
 
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Pass 8-byte aligned, non-wrapping pointers `config` (1928-byte readable [`Config`](helpers.md#type-config)) and `out` (8-byte writable `u64`) that are byte-disjoint (`Apart a.config 1928 a.out 8`), obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller stack frame.
+
+### Function does
+
+- Reads the `u64` field `MAX_PAYLOAD_SIZE` at offset `336` of `config` and calls `lantern_compressed_len` to compute `32 + n + n // 6`.
+- If `lantern_compressed_len` succeeds and adding `1024` fits in a `u64`, takes `max(..., 1048576)`, writes the 8-byte `u64` size to `out`, and returns `LANTERN_OK` (`0`).
+- On 64-bit overflow, leaves `out` unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -734,6 +872,19 @@ lantern_max_message_size(config, out) -> status
 - Symbol: `lantern_<fork>_max_message_size` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_max_message_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.ReqResp.Encoding.maxMessageSize`.
+- Lean contract: `LanternReference.MaxMessageSize` (`Lantern.Reference.MaxMessageSize.spec`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.MaxMessageSize` (`Lantern.Reference.MaxMessageSize`).
+- **x86-64** (`LanternProofs.X86_64.lantern_max_message_size.Equal`): `Lantern.X86_64.lantern_max_message_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 20`, `stackBound = 16`).
+- **ARM64** (`LanternProofs.ARM64.lantern_max_message_size.Equal`): `Lantern.ARM64.lantern_max_message_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 22`, `stackBound = 32`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_max_message_size.Equal`): `Lantern.RISCV64.lantern_max_message_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6 + (if 2 ^ 64 ≤ maxPayloadSizeAt m a.config + 32 then 6 else 8) + (if 2 ^ 64 ≤ boundNat (maxPayloadSizeAt m a.config) then 5 else if 2 ^ 64 ≤ framedNat (maxPayloadSizeAt m a.config) then 7 else if 1048576 ≤ framedNat (maxPayloadSizeAt m a.config) then 11 else 12)`, `stackBound = 32`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_max_message_size`.
 
 ## Function `lantern_compute_subscribed_subnet`
 
@@ -856,7 +1007,16 @@ lantern_compute_max_request_blob_sidecars(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- Invoke a `deneb` or `electra` fork object (`Fork.deneb` or `Fork.electra`).
+- Pass a readable [`Config`](helpers.md#type-config) struct pointer `config` (1928 bytes, 8-byte aligned, `Fits config 1928`) whose `NUMBER_OF_COLUMNS` and blob/block fields follow [Type Config](helpers.md#type-config).
+- Pass a writable 8-byte `out` pointer (`out % 8 == 0`, `Fits out 8`) disjoint from `[config, config + 1928)` (`Apart config 1928 out 8`), and satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`).
+
+### Function does
+
+- Reads `MAX_REQUEST_BLOCKS_DENEB` (u64 at `config + 320`) and `MAX_BLOBS_PER_BLOCK` (u64 at `config + 920`, on `deneb`) or `MAX_BLOBS_PER_BLOCK_ELECTRA` (u64 at `config + 208`, on `electra`).
+- Multiplies the two u64 values (`EthLib.Consensus.computeMaxRequestBlobSidecars` in `EthLib.Consensus.DataAvailability.Blob`).
+- If the product is `< 2^64`, writes it as a little-endian `u64` to `out`, leaves all bytes outside `[out, out + 8)` unchanged, and returns `LANTERN_OK` (`0`).
+- If the product is `>= 2^64`, leaves all bytes in memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -873,6 +1033,16 @@ lantern_compute_max_request_blob_sidecars(config, out) -> status
 - Symbol: `lantern_<fork>_compute_max_request_blob_sidecars` in the object of deneb to electra, with `_` before it on macOS; `lantern_compute_max_request_blob_sidecars` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMaxRequestBlobSidecars.lean`: `Lantern.Reference.ComputeMaxRequestBlobSidecars.spec` backed by `ImportedEthLib` (`EthLib.Consensus.DataAvailability.Blob.computeMaxRequestBlobSidecars`), with `Lantern.Reference.ComputeMaxRequestBlobSidecars.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_max_request_blob_sidecars.Equal`): `Lantern.X86_64.lantern_compute_max_request_blob_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 6`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_max_request_blob_sidecars.Equal`): `Lantern.ARM64.lantern_compute_max_request_blob_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_max_request_blob_sidecars.Equal`): `Lantern.RISCV64.lantern_compute_max_request_blob_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
 
 ## Function `lantern_compute_max_request_data_column_sidecars`
 
@@ -898,7 +1068,15 @@ lantern_compute_max_request_data_column_sidecars(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
+- The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` (`128` for both `mainnet` and `minimal`) is a preset value.
+- Pass a valid, readable 1928-byte (`CONFIG_SIZE`) `Config` pointer (`config`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`config % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits config 1928`, `Fits out 8`), and byte-disjoint (`Apart config 1928 out 8`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `MAX_REQUEST_BLOCKS_DENEB` at `config + 320` and computes `MAX_REQUEST_BLOCKS_DENEB * NUMBER_OF_COLUMNS` (`NUMBER_OF_COLUMNS = 128`, matching `EthLib.Consensus.computeMaxRequestDataColumnSidecars`).
+- If the product fits in `u64` (`< 2^64`), writes the 8-byte little-endian product to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+- If the product overflows `u64` (`≥ 2^64`), leaves memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -915,6 +1093,16 @@ lantern_compute_max_request_data_column_sidecars(config, out) -> status
 - Symbol: `lantern_<fork>_compute_max_request_data_column_sidecars` in the object of fulu and gloas, with `_` before it on macOS; `lantern_compute_max_request_data_column_sidecars` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMaxRequestDataColumnSidecars.lean`: `Lantern.Reference.ComputeMaxRequestDataColumnSidecars.spec` backed by `ImportedEthLib` (`EthLib.Consensus.computeMaxRequestDataColumnSidecars`, `EthLib.Consensus.Config.MAX_REQUEST_BLOCKS_DENEB`, `EthLib.Consensus.Preset.NUMBER_OF_COLUMNS = 128`), with `Lantern.Reference.ComputeMaxRequestDataColumnSidecars.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_max_request_data_column_sidecars.Equal`): `Lantern.X86_64.lantern_compute_max_request_data_column_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 7`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_max_request_data_column_sidecars.Equal`): `Lantern.ARM64.lantern_compute_max_request_data_column_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_max_request_data_column_sidecars.Equal`): `Lantern.RISCV64.lantern_compute_max_request_data_column_sidecars.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 8`, `stackBound = 0`).
 
 ## Function `lantern_compute_max_data_column_sidecar_size`
 
@@ -940,7 +1128,15 @@ lantern_compute_max_data_column_sidecar_size(config, out) -> status
 
 ### Caller must
 
-- The values of `config` are those of [Type Config](helpers.md#type-config); `FIELD_ELEMENTS_PER_CELL` is a preset value.
+- The values of `config` are those of [Type Config](helpers.md#type-config); `FIELD_ELEMENTS_PER_CELL` (`64` for both `mainnet` and `minimal`) is a preset value.
+- Pass a valid, readable 1928-byte (`CONFIG_SIZE`) `Config` pointer (`config`) and a valid, writable 8-byte `u64` pointer (`out`), each 8-byte aligned (`config % 8 == 0`, `out % 8 == 0`), fitting within 64-bit address space (`Fits config 1928`, `Fits out 8`), and byte-disjoint (`Apart config 1928 out 8`), with `BLOB_SCHEDULE` count at `config + 400` at most `32` (`BLOB_SCHEDULE_MAX`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with a stack pointer aligned per ABI and non-overlapping code, stack, and writable `out` regions.
+
+### Function does
+
+- Reads the 64-bit little-endian `MAX_BLOBS_PER_BLOCK_ELECTRA` at `config + 208` and `BLOB_SCHEDULE` count at `config + 400`, scans each of the `count` schedule entries (`config + 408 + 16 * i + 8` for `0 <= i < count`) to find `max_blobs`, and computes `56 + max_blobs * 2096` (`56` fixed bytes plus `FIELD_ELEMENTS_PER_CELL * 32 + 48 = 2096` bytes per blob, matching `EthLib.Consensus.DataAvailability.Column.computeMaxDataColumnSidecarSize`).
+- If `56 + max_blobs * 2096` fits in `u64` (`< 2^64`), writes the 8-byte little-endian byte size to `out`, leaves all other memory unchanged, and returns `LANTERN_OK` (`0`).
+- If `max_blobs * 2096` or `56 + max_blobs * 2096` overflows `u64` (`≥ 2^64`), leaves memory unchanged and returns `LANTERN_INVALID_OVERFLOW` (`4`).
 
 ### Function never
 
@@ -957,6 +1153,16 @@ lantern_compute_max_data_column_sidecar_size(config, out) -> status
 - Symbol: `lantern_<fork>_compute_max_data_column_sidecar_size` in the object of gloas, with `_` before it on macOS; `lantern_compute_max_data_column_sidecar_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `config`, `out`.
+
+### Reference
+
+- `lean/Reference/LanternReference/ComputeMaxDataColumnSidecarSize.lean`: `Lantern.Reference.ComputeMaxDataColumnSidecarSize.spec` backed by `ImportedEthLib` (`EthLib.Consensus.DataAvailability.Column.computeMaxDataColumnSidecarSize`, `EthLib.Consensus.Config.MAX_BLOBS_PER_BLOCK_ELECTRA`, `EthLib.Consensus.Config.BLOB_SCHEDULE`, `EthLib.Consensus.Preset.FIELD_ELEMENTS_PER_CELL = 64`), with `Lantern.Reference.ComputeMaxDataColumnSidecarSize.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_compute_max_data_column_sidecar_size.Equal`): `Lantern.X86_64.lantern_compute_max_data_column_sidecar_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 272`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_compute_max_data_column_sidecar_size.Equal`): `Lantern.ARM64.lantern_compute_max_data_column_sidecar_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 208`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_compute_max_data_column_sidecar_size.Equal`): `Lantern.RISCV64.lantern_compute_max_data_column_sidecar_size.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 240`, `stackBound = 0`).
 
 ## Function `lantern_compute_enr_fork_id`
 
@@ -1210,16 +1416,34 @@ lantern_seen_size(room, size) -> status
 ### Returns
 
 - `LANTERN_OK`: `size` holds `SEEN_FIXED` + the bytes of the `index` + `room.keys` * `SeenKey__mem` + `room.bits` * `SeenBits__mem` + `room.blocks` * `SeenBlock__mem` + `room.roots` * `SeenRoot__mem` + `room.header_bytes`.
-- `LANTERN_INVALID_OVERFLOW`: `room.keys` is `SEEN_KEYS_MAX` or more, or the size does not fit in a u64.
+- `LANTERN_INVALID_OVERFLOW`: `room.keys` is `SEEN_KEYS_MAX` or more, or the size does not fit in a u64. The eight output bytes remain unchanged.
+
+### Caller must
+
+- Supply an 8-byte aligned readable 40-byte `room` and an 8-byte aligned writable 8-byte `size`. The accessible extents are established by the caller. All five input words and the original output bytes may be arbitrary.
+- Keep the complete output extent disjoint from the input, the leaf's stack and the loaded instructions and constants. Protect both borrowed regions for the duration of the call.
+- Return through the target's core calling convention. Establish the required CPU features, stack, permissions and immutable instruction mapping before entry.
+- Treat the room values, layout addresses and sizes as public. The caller controls when it invokes sizing and how it releases the result.
+
+### Function does
+
+- Reads the room as five little-endian u64 fields. The index starts with one slot and doubles until its slot count reaches twice the key capacity. The index reserves four bytes per slot rounded up to a whole eight-byte word.
+- Computes the exact total in the Returns section across the full u64 input domain. The header part is last and may have an arbitrary byte extent. Each part starts at an aligned offset.
+- Writes precisely the output word on success and makes no writes on overflow. The result and architectural execution trace depend on the public room values and buffer addresses.
+- Uses the same input layout at application startup and growth, in Seen initialization, and for the temporary Seen created by node work. Startup copies the fixed room from `include/app.inc` and consumes its guaranteed successful result of 26,935,408 bytes. Growth and node work check status before consuming the output. Initialization maps a sizing failure to `LANTERN_BUFFER_TOO_SMALL` before reading the output.
 
 ### Function never
 
-- Makes an OS call.
+- Reads previous output bytes or modifies the input.
+- Calls another function, allocates, or makes an OS call.
 - Keeps a pointer after it returns.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The index loop doubles a slot count at most 32 times before reaching twice the admitted key capacity.
+- Sizing has no scratch or resource context. It reads only the five room words and, on x86-64, the ABI return slot.
+- Architectural trace coverage uses the models' memory, status and retired PC observations. It assumes the hardware executes the instructions in the documented target profiles. Microarchitectural timing is outside that observation model.
 
 ### ABI
 
@@ -1227,6 +1451,36 @@ lantern_seen_size(room, size) -> status
 - Symbol: `lantern_seen_size`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `room`, `size`.
+
+### Reference
+
+- [Lantern.Reference.SeenSize.spec](../../lean/Reference/LanternReference/SeenSize.lean) defines the fixed-layout pointer ABI. Pinned EthLib supplies [consensus Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean#L35), [little-endian decoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean#L71), and [checked u64 arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean). The storage index, strides and bounds come from this document's Seen and SeenRoom layouts.
+
+### Proofs
+
+For each expected statement below, `equal` proves that an admitted call to `lantern_seen_size` executes the bound instruction image through return and implements [the Seen sizing specification](../../lean/Reference/LanternReference/SeenSize.lean). This covers every value of the five room words under the documented pointer ABI and each machine's entry, memory mapping, and ISA conditions. The companion proofs cover non-vacuity and equality of the retired instruction PCs and architectural access traces when the public inputs agree.
+
+| ISA | Expected Lean statement | Instruction bound | Own stack bytes |
+|---|---|---:|---:|
+| x86-64 | [Expected statement](../../tests/runner/lean/Registered/X86_64/lantern_seen_size/Statement.lean) | 170 | 8 |
+| ARM64 | [Expected statement](../../tests/runner/lean/Registered/ARM64/lantern_seen_size/Statement.lean) | 166 | 0 |
+| RISC-V | [Expected statement](../../tests/runner/lean/Registered/RISCV64/lantern_seen_size/Statement.lean) | 140 | 0 |
+
+- The x86-64 proof uses the SysV AMD64 core entry convention, including the readable canonical return address on the aligned stack and a clear direction flag. It checks preservation of XMM, MXCSR, and MMX state. The x86lean state omits the x87 control word and upper YMM/ZMM lanes.
+- The ARM64 proof uses the AAPCS64 core entry convention with aligned SP and the modeled link-register return. It checks preservation of the full SIMD register file and FPSR. The ARM model omits FPCR and SVE state.
+- The RISC-V proof uses LP64D with an aligned stack, an even return address, and the scalar RV64 Sail machine-mode board. Sail fetches the relocated code at a four-byte aligned address. The admitted code, readable bytes and stack placement use scalar RAM in `[0x80000000, 0x100000000)`. The return proof preserves the modeled floating-point registers and FCSR. Linux ELF bytes are checked against that proof image and tested through QEMU or mapped execution. Linux's loader, user-mode virtual memory and OS state lie outside the Sail admission theorem.
+
+The instruction images bind both presets. The linked checker resolves each final symbol address and verifies the instruction bytes and direct caller targets for the applicable ELF, PE, and Mach-O variants. It records the linked and modeled entries and can emit a Lean certificate of admission at those entries with `--placement-proof`. [x86-64 image](../../lean/Models/LanternModels/X86_64/lantern_seen_sizeImage.lean), [ARM64 image](../../lean/Models/LanternModels/ARM64/lantern_seen_sizeImage.lean), [RISC-V image](../../lean/Models/LanternModels/RISCV64/lantern_seen_sizeImage.lean), [linked checker](../../tests/runner/check_seen_size_linked.py).
+
+For either preset, the non-vacuity theorems construct an admitted state for every placement in the corresponding range.
+
+| ISA | Witness placement range |
+|---|---|
+| x86-64 | Entry at or above `0x4000`, with the 149-byte image in the lower canonical half |
+| ARM64 | Four-byte-aligned entry at or above `0x4000`, with all 160 image bytes in the 64-bit address space |
+| RISC-V | Four-byte-aligned entry translated by adding `0x80000000` to the zero-based ELF symbol address. The 256-byte region from this entry fits in scalar Sail RAM, including space for the aligned witness data, stack pointer, and return PC. |
+
+The modeled entry is the linked virtual address on x86-64 and ARM64. The witnesses construct data, stack, and return state for these link-time placements. The runtime admission conditions still apply at the actual execution address.
 
 ## Function `lantern_seen_init`
 
@@ -1261,7 +1515,7 @@ lantern_seen_init(room, seen) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -1387,7 +1641,7 @@ lantern_seen_restore(seen, counts) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -1445,7 +1699,7 @@ lantern_seen_prune(seen, store) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
 - Time: the entries of `keys`, `bits` and `roots`, then the `index`; a `roots` entry below f, the nodes of the store and the entries of `blocks`.
 
 ### ABI
@@ -2158,7 +2412,7 @@ lantern_validate_blob_sidecar_gossip(seen, store, blob_sidecar, current_time_ms,
 
 ### Function does
 
-- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
+- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar with a representable finalized slot gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
 - Writes to seen only after the last check: "If the result is `valid`, update the store as the validation function would".
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
 - `prior_header != header` compares the two headers: their hash_tree_root, then, when those are equal, their decoded bytes, so that a hash collision cannot pass.
@@ -2222,7 +2476,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 
 ### Function does
 
-- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
+- Makes the checks in spec order, but one: the time checks of its block header (not from a future slot, after the finalized slot: lantern_sidecar_time) come first, before the seen check, and again in lantern_header_checks. So an old sidecar with a representable finalized slot gets [IGNORE] whatever seen holds (lantern_seen_prune); an old one that fails a [REJECT] check the spec makes first gets [IGNORE] where the spec gives [REJECT].
 - Writes to seen only after the last check: "If the result is `valid`, update the store as the validation function would".
 - compute_time_at_slot_ms gives UINT64_MAX when the time does not fit in a u64, so such a slot is in the future; is_future_epoch is true when current_time_ms + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is before the genesis time, where the spec's subtraction raises.
 - Gloas: the checks of the sidecar's block (it has been seen, it passed validation) come first, before the seen check, so a sidecar whose key lantern_seen_prune dropped gets [IGNORE]. The bid of the spec's steps is `block_state.latest_execution_payload_bid`: the post-state of a block holds the bid of its body.
@@ -2237,7 +2491,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 ### Limits
 
 - Stack of its own, fulu: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
-- Stack of its own, gloas: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own, gloas: 240 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
 
@@ -2731,43 +2985,72 @@ lantern_finalized_is_ancestor(store, node) -> (status, flag)
 
 ## Function `lantern_finalized_slot`
 
-The first slot of the store's finalized epoch.
+The first slot of the store's finalized epoch, using the configured preset.
 
 ### Signature
 
 ```
-lantern_finalized_slot(store) -> slot
+lantern_finalized_slot(epoch, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `epoch` | input | Pointer to the little-endian u64 `Store.finalized_checkpoint.epoch` |
+| `out` | output | Pointer to a writable little-endian u64 slot |
+
+### Returns
+
+- `LANTERN_OK` (0) after writing the complete slot word.
+
+### Caller must
+
+- Supply an eight-byte-aligned, readable epoch word and an eight-byte-aligned, writable output word. Both extents must fit the address space.
+- Keep the output disjoint from the input, code, constants and callee stack. Keep the input stable and retain exclusive write access to the output until return.
+- When borrowing the epoch from a Store, establish the enclosing extent independently. The epoch starts at Store byte 64. The caller supplies a separate output on its stack.
+- Provide the core ABI entry state and valid return path. The epoch, preset, addresses and result are public. The caller controls scheduling and disclosure of the result.
 
 ### Function does
 
-- Returns compute_start_slot_at_epoch of the finalized epoch, or `UINT64_MAX` when it does not fit in a u64.
-- Reads the config values of the store's copy.
-
+- Replaces all eight output bytes with the checked product of the finalized
+  epoch and `SLOTS_PER_EPOCH` (32 for mainnet, 8 for minimal).
+- Writes `UINT64_MAX` if the product overflows. No successful product is
+  `UINT64_MAX` with either preset.
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Modifies bytes outside the output word.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
+### Effects
+
+- Earlier gossip outcomes take precedence. At a protocol finality check the caller maps the sentinel to `LANTERN_INVALID_OVERFLOW` in the result, preserving Seen. Early sidecar pruning defers this error to the ordered check.
+- A representable finalized slot is an inclusive lower bound for the payload envelope. Blocks and sidecars must be strictly later.
+
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- Retired instructions, including return: at most 9 on x86-64 and 8 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_finalized_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and x86-64: x0, x1; rax, rcx.
-- Argument order: `store`.
+- Argument order: `epoch`, `out`.
+
+### Reference
+
+- The [Lean adapter](../../lean/Reference/LanternReference/FinalizedSlot.lean) maps the checked product from [ETHLIB computeStartSlotAtEpoch](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L85) to the slot word. The maximum unsigned word encodes exactly the overflow outcome for both presets.
+- The [generator](../../tests/generator/finalized_slot.py) supplies independent boundary and guard cases for the [reference replay](../../tests/runner/finalized_slot.lean) and [guarded runner](../../tests/runner/finalized_slot.c). The [caller tests](../../tests/runner/finalized_slot_callers.c) check ordering and preservation in actual gossip operations.
+
+### Proofs
+
+- `equal` establishes the status, exact output and memory frame, permitted accesses, modeled ABI and execution bounds. The two-run claims compare data accesses and retired instruction addresses for the same public inputs. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_finalized_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_finalized_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_finalized_slot/Statement.lean).
+- The [linked-code check](../../tests/runner/check_finalized_slot_linked.py) checks the leaf bytes, epoch address, output location, direct transfer and sentinel comparison. Full proofs of enclosing gossip operations remain separate.
+- The x86-64 model omits the x87 control word and the ARM64 model omits FPCR. RISC-V requires the scalar Sail memory mapping. Runtime loading and executable permissions are caller and loader obligations. The traces describe architectural behavior.
 
 ## Function `lantern_sidecar_time`
 
@@ -2791,7 +3074,12 @@ lantern_sidecar_time(header) -> flag
 
 ### Function does
 
-- Makes the two time checks of lantern_header_checks, so a sidecar they rule out gets [IGNORE] whatever seen holds (lantern_seen_prune).
+- Runs the early future-slot and finalized-slot pruning checks
+  (`lantern_seen_prune`). A future slot or a successfully computed finalized
+  slot at or above the header slot still produces [IGNORE] ahead of Seen.
+- A finalized-slot multiplication overflow returns 0 here. The caller's
+  ordered header check publishes the exception if earlier protocol checks
+  permit reaching the finalized-slot check.
 
 ### Function never
 
@@ -2829,12 +3117,14 @@ lantern_header_checks(header) -> (status, result, parent)
 
 ### Returns
 
-- `LANTERN_OK`: the second value is `LANTERN_VALID`, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT`, the third the parent node.
+- `LANTERN_OK`: the second value is `LANTERN_VALID`, `LANTERN_GOSSIP_IGNORE` or `LANTERN_GOSSIP_REJECT`, the third the parent node. For finalized epoch multiplication overflow it returns `LANTERN_INVALID_OVERFLOW` as the second value and a null third value.
 - `LANTERN_BUFFER_TOO_SMALL`: the scratch is short.
 
 ### Function does
 
-- Makes the checks of the sidecar topics from lantern_is_future_slot to the finalized ancestor, in spec order.
+- Makes the checks of the sidecar topics from `lantern_is_future_slot` to the
+  finalized ancestor, in spec order. On reaching the finalized-slot check it
+  propagates an overflow before comparing against the wire slot.
 
 ### Function never
 
@@ -2871,6 +3161,12 @@ lantern_is_current_or_previous_epoch(store, epoch, current_time_ms) -> flag
 | `store` | input | [`Store`](fork-choice.md#type-store) |
 | `epoch` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
+
+### Caller must
+
+- `store` points to an 8-byte aligned, non-wrapping `Store` (`2224` bytes) with `store.config.SLOT_DURATION_MS > 0`.
+- `epoch` and `current_time_ms` fit in unsigned 64-bit integers (`< 2^64`).
+- `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64 - 1`.
 
 ### Function does
 
@@ -2912,6 +3208,12 @@ lantern_is_future_epoch(store, epoch, current_time_ms) -> flag
 | `epoch` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
 
+### Caller must
+
+- `store` is an 8-byte aligned, non-wrapping `Store` (`2224` bytes) with `store.config.SLOT_DURATION_MS > 0`.
+- `epoch` and `current_time_ms` fit in unsigned 64-bit integers (`< 2^64`).
+- `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64`.
+
 ### Function does
 
 - Returns 1 when the epoch of the slot at `current_time_ms` + `MAXIMUM_GOSSIP_CLOCK_DISPARITY` is below `epoch`, else 0.
@@ -2937,6 +3239,16 @@ lantern_is_future_epoch(store, epoch, current_time_ms) -> flag
 - Registers it changes, on ARM64 and x86-64: x0, x3, x4, x16; rax, rcx, rdx.
 - Argument order: `store`, `epoch`, `current_time_ms`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsFutureEpoch.lean`: `Lantern.Reference.IsFutureEpoch.spec` backed by `EthLib.Consensus.Gossip.Seen` (`EthLib.Consensus.Store.isFutureEpoch`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_future_epoch.Equal`): `Lantern.X86_64.lantern_is_future_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_future_epoch.Equal`): `Lantern.ARM64.lantern_is_future_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 12`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_future_epoch.Equal`): `Lantern.RISCV64.lantern_is_future_epoch.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11`, `stackBound = 0`).
+
 ## Function `lantern_is_future_slot`
 
 is_future_slot of the p2p spec.
@@ -2954,6 +3266,13 @@ lantern_is_future_slot(store, slot, current_time_ms) -> flag
 | `store` | input | [`Store`](fork-choice.md#type-store) |
 | `slot` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
+
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`).
+- Pass `slot` and `current_time_ms` as 64-bit unsigned integers (`slot < 2^64`, `current_time_ms < 2^64`).
+- Ensure `store.config.SLOT_DURATION_MS` (64-bit unsigned integer at `store + 416`) is nonzero.
+- Ensure `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64 - 1` (`MAXIMUM_GOSSIP_CLOCK_DISPARITY` at `store + 640`).
 
 ### Function does
 
@@ -2980,6 +3299,16 @@ lantern_is_future_slot(store, slot, current_time_ms) -> flag
 - Registers it changes, on ARM64 and x86-64: x0, x3, x4, x16, x17; rax, rcx, r8.
 - Argument order: `store`, `slot`, `current_time_ms`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsFutureSlot.lean`: `Lantern.Reference.IsFutureSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isFutureSlot`), with `Lantern.Reference.IsFutureSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_future_slot.Equal`): `Lantern.X86_64.lantern_is_future_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_future_slot.Equal`): `Lantern.ARM64.lantern_is_future_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_future_slot.Equal`): `Lantern.RISCV64.lantern_is_future_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
+
 ## Function `lantern_is_within_slot_range`
 
 is_within_slot_range of the p2p spec.
@@ -2998,6 +3327,13 @@ lantern_is_within_slot_range(store, slot, slot_range, current_time_ms) -> flag
 | `slot` | input | u64 in a register |
 | `slot_range` | input | u64 in a register |
 | `current_time_ms` | input | u64 in a register |
+
+### Caller must
+
+- Pass a valid, readable, 8-byte aligned, non-wrapping `Store` buffer `store` of at least `STORE_FIXED` (`2224`) bytes (`store % 8 == 0`, `Fits store 2224`).
+- Pass `slot`, `slot_range`, and `current_time_ms` as 64-bit unsigned integers (`slot < 2^64`, `slot_range < 2^64`, `current_time_ms < 2^64`).
+- Ensure `store.config.SLOT_DURATION_MS` (u64 at `store + 416`) is nonzero.
+- Ensure `current_time_ms + store.config.MAXIMUM_GOSSIP_CLOCK_DISPARITY < 2^64 - 1` (`MAXIMUM_GOSSIP_CLOCK_DISPARITY` u64 at `store + 640`).
 
 ### Function does
 
@@ -3022,6 +3358,16 @@ lantern_is_within_slot_range(store, slot, slot_range, current_time_ms) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Registers it changes, on ARM64 and x86-64: x0, x4 to x6, x16, x17; rax, r8, r9.
 - Argument order: `store`, `slot`, `slot_range`, `current_time_ms`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsWithinSlotRange.lean`: `Lantern.Reference.IsWithinSlotRange.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isWithinSlotRange`), with `Lantern.Reference.IsWithinSlotRange.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_within_slot_range.Equal`): `Lantern.X86_64.lantern_is_within_slot_range.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 33`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_within_slot_range.Equal`): `Lantern.ARM64.lantern_is_within_slot_range.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_within_slot_range.Equal`): `Lantern.RISCV64.lantern_is_within_slot_range.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 32`, `stackBound = 0`).
 
 ## Function `lantern_is_current_or_next_slot`
 
@@ -3067,6 +3413,16 @@ lantern_is_current_or_next_slot(store, slot, current_time_ms) -> flag
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `slot`, `current_time_ms`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsCurrentOrNextSlot.lean`: `Lantern.Reference.IsCurrentOrNextSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Gossip.Bid.Store.isCurrentOrNextSlot`), with `Lantern.Reference.IsCurrentOrNextSlot.capacity` (`CapacityRulesOutTooSmall`) and `callees := ["lantern_is_within_slot_range"]`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_current_or_next_slot.Equal`): `Lantern.X86_64.lantern_is_current_or_next_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 83`, `stackBound = 56`, composed with `Lantern.X86_64.lantern_is_within_slot_range.equal`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_current_or_next_slot.Equal`): `Lantern.ARM64.lantern_is_current_or_next_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 79`, `stackBound = 48`, composed with `Lantern.ARM64.lantern_is_within_slot_range.equal`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_current_or_next_slot.Equal`): `Lantern.RISCV64.lantern_is_current_or_next_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 96`, `stackBound = 48`, composed with `Lantern.RISCV64.lantern_is_within_slot_range.equal`).
+
 ## Function `lantern_is_past_slot`
 
 is_past_slot of the gloas p2p spec.
@@ -3102,12 +3458,27 @@ lantern_is_past_slot(store, slot, current_time_ms) -> flag
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
+### Caller must
+
+- `store` points to an 8-byte aligned, non-wrapping 2224-byte `Store` buffer (`STORE_FIXED` = `STORE_CONFIG + CONFIG_SIZE`).
+- `slot` and `current_time_ms` are 64-bit unsigned integers passed in ABI registers.
+
 ### ABI
 
 - Role: L1.
 - Symbol: `lantern_is_past_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `slot`, `current_time_ms`.
+
+### Reference
+
+- `lean/Reference/LanternReference/IsPastSlot.lean`: `Lantern.Reference.IsPastSlot.spec` backed by `ImportedEthLib` (`EthLib.Consensus.Store.isPastSlot`), with `Lantern.Reference.IsPastSlot.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_past_slot.Equal`): `Lantern.X86_64.lantern_is_past_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 16`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_past_slot.Equal`): `Lantern.ARM64.lantern_is_past_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_past_slot.Equal`): `Lantern.RISCV64.lantern_is_past_slot.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 14`, `stackBound = 0`).
 
 ## Function `lantern_is_gas_limit_target_compatible`
 
@@ -3132,6 +3503,12 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 - `LANTERN_OK`: the second value is 1 when `gas_limit` is the gas limit the EIP-1559 rule moves `parent_gas_limit` to for `target_gas_limit`, else 0.
 - `LANTERN_INVALID_OVERFLOW`: `parent_gas_limit` + the largest step does not fit in a u64, where the spec's `Uint64` raises.
 
+### Function does
+
+- Computes the EIP-1559 max delta `max_step = saturating_sub(parent_gas_limit // 1024, 1)` (`GAS_LIMIT_ADJUSTMENT_FACTOR = 1024`).
+- Checks `parent_gas_limit + max_step` for 64-bit unsigned overflow; if it overflows `u64`, returns `LANTERN_INVALID_OVERFLOW`.
+- Clamps `target_gas_limit` to `[parent_gas_limit - max_step, parent_gas_limit + max_step]` and returns `(LANTERN_OK, 1)` if `gas_limit` equals the clamped value, else `(LANTERN_OK, 0)`.
+
 ### Function never
 
 - Calls another function.
@@ -3143,6 +3520,11 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
+### Caller must
+
+- Pass `parent_gas_limit`, `gas_limit`, and `target_gas_limit` as 64-bit unsigned integers in the first three integer ABI argument registers (`rdi`, `rsi`, `rdx` on x86-64; `x0`, `x1`, `x2` on ARM64; `a0`, `a1`, `a2` on RISC-V).
+- Satisfy the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller stack frame.
+
 ### ABI
 
 - Role: L1.
@@ -3151,45 +3533,81 @@ lantern_is_gas_limit_target_compatible(parent_gas_limit, gas_limit, target_gas_l
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
 - Argument order: `parent_gas_limit`, `gas_limit`, `target_gas_limit`.
 
+### Reference
+
+- `lean/Reference/LanternReference/IsGasLimitTargetCompatible.lean`: `Lantern.Reference.IsGasLimitTargetCompatible.spec` backed by `ImportedEthLib` (`EthLib.Consensus.isGasLimitTargetCompatible`), with `Lantern.Reference.IsGasLimitTargetCompatible.capacity` (`CapacityRulesOutTooSmall`) and `Lantern.Reference.IsGasLimitTargetCompatible.okFlagMatches`.
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_is_gas_limit_target_compatible.Equal`): `Lantern.X86_64.lantern_is_gas_limit_target_compatible.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 19`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_is_gas_limit_target_compatible.Equal`): `Lantern.ARM64.lantern_is_gas_limit_target_compatible.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 15`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_is_gas_limit_target_compatible.Equal`): `Lantern.RISCV64.lantern_is_gas_limit_target_compatible.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 13`, `stackBound = 0`).
+
 ## Function `lantern_get_builder_bid_limit`
 
-get_builder_bid_limit of the gloas p2p spec.
+Computes the number of bids a Gloas builder may forward for a slot and parent.
 
 ### Signature
 
 ```
-lantern_get_builder_bid_limit(state, builder_index) -> (status, limit)
+lantern_get_builder_bid_limit(state, builder_index, limit) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` of gloas |
-| `builder_index` | input | u64 in a register, below the count of `state.builders` |
+| `state` | input | `BeaconState` of Gloas |
+| `builder_index` | input | Little-endian u64 buffer |
+| `limit` | output | Little-endian u64 buffer |
 
 ### Returns
 
-- `LANTERN_OK`: the second value is saturating_sub(the builder's balance, get_pending_balance_to_withdraw_for_builder) // `ETH_TO_GWEI`.
-- The statuses of lantern_get_pending_balance_to_withdraw_for_builder.
+- `LANTERN_OK`: stores the builder's available balance in whole ether, rounded down.
+- `LANTERN_INVALID_OVERFLOW`: the pending balance exceeds the u64 range. The output remains byte-for-byte unchanged.
+
+### Caller must
+
+- Provide 8-byte-aligned pointers and valid non-wrapping accessible extents. Provide eight readable bytes for `builder_index` and eight writable bytes for `limit`.
+- Provide a well-formed Gloas `BeaconState` for the linked preset. The complete fixed header and the ordered `builders` and `builder_pending_withdrawals` parts fit the stored logical size. The independently granted readable extent covers that size and any trailing capacity.
+- Provide an index below `state.builders.count`. `lantern_validate_execution_payload_bid_gossip` rejects higher indices before invoking this helper.
+- Keep the complete output extent disjoint from both complete input extents, instruction bytes, constants, and the call chain's stack. The two read-only input extents may overlap.
+- Keep the borrowed input and output extents stable against conflicting access through return. Protect the validated builder index and state layout across the enclosing caller's check and use.
+
+### Function does
+
+- Snapshots the builder index in an aligned stack word and calls [`lantern_get_pending_balance_to_withdraw_for_builder`](block-processing.md#function-lantern_get_pending_balance_to_withdraw_for_builder) with a private aligned output word.
+- Propagates a pending balance failure before reading that private result or writing `limit`.
+- Calculates `max(builder.balance - pending_balance, 0) / 1000000000` using unsigned integer division and stores the complete limit on success.
+- Preserves both complete input extents. Only the selected builder balance, the builders PartRef, the builder index, and the pinned callee's pending-balance words are public inputs to the trace and result.
 
 ### Function never
 
-- Writes memory but its own stack.
+- Reads the existing contents of `limit`.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+- Retains a borrowed pointer after return.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Peak call-chain stack, including return storage: 56 bytes on x86-64, 48 bytes on ARM64 and RISC-V.
+- Work is bounded by the two pending lists for the linked preset plus a fixed amount of caller work. The pending payment vector has 64 entries on mainnet and 16 on minimal.
 
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_get_builder_bid_limit`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `state`, `builder_index`.
+- Symbol: `lantern_get_builder_bid_limit`, local to its Gloas object.
+- Convention: core ABI for each ISA.
+- Argument order: `state`, `builder_index`, `limit`. The unsigned status is the sole register result.
+
+### Reference
+
+- [EthLib `getBuilderBidLimit`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Bid.lean#L107), pinned at `1db5572e8a2fe0b0404741f619511cb9f2a496ef`.
+- [Byte adapter and complete ABI contract](../../lean/Reference/LanternReference/GetBuilderBidLimit.lean).
+
+### Proofs
+
+- For the associated Gloas preset, the `equal` theorem assumes the complete ABI entry contract, the ISA memory and register admission conditions, and the exact linked caller and pending-balance callee images. It proves bounded return with the pinned EthLib result, preservation of both input extents and the core ABI-preserved registers, and an unchanged output on overflow.
+- Registered equal, public trace, and control trace statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_builder_bid_limit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_builder_bid_limit/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_builder_bid_limit/Statement.lean).
 
 ## Function `lantern_get_max_payload_gas_limit`
 
@@ -3214,9 +3632,19 @@ lantern_get_max_payload_gas_limit(store, node) -> (status, limit)
 - `LANTERN_INVALID_PARENT_PAYLOAD`: the closest full ancestor's payload is not verified, where the spec's `store.payloads` read raises.
 - `LANTERN_INVALID_OVERFLOW`: the limit does not fit in a u64.
 
+### Caller must
+
+- Call on `gloas` (`EthLib.Base.Fork.glamsterdam <= fk`).
+- Pass an 8-byte aligned, non-wrapping `store` pointer (`Fits a.store STORE_FIXED`, `STORE_FIXED = 2224`) with an 8-byte aligned `blocks` array offset (`blocksPartOffset >= STORE_FIXED`) and `Fits (blocksBase m a) (blocksCount m a * blockNodeSize a.preset)` readable memory, and a valid node index `node < blocksCount m a` whose parent chain strictly decreases (`nodeParent < i` whenever `nodeParent != NODE_NONE`).
+- Satisfy the core ABI entry contract (`Lantern.Proofs.{X86_64,ARM64,RISCV64}.Contract.Admissible`) with stack alignment per ABI and non-overlapping code, stack, and readable regions.
+
 ### Function does
 
-- Walks the nodes from `node` while the parent is a node; is_parent_node_full is the node's `parent_payload`; P is the parent's `gas_limit`, which is its payload's once the payload is verified.
+- Reads `store.blocks` offset (`store + 264`) and starting `node.gas_limit` (`BLOCK_NODE_GAS_LIMIT = 280`), matching `EthLib.Consensus.Store.getMaxPayloadGasLimit`.
+- Walks the `BlockNode` parent chain (`BLOCK_NODE_PARENT = 80`) from `node` while `parent != NODE_NONE` (`2^64 - 1`):
+  - If `node.parent_payload == PAYLOAD_STATUS_FULL` (`1`, `BLOCK_NODE_PARENT_PAYLOAD = 256`), checks the parent node's `payload_verified` (`BLOCK_NODE_PAYLOAD_VERIFIED = 272`). If zero, returns `LANTERN_INVALID_PARENT_PAYLOAD` (`43`); otherwise reads parent's `gas_limit` (`P`), computes `P + saturating_sub(P // 1024, 1)`, and returns `LANTERN_INVALID_OVERFLOW` (`4`) on 64-bit unsigned overflow or `LANTERN_OK` (`0`) with the limit in the second return register (`rdx`, `x1`, `a1`).
+  - Otherwise steps `cur := parent` and repeats.
+- When reaching `parent == NODE_NONE` with no full ancestor, returns `LANTERN_OK` (`0`) with `node.gas_limit` in the second return register.
 
 ### Function never
 
@@ -3232,10 +3660,20 @@ lantern_get_max_payload_gas_limit(store, node) -> (status, limit)
 ### ABI
 
 - Role: L1.
-- Symbol: `lantern_get_max_payload_gas_limit`, local to its object.
+- Symbol: `lantern_get_max_payload_gas_limit`, local to its object (`gloas`, presets `mainnet` and `minimal`).
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
 - Argument order: `store`, `node`.
+
+### Reference
+
+- `lean/Reference/LanternReference/GetMaxPayloadGasLimit.lean`: `Lantern.Reference.GetMaxPayloadGasLimit.spec` backed by `EthLib.Consensus.Store.getMaxPayloadGasLimit` (`getMaxPayloadGasLimit_eq_expectedResult`), with `Lantern.Reference.GetMaxPayloadGasLimit.capacity` (`CapacityRulesOutTooSmall`).
+
+### Proofs
+
+- **x86-64** (`LanternProofs.X86_64.lantern_get_max_payload_gas_limit.Equal`): `Lantern.X86_64.lantern_get_max_payload_gas_limit.{equal, return_limit, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 9 * a.node + 24`, `stackBound = 8`).
+- **ARM64** (`LanternProofs.ARM64.lantern_get_max_payload_gas_limit.Equal`): `Lantern.ARM64.lantern_get_max_payload_gas_limit.{equal, return_limit, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 10 * a.node + 26`, `stackBound = 0`).
+- **RISC-V** (`LanternProofs.RISCV64.lantern_get_max_payload_gas_limit.Equal`): `Lantern.RISCV64.lantern_get_max_payload_gas_limit.{equal, return_limit, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 11 * a.node + 29`, `stackBound = 0`).
 
 ## Function `lantern_is_bid_compatible_with_head`
 
@@ -3434,7 +3872,7 @@ lantern_seen_add_bits(seen, kind, root, a, b, bits, length)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 
@@ -3493,21 +3931,71 @@ lantern_seen_add_key(seen, kind, a, b, c)
 
 ## Function `lantern_seen_bits_room`
 
-The free SeenBits entries of seen.
+Compute how many further 320-byte SeenBits records fit before the block region.
 
 ### Signature
 
 ```
-lantern_seen_bits_room(seen) -> entries
+lantern_seen_bits_room(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
+| `view` | input | Pointer to the 24 bytes beginning at byte 24 of [Seen](#type-seen) |
+| `out` | output | Pointer to one writable little-endian u64 |
+
+The view contains three little-endian u64 words in order. They give the bit region offset, the used bit record count and the block region offset. Both offsets are relative to the enclosing Seen.
+
+### Returns
+
+- `LANTERN_OK` (0) after publishing the room.
+
+### Caller must
+
+- Supply a valid Seen, independently establish its extent, and keep the view readable and stable throughout the call. The keys fit before the bits, and used bit records fit before the block region. See the [geometry predicate](../../lean/Reference/LanternReference/SeenBitsRoom.lean) for the other part bounds.
+- Align both pointers to eight bytes. Keep the output disjoint from Seen, code, constants and the callee stack. Hold exclusive write access to the output until return.
+- Meet the core ABI entry and return conditions. The geometry, pointers and free count are public.
 
 ### Function does
+
+- Divides the gap between offsets by 320, rounding down, and subtracts the used count. The result is the largest number of additional complete records that fit.
+- Replaces all eight output bytes. A full bit region produces zero.
+
+### Function never
+
+- Reads a key or a bit record.
+- Writes outside the output word, calls another function, makes an OS call or retains a pointer.
+
+### Effects
+
+- No external effects. The enclosing Seen stays unchanged.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- Retired instructions including return: 9 on x86-64 and 10 on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_bits_room`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean) defines the logical gossip state. The [adapter](../../lean/Reference/LanternReference/SeenBitsRoom.lean) uses Lantern's local byte layout and ETHLIB checked subtraction and division.
+- The [independent generator](../../tests/generator/seen_bits_room.py) exercises capacity boundaries and padding. The [Lean replay](../../tests/runner/lean/SeenBitsRoomVectors.lean) and [guarded runner](../../tests/runner/seen_bits_room.c) consume the same vectors.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_bits_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_bits_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_bits_room/Statement.lean) cover status, output, memory accesses, frame, modeled ABI, instruction bounds and two-run traces.
+- The [linked checker](../../tests/runner/check_seen_bits_room_linked.py) verifies each fork's call destinations, view displacement, output location, reload and exact body. Enclosing gossip functions have separate proof obligations.
+- The models omit x87 control state and ARM64 FPCR. RISC-V assumes scalar Sail RAM and a mapped two-byte fetch margin beyond the 24-byte body. The loader supplies executable mappings.
+
+## Function does
 
 - Returns the free SeenBits entries.
 
@@ -3700,21 +4188,71 @@ lantern_seen_index(seen) -> status
 
 ## Function `lantern_seen_key_room`
 
-The free SeenKey entries of seen.
+Compute how many further 32-byte SeenKey records fit before the SeenBits region.
 
 ### Signature
 
 ```
-lantern_seen_key_room(seen) -> entries
+lantern_seen_key_room(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
+| `view` | input | Pointer to the 24 bytes beginning at byte 8 of [Seen](#type-seen) |
+| `out` | output | Pointer to one writable little-endian u64 |
+
+The view contains three little-endian u64 words in order. They give the key region offset, the used key count and the bit region offset. Both offsets are relative to the enclosing Seen.
+
+### Returns
+
+- `LANTERN_OK` (0) after publishing the room.
+
+### Caller must
+
+- Supply a valid Seen, independently establish its extent, and keep the view readable and stable throughout the call. The index fits before the keys, and used key records fit before the bits. Key capacity is below 2³¹. See the [geometry predicate](../../lean/Reference/LanternReference/SeenKeyRoom.lean) for the other part bounds.
+- Align both pointers to eight bytes. Keep the output disjoint from Seen, code, constants and the callee stack. Hold exclusive write access to the output until return.
+- Meet the core ABI entry and return conditions. The geometry, pointers and free count are public.
 
 ### Function does
+
+- Divides the gap between offsets by 32, rounding down, and subtracts the used count. The result is the largest number of additional complete records that fit.
+- Replaces all eight output bytes. A full key region produces zero.
+
+### Function never
+
+- Reads a key or a bit record.
+- Writes outside the output word, calls another function, makes an OS call or retains a pointer.
+
+### Effects
+
+- No external effects. The enclosing Seen stays unchanged.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- Retired instructions including return: 7 on x86-64 and 9 on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_key_room`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean) defines the logical gossip state. The [adapter](../../lean/Reference/LanternReference/SeenKeyRoom.lean) uses Lantern's local byte layout and ETHLIB checked subtraction and division.
+- The [independent generator](../../tests/generator/seen_key_room.py) exercises capacity boundaries and padding. The [Lean replay](../../tests/runner/lean/SeenKeyRoomVectors.lean) and [guarded runner](../../tests/runner/seen_key_room.c) consume the same vectors.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_key_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_key_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_key_room/Statement.lean) cover status, output, memory accesses, frame, modeled ABI, instruction bounds and two-run traces.
+- The [linked checker](../../tests/runner/check_seen_key_room_linked.py) verifies each fork's call destinations, view displacement, output location, reload and exact body. Enclosing gossip functions have separate proof obligations.
+- The models omit x87 control state and ARM64 FPCR. RISC-V assumes scalar Sail RAM and a mapped two-byte fetch margin beyond the 18-byte body. The loader supplies executable mappings.
+
+## Function does
 
 - Returns the free SeenKey entries.
 
@@ -4114,6 +4652,10 @@ lantern_compressed_len(n) -> (bytes, overflow)
 |---|---|---|
 | `n` | input | u64 in a register |
 
+### Caller must
+
+- Pass `n` in the first integer argument register (`rax` on x86-64, `x0` on ARM64, `a0` on RISC-V) obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller frame.
+
 ### Function does
 
 - Returns 32 + n + n // 6.
@@ -4138,6 +4680,19 @@ lantern_compressed_len(n) -> (bytes, overflow)
 - `n` is in x0 on ARM64, rax on x86-64 and a0 on RISC-V; the result comes back in the same register.
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rcx, rdx, r8; a0, a1, t0, t1.
 - Argument order: `n`.
+
+### Reference
+
+- `EthLib` reference: `EthLib.Networking.ReqResp.maxCompressedLen` (`EthLib.Networking.ReqResp.Encoding`).
+- Lean contract: `LanternReference.CompressedLen` (`Lantern.Reference.CompressedLen.spec`, `Lantern.Reference.CompressedLen.capacity`).
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.CompressedLen` (`Lantern.Reference.CompressedLen`).
+- x86-64: `Lantern.X86_64.lantern_compressed_len.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_compressed_len.Equal`, `x86lean` `X86.step`).
+- ARM64: `Lantern.ARM64.lantern_compressed_len.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_compressed_len.Equal`, `Arm64.Trusted.ISA`).
+- RISC-V: `Lantern.RISCV64.lantern_compressed_len.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_compressed_len.Equal`, Sail `LeanRV64D` `stepScalar`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_compressed_len`.
 
 ## Function `lantern_next_fork_epoch`
 
@@ -4214,6 +4769,7 @@ lantern_compute_execution_block_hash(payload, parent_beacon_block_root, executio
 - `ommers_hash` is keccak256 of `0xc0`, the RLP of the empty list.
 - The transactions root and the withdrawals root: lantern_compute_ordered_trie_root; a withdrawal's value is the RLP of [index, validator_index, address, amount].
 - `requests_hash`: SHA-256 of the SHA-256 of each element of get_execution_requests_list, joined.
+- The packed requests list is temporary writable scratch. For each element the caller saves the packed length and next record address, slides the bytes toward the start of scratch by up to seven bytes to align them, then constructs a 24-byte header immediately before the aligned bytes. The header and slide use only the current record and retired scratch. All digest slots lie before the packed list. The final SHA call uses the aligned digest array, a separate length slot and the stack result. At both sites a nonzero SHA status returns immediately.
 - The block access list hash: keccak256 of its bytes.
 - Hashes with `crypto_keccak256` and `crypto_sha256` of asm-crypto.
 
@@ -4225,6 +4781,7 @@ lantern_compute_execution_block_hash(payload, parent_beacon_block_root, executio
 ### Limits
 
 - Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
+- For an unaligned request, the slide uses one byte-copy iteration per payload byte on x86-64, four instructions per byte on ARM64, and six on RISC-V.
 - Scratch: the largest of 192 bytes; 32 + 16 × t + `TRIE_SCRATCH_FIXED` + the bytes of the longest transaction; 96 + 80 × w + `TRIE_SCRATCH_FIXED`; 192 + the size of the list lantern_get_execution_requests_list writes; 32 + the bytes of the block access list; 1074 + the bytes of `extra_data`; with t the transactions and w the withdrawals of the payload.
 
 ### ABI
@@ -4672,47 +5229,75 @@ lantern_keccak_at(header, bytes, length, out) -> status
 
 ## Function `lantern_sha256_at`
 
-crypto_sha256 of bytes in a buffer, with the ByteList header it reads written in the same buffer.
+Constructs a ByteList header for aligned message bytes and writes their SHA-256 digest.
 
 ### Signature
 
 ```
-lantern_sha256_at(header, bytes, length, out) -> status
+lantern_sha256_at(bytes, length, header, digest) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `header` | output | 24 bytes, at least 24 bytes before `bytes` in the same buffer |
-| `bytes` | input | `length` bytes |
-| `length` | input | u64 in a register |
-| `out` | output | Bytes32 |
+| `bytes` | input | Byte buffer with the extent specified below |
+| `length` | input | Pointer to an 8-byte little-endian Uint64 count |
+| `header` | output | 24-byte ByteList header in the same allocation as `bytes` |
+| `digest` | output | 32 bytes in SHA-256 digest order |
+
+### Caller must
+
+- Align all four pointers to 8 bytes. Supply the complete fixed extents of `length`, `header` and `digest`.
+- Place `bytes` at least 24 bytes after `header`. When the count is below 2^61 and the sum of the offset and count fits in a Uint64, supply an independently accessible allocation spanning `header` through the end of the message, including any gap.
+- Keep the fixed header, digest and length extents pairwise disjoint. On success keep the digest disjoint from the complete constructed ByteList extent. The two readable arguments may overlap, including when the count is stored in the message bytes.
+- Provide writable header and digest storage disjoint from code, constants and the callee stack. For a rejected count or total size the payload extent used by this call is zero.
+- Supply the count as public metadata. Release the digest only where disclosing the message's SHA-256 is intended.
 
 ### Returns
 
-- The status of `crypto_sha256` of asm-crypto.
+- `LANTERN_OK` (0) when the header and digest are written.
+- `LANTERN_INVALID_OVERFLOW` (4) if the count is at least 2^61 bytes or the header-to-payload offset plus the count does not fit in a Uint64. Both output buffers keep their entry values.
 
 ### Function does
 
-- Writes at `header` a ByteList header of size, offset and count whose bytes are `bytes`, then calls `crypto_sha256` with it.
+- Loads the public count from `length`. On success, writes the total size, payload offset and payload count as three little-endian Uint64 fields at offsets 0, 8 and 16.
+- Calls the linked [crypto_sha256](https://github.com/bitminetech/asm-crypto/blob/160e3959870a236ec4affc7b8c9d89bd58dbb77e/docs/reference/sha-256.md#function-crypto_sha256) on the constructed ByteList and the disjoint digest buffer.
+- Uses public addresses and count for control and addressing. The message bytes may be secret, except for any bytes also read through `length`.
 
 ### Function never
 
-- Writes memory but `header`, `out` and its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the gap between the header and the payload, or the old contents of either output.
+- Writes outside the header, digest and its stack.
+- Makes an OS call or retains a caller pointer after return.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- The wrapper's own frame uses 16 bytes on each ISA. The x86-64 figure includes its incoming return address. With the scalar SHA dependency the total bounds are 528 bytes on x86-64, 432 bytes on ARM64 and 496 bytes on RISC-V.
+- On success the wrapper uses 21 instructions on x86-64, 18 on ARM64 and 21 on RISC-V, plus the SHA dependency's count-dependent work.
+- The length and total-size overflow paths use 11 and 16 instructions on x86-64, 11 and 14 on ARM64, and 12 and 15 on RISC-V. On either path it returns before invoking SHA or accessing payload bytes.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_sha256_at`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `header`, `bytes`, `length`, `out`.
+- Symbol: `lantern_sha256_at`, local to the Gloas fork object in the mainnet and minimal presets.
+- Convention: the core ABI in ARCHITECTURE.md section 6. The unsigned 8-byte status is returned in the integer return register.
+- Argument order: `bytes`, `length`, `header`, `digest`.
+- Targets: Linux x86-64, ARM64 and RISC-V, Windows x86-64 and ARM64, and macOS x86-64 and ARM64. The x86-64 and ARM64 accelerated products bind the separately pinned SHA-extension implementation.
+
+### Reference
+
+- [SHA-256 hash32 at EthLib 1db5572e](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Hash/Sha256.lean).
+- The [Lean ABI and status contract](../../lean/Reference/LanternReference/Sha256At.lean) uses that function for the digest and models the two header arithmetic checks.
+
+### Proofs
+
+- [Linked artifact check](../../tests/runner/check_sha256_at_linked.py) checks each loaded wrapper, its direct SHA call and the linked callee bytes. It also checks the two Gloas block hash call sites and their status branches.
+- The artifact check emits Lean relocation certificates for the linked images on [x86-64](../../lean/Proofs/LanternProofs/X86_64/lantern_sha256_at/Linked.lean), [ARM64](../../lean/Proofs/LanternProofs/ARM64/lantern_sha256_at/Linked.lean) and [RISC-V](../../lean/Proofs/LanternProofs/RISCV64/lantern_sha256_at/Linked.lean).
+- The [direct and mapped ABI vectors](../../tests/runner/sha256_at.py) cover padding boundaries, both overflow paths, allowed input aliasing and both block-hash call sites. The [generator](../../tests/generator/direct/sha256_at.py) also emits independent digest vectors for the pinned EthLib reference.
+- The registered scalar `equal` proofs establish whole-function equivalence, ABI preservation and public memory and instruction traces on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sha256_at/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sha256_at/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sha256_at/Statement.lean).
+- The RISC-V proof places the linked code and accessible buffers in the scalar Sail board's ordinary RAM. The relocation certificate checks the actual linked call displacement.
+- The artifact and vector checks also cover accelerated bindings. The direct runners exercise the SHA and LX variants when the execution CPU advertises the required SHA features. Accelerated machine equivalence requires an execution proof for the pinned SHA-extension code.
 
 ## Type `NodeID`
 
@@ -4932,6 +5517,10 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
   - Deneb and electra: the runner builds a `BlobSidecar` of the commitment that the case's `leaf_index` names, the case's `branch` and a block header with the body's root, and checks that lantern_verify_blob_sidecar_inclusion_proof accepts it, and rejects it with one branch byte changed.
   - Fulu: the runner builds a `PartialDataColumnHeader` of the body's `blob_kzg_commitments`, the case's `branch` and a block header with the body's root, and checks that lantern_verify_partial_data_column_header_inclusion_proof accepts it, and rejects it with one branch byte changed.
 
+- The [Seen size generator](../../tests/generator/direct/seen_size.py) computes expected values from the documented layout using unbounded arithmetic. The vectors cover the power-of-two index transitions, the key limit, the exact u64 maximum, each product and sum overflow, and odd header sizes. The [native runner](../../tests/runner/check_seen_size_vectors.c) checks two initial output values, buffer guards, the ABI and the actual Seen initializer's sizing paths. The same rows exercise the pinned EthLib adapter.
+
+- The [SHA-at generator](../../tests/generator/direct/sha256_at.py) uses Python SHA-256 for the direct vectors and EIP-7685 request hashing, and OpenSSL Keccak-256 for the Gloas block header. The [runner](../../tests/runner/check_sha256_at_vectors.c) tests zero length, SHA padding and block boundaries, distinct and overlapping readonly inputs, both output placements, unchanged bytes and overflow. Gloas caller cases exercise the empty list, multiple records across every packed alignment residue, exact request-list capacity and one-byte-short rejection.
+
 ## Results
 
 <!-- CI generates the tick table for each function here. -->
@@ -4948,17 +5537,17 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_subnet_for_data_column_sidecar`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_verify_data_column_sidecar_inclusion_proof`
 
@@ -4988,9 +5577,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_verify_blob_sidecar_inclusion_proof`
 
@@ -5004,9 +5593,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_fork_digest`
 
@@ -5020,33 +5609,33 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_min_epochs_for_block_requests`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_max_compressed_len`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_max_message_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_subscribed_subnet`
 
@@ -5068,25 +5657,25 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_max_request_data_column_sidecars`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_max_data_column_sidecar_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_compute_enr_fork_id`
 
@@ -5132,9 +5721,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 | ✅ | ✅ | ✅ | ✅ |
+| ARM64 | ✅ | ✅ | ✅ | ✅ |
+| RISC-V | ✅ |  |  | ✅ |
 
 ### `lantern_seen_init`
 
@@ -5364,9 +5953,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_sidecar_time`
 
@@ -5388,73 +5977,73 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_future_epoch`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_future_slot`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_within_slot_range`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_current_or_next_slot`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_past_slot`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_gas_limit_target_compatible`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_builder_bid_limit`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_get_max_payload_gas_limit`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_is_bid_compatible_with_head`
 
@@ -5508,9 +6097,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_seen_find_block`
 
@@ -5548,9 +6137,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_seen_superset`
 
@@ -5620,9 +6209,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_next_fork_epoch`
 
@@ -5724,6 +6313,6 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |

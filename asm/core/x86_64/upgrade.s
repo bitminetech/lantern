@@ -200,7 +200,7 @@ STATE_PARTS STATE_PART_COUNT
     call    lantern_copy
 .elseif (\how) == UP_ZEROS
     imul    $(\stride), %rax, %rsi
-    call    lantern_zero
+    ZERO_SPAN %rdi, %rsi, (L + 240)
 .elseif (\how) == UP_HEADER_EMPTY
     call    lantern_upgrade_empty_header
 .elseif (\how) == UP_HEADER
@@ -221,7 +221,7 @@ LOCAL_FUNCTION lantern_upgrade_empty_header
     FRAME 16
     mov     %rdi, 0(%rsp)
     MOVQ    %rsi, ExecutionPayloadHeader__fixed
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (16)
     mov     0(%rsp), %rdi
     movq    $ExecutionPayloadHeader__fixed, (%rdi)  # its size
     movq    $ExecutionPayloadHeader__fixed, ExecutionPayloadHeader_extra_data(%rdi)    # the empty extra_data part, after the fixed fields
@@ -265,7 +265,7 @@ LOCAL_FUNCTION lantern_upgrade_header
     mov     %rdi, 0(%rsp)
     mov     %rsi, 8(%rsp)
     MOVQ    %rsi, ExecutionPayloadHeader__fixed
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (16)
     UP_HEADER_FIELDS UP_COPY_HEADER_FIELD
     mov     0(%rsp), %rdi
     mov     8(%rsp), %rcx
@@ -547,7 +547,7 @@ LOCAL_FUNCTION lantern_upgrade_bid
     mov     %rsi, %rbp
     mov     %rdx, %r12
     MOVQ    %rsi, ExecutionPayloadBid__fixed
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + UP_REQUESTS_AT)
     MOVQ    %rax, ExecutionPayloadBid__fixed
     mov     %rax, (%rbx)                    # its size; blob_kzg_commitments empty, after the fixed fields
     mov     %rax, ExecutionPayloadBid_blob_kzg_commitments(%rbx)
@@ -571,7 +571,7 @@ LOCAL_FUNCTION lantern_upgrade_bid
     mov     %rax, ExecutionPayloadBid_slot(%rbx)
     lea     L(%rsp), %rdi                   # ExecutionRequests(): each list empty, after the fixed fields
     MOVQ    %rsi, ExecutionRequests__fixed
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + UP_REQUESTS_AT)
     MOVQ    %rax, ExecutionRequests__fixed
     mov     %rax, L(%rsp)
     mov     %rax, (L + ExecutionRequests_deposits)(%rsp)
@@ -599,7 +599,7 @@ SPEC_FUNCTION initialize_ptc_window
     mov     %rax, S7(%rsp)
     mov     %r13, %rdi                      # empty_previous_epoch: SLOTS_PER_EPOCH committees of index 0
     MOVQ    %rsi, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 16)
     MOVQ    %rax, SLOTS_PER_EPOCH * PayloadTimelinessCommittee__mem
     add     %rax, %r13
     mov     BeaconState_slot(%rbx), %r14
@@ -765,7 +765,7 @@ SPEC_END onboard_builders_from_pending_deposits
  */
 .macro UPGRADE_FUNCTION name, version
 SPEC_FUNCTION \name
-    ENTER 240
+    ENTER (240 + 16)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -800,7 +800,7 @@ SPEC_FUNCTION \name
 .endif
     lea     8(%r14), %rdi                   # the fixed part, after out's own size: zero, then the shared fields
     MOVQ    %rsi, BeaconState__fixed - 8
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 240)
     UP_FIXED UP_COPY_FIELD
     mov     (PRE_BeaconState_fork + PRE_Fork_current_version)(%rbx), %eax  # fork = Fork(pre.fork.current_version, the fork's version, epoch)
     mov     %eax, (BeaconState_fork + Fork_previous_version)(%r14)
@@ -908,7 +908,7 @@ SPEC_FUNCTION \name
     call    lantern_sort_by_eligibility
     lea     (L + 32 + PendingDeposit_signature)(%rsp), %rdi    # signature: G2_POINT_AT_INFINITY; slot: GENESIS_SLOT
     mov     $96, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + 240)
     movb    $0xc0, (L + 32 + PendingDeposit_signature)(%rsp)
     movq    $0, (L + 32 + PendingDeposit_slot)(%rsp)
     mov     S10(%rsp), %rax
@@ -1002,11 +1002,11 @@ SPEC_FUNCTION \name
 8:  xor     %eax, %eax
 7:  mov     S9(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 240
+    LEAVE (240 + 16)
 6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     jmp     7b
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 240
+    LEAVE (240 + 16)
 SPEC_END \name
 .endm
 

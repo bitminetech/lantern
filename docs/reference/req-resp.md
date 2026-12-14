@@ -350,6 +350,10 @@ lantern_chunk_bound(n) -> (bound, overflow)
 |---|---|---|
 | `n` | input | u64 in a register: the payload bytes |
 
+### Caller must
+
+- Pass `n` in the first integer argument register (`rax` on x86-64, `x0` on ARM64, `a0` on RISC-V) obeying the core ISA ABI (`ARCHITECTURE.md` section 6) with an aligned return address and valid caller frame.
+
 ### Function does
 
 - Returns 25 + n + 8 * ceil(n / 65536).
@@ -374,6 +378,14 @@ lantern_chunk_bound(n) -> (bound, overflow)
 - `n` is in x0 on ARM64, rax on x86-64 and a0 on RISC-V; the bound comes back in the same register.
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, a1, t0, t1.
 - Argument order: `n`.
+
+### Proofs
+
+- Reference spec (`EthLib`-backed): `LanternReference.ChunkBound` (`Lantern.Reference.ChunkBound`).
+- x86-64: `Lantern.X86_64.lantern_chunk_bound.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_chunk_bound.Equal`, `x86lean` `X86.step`).
+- ARM64: `Lantern.ARM64.lantern_chunk_bound.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_chunk_bound.Equal`, `Arm64.Trusted.ISA`).
+- RISC-V: `Lantern.RISCV64.lantern_chunk_bound.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_chunk_bound.Equal`, Sail `LeanRV64D` `stepScalar`).
+- Registered in `lean/verification-scope.json` under `equal.functions.lantern_chunk_bound`.
 
 ## Function `lantern_size_bounds`
 
@@ -548,9 +560,9 @@ The least and the most SSZ bytes of a type.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_size_bounds`
 

@@ -169,7 +169,26 @@ END_FUNCTION \name
 .endm
 
 HASH_AT lantern_keccak_at, crypto_keccak256
-HASH_AT lantern_sha256_at, crypto_sha256
+LOCAL_FUNCTION lantern_sha256_at
+    FRAME 0
+    mv      a4, a0
+    mv      a0, a2
+    ld      a2, 0(a1)
+    mv      a1, a4
+    srli    a4, a2, 61
+    bnez    a4, 1f
+    sub     a4, a1, a0
+    add     a5, a4, a2
+    bltu    a5, a4, 1f
+    sd      a5, 0(a0)
+    sd      a4, 8(a0)
+    sd      a2, 16(a0)
+    mv      a1, a3
+    CALL_GLOBAL crypto_sha256
+    j       2f
+1:  li      a0, LANTERN_INVALID_OVERFLOW
+2:  UNFRAME 0
+END_FUNCTION lantern_sha256_at
 
 /* ---------------------------------------------------------------- compute_ordered_trie_root */
 
@@ -633,18 +652,31 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     addi    t1, t1, 1
     li      t3, 8
     bltu    t1, t3, 51b
-    addi    s10, s10, 8
-    mv      a1, s10
-    add     s10, s10, a2
-    mv      a0, s8
+    addi    a1, s10, 8
+    add     s10, a1, a2
+    sd      a2, (L + 128)(sp)
+    andi    a0, a1, -8                      # align down within consumed scratch
+    beq     a0, a1, 53f
+    beqz    a2, 53f
+    mv      t0, a0
+52: lbu     t1, 0(a1)
+    sb      t1, 0(t0)
+    addi    a1, a1, 1
+    addi    t0, t0, 1
+    addi    a2, a2, -1
+    bnez    a2, 52b
+53: addi    a1, sp, L + 128
+    addi    a2, a0, -24
     mv      a3, s9
     addi    s9, s9, 32
     call    lantern_sha256_at
     bnez    a0, 7f
     j       5b
-6:  mv      a0, s8                          # requests_hash = sha256(request_hashes)
-    mv      a1, s7
-    sub     a2, s9, s7
+6:  mv      a0, s7                          # requests_hash = sha256(request_hashes)
+    sub     t0, s9, s7
+    sd      t0, (L + 128)(sp)
+    addi    a1, sp, L + 128
+    mv      a2, s8
     addi    a3, sp, L + 96
     call    lantern_sha256_at
     bnez    a0, 7f

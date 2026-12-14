@@ -32,6 +32,8 @@ SPEC_FUNCTION kzg_commitment_to_versioned_hash
     sd      a1, 0(sp)
     mv      a2, a1
     li      a1, 48
+    sd      a1, 8(sp)
+    addi    a1, sp, 8
     call    lantern_sha256_short
     ld      a1, 0(sp)
     li      t0, VERSIONED_HASH_VERSION_KZG
@@ -81,20 +83,36 @@ SPEC_END compute_time_at_slot
 .endif
 
 .if FORK == FORK_BELLATRIX
-/* a0 = 1 when the a1 bytes at a0 are all zero, else 0. A leaf. */
+/* See include/lantern.inc for the pointer ABI. */
+.p2align 2
 LOCAL_FUNCTION lantern_all_zero
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      a1, 0(a1)
+    li      t1, 0
 1:  beqz    a1, 2f
     lbu     t0, 0(a0)
-    bnez    t0, 3f
+    or      t1, t1, t0
     addi    a0, a0, 1
     addi    a1, a1, -1
     j       1b
-2:  li      a0, 1
-    ret
-3:  li      a0, 0
-    ret
+2:  seqz    t1, t1
+    sd      t1, 0(a2)
+    li      t0, 0                           # release the last loaded byte
+    RETURN_OK
+    .option pop
 END_FUNCTION lantern_all_zero
+
+/* a0 points to the bytes. Use two aligned u64 locals after the caller's first local. */
+.macro ALL_ZERO count
+    li      a1, \count
+    sd      a1, (L + 8)(sp)
+    addi    a1, sp, L + 8
+    addi    a2, sp, L + 16
+    call    lantern_all_zero
+    ld      a0, (L + 16)(sp)
+.endm
 
 /*
  * a0 = 1 when the fields that ExecutionPayload and ExecutionPayloadHeader share are all zero
@@ -104,46 +122,57 @@ END_FUNCTION lantern_all_zero
 .macro EMPTY_SHARED_FIELDS type
     mv      s1, a0
     ADDQ    a0, s1, \type\()_parent_hash
-    li      a1, \type\()_prev_randao + 32 - \type\()_parent_hash
-    call    lantern_all_zero
+    ALL_ZERO (\type\()_prev_randao + 32 - \type\()_parent_hash)
     beqz    a0, 99f
     ADDQ    a0, s1, \type\()_block_number
-    li      a1, 32
-    call    lantern_all_zero
+    ALL_ZERO 32
     beqz    a0, 99f
     LDQ     t0, s1, \type\()_extra_data + 8
     li      a0, 0
     bnez    t0, 99f
     ADDQ    a0, s1, \type\()_base_fee_per_gas
-    li      a1, 64
-    call    lantern_all_zero
+    ALL_ZERO 64
 99:
 .endm
-.if (ExecutionPayload_block_hash != ExecutionPayload_base_fee_per_gas + 32) || (ExecutionPayloadHeader_block_hash != ExecutionPayloadHeader_base_fee_per_gas + 32) || (ExecutionPayload_timestamp != ExecutionPayload_block_number + 24) || (ExecutionPayloadHeader_timestamp != ExecutionPayloadHeader_block_number + 24)
-.error "EMPTY_SHARED_FIELDS checks base_fee_per_gas with block_hash, and block_number to timestamp, as one range"
+
+/* The first span packs byte fields without padding. Every borrowed span starts aligned. */
+.macro CHECK_EMPTY_SPANS type
+    .if ((\type\()_parent_hash | \type\()_block_number | \type\()_base_fee_per_gas) & 7)
+        .error "ALL_ZERO needs an aligned start"
+    .endif
+    .if (\type\()_fee_recipient != \type\()_parent_hash + 32) || (\type\()_state_root != \type\()_fee_recipient + 20) || (\type\()_receipts_root != \type\()_state_root + 32) || (\type\()_logs_bloom != \type\()_receipts_root + 32) || (\type\()_prev_randao != \type\()_logs_bloom + 256)
+        .error "ALL_ZERO shared byte fields must be contiguous"
+    .endif
+    .if (\type\()_gas_limit != \type\()_block_number + 8) || (\type\()_gas_used != \type\()_gas_limit + 8) || (\type\()_timestamp != \type\()_gas_used + 8) || (\type\()_block_hash != \type\()_base_fee_per_gas + 32)
+        .error "ALL_ZERO shared numeric and hash fields must be contiguous"
+    .endif
+.endm
+CHECK_EMPTY_SPANS ExecutionPayload
+CHECK_EMPTY_SPANS ExecutionPayloadHeader
+.if (ExecutionPayloadHeader_transactions_root & 7)
+    .error "ALL_ZERO needs an aligned transactions_root"
 .endif
 
 /* s1 the header. Locals: L out. */
 SPEC_FUNCTION is_merge_transition_complete
-    ENTER 16
+    ENTER 32
     sd      a1, L(sp)
     LDQ     t0, a0, BeaconState_latest_execution_payload_header
     add     a0, a0, t0                      # state.latest_execution_payload_header != ExecutionPayloadHeader.empty()
     EMPTY_SHARED_FIELDS ExecutionPayloadHeader
     beqz    a0, 1f
     ADDQ    a0, s1, ExecutionPayloadHeader_transactions_root
-    li      a1, 32
-    call    lantern_all_zero
+    ALL_ZERO 32
 1:  xori    a0, a0, 1
     ld      a1, L(sp)
     sd      a0, 0(a1)
     li      a0, LANTERN_OK
-    LEAVE 16
+    LEAVE 32
 SPEC_END is_merge_transition_complete
 
 /* s1 the payload, s2 out, s3 body. Locals: L complete. */
 SPEC_FUNCTION is_merge_transition_block
-    ENTER 16
+    ENTER 32
     mv      s3, a1
     mv      s2, a2
     addi    a1, sp, L
@@ -159,7 +188,7 @@ SPEC_FUNCTION is_merge_transition_block
 1:  xori    a0, a0, 1
 7:  sd      a0, 0(s2)
     li      a0, LANTERN_OK
-    LEAVE 16
+    LEAVE 32
 SPEC_END is_merge_transition_block
 
 /* s1 state, s2 body, s3 out. Locals: L block, L+8 complete. */

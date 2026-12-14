@@ -36,7 +36,7 @@ SPEC_FUNCTION get_custody_groups
 3:  cmp     x22, x21                        /* while len(custody_groups) < custody_group_count */
     b.hs    6f
     add     x0, sp, #L                      /* sha256(uint_to_bytes(current_id)) */
-    mov     x1, #32
+    ADDRESS x1, .Lsha256_length_32
     add     x2, sp, #(L + 32)
     bl      lantern_sha256_short
     ldr     x9, [sp, #(L + 32)]             /* bytes_to_uint64(digest[0:8]) % NUMBER_OF_CUSTODY_GROUPS */
@@ -115,28 +115,32 @@ SPEC_END compute_columns_for_custody_group
 .error "the gossip code assumes the Seen layouts of include/lantern.inc"
 .endif
 
-/* x0 = the free SeenKey entries of seen x0. A leaf; uses x1-x2. */
+/* x0 = SeenKeyRoomView, x1 = output u64. A leaf; uses x2 and x3. */
 LOCAL_FUNCTION lantern_seen_key_room
     UNWIND_END_PROLOGUE
-    ldr     x1, [x0, #Seen_keys]
-    ldr     x2, [x0, #Seen_bits]
-    sub     x2, x2, x1
-    lsr     x2, x2, #5
-    ldr     x1, [x0, #(Seen_keys + 8)]
-    sub     x0, x2, x1
+    ldr     x2, [x0, #SeenKeyRoomView_keys_offset]
+    ldr     x3, [x0, #SeenKeyRoomView_bits_offset]
+    sub     x3, x3, x2
+    lsr     x3, x3, #5
+    ldr     x2, [x0, #SeenKeyRoomView_keys_count]
+    sub     x3, x3, x2
+    str     x3, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_seen_key_room
 
-/* x0 = the free SeenBits entries of seen x0. A leaf; uses x1-x3. */
+/* SeenBitsRoomView and output u64 pointers. The leaf returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_bits_room
     UNWIND_END_PROLOGUE
-    ldr     x1, [x0, #Seen_bits]
-    ldr     x2, [x0, #Seen_blocks]
-    sub     x2, x2, x1
-    mov     x3, #SeenBits__mem
-    udiv    x2, x2, x3
-    ldr     x1, [x0, #(Seen_bits + 8)]
-    sub     x0, x2, x1
+    ldr     x2, [x0, #SeenBitsRoomView_bits_offset]
+    ldr     x3, [x0, #SeenBitsRoomView_blocks_offset]
+    sub     x3, x3, x2
+    mov     x2, #SeenBits__mem
+    udiv    x3, x3, x2
+    ldr     x2, [x0, #SeenBitsRoomView_bits_count]
+    sub     x3, x3, x2
+    str     x3, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_seen_bits_room
 
@@ -191,7 +195,7 @@ END_FUNCTION lantern_seen_superset
 
 /* Append the SeenBits of key (x1 kind, root at x2, x3 a, x4 b) and the x6 bits at x5 to seen x0, which has room. */
 LOCAL_FUNCTION lantern_seen_add_bits
-    FRAME 32
+    FRAME (32 + 16)
     PART    x7, x8, x0, Seen_bits
     mov     x9, #SeenBits__mem
     madd    x7, x8, x9, x7
@@ -206,14 +210,14 @@ LOCAL_FUNCTION lantern_seen_add_bits
     stp     x5, x6, [sp, #24]
     add     x0, x7, #SeenBits_bits
     mov     x1, #SEEN_BITS_BYTES
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (16 + 32)
     ldr     x0, [sp, #16]
     add     x0, x0, #SeenBits_bits
     ldp     x1, x2, [sp, #24]
     add     x2, x2, #7
     lsr     x2, x2, #3
     bl      lantern_copy
-    UNFRAME 32
+    UNFRAME (32 + 16)
 END_FUNCTION lantern_seen_add_bits
 
 /* x0 = the SeenHeader of block root x1 in seen x0, or 0. A leaf; uses x2-x10. */
@@ -398,15 +402,16 @@ LOCAL_FUNCTION lantern_is_future_epoch
     ret
 END_FUNCTION lantern_is_future_epoch
 
-/* x0 = compute_start_slot_at_epoch(finalized epoch of store x0), UINT64_MAX when it does not fit. A leaf; uses x1. */
+/* x0: finalized epoch, x1: slot output. Both point to one u64. */
 LOCAL_FUNCTION lantern_finalized_slot
     UNWIND_END_PROLOGUE
-    ldr     x0, [x0, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    lsr     x1, x0, #(64 - LOG2_SLOTS_PER_EPOCH)
-    cbnz    x1, 9f
-    lsl     x0, x0, #LOG2_SLOTS_PER_EPOCH
-    ret
-9:  mov     x0, #-1
+    ldr     x2, [x0]
+    lsl     x3, x2, #LOG2_SLOTS_PER_EPOCH
+    lsr     x2, x2, #(64 - LOG2_SLOTS_PER_EPOCH)
+    cbz     x2, 9f
+    mov     x3, #-1
+9:  str     x3, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_finalized_slot
 
@@ -700,8 +705,10 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
 .endif
     cbnz    x0, 7f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.voluntary_exit_indices.add(validator_index) */
+    add     x0, x19, #Seen_keys            /* seen.voluntary_exit_indices.add(validator_index) */
+    add     x1, sp, #(L + 16)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 16)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_VOLUNTARY_EXIT
@@ -791,8 +798,10 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     cmp     x28, x9
     mov     x28, x9
     b.ne    21b
-    mov     x0, x19                         /* seen.proposer_slashing_indices.add(proposer_index) */
+    add     x0, x19, #Seen_keys            /* seen.proposer_slashing_indices.add(proposer_index) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PROPOSER_SLASHING
@@ -846,7 +855,7 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     cmp     w9, #BLS_WITHDRAWAL_PREFIX
     b.ne    5f
     add     x0, x21, #(SignedBLSToExecutionChange_message + BLSToExecutionChange_from_bls_pubkey)
-    mov     x1, #48
+    ADDRESS x1, .Lsha256_length_48
     add     x2, sp, #L
     bl      lantern_sha256_short                    /* [REJECT] withdrawal_credentials[1:] == sha256(pubkey)[1:] */
     mov     w9, #BLS_WITHDRAWAL_PREFIX
@@ -872,8 +881,10 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     bl      lantern_verify_with_domain
     cbnz    x0, 7f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.bls_to_execution_change_indices.add(validator_index) */
+    add     x0, x19, #Seen_keys            /* seen.bls_to_execution_change_indices.add(validator_index) */
+    add     x1, sp, #(L + 32)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 32)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_BLS_CHANGE
@@ -1060,8 +1071,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     bl      lantern_verify_attestation_payload_status
     cbnz    x0, 6f
 .endif
-    mov     x0, x19                         /* seen.attestation_validator_epochs.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.attestation_validator_epochs.add(...) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_ATTESTATION
@@ -1220,8 +1233,10 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x25, 7f, 8f
     cbz     x1, 4f
-    mov     x0, x19                         /* seen.attestation_validator_epochs.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.attestation_validator_epochs.add(...) */
+    add     x1, sp, #(L + 8)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_ATTESTATION
@@ -1413,7 +1428,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     cbz     x9, 5f
     ldr     x0, [sp, #(L + 128)]            /* [REJECT] is_aggregator(state, slot, index, selection_proof) */
     add     x0, x0, #AggregateAndProof_selection_proof
-    mov     x1, #96
+    ADDRESS x1, .Lsha256_length_96
     add     x2, sp, #(L + 96)
     bl      lantern_sha256_short
     ldr     x9, [sp, #(L + 56)]
@@ -1507,11 +1522,15 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     bl      lantern_verify_attestation_payload_status
     cbnz    x0, 6f
 .endif
-    mov     x0, x19                         /* seen: the aggregator epoch and the bits of the data root */
+    add     x0, x19, #Seen_keys            /* seen: the aggregator epoch and the bits of the data root */
+    add     x1, sp, #(L + 56)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 56)]
     cbz     x0, 9f
-    mov     x0, x19
+    add     x0, x19, #Seen_bits
+    add     x1, sp, #(L + 56)
     bl      lantern_seen_bits_room
+    ldr     x0, [sp, #(L + 56)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_AGGREGATOR_EPOCH
@@ -1599,7 +1618,7 @@ SPEC_END validate_beacon_aggregate_and_proof_gossip
  * x26 subnet_id, x27 validator, x28 i.
  */
 SPEC_FUNCTION validate_sync_committee_message_gossip
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1654,8 +1673,10 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     bl      lantern_verify_signed
     cbnz    x0, 7f
     cbz     x1, 5f
-    mov     x0, x19                         /* seen.sync_message_validator_slots.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.sync_message_validator_slots.add(...) */
+    add     x1, sp, #L
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #L]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_SYNC_MESSAGE
@@ -1669,9 +1690,9 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x25]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 16
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 SPEC_END validate_sync_committee_message_gossip
 
 /*
@@ -1739,7 +1760,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     b       1b
 2:  cbz     x10, 5f
     add     x0, x21, #(SignedContributionAndProof_message + ContributionAndProof_selection_proof)
-    mov     x1, #96                         /* [REJECT] is_sync_committee_aggregator(selection_proof) */
+    ADDRESS x1, .Lsha256_length_96                         /* [REJECT] is_sync_committee_aggregator(selection_proof) */
     add     x2, sp, #(L + 16)
     bl      lantern_sha256_short
     ldr     x9, [sp, #(L + 16)]
@@ -1847,11 +1868,15 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     cbnz    x0, 7f
     ldr     x9, [sp, #(L + 168)]
     cbz     x9, 5f
-    mov     x0, x19                         /* seen: the aggregator slot and the bits of the contribution */
+    add     x0, x19, #Seen_keys            /* seen: the aggregator slot and the bits of the contribution */
+    add     x1, sp, #(L + 168)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 168)]
     cbz     x0, 9f
-    mov     x0, x19
+    add     x0, x19, #Seen_bits
+    add     x1, sp, #(L + 168)
     bl      lantern_seen_bits_room
+    ldr     x0, [sp, #(L + 168)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_SYNC_CONTRIBUTION
@@ -2121,8 +2146,10 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ldr     x9, [sp, #(L + 40)]
     add     x22, x22, #1
     cbz     x9, 25b
-    mov     x0, x19                         /* seen.attester_slashing_indices.update(slashable_indices) */
+    add     x0, x19, #Seen_keys            /* seen.attester_slashing_indices.update(slashable_indices) */
+    add     x1, sp, #(L + 40)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 40)]
     ldr     x9, [sp, #(L + 24)]
     cmp     x0, x9
     b.lo    9f
@@ -2201,8 +2228,16 @@ SPEC_FUNCTION \name
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #(L + 16)
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #(L + 16)]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       6f
+90:
     ldr     x9, [x27, #BeaconBlock_slot]
     cmp     x9, x0
     b.ls    4f
@@ -2327,8 +2362,10 @@ SPEC_FUNCTION \name
     ldr     x10, [x27, #BeaconBlock_proposer_index]
     cmp     x9, x10
     b.ne    5f
-    mov     x0, x19                         /* seen.proposer_slots.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.proposer_slots.add(...) */
+    add     x1, sp, #(L + 48)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 48)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PROPOSER_SLOT
@@ -2387,8 +2424,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #(L + 16)
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #(L + 16)]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       6f
+90:
     ldr     x9, [x27, #BeaconBlock_slot]
     cmp     x9, x0
     b.ls    4f
@@ -2471,8 +2516,10 @@ SPEC_FUNCTION validate_beacon_block_gossip
     add     x14, x14, #ExecutionPayloadBid_parent_block_hash
     ADDQ    x15, x24, BeaconState_latest_block_hash
     NE32    x14, x15, 5f
-2:  mov     x0, x19                         /* seen.proposer_slots.add(...) */
+2:  add     x0, x19, #Seen_keys            /* seen.proposer_slots.add(...) */
+    add     x1, sp, #(L + 24)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 24)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_PROPOSER_SLOT
@@ -2657,7 +2704,7 @@ LOCAL_FUNCTION lantern_commitments_in_body
     add     x11, x11, #32
     COPY32  x11, x9
 21: add     x0, sp, #(L + 32)
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     add     x2, sp, #L
     bl      lantern_sha256_short
     add     x22, x22, #1
@@ -2833,7 +2880,7 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 /*
  * The time checks of a sidecar before its Seen check (networking.md): x0 = 1 when the BeaconBlockHeader at x0
  * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes x20 store, x22
- * current_time_ms. Locals: sp+16 the slot.
+ * current_time_ms. Locals: sp+16 the header slot, sp+24 the finalized slot.
  */
 LOCAL_FUNCTION lantern_sidecar_time
     FRAME 16
@@ -2843,11 +2890,17 @@ LOCAL_FUNCTION lantern_sidecar_time
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 1f
-    mov     x0, x20
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #24
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #24]
+    cmn     x0, #1
+    b.eq    2f                              /* defer overflow to lantern_header_checks */
     ldr     x1, [sp, #16]
     cmp     x1, x0
     cset    x0, ls
+    b       1f
+2:  mov     x0, #0
 1:  UNFRAME 16
 END_FUNCTION lantern_sidecar_time
 
@@ -2866,8 +2919,18 @@ LOCAL_FUNCTION lantern_header_checks
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #24
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #24]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x1, #LANTERN_INVALID_OVERFLOW
+    mov     x0, #LANTERN_OK
+    mov     x2, #0
+    b       7f
+90:
     ldr     x9, [sp, #16]
     ldr     x9, [x9, #(SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)]
     cmp     x9, x0
@@ -2954,18 +3017,18 @@ SPEC_END compute_subnet_for_blob_sidecar
  * Locals: L the commitment as two chunks (64), L+64 its root (32), L+96 depth, L+104 index.
  */
 SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
-    ENTER 112
+    ENTER (112 + 16)
     mov     x19, x0
     mov     x20, x1
     add     x0, sp, #L
     mov     x1, #64
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 112)
     add     x0, sp, #L
     ADDQ    x1, x19, BlobSidecar_kzg_commitment
     mov     x2, #48
     bl      lantern_copy
     add     x0, sp, #L                      /* hash_tree_root(Bytes48): its two chunks */
-    mov     x1, #64
+    ADDRESS x1, .Lsha256_length_64
     add     x2, sp, #(L + 64)
     bl      lantern_sha256_short
     mov     x9, #KZG_COMMITMENT_INCLUSION_PROOF_DEPTH
@@ -2981,7 +3044,7 @@ SPEC_FUNCTION verify_blob_sidecar_inclusion_proof
     ADDQ    x4, x19, BlobSidecar_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_body_root
     mov     x5, x20
     bl      lantern_is_valid_merkle_branch
-    LEAVE 112
+    LEAVE (112 + 16)
 SPEC_END verify_blob_sidecar_inclusion_proof
 .if (1 << (KZG_COMMITMENT_INCLUSION_PROOF_DEPTH - 5)) != MAX_BLOB_COMMITMENTS_PER_BLOCK
 .error "verify_blob_sidecar_inclusion_proof assumes a body of 16 leaves and a list of MAX_BLOB_COMMITMENTS_PER_BLOCK"
@@ -3067,8 +3130,10 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ldr     x10, [x27, #BeaconBlockHeader_proposer_index]
     cmp     x9, x10
     b.ne    5f
-    mov     x0, x19                         /* seen.blob_sidecar_tuples.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.blob_sidecar_tuples.add(...) */
+    add     x1, sp, #(L + 24)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 24)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_BLOB_SIDECAR
@@ -3167,8 +3232,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ldr     x10, [x27, #BeaconBlockHeader_proposer_index]
     cmp     x9, x10
     b.ne    5f
-    mov     x0, x19                         /* seen.data_column_sidecar_tuples.add(...) */
+    add     x0, x19, #Seen_keys            /* seen.data_column_sidecar_tuples.add(...) */
+    add     x1, sp, #(L + 24)
     bl      lantern_seen_key_room
+    ldr     x0, [sp, #(L + 24)]
     cbz     x0, 9f
     mov     x0, x19
     mov     x1, #SEEN_DATA_COLUMN
@@ -3347,8 +3414,16 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mov     x2, x22
     bl      lantern_is_future_slot
     cbnz    x0, 4f
-    mov     x0, x20                         /* [IGNORE] its slot is after the finalized slot */
+    /* Finalized epoch overflow is a protocol exception. */
+    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
+    add     x1, sp, #(L + 24)
     bl      lantern_finalized_slot
+    ldr     x0, [sp, #(L + 24)]
+    cmn     x0, #1
+    b.ne    90f
+    mov     x0, #LANTERN_INVALID_OVERFLOW
+    b       6f
+90:
     ldr     x9, [x27, #(PartialDataColumnHeader_signed_block_header + SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)]
     cmp     x9, x0
     b.ls    4f
@@ -3386,7 +3461,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER 144
+    ENTER (144 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3396,7 +3471,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     x23, x5
     mov     x24, x6
     mov     x25, x7
-    ldr     x26, [sp, #(96 + 144)]          /* the ninth argument */
+    ldr     x26, [sp, #(96 + 160)]          /* the ninth argument */
     str     xzr, [x26]
     mov     x0, x20                         /* the block first (networking.md): [IGNORE] it has been seen */
     mov     x1, x19
@@ -3408,7 +3483,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     x27, x0
     add     x0, sp, #(L + 16)               /* [IGNORE] the first sidecar for (beacon_block_root, index) */
     mov     x1, #SeenRoot__mem
-    bl      lantern_zero
+    ZERO_ALIGNED x0, x1, (L + 144)
     mov     x9, #SEEN_ROOT_COLUMN
     str     x9, [sp, #(L + 16 + SeenRoot_kind)]
     ldr     x9, [x21, #DataColumnSidecar_index]
@@ -3470,9 +3545,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 144
+7:  LEAVE (144 + 16)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+    LEAVE (144 + 16)
 SPEC_END validate_data_column_sidecar_gossip
 
 /*

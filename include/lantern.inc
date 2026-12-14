@@ -10,7 +10,17 @@
 .set LANTERN_OK, 0
 .set LANTERN_BUFFER_TOO_SMALL, 1
 
+/* lantern_zero(length, dst) is local to each object.
+ * Two eight-byte-aligned pointers. Reads one u64, fills that exact writable extent
+ * with zero, and returns LANTERN_OK. A nonempty output is disjoint from the length.
+ * docs/reference/state.md#function-lantern_zero
+ */
+
 /* ------------------------------------------------------------ phase0 */
+
+/* lantern_phase0_initialize_beacon_state_from_eth1_size callable requirements:
+ * docs/reference/genesis.md#function-lantern_initialize_beacon_state_from_eth1_size
+ */
 
 .set UINT64_MAX, 0xffffffffffffffff
 .set UINT64_MAX_SQRT, 4294967295
@@ -58,6 +68,12 @@
 
 /* ------------------------------------------------------------ bellatrix */
 
+/* lantern_all_zero(bytes, length, out) is local to Bellatrix.
+ * Three 8-byte-aligned pointers. Reads the u64 length and that many input bytes.
+ * Writes one u64 flag to an output disjoint from both read-only ranges. Returns LANTERN_OK.
+ * docs/reference/block-processing.md#function-lantern_all_zero
+ */
+
 .set SAFE_SLOTS_TO_IMPORT_OPTIMISTICALLY, 128
 .set PAYLOAD_STATUS_VALID, 0
 .set PAYLOAD_STATUS_INVALIDATED, 1
@@ -82,6 +98,10 @@
 .set CONSOLIDATION_REQUEST_TYPE, 0x02
 
 /* ------------------------------------------------------------ gloas */
+
+/* lantern_get_pending_balance_to_withdraw_for_builder callable requirements:
+ * docs/reference/block-processing.md#function-lantern_get_pending_balance_to_withdraw_for_builder
+ */
 
 .set BUILDER_INDEX_FLAG, 1 << 40
 .set DOMAIN_BEACON_BUILDER, 0x0000000b
@@ -126,6 +146,8 @@
 .set CONFIG_FULU_FORK_EPOCH, 96
 .set CONFIG_GLOAS_FORK_VERSION, 104
 .set CONFIG_GLOAS_FORK_EPOCH, 112
+/* Portable fork schedule prefix for lantern_app_fork (docs/reference/app.md). */
+.set ForkScheduleView__size, CONFIG_GLOAS_FORK_EPOCH + 8
 .set CONFIG_SLOT_DURATION_MS, 120
 .set CONFIG_MIN_VALIDATOR_WITHDRAWABILITY_DELAY, 128
 .set CONFIG_SHARD_COMMITTEE_PERIOD, 136
@@ -360,6 +382,7 @@
 .set LANTERN_VALID, 0
 .set LANTERN_INVALID_BLOCK_ROOT_SLOT, 2         /* get_block_root_at_slot: slot out of range */
 .set LANTERN_INVALID_PARTICIPATION_EPOCH, 3     /* get_unslashed_participating_indices: epoch not previous or current */
+/* lantern_sha256_at ABI and permitted extents: docs/reference/networking.md#function-lantern_sha256_at. */
 .set LANTERN_INVALID_OVERFLOW, 4                /* a Uint64 result of the spec leaves 0 to 2^64 - 1 */
 .set LANTERN_INVALID_SHUFFLED_INDEX, 5          /* compute_shuffled_index: index not below index_count */
 .set LANTERN_INVALID_NO_INDICES, 6              /* compute_proposer_index, get_next_sync_committee_indices: no candidates */
@@ -513,6 +536,10 @@
 .set Store_time_ms, 8
 .set Store_genesis_time_ms, 16
 .set Store_justified_checkpoint, 24
+/* lantern_finalized_slot(finalized_epoch, out) borrows only the aligned eight
+ * bytes at Store_finalized_checkpoint + Checkpoint_epoch. Its independent
+ * eight-byte Slot output receives UINT64_MAX on overflow. Status is LANTERN_OK.
+ */
 .set Store_finalized_checkpoint, 64
 .set Store_unrealized_justified_checkpoint, 104
 .set Store_unrealized_finalized_checkpoint, 144
@@ -523,6 +550,16 @@
 .set Store_validators, 280             /* PartRef of StoreValidator */
 .set Store_config, 296
 .set STORE_FIXED, 296 + CONFIG_SIZE
+
+/* StoreTimeView: docs/reference/app.md and docs/reference/node.md.
+ * Used by lantern_app_store_slot and lantern_node_store_slot.
+ * The caller borrows Store starting at Store_time_ms through the duration word.
+ * The aligned, disjoint 8-byte output holds a Slot. Status is always LANTERN_OK.
+ */
+.set StoreTimeView_time_ms, 0
+.set StoreTimeView_genesis_time_ms, Store_genesis_time_ms - Store_time_ms
+.set StoreTimeView_slot_duration_ms, Store_config + CONFIG_SLOT_DURATION_MS - Store_time_ms
+.set StoreTimeView__mem, StoreTimeView_slot_duration_ms + 8
 
 /* BlockNode */
 .set BlockNode_root, 0
@@ -585,6 +622,23 @@
 .set Seen_index, 80                    /* PartRef of u32 slots: the hash index of keys */
 .set Seen_roots, 96                    /* PartRef of SeenRoot */
 .set SEEN_FIXED, 112
+
+/*
+ * lantern_seen_key_room(view, out) -> LANTERN_OK.
+ * The fixed 24-byte view begins at Seen_keys in a valid Seen. It spans
+ * keys.offset, keys.count and bits.offset, in that order. Out is an
+ * independent, aligned u64. Requirements: docs/reference/networking.md.
+ */
+.set SeenKeyRoomView_keys_offset, 0
+.set SeenKeyRoomView_keys_count, 8
+.set SeenKeyRoomView_bits_offset, 16
+.set SeenKeyRoomView__mem, 24
+
+/* SeenBitsRoomView begins at Seen_bits inside the validated Seen. */
+.set SeenBitsRoomView_bits_offset, 0
+.set SeenBitsRoomView_bits_count, 8
+.set SeenBitsRoomView_blocks_offset, 16
+.set SeenBitsRoomView__mem, 24
 .set SEEN_HASH_M, -0x61C8864F          /* 0xFFFFFFFF9E3779B1: the multiplier of the index hash */
 .set SEEN_KEYS_MAX, 1 << 31            /* most keys of a Seen: a slot holds a position + 1 in a u32 */
 .set SEEN_EPOCHS, 4                    /* lantern_seen_prune keeps the epoch keys of this many epochs, the current one included */
@@ -663,6 +717,15 @@
 .set PUBKEY_SYNC, PUBKEY_SIGS + SIG_TABLE_BYTES   /* the SyncIndices of a PubkeyCache: valid, then SYNC_COMMITTEE_SIZE indices */
 .set PUBKEY_SYNC_BYTES, (8 + 8 * SYNC_COMMITTEE_SIZE + 63) & ~63
 .set PUBKEY_ENTRIES, PUBKEY_SYNC + PUBKEY_SYNC_BYTES    /* the offset of a PubkeyCache's entries */
+/* lantern_pubkey_cache_size: aligned LE u64 input and separate LE u64 output.
+ * See docs/reference/block-processing.md#function-lantern_pubkey_cache_size.
+ * Halve the limit and the even layout constants before division so the
+ * assembler need not divide an unsigned integer greater than INT64_MAX.
+ */
+.if (PUBKEY_ENTRIES | CRYPTO_BLS_ENTRY_BYTES) & 1
+.error "PubkeyCache size limit requires an even prefix and entry size"
+.endif
+.set PUBKEY_MAX_VALIDATORS, (0x7fffffffffffffff - PUBKEY_ENTRIES / 2) / (CRYPTO_BLS_ENTRY_BYTES / 2)
 .set SigTable_used, 0                       /* bytes of its entries */
 .set SigTable_room, 8                       /* bytes it has for entries */
 .set SigTable_entries, 16
@@ -1177,26 +1240,26 @@
 .set NodeAnchor__mem, 312
 .set NODE_P2P_ROUNDS, 8                /* libp2p steps of one node step for the node's own events, at most */
 
-/* NodeRoom: the capacities of a Node */
+/* NodeRoom: 19 aligned u64 capacities. See docs/reference/node.md. */
 .set NodeRoom_blocks, 0
 .set NodeRoom_checkpoints, 8
 .set NodeRoom_pow_blocks, 16
 .set NodeRoom_peers, 24
 .set NodeRoom_streams, 32
-.set NodeRoom_request_bytes, 40        /* request bytes each stream holds */
+.set NodeRoom_request_bytes, 40        /* request bytes each stream holds, below 2^32 */
 .set NodeRoom_p2p_out, 48              /* bytes of libp2p events the node holds for its next libp2p step */
 .set NodeRoom_messages, 56
 .set NodeRoom_blobs, 64
 .set NodeRoom_engine_bytes, 72         /* bytes of the execution engine's answers the node holds */
 .set NodeRoom_db_slots, 80             /* a DbRoom: the slots of the Db */
-.set NodeRoom_db_roots, 88             /* its root table, a power of two */
+.set NodeRoom_db_roots, 88             /* its root table, a nonzero power of two */
 .set NodeRoom_api_streams, 96          /* NodeApi entries: answers the node streams */
 .set NodeRoom_pool, 104                /* NodePool entries: the pool's operations */
 .set NodeRoom_proposers, 112           /* NodeProposer entries: the fee recipients of prepareBeaconProposer */
 .set NodeRoom_eth1_blocks, 120         /* Eth1Block entries: the eth1 follower's window */
 .set NodeRoom_eth1_deposits, 128       /* Eth1Deposit entries, and as many leaves and Eth1Count entries */
 .set NodeRoom_responses, 136           /* NodeResponse entries: the requests of the node but Status and GetMetaData open at once */
-.set NodeRoom_response_bytes, 144      /* response bytes each NodeResponse holds */
+.set NodeRoom_response_bytes, 144      /* response bytes each NodeResponse holds, below 2^32 */
 .set NODE_ROOM_FIELDS, 19
 
 /* NodeProposer: a validator's fee recipient (beacon-api.md, prepareBeaconProposer) */
@@ -1416,7 +1479,7 @@
 .set Db_roots, 40                      /* PartRef of u64; count: the capacity, a power of two */
 .set Db_blocks, 56
 .set DB_FIXED, 64
-.set DbRoom_slots, 0
+.set DbRoom_slots, 0                  /* DbRoom, two little-endian u64s (docs/reference/db.md) */
 .set DbRoom_roots, 8
 .set DbSlot_root, 0
 .set DbSlot_block, 32                  /* 0, or the offset + 1 of the block record */

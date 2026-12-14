@@ -133,6 +133,8 @@ The binary: options, startup and the loop.
 - [`ArgList`](#type-arglist): the command line arguments.
 - [`Arg`](#type-arg): one argument of an `ArgList`.
 - [`AppOptions`](#type-appoptions): the options of a run.
+- [`ForkScheduleView`](#type-forkscheduleview): the portable fork schedule.
+- [`StoreTimeView`](#type-storetimeview): the Store time fields used to calculate its slot.
 
 ## Spec
 
@@ -140,6 +142,7 @@ The binary: options, startup and the loop.
 - Section: the binary's startup from a network directory, and its loop over the node core, libp2p, discv5 and the execution engine.
 
 - Use: the application code is core code: the same instructions on every OS of an ISA, `asm/core/<ISA>/app.s`. It calls the functions of [shell.md](shell.md) and the shell functions of asm-libp2p.
+
 ## Function `lantern_app_options`
 
 Reads the command line options into an `AppOptions`.
@@ -198,7 +201,7 @@ lantern_app_options(args, options, fault) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 144 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -233,6 +236,7 @@ lantern_app_main(args) -> status
 - Reads the options with lantern_app_options.
 - Reads `config.yaml` of the network directory with lantern_config_parse over the pinned config of the preset, and `genesis.ssz` with lantern_<fork>_node_anchor of the fork of its slot.
 - A `StateCache` ([state.md](state.md#type-statecache)) for the anchor file's bytes / 121 + 65536 validators, from lantern_state_cache_size, lantern_shell_map and lantern_state_cache_init, at `CONFIG_STATE_CACHE` of the config before the store and the node start, so each state root of the node goes through it; with no memory for it, none. A `CommitteeCache` ([block-processing.md](block-processing.md#type-committeecache)) for as many validators, from lantern_committee_cache_size, lantern_shell_map and lantern_committee_cache_init, at `CONFIG_COMMITTEE_CACHE` the same way, and a `PubkeyCache` ([block-processing.md](block-processing.md#type-pubkeycache)) for as many, from lantern_pubkey_cache_size and lantern_pubkey_cache_init, at `CONFIG_PUBKEY_CACHE`. Then the pool of `--threads` (lantern_app_pool): its workers, the `StateCache`'s `pool`, and the anchor state's keys checked into the `PubkeyCache` with jobs on it.
+- The startup caller writes the checked CommitteeCache size into a fresh private mapping and publishes its address only after initialization succeeds. A sizing or mapping failure skips that cache.
 - Makes a new secp256k1 key. Starts the store (lantern_get_forkchoice_store), the node (lantern_node_init, with `NODE_FLAG_ENGINE` and `NODE_FLAG_ETH1` when it has an execution endpoint, `NODE_FLAG_DISCV5`, `NODE_FLAG_FEW_STATES` (a mainnet state is some hundreds of MB, and the blocks past F are some tens), `NODE_FLAG_SUPERNODE` with `--supernode`, `NODE_FLAG_BUILDER` with `--builder` and its text as the anchor's `builder_host`, and the anchor's `node_id`: keccak256 of the key's uncompressed point, x then y, in reverse byte order), the libp2p state with that key, and the discv5 state with the same key, the `ip` of `--enr-address`, and the `udp` and `tcp` of `--port`.
 - Decodes the KZG trusted setup with crypto_kzg_trusted_setup_of_bytes: include/trusted_setup_4096.bin, the compressed points of `presets/<preset>/trusted_setups/trusted_setup_4096.json` of the pinned spec (the same file for both presets): the 4096 of `g1_lagrange`, the 4096 of `g1_monomial`, then the 65 of `g2_monomial`.
 - Listens on TCP `--port` and binds UDP `--port` on every address, through the shell of asm-libp2p, gives each boot node to discv5, and listens for the Beacon API ([beacon-api.md](beacon-api.md)) on TCP `--http-address` and `--http-port`.
@@ -290,7 +294,9 @@ lantern_app_main(args) -> status
   - WARN: `block <slot> not imported: result <n>` for a `NODE_WORK_IMPORT_BLOCK` whose result is neither `LANTERN_VALID` nor `LANTERN_NEED_JUSTIFIED_STATE`.
   - INFO: the lines of the start, `checkpoint at slot`, `restart at slot`, the slot line and the `peers` line; and `block <slot> imported, <a> attestations` for a `NODE_WORK_IMPORT_BLOCK` with `LANTERN_VALID`, with the count of the event.
   - DEBUG: `work <kind> result <n>` for each work that lantern_node_run ran, with its `NODE_WORK_*` kind and result.
-- Writes the size of its scratch buffer into the buffer's first 8 bytes before each call that takes it (ARCHITECTURE.md section 6: a callee may leave scratch invalid, and the caller reinitialises it before reuse).
+- Allocates scratch for twice the anchor-file extent plus 64 MiB, rounded up to eight bytes.
+- Checks the initial allocation formulas and retry doubling for overflow before allocating or releasing their mappings.
+- Writes the actual scratch extent into its first eight bytes before each call that takes it. Lists carved from its end stay 8-byte aligned.
 
 ### Function never
 
@@ -2196,7 +2202,7 @@ lantern_app_dv_start() -> status
 
 ### Limits
 
-- Stack of its own: 352 bytes on x86-64 (return address included), 352 bytes on ARM64, 352 bytes on RISC-V.
+- Stack of its own: 352 bytes on x86-64 (return address included), 368 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 
@@ -2527,37 +2533,85 @@ The fork of a slot.
 ### Signature
 
 ```
-lantern_app_fork(slot, config) -> fork
+lantern_app_fork(slot, schedule, fork) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `slot` | input | u64 in a register |
-| `config` | input | [`Config`](helpers.md#type-config) |
+| `slot` | input | u64 |
+| `schedule` | input | [`ForkScheduleView`](#type-forkscheduleview) |
+| `fork` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) for every admissible call.
+
+### Caller must
+
+- Provide complete, independently accessible extents of 8, 120 and 8 bytes in argument order. Align each base to 8 bytes and keep its full extent within the address space.
+- Keep the output disjoint from both inputs, code, constants and the callee's stack. The inputs may overlap.
+- Keep all buffers valid and protect them against conflicting access until return. Concurrent invocations may share input bytes when their outputs are disjoint from the other invocation's access.
+- Provide the core ABI's executable entry, stack and valid return target under the supported OS and CPU profile. The caller controls its invocation timing and its use of the public result.
 
 ### Function does
 
-- Returns the last fork whose epoch in `config` is at most the slot's epoch.
+- Computes the slot's epoch by dividing the slot by 32 for mainnet or 8 for minimal.
+- Writes the number of the highest scheduled fork whose activation epoch is at most the slot's epoch. Phase 0 wins when none of Altair through Gloas is active.
+- Uses only the slot and the activation epochs as inputs. Both are public.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Modifies either input or reads the old output.
+- Allocates memory, invokes another function, makes an OS call or retains a buffer.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+- The comparison visits at most seven epochs. The preset division uses a constant right shift. The architectural trace guarantee covers instruction addresses, branch paths and accessed addresses.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_fork`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, t0 to t2.
-- Argument order: `slot`, `config`.
+- Argument order: `slot`, `schedule`, `fork`.
+
+### Reference
+
+- [ETHLIB `Config.forkAtEpoch`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkSchedule.lean) and [`computeEpochAtSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean).
+- [Lean adapter](../../lean/Reference/LanternReference/AppFork.lean) projects the portable schedule with Heze set to the largest u64. Every slot divided by its preset epoch size gives a smaller epoch.
+
+### Proofs
+
+- `equal` checks the actual core execution against the pinned fork schedule and epoch reference, with the baseline contract on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_fork/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_fork/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_fork/Statement.lean).
+
+- The x86-64 model covers XMM, MXCSR and MMX. The ARM64 model covers vector registers and FPSR. The [x86-64](../../tests/runner/abi_x86_64.s) and [ARM64](../../tests/runner/abi_arm64.s) native guard code also observes the x87 control word and FPCR respectively.
+- The RISC-V executable is verified in the Sail RAM window. For linked ELF images outside that window, the binding records the same address bias for the entry and the call sites.
+
+### Test vectors
+
+- The shared corpus covers 582 slot and schedule combinations across both presets. It includes the official activation schedules, every output fork number, coincident activations, maximum-width values and threshold boundaries. The [pinned Lean replay](../../tests/runner/app_fork_reference.lean) and [guarded native runner](../../tests/runner/app_fork.c) consume the same corpus.
+- The [linker check](../../tests/runner/check_app_fork_linked.py) verifies the exact executable body, all six call sites, their argument setup and the output use in both presets and every shipped CPU profile.
+
+## Type `ForkScheduleView`
+
+The portable 120-byte fork-schedule prefix of `Config`.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `GENESIS_FORK_VERSION` | Version in a u64 | Phase 0 version |
+| 8 + 16 × i | `FORK_VERSION` | Version in a u64 | Version for fork i + 1, with i from 0 to 6 |
+| 16 + 16 × i | `FORK_EPOCH` | u64 | Activation epoch for fork i + 1, with i from 0 to 6 |
+
+### Rules
+
+- The base is 8-byte aligned. Each slot, epoch and output word is little-endian. Version bytes and their padding do not influence fork selection.
+- Fork numbers 0 through 7 represent Phase 0, Altair, Bellatrix, Capella, Deneb, Electra, Fulu and Gloas in that order.
+- Epoch fields may hold any u64. An equal activation epoch selects the highest fork number among those activated.
 
 ## Function `lantern_app_grow`
 
@@ -4308,6 +4362,9 @@ lantern_app_state_cache(bytes)
 ### Function does
 
 - Makes a StateCache, a CommitteeCache and a PubkeyCache for `bytes` / 121 + 65536 validators, at `CONFIG_STATE_CACHE` and `CONFIG_COMMITTEE_CACHE` of the app's config.
+- If the CommitteeCache size overflows, skips its allocation and initialization and proceeds with preparing the PubkeyCache.
+- If the PubkeyCache size overflows or its map returns zero, the app continues without a PubkeyCache.
+- For a successful PubkeyCache size and map, writes the exact extent into the new buffer and initializes it with the same validator count. This supplies sufficient capacity. Publishes its address at `CONFIG_PUBKEY_CACHE` after initialization returns successfully.
 - With no memory, makes none.
 
 ### Function never
@@ -4371,41 +4428,96 @@ lantern_app_step(p2p, tick) -> status
 
 ## Function `lantern_app_store_slot`
 
-The current slot of the store.
+Writes the current slot from the Store's time fields.
 
 ### Signature
 
 ```
-lantern_app_store_slot(store) -> slot
+lantern_app_store_slot(time_view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
+| `time_view` | input | [`StoreTimeView`](#type-storetimeview) |
+| `out` | output | 8-byte unsigned little-endian Slot |
+
+### Returns
+
+- `LANTERN_OK` (0) after writing the slot.
+
+### Caller must
+
+- Supply an 8-byte-aligned, readable 416-byte time view with a non-wrapping extent.
+- Supply an 8-byte-aligned, writable 8-byte output with a non-wrapping extent.
+- Keep the complete output disjoint from the input view, code, constants, and callee stack.
+- Keep the borrowed ranges valid and free of conflicting accesses until return.
+- Treat the time, genesis time, slot duration, and resulting slot as public. The caller controls invocation timing and use of the result.
 
 ### Function does
 
-- Returns (time_ms - genesis_time_ms) // `SLOT_DURATION_MS`, 0 before genesis.
+- Writes the unsigned quotient `(time_ms - genesis_time_ms) / slot_duration_ms` rounded down at or after genesis when the duration is positive.
+- Writes zero before genesis or when the duration is zero.
+- Writes all eight output bytes independently of their initial contents.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the output or unused input bytes.
+- Changes memory outside the output.
+- Calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack including the return record: 8 bytes on x86-64, 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 780 retired instructions on every ISA. The positive-duration path at or after genesis uses 64 shift-and-subtract rounds.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_store_slot`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rcx, rdx; a0, a7, t0 to t2.
-- Argument order: `store`.
+- Argument order: `time_view`, `out`.
+
+### Reference
+
+- [Pinned ETHLIB `Store.getCurrentSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Store.lean#L549-L552) calls [`computeSlotAtTimeMs`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L52-L61).
+- The application maps ETHLIB's subtraction underflow and zero-divisor errors to a successful zero slot. Checked subtraction precedes the divisor check.
+
+### Proofs
+
+- The [Lean contract](../../lean/Reference/LanternReference/AppStoreSlot.lean) relates the three input words to the pinned ETHLIB result and the output write.
+- The registered `equal` statements check execution, ABI preservation, writes, termination, and external effects. The accompanying checks cover public observations and retired instruction addresses on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_store_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_store_slot/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_store_slot/Statement.lean).
+- Under the target timing model, the allowed arithmetic is fixed-width register arithmetic, comparisons, single-bit shifts, and conditional branches on public values. The two executions use the same retired instruction addresses and data access addresses whenever their public inputs and entry placement agree.
+
+- The x86-64 model covers XMM, MXCSR and MMX, and the ARM64 model covers vector registers and FPSR. The native ABI guards check the [x87 control word](../../tests/runner/abi_x86_64.s) and [FPCR](../../tests/runner/abi_arm64.s).
+- The RISC-V proof places the scalar executable bytes and readable words in the Sail RAM window. The linked-image check records a shared address bias when the linked entry and return addresses need rebasing into that window.
+
+### Test vectors
+
+- Each preset has 592 shared vectors across eight forks. They cover genesis boundaries, zero and large durations, full-width quotients, and two fills for unused bytes. The native guard and pinned [Lean reference replay](../../tests/runner/app_store_slot.lean) use the same binary corpus.
+- The [linked-image check](../../tests/runner/check_app_store_slot_linked.py) verifies the body, call target, output pointer, output reload, unchanged-slot branch, update, and log call in both presets and all shipped profiles.
+
+## Type `StoreTimeView`
+
+The fixed byte range borrowed from a Store to calculate the current slot.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `time_ms` | u64 | Current Store time in milliseconds |
+| 8 | `genesis_time_ms` | u64 | Genesis time in milliseconds |
+| 16 | Unused bytes | 392 bytes | Arbitrary bytes |
+| 408 | `slot_duration_ms` | u64 | Configured duration of a slot in milliseconds |
+
+### Rules
+
+- The view is 416 bytes, has 8-byte alignment, and stores each integer in little-endian order.
+- In the app loop, the view starts at byte 8 of its [`Store`](fork-choice.md#type-store) allocation and ends before byte 424. The Store's fixed extent is 2224 bytes and its two variable parts follow it.
+- The time fields occupy Store bytes 8 and 16. The duration starts at Config byte 120 inside Store byte 296.
+- The view excludes the Store size header, the Store's variable parts, and the Config cache addresses.
+- The app loop takes an independent output in its existing stack local at `L+8`, compares the written value with its last slot and uses the value when logging a new slot.
 
 ## Function `lantern_app_time_text`
 
@@ -5177,9 +5289,9 @@ The options of a run. A text field is an [`Arg`](#type-arg) of the bytes of the 
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_app_grow`
 
@@ -5593,9 +5705,9 @@ The options of a run. A text field is an [`Arg`](#type-arg) of the bytes of the 
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  |  |
-| ARM64 |  |  |  |  |
-| RISC-V |  |  |  |  |
+| x86-64 |  |  |  | ✅ |
+| ARM64 |  |  |  | ✅ |
+| RISC-V |  |  |  | ✅ |
 
 ### `lantern_app_time_text`
 

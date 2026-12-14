@@ -146,7 +146,7 @@ SPEC_FUNCTION get_execution_requests
     mov     %rsi, %r12
     lea     L(%rsp), %rdi
     mov     $REQUESTS_LOCALS, %esi
-    call    lantern_zero
+    ZERO_ALIGNED %rdi, %rsi, (L + REQUESTS_LOCALS)
     test    %rbp, %rbp                      # the SSZ list: no item, or the first offset, 4 an item, at most a type each
     jz      5f
     cmp     $4, %rbp
