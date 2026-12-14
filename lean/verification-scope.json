@@ -4419,6 +4419,42 @@
           ]
         }
       },
+      "lantern_node_free_responses": {
+        "contract": "Lantern.Reference.NodeFreeResponses",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_free_responses.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_free_responses.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_free_responses.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_free_responses.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_free_responses.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_free_responses.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_free_responses.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_free_responses.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_free_responses.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_free_responses.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_free_responses.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_free_responses.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_free_responses.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_free_responses.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_free_responses.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_free_responses.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_free_responses.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_free_responses.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_free_responses.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_free_responses.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_free_responses.Equal"
+          ]
+        }
+      },
       "lantern_node_find_peer": {
         "contract": "Lantern.Reference.NodeFindPeer",
         "x86_64": {

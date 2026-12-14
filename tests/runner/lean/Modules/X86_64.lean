@@ -115,6 +115,7 @@ import LanternModels.X86_64.lantern_node_find_openingImage
 import LanternModels.X86_64.lantern_node_find_peerImage
 import LanternModels.X86_64.lantern_node_find_streamImage
 import LanternModels.X86_64.lantern_node_forkImage
+import LanternModels.X86_64.lantern_node_free_responsesImage
 import LanternModels.X86_64.lantern_node_max_blobsImage
 import LanternModels.X86_64.lantern_node_max_blocksImage
 import LanternModels.X86_64.lantern_node_max_columnsImage
@@ -156,6 +157,7 @@ import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
+import LanternProofs.X86_64.NodeFreeResponses
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
@@ -375,6 +377,7 @@ import LanternProofs.X86_64.lantern_node_find_stream.Equal
 import LanternProofs.X86_64.lantern_node_fork.Equal
 import LanternProofs.X86_64.lantern_node_fork.Model
 import LanternProofs.X86_64.lantern_node_fork.Placement
+import LanternProofs.X86_64.lantern_node_free_responses.Equal
 import LanternProofs.X86_64.lantern_node_max_blobs.Equal
 import LanternProofs.X86_64.lantern_node_max_blocks.Equal
 import LanternProofs.X86_64.lantern_node_max_columns.Equal

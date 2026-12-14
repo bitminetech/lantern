@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the node handle and stream list lookups to linked callers and both core profiles."""
+"""Bind the node handle and stream list lookups and free response counts to linked callers and both core profiles."""
 import argparse
 from functools import cache
 import hashlib
@@ -17,12 +17,14 @@ from check_metrics_observe_linked import mapped_reader
 from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
+FREE = "lantern_node_free_responses"
 LIST = "lantern_node_stream_list"
 OPENING = "lantern_node_find_opening"
 MESSAGE = "lantern_node_find_message"
 STREAM = "lantern_node_find_stream"
 PEER = "lantern_node_find_peer"
 CALLS = {
+    "lantern_node_sidecar_ask": (FREE, FREE),
     "lantern_node_event": (MESSAGE, STREAM, MESSAGE),
     "lantern_node_notice": (OPENING, OPENING, PEER, STREAM, LIST, STREAM, STREAM),
     "lantern_node_message_status": (MESSAGE,),
@@ -42,7 +44,10 @@ def image(target, preset, name):
         branches = [(8, 24, 0x0062e063), (48, 60, 0x00031063), (72, 4, 0x00029063)]
     if name == LIST:
         branches = [(8, 32, 0x00028063)]
-    ac.require(relocs == [(i, f".local+0x{to:x}", "R_RISCV_BRANCH") for i, to, _ in branches],
+    if name == FREE:
+        branches = [(12, 24, 0x0062e063), (28, 36, 0x00031063), (48, 8, 0x00029063)]
+    ac.require(relocs == [(i, f".local+0x{to:x}", "R_RISCV_BRANCH")
+                          for i, to, op in branches],
                f"{name}: unexpected local branches")
     data = bytearray(code)
     for i, to, op in branches:
@@ -58,9 +63,23 @@ def image(target, preset, name):
 def wrapper(caller, isa, name):
     if name == OPENING:
         name = STREAM
-    # Stack offsets of the query words in these five call frames.
+    # Stack offsets of the query words in the lookup call frames.
     index = ("x86_64", "arm64", "riscv64").index(isa)
-    pos = {"lantern_node_event": (80, 144, 48),
+    if name == FREE:
+        # Node_responses at 0x1738 is followed by Node_response_bytes.
+        out = (128, 192, 96)[index]
+        if isa == "x86_64":
+            before = bytes.fromhex("488db338170000 488b3e 4801df") + slot.x86_stack(0x8d, 2, out)
+            after = slot.x86_stack(0x8b, 0, out)
+        elif isa == "arm64":
+            before = bytes.fromhex("01e782d2 6102018b 200040f9 6002008b") + slot.u32(0x910003e2 | (out << 10))
+            after = slot.arm_stack(0xf9400000, 0, out)
+        else:
+            before = bytes.fromhex("8565 93858573 a695 8861 2695") + slot.rv_stack_address(out, 12)
+            after = slot.rv_load(10, out)
+        return out, before, after
+    pos = {"lantern_node_sidecar_ask": (128, 192, 96),
+           "lantern_node_event": (80, 144, 48),
            "lantern_node_notice": (128, 208, 96),
            "lantern_node_message_status": (16, 32, 16),
            "lantern_node_peer_status": (128, 192, 96),
@@ -147,7 +166,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     return named(name)
                 return base + obj.functions[name].offset
 
-            leaves = {name: entry(name) for name in (PEER, STREAM, MESSAGE, OPENING, LIST)}
+            leaves = {name: entry(name) for name in (PEER, STREAM, MESSAGE, OPENING, LIST, FREE)}
             verified = {name: [] for name in leaves}
             for caller, expected in CALLS.items():
                 symbol = obj.functions[caller]
@@ -196,7 +215,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     (directory / f"{stem}-{preset}-{profile}.bin").write_bytes(body)
                 entries.append(dict(name=name, profile=profile, address=leaf, bias=bias, calls=verified[name],
                                     body_sha256=hashlib.sha256(body).hexdigest()))
-        for name in (PEER, STREAM, MESSAGE, OPENING, LIST):
+        for name in (PEER, STREAM, MESSAGE, OPENING, LIST, FREE):
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")

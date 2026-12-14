@@ -10089,20 +10089,23 @@ LOCAL_FUNCTION lantern_node_stream_list
     ret
 END_FUNCTION lantern_node_stream_list
 
-/* rax = the free NodeResponse entries. Uses rcx, rdx. */
+/* Pointers to the response table, its PartRef and stride, and the free count. */
 LOCAL_FUNCTION lantern_node_free_responses
     UNWIND_END_PROLOGUE
-    PART    %rdx, %rcx, %rbx, Node_responses
     xor     %eax, %eax
-1:  test    %rcx, %rcx
-    jz      2f
-    cmpq    $0, NodeResponse_used(%rdx)
-    jne     11f
-    inc     %rax
-11: add     Node_response_bytes(%rbx), %rdx
-    dec     %rcx
+    xor     %r8d, %r8d
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    cmp     $0, %rcx
+    jne     3f
+    add     $1, %r8
+3:  add     16(%rsi), %rdi
+    add     $1, %rax
     jmp     1b
-2:  ret
+2:  mov     %r8, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_free_responses
 
 /*
@@ -10512,7 +10515,7 @@ END_FUNCTION lantern_node_response
  * r13 the peers left, S9 the scratch size.
  */
 LOCAL_FUNCTION lantern_node_sidecar_ask
-    ENTER 96
+    ENTER 112
     mov     %rdi, (L + 80)(%rsp)
     mov     %r8, (L + 16)(%rsp)
     mov     %rsi, L(%rsp)
@@ -10543,7 +10546,12 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     sub     %rsi, %rdi
     mov     %rsi, (L + 24)(%rsp)
     mov     %rdi, (L + 32)(%rsp)
-    call    lantern_node_free_responses             # two NodeResponse entries free, and room for it and the blocks' request
+    lea     Node_responses(%rbx), %rsi
+    mov     (%rsi), %rdi
+    add     %rbx, %rdi
+    lea     (L + 96)(%rsp), %rdx
+    call    lantern_node_free_responses
+    mov     (L + 96)(%rsp), %rax             # two NodeResponse entries free, and room for it and the blocks' request
     cmp     $2, %rax
     jb      9f
     mov     Node_messages(%rbx), %rax
@@ -10669,7 +10677,12 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     jmp     73b
 76: cmpq    $0, (L + 64)(%rsp)
     jne     77f
-    call    lantern_node_free_responses             # as many NodeResponse entries free, and room for the column requests and the blocks' request
+    lea     Node_responses(%rbx), %rsi
+    mov     (%rsi), %rdi
+    add     %rbx, %rdi
+    lea     (L + 96)(%rsp), %rdx
+    call    lantern_node_free_responses
+    mov     (L + 96)(%rsp), %rax             # as many NodeResponse entries free, and room for the column requests and the blocks' request
     mov     (L + 72)(%rsp), %rcx
     inc     %rcx
     cmp     %rcx, %rax
@@ -10691,9 +10704,9 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
 77: mov     S9(%rsp), %rax
     mov     %rax, (%r14)
 71: xor     %eax, %eax
-    LEAVE 96
+    LEAVE 112
 9:  mov     $1, %eax
-    LEAVE 96
+    LEAVE 112
 END_FUNCTION lantern_node_sidecar_ask
 
 /*
