@@ -925,37 +925,47 @@ SPEC_END process_justification_and_finalization
 
 /* ---------------------------------------------------------------- Record updates */
 
-/*
- * a0 = LANTERN_OK when state a0's previous_epoch_attestations can take the current ones,
- * else LANTERN_BUFFER_TOO_SMALL. A leaf. Uses t0-t4, a7.
- */
-LOCAL_FUNCTION lantern_record_room
-    UNWIND_END_PROLOGUE
+/* Current list, count and previous list capacity from the Phase 0 state. */
+.macro CHECK_RECORD_ROOM
     LDQ     t0, a0, BeaconState_current_epoch_attestations
     LDQ     t1, a0, BeaconState_current_epoch_attestations + 8
-    add     t2, a0, t0
-    li      t3, 0
-1:  beqz    t1, 2f
-    ld      t4, 0(t2)
-    add     t3, t3, t4
-    add     t2, t2, t4
-    addi    t1, t1, -1
-    j       1b
-2:  LDQ     t1, a0, BeaconState_previous_epoch_attestations
-    sub     t0, t0, t1
-    bltu    t0, t3, 9f
+    LDQ     t2, a0, BeaconState_previous_epoch_attestations
+    add     a0, a0, t0
+    sub     t2, t0, t2
+    sd      t1, L(sp)
+    sd      t2, (L + 8)(sp)
+    addi    a1, sp, L
+    call    lantern_record_room
+.endm
+
+/* records, layout (count and capacity). Reads only the inclusive size words. */
+LOCAL_FUNCTION lantern_record_room
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t1, 0
+1:  ld      t2, 0(a1)
+    beq     t0, t2, 2f
+    ld      t2, 0(a0)
+    add     a0, a0, t2
+    add     t1, t1, t2
+    addi    t0, t0, 1
+    beq     zero, zero, 1b
+2:  ld      t2, 8(a1)
+    li      a0, LANTERN_BUFFER_TOO_SMALL
+    bltu    t2, t1, 3f
+    .option pop
     li      a0, LANTERN_OK
-    ret
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    ret
+3:  ret
 END_FUNCTION lantern_record_room
 
 /* s1 state, s2 result. */
 SPEC_FUNCTION process_participation_record_updates
-    ENTER 0
+    ENTER 16
     mv      s1, a0
     mv      s2, a3
-    call    lantern_record_room                     # previous_epoch_attestations = current_epoch_attestations
+    CHECK_RECORD_ROOM
     bnez    a0, 7f
     LDQ     t0, s1, BeaconState_current_epoch_attestations
     LDQ     t1, s1, BeaconState_current_epoch_attestations + 8
@@ -975,5 +985,5 @@ SPEC_FUNCTION process_participation_record_updates
     STQ     zero, s1, BeaconState_current_epoch_attestations + 8   # current_epoch_attestations = []
     sd      zero, 0(s2)
     li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 16
 SPEC_END process_participation_record_updates

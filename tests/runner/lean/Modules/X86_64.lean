@@ -142,6 +142,7 @@ import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
+import LanternModels.X86_64.lantern_record_roomImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_seen_bits_roomImage
 import LanternModels.X86_64.lantern_seen_find_blockImage
@@ -185,6 +186,7 @@ import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
+import LanternProofs.X86_64.RecordRoom
 import LanternProofs.X86_64.RootLookup
 import LanternProofs.X86_64.SeenFindHeader
 import LanternProofs.X86_64.SeenFindRoot
@@ -473,6 +475,7 @@ import LanternProofs.X86_64.lantern_pubkey_cache_init.Witness
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Execution
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
+import LanternProofs.X86_64.lantern_record_room.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_seen_bits_room.Equal
 import LanternProofs.X86_64.lantern_seen_find_block.Equal

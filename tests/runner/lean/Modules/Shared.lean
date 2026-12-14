@@ -158,6 +158,7 @@ import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
+import LanternReference.RecordRoom
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom

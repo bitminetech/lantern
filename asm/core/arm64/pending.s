@@ -901,28 +901,45 @@ SPEC_END process_justification_and_finalization
 92:
 .endm
 
-/* x0 = LANTERN_OK when state x0's previous_epoch_attestations can take the current ones, else LANTERN_BUFFER_TOO_SMALL. A leaf. */
+/* Current list, count and previous list capacity from the Phase 0 state. */
+.macro CHECK_RECORD_ROOM
+    LDQ     x9, x0, BeaconState_current_epoch_attestations
+    LDQ     x10, x0, BeaconState_current_epoch_attestations + 8
+    LDQ     x11, x0, BeaconState_previous_epoch_attestations
+    add     x0, x0, x9
+    sub     x11, x9, x11
+    stp     x10, x11, [sp, #L]
+    add     x1, sp, #L
+    bl      lantern_record_room
+.endm
+
+/* records, layout (count and capacity). Reads only the inclusive size words. */
 LOCAL_FUNCTION lantern_record_room
     UNWIND_END_PROLOGUE
-    MOVQ    x1, BeaconState_current_epoch_attestations
-    PENDING_BYTES
-    LDQ     x13, x0, BeaconState_current_epoch_attestations
-    LDQ     x14, x0, BeaconState_previous_epoch_attestations
-    sub     x13, x13, x14
-    cmp     x9, x13
-    b.hi    9f
+    mov     x9, #0
+    mov     x10, #0
+1:  ldr     x11, [x1]
+    cmp     x9, x11
+    b.eq    2f
+    ldr     x11, [x0]
+    add     x0, x0, x11
+    add     x10, x10, x11
+    add     x9, x9, #1
+    b       1b
+2:  ldr     x11, [x1, #8]
+    mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    cmp     x11, x10
+    b.lo    3f
     mov     x0, #LANTERN_OK
-    ret
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    ret
+3:  ret
 END_FUNCTION lantern_record_room
 
 /* x19 state, x20 result. */
 SPEC_FUNCTION process_participation_record_updates
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x3
-    bl      lantern_record_room                     /* previous_epoch_attestations = current_epoch_attestations */
+    CHECK_RECORD_ROOM
     cbnz    x0, 7f
     mov     x0, x19
     MOVQ    x1, BeaconState_current_epoch_attestations
@@ -937,5 +954,5 @@ SPEC_FUNCTION process_participation_record_updates
     STQ     xzr, x19, BeaconState_current_epoch_attestations + 8   /* current_epoch_attestations = [] */
     str     xzr, [x20]
     mov     x0, #LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 16
 SPEC_END process_participation_record_updates

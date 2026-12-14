@@ -1790,7 +1790,7 @@ SPEC_FUNCTION process_epoch
 .endif
 .if FORK == FORK_PHASE0
     mv      a0, s1                          # room for the current epoch's attestations in the previous list
-    call    lantern_record_room
+    CHECK_RECORD_ROOM
     bnez    a0, 9f
 .endif
     mv      a0, s1                          # and for a historical batch root or summary when one is due

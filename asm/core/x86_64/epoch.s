@@ -1862,7 +1862,7 @@ SPEC_FUNCTION process_epoch
 .endif
 .if FORK == FORK_PHASE0
     mov     %rbx, %rdi                      # room for the current epoch's attestations in the previous list
-    call    lantern_record_room
+    CHECK_RECORD_ROOM
     test    %rax, %rax
     jnz     9f
 .endif

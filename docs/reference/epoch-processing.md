@@ -1479,7 +1479,7 @@ lantern_process_participation_record_updates(state, config, scratch, result) -> 
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -2745,14 +2745,15 @@ Whether previous_epoch_attestations can take the current ones.
 ### Signature
 
 ```
-lantern_record_room(state) -> status
+lantern_record_room(records, layout) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
+| `records` | input | consecutive Phase 0 pending attestations |
+| `layout` | input | two little-endian u64 words giving the count and capacity in bytes |
 
 ### Returns
 
@@ -2761,7 +2762,17 @@ lantern_record_room(state) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Resolve the current list from a valid Phase 0 BeaconState. Pass its count and
+  the distance from the previous list to the current list in the layout.
+- Supply complete records with inclusive little-endian u64 sizes of at least eight
+  bytes. Each record and the layout must be 8-byte aligned. Both ranges must fit
+  the address space and the occupied byte count must fit in a u64.
+
+### Function does
+
+- Read the size at each record boundary and advance by that many bytes.
+- Return `LANTERN_OK` when the sum fits, including an exact fit or an empty list.
+  Otherwise return `LANTERN_BUFFER_TOO_SMALL` and leave memory unchanged.
 
 ### Function never
 
@@ -2770,7 +2781,13 @@ lantern_record_room(state) -> status
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
 ### Limits
+
+- For `n` records the instruction bounds are `8*n + 11` on ARM64, `7*n + 10` on x86-64 and `7*n + 9` on RISC-V.
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
@@ -2779,8 +2796,19 @@ lantern_record_room(state) -> status
 - Role: L0.
 - Symbol: `lantern_record_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on x86-64 and RISC-V: rax, rcx, rdx, rsi, r8; a0, t0 to t4, a7.
-- Argument order: `state`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t2.
+- Argument order: `records`, `layout`.
+
+### Reference
+
+- [`RecordRoom.spec`](../../lean/Reference/LanternReference/RecordRoom.lean) compares the previous list capacity with the sum of the current record sizes decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_record_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_record_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_record_room/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public table layout and record lengths. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_record_room_linked.py) cover both Phase 0 call sites, their two-pointer argument setup and their status checks. [Vectors](../../tests/runner/record_room.c) exercise zero to 32 records of varying lengths, exact and insufficient space, and maximum capacity.
 
 ## Function `lantern_zero_deltas`
 
