@@ -529,3 +529,26 @@
     bl      \target
     ldr     x0, [sp, #(\at + 64)]
 .endm
+
+/* The caller constructs a private SeenRoot on its stack. Save its keep
+ * and value fields while the query uses those words for count and stride.
+ * Restore the fields before using the entry or appending the candidate. */
+.macro FIND_SEEN_ROOT at
+    ldp     x9, x10, [x0, #Seen_roots]
+    add     x0, x0, x9
+    add     x2, sp, #\at
+    stp     x0, x1, [x2, #8]
+    ldp     x11, x12, [x1, #88]
+    stp     x11, x12, [x2, #24]
+    mov     x11, #SeenRoot__mem
+    stp     x10, x11, [x1, #88]
+    bl      lantern_seen_find_root
+    add     x2, sp, #\at
+    ldp     x9, x10, [x2]
+    ldr     x1, [x2, #16]
+    ldp     x11, x12, [x2, #24]
+    stp     x11, x12, [x1, #88]
+    cmn     x9, #1
+    add     x0, x10, x9, lsl #7
+    csel    x0, xzr, x0, eq
+.endm

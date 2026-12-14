@@ -158,6 +158,7 @@ import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
+import LanternReference.SeenFindRoot
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize

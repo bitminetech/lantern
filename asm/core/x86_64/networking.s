@@ -253,24 +253,52 @@ LOCAL_FUNCTION lantern_seen_root_room
     ret
 END_FUNCTION lantern_seen_root_room
 
-/* rax = the SeenRoot of seen rdi whose first SEEN_ROOT_KEY bytes are those of the SeenRoot at rsi, or 0. A leaf; uses rcx, rdx, r8. */
+/* Search SeenRoot rows for the 88-byte key, then publish the first index
+ * or UINT64_MAX through the third pointer. */
 LOCAL_FUNCTION lantern_seen_find_root
     UNWIND_END_PROLOGUE
-    PART    %rax, %rcx, %rdi, Seen_roots
-1:  test    %rcx, %rcx
-    jz      3f
-    xor     %edx, %edx
-2:  mov     (%rax,%rdx), %r8
-    cmp     (%rsi,%rdx), %r8
-    jne     21f
-    add     $8, %rdx
-    cmp     $SEEN_ROOT_KEY, %rdx
-    jb      2b
-    ret
-21: add     $SeenRoot__mem, %rax
-    dec     %rcx
+    xor     %eax, %eax
+1:  cmp     88(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    mov     32(%rdi), %r8
+    xor     32(%rsi), %r8
+    or      %r8, %rcx
+    mov     40(%rdi), %r8
+    xor     40(%rsi), %r8
+    or      %r8, %rcx
+    mov     48(%rdi), %r8
+    xor     48(%rsi), %r8
+    or      %r8, %rcx
+    mov     56(%rdi), %r8
+    xor     56(%rsi), %r8
+    or      %r8, %rcx
+    mov     64(%rdi), %r8
+    xor     64(%rsi), %r8
+    or      %r8, %rcx
+    mov     72(%rdi), %r8
+    xor     72(%rsi), %r8
+    or      %r8, %rcx
+    mov     80(%rdi), %r8
+    xor     80(%rsi), %r8
+    or      %r8, %rcx
+    je      3f
+    add     96(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
-3:  xor     %eax, %eax
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_find_root
 
@@ -3552,7 +3580,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * S7 settings, S8 scratch, S9 result. Locals: L subnet_id, L+8 out, L+16 the SeenRoot of the sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER 144
+    ENTER (144 + 48)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -3560,11 +3588,11 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     (%r8), %rax
     mov     %rax, L(%rsp)
     mov     %r9, %r14
-    mov     (144 + 96)(%rsp), %rax          # the seventh to ninth arguments
+    mov     (192 + 96)(%rsp), %rax          # the seventh to ninth arguments
     mov     %rax, S7(%rsp)
-    mov     (144 + 96 + 8)(%rsp), %rax
+    mov     (192 + 96 + 8)(%rsp), %rax
     mov     %rax, S8(%rsp)
-    mov     (144 + 96 + 16)(%rsp), %rax
+    mov     (192 + 96 + 16)(%rsp), %rax
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     mov     %rbp, %rdi                      # the block first (networking.md): [IGNORE] it has been seen
@@ -3589,7 +3617,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     COPY32  %rax, %rcx
     mov     %rbx, %rdi
     lea     (L + 16)(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 144)
     test    %rax, %rax
     jnz     4f
     lea     DataColumnSidecar_index(%r12), %rdi     # [REJECT] the subnet: compute_subnet_for_data_column_sidecar
@@ -3639,7 +3667,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     lea     (L + 16)(%rsp), %rsi
     call    lantern_seen_add_root
     jmp     8f
-    GOSSIP_TAIL S9, 144
+    GOSSIP_TAIL S9, 192
 SPEC_END validate_data_column_sidecar_gossip
 
 /*

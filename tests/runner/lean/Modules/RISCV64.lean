@@ -141,6 +141,7 @@ import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternModels.RISCV64.lantern_seen_bits_roomImage
 import LanternModels.RISCV64.lantern_seen_find_blockImage
+import LanternModels.RISCV64.lantern_seen_find_rootImage
 import LanternModels.RISCV64.lantern_seen_key_roomImage
 import LanternModels.RISCV64.lantern_seen_root_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
@@ -207,6 +208,9 @@ import LanternProofs.RISCV64.RootLookup
 import LanternProofs.RISCV64.RootLookup.Program
 import LanternProofs.RISCV64.RootLookup.Replay
 import LanternProofs.RISCV64.SailDataHelpers
+import LanternProofs.RISCV64.SeenFindRoot
+import LanternProofs.RISCV64.SeenFindRoot.Program
+import LanternProofs.RISCV64.SeenFindRoot.Replay
 import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.UpgradeBuilderCount
 import LanternProofs.RISCV64.UpgradeBuilderCount.Program
@@ -612,6 +616,7 @@ import LanternProofs.RISCV64.lantern_seen_bits_room.Program
 import LanternProofs.RISCV64.lantern_seen_bits_room.Replay
 import LanternProofs.RISCV64.lantern_seen_bits_room.Retire
 import LanternProofs.RISCV64.lantern_seen_find_block.Equal
+import LanternProofs.RISCV64.lantern_seen_find_root.Equal
 import LanternProofs.RISCV64.lantern_seen_key_room.Equal
 import LanternProofs.RISCV64.lantern_seen_key_room.Program
 import LanternProofs.RISCV64.lantern_seen_key_room.Replay

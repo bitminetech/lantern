@@ -1309,7 +1309,7 @@ lantern_node_payload_attributes(store, prepare, state, data, scratch, out) -> st
 
 ### Limits
 
-- Stack of its own: 320 bytes on x86-64 (return address included), 336 bytes on ARM64, 320 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 384 bytes on ARM64, 368 bytes on RISC-V.
 
 ### ABI
 

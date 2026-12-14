@@ -217,7 +217,7 @@ END_FUNCTION lantern_is_bid_compatible_with_head
  * L+176 a root (32), L+208 out, L+216 the block's node.
  */
 SPEC_FUNCTION validate_execution_payload_envelope_gossip
-    ENTER 224
+    ENTER (224 + 48)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -242,7 +242,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     COPY32  %rax, %rcx
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 224)
     test    %rax, %rax
     jnz     4f
     mov     %rbp, %rdi                      # [IGNORE] the block has been seen; [REJECT] it passes validation
@@ -400,7 +400,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     mov     %rax, (L + SeenRoot_value)(%rsp)
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 224)
     test    %rax, %rax
     jz      3f
     mov     (L + SeenRoot_value)(%rsp), %rcx
@@ -412,7 +412,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     lea     L(%rsp), %rsi
     call    lantern_seen_add_root
     jmp     8f
-    GOSSIP_TAIL S9, 224
+    GOSSIP_TAIL S9, 272
 SPEC_END validate_execution_payload_envelope_gossip
 
 /* ---------------------------------------------------------------- Gossip: payload_attestation_message */
@@ -524,20 +524,20 @@ SPEC_END validate_payload_attestation_message_gossip
  * preferences, L+336 the parent's gas_limit, L+344 out.
  */
 SPEC_FUNCTION validate_execution_payload_bid_gossip
-    ENTER 352
+    ENTER (352 + 48)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, S7(%rsp)
     mov     %r9, %r14
-    mov     (352 + 96)(%rsp), %rax          # the seventh to tenth arguments
+    mov     (400 + 96)(%rsp), %rax          # the seventh to tenth arguments
     mov     %rax, (L + 256)(%rsp)
-    mov     (352 + 96 + 8)(%rsp), %rax
+    mov     (400 + 96 + 8)(%rsp), %rax
     mov     %rax, (L + 264)(%rsp)
-    mov     (352 + 96 + 16)(%rsp), %rax
+    mov     (400 + 96 + 16)(%rsp), %rax
     mov     %rax, S8(%rsp)
-    mov     (352 + 96 + 24)(%rsp), %rax
+    mov     (400 + 96 + 24)(%rsp), %rax
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     mov     S8(%rsp), %rax
@@ -555,7 +555,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     COPY32  %rax, %rcx
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     test    %rax, %rax
     jz      1f
     mov     ExecutionPayloadBid_value(%r15), %rcx
@@ -639,7 +639,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     COPY32  %rax, %rcx
     mov     %rbx, %rdi
     lea     (L + 128)(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     test    %rax, %rax
     jz      4f
     mov     %rax, (L + 328)(%rsp)
@@ -658,7 +658,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     COPY32  %rax, %rcx
     mov     %rbx, %rdi
     lea     (L + 128)(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     test    %rax, %rax
     jz      4f
     mov     SeenRoot_value(%rax), %rdi      # [IGNORE] is_gas_limit_target_compatible
@@ -723,7 +723,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     jnz     6f
     mov     %rbx, %rdi
     lea     (L + 128)(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     xor     %ecx, %ecx                      # a Counter: 0 for a key with no entry
     test    %rax, %rax
     jz      3f
@@ -794,7 +794,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     jb      9f
     mov     %rbx, %rdi                      # seen.execution_payload_bid_counts[bid_key] += 1
     lea     (L + 128)(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     test    %rax, %rax
     jz      21f
     incq    SeenRoot_value(%rax)
@@ -805,7 +805,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     call    lantern_seen_add_root
 22: mov     %rbx, %rdi                      # seen.best_execution_payload_bid[best_bid_key] = bid.value
     lea     L(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     mov     ExecutionPayloadBid_value(%r15), %rcx
     test    %rax, %rax
     jz      23f
@@ -818,7 +818,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     jmp     8f
 10: mov     $LANTERN_INVALID_OVERFLOW, %eax
     jmp     6f
-    GOSSIP_TAIL S9, 352
+    GOSSIP_TAIL S9, 400
 SPEC_END validate_execution_payload_bid_gossip
 
 .endif
@@ -834,16 +834,16 @@ SPEC_END validate_execution_payload_bid_gossip
  * L+176 the domain type, L+184 the dependent node.
  */
 SPEC_FUNCTION validate_proposer_preferences_gossip
-    ENTER 192
+    ENTER (192 + 48)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, S7(%rsp)
     mov     %r9, %r14
-    mov     (192 + 96)(%rsp), %rax          # the seventh and eighth arguments
+    mov     (240 + 96)(%rsp), %rax          # the seventh and eighth arguments
     mov     %rax, S8(%rsp)
-    mov     (192 + 96 + 8)(%rsp), %rax
+    mov     (240 + 96 + 8)(%rsp), %rax
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     mov     S8(%rsp), %rax
@@ -858,7 +858,7 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     COPY32  %rax, %rcx
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 192)
     test    %rax, %rax
     jnz     4f
     mov     ProposerPreferences_proposal_slot(%r15), %rax  # [IGNORE] the proposal epoch is at or after the gloas fork
@@ -958,7 +958,7 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     lea     L(%rsp), %rsi
     call    lantern_seen_add_root
     jmp     8f
-    GOSSIP_TAIL S9, 192
+    GOSSIP_TAIL S9, 240
 SPEC_END validate_proposer_preferences_gossip
 .endif
 

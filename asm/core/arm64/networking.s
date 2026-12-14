@@ -265,25 +265,66 @@ LOCAL_FUNCTION lantern_seen_root_room
     ret
 END_FUNCTION lantern_seen_root_room
 
-/* x0 = the SeenRoot of seen x0 whose first SEEN_ROOT_KEY bytes are those of the SeenRoot at x1, or 0. A leaf; uses x2-x6. */
+/* Search SeenRoot rows for the 88-byte key, then publish the first index
+ * or UINT64_MAX through the third pointer. */
 LOCAL_FUNCTION lantern_seen_find_root
     UNWIND_END_PROLOGUE
-    PART    x2, x3, x0, Seen_roots
-1:  cbz     x3, 3f
-    mov     x4, #0
-2:  ldr     x5, [x2, x4]
-    ldr     x6, [x1, x4]
-    cmp     x5, x6
-    b.ne    21f
-    add     x4, x4, #8
-    cmp     x4, #SEEN_ROOT_KEY
-    b.lo    2b
-    mov     x0, x2
-    ret
-21: add     x2, x2, #SeenRoot__mem
-    sub     x3, x3, #1
+    mov     x9, #0
+1:  ldr     x10, [x1, #88]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #32]
+    ldr     x12, [x1, #32]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #40]
+    ldr     x12, [x1, #40]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #48]
+    ldr     x12, [x1, #48]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #56]
+    ldr     x12, [x1, #56]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #64]
+    ldr     x12, [x1, #64]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #72]
+    ldr     x12, [x1, #72]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #80]
+    ldr     x12, [x1, #80]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    ldr     x10, [x1, #96]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-3:  mov     x0, #0
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_seen_find_root
 
@@ -3463,7 +3504,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER (144 + 16)
+    ENTER ((144 + 16) + 48)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3473,7 +3514,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     x23, x5
     mov     x24, x6
     mov     x25, x7
-    ldr     x26, [sp, #(96 + 160)]          /* the ninth argument */
+    ldr     x26, [sp, #(96 + 208)]          /* the ninth argument */
     str     xzr, [x26]
     mov     x0, x20                         /* the block first (networking.md): [IGNORE] it has been seen */
     mov     x1, x19
@@ -3497,7 +3538,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     COPY32  x14, x15
     mov     x0, x19
     add     x1, sp, #(L + 16)
-    bl      lantern_seen_find_root
+    FIND_SEEN_ROOT (L + (144 + 16))
     cbnz    x0, 4f
     add     x0, x21, #DataColumnSidecar_index   /* [REJECT] the subnet: compute_subnet_for_data_column_sidecar */
     add     x1, x20, #Store_config
@@ -3549,9 +3590,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE (144 + 16)
+7:  LEAVE ((144 + 16) + 48)
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE (144 + 16)
+    LEAVE ((144 + 16) + 48)
 SPEC_END validate_data_column_sidecar_gossip
 
 /*

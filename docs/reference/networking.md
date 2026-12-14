@@ -2491,7 +2491,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 ### Limits
 
 - Stack of its own, fulu: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
-- Stack of its own, gloas: 240 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own, gloas: 288 bytes on x86-64 (return address included), 304 bytes on ARM64, 288 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
 
@@ -2615,7 +2615,7 @@ lantern_validate_execution_payload_envelope_gossip(seen, store, signed_execution
 
 ### Limits
 
-- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 368 bytes on ARM64, 368 bytes on RISC-V.
 - Scratch: the larger of `LANTERN_SCRATCH_FIXED` + 24 + `Withdrawal__mem` × the count of the longer of `payload.withdrawals` and `block_state.payload_expected_withdrawals`, and what lantern_compute_execution_block_hash needs for the payload.
 
 ### ABI
@@ -2734,7 +2734,7 @@ lantern_validate_execution_payload_bid_gossip(seen, store, signed_execution_payl
 
 ### Limits
 
-- Stack of its own: 448 bytes on x86-64 (return address included), 448 bytes on ARM64, 448 bytes on RISC-V.
+- Stack of its own: 496 bytes on x86-64 (return address included), 496 bytes on ARM64, 496 bytes on RISC-V.
 - Scratch: `LANTERN_SCRATCH_FIXED` bytes.
 
 ### ABI
@@ -2793,7 +2793,7 @@ lantern_validate_proposer_preferences_gossip(seen, store, signed_proposer_prefer
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
 - Scratch: `LANTERN_SCRATCH_FIXED` bytes.
 
 ### ABI
@@ -4397,34 +4397,55 @@ lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
 
 ## Function `lantern_seen_find_root`
 
-The `SeenRoot` entry of seen with the key of an entry.
+Find the first SeenRoot with a given 88-byte key.
 
 ### Signature
 
 ```
-lantern_seen_find_root(seen, entry) -> found
+lantern_seen_find_root(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
-| `entry` | input | [`SeenRoot`](#type-seenroot): its first `SEEN_ROOT_KEY` bytes are the key |
+| `table` | input | pointer to the SeenRoot table |
+| `query` | input | pointer to an 88-byte key followed by two little-endian u64 words (count and byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the key was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The keys and layout are public.
 
 ### Function does
 
-- Returns the address of the entry of seen whose first `SEEN_ROOT_KEY` bytes are those of `entry`, or 0.
+- Compares the leading 88 bytes of each row in order and stops at the first match.
+  The SeenRoot callers use a 128-byte stride.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 88 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -4432,7 +4453,22 @@ lantern_seen_find_root(seen, entry) -> found
 - Role: L0.
 - Symbol: `lantern_seen_find_root`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `seen`, `entry`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`SeenFindRoot.spec`](../../lean/Reference/LanternReference/SeenFindRoot.lean) uses [pinned ETHLIB scalars and roots](../../lean/Reference/LanternReference/ConsensusEquality.lean).
+  The key consists of kind, slot, index and two roots in Lantern's SeenRoot layout.
+  Callers temporarily use the keep and value words of a private stack entry for count and stride,
+  then restore both words before processing the result.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_find_root/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_find_root/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_find_root/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public key and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_seen_find_root_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/seen_find_root.c) exercise empty tables, missing and duplicate keys and differences at all 704 bit positions.
 
 ## Function `lantern_seen_add_root`
 

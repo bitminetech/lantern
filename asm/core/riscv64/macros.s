@@ -571,3 +571,37 @@
     call    \target
     ld      a0, (\at + 64)(sp)
 .endm
+
+/* The caller constructs a private SeenRoot on its stack. Save its keep
+ * and value fields while the query uses those words for count and stride.
+ * Restore the fields before using the entry or appending the candidate. */
+.macro FIND_SEEN_ROOT at
+    ld      t0, (Seen_roots + 8)(a0)
+    ld      t1, Seen_roots(a0)
+    add     a0, a0, t1
+    addi    a2, sp, \at
+    sd      a0, 8(a2)
+    sd      a1, 16(a2)
+    ld      t1, 88(a1)
+    ld      t2, 96(a1)
+    sd      t1, 24(a2)
+    sd      t2, 32(a2)
+    li      t1, SeenRoot__mem
+    sd      t0, 88(a1)
+    sd      t1, 96(a1)
+    call    lantern_seen_find_root
+    addi    a2, sp, \at
+    ld      a1, 16(a2)
+    ld      t1, 24(a2)
+    ld      t2, 32(a2)
+    sd      t1, 88(a1)
+    sd      t2, 96(a1)
+    ld      t0, 0(a2)
+    ld      t1, 8(a2)
+    li      t2, -1
+    li      a0, 0
+    beq     t0, t2, 988f
+    slli    t0, t0, 7
+    add     a0, t0, t1
+988:
+.endm

@@ -141,6 +141,7 @@ import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_seen_bits_roomImage
 import LanternModels.X86_64.lantern_seen_find_blockImage
+import LanternModels.X86_64.lantern_seen_find_rootImage
 import LanternModels.X86_64.lantern_seen_key_roomImage
 import LanternModels.X86_64.lantern_seen_root_roomImage
 import LanternModels.X86_64.lantern_seen_sizeImage
@@ -176,6 +177,7 @@ import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RootLookup
+import LanternProofs.X86_64.SeenFindRoot
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.UpgradeBuilderCount
 import LanternProofs.X86_64.lantern_add_flag.Equal
@@ -460,6 +462,7 @@ import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_seen_bits_room.Equal
 import LanternProofs.X86_64.lantern_seen_find_block.Equal
+import LanternProofs.X86_64.lantern_seen_find_root.Equal
 import LanternProofs.X86_64.lantern_seen_key_room.Equal
 import LanternProofs.X86_64.lantern_seen_root_room.Equal
 import LanternProofs.X86_64.lantern_seen_size.Base

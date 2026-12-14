@@ -432,3 +432,36 @@
     call    \target
     mov     (\at + 64)(%rsp), %rax
 .endm
+
+/* The caller constructs a private SeenRoot on its stack. Save its keep
+ * and value fields while the query uses those words for count and stride.
+ * Restore the fields before using the entry or appending the candidate. */
+.macro FIND_SEEN_ROOT at
+    mov     (Seen_roots + 8)(%rdi), %rcx
+    add     Seen_roots(%rdi), %rdi
+    lea     \at(%rsp), %rdx
+    mov     %rdi, 8(%rdx)
+    mov     %rsi, 16(%rdx)
+    mov     88(%rsi), %rax
+    mov     %rax, 24(%rdx)
+    mov     96(%rsi), %rax
+    mov     %rax, 32(%rdx)
+    mov     %rcx, 88(%rsi)
+    movq    $SeenRoot__mem, 96(%rsi)
+    call    lantern_seen_find_root
+    lea     \at(%rsp), %rdx
+    mov     16(%rdx), %rsi
+    mov     24(%rdx), %rax
+    mov     %rax, 88(%rsi)
+    mov     32(%rdx), %rax
+    mov     %rax, 96(%rsi)
+    mov     (%rdx), %rax
+    cmp     $-1, %rax
+    je      987f
+    shl     $7, %rax
+    add     8(%rdx), %rax
+    jmp     988f
+987:
+    xor     %eax, %eax
+988:
+.endm
