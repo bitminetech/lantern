@@ -171,14 +171,14 @@ END_FUNCTION lantern_seen_copy
 
 /* Locals: rsp+0 seen, rsp+8 root, rsp+16 payload_status, rsp+24 slot. */
 FUNCTION lantern_seen_add_block
-    FRAME 32
+    FRAME 96
     mov     (%rdx), %rdx
     mov     (%rcx), %rcx
     mov     %rdi, 0(%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rdx, 16(%rsp)
     mov     %rcx, 24(%rsp)
-    call    lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 32
     test    %rax, %rax
     jnz     2f
     mov     0(%rsp), %rdi
@@ -202,9 +202,9 @@ FUNCTION lantern_seen_add_block
     mov     24(%rsp), %rdx
     mov     %rdx, SeenBlock_slot(%rax)
     xor     %eax, %eax
-    UNFRAME 32
+    UNFRAME 96
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 32
+    UNFRAME 96
 END_FUNCTION lantern_seen_add_block
 
 /*
@@ -400,7 +400,7 @@ END_FUNCTION lantern_seen_prune
  * of a node. Uses rcx, rsi, rdi, r8, r9, r11, xmm0-xmm2.
  */
 LOCAL_FUNCTION lantern_seen_known
-    UNWIND_END_PROLOGUE
+    FRAME 64
     PART    %r8, %rcx, %rdi, Store_blocks
     cmpq    $SEEN_ROOT_PAYLOAD, SeenRoot_kind(%rdx)
     je      5f
@@ -415,7 +415,8 @@ LOCAL_FUNCTION lantern_seen_known
     jmp     1b
 3:  mov     %rsi, %rdi                      # the roots of seen's blocks
     mov     %r9, %rsi
-    jmp     lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 0
+    UNFRAME 64
 5:  lea     SeenRoot_hash(%rdx), %r9
 6:  test    %rcx, %rcx                      # the nodes' block hashes and parent block hashes
     jz      8f
@@ -429,9 +430,9 @@ LOCAL_FUNCTION lantern_seen_known
     dec     %rcx
     jmp     6b
 8:  xor     %eax, %eax
-    ret
+    UNFRAME 64
 9:  mov     $1, %eax
-    ret
+    UNFRAME 64
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen rbx takes the count at rbp + at; zero the bytes of the entries past it, of size bytes each. */

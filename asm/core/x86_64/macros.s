@@ -323,3 +323,62 @@
     mov     (\off + 8)(%rsp), %rax
     mov     \off(%rsp), %rdi
 .endm
+
+/* Search a table by its first 32 bytes. The query contains the root,
+ * row count and byte stride. Write the first index or UINT64_MAX. */
+.macro ROOT_LOOKUP
+    xor     %eax, %eax
+1:  cmp     32(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    je      3f
+    add     40(%rsi), %rdi
+    add     $(1), %rax
+    jmp     1b
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
+.endm
+
+/* The owner and key arrive in the first two argument registers. Reserve
+ * 64 bytes at the caller's stack offset for query, index and saved base.
+ * Convert the result index to a borrowed row address, or zero on a miss. */
+.macro FIND_ROOT_ROW target, field, stride, at
+    mov     \field(%rdi), %rax
+    mov     (\field + 8)(%rdi), %rcx
+    add     %rax, %rdi
+    mov     %rdi, (\at + 56)(%rsp)
+    mov     %rcx, (\at + 32)(%rsp)
+    movq    $\stride, (\at + 40)(%rsp)
+    mov     0(%rsi), %rax
+    mov     %rax, (\at + 0)(%rsp)
+    mov     8(%rsi), %rax
+    mov     %rax, (\at + 8)(%rsp)
+    mov     16(%rsi), %rax
+    mov     %rax, (\at + 16)(%rsp)
+    mov     24(%rsi), %rax
+    mov     %rax, (\at + 24)(%rsp)
+    lea     \at(%rsp), %rsi
+    lea     (\at + 48)(%rsp), %rdx
+    call    \target
+    mov     (\at + 48)(%rsp), %rax
+    cmp     $-1, %rax
+    je      981f
+    imul    $\stride, %rax, %rax
+    add     (\at + 56)(%rsp), %rax
+    jmp     982f
+981:
+    xor     %eax, %eax
+982:
+.endm

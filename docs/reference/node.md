@@ -1154,7 +1154,7 @@ lantern_node_import(store, node, data, state, options, scratch, result) -> statu
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Stack of its own: 400 bytes on x86-64 (return address included), 400 bytes on ARM64, 400 bytes on RISC-V.
 
 ### ABI
 
@@ -2886,7 +2886,7 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
 
 ### Limits
 
-- Stack of its own: 464 bytes on x86-64 (return address included), 464 bytes on ARM64, 448 bytes on RISC-V.
+- Stack of its own: 464 bytes on x86-64 (return address included), 464 bytes on ARM64, 464 bytes on RISC-V.
 
 ### ABI
 
@@ -5082,35 +5082,73 @@ lantern_node_children(entry)
 
 ## Function `lantern_node_column_count`
 
-The columns the node samples.
+Count the columns sampled by the node.
 
 ### Signature
 
 ```
-lantern_node_column_count() -> count
+lantern_node_column_count(columns, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `columns` | input | pointer to the 128-bit `Node_columns` mask |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- Always returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Supply 16 readable bytes for the public mask and eight disjoint writable bytes
+  for the count. Both spans are eight-byte aligned and fit in the address space.
+- Keep the input stable and the output exclusive until return. The output is
+  separate from the code and stack of this function.
 
 ### Function does
 
-- Returns the bits of `Node_columns`.
+- Counts the one bits in the two little-endian words and writes the sum to `out`.
+  Every mask is accepted, including all zeroes and all ones.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Changes the input, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers and transfers no ownership.
 
 ### Limits
 
+- Clears one bit per iteration and executes at most 128 iterations in total.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_column_count`, local to its object.
+- Symbol: `lantern_node_column_count`, local to the common object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, t0, t1.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- The two pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- Changes rax, rcx and rdx on x86-64, x0 and x9 to x11 on ARM64, and a0 and t0 to t2 on RISC-V.
+
+### Reference
+
+- [`NodeColumnCount.spec`](../../lean/Reference/LanternReference/NodeColumnCount.lean)
+  uses [ETHLIB's population count identity](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/BitVec/Popcount.lean).
+  The proof relates the sum over 128 bits to the two word counts and proves
+  that clearing the low set bit decreases the count by one.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_column_count/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_column_count/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_column_count/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on the public mask. The caller establishes the
+  memory and lifetime requirements. The loader preserves the linked code and ISA profile.
+- The [linked checks](../../tests/runner/check_node_column_count_linked.py) cover
+  both callers and their argument setup. The [vectors](../../tests/runner/node_column_count.c)
+  exercise every single set and clear bit, all prefix lengths and alternating masks.
 
 ## Function `lantern_node_column_raise_topics`
 
@@ -9230,42 +9268,75 @@ lantern_node_peer_room() -> (capacity, open, used)
 
 ## Function `lantern_node_peer_serves`
 
-Whether a peer serves a slot.
+Determine whether a peer can serve a requested slot.
 
 ### Signature
 
 ```
-lantern_node_peer_serves(peer, slot) -> flag
+lantern_node_peer_serves(peer, slot, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `peer` | input | the `NodePeer` entry |
-| `slot` | input | u64 in a register |
+| `peer` | input | pointer to a 240-byte `NodePeer` entry |
+| `slot` | input | pointer to one little-endian u64 |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- Always returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Provide a readable peer entry and slot word, and eight writable output bytes
+  disjoint from both inputs. All three spans are eight-byte aligned and fit in
+  the address space. Keep both inputs stable and the output exclusive until
+  return. Keep the output separate from this function's code and stack.
 
 ### Function does
 
-- Returns 1 when the peer has `NODE_PEER_STATUS`, its head_slot + `SLOTS_PER_EPOCH` is at least `slot`, and its earliest_slot is at most `slot`; else 0 (node.md, the peer room).
+- Writes 1 to `out` when the peer has `NODE_PEER_STATUS` and the requested slot
+  lies between `earliest_slot` and `head_slot + SLOTS_PER_EPOCH`, inclusive.
+  The upper limit uses mathematical addition even at the maximum slot.
+  Otherwise writes 0.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Changes the input, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers and transfers no ownership.
 
 ### Limits
 
+- Reads at most three public peer fields and one slot word.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_peer_serves`, local to its object.
+- Symbol: `lantern_node_peer_serves`, local to the common object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0, t1.
-- Argument order: `peer`, `slot`.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0, x1 and x2 on ARM64, and a0, a1 and a2 on RISC-V.
+- Changes rax, rcx and rsi on x86-64, x0, x1, x9 and x11 on ARM64, and a0, a1 and t0 to t2 on RISC-V.
+
+### Reference
+
+- [`NodePeerServes.spec`](../../lean/Reference/LanternReference/NodePeerServes.lean)
+  uses ETHLIB slots and [preset constants](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean).
+  The proof relates the carry test to the inclusive upper limit for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_peer_serves/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_peer_serves/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_peer_serves/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on the public peer fields and slot. The caller establishes the
+  memory and lifetime requirements. The loader preserves the linked code and ISA profile.
+- The [linked checks](../../tests/runner/check_node_peer_serves_linked.py) cover
+  both callers and their argument setup. The [vectors](../../tests/runner/node_peer_serves.c)
+  exercise status bits, inclusive endpoints and the carry boundary for both presets.
 
 ## Function `lantern_node_peer_status`
 
@@ -9513,33 +9584,55 @@ lantern_node_post_state(root) -> id, entry
 
 ## Function `lantern_node_pow_block`
 
-The PowBlock of a block hash.
+Find the first Bellatrix PowBlock with a given block hash.
 
 ### Signature
 
 ```
-lantern_node_pow_block(node, hash) -> block
+lantern_node_pow_block(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | input | the node |
-| `hash` | input | Bytes32 |
+| `table` | input | pointer to the PowBlock table |
+| `query` | input | pointer to a 32-byte root followed by two little-endian u64 words (count and byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the root was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The roots and layout are public.
 
 ### Function does
 
-- Returns the node's PowBlock whose block_hash is `hash`, or 0.
+- Compares the leading 32 bytes of each row in order and stops at the first match.
+  The PowBlock callers use a 96-byte stride.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 32 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -9547,8 +9640,21 @@ lantern_node_pow_block(node, hash) -> block
 - Role: L0.
 - Symbol: `lantern_node_pow_block`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x13; rax, rcx, rdx, r8, r11, xmm0 to xmm2; a0, a6, a7, t0 to t2.
-- Argument order: `node`, `hash`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodePowBlock.spec`](../../lean/Reference/LanternReference/NodePowBlock.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/RootLookup.lean).
+  The proof relates four word comparisons to equality on [ETHLIB roots](../../lean/Reference/LanternReference/ConsensusEquality.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_pow_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_pow_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_pow_block/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public root and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_root_lookup_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/root_lookup.c) exercise empty tables, missing and duplicate roots and differences at all 256 bit positions.
 
 ## Function `lantern_node_prepare`
 
@@ -11848,7 +11954,7 @@ lantern_produce_attestations(locals, position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -11890,7 +11996,7 @@ lantern_produce_attester_slashings(position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -12270,7 +12376,7 @@ lantern_produce_records(topic, position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -12283,43 +12389,74 @@ lantern_produce_records(topic, position) -> (status, position)
 
 ## Function `lantern_produce_room`
 
-Whether bytes fit in out.
+Check that a write fits inside the output ByteList.
 
 ### Signature
 
 ```
-lantern_produce_room(position, bytes) -> flag
+lantern_produce_room(capacity, span) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `position` | input | u64 in a register |
-| `bytes` | input | u64 in a register |
+| `capacity` | input | pointer to the ByteList capacity word |
+| `span` | input | pointer to the write offset and byte count, two little-endian u64 words |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) if the requested end offset is at most the capacity.
+- Returns `LANTERN_BUFFER_TOO_SMALL` (1) otherwise, including when the sum exceeds 64 bits.
+
+### Caller must
+
+- Supply the write position as a byte offset relative to the start of the
+  ByteList, and the length in bytes. Keep the input words readable and stable
+  throughout the call. Offsets, lengths and capacity are public.
 
 ### Function does
 
-- Returns 0 when `bytes` bytes from `position` fit in `out`, else 1.
+- Compares the mathematical sum of the offset and length with the unsigned
+  capacity, including for an empty span and an exact fit.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes memory, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers. Both inputs are unchanged on either return.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. Both spans fit in the address space.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_produce_room`, local to its object.
+- Symbol: `lantern_produce_room`, local to its fork object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the registers of lantern_node_produce_block: `out` in x23, r14, s5.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x16, x17; rax, rcx; a0, t5, t6.
-- Argument order: `position`, `bytes`.
+- Changes rax, rcx, rdi and rsi on x86-64, x0, x1, x16 and x17 on ARM64,
+  and a0, a1, t5 and t6 on RISC-V.
+- Argument order: `capacity`, `span`.
+
+### Reference
+
+- [`ProduceRoom.spec`](../../lean/Reference/LanternReference/ProduceRoom.lean)
+  uses [ETHLIB checked addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean)
+  after decoding the three words in little-endian order.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_room/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on public addresses, offset, length and capacity.
+  The caller supplies stable readable memory. The loader preserves the code and ISA profile.
+- [Linked checks](../../tests/runner/check_produce_room_linked.py) bind the
+  argument setup and direct calls in all four producers across the forks.
+  [Vectors](../../tests/runner/produce_room.c) cover zero lengths, exact fits,
+  insufficient capacity and 64-bit overflow.
 
 ## Function `lantern_produce_same_data`
 

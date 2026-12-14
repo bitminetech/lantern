@@ -1594,7 +1594,7 @@ lantern_seen_add_block(seen, root, payload_status, slot) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -1779,13 +1779,13 @@ lantern_seen_known(store, seen, entry) -> known
 
 ### Function never
 
-- Writes memory.
+- Writes memory outside its own stack.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
 - Time: the nodes of the store, then the entries of `blocks`.
 
 ### ABI
@@ -1793,8 +1793,8 @@ lantern_seen_known(store, seen, entry) -> known
 - Role: L0.
 - Symbol: `lantern_seen_known`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- A leaf but its tail call of lantern_seen_find_block.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x12; rax, rcx, rdx, rsi, rdi, r8, r9, r11, xmm0 to xmm2; a0 to a7, t0, t1.
+- Calls lantern_seen_find_block for a root absent from the store.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x12; rax, rcx, rdx, rsi, rdi, r8, r9, r11, xmm0 to xmm2; a0 to a7 and t0 to t3.
 - Argument order: `store`, `seen`, `entry`.
 
 ## Function `lantern_validate_beacon_block_gossip`
@@ -2838,7 +2838,7 @@ lantern_block_lookup(store, seen, root) -> (node, where, payload_status, slot)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -4060,34 +4060,55 @@ The view contains three little-endian u64 words in order. They give the bit regi
 
 ## Function `lantern_seen_find_block`
 
-The SeenBlock of a root in seen.
+Find the first SeenBlock with a given root.
 
 ### Signature
 
 ```
-lantern_seen_find_block(seen, root) -> entry
+lantern_seen_find_block(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
-| `root` | input | Bytes32 |
+| `table` | input | pointer to the SeenBlock table |
+| `query` | input | pointer to a 32-byte root followed by two little-endian u64 words (count and byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the root was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The roots and layout are public.
 
 ### Function does
 
-- Returns the [`SeenBlock`](#type-seenblock) of `root`, or 0.
+- Compares the leading 32 bytes of each row in order and stops at the first match.
+  The SeenBlock callers use a 48-byte stride.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
-- Keeps a pointer after it returns.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 32 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -4095,8 +4116,21 @@ lantern_seen_find_block(seen, root) -> entry
 - Role: L0.
 - Symbol: `lantern_seen_find_block`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and x86-64: x0, x2 to x9; rax, rcx, rdx, r11, xmm0 to xmm2.
-- Argument order: `seen`, `root`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t3.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`SeenFindBlock.spec`](../../lean/Reference/LanternReference/SeenFindBlock.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/RootLookup.lean).
+  The proof relates four word comparisons to equality on [ETHLIB roots](../../lean/Reference/LanternReference/ConsensusEquality.lean).
+  The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_find_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_find_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_find_block/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public root and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_root_lookup_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/root_lookup.c) exercise empty tables, missing and duplicate roots and differences at all 256 bit positions.
 
 ## Function `lantern_seen_find_header`
 

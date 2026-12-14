@@ -913,7 +913,7 @@ SPEC_END validate_bls_to_execution_change_gossip
  * unknown). Locals: store, seen, root.
  */
 LOCAL_FUNCTION lantern_block_lookup
-    FRAME 32
+    FRAME 96
     stp     x0, x1, [sp, #16]
     str     x2, [sp, #32]
     mov     x1, x2
@@ -925,20 +925,20 @@ LOCAL_FUNCTION lantern_block_lookup
     ldr     x2, [x10, #BlockNode_payload_status]
     ldr     x3, [x10, #BlockNode_slot]
     mov     x1, #2
-    UNFRAME 32
+    UNFRAME 96
 1:  ldr     x0, [sp, #24]
     ldr     x1, [sp, #32]
-    bl      lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 48
     cbz     x0, 2f
     ldp     x2, x3, [x0, #SeenBlock_payload_status]
     mov     x0, #-1
     mov     x1, #1
-    UNFRAME 32
+    UNFRAME 96
 2:  mov     x0, #-1
     mov     x1, #0
     mov     x2, #PAYLOAD_STATUS_NOT_VALIDATED
     mov     x3, #0
-    UNFRAME 32
+    UNFRAME 96
 END_FUNCTION lantern_block_lookup
 
 /* ---------------------------------------------------------------- Gossip: attestations */

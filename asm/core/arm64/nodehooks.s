@@ -19,28 +19,10 @@
 .endif
 
 .if FORK == FORK_BELLATRIX
-/* x0 = the PowBlock of the node x0 whose block_hash is the 32 bytes at x1, or 0. Uses x9-x13. */
+/* Table, root query, output index. */
 LOCAL_FUNCTION lantern_node_pow_block
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x0, Node_pow_blocks
-1:  cbz     x10, 3f
-    ldp     x11, x12, [x9, #PowBlock_block_hash]
-    ldp     x13, x14, [x1]
-    cmp     x11, x13
-    ccmp    x12, x14, #0, eq
-    b.ne    2f
-    ldp     x11, x12, [x9, #(PowBlock_block_hash + 16)]
-    ldp     x13, x14, [x1, #16]
-    cmp     x11, x13
-    ccmp    x12, x14, #0, eq
-    b.ne    2f
-    mov     x0, x9
-    ret
-2:  add     x9, x9, #POW_BLOCK_BYTES
-    sub     x10, x10, #1
-    b       1b
-3:  mov     x0, #0
-    ret
+    ROOT_LOOKUP
 END_FUNCTION lantern_node_pow_block
 .endif
 
@@ -66,7 +48,7 @@ END_FUNCTION lantern_node_pow_block
  * Bellatrix: pow_block and pow_parent from the PowBlocks of the node.
  */
 SPEC_FUNCTION node_import
-    ENTER 240
+    ENTER 304
     mov     x19, x0
     mov     x25, x1
     mov     x20, x2
@@ -97,7 +79,7 @@ SPEC_FUNCTION node_import
     PART    x9, x10, x11, BeaconBlockBody_execution_payload
     mov     x0, x25
     add     x1, x9, #ExecutionPayload_parent_hash
-    bl      lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     cbz     x0, 1f
     mov     x26, x0
     mov     x9, #1
@@ -108,7 +90,7 @@ SPEC_FUNCTION node_import
     bl      lantern_copy
     mov     x0, x25
     add     x1, x26, #PowBlock_parent_hash
-    bl      lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     cbz     x0, 1f
     mov     x1, x0
     mov     x9, #1
@@ -132,7 +114,7 @@ SPEC_FUNCTION node_import
     str     x9, [x24]
     mov     x0, #LANTERN_OK
 99: str     x28, [x23]
-    LEAVE 240
+    LEAVE 304
 SPEC_END node_import
 
 .if FORK >= FORK_GLOAS
@@ -6363,6 +6345,10 @@ SPEC_FUNCTION node_produce_block
     MOVQ    x10, PRODUCE_DRAFT_DEPOSIT
     mul     x1, x9, x10
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     LDQ     x9, x20, PRODUCE_DRAFT_ETH1 + 80
@@ -6385,6 +6371,10 @@ SPEC_FUNCTION node_produce_block
 .if FORK == FORK_BELLATRIX
     mov     x0, x24                         /* ExecutionPayload.empty(): the offsets of extra_data and transactions at 508 */
     mov     x1, #508
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6400,6 +6390,10 @@ SPEC_FUNCTION node_produce_block
 .endif
 7:  mov     x1, x2
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6438,6 +6432,10 @@ SPEC_FUNCTION node_produce_block
     str     x0, [sp, #(L + 16)]
 73: mov     x1, x0
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6451,6 +6449,10 @@ SPEC_FUNCTION node_produce_block
     cbz     x9, 74f
     ldr     x1, [sp, #(L + PBL_REQUESTS_LEN)]
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6511,6 +6513,10 @@ SPEC_FUNCTION node_produce_block
     sub     x1, x10, x11
     add     x1, x1, #12
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
 76:
@@ -6806,6 +6812,10 @@ SPEC_FUNCTION node_produce_block
     MOVQ    x10, PRODUCE_DRAFT_DEPOSIT
     mul     x1, x9, x10
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     LDQ     x9, x20, PRODUCE_DRAFT_ETH1 + 80
@@ -6832,6 +6842,10 @@ SPEC_FUNCTION node_produce_block
     ldr     x1, [sp, #(L + 16)]
     add     x1, x1, #(100 + ExecutionPayloadBid__ssz_at)
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6884,6 +6898,10 @@ SPEC_FUNCTION node_produce_block
     cbz     x9, 31f
     mov     x0, x24
     mov     x1, #PayloadAttestation__ssz
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6923,6 +6941,10 @@ SPEC_FUNCTION node_produce_block
     sub     x28, x11, x14
     mov     x0, x24
     mov     x1, x28
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -6933,6 +6955,10 @@ SPEC_FUNCTION node_produce_block
     b       7f
 5:  mov     x0, x24                         /* ExecutionRequests.empty(): each of the five offsets the fixed size */
     mov     x1, #ExecutionRequests__ssz_at
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     w9, #ExecutionRequests__ssz_at
@@ -6945,6 +6971,10 @@ SPEC_FUNCTION node_produce_block
     ldr     x1, [sp, #(L + 32)]
     add     x1, x1, #ExecutionPayloadEnvelope__ssz_at
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x0, x24
@@ -7017,6 +7047,10 @@ SPEC_FUNCTION node_produce_block
     ldr     w11, [x9, #4]
     sub     x1, x10, x11
     mov     x0, x24
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 352)]
+    add     x1, sp, #(L + 352)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     ldr     x9, [sp, #(L + 152)]            /* the block's bytes, as a ByteList at out + 16 */
@@ -7492,15 +7526,19 @@ SPEC_FUNCTION node_produce_eth1
     LEAVE 240
 SPEC_END node_produce_eth1
 
-/* x0 = 0 when x1 bytes from x0 fit in the ByteList x23, else 1. Uses x16, x17. */
+/* Check the relative end offset against capacity, rejecting unsigned wrap. */
 LOCAL_FUNCTION lantern_produce_room
     UNWIND_END_PROLOGUE
-    ldr     x16, [x23]
-    add     x16, x23, x16
-    add     x17, x0, x1
+    ldr     x16, [x1]
+    ldr     x1, [x1, #8]
+    ldr     x17, [x0]
+    mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    adds    x16, x16, x1
+    b.cs    1f
     cmp     x17, x16
-    cset    x0, hi
-    ret
+    b.lo    1f
+    mov     x0, #LANTERN_OK
+1:  ret
 END_FUNCTION lantern_produce_room
 
 /*
@@ -7547,7 +7585,7 @@ END_FUNCTION lantern_produce_in_slashing
  * the records' end, x25 the topic, x27 the position.
  */
 LOCAL_FUNCTION lantern_produce_records
-    ENTER 0
+    ENTER 16
     mov     x25, x0
     mov     x27, x1
     ldr     x9, [x20, #ProduceDraft_ops]
@@ -7559,6 +7597,10 @@ LOCAL_FUNCTION lantern_produce_records
     cmp     x9, x25
     b.ne    5f
     mov     x0, x27
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 0)]
+    add     x1, sp, #(L + 0)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 9f
     mov     x0, x27
@@ -7573,10 +7615,10 @@ LOCAL_FUNCTION lantern_produce_records
     b       1b
 8:  mov     x0, #0
     mov     x1, x27
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #1
     mov     x1, x27
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_records
 
 /*
@@ -7585,7 +7627,7 @@ END_FUNCTION lantern_produce_records
  * end, x25 their count, x26 the next offset, x27 the position, x28 the next offset's place.
  */
 LOCAL_FUNCTION lantern_produce_attester_slashings
-    ENTER 0
+    ENTER 16
     mov     x27, x0
     ldr     x9, [x20, #ProduceDraft_ops]
     ADDQ    x21, x20, PRODUCE_DRAFT_OPS
@@ -7604,6 +7646,10 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
 2:  lsl     x26, x25, #2                    /* the offsets, the first slashing after them */
     mov     x0, x27
     mov     x1, x26
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 0)]
+    add     x1, sp, #(L + 0)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 9f
     mov     x28, x27
@@ -7617,6 +7663,10 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     add     x26, x26, x10
     mov     x0, x27
     mov     x1, x10
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 0)]
+    add     x1, sp, #(L + 0)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 9f
     mov     x0, x27
@@ -7631,10 +7681,10 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     b       3b
 8:  mov     x0, #0
     mov     x1, x27
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #1
     mov     x1, x27
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_attester_slashings
 
 /*
@@ -7857,6 +7907,10 @@ LOCAL_FUNCTION lantern_produce_attestations
 3:  lsl     x9, x28, #2                     /* the offsets: the size of each attestation */
     mov     x0, x27
     mov     x1, x9
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 48)]
+    add     x1, sp, #(L + 48)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     x10, x9
@@ -7887,6 +7941,10 @@ LOCAL_FUNCTION lantern_produce_attestations
     lsr     x13, x13, #3
     add     x1, x13, #(PB_ATT_FIXED)
     mov     x0, x27
+    sub     x0, x0, x23
+    stp     x0, x1, [sp, #(L + 48)]
+    add     x1, sp, #(L + 48)
+    mov     x0, x23
     bl      lantern_produce_room
     cbnz    x0, 98f
     mov     w9, #(PB_ATT_FIXED)

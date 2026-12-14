@@ -117,6 +117,7 @@ import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
+import LanternReference.NodeColumnCount
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
@@ -133,8 +134,10 @@ import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
 import LanternReference.NodeOpFork
+import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
+import LanternReference.NodePowBlock
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
@@ -143,12 +146,15 @@ import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
+import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
+import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom
+import LanternReference.SeenFindBlock
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize

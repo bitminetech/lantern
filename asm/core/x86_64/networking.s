@@ -617,7 +617,7 @@ END_FUNCTION lantern_verify_signed_cached
  * unknown). Locals: store, seen, root.
  */
 LOCAL_FUNCTION lantern_block_lookup
-    FRAME 32
+    FRAME 96
     mov     %rdi, 0(%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rdx, 16(%rsp)
@@ -630,22 +630,22 @@ LOCAL_FUNCTION lantern_block_lookup
     mov     BlockNode_payload_status(%rsi), %rcx
     mov     BlockNode_slot(%rsi), %r8
     mov     $2, %edx
-    UNFRAME 32
+    UNFRAME 96
 1:  mov     8(%rsp), %rdi
     mov     16(%rsp), %rsi
-    call    lantern_seen_find_block
+    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 32
     test    %rax, %rax
     jz      2f
     mov     SeenBlock_payload_status(%rax), %rcx
     mov     SeenBlock_slot(%rax), %r8
     mov     $-1, %rax
     mov     $1, %edx
-    UNFRAME 32
+    UNFRAME 96
 2:  mov     $-1, %rax
     xor     %edx, %edx
     mov     $PAYLOAD_STATUS_NOT_VALIDATED, %ecx
     xor     %r8d, %r8d
-    UNFRAME 32
+    UNFRAME 96
 END_FUNCTION lantern_block_lookup
 
 /* The gossip results: rax into the Result whose pointer is in local slot off. Uses rcx. */

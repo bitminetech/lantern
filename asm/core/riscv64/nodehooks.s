@@ -19,20 +19,10 @@
 .endif
 
 .if FORK == FORK_BELLATRIX
-/* a0 = the PowBlock of the node a0 whose block_hash is the 32 bytes at a1, or 0. Uses t0-t2, a6, a7. */
+/* Table, root query, output index. */
 LOCAL_FUNCTION lantern_node_pow_block
     UNWIND_END_PROLOGUE
-    PART    t0, t1, a0, Node_pow_blocks
-1:  beqz    t1, 3f
-    addi    t2, t0, PowBlock_block_hash
-    NE32    t2, a1, 2f
-    mv      a0, t0
-    ret
-2:  addi    t0, t0, POW_BLOCK_BYTES
-    addi    t1, t1, -1
-    j       1b
-3:  li      a0, 0
-    ret
+    ROOT_LOOKUP
 END_FUNCTION lantern_node_pow_block
 .endif
 
@@ -63,7 +53,7 @@ END_FUNCTION lantern_node_pow_block
  * s8 the PowBlock, s10 the scratch size, restored on return.
  */
 SPEC_FUNCTION node_import
-    ENTER 240
+    ENTER 304
     mv      s1, a0
     mv      s7, a1
     mv      s2, a2
@@ -94,7 +84,7 @@ SPEC_FUNCTION node_import
     PART    t0, t1, t2, BeaconBlockBody_execution_payload
     mv      a0, s7
     ADDQ    a1, t0, ExecutionPayload_parent_hash
-    call    lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     beqz    a0, 1f
     mv      s8, a0
     li      t0, 1
@@ -105,7 +95,7 @@ SPEC_FUNCTION node_import
     call    lantern_copy
     addi    a1, s8, PowBlock_parent_hash
     mv      a0, s7
-    call    lantern_node_pow_block
+    FIND_ROOT_ROW lantern_node_pow_block, Node_pow_blocks, POW_BLOCK_BYTES, (L + 240)
     beqz    a0, 1f
     mv      a1, a0
     li      t0, 1
@@ -129,7 +119,7 @@ SPEC_FUNCTION node_import
     sd      t0, 0(s6)
     li      a0, LANTERN_OK
 99: sd      s10, 0(s5)
-    LEAVE 240
+    LEAVE 304
 SPEC_END node_import
 
 .if FORK >= FORK_GLOAS
@@ -6416,7 +6406,7 @@ END_FUNCTION lantern_produce_blind_root
  * (56 bytes). The engine's result and the block's parts after the attestations have no alignment.
  */
 SPEC_FUNCTION node_produce_block
-    ENTER 352
+    ENTER 368
     mv      s1, a0
     ld      t0, 8(a1)
     add     s2, a1, t0
@@ -6425,7 +6415,7 @@ SPEC_FUNCTION node_produce_block
     sd      a3, 8(s3)                       # config
     sd      a4, 16(s3)                      # result
     sd      a5, 40(s3)                      # bid
-    ld      t0, (352 + 96)(sp)              # the ninth argument: values
+    ld      t0, (368 + 96)(sp)              # the ninth argument: values
     sd      t0, 48(s3)                      # blinded
     addi    t1, t0, 8
     sd      t1, 24(s3)                      # payload_value
@@ -6608,6 +6598,11 @@ SPEC_FUNCTION node_produce_block
     li      t1, PRODUCE_DRAFT_DEPOSIT
     mul     a1, t0, t1
     mv      a0, s6
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     LDQ     t0, s2, PRODUCE_DRAFT_ETH1 + 80
@@ -6630,6 +6625,11 @@ SPEC_FUNCTION node_produce_block
 .if FORK == FORK_BELLATRIX
     mv      a0, s6                          # ExecutionPayload.empty(): the offsets of extra_data and transactions at 508
     li      a1, 508
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -6645,6 +6645,11 @@ SPEC_FUNCTION node_produce_block
 .endif
 7:  mv      a0, s6
     ld      a1, (L + 32)(sp)
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -6686,6 +6691,11 @@ SPEC_FUNCTION node_produce_block
     sd      t5, (L + 16)(sp)
 73: mv      a0, s6
     mv      a1, t5
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -6700,6 +6710,11 @@ SPEC_FUNCTION node_produce_block
     beqz    t0, 74f
     mv      a0, s6
     ld      a1, (L + PBL_REQUESTS_LEN)(sp)
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -6765,6 +6780,11 @@ SPEC_FUNCTION node_produce_block
     sub     a1, t1, t2
     addi    a1, a1, 12
     mv      a0, s6
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
 76:
@@ -6864,7 +6884,7 @@ SPEC_FUNCTION node_produce_block
     li      t1, 1
     sd      t1, 0(t0)
     li      a0, LANTERN_OK
-    LEAVE 352
+    LEAVE 368
 77:
 .endif
 .if FORK >= FORK_DENEB
@@ -6873,18 +6893,18 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
 .endif
     li      a0, LANTERN_OK
-99: LEAVE 352
+99: LEAVE 368
 95: ld      t0, (L + 80)(sp)
     sd      t0, 0(s4)
-    LEAVE 352
+    LEAVE 368
 96: li      a0, LANTERN_INVALID_ENCODING
-    LEAVE 352
+    LEAVE 368
 97: li      a0, LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 352
+    LEAVE 368
 98: ld      t0, (L + 80)(sp)
     sd      t0, 0(s4)
     li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 352
+    LEAVE 368
 SPEC_END node_produce_block
 .else
 .if ExecutionRequests__ssz_at != 20
@@ -6903,7 +6923,7 @@ SPEC_END node_produce_block
  * after the attestations have no alignment.
  */
 SPEC_FUNCTION node_produce_block
-    ENTER 352
+    ENTER 368
     mv      s1, a0
     ld      t0, 8(a1)
     add     s2, a1, t0
@@ -6912,7 +6932,7 @@ SPEC_FUNCTION node_produce_block
     sd      a3, 8(s3)                       # config
     sd      a4, 16(s3)                      # result
     sd      a5, 40(s3)                      # envelope
-    ld      t0, (352 + 96)(sp)              # the ninth argument: values
+    ld      t0, (368 + 96)(sp)              # the ninth argument: values
     sd      t0, 48(s3)                      # blinded
     addi    t1, t0, 8
     sd      t1, 24(s3)                      # payload_value
@@ -7071,6 +7091,11 @@ SPEC_FUNCTION node_produce_block
     li      t1, PRODUCE_DRAFT_DEPOSIT
     mul     a1, t0, t1
     mv      a0, s6
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     LDQ     t0, s2, PRODUCE_DRAFT_ETH1 + 80
@@ -7097,6 +7122,11 @@ SPEC_FUNCTION node_produce_block
     ld      a1, (L + 16)(sp)
     addi    a1, a1, 100 + ExecutionPayloadBid__ssz_at
     mv      a0, s6
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -7154,6 +7184,11 @@ SPEC_FUNCTION node_produce_block
     beqz    t0, 31f
     mv      a0, s6
     li      a1, PayloadAttestation__ssz
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -7191,6 +7226,11 @@ SPEC_FUNCTION node_produce_block
     sub     s10, t2, t5
     mv      a0, s6
     mv      a1, s10
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -7201,6 +7241,11 @@ SPEC_FUNCTION node_produce_block
     j       7f
 5:  mv      a0, s6                          # ExecutionRequests.empty(): each of the five offsets the fixed size
     li      a1, ExecutionRequests__ssz_at
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     li      t0, ExecutionRequests__ssz_at
@@ -7215,6 +7260,11 @@ SPEC_FUNCTION node_produce_block
     ld      a1, (L + 32)(sp)
     ADDQ    a1, a1, ExecutionPayloadEnvelope__ssz_at
     mv      a0, s6
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     mv      a0, s6
@@ -7300,6 +7350,11 @@ SPEC_FUNCTION node_produce_block
     LWB     t2, t0, 4, t3
     sub     a1, t1, t2
     mv      a0, s6
+    sub     a0, a0, s5
+    sd      a0, (L + 352)(sp)
+    sd      a1, (L + 360)(sp)
+    addi    a1, sp, (L + 352)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     ld      t0, (L + 152)(sp)               # the block's bytes, as a ByteList at out + 16
@@ -7415,7 +7470,7 @@ SPEC_FUNCTION node_produce_block
     li      a2, 32
     call    lantern_copy
     li      a0, LANTERN_OK
-99: LEAVE 352
+99: LEAVE 368
 91: li      t2, LANTERN_INVALID_ENCODING    # the 24 bytes before the requests back, then the status
     j       90f
 92: li      t2, LANTERN_BUFFER_TOO_SMALL
@@ -7428,21 +7483,21 @@ SPEC_FUNCTION node_produce_block
     ld      t0, (L + 80)(sp)
     sd      t0, 0(s4)
     mv      a0, t2
-    LEAVE 352
+    LEAVE 368
 93: li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE 352
+    LEAVE 368
 94: li      a0, LANTERN_INVALID_PARENT_PAYLOAD
-    LEAVE 352
+    LEAVE 368
 96: ld      t0, (L + 80)(sp)
     sd      t0, 0(s4)
     li      a0, LANTERN_INVALID_ENCODING
-    LEAVE 352
+    LEAVE 368
 97: li      a0, LANTERN_INVALID_VALIDATOR_INDEX
-    LEAVE 352
+    LEAVE 368
 98: ld      t0, (L + 80)(sp)
     sd      t0, 0(s4)
     li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 352
+    LEAVE 368
 SPEC_END node_produce_block
 .endif
 
@@ -7801,14 +7856,21 @@ SPEC_FUNCTION node_produce_eth1
     LEAVE 240
 SPEC_END node_produce_eth1
 
-/* a0 = 0 when a1 bytes from a0 fit in the ByteList s5, else 1. Uses t5, t6. */
+/* Check the relative end offset against capacity, rejecting unsigned wrap. */
 LOCAL_FUNCTION lantern_produce_room
     UNWIND_END_PROLOGUE
-    ld      t5, 0(s5)
-    add     t5, s5, t5
-    add     t6, a0, a1
-    sltu    a0, t5, t6
-    ret
+    .option push
+    .option norvc
+    ld      t5, 0(a1)
+    ld      a1, 8(a1)
+    ld      t6, 0(a0)
+    add     t5, t5, a1
+    li      a0, LANTERN_BUFFER_TOO_SMALL
+    .option pop
+    bltu    t5, a1, 1f
+    bltu    t6, t5, 1f
+    li      a0, LANTERN_OK
+1:  ret
 END_FUNCTION lantern_produce_room
 
 /*
@@ -7855,7 +7917,7 @@ END_FUNCTION lantern_produce_in_slashing
  * records' end, s7 the topic, s9 the position.
  */
 LOCAL_FUNCTION lantern_produce_records
-    ENTER 0
+    ENTER 16
     mv      s7, a0
     mv      s9, a1
     ld      t0, ProduceDraft_ops(s2)
@@ -7866,6 +7928,11 @@ LOCAL_FUNCTION lantern_produce_records
     bne     t0, s7, 5f
     mv      a0, s9
     ld      a1, 8(s3)
+    sub     a0, a0, s5
+    sd      a0, (L + 0)(sp)
+    sd      a1, (L + 8)(sp)
+    addi    a1, sp, (L + 0)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 9f
     mv      a0, s9
@@ -7880,10 +7947,10 @@ LOCAL_FUNCTION lantern_produce_records
     j       1b
 8:  li      a0, 0
     mv      a1, s9
-    LEAVE 0
+    LEAVE 16
 9:  li      a0, 1
     mv      a1, s9
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_records
 
 /*
@@ -7892,7 +7959,7 @@ END_FUNCTION lantern_produce_records
  * end, s7 their count, s8 the next offset, s9 the position, s10 the next offset's place.
  */
 LOCAL_FUNCTION lantern_produce_attester_slashings
-    ENTER 0
+    ENTER 16
     mv      s9, a0
     ld      t0, ProduceDraft_ops(s2)
     ADDQ    s3, s2, PRODUCE_DRAFT_OPS
@@ -7912,6 +7979,11 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
 2:  slli    s8, s7, 2                       # the offsets, the first slashing after them
     mv      a0, s9
     mv      a1, s8
+    sub     a0, a0, s5
+    sd      a0, (L + 0)(sp)
+    sd      a1, (L + 8)(sp)
+    addi    a1, sp, (L + 0)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 9f
     mv      s10, s9
@@ -7926,6 +7998,11 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     add     s8, s8, t0
     mv      a0, s9
     mv      a1, t0
+    sub     a0, a0, s5
+    sd      a0, (L + 0)(sp)
+    sd      a1, (L + 8)(sp)
+    addi    a1, sp, (L + 0)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 9f
     mv      a0, s9
@@ -7940,10 +8017,10 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     j       3b
 8:  li      a0, 0
     mv      a1, s9
-    LEAVE 0
+    LEAVE 16
 9:  li      a0, 1
     mv      a1, s9
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_attester_slashings
 
 /*
@@ -8086,7 +8163,7 @@ END_FUNCTION lantern_produce_same_data
  * L the scratch size, L+8 an index, L+16 the bits' cursor, L+24 a committee.
  */
 LOCAL_FUNCTION lantern_produce_attestations
-    ENTER 32
+    ENTER 48
     mv      s9, a1
     ld      s7, ProduceDraft_aggregates(s2)
     ADDQ    s3, s2, PRODUCE_DRAFT_AGGREGATES
@@ -8102,7 +8179,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     s8, s4, t0
     mv      a0, s8
     mv      a1, s7
-    ZERO_SPAN a0, a1, (88 + 32)
+    ZERO_SPAN a0, a1, (L + 32)
     add     s8, s8, s7                      # the chosen indices after the flags
     addi    s8, s8, 7
     andi    s8, s8, -8
@@ -8150,9 +8227,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     a1, s3, a1
     ld      a0, (L + 8)(sp)
     sd      t2, (L + 16)(sp)
-    addi    a2, sp, (L + 120)
+    addi    a2, sp, (L + 32)
     call    lantern_produce_same_data
-    ld      a0, (L + 120)(sp)
+    ld      a0, (L + 32)(sp)
     ld      t2, (L + 16)(sp)
     beqz    a0, 25f
     ld      t4, 0(s4)
@@ -8169,6 +8246,11 @@ LOCAL_FUNCTION lantern_produce_attestations
     sd      t0, (L + 24)(sp)
     mv      a0, s9
     mv      a1, t0
+    sub     a0, a0, s5
+    sd      a0, (L + 32)(sp)
+    sd      a1, (L + 40)(sp)
+    addi    a1, sp, (L + 32)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     ld      t0, (L + 24)(sp)
@@ -8210,6 +8292,11 @@ LOCAL_FUNCTION lantern_produce_attestations
     srli    a0, a0, 3
     addi    a1, a0, PB_ATT_FIXED
     mv      a0, s9
+    sub     a0, a0, s5
+    sd      a0, (L + 32)(sp)
+    sd      a1, (L + 40)(sp)
+    addi    a1, sp, (L + 32)
+    mv      a0, s5
     call    lantern_produce_room
     bnez    a0, 98f
     li      t0, PB_ATT_FIXED                # its place has no alignment
@@ -8231,7 +8318,7 @@ LOCAL_FUNCTION lantern_produce_attestations
     srli    a1, a1, 3
     addi    a1, a1, PB_ATT_COMMITTEE
     addi    a0, s9, 228
-    ZERO_SPAN a0, a1, (88 + 32)
+    ZERO_SPAN a0, a1, (L + 32)
     sd      zero, (L + 16)(sp)              # the bits' cursor
 .if FORK >= FORK_ELECTRA
     sd      zero, (L + 24)(sp)              # each committee in order: its aggregate of the data
@@ -8247,9 +8334,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     ld      t1, (L + 24)(sp)
     bne     t0, t1, 65f
     mv      a0, s6
-    addi    a2, sp, (L + 120)
+    addi    a2, sp, (L + 32)
     call    lantern_produce_same_data
-    ld      a0, (L + 120)(sp)
+    ld      a0, (L + 32)(sp)
     beqz    a0, 65f
     li      t0, DraftAggregate__mem
     mul     a1, s1, t0
@@ -8311,16 +8398,16 @@ LOCAL_FUNCTION lantern_produce_attestations
     sd      t0, 0(s4)
     li      a0, 0
     mv      a1, s9
-    LEAVE 32
+    LEAVE 48
 96: ld      t0, L(sp)
     sd      t0, 0(s4)
     mv      a1, s9
-    LEAVE 32
+    LEAVE 48
 97: ld      t0, L(sp)
     sd      t0, 0(s4)
 98: li      a0, 1
     mv      a1, s9
-    LEAVE 32
+    LEAVE 48
 END_FUNCTION lantern_produce_attestations
 
 /*

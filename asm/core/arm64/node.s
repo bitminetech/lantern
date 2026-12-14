@@ -4373,23 +4373,25 @@ LOCAL_FUNCTION lantern_node_sampled
     ret
 END_FUNCTION lantern_node_sampled
 
-/* x0 = the columns the node x19 samples: the bits of Node_columns. A leaf; uses x9-x11. */
+/* Count the sampled columns in two u64 words and write the count to out. */
 LOCAL_FUNCTION lantern_node_column_count
     UNWIND_END_PROLOGUE
-    ldr     x9, [x19, #Node_columns]
-    ldr     x10, [x19, #(Node_columns + 8)]
-    mov     x0, #0
+    mov     x11, #0
+    ldr     x9, [x0]
 1:  cbz     x9, 2f
-    sub     x11, x9, #1
-    and     x9, x9, x11
-    add     x0, x0, #1
+    sub     x10, x9, #1
+    and     x9, x9, x10
+    add     x11, x11, #1
     b       1b
-2:  cbz     x10, 3f
-    sub     x11, x10, #1
-    and     x10, x10, x11
-    add     x0, x0, #1
-    b       2b
-3:  ret
+2:  ldr     x9, [x0, #8]
+3:  cbz     x9, 4f
+    sub     x10, x9, #1
+    and     x9, x9, x10
+    add     x11, x11, #1
+    b       3b
+4:  str     x11, [x1]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_column_count
 
 /*
@@ -4582,25 +4584,25 @@ LOCAL_FUNCTION lantern_node_peer_room
     ret
 END_FUNCTION lantern_node_peer_room
 
-/*
- * x0 = 1 when the peer entry x0 serves the slot x1 (node.md, the peer room): NODE_PEER_STATUS,
- * its head_slot + SLOTS_PER_EPOCH at least the slot, its earliest_slot at most it; else 0. Uses x9.
- */
+/* Test the peer status and slot window. A head plus one epoch beyond
+ * UINT64_MAX covers every remaining slot. Write the flag to out. */
 LOCAL_FUNCTION lantern_node_peer_serves
     UNWIND_END_PROLOGUE
+    mov     x11, #0
     ldr     x9, [x0, #NodePeer_flags]
-    tbz     x9, #0, 9f                      /* NODE_PEER_STATUS */
+    tbz     x9, #0, 9f
+    ldr     x1, [x1]
     ldr     x9, [x0, #NodePeer_earliest_slot]
-    cmp     x9, x1
-    b.hi    9f
+    cmp     x1, x9
+    b.lo    9f
     ldr     x9, [x0, #NodePeer_head_slot]
     adds    x9, x9, #SLOTS_PER_EPOCH
     b.cs    8f
     cmp     x9, x1
     b.lo    9f
-8:  mov     x0, #1
-    ret
-9:  mov     x0, #0
+8:  mov     x11, #1
+9:  str     x11, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_peer_serves
 
@@ -4632,8 +4634,10 @@ LOCAL_FUNCTION lantern_node_short_columns
     tst     x9, #NODE_PEER_METADATA
     b.eq    3f
     mov     x0, x21
-    ldr     x1, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
     bl      lantern_node_peer_serves
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 3f
     ldp     x9, x10, [x21, #NodePeer_custody]   /* two or more |= one or more & custody; one or more |= custody */
     and     x11, x9, x25
@@ -8574,7 +8578,10 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     cmp     x9, #2
     b.eq    50f
     cbnz    x9, 99f
+    add     x0, x19, #Node_columns
+    add     x1, sp, #L
     bl      lantern_node_column_count               /* fewer columns than half: no root has half */
+    ldr     x0, [sp, #L]
     cmp     x0, #(NUMBER_OF_COLUMNS / 2)
     b.lo    99f
     mov     x26, #0
@@ -10462,8 +10469,10 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     tst     x9, #NODE_PEER_METADATA
     b.eq    75f
     mov     x0, x21                         /* it serves the range's first slot */
-    ldr     x1, [sp, #(L + 24)]
+    add     x1, sp, #(L + 24)
+    add     x2, sp, #(L + 104)
     bl      lantern_node_peer_serves
+    ldr     x0, [sp, #(L + 104)]
     cbz     x0, 75f
     ldr     x9, [sp, #(L + 16)]             /* the columns asked for that it custodies, not asked yet */
     ldp     x9, x10, [x9]
@@ -12057,8 +12066,9 @@ FUNCTION lantern_node_step
     add     x28, x28, x12
     add     x11, x11, x12
     b       1b
-5:  bl      lantern_node_column_count               /* the columns sampled, for the blobs part */
-    str     x0, [sp, #(L + 152)]
+5:  add     x0, x19, #Node_columns
+    add     x1, sp, #(L + 152)
+    bl      lantern_node_column_count               /* the columns sampled, for the blobs part */
     bl      lantern_node_api_publish_count          /* an answer for each publishBlockV2 that waits */
     ldr     x9, [sp, #(L + 184)]
     add     x9, x9, x0

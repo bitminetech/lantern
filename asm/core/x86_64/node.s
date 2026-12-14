@@ -4771,25 +4771,27 @@ LOCAL_FUNCTION lantern_node_sampled
 1:  ret
 END_FUNCTION lantern_node_sampled
 
-/* rax = the columns the node rbx samples: the bits of Node_columns. A leaf; uses rcx, rdx. */
+/* Count the sampled columns in two u64 words and write the count to out. */
 LOCAL_FUNCTION lantern_node_column_count
     UNWIND_END_PROLOGUE
     xor     %eax, %eax
-    mov     Node_columns(%rbx), %rcx
-1:  test    %rcx, %rcx
-    jz      2f
+    mov     (%rdi), %rcx
+1:  cmp     $0, %rcx
+    je      2f
     lea     -1(%rcx), %rdx
     and     %rdx, %rcx
-    inc     %rax
+    add     $1, %rax
     jmp     1b
-2:  mov     (Node_columns + 8)(%rbx), %rcx
-3:  test    %rcx, %rcx
-    jz      4f
+2:  mov     8(%rdi), %rcx
+3:  cmp     $0, %rcx
+    je      4f
     lea     -1(%rcx), %rdx
     and     %rdx, %rcx
-    inc     %rax
+    add     $1, %rax
     jmp     3b
-4:  ret
+4:  mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_column_count
 
 /*
@@ -4985,15 +4987,14 @@ LOCAL_FUNCTION lantern_node_peer_room
     ret
 END_FUNCTION lantern_node_peer_room
 
-/*
- * rax = 1 when the peer entry rdi serves the slot rsi (node.md, the peer room): NODE_PEER_STATUS, its
- * head_slot + SLOTS_PER_EPOCH at least the slot, its earliest_slot at most it; else 0. Uses rcx.
- */
+/* Test the peer status and slot window. A head plus one epoch beyond
+ * UINT64_MAX covers every remaining slot. Write the flag to out. */
 LOCAL_FUNCTION lantern_node_peer_serves
     UNWIND_END_PROLOGUE
     xor     %eax, %eax
     testq   $NODE_PEER_STATUS, NodePeer_flags(%rdi)
     jz      9f
+    mov     (%rsi), %rsi
     cmp     NodePeer_earliest_slot(%rdi), %rsi
     jb      9f
     mov     NodePeer_head_slot(%rdi), %rcx
@@ -5002,7 +5003,9 @@ LOCAL_FUNCTION lantern_node_peer_serves
     cmp     %rsi, %rcx
     jb      9f
 8:  mov     $1, %eax
-9:  ret
+9:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_peer_serves
 
 .if NODE_COLUMN_PEERS - 2
@@ -5034,8 +5037,10 @@ LOCAL_FUNCTION lantern_node_short_columns
     testq   $NODE_PEER_METADATA, NodePeer_flags(%r12)
     jz      3f
     mov     %r12, %rdi
-    mov     L(%rsp), %rsi
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_node_peer_serves
+    mov     (L + 8)(%rsp), %rax
     test    %rax, %rax
     jz      3f
     mov     NodePeer_custody(%r12), %rax    # two or more |= one or more & custody; one or more |= custody
@@ -8654,7 +8659,10 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     je      50f
     test    %rax, %rax
     jnz     99f
+    lea     Node_columns(%rbx), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_column_count               # fewer columns than half: no root has half
+    mov     L(%rsp), %rax
     cmp     $(NUMBER_OF_COLUMNS / 2), %rax
     jb      99f
     movq    $0, S8(%rsp)
@@ -10614,8 +10622,10 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     testq   $NODE_PEER_METADATA, NodePeer_flags(%r12)
     jz      75f
     mov     %r12, %rdi                      # it serves the range's first slot
-    mov     (L + 24)(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rsi
+    lea     (L + 104)(%rsp), %rdx
     call    lantern_node_peer_serves
+    mov     (L + 104)(%rsp), %rax
     test    %rax, %rax
     jz      75f
     mov     (L + 16)(%rsp), %rdx            # the columns asked for that it custodies, not asked yet
@@ -12199,8 +12209,9 @@ FUNCTION lantern_node_step
     add     %rcx, %r10
     add     %rcx, %rdi
     jmp     1b
-5:  call    lantern_node_column_count               # the columns sampled, for the blobs part
-    mov     %rax, (L + 152)(%rsp)
+5:  lea     Node_columns(%rbx), %rdi
+    lea     (L + 152)(%rsp), %rsi
+    call    lantern_node_column_count               # the columns sampled, for the blobs part
     call    lantern_node_api_publish_count          # an answer for each publishBlockV2 that waits
     add     %rax, (L + 216)(%rsp)
     mov     %r8, S8(%rsp)
