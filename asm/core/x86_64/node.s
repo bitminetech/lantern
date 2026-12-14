@@ -11734,29 +11734,33 @@ LOCAL_FUNCTION lantern_node_p2p_append
 9:  LEAVE 0
 END_FUNCTION lantern_node_p2p_append
 
-/*
- * Of the P2P events from rdi to rsi, the first rdx were taken: rax = the next P2P event, or rsi;
- * rdx = the bytes of the libp2p events of the P2P events from there on. Uses rcx, r8.
- */
+/* Scan the complete node events, skipping the accepted P2P events.
+ * Return the first remaining offset and sum of unaccepted inner event lengths. */
 LOCAL_FUNCTION lantern_node_p2p_left
     UNWIND_END_PROLOGUE
-    mov     %rsi, %rax
-    xor     %r8d, %r8d
-1:  cmp     %rsi, %rdi
-    jae     9f
-    cmpq    $NODE_EV_P2P, 8(%rdi)
+    mov     (%rsi), %rsi
+    mov     (%rdx), %rdx
+    xor     %eax, %eax
+    mov     %rsi, %r8
+    xor     %r9d, %r9d
+1:  cmp     %rsi, %rax
+    je      9f
+    lea     (%rdi,%rax), %r10
+    cmpq    $NODE_EV_P2P, 8(%r10)
     jne     3f
     test    %rdx, %rdx
     jz      2f
     dec     %rdx
     jmp     3f
-2:  cmp     %rsi, %rax
+2:  cmp     %rsi, %r8
     jne     21f
-    mov     %rdi, %rax
-21: add     16(%rdi), %r8
-3:  add     (%rdi), %rdi
+    mov     %rax, %r8
+21: add     16(%r10), %r9
+3:  add     (%r10), %rax
     jmp     1b
-9:  mov     %r8, %rdx
+9:  mov     %r8, (%rcx)
+    mov     %r9, 8(%rcx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_p2p_left
 
@@ -12540,8 +12544,17 @@ FUNCTION lantern_node_step
     jae     23f
     xor     %edx, %edx
 23: mov     %r12, %rdi
-    mov     %r13, %rsi
+    mov     %r13, %rax
+    sub     %r12, %rax
+    mov     %rax, (L + 128)(%rsp)
+    mov     %rdx, (L + 136)(%rsp)
+    lea     (L + 128)(%rsp), %rsi
+    lea     (L + 136)(%rsp), %rdx
+    lea     (L + 144)(%rsp), %rcx
     call    lantern_node_p2p_left
+    mov     (L + 144)(%rsp), %rax
+    mov     (L + 152)(%rsp), %rdx
+    add     %r12, %rax
     mov     %rax, (L + 32)(%rsp)            # the step ends at the next one
     mov     S9(%rsp), %rax                  # the ones left go from the queue's end
     sub     %rdx, 16(%rax)

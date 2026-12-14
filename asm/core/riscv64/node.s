@@ -11765,31 +11765,37 @@ LOCAL_FUNCTION lantern_node_p2p_append
 9:  LEAVE 0
 END_FUNCTION lantern_node_p2p_append
 
-/*
- * Of the P2P events from a0 to a1, the first a2 were taken: a0 = the next P2P event, or a1;
- * a1 = the bytes of the libp2p events of the P2P events from there on. Uses t0-t2.
- */
+/* Scan the complete node events, skipping the accepted P2P events.
+ * Return the first remaining offset and sum of unaccepted inner event lengths. */
 LOCAL_FUNCTION lantern_node_p2p_left
     UNWIND_END_PROLOGUE
-    mv      t0, a0
-    mv      t1, a1
-    mv      a0, a1
-    li      a1, 0
-1:  bgeu    t0, t1, 9f
-    ld      t2, 8(t0)
-    addi    t2, t2, -NODE_EV_P2P
-    bnez    t2, 3f
-    beqz    a2, 2f
-    addi    a2, a2, -1
-    j       3f
-2:  bne     a0, t1, 21f
-    mv      a0, t0
-21: ld      t2, 16(t0)
-    add     a1, a1, t2
-3:  ld      t2, 0(t0)
-    add     t0, t0, t2
-    j       1b
-9:  ret
+    .option push
+    .option norvc
+    ld      t1, 0(a1)
+    ld      t2, 0(a2)
+    li      t0, 0
+    mv      t3, t1
+    li      t4, 0
+1:  beq     t0, t1, 9f
+    add     t5, a0, t0
+    ld      t6, 8(t5)
+    addi    t6, t6, -NODE_EV_P2P
+    bnez    t6, 3f
+    beqz    t2, 2f
+    addi    t2, t2, -1
+    beq     zero, zero, 3f
+2:  bne     t3, t1, 21f
+    mv      t3, t0
+21: ld      t6, 16(t5)
+    add     t4, t4, t6
+3:  ld      t6, 0(t5)
+    add     t0, t0, t6
+    beq     zero, zero, 1b
+9:  sd      t3, 0(a3)
+    sd      t4, 8(a3)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
 END_FUNCTION lantern_node_p2p_left
 
 /* Count the whole events in a valid queue prefix, store the count and return OK. */
@@ -12651,8 +12657,16 @@ FUNCTION lantern_node_step
     bgeu    t0, a0, 25f
     li      a2, 0
 25: mv      a0, s3
-    mv      a1, s4
+    sub     t0, s4, s3
+    sd      t0, (L + 128)(sp)
+    sd      a2, (L + 136)(sp)
+    addi    a1, sp, (L + 128)
+    addi    a2, sp, (L + 136)
+    addi    a3, sp, (L + 144)
     call    lantern_node_p2p_left
+    ld      a0, (L + 144)(sp)
+    ld      a1, (L + 152)(sp)
+    add     a0, s3, a0
     sd      a0, (L + 32)(sp)                # the step ends at the next one
     ld      t0, 16(s9)                      # the ones left go from the queue's end
     sub     t0, t0, a1

@@ -11567,33 +11567,36 @@ LOCAL_FUNCTION lantern_node_p2p_append
 9:  LEAVE 0
 END_FUNCTION lantern_node_p2p_append
 
-/*
- * Of the P2P events from x0 to x1, the first x2 were taken: x0 = the next P2P event, or x1;
- * x1 = the bytes of the libp2p events of the P2P events from there on. Uses x9-x11.
- */
+/* Scan the complete node events, skipping the accepted P2P events.
+ * Return the first remaining offset and sum of unaccepted inner event lengths. */
 LOCAL_FUNCTION lantern_node_p2p_left
     UNWIND_END_PROLOGUE
-    mov     x9, x0
-    mov     x10, x1
-    mov     x0, x1
-    mov     x1, #0
+    ldr     x10, [x1]
+    ldr     x11, [x2]
+    mov     x9, #0
+    add     x12, x10, #0
+    mov     x13, #0
 1:  cmp     x9, x10
-    b.hs    9f
-    ldr     x11, [x9, #8]
-    cmp     x11, #NODE_EV_P2P
+    b.eq    9f
+    add     x14, x0, x9
+    ldr     x15, [x14, #8]
+    cmp     x15, #NODE_EV_P2P
     b.ne    3f
-    cbz     x2, 2f
-    sub     x2, x2, #1
+    cbz     x11, 2f
+    sub     x11, x11, #1
     b       3f
-2:  cmp     x0, x10
+2:  cmp     x12, x10
     b.ne    21f
-    mov     x0, x9
-21: ldr     x11, [x9, #16]
-    add     x1, x1, x11
-3:  ldr     x11, [x9]
-    add     x9, x9, x11
+    add     x12, x9, #0
+21: ldr     x15, [x14, #16]
+    add     x13, x13, x15
+3:  ldr     x15, [x14]
+    add     x9, x9, x15
     b       1b
-9:  ret
+9:  str     x12, [x3]
+    str     x13, [x3, #8]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_p2p_left
 
 /* Count the whole events in a valid queue prefix, store the count and return OK. */
@@ -12437,8 +12440,14 @@ FUNCTION lantern_node_step
     subs    x2, x9, x0
     csel    x2, x2, xzr, hs
     mov     x0, x21
-    mov     x1, x22
+    sub     x9, x22, x21
+    stp     x9, x2, [sp, #(L + 128)]
+    add     x1, sp, #(L + 128)
+    add     x2, sp, #(L + 136)
+    add     x3, sp, #(L + 144)
     bl      lantern_node_p2p_left
+    ldp     x0, x1, [sp, #(L + 144)]
+    add     x0, x21, x0
     str     x0, [sp, #(L + 32)]             /* the step ends at the next one */
     ldr     x9, [x27, #16]                  /* the ones left go from the queue's end */
     sub     x9, x9, x1

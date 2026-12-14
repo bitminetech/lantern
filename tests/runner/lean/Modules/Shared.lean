@@ -149,6 +149,7 @@ import LanternReference.NodeMaxPayloads
 import LanternReference.NodeNewCheckpoint
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
+import LanternReference.NodeP2pLeft
 import LanternReference.NodePeerRoom
 import LanternReference.NodePeerServes
 import LanternReference.NodePending
