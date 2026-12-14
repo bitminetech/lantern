@@ -287,27 +287,77 @@ LOCAL_FUNCTION lantern_seen_root_room
     ret
 END_FUNCTION lantern_seen_root_room
 
-/* a0 = the SeenRoot of seen a0 whose first SEEN_ROOT_KEY bytes are those of the SeenRoot at a1, or 0. A leaf; uses a2-a5, t0. */
+/* Search SeenRoot rows for the 88-byte key, then publish the first index
+ * or UINT64_MAX through the third pointer. */
 LOCAL_FUNCTION lantern_seen_find_root
     UNWIND_END_PROLOGUE
-    PART    a2, a3, a0, Seen_roots
-1:  beqz    a3, 3f
-    li      a4, 0
-2:  add     a5, a2, a4
-    ld      a5, 0(a5)
-    add     t0, a1, a4
-    ld      t0, 0(t0)
-    bne     a5, t0, 21f
-    addi    a4, a4, 8
-    li      a5, SEEN_ROOT_KEY
-    bltu    a4, a5, 2b
-    mv      a0, a2
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 88(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-21: addi    a2, a2, SeenRoot__mem
-    addi    a3, a3, -1
-    j       1b
-3:  li      a0, 0
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 32(a0)
+    ld      t3, 32(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 40(a0)
+    ld      t3, 40(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 48(a0)
+    ld      t3, 48(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 56(a0)
+    ld      t3, 56(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 64(a0)
+    ld      t3, 64(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 72(a0)
+    ld      t3, 72(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 80(a0)
+    ld      t3, 80(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
+    .option push
+    .option norvc
+3:  ld      t1, 96(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_seen_find_root
 
 /* Append the SeenRoot at a1 to seen a0, which has room. A leaf; uses a2-a5. */
@@ -3449,7 +3499,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER 144
+    ENTER (144 + 48)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -3459,7 +3509,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mv      s5, a5
     mv      s6, a6
     mv      s7, a7
-    ld      s8, (144 + 96)(sp)              # the ninth argument
+    ld      s8, (192 + 96)(sp)              # the ninth argument
     sd      zero, 0(s8)
     mv      a0, s2                          # the block first (networking.md): [IGNORE] it has been seen
     mv      a1, s1
@@ -3483,7 +3533,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     COPY32  t5, t6
     mv      a0, s1
     addi    a1, sp, L + 16
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 144)
     bnez    a0, 4f
     addi    a0, s3, DataColumnSidecar_index # [REJECT] the subnet: compute_subnet_for_data_column_sidecar
     addi    a1, s2, Store_config
@@ -3533,9 +3583,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 144
+7:  LEAVE (144 + 48)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+    LEAVE (144 + 48)
 SPEC_END validate_data_column_sidecar_gossip
 
 /*

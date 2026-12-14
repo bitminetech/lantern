@@ -211,7 +211,7 @@ END_FUNCTION lantern_is_bid_compatible_with_head
  * L+176 a root (32), L+208 out, L+216 the block's node.
  */
 SPEC_FUNCTION validate_execution_payload_envelope_gossip
-    ENTER 224
+    ENTER (224 + 48)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -233,7 +233,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     COPY32  t5, t6
     mv      a0, s1
     addi    a1, sp, L
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 224)
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] the block has been seen; [REJECT] it passes validation
     mv      a1, s1
@@ -374,7 +374,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     sd      t0, (L + SeenRoot_value)(sp)
     mv      a0, s1
     addi    a1, sp, L
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 224)
     beqz    a0, 3f
     ld      t0, (L + SeenRoot_value)(sp)
     ld      t1, (L + SeenRoot_keep)(sp)
@@ -390,9 +390,9 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s6)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 224
+7:  LEAVE (224 + 48)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 224
+    LEAVE (224 + 48)
 SPEC_END validate_execution_payload_envelope_gossip
 
 /* ---------------------------------------------------------------- Gossip: payload_attestation_message */
@@ -500,7 +500,7 @@ SPEC_END validate_payload_attestation_message_gossip
  * preferences, L+336 the parent's gas_limit, L+344 out.
  */
 SPEC_FUNCTION validate_execution_payload_bid_gossip
-    ENTER 352
+    ENTER (352 + 48)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -509,8 +509,8 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     mv      s6, a5
     sd      a6, (L + 256)(sp)
     sd      a7, (L + 264)(sp)
-    ld      s7, (352 + 96)(sp)              # the ninth and tenth arguments
-    ld      s8, (352 + 96 + 8)(sp)
+    ld      s7, (400 + 96)(sp)              # the ninth and tenth arguments
+    ld      s8, (400 + 96 + 8)(sp)
     sd      zero, 0(s8)
     NEED_SCRATCH_FIXED s7, 9f
     PART    s9, t0, s3, SignedExecutionPayloadBid_message
@@ -526,7 +526,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     COPY32  t5, t6
     mv      a0, s1
     addi    a1, sp, L
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     beqz    a0, 1f
     ld      t0, SeenRoot_value(a0)
     ld      t1, ExecutionPayloadBid_value(s9)
@@ -607,7 +607,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     COPY32  t5, t6
     mv      a0, s1
     addi    a1, sp, L + 128
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     beqz    a0, 4f
     sd      a0, (L + 328)(sp)
     ld      t0, SeenRoot_fee_recipient(a0)  # [IGNORE] bid.fee_recipient == the preferences' fee_recipient
@@ -625,7 +625,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     COPY32  t5, t6
     mv      a0, s1
     addi    a1, sp, L + 128
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     beqz    a0, 4f
     ld      a0, SeenRoot_value(a0)          # [IGNORE] is_gas_limit_target_compatible
     ld      a1, ExecutionPayloadBid_gas_limit(s9)
@@ -683,7 +683,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     bnez    a0, 6f
     mv      a0, s1
     addi    a1, sp, L + 128
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     li      t0, 0                           # a Counter: 0 for a key with no entry
     beqz    a0, 3f
     ld      t0, SeenRoot_value(a0)
@@ -743,7 +743,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     bltu    a0, t0, 9f
     mv      a0, s1                          # seen.execution_payload_bid_counts[bid_key] += 1
     addi    a1, sp, L + 128
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     beqz    a0, 21f
     ld      t0, SeenRoot_value(a0)
     addi    t0, t0, 1
@@ -756,7 +756,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     call    lantern_seen_add_root
 22: mv      a0, s1                          # seen.best_execution_payload_bid[best_bid_key] = bid.value
     addi    a1, sp, L
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 352)
     ld      t0, ExecutionPayloadBid_value(s9)
     beqz    a0, 23f
     sd      t0, SeenRoot_value(a0)
@@ -773,9 +773,9 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 352
+7:  LEAVE (352 + 48)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 352
+    LEAVE (352 + 48)
 SPEC_END validate_execution_payload_bid_gossip
 
 .endif
@@ -791,7 +791,7 @@ SPEC_END validate_execution_payload_bid_gossip
  * L+176 the domain type, L+184 the dependent node.
  */
 SPEC_FUNCTION validate_proposer_preferences_gossip
-    ENTER 192
+    ENTER (192 + 48)
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -812,7 +812,7 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     COPY32  t5, t6
     mv      a0, s1
     addi    a1, sp, L
-    call    lantern_seen_find_root
+    FIND_SEEN_ROOT (L + 192)
     bnez    a0, 4f
     ld      t0, ProposerPreferences_proposal_slot(s10) # [IGNORE] the proposal epoch is at or after the gloas fork
     srli    t0, t0, LOG2_SLOTS_PER_EPOCH
@@ -912,9 +912,9 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 192
+7:  LEAVE (192 + 48)
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE (192 + 48)
 SPEC_END validate_proposer_preferences_gossip
 .endif
 

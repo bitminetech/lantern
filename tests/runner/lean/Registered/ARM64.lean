@@ -266,6 +266,16 @@ import Registered.ARM64.lantern_seen_find_block.Statement
 import Registered.ARM64.lantern_seen_find_block.Axioms
 import Registered.ARM64.lantern_node_pow_block.Statement
 import Registered.ARM64.lantern_node_pow_block.Axioms
+import Registered.ARM64.lantern_find_pubkey.Statement
+import Registered.ARM64.lantern_find_pubkey.Axioms
+import Registered.ARM64.lantern_builder_find.Statement
+import Registered.ARM64.lantern_builder_find.Axioms
+import Registered.ARM64.lantern_seen_find_root.Statement
+import Registered.ARM64.lantern_seen_find_root.Axioms
+import Registered.ARM64.lantern_node_recon_count.Statement
+import Registered.ARM64.lantern_node_recon_count.Axioms
+import Registered.ARM64.lantern_app_name_is.Statement
+import Registered.ARM64.lantern_app_name_is.Axioms
 import Registered.ARM64.lantern_node_find_peer.Statement
 import Registered.ARM64.lantern_node_find_peer.Axioms
 import Registered.ARM64.lantern_node_find_message.Statement

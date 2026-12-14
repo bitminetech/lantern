@@ -500,3 +500,108 @@
     add     a0, t1, t0
 .LrootEnd\@:
 .endm
+
+/* Search each row's leading 48-byte public key. The query ends with the
+ * row count and byte stride. Return the first index or UINT64_MAX via out. */
+.macro PUBKEY_LOOKUP
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 48(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 32(a0)
+    ld      t3, 32(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 40(a0)
+    ld      t3, 40(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 56(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
+.endm
+
+/* The caller reserves 80 bytes for an aligned key copy, count, stride and
+ * output index. Request keys may start four bytes past an aligned address. */
+.macro FIND_PUBKEY_INDEX target, field, stride, at
+    PART    t0, t1, a0, \field
+    mv      a0, t0
+    li      t2, \stride
+    addi    a2, sp, \at
+    sd      t1, 48(a2)
+    sd      t2, 56(a2)
+    .irp off, 0, 8, 16, 24, 32, 40
+    LDU64   t0, a1, \off, t1
+    sd      t0, \off(a2)
+    .endr
+    mv      a1, a2
+    addi    a2, a2, 64
+    call    \target
+    ld      a0, (\at + 64)(sp)
+.endm
+
+/* The caller constructs a private SeenRoot on its stack. Save its keep
+ * and value fields while the query uses those words for count and stride.
+ * Restore the fields before using the entry or appending the candidate. */
+.macro FIND_SEEN_ROOT at
+    ld      t0, (Seen_roots + 8)(a0)
+    ld      t1, Seen_roots(a0)
+    add     a0, a0, t1
+    addi    a2, sp, \at
+    sd      a0, 8(a2)
+    sd      a1, 16(a2)
+    ld      t1, 88(a1)
+    ld      t2, 96(a1)
+    sd      t1, 24(a2)
+    sd      t2, 32(a2)
+    li      t1, SeenRoot__mem
+    sd      t0, 88(a1)
+    sd      t1, 96(a1)
+    call    lantern_seen_find_root
+    addi    a2, sp, \at
+    ld      a1, 16(a2)
+    ld      t1, 24(a2)
+    ld      t2, 32(a2)
+    sd      t1, 88(a1)
+    sd      t2, 96(a1)
+    ld      t0, 0(a2)
+    ld      t1, 8(a2)
+    li      t2, -1
+    li      a0, 0
+    beq     t0, t2, 988f
+    slli    t0, t0, 7
+    add     a0, t0, t1
+988:
+.endm

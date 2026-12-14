@@ -99,10 +99,14 @@ LOCAL_FUNCTION lantern_app_store_slot
     .option pop
 END_FUNCTION lantern_app_store_slot
 
-/* a0 = 1 when the a1 bytes at a0 are the a3 bytes at a2, else 0. Uses t0, t1. */
+/* Compare the public byte strings using the pair of lengths. Write the flag and return OK. */
 LOCAL_FUNCTION lantern_app_name_is
     UNWIND_END_PROLOGUE
-    bne     a1, a3, 2f
+    .option push
+    .option norvc
+    ld      t0, 8(a1)
+    ld      a1, 0(a1)
+    bne     a1, t0, 2f
 1:  beqz    a1, 3f
     lbu     t0, 0(a0)
     lbu     t1, 0(a2)
@@ -110,10 +114,13 @@ LOCAL_FUNCTION lantern_app_name_is
     addi    a0, a0, 1
     addi    a2, a2, 1
     addi    a1, a1, -1
-    j       1b
-2:  li      a0, 0
-    ret
-3:  li      a0, 1
+    beq     zero, zero, 1b
+2:  li      t0, 0
+    beq     zero, zero, 4f
+3:  li      t0, 1
+4:  sd      t0, 0(a3)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_app_name_is
 
@@ -3622,7 +3629,7 @@ END_FUNCTION lantern_app_base64url
  * the record's start, s5 the record's number, s6 the event at APP_RECORD. Locals: L the record's length.
  */
 LOCAL_FUNCTION lantern_app_boot_nodes
-    ENTER 16
+    ENTER 48
     ADDQ    s6, s1, APP_RECORD
     ld      t0, APP_ARGS(s1)
     LDQ     t1, s1, (APP_OPTIONS + AppOptions_boot_nodes)
@@ -3648,7 +3655,12 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     li      a1, 4
     ADDRESS a2, app_enr_prefix
     li      a3, 4
+    sd      a1, (L + 16)(sp)
+    sd      a3, (L + 24)(sp)
+    addi    a1, sp, (L + 16)
+    addi    a3, sp, (L + 32)
     call    lantern_app_name_is
+    ld      a0, (L + 32)(sp)
     beqz    a0, 7f
     addi    a0, s4, 4                       # its bytes, after the event and ByteList headers
     ld      a1, L(sp)
@@ -3696,7 +3708,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     li      a0, APP_LOG_ERROR
     call    lantern_app_line_end
     j       1b
-9:  LEAVE 16
+9:  LEAVE 48
 END_FUNCTION lantern_app_boot_nodes
 
 /*
@@ -3979,7 +3991,7 @@ END_FUNCTION lantern_app_dotted
  * next byte, s6 its end.
  */
 LOCAL_FUNCTION lantern_app_engine_conf
-    ENTER 32
+    ENTER 64
     LDQ     s3, s1, (APP_OPTIONS + AppOptions_execution + 8)
     beqz    s3, 8f
     LDQ     s2, s1, (APP_OPTIONS + AppOptions_execution)
@@ -4016,7 +4028,12 @@ LOCAL_FUNCTION lantern_app_engine_conf
     mv      a1, s4
     ADDRESS a2, app_localhost
     li      a3, 9
+    sd      a1, (L + 32)(sp)
+    sd      a3, (L + 40)(sp)
+    addi    a1, sp, (L + 32)
+    addi    a3, sp, (L + 48)
     call    lantern_app_name_is
+    ld      a0, (L + 48)(sp)
     li      a1, 0x0100007f                  # 127.0.0.1
     bnez    a0, 2f
     mv      a0, s2
@@ -4095,7 +4112,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
     or      t0, t0, t1
     STQ     t0, s1, APP_FLAGS
 8:  li      a0, 0
-    LEAVE 32
+    LEAVE 64
 90: ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # the endpoint's form
     ADDRESS a0, app_m_endpoint
@@ -4118,7 +4135,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
 98: li      a0, APP_LOG_ERROR
     call    lantern_app_line_end
 99: li      a0, 2
-    LEAVE 32
+    LEAVE 64
 END_FUNCTION lantern_app_engine_conf
 
 /* s5 moves past spaces, tabs, CR and LF, to at most s6. Uses t0, t1. */
@@ -4410,7 +4427,7 @@ END_FUNCTION lantern_app_engine_event
 # (app.md): a0 = 0, or 2 after a line on the standard error. s2 the endpoint's bytes, s3 their
 # count, s4 the colon.
 LOCAL_FUNCTION lantern_app_builder_conf
-    ENTER 0
+    ENTER 32
     LDQ     s3, s1, (APP_OPTIONS + AppOptions_builder + 8)
     beqz    s3, 8f
     LDQ     s2, s1, (APP_OPTIONS + AppOptions_builder)
@@ -4448,7 +4465,12 @@ LOCAL_FUNCTION lantern_app_builder_conf
     mv      a1, s4
     ADDRESS a2, app_localhost
     li      a3, 9
+    sd      a1, (L + 0)(sp)
+    sd      a3, (L + 8)(sp)
+    addi    a1, sp, (L + 0)
+    addi    a3, sp, (L + 16)
     call    lantern_app_name_is
+    ld      a0, (L + 16)(sp)
     li      a1, 0x0100007f                  # 127.0.0.1
     bnez    a0, 2f
     mv      a0, s2
@@ -4462,7 +4484,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
     or      t0, t0, t1
     STQ     t0, s1, APP_FLAGS
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 32
 90: ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # the endpoint's form
     ADDRESS a0, app_m_builder
@@ -4471,7 +4493,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
     li      a0, APP_LOG_ERROR
     call    lantern_app_line_end
     li      a0, 2
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_builder_conf
 
 /* Pack the builder connection from max_connections, slot offset and generation. */

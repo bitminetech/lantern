@@ -14,9 +14,11 @@ import LanternReference.AppHexDigit
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppMetSlot
+import LanternReference.AppNameIs
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
+import LanternReference.BuilderFind
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
@@ -50,6 +52,7 @@ import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedSlot
+import LanternReference.FindPubkey
 import LanternReference.GenesisSize
 import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetBalanceAfterWithdrawals
@@ -138,6 +141,7 @@ import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodePowBlock
+import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
@@ -151,10 +155,12 @@ import LanternReference.ProduceSameData
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
+import LanternReference.PubkeyLookup
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
+import LanternReference.SeenFindRoot
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize

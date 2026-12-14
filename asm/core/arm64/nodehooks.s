@@ -207,7 +207,7 @@ SPEC_END node_ptc_message
  * Locals: L a SeenRoot (128), L+128 ExecutionRequests.empty().
  */
 SPEC_FUNCTION node_payload_attributes
-    ENTER (128 + PREPARE_REQUESTS_ROOM + 16)
+    ENTER ((128 + PREPARE_REQUESTS_ROOM + 16) + 48)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -275,7 +275,7 @@ SPEC_FUNCTION node_payload_attributes
     COPY32  x14, x15
     ldr     x0, [x20, #NodePrepare_seen]
     add     x1, sp, #L
-    bl      lantern_seen_find_root
+    FIND_SEEN_ROOT (L + (128 + PREPARE_REQUESTS_ROOM + 16))
     cbz     x0, 4f
     ldr     x9, [x0, #SeenRoot_value]       /* its target_gas_limit and fee_recipient */
     str     x9, [x20, #NodePrepare_target_gas_limit]
@@ -301,7 +301,7 @@ SPEC_FUNCTION node_payload_attributes
     b       99f
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
 99: str     x28, [x23]
-    LEAVE (128 + PREPARE_REQUESTS_ROOM + 16)
+    LEAVE ((128 + PREPARE_REQUESTS_ROOM + 16) + 48)
 SPEC_END node_payload_attributes
 
 /*

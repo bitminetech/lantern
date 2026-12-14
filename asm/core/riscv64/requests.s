@@ -294,7 +294,7 @@ SPEC_END process_deposit_request
  * L+32 to_withdraw, L+40 exit queue epoch.
  */
 SPEC_FUNCTION process_withdrawal_request
-    ENTER 80
+    ENTER 160
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -318,7 +318,7 @@ SPEC_FUNCTION process_withdrawal_request
     bne     s8, t1, 8f
 1:  mv      a0, s1
     addi    a1, s2, WithdrawalRequest_validator_pubkey
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 80)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s7, a0
@@ -410,20 +410,20 @@ SPEC_FUNCTION process_withdrawal_request
     addi    t3, t3, 1
     STQ     t3, s1, BeaconState_pending_partial_withdrawals + 8
 8:  li      a0, LANTERN_OK
-7:  LEAVE 80
+7:  LEAVE 160
 5:  li      t0, LANTERN_INVALID_OVERFLOW
     sd      t0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 80
+    LEAVE 160
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE 160
 SPEC_END process_withdrawal_request
 .endif
 
 .if FORK >= FORK_ELECTRA
 /* s1 state, s2 request, s3 out, s4 validator. Locals: L epoch, L+8 predicate. */
 SPEC_FUNCTION is_valid_switch_to_compounding_request
-    ENTER 16
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -433,7 +433,7 @@ SPEC_FUNCTION is_valid_switch_to_compounding_request
     NE48W   t0, t1, 8f
     mv      a0, s1
     mv      a1, t0
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 16)
     li      t0, -1
     beq     a0, t0, 8f
     PART    s4, t0, s1, BeaconState_validators
@@ -461,7 +461,7 @@ SPEC_FUNCTION is_valid_switch_to_compounding_request
     li      t0, 1
     sd      t0, 0(s3)
 8:  li      a0, LANTERN_OK
-    LEAVE 16
+    LEAVE 96
 SPEC_END is_valid_switch_to_compounding_request
 .endif
 
@@ -622,7 +622,7 @@ SPEC_END compute_consolidation_epoch_and_update_churn
  * L+32 index, L+40 exit epoch.
  */
 SPEC_FUNCTION process_consolidation_request
-    ENTER 48
+    ENTER 128
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -653,7 +653,7 @@ SPEC_FUNCTION process_consolidation_request
     beqz    t0, 1f
     mv      a0, s1                          # switch_to_compounding_validator(state, source_index)
     addi    a1, s2, ConsolidationRequest_source_pubkey
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 48)
     sd      a0, (L + 32)(sp)
     mv      a0, s1
     addi    a1, sp, (L + 32)
@@ -677,13 +677,13 @@ SPEC_FUNCTION process_consolidation_request
     bleu    t0, t1, 8f
     mv      a0, s1
     addi    a1, s2, ConsolidationRequest_source_pubkey
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 48)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s8, a0
     mv      a0, s1
     addi    a1, s2, ConsolidationRequest_target_pubkey
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 48)
     li      t0, -1
     beq     a0, t0, 8f
     mv      s9, a0
@@ -762,13 +762,13 @@ SPEC_FUNCTION process_consolidation_request
     addi    t1, t1, 1
     STQ     t1, s1, BeaconState_pending_consolidations + 8
 8:  li      a0, LANTERN_OK
-7:  LEAVE 48
+7:  LEAVE 128
 5:  li      t0, LANTERN_INVALID_OVERFLOW
     sd      t0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 48
+    LEAVE 128
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 128
 SPEC_END process_consolidation_request
 .endif
 

@@ -644,7 +644,7 @@ SPEC_END initialize_ptc_window
  * entry, S8 kept count, S9 scratch size. Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION, L+16 kept count.
  */
 SPEC_FUNCTION onboard_builders_from_pending_deposits
-    ENTER 32
+    ENTER 112
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -683,7 +683,7 @@ SPEC_FUNCTION onboard_builders_from_pending_deposits
     je      5f                              # not a builder credential: pending_deposits.append(deposit)
     mov     %rbx, %rdi                      # deposit.pubkey in builder_pubkeys, of the builders now
     lea     PendingDeposit_pubkey(%r14), %rsi
-    call    lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 32)
     cmp     (BeaconState_builders + 8)(%rbx), %rax
     jb      4f
     mov     S9(%rsp), %rax
@@ -699,7 +699,7 @@ SPEC_FUNCTION onboard_builders_from_pending_deposits
     jne     35f
     mov     %rbx, %rdi                      # not valid: kept when deposit.pubkey in validator_pubkeys
     lea     PendingDeposit_pubkey(%r14), %rsi
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 32)
     cmp     $-1, %rax
     jne     5f
     mov     S8(%rsp), %rax                  # or is_pending_validator(pending_deposits, deposit.pubkey): the entries kept so far
@@ -753,12 +753,12 @@ SPEC_FUNCTION onboard_builders_from_pending_deposits
     xor     %eax, %eax
 7:  mov     S9(%rsp), %rcx
     mov     %rcx, (%r12)
-    LEAVE 32
+    LEAVE 112
 96: movq    $LANTERN_INVALID_OVERFLOW, (%r13)
     xor     %eax, %eax
     jmp     7b
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+    LEAVE 112
 SPEC_END onboard_builders_from_pending_deposits
 .endif
 

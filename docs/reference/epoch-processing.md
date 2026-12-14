@@ -1988,7 +1988,7 @@ lantern_process_pending_deposits(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Stack of its own: 416 bytes on x86-64 (return address included), 416 bytes on ARM64, 416 bytes on RISC-V.
 - Scratch: S(1).
 
 ### ABI
@@ -2035,7 +2035,7 @@ lantern_apply_pending_deposit(state, deposit, config, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 - Scratch: S(0).
 
 ### ABI

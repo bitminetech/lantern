@@ -82,23 +82,28 @@ LOCAL_FUNCTION lantern_app_store_slot
     ret
 END_FUNCTION lantern_app_store_slot
 
-/* rax = 1 when the rsi bytes at rdi are the rcx bytes at rdx, else 0. Uses rdi, rsi, rdx, r8. */
+/* Compare the public byte strings using the pair of lengths. Write the flag and return OK. */
 LOCAL_FUNCTION lantern_app_name_is
     UNWIND_END_PROLOGUE
-    cmp     %rcx, %rsi
+    mov     8(%rsi), %rax
+    mov     (%rsi), %rsi
+    cmp     %rax, %rsi
     jne     2f
 1:  test    %rsi, %rsi
     jz      3f
-    movzbl  (%rdi), %r8d
-    cmp     (%rdx), %r8b
+    movzbl  (%rdi), %eax
+    movzbl  (%rdx), %r8d
+    cmp     %r8, %rax
     jne     2f
-    inc     %rdi
-    inc     %rdx
-    dec     %rsi
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rsi
     jmp     1b
-2:  xor     %eax, %eax
-    ret
+2:  mov     $0, %eax
+    jmp     4f
 3:  mov     $1, %eax
+4:  mov     %rax, (%rcx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_name_is
 
@@ -3636,7 +3641,7 @@ END_FUNCTION lantern_app_base64url
  * the record's start, r14 the record's number, r15 the event at APP_RECORD. Locals: L the record's length.
  */
 LOCAL_FUNCTION lantern_app_boot_nodes
-    ENTER 16
+    ENTER 48
     lea     APP_RECORD(%rbx), %r15
     mov     (APP_OPTIONS + AppOptions_boot_nodes)(%rbx), %rbp
     add     APP_ARGS(%rbx), %rbp
@@ -3662,8 +3667,12 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     %r13, %rdi
     mov     $4, %esi
     ADDRESS %rdx, app_enr_prefix
-    mov     $4, %ecx
+    mov     %rsi, (L + 16)(%rsp)
+    movq    $4, (L + 24)(%rsp)
+    lea     (L + 16)(%rsp), %rsi
+    lea     (L + 32)(%rsp), %rcx
     call    lantern_app_name_is
+    mov     (L + 32)(%rsp), %rax
     test    %rax, %rax
     jz      7f
     lea     4(%r13), %rdi                   # its bytes, after the event and ByteList headers
@@ -3709,7 +3718,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
     jmp     1b
-9:  LEAVE 16
+9:  LEAVE 48
 END_FUNCTION lantern_app_boot_nodes
 
 /*
@@ -4003,7 +4012,7 @@ END_FUNCTION lantern_app_dotted
  * its end.
  */
 LOCAL_FUNCTION lantern_app_engine_conf
-    ENTER 32
+    ENTER 64
     mov     (APP_OPTIONS + AppOptions_execution + 8)(%rbx), %r12
     test    %r12, %r12
     jz      8f
@@ -4038,8 +4047,12 @@ LOCAL_FUNCTION lantern_app_engine_conf
     mov     %rbp, %rdi                      # the host: localhost, or an IPv4 address
     mov     %r13, %rsi
     ADDRESS %rdx, app_localhost
-    mov     $9, %ecx
+    mov     %rsi, (L + 32)(%rsp)
+    movq    $9, (L + 40)(%rsp)
+    lea     (L + 32)(%rsp), %rsi
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_app_name_is
+    mov     (L + 48)(%rsp), %rax
     mov     $0x0100007f, %edx               # 127.0.0.1
     test    %rax, %rax
     jnz     2f
@@ -4114,7 +4127,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
     call    lantern_app_file_free
     orq     $(NODE_FLAG_ENGINE | NODE_FLAG_ETH1), APP_FLAGS(%rbx)   # and the eth1 follower on its connection
 8:  xor     %eax, %eax
-    LEAVE 32
+    LEAVE 64
 90: lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # the endpoint's form
     ADDRESS %rdi, app_m_endpoint
@@ -4137,7 +4150,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
 98: mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
 99: mov     $2, %eax
-    LEAVE 32
+    LEAVE 64
 END_FUNCTION lantern_app_engine_conf
 
 /* r14 moves past spaces, tabs, CR and LF, to at most r15. Uses rax. */
@@ -4400,7 +4413,7 @@ END_FUNCTION lantern_app_engine_event
 # (app.md): rax = 0, or 2 after a line on the standard error. rbp the endpoint's bytes, r12 their
 # count, r13 the colon.
 LOCAL_FUNCTION lantern_app_builder_conf
-    ENTER 0
+    ENTER 32
     mov     (APP_OPTIONS + AppOptions_builder + 8)(%rbx), %r12
     test    %r12, %r12
     jz      8f
@@ -4436,8 +4449,12 @@ LOCAL_FUNCTION lantern_app_builder_conf
     mov     %rbp, %rdi                      # the host: localhost, or an IPv4 address
     mov     %r13, %rsi
     ADDRESS %rdx, app_localhost
-    mov     $9, %ecx
+    mov     %rsi, (L + 0)(%rsp)
+    movq    $9, (L + 8)(%rsp)
+    lea     (L + 0)(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rcx
     call    lantern_app_name_is
+    mov     (L + 16)(%rsp), %rax
     mov     $0x0100007f, %edx               # 127.0.0.1
     test    %rax, %rax
     jnz     2f
@@ -4449,7 +4466,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
 2:  mov     %edx, (APP_BUILDER + 16)(%rbx)
     orq     $NODE_FLAG_BUILDER, APP_FLAGS(%rbx)
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 32
 90: lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # the endpoint's form
     ADDRESS %rdi, app_m_builder
@@ -4458,7 +4475,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
     mov     $2, %eax
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_builder_conf
 
 /* Pack the builder connection from max_connections, slot offset and generation. */

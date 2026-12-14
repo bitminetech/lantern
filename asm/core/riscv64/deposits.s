@@ -73,40 +73,10 @@ LOCAL_FUNCTION lantern_validator_room
     ret
 END_FUNCTION lantern_validator_room
 
-/*
- * a0 = the index of the validator of state a0 with the 48-byte public key at a1, or -1.
- * The key is 4-aligned: request keys sit at offset 20 and 68.
- */
+/* Public-key rows, aligned query and output index. */
 LOCAL_FUNCTION lantern_find_pubkey
     UNWIND_END_PROLOGUE
-    PART    t0, t1, a0, BeaconState_validators
-    LDU64   a2, a1, 0, t2
-    LDU64   a3, a1, 8, t2
-    LDU64   a4, a1, 16, t2
-    LDU64   a5, a1, 24, t2
-    LDU64   t5, a1, 32, t2
-    LDU64   t6, a1, 40, t2
-    li      t2, 0
-1:  bgeu    t2, t1, 3f
-    ld      t3, (Validator_pubkey)(t0)
-    bne     t3, a2, 2f
-    ld      t3, (Validator_pubkey + 8)(t0)
-    bne     t3, a3, 2f
-    ld      t3, (Validator_pubkey + 16)(t0)
-    bne     t3, a4, 2f
-    ld      t3, (Validator_pubkey + 24)(t0)
-    bne     t3, a5, 2f
-    ld      t3, (Validator_pubkey + 32)(t0)
-    bne     t3, t5, 2f
-    ld      t3, (Validator_pubkey + 40)(t0)
-    bne     t3, t6, 2f
-    mv      a0, t2
-    ret
-2:  addi    t0, t0, Validator__mem
-    addi    t2, t2, 1
-    j       1b
-3:  li      a0, -1
-    ret
+    PUBKEY_LOOKUP
 END_FUNCTION lantern_find_pubkey
 
 /*
@@ -301,7 +271,7 @@ SPEC_END add_validator_to_registry
  * Locals: L zero amount, L+8 valid, L+16 the PendingDeposit.
  */
 SPEC_FUNCTION apply_deposit
-    ENTER 208
+    ENTER 288
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -316,7 +286,7 @@ SPEC_FUNCTION apply_deposit
     bgtu    t2, t3, 9f
     mv      a0, s1
     addi    a1, s2, DepositData_pubkey      # if pubkey not in validator_pubkeys
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 208)
     li      t0, -1
     bne     a0, t0, 5f
     mv      a0, s1                          # room for the validator, before any change
@@ -347,9 +317,9 @@ SPEC_FUNCTION apply_deposit
     call    lantern_append_pending_deposit
     j       7f
 8:  li      a0, LANTERN_OK
-7:  LEAVE 208
+7:  LEAVE 288
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 208
+    LEAVE 288
 SPEC_END apply_deposit
 .if (PendingDeposit_slot != DepositData__mem) || (PendingDeposit__mem > 192)
 .error "apply_deposit copies a DepositData into the first fields of a PendingDeposit"
@@ -360,13 +330,13 @@ SPEC_END apply_deposit
  * DepositData at a1. s1 state, s2 data, s3 config, s4 scratch. Locals: L index, L+8 valid.
  */
 SPEC_FUNCTION apply_deposit
-    ENTER 16
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
     mv      s4, a3
     addi    a1, s2, DepositData_pubkey      # if pubkey not in validator_pubkeys
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 16)
     li      t0, -1
     bne     a0, t0, 5f
     mv      a0, s1                          # room for the validator, before any change
@@ -392,9 +362,9 @@ SPEC_FUNCTION apply_deposit
     addi    a2, s2, DepositData_amount
     call    lantern_increase_balance
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 96
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 96
 SPEC_END apply_deposit
 .endif
 
@@ -458,14 +428,14 @@ SPEC_END process_deposit
 .if FORK >= FORK_ELECTRA
 /* s1 state, s2 deposit, s3 config, s4 scratch. Locals: L valid, L+8 index. */
 SPEC_FUNCTION apply_pending_deposit
-    ENTER 16
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
     mv      s4, a3
     mv      a0, s1
     addi    a1, s2, PendingDeposit_pubkey
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 16)
     li      t0, -1
     bne     a0, t0, 1f
     mv      a0, s2                          # a new public key: a validator when the signature is valid
@@ -488,7 +458,7 @@ SPEC_FUNCTION apply_pending_deposit
     addi    a2, s2, PendingDeposit_amount
     call    lantern_increase_balance
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 96
 SPEC_END apply_pending_deposit
 .endif
 
@@ -504,7 +474,7 @@ SPEC_END apply_pending_deposit
  * L+40 the deposit (PendingDeposit__mem bytes), L+232 the entries kept.
  */
 SPEC_FUNCTION process_pending_deposits
-    ENTER 240
+    ENTER 320
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -573,7 +543,7 @@ SPEC_FUNCTION process_pending_deposits
     call    lantern_copy
     mv      a0, s1
     addi    a1, sp, (L + 40 + PendingDeposit_pubkey)
-    call    lantern_find_pubkey
+    FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 240)
     li      t0, -1
     beq     a0, t0, 3f                      # not exited, not withdrawn
     PART    t0, t1, s1, BeaconState_validators
@@ -639,8 +609,8 @@ SPEC_FUNCTION process_pending_deposits
 6:  li      t0, LANTERN_INVALID_OVERFLOW
     sd      t0, 0(s4)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 240
+7:  LEAVE 320
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 240
+    LEAVE 320
 SPEC_END process_pending_deposits
 .endif

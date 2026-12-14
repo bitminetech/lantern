@@ -307,22 +307,10 @@ SPEC_FUNCTION is_pending_validator
     LEAVE 16
 SPEC_END is_pending_validator
 
-/*
- * a0 = the index of the builder of state a0 whose pubkey is the 48 bytes at a1, a 4-aligned
- * address, or the builder count. A leaf; uses a2-a4, a6, a7.
- */
+/* Public-key rows, aligned query and output index. */
 LOCAL_FUNCTION lantern_builder_find
     UNWIND_END_PROLOGUE
-    PART    a2, a3, a0, BeaconState_builders
-    li      a4, 0
-1:  bgeu    a4, a3, 2f
-    NE48W   a2, a1, 11f
-    j       2f
-11: addi    a2, a2, Builder__mem
-    addi    a4, a4, 1
-    j       1b
-2:  mv      a0, a4
-    ret
+    PUBKEY_LOOKUP
 END_FUNCTION lantern_builder_find
 
 SPEC_LEAF get_index_for_new_builder
@@ -392,7 +380,7 @@ SPEC_END add_builder_to_registry
  * Locals: L valid, L+8 PAYLOAD_BUILDER_VERSION.
  */
 SPEC_FUNCTION process_builder_deposit_request
-    ENTER 16
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -406,7 +394,7 @@ SPEC_FUNCTION process_builder_deposit_request
     beqz    t0, 8f                          # an unexpected prefix: ignored
     mv      a0, s1                          # request.pubkey in builder_pubkeys
     addi    a1, s2, BuilderDepositRequest_pubkey
-    call    lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
     PART    t0, t1, s1, BeaconState_builders
     bltu    a0, t1, 2f
     mv      a0, s2                          # if is_valid_builder_deposit_signature(request):
@@ -447,18 +435,18 @@ SPEC_FUNCTION process_builder_deposit_request
     bltu    t1, t0, 5f
     sd      t1, (Builder_balance)(s6)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 96
 5:  li      t0, LANTERN_INVALID_OVERFLOW
     sd      t0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 16
+    LEAVE 96
 SPEC_END process_builder_deposit_request
 
 /* ---------------------------------------------------------------- Builder exit requests */
 
 /* s1 state, s2 request, s3 config, s4 builder index, s5 result. Locals: L builder index, L+8 the answer. */
 SPEC_FUNCTION process_builder_exit_request
-    ENTER 16
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -466,7 +454,7 @@ SPEC_FUNCTION process_builder_exit_request
     sd      zero, 0(s5)
     mv      a0, s1                          # request.pubkey in builder_pubkeys
     addi    a1, s2, BuilderExitRequest_pubkey
-    call    lantern_builder_find
+    FIND_PUBKEY_INDEX lantern_builder_find, BeaconState_builders, Builder__mem, (L + 16)
     mv      s4, a0
     LDQ     t0, s1, BeaconState_builders + 8
     bgeu    s4, t0, 8f
@@ -505,7 +493,7 @@ SPEC_FUNCTION process_builder_exit_request
     mv      a3, s5
     call    lantern_initiate_builder_exit
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 96
 SPEC_END process_builder_exit_request
 
 /* ---------------------------------------------------------------- Epoch processing */

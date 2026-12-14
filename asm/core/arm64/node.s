@@ -8534,30 +8534,45 @@ LOCAL_FUNCTION lantern_node_column_raise_topics
 9:  LEAVE 0
 END_FUNCTION lantern_node_column_raise_topics
 
-/* x0 = the NODE_BLOB_VALID entries of the root at x0. Uses x9-x15. */
+/* Count rows with a matching root and valid status. Query is a root,
+ * row count and byte stride. The output is a separate count word. */
+.if NodeBlob_status != 56 || NODE_BLOB_VALID != 2
+.error "reconstruction count requires the NodeBlob status layout"
+.endif
 LOCAL_FUNCTION lantern_node_recon_count
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x19, Node_blobs
-    mov     x11, #0
-1:  cbz     x10, 9f
-    ldr     x12, [x9, #NodeBlob_status]
-    cmp     x12, #NODE_BLOB_VALID
-    b.ne    2f
-    ldp     x12, x13, [x9]
-    ldp     x14, x15, [x0]
-    cmp     x12, x14
-    ccmp    x13, x15, #0, eq
-    b.ne    2f
-    ldp     x12, x13, [x9, #16]
-    ldp     x14, x15, [x0, #16]
-    cmp     x12, x14
-    ccmp    x13, x15, #0, eq
-    b.ne    2f
-    add     x11, x11, #1
-2:  add     x9, x9, #NodeBlob__mem
-    sub     x10, x10, #1
+    mov     x9, #0
+    mov     x13, #0
+1:  ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #56]
+    mov     x12, #NODE_BLOB_VALID
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cbnz    x10, 3f
+    add     x13, x13, #1
+3:  ldr     x10, [x1, #40]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-9:  mov     x0, x11
+2:  str     x13, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_recon_count
 
@@ -8573,7 +8588,7 @@ END_FUNCTION lantern_node_recon_count
  * action, L+8 the ids written.
  */
 LOCAL_FUNCTION lantern_node_reconstruct_due
-    ENTER (NODE_FORK_LOCALS + 16)
+    ENTER (NODE_FORK_LOCALS + 80)
     LDQ     x9, x19, Node_recon_state
     cmp     x9, #2
     b.eq    50f
@@ -8602,8 +8617,17 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     ADDQ    x9, x19, Node_recon_failed
     NE32    x9, x21, 11f
     b       3f
-11: mov     x0, x21
+11: PART    x0, x9, x19, Node_blobs
+    mov     x10, #NodeBlob__mem
+    add     x1, sp, #(L + NODE_FORK_LOCALS + 16)
+    stp     x9, x10, [x1, #32]
+    ldp     x9, x10, [x21]
+    stp     x9, x10, [x1]
+    ldp     x9, x10, [x21, #16]
+    stp     x9, x10, [x1, #16]
+    add     x2, x1, #48
     bl      lantern_node_recon_count
+    ldr     x0, [sp, #(L + NODE_FORK_LOCALS + 64)]
     cmp     x0, #(NUMBER_OF_COLUMNS / 2)
     b.lo    3f
     cmp     x0, #NUMBER_OF_COLUMNS
@@ -8716,7 +8740,7 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     mov     x2, #0
     bl      lantern_node_ids
     STQ     xzr, x19, Node_recon_state
-99: LEAVE (NODE_FORK_LOCALS + 16)
+99: LEAVE (NODE_FORK_LOCALS + 80)
 END_FUNCTION lantern_node_reconstruct_due
 
 /*
