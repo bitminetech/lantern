@@ -1518,14 +1518,14 @@ END_FUNCTION lantern_node_cross
  * the epoch's, and a TARGET_STATE work. x21 epoch, x22 root, x25 the new id, x26 the root's slot.
  */
 LOCAL_FUNCTION lantern_node_checkpoint_state
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     mov     x22, x1
     bl      lantern_node_find_checkpoint
     cmn     x0, #1
     b.eq    1f
     ldr     x0, [x1, #NodeCheckpoint_state_id]
-    LEAVE 0
+    LEAVE 16
 1:  mov     x0, x22                         /* the root's block, imported */
     bl      lantern_node_find_block
     cmn     x0, #1
@@ -1559,9 +1559,14 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mul     x3, x21, x3
     bl      lantern_node_cross
     mov     x25, x0
+    mov     x0, x19
+    add     x1, sp, #L
     bl      lantern_node_new_checkpoint             /* the entry */
-    mov     x9, x1
-    mov     x10, x0
+    ldr     x10, [sp, #L]
+    ldr     x9, [x19, #Node_checkpoints]
+    add     x9, x19, x9
+    mov     x11, #NodeCheckpoint__mem
+    madd    x9, x10, x11, x9
     str     x21, [x9, #NodeCheckpoint_epoch]
     add     x12, x9, #NodeCheckpoint_root
     COPY32  x12, x22
@@ -1574,9 +1579,9 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mov     x5, x21
     bl      lantern_node_work
     mov     x0, x25
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_checkpoint_state
 
 /* A JUSTIFIED_STATE work for store.justified_checkpoint, unless one is queued. */
@@ -2549,24 +2554,31 @@ LOCAL_FUNCTION lantern_node_new_blob
     ret
 END_FUNCTION lantern_node_new_blob
 
-/* x0 = the index, x1 = the zeroed entry, of a free checkpoint (epoch 2^64 - 1) or a new one at the end. Uses x9, x10. */
+/* Reserve and clear the first free or next checkpoint. Write its index through argument 2. */
 LOCAL_FUNCTION lantern_node_new_checkpoint
     UNWIND_END_PROLOGUE
-    PART    x1, x9, x19, Node_checkpoints
-    mov     x0, #0
-1:  cmp     x0, x9
-    b.hs    2f
-    ldr     x10, [x1, #NodeCheckpoint_epoch]
-    cmn     x10, #1
-    b.eq    3f
-    add     x1, x1, #NodeCheckpoint__mem
-    add     x0, x0, #1
+    ldr     x9, [x0, #Node_checkpoints]
+    add     x9, x0, x9
+    ldr     x10, [x0, #(Node_checkpoints + 8)]
+    mov     x11, #0
+1:  cmp     x11, x10
+    b.eq    2f
+    ldr     x12, [x9, #NodeCheckpoint_epoch]
+    add     x12, x12, #1
+    cbz     x12, 3f
+    add     x9, x9, #NodeCheckpoint__mem
+    add     x11, x11, #1
     b       1b
-2:  add     x9, x9, #1
-    str     x9, [x19, #(Node_checkpoints + 8)]
-3:  stp     xzr, xzr, [x1]
-    stp     xzr, xzr, [x1, #16]
-    stp     xzr, xzr, [x1, #32]
+2:  add     x10, x10, #1
+    str     x10, [x0, #(Node_checkpoints + 8)]
+3:  str     xzr, [x9]
+    str     xzr, [x9, #8]
+    str     xzr, [x9, #16]
+    str     xzr, [x9, #24]
+    str     xzr, [x9, #32]
+    str     xzr, [x9, #40]
+    str     x11, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_new_checkpoint
 
@@ -11555,33 +11567,36 @@ LOCAL_FUNCTION lantern_node_p2p_append
 9:  LEAVE 0
 END_FUNCTION lantern_node_p2p_append
 
-/*
- * Of the P2P events from x0 to x1, the first x2 were taken: x0 = the next P2P event, or x1;
- * x1 = the bytes of the libp2p events of the P2P events from there on. Uses x9-x11.
- */
+/* Scan the complete node events, skipping the accepted P2P events.
+ * Return the first remaining offset and sum of unaccepted inner event lengths. */
 LOCAL_FUNCTION lantern_node_p2p_left
     UNWIND_END_PROLOGUE
-    mov     x9, x0
-    mov     x10, x1
-    mov     x0, x1
-    mov     x1, #0
+    ldr     x10, [x1]
+    ldr     x11, [x2]
+    mov     x9, #0
+    add     x12, x10, #0
+    mov     x13, #0
 1:  cmp     x9, x10
-    b.hs    9f
-    ldr     x11, [x9, #8]
-    cmp     x11, #NODE_EV_P2P
+    b.eq    9f
+    add     x14, x0, x9
+    ldr     x15, [x14, #8]
+    cmp     x15, #NODE_EV_P2P
     b.ne    3f
-    cbz     x2, 2f
-    sub     x2, x2, #1
+    cbz     x11, 2f
+    sub     x11, x11, #1
     b       3f
-2:  cmp     x0, x10
+2:  cmp     x12, x10
     b.ne    21f
-    mov     x0, x9
-21: ldr     x11, [x9, #16]
-    add     x1, x1, x11
-3:  ldr     x11, [x9]
-    add     x9, x9, x11
+    add     x12, x9, #0
+21: ldr     x15, [x14, #16]
+    add     x13, x13, x15
+3:  ldr     x15, [x14]
+    add     x9, x9, x15
     b       1b
-9:  ret
+9:  str     x12, [x3]
+    str     x13, [x3, #8]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_p2p_left
 
 /* Count the whole events in a valid queue prefix, store the count and return OK. */
@@ -12425,8 +12440,14 @@ FUNCTION lantern_node_step
     subs    x2, x9, x0
     csel    x2, x2, xzr, hs
     mov     x0, x21
-    mov     x1, x22
+    sub     x9, x22, x21
+    stp     x9, x2, [sp, #(L + 128)]
+    add     x1, sp, #(L + 128)
+    add     x2, sp, #(L + 136)
+    add     x3, sp, #(L + 144)
     bl      lantern_node_p2p_left
+    ldp     x0, x1, [sp, #(L + 144)]
+    add     x0, x21, x0
     str     x0, [sp, #(L + 32)]             /* the step ends at the next one */
     ldr     x9, [x27, #16]                  /* the ones left go from the queue's end */
     sub     x9, x9, x1

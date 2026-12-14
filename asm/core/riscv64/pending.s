@@ -697,24 +697,34 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     LEAVE 48
 SPEC_END get_inactivity_penalty_deltas
 
-/* Add the n entries (a2) of list a1 to those of list a0. a0 = LANTERN_OK, or LANTERN_INVALID_OVERFLOW. A leaf. */
+/* list, add and count are pointers. Preflight every sum before changing
+ * the first entry. The second pass reads the same disjoint inputs. */
 LOCAL_FUNCTION lantern_add_deltas
     UNWIND_END_PROLOGUE
-    addi    a0, a0, LIST_FIXED
-    addi    a1, a1, LIST_FIXED
-1:  beqz    a2, 2f
-    ld      t0, 0(a0)
-    ld      t1, 0(a1)
-    add     t1, t0, t1
-    bltu    t1, t0, 3f
-    sd      t1, 0(a0)
-    addi    a0, a0, 8
-    addi    a1, a1, 8
-    addi    a2, a2, -1
-    j       1b
-2:  li      a0, LANTERN_OK
+    .option push
+    .option norvc
+    li      t5, 0
+1:  ld      t2, 0(a2)
+    addi    t0, a0, LIST_FIXED
+    addi    t1, a1, LIST_FIXED
+2:  beq     t2, zero, 4f
+    ld      t3, 0(t0)
+    ld      t4, 0(t1)
+    add     t4, t3, t4
+    bltu    t4, t3, 6f
+    beq     t5, zero, 3f
+    sd      t4, 0(t0)
+3:  addi    t0, t0, 8
+    addi    t1, t1, 8
+    addi    t2, t2, -1
+    beq     zero, zero, 2b
+4:  bne     t5, zero, 5f
+    li      t5, 1
+    beq     zero, zero, 1b
+    .option pop
+5:  li      a0, LANTERN_OK
     ret
-3:  li      a0, LANTERN_INVALID_OVERFLOW
+6:  li      a0, LANTERN_INVALID_OVERFLOW
     ret
 END_FUNCTION lantern_add_deltas
 
@@ -722,12 +732,12 @@ END_FUNCTION lantern_add_deltas
 .macro ADD_BOTH
     mv      a0, s3
     mv      a1, s7
-    mv      a2, s6
+    ADDQ    a2, s1, BeaconState_validators + 8
     call    lantern_add_deltas
     bnez    a0, 7f
     mv      a0, s4
     mv      a1, s8
-    mv      a2, s6
+    ADDQ    a2, s1, BeaconState_validators + 8
     call    lantern_add_deltas
     bnez    a0, 7f
 .endm
@@ -779,7 +789,7 @@ SPEC_FUNCTION get_attestation_deltas
     COMPONENT lantern_get_inclusion_delay_deltas
     mv      a0, s3                          # inclusion delay: rewards only
     mv      a1, s7
-    mv      a2, s6
+    ADDQ    a2, s1, BeaconState_validators + 8
     call    lantern_add_deltas
     bnez    a0, 7f
     sd      s5, 0(s2)                       # inactivity: penalties only
@@ -792,7 +802,7 @@ SPEC_FUNCTION get_attestation_deltas
     bnez    a0, 7f
     mv      a0, s4
     mv      a1, s8
-    mv      a2, s6
+    ADDQ    a2, s1, BeaconState_validators + 8
     call    lantern_add_deltas
 7:  LEAVE 16
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL

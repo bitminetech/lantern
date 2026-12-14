@@ -4983,7 +4983,7 @@ lantern_node_checkpoint_state(epoch, root) -> id
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -8587,35 +8587,66 @@ lantern_node_new_block() -> (index, entry)
 
 ## Function `lantern_node_new_checkpoint`
 
-Takes a checkpoint entry.
+Reserves and clears one checkpoint entry.
 
 ### Signature
 
 ```
-lantern_node_new_checkpoint() -> (index, entry)
+lantern_node_new_checkpoint(node, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `node` | state | [Node](#type-node) |
+| `out` | output | u64 index |
+
+### Returns
+
+- `LANTERN_OK` for every admitted reservation.
+
+### Caller must
+
+- Provide an exclusively writable node with an independently established accessible extent. The aligned checkpoint part starts at the offset at byte 80, beyond the three header words at 80, 88 and 96. The count at byte 88 fits before the next part offset at byte 96, which is within the extent.
+- Ensure at least one free entry exists or the part has 48 bytes of unused room. A free entry has epoch `2^64 - 1`.
+- Provide a disjoint writable eight-byte index output. Both buffers are eight-byte aligned, fit the address space and remain allocated for the call.
 
 ### Function does
 
-- Returns the index and the zeroed entry of a free checkpoint (epoch 2^64 - 1), or of a new one at the end.
+- Selects the first free [NodeCheckpoint](#type-nodecheckpoint), or the entry immediately after the counted rows when none is free.
+- Increments the count only on append. Clears all 48 bytes of the selected entry and writes its zero-based index to `out`.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Changes any other bytes, moves a part or retains a pointer.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- No external effects. The caller subsequently initializes the reserved entry.
 
 ### Limits
 
+- With `n` counted entries, at most `8*n + 20` instructions on ARM64 and `7*n + 20` on x86-64 and RISC-V.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_new_checkpoint`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9, x10; rax, rdx, rcx; a0, a1, t1, t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Pass `node`, then `out` by pointer using the core ABI in ARCHITECTURE.md section 6.
+- ARM64 changes x0, x9 to x12 and flags. x86-64 changes rax, r8, r9 and flags. RISC-V changes a0 and t0 to t3. Status returns in x0, rax or a0 respectively.
+
+### Reference
+
+- [`NodeNewCheckpoint.spec`](../../lean/Reference/LanternReference/NodeNewCheckpoint.lean) uses the pinned [ETHLIB byte-order codec](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean) to decode epochs. The reservation policy and node cache layout are specific to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_new_checkpoint/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_new_checkpoint/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_new_checkpoint/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the caller establishes the above conditions and the loader preserves the linked code and target profile. Public epochs and counts determine the scan and its trace.
+- [Linked checks](../../tests/runner/check_node_new_checkpoint_linked.py) bind the sole call, the index output slot, the caller’s reconstruction of the row address and RISC-V relocations. [Vectors](../../tests/runner/node_new_checkpoint.c) check reuse and append with varied part boundaries, multiple holes and full tables.
 
 ## Function `lantern_node_new_id`
 
@@ -9057,46 +9088,67 @@ lantern_node_p2p_append(first, end)
 
 ## Function `lantern_node_p2p_left`
 
-The P2P events libp2p did not take.
+Finds the P2P events that libp2p did not take.
 
 ### Signature
 
 ```
-lantern_node_p2p_left(first, end, taken) -> (next, bytes)
+lantern_node_p2p_left(first, bytes, taken, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `first` | input | the first P2P event |
-| `end` | input | the end of the P2P events |
-| `taken` | input | u64 in a register: the libp2p events taken |
+| `first` | input | complete node event sequence |
+| `bytes` | input | u64 extent of that sequence |
+| `taken` | input | u64 number of P2P events accepted |
+| `out` | output | two consecutive u64 words |
+
+### Returns
+
+- `LANTERN_OK` for every complete sequence, including the empty sequence.
+
+### Caller must
+
+- Establish the readable extent independently. The outer events partition exactly `bytes` bytes. Each has an inclusive length of at least 16 and a kind at offset 8.
+- For kind 8, the inner event starts at offset 16 and begins with its own inclusive length of at least 16. It must fit inside the outer event. Both lengths are multiples of eight.
+- Supply eight-byte-aligned, addressable storage for all arguments and exclusive write access to the 16-byte output, disjoint from the inputs. Keep the inputs stable and all buffers alive until return.
 
 ### Function does
 
-- Returns the next P2P event after the first `taken` libp2p events, or `end`.
-- Returns the bytes of the libp2p events of the P2P events from there on.
+- Skips up to `taken` P2P events in order. Other event kinds do not consume that count.
+- Writes the offset from `first` of the first remaining P2P event, or `bytes` if none remains. Writes the sum of remaining inner event lengths in the second word.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside `out`, retains pointers, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
+- With `b` input bytes, at most `17*b + 12` instructions on ARM64, `16*b + 12` on x86-64 and `15*b + 12` on RISC-V.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_p2p_left`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x11; rax, rdx, rcx, r8; a0, a1, t0 to t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `first`, `end`, `taken`.
+- Pass pointers in signature order using the core ABI in ARCHITECTURE.md section 6.
+- ARM64 changes x0, x9 to x15 and flags. x86-64 changes rax, rsi, rdx, r8 to r10 and flags. RISC-V changes a0 and t0 to t6. Status returns in x0, rax or a0 respectively.
+
+### Reference
+
+- [`NodeP2pLeft.spec`](../../lean/Reference/LanternReference/NodeP2pLeft.lean) decodes lengths, event kinds and the accepted count with the pinned [ETHLIB byte-order codec](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). Node event framing and acceptance are specific to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_p2p_left/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_p2p_left/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_p2p_left/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the caller establishes the input conditions and the loader preserves the checked code and execution profile. The event framing, kinds and accepted count are public.
+- [Linked checks](../../tests/runner/check_node_p2p_left_linked.py) cover the sole call from `lantern_node_step`, its argument setup, result reload, pointer reconstruction and RISC-V relocations. [Vectors](../../tests/runner/node_p2p_left.c) exercise mixed events, empty sequences, oversized accepted counts and varied inner lengths.
 
 ## Function `lantern_node_p2p_notices`
 

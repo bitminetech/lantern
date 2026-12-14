@@ -735,23 +735,33 @@ SPEC_FUNCTION get_inactivity_penalty_deltas
     LEAVE 48
 SPEC_END get_inactivity_penalty_deltas
 
-/* Add the n entries (rdx) of list rsi to those of list rdi. rax = LANTERN_OK, or LANTERN_INVALID_OVERFLOW. A leaf. */
+/* list, add and count are pointers. Preflight every sum before changing
+ * the first entry. The second pass reads the same disjoint inputs. */
 LOCAL_FUNCTION lantern_add_deltas
     UNWIND_END_PROLOGUE
-    add     $LIST_FIXED, %rdi
-    add     $LIST_FIXED, %rsi
-1:  test    %rdx, %rdx
-    jz      2f
-    mov     (%rsi), %rax
-    add     %rax, (%rdi)
-    jc      3f
-    add     $8, %rsi
-    add     $8, %rdi
-    dec     %rdx
+    xor     %r10d, %r10d
+1:  mov     (%rdx), %rcx
+    lea     LIST_FIXED(%rdi), %r8
+    lea     LIST_FIXED(%rsi), %r9
+2:  test    %rcx, %rcx
+    jz      4f
+    mov     (%r8), %rax
+    add     (%r9), %rax
+    jc      6f
+    test    %r10, %r10
+    jz      3f
+    mov     %rax, (%r8)
+3:  add     $8, %r8
+    add     $8, %r9
+    dec     %rcx
+    jmp     2b
+4:  test    %r10, %r10
+    jnz     5f
+    mov     $1, %r10d
     jmp     1b
-2:  xor     %eax, %eax
+5:  xor     %eax, %eax
     ret
-3:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret
 END_FUNCTION lantern_add_deltas
 
@@ -759,13 +769,13 @@ END_FUNCTION lantern_add_deltas
 .macro ADD_BOTH
     mov     %r12, %rdi
     mov     S7(%rsp), %rsi
-    mov     %r15, %rdx
+    lea     (BeaconState_validators + 8)(%rbx), %rdx
     call    lantern_add_deltas
     test    %rax, %rax
     jnz     7f
     mov     %r13, %rdi
     mov     S8(%rsp), %rsi
-    mov     %r15, %rdx
+    lea     (BeaconState_validators + 8)(%rbx), %rdx
     call    lantern_add_deltas
     test    %rax, %rax
     jnz     7f
@@ -823,7 +833,7 @@ SPEC_FUNCTION get_attestation_deltas
     COMPONENT lantern_get_inclusion_delay_deltas
     mov     %r12, %rdi                      # inclusion delay: rewards only
     mov     S7(%rsp), %rsi
-    mov     %r15, %rdx
+    lea     (BeaconState_validators + 8)(%rbx), %rdx
     call    lantern_add_deltas
     test    %rax, %rax
     jnz     7f
@@ -838,7 +848,7 @@ SPEC_FUNCTION get_attestation_deltas
     jnz     7f
     mov     %r13, %rdi
     mov     S8(%rsp), %rsi
-    mov     %r15, %rdx
+    lea     (BeaconState_validators + 8)(%rbx), %rdx
     call    lantern_add_deltas
 7:  LEAVE 16
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax

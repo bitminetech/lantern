@@ -1514,14 +1514,14 @@ END_FUNCTION lantern_node_cross
  * r12 epoch, r13 root, S7 the new id, S8 the block's state id.
  */
 LOCAL_FUNCTION lantern_node_checkpoint_state
-    ENTER 0
+    ENTER 16
     mov     %rdi, %r12
     mov     %rsi, %r13
     call    lantern_node_find_checkpoint
     cmp     $-1, %rax
     je      1f
     mov     NodeCheckpoint_state_id(%rdx), %rax
-    LEAVE 0
+    LEAVE 16
 1:  mov     %r13, %rdi                      # the root's block, imported
     call    lantern_node_find_block
     cmp     $-1, %rax
@@ -1556,8 +1556,13 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     imul    $SLOTS_PER_EPOCH, %r12, %rcx
     call    lantern_node_cross
     mov     %rax, S7(%rsp)
+    mov     %rbx, %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_new_checkpoint             # the entry
-    mov     %rax, %r8
+    mov     L(%rsp), %r8
+    imul    $NodeCheckpoint__mem, %r8, %rdi
+    add     Node_checkpoints(%rbx), %rdi
+    add     %rbx, %rdi
     mov     %r12, NodeCheckpoint_epoch(%rdi)
     lea     NodeCheckpoint_root(%rdi), %rax
     COPY32  %rax, %r13
@@ -1570,9 +1575,9 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mov     %r12, %r9
     call    lantern_node_work
     mov     S7(%rsp), %rax
-    LEAVE 0
+    LEAVE 16
 9:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_checkpoint_state
 
 /* A JUSTIFIED_STATE work for store.justified_checkpoint, unless one is queued. */
@@ -2921,25 +2926,30 @@ LOCAL_FUNCTION lantern_node_new_blob
     ret
 END_FUNCTION lantern_node_new_blob
 
-/* rax = the index, rdi = the zeroed entry, of a free checkpoint (epoch 2^64 - 1) or a new one at the end. Uses rcx. */
+/* Reserve and clear the first free or next checkpoint. Write its index through argument 2. */
 LOCAL_FUNCTION lantern_node_new_checkpoint
     UNWIND_END_PROLOGUE
-    PART    %rdi, %rcx, %rbx, Node_checkpoints
+    mov     Node_checkpoints(%rdi), %r8
+    add     %rdi, %r8
+    mov     (Node_checkpoints + 8)(%rdi), %r9
     xor     %eax, %eax
-1:  cmp     %rcx, %rax
-    jae     2f
-    cmpq    $-1, NodeCheckpoint_epoch(%rdi)
+1:  cmp     %r9, %rax
+    je      2f
+    cmpq    $-1, NodeCheckpoint_epoch(%r8)
     je      3f
-    add     $NodeCheckpoint__mem, %rdi
+    add     $NodeCheckpoint__mem, %r8
     inc     %rax
     jmp     1b
-2:  inc     %rcx
-    mov     %rcx, (Node_checkpoints + 8)(%rbx)
-3:  xor     %ecx, %ecx
-4:  movq    $0, (%rdi,%rcx)
-    add     $8, %rcx
-    cmp     $NodeCheckpoint__mem, %rcx
-    jb      4b
+2:  inc     %r9
+    mov     %r9, (Node_checkpoints + 8)(%rdi)
+3:  mov     %rax, (%rsi)
+    xor     %eax, %eax
+    mov     %rax, (%r8)
+    mov     %rax, 8(%r8)
+    mov     %rax, 16(%r8)
+    mov     %rax, 24(%r8)
+    mov     %rax, 32(%r8)
+    mov     %rax, 40(%r8)
     ret
 END_FUNCTION lantern_node_new_checkpoint
 
@@ -11724,29 +11734,33 @@ LOCAL_FUNCTION lantern_node_p2p_append
 9:  LEAVE 0
 END_FUNCTION lantern_node_p2p_append
 
-/*
- * Of the P2P events from rdi to rsi, the first rdx were taken: rax = the next P2P event, or rsi;
- * rdx = the bytes of the libp2p events of the P2P events from there on. Uses rcx, r8.
- */
+/* Scan the complete node events, skipping the accepted P2P events.
+ * Return the first remaining offset and sum of unaccepted inner event lengths. */
 LOCAL_FUNCTION lantern_node_p2p_left
     UNWIND_END_PROLOGUE
-    mov     %rsi, %rax
-    xor     %r8d, %r8d
-1:  cmp     %rsi, %rdi
-    jae     9f
-    cmpq    $NODE_EV_P2P, 8(%rdi)
+    mov     (%rsi), %rsi
+    mov     (%rdx), %rdx
+    xor     %eax, %eax
+    mov     %rsi, %r8
+    xor     %r9d, %r9d
+1:  cmp     %rsi, %rax
+    je      9f
+    lea     (%rdi,%rax), %r10
+    cmpq    $NODE_EV_P2P, 8(%r10)
     jne     3f
     test    %rdx, %rdx
     jz      2f
     dec     %rdx
     jmp     3f
-2:  cmp     %rsi, %rax
+2:  cmp     %rsi, %r8
     jne     21f
-    mov     %rdi, %rax
-21: add     16(%rdi), %r8
-3:  add     (%rdi), %rdi
+    mov     %rax, %r8
+21: add     16(%r10), %r9
+3:  add     (%r10), %rax
     jmp     1b
-9:  mov     %r8, %rdx
+9:  mov     %r8, (%rcx)
+    mov     %r9, 8(%rcx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_p2p_left
 
@@ -12530,8 +12544,17 @@ FUNCTION lantern_node_step
     jae     23f
     xor     %edx, %edx
 23: mov     %r12, %rdi
-    mov     %r13, %rsi
+    mov     %r13, %rax
+    sub     %r12, %rax
+    mov     %rax, (L + 128)(%rsp)
+    mov     %rdx, (L + 136)(%rsp)
+    lea     (L + 128)(%rsp), %rsi
+    lea     (L + 136)(%rsp), %rdx
+    lea     (L + 144)(%rsp), %rcx
     call    lantern_node_p2p_left
+    mov     (L + 144)(%rsp), %rax
+    mov     (L + 152)(%rsp), %rdx
+    add     %r12, %rax
     mov     %rax, (L + 32)(%rsp)            # the step ends at the next one
     mov     S9(%rsp), %rax                  # the ones left go from the queue's end
     sub     %rdx, 16(%rax)

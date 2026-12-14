@@ -1699,7 +1699,7 @@ lantern_seen_prune(seen, store) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 - Time: the entries of `keys`, `bits` and `roots`, then the `index`; a `roots` entry below f, the nodes of the store and the entries of `blocks`.
 
 ### ABI
@@ -1711,43 +1711,65 @@ lantern_seen_prune(seen, store) -> status
 
 ## Function `lantern_seen_floors`
 
-The bounds lantern_seen_prune drops entries below.
+Computes the three lower bounds used by `lantern_seen_prune`.
 
 ### Signature
 
 ```
-lantern_seen_floors(store) -> (first epoch, first sync slot, finalized slot)
+lantern_seen_floors(time_view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) in x1, rsi, a1 |
+| `time_view` | input | 416-byte view starting at `Store.time_ms` |
+| `out` | output | 24 bytes for three little-endian u64 values |
 
 ### Returns
 
-- The first epoch kept, the first sync slot kept and the first slot of the finalized epoch, in x8, x9, x10 on ARM64, r8, r9, r11 on x86-64, a5, a6, a7 on RISC-V (lantern_seen_prune, Function does).
+- `LANTERN_OK` after writing all three bounds.
+
+### Caller must
+
+- Pass eight-byte-aligned pointers and establish the two extents independently. Keep the regions disjoint and live until return. Keep the input stable and provide exclusive write access to the output.
+- Supply the time, genesis time, finalized epoch and slot duration of one [Store](fork-choice.md#type-store) at offsets 0, 8, 56 and 408 of the view, respectively. The times and duration are in milliseconds. Use the build's preset.
 
 ### Function does
 
-- Reads the store's `time_ms`, its genesis time, its finalized epoch and the config values of its copy.
+- Computes the current slot from elapsed time divided by slot duration, rounding down. Before genesis or with a zero duration it uses slot zero.
+- Writes the current epoch minus three and the current slot minus one at offsets 0 and 8 of `out`, clamping each subtraction at zero.
+- Writes the start slot of the finalized epoch at offset 16, using the maximum u64 if the multiplication overflows.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function, retains a pointer or returns `BUFFER_TOO_SMALL`.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 900 instructions on x86-64 and 800 on ARM64 and RISC-V.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_floors`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- A leaf.
+- Pass pointers in signature order using the section 6 core ABI. Return status in rax, x0 or a0.
+- x86-64 changes rax, rcx, rdx, r8 through r10 and flags. ARM64 changes x0, x9 through x14 and flags. RISC-V changes a0 and t0 through t5.
+
+### Reference
+
+- [SeenFloors.spec](../../lean/Reference/LanternReference/SeenFloors.lean) uses the pinned ETHLIB [Store.getCurrentSlot](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Store.lean) and [computeEpochAtSlot and computeStartSlotAtEpoch](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean). The retention windows are those of `lantern_seen_prune`.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_floors/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_floors/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_floors/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the listed entry conditions and a loader preserving the checked code and execution profile. The four input words, addresses and preset are public. The caller controls preparation, invocation timing and use of the result.
+- [Linked checks](../../tests/runner/check_seen_floors_linked.py) cover the call from `lantern_seen_prune`, the argument setup and all three output loads. [Vectors](../../tests/runner/seen_floors.c) cover both presets, the epoch and slot boundaries, times before genesis, zero durations and finalized-slot overflow.
 
 ## Function `lantern_seen_known`
 

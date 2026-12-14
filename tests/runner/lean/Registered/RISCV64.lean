@@ -272,6 +272,14 @@ import Registered.RISCV64.lantern_seen_add_root.Statement
 import Registered.RISCV64.lantern_seen_add_root.Axioms
 import Registered.RISCV64.lantern_db_insert.Statement
 import Registered.RISCV64.lantern_db_insert.Axioms
+import Registered.RISCV64.lantern_node_new_checkpoint.Statement
+import Registered.RISCV64.lantern_node_new_checkpoint.Axioms
+import Registered.RISCV64.lantern_node_p2p_left.Statement
+import Registered.RISCV64.lantern_node_p2p_left.Axioms
+import Registered.RISCV64.lantern_add_deltas.Statement
+import Registered.RISCV64.lantern_add_deltas.Axioms
+import Registered.RISCV64.lantern_seen_floors.Statement
+import Registered.RISCV64.lantern_seen_floors.Axioms
 import Registered.RISCV64.lantern_node_peer_serves.Statement
 import Registered.RISCV64.lantern_node_peer_serves.Axioms
 import Registered.RISCV64.lantern_node_free_responses.Statement
