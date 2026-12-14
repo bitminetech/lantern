@@ -191,7 +191,7 @@ lantern_metrics_observe(histogram, bounds, value) -> status
 - Supply a microsecond sample and its matching selector. The permitted selector values are 0 (default), 1 (KZG), 2 (delay) and 4 (work). Selector 3 denotes CPU ticks. Function timers resolve tick bounds against their `Profile`.
 - Establish the core calling convention and linked code and table mappings for the selected ISA and variant. The app bridge prepares its two read-only words in its own stack frame.
 
-### Spec
+### Reference
 
 - [Lantern.Reference.MetricsObserve](../../lean/Reference/LanternReference/MetricsObserve.lean) specifies the bucket layout and the microsecond bound sets from [the bound tables](../../include/metrics_table.inc). It uses pinned EthLib [little-endian decoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean) and [checked unsigned addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L38). Histogram addition also defines the overflow case modulo 2^64.
 
@@ -220,9 +220,9 @@ lantern_metrics_observe(histogram, bounds, value) -> status
 
 The `equal` claim relates execution of the linked leaf to the reference for every admitted input and initial histogram. It covers return status, stack and preserved state, the exact three updated words, and the memory frame. It bounds each table read and proves that no threshold is read past the last bound. The two-run trace claims equate actual data accesses, retired PCs and step counts when the public inputs agree.
 
-- [x86-64 equality, trace and witness statements](../../lean/Proofs/LanternProofs/X86_64/lantern_metrics_observe/Registered.lean)
-- [ARM64 equality, trace and witness statements](../../lean/Proofs/LanternProofs/ARM64/lantern_metrics_observe/Registered.lean)
-- [RISC-V equality, trace and witness statements](../../lean/Proofs/LanternProofs/RISCV64/lantern_metrics_observe/Registered.lean)
+- [x86-64 equality, trace and witness statements](../../tests/runner/lean/Registered/X86_64/lantern_metrics_observe/Statement.lean)
+- [ARM64 equality, trace and witness statements](../../tests/runner/lean/Registered/ARM64/lantern_metrics_observe/Statement.lean)
+- [RISC-V equality, trace and witness statements](../../tests/runner/lean/Registered/RISCV64/lantern_metrics_observe/Statement.lean)
 
 The [linked checker](../../tests/runner/check_metrics_observe_linked.py) checks the two table addresses, file-backed read-only table bytes and the app's call and return addresses across the target images. The app bridge derives the leaf's buffer shapes from its spill words and the histogram's position in the app. Its upstream register interface and caller-side frame are separate obligations. The RISC-V model uses its scalar, bare Sail RAM execution profile with a uniform rebase where necessary. The x86-64 model omits the x87 control word, and the ARM64 model omits FPCR. The guarded executable tests check both control registers at runtime.
 
