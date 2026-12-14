@@ -123,6 +123,7 @@ import LanternModels.ARM64.lantern_node_max_blocksImage
 import LanternModels.ARM64.lantern_node_max_columnsImage
 import LanternModels.ARM64.lantern_node_max_payloadsImage
 import LanternModels.ARM64.lantern_node_op_forkImage
+import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_seg_endImage
 import LanternModels.ARM64.lantern_node_side_endImage
@@ -164,6 +165,7 @@ import LanternProofs.ARM64.NodeColumnCount
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
 import LanternProofs.ARM64.NodeFreeResponses
+import LanternProofs.ARM64.NodePeerServes
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeStreamList
@@ -400,6 +402,7 @@ import LanternProofs.ARM64.lantern_node_max_blocks.Equal
 import LanternProofs.ARM64.lantern_node_max_columns.Equal
 import LanternProofs.ARM64.lantern_node_max_payloads.Equal
 import LanternProofs.ARM64.lantern_node_op_fork.Equal
+import LanternProofs.ARM64.lantern_node_peer_serves.Equal
 import LanternProofs.ARM64.lantern_node_pending.Body
 import LanternProofs.ARM64.lantern_node_pending.Complete
 import LanternProofs.ARM64.lantern_node_pending.Dispatch

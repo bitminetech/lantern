@@ -9268,42 +9268,75 @@ lantern_node_peer_room() -> (capacity, open, used)
 
 ## Function `lantern_node_peer_serves`
 
-Whether a peer serves a slot.
+Determine whether a peer can serve a requested slot.
 
 ### Signature
 
 ```
-lantern_node_peer_serves(peer, slot) -> flag
+lantern_node_peer_serves(peer, slot, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `peer` | input | the `NodePeer` entry |
-| `slot` | input | u64 in a register |
+| `peer` | input | pointer to a 240-byte `NodePeer` entry |
+| `slot` | input | pointer to one little-endian u64 |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- Always returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Provide a readable peer entry and slot word, and eight writable output bytes
+  disjoint from both inputs. All three spans are eight-byte aligned and fit in
+  the address space. Keep both inputs stable and the output exclusive until
+  return. Keep the output separate from this function's code and stack.
 
 ### Function does
 
-- Returns 1 when the peer has `NODE_PEER_STATUS`, its head_slot + `SLOTS_PER_EPOCH` is at least `slot`, and its earliest_slot is at most `slot`; else 0 (node.md, the peer room).
+- Writes 1 to `out` when the peer has `NODE_PEER_STATUS` and the requested slot
+  lies between `earliest_slot` and `head_slot + SLOTS_PER_EPOCH`, inclusive.
+  The upper limit uses mathematical addition even at the maximum slot.
+  Otherwise writes 0.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Changes the input, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers and transfers no ownership.
 
 ### Limits
 
+- Reads at most three public peer fields and one slot word.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_peer_serves`, local to its object.
+- Symbol: `lantern_node_peer_serves`, local to the common object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0, t1.
-- Argument order: `peer`, `slot`.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0, x1 and x2 on ARM64, and a0, a1 and a2 on RISC-V.
+- Changes rax, rcx and rsi on x86-64, x0, x1, x9 and x11 on ARM64, and a0, a1 and t0 to t2 on RISC-V.
+
+### Reference
+
+- [`NodePeerServes.spec`](../../lean/Reference/LanternReference/NodePeerServes.lean)
+  uses ETHLIB slots and [preset constants](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean).
+  The proof relates the carry test to the inclusive upper limit for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_peer_serves/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_peer_serves/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_peer_serves/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on the public peer fields and slot. The caller establishes the
+  memory and lifetime requirements. The loader preserves the linked code and ISA profile.
+- The [linked checks](../../tests/runner/check_node_peer_serves_linked.py) cover
+  both callers and their argument setup. The [vectors](../../tests/runner/node_peer_serves.c)
+  exercise status bits, inclusive endpoints and the carry boundary for both presets.
 
 ## Function `lantern_node_peer_status`
 

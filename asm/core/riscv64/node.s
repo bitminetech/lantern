@@ -5059,24 +5059,27 @@ LOCAL_FUNCTION lantern_node_peer_room
     ret
 END_FUNCTION lantern_node_peer_room
 
-/*
- * a0 = 1 when the peer entry a0 serves the slot a1 (node.md, the peer room): NODE_PEER_STATUS, its
- * head_slot + SLOTS_PER_EPOCH at least the slot, its earliest_slot at most it; else 0. Uses t0, t1.
- */
+/* Test the peer status and slot window. A head plus one epoch beyond
+ * UINT64_MAX covers every remaining slot. Write the flag to out. */
 LOCAL_FUNCTION lantern_node_peer_serves
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t2, 0
     ld      t0, NodePeer_flags(a0)
     andi    t0, t0, NODE_PEER_STATUS
-    beqz    t0, 9f
+    beq     t0, zero, 9f
+    ld      a1, 0(a1)
     ld      t0, NodePeer_earliest_slot(a0)
     bltu    a1, t0, 9f
     ld      t0, NodePeer_head_slot(a0)
     addi    t1, t0, SLOTS_PER_EPOCH
-    bltu    t1, t0, 8f                      # past 2^64: it serves
+    bltu    t1, t0, 8f
     bltu    t1, a1, 9f
-8:  li      a0, 1
-    ret
-9:  li      a0, 0
+8:  li      t2, 1
+9:  sd      t2, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_peer_serves
 
@@ -5108,8 +5111,10 @@ LOCAL_FUNCTION lantern_node_short_columns
     andi    t0, t0, NODE_PEER_METADATA
     beqz    t0, 3f
     mv      a0, s3
-    ld      a1, L(sp)
+    addi    a1, sp, L
+    addi    a2, sp, (L + 8)
     call    lantern_node_peer_serves
+    ld      a0, (L + 8)(sp)
     beqz    a0, 3f
     ld      t0, NodePeer_custody(s3)        # two or more |= one or more & custody; one or more |= custody
     and     t1, t0, s7
@@ -10613,8 +10618,10 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     andi    t0, t0, NODE_PEER_METADATA
     beqz    t0, 75f
     mv      a0, s3                          # it serves the range's first slot
-    ld      a1, (L + 24)(sp)
+    addi    a1, sp, (L + 24)
+    addi    a2, sp, (L + 104)
     call    lantern_node_peer_serves
+    ld      a0, (L + 104)(sp)
     beqz    a0, 75f
     ld      t2, (L + 16)(sp)                # the columns asked for that it custodies, not asked yet
     ld      t0, 0(t2)

@@ -4584,25 +4584,25 @@ LOCAL_FUNCTION lantern_node_peer_room
     ret
 END_FUNCTION lantern_node_peer_room
 
-/*
- * x0 = 1 when the peer entry x0 serves the slot x1 (node.md, the peer room): NODE_PEER_STATUS,
- * its head_slot + SLOTS_PER_EPOCH at least the slot, its earliest_slot at most it; else 0. Uses x9.
- */
+/* Test the peer status and slot window. A head plus one epoch beyond
+ * UINT64_MAX covers every remaining slot. Write the flag to out. */
 LOCAL_FUNCTION lantern_node_peer_serves
     UNWIND_END_PROLOGUE
+    mov     x11, #0
     ldr     x9, [x0, #NodePeer_flags]
-    tbz     x9, #0, 9f                      /* NODE_PEER_STATUS */
+    tbz     x9, #0, 9f
+    ldr     x1, [x1]
     ldr     x9, [x0, #NodePeer_earliest_slot]
-    cmp     x9, x1
-    b.hi    9f
+    cmp     x1, x9
+    b.lo    9f
     ldr     x9, [x0, #NodePeer_head_slot]
     adds    x9, x9, #SLOTS_PER_EPOCH
     b.cs    8f
     cmp     x9, x1
     b.lo    9f
-8:  mov     x0, #1
-    ret
-9:  mov     x0, #0
+8:  mov     x11, #1
+9:  str     x11, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_peer_serves
 
@@ -4634,8 +4634,10 @@ LOCAL_FUNCTION lantern_node_short_columns
     tst     x9, #NODE_PEER_METADATA
     b.eq    3f
     mov     x0, x21
-    ldr     x1, [sp, #L]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
     bl      lantern_node_peer_serves
+    ldr     x0, [sp, #(L + 8)]
     cbz     x0, 3f
     ldp     x9, x10, [x21, #NodePeer_custody]   /* two or more |= one or more & custody; one or more |= custody */
     and     x11, x9, x25
@@ -10467,8 +10469,10 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     tst     x9, #NODE_PEER_METADATA
     b.eq    75f
     mov     x0, x21                         /* it serves the range's first slot */
-    ldr     x1, [sp, #(L + 24)]
+    add     x1, sp, #(L + 24)
+    add     x2, sp, #(L + 104)
     bl      lantern_node_peer_serves
+    ldr     x0, [sp, #(L + 104)]
     cbz     x0, 75f
     ldr     x9, [sp, #(L + 16)]             /* the columns asked for that it custodies, not asked yet */
     ldp     x9, x10, [x9]

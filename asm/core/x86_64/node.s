@@ -4987,15 +4987,14 @@ LOCAL_FUNCTION lantern_node_peer_room
     ret
 END_FUNCTION lantern_node_peer_room
 
-/*
- * rax = 1 when the peer entry rdi serves the slot rsi (node.md, the peer room): NODE_PEER_STATUS, its
- * head_slot + SLOTS_PER_EPOCH at least the slot, its earliest_slot at most it; else 0. Uses rcx.
- */
+/* Test the peer status and slot window. A head plus one epoch beyond
+ * UINT64_MAX covers every remaining slot. Write the flag to out. */
 LOCAL_FUNCTION lantern_node_peer_serves
     UNWIND_END_PROLOGUE
     xor     %eax, %eax
     testq   $NODE_PEER_STATUS, NodePeer_flags(%rdi)
     jz      9f
+    mov     (%rsi), %rsi
     cmp     NodePeer_earliest_slot(%rdi), %rsi
     jb      9f
     mov     NodePeer_head_slot(%rdi), %rcx
@@ -5004,7 +5003,9 @@ LOCAL_FUNCTION lantern_node_peer_serves
     cmp     %rsi, %rcx
     jb      9f
 8:  mov     $1, %eax
-9:  ret
+9:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_peer_serves
 
 .if NODE_COLUMN_PEERS - 2
@@ -5036,8 +5037,10 @@ LOCAL_FUNCTION lantern_node_short_columns
     testq   $NODE_PEER_METADATA, NodePeer_flags(%r12)
     jz      3f
     mov     %r12, %rdi
-    mov     L(%rsp), %rsi
+    lea     L(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_node_peer_serves
+    mov     (L + 8)(%rsp), %rax
     test    %rax, %rax
     jz      3f
     mov     NodePeer_custody(%r12), %rax    # two or more |= one or more & custody; one or more |= custody
@@ -10619,8 +10622,10 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     testq   $NODE_PEER_METADATA, NodePeer_flags(%r12)
     jz      75f
     mov     %r12, %rdi                      # it serves the range's first slot
-    mov     (L + 24)(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rsi
+    lea     (L + 104)(%rsp), %rdx
     call    lantern_node_peer_serves
+    mov     (L + 104)(%rsp), %rax
     test    %rax, %rax
     jz      75f
     mov     (L + 16)(%rsp), %rdx            # the columns asked for that it custodies, not asked yet
