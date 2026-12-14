@@ -232,5 +232,7 @@ import Registered.ARM64.lantern_api_builder_status.Statement
 import Registered.ARM64.lantern_api_builder_status.Axioms
 import Registered.ARM64.lantern_api_pending_kind.Statement
 import Registered.ARM64.lantern_api_pending_kind.Axioms
+import Registered.ARM64.lantern_app_fork.Statement
+import Registered.ARM64.lantern_app_fork.Axioms
 
 /-! Registered `equal` claims for ARM64. -/

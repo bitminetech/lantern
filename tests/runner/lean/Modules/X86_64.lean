@@ -4,6 +4,7 @@ import LanternModels.X86_64.lantern_add_flagImage
 import LanternModels.X86_64.lantern_all_zeroImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
+import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_store_slotImage
 import LanternModels.X86_64.lantern_base64urlImage
 import LanternModels.X86_64.lantern_can_builder_cover_bidImage
@@ -131,6 +132,12 @@ import LanternProofs.X86_64.lantern_api_builder_status.Witness
 import LanternProofs.X86_64.lantern_api_pending_kind.Equal
 import LanternProofs.X86_64.lantern_api_pending_kind.Execution
 import LanternProofs.X86_64.lantern_api_pending_kind.Replay
+import LanternProofs.X86_64.lantern_app_fork.Body
+import LanternProofs.X86_64.lantern_app_fork.Equal
+import LanternProofs.X86_64.lantern_app_fork.Execution
+import LanternProofs.X86_64.lantern_app_fork.Loop
+import LanternProofs.X86_64.lantern_app_fork.Program
+import LanternProofs.X86_64.lantern_app_fork.Steps
 import LanternProofs.X86_64.lantern_app_store_slot.Body
 import LanternProofs.X86_64.lantern_app_store_slot.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Execution

@@ -133,6 +133,8 @@ The binary: options, startup and the loop.
 - [`ArgList`](#type-arglist): the command line arguments.
 - [`Arg`](#type-arg): one argument of an `ArgList`.
 - [`AppOptions`](#type-appoptions): the options of a run.
+- [`ForkScheduleView`](#type-forkscheduleview): the portable fork schedule.
+- [`StoreTimeView`](#type-storetimeview): the Store time fields used to calculate its slot.
 
 ## Spec
 
@@ -140,9 +142,6 @@ The binary: options, startup and the loop.
 - Section: the binary's startup from a network directory, and its loop over the node core, libp2p, discv5 and the execution engine.
 
 - Use: the application code is core code: the same instructions on every OS of an ISA, `asm/core/<ISA>/app.s`. It calls the functions of [shell.md](shell.md) and the shell functions of asm-libp2p.
-### Types
-
-- [`StoreTimeView`](#type-storetimeview)
 
 ## Function `lantern_app_options`
 
@@ -2534,37 +2533,85 @@ The fork of a slot.
 ### Signature
 
 ```
-lantern_app_fork(slot, config) -> fork
+lantern_app_fork(slot, schedule, fork) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `slot` | input | u64 in a register |
-| `config` | input | [`Config`](helpers.md#type-config) |
+| `slot` | input | u64 |
+| `schedule` | input | [`ForkScheduleView`](#type-forkscheduleview) |
+| `fork` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) for every admissible call.
+
+### Caller must
+
+- Provide complete, independently accessible extents of 8, 120 and 8 bytes in argument order. Align each base to 8 bytes and keep its full extent within the address space.
+- Keep the output disjoint from both inputs, code, constants and the callee's stack. The inputs may overlap.
+- Keep all buffers valid and protect them against conflicting access until return. Concurrent invocations may share input bytes when their outputs are disjoint from the other invocation's access.
+- Provide the core ABI's executable entry, stack and valid return target under the supported OS and CPU profile. The caller controls its invocation timing and its use of the public result.
 
 ### Function does
 
-- Returns the last fork whose epoch in `config` is at most the slot's epoch.
+- Computes the slot's epoch by dividing the slot by 32 for mainnet or 8 for minimal.
+- Writes the number of the highest scheduled fork whose activation epoch is at most the slot's epoch. Phase 0 wins when none of Altair through Gloas is active.
+- Uses only the slot and the activation epochs as inputs. Both are public.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Modifies either input or reads the old output.
+- Allocates memory, invokes another function, makes an OS call or retains a buffer.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+- The comparison visits at most seven epochs. The preset division uses a constant right shift. The architectural trace guarantee covers instruction addresses, branch paths and accessed addresses.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_fork`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, t0 to t2.
-- Argument order: `slot`, `config`.
+- Argument order: `slot`, `schedule`, `fork`.
+
+### Reference
+
+- [ETHLIB `Config.forkAtEpoch`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkSchedule.lean) and [`computeEpochAtSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean).
+- [Lean adapter](../../lean/Reference/LanternReference/AppFork.lean) projects the portable schedule with Heze set to the largest u64. Every slot divided by its preset epoch size gives a smaller epoch.
+
+### Proofs
+
+- `equal` checks the actual core execution against the pinned fork schedule and epoch reference, with the baseline contract on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_fork/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_fork/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_fork/Statement.lean).
+
+- The x86-64 model covers XMM, MXCSR and MMX. The ARM64 model covers vector registers and FPSR. The [x86-64](../../tests/runner/abi_x86_64.s) and [ARM64](../../tests/runner/abi_arm64.s) native guard code also observes the x87 control word and FPCR respectively.
+- The RISC-V executable is verified in the Sail RAM window. For linked ELF images outside that window, the binding records the same address bias for the entry and the call sites.
+
+### Test vectors
+
+- The shared corpus covers 582 slot and schedule combinations across both presets. It includes the official activation schedules, every output fork number, coincident activations, maximum-width values and threshold boundaries. The [pinned Lean replay](../../tests/runner/app_fork_reference.lean) and [guarded native runner](../../tests/runner/app_fork.c) consume the same corpus.
+- The [linker check](../../tests/runner/check_app_fork_linked.py) verifies the exact executable body, all six call sites, their argument setup and the output use in both presets and every shipped CPU profile.
+
+## Type `ForkScheduleView`
+
+The portable 120-byte fork-schedule prefix of `Config`.
+
+### Layout
+
+| Offset | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `GENESIS_FORK_VERSION` | Version in a u64 | Phase 0 version |
+| 8 + 16 × i | `FORK_VERSION` | Version in a u64 | Version for fork i + 1, with i from 0 to 6 |
+| 16 + 16 × i | `FORK_EPOCH` | u64 | Activation epoch for fork i + 1, with i from 0 to 6 |
+
+### Rules
+
+- The base is 8-byte aligned. Each slot, epoch and output word is little-endian. Version bytes and their padding do not influence fork selection.
+- Fork numbers 0 through 7 represent Phase 0, Altair, Bellatrix, Capella, Deneb, Electra, Fulu and Gloas in that order.
+- Epoch fields may hold any u64. An equal activation epoch selects the highest fork number among those activated.
 
 ## Function `lantern_app_grow`
 

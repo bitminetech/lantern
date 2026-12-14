@@ -4058,6 +4058,42 @@
             "LanternProofs.RISCV64.lantern_api_pending_kind.Placement"
           ]
         }
+      },
+      "lantern_app_fork": {
+        "contract": "Lantern.Reference.AppFork",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_app_fork.equal",
+          "step_bound": "Lantern.X86_64.lantern_app_fork.stepBound",
+          "machine": "Lantern.X86_64.lantern_app_fork.machine",
+          "public_trace": "Lantern.X86_64.lantern_app_fork.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_app_fork.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_app_fork.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_app_fork.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_app_fork.equal",
+          "step_bound": "Lantern.ARM64.lantern_app_fork.stepBound",
+          "machine": "Lantern.ARM64.lantern_app_fork.machine",
+          "public_trace": "Lantern.ARM64.lantern_app_fork.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_app_fork.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_app_fork.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_app_fork.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_app_fork.equal",
+          "step_bound": "Lantern.RISCV64.lantern_app_fork.stepBound",
+          "machine": "Lantern.RISCV64.lantern_app_fork.machine",
+          "public_trace": "Lantern.RISCV64.lantern_app_fork.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_app_fork.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_app_fork.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_app_fork.Placement"
+          ]
+        }
       }
     }
   }

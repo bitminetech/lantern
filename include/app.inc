@@ -3,6 +3,15 @@
  * docs/reference/app.md). Included once by app.s. The same on every ISA.
  */
 
+/* log2(SLOTS_PER_EPOCH) for the two supported presets. */
+.if SLOTS_PER_EPOCH == 32
+.set APP_FORK_EPOCH_SHIFT, 5
+.elseif SLOTS_PER_EPOCH == 8
+.set APP_FORK_EPOCH_SHIFT, 3
+.else
+.error "unsupported SLOTS_PER_EPOCH for lantern_app_fork"
+.endif
+
 /*
  * The App: the state of lantern_app_main, in memory from lantern_shell_map. Pairs are an address
  * and a size. The functions of app.s read it from the App register (x19, rbx, s1).

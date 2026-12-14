@@ -146,6 +146,8 @@
 .set CONFIG_FULU_FORK_EPOCH, 96
 .set CONFIG_GLOAS_FORK_VERSION, 104
 .set CONFIG_GLOAS_FORK_EPOCH, 112
+/* Portable fork schedule prefix for lantern_app_fork (docs/reference/app.md). */
+.set ForkScheduleView__size, CONFIG_GLOAS_FORK_EPOCH + 8
 .set CONFIG_SLOT_DURATION_MS, 120
 .set CONFIG_MIN_VALIDATOR_WITHDRAWABILITY_DELAY, 128
 .set CONFIG_SHARD_COMMITTEE_PERIOD, 136

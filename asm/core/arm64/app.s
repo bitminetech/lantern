@@ -43,19 +43,21 @@
     str     x16, [\reg]
 .endm
 
-/* x0 = the fork of the slot x0 with the config x1: the last fork whose epoch is at most the slot's. Uses x9-x11. */
+/* Read slot and the portable fork schedule prefix, write the active fork, return status 0. */
 LOCAL_FUNCTION lantern_app_fork
     UNWIND_END_PROLOGUE
-    mov     x9, #SLOTS_PER_EPOCH
-    udiv    x9, x0, x9
-    mov     x10, #(16 * FORK_GLOAS)
+    ldr     x9, [x0]
+    lsr     x9, x9, #APP_FORK_EPOCH_SHIFT
+    mov     x10, #CONFIG_GLOAS_FORK_EPOCH
 1:  cbz     x10, 2f
     ldr     x11, [x1, x10]
     cmp     x9, x11
     b.hs    2f
     sub     x10, x10, #16
     b       1b
-2:  lsr     x0, x10, #4
+2:  lsr     x10, x10, #4
+    str     x10, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_fork
 
@@ -841,7 +843,7 @@ LOCAL_FUNCTION lantern_app_start
     ldr     x21, [x19, #(APP_FILE + 16)]
     cmp     x21, #(40 + 8)
     b.hs    2f
-    bl      lantern_app_line_start
+121: bl      lantern_app_line_start
     bl      lantern_app_line_path
     ADDRESS x0, app_m_short
     mov     x1, #app_m_short_len
@@ -850,14 +852,19 @@ LOCAL_FUNCTION lantern_app_start
 2:  MOVQ    x9, APP_ANCHOR_FILE_MAX
     cmp     x21, x9
     b.hi    97f
-    mov     x9, #24                         /* BeaconState.slot, after the ByteList header of anchor.ssz's state */
-    cmp     x25, #0
-    csel    x9, x9, xzr, ne
-    add     x9, x20, x9
-    ldr     x0, [x9, #(24 + 40)]
+    mov     x9, #0
+    cbz     x25, 21f
+    cmp     x21, #(24 + 40 + 8)              /* anchor state's ByteList then its slot */
+    b.lo    121b
+    ldr     x10, [x20, #(24 + 16)]
+    cmp     x10, #(40 + 8)                   /* enough bytes in that state */
+    b.lo    121b
+    mov     x9, #24
+21: add     x9, x20, x9
+    add     x0, x9, #(24 + 40)               /* mapped file base and both offsets are aligned */
     add     x1, x19, #APP_CONFIG
+    add     x2, x19, #APP_FORK
     bl      lantern_app_fork
-    str     x0, [x19, #APP_FORK]
     add     x0, x19, #APP_STATE_ROOM
     ADDRESS x1, app_state_room
     mov     x2, #80
@@ -1517,10 +1524,11 @@ LOCAL_FUNCTION lantern_app_regrow
     cmp     x10, #10
     b.lo    1b
     ldr     x9, [x20, #8]                   /* the fork of the state's slot */
-    ldr     x0, [x9, #NODE_STATE_SLOT]
+    add     x0, x9, #NODE_STATE_SLOT
     add     x1, x19, #APP_CONFIG
+    add     x2, sp, #(L + 8)
     bl      lantern_app_fork
-    mov     x21, x0
+    ldr     x21, [sp, #(L + 8)]
     ldr     x0, [x20, #8]
     add     x1, x19, #APP_STATE_ROOM
     add     x2, sp, #L
@@ -2276,14 +2284,14 @@ LOCAL_FUNCTION lantern_app_db_archive
     bl      lantern_app_buf_find
     cbz     x0, 60f
     mov     x21, x0
-    ldr     x0, [x20, #(40 + DbRecord_slot)]
+    add     x0, x20, #(40 + DbRecord_slot)
     add     x1, x19, #APP_CONFIG
+    add     x2, sp, #(L + 296)
     bl      lantern_app_fork
-    str     x0, [sp, #(L + 296)]
     mov     x9, #24
     str     x9, [sp, #(L + 264)]
     str     xzr, [sp, #(L + 288)]
-    mov     x15, x0
+    ldr     x15, [sp, #(L + 296)]
     ldr     x0, [x21, #8]
     SCRATCH x1
     add     x2, sp, #(L + 264)
@@ -2812,14 +2820,14 @@ LOCAL_FUNCTION lantern_app_db_state
 3:  add     x9, x9, #1
     cmp     x9, #3
     b.lo    2b
-    ldr     x0, [x20, #32]                  /* the state's SSZ bytes: their size, then the bytes */
+    add     x0, x20, #32
     add     x1, x19, #APP_CONFIG
+    add     x2, sp, #(L + 48)
     bl      lantern_app_fork
-    str     x0, [sp, #(L + 48)]
     mov     x9, #24
     str     x9, [sp, #L]
     str     xzr, [sp, #(L + 40)]
-    mov     x15, x0
+    ldr     x15, [sp, #(L + 48)]
     ldr     x0, [x21, #8]
     SCRATCH x1
     add     x2, sp, #L
@@ -5522,14 +5530,14 @@ LOCAL_FUNCTION lantern_app_state_bytes
     cbz     x0, 9f
     mov     x21, x0
     ldr     x9, [x21, #8]
-    ldr     x0, [x9, #NODE_STATE_SLOT]
+    add     x0, x9, #NODE_STATE_SLOT
     add     x1, x19, #APP_CONFIG
+    add     x2, sp, #(L + 32)
     bl      lantern_app_fork
-    str     x0, [sp, #(L + 32)]
     mov     x9, #24                         /* the size first */
     str     x9, [sp, #L]
     str     xzr, [sp, #(L + 24)]
-    mov     x15, x0
+    ldr     x15, [sp, #(L + 32)]
     ldr     x0, [x21, #8]
     SCRATCH x1
     add     x2, sp, #L
@@ -6147,7 +6155,7 @@ END_FUNCTION lantern_app_met_close
  * counters; the app's run times. x20 MetricsSources. Locals: L the state, L+8 the block.
  */
 LOCAL_FUNCTION lantern_app_met_sources
-    ENTER 16
+    ENTER 32
     LDQ     x0, x19, APP_NODE
     LDQ     x1, x19, APP_STORE
     ADDQ    x2, x19, APP_MET_NODE
@@ -6170,10 +6178,11 @@ LOCAL_FUNCTION lantern_app_met_sources
     ldr     x9, [x0, #8]
     str     x9, [sp, #(L + 8)]
 3:  ldr     x9, [sp, #L]
-    ldr     x0, [x9, #NODE_STATE_SLOT]
+    add     x0, x9, #NODE_STATE_SLOT
     ADDQ    x1, x19, APP_CONFIG
+    add     x2, sp, #(L + 16)
     bl      lantern_app_fork
-    mov     x15, x0
+    ldr     x15, [sp, #(L + 16)]
     ldp     x0, x1, [sp, #L]
     ADDQ    x2, x19, APP_MET_STATE
     FORK_CALL metrics_state
@@ -6231,7 +6240,7 @@ LOCAL_FUNCTION lantern_app_met_sources
 9:  str     x12, [x21, #MetricsProcess_api_open]
     stp     x21, xzr, [x20, #MetricsSources_process]
     str     xzr, [x20, #MetricsSources_profile]
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_app_met_sources
 
 /*
