@@ -13016,49 +13016,49 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_init`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_copy`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_step`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_run`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_protocols`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_import`
 
@@ -13152,49 +13152,49 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_block_rewards`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_sync_rewards`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_reward_totals`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_attestation_rewards`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_ideal_reward`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_payload_parent`
 
@@ -13256,17 +13256,17 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_data_root`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_sync_subnets`
 
@@ -13440,9 +13440,9 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_blob_sidecar`
 
@@ -13464,33 +13464,33 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_anchor`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_anchor_block`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_state_bytes`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_upgrade`
 
@@ -13520,17 +13520,17 @@ The name of a beacon state or a stored byte string that the shell holds: a u64 t
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_state_checkpoints`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_node_new_payload`
 

@@ -1150,17 +1150,17 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_beacon_state_copy`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_copy`
 
@@ -1174,33 +1174,33 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_state_cache_init`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_state_root`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_state_root_pool`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_sr_root`
 

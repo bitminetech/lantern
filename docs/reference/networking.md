@@ -5529,17 +5529,17 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_columns_for_custody_group`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_subnet_for_data_column_sidecar`
 
@@ -5561,9 +5561,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_verify_partial_data_column_sidecar_kzg_proofs`
 
@@ -5577,177 +5577,177 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_verify_blob_sidecar_inclusion_proof`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_fork_version`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ | ✅ |
-| ARM64 | ✅ | ✅ | ✅ | ✅ |
-| RISC-V | ✅ |  |  | ✅ |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_fork_digest`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_attestation_subnet_prefix_bits`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_min_epochs_for_block_requests`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_max_compressed_len`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_max_message_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_subscribed_subnet`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_subscribed_subnets`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_max_request_blob_sidecars`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_max_request_data_column_sidecars`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ | ✅ |
-| ARM64 | ✅ | ✅ | ✅ | ✅ |
-| RISC-V | ✅ |  |  | ✅ |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_max_data_column_sidecar_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_enr_fork_id`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_next_fork_digest`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_gossip_topic`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_gossip_topic_parse`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_compute_message_id`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_seen_size`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_seen_init`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_seen_copy`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_seen_add_block`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_seen_restore`
 
@@ -5761,9 +5761,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_seen_floors`
 
@@ -5785,9 +5785,9 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_blinded_block_gossip`
 
@@ -5801,121 +5801,121 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_beacon_attestation_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_voluntary_exit_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_proposer_slashing_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_attester_slashing_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_sync_committee_contribution_and_proof_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_sync_committee_message_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_bls_to_execution_change_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_blob_sidecar_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_data_column_sidecar_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_partial_data_column_sidecar_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_execution_payload_envelope_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_payload_attestation_message_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_execution_payload_bid_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_validate_proposer_preferences_gossip`
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ |  |
-| ARM64 | ✅ | ✅ | ✅ |  |
-| RISC-V | ✅ |  |  |  |
+| x86-64 |  | ✅ | ✅ |  |
+| ARM64 |  | ✅ | ✅ |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_block_lookup`
 

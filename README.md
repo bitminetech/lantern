@@ -79,7 +79,7 @@ Standard: [asm-standard@0db3e07](https://github.com/bitminetech/asm-standard/blo
 <!-- CI generates the CI panel here. -->
 <table><tr><td>
 
-<a href="https://github.com/bitminetech/lantern/actions/runs/48124489789"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/ci-dark.svg"><img src="docs/readme/ci-light.svg" alt="Latest CI run passed: 98 of 98 jobs passed"></picture></a>
+<a href="https://github.com/bitminetech/lantern/actions/runs/49222915441"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/ci-dark.svg"><img src="docs/readme/ci-light.svg" alt="Latest CI run failed: 93 of 102 jobs passed"></picture></a>
 
 </td></tr></table>
 <!-- End of the CI panel. -->
@@ -99,6 +99,10 @@ Standard: [asm-standard@0db3e07](https://github.com/bitminetech/asm-standard/blo
 <a href="docs/reference/config.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-doc-config-dark.svg"><img src="docs/readme/docs-doc-config-light.svg" alt="Network config: The network config file"></picture></a><a href="docs/reference/networking.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-doc-networking-dark.svg"><img src="docs/readme/docs-doc-networking-light.svg" alt="Networking rules: Gossip rules, subnets, custody, topics"></picture></a><br>
 <a href="docs/reference/node.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-doc-node-dark.svg"><img src="docs/readme/docs-doc-node-light.svg" alt="Node: The node: events, actions, sync, gossip"></picture></a><a href="docs/reference/req-resp.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-doc-req-resp-dark.svg"><img src="docs/readme/docs-doc-req-resp-light.svg" alt="Req/resp encoding: Req/resp protocol IDs and chunks"></picture></a><br>
 <a href="docs/reference/shell.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-doc-shell-dark.svg"><img src="docs/readme/docs-doc-shell-light.svg" alt="Shell: Memory, files, the log, the clock and threads"></picture></a><a href="docs/reference/state-transition.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-doc-state-transition-dark.svg"><img src="docs/readme/docs-doc-state-transition-light.svg" alt="State transition: Apply blocks and advance slots"></picture></a>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-models-dark.svg"><img src="docs/readme/docs-models-light.svg" alt="Lean models"></picture><br>
+<a href="docs/models/arm64.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-model-arm64-dark.svg"><img src="docs/readme/docs-model-arm64-light.svg" alt="ARM64 model: The `Armv8.0-A` instruction semantics and AAPCS64 / native OS ABI contracts used to verify `lantern` ARM64 assembly"></picture></a><a href="docs/models/riscv64.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-model-riscv64-dark.svg"><img src="docs/readme/docs-model-riscv64-light.svg" alt="RISC-V model: The `RV64GC` scalar execution semantics and LP64D ABI contracts used to verify `lantern` RISC-V assembly on Linux"></picture></a><br>
+<a href="docs/models/x86-64.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-model-x86-64-dark.svg"><img src="docs/readme/docs-model-x86-64-light.svg" alt="x86-64 model: The `x86-64-v1` instruction semantics and System V AMD64 / native OS ABI contracts used to verify `lantern` x86-64 assembly"></picture></a>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/docs-footer-dark.svg"><img src="docs/readme/docs-footer-light.svg" alt="Select a card to open its doc."></picture>
 
