@@ -92,6 +92,7 @@ import LanternModels.X86_64.lantern_max_compressed_lenImage
 import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_node_buildersImage
+import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
@@ -262,6 +263,14 @@ import LanternProofs.X86_64.lantern_node_builders.Execution
 import LanternProofs.X86_64.lantern_node_builders.Facts
 import LanternProofs.X86_64.lantern_node_builders.Placement
 import LanternProofs.X86_64.lantern_node_builders.Replay
+import LanternProofs.X86_64.lantern_node_eth1_check.Body
+import LanternProofs.X86_64.lantern_node_eth1_check.Equal
+import LanternProofs.X86_64.lantern_node_eth1_check.Execution
+import LanternProofs.X86_64.lantern_node_eth1_check.Facts
+import LanternProofs.X86_64.lantern_node_eth1_check.Frame
+import LanternProofs.X86_64.lantern_node_eth1_check.Leave
+import LanternProofs.X86_64.lantern_node_eth1_check.Placement
+import LanternProofs.X86_64.lantern_node_eth1_check.Publish
 import LanternProofs.X86_64.lantern_node_size.Complete
 import LanternProofs.X86_64.lantern_node_size.End
 import LanternProofs.X86_64.lantern_node_size.Equal

@@ -2715,7 +2715,7 @@ lantern_node_custody(state, node, epoch, count) -> status
 
 ## Function `lantern_node_eth1_check`
 
-Whether the deposit bridge of a state is open, so the eth1 follower runs (electra `validator.md`: clients may stop the Eth1Data polling once `eth1_deposit_index` equals `deposit_requests_start_index`).
+Reports whether the state still uses the Eth1 deposit bridge and returns its deposit index.
 
 ### Signature
 
@@ -2736,11 +2736,11 @@ lantern_node_eth1_check(state, out) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range. The caller supplies an aligned writable output region of 16 bytes disjoint from the state.
 
 ### Function does
 
-- Open: before electra always; in electra while `eth1_deposit_index` is not `deposit_requests_start_index`; never from fulu, whose pinned spec deprecates get_eth1_vote and get_eth1_pending_deposit_count (pysetup's fulu builder).
+- Phase0 through Deneb always return the open flag. Electra closes the bridge when the two 64-bit indices are equal. Fulu and Gloas always return the closed flag. Every fork returns the current `eth1_deposit_index` in the second word.
 
 ### Function never
 
@@ -2756,6 +2756,20 @@ lantern_node_eth1_check(state, out) -> status
 - Symbol: `lantern_<fork>_node_eth1_check` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_eth1_check` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- The [storage adapter](../../lean/Reference/LanternReference/NodeEth1Check.lean) relates both words to the pinned ETHLIB state fields and the Electra proposer vote. [`eth1DepositIndex`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/State.lean#L119), [`depositRequestsStartIndex`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/State.lean#L169), [proposer operations](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/HonestProposer.lean#L210).
+
+### Proofs
+
+- The registered `equal` claims cover both output words, state and non-output memory preservation outside the stack, the 96-byte stack bound, register preservation, the ABI return, and the ordered access and retired PC traces. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_node_eth1_check/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_node_eth1_check/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_node_eth1_check/Statement.lean).
+- The linked check verifies the archived layout, the fork selection and buffer arguments at `lantern_node_run`, each signed call and executable body, and the two words copied into the Node event. It emits Lean placement witnesses for all seven targets and the scalar and LX builds where available. [Linked-image check](../../tests/runner/check_node_eth1_check_linked.py).
+- The x86-64 proof uses the pinned instruction semantics and covers the modeled XMM, MXCSR and MMX registers and the eight-byte return slot. ARM64 covers the modeled vector registers and FPSR. RISC-V checks Sail fetch, decode and retirement and preserves the modeled non-GPR state. The native ABI probes exercise the x87 control word and FPCR, which are absent from their respective pinned models.
+
+### Test vectors
+
+- The portable corpus includes both directions of the Electra inequality, equality, the unsigned maximum and differences confined to the upper 32 bits. Both presets are checked against the pinned Lean reference. Guarded ABI checks exercise the leaves directly, their Node caller, and the exact bodies mapped from linked products. [Runtime suite](../../tests/runner/node_eth1_check.sh), [reference replay](../../tests/runner/check_node_eth1_check_vectors.py).
 
 ## Function `lantern_node_produce_eth1`
 

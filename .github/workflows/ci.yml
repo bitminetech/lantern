@@ -207,6 +207,11 @@ jobs:
             python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$1" \
               --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
             sh tests/runner/node_builders.sh build "$1"
+            python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$1" \
+              --report "$dir/node-eth1-check-bindings.json" --lean "$dir/node-eth1-check-placement.lean" --bodies "$dir"
+            sh tests/runner/node_eth1_check.sh build "$1"
+            python3 -I tests/runner/check_node_eth1_check_vectors.py "$dir/node-eth1-check-work/vectors.bin" \
+              "$dir/node-eth1-check-reference.lean"
           ' sh "$target"
       - name: Bind and build the Phase 0 genesis sizing checks
         run: |
@@ -245,6 +250,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/node-size-*
             build/linux-${{ matrix.isa }}/node-builders-*
+            build/linux-${{ matrix.isa }}/node-eth1-check-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-init-*
             build/linux-${{ matrix.isa }}/committee-cache-size-*
@@ -286,6 +292,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/node-size-*
             build/windows-${{ matrix.isa }}/node-builders-*
+            build/windows-${{ matrix.isa }}/node-eth1-check-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-init-*
             build/windows-${{ matrix.isa }}/committee-cache-size-*
@@ -433,6 +440,8 @@ jobs:
           target=linux-${{ matrix.isa }}
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_eth1_check.sh run "$target"
+          sh tests/runner/node_eth1_check.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -770,6 +779,8 @@ jobs:
           target=windows-${{ matrix.isa }}
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_eth1_check.sh run "$target"
+          sh tests/runner/node_eth1_check.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -978,6 +989,13 @@ jobs:
           sh tests/runner/node_builders.sh build "$target"
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-eth1-check-bindings.json" --lean "$dir/node-eth1-check-placement.lean" --bodies "$dir"
+          sh tests/runner/node_eth1_check.sh build "$target"
+          sh tests/runner/node_eth1_check.sh run "$target"
+          sh tests/runner/node_eth1_check.sh mapped "$target"
+          python3 -I tests/runner/check_node_eth1_check_vectors.py "$dir/node-eth1-check-work/vectors.bin" \
+            "$dir/node-eth1-check-reference.lean"
       - if: matrix.fork == 'phase0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -985,6 +1003,9 @@ jobs:
           path: |
             build/macos-${{ matrix.isa }}/node-builders-bindings.json
             build/macos-${{ matrix.isa }}/node-builders-placement.lean
+            build/macos-${{ matrix.isa }}/node-eth1-check-bindings.json
+            build/macos-${{ matrix.isa }}/node-eth1-check-placement.lean
+            build/macos-${{ matrix.isa }}/node-eth1-check-reference.lean
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

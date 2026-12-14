@@ -2,6 +2,8 @@
 import Registered.RISCV64.ExternalCallees
 import Registered.RISCV64.lantern_node_builders.Statement
 import Registered.RISCV64.lantern_node_builders.Axioms
+import Registered.RISCV64.lantern_node_eth1_check.Statement
+import Registered.RISCV64.lantern_node_eth1_check.Axioms
 import Registered.RISCV64.lantern_node_size.Statement
 import Registered.RISCV64.lantern_node_size.Axioms
 import Registered.RISCV64.lantern_seen_size.Statement

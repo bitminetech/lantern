@@ -2,6 +2,8 @@
 import Registered.X86_64.ExternalCallees
 import Registered.X86_64.lantern_node_builders.Statement
 import Registered.X86_64.lantern_node_builders.Axioms
+import Registered.X86_64.lantern_node_eth1_check.Statement
+import Registered.X86_64.lantern_node_eth1_check.Axioms
 import Registered.X86_64.lantern_node_size.Statement
 import Registered.X86_64.lantern_node_size.Axioms
 import Registered.X86_64.lantern_seen_size.Statement
