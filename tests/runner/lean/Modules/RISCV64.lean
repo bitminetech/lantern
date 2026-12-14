@@ -4,12 +4,15 @@ import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
+import LanternModels.RISCV64.lantern_app_api_slotImage
+import LanternModels.RISCV64.lantern_app_buf_findImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_engine_handleImage
 import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_hex_digitImage
 import LanternModels.RISCV64.lantern_app_line_clearImage
 import LanternModels.RISCV64.lantern_app_line_startImage
+import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -108,6 +111,7 @@ import LanternModels.RISCV64.lantern_node_buildersImage
 import LanternModels.RISCV64.lantern_node_eth1_checkImage
 import LanternModels.RISCV64.lantern_node_eth1_reachImage
 import LanternModels.RISCV64.lantern_node_find_messageImage
+import LanternModels.RISCV64.lantern_node_find_openingImage
 import LanternModels.RISCV64.lantern_node_find_peerImage
 import LanternModels.RISCV64.lantern_node_find_streamImage
 import LanternModels.RISCV64.lantern_node_forkImage
@@ -144,6 +148,9 @@ import LanternModels.RISCV64.lantern_verify_execution_requests_limitsImage
 import LanternModels.RISCV64.lantern_xorImage
 import LanternModels.RISCV64.lantern_zeroImage
 import LanternModels.RISCV64.lantern_zero_deltasImage
+import LanternProofs.RISCV64.AppConnectionSlot
+import LanternProofs.RISCV64.AppConnectionSlot.Program
+import LanternProofs.RISCV64.AppConnectionSlot.Replay
 import LanternProofs.RISCV64.AppHandle
 import LanternProofs.RISCV64.AppHandle.Program
 import LanternProofs.RISCV64.AppHandle.Replay
@@ -153,6 +160,9 @@ import LanternProofs.RISCV64.Helpers
 import LanternProofs.RISCV64.NodeFindHandle
 import LanternProofs.RISCV64.NodeFindHandle.Program
 import LanternProofs.RISCV64.NodeFindHandle.Replay
+import LanternProofs.RISCV64.NodeFindOpening
+import LanternProofs.RISCV64.NodeFindOpening.Program
+import LanternProofs.RISCV64.NodeFindOpening.Replay
 import LanternProofs.RISCV64.NodeForkLimit.Memory
 import LanternProofs.RISCV64.NodeRequestLimit
 import LanternProofs.RISCV64.NodeRequestLimit.Equal
@@ -183,6 +193,8 @@ import LanternProofs.RISCV64.lantern_api_pending_kind.Execution
 import LanternProofs.RISCV64.lantern_api_pending_kind.Placement
 import LanternProofs.RISCV64.lantern_api_pending_kind.Replay
 import LanternProofs.RISCV64.lantern_api_pending_kind.Steps
+import LanternProofs.RISCV64.lantern_app_api_slot.Equal
+import LanternProofs.RISCV64.lantern_app_buf_find.Equal
 import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
 import LanternProofs.RISCV64.lantern_app_engine_handle.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Equal
@@ -201,6 +213,7 @@ import LanternProofs.RISCV64.lantern_app_line_clear.Replay
 import LanternProofs.RISCV64.lantern_app_line_start.Equal
 import LanternProofs.RISCV64.lantern_app_line_start.Program
 import LanternProofs.RISCV64.lantern_app_line_start.Replay
+import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Execution
@@ -467,6 +480,7 @@ import LanternProofs.RISCV64.lantern_node_eth1_reach.Equal
 import LanternProofs.RISCV64.lantern_node_eth1_reach.Program
 import LanternProofs.RISCV64.lantern_node_eth1_reach.Replay
 import LanternProofs.RISCV64.lantern_node_find_message.Equal
+import LanternProofs.RISCV64.lantern_node_find_opening.Equal
 import LanternProofs.RISCV64.lantern_node_find_peer.Equal
 import LanternProofs.RISCV64.lantern_node_find_stream.Equal
 import LanternProofs.RISCV64.lantern_node_fork.Equal

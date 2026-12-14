@@ -335,7 +335,7 @@ lantern_app_actions()
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -410,7 +410,7 @@ lantern_app_api_action(action)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -446,7 +446,7 @@ lantern_app_api_close(connection)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -583,7 +583,7 @@ lantern_app_api_poll()
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 160 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 192 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -672,37 +672,61 @@ The slot of a Beacon API connection.
 ### Signature
 
 ```
-lantern_app_api_slot(connection) -> slot
+lantern_app_api_slot(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `connection` | input | u64 in a register |
+| `table` | input | pointer to the first slot in a table with a fixed stride |
+| `query` | input | pointer to three little-endian u64 words holding the connection, slot count and byte stride |
+| `out` | output | pointer to one little-endian u64 byte offset |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) even when no slot matches.
+
+### Caller must
+
+- Supply eight-byte aligned addresses and a stride divisible by eight, at least 16 bytes for a nonempty table. The count and stride must describe the readable table without address wrap.
+- Keep both inputs readable, the output writable and separate from the inputs, code and return address, and synchronize access until return. The table and query are public.
 
 ### Function does
 
-- Returns the slot of the connection while it is open at that generation, else 0.
+- Uses the low 32 bits of the connection as the slot index. For an in-range index, checks the first word against the high 32 bits of the connection and requires a nonzero state in the second word.
+- Writes the byte offset from the table base for an open slot of the right generation. Otherwise writes `2^64 - 1`. Offset zero denotes the first slot.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads a slot outside the table, reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_app_api_slot`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, a7, t0 to t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `connection`.
+- Symbol: `lantern_app_api_slot`, local to the App object.
+- Convention: the core ABI for each ISA.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0 through x2 on ARM64, and a0 through a2 on RISC-V.
+- The leaf changes rdi, rax and rcx on x86-64, x0 and x9 through x11 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`AppApiSlot.spec`](../../lean/Reference/LanternReference/AppApiSlot.lean) uses the [App connection lookup](../../lean/Reference/LanternReference/AppConnectionSlot.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). Lantern defines the connection layout for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_api_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_api_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_api_slot/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public query and slot fields. Callers establish the memory and layout requirements. The loader preserves the checked code, mappings and ISA profile.
+- The [linked checks](../../tests/runner/check_app_connection_slot_linked.py) cover the leaf bytes and argument setup at each call. [Vectors](../../tests/runner/app_connection_slot.c) exercise bounds, generations and slot states.
 
 ## Function `lantern_app_api_start`
 
@@ -918,7 +942,7 @@ lantern_app_buf_add(id, memory, bytes) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
 
 ### ABI
 
@@ -954,7 +978,7 @@ lantern_app_buf_drop(id)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -966,32 +990,55 @@ lantern_app_buf_drop(id)
 
 ## Function `lantern_app_buf_find`
 
-The BufferId table entry of an id.
+Look up a BufferId in the application buffer table.
 
 ### Signature
 
 ```
-lantern_app_buf_find(id) -> entry
+lantern_app_buf_find(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `id` | input | u64 in a register |
+| `table` | input | pointer to the buffer table |
+| `query` | input | pointer to three little-endian u64 words (ID, count, byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the ID was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The IDs and layout are public.
+- The App uses a 24-byte stride with the BufferId at the start of each row.
 
 ### Function does
 
-- Returns the entry, or 0.
+- Reads the ID at the start of each row in order, stopping at the first match.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least eight bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -999,9 +1046,19 @@ lantern_app_buf_find(id) -> entry
 - Role: L0.
 - Symbol: `lantern_app_buf_find`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x12; rax, rcx; a0, a7, t0 to t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `id`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rdi and rcx, and on RISC-V a0 and t0 to t2.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`AppBufFind.spec`](../../lean/Reference/LanternReference/AppBufFind.lean) uses the [shared first-match search](../../lean/Reference/LanternReference/NodeFindHandle.lean) on unsigned IDs decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_buf_find/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_buf_find/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_buf_find/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public ID and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_app_connection_slot_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_find_handle.c) exercise empty tables, missing IDs, duplicate matches and the 24-byte application stride.
 
 ## Function `lantern_app_buf_grow`
 
@@ -1363,7 +1420,7 @@ lantern_app_bytes_join(action)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -1474,7 +1531,7 @@ lantern_app_db_append(action)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -1512,7 +1569,7 @@ lantern_app_db_archive(action)
 
 ### Limits
 
-- Stack of its own: 400 bytes on x86-64 (return address included), 400 bytes on ARM64, 400 bytes on RISC-V.
+- Stack of its own: 432 bytes on x86-64 (return address included), 432 bytes on ARM64, 432 bytes on RISC-V.
 
 ### ABI
 
@@ -1906,7 +1963,7 @@ lantern_app_db_state(action)
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 
@@ -3681,7 +3738,7 @@ lantern_app_met_close(connection)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V.
 
 ### ABI
 
@@ -3817,7 +3874,7 @@ lantern_app_met_poll()
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -3906,37 +3963,61 @@ The slot of a metrics connection.
 ### Signature
 
 ```
-lantern_app_met_slot(connection) -> slot
+lantern_app_met_slot(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `connection` | input | u64 in a register |
+| `table` | input | pointer to the first slot in a table with a fixed stride |
+| `query` | input | pointer to three little-endian u64 words holding the connection, slot count and byte stride |
+| `out` | output | pointer to one little-endian u64 byte offset |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) even when no slot matches.
+
+### Caller must
+
+- Supply eight-byte aligned addresses and a stride divisible by eight, at least 16 bytes for a nonempty table. The count and stride must describe the readable table without address wrap.
+- Keep both inputs readable, the output writable and separate from the inputs, code and return address, and synchronize access until return. The table and query are public.
 
 ### Function does
 
-- Returns the slot of the connection while it is open at its generation, or 0.
+- Uses the low 32 bits of the connection as the slot index. For an in-range index, checks the first word against the high 32 bits of the connection and requires a nonzero state in the second word.
+- Writes the byte offset from the table base for an open slot of the right generation. Otherwise writes `2^64 - 1`. Offset zero denotes the first slot.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads a slot outside the table, reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_app_met_slot`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11, x16; rax, rcx, rdx; a0, a7, t0 to t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `connection`.
+- Symbol: `lantern_app_met_slot`, local to the App object.
+- Convention: the core ABI for each ISA.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0 through x2 on ARM64, and a0 through a2 on RISC-V.
+- The leaf changes rdi, rax and rcx on x86-64, x0 and x9 through x11 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`AppMetSlot.spec`](../../lean/Reference/LanternReference/AppMetSlot.lean) uses the [App connection lookup](../../lean/Reference/LanternReference/AppConnectionSlot.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). Lantern defines the connection layout for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_met_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_met_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_met_slot/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public query and slot fields. Callers establish the memory and layout requirements. The loader preserves the checked code, mappings and ISA profile.
+- The [linked checks](../../tests/runner/check_app_connection_slot_linked.py) cover the leaf bytes and argument setup at each call. [Vectors](../../tests/runner/app_connection_slot.c) exercise bounds, generations and slot states.
 
 ## Function `lantern_app_met_sources`
 
@@ -3958,7 +4039,7 @@ lantern_app_met_sources()
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -4559,7 +4640,7 @@ lantern_app_state_bytes(action)
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -4920,7 +5001,7 @@ lantern_app_work_entry(id) -> entry
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 0 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 

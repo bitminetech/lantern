@@ -7063,32 +7063,54 @@ lantern_node_find_message(table, query, out) -> status
 
 ## Function `lantern_node_find_opening`
 
-The opening stream of a tag.
+Find an opening stream by its request tag.
 
 ### Signature
 
 ```
-lantern_node_find_opening(tag) -> (index, entry)
+lantern_node_find_opening(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `tag` | input | u64 in a register |
+| `table` | input | pointer to the stream table |
+| `query` | input | pointer to three little-endian u64 words (tag, count, byte stride) |
+| `out` | output | pointer to a little-endian u64 index |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) whether the opening stream was found or missing.
+
+### Caller must
+
+- Supply a readable table and query and a writable output word for the call.
+  Derive the query count and stride from the actual extent of the table.
+  Keep the output separate from the code and the return address.
+  Synchronize access through return. The request tag, stream fields and layout are public.
 
 ### Function does
 
-- Returns the index of the node's stream in `NODE_STREAM_OPENING` of the tag, or 2^64 - 1, and its entry.
+- Checks each row in order until the word at byte 0 equals the tag and the state word at byte 32 is `NODE_STREAM_OPENING` (5). A tag in a different state does not match.
+- Writes its zero-based index or 2^64 - 1 if no row matches, including an empty table.
+- Returns OK. The caller computes the entry address only for a matching index.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. The table has count rows of the indicated
+  stride, a multiple of eight and at least 40 bytes for a nonempty table.
+  The ranges fit in the address space and the output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -7096,10 +7118,19 @@ lantern_node_find_opening(tag) -> (index, entry)
 - Role: L0.
 - Symbol: `lantern_node_find_opening`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x13; rax, rdx, rcx, rsi; a0, a1, a7, t0 to t4.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `tag`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x12, on x86-64 rax, rdi, rcx and r8, and on RISC-V a0 and t0 to t2.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`NodeFindOpening.spec`](../../lean/Reference/LanternReference/NodeFindOpening.lean) searches for the first matching tag and state, both decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_find_opening/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_find_opening/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_find_opening/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public tag and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_find_handle_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_find_handle.c) exercise empty tables, missing tags, matching tags in the wrong state, duplicate matches and varying strides.
 
 ## Function `lantern_node_find_peer`
 

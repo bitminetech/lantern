@@ -248,6 +248,8 @@ import Registered.ARM64.lantern_api_builder_status.Statement
 import Registered.ARM64.lantern_api_builder_status.Axioms
 import Registered.ARM64.lantern_api_pending_kind.Statement
 import Registered.ARM64.lantern_api_pending_kind.Axioms
+import Registered.ARM64.lantern_node_find_opening.Statement
+import Registered.ARM64.lantern_node_find_opening.Axioms
 import Registered.ARM64.lantern_node_find_peer.Statement
 import Registered.ARM64.lantern_node_find_peer.Axioms
 import Registered.ARM64.lantern_node_find_message.Statement
@@ -276,6 +278,12 @@ import Registered.ARM64.lantern_node_eth1_reach.Statement
 import Registered.ARM64.lantern_node_eth1_reach.Axioms
 import Registered.ARM64.lantern_app_builder_handle.Statement
 import Registered.ARM64.lantern_app_builder_handle.Axioms
+import Registered.ARM64.lantern_app_api_slot.Statement
+import Registered.ARM64.lantern_app_api_slot.Axioms
+import Registered.ARM64.lantern_app_met_slot.Statement
+import Registered.ARM64.lantern_app_met_slot.Axioms
+import Registered.ARM64.lantern_app_buf_find.Statement
+import Registered.ARM64.lantern_app_buf_find.Axioms
 import Registered.ARM64.lantern_app_engine_handle.Statement
 import Registered.ARM64.lantern_app_engine_handle.Axioms
 import Registered.ARM64.lantern_app_line_start.Statement

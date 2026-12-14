@@ -1582,7 +1582,8 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                             if binding["name"] == fn_name]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
-        if fn_name in ("lantern_node_find_peer", "lantern_node_find_message", "lantern_node_find_stream"):
+        if fn_name in ("lantern_node_find_peer", "lantern_node_find_message", "lantern_node_find_stream",
+                       "lantern_node_find_opening"):
             from check_node_find_handle_linked import check_target
 
             for target in targets:
@@ -1628,6 +1629,14 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name in ("lantern_app_builder_handle", "lantern_app_engine_handle"):
             from check_app_handle_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm(), function=fn_name)
+                bindings = [binding for row in linked for binding in row["bindings"]]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name in ("lantern_app_met_slot", "lantern_app_api_slot", "lantern_app_buf_find"):
+            from check_app_connection_slot_linked import check_target
 
             for target in targets:
                 linked = check_target(build_dir / target, target, _find_llvm_nm(), function=fn_name)

@@ -3,13 +3,17 @@ import LanternReference.AddFlag
 import LanternReference.AllZero
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
+import LanternReference.AppApiSlot
+import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
+import LanternReference.AppConnectionSlot
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
 import LanternReference.AppHexDigit
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
+import LanternReference.AppMetSlot
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
@@ -117,6 +121,7 @@ import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
 import LanternReference.NodeFindHandle
 import LanternReference.NodeFindMessage
+import LanternReference.NodeFindOpening
 import LanternReference.NodeFindPeer
 import LanternReference.NodeFindStream
 import LanternReference.NodeFork

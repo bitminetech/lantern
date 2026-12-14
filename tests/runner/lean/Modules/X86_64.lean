@@ -4,12 +4,15 @@ import LanternModels.X86_64.lantern_add_flagImage
 import LanternModels.X86_64.lantern_all_zeroImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
+import LanternModels.X86_64.lantern_app_api_slotImage
+import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_hex_digitImage
 import LanternModels.X86_64.lantern_app_line_clearImage
 import LanternModels.X86_64.lantern_app_line_startImage
+import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_store_slotImage
 import LanternModels.X86_64.lantern_base64urlImage
 import LanternModels.X86_64.lantern_can_builder_cover_bidImage
@@ -108,6 +111,7 @@ import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
 import LanternModels.X86_64.lantern_node_find_messageImage
+import LanternModels.X86_64.lantern_node_find_openingImage
 import LanternModels.X86_64.lantern_node_find_peerImage
 import LanternModels.X86_64.lantern_node_find_streamImage
 import LanternModels.X86_64.lantern_node_forkImage
@@ -144,11 +148,13 @@ import LanternModels.X86_64.lantern_verify_execution_requests_limitsImage
 import LanternModels.X86_64.lantern_xorImage
 import LanternModels.X86_64.lantern_zeroImage
 import LanternModels.X86_64.lantern_zero_deltasImage
+import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NodeFindHandle
+import LanternProofs.X86_64.NodeFindOpening
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.SszCall
@@ -163,6 +169,8 @@ import LanternProofs.X86_64.lantern_api_builder_status.Witness
 import LanternProofs.X86_64.lantern_api_pending_kind.Equal
 import LanternProofs.X86_64.lantern_api_pending_kind.Execution
 import LanternProofs.X86_64.lantern_api_pending_kind.Replay
+import LanternProofs.X86_64.lantern_app_api_slot.Equal
+import LanternProofs.X86_64.lantern_app_buf_find.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body
@@ -174,6 +182,7 @@ import LanternProofs.X86_64.lantern_app_fork.Steps
 import LanternProofs.X86_64.lantern_app_hex_digit.Equal
 import LanternProofs.X86_64.lantern_app_line_clear.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
+import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Body
 import LanternProofs.X86_64.lantern_app_store_slot.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Execution
@@ -358,6 +367,7 @@ import LanternProofs.X86_64.lantern_node_eth1_reach.Equal
 import LanternProofs.X86_64.lantern_node_eth1_reach.Execution
 import LanternProofs.X86_64.lantern_node_eth1_reach.Replay
 import LanternProofs.X86_64.lantern_node_find_message.Equal
+import LanternProofs.X86_64.lantern_node_find_opening.Equal
 import LanternProofs.X86_64.lantern_node_find_peer.Equal
 import LanternProofs.X86_64.lantern_node_find_stream.Equal
 import LanternProofs.X86_64.lantern_node_fork.Equal

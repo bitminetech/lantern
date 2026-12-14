@@ -1176,21 +1176,44 @@ LOCAL_FUNCTION lantern_app_start
 END_FUNCTION lantern_app_start
 
 
-/* x0 = the BufferId table entry of the id x0, or 0. Uses x9-x12. */
+/* Resolve the BufferId index to a native entry address, or zero if absent. */
+.macro APP_FIND_BUF slot
+    str     x0, [sp, #(\slot)]
+    ldr     x9, [x19, #(APP_BUFS + 8)]
+    ldr     x0, [x19, #APP_BUFS]
+    mov     x10, #APP_BUF_ENTRY
+    str     x9, [sp, #(\slot + 8)]
+    str     x10, [sp, #(\slot + 16)]
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      lantern_app_buf_find
+    ldr     x9, [sp, #(\slot + 24)]
+    cmn     x9, #1
+    b.eq    887f
+    ldr     x0, [x19, #APP_BUFS]
+    mov     x10, #APP_BUF_ENTRY
+    madd    x0, x9, x10, x0
+887:
+.endm
+
+/* First matching BufferId index, or UINT64_MAX. Table, query and output pointers. */
 LOCAL_FUNCTION lantern_app_buf_find
     UNWIND_END_PROLOGUE
-    add     x12, x19, #APP_BUFS
-    ldp     x9, x10, [x12]
-1:  cbz     x10, 2f
-    ldr     x11, [x9]
-    cmp     x11, x0
+    mov     x9, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
     b.eq    3f
-    add     x9, x9, #APP_BUF_ENTRY
-    sub     x10, x10, #1
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-2:  mov     x0, #0
-    ret
-3:  mov     x0, x9
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_buf_find
 
@@ -1228,11 +1251,11 @@ END_FUNCTION lantern_app_buf_grow
 
 /* A table entry of the id x0 for the memory x1 of x2 bytes, the table twice as large when full: x0 = 0, or 1 for id 0, an id in use or no memory. */
 LOCAL_FUNCTION lantern_app_buf_add
-    FRAME 32
+    FRAME 64
     stp     x0, x1, [sp, #16]
     str     x2, [sp, #32]
     cbz     x0, 9f
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (16 + 32)
     cbnz    x0, 9f
     add     x12, x19, #APP_BUFS
     ldp     x9, x10, [x12]
@@ -1252,9 +1275,9 @@ LOCAL_FUNCTION lantern_app_buf_add
     add     x10, x10, #1
     str     x10, [x12, #8]
     mov     x0, #0
-    UNFRAME 32
+    UNFRAME 64
 9:  mov     x0, #1
-    UNFRAME 32
+    UNFRAME 64
 END_FUNCTION lantern_app_buf_add
 
 /*
@@ -1264,7 +1287,7 @@ END_FUNCTION lantern_app_buf_add
  * place, x26 a ByteList.
  */
 LOCAL_FUNCTION lantern_app_bytes_join
-    ENTER 0
+    ENTER 32
     mov     x20, x0
     ldr     x21, [x20, #24]
     mov     x22, #0
@@ -1273,7 +1296,7 @@ LOCAL_FUNCTION lantern_app_bytes_join
     b.hs    2f
     add     x9, x20, #32
     ldr     x0, [x9, x23, lsl #3]
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     cbz     x0, 5f
     ldr     x9, [x0, #8]
     ldr     x9, [x9, #16]
@@ -1298,7 +1321,7 @@ LOCAL_FUNCTION lantern_app_bytes_join
     b.hs    4f
     add     x9, x20, #32
     ldr     x0, [x9, x23, lsl #3]
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     ldr     x26, [x0, #8]
     ldr     x9, [x26, #16]
     add     x10, x9, #24
@@ -1320,13 +1343,13 @@ LOCAL_FUNCTION lantern_app_bytes_join
     mov     x1, x24
     add     x2, x22, #24
     bl      lantern_app_buf_add
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_bytes_join
 
 /* The buffer of the id x0 goes back to the OS, and the last entry takes its place. */
 LOCAL_FUNCTION lantern_app_buf_drop
-    FRAME 16
-    bl      lantern_app_buf_find
+    FRAME 48
+    APP_FIND_BUF (16 + 16)
     cbz     x0, 9f
     str     x0, [sp, #16]
     add     x1, x0, #16
@@ -1343,7 +1366,7 @@ LOCAL_FUNCTION lantern_app_buf_drop
     stp     x13, x14, [x9]
     ldr     x13, [x10, #16]
     str     x13, [x9, #16]
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_buf_drop
 
 /*
@@ -2135,15 +2158,15 @@ END_FUNCTION lantern_app_db_path
 
 /* NODE_ACT_DB_APPEND x0: lantern_app_db_write of it with the table entry of its bytes. */
 LOCAL_FUNCTION lantern_app_db_append
-    FRAME 16
+    FRAME 48
     str     x0, [sp, #16]
     ldr     x0, [x0, #16]
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (16 + 16)
     cbz     x0, 9f
     mov     x1, x0
     ldr     x0, [sp, #16]
     bl      lantern_app_db_write
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_db_append
 
 /*
@@ -2277,7 +2300,7 @@ END_FUNCTION lantern_app_db_write
  * record (16 to 127), L+240 a table entry, L+264 a ByteList header, L+288 a size.
  */
 LOCAL_FUNCTION lantern_app_db_archive
-    ENTER 304
+    ENTER 336
     mov     x20, x0
     ADDQ    x27, x19, APP_DB
     mov     x23, #0
@@ -2297,7 +2320,7 @@ LOCAL_FUNCTION lantern_app_db_archive
     mov     x2, #DbRecord__mem
     bl      lantern_copy
     ldr     x0, [x20, #16]                  /* the state's SSZ bytes */
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 304)
     cbz     x0, 60f
     mov     x21, x0
     add     x0, x20, #(40 + DbRecord_slot)
@@ -2394,7 +2417,7 @@ LOCAL_FUNCTION lantern_app_db_archive
 61: add     x0, sp, #L
     mov     x1, #NODE_EV_DB_ARCHIVE_SIZE
     bl      lantern_app_event_put
-    LEAVE 304
+    LEAVE 336
 END_FUNCTION lantern_app_db_archive
 
 /*
@@ -2801,7 +2824,7 @@ END_FUNCTION lantern_app_db_scan_all
  * L+88 the microseconds at the start. A written anchor joins db_anchors, and its run time anchor_seconds.
  */
 LOCAL_FUNCTION lantern_app_db_state
-    ENTER 96
+    ENTER 128
     mov     x20, x0
     ADDQ    x27, x19, APP_DB
     mov     x23, #0
@@ -2816,11 +2839,11 @@ LOCAL_FUNCTION lantern_app_db_state
     bl      lantern_app_met_us
     str     x0, [sp, #(L + 88)]
     ldr     x0, [x20, #16]
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 96)
     cbz     x0, 99f
     mov     x21, x0
     ldr     x0, [x20, #24]
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 96)
     cbz     x0, 99f
     mov     x22, x0
     mov     x9, #0                          /* the open segment files are synced */
@@ -3004,19 +3027,17 @@ LOCAL_FUNCTION lantern_app_db_state
     add     x0, sp, #(L + 24)
     add     x1, sp, #(L + 40)
     CALL_GLOBAL lantern_shell_unmap
-99: LEAVE 96
+99: LEAVE 128
 END_FUNCTION lantern_app_db_state
 
 /* x0 = the table entry of the BufferId x0, 0 for id 0, or 2^64 - 1 when no entry has it. Uses x9-x12, x13. */
 LOCAL_FUNCTION lantern_app_work_entry
-    UNWIND_END_PROLOGUE
+    FRAME 32
     cbz     x0, 9f
-    mov     x13, x30
-    bl      lantern_app_buf_find
-    mov     x30, x13
+    APP_FIND_BUF (16 + 0)
     cbnz    x0, 9f
     mov     x0, #-1
-9:  ret
+9:  UNFRAME 32
 END_FUNCTION lantern_app_work_entry
 
 /*
@@ -3162,7 +3183,7 @@ END_FUNCTION lantern_app_sig_job
  * BufferId table, WORK by lantern_app_work. x20 the next action, x21 the end, x22 its size, x23 an entry.
  */
 LOCAL_FUNCTION lantern_app_actions
-    ENTER 0
+    ENTER 32
     bl      lantern_app_sigs                /* the gossip signatures at once, first */
     ldr     x20, [x19, #APP_ACTIONS]
     ldr     x21, [x20, #16]
@@ -3175,7 +3196,7 @@ LOCAL_FUNCTION lantern_app_actions
     cmp     x9, #NODE_ACT_DB_APPEND
     b.ne    11f
     ldr     x0, [x20, #16]                  /* the metrics: the record and its bytes, by kind */
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     ldr     x12, [x20, #32]
     and     x12, x12, #1
     AM_INC_AT db_records, x12
@@ -3247,7 +3268,7 @@ LOCAL_FUNCTION lantern_app_actions
 2:  cmp     x9, #NODE_ACT_STATE_COPY
     b.ne    3f
     ldr     x0, [x20, #16]                  /* STATE_COPY: a copy of the source buffer */
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     cbz     x0, 8f
     mov     x23, x0
     ldp     x0, x1, [x23, #8]
@@ -3303,7 +3324,7 @@ LOCAL_FUNCTION lantern_app_actions
 8:  add     x20, x20, x22
     b       1b
 9:  bl      lantern_app_api_flush                   /* the answers go out now */
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_actions
 
 /*
@@ -5349,23 +5370,57 @@ LOCAL_FUNCTION lantern_app_identity_put
     UNFRAME 0
 END_FUNCTION lantern_app_identity_put
 
-/* x0 = the slot of the connection x0, while it is open at that generation, else 0. Uses x9-x11. */
+/* The caller resolves a relative offset only after a successful lookup. */
+.macro APP_LOOKUP_SLOT lookup, api, slot, miss
+    str     x0, [sp, #(\slot)]
+    .if \api
+    ldr     x9, [x19, #(APP_OPTIONS + AppOptions_http_max_connections)]
+    ldr     x0, [x19, #APP_API_SLOTS]
+    mov     x10, #APP_API_SLOT
+    .else
+    mov     x9, #APP_MET_CONNS
+    ADDQ    x0, x19, APP_MET_SLOT0
+    mov     x10, #APP_MET_SLOT
+    .endif
+    str     x9, [sp, #(\slot + 8)]
+    str     x10, [sp, #(\slot + 16)]
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      \lookup
+    ldr     x0, [sp, #(\slot + 24)]
+    cmn     x0, #1
+    b.eq    \miss
+    .if \api
+    ldr     x9, [x19, #APP_API_SLOTS]
+    .else
+    ADDQ    x9, x19, APP_MET_SLOT0
+    .endif
+    add     x0, x9, x0
+.endm
+
+/* A byte offset for an open slot of this generation, or UINT64_MAX.
+ * Pointers in ABI order: slot table, connection/count/stride, output word. */
 LOCAL_FUNCTION lantern_app_api_slot
     UNWIND_END_PROLOGUE
-    and     x9, x0, #0xffffffff
-    ldr     x10, [x19, #(APP_OPTIONS + AppOptions_http_max_connections)]
+    ldr     x9, [x1]
+    lsl     x9, x9, #32
+    lsr     x9, x9, #32
+    ldr     x10, [x1, #8]
     cmp     x9, x10
     b.hs    9f
-    ldr     x10, [x19, #APP_API_SLOTS]
-    mov     x11, #APP_API_SLOT
-    madd    x10, x9, x11, x10
-    ldp     x11, x9, [x10]
-    cbz     x9, 9f
-    cmp     x11, x0, lsr #32
+    ldr     x10, [x1, #16]
+    mul     x9, x9, x10
+    add     x0, x0, x9
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    lsr     x11, x11, #32
+    cmp     x10, x11
     b.ne    9f
-    mov     x0, x10
-    ret
-9:  mov     x0, #0
+    ldr     x10, [x0, #8]
+    cbnz    x10, 8f
+9:  mov     x9, #-1
+8:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_api_slot
 
@@ -5413,10 +5468,9 @@ END_FUNCTION lantern_app_api_room
 
 /* A CLOSE of the connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
 LOCAL_FUNCTION lantern_app_api_close
-    FRAME 16
+    FRAME 48
     str     x0, [sp, #16]
-    bl      lantern_app_api_slot
-    cbz     x0, 9f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (16 + 16), 9f
     mov     x9, #APP_API_CLOSING
     str     x9, [x0, #8]
     mov     x0, #LIBP2P_ACT_CLOSE_SIZE
@@ -5427,7 +5481,7 @@ LOCAL_FUNCTION lantern_app_api_close
     stp     x9, x10, [x0]
     ldr     x9, [sp, #16]
     str     x9, [x0, #LIBP2P_ACT_CONN]
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_api_close
 
 /*
@@ -5514,11 +5568,10 @@ END_FUNCTION lantern_app_api_read
  * connection no longer open goes. x20 the action, x22 the slot, x23 the shell action.
  */
 LOCAL_FUNCTION lantern_app_api_action
-    ENTER 0
+    ENTER 32
     mov     x20, x0
     ldr     x0, [x20, #16]
-    bl      lantern_app_api_slot
-    cbz     x0, 99f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 0), 99f
     mov     x22, x0
     ldr     x9, [x22, #8]
     cmp     x9, #APP_API_CLOSING            /* closing or draining: no more actions */
@@ -5589,7 +5642,7 @@ LOCAL_FUNCTION lantern_app_api_action
     b       99f
 98: ldr     x0, [x20, #16]                  /* bytes that never fit: the connection closes */
     bl      lantern_app_api_close
-99: LEAVE 0
+99: LEAVE 32
 END_FUNCTION lantern_app_api_action
 
 /* A NODE_EV_API_SENT or NODE_EV_API_CLOSED (x0) of the connection x1 for the next step. Locals: the event. */
@@ -5626,10 +5679,10 @@ END_FUNCTION lantern_app_api_due
  * L+32 the fork.
  */
 LOCAL_FUNCTION lantern_app_state_bytes
-    ENTER 48
+    ENTER 80
     mov     x20, x0
     ldr     x0, [x20, #16]
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 48)
     cbz     x0, 9f
     mov     x21, x0
     ldr     x9, [x21, #8]
@@ -5667,7 +5720,7 @@ LOCAL_FUNCTION lantern_app_state_bytes
     mov     x1, x23
     mov     x2, x22
     bl      lantern_app_buf_add
-    LEAVE 48
+    LEAVE 80
 8:  mov     x9, #24                         /* no memory: a ByteList of no bytes */
     stp     x9, x9, [sp, #L]
     str     xzr, [sp, #(L + 16)]
@@ -5679,7 +5732,7 @@ LOCAL_FUNCTION lantern_app_state_bytes
     ldr     x0, [x20, #24]
     mov     x2, #24
     bl      lantern_app_buf_add
-9:  LEAVE 48
+9:  LEAVE 80
 END_FUNCTION lantern_app_state_bytes
 
 /*
@@ -5691,7 +5744,7 @@ END_FUNCTION lantern_app_state_bytes
  * the wait, L+8 an action.
  */
 LOCAL_FUNCTION lantern_app_api_poll
-    ENTER 64
+    ENTER 96
     str     xzr, [sp, #L]
     ldr     x0, [x19, #APP_API_SHELL]
     add     x1, sp, #L
@@ -5748,8 +5801,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     b.ne    31f
     ldr     x24, [x20, #LIBP2P_EV_CONN]
     mov     x0, x24
-    bl      lantern_app_api_slot
-    cbz     x0, 79f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 64), 79f
     ldr     x9, [x0, #32]
     ldr     x10, [x20, #LIBP2P_EV_COUNT]
     subs    x9, x9, x10
@@ -5772,8 +5824,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     b.ne    79f
     ldr     x24, [x20, #LIBP2P_EV_CONN]     /* the slot of the connection, at its generation */
     mov     x0, x24
-    bl      lantern_app_api_slot
-    cbz     x0, 79f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 64), 79f
     mov     x22, x0
     ldr     x9, [x20, #8]
     cmp     x9, #LIBP2P_EVENT_CLOSED
@@ -5841,7 +5892,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     add     x23, x23, #1
     b       81b
 85: bl      lantern_app_api_flush
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_app_api_poll
 
 /* x0 = the monotonic microseconds of libp2p_shell_clock. */
@@ -6176,22 +6227,29 @@ LOCAL_FUNCTION lantern_app_met_start
     LEAVE 80
 END_FUNCTION lantern_app_met_start
 
-/* x0 = the slot of the metrics connection x0, while open at its generation, or 0. Uses x9-x11, x16. */
+/* A byte offset for an open slot of this generation, or UINT64_MAX.
+ * Pointers in ABI order: slot table, connection/count/stride, output word. */
 LOCAL_FUNCTION lantern_app_met_slot
     UNWIND_END_PROLOGUE
-    and     x9, x0, #0xffffffff
-    cmp     x9, #APP_MET_CONNS
+    ldr     x9, [x1]
+    lsl     x9, x9, #32
+    lsr     x9, x9, #32
+    ldr     x10, [x1, #8]
+    cmp     x9, x10
     b.hs    9f
-    ADDQ    x10, x19, APP_MET_SLOT0
-    mov     x11, #APP_MET_SLOT
-    madd    x10, x9, x11, x10
-    ldp     x11, x9, [x10]
-    cbz     x9, 9f
-    cmp     x11, x0, lsr #32
+    ldr     x10, [x1, #16]
+    mul     x9, x9, x10
+    add     x0, x0, x9
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    lsr     x11, x11, #32
+    cmp     x10, x11
     b.ne    9f
-    mov     x0, x10
-    ret
-9:  mov     x0, #0
+    ldr     x10, [x0, #8]
+    cbnz    x10, 8f
+9:  mov     x9, #-1
+8:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_met_slot
 
@@ -6238,10 +6296,9 @@ END_FUNCTION lantern_app_met_room
 
 /* A CLOSE of the metrics connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
 LOCAL_FUNCTION lantern_app_met_close
-    FRAME 16
+    FRAME 48
     str     x0, [sp, #16]
-    bl      lantern_app_met_slot
-    cbz     x0, 9f
+    APP_LOOKUP_SLOT lantern_app_met_slot, 0, (16 + 16), 9f
     mov     x9, #APP_MET_CLOSING
     str     x9, [x0, #8]
     mov     x0, #LIBP2P_ACT_CLOSE_SIZE
@@ -6252,7 +6309,7 @@ LOCAL_FUNCTION lantern_app_met_close
     stp     x9, x10, [x0]
     ldr     x9, [sp, #16]
     str     x9, [x0, #LIBP2P_ACT_CONN]
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_met_close
 
 /*
@@ -6261,7 +6318,7 @@ END_FUNCTION lantern_app_met_close
  * counters; the app's run times. x20 MetricsSources. Locals: L the state, L+8 the block.
  */
 LOCAL_FUNCTION lantern_app_met_sources
-    ENTER 32
+    ENTER 64
     LDQ     x0, x19, APP_NODE
     LDQ     x1, x19, APP_STORE
     ADDQ    x2, x19, APP_MET_NODE
@@ -6272,14 +6329,14 @@ LOCAL_FUNCTION lantern_app_met_sources
     b.eq    5f
     STQ     xzr, x19, APP_MET_STATE_ID
     STQ     xzr, x19, APP_MET_STATE + MetricsState_present
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 32)
     cbz     x0, 5f
     ldr     x9, [x0, #8]
     /* the head block's bytes, or none */
     ADDQ    x10, x19, APP_MET_EMPTY
     stp     x9, x10, [sp, #L]
     LDQ     x0, x19, APP_MET_NODE + MetricsNode_head_block_id
-    bl      lantern_app_buf_find
+    APP_FIND_BUF (L + 32)
     cbz     x0, 3f
     ldr     x9, [x0, #8]
     str     x9, [sp, #(L + 8)]
@@ -6346,7 +6403,7 @@ LOCAL_FUNCTION lantern_app_met_sources
 9:  str     x12, [x21, #MetricsProcess_api_open]
     stp     x21, xzr, [x20, #MetricsSources_process]
     str     xzr, [x20, #MetricsSources_profile]
-    LEAVE 32
+    LEAVE 64
 END_FUNCTION lantern_app_met_sources
 
 /*
@@ -6480,7 +6537,7 @@ END_FUNCTION lantern_app_met_answer
  * connection. Locals: L the wait.
  */
 LOCAL_FUNCTION lantern_app_met_poll
-    ENTER 16
+    ENTER 48
     LDQ     x9, x19, APP_MET_SHELL
     cbz     x9, 99f
     str     xzr, [sp, #L]
@@ -6537,8 +6594,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     /* the others: the slot of the connection, at its generation */
 3:  ldr     x24, [x20, #LIBP2P_EV_CONN]
     mov     x0, x24
-    bl      lantern_app_met_slot
-    cbz     x0, 79f
+    APP_LOOKUP_SLOT lantern_app_met_slot, 0, (L + 16), 79f
     mov     x22, x0
     and     x23, x24, #0xffffffff
     ldr     x9, [x20, #8]
@@ -6606,7 +6662,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     add     x23, x23, #1
     b       81b
 85: bl      lantern_app_met_flush
-99: LEAVE 16
+99: LEAVE 48
 END_FUNCTION lantern_app_met_poll
 
 /* Each event of the shell becomes a NODE_EV_P2P event of the next step, but those of the engine's connection. x20 the next event, x21 the end. Locals: L the header. */

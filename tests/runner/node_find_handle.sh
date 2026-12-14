@@ -24,7 +24,8 @@ esac
 case $action in
     bind)
         shift 2
-        python3 -I tests/runner/check_node_find_handle_linked.py "$build" --target "$target" --all-binaries --write-bodies "$@" ;;
+        python3 -I tests/runner/check_node_find_handle_linked.py "$build" --target "$target" --all-binaries --write-bodies "$@"
+        python3 -I tests/runner/check_app_connection_slot_linked.py "$build" --target "$target" --buffer --write-bodies "$@" ;;
     build)
         out=$build/node-find-handle-work
         mkdir -p "$out"
@@ -60,7 +61,7 @@ case $action in
             profiles=scalar
             [ "$isa" = riscv64 ] || profiles="scalar lx"
             for profile in $profiles; do
-                for kind in node-find-peer node-find-message node-find-stream; do
+                for kind in node-find-peer node-find-message node-find-stream app-buf-find node-find-opening; do
                     $emulator "$binary" "$vectors" \
                         "build/$source_target/$kind-$preset-$profile.bin" "$kind"
                 done
