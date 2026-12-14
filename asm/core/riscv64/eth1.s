@@ -59,20 +59,24 @@ LOCAL_FUNCTION lantern_e1_hex
 2:  ret
 END_FUNCTION lantern_e1_hex
 
-# The ByteList a0 holds the bytes from its byte 24 to the cursor a1: its offset 24 and its length. Uses t0.
+/* The end offset from the start of the ByteList and its output PartRef. */
 LOCAL_FUNCTION lantern_e1_close
     UNWIND_END_PROLOGUE
-    addi    t0, a0, 24
-    sub     t0, a1, t0
-    sd      t0, 16(a0)
-    li      t0, 24
-    sd      t0, 8(a0)
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    addi    t0, t0, -24
+    li      t1, 24
+    sd      t1, 0(a1)
+    sd      t0, 8(a1)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_e1_close
 
 # (number, id, out): eth_getBlockByNumber. s2 number, s3 id, s4 out.
 FUNCTION lantern_eth_get_block_by_number
-    ENTER 0
+    ENTER 16
     ld      s2, 0(a0)
     ld      s3, 0(a1)
     mv      s4, a2
@@ -103,18 +107,19 @@ FUNCTION lantern_eth_get_block_by_number
 2:  ADDRESS a0, e1_bclose
     li      a1, e1_bclose_len
     call    lantern_put_bytes
-    mv      a0, s4
-    mv      a1, a2
+    sub     t0, a2, s4
+    sd      t0, L(sp)
+    addi    a0, sp, L
+    addi    a1, s4, 8
     call    lantern_e1_close
-    li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_eth_get_block_by_number
 
 # (address, from, to, id, out): eth_getLogs of the DepositEvent logs. s2 address, s3 from, s4 to, s7 id, s8 out.
 FUNCTION lantern_eth_get_deposit_logs
-    ENTER 0
+    ENTER 16
     mv      s2, a0
     ld      s3, 0(a1)
     ld      s4, 0(a2)
@@ -156,13 +161,14 @@ FUNCTION lantern_eth_get_deposit_logs
     ADDRESS a0, e1_lclose
     li      a1, e1_lclose_len
     call    lantern_put_bytes
-    mv      a0, s8
-    mv      a1, a2
+    sub     t0, a2, s8
+    sd      t0, L(sp)
+    addi    a0, sp, L
+    addi    a1, s8, 8
     call    lantern_e1_close
-    li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_eth_get_deposit_logs
 
 # A QUANTITY string at the cursor a0: a0 = the cursor after it and a1 its value, or a0 = 0 for

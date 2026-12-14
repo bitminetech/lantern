@@ -10046,37 +10046,68 @@ LOCAL_FUNCTION lantern_node_open
     LEAVE 240
 END_FUNCTION lantern_node_open
 
-/* a0 = the ByteList that holds the bytes of the stream entry a0: its NodeResponse's list, else its own. Uses t0, t1, a7. */
+/* Reuse the lookup scratch words after consuming the index.
+ * Keep offsets relative to Node until the call returns. */
+.macro NODE_STREAM_LIST slot
+    sub     t0, a0, s1
+    addi    t0, t0, NodeStream_list
+    sd      t0, (\slot)(sp)
+    LDQ     t0, s1, Node_responses
+    addi    t0, t0, NodeResponse_list
+    sd      t0, (\slot + 8)(sp)
+    LDQ     t0, s1, Node_response_bytes
+    sd      t0, (\slot + 16)(sp)
+    addi    a0, a0, NodeStream_response
+    addi    a1, sp, (\slot)
+    addi    a2, sp, (\slot + 24)
+    call    lantern_node_stream_list
+    ld      a0, (\slot + 24)(sp)
+    add     a0, s1, a0
+.endm
+
+/* Pointers to NodeStream_response, three layout words and a list offset. */
 LOCAL_FUNCTION lantern_node_stream_list
     UNWIND_END_PROLOGUE
-    ld      t0, NodeStream_response(a0)
-    beqz    t0, 1f
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+    beq     t0, zero, 1f
     addi    t0, t0, -1
-    LDQ     t1, s1, Node_response_bytes
+    ld      t1, 16(a1)
     mul     t0, t0, t1
-    LDQ     t1, s1, Node_responses
-    add     t0, t0, t1
-    add     t0, s1, t0
-    addi    a0, t0, NodeResponse_list
-    ret
-1:  addi    a0, a0, NodeStream_list
+    ld      t1, 8(a1)
+    add     t1, t1, t0
+1:  sd      t1, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_stream_list
 
-/* a0 = the free NodeResponse entries. Uses t0-t3, a7. */
+/* The bounded index cannot wrap to zero on a taken iteration. */
+/* Pointers to the response table, its PartRef and stride, and the free count. */
 LOCAL_FUNCTION lantern_node_free_responses
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_responses
-    LDQ     t2, s1, Node_response_bytes
-    li      a0, 0
-1:  beqz    t1, 2f
-    ld      t3, NodeResponse_used(t0)
-    seqz    t3, t3
-    add     a0, a0, t3
-    add     t0, t0, t2
-    addi    t1, t1, -1
-    j       1b
-2:  ret
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t2, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    sd      t2, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    bne     t1, zero, 3f
+    addi    t2, t2, 1
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_free_responses
 
 /*
@@ -10139,7 +10170,7 @@ LOCAL_FUNCTION lantern_node_response
     ld      s4, NodeStream_method(s3)
     ld      s7, 0(s5)
     mv      a0, s3                          # the response bytes: in its NodeResponse, or its list
-    call    lantern_node_stream_list
+    NODE_STREAM_LIST (L + 80)
     sd      a0, (L + 72)(sp)
 1:  ld      t0, (L + 72)(sp)
     ld      t0, 16(t0)
@@ -10473,7 +10504,7 @@ END_FUNCTION lantern_node_response
  * scratch size.
  */
 LOCAL_FUNCTION lantern_node_sidecar_ask
-    ENTER 96
+    ENTER 112
     sd      a0, (L + 80)(sp)
     sd      a4, (L + 16)(sp)
     sd      a1, L(sp)
@@ -10504,7 +10535,13 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     sub     t3, t3, t2
     sd      t2, (L + 24)(sp)
     sd      t3, (L + 32)(sp)
-    call    lantern_node_free_responses             # two NodeResponse entries free, and room for it and the blocks' request
+    li      a1, Node_responses
+    add     a1, s1, a1
+    ld      a0, 0(a1)
+    add     a0, s1, a0
+    addi    a2, sp, (L + 96)
+    call    lantern_node_free_responses
+    ld      a0, (L + 96)(sp)             # two NodeResponse entries free, and room for it and the blocks' request
     li      t0, 2
     bltu    a0, t0, 9f
     ld      t0, (Node_streams + 8)(s1)
@@ -10634,7 +10671,13 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     j       73b
 76: ld      t0, (L + 64)(sp)
     bnez    t0, 77f
-    call    lantern_node_free_responses             # as many NodeResponse entries free, and room for the column requests and the blocks' request
+    li      a1, Node_responses
+    add     a1, s1, a1
+    ld      a0, 0(a1)
+    add     a0, s1, a0
+    addi    a2, sp, (L + 96)
+    call    lantern_node_free_responses
+    ld      a0, (L + 96)(sp)             # as many NodeResponse entries free, and room for the column requests and the blocks' request
     ld      t0, (L + 72)(sp)
     addi    t0, t0, 1
     bltu    a0, t0, 78f
@@ -10655,9 +10698,9 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     j       9f
 77: sd      s10, 0(s5)
 71: li      a0, 0
-    LEAVE 96
+    LEAVE 112
 9:  li      a0, 1
-    LEAVE 96
+    LEAVE 112
 END_FUNCTION lantern_node_sidecar_ask
 
 /*
@@ -11507,7 +11550,7 @@ LOCAL_FUNCTION lantern_node_notice
     NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + 96), 39f
     mv      s4, a1
     mv      a0, s4                          # its list: of its NodeResponse, else its own
-    call    lantern_node_stream_list
+    NODE_STREAM_LIST (L + 96)
     ld      t0, 16(a0)
     ld      a2, LIBP2P_ACT_SD_COUNT(s3)
     ld      t1, 0(a0)

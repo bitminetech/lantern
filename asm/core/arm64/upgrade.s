@@ -385,8 +385,13 @@ SPEC_FUNCTION upgrade_size
     bl      lantern_upgrade_deposit_count
     mov     x26, x0
 .elseif FORK == FORK_GLOAS
+    MOVQ    x1, PRE_BeaconState_pending_deposits
+    add     x1, x19, x1
+    ldr     x0, [x1]
+    add     x0, x19, x0
+    add     x2, sp, #L
     bl      lantern_upgrade_builder_count
-    mov     x26, x0
+    ldr     x26, [sp, #L]
 .endif
     MOVQ    x24, BeaconState__fixed
     UP_PARTS UP_SIZE_PART
@@ -517,19 +522,24 @@ SPEC_END initialize_proposer_lookahead
 .error "upgrade_to_gloas sets execution_payload_availability 8 bytes at a time"
 .endif
 
-/* x0 = the pending deposits of the state before x0 with a builder withdrawal credential: the builders upgrade_to_gloas may add. A leaf; uses x1-x3. */
+/* PendingDeposit table, its PartRef and the output builder count. */
 LOCAL_FUNCTION lantern_upgrade_builder_count
     UNWIND_END_PROLOGUE
-    PART    x1, x2, x0, PRE_BeaconState_pending_deposits
-    mov     x0, #0
-1:  cbz     x2, 3f
-    ldrb    w3, [x1, #PRE_PendingDeposit_withdrawal_credentials]
-    cmp     w3, #BUILDER_WITHDRAWAL_PREFIX
-    cinc    x0, x0, eq
-    add     x1, x1, #PRE_PendingDeposit__mem
-    sub     x2, x2, #1
+    mov     x9, #0
+    mov     x11, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldrb    w10, [x0, #PRE_PendingDeposit_withdrawal_credentials]
+    cmp     x10, #BUILDER_WITHDRAWAL_PREFIX
+    b.ne    3f
+    add     x11, x11, #1
+3:  add     x0, x0, #PRE_PendingDeposit__mem
+    add     x9, x9, #1
     b       1b
-3:  ret
+2:  str     x11, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_upgrade_builder_count
 
 /*
@@ -781,9 +791,13 @@ SPEC_FUNCTION \name
     bl      lantern_upgrade_deposit_count
     mov     x26, x0
 .elseif FORK == FORK_GLOAS
-    mov     x0, x19
+    MOVQ    x1, PRE_BeaconState_pending_deposits
+    add     x1, x19, x1
+    ldr     x0, [x1]
+    add     x0, x19, x0
+    add     x2, sp, #L
     bl      lantern_upgrade_builder_count
-    mov     x26, x0
+    ldr     x26, [sp, #L]
 .endif
     add     x0, x23, #8                     /* the fixed part, after out's own size: zero, then the shared fields */
     MOVQ    x1, BeaconState__fixed - 8

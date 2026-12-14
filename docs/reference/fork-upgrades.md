@@ -866,48 +866,78 @@ lantern_upgrade_header(header, pre)
 
 ## Function `lantern_upgrade_builder_count`
 
-The pending deposits of a fulu state with a builder credential: the most builders that upgrade_to_gloas adds.
+Count Fulu pending deposits with builder credentials to bound the number of builders the Gloas upgrade may add.
 
 ### Signature
 
 ```
-lantern_upgrade_builder_count(pre) -> count
+lantern_upgrade_builder_count(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `pre` | input | `BeaconState` of fulu |
+| `table` | input | pointer to the first pending deposit |
+| `query` | input | pointer to the two-word pending deposits PartRef |
+| `out` | output | pointer to a little-endian u64 count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
 
 ### Caller must
 
-- `pre` is a valid `BeaconState` value of the fork before.
+- Use the PartRef and table from the same Fulu state. Apply the relative
+  offset in the first word to the state base to obtain the table pointer.
+  The second word is the little-endian row count.
+- Keep both inputs readable and the separate output writable for the call.
+  Keep the output apart from the code and return address. Synchronize access.
+  The deposit list and its layout are public.
 
 ### Function does
 
-- Returns the count of state.pending_deposits whose withdrawal_credentials[0] is BUILDER_WITHDRAWAL_PREFIX.
-- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+- Tests the first withdrawal credential byte at offset 48 in each 192-byte row.
+  Writes the number of builder prefixes (0xb0), counting duplicate deposits
+  separately. An empty list yields zero.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Changes `pre`.
+- Calls another function or makes an OS call.
+- Writes outside the output word.
+- Changes the state or retains a pointer after return.
+
+### Effects
+
+- Transfers no ownership.
 
 ### Limits
 
+- All three pointers are 8-byte aligned. The table, 16-byte descriptor and
+  8-byte result fit in the address space. The output overlaps neither input.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_upgrade_builder_count`, local to its object.
+- Symbol: `lantern_upgrade_builder_count`, local to the Gloas object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x0 to x3.
-- Argument order: `pre`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 to x11, on x86-64 rax, rdi and r8, and on RISC-V a0 and t0 to t2.
+- Argument order: `table`, `query`, `out`.
+
+### Reference
+
+- [`UpgradeBuilderCount.spec`](../../lean/Reference/LanternReference/UpgradeBuilderCount.lean)
+  counts deposits satisfying [ETHLIB's `isBuilderWithdrawalCredential`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Builders.lean).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_upgrade_builder_count/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_upgrade_builder_count/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_upgrade_builder_count/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on public addresses, row count and credential prefixes.
+  The caller establishes memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_upgrade_builder_count_linked.py) bind both upgrade calls and their argument setup.
+  [Vectors](../../tests/runner/upgrade_builder_count.c) exercise all 256 prefix values and mixed lists of up to 16 rows.
 
 ## Function `lantern_upgrade_bid`
 

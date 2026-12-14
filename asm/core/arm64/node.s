@@ -9921,37 +9921,59 @@ LOCAL_FUNCTION lantern_node_open
     LEAVE (240 + 16)
 END_FUNCTION lantern_node_open
 
-/* x0 = the ByteList that holds the bytes of the stream entry x0: its NodeResponse's list, else its own. Uses x9, x10, x16. */
+/* Reuse the lookup scratch words after consuming the index.
+ * Keep offsets relative to Node until the call returns. */
+.macro NODE_STREAM_LIST slot
+    sub     x9, x0, x19
+    add     x9, x9, #NodeStream_list
+    str     x9, [sp, #(\slot)]
+    LDQ     x9, x19, Node_responses
+    add     x9, x9, #NodeResponse_list
+    str     x9, [sp, #(\slot + 8)]
+    LDQ     x9, x19, Node_response_bytes
+    str     x9, [sp, #(\slot + 16)]
+    add     x0, x0, #NodeStream_response
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      lantern_node_stream_list
+    ldr     x0, [sp, #(\slot + 24)]
+    add     x0, x19, x0
+.endm
+
+/* Pointers to NodeStream_response, three layout words and a list offset. */
 LOCAL_FUNCTION lantern_node_stream_list
     UNWIND_END_PROLOGUE
-    ldr     x9, [x0, #NodeStream_response]
+    ldr     x9, [x0]
+    ldr     x10, [x1]
     cbz     x9, 1f
     sub     x9, x9, #1
-    LDQ     x10, x19, Node_response_bytes
+    ldr     x10, [x1, #16]
     mul     x9, x9, x10
-    LDQ     x10, x19, Node_responses
-    add     x9, x9, x10
-    add     x9, x19, x9
-    add     x0, x9, #NodeResponse_list
-    ret
-1:  add     x0, x0, #NodeStream_list
+    ldr     x10, [x1, #8]
+    add     x10, x10, x9
+1:  str     x10, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_stream_list
 
-/* x0 = the free NodeResponse entries. Uses x9-x12, x16. */
+/* Pointers to the response table, its PartRef and stride, and the free count. */
 LOCAL_FUNCTION lantern_node_free_responses
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x19, Node_responses
-    LDQ     x11, x19, Node_response_bytes
-    mov     x0, #0
-1:  cbz     x10, 2f
-    ldr     x12, [x9, #NodeResponse_used]
-    cmp     x12, #0
-    cinc    x0, x0, eq
-    add     x9, x9, x11
-    sub     x10, x10, #1
+    mov     x9, #0
+    mov     x11, #0
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    cbnz    x10, 3f
+    add     x11, x11, #1
+3:  ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-2:  ret
+2:  str     x11, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_free_responses
 
 /*
@@ -10014,7 +10036,7 @@ LOCAL_FUNCTION lantern_node_response
     mov     x21, x0
     ldr     x22, [x21, #NodeStream_method]
     ldr     x25, [x23]
-    bl      lantern_node_stream_list                /* the response bytes: in its NodeResponse, or its list */
+    NODE_STREAM_LIST (L + 80)                /* the response bytes: in its NodeResponse, or its list */
     str     x0, [sp, #(L + 72)]
 1:  ldr     x9, [sp, #(L + 72)]
     ldr     x9, [x9, #16]
@@ -10347,7 +10369,7 @@ END_FUNCTION lantern_node_response
  * the request's bytes, x28 the scratch size.
  */
 LOCAL_FUNCTION lantern_node_sidecar_ask
-    ENTER 96
+    ENTER 112
     str     x0, [sp, #(L + 80)]
     str     x4, [sp, #(L + 16)]
     stp     x1, x2, [sp, #L]
@@ -10375,7 +10397,13 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     b.hs    7f
     sub     x12, x12, x11
     stp     x11, x12, [sp, #(L + 24)]
-    bl      lantern_node_free_responses             /* two NodeResponse entries free, and room for it and the blocks' request */
+    MOVQ    x1, Node_responses
+    add     x1, x19, x1
+    ldr     x0, [x1]
+    add     x0, x19, x0
+    add     x2, sp, #(L + 96)
+    bl      lantern_node_free_responses
+    ldr     x0, [sp, #(L + 96)]             /* two NodeResponse entries free, and room for it and the blocks' request */
     cmp     x0, #2
     b.lo    9f
     ldr     x11, [x19, #(Node_streams + 8)]
@@ -10487,7 +10515,13 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     b       73b
 76: ldr     x13, [sp, #(L + 64)]
     cbnz    x13, 77f
-    bl      lantern_node_free_responses             /* as many NodeResponse entries free, and room for the column requests and the blocks' request */
+    MOVQ    x1, Node_responses
+    add     x1, x19, x1
+    ldr     x0, [x1]
+    add     x0, x19, x0
+    add     x2, sp, #(L + 96)
+    bl      lantern_node_free_responses
+    ldr     x0, [sp, #(L + 96)]             /* as many NodeResponse entries free, and room for the column requests and the blocks' request */
     ldr     x9, [sp, #(L + 72)]
     add     x9, x9, #1
     cmp     x0, x9
@@ -10510,9 +10544,9 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     b       9f
 77: str     x28, [x23]
 71: mov     x0, #0
-    LEAVE 96
+    LEAVE 112
 9:  mov     x0, #1
-    LEAVE 96
+    LEAVE 112
 END_FUNCTION lantern_node_sidecar_ask
 
 /*
@@ -11345,7 +11379,7 @@ LOCAL_FUNCTION lantern_node_notice
     NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + (96 + 16)), 39f
     mov     x22, x1
     mov     x0, x1                          /* its list: of its NodeResponse, else its own */
-    bl      lantern_node_stream_list
+    NODE_STREAM_LIST (L + (96 + 16))
     ldr     x9, [x0, #16]
     ldr     x10, [x21, #LIBP2P_ACT_SD_COUNT]
     ldp     x11, x12, [x0]

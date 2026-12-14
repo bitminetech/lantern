@@ -108,6 +108,8 @@ import Registered.X86_64.lantern_is_future_epoch.Statement
 import Registered.X86_64.lantern_is_future_epoch.Axioms
 import Registered.X86_64.lantern_is_future_slot.Statement
 import Registered.X86_64.lantern_is_future_slot.Axioms
+import Registered.X86_64.lantern_upgrade_builder_count.Statement
+import Registered.X86_64.lantern_upgrade_builder_count.Axioms
 import Registered.X86_64.lantern_verify_execution_requests_limits.Statement
 import Registered.X86_64.lantern_verify_execution_requests_limits.Axioms
 import Registered.X86_64.lantern_verify_block_body_operation_limits.Statement
@@ -164,6 +166,8 @@ import Registered.X86_64.lantern_compute_columns_for_custody_group.Statement
 import Registered.X86_64.lantern_compute_columns_for_custody_group.Axioms
 import Registered.X86_64.lantern_update_next_withdrawal_validator_index.Statement
 import Registered.X86_64.lantern_update_next_withdrawal_validator_index.Axioms
+import Registered.X86_64.lantern_e1_close.Statement
+import Registered.X86_64.lantern_e1_close.Axioms
 import Registered.X86_64.lantern_e1_hash2.Statement
 import Registered.X86_64.lantern_e1_hash2.Axioms
 import Registered.X86_64.lantern_zero_deltas.Statement
@@ -250,6 +254,10 @@ import Registered.X86_64.lantern_api_pending_kind.Statement
 import Registered.X86_64.lantern_api_pending_kind.Axioms
 import Registered.X86_64.lantern_node_find_opening.Statement
 import Registered.X86_64.lantern_node_find_opening.Axioms
+import Registered.X86_64.lantern_node_stream_list.Statement
+import Registered.X86_64.lantern_node_stream_list.Axioms
+import Registered.X86_64.lantern_node_free_responses.Statement
+import Registered.X86_64.lantern_node_free_responses.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement
 import Registered.X86_64.lantern_node_find_peer.Axioms
 import Registered.X86_64.lantern_node_find_message.Statement

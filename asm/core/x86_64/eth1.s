@@ -59,6 +59,17 @@ LOCAL_FUNCTION lantern_e1_hex
 2:  ret
 END_FUNCTION lantern_e1_hex
 
+/* The end offset from the start of the ByteList and its output PartRef. */
+LOCAL_FUNCTION lantern_e1_close
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    add     $-24, %rax
+    movq    $24, (%rsi)
+    mov     %rax, 8(%rsi)
+    xor     %eax, %eax
+    ret
+END_FUNCTION lantern_e1_close
+
 /* (number, id, out): eth_getBlockByNumber. r12 number, r13 id, r14 out. */
 FUNCTION lantern_eth_get_block_by_number
     ENTER 0
@@ -87,11 +98,11 @@ FUNCTION lantern_eth_get_block_by_number
 2:  lea     e1_bclose(%rip), %rsi
     mov     $e1_bclose_len, %ecx
     rep movsb
-    lea     24(%r14), %rax
-    sub     %rax, %rdi
-    movq    $24, 8(%r14)
-    mov     %rdi, 16(%r14)
-    xor     %eax, %eax
+    sub     %r14, %rdi
+    mov     %rdi, S10(%rsp)
+    lea     S10(%rsp), %rdi
+    lea     8(%r14), %rsi
+    call    lantern_e1_close
     LEAVE 0
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 0
@@ -135,11 +146,11 @@ FUNCTION lantern_eth_get_deposit_logs
     lea     e1_lclose(%rip), %rsi
     mov     $e1_lclose_len, %ecx
     rep movsb
-    lea     24(%r13), %rax
-    sub     %rax, %rdi
-    movq    $24, 8(%r13)
-    mov     %rdi, 16(%r13)
-    xor     %eax, %eax
+    sub     %r13, %rdi
+    mov     %rdi, S10(%rsp)
+    lea     S10(%rsp), %rdi
+    lea     8(%r13), %rsi
+    call    lantern_e1_close
     LEAVE 0
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE 0

@@ -44,6 +44,7 @@ import LanternReference.DbLayout
 import LanternReference.DbSize
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
+import LanternReference.E1Close
 import LanternReference.E1Hash2
 import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
@@ -126,6 +127,7 @@ import LanternReference.NodeFindPeer
 import LanternReference.NodeFindStream
 import LanternReference.NodeFork
 import LanternReference.NodeForkLimit
+import LanternReference.NodeFreeResponses
 import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
@@ -139,6 +141,7 @@ import LanternReference.NodeSegmentEnd
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
+import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
 import LanternReference.ProduceSameData
 import LanternReference.PubkeyCacheInit
@@ -158,6 +161,7 @@ import LanternReference.UpdateNextWithdrawalBuilderIndex
 import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
+import LanternReference.UpgradeBuilderCount
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas

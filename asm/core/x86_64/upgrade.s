@@ -385,8 +385,11 @@ SPEC_FUNCTION upgrade_size
     call    lantern_upgrade_deposit_count
     mov     %rax, S8(%rsp)
 .elseif FORK == FORK_GLOAS
+    lea     PRE_BeaconState_pending_deposits(%rbx), %rsi
+    mov     (%rsi), %rdi
+    add     %rbx, %rdi
+    lea     S8(%rsp), %rdx
     call    lantern_upgrade_builder_count
-    mov     %rax, S8(%rsp)
 .endif
     MOVQ    %r15, BeaconState__fixed
     UP_PARTS UP_SIZE_PART
@@ -519,20 +522,22 @@ SPEC_END initialize_proposer_lookahead
 .error "upgrade_to_gloas sets execution_payload_availability 8 bytes at a time"
 .endif
 
-/* rax = the pending deposits of the state before rdi with a builder withdrawal credential: the builders upgrade_to_gloas may add. A leaf; uses rsi, rcx. */
+/* PendingDeposit table, its PartRef and the output builder count. */
 LOCAL_FUNCTION lantern_upgrade_builder_count
     UNWIND_END_PROLOGUE
-    PART    %rsi, %rcx, %rdi, PRE_BeaconState_pending_deposits
     xor     %eax, %eax
-1:  test    %rcx, %rcx
-    jz      3f
-    cmpb    $BUILDER_WITHDRAWAL_PREFIX, PRE_PendingDeposit_withdrawal_credentials(%rsi)
-    jne     2f
-    inc     %rax
-2:  add     $PRE_PendingDeposit__mem, %rsi
-    dec     %rcx
+    xor     %r8d, %r8d
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    cmpb    $BUILDER_WITHDRAWAL_PREFIX, PRE_PendingDeposit_withdrawal_credentials(%rdi)
+    jne     3f
+    add     $1, %r8
+3:  add     $PRE_PendingDeposit__mem, %rdi
+    add     $1, %rax
     jmp     1b
-3:  ret
+2:  mov     %r8, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_upgrade_builder_count
 
 /*
@@ -794,9 +799,11 @@ SPEC_FUNCTION \name
     call    lantern_upgrade_deposit_count
     mov     %rax, S8(%rsp)
 .elseif FORK == FORK_GLOAS
-    mov     %rbx, %rdi
+    lea     PRE_BeaconState_pending_deposits(%rbx), %rsi
+    mov     (%rsi), %rdi
+    add     %rbx, %rdi
+    lea     S8(%rsp), %rdx
     call    lantern_upgrade_builder_count
-    mov     %rax, S8(%rsp)
 .endif
     lea     8(%r14), %rdi                   # the fixed part, after out's own size: zero, then the shared fields
     MOVQ    %rsi, BeaconState__fixed - 8
