@@ -1032,6 +1032,7 @@ LOCAL_FUNCTION lantern_app_start
 5:  ADDQ    a0, s1, APP_STORE_ROOM
     addi    a1, sp, L
     CALL_GLOBAL lantern_store_size
+    bnez    a0, 95f
     li      a0, APP_STORE
     ld      a1, L(sp)
     call    lantern_app_alloc

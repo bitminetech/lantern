@@ -4,21 +4,23 @@
  */
 
 LEAF lantern_store_size
-    ld      a2, 0(a0)                       # nodes
-    ld      a3, 8(a0)                       # validators
-    li      a4, BlockNode__mem
-    mulhu   a5, a2, a4
-    bnez    a5, 9f
-    mul     a2, a2, a4
-    srli    a5, a3, 59                      # validators * StoreValidator__mem fits
-    bnez    a5, 9f
-    slli    a3, a3, 5
-    add     a3, a2, a3
-    bltu    a3, a2, 9f
-    li      a4, STORE_FIXED
-    add     a4, a3, a4
-    bltu    a4, a3, 9f
-    sd      a4, 0(a1)
+    ld      t0, StoreRoom_validators(a0)
+    srli    t1, t0, 59
+    bnez    t1, 9f
+    slli    t2, t0, 5
+    ld      t0, StoreRoom_nodes(a0)
+    li      t1, BlockNode__mem
+    mulhu   t3, t0, t1
+    bnez    t3, 9f
+    mul     t0, t0, t1
+    add     t3, t2, t0
+    bltu    t3, t2, 9f
+    # Two full-width immediates keep the last fetch inside this leaf.
+    addi    t1, zero, (STORE_FIXED / 2)
+    addi    t1, t1, (STORE_FIXED - STORE_FIXED / 2)
+    add     t2, t3, t1
+    bltu    t2, t3, 9f
+    sd      t2, 0(a1)
     RETURN_OK
 9:  li      a0, LANTERN_INVALID_OVERFLOW
     ret

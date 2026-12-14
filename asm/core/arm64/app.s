@@ -952,6 +952,7 @@ LOCAL_FUNCTION lantern_app_start
 5:  add     x0, x19, #APP_STORE_ROOM
     add     x1, sp, #L
     CALL_GLOBAL lantern_store_size
+    cbnz    x0, 95f
     mov     x0, #APP_STORE
     ldr     x1, [sp, #L]
     bl      lantern_app_alloc

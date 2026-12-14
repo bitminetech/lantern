@@ -119,6 +119,7 @@ import LanternReference.SeenKeyRoom
 import LanternReference.SeenSize
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
+import LanternReference.StoreSize
 import LanternReference.U256Lo
 import LanternReference.UpdateCheckpoints
 import LanternReference.UpdateNextWithdrawalBuilderIndex
@@ -142,6 +143,7 @@ import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
+import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
 
 /-! Modules for Shared. -/

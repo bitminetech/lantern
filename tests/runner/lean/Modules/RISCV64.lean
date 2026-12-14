@@ -113,6 +113,7 @@ import LanternModels.RISCV64.lantern_seen_key_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
 import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
+import LanternModels.RISCV64.lantern_store_sizeImage
 import LanternModels.RISCV64.lantern_u256_loImage
 import LanternModels.RISCV64.lantern_update_checkpointsImage
 import LanternModels.RISCV64.lantern_update_next_withdrawal_builder_indexImage
@@ -509,6 +510,12 @@ import LanternProofs.RISCV64.lantern_sha256_at.Observations
 import LanternProofs.RISCV64.lantern_sha256_at.Steps
 import LanternProofs.RISCV64.lantern_sha256_at.Trace
 import LanternProofs.RISCV64.lantern_sha256_short.Equal
+import LanternProofs.RISCV64.lantern_store_size.Decode
+import LanternProofs.RISCV64.lantern_store_size.Equal
+import LanternProofs.RISCV64.lantern_store_size.Execution
+import LanternProofs.RISCV64.lantern_store_size.Fetch
+import LanternProofs.RISCV64.lantern_store_size.Replay
+import LanternProofs.RISCV64.lantern_store_size.Retire
 import LanternProofs.RISCV64.lantern_u256_lo.Equal
 import LanternProofs.RISCV64.lantern_update_checkpoints.Equal
 import LanternProofs.RISCV64.lantern_update_next_withdrawal_builder_index.Equal

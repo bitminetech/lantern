@@ -154,6 +154,7 @@ jobs:
           python3 -I tests/generator/finalized_slot.py "$vectors"
           python3 -I tests/generator/seen_key_room.py "$vectors/seen-key-room.csv"
           python3 -I tests/generator/seen_bits_room.py "$vectors/seen-bits-room.csv"
+          python3 -I tests/generator/store_size.py "$vectors/store-size.csv"
           sh tests/runner/node_builders_reference.sh "$vectors" > "$vectors/reference.txt"
           sh tests/runner/api_builder_status_reference.sh "$vectors/api-builder-status.bin" > "$vectors/builder-status-reference.txt"
           sh tests/runner/app_store_slot_reference.sh "$vectors" > "$vectors/app-store-slot-reference.txt"
@@ -161,8 +162,9 @@ jobs:
           sh tests/runner/finalized_slot_reference.sh "$vectors" > "$vectors/finalized-slot-reference.txt"
           sh tests/runner/seen_key_room_reference.sh "$vectors/seen-key-room.csv" > "$vectors/seen-key-room-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt"
+          sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -221,6 +223,23 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh ${{ matrix.os }}-${{ matrix.isa }}
+      - name: Preserve the exact build for the proof checker
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          tar -czf "$RUNNER_TEMP/$target.tar.gz" "build/$target"
+          if [ "$target" = linux-x86_64 ]; then
+            docker run --rm lantern-build tar -C /opt/llvm/bin -czf - \
+              ar llvm-ar llvm-nm llvm-objcopy llvm-objdump > "$RUNNER_TEMP/llvm-tools.tar.gz"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: proof-input-${{ matrix.os }}-${{ matrix.isa }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.os }}-${{ matrix.isa }}.tar.gz
+            ${{ runner.temp }}/llvm-tools.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
       - name: Bind App and Node fork call sites and build the guarded runner
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -365,9 +384,11 @@ jobs:
             sh tests/runner/finalized_slot.sh bind "$1" > "$dir/finalized-slot-bindings.jsonl"
             sh tests/runner/seen_key_room.sh bind "$1" > "$dir/seen-key-room-bindings.jsonl"
             sh tests/runner/seen_bits_room.sh bind "$1" > "$dir/seen-bits-room-bindings.jsonl"
+            sh tests/runner/store_size.sh bind "$1" > "$dir/store-size-bindings.jsonl"
             sh tests/runner/finalized_slot.sh build "$1"
             sh tests/runner/seen_key_room.sh build "$1"
             sh tests/runner/seen_bits_room.sh build "$1"
+            sh tests/runner/store_size.sh build "$1"
             python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$1" --write-bodies \
               --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
             sh tests/runner/api_builder_status.sh build "$1"
@@ -440,13 +461,16 @@ jobs:
             build/linux-${{ matrix.isa }}/finalized-slot
             build/linux-${{ matrix.isa }}/seen-key-room
             build/linux-${{ matrix.isa }}/seen-bits-room
+            build/linux-${{ matrix.isa }}/store-size
             build/linux-${{ matrix.isa }}/finalized-slot-callers-*
             build/linux-${{ matrix.isa }}/finalized-slot-*.bin
             build/linux-${{ matrix.isa }}/seen-key-room.bin
             build/linux-${{ matrix.isa }}/seen-bits-room.bin
+            build/linux-${{ matrix.isa }}/store-size-*.bin
             build/linux-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-key-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/linux-${{ matrix.isa }}/store-size-bindings.jsonl
             build/linux-${{ matrix.isa }}/api-builder-status
             build/linux-${{ matrix.isa }}/api-builder-status-*.bin
             build/linux-${{ matrix.isa }}/api-builder-status-bindings.jsonl
@@ -510,13 +534,16 @@ jobs:
             build/windows-${{ matrix.isa }}/finalized-slot.exe
             build/windows-${{ matrix.isa }}/seen-key-room.exe
             build/windows-${{ matrix.isa }}/seen-bits-room.exe
+            build/windows-${{ matrix.isa }}/store-size.exe
             build/windows-${{ matrix.isa }}/finalized-slot-callers-*.exe
             build/windows-${{ matrix.isa }}/finalized-slot-*.bin
             build/windows-${{ matrix.isa }}/seen-key-room.bin
             build/windows-${{ matrix.isa }}/seen-bits-room.bin
+            build/windows-${{ matrix.isa }}/store-size-*.bin
             build/windows-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-key-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/windows-${{ matrix.isa }}/store-size-bindings.jsonl
             build/windows-${{ matrix.isa }}/api-builder-status.exe
             build/windows-${{ matrix.isa }}/api-builder-status-*.bin
             build/windows-${{ matrix.isa }}/api-builder-status-bindings.jsonl
@@ -583,10 +610,109 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: build-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/
+          if-no-files-found: error
+
+  # Share the same Xcode-linked applications and runners between the proof
+  # checks and every vector job for the corresponding architecture.
+  link-macos:
+    needs: build-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { isa: arm64, runs-on: macos-15 }
+          - { isa: x86_64, runs-on: macos-15-intel }
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: 'build-macos-${{ matrix.isa }}', path: 'build/macos-${{ matrix.isa }}' }
+      - name: Link both presets and all runner variants
+        run: |
+          platform/macos/link-runner.sh ${{ matrix.isa }} build/macos-${{ matrix.isa }}
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/macos-${{ matrix.isa }}.tar.gz" build/macos-${{ matrix.isa }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: proof-input-macos-${{ matrix.isa }}
+          path: ${{ runner.temp }}/macos-${{ matrix.isa }}.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+
+  # Only reports from this run may reach the generated proof cells.
+  proofs:
+    needs: [build, link-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      LEAN_NUM_THREADS: 3
+      MATHLIB_NO_CACHE_ON_UPDATE: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Make room for the Lean toolchain, proof objects and seven native builds
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h .
+      - name: Install pinned Lean
+        run: |
+          toolchain=$(cat lean-toolchain)
+          version=${toolchain#leanprover/lean4:v}
+          tool_dir="$RUNNER_TEMP/proof-lean"
+          if [ ! -x "$tool_dir/bin/lean" ]; then
+            archive="$RUNNER_TEMP/lean.tar.zst"
+            curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
+            mkdir -p "$tool_dir"
+            tar --zstd -xf "$archive" --strip-components=1 -C "$tool_dir"
+            rm "$archive"
+          fi
+          "$tool_dir/bin/lean" --version | grep -F "version $version,"
+          echo "$tool_dir/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: proof-input-*
+          path: ${{ runner.temp }}/proof-inputs
+          merge-multiple: true
+      - name: Identify the exact inputs and load the pinned LLVM tools
+        run: |
+          inputs="$RUNNER_TEMP/proof-inputs"
+          mkdir -p "$RUNNER_TEMP/llvm" build/verification
+          tar -xzf "$inputs/llvm-tools.tar.gz" -C "$RUNNER_TEMP/llvm"
+          echo "$RUNNER_TEMP/llvm" >> "$GITHUB_PATH"
+          git rev-parse HEAD > build/verification/revision
+          for target in linux-{x86_64,arm64,riscv64} windows-{x86_64,arm64} macos-{x86_64,arm64}; do
+            tar -xzf "$inputs/$target.tar.gz"
+            test -s "build/$target/functions.txt"
+            test -s "build/$target/calls.txt"
+            find "build/$target" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+          done > build/verification/build.sha256
+          python3 -I platform/check.py --docs build/*/functions.txt
+      - name: Check pinned sources and build the common Lean modules
+        run: |
+          platform/deps.sh
+          python3 -I tests/runner/prepare_bridge.py
+          lake env lean --version
+          python3 -I tests/runner/check_ethlib.py
+          python3 -I tests/runner/check_proofs.py check base
+      - name: Replay all registered proofs against every supported OS
+        run: |
+          # Run one fresh kernel at a time to bound peak memory.
+          for isa in x86_64 arm64 riscv64; do
+            python3 -I tests/runner/check_proofs.py check "$isa"
+            test -s "build/verification/$isa/artifacts.json"
+            test -s "build/verification/proofs-$isa.json"
+          done
+          sha256sum --quiet -c build/verification/build.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: equal-reports
           path: |
-            build/macos-${{ matrix.isa }}/
-            !build/macos-${{ matrix.isa }}/mainnet/
-            !build/macos-${{ matrix.isa }}/minimal/
+            build/verification/revision
+            build/verification/build.sha256
+            build/verification/proofs-*.json
+            build/verification/*/artifacts.json
+          if-no-files-found: error
 
   # Check that the docs and the code name the same functions, with the functions of
   # all 7 targets (platform/check.py; ARCHITECTURE.md sections 5 and 11).
@@ -723,6 +849,7 @@ jobs:
           sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/node_eth1_check.sh run "$target"
@@ -1114,6 +1241,7 @@ jobs:
           sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/node_eth1_check.sh run "$target"
@@ -1168,7 +1296,7 @@ jobs:
   # GitHub runs at most 5 macOS jobs at once (Actions limits, Team plan), so the longest start first:
   # largest first, by the Run vectors times of the CI run of 2026-11-24 (minutes in the comments).
   macos:
-    needs: [key, vectors, build-macos, node-builders-reference]
+    needs: [key, vectors, link-macos, node-builders-reference]
     strategy:
       fail-fast: false
       matrix:
@@ -1194,7 +1322,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with: { name: 'build-macos-${{ matrix.isa }}', path: 'build/macos-${{ matrix.isa }}' }
+        with: { name: 'proof-input-macos-${{ matrix.isa }}', path: '${{ runner.temp }}/linked' }
+      - name: Unpack the linked runners
+        run: tar -xzf "$RUNNER_TEMP/linked/macos-${{ matrix.isa }}.tar.gz"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: vectors
@@ -1207,8 +1337,7 @@ jobs:
           LANTERN_FUZZ_SEED: ${{ github.run_number }}
         run: |
           set -o pipefail
-          tests/runner/macos.sh vectors | tee results-macos-${{ matrix.isa }}-${{ matrix.fork }}.txt
-      # macos.sh links the applications and runners from the downloaded archives.
+          tests/runner/run.sh build/macos-${{ matrix.isa }} vectors | tee results-macos-${{ matrix.isa }}-${{ matrix.fork }}.txt
       - if: matrix.fork == 'phase0'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with: { name: app-fork-reference, path: '${{ runner.temp }}/app-fork-reference' }
@@ -1381,9 +1510,11 @@ jobs:
           sh tests/runner/finalized_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/finalized-slot-bindings.jsonl"
           sh tests/runner/seen_key_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-key-room-bindings.jsonl"
           sh tests/runner/seen_bits_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-bits-room-bindings.jsonl"
+          sh tests/runner/store_size.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/store-size-bindings.jsonl"
           sh tests/runner/finalized_slot.sh build "$target"
           sh tests/runner/seen_key_room.sh build "$target"
           sh tests/runner/seen_bits_room.sh build "$target"
+          sh tests/runner/store_size.sh build "$target"
           python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --write-bodies --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
           sh tests/runner/api_builder_status.sh build "$target"
@@ -1396,6 +1527,7 @@ jobs:
           sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
@@ -1417,6 +1549,7 @@ jobs:
             build/macos-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-key-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/macos-${{ matrix.isa }}/store-size-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-store-slot-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-fork-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-fork-bindings.json
@@ -1578,7 +1711,7 @@ jobs:
   # (ARCHITECTURE.md section 10). On a push to main, commit them when they changed. When
   # main has moved on, the push is skipped: the newer run writes the tables then.
   results:
-    needs: [key, vectors, node-builders-reference, build, build-macos, docs, linux, trusted-setup, devnet, restart, fork, checkpoint, assertoor, sync, differential, validator, windows, macos]
+    needs: [key, vectors, node-builders-reference, build, build-macos, docs, linux, trusted-setup, devnet, restart, fork, checkpoint, assertoor, sync, differential, validator, windows, macos, proofs]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
@@ -1586,11 +1719,19 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         continue-on-error: true
         with: { pattern: results-*, path: results, merge-multiple: true }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: needs.proofs.result == 'success'
+        with: { name: equal-reports, path: build/verification }
+      - name: Check the proof report revision
+        if: needs.proofs.result == 'success'
+        run: |
+          test "$(cat build/verification/revision)" = "$(git rev-parse HEAD)"
+          for group in base x86_64 arm64 riscv64; do
+            test -s "build/verification/proofs-$group.json"
+          done
       - name: Write the tick tables
         run: python3 -I tests/runner/tick_tables.py results
       - name: Write the verification heatmap

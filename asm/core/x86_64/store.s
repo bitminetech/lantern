@@ -4,20 +4,20 @@
  */
 
 LEAF lantern_store_size
-    mov     (%rdi), %rax                    # nodes
+    mov     StoreRoom_validators(%rdi), %r8
+    mov     %r8, %rcx
+    shr     $59, %rcx
+    jnz     9f
+    shl     $5, %r8
+    mov     StoreRoom_nodes(%rdi), %rax
     mov     $BlockNode__mem, %ecx
     mul     %rcx
     jc      9f
-    mov     8(%rdi), %rcx                   # validators * StoreValidator__mem fits
-    mov     %rcx, %rdx
-    shr     $59, %rdx
-    jnz     9f
-    shl     $5, %rcx
-    add     %rcx, %rax
+    add     %rax, %r8
     jc      9f
-    add     $STORE_FIXED, %rax
+    add     $STORE_FIXED, %r8
     jc      9f
-    mov     %rax, (%rsi)
+    mov     %r8, (%rsi)
     RETURN_OK
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     ret

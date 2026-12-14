@@ -1030,6 +1030,8 @@ LOCAL_FUNCTION lantern_app_start
 5:  lea     APP_STORE_ROOM(%rbx), %rdi
     lea     L(%rsp), %rsi
     CALL_GLOBAL lantern_store_size
+    test    %rax, %rax
+    jnz     95f
     mov     $APP_STORE, %edi
     mov     L(%rsp), %rsi
     call    lantern_app_alloc

@@ -113,6 +113,7 @@ import LanternModels.ARM64.lantern_seen_key_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
+import LanternModels.ARM64.lantern_store_sizeImage
 import LanternModels.ARM64.lantern_u256_loImage
 import LanternModels.ARM64.lantern_update_checkpointsImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_builder_indexImage
@@ -398,6 +399,9 @@ import LanternProofs.ARM64.lantern_sha256_at.Guards
 import LanternProofs.ARM64.lantern_sha256_at.Linked
 import LanternProofs.ARM64.lantern_sha256_at.Prepare
 import LanternProofs.ARM64.lantern_sha256_short.Equal
+import LanternProofs.ARM64.lantern_store_size.Equal
+import LanternProofs.ARM64.lantern_store_size.Execution
+import LanternProofs.ARM64.lantern_store_size.Replay
 import LanternProofs.ARM64.lantern_u256_lo.Equal
 import LanternProofs.ARM64.lantern_update_checkpoints.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_builder_index.Equal
