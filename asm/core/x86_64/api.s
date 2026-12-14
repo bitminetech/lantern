@@ -1072,19 +1072,22 @@ LOCAL_FUNCTION lantern_api_validators_json
     UNFRAME 32
 END_FUNCTION lantern_api_validators_json
 
-# rax = the API_BUILDER_* of the Builder at rdi with the finalized epoch rsi (beacon-APIs
-# BuilderStatus): exited with a withdrawable_epoch below FAR_FUTURE_EPOCH, else active when
-# is_active_builder holds (deposit_epoch below the finalized epoch), else pending. A leaf. Uses rax.
+# Read a portable 96-byte Builder and the finalized epoch word; write the API_BUILDER_* word.
+# rdi = builder, rsi = finalized epoch pointer, rdx = output. Return call status zero.
 LOCAL_FUNCTION lantern_api_builder_status
     UNWIND_END_PROLOGUE
-    mov     $API_BUILDER_EXITED, %eax
-    cmpq    $-1, 88(%rdi)                   # withdrawable_epoch
-    jne     9f
-    mov     $API_BUILDER_ACTIVE, %eax
-    cmp     %rsi, 80(%rdi)                  # deposit_epoch
-    jb      9f
+    mov     88(%rdi), %rcx                  # withdrawable_epoch
+    mov     80(%rdi), %r8                   # deposit_epoch
+    mov     (%rsi), %r9
     mov     $API_BUILDER_PENDING, %eax
-9:  ret
+    cmp     %r9, %r8
+    setb    %al                            # API_BUILDER_ACTIVE iff deposit_epoch < epoch
+    mov     $API_BUILDER_EXITED, %r8d
+    cmp     $-1, %rcx
+    cmovne  %r8, %rax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_api_builder_status
 
 # The item of the Builder at rdi, of the index rsi and the API_BUILDER_* rdx (lantern_node_builders'
@@ -1168,9 +1171,12 @@ LOCAL_FUNCTION lantern_api_builders_json
     add     (NodeEvent_api + 16 + 48)(%rbp), %rdi
     add     16(%rsp), %rdi
     mov     %rdi, (%rsp)
-    mov     (NodeEvent_api + 16 + 24)(%rbp), %rsi
+    lea     (NodeEvent_api + 16 + 24)(%rbp), %rsi
+    lea     8(%rsp), %rdx
     call    lantern_api_builder_status
-    mov     %rax, 8(%rsp)
+    test    %rax, %rax
+    jnz     9f
+    mov     8(%rsp), %rax
     mov     (NodeEvent_api + 16 + 8)(%rbp), %rdx
     test    %rdx, %rdx
     jz      3f

@@ -3911,6 +3911,45 @@
             "LanternProofs.RISCV64.lantern_node_pending.Placement"
           ]
         }
+      },
+      "lantern_api_builder_status": {
+        "contract": "Lantern.Reference.ApiBuilderStatus",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_api_builder_status.equal",
+          "step_bound": "Lantern.X86_64.lantern_api_builder_status.stepBound",
+          "machine": "Lantern.X86_64.lantern_api_builder_status.machine",
+          "public_trace": "Lantern.X86_64.lantern_api_builder_status.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_api_builder_status.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_api_builder_status.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_api_builder_status.Equal",
+            "LanternProofs.X86_64.lantern_api_builder_status.Placement"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_api_builder_status.equal",
+          "step_bound": "Lantern.ARM64.lantern_api_builder_status.stepBound",
+          "machine": "Lantern.ARM64.lantern_api_builder_status.machine",
+          "public_trace": "Lantern.ARM64.lantern_api_builder_status.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_api_builder_status.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_api_builder_status.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_api_builder_status.Equal",
+            "LanternProofs.ARM64.lantern_api_builder_status.Placement"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_api_builder_status.equal",
+          "step_bound": "Lantern.RISCV64.lantern_api_builder_status.stepBound",
+          "machine": "Lantern.RISCV64.lantern_api_builder_status.machine",
+          "public_trace": "Lantern.RISCV64.lantern_api_builder_status.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_api_builder_status.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_api_builder_status.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_api_builder_status.Equal",
+            "LanternProofs.RISCV64.lantern_api_builder_status.Placement"
+          ]
+        }
       }
     }
   }

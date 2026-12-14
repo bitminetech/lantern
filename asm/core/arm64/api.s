@@ -1104,23 +1104,22 @@ LOCAL_FUNCTION lantern_api_validators_json
 END_FUNCTION lantern_api_validators_json
 
 /*
- * x0 = the API_BUILDER_* of the Builder at x0 with the finalized epoch x1 (beacon-APIs BuilderStatus):
- * exited with a withdrawable_epoch below FAR_FUTURE_EPOCH, else active when is_active_builder holds
- * (deposit_epoch below the finalized epoch), else pending. A leaf. Uses x9.
+ * Read a portable 96-byte Builder and the finalized epoch word; write the API_BUILDER_* word.
+ * x0 = builder, x1 = finalized epoch pointer, x2 = output. Return call status zero.
  */
 LOCAL_FUNCTION lantern_api_builder_status
     UNWIND_END_PROLOGUE
     ldr     x9, [x0, #88]                   /* withdrawable_epoch */
+    ldr     x10, [x0, #80]                  /* deposit_epoch */
+    ldr     x11, [x1]
+    cmp     x10, x11
+    cset    x10, lo                         /* API_BUILDER_ACTIVE iff deposit_epoch < epoch */
+    mov     x11, #API_BUILDER_EXITED
     cmn     x9, #1
-    b.ne    2f
-    ldr     x9, [x0, #80]                   /* deposit_epoch */
-    cmp     x9, x1
-    mov     x0, #API_BUILDER_ACTIVE
-    b.lo    9f
-    mov     x0, #API_BUILDER_PENDING
+    csel    x10, x10, x11, eq
+    str     x10, [x2]
+    mov     x0, #0
     ret
-2:  mov     x0, #API_BUILDER_EXITED
-9:  ret
 END_FUNCTION lantern_api_builder_status
 
 /*
@@ -1211,9 +1210,11 @@ LOCAL_FUNCTION lantern_api_builders_json
     madd    x0, x10, x13, x11
     add     x0, x20, x0
     str     x0, [sp, #24]
-    ldr     x1, [x9, #24]
+    add     x1, x9, #24
+    add     x2, sp, #32
     bl      lantern_api_builder_status
-    str     x0, [sp, #32]
+    cbnz    x0, 9f
+    ldr     x0, [sp, #32]
     ldr     x9, [sp, #16]
     ldr     x12, [x9, #8]
     cbz     x12, 3f

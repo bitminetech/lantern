@@ -2,6 +2,7 @@
 import LanternModels.RISCV64
 import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
+import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
@@ -124,6 +125,14 @@ import LanternProofs.RISCV64.lantern_all_zero.Execution
 import LanternProofs.RISCV64.lantern_all_zero.Fetch
 import LanternProofs.RISCV64.lantern_all_zero.Replay
 import LanternProofs.RISCV64.lantern_all_zero.Retire
+import LanternProofs.RISCV64.lantern_api_builder_status.Equal
+import LanternProofs.RISCV64.lantern_api_builder_status.Execution
+import LanternProofs.RISCV64.lantern_api_builder_status.Fetch
+import LanternProofs.RISCV64.lantern_api_builder_status.Placement
+import LanternProofs.RISCV64.lantern_api_builder_status.Replay
+import LanternProofs.RISCV64.lantern_api_builder_status.Retire
+import LanternProofs.RISCV64.lantern_api_builder_status.Symbolic
+import LanternProofs.RISCV64.lantern_api_builder_status.Witness
 import LanternProofs.RISCV64.lantern_base64url.Decode
 import LanternProofs.RISCV64.lantern_base64url.Equal
 import LanternProofs.RISCV64.lantern_base64url.Loop

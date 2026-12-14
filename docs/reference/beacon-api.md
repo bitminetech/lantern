@@ -3279,45 +3279,79 @@ lantern_api_builder_item(builder, index, status)
 
 ## Function `lantern_api_builder_status`
 
-The API status of a builder.
+Classifies one builder for the Beacon API using the finalized checkpoint epoch.
 
 ### Signature
 
 ```
-lantern_api_builder_status(builder, epoch) -> status
+lantern_api_builder_status(builder, finalized_epoch, builder_status) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `builder` | input | the SSZ bytes of a `Builder` |
-| `epoch` | input | u64 in a register: the finalized epoch |
+| `builder` | input | 96-byte portable `Builder` |
+| `finalized_epoch` | input | little-endian u64 |
+| `builder_status` | output | little-endian u64 containing an `API_BUILDER_*` value |
+
+### Returns
+
+- `LANTERN_OK` (0) for every admissible call. The builder's status is written to `builder_status`.
+
+### Caller must
+
+- Supply an 8-byte-aligned pointer to the full accessible 96-byte Builder record. The bytes are the 48-byte public key at offset 0, u8 version at 48, 20-byte execution address at 49, padding at 69–71, then little-endian u64 balance at 72, deposit epoch at 80 and withdrawable epoch at 88.
+- Supply separate 8-byte-aligned pointers to the full readable finalized epoch and the full writable output word. The two read-only input ranges may overlap.
+- Keep the three full extents within the address space. Keep the output disjoint from both input ranges, executable code, constants and the callee's stack. Keep the input ranges stable for the whole call and exclude concurrent access to the output.
+- Enter with the core ABI stack and return target valid. The sole caller borrows the Builder at the current state-relative position and the finalized epoch from the current cursor. It supplies its own aligned stack word for the result.
 
 ### Function does
 
-- Returns the API_BUILDER_* of the builder (the `BuilderStatus` of beacon-APIs v5).
-- `API_BUILDER_EXITED`: a `withdrawable_epoch` below FAR_FUTURE_EPOCH.
-- Else `API_BUILDER_ACTIVE`: is_active_builder holds, a `deposit_epoch` below `epoch`.
-- Else `API_BUILDER_PENDING`.
+- Writes `API_BUILDER_EXITED` (2) when the withdrawable epoch differs from `FAR_FUTURE_EPOCH`, the maximum u64.
+- Writes `API_BUILDER_ACTIVE` (1) when the withdrawable epoch is `FAR_FUTURE_EPOCH` and the deposit epoch is strictly below the finalized epoch in unsigned order.
+- Writes `API_BUILDER_PENDING` (0) in the remaining cases, including equality at the finalized epoch.
+- Accepts arbitrary pre-call output bytes and Builder padding.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output word or reads its previous bytes.
+- Calls another function, obtains resources, performs system operations or retains any borrow.
+
+### Effects
+
+- Reads the withdrawable epoch, deposit epoch and finalized epoch in that order, then writes the output word once.
+- Treats input values as private. Argument addresses, entry and return addresses, and the stack location are public. The output word is the permitted disclosure. The caller controls when it invokes the helper and who receives that result.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Own stack extent including return address on x86-64 is 8 bytes. ARM64 and RISC-V use zero stack bytes.
+- The leaf retires at most 12 modeled instructions on x86-64, 11 on ARM64 and 12 on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_api_builder_status`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax; a0, t0, t1.
-- Argument order: `builder`, `epoch`.
+- Argument order is `builder`, `finalized_epoch`, `builder_status`.
+
+### Reference
+
+- The pinned definition of the six [Builder fields](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Builder.lean#L30-L43).
+- The pinned [BuilderStatus.Holds](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/BeaconApi/Validators.lean#L191-L203) and [builderStatus](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/BeaconApi/Validators.lean#L206-L213) at a valid builder index.
+- The local [portable layout and output adapter](../../lean/Reference/LanternReference/ApiBuilderStatus.lean) proves agreement with both pinned definitions.
+
+### Proofs
+
+- `equal` gives the reference result, exact access footprint, frame and return, bounded completion and modeled ABI preservation for every admissible input. The accompanying trace claims compare actual ordered retired PCs and memory accesses on two calls with the same public geometry.
+- Registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_api_builder_status/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_api_builder_status/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_api_builder_status/Statement.lean).
+- The pinned x86-64 execution model omits the x87 control word. The pinned ARM64 execution model omits FPCR. The runtime ABI harness checks both. The proof uses architectural traces and the baseline instruction profile without a physical timing model.
+- Loader mappings and execution permissions are entry conditions. The [linked-image checker](../../tests/runner/check_api_builder_status_linked.py) binds the caller's argument setup, direct call, status check and result load to the exact leaf bytes. It generates placement certificates from the built executables. The outer JSON stream's full operation and confidentiality are separate obligations.
+
+### Test vectors
+
+- The [guarded ABI runner](../../tests/runner/api_builder_status.c) executes those linked leaf bytes on the shared vectors. Inputs lie at both guarded-page edges, with write protection and an output-canary check.
+- [Generator](../../tests/generator/api_builder_status.py) with independently computed Beacon API outcomes and [Lean replay](../../tests/runner/api_builder_status.lean). The corpus covers all three outcomes, unsigned extrema, adjacent epochs, deposit/finalized equality, exit precedence and nonzero initial output bytes.
 
 ## Function `lantern_api_builders_json`
 
@@ -3339,6 +3373,7 @@ lantern_api_builders_json() -> status
 - Writes the items from the cursor at `NodeEvent_api` + 16 of the event, with `,` between; then `]}` once they are all written.
 - The cursor: +0 the next index, +8 the status bits, +16 the bitmap, +24 the finalized epoch, +32 the items written, +48 the builders, +56 their count, +64 the bytes of one.
 - With a bitmap, only the builders it names; with status bits, only a builder whose status has its bit.
+- Passes the current Builder borrow, the cursor's finalized-epoch word and a separate aligned stack output to `lantern_api_builder_status`. It checks the call status before reading the result word. The bitmap remains relative to the current scratch borrow and the Builder remains relative to the current state borrow.
 
 ### Function never
 

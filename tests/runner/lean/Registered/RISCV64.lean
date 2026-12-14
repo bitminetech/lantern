@@ -224,5 +224,7 @@ import Registered.RISCV64.lantern_is_merge_transition_complete.Statement
 import Registered.RISCV64.lantern_is_merge_transition_complete.Axioms
 import Registered.RISCV64.lantern_node_pending.Statement
 import Registered.RISCV64.lantern_node_pending.Axioms
+import Registered.RISCV64.lantern_api_builder_status.Statement
+import Registered.RISCV64.lantern_api_builder_status.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

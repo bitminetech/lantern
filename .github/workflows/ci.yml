@@ -136,9 +136,11 @@ jobs:
         run: |
           vectors="$RUNNER_TEMP/node-builders-vectors"
           python3 -I tests/generator/node_builders.py "$vectors"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin > SHA256SUMS)
+          python3 -I tests/generator/api_builder_status.py "$vectors/api-builder-status.bin"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin > SHA256SUMS)
           sh tests/runner/node_builders_reference.sh "$vectors" > "$vectors/reference.txt"
-          cat "$vectors/reference.txt"
+          sh tests/runner/api_builder_status_reference.sh "$vectors/api-builder-status.bin" > "$vectors/builder-status-reference.txt"
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -303,6 +305,9 @@ jobs:
             python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$1" \
               --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
             sh tests/runner/node_builders.sh build "$1"
+            python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$1" --write-bodies \
+              --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
+            sh tests/runner/api_builder_status.sh build "$1"
             python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$1" \
               --report "$dir/node-eth1-check-bindings.json" --lean "$dir/node-eth1-check-placement.lean" --bodies "$dir"
             sh tests/runner/node_eth1_check.sh build "$1"
@@ -362,6 +367,10 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/node-size-*
             build/linux-${{ matrix.isa }}/node-builders-*
+            build/linux-${{ matrix.isa }}/api-builder-status
+            build/linux-${{ matrix.isa }}/api-builder-status-*.bin
+            build/linux-${{ matrix.isa }}/api-builder-status-bindings.jsonl
+            build/linux-${{ matrix.isa }}/api-builder-status-placement.lean
             build/linux-${{ matrix.isa }}/node-pending-*
             build/linux-${{ matrix.isa }}/metrics-observe-*
             build/linux-${{ matrix.isa }}/node-eth1-check-*
@@ -406,6 +415,10 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/node-size-*
             build/windows-${{ matrix.isa }}/node-builders-*
+            build/windows-${{ matrix.isa }}/api-builder-status.exe
+            build/windows-${{ matrix.isa }}/api-builder-status-*.bin
+            build/windows-${{ matrix.isa }}/api-builder-status-bindings.jsonl
+            build/windows-${{ matrix.isa }}/api-builder-status-placement.lean
             build/windows-${{ matrix.isa }}/node-pending-*
             build/windows-${{ matrix.isa }}/metrics-observe-*
             build/windows-${{ matrix.isa }}/node-eth1-check-*
@@ -562,6 +575,7 @@ jobs:
           (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/node_eth1_check.sh run "$target"
           sh tests/runner/node_eth1_check.sh mapped "$target"
       - name: Run direct and mapped Node pending vectors
@@ -922,6 +936,7 @@ jobs:
           (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/node_eth1_check.sh run "$target"
           sh tests/runner/node_eth1_check.sh mapped "$target"
       - name: Run direct and mapped Node pending vectors
@@ -1149,9 +1164,13 @@ jobs:
           python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
           sh tests/runner/node_builders.sh build "$target"
+          python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --write-bodies --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
+          sh tests/runner/api_builder_status.sh build "$target"
           (cd "$NODE_BUILDERS_VECTOR_DIR" && shasum -a 256 -c SHA256SUMS)
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --report "$dir/node-eth1-check-bindings.json" --lean "$dir/node-eth1-check-placement.lean" --bodies "$dir"
           sh tests/runner/node_eth1_check.sh build "$target"
@@ -1165,6 +1184,8 @@ jobs:
           name: node-builders-bindings-macos-${{ matrix.isa }}
           path: |
             build/macos-${{ matrix.isa }}/node-builders-bindings.json
+            build/macos-${{ matrix.isa }}/api-builder-status-bindings.jsonl
+            build/macos-${{ matrix.isa }}/api-builder-status-placement.lean
             build/macos-${{ matrix.isa }}/node-builders-placement.lean
             build/macos-${{ matrix.isa }}/node-eth1-check-bindings.json
             build/macos-${{ matrix.isa }}/node-eth1-check-placement.lean
