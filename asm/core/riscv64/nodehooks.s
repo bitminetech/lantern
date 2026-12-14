@@ -7490,21 +7490,31 @@ LOCAL_FUNCTION lantern_e1v_match
     ret
 END_FUNCTION lantern_e1v_match
 
-# a0 = 1 when the 72 bytes at a0 and a1 are equal, else 0. Uses t0-t3.
+/* Compare 72 public bytes. Write the equality flag through the third pointer. */
 LOCAL_FUNCTION lantern_e1v_same
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     li      t2, 0
-1:  add     t3, a0, t2
-    ld      t0, 0(t3)
-    add     t3, a1, t2
-    ld      t1, 0(t3)
+1:  add     t0, a0, t2
+    ld      t0, 0(t0)
+    add     t1, a1, t2
+    ld      t1, 0(t1)
     bne     t0, t1, 9f
     addi    t2, t2, 8
-    li      t3, Eth1Data__mem
-    bltu    t2, t3, 1b
-    li      a0, 1
+    li      t0, Eth1Data__mem
+    bltu    t2, t0, 1b
+    li      t0, 1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-9:  li      a0, 0
+    .option push
+    .option norvc
+9:  li      t0, 0
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_e1v_same
 
@@ -7636,7 +7646,9 @@ SPEC_FUNCTION node_produce_eth1
     add     a0, s8, t0
     mul     t2, s10, t1
     add     a1, s8, t2
+    addi    a2, sp, (L + 232)
     call    lantern_e1v_same
+    ld      a0, (L + 232)(sp)
     bnez    a0, 7f
     ld      t0, (L + 32)(sp)
     addi    t0, t0, 1
@@ -7651,7 +7663,9 @@ SPEC_FUNCTION node_produce_eth1
     add     a0, s8, t0
     mul     t2, s10, t1
     add     a1, s8, t2
+    addi    a2, sp, (L + 232)
     call    lantern_e1v_same
+    ld      a0, (L + 232)(sp)
     ld      t0, (L + 24)(sp)
     add     t0, t0, a0
     sd      t0, (L + 24)(sp)
@@ -7679,7 +7693,9 @@ SPEC_FUNCTION node_produce_eth1
 8:  beqz    s9, 81f
     mv      a0, s8
     mv      a1, s7
+    addi    a2, sp, (L + 232)
     call    lantern_e1v_same
+    ld      a0, (L + 232)(sp)
     ld      t0, (L + 24)(sp)
     add     t0, t0, a0
     sd      t0, (L + 24)(sp)
@@ -8031,21 +8047,31 @@ END_FUNCTION lantern_produce_takes_slashing
 .endif
 .set PB_ATT_FIXED, 228 + PB_ATT_COMMITTEE
 
-/* a0 = 1 when the 128 bytes at a0 and a1 (each 8-aligned) are equal, else 0. Uses t0-t2. */
+/* Compare 128 public bytes. Write the equality flag through the third pointer. */
 LOCAL_FUNCTION lantern_produce_same_data
     UNWIND_END_PROLOGUE
-    li      t0, 0
-1:  add     t1, a0, t0
+    .option push
+    .option norvc
+    li      t2, 0
+1:  add     t0, a0, t2
+    ld      t0, 0(t0)
+    add     t1, a1, t2
     ld      t1, 0(t1)
-    add     t2, a1, t0
-    ld      t2, 0(t2)
-    bne     t1, t2, 2f
-    addi    t0, t0, 8
-    li      t1, 128
-    bltu    t0, t1, 1b
-    li      a0, 1
+    bne     t0, t1, 9f
+    addi    t2, t2, 8
+    li      t0, 128
+    bltu    t2, t0, 1b
+    li      t0, 1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-2:  li      a0, 0
+    .option push
+    .option norvc
+9:  li      t0, 0
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_produce_same_data
 
@@ -8124,7 +8150,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     a1, s3, a1
     ld      a0, (L + 8)(sp)
     sd      t2, (L + 16)(sp)
+    addi    a2, sp, (L + 120)
     call    lantern_produce_same_data
+    ld      a0, (L + 120)(sp)
     ld      t2, (L + 16)(sp)
     beqz    a0, 25f
     ld      t4, 0(s4)
@@ -8219,7 +8247,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     ld      t1, (L + 24)(sp)
     bne     t0, t1, 65f
     mv      a0, s6
+    addi    a2, sp, (L + 120)
     call    lantern_produce_same_data
+    ld      a0, (L + 120)(sp)
     beqz    a0, 65f
     li      t0, DraftAggregate__mem
     mul     a1, s1, t0

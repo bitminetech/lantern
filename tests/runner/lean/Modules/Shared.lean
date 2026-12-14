@@ -32,6 +32,7 @@ import LanternReference.ComputeStartSlotAtEpoch
 import LanternReference.ComputeSubnetForBlobSidecar
 import LanternReference.ComputeSubnetForDataColumnSidecar
 import LanternReference.ComputeTimeAtSlot
+import LanternReference.ConsensusEquality
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
@@ -40,6 +41,7 @@ import LanternReference.DbSize
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Hash2
+import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedSlot
@@ -129,6 +131,7 @@ import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.OnTickPerSlot
+import LanternReference.ProduceSameData
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize

@@ -4223,37 +4223,59 @@ Whether two Eth1Data values are equal.
 ### Signature
 
 ```
-lantern_e1v_same(a, b) -> flag
+lantern_e1v_same(a, b, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `a` | input | 72 bytes |
-| `b` | input | 72 bytes |
+| `a` | input | pointer to 72 bytes of `Eth1Data` |
+| `b` | input | pointer to 72 bytes of `Eth1Data` |
+| `out` | output | pointer to an eight-byte equality flag |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on both equality and inequality.
+
+### Caller must
+
+- Provide eight-byte-aligned, non-wrapping spans of 72 readable bytes at each input and eight writable bytes at `out`. The two inputs may overlap. Keep the output separate from both inputs, the code and the return address.
+- Keep all three spans live and synchronize access through return. All addresses and input bytes are public.
 
 ### Function does
 
-- Returns 1 when the 72 bytes are equal, else 0.
+- Compare consecutive little-endian words in order. Stop on the first difference or after all 9 words. Write a little-endian 64-bit 1 for equality or 0 for inequality.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_e1v_same`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, t0 to t3.
-- Argument order: `a`, `b`.
+- Symbol: `lantern_e1v_same`, local to the fork object.
+- Convention: the core ABI for each ISA.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0 through x2 on ARM64 and a0 through a2 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0 and x9 through x11 on ARM64 and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`E1vSame.spec`](../../lean/Reference/LanternReference/E1vSame.lean) compares two pinned ETHLIB [`Eth1Data`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Misc.lean) values. [The shared proof](../../lean/Reference/LanternReference/ConsensusEquality.lean) relates roots and unsigned scalars to their little-endian memory representation.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_e1v_same/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_e1v_same/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_e1v_same/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on public input data. The caller establishes the memory, lifetime and synchronization requirements. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_consensus_equality_linked.py) bind both presets and all fork bodies, including each direct call, the output address and the flag reload. The [vectors](../../tests/runner/consensus_equality.c) cover equal copies, identical pointers and differences at every byte position.
 
 ## Function `lantern_node_act`
 
@@ -12039,37 +12061,59 @@ Whether two AttestationData values are equal.
 ### Signature
 
 ```
-lantern_produce_same_data(a, b) -> flag
+lantern_produce_same_data(a, b, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `a` | input | 128 bytes |
-| `b` | input | 128 bytes |
+| `a` | input | pointer to 128 bytes of `AttestationData` |
+| `b` | input | pointer to 128 bytes of `AttestationData` |
+| `out` | output | pointer to an eight-byte equality flag |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on both equality and inequality.
+
+### Caller must
+
+- Provide eight-byte-aligned, non-wrapping spans of 128 readable bytes at each input and eight writable bytes at `out`. The two inputs may overlap. Keep the output separate from both inputs, the code and the return address.
+- Keep all three spans live and synchronize access through return. All addresses and input bytes are public.
 
 ### Function does
 
-- Returns 1 when the 128 bytes are equal, else 0.
+- Compare consecutive little-endian words in order. Stop on the first difference or after all 16 words. Write a little-endian 64-bit 1 for equality or 0 for inequality.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is eight bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_produce_same_data`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x12; rax, rcx, rdx; a0, t0 to t2.
-- Argument order: `a`, `b`.
+- Symbol: `lantern_produce_same_data`, local to the fork object.
+- Convention: the core ABI for each ISA.
+- The three pointers arrive in rdi, rsi and rdx on x86-64, x0 through x2 on ARM64 and a0 through a2 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0 and x9 through x11 on ARM64 and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`ProduceSameData.spec`](../../lean/Reference/LanternReference/ProduceSameData.lean) compares two pinned ETHLIB [`AttestationData`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Misc.lean) values. [The shared proof](../../lean/Reference/LanternReference/ConsensusEquality.lean) relates roots and unsigned scalars to their little-endian memory representation.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_same_data/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_same_data/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_same_data/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on public input data. The caller establishes the memory, lifetime and synchronization requirements. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_consensus_equality_linked.py) bind both presets and all fork bodies, including each direct call, the output address and the flag reload. The [vectors](../../tests/runner/consensus_equality.c) cover equal copies, identical pointers and differences at every byte position.
 
 ## Function `lantern_produce_slashed`
 

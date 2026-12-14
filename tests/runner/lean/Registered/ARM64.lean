@@ -252,6 +252,10 @@ import Registered.ARM64.lantern_node_max_blobs.Statement
 import Registered.ARM64.lantern_node_max_blobs.Axioms
 import Registered.ARM64.lantern_node_max_blocks.Statement
 import Registered.ARM64.lantern_node_max_blocks.Axioms
+import Registered.ARM64.lantern_e1v_same.Statement
+import Registered.ARM64.lantern_e1v_same.Axioms
+import Registered.ARM64.lantern_produce_same_data.Statement
+import Registered.ARM64.lantern_produce_same_data.Axioms
 import Registered.ARM64.lantern_node_op_fork.Statement
 import Registered.ARM64.lantern_node_op_fork.Axioms
 import Registered.ARM64.lantern_node_seg_end.Statement

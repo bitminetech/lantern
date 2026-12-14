@@ -7198,7 +7198,7 @@ LOCAL_FUNCTION lantern_e1v_match
     ret
 END_FUNCTION lantern_e1v_match
 
-/* x0 = 1 when the 72 bytes at x0 and x1 are equal, else 0. Uses x9-x11. */
+/* Compare 72 public bytes. Write the equality flag through the third pointer. */
 LOCAL_FUNCTION lantern_e1v_same
     UNWIND_END_PROLOGUE
     mov     x11, #0
@@ -7209,9 +7209,13 @@ LOCAL_FUNCTION lantern_e1v_same
     add     x11, x11, #8
     cmp     x11, #Eth1Data__mem
     b.lo    1b
-    mov     x0, #1
+    mov     x9, #1
+    str     x9, [x2]
+    mov     x0, #0
     ret
-9:  mov     x0, #0
+9:  mov     x9, #0
+    str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_e1v_same
 
@@ -7341,7 +7345,9 @@ SPEC_FUNCTION node_produce_eth1
     madd    x0, x10, x11, x26
     madd    x1, x9, x11, x26
     str     x10, [sp, #(L + 24)]
+    add     x2, sp, #(L + 232)
     bl      lantern_e1v_same
+    ldr     x0, [sp, #(L + 232)]
     ldr     x9, [sp, #(L + 32)]
     ldr     x10, [sp, #(L + 24)]
     cbnz    x0, 7f
@@ -7355,7 +7361,9 @@ SPEC_FUNCTION node_produce_eth1
     madd    x0, x10, x11, x26
     madd    x1, x9, x11, x26
     stp     x10, x12, [sp, #(L + 216)]      /* the deposits' slots, free until the vote is known */
+    add     x2, sp, #(L + 232)
     bl      lantern_e1v_same
+    ldr     x0, [sp, #(L + 232)]
     ldp     x10, x12, [sp, #(L + 216)]
     ldr     x9, [sp, #(L + 32)]
     add     x12, x12, x0
@@ -7382,7 +7390,9 @@ SPEC_FUNCTION node_produce_eth1
     mov     x0, x26
     mov     x1, x25
     str     x12, [sp, #(L + 24)]
+    add     x2, sp, #(L + 232)
     bl      lantern_e1v_same
+    ldr     x0, [sp, #(L + 232)]
     ldr     x12, [sp, #(L + 24)]
     add     x12, x12, x0
     add     x26, x26, #Eth1Data__mem
@@ -7734,20 +7744,24 @@ END_FUNCTION lantern_produce_takes_slashing
 .endif
 .set PB_ATT_FIXED, 228 + PB_ATT_COMMITTEE
 
-/* x0 = 1 when the 128 bytes at x0 and x1 are equal, else 0. Uses x9-x12. */
+/* Compare 128 public bytes. Write the equality flag through the third pointer. */
 LOCAL_FUNCTION lantern_produce_same_data
     UNWIND_END_PROLOGUE
-    mov     x9, #0
-1:  ldr     x10, [x0, x9]
-    ldr     x11, [x1, x9]
-    cmp     x10, x11
-    b.ne    2f
-    add     x9, x9, #8
-    cmp     x9, #128
+    mov     x11, #0
+1:  ldr     x9, [x0, x11]
+    ldr     x10, [x1, x11]
+    cmp     x9, x10
+    b.ne    9f
+    add     x11, x11, #8
+    cmp     x11, #128
     b.lo    1b
-    mov     x0, #1
+    mov     x9, #1
+    str     x9, [x2]
+    mov     x0, #0
     ret
-2:  mov     x0, #0
+9:  mov     x9, #0
+    str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_produce_same_data
 
@@ -7826,7 +7840,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     madd    x1, x11, x13, x21
     ldr     x0, [sp, #(L + 8)]
     str     x11, [sp, #(L + 16)]
+    add     x2, sp, #(L + 48)
     bl      lantern_produce_same_data
+    ldr     x0, [sp, #(L + 48)]
     ldr     x11, [sp, #(L + 16)]
     cbz     x0, 25f
     ldr     x14, [x22]
@@ -7908,7 +7924,9 @@ LOCAL_FUNCTION lantern_produce_attestations
     stp     x11, x12, [sp, #(L + 32)]
     mov     x0, x24
     mov     x1, x13
+    add     x2, sp, #(L + 48)
     bl      lantern_produce_same_data
+    ldr     x0, [sp, #(L + 48)]
     ldp     x11, x12, [sp, #(L + 32)]
     cbz     x0, 65f
     mov     x13, #DraftAggregate__mem
