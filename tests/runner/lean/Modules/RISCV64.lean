@@ -46,6 +46,7 @@ import LanternModels.RISCV64.lantern_e1_closeImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
 import LanternModels.RISCV64.lantern_e1v_sameImage
 import LanternModels.RISCV64.lantern_finalized_slotImage
+import LanternModels.RISCV64.lantern_find_nodeImage
 import LanternModels.RISCV64.lantern_find_pubkeyImage
 import LanternModels.RISCV64.lantern_get_active_validator_indicesImage
 import LanternModels.RISCV64.lantern_get_balance_after_withdrawalsImage
@@ -178,6 +179,9 @@ import LanternProofs.RISCV64.CryptoCall
 import LanternProofs.RISCV64.E1Close
 import LanternProofs.RISCV64.E1Close.Program
 import LanternProofs.RISCV64.E1Close.Replay
+import LanternProofs.RISCV64.FindNode
+import LanternProofs.RISCV64.FindNode.Program
+import LanternProofs.RISCV64.FindNode.Replay
 import LanternProofs.RISCV64.Helpers
 import LanternProofs.RISCV64.NodeColumnCount
 import LanternProofs.RISCV64.NodeColumnCount.Program
@@ -376,6 +380,7 @@ import LanternProofs.RISCV64.lantern_finalized_slot.Execution
 import LanternProofs.RISCV64.lantern_finalized_slot.Fetch
 import LanternProofs.RISCV64.lantern_finalized_slot.Replay
 import LanternProofs.RISCV64.lantern_finalized_slot.Retire
+import LanternProofs.RISCV64.lantern_find_node.Equal
 import LanternProofs.RISCV64.lantern_find_pubkey.Equal
 import LanternProofs.RISCV64.lantern_get_active_validator_indices.Equal
 import LanternProofs.RISCV64.lantern_get_balance_after_withdrawals.Equal

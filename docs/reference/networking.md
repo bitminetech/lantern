@@ -2838,7 +2838,7 @@ lantern_block_lookup(store, seen, root) -> (node, where, payload_status, slot)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 

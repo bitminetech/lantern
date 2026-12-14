@@ -46,6 +46,7 @@ import LanternModels.X86_64.lantern_e1_closeImage
 import LanternModels.X86_64.lantern_e1_hash2Image
 import LanternModels.X86_64.lantern_e1v_sameImage
 import LanternModels.X86_64.lantern_finalized_slotImage
+import LanternModels.X86_64.lantern_find_nodeImage
 import LanternModels.X86_64.lantern_find_pubkeyImage
 import LanternModels.X86_64.lantern_get_active_validator_indicesImage
 import LanternModels.X86_64.lantern_get_balance_after_withdrawalsImage
@@ -170,6 +171,7 @@ import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.E1Close
+import LanternProofs.X86_64.FindNode
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeFindHandle
@@ -274,6 +276,7 @@ import LanternProofs.X86_64.lantern_e1v_same.Equal
 import LanternProofs.X86_64.lantern_finalized_slot.Equal
 import LanternProofs.X86_64.lantern_finalized_slot.Execution
 import LanternProofs.X86_64.lantern_finalized_slot.Replay
+import LanternProofs.X86_64.lantern_find_node.Equal
 import LanternProofs.X86_64.lantern_find_pubkey.Equal
 import LanternProofs.X86_64.lantern_get_active_validator_indices.Equal
 import LanternProofs.X86_64.lantern_get_balance_after_withdrawals.Equal

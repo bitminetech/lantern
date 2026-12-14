@@ -131,31 +131,35 @@
 
 /* ---------------------------------------------------------------- Nodes */
 
-/* rax = the node of the root at rsi in store rdi, or NODE_NONE. A leaf; uses rcx, rdx, r8-r11. */
+/* Convert a newest-first distance back to the store's zero-based index. */
+.macro FIND_STORE_NODE base
+    lea     (\base)(%rsp), %rdx
+    COPY32  %rdx, %rsi
+    mov     %rdx, %rsi
+    lea     56(%rsi), %rdx
+    mov     (Store_blocks + 8)(%rdi), %rcx
+    add     Store_blocks(%rdi), %rdi
+    mov     %rcx, 32(%rsi)
+    movq    $(-BlockNode__mem), 40(%rsi)
+    xor     %eax, %eax
+    sub     $1, %rcx
+    cmovb   %rax, %rcx
+    imul    $BlockNode__mem, %rcx, %rcx
+    mov     %rcx, 48(%rsi)
+    call    lantern_find_node
+    mov     (\base + 56)(%rsp), %rax
+    mov     (\base + 32)(%rsp), %rcx
+    dec     %rcx
+    sub     %rax, %rcx
+    cmp     $-1, %rax
+    cmovne  %rcx, %rax
+.endm
+
+/* BlockNode table, root and reverse traversal layout, distance or NODE_NONE. */
 LOCAL_FUNCTION lantern_find_node
     UNWIND_END_PROLOGUE
-    PART    %rdx, %rcx, %rdi, Store_blocks
-    mov     (%rsi), %r8
-    mov     8(%rsi), %r9
-    mov     16(%rsi), %r10
-    mov     24(%rsi), %r11
-1:  test    %rcx, %rcx                      # newest first
-    jz      9f
-    dec     %rcx
-    imul    $BlockNode__mem, %rcx, %rax
-    add     %rdx, %rax
-    cmp     (%rax), %r8
-    jne     1b
-    cmp     8(%rax), %r9
-    jne     1b
-    cmp     16(%rax), %r10
-    jne     1b
-    cmp     24(%rax), %r11
-    jne     1b
-    mov     %rcx, %rax
-    ret
-9:  mov     $-1, %rax                       # NODE_NONE
-    ret
+    add     48(%rsi), %rdi
+    ROOT_LOOKUP
 END_FUNCTION lantern_find_node
 
 /*
@@ -233,12 +237,12 @@ SPEC_END get_ancestor
 
 /* Locals: rsp+0 store, rsp+8 out, rsp+16 epoch. */
 SPEC_FUNCTION get_checkpoint_block
-    FRAME 32
+    FRAME (32 + 64)
     mov     %rdi, (%rsp)
     mov     %rcx, 8(%rsp)
     mov     (%rdx), %rdx
     mov     %rdx, 16(%rsp)
-    call    lantern_find_node
+    FIND_STORE_NODE (32)
     cmp     $-1, %rax
     je      8f
     mov     %rax, %rsi
@@ -252,9 +256,9 @@ SPEC_FUNCTION get_checkpoint_block
     mov     8(%rsp), %rcx
     COPY32  %rcx, %rsi
     xor     %eax, %eax
-7:  UNFRAME 32
+7:  UNFRAME (32 + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    UNFRAME 32
+    UNFRAME (32 + 64)
 SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */
@@ -445,7 +449,7 @@ END_FUNCTION lantern_payload_vote
  * rbx store, rbp the node, r12 timely and available.
  */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER 0
+    ENTER (0 + 64)
     mov     %rdi, %rbx
     NODE    %rbp, %rbx, %rsi
     cmpq    $0, BlockNode_payload_verified(%rbp)
@@ -468,7 +472,7 @@ LOCAL_FUNCTION lantern_should_extend_payload
     or      24(%rsi), %rax
     jz      61f
     mov     %rbx, %rdi                      # store.blocks[proposer_root]
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     je      8f
     NODE    %rcx, %rbx, %rax
@@ -478,15 +482,15 @@ LOCAL_FUNCTION lantern_should_extend_payload
     cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)
     sete    %dl
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 60: xor     %edx, %edx
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 61: mov     $1, %edx
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_should_extend_payload
 
 /*
@@ -664,7 +668,7 @@ END_FUNCTION lantern_ptc_vote
  * rbx store, rbp node, r12 status, r13 score, r14 the boosted node.
  */
 LOCAL_FUNCTION lantern_weight
-    ENTER 0
+    ENTER (0 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -679,7 +683,7 @@ LOCAL_FUNCTION lantern_weight
     jne     1f
     xor     %edx, %edx
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 1:  mov     %rbx, %rdi                      # get_attestation_score(store, node, state)
     mov     %rbp, %rsi
     mov     %r12, %rdx
@@ -694,7 +698,7 @@ LOCAL_FUNCTION lantern_weight
     or      24(%rsi), %rax
     jz      6f
     mov     %rbx, %rdi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     je      8f
     mov     %rax, %r14
@@ -748,16 +752,16 @@ LOCAL_FUNCTION lantern_weight
     jc      9f
 6:  mov     %r13, %rdx
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_weight
 .else
 /* rax = status, rdx = get_weight(store rdi, node rsi) with the store's balances. rbx store, rbp node, r12 score. */
 LOCAL_FUNCTION lantern_weight
-    ENTER 0
+    ENTER (0 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     call    lantern_attestation_score
@@ -771,7 +775,7 @@ LOCAL_FUNCTION lantern_weight
     or      24(%rsi), %rax
     jz      6f                              # no proposer_boost_root: the attestation score
     mov     %rbx, %rdi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     je      8f
     NODE    %rcx, %rbx, %rax                # no boost from an INVALIDATED block (optimistic sync)
@@ -795,11 +799,11 @@ LOCAL_FUNCTION lantern_weight
     jc      9f
 6:  mov     %r12, %rdx
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_weight
 .endif
 
@@ -895,7 +899,7 @@ END_FUNCTION lantern_viable_leaf
  * is made); S7 justified node, S8 current epoch.
  */
 LOCAL_FUNCTION lantern_filter_tree
-    ENTER (16 + 16)
+    ENTER ((16 + 16) + 64)
     mov     %rdi, %rbx
     mov     (Store_blocks + 8)(%rbx), %r12
     mov     (%rsi), %rax                    # scratch: the flags at its end
@@ -911,7 +915,7 @@ LOCAL_FUNCTION lantern_filter_tree
     add     %rbx, %r13
     mov     %rbx, %rdi
     lea     (Store_justified_checkpoint + Checkpoint_root)(%rbx), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + (16 + 16))
     cmp     $-1, %rax
     je      8f
     mov     %rax, S7(%rsp)
@@ -1014,13 +1018,13 @@ LOCAL_FUNCTION lantern_filter_tree
 6:  mov     %rbp, %rdx
     mov     S7(%rsp), %rcx
     xor     %eax, %eax
-7:  LEAVE (16 + 16)
+7:  LEAVE ((16 + 16) + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 10: mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 END_FUNCTION lantern_filter_tree
 
 /*
@@ -1031,7 +1035,7 @@ END_FUNCTION lantern_filter_tree
  * r15 the weights; S7 the boosted node. Locals: L the status of the boost.
  */
 LOCAL_FUNCTION lantern_weights
-    ENTER (16 + 16)
+    ENTER ((16 + 16) + 64)
     mov     %rdi, %rbx
     mov     %rsi, %r15
     mov     %rdx, %rbp
@@ -1123,7 +1127,7 @@ LOCAL_FUNCTION lantern_weights
     or      24(%rsi), %rax
     jz      60f
     mov     %rbx, %rdi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + (16 + 16))
     cmp     $-1, %rax
     je      59f
     mov     %rax, S7(%rsp)
@@ -1189,7 +1193,7 @@ LOCAL_FUNCTION lantern_weights
     jmp     48b
 59: movq    $LANTERN_INVALID_UNKNOWN_BLOCK, L(%rsp)
 60: mov     L(%rsp), %rax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 END_FUNCTION lantern_weights
 
 /*
@@ -1355,7 +1359,7 @@ END_FUNCTION lantern_head
  * S9 correct_justified.
  */
 LOCAL_FUNCTION lantern_filter_tree
-    ENTER (16 + 16)
+    ENTER ((16 + 16) + 64)
     mov     %rdi, %rbx
     mov     (Store_blocks + 8)(%rbx), %r12
     mov     (%rsi), %rax                    # scratch: the flags at its end
@@ -1371,7 +1375,7 @@ LOCAL_FUNCTION lantern_filter_tree
     add     %rbx, %r13
     mov     %rbx, %rdi
     lea     (Store_justified_checkpoint + Checkpoint_root)(%rbx), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + (16 + 16))
     cmp     $-1, %rax
     je      8f
     mov     %rax, S7(%rsp)
@@ -1453,13 +1457,13 @@ LOCAL_FUNCTION lantern_filter_tree
 6:  mov     %rbp, %rdx
     mov     S7(%rsp), %rcx
     xor     %eax, %eax
-7:  LEAVE (16 + 16)
+7:  LEAVE ((16 + 16) + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 10: mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 END_FUNCTION lantern_filter_tree
 
 /*
@@ -1470,7 +1474,7 @@ END_FUNCTION lantern_filter_tree
  * node count, r13 nodes, r14 i, S8 the weights. Locals: L the status of the boost.
  */
 LOCAL_FUNCTION lantern_weights
-    ENTER (16 + 16)
+    ENTER ((16 + 16) + 64)
     mov     %rdi, %rbx
     mov     %rsi, S8(%rsp)
     mov     %rdx, %rbp
@@ -1510,7 +1514,7 @@ LOCAL_FUNCTION lantern_weights
     or      24(%rsi), %rax
     jz      4f
     mov     %rbx, %rdi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + (16 + 16))
     cmp     $-1, %rax
     jne     31f
     movq    $LANTERN_INVALID_UNKNOWN_BLOCK, L(%rsp)
@@ -1548,7 +1552,7 @@ LOCAL_FUNCTION lantern_weights
 44: dec     %r14
     jmp     41b
 60: mov     L(%rsp), %rax
-    LEAVE (16 + 16)
+    LEAVE ((16 + 16) + 64)
 END_FUNCTION lantern_weights
 
 /*
@@ -2051,7 +2055,7 @@ SPEC_END get_forkchoice_store
  * status; rdx = the node of the head vote. rbx store, rbp data, r12 target node, r13 head node.
  */
 LOCAL_FUNCTION lantern_validate_attestation
-    ENTER 0
+    ENTER (0 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     (AttestationData_target + Checkpoint_epoch)(%rbp), %rcx
@@ -2072,13 +2076,13 @@ LOCAL_FUNCTION lantern_validate_attestation
     jne     6f
     mov     %rbx, %rdi                      # target.root in store.blocks
     lea     (AttestationData_target + Checkpoint_root)(%rbp), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     je      8f
     mov     %rax, %r12
     mov     %rbx, %rdi                      # beacon_block_root in store.blocks
     lea     AttestationData_beacon_block_root(%rbp), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     je      8f
     mov     %rax, %r13
@@ -2114,20 +2118,20 @@ LOCAL_FUNCTION lantern_validate_attestation
     jb      4f
     mov     %r13, %rdx
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 4:  mov     $LANTERN_INVALID_FUTURE_SLOT, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 5:  mov     $LANTERN_INVALID_ATTESTATION_SLOT, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 6:  mov     $LANTERN_INVALID_ATTESTATION_TARGET, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 10: mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 .if FORK >= FORK_GLOAS
 3:  mov     $LANTERN_INVALID_ATTESTATION, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 .endif
 END_FUNCTION lantern_validate_attestation
 
@@ -2731,7 +2735,7 @@ SPEC_END validate_merge_block
 .set ON_BLOCK_LOCALS, 304
 .endif
 SPEC_FUNCTION on_block
-    ENTER (ON_BLOCK_LOCALS + 16)
+    ENTER ((ON_BLOCK_LOCALS + 16) + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -2752,13 +2756,13 @@ SPEC_FUNCTION on_block
     jnz     7f
     mov     %rbx, %rdi                      # return early if the block is already known
     lea     L(%rsp), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + (ON_BLOCK_LOCALS + 16))
     cmp     $-1, %rax
     jne     8f
     mov     %rbx, %rdi                      # assert block.parent_root in store.block_states
     mov     S7(%rsp), %rsi
     add     $BeaconBlock_parent_root, %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + (ON_BLOCK_LOCALS + 16))
     mov     %rax, S9(%rsp)
     cmp     $-1, %rax
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
@@ -3202,16 +3206,16 @@ SPEC_FUNCTION on_block
     lea     (L + 104)(%rsp), %rdx
     call    lantern_update_checkpoints
 8:  xor     %eax, %eax
-7:  LEAVE (ON_BLOCK_LOCALS + 16)
+7:  LEAVE ((ON_BLOCK_LOCALS + 16) + 64)
 6:  mov     %rax, (%r15)
     xor     %eax, %eax
-    LEAVE (ON_BLOCK_LOCALS + 16)
+    LEAVE ((ON_BLOCK_LOCALS + 16) + 64)
 5:  mov     $LANTERN_INVALID_OVERFLOW, %eax
     jmp     6b
 4:  mov     $LANTERN_NEED_JUSTIFIED_STATE, %eax
-    LEAVE (ON_BLOCK_LOCALS + 16)
+    LEAVE ((ON_BLOCK_LOCALS + 16) + 64)
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE (ON_BLOCK_LOCALS + 16)
+    LEAVE ((ON_BLOCK_LOCALS + 16) + 64)
 SPEC_END on_block
 
 .if FORK >= FORK_GLOAS
@@ -3290,7 +3294,7 @@ END_FUNCTION lantern_boost_committee
  * rbx store, rbp state, r12 payload attestation, r13 left, r14 write, r15 PTC; S7 the node, S8 k.
  */
 LOCAL_FUNCTION lantern_notify_ptc_messages
-    ENTER 0
+    ENTER (0 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rcx, %r14
@@ -3317,7 +3321,7 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     jz      5f
     mov     %rbx, %rdi                      # assert data.beacon_block_root in store.block_states
     lea     (PayloadAttestation_data + PayloadAttestationData_beacon_block_root)(%r12), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     je      8f
     NODE    %rax, %rbx, %rax
@@ -3345,9 +3349,9 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     dec     %r13
     jmp     1b
 6:  xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 END_FUNCTION lantern_notify_ptc_messages
 
 /* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
@@ -3360,7 +3364,7 @@ END_FUNCTION lantern_notify_ptc_messages
  * S9 the IndexedPayloadAttestation, S10 scratch size. Locals: L valid.
  */
 SPEC_FUNCTION on_payload_attestation_message
-    ENTER 16
+    ENTER (16 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     (%rdx), %r12
@@ -3375,7 +3379,7 @@ SPEC_FUNCTION on_payload_attestation_message
     jb      9f
     mov     %rbx, %rdi                      # assert data.beacon_block_root in store.block_states
     lea     (PayloadAttestationMessage_data + PayloadAttestationData_beacon_block_root)(%rbp), %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 16)
     cmp     $-1, %rax
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %ecx
     je      6f
@@ -3443,12 +3447,12 @@ SPEC_FUNCTION on_payload_attestation_message
     mov     $1, %r9d
     call    lantern_ptc_vote
 8:  xor     %eax, %eax
-7:  LEAVE 16
+7:  LEAVE (16 + 64)
 6:  mov     %rcx, (%r15)
     xor     %eax, %eax
-    LEAVE 16
+    LEAVE (16 + 64)
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE (16 + 64)
 10: mov     $LANTERN_INVALID_OVERFLOW, %ecx
     jmp     6b
 SPEC_END on_payload_attestation_message
@@ -3622,7 +3626,7 @@ SPEC_END verify_execution_payload_envelope
 
 /* rbx store, rbp signed envelope, r12 state, r13 options, r14 scratch, r15 result; S7 the node. */
 SPEC_FUNCTION on_execution_payload_envelope
-    ENTER 0
+    ENTER (0 + 64)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -3633,7 +3637,7 @@ SPEC_FUNCTION on_execution_payload_envelope
     PART    %rsi, %rcx, %rbp, SignedExecutionPayloadEnvelope_message
     mov     %rbx, %rdi                      # assert envelope.beacon_block_root in store.block_states
     add     $ExecutionPayloadEnvelope_beacon_block_root, %rsi
-    call    lantern_find_node
+    FIND_STORE_NODE (L + 0)
     cmp     $-1, %rax
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %ecx
     je      6f
@@ -3678,10 +3682,10 @@ SPEC_FUNCTION on_execution_payload_envelope
     mov     BlockNode_payload_parent(%rdx), %rcx
     jmp     2b
 8:  xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE (0 + 64)
 6:  mov     %rcx, (%r15)
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE (0 + 64)
 SPEC_END on_execution_payload_envelope
 .endif
 

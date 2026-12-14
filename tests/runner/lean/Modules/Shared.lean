@@ -52,6 +52,7 @@ import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedSlot
+import LanternReference.FindNode
 import LanternReference.FindPubkey
 import LanternReference.GenesisSize
 import LanternReference.GetActiveValidatorIndices

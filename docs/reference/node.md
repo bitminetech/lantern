@@ -3099,7 +3099,7 @@ lantern_node_publish_check(seen, store, gossip, head, proposer, justified, setti
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 368 bytes on ARM64, 368 bytes on RISC-V.
 
 ### ABI
 

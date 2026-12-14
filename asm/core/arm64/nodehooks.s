@@ -8469,7 +8469,7 @@ SPEC_END node_publish_decode
  * counts of seen's parts (48).
  */
 SPEC_FUNCTION node_publish_check
-    ENTER 208
+    ENTER (208 + 64)
     add     x19, sp, #(L + 128)             /* its inputs, in a table of its own */
     stp     x0, x1, [x19, #NodeGossip_seen]
     ldp     x9, x10, [x2]                   /* the values: time_ms, topic, subnet */
@@ -8479,8 +8479,8 @@ SPEC_FUNCTION node_publish_check
     stp     x3, x4, [x19, #NodeGossip_head]
     stp     x5, x6, [x19, #NodeGossip_justified]
     str     x7, [x19, #NodeGossip_config]
-    ldp     x20, x21, [sp, #(96 + 208)]     /* the ninth to twelfth arguments: block, sidecars, level, scratch */
-    ldp     x22, x23, [sp, #(96 + 208 + 16)]
+    ldp     x20, x21, [sp, #(96 + 272)]     /* the ninth to twelfth arguments: block, sidecars, level, scratch */
+    ldp     x22, x23, [sp, #(96 + 272 + 16)]
     ldr     x26, [x23]
     ldr     x9, [x19, #NodeGossip_seen]     /* the counts of seen's parts, for a check that fails */
     ldr     x10, [x9, #(Seen_keys + 8)]
@@ -8585,7 +8585,7 @@ SPEC_FUNCTION node_publish_check
     b       9f
 7:  str     x26, [x23]
     mov     x0, #LANTERN_OK
-    LEAVE 208
+    LEAVE (208 + 64)
 6:  str     x26, [x23]
     mov     x0, #LANTERN_BUFFER_TOO_SMALL
     b       9f
@@ -8653,7 +8653,7 @@ SPEC_FUNCTION node_publish_check
     ldr     x9, [x20, #8]
     add     x1, x20, x9
     add     x1, x1, #(100 + 16)             /* the envelope's beacon_block_root */
-    bl      lantern_find_node
+    FIND_STORE_NODE (L + 208)
     cmn     x0, #1
     b.eq    7b
     ldr     x9, [x19, #NodeGossip_store]
@@ -8678,7 +8678,7 @@ SPEC_FUNCTION node_publish_check
     add     x1, sp, #(L + 64)
     CALL_GLOBAL lantern_seen_restore
     mov     x0, x24
-    LEAVE 208
+    LEAVE (208 + 64)
 SPEC_END node_publish_check
 
 /*
