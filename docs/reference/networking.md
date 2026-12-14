@@ -3931,21 +3931,71 @@ lantern_seen_add_key(seen, kind, a, b, c)
 
 ## Function `lantern_seen_bits_room`
 
-The free SeenBits entries of seen.
+Compute how many further 320-byte SeenBits records fit before the block region.
 
 ### Signature
 
 ```
-lantern_seen_bits_room(seen) -> entries
+lantern_seen_bits_room(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
+| `view` | input | Pointer to the 24 bytes beginning at byte 24 of [Seen](#type-seen) |
+| `out` | output | Pointer to one writable little-endian u64 |
+
+The view contains three little-endian u64 words in order. They give the bit region offset, the used bit record count and the block region offset. Both offsets are relative to the enclosing Seen.
+
+### Returns
+
+- `LANTERN_OK` (0) after publishing the room.
+
+### Caller must
+
+- Supply a valid Seen, independently establish its extent, and keep the view readable and stable throughout the call. The keys fit before the bits, and used bit records fit before the block region. See the [geometry predicate](../../lean/Reference/LanternReference/SeenBitsRoom.lean) for the other part bounds.
+- Align both pointers to eight bytes. Keep the output disjoint from Seen, code, constants and the callee stack. Hold exclusive write access to the output until return.
+- Meet the core ABI entry and return conditions. The geometry, pointers and free count are public.
 
 ### Function does
+
+- Divides the gap between offsets by 320, rounding down, and subtracts the used count. The result is the largest number of additional complete records that fit.
+- Replaces all eight output bytes. A full bit region produces zero.
+
+### Function never
+
+- Reads a key or a bit record.
+- Writes outside the output word, calls another function, makes an OS call or retains a pointer.
+
+### Effects
+
+- No external effects. The enclosing Seen stays unchanged.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
+- Retired instructions including return: 9 on x86-64 and 10 on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_seen_bits_room`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [ETHLIB Seen](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Seen.lean) defines the logical gossip state. The [adapter](../../lean/Reference/LanternReference/SeenBitsRoom.lean) uses Lantern's local byte layout and ETHLIB checked subtraction and division.
+- The [independent generator](../../tests/generator/seen_bits_room.py) exercises capacity boundaries and padding. The [Lean replay](../../tests/runner/lean/SeenBitsRoomVectors.lean) and [guarded runner](../../tests/runner/seen_bits_room.c) consume the same vectors.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_bits_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_bits_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_bits_room/Statement.lean) cover status, output, memory accesses, frame, modeled ABI, instruction bounds and two-run traces.
+- The [linked checker](../../tests/runner/check_seen_bits_room_linked.py) verifies each fork's call destinations, view displacement, output location, reload and exact body. Enclosing gossip functions have separate proof obligations.
+- The models omit x87 control state and ARM64 FPCR. RISC-V assumes scalar Sail RAM and a mapped two-byte fetch margin beyond the 24-byte body. The loader supplies executable mappings.
+
+## Function does
 
 - Returns the free SeenBits entries.
 

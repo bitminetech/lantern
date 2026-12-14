@@ -633,6 +633,12 @@
 .set SeenKeyRoomView_keys_count, 8
 .set SeenKeyRoomView_bits_offset, 16
 .set SeenKeyRoomView__mem, 24
+
+/* SeenBitsRoomView begins at Seen_bits inside the validated Seen. */
+.set SeenBitsRoomView_bits_offset, 0
+.set SeenBitsRoomView_bits_count, 8
+.set SeenBitsRoomView_blocks_offset, 16
+.set SeenBitsRoomView__mem, 24
 .set SEEN_HASH_M, -0x61C8864F          /* 0xFFFFFFFF9E3779B1: the multiplier of the index hash */
 .set SEEN_KEYS_MAX, 1 << 31            /* most keys of a Seen: a slot holds a position + 1 in a u32 */
 .set SEEN_EPOCHS, 4                    /* lantern_seen_prune keeps the epoch keys of this many epochs, the current one included */

@@ -128,15 +128,17 @@ LOCAL_FUNCTION lantern_seen_key_room
     ret
 END_FUNCTION lantern_seen_key_room
 
-/* rax = the free SeenBits entries of seen rdi. A leaf; uses rcx, rdx. */
+/* SeenBitsRoomView and output u64 pointers. The leaf returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_bits_room
     UNWIND_END_PROLOGUE
-    mov     Seen_blocks(%rdi), %rax
-    sub     Seen_bits(%rdi), %rax
+    mov     SeenBitsRoomView_blocks_offset(%rdi), %rax
+    sub     SeenBitsRoomView_bits_offset(%rdi), %rax
     xor     %edx, %edx
     mov     $SeenBits__mem, %ecx
     div     %rcx
-    sub     (Seen_bits + 8)(%rdi), %rax
+    sub     SeenBitsRoomView_bits_count(%rdi), %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_bits_room
 
@@ -1589,8 +1591,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     (L + 160)(%rsp), %rax
     test    %rax, %rax
     jz      9f
-    mov     %rbx, %rdi
+    lea     Seen_bits(%rbx), %rdi
+    lea     (L + 160)(%rsp), %rsi
     call    lantern_seen_bits_room
+    mov     (L + 160)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -1935,8 +1939,10 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     mov     (L + 208)(%rsp), %rax
     test    %rax, %rax
     jz      9f
-    mov     %rbx, %rdi
+    lea     Seen_bits(%rbx), %rdi
+    lea     (L + 208)(%rsp), %rsi
     call    lantern_seen_bits_room
+    mov     (L + 208)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi

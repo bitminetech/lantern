@@ -138,16 +138,18 @@ LOCAL_FUNCTION lantern_seen_key_room
     ret
 END_FUNCTION lantern_seen_key_room
 
-/* a0 = the free SeenBits entries of seen a0. A leaf; uses a1-a3. */
+/* SeenBitsRoomView and output u64 pointers. The leaf returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_bits_room
     UNWIND_END_PROLOGUE
-    ld      a1, Seen_bits(a0)
-    ld      a2, Seen_blocks(a0)
-    sub     a2, a2, a1
-    li      a3, SeenBits__mem
-    divu    a2, a2, a3
-    ld      a1, (Seen_bits + 8)(a0)
-    sub     a0, a2, a1
+    ld      a2, SeenBitsRoomView_bits_offset(a0)
+    ld      a3, SeenBitsRoomView_blocks_offset(a0)
+    sub     a3, a3, a2
+    li      a2, SeenBits__mem
+    divu    a3, a3, a2
+    ld      a2, SeenBitsRoomView_bits_count(a0)
+    sub     a3, a3, a2
+    sd      a3, 0(a1)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_seen_bits_room
 
@@ -1546,8 +1548,10 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     call    lantern_seen_key_room
     ld      a0, 232(sp)
     beqz    a0, 9f
-    mv      a0, s1
+    addi    a0, s1, Seen_bits
+    addi    a1, sp, 232
     call    lantern_seen_bits_room
+    ld      a0, 232(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_AGGREGATOR_EPOCH
@@ -1873,8 +1877,10 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     call    lantern_seen_key_room
     ld      a0, 264(sp)
     beqz    a0, 9f
-    mv      a0, s1
+    addi    a0, s1, Seen_bits
+    addi    a1, sp, 264
     call    lantern_seen_bits_room
+    ld      a0, 264(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_SYNC_CONTRIBUTION

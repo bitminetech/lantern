@@ -230,6 +230,8 @@ import Registered.X86_64.lantern_node_pending.Statement
 import Registered.X86_64.lantern_node_pending.Axioms
 import Registered.X86_64.lantern_node_store_slot.Statement
 import Registered.X86_64.lantern_node_store_slot.Axioms
+import Registered.X86_64.lantern_seen_bits_room.Statement
+import Registered.X86_64.lantern_seen_bits_room.Axioms
 import Registered.X86_64.lantern_seen_key_room.Statement
 import Registered.X86_64.lantern_seen_key_room.Axioms
 import Registered.X86_64.lantern_finalized_slot.Statement
