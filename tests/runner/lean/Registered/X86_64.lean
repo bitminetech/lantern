@@ -250,6 +250,8 @@ import Registered.X86_64.lantern_api_pending_kind.Statement
 import Registered.X86_64.lantern_api_pending_kind.Axioms
 import Registered.X86_64.lantern_node_find_opening.Statement
 import Registered.X86_64.lantern_node_find_opening.Axioms
+import Registered.X86_64.lantern_node_stream_list.Statement
+import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement
 import Registered.X86_64.lantern_node_find_peer.Axioms
 import Registered.X86_64.lantern_node_find_message.Statement

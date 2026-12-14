@@ -161,6 +161,7 @@ jobs:
           python3 -I tests/generator/app_connection_slot.py "$vectors/app-connection-slot.csv"
           python3 -I tests/generator/word_helpers.py "$vectors/word-helpers.csv"
           python3 -I tests/generator/node_find_handle.py "$vectors/node-find-handle.csv"
+          python3 -I tests/generator/node_stream_list.py "$vectors/node-stream-list.csv"
           python3 -I tests/generator/consensus_equality.py "$vectors/consensus-equality.csv"
           python3 -I tests/generator/gossip_limits.py "$vectors/gossip-limits.csv"
           python3 -I tests/generator/node_fork_limit.py "$vectors/node-fork-limit.csv"
@@ -182,6 +183,7 @@ jobs:
           sh tests/runner/app_connection_slot_reference.sh "$vectors/app-connection-slot.csv" > "$vectors/app-connection-slot-reference.txt"
           sh tests/runner/word_helpers_reference.sh "$vectors/word-helpers.csv" > "$vectors/word-helpers-reference.txt"
           sh tests/runner/node_find_handle_reference.sh "$vectors/node-find-handle.csv" > "$vectors/node-find-handle-reference.txt"
+          sh tests/runner/node_stream_list_reference.sh "$vectors/node-stream-list.csv" > "$vectors/node-stream-list-reference.txt"
           sh tests/runner/consensus_equality_reference.sh "$vectors/consensus-equality.csv" > "$vectors/consensus-equality-reference.txt"
           sh tests/runner/gossip_limits_reference.sh "$vectors/gossip-limits.csv" > "$vectors/gossip-limits-reference.txt"
           sh tests/runner/node_fork_limit_reference.sh "$vectors/node-fork-limit.csv" > "$vectors/node-fork-limit-reference.txt"
@@ -189,8 +191,8 @@ jobs:
           sh tests/runner/node_eth1_reach_reference.sh "$vectors/node-eth1-reach.csv" > "$vectors/node-eth1-reach-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
           sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt app-handle.csv app-handle-reference.txt app-connection-slot.csv app-connection-slot-reference.txt word-helpers.csv word-helpers-reference.txt node-find-handle.csv node-find-handle-reference.txt consensus-equality.csv consensus-equality-reference.txt gossip-limits.csv gossip-limits-reference.txt node-segment-end.csv node-segment-end-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/app-handle-reference.txt" "$vectors/app-connection-slot-reference.txt" "$vectors/word-helpers-reference.txt" "$vectors/node-find-handle-reference.txt" "$vectors/consensus-equality-reference.txt" "$vectors/gossip-limits-reference.txt" "$vectors/node-segment-end-reference.txt" "$vectors/node-eth1-reach-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt app-handle.csv app-handle-reference.txt app-connection-slot.csv app-connection-slot-reference.txt word-helpers.csv word-helpers-reference.txt node-find-handle.csv node-find-handle-reference.txt node-stream-list.csv node-stream-list-reference.txt consensus-equality.csv consensus-equality-reference.txt gossip-limits.csv gossip-limits-reference.txt node-segment-end.csv node-segment-end-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/app-handle-reference.txt" "$vectors/app-connection-slot-reference.txt" "$vectors/word-helpers-reference.txt" "$vectors/node-find-handle-reference.txt" "$vectors/node-stream-list-reference.txt" "$vectors/consensus-equality-reference.txt" "$vectors/gossip-limits-reference.txt" "$vectors/node-segment-end-reference.txt" "$vectors/node-eth1-reach-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -417,6 +419,7 @@ jobs:
             sh tests/runner/app_connection_slot.sh build "$1"
             sh tests/runner/word_helpers.sh build "$1"
             sh tests/runner/node_find_handle.sh build "$1"
+            sh tests/runner/node_stream_list.sh build "$1"
             sh tests/runner/consensus_equality.sh build "$1"
             sh tests/runner/gossip_limits.sh build "$1"
             sh tests/runner/node_fork_limit.sh build "$1"
@@ -503,6 +506,7 @@ jobs:
             build/linux-${{ matrix.isa }}/app-connection-slot
             build/linux-${{ matrix.isa }}/word-helpers
             build/linux-${{ matrix.isa }}/node-find-handle
+            build/linux-${{ matrix.isa }}/node-stream-list
             build/linux-${{ matrix.isa }}/consensus-equality
             build/linux-${{ matrix.isa }}/gossip-limits
             build/linux-${{ matrix.isa }}/node-fork-limit
@@ -531,6 +535,7 @@ jobs:
             build/linux-${{ matrix.isa }}/node-op-fork-*.bin
             build/linux-${{ matrix.isa }}/node-find-peer-*.bin
             build/linux-${{ matrix.isa }}/node-find-stream-*.bin
+            build/linux-${{ matrix.isa }}/node-stream-list-*.bin
             build/linux-${{ matrix.isa }}/node-find-opening-*.bin
             build/linux-${{ matrix.isa }}/app-buf-find-*.bin
             build/linux-${{ matrix.isa }}/eth1-same-*.bin
@@ -627,6 +632,7 @@ jobs:
             build/windows-${{ matrix.isa }}/app-connection-slot.exe
             build/windows-${{ matrix.isa }}/word-helpers.exe
             build/windows-${{ matrix.isa }}/node-find-handle.exe
+            build/windows-${{ matrix.isa }}/node-stream-list.exe
             build/windows-${{ matrix.isa }}/consensus-equality.exe
             build/windows-${{ matrix.isa }}/gossip-limits.exe
             build/windows-${{ matrix.isa }}/node-fork-limit.exe
@@ -655,6 +661,7 @@ jobs:
             build/windows-${{ matrix.isa }}/node-op-fork-*.bin
             build/windows-${{ matrix.isa }}/node-find-peer-*.bin
             build/windows-${{ matrix.isa }}/node-find-stream-*.bin
+            build/windows-${{ matrix.isa }}/node-stream-list-*.bin
             build/windows-${{ matrix.isa }}/node-find-opening-*.bin
             build/windows-${{ matrix.isa }}/app-buf-find-*.bin
             build/windows-${{ matrix.isa }}/eth1-same-*.bin
@@ -894,6 +901,7 @@ jobs:
           sh tests/runner/app_connection_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-connection-slot.csv"
           sh tests/runner/word_helpers.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/word-helpers.csv"
           sh tests/runner/node_find_handle.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-find-handle.csv"
+          sh tests/runner/node_stream_list.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-stream-list.csv"
           sh tests/runner/consensus_equality.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/consensus-equality.csv"
           sh tests/runner/gossip_limits.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/gossip-limits.csv"
           sh tests/runner/node_fork_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-fork-limit.csv"
@@ -1299,6 +1307,7 @@ jobs:
           sh tests/runner/app_connection_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-connection-slot.csv"
           sh tests/runner/word_helpers.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/word-helpers.csv"
           sh tests/runner/node_find_handle.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-find-handle.csv"
+          sh tests/runner/node_stream_list.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-stream-list.csv"
           sh tests/runner/consensus_equality.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/consensus-equality.csv"
           sh tests/runner/gossip_limits.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/gossip-limits.csv"
           sh tests/runner/node_fork_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-fork-limit.csv"
@@ -1597,6 +1606,7 @@ jobs:
           sh tests/runner/app_connection_slot.sh build "$target"
           sh tests/runner/word_helpers.sh build "$target"
           sh tests/runner/node_find_handle.sh build "$target"
+          sh tests/runner/node_stream_list.sh build "$target"
           sh tests/runner/consensus_equality.sh build "$target"
           sh tests/runner/gossip_limits.sh build "$target"
           sh tests/runner/node_fork_limit.sh build "$target"
@@ -1623,6 +1633,7 @@ jobs:
           sh tests/runner/app_connection_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-connection-slot.csv"
           sh tests/runner/word_helpers.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/word-helpers.csv"
           sh tests/runner/node_find_handle.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-find-handle.csv"
+          sh tests/runner/node_stream_list.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-stream-list.csv"
           sh tests/runner/consensus_equality.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/consensus-equality.csv"
           sh tests/runner/gossip_limits.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/gossip-limits.csv"
           sh tests/runner/node_fork_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-fork-limit.csv"

@@ -9921,20 +9921,38 @@ LOCAL_FUNCTION lantern_node_open
     LEAVE (240 + 16)
 END_FUNCTION lantern_node_open
 
-/* x0 = the ByteList that holds the bytes of the stream entry x0: its NodeResponse's list, else its own. Uses x9, x10, x16. */
+/* Reuse the lookup scratch words after consuming the index.
+ * Keep offsets relative to Node until the call returns. */
+.macro NODE_STREAM_LIST slot
+    sub     x9, x0, x19
+    add     x9, x9, #NodeStream_list
+    str     x9, [sp, #(\slot)]
+    LDQ     x9, x19, Node_responses
+    add     x9, x9, #NodeResponse_list
+    str     x9, [sp, #(\slot + 8)]
+    LDQ     x9, x19, Node_response_bytes
+    str     x9, [sp, #(\slot + 16)]
+    add     x0, x0, #NodeStream_response
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      lantern_node_stream_list
+    ldr     x0, [sp, #(\slot + 24)]
+    add     x0, x19, x0
+.endm
+
+/* Pointers to NodeStream_response, three layout words and a list offset. */
 LOCAL_FUNCTION lantern_node_stream_list
     UNWIND_END_PROLOGUE
-    ldr     x9, [x0, #NodeStream_response]
+    ldr     x9, [x0]
+    ldr     x10, [x1]
     cbz     x9, 1f
     sub     x9, x9, #1
-    LDQ     x10, x19, Node_response_bytes
+    ldr     x10, [x1, #16]
     mul     x9, x9, x10
-    LDQ     x10, x19, Node_responses
-    add     x9, x9, x10
-    add     x9, x19, x9
-    add     x0, x9, #NodeResponse_list
-    ret
-1:  add     x0, x0, #NodeStream_list
+    ldr     x10, [x1, #8]
+    add     x10, x10, x9
+1:  str     x10, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_stream_list
 
@@ -10014,7 +10032,7 @@ LOCAL_FUNCTION lantern_node_response
     mov     x21, x0
     ldr     x22, [x21, #NodeStream_method]
     ldr     x25, [x23]
-    bl      lantern_node_stream_list                /* the response bytes: in its NodeResponse, or its list */
+    NODE_STREAM_LIST (L + 80)                /* the response bytes: in its NodeResponse, or its list */
     str     x0, [sp, #(L + 72)]
 1:  ldr     x9, [sp, #(L + 72)]
     ldr     x9, [x9, #16]
@@ -11345,7 +11363,7 @@ LOCAL_FUNCTION lantern_node_notice
     NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + (96 + 16)), 39f
     mov     x22, x1
     mov     x0, x1                          /* its list: of its NodeResponse, else its own */
-    bl      lantern_node_stream_list
+    NODE_STREAM_LIST (L + (96 + 16))
     ldr     x9, [x0, #16]
     ldr     x10, [x21, #LIBP2P_ACT_SD_COUNT]
     ldp     x11, x12, [x0]

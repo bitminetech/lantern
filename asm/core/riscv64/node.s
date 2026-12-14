@@ -10046,20 +10046,41 @@ LOCAL_FUNCTION lantern_node_open
     LEAVE 240
 END_FUNCTION lantern_node_open
 
-/* a0 = the ByteList that holds the bytes of the stream entry a0: its NodeResponse's list, else its own. Uses t0, t1, a7. */
+/* Reuse the lookup scratch words after consuming the index.
+ * Keep offsets relative to Node until the call returns. */
+.macro NODE_STREAM_LIST slot
+    sub     t0, a0, s1
+    addi    t0, t0, NodeStream_list
+    sd      t0, (\slot)(sp)
+    LDQ     t0, s1, Node_responses
+    addi    t0, t0, NodeResponse_list
+    sd      t0, (\slot + 8)(sp)
+    LDQ     t0, s1, Node_response_bytes
+    sd      t0, (\slot + 16)(sp)
+    addi    a0, a0, NodeStream_response
+    addi    a1, sp, (\slot)
+    addi    a2, sp, (\slot + 24)
+    call    lantern_node_stream_list
+    ld      a0, (\slot + 24)(sp)
+    add     a0, s1, a0
+.endm
+
+/* Pointers to NodeStream_response, three layout words and a list offset. */
 LOCAL_FUNCTION lantern_node_stream_list
     UNWIND_END_PROLOGUE
-    ld      t0, NodeStream_response(a0)
-    beqz    t0, 1f
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+    beq     t0, zero, 1f
     addi    t0, t0, -1
-    LDQ     t1, s1, Node_response_bytes
+    ld      t1, 16(a1)
     mul     t0, t0, t1
-    LDQ     t1, s1, Node_responses
-    add     t0, t0, t1
-    add     t0, s1, t0
-    addi    a0, t0, NodeResponse_list
-    ret
-1:  addi    a0, a0, NodeStream_list
+    ld      t1, 8(a1)
+    add     t1, t1, t0
+1:  sd      t1, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_stream_list
 
@@ -10139,7 +10160,7 @@ LOCAL_FUNCTION lantern_node_response
     ld      s4, NodeStream_method(s3)
     ld      s7, 0(s5)
     mv      a0, s3                          # the response bytes: in its NodeResponse, or its list
-    call    lantern_node_stream_list
+    NODE_STREAM_LIST (L + 80)
     sd      a0, (L + 72)(sp)
 1:  ld      t0, (L + 72)(sp)
     ld      t0, 16(t0)
@@ -11507,7 +11528,7 @@ LOCAL_FUNCTION lantern_node_notice
     NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, (L + 96), 39f
     mv      s4, a1
     mv      a0, s4                          # its list: of its NodeResponse, else its own
-    call    lantern_node_stream_list
+    NODE_STREAM_LIST (L + 96)
     ld      t0, 16(a0)
     ld      a2, LIBP2P_ACT_SD_COUNT(s3)
     ld      t1, 0(a0)

@@ -1583,7 +1583,7 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name in ("lantern_node_find_peer", "lantern_node_find_message", "lantern_node_find_stream",
-                       "lantern_node_find_opening"):
+                       "lantern_node_find_opening", "lantern_node_stream_list"):
             from check_node_find_handle_linked import check_target
 
             for target in targets:

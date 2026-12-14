@@ -125,6 +125,7 @@ import LanternModels.X86_64.lantern_node_seg_endImage
 import LanternModels.X86_64.lantern_node_side_endImage
 import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_node_store_slotImage
+import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
@@ -157,6 +158,7 @@ import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
+import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.lantern_add_flag.Equal
 import LanternProofs.X86_64.lantern_all_zero.Equal
@@ -414,6 +416,7 @@ import LanternProofs.X86_64.lantern_node_size.Widths
 import LanternProofs.X86_64.lantern_node_store_slot.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
+import LanternProofs.X86_64.lantern_node_stream_list.Equal
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Complete

@@ -11008,32 +11008,54 @@ lantern_node_store_slot(time_view, slot) -> status
 
 ## Function `lantern_node_stream_list`
 
-The ByteList that holds the bytes of a stream.
+Locate the byte list for a stream.
 
 ### Signature
 
 ```
-lantern_node_stream_list(entry) -> list
+lantern_node_stream_list(response, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | input | the `NodeStream` |
+| `response` | input | pointer to the little-endian u64 response number |
+| `query` | input | pointer to three little-endian u64 words (inline list offset, first response list offset, response stride) |
+| `out` | output | pointer to a little-endian u64 byte offset from the start of the node |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Keep the response word and query readable and the output writable throughout the call.
+  Synchronize access and separate the output from code and the return address.
+- Supply public offsets relative to the same node and a stride in bytes.
+  A nonzero response must identify a valid row in that node's response table.
 
 ### Function does
 
-- Returns its NodeResponse's list, else its own.
+- Writes the inline list offset for response zero. For a nonzero response `n`,
+  writes the first response list offset plus `(n - 1) * stride`.
+  The caller adds the node base to the result.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- The three pointers are 8-byte aligned. Their 8, 24 and 8 byte ranges fit
+  in the address space. The output overlaps neither input. The selected offset
+  must fit in an unsigned 64-bit word.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -11041,9 +11063,19 @@ lantern_node_stream_list(entry) -> list
 - Role: L0.
 - Symbol: `lantern_node_stream_list`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and RISC-V: x0, x9, x10, x16; a0, a7, t0, t1.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- It returns the status in x0, rax or a0.
+- Registers it changes on ARM64 are x0 and x9 and x10, on x86-64 rax and rcx, and on RISC-V a0 and t0 and t1.
+- Argument order: `response`, `query`, `out`.
+
+### Reference
+
+- [`NodeStreamList.spec`](../../lean/Reference/LanternReference/NodeStreamList.lean) selects the offset using words decoded with pinned [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean). The table layout belongs to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_stream_list/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_stream_list/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_stream_list/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public response number and addresses. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_find_handle_linked.py) cover each direct call and the three-pointer argument setup. [Vectors](../../tests/runner/node_stream_list.c) exercise both branches, boundary offsets and varying strides.
 
 ## Function `lantern_node_sub`
 
