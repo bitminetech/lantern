@@ -108,6 +108,10 @@ import Registered.RISCV64.lantern_is_future_epoch.Statement
 import Registered.RISCV64.lantern_is_future_epoch.Axioms
 import Registered.RISCV64.lantern_is_future_slot.Statement
 import Registered.RISCV64.lantern_is_future_slot.Axioms
+import Registered.RISCV64.lantern_verify_execution_requests_limits.Statement
+import Registered.RISCV64.lantern_verify_execution_requests_limits.Axioms
+import Registered.RISCV64.lantern_verify_block_body_operation_limits.Statement
+import Registered.RISCV64.lantern_verify_block_body_operation_limits.Axioms
 import Registered.RISCV64.lantern_is_past_slot.Statement
 import Registered.RISCV64.lantern_is_past_slot.Axioms
 import Registered.RISCV64.lantern_increase_balance.Statement
@@ -248,6 +252,8 @@ import Registered.RISCV64.lantern_node_max_blobs.Statement
 import Registered.RISCV64.lantern_node_max_blobs.Axioms
 import Registered.RISCV64.lantern_node_max_blocks.Statement
 import Registered.RISCV64.lantern_node_max_blocks.Axioms
+import Registered.RISCV64.lantern_node_op_fork.Statement
+import Registered.RISCV64.lantern_node_op_fork.Axioms
 import Registered.RISCV64.lantern_node_seg_end.Statement
 import Registered.RISCV64.lantern_node_seg_end.Axioms
 import Registered.RISCV64.lantern_node_side_end.Statement
@@ -264,6 +270,8 @@ import Registered.RISCV64.lantern_app_engine_handle.Statement
 import Registered.RISCV64.lantern_app_engine_handle.Axioms
 import Registered.RISCV64.lantern_app_line_start.Statement
 import Registered.RISCV64.lantern_app_line_start.Axioms
+import Registered.RISCV64.lantern_app_hex_digit.Statement
+import Registered.RISCV64.lantern_app_hex_digit.Axioms
 import Registered.RISCV64.lantern_app_line_clear.Statement
 import Registered.RISCV64.lantern_app_line_clear.Axioms
 import Registered.RISCV64.lantern_app_fork.Statement

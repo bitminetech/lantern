@@ -3982,7 +3982,7 @@ END_FUNCTION lantern_app_dotted
  * its end.
  */
 LOCAL_FUNCTION lantern_app_engine_conf
-    ENTER 0
+    ENTER 32
     mov     (APP_OPTIONS + AppOptions_execution + 8)(%rbx), %r12
     test    %r12, %r12
     jz      8f
@@ -4062,11 +4062,21 @@ LOCAL_FUNCTION lantern_app_engine_conf
     sub     %r14, %rax
     cmp     $2, %rax
     jb      92f
-    movzbl  (%r14), %edi
+    movzbl  (%r14), %eax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_app_hex_digit
-    mov     %rax, %rsi
-    movzbl  1(%r14), %edi
+    movzbl  1(%r14), %eax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rsi
     call    lantern_app_hex_digit
+    mov     (L + 8)(%rsp), %rsi
+    mov     (L + 16)(%rsp), %rax
+    movq    $0, L(%rsp)
+    movq    $0, (L + 8)(%rsp)
+    movq    $0, (L + 16)(%rsp)
     mov     %rax, %rcx
     or      %rsi, %rcx
     cmp     $15, %rcx
@@ -4083,7 +4093,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
     call    lantern_app_file_free
     orq     $(NODE_FLAG_ENGINE | NODE_FLAG_ETH1), APP_FLAGS(%rbx)   # and the eth1 follower on its connection
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 32
 90: lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # the endpoint's form
     ADDRESS %rdi, app_m_endpoint
@@ -4106,7 +4116,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
 98: mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
 99: mov     $2, %eax
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_engine_conf
 
 /* r14 moves past spaces, tabs, CR and LF, to at most r15. Uses rax. */
@@ -4126,19 +4136,23 @@ LOCAL_FUNCTION lantern_app_space
 2:  ret
 END_FUNCTION lantern_app_space
 
-/* rax = the value of the hex digit edi, or 16 when it is not one. Uses rdi. */
+/* Decode a zero-extended secret byte without data-dependent control flow. */
 LOCAL_FUNCTION lantern_app_hex_digit
     UNWIND_END_PROLOGUE
-    lea     -0x30(%rdi), %eax
-    cmp     $10, %eax
-    jb      1f
-    or      $0x20, %edi
-    lea     -0x61(%rdi), %eax
-    cmp     $6, %eax
-    jb      2f
+    mov     (%rdi), %rax
+    mov     %rax, %rcx
+    sub     $48, %rcx
+    or      $32, %rax
+    sub     $97, %rax
+    mov     %rax, %rdx
+    add     $10, %rdx
+    cmp     $6, %rax
     mov     $16, %eax
-1:  ret
-2:  add     $10, %eax
+    cmovb   %rdx, %rax
+    cmp     $10, %rcx
+    cmovb   %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_hex_digit
 

@@ -47,13 +47,19 @@ LOCAL_FUNCTION lantern_node_fork
     ret
 END_FUNCTION lantern_node_fork
 
-/* x0 = the fork of a valid operation of the gossip topic x1 whose validation ran with the fork x0 (node.md): FORK_GLOAS for proposer_preferences before gloas. A leaf; uses x9. */
+/* Select the operation fork from the validation fork and topic. */
 LOCAL_FUNCTION lantern_node_op_fork
     UNWIND_END_PROLOGUE
-    cmp     x1, #GOSSIP_PROPOSER_PREFERENCES
-    mov     x9, #FORK_GLOAS
-    ccmp    x0, x9, #2, eq              /* not preferences: carry set, so not lo */
-    csel    x0, x9, x0, lo
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    mov     x11, #FORK_GLOAS
+    cmp     x11, x9
+    csel    x11, x9, x11, lo
+    mov     x12, #GOSSIP_PROPOSER_PREFERENCES
+    cmp     x10, x12
+    csel    x9, x11, x9, eq
+    str     x9, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_op_fork
 
@@ -5744,8 +5750,11 @@ LOCAL_FUNCTION lantern_node_event
     add     x1, x19, #Node_config
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
     ldr     x1, [x22, #NodeMessage_topic]
+    stp     x0, x1, [sp, #(L + 48)]
+    add     x0, sp, #(L + 48)
+    add     x1, sp, #(L + 64)
     bl      lantern_node_op_fork
-    mov     x2, x0
+    ldr     x2, [sp, #(L + 64)]
     ldr     x0, [x22, #NodeMessage_topic]
     ldr     x1, [x21, #NodeAction_data]
     bl      lantern_node_op_event
@@ -5763,8 +5772,11 @@ LOCAL_FUNCTION lantern_node_event
     add     x1, x19, #Node_config
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
     ldr     x1, [x22, #NodeMessage_topic]
+    stp     x0, x1, [sp, #(L + 48)]
+    add     x0, sp, #(L + 48)
+    add     x1, sp, #(L + 64)
     bl      lantern_node_op_fork
-    mov     x3, x0
+    ldr     x3, [sp, #(L + 64)]
     ldr     x0, [x22, #NodeMessage_topic]
     ldr     x1, [x21, #NodeAction_data]
     ldr     x2, [x22, #NodeMessage_length]

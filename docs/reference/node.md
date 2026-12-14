@@ -8408,42 +8408,64 @@ lantern_node_notice(notice, p2p)
 
 ## Function `lantern_node_op_fork`
 
-The fork of a valid operation.
+Selects the fork for a validated gossip operation in the event and pool paths.
 
 ### Signature
 
 ```
-lantern_node_op_fork(fork, topic) -> fork
+lantern_node_op_fork(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `fork` | input | u64 in a register: the fork of its gossip validation |
-| `topic` | input | u64 in a register: its gossip topic |
+| `view` | input | pointer to two consecutive unsigned 64-bit words |
+| `out` | output | pointer to one unsigned 64-bit word |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Use public addresses aligned to eight bytes and non-wrapping regions. Keep the input readable and the output writable and separate from the input, code, constants and callee stack through return. Synchronize conflicting accesses.
+- Supply public little-endian words with the validation fork number (0 through 7) at offset 0 and the gossip topic at offset 8. The result is public.
 
 ### Function does
 
-- Returns `FORK_GLOAS` for proposer_preferences when `fork` is before it, else `fork`: the preferences of the epoch before the gloas fork have the gloas type (gloas p2p-interface.md, proposer_preferences), and their pool entry and event take that fork.
+- For proposer preferences (topic 17), write the later of the validation fork and Gloas. This accounts for preferences sent in the preceding epoch. For any other topic write the validation fork. The output is little-endian.
 
 ### Function never
 
-- Calls another function.
-- Reads or writes memory.
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_op_fork`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0.
-- Argument order: `fork`, `topic`.
+- Symbol: `lantern_node_op_fork`, local to the Node object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax, rcx and rdx on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeOpFork.spec`](../../lean/Reference/LanternReference/NodeOpFork.lean) uses the fork ordering and [proposer preferences message](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Gossip/Message.lean#L63) of pinned ETHLIB. Lantern numbers Gloas as 7.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_op_fork/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_op_fork/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_op_fork/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare calls at equal public placements with the same public inputs. The instruction sequence is independent of both words.
+- The caller establishes the entry conditions. The loader preserves the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_word_helpers_linked.py) check both call sites and the leaf bytes for both presets and all linked profiles. The [vector runner](../../tests/runner/word_helpers.c) checks read-only inputs and guarded outputs at both page edges and an interior offset.
 
 ## Function `lantern_node_open`
 

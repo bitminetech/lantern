@@ -1,0 +1,382 @@
+import LanternReference.ExecutionRequestsLimits
+import LanternModels.RISCV64.lantern_verify_execution_requests_limitsImage
+import LanternProofs.RISCV64.NodeForkLimit.Memory
+import LanternProofs.RISCV64.lantern_store_size.Retire
+
+noncomputable section
+namespace Lantern.Proofs.RISCV64.lantern_verify_execution_requests_limits
+
+open LeanRV64D LeanRV64D.Functions Sail.ConcurrencyInterfaceV1 Sail.ConcurrencyInterfaceV1.PreSail
+open Lantern.Models Lantern.Models.RISCV64
+open Lantern.Reference Lantern.Reference.ExecutionRequestsLimits
+open Lantern.Proofs.RISCV64.Contract Lantern.Proofs.RISCV64.Helpers
+open Lantern.Proofs.RISCV64.SailData Lantern.Proofs.RISCV64.SailData.Mem
+
+set_option maxHeartbeats 40000000
+set_option maxRecDepth 100000
+set_option linter.unusedSimpArgs false
+
+open lantern_store_size (cStatus returnInst addi bytePermissions shift loadRoom br)
+open lantern_store_size (cpuStep accesses SailWalk)
+
+
+abbrev li (imm : BitVec 6) : instruction := .Make_instruction_C (.C_LI (imm, .Regidx 6))
+
+def rawImage : Preset → ByteArray
+  | .mainnet => lantern_verify_execution_requests_limits.bytes0
+  | .minimal => lantern_verify_execution_requests_limits.bytes0
+
+def relocs : Preset → List Relocation
+  | .mainnet => lantern_verify_execution_requests_limits.relocations0
+  | .minimal => lantern_verify_execution_requests_limits.relocations0
+
+theorem bodySize (p : Preset) : (rawImage p).size = 52 := by cases p <;> decide
+
+theorem relocationTargets (p : Preset) : relocs p = [
+    ⟨6, ".local+0x2e", "R_RISCV_BRANCH"⟩,
+    ⟨16, ".local+0x2e", "R_RISCV_BRANCH"⟩,
+    ⟨28, ".local+0x2e", "R_RISCV_BRANCH"⟩,
+    ⟨38, ".local+0x2e", "R_RISCV_BRANCH"⟩] := by cases p <;> decide
+
+/-- Resolve the local BLTU displacements to the shared rejection return. -/
+def linkedByte (p : Preset) (i : Nat) : BitVec 8 :=
+  let raw := if h : i < (rawImage p).size then (rawImage p)[i].toBitVec else 0
+  if i = 7 then raw ||| 4 else
+  if i = 9 then raw ||| 2 else
+  if i = 17 then raw ||| 15 else
+  if i = 29 then raw ||| 9 else
+  if i = 39 then raw ||| 4 else raw
+
+abbrev half (p : Preset) (offset : Nat) := halfAt (linkedByte p) offset
+abbrev word (p : Preset) (offset : Nat) := wordAt (linkedByte p) offset
+
+abbrev Dec16 (p : Preset) (m : SailMachine) (o : Nat) (i : instruction) :=
+  (ext_decode_compressed (half p o)).run m = .ok i m
+
+abbrev Dec32 (p : Preset) (m : SailMachine) (o : Nat) (i : instruction) :=
+  (ext_decode (word p o)).run m = .ok i m
+
+variable (p : Preset)
+
+def BytesLoaded (b : Addr) (m : Lantern.Reference.Memory) : Prop :=
+  ∀ j < 52, m (b + addr j) = linkedByte p j
+
+structure Placed (canRead : Addr → Nat → Bool) (b : Addr) (m : Lantern.Reference.Memory) : Prop where
+  window : RAMWindow b 52
+  aligned : b.toNat % 4 = 0
+  loaded : BytesLoaded p b m
+  mapped : ∀ q, Within b.toNat 52 q → canRead q 1 = true
+
+structure Image (e : Env) : Prop where
+  size : e.textBytes = 52
+  entryOffset : e.entryOffset = 0
+  view : e.view = StateAgrees e.canRead e.sail e.cpu
+  board : e.board = ScalarBoard e.sail
+  placed : e.placed = Placed p e.canRead e.base e.cpu.mem
+  imageRead : e.imageRead = (∀ q, Within e.base.toNat 52 q → e.canRead q 1 = true)
+  readableRAM : ∀ q, e.canRead q 1 = true → RAMWindow q 1
+  execRun : e.execRun = SailWalk e.canRead
+
+variable {p : Preset}
+
+def admitted (e : Env) (m : Lantern.Reference.Memory) (a : Args) : Prop :=
+  Image a.preset e ∧ Admissible (argsList a) 0 (spec.readable m a) (spec.writable m a) e m ∧
+  RAMWindow (addr a.view) (extent a.preset)
+
+def machine : Lantern.Contract.Machine Args where
+  Env := Env
+  Final := Final
+  admissible := admitted
+  stack := stack
+  exec := Exec
+  returned e f := Returned e f ∧ SystemRegistersAgree e.sail f.sail
+  samePublic := SamePublic
+
+abbrev stepBound (_ : Lantern.Reference.Memory) (_ : Args) : Nat := 14
+
+theorem loaded_read2 {m : Lantern.Reference.Memory} {base : Addr}
+    (h : BytesLoaded p base m) {off : Nat} (ho : off + 2 ≤ 52) :
+    readValue m (base + addr off) 2 = half p off := by
+  simp only [readValue, halfAt]
+  rw [BitVec.add_assoc, ← show addr 1 = 1#64 by rfl, ← BitVec.ofNat_add, h _ (by omega), h _ (by omega)]
+
+theorem loaded_read4 {m : Lantern.Reference.Memory} {base : Addr}
+    (h : BytesLoaded p base m) {off : Nat} (ho : off + 4 ≤ 52) :
+    readValue m (base + addr off) 4 = word p off := by
+  simp only [readValue_four, read32Mem, wordAt]
+  have eq (j : Nat) : base + addr off + addr j = base + addr (off + j) := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [eq 1, eq 2, eq 3, h _ (by omega), h _ (by omega), h _ (by omega), h _ (by omega)]
+
+variable {canRead : Addr → Nat → Bool}
+
+theorem pcNat {base : Addr} {m : Lantern.Reference.Memory}
+    (h : Placed p canRead base m) {off : Nat} (ho : off < 52) :
+    (base + addr off).toNat = base.toNat + off := by
+  have hno := h.window.noWrap
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega)]
+
+theorem fetchSpan {base : Addr} {m : Lantern.Reference.Memory}
+    (h : Placed p canRead base m) {off n : Nat} (hn : off + n ≤ 52) :
+    canReadSpan canRead (base + addr off) n = true := by
+  apply bytePermissions
+  intro j hj
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  exact h.mapped _ (by unfold Within; rw [pcNat h (by omega)]; omega)
+
+theorem step16 {base : Addr} {s : CPU} {m m' : SailMachine}
+    (agree : StateAgrees canRead m s) (b : ScalarBoard m)
+    (hpl : Placed p canRead base s.mem) (off : Nat) (he : off % 2 = 0) (hr : off + 2 ≤ 52)
+    (hpc : s.pc = base + addr off)
+    (hroom : off + 4 ≤ 52 ∨ off % 4 = 2)
+    (i : instruction) (wide : isRVC (half p off) = true) (decode : Dec16 p m off i)
+    (retire : (retireScalar 2 i).run m = .ok true m') :
+    stepScalar.run m = .ok (some i) m' := by
+  have hpcNat : s.pc.toNat = base.toNat + off := hpc ▸ pcNat hpl (by omega)
+  have hb := hpl.aligned
+  have hpc2 : s.pc.toNat % 2 = 0 := by rw [hpcNat]; omega
+  have win2 : RAMWindow s.pc 2 := hpc ▸ hpl.window.offset hr
+  have win4 : is_aligned_vaddr (.Virtaddr s.pc) 4 = true → RAMWindow s.pc 4 := by
+    intro ha
+    apply (hpc ▸ hpl.window.offset ?_)
+    rcases hroom with h | h
+    · exact h
+    · have hn : s.pc.toNat % 4 ≠ 0 := by rw [hpcNat]; omega
+      simp only [is_aligned_vaddr, Sail.BitVec.toNatInt] at ha
+      rw [Int.ofNat_eq_natCast, Int.tmod_eq_emod_of_nonneg (Int.natCast_nonneg _), ← Int.natCast_emod,
+        beq_iff_eq] at ha
+      exact (hn (by exact_mod_cast ha)).elim
+  exact stepScalar_rvc m m' s agree b hpc2 win2 win4
+    (fun _ => hpc ▸ fetchSpan hpl hr) (fun align => hpc ▸ fetchSpan hpl (by
+      rcases hroom with h | h
+      · exact h
+      · have hw := win4 align
+        have hn : s.pc.toNat % 4 ≠ 0 := by rw [hpcNat]; omega
+        simp only [is_aligned_vaddr, Sail.BitVec.toNatInt] at align
+        rw [Int.ofNat_eq_natCast, Int.tmod_eq_emod_of_nonneg (Int.natCast_nonneg _), ← Int.natCast_emod, beq_iff_eq] at align
+        exact (hn (by exact_mod_cast align)).elim))
+    _ (hpc ▸ loaded_read2 hpl.loaded hr) wide i decode retire
+
+theorem step32 {base : Addr} {s : CPU} {m m' : SailMachine}
+    (agree : StateAgrees canRead m s) (b : ScalarBoard m)
+    (hpl : Placed p canRead base s.mem) (off : Nat) (he : off % 2 = 0) (hr : off + 4 ≤ 52)
+    (hpc : s.pc = base + addr off)
+    (i : instruction) (wide : isRVC (half p off) = false) (decode : Dec32 p m off i)
+    (retire : (retireScalar 4 i).run m = .ok true m') :
+    stepScalar.run m = .ok (some i) m' := by
+  have hb := hpl.aligned
+  have hpcNat : s.pc.toNat = base.toNat + off := hpc ▸ pcNat hpl (by omega)
+  have hpc2 : s.pc.toNat % 2 = 0 := by rw [hpcNat]; omega
+  have win4 : RAMWindow s.pc 4 := hpc ▸ hpl.window.offset hr
+  have win2 : RAMWindow s.pc 2 := hpc ▸ hpl.window.offset (by omega)
+  have winHi : RAMWindow (s.pc + 2#64) 2 := by
+    rw [hpc, BitVec.add_assoc, ← show addr 2 = 2#64 by rfl, ← BitVec.ofNat_add]
+    exact hpl.window.offset (k := off + 2) (by omega)
+  have hwide : isRVC (readValue s.mem s.pc 2) = false := by
+    rw [hpc, loaded_read2 hpl.loaded (by omega), wide]
+  exact stepScalar_base m m' s agree b hpc2 win4
+    (fun _ => hpc ▸ fetchSpan hpl hr) (fun _ => hpc ▸ fetchSpan hpl (by omega))
+    (fun _ => by rw [hpc, BitVec.add_assoc, ← show addr 2 = 2#64 by rfl, ← BitVec.ofNat_add]; exact fetchSpan hpl (by omega))
+    _ (hpc ▸ loaded_read4 hpl.loaded hr) hwide i decode retire
+
+theorem decode0 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 0 (loadRoom 32) := by
+  have h : word p 0 = 0x2053283#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode4 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec16 p m 4 (li 16) := by
+  have h : half p 4 = 0x4341#16 := by cases p <;> decide
+  rw [Dec16, h]
+  unfold ext_decode_compressed encdec_compressed_backwards
+  simp (config := {decide := true}) [run_andM, run_encdec_reg_ok, bne_regidx, zreg,
+    zero_extend, Sail.BitVec.zeroExtend, Functions.xlen, Sail.BitVec.extractLsb,
+    BitVec.extractLsb, encdec_creg_backwards, run_zca_ok m b.bare] <;> rfl
+
+theorem decode6 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 6 (br 6 5 40 .BLTU) := by
+  have h : word p 6 = 0x2536463#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode10 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 10 (loadRoom 48) := by
+  have h : word p 10 = 0x3053283#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode14 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec16 p m 14 (li 2) := by
+  have h : half p 14 = 0x4309#16 := by cases p <;> decide
+  rw [Dec16, h]
+  unfold ext_decode_compressed encdec_compressed_backwards
+  simp (config := {decide := true}) [run_andM, run_encdec_reg_ok, bne_regidx, zreg,
+    zero_extend, Sail.BitVec.zeroExtend, Functions.xlen, Sail.BitVec.extractLsb,
+    BitVec.extractLsb, encdec_creg_backwards, run_zca_ok m b.bare] <;> rfl
+
+theorem decode16 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 16 (br 6 5 30 .BLTU) := by
+  have h : word p 16 = 0x536f63#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode20 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 20 (loadRoom 64) := by
+  have h : word p 20 = 0x4053283#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode24 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 24 (addi 6 0 64) := by
+  have h : word p 24 = 0x4000313#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode28 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 28 (br 6 5 18 .BLTU) := by
+  have h : word p 28 = 0x536963#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode32 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 32 (loadRoom 80) := by
+  have h : word p 32 = 0x5053283#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode36 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec16 p m 36 (li 16) := by
+  have h : half p 36 = 0x4341#16 := by cases p <;> decide
+  rw [Dec16, h]
+  unfold ext_decode_compressed encdec_compressed_backwards
+  simp (config := {decide := true}) [run_andM, run_encdec_reg_ok, bne_regidx, zreg,
+    zero_extend, Sail.BitVec.zeroExtend, Functions.xlen, Sail.BitVec.extractLsb,
+    BitVec.extractLsb, encdec_creg_backwards, run_zca_ok m b.bare] <;> rfl
+
+theorem decode38 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 38 (br 6 5 8 .BLTU) := by
+  have h : word p 38 = 0x536463#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode42 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec16 p m 42 (cStatus 0) := by
+  have eq : half p 42 = lantern_store_size.half .mainnet 64 := by cases p <;> decide
+  rw [Dec16, eq]
+  exact lantern_store_size.decode64 .mainnet m b
+
+theorem decode44 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec16 p m 44 (returnInst) := by
+  have eq : half p 44 = lantern_store_size.half .mainnet 66 := by cases p <;> decide
+  rw [Dec16, eq]
+  exact lantern_store_size.decode66 .mainnet m b
+
+theorem decode46 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec32 p m 46 (addi 10 0 45) := by
+  have h : word p 46 = 0x2d00513#32 := by cases p <;> decide
+  rw [Dec32, h]
+  change (encdec_backwards _).run m = _
+  unfold encdec_backwards
+  simp (config := {decide := true}) [run_map, run_andM, run_orM, run_encdec_reg_ok,
+    run_pause_ok, run_zicfilp_off m b.bare, bne_regidx, zreg,
+    Functions.xlen, Sail.BitVec.extractLsb, BitVec.extractLsb, encdec_bop_backwards,
+    encdec_iop_backwards] <;> rfl
+
+theorem decode50 (p : Preset) (m : SailMachine) (b : ScalarBoard m) :
+    Dec16 p m 50 (returnInst) := by
+  have eq : half p 50 = lantern_store_size.half .mainnet 66 := by cases p <;> decide
+  rw [Dec16, eq]
+  exact lantern_store_size.decode66 .mainnet m b
+
+
+open lantern_store_size (Retired Agrees)
+
+private theorem retire_expanded_system {m m' mid : SailMachine} {s : CPU} {k : Nat}
+    {inst expanded : instruction} {target : Addr} (h : StateAgrees canRead m s)
+    (hexpand : (executeSupported inst).run (setNextPC m (cpuAdvance s k).pc) =
+      .ok (.ExecuteAs expanded) (setNextPC m (cpuAdvance s k).pc))
+    (hexec : (executeSupported expanded).run (setNextPC m (cpuAdvance s k).pc) =
+      .ok (.Retire_Success ()) mid)
+    (hn : mid.regs.get? .nextPC = some target)
+    (hr : (retireScalar k inst).run m = .ok true m')
+    (hs : SystemRegistersAgree m mid) : SystemRegistersAgree m m' := by
+  have ht : (retireScalar k inst).run m = .ok true (setPC mid target) := by
+    simp only [retireScalar, run_bind, run_get_arch_pc m s h.regs, run_set_next_pc, ← cpuAdvance_pc,
+      hexpand, hexec, run_pure]
+    rw [run_tick_pc mid target hn]
+  rw [hr] at ht
+  have he := (EStateM.Result.ok.inj ht).2
+  exact he.symm ▸ hs.trans (SystemRegistersAgree.setPC mid target)
+
+private theorem retireGprExpanded {m : SailMachine} {s : CPU} (h : Agrees canRead m s) (b : ScalarBoard m)
+    (bytes : Nat) (i expanded : instruction) (dst : Reg) (v : Addr)
+    (hexpand : (executeSupported i).run (setNextPC m (cpuAdvance s bytes).pc) =
+      .ok (.ExecuteAs expanded) (setNextPC m (cpuAdvance s bytes).pc))
+    (hexec : (executeSupported expanded).run (setNextPC m (cpuAdvance s bytes).pc) =
+      .ok (.Retire_Success ()) (writeGpr (setNextPC m (cpuAdvance s bytes).pc) dst v)) :
+    ∃ m', (retireScalar bytes i).run m = .ok true m' ∧ ScalarBoard m' ∧
+      StateAgrees canRead m' (cpuPut (cpuAdvance s bytes) dst v) ∧ SystemRegistersAgree m m' := by
+  obtain ⟨m', hret, hb, ha⟩ := retire_gpr_expanded m s h b bytes i expanded dst v hexpand hexec
+  refine ⟨m', hret, hb, ha, retire_expanded_system (target := (cpuAdvance s bytes).pc) h hexpand hexec ?_ hret ?_⟩
+  · rw [lookup_writeGpr_nextPC, lookup_setNextPC]
+  · exact (SystemRegistersAgree.setNextPC m _).trans (SystemRegistersAgree.writeGpr _ dst v)
+
+
+theorem retireLi2 (m : SailMachine) (s : CPU) (h : StateAgrees canRead m s) (b : ScalarBoard m) :
+    Retired canRead m s 2 (li 2) := by
+  exact retireGprExpanded h b 2 (li 2) (addi 6 0 2) 6 2 rfl
+    (exec_ITYPE _ s (h.regs.next _) 2 0 6 .ADDI)
+
+theorem retireLi16 (m : SailMachine) (s : CPU) (h : StateAgrees canRead m s) (b : ScalarBoard m) :
+    Retired canRead m s 2 (li 16) := by
+  exact retireGprExpanded h b 2 (li 16) (addi 6 0 16) 6 16 rfl
+    (exec_ITYPE _ s (h.regs.next _) 16 0 6 .ADDI)
+
+end Lantern.Proofs.RISCV64.lantern_verify_execution_requests_limits

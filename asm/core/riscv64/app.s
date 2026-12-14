@@ -3944,7 +3944,7 @@ END_FUNCTION lantern_app_dotted
  * next byte, s6 its end.
  */
 LOCAL_FUNCTION lantern_app_engine_conf
-    ENTER 0
+    ENTER 32
     LDQ     s3, s1, (APP_OPTIONS + AppOptions_execution + 8)
     beqz    s3, 8f
     LDQ     s2, s1, (APP_OPTIONS + AppOptions_execution)
@@ -4025,11 +4025,21 @@ LOCAL_FUNCTION lantern_app_engine_conf
     sub     t0, s6, s5
     li      t1, 2
     bltu    t0, t1, 92f
-    lbu     a0, 0(s5)
+    lbu     t0, 0(s5)
+    sd      t0, L(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 8
     call    lantern_app_hex_digit
-    mv      s3, a0
-    lbu     a0, 1(s5)
+    lbu     t0, 1(s5)
+    sd      t0, L(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 16
     call    lantern_app_hex_digit
+    ld      s3, (L + 8)(sp)
+    ld      a0, (L + 16)(sp)
+    sd      zero, L(sp)
+    sd      zero, (L + 8)(sp)
+    sd      zero, (L + 16)(sp)
     or      t0, a0, s3
     li      t1, 15
     bgtu    t0, t1, 92f
@@ -4050,7 +4060,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
     or      t0, t0, t1
     STQ     t0, s1, APP_FLAGS
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 32
 90: ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # the endpoint's form
     ADDRESS a0, app_m_endpoint
@@ -4073,7 +4083,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
 98: li      a0, APP_LOG_ERROR
     call    lantern_app_line_end
 99: li      a0, 2
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_engine_conf
 
 /* s5 moves past spaces, tabs, CR and LF, to at most s6. Uses t0, t1. */
@@ -4092,21 +4102,29 @@ LOCAL_FUNCTION lantern_app_space
 2:  ret
 END_FUNCTION lantern_app_space
 
-/* a0 = the value of the hex digit a0, or 16 when it is not one. Uses t0, t1. */
+/* Decode a zero-extended secret byte without data-dependent control flow. */
 LOCAL_FUNCTION lantern_app_hex_digit
     UNWIND_END_PROLOGUE
-    addi    t0, a0, -0x30
-    li      t1, 10
-    bltu    t0, t1, 1f
-    ori     t0, a0, 0x20
-    addi    t0, t0, -0x61
-    li      t1, 6
-    bltu    t0, t1, 2f
-    li      a0, 16
-    ret
-1:  mv      a0, t0
-    ret
-2:  addi    a0, t0, 10
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    addi    t1, t0, -48
+    ori     t0, t0, 32
+    addi    t0, t0, -97
+    sltiu   t2, t0, 6
+    sub     t2, zero, t2
+    addi    t0, t0, 10
+    xori    t0, t0, 16
+    and     t0, t0, t2
+    xori    t0, t0, 16
+    sltiu   t2, t1, 10
+    sub     t2, zero, t2
+    xor     t1, t1, t0
+    and     t1, t1, t2
+    xor     t0, t0, t1
+    sd      t0, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_app_hex_digit
 
