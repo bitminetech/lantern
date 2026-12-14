@@ -93,6 +93,7 @@ import LanternReference.MaxCompressedLen
 import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
+import LanternReference.MetricsObserve
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeEth1Check
@@ -125,6 +126,8 @@ import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbSize.Arithmetic
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
+import LanternProofs.MetricsObserve.Linked
+import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck

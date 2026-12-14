@@ -91,6 +91,7 @@ import LanternModels.X86_64.lantern_kzg_commitment_to_versioned_hashImage
 import LanternModels.X86_64.lantern_max_compressed_lenImage
 import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_merkle_addImage
+import LanternModels.X86_64.lantern_metrics_observeImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_pendingImage
@@ -259,6 +260,19 @@ import LanternProofs.X86_64.lantern_merkle_add.PublicTrace
 import LanternProofs.X86_64.lantern_merkle_add.Replay
 import LanternProofs.X86_64.lantern_merkle_add.Trace
 import LanternProofs.X86_64.lantern_merkle_add.Witness
+import LanternProofs.X86_64.lantern_metrics_observe.Equal
+import LanternProofs.X86_64.lantern_metrics_observe.Execution
+import LanternProofs.X86_64.lantern_metrics_observe.Finish
+import LanternProofs.X86_64.lantern_metrics_observe.Footprint
+import LanternProofs.X86_64.lantern_metrics_observe.Path
+import LanternProofs.X86_64.lantern_metrics_observe.Properties
+import LanternProofs.X86_64.lantern_metrics_observe.Registered
+import LanternProofs.X86_64.lantern_metrics_observe.Replay
+import LanternProofs.X86_64.lantern_metrics_observe.Scan
+import LanternProofs.X86_64.lantern_metrics_observe.Select
+import LanternProofs.X86_64.lantern_metrics_observe.Start
+import LanternProofs.X86_64.lantern_metrics_observe.Steps
+import LanternProofs.X86_64.lantern_metrics_observe.Witness
 import LanternProofs.X86_64.lantern_node_builders.Equal
 import LanternProofs.X86_64.lantern_node_builders.Execution
 import LanternProofs.X86_64.lantern_node_builders.Facts

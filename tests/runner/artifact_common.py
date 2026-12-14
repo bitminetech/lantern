@@ -1521,14 +1521,21 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                     require(checked_linux.bytes == linux_ns.bytes and checked_linux.relocations == linux_ns.relocations,
                             f"{fn_name} ({preset}, {fk}): Linux relaxation normalization mismatch")
 
-        records.append({
+        record = {
             "function": fn_name,
             "source": source,
             "image_module": expected_mod,
             "variants_checked": len(expected_oses) * len(PRESETS) * len(expected_forks),
             "unique_images": len(bytes_map),
             "image_sha256": hashlib.sha256(img_path.read_bytes()).hexdigest(),
-        })
+        }
+        if fn_name == "lantern_metrics_observe":
+            from check_metrics_observe_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target)
+                record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
+        records.append(record)
 
     return {
         "isa": isa,

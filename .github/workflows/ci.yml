@@ -146,6 +146,19 @@ jobs:
           if-no-files-found: error
       - name: Replay the Node pending vectors against Lean
         run: sh tests/runner/node_pending_reference.sh
+      - name: Replay the histogram observation vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/metrics-observe-reference"
+          mkdir -p "$vectors"
+          python3 -I tests/generator/metrics.py observe-vectors "$vectors/metrics-observe-vectors.bin"
+          sh tests/runner/metrics_observe_reference.sh "$vectors/metrics-observe-vectors.bin" > "$vectors/reference.txt"
+          (cd "$vectors" && sha256sum metrics-observe-vectors.bin reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: metrics-observe-reference
+          path: ${{ runner.temp }}/metrics-observe-reference/
+          if-no-files-found: error
 
   # One job for each target, all at once: the tests wait for the slowest build, not for 7 builds in
   # a row. The macOS targets have a job of their own (build-macos, below): their tests are the
@@ -305,6 +318,13 @@ jobs:
               --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
             sh tests/runner/node_pending.sh build "$1"
           ' sh "$target"
+      - name: Bind and build histogram observation checks
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/metrics_observe.sh bind "$1"
+            sh tests/runner/metrics_observe.sh build "$1"
+          ' sh "$target"
       - name: Bind and build the Phase 0 genesis sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -343,6 +363,7 @@ jobs:
             build/linux-${{ matrix.isa }}/node-size-*
             build/linux-${{ matrix.isa }}/node-builders-*
             build/linux-${{ matrix.isa }}/node-pending-*
+            build/linux-${{ matrix.isa }}/metrics-observe-*
             build/linux-${{ matrix.isa }}/node-eth1-check-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
             build/linux-${{ matrix.isa }}/pubkey-cache-init-*
@@ -386,6 +407,7 @@ jobs:
             build/windows-${{ matrix.isa }}/node-size-*
             build/windows-${{ matrix.isa }}/node-builders-*
             build/windows-${{ matrix.isa }}/node-pending-*
+            build/windows-${{ matrix.isa }}/metrics-observe-*
             build/windows-${{ matrix.isa }}/node-eth1-check-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
             build/windows-${{ matrix.isa }}/pubkey-cache-init-*
@@ -549,6 +571,13 @@ jobs:
           target=linux-${{ matrix.isa }}
           sh tests/runner/node_pending.sh run "$target"
           sh tests/runner/node_pending.sh mapped "$target"
+      - name: Run guarded histogram observation vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -902,6 +931,13 @@ jobs:
           target=windows-${{ matrix.isa }}
           sh tests/runner/node_pending.sh run "$target"
           sh tests/runner/node_pending.sh mapped "$target"
+      - name: Run guarded histogram observation vectors
+        if: matrix.fork == 'phase0'
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
       - name: Run direct Gloas builder bid-limit vectors
         if: matrix.fork == 'gloas'
         shell: bash
@@ -1150,6 +1186,21 @@ jobs:
           path: |
             build/macos-${{ matrix.isa }}/node-pending-bindings.json
             build/macos-${{ matrix.isa }}/node-pending-placement.lean
+      - name: Bind histogram observation and run guarded vectors
+        if: matrix.fork == 'phase0'
+        run: |
+          target=macos-${{ matrix.isa }}
+          sh tests/runner/metrics_observe.sh bind "$target" "$(xcrun --find llvm-nm)"
+          sh tests/runner/metrics_observe.sh build "$target"
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: metrics-observe-bindings-macos-${{ matrix.isa }}
+          path: |
+            build/macos-${{ matrix.isa }}/metrics-observe-bindings.json
+            build/macos-${{ matrix.isa }}/metrics-observe-placement.lean
       - name: Run SHA-at vectors and bind the linked Gloas SHA
         if: matrix.fork == 'gloas'
         run: |

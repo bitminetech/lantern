@@ -11,6 +11,8 @@ From the lists:
   from the assembly.
 """
 
+from bisect import bisect_left
+from decimal import Decimal
 import pathlib
 import random
 import re
@@ -690,27 +692,49 @@ def answer_cases(beacon_metrics):
 # ---------------------------------------------------------------- lantern_metrics_observe
 
 def observe_cases():
-    """Each microsecond bound set: a Histogram with random counts, then values about its bounds (and
-    0, and 2^64 - 1 for a sum that wraps) one at a time, and the Histogram after each."""
+    """Every valid microsecond set with edge cases, arbitrary state and wrapped updates."""
     rng = random.Random(7806)
+    mask = (1 << 64) - 1
     for b in BOUND_ORDER:
         unit, texts = BOUNDS[b]
         if unit != "us":
             continue
-        lim = [round(float(t) * 1000000) for t in texts]
+        lim = [int(Decimal(t) * 1000000) for t in texts]
+        edge_values = [0, 1, BOUND_ORDER.index(b), 1 << 63, mask]
+        edge_values += [x + d for x in lim for d in (-1, 0, 1)]
         for k in range(3):
-            h = {"count": rng.getrandbits(32), "sum": rng.getrandbits(63), "buckets": [rng.getrandbits(20) for _ in range(BUCKETS)]}
+            if k == 0:
+                h = {"count": mask, "sum": mask, "buckets": [mask] * BUCKETS}
+                vals = edge_values
+            elif k == 1:
+                h = {"count": 0, "sum": 0, "buckets": [0] * BUCKETS}
+                vals = list(reversed(edge_values))
+            else:
+                h = {"count": rng.getrandbits(64), "sum": rng.getrandbits(64),
+                     "buckets": [rng.getrandbits(64) for _ in range(BUCKETS)]}
+                vals = [rng.choice(edge_values) for _ in range(20)]
+                vals += [rng.getrandbits(64) for _ in range(20)]
             start = hist_bytes(h)
-            vals = [rng.choice([0, 1, lim[0], lim[0] + 1, lim[-1], lim[-1] + 1, (1 << 64) - 1] + [x + d for x in lim for d in (-1, 0, 1)])
-                    for _ in range(40)]
             outs = b""
             for v in vals:
-                h["count"] = (h["count"] + 1) % (1 << 64)
-                h["sum"] = (h["sum"] + v) % (1 << 64)
-                h["buckets"][next((i for i, x in enumerate(lim) if v <= x), len(lim))] += 1
+                h["count"] = (h["count"] + 1) & mask
+                h["sum"] = (h["sum"] + v) & mask
+                bucket = bisect_left(lim, v)
+                h["buckets"][bucket] = (h["buckets"][bucket] + 1) & mask
                 outs += hist_bytes(h)
             yield f"{b}/{k}", {"bounds": BOUND_ORDER.index(b), "histogram": start,
                                "values": b"".join(struct.pack("<Q", v) for v in vals), "out": outs}
+
+
+def write_observe_rows(path):
+    """One fixed-size record per sample for the guarded direct and mapped tests."""
+    with path.open("wb") as out:
+        for _, row in observe_cases():
+            histogram = row["histogram"]
+            for i, (value,) in enumerate(struct.iter_unpack("<Q", row["values"])):
+                wanted = row["out"][len(histogram) * i:len(histogram) * (i + 1)]
+                out.write(struct.pack("<QQ", row["bounds"], value) + histogram + wanted)
+                histogram = wanted
 
 
 # ---------------------------------------------------------------- lantern_<fork>_metrics_state
@@ -966,7 +990,12 @@ def write_table_inc(path, beacon_metrics):
     pathlib.Path(path).write_text("\n".join(out) + "\n")
 
 
-if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "include":
-    root = pathlib.Path(__file__).resolve().parents[2]
-    write_metrics_inc(root / "include" / "metrics.inc")
-    write_table_inc(root / "include" / "metrics_table.inc", sys.argv[2])
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] not in ("include", "observe-vectors"):
+        raise SystemExit("usage: metrics.py {include SPEC_PATH | observe-vectors OUTPUT}")
+    if sys.argv[1] == "observe-vectors":
+        write_observe_rows(pathlib.Path(sys.argv[2]))
+    else:
+        root = pathlib.Path(__file__).resolve().parents[2]
+        write_metrics_inc(root / "include" / "metrics.inc")
+        write_table_inc(root / "include" / "metrics_table.inc", sys.argv[2])
