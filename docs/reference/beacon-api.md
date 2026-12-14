@@ -4526,7 +4526,7 @@ lantern_api_pending_json(state) -> status
 ### Function does
 
 - Writes the items from the index at `NodeEvent_api` + 16 of the event, with , between; then `]}` once they are all written (node.md, NODE_WORK_API_CHUNK).
-- Passes the kind in a separate aligned stack slot and checks the status from `lantern_node_pending`. Resolves each nonempty item against the current chunk's state. The cursor retains the next item index.
+- Passes the address of `NodeApi_op` and an aligned stack slot to `lantern_api_pending_kind`. Passes that kind slot to `lantern_node_pending` and checks the view status. Resolves each nonempty item against the current chunk's state. The cursor retains the next item index.
 
 ### Function never
 
@@ -4547,44 +4547,70 @@ lantern_api_pending_json(state) -> status
 
 ## Function `lantern_api_pending_kind`
 
-The kind of a pending operation.
+Selects the Node pending list kind for a Beacon API operation.
 
 ### Signature
 
 ```
-lantern_api_pending_kind(op) -> kind
+lantern_api_pending_kind(op, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `op` | input | u64 in a register: `API_OP_GET_PENDING_DEPOSITS`, `API_OP_GET_PENDING_PARTIAL_WITHDRAWALS`, `API_OP_GET_PENDING_CONSOLIDATIONS`, `API_OP_GET_BUILDER_PENDING_PAYMENTS` or `API_OP_GET_BUILDER_PENDING_WITHDRAWALS` |
+| `op` | input | pointer to one little-endian u64 operation |
+| `out` | output | pointer to one little-endian u64 Node pending kind |
 
 ### Returns
 
-- The kind of lantern_node_pending: 0 getPendingDeposits, 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments, 4 getBuilderPendingWithdrawals.
+- `LANTERN_OK` (unsigned 0).
 
 ### Caller must
 
-- `op` is one of the five operations above.
+- Provide an aligned readable 8-byte region at `op` and a separate aligned writable 8-byte region at `out`. Each region must fit in the address space without wrapping.
+- Pass one of the five admitted full-width operation values. Both JSON and SSZ pending dispatches admit these five values.
+
+### Function does
+
+- Reads the operation word and stores the corresponding kind used by `lantern_node_pending`.
+
+| Operation | Value | Kind |
+|---|---:|---:|
+| `API_OP_GET_PENDING_DEPOSITS` | 15 | 0 |
+| `API_OP_GET_PENDING_PARTIAL_WITHDRAWALS` | 16 | 1 |
+| `API_OP_GET_PENDING_CONSOLIDATIONS` | 14 | 2 |
+| `API_OP_GET_BUILDER_PENDING_PAYMENTS` | 78 | 3 |
+| `API_OP_GET_BUILDER_PENDING_WITHDRAWALS` | 79 | 4 |
+
+### Effects
+
+- Writes the eight bytes at `out` and preserves other caller data.
 
 ### Function never
 
-- Reads or writes memory.
-- Makes an OS call.
+- Makes a call or has an external effect.
 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 11 retired instructions. The operation word is public and selects the branch path.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_api_pending_kind`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0; rax; a0, t0.
-- Argument order: `op`.
+- Argument order: `op`, `out`.
+
+### Reference
+
+- The reference uses the pinned ETHLIB `StateQuery` cases and their state projections for the JSON and SSZ handlers. The Beacon API operation numbers and the Node kind encoding are local framing. [ETHLIB state queries](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/BeaconApi/StateQueries.lean), [Lean reference](../../lean/Reference/LanternReference/ApiPendingKind.lean), [Node pending kind layout](node.md#function-lantern_node_pending).
+
+### Proofs
+
+- The registered `equal` claims cover the exact status, output word, memory frame, ABI state represented in each model, access bounds and absence of calls and effects. Two-run proofs compare the retired instruction addresses and ordered visible accesses at the same public operation and placement. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_api_pending_kind/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_api_pending_kind/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_api_pending_kind/Statement.lean).
+- Platform checks bind both pointer setups and their resolved local calls to the verified scalar body. The pinned x86-64 and ARM64 models omit the x87 control word and FPCR, respectively. The mapped ABI check covers both registers. [Linked-image check](../../tests/runner/check_api_pending_kind_linked.py), [Native check](../../tests/runner/node_pending.c).
 
 ## Function `lantern_api_pending_ssz`
 

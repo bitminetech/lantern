@@ -845,10 +845,9 @@ END_FUNCTION lantern_node_api_validators_prep
  */
 LOCAL_FUNCTION lantern_api_pending_json
     FRAME 32
-    ld      a0, NodeApi_op(s4)              # the kind of lantern_node_pending
-    call    lantern_api_pending_kind
-    sd      a0, 24(sp)
+    addi    a0, s4, NodeApi_op              # the kind of lantern_node_pending
     addi    a1, sp, 24
+    call    lantern_api_pending_kind
     mv      a0, s3
     mv      a2, sp
     ld      t6, NodeApi_fork(s4)
@@ -976,22 +975,19 @@ LOCAL_FUNCTION lantern_api_pending_item
     UNFRAME 16
 END_FUNCTION lantern_api_pending_item
 
-/*
- * a0 = the kind of lantern_node_pending of the pending operation a0: 0 getPendingDeposits,
- * 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments,
- * 4 getBuilderPendingWithdrawals. Uses a0, t0.
- */
+/* The operation word and output kind word are separate buffers. Returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_api_pending_kind
     UNWIND_END_PROLOGUE
+    ld      a2, 0(a0)
+    li      a0, 2
     li      t0, API_OP_GET_PENDING_CONSOLIDATIONS
-    beq     a0, t0, 2f
+    beq     a2, t0, 9f
+    addi    a0, a2, -(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)
     li      t0, API_OP_GET_BUILDER_PENDING_PAYMENTS
-    bgeu    a0, t0, 3f
-    addi    a0, a0, -API_OP_GET_PENDING_DEPOSITS
-    ret
-2:  li      a0, 2
-    ret
-3:  addi    a0, a0, -(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)
+    bgeu    a2, t0, 9f
+    addi    a0, a2, -API_OP_GET_PENDING_DEPOSITS
+9:  sd      a0, 0(a1)
+    li      a0, 0
     ret
 END_FUNCTION lantern_api_pending_kind
 
@@ -10882,10 +10878,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ADDQ    t0, t0, Node_config
     sd      t0, 584(t4)
     j       66f
-68: ld      a0, NodeApi_op(s4)              # a pending stream: its items; for SSZ their bytes and their count
-    call    lantern_api_pending_kind
-    sd      a0, (L + 72)(sp)
+68: addi    a0, s4, NodeApi_op              # a pending stream: its items; for SSZ their bytes and their count
     addi    a1, sp, L + 72
+    call    lantern_api_pending_kind
     ld      a0, (L + 48)(sp)
     addi    a2, sp, L + 8
     ld      t6, NodeApi_fork(s4)

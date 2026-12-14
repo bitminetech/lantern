@@ -1535,6 +1535,12 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
             for target in targets:
                 linked = check_target(build_dir / target, target)
                 record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
+        if fn_name == "lantern_api_pending_kind":
+            from check_api_pending_kind_linked import check_target
+
+            for target in targets:
+                linked, _ = check_target(build_dir / target, target, _find_llvm_nm())
+                record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
         records.append(record)
 
     return {

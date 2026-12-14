@@ -2,6 +2,7 @@
 import LanternReference.AddFlag
 import LanternReference.AllZero
 import LanternReference.ApiBuilderStatus
+import LanternReference.ApiPendingKind
 import LanternReference.Base64Url
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound

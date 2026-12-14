@@ -821,10 +821,9 @@ LOCAL_FUNCTION lantern_api_pending_json
     FRAME 48
     add     x9, x23, #(NodeEvent_api + 16)
     str     x9, [sp, #16]
-    ldr     x0, [x22, #NodeApi_op]          /* the kind of lantern_node_pending */
-    bl      lantern_api_pending_kind
-    str     x0, [sp, #48]
+    add     x0, x22, #NodeApi_op            /* the kind of lantern_node_pending */
     add     x1, sp, #48
+    bl      lantern_api_pending_kind
     mov     x0, x20
     add     x2, sp, #24
     ldr     x15, [x22, #NodeApi_fork]
@@ -955,22 +954,19 @@ LOCAL_FUNCTION lantern_api_pending_item
     UNFRAME 16
 END_FUNCTION lantern_api_pending_item
 
-/*
- * x0 = the kind of lantern_node_pending of the pending operation x0: 0 getPendingDeposits,
- * 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments,
- * 4 getBuilderPendingWithdrawals. Uses x0.
- */
+/* The operation word and output kind word are separate buffers. Returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_api_pending_kind
     UNWIND_END_PROLOGUE
-    cmp     x0, #API_OP_GET_PENDING_CONSOLIDATIONS
-    b.eq    2f
-    cmp     x0, #API_OP_GET_BUILDER_PENDING_PAYMENTS
-    b.hs    3f
-    sub     x0, x0, #API_OP_GET_PENDING_DEPOSITS
-    ret
-2:  mov     x0, #2
-    ret
-3:  sub     x0, x0, #(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)
+    ldr     x2, [x0]
+    mov     x0, #2
+    cmp     x2, #API_OP_GET_PENDING_CONSOLIDATIONS
+    b.eq    9f
+    sub     x0, x2, #(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)
+    cmp     x2, #API_OP_GET_BUILDER_PENDING_PAYMENTS
+    b.hs    9f
+    sub     x0, x2, #API_OP_GET_PENDING_DEPOSITS
+9:  str     x0, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_api_pending_kind
 
@@ -10713,10 +10709,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ldr     x9, [x23, #(NodeEvent_api + 8)]
     tbnz    x9, #6, 6f
     b       80f
-67: ldr     x0, [x22, #NodeApi_op]          /* a pending stream: its items; for SSZ their bytes and their count */
-    bl      lantern_api_pending_kind
-    str     x0, [sp, #(L + 64)]
+67: add     x0, x22, #NodeApi_op            /* a pending stream: its items; for SSZ their bytes and their count */
     add     x1, sp, #(L + 64)
+    bl      lantern_api_pending_kind
     mov     x0, x20
     add     x2, sp, #(L + 8)
     ldr     x15, [x22, #NodeApi_fork]

@@ -226,5 +226,7 @@ import Registered.RISCV64.lantern_node_pending.Statement
 import Registered.RISCV64.lantern_node_pending.Axioms
 import Registered.RISCV64.lantern_api_builder_status.Statement
 import Registered.RISCV64.lantern_api_builder_status.Axioms
+import Registered.RISCV64.lantern_api_pending_kind.Statement
+import Registered.RISCV64.lantern_api_pending_kind.Axioms
 
 /-! Registered `equal` claims for RISC-V. -/

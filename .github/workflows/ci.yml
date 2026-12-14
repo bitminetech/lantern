@@ -148,6 +148,8 @@ jobs:
           if-no-files-found: error
       - name: Replay the Node pending vectors against Lean
         run: sh tests/runner/node_pending_reference.sh
+      - name: Replay the Beacon API pending kind and operation guards against Lean
+        run: sh tests/runner/api_pending_kind_reference.sh
       - name: Replay the histogram observation vectors against Lean
         run: |
           vectors="$RUNNER_TEMP/metrics-observe-reference"
@@ -321,6 +323,8 @@ jobs:
             dir="build/$1"
             python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$1" \
               --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+            python3 -I tests/runner/check_api_pending_kind_linked.py "$dir" --target "$1" \
+              --report "$dir/api-pending-kind-bindings.json" --lean "$dir/api-pending-kind-placement.lean" --bodies "$dir"
             sh tests/runner/node_pending.sh build "$1"
           ' sh "$target"
       - name: Bind and build histogram observation checks
@@ -372,6 +376,7 @@ jobs:
             build/linux-${{ matrix.isa }}/api-builder-status-bindings.jsonl
             build/linux-${{ matrix.isa }}/api-builder-status-placement.lean
             build/linux-${{ matrix.isa }}/node-pending-*
+            build/linux-${{ matrix.isa }}/api-pending-kind-*
             build/linux-${{ matrix.isa }}/metrics-observe-*
             build/linux-${{ matrix.isa }}/node-eth1-check-*
             build/linux-${{ matrix.isa }}/pubkey-cache-size-*
@@ -420,6 +425,7 @@ jobs:
             build/windows-${{ matrix.isa }}/api-builder-status-bindings.jsonl
             build/windows-${{ matrix.isa }}/api-builder-status-placement.lean
             build/windows-${{ matrix.isa }}/node-pending-*
+            build/windows-${{ matrix.isa }}/api-pending-kind-*
             build/windows-${{ matrix.isa }}/metrics-observe-*
             build/windows-${{ matrix.isa }}/node-eth1-check-*
             build/windows-${{ matrix.isa }}/pubkey-cache-size-*
@@ -585,6 +591,7 @@ jobs:
           target=linux-${{ matrix.isa }}
           sh tests/runner/node_pending.sh run "$target"
           sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
       - name: Run guarded histogram observation vectors
         if: matrix.fork == 'phase0'
         shell: bash
@@ -946,6 +953,7 @@ jobs:
           target=windows-${{ matrix.isa }}
           sh tests/runner/node_pending.sh run "$target"
           sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
       - name: Run guarded histogram observation vectors
         if: matrix.fork == 'phase0'
         shell: bash
@@ -1197,9 +1205,12 @@ jobs:
           dir="build/$target"
           python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+          python3 -I tests/runner/check_api_pending_kind_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/api-pending-kind-bindings.json" --lean "$dir/api-pending-kind-placement.lean" --bodies "$dir"
           sh tests/runner/node_pending.sh build "$target"
           sh tests/runner/node_pending.sh run "$target"
           sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
       - if: matrix.fork == 'phase0'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -1207,6 +1218,8 @@ jobs:
           path: |
             build/macos-${{ matrix.isa }}/node-pending-bindings.json
             build/macos-${{ matrix.isa }}/node-pending-placement.lean
+            build/macos-${{ matrix.isa }}/api-pending-kind-bindings.json
+            build/macos-${{ matrix.isa }}/api-pending-kind-placement.lean
       - name: Bind histogram observation and run guarded vectors
         if: matrix.fork == 'phase0'
         run: |

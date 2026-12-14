@@ -30,6 +30,7 @@ case $action in
         out=$(mktemp -d "${TMPDIR:-/tmp}/lantern-node-pending.XXXXXX")
         trap 'rm -rf "$out"' EXIT HUP INT TERM
         python3 -I tests/generator/node_pending.py --header "$out/pending-vectors.h"
+        python3 -I tests/generator/api_pending_kind.py --header "$out/pending-kind-vectors.h"
         clang --target="$triple" $arch -I"platform/$os" -c "tests/runner/abi_$isa.s" -o "$out/abi.o"
         for preset in mainnet minimal; do
             mainnet=0
@@ -56,9 +57,9 @@ case $action in
                 esac
             done
         done ;;
-    run|mapped)
+    run|mapped|pending-kind)
         source_target=$target
-        if [ "$action" = mapped ] && [ "$#" -gt 0 ]; then source_target=$1; fi
+        if [ "$action" != run ] && [ "$#" -gt 0 ]; then source_target=$1; fi
         if [ "${source_target#*-}" != "$isa" ]; then
             echo "Mapped leaf ISA differs from runner ISA" >&2
             exit 2
@@ -85,10 +86,12 @@ case $action in
                         set -- "$@" "build/$source_target/node-pending-$preset-$fork.bin"
                     done
                     $emulator "$binary" "$@"
+                elif [ "$action" = pending-kind ]; then
+                    $emulator "$binary" "build/$source_target/api-pending-kind-$preset$variant_suffix.bin"
                 else
                     $emulator "$binary"
                 fi
             done
         done ;;
-    *) echo "Expected build, run, or mapped" >&2; exit 2 ;;
+    *) echo "Expected build, run, mapped, or pending-kind" >&2; exit 2 ;;
 esac

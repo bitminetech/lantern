@@ -73,6 +73,8 @@ static const size_t marker_offset[] = {80, 8, 0, 0, 24};
 static const char *marker_name[] = {"amount", "amount", "source_index", "weight", "amount"};
 
 #include "pending-vectors.h"
+struct pending_kind_vector { uint64_t operation, kind; };
+#include "pending-kind-vectors.h"
 
 struct view {
     size_t offset;
@@ -225,6 +227,53 @@ static int check_controls(struct abi_ctx *ctx, unsigned variant) {
 #endif
 }
 
+static int pending_kind_cases(const char *path, size_t page) {
+    uint8_t *code = guarded_region(page, page);
+    uint8_t *input = guarded_region(page, page);
+    uint8_t *output = guarded_region(page, page);
+    int ok = code && input && output;
+    if (ok) {
+        ok = protect_data(code + page, page, 1) && load_body(path, code + page, page)
+           && protect_data(output + page, page, 1);
+    }
+    for (unsigned paint = 0; ok && paint < 2; ++paint) {
+        uint8_t *op = input + page + (paint ? page - 8 : 0);
+        uint8_t *out = output + page + (paint ? 0 : page - 8);
+        for (size_t i = 0; ok && i < sizeof pending_kind_vectors / sizeof pending_kind_vectors[0]; ++i) {
+            const struct pending_kind_vector *v = &pending_kind_vectors[i];
+            ok = protect_data(input + page, page, 1);
+            if (!ok) break;
+            put(op, v->operation);
+            ok = protect_data(input + page, page, 0);
+            if (!ok) break;
+            const int fill = 0xa5 ^ (int)paint;
+            memset(output + page, fill, page);
+            struct abi_ctx ctx = {
+                .fn = (uintptr_t)(code + page), .arg = {(uintptr_t)op, (uintptr_t)out}, .paint = 4096
+            };
+            /* abi_call also paints its own stack arguments before entering the leaf. */
+#if defined(__x86_64__)
+            const uint64_t stack_limit = 48 + 8;
+#else
+            const uint64_t stack_limit = 32;
+#endif
+            ok = check_controls(&ctx, paint) && ctx.status == 0 && ctx.fault == 0
+              && ctx.stack <= stack_limit && get(op) == v->operation && get(out) == v->kind;
+            for (size_t j = 0; ok && j < page; ++j) {
+                const uint8_t *byte = output + page + j;
+                if (byte < out || byte >= out + 8) ok = *byte == fill;
+            }
+            if (!ok) fprintf(stderr, "pending kind operation %llu, placement %u failed\n",
+                             (unsigned long long)v->operation, paint);
+        }
+    }
+    if (code) release_region(code, 3 * page);
+    if (input) release_region(input, 3 * page);
+    if (output) release_region(output, 3 * page);
+    printf("mapped pending kind %s\n", ok ? "PASS" : "FAIL");
+    return !ok;
+}
+
 static int leaf_cases(uint8_t *readable, size_t usable, uint8_t *copy, const pending_leaf fn[8]) {
     for (unsigned fork = 0; fork < 8; ++fork) {
         for (size_t j = 0; j < sizeof pending_counts / sizeof pending_counts[0]; ++j) {
@@ -375,8 +424,9 @@ int main(int argc, char **argv) {
         PENDING_LEAF(phase0), PENDING_LEAF(altair), PENDING_LEAF(bellatrix), PENDING_LEAF(capella),
         PENDING_LEAF(deneb), PENDING_LEAF(electra), PENDING_LEAF(fulu), PENDING_LEAF(gloas)
     };
-    if (argc != 1 && argc != 9) return 2;
     const size_t page = page_size();
+    if (argc == 2) return pending_kind_cases(argv[1], page);
+    if (argc != 1 && argc != 9) return 2;
     const size_t usable = (STATE_ROOM + page - 1) / page * page;
     uint8_t *readable = guarded_region(usable, page);
     uint8_t *original = malloc(STATE_ROOM);

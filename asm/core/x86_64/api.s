@@ -814,11 +814,10 @@ END_FUNCTION lantern_node_api_validators_prep
 LOCAL_FUNCTION lantern_api_pending_json
     FRAME 48
     mov     %rdi, 32(%rsp)                  # the state for this chunk
-    mov     NodeApi_op(%rbx), %rdi
+    lea     NodeApi_op(%rbx), %rdi
+    lea     24(%rsp), %rsi
     call    lantern_api_pending_kind
     mov     32(%rsp), %rdi
-    mov     %rax, 24(%rsp)
-    lea     24(%rsp), %rsi
     mov     %rsp, %rdx
     mov     NodeApi_fork(%rbx), %r10
     FORK_CALL node_pending
@@ -942,19 +941,20 @@ LOCAL_FUNCTION lantern_api_pending_item
     UNFRAME 16
 END_FUNCTION lantern_api_pending_item
 
-# rax = the kind of lantern_node_pending of the pending operation rdi: 0 getPendingDeposits,
-# 1 getPendingPartialWithdrawals, 2 getPendingConsolidations, 3 getBuilderPendingPayments,
-# 4 getBuilderPendingWithdrawals. Uses rax.
+# The operation word and output kind word are separate buffers. Returns LANTERN_OK.
 LOCAL_FUNCTION lantern_api_pending_kind
     UNWIND_END_PROLOGUE
+    mov     (%rdi), %rdx
     mov     $2, %eax
-    cmp     $API_OP_GET_PENDING_CONSOLIDATIONS, %rdi
+    cmp     $API_OP_GET_PENDING_CONSOLIDATIONS, %rdx
     je      9f
-    lea     -(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)(%rdi), %rax
-    cmp     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rdi
+    lea     -(API_OP_GET_BUILDER_PENDING_PAYMENTS - 3)(%rdx), %rax
+    cmp     $API_OP_GET_BUILDER_PENDING_PAYMENTS, %rdx
     jae     9f
-    lea     -API_OP_GET_PENDING_DEPOSITS(%rdi), %rax
-9:  ret
+    lea     -API_OP_GET_PENDING_DEPOSITS(%rdx), %rax
+9:  mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_api_pending_kind
 
 # The SSZ bytes of the rdx builder pending items at rsi, rcx bytes each in place (lantern_node_pending:
@@ -10842,10 +10842,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     add     $Node_config, %rax
     mov     %rax, (NodeEvent_api + 16 + 584)(%rbp)
     jmp     66f
-68: mov     NodeApi_op(%rbx), %rdi          # a pending stream: its items; for SSZ their bytes and their count
-    call    lantern_api_pending_kind
-    mov     %rax, (L + 80)(%rsp)
+68: lea     NodeApi_op(%rbx), %rdi          # a pending stream: its items; for SSZ their bytes and their count
     lea     (L + 80)(%rsp), %rsi
+    call    lantern_api_pending_kind
     mov     (L + 48)(%rsp), %rdi
     lea     (L + 8)(%rsp), %rdx
     mov     NodeApi_fork(%rbx), %r10
