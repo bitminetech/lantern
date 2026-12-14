@@ -6564,7 +6564,14 @@ LOCAL_FUNCTION lantern_node_request
     jmp     4f
 57: testq   $31, (L + ChunkHeader_length)(%rsp)     # envelopes by root: a multiple of 32 bytes, at most the limit
     jnz     90f
+    mov     %rdi, (L + 176 + 8)(%rsp)
+    mov     %rsi, (L + 176 + 16)(%rsp)
+    lea     Node_stream_bytes(%rbx), %rdi
+    lea     (L + 176)(%rsp), %rsi
     call    lantern_node_max_payloads
+    mov     (L + 176)(%rsp), %rax
+    mov     (L + 176 + 8)(%rsp), %rdi
+    mov     (L + 176 + 16)(%rsp), %rsi
     shl     $5, %rax
     mov     (L + ChunkHeader_length)(%rsp), %rcx
     cmp     %rax, %rcx
@@ -7062,7 +7069,14 @@ LOCAL_FUNCTION lantern_node_request
     mov     %rcx, S10(%rsp)
     cmp     Node_envelope_slot(%rbx), %r13
     jb      92b
-    call    lantern_node_max_payloads               # at most the limit, and the room of the list
+    mov     %rdi, (L + 176 + 8)(%rsp)
+    mov     %rsi, (L + 176 + 16)(%rsp)
+    lea     Node_stream_bytes(%rbx), %rdi
+    lea     (L + 176)(%rsp), %rsi
+    call    lantern_node_max_payloads
+    mov     (L + 176)(%rsp), %rax
+    mov     (L + 176 + 8)(%rsp), %rdi
+    mov     (L + 176 + 16)(%rsp), %rsi
     mov     S10(%rsp), %rcx
     cmp     %rax, %rcx
     cmova   %rax, %rcx
@@ -7207,7 +7221,14 @@ LOCAL_FUNCTION lantern_node_request
     mov     %rcx, S10(%rsp)
     cmp     Node_earliest_slot(%rbx), %r13
     jb      92b
-    call    lantern_node_max_columns                # at most the limit: the slots whose sidecars it can hold
+    mov     %rdi, (L + 176 + 8)(%rsp)
+    mov     %rsi, (L + 176 + 16)(%rsp)
+    lea     Node_stream_bytes(%rbx), %rdi
+    lea     (L + 176)(%rsp), %rsi
+    call    lantern_node_max_columns
+    mov     (L + 176)(%rsp), %rax
+    mov     (L + 176 + 8)(%rsp), %rdi
+    mov     (L + 176 + 16)(%rsp), %rsi
     xor     %edx, %edx
     divq    (L + 72)(%rsp)
     mov     S10(%rsp), %rcx
@@ -7345,7 +7366,14 @@ LOCAL_FUNCTION lantern_node_request
 874: mov    %r9, %rdi
     jmp     87b
 871: mov    %r8, (L + 72)(%rsp)
-    call    lantern_node_max_columns                # at most the limit of columns in all
+    mov     %rdi, (L + 176 + 8)(%rsp)
+    mov     %rsi, (L + 176 + 16)(%rsp)
+    lea     Node_stream_bytes(%rbx), %rdi
+    lea     (L + 176)(%rsp), %rsi
+    call    lantern_node_max_columns
+    mov     (L + 176)(%rsp), %rax
+    mov     (L + 176 + 8)(%rsp), %rdi
+    mov     (L + 176 + 16)(%rsp), %rsi
     cmp     %rax, (L + 72)(%rsp)
     ja      90f
     movq    $0, (L + 160)(%rsp)             # then the sidecars the node holds, in the request's order
@@ -7490,34 +7518,36 @@ LOCAL_FUNCTION lantern_node_max_blobs
     UNFRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_max_blobs
 
-/*
- * rax = the column sidecars one response may hold: compute_max_request_data_column_sidecars,
- * MAX_REQUEST_BLOCKS_DENEB times NUMBER_OF_COLUMNS; at most the BufferIds a stream's list holds.
- * A leaf; uses rcx.
+/* Bound the number of column IDs by the stream list and the Deneb
+ * block request limit times the number of columns. Return LANTERN_OK.
  */
 LOCAL_FUNCTION lantern_node_max_columns
     UNWIND_END_PROLOGUE
-    MOVQ    %rax, REQUEST_BLOCKS_LIMIT_DENEB * NUMBER_OF_COLUMNS
-    mov     Node_stream_bytes(%rbx), %rcx
+    mov     $(REQUEST_BLOCKS_LIMIT_DENEB * NUMBER_OF_COLUMNS), %eax
+    mov     (%rdi), %rcx
     sub     $NodeStream__fixed, %rcx
     shr     $3, %rcx
     cmp     %rcx, %rax
     cmova   %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_max_columns
 
-/*
- * rax = the envelopes one request may name (gloas): MAX_REQUEST_PAYLOADS; at most the BufferIds
- * a stream's list holds. A leaf; uses rcx.
+/* Read the stream stride and write the number of envelope IDs that fit,
+ * capped at MAX_REQUEST_PAYLOADS. The caller lends the idle slot workspace
+ * for the result and saved arguments. The status is always LANTERN_OK.
  */
 LOCAL_FUNCTION lantern_node_max_payloads
     UNWIND_END_PROLOGUE
     mov     $REQUEST_PAYLOADS_LIMIT, %eax
-    mov     Node_stream_bytes(%rbx), %rcx
+    mov     (%rdi), %rcx
     sub     $NodeStream__fixed, %rcx
     shr     $3, %rcx
     cmp     %rcx, %rax
     cmova   %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_max_payloads
 
@@ -10764,7 +10794,14 @@ LOCAL_FUNCTION lantern_node_envelope_fetch
 21: add     Node_stream_bytes(%rbx), %r12
     dec     %r13
     jmp     2b
-3:  call    lantern_node_max_payloads       # the roots at the end of scratch
+3:  mov     %rdi, (L + 16 + 8)(%rsp)
+    mov     %rsi, (L + 16 + 16)(%rsp)
+    lea     Node_stream_bytes(%rbx), %rdi
+    lea     (L + 16)(%rsp), %rsi
+    call    lantern_node_max_payloads
+    mov     (L + 16)(%rsp), %rax
+    mov     (L + 16 + 8)(%rsp), %rdi
+    mov     (L + 16 + 16)(%rsp), %rsi
     mov     %rax, L(%rsp)
     mov     (%r14), %rcx
     mov     %rcx, S10(%rsp)
