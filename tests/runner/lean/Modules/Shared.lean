@@ -146,6 +146,7 @@ import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
+import LanternReference.NodeNewCheckpoint
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
 import LanternReference.NodePeerRoom

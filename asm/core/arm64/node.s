@@ -1518,14 +1518,14 @@ END_FUNCTION lantern_node_cross
  * the epoch's, and a TARGET_STATE work. x21 epoch, x22 root, x25 the new id, x26 the root's slot.
  */
 LOCAL_FUNCTION lantern_node_checkpoint_state
-    ENTER 0
+    ENTER 16
     mov     x21, x0
     mov     x22, x1
     bl      lantern_node_find_checkpoint
     cmn     x0, #1
     b.eq    1f
     ldr     x0, [x1, #NodeCheckpoint_state_id]
-    LEAVE 0
+    LEAVE 16
 1:  mov     x0, x22                         /* the root's block, imported */
     bl      lantern_node_find_block
     cmn     x0, #1
@@ -1559,9 +1559,14 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mul     x3, x21, x3
     bl      lantern_node_cross
     mov     x25, x0
+    mov     x0, x19
+    add     x1, sp, #L
     bl      lantern_node_new_checkpoint             /* the entry */
-    mov     x9, x1
-    mov     x10, x0
+    ldr     x10, [sp, #L]
+    ldr     x9, [x19, #Node_checkpoints]
+    add     x9, x19, x9
+    mov     x11, #NodeCheckpoint__mem
+    madd    x9, x10, x11, x9
     str     x21, [x9, #NodeCheckpoint_epoch]
     add     x12, x9, #NodeCheckpoint_root
     COPY32  x12, x22
@@ -1574,9 +1579,9 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mov     x5, x21
     bl      lantern_node_work
     mov     x0, x25
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_checkpoint_state
 
 /* A JUSTIFIED_STATE work for store.justified_checkpoint, unless one is queued. */
@@ -2549,24 +2554,31 @@ LOCAL_FUNCTION lantern_node_new_blob
     ret
 END_FUNCTION lantern_node_new_blob
 
-/* x0 = the index, x1 = the zeroed entry, of a free checkpoint (epoch 2^64 - 1) or a new one at the end. Uses x9, x10. */
+/* Reserve and clear the first free or next checkpoint. Write its index through argument 2. */
 LOCAL_FUNCTION lantern_node_new_checkpoint
     UNWIND_END_PROLOGUE
-    PART    x1, x9, x19, Node_checkpoints
-    mov     x0, #0
-1:  cmp     x0, x9
-    b.hs    2f
-    ldr     x10, [x1, #NodeCheckpoint_epoch]
-    cmn     x10, #1
-    b.eq    3f
-    add     x1, x1, #NodeCheckpoint__mem
-    add     x0, x0, #1
+    ldr     x9, [x0, #Node_checkpoints]
+    add     x9, x0, x9
+    ldr     x10, [x0, #(Node_checkpoints + 8)]
+    mov     x11, #0
+1:  cmp     x11, x10
+    b.eq    2f
+    ldr     x12, [x9, #NodeCheckpoint_epoch]
+    add     x12, x12, #1
+    cbz     x12, 3f
+    add     x9, x9, #NodeCheckpoint__mem
+    add     x11, x11, #1
     b       1b
-2:  add     x9, x9, #1
-    str     x9, [x19, #(Node_checkpoints + 8)]
-3:  stp     xzr, xzr, [x1]
-    stp     xzr, xzr, [x1, #16]
-    stp     xzr, xzr, [x1, #32]
+2:  add     x10, x10, #1
+    str     x10, [x0, #(Node_checkpoints + 8)]
+3:  str     xzr, [x9]
+    str     xzr, [x9, #8]
+    str     xzr, [x9, #16]
+    str     xzr, [x9, #24]
+    str     xzr, [x9, #32]
+    str     xzr, [x9, #40]
+    str     x11, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_new_checkpoint
 

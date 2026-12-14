@@ -1562,14 +1562,14 @@ END_FUNCTION lantern_node_cross
  * TARGET_STATE work. s3 epoch, s4 root, s7 the new id, s8 the block's state id.
  */
 LOCAL_FUNCTION lantern_node_checkpoint_state
-    ENTER 0
+    ENTER 16
     mv      s3, a0
     mv      s4, a1
     call    lantern_node_find_checkpoint
     li      t0, -1
     beq     a0, t0, 1f
     ld      a0, NodeCheckpoint_state_id(a1)
-    LEAVE 0
+    LEAVE 16
 1:  mv      a0, s4                          # the root's block, imported
     call    lantern_node_find_block
     li      t0, -1
@@ -1602,8 +1602,15 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mul     a3, s3, t0
     call    lantern_node_cross
     mv      s7, a0
+    mv      a0, s1
+    mv      a1, sp
     call    lantern_node_new_checkpoint             # the entry
-    mv      t1, a0
+    ld      t1, L(sp)
+    ld      t0, Node_checkpoints(s1)
+    add     t0, s1, t0
+    li      t2, NodeCheckpoint__mem
+    mul     t2, t1, t2
+    add     t0, t0, t2
     sd      s3, NodeCheckpoint_epoch(t0)
     addi    t2, t0, NodeCheckpoint_root
     COPY32  t2, s4
@@ -1616,9 +1623,9 @@ LOCAL_FUNCTION lantern_node_checkpoint_state
     mv      a5, s3
     call    lantern_node_work
     mv      a0, s7
-    LEAVE 0
+    LEAVE 16
 9:  li      a0, 0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_checkpoint_state
 
 /* A JUSTIFIED_STATE work for store.justified_checkpoint, unless one is queued. */
@@ -3016,26 +3023,33 @@ LOCAL_FUNCTION lantern_node_new_blob
     ret
 END_FUNCTION lantern_node_new_blob
 
-/* a0 = the index, t0 = the zeroed entry, of a free checkpoint (epoch 2^64 - 1) or a new one at the end. Uses t1, t2. */
+/* Reserve and clear the first free or next checkpoint. Write its index through argument 2. */
 LOCAL_FUNCTION lantern_node_new_checkpoint
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_checkpoints
-    li      a0, 0
-1:  bgeu    a0, t1, 2f
-    ld      t2, NodeCheckpoint_epoch(t0)
-    addi    t2, t2, 1
-    beqz    t2, 3f
+    .option push
+    .option norvc
+    ld      t0, Node_checkpoints(a0)
+    add     t0, a0, t0
+    ld      t1, (Node_checkpoints + 8)(a0)
+    li      t2, 0
+1:  beq     t2, t1, 2f
+    ld      t3, NodeCheckpoint_epoch(t0)
+    addi    t3, t3, 1
+    beqz    t3, 3f
     addi    t0, t0, NodeCheckpoint__mem
-    addi    a0, a0, 1
-    j       1b
+    addi    t2, t2, 1
+    beq     zero, zero, 1b
 2:  addi    t1, t1, 1
-    sd      t1, (Node_checkpoints + 8)(s1)
-3:  mv      t1, t0
-    li      t2, NodeCheckpoint__mem / 8
-4:  sd      zero, 0(t1)
-    addi    t1, t1, 8
-    addi    t2, t2, -1
-    bnez    t2, 4b
+    sd      t1, (Node_checkpoints + 8)(a0)
+3:  sd      zero, 0(t0)
+    sd      zero, 8(t0)
+    sd      zero, 16(t0)
+    sd      zero, 24(t0)
+    sd      zero, 32(t0)
+    sd      zero, 40(t0)
+    sd      t2, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_new_checkpoint
 

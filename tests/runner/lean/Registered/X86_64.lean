@@ -272,6 +272,8 @@ import Registered.X86_64.lantern_seen_add_root.Statement
 import Registered.X86_64.lantern_seen_add_root.Axioms
 import Registered.X86_64.lantern_db_insert.Statement
 import Registered.X86_64.lantern_db_insert.Axioms
+import Registered.X86_64.lantern_node_new_checkpoint.Statement
+import Registered.X86_64.lantern_node_new_checkpoint.Axioms
 import Registered.X86_64.lantern_node_peer_serves.Statement
 import Registered.X86_64.lantern_node_peer_serves.Axioms
 import Registered.X86_64.lantern_node_free_responses.Statement
