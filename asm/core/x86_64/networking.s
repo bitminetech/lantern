@@ -241,13 +241,15 @@ END_FUNCTION lantern_seen_find_header
 .error "the gossip code assumes the SeenRoot layout of include/lantern.inc"
 .endif
 
-/* rax = the free SeenRoot entries of seen rdi. A leaf; uses rcx. */
+/* SeenRootRoomView and output u64 pointers. The leaf returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_root_room
     UNWIND_END_PROLOGUE
-    mov     Seen_headers(%rdi), %rax
-    sub     Seen_roots(%rdi), %rax
+    mov     SeenRootRoomView_headers_offset(%rdi), %rax
+    sub     SeenRootRoomView_roots_offset(%rdi), %rax
     shr     $7, %rax
-    sub     (Seen_roots + 8)(%rdi), %rax
+    sub     SeenRootRoomView_roots_count(%rdi), %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_seen_root_room
 
@@ -3627,8 +3629,10 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     jnz     7f
     cmpq    $0, (L + 8)(%rsp)
     je      5f
-    mov     %rbx, %rdi                      # seen.data_column_sidecar_tuples.add(sidecar_key)
+    lea     Seen_headers(%rbx), %rdi        # seen.data_column_sidecar_tuples.add(sidecar_key)
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_seen_root_room
+    mov     (L + 8)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi

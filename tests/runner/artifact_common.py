@@ -1586,6 +1586,13 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 linked = list(check_seen_bits_room(build_dir / target, target, _find_llvm_nm()))
                 record.setdefault("linked_bodies", {})[target] = sum(len(row["entries"]) for row in linked)
                 record.setdefault("linked_calls", {})[target] = sum(len(row["calls"]) for row in linked)
+        if fn_name == "lantern_seen_root_room":
+            from check_seen_root_room_linked import check_target as check_seen_root_room
+
+            for target in targets:
+                linked = list(check_seen_root_room(build_dir / target, target, _find_llvm_nm()))
+                record.setdefault("linked_bodies", {})[target] = sum(len(row["entries"]) for row in linked)
+                record.setdefault("linked_calls", {})[target] = sum(len(row["calls"]) for row in linked)
         if fn_name == "lantern_seen_key_room":
             from check_seen_key_room_linked import check_target as check_seen_key_room
 

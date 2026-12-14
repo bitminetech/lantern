@@ -116,6 +116,7 @@ import LanternReference.PubkeyCacheSize
 import LanternReference.SaturatingSub
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenKeyRoom
+import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
 import LanternReference.Sha256At
 import LanternReference.Sha256Short

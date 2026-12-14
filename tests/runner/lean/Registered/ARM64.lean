@@ -234,6 +234,8 @@ import Registered.ARM64.lantern_node_store_slot.Statement
 import Registered.ARM64.lantern_node_store_slot.Axioms
 import Registered.ARM64.lantern_seen_bits_room.Statement
 import Registered.ARM64.lantern_seen_bits_room.Axioms
+import Registered.ARM64.lantern_seen_root_room.Statement
+import Registered.ARM64.lantern_seen_root_room.Axioms
 import Registered.ARM64.lantern_seen_key_room.Statement
 import Registered.ARM64.lantern_seen_key_room.Axioms
 import Registered.ARM64.lantern_finalized_slot.Statement

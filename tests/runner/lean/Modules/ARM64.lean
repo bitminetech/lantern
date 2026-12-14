@@ -110,6 +110,7 @@ import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_seen_bits_roomImage
 import LanternModels.ARM64.lantern_seen_key_roomImage
+import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
@@ -384,6 +385,7 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal
 import LanternProofs.ARM64.lantern_seen_key_room.Equal
+import LanternProofs.ARM64.lantern_seen_root_room.Equal
 import LanternProofs.ARM64.lantern_seen_size.Checks
 import LanternProofs.ARM64.lantern_seen_size.Complete
 import LanternProofs.ARM64.lantern_seen_size.Equal

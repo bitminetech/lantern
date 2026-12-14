@@ -381,8 +381,10 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     CHECK_RESULT S9, 7f, 8f
     cmpq    $0, (L + 208)(%rsp)
     je      5f
-    mov     %rbx, %rdi                      # room for the envelope key and the payload
+    lea     Seen_headers(%rbx), %rdi        # room for the envelope key and the payload
+    lea     (L + 208)(%rsp), %rsi
     call    lantern_seen_root_room
+    mov     (L + 208)(%rsp), %rax
     cmp     $2, %rax
     jb      9f
     mov     %rbx, %rdi                      # seen.execution_payload_envelopes.add(envelope_key)
@@ -784,8 +786,10 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     CHECK_RESULT S9, 7f, 8f
     cmpq    $0, (L + 344)(%rsp)
     je      5f
-    mov     %rbx, %rdi                      # room for the count and the best bid
+    lea     Seen_headers(%rbx), %rdi        # room for the count and the best bid
+    lea     (L + 344)(%rsp), %rsi
     call    lantern_seen_root_room
+    mov     (L + 344)(%rsp), %rax
     cmp     $2, %rax
     jb      9f
     mov     %rbx, %rdi                      # seen.execution_payload_bid_counts[bid_key] += 1
@@ -936,8 +940,10 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     CHECK_RESULT S9, 7f, 8f
     test    %rdx, %rdx
     jz      5f
-    mov     %rbx, %rdi                      # seen.proposer_preferences[prefs_key] = preferences
+    lea     Seen_headers(%rbx), %rdi        # seen.proposer_preferences[prefs_key] = preferences
+    lea     (L + 184)(%rsp), %rsi
     call    lantern_seen_root_room
+    mov     (L + 184)(%rsp), %rax
     test    %rax, %rax
     jz      9f
     mov     ProposerPreferences_target_gas_limit(%r15), %rax

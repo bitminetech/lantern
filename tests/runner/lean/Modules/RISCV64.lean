@@ -110,6 +110,7 @@ import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternModels.RISCV64.lantern_seen_bits_roomImage
 import LanternModels.RISCV64.lantern_seen_key_roomImage
+import LanternModels.RISCV64.lantern_seen_root_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
 import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
@@ -483,6 +484,10 @@ import LanternProofs.RISCV64.lantern_seen_key_room.Equal
 import LanternProofs.RISCV64.lantern_seen_key_room.Program
 import LanternProofs.RISCV64.lantern_seen_key_room.Replay
 import LanternProofs.RISCV64.lantern_seen_key_room.Retire
+import LanternProofs.RISCV64.lantern_seen_root_room.Equal
+import LanternProofs.RISCV64.lantern_seen_root_room.Program
+import LanternProofs.RISCV64.lantern_seen_root_room.Replay
+import LanternProofs.RISCV64.lantern_seen_root_room.Retire
 import LanternProofs.RISCV64.lantern_seen_size.Base
 import LanternProofs.RISCV64.lantern_seen_size.Begin
 import LanternProofs.RISCV64.lantern_seen_size.Complete
