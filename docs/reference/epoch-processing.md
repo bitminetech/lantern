@@ -2700,7 +2700,7 @@ lantern_process_epoch(state, config, scratch, result) -> status
 
 ## Function `lantern_add_deltas`
 
-Adds the entries of one list to those of another.
+Accumulates one Phase 0 reward or penalty component into an initialized list of validator deltas.
 
 ### Signature
 
@@ -2712,31 +2712,55 @@ lantern_add_deltas(list, add, n) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `list` | state | u64 entries |
-| `add` | input | u64 entries |
-| `n` | input | u64 in a register: the entries |
+| `list` | state | initialized list of u64 entries |
+| `add` | input | initialized list of u64 entries |
+| `n` | input | u64 validator count |
 
 ### Returns
 
-- `LANTERN_OK`: each entry of `list` holds its sum.
-- `LANTERN_INVALID_OVERFLOW`: a sum leaves the u64 range.
+- `LANTERN_OK` if all sums fit in u64, including when both lists are empty.
+- `LANTERN_INVALID_OVERFLOW` if any sum exceeds the u64 maximum.
+
+### Caller must
+
+- Supply eight-byte-aligned pointers. Independently establish both accessible extents and the eight readable bytes of `n`. Each list has a 24-byte header with its actual size, count `n` and payload offset 24, followed by room for at least `n` u64 entries.
+- Keep `n` within the ETHLIB validator registry limit of 2^40. Provide exclusive access to the full extent of `list`, disjoint from both input regions. Keep the inputs stable and all buffers live until return.
+
+### Function does
+
+- Checks each pair of entries for unsigned overflow before writing. On overflow the entire state is unchanged.
+- On success replaces each entry of `list` by the corresponding checked sum, preserving its header and unused space.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function, performs an OS operation or retains any pointer.
+- Writes a partial result on failure or returns `BUFFER_TOO_SMALL`.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- For `n` entries the instruction bound is `26*n + 22` on x86-64 and `22*n + 20` on ARM64 and RISC-V.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_add_deltas`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `list`, `add`, `n`.
+- Pass pointers in signature order using the section 6 core ABI. Status returns in x0, rax or a0.
+- ARM64 changes x0, x9 through x14 and flags. x86-64 changes rax, rcx, r8 through r10 and flags. RISC-V changes a0 and t0 through t5.
+
+### Reference
+
+- [AddDeltas.spec](../../lean/Reference/LanternReference/AddDeltas.lean) uses the pairwise `Uint64.addChecked` operation of the pinned [ETHLIB sumDeltas](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochRewards.lean#L333-L337).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_add_deltas/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_add_deltas/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_add_deltas/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes a caller that establishes the listed entry conditions and a loader that preserves the checked code and execution profile. Counts, entries, addresses and the position of the first overflow are public. The caller is responsible for preparation, invocation timing and use of the result.
+- [Linked checks](../../tests/runner/check_add_deltas_linked.py) cover all eight calls from `lantern_phase0_get_attestation_deltas`, their count pointers and status handling. [Vectors](../../tests/runner/add_deltas.c) cover empty lists, exact maximum sums and overflow at every position.
 
 ## Function `lantern_record_room`
 
