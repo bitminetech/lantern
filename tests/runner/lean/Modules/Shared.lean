@@ -12,6 +12,7 @@ import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
+import LanternReference.BlockBodyOperationLimits
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
@@ -39,6 +40,7 @@ import LanternReference.DbSize
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Hash2
+import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedSlot
 import LanternReference.GenesisSize

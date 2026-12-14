@@ -3718,24 +3718,33 @@ lantern_is_bid_compatible_with_head(store, bid, head) -> flag
 
 ## Function `lantern_verify_block_body_operation_limits`
 
-verify_block_body_operation_limits of the gloas p2p spec.
+Checks the operation counts in a Gloas block body received through gossip.
 
 ### Signature
 
 ```
-lantern_verify_block_body_operation_limits(body) -> result
+lantern_verify_block_body_operation_limits(body) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `body` | input | `BeaconBlockBody` of gloas |
+| `body` | input | pointer to `BeaconBlockBody` of gloas |
+
+### Returns
+
+- Return `LANTERN_OK` (0) if all checked counts are within bounds. Return `LANTERN_GOSSIP_REJECT` (45) on the first excessive count.
+
+### Caller must
+
+- Supply a public eight-byte-aligned address for the fixed part of the Gloas container. Establish a readable non-wrapping extent of 512 bytes for mainnet or 456 bytes for minimal independently of embedded lengths. Keep it live and synchronize conflicting accesses through return.
+- All count words and the preset are public. The counts may be arbitrary little-endian unsigned 64-bit values.
 
 ### Function does
 
-- Returns 0 when each operation count of the body is within its limit and the body has no deposits, else `LANTERN_GOSSIP_REJECT`.
-- The limits: `MAX_PROPOSER_SLASHINGS`, `MAX_ATTESTER_SLASHINGS_ELECTRA`, `MAX_ATTESTATIONS_ELECTRA`, no deposit, `MAX_VOLUNTARY_EXITS`, `MAX_BLS_TO_EXECUTION_CHANGES`, `MAX_PAYLOAD_ATTESTATIONS`.
+- Read the counts for proposer slashings, attester slashings, attestations, deposits, voluntary exits, BLS-to-execution changes and payload attestations in that order, at byte offsets 216, 232, 248, 264, 280, 456 and 488 on mainnet. The last two offsets are 400 and 432 on minimal.
+- Apply inclusive limits of 16, 1, 8, 0, 16, 16, 4, respectively. The deposit count must be zero in Gloas. No list data is dereferenced.
 
 ### Function never
 
@@ -3754,27 +3763,47 @@ lantern_verify_block_body_operation_limits(body) -> result
 - Symbol: `lantern_verify_block_body_operation_limits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `body`.
+- The argument arrives in rdi on x86-64, x0 on ARM64 or a0 on RISC-V. The status is an unsigned 64-bit word in rax, x0 or a0 respectively.
+
+### Reference
+
+- [`BlockBodyOperationLimits.spec`](../../lean/Reference/LanternReference/BlockBodyOperationLimits.lean) recovers the list bounds from pinned ETHLIB [Gloas container types](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Block.lean). The memory reference uses only the count words, including when an invalid count prevents construction of a typed list.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_verify_block_body_operation_limits/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_verify_block_body_operation_limits/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_verify_block_body_operation_limits/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The execution trace can depend on the public counts. The caller establishes placement, lifetime and access requirements. The loader preserves the linked code, mappings and ISA profile.
+- The [linked checks](../../tests/runner/check_gossip_limits_linked.py) bind the input setup, call, status test and leaf instructions to both presets. The [vectors](../../tests/runner/gossip_limits.c) cover all combinations of over-limit fields and boundary values, with read-only input and guarded pages.
 
 ## Function `lantern_verify_execution_requests_limits`
 
-verify_execution_requests_limits of the gloas p2p spec.
+Checks the parent execution request counts in Gloas block gossip.
 
 ### Signature
 
 ```
-lantern_verify_execution_requests_limits(execution_requests) -> result
+lantern_verify_execution_requests_limits(execution_requests) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `execution_requests` | input | `ExecutionRequests` of gloas |
+| `execution_requests` | input | pointer to `ExecutionRequests` of gloas |
+
+### Returns
+
+- Return `LANTERN_OK` (0) if all checked counts are within bounds. Return `LANTERN_GOSSIP_REJECT` (45) on the first excessive count.
+
+### Caller must
+
+- Supply a public eight-byte-aligned address for the fixed part of the Gloas container. Establish a readable non-wrapping extent of 88 bytes for either preset independently of embedded lengths. Keep it live and synchronize conflicting accesses through return.
+- All count words and the preset are public. The counts may be arbitrary little-endian unsigned 64-bit values.
 
 ### Function does
 
-- Returns 0 when each request count is within its limit, else `LANTERN_GOSSIP_REJECT`.
-- The limits: `MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD`, `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD`, `MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD`, `MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD`.
+- Read the counts for withdrawals, consolidations, builder deposits and builder exits in that order, at byte offsets 32, 48, 64 and 80.
+- Apply inclusive limits of 16, 2, 64, 16, respectively. The Gloas deposit request list has no count limit in its ETHLIB type. No list data is dereferenced.
 
 ### Function never
 
@@ -3793,6 +3822,17 @@ lantern_verify_execution_requests_limits(execution_requests) -> result
 - Symbol: `lantern_verify_execution_requests_limits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `execution_requests`.
+- The argument arrives in rdi on x86-64, x0 on ARM64 or a0 on RISC-V. The status is an unsigned 64-bit word in rax, x0 or a0 respectively.
+
+### Reference
+
+- [`ExecutionRequestsLimits.spec`](../../lean/Reference/LanternReference/ExecutionRequestsLimits.lean) recovers the list bounds from pinned ETHLIB [Gloas container types](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Containers/Requests.lean). The memory reference uses only the count words, including when an invalid count prevents construction of a typed list.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_verify_execution_requests_limits/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_verify_execution_requests_limits/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_verify_execution_requests_limits/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The execution trace can depend on the public counts. The caller establishes placement, lifetime and access requirements. The loader preserves the linked code, mappings and ISA profile.
+- The [linked checks](../../tests/runner/check_gossip_limits_linked.py) bind the input setup, call, status test and leaf instructions to both presets. The [vectors](../../tests/runner/gossip_limits.c) cover all combinations of over-limit fields and boundary values, with read-only input and guarded pages.
 
 ## Function `lantern_verify_attestation_payload_status`
 
