@@ -51,19 +51,21 @@ LOCAL_FUNCTION lantern_e1_hex
 2:  ret
 END_FUNCTION lantern_e1_hex
 
-/* The ByteList x0 holds the bytes from its byte 24 to the cursor x1: its offset 24 and its length. Uses x9, x10. */
+/* The end offset from the start of the ByteList and its output PartRef. */
 LOCAL_FUNCTION lantern_e1_close
     UNWIND_END_PROLOGUE
-    add     x9, x0, #24
-    sub     x9, x1, x9
+    ldr     x9, [x0]
+    sub     x9, x9, #24
     mov     x10, #24
-    stp     x10, x9, [x0, #8]
+    str     x10, [x1]
+    str     x9, [x1, #8]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_e1_close
 
 /* (number, id, out): eth_getBlockByNumber. x19 number, x20 id, x21 out. */
 FUNCTION lantern_eth_get_block_by_number
-    ENTER 0
+    ENTER 16
     ldr     x19, [x0]
     ldr     x20, [x1]
     mov     x21, x2
@@ -94,18 +96,19 @@ FUNCTION lantern_eth_get_block_by_number
 2:  ADDRESS x0, e1_bclose
     mov     x1, #e1_bclose_len
     bl      lantern_put_bytes
-    mov     x0, x21
-    mov     x1, x2
+    sub     x9, x2, x21
+    str     x9, [sp, #L]
+    add     x0, sp, #L
+    add     x1, x21, #8
     bl      lantern_e1_close
-    mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_eth_get_block_by_number
 
 /* (address, from, to, id, out): eth_getLogs of the DepositEvent logs. x19 address, x20 from, x21 to, x22 id, x23 out. */
 FUNCTION lantern_eth_get_deposit_logs
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     ldr     x20, [x1]
     ldr     x21, [x2]
@@ -147,13 +150,14 @@ FUNCTION lantern_eth_get_deposit_logs
     ADDRESS x0, e1_lclose
     mov     x1, #e1_lclose_len
     bl      lantern_put_bytes
-    mov     x0, x23
-    mov     x1, x2
+    sub     x9, x2, x23
+    str     x9, [sp, #L]
+    add     x0, sp, #L
+    add     x1, x23, #8
     bl      lantern_e1_close
-    mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_eth_get_deposit_logs
 
 /*

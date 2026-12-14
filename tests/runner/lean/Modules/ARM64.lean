@@ -40,6 +40,7 @@ import LanternModels.ARM64.lantern_db_layoutImage
 import LanternModels.ARM64.lantern_db_sizeImage
 import LanternModels.ARM64.lantern_decrease_balanceImage
 import LanternModels.ARM64.lantern_deposit_tree_rootImage
+import LanternModels.ARM64.lantern_e1_closeImage
 import LanternModels.ARM64.lantern_e1_hash2Image
 import LanternModels.ARM64.lantern_e1v_sameImage
 import LanternModels.ARM64.lantern_finalized_slotImage
@@ -155,6 +156,7 @@ import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
+import LanternProofs.ARM64.E1Close
 import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
@@ -242,6 +244,7 @@ import LanternProofs.ARM64.lantern_db_size.Execution
 import LanternProofs.ARM64.lantern_db_size.Replay
 import LanternProofs.ARM64.lantern_decrease_balance.Equal
 import LanternProofs.ARM64.lantern_deposit_tree_root.Equal
+import LanternProofs.ARM64.lantern_e1_close.Equal
 import LanternProofs.ARM64.lantern_e1_hash2.Equal
 import LanternProofs.ARM64.lantern_e1v_same.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal

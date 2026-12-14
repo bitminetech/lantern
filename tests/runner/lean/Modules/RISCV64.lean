@@ -40,6 +40,7 @@ import LanternModels.RISCV64.lantern_db_layoutImage
 import LanternModels.RISCV64.lantern_db_sizeImage
 import LanternModels.RISCV64.lantern_decrease_balanceImage
 import LanternModels.RISCV64.lantern_deposit_tree_rootImage
+import LanternModels.RISCV64.lantern_e1_closeImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
 import LanternModels.RISCV64.lantern_e1v_sameImage
 import LanternModels.RISCV64.lantern_finalized_slotImage
@@ -159,6 +160,9 @@ import LanternProofs.RISCV64.AppHandle.Program
 import LanternProofs.RISCV64.AppHandle.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
+import LanternProofs.RISCV64.E1Close
+import LanternProofs.RISCV64.E1Close.Program
+import LanternProofs.RISCV64.E1Close.Replay
 import LanternProofs.RISCV64.Helpers
 import LanternProofs.RISCV64.NodeFindHandle
 import LanternProofs.RISCV64.NodeFindHandle.Program
@@ -317,6 +321,7 @@ import LanternProofs.RISCV64.lantern_deposit_tree_root.Copy
 import LanternProofs.RISCV64.lantern_deposit_tree_root.E1Call
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Equal
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Steps
+import LanternProofs.RISCV64.lantern_e1_close.Equal
 import LanternProofs.RISCV64.lantern_e1_hash2.Equal
 import LanternProofs.RISCV64.lantern_e1v_same.Equal
 import LanternProofs.RISCV64.lantern_e1v_same.Program

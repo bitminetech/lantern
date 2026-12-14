@@ -44,6 +44,7 @@ import LanternReference.DbLayout
 import LanternReference.DbSize
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
+import LanternReference.E1Close
 import LanternReference.E1Hash2
 import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits

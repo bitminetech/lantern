@@ -70,7 +70,7 @@ lantern_eth_get_block_by_number(number, id, out) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -115,7 +115,7 @@ lantern_eth_get_deposit_logs(address, from, to, id, out) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -458,41 +458,75 @@ lantern_e1_abi_check(data) -> flag
 
 ## Function `lantern_e1_close`
 
-Closes a ByteList written from its byte 24 to a cursor.
+Finish the PartRef of an Eth1 request ByteList.
 
 ### Signature
 
 ```
-lantern_e1_close(list, cursor)
+lantern_e1_close(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `list` | state | ByteList |
-| `cursor` | input | the address after the last byte written |
+| `view` | input | pointer to a little-endian u64 end offset |
+| `out` | output | pointer to the 16-byte PartRef at byte 8 of the ByteList |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Subtract the ByteList base from the cursor just past the written payload.
+  Store that public end offset in the input word. It must be at least 24.
+- Provide readable input and writable output for the call, with exclusive
+  access to the output. Keep both alive and the output apart from code and stack return data.
 
 ### Function does
 
-- Sets the ByteList's offset to 24 and its length to the bytes from byte 24 to `cursor`.
+- Writes the offset 24 and the payload length (end offset minus 24) in two
+  consecutive little-endian words. An end offset of 24 denotes an empty payload.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Reads the payload or changes the ByteList capacity or payload.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 0 bytes on ARM64, 0 bytes on RISC-V.
+- Both pointers are 8-byte aligned. Their nonoverlapping 8-byte and 16-byte
+  spans fit in the address space.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_e1_close`, local to its object. Only ARM64 and RISC-V have it.
+- Symbol: `lantern_e1_close`, local to the common object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and RISC-V: x9, x10; t0.
-- Argument order: `list`, `cursor`.
+- Returns status in rax, x0 or a0. Changes rax on x86-64, x0, x9 and x10 on ARM64, and a0, t0 and t1 on RISC-V.
+- Argument order: `view`, `out`.
+
+### Reference
+
+- [`E1Close.spec`](../../lean/Reference/LanternReference/E1Close.lean)
+  uses [ETHLIB little-endian decoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean)
+  and the Lantern ByteList header layout.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_e1_close/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_e1_close/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_e1_close/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends only on public addresses. The caller supplies the valid
+  end offset and memory permissions. The loader preserves the code and ISA profile.
+- [Linked checks](../../tests/runner/check_e1_close_linked.py) bind the two
+  request builders and the instructions that compute their arguments.
+  [Vectors](../../tests/runner/e1_close.c) exercise empty and nonempty payloads,
+  page edges and end offsets up to the maximum unsigned 64-bit value.
 
 ## Function `lantern_e1_hash2`
 

@@ -166,6 +166,8 @@ import Registered.X86_64.lantern_compute_columns_for_custody_group.Statement
 import Registered.X86_64.lantern_compute_columns_for_custody_group.Axioms
 import Registered.X86_64.lantern_update_next_withdrawal_validator_index.Statement
 import Registered.X86_64.lantern_update_next_withdrawal_validator_index.Axioms
+import Registered.X86_64.lantern_e1_close.Statement
+import Registered.X86_64.lantern_e1_close.Axioms
 import Registered.X86_64.lantern_e1_hash2.Statement
 import Registered.X86_64.lantern_e1_hash2.Axioms
 import Registered.X86_64.lantern_zero_deltas.Statement
