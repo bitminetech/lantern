@@ -398,8 +398,13 @@ SPEC_FUNCTION upgrade_size
     call    lantern_upgrade_deposit_count
     mv      s8, a0
 .elseif FORK == FORK_GLOAS
+    li      a1, PRE_BeaconState_pending_deposits
+    add     a1, s1, a1
+    ld      a0, 0(a1)
+    add     a0, s1, a0
+    addi    a2, sp, L
     call    lantern_upgrade_builder_count
-    mv      s8, a0
+    ld      s8, L(sp)
 .endif
     li      s6, BeaconState__fixed
     UP_PARTS UP_SIZE_PART
@@ -535,20 +540,30 @@ SPEC_END initialize_proposer_lookahead
 .error "upgrade_to_gloas sets execution_payload_availability 8 bytes at a time"
 .endif
 
-/* a0 = the pending deposits of the state before a0 with a builder withdrawal credential: the builders upgrade_to_gloas may add. A leaf; uses a1-a4, a7. */
+/* PendingDeposit table, its PartRef and the output builder count. */
 LOCAL_FUNCTION lantern_upgrade_builder_count
     UNWIND_END_PROLOGUE
-    PART    a1, a2, a0, PRE_BeaconState_pending_deposits
-    li      a0, 0
-    li      a4, BUILDER_WITHDRAWAL_PREFIX
-1:  beqz    a2, 3f
-    lbu     a3, PRE_PendingDeposit_withdrawal_credentials(a1)
-    bne     a3, a4, 2f
-    addi    a0, a0, 1
-2:  addi    a1, a1, PRE_PendingDeposit__mem
-    addi    a2, a2, -1
-    j       1b
-3:  ret
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t2, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    sd      t2, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, PRE_PendingDeposit_withdrawal_credentials(a0)
+    addi    t1, t1, -BUILDER_WITHDRAWAL_PREFIX
+    slli    t1, t1, 56                 # compare just the low byte
+    bne     t1, zero, 3f
+    addi    t2, t2, 1
+3:  addi    a0, a0, PRE_PendingDeposit__mem
+    addi    t0, t0, 1
+    bne     t0, zero, 1b              # the bounded row index cannot wrap
+    .option pop
 END_FUNCTION lantern_upgrade_builder_count
 
 /*
@@ -796,9 +811,13 @@ SPEC_FUNCTION \name
     call    lantern_upgrade_deposit_count
     mv      s8, a0
 .elseif FORK == FORK_GLOAS
-    mv      a0, s1
+    li      a1, PRE_BeaconState_pending_deposits
+    add     a1, s1, a1
+    ld      a0, 0(a1)
+    add     a0, s1, a0
+    addi    a2, sp, L
     call    lantern_upgrade_builder_count
-    mv      s8, a0
+    ld      s8, L(sp)
 .endif
     addi    a0, s5, 8                       # the fixed part, after out's own size: zero, then the shared fields
     li      a1, BeaconState__fixed - 8

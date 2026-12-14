@@ -145,6 +145,7 @@ import LanternModels.ARM64.lantern_update_next_withdrawal_builder_indexImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_indexImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_validator_indexImage
 import LanternModels.ARM64.lantern_update_unrealized_checkpointsImage
+import LanternModels.ARM64.lantern_upgrade_builder_countImage
 import LanternModels.ARM64.lantern_verify_block_body_operation_limitsImage
 import LanternModels.ARM64.lantern_verify_execution_requests_limitsImage
 import LanternModels.ARM64.lantern_xorImage
@@ -162,6 +163,7 @@ import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.SszCall
+import LanternProofs.ARM64.UpgradeBuilderCount
 import LanternProofs.ARM64.lantern_add_flag.Equal
 import LanternProofs.ARM64.lantern_all_zero.Equal
 import LanternProofs.ARM64.lantern_all_zero.Execution
@@ -468,6 +470,7 @@ import LanternProofs.ARM64.lantern_update_next_withdrawal_builder_index.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal
+import LanternProofs.ARM64.lantern_upgrade_builder_count.Equal
 import LanternProofs.ARM64.lantern_verify_block_body_operation_limits.Equal
 import LanternProofs.ARM64.lantern_verify_execution_requests_limits.Equal
 import LanternProofs.ARM64.lantern_xor.Equal

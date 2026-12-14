@@ -108,6 +108,8 @@ import Registered.X86_64.lantern_is_future_epoch.Statement
 import Registered.X86_64.lantern_is_future_epoch.Axioms
 import Registered.X86_64.lantern_is_future_slot.Statement
 import Registered.X86_64.lantern_is_future_slot.Axioms
+import Registered.X86_64.lantern_upgrade_builder_count.Statement
+import Registered.X86_64.lantern_upgrade_builder_count.Axioms
 import Registered.X86_64.lantern_verify_execution_requests_limits.Statement
 import Registered.X86_64.lantern_verify_execution_requests_limits.Axioms
 import Registered.X86_64.lantern_verify_block_body_operation_limits.Statement

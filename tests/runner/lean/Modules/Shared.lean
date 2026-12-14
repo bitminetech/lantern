@@ -160,6 +160,7 @@ import LanternReference.UpdateNextWithdrawalBuilderIndex
 import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
+import LanternReference.UpgradeBuilderCount
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas
