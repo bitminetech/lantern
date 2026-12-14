@@ -11,13 +11,13 @@
  * eth1_check_epoch and the head's post-state is held, an ETH1_CHECK work of it. r12 the epoch + 1.
  */
 LOCAL_FUNCTION lantern_node_eth1_check_due
-    ENTER 0
+    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
     testq   $NODE_FLAG_ENGINE, Node_flags(%rbx)
     jz      9f
     testq   $NODE_FLAG_ETH1, Node_flags(%rbx)
     jz      9f
     mov     %rbp, %rdi
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 0)
     xor     %edx, %edx
     mov     $SLOTS_PER_EPOCH, %ecx
     div     %rcx
@@ -38,14 +38,14 @@ LOCAL_FUNCTION lantern_node_eth1_check_due
     xor     %r8d, %r8d
     xor     %r9d, %r9d
     call    lantern_node_work
-9:  LEAVE 0
+9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_check_due
 
 /* rax = the start in seconds of the voting period of the store's slot (phase0 voting_period_start_time). Uses rcx, rdx. */
 LOCAL_FUNCTION lantern_node_eth1_period
-    FRAME 0
+    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
     mov     %rbp, %rdi
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (0)
     xor     %edx, %edx
     mov     $(EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH), %ecx
     div     %rcx
@@ -55,7 +55,7 @@ LOCAL_FUNCTION lantern_node_eth1_period
     xor     %edx, %edx
     mov     $1000, %ecx
     div     %rcx
-    UNFRAME 0
+    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_period
 
 /* rax = 2 * SECONDS_PER_ETH1_BLOCK * ETH1_FOLLOW_DISTANCE of the config. */

@@ -10402,41 +10402,74 @@ lantern_node_store_find(root) -> (index, entry)
 
 ## Function `lantern_node_store_slot`
 
-The current slot of a store.
+Computes the current slot from a Store time view.
 
 ### Signature
 
 ```
-lantern_node_store_slot(store) -> slot
+lantern_node_store_slot(time_view, slot) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | `Store` |
+| `time_view` | input | [`StoreTimeView`](app.md#type-storetimeview) |
+| `slot` | output | 8-byte `Slot` |
+
+### Returns
+
+- `LANTERN_OK` (unsigned 64-bit zero) on every admissible call.
+
+### Caller must
+
+- Provide a borrowed, readable, non-wrapping 416-byte view starting 8 bytes into a valid Store allocation, or an independent buffer in the same layout.
+- Provide a writable, non-wrapping 8-byte output.
+- Align both pointers to 8 bytes.
+- Keep the output disjoint from the full input view, code, constants and the callee stack.
+- Keep both buffers accessible through return and synchronize conflicting access.
+- Treat addresses and the three clock words as public. Establish the same public policy for invocation and result handling.
 
 ### Function does
 
-- Returns (`time_ms` - `genesis_time_ms`) // `SLOT_DURATION_MS` of the store; 0 before genesis.
+- Read unsigned little-endian time and genesis at offsets 0 and 8.
+- When time is at or after genesis, read the unsigned little-endian duration at offset 408.
+- Write the unsigned little-endian quotient of the elapsed time by the duration.
+- Write slot zero before genesis or when duration is zero.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the output's entry contents or the intervening view bytes.
+- Changes the input or any other memory outside the output.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The restoring division performs at most 64 rounds.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_store_slot`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9, x10; rax, rcx, rdx; a0, a7, t0 to t2.
-- Argument order: `store`.
+- Symbol: `lantern_node_store_slot`, local to the common object.
+- Convention: the core ABI for each ISA.
+- Argument order: `time_view`, `slot`.
+
+### Reference
+
+- [Pinned EthLib `Store.getCurrentSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ForkChoice/Store.lean#L550) uses [checked slot arithmetic](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L56).
+- [`NodeStoreSlot.spec`](../../lean/Reference/LanternReference/NodeStoreSlot.lean) uses the shared [time projection and error translation](../../lean/Reference/LanternReference/AppStoreSlot.lean). EthLib checks subtraction before division. Both reachable errors map to a successful zero slot.
+- The [shared corpus generator](../../tests/generator/app_store_slot.py) derives expected slots and error priority from the pinned checked arithmetic, with both presets, every fork label, full-width cases, and different bytes outside the three input words.
+
+### Proofs
+
+- `equal` establishes the ABI result, memory frame, admissible accesses, termination, stack, effects, and modeled register preservation for the linked leaf. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_store_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_store_slot/Statement.lean), and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_store_slot/Statement.lean).
+- The public and control trace claims compare two actual executions with matching public clock words and placements.
+- The x86-64 model omits x87 control and the ARM64 model omits FPCR. Native and matching-ISA mapped ABI tests exercise those registers. The Lean traces describe architectural operations.
 
 ## Function `lantern_node_stream_list`
 

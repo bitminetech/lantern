@@ -43,9 +43,9 @@ PUBLICATION = {
     "riscv64": bytes.fromhex("8672 23bc5b06 a672 23b85b04 0145"),
 }
 CALLER_RETURN = {
-    "x86_64": bytes.fromhex("4881c408010000 415f415e415d415c5d5bc3"),
-    "arm64": bytes.fromhex("fb7345a9 f96b44a9 f76343a9 f55b42a9 f35341a9 fd7bd4a8 c0035fd6"),
-    "riscv64": bytes.fromhex("ce60ee640e79ae794e7aee7a126bb26b526cf26c127d55618280"),
+    "x86_64": bytes.fromhex("4881c438010000 415f415e415d415c5d5bc3"),
+    "arm64": bytes.fromhex("fb7345a9 f96b44a9 f76343a9 f55b42a9 f35341a9 fd7bd7a8 c0035fd6"),
+    "riscv64": bytes.fromhex("9260b2645269f269127ab27a527bf27b166cb66c566d35618280"),
 }
 INVALID_EVENT = {
     "x86_64": bytes.fromhex("b839000000"),

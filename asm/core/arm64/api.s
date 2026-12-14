@@ -3529,7 +3529,7 @@ END_FUNCTION lantern_api_respond
  * lantern_node_api_event); the header and the checkpoints zero. Locals: L the view.
  */
 LOCAL_FUNCTION lantern_node_api_view
-    FRAME (16 + 16)
+    FRAME ((16 + 16) + NODE_CURRENT_SLOT_BYTES)
     str     x0, [sp, #16]
     MOVQ    x1, ApiView__size
     ZERO_ALIGNED x0, x1, (16 + 16)
@@ -3561,7 +3561,7 @@ LOCAL_FUNCTION lantern_node_api_view
     add     x0, x0, #ApiView_head_root
     bl      lantern_copy_root
 1:  mov     x0, x20                         /* the clock, sync, peers, MetaData */
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (16 + (16 + 16))
     ldr     x9, [sp, #16]
     str     x0, [x9, #ApiView_current_slot]
     add     x1, x19, #Node_config
@@ -3587,7 +3587,7 @@ LOCAL_FUNCTION lantern_node_api_view
     bl      lantern_copy
     ldr     x0, [sp, #16]
     bl      lantern_api_view_finalized
-    UNFRAME (16 + 16)
+    UNFRAME ((16 + 16) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_api_view
 
 /* ApiView_head_finalized of the view x0: 1 when its head_root is the root of the store x20's finalized checkpoint. Uses x9-x16. */
@@ -3781,7 +3781,7 @@ END_FUNCTION lantern_node_api_db_ref
  * ApiView, x27 the connection, x28 the flags of lantern_api_respond. Locals: L the scratch's size.
  */
 LOCAL_FUNCTION lantern_node_api_event
-    ENTER 16
+    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
     mov     x21, x0
     ldr     x27, [x21, #16]
     ldr     x9, [x21, #(NodeEvent_bytes + 8)]
@@ -4043,7 +4043,7 @@ LOCAL_FUNCTION lantern_node_api_event
     subs    x11, x11, #1
     b.ne    531b
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     MOVQ    x11, SLOTS_PER_EPOCH * EPOCHS_PER_SYNC_COMMITTEE_PERIOD
     udiv    x9, x0, x11
     add     x9, x9, #1
@@ -4089,7 +4089,7 @@ LOCAL_FUNCTION lantern_node_api_event
     str     x0, [x26, #ApiView_look_data]
     b       67f
 532: mov    x0, x20                         /* else the state of the epoch's first slot, as getAttesterDuties */
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     ldr     x10, [x25, #ApiRoute_epoch]
     mov     x11, #SLOTS_PER_EPOCH
     b       583f
@@ -4106,7 +4106,7 @@ LOCAL_FUNCTION lantern_node_api_event
     subs    x11, x11, #1
     b.ne    521b
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     mov     x11, #SLOTS_PER_EPOCH
     udiv    x9, x0, x11                     /* the store's epoch */
     ldr     x10, [x25, #ApiRoute_epoch]
@@ -4144,7 +4144,7 @@ LOCAL_FUNCTION lantern_node_api_event
     subs    x11, x11, #1
     b.ne    581b
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     mov     x11, #SLOTS_PER_EPOCH
     udiv    x9, x0, x11
     add     x9, x9, #1
@@ -4197,7 +4197,7 @@ LOCAL_FUNCTION lantern_node_api_event
     ldr     x9, [x26, #ApiView_is_syncing]
     cbnz    x9, 80f
     mov     x0, x20                         /* 400 for a slot other than the store's, or of a fork before gloas */
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     mov     x2, #400
     ldr     x10, [x25, #ApiRoute_slot]
     cmp     x10, x0
@@ -4284,7 +4284,7 @@ LOCAL_FUNCTION lantern_node_api_event
     ldr     x9, [x22, #(HttpRequest_body + 8)]  /* a body of no bytes */
     cbz     x9, 80f
 5402: mov   x0, x20                         /* 400 at or below the head's slot, or past the store's slot + 1 */
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     ldr     x10, [x25, #ApiRoute_slot]
     mov     x2, #400
     add     x0, x0, #1
@@ -4340,7 +4340,7 @@ LOCAL_FUNCTION lantern_node_api_event
     ldr     x9, [x26, #ApiView_is_syncing]
     cbnz    x9, 80f
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     ldr     x10, [x25, #ApiRoute_slot]
     mov     x2, #400
     cmp     x10, x0
@@ -4406,7 +4406,7 @@ LOCAL_FUNCTION lantern_node_api_event
     adds    x10, x10, #2
     b.cs    80f
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     add     x11, x0, #1
     mov     x12, #SLOTS_PER_EPOCH
     udiv    x11, x11, x12
@@ -4467,7 +4467,7 @@ LOCAL_FUNCTION lantern_node_api_event
     ldr     x9, [x26, #ApiView_is_syncing]
     cbnz    x9, 80f
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     mov     x11, #SLOTS_PER_EPOCH
     udiv    x9, x0, x11
     add     x9, x9, #1
@@ -4572,7 +4572,7 @@ LOCAL_FUNCTION lantern_node_api_event
     bl      lantern_node_api_send
 90: ldr     x9, [sp, #L]
     str     x9, [x23]
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_api_event
 
 /*
@@ -4664,10 +4664,10 @@ END_FUNCTION lantern_node_api_state_answer
  * x22: x0 = 0 or 404, x1 its id, x2 1 when it is a copy. Locals: L the slot.
  */
 LOCAL_FUNCTION lantern_node_api_rewards_state
-    ENTER 16
+    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
     str     x0, [sp, #L]
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     ldr     x10, [sp, #L]
     mov     x9, #API_ID_SLOT
     cmp     x10, x0
@@ -4686,7 +4686,7 @@ LOCAL_FUNCTION lantern_node_api_rewards_state
     ldr     x1, [x22, #ApiView_look_state]
     ldr     x2, [x22, #ApiView_look_copy]
     mov     x0, #0
-9:  LEAVE 16
+9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_api_rewards_state
 
 /*
@@ -6058,7 +6058,7 @@ END_FUNCTION lantern_node_api_envelope
  * checkpoint, then the base's slot. Locals: L look_replay.
  */
 LOCAL_FUNCTION lantern_node_api_state
-    ENTER 16
+    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
     mov     x21, x0
     mov     x22, x1
     LDQ     x9, x22, ApiView_look_replay
@@ -6118,7 +6118,7 @@ LOCAL_FUNCTION lantern_node_api_state
     b.ne    31f
     ldr     x26, [x21, #ApiRoute_id_slot]
 31: mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + 16)
     cmp     x26, x0
     b.hi    80f
     mov     x0, x26
@@ -6152,7 +6152,7 @@ LOCAL_FUNCTION lantern_node_api_state
     cset    x9, ls
     STQ     x9, x22, ApiView_head_finalized
     mov     x0, #0
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 70: add     x0, x25, #NodeBlock_root        /* at or below F's slot: the replay */
     ldr     x1, [x25, #NodeBlock_slot]
     b       71f
@@ -6195,9 +6195,9 @@ LOCAL_FUNCTION lantern_node_api_state
     str     x9, [x22, #ApiView_look_copy]
     str     xzr, [x22, #ApiView_is_optimistic]
     b       7b
-79: LEAVE 16
+79: LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 80: mov     x0, #404
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_api_state
 
 /*
@@ -13483,10 +13483,10 @@ END_FUNCTION lantern_node_submit_check
  * else none. Locals: the item, the epoch.
  */
 LOCAL_FUNCTION lantern_node_proposer_put
-    FRAME 16
+    FRAME (16 + NODE_CURRENT_SLOT_BYTES)
     str     x0, [sp, #16]
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (16 + 16)
     mov     x9, #SLOTS_PER_EPOCH
     udiv    x0, x0, x9
     str     x0, [sp, #24]
@@ -13534,7 +13534,7 @@ LOCAL_FUNCTION lantern_node_proposer_put
     add     x1, x1, #8
     mov     x2, #20
     bl      lantern_copy
-9:  UNFRAME 16
+9:  UNFRAME (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_proposer_put
 
 /*
@@ -13979,7 +13979,7 @@ END_FUNCTION lantern_node_api_submit_done
  * message-id (24).
  */
 LOCAL_FUNCTION lantern_node_publish
-    ENTER (208 + 16)
+    ENTER ((208 + 16) + NODE_CURRENT_SLOT_BYTES)
     mov     x21, x1
     stp     x0, x2, [sp, #(L + GossipTopic_name)]
     ldr     w25, [x19, #Node_fork_digest]
@@ -13988,7 +13988,7 @@ LOCAL_FUNCTION lantern_node_publish
     ccmp    x9, #0, #4, eq
     b.eq    1f
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + (208 + 16))
     add     x1, x19, #Node_config
     bl      lantern_node_fork
     cmp     x0, #FORK_GLOAS
@@ -14029,7 +14029,7 @@ LOCAL_FUNCTION lantern_node_publish
     CALL_GLOBAL snappy_compress
     cbnz    x0, 8f
     mov     x0, x20                         /* the message-id: of the fork of the store's slot */
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + (208 + 16))
     add     x1, x19, #Node_config
     bl      lantern_node_fork
     mov     x15, x0
@@ -14078,13 +14078,13 @@ LOCAL_FUNCTION lantern_node_publish
     sub     x1, x27, x26
     sub     x1, x1, x21
     ZERO_SPAN x0, x1, (L + 208)
-9:  LEAVE (208 + 16)
+9:  LEAVE ((208 + 16) + NODE_CURRENT_SLOT_BYTES)
 8:  ldr     x13, [x19, #Node_p2p_out]       /* no publish: the room goes back */
     add     x13, x19, x13
     ldr     x14, [x13, #16]
     sub     x14, x14, x27
     str     x14, [x13, #16]
-    LEAVE (208 + 16)
+    LEAVE ((208 + 16) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_publish
 
 /*

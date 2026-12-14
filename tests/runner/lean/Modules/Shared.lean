@@ -106,6 +106,7 @@ import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodeSize
+import LanternReference.NodeStoreSlot
 import LanternReference.OnTickPerSlot
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller

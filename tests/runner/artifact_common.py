@@ -1535,6 +1535,14 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
             for target in targets:
                 linked = check_app_store_slot(build_dir / target, target, _find_llvm_nm())
                 record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
+        if fn_name == "lantern_node_store_slot":
+            from check_node_store_slot_linked import check_target as check_node_store_slot
+
+            for target in targets:
+                linked = check_node_store_slot(build_dir / target, target)
+                record.setdefault("linked_calls", {})[target] = sum(
+                    len(profile["calls"]) for row in linked for profile in row["bindings"]
+                )
         if fn_name == "lantern_metrics_observe":
             from check_metrics_observe_linked import check_target
 

@@ -674,7 +674,7 @@ END_FUNCTION lantern_metrics_text
  * (MN_CHAIN), then the previous epoch's first slot, then the store's epoch.
  */
 FUNCTION lantern_metrics_node
-    ENTER (8 * MN_CHAIN + 16)
+    ENTER ((8 * MN_CHAIN + 16) + NODE_CURRENT_SLOT_BYTES)
     mov     %rdi, %rbx
     mov     %rsi, %r12
     mov     %rdx, %rbp
@@ -684,7 +684,7 @@ FUNCTION lantern_metrics_node
     mov     (Node_peers + 8)(%rbx), %rax
     mov     %rax, MetricsNode_peers(%rbp)
     mov     %r12, %rdi
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (L + (8 * MN_CHAIN + 16))
     mov     %rax, %r13
     xor     %edx, %edx                      # the store's epoch: from fulu, the custody groups
     mov     $SLOTS_PER_EPOCH, %ecx
@@ -844,7 +844,7 @@ FUNCTION lantern_metrics_node
     jmp     13b
 16: mov     %r8, MetricsNode_orphaned_blocks(%rbp)
     xor     %eax, %eax
-    LEAVE (8 * MN_CHAIN + 16)
+    LEAVE ((8 * MN_CHAIN + 16) + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_metrics_node
 
 /*

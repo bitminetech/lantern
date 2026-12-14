@@ -101,6 +101,7 @@ import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_sizeImage
+import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
@@ -345,6 +346,9 @@ import LanternProofs.X86_64.lantern_node_size.Steps
 import LanternProofs.X86_64.lantern_node_size.Value
 import LanternProofs.X86_64.lantern_node_size.Variable
 import LanternProofs.X86_64.lantern_node_size.Widths
+import LanternProofs.X86_64.lantern_node_store_slot.Equal
+import LanternProofs.X86_64.lantern_node_store_slot.Model
+import LanternProofs.X86_64.lantern_node_store_slot.Placement
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Complete
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Control

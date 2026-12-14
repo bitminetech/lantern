@@ -101,6 +101,7 @@ import LanternModels.RISCV64.lantern_node_buildersImage
 import LanternModels.RISCV64.lantern_node_eth1_checkImage
 import LanternModels.RISCV64.lantern_node_pendingImage
 import LanternModels.RISCV64.lantern_node_sizeImage
+import LanternModels.RISCV64.lantern_node_store_slotImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_pubkey_cache_initImage
 import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
@@ -436,6 +437,9 @@ import LanternProofs.RISCV64.lantern_node_size.Traversal
 import LanternProofs.RISCV64.lantern_node_size.Value
 import LanternProofs.RISCV64.lantern_node_size.Widths
 import LanternProofs.RISCV64.lantern_node_size.Write
+import LanternProofs.RISCV64.lantern_node_store_slot.Equal
+import LanternProofs.RISCV64.lantern_node_store_slot.Model
+import LanternProofs.RISCV64.lantern_node_store_slot.Placement
 import LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal
 import LanternProofs.RISCV64.lantern_pubkey_cache_init.Complete
 import LanternProofs.RISCV64.lantern_pubkey_cache_init.Control

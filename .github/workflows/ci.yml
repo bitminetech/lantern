@@ -155,7 +155,8 @@ jobs:
           sh tests/runner/node_builders_reference.sh "$vectors" > "$vectors/reference.txt"
           sh tests/runner/api_builder_status_reference.sh "$vectors/api-builder-status.bin" > "$vectors/builder-status-reference.txt"
           sh tests/runner/app_store_slot_reference.sh "$vectors" > "$vectors/app-store-slot-reference.txt"
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt"
+          sh tests/runner/node_store_slot_reference.sh "$vectors" > "$vectors/node-store-slot-reference.txt"
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -352,6 +353,7 @@ jobs:
             python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$1" \
               --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
             sh tests/runner/node_builders.sh build "$1"
+            sh tests/runner/node_store_slot.sh bind "$1"
             python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$1" --write-bodies \
               --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
             sh tests/runner/api_builder_status.sh build "$1"
@@ -420,6 +422,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/node-size-*
             build/linux-${{ matrix.isa }}/node-builders-*
+            build/linux-${{ matrix.isa }}/node-store-slot-*
             build/linux-${{ matrix.isa }}/api-builder-status
             build/linux-${{ matrix.isa }}/api-builder-status-*.bin
             build/linux-${{ matrix.isa }}/api-builder-status-bindings.jsonl
@@ -477,6 +480,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/node-size-*
             build/windows-${{ matrix.isa }}/node-builders-*
+            build/windows-${{ matrix.isa }}/node-store-slot-*
             build/windows-${{ matrix.isa }}/api-builder-status.exe
             build/windows-${{ matrix.isa }}/api-builder-status-*.bin
             build/windows-${{ matrix.isa }}/api-builder-status-bindings.jsonl
@@ -622,6 +626,14 @@ jobs:
         if: matrix.fork == 'bellatrix'
         shell: bash
         run: sh tests/runner/all_zero_bellatrix.sh run linux-${{ matrix.isa }}
+      - name: Run the Node slot callers through the Bellatrix producer
+        if: matrix.fork == 'bellatrix'
+        shell: bash
+        run: |
+          chmod +x build/linux-${{ matrix.isa }}/runner-minimal-bellatrix*
+          QEMU="${{ matrix.qemu }}" tests/runner/run.sh build/linux-${{ matrix.isa }} vectors \
+            minimal-bellatrix-node-produce.bin | tee "$RUNNER_TEMP/node-slot-producer.txt"
+          grep -Fx 'FUNCTION lantern_node_run PASS' "$RUNNER_TEMP/node-slot-producer.txt"
       - name: Run Bellatrix merge-complete mapped vectors
         if: matrix.fork == 'bellatrix'
         shell: bash
@@ -668,6 +680,7 @@ jobs:
           (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/node_eth1_check.sh run "$target"
@@ -1054,6 +1067,7 @@ jobs:
           (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/node_eth1_check.sh run "$target"
@@ -1315,6 +1329,7 @@ jobs:
           python3 -I tests/runner/check_node_builders_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --report "$dir/node-builders-bindings.json" --lean "$dir/node-builders-placement.lean" --bodies "$dir"
           sh tests/runner/node_builders.sh build "$target"
+          sh tests/runner/node_store_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)"
           python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --write-bodies --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
           sh tests/runner/api_builder_status.sh build "$target"
@@ -1323,6 +1338,7 @@ jobs:
           (cd "$NODE_BUILDERS_VECTOR_DIR" && shasum -a 256 -c SHA256SUMS)
           sh tests/runner/node_builders.sh run "$target"
           sh tests/runner/node_builders.sh mapped "$target"
+          sh tests/runner/node_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
@@ -1338,6 +1354,7 @@ jobs:
           name: node-builders-bindings-macos-${{ matrix.isa }}
           path: |
             build/macos-${{ matrix.isa }}/node-builders-bindings.json
+            build/macos-${{ matrix.isa }}/node-store-slot-*
             build/macos-${{ matrix.isa }}/api-builder-status-bindings.jsonl
             build/macos-${{ matrix.isa }}/api-builder-status-placement.lean
             build/macos-${{ matrix.isa }}/app-store-slot-bindings.jsonl

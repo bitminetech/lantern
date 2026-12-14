@@ -836,13 +836,13 @@ END_FUNCTION lantern_node_builder_register
 # registered 0), else a new one when the part has room; else none. rbx the node. Locals: the bytes,
 # the index, the epoch.
 LOCAL_FUNCTION lantern_node_registration_put
-    FRAME 32
+    FRAME (32 + NODE_CURRENT_SLOT_BYTES)
     mov     8(%rdi), %rax
     add     %rdi, %rax
     mov     %rax, (%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rbp, %rdi
-    call    lantern_node_store_slot
+    NODE_CURRENT_SLOT (32)
     xor     %edx, %edx
     mov     $SLOTS_PER_EPOCH, %ecx
     div     %rcx
@@ -906,7 +906,7 @@ LOCAL_FUNCTION lantern_node_registration_put
     add     $36, %rsi
     mov     $48, %edx
     call    lantern_copy
-9:  UNFRAME 32
+9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_registration_put
 
 # The table slot of the pubkey at key in out: its bytes 8 to 16 and 16 to 24, mixed, and the mask.

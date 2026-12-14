@@ -547,7 +547,8 @@
 .set Store_config, 296
 .set STORE_FIXED, 296 + CONFIG_SIZE
 
-/* StoreTimeView and lantern_app_store_slot: docs/reference/app.md.
+/* StoreTimeView: docs/reference/app.md and docs/reference/node.md.
+ * Used by lantern_app_store_slot and lantern_node_store_slot.
  * The caller borrows Store starting at Store_time_ms through the duration word.
  * The aligned, disjoint 8-byte output holds a Slot. Status is always LANTERN_OK.
  */

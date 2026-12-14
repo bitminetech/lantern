@@ -793,12 +793,12 @@ END_FUNCTION lantern_node_builder_register
  * the epoch.
  */
 LOCAL_FUNCTION lantern_node_registration_put
-    FRAME 32
+    FRAME (32 + NODE_CURRENT_SLOT_BYTES)
     ldr     x9, [x0, #8]
     add     x9, x0, x9
     stp     x9, x1, [sp, #16]
     mov     x0, x20
-    bl      lantern_node_store_slot
+    NODE_CURRENT_SLOT (16 + 32)
     mov     x9, #SLOTS_PER_EPOCH
     udiv    x0, x0, x9
     str     x0, [sp, #32]
@@ -863,7 +863,7 @@ LOCAL_FUNCTION lantern_node_registration_put
     add     x1, x1, #36
     mov     x2, #48
     bl      lantern_copy
-9:  UNFRAME 32
+9:  UNFRAME (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_registration_put
 
 /* The table slot of the pubkey at reg: its bytes 8 to 16 and 16 to 24, mixed, and the mask. */
