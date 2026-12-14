@@ -5082,35 +5082,73 @@ lantern_node_children(entry)
 
 ## Function `lantern_node_column_count`
 
-The columns the node samples.
+Count the columns sampled by the node.
 
 ### Signature
 
 ```
-lantern_node_column_count() -> count
+lantern_node_column_count(columns, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `columns` | input | pointer to the 128-bit `Node_columns` mask |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- Always returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Supply 16 readable bytes for the public mask and eight disjoint writable bytes
+  for the count. Both spans are eight-byte aligned and fit in the address space.
+- Keep the input stable and the output exclusive until return. The output is
+  separate from the code and stack of this function.
 
 ### Function does
 
-- Returns the bits of `Node_columns`.
+- Counts the one bits in the two little-endian words and writes the sum to `out`.
+  Every mask is accepted, including all zeroes and all ones.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Changes the input, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers and transfers no ownership.
 
 ### Limits
 
+- Clears one bit per iteration and executes at most 128 iterations in total.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_column_count`, local to its object.
+- Symbol: `lantern_node_column_count`, local to the common object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, t0, t1.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- The two pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- Changes rax, rcx and rdx on x86-64, x0 and x9 to x11 on ARM64, and a0 and t0 to t2 on RISC-V.
+
+### Reference
+
+- [`NodeColumnCount.spec`](../../lean/Reference/LanternReference/NodeColumnCount.lean)
+  uses [ETHLIB's population count identity](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/BitVec/Popcount.lean).
+  The proof relates the sum over 128 bits to the two word counts and proves
+  that clearing the low set bit decreases the count by one.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_column_count/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_column_count/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_column_count/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The control trace depends on the public mask. The caller establishes the
+  memory and lifetime requirements. The loader preserves the linked code and ISA profile.
+- The [linked checks](../../tests/runner/check_node_column_count_linked.py) cover
+  both callers and their argument setup. The [vectors](../../tests/runner/node_column_count.c)
+  exercise every single set and clear bit, all prefix lengths and alternating masks.
 
 ## Function `lantern_node_column_raise_topics`
 

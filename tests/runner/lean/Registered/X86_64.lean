@@ -256,6 +256,8 @@ import Registered.X86_64.lantern_node_find_opening.Statement
 import Registered.X86_64.lantern_node_find_opening.Axioms
 import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
+import Registered.X86_64.lantern_node_column_count.Statement
+import Registered.X86_64.lantern_node_column_count.Axioms
 import Registered.X86_64.lantern_node_free_responses.Statement
 import Registered.X86_64.lantern_node_free_responses.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement

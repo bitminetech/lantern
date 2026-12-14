@@ -109,6 +109,7 @@ import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_metrics_observeImage
 import LanternModels.X86_64.lantern_node_buildersImage
+import LanternModels.X86_64.lantern_node_column_countImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
 import LanternModels.X86_64.lantern_node_find_messageImage
@@ -159,6 +160,7 @@ import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.E1Close
 import LanternProofs.X86_64.Helpers
+import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
 import LanternProofs.X86_64.NodeFreeResponses
@@ -366,6 +368,7 @@ import LanternProofs.X86_64.lantern_node_builders.Execution
 import LanternProofs.X86_64.lantern_node_builders.Facts
 import LanternProofs.X86_64.lantern_node_builders.Placement
 import LanternProofs.X86_64.lantern_node_builders.Replay
+import LanternProofs.X86_64.lantern_node_column_count.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Execution

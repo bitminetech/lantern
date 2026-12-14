@@ -109,6 +109,7 @@ import LanternModels.ARM64.lantern_max_message_sizeImage
 import LanternModels.ARM64.lantern_merkle_addImage
 import LanternModels.ARM64.lantern_metrics_observeImage
 import LanternModels.ARM64.lantern_node_buildersImage
+import LanternModels.ARM64.lantern_node_column_countImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
 import LanternModels.ARM64.lantern_node_find_messageImage
@@ -159,6 +160,7 @@ import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
 import LanternProofs.ARM64.E1Close
 import LanternProofs.ARM64.Helpers
+import LanternProofs.ARM64.NodeColumnCount
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
 import LanternProofs.ARM64.NodeFreeResponses
@@ -374,6 +376,7 @@ import LanternProofs.ARM64.lantern_node_builders.Execution
 import LanternProofs.ARM64.lantern_node_builders.Facts
 import LanternProofs.ARM64.lantern_node_builders.Placement
 import LanternProofs.ARM64.lantern_node_builders.Replay
+import LanternProofs.ARM64.lantern_node_column_count.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Body
 import LanternProofs.ARM64.lantern_node_eth1_check.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Execution

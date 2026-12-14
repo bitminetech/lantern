@@ -256,6 +256,8 @@ import Registered.RISCV64.lantern_node_find_opening.Statement
 import Registered.RISCV64.lantern_node_find_opening.Axioms
 import Registered.RISCV64.lantern_node_stream_list.Statement
 import Registered.RISCV64.lantern_node_stream_list.Axioms
+import Registered.RISCV64.lantern_node_column_count.Statement
+import Registered.RISCV64.lantern_node_column_count.Axioms
 import Registered.RISCV64.lantern_node_free_responses.Statement
 import Registered.RISCV64.lantern_node_free_responses.Axioms
 import Registered.RISCV64.lantern_node_find_peer.Statement

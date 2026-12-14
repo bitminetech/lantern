@@ -4771,25 +4771,27 @@ LOCAL_FUNCTION lantern_node_sampled
 1:  ret
 END_FUNCTION lantern_node_sampled
 
-/* rax = the columns the node rbx samples: the bits of Node_columns. A leaf; uses rcx, rdx. */
+/* Count the sampled columns in two u64 words and write the count to out. */
 LOCAL_FUNCTION lantern_node_column_count
     UNWIND_END_PROLOGUE
     xor     %eax, %eax
-    mov     Node_columns(%rbx), %rcx
-1:  test    %rcx, %rcx
-    jz      2f
+    mov     (%rdi), %rcx
+1:  cmp     $0, %rcx
+    je      2f
     lea     -1(%rcx), %rdx
     and     %rdx, %rcx
-    inc     %rax
+    add     $1, %rax
     jmp     1b
-2:  mov     (Node_columns + 8)(%rbx), %rcx
-3:  test    %rcx, %rcx
-    jz      4f
+2:  mov     8(%rdi), %rcx
+3:  cmp     $0, %rcx
+    je      4f
     lea     -1(%rcx), %rdx
     and     %rdx, %rcx
-    inc     %rax
+    add     $1, %rax
     jmp     3b
-4:  ret
+4:  mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_column_count
 
 /*
@@ -8654,7 +8656,10 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     je      50f
     test    %rax, %rax
     jnz     99f
+    lea     Node_columns(%rbx), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_column_count               # fewer columns than half: no root has half
+    mov     L(%rsp), %rax
     cmp     $(NUMBER_OF_COLUMNS / 2), %rax
     jb      99f
     movq    $0, S8(%rsp)
@@ -12199,8 +12204,9 @@ FUNCTION lantern_node_step
     add     %rcx, %r10
     add     %rcx, %rdi
     jmp     1b
-5:  call    lantern_node_column_count               # the columns sampled, for the blobs part
-    mov     %rax, (L + 152)(%rsp)
+5:  lea     Node_columns(%rbx), %rdi
+    lea     (L + 152)(%rsp), %rsi
+    call    lantern_node_column_count               # the columns sampled, for the blobs part
     call    lantern_node_api_publish_count          # an answer for each publishBlockV2 that waits
     add     %rax, (L + 216)(%rsp)
     mov     %r8, S8(%rsp)

@@ -117,6 +117,7 @@ import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
+import LanternReference.NodeColumnCount
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach

@@ -4373,23 +4373,25 @@ LOCAL_FUNCTION lantern_node_sampled
     ret
 END_FUNCTION lantern_node_sampled
 
-/* x0 = the columns the node x19 samples: the bits of Node_columns. A leaf; uses x9-x11. */
+/* Count the sampled columns in two u64 words and write the count to out. */
 LOCAL_FUNCTION lantern_node_column_count
     UNWIND_END_PROLOGUE
-    ldr     x9, [x19, #Node_columns]
-    ldr     x10, [x19, #(Node_columns + 8)]
-    mov     x0, #0
+    mov     x11, #0
+    ldr     x9, [x0]
 1:  cbz     x9, 2f
-    sub     x11, x9, #1
-    and     x9, x9, x11
-    add     x0, x0, #1
+    sub     x10, x9, #1
+    and     x9, x9, x10
+    add     x11, x11, #1
     b       1b
-2:  cbz     x10, 3f
-    sub     x11, x10, #1
-    and     x10, x10, x11
-    add     x0, x0, #1
-    b       2b
-3:  ret
+2:  ldr     x9, [x0, #8]
+3:  cbz     x9, 4f
+    sub     x10, x9, #1
+    and     x9, x9, x10
+    add     x11, x11, #1
+    b       3b
+4:  str     x11, [x1]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_column_count
 
 /*
@@ -8574,7 +8576,10 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     cmp     x9, #2
     b.eq    50f
     cbnz    x9, 99f
+    add     x0, x19, #Node_columns
+    add     x1, sp, #L
     bl      lantern_node_column_count               /* fewer columns than half: no root has half */
+    ldr     x0, [sp, #L]
     cmp     x0, #(NUMBER_OF_COLUMNS / 2)
     b.lo    99f
     mov     x26, #0
@@ -12057,8 +12062,9 @@ FUNCTION lantern_node_step
     add     x28, x28, x12
     add     x11, x11, x12
     b       1b
-5:  bl      lantern_node_column_count               /* the columns sampled, for the blobs part */
-    str     x0, [sp, #(L + 152)]
+5:  add     x0, x19, #Node_columns
+    add     x1, sp, #(L + 152)
+    bl      lantern_node_column_count               /* the columns sampled, for the blobs part */
     bl      lantern_node_api_publish_count          /* an answer for each publishBlockV2 that waits */
     ldr     x9, [sp, #(L + 184)]
     add     x9, x9, x0
