@@ -996,6 +996,8 @@ The checks bind the proved scalar instructions in each archived and linked copy.
 
 The vector generator covers the empty range, exact and mixed word and byte extents, two output fills, and lengths crossing a byte in the little-endian length word. The runner checks a read-only length byte-for-byte, the complete output and its red zones, return status, stack, and the ABI register state. [Generator](../../tests/generator/zero_vectors.py), [runner](../../tests/runner/zero_leaf.c), [linked artifact checker](../../tests/runner/check_zero_linked.py).
 
+The Lean replay checks the same 169 cases for a 4 KiB page, including both placements of each generated length and fill and the aliased empty call. It checks the decoded count, status, exact zero output and preservation outside the destination using the pinned reference result. [Reference replay](../../tests/runner/zero_reference.sh).
+
 ## Type `StateRoom`
 
 The free entries that a copy gives each list of a `BeaconState`.
