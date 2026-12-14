@@ -4142,14 +4142,17 @@ LOCAL_FUNCTION lantern_app_hex_digit
     ret
 END_FUNCTION lantern_app_hex_digit
 
-/* rax = the Handle of the engine's connection: the slot after libp2p's, at its generation. Uses rcx. */
+/* Pack the engine connection from max_connections, slot offset and generation. */
 LOCAL_FUNCTION lantern_app_engine_handle
     UNWIND_END_PROLOGUE
-    mov     APP_P2P_CONFIG(%rbx), %rax
-    mov     88(%rax), %rax                  # max_connections
-    mov     APP_ENGINE_GEN(%rbx), %rcx
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    add     %rcx, %rax
+    mov     16(%rdi), %rcx
     shl     $32, %rcx
     or      %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_engine_handle
 
@@ -4173,7 +4176,7 @@ END_FUNCTION lantern_app_engine_perform
  * room. rbp the action, r12 the bytes.
  */
 LOCAL_FUNCTION lantern_app_engine_send
-    ENTER 0
+    ENTER 32
     cmpq    $2, APP_ENGINE(%rbx)
     jne     9f
     mov     APP_ENGINE_LEN(%rbx), %r12
@@ -4192,7 +4195,16 @@ LOCAL_FUNCTION lantern_app_engine_send
     and     $-8, %rax
     mov     %rax, (%rbp)
     movq    $LIBP2P_ACTION_SEND, 8(%rbp)
+    mov     APP_P2P_CONFIG(%rbx), %rax
+    mov     88(%rax), %rax
+    mov     %rax, L(%rsp)
+    movq    $0, (L + 8)(%rsp)
+    mov     APP_ENGINE_GEN(%rbx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_app_engine_handle
+    mov     (L + 24)(%rsp), %rax
     mov     %rax, LIBP2P_ACT_CONN(%rbp)
     mov     %r12, (LIBP2P_ACT_CONN + 8)(%rbp)
     lea     LIBP2P_ACT_SEND_DATA(%rbp), %rdi
@@ -4205,7 +4217,7 @@ LOCAL_FUNCTION lantern_app_engine_send
     mov     %rbp, %rdi
     mov     (%rbp), %rsi
     call    lantern_app_engine_perform
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_engine_send
 
 /*
@@ -4213,7 +4225,7 @@ END_FUNCTION lantern_app_engine_send
  * connection, or after a DIAL of the engine's Address. rbp the ByteList, r12 the count.
  */
 LOCAL_FUNCTION lantern_app_engine_request
-    ENTER 0
+    ENTER 32
     lea     24(%rdi), %rbp
     mov     16(%rbp), %r12
     cmp     (APP_ENGINE_OUT + 8)(%rbx), %r12    # room for the request
@@ -4236,7 +4248,7 @@ LOCAL_FUNCTION lantern_app_engine_request
     cmp     $2, %rax
     jne     2f
     call    lantern_app_engine_send
-    LEAVE 0
+    LEAVE 32
 2:  test    %rax, %rax                      # no connection: a DIAL
     jnz     9f
     incq    APP_ENGINE_GEN(%rbx)
@@ -4246,7 +4258,16 @@ LOCAL_FUNCTION lantern_app_engine_request
     add     $24, %rbp
     movq    $LIBP2P_ACT_DIAL_SIZE, (%rbp)
     movq    $LIBP2P_ACTION_DIAL, 8(%rbp)
+    mov     APP_P2P_CONFIG(%rbx), %rax
+    mov     88(%rax), %rax
+    mov     %rax, L(%rsp)
+    movq    $0, (L + 8)(%rsp)
+    mov     APP_ENGINE_GEN(%rbx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_app_engine_handle
+    mov     (L + 24)(%rsp), %rax
     mov     %rax, LIBP2P_ACT_CONN(%rbp)
     lea     LIBP2P_ACT_DIAL_ADDR(%rbp), %rdi
     lea     APP_ENGINE_ADDR(%rbx), %rsi
@@ -4255,7 +4276,7 @@ LOCAL_FUNCTION lantern_app_engine_request
     mov     %rbp, %rdi
     mov     $LIBP2P_ACT_DIAL_SIZE, %esi
     call    lantern_app_engine_perform
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_engine_request
 
 /*
@@ -4274,7 +4295,16 @@ LOCAL_FUNCTION lantern_app_engine_event
     ja      8f
     cmpq    $0, APP_ENGINE(%rbx)
     je      8f
+    mov     APP_P2P_CONFIG(%rbx), %rax
+    mov     88(%rax), %rax
+    mov     %rax, L(%rsp)
+    movq    $0, (L + 8)(%rsp)
+    mov     APP_ENGINE_GEN(%rbx), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_app_engine_handle
+    mov     (L + 24)(%rsp), %rax
     cmp     LIBP2P_EV_CONN(%rbp), %rax
     jne     8f
     cmp     $LIBP2P_EVENT_CONNECTED, %r12
@@ -4396,15 +4426,17 @@ LOCAL_FUNCTION lantern_app_builder_conf
     LEAVE 0
 END_FUNCTION lantern_app_builder_conf
 
-# rax = the Handle of the connection of the builder slot rdi (rsi its fields): the slots after the engine's, at its generation. Uses rcx.
+/* Pack the builder connection from max_connections, slot offset and generation. */
 LOCAL_FUNCTION lantern_app_builder_handle
     UNWIND_END_PROLOGUE
-    mov     APP_P2P_CONFIG(%rbx), %rax
-    mov     88(%rax), %rax                  # max_connections, then the engine's
-    lea     1(%rax,%rdi), %rax
-    mov     AppBuilder_gen(%rsi), %rcx
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    add     %rcx, %rax
+    mov     16(%rdi), %rcx
     shl     $32, %rcx
     or      %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_builder_handle
 
@@ -4461,7 +4493,7 @@ END_FUNCTION lantern_app_builder_answer
 # none, or no memory, its NODE_EV_BUILDER of failure. rbp the action, r12 the slot, r13 its fields,
 # r14 the request's bytes, r15 their count.
 LOCAL_FUNCTION lantern_app_builder_request
-    ENTER 0
+    ENTER 32
     mov     %rdi, %rbp
     mov     (24 + 8)(%rbp), %rax
     lea     24(%rbp,%rax), %r14
@@ -4505,9 +4537,17 @@ LOCAL_FUNCTION lantern_app_builder_request
     add     $24, %rbp
     movq    $LIBP2P_ACT_DIAL_SIZE, (%rbp)
     movq    $LIBP2P_ACTION_DIAL, 8(%rbp)
-    mov     %r12, %rdi
-    mov     %r13, %rsi
+    mov     APP_P2P_CONFIG(%rbx), %rax
+    mov     88(%rax), %rax
+    mov     %rax, L(%rsp)
+    lea     1(%r12), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     AppBuilder_gen(%r13), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_app_builder_handle
+    mov     (L + 24)(%rsp), %rax
     mov     %rax, LIBP2P_ACT_CONN(%rbp)
     lea     LIBP2P_ACT_DIAL_ADDR(%rbp), %rdi
     lea     APP_BUILDER(%rbx), %rsi
@@ -4516,14 +4556,14 @@ LOCAL_FUNCTION lantern_app_builder_request
     mov     %rbp, %rdi
     mov     $LIBP2P_ACT_DIAL_SIZE, %esi
     call    lantern_app_engine_perform
-    LEAVE 0
+    LEAVE 32
 7:  mov     16(%rbp), %rdi                  # no free slot: a failure
     call    lantern_app_builder_fail
-    LEAVE 0
+    LEAVE 32
 8:  movq    $0, AppBuilder_got(%r13)        # no memory: a failure
     mov     %r13, %rsi
     call    lantern_app_builder_answer
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_builder_request
 
 # rax = 1 when the shell event rdi is of a builder slot's connection, which it then takes:
@@ -4597,7 +4637,7 @@ END_FUNCTION lantern_app_builder_event
 # gets its CLOSE, then waits for CLOSED (state 4). rbp the action, r12 the slot, r13 its fields,
 # r14 the bytes.
 LOCAL_FUNCTION lantern_app_builder_due
-    ENTER 0
+    ENTER 32
     xor     %r12d, %r12d
     lea     APP_BUILDER_SLOT0(%rbx), %r13
 1:  cmp     $APP_BUILDER_SLOTS, %r12
@@ -4631,9 +4671,17 @@ LOCAL_FUNCTION lantern_app_builder_due
     and     $-8, %rax
     mov     %rax, (%rbp)
     movq    $LIBP2P_ACTION_SEND, 8(%rbp)
-    mov     %r12, %rdi
-    mov     %r13, %rsi
+    mov     APP_P2P_CONFIG(%rbx), %rax
+    mov     88(%rax), %rax
+    mov     %rax, L(%rsp)
+    lea     1(%r12), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     AppBuilder_gen(%r13), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_app_builder_handle
+    mov     (L + 24)(%rsp), %rax
     mov     %rax, LIBP2P_ACT_CONN(%rbp)
     mov     %r14, (LIBP2P_ACT_CONN + 8)(%rbp)
     lea     LIBP2P_ACT_SEND_DATA(%rbp), %rdi
@@ -4654,9 +4702,17 @@ LOCAL_FUNCTION lantern_app_builder_due
     add     $24, %rbp
     movq    $LIBP2P_ACT_CLOSE_SIZE, (%rbp)
     movq    $LIBP2P_ACTION_CLOSE, 8(%rbp)
-    mov     %r12, %rdi
-    mov     %r13, %rsi
+    mov     APP_P2P_CONFIG(%rbx), %rax
+    mov     88(%rax), %rax
+    mov     %rax, L(%rsp)
+    lea     1(%r12), %rax
+    mov     %rax, (L + 8)(%rsp)
+    mov     AppBuilder_gen(%r13), %rax
+    mov     %rax, (L + 16)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 24)(%rsp), %rsi
     call    lantern_app_builder_handle
+    mov     (L + 24)(%rsp), %rax
     mov     %rax, LIBP2P_ACT_CONN(%rbp)
     mov     %rbp, %rdi
     mov     $LIBP2P_ACT_CLOSE_SIZE, %esi
@@ -4664,7 +4720,7 @@ LOCAL_FUNCTION lantern_app_builder_due
 7:  add     $APP_BUILDER_SLOT, %r13
     inc     %r12
     jmp     1b
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_builder_due
 
 /* The lantern_base64url text (RFC 4648 section 5, no padding) of the rsi bytes at rdi joins the log line. Locals: rdi, rsi, then 4 digits. */

@@ -3,7 +3,10 @@ import LanternReference.AddFlag
 import LanternReference.AllZero
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
+import LanternReference.AppBuilderHandle
+import LanternReference.AppEngineHandle
 import LanternReference.AppFork
+import LanternReference.AppHandle
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppStoreSlot
@@ -108,11 +111,17 @@ import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
 import LanternReference.NodeFork
+import LanternReference.NodeForkLimit
+import LanternReference.NodeMaxBlobs
+import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodeRequestLimit
+import LanternReference.NodeSegEnd
+import LanternReference.NodeSegmentEnd
+import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.OnTickPerSlot
@@ -148,6 +157,7 @@ import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeEth1Reach.Arithmetic
+import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck

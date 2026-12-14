@@ -4110,14 +4110,21 @@ LOCAL_FUNCTION lantern_app_hex_digit
     ret
 END_FUNCTION lantern_app_hex_digit
 
-/* a0 = the Handle of the engine's connection: the slot after libp2p's, at its generation. Uses t0, a7. */
+/* Pack the engine connection from max_connections, slot offset and generation. */
 LOCAL_FUNCTION lantern_app_engine_handle
     UNWIND_END_PROLOGUE
-    LDQ     t0, s1, APP_P2P_CONFIG
-    ld      a0, 88(t0)                      # max_connections
-    LDQ     t0, s1, APP_ENGINE_GEN
-    slli    t0, t0, 32
-    or      a0, a0, t0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    add     t0, t0, t1
+    ld      t1, 16(a0)
+    addi    t2, zero, 32
+    sll     t1, t1, t2
+    or      t0, t0, t1
+    sd      t0, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_app_engine_handle
 
@@ -4141,7 +4148,7 @@ END_FUNCTION lantern_app_engine_perform
  * room. s2 the action, s3 the bytes.
  */
 LOCAL_FUNCTION lantern_app_engine_send
-    ENTER 0
+    ENTER 32
     LDQ     t0, s1, APP_ENGINE
     li      t1, 2
     bne     t0, t1, 9f
@@ -4163,7 +4170,16 @@ LOCAL_FUNCTION lantern_app_engine_send
     sd      t0, 0(s2)
     li      t0, LIBP2P_ACTION_SEND
     sd      t0, 8(s2)
+    LDQ     t0, s1, APP_P2P_CONFIG
+    ld      t0, 88(t0)
+    sd      t0, L(sp)
+    sd      zero, (L + 8)(sp)
+    LDQ     t0, s1, APP_ENGINE_GEN
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 24
     call    lantern_app_engine_handle
+    ld      a0, (L + 24)(sp)
     sd      a0, LIBP2P_ACT_CONN(s2)
     sd      s3, (LIBP2P_ACT_CONN + 8)(s2)
     addi    a0, s2, LIBP2P_ACT_SEND_DATA
@@ -4181,7 +4197,7 @@ LOCAL_FUNCTION lantern_app_engine_send
     mv      a0, s2
     ld      a1, 0(s2)
     call    lantern_app_engine_perform
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_engine_send
 
 /*
@@ -4189,7 +4205,7 @@ END_FUNCTION lantern_app_engine_send
  * connection, or after a DIAL of the engine's Address. s2 the ByteList, s3 the count.
  */
 LOCAL_FUNCTION lantern_app_engine_request
-    ENTER 0
+    ENTER 32
     addi    s2, a0, 24
     ld      s3, 16(s2)
     LDQ     t0, s1, (APP_ENGINE_OUT + 8)    # room for the request
@@ -4211,7 +4227,7 @@ LOCAL_FUNCTION lantern_app_engine_request
     li      t1, 2
     bne     t0, t1, 2f
     call    lantern_app_engine_send
-    LEAVE 0
+    LEAVE 32
 2:  bnez    t0, 9f                          # no connection: a DIAL
     LDQ     t0, s1, APP_ENGINE_GEN
     addi    t0, t0, 1
@@ -4225,7 +4241,16 @@ LOCAL_FUNCTION lantern_app_engine_request
     sd      t0, 0(s2)
     li      t0, LIBP2P_ACTION_DIAL
     sd      t0, 8(s2)
+    LDQ     t0, s1, APP_P2P_CONFIG
+    ld      t0, 88(t0)
+    sd      t0, L(sp)
+    sd      zero, (L + 8)(sp)
+    LDQ     t0, s1, APP_ENGINE_GEN
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 24
     call    lantern_app_engine_handle
+    ld      a0, (L + 24)(sp)
     sd      a0, LIBP2P_ACT_CONN(s2)
     addi    a0, s2, LIBP2P_ACT_DIAL_ADDR
     ADDQ    a1, s1, APP_ENGINE_ADDR
@@ -4234,7 +4259,7 @@ LOCAL_FUNCTION lantern_app_engine_request
     mv      a0, s2
     li      a1, LIBP2P_ACT_DIAL_SIZE
     call    lantern_app_engine_perform
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_engine_request
 
 /*
@@ -4253,7 +4278,16 @@ LOCAL_FUNCTION lantern_app_engine_event
     bgtu    s3, t0, 8f
     LDQ     t0, s1, APP_ENGINE
     beqz    t0, 8f
+    LDQ     t0, s1, APP_P2P_CONFIG
+    ld      t0, 88(t0)
+    sd      t0, L(sp)
+    sd      zero, (L + 8)(sp)
+    LDQ     t0, s1, APP_ENGINE_GEN
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 24
     call    lantern_app_engine_handle
+    ld      a0, (L + 24)(sp)
     ld      t0, LIBP2P_EV_CONN(s2)
     bne     t0, a0, 8f
     li      t0, LIBP2P_EVENT_CONNECTED
@@ -4387,16 +4421,21 @@ LOCAL_FUNCTION lantern_app_builder_conf
     LEAVE 0
 END_FUNCTION lantern_app_builder_conf
 
-# a0 = the Handle of the connection of the builder slot a0 (a1 its fields): the slots after the engine's, at its generation. Uses t0, a7.
+/* Pack the builder connection from max_connections, slot offset and generation. */
 LOCAL_FUNCTION lantern_app_builder_handle
     UNWIND_END_PROLOGUE
-    LDQ     t0, s1, APP_P2P_CONFIG
-    ld      t0, 88(t0)                      # max_connections, then the engine's
-    add     a0, a0, t0
-    addi    a0, a0, 1
-    ld      t0, AppBuilder_gen(a1)
-    slli    t0, t0, 32
-    or      a0, a0, t0
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    add     t0, t0, t1
+    ld      t1, 16(a0)
+    addi    t2, zero, 32
+    sll     t1, t1, t2
+    or      t0, t0, t1
+    sd      t0, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_app_builder_handle
 
@@ -4457,7 +4496,7 @@ END_FUNCTION lantern_app_builder_answer
 # none, or no memory, its NODE_EV_BUILDER of failure. s2 the action, s3 the slot, s4 its fields, s5
 # the request's bytes, s6 their count.
 LOCAL_FUNCTION lantern_app_builder_request
-    ENTER 0
+    ENTER 32
     mv      s2, a0
     ld      t0, (24 + 8)(s2)
     addi    s5, s2, 24
@@ -4508,9 +4547,17 @@ LOCAL_FUNCTION lantern_app_builder_request
     sd      t0, 0(s2)
     li      t0, LIBP2P_ACTION_DIAL
     sd      t0, 8(s2)
-    mv      a0, s3
-    mv      a1, s4
+    LDQ     t0, s1, APP_P2P_CONFIG
+    ld      t0, 88(t0)
+    sd      t0, L(sp)
+    addi    t0, s3, 1
+    sd      t0, (L + 8)(sp)
+    ld      t0, AppBuilder_gen(s4)
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 24
     call    lantern_app_builder_handle
+    ld      a0, (L + 24)(sp)
     sd      a0, LIBP2P_ACT_CONN(s2)
     addi    a0, s2, LIBP2P_ACT_DIAL_ADDR
     ADDQ    a1, s1, APP_BUILDER
@@ -4519,14 +4566,14 @@ LOCAL_FUNCTION lantern_app_builder_request
     mv      a0, s2
     li      a1, LIBP2P_ACT_DIAL_SIZE
     call    lantern_app_engine_perform
-    LEAVE 0
+    LEAVE 32
 7:  ld      a0, 16(s2)                      # no free slot: a failure
     call    lantern_app_builder_fail
-    LEAVE 0
+    LEAVE 32
 8:  sd      zero, AppBuilder_got(s4)        # no memory: a failure
     mv      a1, s4
     call    lantern_app_builder_answer
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_builder_request
 
 # a0 = 1 when the shell event a0 is of a builder slot's connection, which it then takes:
@@ -4610,7 +4657,7 @@ END_FUNCTION lantern_app_builder_event
 # gets its CLOSE, then waits for CLOSED (state 4). s2 the action, s3 the slot, s4 its fields, s5
 # the bytes.
 LOCAL_FUNCTION lantern_app_builder_due
-    ENTER 0
+    ENTER 32
     li      s3, 0
     ADDQ    s4, s1, APP_BUILDER_SLOT0
 1:  li      t0, APP_BUILDER_SLOTS
@@ -4647,9 +4694,17 @@ LOCAL_FUNCTION lantern_app_builder_due
     sd      t0, 0(s2)
     li      t0, LIBP2P_ACTION_SEND
     sd      t0, 8(s2)
-    mv      a0, s3
-    mv      a1, s4
+    LDQ     t0, s1, APP_P2P_CONFIG
+    ld      t0, 88(t0)
+    sd      t0, L(sp)
+    addi    t0, s3, 1
+    sd      t0, (L + 8)(sp)
+    ld      t0, AppBuilder_gen(s4)
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 24
     call    lantern_app_builder_handle
+    ld      a0, (L + 24)(sp)
     sd      a0, LIBP2P_ACT_CONN(s2)
     sd      s5, (LIBP2P_ACT_CONN + 8)(s2)
     addi    a0, s2, LIBP2P_ACT_SEND_DATA
@@ -4679,9 +4734,17 @@ LOCAL_FUNCTION lantern_app_builder_due
     sd      t0, 0(s2)
     li      t0, LIBP2P_ACTION_CLOSE
     sd      t0, 8(s2)
-    mv      a0, s3
-    mv      a1, s4
+    LDQ     t0, s1, APP_P2P_CONFIG
+    ld      t0, 88(t0)
+    sd      t0, L(sp)
+    addi    t0, s3, 1
+    sd      t0, (L + 8)(sp)
+    ld      t0, AppBuilder_gen(s4)
+    sd      t0, (L + 16)(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 24
     call    lantern_app_builder_handle
+    ld      a0, (L + 24)(sp)
     sd      a0, LIBP2P_ACT_CONN(s2)
     mv      a0, s2
     li      a1, LIBP2P_ACT_CLOSE_SIZE
@@ -4689,7 +4752,7 @@ LOCAL_FUNCTION lantern_app_builder_due
 7:  addi    s4, s4, APP_BUILDER_SLOT
     addi    s3, s3, 1
     j       1b
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_builder_due
 
 /* The lantern_base64url text (RFC 4648 section 5, no padding) of the a1 bytes at a0 joins the log line. Locals: a0, a1, then 4 digits. */

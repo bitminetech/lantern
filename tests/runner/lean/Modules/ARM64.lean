@@ -4,6 +4,8 @@ import LanternModels.ARM64.lantern_add_flagImage
 import LanternModels.ARM64.lantern_all_zeroImage
 import LanternModels.ARM64.lantern_api_builder_statusImage
 import LanternModels.ARM64.lantern_api_pending_kindImage
+import LanternModels.ARM64.lantern_app_builder_handleImage
+import LanternModels.ARM64.lantern_app_engine_handleImage
 import LanternModels.ARM64.lantern_app_forkImage
 import LanternModels.ARM64.lantern_app_line_clearImage
 import LanternModels.ARM64.lantern_app_line_startImage
@@ -104,9 +106,13 @@ import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
 import LanternModels.ARM64.lantern_node_forkImage
+import LanternModels.ARM64.lantern_node_max_blobsImage
+import LanternModels.ARM64.lantern_node_max_blocksImage
 import LanternModels.ARM64.lantern_node_max_columnsImage
 import LanternModels.ARM64.lantern_node_max_payloadsImage
 import LanternModels.ARM64.lantern_node_pendingImage
+import LanternModels.ARM64.lantern_node_seg_endImage
+import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_node_store_slotImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
@@ -129,10 +135,12 @@ import LanternModels.ARM64.lantern_update_unrealized_checkpointsImage
 import LanternModels.ARM64.lantern_xorImage
 import LanternModels.ARM64.lantern_zeroImage
 import LanternModels.ARM64.lantern_zero_deltasImage
+import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
 import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.NodeRequestLimit
+import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.lantern_add_flag.Equal
 import LanternProofs.ARM64.lantern_all_zero.Equal
@@ -146,6 +154,8 @@ import LanternProofs.ARM64.lantern_api_builder_status.Witness
 import LanternProofs.ARM64.lantern_api_pending_kind.Equal
 import LanternProofs.ARM64.lantern_api_pending_kind.Execution
 import LanternProofs.ARM64.lantern_api_pending_kind.Replay
+import LanternProofs.ARM64.lantern_app_builder_handle.Equal
+import LanternProofs.ARM64.lantern_app_engine_handle.Equal
 import LanternProofs.ARM64.lantern_app_fork.Equal
 import LanternProofs.ARM64.lantern_app_line_clear.Equal
 import LanternProofs.ARM64.lantern_app_line_start.Equal
@@ -345,6 +355,8 @@ import LanternProofs.ARM64.lantern_node_eth1_reach.Equal
 import LanternProofs.ARM64.lantern_node_fork.Equal
 import LanternProofs.ARM64.lantern_node_fork.Model
 import LanternProofs.ARM64.lantern_node_fork.Placement
+import LanternProofs.ARM64.lantern_node_max_blobs.Equal
+import LanternProofs.ARM64.lantern_node_max_blocks.Equal
 import LanternProofs.ARM64.lantern_node_max_columns.Equal
 import LanternProofs.ARM64.lantern_node_max_payloads.Equal
 import LanternProofs.ARM64.lantern_node_pending.Body
@@ -357,6 +369,8 @@ import LanternProofs.ARM64.lantern_node_pending.Placement
 import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
+import LanternProofs.ARM64.lantern_node_seg_end.Equal
+import LanternProofs.ARM64.lantern_node_side_end.Equal
 import LanternProofs.ARM64.lantern_node_size.Advance
 import LanternProofs.ARM64.lantern_node_size.Complete
 import LanternProofs.ARM64.lantern_node_size.Counted

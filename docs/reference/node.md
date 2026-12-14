@@ -7787,63 +7787,134 @@ lantern_node_lvh(node, hash, other)
 
 ## Function `lantern_node_max_blobs`
 
-The blob sidecars one response may hold.
+Computes the maximum number of blob sidecars one response may hold.
 
 ### Signature
 
 ```
-lantern_node_max_blobs() -> count
+lantern_node_max_blobs(view, count) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | pointer to a 32-byte record of little-endian unsigned 64-bit words |
+| `count` | output | pointer to an unsigned 64-bit count |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide aligned, non-wrapping, disjoint regions. The input must be readable and the output writable through return. Both addresses must be multiples of eight.
+- Put the stream stride at offset 0 and the fork number at offset 8. The stride must be at least 88 and divisible by 8. The fork number must be in the range 0 through 7, from Phase 0 through Gloas. The words at offsets 16 and 24 give the configured Deneb and Electra blob counts per block.
+- Keep the destination separate from code, constants and the callee stack. Synchronize conflicting accesses.
+- Treat both addresses and all input fields as public.
 
 ### Function does
 
-- Returns `MAX_REQUEST_BLOCKS_DENEB` times `MAX_BLOBS_PER_BLOCK` (deneb) or `MAX_BLOBS_PER_BLOCK_ELECTRA` (electra and later) of the fork of the store's slot.
-- At most the BufferIds a stream's list holds.
+- Reserve the 88-byte fixed prefix of `NodeStream` and divide the remaining byte count by 8 to count whole BufferIds.
+- Select the configured blob count for Deneb before Electra and the Electra count thereafter. Multiply that count by `MAX_REQUEST_BLOCKS_DENEB` (128). Compare in units of 128 before using the shifted product so a large custom configuration cannot wrap the limit.
+- Write the smaller of the protocol limit and the available BufferId count in little-endian order.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 80 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_max_blobs`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Symbol: `lantern_node_max_blobs`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax, rcx, rdi and rdx on x86-64, x0 and x9 through x12 on ARM64, and a0, a7 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeMaxBlobs.spec`](../../lean/Reference/LanternReference/NodeMaxBlobs.lean) uses the [fork and capacity calculation](../../lean/Reference/LanternReference/NodeForkLimit.lean). Both presets use pinned ETHLIB’s [`computeMaxRequestBlobSidecars`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/DataAvailability/Blob.lean#L103-L110).
+- For a custom configuration whose product exceeds the ETHLIB unsigned word, the reference uses the exact natural-number product before applying the stream cap.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_max_blobs/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_max_blobs/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_max_blobs/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes both branches on the public fork and capacity.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_fork_limit_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_fork_limit.c) tests both page edges and the stride offset with read-only input and guarded output.
 
 ## Function `lantern_node_max_blocks`
 
-The blocks one request may name.
+Computes the maximum number of blocks one request may name.
 
 ### Signature
 
 ```
-lantern_node_max_blocks() -> count
+lantern_node_max_blocks(view, count) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | pointer to a 16-byte record of little-endian unsigned 64-bit words |
+| `count` | output | pointer to an unsigned 64-bit count |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide aligned, non-wrapping, disjoint regions. The input must be readable and the output writable through return. Both addresses must be multiples of eight.
+- Put the stream stride at offset 0 and the fork number at offset 8. The stride must be at least 88 and divisible by 8. The fork number must be in the range 0 through 7, from Phase 0 through Gloas.
+- Keep the destination separate from code, constants and the callee stack. Synchronize conflicting accesses.
+- Treat both addresses and all input fields as public.
 
 ### Function does
 
-- Returns `MAX_REQUEST_BLOCKS_DENEB` from deneb on, else `MAX_REQUEST_BLOCKS`, of the fork of the store's slot.
-- At most the BufferIds a stream's list holds.
+- Reserve the 88-byte fixed prefix of `NodeStream` and divide the remaining byte count by 8 to count whole BufferIds.
+- Select `MAX_REQUEST_BLOCKS` (1024) before Deneb and `MAX_REQUEST_BLOCKS_DENEB` (128) thereafter.
+- Write the smaller of the protocol limit and the available BufferId count in little-endian order.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 80 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_max_blocks`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Symbol: `lantern_node_max_blocks`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax, rcx and rdx on x86-64, x0 and x9 through x12 on ARM64, and a0, a7 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeMaxBlocks.spec`](../../lean/Reference/LanternReference/NodeMaxBlocks.lean) uses the [fork and capacity calculation](../../lean/Reference/LanternReference/NodeForkLimit.lean). Both presets use pinned ETHLIB’s [`Config.maxRequestBlocks`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ReqResp/Messages.lean#L288-L292).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_max_blocks/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_max_blocks/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_max_blocks/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes both branches on the public fork and capacity.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_fork_limit_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_fork_limit.c) tests both page edges and the stride offset with read-only input and guarded output.
 
 ## Function `lantern_node_max_columns`
 
@@ -9701,6 +9772,7 @@ lantern_node_request(entry)
 ### Function does
 
 - When the request's bytes are all there: Status, Ping and MetaData get their answer, Goodbye a close, the served methods their serving; other methods get ResourceUnavailable (node.md).
+- Builds the request-limit record in its existing stack workspace at each of the three block and two blob limit calls. It obtains the store slot and fork first, copies the stream stride and any needed blob limits, and reads the result from a separate word.
 - Leaves the size of the scratch as it came.
 
 ### Function never
@@ -10071,21 +10143,68 @@ lantern_node_sampled(column) -> flag
 
 ## Function `lantern_node_seg_end`
 
-The end of a block segment.
+Looks up the end of a block segment.
 
 ### Signature
 
 ```
-lantern_node_seg_end(segment) -> end
+lantern_node_seg_end(query, current, backfill, end) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `segment` | input | u64 in a register |
+| `query` | input | pointer to an unsigned 64-bit segment number |
+| `current` | input | pointer to the 16-byte pair `db_block_segment`, `db_block_end` |
+| `backfill` | input | pointer to the 16-byte pair `backfill_segment`, `backfill_end` |
+| `end` | output | pointer to an unsigned 64-bit byte offset |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the three inputs readable and the output writable and disjoint from all inputs, code, constants and the callee stack through return. Synchronize conflicting accesses.
+- Use little-endian unsigned 64-bit words. Treat addresses and input words as public.
 
 ### Function does
+
+- Write the current end when the query matches the current segment, even when it also matches the backfill segment. Otherwise write the backfill end on a backfill match or zero for a new segment.
+
+### Function never
+
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_seg_end`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The four pointers arrive in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdi, r8 and r9 on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeSegEnd.spec`](../../lean/Reference/LanternReference/NodeSegEnd.lean) uses the [journal lookup](../../lean/Reference/LanternReference/NodeSegmentEnd.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The local journal layout is the same for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_seg_end/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_seg_end/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_seg_end/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes both comparisons of the public segment numbers.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_segment_end_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_segment_end.c) tests both page edges and an interior offset with read-only input and guarded output.
+
+## Function does
 
 - Returns `db_block_end` for `db_block_segment`, else `backfill_end` for `backfill_segment`, else 0, a new segment.
 
@@ -10272,21 +10391,68 @@ lantern_node_short_columns() -> (low, high)
 
 ## Function `lantern_node_side_end`
 
-The end of a sidecar segment.
+Looks up the end of a sidecar segment.
 
 ### Signature
 
 ```
-lantern_node_side_end(segment) -> end
+lantern_node_side_end(query, current, backfill, end) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `segment` | input | u64 in a register |
+| `query` | input | pointer to an unsigned 64-bit segment number |
+| `current` | input | pointer to the 16-byte pair `db_sidecar_segment`, `db_sidecar_end` |
+| `backfill` | input | pointer to the 16-byte pair `backfill_sidecar_segment`, `backfill_sidecar_end` |
+| `end` | output | pointer to an unsigned 64-bit byte offset |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the three inputs readable and the output writable and disjoint from all inputs, code, constants and the callee stack through return. Synchronize conflicting accesses.
+- Use little-endian unsigned 64-bit words. Treat addresses and input words as public.
 
 ### Function does
+
+- Write the current end when the query matches the current segment, even when it also matches the backfill segment. Otherwise write the backfill end on a backfill match or zero for a new segment.
+
+### Function never
+
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_node_side_end`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The four pointers arrive in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdi, r8 and r9 on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`NodeSideEnd.spec`](../../lean/Reference/LanternReference/NodeSideEnd.lean) uses the [journal lookup](../../lean/Reference/LanternReference/NodeSegmentEnd.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The local journal layout is the same for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_side_end/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_side_end/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_side_end/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes both comparisons of the public segment numbers.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_segment_end_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_segment_end.c) tests both page edges and an interior offset with read-only input and guarded output.
+
+## Function does
 
 - Returns `db_sidecar_end` for `db_sidecar_segment`, else `backfill_sidecar_end` for `backfill_sidecar_segment`, else 0, a new segment.
 
