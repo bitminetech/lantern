@@ -407,3 +407,18 @@
     ld      t4, (\slot + 24)(sp)
     ld      t5, (\slot + 32)(sp)
 .endm
+
+/* Separate words hold the slot, the fork output, and the saved a2. */
+.set NODE_FORK_LOCALS, 32
+.macro NODE_FORK off
+    sd      a0, \off(sp)
+    sd      a2, (\off + 16)(sp)
+    addi    a0, sp, \off
+    addi    a2, sp, (\off + 8)
+    call    lantern_node_fork
+    beqz    a0, 992f
+    sd      zero, (\off + 8)(sp)
+992:
+    ld      a0, (\off + 8)(sp)
+    ld      a2, (\off + 16)(sp)
+.endm

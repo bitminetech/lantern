@@ -1563,6 +1563,14 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 bindings = [binding for row in linked for binding in row["bindings"]]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_node_fork":
+            from check_node_fork_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_finalized_slot":
             from check_finalized_slot_linked import check_target as check_finalized_slot
 

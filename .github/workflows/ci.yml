@@ -168,14 +168,15 @@ jobs:
         run: sh tests/runner/node_pending_reference.sh
       - name: Replay the Beacon API pending kind and operation guards against Lean
         run: sh tests/runner/api_pending_kind_reference.sh
-      - name: Replay the App fork vectors against pinned ETHLIB
+      - name: Replay the App and Node fork vectors against pinned ETHLIB
         run: |
           vectors="$RUNNER_TEMP/app-fork-reference"
           mkdir -p "$vectors"
           python3 -I tests/generator/app_fork.py "$vectors/vectors.txt"
           sh tests/runner/app_fork_reference.sh "$vectors/vectors.txt" > "$vectors/reference.txt"
-          (cd "$vectors" && sha256sum vectors.txt reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt"
+          sh tests/runner/node_fork_reference.sh "$vectors/vectors.txt" > "$vectors/node-reference.txt"
+          (cd "$vectors" && sha256sum vectors.txt reference.txt node-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/node-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: app-fork-reference
@@ -216,12 +217,13 @@ jobs:
         run: |
           docker build -q -t lantern-build -f platform/linux/Dockerfile platform/linux
           docker run --rm -v "$PWD:/src" lantern-build platform/build-all.sh ${{ matrix.os }}-${{ matrix.isa }}
-      - name: Bind App fork and its call sites and build the guarded runner
+      - name: Bind App and Node fork call sites and build the guarded runner
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
           docker run --rm -v "$PWD:/src" lantern-build sh -ec '
             sh tests/runner/app_fork.sh bind "$1" >"build/$1/app-fork-bindings.jsonl"
             sh tests/runner/app_fork.sh build "$1"
+            sh tests/runner/node_fork.sh bind "$1"
           ' sh "$target"
       - name: Bind and build the pubkey cache-size checks
         run: |
@@ -442,6 +444,8 @@ jobs:
             build/linux-${{ matrix.isa }}/app-fork
             build/linux-${{ matrix.isa }}/app-fork-*.bin
             build/linux-${{ matrix.isa }}/app-fork-bindings.jsonl
+            build/linux-${{ matrix.isa }}/node-fork-bindings.json
+            build/linux-${{ matrix.isa }}/node-fork-*.bin
             build/linux-${{ matrix.isa }}/api-pending-kind-*
             build/linux-${{ matrix.isa }}/metrics-observe-*
             build/linux-${{ matrix.isa }}/node-eth1-check-*
@@ -504,6 +508,8 @@ jobs:
             build/windows-${{ matrix.isa }}/app-fork.exe
             build/windows-${{ matrix.isa }}/app-fork-*.bin
             build/windows-${{ matrix.isa }}/app-fork-bindings.jsonl
+            build/windows-${{ matrix.isa }}/node-fork-bindings.json
+            build/windows-${{ matrix.isa }}/node-fork-*.bin
             build/windows-${{ matrix.isa }}/api-pending-kind-*
             build/windows-${{ matrix.isa }}/metrics-observe-*
             build/windows-${{ matrix.isa }}/node-eth1-check-*
@@ -618,6 +624,7 @@ jobs:
           vectors="$RUNNER_TEMP/app-fork-reference"
           (cd "$vectors" && sha256sum -c SHA256SUMS)
           sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
           chmod +x "build/$target"/lantern-{mainnet,minimal}
           python3 -I tests/runner/app_fork_start.py "$target"
       - name: Run direct pubkey cache-size vectors
@@ -1017,6 +1024,7 @@ jobs:
           vectors="$RUNNER_TEMP/app-fork-reference"
           (cd "$vectors" && sha256sum -c SHA256SUMS)
           sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
       - name: Run direct pubkey cache-size vectors
         run: python -I tests/runner/pubkey_cache_size.py run windows-${{ matrix.isa }} --fork ${{ matrix.fork }}
       - name: Run direct pubkey cache initializer vectors
@@ -1188,7 +1196,9 @@ jobs:
           (cd "$vectors" && shasum -a 256 -c SHA256SUMS)
           sh tests/runner/app_fork.sh bind "$target" --nm "$(xcrun --find llvm-nm)" >"build/$target/app-fork-bindings.jsonl"
           sh tests/runner/app_fork.sh build "$target"
+          sh tests/runner/node_fork.sh bind "$target" --nm "$(xcrun --find llvm-nm)"
           sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
       - name: Bind the zero leaf and run guarded ABI vectors
         if: matrix.fork == 'phase0'
         run: |
@@ -1377,6 +1387,7 @@ jobs:
             build/macos-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-store-slot-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-fork-bindings.jsonl
+            build/macos-${{ matrix.isa }}/node-fork-bindings.json
             build/macos-${{ matrix.isa }}/node-builders-placement.lean
             build/macos-${{ matrix.isa }}/node-eth1-check-bindings.json
             build/macos-${{ matrix.isa }}/node-eth1-check-placement.lean

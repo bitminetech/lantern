@@ -747,7 +747,7 @@ END_FUNCTION lantern_lc_better
 # parent entry. Locals: L the anchor flag, L + 8 the slot, L + 16 the header's bytes, L + 24 the
 # root, L + 56 the parent's reference, L + 64 the update, L + 72 the header.
 LOCAL_FUNCTION lantern_lc_add_block
-    ENTER 80
+    ENTER (NODE_FORK_LOCALS + 80)
     mov     %rax, L(%rsp)
     mov     %rdi, %rbx
     mov     %rsi, %rbp
@@ -781,7 +781,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     ja      96f
     mov     (%rax,%rdx), %rdi
 5:  mov     %rbp, %rsi
-    call    lantern_node_fork
+    NODE_FORK (L + 80)
     mov     %rax, S8(%rsp)
     mov     %rbx, %rdi                      # the header
     mov     $LC_PART_HEADERS, %esi
@@ -830,7 +830,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     %rax, S7(%rsp)
     mov     %rax, %rdi
     mov     $LcBlock__mem, %esi
-    ZERO_ALIGNED %rdi, %rsi, (L + 80)
+    ZERO_ALIGNED %rdi, %rsi, (NODE_FORK_LOCALS + L + 80)
     mov     S7(%rsp), %rdi
     lea     (L + 24)(%rsp), %rsi
     COPY32  %rdi, %rsi
@@ -985,22 +985,22 @@ LOCAL_FUNCTION lantern_lc_add_block
     mov     %rax, LcBlock_best(%rcx)
 50: incq    LcStore_blocks(%rbx)
     xor     %eax, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 90: mov     (L + 72)(%rsp), %rcx            # a status: the header's record is free again
     movq    $LC_FREE, (%rcx)
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 94: mov     (L + 72)(%rsp), %rcx
     movq    $LC_FREE, (%rcx)
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 95: mov     (L + 72)(%rsp), %rcx
     movq    $LC_FREE, (%rcx)
     mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 96: mov     $LANTERN_INVALID_ENCODING, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 98: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 80
+    LEAVE (NODE_FORK_LOCALS + 80)
 END_FUNCTION lantern_lc_add_block
 
 # An LcBootstrap of the LcFinalized rsi in the store rdi (room checked before), when the store

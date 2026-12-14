@@ -773,7 +773,7 @@ END_FUNCTION lantern_lc_better
  * bytes, L + 24 the root, L + 56 the parent's reference, L + 64 the update, L + 72 the header.
  */
 LOCAL_FUNCTION lantern_lc_add_block
-    ENTER (80 + 16)
+    ENTER (NODE_FORK_LOCALS + 80 + 16)
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -809,7 +809,7 @@ LOCAL_FUNCTION lantern_lc_add_block
     b.hi    96f
     ldr     x0, [x9, x11]
 5:  mov     x1, x20
-    bl      lantern_node_fork
+    NODE_FORK (L + (80 + 16))
     mov     x26, x0
     mov     x0, x19                         /* the header */
     mov     x1, #LC_PART_HEADERS
@@ -988,22 +988,22 @@ LOCAL_FUNCTION lantern_lc_add_block
     add     x9, x9, #1
     str     x9, [x19, #LcStore_blocks]
     mov     x0, #LANTERN_OK
-    LEAVE (80 + 16)
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 90: ldr     x9, [sp, #(L + 72)]             /* a status: the header's record is free again */
     str     xzr, [x9]
-    LEAVE (80 + 16)
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 94: ldr     x9, [sp, #(L + 72)]
     str     xzr, [x9]
     mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE (80 + 16)
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 95: ldr     x9, [sp, #(L + 72)]
     str     xzr, [x9]
     mov     x0, #LANTERN_INVALID_EVENT
-    LEAVE (80 + 16)
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 96: mov     x0, #LANTERN_INVALID_ENCODING
-    LEAVE (80 + 16)
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 98: mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE (80 + 16)
+    LEAVE (NODE_FORK_LOCALS + 80 + 16)
 END_FUNCTION lantern_lc_add_block
 
 /*

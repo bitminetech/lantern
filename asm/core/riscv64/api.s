@@ -2724,7 +2724,7 @@ END_FUNCTION lantern_api_ptc_count
 # its pending and empty nodes, and its full node when its payload is verified; before gloas its full node.
 # Locals: the block index.
 LOCAL_FUNCTION lantern_api_fork_choice_v2_body
-    FRAME 16
+    FRAME (NODE_FORK_LOCALS + 16)
     API_LIT api_pe_data
     API_LIT api_fc_justified
     ld      a0, ApiView_val_state(s4)
@@ -2752,7 +2752,7 @@ LOCAL_FUNCTION lantern_api_fork_choice_v2_body
     ld      a0, BlockNode_slot(t1)
     LDQ     a1, s4, ApiView_node
     addi    a1, a1, Node_config
-    call    lantern_node_fork
+    NODE_FORK 16
     li      t0, FORK_GLOAS
     bgeu    a0, t0, 3f
     ld      a0, 0(sp)                       # before gloas: its full node
@@ -2788,7 +2788,7 @@ LOCAL_FUNCTION lantern_api_fork_choice_v2_body
     sd      t0, 0(sp)
     j       1b
 9:  API_LIT api_fc2_end
-    UNFRAME 16
+    UNFRAME (NODE_FORK_LOCALS + 16)
 END_FUNCTION lantern_api_fork_choice_v2_body
 
 # A NodeV2 of getDebugForkChoiceV2 (beacon-api.md): the node of the payload status a1 of the block of
@@ -3619,10 +3619,10 @@ END_FUNCTION lantern_api_respond
  * rules); the header and the checkpoints zero. Locals: the view.
  */
 LOCAL_FUNCTION lantern_node_api_view
-    FRAME (16 + NODE_CURRENT_SLOT_BYTES)
+    FRAME (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
     sd      a0, 0(sp)
     li      a1, ApiView__size
-    ZERO_ALIGNED a0, a1, (NODE_CURRENT_SLOT_BYTES + 8 + 16)
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES + 8 + 16)
     ld      a0, 0(sp)
     ld      t0, Store_genesis_time_ms(s2)
     li      t1, 1000
@@ -3653,7 +3653,7 @@ LOCAL_FUNCTION lantern_node_api_view
     ld      t3, 0(sp)
     sd      a0, ApiView_current_slot(t3)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (16 + NODE_CURRENT_SLOT_BYTES)
     ld      t3, 0(sp)
     sd      a0, ApiView_fork(t3)
     ld      t0, Node_flags(s1)
@@ -3677,7 +3677,7 @@ LOCAL_FUNCTION lantern_node_api_view
     call    lantern_copy
     ld      a0, 0(sp)
     call    lantern_api_view_finalized
-    UNFRAME (16 + NODE_CURRENT_SLOT_BYTES)
+    UNFRAME (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_api_view
 
 /* ApiView_head_finalized of the view a0: 1 when its head_root is the root of the store s2's finalized checkpoint. Uses t0-t2, a6, a7. */
@@ -3861,7 +3861,7 @@ END_FUNCTION lantern_node_api_db_ref
  * s9 the connection, s10 the flags of lantern_api_respond. Locals: L the scratch's size.
  */
 LOCAL_FUNCTION lantern_node_api_event
-    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
+    ENTER (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
     mv      s3, a0
     ld      s9, 16(s3)
     ld      t0, (NodeEvent_bytes + 8)(s3)
@@ -4144,7 +4144,7 @@ LOCAL_FUNCTION lantern_node_api_event
     beq     a0, t0, 532f
     ld      a0, NodeBlock_slot(a1)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
     li      t0, FORK_ALTAIR
     bltu    a0, t0, 532f
     addi    a0, s1, Node_head_root
@@ -4241,7 +4241,7 @@ LOCAL_FUNCTION lantern_node_api_event
     bne     t3, t4, 583f
     mul     a0, t2, t1
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
     li      a2, 400
     li      t0, FORK_GLOAS
     bltu    a0, t0, 80f
@@ -4290,7 +4290,7 @@ LOCAL_FUNCTION lantern_node_api_event
     ld      t0, ApiRoute_slot(s7)
     bne     t0, a0, 80f
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
     li      a2, 400
     li      t0, FORK_GLOAS
     bltu    a0, t0, 80f
@@ -4354,7 +4354,7 @@ LOCAL_FUNCTION lantern_node_api_event
     bnez    t0, 80f
     ld      a0, ApiRoute_slot(s7)
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + (16 + NODE_CURRENT_SLOT_BYTES))
     li      a2, 400
     ld      t0, ApiRoute_op(s7)
     li      t1, API_OP_PRODUCE_BLOCK_V4
@@ -4648,7 +4648,7 @@ LOCAL_FUNCTION lantern_node_api_event
     call    lantern_node_api_send
 90: ld      t0, (L + 0)(sp)
     sd      t0, 0(s5)
-    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
+    LEAVE (NODE_FORK_LOCALS + 16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_api_event
 
 /*
@@ -4783,7 +4783,7 @@ END_FUNCTION lantern_node_api_rewards_state
  * block's slot, L+64 its values, L+72 its bytes, L+80 its fork, L+88 a slot, L+96 the status.
  */
 LOCAL_FUNCTION lantern_node_api_rewards
-    ENTER 112
+    ENTER (NODE_FORK_LOCALS + 112)
     sd      a0, (L + 0)(sp)
     sd      a2, (L + 8)(sp)
     mv      s3, a1
@@ -4802,7 +4802,7 @@ LOCAL_FUNCTION lantern_node_api_rewards
     ld      a0, ApiView_head_slot(s4)
     sd      a0, (L + 56)(sp)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 112)
     sd      a0, (L + 80)(sp)
     ld      t0, ApiRoute_op(s3)             # getSyncCommitteeRewards of a phase0 block: 400
     li      t1, API_OP_GET_SYNC_COMMITTEE_REWARDS
@@ -4883,7 +4883,7 @@ LOCAL_FUNCTION lantern_node_api_rewards
     addi    a0, a0, -1
     sd      a0, (L + 88)(sp)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 112)
     bnez    a0, 6f
     ld      a0, (L + 88)(sp)
     call    lantern_node_api_rewards_state
@@ -4926,9 +4926,9 @@ LOCAL_FUNCTION lantern_node_api_rewards
     li      a2, 0
     call    lantern_node_ids
 72: ld      a0, (L + 96)(sp)
-9:  LEAVE 112
+9:  LEAVE (NODE_FORK_LOCALS + 112)
 8:  li      a0, 404
-    LEAVE 112
+    LEAVE (NODE_FORK_LOCALS + 112)
 END_FUNCTION lantern_node_api_rewards
 
 LOCAL_FUNCTION lantern_node_api_done
@@ -5037,7 +5037,7 @@ END_FUNCTION lantern_node_api_done
  * L+40 state_b and state_c, L+64 a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_run
-    ENTER 144
+    ENTER (NODE_FORK_LOCALS + 144)
     ld      t1, 0(t0)                       # t0: the seen, state_b and state_c
     sd      t1, (L + 32)(sp)
     ld      t1, 8(t0)
@@ -5145,7 +5145,7 @@ LOCAL_FUNCTION lantern_node_api_run
     beq     a0, t0, 71f
     ld      t0, L(sp)
     sd      t0, 0(s6)
-    LEAVE 144
+    LEAVE (NODE_FORK_LOCALS + 144)
 30: li      t2, API_OP_GET_SPEC
     beq     s9, t2, 5f
     li      t2, API_OP_GET_DEBUG_CHAIN_HEADS_V2
@@ -5160,7 +5160,7 @@ LOCAL_FUNCTION lantern_node_api_run
     beq     s9, t1, 43f
     bne     a0, t0, 42f
 43: addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 144)
     mv      t6, a0
     li      t0, API_OP_GET_BLOCK_REWARDS
     beq     s9, t0, 277f
@@ -5411,7 +5411,7 @@ LOCAL_FUNCTION lantern_node_api_run
 263: sd     t2, (L + 56)(sp)
     mv      a0, t0
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 144)
     mv      t6, a0
     mv      a0, s4
     addi    a1, sp, (L + 56)
@@ -5455,7 +5455,7 @@ LOCAL_FUNCTION lantern_node_api_run
     slli    t1, t1, 32
     or      a0, a0, t1
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 144)
     mv      t6, a0
     sd      a0, (L + 8)(sp)
     mv      a0, s5
@@ -5500,7 +5500,7 @@ LOCAL_FUNCTION lantern_node_api_run
     bnez    t0, 34f
     ld      a0, NODE_STATE_SLOT(s4)         # a zero state_root: the state's root
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 144)
     mv      t6, a0
     mv      a0, s4
     LDQ     a1, s1, Node_config + CONFIG_STATE_CACHE
@@ -5623,7 +5623,7 @@ LOCAL_FUNCTION lantern_node_api_run
     sd      s2, ApiView_val_state(s8)
     ld      a0, ApiView_head_slot(s8)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 144)
     mv      t6, a0
     mv      a0, s2
     mv      a1, s6
@@ -5645,13 +5645,13 @@ LOCAL_FUNCTION lantern_node_api_run
 9:  ld      t0, (L + 0)(sp)
     sd      t0, 0(s6)
     li      a0, LANTERN_OK
-    LEAVE 144
+    LEAVE (NODE_FORK_LOCALS + 144)
 8:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 144
+    LEAVE (NODE_FORK_LOCALS + 144)
 71: ld      t0, (L + 0)(sp)
     sd      t0, 0(s6)
 7:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+    LEAVE (NODE_FORK_LOCALS + 144)
 END_FUNCTION lantern_node_api_run
 
 /* ---------------------------------------------------------------- Lookup (beacon-api.md, lantern_node_api_event) */
@@ -6119,7 +6119,7 @@ END_FUNCTION lantern_node_replay_get
  * s3 the view, s4 the copy, s7 the copy's slot, s8 the fork of look_state_slot.
  */
 LOCAL_FUNCTION lantern_node_api_advance
-    ENTER 0
+    ENTER NODE_FORK_LOCALS
     mv      s3, a0
     ld      t0, ApiView_look_state_slot(s3)
     ld      t1, ApiView_head_slot(s3)
@@ -6139,11 +6139,11 @@ LOCAL_FUNCTION lantern_node_api_advance
     ld      s7, ApiView_look_state_slot(s3) # the copy's slot: the first of the target's fork, when it crossed one
     mv      a0, s7
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK L
     mv      s8, a0
     ld      a0, ApiView_head_slot(s3)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK L
     bleu    a0, s8, 1f
     slli    t0, a0, 4
     add     t0, s1, t0
@@ -6163,7 +6163,7 @@ LOCAL_FUNCTION lantern_node_api_advance
 2:  sd      s4, ApiView_look_state(s3)
     li      t0, 1
     sd      t0, ApiView_look_copy(s3)
-9:  LEAVE 0
+9:  LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_api_advance
 
 /*
@@ -6683,7 +6683,7 @@ END_FUNCTION lantern_node_replay_due
  * state, s4 the event, s5 the root, s7 the slot, s8 the lowest slot.
  */
 LOCAL_FUNCTION lantern_node_api_lookup_run
-    ENTER 0
+    ENTER NODE_FORK_LOCALS
     mv      s1, a0
     mv      s3, a2
     mv      s4, a4
@@ -6704,7 +6704,7 @@ LOCAL_FUNCTION lantern_node_api_lookup_run
     mv      s8, a3
     ld      a0, NODE_STATE_SLOT(s3)         # the state's own root
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK L
     mv      t6, a0
     mv      a0, s3
     LDQ     a1, s1, Node_config + CONFIG_STATE_CACHE
@@ -6731,16 +6731,16 @@ LOCAL_FUNCTION lantern_node_api_lookup_run
     NE32    t0, s5, 3b
 80: sd      s7, NodeEvent_index(s4)
 90: li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 97: li      t0, LANTERN_BUFFER_TOO_SMALL
     beq     a0, t0, 96f
     li      t0, LANTERN_INVALID_ENCODING    # a state lantern_state_root does not take
     sd      t0, NodeEvent_result(s4)
     j       90f
 96: li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 98: li      a0, LANTERN_INVALID_EVENT
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_api_lookup_run
 
 /* ---------------------------------------------------------------- Streams (node.md, NodeApi) */
@@ -6879,13 +6879,13 @@ END_FUNCTION lantern_node_api_publish
  * kind. Locals: L the block's index.
  */
 LOCAL_FUNCTION lantern_node_publish_done
-    ENTER 16
+    ENTER (NODE_FORK_LOCALS + 16)
     mv      s3, a0
     ld      t0, NodeAction_target(s3)
     li      t1, -1                          # a sidecar of the reconstruction
     bne     t0, t1, 100f
     call    lantern_node_recon_sidecar_done
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 100: PART   s4, t1, s1, Node_api
     bgeu    t0, t1, 99f
     li      t1, NodeApi__mem
@@ -6909,7 +6909,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     beqz    t0, 1f
 2:  mv      a0, s4
     call    lantern_node_publish_end
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 1:  li      t1, NODE_WORK_PUBLISH_SIDECAR   # a sidecar past the last: the sidecars end
     bne     s7, t1, 12f
     ld      t0, NodeEvent_result(s3)
@@ -6917,7 +6917,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     sd      zero, (NodeApi_cursor + 40)(s4)
     mv      a0, s4
     call    lantern_node_publish_drop
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 12: li      a1, 400                         # a check that fails: 400
     ld      t0, NodeEvent_result(s3)
     bnez    t0, 90f
@@ -6964,7 +6964,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     sd      t0, (NodeApi_cursor + PUBLISH_CACHED)(s4)
 13: ld      a0, NodeApi_slot(s4)            # a slot of another fork than consensus_version's: 400
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 16)
     li      a1, 400
     ld      t0, NodeApi_fork(s4)
     bne     a0, t0, 90f
@@ -6999,7 +6999,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     beqz    t0, 30f
     mv      a0, s4
     call    lantern_node_publish_sidecars_work
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 20: li      t1, NODE_WORK_PUBLISH_SIDECARS  # SIDECARS: the check
     beq     s7, t1, 30f
     li      t1, NODE_WORK_PUBLISH_SIDECAR
@@ -7007,7 +7007,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     mv      a0, s4                          # SIDECAR: it goes out and stays, then the next
     mv      a1, s3
     call    lantern_node_publish_sidecar_done
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 22: li      t1, NODE_WORK_PUBLISH_CHECK
     bne     s7, t1, 99f
     ld      t0, (NodeApi_cursor + PUBLISH_KIND)(s4)   # a blinded block: to the builder
@@ -7070,7 +7070,7 @@ LOCAL_FUNCTION lantern_node_publish_done
     call    lantern_node_publish_drop
 24: ld      a0, L(sp)
     call    lantern_node_try_import
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 26: li      a0, GOSSIP_EXECUTION_PAYLOAD    # CHECK of an envelope: its execution_payload_gossip event (node.md, The events)
     ld      a1, NodeApi_filter_slot(s4)
     ld      a2, NodeApi_fork(s4)
@@ -7099,17 +7099,17 @@ LOCAL_FUNCTION lantern_node_publish_done
     sd      zero, (NodeApi_cursor + 40)(s4)
     mv      a0, s4
     call    lantern_node_publish_sidecar_work
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 29: mv      a0, s4
     call    lantern_node_publish_drop
-    LEAVE 16
+    LEAVE (NODE_FORK_LOCALS + 16)
 30: mv      a0, s4                          # the check
     call    lantern_node_publish_check_work
     beqz    a0, 99f
     mv      a1, a0
 90: mv      a0, s4
     call    lantern_node_publish_answer
-99: LEAVE 16
+99: LEAVE (NODE_FORK_LOCALS + 16)
 END_FUNCTION lantern_node_publish_done
 
 /*
@@ -7361,7 +7361,7 @@ END_FUNCTION lantern_node_publish_sidecar_done
  * the copy's slot.
  */
 LOCAL_FUNCTION lantern_node_publish_check_work
-    ENTER 0
+    ENTER NODE_FORK_LOCALS
     mv      s3, a0
     ADDQ    a0, s1, Node_head_root
     call    lantern_node_find_block
@@ -7398,11 +7398,11 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     mv      s7, a0
     ld      a0, NodeBlock_slot(s4)          # the copy's slot: the parent's, or the first of the block's fork after an upgrade
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK L
     mv      s9, a0
     ld      a0, NodeApi_slot(s3)
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK L
     ld      s10, NodeBlock_slot(s4)
     bleu    a0, s9, 1f
     slli    t0, a0, 4
@@ -7439,7 +7439,7 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     li      a2, 0
     call    lantern_node_ids
     li      a0, 0
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 20: addi    a0, s3, NodeApi_root            # an envelope: the check on its block's post-state, no copy
     call    lantern_node_find_block
     li      t0, -1
@@ -7465,11 +7465,11 @@ LOCAL_FUNCTION lantern_node_publish_check_work
     call    lantern_node_work
     sd      s8, NodeAction_state_c(a0)
     li      a0, 0
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 8:  li      a0, 400
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 9:  li      a0, 500
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_publish_check_work
 
 /* The ids of the publishBlockV2 entry a0 but the block's bytes go: its body and sidecars. Locals: the entry. */
@@ -7625,7 +7625,7 @@ END_FUNCTION lantern_node_api_publish_count
  * body, L+24 the request.
  */
 LOCAL_FUNCTION lantern_node_api_produce
-    ENTER 32
+    ENTER (NODE_FORK_LOCALS + 32)
     mv      s9, a0
     mv      s7, a1
     mv      s10, a2
@@ -7653,7 +7653,7 @@ LOCAL_FUNCTION lantern_node_api_produce
     mv      s3, a1
     mv      a0, s3
     li      a1, NodeApi__mem
-    ZERO_ALIGNED a0, a1, (88 + 32)
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 88 + 32)
     sd      s9, NodeApi_connection(s3)
     li      t0, API_OP_PRODUCE_BLOCK_V3
     sd      t0, NodeApi_op(s3)
@@ -7663,7 +7663,7 @@ LOCAL_FUNCTION lantern_node_api_produce
     ld      a0, ApiRoute_slot(s7)
     sd      a0, NodeApi_slot(s3)
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 32)
     sd      a0, NodeApi_fork(s3)
     li      t0, NODE_PRODUCE_STATE
     sd      t0, NodeApi_member(s3)
@@ -7719,9 +7719,9 @@ LOCAL_FUNCTION lantern_node_api_produce
     mv      a4, s4
     call    lantern_node_work
     li      a0, 0
-    LEAVE 32
+    LEAVE (NODE_FORK_LOCALS + 32)
 8:  li      a0, 500
-    LEAVE 32
+    LEAVE (NODE_FORK_LOCALS + 32)
 END_FUNCTION lantern_node_api_produce
 
 /*
@@ -7730,7 +7730,7 @@ END_FUNCTION lantern_node_api_produce
  * s7 the result.
  */
 LOCAL_FUNCTION lantern_node_produce_done
-    ENTER 0
+    ENTER NODE_FORK_LOCALS
     mv      s3, a0
     ld      t0, NodeAction_target(s3)
     PART    s4, t1, s1, Node_api
@@ -7769,7 +7769,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     call    lantern_node_produce_release
     mv      a0, s4
     call    lantern_node_api_end
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 3:  ld      t0, NodeAction_work_kind(s3)
     li      t1, NODE_WORK_PRODUCE_CHECK
     bne     t0, t1, 20f
@@ -7788,7 +7788,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     bnez    s7, 8f
     ld      a0, NodeApi_slot(s4)            # from bellatrix with a head of a payload: the engine's payload first
     ADDQ    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK L
     li      t0, FORK_BELLATRIX
     bltu    a0, t0, 10f
     addi    a0, s1, Node_head_root
@@ -7809,18 +7809,18 @@ LOCAL_FUNCTION lantern_node_produce_done
     mv      a0, s4
     mv      a1, s3
     call    lantern_node_produce_header
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 10: li      t0, NODE_PRODUCE_FOLD
     sd      t0, NodeApi_member(s4)
     sd      zero, NodeApi_filter_slot(s4)
     mv      a0, s4
     call    lantern_node_produce_next
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 20: li      t1, NODE_WORK_PRODUCE_FOLD      # the draft holds the entry, or the rules left it out: the next
     bne     t0, t1, 25f
     mv      a0, s4
     call    lantern_node_produce_next
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 25: li      t1, NODE_WORK_PRODUCE_ETH1      # PRODUCE_ETH1: the snapshot goes; then the header call's wait, at the quiet point
     bne     t0, t1, 30f
     ld      a1, (NodeApi_cursor + PRODUCE_ETH1_SNAP)(s4)
@@ -7832,7 +7832,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     bnez    s7, 8f
     li      t0, NODE_PRODUCE_BID
     sd      t0, NodeApi_member(s4)
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 30: li      t1, NODE_WORK_PRODUCE_BID       # PRODUCE_BID: the answer goes, a valid bid stays; then the build
     bne     t0, t1, 31f
     ld      a1, (NodeApi_cursor + PRODUCE_BID)(s4)
@@ -7846,7 +7846,7 @@ LOCAL_FUNCTION lantern_node_produce_done
     sd      a0, (NodeApi_cursor + PRODUCE_BID)(s4)
 32: mv      a0, s4
     call    lantern_node_produce_build
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 31: li      a1, 500                         # PRODUCE_BLOCK: the block's bytes, answered as a block's
     bnez    s7, 8f
     mv      a0, s4
@@ -7877,13 +7877,13 @@ LOCAL_FUNCTION lantern_node_produce_done
     sd      t0, NodeApi_filter_slot(s4)
     addi    a0, s4, NodeApi_cursor          # the request goes: the cursor is the answer's JsonCursor
     li      a1, (NodeApi_slot - NodeApi_cursor)
-    ZERO_ALIGNED a0, a1, (88)
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 88)
     mv      a0, s4
     call    lantern_node_produce_answer
-    LEAVE 0
+    LEAVE NODE_FORK_LOCALS
 8:  mv      a0, s4
     call    lantern_node_produce_fail
-9:  LEAVE 0
+9:  LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_produce_done
 
 /* The answer of the produceBlockV3 entry a0, whose block's bytes are its data: its first chunk. Uses t0-t2, a7. */
@@ -9286,11 +9286,11 @@ END_FUNCTION lantern_node_api_events
  * (beacon-APIs v5). Locals: sp+0 the entry.
  */
 LOCAL_FUNCTION lantern_node_api_block_event
-    FRAME 16
+    FRAME (NODE_FORK_LOCALS + 16)
     sd      a0, 0(sp)
     ld      a0, NodeBlock_slot(a0)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK 16
     ld      t2, 0(sp)
     li      a4, 0
     li      t0, FORK_GLOAS
@@ -9304,7 +9304,7 @@ LOCAL_FUNCTION lantern_node_api_block_event
     addi    a1, t2, NodeBlock_root
     li      a0, API_TOPIC_BLOCK
     call    lantern_node_api_root_event
-    UNFRAME 16
+    UNFRAME (NODE_FORK_LOCALS + 16)
 END_FUNCTION lantern_node_api_block_event
 
 /*
@@ -9590,10 +9590,10 @@ END_FUNCTION lantern_node_api_head_events
  * event_status takes the head's payload status.
  */
 LOCAL_FUNCTION lantern_node_api_head_full
-    FRAME 0
+    FRAME NODE_FORK_LOCALS
     ld      a0, NodeBlock_slot(a0)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK 0
     LDQ     t3, s1, Node_head_status
     LDQ     t4, s1, Node_event_status
     STQ     t3, s1, Node_event_status
@@ -9606,7 +9606,7 @@ LOCAL_FUNCTION lantern_node_api_head_full
     sub     a1, t4, t0
     snez    a1, a1
 1:  li      a0, API_EVENT_FULL
-2:  UNFRAME 0
+2:  UNFRAME NODE_FORK_LOCALS
 END_FUNCTION lantern_node_api_head_full
 
 /* NODE_EV_WORK_DONE a0 of a NODE_WORK_API_EVENT: LANTERN_VALID, its text to the entries of its topic. */
@@ -9629,7 +9629,7 @@ END_FUNCTION lantern_node_api_event_done
  * L+24 state_c, L+32 a bid's NODE_BID_BYTES.
  */
 LOCAL_FUNCTION lantern_node_api_event_run
-    ENTER 112
+    ENTER (NODE_FORK_LOCALS + 112)
     sd      a7, (L + 24)(sp)                # state_c: the light client store
     mv      s1, a0
     mv      s2, a1
@@ -9666,7 +9666,7 @@ LOCAL_FUNCTION lantern_node_api_event_run
     ld      a0, NODE_STATE_SLOT(s3)
     sd      a0, ApiView_event_slot(s7)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 112)
     mv      t6, a0
     sd      a0, ApiView_fork(s7)            # head_v2's version
     mv      a0, s3
@@ -9695,7 +9695,7 @@ LOCAL_FUNCTION lantern_node_api_event_run
     slli    t1, t1, 32
     or      a0, a0, t1
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 112)
     mv      t6, a0
     mv      a0, s4
     mv      a1, s5
@@ -9731,7 +9731,7 @@ LOCAL_FUNCTION lantern_node_api_event_run
     ld      a0, NODE_STATE_SLOT(s3)
     sd      a0, ApiView_event_slot(s7)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 112)
     mv      t6, a0
     mv      a0, s3
     addi    a1, s1, Node_config
@@ -9759,7 +9759,7 @@ LOCAL_FUNCTION lantern_node_api_event_run
     slli    t1, t1, 32
     or      a0, a0, t1
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 112)
     mv      t6, a0
     mv      a0, s4
     mv      a1, s5
@@ -9892,15 +9892,15 @@ LOCAL_FUNCTION lantern_node_api_event_run
 9:  ld      t0, L(sp)
     sd      t0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 112
+    LEAVE (NODE_FORK_LOCALS + 112)
 8:  ld      t0, L(sp)
     sd      t0, 0(s5)
     li      a0, LANTERN_INVALID_EVENT
-    LEAVE 112
+    LEAVE (NODE_FORK_LOCALS + 112)
 71: ld      t0, L(sp)
     sd      t0, 0(s5)
 7:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 112
+    LEAVE (NODE_FORK_LOCALS + 112)
 END_FUNCTION lantern_node_api_event_run
 
 /* NODE_EV_API_CLOSED of the connection a0: its stream ends, or with a chunk or work queued takes API_STREAM_GONE. Locals: F the entry. */
@@ -9946,7 +9946,7 @@ END_FUNCTION lantern_node_api_closed
  * entry.
  */
 LOCAL_FUNCTION lantern_node_api_stream
-    ENTER 32
+    ENTER (NODE_FORK_LOCALS + 32)
     sd      zero, (L + 16)(sp)
     mv      s9, a0
     mv      s7, a1
@@ -10002,7 +10002,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     bgtu    t1, t2, 6f
 782: ld     a0, ApiView_head_slot(s8)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 32)
     ld      t1, ApiRoute_op(s7)
     li      t2, API_OP_GET_BUILDER_PENDING_PAYMENTS
     li      t0, FORK_ELECTRA
@@ -10021,7 +10021,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     li      a2, 0
     call    lantern_node_ids
 33: li      a0, 400
-    LEAVE 32
+    LEAVE (NODE_FORK_LOCALS + 32)
 4:  ld      s3, ApiView_look_data(s8)       # getBlockV2: the block's bytes; getSignedExecutionPayloadEnvelope the envelope's; getExecutionPayloadEnvelope the cache's
     beqz    s3, 80f
     ld      t0, ApiRoute_op(s7)             # getBlindedBlock of a gloas block: 404, as it has no blinded form
@@ -10029,7 +10029,7 @@ LOCAL_FUNCTION lantern_node_api_stream
     bne     t0, t1, 6f
     ld      a0, ApiView_head_slot(s8)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 32)
     li      t0, FORK_GLOAS
     bgeu    a0, t0, 80f
     j       6f
@@ -10053,12 +10053,12 @@ LOCAL_FUNCTION lantern_node_api_stream
     sd      a1, (L + 8)(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    ZERO_ALIGNED a0, a1, (88 + 32)
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 88 + 32)
     ld      a0, ApiView_head_slot(s8)
     ld      a1, (L + 8)(sp)
     sd      a0, NodeApi_slot(a1)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 32)
     ld      a1, (L + 8)(sp)
     sd      a0, NodeApi_fork(a1)
     sd      s9, NodeApi_connection(a1)
@@ -10081,9 +10081,9 @@ LOCAL_FUNCTION lantern_node_api_stream
     ld      a1, (L + 8)(sp)
     call    lantern_node_api_chunk_work
     li      a0, 0
-    LEAVE 32
+    LEAVE (NODE_FORK_LOCALS + 32)
 80: li      a0, 404
-    LEAVE 32
+    LEAVE (NODE_FORK_LOCALS + 32)
 END_FUNCTION lantern_node_api_stream
 
 /*
@@ -10562,7 +10562,7 @@ END_FUNCTION lantern_api_stream_json
  * state_a, L+56 the scratch, L+64 the node, L+72 a view of an envelope.
  */
 LOCAL_FUNCTION lantern_node_api_chunk_run
-    ENTER 96
+    ENTER (NODE_FORK_LOCALS + 96)
     mv      s3, a2
     mv      s5, a4
     sd      a6, (L + 48)(sp)
@@ -10952,7 +10952,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ld      a0, 100(t0)
     ld      a1, (L + 64)(sp)
     addi    a1, a1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 96)
     mv      t6, a0
     mv      a0, s3
     ld      a1, (L + 56)(sp)
@@ -10973,7 +10973,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ld      a0, (L + 32)(sp)
     addi    a0, a0, 112
     li      a1, 96
-    ZERO_SPAN a0, a1, (88 + 96)
+    ZERO_SPAN a0, a1, (NODE_FORK_LOCALS + 88 + 96)
     ld      t0, (L + 32)(sp)
     ld      t1, 48(t0)
     ld      t2, 56(t0)
@@ -10987,7 +10987,7 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     ld      a0, NODE_STATE_SLOT(t0)
     ld      a1, (L + 64)(sp)
     addi    a1, a1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + 96)
     mv      t6, a0
     ld      a0, (L + 48)(sp)
     ld      t0, (L + 64)(sp)
@@ -11444,9 +11444,9 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     mv      a0, s6
     addi    a1, t1, -24
     sub     a1, a1, t0
-    ZERO_SPAN a0, a1, (88 + 96)
+    ZERO_SPAN a0, a1, (NODE_FORK_LOCALS + 88 + 96)
     li      a0, LANTERN_OK
-    LEAVE 96
+    LEAVE (NODE_FORK_LOCALS + 96)
 95: li      t0, LANTERN_INVALID_SLOT        # a state at another slot
     j       94f
 96: li      t0, LANTERN_INVALID_ENCODING    # bytes that are no encoding of the type
@@ -11454,11 +11454,11 @@ LOCAL_FUNCTION lantern_node_api_chunk_run
     li      t0, NODE_EV_WORK_DONE_SIZE
     sd      t0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 96
+    LEAVE (NODE_FORK_LOCALS + 96)
 97: li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 96
+    LEAVE (NODE_FORK_LOCALS + 96)
 98: li      a0, LANTERN_INVALID_EVENT
-    LEAVE 96
+    LEAVE (NODE_FORK_LOCALS + 96)
 END_FUNCTION lantern_node_api_chunk_run
 
 # ---------------------------------------------------------------- The pools (beacon-api.md, node.md)
@@ -12169,14 +12169,14 @@ END_FUNCTION lantern_node_sidecar_of
  * column, the count of the first half's columns held, 1 with any held, a ByteList head (24).
  */
 LOCAL_FUNCTION lantern_node_api_blob_stream
-    FRAME 112
+    FRAME (NODE_FORK_LOCALS + 112)
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
     sd      a3, 24(sp)
     ld      a0, ApiView_head_slot(a3)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK 112
     sd      a0, 32(sp)
     sd      zero, 64(sp)
     sd      zero, 72(sp)
@@ -12212,7 +12212,7 @@ LOCAL_FUNCTION lantern_node_api_blob_stream
     sd      a1, 48(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    ZERO_ALIGNED a0, a1, (8 + 112)
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 8 + 112)
     ld      a1, 48(sp)
     ld      t0, 0(sp)
     sd      t0, NodeApi_connection(a1)
@@ -12285,9 +12285,9 @@ LOCAL_FUNCTION lantern_node_api_blob_stream
     ld      a1, 48(sp)
     call    lantern_node_api_chunk_work
     li      a0, 0
-    UNFRAME 112
+    UNFRAME (NODE_FORK_LOCALS + 112)
 8:  li      a0, 404
-    UNFRAME 112
+    UNFRAME (NODE_FORK_LOCALS + 112)
 END_FUNCTION lantern_node_api_blob_stream
 
 /*
@@ -12609,14 +12609,14 @@ END_FUNCTION lantern_node_sidecar_next
  * address.
  */
 LOCAL_FUNCTION lantern_node_api_sidecar_stream
-    FRAME 64
+    FRAME (NODE_FORK_LOCALS + 64)
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
     sd      a3, 24(sp)
     ld      a0, ApiView_head_slot(a3)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK 64
     sd      a0, 32(sp)
     ld      t0, 8(sp)
     ld      t0, ApiRoute_op(t0)
@@ -12634,7 +12634,7 @@ LOCAL_FUNCTION lantern_node_api_sidecar_stream
     sd      a1, 48(sp)
     mv      a0, a1
     li      a1, NodeApi__mem
-    ZERO_ALIGNED a0, a1, (8 + 64)
+    ZERO_ALIGNED a0, a1, (NODE_FORK_LOCALS + 8 + 64)
     ld      a1, 48(sp)
     ld      t0, 0(sp)
     sd      t0, NodeApi_connection(a1)
@@ -12696,9 +12696,9 @@ LOCAL_FUNCTION lantern_node_api_sidecar_stream
     ld      a1, 48(sp)
     call    lantern_node_api_chunk_work
     li      a0, 0
-    UNFRAME 64
+    UNFRAME (NODE_FORK_LOCALS + 64)
 8:  li      a0, 400
-    UNFRAME 64
+    UNFRAME (NODE_FORK_LOCALS + 64)
 END_FUNCTION lantern_node_api_sidecar_stream
 
 /*
@@ -13263,7 +13263,7 @@ END_FUNCTION lantern_api_ptc_cmp
  * bytes, the node, the position, the list.
  */
 LOCAL_FUNCTION lantern_node_api_ptc_fold
-    FRAME 48
+    FRAME (NODE_FORK_LOCALS + 48)
     sd      a0, 0(sp)
     sd      a2, 8(sp)
     sd      a3, 24(sp)
@@ -13279,7 +13279,7 @@ LOCAL_FUNCTION lantern_node_api_ptc_fold
     sd      t0, 16(sp)
     ld      a0, NODE_STATE_SLOT(a2)         # get_ptc(state, data.slot) at scratch + 8
     addi    a1, a3, Node_config
-    call    lantern_node_fork
+    NODE_FORK 48
     mv      t6, a0
     ld      a0, 8(sp)
     ld      t0, 16(sp)
@@ -13392,11 +13392,11 @@ LOCAL_FUNCTION lantern_node_api_ptc_fold
     sd      t0, 32(sp)
     j       6b
 70: li      a0, 0
-    UNFRAME 48
+    UNFRAME (NODE_FORK_LOCALS + 48)
 71: li      a0, 1
-    UNFRAME 48
+    UNFRAME (NODE_FORK_LOCALS + 48)
 72: li      a0, 2
-    UNFRAME 48
+    UNFRAME (NODE_FORK_LOCALS + 48)
 END_FUNCTION lantern_node_api_ptc_fold
 .if PTC_SIZE > 512 || PTC_SIZE % 8 || 112 + PTC_SIZE / 8 > 176 || 176 + 96 > JSON_CURSOR_SIZE
 .error "node_api_ptc_fold: the bits and the signature fit the cursor"
@@ -14387,7 +14387,7 @@ END_FUNCTION lantern_node_api_submit_done
  * ByteList (24 + 128), L+176 a size, L+184 the message-id (24).
  */
 LOCAL_FUNCTION lantern_node_publish
-    ENTER (208 + NODE_CURRENT_SLOT_BYTES)
+    ENTER (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
     mv      s3, a1
     sd      a0, (L + GossipTopic_name)(sp)
     sd      a2, (L + GossipTopic_subnet_id)(sp)
@@ -14400,7 +14400,7 @@ LOCAL_FUNCTION lantern_node_publish
     mv      a0, s2
     NODE_CURRENT_SLOT (L + 208)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
     li      t0, FORK_GLOAS
     bgeu    a0, t0, 1f
     lwu     t0, Node_next_digest(s1)
@@ -14443,7 +14443,7 @@ LOCAL_FUNCTION lantern_node_publish
     mv      a0, s2                          # the message-id: of the fork of the store's slot
     NODE_CURRENT_SLOT (L + 208)
     addi    a1, s1, Node_config
-    call    lantern_node_fork
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
     mv      t6, a0
     addi    a0, sp, L + 24
     add     a1, s4, s8
@@ -14486,19 +14486,19 @@ LOCAL_FUNCTION lantern_node_publish
     add     a0, a0, s7
     addi    a1, s8, -LIBP2P_EV_PUB_TOPIC
     sub     a1, a1, s7
-    ZERO_SPAN a0, a1, (NODE_CURRENT_SLOT_BYTES + 88 + 208)
+    ZERO_SPAN a0, a1, (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES + 88 + 208)
     add     a0, s4, s8
     add     a0, a0, s3
     sub     a1, s9, s8
     sub     a1, a1, s3
-    ZERO_SPAN a0, a1, (NODE_CURRENT_SLOT_BYTES + 88 + 208)
-9:  LEAVE (208 + NODE_CURRENT_SLOT_BYTES)
+    ZERO_SPAN a0, a1, (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES + 88 + 208)
+9:  LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 8:  ld      t1, Node_p2p_out(s1)            # no publish: the room goes back
     add     t1, s1, t1
     ld      t2, 16(t1)
     sub     t2, t2, s9
     sd      t2, 16(t1)
-    LEAVE (208 + NODE_CURRENT_SLOT_BYTES)
+    LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_publish
 
 /*

@@ -396,3 +396,18 @@
     ldr     x13, [sp, #(\slot + 32)]
     ldr     x14, [sp, #(\slot + 40)]
 .endm
+
+/* Separate words hold the slot, the fork output, and the saved x2. */
+.set NODE_FORK_LOCALS, 32
+.macro NODE_FORK off
+    str     x0, [sp, #\off]
+    str     x2, [sp, #(\off + 16)]
+    add     x0, sp, #\off
+    add     x2, sp, #(\off + 8)
+    bl      lantern_node_fork
+    cbz     x0, 992f
+    str     xzr, [sp, #(\off + 8)]
+992:
+    ldr     x0, [sp, #(\off + 8)]
+    ldr     x2, [sp, #(\off + 16)]
+.endm

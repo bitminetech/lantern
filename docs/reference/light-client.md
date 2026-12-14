@@ -795,7 +795,7 @@ lantern_lc_add_block(store, config, state, block, cache, scratch, anchor) -> sta
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 192 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 224 bytes on ARM64, 208 bytes on RISC-V.
 
 ### ABI
 

@@ -17,6 +17,7 @@ from check_committee_cache_init_linked import validate_dispatch
 from check_committee_cache_size_linked import resume_target, riscv_b_displacement, signed
 from check_get_seed_linked import function_image, profiles, signed_call
 from check_seen_size_linked import archive_object
+from check_node_fork_linked import fork_caller_abi
 from check_sha256_short_linked import symbol_addresses
 
 FUNCTION = "lantern_node_eth1_check"
@@ -43,9 +44,9 @@ PUBLICATION = {
     "riscv64": bytes.fromhex("8672 23bc5b06 a672 23b85b04 0145"),
 }
 CALLER_RETURN = {
-    "x86_64": bytes.fromhex("4881c438010000 415f415e415d415c5d5bc3"),
-    "arm64": bytes.fromhex("fb7345a9 f96b44a9 f76343a9 f55b42a9 f35341a9 fd7bd7a8 c0035fd6"),
-    "riscv64": bytes.fromhex("9260b2645269f269127ab27a527bf27b166cb66c566d35618280"),
+    "x86_64": bytes.fromhex("4881c448010000 415f415e415d415c5d5bc3"),
+    "arm64": bytes.fromhex("fb7345a9 f96b44a9 f76343a9 f55b42a9 f35341a9 fd7bd9a8 c0035fd6"),
+    "riscv64": bytes.fromhex("9270b2745279f279166ab66a566bf66b167cb67c567d19618280"),
 }
 INVALID_EVENT = {
     "x86_64": bytes.fromhex("b839000000"),
@@ -201,14 +202,18 @@ def bind(path, target, preset, directory, nm, accelerated):
         prepare = transfers[0][0] - COMPARE_BYTES[isa] - len(ARGUMENTS[isa])
         ac.require(read(prepare, len(ARGUMENTS[isa])) == ARGUMENTS[isa],
                    f"{path}: Node caller supplies different buffer pointers or fork selector")
-        selector_call = prepare - CALL_SIZE[isa]
+        _, _, fork_setup, fork_output = fork_caller_abi(isa, read(caller, 32), CALLER)
+        selector_resume = prepare - len(fork_output)
+        selector_call = selector_resume - CALL_SIZE[isa]
         selector_destination, _, _ = signed_call(isa, read, selector_call, int(isa == "x86_64"))
         selector_targets = symbols.get("lantern_node_fork", set()) | symbols.get(prefix + "lantern_node_fork", set())
         ac.require(selector_destination in (selector_targets or {caller + fork_delta}),
                    f"{path}: wrong Node fork selector")
-        selector_args = selector_call - len(FORK_ARGUMENTS[isa])
-        ac.require(read(selector_args, len(FORK_ARGUMENTS[isa])) == FORK_ARGUMENTS[isa],
-                   f"{path}: Node caller supplies a different slot or config")
+        selector_setup = FORK_ARGUMENTS[isa] + fork_setup
+        selector_args = selector_call - len(selector_setup)
+        ac.require(read(selector_args, len(selector_setup)) == selector_setup and
+                   read(selector_resume, len(fork_output)) == fork_output,
+                   f"{path}: Node caller supplies a different slot, schedule or output")
         ac.require(read(publication, len(PUBLICATION[isa])) == PUBLICATION[isa],
                    f"{path}: Node caller publishes different output words")
         kind, skipped, invalid = check_work_guard(read, isa, selector_args, publication)

@@ -238,5 +238,7 @@ import Registered.X86_64.lantern_api_pending_kind.Statement
 import Registered.X86_64.lantern_api_pending_kind.Axioms
 import Registered.X86_64.lantern_app_fork.Statement
 import Registered.X86_64.lantern_app_fork.Axioms
+import Registered.X86_64.lantern_node_fork.Statement
+import Registered.X86_64.lantern_node_fork.Axioms
 
 /-! Registered `equal` claims for x86-64. -/

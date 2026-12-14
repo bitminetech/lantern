@@ -41,6 +41,7 @@ case $action in
     run)
         vectors=$3
         source_target=${4:-$target}
+        body_stem=${5:-app-fork}
         if [ "${source_target#*-}" != "$isa" ]; then
             echo "Mapped leaf ISA differs from runner ISA" >&2
             exit 2
@@ -61,7 +62,7 @@ case $action in
             [ "$isa" = riscv64 ] || profiles="scalar lx"
             for profile in $profiles; do
                 $emulator "$binary" "$vectors" "$preset" \
-                    "build/$source_target/app-fork-$preset-$profile.bin"
+                    "build/$source_target/$body_stem-$preset-$profile.bin"
             done
         done ;;
     *) echo "Expected bind, build or run" >&2; exit 2 ;;

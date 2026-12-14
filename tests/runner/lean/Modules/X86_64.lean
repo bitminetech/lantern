@@ -100,6 +100,7 @@ import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_metrics_observeImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
+import LanternModels.X86_64.lantern_node_forkImage
 import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_node_store_slotImage
@@ -319,6 +320,9 @@ import LanternProofs.X86_64.lantern_node_eth1_check.Frame
 import LanternProofs.X86_64.lantern_node_eth1_check.Leave
 import LanternProofs.X86_64.lantern_node_eth1_check.Placement
 import LanternProofs.X86_64.lantern_node_eth1_check.Publish
+import LanternProofs.X86_64.lantern_node_fork.Equal
+import LanternProofs.X86_64.lantern_node_fork.Model
+import LanternProofs.X86_64.lantern_node_fork.Placement
 import LanternProofs.X86_64.lantern_node_pending.Body
 import LanternProofs.X86_64.lantern_node_pending.Complete
 import LanternProofs.X86_64.lantern_node_pending.Dispatch

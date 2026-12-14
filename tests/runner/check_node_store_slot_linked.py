@@ -18,6 +18,8 @@ from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 from check_zero_linked import bind_body as bind_zero_body, modeled_image as modeled_zero_image
 
+from node_fork_callers import CALL_COUNTS as NODE_FORK_CALLERS, LOCAL_BYTES as NODE_FORK_LOCALS
+
 LEAF = "lantern_node_store_slot"
 ANCHOR = "lantern_node_sig_input"
 TARGETS = tuple(f"{os}-{isa}" for isa, systems in ac.OSES.items() for os in systems)
@@ -78,7 +80,8 @@ def x86_wrapper(raw, name):
     width = 1 if sub[1] == 0x83 else 4
     end = begin + 3 + width
     stack = int.from_bytes(raw[begin + 3:end], "little", signed=True)
-    slot = stack - 56
+    extra = NODE_FORK_LOCALS["x86_64"] if name in NODE_FORK_CALLERS else 0
+    slot = stack - 56 - extra
     ac.require(slot >= 0 and slot % 16 == 0 and stack < 4096, f"{name}: bad slot frame")
     regs = (7, 6, 8, 9)
     store_move = "4c89e7" if name == "lantern_metrics_node" else "4889ef"
@@ -105,7 +108,8 @@ def arm_wrapper(raw, name):
         outgoing, = struct.unpack_from("<I", raw, end - 4)
         ac.require(outgoing & 0xffc003ff == 0xd10003ff, f"{name}: expected fixed outgoing area")
         allocation += (outgoing >> 10) & 0xfff
-    slot = allocation - 48
+    extra = NODE_FORK_LOCALS["arm64"] if name in NODE_FORK_CALLERS else 0
+    slot = allocation - 48 - extra
     ac.require(slot >= 16 and slot % 16 == 0 and allocation < 4096, f"{name}: bad slot frame")
     regs = (1, 11, 12, 13, 14)
     before = u32(0xaa1403e0) + b"".join(
@@ -149,11 +153,12 @@ def rv_wrapper(raw, name):
         word, = struct.unpack_from("<I", raw)
         ac.require(word & 0xfffff == 0x10113, f"{name}: expected addi sp,sp")
         allocation = -sign_extend(word >> 20, 12)
-    choices = [slot for slot in range(0, 1024, 16) if raw[save:].startswith(rv_store(1, slot + 48))]
+    slot_and_fork = 48 + (NODE_FORK_LOCALS["riscv64"] if name in NODE_FORK_CALLERS else 0)
+    choices = [slot for slot in range(0, 1024, 16) if raw[save:].startswith(rv_store(1, slot + slot_and_fork))]
     ac.require(len(choices) == 1, f"{name}: expected saved return above slot area")
     slot, = choices
-    ac.require(allocation - slot - 48 in (16, 96), f"{name}: bad slot frame")
-    end = save + len(rv_store(1, slot + 48))
+    ac.require(allocation - slot - slot_and_fork in (16, 96), f"{name}: bad slot frame")
+    end = save + len(rv_store(1, slot + slot_and_fork))
     regs = (11, 28, 29, 30)
     before = u16(0x854a) + b"".join(rv_store(reg, slot + 8 * i) for i, reg in enumerate(regs, 1))
     before += u16(0x0521) + rv_stack_address(slot)
