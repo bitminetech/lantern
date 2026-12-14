@@ -143,6 +143,7 @@ import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
+import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller

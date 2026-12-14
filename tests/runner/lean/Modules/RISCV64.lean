@@ -129,6 +129,7 @@ import LanternModels.RISCV64.lantern_node_sizeImage
 import LanternModels.RISCV64.lantern_node_store_slotImage
 import LanternModels.RISCV64.lantern_node_stream_listImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
+import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
 import LanternModels.RISCV64.lantern_pubkey_cache_initImage
 import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
@@ -184,6 +185,9 @@ import LanternProofs.RISCV64.NodeSegmentEnd.Replay
 import LanternProofs.RISCV64.NodeStreamList
 import LanternProofs.RISCV64.NodeStreamList.Program
 import LanternProofs.RISCV64.NodeStreamList.Replay
+import LanternProofs.RISCV64.ProduceRoom
+import LanternProofs.RISCV64.ProduceRoom.Program
+import LanternProofs.RISCV64.ProduceRoom.Replay
 import LanternProofs.RISCV64.SailDataHelpers
 import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.UpgradeBuilderCount
@@ -556,6 +560,7 @@ import LanternProofs.RISCV64.lantern_node_store_slot.Model
 import LanternProofs.RISCV64.lantern_node_store_slot.Placement
 import LanternProofs.RISCV64.lantern_node_stream_list.Equal
 import LanternProofs.RISCV64.lantern_on_tick_per_slot.Equal
+import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program
 import LanternProofs.RISCV64.lantern_produce_same_data.Replay

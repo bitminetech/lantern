@@ -2886,7 +2886,7 @@ lantern_node_produce_block(state, draft, request, config, result, bid, scratch, 
 
 ### Limits
 
-- Stack of its own: 464 bytes on x86-64 (return address included), 464 bytes on ARM64, 448 bytes on RISC-V.
+- Stack of its own: 464 bytes on x86-64 (return address included), 464 bytes on ARM64, 464 bytes on RISC-V.
 
 ### ABI
 
@@ -11848,7 +11848,7 @@ lantern_produce_attestations(locals, position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 160 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -11890,7 +11890,7 @@ lantern_produce_attester_slashings(position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -12270,7 +12270,7 @@ lantern_produce_records(topic, position) -> (status, position)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -12283,43 +12283,74 @@ lantern_produce_records(topic, position) -> (status, position)
 
 ## Function `lantern_produce_room`
 
-Whether bytes fit in out.
+Check that a write fits inside the output ByteList.
 
 ### Signature
 
 ```
-lantern_produce_room(position, bytes) -> flag
+lantern_produce_room(capacity, span) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `position` | input | u64 in a register |
-| `bytes` | input | u64 in a register |
+| `capacity` | input | pointer to the ByteList capacity word |
+| `span` | input | pointer to the write offset and byte count, two little-endian u64 words |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) if the requested end offset is at most the capacity.
+- Returns `LANTERN_BUFFER_TOO_SMALL` (1) otherwise, including when the sum exceeds 64 bits.
+
+### Caller must
+
+- Supply the write position as a byte offset relative to the start of the
+  ByteList, and the length in bytes. Keep the input words readable and stable
+  throughout the call. Offsets, lengths and capacity are public.
 
 ### Function does
 
-- Returns 0 when `bytes` bytes from `position` fit in `out`, else 1.
+- Compares the mathematical sum of the offset and length with the unsigned
+  capacity, including for an empty span and an exact fit.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes memory, calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointers. Both inputs are unchanged on either return.
 
 ### Limits
 
+- Each pointer is 8-byte aligned. Both spans fit in the address space.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_produce_room`, local to its object.
+- Symbol: `lantern_produce_room`, local to its fork object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the registers of lantern_node_produce_block: `out` in x23, r14, s5.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x16, x17; rax, rcx; a0, t5, t6.
-- Argument order: `position`, `bytes`.
+- Changes rax, rcx, rdi and rsi on x86-64, x0, x1, x16 and x17 on ARM64,
+  and a0, a1, t5 and t6 on RISC-V.
+- Argument order: `capacity`, `span`.
+
+### Reference
+
+- [`ProduceRoom.spec`](../../lean/Reference/LanternReference/ProduceRoom.lean)
+  uses [ETHLIB checked addition](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean)
+  after decoding the three words in little-endian order.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_room/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on public addresses, offset, length and capacity.
+  The caller supplies stable readable memory. The loader preserves the code and ISA profile.
+- [Linked checks](../../tests/runner/check_produce_room_linked.py) bind the
+  argument setup and direct calls in all four producers across the forks.
+  [Vectors](../../tests/runner/produce_room.c) cover zero lengths, exact fits,
+  insufficient capacity and 64-bit overflow.
 
 ## Function `lantern_produce_same_data`
 

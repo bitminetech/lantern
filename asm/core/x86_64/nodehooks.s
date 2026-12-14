@@ -6706,6 +6706,11 @@ SPEC_FUNCTION node_produce_block
     je      2f
     imul    $PRODUCE_DRAFT_DEPOSIT, (PRODUCE_DRAFT_ETH1 + 80)(%rbp), %rsi
     mov     %r15, %rdi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -6728,6 +6733,11 @@ SPEC_FUNCTION node_produce_block
 .if FORK == FORK_BELLATRIX
     mov     %r15, %rdi                      # ExecutionPayload.empty(): the offsets of extra_data and transactions at 508
     mov     $508, %esi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -6743,6 +6753,11 @@ SPEC_FUNCTION node_produce_block
 .endif
 7:  mov     %r15, %rdi
     mov     (L + 32)(%rsp), %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -6788,6 +6803,11 @@ SPEC_FUNCTION node_produce_block
     mov     %r9, (L + 16)(%rsp)
 73: mov     %r15, %rdi
     mov     %r9, %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -6803,6 +6823,11 @@ SPEC_FUNCTION node_produce_block
     je      74f
     mov     %r15, %rdi
     mov     (L + PBL_REQUESTS_LEN)(%rsp), %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -6872,6 +6897,11 @@ SPEC_FUNCTION node_produce_block
     sub     %rdx, %rsi
     add     $12, %rsi
     mov     %r15, %rdi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7194,6 +7224,11 @@ SPEC_FUNCTION node_produce_block
     je      2f
     imul    $PRODUCE_DRAFT_DEPOSIT, (PRODUCE_DRAFT_ETH1 + 80)(%rbp), %rsi
     mov     %r15, %rdi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7221,6 +7256,11 @@ SPEC_FUNCTION node_produce_block
     mov     (L + 16)(%rsp), %rsi
     add     $(100 + ExecutionPayloadBid__ssz_at), %rsi
     mov     %r15, %rdi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7273,6 +7313,11 @@ SPEC_FUNCTION node_produce_block
     je      31f
     mov     %r15, %rdi
     mov     $PayloadAttestation__ssz, %esi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7317,6 +7362,11 @@ SPEC_FUNCTION node_produce_block
     mov     %rdx, S10(%rsp)
     mov     %r15, %rdi
     mov     %rdx, %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7328,6 +7378,11 @@ SPEC_FUNCTION node_produce_block
     jmp     7f
 5:  mov     %r15, %rdi                      # ExecutionRequests.empty(): each of the five offsets the fixed size
     mov     $ExecutionRequests__ssz_at, %esi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7343,6 +7398,11 @@ SPEC_FUNCTION node_produce_block
     mov     (L + 32)(%rsp), %rsi
     add     $ExecutionPayloadEnvelope__ssz_at, %rsi
     mov     %r15, %rdi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7426,6 +7486,11 @@ SPEC_FUNCTION node_produce_block
     mov     4(%rcx), %edx
     sub     %rdx, %rsi
     mov     %r15, %rdi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 352)(%rsp)
+    mov     %rsi, (L + 360)(%rsp)
+    lea     (L + 352)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -7906,16 +7971,19 @@ SPEC_FUNCTION node_produce_eth1
     LEAVE 240
 SPEC_END node_produce_eth1
 
-/* rax = 0 when rsi bytes from rdi fit in the ByteList r14, else 1. Uses rcx. */
+/* Check the relative end offset against capacity, rejecting unsigned wrap. */
 LOCAL_FUNCTION lantern_produce_room
     UNWIND_END_PROLOGUE
-    mov     (%r14), %rcx
-    add     %r14, %rcx
-    lea     (%rdi,%rsi), %rax
-    cmp     %rcx, %rax
-    seta    %al
-    movzbl  %al, %eax
-    ret
+    mov     (%rsi), %rcx
+    mov     8(%rsi), %rsi
+    mov     (%rdi), %rdi
+    mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    add     %rsi, %rcx
+    jc      1f
+    cmp     %rcx, %rdi
+    jb      1f
+    xor     %eax, %eax
+1:  ret
 END_FUNCTION lantern_produce_room
 
 /*
@@ -7961,7 +8029,7 @@ END_FUNCTION lantern_produce_in_slashing
  * r12 a record, r13 the records' end, r15 the position.
  */
 LOCAL_FUNCTION lantern_produce_records
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %r15
     mov     ProduceDraft_ops(%rbp), %rax
@@ -7973,6 +8041,11 @@ LOCAL_FUNCTION lantern_produce_records
     jne     5f
     mov     %r15, %rdi
     mov     8(%r12), %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 0)(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    lea     (L + 0)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     9f
@@ -7988,10 +8061,10 @@ LOCAL_FUNCTION lantern_produce_records
     jmp     1b
 8:  xor     %eax, %eax
     mov     %r15, %rdx
-    LEAVE 0
+    LEAVE 16
 9:  mov     $1, %eax
     mov     %r15, %rdx
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_records
 
 /*
@@ -8000,7 +8073,7 @@ END_FUNCTION lantern_produce_records
  * r12 a record, r13 the end, r15 the position; S7 the next offset's place.
  */
 LOCAL_FUNCTION lantern_produce_attester_slashings
-    ENTER 0
+    ENTER 16
     mov     %rdi, %r15
     mov     ProduceDraft_ops(%rbp), %rax
     lea     PRODUCE_DRAFT_OPS(%rbp), %r12
@@ -8020,6 +8093,11 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
 2:  shl     $2, %rbx                        # the offsets, the first slashing after them
     mov     %r15, %rdi
     mov     %rbx, %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 0)(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    lea     (L + 0)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     9f
@@ -8035,6 +8113,11 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     add     8(%r12), %rbx
     mov     %r15, %rdi
     mov     8(%r12), %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 0)(%rsp)
+    mov     %rsi, (L + 8)(%rsp)
+    lea     (L + 0)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     9f
@@ -8050,10 +8133,10 @@ LOCAL_FUNCTION lantern_produce_attester_slashings
     jmp     3b
 8:  xor     %eax, %eax
     mov     %r15, %rdx
-    LEAVE 0
+    LEAVE 16
 9:  mov     $1, %eax
     mov     %r15, %rdx
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_attester_slashings
 
 /*
@@ -8277,6 +8360,11 @@ LOCAL_FUNCTION lantern_produce_attestations
     mov     %rax, (L + 24)(%rsp)
     mov     %r15, %rdi
     mov     %rax, %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 32)(%rsp)
+    mov     %rsi, (L + 40)(%rsp)
+    lea     (L + 32)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f
@@ -8313,6 +8401,11 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     $PB_ATT_FIXED, %rax
     mov     %r15, %rdi
     mov     %rax, %rsi
+    sub     %r14, %rdi
+    mov     %rdi, (L + 32)(%rsp)
+    mov     %rsi, (L + 40)(%rsp)
+    lea     (L + 32)(%rsp), %rsi
+    mov     %r14, %rdi
     call    lantern_produce_room
     test    %rax, %rax
     jnz     98f

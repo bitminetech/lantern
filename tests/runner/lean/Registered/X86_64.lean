@@ -270,6 +270,8 @@ import Registered.X86_64.lantern_node_max_blocks.Statement
 import Registered.X86_64.lantern_node_max_blocks.Axioms
 import Registered.X86_64.lantern_e1v_same.Statement
 import Registered.X86_64.lantern_e1v_same.Axioms
+import Registered.X86_64.lantern_produce_room.Statement
+import Registered.X86_64.lantern_produce_room.Axioms
 import Registered.X86_64.lantern_produce_same_data.Statement
 import Registered.X86_64.lantern_produce_same_data.Axioms
 import Registered.X86_64.lantern_node_op_fork.Statement
