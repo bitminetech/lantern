@@ -2978,15 +2978,67 @@ lantern_app_line_base64url(bytes, n)
 
 ## Function `lantern_app_line_clear`
 
-Empties the log line.
+Empty the application's temporary line before constructing an ENR string or multiaddress.
 
 ### Signature
 
 ```
-lantern_app_line_clear()
+lantern_app_line_clear(length) -> status
 ```
 
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `length` | output | Pointer to the writable little-endian u64 length of the line ByteList |
+
+### Returns
+
+- `LANTERN_OK` (0) on every admitted call.
+
+### Caller must
+
+- Supply an eight-byte aligned, exclusively writable word disjoint from code, constants and the callee stack. Its previous contents may be arbitrary.
+- Pass the address at `APP_LINE + 16` inside App for a log line. Keep that output address public and satisfy the core ABI entry and return conditions.
+
 ### Function does
+
+- Write the length of an empty byte string to the complete output word. The application may then reuse the line storage.
+
+### Function never
+
+- Reads the previous length or the contents of the line.
+- Changes the allocation, its capacity or any payload byte. Clearing the length leaves prior text in memory.
+- Calls another function, performs an OS operation or retains the address.
+
+### Effects
+
+- No external effects.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- Three retired instructions including return on each ISA.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_app_line_clear`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `length`.
+
+### Reference
+
+- The [application adapter](../../lean/Reference/LanternReference/AppLineClear.lean) encodes the empty byte count with [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The application line is local storage.
+- The [independent vectors](../../tests/generator/app_line_clear.py) cover every length through 512 and additional word patterns. [Lean](../../tests/runner/lean/AppLineClearVectors.lean) checks the reference and the [guarded runner](../../tests/runner/app_line_clear.c) checks the status, length, neighboring bytes and ABI.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_clear/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_clear/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_clear/Statement.lean) cover the write, status, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_line_clear_linked.py) checks both caller displacements and destinations in the application builds. Caller behavior outside the transfer is a separate obligation.
+- The models omit x87 control state and ARM64 FPCR. RISC-V uses the scalar Sail RAM window with the recorded address bias and four-byte aligned code. Executable mapping is a loader assumption.
+
+## Function does
 
 - The log line becomes empty, so the text helpers then build a text in it.
 

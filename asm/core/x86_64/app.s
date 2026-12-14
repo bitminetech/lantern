@@ -5013,6 +5013,7 @@ LOCAL_FUNCTION lantern_app_discv5
     jmp     80f
 71: cmp     $DISCV5_ACTION_RECORD, %rax
     jne     72f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_clear                  # the view's enr: enr:<lantern_base64url>
     ADDRESS %rdi, app_t_enr
     mov     $4, %esi
@@ -5126,10 +5127,11 @@ LOCAL_FUNCTION lantern_app_base58
 9:  LEAVE 0
 END_FUNCTION lantern_app_base58
 
-/* The log line becomes empty: the text helpers then build a text in it. */
+/* Clear the line length through its u64 output pointer. Return LANTERN_OK. */
 LOCAL_FUNCTION lantern_app_line_clear
     UNWIND_END_PROLOGUE
-    movq    $0, (APP_LINE + 16)(%rbx)
+    xor     %eax, %eax
+    mov     %rax, (%rdi)
     ret
 END_FUNCTION lantern_app_line_clear
 
@@ -5174,7 +5176,8 @@ LOCAL_FUNCTION lantern_app_multiaddr
     jne     1f
     movq    $0, (%rsi)
     jmp     9f
-1:  call    lantern_app_line_clear
+1:  lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_clear
     ADDRESS %rdi, app_t_ip4
     mov     $5, %esi
     call    lantern_app_line_text

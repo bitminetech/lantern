@@ -5053,6 +5053,7 @@ LOCAL_FUNCTION lantern_app_discv5
     j       80f
 71: li      t1, DISCV5_ACTION_RECORD
     bne     t0, t1, 72f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_clear                  # the view's enr: enr:<lantern_base64url>
     ADDRESS a0, app_t_enr
     li      a1, 4
@@ -5169,10 +5170,11 @@ LOCAL_FUNCTION lantern_app_base58
 9:  LEAVE 0
 END_FUNCTION lantern_app_base58
 
-/* The log line becomes empty: the text helpers then build a text in it. Uses a7. */
+/* Clear the line length through its u64 output pointer. Return LANTERN_OK. */
 LOCAL_FUNCTION lantern_app_line_clear
     UNWIND_END_PROLOGUE
-    STQ     zero, s1, (APP_LINE + 16)
+    sd      zero, 0(a0)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_app_line_clear
 
@@ -5221,7 +5223,8 @@ LOCAL_FUNCTION lantern_app_multiaddr
     bnez    t0, 1f
     sd      zero, 0(a1)
     j       9f
-1:  call    lantern_app_line_clear
+1:  ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_clear
     ADDRESS a0, app_t_ip4
     li      a1, 5
     call    lantern_app_line_text
