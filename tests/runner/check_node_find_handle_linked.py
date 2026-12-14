@@ -17,12 +17,13 @@ from check_metrics_observe_linked import mapped_reader
 from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
+OPENING = "lantern_node_find_opening"
 MESSAGE = "lantern_node_find_message"
 STREAM = "lantern_node_find_stream"
 PEER = "lantern_node_find_peer"
 CALLS = {
     "lantern_node_event": (MESSAGE, STREAM, MESSAGE),
-    "lantern_node_notice": (PEER, STREAM, STREAM, STREAM),
+    "lantern_node_notice": (OPENING, OPENING, PEER, STREAM, STREAM, STREAM),
     "lantern_node_message_status": (MESSAGE,),
     "lantern_node_peer_status": (PEER,),
     "lantern_node_response": (PEER,),
@@ -36,6 +37,8 @@ def image(target, preset, name):
         ac.require(not relocs, f"{name}: unexpected relocation")
         return code
     branches = [(8, 24, 0x0062e063), (32, 44, 0x00731063), (56, 4, 0x00029063)]
+    if name == OPENING:
+        branches = [(8, 24, 0x0062e063), (48, 60, 0x00031063), (72, 4, 0x00029063)]
     ac.require(relocs == [(i, f".local+0x{to:x}", "R_RISCV_BRANCH") for i, to, _ in branches],
                f"{name}: unexpected local branches")
     data = bytearray(code)
@@ -50,6 +53,8 @@ def image(target, preset, name):
 
 
 def wrapper(caller, isa, name):
+    if name == OPENING:
+        name = STREAM
     # Stack offsets of the query words in these five call frames.
     index = ("x86_64", "arm64", "riscv64").index(isa)
     pos = {"lantern_node_event": (80, 144, 48),
@@ -115,7 +120,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     return named(name)
                 return base + obj.functions[name].offset
 
-            leaves = {name: entry(name) for name in (PEER, STREAM, MESSAGE)}
+            leaves = {name: entry(name) for name in (PEER, STREAM, MESSAGE, OPENING)}
             verified = {name: [] for name in leaves}
             for caller, expected in CALLS.items():
                 symbol = obj.functions[caller]
@@ -124,7 +129,13 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 sites = []
                 for name, leaf in leaves.items():
                     out, before, after = wrapper(caller, isa, name)
-                    setup = slot.locate(text, before, expected.count(name)) if name in expected else []
+                    # Both stream lookups use the same query layout. Match by
+                    # order as well as decoding the concrete destination below.
+                    peers = (OPENING, STREAM) if name in (OPENING, STREAM) else (name,)
+                    group = [fn for fn in expected if fn in peers]
+                    starts = slot.locate(text, before, {"x86_64": 1, "arm64": 4, "riscv64": 2}[isa])
+                    ac.require(len(starts) == len(group), f"{path}: {caller} wrong setup count for {peers}")
+                    setup = [off for off, fn in zip(starts, group) if fn == name]
                     actual = slot.decoded_calls(isa, text, start, leaf)
                     ac.require(actual == setup, f"{path}: {caller} transfers {actual} to {name}, setups {setup}")
                     sites.extend((off, name) for off in setup)
@@ -158,7 +169,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     (directory / f"{stem}-{preset}-{profile}.bin").write_bytes(body)
                 entries.append(dict(name=name, profile=profile, address=leaf, bias=bias, calls=verified[name],
                                     body_sha256=hashlib.sha256(body).hexdigest()))
-        for name in (PEER, STREAM, MESSAGE):
+        for name in (PEER, STREAM, MESSAGE, OPENING):
             if name in syms:
                 ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
                            f"{path}: unbound {name}")

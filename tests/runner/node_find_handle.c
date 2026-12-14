@@ -81,7 +81,7 @@ static int check_vector(const struct vector *v, unsigned placement, uint8_t *bod
     uint8_t *word = output + (placement == 0 ? 0 : placement == 1 ? page - WORD_BYTES : 16);
     const uint8_t canary = 0xa7;
     memset(output, canary, page);
-    const size_t stride = v->kind == 0 ? 240 : v->kind == 1 ? 96 : v->kind == 2 ? 88 + 8 * v->rows : 24;
+    const size_t stride = v->kind == 0 ? 240 : v->kind == 1 ? 96 : (v->kind == 2 || v->kind == 4) ? 88 + 8 * v->rows : 24;
     const size_t extent = v->rows * stride;
     if (page < extent + 192) return 0;
     uint8_t *table = input + (placement == 0 ? 0 : placement == 1 ? page - extent : 168);
@@ -92,7 +92,12 @@ static int check_vector(const struct vector *v, unsigned placement, uint8_t *bod
     memcpy(query, fields, sizeof fields);
     memset(table, 0x5a, extent);
     for (size_t i = 0; i < v->rows; ++i) {
-        const uint64_t value = i < v->first ? key ^ (UINT64_C(1) << ((i * 17) % 64)) : key;
+        const int wrong_state = v->kind == 4 && i < v->first && i % 2 == 0;
+        if (v->kind == 4) {
+            const uint64_t state = wrong_state ? 5 ^ (UINT64_C(1) << ((i * 17 + 63) % 64)) : 5;
+            memcpy(table + i * stride + 32, &state, sizeof state);
+        }
+        const uint64_t value = i < v->first && !wrong_state ? key ^ (UINT64_C(1) << ((i * 17) % 64)) : key;
         memcpy(table + i * stride, &value, sizeof value);
     }
     if (!protect(input, page, 0, 0)) return 0;
@@ -120,8 +125,9 @@ static int check_vector(const struct vector *v, unsigned placement, uint8_t *bod
 
 int main(int argc, char **argv) {
     if (argc != 4 || (strcmp(argv[3], "node-find-peer") && strcmp(argv[3], "node-find-message") &&
-                      strcmp(argv[3], "node-find-stream") && strcmp(argv[3], "app-buf-find"))) {
-        fputs("usage: node-find-handle VECTORS LINKED_BODY node-find-peer|node-find-message|node-find-stream|app-buf-find\n", stderr);
+                      strcmp(argv[3], "node-find-stream") && strcmp(argv[3], "app-buf-find") &&
+                      strcmp(argv[3], "node-find-opening"))) {
+        fputs("usage: node-find-handle VECTORS LINKED_BODY node-find-peer|node-find-message|node-find-stream|app-buf-find|node-find-opening\n", stderr);
         return 2;
     }
     FILE *vectors = fopen(argv[1], "rb");
@@ -140,7 +146,8 @@ int main(int argc, char **argv) {
     fclose(code);
 
     char line[256];
-    const unsigned kind = !strcmp(argv[3], "app-buf-find") ? 3u :
+    const unsigned kind = !strcmp(argv[3], "node-find-opening") ? 4u :
+                          !strcmp(argv[3], "app-buf-find") ? 3u :
                           !strcmp(argv[3], "node-find-stream") ? 2u : !strcmp(argv[3], "node-find-message");
     unsigned count = 0;
     while (fgets(line, sizeof line, vectors)) {
@@ -149,7 +156,7 @@ int main(int argc, char **argv) {
         int fields = sscanf(line, "%" SCNu64 ",%" SCNu64 ",%" SCNu64 ",%" SCNu64 ",%" SCNu64 "%n",
                             &v.kind, &v.rows, &v.first, &v.status, &v.output, &consumed);
         if (fields != 5 || line[consumed] != '\n' || line[consumed + 1] != 0) return 2;
-        if (v.kind > 3 || v.status || v.rows > 16 || v.first > v.rows) return 2;
+        if (v.kind > 4 || v.status || v.rows > 16 || v.first > v.rows) return 2;
         if (v.kind != kind) continue;
         for (unsigned placement = 0; placement < 3; ++placement)
             if (!check_vector(&v, placement, body, regions[1] + page, regions[2] + page, page)) {

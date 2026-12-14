@@ -9712,25 +9712,30 @@ LOCAL_FUNCTION lantern_node_peer_status
 9:  LEAVE (96 + 32)
 END_FUNCTION lantern_node_peer_status
 
-/* x0 = the index of the node's stream in NODE_STREAM_OPENING of tag x0, or 2^64 - 1; x1 = its entry. Uses x9-x13. */
+/* Find the first stream with both the opening state and the requested tag.
+ * The table, query and index word use the same layout as the handle lookup. */
 LOCAL_FUNCTION lantern_node_find_opening
     UNWIND_END_PROLOGUE
-    PART    x1, x10, x19, Node_streams
-    ldr     x11, [x19, #Node_stream_bytes]
     mov     x9, #0
-1:  cmp     x9, x10
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
     b.hs    2f
-    ldp     x12, x13, [x1, #NodeStream_handle]
-    ldr     x13, [x1, #NodeStream_state]
-    cmp     x13, #NODE_STREAM_OPENING
-    ccmp    x12, x0, #0, eq
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #NodeStream_state]
+    mov     x12, #NODE_STREAM_OPENING
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
     b.eq    3f
-    add     x1, x1, x11
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
     add     x9, x9, #1
     b       1b
-2:  mov     x0, #-1
-    ret
-3:  mov     x0, x9
+2:  mov     x9, #-1
+3:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_find_opening
 
@@ -11152,9 +11157,9 @@ LOCAL_FUNCTION lantern_node_notice
 62: cmp     x9, #LIBP2P_ACTION_STREAM_OPENED
     b.ne    63f
     ldr     x0, [x21, #LIBP2P_ACT_SO_TAG]   /* the node's request stream: the request, then the close of our side */
-    bl      lantern_node_find_opening
-    cmn     x0, #1
-    b.ne    620f
+    NODE_LOOKUP lantern_node_find_opening, Node_streams, 0, (L + (96 + 16)), 621f
+    b       620f
+621:
     mov     x0, #LIBP2P_EVENT_STREAM_RESET  /* a tag of no stream of the node: the stream goes */
     ldr     x1, [x21, #LIBP2P_ACT_STREAM]
     bl      lantern_node_out_handle
@@ -11210,9 +11215,7 @@ LOCAL_FUNCTION lantern_node_notice
 63: cmp     x9, #LIBP2P_ACTION_STREAM_FAILED
     b.ne    61f
     ldr     x0, [x21, #LIBP2P_ACT_STREAM]   /* its tag */
-    bl      lantern_node_find_opening
-    cmn     x0, #1
-    b.eq    69b
+    NODE_LOOKUP lantern_node_find_opening, Node_streams, 0, (L + (96 + 16)), 69b
     mov     x0, x1
     bl      lantern_node_end_stream
     LEAVE (NODE_FORK_LOCALS + (96 + 16) + NODE_CURRENT_SLOT_BYTES)

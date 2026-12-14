@@ -61,7 +61,7 @@ case $action in
             profiles=scalar
             [ "$isa" = riscv64 ] || profiles="scalar lx"
             for profile in $profiles; do
-                for kind in node-find-peer node-find-message node-find-stream app-buf-find; do
+                for kind in node-find-peer node-find-message node-find-stream app-buf-find node-find-opening; do
                     $emulator "$binary" "$vectors" \
                         "build/$source_target/$kind-$preset-$profile.bin" "$kind"
                 done

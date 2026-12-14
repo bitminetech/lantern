@@ -9841,23 +9841,26 @@ LOCAL_FUNCTION lantern_node_peer_status
 9:  LEAVE (96 + 32)
 END_FUNCTION lantern_node_peer_status
 
-/* rax = the index of the node's stream in NODE_STREAM_OPENING of tag rdi, or 2^64 - 1; rdx = its entry. Uses rcx, rsi. */
+/* Find the first stream with both the opening state and the requested tag.
+ * The table, query and index word use the same layout as the handle lookup. */
 LOCAL_FUNCTION lantern_node_find_opening
     UNWIND_END_PROLOGUE
-    PART    %rdx, %rcx, %rbx, Node_streams
-    mov     Node_stream_bytes(%rbx), %rsi
     xor     %eax, %eax
-1:  cmp     %rcx, %rax
+1:  cmp     8(%rsi), %rax
     jae     2f
-    cmpq    $NODE_STREAM_OPENING, NodeStream_state(%rdx)
-    jne     11f
-    cmp     NodeStream_handle(%rdx), %rdi
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     NodeStream_state(%rdi), %r8
+    xor     $NODE_STREAM_OPENING, %r8
+    or      %r8, %rcx
     je      3f
-11: add     %rsi, %rdx
-    inc     %rax
+    add     16(%rsi), %rdi
+    add     $(1), %rax
     jmp     1b
 2:  mov     $-1, %rax
-3:  ret
+3:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_find_opening
 
 /*
@@ -11323,9 +11326,9 @@ LOCAL_FUNCTION lantern_node_notice
 62: cmp     $LIBP2P_ACTION_STREAM_OPENED, %rax
     jne     63f
     mov     LIBP2P_ACT_SO_TAG(%r12), %rdi   # the node's request stream: the request, then the close of our side
-    call    lantern_node_find_opening
-    cmp     $-1, %rax
-    jne     620f
+    NODE_LOOKUP lantern_node_find_opening, Node_streams, 0, (L + 96), 621f
+    jmp     620f
+621:
     mov     $LIBP2P_EVENT_STREAM_RESET, %edi        # a tag of no stream of the node: the stream goes
     mov     LIBP2P_ACT_STREAM(%r12), %rsi
     call    lantern_node_out_handle
@@ -11384,9 +11387,7 @@ LOCAL_FUNCTION lantern_node_notice
 63: cmp     $LIBP2P_ACTION_STREAM_FAILED, %rax
     jne     61f
     mov     LIBP2P_ACT_STREAM(%r12), %rdi   # its tag
-    call    lantern_node_find_opening
-    cmp     $-1, %rax
-    je      69b
+    NODE_LOOKUP lantern_node_find_opening, Node_streams, 0, (L + 96), 69b
     mov     %rdx, %rdi
     call    lantern_node_end_stream
     LEAVE (NODE_FORK_LOCALS + 96 + NODE_CURRENT_SLOT_BYTES)

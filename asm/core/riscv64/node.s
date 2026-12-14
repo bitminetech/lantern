@@ -9814,25 +9814,40 @@ LOCAL_FUNCTION lantern_node_peer_status
 9:  LEAVE (96 + 32)
 END_FUNCTION lantern_node_peer_status
 
-/* a0 = the index of the node's stream in NODE_STREAM_OPENING of tag a0, or 2^64 - 1; a1 = its entry. Uses t0-t4, a7. */
+/* Find the first stream with both the opening state and the requested tag.
+ * The table, query and index word use the same layout as the handle lookup. */
 LOCAL_FUNCTION lantern_node_find_opening
     UNWIND_END_PROLOGUE
-    PART    a1, t1, s1, Node_streams
-    ld      t3, Node_stream_bytes(s1)
+    .option push
+    .option norvc
     li      t0, 0
-1:  bgeu    t0, t1, 2f
-    ld      t2, NodeStream_state(a1)
-    li      t4, NODE_STREAM_OPENING
-    bne     t2, t4, 11f
-    ld      t2, NodeStream_handle(a1)
-    beq     t2, a0, 3f
-11: add     a1, a1, t3
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, NodeStream_state(a0)
+    xori    t2, t2, NODE_STREAM_OPENING
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
     addi    t0, t0, 1
-    j       1b
-2:  li      a0, -1
-    ret
-3:  mv      a0, t0
-    ret
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_find_opening
 
 /*
@@ -11296,9 +11311,9 @@ LOCAL_FUNCTION lantern_node_notice
 62: li      t1, LIBP2P_ACTION_STREAM_OPENED
     bne     t0, t1, 63f
     ld      a0, LIBP2P_ACT_SO_TAG(s3)       # the node's request stream: the request, then the close of our side
-    call    lantern_node_find_opening
-    li      t0, -1
-    bne     a0, t0, 620f
+    NODE_LOOKUP lantern_node_find_opening, Node_streams, 0, (L + 96), 621f
+    j       620f
+621:
     li      a0, LIBP2P_EVENT_STREAM_RESET   # a tag of no stream of the node: the stream goes
     ld      a1, LIBP2P_ACT_STREAM(s3)
     call    lantern_node_out_handle
@@ -11355,9 +11370,7 @@ LOCAL_FUNCTION lantern_node_notice
 63: li      t1, LIBP2P_ACTION_STREAM_FAILED
     bne     t0, t1, 61f
     ld      a0, LIBP2P_ACT_STREAM(s3)       # its tag
-    call    lantern_node_find_opening
-    li      t0, -1
-    beq     a0, t0, 69b
+    NODE_LOOKUP lantern_node_find_opening, Node_streams, 0, (L + 96), 69b
     mv      a0, a1
     call    lantern_node_end_stream
     LEAVE (NODE_FORK_LOCALS + 96 + NODE_CURRENT_SLOT_BYTES)

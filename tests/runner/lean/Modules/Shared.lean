@@ -121,6 +121,7 @@ import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
 import LanternReference.NodeFindHandle
 import LanternReference.NodeFindMessage
+import LanternReference.NodeFindOpening
 import LanternReference.NodeFindPeer
 import LanternReference.NodeFindStream
 import LanternReference.NodeFork

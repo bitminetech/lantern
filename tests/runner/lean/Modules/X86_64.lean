@@ -111,6 +111,7 @@ import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
 import LanternModels.X86_64.lantern_node_find_messageImage
+import LanternModels.X86_64.lantern_node_find_openingImage
 import LanternModels.X86_64.lantern_node_find_peerImage
 import LanternModels.X86_64.lantern_node_find_streamImage
 import LanternModels.X86_64.lantern_node_forkImage
@@ -153,6 +154,7 @@ import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NodeFindHandle
+import LanternProofs.X86_64.NodeFindOpening
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.SszCall
@@ -365,6 +367,7 @@ import LanternProofs.X86_64.lantern_node_eth1_reach.Equal
 import LanternProofs.X86_64.lantern_node_eth1_reach.Execution
 import LanternProofs.X86_64.lantern_node_eth1_reach.Replay
 import LanternProofs.X86_64.lantern_node_find_message.Equal
+import LanternProofs.X86_64.lantern_node_find_opening.Equal
 import LanternProofs.X86_64.lantern_node_find_peer.Equal
 import LanternProofs.X86_64.lantern_node_find_stream.Equal
 import LanternProofs.X86_64.lantern_node_fork.Equal

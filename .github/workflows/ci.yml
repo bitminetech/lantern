@@ -531,6 +531,7 @@ jobs:
             build/linux-${{ matrix.isa }}/node-op-fork-*.bin
             build/linux-${{ matrix.isa }}/node-find-peer-*.bin
             build/linux-${{ matrix.isa }}/node-find-stream-*.bin
+            build/linux-${{ matrix.isa }}/node-find-opening-*.bin
             build/linux-${{ matrix.isa }}/app-buf-find-*.bin
             build/linux-${{ matrix.isa }}/eth1-same-*.bin
             build/linux-${{ matrix.isa }}/request-limits-*.bin
@@ -654,6 +655,7 @@ jobs:
             build/windows-${{ matrix.isa }}/node-op-fork-*.bin
             build/windows-${{ matrix.isa }}/node-find-peer-*.bin
             build/windows-${{ matrix.isa }}/node-find-stream-*.bin
+            build/windows-${{ matrix.isa }}/node-find-opening-*.bin
             build/windows-${{ matrix.isa }}/app-buf-find-*.bin
             build/windows-${{ matrix.isa }}/eth1-same-*.bin
             build/windows-${{ matrix.isa }}/request-limits-*.bin
