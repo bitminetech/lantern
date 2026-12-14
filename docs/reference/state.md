@@ -1166,9 +1166,9 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  | ✅ |
-| ARM64 |  |  |  | ✅ |
-| RISC-V |  |  |  | ✅ |
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_state_cache_size`
 
@@ -1318,6 +1318,6 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  | ✅ |
-| ARM64 |  |  |  | ✅ |
-| RISC-V |  |  |  | ✅ |
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |

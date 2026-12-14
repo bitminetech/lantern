@@ -943,9 +943,9 @@ A diff that turns the SSZ bytes of the full state of a segment, `base`, into tho
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 | ✅ | ✅ | ✅ | ✅ |
-| ARM64 | ✅ | ✅ | ✅ | ✅ |
-| RISC-V | ✅ |  |  | ✅ |
+| x86-64 | ✅ | ✅ | ✅ |  |
+| ARM64 | ✅ | ✅ | ✅ |  |
+| RISC-V | ✅ |  |  |  |
 
 ### `lantern_db_init`
 
@@ -1047,9 +1047,9 @@ A diff that turns the SSZ bytes of the full state of a segment, `base`, into tho
 
 | ISA | Linux | Windows | macOS | `equal` |
 |---|---|---|---|---|
-| x86-64 |  |  |  | ✅ |
-| ARM64 |  |  |  | ✅ |
-| RISC-V |  |  |  | ✅ |
+| x86-64 |  |  |  |  |
+| ARM64 |  |  |  |  |
+| RISC-V |  |  |  |  |
 
 ### `lantern_db_rehash`
 

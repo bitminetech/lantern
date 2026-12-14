@@ -3,7 +3,6 @@ Write the tick table of every documented function into the Results section of it
 document (ARCHITECTURE.md section 10).
 
 Usage: python3 -I tests/runner/tick_tables.py RESULTS_DIR
-Use --proofs-only instead of RESULTS_DIR to refresh only the equal column.
 Runs from the repo root.
 
 - RESULTS_DIR holds results-<os>-<isa>-<fork>.txt: the output of tests/runner/run.sh
@@ -13,8 +12,7 @@ Runs from the repo root.
 - A symbol lantern_<fork>_<name> of a fork object counts for lantern_<name>.
 - If build/verification/proofs-<isa>.json exists, a function whose `equal` checks all
   passed on all 3 ISAs (or on that ISA across every supported OS) gets ✅ in `equal`.
-  When no fresh reports are present, use the snapshot in docs/proofs only
-  if its inputs and reports match. Otherwise the equal cells stay empty.
+  Otherwise the `equal` cell stays empty.
 """
 
 import glob
@@ -22,10 +20,6 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import proof_snapshot
 
 OSES = ("linux", "windows", "macos")
 ISAS = (("x86_64", "x86-64"), ("arm64", "ARM64"), ("riscv64", "RISC-V"))
@@ -62,37 +56,17 @@ def results(results_dir, os_name, isa):
 
 
 def proof_results():
-    """Read a complete build or its published snapshot, without mixing runs."""
-    folder = Path("build/verification")
-    if not any((folder / f"proofs-{isa}.json").exists() for isa, _ in ISAS):
-        return dict.fromkeys(proof_snapshot.published(), True)
+    """{(isa, function): bool} from build/verification/proofs-<isa>.json when present."""
     proved = {}
     for isa, _ in ISAS:
-        path = folder / f"proofs-{isa}.json"
-        if path.exists():
-            for fn in proof_snapshot.passed(json.loads(path.read_text()), isa):
-                proved[isa, fn] = True
+        path = os.path.join("build", "verification", f"proofs-{isa}.json")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for fn, record in data.get("functions", {}).items():
+            proved[(isa, fn)] = bool(record.get("proved"))
     return proved
-
-
-def existing_targets():
-    """Keep the last vector results intact during a proof-only publication."""
-    targets = {target: {} for target in SUPPORTED}
-    for path, functions in documented():
-        text = Path(path).read_text().split(MARKER, 1)[1]
-        for fn in functions:
-            heading = f"### `{fn}`\n"
-            if text.count(heading) != 1:
-                raise ValueError(f"{path}: expected one results table for {fn}")
-            rows = text.split(heading, 1)[1].splitlines()[3:6]
-            for index, (isa, label) in enumerate(ISAS):
-                cells = [cell.strip() for cell in rows[index].split("|")[1:-1]]
-                if len(cells) != 5 or cells[0] != label or any(c not in ("", TICK) for c in cells[1:]):
-                    raise ValueError(f"{path}: invalid {label} results for {fn}")
-                for os_name, value in zip(OSES, cells[1:4]):
-                    if (os_name, isa) in SUPPORTED:
-                        targets[os_name, isa][fn] = value == TICK
-    return targets
 
 
 def table(function, targets, proved):
@@ -108,10 +82,7 @@ def table(function, targets, proved):
 
 
 def main(results_dir):
-    if results_dir == "--proofs-only":
-        targets = existing_targets()
-    else:
-        targets = {(o, i): results(results_dir, o, i) for o, i in sorted(SUPPORTED)}
+    targets = {(o, i): results(results_dir, o, i) for o, i in sorted(SUPPORTED)}
     proved = proof_results()
     for path, functions in documented():
         with open(path, encoding="utf-8") as f:
