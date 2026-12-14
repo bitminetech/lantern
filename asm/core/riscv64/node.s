@@ -11987,7 +11987,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+200 the publishes of the pool POSTs, L+208 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 224
+    ENTER 272
     mv      s1, a0
     mv      s2, a1
     sd      a2, (L + 16)(sp)
@@ -12402,7 +12402,10 @@ FUNCTION lantern_node_step
     li      t3, 1
     bne     t2, t3, 582f
     sd      t1, (L + 72)(sp)
+    ADDQ    a0, s1, Node_eth1_state
+    addi    a1, sp, L + 224
     call    lantern_node_eth1_snapshot_size
+    ld      a0, (L + 224)(sp)
     ld      t1, (L + 72)(sp)
     add     t1, t1, a0
     li      t2, 2048
@@ -12774,12 +12777,12 @@ FUNCTION lantern_node_step
     ld      t0, (L + 80)(sp)
     sd      t0, NodeStepResult_wakeup(s7)
     li      a0, LANTERN_OK
-    LEAVE 224
+    LEAVE 272
 14: ld      t0, (L + 8)(sp)                 # a status before any change
     sd      t0, 0(s5)
-    LEAVE 224
+    LEAVE 272
 7:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 224
+    LEAVE 272
 81: li      t0, NODE_SHORT_ACTIONS          # the buffer with too little room
     j       84f
 85: li      t0, NodeRoom_blocks             # a part of the node: the NodeRoom field of its capacity
@@ -12809,7 +12812,7 @@ FUNCTION lantern_node_step
 83: li      t0, NODE_SHORT_SCRATCH
 84: sd      t0, NodeStepResult_short(s7)
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 224
+    LEAVE 272
 END_FUNCTION lantern_node_step
 
 /*

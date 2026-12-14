@@ -489,45 +489,60 @@ LOCAL_FUNCTION lantern_node_eth1_block_drop
 9:  LEAVE 0
 END_FUNCTION lantern_node_eth1_block_drop
 
-# a0 = the bytes of the follower's Eth1Snapshot (node.md): with eth1_state 1 its blocks, the
-# deposits from eth1_deposit_index, at most MAX_DEPOSITS, and every leaf; else none. a1 the blocks,
-# a2 the deposits, a3 the leaves, a4 the first deposit. Uses t0-t2, a7.
+/* (eth1_state view, out) -> status. Publish the byte count, block count, pending
+ * deposit count (capped at MAX_DEPOSITS), leaf count and first deposit index. */
 LOCAL_FUNCTION lantern_node_eth1_snapshot_size
     UNWIND_END_PROLOGUE
-    li      a1, 0
+    .option push
+    .option norvc
+    li      a5, 0
     li      a2, 0
     li      a3, 0
     li      a4, 0
-    LDQ     t0, s1, Node_eth1_state
+    LDQ     t0, a0, 0
     li      t1, 1
     bne     t0, t1, 1f
-    LDQ     a1, s1, Node_eth1_blocks + 8
-    LDQ     a4, s1, Node_eth1_deposit_index
-    LDQ     t0, s1, Node_eth1_deposits + 8
+    LDQ     a5, a0, Node_eth1_blocks + 8 - Node_eth1_state
+    LDQ     a4, a0, Node_eth1_deposit_index - Node_eth1_state
+    LDQ     t0, a0, Node_eth1_deposits + 8 - Node_eth1_state
     bltu    t0, a4, 2f
     sub     a2, t0, a4
 2:  li      t0, MAX_DEPOSITS
     bleu    a2, t0, 3f
     mv      a2, t0
-3:  LDQ     a3, s1, Node_eth1_leaves + 8
+3:  LDQ     a3, a0, Node_eth1_leaves + 8 - Node_eth1_state
 1:  li      t0, Eth1Block__mem
-    mul     a0, a1, t0
+    mul     a0, a5, t0
     addi    a0, a0, Eth1Snapshot__fixed
     li      t0, Eth1Deposit__mem
     mul     t1, a2, t0
     add     a0, a0, t1
     slli    t1, a3, 5
     add     a0, a0, t1
+    sd      a0, 0(a1)
+    sd      a5, 8(a1)
+    sd      a2, 16(a1)
+    sd      a3, 24(a1)
+    sd      a4, 32(a1)
+    li      a0, 0
     ret
+    .option pop
 END_FUNCTION lantern_node_eth1_snapshot_size
 
 # a0 = the id of a new BYTES_PUT of the follower's Eth1Snapshot (node.md, NODE_PRODUCE_ETH1). s3
 # the blocks, s4 the deposits, s7 the leaves, s8 the first deposit, s9 the snapshot, s10 the id.
 LOCAL_FUNCTION lantern_node_eth1_snapshot
-    ENTER 0
+    ENTER 48
     call    lantern_node_new_id
     mv      s10, a0
+    ADDQ    a0, s1, Node_eth1_state
+    addi    a1, sp, L + 0
     call    lantern_node_eth1_snapshot_size
+    ld      a0, (L + 0)(sp)
+    ld      a1, (L + 8)(sp)
+    ld      a2, (L + 16)(sp)
+    ld      a3, (L + 24)(sp)
+    ld      a4, (L + 32)(sp)
     mv      s3, a1
     mv      s4, a2
     mv      s7, a3
@@ -570,5 +585,5 @@ LOCAL_FUNCTION lantern_node_eth1_snapshot
     slli    a2, s7, 5
     call    lantern_copy
     mv      a0, s10
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_node_eth1_snapshot

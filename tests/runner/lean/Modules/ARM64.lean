@@ -126,6 +126,7 @@ import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_column_countImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
+import LanternModels.ARM64.lantern_node_eth1_snapshot_sizeImage
 import LanternModels.ARM64.lantern_node_find_messageImage
 import LanternModels.ARM64.lantern_node_find_openingImage
 import LanternModels.ARM64.lantern_node_find_peerImage
@@ -451,6 +452,12 @@ import LanternProofs.ARM64.lantern_node_eth1_check.Placement
 import LanternProofs.ARM64.lantern_node_eth1_check.Publish
 import LanternProofs.ARM64.lantern_node_eth1_check.Select
 import LanternProofs.ARM64.lantern_node_eth1_reach.Equal
+import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Body
+import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Equal
+import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Execution
+import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Loop
+import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Replay
+import LanternProofs.ARM64.lantern_node_eth1_snapshot_size.Witness
 import LanternProofs.ARM64.lantern_node_find_message.Equal
 import LanternProofs.ARM64.lantern_node_find_opening.Equal
 import LanternProofs.ARM64.lantern_node_find_peer.Equal

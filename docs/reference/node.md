@@ -899,7 +899,7 @@ lantern_node_step(node, store, p2p, tick, events, scratch, actions, result) -> s
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 304 bytes on ARM64, 320 bytes on RISC-V.
+- Stack of its own: 384 bytes on x86-64 (return address included), 352 bytes on ARM64, 368 bytes on RISC-V.
 
 ### ABI
 
@@ -6841,7 +6841,7 @@ lantern_node_eth1_snapshot() -> id
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -6852,35 +6852,65 @@ lantern_node_eth1_snapshot() -> id
 
 ## Function `lantern_node_eth1_snapshot_size`
 
-The bytes of the follower's Eth1Snapshot.
+Computes the size and source ranges of the follower's [Eth1Snapshot](#type-eth1snapshot).
 
 ### Signature
 
 ```
-lantern_node_eth1_snapshot_size() -> bytes
+lantern_node_eth1_snapshot_size(view, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | 1128 bytes starting at `Node.eth1_state` |
+| `out` | output | 40 bytes for five little-endian u64 values |
+
+### Returns
+
+- `LANTERN_OK` after writing all five words.
+
+### Caller must
+
+- Pass eight-byte-aligned pointers to disjoint, independently established regions. Keep the regions live, the input stable and the output exclusively writable until return.
+- Supply the state, first deposit index, block count, deposit count and leaf count at offsets 0, 40, 1088, 1104 and 1120 respectively. Use the build's preset.
+- With state 1 the view and full arrays must fit together in the address space, so `1128 + 88 * blocks + 200 * deposits + 32 * leaves ≤ 2^64`.
 
 ### Function does
 
-- Returns the bytes of the snapshot: with `eth1_state` 1 its blocks, the deposits from `eth1_deposit_index`, at most `MAX_DEPOSITS`, and every leaf; else none.
-- Also gives the blocks, the deposits, the leaves and the first deposit: in x1 to x4 on ARM64.
+- With state 1, selects all blocks and leaves. Subtracts the first index from the deposit count, clamps the difference at zero and takes up to `MAX_DEPOSITS` deposits. For any other state, uses zero for each count and for the first index.
+- Writes the byte size at offset 0, the selected block, deposit and leaf counts at 8, 16 and 24, and the first index at 32. The size includes a 24-byte header, 88 bytes per selected block, 200 per selected deposit and 32 per leaf.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the arrays, calls another function, retains a pointer or returns `BUFFER_TOO_SMALL`.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 30 instructions on x86-64, 29 on ARM64 and 31 on RISC-V.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_eth1_snapshot_size`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Pass pointers in signature order using the section 6 core ABI. Return status in rax, x0 or a0.
+- x86-64 changes rax, rcx, rdx, r8 through r10 and flags. ARM64 changes x0, x2 through x5, x9, x10 and flags. RISC-V changes a0, a2 through a5, t0 and t1.
+
+### Reference
+
+- [NodeEth1SnapshotSize.spec](../../lean/Reference/LanternReference/NodeEth1SnapshotSize.lean) uses the pinned ETHLIB [Preset.MAX_DEPOSITS](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Preset.lean) and Lantern's [Eth1Snapshot](#type-eth1snapshot) layout.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_eth1_snapshot_size/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_eth1_snapshot_size/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_eth1_snapshot_size/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the listed entry conditions and a loader preserving the checked code and execution profile. The five input words, addresses and preset are public. The caller controls preparation, invocation timing and use of the result.
+- [Linked checks](../../tests/runner/check_node_eth1_snapshot_size_linked.py) cover the adapters in `lantern_node_step` and `lantern_node_eth1_snapshot`. [Vectors](../../tests/runner/node_eth1_snapshot_size.c) cover both presets, inactive states, subtraction and cap boundaries, and large counts.
 
 ## Function `lantern_node_event`
 

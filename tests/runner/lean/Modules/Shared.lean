@@ -135,6 +135,7 @@ import LanternReference.NodeColumnCount
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
+import LanternReference.NodeEth1SnapshotSize
 import LanternReference.NodeFindHandle
 import LanternReference.NodeFindMessage
 import LanternReference.NodeFindOpening
@@ -210,6 +211,7 @@ import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeEth1Reach.Arithmetic
+import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.SeenFloorsStores

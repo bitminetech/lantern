@@ -280,6 +280,8 @@ import Registered.RISCV64.lantern_add_deltas.Statement
 import Registered.RISCV64.lantern_add_deltas.Axioms
 import Registered.RISCV64.lantern_seen_floors.Statement
 import Registered.RISCV64.lantern_seen_floors.Axioms
+import Registered.RISCV64.lantern_node_eth1_snapshot_size.Statement
+import Registered.RISCV64.lantern_node_eth1_snapshot_size.Axioms
 import Registered.RISCV64.lantern_node_peer_serves.Statement
 import Registered.RISCV64.lantern_node_peer_serves.Axioms
 import Registered.RISCV64.lantern_node_free_responses.Statement

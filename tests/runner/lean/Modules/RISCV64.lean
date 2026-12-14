@@ -126,6 +126,7 @@ import LanternModels.RISCV64.lantern_node_buildersImage
 import LanternModels.RISCV64.lantern_node_column_countImage
 import LanternModels.RISCV64.lantern_node_eth1_checkImage
 import LanternModels.RISCV64.lantern_node_eth1_reachImage
+import LanternModels.RISCV64.lantern_node_eth1_snapshot_sizeImage
 import LanternModels.RISCV64.lantern_node_find_messageImage
 import LanternModels.RISCV64.lantern_node_find_openingImage
 import LanternModels.RISCV64.lantern_node_find_peerImage
@@ -613,6 +614,14 @@ import LanternProofs.RISCV64.lantern_node_eth1_check.Steps
 import LanternProofs.RISCV64.lantern_node_eth1_reach.Equal
 import LanternProofs.RISCV64.lantern_node_eth1_reach.Program
 import LanternProofs.RISCV64.lantern_node_eth1_reach.Replay
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Body
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Equal
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Execution
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Fetch
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Loop
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Replay
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Retire
+import LanternProofs.RISCV64.lantern_node_eth1_snapshot_size.Witness
 import LanternProofs.RISCV64.lantern_node_find_message.Equal
 import LanternProofs.RISCV64.lantern_node_find_opening.Equal
 import LanternProofs.RISCV64.lantern_node_find_peer.Equal

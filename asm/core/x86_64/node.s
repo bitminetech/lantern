@@ -11944,7 +11944,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+224 the publishes of the pool POSTs, L+232 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 240
+    ENTER 288
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, (L + 16)(%rsp)
@@ -11954,8 +11954,8 @@ FUNCTION lantern_node_step
     mov     16(%r8), %r13
     add     %r12, %r13
     mov     %r9, %r14
-    mov     (240 + 96)(%rsp), %r15          # the seventh and eighth arguments
-    mov     (240 + 104)(%rsp), %rax
+    mov     (288 + 96)(%rsp), %r15          # the seventh and eighth arguments
+    mov     (288 + 104)(%rsp), %rax
     mov     %rax, S7(%rsp)
     xor     %r8d, %r8d                      # first: check every event, and count
     xor     %r9d, %r9d
@@ -12302,7 +12302,10 @@ FUNCTION lantern_node_step
 581: cmpq   $1, Node_eth1_state(%rbx)    # the eth1 follower: its snapshot and its call
     jne     582f
     mov     %rcx, (L + 72)(%rsp)
+    lea     Node_eth1_state(%rbx), %rdi
+    lea     (L + 240)(%rsp), %rsi
     call    lantern_node_eth1_snapshot_size
+    mov     (L + 240)(%rsp), %rax
     mov     (L + 72)(%rsp), %rcx
     add     %rax, %rcx
     add     $2048, %rcx
@@ -12654,12 +12657,12 @@ FUNCTION lantern_node_step
     mov     (L + 80)(%rsp), %rax
     mov     %rax, NodeStepResult_wakeup(%rdi)
     xor     %eax, %eax
-    LEAVE 240
+    LEAVE 288
 14: mov     (L + 8)(%rsp), %rcx             # a status before any change
     mov     %rcx, (%r14)
-    LEAVE 240
+    LEAVE 288
 7:  mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 240
+    LEAVE 288
 81: mov     $NODE_SHORT_ACTIONS, %ecx       # the buffer with too little room
     jmp     84f
 85: mov     $NodeRoom_blocks, %ecx          # a part of the node: the NodeRoom field of its capacity
@@ -12691,7 +12694,7 @@ FUNCTION lantern_node_step
 84: mov     S7(%rsp), %rdx
     mov     %rcx, NodeStepResult_short(%rdx)
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 240
+    LEAVE 288
 END_FUNCTION lantern_node_step
 
 /*
