@@ -45,7 +45,7 @@ LOCAL_FUNCTION lantern_db_layout
     ret
 END_FUNCTION lantern_db_layout
 
-# The root at rsi goes in the root table of the Db rdi with the value rdx, at the first free entry from its first 8 bytes. Uses rax, r8, r9.
+# The root at rsi goes in the root table of the Db rdi with the value at rdx, at the first free entry from its first 8 bytes. Uses rax, r8, r9.
 LOCAL_FUNCTION lantern_db_insert
     UNWIND_END_PROLOGUE
     mov     Db_roots(%rdi), %r8
@@ -59,7 +59,9 @@ LOCAL_FUNCTION lantern_db_insert
     inc     %rax
     and     %r9, %rax
     jmp     1b
-2:  mov     %rdx, (%r8,%rax,8)
+2:  mov     (%rdx), %r9
+    mov     %r9, (%r8,%rax,8)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_db_insert
 
@@ -95,7 +97,7 @@ END_FUNCTION lantern_db_find
 # The root table of the Db rdi again from its entries: zeroed, then the root of each block; blocks
 # their count. rbx db, r12 an entry, r13 its index, r14 the entries in use.
 LOCAL_FUNCTION lantern_db_rehash
-    ENTER 16
+    ENTER 48
     mov     %rdi, %rbx
     mov     Db_roots(%rbx), %rdi
     add     %rbx, %rdi
@@ -113,14 +115,20 @@ LOCAL_FUNCTION lantern_db_rehash
     cmpq    $0, DbSlot_block(%r12)
     je      2f
     mov     %rbx, %rdi
-    mov     %r12, %rsi
+    movdqu  (%r12), %xmm0
+    movdqu  16(%r12), %xmm1
+    movdqu  %xmm0, (L + 8)(%rsp)
+    movdqu  %xmm1, (L + 24)(%rsp)
+    lea     (L + 8)(%rsp), %rsi
     lea     1(%r13), %rdx
+    mov     %rdx, L(%rsp)
+    lea     L(%rsp), %rdx
     call    lantern_db_insert
     incq    Db_blocks(%rbx)
 2:  add     $DbSlot__mem, %r12
     inc     %r13
     jmp     1b
-9:  LEAVE 16
+9:  LEAVE 48
 END_FUNCTION lantern_db_rehash
 
 # (room, slot, db): no records; first_slot and end_slot the slot. rbx room, rbp the slot, r12 db. Locals: L the size.
@@ -200,7 +208,7 @@ END_FUNCTION lantern_db_copy
 # (db, record, offset): one record at an offset of its segment into the index; nothing changes on a
 # status. rbx db, rbp the record, r12 the offset, r13 the entry index, r14 the entry.
 FUNCTION lantern_db_add
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     (%rdx), %r12
@@ -290,6 +298,8 @@ FUNCTION lantern_db_add
     mov     %rbx, %rdi
     lea     DbRecord_root(%rbp), %rsi
     lea     1(%r13), %rdx
+    mov     %rdx, L(%rsp)
+    lea     L(%rsp), %rdx
     call    lantern_db_insert
     incq    Db_blocks(%rbx)
     mov     DbRecord_slot(%rbp), %rax       # end_slot past it
@@ -337,11 +347,11 @@ FUNCTION lantern_db_add
     lea     1(%r12), %rcx
     mov     %rcx, DbSlot_envelope(%r14)
 9:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 16
 7:  mov     $LANTERN_INVALID_RECORD, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_db_add
 
 # (db, segment, segment_kind, bytes, valid): each whole record of a segment's bytes into the index,

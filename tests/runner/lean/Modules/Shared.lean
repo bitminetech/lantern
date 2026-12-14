@@ -48,6 +48,7 @@ import LanternReference.ConsensusEquality
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbInsert
 import LanternReference.DbLayout
 import LanternReference.DbSize
 import LanternReference.DbWord

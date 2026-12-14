@@ -43,10 +43,11 @@ LOCAL_FUNCTION lantern_db_layout
     ret
 END_FUNCTION lantern_db_layout
 
-/* The root at x1 goes in the root table of the Db x0 with the value x2, at the first free entry from its first 8 bytes. Uses x9-x12. */
+/* The root at x1 goes in the root table of the Db x0 with the value at x2, at the first free entry from its first 8 bytes. Uses x9-x12. */
 LOCAL_FUNCTION lantern_db_insert
     UNWIND_END_PROLOGUE
-    ldp     x9, x10, [x0, #Db_roots]
+    ldr     x9, [x0, #Db_roots]
+    ldr     x10, [x0, #(Db_roots + 8)]
     add     x9, x0, x9
     sub     x10, x10, #1
     ldr     x11, [x1]
@@ -56,7 +57,9 @@ LOCAL_FUNCTION lantern_db_insert
     add     x11, x11, #1
     and     x11, x11, x10
     b       1b
-2:  str     x2, [x9, x11, lsl #3]
+2:  ldr     x12, [x2]
+    str     x12, [x9, x11, lsl #3]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_db_insert
 
@@ -102,7 +105,7 @@ END_FUNCTION lantern_db_find
  * blocks their count. x19 db, x20 an entry, x21 its index, x22 the entries in use.
  */
 LOCAL_FUNCTION lantern_db_rehash
-    ENTER 16
+    ENTER 48
     mov     x19, x0
     ldp     x9, x10, [x19, #Db_roots]
     add     x0, x19, x9
@@ -119,8 +122,14 @@ LOCAL_FUNCTION lantern_db_rehash
     ldr     x9, [x20, #DbSlot_block]
     cbz     x9, 2f
     mov     x0, x19
-    mov     x1, x20
+    ldp     x9, x10, [x20]
+    ldp     x11, x12, [x20, #16]
+    stp     x9, x10, [sp, #(L + 8)]
+    stp     x11, x12, [sp, #(L + 24)]
+    add     x1, sp, #(L + 8)
     add     x2, x21, #1
+    str     x2, [sp, #L]
+    add     x2, sp, #L
     bl      lantern_db_insert
     ldr     x9, [x19, #Db_blocks]
     add     x9, x9, #1
@@ -128,7 +137,7 @@ LOCAL_FUNCTION lantern_db_rehash
 2:  add     x20, x20, #DbSlot__mem
     add     x21, x21, #1
     b       1b
-9:  LEAVE 16
+9:  LEAVE 48
 END_FUNCTION lantern_db_rehash
 
 /* (room, slot, db): no records; first_slot and end_slot the slot. x19 room, x20 the slot, x21 db. Locals: L the size. */
@@ -212,7 +221,7 @@ END_FUNCTION lantern_db_copy
  * a status. x19 db, x20 the record, x21 the offset, x22 the entry index, x23 the entry.
  */
 FUNCTION lantern_db_add
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     ldr     x21, [x2]
@@ -315,6 +324,8 @@ FUNCTION lantern_db_add
     mov     x0, x19
     add     x1, x20, #DbRecord_root
     add     x2, x22, #1
+    str     x2, [sp, #L]
+    add     x2, sp, #L
     bl      lantern_db_insert
     ldr     x9, [x19, #Db_blocks]
     add     x9, x9, #1
@@ -358,11 +369,11 @@ FUNCTION lantern_db_add
     add     x10, x21, #1
     str     x10, [x23, #DbSlot_envelope]
 9:  mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 7:  mov     x0, #LANTERN_INVALID_RECORD
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_db_add
 
 /*

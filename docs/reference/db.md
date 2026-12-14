@@ -236,7 +236,7 @@ lantern_db_add(db, record, offset) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -599,7 +599,7 @@ Puts a block root in the root table of a Db.
 ### Signature
 
 ```
-lantern_db_insert(db, root, value)
+lantern_db_insert(db, root, value) -> status
 ```
 
 ### Arguments
@@ -608,11 +608,16 @@ lantern_db_insert(db, root, value)
 |---|---|---|
 | `db` | state | [`Db`](#type-db) |
 | `root` | input | Bytes32 |
-| `value` | input | u64 in a register: the slot - `first_slot` + 1 of the block |
+| `value` | input | pointer to the u64 holding the slot - `first_slot` + 1 of the block |
+
+### Returns
+
+- `LANTERN_OK` for every admitted call.
 
 ### Caller must
 
-- The root table has a free entry.
+- Supply an exclusively writable Db with an independently established extent. The aligned table offset at byte 40 is at least 64. The capacity at byte 48 is a positive power of two. The table fits in the extent and contains at least one zero word.
+- Supply a readable 32-byte root and a readable nonzero one-based slot value. All three pointers are eight-byte aligned and their ranges fit the address space. Neither input overlaps the Db. Keep the inputs stable for the call.
 
 ### Function does
 
@@ -620,12 +625,19 @@ lantern_db_insert(db, root, value)
 
 ### Function never
 
+- Writes outside the selected eight-byte word.
 - Calls another function.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 - Reads a file.
 
+### Effects
+
+- Updates one word of the public index. No external effects or ownership transfers occur.
+
 ### Limits
+
+- At most `count` probes. Instruction bounds are `5 * count + 12` on ARM64 and x86-64 and `7 * count + 16` on RISC-V.
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
@@ -634,8 +646,18 @@ lantern_db_insert(db, root, value)
 - Role: L0.
 - Symbol: `lantern_db_insert`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x9 to x12; rax, r8, r9; t0 to t3.
+- ARM64 changes x0 and x9 through x12. x86-64 changes rax, r8, r9 and flags. RISC-V changes a0 and t0 through t3. The status registers are x0, rax and a0 respectively.
 - Argument order: `db`, `root`, `value`.
+
+### Reference
+
+- [`DbInsert.spec`](../../lean/Reference/LanternReference/DbInsert.lean) uses the pinned [ETHLIB little-endian codec](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean) for the root prefix, probe words and slot value. The circular first-free search is local to the Db layout.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_db_insert/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_db_insert/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_db_insert/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The caller supplies the extents, alignment, separation and free slot. The loader preserves the ISA profile and bound code. The public root and table determine the probe addresses and control path.
+- [Linked checks](../../tests/runner/check_db_insert_linked.py) cover both calls, including the separate root copy during rehash, the slot pointer and both RISC-V branch relocations. [Vectors](../../tests/runner/db_insert.c) compare the entire writable page for direct hits, collisions and wraparound.
 
 ## Function `lantern_db_layout`
 
@@ -735,7 +757,7 @@ lantern_db_rehash(db)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 

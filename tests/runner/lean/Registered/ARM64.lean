@@ -270,6 +270,8 @@ import Registered.ARM64.lantern_verify_attestation_payload_status.Statement
 import Registered.ARM64.lantern_verify_attestation_payload_status.Axioms
 import Registered.ARM64.lantern_seen_add_root.Statement
 import Registered.ARM64.lantern_seen_add_root.Axioms
+import Registered.ARM64.lantern_db_insert.Statement
+import Registered.ARM64.lantern_db_insert.Axioms
 import Registered.ARM64.lantern_node_peer_serves.Statement
 import Registered.ARM64.lantern_node_peer_serves.Axioms
 import Registered.ARM64.lantern_node_free_responses.Statement

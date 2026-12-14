@@ -46,9 +46,11 @@ LOCAL_FUNCTION lantern_db_layout
     ret
 END_FUNCTION lantern_db_layout
 
-# The root at a1 goes in the root table of the Db a0 with the value a2, at the first free entry from its first 8 bytes. Uses t0-t3.
+# The root at a1 goes in the root table of the Db a0 with the value at a2, at the first free entry from its first 8 bytes. Uses t0-t3.
 LOCAL_FUNCTION lantern_db_insert
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     ld      t0, Db_roots(a0)
     add     t0, a0, t0
     ld      t1, (Db_roots + 8)(a0)
@@ -61,10 +63,13 @@ LOCAL_FUNCTION lantern_db_insert
     beqz    t3, 2f
     addi    t2, t2, 1
     and     t2, t2, t1
-    j       1b
+    beq     zero, zero, 1b
 2:  slli    t3, t2, 3
     add     t3, t0, t3
-    sd      a2, 0(t3)
+    ld      t1, 0(a2)
+    sd      t1, 0(t3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_db_insert
 
@@ -102,7 +107,7 @@ END_FUNCTION lantern_db_find
 # The root table of the Db a0 again from its entries: zeroed, then the root of each block; blocks
 # their count. s1 db, s2 an entry, s3 its index, s4 the entries in use.
 LOCAL_FUNCTION lantern_db_rehash
-    ENTER 0
+    ENTER 48
     mv      s1, a0
     ld      t0, Db_roots(s1)
     add     a0, s1, t0
@@ -120,8 +125,14 @@ LOCAL_FUNCTION lantern_db_rehash
     ld      t0, DbSlot_block(s2)
     beqz    t0, 2f
     mv      a0, s1
-    mv      a1, s2
+    .irp off, 0,8,16,24
+    ld      t0, \off(s2)
+    sd      t0, (L + 8 + \off)(sp)
+    .endr
+    addi    a1, sp, (L + 8)
     addi    a2, s3, 1
+    sd      a2, L(sp)
+    mv      a2, sp
     call    lantern_db_insert
     ld      t0, Db_blocks(s1)
     addi    t0, t0, 1
@@ -129,7 +140,7 @@ LOCAL_FUNCTION lantern_db_rehash
 2:  addi    s2, s2, DbSlot__mem
     addi    s3, s3, 1
     j       1b
-9:  LEAVE 0
+9:  LEAVE 48
 END_FUNCTION lantern_db_rehash
 
 # (room, slot, db): no records; first_slot and end_slot the slot. s1 room, s2 the slot, s3 db. Locals: L the size.
@@ -209,7 +220,7 @@ END_FUNCTION lantern_db_copy
 # (db, record, offset): one record at an offset of its segment into the index; nothing changes on a
 # status. s1 db, s2 the record, s3 the offset, s4 the entry index, s5 the entry.
 FUNCTION lantern_db_add
-    ENTER 0
+    ENTER 16
     mv      s1, a0
     mv      s2, a1
     ld      s3, 0(a2)
@@ -307,6 +318,8 @@ FUNCTION lantern_db_add
     mv      a0, s1
     addi    a1, s2, DbRecord_root
     addi    a2, s4, 1
+    sd      a2, L(sp)
+    mv      a2, sp
     call    lantern_db_insert
     ld      t0, Db_blocks(s1)
     addi    t0, t0, 1
@@ -358,11 +371,11 @@ FUNCTION lantern_db_add
     addi    t1, s3, 1
     sd      t1, DbSlot_envelope(s5)
 9:  li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE 16
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 16
 7:  li      a0, LANTERN_INVALID_RECORD
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_db_add
 
 # (db, segment, segment_kind, bytes, valid): each whole record of a segment's bytes into the index,

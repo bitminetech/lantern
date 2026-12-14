@@ -44,6 +44,7 @@ import LanternModels.RISCV64.lantern_compute_time_at_slotImage
 import LanternModels.RISCV64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.RISCV64.lantern_copyImage
+import LanternModels.RISCV64.lantern_db_insertImage
 import LanternModels.RISCV64.lantern_db_layoutImage
 import LanternModels.RISCV64.lantern_db_sizeImage
 import LanternModels.RISCV64.lantern_db_wordImage
@@ -197,6 +198,9 @@ import LanternProofs.RISCV64.CommitteeFraction.Program
 import LanternProofs.RISCV64.CommitteeFraction.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
+import LanternProofs.RISCV64.DbInsert
+import LanternProofs.RISCV64.DbInsert.Program
+import LanternProofs.RISCV64.DbInsert.Replay
 import LanternProofs.RISCV64.DbWord
 import LanternProofs.RISCV64.DbWord.Program
 import LanternProofs.RISCV64.DbWord.Replay
@@ -397,6 +401,7 @@ import LanternProofs.RISCV64.lantern_compute_time_at_slot.Equal
 import LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.RISCV64.lantern_copy.Equal
+import LanternProofs.RISCV64.lantern_db_insert.Equal
 import LanternProofs.RISCV64.lantern_db_layout.Decode
 import LanternProofs.RISCV64.lantern_db_layout.Equal
 import LanternProofs.RISCV64.lantern_db_layout.Execution
