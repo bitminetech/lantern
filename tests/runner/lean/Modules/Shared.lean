@@ -19,6 +19,8 @@ import LanternReference.AppNameIs
 import LanternReference.AppNumber
 import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
+import LanternReference.AppendAddressWithdrawal
+import LanternReference.AppendWithdrawal
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
 import LanternReference.BuilderFind
@@ -187,6 +189,7 @@ import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.VerifyAttestationPayloadStatus
+import LanternReference.WithdrawalAppend
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas

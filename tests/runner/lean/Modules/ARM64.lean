@@ -18,6 +18,8 @@ import LanternModels.ARM64.lantern_app_name_isImage
 import LanternModels.ARM64.lantern_app_numberImage
 import LanternModels.ARM64.lantern_app_spaceImage
 import LanternModels.ARM64.lantern_app_store_slotImage
+import LanternModels.ARM64.lantern_append_address_withdrawalImage
+import LanternModels.ARM64.lantern_append_withdrawalImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_builder_findImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
@@ -208,6 +210,7 @@ import LanternProofs.ARM64.SeenFindRoot
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.UpgradeBuilderCount
 import LanternProofs.ARM64.VerifyAttestationPayloadStatus
+import LanternProofs.ARM64.WithdrawalAppend
 import LanternProofs.ARM64.lantern_add_flag.Equal
 import LanternProofs.ARM64.lantern_all_zero.Equal
 import LanternProofs.ARM64.lantern_all_zero.Execution
@@ -239,6 +242,8 @@ import LanternProofs.ARM64.lantern_app_store_slot.Execution
 import LanternProofs.ARM64.lantern_app_store_slot.Loop
 import LanternProofs.ARM64.lantern_app_store_slot.Replay
 import LanternProofs.ARM64.lantern_app_store_slot.Witness
+import LanternProofs.ARM64.lantern_append_address_withdrawal.Equal
+import LanternProofs.ARM64.lantern_append_withdrawal.Equal
 import LanternProofs.ARM64.lantern_base64url.Decode
 import LanternProofs.ARM64.lantern_base64url.Equal
 import LanternProofs.ARM64.lantern_base64url.Loop

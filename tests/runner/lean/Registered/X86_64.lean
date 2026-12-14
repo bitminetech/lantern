@@ -188,6 +188,10 @@ import Registered.X86_64.lantern_get_max_payload_gas_limit.Statement
 import Registered.X86_64.lantern_get_max_payload_gas_limit.Axioms
 import Registered.X86_64.lantern_is_valid_genesis_state.Statement
 import Registered.X86_64.lantern_is_valid_genesis_state.Axioms
+import Registered.X86_64.lantern_append_withdrawal.Statement
+import Registered.X86_64.lantern_append_withdrawal.Axioms
+import Registered.X86_64.lantern_append_address_withdrawal.Statement
+import Registered.X86_64.lantern_append_address_withdrawal.Axioms
 import Registered.X86_64.lantern_get_balance_after_withdrawals.Statement
 import Registered.X86_64.lantern_get_balance_after_withdrawals.Axioms
 import Registered.X86_64.lantern_initiate_builder_exit.Statement

@@ -188,6 +188,10 @@ import Registered.RISCV64.lantern_get_max_payload_gas_limit.Statement
 import Registered.RISCV64.lantern_get_max_payload_gas_limit.Axioms
 import Registered.RISCV64.lantern_is_valid_genesis_state.Statement
 import Registered.RISCV64.lantern_is_valid_genesis_state.Axioms
+import Registered.RISCV64.lantern_append_withdrawal.Statement
+import Registered.RISCV64.lantern_append_withdrawal.Axioms
+import Registered.RISCV64.lantern_append_address_withdrawal.Statement
+import Registered.RISCV64.lantern_append_address_withdrawal.Axioms
 import Registered.RISCV64.lantern_get_balance_after_withdrawals.Statement
 import Registered.RISCV64.lantern_get_balance_after_withdrawals.Axioms
 import Registered.RISCV64.lantern_initiate_builder_exit.Statement

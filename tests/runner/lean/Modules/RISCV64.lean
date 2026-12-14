@@ -18,6 +18,8 @@ import LanternModels.RISCV64.lantern_app_name_isImage
 import LanternModels.RISCV64.lantern_app_numberImage
 import LanternModels.RISCV64.lantern_app_spaceImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
+import LanternModels.RISCV64.lantern_append_address_withdrawalImage
+import LanternModels.RISCV64.lantern_append_withdrawalImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_builder_findImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -269,6 +271,9 @@ import LanternProofs.RISCV64.UpgradeBuilderCount.Replay
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Program
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Replay
+import LanternProofs.RISCV64.WithdrawalAppend
+import LanternProofs.RISCV64.WithdrawalAppend.Program
+import LanternProofs.RISCV64.WithdrawalAppend.Replay
 import LanternProofs.RISCV64.lantern_add_flag.Equal
 import LanternProofs.RISCV64.lantern_all_zero.Decode
 import LanternProofs.RISCV64.lantern_all_zero.Equal
@@ -322,6 +327,8 @@ import LanternProofs.RISCV64.lantern_app_store_slot.Loop
 import LanternProofs.RISCV64.lantern_app_store_slot.Replay
 import LanternProofs.RISCV64.lantern_app_store_slot.Retire
 import LanternProofs.RISCV64.lantern_app_store_slot.Witness
+import LanternProofs.RISCV64.lantern_append_address_withdrawal.Equal
+import LanternProofs.RISCV64.lantern_append_withdrawal.Equal
 import LanternProofs.RISCV64.lantern_base64url.Decode
 import LanternProofs.RISCV64.lantern_base64url.Equal
 import LanternProofs.RISCV64.lantern_base64url.Loop

@@ -384,6 +384,7 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 
 ### Returns
 
+- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index would exceed the u64 range.
 - `LANTERN_OK`: `out` holds the result.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
 - `LANTERN_INVALID_VALIDATOR_INDEX`: a pending withdrawal names no validator.
@@ -394,6 +395,10 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
 
+### Function does
+
+- Processes eligible pending partial withdrawals in order and reports the sweep result in `out`.
+
 ### Function never
 
 - Makes an OS call.
@@ -401,7 +406,7 @@ lantern_get_pending_partial_withdrawals(state, withdrawal_index, prior_withdrawa
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -432,6 +437,7 @@ lantern_get_validators_sweep_withdrawals(state, withdrawal_index, prior_withdraw
 
 ### Returns
 
+- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index would exceed the u64 range.
 - `LANTERN_OK`: `out` holds the result.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
 - `LANTERN_INVALID_VALIDATOR_INDEX`: next_withdrawal_validator_index names no validator.
@@ -453,7 +459,7 @@ lantern_get_validators_sweep_withdrawals(state, withdrawal_index, prior_withdraw
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -751,6 +757,7 @@ lantern_get_builder_withdrawals(state, withdrawal_index, prior_withdrawals, out)
 
 ### Returns
 
+- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index would exceed the u64 range.
 - `LANTERN_OK`: `out` holds the result.
 - `LANTERN_INVALID_WITHDRAWALS_LIMIT`: prior_withdrawals is above MAX_WITHDRAWALS_PER_PAYLOAD - 1.
 
@@ -769,7 +776,7 @@ lantern_get_builder_withdrawals(state, withdrawal_index, prior_withdrawals, out)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -863,6 +870,7 @@ lantern_get_builders_sweep_withdrawals(state, withdrawal_index, prior_withdrawal
 
 ### Returns
 
+- `LANTERN_INVALID_OVERFLOW` if the next withdrawal index would exceed the u64 range.
 - `LANTERN_OK`: `out` holds the result.
 - `LANTERN_BUFFER_TOO_SMALL`: scratch is short.
 - `LANTERN_INVALID_VALIDATOR_INDEX`: next_withdrawal_builder_index names no builder.
@@ -885,7 +893,7 @@ lantern_get_builders_sweep_withdrawals(state, withdrawal_index, prior_withdrawal
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -5920,7 +5928,7 @@ Appends a Withdrawal to a Withdrawals value.
 ### Signature
 
 ```
-lantern_append_withdrawal(withdrawals, index, validator_index, validator, amount)
+lantern_append_withdrawal(withdrawals, index, validator_index, validator, amount) -> status
 ```
 
 ### Arguments
@@ -5928,18 +5936,20 @@ lantern_append_withdrawal(withdrawals, index, validator_index, validator, amount
 | Name | Role | Type |
 |---|---|---|
 | `withdrawals` | state | `Withdrawals` value |
-| `index` | input | u64 in a register |
-| `validator_index` | input | u64 in a register |
+| `index` | input | u64 |
+| `validator_index` | input | u64 |
 | `validator` | input | `Validator` |
-| `amount` | input | u64 in a register |
+| `amount` | input | u64 |
 
 ### Caller must
 
-- `withdrawals` has room for one more entry.
+- Supply a live, exclusively owned, eight-byte-aligned `withdrawals` list. Its public count at offset 16 is below the preset limit. The independently known extent includes the 24-byte header and one additional 48-byte row after the live rows.
+- Supply eight-byte-aligned u64 inputs and a separate 128-byte `Validator` aligned to eight bytes. These inputs are readable, stable and disjoint from the entire list. The public index and count agree with the input bytes.
 
 ### Function does
 
-- Appends Withdrawal(index, validator_index, the execution address of `validator`'s withdrawal credentials, amount).
+- Returns `LANTERN_INVALID_OVERFLOW` without changing the list when `index` is the maximum u64.
+- Otherwise returns `LANTERN_OK`, increments the count, zeros the four bytes following the address and leaves bytes outside the new row and count unchanged. On success it appends Withdrawal(index, validator_index, the execution address of `validator`'s withdrawal credentials, amount).
 
 ### Function never
 
@@ -5950,6 +5960,7 @@ lantern_append_withdrawal(withdrawals, index, validator_index, validator, amount
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Uses at most 24 modeled instructions on x86-64, 23 on ARM64 and 58 on RISC-V.
 
 ### ABI
 
@@ -5957,6 +5968,16 @@ lantern_append_withdrawal(withdrawals, index, validator_index, validator, amount
 - Symbol: `lantern_append_withdrawal`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `withdrawals`, `index`, `validator_index`, `validator`, `amount`.
+- All five arguments are pointers. Returns status in rax, x0 or a0 respectively.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppendWithdrawal.lean) uses [ETHLIB withdrawal append](../../lean/Reference/LanternReference/WithdrawalAppend.lean) with checked index arithmetic. All inputs and results are public. The caller controls preparation and invocation timing, keeps buffers valid and supplies the stated capacity.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_append_withdrawal/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_append_withdrawal/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_append_withdrawal/Statement.lean) cover the new row, count, overflow rollback, frame, traces and resource bounds.
+- The [linked checker](../../tests/runner/check_withdrawal_append_linked.py) covers Capella through Gloas and checks direct calls, scalar argument spills and status branches. The [vectors](../../tests/generator/append_withdrawal.py) check [ETHLIB results](../../tests/runner/lean/AppendWithdrawalVectors.lean) and [guarded binary execution](../../tests/runner/append_withdrawal.c).
 
 ## Function `lantern_append_address_withdrawal`
 
@@ -5965,7 +5986,7 @@ Appends a Withdrawal with a given 20-byte address to a Withdrawals value.
 ### Signature
 
 ```
-lantern_append_address_withdrawal(withdrawals, index, validator_index, address, amount)
+lantern_append_address_withdrawal(withdrawals, index, validator_index, address, amount) -> status
 ```
 
 ### Arguments
@@ -5973,18 +5994,20 @@ lantern_append_address_withdrawal(withdrawals, index, validator_index, address, 
 | Name | Role | Type |
 |---|---|---|
 | `withdrawals` | state | `Withdrawals` value |
-| `index` | input | u64 in a register |
-| `validator_index` | input | u64 in a register |
+| `index` | input | u64 |
+| `validator_index` | input | u64 |
 | `address` | input | 20 bytes |
-| `amount` | input | u64 in a register |
+| `amount` | input | u64 |
 
 ### Caller must
 
-- `withdrawals` has room for one more entry.
+- Supply a live, exclusively owned, eight-byte-aligned `withdrawals` list. Its public count at offset 16 is below the preset limit. The independently known extent includes the 24-byte header and one additional 48-byte row after the live rows.
+- Supply eight-byte-aligned u64 inputs and a separate 128-byte `Validator` aligned to eight bytes. These inputs are readable, stable and disjoint from the entire list. The public index and count agree with the input bytes.
 
 ### Function does
 
-- Appends Withdrawal(index, validator_index, address, amount), with the 4 padding bytes after the address zero.
+- Returns `LANTERN_INVALID_OVERFLOW` without changing the list when `index` is the maximum u64.
+- Otherwise returns `LANTERN_OK`, increments the count, zeros the four bytes following the address and leaves bytes outside the new row and count unchanged. On success it appends Withdrawal(index, validator_index, address, amount), with the 4 padding bytes after the address zero.
 
 ### Function never
 
@@ -5995,6 +6018,7 @@ lantern_append_address_withdrawal(withdrawals, index, validator_index, address, 
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Uses at most 24 modeled instructions on x86-64, 23 on ARM64 and 58 on RISC-V.
 
 ### ABI
 
@@ -6002,6 +6026,16 @@ lantern_append_address_withdrawal(withdrawals, index, validator_index, address, 
 - Symbol: `lantern_append_address_withdrawal`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `withdrawals`, `index`, `validator_index`, `address`, `amount`.
+- All five arguments are pointers. Returns status in rax, x0 or a0 respectively.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppendAddressWithdrawal.lean) uses [ETHLIB withdrawal append](../../lean/Reference/LanternReference/WithdrawalAppend.lean) with checked index arithmetic. All inputs and results are public. The caller controls preparation and invocation timing, keeps buffers valid and supplies the stated capacity.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_append_address_withdrawal/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_append_address_withdrawal/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_append_address_withdrawal/Statement.lean) cover the new row, count, overflow rollback, frame, traces and resource bounds.
+- The [linked checker](../../tests/runner/check_withdrawal_append_linked.py) covers Capella through Gloas and checks direct calls, scalar argument spills and status branches. The [vectors](../../tests/generator/append_address_withdrawal.py) check [ETHLIB results](../../tests/runner/lean/AppendAddressWithdrawalVectors.lean) and [guarded binary execution](../../tests/runner/append_address_withdrawal.c).
 
 ## Function `lantern_concat_withdrawals`
 

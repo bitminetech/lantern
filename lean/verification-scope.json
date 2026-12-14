@@ -3321,6 +3321,78 @@
           ]
         }
       },
+      "lantern_append_withdrawal": {
+        "contract": "Lantern.Reference.AppendWithdrawal",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_append_withdrawal.equal",
+          "step_bound": "Lantern.X86_64.lantern_append_withdrawal.stepBound",
+          "machine": "Lantern.X86_64.lantern_append_withdrawal.machine",
+          "public_trace": "Lantern.X86_64.lantern_append_withdrawal.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_append_withdrawal.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_append_withdrawal.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_append_withdrawal.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_append_withdrawal.equal",
+          "step_bound": "Lantern.ARM64.lantern_append_withdrawal.stepBound",
+          "machine": "Lantern.ARM64.lantern_append_withdrawal.machine",
+          "public_trace": "Lantern.ARM64.lantern_append_withdrawal.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_append_withdrawal.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_append_withdrawal.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_append_withdrawal.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_append_withdrawal.equal",
+          "step_bound": "Lantern.RISCV64.lantern_append_withdrawal.stepBound",
+          "machine": "Lantern.RISCV64.lantern_append_withdrawal.machine",
+          "public_trace": "Lantern.RISCV64.lantern_append_withdrawal.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_append_withdrawal.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_append_withdrawal.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_append_withdrawal.Equal"
+          ]
+        }
+      },
+      "lantern_append_address_withdrawal": {
+        "contract": "Lantern.Reference.AppendAddressWithdrawal",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_append_address_withdrawal.equal",
+          "step_bound": "Lantern.X86_64.lantern_append_address_withdrawal.stepBound",
+          "machine": "Lantern.X86_64.lantern_append_address_withdrawal.machine",
+          "public_trace": "Lantern.X86_64.lantern_append_address_withdrawal.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_append_address_withdrawal.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_append_address_withdrawal.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_append_address_withdrawal.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_append_address_withdrawal.equal",
+          "step_bound": "Lantern.ARM64.lantern_append_address_withdrawal.stepBound",
+          "machine": "Lantern.ARM64.lantern_append_address_withdrawal.machine",
+          "public_trace": "Lantern.ARM64.lantern_append_address_withdrawal.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_append_address_withdrawal.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_append_address_withdrawal.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_append_address_withdrawal.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_append_address_withdrawal.equal",
+          "step_bound": "Lantern.RISCV64.lantern_append_address_withdrawal.stepBound",
+          "machine": "Lantern.RISCV64.lantern_append_address_withdrawal.machine",
+          "public_trace": "Lantern.RISCV64.lantern_append_address_withdrawal.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_append_address_withdrawal.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_append_address_withdrawal.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_append_address_withdrawal.Equal"
+          ]
+        }
+      },
       "lantern_get_balance_after_withdrawals": {
         "contract": "Lantern.Reference.GetBalanceAfterWithdrawals",
         "x86_64": {
