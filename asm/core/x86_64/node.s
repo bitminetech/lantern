@@ -6555,7 +6555,18 @@ LOCAL_FUNCTION lantern_node_request
     je      82f
     testq   $31, (L + ChunkHeader_length)(%rsp)     # by root
     jnz     90f
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 176)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (176 + NODE_CURRENT_SLOT_BYTES))
+    mov     %rax, (L + 176 + 8)(%rsp)
+    mov     Node_stream_bytes(%rbx), %rcx
+    mov     %rcx, (L + 176)(%rsp)
+    lea     (L + 176)(%rsp), %rdi
+    lea     (L + 176 + 32)(%rsp), %rsi
     call    lantern_node_max_blocks
+    mov     (L + 176 + 32)(%rsp), %rax
     shl     $5, %rax
     mov     (L + ChunkHeader_length)(%rsp), %rcx
     cmp     %rax, %rcx
@@ -6585,7 +6596,22 @@ LOCAL_FUNCTION lantern_node_request
     test    %rdx, %rdx
     jnz     90f
     mov     %rax, (L + 72)(%rsp)
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 176)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (176 + NODE_CURRENT_SLOT_BYTES))
+    mov     %rax, (L + 176 + 8)(%rsp)
+    mov     Node_stream_bytes(%rbx), %rcx
+    mov     %rcx, (L + 176)(%rsp)
+    mov     (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK)(%rbx), %rcx
+    mov     %rcx, (L + 176 + 16)(%rsp)
+    mov     (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA)(%rbx), %rcx
+    mov     %rcx, (L + 176 + 24)(%rsp)
+    lea     (L + 176)(%rsp), %rdi
+    lea     (L + 176 + 32)(%rsp), %rsi
     call    lantern_node_max_blobs
+    mov     (L + 176 + 32)(%rsp), %rax
     cmp     %rax, (L + 72)(%rsp)
     ja      90f
     mov     (L + ChunkHeader_length)(%rsp), %rax
@@ -6731,7 +6757,18 @@ LOCAL_FUNCTION lantern_node_request
     cmova   Node_backfill_slot(%rbx), %rax
     cmp     %rax, %r13
     jb      92b
-    call    lantern_node_max_blocks                 # at most the limit, and the room of the list
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 176)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (176 + NODE_CURRENT_SLOT_BYTES))
+    mov     %rax, (L + 176 + 8)(%rsp)
+    mov     Node_stream_bytes(%rbx), %rcx
+    mov     %rcx, (L + 176)(%rsp)
+    lea     (L + 176)(%rsp), %rdi
+    lea     (L + 176 + 32)(%rsp), %rsi
+    call    lantern_node_max_blocks
+    mov     (L + 176 + 32)(%rsp), %rax                 # at most the limit, and the room of the list
     mov     S10(%rsp), %rcx
     cmp     %rax, %rcx
     cmova   %rax, %rcx
@@ -6810,7 +6847,22 @@ LOCAL_FUNCTION lantern_node_request
     test    %rax, %rax
     jz      78f
     mov     %rax, (L + 72)(%rsp)
-    call    lantern_node_max_blobs                  # at most the limit: the slots whose sidecars it can hold
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 176)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (176 + NODE_CURRENT_SLOT_BYTES))
+    mov     %rax, (L + 176 + 8)(%rsp)
+    mov     Node_stream_bytes(%rbx), %rcx
+    mov     %rcx, (L + 176)(%rsp)
+    mov     (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK)(%rbx), %rcx
+    mov     %rcx, (L + 176 + 16)(%rsp)
+    mov     (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA)(%rbx), %rcx
+    mov     %rcx, (L + 176 + 24)(%rsp)
+    lea     (L + 176)(%rsp), %rdi
+    lea     (L + 176 + 32)(%rsp), %rsi
+    call    lantern_node_max_blobs
+    mov     (L + 176 + 32)(%rsp), %rax                  # at most the limit: the slots whose sidecars it can hold
     xor     %edx, %edx
     divq    (L + 72)(%rsp)
     mov     S10(%rsp), %rcx
@@ -7002,7 +7054,18 @@ LOCAL_FUNCTION lantern_node_request
 94: mov     S9(%rsp), %rax                  # BlocksByHead: the ancestry of beacon_root, from it, in descending slot order
     mov     32(%rax), %rax
     mov     %rax, (L + 168)(%rsp)
-    call    lantern_node_max_blocks                 # at most count, the limit, and the room of the list
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT (L + 176)
+    mov     %rax, %rdi
+    lea     Node_config(%rbx), %rsi
+    NODE_FORK (L + (176 + NODE_CURRENT_SLOT_BYTES))
+    mov     %rax, (L + 176 + 8)(%rsp)
+    mov     Node_stream_bytes(%rbx), %rcx
+    mov     %rcx, (L + 176)(%rsp)
+    lea     (L + 176)(%rsp), %rdi
+    lea     (L + 176 + 32)(%rsp), %rsi
+    call    lantern_node_max_blocks
+    mov     (L + 176 + 32)(%rsp), %rax                 # at most count, the limit, and the room of the list
     cmp     (L + 168)(%rsp), %rax
     jae     941f
     mov     %rax, (L + 168)(%rsp)
@@ -7466,56 +7529,51 @@ LOCAL_FUNCTION lantern_node_request
     LEAVE (NODE_FORK_LOCALS + 176 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_request
 
-/*
- * rax = the blocks one request may name: MAX_REQUEST_BLOCKS_DENEB from deneb on, else
- * MAX_REQUEST_BLOCKS, of the fork of the store's slot; at most the BufferIds a stream's list
- * holds. Uses rcx, rdx, rdi, rsi.
+/* Select between the two block request limits at the current fork.
+ * The input contains the stream stride and fork number.
+ * Store the capped count in a separate word and return LANTERN_OK.
  */
 LOCAL_FUNCTION lantern_node_max_blocks
-    FRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (0)
-    mov     %rax, %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     $REQUEST_BLOCKS_LIMIT, %ecx
-    mov     $REQUEST_BLOCKS_LIMIT_DENEB, %edx
-    cmp     $FORK_DENEB, %rax
-    cmovae  %rdx, %rcx
-    mov     Node_stream_bytes(%rbx), %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
     sub     $NodeStream__fixed, %rax
     shr     $3, %rax
-    cmp     %rax, %rcx
-    cmovb   %rcx, %rax
-    UNFRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-END_FUNCTION lantern_node_max_blocks
-
-/*
- * rax = the blob sidecars one response may hold: MAX_REQUEST_BLOCKS_DENEB times
- * MAX_BLOBS_PER_BLOCK (deneb) or MAX_BLOBS_PER_BLOCK_ELECTRA (electra and later) of the fork of
- * the store's slot; at most the BufferIds a stream's list holds. Uses rcx, rdx, rsi, rdi.
- */
-LOCAL_FUNCTION lantern_node_max_blobs
-    FRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (0)
-    mov     %rax, %rdi
-    lea     Node_config(%rbx), %rsi
-    NODE_FORK (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK)(%rbx), %rcx
-    cmp     $FORK_ELECTRA, %rax
-    jb      1f
-    mov     (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA)(%rbx), %rcx
-1:  mov     $REQUEST_BLOCKS_LIMIT_DENEB, %eax
-    mul     %rcx
-    jnc     2f
-    mov     $-1, %rax
-2:  mov     Node_stream_bytes(%rbx), %rcx
-    sub     $NodeStream__fixed, %rcx
-    shr     $3, %rcx
+    mov     8(%rdi), %rdx
+    mov     $REQUEST_BLOCKS_LIMIT, %ecx
+    cmp     $FORK_DENEB, %rdx
+    mov     $REQUEST_BLOCKS_LIMIT_DENEB, %edx
+    cmovae  %rdx, %rcx
     cmp     %rcx, %rax
     cmova   %rcx, %rax
-    UNFRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
+END_FUNCTION lantern_node_max_blocks
+
+/* Select between the two per-block blob limits from Config at the current fork.
+ * The input contains the stream stride and fork number followed by the two limits.
+ * Store the capped count in a separate word and return LANTERN_OK.
+ * Compare in units of 128 before selecting the shifted count, so overflow cannot reduce the cap.
+ */
+LOCAL_FUNCTION lantern_node_max_blobs
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    sub     $NodeStream__fixed, %rax
+    shr     $3, %rax
+    mov     8(%rdi), %rdx
+    mov     16(%rdi), %rcx
+    mov     24(%rdi), %rdi
+    cmp     $FORK_ELECTRA, %rdx
+    cmovae  %rdi, %rcx
+    mov     %rax, %rdx
+    shr     $7, %rdx
+    mov     %rcx, %rdi
+    shl     $7, %rdi
+    cmp     %rcx, %rdx
+    cmovae  %rdi, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_max_blobs
 
 /* Bound the number of column IDs by the stream list and the Deneb

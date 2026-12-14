@@ -104,6 +104,8 @@ import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
 import LanternModels.ARM64.lantern_node_forkImage
+import LanternModels.ARM64.lantern_node_max_blobsImage
+import LanternModels.ARM64.lantern_node_max_blocksImage
 import LanternModels.ARM64.lantern_node_max_columnsImage
 import LanternModels.ARM64.lantern_node_max_payloadsImage
 import LanternModels.ARM64.lantern_node_pendingImage
@@ -345,6 +347,8 @@ import LanternProofs.ARM64.lantern_node_eth1_reach.Equal
 import LanternProofs.ARM64.lantern_node_fork.Equal
 import LanternProofs.ARM64.lantern_node_fork.Model
 import LanternProofs.ARM64.lantern_node_fork.Placement
+import LanternProofs.ARM64.lantern_node_max_blobs.Equal
+import LanternProofs.ARM64.lantern_node_max_blocks.Equal
 import LanternProofs.ARM64.lantern_node_max_columns.Equal
 import LanternProofs.ARM64.lantern_node_max_payloads.Equal
 import LanternProofs.ARM64.lantern_node_pending.Body

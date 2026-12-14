@@ -244,6 +244,10 @@ import Registered.ARM64.lantern_api_builder_status.Statement
 import Registered.ARM64.lantern_api_builder_status.Axioms
 import Registered.ARM64.lantern_api_pending_kind.Statement
 import Registered.ARM64.lantern_api_pending_kind.Axioms
+import Registered.ARM64.lantern_node_max_blobs.Statement
+import Registered.ARM64.lantern_node_max_blobs.Axioms
+import Registered.ARM64.lantern_node_max_blocks.Statement
+import Registered.ARM64.lantern_node_max_blocks.Axioms
 import Registered.ARM64.lantern_node_max_columns.Statement
 import Registered.ARM64.lantern_node_max_columns.Axioms
 import Registered.ARM64.lantern_node_max_payloads.Statement

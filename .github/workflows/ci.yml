@@ -156,6 +156,7 @@ jobs:
           python3 -I tests/generator/seen_root_room.py "$vectors/seen-root-room.csv"
           python3 -I tests/generator/app_line_clear.py "$vectors/app-line-clear.csv"
           python3 -I tests/generator/app_line_start.py "$vectors/app-line-start.csv"
+          python3 -I tests/generator/node_fork_limit.py "$vectors/node-fork-limit.csv"
           python3 -I tests/generator/node_request_limit.py "$vectors/node-request-limit.csv"
           python3 -I tests/generator/node_eth1_reach.py "$vectors/node-eth1-reach.csv"
           python3 -I tests/generator/seen_bits_room.py "$vectors/seen-bits-room.csv"
@@ -169,12 +170,13 @@ jobs:
           sh tests/runner/seen_root_room_reference.sh "$vectors/seen-root-room.csv" > "$vectors/seen-root-room-reference.txt"
           sh tests/runner/app_line_clear_reference.sh "$vectors/app-line-clear.csv" > "$vectors/app-line-clear-reference.txt"
           sh tests/runner/app_line_start_reference.sh "$vectors/app-line-start.csv" > "$vectors/app-line-start-reference.txt"
+          sh tests/runner/node_fork_limit_reference.sh "$vectors/node-fork-limit.csv" > "$vectors/node-fork-limit-reference.txt"
           sh tests/runner/node_request_limit_reference.sh "$vectors/node-request-limit.csv" > "$vectors/node-request-limit-reference.txt"
           sh tests/runner/node_eth1_reach_reference.sh "$vectors/node-eth1-reach.csv" > "$vectors/node-eth1-reach-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
           sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-eth1-reach-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/node-eth1-reach-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -379,6 +381,7 @@ jobs:
             sh tests/runner/seen_root_room.sh bind "$1" > "$dir/seen-root-room-bindings.jsonl"
             sh tests/runner/app_line_clear.sh bind "$1" > "$dir/app-line-clear-bindings.jsonl"
             sh tests/runner/app_line_start.sh bind "$1" > "$dir/app-line-start-bindings.jsonl"
+            sh tests/runner/node_fork_limit.sh bind "$1" > "$dir/node-fork-limit-bindings.jsonl"
             sh tests/runner/node_request_limit.sh bind "$1" > "$dir/node-request-limit-bindings.jsonl"
             sh tests/runner/node_eth1_reach.sh bind "$1" > "$dir/node-eth1-reach-bindings.jsonl"
             sh tests/runner/seen_bits_room.sh bind "$1" > "$dir/seen-bits-room-bindings.jsonl"
@@ -388,6 +391,7 @@ jobs:
             sh tests/runner/seen_root_room.sh build "$1"
             sh tests/runner/app_line_clear.sh build "$1"
             sh tests/runner/app_line_start.sh build "$1"
+            sh tests/runner/node_fork_limit.sh build "$1"
             sh tests/runner/node_request_limit.sh build "$1"
             sh tests/runner/node_eth1_reach.sh build "$1"
             sh tests/runner/seen_bits_room.sh build "$1"
@@ -466,6 +470,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room
             build/linux-${{ matrix.isa }}/app-line-clear
             build/linux-${{ matrix.isa }}/app-line-start
+            build/linux-${{ matrix.isa }}/node-fork-limit
             build/linux-${{ matrix.isa }}/node-request-limit
             build/linux-${{ matrix.isa }}/node-eth1-reach
             build/linux-${{ matrix.isa }}/seen-bits-room
@@ -476,7 +481,9 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room.bin
             build/linux-${{ matrix.isa }}/app-line-clear-*.bin
             build/linux-${{ matrix.isa }}/app-line-start-*.bin
+            build/linux-${{ matrix.isa }}/node-max-blobs-*.bin
             build/linux-${{ matrix.isa }}/node-max-columns-*.bin
+            build/linux-${{ matrix.isa }}/node-max-blocks-*.bin
             build/linux-${{ matrix.isa }}/node-max-payloads-*.bin
             build/linux-${{ matrix.isa }}/node-eth1-reach-*.bin
             build/linux-${{ matrix.isa }}/seen-bits-room.bin
@@ -486,6 +493,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/linux-${{ matrix.isa }}/node-fork-limit-bindings.jsonl
             build/linux-${{ matrix.isa }}/node-request-limit-bindings.jsonl
             build/linux-${{ matrix.isa }}/node-eth1-reach-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
@@ -555,6 +563,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room.exe
             build/windows-${{ matrix.isa }}/app-line-clear.exe
             build/windows-${{ matrix.isa }}/app-line-start.exe
+            build/windows-${{ matrix.isa }}/node-fork-limit.exe
             build/windows-${{ matrix.isa }}/node-request-limit.exe
             build/windows-${{ matrix.isa }}/node-eth1-reach.exe
             build/windows-${{ matrix.isa }}/seen-bits-room.exe
@@ -565,7 +574,9 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room.bin
             build/windows-${{ matrix.isa }}/app-line-clear-*.bin
             build/windows-${{ matrix.isa }}/app-line-start-*.bin
+            build/windows-${{ matrix.isa }}/node-max-blobs-*.bin
             build/windows-${{ matrix.isa }}/node-max-columns-*.bin
+            build/windows-${{ matrix.isa }}/node-max-blocks-*.bin
             build/windows-${{ matrix.isa }}/node-max-payloads-*.bin
             build/windows-${{ matrix.isa }}/node-eth1-reach-*.bin
             build/windows-${{ matrix.isa }}/seen-bits-room.bin
@@ -575,6 +586,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/windows-${{ matrix.isa }}/node-fork-limit-bindings.jsonl
             build/windows-${{ matrix.isa }}/node-request-limit-bindings.jsonl
             build/windows-${{ matrix.isa }}/node-eth1-reach-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
@@ -787,6 +799,7 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/node_fork_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-fork-limit.csv"
           sh tests/runner/node_request_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-request-limit.csv"
           sh tests/runner/node_eth1_reach.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-eth1-reach.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
@@ -1184,6 +1197,7 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/node_fork_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-fork-limit.csv"
           sh tests/runner/node_request_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-request-limit.csv"
           sh tests/runner/node_eth1_reach.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-eth1-reach.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
@@ -1457,6 +1471,7 @@ jobs:
           sh tests/runner/seen_root_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-root-room-bindings.jsonl"
           sh tests/runner/app_line_clear.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-clear-bindings.jsonl"
           sh tests/runner/app_line_start.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-start-bindings.jsonl"
+          sh tests/runner/node_fork_limit.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-fork-limit-bindings.jsonl"
           sh tests/runner/node_request_limit.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-request-limit-bindings.jsonl"
           sh tests/runner/node_eth1_reach.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-eth1-reach-bindings.jsonl"
           sh tests/runner/seen_bits_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-bits-room-bindings.jsonl"
@@ -1466,6 +1481,7 @@ jobs:
           sh tests/runner/seen_root_room.sh build "$target"
           sh tests/runner/app_line_clear.sh build "$target"
           sh tests/runner/app_line_start.sh build "$target"
+          sh tests/runner/node_fork_limit.sh build "$target"
           sh tests/runner/node_request_limit.sh build "$target"
           sh tests/runner/node_eth1_reach.sh build "$target"
           sh tests/runner/seen_bits_room.sh build "$target"
@@ -1484,6 +1500,7 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/node_fork_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-fork-limit.csv"
           sh tests/runner/node_request_limit.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-request-limit.csv"
           sh tests/runner/node_eth1_reach.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-eth1-reach.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
@@ -1511,6 +1528,7 @@ jobs:
             build/macos-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/macos-${{ matrix.isa }}/node-fork-limit-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-request-limit-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-eth1-reach-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-bits-room-bindings.jsonl

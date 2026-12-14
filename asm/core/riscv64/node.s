@@ -6595,7 +6595,17 @@ LOCAL_FUNCTION lantern_node_request
     ld      t0, (L + ChunkHeader_length)(sp)        # by root
     andi    t0, t0, 31
     bnez    t0, 90f
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 208)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
+    sd      a0, (L + 208 + 8)(sp)
+    ld      t0, Node_stream_bytes(s1)
+    sd      t0, (L + 208)(sp)
+    addi    a0, sp, (L + 208)
+    addi    a1, sp, (L + 208 + 32)
     call    lantern_node_max_blocks
+    ld      a0, (L + 208 + 32)(sp)
     slli    a0, a0, 5
     ld      t0, (L + ChunkHeader_length)(sp)
     bgtu    t0, a0, 90f
@@ -6621,7 +6631,21 @@ LOCAL_FUNCTION lantern_node_request
     bnez    t2, 90f
     divu    t0, t0, t1
     sd      t0, (L + 72)(sp)
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 208)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
+    sd      a0, (L + 208 + 8)(sp)
+    ld      t0, Node_stream_bytes(s1)
+    sd      t0, (L + 208)(sp)
+    ld      t0, (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK)(s1)
+    sd      t0, (L + 208 + 16)(sp)
+    ld      t0, (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA)(s1)
+    sd      t0, (L + 208 + 24)(sp)
+    addi    a0, sp, (L + 208)
+    addi    a1, sp, (L + 208 + 32)
     call    lantern_node_max_blobs
+    ld      a0, (L + 208 + 32)(sp)
     ld      t0, (L + 72)(sp)
     bgtu    t0, a0, 90f
     ld      s7, (L + ChunkHeader_length)(sp)
@@ -6756,7 +6780,17 @@ LOCAL_FUNCTION lantern_node_request
     bleu    t0, t1, 601f
     mv      t0, t1
 601: bltu   s7, t0, 92b
-    call    lantern_node_max_blocks                 # at most the limit, and the room of the list
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 208)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
+    sd      a0, (L + 208 + 8)(sp)
+    ld      t0, Node_stream_bytes(s1)
+    sd      t0, (L + 208)(sp)
+    addi    a0, sp, (L + 208)
+    addi    a1, sp, (L + 208 + 32)
+    call    lantern_node_max_blocks
+    ld      a0, (L + 208 + 32)(sp)                 # at most the limit, and the room of the list
     bleu    s10, a0, 65f
     mv      s10, a0
 65: add     t0, s7, s10                     # the end slot
@@ -6828,7 +6862,21 @@ LOCAL_FUNCTION lantern_node_request
     mv      t0, t1
 1651: beqz   t0, 78f
     sd      t0, (L + 72)(sp)
-    call    lantern_node_max_blobs                  # at most the limit: the slots whose sidecars it can hold
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 208)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
+    sd      a0, (L + 208 + 8)(sp)
+    ld      t0, Node_stream_bytes(s1)
+    sd      t0, (L + 208)(sp)
+    ld      t0, (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK)(s1)
+    sd      t0, (L + 208 + 16)(sp)
+    ld      t0, (Node_config + CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA)(s1)
+    sd      t0, (L + 208 + 24)(sp)
+    addi    a0, sp, (L + 208)
+    addi    a1, sp, (L + 208 + 32)
+    call    lantern_node_max_blobs
+    ld      a0, (L + 208 + 32)(sp)                  # at most the limit: the slots whose sidecars it can hold
     ld      t0, (L + 72)(sp)
     divu    t0, a0, t0
     bleu    s10, t0, 1652f
@@ -7006,7 +7054,17 @@ LOCAL_FUNCTION lantern_node_request
     LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 94: ld      t0, 32(s9)                      # BlocksByHead: the ancestry of beacon_root, from it, in descending slot order
     sd      t0, (L + 184)(sp)
-    call    lantern_node_max_blocks                 # at most count, the limit, and the room of the list
+    mv      a0, s2
+    NODE_CURRENT_SLOT (L + 208)
+    addi    a1, s1, Node_config
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
+    sd      a0, (L + 208 + 8)(sp)
+    ld      t0, Node_stream_bytes(s1)
+    sd      t0, (L + 208)(sp)
+    addi    a0, sp, (L + 208)
+    addi    a1, sp, (L + 208 + 32)
+    call    lantern_node_max_blocks
+    ld      a0, (L + 208 + 32)(sp)                 # at most count, the limit, and the room of the list
     ld      t0, (L + 184)(sp)
     bgeu    a0, t0, 941f
     sd      a0, (L + 184)(sp)
@@ -7461,56 +7519,54 @@ LOCAL_FUNCTION lantern_node_request
     LEAVE (NODE_FORK_LOCALS + 208 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_request
 
-/*
- * a0 = the blocks one request may name: MAX_REQUEST_BLOCKS_DENEB from deneb on, else
- * MAX_REQUEST_BLOCKS, of the fork of the store's slot; at most the BufferIds a stream's list
- * holds. Uses t0-t3, a7.
+/* Select between the two block request limits at the current fork.
+ * The input contains the stream stride and fork number.
+ * Store the capped count in a separate word and return LANTERN_OK.
  */
 LOCAL_FUNCTION lantern_node_max_blocks
-    FRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (0)
-    addi    a1, s1, Node_config
-    NODE_FORK (0 + NODE_CURRENT_SLOT_BYTES)
-    li      t0, REQUEST_BLOCKS_LIMIT
-    li      t1, FORK_DENEB
-    bltu    a0, t1, 1f
-    li      t0, REQUEST_BLOCKS_LIMIT_DENEB
-1:  ld      t1, Node_stream_bytes(s1)
-    addi    t1, t1, -NodeStream__fixed
-    srli    t1, t1, 3
-    mv      a0, t0
-    bleu    t0, t1, 2f
-    mv      a0, t1
-2:  UNFRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-END_FUNCTION lantern_node_max_blocks
-
-/*
- * a0 = the blob sidecars one response may hold: MAX_REQUEST_BLOCKS_DENEB times
- * MAX_BLOBS_PER_BLOCK (deneb) or MAX_BLOBS_PER_BLOCK_ELECTRA (electra and later) of the fork of
- * the store's slot; at most the BufferIds a stream's list holds. Uses t0-t2, a7.
- */
-LOCAL_FUNCTION lantern_node_max_blobs
-    FRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (0)
-    addi    a1, s1, Node_config
-    NODE_FORK (0 + NODE_CURRENT_SLOT_BYTES)
-    LDQ     t0, s1, Node_config + CONFIG_MAX_BLOBS_PER_BLOCK
-    li      t1, FORK_ELECTRA
-    bltu    a0, t1, 1f
-    LDQ     t0, s1, Node_config + CONFIG_MAX_BLOBS_PER_BLOCK_ELECTRA
-1:  li      t1, REQUEST_BLOCKS_LIMIT_DENEB
-    mulhu   t2, t0, t1
-    mul     a0, t0, t1
-    beqz    t2, 2f
-    li      a0, -1
-2:  ld      t0, Node_stream_bytes(s1)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
     addi    t0, t0, -NodeStream__fixed
     srli    t0, t0, 3
-    bleu    a0, t0, 3f
-    mv      a0, t0
-3:  UNFRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
+    ld      t1, 8(a0)
+    addi    t2, zero, REQUEST_BLOCKS_LIMIT
+    addi    a7, zero, FORK_DENEB
+    bltu    t1, a7, 1f
+    addi    t2, zero, REQUEST_BLOCKS_LIMIT_DENEB
+1:  bltu    t0, t2, 2f
+    addi    t0, t2, 0
+2:  sd      t0, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+END_FUNCTION lantern_node_max_blocks
+
+/* Select between the two per-block blob limits from Config at the current fork.
+ * The input contains the stream stride and fork number followed by the two limits.
+ * Store the capped count in a separate word and return LANTERN_OK.
+ * Compare in units of 128 before selecting the shifted count, so overflow cannot reduce the cap.
+ */
+LOCAL_FUNCTION lantern_node_max_blobs
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    addi    t0, t0, -NodeStream__fixed
+    srli    t0, t0, 3
+    ld      t1, 8(a0)
+    ld      t2, 16(a0)
+    addi    a7, zero, FORK_ELECTRA
+    bltu    t1, a7, 1f
+    ld      t2, 24(a0)
+1:  srli    t1, t0, 7
+    bltu    t1, t2, 2f
+    slli    t0, t2, 7
+2:  sd      t0, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
 END_FUNCTION lantern_node_max_blobs
 
 /* Bound the number of column IDs by the stream list and the Deneb
