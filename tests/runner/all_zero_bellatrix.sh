@@ -54,6 +54,13 @@ case $action in
             done
         done ;;
     run)
+        if [ -n "${ALL_ZERO_VECTOR_DIR:-}" ]; then
+            vectors=$ALL_ZERO_VECTOR_DIR
+        else
+            vectors=$(mktemp -d)
+            trap 'rm -rf "$vectors"' EXIT
+            python3 -I tests/generator/all_zero_vectors.py --directory "$vectors"
+        fi
         emulator=
         if [ "$os" = linux ]; then
             case "$isa:$(uname -m)" in
@@ -70,8 +77,8 @@ case $action in
                 printf '%s %s %s ' "$target" "$preset" "$variant"
                 binary=$build/all-zero-bellatrix-$preset$variant_suffix$suffix
                 chmod +x "$binary"
-                $emulator "$binary"
-                $emulator "$binary" "$build/all-zero-bellatrix-$preset.bin"
+                $emulator "$binary" "$vectors"
+                $emulator "$binary" "$vectors" "$build/all-zero-bellatrix-$preset.bin"
             done
         done ;;
     *) echo "Expected build or run" >&2; exit 2 ;;

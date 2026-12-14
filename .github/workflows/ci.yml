@@ -120,6 +120,18 @@ jobs:
           name: zero-deltas-reference
           path: ${{ runner.temp }}/zero-deltas-reference/
           if-no-files-found: error
+      - name: Replay the guarded Bellatrix all-zero vectors against Lean
+        run: |
+          vectors="$RUNNER_TEMP/all-zero-reference"
+          python3 -I tests/generator/all_zero_vectors.py --directory "$vectors"
+          sh tests/runner/all_zero_reference.sh "$vectors" > "$vectors/reference.txt"
+          (cd "$vectors" && sha256sum vectors-*.bin reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: all-zero-reference
+          path: ${{ runner.temp }}/all-zero-reference/
+          if-no-files-found: error
       - name: Generate and replay the Node builder vectors against Lean
         run: |
           vectors="$RUNNER_TEMP/node-builders-vectors"

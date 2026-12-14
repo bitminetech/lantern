@@ -43,7 +43,10 @@ enum {
     NODE_LENGTH = 8, NODE_ELEMENT_INDEX = 16, NODE_FIXED = 48, NODE_BYTES = 72,
     FIELD_MEM = 8, FIELD_FLAGS = 24, FIELD_BYTES = 32,
     BYTE_LIST = 4, BIT_LIST = 6, LIST = 8, CONTAINER = 9, VARIABLE = 1,
-    EXTRA_DATA_FIELD = 10, TRANSACTIONS_FIELD = 13, GUARD = 32, MAX_BODY = 0x400000
+    EXTRA_DATA_FIELD = 10, TRANSACTIONS_FIELD = 13, GUARD = 32, MAX_BODY = 0x400000,
+    RED_ZONE = 2 * GUARD + 8, CALLER_METADATA = 7 * 8,
+    SHARED_SPANS = 404 + 32 + 64, HEADER_SPANS = SHARED_SPANS + 32,
+    LEAF_METADATA = 5 * 8, LEAF_COUNT = 80, CALLER_COUNT = 79
 };
 
 static uint64_t get_word(const uint8_t *p) {
@@ -143,13 +146,11 @@ static int check_controls(struct abi_ctx *ctx, unsigned variant) {
 #endif
 }
 
-static int invoke(uintptr_t fn, const void *a, const void *b, int args, uint64_t expected, unsigned seed,
-                  uint64_t stack_limit) {
-    _Alignas(8) uint8_t out[2 * GUARD + 8], baseline[sizeof out];
-    const uint8_t paint = seed & 1 ? 0xa5 : 0x5a;
-    memset(out, paint, sizeof out);
-    memset(baseline, paint, sizeof baseline);
-    put_word(baseline + GUARD, expected);
+static int invoke(uintptr_t fn, const void *a, const void *b, int args,
+                  const uint8_t before[RED_ZONE], const uint8_t expected[RED_ZONE],
+                  unsigned seed, uint64_t stack_limit) {
+    _Alignas(8) uint8_t out[RED_ZONE];
+    memcpy(out, before, sizeof out);
     /* The empty span can use the output pointer. */
     if (!a) a = out + GUARD;
     struct abi_ctx ctx = {
@@ -165,22 +166,42 @@ static int invoke(uintptr_t fn, const void *a, const void *b, int args, uint64_t
     const uint64_t outgoing_arguments = 32;
 #endif
     if (controls && !ctx.fault && !ctx.status && ctx.stack <= stack_limit + outgoing_arguments &&
-        !memcmp(out, baseline, sizeof out))
+        !memcmp(out, expected, sizeof out))
         return 1;
     fprintf(stderr, "case %u: status=%llu flag=%llu expected=%llu ABI faults=%#llx stack=%llu controls=%d\n",
             seed, (unsigned long long)ctx.status, (unsigned long long)get_word(out + GUARD),
-            (unsigned long long)expected, (unsigned long long)ctx.fault,
+            (unsigned long long)get_word(expected + GUARD), (unsigned long long)ctx.fault,
             (unsigned long long)ctx.stack, controls);
     return 0;
 }
 
-static int call_merge(const void *state, const void *body, unsigned complete, unsigned first, unsigned seed) {
-    return invoke((uintptr_t)BELLATRIX(is_merge_transition_complete), state, NULL, 2, complete, seed, 128 + 8) &&
-           invoke((uintptr_t)BELLATRIX(is_merge_transition_block), state, body, 3, first, seed, 256 + 16) &&
-           invoke((uintptr_t)BELLATRIX(is_execution_enabled), state, body, 3, complete || first, seed, 368 + 24);
+static int call_merge(const void *state, const void *body, const uint8_t *record, unsigned seed) {
+    uint8_t before[RED_ZONE], expected[RED_ZONE];
+    memset(before, seed & 1 ? 0xa5 : 0x5a, sizeof before);
+    memcpy(expected, before, sizeof expected);
+    put_word(expected + GUARD, get_word(record + 8));
+    if (!invoke((uintptr_t)BELLATRIX(is_merge_transition_complete), state, NULL, 2,
+                before, expected, seed, 128 + 8)) return 0;
+    put_word(expected + GUARD, get_word(record + 16));
+    if (!invoke((uintptr_t)BELLATRIX(is_merge_transition_block), state, body, 3,
+                before, expected, seed, 256 + 16)) return 0;
+    put_word(expected + GUARD, get_word(record + 24));
+    return invoke((uintptr_t)BELLATRIX(is_execution_enabled), state, body, 3,
+                  before, expected, seed, 368 + 24);
 }
 
-static int caller_vectors(void) {
+static void copy_spans(uint8_t *value, const uint8_t *desc, const uint8_t *container,
+                       const uint8_t *bytes) {
+    const size_t starts[] = {0, 6, 11};
+    const size_t widths[] = {404, 32, 64};
+    for (size_t i = 0; i < 3; ++i) {
+        const size_t offset = get_word(field(desc, container, starts[i]) + FIELD_MEM);
+        memcpy(value + offset, bytes, widths[i]);
+        bytes += widths[i];
+    }
+}
+
+static int caller_vectors(FILE *vectors) {
     const uint8_t *st_desc = descriptor("BeaconState");
     const uint8_t *bo_desc = descriptor("BeaconBlockBody");
     if (!st_desc || !bo_desc) return 0;
@@ -194,51 +215,44 @@ static int caller_vectors(void) {
     if (get_word(hdr_node + NODE_LENGTH) != 14 || get_word(pay_node + NODE_LENGTH) != 14) return 0;
     uint8_t *state = malloc(MAX_BODY), *body = malloc(MAX_BODY);
     if (!state || !body) return 0;
-    size_t st_size = init_container(state, MAX_BODY, st_desc, st_index, hdr_index, 0);
-    size_t bo_size = init_container(body, MAX_BODY, bo_desc, bo_index, pay_index, 0);
-    if (!st_size || !bo_size) return 0;
-    uint8_t *header = state + get_word(state + hdr_off);
-    uint8_t *payload = body + get_word(body + pay_off);
-    const size_t header_size = get_word(header), payload_size = get_word(payload);
-    uint8_t old_header[1024], old_payload[1024];
-    if (header_size > sizeof old_header || payload_size > sizeof old_payload) return 0;
-    memcpy(old_header, header, header_size);
-    memcpy(old_payload, payload, payload_size);
-    unsigned step = 0;
-    if (!call_merge(state, body, 0, 0, step++)) return 0;
-    for (size_t i = 0; i < 14; ++i) {
-        if (i == EXTRA_DATA_FIELD) continue;
-        const size_t hd = get_word(field(st_desc, hdr_node, i) + FIELD_MEM);
-        const size_t py = get_word(field(bo_desc, pay_node, i) + FIELD_MEM);
-        const size_t widths[] = {32, 20, 32, 32, 256, 32, 8, 8, 8, 8, 0, 32, 32, 32};
-        for (size_t z = 0; z < 2; ++z) {
-            size_t h = hd + (z ? widths[i] - 1 : 0);
-            header[h] = 0x80;
-            if (!call_merge(state, body, 1, 0, step++)) return 0;
-            header[h] = 0;
-            if (i == TRANSACTIONS_FIELD) continue;
-            size_t p = py + (z ? widths[i] - 1 : 0);
-            payload[p] = 0x81;
-            if (!call_merge(state, body, 0, 1, step++)) return 0;
-            header[h] = 0x80;
-            if (!call_merge(state, body, 1, 0, step++)) return 0;
-            header[h] = payload[p] = 0;
-        }
+    if (!init_container(state, MAX_BODY, st_desc, st_index, hdr_index, 0) ||
+        !init_container(body, MAX_BODY, bo_desc, bo_index, pay_index, 0)) return 0;
+    unsigned header_case = 0, payload_case = 0;
+    for (unsigned step = 0; step < CALLER_COUNT; ++step) {
+        uint8_t record[CALLER_METADATA + HEADER_SPANS + SHARED_SPANS];
+        if (fread(record, 1, sizeof record, vectors) != sizeof record) return 0;
+        const uint64_t pad = get_word(record);
+        const uint64_t header_extra = get_word(record + 32);
+        const uint64_t payload_extra = get_word(record + 40);
+        const uint64_t transactions = get_word(record + 48);
+        if (pad > 1 || header_extra > 1 || payload_extra > 1 || transactions > 1 || (payload_extra && transactions)) return 0;
+        const unsigned next_header = (unsigned)header_extra;
+        const unsigned next_payload = (unsigned)(payload_extra + 2 * transactions);
+        if (header_case != next_header &&
+            !init_container(state, MAX_BODY, st_desc, st_index, hdr_index, next_header)) return 0;
+        if (payload_case != next_payload &&
+            !init_container(body, MAX_BODY, bo_desc, bo_index, pay_index, next_payload)) return 0;
+        header_case = next_header;
+        payload_case = next_payload;
+        uint8_t *header = state + get_word(state + hdr_off);
+        uint8_t *payload = body + get_word(body + pay_off);
+        copy_spans(header, st_desc, hdr_node, record + CALLER_METADATA);
+        copy_spans(payload, bo_desc, pay_node, record + CALLER_METADATA + HEADER_SPANS);
+        const size_t root = get_word(field(st_desc, hdr_node, TRANSACTIONS_FIELD) + FIELD_MEM);
+        memcpy(header + root, record + CALLER_METADATA + SHARED_SPANS, 32);
+        header[get_word(field(st_desc, hdr_node, 5) + FIELD_MEM) + 32] = pad ? 0xff : 0;
+        payload[get_word(field(bo_desc, pay_node, 5) + FIELD_MEM) + 32] = pad ? 0xff : 0;
+        uint8_t old_header[1024], old_payload[1024];
+        const size_t header_size = get_word(header), payload_size = get_word(payload);
+        if (header_size > sizeof old_header || payload_size > sizeof old_payload) return 0;
+        memcpy(old_header, header, header_size);
+        memcpy(old_payload, payload, payload_size);
+        if (!call_merge(state, body, record, step) || memcmp(header, old_header, header_size) ||
+            memcmp(payload, old_payload, payload_size)) return 0;
     }
-    const size_t pad = get_word(field(st_desc, hdr_node, 5) + FIELD_MEM) + 32;
-    header[pad] = payload[pad] = 0xff;
-    if (!call_merge(state, body, 0, 0, step++)) return 0;
-    header[pad] = payload[pad] = 0;
-    if (memcmp(header, old_header, header_size) || memcmp(payload, old_payload, payload_size)) return 0;
-    for (unsigned v = 1; v <= 2; ++v) {
-        if (!init_container(body, MAX_BODY, bo_desc, bo_index, pay_index, v)) return 0;
-        if (!call_merge(state, body, 0, 1, step++)) return 0;
-    }
-    if (!init_container(state, MAX_BODY, st_desc, st_index, hdr_index, 1)) return 0;
-    if (!call_merge(state, body, 1, 0, step++)) return 0;
     free(state);
     free(body);
-    printf("%u Bellatrix complete/block/enabled cases passed\n", step);
+    printf("%u Bellatrix complete/block/enabled cases passed\n", CALLER_COUNT);
     return 1;
 }
 
@@ -262,7 +276,8 @@ static int read_only(uint8_t *data, size_t size) {
 }
 #endif
 
-static int mapped_vectors(const char *path) {
+static int mapped_vectors(const char *path, FILE *vectors, size_t page) {
+    if (fseek(vectors, CALLER_COUNT * (CALLER_METADATA + HEADER_SPANS + SHARED_SPANS), SEEK_CUR)) return 0;
     uint8_t bytes[128];
     FILE *fp = fopen(path, "rb");
     if (!fp) return 0;
@@ -271,9 +286,6 @@ static int mapped_vectors(const char *path) {
     fclose(fp);
     if (!complete || !size) return 0;
 #if defined(_WIN32)
-    SYSTEM_INFO sys;
-    GetSystemInfo(&sys);
-    const size_t page = sys.dwPageSize;
     void *code = VirtualAlloc(NULL, page, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     uint8_t *data = VirtualAlloc(NULL, 3 * page, MEM_COMMIT | MEM_RESERVE, PAGE_NOACCESS);
     if (!code || !data) return 0;
@@ -282,7 +294,6 @@ static int mapped_vectors(const char *path) {
     if (!VirtualProtect(code, page, PAGE_EXECUTE_READ, &previous) ||
         !FlushInstructionCache(GetCurrentProcess(), code, size)) return 0;
 #else
-    const size_t page = (size_t)sysconf(_SC_PAGESIZE);
     void *code = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     uint8_t *data = mmap(NULL, 3 * page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (code == MAP_FAILED || data == MAP_FAILED) return 0;
@@ -290,41 +301,40 @@ static int mapped_vectors(const char *path) {
     __builtin___clear_cache(code, (char *)code + size);
     if (mprotect(code, page, PROT_READ | PROT_EXEC)) return 0;
 #endif
-    const size_t lengths[] = {0, 1, 7, 8, 9, 15, 16, 31, 32, 33, 64, 404, 511, 512, 513, 4096};
 #if defined(__x86_64__)
     const uint64_t stack_limit = 8;
 #else
     const uint64_t stack_limit = 0;
 #endif
-    unsigned step = 0;
-    for (size_t i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
-        const size_t n = lengths[i];
-        if (n > page) return 0;
-        uint8_t *p = data + 2 * page - ((n + 7) & ~(size_t)7);
-        for (unsigned permutation = 0; permutation < (n ? 5u : 1u); ++permutation) {
-            if (!writable(data + page, page)) return 0;
-            memset(data + page, 0xed, page);
-            memset(p, 0, n);
-            if (permutation == 1) p[0] = 0xff;
-            if (permutation == 2) p[n / 2] = 0x80;
-            if (permutation == 3) p[n - 1] = 1;
-            if (permutation == 4) for (size_t j = 0; j < n; ++j) p[j] = (uint8_t)(j * 127 + 93);
-            if (!read_only(data + page, page)) return 0;
-            uint64_t count = n;
-            if (!invoke((uintptr_t)code, p, &count, 3, !permutation, step++, stack_limit) || count != n) return 0;
-        }
+    const size_t length_slot = page + 8, output_slot = length_slot + 8;
+    const size_t image_size = output_slot + RED_ZONE;
+    uint8_t *before = malloc(image_size), *after = malloc(image_size);
+    if (!before || !after) return 0;
+    uint8_t *input = data + page;
+    for (unsigned step = 0; step < LEAF_COUNT; ++step) {
+        uint8_t record[LEAF_METADATA];
+        if (fread(record, 1, sizeof record, vectors) != sizeof record ||
+            fread(before, 1, image_size, vectors) != image_size ||
+            fread(after, 1, image_size, vectors) != image_size) return 0;
+        const uint64_t src = get_word(record), len = get_word(record + 8), out = get_word(record + 16);
+        const uint64_t n = get_word(record + 24), status = get_word(record + 32);
+        if ((src | len | out) % 8 || out != output_slot + GUARD || status != 0 ||
+            (len > page - 8 && len != length_slot) ||
+            (src <= page ? n > page - src : n || (src != length_slot && src != out)) ||
+            get_word(before + len) != n) return 0;
+        if (!writable(input, page)) return 0;
+        memcpy(input, before, page);
+        if (!read_only(input, page)) return 0;
+        uint64_t count = get_word(before + length_slot);
+        const void *length = len == length_slot ? (const void *)&count : input + len;
+        const void *span = src <= page ? (const void *)(input + src) : src == out ? NULL : &count;
+        if (!invoke((uintptr_t)code, span, length, 3, before + output_slot, after + output_slot,
+                    step, stack_limit) || count != get_word(after + length_slot) ||
+            memcmp(input, after, page)) return 0;
     }
-    if (!writable(data + page, page)) return 0;
-    uint8_t *p = data + page;
-    memset(p, 0, 32);
-    put_word(p, 32);
-    put_word(p + 24, 32);
-    if (!read_only(p, page)) return 0;
-    if (!invoke((uintptr_t)code, p, p, 3, 0, step++, stack_limit)) return 0;
-    if (!invoke((uintptr_t)code, p, p + 24, 3, 0, step++, stack_limit)) return 0;
-    uint64_t empty = 0;
-    if (!invoke((uintptr_t)code, &empty, &empty, 3, 1, step++, stack_limit)) return 0;
-    if (!invoke((uintptr_t)code, NULL, &empty, 3, 1, step++, stack_limit) || empty) return 0;
+    if (fgetc(vectors) != EOF || ferror(vectors)) return 0;
+    free(before);
+    free(after);
 #if defined(_WIN32)
     VirtualFree(code, 0, MEM_RELEASE);
     VirtualFree(data, 0, MEM_RELEASE);
@@ -332,14 +342,36 @@ static int mapped_vectors(const char *path) {
     munmap(code, page);
     munmap(data, 3 * page);
 #endif
-    printf("%u mapped all-zero leaf cases passed\n", step);
+    printf("%u mapped all-zero leaf cases passed (%zu-byte pages)\n", LEAF_COUNT, page);
     return 1;
 }
 
 int main(int argc, char **argv) {
-    if (argc == 2) return mapped_vectors(argv[1]) ? 0 : 1;
-    if (argc != 1) return 2;
-    if (caller_vectors()) return 0;
-    fputs("Bellatrix caller vectors failed\n", stderr);
-    return 1;
+    if (argc != 2 && argc != 3) {
+        fputs("Usage: all-zero-bellatrix VECTOR_DIRECTORY [LEAF_BODY]\n", stderr);
+        return 2;
+    }
+#if defined(_WIN32)
+    SYSTEM_INFO sys;
+    GetSystemInfo(&sys);
+    const size_t page = sys.dwPageSize;
+#else
+    const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+#endif
+    char path[4096];
+    const int used = snprintf(path, sizeof path, "%s/vectors-%zu.bin", argv[1], page);
+    if (used < 0 || (size_t)used >= sizeof path) return 2;
+    FILE *vectors = fopen(path, "rb");
+    if (!vectors) {
+        perror(path);
+        return 1;
+    }
+    uint8_t header[32];
+    int ok = fread(header, 1, sizeof header, vectors) == sizeof header &&
+             !memcmp(header, "LANTALZ1", 8) && get_word(header + 8) == page &&
+             get_word(header + 16) == LEAF_COUNT && get_word(header + 24) == CALLER_COUNT;
+    if (ok) ok = argc == 3 ? mapped_vectors(argv[2], vectors, page) : caller_vectors(vectors);
+    fclose(vectors);
+    if (!ok) fputs("Bellatrix all-zero vectors failed\n", stderr);
+    return ok ? 0 : 1;
 }
