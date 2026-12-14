@@ -38,6 +38,9 @@ def model_image(target, preset):
 
 def fork_caller_abi(isa, raw, name):
     """Validate the audited stack frame, then construct its required call window."""
+    # reconstruct_due reserves 64 more bytes after NODE_FORK_LOCALS for
+    # its 48-byte reconstruction query, output word and alignment padding.
+    local_tail = LOCAL_BYTES[isa] + (64 if name == "lantern_node_reconstruct_due" else 0)
     if isa == "x86_64":
         pushes = bytes.fromhex("53554154415541564157")
         begin = len(pushes) if raw.startswith(pushes) else 0
@@ -46,7 +49,7 @@ def fork_caller_abi(isa, raw, name):
         width = 1 if sub[1] == 0x83 else 4
         end = begin + 3 + width
         allocation = int.from_bytes(raw[begin + 3:end], "little", signed=True)
-        slot = allocation - 8 - LOCAL_BYTES[isa]
+        slot = allocation - 8 - local_tail
         fixed_frame = allocation + (48 if begin else 0)
         before = x86_stack(0x89, 7, slot) + x86_stack(0x8d, 7, slot) + x86_stack(0x8d, 2, slot + 8)
         clear = x86_stack(0xc7, 0, slot + 8) + bytes(4)
@@ -57,7 +60,7 @@ def fork_caller_abi(isa, raw, name):
         ac.require(frame & 0xffc07fff == 0xa9807bfd and move_fp == 0x910003fd,
                    f"{name}: invalid frame-chain save")
         allocation = -8 * sign_extend((frame >> 15) & 0x7f, 7)
-        slot = allocation - LOCAL_BYTES[isa]
+        slot = allocation - local_tail
         fixed_frame = allocation
         end = 8
         before = arm_stack(0xf9000000, 0, slot) + arm_stack(0xf9000000, 2, slot + 16)
@@ -79,11 +82,11 @@ def fork_caller_abi(isa, raw, name):
             sub_size = 4
             allocation = -sign_extend(word >> 20, 12)
         candidates = [allocation - saved for saved in (16, 96)
-                      if allocation >= saved + LOCAL_BYTES[isa]
+                      if allocation >= saved + local_tail
                       and raw[sub_size:].startswith(rv_store(1, allocation - saved))]
         ac.require(len(candidates) == 1, f"{name}: return register save differs from frame")
         locals_end, = candidates
-        slot = locals_end - LOCAL_BYTES[isa]
+        slot = locals_end - local_tail
         fixed_frame = allocation
         end = sub_size + len(rv_store(1, locals_end))
         before = rv_store(10, slot) + rv_store(12, slot + 16)
