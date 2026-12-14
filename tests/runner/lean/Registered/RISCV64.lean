@@ -296,6 +296,8 @@ import Registered.RISCV64.lantern_node_max_blobs.Statement
 import Registered.RISCV64.lantern_node_max_blobs.Axioms
 import Registered.RISCV64.lantern_node_max_blocks.Statement
 import Registered.RISCV64.lantern_node_max_blocks.Axioms
+import Registered.RISCV64.lantern_e1v_match.Statement
+import Registered.RISCV64.lantern_e1v_match.Axioms
 import Registered.RISCV64.lantern_e1v_same.Statement
 import Registered.RISCV64.lantern_e1v_same.Axioms
 import Registered.RISCV64.lantern_produce_room.Statement

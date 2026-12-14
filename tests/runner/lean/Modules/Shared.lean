@@ -49,6 +49,7 @@ import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Close
 import LanternReference.E1Hash2
+import LanternReference.E1vMatch
 import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge

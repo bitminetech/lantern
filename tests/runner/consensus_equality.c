@@ -112,8 +112,9 @@ static int check_vector(const struct vector *v, unsigned placement, uint8_t *bod
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4 || (strcmp(argv[3], "eth1-same") && strcmp(argv[3], "data-same"))) {
-        fputs("usage: consensus-equality VECTORS LINKED_BODY eth1-same|data-same\n", stderr);
+    if (argc != 4 || (strcmp(argv[3], "eth1-same") && strcmp(argv[3], "e1v-match") &&
+                      strcmp(argv[3], "data-same"))) {
+        fputs("usage: consensus-equality VECTORS LINKED_BODY eth1-same|e1v-match|data-same\n", stderr);
         return 2;
     }
     FILE *vectors = fopen(argv[1], "rb");

@@ -45,6 +45,7 @@ import LanternModels.ARM64.lantern_decrease_balanceImage
 import LanternModels.ARM64.lantern_deposit_tree_rootImage
 import LanternModels.ARM64.lantern_e1_closeImage
 import LanternModels.ARM64.lantern_e1_hash2Image
+import LanternModels.ARM64.lantern_e1v_matchImage
 import LanternModels.ARM64.lantern_e1v_sameImage
 import LanternModels.ARM64.lantern_finalized_slotImage
 import LanternModels.ARM64.lantern_find_nodeImage
@@ -277,6 +278,7 @@ import LanternProofs.ARM64.lantern_decrease_balance.Equal
 import LanternProofs.ARM64.lantern_deposit_tree_root.Equal
 import LanternProofs.ARM64.lantern_e1_close.Equal
 import LanternProofs.ARM64.lantern_e1_hash2.Equal
+import LanternProofs.ARM64.lantern_e1v_match.Equal
 import LanternProofs.ARM64.lantern_e1v_same.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Execution

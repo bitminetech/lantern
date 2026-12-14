@@ -7204,31 +7204,24 @@ SPEC_FUNCTION node_eth1_check
     LEAVE 0
 SPEC_END node_eth1_check
 
-/* x0 = 1 when the Eth1Data at x0 is get_eth1_data of the Eth1Block at x1, else 0. Uses x9-x12. */
+/* Compare public Eth1 keys (count, hash, root). Store the flag and return OK. */
 LOCAL_FUNCTION lantern_e1v_match
     UNWIND_END_PROLOGUE
-    ldr     x9, [x0, #Eth1Data_deposit_count]
-    ldr     x10, [x1, #Eth1Block_deposit_count]
-    cmp     x9, x10
-    b.ne    9f
     mov     x11, #0
-1:  ldr     x9, [x0, x11]                   /* deposit_root */
-    add     x12, x11, #Eth1Block_deposit_root
-    ldr     x10, [x1, x12]
-    cmp     x9, x10
-    b.ne    9f
-    add     x12, x11, #Eth1Data_block_hash  /* block_hash */
-    ldr     x9, [x0, x12]
-    add     x12, x11, #Eth1Block_hash
-    ldr     x10, [x1, x12]
+1:  ldr     x9, [x0, x11]
+    ldr     x10, [x1, x11]
     cmp     x9, x10
     b.ne    9f
     add     x11, x11, #8
-    cmp     x11, #32
+    cmp     x11, #Eth1Data__mem
     b.lo    1b
-    mov     x0, #1
+    mov     x9, #1
+    str     x9, [x2]
+    mov     x0, #0
     ret
-9:  mov     x0, #0
+9:  mov     x9, #0
+    str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_e1v_match
 
@@ -7260,8 +7253,26 @@ END_FUNCTION lantern_e1v_same
  * the state; L+8 S * F of the caller's locals at x28. Uses x9-x14.
  */
 LOCAL_FUNCTION lantern_e1v_consider
-    FRAME 16
-    str     x0, [sp, #16]
+    FRAME 80
+    /* Pack the vote once in Eth1Block field order before scanning candidates. */
+    ldr     x9, [x0, #32]
+    str     x9, [sp, #24]
+    ldr     x9, [x0, #40]
+    str     x9, [sp, #32]
+    ldr     x9, [x0, #48]
+    str     x9, [sp, #40]
+    ldr     x9, [x0, #56]
+    str     x9, [sp, #48]
+    ldr     x9, [x0, #64]
+    str     x9, [sp, #56]
+    ldr     x9, [x0, #0]
+    str     x9, [sp, #64]
+    ldr     x9, [x0, #8]
+    str     x9, [sp, #72]
+    ldr     x9, [x0, #16]
+    str     x9, [sp, #80]
+    ldr     x9, [x0, #24]
+    str     x9, [sp, #88]
     mov     x13, x23
     mov     x14, x24
 1:  cbz     x14, 8f
@@ -7277,15 +7288,17 @@ LOCAL_FUNCTION lantern_e1v_consider
     LDQ     x10, x19, BeaconState_eth1_data + Eth1Data_deposit_count
     cmp     x9, x10
     b.lo    2f
-    ldr     x0, [sp, #16]
-    mov     x1, x13
+    add     x0, sp, #24
+    add     x1, x13, #Eth1Block_deposit_count
+    add     x2, sp, #16
     bl      lantern_e1v_match
+    ldr     x0, [sp, #16]
     cbnz    x0, 9f
 2:  add     x13, x13, #Eth1Block__mem
     sub     x14, x14, #1
     b       1b
 8:  mov     x0, #0
-9:  UNFRAME 16
+9:  UNFRAME 80
 END_FUNCTION lantern_e1v_consider
 
 /*
