@@ -120,6 +120,19 @@ jobs:
           name: zero-deltas-reference
           path: ${{ runner.temp }}/zero-deltas-reference/
           if-no-files-found: error
+      - name: Replay the database part-layout corpus against Lean
+        run: |
+          out="$RUNNER_TEMP/db-layout-reference"
+          mkdir -p "$out"
+          python3 -I tests/generator/direct/db_layout.py "$out/vectors.csv"
+          sh tests/runner/db_layout_reference.sh "$out/vectors.csv" > "$out/reference.txt"
+          cat "$out/reference.txt"
+          (cd "$out" && sha256sum vectors.csv reference.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-layout-reference
+          path: ${{ runner.temp }}/db-layout-reference/
+          if-no-files-found: error
       - name: Replay the guarded Bellatrix all-zero vectors against Lean
         run: |
           vectors="$RUNNER_TEMP/all-zero-reference"
@@ -277,6 +290,16 @@ jobs:
             python3 -I tests/runner/db_size.py mapped "build/$1/db-size-bindings.jsonl" "$bodies"
             python3 -I tests/runner/db_size.py build "$1"
           ' sh "$target"
+      - name: Bind database part layout and build the native caller harnesses
+        run: |
+          target=${{ matrix.os }}-${{ matrix.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies="build/$1/db-layout-bodies"
+            report="build/$1/db-layout-bindings.jsonl"
+            python3 -I tests/runner/check_db_layout_linked.py "$1" --runners --bodies "$bodies" >"$report"
+            python3 -I tests/runner/db_layout.py mapped "$report" "$bodies"
+            python3 -I tests/runner/db_layout.py build "$1"
+          ' sh "$target"
       - name: Bind and build the Seen sizing checks
         run: |
           target=${{ matrix.os }}-${{ matrix.isa }}
@@ -367,6 +390,8 @@ jobs:
             build/linux-${{ matrix.isa }}/runner-*
             build/linux-${{ matrix.isa }}/cover-bid-linked.*
             build/linux-${{ matrix.isa }}/db-size-*
+            build/linux-${{ matrix.isa }}/db-layout-*
+            build/linux-${{ matrix.isa }}/db-layout-bodies/*.bin
             build/linux-${{ matrix.isa }}/genesis-size-*
             build/linux-${{ matrix.isa }}/seen-size-*
             build/linux-${{ matrix.isa }}/node-size-*
@@ -416,6 +441,8 @@ jobs:
             build/windows-${{ matrix.isa }}/runner-*
             build/windows-${{ matrix.isa }}/cover-bid-linked.*
             build/windows-${{ matrix.isa }}/db-size-*
+            build/windows-${{ matrix.isa }}/db-layout-*
+            build/windows-${{ matrix.isa }}/db-layout-bodies/*.bin
             build/windows-${{ matrix.isa }}/genesis-size-*
             build/windows-${{ matrix.isa }}/seen-size-*
             build/windows-${{ matrix.isa }}/node-size-*
@@ -562,6 +589,18 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/db_size.py run linux-${{ matrix.isa }}
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Run the database layout body and both native callers
+        if: matrix.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        shell: bash
+        run: |
+          target=linux-${{ matrix.isa }}
+          python3 -I tests/runner/db_layout.py run "$target" \
+            --report "build/$target/db-layout-bindings.jsonl" --bodies "build/$target/db-layout-bodies"
       - name: Run Seen sizing vectors
         if: matrix.fork == 'phase0'
         run: python3 -I tests/runner/seen_size.py run linux-${{ matrix.isa }}
@@ -923,6 +962,18 @@ jobs:
       - name: Run direct database sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/db_size.py run windows-${{ matrix.isa }}
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Run the database layout body and both native callers
+        if: matrix.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        shell: bash
+        run: |
+          target=windows-${{ matrix.isa }}
+          python -I tests/runner/db_layout.py run "$target" \
+            --report "build/$target/db-layout-bindings.jsonl" --bodies "build/$target/db-layout-bodies"
       - name: Run Seen sizing vectors
         if: matrix.fork == 'phase0'
         run: python -I tests/runner/seen_size.py run windows-${{ matrix.isa }}
@@ -1123,6 +1174,25 @@ jobs:
         with:
           name: db-size-bindings-macos-${{ matrix.isa }}
           path: build/macos-${{ matrix.isa }}/db-size-bindings.jsonl
+      - if: matrix.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Bind and run the database layout body and both native callers
+        if: matrix.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        run: |
+          target=macos-${{ matrix.isa }}
+          bodies="$RUNNER_TEMP/db-layout-bodies"
+          report="build/$target/db-layout-bindings.jsonl"
+          python3 -I tests/runner/check_db_layout_linked.py "$target" --nm nm --runners --bodies "$bodies" >"$report"
+          python3 -I tests/runner/db_layout.py build "$target"
+          python3 -I tests/runner/db_layout.py run "$target" --report "$report" --bodies "$bodies"
+      - if: matrix.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-layout-bindings-macos-${{ matrix.isa }}
+          path: build/macos-${{ matrix.isa }}/db-layout-bindings.jsonl
       - name: Bind the Seen sizing code and run direct and mapped vectors
         if: matrix.fork == 'phase0'
         run: |

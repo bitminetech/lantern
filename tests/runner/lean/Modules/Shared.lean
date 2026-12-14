@@ -26,6 +26,7 @@ import LanternReference.ComputeTimeAtSlot
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbLayout
 import LanternReference.DbSize
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
@@ -125,6 +126,7 @@ import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.Baseline
 import LanternProofs.CommitteeCacheInitWrites
+import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public

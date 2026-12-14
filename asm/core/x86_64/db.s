@@ -30,17 +30,18 @@ FUNCTION lantern_db_size
     ret
 END_FUNCTION lantern_db_size
 
-# The parts of the Db rdi for the room rsi: slots at DB_FIXED, then roots; their counts the capacities. Uses rax.
+# (room, layout): two PartRefs at Db_slots, with offsets from the Db base. See docs/reference/db.md.
 LOCAL_FUNCTION lantern_db_layout
     UNWIND_END_PROLOGUE
-    mov     DbRoom_slots(%rsi), %rax
-    movq    $DB_FIXED, Db_slots(%rdi)
-    mov     %rax, (Db_slots + 8)(%rdi)
+    mov     DbRoom_slots(%rdi), %rax
+    movq    $DB_FIXED, 0(%rsi)
+    mov     %rax, 8(%rsi)
     imul    $DbSlot__mem, %rax, %rax
     add     $DB_FIXED, %rax
-    mov     %rax, Db_roots(%rdi)
-    mov     DbRoom_roots(%rsi), %rax
-    mov     %rax, (Db_roots + 8)(%rdi)
+    mov     %rax, (Db_roots - Db_slots)(%rsi)
+    mov     DbRoom_roots(%rdi), %rax
+    mov     %rax, (Db_roots - Db_slots + 8)(%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_db_layout
 
@@ -140,10 +141,9 @@ FUNCTION lantern_db_init
     ZERO_SPAN %rdi, %rsi, (L + 16)
     mov     %rbp, Db_first_slot(%r12)
     mov     %rbp, Db_end_slot(%r12)
-    mov     %r12, %rdi
-    mov     %rbx, %rsi
+    mov     %rbx, %rdi
+    lea     Db_slots(%r12), %rsi
     call    lantern_db_layout
-    xor     %eax, %eax
 9:  LEAVE (16 + 16)
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     LEAVE (16 + 16)
@@ -180,8 +180,8 @@ FUNCTION lantern_db_copy
     mov     %rax, Db_first_slot(%r12)
     mov     Db_end_slot(%rbx), %rax
     mov     %rax, Db_end_slot(%r12)
-    mov     %r12, %rdi
-    mov     %rbp, %rsi
+    mov     %rbp, %rdi
+    lea     Db_slots(%r12), %rsi
     call    lantern_db_layout
     mov     Db_slots(%r12), %rdi            # the entries in use, then each root again
     add     %r12, %rdi

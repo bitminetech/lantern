@@ -26,6 +26,7 @@ import LanternModels.ARM64.lantern_compute_time_at_slotImage
 import LanternModels.ARM64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
+import LanternModels.ARM64.lantern_db_layoutImage
 import LanternModels.ARM64.lantern_db_sizeImage
 import LanternModels.ARM64.lantern_decrease_balanceImage
 import LanternModels.ARM64.lantern_deposit_tree_rootImage
@@ -173,6 +174,9 @@ import LanternProofs.ARM64.lantern_compute_time_at_slot.Equal
 import LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.ARM64.lantern_copy.Equal
+import LanternProofs.ARM64.lantern_db_layout.Equal
+import LanternProofs.ARM64.lantern_db_layout.Execution
+import LanternProofs.ARM64.lantern_db_layout.Replay
 import LanternProofs.ARM64.lantern_db_size.Equal
 import LanternProofs.ARM64.lantern_db_size.Execution
 import LanternProofs.ARM64.lantern_db_size.Replay

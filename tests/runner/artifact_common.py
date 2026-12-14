@@ -1541,6 +1541,12 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
             for target in targets:
                 linked, _ = check_target(build_dir / target, target, _find_llvm_nm())
                 record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
+        if fn_name == "lantern_db_layout":
+            from check_db_layout_linked import check_target
+
+            for target in targets:
+                linked = list(check_target(build_dir, target))
+                record.setdefault("linked_bodies", {})[target] = sum(len(r["bindings"]) for r in linked)
         records.append(record)
 
     return {

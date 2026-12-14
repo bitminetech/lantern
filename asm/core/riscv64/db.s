@@ -29,19 +29,20 @@ FUNCTION lantern_db_size
     ret
 END_FUNCTION lantern_db_size
 
-# The parts of the Db a0 for the room a1: slots at DB_FIXED, then roots; their counts the capacities. Uses t0, t1.
+# (room, layout): two PartRefs at Db_slots, with offsets from the Db base. See docs/reference/db.md.
 LOCAL_FUNCTION lantern_db_layout
     UNWIND_END_PROLOGUE
-    ld      t0, DbRoom_slots(a1)
+    ld      t0, DbRoom_slots(a0)
     li      t1, DB_FIXED
-    sd      t1, Db_slots(a0)
-    sd      t0, (Db_slots + 8)(a0)
+    sd      t1, 0(a1)
+    sd      t0, 8(a1)
     li      t1, DbSlot__mem
     mul     t0, t0, t1
     addi    t0, t0, DB_FIXED
-    sd      t0, Db_roots(a0)
-    ld      t0, DbRoom_roots(a1)
-    sd      t0, (Db_roots + 8)(a0)
+    sd      t0, (Db_roots - Db_slots)(a1)
+    ld      t0, DbRoom_roots(a0)
+    sd      t0, (Db_roots - Db_slots + 8)(a1)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_db_layout
 
@@ -148,10 +149,9 @@ FUNCTION lantern_db_init
     ZERO_SPAN a0, a1, (88 + 16)
     sd      s2, Db_first_slot(s3)
     sd      s2, Db_end_slot(s3)
-    mv      a0, s3
-    mv      a1, s1
+    mv      a0, s1
+    addi    a1, s3, Db_slots
     call    lantern_db_layout
-    li      a0, LANTERN_OK
 9:  LEAVE 16
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
     LEAVE 16
@@ -188,8 +188,8 @@ FUNCTION lantern_db_copy
     sd      t0, Db_first_slot(s3)
     ld      t0, Db_end_slot(s1)
     sd      t0, Db_end_slot(s3)
-    mv      a0, s3
-    mv      a1, s2
+    mv      a0, s2
+    addi    a1, s3, Db_slots
     call    lantern_db_layout
     ld      t0, Db_slots(s3)                # the entries in use, then each root again
     add     a0, s3, t0
