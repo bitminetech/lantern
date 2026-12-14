@@ -280,6 +280,8 @@ import Registered.RISCV64.lantern_app_api_slot.Statement
 import Registered.RISCV64.lantern_app_api_slot.Axioms
 import Registered.RISCV64.lantern_app_met_slot.Statement
 import Registered.RISCV64.lantern_app_met_slot.Axioms
+import Registered.RISCV64.lantern_app_buf_find.Statement
+import Registered.RISCV64.lantern_app_buf_find.Axioms
 import Registered.RISCV64.lantern_app_engine_handle.Statement
 import Registered.RISCV64.lantern_app_engine_handle.Axioms
 import Registered.RISCV64.lantern_app_line_start.Statement

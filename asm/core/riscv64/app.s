@@ -1254,21 +1254,56 @@ LOCAL_FUNCTION lantern_app_start
     LEAVE 16
 END_FUNCTION lantern_app_start
 
-/* a0 = the BufferId table entry of the id a0, or 0. Uses t0-t2, a7. */
+/* Resolve the BufferId index to a native entry address, or zero if absent. */
+.macro APP_FIND_BUF slot
+    sd      a0, (\slot)(sp)
+    LDQ     t0, s1, (APP_BUFS + 8)
+    LDQ     a0, s1, APP_BUFS
+    li      t1, APP_BUF_ENTRY
+    sd      t0, (\slot + 8)(sp)
+    sd      t1, (\slot + 16)(sp)
+    addi    a1, sp, (\slot)
+    addi    a2, sp, (\slot + 24)
+    call    lantern_app_buf_find
+    ld      t0, (\slot + 24)(sp)
+    li      t1, -1
+    beq     t0, t1, 887f
+    li      t1, APP_BUF_ENTRY
+    mul     t0, t0, t1
+    LDQ     a0, s1, APP_BUFS
+    add     a0, a0, t0
+887:
+.endm
+
+/* First matching BufferId index, or UINT64_MAX. Table, query and output pointers. */
 LOCAL_FUNCTION lantern_app_buf_find
     UNWIND_END_PROLOGUE
-    LDQ     t0, s1, APP_BUFS
-    LDQ     t1, s1, (APP_BUFS + 8)
-1:  beqz    t1, 2f
-    ld      t2, 0(t0)
-    beq     t2, a0, 3f
-    addi    t0, t0, APP_BUF_ENTRY
-    addi    t1, t1, -1
-    j       1b
-2:  li      a0, 0
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-3:  mv      a0, t0
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    bne     t1, t2, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_app_buf_find
 
 /*
@@ -1306,12 +1341,12 @@ END_FUNCTION lantern_app_buf_grow
 
 /* A table entry of the id a0 for the memory a1 of a2 bytes, the table twice as large when full: a0 = 0, or 1 for id 0, an id in use or no memory. */
 LOCAL_FUNCTION lantern_app_buf_add
-    FRAME 32
+    FRAME 64
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
     beqz    a0, 9f
-    call    lantern_app_buf_find
+    APP_FIND_BUF (0 + 32)
     bnez    a0, 9f
     LDQ     t0, s1, APP_BUFS
     LDQ     t1, s1, (APP_BUFS + 8)
@@ -1333,9 +1368,9 @@ LOCAL_FUNCTION lantern_app_buf_add
     addi    t1, t1, 1
     STQ     t1, s1, (APP_BUFS + 8)
     li      a0, 0
-    UNFRAME 32
+    UNFRAME 64
 9:  li      a0, 1
-    UNFRAME 32
+    UNFRAME 64
 END_FUNCTION lantern_app_buf_add
 
 /*
@@ -1345,7 +1380,7 @@ END_FUNCTION lantern_app_buf_add
  * place, s8 a ByteList.
  */
 LOCAL_FUNCTION lantern_app_bytes_join
-    ENTER 0
+    ENTER 32
     mv      s2, a0
     ld      s3, 24(s2)
     li      s4, 0
@@ -1354,7 +1389,7 @@ LOCAL_FUNCTION lantern_app_bytes_join
     slli    t0, s5, 3
     add     t0, s2, t0
     ld      a0, 32(t0)
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     beqz    a0, 5f
     ld      t0, 8(a0)
     ld      t0, 16(t0)
@@ -1380,7 +1415,7 @@ LOCAL_FUNCTION lantern_app_bytes_join
     slli    t0, s5, 3
     add     t0, s2, t0
     ld      a0, 32(t0)
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     ld      s8, 8(a0)
     ld      t0, 16(s8)
     addi    t1, t0, 24
@@ -1403,13 +1438,13 @@ LOCAL_FUNCTION lantern_app_bytes_join
     mv      a1, s6
     addi    a2, s4, 24
     call    lantern_app_buf_add
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_bytes_join
 
 /* The buffer of the id a0 goes back to the OS, and the last entry takes its place. */
 LOCAL_FUNCTION lantern_app_buf_drop
-    FRAME 16
-    call    lantern_app_buf_find
+    FRAME 48
+    APP_FIND_BUF (0 + 16)
     beqz    a0, 9f
     sd      a0, 0(sp)
     addi    a1, a0, 16
@@ -1429,7 +1464,7 @@ LOCAL_FUNCTION lantern_app_buf_drop
     sd      t3, 8(t0)
     ld      t3, 16(t1)
     sd      t3, 16(t0)
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_buf_drop
 
 /*
@@ -2241,15 +2276,15 @@ END_FUNCTION lantern_app_db_path
 
 /* NODE_ACT_DB_APPEND a0: lantern_app_db_write of it with the table entry of its bytes. Locals: the action. */
 LOCAL_FUNCTION lantern_app_db_append
-    FRAME 16
+    FRAME 48
     sd      a0, 0(sp)
     ld      a0, 16(a0)
-    call    lantern_app_buf_find
+    APP_FIND_BUF (0 + 16)
     beqz    a0, 9f
     mv      a1, a0
     ld      a0, 0(sp)
     call    lantern_app_db_write
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_db_append
 
 /*
@@ -2387,7 +2422,7 @@ END_FUNCTION lantern_app_db_write
  * record (16 to 127), L+240 a table entry, L+264 a ByteList header, L+288 a size, L+296 a fork.
  */
 LOCAL_FUNCTION lantern_app_db_archive
-    ENTER 304
+    ENTER 336
     mv      s2, a0
     ADDQ    s10, s1, APP_DB
     li      s5, 0
@@ -2410,7 +2445,7 @@ LOCAL_FUNCTION lantern_app_db_archive
     li      a2, DbRecord__mem
     call    lantern_copy
     ld      a0, 16(s2)                      # the state's SSZ bytes
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 304)
     beqz    a0, 60f
     mv      s3, a0
     addi    a0, s2, 40 + DbRecord_slot
@@ -2510,7 +2545,7 @@ LOCAL_FUNCTION lantern_app_db_archive
 61: addi    a0, sp, L
     li      a1, NODE_EV_DB_ARCHIVE_SIZE
     call    lantern_app_event_put
-    LEAVE 304
+    LEAVE 336
 END_FUNCTION lantern_app_db_archive
 
 /*
@@ -2917,7 +2952,7 @@ END_FUNCTION lantern_app_db_scan_all
  * the microseconds at the start. A written anchor joins db_anchors, and its run time anchor_seconds.
  */
 LOCAL_FUNCTION lantern_app_db_state
-    ENTER 96
+    ENTER 128
     mv      s2, a0
     ADDQ    s10, s1, APP_DB
     li      s5, 0
@@ -2931,11 +2966,11 @@ LOCAL_FUNCTION lantern_app_db_state
     call    lantern_app_met_us
     sd      a0, (L + 88)(sp)
     ld      a0, 16(s2)
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 96)
     beqz    a0, 99f
     mv      s3, a0
     ld      a0, 24(s2)
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 96)
     beqz    a0, 99f
     mv      s4, a0
     ld      t0, AppDb_segment(s10)          # the open segment files are synced
@@ -3126,17 +3161,17 @@ LOCAL_FUNCTION lantern_app_db_state
     addi    a0, sp, L + 24
     addi    a1, sp, L + 40
     CALL_GLOBAL lantern_shell_unmap
-99: LEAVE 96
+99: LEAVE 128
 END_FUNCTION lantern_app_db_state
 
 /* a0 = the table entry of the BufferId a0, 0 for id 0, or 2^64 - 1 when no entry has it. */
 LOCAL_FUNCTION lantern_app_work_entry
-    FRAME 0
+    FRAME 32
     beqz    a0, 9f
-    call    lantern_app_buf_find
+    APP_FIND_BUF (0 + 0)
     bnez    a0, 9f
     li      a0, -1
-9:  UNFRAME 0
+9:  UNFRAME 32
 END_FUNCTION lantern_app_work_entry
 
 # Before the actions of a step (app.md): the beacon_attestation messages of its GOSSIP works, their
@@ -3275,7 +3310,7 @@ END_FUNCTION lantern_app_sig_job
  * BufferId table, WORK by lantern_app_work. s2 the next action, s3 the end, s4 its size, s5 an entry.
  */
 LOCAL_FUNCTION lantern_app_actions
-    ENTER 0
+    ENTER 32
     call    lantern_app_sigs                # the gossip signatures at once, first
     LDQ     s2, s1, APP_ACTIONS
     ld      s3, 16(s2)
@@ -3287,7 +3322,7 @@ LOCAL_FUNCTION lantern_app_actions
     li      t1, NODE_ACT_DB_APPEND
     bne     t0, t1, 11f
     ld      a0, 16(s2)                      # the metrics: the record and its bytes, by kind
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     ld      t2, 32(s2)
     andi    t2, t2, 1
     AM_INC_AT db_records, t2
@@ -3362,7 +3397,7 @@ LOCAL_FUNCTION lantern_app_actions
 2:  li      t1, NODE_ACT_STATE_COPY
     bne     t0, t1, 3f
     ld      a0, 16(s2)                      # STATE_COPY: a copy of the source buffer
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 0)
     beqz    a0, 8f
     mv      s5, a0
     ld      a0, 8(s5)
@@ -3421,7 +3456,7 @@ LOCAL_FUNCTION lantern_app_actions
 8:  add     s2, s2, s4
     j       1b
 9:  call    lantern_app_api_flush                   # the answers go out now
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_actions
 
 /*
@@ -5852,10 +5887,10 @@ END_FUNCTION lantern_app_api_due
  * L+32 the fork.
  */
 LOCAL_FUNCTION lantern_app_state_bytes
-    ENTER 48
+    ENTER 80
     mv      s2, a0
     ld      a0, 16(s2)
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 48)
     beqz    a0, 9f
     mv      s3, a0
     ld      t0, 8(s3)
@@ -5894,7 +5929,7 @@ LOCAL_FUNCTION lantern_app_state_bytes
     mv      a1, s5
     mv      a2, s4
     call    lantern_app_buf_add
-    LEAVE 48
+    LEAVE 80
 8:  li      t0, 24                          # no memory: a ByteList of no bytes
     sd      t0, L(sp)
     sd      t0, (L + 8)(sp)
@@ -5907,7 +5942,7 @@ LOCAL_FUNCTION lantern_app_state_bytes
     ld      a0, 24(s2)
     li      a2, 24
     call    lantern_app_buf_add
-9:  LEAVE 48
+9:  LEAVE 80
 END_FUNCTION lantern_app_state_bytes
 
 /*
@@ -6507,7 +6542,7 @@ END_FUNCTION lantern_app_met_close
  * counters; the app's run times. s2 MetricsSources. Locals: L the state, L+8 the block.
  */
 LOCAL_FUNCTION lantern_app_met_sources
-    ENTER 32
+    ENTER 64
     LDQ     a0, s1, APP_NODE
     LDQ     a1, s1, APP_STORE
     ADDQ    a2, s1, APP_MET_NODE
@@ -6517,14 +6552,14 @@ LOCAL_FUNCTION lantern_app_met_sources
     beq     a0, t0, 5f
     STQ     zero, s1, APP_MET_STATE_ID
     STQ     zero, s1, APP_MET_STATE + MetricsState_present
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 32)
     beqz    a0, 5f
     ld      t0, 8(a0)
     sd      t0, (L + 0)(sp)
     ADDQ    t0, s1, APP_MET_EMPTY           # the head block's bytes, or none
     sd      t0, (L + 8)(sp)
     LDQ     a0, s1, APP_MET_NODE + MetricsNode_head_block_id
-    call    lantern_app_buf_find
+    APP_FIND_BUF (L + 32)
     beqz    a0, 3f
     ld      t0, 8(a0)
     sd      t0, (L + 8)(sp)
@@ -6594,7 +6629,7 @@ LOCAL_FUNCTION lantern_app_met_sources
     sd      s3, MetricsSources_process(s2)
     sd      zero, MetricsSources_gossip(s2)
     sd      zero, MetricsSources_profile(s2)
-    LEAVE 32
+    LEAVE 64
 END_FUNCTION lantern_app_met_sources
 
 /*

@@ -5,6 +5,7 @@ import LanternModels.X86_64.lantern_all_zeroImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
 import LanternModels.X86_64.lantern_app_api_slotImage
+import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
@@ -167,6 +168,7 @@ import LanternProofs.X86_64.lantern_api_pending_kind.Equal
 import LanternProofs.X86_64.lantern_api_pending_kind.Execution
 import LanternProofs.X86_64.lantern_api_pending_kind.Replay
 import LanternProofs.X86_64.lantern_app_api_slot.Equal
+import LanternProofs.X86_64.lantern_app_buf_find.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body

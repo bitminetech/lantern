@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind both App connection slot helpers and all their production calls to executable bytes."""
+"""Bind App connection and buffer lookups and all their production calls to executable bytes."""
 import argparse
 import hashlib
 import json
@@ -14,12 +14,29 @@ from check_get_seed_linked import function_image, signed_call
 from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
+BUFFER = "lantern_app_buf_find"
+# Query position in each caller's frame, then the direct call count.
+# Each entry uses the same ABI and a 24-byte record followed by the result.
+BUFFER_FRAMES = {
+    "lantern_app_buf_add": (32, 48, 32, 1),
+    "lantern_app_bytes_join": (32, 96, 0, 2),
+    "lantern_app_buf_drop": (16, 32, 16, 1),
+    "lantern_app_db_append": (16, 32, 16, 1),
+    "lantern_app_db_archive": (336, 400, 304, 1),
+    "lantern_app_db_state": (128, 192, 96, 2),
+    "lantern_app_work_entry": (0, 16, 0, 1),
+    "lantern_app_actions": (32, 96, 0, 2),
+    "lantern_app_state_bytes": (80, 144, 48, 1),
+    "lantern_app_met_sources": (64, 128, 32, 2),
+}
 API = "lantern_app_api_slot"
 ANCHOR = "lantern_app_main"
 MET = "lantern_app_met_slot"
 
 
 def callers(function):
+    if function == BUFFER:
+        return {name: info[-1] for name, info in BUFFER_FRAMES.items()}
     if function == API:
         return {"lantern_app_api_close": 1, "lantern_app_api_action": 1, "lantern_app_api_poll": 2}
     ac.require(function == MET, f"unknown connection helper {function}")
@@ -33,6 +50,29 @@ CALL_SIZE = slot.CALL_BYTES
 def wrapper(isa, name, function):
     # Offsets from the frame base of the three-word query. The result follows.
     index = ("x86_64", "arm64", "riscv64").index(isa)
+    if function == BUFFER:
+        pos = BUFFER_FRAMES[name][index]
+        if isa == "x86_64":
+            enc = slot.x86_stack
+            setup = enc(0x89, 7, pos) + bytes.fromhex("488b8300100000 488bbbf80f0000")
+            setup += enc(0x89, 0, pos + 8) + enc(0xc7, 0, pos + 16) + slot.u32(24)
+            setup += enc(0x8d, 6, pos) + enc(0x8d, 2, pos + 24)
+            reload_word = enc(0x8b, 1, pos + 24) + bytes.fromhex("31c0 4883f9ff 740b 486bc118 480383f80f0000")
+        elif isa == "arm64":
+            setup = slot.arm_stack(0xf9000000, 0, pos)
+            setup += bytes.fromhex("690248f9 60fe47f9 0a0380d2")
+            setup += slot.arm_stack(0xf9000000, 9, pos + 8) + slot.arm_stack(0xf9000000, 10, pos + 16)
+            setup += slot.u32(0x910003e1 | (pos << 10)) + slot.u32(0x910003e2 | ((pos + 24) << 10))
+            reload_word = slot.arm_stack(0xf9400000, 9, pos + 24)
+            reload_word += bytes.fromhex("3f0500b1 80000054 60fe47f9 0a0380d2 20010a9b")
+        else:
+            setup = slot.rv_store(10, pos)
+            setup += bytes.fromhex("8568 a698 83b20800 8568 e118 a698 03b50800 6143")
+            setup += slot.rv_store(5, pos + 8) + slot.rv_store(6, pos + 16)
+            setup += slot.rv_stack_address(pos, 11) + slot.rv_stack_address(pos + 24, 12)
+            reload_word = slot.rv_load(5, pos + 24)
+            reload_word += bytes.fromhex("7d53 638b6200 6143 b3826202 8568 e118 a698 03b50800 1695")
+        return setup, reload_word
     pos = {"lantern_app_api_close": (16, 32, 16),
            "lantern_app_api_action": (32, 96, 0),
            "lantern_app_api_poll": (48, 160, 16),
@@ -63,6 +103,9 @@ def wrapper(isa, name, function):
 
 
 def model_bytes(target, preset, function):
+    if function == BUFFER:
+        from check_node_find_handle_linked import image
+        return image(target, preset, function)
     body, relocations = function_image(target, preset, None, function)
     if target == "linux-riscv64":
         ac.require(relocations == [(16, ".local+0x20", "R_RISCV_BRANCH"),
@@ -87,7 +130,7 @@ def resolve(symbols, name, binary):
 def locate(isa, read, caller, extent, name, leaf, function, needed):
     setup, reload_word = wrapper(isa, name, function)
     raw = read(caller, extent)
-    ac.require(raw.count(setup) == needed, f"{name}: expected {needed} connection records")
+    ac.require(raw.count(setup) == needed, f"{name}: expected {needed} lookup records")
     calls = []
     offset = 0
     for _ in range(needed):
@@ -95,7 +138,7 @@ def locate(isa, read, caller, extent, name, leaf, function, needed):
         site = caller + offset
         resume = site + CALL_SIZE[isa]
         ac.require(resume + len(reload_word) <= caller + extent and read(resume, len(reload_word)) == reload_word,
-                   f"{name}: missing offset reload")
+                   f"{name}: missing result reload")
         dest, displacement, _ = signed_call(isa, read, site, int(isa == "x86_64"))
         ac.require(dest == leaf, f"{name} at {site:#x}: branch to {dest:#x}, expected {leaf:#x}")
         calls.append(dict(caller=name, entry=caller, site=site, resume=resume, record_size=24,
@@ -180,8 +223,9 @@ def main():
     parser.add_argument("--target", required=True, choices=TARGETS)
     parser.add_argument("--nm", default="llvm-nm")
     parser.add_argument("--write-bodies", action="store_true")
+    parser.add_argument("--buffer", action="store_true")
     args = parser.parse_args()
-    for function in (API, MET):
+    for function in ((BUFFER,) if args.buffer else (API, MET)):
         for report in check_target(args.directory, args.target, args.nm, args.write_bodies, function):
             print(json.dumps(report, sort_keys=True))
 

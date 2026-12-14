@@ -9,6 +9,7 @@ inductive Kind where
   | peer
   | message
   | stream
+  | buffer
   deriving DecidableEq
 
 /-- Count and stride describe the independent extent supplied by the owner
@@ -119,6 +120,7 @@ def spec : Spec Args where
     | .peer => "lantern_node_find_peer"
     | .message => "lantern_node_find_message"
     | .stream => "lantern_node_find_stream"
+    | .buffer => "lantern_app_buf_find"
   entry := Entry
   readable := fun _ a x => Readable a x
   writable := fun _ a x => Within a.out 8 x

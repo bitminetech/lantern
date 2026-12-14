@@ -1,20 +1,21 @@
 import LanternReference.NodeFindPeer
 import LanternReference.NodeFindMessage
 import LanternReference.NodeFindStream
+import LanternReference.AppBufFind
 
 open Lantern.Reference
 
 def main (args : List String) : IO UInt32 := do
   let [path] := args | throw (IO.userError "expected handle CSV path")
   let rows := (← IO.FS.readFile path).splitOn "\n" |>.filter (· ≠ "")
-  if rows.length != 459 then throw (IO.userError "wrong vector count")
+  if rows.length != 612 then throw (IO.userError "wrong vector count")
   for (row, i) in rows.zipIdx do
     match (row.splitOn ",").mapM String.toNat? with
     | some [tag, count, first, status, expected] =>
       if tag != i/153 || count > 16 || first > count || status != Status.OK ||
           count*(count+1)/2 + first != i%153 then
         throw (IO.userError s!"invalid vector {i}")
-      let stride := if tag = 0 then 240 else if tag = 1 then 96 else 88 + 8*count
+      let stride := if tag = 0 then 240 else if tag = 1 then 96 else if tag = 2 then 88 + 8*count else 24
       let key : Nat := if count%3 = 0 then 2^64-1 else if count%3 = 1 then 0 else 2^63
       let m : Memory := fun p =>
         let j := p.toNat / stride
@@ -23,7 +24,7 @@ def main (args : List String) : IO UInt32 := do
         BitVec.ofNat 8 (v >>> (8*(p.toNat%8)))
       let a : NodeFindHandle.Args := ⟨.mainnet, 0, 4096, 4120, count, stride⟩
       let actual := if tag = 0 then NodeFindPeer.ref m a else if tag = 1 then
-        NodeFindMessage.ref m a else NodeFindStream.ref m a
+        NodeFindMessage.ref m a else if tag = 2 then NodeFindStream.ref m a else AppBufFind.ref m a
       if actual != expected then throw (IO.userError s!"ETHLIB handle mismatch at {i}")
     | _ => throw (IO.userError s!"malformed vector {i}")
   IO.println s!"checked {rows.length} ETHLIB handle lookup vectors"
