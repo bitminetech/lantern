@@ -154,6 +154,7 @@ jobs:
           python3 -I tests/generator/finalized_slot.py "$vectors"
           python3 -I tests/generator/seen_key_room.py "$vectors/seen-key-room.csv"
           python3 -I tests/generator/seen_bits_room.py "$vectors/seen-bits-room.csv"
+          python3 -I tests/generator/store_size.py "$vectors/store-size.csv"
           sh tests/runner/node_builders_reference.sh "$vectors" > "$vectors/reference.txt"
           sh tests/runner/api_builder_status_reference.sh "$vectors/api-builder-status.bin" > "$vectors/builder-status-reference.txt"
           sh tests/runner/app_store_slot_reference.sh "$vectors" > "$vectors/app-store-slot-reference.txt"
@@ -161,8 +162,9 @@ jobs:
           sh tests/runner/finalized_slot_reference.sh "$vectors" > "$vectors/finalized-slot-reference.txt"
           sh tests/runner/seen_key_room_reference.sh "$vectors/seen-key-room.csv" > "$vectors/seen-key-room-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt"
+          sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -365,9 +367,11 @@ jobs:
             sh tests/runner/finalized_slot.sh bind "$1" > "$dir/finalized-slot-bindings.jsonl"
             sh tests/runner/seen_key_room.sh bind "$1" > "$dir/seen-key-room-bindings.jsonl"
             sh tests/runner/seen_bits_room.sh bind "$1" > "$dir/seen-bits-room-bindings.jsonl"
+            sh tests/runner/store_size.sh bind "$1" > "$dir/store-size-bindings.jsonl"
             sh tests/runner/finalized_slot.sh build "$1"
             sh tests/runner/seen_key_room.sh build "$1"
             sh tests/runner/seen_bits_room.sh build "$1"
+            sh tests/runner/store_size.sh build "$1"
             python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$1" --write-bodies \
               --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
             sh tests/runner/api_builder_status.sh build "$1"
@@ -440,13 +444,16 @@ jobs:
             build/linux-${{ matrix.isa }}/finalized-slot
             build/linux-${{ matrix.isa }}/seen-key-room
             build/linux-${{ matrix.isa }}/seen-bits-room
+            build/linux-${{ matrix.isa }}/store-size
             build/linux-${{ matrix.isa }}/finalized-slot-callers-*
             build/linux-${{ matrix.isa }}/finalized-slot-*.bin
             build/linux-${{ matrix.isa }}/seen-key-room.bin
             build/linux-${{ matrix.isa }}/seen-bits-room.bin
+            build/linux-${{ matrix.isa }}/store-size-*.bin
             build/linux-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-key-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/linux-${{ matrix.isa }}/store-size-bindings.jsonl
             build/linux-${{ matrix.isa }}/api-builder-status
             build/linux-${{ matrix.isa }}/api-builder-status-*.bin
             build/linux-${{ matrix.isa }}/api-builder-status-bindings.jsonl
@@ -510,13 +517,16 @@ jobs:
             build/windows-${{ matrix.isa }}/finalized-slot.exe
             build/windows-${{ matrix.isa }}/seen-key-room.exe
             build/windows-${{ matrix.isa }}/seen-bits-room.exe
+            build/windows-${{ matrix.isa }}/store-size.exe
             build/windows-${{ matrix.isa }}/finalized-slot-callers-*.exe
             build/windows-${{ matrix.isa }}/finalized-slot-*.bin
             build/windows-${{ matrix.isa }}/seen-key-room.bin
             build/windows-${{ matrix.isa }}/seen-bits-room.bin
+            build/windows-${{ matrix.isa }}/store-size-*.bin
             build/windows-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-key-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/windows-${{ matrix.isa }}/store-size-bindings.jsonl
             build/windows-${{ matrix.isa }}/api-builder-status.exe
             build/windows-${{ matrix.isa }}/api-builder-status-*.bin
             build/windows-${{ matrix.isa }}/api-builder-status-bindings.jsonl
@@ -723,6 +733,7 @@ jobs:
           sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/node_eth1_check.sh run "$target"
@@ -1114,6 +1125,7 @@ jobs:
           sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/node_eth1_check.sh run "$target"
@@ -1381,9 +1393,11 @@ jobs:
           sh tests/runner/finalized_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/finalized-slot-bindings.jsonl"
           sh tests/runner/seen_key_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-key-room-bindings.jsonl"
           sh tests/runner/seen_bits_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-bits-room-bindings.jsonl"
+          sh tests/runner/store_size.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/store-size-bindings.jsonl"
           sh tests/runner/finalized_slot.sh build "$target"
           sh tests/runner/seen_key_room.sh build "$target"
           sh tests/runner/seen_bits_room.sh build "$target"
+          sh tests/runner/store_size.sh build "$target"
           python3 -I tests/runner/check_api_builder_status_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
             --write-bodies --placement-proof "$dir/api-builder-status-placement.lean" > "$dir/api-builder-status-bindings.jsonl"
           sh tests/runner/api_builder_status.sh build "$target"
@@ -1396,6 +1410,7 @@ jobs:
           sh tests/runner/finalized_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           sh tests/runner/seen_key_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-key-room.csv"
           sh tests/runner/seen_bits_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-bits-room.csv"
+          sh tests/runner/store_size.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/store-size.csv"
           sh tests/runner/api_builder_status.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/api-builder-status.bin"
           sh tests/runner/app_store_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR"
           python3 -I tests/runner/check_node_eth1_check_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
@@ -1417,6 +1432,7 @@ jobs:
             build/macos-${{ matrix.isa }}/finalized-slot-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-key-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/seen-bits-room-bindings.jsonl
+            build/macos-${{ matrix.isa }}/store-size-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-store-slot-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-fork-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-fork-bindings.json

@@ -4,20 +4,20 @@
  */
 
 LEAF lantern_store_size
-    ldp     x2, x3, [x0]                    /* nodes, validators */
-    mov     x4, #BlockNode__mem
-    umulh   x5, x2, x4
-    cbnz    x5, 9f
-    mul     x2, x2, x4
-    lsr     x5, x3, #59                     /* validators * StoreValidator__mem fits */
-    cbnz    x5, 9f
-    lsl     x3, x3, #5
-    adds    x2, x2, x3
+    ldr     x9, [x0, #StoreRoom_validators]
+    lsr     x10, x9, #59
+    cbnz    x10, 9f
+    lsl     x12, x9, #5
+    ldr     x10, [x0, #StoreRoom_nodes]
+    mov     x11, #BlockNode__mem
+    umulh   x13, x10, x11
+    cbnz    x13, 9f
+    mul     x10, x10, x11
+    adds    x12, x12, x10
     b.cs    9f
-    MOVQ    x4, STORE_FIXED
-    adds    x2, x2, x4
+    adds    x12, x12, #STORE_FIXED
     b.cs    9f
-    str     x2, [x1]
+    str     x12, [x1]
     RETURN_OK
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
     ret

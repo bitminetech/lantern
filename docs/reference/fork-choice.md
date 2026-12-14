@@ -137,7 +137,7 @@ lantern_get_forkchoice_store(anchor_state, anchor_block, config, room, scratch, 
 
 ## Function `lantern_store_size`
 
-The bytes of a store with the capacities of room.
+Compute the byte size of a fork-choice Store for the requested capacities.
 
 ### Signature
 
@@ -149,15 +149,54 @@ lantern_store_size(room, size) -> status
 
 | Name | Role | Type |
 |---|---|---|
-| `room` | input | [`StoreRoom`](#type-storeroom) |
+| `room` | input | [StoreRoom](#type-storeroom) |
 | `size` | output | u64 |
+
+### Caller must
+
+- Provide a readable 16-byte room and a separate readable and writable eight-byte size word. Align both spans to eight bytes and keep them within the address space.
+- Keep both spans valid during the call, provide exclusive access to the output and prevent concurrent writes to the input. Provide mapped code and a valid core ABI return environment.
+- Treat both capacity words, the preset, addresses, invocation and outcome as public. Every u64 capacity and every initial output is accepted.
 
 ### Returns
 
-- `LANTERN_OK`: `size` holds `STORE_FIXED` + `room.nodes` * `BlockNode__mem` + `room.validators` * `StoreValidator__mem`.
-- `LANTERN_INVALID_OVERFLOW`: the size does not fit in a u64.
+- `LANTERN_OK` when the exact size fits in a u64. The output holds that size in little-endian order.
+- `LANTERN_INVALID_OVERFLOW` when the exact size exceeds the u64 range. The output retains its original eight bytes.
 
 ### Function does
+
+- Computes `STORE_FIXED + room.nodes * BlockNode__mem + room.validators * StoreValidator__mem`. The fixed header occupies 2,224 bytes. Each validator occupies 32 bytes. Each block uses 320 bytes plus half of the preset's PTC_SIZE in bytes, totaling 576 bytes on mainnet and 328 on minimal.
+- Checks the validator product, node product, combined length and final addition before writing. Overflow in the first product may return before reading the node count.
+
+### Function never
+
+- Writes outside the size word, changes the room or uses the previous output to compute its result.
+- Calls another function or the OS, retains any pointers, acquires resources or sends notifications.
+
+### Limits
+
+- Uses eight stack bytes on x86-64 including the incoming return address and zero on ARM64 and RISC-V.
+- Executes at most 16 modeled instructions on x86-64 and ARM64 and 18 on RISC-V including return.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_store_size` and `lx_lantern_store_size` for the LX build, with a leading underscore on macOS.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `room`, `size`.
+
+### Reference
+
+- The [StoreSize adapter](../../lean/Reference/LanternReference/StoreSize.lean) implements this document's byte layout with pinned [EthLib presets](../../lean/Imports/ethlib/EthLib/Consensus/Preset.lean) and [checked u64 arithmetic](../../lean/Imports/ethlib/EthLib/Base/Uint64.lean).
+- The [generator](../../tests/generator/store_size.py) tests product and sum boundaries. The [Lean replay](../../tests/runner/lean/StoreSizeVectors.lean) and [guarded runner](../../tests/runner/store_size.c) consume the same rows.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_store_size/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_store_size/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_store_size/Statement.lean) cover the two preset images, status, memory, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_store_size_linked.py) validates the resolved calls from Store copy, fork initialization, application startup and growth, including the startup status test. The callers retain their own entry and rollback obligations.
+- The environment supplies the mappings. RISC-V assumes scalar Sail RAM and checks placement with a 2³¹ address translation. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
+
+## Function does
 
 
 ### Function never
