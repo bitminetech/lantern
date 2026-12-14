@@ -4566,21 +4566,23 @@ LOCAL_FUNCTION lantern_node_peer_custody
 9:  LEAVE 224
 END_FUNCTION lantern_node_peer_custody
 
-/*
- * The peer room (node.md): x0 = the capacity of the peers part, x1 = its open room (the
- * capacity less capacity >> NODE_PEER_SPARE_SHIFT), x2 = dialing + the peers. A leaf; uses x9.
- */
+/* Peer room from the node header. Write capacity, open room and usage. */
 LOCAL_FUNCTION lantern_node_peer_room
     UNWIND_END_PROLOGUE
-    ldr     x0, [x19, #Node_streams]
-    ldr     x9, [x19, #Node_peers]
-    sub     x0, x0, x9
-    mov     x9, #NodePeer__mem
-    udiv    x0, x0, x9
-    sub     x1, x0, x0, lsr #NODE_PEER_SPARE_SHIFT
-    ldr     x2, [x19, #(Node_peers + 8)]
-    ldr     x9, [x19, #Node_dialing]
-    add     x2, x2, x9
+    ldr     x2, [x0, #Node_streams]
+    ldr     x3, [x0, #Node_peers]
+    sub     x2, x2, x3
+    mov     x3, #NodePeer__mem
+    udiv    x2, x2, x3
+    lsr     x3, x2, #NODE_PEER_SPARE_SHIFT
+    sub     x3, x2, x3
+    ldr     x4, [x0, #(Node_peers + 8)]
+    ldr     x5, [x0, #Node_dialing]
+    add     x4, x4, x5
+    str     x2, [x1]
+    str     x3, [x1, #8]
+    str     x4, [x1, #16]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_peer_room
 
@@ -8050,7 +8052,12 @@ LOCAL_FUNCTION lantern_node_enr
 3:  add     x9, x9, #NodePeer__mem
     sub     x10, x10, #1
     b       2b
-4:  bl      lantern_node_peer_room                  /* room: below the open room, or below the capacity for a column dial */
+4:  mov     x0, x19
+    add     x1, sp, #(L + 96)
+    bl      lantern_node_peer_room
+    ldr     x0, [sp, #(L + 96)]
+    ldr     x1, [sp, #(L + 96 + 8)]
+    ldr     x2, [sp, #(L + 96 + 16)]
     cmp     x2, x1
     b.lo    41f
     cmp     x2, x0
@@ -8134,7 +8141,7 @@ END_FUNCTION lantern_node_enr
  * short columns.
  */
 LOCAL_FUNCTION lantern_node_lookup
-    ENTER 0
+    ENTER 32
     mov     x21, x0
     ldr     x9, [x19, #Node_flags]
     tbz     x9, #6, 9f
@@ -8148,7 +8155,12 @@ LOCAL_FUNCTION lantern_node_lookup
 1:  bl      lantern_node_short_columns
     mov     x25, x0
     mov     x26, x1
+    mov     x0, x19
+    add     x1, sp, #(L + 0)
     bl      lantern_node_peer_room
+    ldr     x0, [sp, #(L + 0)]
+    ldr     x1, [sp, #(L + 0 + 8)]
+    ldr     x2, [sp, #(L + 0 + 16)]
     cmp     x2, x1
     b.lo    2f
     orr     x9, x25, x26
@@ -8178,7 +8190,12 @@ LOCAL_FUNCTION lantern_node_lookup
     str     x9, [x19, #Node_lookup_ms]
     orr     x9, x25, x26                    /* short columns and no room: the last spare peer goes */
     cbz     x9, 9f
+    mov     x0, x19
+    add     x1, sp, #(L + 0)
     bl      lantern_node_peer_room
+    ldr     x0, [sp, #(L + 0)]
+    ldr     x1, [sp, #(L + 0 + 8)]
+    ldr     x2, [sp, #(L + 0 + 16)]
     cmp     x2, x0
     b.lo    9f
     PART    x21, x22, x19, Node_peers
@@ -8202,7 +8219,7 @@ LOCAL_FUNCTION lantern_node_lookup
 5:  mov     x0, #LIBP2P_EVENT_DISCONNECT
     ldr     x1, [x21, #NodePeer_handle]
     bl      lantern_node_out_handle
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_node_lookup
 
 /*
@@ -11295,7 +11312,12 @@ LOCAL_FUNCTION lantern_node_notice
     cbz     x10, 65f
     sub     x10, x10, #1
     str     x10, [x19, #Node_dialing]
-65: bl      lantern_node_peer_room                  /* a new peer: its entry; DISCONNECT when the table is full, or inbound past the open room */
+65: mov     x0, x19
+    add     x1, sp, #(L + 0)
+    bl      lantern_node_peer_room
+    ldr     x0, [sp, #(L + 0)]
+    ldr     x1, [sp, #(L + 0 + 8)]
+    ldr     x2, [sp, #(L + 0 + 16)]
     PART    x10, x11, x19, Node_peers
     cmp     x11, x0
     b.hs    651f

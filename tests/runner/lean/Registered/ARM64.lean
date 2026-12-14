@@ -260,6 +260,8 @@ import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
 import Registered.ARM64.lantern_committee_fraction.Statement
 import Registered.ARM64.lantern_committee_fraction.Axioms
+import Registered.ARM64.lantern_node_peer_room.Statement
+import Registered.ARM64.lantern_node_peer_room.Axioms
 import Registered.ARM64.lantern_node_peer_serves.Statement
 import Registered.ARM64.lantern_node_peer_serves.Axioms
 import Registered.ARM64.lantern_node_free_responses.Statement
