@@ -5,6 +5,7 @@ import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
 import LanternReference.AppFork
 import LanternReference.AppLineClear
+import LanternReference.AppLineStart
 import LanternReference.AppStoreSlot
 import LanternReference.Base64Url
 import LanternReference.CanBuilderCoverBid

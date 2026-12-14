@@ -276,10 +276,12 @@ LOCAL_FUNCTION lantern_app_alloc
 1:  LEAVE 0
 END_FUNCTION lantern_app_alloc
 
-/* The log line starts, with room for the time and the level that lantern_app_line_end writes. */
+/* Reserve timestamp and level space via the line length pointer. Return LANTERN_OK. */
 LOCAL_FUNCTION lantern_app_line_start
     UNWIND_END_PROLOGUE
-    movq    $APP_LOG_PREFIX, (APP_LINE + 16)(%rbx)
+    mov     $APP_LOG_PREFIX, %eax
+    mov     %rax, (%rdi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_line_start
 
@@ -563,6 +565,7 @@ LOCAL_FUNCTION lantern_app_log_work
     mov     APP_WORK_EVENT(%rbx), %rax
     mov     NodeEvent_result(%rax), %rax
     mov     %rax, 16(%rsp)
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_log_work
     mov     $app_m_log_work_len, %esi
@@ -589,6 +592,7 @@ LOCAL_FUNCTION lantern_app_log_work
     mov     8(%rax), %rcx
     mov     100(%rax,%rcx), %rcx
     mov     %rcx, 24(%rsp)
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_log_block
     mov     $app_m_log_block_len, %esi
@@ -668,6 +672,7 @@ LOCAL_FUNCTION lantern_app_read
     CALL_GLOBAL lantern_shell_read_file
     cmpq    $0, APP_FILE(%rbx)
     je      1f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # cannot read <path>: error <n>
     ADDRESS %rdi, app_m_read
     mov     $app_m_read_len, %esi
@@ -784,6 +789,7 @@ LOCAL_FUNCTION lantern_app_checkpoint
     xor     %eax, %eax
     LEAVE 16
 90: call    lantern_app_file_free                   # <path>: too short
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_short
@@ -793,6 +799,7 @@ LOCAL_FUNCTION lantern_app_checkpoint
     call    lantern_app_line_end
     jmp     99f
 97: call    lantern_app_file_free                   # no memory
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_memory
     mov     $app_m_memory_len, %esi
@@ -824,6 +831,7 @@ LOCAL_FUNCTION lantern_app_fail_status
     mov     %rdi, (%rsp)
     mov     %rsi, 8(%rsp)
     mov     %rdx, 16(%rsp)
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     mov     (%rsp), %rdi
     mov     8(%rsp), %rsi
@@ -842,6 +850,7 @@ END_FUNCTION lantern_app_fail_status
 /* rax = 2 after a line "lantern: no memory" on the standard error. */
 LOCAL_FUNCTION lantern_app_no_memory
     FRAME 0
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_memory
     mov     $app_m_memory_len, %esi
@@ -877,6 +886,7 @@ LOCAL_FUNCTION lantern_app_start
     call    lantern_app_file_free
     test    %rbp, %rbp
     jz      1f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # <path>: faulty line <n>
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_line
@@ -917,7 +927,8 @@ LOCAL_FUNCTION lantern_app_start
     mov     (APP_FILE + 16)(%rbx), %r12
     cmp     $(40 + 8), %r12
     jae     2f
-121: call    lantern_app_line_start
+121: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_short
     mov     $app_m_short_len, %esi
@@ -1128,6 +1139,7 @@ LOCAL_FUNCTION lantern_app_start
     je      14f
     cmpq    $1, S7(%rsp)
     je      141f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # checkpoint at slot <n>
     ADDRESS %rdi, app_m_checkpoint
     mov     $app_m_checkpoint_len, %esi
@@ -1143,6 +1155,7 @@ LOCAL_FUNCTION lantern_app_start
     call    lantern_app_db_scan_all                 # the history's segments to the node
     test    %rax, %rax
     jnz     99f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # restart at slot <n>
     ADDRESS %rdi, app_m_restart
     mov     $app_m_restart_len, %esi
@@ -1213,6 +1226,7 @@ LOCAL_FUNCTION lantern_app_start
     call    lantern_app_alloc
     test    %rax, %rax
     jz      97f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # started at slot <s>, fork <f>, head 0x<root>
     ADDRESS %rdi, app_m_started
     mov     $app_m_started_len, %esi
@@ -2170,6 +2184,7 @@ LOCAL_FUNCTION lantern_app_db_custody
 90: mov     AppDb_op(%r15), %rax            # cannot write <path>: error <n>
     mov     %rax, (L + 24)(%rsp)
     AM_INC  db_failures
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_write
     mov     $app_m_write_len, %esi
@@ -2344,6 +2359,7 @@ LOCAL_FUNCTION lantern_app_db_write
     mov     %r12, %rdi
     mov     24(%rbp), %rsi
     call    lantern_app_db_path
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_write
     mov     $app_m_write_len, %esi
@@ -3103,6 +3119,7 @@ LOCAL_FUNCTION lantern_app_db_state
 90: mov     AppDb_op(%r15), %rax            # cannot write <path>: error <n>
     mov     %rax, (L + 24)(%rsp)
     AM_INC  db_failures
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     ADDRESS %rdi, app_m_write
     mov     $app_m_write_len, %esi
@@ -3493,7 +3510,8 @@ LOCAL_FUNCTION lantern_app_step
     test    %rax, %rax
     jz      21f
     jmp     1b
-21: call    lantern_app_line_start                  # a node step: no room in buffer <short>
+21: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # a node step: no room in buffer <short>
     ADDRESS %rdi, app_m_step
     mov     $app_m_step_len, %esi
     call    lantern_app_line_text
@@ -3657,7 +3675,8 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     %rcx, %rsi
     call    lantern_app_dv_put
     jmp     1b
-7:  call    lantern_app_line_start                  # boot node <n>: not an enr: record
+7:  lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # boot node <n>: not an enr: record
     ADDRESS %rdi, app_m_boot
     mov     $app_m_boot_len, %esi
     call    lantern_app_line_text
@@ -3835,6 +3854,7 @@ LOCAL_FUNCTION lantern_app_net
     CALL_GLOBAL libp2p_shell_listen
     cmpq    $0, (L + 64)(%rsp)
     je      3f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
     ADDRESS %rdi, app_m_listen
     mov     $app_m_listen_len, %esi
@@ -3860,6 +3880,7 @@ LOCAL_FUNCTION lantern_app_net
     test    %rax, %rax
     jnz     99f
     call    lantern_app_boot_nodes
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # listening on TCP port <p>
     ADDRESS %rdi, app_m_listening
     mov     $app_m_listening_len, %esi
@@ -4063,17 +4084,20 @@ LOCAL_FUNCTION lantern_app_engine_conf
     orq     $(NODE_FLAG_ENGINE | NODE_FLAG_ETH1), APP_FLAGS(%rbx)   # and the eth1 follower on its connection
 8:  xor     %eax, %eax
     LEAVE 0
-90: call    lantern_app_line_start                  # the endpoint's form
+90: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # the endpoint's form
     ADDRESS %rdi, app_m_endpoint
     mov     $app_m_endpoint_len, %esi
     call    lantern_app_line_text
     jmp     98f
-91: call    lantern_app_line_start                  # no secret
+91: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # no secret
     ADDRESS %rdi, app_m_jwt
     mov     $app_m_jwt_len, %esi
     call    lantern_app_line_text
     jmp     98f
 92: call    lantern_app_file_free                   # <path>: not 32 bytes in hex
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_hex
@@ -4361,7 +4385,8 @@ LOCAL_FUNCTION lantern_app_builder_conf
     orq     $NODE_FLAG_BUILDER, APP_FLAGS(%rbx)
 8:  xor     %eax, %eax
     LEAVE 0
-90: call    lantern_app_line_start                  # the endpoint's form
+90: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # the endpoint's form
     ADDRESS %rdi, app_m_builder
     mov     $app_m_builder_len, %esi
     call    lantern_app_line_text
@@ -4810,7 +4835,8 @@ LOCAL_FUNCTION lantern_app_dv_start
     call    lantern_app_dv_put
     xor     %eax, %eax
     LEAVE 256
-95: call    lantern_app_line_start                  # bind UDP port <p>: error <n>
+95: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # bind UDP port <p>: error <n>
     ADDRESS %rdi, app_m_bind
     mov     $app_m_bind_len, %esi
     call    lantern_app_line_text
@@ -5026,6 +5052,7 @@ LOCAL_FUNCTION lantern_app_discv5
     mov     $512, %esi
     call    lantern_app_line_to
     call    lantern_app_identity_put                # the node's identity: the new record
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # record enr:<lantern_base64url>
     ADDRESS %rdi, app_m_record
     mov     $app_m_record_len, %esi
@@ -5315,6 +5342,7 @@ LOCAL_FUNCTION lantern_app_api_start
     add     $(48 + ApiIdentity_discovery_address), %rsi
     call    lantern_app_multiaddr
     call    lantern_app_identity_put
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # Beacon API on TCP <address>:<port>, peer id <id>
     ADDRESS %rdi, app_m_api
     mov     $app_m_api_len, %esi
@@ -5337,7 +5365,8 @@ LOCAL_FUNCTION lantern_app_api_start
     call    lantern_app_line_end
     xor     %eax, %eax
     LEAVE 208
-96: call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
+96: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
     ADDRESS %rdi, app_m_listen
     mov     $app_m_listen_len, %esi
     call    lantern_app_line_text
@@ -6158,6 +6187,7 @@ LOCAL_FUNCTION lantern_app_met_start
     CALL_GLOBAL libp2p_shell_listen
     cmpq    $0, (L + 32)(%rsp)
     jne     96f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # metrics on TCP <address>:<port>
     ADDRESS %rdi, app_m_metrics
     mov     $app_m_metrics_len, %esi
@@ -6173,7 +6203,8 @@ LOCAL_FUNCTION lantern_app_met_start
     call    lantern_app_line_end
 8:  xor     %eax, %eax
     LEAVE 80
-96: call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
+96: lea     (APP_LINE + 16)(%rbx), %rdi
+    call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
     ADDRESS %rdi, app_m_listen
     mov     $app_m_listen_len, %esi
     call    lantern_app_line_text
@@ -6736,6 +6767,7 @@ LOCAL_FUNCTION lantern_app_loop
     mov     APP_SEEN(%rbx), %rdi            # the Seen: the entries of past epochs and slots go
     mov     APP_STORE(%rbx), %rsi
     CALL_GLOBAL lantern_seen_prune
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # slot <s>, head 0x<root>, finalized epoch <e>
     ADDRESS %rdi, app_m_slot
     mov     $app_m_slot_len, %esi
@@ -6768,6 +6800,7 @@ LOCAL_FUNCTION lantern_app_loop
     cmp     APP_PEERS(%rbx), %rax
     je      4f
     mov     %rax, APP_PEERS(%rbx)
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # peers <n>
     ADDRESS %rdi, app_m_peers
     mov     $app_m_peers_len, %esi
@@ -6845,6 +6878,7 @@ FUNCTION lantern_app_main
     CALL_GLOBAL lantern_app_options
     test    %rax, %rax
     jz      1f
+    lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # faulty option at argument <n>
     ADDRESS %rdi, app_m_option
     mov     $app_m_option_len, %esi

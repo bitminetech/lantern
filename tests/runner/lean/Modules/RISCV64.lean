@@ -6,6 +6,7 @@ import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_line_clearImage
+import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -160,6 +161,9 @@ import LanternProofs.RISCV64.lantern_app_fork.Steps
 import LanternProofs.RISCV64.lantern_app_line_clear.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Program
 import LanternProofs.RISCV64.lantern_app_line_clear.Replay
+import LanternProofs.RISCV64.lantern_app_line_start.Equal
+import LanternProofs.RISCV64.lantern_app_line_start.Program
+import LanternProofs.RISCV64.lantern_app_line_start.Replay
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Execution

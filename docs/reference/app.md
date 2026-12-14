@@ -3199,15 +3199,67 @@ lantern_app_line_path()
 
 ## Function `lantern_app_line_start`
 
-Starts the log line.
+Reserve the timestamp and level prefix at the beginning of an application log line.
 
 ### Signature
 
 ```
-lantern_app_line_start()
+lantern_app_line_start(length) -> status
 ```
 
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `length` | output | Pointer to the writable little-endian u64 length of the line ByteList |
+
+### Returns
+
+- `LANTERN_OK` (0) on every admitted call.
+
+### Caller must
+
+- Supply an eight-byte aligned, exclusively writable word disjoint from code, constants and the callee stack. Its previous contents may be arbitrary.
+- Pass the address at `APP_LINE + 16` inside App for a log line. Keep that output address public and satisfy the core ABI entry and return conditions.
+
 ### Function does
+
+- Set the complete output word to 30. The timestamp takes 23 bytes, the level five bytes, and the two spaces one byte each. The caller supplies a buffer large enough for the prefix before formatting the line.
+
+### Function never
+
+- Reads the previous length or the contents of the line.
+- Changes the allocation, its capacity or any payload byte. The formatter fills the reserved bytes later.
+- Calls another function, performs an OS operation or retains the address.
+
+### Effects
+
+- No external effects.
+
+### Limits
+
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- Four retired instructions including return on each ISA.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_app_line_start`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `length`.
+
+### Reference
+
+- The [application adapter](../../lean/Reference/LanternReference/AppLineStart.lean) encodes the UTF-8 length of the log prefix specified by [APP_LOG_PREFIX](../../include/app.inc) with [ETHLIB byte order](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The application line is local storage.
+- The [independent vectors](../../tests/generator/app_line_start.py) cover every length through 512 and additional word patterns. [Lean](../../tests/runner/lean/AppLineStartVectors.lean) checks the reference and the [guarded runner](../../tests/runner/app_line_start.c) checks the status, length, neighboring bytes and ABI.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_start/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_start/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_start/Statement.lean) cover the write, status, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_line_start_linked.py) checks the argument setup and branch destinations of 32 x86-64 sites, 37 ARM64 sites and 32 RISC-V sites in the application builds. Caller behavior outside the transfer is a separate obligation.
+- The models omit x87 control state and ARM64 FPCR. RISC-V uses the scalar Sail RAM window with the recorded address bias and four-byte aligned code. Executable mapping is a loader assumption.
+
+## Function does
 
 - Starts an empty line with room for the time and the level that lantern_app_line_end writes.
 

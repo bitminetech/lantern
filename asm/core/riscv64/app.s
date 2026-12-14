@@ -282,11 +282,12 @@ LOCAL_FUNCTION lantern_app_alloc
 1:  LEAVE 0
 END_FUNCTION lantern_app_alloc
 
-/* The log line starts, with room for the time and the level that lantern_app_line_end writes. Uses t0, a7. */
+/* Reserve timestamp and level space via the line length pointer. Return LANTERN_OK. */
 LOCAL_FUNCTION lantern_app_line_start
     UNWIND_END_PROLOGUE
-    li      t0, APP_LOG_PREFIX
-    STQ     t0, s1, (APP_LINE + 16)
+    li      a2, APP_LOG_PREFIX
+    sd      a2, 0(a0)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_app_line_start
 
@@ -560,6 +561,7 @@ LOCAL_FUNCTION lantern_app_log_work
     LDQ     t0, s1, APP_WORK_EVENT
     ld      t0, NodeEvent_result(t0)
     sd      t0, 16(sp)
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_log_work
     li      a1, app_m_log_work_len
@@ -597,6 +599,7 @@ LOCAL_FUNCTION lantern_app_log_work
     addi    t2, t2, -1
     bgez    t2, 4b
     sd      t1, 24(sp)
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_log_block
     li      a1, app_m_log_block_len
@@ -680,6 +683,7 @@ LOCAL_FUNCTION lantern_app_read
     CALL_GLOBAL lantern_shell_read_file
     LDQ     t0, s1, APP_FILE
     beqz    t0, 1f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # cannot read <path>: error <n>
     ADDRESS a0, app_m_read
     li      a1, app_m_read_len
@@ -794,6 +798,7 @@ LOCAL_FUNCTION lantern_app_checkpoint
     li      a0, 0
     LEAVE 16
 90: call    lantern_app_file_free                   # <path>: too short
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS a0, app_m_short
@@ -803,6 +808,7 @@ LOCAL_FUNCTION lantern_app_checkpoint
     call    lantern_app_line_end
     j       99f
 97: call    lantern_app_file_free                   # no memory
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_memory
     li      a1, app_m_memory_len
@@ -834,6 +840,7 @@ LOCAL_FUNCTION lantern_app_fail_status
     sd      a0, 0(sp)
     sd      a1, 8(sp)
     sd      a2, 16(sp)
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ld      a0, 0(sp)
     ld      a1, 8(sp)
@@ -852,6 +859,7 @@ END_FUNCTION lantern_app_fail_status
 /* a0 = 2 after a line "lantern: no memory" on the standard error. */
 LOCAL_FUNCTION lantern_app_no_memory
     FRAME 0
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_memory
     li      a1, app_m_memory_len
@@ -885,6 +893,7 @@ LOCAL_FUNCTION lantern_app_start
     mv      s2, a0
     call    lantern_app_file_free
     beqz    s2, 1f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # <path>: faulty line <n>
     call    lantern_app_line_path
     ADDRESS a0, app_m_line
@@ -923,7 +932,8 @@ LOCAL_FUNCTION lantern_app_start
     LDQ     s3, s1, (APP_FILE + 16)
     li      t0, (40 + 8)
     bgeu    s3, t0, 2f
-121: call    lantern_app_line_start
+121: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS a0, app_m_short
     li      a1, app_m_short_len
@@ -1125,6 +1135,7 @@ LOCAL_FUNCTION lantern_app_start
     beqz    s7, 14f
     li      t0, 1
     beq     s7, t0, 141f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # checkpoint at slot <n>
     ADDRESS a0, app_m_checkpoint
     li      a1, app_m_checkpoint_len
@@ -1138,6 +1149,7 @@ LOCAL_FUNCTION lantern_app_start
     bnez    a0, 99f
     call    lantern_app_db_scan_all                 # the history's segments to the node
     bnez    a0, 99f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # restart at slot <n>
     ADDRESS a0, app_m_restart
     li      a1, app_m_restart_len
@@ -1202,6 +1214,7 @@ LOCAL_FUNCTION lantern_app_start
     li      a1, APP_QUEUE_BYTES
     call    lantern_app_alloc
     beqz    a0, 97f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # started at slot <s>, fork <f>, head 0x<root>
     ADDRESS a0, app_m_started
     li      a1, app_m_started_len
@@ -2149,6 +2162,7 @@ LOCAL_FUNCTION lantern_app_db_custody
 90: ld      t0, AppDb_op(s10)               # cannot write <path>: error <n>
     sd      t0, (L + 24)(sp)
     AM_INC  db_failures
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_write
     li      a1, app_m_write_len
@@ -2345,6 +2359,7 @@ LOCAL_FUNCTION lantern_app_db_write
     mv      a0, s3
     ld      a1, 24(s2)
     call    lantern_app_db_path
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_write
     li      a1, app_m_write_len
@@ -3092,6 +3107,7 @@ LOCAL_FUNCTION lantern_app_db_state
 90: ld      t0, AppDb_op(s10)               # cannot write <path>: error <n>
     sd      t0, (L + 24)(sp)
     AM_INC  db_failures
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     ADDRESS a0, app_m_write
     li      a1, app_m_write_len
@@ -3470,7 +3486,8 @@ LOCAL_FUNCTION lantern_app_step
     call    lantern_app_alloc
     beqz    a0, 21f
     j       1b
-21: call    lantern_app_line_start                  # a node step: no room in buffer <short>
+21: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # a node step: no room in buffer <short>
     ADDRESS a0, app_m_step
     li      a1, app_m_step_len
     call    lantern_app_line_text
@@ -3631,7 +3648,8 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mv      a1, t1
     call    lantern_app_dv_put
     j       1b
-7:  call    lantern_app_line_start                  # boot node <n>: not an enr: record
+7:  ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # boot node <n>: not an enr: record
     ADDRESS a0, app_m_boot
     li      a1, app_m_boot_len
     call    lantern_app_line_text
@@ -3805,6 +3823,7 @@ LOCAL_FUNCTION lantern_app_net
     CALL_GLOBAL libp2p_shell_listen
     ld      t0, (L + 64)(sp)
     beqz    t0, 3f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
     ADDRESS a0, app_m_listen
     li      a1, app_m_listen_len
@@ -3827,6 +3846,7 @@ LOCAL_FUNCTION lantern_app_net
     call    lantern_app_dv_start
     bnez    a0, 99f
     call    lantern_app_boot_nodes
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # listening on TCP port <p>
     ADDRESS a0, app_m_listening
     li      a1, app_m_listening_len
@@ -4031,17 +4051,20 @@ LOCAL_FUNCTION lantern_app_engine_conf
     STQ     t0, s1, APP_FLAGS
 8:  li      a0, 0
     LEAVE 0
-90: call    lantern_app_line_start                  # the endpoint's form
+90: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # the endpoint's form
     ADDRESS a0, app_m_endpoint
     li      a1, app_m_endpoint_len
     call    lantern_app_line_text
     j       98f
-91: call    lantern_app_line_start                  # no secret
+91: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # no secret
     ADDRESS a0, app_m_jwt
     li      a1, app_m_jwt_len
     call    lantern_app_line_text
     j       98f
 92: call    lantern_app_file_free                   # <path>: not 32 bytes in hex
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start
     call    lantern_app_line_path
     ADDRESS a0, app_m_hex
@@ -4353,7 +4376,8 @@ LOCAL_FUNCTION lantern_app_builder_conf
     STQ     t0, s1, APP_FLAGS
 8:  li      a0, 0
     LEAVE 0
-90: call    lantern_app_line_start                  # the endpoint's form
+90: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # the endpoint's form
     ADDRESS a0, app_m_builder
     li      a1, app_m_builder_len
     call    lantern_app_line_text
@@ -4845,7 +4869,8 @@ LOCAL_FUNCTION lantern_app_dv_start
     call    lantern_app_dv_put
     li      a0, 0
     LEAVE 256
-95: call    lantern_app_line_start                  # bind UDP port <p>: error <n>
+95: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # bind UDP port <p>: error <n>
     ADDRESS a0, app_m_bind
     li      a1, app_m_bind_len
     call    lantern_app_line_text
@@ -5066,6 +5091,7 @@ LOCAL_FUNCTION lantern_app_discv5
     li      a1, 512
     call    lantern_app_line_to
     call    lantern_app_identity_put                # the node's identity: the new record
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # record enr:<lantern_base64url>
     ADDRESS a0, app_m_record
     li      a1, app_m_record_len
@@ -5359,6 +5385,7 @@ LOCAL_FUNCTION lantern_app_api_start
     addi    a1, a1, (48 + ApiIdentity_discovery_address)
     call    lantern_app_multiaddr
     call    lantern_app_identity_put
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # Beacon API on TCP <address>:<port>, peer id <id>
     ADDRESS a0, app_m_api
     li      a1, app_m_api_len
@@ -5381,7 +5408,8 @@ LOCAL_FUNCTION lantern_app_api_start
     call    lantern_app_line_end
     li      a0, 0
     LEAVE 208
-96: call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
+96: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
     ADDRESS a0, app_m_listen
     li      a1, app_m_listen_len
     call    lantern_app_line_text
@@ -6229,6 +6257,7 @@ LOCAL_FUNCTION lantern_app_met_start
     CALL_GLOBAL libp2p_shell_listen
     ld      t0, (L + 32)(sp)
     bnez    t0, 96f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # metrics on TCP <address>:<port>
     lla     a0, app_m_metrics
     li      a1, app_m_metrics_len
@@ -6244,7 +6273,8 @@ LOCAL_FUNCTION lantern_app_met_start
     call    lantern_app_line_end
 8:  li      a0, 0
     LEAVE 80
-96: call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
+96: ADDQ    a0, s1, (APP_LINE + 16)
+    call    lantern_app_line_start                  # listen on TCP port <p>: error <n>
     lla     a0, app_m_listen
     li      a1, app_m_listen_len
     call    lantern_app_line_text
@@ -6831,6 +6861,7 @@ LOCAL_FUNCTION lantern_app_loop
     LDQ     a0, s1, APP_SEEN                # the Seen: the entries of past epochs and slots go
     LDQ     a1, s1, APP_STORE
     CALL_GLOBAL lantern_seen_prune
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # slot <s>, head 0x<root>, finalized epoch <e>
     ADDRESS a0, app_m_slot
     li      a1, app_m_slot_len
@@ -6863,6 +6894,7 @@ LOCAL_FUNCTION lantern_app_loop
     LDQ     t1, s1, APP_PEERS
     beq     t0, t1, 4f
     STQ     t0, s1, APP_PEERS
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # peers <n>
     ADDRESS a0, app_m_peers
     li      a1, app_m_peers_len
@@ -6942,6 +6974,7 @@ FUNCTION lantern_app_main
     addi    a2, sp, L
     CALL_GLOBAL lantern_app_options
     beqz    a0, 1f
+    ADDQ    a0, s1, (APP_LINE + 16)
     call    lantern_app_line_start                  # faulty option at argument <n>
     ADDRESS a0, app_m_option
     li      a1, app_m_option_len
