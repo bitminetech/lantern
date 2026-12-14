@@ -4,12 +4,14 @@ import LanternModels.X86_64.lantern_add_flagImage
 import LanternModels.X86_64.lantern_all_zeroImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
+import LanternModels.X86_64.lantern_app_api_slotImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_hex_digitImage
 import LanternModels.X86_64.lantern_app_line_clearImage
 import LanternModels.X86_64.lantern_app_line_startImage
+import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_store_slotImage
 import LanternModels.X86_64.lantern_base64urlImage
 import LanternModels.X86_64.lantern_can_builder_cover_bidImage
@@ -144,6 +146,7 @@ import LanternModels.X86_64.lantern_verify_execution_requests_limitsImage
 import LanternModels.X86_64.lantern_xorImage
 import LanternModels.X86_64.lantern_zeroImage
 import LanternModels.X86_64.lantern_zero_deltasImage
+import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
@@ -163,6 +166,7 @@ import LanternProofs.X86_64.lantern_api_builder_status.Witness
 import LanternProofs.X86_64.lantern_api_pending_kind.Equal
 import LanternProofs.X86_64.lantern_api_pending_kind.Execution
 import LanternProofs.X86_64.lantern_api_pending_kind.Replay
+import LanternProofs.X86_64.lantern_app_api_slot.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body
@@ -174,6 +178,7 @@ import LanternProofs.X86_64.lantern_app_fork.Steps
 import LanternProofs.X86_64.lantern_app_hex_digit.Equal
 import LanternProofs.X86_64.lantern_app_line_clear.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
+import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Body
 import LanternProofs.X86_64.lantern_app_store_slot.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Execution

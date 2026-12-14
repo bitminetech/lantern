@@ -5349,23 +5349,57 @@ LOCAL_FUNCTION lantern_app_identity_put
     UNFRAME 0
 END_FUNCTION lantern_app_identity_put
 
-/* x0 = the slot of the connection x0, while it is open at that generation, else 0. Uses x9-x11. */
+/* The caller resolves a relative offset only after a successful lookup. */
+.macro APP_LOOKUP_SLOT lookup, api, slot, miss
+    str     x0, [sp, #(\slot)]
+    .if \api
+    ldr     x9, [x19, #(APP_OPTIONS + AppOptions_http_max_connections)]
+    ldr     x0, [x19, #APP_API_SLOTS]
+    mov     x10, #APP_API_SLOT
+    .else
+    mov     x9, #APP_MET_CONNS
+    ADDQ    x0, x19, APP_MET_SLOT0
+    mov     x10, #APP_MET_SLOT
+    .endif
+    str     x9, [sp, #(\slot + 8)]
+    str     x10, [sp, #(\slot + 16)]
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      \lookup
+    ldr     x0, [sp, #(\slot + 24)]
+    cmn     x0, #1
+    b.eq    \miss
+    .if \api
+    ldr     x9, [x19, #APP_API_SLOTS]
+    .else
+    ADDQ    x9, x19, APP_MET_SLOT0
+    .endif
+    add     x0, x9, x0
+.endm
+
+/* A byte offset for an open slot of this generation, or UINT64_MAX.
+ * Pointers in ABI order: slot table, connection/count/stride, output word. */
 LOCAL_FUNCTION lantern_app_api_slot
     UNWIND_END_PROLOGUE
-    and     x9, x0, #0xffffffff
-    ldr     x10, [x19, #(APP_OPTIONS + AppOptions_http_max_connections)]
+    ldr     x9, [x1]
+    lsl     x9, x9, #32
+    lsr     x9, x9, #32
+    ldr     x10, [x1, #8]
     cmp     x9, x10
     b.hs    9f
-    ldr     x10, [x19, #APP_API_SLOTS]
-    mov     x11, #APP_API_SLOT
-    madd    x10, x9, x11, x10
-    ldp     x11, x9, [x10]
-    cbz     x9, 9f
-    cmp     x11, x0, lsr #32
+    ldr     x10, [x1, #16]
+    mul     x9, x9, x10
+    add     x0, x0, x9
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    lsr     x11, x11, #32
+    cmp     x10, x11
     b.ne    9f
-    mov     x0, x10
-    ret
-9:  mov     x0, #0
+    ldr     x10, [x0, #8]
+    cbnz    x10, 8f
+9:  mov     x9, #-1
+8:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_api_slot
 
@@ -5413,10 +5447,9 @@ END_FUNCTION lantern_app_api_room
 
 /* A CLOSE of the connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
 LOCAL_FUNCTION lantern_app_api_close
-    FRAME 16
+    FRAME 48
     str     x0, [sp, #16]
-    bl      lantern_app_api_slot
-    cbz     x0, 9f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (16 + 16), 9f
     mov     x9, #APP_API_CLOSING
     str     x9, [x0, #8]
     mov     x0, #LIBP2P_ACT_CLOSE_SIZE
@@ -5427,7 +5460,7 @@ LOCAL_FUNCTION lantern_app_api_close
     stp     x9, x10, [x0]
     ldr     x9, [sp, #16]
     str     x9, [x0, #LIBP2P_ACT_CONN]
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_api_close
 
 /*
@@ -5514,11 +5547,10 @@ END_FUNCTION lantern_app_api_read
  * connection no longer open goes. x20 the action, x22 the slot, x23 the shell action.
  */
 LOCAL_FUNCTION lantern_app_api_action
-    ENTER 0
+    ENTER 32
     mov     x20, x0
     ldr     x0, [x20, #16]
-    bl      lantern_app_api_slot
-    cbz     x0, 99f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 0), 99f
     mov     x22, x0
     ldr     x9, [x22, #8]
     cmp     x9, #APP_API_CLOSING            /* closing or draining: no more actions */
@@ -5589,7 +5621,7 @@ LOCAL_FUNCTION lantern_app_api_action
     b       99f
 98: ldr     x0, [x20, #16]                  /* bytes that never fit: the connection closes */
     bl      lantern_app_api_close
-99: LEAVE 0
+99: LEAVE 32
 END_FUNCTION lantern_app_api_action
 
 /* A NODE_EV_API_SENT or NODE_EV_API_CLOSED (x0) of the connection x1 for the next step. Locals: the event. */
@@ -5691,7 +5723,7 @@ END_FUNCTION lantern_app_state_bytes
  * the wait, L+8 an action.
  */
 LOCAL_FUNCTION lantern_app_api_poll
-    ENTER 64
+    ENTER 96
     str     xzr, [sp, #L]
     ldr     x0, [x19, #APP_API_SHELL]
     add     x1, sp, #L
@@ -5748,8 +5780,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     b.ne    31f
     ldr     x24, [x20, #LIBP2P_EV_CONN]
     mov     x0, x24
-    bl      lantern_app_api_slot
-    cbz     x0, 79f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 64), 79f
     ldr     x9, [x0, #32]
     ldr     x10, [x20, #LIBP2P_EV_COUNT]
     subs    x9, x9, x10
@@ -5772,8 +5803,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     b.ne    79f
     ldr     x24, [x20, #LIBP2P_EV_CONN]     /* the slot of the connection, at its generation */
     mov     x0, x24
-    bl      lantern_app_api_slot
-    cbz     x0, 79f
+    APP_LOOKUP_SLOT lantern_app_api_slot, 1, (L + 64), 79f
     mov     x22, x0
     ldr     x9, [x20, #8]
     cmp     x9, #LIBP2P_EVENT_CLOSED
@@ -5841,7 +5871,7 @@ LOCAL_FUNCTION lantern_app_api_poll
     add     x23, x23, #1
     b       81b
 85: bl      lantern_app_api_flush
-    LEAVE 64
+    LEAVE 96
 END_FUNCTION lantern_app_api_poll
 
 /* x0 = the monotonic microseconds of libp2p_shell_clock. */
@@ -6176,22 +6206,29 @@ LOCAL_FUNCTION lantern_app_met_start
     LEAVE 80
 END_FUNCTION lantern_app_met_start
 
-/* x0 = the slot of the metrics connection x0, while open at its generation, or 0. Uses x9-x11, x16. */
+/* A byte offset for an open slot of this generation, or UINT64_MAX.
+ * Pointers in ABI order: slot table, connection/count/stride, output word. */
 LOCAL_FUNCTION lantern_app_met_slot
     UNWIND_END_PROLOGUE
-    and     x9, x0, #0xffffffff
-    cmp     x9, #APP_MET_CONNS
+    ldr     x9, [x1]
+    lsl     x9, x9, #32
+    lsr     x9, x9, #32
+    ldr     x10, [x1, #8]
+    cmp     x9, x10
     b.hs    9f
-    ADDQ    x10, x19, APP_MET_SLOT0
-    mov     x11, #APP_MET_SLOT
-    madd    x10, x9, x11, x10
-    ldp     x11, x9, [x10]
-    cbz     x9, 9f
-    cmp     x11, x0, lsr #32
+    ldr     x10, [x1, #16]
+    mul     x9, x9, x10
+    add     x0, x0, x9
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    lsr     x11, x11, #32
+    cmp     x10, x11
     b.ne    9f
-    mov     x0, x10
-    ret
-9:  mov     x0, #0
+    ldr     x10, [x0, #8]
+    cbnz    x10, 8f
+9:  mov     x9, #-1
+8:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_app_met_slot
 
@@ -6238,10 +6275,9 @@ END_FUNCTION lantern_app_met_room
 
 /* A CLOSE of the metrics connection x0, while it is open; its slot waits for the shell's CLOSED. Locals: x0. */
 LOCAL_FUNCTION lantern_app_met_close
-    FRAME 16
+    FRAME 48
     str     x0, [sp, #16]
-    bl      lantern_app_met_slot
-    cbz     x0, 9f
+    APP_LOOKUP_SLOT lantern_app_met_slot, 0, (16 + 16), 9f
     mov     x9, #APP_MET_CLOSING
     str     x9, [x0, #8]
     mov     x0, #LIBP2P_ACT_CLOSE_SIZE
@@ -6252,7 +6288,7 @@ LOCAL_FUNCTION lantern_app_met_close
     stp     x9, x10, [x0]
     ldr     x9, [sp, #16]
     str     x9, [x0, #LIBP2P_ACT_CONN]
-9:  UNFRAME 16
+9:  UNFRAME 48
 END_FUNCTION lantern_app_met_close
 
 /*
@@ -6480,7 +6516,7 @@ END_FUNCTION lantern_app_met_answer
  * connection. Locals: L the wait.
  */
 LOCAL_FUNCTION lantern_app_met_poll
-    ENTER 16
+    ENTER 48
     LDQ     x9, x19, APP_MET_SHELL
     cbz     x9, 99f
     str     xzr, [sp, #L]
@@ -6537,8 +6573,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     /* the others: the slot of the connection, at its generation */
 3:  ldr     x24, [x20, #LIBP2P_EV_CONN]
     mov     x0, x24
-    bl      lantern_app_met_slot
-    cbz     x0, 79f
+    APP_LOOKUP_SLOT lantern_app_met_slot, 0, (L + 16), 79f
     mov     x22, x0
     and     x23, x24, #0xffffffff
     ldr     x9, [x20, #8]
@@ -6606,7 +6641,7 @@ LOCAL_FUNCTION lantern_app_met_poll
     add     x23, x23, #1
     b       81b
 85: bl      lantern_app_met_flush
-99: LEAVE 16
+99: LEAVE 48
 END_FUNCTION lantern_app_met_poll
 
 /* Each event of the shell becomes a NODE_EV_P2P event of the next step, but those of the engine's connection. x20 the next event, x21 the end. Locals: L the header. */

@@ -4,12 +4,14 @@ import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
+import LanternModels.RISCV64.lantern_app_api_slotImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_engine_handleImage
 import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_hex_digitImage
 import LanternModels.RISCV64.lantern_app_line_clearImage
 import LanternModels.RISCV64.lantern_app_line_startImage
+import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -144,6 +146,9 @@ import LanternModels.RISCV64.lantern_verify_execution_requests_limitsImage
 import LanternModels.RISCV64.lantern_xorImage
 import LanternModels.RISCV64.lantern_zeroImage
 import LanternModels.RISCV64.lantern_zero_deltasImage
+import LanternProofs.RISCV64.AppConnectionSlot
+import LanternProofs.RISCV64.AppConnectionSlot.Program
+import LanternProofs.RISCV64.AppConnectionSlot.Replay
 import LanternProofs.RISCV64.AppHandle
 import LanternProofs.RISCV64.AppHandle.Program
 import LanternProofs.RISCV64.AppHandle.Replay
@@ -183,6 +188,7 @@ import LanternProofs.RISCV64.lantern_api_pending_kind.Execution
 import LanternProofs.RISCV64.lantern_api_pending_kind.Placement
 import LanternProofs.RISCV64.lantern_api_pending_kind.Replay
 import LanternProofs.RISCV64.lantern_api_pending_kind.Steps
+import LanternProofs.RISCV64.lantern_app_api_slot.Equal
 import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
 import LanternProofs.RISCV64.lantern_app_engine_handle.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Equal
@@ -201,6 +207,7 @@ import LanternProofs.RISCV64.lantern_app_line_clear.Replay
 import LanternProofs.RISCV64.lantern_app_line_start.Equal
 import LanternProofs.RISCV64.lantern_app_line_start.Program
 import LanternProofs.RISCV64.lantern_app_line_start.Replay
+import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Execution

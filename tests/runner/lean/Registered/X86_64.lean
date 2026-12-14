@@ -276,6 +276,10 @@ import Registered.X86_64.lantern_node_eth1_reach.Statement
 import Registered.X86_64.lantern_node_eth1_reach.Axioms
 import Registered.X86_64.lantern_app_builder_handle.Statement
 import Registered.X86_64.lantern_app_builder_handle.Axioms
+import Registered.X86_64.lantern_app_api_slot.Statement
+import Registered.X86_64.lantern_app_api_slot.Axioms
+import Registered.X86_64.lantern_app_met_slot.Statement
+import Registered.X86_64.lantern_app_met_slot.Axioms
 import Registered.X86_64.lantern_app_engine_handle.Statement
 import Registered.X86_64.lantern_app_engine_handle.Axioms
 import Registered.X86_64.lantern_app_line_start.Statement
