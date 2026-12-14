@@ -11562,20 +11562,21 @@ LOCAL_FUNCTION lantern_node_p2p_left
 9:  ret
 END_FUNCTION lantern_node_p2p_left
 
-/* x0 = the events in the first x0 bytes of the node's queue. Uses x9-x12. */
+/* Count the whole events in a valid queue prefix, store the count and return OK. */
 LOCAL_FUNCTION lantern_node_out_count
     UNWIND_END_PROLOGUE
-    P2P_OUT x9
-    add     x9, x9, #24
+    mov     x9, #0
     mov     x10, #0
-    mov     x11, #0
-1:  cmp     x10, x0
-    b.hs    2f
-    ldr     x12, [x9, x10]
-    add     x10, x10, x12
-    add     x11, x11, #1
+1:  ldr     x11, [x1]
+    cmp     x10, x11
+    b.eq    2f
+    ldr     x11, [x0]
+    add     x0, x0, x11
+    add     x10, x10, x11
+    add     x9, x9, #1
     b       1b
-2:  mov     x0, x11
+2:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_out_count
 
@@ -12392,8 +12393,12 @@ FUNCTION lantern_node_step
     str     x9, [x25, #NodeStepResult_short]
     b       14f
 24: str     x1, [sp, #(L + 96)]             /* from here on the step holds */
-    mov     x0, x28                         /* the P2P events libp2p took: k less the queued ones */
+    add     x0, x27, #24                    /* count queued events before the P2P suffix */
+    str     x28, [sp, #(L + 104)]
+    add     x1, sp, #(L + 104)
+    add     x2, sp, #(L + 112)
     bl      lantern_node_out_count
+    ldr     x0, [sp, #(L + 112)]
     ldr     x9, [sp, #(L + 88)]
     subs    x2, x9, x0
     csel    x2, x2, xzr, hs

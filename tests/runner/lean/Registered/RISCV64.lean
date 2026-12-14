@@ -276,6 +276,8 @@ import Registered.RISCV64.lantern_node_recon_count.Statement
 import Registered.RISCV64.lantern_node_recon_count.Axioms
 import Registered.RISCV64.lantern_app_name_is.Statement
 import Registered.RISCV64.lantern_app_name_is.Axioms
+import Registered.RISCV64.lantern_node_out_count.Statement
+import Registered.RISCV64.lantern_node_out_count.Axioms
 import Registered.RISCV64.lantern_node_find_peer.Statement
 import Registered.RISCV64.lantern_node_find_peer.Axioms
 import Registered.RISCV64.lantern_node_find_message.Statement
