@@ -48,16 +48,19 @@ LOCAL_FUNCTION lantern_node_fork
     ret
 END_FUNCTION lantern_node_fork
 
-/* rax = the fork of a valid operation of the gossip topic rsi whose validation ran with the fork rdi (node.md): FORK_GLOAS for proposer_preferences before gloas. A leaf; uses rcx. */
+/* Select the operation fork from the validation fork and topic. */
 LOCAL_FUNCTION lantern_node_op_fork
     UNWIND_END_PROLOGUE
-    mov     %rdi, %rax
-    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rsi
-    jne     1f
-    mov     $FORK_GLOAS, %ecx
-    cmp     %rcx, %rax
-    cmovb   %rcx, %rax
-1:  ret
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rcx
+    mov     $FORK_GLOAS, %edx
+    cmp     %rax, %rdx
+    cmovb   %rax, %rdx
+    cmp     $GOSSIP_PROPOSER_PREFERENCES, %rcx
+    cmove   %rdx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_op_fork
 
 /*
@@ -5697,10 +5700,13 @@ LOCAL_FUNCTION lantern_node_event
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
-    mov     %rax, %rdi
-    mov     NodeMessage_topic(%r13), %rsi
+    mov     %rax, (L + 48)(%rsp)
+    mov     NodeMessage_topic(%r13), %rcx
+    mov     %rcx, (L + 56)(%rsp)
+    lea     (L + 48)(%rsp), %rdi
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_node_op_fork
-    mov     %rax, %rdx
+    mov     (L + 64)(%rsp), %rdx
     mov     NodeMessage_topic(%r13), %rdi
     mov     NodeAction_data(%r12), %rsi
     call    lantern_node_op_event
@@ -5717,10 +5723,13 @@ LOCAL_FUNCTION lantern_node_event
     mov     %rax, %rdi
     lea     Node_config(%rbx), %rsi
     NODE_FORK (L + (48 + NODE_CURRENT_SLOT_BYTES))
-    mov     %rax, %rdi
-    mov     NodeMessage_topic(%r13), %rsi
+    mov     %rax, (L + 48)(%rsp)
+    mov     NodeMessage_topic(%r13), %rcx
+    mov     %rcx, (L + 56)(%rsp)
+    lea     (L + 48)(%rsp), %rdi
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_node_op_fork
-    mov     %rax, %rcx
+    mov     (L + 64)(%rsp), %rcx
     mov     NodeMessage_topic(%r13), %rdi
     mov     NodeAction_data(%r12), %rsi
     mov     NodeMessage_length(%r13), %rdx

@@ -7,6 +7,7 @@ import LanternReference.AppBuilderHandle
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
+import LanternReference.AppHexDigit
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppStoreSlot
@@ -116,6 +117,7 @@ import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
+import LanternReference.NodeOpFork
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodeRequestLimit

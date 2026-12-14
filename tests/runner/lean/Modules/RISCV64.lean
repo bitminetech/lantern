@@ -7,6 +7,7 @@ import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_engine_handleImage
 import LanternModels.RISCV64.lantern_app_forkImage
+import LanternModels.RISCV64.lantern_app_hex_digitImage
 import LanternModels.RISCV64.lantern_app_line_clearImage
 import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
@@ -110,6 +111,7 @@ import LanternModels.RISCV64.lantern_node_max_blobsImage
 import LanternModels.RISCV64.lantern_node_max_blocksImage
 import LanternModels.RISCV64.lantern_node_max_columnsImage
 import LanternModels.RISCV64.lantern_node_max_payloadsImage
+import LanternModels.RISCV64.lantern_node_op_forkImage
 import LanternModels.RISCV64.lantern_node_pendingImage
 import LanternModels.RISCV64.lantern_node_seg_endImage
 import LanternModels.RISCV64.lantern_node_side_endImage
@@ -180,6 +182,9 @@ import LanternProofs.RISCV64.lantern_app_fork.Loop
 import LanternProofs.RISCV64.lantern_app_fork.Placement
 import LanternProofs.RISCV64.lantern_app_fork.Program
 import LanternProofs.RISCV64.lantern_app_fork.Steps
+import LanternProofs.RISCV64.lantern_app_hex_digit.Equal
+import LanternProofs.RISCV64.lantern_app_hex_digit.Program
+import LanternProofs.RISCV64.lantern_app_hex_digit.Replay
 import LanternProofs.RISCV64.lantern_app_line_clear.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Program
 import LanternProofs.RISCV64.lantern_app_line_clear.Replay
@@ -459,6 +464,9 @@ import LanternProofs.RISCV64.lantern_node_max_blocks.Program
 import LanternProofs.RISCV64.lantern_node_max_blocks.Replay
 import LanternProofs.RISCV64.lantern_node_max_columns.Equal
 import LanternProofs.RISCV64.lantern_node_max_payloads.Equal
+import LanternProofs.RISCV64.lantern_node_op_fork.Equal
+import LanternProofs.RISCV64.lantern_node_op_fork.Program
+import LanternProofs.RISCV64.lantern_node_op_fork.Replay
 import LanternProofs.RISCV64.lantern_node_pending.Complete
 import LanternProofs.RISCV64.lantern_node_pending.Decode
 import LanternProofs.RISCV64.lantern_node_pending.Dispatch

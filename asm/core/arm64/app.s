@@ -3817,7 +3817,7 @@ END_FUNCTION lantern_app_dotted
  * its end.
  */
 LOCAL_FUNCTION lantern_app_engine_conf
-    ENTER 0
+    ENTER 32
     ldp     x20, x21, [x19, #(APP_OPTIONS + AppOptions_execution)]
     cbz     x21, 8f
     ldr     x9, [x19, #APP_ARGS]
@@ -3895,11 +3895,20 @@ LOCAL_FUNCTION lantern_app_engine_conf
     sub     x9, x24, x23
     cmp     x9, #2
     b.lo    92f
-    ldrb    w0, [x23]
+    ldrb    w9, [x23]
+    str     x9, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 8)
     bl      lantern_app_hex_digit
-    mov     x10, x0
-    ldrb    w0, [x23, #1]
+    ldrb    w9, [x23, #1]
+    str     x9, [sp, #L]
+    add     x0, sp, #L
+    add     x1, sp, #(L + 16)
     bl      lantern_app_hex_digit
+    ldr     x10, [sp, #(L + 8)]
+    ldr     x0, [sp, #(L + 16)]
+    stp     xzr, xzr, [sp, #L]
+    str     xzr, [sp, #(L + 16)]
     orr     x9, x0, x10
     cmp     x9, #15
     b.hi    92f
@@ -3918,7 +3927,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
     orr     x9, x9, #NODE_FLAG_ETH1
     str     x9, [x19, #APP_FLAGS]
 8:  mov     x0, #0
-    LEAVE 0
+    LEAVE 32
 90: ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* the endpoint's form */
     ADDRESS x0, app_m_endpoint
@@ -3941,7 +3950,7 @@ LOCAL_FUNCTION lantern_app_engine_conf
 98: mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
 99: mov     x0, #2
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_engine_conf
 
 /* x23 moves past spaces, tabs, CR and LF, to at most x24. Uses x9. */
@@ -3961,19 +3970,26 @@ LOCAL_FUNCTION lantern_app_space
 2:  ret
 END_FUNCTION lantern_app_space
 
-/* x0 = the value of the hex digit x0, or 16 when it is not one. */
+/* Decode a zero-extended secret byte without data-dependent control flow. */
 LOCAL_FUNCTION lantern_app_hex_digit
     UNWIND_END_PROLOGUE
-    sub     w9, w0, #0x30
-    cmp     w9, #10
-    b.lo    1f
-    orr     w9, w0, #0x20
-    sub     w9, w9, #0x61
-    cmp     w9, #6
-    add     w9, w9, #10
-    b.lo    1f
-    mov     w9, #16
-1:  mov     x0, x9
+    ldr     x9, [x0]
+    mov     x11, #48
+    sub     x10, x9, x11
+    mov     x11, #32
+    orr     x9, x9, x11
+    mov     x11, #97
+    sub     x9, x9, x11
+    mov     x11, #10
+    add     x12, x9, x11
+    mov     x13, #6
+    cmp     x9, x13
+    mov     x9, #16
+    csel    x9, x12, x9, lo
+    cmp     x10, x11
+    csel    x9, x10, x9, lo
+    str     x9, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_app_hex_digit
 

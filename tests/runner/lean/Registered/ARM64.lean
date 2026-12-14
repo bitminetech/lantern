@@ -248,6 +248,8 @@ import Registered.ARM64.lantern_node_max_blobs.Statement
 import Registered.ARM64.lantern_node_max_blobs.Axioms
 import Registered.ARM64.lantern_node_max_blocks.Statement
 import Registered.ARM64.lantern_node_max_blocks.Axioms
+import Registered.ARM64.lantern_node_op_fork.Statement
+import Registered.ARM64.lantern_node_op_fork.Axioms
 import Registered.ARM64.lantern_node_seg_end.Statement
 import Registered.ARM64.lantern_node_seg_end.Axioms
 import Registered.ARM64.lantern_node_side_end.Statement
@@ -264,6 +266,8 @@ import Registered.ARM64.lantern_app_engine_handle.Statement
 import Registered.ARM64.lantern_app_engine_handle.Axioms
 import Registered.ARM64.lantern_app_line_start.Statement
 import Registered.ARM64.lantern_app_line_start.Axioms
+import Registered.ARM64.lantern_app_hex_digit.Statement
+import Registered.ARM64.lantern_app_hex_digit.Axioms
 import Registered.ARM64.lantern_app_line_clear.Statement
 import Registered.ARM64.lantern_app_line_clear.Axioms
 import Registered.ARM64.lantern_app_fork.Statement

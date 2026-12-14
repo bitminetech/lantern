@@ -2273,6 +2273,8 @@ lantern_app_engine_conf() -> status
 
 ### Function does
 
+- Decode pairs of bytes with `lantern_app_hex_digit` and clear the three temporary stack words after each pair.
+
 - With `--execution-endpoint`: the engine's Address, the anchor's engine_host, the jwt_secret of `--jwt-secret`, and `NODE_FLAG_ENGINE`.
 
 ### Function never
@@ -2281,7 +2283,7 @@ lantern_app_engine_conf() -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -2754,41 +2756,64 @@ lantern_app_grow(kind, field) -> status
 
 ## Function `lantern_app_hex_digit`
 
-The value of a hex digit.
+Decodes one ASCII hexadecimal digit of the engine secret.
 
 ### Signature
 
 ```
-lantern_app_hex_digit(byte) -> value
+lantern_app_hex_digit(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `byte` | input | u64 in a register |
+| `view` | input | pointer to one unsigned 64-bit word |
+| `out` | output | pointer to one unsigned 64-bit word |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Use public addresses aligned to eight bytes and non-wrapping regions. Keep the input readable and the output writable and separate from the input, code, constants and callee stack through return. Synchronize conflicting accesses.
+- Zero-extend the input byte to a little-endian word. The input and result are secret. The caller must protect both, including during preparation and subsequent use, and control invocation timing. This function authorizes no disclosure.
 
 ### Function does
 
-- Returns the value of the hex digit, or 16 when it is not one.
+- Write the little-endian value 0 through 15 for ASCII 0–9, A–F or a–f. Write 16 for every other byte.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_app_hex_digit`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0; rax, rdi; a0, t0, t1.
-- Argument order: `byte`.
+- Symbol: `lantern_app_hex_digit`, local to the App object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax, rcx and rdx on x86-64, x0 and x9 through x13 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`AppHexDigit.spec`](../../lean/Reference/LanternReference/AppHexDigit.lean) uses pinned ETHLIB [hexValue?](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Hex.lean#L44-L48) with both cases enabled and maps a missing value to 16.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_hex_digit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_hex_digit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_hex_digit/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs permit different secret bytes at the same public addresses. The instruction sequence and accessed addresses are independent of the byte.
+- The caller establishes the entry conditions. The loader preserves the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_word_helpers_linked.py) check both call sites and the leaf bytes for both presets and all linked profiles. The [vector runner](../../tests/runner/word_helpers.c) checks read-only inputs and guarded outputs at both page edges and an interior offset.
 
 ## Function `lantern_app_identity_put`
 
