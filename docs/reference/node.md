@@ -7816,68 +7816,131 @@ lantern_node_max_blocks() -> count
 
 ## Function `lantern_node_max_columns`
 
-The column sidecars one response may hold.
+Computes the maximum number of column sidecars one response may hold.
 
 ### Signature
 
 ```
-lantern_node_max_columns() -> count
+lantern_node_max_columns(stream_bytes, count) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `stream_bytes` | input | pointer to the unsigned 64-bit stream stride |
+| `count` | output | pointer to an unsigned 64-bit count |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide two 8-byte aligned, non-wrapping, disjoint words. Keep the input readable and the output writable through return.
+- Pass the address of the little-endian stride at offset 168 in `Node` or an equivalent borrowed word. Its value must be at least 88 and divisible by 8.
+- Keep the destination separate from code, constants and the callee stack. Synchronize conflicting accesses.
+- Treat both addresses and the stride as public.
 
 ### Function does
 
-- Returns compute_max_request_data_column_sidecars: `MAX_REQUEST_BLOCKS_DENEB` times `NUMBER_OF_COLUMNS`.
-- At most the BufferIds a stream's list holds.
+- Reserve the 88-byte fixed prefix of `NodeStream` and divide the remaining byte count by 8 to count whole BufferIds.
+- Write the smaller of that count and the product of `MAX_REQUEST_BLOCKS_DENEB` and `NUMBER_OF_COLUMNS` (16384) in little-endian order.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_max_columns`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0, t1.
+- Symbol: `lantern_node_max_columns`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0 and x9 on ARM64, and a0 and t0 on RISC-V.
+
+### Reference
+
+- [`NodeMaxColumns.spec`](../../lean/Reference/LanternReference/NodeMaxColumns.lean) uses the [shared checked arithmetic and stream layout](../../lean/Reference/LanternReference/NodeRequestLimit.lean). Both presets use pinned ETHLIB’s [`computeMaxRequestDataColumnSidecars`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/DataAvailability/Column.lean#L265-L267).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_max_columns/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_max_columns/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_max_columns/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes the stride-dependent branch over the compressed move.
+- Callers establish the memory and stride requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_request_limit_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_request_limit.c) tests both page edges and the stride offset with read-only input and guarded output.
 
 ## Function `lantern_node_max_payloads`
 
-The envelopes one request may name.
+Computes the maximum number of payload envelopes one request may name.
 
 ### Signature
 
 ```
-lantern_node_max_payloads() -> count
+lantern_node_max_payloads(stream_bytes, count) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `stream_bytes` | input | pointer to the unsigned 64-bit stream stride |
+| `count` | output | pointer to an unsigned 64-bit count |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide two 8-byte aligned, non-wrapping, disjoint words. Keep the input readable and the output writable through return.
+- Pass the address of the little-endian stride at offset 168 in `Node` or an equivalent borrowed word. Its value must be at least 88 and divisible by 8.
+- Keep the destination separate from code, constants and the callee stack. Synchronize conflicting accesses.
+- Treat both addresses and the stride as public.
 
 ### Function does
 
-- Returns `MAX_REQUEST_PAYLOADS` (`REQUEST_PAYLOADS_LIMIT`).
-- At most the BufferIds a stream's list holds.
+- Reserve the 88-byte fixed prefix of `NodeStream` and divide the remaining byte count by 8 to count whole BufferIds.
+- Write the smaller of that count and `MAX_REQUEST_PAYLOADS` (128) in little-endian order.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_max_payloads`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9; rax, rcx; a0, t0.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Symbol: `lantern_node_max_payloads`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0 and x9 on ARM64, and a0 and t0 on RISC-V.
+
+### Reference
+
+- [`NodeMaxPayloads.spec`](../../lean/Reference/LanternReference/NodeMaxPayloads.lean) uses the [shared checked arithmetic and stream layout](../../lean/Reference/LanternReference/NodeRequestLimit.lean). Both presets use pinned ETHLIB’s [`MAX_REQUEST_PAYLOADS`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Config.lean#L221) as in the [payload request type](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/ReqResp/Messages.lean#L374).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_max_payloads/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_max_payloads/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_max_payloads/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes the stride-dependent branch over the compressed move.
+- Callers establish the memory and stride requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_request_limit_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_request_limit.c) tests both page edges and the stride offset with read-only input and guarded output.
 
 ## Function `lantern_node_message`
 

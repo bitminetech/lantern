@@ -6599,7 +6599,12 @@ LOCAL_FUNCTION lantern_node_request
     b       4f
 57: tst     x9, #31                         /* envelopes by root: a multiple of 32 bytes, at most the limit */
     b.ne    90f
+    str     x1, [sp, #(L + 176 + 8)]
+    add     x0, x19, #Node_stream_bytes
+    add     x1, sp, #(L + 176)
     bl      lantern_node_max_payloads
+    ldr     x0, [sp, #(L + 176)]
+    ldr     x1, [sp, #(L + 176 + 8)]
     ldr     x9, [sp, #(L + ChunkHeader_length)]
     cmp     x9, x0, lsl #5
     b.hi    90f
@@ -7048,7 +7053,12 @@ LOCAL_FUNCTION lantern_node_request
     LDQ     x9, x19, Node_envelope_slot
     cmp     x25, x9
     b.lo    92b
-    bl      lantern_node_max_payloads               /* at most the limit, and the room of the list */
+    str     x1, [sp, #(L + 176 + 8)]
+    add     x0, x19, #Node_stream_bytes
+    add     x1, sp, #(L + 176)
+    bl      lantern_node_max_payloads
+    ldr     x0, [sp, #(L + 176)]
+    ldr     x1, [sp, #(L + 176 + 8)]
     cmp     x26, x0
     csel    x26, x26, x0, ls
     adds    x26, x25, x26                   /* the end slot */
@@ -7181,7 +7191,12 @@ LOCAL_FUNCTION lantern_node_request
     ldr     x9, [x19, #Node_earliest_slot]
     cmp     x25, x9
     b.lo    92b
-    bl      lantern_node_max_columns                /* at most the limit: the slots whose sidecars it can hold */
+    str     x1, [sp, #(L + 176 + 8)]
+    add     x0, x19, #Node_stream_bytes
+    add     x1, sp, #(L + 176)
+    bl      lantern_node_max_columns
+    ldr     x0, [sp, #(L + 176)]
+    ldr     x1, [sp, #(L + 176 + 8)]
     ldr     x9, [sp, #(L + 72)]
     udiv    x10, x0, x9
     cmp     x26, x10
@@ -7311,7 +7326,12 @@ LOCAL_FUNCTION lantern_node_request
     b       873b
 874: mov    x10, x12
     b       87b
-871: bl     lantern_node_max_columns                /* at most the limit of columns in all */
+871: str     x1, [sp, #(L + 176 + 8)]
+    add     x0, x19, #Node_stream_bytes
+    add     x1, sp, #(L + 176)
+    bl      lantern_node_max_columns
+    ldr     x0, [sp, #(L + 176)]
+    ldr     x1, [sp, #(L + 176 + 8)]
     cmp     x28, x0
     b.hi    90f
     mov     x28, #0                         /* then the sidecars the node holds, in the request's order */
@@ -7453,34 +7473,36 @@ LOCAL_FUNCTION lantern_node_max_blobs
     UNFRAME (NODE_FORK_LOCALS + 0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_max_blobs
 
-/*
- * x0 = the column sidecars one response may hold: compute_max_request_data_column_sidecars,
- * MAX_REQUEST_BLOCKS_DENEB times NUMBER_OF_COLUMNS; at most the BufferIds a stream's list holds.
- * A leaf; uses x9.
+/* Bound the number of column IDs by the stream list and the Deneb
+ * block request limit times the number of columns. Return LANTERN_OK.
  */
 LOCAL_FUNCTION lantern_node_max_columns
     UNWIND_END_PROLOGUE
-    MOVQ    x0, REQUEST_BLOCKS_LIMIT_DENEB * NUMBER_OF_COLUMNS
-    ldr     x9, [x19, #Node_stream_bytes]
+    ldr     x9, [x0]
+    mov     x0, #(REQUEST_BLOCKS_LIMIT_DENEB * NUMBER_OF_COLUMNS)
     sub     x9, x9, #NodeStream__fixed
     lsr     x9, x9, #3
     cmp     x0, x9
     csel    x0, x0, x9, ls
+    str     x0, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_max_columns
 
-/*
- * x0 = the envelopes one request may name (gloas): MAX_REQUEST_PAYLOADS; at most the BufferIds
- * a stream's list holds. A leaf; uses x9.
+/* Read the stream stride and write the number of envelope IDs that fit,
+ * capped at MAX_REQUEST_PAYLOADS. The caller lends the idle slot workspace
+ * for the result and saved arguments. The status is always LANTERN_OK.
  */
 LOCAL_FUNCTION lantern_node_max_payloads
     UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
     mov     x0, #REQUEST_PAYLOADS_LIMIT
-    ldr     x9, [x19, #Node_stream_bytes]
     sub     x9, x9, #NodeStream__fixed
     lsr     x9, x9, #3
     cmp     x0, x9
     csel    x0, x0, x9, ls
+    str     x0, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_max_payloads
 
@@ -10626,7 +10648,12 @@ LOCAL_FUNCTION lantern_node_envelope_fetch
 21: add     x21, x21, x11
     sub     x22, x22, #1
     b       2b
-3:  bl      lantern_node_max_payloads       /* the roots at the end of scratch */
+3:  str     x1, [sp, #(L + 16 + 8)]
+    add     x0, x19, #Node_stream_bytes
+    add     x1, sp, #(L + 16)
+    bl      lantern_node_max_payloads
+    ldr     x0, [sp, #(L + 16)]
+    ldr     x1, [sp, #(L + 16 + 8)]
     str     x0, [sp, #L]
     ldr     x28, [x23]
     subs    x9, x28, x0, lsl #5

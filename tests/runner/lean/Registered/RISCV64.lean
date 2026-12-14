@@ -244,6 +244,10 @@ import Registered.RISCV64.lantern_api_builder_status.Statement
 import Registered.RISCV64.lantern_api_builder_status.Axioms
 import Registered.RISCV64.lantern_api_pending_kind.Statement
 import Registered.RISCV64.lantern_api_pending_kind.Axioms
+import Registered.RISCV64.lantern_node_max_columns.Statement
+import Registered.RISCV64.lantern_node_max_columns.Axioms
+import Registered.RISCV64.lantern_node_max_payloads.Statement
+import Registered.RISCV64.lantern_node_max_payloads.Axioms
 import Registered.RISCV64.lantern_app_line_start.Statement
 import Registered.RISCV64.lantern_app_line_start.Axioms
 import Registered.RISCV64.lantern_app_line_clear.Statement
