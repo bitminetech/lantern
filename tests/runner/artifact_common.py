@@ -1590,6 +1590,14 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                 bindings = [binding for row in linked for binding in row["bindings"]]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name in ("lantern_app_builder_handle", "lantern_app_engine_handle"):
+            from check_app_handle_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm(), function=fn_name)
+                bindings = [binding for row in linked for binding in row["bindings"]]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_app_line_start":
             from check_app_line_start_linked import check_target
 

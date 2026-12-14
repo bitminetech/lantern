@@ -1216,22 +1216,67 @@ lantern_app_builder_fail(call)
 
 ## Function `lantern_app_builder_handle`
 
-The Handle of a builder slot's connection.
+Packs the Handle of the builder connection.
 
 ### Signature
 
 ```
-lantern_app_builder_handle(slot, fields) -> handle
+lantern_app_builder_handle(view, handle) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `slot` | input | u64 in a register |
-| `fields` | input | the slot's fields |
+| `view` | input | pointer to three consecutive unsigned 64-bit words |
+| `handle` | output | pointer to an unsigned 64-bit Handle |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the input readable and the output writable and separate from the input, code, constants and callee stack through return. Synchronize conflicting accesses.
+- Use public addresses and public little-endian unsigned words. Put the libp2p configuration's `max_connections` at offset 0, the relative slot at offset 8 and the generation at offset 16.
+- For an application Handle use the zero-based builder slot index plus one as the relative slot. The sum of `max_connections` and the relative slot must fit in 32 bits for the two fields to remain separate.
 
 ### Function does
+
+- Add the relative slot to `max_connections`. Write the bitwise OR of this sum and the generation shifted left by 32 bits, keeping the low 64 bits. For an application Handle the slot occupies the low half and the generation modulo 2^32 occupies the high half.
+
+### Function never
+
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_app_builder_handle`, local to the App object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0, x9 and x10 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`AppBuilderHandle.spec`](../../lean/Reference/LanternReference/AppBuilderHandle.lean) uses the [App handle calculation](../../lean/Reference/LanternReference/AppHandle.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The local shell format is the same for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_builder_handle/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_builder_handle/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_builder_handle/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. The instruction sequence is independent of all three input words.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_app_handle_linked.py) verify the call sites and leaf bytes in both application presets and all linked profiles. The [vector runner](../../tests/runner/app_handle.c) tests both page edges and an interior offset with read-only input and guarded output.
+
+## Function does
 
 - Returns the Handle: the slots after the engine's, at the slot's generation.
 
@@ -2285,15 +2330,67 @@ lantern_app_engine_event(event) -> taken
 
 ## Function `lantern_app_engine_handle`
 
-The Handle of the engine's connection.
+Packs the Handle of the engine connection.
 
 ### Signature
 
 ```
-lantern_app_engine_handle() -> handle
+lantern_app_engine_handle(view, handle) -> status
 ```
 
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `view` | input | pointer to three consecutive unsigned 64-bit words |
+| `handle` | output | pointer to an unsigned 64-bit Handle |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the input readable and the output writable and separate from the input, code, constants and callee stack through return. Synchronize conflicting accesses.
+- Use public addresses and public little-endian unsigned words. Put the libp2p configuration's `max_connections` at offset 0, the relative slot at offset 8 and the generation at offset 16.
+- For an application Handle use zero for the engine as the relative slot. The sum of `max_connections` and the relative slot must fit in 32 bits for the two fields to remain separate.
+
 ### Function does
+
+- Add the relative slot to `max_connections`. Write the bitwise OR of this sum and the generation shifted left by 32 bits, keeping the low 64 bits. For an application Handle the slot occupies the low half and the generation modulo 2^32 occupies the high half.
+
+### Function never
+
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
+
+### Limits
+
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_app_engine_handle`, local to the App object.
+- Convention: the core ABI for each ISA.
+- The input and output pointers arrive in rdi and rsi on x86-64, x0 and x1 on ARM64, and a0 and a1 on RISC-V.
+- The leaf changes rax and rcx on x86-64, x0, x9 and x10 on ARM64, and a0 and t0 through t2 on RISC-V.
+
+### Reference
+
+- [`AppEngineHandle.spec`](../../lean/Reference/LanternReference/AppEngineHandle.lean) uses the [App handle calculation](../../lean/Reference/LanternReference/AppHandle.lean) with pinned ETHLIB [little-endian conversion](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/ByteOrder.lean). The local shell format is the same for both presets.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_engine_handle/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_engine_handle/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_engine_handle/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. The instruction sequence is independent of all three input words.
+- Callers establish the record and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_app_handle_linked.py) verify the call sites and leaf bytes in both application presets and all linked profiles. The [vector runner](../../tests/runner/app_handle.c) tests both page edges and an interior offset with read-only input and guarded output.
+
+## Function does
 
 - Returns the Handle: the slot after libp2p's, at its generation.
 

@@ -4,6 +4,8 @@ import LanternModels.X86_64.lantern_add_flagImage
 import LanternModels.X86_64.lantern_all_zeroImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
+import LanternModels.X86_64.lantern_app_builder_handleImage
+import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_line_clearImage
 import LanternModels.X86_64.lantern_app_line_startImage
@@ -133,6 +135,7 @@ import LanternModels.X86_64.lantern_update_unrealized_checkpointsImage
 import LanternModels.X86_64.lantern_xorImage
 import LanternModels.X86_64.lantern_zeroImage
 import LanternModels.X86_64.lantern_zero_deltasImage
+import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.Helpers
@@ -150,6 +153,8 @@ import LanternProofs.X86_64.lantern_api_builder_status.Witness
 import LanternProofs.X86_64.lantern_api_pending_kind.Equal
 import LanternProofs.X86_64.lantern_api_pending_kind.Execution
 import LanternProofs.X86_64.lantern_api_pending_kind.Replay
+import LanternProofs.X86_64.lantern_app_builder_handle.Equal
+import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body
 import LanternProofs.X86_64.lantern_app_fork.Equal
 import LanternProofs.X86_64.lantern_app_fork.Execution

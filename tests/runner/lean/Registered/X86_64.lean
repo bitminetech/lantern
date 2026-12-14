@@ -258,6 +258,10 @@ import Registered.X86_64.lantern_node_max_payloads.Statement
 import Registered.X86_64.lantern_node_max_payloads.Axioms
 import Registered.X86_64.lantern_node_eth1_reach.Statement
 import Registered.X86_64.lantern_node_eth1_reach.Axioms
+import Registered.X86_64.lantern_app_builder_handle.Statement
+import Registered.X86_64.lantern_app_builder_handle.Axioms
+import Registered.X86_64.lantern_app_engine_handle.Statement
+import Registered.X86_64.lantern_app_engine_handle.Axioms
 import Registered.X86_64.lantern_app_line_start.Statement
 import Registered.X86_64.lantern_app_line_start.Axioms
 import Registered.X86_64.lantern_app_line_clear.Statement

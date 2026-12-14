@@ -3,7 +3,10 @@ import LanternReference.AddFlag
 import LanternReference.AllZero
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
+import LanternReference.AppBuilderHandle
+import LanternReference.AppEngineHandle
 import LanternReference.AppFork
+import LanternReference.AppHandle
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppStoreSlot

@@ -4,6 +4,8 @@ import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
+import LanternModels.RISCV64.lantern_app_builder_handleImage
+import LanternModels.RISCV64.lantern_app_engine_handleImage
 import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_line_clearImage
 import LanternModels.RISCV64.lantern_app_line_startImage
@@ -133,6 +135,9 @@ import LanternModels.RISCV64.lantern_update_unrealized_checkpointsImage
 import LanternModels.RISCV64.lantern_xorImage
 import LanternModels.RISCV64.lantern_zeroImage
 import LanternModels.RISCV64.lantern_zero_deltasImage
+import LanternProofs.RISCV64.AppHandle
+import LanternProofs.RISCV64.AppHandle.Program
+import LanternProofs.RISCV64.AppHandle.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
 import LanternProofs.RISCV64.Helpers
@@ -166,6 +171,8 @@ import LanternProofs.RISCV64.lantern_api_pending_kind.Execution
 import LanternProofs.RISCV64.lantern_api_pending_kind.Placement
 import LanternProofs.RISCV64.lantern_api_pending_kind.Replay
 import LanternProofs.RISCV64.lantern_api_pending_kind.Steps
+import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
+import LanternProofs.RISCV64.lantern_app_engine_handle.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Fetch
 import LanternProofs.RISCV64.lantern_app_fork.Finish
