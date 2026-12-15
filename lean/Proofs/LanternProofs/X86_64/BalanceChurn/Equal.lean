@@ -74,35 +74,43 @@ theorem lengthBound (e : Contract.Env) (k : Kind) (m : Memory) (a : Args) (l : S
   rw [List.length_append,List.length_append,first]
   omega
 
-structure Observed (e : Contract.Env) (k : Kind) (m : Memory) (a : Args) (l : Site)
+structure Observed (e viewer : Contract.Env) (k : Kind) (m : Memory) (a : Args) (l : Site)
     (f : Cpu) (tr : Trace) : Prop where
-  part : Chunk e e.cpu f tr (reads e k m a) (stores e m a)
+  part : Chunk e viewer e.cpu f tr (calleeReads viewer m (args e a) ++ added viewer k m a) (stores viewer m a)
     ["lantern_get_total_active_balance","lantern_get_current_epoch"]
   closed : closes 0 tr = true
   pcs : tr.map Prod.fst = control e k m a l
   len : tr.length ≤ stepBound m a
 
 set_option linter.constructorNameAsVariable false in
-theorem evaluate (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
-    ∃ f tr, Observed e k m a l f tr ∧ Returned e f ∧
-      (spec k).Guarantees .x86_64 stepBound (stack e) m a (project e f tr) := by
-  obtain ⟨s,pre⟩ := beginCall h v
-  obtain ⟨t,xs,inv⟩ := invoke h v ent pre
-  obtain ⟨f,done'⟩ := complete h v ent inv.post
+theorem evalIn (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
+    (viewer : Contract.Env) (incl : ∀ p, stack e p → stack viewer p) :
+    ∃ f tr, Observed e viewer k m a l f tr ∧ Returned e f ∧ f.ms = none ∧ Stable e m a f ∧
+      result k m a (f.regs.get .rax).toNat f.mem.read := by
+  obtain ⟨s,pre⟩ := beginCall h v incl
+  obtain ⟨t,xs,inv⟩ := invoke h v incl ent pre
+  obtain ⟨f,done'⟩ := complete h v incl ent inv.post
   let tr := combined e k m a l xs
-  have o : Observed e k m a l f tr := by
+  have o : Observed e viewer k m a l f tr := by
     refine ⟨?_,fullClose e l k m a inv.closed,?_,
       lengthBound e k m a l xs inv.len⟩
-    · simpa only [reads,tr,combined,List.nil_append,List.cons_append,List.append_nil]
+    · simpa only [tr,combined,List.nil_append,List.cons_append,List.append_nil]
         using pre.chunk.join (inv.part.join done'.part)
     unfold tr combined control
     rw [List.map_append,List.map_append,inv.pcs]
-  refine ⟨f,tr,o,done'.ret,?_⟩
+  with_reducible exact ⟨f,tr,o,done'.ret,done'.live,done'.stable,done'.result⟩
+
+set_option linter.constructorNameAsVariable false in
+theorem evaluate (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
+    ∃ f tr, Observed e e k m a l f tr ∧ Returned e f ∧
+      (spec k).Guarantees .x86_64 stepBound (stack e) m a (project e f tr) := by
+  obtain ⟨f,tr,o,ret,_,stable,value⟩ := evalIn h v ent e (fun _ st => st)
+  refine ⟨f,tr,o,ret,?_⟩
   refine {
     result := ?_
     writes := ?_
     reads := ?_
-    unchanged := fun p nw _ ns => done'.stable p nw ns
+    unchanged := fun p nw _ ns => stable p nw ns
     rollback := fun _ _ hp => hp.elim
     noFailedEffects := fun _ => rfl
     calls := ?_
@@ -111,7 +119,7 @@ theorem evaluate (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
     effects := rfl }
   · with_reducible
       simp only [spec,project]
-      exact done'.result
+      exact value
   · intro p hp
     change p ∈ dataBytes e true (obs e.cpu tr) at hp
     rw [o.part.writesEq] at hp

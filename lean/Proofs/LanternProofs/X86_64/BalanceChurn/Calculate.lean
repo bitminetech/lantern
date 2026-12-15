@@ -13,7 +13,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -23,14 +23,14 @@ def calcTrace (k : Kind) (e : Contract.Env) : Trace :=
     (e.base + 56#64, i56),
     (e.base + 59#64, i59)]
 
-def extraReads (e : Contract.Env) (k : Kind) (a : Args) :=
-  visible e (addr (a.config + divisorOffset k)) ++ visible e (addr (a.config + 176))
+def extraReads (viewer : Contract.Env) (k : Kind) (a : Args) :=
+  visible viewer (addr (a.config + divisorOffset k)) ++ visible viewer (addr (a.config + 176))
 
 theorem compute (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) (r : Resume e m a t)
     (s42 : Cpu) (start : Ready e s42 42) (mem : s42.mem = t.mem)
     (cfg : s42.regs.get .rsi = addr a.config) (zero : s42.regs.get .rdx = 0#64)
     (total : (s42.regs.get .rax).toNat = Lantern.Reference.GetTotalActiveBalance.expectedTotalActiveBalance m a.toBalance) :
-    ∃ u, Chunk e s42 u (calcTrace k e) (extraReads e k a) [] [] ∧ Ready e u 63 ∧
+    ∃ u, Chunk e viewer s42 u (calcTrace k e) (extraReads viewer k a) [] [] ∧ Ready e u 63 ∧
       u.mem = t.mem ∧ (u.regs.get .rax).toNat = amount k m a := by
   have live42 := start.live
   have sp42 := start.sp
@@ -58,8 +58,8 @@ theorem compute (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) (r 
   have sp49 : s49.regs.get .rsp = rsp e - 40#64 := by rw [reg49 _ (by decide) (by decide),sp42]
   have cl49 : Clean e s49.mem := mem49.symm ▸ cl42
   have save49 := keepPair save42 reg49
-  have c42 := single (off := 42) (i := (i42 k)) h v cl42 pc42 rfl (by change 42 + 7 ≤ 94; decide)
-    live42 eq42 (depth40 sp42) (visible e (addr (a.config + divisorOffset k))) [] [] (by
+  have c42 := single (viewer := viewer) (off := 42) (i := (i42 k)) h v cl42 pc42 rfl (by change 42 + 7 ≤ 94; decide)
+    live42 eq42 (depth40 sp42) (visible viewer (addr (a.config + divisorOffset k))) [] [] (by
       apply visibleOne
       rw [← ad]
       rfl) rfl rfl
@@ -78,8 +78,8 @@ theorem compute (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) (r 
   have ad49 : s49.regs.get .rsi + 176#64 = addr (a.config + 176) := by
     rw [reg49 _ (by decide) (by decide),cfg]
     exact (BitVec.ofNat_add _ _).symm
-  have c49 := single (off := 49) (i := i49) h v cl49 pc49 rfl (by change 49 + 7 ≤ 94; decide)
-    live49 eq49 (depth40 sp49) (visible e (addr (a.config + 176))) [] [] (by
+  have c49 := single (viewer := viewer) (off := 49) (i := i49) h v cl49 pc49 rfl (by change 49 + 7 ≤ 94; decide)
+    live49 eq49 (depth40 sp49) (visible viewer (addr (a.config + 176))) [] [] (by
       apply visibleOne
       rw [← ad49]
       simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset]) rfl rfl
@@ -94,7 +94,7 @@ theorem compute (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) (r 
   have sp59 : s59.regs.get .rsp = rsp e - 40#64 := by rw [regs59,sp56]
   have cl59 : Clean e s59.mem := mem59.symm ▸ cl56
   have save59 : Saved e s59 := by intro g hg; rw [regs59]; exact save56 g hg
-  have c56 := single (off := 56) (i := i56) h v cl56 pc56 rfl (by change 56 + 3 ≤ 94; decide)
+  have c56 := single (viewer := viewer) (off := 56) (i := i56) h v cl56 pc56 rfl (by change 56 + 3 ≤ 94; decide)
     live56 eq56 (depth40 sp56) [] [] [] rfl rfl rfl
   obtain ⟨s63,eq59⟩ : ∃ t, t = X86.step i59 s59 := ⟨_,rfl⟩
   have facts59 := selectMax s59 .rax .rcx 4 live59
@@ -107,7 +107,7 @@ theorem compute (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) (r 
   have sp63 : s63.regs.get .rsp = rsp e - 40#64 := by rw [reg63 _ (by decide),sp59]
   have cl63 : Clean e s63.mem := mem63.symm ▸ cl59
   have save63 := keep (r := .rax) (by simp [sysvCalleeSaved]) save59 reg63
-  have c59 := single (off := 59) (i := i59) h v cl59 pc59 rfl (by change 59 + 4 ≤ 94; decide)
+  have c59 := single (viewer := viewer) (off := 59) (i := i59) h v cl59 pc59 rfl (by change 59 + 4 ≤ 94; decide)
     live59 eq59 (depth40 sp59) [] [] [] rfl rfl rfl
   have same : s63.mem = s42.mem := by rw [mem63,mem59,mem56,mem49]
   have finish : Ready e s63 63 :=

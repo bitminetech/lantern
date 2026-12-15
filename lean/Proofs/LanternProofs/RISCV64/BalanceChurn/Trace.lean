@@ -19,7 +19,7 @@ open Lantern.Proofs.RISCV64.SailData.Mem
 
 open Lantern.Reference.BalanceChurn
 
-variable {k : Kind} {e d : Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : CPU} {u w z : SailMachine}
 
 
@@ -31,9 +31,9 @@ def trace (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Si
 def control (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site) :=
   (firstTrace e l).map Event.pc ++ (activePCs l m (args e a) ++ (restEv k e m a).map Event.pc)
 
-def accesses (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args) :=
-  readsAt e m (args e a) ++ if good m a then
-    span8 e (addr (a.config + divisorOffset k)) ++ span8 e (addr (a.config + 176))
+def accesses (k : Kind) (e viewer : Env) (m : Lantern.Reference.Memory) (a : Args) :=
+  readsAt viewer m (args e a) ++ if good m a then
+    span8 viewer (addr (a.config + divisorOffset k)) ++ span8 viewer (addr (a.config + 176))
   else []
 
 def stores (e : Env) (m : Lantern.Reference.Memory) (a : Args) :=
@@ -43,13 +43,13 @@ theorem dataAppend (e : Env) (b : Bool) (xs ys : List Event) :
     dataBytes e b (xs ++ ys) = dataBytes e b xs ++ dataBytes e b ys := by
   simp only [dataBytes,List.flatMap_append,List.filter_append]
 
-theorem visibleTrace (v : Valid k e m a) (inv : Invoked k e m a l w t xs) :
-    dataBytes e false (trace k e m a l xs) = accesses k e m a ∧
-    dataBytes e true (trace k e m a l xs) = stores e m a := by
-  have s0 := masked v 0 (by decide)
-  have s8 := masked v 8 (by decide)
-  have s16 := masked v 16 (by decide)
-  have s32 := masked v 32 (by decide)
+theorem visibleTrace (incl : ∀ p, stack e p → stack viewer p) (v : Valid k e m a) (inv : Invoked k e viewer m a l w t xs) :
+    dataBytes viewer false (trace k e m a l xs) = accesses k e viewer m a ∧
+    dataBytes viewer true (trace k e m a l xs) = stores viewer m a := by
+  have s0 := masked incl v 0 (by decide)
+  have s8 := masked incl v 8 (by decide)
+  have s16 := masked incl v 16 (by decide)
+  have s32 := masked incl v 32 (by decide)
   unfold span8 visible at s0 s8 s16 s32
   simp only [trace,dataAppend,inv.reads,inv.writes,accesses,stores,restEv]
   split
@@ -63,7 +63,7 @@ theorem visibleTrace (v : Valid k e m a) (inv : Invoked k e m a l w t xs) :
     simp only [DataAccess.addresses,span8,s0,s8,s16,s32,List.nil_append,List.append_nil,true_and]
   all_goals exact ⟨rfl,rfl⟩
 
-theorem callTrace (h : Layout k e a l) (inv : Invoked k e m a l w t xs) :
+theorem callTrace (h : Layout k e a l) (inv : Invoked k e viewer m a l w t xs) :
     calls e (trace k e m a l xs) = (spec k).callees := by
   have cl := inv.calls
   unfold calls at cl
@@ -75,7 +75,7 @@ theorem callTrace (h : Layout k e a l) (inv : Invoked k e m a l w t xs) :
       split
   all_goals simp [firstTrace,epiEv,destEv,roundEv,divEv,loadEv,storeEv,spec,Lantern.Reference.GetTotalActiveBalance.spec,h.name]
 
-theorem stackTrace (inv : Invoked k e m a l w t xs) :
+theorem stackTrace (inv : Invoked k e viewer m a l w t xs) :
     stackUse e (trace k e m a l xs) ≤ 176 := by
   apply stackUse_le_of_all
   intro ev hev
@@ -106,7 +106,7 @@ theorem stackTrace (inv : Invoked k e m a l w t xs) :
     · rw [eq]; exact h0
     · rw [eq]; exact h48
 
-theorem stepsTrace (inv : Invoked k e m a l w t xs) :
+theorem stepsTrace (inv : Invoked k e viewer m a l w t xs) :
     (trace k e m a l xs).length ≤ stepBound m a := by
   have len := inv.len
   unfold trace restEv stepBound

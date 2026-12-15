@@ -79,10 +79,10 @@ private theorem find?_finRange_bytes {bytes : ByteArray} {base : Val}
         · exact hmem)
 
 
-private def addCode (b : Val) (bs : ByteArray) (mem : Mem) : Mem :=
+def addCode (b : Val) (bs : ByteArray) (mem : Mem) : Mem :=
   { bytes := (mkCodeMem b bs).bytes ++ mem.bytes }
 
-private theorem addLoaded (b : Val) (bs : ByteArray) (mem : Mem) (fit : b.toNat + bs.size ≤ 2^47) :
+theorem addLoaded (b : Val) (bs : ByteArray) (mem : Mem) (fit : b.toNat + bs.size ≤ 2^47) :
     bytesLoaded bs b (addCode b bs mem) := by
   have ft : b.toNat + bs.size ≤ 2^64 := by omega
   apply bytesLoaded_of_agree (mkCodeMem_bytesLoaded b bs ft fit)
@@ -92,7 +92,7 @@ private theorem addLoaded (b : Val) (bs : ByteArray) (mem : Mem) (fit : b.toNat 
   dsimp only
   rw [find?_append_some _ _ _ get,get]
 
-private theorem addLower {b c : Val} {bs cs : ByteArray} {mem : Mem}
+theorem addLower {b c : Val} {bs cs : ByteArray} {mem : Mem}
     (le : c.toNat + cs.size ≤ b.toNat) (load : bytesLoaded bs b mem) :
     bytesLoaded bs b (addCode c cs mem) := by
   apply bytesLoaded_of_agree load

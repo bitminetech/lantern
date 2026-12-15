@@ -1138,7 +1138,13 @@ def cpuStep (s : CPU) : instruction → CPU
       { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 19#5) (s.reg 12#5) }
   | .Make_instruction_C (.C_JR (.Regidx 1#5)) =>
       { s with pc := s.reg 1#5 &&& ~~~(1 : Addr) }
-  -- The two callers use the same Sail walk and architectural projection.
+  -- Callers use the same Sail walk and architectural projection.
+  | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 5#3, 6#8)) =>
+      cpuPut (cpuAdvance s 2) 13#5 (s.reg 2#5 + 24#64)
+  | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 5#3, 4#8)) =>
+      cpuPut (cpuAdvance s 2) 13#5 (s.reg 2#5 + 16#64)
+  | .Make_instruction_C (.C_BNEZ (12#8, .Cregidx 2#3)) =>
+      { s with pc := if s.reg 10#5 ≠ 0#64 then s.pc + 24#64 else (cpuAdvance s 2).pc }
   | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 4#3, 4#8)) =>
       cpuPut (cpuAdvance s 2) 12#5 (s.reg 2#5 + 16#64)
   | .Make_instruction_C (.C_BNEZ (24#8, .Cregidx 2#3)) =>

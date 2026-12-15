@@ -14,7 +14,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 theorem configFit (ent : Entry k m a) (off : Nat) (ok : off = divisorOffset k ∨ off = 176) :
@@ -46,9 +46,10 @@ def loadTrace (e : Contract.Env) : Trace :=
     (e.base + 35#64, i35),
     (e.base + 40#64, i40)]
 
-theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume e m a t)
+theorem load (h : Layout k e a l) (v : Valid k e m a)
+    (incl : ∀ p, stack e p → stack viewer p) (r : Resume e m a t)
     (ok : good m a) (s31 : Cpu) (start : Ready e s31 31) (mem : s31.mem = t.mem) :
-    ∃ u, Chunk e s31 u (loadTrace e) [] [] [] ∧ Ready e u 42 ∧ u.mem = t.mem ∧
+    ∃ u, Chunk e viewer s31 u (loadTrace e) [] [] [] ∧ Ready e u 42 ∧ u.mem = t.mem ∧
       u.regs.get .rsi = addr a.config ∧ u.regs.get .rdx = 0#64 ∧
       (u.regs.get .rax).toNat = Lantern.Reference.GetTotalActiveBalance.expectedTotalActiveBalance m a.toBalance := by
   have live31 := start.live
@@ -69,11 +70,11 @@ theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume e m a t)
   have save35 := keep (r := .rsi) (by simp [sysvCalleeSaved]) save31 reg35
   have addr31 : s31.regs.get .rsp + 0#64 = rsp e - 40#64 := by rw [sp31]; bv_omega
   rw [addr31] at val35
-  have c31 := single (off := 31) (i := i31) h v cl31 pc31 rfl (by change 31 + 4 ≤ 94; decide)
+  have c31 := single (viewer := viewer) (off := 31) (i := i31) h v cl31 pc31 rfl (by change 31 + 4 ≤ 94; decide)
     live31 eq31 (depth40 sp31) [] [] [] (by
       rw [visibleOne (b := s31.regs.get .rsp + 0#64)
         (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr31]; exact masked h v 40 (by decide)) rfl rfl
+      rw [addr31]; exact masked h v incl 40 (by decide)) rfl rfl
   obtain ⟨s40,eq35⟩ : ∃ t, t = X86.step i35 s35 := ⟨_,rfl⟩
   have facts35 := step_mov_load_rsp s35 .rax 16#64 5 live35
   try dsimp only at facts35
@@ -87,11 +88,11 @@ theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume e m a t)
   have save40 := keep (r := .rax) (by simp [sysvCalleeSaved]) save35 reg40
   have addr35 : s35.regs.get .rsp + 16#64 = rsp e - 24#64 := by rw [sp35]; bv_omega
   rw [addr35] at val40
-  have c35 := single (off := 35) (i := i35) h v cl35 pc35 rfl (by change 35 + 5 ≤ 94; decide)
+  have c35 := single (viewer := viewer) (off := 35) (i := i35) h v cl35 pc35 rfl (by change 35 + 5 ≤ 94; decide)
     live35 eq35 (depth40 sp35) [] [] [] (by
       rw [visibleOne (b := s35.regs.get .rsp + 16#64)
         (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr35]; exact masked h v 24 (by decide)) rfl rfl
+      rw [addr35]; exact masked h v incl 24 (by decide)) rfl rfl
   obtain ⟨s42,eq40⟩ : ∃ t, t = X86.step i40 s40 := ⟨_,rfl⟩
   have facts40 := c_step_xor_d_self s40 .rdx 2 live40
   try dsimp only at facts40
@@ -103,7 +104,7 @@ theorem load (h : Layout k e a l) (v : Valid k e m a) (r : Resume e m a t)
   have sp42 : s42.regs.get .rsp = rsp e - 40#64 := by rw [reg42 _ (by decide),sp40]
   have cl42 : Clean e s42.mem := mem42.symm ▸ cl40
   have save42 := keep (r := .rdx) (by simp [sysvCalleeSaved]) save40 reg42
-  have c40 := single (off := 40) (i := i40) h v cl40 pc40 rfl (by change 40 + 2 ≤ 94; decide)
+  have c40 := single (viewer := viewer) (off := 40) (i := i40) h v cl40 pc40 rfl (by change 40 + 2 ≤ 94; decide)
     live40 eq40 (depth40 sp40) [] [] [] rfl rfl rfl
   have same : s42.mem = s31.mem := by rw [mem42,mem40,mem35]
   have finish : Ready e s42 42 :=

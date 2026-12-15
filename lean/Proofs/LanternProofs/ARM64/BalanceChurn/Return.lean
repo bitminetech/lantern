@@ -64,6 +64,8 @@ structure Completed (k : Kind) (e : Contract.Env) (m : Lantern.Reference.Memory)
     (suffixTrace k a e.base e.state.sp (Lantern.Reference.BalanceCall.status m a.toBalance))
   ret : Returned e f
   result : BalanceChurn.result k m a (f.readReg64 (argReg 0)).toNat f.mem.read8
+  perm : ∀ p, f.mem.perm p = e.state.mem.perm p
+  lazy : ∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false
   unchanged : ∀ p, ¬Within a.out 8 p → ¬stack e p → f.mem.read8 p = m p
 
 set_option linter.constructorNameAsVariable false in
@@ -91,7 +93,7 @@ theorem complete (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
     have cfg : Lantern.Reference.BalanceCall.status m a.toBalance = Status.OK := r.st.symm.trans good
     have st : (f.readReg64 (argReg 0)).toNat = Status.OK := (congrArg BitVec.toNat out).trans arith.status
     have fit : Fits a.out 8 := ent.balance.2.2.2.2.2.2.2.1
-    refine ⟨f,?_,ret,?_,?_⟩
+    refine ⟨f,?_,ret,?_,?_,?_,?_⟩
     · rw [event] at walk
       rw [suffixTrace,ite_eq_left cfg]
       exact walk
@@ -100,6 +102,8 @@ theorem complete (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
       intro _
       rw [mem,arith.mem]
       exact holdsU64_write64 _ _ _ fit arith.small
+    · rw [mem]; exact (written h v ent r arith).perm
+    · rw [mem]; exact (written h v ent r arith).lazy
     · intro p hp hs
       rw [mem,arith.mem,read8_write64_outside _ _ fit _ _ hp,r.outside p hs]
   · have hz := mt same.mp good
@@ -117,7 +121,7 @@ theorem complete (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
       (congrArg BitVec.toNat out).trans r.st
     have unchanged : ∀ p, ¬stack e p → f.mem.read8 p = m p :=
       fun p hp => by rw [mem]; exact r.outside p hp
-    refine ⟨f,?_,ret,?_,fun p _ => unchanged p⟩
+    refine ⟨f,?_,ret,?_,by rw [mem]; exact ex.perm,by rw [mem]; exact ex.lazy,fun p _ => unchanged p⟩
     · rw [event] at walk
       rw [suffixTrace,ite_eq_right cfg]
       exact walk

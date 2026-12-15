@@ -13,7 +13,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -25,10 +25,11 @@ def storeTrace (e : Contract.Env) : Trace :=
 def Stable (e : Contract.Env) (m : Memory) (a : Args) (f : Cpu) :=
   ∀ p, ¬Within a.out 8 p → ¬stack e p → f.mem.read p = m p
 
-theorem write (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
+theorem write (h : Layout k e a l) (v : Valid k e m a)
+    (incl : ∀ p, stack e p → stack viewer p) (ent : Entry k m a)
     (r : Resume e m a t) (s79 : Cpu) (start : Ready e s79 79)
     (mem : s79.mem = t.mem) (value : (s79.regs.get .rax).toNat = rounded k m a) :
-    ∃ u, Chunk e s79 u (storeTrace e) [] (visible e (addr a.out)) [] ∧ Ready e u 89 ∧
+    ∃ u, Chunk e viewer s79 u (storeTrace e) [] (visible viewer (addr a.out)) [] ∧ Ready e u 89 ∧
       (u.regs.get .rax).toNat = Status.OK ∧ Stable e m a u ∧
       u.mem.readSize .q (rsp e) = e.cpu.mem.readSize .q (rsp e) ∧
       HoldsU64 u.mem.read a.out (rounded k m a) := by
@@ -50,11 +51,11 @@ theorem write (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
   have save84 := keep (r := .rcx) (by simp [sysvCalleeSaved]) save79 reg84
   have addr79 : s79.regs.get .rsp + 8#64 = rsp e - 32#64 := by rw [sp79]; bv_omega
   rw [addr79] at val84
-  have c79 := single (off := 79) (i := i79) h v cl79 pc79 rfl (by change 79 + 5 ≤ 94; decide)
+  have c79 := single (viewer := viewer) (off := 79) (i := i79) h v cl79 pc79 rfl (by change 79 + 5 ≤ 94; decide)
     live79 eq79 (depth40 sp79) [] [] [] (by
       rw [visibleOne (b := s79.regs.get .rsp + 8#64)
         (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr79]; exact masked h v 32 (by decide)) rfl rfl
+      rw [addr79]; exact masked h v incl 32 (by decide)) rfl rfl
 
   rw [mem,r.out] at val84
   have fit : Fits a.out 8 := ent.balance.2.2.2.2.2.2.2.1
@@ -68,8 +69,8 @@ theorem write (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
   have pc87 : s87.rip = e.base + 87#64 := by rw [ip87,pc84,BitVec.add_assoc] <;> rfl
   have sp87 : s87.regs.get .rsp = rsp e - 40#64 := by rw [regs87,sp84]
   have save87 : Saved e s87 := by intro g hg; rw [regs87]; exact save84 g hg
-  have c84 := single (off := 84) (i := i84) h v cl84 pc84 rfl (by change 84 + 3 ≤ 94; decide)
-    live84 eq84 (depth40 sp84) [] (visible e (addr a.out)) [] rfl (by
+  have c84 := single (viewer := viewer) (off := 84) (i := i84) h v cl84 pc84 rfl (by change 84 + 3 ≤ 94; decide)
+    live84 eq84 (depth40 sp84) [] (visible viewer (addr a.out)) [] rfl (by
       apply visibleOne
       simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset,val84]) rfl
 
@@ -90,7 +91,7 @@ theorem write (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
   have sp89 : s89.regs.get .rsp = rsp e - 40#64 := by rw [reg89 _ (by decide),sp87]
   have cl89 : Clean e s89.mem := mem89.symm ▸ cl87
   have save89 := keep (r := .rax) (by simp [sysvCalleeSaved]) save87 reg89
-  have c87 := single (off := 87) (i := i87) h v cl87 pc87 rfl (by change 87 + 2 ≤ 94; decide)
+  have c87 := single (viewer := viewer) (off := 87) (i := i87) h v cl87 pc87 rfl (by change 87 + 2 ≤ 94; decide)
     live87 eq87 (depth40 sp87) [] [] [] rfl rfl rfl
 
   refine ⟨s89,?_,⟨live89,pc89,sp89,by rw [df89,df87,df84,start.df],save89,cl89⟩,?_,?_,?_,?_⟩

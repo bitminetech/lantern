@@ -40,13 +40,29 @@ private theorem checkWrites (he : Entry k m a) (e : Contract.Env) (p : BitVec 64
   · cases hp
 
 set_option linter.constructorNameAsVariable false in
+theorem evalIn (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
+    (viewer : Contract.Env) (incl : ∀ p, stack e p → stack viewer p) :
+    ∃ f tr, DWalk e.prog e.mkEvent 0 e.state f tr ∧ Returned e f ∧
+      Observed e viewer k m a l tr ∧
+      (∀ p, ¬Within a.out 8 p → ¬stack e p → f.mem.read8 p = m p) ∧
+      (∀ p, f.mem.perm p = e.state.mem.perm p) ∧
+      (∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false) ∧
+      result k m a (f.readReg64 (argReg 0)).toNat f.mem.read8 := by
+  obtain ⟨s,pre⟩ := beginCall h v
+  obtain ⟨t,xs,inv⟩ := invoke incl h v ent pre
+  obtain ⟨f,done'⟩ := complete h v ent inv.post
+  refine ⟨f,trace e k m a l xs,inv.lift _ _ done'.walk,done'.ret,observed incl h v inv,
+      done'.unchanged,done'.perm,done'.lazy,?_⟩
+  with_reducible exact done'.result
+
+set_option linter.constructorNameAsVariable false in
 theorem evaluate (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
     ∃ f tr, DWalk e.prog e.mkEvent 0 e.state f tr ∧ Returned e f ∧
-      Observed e k m a l tr ∧ (spec k).Guarantees .arm64 stepBound (stack e) m a (project e f tr) := by
+      Observed e e k m a l tr ∧ (spec k).Guarantees .arm64 stepBound (stack e) m a (project e f tr) := by
   obtain ⟨s,pre⟩ := beginCall h v
-  obtain ⟨t,xs,inv⟩ := invoke h v ent pre
+  obtain ⟨t,xs,inv⟩ := invoke (viewer := e) (fun _ st => st) h v ent pre
   obtain ⟨f,done'⟩ := complete h v ent inv.post
-  have obs := observed h v inv
+  have obs := observed (fun _ st => st) h v inv
   refine ⟨f,trace e k m a l xs,inv.lift _ _ done'.walk,done'.ret,obs,?_⟩
   refine {
     result := ?_

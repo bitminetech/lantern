@@ -18,7 +18,7 @@ open Lantern.Proofs.RISCV64.SailData.Mem
 
 open Lantern.Reference.BalanceChurn
 
-variable {k : Kind} {e d : Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : CPU} {u w z : SailMachine}
 
 
@@ -43,15 +43,15 @@ def restEv (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args) : List
 
 theorem afterCall (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
     (r : Resume e m a t) (ready : Ready k e l u t 20) :
-    ∃ w s, SailDWalk e.canRead 0 u t w s (restEv k e m a) ∧ Returned e ⟨w,s⟩ ∧ Post k e m a s := by
+    ∃ w s, SailDWalk e.canRead 0 u t w s (restEv k e m a) ∧ Returned e ⟨w,s⟩ ∧ ScalarBoard w ∧ Post k e m a s := by
   obtain ⟨u1,s1,p,f,r1⟩ := testStatus h v ready r
   unfold restEv
   unfold branchPC at f
   by_cases ok : good m a
   · rw [ite_eq_left ok] at f ⊢
     obtain ⟨_,_,seg,f',post⟩ := success h v ent r1 ok f
-    obtain ⟨_,_,walk,ret,done⟩ := leaveFrame h v f' post
-    exact ⟨_,_,(p.join seg) walk,ret,done⟩
+    obtain ⟨_,_,walk,ret,board,done⟩ := leaveFrame h v f' post
+    exact ⟨_,_,(p.join seg) walk,ret,board,done⟩
   rw [ite_eq_right ok] at f ⊢
   have post : Post k e m a s1 := by
     refine ⟨r1.caller,fun p _ ns => (r1.outside p ns).trans (v.memory _),?_⟩
@@ -59,7 +59,7 @@ theorem afterCall (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
     · intro _ p hp
       exact (r1.outside _ (fun st => (v.stackApart p st).2.2 hp)).trans (v.memory _)
     · exact fun eq => (ok (r1.status.symm.trans eq)).elim
-  obtain ⟨_,_,walk,ret,done⟩ := leaveFrame h v f post
-  exact ⟨_,_,p walk,ret,done⟩
+  obtain ⟨_,_,walk,ret,board,done⟩ := leaveFrame h v f post
+  exact ⟨_,_,p walk,ret,board,done⟩
 
 end Lantern.Proofs.RISCV64.BalanceChurn

@@ -13,16 +13,16 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
-theorem inputEq (v : Valid k e m a) (ent : Entry k m a) (pre : Pre e a l s) :
+theorem inputEq (v : Valid k e m a) (ent : Entry k m a) (pre : Pre e viewer a l s) :
     Lantern.Reference.BalanceCall.Inputs m s.mem.read a.toBalance :=
   Lantern.Reference.BalanceCall.inputs ent.balance fun p hp =>
     ((pre.outside p (fun u => (v.stackApart p u).2.1 (.inl hp))).trans (v.memory p)).symm
 
-theorem transport (h : Layout k e a l) (v : Valid k e m a) (pre : Pre e a l s) :
+theorem transport (h : Layout k e a l) (v : Valid k e m a) (pre : Pre e viewer a l s) :
     (child e l s).loaded s.mem := by
   have hl := v.loaded
   rw [h.loaded] at hl
@@ -46,7 +46,7 @@ theorem transport (h : Layout k e a l) (v : Valid k e m a) (pre : Pre e a l s) :
     apply (p3 _ ?_).2.2 (v.stackPerm _ st).2
     exact offset_lt (by rw [lantern_get_total_active_balance.c3Bytes_size]; decide) hi
 
-theorem noTmp (h : Layout k e a l) (v : Valid k e m a) (pre : Pre e a l s)
+theorem noTmp (h : Layout k e a l) (v : Valid k e m a) (pre : Pre e viewer a l s)
     (p : Val) (hp : stack (child e l s) p) : ¬Within (tmp e) 8 p := by
   have ht := (childStack h v pre.sp p hp).2
   unfold Within tmp
@@ -54,7 +54,7 @@ theorem noTmp (h : Layout k e a l) (v : Valid k e m a) (pre : Pre e a l s)
   omega
 
 theorem enter (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
-    (pre : Pre e a l s) :
+    (pre : Pre e viewer a l s) :
     Admissible (Lantern.Reference.GetTotalActiveBalance.argsList (args e a)) (Lantern.Reference.GetTotalActiveBalance.readable s.mem.read (args e a))
       (Within (tmp e) 8) (child e l s) s.mem.read := by
   have inp := inputEq v ent pre

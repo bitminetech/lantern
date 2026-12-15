@@ -13,7 +13,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -33,8 +33,8 @@ def firstTrace (e : Contract.Env) (l : Site) : Trace :=
     (e.base + 16#64, i16),
     (e.base + 21#64, (i21 (disp e l)))]
 
-structure Pre (e : Contract.Env) (a : Args) (l : Site) (s : Cpu) : Prop where
-  chunk : Chunk e e.cpu s (firstTrace e l) [] [] ["lantern_get_total_active_balance"]
+structure Pre (e viewer : Contract.Env) (a : Args) (l : Site) (s : Cpu) : Prop where
+  chunk : Chunk e viewer e.cpu s (firstTrace e l) [] [] ["lantern_get_total_active_balance"]
   live : s.ms = none
   pc : s.rip = l.callee
   df : s.flags.df = false
@@ -50,7 +50,8 @@ structure Pre (e : Contract.Env) (a : Args) (l : Site) (s : Cpu) : Prop where
   caller : s.mem.readSize .q (rsp e) = e.cpu.mem.readSize .q (rsp e)
 
 set_option maxHeartbeats 900000 in
-theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s := by
+theorem beginCall (h : Layout k e a l) (v : Valid k e m a)
+    (incl : ∀ p, stack e p → stack viewer p) : ∃ s, Pre e viewer a l s := by
   let s0 := e.cpu
   have live0 := v.live
   have pc0 : s0.rip = e.base + 0#64 := by simpa [h.entry,s0] using v.pc
@@ -68,7 +69,7 @@ theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s 
   erw [st0] at facts0
   obtain ⟨live4,mem4,ip4,df4,val4,reg4⟩ := facts0
   have pc4 : s4.rip = e.base + 4#64 := by rw [ip4,pc0,BitVec.add_assoc] <;> rfl
-  have c0 := single (off := 0) (i := i0) h v cl0 pc0 rfl (by change 0 + 4 ≤ 94; decide)
+  have c0 := single (viewer := viewer) (off := 0) (i := i0) h v cl0 pc0 rfl (by change 0 + 4 ≤ 94; decide)
     live0 eq0 (depth0 sp0) [] [] [] rfl rfl rfl
 
   have sp4 : s4.regs.get .rsp = rsp e - 40#64 := val4
@@ -90,10 +91,10 @@ theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s 
     rw [mem8]
     exact store h v outside4 40 (by decide) _
   have cl8 := cleanStack v outside8
-  have c4 := single (off := 4) (i := i4) h v cl4 pc4 rfl (by change 4 + 4 ≤ 94; decide)
+  have c4 := single (viewer := viewer) (off := 4) (i := i4) h v cl4 pc4 rfl (by change 4 + 4 ≤ 94; decide)
     live4 eq4 (depth40 sp4) [] [] [] rfl (by
       rw [visibleOne (b := s4.regs.get .rsp + 0#64) (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr4]; exact masked h v 40 (by decide)) rfl
+      rw [addr4]; exact masked h v incl 40 (by decide)) rfl
   obtain ⟨s13,eq8⟩ : ∃ t, t = X86.step i8 s8 := ⟨_,rfl⟩
   have facts8 := step_mov_store_rsp_disp s8 8#64 .rcx 5 live8
   try dsimp only at facts8
@@ -109,10 +110,10 @@ theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s 
     rw [mem13]
     exact store h v outside8 32 (by decide) _
   have cl13 := cleanStack v outside13
-  have c8 := single (off := 8) (i := i8) h v cl8 pc8 rfl (by change 8 + 5 ≤ 94; decide)
+  have c8 := single (viewer := viewer) (off := 8) (i := i8) h v cl8 pc8 rfl (by change 8 + 5 ≤ 94; decide)
     live8 eq8 (depth40 sp8) [] [] [] rfl (by
       rw [visibleOne (b := s8.regs.get .rsp + 8#64) (by simp [accessOf,dataAccesses,operandAccess,Ea.addr,Ea.offset])]
-      rw [addr8]; exact masked h v 32 (by decide)) rfl
+      rw [addr8]; exact masked h v incl 32 (by decide)) rfl
 
   obtain ⟨s16,eq13⟩ : ∃ t, t = X86.step i13 s13 := ⟨_,rfl⟩
   have mov := eq13.trans (c_step_mov_reg_reg_q s13 .rsi .rdx 3 live13)
@@ -127,7 +128,7 @@ theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s 
     intro g ng; rw [mov]; exact regs_set_ne _ _ _ (Ne.symm ng) _
   have sp16 : s16.regs.get .rsp = rsp e - 40#64 := by rw [reg16 _ (by decide),sp13]
   have cl16 : Clean e s16.mem := mem16.symm ▸ cl13
-  have c13 := single (off := 13) (i := i13) h v cl13 pc13 rfl (by change 13 + 3 ≤ 94; decide)
+  have c13 := single (viewer := viewer) (off := 13) (i := i13) h v cl13 pc13 rfl (by change 13 + 3 ≤ 94; decide)
     live13 eq13 (depth40 sp13) [] [] [] rfl rfl rfl
   obtain ⟨s21,eq16⟩ : ∃ t, t = X86.step i16 s16 := ⟨_,rfl⟩
   have facts16 := step_lea_rdx_rsp16 s16 live16
@@ -137,7 +138,7 @@ theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s 
   erw [st16] at facts16
   obtain ⟨live21,mem21,ip21,df21,val21,reg21⟩ := facts16
   have pc21 : s21.rip = e.base + 21#64 := by rw [ip21,pc16,BitVec.add_assoc] <;> rfl
-  have c16 := single (off := 16) (i := i16) h v cl16 pc16 rfl (by change 16 + 5 ≤ 94; decide)
+  have c16 := single (viewer := viewer) (off := 16) (i := i16) h v cl16 pc16 rfl (by change 16 + 5 ≤ 94; decide)
     live16 eq16 (depth40 sp16) [] [] [] rfl rfl rfl
 
   have sp21 : s21.regs.get .rsp = rsp e - 40#64 := by rw [reg21 _ (by decide),sp16]
@@ -152,10 +153,10 @@ theorem beginCall (h : Layout k e a l) (v : Valid k e m a) : ∃ s, Pre e a l s 
   dsimp only [i21] at st21
   erw [st21] at facts21
   obtain ⟨live26,mem26,ip26,df26,val26,reg26⟩ := facts21
-  have c21 := single (off := 21) (i := (i21 (disp e l))) h v cl21 pc21 rfl (by change 21 + 5 ≤ 94; decide)
+  have c21 := single (viewer := viewer) (off := 21) (i := (i21 (disp e l))) h v cl21 pc21 rfl (by change 21 + 5 ≤ 94; decide)
     live21 eq21 (depth40 sp21) [] [] ["lantern_get_total_active_balance"] rfl (by
       rw [visibleOne (b := s21.regs.get .rsp - 8#64) (by rfl)]
-      rw [callAddr]; exact masked h v 48 (by decide)) (by
+      rw [callAddr]; exact masked h v incl 48 (by decide)) (by
       change [e.calleeName (s21.rip + 5#64 + disp e l)] = _
       rw [target,h.name])
 

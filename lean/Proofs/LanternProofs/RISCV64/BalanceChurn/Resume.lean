@@ -18,7 +18,7 @@ open Lantern.Proofs.RISCV64.SailData.Mem
 
 open Lantern.Reference.BalanceChurn
 
-variable {k : Kind} {e d : Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : CPU} {u w z : SailMachine}
 
 
@@ -45,11 +45,11 @@ def visible (e : Env) (p : Addr) := !decide (stack e p) && !decide (image e p)
 def span8 (e : Env) (p : Addr) :=
   ((List.range 8).map fun i => p + BitVec.ofNat 64 i).filter (visible e)
 
-theorem masked (v : Valid k e m a) (j : Nat) (hj : j + 8 ≤ 48) : span8 e (cell e j) = [] := by
+theorem masked (incl : ∀ p, stack e p → stack viewer p) (v : Valid k e m a) (j : Nat) (hj : j + 8 ≤ 48) : span8 viewer (cell e j) = [] := by
   apply List.filter_eq_nil_iff.mpr
   intro p hp
   obtain ⟨i,hi,rfl⟩ := List.mem_map.mp hp
-  simp [visible,cellIn v j hj _ (byteIn (cellWin v j hj) (List.mem_range.mp hi))]
+  simp [visible,incl _ (cellIn v j hj _ (byteIn (cellWin v j hj) (List.mem_range.mp hi)))]
 
 def readsAt (e : Env) (m : Lantern.Reference.Memory) (b : GetTotalActiveBalance.Args) :=
   ((_root_.Lantern.RISCV64.lantern_get_total_active_balance.allReads m b).flatMap DataAccess.addresses).filter (visible e)
@@ -123,7 +123,7 @@ theorem restore (v : Valid k e m a) (pre : Pre e a l u s)
   unfold Within at wh ⊢
   omega
 
-structure Invoked (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
+structure Invoked (k : Kind) (e viewer : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
     (w : SailMachine) (t : CPU) (xs : List Event) : Prop where
   lift : ∀ ⦃z f ys⦄, SailDWalk e.canRead 0 w t z f ys →
     SailDWalk e.canRead 0 e.sail e.cpu z f (firstTrace e l ++ (xs ++ ys))
@@ -132,8 +132,8 @@ structure Invoked (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   pcs : xs.map Event.pc = activePCs l m (args e a)
   len : xs.length ≤ _root_.Lantern.RISCV64.lantern_get_total_active_balance.stepBound m a.toBalance
   depth : bounded e xs
-  reads : dataBytes e false xs = readsAt e m (args e a)
-  writes : dataBytes e true xs = []
+  reads : dataBytes viewer false xs = readsAt viewer m (args e a)
+  writes : dataBytes viewer true xs = []
   calls : Contract.calls e xs = ["lantern_get_current_epoch","lantern_compute_epoch_at_slot"]
 
 end Lantern.Proofs.RISCV64.BalanceChurn

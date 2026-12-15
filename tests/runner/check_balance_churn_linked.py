@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind both churn limits and the three linked active-balance functions."""
+"""Bind churn limits and their complete chains through the active-balance helpers."""
 
 import argparse
 import hashlib
@@ -17,13 +17,13 @@ from check_metrics_observe_linked import mapped_reader
 from check_get_seed_linked import signed_call
 
 
-def root_image(isa, raw, relocs, base, destination):
+def root_image(isa, raw, relocs, base, destination, symbol_name):
     if isa != "x86_64":
-        return relocated(isa, raw, relocs, base, destination, CHAIN[0])
-    ac.require(len(relocs) == 1, "expected a single active balance call")
+        return relocated(isa, raw, relocs, base, destination, symbol_name)
+    ac.require(len(relocs) == 1, "expected a single churn helper call")
     offset, symbol, kind = relocs[0]
-    ac.require(symbol == CHAIN[0] and kind == "rel32" and raw[offset-1] == 0xe8,
-               "expected a rel32 call to total active balance")
+    ac.require(symbol == symbol_name and kind == "rel32" and raw[offset-1] == 0xe8,
+               "expected a rel32 call to the declared callee")
     delta = destination - (base + offset + 4)
     image = bytearray(raw)
     struct.pack_into("<I", image, offset, encode_immediate(delta, 32, 1))
@@ -34,8 +34,11 @@ def check_target(directory, target, nm, bodies, function):
     os_name, isa = target.split("-")
     extension = ".exe" if os_name == "windows" else ""
     profiles = ("scalar",) if isa == "riscv64" else ("scalar", "lx")
-    forks = ("gloas",) if function == "lantern_get_exit_churn_limit" else ("electra", "fulu", "gloas")
-    chain = (function, *CHAIN)
+    nested = {"lantern_get_activation_exit_churn_limit": "lantern_get_balance_churn_limit",
+              "lantern_get_activation_churn_limit": "lantern_get_exit_churn_limit"}
+    helper = nested.get(function, function)
+    forks = ("gloas",) if helper == "lantern_get_exit_churn_limit" else ("electra", "fulu", "gloas")
+    chain = ((function, helper) if function in nested else (function,)) + tuple(CHAIN)
     reports = []
     for preset in ac.PRESETS:
         path = directory / f"lantern-{preset}{extension}"
@@ -61,11 +64,12 @@ def check_target(directory, target, nm, bodies, function):
                 spans, calls = [], []
                 for i, (symbol, base) in enumerate(zip(chain, bases, strict=True)):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
-                    if not i:
-                        expected, transfers = root_image(isa, raw, relocs, base, bases[1])
-                        offset, _, _ = next(item for item in relocs if item[1] == CHAIN[0])
+                    if symbol in (function, helper):
+                        symbol_name = chain[i + 1]
+                        expected, transfers = root_image(isa, raw, relocs, base, bases[i + 1], symbol_name)
+                        offset, _, _ = next(item for item in relocs if item[1] == symbol_name)
                         dest, _, _ = signed_call(isa, read, base, offset)
-                        ac.require(dest == bases[1], f"{path}: wrong decoded active balance address")
+                        ac.require(dest == bases[i + 1], f"{path}: wrong decoded callee address")
                     else:
                         has_callee = i + 1 < len(chain)
                         expected, transfers = relocated(isa, raw, relocs, base,

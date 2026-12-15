@@ -53,7 +53,7 @@ theorem agreement {xs ys : Trace} (h : Layout k e a l) (h' : Layout k d a l)
     have last : tailTrace e k m a = tailTrace d k n a := by
       simp only [tailTrace,branchTrace,loadTrace,calcTrace,roundTrace,storeTrace,lastTrace,status,base]
     rw [first,last]
-  · rw [x.part.readsEq,y.part.readsEq,reads,reads,rd]
+  · rw [x.part.readsEq,y.part.readsEq,rd]
     simp only [added,extraReads,status,mask]
   · rw [x.part.writesEq,y.part.writesEq]
     simp only [stores,status,mask]

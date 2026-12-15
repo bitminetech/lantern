@@ -13,7 +13,7 @@ open Lantern.Proofs.X86_64.Helpers
 open Lantern.Proofs.X86_64.Helpers.Mem
 
 
-variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : Cpu}
 
 
@@ -25,7 +25,7 @@ def roundTrace (e : Contract.Env) : Trace :=
 
 theorem roundDown (h : Layout k e a l) (v : Valid k e m a)
     (s63 : Cpu) (start : Ready e s63 63) (amt : (s63.regs.get .rax).toNat = amount k m a) :
-    ∃ u, Chunk e s63 u (roundTrace e) [] [] [] ∧ Ready e u 79 ∧
+    ∃ u, Chunk e viewer s63 u (roundTrace e) [] [] [] ∧ Ready e u 79 ∧
       u.mem = s63.mem ∧ (u.regs.get .rax).toNat = rounded k m a := by
   have live63 := start.live
   have sp63 := start.sp
@@ -43,7 +43,7 @@ theorem roundDown (h : Layout k e a l) (v : Valid k e m a)
   have sp70 : s70.regs.get .rsp = rsp e - 40#64 := by rw [reg70 _ (by decide),sp63]
   have cl70 : Clean e s70.mem := mem70.symm ▸ cl63
   have save70 := keep (r := .rcx) (by simp [sysvCalleeSaved]) save63 reg70
-  have c63 := single (off := 63) (i := i63) h v cl63 pc63 rfl (by change 63 + 7 ≤ 94; decide)
+  have c63 := single (viewer := viewer) (off := 63) (i := i63) h v cl63 pc63 rfl (by change 63 + 7 ≤ 94; decide)
     live63 eq63 (depth40 sp63) [] [] [] rfl rfl rfl
   obtain ⟨s72,eq70⟩ : ∃ t, t = X86.step i70 s70 := ⟨_,rfl⟩
   have facts70 := c_step_xor_d_self s70 .rdx 2 live70
@@ -56,7 +56,7 @@ theorem roundDown (h : Layout k e a l) (v : Valid k e m a)
   have sp72 : s72.regs.get .rsp = rsp e - 40#64 := by rw [reg72 _ (by decide),sp70]
   have cl72 : Clean e s72.mem := mem72.symm ▸ cl70
   have save72 := keep (r := .rdx) (by simp [sysvCalleeSaved]) save70 reg72
-  have c70 := single (off := 70) (i := i70) h v cl70 pc70 rfl (by change 70 + 2 ≤ 94; decide)
+  have c70 := single (viewer := viewer) (off := 70) (i := i70) h v cl70 pc70 rfl (by change 70 + 2 ≤ 94; decide)
     live70 eq70 (depth40 sp70) [] [] [] rfl rfl rfl
 
   have scale : s72.regs.get .rcx = 1000000000#64 := by rw [reg72 _ (by decide),val70]
@@ -71,7 +71,7 @@ theorem roundDown (h : Layout k e a l) (v : Valid k e m a)
   have sp75 : s75.regs.get .rsp = rsp e - 40#64 := by rw [reg75 _ (by decide) (by decide),sp72]
   have cl75 : Clean e s75.mem := mem75.symm ▸ cl72
   have save75 := keepPair save72 reg75
-  have c72 := single (off := 72) (i := i72) h v cl72 pc72 rfl (by change 72 + 3 ≤ 94; decide)
+  have c72 := single (viewer := viewer) (off := 72) (i := i72) h v cl72 pc72 rfl (by change 72 + 3 ≤ 94; decide)
     live72 eq72 (depth40 sp72) [] [] [] rfl rfl rfl
   obtain ⟨s79,eq75⟩ : ∃ t, t = X86.step i75 s75 := ⟨_,rfl⟩
   have facts75 := step_product s75 live75
@@ -84,7 +84,7 @@ theorem roundDown (h : Layout k e a l) (v : Valid k e m a)
   have sp79 : s79.regs.get .rsp = rsp e - 40#64 := by rw [reg79 _ (by decide),sp75]
   have cl79 : Clean e s79.mem := mem79.symm ▸ cl75
   have save79 := keep (r := .rax) (by simp [sysvCalleeSaved]) save75 reg79
-  have c75 := single (off := 75) (i := i75) h v cl75 pc75 rfl (by change 75 + 4 ≤ 94; decide)
+  have c75 := single (viewer := viewer) (off := 75) (i := i75) h v cl75 pc75 rfl (by change 75 + 4 ≤ 94; decide)
     live75 eq75 (depth40 sp75) [] [] [] rfl rfl rfl
   have same : s79.mem = s63.mem := by rw [mem79,mem75,mem72,mem70]
   have finish : Ready e s79 79 :=

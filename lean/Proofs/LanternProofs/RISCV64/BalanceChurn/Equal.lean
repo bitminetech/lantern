@@ -18,7 +18,7 @@ open Lantern.Proofs.RISCV64.SailData.Mem
 
 open Lantern.Reference.BalanceChurn
 
-variable {k : Kind} {e d : Env} {m n : Lantern.Reference.Memory} {a : Args}
+variable {k : Kind} {e d viewer : Env} {m n : Lantern.Reference.Memory} {a : Args}
     {l : Site} {s t f g : CPU} {u w z : SailMachine}
 
 theorem configFit (ent : Entry k m a) (off : Nat) (ok : off = divisorOffset k ∨ off = 176) :
@@ -39,7 +39,7 @@ theorem spanWithin {b : Nat} {p : Addr} (fit : Fits b 8) (hp : p ∈ span8 e (ad
   omega
 
 private theorem checkReads (h : Layout k e a l) (v : Valid k e m a) (he : Entry k m a) (p : BitVec 64)
-    (hp : p ∈ accesses k e m a) : readable k m a p := by
+    (hp : p ∈ accesses k e e m a) : readable k m a p := by
   unfold accesses at hp
   rcases List.mem_append.mp hp with before|after
   · have inp := Lantern.Reference.BalanceCall.inputs (m₂ := m) he.balance (fun _ _ => rfl)
@@ -62,7 +62,7 @@ private theorem checkWrites (he : Entry k m a) (e : Contract.Env) (p : BitVec 64
 structure Observed (k : Kind) (e : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
     (tr : List Event) : Prop where
   pcs : tr.map Event.pc = control k e m a l
-  reads : dataBytes e false tr = accesses k e m a
+  reads : dataBytes e false tr = accesses k e e m a
   writes : dataBytes e true tr = stores e m a
   calls : Contract.calls e tr = (spec k).callees
 
@@ -88,19 +88,26 @@ theorem checkedRun (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
     exact post.result
 
 set_option linter.constructorNameAsVariable false in
+theorem evalIn (incl : ∀ p, stack e p → stack viewer p) (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
+    ∃ z f tr, SailDWalk e.canRead 0 e.sail e.cpu z f tr ∧ Returned e ⟨z,f⟩ ∧
+      ScalarBoard z ∧ Post k e m a f ∧ tr.map Event.pc = control k e m a l ∧
+      dataBytes viewer false tr = accesses k e viewer m a ∧ dataBytes viewer true tr = stores viewer m a ∧
+      calls e tr = (spec k).callees ∧ stackUse e tr ≤ 176 ∧ tr.length ≤ stepBound m a := by
+  obtain ⟨_,_,pre⟩ := beginCall h v
+  obtain ⟨_,_,xs,inv⟩ := invoke incl h v ent pre
+  obtain ⟨z,f,walk,ret,board,post⟩ := afterCall h v ent inv.post inv.ready
+  obtain ⟨rd,wr⟩ := visibleTrace incl v inv
+  have cl := callTrace h inv
+  refine ⟨z,f,trace k e m a l xs,inv.lift walk,ret,board,post,?_,rd,wr,cl,stackTrace inv,stepsTrace inv⟩
+  simp only [trace,List.map_append,inv.pcs,control]
+
+set_option linter.constructorNameAsVariable false in
 theorem evaluate (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a) :
     ∃ z f tr, SailDWalk e.canRead 0 e.sail e.cpu z f tr ∧ Returned e ⟨z,f⟩ ∧
       Observed k e m a l tr ∧ (spec k).Guarantees .riscv64 stepBound (stack e) m a (project e f tr) := by
-  obtain ⟨_,_,pre⟩ := beginCall h v
-  obtain ⟨_,_,xs,inv⟩ := invoke h v ent pre
-  obtain ⟨z,f,walk,ret,post⟩ := afterCall h v ent inv.post inv.ready
-  obtain ⟨rd,wr⟩ := visibleTrace v inv
-  have cl := callTrace h inv
-  have obs : Observed k e m a l (trace k e m a l xs) := by
-    refine ⟨?_,rd,wr,cl⟩
-    simp only [trace,List.map_append,inv.pcs,control]
-  exact ⟨z,f,trace k e m a l xs,inv.lift walk,ret,obs,checkedRun h v ent obs post
-    (stackTrace inv) (stepsTrace inv)⟩
+  obtain ⟨z,f,tr,walk,ret,_,post,pcs,rd,wr,cl,stack,len⟩ := evalIn (viewer := e) (fun _ st => st) h v ent
+  have obs : Observed k e m a l tr := ⟨pcs,rd,wr,cl⟩
+  exact ⟨z,f,tr,walk,ret,obs,checkedRun h v ent obs post stack len⟩
 
 theorem equal (k : Kind) : (spec k).Equal .riscv64 stepBound (machine k) := by
   intro e m a ent adm

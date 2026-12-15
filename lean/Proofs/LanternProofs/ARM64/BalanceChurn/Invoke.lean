@@ -108,11 +108,11 @@ structure Resume (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args) (t
   result : (t.readReg64 (argReg 0)).toNat = Status.OK →
     HoldsU64 t.mem.read8 (tmp e) (GetTotalActiveBalance.expectedTotalActiveBalance m a.toBalance)
 
-structure Invocation (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
+structure Invocation (e viewer : Contract.Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
     (t : Arm64.State) (tr : List Event) : Prop where
   post : Resume e m a t
-  reads : dataBytes e false tr = readTrace e m a
-  writes : dataBytes e true tr = []
+  reads : dataBytes viewer false tr = readTrace viewer m a
+  writes : dataBytes viewer true tr = []
   calls : Contract.calls e tr = ["lantern_get_current_epoch","lantern_compute_epoch_at_slot"]
   stack : stackUse e tr ≤ 112
   steps : tr.length ≤ lantern_get_total_active_balance.stepBound m a.toBalance
@@ -186,11 +186,11 @@ private theorem resumed {t : Arm64.State} {tr : List Event} (v : Valid k e m a) 
         pre.outside p hp,v.memory p]
   exact post
 
-private theorem noWrites {tr : List Event} (v : Valid k e m a) (ent : Entry k m a)
+private theorem noWrites {viewer : Contract.Env} (incl : ∀ p, stack e p → stack viewer p) {tr : List Event} (v : Valid k e m a) (ent : Entry k m a)
     (h : Layout k e a l) (test : Prop) [Decidable test]
-    (wr : dataBytes e true tr = if test then [] else
-      (DataAccess.addresses ⟨true,addr (tmp e),8⟩).filter fun p => !decide (stack e p) && !decide (image e p)) :
-    dataBytes e true tr = [] := by
+    (wr : dataBytes viewer true tr = if test then [] else
+      (DataAccess.addresses ⟨true,addr (tmp e),8⟩).filter fun p => !decide (stack viewer p) && !decide (image viewer p)) :
+    dataBytes viewer true tr = [] := by
   rw [wr]
   split
   · rfl
@@ -199,7 +199,7 @@ private theorem noWrites {tr : List Event} (v : Valid k e m a) (ent : Entry k m 
     simp only [DataAccess.addresses,List.mem_map,List.mem_range] at hp
     obtain ⟨j,hj,rfl⟩ := hp
     have hs := tmpIn v _ (within_of_add (tmpSlot h v ent).fits hj)
-    simp [hs]
+    simp [incl _ hs]
 
 
 private theorem samePC {tr : List Event} (inp : Lantern.Reference.BalanceCall.Inputs m s.mem.read8 a.toBalance)
@@ -229,14 +229,15 @@ private theorem samePC {tr : List Event} (inp : Lantern.Reference.BalanceCall.In
 
 
 set_option maxHeartbeats 1000000 in
-theorem invoke (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
-    (pre : Pre e a l s) : ∃ t tr, Invocation e m a l t tr := by
+theorem invoke {viewer : Contract.Env} (incl : ∀ p, stack e p → stack viewer p)
+    (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
+    (pre : Pre e a l s) : ∃ t tr, Invocation e viewer m a l t tr := by
   obtain ⟨ce,ca,lk⟩ := enter h v ent pre
   let c := child e l s
   let b := args e a
   have inp := inputEq v ent pre
   obtain ⟨t,tr,walk,pc,rd,wr,cls,_,ok,ret,pe,la⟩ :=
-    lantern_get_total_active_balance.evalIn c s.mem.read8 b ce ca l.epoch l.slot lk e (stackSub v pre)
+    lantern_get_total_active_balance.evalIn c s.mem.read8 b ce ca l.epoch l.slot lk viewer (fun p st => incl p (stackSub v pre p st))
   have count : GetTotalActiveBalance.validatorsCount m a.toBalance =
       GetTotalActiveBalance.validatorsCount s.mem.read8 b := inp.count
   have post := resumed v pre inp (t := t) (tr := tr) walk ok pe la ret
@@ -244,7 +245,7 @@ theorem invoke (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
   · unfold readTrace
     rw [readEq (c := b) inp rfl rfl rfl]
     exact rd
-  · exact noWrites v ent h _ wr
+  · exact noWrites incl v ent h _ wr
   · apply stackUse_le_of_all
     intro ev hev
     have st : (s.sp - ev.low).toNat ≤ 64 :=
