@@ -664,36 +664,121 @@ LOCAL_FUNCTION lantern_block_room
 END_FUNCTION lantern_block_room
 .else
 /*
- * a0 = LANTERN_OK when state a0 has room for the appends of the execution requests of
- * block body a1 and t4 more pending deposits, else LANTERN_BUFFER_TOO_SMALL. A leaf.
+ * Check the storage needed by the block and its execution requests, in 8-byte words.
+ * Each deficit sets bit 63. Strides and bounds keep successful differences below it.
  */
 LOCAL_FUNCTION lantern_requests_room
     UNWIND_END_PROLOGUE
-    PART    a2, a3, a1, BeaconBlockBody_execution_requests
-    LDQ     a3, a2, ExecutionRequests_deposits + 8
-    LDQ     a4, a2, ExecutionRequests_withdrawals + 8
-    LDQ     a5, a2, ExecutionRequests_consolidations + 8
-    FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
-    li      t1, 1
-    blt     t0, t1, 9f
-    FREE    BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, PendingDeposit__mem
-    add     a6, t4, a3                      # deposit requests, and the excess of each switch to compounding
-    add     a6, a6, a5
-    blt     t0, a6, 9f
-    FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
-    blt     t0, a4, 9f
-    LDQ     t1, a0, BeaconState_pending_consolidations      # the last part ends at the value's end
-    LDQ     t2, a0, BeaconState_pending_consolidations + 8
-    ld      t3, 0(a0)
-    sub     t3, t3, t1
-    srli    t3, t3, 4
-    sub     t0, t3, t2
-    blt     t0, a5, 9f
-    li      a0, LANTERN_OK
+    .option push
+    .option norvc
+    /* Pending deposits, including switches to compounding. */
+    li      t1, 0
+    ld      t4, 0(a0)
+    ld      t3, 16(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 3
+    ld      t5, 8(a0)
+    ld      t4, 80(a0)
+    add     t5, t5, t4
+    ld      t4, 96(a0)
+    add     t5, t5, t4
+    ld      t4, 104(a0)
+    add     t5, t5, t4
+    mv      t4, t5
+    slli    t5, t5, 1
+    add     t5, t5, t4
+    slli    t5, t5, 3
+    sub     t3, t3, t5
+    or      t1, t1, t3
+    /* Pending partial withdrawals. */
+    ld      t4, 16(a0)
+    ld      t3, 32(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 3
+    ld      t5, 24(a0)
+    ld      t4, 88(a0)
+    add     t5, t5, t4
+    mv      t4, t5
+    slli    t5, t5, 1
+    add     t5, t5, t4
+    sub     t3, t3, t5
+    or      t1, t1, t3
+    /* Pending consolidations. */
+    ld      t4, 32(a0)
+    ld      t3, 48(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 3
+    ld      t5, 40(a0)
+    ld      t4, 96(a0)
+    add     t5, t5, t4
+    slli    t5, t5, 1
+    sub     t3, t3, t5
+    or      t1, t1, t3
+    /* One Eth1 data vote. */
+    ld      t4, 56(a0)
+    ld      t3, 72(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 3
+    ld      t5, 64(a0)
+    addi    t5, t5, 1
+    mv      t4, t5
+    slli    t5, t5, 3
+    add     t5, t5, t4
+    sub     t3, t3, t5
+    or      t1, t1, t3
+    srli    t1, t1, 63
+    mv      a0, t1
     ret
-9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    ret
+    .option pop
 END_FUNCTION lantern_requests_room
+
+.if PendingDeposit__mem != 192
+.error "unexpected PendingDeposit stride"
+.endif
+.if PendingPartialWithdrawal__mem != 24
+.error "unexpected PendingPartialWithdrawal stride"
+.endif
+.if PendingConsolidation__mem != 16
+.error "unexpected PendingConsolidation stride"
+.endif
+.if Eth1Data__mem != 72
+.error "unexpected Eth1Data stride"
+.endif
+
+/* Copy the pending lists and votes, bounds, request counts and extra Eth1 deposits. */
+.macro REQUEST_CAPACITY base
+    sd      t4, (\base + 104)(sp)
+    LDQ     a2, a1, BeaconBlockBody_execution_requests
+    add     a2, a1, a2
+    LDQ     t0, a0, BeaconState_pending_deposits
+    sd      t0, (\base + 0)(sp)
+    LDQ     t0, a0, BeaconState_pending_deposits + 8
+    sd      t0, (\base + 8)(sp)
+    LDQ     t0, a0, BeaconState_pending_partial_withdrawals
+    sd      t0, (\base + 16)(sp)
+    LDQ     t0, a0, BeaconState_pending_partial_withdrawals + 8
+    sd      t0, (\base + 24)(sp)
+    LDQ     t0, a0, BeaconState_pending_consolidations
+    sd      t0, (\base + 32)(sp)
+    LDQ     t0, a0, BeaconState_pending_consolidations + 8
+    sd      t0, (\base + 40)(sp)
+    LDQ     t0, a0, 0
+    sd      t0, (\base + 48)(sp)
+    LDQ     t0, a0, BeaconState_eth1_data_votes
+    sd      t0, (\base + 56)(sp)
+    LDQ     t0, a0, BeaconState_eth1_data_votes + 8
+    sd      t0, (\base + 64)(sp)
+    LDQ     t0, a0, BeaconState_validators
+    sd      t0, (\base + 72)(sp)
+    LDQ     t0, a2, ExecutionRequests_deposits + 8
+    sd      t0, (\base + 80)(sp)
+    LDQ     t0, a2, ExecutionRequests_withdrawals + 8
+    sd      t0, (\base + 88)(sp)
+    LDQ     t0, a2, ExecutionRequests_consolidations + 8
+    sd      t0, (\base + 96)(sp)
+    addi    a0, sp, (\base)
+    call    lantern_requests_room
+.endm
 .endif
 
 .if FORK == FORK_ELECTRA
@@ -703,7 +788,7 @@ END_FUNCTION lantern_requests_room
  * appends of the execution requests. s1 state, s2 body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 112
     mv      s1, a0
     mv      s2, a1
     call    lantern_validator_room
@@ -711,17 +796,18 @@ LOCAL_FUNCTION lantern_block_room
     bltu    a0, t4, 9f
     mv      a0, s1
     mv      a1, s2
-    call    lantern_requests_room
-    LEAVE 0
+    REQUEST_CAPACITY L
+    LEAVE 112
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 112
 END_FUNCTION lantern_block_room
 .elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
 LOCAL_FUNCTION lantern_block_room
-    UNWIND_END_PROLOGUE
+    ENTER 112
     li      t4, 0
-    j       lantern_requests_room
+    REQUEST_CAPACITY L
+    LEAVE 112
 END_FUNCTION lantern_block_room
 .endif
 

@@ -156,6 +156,8 @@ import Registered.RISCV64.lantern_ptc_at.Statement
 import Registered.RISCV64.lantern_ptc_at.Axioms
 import Registered.RISCV64.lantern_parent_room.Statement
 import Registered.RISCV64.lantern_parent_room.Axioms
+import Registered.RISCV64.lantern_requests_room.Statement
+import Registered.RISCV64.lantern_requests_room.Axioms
 import Registered.RISCV64.lantern_trie_hp.Statement
 import Registered.RISCV64.lantern_trie_hp.Axioms
 import Registered.RISCV64.lantern_trie_key.Statement

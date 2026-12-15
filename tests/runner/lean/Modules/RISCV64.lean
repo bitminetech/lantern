@@ -165,6 +165,7 @@ import LanternModels.RISCV64.lantern_ptc_atImage
 import LanternModels.RISCV64.lantern_pubkey_cache_initImage
 import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_record_roomImage
+import LanternModels.RISCV64.lantern_requests_roomImage
 import LanternModels.RISCV64.lantern_rlp_headImage
 import LanternModels.RISCV64.lantern_rlp_prefixImage
 import LanternModels.RISCV64.lantern_rlp_uint256Image
@@ -833,6 +834,18 @@ import LanternProofs.RISCV64.lantern_pubkey_cache_size.Fetch
 import LanternProofs.RISCV64.lantern_pubkey_cache_size.Replay
 import LanternProofs.RISCV64.lantern_pubkey_cache_size.Retire
 import LanternProofs.RISCV64.lantern_record_room.Equal
+import LanternProofs.RISCV64.lantern_requests_room.Consolidations
+import LanternProofs.RISCV64.lantern_requests_room.Deposits
+import LanternProofs.RISCV64.lantern_requests_room.Equal
+import LanternProofs.RISCV64.lantern_requests_room.Execution
+import LanternProofs.RISCV64.lantern_requests_room.Fetch
+import LanternProofs.RISCV64.lantern_requests_room.Loop
+import LanternProofs.RISCV64.lantern_requests_room.Replay
+import LanternProofs.RISCV64.lantern_requests_room.Retire
+import LanternProofs.RISCV64.lantern_requests_room.Steps
+import LanternProofs.RISCV64.lantern_requests_room.Votes
+import LanternProofs.RISCV64.lantern_requests_room.Withdrawals
+import LanternProofs.RISCV64.lantern_requests_room.Witness
 import LanternProofs.RISCV64.lantern_rlp_head.Equal
 import LanternProofs.RISCV64.lantern_rlp_prefix.Equal
 import LanternProofs.RISCV64.lantern_rlp_uint.Body

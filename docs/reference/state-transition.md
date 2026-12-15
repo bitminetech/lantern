@@ -435,16 +435,14 @@ Whether a state has room for the appends of the execution requests of a block bo
 ### Signature
 
 ```
-lantern_requests_room(state, body, deposits) -> status
+lantern_requests_room(query) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `body` | input | `BeaconBlockBody` |
-| `deposits` | input | u64: more pending deposits to make room for |
+| `query` | input | 14 little-endian u64 words giving the state layout and append counts |
 
 ### Returns
 
@@ -453,8 +451,16 @@ lantern_requests_room(state, body, deposits) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Supply a readable, 8-byte aligned 112-byte query that fits in the address space. All fields and the status are public.
+- Provide three (offset, count) pairs for pending deposits, partial withdrawals and consolidations, then the state length. The offsets up to the state length are nondecreasing and the current entries fit at strides of 192, 24 and 16 bytes respectively.
+- Follow with the Eth1 vote offset and count, then the validator offset. The vote region ends at the validator offset and holds the current votes at a stride of 72 bytes.
+- End with the deposit, withdrawal and consolidation request counts, then the extra Eth1 deposit count (zero in Fulu). Each total reservation below must be less than 2^58 entries.
+
+### Function does
+
+- Checks room for one Eth1 vote and one pending deposit per extra deposit, deposit request and possible switch to compounding.
+- Reserves one partial withdrawal per withdrawal request and one pending consolidation per consolidation request.
+- Returns success exactly when the four regions have sufficient room.
 
 ### Function never
 
@@ -472,8 +478,11 @@ lantern_requests_room(state, body, deposits) -> status
 - Role: L0.
 - Symbol: `lantern_requests_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- `deposits` is in x6 on ARM64, r10 on x86-64 and t4 on RISC-V, not in the next argument register.
-- Argument order: `state`, `body`, `deposits`.
+- Argument order: `query`.
+
+### Reference
+
+- [RequestsRoom](../../lean/Reference/LanternReference/RequestsRoom.lean) relates the four capacities to ETHLIB execution request counts and the extra Eth1 deposits.
 
 ## Type `TransitionOptions`
 

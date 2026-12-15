@@ -181,6 +181,7 @@ import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
 import LanternReference.RecordRoom
+import LanternReference.RequestsRoom
 import LanternReference.RlpHead
 import LanternReference.RlpHeader
 import LanternReference.RlpPrefix
@@ -237,6 +238,7 @@ import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.ParentRoomMath
 import LanternProofs.PtcAtStores
+import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
