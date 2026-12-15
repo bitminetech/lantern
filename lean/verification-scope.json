@@ -3663,6 +3663,78 @@
           ]
         }
       },
+      "lantern_process_eth1_data_reset": {
+        "contract": "Lantern.Reference.ProcessEth1DataReset",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_eth1_data_reset.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_eth1_data_reset.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_eth1_data_reset.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_eth1_data_reset.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_eth1_data_reset.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_eth1_data_reset.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_eth1_data_reset.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_eth1_data_reset.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_eth1_data_reset.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_eth1_data_reset.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_eth1_data_reset.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_eth1_data_reset.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_eth1_data_reset.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_eth1_data_reset.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_eth1_data_reset.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_eth1_data_reset.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_eth1_data_reset.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_eth1_data_reset.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_eth1_data_reset.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_eth1_data_reset.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_eth1_data_reset.Equal"
+          ]
+        }
+      },
+      "lantern_process_slashings_reset": {
+        "contract": "Lantern.Reference.ProcessSlashingsReset",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_slashings_reset.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_slashings_reset.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_slashings_reset.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_slashings_reset.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_slashings_reset.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_slashings_reset.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_slashings_reset.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_slashings_reset.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_slashings_reset.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_slashings_reset.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_slashings_reset.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_slashings_reset.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_slashings_reset.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_slashings_reset.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_slashings_reset.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_slashings_reset.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_slashings_reset.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_slashings_reset.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_slashings_reset.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_slashings_reset.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_slashings_reset.Equal"
+          ]
+        }
+      },
       "lantern_trie_hp": {
         "contract": "Lantern.Reference.TrieHp",
         "x86_64": {

@@ -69,6 +69,7 @@ import LanternReference.E1Hex
 import LanternReference.E1Qty
 import LanternReference.E1vMatch
 import LanternReference.E1vSame
+import LanternReference.EpochReset
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedSlot
@@ -188,6 +189,8 @@ import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote
+import LanternReference.ProcessEth1DataReset
+import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
 import LanternReference.ProduceDiffer

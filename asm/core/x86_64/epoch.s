@@ -1416,25 +1416,20 @@ SPEC_END process_slashings
 /* ---------------------------------------------------------------- Eth1 data, consolidations */
 
 /* Locals: rsp+0 state, rsp+8 result, rsp+16 epoch. */
-SPEC_FUNCTION process_eth1_data_reset
-    FRAME 32
-    mov     %rdi, 0(%rsp)
-    mov     %rcx, 8(%rsp)
-    lea     16(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     0(%rsp), %rdi
-    mov     16(%rsp), %rax
-    inc     %rax                            # next_epoch % EPOCHS_PER_ETH1_VOTING_PERIOD == 0
-    xor     %edx, %edx
-    mov     $EPOCHS_PER_ETH1_VOTING_PERIOD, %ecx
-    div     %rcx
-    test    %rdx, %rdx
+/* Section 9. Inline the current epoch from the slot. Both preset
+ * moduli are powers of two, so the low bits give the circular index. */
+SPEC_LEAF process_eth1_data_reset
+.if (EPOCHS_PER_ETH1_VOTING_PERIOD & (EPOCHS_PER_ETH1_VOTING_PERIOD - 1)) != 0
+    .error "epoch reset modulus must be a power of two"
+.endif
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    add     $1, %rax
+    and     $(EPOCHS_PER_ETH1_VOTING_PERIOD - 1), %rax
     jnz     1f
     movq    $0, (BeaconState_eth1_data_votes + 8)(%rdi)
-1:  mov     8(%rsp), %rcx
-    movq    $0, (%rcx)
-    xor     %eax, %eax
-    UNFRAME 32
+1:  movq    $0, (%rcx)
+    RETURN_OK
 SPEC_END process_eth1_data_reset
 
 .if FORK >= FORK_ELECTRA
@@ -1563,21 +1558,19 @@ SPEC_END process_effective_balance_updates
 /* ---------------------------------------------------------------- Resets and rotations */
 
 /* Locals: rsp+0 state, rsp+8 result, rsp+16 epoch. */
-SPEC_FUNCTION process_slashings_reset
-    FRAME 32
-    mov     %rdi, 0(%rsp)
-    mov     %rcx, 8(%rsp)
-    lea     16(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     0(%rsp), %rdi
-    mov     16(%rsp), %rax
-    inc     %rax
-    and     $(EPOCHS_PER_SLASHINGS_VECTOR - 1), %eax
+/* Section 9. Inline the current epoch from the slot. Both preset
+ * moduli are powers of two, so the low bits give the circular index. */
+SPEC_LEAF process_slashings_reset
+.if (EPOCHS_PER_SLASHINGS_VECTOR & (EPOCHS_PER_SLASHINGS_VECTOR - 1)) != 0
+    .error "epoch reset modulus must be a power of two"
+.endif
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    add     $1, %rax
+    and     $(EPOCHS_PER_SLASHINGS_VECTOR - 1), %rax
     movq    $0, BeaconState_slashings(%rdi,%rax,8)
-    mov     8(%rsp), %rcx
     movq    $0, (%rcx)
-    xor     %eax, %eax
-    UNFRAME 32
+    RETURN_OK
 SPEC_END process_slashings_reset
 
 /* Locals: rsp+0 state, rsp+8 result, rsp+16 epoch. */

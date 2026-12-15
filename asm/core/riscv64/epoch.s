@@ -1359,23 +1359,23 @@ SPEC_END process_slashings
 
 /* ---------------------------------------------------------------- Eth1 data, consolidations */
 
-SPEC_FUNCTION process_eth1_data_reset
-    FRAME 32
-    sd      a0, 0(sp)
-    sd      a3, 8(sp)
-    addi    a1, sp, 16
-    call    lantern_get_current_epoch
-    ld      a0, 0(sp)
-    ld      a3, 8(sp)
-    ld      t0, 16(sp)
-    addi    t0, t0, 1                       # next_epoch % EPOCHS_PER_ETH1_VOTING_PERIOD == 0
-    li      t1, EPOCHS_PER_ETH1_VOTING_PERIOD
-    remu    t2, t0, t1
-    bnez    t2, 1f
-    STQ     zero, a0, BeaconState_eth1_data_votes + 8
+/* Section 9. Inline the current epoch from the slot. Both preset
+ * moduli are powers of two, so the low bits give the circular index. */
+SPEC_LEAF process_eth1_data_reset
+.if (EPOCHS_PER_ETH1_VOTING_PERIOD & (EPOCHS_PER_ETH1_VOTING_PERIOD - 1)) != 0
+    .error "epoch reset modulus must be a power of two"
+.endif
+    .option push
+    .option norvc
+    ld      t0, BeaconState_slot(a0)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    addi    t0, t0, 1
+    andi    t0, t0, (EPOCHS_PER_ETH1_VOTING_PERIOD - 1)
+    bnez    t0, 1f
+    STQ     zero, a0, (BeaconState_eth1_data_votes + 8)
 1:  sd      zero, 0(a3)
-    li      a0, LANTERN_OK
-    UNFRAME 32
+    .option pop
+    RETURN_OK
 SPEC_END process_eth1_data_reset
 
 .if FORK >= FORK_ELECTRA
@@ -1488,25 +1488,31 @@ SPEC_END process_effective_balance_updates
 
 /* ---------------------------------------------------------------- Resets and rotations */
 
-SPEC_FUNCTION process_slashings_reset
-    FRAME 32
-    sd      a0, 0(sp)
-    sd      a3, 8(sp)
-    addi    a1, sp, 16
-    call    lantern_get_current_epoch
-    ld      a0, 0(sp)
-    ld      a3, 8(sp)
-    ld      t0, 16(sp)
+/* Section 9. Inline the current epoch from the slot. Both preset
+ * moduli are powers of two, so the low bits give the circular index. */
+SPEC_LEAF process_slashings_reset
+.if (EPOCHS_PER_SLASHINGS_VECTOR & (EPOCHS_PER_SLASHINGS_VECTOR - 1)) != 0
+    .error "epoch reset modulus must be a power of two"
+.endif
+    .option push
+    .option norvc
+    ld      t0, BeaconState_slot(a0)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
     addi    t0, t0, 1
-    li      t1, (EPOCHS_PER_SLASHINGS_VECTOR - 1)
-    and     t0, t0, t1
-    ADDQ    t1, a0, BeaconState_slashings
-    slli    t0, t0, 3
-    add     t1, t1, t0
-    sd      zero, 0(t1)
+.if EPOCHS_PER_SLASHINGS_VECTOR == 8192
+    slli    t0, t0, 51
+    srli    t0, t0, 48
+.elseif EPOCHS_PER_SLASHINGS_VECTOR == 64
+    slli    t0, t0, 58
+    srli    t0, t0, 55
+.else
+    .error "unknown slashings vector length"
+.endif
+    add     t0, a0, t0
+    STQ     zero, t0, BeaconState_slashings
     sd      zero, 0(a3)
-    li      a0, LANTERN_OK
-    UNFRAME 32
+    .option pop
+    RETURN_OK
 SPEC_END process_slashings_reset
 
 SPEC_FUNCTION process_randao_mixes_reset
