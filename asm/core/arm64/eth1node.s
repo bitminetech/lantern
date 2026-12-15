@@ -482,35 +482,38 @@ LOCAL_FUNCTION lantern_node_eth1_block_drop
 9:  LEAVE 0
 END_FUNCTION lantern_node_eth1_block_drop
 
-/*
- * x0 = the bytes of the follower's Eth1Snapshot (node.md): with eth1_state 1 its blocks, the
- * deposits from eth1_deposit_index, at most MAX_DEPOSITS, and every leaf; else none. x1 the
- * blocks, x2 the deposits, x3 the leaves, x4 the first deposit. Uses x9-x12.
- */
+/* (eth1_state view, out) -> status. Publish the byte count, block count, pending
+ * deposit count (capped at MAX_DEPOSITS), leaf count and first deposit index. */
 LOCAL_FUNCTION lantern_node_eth1_snapshot_size
     UNWIND_END_PROLOGUE
-    mov     x1, #0
+    mov     x5, #0
     mov     x2, #0
     mov     x3, #0
     mov     x4, #0
-    LDQ     x9, x19, Node_eth1_state
+    LDQ     x9, x0, 0
     cmp     x9, #1
     b.ne    1f
-    ldr     x1, [x19, #(Node_eth1_blocks + 8)]
-    ldr     x10, [x19, #(Node_eth1_deposits + 8)]
-    LDQ     x4, x19, Node_eth1_deposit_index
+    ldr     x5, [x0, #(Node_eth1_blocks + 8 - Node_eth1_state)]
+    ldr     x10, [x0, #(Node_eth1_deposits + 8 - Node_eth1_state)]
+    LDQ     x4, x0, Node_eth1_deposit_index - Node_eth1_state
     subs    x2, x10, x4
     csel    x2, xzr, x2, lo
     mov     x9, #MAX_DEPOSITS
     cmp     x2, x9
     csel    x2, x9, x2, hi
-    ldr     x3, [x19, #(Node_eth1_leaves + 8)]
+    ldr     x3, [x0, #(Node_eth1_leaves + 8 - Node_eth1_state)]
 1:  mov     x0, #Eth1Snapshot__fixed
     mov     x9, #Eth1Block__mem
-    madd    x0, x1, x9, x0
+    madd    x0, x5, x9, x0
     mov     x9, #Eth1Deposit__mem
     madd    x0, x2, x9, x0
     add     x0, x0, x3, lsl #5
+    str     x0, [x1]
+    str     x5, [x1, #8]
+    str     x2, [x1, #16]
+    str     x3, [x1, #24]
+    str     x4, [x1, #32]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_eth1_snapshot_size
 
@@ -520,10 +523,17 @@ END_FUNCTION lantern_node_eth1_snapshot_size
  * the id.
  */
 LOCAL_FUNCTION lantern_node_eth1_snapshot
-    ENTER 0
+    ENTER 48
     bl      lantern_node_new_id
     mov     x28, x0
+    ADDQ    x0, x19, Node_eth1_state
+    add     x1, sp, #(L + 0)
     bl      lantern_node_eth1_snapshot_size
+    ldr     x0, [sp, #(L + 0)]
+    ldr     x1, [sp, #(L + 8)]
+    ldr     x2, [sp, #(L + 16)]
+    ldr     x3, [sp, #(L + 24)]
+    ldr     x4, [sp, #(L + 32)]
     mov     x21, x1
     mov     x22, x2
     mov     x25, x3
@@ -563,5 +573,5 @@ LOCAL_FUNCTION lantern_node_eth1_snapshot
     lsl     x2, x25, #5
     bl      lantern_copy
     mov     x0, x28
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_node_eth1_snapshot

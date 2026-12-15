@@ -4037,36 +4037,35 @@ LOCAL_FUNCTION lantern_node_votes
 9:  LEAVE 0
 END_FUNCTION lantern_node_votes
 
-/*
- * The aggregate of the SignedAggregateAndProof in the ByteList rdi: rax = 0 and rdx its SSZ bytes,
- * rcx their length; rax = 2^64 - 1 when the bytes do not hold it. The message's offset is at byte
- * 0, the aggregate's at byte 8 of the message; the aggregate runs to the end. Uses r8-r10.
- */
+/* (bytes, out) -> status. On success publish the aggregate's offset from
+ * the ByteList base and its length. Reject out-of-range SSZ offsets before
+ * using them. The caller validates the selected bytes separately. */
 LOCAL_FUNCTION lantern_node_aggregate
     UNWIND_END_PROLOGUE
     mov     16(%rdi), %r8
     mov     8(%rdi), %r9
-    add     %rdi, %r9
     cmp     $4, %r8
     jb      9f
-    mov     (%r9), %r10d                    # the message
+    mov     %rdi, %rcx
+    add     %r9, %rcx
+    mov     (%rcx), %r10d
+    cmp     %r8, %r10
+    ja      9f
+    sub     %r10, %r8
+    cmp     $12, %r8
+    jb      9f
+    add     %r10, %r9
+    add     %r10, %rcx
+    mov     8(%rcx), %r10d
     cmp     %r8, %r10
     ja      9f
     add     %r10, %r9
     sub     %r10, %r8
-    cmp     $12, %r8
-    jb      9f
-    mov     8(%r9), %r10d                   # the aggregate
-    cmp     %r8, %r10
-    ja      9f
-    lea     (%r9,%r10), %rdx
-    mov     %r8, %rcx
-    sub     %r10, %rcx
+    mov     %r9, (%rsi)
+    mov     %r8, 8(%rsi)
     xor     %eax, %eax
     ret
 9:  mov     $-1, %rax
-    xor     %edx, %edx
-    xor     %ecx, %ecx
     ret
 END_FUNCTION lantern_node_aggregate
 
@@ -9601,10 +9600,14 @@ LOCAL_FUNCTION lantern_node_message_bytes
 32: cmp     $GOSSIP_BEACON_AGGREGATE_AND_PROOF, %rax  # an aggregate: the slot of its data
     jne     35b
     mov     S9(%rsp), %rdi
+    lea     (L + 0)(%rsp), %rsi
     call    lantern_node_aggregate
     mov     $-1, %rsi
     test    %rax, %rax
     jnz     33f
+    mov     (L + 0)(%rsp), %rdx
+    mov     (L + 8)(%rsp), %rcx
+    add     S9(%rsp), %rdx
     cmp     $12, %rcx
     jb      33f
     mov     4(%rdx), %rsi
@@ -11944,7 +11947,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+224 the publishes of the pool POSTs, L+232 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 240
+    ENTER 288
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, (L + 16)(%rsp)
@@ -11954,8 +11957,8 @@ FUNCTION lantern_node_step
     mov     16(%r8), %r13
     add     %r12, %r13
     mov     %r9, %r14
-    mov     (240 + 96)(%rsp), %r15          # the seventh and eighth arguments
-    mov     (240 + 104)(%rsp), %rax
+    mov     (288 + 96)(%rsp), %r15          # the seventh and eighth arguments
+    mov     (288 + 104)(%rsp), %rax
     mov     %rax, S7(%rsp)
     xor     %r8d, %r8d                      # first: check every event, and count
     xor     %r9d, %r9d
@@ -12302,7 +12305,10 @@ FUNCTION lantern_node_step
 581: cmpq   $1, Node_eth1_state(%rbx)    # the eth1 follower: its snapshot and its call
     jne     582f
     mov     %rcx, (L + 72)(%rsp)
+    lea     Node_eth1_state(%rbx), %rdi
+    lea     (L + 240)(%rsp), %rsi
     call    lantern_node_eth1_snapshot_size
+    mov     (L + 240)(%rsp), %rax
     mov     (L + 72)(%rsp), %rcx
     add     %rax, %rcx
     add     $2048, %rcx
@@ -12654,12 +12660,12 @@ FUNCTION lantern_node_step
     mov     (L + 80)(%rsp), %rax
     mov     %rax, NodeStepResult_wakeup(%rdi)
     xor     %eax, %eax
-    LEAVE 240
+    LEAVE 288
 14: mov     (L + 8)(%rsp), %rcx             # a status before any change
     mov     %rcx, (%r14)
-    LEAVE 240
+    LEAVE 288
 7:  mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE 240
+    LEAVE 288
 81: mov     $NODE_SHORT_ACTIONS, %ecx       # the buffer with too little room
     jmp     84f
 85: mov     $NodeRoom_blocks, %ecx          # a part of the node: the NodeRoom field of its capacity
@@ -12691,7 +12697,7 @@ FUNCTION lantern_node_step
 84: mov     S7(%rsp), %rdx
     mov     %rcx, NodeStepResult_short(%rdx)
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 240
+    LEAVE 288
 END_FUNCTION lantern_node_step
 
 /*
@@ -14649,9 +14655,13 @@ LOCAL_FUNCTION lantern_node_run_vote
     cmp     $NODE_WORK_GOSSIP_VOTE, %rdi
     jne     1f
     mov     %r14, %rdi                      # GOSSIP_VOTE: the aggregate
+    lea     (L + 32)(%rsp), %rsi
     call    lantern_node_aggregate
     test    %rax, %rax
     jnz     7f
+    mov     (L + 32)(%rsp), %rdx
+    mov     (L + 40)(%rsp), %rcx
+    add     %r14, %rdx
     jmp     2f
 1:  xor     %esi, %esi
     cmp     $NODE_WORK_BLOCK_ATTESTATION, %rdi

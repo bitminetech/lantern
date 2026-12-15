@@ -146,6 +146,10 @@ import Registered.X86_64.lantern_compute_min_epochs_for_block_requests.Statement
 import Registered.X86_64.lantern_compute_min_epochs_for_block_requests.Axioms
 import Registered.X86_64.lantern_get_index_for_new_builder.Statement
 import Registered.X86_64.lantern_get_index_for_new_builder.Axioms
+import Registered.X86_64.lantern_rlp_head.Statement
+import Registered.X86_64.lantern_rlp_head.Axioms
+import Registered.X86_64.lantern_rlp_prefix.Statement
+import Registered.X86_64.lantern_rlp_prefix.Axioms
 import Registered.X86_64.lantern_sha256_at.Statement
 import Registered.X86_64.lantern_sha256_at.Axioms
 import Registered.X86_64.lantern_sha256_short.Statement
@@ -280,6 +284,10 @@ import Registered.X86_64.lantern_add_deltas.Statement
 import Registered.X86_64.lantern_add_deltas.Axioms
 import Registered.X86_64.lantern_seen_floors.Statement
 import Registered.X86_64.lantern_seen_floors.Axioms
+import Registered.X86_64.lantern_node_eth1_snapshot_size.Statement
+import Registered.X86_64.lantern_node_eth1_snapshot_size.Axioms
+import Registered.X86_64.lantern_node_aggregate.Statement
+import Registered.X86_64.lantern_node_aggregate.Axioms
 import Registered.X86_64.lantern_node_peer_serves.Statement
 import Registered.X86_64.lantern_node_peer_serves.Axioms
 import Registered.X86_64.lantern_node_free_responses.Statement

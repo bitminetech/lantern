@@ -504,36 +504,39 @@ LOCAL_FUNCTION lantern_node_eth1_block_drop
 9:  LEAVE 0
 END_FUNCTION lantern_node_eth1_block_drop
 
-/*
- * rax = the bytes of the follower's Eth1Snapshot (node.md): with eth1_state 1 its blocks, the
- * deposits from eth1_deposit_index, at most MAX_DEPOSITS, and every leaf; else none. rsi the
- * blocks, rdx the deposits, rcx the leaves, r8 the first deposit.
- */
+/* (eth1_state view, out) -> status. Publish the byte count, block count, pending
+ * deposit count (capped at MAX_DEPOSITS), leaf count and first deposit index. */
 LOCAL_FUNCTION lantern_node_eth1_snapshot_size
     UNWIND_END_PROLOGUE
-    xor     %esi, %esi
+    xor     %r10d, %r10d
     xor     %edx, %edx
     xor     %ecx, %ecx
     xor     %r8d, %r8d
-    cmpq    $1, Node_eth1_state(%rbx)
+    cmpq    $1, (%rdi)
     jne     1f
-    mov     (Node_eth1_blocks + 8)(%rbx), %rsi
-    mov     Node_eth1_deposit_index(%rbx), %r8
-    mov     (Node_eth1_deposits + 8)(%rbx), %rdx
+    mov     (Node_eth1_blocks + 8 - Node_eth1_state)(%rdi), %r10
+    mov     (Node_eth1_deposit_index - Node_eth1_state)(%rdi), %r8
+    mov     (Node_eth1_deposits + 8 - Node_eth1_state)(%rdi), %rdx
     sub     %r8, %rdx
     jae     2f
     xor     %edx, %edx
 2:  cmp     $MAX_DEPOSITS, %rdx
     jbe     3f
     mov     $MAX_DEPOSITS, %edx
-3:  mov     (Node_eth1_leaves + 8)(%rbx), %rcx
-1:  imul    $Eth1Block__mem, %rsi, %rax
+3:  mov     (Node_eth1_leaves + 8 - Node_eth1_state)(%rdi), %rcx
+1:  imul    $Eth1Block__mem, %r10, %rax
     add     $Eth1Snapshot__fixed, %rax
     imul    $Eth1Deposit__mem, %rdx, %r9
     add     %r9, %rax
     mov     %rcx, %r9
     shl     $5, %r9
     add     %r9, %rax
+    mov     %rax, (%rsi)
+    mov     %r10, 8(%rsi)
+    mov     %rdx, 16(%rsi)
+    mov     %rcx, 24(%rsi)
+    mov     %r8, 32(%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_eth1_snapshot_size
 
@@ -542,10 +545,17 @@ END_FUNCTION lantern_node_eth1_snapshot_size
  * the snapshot, r13 the id, S7 the blocks, S8 the deposits, S9 the leaves, S10 the first deposit.
  */
 LOCAL_FUNCTION lantern_node_eth1_snapshot
-    ENTER 0
+    ENTER 48
     call    lantern_node_new_id
     mov     %rax, %r13
+    lea     Node_eth1_state(%rbx), %rdi
+    lea     (L + 0)(%rsp), %rsi
     call    lantern_node_eth1_snapshot_size
+    mov     (L + 0)(%rsp), %rax
+    mov     (L + 8)(%rsp), %rsi
+    mov     (L + 16)(%rsp), %rdx
+    mov     (L + 24)(%rsp), %rcx
+    mov     (L + 32)(%rsp), %r8
     mov     %rsi, S7(%rsp)
     mov     %rdx, S8(%rsp)
     mov     %rcx, S9(%rsp)
@@ -588,5 +598,5 @@ LOCAL_FUNCTION lantern_node_eth1_snapshot
     shl     $5, %rdx
     call    lantern_copy
     mov     %r13, %rax
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_node_eth1_snapshot

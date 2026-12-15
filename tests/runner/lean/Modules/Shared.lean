@@ -129,12 +129,14 @@ import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
+import LanternReference.NodeAggregate
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Reach
+import LanternReference.NodeEth1SnapshotSize
 import LanternReference.NodeFindHandle
 import LanternReference.NodeFindMessage
 import LanternReference.NodeFindOpening
@@ -172,6 +174,9 @@ import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
 import LanternReference.RecordRoom
+import LanternReference.RlpHead
+import LanternReference.RlpHeader
+import LanternReference.RlpPrefix
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenAddRoot
@@ -209,9 +214,12 @@ import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
+import LanternProofs.NodeAggregateStores
 import LanternProofs.NodeEth1Reach.Arithmetic
+import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
+import LanternProofs.RlpHeaderStores
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck

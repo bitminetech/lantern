@@ -7,54 +7,48 @@
 
 /* ---------------------------------------------------------------- RLP */
 
-/* rax = the end of the RLP header of a string (rdx 0x80) or a list (rdx 0xc0) of payload length rsi, written at rdi. A leaf; uses rcx, rsi, r8. */
-LOCAL_FUNCTION lantern_rlp_head
-    UNWIND_END_PROLOGUE
-    cmp     $55, %rsi
-    ja      1f
-    lea     (%rdx,%rsi), %rax
-    mov     %al, (%rdi)
-    lea     1(%rdi), %rax
-    ret
-1:  mov     %rsi, %rax                      # n: the bytes of the length
-    xor     %ecx, %ecx
-2:  inc     %ecx
+/* RlpHeaderRequest (length, base) and a 24-byte output. Write the
+ * length octets from right to left, then the tag. Forward construction
+ * uses the header size, backward construction its start in the output. */
+.macro RLP_HEADER forward
+    mov     (%rdi), %rax
+    mov     8(%rdi), %rdx
+.if \forward
+    mov     $1, %r8d
+.else
+    mov     $23, %r8d
+.endif
+    mov     %rsi, %rcx
+    add     $23, %rcx
+    cmp     $56, %rax
+    jae     1f
+    add     %rax, %rdx
+    jmp     3f
+1:  add     $55, %rdx
+2:  mov     %al, (%rcx)
+    sub     $1, %rcx
+.if \forward
+    add     $1, %r8
+.else
+    sub     $1, %r8
+.endif
+    add     $1, %rdx
     shr     $8, %rax
     jnz     2b
-    lea     55(%rdx,%rcx), %rax
-    mov     %al, (%rdi)
-    lea     1(%rdi,%rcx), %rax
-    mov     %rax, %r8
-3:  dec     %r8                             # the length, big-endian, from its last byte
-    mov     %sil, (%r8)
-    shr     $8, %rsi
-    dec     %ecx
-    jnz     3b
+3:  mov     %dl, (%rcx)
+    mov     %r8, (%rsi)
+    xor     %eax, %eax
     ret
+.endm
+
+LOCAL_FUNCTION lantern_rlp_head
+    UNWIND_END_PROLOGUE
+    RLP_HEADER 1
 END_FUNCTION lantern_rlp_head
 
-/*
- * rax = the start of the RLP header of a string (rdx 0x80) or a list (rdx 0xc0) whose payload of length rsi
- * starts at rdi: the header is written just before it. A leaf; uses rcx, rsi, rdi.
- */
 LOCAL_FUNCTION lantern_rlp_prefix
     UNWIND_END_PROLOGUE
-    cmp     $55, %rsi
-    ja      1f
-    lea     (%rdx,%rsi), %rax
-    mov     %al, -1(%rdi)
-    lea     -1(%rdi), %rax
-    ret
-1:  lea     55(%rdx), %rcx                  # the length, big-endian, from its last byte
-2:  dec     %rdi
-    mov     %sil, (%rdi)
-    inc     %rcx
-    shr     $8, %rsi
-    jnz     2b
-    dec     %rdi
-    mov     %cl, (%rdi)
-    mov     %rdi, %rax
-    ret
+    RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
 /* rax = the end of the RLP of the integer rsi, written at rdi: big-endian with no leading zero byte. A leaf; uses rcx, rdx, rsi. */
@@ -122,7 +116,7 @@ END_FUNCTION lantern_rlp_uint256
 
 /* rax = the end of the RLP of the string of rdx bytes at rsi, written at rdi. Locals: rsp+0 the source, then the end; rsp+8 the length. */
 LOCAL_FUNCTION lantern_rlp_string
-    FRAME 16
+    FRAME 80
     cmp     $1, %rdx
     jne     1f
     movzbl  (%rsi), %eax
@@ -130,12 +124,23 @@ LOCAL_FUNCTION lantern_rlp_string
     jae     1f
     mov     %al, (%rdi)                     # one byte below 0x80: the byte itself
     lea     1(%rdi), %rax
-    UNFRAME 16
+    UNFRAME 80
 1:  mov     %rsi, 0(%rsp)
     mov     %rdx, 8(%rsp)
     mov     %rdx, %rsi
     mov     $0x80, %edx
+    mov     %rsi, (16)(%rsp)
+    mov     %rdx, (16 + 8)(%rsp)
+    mov     %rdi, (16 + 40)(%rsp)
+    lea     (16)(%rsp), %rdi
+    lea     (16 + 16)(%rsp), %rsi
     call    lantern_rlp_head
+    mov     (16 + 16)(%rsp), %rcx
+    mov     (16 + 40)(%rsp), %rdi
+    lea     (16 + 40)(%rsp), %rsi
+    sub     %rcx, %rsi
+    rep movsb
+    mov     %rdi, %rax
     mov     %rax, %rdi
     mov     0(%rsp), %rsi
     mov     8(%rsp), %rdx
@@ -143,7 +148,7 @@ LOCAL_FUNCTION lantern_rlp_string
     mov     %rax, 0(%rsp)
     call    lantern_copy
     mov     0(%rsp), %rax
-    UNFRAME 16
+    UNFRAME 80
 END_FUNCTION lantern_rlp_string
 
 /*
@@ -333,7 +338,7 @@ END_FUNCTION lantern_trie_hp
  * S8 a nibble or a position, S9 p, S10 v. Locals: L a hash (32).
  */
 LOCAL_FUNCTION lantern_trie_node
-    ENTER 32
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -445,14 +450,28 @@ LOCAL_FUNCTION lantern_trie_node
     mov     %r15, %rsi
     sub     %rdi, %rsi
     mov     $0xc0, %edx
+    mov     %rsi, (L + 32)(%rsp)
+    mov     %rdx, (L + 32 + 8)(%rsp)
+    mov     %rdi, (L + 32 + 40)(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    lea     (L + 32 + 16)(%rsp), %rsi
     call    lantern_rlp_prefix
+    mov     (L + 32 + 16)(%rsp), %rcx
+    mov     (L + 32 + 40)(%rsp), %rdi
+    lea     (L + 32 + 40)(%rsp), %rsi
+    sub     $24, %rcx
+    add     %rcx, %rdi
+    neg     %rcx
+    mov     %rdi, %rax
+    sub     %rcx, %rsi
+    rep movsb
     mov     %rax, %rdx
     mov     %r15, %rcx
     sub     %rax, %rcx
     xor     %eax, %eax
-7:  LEAVE 32
+7:  LEAVE 96
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 32
+    LEAVE 96
 END_FUNCTION lantern_trie_node
 
 /*
@@ -541,7 +560,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
  * L+128 block_access_list_hash.
  */
 LOCAL_FUNCTION lantern_compute_execution_block_hash
-    ENTER 160
+    ENTER 224
     mov     %rdi, %rbx
     mov     %rsi, S7(%rsp)
     mov     %rdx, S8(%rsp)
@@ -631,7 +650,21 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     %rax, %rsi
     sub     %rbp, %rsi
     mov     $0xc0, %edx
+    mov     %rsi, (L + 160)(%rsp)
+    mov     %rdx, (L + 160 + 8)(%rsp)
+    mov     %rdi, (L + 160 + 40)(%rsp)
+    lea     (L + 160)(%rsp), %rdi
+    lea     (L + 160 + 16)(%rsp), %rsi
     call    lantern_rlp_prefix
+    mov     (L + 160 + 16)(%rsp), %rcx
+    mov     (L + 160 + 40)(%rsp), %rdi
+    lea     (L + 160 + 40)(%rsp), %rsi
+    sub     $24, %rcx
+    add     %rcx, %rdi
+    neg     %rcx
+    mov     %rdi, %rax
+    sub     %rcx, %rsi
+    rep movsb
     imul    $WITHDRAWAL_RLP_ROOM, %r15, %rdx    # its item, after the RLP of every withdrawal
     add     %r13, %rdx
     mov     (L + 72)(%rsp), %rcx
@@ -784,15 +817,29 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     %rbp, %rsi
     sub     %rdi, %rsi
     mov     $0xc0, %edx
+    mov     %rsi, (L + 160)(%rsp)
+    mov     %rdx, (L + 160 + 8)(%rsp)
+    mov     %rdi, (L + 160 + 40)(%rsp)
+    lea     (L + 160)(%rsp), %rdi
+    lea     (L + 160 + 16)(%rsp), %rsi
     call    lantern_rlp_prefix
+    mov     (L + 160 + 16)(%rsp), %rcx
+    mov     (L + 160 + 40)(%rsp), %rdi
+    lea     (L + 160 + 40)(%rsp), %rsi
+    sub     $24, %rcx
+    add     %rcx, %rdi
+    neg     %rcx
+    mov     %rdi, %rax
+    sub     %rcx, %rsi
+    rep movsb
     mov     %rax, %rsi
     mov     %rbp, %rdx
     sub     %rax, %rdx
     mov     %r14, %rdi
     mov     S10(%rsp), %rcx
     call    lantern_keccak_at
-7:  LEAVE 160
+7:  LEAVE 224
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 160
+    LEAVE 224
 END_FUNCTION lantern_compute_execution_block_hash
 .endif

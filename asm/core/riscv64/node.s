@@ -4124,34 +4124,36 @@ LOCAL_FUNCTION lantern_node_votes
 9:  LEAVE 0
 END_FUNCTION lantern_node_votes
 
-/*
- * The aggregate of the SignedAggregateAndProof in the ByteList a0: a0 = 0 and a1 its SSZ bytes,
- * a2 their length; a0 = 2^64 - 1 when the bytes do not hold it. The message's offset is at byte 0,
- * the aggregate's at byte 8 of the message; the aggregate runs to the end. Uses t0-t3, t6.
- */
+/* (bytes, out) -> status. On success publish the aggregate's offset from
+ * the ByteList base and its length. Reject out-of-range SSZ offsets before
+ * using them. The caller validates the selected bytes separately. */
 LOCAL_FUNCTION lantern_node_aggregate
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     ld      t0, 16(a0)
     ld      t1, 8(a0)
-    add     t1, a0, t1
     li      t2, 4
     bltu    t0, t2, 9f
-    LD32B   t2, t1, 0, t6                   # the message
+    add     t3, a0, t1
+    lwu     t2, 0(t3)
+    bgtu    t2, t0, 9f
+    sub     t0, t0, t2
+    li      t3, 12
+    bltu    t0, t3, 9f
+    add     t1, t1, t2
+    add     t3, a0, t1
+    LD32B   t2, t3, 8, t6
     bgtu    t2, t0, 9f
     add     t1, t1, t2
     sub     t0, t0, t2
-    li      t2, 12
-    bltu    t0, t2, 9f
-    LD32B   t2, t1, 8, t6                   # the aggregate
-    bgtu    t2, t0, 9f
-    add     a1, t1, t2
-    sub     a2, t0, t2
+    sd      t1, 0(a1)
+    sd      t0, 8(a1)
     li      a0, 0
     ret
 9:  li      a0, -1
-    li      a1, 0
-    li      a2, 0
     ret
+    .option pop
 END_FUNCTION lantern_node_aggregate
 
 /*
@@ -9620,9 +9622,13 @@ LOCAL_FUNCTION lantern_node_message_bytes
 32: li      t3, GOSSIP_BEACON_AGGREGATE_AND_PROOF   # an aggregate: the slot of its data
     bne     t0, t3, 35b
     mv      a0, s9
+    addi    a1, sp, L + 0
     call    lantern_node_aggregate
     li      t3, -1
     bnez    a0, 33f
+    ld      a1, (L + 0)(sp)
+    ld      a2, (L + 8)(sp)
+    add     a1, s9, a1
     li      t0, 12
     bltu    a2, t0, 33f
     LD32B   t3, a1, 4, t6
@@ -11987,7 +11993,7 @@ END_FUNCTION lantern_node_block_entry
  * L+144 the POW_BLOCK events, L+200 the publishes of the pool POSTs, L+208 the records of local messages.
  */
 FUNCTION lantern_node_step
-    ENTER 224
+    ENTER 272
     mv      s1, a0
     mv      s2, a1
     sd      a2, (L + 16)(sp)
@@ -12402,7 +12408,10 @@ FUNCTION lantern_node_step
     li      t3, 1
     bne     t2, t3, 582f
     sd      t1, (L + 72)(sp)
+    ADDQ    a0, s1, Node_eth1_state
+    addi    a1, sp, L + 224
     call    lantern_node_eth1_snapshot_size
+    ld      a0, (L + 224)(sp)
     ld      t1, (L + 72)(sp)
     add     t1, t1, a0
     li      t2, 2048
@@ -12774,12 +12783,12 @@ FUNCTION lantern_node_step
     ld      t0, (L + 80)(sp)
     sd      t0, NodeStepResult_wakeup(s7)
     li      a0, LANTERN_OK
-    LEAVE 224
+    LEAVE 272
 14: ld      t0, (L + 8)(sp)                 # a status before any change
     sd      t0, 0(s5)
-    LEAVE 224
+    LEAVE 272
 7:  li      a0, LANTERN_INVALID_EVENT
-    LEAVE 224
+    LEAVE 272
 81: li      t0, NODE_SHORT_ACTIONS          # the buffer with too little room
     j       84f
 85: li      t0, NodeRoom_blocks             # a part of the node: the NodeRoom field of its capacity
@@ -12809,7 +12818,7 @@ FUNCTION lantern_node_step
 83: li      t0, NODE_SHORT_SCRATCH
 84: sd      t0, NodeStepResult_short(s7)
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 224
+    LEAVE 272
 END_FUNCTION lantern_node_step
 
 /*
@@ -14643,8 +14652,12 @@ LOCAL_FUNCTION lantern_node_run_vote
     li      t0, NODE_WORK_GOSSIP_VOTE
     bne     s8, t0, 1f
     mv      a0, s5                          # GOSSIP_VOTE: the aggregate
+    addi    a1, sp, L + 16
     call    lantern_node_aggregate
     bnez    a0, 7f
+    ld      a1, (L + 16)(sp)
+    ld      a2, (L + 24)(sp)
+    add     a1, s5, a1
     j       2f
 1:  li      t0, NODE_WORK_BLOCK_ATTESTATION
     sub     t0, s8, t0
