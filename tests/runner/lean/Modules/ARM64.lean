@@ -160,6 +160,7 @@ import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_record_roomImage
 import LanternModels.ARM64.lantern_rlp_headImage
 import LanternModels.ARM64.lantern_rlp_prefixImage
+import LanternModels.ARM64.lantern_rlp_uint256Image
 import LanternModels.ARM64.lantern_rlp_uintImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_seen_add_rootImage
@@ -562,6 +563,19 @@ import LanternProofs.ARM64.lantern_rlp_uint.Setup
 import LanternProofs.ARM64.lantern_rlp_uint.Spread
 import LanternProofs.ARM64.lantern_rlp_uint.Steps
 import LanternProofs.ARM64.lantern_rlp_uint.Witness
+import LanternProofs.ARM64.lantern_rlp_uint256.Body
+import LanternProofs.ARM64.lantern_rlp_uint256.Equal
+import LanternProofs.ARM64.lantern_rlp_uint256.Execution
+import LanternProofs.ARM64.lantern_rlp_uint256.Loop
+import LanternProofs.ARM64.lantern_rlp_uint256.Read
+import LanternProofs.ARM64.lantern_rlp_uint256.Replay
+import LanternProofs.ARM64.lantern_rlp_uint256.Round
+import LanternProofs.ARM64.lantern_rlp_uint256.Route
+import LanternProofs.ARM64.lantern_rlp_uint256.Scan
+import LanternProofs.ARM64.lantern_rlp_uint256.Setup
+import LanternProofs.ARM64.lantern_rlp_uint256.Spread
+import LanternProofs.ARM64.lantern_rlp_uint256.Steps
+import LanternProofs.ARM64.lantern_rlp_uint256.Witness
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_seen_add_root.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal

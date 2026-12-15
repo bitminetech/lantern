@@ -178,6 +178,7 @@ import LanternReference.RlpHead
 import LanternReference.RlpHeader
 import LanternReference.RlpPrefix
 import LanternReference.RlpUint
+import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenAddRoot
@@ -221,6 +222,7 @@ import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.RlpHeaderStores
+import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenSize.Arithmetic

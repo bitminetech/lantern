@@ -94,31 +94,39 @@ END_FUNCTION lantern_rlp_uint
     mov     x0, x11
 .endm
 
-/* x0 = the end of the RLP of the little-endian Uint256 at x1, written at x0. A leaf; uses x2-x4. */
+/* Little-endian Uint256 to a 48-byte output. Find the highest nonzero
+ * byte, then write the minimal RLP suffix and publish its length. */
 LOCAL_FUNCTION lantern_rlp_uint256
     UNWIND_END_PROLOGUE
-    mov     x2, #32                         /* x2: the bytes up to the highest one that is not 0 */
-1:  cbz     x2, 2f
-    sub     x3, x2, #1
-    ldrb    w4, [x1, x3]
-    cbnz    w4, 3f
-    mov     x2, x3
+    mov     x10, #128
+    mov     x11, #1
+    add     x12, x1, #47
+    add     x13, x0, #31
+    mov     x14, #32
+1:  ldrb    w9, [x13]
+    cmp     x14, #1
+    b.eq    2f
+    cbnz    x9, 3f
+    sub     x13, x13, #1
+    sub     x14, x14, #1
     b       1b
-2:  mov     w3, #0x80                       /* 0: the empty string */
-    strb    w3, [x0], #1
-    ret
-3:  cmp     x2, #1
-    b.ne    4f
-    cmp     w4, #0x80
-    b.hs    4f
-    strb    w4, [x0], #1                    /* below 0x80: the byte itself */
-    ret
-4:  add     x3, x2, #0x80
-    strb    w3, [x0], #1
-5:  sub     x2, x2, #1                      /* the bytes, big-endian */
-    ldrb    w3, [x1, x2]
-    strb    w3, [x0], #1
-    cbnz    x2, 5b
+2:  cmp     x9, #128
+    b.hs    3f
+    cbz     x9, 5f
+    add     x10, x9, xzr
+    b       5f
+3:  add     x13, x0, #0
+4:  ldrb    w9, [x13]
+    strb    w9, [x12]
+    sub     x12, x12, #1
+    add     x11, x11, #1
+    add     x10, x10, #1
+    add     x13, x13, #1
+    sub     x14, x14, #1
+    cbnz    x14, 4b
+5:  strb    w10, [x12]
+    str     x11, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_rlp_uint256
 
@@ -739,9 +747,20 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     w9, #0x88                       /* nonce: Bytes8() */
     strb    w9, [x27], #1
     str     xzr, [x27], #8
-    mov     x0, x27                         /* base_fee_per_gas */
-    add     x1, x19, #ExecutionPayload_base_fee_per_gas
+    add     x0, x19, #ExecutionPayload_base_fee_per_gas
+    str     x27, [sp, #(L + 160 + 48)]
+    add     x1, sp, #(L + 160)
     bl      lantern_rlp_uint256
+    ldr     x9, [sp, #(L + 160)]
+    ldr     x0, [sp, #(L + 160 + 48)]
+    add     x10, sp, #(L + 160 + 48)
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
+    mov     x0, x11
     mov     x27, x0
     add     x9, sp, #(L + 64)
     RLP_B32 x9

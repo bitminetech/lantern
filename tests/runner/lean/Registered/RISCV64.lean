@@ -152,6 +152,8 @@ import Registered.RISCV64.lantern_rlp_prefix.Statement
 import Registered.RISCV64.lantern_rlp_prefix.Axioms
 import Registered.RISCV64.lantern_rlp_uint.Statement
 import Registered.RISCV64.lantern_rlp_uint.Axioms
+import Registered.RISCV64.lantern_rlp_uint256.Statement
+import Registered.RISCV64.lantern_rlp_uint256.Axioms
 import Registered.RISCV64.lantern_sha256_at.Statement
 import Registered.RISCV64.lantern_sha256_at.Axioms
 import Registered.RISCV64.lantern_sha256_short.Statement

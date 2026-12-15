@@ -2727,6 +2727,42 @@
           ]
         }
       },
+      "lantern_rlp_uint256": {
+        "contract": "Lantern.Reference.RlpUint256",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_rlp_uint256.equal",
+          "step_bound": "Lantern.X86_64.lantern_rlp_uint256.stepBound",
+          "machine": "Lantern.X86_64.lantern_rlp_uint256.machine",
+          "public_trace": "Lantern.X86_64.lantern_rlp_uint256.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_rlp_uint256.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_rlp_uint256.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_rlp_uint256.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_rlp_uint256.equal",
+          "step_bound": "Lantern.ARM64.lantern_rlp_uint256.stepBound",
+          "machine": "Lantern.ARM64.lantern_rlp_uint256.machine",
+          "public_trace": "Lantern.ARM64.lantern_rlp_uint256.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_rlp_uint256.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_rlp_uint256.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_rlp_uint256.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_rlp_uint256.equal",
+          "step_bound": "Lantern.RISCV64.lantern_rlp_uint256.stepBound",
+          "machine": "Lantern.RISCV64.lantern_rlp_uint256.machine",
+          "public_trace": "Lantern.RISCV64.lantern_rlp_uint256.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_rlp_uint256.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_rlp_uint256.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_rlp_uint256.Equal"
+          ]
+        }
+      },
       "lantern_sha256_at": {
         "contract": "Lantern.Reference.Sha256At",
         "x86_64": {
