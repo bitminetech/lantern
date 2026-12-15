@@ -8050,26 +8050,26 @@ LOCAL_FUNCTION lantern_produce_room
 1:  ret
 END_FUNCTION lantern_produce_room
 
-/*
- * (index a0, record a1) -> a0 = 1 when the index is in both attestations of the attester
- * slashing whose SSZ bytes follow the draft record a1, else 0. Its indices are 4-aligned. Uses
- * a1-a5, t0-t4.
- */
+/* Three pointers: validator index, drafted attester slashing, result flag.
+ * Search both SSZ index lists. Write one exactly when both contain the index. */
 LOCAL_FUNCTION lantern_produce_in_slashing
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      a0, 0(a0)
     ld      t0, 8(a1)                       # its length
     addi    a1, a1, 16
     li      t1, 8
     bltu    t0, t1, 9f
     lwu     t1, 0(a1)                       # the attestations: [o1, o2), then [o2, end)
     lwu     t2, 4(a1)
-    mv      a2, t1
+    mv      a6, t1
     mv      a3, t2
     li      a5, 0
-1:  bgeu    a2, a3, 9f
-    add     t3, a1, a2
+1:  bgeu    a6, a3, 9f
+    add     t3, a1, a6
     lwu     t3, 0(t3)                       # its indices, from its offset
-    add     a4, a2, t3
+    add     a4, a6, t3
 2:  addi    t3, a4, 8
     bgtu    t3, a3, 9f
     add     t3, a1, a4
@@ -8079,12 +8079,15 @@ LOCAL_FUNCTION lantern_produce_in_slashing
     j       2b
 3:  bnez    a5, 4f                          # in the first: then the second
     li      a5, 1
-    mv      a2, t2
+    mv      a6, t2
     mv      a3, t0
     j       1b
-4:  li      a0, 1
-    ret
-9:  li      a0, 0
+4:  li      t0, 1
+    j       5f
+9:  li      t0, 0
+5:  sd      t0, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_produce_in_slashing
 
@@ -8206,7 +8209,7 @@ END_FUNCTION lantern_produce_attester_slashings
  * else 0. s1 the index, s2 a record, s3 the end.
  */
 LOCAL_FUNCTION lantern_produce_slashed
-    ENTER 0
+    ENTER 16
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -8219,19 +8222,22 @@ LOCAL_FUNCTION lantern_produce_slashed
     j       3f
 2:  li      t1, GOSSIP_ATTESTER_SLASHING
     bne     t0, t1, 3f
-    mv      a0, s1
+    sd      s1, L(sp)
+    addi    a0, sp, L
     mv      a1, s2
+    addi    a2, sp, (L + 8)
     call    lantern_produce_in_slashing
-    bnez    a0, 9f
+    ld      t0, (L + 8)(sp)
+    bnez    t0, 9f
 3:  ld      t0, 8(s2)
     addi    t0, t0, (16 + 7)
     andi    t0, t0, -8
     add     s2, s2, t0
     j       1b
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 16
 9:  li      a0, 1
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_slashed
 
 /*

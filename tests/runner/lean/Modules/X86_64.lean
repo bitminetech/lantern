@@ -177,6 +177,7 @@ import LanternModels.X86_64.lantern_payload_voteImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
 import LanternModels.X86_64.lantern_produce_differImage
+import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_ptc_atImage
@@ -260,6 +261,7 @@ import LanternProofs.X86_64.NodeServing
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.NodeWindow
 import LanternProofs.X86_64.ProduceAttBits
+import LanternProofs.X86_64.ProduceInSlashing
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
@@ -708,6 +710,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Replay
 import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
 import LanternProofs.X86_64.lantern_produce_differ.Equal
+import LanternProofs.X86_64.lantern_produce_in_slashing.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
 import LanternProofs.X86_64.lantern_ptc_at.Encode

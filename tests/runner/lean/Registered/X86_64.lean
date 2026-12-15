@@ -202,6 +202,8 @@ import Registered.X86_64.lantern_next_fork_epoch.Statement
 import Registered.X86_64.lantern_next_fork_epoch.Axioms
 import Registered.X86_64.lantern_ancestor.Statement
 import Registered.X86_64.lantern_ancestor.Axioms
+import Registered.X86_64.lantern_produce_in_slashing.Statement
+import Registered.X86_64.lantern_produce_in_slashing.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement
