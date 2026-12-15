@@ -804,38 +804,55 @@ lantern_upgrade_deposit_count(table, query, balances, out) -> status
 
 ## Function `lantern_upgrade_empty_header`
 
-An empty ExecutionPayloadHeader.
+Construct the empty Bellatrix execution payload header.
 
 ### Signature
 
 ```
-lantern_upgrade_empty_header(header)
+lantern_upgrade_empty_header(header) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `header` | output | `ExecutionPayloadHeader` of bellatrix |
+| `header` | output | pointer to the fixed 560-byte representation of an empty Bellatrix ExecutionPayloadHeader |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Reserve the 560-byte destination within the new state's header part. Its
+  extent is fixed for this constructor. No initial contents are required.
+- Supply an 8-byte aligned, exclusively writable destination disjoint
+  from code and the return address.
 
 ### Function does
 
-- Writes ExecutionPayloadHeader(): every field zero, and an empty extra_data.
+- Writes the header size and the offset of the empty extra_data part
+  as 560. The count is zero. All remaining fields and padding are zero.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or makes an OS call.
+- Retains a pointer or writes beyond the 560-byte header.
+
+### Effects
+
+- Transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_upgrade_empty_header`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64: x0, x9 and x10.
 - Argument order: `header`.
 
 ## Function `lantern_upgrade_header`

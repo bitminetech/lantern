@@ -219,15 +219,20 @@ STATE_PARTS STATE_PART_COUNT
 .if FORK == FORK_BELLATRIX
 /* ExecutionPayloadHeader() at x0. */
 LOCAL_FUNCTION lantern_upgrade_empty_header
-    FRAME (16 + 16)
-    str     x0, [sp, #16]
-    MOVQ    x1, ExecutionPayloadHeader__fixed
-    ZERO_ALIGNED x0, x1, (16 + 16)
-    ldr     x0, [sp, #16]
-    MOVQ    x9, ExecutionPayloadHeader__fixed
-    str     x9, [x0]                        /* its size */
-    STQ     x9, x0, ExecutionPayloadHeader_extra_data   /* the empty extra_data part, after the fixed fields */
-    UNFRAME (16 + 16)
+    UNWIND_END_PROLOGUE
+    /* The empty Bellatrix header has no extra_data storage. Its size and
+     * extra_data offset both point to the end of the fixed fields. */
+    mov     x9, #ExecutionPayloadHeader__fixed
+    mov     x10, #0
+    .irp off, 0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240,248,256,264,272,280,288,296,304,312,320,328,336,344,352,360,368,376,384,392,400,408,416,424,432,440,448,456,464,472,480,488,496,504,512,520,528,536,544,552
+    .if (\off == 0) || (\off == ExecutionPayloadHeader_extra_data)
+    str     x9, [x0, #\off]
+    .else
+    str     x10, [x0, #\off]
+    .endif
+    .endr
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_upgrade_empty_header
 .endif
 
