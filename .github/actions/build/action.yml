@@ -1,0 +1,224 @@
+name: Lantern build
+description: Run the build checks
+inputs:
+  isa:
+    description: Matrix isa
+    required: true
+  os:
+    description: Matrix os
+    required: true
+runs:
+  using: composite
+  steps:
+      - name: Bind App and Node fork call sites and build the guarded runner
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/app_fork.sh bind "$1" >"build/$1/app-fork-bindings.jsonl"
+            sh tests/runner/app_fork.sh build "$1"
+            sh tests/runner/node_fork.sh bind "$1"
+          ' sh "$target"
+      - name: Bind and build the pubkey cache-size checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_pubkey_cache_size_linked.py "$1" >"build/$1/pubkey-cache-size-bindings.jsonl"
+            python3 -I tests/runner/pubkey_cache_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the pubkey cache initializer checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies="$(mktemp -d)"
+            report="build/$1/pubkey-cache-init-bindings.jsonl"
+            python3 -I tests/runner/check_pubkey_cache_init_linked.py "$1" --bodies "$bodies" \
+              --placement-proof "build/$1/pubkey-cache-init-placement.lean" >"$report"
+            python3 -I tests/runner/pubkey_cache_init.py build "$1"
+            python3 -I tests/runner/pubkey_cache_init.py mapped "$report" "$bodies"
+          ' sh "$target"
+      - name: Bind and build the committee cache-size checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_committee_cache_size_linked.py "$1" >"build/$1/committee-cache-size-bindings.jsonl"
+            python3 -I tests/runner/committee_cache_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the committee cache-init checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/committee-cache-init-bindings.jsonl"
+            python3 -I tests/runner/check_committee_cache_init_linked.py "$1" --bodies "$bodies" \
+              --placement-proof "build/$1/committee-cache-init-placement.lean" >"$report"
+            python3 -I tests/runner/committee_cache_init.py mapped "$report" "$bodies"
+            python3 -I tests/runner/committee_cache_init.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the pending builder balance checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/pending_builder_balance.sh build "$1"
+            python3 -I tests/runner/check_pending_builder_balance_linked.py "$1" --include-direct >"build/$1/pending-builder-balance-bindings.jsonl"
+          ' sh "$target"
+      - name: Bind the Gloas builder bid limit and build direct vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/get_builder_bid_limit.sh build "$1"
+            python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$1" --include-direct >"build/$1/get-builder-bid-limit-bindings.jsonl"
+          ' sh "$target"
+      - name: Bind the zero leaf and build guarded ABI vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_zero_linked.py "$1" --bodies "build/$1" >"build/$1/zero-bindings.jsonl"
+            sh tests/runner/zero_leaf.sh build "$1"
+          ' sh "$target"
+      - name: Bind zero-deltas and app scratch rounding and build guarded vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_zero_deltas_linked.py "$1" --bodies "build/$1" >"build/$1/zero-deltas-bindings.jsonl"
+            python3 -I tests/runner/check_app_scratch_rounding.py "$1" --bodies "build/$1" >"build/$1/app-scratch-bindings.jsonl"
+            sh tests/runner/zero_deltas.sh build "$1"
+          ' sh "$target"
+      - name: Bind Bellatrix all-zero code and build direct vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_all_zero_linked.py "$1" --bodies "build/$1" >"build/$1/all-zero-bellatrix-bindings.jsonl"
+            sh tests/runner/all_zero_bellatrix.sh build "$1"
+          ' sh "$target"
+      - name: Bind the Bellatrix merge-complete code and build mapped vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            out="build/$1/merge-transition-complete"
+            mkdir -p "$out"
+            python3 -I tests/runner/check_is_merge_transition_complete_linked.py "$1" --bodies "$out" \
+              --placement-proof "$out/placement.lean" >"$out/bindings.jsonl"
+            python3 -I tests/generator/direct/is_merge_transition_complete.py "$out/vectors.txt"
+            sh tests/runner/is_merge_transition_complete.sh build "$1"
+          ' sh "$target"
+      - name: Bind and build the database sizing checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            python3 -I tests/runner/check_db_size_linked.py "$1" --runners --bodies "$bodies" >"build/$1/db-size-bindings.jsonl"
+            python3 -I tests/runner/db_size.py mapped "build/$1/db-size-bindings.jsonl" "$bodies"
+            python3 -I tests/runner/db_size.py build "$1"
+          ' sh "$target"
+      - name: Bind database part layout and build the native caller harnesses
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies="build/$1/db-layout-bodies"
+            report="build/$1/db-layout-bindings.jsonl"
+            python3 -I tests/runner/check_db_layout_linked.py "$1" --runners --bodies "$bodies" >"$report"
+            python3 -I tests/runner/db_layout.py mapped "$report" "$bodies"
+            python3 -I tests/runner/db_layout.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the Seen sizing checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/seen-size-bindings.jsonl"
+            python3 -I tests/runner/check_seen_size_linked.py "$1" --runners --bodies "$bodies" \
+              --placement-proof "build/$1/seen-size-placement.lean" >"$report"
+            python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
+            python3 -I tests/runner/seen_size.py build "$1"
+          ' sh "$target"
+      - name: Bind and build the Node sizing checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            report="build/$1/node-size-bindings.jsonl"
+            python3 -I tests/runner/check_node_size_linked.py "$1" --runners --bodies "$bodies" \
+              --placement-proof "build/$1/node-size-placement.lean" >"$report"
+            python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
+            python3 -I tests/runner/node_size.py build "$1"
+          ' sh "$target"
+      - name: Bind the Node builder view and build ABI and caller checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          bash tests/runner/ci_build.sh ${{ inputs.os }}-${{ inputs.isa }}
+      - name: Bind the Node pending view and build ABI and caller checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            dir="build/$1"
+            python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$1" \
+              --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+            python3 -I tests/runner/check_api_pending_kind_linked.py "$dir" --target "$1" \
+              --report "$dir/api-pending-kind-bindings.json" --lean "$dir/api-pending-kind-placement.lean" --bodies "$dir"
+            sh tests/runner/node_pending.sh build "$1"
+          ' sh "$target"
+      - name: Bind and build histogram observation checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            sh tests/runner/metrics_observe.sh bind "$1"
+            sh tests/runner/metrics_observe.sh build "$1"
+          ' sh "$target"
+      - name: Bind and build the Phase 0 genesis sizing checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            bodies=$(mktemp -d)
+            python3 -I tests/runner/check_genesis_size_linked.py "$1" --runners --bodies "$bodies" >"build/$1/genesis-size-bindings.jsonl"
+            python3 -I tests/runner/genesis_size.py mapped "build/$1/genesis-size-bindings.jsonl" "$bodies"
+            python3 -I tests/runner/genesis_size.py build "$1"
+          ' sh "$target"
+      - name: Bind the linked builder cover-bid code
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh tests/runner/can_builder_cover_bid_ci.sh bind "$target"
+      - name: Bind Gloas SHA-at and build direct checks
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=${{ inputs.os }}-${{ inputs.isa }}
+          docker run --rm -v "$PWD:/src" lantern-build sh -ec '
+            python3 -I tests/runner/check_sha256_at_linked.py "$1" >"build/$1/sha256-at-bindings.jsonl"
+            python3 -I tests/runner/sha256_at.py prepare "$1"
+            python3 -I tests/runner/sha256_at.py build "$1"
+          ' sh "$target"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: functions-${{ inputs.os }}-${{ inputs.isa }}
+          path: build/${{ inputs.os }}-${{ inputs.isa }}/functions.txt
+      - id: files
+        shell: bash --noprofile --norc -e {0}
+        run: bash tests/runner/ci_paths.sh ${{ inputs.isa }} linux windows
+      - if: inputs.os == 'linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: build-linux-${{ inputs.isa }}
+          path: ${{ steps.files.outputs.linux }}
+      - if: inputs.os == 'windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: build-windows-${{ inputs.isa }}
+          path: ${{ steps.files.outputs.windows }}
