@@ -63,40 +63,46 @@ LOCAL_FUNCTION lantern_db_insert
     ret
 END_FUNCTION lantern_db_insert
 
-/* x0 = the entry index (slot - first_slot) of the block of the root at x1 in the Db x0, or 2^64 - 1. Uses x2, x3, x9-x17. */
+/* Write the zero-based slot index or UINT64_MAX and return LANTERN_OK. */
 LOCAL_FUNCTION lantern_db_find
     UNWIND_END_PROLOGUE
-    ldp     x9, x10, [x0, #Db_roots]
-    add     x9, x0, x9
-    mov     x16, x10                        /* at most the capacity of probes */
-    sub     x10, x10, #1
-    ldr     x13, [x0, #Db_slots]
-    add     x13, x0, x13
-    ldr     x11, [x1]
-    and     x11, x11, x10
-1:  cbz     x16, 3f
-    ldr     x12, [x9, x11, lsl #3]
-    cbz     x12, 3f
-    sub     x12, x12, #1
-    mov     x14, #DbSlot__mem
-    madd    x14, x12, x14, x13
-    ldp     x15, x17, [x14]
-    ldp     x2, x3, [x1]
-    cmp     x15, x2
-    ccmp    x17, x3, #0, eq
+    ldr     x12, [x0, #Db_roots]
+    add     x12, x0, x12
+    ldr     x11, [x0, #(Db_roots + 8)]
+    sub     x9, x11, #1
+    ldr     x16, [x0, #Db_slots]
+    add     x16, x0, x16
+    ldr     x10, [x1]
+    and     x10, x10, x9
+1:  ldr     x17, [x12, x10, lsl #3]
+    cbz     x17, 3f
+    sub     x17, x17, #1
+    mov     x13, #DbSlot__mem
+    madd    x13, x17, x13, x16
+    ldr     x14, [x13]
+    ldr     x15, [x1]
+    cmp     x14, x15
     b.ne    2f
-    ldp     x15, x17, [x14, #16]
-    ldp     x2, x3, [x1, #16]
-    cmp     x15, x2
-    ccmp    x17, x3, #0, eq
+    ldr     x14, [x13, #8]
+    ldr     x15, [x1, #8]
+    cmp     x14, x15
     b.ne    2f
-    mov     x0, x12
-    ret
-2:  add     x11, x11, #1
-    and     x11, x11, x10
-    sub     x16, x16, #1
+    ldr     x14, [x13, #16]
+    ldr     x15, [x1, #16]
+    cmp     x14, x15
+    b.ne    2f
+    ldr     x14, [x13, #24]
+    ldr     x15, [x1, #24]
+    cmp     x14, x15
+    b.eq    4f
+2:  sub     x11, x11, #1
+    cbz     x11, 3f
+    add     x10, x10, #1
+    and     x10, x10, x9
     b       1b
-3:  mov     x0, #-1
+3:  mov     x17, #-1
+4:  str     x17, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_db_find
 
@@ -308,7 +314,9 @@ FUNCTION lantern_db_add
     cbnz    x9, 7f
     mov     x0, x19
     add     x1, x20, #DbRecord_root
+    add     x2, sp, #L
     bl      lantern_db_find
+    ldr     x0, [sp, #L]
     cmn     x0, #1
     b.ne    7f
     ldr     x9, [x19, #Db_blocks]           /* the table at most half full */
@@ -447,6 +455,7 @@ FUNCTION lantern_db_find_root
     mov     x6, x0
     mov     x7, x2
     bl      lantern_db_find
+    ldr     x0, [x7]
     cmn     x0, #1
     b.eq    1f
     ldr     x9, [x6, #Db_first_slot]

@@ -54,6 +54,7 @@ import LanternReference.ConsensusEquality
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbFind
 import LanternReference.DbInsert
 import LanternReference.DbLayout
 import LanternReference.DbSize
@@ -137,11 +138,13 @@ import LanternReference.MaxMessageSize
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
+import LanternReference.NextForkEpoch
 import LanternReference.NodeAggregate
 import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
+import LanternReference.NodeCustody
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period
@@ -160,6 +163,7 @@ import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
 import LanternReference.NodeNewCheckpoint
+import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft

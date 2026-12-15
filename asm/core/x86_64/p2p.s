@@ -343,46 +343,46 @@ SPEC_LEAF compute_max_request_data_column_sidecars
 SPEC_END compute_max_request_data_column_sidecars
 .endif
 
-/*
- * rax = next_fork_epoch after epoch rdi, config rsi: the least fork epoch of altair up to
- * this fork above it, and from fulu on each BLOB_SCHEDULE epoch from FULU_FORK_EPOCH on; else
- * FAR_FUTURE_EPOCH. A leaf; uses rcx, rdx, r8, r9.
- */
+/* next_fork_epoch(epoch, config, out). Scan eligible blob epochs first, then
+ * the consensus epochs from Altair through the object's fork. Both tables
+ * store the epoch in the first word of each 16-byte record. */
+.if FORK >= FORK_FULU
+.set NEXT_SCHEDULE_CAP, CONFIG_BLOB_SCHEDULE_MAX
+.else
+.set NEXT_SCHEDULE_CAP, 0
+.endif
 LOCAL_FUNCTION lantern_next_fork_epoch
     UNWIND_END_PROLOGUE
+    mov     (%rdi), %rdi
     mov     $-1, %rax
-    mov     $(16 * FORK), %ecx
-1:  test    %rcx, %rcx
-    jz      2f
-    mov     (%rsi,%rcx), %rdx
-    cmp     %rdi, %rdx
-    jbe     3f
-    cmp     %rax, %rdx
-    cmovb   %rdx, %rax
-3:  sub     $16, %rcx
-    jmp     1b
-2:
-.if FORK >= FORK_FULU
-    mov     CONFIG_FULU_FORK_EPOCH(%rsi), %r8
+    mov     $FORK, %r8d
+    mov     CONFIG_FULU_FORK_EPOCH(%rsi), %r9
     mov     CONFIG_BLOB_SCHEDULE_COUNT(%rsi), %rcx
-    mov     $CONFIG_BLOB_SCHEDULE_MAX, %edx
-    cmp     %rdx, %rcx
-    cmova   %rdx, %rcx
-    lea     CONFIG_BLOB_SCHEDULE(%rsi), %r9
-4:  test    %rcx, %rcx
-    jz      5f
-    mov     (%r9), %rdx
-    add     $16, %r9
+    mov     $NEXT_SCHEDULE_CAP, %r11d
+    cmp     %r11, %rcx
+    cmova   %r11, %rcx
+    lea     CONFIG_BLOB_SCHEDULE(%rsi), %r10
+1:  test    %rcx, %rcx
+    jz      3f
+    mov     (%r10), %r11
+    cmp     %r9, %r11
+    jb      2f
+    cmp     %rdi, %r11
+    jbe     2f
+    cmp     %rax, %r11
+    cmovb   %r11, %rax
+2:  add     $16, %r10
     dec     %rcx
-    cmp     %r8, %rdx                       # a BPO fork: from FULU_FORK_EPOCH on
-    jb      4b
-    cmp     %rdi, %rdx
-    jbe     4b
-    cmp     %rax, %rdx
-    cmovb   %rdx, %rax
-    jmp     4b
-5:
-.endif
+    jmp     1b
+3:  test    %r8, %r8
+    jz      4f
+    mov     %r8, %rcx
+    xor     %r8d, %r8d
+    xor     %r9d, %r9d
+    lea     CONFIG_ALTAIR_FORK_EPOCH(%rsi), %r10
+    jmp     1b
+4:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_next_fork_epoch
 
@@ -397,17 +397,21 @@ SPEC_FUNCTION compute_enr_fork_id
     call    lantern_compute_fork_digest     # fork_digest: the same five arguments
     test    %rax, %rax
     jnz     9f
-    mov     (%rbp), %rdi
+    mov     %rbp, %rdi
     mov     %r12, %rsi
+    lea     L(%rsp), %rdx
     call    lantern_next_fork_epoch
+    mov     L(%rsp), %rax
     mov     %rax, 8(%r14)                   # next_fork_epoch
     cmp     $-1, %rax                       # next_fork_version: at next_fork_epoch, or at current_epoch
     cmove   (%rbp), %rax
     mov     %rax, L(%rsp)
     lea     L(%rsp), %rdi
     mov     %r12, %rsi
-    lea     4(%r14), %rdx
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_compute_fork_version
+    mov     (L + 8)(%rsp), %ecx
+    mov     %ecx, 4(%r14)
 9:  LEAVE 16
 SPEC_END compute_enr_fork_id
 
@@ -419,12 +423,13 @@ SPEC_FUNCTION compute_next_fork_digest
     mov     %rdx, %r12
     mov     %rcx, %r13
     mov     %r8, %r14
-    mov     (%rsi), %rdi
+    mov     %rsi, %rdi
     mov     %r12, %rsi
+    lea     L(%rsp), %rdx
     call    lantern_next_fork_epoch
+    mov     L(%rsp), %rax
     cmp     $-1, %rax
     je      1f
-    mov     %rax, L(%rsp)
     mov     %rbx, %rdi
     lea     L(%rsp), %rsi
     mov     %r12, %rdx

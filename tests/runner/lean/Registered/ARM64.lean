@@ -192,6 +192,14 @@ import Registered.ARM64.lantern_app_ipv4.Statement
 import Registered.ARM64.lantern_app_ipv4.Axioms
 import Registered.ARM64.lantern_app_dotted.Statement
 import Registered.ARM64.lantern_app_dotted.Axioms
+import Registered.ARM64.lantern_node_next_peer.Statement
+import Registered.ARM64.lantern_node_next_peer.Axioms
+import Registered.ARM64.lantern_db_find.Statement
+import Registered.ARM64.lantern_db_find.Axioms
+import Registered.ARM64.lantern_node_custody.Statement
+import Registered.ARM64.lantern_node_custody.Axioms
+import Registered.ARM64.lantern_next_fork_epoch.Statement
+import Registered.ARM64.lantern_next_fork_epoch.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement

@@ -2916,30 +2916,33 @@ SPEC_FUNCTION node_custody
     UNWIND_END_PROLOGUE
     ldr     x9, [x2]
     PART    x10, x11, x1, Node_proposers
-    PART    x12, x13, x0, BeaconState_validators
+    add     x12, x0, #(BeaconState_validators >> 12), lsl #12
+    ldr     x13, [x12, #((BeaconState_validators & 4095) + 8)]
+    ldr     x12, [x12, #(BeaconState_validators & 4095)]
+    add     x12, x0, x12
     mov     x14, #0                         /* the balance, then the count */
     mov     x17, #0                         /* the validators */
 1:  cbz     x11, 3f
     ldr     x15, [x10, #NodeProposer_until_epoch]
     cmp     x15, x9
     b.ls    2f
-    add     x17, x17, #1
+    mov     x17, #1
     ldr     x15, [x10, #NodeProposer_validator_index]
     cmp     x15, x13
     b.hs    2f
     add     x15, x12, x15, lsl #7
     ldr     x15, [x15, #Validator_effective_balance]
-    add     x14, x14, x15
+    adds    x14, x14, x15
+    b.cs    6f
 2:  add     x10, x10, #NodeProposer__mem
     sub     x11, x11, #1
     b       1b
 3:  cbz     x17, 8f
     LDQ     x9, x1, Node_config + CONFIG_BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
     LDQ     x15, x1, Node_config + CONFIG_NUMBER_OF_CUSTODY_GROUPS
-    mov     x16, x15
-    cbz     x9, 4f
+    cbz     x9, 7f
     udiv    x16, x14, x9
-4:  LDQ     x9, x1, Node_config + CONFIG_VALIDATOR_CUSTODY_REQUIREMENT
+    LDQ     x9, x1, Node_config + CONFIG_VALIDATOR_CUSTODY_REQUIREMENT
     cmp     x16, x9
     csel    x16, x9, x16, lo
     cmp     x16, x15
@@ -2948,6 +2951,10 @@ SPEC_FUNCTION node_custody
 8:  mov     x14, #0
 9:  str     x14, [x3]
     mov     x0, #LANTERN_OK
+    ret
+6:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+7:  mov     x0, #LANTERN_INVALID_CONFIG
     ret
 SPEC_END node_custody
 

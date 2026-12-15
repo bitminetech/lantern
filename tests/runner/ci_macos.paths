@@ -10,6 +10,10 @@ app-line-start-bindings.jsonl
 node-serving-bindings.jsonl
 node-blobs-held-bindings.jsonl
 app-ipv4-bindings.jsonl
+node-next-peer-bindings.jsonl
+db-find-bindings.jsonl
+node-custody-bindings.jsonl
+next-fork-epoch-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

@@ -10120,47 +10120,73 @@ LOCAL_FUNCTION lantern_node_free_responses
     ret
 END_FUNCTION lantern_node_free_responses
 
+
+/* The previous NODE_CURRENT_SLOT and NODE_FORK spills are dead at each use.
+ * The peer query occupies bytes 0..47, its result 48..55 and the base 56..63. */
+.macro NEXT_PEER buf, earliest
+    str     x0, [sp, #(\buf + 8)]
+    str     x1, [sp, #(\buf + 32)]
+.if \earliest
+    str     x1, [sp, #(\buf + 40)]
+.else
+    mov     x9, #-1
+    str     x9, [sp, #(\buf + 40)]
+.endif
+    mov     x9, #1
+    add     x9, x9, x2, lsl #2
+    ldr     x10, [x19, #Node_fork_digest]
+    stp     x9, x10, [sp, #(\buf + 16)]
+    PART    x0, x9, x19, Node_peers
+    str     x9, [sp, #\buf]
+    str     x0, [sp, #(\buf + 56)]
+    add     x1, sp, #\buf
+    add     x2, sp, #(\buf + 48)
+    bl      lantern_node_next_peer
+    ldr     x0, [sp, #(\buf + 48)]
+.endm
+
 /*
- * The first peer from the index x0 of the peers part, in its order and around, with a Status
- * of the node's fork_digest whose head_slot is at least x1, with NODE_PEER_METADATA when bit 0 of
- * x2 is set, and an earliest_slot at most x1 when bit 1 is: x0 = its index, or 2^64 - 1; x1 = its
- * entry. Uses x9-x16.
+ * Search peers once in circular order. Query words are count, start, required
+ * flags, padded fork digest, minimum head slot and maximum earliest slot.
+ * Publish an index or UINT64_MAX. The status is always zero.
  */
 LOCAL_FUNCTION lantern_node_next_peer
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x19, Node_peers
-    cbz     x10, 3f
-    udiv    x11, x0, x10
-    msub    x12, x11, x10, x0
-    mov     x13, #0
-1:  cmp     x13, x10
-    b.hs    3f
-    add     x13, x13, #1
-    mov     x11, #NodePeer__mem
-    madd    x14, x12, x11, x9
-    mov     x0, x12
-    add     x12, x12, #1
-    cmp     x12, x10
-    csel    x12, xzr, x12, hs
-    ldr     x15, [x14, #NodePeer_flags]
-    tbz     x15, #0, 1b                     /* NODE_PEER_STATUS */
-    tbz     x2, #0, 2f
-    tst     x15, #NODE_PEER_METADATA
-    b.eq    1b
-2:  ldr     x15, [x14, #NodePeer_fork_digest]
-    ldr     x11, [x19, #Node_fork_digest]
-    cmp     x15, x11
-    b.ne    1b
-    ldr     x15, [x14, #NodePeer_head_slot]
-    cmp     x15, x1
+    ldr     x9, [x1]
+    cbz     x9, 3f
+    ldr     x10, [x1, #8]
+    udiv    x11, x10, x9
+    msub    x10, x11, x9, x10
+    mov     x11, x9
+    mov     x12, #NodePeer__mem
+1:  madd    x13, x10, x12, x0
+    ldr     x14, [x13, #NodePeer_flags]
+    ldr     x15, [x1, #16]
+    and     x14, x14, x15
+    cmp     x14, x15
+    b.ne    2f
+    ldr     x14, [x13, #NodePeer_fork_digest]
+    ldr     x15, [x1, #24]
+    cmp     x14, x15
+    b.ne    2f
+    ldr     x14, [x13, #NodePeer_head_slot]
+    ldr     x15, [x1, #32]
+    cmp     x14, x15
+    b.lo    2f
+    ldr     x14, [x13, #NodePeer_earliest_slot]
+    ldr     x15, [x1, #40]
+    cmp     x14, x15
+    b.ls    4f
+2:  sub     x11, x11, #1
+    cbz     x11, 3f
+    add     x10, x10, #1
+    cmp     x10, x9
     b.lo    1b
-    tbz     x2, #1, 4f
-    ldr     x15, [x14, #NodePeer_earliest_slot]
-    cmp     x15, x1
-    b.hi    1b
-4:  mov     x1, x14
-    ret
-3:  mov     x0, #-1
+    mov     x10, #0
+    b       1b
+3:  mov     x10, #-1
+4:  str     x10, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_next_peer
 
@@ -10848,10 +10874,12 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     mov     x1, x25
     cmp     x27, #FORK_FULU
     cset    x2, hs
-    orr     x2, x2, #2
-    bl      lantern_node_next_peer
+    NEXT_PEER (L + 16), 1
     cmn     x0, #1
     b.eq    9f
+    ldr     x1, [sp, #((L + 16) + 56)]
+    mov     x9, #NodePeer__mem
+    madd    x1, x0, x9, x1
     mov     x0, x1
     mov     x1, x25
     mov     x2, x26
@@ -10973,9 +11001,12 @@ LOCAL_FUNCTION lantern_node_envelope_fetch
     LDQ     x0, x19, Node_envelope_peer
     mov     x1, x27
     mov     x2, #0
-    bl      lantern_node_next_peer
+    NEXT_PEER (L + 16), 0
     cmn     x0, #1
     b.eq    98f
+    ldr     x1, [sp, #((L + 16) + 56)]
+    mov     x9, #NodePeer__mem
+    madd    x1, x0, x9, x1
     str     x0, [sp, #(L + 8)]
     ldr     x2, [x1, #NodePeer_handle]
     mov     x0, #REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT
@@ -11207,10 +11238,12 @@ LOCAL_FUNCTION lantern_node_sync
     ldr     x2, [sp, #(L + 40)]             /* from fulu: its MetaData read; its earliest_slot at most the start */
     cmp     x2, #FORK_FULU
     cset    x2, hs
-    orr     x2, x2, #2
-    bl      lantern_node_next_peer
+    NEXT_PEER (L + 112), 1
     cmn     x0, #1
     b.eq    90f
+    ldr     x1, [sp, #((L + 112) + 56)]
+    mov     x9, #NodePeer__mem
+    madd    x1, x0, x9, x1
     str     x0, [sp, #(L + 96)]
     mov     x21, x1
     str     x21, [sp, #(L + 80)]
@@ -11278,9 +11311,12 @@ LOCAL_FUNCTION lantern_node_sync
     LDQ     x0, x19, Node_status_peer       /* the first peer from status_peer with a Status of the node's fork_digest */
     mov     x1, #0
     mov     x2, #0
-    bl      lantern_node_next_peer
+    NEXT_PEER (L + 112), 0
     cmn     x0, #1
     b.eq    9f
+    ldr     x1, [sp, #((L + 112) + 56)]
+    mov     x9, #NodePeer__mem
+    madd    x1, x0, x9, x1
     str     x0, [sp, #(L + 96)]
     mov     x21, x1
     ldr     x28, [sp, #(L + 40)]            /* the fork of the store's slot: v2 from fulu */
@@ -13830,6 +13866,7 @@ FUNCTION lantern_node_run
     add     x2, sp, #(L + 96)
     add     x3, sp, #(L + 104)
     FORK_CALL node_custody
+    cbnz    x0, 838b
     ldr     x9, [sp, #(L + 104)]
     str     x9, [x25, #NodeEvent_index]
     mov     x0, #LANTERN_OK

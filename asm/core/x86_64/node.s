@@ -10248,50 +10248,72 @@ LOCAL_FUNCTION lantern_node_free_responses
     ret
 END_FUNCTION lantern_node_free_responses
 
+
+/* The previous NODE_CURRENT_SLOT and NODE_FORK spills are dead at each use.
+ * The peer query occupies bytes 0..47, its result 48..55 and the base 56..63. */
+.macro NEXT_PEER buf, earliest
+    mov     %rdi, (\buf + 8)(%rsp)
+    mov     %rsi, (\buf + 32)(%rsp)
+.if \earliest
+    mov     %rsi, (\buf + 40)(%rsp)
+.else
+    movq    $-1, (\buf + 40)(%rsp)
+.endif
+    lea     1(,%rdx,4), %rcx
+    mov     %rcx, (\buf + 16)(%rsp)
+    mov     Node_fork_digest(%rbx), %rcx
+    mov     %rcx, (\buf + 24)(%rsp)
+    PART    %rdi, %rcx, %rbx, Node_peers
+    mov     %rcx, \buf(%rsp)
+    mov     %rdi, (\buf + 56)(%rsp)
+    lea     \buf(%rsp), %rsi
+    lea     (\buf + 48)(%rsp), %rdx
+    call    lantern_node_next_peer
+    mov     (\buf + 48)(%rsp), %rax
+.endm
+
 /*
- * The first peer from the index rdi of the peers part, in its order and around, with a Status of
- * the node's fork_digest whose head_slot is at least rsi, with NODE_PEER_METADATA when bit 0 of rdx
- * is set, and an earliest_slot at most rsi when bit 1 is: rax = its index, or 2^64 - 1; rdx = its
- * entry. Uses rcx, rdi, r8-r11.
+ * Search peers once in circular order. Query words are count, start, required
+ * flags, padded fork digest, minimum head slot and maximum earliest slot.
+ * Publish an index or UINT64_MAX. The status is always zero.
  */
 LOCAL_FUNCTION lantern_node_next_peer
     UNWIND_END_PROLOGUE
-    mov     %rdx, %r11
-    PART    %r8, %r9, %rbx, Node_peers
-    test    %r9, %r9
+    mov     (%rsi), %r8
+    test    %r8, %r8
     jz      3f
-    mov     %rdi, %rax
+    mov     %rdx, %r11
+    mov     8(%rsi), %rax
     xor     %edx, %edx
-    div     %r9
-    mov     %rdx, %r10
-    xor     %ecx, %ecx
-1:  cmp     %r9, %rcx
-    jae     3f
-    inc     %rcx
-    imul    $NodePeer__mem, %r10, %rdx
-    add     %r8, %rdx
-    mov     %r10, %rax
-    inc     %r10
-    cmp     %r9, %r10
-    jb      11f
-    xor     %r10d, %r10d
-11: testq   $NODE_PEER_STATUS, NodePeer_flags(%rdx)
-    jz      1b
-    test    $1, %r11
-    jz      2f
-    testq   $NODE_PEER_METADATA, NodePeer_flags(%rdx)
-    jz      1b
-2:  mov     NodePeer_fork_digest(%rdx), %rdi
-    cmp     Node_fork_digest(%rbx), %rdi
-    jne     1b
-    cmp     %rsi, NodePeer_head_slot(%rdx)
+    div     %r8
+    mov     %rdx, %rax
+    mov     %r11, %rdx
+    mov     %r8, %rcx
+1:  imul    $NodePeer__mem, %rax, %r9
+    add     %rdi, %r9
+    mov     NodePeer_flags(%r9), %r10
+    and     16(%rsi), %r10
+    cmp     16(%rsi), %r10
+    jne     2f
+    mov     NodePeer_fork_digest(%r9), %r10
+    cmp     24(%rsi), %r10
+    jne     2f
+    mov     NodePeer_head_slot(%r9), %r10
+    cmp     32(%rsi), %r10
+    jb      2f
+    mov     NodePeer_earliest_slot(%r9), %r10
+    cmp     40(%rsi), %r10
+    jbe     4f
+2:  sub     $1, %rcx
+    jz      3f
+    add     $1, %rax
+    cmp     %r8, %rax
     jb      1b
-    test    $2, %r11
-    jz      4f
-    cmp     NodePeer_earliest_slot(%rdx), %rsi
-    jb      1b
-4:  ret
+    xor     %eax, %eax
+    jmp     1b
 3:  mov     $-1, %rax
+4:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_next_peer
 
@@ -11005,10 +11027,11 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     xor     %edx, %edx
     cmp     $FORK_FULU, %rax
     setae   %dl
-    or      $2, %edx
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 16), 1
     cmp     $-1, %rax
     je      9f
+    imul    $NodePeer__mem, %rax, %rdx
+    add     ((L + 16) + 56)(%rsp), %rdx
     mov     %rdx, %rdi
     mov     S7(%rsp), %rsi
     mov     S8(%rsp), %rdx
@@ -11136,9 +11159,11 @@ LOCAL_FUNCTION lantern_node_envelope_fetch
     mov     Node_envelope_peer(%rbx), %rdi
     mov     S9(%rsp), %rsi
     xor     %edx, %edx
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 16), 0
     cmp     $-1, %rax
     je      98f
+    imul    $NodePeer__mem, %rax, %rdx
+    add     ((L + 16) + 56)(%rsp), %rdx
     mov     %rax, (L + 8)(%rsp)
     mov     $REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT, %edi
     mov     $1, %esi
@@ -11372,10 +11397,11 @@ LOCAL_FUNCTION lantern_node_sync
     xor     %edx, %edx
     cmpq    $FORK_FULU, (L + 40)(%rsp)      # from fulu: its MetaData read; its earliest_slot at most the start
     setae   %dl
-    or      $2, %edx
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 112), 1
     cmp     $-1, %rax
     je      90f
+    imul    $NodePeer__mem, %rax, %rdx
+    add     ((L + 112) + 56)(%rsp), %rdx
     mov     %rax, (L + 96)(%rsp)
     mov     %rdx, %r12
     mov     %r12, (L + 80)(%rsp)
@@ -11445,9 +11471,11 @@ LOCAL_FUNCTION lantern_node_sync
     mov     Node_status_peer(%rbx), %rdi    # the first peer from status_peer with a Status of the node's fork_digest
     xor     %esi, %esi
     xor     %edx, %edx
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 112), 0
     cmp     $-1, %rax
     je      9f
+    imul    $NodePeer__mem, %rax, %rdx
+    add     ((L + 112) + 56)(%rsp), %rdx
     mov     %rax, (L + 96)(%rsp)
     mov     %rdx, %r12
     mov     (L + 40)(%rsp), %rax            # the fork of the store's slot: v2 from fulu
@@ -14052,6 +14080,8 @@ FUNCTION lantern_node_run
     lea     (L + 96)(%rsp), %rdx
     lea     (L + 104)(%rsp), %rcx
     FORK_CALL node_custody
+    test    %rax, %rax
+    jne     838b
     mov     S8(%rsp), %rcx
     mov     (L + 104)(%rsp), %rax
     mov     %rax, NodeEvent_index(%rcx)

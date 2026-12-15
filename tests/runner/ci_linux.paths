@@ -16,6 +16,10 @@ app-line-start
 node-serving
 node-blobs-held
 app-ipv4
+node-next-peer
+db-find
+node-custody
+next-fork-epoch
 node-eth1-period
 node-window
 sr-clean
@@ -96,6 +100,10 @@ node-serving-*.bin
 node-blobs-held-*.bin
 app-ipv4-*.bin
 app-dotted-*.bin
+node-next-peer-*.bin
+db-find-*.bin
+node-custody-*.bin
+next-fork-epoch-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -190,6 +198,10 @@ app-line-start-bindings.jsonl
 node-serving-bindings.jsonl
 node-blobs-held-bindings.jsonl
 app-ipv4-bindings.jsonl
+node-next-peer-bindings.jsonl
+db-find-bindings.jsonl
+node-custody-bindings.jsonl
+next-fork-epoch-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

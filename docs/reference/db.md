@@ -553,35 +553,48 @@ lantern_db_differ(word) -> flag
 
 ## Function `lantern_db_find`
 
-The entry of a block root in a Db.
+Find the first matching block root in the Db probe sequence.
 
 ### Signature
 
 ```
-lantern_db_find(db, root) -> index
+lantern_db_find(db, root, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `db` | input | [`Db`](#type-db) |
-| `root` | input | Bytes32 |
+| `db` | input | pointer to a [Db](#type-db) |
+| `root` | input | pointer to 32 bytes |
+| `out` | output | pointer to one little-endian u64 |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) for both hits and misses.
+
+### Caller must
+
+- Supply a readable Db and root and a writable output word. Align each pointer to eight bytes. Keep the output separate from both inputs, code and return information. Keep all three regions stable through return.
+- Supply valid aligned offsets for the 104-byte slot records and the root table. The Db header, records and table must fit in order within the accessible extent. The root table has a positive power-of-two length `n`. Every nonzero bucket holds a one-based slot index within the record capacity.
 
 ### Function does
 
-- Returns the entry index (slot - `first_slot`) of the block of `root`, or 2^64 - 1.
+- Reduce the first little-endian word of the root modulo `n`. Probe consecutive buckets from there, wrapping at the end.
+- Write the zero-based slot index of the first record whose four root words match. Write 2^64 - 1 on reaching a zero bucket or exhausting all `n` probes.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Reads a file.
+- Calls another function, makes an OS call or reads a file.
+- Writes outside the output word.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- The step bounds are `23*n+12` on x86-64, `26*n+12` on ARM64 and `25*n+12` on RISC-V.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -589,8 +602,18 @@ lantern_db_find(db, root) -> index
 - Role: L0.
 - Symbol: `lantern_db_find`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x3, x9 to x17; rax, rcx, rdx, rdi, r8 to r11, xmm0 to xmm2; a0, a2, a6, a7, t0 to t6.
-- Argument order: `db`, `root`.
+- Returns status in x0, rax or a0. The leaf can change x0 and x9 through x17 on ARM64, rax, rcx, rdi and r8 through r11 on x86-64, and a0, a3, a4 and t0 through t6 on RISC-V.
+- Argument order is `db`, `root`, `out`.
+
+### Reference
+
+- [DbFind.spec](../../lean/Reference/LanternReference/DbFind.lean) uses pinned ETHLIB byte order to decode the Db layout. The `order_eq` and `ref_eq` theorems relate modular list lookup to the bounded probe loop.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_db_find/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_db_find/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_db_find/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public Db and root. The loader supplies the linked instructions and ISA profile.
+- [Linked checks](../../tests/runner/check_db_find_linked.py) bind both result adapters in `lantern_db_add` and `lantern_db_find_root`. [Vectors](../../tests/runner/db_find.c) exercise 1,536 cases at page boundaries and an interior offset.
 
 ## Function `lantern_db_insert`
 

@@ -346,44 +346,44 @@ SPEC_LEAF compute_max_request_data_column_sidecars
 SPEC_END compute_max_request_data_column_sidecars
 .endif
 
-/*
- * x0 = next_fork_epoch after epoch x0, config x1: the least fork epoch of altair up to this
- * fork above it, and from fulu on each BLOB_SCHEDULE epoch from FULU_FORK_EPOCH on; else
- * FAR_FUTURE_EPOCH. A leaf; uses x2-x7.
- */
+/* next_fork_epoch(epoch, config, out). Scan eligible blob epochs first, then
+ * the consensus epochs from Altair through the object's fork. Both tables
+ * store the epoch in the first word of each 16-byte record. */
+.if FORK >= FORK_FULU
+.set NEXT_SCHEDULE_CAP, CONFIG_BLOB_SCHEDULE_MAX
+.else
+.set NEXT_SCHEDULE_CAP, 0
+.endif
 LOCAL_FUNCTION lantern_next_fork_epoch
     UNWIND_END_PROLOGUE
-    mov     x2, #FAR_FUTURE_EPOCH
-    mov     x3, #(16 * FORK)
-1:  cbz     x3, 2f
-    ldr     x4, [x1, x3]
-    cmp     x4, x0
-    b.ls    3f
-    cmp     x4, x2
-    csel    x2, x4, x2, lo
-3:  sub     x3, x3, #16
+    ldr     x0, [x0]
+    mov     x3, #FAR_FUTURE_EPOCH
+    mov     x4, #FORK
+    ldr     x5, [x1, #CONFIG_FULU_FORK_EPOCH]
+    ldr     x6, [x1, #CONFIG_BLOB_SCHEDULE_COUNT]
+    mov     x8, #NEXT_SCHEDULE_CAP
+    cmp     x6, x8
+    csel    x6, x6, x8, ls
+    add     x7, x1, #CONFIG_BLOB_SCHEDULE
+1:  cbz     x6, 3f
+    ldr     x8, [x7]
+    cmp     x8, x5
+    b.lo    2f
+    cmp     x8, x0
+    b.ls    2f
+    cmp     x8, x3
+    csel    x3, x8, x3, lo
+2:  add     x7, x7, #16
+    sub     x6, x6, #1
     b       1b
-2:
-.if FORK >= FORK_FULU
-    LDQ     x5, x1, CONFIG_FULU_FORK_EPOCH
-    LDQ     x3, x1, CONFIG_BLOB_SCHEDULE_COUNT
-    cmp     x3, #CONFIG_BLOB_SCHEDULE_MAX
-    mov     x6, #CONFIG_BLOB_SCHEDULE_MAX
-    csel    x3, x3, x6, ls
-    add     x6, x1, #CONFIG_BLOB_SCHEDULE
-4:  cbz     x3, 5f
-    ldr     x4, [x6], #16
-    sub     x3, x3, #1
-    cmp     x4, x5                          /* a BPO fork: from FULU_FORK_EPOCH on */
-    b.lo    4b
-    cmp     x4, x0
-    b.ls    4b
-    cmp     x4, x2
-    csel    x2, x4, x2, lo
-    b       4b
-5:
-.endif
-    mov     x0, x2
+3:  cbz     x4, 4f
+    mov     x6, x4
+    mov     x4, #0
+    mov     x5, #0
+    add     x7, x1, #CONFIG_ALTAIR_FORK_EPOCH
+    b       1b
+4:  str     x3, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_next_fork_epoch
 
@@ -398,9 +398,11 @@ SPEC_FUNCTION compute_enr_fork_id
     mov     x4, x23                         /* fork_digest */
     bl      lantern_compute_fork_digest
     cbnz    x0, 9f
-    ldr     x0, [x20]
+    mov     x0, x20
     mov     x1, x21
+    add     x2, sp, #L
     bl      lantern_next_fork_epoch
+    ldr     x0, [sp, #L]
     str     x0, [x23, #8]                   /* next_fork_epoch */
     ldr     x9, [x20]                       /* next_fork_version: at next_fork_epoch, or at current_epoch */
     cmn     x0, #1
@@ -408,8 +410,10 @@ SPEC_FUNCTION compute_enr_fork_id
     str     x0, [sp, #L]
     add     x0, sp, #L
     mov     x1, x21
-    add     x2, x23, #4
+    add     x2, sp, #(L + 8)
     bl      lantern_compute_fork_version
+    ldr     w9, [sp, #(L + 8)]
+    str     w9, [x23, #4]
 9:  LEAVE 16
 SPEC_END compute_enr_fork_id
 
@@ -421,12 +425,13 @@ SPEC_FUNCTION compute_next_fork_digest
     mov     x21, x2
     mov     x22, x3
     mov     x23, x4
-    ldr     x0, [x1]
+    mov     x0, x1
     mov     x1, x21
+    add     x2, sp, #L
     bl      lantern_next_fork_epoch
+    ldr     x0, [sp, #L]
     cmn     x0, #1
     b.eq    1f
-    str     x0, [sp, #L]
     mov     x0, x19
     add     x1, sp, #L
     mov     x2, x21

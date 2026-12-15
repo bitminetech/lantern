@@ -50,6 +50,7 @@ import LanternModels.X86_64.lantern_compute_time_at_slotImage
 import LanternModels.X86_64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.X86_64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.X86_64.lantern_copyImage
+import LanternModels.X86_64.lantern_db_findImage
 import LanternModels.X86_64.lantern_db_insertImage
 import LanternModels.X86_64.lantern_db_layoutImage
 import LanternModels.X86_64.lantern_db_sizeImage
@@ -130,10 +131,12 @@ import LanternModels.X86_64.lantern_max_compressed_lenImage
 import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_metrics_observeImage
+import LanternModels.X86_64.lantern_next_fork_epochImage
 import LanternModels.X86_64.lantern_node_aggregateImage
 import LanternModels.X86_64.lantern_node_blobs_heldImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_column_countImage
+import LanternModels.X86_64.lantern_node_custodyImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_periodImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
@@ -149,6 +152,7 @@ import LanternModels.X86_64.lantern_node_max_blocksImage
 import LanternModels.X86_64.lantern_node_max_columnsImage
 import LanternModels.X86_64.lantern_node_max_payloadsImage
 import LanternModels.X86_64.lantern_node_new_checkpointImage
+import LanternModels.X86_64.lantern_node_next_peerImage
 import LanternModels.X86_64.lantern_node_op_forkImage
 import LanternModels.X86_64.lantern_node_out_countImage
 import LanternModels.X86_64.lantern_node_p2p_leftImage
@@ -226,18 +230,22 @@ import LanternProofs.X86_64.CommitteeFind
 import LanternProofs.X86_64.CommitteeFraction
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
+import LanternProofs.X86_64.DbFind
 import LanternProofs.X86_64.DbInsert
 import LanternProofs.X86_64.DbWord
 import LanternProofs.X86_64.E1Close
 import LanternProofs.X86_64.FindNode
 import LanternProofs.X86_64.Helpers
+import LanternProofs.X86_64.NextForkEpoch
 import LanternProofs.X86_64.NodeBlobsHeld
 import LanternProofs.X86_64.NodeColumnCount
+import LanternProofs.X86_64.NodeCustody
 import LanternProofs.X86_64.NodeEth1Period
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
 import LanternProofs.X86_64.NodeFreeResponses
 import LanternProofs.X86_64.NodeNewCheckpoint
+import LanternProofs.X86_64.NodeNextPeer
 import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodeP2pLeft
 import LanternProofs.X86_64.NodePeerRoom
@@ -380,6 +388,7 @@ import LanternProofs.X86_64.lantern_compute_time_at_slot.Equal
 import LanternProofs.X86_64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.X86_64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.X86_64.lantern_copy.Equal
+import LanternProofs.X86_64.lantern_db_find.Equal
 import LanternProofs.X86_64.lantern_db_insert.Equal
 import LanternProofs.X86_64.lantern_db_layout.Equal
 import LanternProofs.X86_64.lantern_db_layout.Execution
@@ -539,6 +548,7 @@ import LanternProofs.X86_64.lantern_metrics_observe.Select
 import LanternProofs.X86_64.lantern_metrics_observe.Start
 import LanternProofs.X86_64.lantern_metrics_observe.Steps
 import LanternProofs.X86_64.lantern_metrics_observe.Witness
+import LanternProofs.X86_64.lantern_next_fork_epoch.Equal
 import LanternProofs.X86_64.lantern_node_aggregate.Body
 import LanternProofs.X86_64.lantern_node_aggregate.Equal
 import LanternProofs.X86_64.lantern_node_aggregate.Execution
@@ -552,6 +562,7 @@ import LanternProofs.X86_64.lantern_node_builders.Facts
 import LanternProofs.X86_64.lantern_node_builders.Placement
 import LanternProofs.X86_64.lantern_node_builders.Replay
 import LanternProofs.X86_64.lantern_node_column_count.Equal
+import LanternProofs.X86_64.lantern_node_custody.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Execution
@@ -583,6 +594,7 @@ import LanternProofs.X86_64.lantern_node_max_blocks.Equal
 import LanternProofs.X86_64.lantern_node_max_columns.Equal
 import LanternProofs.X86_64.lantern_node_max_payloads.Equal
 import LanternProofs.X86_64.lantern_node_new_checkpoint.Equal
+import LanternProofs.X86_64.lantern_node_next_peer.Equal
 import LanternProofs.X86_64.lantern_node_op_fork.Equal
 import LanternProofs.X86_64.lantern_node_out_count.Equal
 import LanternProofs.X86_64.lantern_node_p2p_left.Equal

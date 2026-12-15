@@ -10308,46 +10308,72 @@ LOCAL_FUNCTION lantern_node_free_responses
     .option pop
 END_FUNCTION lantern_node_free_responses
 
+
+/* The previous NODE_CURRENT_SLOT and NODE_FORK spills are dead at each use.
+ * The peer query occupies bytes 0..47, its result 48..55 and the base 56..63. */
+.macro NEXT_PEER buf, earliest
+    sd      a0, (\buf + 8)(sp)
+    sd      a1, (\buf + 32)(sp)
+.if \earliest
+    sd      a1, (\buf + 40)(sp)
+.else
+    li      t0, -1
+    sd      t0, (\buf + 40)(sp)
+.endif
+    slli    t0, a2, 2
+    addi    t0, t0, 1
+    sd      t0, (\buf + 16)(sp)
+    ld      t0, Node_fork_digest(s1)
+    sd      t0, (\buf + 24)(sp)
+    PART    a0, t0, s1, Node_peers
+    sd      t0, \buf(sp)
+    sd      a0, (\buf + 56)(sp)
+    addi    a1, sp, \buf
+    addi    a2, sp, (\buf + 48)
+    call    lantern_node_next_peer
+    ld      a0, (\buf + 48)(sp)
+.endm
+
 /*
- * The first peer from the index a0 of the peers part, in its order and around, with a Status of
- * the node's fork_digest whose head_slot is at least a1, with NODE_PEER_METADATA when bit 0 of a2 is
- * set, and an earliest_slot at most a1 when bit 1 is: a0 = its index, or 2^64 - 1; a1 = its entry.
- * Uses t0-t6, a7.
+ * Search peers once in circular order. Query words are count, start, required
+ * flags, padded fork digest, minimum head slot and maximum earliest slot.
+ * Publish an index or UINT64_MAX. The status is always zero.
  */
 LOCAL_FUNCTION lantern_node_next_peer
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_peers
-    beqz    t1, 3f
-    remu    t2, a0, t1
-    li      t3, 0
-1:  bgeu    t3, t1, 3f
-    addi    t3, t3, 1
-    li      t4, NodePeer__mem
-    mul     t4, t2, t4
-    add     t4, t0, t4
-    mv      a0, t2
-    addi    t2, t2, 1
-    bltu    t2, t1, 11f
-    li      t2, 0
-11: ld      t5, NodePeer_flags(t4)
-    andi    t6, t5, NODE_PEER_STATUS
-    beqz    t6, 1b
-    andi    t6, a2, 1
-    beqz    t6, 2f
-    andi    t6, t5, NODE_PEER_METADATA
-    beqz    t6, 1b
-2:  ld      t5, NodePeer_fork_digest(t4)
-    ld      t6, Node_fork_digest(s1)
-    bne     t5, t6, 1b
+    .option push
+    .option norvc
+    ld      t0, 0(a1)
+    beqz    t0, 3f
+    ld      t1, 8(a1)
+    remu    t1, t1, t0
+    mv      t2, t0
+    li      t3, NodePeer__mem
+1:  mul     t4, t1, t3
+    add     t4, t4, a0
+    ld      t5, NodePeer_flags(t4)
+    ld      t6, 16(a1)
+    and     t5, t5, t6
+    bne     t5, t6, 2f
+    ld      t5, NodePeer_fork_digest(t4)
+    ld      t6, 24(a1)
+    bne     t5, t6, 2f
     ld      t5, NodePeer_head_slot(t4)
-    bltu    t5, a1, 1b
-    andi    t6, a2, 2
-    beqz    t6, 4f
+    ld      t6, 32(a1)
+    bltu    t5, t6, 2f
     ld      t5, NodePeer_earliest_slot(t4)
-    bltu    a1, t5, 1b
-4:  mv      a1, t4
-    ret
-3:  li      a0, -1
+    ld      t6, 40(a1)
+    bgeu    t6, t5, 4f
+2:  addi    t2, t2, -1
+    beqz    t2, 3f
+    addi    t1, t1, 1
+    bltu    t1, t0, 1b
+    li      t1, 0
+    beq     zero, zero, 1b
+3:  li      t1, -1
+4:  sd      t1, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_node_next_peer
 
@@ -11058,10 +11084,13 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     li      t0, FORK_FULU
     sltu    a2, s9, t0
     xori    a2, a2, 1
-    ori     a2, a2, 2
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 16), 1
     li      t0, -1
     beq     a0, t0, 9f
+    ld      a1, ((L + 16) + 56)(sp)
+    li      t0, NodePeer__mem
+    mul     t0, t0, a0
+    add     a1, a1, t0
     mv      a0, a1
     mv      a1, s7
     mv      a2, s8
@@ -11184,9 +11213,13 @@ LOCAL_FUNCTION lantern_node_envelope_fetch
     LDQ     a0, s1, Node_envelope_peer
     mv      a1, s9
     li      a2, 0
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 16), 0
     li      t0, -1
     beq     a0, t0, 98f
+    ld      a1, ((L + 16) + 56)(sp)
+    li      t0, NodePeer__mem
+    mul     t0, t0, a0
+    add     a1, a1, t0
     sd      a0, (L + 8)(sp)
     ld      a2, NodePeer_handle(a1)
     li      a0, REQRESP_EXECUTION_PAYLOAD_ENVELOPES_BY_ROOT
@@ -11427,10 +11460,13 @@ LOCAL_FUNCTION lantern_node_sync
     li      t2, FORK_FULU
     sltu    a2, t1, t2
     xori    a2, a2, 1
-    ori     a2, a2, 2
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 112), 1
     li      t0, -1
     beq     a0, t0, 90f
+    ld      a1, ((L + 112) + 56)(sp)
+    li      t0, NodePeer__mem
+    mul     t0, t0, a0
+    add     a1, a1, t0
     sd      a0, (L + 96)(sp)
     mv      s3, a1
     sd      s3, (L + 80)(sp)
@@ -11499,9 +11535,13 @@ LOCAL_FUNCTION lantern_node_sync
     LDQ     a0, s1, Node_status_peer        # the first peer from status_peer with a Status of the node's fork_digest
     li      a1, 0
     li      a2, 0
-    call    lantern_node_next_peer
+    NEXT_PEER (L + 112), 0
     li      t0, -1
     beq     a0, t0, 9f
+    ld      a1, ((L + 112) + 56)(sp)
+    li      t0, NodePeer__mem
+    mul     t0, t0, a0
+    add     a1, a1, t0
     sd      a0, (L + 96)(sp)
     mv      s3, a1
     ld      s9, (L + 40)(sp)                # the fork of the store's slot: v2 from fulu
@@ -14116,6 +14156,7 @@ FUNCTION lantern_node_run
     addi    a2, sp, (L + 96)
     addi    a3, sp, (L + 104)
     FORK_CALL node_custody
+    bnez    a0, 838b
     ld      t0, (L + 104)(sp)
     sd      t0, NodeEvent_index(s7)
     li      a0, LANTERN_OK

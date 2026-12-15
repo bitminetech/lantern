@@ -4954,33 +4954,36 @@ lantern_compressed_len(n) -> (bytes, overflow)
 
 ## Function `lantern_next_fork_epoch`
 
-next_fork_epoch after an epoch, for the ENR.
+Find the next digest epoch for the ENR.
 
 ### Signature
 
 ```
-lantern_next_fork_epoch(epoch, config) -> epoch
+lantern_next_fork_epoch(epoch, config, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `epoch` | input | u64 in a register |
-| `config` | input | [`Config`](helpers.md#type-config) |
+| `epoch` | input | pointer to a little-endian u64 |
+| `config` | input | pointer to a 1928-byte [`Config`](helpers.md#type-config) |
+| `out` | output | pointer to a little-endian u64 |
 
 ### Caller must
 
+- Align all three pointers to 8 bytes and keep the output disjoint from both inputs.
 - The values of `config` are those of [Type Config](helpers.md#type-config); `NUMBER_OF_COLUMNS` is a preset value.
 
 ### Function does
 
-- Returns the least fork epoch above `epoch` among the forks from altair up to the object's fork, and from fulu on each `BLOB_SCHEDULE` epoch from `FULU_FORK_EPOCH` on; else `FAR_FUTURE_EPOCH`.
+- Write the least epoch strictly above `*epoch` among the forks from Altair through the object’s fork. From Fulu onward, also consider the first 32 entries of `BLOB_SCHEDULE` or the whole schedule if shorter, ignoring epochs before `FULU_FORK_EPOCH`.
+- Write `FAR_FUTURE_EPOCH` if no such epoch exists. Return `OK`.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the eight bytes at `out`.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -4993,8 +4996,8 @@ lantern_next_fork_epoch(epoch, config) -> epoch
 - Role: L0.
 - Symbol: `lantern_next_fork_epoch`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2 to x7; rax, rcx, rdx, r8, r9; a0, a2 to a5, t0, t1.
-- Argument order: `epoch`, `config`.
+- Registers it changes: x0, x3 to x8 on ARM64, rax, rcx, rdi, r8 to r11 on x86-64, and a0, a3 to a7, t0 on RISC-V.
+- Argument order: `epoch`, `config`, `out`.
 
 ## Function `lantern_compute_execution_block_hash`
 
