@@ -8760,35 +8760,66 @@ lantern_node_new_blob() -> (index, entry)
 
 ## Function `lantern_node_new_block`
 
-Takes a block entry.
+Reserves and clears one block entry.
 
 ### Signature
 
 ```
-lantern_node_new_block() -> (index, entry)
+lantern_node_new_block(node, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `node` | state | [Node](#type-node) |
+| `out` | output | u64 index |
+
+### Returns
+
+- `LANTERN_OK` for every admitted reservation.
+
+### Caller must
+
+- Provide an exclusively writable node with an independently established accessible extent. The aligned block part starts at the offset at byte 64, beyond the three header words at 64, 72 and 80. The count at byte 72 fits before the next part offset at byte 80, which is within the extent.
+- Ensure at least one free entry exists or the part has 248 bytes of unused room. A free entry has status `NODE_BLOCK_FREE` (9) at byte 88.
+- Provide a disjoint writable eight-byte index output. Both buffers are eight-byte aligned, fit the address space and remain allocated for the call.
 
 ### Function does
 
-- Returns the index and the zeroed entry of a `NODE_BLOCK_FREE` block, or of a new one at the end.
+- Selects the first free [NodeBlock](#type-nodeblock), or the entry immediately after the counted rows when none is free.
+- Increments the count only on append. Clears all 248 bytes of the selected entry and writes its zero-based index to `out`.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Changes any other bytes, moves a part or retains a pointer.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- No external effects. The caller subsequently initializes the reserved entry.
 
 ### Limits
 
+- With `n` counted entries, at most `8*n + 45` instructions on ARM64 and `7*n + 45` on x86-64 and RISC-V.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_new_block`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x11; rax, rdx, rcx; a0, a1, t1, t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Pass `node`, then `out` by pointer using the core ABI in ARCHITECTURE.md section 6.
+- ARM64 changes x0, x9 to x12 and flags. x86-64 changes rax, r8, r9 and flags. RISC-V changes a0 and t0 to t3. Status returns in x0, rax or a0 respectively.
+
+### Reference
+
+- [`NodeNewBlock.spec`](../../lean/Reference/LanternReference/NodeNewBlock.lean) uses the pinned [ETHLIB byte-order codec](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean) to decode block statuses. The reservation policy and node cache layout are specific to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_new_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_new_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_new_block/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the caller establishes the above conditions and the loader preserves the linked code and target profile. Public block statuses and counts determine the scan and its trace.
+- [Linked checks](../../tests/runner/check_node_new_block_linked.py) bind the two event calls and the response call, the index output slot, each caller’s reconstruction of the row address and RISC-V relocations. [Vectors](../../tests/runner/node_new_block.c) check reuse and append with varied part boundaries, multiple holes and full tables.
 
 ## Function `lantern_node_new_checkpoint`
 

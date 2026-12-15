@@ -158,6 +158,7 @@ import LanternModels.ARM64.lantern_node_max_blobsImage
 import LanternModels.ARM64.lantern_node_max_blocksImage
 import LanternModels.ARM64.lantern_node_max_columnsImage
 import LanternModels.ARM64.lantern_node_max_payloadsImage
+import LanternModels.ARM64.lantern_node_new_blockImage
 import LanternModels.ARM64.lantern_node_new_checkpointImage
 import LanternModels.ARM64.lantern_node_next_peerImage
 import LanternModels.ARM64.lantern_node_op_forkImage
@@ -270,6 +271,7 @@ import LanternProofs.ARM64.NodeEth1Period
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
 import LanternProofs.ARM64.NodeFreeResponses
+import LanternProofs.ARM64.NodeNewBlock
 import LanternProofs.ARM64.NodeNewCheckpoint
 import LanternProofs.ARM64.NodeNextPeer
 import LanternProofs.ARM64.NodeOutCount
@@ -643,6 +645,7 @@ import LanternProofs.ARM64.lantern_node_max_blobs.Equal
 import LanternProofs.ARM64.lantern_node_max_blocks.Equal
 import LanternProofs.ARM64.lantern_node_max_columns.Equal
 import LanternProofs.ARM64.lantern_node_max_payloads.Equal
+import LanternProofs.ARM64.lantern_node_new_block.Equal
 import LanternProofs.ARM64.lantern_node_new_checkpoint.Equal
 import LanternProofs.ARM64.lantern_node_next_peer.Equal
 import LanternProofs.ARM64.lantern_node_op_fork.Equal

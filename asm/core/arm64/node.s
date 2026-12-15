@@ -2526,26 +2526,28 @@ LOCAL_FUNCTION lantern_node_children
 9:  LEAVE 0
 END_FUNCTION lantern_node_children
 
-/* x0 = the index, x1 = the zeroed entry, of a NODE_BLOCK_FREE block or a new one at the end. Uses x9-x11. */
+/* Reserve the first free block or append one. Clear it and publish its index through out. */
 LOCAL_FUNCTION lantern_node_new_block
     UNWIND_END_PROLOGUE
-    PART    x1, x9, x19, Node_blocks
-    mov     x0, #0
-1:  cmp     x0, x9
-    b.hs    2f
-    ldr     x10, [x1, #NodeBlock_status]
-    cmp     x10, #NODE_BLOCK_FREE
-    b.eq    3f
-    add     x1, x1, #NodeBlock__mem
-    add     x0, x0, #1
+    ldr     x9, [x0, #Node_blocks]
+    add     x9, x0, x9
+    ldr     x10, [x0, #(Node_blocks + 8)]
+    mov     x11, #0
+1:  cmp     x11, x10
+    b.eq    2f
+    ldr     x12, [x9, #NodeBlock_status]
+    sub     x12, x12, #NODE_BLOCK_FREE
+    cbz     x12, 3f
+    add     x9, x9, #NodeBlock__mem
+    add     x11, x11, #1
     b       1b
-2:  add     x9, x9, #1
-    str     x9, [x19, #(Node_blocks + 8)]
-3:  mov     x10, x1
-    mov     x11, #(NodeBlock__mem / 8)
-4:  str     xzr, [x10], #8
-    subs    x11, x11, #1
-    b.ne    4b
+2:  add     x10, x10, #1
+    str     x10, [x0, #(Node_blocks + 8)]
+3:  .irp    off,0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240
+    str     xzr, [x9, #\off]
+    .endr
+    str     x11, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_new_block
 
@@ -5475,9 +5477,14 @@ LOCAL_FUNCTION lantern_node_event
     mov     x0, x22
     bl      lantern_node_put
     mov     x26, x0
+    mov     x0, x19
+    add     x1, sp, #(L + 40)
     bl      lantern_node_new_block
-    str     x0, [sp, #(L + 40)]
-    mov     x9, x1
+    ldr     x0, [sp, #(L + 40)]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x9, x0, x11, x9
     add     x11, x27, #8
     COPY32  x9, x11
     add     x11, x9, #NodeBlock_parent_root
@@ -5995,9 +6002,14 @@ LOCAL_FUNCTION lantern_node_event
     bl      lantern_node_find_block
     cmn     x0, #1
     b.ne    65f
+    mov     x0, x19
+    add     x1, sp, #(L + 40)
     bl      lantern_node_new_block
-    str     x0, [sp, #(L + 40)]
-    mov     x9, x1
+    ldr     x0, [sp, #(L + 40)]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x9, x0, x11, x9
     add     x11, x21, #NodeEvent_root
     COPY32  x9, x11
     add     x11, x9, #NodeBlock_parent_root
@@ -10401,9 +10413,14 @@ LOCAL_FUNCTION lantern_node_response
     cmp     x22, #REQRESP_DATA_COLUMN_SIDECARS_BY_RANGE
     ccmp    x22, #REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, #4, ne
     b.eq    63f
-    bl      lantern_node_new_block                  /* a block: its entry, its bytes, the work of its root */
-    mov     x28, x1
-    str     x0, [sp, #(L + 48)]
+    mov     x0, x19
+    add     x1, sp, #(L + 48)
+    bl      lantern_node_new_block
+    ldr     x0, [sp, #(L + 48)]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x28, x0, x11, x9
     ldr     x9, [x26, #(24 + 100)]
     str     x9, [x28, #NodeBlock_slot]
     add     x0, x28, #NodeBlock_parent_root
@@ -10455,8 +10472,8 @@ LOCAL_FUNCTION lantern_node_response
     bl      lantern_node_work
     b       7f
 61: bl      lantern_node_new_blob                   /* a blob sidecar: its entry, its bytes, the work of its checks */
-    mov     x28, x1
     str     x0, [sp, #(L + 48)]
+    mov     x28, x1
     ldr     x9, [x26, #24]                  /* its index, and the slot of its block header */
     str     x9, [x28, #NodeBlob_index]
     LDQ     x9, x26, 24 + NODE_BLOB_HEADER
@@ -10482,8 +10499,8 @@ LOCAL_FUNCTION lantern_node_response
     cmp     x27, #NODE_COLUMN_FIXED
     b.lo    85f
     bl      lantern_node_new_blob                   /* its entry, its bytes, the work of its checks */
-    mov     x28, x1
     str     x0, [sp, #(L + 48)]
+    mov     x28, x1
     ldr     x9, [x26, #24]                  /* its index, and the slot of its block header */
     str     x9, [x28, #NodeBlob_index]
     ldur    x9, [x26, #(24 + NODE_COLUMN_HEADER)]
@@ -10514,8 +10531,8 @@ LOCAL_FUNCTION lantern_node_response
     cbz     x9, 7f
     str     x9, [sp, #(L + 56)]
     bl      lantern_node_new_blob                   /* its entry, its bytes, the work of its checks with that state */
-    mov     x28, x1
     str     x0, [sp, #(L + 48)]
+    mov     x28, x1
     ldr     x9, [x26, #24]
     str     x9, [x28, #NodeBlob_index]
     ldr     x9, [x26, #(24 + NODE_COLUMN_GLOAS_SLOT)]

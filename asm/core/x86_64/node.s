@@ -2911,25 +2911,28 @@ LOCAL_FUNCTION lantern_node_early
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_early
 
-/* rax = the index, rdi = the zeroed entry, of a NODE_BLOCK_FREE block or a new one at the end. Uses rcx. */
+/* Reserve the first free block or append one. Clear it and publish its index through out. */
 LOCAL_FUNCTION lantern_node_new_block
     UNWIND_END_PROLOGUE
-    PART    %rdi, %rcx, %rbx, Node_blocks
+    mov     Node_blocks(%rdi), %r8
+    add     %rdi, %r8
+    mov     (Node_blocks + 8)(%rdi), %r9
     xor     %eax, %eax
-1:  cmp     %rcx, %rax
-    jae     2f
-    cmpq    $NODE_BLOCK_FREE, NodeBlock_status(%rdi)
+1:  cmp     %r9, %rax
+    je      2f
+    cmpq    $NODE_BLOCK_FREE, NodeBlock_status(%r8)
     je      3f
-    add     $NodeBlock__mem, %rdi
+    add     $NodeBlock__mem, %r8
     inc     %rax
     jmp     1b
-2:  inc     %rcx
-    mov     %rcx, (Node_blocks + 8)(%rbx)
-3:  xor     %ecx, %ecx
-4:  movq    $0, (%rdi,%rcx)
-    add     $8, %rcx
-    cmp     $NodeBlock__mem, %rcx
-    jb      4b
+2:  inc     %r9
+    mov     %r9, (Node_blocks + 8)(%rdi)
+3:  mov     %rax, (%rsi)
+    xor     %eax, %eax
+    mov     %rax, (%r8)
+    .irp    off,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240
+    mov     %rax, \off(%r8)
+    .endr
     ret
 END_FUNCTION lantern_node_new_block
 
@@ -5438,8 +5441,14 @@ LOCAL_FUNCTION lantern_node_event
     mov     %r13, %rdi
     call    lantern_node_put
     mov     %rax, S8(%rsp)
+    mov     %rbx, %rdi
+    lea     (L + 40)(%rsp), %rsi
     call    lantern_node_new_block
-    mov     %rax, (L + 40)(%rsp)
+    mov     (L + 40)(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     mov     S9(%rsp), %rsi
     add     $8, %rsi
     COPY32  %rdi, %rsi
@@ -5960,8 +5969,14 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_find_block
     cmp     $-1, %rax
     jne     65f
+    mov     %rbx, %rdi
+    lea     (L + 40)(%rsp), %rsi
     call    lantern_node_new_block
-    mov     %rax, (L + 40)(%rsp)
+    mov     (L + 40)(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     lea     NodeEvent_root(%r12), %rsi
     COPY32  %rdi, %rsi
     lea     NodeBlock_parent_root(%rdi), %rax
@@ -10540,8 +10555,14 @@ LOCAL_FUNCTION lantern_node_response
     mov     (L + 88)(%rsp), %rdi            # an envelope: it joins its block
     call    lantern_node_envelope_response
     jmp     7f
-65: call    lantern_node_new_block                  # a block: its entry, its bytes, the work of its root
-    mov     %rax, (L + 48)(%rsp)
+65: mov     %rbx, %rdi
+    lea     (L + 48)(%rsp), %rsi
+    call    lantern_node_new_block
+    mov     (L + 48)(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     mov     %rdi, (L + 96)(%rsp)
     mov     (L + 88)(%rsp), %rsi
     mov     (24 + 100)(%rsi), %rax

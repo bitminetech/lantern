@@ -158,6 +158,7 @@ import LanternModels.RISCV64.lantern_node_max_blobsImage
 import LanternModels.RISCV64.lantern_node_max_blocksImage
 import LanternModels.RISCV64.lantern_node_max_columnsImage
 import LanternModels.RISCV64.lantern_node_max_payloadsImage
+import LanternModels.RISCV64.lantern_node_new_blockImage
 import LanternModels.RISCV64.lantern_node_new_checkpointImage
 import LanternModels.RISCV64.lantern_node_next_peerImage
 import LanternModels.RISCV64.lantern_node_op_forkImage
@@ -329,6 +330,9 @@ import LanternProofs.RISCV64.NodeForkLimit.Memory
 import LanternProofs.RISCV64.NodeFreeResponses
 import LanternProofs.RISCV64.NodeFreeResponses.Program
 import LanternProofs.RISCV64.NodeFreeResponses.Replay
+import LanternProofs.RISCV64.NodeNewBlock
+import LanternProofs.RISCV64.NodeNewBlock.Program
+import LanternProofs.RISCV64.NodeNewBlock.Replay
 import LanternProofs.RISCV64.NodeNewCheckpoint
 import LanternProofs.RISCV64.NodeNewCheckpoint.Program
 import LanternProofs.RISCV64.NodeNewCheckpoint.Replay
@@ -889,6 +893,7 @@ import LanternProofs.RISCV64.lantern_node_max_blocks.Program
 import LanternProofs.RISCV64.lantern_node_max_blocks.Replay
 import LanternProofs.RISCV64.lantern_node_max_columns.Equal
 import LanternProofs.RISCV64.lantern_node_max_payloads.Equal
+import LanternProofs.RISCV64.lantern_node_new_block.Equal
 import LanternProofs.RISCV64.lantern_node_new_checkpoint.Equal
 import LanternProofs.RISCV64.lantern_node_next_peer.Equal
 import LanternProofs.RISCV64.lantern_node_op_fork.Equal

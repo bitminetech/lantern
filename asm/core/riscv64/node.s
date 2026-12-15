@@ -3008,26 +3008,30 @@ LOCAL_FUNCTION lantern_node_children
 9:  LEAVE 0
 END_FUNCTION lantern_node_children
 
-/* a0 = the index, t0 = the zeroed entry, of a NODE_BLOCK_FREE block or a new one at the end. Uses t1, t2. */
+/* Reserve the first free block or append one. Clear it and publish its index through out. */
 LOCAL_FUNCTION lantern_node_new_block
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_blocks
-    li      a0, 0
-1:  bgeu    a0, t1, 2f
-    ld      t2, NodeBlock_status(t0)
-    addi    t2, t2, -NODE_BLOCK_FREE
-    beqz    t2, 3f
+    .option push
+    .option norvc
+    ld      t0, Node_blocks(a0)
+    add     t0, a0, t0
+    ld      t1, (Node_blocks + 8)(a0)
+    li      t2, 0
+1:  beq     t2, t1, 2f
+    ld      t3, NodeBlock_status(t0)
+    addi    t3, t3, -NODE_BLOCK_FREE
+    beqz    t3, 3f
     addi    t0, t0, NodeBlock__mem
-    addi    a0, a0, 1
-    j       1b
+    addi    t2, t2, 1
+    beq     zero, zero, 1b
 2:  addi    t1, t1, 1
-    sd      t1, (Node_blocks + 8)(s1)
-3:  mv      t1, t0
-    li      t2, NodeBlock__mem / 8
-4:  sd      zero, 0(t1)
-    addi    t1, t1, 8
-    addi    t2, t2, -1
-    bnez    t2, 4b
+    sd      t1, (Node_blocks + 8)(a0)
+3:  .irp    off,0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240
+    sd      zero, \off(t0)
+    .endr
+    sd      t2, 0(a1)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_new_block
 
@@ -5528,8 +5532,15 @@ LOCAL_FUNCTION lantern_node_event
     mv      a0, s4
     call    lantern_node_put
     mv      s8, a0
+    mv      a0, s1
+    addi    a1, sp, L + 40
     call    lantern_node_new_block
-    sd      a0, (L + 40)(sp)
+    ld      a0, (L + 40)(sp)
+    ld      t0, Node_blocks(s1)
+    add     t0, t0, s1
+    li      t1, NodeBlock__mem
+    mul     t1, t1, a0
+    add     t0, t0, t1
     addi    t2, s9, 8
     COPY32  t0, t2
     addi    t2, t0, NodeBlock_parent_root   # the message's parent_root
@@ -6056,8 +6067,15 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_find_block
     li      t0, -1
     bne     a0, t0, 65f
+    mv      a0, s1
+    addi    a1, sp, L + 40
     call    lantern_node_new_block
-    sd      a0, (L + 40)(sp)
+    ld      a0, (L + 40)(sp)
+    ld      t0, Node_blocks(s1)
+    add     t0, t0, s1
+    li      t1, NodeBlock__mem
+    mul     t1, t1, a0
+    add     t0, t0, t1
     addi    t2, s3, NodeEvent_root
     COPY32  t0, t2
     addi    t2, t0, NodeBlock_parent_root
@@ -10601,8 +10619,15 @@ LOCAL_FUNCTION lantern_node_response
     mv      a0, s8                          # an envelope: it joins its block
     call    lantern_node_envelope_response
     j       7f
-65: call    lantern_node_new_block                  # a block: its entry, its bytes, the work of its root
-    sd      a0, (L + 48)(sp)
+65: mv      a0, s1
+    addi    a1, sp, L + 48
+    call    lantern_node_new_block
+    ld      a0, (L + 48)(sp)
+    ld      t0, Node_blocks(s1)
+    add     t0, t0, s1
+    li      t1, NodeBlock__mem
+    mul     t1, t1, a0
+    add     t0, t0, t1
     mv      s10, t0
     addi    t0, s8, 24                      # the slot at 4 mod 8
     LDU64   t1, t0, 100, t2
