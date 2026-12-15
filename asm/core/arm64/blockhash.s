@@ -7,50 +7,47 @@
 
 /* ---------------------------------------------------------------- RLP */
 
-/* x0 = the end of the RLP header of a string (x2 0x80) or a list (x2 0xc0) of payload length x1, written at x0. A leaf; uses x3-x5. */
+/* RlpHeaderRequest (length, base) and a 24-byte output. Write the
+ * length octets from right to left, then the tag. Forward construction
+ * uses the header size, backward construction its start in the output. */
+.macro RLP_HEADER forward
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+.if \forward
+    mov     x11, #1
+.else
+    mov     x11, #23
+.endif
+    add     x12, x1, #23
+    cmp     x9, #56
+    b.hs    1f
+    add     x10, x10, x9
+    b       3f
+1:  add     x10, x10, #55
+2:  strb    w9, [x12]
+    sub     x12, x12, #1
+.if \forward
+    add     x11, x11, #1
+.else
+    sub     x11, x11, #1
+.endif
+    add     x10, x10, #1
+    lsr     x9, x9, #8
+    cbnz    x9, 2b
+3:  strb    w10, [x12]
+    str     x11, [x1]
+    mov     x0, #0
+    ret
+.endm
+
 LOCAL_FUNCTION lantern_rlp_head
     UNWIND_END_PROLOGUE
-    cmp     x1, #55
-    b.hi    1f
-    add     x3, x2, x1
-    strb    w3, [x0], #1
-    ret
-1:  clz     x3, x1                          /* n: the bytes of the length */
-    mov     x4, #71
-    sub     x3, x4, x3
-    lsr     x3, x3, #3
-    add     x4, x2, #55
-    add     x4, x4, x3
-    strb    w4, [x0], #1
-2:  sub     x3, x3, #1                      /* the length, big-endian */
-    lsl     x4, x3, #3
-    lsr     x5, x1, x4
-    strb    w5, [x0], #1
-    cbnz    x3, 2b
-    ret
+    RLP_HEADER 1
 END_FUNCTION lantern_rlp_head
 
-/*
- * x0 = the start of the RLP header of a string (x2 0x80) or a list (x2 0xc0) whose payload of length x1
- * starts at x0: the header is written just before it. A leaf; uses x3, x4.
- */
 LOCAL_FUNCTION lantern_rlp_prefix
     UNWIND_END_PROLOGUE
-    cmp     x1, #55
-    b.hi    1f
-    add     x3, x2, x1
-    strb    w3, [x0, #-1]!
-    ret
-1:  mov     x3, x1                          /* the length, big-endian, from its last byte */
-    mov     x4, #0
-2:  strb    w3, [x0, #-1]!
-    add     x4, x4, #1
-    lsr     x3, x3, #8
-    cbnz    x3, 2b
-    add     x4, x4, x2
-    add     x4, x4, #55
-    strb    w4, [x0, #-1]!
-    ret
+    RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
 /* x0 = the end of the RLP of the integer x1, written at x0: big-endian with no leading zero byte. A leaf; uses x2-x4. */
@@ -108,24 +105,38 @@ END_FUNCTION lantern_rlp_uint256
 
 /* x0 = the end of the RLP of the string of x2 bytes at x1, written at x0. Locals: sp+16 the source, sp+24 the length. */
 LOCAL_FUNCTION lantern_rlp_string
-    FRAME 16
+    FRAME 80
     cmp     x2, #1
     b.ne    1f
     ldrb    w3, [x1]
     cmp     w3, #0x80
     b.hs    1f
     strb    w3, [x0], #1                    /* one byte below 0x80: the byte itself */
-    UNFRAME 16
+    UNFRAME 80
 1:  stp     x1, x2, [sp, #16]
     mov     x1, x2
     mov     x2, #0x80
+    stp     x1, x2, [sp, #(32)]
+    str     x0, [sp, #(32 + 40)]
+    add     x0, sp, #(32)
+    add     x1, sp, #(32 + 16)
     bl      lantern_rlp_head
+    ldr     x9, [sp, #(32 + 16)]
+    ldr     x0, [sp, #(32 + 40)]
+    add     x10, sp, #(32 + 40)
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
+    mov     x0, x11
     ldp     x1, x2, [sp, #16]
     add     x9, x0, x2
     str     x9, [sp, #16]
     bl      lantern_copy
     ldr     x0, [sp, #16]
-    UNFRAME 16
+    UNFRAME 80
 END_FUNCTION lantern_rlp_string
 
 /*
@@ -288,7 +299,7 @@ END_FUNCTION lantern_trie_hp
  * x26 a nibble or a position, x27 p, x28 v. Locals: L a hash (32).
  */
 LOCAL_FUNCTION lantern_trie_node
-    ENTER 32
+    ENTER 96
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -389,13 +400,29 @@ LOCAL_FUNCTION lantern_trie_node
 80: add     x0, x23, #9                     /* the list header before the payload */
     sub     x1, x24, x0
     mov     x2, #0xc0
+    stp     x1, x2, [sp, #(L + 32)]
+    str     x0, [sp, #(L + 32 + 40)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 32 + 16)
     bl      lantern_rlp_prefix
+    ldr     x9, [sp, #(L + 32 + 16)]
+    ldr     x0, [sp, #(L + 32 + 40)]
+    add     x10, sp, #(L + 32 + 40)
+    sub     x9, x9, #24
+    add     x0, x0, x9
+    neg     x9, x9
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
     mov     x1, x0
     sub     x2, x24, x0
     mov     x0, #LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 96
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 96
 END_FUNCTION lantern_trie_node
 
 /*
@@ -478,7 +505,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
  * L+128 block_access_list_hash.
  */
 LOCAL_FUNCTION lantern_compute_execution_block_hash
-    ENTER 160
+    ENTER 224
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -553,7 +580,25 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     x0, x27
     sub     x1, x14, x27
     mov     x2, #0xc0
+    stp     x1, x2, [sp, #(L + 160)]
+    str     x0, [sp, #(L + 160 + 40)]
+    str     x14, [sp, #(L + 160 + 48)]
+    add     x0, sp, #(L + 160)
+    add     x1, sp, #(L + 160 + 16)
     bl      lantern_rlp_prefix
+    ldr     x9, [sp, #(L + 160 + 16)]
+    ldr     x0, [sp, #(L + 160 + 40)]
+    add     x10, sp, #(L + 160 + 40)
+    sub     x9, x9, #24
+    add     x0, x0, x9
+    neg     x9, x9
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
+    ldr     x14, [sp, #(L + 160 + 48)]
     ldp     x9, x10, [sp, #(L + 64)]
     mov     x11, #WITHDRAWAL_RLP_ROOM       /* its item, after the RLP of every withdrawal */
     madd    x11, x28, x11, x25
@@ -692,14 +737,30 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     add     x0, x25, #9                     /* keccak256(rlp_encode([...])) */
     sub     x1, x27, x0
     mov     x2, #0xc0
+    stp     x1, x2, [sp, #(L + 160)]
+    str     x0, [sp, #(L + 160 + 40)]
+    add     x0, sp, #(L + 160)
+    add     x1, sp, #(L + 160 + 16)
     bl      lantern_rlp_prefix
+    ldr     x9, [sp, #(L + 160 + 16)]
+    ldr     x0, [sp, #(L + 160 + 40)]
+    add     x10, sp, #(L + 160 + 40)
+    sub     x9, x9, #24
+    add     x0, x0, x9
+    neg     x9, x9
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
     mov     x1, x0
     sub     x2, x27, x0
     mov     x0, x26
     mov     x3, x23
     bl      lantern_keccak_at
-7:  LEAVE 160
+7:  LEAVE 224
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 160
+    LEAVE 224
 END_FUNCTION lantern_compute_execution_block_hash
 .endif

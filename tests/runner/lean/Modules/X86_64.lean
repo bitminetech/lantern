@@ -158,6 +158,8 @@ import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_record_roomImage
+import LanternModels.X86_64.lantern_rlp_headImage
+import LanternModels.X86_64.lantern_rlp_prefixImage
 import LanternModels.X86_64.lantern_saturating_subImage
 import LanternModels.X86_64.lantern_seen_add_rootImage
 import LanternModels.X86_64.lantern_seen_bits_roomImage
@@ -214,6 +216,16 @@ import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
+import LanternProofs.X86_64.RlpHeader.Body
+import LanternProofs.X86_64.RlpHeader.Equal
+import LanternProofs.X86_64.RlpHeader.Execution
+import LanternProofs.X86_64.RlpHeader.Loop
+import LanternProofs.X86_64.RlpHeader.Replay
+import LanternProofs.X86_64.RlpHeader.Round
+import LanternProofs.X86_64.RlpHeader.Setup
+import LanternProofs.X86_64.RlpHeader.Spread
+import LanternProofs.X86_64.RlpHeader.Steps
+import LanternProofs.X86_64.RlpHeader.Witness
 import LanternProofs.X86_64.RootLookup
 import LanternProofs.X86_64.SeenAddRoot
 import LanternProofs.X86_64.SeenFindHeader
@@ -531,6 +543,8 @@ import LanternProofs.X86_64.lantern_pubkey_cache_size.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Execution
 import LanternProofs.X86_64.lantern_pubkey_cache_size.Replay
 import LanternProofs.X86_64.lantern_record_room.Equal
+import LanternProofs.X86_64.lantern_rlp_head.Equal
+import LanternProofs.X86_64.lantern_rlp_prefix.Equal
 import LanternProofs.X86_64.lantern_saturating_sub.Equal
 import LanternProofs.X86_64.lantern_seen_add_root.Equal
 import LanternProofs.X86_64.lantern_seen_bits_room.Equal

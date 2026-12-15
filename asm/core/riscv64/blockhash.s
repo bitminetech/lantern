@@ -16,53 +16,50 @@
     bnez    \t, 110b
 .endm
 
-/* a0 = the end of the RLP header of a string (a2 0x80) or a list (a2 0xc0) of payload length a1, written at a0. A leaf; uses a3-a5. */
+/* RlpHeaderRequest (length, base) and a 24-byte output. Write the
+ * length octets from right to left, then the tag. Forward construction
+ * uses the header size, backward construction its start in the output. */
+.macro RLP_HEADER forward
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+.if \forward
+    li      t2, 1
+.else
+    li      t2, 23
+.endif
+    addi    t3, a1, 23
+    li      t4, 56
+    bgeu    t0, t4, 1f
+    add     t1, t1, t0
+    beq     zero, zero, 3f
+1:  addi    t1, t1, 55
+2:  sb      t0, 0(t3)
+    addi    t3, t3, -1
+.if \forward
+    addi    t2, t2, 1
+.else
+    addi    t2, t2, -1
+.endif
+    addi    t1, t1, 1
+    srli    t0, t0, 8
+    bne     t0, zero, 2b
+3:  sb      t1, 0(t3)
+    sd      t2, 0(a1)
+    li      a0, 0
+    ret
+    .option pop
+.endm
+
 LOCAL_FUNCTION lantern_rlp_head
     UNWIND_END_PROLOGUE
-    li      a3, 55
-    bltu    a3, a1, 1f
-    add     a3, a2, a1
-    sb      a3, 0(a0)
-    addi    a0, a0, 1
-    ret
-1:  BYTE_COUNT a3, a1, a4               # n: the bytes of the length
-    addi    a4, a2, 55
-    add     a4, a4, a3
-    sb      a4, 0(a0)
-    addi    a0, a0, 1
-2:  addi    a3, a3, -1                      # the length, big-endian
-    slli    a4, a3, 3
-    srl     a5, a1, a4
-    sb      a5, 0(a0)
-    addi    a0, a0, 1
-    bnez    a3, 2b
-    ret
+    RLP_HEADER 1
 END_FUNCTION lantern_rlp_head
 
-/*
- * a0 = the start of the RLP header of a string (a2 0x80) or a list (a2 0xc0) whose payload of length a1
- * starts at a0: the header is written just before it. A leaf; uses a3, a4.
- */
 LOCAL_FUNCTION lantern_rlp_prefix
     UNWIND_END_PROLOGUE
-    li      a3, 55
-    bltu    a3, a1, 1f
-    add     a3, a2, a1
-    addi    a0, a0, -1
-    sb      a3, 0(a0)
-    ret
-1:  mv      a3, a1                          # the length, big-endian, from its last byte
-    li      a4, 0
-2:  addi    a0, a0, -1
-    sb      a3, 0(a0)
-    addi    a4, a4, 1
-    srli    a3, a3, 8
-    bnez    a3, 2b
-    add     a4, a4, a2
-    addi    a4, a4, 55
-    addi    a0, a0, -1
-    sb      a4, 0(a0)
-    ret
+    RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
 /* a0 = the end of the RLP of the integer a1, written at a0: big-endian with no leading zero byte. A leaf; uses a2-a4. */
@@ -127,7 +124,7 @@ END_FUNCTION lantern_rlp_uint256
 
 /* a0 = the end of the RLP of the string of a2 bytes at a1, written at a0. Locals: sp+0 the source, sp+8 the length. */
 LOCAL_FUNCTION lantern_rlp_string
-    FRAME 16
+    FRAME 80
     li      a3, 1
     bne     a2, a3, 1f
     lbu     a3, 0(a1)
@@ -135,19 +132,36 @@ LOCAL_FUNCTION lantern_rlp_string
     bgeu    a3, a4, 1f
     sb      a3, 0(a0)                       # one byte below 0x80: the byte itself
     addi    a0, a0, 1
-    UNFRAME 16
+    UNFRAME 80
 1:  sd      a1, 0(sp)
     sd      a2, 8(sp)
     mv      a1, a2
     li      a2, 0x80
+    sd      a1, (16)(sp)
+    sd      a2, (16 + 8)(sp)
+    sd      a0, (16 + 40)(sp)
+    addi    a0, sp, 16
+    addi    a1, sp, 16 + 16
     call    lantern_rlp_head
+    ld      t0, (16 + 16)(sp)
+    ld      a0, (16 + 40)(sp)
+    addi    t1, sp, 16 + 40
+    sub     t1, t1, t0
+    mv      t2, a0
+91: lbu     t3, 0(t1)
+    sb      t3, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    addi    t0, t0, -1
+    bnez    t0, 91b
+    mv      a0, t2
     ld      a1, 0(sp)
     ld      a2, 8(sp)
     add     t0, a0, a2
     sd      t0, 0(sp)
     call    lantern_copy
     ld      a0, 0(sp)
-    UNFRAME 16
+    UNFRAME 80
 END_FUNCTION lantern_rlp_string
 
 /*
@@ -321,7 +335,7 @@ END_FUNCTION lantern_trie_hp
  * s8 a nibble or a position, s9 p, s10 v. Locals: L a hash (32).
  */
 LOCAL_FUNCTION lantern_trie_node
-    ENTER 32
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -426,13 +440,32 @@ LOCAL_FUNCTION lantern_trie_node
 80: addi    a0, s5, 9                       # the list header before the payload
     sub     a1, s6, a0
     li      a2, 0xc0
+    sd      a1, (L + 32)(sp)
+    sd      a2, (L + 32 + 8)(sp)
+    sd      a0, (L + 32 + 40)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 32 + 16
     call    lantern_rlp_prefix
+    ld      t0, (L + 32 + 16)(sp)
+    ld      a0, (L + 32 + 40)(sp)
+    addi    t1, sp, L + 32 + 40
+    addi    t0, t0, -24
+    add     a0, a0, t0
+    neg     t0, t0
+    sub     t1, t1, t0
+    mv      t2, a0
+91: lbu     t3, 0(t1)
+    sb      t3, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    addi    t0, t0, -1
+    bnez    t0, 91b
     mv      a1, a0
     sub     a2, s6, a0
     li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 96
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 96
 END_FUNCTION lantern_trie_node
 
 /*
@@ -517,7 +550,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
  * L+128 block_access_list_hash.
  */
 LOCAL_FUNCTION lantern_compute_execution_block_hash
-    ENTER 160
+    ENTER 224
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -596,7 +629,28 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mv      a0, s9
     sub     a1, t3, s9
     li      a2, 0xc0
+    sd      a1, (L + 160)(sp)
+    sd      a2, (L + 160 + 8)(sp)
+    sd      a0, (L + 160 + 40)(sp)
+    sd      t3, (L + 160 + 48)(sp)
+    addi    a0, sp, L + 160
+    addi    a1, sp, L + 160 + 16
     call    lantern_rlp_prefix
+    ld      t0, (L + 160 + 16)(sp)
+    ld      a0, (L + 160 + 40)(sp)
+    addi    t1, sp, L + 160 + 40
+    addi    t0, t0, -24
+    add     a0, a0, t0
+    neg     t0, t0
+    sub     t1, t1, t0
+    mv      t2, a0
+91: lbu     t3, 0(t1)
+    sb      t3, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    addi    t0, t0, -1
+    bnez    t0, 91b
+    ld      t3, (L + 160 + 48)(sp)
     ld      t0, (L + 64)(sp)
     ld      t1, (L + 72)(sp)
     li      t2, WITHDRAWAL_RLP_ROOM         # its item, after the RLP of every withdrawal
@@ -758,14 +812,33 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     addi    a0, s7, 9                       # keccak256(rlp_encode([...]))
     sub     a1, s9, a0
     li      a2, 0xc0
+    sd      a1, (L + 160)(sp)
+    sd      a2, (L + 160 + 8)(sp)
+    sd      a0, (L + 160 + 40)(sp)
+    addi    a0, sp, L + 160
+    addi    a1, sp, L + 160 + 16
     call    lantern_rlp_prefix
+    ld      t0, (L + 160 + 16)(sp)
+    ld      a0, (L + 160 + 40)(sp)
+    addi    t1, sp, L + 160 + 40
+    addi    t0, t0, -24
+    add     a0, a0, t0
+    neg     t0, t0
+    sub     t1, t1, t0
+    mv      t2, a0
+91: lbu     t3, 0(t1)
+    sb      t3, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    addi    t0, t0, -1
+    bnez    t0, 91b
     mv      a1, a0
     sub     a2, s9, a0
     mv      a0, s8
     mv      a3, s5
     call    lantern_keccak_at
-7:  LEAVE 160
+7:  LEAVE 224
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 160
+    LEAVE 224
 END_FUNCTION lantern_compute_execution_block_hash
 .endif

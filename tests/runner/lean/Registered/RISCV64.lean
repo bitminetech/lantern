@@ -146,6 +146,10 @@ import Registered.RISCV64.lantern_compute_min_epochs_for_block_requests.Statemen
 import Registered.RISCV64.lantern_compute_min_epochs_for_block_requests.Axioms
 import Registered.RISCV64.lantern_get_index_for_new_builder.Statement
 import Registered.RISCV64.lantern_get_index_for_new_builder.Axioms
+import Registered.RISCV64.lantern_rlp_head.Statement
+import Registered.RISCV64.lantern_rlp_head.Axioms
+import Registered.RISCV64.lantern_rlp_prefix.Statement
+import Registered.RISCV64.lantern_rlp_prefix.Axioms
 import Registered.RISCV64.lantern_sha256_at.Statement
 import Registered.RISCV64.lantern_sha256_at.Axioms
 import Registered.RISCV64.lantern_sha256_short.Statement

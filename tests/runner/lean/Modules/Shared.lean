@@ -174,6 +174,9 @@ import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
 import LanternReference.RecordRoom
+import LanternReference.RlpHead
+import LanternReference.RlpHeader
+import LanternReference.RlpPrefix
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenAddRoot
@@ -216,6 +219,7 @@ import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
+import LanternProofs.RlpHeaderStores
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck

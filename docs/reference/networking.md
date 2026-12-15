@@ -99,7 +99,7 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_trie_key`](#function-lantern_trie_key): the key at a sorted position of an ordered trie.
 - [`lantern_trie_hp`](#function-lantern_trie_hp): the RLP of the hex-prefix encoding of some nibbles of a key.
 - [`lantern_rlp_head`](#function-lantern_rlp_head): the RLP header of a string or a list.
-- [`lantern_rlp_prefix`](#function-lantern_rlp_prefix): the RLP header, written before a payload in place.
+- [`lantern_rlp_prefix`](#function-lantern_rlp_prefix): the RLP header and the offset for backward placement.
 - [`lantern_rlp_uint`](#function-lantern_rlp_uint): the RLP of an integer.
 - [`lantern_rlp_uint256`](#function-lantern_rlp_uint256): the RLP of a 256-bit integer.
 - [`lantern_rlp_string`](#function-lantern_rlp_string): the RLP of a byte string.
@@ -107,6 +107,9 @@ Gossip rules, subnets, custody, topics.
 - [`lantern_sha256_at`](#function-lantern_sha256_at): crypto_sha256 of bytes in a buffer.
 
 ### Types
+
+- [`RlpHeaderRequest`](#type-rlpheaderrequest) supplies the length and payload kind.
+- [`RlpHeaderOutput`](#type-rlpheaderoutput) holds a cursor and the encoded header.
 
 - [`NodeID`](#type-nodeid): the discv5 node ID as a number.
 - [`GossipTopic`](#type-gossiptopic): a gossip topic: its fork digest, name and subnet.
@@ -5034,7 +5037,7 @@ lantern_compute_execution_block_hash(payload, parent_beacon_block_root, executio
 
 ### Limits
 
-- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
+- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
 - For an unaligned request, the slide uses one byte-copy iteration per payload byte on x86-64, four instructions per byte on ARM64, and six on RISC-V.
 - Scratch: the largest of 192 bytes; 32 + 16 × t + `TRIE_SCRATCH_FIXED` + the bytes of the longest transaction; 96 + 80 × w + `TRIE_SCRATCH_FIXED`; 192 + the size of the list lantern_get_execution_requests_list writes; 32 + the bytes of the block access list; 1074 + the bytes of `extra_data`; with t the transactions and w the withdrawals of the payload.
 
@@ -5134,7 +5137,7 @@ lantern_trie_node(context, lo, hi, depth, at) -> (status, start, length)
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V, for each level.
+- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V, for each level.
 - Scratch: `TRIE_NODE_ROOM` bytes for each level below it, and 32 + the bytes of the largest value for a leaf.
 
 ### ABI
@@ -5233,86 +5236,123 @@ lantern_trie_hp(out, key, first, end, flag) -> end_of_out
 
 ## Function `lantern_rlp_head`
 
-The RLP header of a string or a list of a payload length.
+Encode the RLP length prefix for forward placement.
 
 ### Signature
 
 ```
-lantern_rlp_head(out, length, base) -> end_of_out
+lantern_rlp_head(request, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `out` | output | 9 bytes at most |
-| `length` | input | u64 in a register: the payload length |
-| `base` | input | u64 in a register: `0x80` for a string, `0xc0` for a list |
+| `request` | input | `RlpHeaderRequest` |
+| `out` | output | `RlpHeaderOutput` |
+
+### Returns
+
+- `LANTERN_OK` for every well-formed request.
+
+### Caller must
+
+- Supply an initialized 16-byte request and a disjoint, exclusively writable 24-byte output, both aligned to eight bytes. Both buffers are public.
+- Use a valid base. All unsigned 64-bit lengths are allowed. No payload storage is required.
 
 ### Function does
 
-- A length of 55 or less: the byte `base` + length.
-- A longer one: the byte `base` + 55 + n, then the n big-endian bytes of the length.
-- Returns the address after the last byte written.
+- Write the prefix ending at byte 23 of `out`. For lengths below 56 it consists of the base plus length. For longer payloads it consists of the base plus 55 plus the minimal byte width, followed by the length in big-endian order.
+- Set the cursor to the number of prefix bytes. The string encoder copies them to its current position.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but `out`.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old output, touches payload memory, calls another function, retains a pointer or performs an OS operation.
+
+### Effects
+
+- Only the cursor and prefix bytes change. No state or scratch space is required.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most eight length octets, nine header bytes and 64 modeled instructions.
+- Stack of its own including return address is eight bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_rlp_head`, local to its object.
+- Symbol: `lantern_rlp_head`, local to the Gloas object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `out`, `length`, `base`.
+- Argument order: `request`, `out`.
+
+### Reference
+
+- [ETHLIB lengthPrefix](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Rlp/Encode.lean) supplies the encoded bytes. The [contract](../../lean/Reference/LanternReference/RlpHead.lean) uses the [shared layout](../../lean/Reference/LanternReference/RlpHeader.lean).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_rlp_head/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_rlp_head/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_rlp_head/Statement.lean) cover the result, frame, access bounds, ABI, effects, termination, public trace and non-vacuity.
+- The caller supplies the memory and kind guarantees. The [binding check](../../tests/runner/check_rlp_header_linked.py) checks caller instructions and linked bodies. The isolated proof assumes the core execution environment and loaded image.
 
 ## Function `lantern_rlp_prefix`
 
-The RLP header of lantern_rlp_head, written just before a payload that is already in place.
+Encode the RLP length prefix for backward placement.
 
 ### Signature
 
 ```
-lantern_rlp_prefix(payload, length, base) -> start
+lantern_rlp_prefix(request, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `payload` | state | the payload's first byte; the 9 bytes before it are free |
-| `length` | input | u64 in a register: the payload length |
-| `base` | input | u64 in a register: `0x80` for a string, `0xc0` for a list |
+| `request` | input | `RlpHeaderRequest` |
+| `out` | output | `RlpHeaderOutput` |
+
+### Returns
+
+- `LANTERN_OK` for every well-formed request.
+
+### Caller must
+
+- Supply an initialized 16-byte request and a disjoint, exclusively writable 24-byte output, both aligned to eight bytes. Both buffers are public.
+- Use a valid base. All unsigned 64-bit lengths are allowed. No payload storage is required.
 
 ### Function does
 
-- Writes the header of lantern_rlp_head in the bytes that end at `payload`.
-- Returns the address of the header's first byte.
+- Write the prefix ending at byte 23 of `out`. For lengths below 56 it consists of the base plus length. For longer payloads it consists of the base plus 55 plus the minimal byte width, followed by the length in big-endian order.
+- Set the cursor to the offset of the first prefix byte in the output. The trie and execution block encoders copy the prefix immediately before their payload.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but the 9 bytes before `payload`.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old output, touches payload memory, calls another function, retains a pointer or performs an OS operation.
+
+### Effects
+
+- Only the cursor and prefix bytes change. No state or scratch space is required.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most eight length octets, nine header bytes and 64 modeled instructions.
+- Stack of its own including return address is eight bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_rlp_prefix`, local to its object.
+- Symbol: `lantern_rlp_prefix`, local to the Gloas object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `payload`, `length`, `base`.
+- Argument order: `request`, `out`.
+
+### Reference
+
+- [ETHLIB lengthPrefix](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Rlp/Encode.lean) supplies the encoded bytes. The [contract](../../lean/Reference/LanternReference/RlpPrefix.lean) uses the [shared layout](../../lean/Reference/LanternReference/RlpHeader.lean).
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_rlp_prefix/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_rlp_prefix/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_rlp_prefix/Statement.lean) cover the result, frame, access bounds, ABI, effects, termination, public trace and non-vacuity.
+- The caller supplies the memory and kind guarantees. The [binding check](../../tests/runner/check_rlp_header_linked.py) checks caller instructions and linked bodies. The isolated proof assumes the core execution environment and loaded image.
 
 ## Function `lantern_rlp_uint`
 
@@ -5428,7 +5468,7 @@ lantern_rlp_string(out, bytes, length) -> end_of_out
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
 
 ### ABI
 
@@ -5552,6 +5592,26 @@ lantern_sha256_at(bytes, length, header, digest) -> status
 - The registered scalar `equal` proofs establish whole-function equivalence, ABI preservation and public memory and instruction traces on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sha256_at/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sha256_at/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sha256_at/Statement.lean).
 - The RISC-V proof places the linked code and accessible buffers in the scalar Sail board's ordinary RAM. The relocation certificate checks the actual linked call displacement.
 - The artifact and vector checks also cover accelerated bindings. The direct runners exercise the SHA and LX variants when the execution CPU advertises the required SHA features. Accelerated machine equivalence requires an execution proof for the pinned SHA-extension code.
+
+## Type `RlpHeaderRequest`
+
+### Layout
+
+A fixed 16-byte buffer aligned to eight bytes holds the unsigned little-endian 64-bit payload length at offset 0 and the unsigned little-endian 64-bit base at offset 8.
+
+### Rules
+
+The base is 128 for a byte string or 192 for a list. The caller handles the single low byte exception before requesting a string prefix.
+
+## Type `RlpHeaderOutput`
+
+### Layout
+
+A fixed 24-byte buffer aligned to eight bytes holds an unsigned little-endian 64-bit cursor at offset 0, seven padding bytes, and nine bytes of fixed storage at offsets 15 through 23.
+
+### Rules
+
+The prefix occupies the last one to nine bytes. Only these bytes and the cursor are observable. The cursor is the size for `lantern_rlp_head` and the start offset for `lantern_rlp_prefix`. Callers must exclude padding and unused leading bytes when copying or hashing.
 
 ## Type `NodeID`
 
@@ -5751,6 +5811,10 @@ One entry of a gloas set of `Seen` keyed by roots or hashes.
 - `SeenRoot__mem` (128) bytes.
 
 ## Test vectors
+
+### RLP headers
+
+The [generator](../../tests/generator/rlp_header.py) covers each payload kind, lengths 0 through 255, every change of width through the 64-bit limit and a sweep of high bytes. The [reference runner](../../tests/runner/lean/RlpHeaderVectors.lean) compares 5,072 rows with pinned ETHLIB on both presets. The [ABI harness](../../tests/runner/rlp_header.c) checks each linked body at both guard pages and at an interior offset, including untouched bytes and saved registers.
 
 - consensus-spec-tests v1.7.0-beta.5, `tests/<preset>/<fork>/networking/<handler>/` of phase0 to gloas, for mainnet and minimal.
   - File: `mainnet.tar.gz` and `minimal.tar.gz` of the release, with the SHA-256 in tests/generator/generate.py.
