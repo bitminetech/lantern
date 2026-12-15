@@ -160,6 +160,7 @@ import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_record_roomImage
 import LanternModels.RISCV64.lantern_rlp_headImage
 import LanternModels.RISCV64.lantern_rlp_prefixImage
+import LanternModels.RISCV64.lantern_rlp_uintImage
 import LanternModels.RISCV64.lantern_saturating_subImage
 import LanternModels.RISCV64.lantern_seen_add_rootImage
 import LanternModels.RISCV64.lantern_seen_bits_roomImage
@@ -738,6 +739,18 @@ import LanternProofs.RISCV64.lantern_pubkey_cache_size.Retire
 import LanternProofs.RISCV64.lantern_record_room.Equal
 import LanternProofs.RISCV64.lantern_rlp_head.Equal
 import LanternProofs.RISCV64.lantern_rlp_prefix.Equal
+import LanternProofs.RISCV64.lantern_rlp_uint.Body
+import LanternProofs.RISCV64.lantern_rlp_uint.Equal
+import LanternProofs.RISCV64.lantern_rlp_uint.Execution
+import LanternProofs.RISCV64.lantern_rlp_uint.Fetch
+import LanternProofs.RISCV64.lantern_rlp_uint.Loop
+import LanternProofs.RISCV64.lantern_rlp_uint.Replay
+import LanternProofs.RISCV64.lantern_rlp_uint.Retire
+import LanternProofs.RISCV64.lantern_rlp_uint.Round
+import LanternProofs.RISCV64.lantern_rlp_uint.Setup
+import LanternProofs.RISCV64.lantern_rlp_uint.Spread
+import LanternProofs.RISCV64.lantern_rlp_uint.Steps
+import LanternProofs.RISCV64.lantern_rlp_uint.Witness
 import LanternProofs.RISCV64.lantern_saturating_sub.Equal
 import LanternProofs.RISCV64.lantern_seen_add_root.Equal
 import LanternProofs.RISCV64.lantern_seen_bits_room.Equal

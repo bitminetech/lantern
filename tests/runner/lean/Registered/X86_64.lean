@@ -150,6 +150,8 @@ import Registered.X86_64.lantern_rlp_head.Statement
 import Registered.X86_64.lantern_rlp_head.Axioms
 import Registered.X86_64.lantern_rlp_prefix.Statement
 import Registered.X86_64.lantern_rlp_prefix.Axioms
+import Registered.X86_64.lantern_rlp_uint.Statement
+import Registered.X86_64.lantern_rlp_uint.Axioms
 import Registered.X86_64.lantern_sha256_at.Statement
 import Registered.X86_64.lantern_sha256_at.Axioms
 import Registered.X86_64.lantern_sha256_short.Statement

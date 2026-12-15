@@ -160,6 +160,7 @@ import LanternModels.ARM64.lantern_pubkey_cache_sizeImage
 import LanternModels.ARM64.lantern_record_roomImage
 import LanternModels.ARM64.lantern_rlp_headImage
 import LanternModels.ARM64.lantern_rlp_prefixImage
+import LanternModels.ARM64.lantern_rlp_uintImage
 import LanternModels.ARM64.lantern_saturating_subImage
 import LanternModels.ARM64.lantern_seen_add_rootImage
 import LanternModels.ARM64.lantern_seen_bits_roomImage
@@ -551,6 +552,16 @@ import LanternProofs.ARM64.lantern_pubkey_cache_size.Replay
 import LanternProofs.ARM64.lantern_record_room.Equal
 import LanternProofs.ARM64.lantern_rlp_head.Equal
 import LanternProofs.ARM64.lantern_rlp_prefix.Equal
+import LanternProofs.ARM64.lantern_rlp_uint.Body
+import LanternProofs.ARM64.lantern_rlp_uint.Equal
+import LanternProofs.ARM64.lantern_rlp_uint.Execution
+import LanternProofs.ARM64.lantern_rlp_uint.Loop
+import LanternProofs.ARM64.lantern_rlp_uint.Replay
+import LanternProofs.ARM64.lantern_rlp_uint.Round
+import LanternProofs.ARM64.lantern_rlp_uint.Setup
+import LanternProofs.ARM64.lantern_rlp_uint.Spread
+import LanternProofs.ARM64.lantern_rlp_uint.Steps
+import LanternProofs.ARM64.lantern_rlp_uint.Witness
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
 import LanternProofs.ARM64.lantern_seen_add_root.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal

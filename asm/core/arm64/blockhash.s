@@ -50,30 +50,49 @@ LOCAL_FUNCTION lantern_rlp_prefix
     RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
-/* x0 = the end of the RLP of the integer x1, written at x0: big-endian with no leading zero byte. A leaf; uses x2-x4. */
+/* Encode a uint64 in the fixed header output. Zero denotes the empty
+ * string, and integers 1 through 127 are already their own encodings. */
 LOCAL_FUNCTION lantern_rlp_uint
     UNWIND_END_PROLOGUE
-    cbz     x1, 1f
-    cmp     x1, #0x80
+    ldr     x9, [x0]
+    mov     x10, #128
+    mov     x11, #1
+    add     x12, x1, #23
+    cmp     x9, #128
     b.hs    2f
-    strb    w1, [x0], #1                    /* below 0x80: the byte itself */
-    ret
-1:  mov     w2, #0x80                       /* 0: the empty string */
-    strb    w2, [x0], #1
-    ret
-2:  clz     x2, x1                          /* n: the bytes of the integer */
-    mov     x3, #71
-    sub     x2, x3, x2
-    lsr     x2, x2, #3
-    add     x3, x2, #0x80
-    strb    w3, [x0], #1
-3:  sub     x2, x2, #1
-    lsl     x3, x2, #3
-    lsr     x4, x1, x3
-    strb    w4, [x0], #1
-    cbnz    x2, 3b
+    cbz     x9, 3f
+    add     x10, x9, xzr
+    b       3f
+2:  strb    w9, [x12]
+    sub     x12, x12, #1
+    add     x11, x11, #1
+    add     x10, x10, #1
+    lsr     x9, x9, #8
+    cbnz    x9, 2b
+3:  strb    w10, [x12]
+    str     x11, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_rlp_uint
+
+/* Reuse the execution header's request, result and saved cursor slots. */
+.macro APPEND_RLP_UINT
+    str     x1, [sp, #(L + 160)]
+    str     x0, [sp, #(L + 160 + 40)]
+    add     x0, sp, #(L + 160)
+    add     x1, sp, #(L + 160 + 16)
+    bl      lantern_rlp_uint
+    ldr     x9, [sp, #(L + 160 + 16)]
+    ldr     x0, [sp, #(L + 160 + 40)]
+    add     x10, sp, #(L + 160 + 40)
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
+    mov     x0, x11
+.endm
 
 /* x0 = the end of the RLP of the little-endian Uint256 at x1, written at x0. A leaf; uses x2-x4. */
 LOCAL_FUNCTION lantern_rlp_uint256
@@ -484,7 +503,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
 .macro RLP_U64 off
     mov     x0, x27
     ldr     x1, [x19, #(\off)]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     x27, x0
 .endm
 
@@ -565,17 +584,17 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     add     x27, x27, #1                    /* rlp_encode([index, validator_index, address, amount]) */
     mov     x0, x27
     ldr     x1, [x9, #Withdrawal_index]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     ldp     x9, x10, [sp, #(L + 64)]
     ldr     x1, [x9, #Withdrawal_validator_index]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     ldp     x9, x10, [sp, #(L + 64)]
     add     x1, x9, #Withdrawal_address
     mov     x2, #20
     bl      lantern_rlp_string
     ldp     x9, x10, [sp, #(L + 64)]
     ldr     x1, [x9, #Withdrawal_amount]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     x14, x0
     mov     x0, x27
     sub     x1, x14, x27
@@ -705,7 +724,7 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     x2, #256
     bl      lantern_rlp_string
     mov     x1, #0                          /* difficulty 0 */
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     x27, x0
     RLP_U64 ExecutionPayload_block_number
     RLP_U64 ExecutionPayload_gas_limit
