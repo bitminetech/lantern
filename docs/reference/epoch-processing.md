@@ -2699,24 +2699,31 @@ lantern_get_builder_payment_quorum_threshold(state, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the quorum.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
-- `LANTERN_INVALID_OVERFLOW`: the product passes 2^64 - 1.
+- `LANTERN_OK` (`0`) with the quorum in Gwei in `out`.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch extent is less than `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if scratch is sufficient and the sum of active effective balances exceeds the largest `u64`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Use Gloas and the linked preset. Supply `state` and `scratch` as required by [the active balance helper](helpers.md#function-lantern_get_total_active_balance). Their headers must match independently established accessible extents. The scratch header needs eight bytes even when capacity is insufficient.
+- Supply an eight-byte writable output. Align all spans to eight bytes and keep them within the address space. Separate writable spans from other arguments, the stack, code and constants. Keep inputs outside the stack.
+- Maintain the core calling convention, permissions and exclusive access to writable spans until return. Concurrent callers may share immutable inputs.
+- Treat all argument addresses, code placement, stack geometry, scratch capacity and public active-balance fields as disclosable. The instruction path, memory addresses, status and result may reveal them. The caller controls invocation timing and result disclosure.
+
+### Function does
+
+- Calls `lantern_get_total_active_balance` with a private stack result. Propagates either failure without changing any output byte.
+- On success, divides the balance by the preset's slots per epoch, multiplies by six and divides by ten. Both divisions round down. The product fits in a `u64` because both presets have at least eight slots per epoch.
+- Preserves the state and scratch. Prior output contents and scratch bytes beyond the header do not affect the result.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call, retains a pointer or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
-- Scratch: S(1).
+- Uses 112 bytes of its own stack on each ISA, including the x86-64 return address. The peak including callees is 232 bytes on x86-64, 176 on ARM64 and 240 on RISC-V.
+- Scratch capacity `S(1)` rules out a short-buffer return.
 
 ### ABI
 
@@ -2724,6 +2731,13 @@ lantern_get_builder_payment_quorum_threshold(state, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_builder_payment_quorum_threshold` in the object of gloas, with `_` before it on macOS; `lantern_get_builder_payment_quorum_threshold` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `scratch`, `out`.
+
+### Proofs
+
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_get_builder_payment_quorum_threshold/Equal.lean) adds at most 34 instructions to the active balance helper’s bound.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_get_builder_payment_quorum_threshold/Equal.lean) adds at most 36 instructions to the active balance helper’s bound.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_builder_payment_quorum_threshold/Equal.lean) adds at most 40 instructions to the active balance helper’s bound.
+- The proofs follow the call through the active balance helper to the current epoch and epoch-at-slot computations. They include stack restoration, error propagation, visible data accesses and the sequence of instruction addresses.
 
 ## Function `lantern_process_ptc_window`
 

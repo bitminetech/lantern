@@ -90,6 +90,7 @@ import LanternModels.ARM64.lantern_get_block_rootImage
 import LanternModels.ARM64.lantern_get_block_root_at_slotImage
 import LanternModels.ARM64.lantern_get_builder_balance_after_withdrawalsImage
 import LanternModels.ARM64.lantern_get_builder_bid_limitImage
+import LanternModels.ARM64.lantern_get_builder_payment_quorum_thresholdImage
 import LanternModels.ARM64.lantern_get_committee_indicesImage
 import LanternModels.ARM64.lantern_get_current_epochImage
 import LanternModels.ARM64.lantern_get_current_slotImage
@@ -301,6 +302,20 @@ import LanternProofs.ARM64.BalanceChurn.Return
 import LanternProofs.ARM64.BalanceChurn.Steps
 import LanternProofs.ARM64.BalanceChurn.Trace
 import LanternProofs.ARM64.BalanceChurn.Witness
+import LanternProofs.ARM64.BuilderPaymentQuorum.Compute
+import LanternProofs.ARM64.BuilderPaymentQuorum.Enter
+import LanternProofs.ARM64.BuilderPaymentQuorum.Epilogue
+import LanternProofs.ARM64.BuilderPaymentQuorum.Equal
+import LanternProofs.ARM64.BuilderPaymentQuorum.Frame
+import LanternProofs.ARM64.BuilderPaymentQuorum.Invoke
+import LanternProofs.ARM64.BuilderPaymentQuorum.Last
+import LanternProofs.ARM64.BuilderPaymentQuorum.Load
+import LanternProofs.ARM64.BuilderPaymentQuorum.Pre
+import LanternProofs.ARM64.BuilderPaymentQuorum.Program
+import LanternProofs.ARM64.BuilderPaymentQuorum.Return
+import LanternProofs.ARM64.BuilderPaymentQuorum.Steps
+import LanternProofs.ARM64.BuilderPaymentQuorum.Trace
+import LanternProofs.ARM64.BuilderPaymentQuorum.Witness
 import LanternProofs.ARM64.CommitteeFind
 import LanternProofs.ARM64.CommitteeFraction
 import LanternProofs.ARM64.ConcatWithdrawals
@@ -556,6 +571,7 @@ import LanternProofs.ARM64.lantern_get_block_root.Equal
 import LanternProofs.ARM64.lantern_get_block_root_at_slot.Equal
 import LanternProofs.ARM64.lantern_get_builder_balance_after_withdrawals.Equal
 import LanternProofs.ARM64.lantern_get_builder_bid_limit.Equal
+import LanternProofs.ARM64.lantern_get_builder_payment_quorum_threshold.Equal
 import LanternProofs.ARM64.lantern_get_committee_indices.Equal
 import LanternProofs.ARM64.lantern_get_current_epoch.Equal
 import LanternProofs.ARM64.lantern_get_current_slot.Equal

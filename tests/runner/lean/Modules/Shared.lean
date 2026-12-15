@@ -45,6 +45,7 @@ import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
 import LanternReference.BlockScratch
 import LanternReference.BuilderFind
+import LanternReference.BuilderPaymentQuorum
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
@@ -238,6 +239,7 @@ import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
+import LanternReference.QuorumCall
 import LanternReference.RecordRoom
 import LanternReference.RequestsRoom
 import LanternReference.RlpHead

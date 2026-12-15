@@ -1157,6 +1157,18 @@ def cpuStep (s : CPU) : instruction → CPU
       cpuPut (cpuAdvance s 4) 5#5 (BitVec.ofNat 64 (((s.reg 7#5).toNat * (s.reg 6#5).toNat) % 2^64))
   | .Make_instruction_S (.STORE (0#12, .Regidx 5#5, .Regidx 13#5, 8)) =>
       { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 13#5) (s.reg 5#5) }
+  -- Instructions in the Gloas builder quorum caller.
+  | .Make_instruction_C (.C_BNEZ (17#8, .Cregidx 2#3)) =>
+      { s with pc := if s.reg 10#5 ≠ 0#64 then s.pc + 34#64 else (cpuAdvance s 2).pc }
+  | .Make_instruction_S (.SHIFTIOP (sh, .Regidx 5#5, .Regidx 5#5, .SRLI)) =>
+      cpuPut (cpuAdvance s 4) 5#5 (s.reg 5#5 >>> sh.toNat)
+  | .Make_instruction_M (.MUL (.Regidx 6#5, .Regidx 5#5, .Regidx rd, op)) =>
+      cpuPut (cpuAdvance s 4) rd (mult_to_bits_half (l := 64) op.signed_rs1 op.signed_rs2
+        (s.reg 5#5) (s.reg 6#5) op.result_part)
+  | .Make_instruction_B (.BTYPE (imm13, .Regidx 0#5, .Regidx 7#5, .BNE)) =>
+      { s with pc := if s.reg 7#5 ≠ 0#64 then s.pc + imm13.signExtend 64 else (cpuAdvance s 4).pc }
+  | .Make_instruction_S (.STORE (0#12, .Regidx 5#5, .Regidx 9#5, 8)) =>
+      { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 9#5) (s.reg 5#5) }
   | i => _root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.stepCPU i s
 
 def isCall : instruction → Bool
