@@ -619,17 +619,30 @@ LOCAL_FUNCTION lantern_app_path
     LEAVE 0
 END_FUNCTION lantern_app_path
 
-/* The path of the log line: the bytes of APP_PATH, as far as they fit. */
+/* Append a path directly. Even an overlong path count is first bounded
+ * by the space left in the line, at most 512 of the 4096 path bytes. */
 LOCAL_FUNCTION lantern_app_line_path
-    FRAME 0
-    ADDQ    x9, x19, APP_PATH
-    add     x0, x9, #24
-    ldr     x1, [x9, #16]
-    mov     x10, #APP_PATH_MAX
-    cmp     x1, x10
-    csel    x1, x1, x10, ls
-    APP_LINE_TEXT
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #16]
+    ldr     x11, [x1]
+    mov     x10, #APP_LINE_MAX
+    sub     x10, x10, x11
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    cbz     x9, 9f
+    ldr     x12, [x0, #8]
+    add     x0, x0, x12
+    add     x10, x11, x9
+    str     x10, [x1]
+    add     x1, x1, x11
+1:  ldrb    w12, [x0]
+    strb    w12, [x1, #8]
+    add     x0, x0, #1
+    add     x1, x1, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_path
 
 /* The file at APP_PATH, read into APP_FILE: x0 = 0, or 2 after a line on the standard error. */
@@ -645,6 +658,8 @@ LOCAL_FUNCTION lantern_app_read
     ADDRESS x0, app_m_read
     mov     x1, #app_m_read_len
     APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
@@ -755,6 +770,8 @@ LOCAL_FUNCTION lantern_app_checkpoint
 90: bl      lantern_app_file_free                   /* <path>: too short */
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_short
     mov     x1, #app_m_short_len
@@ -836,6 +853,8 @@ LOCAL_FUNCTION lantern_app_start
     cbz     x20, 1f
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* <path>: faulty line <n> */
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_line
     mov     x1, #app_m_line_len
@@ -875,6 +894,8 @@ LOCAL_FUNCTION lantern_app_start
     b.hs    2f
 121: ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_short
     mov     x1, #app_m_short_len
@@ -2108,6 +2129,8 @@ LOCAL_FUNCTION lantern_app_db_custody
     ADDRESS x0, app_m_write
     mov     x1, #app_m_write_len
     APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
@@ -2299,6 +2322,8 @@ LOCAL_FUNCTION lantern_app_db_write
     ADDRESS x0, app_m_write
     mov     x1, #app_m_write_len
     APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
@@ -3056,6 +3081,8 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS x0, app_m_write
     mov     x1, #app_m_write_len
     APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
@@ -4066,6 +4093,8 @@ LOCAL_FUNCTION lantern_app_engine_conf
 92: bl      lantern_app_file_free                   /* <path>: not 32 bytes in hex */
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_hex
     mov     x1, #app_m_hex_len

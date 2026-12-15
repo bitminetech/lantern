@@ -672,17 +672,32 @@ LOCAL_FUNCTION lantern_app_path
     LEAVE 0
 END_FUNCTION lantern_app_path
 
-/* The path of the log line: the bytes of APP_PATH, as far as they fit. */
+/* Append a path directly. Even an overlong path count is first bounded
+ * by the space left in the line, at most 512 of the 4096 path bytes. */
 LOCAL_FUNCTION lantern_app_line_path
-    FRAME 0
-    lea     APP_PATH(%rbx), %rax
-    lea     24(%rax), %rdi
-    mov     16(%rax), %rsi
-    cmp     $APP_PATH_MAX, %rsi
-    jbe     1f
-    mov     $APP_PATH_MAX, %esi
-1:  APP_LINE_TEXT
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     16(%rdi), %rax
+    mov     (%rsi), %r8
+    mov     $APP_LINE_MAX, %ecx
+    sub     %r8, %rcx
+    cmp     %rcx, %rax
+    cmova   %rcx, %rax
+    test    %rax, %rax
+    jz      9f
+    mov     8(%rdi), %rcx
+    add     %rcx, %rdi
+    mov     %rax, %rcx
+    add     %r8, %rcx
+    mov     %rcx, (%rsi)
+    add     %r8, %rsi
+1:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rsi)
+    add     $1, %rdi
+    add     $1, %rsi
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_path
 
 /* The file at APP_PATH, read into APP_FILE: rax = 0, or 2 after a line on the standard error. */
@@ -698,6 +713,8 @@ LOCAL_FUNCTION lantern_app_read
     ADDRESS %rdi, app_m_read
     mov     $app_m_read_len, %esi
     APP_LINE_TEXT
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
@@ -812,6 +829,8 @@ LOCAL_FUNCTION lantern_app_checkpoint
 90: call    lantern_app_file_free                   # <path>: too short
     lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_short
     mov     $app_m_short_len, %esi
@@ -909,6 +928,8 @@ LOCAL_FUNCTION lantern_app_start
     jz      1f
     lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # <path>: faulty line <n>
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_line
     mov     $app_m_line_len, %esi
@@ -950,6 +971,8 @@ LOCAL_FUNCTION lantern_app_start
     jae     2f
 121: lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_short
     mov     $app_m_short_len, %esi
@@ -2231,6 +2254,8 @@ LOCAL_FUNCTION lantern_app_db_custody
     ADDRESS %rdi, app_m_write
     mov     $app_m_write_len, %esi
     APP_LINE_TEXT
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
@@ -2406,6 +2431,8 @@ LOCAL_FUNCTION lantern_app_db_write
     ADDRESS %rdi, app_m_write
     mov     $app_m_write_len, %esi
     APP_LINE_TEXT
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
@@ -3187,6 +3214,8 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS %rdi, app_m_write
     mov     $app_m_write_len, %esi
     APP_LINE_TEXT
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
@@ -4231,6 +4260,8 @@ LOCAL_FUNCTION lantern_app_engine_conf
 92: call    lantern_app_file_free                   # <path>: not 32 bytes in hex
     lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start
+    lea     APP_PATH(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_path
     ADDRESS %rdi, app_m_hex
     mov     $app_m_hex_len, %esi

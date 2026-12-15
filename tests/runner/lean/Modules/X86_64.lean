@@ -17,6 +17,7 @@ import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_hex_digitImage
 import LanternModels.X86_64.lantern_app_ipv4Image
 import LanternModels.X86_64.lantern_app_line_clearImage
+import LanternModels.X86_64.lantern_app_line_pathImage
 import LanternModels.X86_64.lantern_app_line_startImage
 import LanternModels.X86_64.lantern_app_line_textImage
 import LanternModels.X86_64.lantern_app_met_slotImage
@@ -238,6 +239,8 @@ import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
 import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.AppIpv4
+import LanternProofs.X86_64.AppLinePath
+import LanternProofs.X86_64.AppLinePath.Program
 import LanternProofs.X86_64.AppLineText
 import LanternProofs.X86_64.AppLineText.Program
 import LanternProofs.X86_64.AppNameIs
@@ -349,6 +352,7 @@ import LanternProofs.X86_64.lantern_app_fork.Steps
 import LanternProofs.X86_64.lantern_app_hex_digit.Equal
 import LanternProofs.X86_64.lantern_app_ipv4.Equal
 import LanternProofs.X86_64.lantern_app_line_clear.Equal
+import LanternProofs.X86_64.lantern_app_line_path.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
 import LanternProofs.X86_64.lantern_app_line_text.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal

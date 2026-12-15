@@ -198,6 +198,8 @@ import Registered.RISCV64.lantern_db_drop_sidecars.Statement
 import Registered.RISCV64.lantern_db_drop_sidecars.Axioms
 import Registered.RISCV64.lantern_app_line_text.Statement
 import Registered.RISCV64.lantern_app_line_text.Axioms
+import Registered.RISCV64.lantern_app_line_path.Statement
+import Registered.RISCV64.lantern_app_line_path.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement

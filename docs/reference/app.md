@@ -3441,27 +3441,53 @@ Adds the path of APP_PATH to the log line.
 ### Signature
 
 ```
-lantern_app_line_path()
+lantern_app_line_path(path, line) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `path` | input | the 4120-byte App path buffer, including its ByteList header |
+| `line` | state | u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion, including an empty or truncated append.
+
+### Caller must
+
+- Supply two disjoint, 8-byte aligned buffers with nonwrapping ranges. The path buffer has a size of 4120 at offset 0 and a payload offset of 24 at offset 8. The path count at offset 16 may be any u64, including the overlong marker 4097. The entire payload must be readable.
+- Provide a writable 520-byte line with a length at most 512. The App lends its log ByteList from the length word onward.
 
 ### Function does
 
-- The bytes of `APP_PATH` join the log line, as far as they fit.
+- Limit the path count to the 4096-byte payload and append the prefix that fits in the line. Since the room is at most 512 bytes, bounding the count by that room also enforces the path limit.
+- Increase the line length by the number of bytes copied. Preserve the old prefix and all bytes beyond the new end. The path and line lengths are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_line_path`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
+- Argument order: `path`, `line`.
+
+### Reference
+
+- [ETHLIB decoding and bounded append](../../lean/Reference/LanternReference/AppLinePath.lean)
+
+### Proofs
+
+- `equal` covers the append, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_path/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_path/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_path/Statement.lean).
 
 ## Function `lantern_app_line_start`
 
@@ -3594,6 +3620,14 @@ lantern_app_line_text(bytes, slice, line) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12; rax, rcx, rdx, rdi, r8; a0, a2, t0 to t3.
 - Argument order: `bytes`, `slice`, `line`.
+
+### Reference
+
+- [ETHLIB decoding and bounded append](../../lean/Reference/LanternReference/AppLineText.lean)
+
+### Proofs
+
+- `equal` covers the append, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_text/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_text/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_text/Statement.lean).
 
 ## Function `lantern_app_line_to`
 

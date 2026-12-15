@@ -17,6 +17,7 @@ import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_hex_digitImage
 import LanternModels.RISCV64.lantern_app_ipv4Image
 import LanternModels.RISCV64.lantern_app_line_clearImage
+import LanternModels.RISCV64.lantern_app_line_pathImage
 import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_line_textImage
 import LanternModels.RISCV64.lantern_app_met_slotImage
@@ -250,6 +251,9 @@ import LanternProofs.RISCV64.AppHandle.Replay
 import LanternProofs.RISCV64.AppIpv4
 import LanternProofs.RISCV64.AppIpv4.Program
 import LanternProofs.RISCV64.AppIpv4.Replay
+import LanternProofs.RISCV64.AppLinePath
+import LanternProofs.RISCV64.AppLinePath.Program
+import LanternProofs.RISCV64.AppLinePath.Replay
 import LanternProofs.RISCV64.AppLineText
 import LanternProofs.RISCV64.AppLineText.Program
 import LanternProofs.RISCV64.AppLineText.Replay
@@ -488,6 +492,7 @@ import LanternProofs.RISCV64.lantern_app_ipv4.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Program
 import LanternProofs.RISCV64.lantern_app_line_clear.Replay
+import LanternProofs.RISCV64.lantern_app_line_path.Equal
 import LanternProofs.RISCV64.lantern_app_line_start.Equal
 import LanternProofs.RISCV64.lantern_app_line_start.Program
 import LanternProofs.RISCV64.lantern_app_line_start.Replay

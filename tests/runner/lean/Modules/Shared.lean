@@ -18,6 +18,7 @@ import LanternReference.AppHandle
 import LanternReference.AppHexDigit
 import LanternReference.AppIpv4
 import LanternReference.AppLineClear
+import LanternReference.AppLinePath
 import LanternReference.AppLineStart
 import LanternReference.AppLineText
 import LanternReference.AppMetSlot
