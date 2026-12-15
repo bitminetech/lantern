@@ -5799,6 +5799,25 @@ END_FUNCTION lantern_produce_add_signature
 
 /* ---------------------------------------------------------------- produceBlockV3: the builder's bid */
 
+/* Compare two aligned 32-byte keys. The third argument receives 1 on mismatch. */
+LOCAL_FUNCTION lantern_produce_differ
+    UNWIND_END_PROLOGUE
+    xor     %ecx, %ecx
+1:  mov     (%rdi,%rcx), %rax
+    cmp     (%rsi,%rcx), %rax
+    jne     9f
+    add     $8, %rcx
+    cmp     $32, %rcx
+    jb      1b
+    xor     %eax, %eax
+    mov     %rax, (%rdx)
+    ret
+9:  mov     $1, %eax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
+END_FUNCTION lantern_produce_differ
+
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
 /* BuilderBid's SSZ: value and pubkey after the offsets of its variable fields */
 .if FORK >= FORK_ELECTRA
@@ -5873,14 +5892,23 @@ SPEC_FUNCTION node_produce_bid
     NE32    %rax, %rcx, 96f
     mov     (%r12), %rcx
     mov     S7(%rsp), %rax
-    mov     EPH_FEE_RECIPIENT(%rax), %rdx
-    cmp     PRODUCE_FEE(%rcx), %rdx
-    jne     96f
-    mov     (EPH_FEE_RECIPIENT + 8)(%rax), %rdx
-    cmp     (PRODUCE_FEE + 8)(%rcx), %rdx
-    jne     96f
+    /* Stage both fee recipients in the as-yet unused signing workspace. */
+    lea     (L + 144)(%rsp), %rdi
+    lea     (L + 176)(%rsp), %rsi
+    movdqu  EPH_FEE_RECIPIENT(%rax), %xmm0
+    movdqu  %xmm0, (%rdi)
     mov     (EPH_FEE_RECIPIENT + 16)(%rax), %edx
-    cmp     (PRODUCE_FEE + 16)(%rcx), %edx
+    mov     %rdx, 16(%rdi)
+    movq    $0, 24(%rdi)
+    movdqu  PRODUCE_FEE(%rcx), %xmm0
+    movdqu  %xmm0, (%rsi)
+    mov     (PRODUCE_FEE + 16)(%rcx), %edx
+    mov     %rdx, 16(%rsi)
+    movq    $0, 24(%rsi)
+    lea     (L + 304)(%rsp), %rdx
+    call    lantern_produce_differ
+    mov     (L + 304)(%rsp), %rax
+    test    %rax, %rax
     jne     96f
     movl    $DOMAIN_APPLICATION_BUILDER, (L + 136)(%rsp)    # compute_domain(DOMAIN_APPLICATION_BUILDER): GENESIS_FORK_VERSION, a zero root
     xorps   %xmm0, %xmm0

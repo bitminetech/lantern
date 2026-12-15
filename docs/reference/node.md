@@ -12508,44 +12508,60 @@ lantern_produce_copy_bits(bits, aggregate, cursor) -> cursor
 
 ## Function `lantern_produce_differ`
 
-Whether two byte strings differ.
+Compare two roots or two execution addresses in the builder bid checks.
 
 ### Signature
 
 ```
-lantern_produce_differ(a, b, n) -> flag
+lantern_produce_differ(left, right, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `a` | input | `n` bytes |
-| `b` | input | `n` bytes |
-| `n` | input | u64 in a register |
+| `left` | input | pointer to a 32-byte comparison key |
+| `right` | input | pointer to a 32-byte comparison key |
+| `out` | output | pointer to a little-endian u64 flag |
+
+### Returns
+
+- Returns `LANTERN_OK` (0) for both outcomes.
+
+### Caller must
+
+- Align each buffer to 8 bytes. Provide stable readable inputs and an
+  exclusively writable output word disjoint from the inputs, code and
+  return address. The inputs may overlap. All bytes are public.
+- Use all 32 bytes of each root. For a fee recipient, copy its 20 bytes
+  in order and append twelve zero bytes. Stage unaligned SSZ fields in
+  aligned storage before calling.
 
 ### Function does
 
-- Returns 0 when the bytes are the same, else 1; any alignment.
+- Writes 0 when the keys are equal and 1 when they differ. The first
+  unequal eight-byte word determines the result.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Writes outside the output word or retains a pointer.
+
+### Effects
+
+- Transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_produce_differ`, local to its object. Only RISC-V have it.
+- Symbol: `lantern_produce_differ`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It is on ARM64 and RISC-V.
-- Registers it changes, on RISC-V: a0 to a2, t0, t1.
-- Argument order: `a`, `b`, `n`.
+- Registers it changes, on ARM64: x0, x9 to x11 and flags.
+- Argument order: `left`, `right`, `out`.
 
 ## Function `lantern_produce_health`
 

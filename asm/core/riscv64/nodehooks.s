@@ -5716,20 +5716,31 @@ END_FUNCTION lantern_produce_add_signature
 
 /* ---------------------------------------------------------------- produceBlockV3: the builder's bid */
 
-/* a0 = 0 when the a2 bytes at a0 and at a1 are the same, else 1; any alignment. Uses t0, t1. */
+/* Compare two aligned 32-byte keys. The third argument receives 1 on mismatch. */
 LOCAL_FUNCTION lantern_produce_differ
     UNWIND_END_PROLOGUE
-1:  beqz    a2, 8f
-    lbu     t0, 0(a0)
-    lbu     t1, 0(a1)
+    .option push
+    .option norvc
+    li      t2, 0
+1:  add     t0, a0, t2
+    ld      t0, 0(t0)
+    add     t1, a1, t2
+    ld      t1, 0(t1)
     bne     t0, t1, 9f
-    addi    a0, a0, 1
-    addi    a1, a1, 1
-    addi    a2, a2, -1
-    j       1b
-8:  li      a0, 0
+    addi    t2, t2, 8
+    li      t0, 32
+    bltu    t2, t0, 1b
+    li      t0, 0
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
-9:  li      a0, 1
+    .option push
+    .option norvc
+9:  li      t0, 1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_produce_differ
 
@@ -5769,7 +5780,7 @@ END_FUNCTION lantern_produce_differ
  * alignment. Locals: L a JsonFault (128), L+128 the epoch, L+136 the domain type, L+144 the domain
  * (32), L+176 the time, L+184 the signing root after a ByteList header (56), L+240 a mix or the
  * blob parameters (32), L+272 a zero root, then a root (32), L+320 the pubkey (48), L+368 the
- * signature (96).
+ * signature (96). Comparisons reuse L+320 and L+352 outside the signature check.
  */
 SPEC_FUNCTION node_produce_bid
     ENTER 496
@@ -5802,14 +5813,50 @@ SPEC_FUNCTION node_produce_bid
     add     a1, s1, t0
     ADDQ    a1, a1, ExecutionPayloadHeader_block_hash
     mv      a0, s7
-    li      a2, 32
+    addi    t0, sp, (L + 320)
+    addi    t1, sp, (L + 352)
+    li      t2, 32
+71: lbu     t3, 0(a0)
+    lbu     t4, 0(a1)
+    sb      t3, 0(t0)
+    sb      t4, 0(t1)
+    addi    a0, a0, 1
+    addi    a1, a1, 1
+    addi    t0, t0, 1
+    addi    t1, t1, 1
+    addi    t2, t2, -1
+    bnez    t2, 71b
+    addi    a0, sp, (L + 320)
+    addi    a1, sp, (L + 352)
+    addi    a2, sp, (L + 304)
     call    lantern_produce_differ
+    ld      a0, (L + 304)(sp)
     bnez    a0, 96f
     ld      a1, 0(s3)
     addi    a1, a1, PRODUCE_FEE
     addi    a0, s7, EPH_FEE_RECIPIENT
-    li      a2, 20
+    addi    t0, sp, (L + 320)
+    addi    t1, sp, (L + 352)
+    sd      zero, 16(t0)
+    sd      zero, 24(t0)
+    sd      zero, 16(t1)
+    sd      zero, 24(t1)
+    li      t2, 20
+71: lbu     t3, 0(a0)
+    lbu     t4, 0(a1)
+    sb      t3, 0(t0)
+    sb      t4, 0(t1)
+    addi    a0, a0, 1
+    addi    a1, a1, 1
+    addi    t0, t0, 1
+    addi    t1, t1, 1
+    addi    t2, t2, -1
+    bnez    t2, 71b
+    addi    a0, sp, (L + 320)
+    addi    a1, sp, (L + 352)
+    addi    a2, sp, (L + 304)
     call    lantern_produce_differ
+    ld      a0, (L + 304)(sp)
     bnez    a0, 96f
     li      t0, DOMAIN_APPLICATION_BUILDER  # compute_domain(DOMAIN_APPLICATION_BUILDER): GENESIS_FORK_VERSION, a zero root
     sw      t0, (L + 136)(sp)
@@ -5869,8 +5916,24 @@ SPEC_FUNCTION node_produce_bid
     bnez    a0, 99f
     addi    a0, s7, EPH_PREV_RANDAO
     addi    a1, sp, (L + 240)
-    li      a2, 32
+    addi    t0, sp, (L + 320)
+    addi    t1, sp, (L + 352)
+    li      t2, 32
+71: lbu     t3, 0(a0)
+    lbu     t4, 0(a1)
+    sb      t3, 0(t0)
+    sb      t4, 0(t1)
+    addi    a0, a0, 1
+    addi    a1, a1, 1
+    addi    t0, t0, 1
+    addi    t1, t1, 1
+    addi    t2, t2, -1
+    bnez    t2, 71b
+    addi    a0, sp, (L + 320)
+    addi    a1, sp, (L + 352)
+    addi    a2, sp, (L + 304)
     call    lantern_produce_differ
+    ld      a0, (L + 304)(sp)
     bnez    a0, 96f
     ADDQ    a0, s1, BeaconState_genesis_time
     ADDQ    a1, s1, BeaconState_slot
@@ -5902,8 +5965,24 @@ SPEC_FUNCTION node_produce_bid
     bnez    a0, 98f
     addi    a0, s7, EPH_WITHDRAWALS_ROOT
     addi    a1, sp, (L + 272)
-    li      a2, 32
+    addi    t0, sp, (L + 320)
+    addi    t1, sp, (L + 352)
+    li      t2, 32
+71: lbu     t3, 0(a0)
+    lbu     t4, 0(a1)
+    sb      t3, 0(t0)
+    sb      t4, 0(t1)
+    addi    a0, a0, 1
+    addi    a1, a1, 1
+    addi    t0, t0, 1
+    addi    t1, t1, 1
+    addi    t2, t2, -1
+    bnez    t2, 71b
+    addi    a0, sp, (L + 320)
+    addi    a1, sp, (L + 352)
+    addi    a2, sp, (L + 304)
     call    lantern_produce_differ
+    ld      a0, (L + 304)(sp)
     bnez    a0, 96f
 .endif
 .if FORK >= FORK_DENEB
@@ -9407,8 +9486,24 @@ LOCAL_FUNCTION lantern_publish_blinded_transition
     add     t0, t0, t1
     addi    a0, t0, 48
     addi    a1, sp, (L + 80)
-    li      a2, 32
+    addi    t0, sp, (L + 0)
+    addi    t1, sp, (L + 32)
+    li      t2, 32
+71: lbu     t3, 0(a0)
+    lbu     t4, 0(a1)
+    sb      t3, 0(t0)
+    sb      t4, 0(t1)
+    addi    a0, a0, 1
+    addi    a1, a1, 1
+    addi    t0, t0, 1
+    addi    t1, t1, 1
+    addi    t2, t2, -1
+    bnez    t2, 71b
+    addi    a0, sp, (L + 0)
+    addi    a1, sp, (L + 32)
+    addi    a2, sp, (L + 64)
     call    lantern_produce_differ
+    ld      a0, (L + 64)(sp)
     bnez    a0, 95f
     li      a0, LANTERN_OK
 99: LEAVE 112

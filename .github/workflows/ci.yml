@@ -156,6 +156,7 @@ jobs:
           python3 -I tests/generator/seen_root_room.py "$vectors/seen-root-room.csv"
           python3 -I tests/generator/app_line_clear.py "$vectors/app-line-clear.csv"
           python3 -I tests/generator/app_line_start.py "$vectors/app-line-start.csv"
+          python3 -I tests/generator/produce_differ.py "$vectors/produce-differ.csv"
           python3 -I tests/generator/produce_att_bits.py "$vectors/produce-att-bits.csv"
           python3 -I tests/generator/upgrade_deposit_count.py "$vectors/upgrade-deposit-count.csv"
           python3 -I tests/generator/committee_find.py "$vectors/committee-find.csv"
@@ -229,6 +230,7 @@ jobs:
           sh tests/runner/seen_root_room_reference.sh "$vectors/seen-root-room.csv" > "$vectors/seen-root-room-reference.txt"
           sh tests/runner/app_line_clear_reference.sh "$vectors/app-line-clear.csv" > "$vectors/app-line-clear-reference.txt"
           sh tests/runner/app_line_start_reference.sh "$vectors/app-line-start.csv" > "$vectors/app-line-start-reference.txt"
+          sh tests/runner/produce_differ_reference.sh "$vectors/produce-differ.csv" > "$vectors/produce-differ-reference.txt"
           sh tests/runner/produce_att_bits_reference.sh "$vectors/produce-att-bits.csv" > "$vectors/produce-att-bits-reference.txt"
           sh tests/runner/upgrade_deposit_count_reference.sh "$vectors/upgrade-deposit-count.csv" > "$vectors/upgrade-deposit-count-reference.txt"
           sh tests/runner/committee_find_reference.sh "$vectors/committee-find.csv" > "$vectors/committee-find-reference.txt"
@@ -293,8 +295,8 @@ jobs:
           sh tests/runner/node_eth1_reach_reference.sh "$vectors/node-eth1-reach.csv" > "$vectors/node-eth1-reach-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
           sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt produce-att-bits.csv produce-att-bits-reference.txt upgrade-deposit-count.csv upgrade-deposit-count-reference.txt committee-find.csv committee-find-reference.txt payload-vote.csv payload-vote-reference.txt block-scratch.csv block-scratch-reference.txt produce-bid-parts.csv produce-bid-parts-reference.txt validator-room.csv validator-room-reference.txt requests-room.csv requests-room-reference.txt parent-room.csv parent-room-reference.txt ptc-at.csv ptc-at-reference.txt node-protocol.csv node-protocol-reference.txt trie-hp.csv trie-hp-reference.txt trie-key.csv trie-key-reference.txt app-db-record.csv app-db-record-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt app-handle.csv app-handle-reference.txt app-connection-slot.csv app-connection-slot-reference.txt word-helpers.csv word-helpers-reference.txt node-find-handle.csv node-find-handle-reference.txt node-stream-list.csv node-stream-list-reference.txt upgrade-builder-count.csv upgrade-builder-count-reference.txt e1-close.csv e1-close-reference.txt node-peer-serves.csv node-peer-serves-reference.txt e1-abi-check.csv e1-abi-check-reference.txt e1-qty.csv e1-qty-reference.txt e1-hex.csv e1-hex-reference.txt rlp-uint256.csv rlp-uint256-reference.txt rlp-uint.csv rlp-uint-reference.txt rlp-header.csv rlp-header-reference.txt node-aggregate.csv node-aggregate-reference.txt node-eth1-snapshot-size.csv node-eth1-snapshot-size-reference.txt seen-floors.csv seen-floors-reference.txt add-deltas.csv add-deltas-reference.txt node-p2p-left.csv node-p2p-left-reference.txt node-new-checkpoint.csv node-new-checkpoint-reference.txt db-insert.csv db-insert-reference.txt seen-add-root.csv seen-add-root-reference.txt append-withdrawal.csv append-withdrawal-reference.txt append-address-withdrawal.csv append-address-withdrawal-reference.txt app-space.csv app-space-reference.txt verify-attestation-payload-status.csv verify-attestation-payload-status-reference.txt node-peer-room.csv node-peer-room-reference.txt committee-fraction.csv committee-fraction-reference.txt app-decimal.csv app-decimal-reference.txt e1v-match.csv e1v-match-reference.txt db-word.csv db-word-reference.txt record-room.csv record-room-reference.txt find-node.csv find-node-reference.txt seen-find-header.csv seen-find-header-reference.txt node-out-count.csv node-out-count-reference.txt app-name-is.csv app-name-is-reference.txt node-recon-count.csv node-recon-count-reference.txt seen-find-root.csv seen-find-root-reference.txt pubkey-lookup.csv pubkey-lookup-reference.txt root-lookup.csv root-lookup-reference.txt node-column-count.csv node-column-count-reference.txt produce-room.csv produce-room-reference.txt consensus-equality.csv consensus-equality-reference.txt gossip-limits.csv gossip-limits-reference.txt node-segment-end.csv node-segment-end-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/produce-att-bits-reference.txt" "$vectors/upgrade-deposit-count-reference.txt" "$vectors/committee-find-reference.txt" "$vectors/payload-vote-reference.txt" "$vectors/block-scratch-reference.txt" "$vectors/produce-bid-parts-reference.txt" "$vectors/validator-room-reference.txt" "$vectors/requests-room-reference.txt" "$vectors/parent-room-reference.txt" "$vectors/ptc-at-reference.txt" "$vectors/node-protocol-reference.txt" "$vectors/trie-hp-reference.txt" "$vectors/trie-key-reference.txt" "$vectors/app-db-record-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/app-handle-reference.txt" "$vectors/app-connection-slot-reference.txt" "$vectors/word-helpers-reference.txt" "$vectors/node-find-handle-reference.txt" "$vectors/node-stream-list-reference.txt" "$vectors/upgrade-builder-count-reference.txt" "$vectors/e1-close-reference.txt" "$vectors/node-peer-serves-reference.txt" "$vectors/e1-abi-check-reference.txt" "$vectors/e1-qty-reference.txt" "$vectors/e1-hex-reference.txt" "$vectors/rlp-uint256-reference.txt" "$vectors/rlp-uint-reference.txt" "$vectors/rlp-header-reference.txt" "$vectors/node-aggregate-reference.txt" "$vectors/node-eth1-snapshot-size-reference.txt" "$vectors/seen-floors-reference.txt" "$vectors/add-deltas-reference.txt" "$vectors/node-p2p-left-reference.txt" "$vectors/node-new-checkpoint-reference.txt" "$vectors/db-insert-reference.txt" "$vectors/seen-add-root-reference.txt" "$vectors/append-withdrawal-reference.txt" "$vectors/append-address-withdrawal-reference.txt" "$vectors/app-space-reference.txt" "$vectors/verify-attestation-payload-status-reference.txt" "$vectors/node-peer-room-reference.txt" "$vectors/committee-fraction-reference.txt" "$vectors/app-decimal-reference.txt" "$vectors/e1v-match-reference.txt" "$vectors/db-word-reference.txt" "$vectors/record-room-reference.txt" "$vectors/find-node-reference.txt" "$vectors/seen-find-header-reference.txt" "$vectors/node-out-count-reference.txt" "$vectors/app-name-is-reference.txt" "$vectors/node-recon-count-reference.txt" "$vectors/seen-find-root-reference.txt" "$vectors/pubkey-lookup-reference.txt" "$vectors/root-lookup-reference.txt" "$vectors/node-column-count-reference.txt" "$vectors/produce-room-reference.txt" "$vectors/consensus-equality-reference.txt" "$vectors/gossip-limits-reference.txt" "$vectors/node-segment-end-reference.txt" "$vectors/node-eth1-reach-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt produce-differ.csv produce-differ-reference.txt produce-att-bits.csv produce-att-bits-reference.txt upgrade-deposit-count.csv upgrade-deposit-count-reference.txt committee-find.csv committee-find-reference.txt payload-vote.csv payload-vote-reference.txt block-scratch.csv block-scratch-reference.txt produce-bid-parts.csv produce-bid-parts-reference.txt validator-room.csv validator-room-reference.txt requests-room.csv requests-room-reference.txt parent-room.csv parent-room-reference.txt ptc-at.csv ptc-at-reference.txt node-protocol.csv node-protocol-reference.txt trie-hp.csv trie-hp-reference.txt trie-key.csv trie-key-reference.txt app-db-record.csv app-db-record-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt app-handle.csv app-handle-reference.txt app-connection-slot.csv app-connection-slot-reference.txt word-helpers.csv word-helpers-reference.txt node-find-handle.csv node-find-handle-reference.txt node-stream-list.csv node-stream-list-reference.txt upgrade-builder-count.csv upgrade-builder-count-reference.txt e1-close.csv e1-close-reference.txt node-peer-serves.csv node-peer-serves-reference.txt e1-abi-check.csv e1-abi-check-reference.txt e1-qty.csv e1-qty-reference.txt e1-hex.csv e1-hex-reference.txt rlp-uint256.csv rlp-uint256-reference.txt rlp-uint.csv rlp-uint-reference.txt rlp-header.csv rlp-header-reference.txt node-aggregate.csv node-aggregate-reference.txt node-eth1-snapshot-size.csv node-eth1-snapshot-size-reference.txt seen-floors.csv seen-floors-reference.txt add-deltas.csv add-deltas-reference.txt node-p2p-left.csv node-p2p-left-reference.txt node-new-checkpoint.csv node-new-checkpoint-reference.txt db-insert.csv db-insert-reference.txt seen-add-root.csv seen-add-root-reference.txt append-withdrawal.csv append-withdrawal-reference.txt append-address-withdrawal.csv append-address-withdrawal-reference.txt app-space.csv app-space-reference.txt verify-attestation-payload-status.csv verify-attestation-payload-status-reference.txt node-peer-room.csv node-peer-room-reference.txt committee-fraction.csv committee-fraction-reference.txt app-decimal.csv app-decimal-reference.txt e1v-match.csv e1v-match-reference.txt db-word.csv db-word-reference.txt record-room.csv record-room-reference.txt find-node.csv find-node-reference.txt seen-find-header.csv seen-find-header-reference.txt node-out-count.csv node-out-count-reference.txt app-name-is.csv app-name-is-reference.txt node-recon-count.csv node-recon-count-reference.txt seen-find-root.csv seen-find-root-reference.txt pubkey-lookup.csv pubkey-lookup-reference.txt root-lookup.csv root-lookup-reference.txt node-column-count.csv node-column-count-reference.txt produce-room.csv produce-room-reference.txt consensus-equality.csv consensus-equality-reference.txt gossip-limits.csv gossip-limits-reference.txt node-segment-end.csv node-segment-end-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/produce-differ-reference.txt" "$vectors/produce-att-bits-reference.txt" "$vectors/upgrade-deposit-count-reference.txt" "$vectors/committee-find-reference.txt" "$vectors/payload-vote-reference.txt" "$vectors/block-scratch-reference.txt" "$vectors/produce-bid-parts-reference.txt" "$vectors/validator-room-reference.txt" "$vectors/requests-room-reference.txt" "$vectors/parent-room-reference.txt" "$vectors/ptc-at-reference.txt" "$vectors/node-protocol-reference.txt" "$vectors/trie-hp-reference.txt" "$vectors/trie-key-reference.txt" "$vectors/app-db-record-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/app-handle-reference.txt" "$vectors/app-connection-slot-reference.txt" "$vectors/word-helpers-reference.txt" "$vectors/node-find-handle-reference.txt" "$vectors/node-stream-list-reference.txt" "$vectors/upgrade-builder-count-reference.txt" "$vectors/e1-close-reference.txt" "$vectors/node-peer-serves-reference.txt" "$vectors/e1-abi-check-reference.txt" "$vectors/e1-qty-reference.txt" "$vectors/e1-hex-reference.txt" "$vectors/rlp-uint256-reference.txt" "$vectors/rlp-uint-reference.txt" "$vectors/rlp-header-reference.txt" "$vectors/node-aggregate-reference.txt" "$vectors/node-eth1-snapshot-size-reference.txt" "$vectors/seen-floors-reference.txt" "$vectors/add-deltas-reference.txt" "$vectors/node-p2p-left-reference.txt" "$vectors/node-new-checkpoint-reference.txt" "$vectors/db-insert-reference.txt" "$vectors/seen-add-root-reference.txt" "$vectors/append-withdrawal-reference.txt" "$vectors/append-address-withdrawal-reference.txt" "$vectors/app-space-reference.txt" "$vectors/verify-attestation-payload-status-reference.txt" "$vectors/node-peer-room-reference.txt" "$vectors/committee-fraction-reference.txt" "$vectors/app-decimal-reference.txt" "$vectors/e1v-match-reference.txt" "$vectors/db-word-reference.txt" "$vectors/record-room-reference.txt" "$vectors/find-node-reference.txt" "$vectors/seen-find-header-reference.txt" "$vectors/node-out-count-reference.txt" "$vectors/app-name-is-reference.txt" "$vectors/node-recon-count-reference.txt" "$vectors/seen-find-root-reference.txt" "$vectors/pubkey-lookup-reference.txt" "$vectors/root-lookup-reference.txt" "$vectors/node-column-count-reference.txt" "$vectors/produce-room-reference.txt" "$vectors/consensus-equality-reference.txt" "$vectors/gossip-limits-reference.txt" "$vectors/node-segment-end-reference.txt" "$vectors/node-eth1-reach-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -499,6 +501,7 @@ jobs:
             sh tests/runner/seen_root_room.sh bind "$1" > "$dir/seen-root-room-bindings.jsonl"
             sh tests/runner/app_line_clear.sh bind "$1" > "$dir/app-line-clear-bindings.jsonl"
             sh tests/runner/app_line_start.sh bind "$1" > "$dir/app-line-start-bindings.jsonl"
+            sh tests/runner/produce_differ.sh bind "$1" > "$dir/produce-differ-bindings.jsonl"
             sh tests/runner/produce_att_bits.sh bind "$1" > "$dir/produce-att-bits-bindings.jsonl"
             sh tests/runner/upgrade_deposit_count.sh bind "$1" > "$dir/upgrade-deposit-count-bindings.jsonl"
             sh tests/runner/committee_find.sh bind "$1" > "$dir/committee-find-bindings.jsonl"
@@ -567,6 +570,7 @@ jobs:
             sh tests/runner/seen_root_room.sh build "$1"
             sh tests/runner/app_line_clear.sh build "$1"
             sh tests/runner/app_line_start.sh build "$1"
+            sh tests/runner/produce_differ.sh build "$1"
             sh tests/runner/produce_att_bits.sh build "$1"
             sh tests/runner/upgrade_deposit_count.sh build "$1"
             sh tests/runner/committee_find.sh build "$1"
@@ -705,6 +709,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room
             build/linux-${{ matrix.isa }}/app-line-clear
             build/linux-${{ matrix.isa }}/app-line-start
+            build/linux-${{ matrix.isa }}/produce-differ
             build/linux-${{ matrix.isa }}/produce-att-bits
             build/linux-${{ matrix.isa }}/upgrade-deposit-count
             build/linux-${{ matrix.isa }}/committee-find
@@ -775,6 +780,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room.bin
             build/linux-${{ matrix.isa }}/app-line-clear-*.bin
             build/linux-${{ matrix.isa }}/app-line-start-*.bin
+            build/linux-${{ matrix.isa }}/produce-differ-*.bin
             build/linux-${{ matrix.isa }}/produce-att-bits-*.bin
             build/linux-${{ matrix.isa }}/upgrade-deposit-count-*.bin
             build/linux-${{ matrix.isa }}/committee-find-*.bin
@@ -860,6 +866,7 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/linux-${{ matrix.isa }}/produce-differ-bindings.jsonl
             build/linux-${{ matrix.isa }}/produce-att-bits-bindings.jsonl
             build/linux-${{ matrix.isa }}/upgrade-deposit-count-bindings.jsonl
             build/linux-${{ matrix.isa }}/committee-find-bindings.jsonl
@@ -988,6 +995,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room.exe
             build/windows-${{ matrix.isa }}/app-line-clear.exe
             build/windows-${{ matrix.isa }}/app-line-start.exe
+            build/windows-${{ matrix.isa }}/produce-differ.exe
             build/windows-${{ matrix.isa }}/produce-att-bits.exe
             build/windows-${{ matrix.isa }}/upgrade-deposit-count.exe
             build/windows-${{ matrix.isa }}/committee-find.exe
@@ -1058,6 +1066,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room.bin
             build/windows-${{ matrix.isa }}/app-line-clear-*.bin
             build/windows-${{ matrix.isa }}/app-line-start-*.bin
+            build/windows-${{ matrix.isa }}/produce-differ-*.bin
             build/windows-${{ matrix.isa }}/produce-att-bits-*.bin
             build/windows-${{ matrix.isa }}/upgrade-deposit-count-*.bin
             build/windows-${{ matrix.isa }}/committee-find-*.bin
@@ -1143,6 +1152,7 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/windows-${{ matrix.isa }}/produce-differ-bindings.jsonl
             build/windows-${{ matrix.isa }}/produce-att-bits-bindings.jsonl
             build/windows-${{ matrix.isa }}/upgrade-deposit-count-bindings.jsonl
             build/windows-${{ matrix.isa }}/committee-find-bindings.jsonl
@@ -1414,6 +1424,7 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/produce_differ.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-differ.csv"
           sh tests/runner/produce_att_bits.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-att-bits.csv"
           sh tests/runner/upgrade_deposit_count.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/upgrade-deposit-count.csv"
           sh tests/runner/committee_find.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/committee-find.csv"
@@ -1871,6 +1882,7 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/produce_differ.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-differ.csv"
           sh tests/runner/produce_att_bits.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-att-bits.csv"
           sh tests/runner/upgrade_deposit_count.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/upgrade-deposit-count.csv"
           sh tests/runner/committee_find.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/committee-find.csv"
@@ -2204,6 +2216,7 @@ jobs:
           sh tests/runner/seen_root_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-root-room-bindings.jsonl"
           sh tests/runner/app_line_clear.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-clear-bindings.jsonl"
           sh tests/runner/app_line_start.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-start-bindings.jsonl"
+          sh tests/runner/produce_differ.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/produce-differ-bindings.jsonl"
           sh tests/runner/produce_att_bits.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/produce-att-bits-bindings.jsonl"
           sh tests/runner/upgrade_deposit_count.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/upgrade-deposit-count-bindings.jsonl"
           sh tests/runner/committee_find.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/committee-find-bindings.jsonl"
@@ -2272,6 +2285,7 @@ jobs:
           sh tests/runner/seen_root_room.sh build "$target"
           sh tests/runner/app_line_clear.sh build "$target"
           sh tests/runner/app_line_start.sh build "$target"
+          sh tests/runner/produce_differ.sh build "$target"
           sh tests/runner/produce_att_bits.sh build "$target"
           sh tests/runner/upgrade_deposit_count.sh build "$target"
           sh tests/runner/committee_find.sh build "$target"
@@ -2350,6 +2364,7 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/produce_differ.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-differ.csv"
           sh tests/runner/produce_att_bits.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/produce-att-bits.csv"
           sh tests/runner/upgrade_deposit_count.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/upgrade-deposit-count.csv"
           sh tests/runner/committee_find.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/committee-find.csv"
@@ -2437,6 +2452,7 @@ jobs:
             build/macos-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/macos-${{ matrix.isa }}/produce-differ-bindings.jsonl
             build/macos-${{ matrix.isa }}/produce-att-bits-bindings.jsonl
             build/macos-${{ matrix.isa }}/upgrade-deposit-count-bindings.jsonl
             build/macos-${{ matrix.isa }}/committee-find-bindings.jsonl

@@ -164,6 +164,7 @@ import LanternModels.RISCV64.lantern_parent_roomImage
 import LanternModels.RISCV64.lantern_payload_voteImage
 import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
+import LanternModels.RISCV64.lantern_produce_differImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
 import LanternModels.RISCV64.lantern_ptc_atImage
@@ -875,6 +876,9 @@ import LanternProofs.RISCV64.lantern_produce_bid_parts.Replay
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Retire
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Steps
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Witness
+import LanternProofs.RISCV64.lantern_produce_differ.Equal
+import LanternProofs.RISCV64.lantern_produce_differ.Program
+import LanternProofs.RISCV64.lantern_produce_differ.Replay
 import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program

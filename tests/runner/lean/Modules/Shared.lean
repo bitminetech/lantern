@@ -178,6 +178,7 @@ import LanternReference.ParentRoom
 import LanternReference.PayloadVote
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
+import LanternReference.ProduceDiffer
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PtcAt

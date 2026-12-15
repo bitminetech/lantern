@@ -172,6 +172,8 @@ import Registered.ARM64.lantern_upgrade_deposit_count.Statement
 import Registered.ARM64.lantern_upgrade_deposit_count.Axioms
 import Registered.ARM64.lantern_produce_att_bits.Statement
 import Registered.ARM64.lantern_produce_att_bits.Axioms
+import Registered.ARM64.lantern_produce_differ.Statement
+import Registered.ARM64.lantern_produce_differ.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement
