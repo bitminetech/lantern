@@ -174,6 +174,7 @@ import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
+import LanternReference.PtcAt
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
@@ -233,6 +234,7 @@ import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
+import LanternProofs.PtcAtStores
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores

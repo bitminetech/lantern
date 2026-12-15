@@ -3369,7 +3369,7 @@ END_FUNCTION lantern_boost_committee
  * s1 store, s2 state, s3 payload attestation, s4 left, s5 write, s6 PTC, s7 the node, s8 k.
  */
 LOCAL_FUNCTION lantern_notify_ptc_messages
-    ENTER (0 + 64)
+    ENTER 128
     mv      s1, a0
     mv      s2, a1
     mv      s5, a3
@@ -3380,7 +3380,7 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     mv      a0, s2                          # get_indexed_payload_attestation: ptc = get_ptc(state, data.slot)
     ld      a1, (PayloadAttestation_data + PayloadAttestationData_slot)(s3)
     addi    a2, s1, Store_config
-    call    lantern_ptc_at
+    PTC_ADDRESS 64
     bnez    a0, 7f
     mv      s6, a1
     addi    t0, s3, PayloadAttestation_aggregation_bits     # an attesting index: on_payload_attestation_message
@@ -3428,9 +3428,9 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     addi    s4, s4, -1
     j       1b
 6:  li      a0, LANTERN_OK
-7:  LEAVE (0 + 64)
+7:  LEAVE 128
 8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE (0 + 64)
+    LEAVE 128
 END_FUNCTION lantern_notify_ptc_messages
 
 /* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
@@ -3443,7 +3443,7 @@ END_FUNCTION lantern_notify_ptc_messages
  * s9 the IndexedPayloadAttestation, s10 scratch size. Locals: L valid.
  */
 SPEC_FUNCTION on_payload_attestation_message
-    ENTER (16 + 64)
+    ENTER 144
     mv      s1, a0
     mv      s2, a1
     ld      s3, 0(a2)
@@ -3466,7 +3466,7 @@ SPEC_FUNCTION on_payload_attestation_message
     bne     t0, a1, 8f
     mv      a0, s4                          # ptc = get_ptc(state, data.slot)
     addi    a2, s1, Store_config
-    call    lantern_ptc_at
+    PTC_ADDRESS 80
     mv      t1, a0
     bnez    a0, 6f
     mv      s8, a1
@@ -3521,12 +3521,12 @@ SPEC_FUNCTION on_payload_attestation_message
     li      a5, 1
     call    lantern_ptc_vote
 8:  li      a0, LANTERN_OK
-7:  LEAVE (16 + 64)
+7:  LEAVE 144
 6:  sd      t1, 0(s6)
     li      a0, LANTERN_OK
-    LEAVE (16 + 64)
+    LEAVE 144
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE (16 + 64)
+    LEAVE 144
 10: li      t1, LANTERN_INVALID_OVERFLOW
     j       6b
 SPEC_END on_payload_attestation_message

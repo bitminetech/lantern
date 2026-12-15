@@ -3307,7 +3307,7 @@ END_FUNCTION lantern_boost_committee
  * rbx store, rbp state, r12 payload attestation, r13 left, r14 write, r15 PTC; S7 the node, S8 k.
  */
 LOCAL_FUNCTION lantern_notify_ptc_messages
-    ENTER (0 + 64)
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rcx, %r14
@@ -3319,7 +3319,7 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     mov     %rbp, %rdi                      # get_indexed_payload_attestation: ptc = get_ptc(state, data.slot)
     mov     (PayloadAttestation_data + PayloadAttestationData_slot)(%r12), %rsi
     lea     Store_config(%rbx), %rdx
-    call    lantern_ptc_at
+    PTC_ADDRESS 96
     test    %rax, %rax
     jnz     7f
     mov     %rsi, %r15
@@ -3362,9 +3362,9 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     dec     %r13
     jmp     1b
 6:  xor     %eax, %eax
-7:  LEAVE (0 + 64)
+7:  LEAVE 128
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE (0 + 64)
+    LEAVE 128
 END_FUNCTION lantern_notify_ptc_messages
 
 /* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
@@ -3377,7 +3377,7 @@ END_FUNCTION lantern_notify_ptc_messages
  * S9 the IndexedPayloadAttestation, S10 scratch size. Locals: L valid.
  */
 SPEC_FUNCTION on_payload_attestation_message
-    ENTER (16 + 64)
+    ENTER 144
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     (%rdx), %r12
@@ -3403,7 +3403,7 @@ SPEC_FUNCTION on_payload_attestation_message
     jne     8f
     mov     %r13, %rdi                      # ptc = get_ptc(state, data.slot)
     lea     Store_config(%rbx), %rdx
-    call    lantern_ptc_at
+    PTC_ADDRESS 112
     mov     %rax, %rcx
     test    %rax, %rax
     jnz     6f
@@ -3460,12 +3460,12 @@ SPEC_FUNCTION on_payload_attestation_message
     mov     $1, %r9d
     call    lantern_ptc_vote
 8:  xor     %eax, %eax
-7:  LEAVE (16 + 64)
+7:  LEAVE 144
 6:  mov     %rcx, (%r15)
     xor     %eax, %eax
-    LEAVE (16 + 64)
+    LEAVE 144
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE (16 + 64)
+    LEAVE 144
 10: mov     $LANTERN_INVALID_OVERFLOW, %ecx
     jmp     6b
 SPEC_END on_payload_attestation_message

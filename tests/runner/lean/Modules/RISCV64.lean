@@ -160,6 +160,7 @@ import LanternModels.RISCV64.lantern_node_stream_listImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
+import LanternModels.RISCV64.lantern_ptc_atImage
 import LanternModels.RISCV64.lantern_pubkey_cache_initImage
 import LanternModels.RISCV64.lantern_pubkey_cache_sizeImage
 import LanternModels.RISCV64.lantern_record_roomImage
@@ -786,6 +787,18 @@ import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program
 import LanternProofs.RISCV64.lantern_produce_same_data.Replay
+import LanternProofs.RISCV64.lantern_ptc_at.Encode
+import LanternProofs.RISCV64.lantern_ptc_at.Equal
+import LanternProofs.RISCV64.lantern_ptc_at.Execution
+import LanternProofs.RISCV64.lantern_ptc_at.Fetch
+import LanternProofs.RISCV64.lantern_ptc_at.Header
+import LanternProofs.RISCV64.lantern_ptc_at.Loop
+import LanternProofs.RISCV64.lantern_ptc_at.Replay
+import LanternProofs.RISCV64.lantern_ptc_at.Retire
+import LanternProofs.RISCV64.lantern_ptc_at.Slice
+import LanternProofs.RISCV64.lantern_ptc_at.Steps
+import LanternProofs.RISCV64.lantern_ptc_at.Tag
+import LanternProofs.RISCV64.lantern_ptc_at.Witness
 import LanternProofs.RISCV64.lantern_pubkey_cache_init.Complete
 import LanternProofs.RISCV64.lantern_pubkey_cache_init.Control
 import LanternProofs.RISCV64.lantern_pubkey_cache_init.Decode

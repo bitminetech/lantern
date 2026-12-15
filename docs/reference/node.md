@@ -1632,7 +1632,7 @@ lantern_node_ptc_duties(state, config, ids, scratch, out) -> status
 - `LANTERN_INVALID_EVENT`: the fork is before gloas.
 - `LANTERN_INVALID_SLOT`: the state's slot is not the first of an epoch.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than S(2) bytes and a bit for each validator.
-- The statuses of lantern_node_event_roots and lantern_ptc_at.
+- The statuses of lantern_node_event_roots and the slot rejection reported by lantern_ptc_at.
 
 ### Caller must
 
@@ -1649,7 +1649,7 @@ lantern_node_ptc_duties(state, config, ids, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 368 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 
@@ -2227,7 +2227,7 @@ lantern_node_ptc(state, slot, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
 
 ### ABI
 
@@ -2613,7 +2613,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch, config) -> status
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 
 ### ABI
 

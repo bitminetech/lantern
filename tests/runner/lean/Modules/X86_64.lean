@@ -160,6 +160,7 @@ import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
+import LanternModels.X86_64.lantern_ptc_atImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_record_roomImage
@@ -590,6 +591,16 @@ import LanternProofs.X86_64.lantern_node_stream_list.Equal
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
+import LanternProofs.X86_64.lantern_ptc_at.Encode
+import LanternProofs.X86_64.lantern_ptc_at.Equal
+import LanternProofs.X86_64.lantern_ptc_at.Execution
+import LanternProofs.X86_64.lantern_ptc_at.Header
+import LanternProofs.X86_64.lantern_ptc_at.Loop
+import LanternProofs.X86_64.lantern_ptc_at.Replay
+import LanternProofs.X86_64.lantern_ptc_at.Slice
+import LanternProofs.X86_64.lantern_ptc_at.Steps
+import LanternProofs.X86_64.lantern_ptc_at.Tag
+import LanternProofs.X86_64.lantern_ptc_at.Witness
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Complete
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Control
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Equal
