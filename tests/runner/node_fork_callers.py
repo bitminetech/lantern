@@ -18,7 +18,7 @@ CALLERS = {
     "lantern_node_backfill_ask": (2, (144, 216), (192, 224), (112, 240)),
     "lantern_node_db_sidecars": (1, (144, 216), (208, 240), (112, 240)),
     "lantern_node_short_columns": (1, (96, 168), (160, 192), (64, 192)),
-    "lantern_node_lacks_sidecars": (1, (32, 104), (96, 128), (0, 128)),
+    "lantern_node_lacks_sidecars": (1, (80, 152), (144, 176), (48, 176)),
     "lantern_node_await": (1, (32, 104), (96, 128), (0, 128)),
     "lantern_node_head": (1, (96, 168), (160, 192), (64, 192)),
     "lantern_node_event": (4, (128, 200), (192, 224), (96, 224)),

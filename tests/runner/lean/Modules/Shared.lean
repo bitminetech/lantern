@@ -174,6 +174,7 @@ import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
+import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote

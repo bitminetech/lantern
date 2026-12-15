@@ -180,6 +180,8 @@ import Registered.X86_64.lantern_node_reward_entry.Statement
 import Registered.X86_64.lantern_node_reward_entry.Axioms
 import Registered.X86_64.lantern_sr_clean.Statement
 import Registered.X86_64.lantern_sr_clean.Axioms
+import Registered.X86_64.lantern_node_window.Statement
+import Registered.X86_64.lantern_node_window.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement

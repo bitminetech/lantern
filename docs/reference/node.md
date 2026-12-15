@@ -5846,7 +5846,7 @@ lantern_node_drop_sidecars()
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -8032,7 +8032,7 @@ lantern_node_lacks_sidecars(entry) -> flag
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -11138,7 +11138,7 @@ lantern_node_sidecar_ask(peer, first, count, fork, columns) -> flag
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 
 ### ABI
 
@@ -12005,41 +12005,69 @@ lantern_node_votes(entry, attestations, slashings)
 
 ## Function `lantern_node_window`
 
-The first epoch of a sidecar window.
+Computes the first epoch of a blob or data column sidecar window.
 
 ### Signature
 
 ```
-lantern_node_window(epochs, fork) -> epoch
+lantern_node_window(slot, epochs, activation, first) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `epochs` | input | u64 in a register: the window's epochs |
-| `fork` | input | u64 in a register |
+| `slot` | input | pointer to the current store slot |
+| `epochs` | input | pointer to the requested window length in epochs |
+| `activation` | input | pointer to the fork activation epoch |
+| `first` | output | pointer to the first epoch of the window |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the three inputs readable and the output writable and disjoint from all inputs, code, constants and the callee stack through return. Synchronize conflicting accesses.
+- Use little-endian unsigned 64-bit words. Treat addresses and input words as public.
+
+- The three node callers obtain the slot with [`lantern_node_store_slot`](#function-lantern_node_store_slot), using zero on failure. They supply the Deneb activation and blob window, or the Fulu activation and data column window. The function accepts every combination of the three unsigned words.
 
 ### Function does
 
-- Returns max(the epoch of the store's slot - `epochs`, the epoch of the fork in the node's config).
+- Convert the supplied slot to an epoch for the build preset. Subtract `epochs`, stopping at zero, then write the greater of this difference and `activation` to `first`.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 16 bytes on ARM64, 32 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_window`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `epochs`, `fork`.
+- Symbol: `lantern_node_window`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The four pointers arrive in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdx, r8 and r9 on x86-64, x0 and x9 through x11 on ARM64, and a0 and t0 through t3 on RISC-V.
+
+### Reference
+
+- [`NodeWindow.spec`](../../lean/Reference/LanternReference/NodeWindow.lean) applies pinned ETHLIB [`computeEpochAtSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L69) and [`saturatingSub`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L56) before applying the activation lower bound.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_window/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_window/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_window/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes the branch on the public activation epoch. The caller keeps preparation, timing and disclosure of the public result independent of secrets.
+- Callers establish the slot, configuration and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_window_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_window.c) tests both page edges and an interior offset with read-only input and guarded output.
+- The [generator](../../tests/generator/node_window.py) covers 3,136 input triples for each preset, including epoch boundaries, zero windows, ties, subtraction below zero and unsigned extremes.
 
 ## Function `lantern_node_work`
 

@@ -3830,6 +3830,19 @@ LOCAL_FUNCTION lantern_node_db_sidecars
 9:  LEAVE (NODE_FORK_LOCALS + 112)
 END_FUNCTION lantern_node_db_sidecars
 
+/* Snapshot the slot in the caller. Reuse the first restored spill
+ * word for the result, separate from all three input words. */
+.macro NODE_SIDECAR_WINDOW off, epochs, fork
+    mov     x0, x20
+    NODE_CURRENT_SLOT \off
+    add     x0, sp, #\off
+    add     x1, x19, #(Node_config + \epochs)
+    add     x2, x19, #(Node_config + 16 * \fork)
+    add     x3, sp, #(\off + 8)
+    bl      lantern_node_window
+    ldr     x0, [sp, #(\off + 8)]
+.endm
+
 /*
  * With NODE_FLAG_DB, the sidecars the node no longer serves go (node.md): the drop slot, the first
  * slot of the earlier of the blob window's and the column window's first epochs, at most the Db's
@@ -3838,17 +3851,13 @@ END_FUNCTION lantern_node_db_sidecars
  * sidecar_floor takes it. x21 the drop slot, x22 sidecar_floor, x25 a segment. Locals: L the slot.
  */
 LOCAL_FUNCTION lantern_node_drop_sidecars
-    ENTER 16
+    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
     ldr     x9, [x19, #Node_flags]
     tst     x9, #NODE_FLAG_DB
     b.eq    9f
-    LDQ     x0, x19, Node_config + CONFIG_MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS
-    mov     x1, #FORK_DENEB
-    bl      lantern_node_window
+    NODE_SIDECAR_WINDOW (L + 16), CONFIG_MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, FORK_DENEB
     mov     x21, x0
-    LDQ     x0, x19, Node_config + CONFIG_MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS
-    mov     x1, #FORK_FULU
-    bl      lantern_node_window
+    NODE_SIDECAR_WINDOW (L + 16), CONFIG_MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS, FORK_FULU
     cmp     x0, x21
     csel    x21, x0, x21, lo
     mov     x9, #SLOTS_PER_EPOCH
@@ -3897,7 +3906,7 @@ LOCAL_FUNCTION lantern_node_drop_sidecars
     cmp     x10, x9
     b.hs    9f
     str     x11, [x19, #Node_backfill_sidecar_segment]
-9:  LEAVE 16
+9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_drop_sidecars
 
 /*
@@ -4452,26 +4461,26 @@ LOCAL_FUNCTION lantern_node_columns_held
     ret
 END_FUNCTION lantern_node_columns_held
 
-/*
- * x0 = the first epoch of a sidecar window: max(the epoch of the store x20 - x0, the epoch of
- * the fork x1 in the node x19's config). Uses x9-x12.
- */
+/* Read the current slot, window length and fork epoch. Store the first epoch. */
 LOCAL_FUNCTION lantern_node_window
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     x11, x0
-    mov     x12, x1
-    mov     x0, x20
-    NODE_CURRENT_SLOT (16 + 0)
-    mov     x9, #SLOTS_PER_EPOCH
-    udiv    x0, x0, x9
-    subs    x0, x0, x11
-    csel    x0, xzr, x0, lo
-    lsl     x12, x12, #4
-    add     x12, x12, #Node_config
-    ldr     x10, [x19, x12]
-    cmp     x0, x10
-    csel    x0, x10, x0, lo
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x1]
+    ldr     x11, [x2]
+.if SLOTS_PER_EPOCH == 32
+    lsr     x9, x9, #5
+.elseif SLOTS_PER_EPOCH == 8
+    lsr     x9, x9, #3
+.else
+.error "unsupported sidecar window preset"
+.endif
+    subs    x9, x9, x10
+    csel    x9, x9, xzr, hs
+    cmp     x9, x11
+    csel    x9, x9, x11, hs
+    str     x9, [x3]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_window
 
 /*
@@ -4673,13 +4682,13 @@ END_FUNCTION lantern_node_short_columns
 
 /* x0 = 1 when the block entry x0 needs blobs or columns it does not hold (node.md), else 0. x22 the entry, x25 its blob count. */
 LOCAL_FUNCTION lantern_node_lacks_sidecars
-    ENTER NODE_FORK_LOCALS
+    ENTER (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
     mov     x22, x0
     ldr     x25, [x22, #NodeBlock_blobs]
     cbz     x25, 5f
     ldr     x0, [x22, #NodeBlock_slot]
     add     x1, x19, #Node_config
-    NODE_FORK L
+    NODE_FORK (L + NODE_CURRENT_SLOT_BYTES)
     cmp     x0, #FORK_FULU
     b.hs    6f
     cmp     x25, #NODE_BLOB_MAX
@@ -4693,9 +4702,7 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
 1:  LDQ     x9, x19, Node_config + CONFIG_MAX_BLOBS_PER_BLOCK
 2:  cmp     x25, x9
     b.hi    5f
-    LDQ     x0, x19, Node_config + CONFIG_MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS   /* the blob window */
-    mov     x1, #FORK_DENEB
-    bl      lantern_node_window
+    NODE_SIDECAR_WINDOW (L + 0), CONFIG_MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, FORK_DENEB
     ldr     x9, [x22, #NodeBlock_slot]
     mov     x10, #SLOTS_PER_EPOCH
     udiv    x9, x9, x10
@@ -4706,10 +4713,8 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     bl      lantern_node_blobs_held
     cbnz    x0, 5f
 4:  mov     x0, #1
-    LEAVE NODE_FORK_LOCALS
-6:  LDQ     x0, x19, Node_config + CONFIG_MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS   /* the column window */
-    mov     x1, #FORK_FULU
-    bl      lantern_node_window
+    LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
+6:  NODE_SIDECAR_WINDOW (L + 0), CONFIG_MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS, FORK_FULU
     ldr     x9, [x22, #NodeBlock_slot]
     mov     x10, #SLOTS_PER_EPOCH
     udiv    x9, x9, x10
@@ -4719,7 +4724,7 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     bl      lantern_node_columns_held
     cbz     x0, 4b
 5:  mov     x0, #0
-    LEAVE NODE_FORK_LOCALS
+    LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_lacks_sidecars
 
 /*
@@ -10459,15 +10464,13 @@ END_FUNCTION lantern_node_response
  * the request's bytes, x28 the scratch size.
  */
 LOCAL_FUNCTION lantern_node_sidecar_ask
-    ENTER 112
+    ENTER (112 + NODE_CURRENT_SLOT_BYTES)
     str     x0, [sp, #(L + 80)]
     str     x4, [sp, #(L + 16)]
     stp     x1, x2, [sp, #L]
     str     x3, [sp, #(L + 40)]
     mov     x21, x0
-    LDQ     x0, x19, Node_config + CONFIG_MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS   /* the blob window's first slot */
-    mov     x1, #FORK_DENEB
-    bl      lantern_node_window
+    NODE_SIDECAR_WINDOW (L + 112), CONFIG_MIN_EPOCHS_FOR_BLOB_SIDECARS_REQUESTS, FORK_DENEB
     mov     x9, #SLOTS_PER_EPOCH
     umulh   x10, x0, x9
     cbnz    x10, 7f
@@ -10515,9 +10518,7 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
 7:  ldr     x9, [sp, #(L + 40)]             /* fulu: the column requests */
     cmp     x9, #FORK_FULU
     b.lo    71f
-    LDQ     x0, x19, Node_config + CONFIG_MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS   /* the column window's first slot */
-    mov     x1, #FORK_FULU
-    bl      lantern_node_window
+    NODE_SIDECAR_WINDOW (L + 112), CONFIG_MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS, FORK_FULU
     mov     x9, #SLOTS_PER_EPOCH
     umulh   x10, x0, x9
     cbnz    x10, 71f
@@ -10636,9 +10637,9 @@ LOCAL_FUNCTION lantern_node_sidecar_ask
     b       9f
 77: str     x28, [x23]
 71: mov     x0, #0
-    LEAVE 112
+    LEAVE (112 + NODE_CURRENT_SLOT_BYTES)
 9:  mov     x0, #1
-    LEAVE 112
+    LEAVE (112 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_sidecar_ask
 
 /*
