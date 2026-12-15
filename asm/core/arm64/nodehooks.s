@@ -1742,37 +1742,43 @@ SPEC_FUNCTION node_block_rewards
 SPEC_END node_block_rewards
 
 .if FORK >= FORK_ALTAIR
-/*
- * The entry of the validator x0 among the x2 entries of 24 bytes at x1 (index, balance, member),
- * a new one with its balance in the state x3 and member 0 when there is none: x0 = the entry, x2 =
- * the count; x0 = 0 for an index past the validators. Uses x4-x7, x16.
- */
+/* (entries, query, balances, out) -> status. Publish ordinal and count.
+ * The table includes one append slot beyond the committee and proposer. */
 LOCAL_FUNCTION lantern_node_reward_entry
     UNWIND_END_PROLOGUE
-    mov     x4, x1
-    mov     x5, x2
-1:  cbz     x5, 2f
-    ldr     x6, [x4]
-    cmp     x6, x0
+    mov     x9, #0
+1:  ldr     x10, [x1, #16]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
     b.eq    3f
-    add     x4, x4, #24
-    sub     x5, x5, #1
+    add     x0, x0, #24
+    add     x9, x9, #1
     b       1b
-2:  PART    x6, x7, x3, BeaconState_balances
-    cmp     x0, x7
-    b.hs    4f
-    ldr     x6, [x6, x0, lsl #3]
-    stp     x0, x6, [x4]
-    str     xzr, [x4, #16]
-    add     x2, x2, #1
-3:  mov     x0, x4
+2:  ldr     x11, [x1]
+    ldr     x12, [x1, #8]
+    cmp     x11, x12
+    b.hs    5f
+    add     x12, x2, x11, lsl #3
+    ldr     x12, [x12]
+    str     x11, [x0]
+    str     x12, [x0, #8]
+    str     xzr, [x0, #16]
+    add     x10, x9, #1
+    b       4f
+3:  ldr     x10, [x1, #16]
+4:  str     x9, [x3]
+    str     x10, [x3, #8]
+    mov     x0, #0
     ret
-4:  mov     x0, #0
+5:  mov     x0, #LANTERN_INVALID_ENCODING
     ret
 END_FUNCTION lantern_node_reward_entry
 
 .set SYNC_REWARD_EXTRA, 8 * SYNC_COMMITTEE_SIZE + SYNC_TABLE_BYTES + 24   /* the places, the table of lantern_find_pubkeys and its 3 words */
-.if 24 * (SYNC_COMMITTEE_SIZE + 1) > SYNC_TABLE_BYTES
+.if 24 * (SYNC_COMMITTEE_SIZE + 2) > SYNC_TABLE_BYTES
 .error "lantern_node_sync_rewards keeps its entries where the table of find_pubkeys was"
 .endif
 
@@ -1785,7 +1791,7 @@ END_FUNCTION lantern_node_reward_entry
  * L+8 the proposer rewards it took.
  */
 SPEC_FUNCTION node_sync_rewards
-    ENTER 16
+    ENTER 64
     mov     x19, x0
     mov     x22, x2
     mov     x21, x3
@@ -1838,12 +1844,19 @@ SPEC_FUNCTION node_sync_rewards
 1:  cmp     x9, #SYNC_COMMITTEE_SIZE
     b.hs    5f
     ldr     x0, [x23, x9, lsl #3]
-    mov     x1, x24
-    mov     x2, x25
-    mov     x3, x19
+    str     x9, [sp, #(L + 16)]
+    PART    x2, x10, x19, BeaconState_balances
+    stp     x0, x10, [sp, #(L + 24)]
+    str     x25, [sp, #(L + 40)]
+    mov     x0, x24
+    add     x1, sp, #(L + 24)
+    add     x3, sp, #(L + 48)
     bl      lantern_node_reward_entry
-    mov     x25, x2
-    cbz     x0, 96f
+    cbnz    x0, 96f
+    ldr     x9, [sp, #(L + 16)]
+    ldp     x0, x25, [sp, #(L + 48)]
+    add     x0, x0, x0, lsl #1
+    add     x0, x24, x0, lsl #3
     mov     x10, #1
     str     x10, [x0, #16]                  /* a member */
     lsr     x10, x9, #3
@@ -1855,12 +1868,19 @@ SPEC_FUNCTION node_sync_rewards
     add     x10, x10, x26
     str     x10, [x0, #8]
     mov     x0, x28
-    mov     x1, x24
-    mov     x2, x25
-    mov     x3, x19
+    str     x9, [sp, #(L + 16)]
+    PART    x2, x10, x19, BeaconState_balances
+    stp     x0, x10, [sp, #(L + 24)]
+    str     x25, [sp, #(L + 40)]
+    mov     x0, x24
+    add     x1, sp, #(L + 24)
+    add     x3, sp, #(L + 48)
     bl      lantern_node_reward_entry
-    mov     x25, x2
-    cbz     x0, 96f
+    cbnz    x0, 96f
+    ldr     x9, [sp, #(L + 16)]
+    ldp     x0, x25, [sp, #(L + 48)]
+    add     x0, x0, x0, lsl #1
+    add     x0, x24, x0, lsl #3
     ldr     x10, [x0, #8]
     add     x10, x10, x27
     str     x10, [x0, #8]
@@ -1915,7 +1935,7 @@ SPEC_FUNCTION node_sync_rewards
     mov     x0, #LANTERN_OK
 99: ldr     x9, [sp, #L]
     str     x9, [x22]
-    LEAVE 16
+    LEAVE 64
 95: mov     x0, #LANTERN_INVALID_SLOT
     b       99b
 96: mov     x0, #LANTERN_INVALID_ENCODING

@@ -41,22 +41,50 @@ LOCAL_FUNCTION lantern_node_eth1_check_due
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_check_due
 
-/* rax = the start in seconds of the voting period of the store's slot (phase0 voting_period_start_time). Uses rcx, rdx. */
+/* Vote period start, checked in milliseconds before conversion to seconds.
+ * floor(t / 1000) = high64((t >> 3) * ceil(2^68 / 125)) >> 4 for every u64 t. */
+.if EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH == 2048
+.set ETH1_PERIOD_SHIFT, 11
+.elseif EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH == 32
+.set ETH1_PERIOD_SHIFT, 5
+.else
+.error "unsupported voting period"
+.endif
 LOCAL_FUNCTION lantern_node_eth1_period
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (0)
-    xor     %edx, %edx
-    mov     $(EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH), %ecx
-    div     %rcx
-    imul    %rcx, %rax
-    imul    (Node_config + CONFIG_SLOT_DURATION_MS)(%rbx), %rax
-    add     Store_genesis_time_ms(%rbp), %rax
-    xor     %edx, %edx
-    mov     $1000, %ecx
-    div     %rcx
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     (%rsi), %r8
+    mov     (%rdx), %r9
+    shr     $ETH1_PERIOD_SHIFT, %rax
+    shl     $ETH1_PERIOD_SHIFT, %rax
+    mul     %r8
+    jo      1f
+    add     %r9, %rax
+    jc      1f
+    movabs  $0x20c49ba5e353f7cf, %r8
+    shr     $3, %rax
+    mul     %r8
+    shr     $4, %rdx
+    mov     %rdx, (%rcx)
+    xor     %eax, %eax
+    ret
+1:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 END_FUNCTION lantern_node_eth1_period
+
+/* The first restored slot spill word can now hold the period result. */
+.macro NODE_PERIOD off, fail
+    mov     %rbp, %rdi
+    NODE_CURRENT_SLOT \off
+    lea     \off(%rsp), %rdi
+    lea     (Node_config + CONFIG_SLOT_DURATION_MS)(%rbx), %rsi
+    lea     Store_genesis_time_ms(%rbp), %rdx
+    lea     (\off + 8)(%rsp), %rcx
+    call    lantern_node_eth1_period
+    test    %rax, %rax
+    jnz     \fail
+    mov     (\off + 8)(%rsp), %rax
+.endm
 
 /* Read the adjacent seconds-per-block and follow-distance words.
  * Write twice their product or return INVALID_OVERFLOW without storing.
@@ -83,7 +111,7 @@ END_FUNCTION lantern_node_eth1_reach
  * logs' first, S9 the logs' last, S10 the period start.
  */
 LOCAL_FUNCTION lantern_node_eth1_next
-    ENTER 16
+    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
     cmpq    $1, Node_eth1_state(%rbx)
     jne     8f
     movq    $ENGINE_METHOD_ETH_BLOCK, S7(%rsp)
@@ -125,7 +153,7 @@ LOCAL_FUNCTION lantern_node_eth1_next
     jz      8f
     dec     %rax
     mov     %rax, S8(%rsp)
-    call    lantern_node_eth1_period
+    NODE_PERIOD (L + 16), 8f
     mov     %rax, S10(%rsp)
     lea     (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)(%rbx), %rdi
     lea     L(%rsp), %rsi
@@ -140,9 +168,9 @@ LOCAL_FUNCTION lantern_node_eth1_next
     mov     S8(%rsp), %rsi
     mov     S9(%rsp), %rdx
     call    lantern_node_eth1_send
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 8:  xor     %eax, %eax
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_next
 
 /*
@@ -386,7 +414,7 @@ END_FUNCTION lantern_node_eth1_answer
  * L+16 the reach.
  */
 LOCAL_FUNCTION lantern_node_eth1_block_add
-    ENTER 32
+    ENTER (32 + NODE_CURRENT_SLOT_BYTES)
     mov     %rdi, %r12
     mov     Eth1Block_number(%r12), %r13
     PART    %rsi, %rcx, %rbx, Node_eth1_counts  # its count and root
@@ -464,7 +492,7 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     mov     %r12, %rsi
     mov     $Eth1Block__mem, %edx
     call    lantern_copy
-6:  call    lantern_node_eth1_period                # while the second entry is before the period's reach, the lowest goes
+6:  NODE_PERIOD (L + 32), 9f
     mov     %rax, (L + 8)(%rsp)
     lea     (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)(%rbx), %rdi
     lea     (L + 16)(%rsp), %rsi
@@ -480,7 +508,7 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     jae     9f
     call    lantern_node_eth1_block_drop
     jmp     7b
-9:  LEAVE 32
+9:  LEAVE (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_block_add
 
 /* The lowest eth1_blocks entry goes: each other one down. r12 the entries, r13 the index, S7 the count. */

@@ -564,7 +564,12 @@ LOCAL_FUNCTION lantern_sr_tree
     cbnz    x9, 71f
     add     x28, x28, #1
     b       7b
-71: mov     x0, x19
+71: ldr     x0, [x19, #SrCtx_tree]
+    add     x1, x0, #CacheTree_count
+    add     x2, x19, #SrCtx_old
+    ldr     x3, [x0, #CacheTree_dirty]
+    ldr     x9, [x19, #SrCtx_cache]
+    add     x3, x9, x3
     bl      lantern_sr_clean
     ldr     x9, [x19, #SrCtx_front]         /* the front, as on entry */
     str     x9, [x21]
@@ -579,7 +584,12 @@ LOCAL_FUNCTION lantern_sr_tree
     bl      lantern_sr_leaves
     cbz     x0, 51f
     str     x0, [x19, #SrCtx_status]        /* a failure: the tree holds nothing */
-    mov     x0, x19
+    ldr     x0, [x19, #SrCtx_tree]
+    add     x1, x0, #CacheTree_count
+    add     x2, x19, #SrCtx_old
+    ldr     x3, [x0, #CacheTree_dirty]
+    ldr     x9, [x19, #SrCtx_cache]
+    add     x3, x9, x3
     bl      lantern_sr_clean
     ldr     x0, [x19, #SrCtx_status]
     LEAVE (SrCtx__mem + 32)
@@ -880,28 +890,30 @@ LOCAL_FUNCTION lantern_sr_post
     LEAVE 0
 END_FUNCTION lantern_sr_post
 
-/* After a failure: the tree of the SrCtx x0 holds nothing, every dirty bit of each level 0. A leaf; uses x9-x13. */
+/* Reset after a failure. Pointers to capacity, count, old and the dirty words.
+ * Sum all rounded level spans before clearing the contiguous bitmaps. */
 LOCAL_FUNCTION lantern_sr_clean
     UNWIND_END_PROLOGUE
-    ldr     x9, [x0, #SrCtx_tree]
-    ldr     x10, [x0, #SrCtx_cache]
-    str     xzr, [x9, #CacheTree_count]
-    str     xzr, [x0, #SrCtx_old]
-    ldr     x11, [x9, #CacheTree_dirty]
-    add     x11, x10, x11
-    ldr     x12, [x9, #CacheTree_capacity]
-1:  add     x13, x12, #63
-    lsr     x13, x13, #6
-2:  cbz     x13, 3f
-    str     xzr, [x11], #8
-    sub     x13, x13, #1
-    b       2b
-3:  cmp     x12, #1
-    b.ls    9f
-    add     x12, x12, #1
-    lsr     x12, x12, #1
+    ldr     x9, [x0]
+    mov     x10, #0
+1:  cmp     x9, #1
+    b.ls    2f
+    add     x11, x9, #63
+    lsr     x11, x11, #6
+    add     x10, x10, x11
+    add     x9, x9, #1
+    lsr     x9, x9, #1
     b       1b
-9:  ret
+2:  add     x10, x10, x9
+    str     xzr, [x1]
+    str     xzr, [x2]
+3:  cbz     x10, 4f
+    str     xzr, [x3]
+    add     x3, x3, #8
+    sub     x10, x10, #1
+    b       3b
+4:  mov     x0, #0
+    ret
 END_FUNCTION lantern_sr_clean
 .endif
 

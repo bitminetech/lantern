@@ -1810,7 +1810,7 @@ lantern_node_sync_rewards(pre, block, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(1), then at its end, before the decoded block, 8 * `SYNC_COMMITTEE_SIZE` bytes for the places and `SYNC_TABLE_BYTES` + 24 for the hash table of process_sync_aggregate's committee_indices, where the entries go after it.
 
 ### ABI
@@ -5846,7 +5846,7 @@ lantern_node_drop_sidecars()
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -6604,7 +6604,7 @@ lantern_node_eth1_block_add(block)
 
 - The block joins `eth1_blocks` after the highest or before the lowest (node.md, the eth1 follower).
 - Its deposit count and root are those of the last `eth1_counts` entry at or below its number.
-- If the follow reach overflows, keep the inserted block and skip pruning the queue.
+- If the voting period timestamp or the follow reach overflows, keep the inserted block and skip pruning the queue.
 
 ### Function never
 
@@ -6612,7 +6612,7 @@ lantern_node_eth1_block_add(block)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -6693,7 +6693,7 @@ lantern_node_eth1_next() -> sent
 ### Function does
 
 - With `eth1_state` 1: the latest block when its poll is due, else the logs up to the follow head, else a block of the window (node.md, the eth1 follower).
-- Returns 1 when a call went, else 0. If computing the follow reach overflows, return 0 without requesting an older block.
+- Returns 1 when a call went, else 0. If computing the voting period timestamp or the follow reach overflows, return 0 without requesting an older block.
 
 ### Function never
 
@@ -6701,7 +6701,7 @@ lantern_node_eth1_next() -> sent
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -6712,35 +6712,67 @@ lantern_node_eth1_next() -> sent
 
 ## Function `lantern_node_eth1_period`
 
-The start of the voting period of the store's slot.
+Computes the start of the store slot’s voting period in whole seconds.
 
 ### Signature
 
 ```
-lantern_node_eth1_period() -> seconds
+lantern_node_eth1_period(slot, duration_ms, genesis_ms, seconds) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `slot` | input | pointer to the current store slot |
+| `duration_ms` | input | pointer to the configured slot duration in milliseconds |
+| `genesis_ms` | input | pointer to the stored genesis timestamp in milliseconds |
+| `seconds` | output | pointer to the voting period start in seconds |
+
+### Returns
+
+- `LANTERN_OK` (0) when the period timestamp in milliseconds fits in 64 bits.
+- `LANTERN_INVALID_OVERFLOW` (4) if the product or the sum overflows. The output remains unchanged.
+
+### Caller must
+
+- Supply a non-wrapping, 8-byte aligned little-endian u64 for each argument. Keep the three inputs readable and the output writable until return. Synchronize conflicting accesses.
+- Keep the output disjoint from all inputs, code and constants. Keep all arguments separate from the callee stack. All addresses, the preset and all inputs are public.
+- Check the status before reading the output. The two follower callers compute the store slot first, then reuse the first restored spill word for the result.
 
 ### Function does
 
-- Returns voting_period_start_time of phase0 for the store's slot, in seconds.
+- Round the slot down to a multiple of 2,048 on mainnet or 32 on minimal. Multiply by the slot duration and add the genesis timestamp with checked unsigned arithmetic. Divide by 1,000, rounding down.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_eth1_period`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, a7, t0 to t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Pointers arrive in the order shown in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdx, r8 and r9 on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t3 on RISC-V. The first return register holds the status.
+
+### Reference
+
+- [`NodeEth1Period.spec`](../../lean/Reference/LanternReference/NodeEth1Period.lean) uses ETHLIB checked arithmetic and conversion to seconds. The `voting_exact` theorem proves agreement with pinned ETHLIB’s [`votingPeriodStartTime`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/HonestProposer.lean#L136) given its conversion of the state’s genesis time to milliseconds.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_eth1_period/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_eth1_period/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_eth1_period/Statement.lean) cover status, output, frame, stack, return convention, accesses, effects and termination. Separate theorems establish non-vacuity and equality of traces for equal public inputs and placement.
+- The loader must preserve checked code, mappings and ISA profile. [Linked-code checks](../../tests/runner/check_node_eth1_period_linked.py) verify the leaf and both call sites. The [vector runner](../../tests/runner/node_eth1_period.c) checks success and both overflow conditions with protected input and guarded output.
 
 ## Function `lantern_node_eth1_reach`
 
@@ -8032,7 +8064,7 @@ lantern_node_lacks_sidecars(entry) -> flag
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -10501,37 +10533,42 @@ lantern_node_response(entry) -> flag
 
 ## Function `lantern_node_reward_entry`
 
-The reward entry of a validator.
+Find or initialize the reward entry of a validator.
 
 ### Signature
 
 ```
-lantern_node_reward_entry(index, entries, count, state) -> (entry, count)
+lantern_node_reward_entry(entries, query, balances, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: the validator index |
-| `entries` | state | `count` entries of 24 bytes: index, balance, member |
-| `count` | input | u64 in a register |
-| `state` | input | `BeaconState` |
+| `entries` | state | Fixed array of `SYNC_COMMITTEE_SIZE + 2` triples of u64 (validator index, running balance in Gwei, member word) |
+| `query` | input | Three u64 words (requested validator index, balance count, entry count) |
+| `balances` | input | Borrowed balances part of the pre-state, one u64 Gwei per validator |
+| `out` | output | Two u64 words (zero-based ordinal, resulting entry count) |
+
+### Returns
+
+- `LANTERN_OK` (0) on success.
+- `LANTERN_INVALID_ENCODING` (56) if there is no matching entry and the requested index is outside the balances part.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Establish the extent of the balances part independently and supply its actual count. The entry count is at most `SYNC_COMMITTEE_SIZE + 1` (the committee and proposer). The fixed array has one additional slot so even that prefix admits an append.
+- Supply aligned accessible buffers with each writable buffer disjoint from every other buffer, stack and code. All words are public. Unused rows and output bytes may be arbitrary.
 
 ### Function does
 
-- Returns the entry of the validator; with none, a new one with its balance in `state` and member 0.
-- Returns the count of entries.
-- Returns 0 for an index past the validators.
+- Select the first matching validator index in the counted prefix, preserving every row and the count.
+- On a miss, check the index against the balance count. On success initialize just the next row with the index, pre-state balance and member word zero and increase the count by one.
+- Publish the ordinal and count on success. Leave all buffers unchanged on failure.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Calls another function or makes an OS call.
 
 ### Limits
 
@@ -10540,11 +10577,13 @@ lantern_node_reward_entry(index, entries, count, state) -> (entry, count)
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_reward_entry`, local to its object.
+- Symbol: `lantern_node_reward_entry`, local to the object of Altair through Gloas.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns the count in x2, rdx, a2.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x4 to x7, x16; rax, rdx, r8 to r10; a0, a2, a4 to a7, t0.
-- Argument order: `index`, `entries`, `count`, `state`.
+- Argument order: `entries`, `query`, `balances`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeRewardEntry` models Lantern's staging table using ETHLIB's preset, ValidatorIndex and Gwei.
 
 ## Function `lantern_node_room`
 
@@ -11131,7 +11170,7 @@ lantern_node_sidecar_ask(peer, first, count, fork, columns) -> flag
 
 ### Limits
 
-- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 
 ### ABI
 
@@ -11998,41 +12037,69 @@ lantern_node_votes(entry, attestations, slashings)
 
 ## Function `lantern_node_window`
 
-The first epoch of a sidecar window.
+Computes the first epoch of a blob or data column sidecar window.
 
 ### Signature
 
 ```
-lantern_node_window(epochs, fork) -> epoch
+lantern_node_window(slot, epochs, activation, first) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `epochs` | input | u64 in a register: the window's epochs |
-| `fork` | input | u64 in a register |
+| `slot` | input | pointer to the current store slot |
+| `epochs` | input | pointer to the requested window length in epochs |
+| `activation` | input | pointer to the fork activation epoch |
+| `first` | output | pointer to the first epoch of the window |
+
+### Returns
+
+- Every admissible call returns `LANTERN_OK` (unsigned 64-bit zero).
+
+### Caller must
+
+- Provide non-wrapping regions aligned to eight bytes. Keep the three inputs readable and the output writable and disjoint from all inputs, code, constants and the callee stack through return. Synchronize conflicting accesses.
+- Use little-endian unsigned 64-bit words. Treat addresses and input words as public.
+
+- The three node callers obtain the slot with [`lantern_node_store_slot`](#function-lantern_node_store_slot), using zero on failure. They supply the Deneb activation and blob window, or the Fulu activation and data column window. The function accepts every combination of the three unsigned words.
 
 ### Function does
 
-- Returns max(the epoch of the store's slot - `epochs`, the epoch of the fork in the node's config).
+- Convert the supplied slot to an epoch for the build preset. Subtract `epochs`, stopping at zero, then write the greater of this difference and `activation` to `first`.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the original output value or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 16 bytes on ARM64, 32 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_window`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `epochs`, `fork`.
+- Symbol: `lantern_node_window`, local to the common object.
+- Convention: the core ABI for each ISA.
+- The four pointers arrive in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdx, r8 and r9 on x86-64, x0 and x9 through x11 on ARM64, and a0 and t0 through t3 on RISC-V.
+
+### Reference
+
+- [`NodeWindow.spec`](../../lean/Reference/LanternReference/NodeWindow.lean) applies pinned ETHLIB [`computeEpochAtSlot`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Time.lean#L69) and [`saturatingSub`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Uint64.lean#L56) before applying the activation lower bound.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_window/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_window/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_window/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace proofs compare executions with identical public input and placement. On RISC-V this includes the branch on the public activation epoch. The caller keeps preparation, timing and disclosure of the public result independent of secrets.
+- Callers establish the slot, configuration and memory requirements. The loader must preserve the checked code, mappings and ISA profile. The [linked-code checks](../../tests/runner/check_node_window_linked.py) verify the call sites and leaf bytes in both applications and every corpus runner. The [vector runner](../../tests/runner/node_window.c) tests both page edges and an interior offset with read-only input and guarded output.
+- The [generator](../../tests/generator/node_window.py) covers 3,136 input triples for each preset, including epoch boundaries, zero windows, ties, subtraction below zero and unsigned extremes.
 
 ## Function `lantern_node_work`
 

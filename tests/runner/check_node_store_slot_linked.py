@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the node slot leaf and all 46 callers to their linked instruction images."""
+"""Bind the node slot leaf and all callers to their linked instruction images."""
 
 import argparse
 from functools import cache
@@ -35,6 +35,7 @@ RV_ZERO_CALLS = {
     "lantern_node_publish": 2,
 }
 MULTIPLE = {
+    "node_drop_sidecars": 2, "node_lacks_sidecars": 2, "node_sidecar_ask": 2,
     "node_backfill_ask": 2, "node_event": 2, "node_request": 8,
     "node_status_bytes": 2, "node_subscribe": 2, "node_message": 2,
     "node_sync": 3, "node_run": 5, "node_publish": 2, "node_api_event": 10,
@@ -42,12 +43,12 @@ MULTIPLE = {
 SINGLE = """
 node_sig_input node_pool_checks node_shed node_gossip_shed node_import_now
 node_engine_next node_engine_failed node_payload_retry node_engine_read node_early
-node_vote_due node_window node_short_columns node_head node_serve_slot
+node_vote_due node_short_columns node_head node_serve_slot
 node_attnets node_subnets_want node_syncnets_want
 node_custody_due node_message_bytes node_message_run node_status_refresh
 node_sidecar_retry node_envelope_fetch node_notice node_run_vote node_api_view
 node_api_rewards_state node_api_state node_proposer_put node_registration_put
-node_eth1_check_due node_eth1_period metrics_node
+node_eth1_check_due node_eth1_next node_eth1_block_add metrics_node
 """.split()
 
 

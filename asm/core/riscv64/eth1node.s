@@ -39,22 +39,63 @@ LOCAL_FUNCTION lantern_node_eth1_check_due
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_check_due
 
-# a0 = the start in seconds of the voting period of the store's slot (phase0 voting_period_start_time). Uses t0-t2, a7.
+/* Vote period start, checked in milliseconds before conversion to seconds.
+ * floor(t / 1000) = high64((t >> 3) * ceil(2^68 / 125)) >> 4 for every u64 t. */
+.if EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH == 2048
+.set ETH1_PERIOD_SHIFT, 11
+.elseif EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH == 32
+.set ETH1_PERIOD_SHIFT, 5
+.else
+.error "unsupported voting period"
+.endif
 LOCAL_FUNCTION lantern_node_eth1_period
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (0)
-    li      t0, EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH
-    divu    t1, a0, t0
-    mul     t1, t1, t0
-    LDQ     t2, s1, Node_config + CONFIG_SLOT_DURATION_MS
-    mul     t1, t1, t2
-    ld      t2, Store_genesis_time_ms(s2)
-    add     t1, t1, t2
-    li      t0, 1000
-    divu    a0, t1, t0
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 0(a1)
+    ld      t2, 0(a2)
+    srli    t0, t0, ETH1_PERIOD_SHIFT
+    slli    t0, t0, ETH1_PERIOD_SHIFT
+    mulhu   t3, t0, t1
+    mul     t0, t0, t1
+    add     t0, t0, t2
+    sltu    t2, t0, t2
+    or      t3, t3, t2
+    li      a0, LANTERN_INVALID_OVERFLOW
+    bnez    t3, 1f
+    addi    t2, zero, 2
+    slli    t2, t2, 12
+    addi    t2, t2, 197
+    slli    t2, t2, 12
+    addi    t2, t2, -1606
+    slli    t2, t2, 12
+    addi    t2, t2, 1507
+    slli    t2, t2, 12
+    addi    t2, t2, 1343
+    slli    t2, t2, 12
+    addi    t2, t2, 1999
+    srli    t0, t0, 3
+    mulhu   t0, t0, t2
+    srli    t0, t0, 4
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
+1:  ret
 END_FUNCTION lantern_node_eth1_period
+
+/* The first restored slot spill word can now hold the period result. */
+.macro NODE_PERIOD off, fail
+    mv      a0, s2
+    NODE_CURRENT_SLOT \off
+    addi    a0, sp, \off
+    addi    a1, s1, (Node_config + CONFIG_SLOT_DURATION_MS)
+    addi    a2, s2, Store_genesis_time_ms
+    addi    a3, sp, (\off + 8)
+    call    lantern_node_eth1_period
+    bnez    a0, \fail
+    ld      a0, (\off + 8)(sp)
+.endm
 
 /* Read the adjacent seconds-per-block and follow-distance words.
  * Write twice their product or return INVALID_OVERFLOW without storing.
@@ -83,7 +124,7 @@ END_FUNCTION lantern_node_eth1_reach
 # else 0. s3 the blocks, s4 their count, s7 the follow head, s8 a block's number or the logs' first,
 # s9 the logs' last, s10 the method.
 LOCAL_FUNCTION lantern_node_eth1_next
-    ENTER 16
+    ENTER (16 + NODE_CURRENT_SLOT_BYTES)
     LDQ     t0, s1, Node_eth1_state
     li      t1, 1
     bne     t0, t1, 8f
@@ -123,7 +164,7 @@ LOCAL_FUNCTION lantern_node_eth1_next
     ld      s8, Eth1Block_number(s3)
     beqz    s8, 8f
     addi    s8, s8, -1
-    call    lantern_node_eth1_period
+    NODE_PERIOD (L + 16), 8f
     mv      s9, a0
     addi    a0, s1, (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)
     addi    a1, sp, L
@@ -138,9 +179,9 @@ LOCAL_FUNCTION lantern_node_eth1_next
     mv      a1, s8
     mv      a2, s9
     call    lantern_node_eth1_send
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 8:  li      a0, 0
-    LEAVE 16
+    LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_next
 
 # (method a0, number or first a1, last a2): the eth1 call's request, with the id engine_id, in
@@ -380,7 +421,7 @@ END_FUNCTION lantern_node_eth1_answer
 # count, s9 the capacity, s10 an index. Locals: L a DepositTree count of 0, L+8 the period start,
 # L+16 the reach.
 LOCAL_FUNCTION lantern_node_eth1_block_add
-    ENTER 32
+    ENTER (32 + NODE_CURRENT_SLOT_BYTES)
     mv      s3, a0
     ld      s4, Eth1Block_number(s3)
     PART    t0, t1, s1, Node_eth1_counts    # its count and root
@@ -450,7 +491,7 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     mv      a1, s3
     li      a2, Eth1Block__mem
     call    lantern_copy
-6:  call    lantern_node_eth1_period                # while the second entry is before the period's reach, the lowest goes
+6:  NODE_PERIOD (L + 32), 9f
     sd      a0, (L + 8)(sp)
     addi    a0, s1, (Node_config + CONFIG_SECONDS_PER_ETH1_BLOCK)
     addi    a1, sp, (L + 16)
@@ -466,7 +507,7 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     bgeu    t2, t3, 9f
     call    lantern_node_eth1_block_drop
     j       7b
-9:  LEAVE 32
+9:  LEAVE (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_block_add
 
 # The lowest eth1_blocks entry goes: each other one down. s3 the entries, s4 the count, s7 the index.

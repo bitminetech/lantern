@@ -1843,37 +1843,40 @@ SPEC_FUNCTION node_block_rewards
 SPEC_END node_block_rewards
 
 .if FORK >= FORK_ALTAIR
-/*
- * rax = the entry of the validator rdi among the rdx entries of 24 bytes at rsi (index, balance,
- * member), a new one with its balance in the state rcx and member 0 when there is none, rdx = the
- * count; rax = 0 for an index past the validators. Uses r8-r10.
- */
+/* (entries, query, balances, out) -> status. Publish ordinal and count.
+ * The table includes one append slot beyond the committee and proposer. */
 LOCAL_FUNCTION lantern_node_reward_entry
     UNWIND_END_PROLOGUE
-    mov     %rsi, %rax
-    mov     %rdx, %r8
-1:  test    %r8, %r8
-    jz      2f
-    cmp     %rdi, (%rax)
+    xor     %eax, %eax
+1:  cmp     16(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %r8
+    cmp     (%rsi), %r8
     je      3f
-    add     $24, %rax
-    dec     %r8
+    add     $24, %rdi
+    add     $1, %rax
     jmp     1b
-2:  PART    %r9, %r10, %rcx, BeaconState_balances
-    cmp     %r10, %rdi
-    jae     4f
-    mov     (%r9,%rdi,8), %r9
-    mov     %rdi, (%rax)
-    mov     %r9, 8(%rax)
-    movq    $0, 16(%rax)
-    inc     %rdx
-3:  ret
-4:  xor     %eax, %eax
+2:  mov     (%rsi), %r8
+    cmp     8(%rsi), %r8
+    jae     5f
+    mov     (%rdx,%r8,8), %r9
+    mov     %r8, (%rdi)
+    mov     %r9, 8(%rdi)
+    movq    $0, 16(%rdi)
+    mov     %rax, %r8
+    add     $1, %r8
+    jmp     4f
+3:  mov     16(%rsi), %r8
+4:  mov     %rax, (%rcx)
+    mov     %r8, 8(%rcx)
+    xor     %eax, %eax
+    ret
+5:  mov     $LANTERN_INVALID_ENCODING, %eax
     ret
 END_FUNCTION lantern_node_reward_entry
 
 .set SYNC_REWARD_EXTRA, 8 * SYNC_COMMITTEE_SIZE + SYNC_TABLE_BYTES + 24   /* the places, the table of lantern_find_pubkeys and its 3 words */
-.if 24 * (SYNC_COMMITTEE_SIZE + 1) > SYNC_TABLE_BYTES
+.if 24 * (SYNC_COMMITTEE_SIZE + 2) > SYNC_TABLE_BYTES
 .error "lantern_node_sync_rewards keeps its entries where the table of find_pubkeys was"
 .endif
 
@@ -1886,7 +1889,7 @@ END_FUNCTION lantern_node_reward_entry
  * proposer_reward, L+40 the proposer, L+48 the place.
  */
 SPEC_FUNCTION node_sync_rewards
-    ENTER 64
+    ENTER 96
     mov     %rdi, %rbx
     mov     %rdx, %r13
     mov     %rcx, %r12
@@ -1942,13 +1945,22 @@ SPEC_FUNCTION node_sync_rewards
     cmp     $SYNC_COMMITTEE_SIZE, %rcx
     jae     5f
     mov     (%r14,%rcx,8), %rdi
-    mov     %r15, %rsi
-    mov     (L + 16)(%rsp), %rdx
-    mov     %rbx, %rcx
+    mov     %rdi, (L + 56)(%rsp)
+    PART    %rdx, %rcx, %rbx, BeaconState_balances
+    mov     %rcx, (L + 64)(%rsp)
+    mov     (L + 16)(%rsp), %rcx
+    mov     %rcx, (L + 72)(%rsp)
+    mov     %r15, %rdi
+    lea     (L + 56)(%rsp), %rsi
+    lea     (L + 80)(%rsp), %rcx
     call    lantern_node_reward_entry
-    mov     %rdx, (L + 16)(%rsp)
     test    %rax, %rax
-    jz      96f
+    jnz     96f
+    mov     (L + 88)(%rsp), %rcx
+    mov     %rcx, (L + 16)(%rsp)
+    mov     (L + 80)(%rsp), %rax
+    lea     (%rax,%rax,2), %rax
+    lea     (%r15,%rax,8), %rax
     movq    $1, 16(%rax)                    # a member
     mov     (L + 48)(%rsp), %rcx
     mov     %rcx, %rdx
@@ -1961,13 +1973,22 @@ SPEC_FUNCTION node_sync_rewards
     mov     (L + 24)(%rsp), %rcx            # the participant takes participant_reward, the proposer proposer_reward
     add     %rcx, 8(%rax)
     mov     (L + 40)(%rsp), %rdi
-    mov     %r15, %rsi
-    mov     (L + 16)(%rsp), %rdx
-    mov     %rbx, %rcx
+    mov     %rdi, (L + 56)(%rsp)
+    PART    %rdx, %rcx, %rbx, BeaconState_balances
+    mov     %rcx, (L + 64)(%rsp)
+    mov     (L + 16)(%rsp), %rcx
+    mov     %rcx, (L + 72)(%rsp)
+    mov     %r15, %rdi
+    lea     (L + 56)(%rsp), %rsi
+    lea     (L + 80)(%rsp), %rcx
     call    lantern_node_reward_entry
-    mov     %rdx, (L + 16)(%rsp)
     test    %rax, %rax
-    jz      96f
+    jnz     96f
+    mov     (L + 88)(%rsp), %rcx
+    mov     %rcx, (L + 16)(%rsp)
+    mov     (L + 80)(%rsp), %rax
+    lea     (%rax,%rax,2), %rax
+    lea     (%r15,%rax,8), %rax
     mov     (L + 32)(%rsp), %rcx
     add     %rcx, 8(%rax)
     add     %rcx, (L + 8)(%rsp)
@@ -2024,7 +2045,7 @@ SPEC_FUNCTION node_sync_rewards
     xor     %eax, %eax
 99: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-    LEAVE 64
+    LEAVE 96
 95: mov     $LANTERN_INVALID_SLOT, %eax
     jmp     99b
 96: mov     $LANTERN_INVALID_ENCODING, %eax

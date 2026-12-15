@@ -141,6 +141,7 @@ import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
+import LanternReference.NodeEth1Period
 import LanternReference.NodeEth1Reach
 import LanternReference.NodeEth1SnapshotSize
 import LanternReference.NodeFindHandle
@@ -167,12 +168,14 @@ import LanternReference.NodePowBlock
 import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
+import LanternReference.NodeRewardEntry
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
+import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote
@@ -206,6 +209,7 @@ import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
+import LanternReference.SrClean
 import LanternReference.StoreSize
 import LanternReference.TrieHp
 import LanternReference.TrieKey

@@ -588,7 +588,12 @@ LOCAL_FUNCTION lantern_sr_tree
     bnez    t0, 71f
     addi    s10, s10, 1
     j       7b
-71: mv      a0, s1                          # a failed job: the tree alone, from no leaves
+71: ld      a0, SrCtx_tree(s1)
+    addi    a1, a0, CacheTree_count
+    addi    a2, s1, SrCtx_old
+    ld      a3, CacheTree_dirty(a0)
+    ld      t0, SrCtx_cache(s1)
+    add     a3, a3, t0
     call    lantern_sr_clean
     ld      t0, SrCtx_front(s1)
     sd      t0, 0(s3)
@@ -603,7 +608,12 @@ LOCAL_FUNCTION lantern_sr_tree
     call    lantern_sr_leaves
     beqz    a0, 51f
     sd      a0, SrCtx_status(s1)            # a failure: the tree holds nothing
-    mv      a0, s1
+    ld      a0, SrCtx_tree(s1)
+    addi    a1, a0, CacheTree_count
+    addi    a2, s1, SrCtx_old
+    ld      a3, CacheTree_dirty(a0)
+    ld      t0, SrCtx_cache(s1)
+    add     a3, a3, t0
     call    lantern_sr_clean
     ld      a0, SrCtx_status(s1)
     LEAVE (SrCtx__mem + 32)
@@ -961,29 +971,33 @@ LOCAL_FUNCTION lantern_sr_post
     LEAVE 0
 END_FUNCTION lantern_sr_post
 
-# After a failure: the tree of the SrCtx a0 holds nothing, every dirty bit of each level 0. A leaf; uses t0-t4.
+/* Reset after a failure. Pointers to capacity, count, old and the dirty words.
+ * Sum all rounded level spans before clearing the contiguous bitmaps. */
 LOCAL_FUNCTION lantern_sr_clean
     UNWIND_END_PROLOGUE
-    ld      t0, SrCtx_tree(a0)
-    ld      t1, SrCtx_cache(a0)
-    sd      zero, CacheTree_count(t0)
-    sd      zero, SrCtx_old(a0)
-    ld      t2, CacheTree_dirty(t0)
-    add     t2, t1, t2
-    ld      t3, CacheTree_capacity(t0)
-1:  addi    t4, t3, 63
-    srli    t4, t4, 6
-2:  beqz    t4, 3f
-    sd      zero, 0(t2)
-    addi    t2, t2, 8
-    addi    t4, t4, -1
-    j       2b
-3:  li      t1, 1
-    bleu    t3, t1, 9f
-    addi    t3, t3, 1
-    srli    t3, t3, 1
-    j       1b
-9:  ret
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    li      t1, 0
+    li      t2, 2
+1:  bltu    t0, t2, 2f
+    addi    t3, t0, 63
+    srli    t3, t3, 6
+    add     t1, t1, t3
+    addi    t0, t0, 1
+    srli    t0, t0, 1
+    beq     zero, zero, 1b
+2:  add     t1, t1, t0
+    sd      zero, 0(a1)
+    sd      zero, 0(a2)
+3:  beq     t1, zero, 4f
+    sd      zero, 0(a3)
+    addi    a3, a3, 8
+    addi    t1, t1, -1
+    beq     zero, zero, 3b
+4:  .option pop
+    li      a0, 0
+    ret
 END_FUNCTION lantern_sr_clean
 .endif
 
