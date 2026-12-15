@@ -127,31 +127,92 @@ LOCAL_FUNCTION lantern_committee_key
 7:  LEAVE 16
 END_FUNCTION lantern_committee_key
 
-/* rax = the valid entry of cache rdi for epoch rsi and the key at rdx, or 0. A leaf. */
+/* Return the first row index matching valid, epoch and all three roots.
+ * The count at offset 16 is query metadata, not part of the key. */
 LOCAL_FUNCTION lantern_committee_find
     UNWIND_END_PROLOGUE
-    mov     CommitteeCache_validators(%rdi), %rcx
-    lea     (CommitteeEntry__mem + LIST_FIXED)(,%rcx,8), %rcx
-    lea     CommitteeCache_entries(%rdi), %rax
-    mov     $COMMITTEE_CACHE_ENTRIES, %r8d
-1:  cmpq    $0, CommitteeEntry_valid(%rax)
+    xor     %eax, %eax
+1:  cmp     16(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    mov     32(%rdi), %r8
+    xor     32(%rsi), %r8
+    or      %r8, %rcx
+    mov     40(%rdi), %r8
+    xor     40(%rsi), %r8
+    or      %r8, %rcx
+    mov     48(%rdi), %r8
+    xor     48(%rsi), %r8
+    or      %r8, %rcx
+    mov     56(%rdi), %r8
+    xor     56(%rsi), %r8
+    or      %r8, %rcx
+    mov     64(%rdi), %r8
+    xor     64(%rsi), %r8
+    or      %r8, %rcx
+    mov     72(%rdi), %r8
+    xor     72(%rsi), %r8
+    or      %r8, %rcx
+    mov     80(%rdi), %r8
+    xor     80(%rsi), %r8
+    or      %r8, %rcx
+    mov     88(%rdi), %r8
+    xor     88(%rsi), %r8
+    or      %r8, %rcx
+    mov     96(%rdi), %r8
+    xor     96(%rsi), %r8
+    or      %r8, %rcx
+    mov     104(%rdi), %r8
+    xor     104(%rsi), %r8
+    or      %r8, %rcx
+    mov     112(%rdi), %r8
+    xor     112(%rsi), %r8
+    or      %r8, %rcx
     je      3f
-    cmp     CommitteeEntry_epoch(%rax), %rsi
-    jne     3f
-    xor     %r9d, %r9d                      # the 96 bytes of the key
-2:  mov     CommitteeEntry_seed(%rax,%r9), %r10
-    cmp     (%rdx,%r9), %r10
-    jne     3f
-    add     $8, %r9
-    cmp     $96, %r9
-    jb      2b
-    ret
-3:  add     %rcx, %rax
-    dec     %r8
-    jnz     1b
+    add     120(%rsi), %rdi
+    add     $(1), %rax
+    jmp     1b
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rdx)
     xor     %eax, %eax
     ret
 END_FUNCTION lantern_committee_find
+
+/* Build a private query after the caller's locals. Translate a matching
+ * index to its cache entry and UINT64_MAX to the null pointer. */
+.macro FIND_COMMITTEE at
+    lea     \at(%rsp), %rcx
+    movq    $1, (%rcx)
+    mov     %rsi, 8(%rcx)
+    movq    $COMMITTEE_CACHE_ENTRIES, 16(%rcx)
+.irp i, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88
+    mov     \i(%rdx), %rax
+    mov     %rax, (24 + \i)(%rcx)
+.endr
+    mov     CommitteeCache_validators(%rdi), %rax
+    lea     (CommitteeEntry__mem + LIST_FIXED)(,%rax,8), %rax
+    mov     %rax, 120(%rcx)
+    add     $CommitteeCache_entries, %rdi
+    mov     %rdi, 136(%rcx)
+    mov     %rcx, %rsi
+    lea     128(%rcx), %rdx
+    call    lantern_committee_find
+    lea     \at(%rsp), %rcx
+    mov     128(%rcx), %rdx
+    mov     %rdx, %rax
+    imul    120(%rcx), %rax
+    add     136(%rcx), %rax
+    xor     %ecx, %ecx
+    cmp     $-1, %rdx
+    cmove   %rcx, %rax
+.endm
 
 /* The size is the preset-dependent base plus 32 bytes per validator.
  * Check floor((UINT64_MAX - base) / 32) before arithmetic or output stores.
@@ -247,7 +308,7 @@ SPEC_END pubkey_cache_init
 
 /* rbx state, rbp epoch pointer, r12 scratch, r13 out, r14 list, r15 cache. Locals: L the key (96). */
 SPEC_FUNCTION get_committee_count_per_slot
-    ENTER 96
+    ENTER 240
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r15
@@ -265,7 +326,7 @@ SPEC_FUNCTION get_committee_count_per_slot
     mov     %r15, %rdi
     mov     (%rbp), %rsi
     lea     L(%rsp), %rdx
-    call    lantern_committee_find
+    FIND_COMMITTEE (L + 96)
     test    %rax, %rax
     jz      1f
     mov     CommitteeEntry_count(%rax), %rax
@@ -292,9 +353,9 @@ SPEC_FUNCTION get_committee_count_per_slot
     cmovz   %rcx, %rax
     mov     %rax, (%r13)
     xor     %eax, %eax
-7:  LEAVE 96
+7:  LEAVE 240
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 96
+    LEAVE 240
 SPEC_END get_committee_count_per_slot
 
 /*
@@ -363,7 +424,7 @@ SPEC_END compute_committee
  * L+24 seed (32), L+56 index, L+64 count, L+72 the entry's key (96).
  */
 SPEC_FUNCTION get_beacon_committee
-    ENTER 176
+    ENTER 320
     mov     %rdi, %rbx
     mov     (%rsi), %rbp
     mov     %rdx, %r12
@@ -396,7 +457,7 @@ SPEC_FUNCTION get_beacon_committee
     mov     S9(%rsp), %rdi
     mov     L(%rsp), %rsi
     lea     (L + 72)(%rsp), %rdx
-    call    lantern_committee_find
+    FIND_COMMITTEE (L + 176)
     mov     %rax, S10(%rsp)
     test    %rax, %rax
     jnz     30f
@@ -506,7 +567,7 @@ SPEC_FUNCTION get_beacon_committee
     lea     LIST_FIXED(%r14), %rdi
     rep movsq
     xor     %eax, %eax
-    LEAVE 176
+    LEAVE 320
 20: mov     S7(%rsp), %rcx                  # no cache
     SCRATCH_LIST %rax, %r13, %r15, 0, %rcx
     mov     %rax, S8(%rsp)
@@ -542,13 +603,13 @@ SPEC_FUNCTION get_beacon_committee
     mov     %r13, %r8
     mov     %r14, %r9
     call    lantern_compute_committee
-7:  LEAVE 176
+7:  LEAVE 320
 5:  mov     $LANTERN_INVALID_SHUFFLED_INDEX, %eax
-    LEAVE 176
+    LEAVE 320
 6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 176
+    LEAVE 320
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 176
+    LEAVE 320
 SPEC_END get_beacon_committee
 
 .if FORK >= FORK_ELECTRA
@@ -1201,7 +1262,7 @@ END_FUNCTION lantern_key_sum_make
  * additions the key sums save, 1 adds; +824 that count.
  */
 LOCAL_FUNCTION lantern_attestation_key_sum
-    ENTER 832
+    ENTER 976
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, (L + 136)(%rsp)
@@ -1222,7 +1283,7 @@ LOCAL_FUNCTION lantern_attestation_key_sum
     mov     (L + 136)(%rsp), %rdi
     mov     L(%rsp), %rsi
     lea     (L + 144)(%rsp), %rdx
-    call    lantern_committee_find
+    FIND_COMMITTEE (L + 832)
     test    %rax, %rax
     jz      90f
     mov     %rax, (L + 128)(%rsp)
@@ -1400,9 +1461,9 @@ LOCAL_FUNCTION lantern_attestation_key_sum
 81: mov     (L + 40)(%rsp), %rdi
     COPY144 0, %rdi, (L + 240), %rsp
     mov     $1, %eax
-    LEAVE 832
+    LEAVE 976
 90: xor     %eax, %eax
-    LEAVE 832
+    LEAVE 976
 END_FUNCTION lantern_attestation_key_sum
 
 .if FORK >= FORK_GLOAS

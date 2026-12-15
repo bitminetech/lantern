@@ -29,6 +29,7 @@ import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
 import LanternModels.RISCV64.lantern_committee_cache_initImage
 import LanternModels.RISCV64.lantern_committee_cache_sizeImage
+import LanternModels.RISCV64.lantern_committee_findImage
 import LanternModels.RISCV64.lantern_committee_fractionImage
 import LanternModels.RISCV64.lantern_compressed_lenImage
 import LanternModels.RISCV64.lantern_compute_activation_exit_epochImage
@@ -220,6 +221,9 @@ import LanternProofs.RISCV64.AppNameIs.Replay
 import LanternProofs.RISCV64.AppSpace
 import LanternProofs.RISCV64.AppSpace.Program
 import LanternProofs.RISCV64.AppSpace.Replay
+import LanternProofs.RISCV64.CommitteeFind
+import LanternProofs.RISCV64.CommitteeFind.Program
+import LanternProofs.RISCV64.CommitteeFind.Replay
 import LanternProofs.RISCV64.CommitteeFraction
 import LanternProofs.RISCV64.CommitteeFraction.Program
 import LanternProofs.RISCV64.CommitteeFraction.Replay
@@ -457,6 +461,7 @@ import LanternProofs.RISCV64.lantern_committee_cache_size.Prefix
 import LanternProofs.RISCV64.lantern_committee_cache_size.Replay
 import LanternProofs.RISCV64.lantern_committee_cache_size.Start
 import LanternProofs.RISCV64.lantern_committee_cache_size.Witness
+import LanternProofs.RISCV64.lantern_committee_find.Equal
 import LanternProofs.RISCV64.lantern_committee_fraction.Equal
 import LanternProofs.RISCV64.lantern_compressed_len.Equal
 import LanternProofs.RISCV64.lantern_compute_activation_exit_epoch.Equal

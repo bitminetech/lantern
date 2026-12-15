@@ -138,36 +138,124 @@ LOCAL_FUNCTION lantern_committee_key
 7:  LEAVE 16
 END_FUNCTION lantern_committee_key
 
-/* a0 = the valid entry of cache a0 for epoch a1 and the key at a2, or 0. A leaf. */
+/* Return the first row index matching valid, epoch and all three roots.
+ * The count at offset 16 is query metadata, not part of the key. */
 LOCAL_FUNCTION lantern_committee_find
     UNWIND_END_PROLOGUE
-    ld      t0, CommitteeCache_validators(a0)
-    slli    t0, t0, 3
-    addi    t0, t0, CommitteeEntry__mem + LIST_FIXED
-    addi    t1, a0, CommitteeCache_entries
-    li      t2, COMMITTEE_CACHE_ENTRIES
-1:  ld      t3, CommitteeEntry_valid(t1)
-    beqz    t3, 3f
-    ld      t3, CommitteeEntry_epoch(t1)
-    bne     t3, a1, 3f
-    li      t3, 0                           # the 96 bytes of the key
-    addi    t4, t1, CommitteeEntry_seed
-2:  add     t5, t4, t3
-    ld      t5, 0(t5)
-    add     t6, a2, t3
-    ld      t6, 0(t6)
-    bne     t5, t6, 3f
-    addi    t3, t3, 8
-    li      t5, 96
-    bltu    t3, t5, 2b
-    mv      a0, t1
-    ret
-3:  add     t1, t1, t0
-    addi    t2, t2, -1
-    bnez    t2, 1b
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 16(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a2)
+    .option pop
     li      a0, 0
     ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 32(a0)
+    ld      t3, 32(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 40(a0)
+    ld      t3, 40(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 48(a0)
+    ld      t3, 48(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 56(a0)
+    ld      t3, 56(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 64(a0)
+    ld      t3, 64(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 72(a0)
+    ld      t3, 72(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 80(a0)
+    ld      t3, 80(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 88(a0)
+    ld      t3, 88(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 96(a0)
+    ld      t3, 96(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 104(a0)
+    ld      t3, 104(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 112(a0)
+    ld      t3, 112(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 120(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_committee_find
+
+/* Build a private query after the caller's locals. Translate a matching
+ * index to its cache entry and UINT64_MAX to the null pointer. */
+.macro FIND_COMMITTEE at
+    addi    t0, sp, \at
+    li      t1, 1
+    sd      t1, 0(t0)
+    sd      a1, 8(t0)
+    li      t1, COMMITTEE_CACHE_ENTRIES
+    sd      t1, 16(t0)
+.irp i, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88
+    ld      t1, \i(a2)
+    sd      t1, (24 + \i)(t0)
+.endr
+    ld      t1, CommitteeCache_validators(a0)
+    slli    t1, t1, 3
+    addi    t1, t1, (CommitteeEntry__mem + LIST_FIXED)
+    sd      t1, 120(t0)
+    addi    a0, a0, CommitteeCache_entries
+    sd      a0, 136(t0)
+    mv      a1, t0
+    addi    a2, t0, 128
+    call    lantern_committee_find
+    addi    t0, sp, \at
+    ld      t1, 120(t0)
+    ld      t2, 128(t0)
+    ld      t3, 136(t0)
+    mul     t1, t1, t2
+    add     a0, t3, t1
+    addi    t2, t2, 1
+    snez    t2, t2
+    neg     t2, t2
+    and     a0, a0, t2
+.endm
 
 /* The size is the preset-dependent base plus 32 bytes per validator.
  * Check floor((UINT64_MAX - base) / 32) before arithmetic or output stores.
@@ -273,7 +361,7 @@ SPEC_END pubkey_cache_init
 
 /* s1 state, s2 epoch pointer, s3 scratch, s4 out, s5 list, s6 cache. Locals: L the key (96). */
 SPEC_FUNCTION get_committee_count_per_slot
-    ENTER 96
+    ENTER 240
     mv      s1, a0
     mv      s2, a1
     mv      s6, a2
@@ -289,7 +377,7 @@ SPEC_FUNCTION get_committee_count_per_slot
     mv      a0, s6
     ld      a1, 0(s2)
     addi    a2, sp, L
-    call    lantern_committee_find
+    FIND_COMMITTEE (L + 96)
     beqz    a0, 3f
     ld      t0, CommitteeEntry_count(a0)
     j       4f
@@ -312,9 +400,9 @@ SPEC_FUNCTION get_committee_count_per_slot
     li      t0, 1
 2:  sd      t0, 0(s4)
     li      a0, LANTERN_OK
-7:  LEAVE 96
+7:  LEAVE 240
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 96
+    LEAVE 240
 SPEC_END get_committee_count_per_slot
 
 /*
@@ -378,7 +466,7 @@ SPEC_END compute_committee
  * L+24 seed (32), L+56 index, L+64 count, L+72 the entry's key (96).
  */
 SPEC_FUNCTION get_beacon_committee
-    ENTER 176
+    ENTER 320
     mv      s1, a0
     ld      s2, 0(a1)
     mv      s3, a2
@@ -406,7 +494,7 @@ SPEC_FUNCTION get_beacon_committee
     mv      a0, s9
     ld      a1, L(sp)
     addi    a2, sp, (L + 72)
-    call    lantern_committee_find
+    FIND_COMMITTEE (L + 176)
     mv      s10, a0
     bnez    s10, 30f
     SCRATCH_LIST s8, s4, s6, 0, s7          # a new entry: the active validators, shuffled
@@ -515,7 +603,7 @@ SPEC_FUNCTION get_beacon_committee
     addi    t6, t6, -1
     j       32b
 33: li      a0, LANTERN_OK
-    LEAVE 176
+    LEAVE 320
 20: SCRATCH_LIST s8, s4, s6, 0, s7          # no cache
     mv      a0, s1
     addi    a1, sp, L
@@ -547,13 +635,13 @@ SPEC_FUNCTION get_beacon_committee
     mv      a4, s4
     mv      a5, s5
     call    lantern_compute_committee
-7:  LEAVE 176
+7:  LEAVE 320
 5:  li      a0, LANTERN_INVALID_SHUFFLED_INDEX
-    LEAVE 176
+    LEAVE 320
 6:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 176
+    LEAVE 320
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 176
+    LEAVE 320
 SPEC_END get_beacon_committee
 
 .if FORK >= FORK_ELECTRA
@@ -1226,7 +1314,7 @@ END_FUNCTION lantern_key_sum_make
  * the additions the key sums save, 1 adds; +824 that count.
  */
 LOCAL_FUNCTION lantern_attestation_key_sum
-    ENTER 832
+    ENTER 976
     mv      s1, a0
     mv      s2, a1
     sd      a2, (L + 104)(sp)
@@ -1246,7 +1334,7 @@ LOCAL_FUNCTION lantern_attestation_key_sum
     ld      a0, (L + 104)(sp)
     ld      a1, L(sp)
     addi    a2, sp, (L + 112)
-    call    lantern_committee_find
+    FIND_COMMITTEE (L + 832)
     beqz    a0, 90f
     mv      s5, a0
     ld      t0, (L + 104)(sp)               # its block of key sums
@@ -1417,9 +1505,9 @@ LOCAL_FUNCTION lantern_attestation_key_sum
 81: ld      t0, (L + 40)(sp)
     COPY144 0, t0, (L + 240), sp
     li      a0, 1
-    LEAVE 832
+    LEAVE 976
 90: li      a0, 0
-    LEAVE 832
+    LEAVE 976
 END_FUNCTION lantern_attestation_key_sum
 
 .if FORK >= FORK_GLOAS

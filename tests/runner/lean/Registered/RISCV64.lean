@@ -166,6 +166,8 @@ import Registered.RISCV64.lantern_block_scratch.Statement
 import Registered.RISCV64.lantern_block_scratch.Axioms
 import Registered.RISCV64.lantern_payload_vote.Statement
 import Registered.RISCV64.lantern_payload_vote.Axioms
+import Registered.RISCV64.lantern_committee_find.Statement
+import Registered.RISCV64.lantern_committee_find.Axioms
 import Registered.RISCV64.lantern_trie_hp.Statement
 import Registered.RISCV64.lantern_trie_hp.Axioms
 import Registered.RISCV64.lantern_trie_key.Statement
