@@ -26,6 +26,11 @@ update-pending-partial-withdrawals-bindings.jsonl
 update-builder-pending-withdrawals-bindings.jsonl
 concat-withdrawals-bindings.jsonl
 db-drop-sidecars-bindings.jsonl
+app-line-text-bindings.jsonl
+app-line-path-bindings.jsonl
+app-line-to-bindings.jsonl
+node-subnets-want-bindings.jsonl
+node-syncnets-want-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

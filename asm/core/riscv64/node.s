@@ -8654,55 +8654,54 @@ LOCAL_FUNCTION lantern_node_subnet_topics
 9:  LEAVE 0
 END_FUNCTION lantern_node_subnet_topics
 
-/*
- * a0 = the beacon_attestation subnets the node keeps: those of attnets, and each whose
- * subnet_until is above the store s2's slot (an aggregator's subscription).
- */
+/* Scan expiry words from high to low, folding one bit per word into
+ * the mask. The current time and the initial mask are caller inputs. */
 LOCAL_FUNCTION lantern_node_subnets_want
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (0)
-    ld      t1, Node_attnets(s1)
-    ADDQ    t2, s1, Node_subnet_until
-    li      t3, 0
-1:  li      t0, ATTESTATION_SUBNET_COUNT
-    bgeu    t3, t0, 9f
-    slli    t4, t3, 3
-    add     t4, t2, t4
-    ld      t4, 0(t4)
-    bleu    t4, a0, 2f
-    li      t5, 1
-    sll     t5, t5, t3
-    or      t1, t1, t5
-2:  addi    t3, t3, 1
-    j       1b
-9:  mv      a0, t1
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t1, 0(a1)
+    li      t0, 0
+    li      t2, ATTESTATION_SUBNET_COUNT
+1:  addi    t2, t2, -1
+    slli    t3, t2, 3
+    add     t3, a0, t3
+    ld      t3, 0(t3)
+    sltu    t3, t1, t3
+    add     t0, t0, t0
+    add     t0, t0, t3
+    bnez    t2, 1b
+    ld      t1, 0(a2)
+    or      t0, t0, t1
+    sd      t0, 0(a2)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_subnets_want
 
-/* a0 = the sync_committee subnets the node keeps: each whose sync_until is above the epoch of the store s2's slot. */
+/* Scan expiry words from high to low, folding one bit per word into
+ * the mask. The current time and the initial mask are caller inputs. */
 LOCAL_FUNCTION lantern_node_syncnets_want
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mv      a0, s2
-    NODE_CURRENT_SLOT (0)
-    li      t0, SLOTS_PER_EPOCH
-    divu    a0, a0, t0
-    li      t1, 0
-    ADDQ    t2, s1, Node_sync_until
-    li      t3, 0
-1:  li      t0, SYNC_COMMITTEE_SUBNET_COUNT
-    bgeu    t3, t0, 9f
-    slli    t4, t3, 3
-    add     t4, t2, t4
-    ld      t4, 0(t4)
-    bleu    t4, a0, 2f
-    li      t5, 1
-    sll     t5, t5, t3
-    or      t1, t1, t5
-2:  addi    t3, t3, 1
-    j       1b
-9:  mv      a0, t1
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t1, 0(a1)
+    li      t0, 0
+    li      t2, SYNC_COMMITTEE_SUBNET_COUNT
+1:  addi    t2, t2, -1
+    slli    t3, t2, 3
+    add     t3, a0, t3
+    ld      t3, 0(t3)
+    sltu    t3, t1, t3
+    add     t0, t0, t0
+    add     t0, t0, t3
+    bnez    t2, 1b
+    ld      t1, 0(a2)
+    or      t0, t0, t1
+    sd      t0, 0(a2)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_syncnets_want
 
 /*
@@ -9332,7 +9331,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     sd      t0, Node_flags(s1)
     mv      a0, s3                          # the subnets of the epoch, then those the node keeps
     call    lantern_node_attnets_set
+    ld      t0, Node_attnets(s1)
+    sd      t0, (L + 24)(sp)
+    ADDQ    a0, s1, Node_subnet_until
+    addi    a1, sp, (L + 32)
+    addi    a2, sp, (L + 24)
     call    lantern_node_subnets_want
+    ld      a0, (L + 24)(sp)
     STQ     a0, s1, Node_subnets
     addi    a0, sp, L                       # the record entries of the new digest
     mv      a1, s4
@@ -9382,7 +9387,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     mv      a1, s4
     call    lantern_node_enr_entries
     j       9f
-32: call    lantern_node_subnets_want               # the subnets the node keeps, when they changed
+32: ld      t0, Node_attnets(s1)
+    sd      t0, (L + 24)(sp)
+    ADDQ    a0, s1, Node_subnet_until
+    addi    a1, sp, (L + 32)
+    addi    a2, sp, (L + 24)
+    call    lantern_node_subnets_want
+    ld      a0, (L + 24)(sp)               # the subnets the node keeps, when they changed
     LDQ     s9, s1, Node_subnets
     beq     a0, s9, 33f
     mv      s8, a0
@@ -9400,7 +9411,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     j       9f
 33: li      t0, FORK_ALTAIR                 # the sync subnets the node keeps, when they changed: the MetaData and the record
     bltu    s4, t0, 34f
+    sd      s3, (L + 16)(sp)
+    sd      zero, (L + 24)(sp)
+    ADDQ    a0, s1, Node_sync_until
+    addi    a1, sp, (L + 16)
+    addi    a2, sp, (L + 24)
     call    lantern_node_syncnets_want
+    ld      a0, (L + 24)(sp)
     LDQ     s9, s1, Node_syncnets
     beq     a0, s9, 34f
     mv      s8, a0

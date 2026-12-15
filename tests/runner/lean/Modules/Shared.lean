@@ -18,7 +18,10 @@ import LanternReference.AppHandle
 import LanternReference.AppHexDigit
 import LanternReference.AppIpv4
 import LanternReference.AppLineClear
+import LanternReference.AppLinePath
 import LanternReference.AppLineStart
+import LanternReference.AppLineText
+import LanternReference.AppLineTo
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber
@@ -190,6 +193,9 @@ import LanternReference.NodeSize
 import LanternReference.NodeStateCheckpoints
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
+import LanternReference.NodeSubnetsWant
+import LanternReference.NodeSubscriptions
+import LanternReference.NodeSyncnetsWant
 import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom

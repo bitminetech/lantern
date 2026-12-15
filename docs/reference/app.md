@@ -3441,27 +3441,53 @@ Adds the path of APP_PATH to the log line.
 ### Signature
 
 ```
-lantern_app_line_path()
+lantern_app_line_path(path, line) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `path` | input | the 4120-byte App path buffer, including its ByteList header |
+| `line` | state | u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion, including an empty or truncated append.
+
+### Caller must
+
+- Supply two disjoint, 8-byte aligned buffers with nonwrapping ranges. The path buffer has a size of 4120 at offset 0 and a payload offset of 24 at offset 8. The path count at offset 16 may be any u64, including the overlong marker 4097. The entire payload must be readable.
+- Provide a writable 520-byte line with a length at most 512. The App lends its log ByteList from the length word onward.
 
 ### Function does
 
-- The bytes of `APP_PATH` join the log line, as far as they fit.
+- Limit the path count to the 4096-byte payload and append the prefix that fits in the line. Since the room is at most 512 bytes, bounding the count by that room also enforces the path limit.
+- Increase the line length by the number of bytes copied. Preserve the old prefix and all bytes beyond the new end. The path and line lengths are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_line_path`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
+- Argument order: `path`, `line`.
+
+### Reference
+
+- [ETHLIB decoding and bounded append](../../lean/Reference/LanternReference/AppLinePath.lean)
+
+### Proofs
+
+- `equal` covers the append, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_path/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_path/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_path/Statement.lean).
 
 ## Function `lantern_app_line_start`
 
@@ -3553,19 +3579,30 @@ Adds bytes to the log line.
 ### Signature
 
 ```
-lantern_app_line_text(bytes, n)
+lantern_app_line_text(bytes, slice, line) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | `n` bytes |
-| `n` | input | u64 in a register |
+| `bytes` | input | aligned base of a byte span |
+| `slice` | input | two u64 words, byte offset and byte count |
+| `line` | state | u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion, including truncation and empty appends.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. All ranges fit without wrapping. The writable 520-byte line is separate from the inputs. Its length is at most 512.
+- Provide a readable 16-byte descriptor with offset 0 through 7. The requested bytes from that offset in `bytes` must be readable. The leading bytes before the slice are never read.
+- The App lends the length and fixed payload of its log ByteList. Callers put the descriptor in the last 16 bytes of `APP_TMP`, outside the line and the source span.
 
 ### Function does
 
-- The bytes join the log line, as far as it has room.
+- Append the first `min(byte count, 512 - length)` bytes of the slice to the line, increasing its length by that amount. Preserve the prior prefix and all bytes beyond the new end. The lengths and offset are public.
 
 ### Function never
 
@@ -3581,9 +3618,16 @@ lantern_app_line_text(bytes, n)
 - Role: L0.
 - Symbol: `lantern_app_line_text`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x12; rax, rcx, rdx, rsi, rdi; a0, a1, a7, t0 to t3.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `bytes`, `n`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12; rax, rcx, rdx, rdi, r8; a0, a2, t0 to t3.
+- Argument order: `bytes`, `slice`, `line`.
+
+### Reference
+
+- [ETHLIB decoding and bounded append](../../lean/Reference/LanternReference/AppLineText.lean)
+
+### Proofs
+
+- `equal` covers the append, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_text/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_text/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_text/Statement.lean).
 
 ## Function `lantern_app_line_to`
 
@@ -3592,35 +3636,57 @@ Copies the log line into a text field of the identity's view.
 ### Signature
 
 ```
-lantern_app_line_to(field, room)
+lantern_app_line_to(line, room, field) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `field` | output | the text field: its length, then its bytes |
-| `room` | input | u64 in a register: the most bytes |
+| `line` | input | u64 length followed by 512 log bytes |
+| `room` | input | u64 field capacity in bytes, excluding the length word |
+| `field` | output | u64 length followed by space for `room` bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion, including an empty or truncated copy.
+
+### Caller must
+
+- Provide 8-byte aligned buffers with nonwrapping ranges. Keep the output disjoint from both inputs.
+- Provide a log length at most 512 and a field capacity of 128 or 512.
 
 ### Function does
 
-- Writes the line's length, then its bytes, at most `room`.
+- Write the smaller of the log length and the field capacity into the field length.
+- Copy that many bytes from the beginning of the log into the field. Leave unused room unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the previous field contents, changes either input or makes an OS call.
+
+### Effects
+
+- Writes only the field length and the copied bytes.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack including the return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_line_to`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `field`, `room`.
+- Argument order: `line`, `room`, `field`.
+
+### Reference
+
+- [AppLineTo.ref](../../lean/Reference/LanternReference/AppLineTo.lean) decodes the log length and capacity with ETHLIB and specifies the bounded copy.
+
+### Proofs
+
+- [`equal`](../../tests/runner/lean/Registered/ARM64/lantern_app_line_to/Statement.lean) covers the complete copy and return on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_to/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_to/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_to/Statement.lean).
 
 ## Function `lantern_app_line_u64`
 

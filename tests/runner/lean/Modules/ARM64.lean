@@ -17,7 +17,10 @@ import LanternModels.ARM64.lantern_app_forkImage
 import LanternModels.ARM64.lantern_app_hex_digitImage
 import LanternModels.ARM64.lantern_app_ipv4Image
 import LanternModels.ARM64.lantern_app_line_clearImage
+import LanternModels.ARM64.lantern_app_line_pathImage
 import LanternModels.ARM64.lantern_app_line_startImage
+import LanternModels.ARM64.lantern_app_line_textImage
+import LanternModels.ARM64.lantern_app_line_toImage
 import LanternModels.ARM64.lantern_app_met_slotImage
 import LanternModels.ARM64.lantern_app_name_isImage
 import LanternModels.ARM64.lantern_app_numberImage
@@ -175,6 +178,8 @@ import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_node_state_checkpointsImage
 import LanternModels.ARM64.lantern_node_store_slotImage
 import LanternModels.ARM64.lantern_node_stream_listImage
+import LanternModels.ARM64.lantern_node_subnets_wantImage
+import LanternModels.ARM64.lantern_node_syncnets_wantImage
 import LanternModels.ARM64.lantern_node_windowImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
@@ -237,6 +242,9 @@ import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppDecimal
 import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.AppIpv4
+import LanternProofs.ARM64.AppLinePath
+import LanternProofs.ARM64.AppLineText
+import LanternProofs.ARM64.AppLineTo
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppSpace
 import LanternProofs.ARM64.CommitteeFind
@@ -274,6 +282,7 @@ import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeServing
 import LanternProofs.ARM64.NodeStateCheckpoints
 import LanternProofs.ARM64.NodeStreamList
+import LanternProofs.ARM64.NodeSubscriptions
 import LanternProofs.ARM64.NodeWindow
 import LanternProofs.ARM64.ProcessEth1DataReset
 import LanternProofs.ARM64.ProcessRandaoMixesReset
@@ -339,7 +348,10 @@ import LanternProofs.ARM64.lantern_app_fork.Equal
 import LanternProofs.ARM64.lantern_app_hex_digit.Equal
 import LanternProofs.ARM64.lantern_app_ipv4.Equal
 import LanternProofs.ARM64.lantern_app_line_clear.Equal
+import LanternProofs.ARM64.lantern_app_line_path.Equal
 import LanternProofs.ARM64.lantern_app_line_start.Equal
+import LanternProofs.ARM64.lantern_app_line_text.Equal
+import LanternProofs.ARM64.lantern_app_line_to.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
 import LanternProofs.ARM64.lantern_app_name_is.Equal
 import LanternProofs.ARM64.lantern_app_number.Equal
@@ -683,6 +695,8 @@ import LanternProofs.ARM64.lantern_node_store_slot.Equal
 import LanternProofs.ARM64.lantern_node_store_slot.Model
 import LanternProofs.ARM64.lantern_node_store_slot.Placement
 import LanternProofs.ARM64.lantern_node_stream_list.Equal
+import LanternProofs.ARM64.lantern_node_subnets_want.Equal
+import LanternProofs.ARM64.lantern_node_syncnets_want.Equal
 import LanternProofs.ARM64.lantern_node_window.Equal
 import LanternProofs.ARM64.lantern_on_tick_per_slot.Equal
 import LanternProofs.ARM64.lantern_parent_room.Builders

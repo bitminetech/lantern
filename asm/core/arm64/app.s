@@ -395,25 +395,40 @@ LOCAL_FUNCTION lantern_app_time_text
     ret
 END_FUNCTION lantern_app_time_text
 
-/* The x1 bytes at x0 join the log line, as far as it has room. Uses x0, x1, x9-x12. */
+/* Borrow APP_TMP[48:64] for the byte offset and length. Pass the aligned
+ * source base, this slice descriptor and the line from its length word. */
+.macro APP_LINE_TEXT
+    and     x9, x0, #7
+    and     x0, x0, #-8
+    ADDQ    x2, x19, APP_LINE + 16
+    stp     x9, x1, [x2, #-32]
+    sub     x1, x2, #32
+    bl      lantern_app_line_text
+.endm
+
+/* Append the prefix fitting in the 512-byte payload. */
 LOCAL_FUNCTION lantern_app_line_text
     UNWIND_END_PROLOGUE
-    ADDQ     x9, x19, APP_LINE
-    ldr     x10, [x9, #16]
-    mov     x11, #APP_LINE_MAX
-    sub     x11, x11, x10
-    cmp     x1, x11
-    csel    x1, x1, x11, ls
-    add     x11, x10, x1
-    str     x11, [x9, #16]
-    add     x9, x9, #24
-    add     x9, x9, x10
-1:  cbz     x1, 2f
-    ldrb    w12, [x0], #1
-    strb    w12, [x9], #1
-    sub     x1, x1, #1
-    b       1b
-2:  ret
+    ldr     x9, [x1, #8]
+    ldr     x11, [x2]
+    mov     x10, #APP_LINE_MAX
+    sub     x10, x10, x11
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    cbz     x9, 9f
+    ldr     x12, [x1]
+    add     x0, x0, x12
+    add     x10, x11, x9
+    str     x10, [x2]
+    add     x2, x2, x11
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_text
 
 /* The decimal digits of x0 join the log line. Locals: 24 digit bytes. */
@@ -430,7 +445,7 @@ LOCAL_FUNCTION lantern_app_line_u64
     mov     x0, x9
     add     x1, sp, #48
     sub     x1, x1, x9
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     UNFRAME 32
 END_FUNCTION lantern_app_line_u64
 
@@ -452,7 +467,7 @@ LOCAL_FUNCTION lantern_app_line_hex
     strb    w11, [sp, #33]
     add     x0, sp, #32
     mov     x1, #2
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     b       1b
 2:  UNFRAME 32
 END_FUNCTION lantern_app_line_hex
@@ -495,7 +510,7 @@ LOCAL_FUNCTION lantern_app_line_end
     strb    w9, [sp, #32]
     add     x0, sp, #32
     mov     x1, #1
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x12, [sp, #16]                  /* the metrics: the line by its level (0 error to 3 debug) */
     AM_INC_AT log_lines, x12
     add     x0, x19, #APP_STREAM
@@ -518,12 +533,12 @@ LOCAL_FUNCTION lantern_app_log_work
     bl      lantern_app_line_start
     ADDRESS x0, app_m_log_work
     mov     x1, #app_m_log_work_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, x26
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_log_result
     mov     x1, #app_m_log_result_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #16]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_DEBUG
@@ -546,26 +561,26 @@ LOCAL_FUNCTION lantern_app_log_work
     bl      lantern_app_line_start
     ADDRESS x0, app_m_log_block
     mov     x1, #app_m_log_block_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #24]
     bl      lantern_app_line_u64
     ldr     x10, [sp, #16]
     cbnz    x10, 1f
     ADDRESS x0, app_m_log_imported
     mov     x1, #app_m_log_imported_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x9, [x19, #APP_WORK_EVENT]
     ldr     x0, [x9, #NodeEvent_index]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_log_attestations
     mov     x1, #app_m_log_attestations_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_INFO
     bl      lantern_app_line_end
     b       9f
 1:  ADDRESS x0, app_m_log_not
     mov     x1, #app_m_log_not_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #16]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_WARN
@@ -604,17 +619,30 @@ LOCAL_FUNCTION lantern_app_path
     LEAVE 0
 END_FUNCTION lantern_app_path
 
-/* The path of the log line: the bytes of APP_PATH, as far as they fit. */
+/* Append a path directly. Even an overlong path count is first bounded
+ * by the space left in the line, at most 512 of the 4096 path bytes. */
 LOCAL_FUNCTION lantern_app_line_path
-    FRAME 0
-    ADDQ    x9, x19, APP_PATH
-    add     x0, x9, #24
-    ldr     x1, [x9, #16]
-    mov     x10, #APP_PATH_MAX
-    cmp     x1, x10
-    csel    x1, x1, x10, ls
-    bl      lantern_app_line_text
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0, #16]
+    ldr     x11, [x1]
+    mov     x10, #APP_LINE_MAX
+    sub     x10, x10, x11
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    cbz     x9, 9f
+    ldr     x12, [x0, #8]
+    add     x0, x0, x12
+    add     x10, x11, x9
+    str     x10, [x1]
+    add     x1, x1, x11
+1:  ldrb    w12, [x0]
+    strb    w12, [x1, #8]
+    add     x0, x0, #1
+    add     x1, x1, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_path
 
 /* The file at APP_PATH, read into APP_FILE: x0 = 0, or 2 after a line on the standard error. */
@@ -629,11 +657,13 @@ LOCAL_FUNCTION lantern_app_read
     bl      lantern_app_line_start                  /* cannot read <path>: error <n> */
     ADDRESS x0, app_m_read
     mov     x1, #app_m_read_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #APP_FILE]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -740,10 +770,12 @@ LOCAL_FUNCTION lantern_app_checkpoint
 90: bl      lantern_app_file_free                   /* <path>: too short */
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_short
     mov     x1, #app_m_short_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     b       99f
@@ -752,7 +784,7 @@ LOCAL_FUNCTION lantern_app_checkpoint
     bl      lantern_app_line_start
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
 98: add     x0, sp, #L                      /* the block file goes */
@@ -783,10 +815,10 @@ LOCAL_FUNCTION lantern_app_fail_status
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
     ldp     x0, x1, [sp, #16]
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ADDRESS x0, app_m_status
     mov     x1, #app_m_status_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #32]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -821,10 +853,12 @@ LOCAL_FUNCTION lantern_app_start
     cbz     x20, 1f
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* <path>: faulty line <n> */
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_line
     mov     x1, #app_m_line_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #L]
     bl      lantern_app_line_u64
     b       98f
@@ -860,10 +894,12 @@ LOCAL_FUNCTION lantern_app_start
     b.hs    2f
 121: ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_short
     mov     x1, #app_m_short_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     b       98f
 2:  MOVQ    x9, APP_ANCHOR_FILE_MAX
     cmp     x21, x9
@@ -1066,7 +1102,7 @@ LOCAL_FUNCTION lantern_app_start
     bl      lantern_app_line_start                  /* checkpoint at slot <n> */
     ADDRESS x0, app_m_checkpoint
     mov     x1, #app_m_checkpoint_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_ANCHOR + 32)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_INFO
@@ -1080,7 +1116,7 @@ LOCAL_FUNCTION lantern_app_start
     bl      lantern_app_line_start                  /* restart at slot <n> */
     ADDRESS x0, app_m_restart
     mov     x1, #app_m_restart_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_ANCHOR + 32)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_INFO
@@ -1143,17 +1179,17 @@ LOCAL_FUNCTION lantern_app_start
     bl      lantern_app_line_start                  /* started at slot <s>, fork <f>, head 0x<root> */
     ADDRESS x0, app_m_started
     mov     x1, #app_m_started_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_ANCHOR + 32)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_fork
     mov     x1, #app_m_fork_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #APP_FORK]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_head
     mov     x1, #app_m_head_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     add     x0, x19, #APP_ANCHOR
     mov     x1, #32
     bl      lantern_app_line_hex
@@ -1175,7 +1211,7 @@ LOCAL_FUNCTION lantern_app_start
     bl      lantern_app_line_start                  /* no memory */
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
 98: mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
 99: mov     x0, #2
@@ -2092,11 +2128,13 @@ LOCAL_FUNCTION lantern_app_db_custody
     bl      lantern_app_line_start
     ADDRESS x0, app_m_write
     mov     x1, #app_m_write_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 24)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -2283,11 +2321,13 @@ LOCAL_FUNCTION lantern_app_db_write
     bl      lantern_app_line_start
     ADDRESS x0, app_m_write
     mov     x1, #app_m_write_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 24)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -2749,7 +2789,7 @@ LOCAL_FUNCTION lantern_app_db_fit
     bl      lantern_app_line_start                  /* no memory */
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
@@ -3040,11 +3080,13 @@ LOCAL_FUNCTION lantern_app_db_state
     bl      lantern_app_line_start
     ADDRESS x0, app_m_write
     mov     x1, #app_m_write_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 24)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -3420,10 +3462,10 @@ LOCAL_FUNCTION lantern_app_step
     bl      lantern_app_line_start                  /* a node step: no room in buffer <short> */
     ADDRESS x0, app_m_step
     mov     x1, #app_m_step_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ADDRESS x0, app_m_room
     mov     x1, #app_m_room_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_RESULT + NodeStepResult_short)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -3581,12 +3623,12 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     bl      lantern_app_line_start                  /* boot node <n>: not an enr: record */
     ADDRESS x0, app_m_boot
     mov     x1, #app_m_boot_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, x23
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_not_enr
     mov     x1, #app_m_not_enr_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     b       1b
@@ -3745,12 +3787,12 @@ LOCAL_FUNCTION lantern_app_net
     bl      lantern_app_line_start                  /* listen on TCP port <p>: error <n> */
     ADDRESS x0, app_m_listen
     mov     x1, #app_m_listen_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_port)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 64)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -3768,7 +3810,7 @@ LOCAL_FUNCTION lantern_app_net
     bl      lantern_app_line_start                  /* listening on TCP port <p> */
     ADDRESS x0, app_m_listening
     mov     x1, #app_m_listening_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_port)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_INFO
@@ -3785,7 +3827,7 @@ LOCAL_FUNCTION lantern_app_net
     bl      lantern_app_line_start                  /* no memory */
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
@@ -4040,21 +4082,23 @@ LOCAL_FUNCTION lantern_app_engine_conf
     bl      lantern_app_line_start                  /* the endpoint's form */
     ADDRESS x0, app_m_endpoint
     mov     x1, #app_m_endpoint_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     b       98f
 91: ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* no secret */
     ADDRESS x0, app_m_jwt
     mov     x1, #app_m_jwt_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     b       98f
 92: bl      lantern_app_file_free                   /* <path>: not 32 bytes in hex */
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start
+    ADDQ    x0, x19, APP_PATH
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_path
     ADDRESS x0, app_m_hex
     mov     x1, #app_m_hex_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
 98: mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
 99: mov     x0, #2
@@ -4424,7 +4468,7 @@ LOCAL_FUNCTION lantern_app_builder_conf
     bl      lantern_app_line_start                  /* the endpoint's form */
     ADDRESS x0, app_m_builder
     mov     x1, #app_m_builder_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
@@ -4791,7 +4835,7 @@ LOCAL_FUNCTION lantern_app_line_base64url
     b       4b
 5:  add     x0, sp, #40
     add     x1, x10, #1
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     b       1b
 9:  UNFRAME 48
 END_FUNCTION lantern_app_line_base64url
@@ -4922,12 +4966,12 @@ LOCAL_FUNCTION lantern_app_dv_start
     bl      lantern_app_line_start                  /* bind UDP port <p>: error <n> */
     ADDRESS x0, app_m_bind
     mov     x1, #app_m_bind_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_port)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 184)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -4944,7 +4988,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     bl      lantern_app_line_start
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
@@ -5132,20 +5176,24 @@ LOCAL_FUNCTION lantern_app_discv5
     bl      lantern_app_line_clear                  /* the view's enr: enr:<lantern_base64url> */
     ADDRESS x0, app_t_enr
     mov     x1, #4
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     add     x0, x20, #DISCV5_ACT_RECORD_DATA
     ldr     x1, [x20, #DISCV5_ACT_RECORD_LEN]
     bl      lantern_app_line_base64url
     ldr     x0, [x19, #APP_IDENTITY]
     add     x0, x0, #(48 + ApiIdentity_enr)
-    mov     x1, #512
+    mov     x2, x0
+    ADDQ    x0, x19, APP_LINE + 16
+    sub     x1, x0, #32
+    mov     x9, #512
+    str     x9, [x1]
     bl      lantern_app_line_to
     bl      lantern_app_identity_put                /* the node's identity: the new record */
     ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* record enr:<lantern_base64url> */
     ADDRESS x0, app_m_record
     mov     x1, #app_m_record_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     add     x0, x20, #DISCV5_ACT_RECORD_DATA
     ldr     x1, [x20, #DISCV5_ACT_RECORD_LEN]
     bl      lantern_app_line_base64url
@@ -5247,17 +5295,25 @@ LOCAL_FUNCTION lantern_app_line_clear
     ret
 END_FUNCTION lantern_app_line_clear
 
-/* The bytes of the log line go to the text field at x0 of the view (its length, then its bytes, at most x1). */
+/* Copy the log line into a bounded identity field. The caller provides
+ * the capacity word in APP_TMP[48:56], outside both buffers. */
 LOCAL_FUNCTION lantern_app_line_to
-    FRAME 0
-    ADDQ     x9, x19, APP_LINE
-    ldr     x2, [x9, #16]
-    cmp     x2, x1
-    csel    x2, x2, x1, ls
-    str     x2, [x0], #8
-    add     x1, x9, #24
-    bl      lantern_copy
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x1]
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    str     x9, [x2]
+    cbz     x9, 9f
+    add     x0, x0, #8
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_to
 
 /* The IPv4 address x0 (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: x0, the count. */
@@ -5275,7 +5331,7 @@ LOCAL_FUNCTION lantern_app_line_ip4
     b.hs    2f
     ADDRESS x0, app_t_dot
     mov     x1, #1
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     b       1b
 2:  UNFRAME 16
 END_FUNCTION lantern_app_line_ip4
@@ -5292,24 +5348,28 @@ LOCAL_FUNCTION lantern_app_multiaddr
     bl      lantern_app_line_clear
     ADDRESS x0, app_t_ip4
     mov     x1, #5
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_enr_address)]
     bl      lantern_app_line_ip4
     ldr     x0, [sp, #16]
     mov     x1, #5
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_port)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_t_p2p
     mov     x1, #5
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x9, [x19, #APP_IDENTITY]
     add     x9, x9, #(48 + ApiIdentity_peer_id)
     ldr     x1, [x9], #8
     mov     x0, x9
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #24]
-    mov     x1, #128
+    mov     x2, x0
+    ADDQ    x0, x19, APP_LINE + 16
+    sub     x1, x0, #32
+    mov     x9, #128
+    str     x9, [x1]
     bl      lantern_app_line_to
     UNFRAME 16
 END_FUNCTION lantern_app_multiaddr
@@ -5427,22 +5487,22 @@ LOCAL_FUNCTION lantern_app_api_start
     bl      lantern_app_line_start                  /* Beacon API on TCP <address>:<port>, peer id <id> */
     ADDRESS x0, app_m_api
     mov     x1, #app_m_api_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_http_address)]
     bl      lantern_app_line_ip4
     ADDRESS x0, app_t_colon
     mov     x1, #1
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_http_port)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_peer_id
     mov     x1, #app_m_peer_id_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x9, [x19, #APP_IDENTITY]
     add     x9, x9, #(48 + ApiIdentity_peer_id)
     ldr     x1, [x9], #8
     mov     x0, x9
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_INFO
     bl      lantern_app_line_end
     mov     x0, #0
@@ -5451,12 +5511,12 @@ LOCAL_FUNCTION lantern_app_api_start
     bl      lantern_app_line_start                  /* listen on TCP port <p>: error <n> */
     ADDRESS x0, app_m_listen
     mov     x1, #app_m_listen_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #(APP_OPTIONS + AppOptions_http_port)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 32)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -5467,7 +5527,7 @@ LOCAL_FUNCTION lantern_app_api_start
     bl      lantern_app_line_start
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
@@ -6308,12 +6368,12 @@ LOCAL_FUNCTION lantern_app_met_start
     bl      lantern_app_line_start
     ADDRESS x0, app_m_metrics
     mov     x1, #app_m_metrics_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     LDQ     x0, x19, APP_OPTIONS + AppOptions_metrics_address
     bl      lantern_app_line_ip4
     ADDRESS x0, app_t_colon
     mov     x1, #1
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     LDQ     x0, x19, APP_OPTIONS + AppOptions_metrics_port
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_INFO
@@ -6325,12 +6385,12 @@ LOCAL_FUNCTION lantern_app_met_start
     bl      lantern_app_line_start
     ADDRESS x0, app_m_listen
     mov     x1, #app_m_listen_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     LDQ     x0, x19, APP_OPTIONS + AppOptions_metrics_port
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_error
     mov     x1, #app_m_error_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 32)]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR
@@ -6341,7 +6401,7 @@ LOCAL_FUNCTION lantern_app_met_start
     bl      lantern_app_line_start
     ADDRESS x0, app_m_memory
     mov     x1, #app_m_memory_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     mov     x0, #APP_LOG_ERROR
     bl      lantern_app_line_end
     mov     x0, #2
@@ -6904,25 +6964,25 @@ LOCAL_FUNCTION lantern_app_loop
     bl      lantern_app_line_start                  /* slot <s>, head 0x<root>, finalized epoch <e> */
     ADDRESS x0, app_m_slot
     mov     x1, #app_m_slot_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #(L + 8)]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_head
     mov     x1, #app_m_head_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #APP_NODE]
     add     x0, x0, #Node_head_root
     mov     x1, #8
     bl      lantern_app_line_hex
     ADDRESS x0, app_m_finalized
     mov     x1, #app_m_finalized_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #APP_STORE]
     ldr     x0, [x0, #Store_finalized_checkpoint]
     bl      lantern_app_line_u64
     ADDRESS x0, app_m_earliest              /* the first slot the node serves blocks and sidecars from: the backfill's */
     mov     x1, #app_m_earliest_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #APP_NODE]
     ldr     x0, [x0, #Node_earliest_slot]
     bl      lantern_app_line_u64
@@ -6938,7 +6998,7 @@ LOCAL_FUNCTION lantern_app_loop
     bl      lantern_app_line_start                  /* peers <n> */
     ADDRESS x0, app_m_peers
     mov     x1, #app_m_peers_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [x19, #APP_PEERS]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_INFO
@@ -7014,7 +7074,7 @@ FUNCTION lantern_app_main
     bl      lantern_app_line_start                  /* faulty option at argument <n> */
     ADDRESS x0, app_m_option
     mov     x1, #app_m_option_len
-    bl      lantern_app_line_text
+    APP_LINE_TEXT
     ldr     x0, [sp, #L]
     bl      lantern_app_line_u64
     mov     x0, #APP_LOG_ERROR

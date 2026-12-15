@@ -44,7 +44,7 @@ SINGLE = """
 node_sig_input node_pool_checks node_shed node_gossip_shed node_import_now
 node_engine_next node_engine_failed node_payload_retry node_engine_read node_early
 node_vote_due node_short_columns node_head node_serve_slot
-node_attnets node_subnets_want node_syncnets_want
+node_attnets
 node_custody_due node_message_bytes node_message_run node_status_refresh
 node_sidecar_retry node_envelope_fetch node_notice node_run_vote node_api_view
 node_api_rewards_state node_api_state node_proposer_put node_registration_put

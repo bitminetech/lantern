@@ -17,7 +17,10 @@ import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_hex_digitImage
 import LanternModels.X86_64.lantern_app_ipv4Image
 import LanternModels.X86_64.lantern_app_line_clearImage
+import LanternModels.X86_64.lantern_app_line_pathImage
 import LanternModels.X86_64.lantern_app_line_startImage
+import LanternModels.X86_64.lantern_app_line_textImage
+import LanternModels.X86_64.lantern_app_line_toImage
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
@@ -175,6 +178,8 @@ import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_node_state_checkpointsImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
+import LanternModels.X86_64.lantern_node_subnets_wantImage
+import LanternModels.X86_64.lantern_node_syncnets_wantImage
 import LanternModels.X86_64.lantern_node_windowImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_parent_roomImage
@@ -237,6 +242,12 @@ import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
 import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.AppIpv4
+import LanternProofs.X86_64.AppLinePath
+import LanternProofs.X86_64.AppLinePath.Program
+import LanternProofs.X86_64.AppLineText
+import LanternProofs.X86_64.AppLineText.Program
+import LanternProofs.X86_64.AppLineTo
+import LanternProofs.X86_64.AppLineTo.Program
 import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
@@ -276,6 +287,8 @@ import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeServing
 import LanternProofs.X86_64.NodeStateCheckpoints
 import LanternProofs.X86_64.NodeStreamList
+import LanternProofs.X86_64.NodeSubscriptions
+import LanternProofs.X86_64.NodeSubscriptions.Program
 import LanternProofs.X86_64.NodeWindow
 import LanternProofs.X86_64.ProcessEth1DataReset
 import LanternProofs.X86_64.ProcessRandaoMixesReset
@@ -346,7 +359,10 @@ import LanternProofs.X86_64.lantern_app_fork.Steps
 import LanternProofs.X86_64.lantern_app_hex_digit.Equal
 import LanternProofs.X86_64.lantern_app_ipv4.Equal
 import LanternProofs.X86_64.lantern_app_line_clear.Equal
+import LanternProofs.X86_64.lantern_app_line_path.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
+import LanternProofs.X86_64.lantern_app_line_text.Equal
+import LanternProofs.X86_64.lantern_app_line_to.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal
 import LanternProofs.X86_64.lantern_app_number.Equal
@@ -683,6 +699,8 @@ import LanternProofs.X86_64.lantern_node_store_slot.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
 import LanternProofs.X86_64.lantern_node_stream_list.Equal
+import LanternProofs.X86_64.lantern_node_subnets_want.Equal
+import LanternProofs.X86_64.lantern_node_syncnets_want.Equal
 import LanternProofs.X86_64.lantern_node_window.Equal
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
 import LanternProofs.X86_64.lantern_parent_room.Builders

@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
+import check_app_line_to_linked as line_to
 from check_active_validator_indices_link import executable_mappings
 from check_get_seed_linked import function_image, signed_call
 from check_seen_size_linked import archive_object
@@ -56,18 +57,27 @@ def resolve(symbols, name, binary):
     return next(iter(found))
 
 
-def locate(isa, read, caller, extent, name, leaf, other, needed):
+def locate(isa, read, caller, extent, name, leaf, other, copy, needed):
     setup = bytes.fromhex(SETUP[isa])
     raw = read(caller, extent)
     # discv5 calls both helpers with the same argument. Decode the branch
     # following each address calculation before attributing the call.
-    expected = needed + int(name == "lantern_app_discv5")
+    # Copying a line to a field also forms this pointer. Check the complete
+    # capacity setup and its call target before excluding that use.
+    copy_end = None
+    if name in line_to.callers(isa):
+        call = line_to.locate(isa, read, caller, extent, name, copy, 1)[0]
+        args = bytes.fromhex(line_to.SETUP[isa].format(line_to.CAPACITY[isa][int(name.endswith("multiaddr"))]))
+        copy_end = call["site"] - len(args) + args.index(setup) + len(setup)
+    expected = needed + int(name == "lantern_app_discv5") + int(copy_end is not None)
     ac.require(raw.count(setup) == expected, f"{name}: expected {expected} line length setups")
     calls = []
     offset = 0
     for _ in range(expected):
         offset = raw.index(setup, offset) + len(setup)
         site = caller + offset
+        if site == copy_end:
+            continue
         resume = site + CALL_SIZE[isa]
         ac.require(resume <= caller + extent, f"{name}: truncated call")
         dest, displacement, _ = signed_call(isa, read, site, int(isa == "x86_64"))
@@ -124,7 +134,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, function=LEAF):
                     sym = obj.functions[name]
                     extent = min(sym.size, obj_anchor - sym.offset) if sym.offset < obj_anchor else sym.size
                 sites.extend(locate(isa, read, linked(name), extent,
-                                    name, leaf, other, needed))
+                                    name, leaf, other, linked(line_to.LEAF), needed))
             first = min(leaf, *(x["site"] for x in sites))
             last = max(leaf + len(body), *(x["resume"] for x in sites))
             bias = 0

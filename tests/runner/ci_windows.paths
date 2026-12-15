@@ -32,6 +32,11 @@ update-pending-partial-withdrawals.exe
 update-builder-pending-withdrawals.exe
 concat-withdrawals.exe
 db-drop-sidecars.exe
+app-line-text.exe
+app-line-path.exe
+app-line-to.exe
+node-subnets-want.exe
+node-syncnets-want.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -128,6 +133,11 @@ update-pending-partial-withdrawals-*.bin
 update-builder-pending-withdrawals-*.bin
 concat-withdrawals-*.bin
 db-drop-sidecars-*.bin
+app-line-text-*.bin
+app-line-path-*.bin
+app-line-to-*.bin
+node-subnets-want-*.bin
+node-syncnets-want-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -238,6 +248,11 @@ update-pending-partial-withdrawals-bindings.jsonl
 update-builder-pending-withdrawals-bindings.jsonl
 concat-withdrawals-bindings.jsonl
 db-drop-sidecars-bindings.jsonl
+app-line-text-bindings.jsonl
+app-line-path-bindings.jsonl
+app-line-to-bindings.jsonl
+node-subnets-want-bindings.jsonl
+node-syncnets-want-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl
