@@ -3807,6 +3807,42 @@
           ]
         }
       },
+      "lantern_node_proposer_lookahead": {
+        "contract": "Lantern.Reference.NodeProposerLookahead",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_proposer_lookahead.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_proposer_lookahead.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_proposer_lookahead.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_proposer_lookahead.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_proposer_lookahead.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_proposer_lookahead.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_proposer_lookahead.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_proposer_lookahead.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_proposer_lookahead.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_proposer_lookahead.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_proposer_lookahead.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_proposer_lookahead.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_proposer_lookahead.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_proposer_lookahead.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_proposer_lookahead.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_proposer_lookahead.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_proposer_lookahead.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_proposer_lookahead.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_proposer_lookahead.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_proposer_lookahead.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_proposer_lookahead.Equal"
+          ]
+        }
+      },
       "lantern_trie_hp": {
         "contract": "Lantern.Reference.TrieHp",
         "x86_64": {

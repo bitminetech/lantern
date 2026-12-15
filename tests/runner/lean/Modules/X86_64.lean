@@ -161,6 +161,7 @@ import LanternModels.X86_64.lantern_node_peer_roomImage
 import LanternModels.X86_64.lantern_node_peer_servesImage
 import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_pow_blockImage
+import LanternModels.X86_64.lantern_node_proposer_lookaheadImage
 import LanternModels.X86_64.lantern_node_protocolImage
 import LanternModels.X86_64.lantern_node_recon_countImage
 import LanternModels.X86_64.lantern_node_reward_entryImage
@@ -257,6 +258,7 @@ import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodeP2pLeft
 import LanternProofs.X86_64.NodePeerRoom
 import LanternProofs.X86_64.NodePeerServes
+import LanternProofs.X86_64.NodeProposerLookahead
 import LanternProofs.X86_64.NodeReconCount
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeRewardEntry
@@ -625,6 +627,7 @@ import LanternProofs.X86_64.lantern_node_pending.Points
 import LanternProofs.X86_64.lantern_node_pending.Replay
 import LanternProofs.X86_64.lantern_node_pending.Trace
 import LanternProofs.X86_64.lantern_node_pow_block.Equal
+import LanternProofs.X86_64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.X86_64.lantern_node_protocol.Early
 import LanternProofs.X86_64.lantern_node_protocol.Encode
 import LanternProofs.X86_64.lantern_node_protocol.Equal

@@ -161,6 +161,7 @@ import LanternModels.ARM64.lantern_node_peer_roomImage
 import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_pow_blockImage
+import LanternModels.ARM64.lantern_node_proposer_lookaheadImage
 import LanternModels.ARM64.lantern_node_protocolImage
 import LanternModels.ARM64.lantern_node_recon_countImage
 import LanternModels.ARM64.lantern_node_reward_entryImage
@@ -257,6 +258,7 @@ import LanternProofs.ARM64.NodeOutCount
 import LanternProofs.ARM64.NodeP2pLeft
 import LanternProofs.ARM64.NodePeerRoom
 import LanternProofs.ARM64.NodePeerServes
+import LanternProofs.ARM64.NodeProposerLookahead
 import LanternProofs.ARM64.NodeReconCount
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeRewardEntry
@@ -631,6 +633,7 @@ import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
 import LanternProofs.ARM64.lantern_node_pow_block.Equal
+import LanternProofs.ARM64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.ARM64.lantern_node_protocol.Early
 import LanternProofs.ARM64.lantern_node_protocol.Encode
 import LanternProofs.ARM64.lantern_node_protocol.Equal

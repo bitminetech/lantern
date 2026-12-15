@@ -174,6 +174,7 @@ import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodePowBlock
+import LanternReference.NodeProposerLookahead
 import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit

@@ -3855,19 +3855,22 @@ SPEC_END node_ptc
  * (state, out) -> status: the state's proposer_lookahead, (MIN_SEED_LOOKAHEAD + 1) *
  * SLOTS_PER_EPOCH u64; before fulu LANTERN_NO_STATE_ANSWER (node.md, lantern_node_proposer_lookahead).
  */
-SPEC_FUNCTION node_proposer_lookahead
-    FRAME 0
+/* Fixed-length inline copy with separate code for the two presets. */
+SPEC_LEAF node_proposer_lookahead
 .if FORK >= FORK_FULU
-    mov     x9, x1
-    ADDQ    x1, x0, BeaconState_proposer_lookahead
-    mov     x0, x9
-    mov     x2, #(8 * API_LOOKAHEAD_SLOTS)
-    bl      lantern_copy
-    mov     x0, #LANTERN_OK
+    add     x10, x0, #(BeaconState_proposer_lookahead >> 12), lsl #12
+    add     x10, x10, #(BeaconState_proposer_lookahead & 4095)
+    .irp    pos, 0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 480
+.if \pos < 8 * API_LOOKAHEAD_SLOTS
+    ldp     q0, q1, [x10, #\pos]
+    stp     q0, q1, [x1, #\pos]
+.endif
+    .endr
+    RETURN_OK
 .else
     mov     x0, #LANTERN_NO_STATE_ANSWER
+    ret
 .endif
-    UNFRAME 0
 SPEC_END node_proposer_lookahead
 
 /*

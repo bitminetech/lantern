@@ -161,6 +161,7 @@ import LanternModels.RISCV64.lantern_node_peer_roomImage
 import LanternModels.RISCV64.lantern_node_peer_servesImage
 import LanternModels.RISCV64.lantern_node_pendingImage
 import LanternModels.RISCV64.lantern_node_pow_blockImage
+import LanternModels.RISCV64.lantern_node_proposer_lookaheadImage
 import LanternModels.RISCV64.lantern_node_protocolImage
 import LanternModels.RISCV64.lantern_node_recon_countImage
 import LanternModels.RISCV64.lantern_node_reward_entryImage
@@ -316,6 +317,9 @@ import LanternProofs.RISCV64.NodePeerRoom.Replay
 import LanternProofs.RISCV64.NodePeerServes
 import LanternProofs.RISCV64.NodePeerServes.Program
 import LanternProofs.RISCV64.NodePeerServes.Replay
+import LanternProofs.RISCV64.NodeProposerLookahead
+import LanternProofs.RISCV64.NodeProposerLookahead.Program
+import LanternProofs.RISCV64.NodeProposerLookahead.Replay
 import LanternProofs.RISCV64.NodeReconCount
 import LanternProofs.RISCV64.NodeReconCount.Program
 import LanternProofs.RISCV64.NodeReconCount.Replay
@@ -859,6 +863,7 @@ import LanternProofs.RISCV64.lantern_node_pending.Points
 import LanternProofs.RISCV64.lantern_node_pending.Steps
 import LanternProofs.RISCV64.lantern_node_pending.Values
 import LanternProofs.RISCV64.lantern_node_pow_block.Equal
+import LanternProofs.RISCV64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.RISCV64.lantern_node_protocol.Early
 import LanternProofs.RISCV64.lantern_node_protocol.Encode
 import LanternProofs.RISCV64.lantern_node_protocol.Equal

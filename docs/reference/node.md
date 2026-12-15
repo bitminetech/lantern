@@ -2173,6 +2173,11 @@ lantern_node_proposer_lookahead(state, out) -> status
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Align state and output to 8 bytes. From Fulu onward, provide a disjoint writable output of 512 bytes on mainnet or 128 bytes on minimal.
+
+### Function does
+
+- Copy the schedule in slot order on Fulu and Gloas. Earlier forks return 66 without writing memory.
 
 ### Function never
 
@@ -2180,7 +2185,8 @@ lantern_node_proposer_lookahead(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 130 instructions on x86-64, 36 on ARM64 and 133 on RISC-V, including return.
 
 ### ABI
 
@@ -2188,6 +2194,24 @@ lantern_node_proposer_lookahead(state, out) -> status
 - Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- [NodeProposerLookahead.spec](../../lean/Reference/LanternReference/NodeProposerLookahead.lean) uses pinned ETHLIB’s `BeaconState.proposerLookahead`. The `available`, `corresponds` and `unavailable` theorems relate the schedule length, slot order and fork availability to ETHLIB.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_proposer_lookahead/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_proposer_lookahead/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_proposer_lookahead/Statement.lean) cover the status, output schedule or unchanged memory on failure, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_node_proposer_lookahead_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/node_proposer_lookahead.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the schedule copy with 32-byte SIMD pairs on ARM64 and 8-byte transfers on x86-64 and RISC-V and removes the temporary stack frame. Measurements compare linked Gloas code from `0d26a72e` with the candidate. Each trial used a hot state and output buffer with a varying first validator index, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 10.685 to 6.514 and 9.430 to 1.837.
+- Apple M5, macOS ARM64, four million calls per trial — 5.086 to 4.851 and 2.293 to 2.031.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 49.431 to 26.883 and 32.977 to 17.394. These times measure emulation.
+
 
 ## Function `lantern_node_ptc`
 
