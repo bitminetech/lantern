@@ -2417,26 +2417,43 @@ LOCAL_FUNCTION lantern_node_prepare_go
     LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_prepare_go
 
-/*
- * The execution block hash of the store's BlockNode x0 to the 32 bytes at x2 (node.md,
- * NODE_WORK_FORKCHOICE): for a block of a slot before gloas, its block_hash; gloas: its bid's
- * block_hash with x1 1 (its payload), else its bid's parent_block_hash. x19 node.
+/* In node_run the current-slot workspace is dead at these calls. Save the
+ * BlockNode and full flag there, then replace the pointer with the fork
+ * of this block's own slot. NODE_FORK preserves the output on ARM and RV.
  */
-LOCAL_FUNCTION lantern_node_el_hash
-    ENTER NODE_FORK_LOCALS
-    mov     x20, x0
-    mov     x21, x1
-    mov     x22, x2
-    ldr     x0, [x20, #BlockNode_slot]
+.macro NODE_EL_HASH
+    stp     x0, x1, [sp, #(L + 224)]
+    ldr     x0, [x0, #BlockNode_slot]
     add     x1, x19, #Node_config
-    NODE_FORK L
-    add     x10, x20, #BlockNode_block_hash
-    cmp     x0, #FORK_GLOAS
-    b.lo    1f
-    cbnz    x21, 1f
-    add     x10, x20, #BlockNode_parent_block_hash
-1:  COPY32  x22, x10
-    LEAVE NODE_FORK_LOCALS
+    NODE_FORK (L + ((208 + 16) + NODE_CURRENT_SLOT_BYTES))
+    ldr     x9, [sp, #(L + 224)]
+    str     x0, [sp, #(L + 224)]
+    mov     x0, x9
+    add     x1, sp, #(L + 224)
+    bl      lantern_node_el_hash
+.endm
+
+/* (BlockNode prefix, {fork, full}, hash) -> status. */
+LOCAL_FUNCTION lantern_node_el_hash
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1]
+    ldr     x10, [x1, #8]
+    sub     x9, x9, #FORK_GLOAS
+    orr     x9, x9, x10
+    add     x11, x0, #BlockNode_block_hash
+    cbnz    x9, 1f
+    add     x11, x0, #BlockNode_parent_block_hash
+1:
+    ldr     x9, [x11, #0]
+    str     x9, [x2, #0]
+    ldr     x9, [x11, #8]
+    str     x9, [x2, #8]
+    ldr     x9, [x11, #16]
+    str     x9, [x2, #16]
+    ldr     x9, [x11, #24]
+    str     x9, [x2, #24]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_el_hash
 
 /*
@@ -2509,26 +2526,28 @@ LOCAL_FUNCTION lantern_node_children
 9:  LEAVE 0
 END_FUNCTION lantern_node_children
 
-/* x0 = the index, x1 = the zeroed entry, of a NODE_BLOCK_FREE block or a new one at the end. Uses x9-x11. */
+/* Reserve the first free block or append one. Clear it and publish its index through out. */
 LOCAL_FUNCTION lantern_node_new_block
     UNWIND_END_PROLOGUE
-    PART    x1, x9, x19, Node_blocks
-    mov     x0, #0
-1:  cmp     x0, x9
-    b.hs    2f
-    ldr     x10, [x1, #NodeBlock_status]
-    cmp     x10, #NODE_BLOCK_FREE
-    b.eq    3f
-    add     x1, x1, #NodeBlock__mem
-    add     x0, x0, #1
+    ldr     x9, [x0, #Node_blocks]
+    add     x9, x0, x9
+    ldr     x10, [x0, #(Node_blocks + 8)]
+    mov     x11, #0
+1:  cmp     x11, x10
+    b.eq    2f
+    ldr     x12, [x9, #NodeBlock_status]
+    sub     x12, x12, #NODE_BLOCK_FREE
+    cbz     x12, 3f
+    add     x9, x9, #NodeBlock__mem
+    add     x11, x11, #1
     b       1b
-2:  add     x9, x9, #1
-    str     x9, [x19, #(Node_blocks + 8)]
-3:  mov     x10, x1
-    mov     x11, #(NodeBlock__mem / 8)
-4:  str     xzr, [x10], #8
-    subs    x11, x11, #1
-    b.ne    4b
+2:  add     x10, x10, #1
+    str     x10, [x0, #(Node_blocks + 8)]
+3:  .irp    off,0,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240
+    str     xzr, [x9, #\off]
+    .endr
+    str     x11, [x1]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_new_block
 
@@ -4854,6 +4873,12 @@ LOCAL_FUNCTION lantern_node_engine_failed
 2:  cmp     x9, #ENGINE_METHOD_NEW_PAYLOAD
     b.ne    9f
     ldr     x0, [x19, #Node_engine_target]
+    PART    x1, x9, x19, Node_blocks
+    cmp     x0, x9
+    b.hs    9f
+    mov     x9, #NodeBlock__mem
+    madd    x1, x0, x9, x1
+    add     x0, sp, #(L + 0)
     bl      lantern_node_payload_retry
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
@@ -4956,33 +4981,29 @@ LOCAL_FUNCTION lantern_node_produce_payload
 9:  LEAVE (NODE_FORK_LOCALS + 128)
 END_FUNCTION lantern_node_produce_payload
 
-/*
- * The block of index x0, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD, or its envelope, if
- * NODE_ENVELOPE_EXECUTING, takes NODE_ENVELOPE_PAYLOAD; with retry the store's slot + 1. x21 the entry.
- */
+/* (current slot, NodeBlock) -> status. Retry the executing block before its envelope. */
 LOCAL_FUNCTION lantern_node_payload_retry
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    PART    x21, x9, x19, Node_blocks
-    cmp     x0, x9
-    b.hs    9f
-    mov     x9, #NodeBlock__mem
-    madd    x21, x0, x9, x21
-    ldr     x9, [x21, #NodeBlock_status]
-    cmp     x9, #NODE_BLOCK_EXECUTING
-    b.ne    2f
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #NodeBlock_status]
+    sub     x9, x9, #NODE_BLOCK_EXECUTING
+    cbnz    x9, 1f
     mov     x9, #NODE_BLOCK_PAYLOAD
-    str     x9, [x21, #NodeBlock_status]
-    b       3f
-2:  ldr     x9, [x21, #NodeBlock_envelope_status]
-    cmp     x9, #NODE_ENVELOPE_EXECUTING
-    b.ne    9f
+    str     x9, [x1, #NodeBlock_status]
+    ldr     x9, [x0]
+    add     x9, x9, #1
+    str     x9, [x1, #NodeBlock_retry]
+    mov     x0, #LANTERN_OK
+    ret
+1:  ldr     x9, [x1, #NodeBlock_envelope_status]
+    sub     x9, x9, #NODE_ENVELOPE_EXECUTING
+    cbnz    x9, 2f
     mov     x9, #NODE_ENVELOPE_PAYLOAD
-    str     x9, [x21, #NodeBlock_envelope_status]
-3:  mov     x0, x20
-    NODE_CURRENT_SLOT (L + 0)
-    add     x0, x0, #1
-    str     x0, [x21, #NodeBlock_retry]
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    str     x9, [x1, #NodeBlock_envelope_status]
+    ldr     x9, [x0]
+    add     x9, x9, #1
+    str     x9, [x1, #NodeBlock_retry]
+2:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_payload_retry
 
 /*
@@ -5173,6 +5194,12 @@ LOCAL_FUNCTION lantern_node_engine_read
     cmp     x10, x0
     b.ls    22f
     ldr     x0, [x19, #Node_engine_target]  /* no candidate: again in a later slot */
+    PART    x1, x9, x19, Node_blocks
+    cmp     x0, x9
+    b.hs    9f
+    mov     x9, #NodeBlock__mem
+    madd    x1, x0, x9, x1
+    add     x0, sp, #(L + 160)
     bl      lantern_node_payload_retry
     b       9f
 22: ldr     x0, [x19, #Node_engine_target]
@@ -5450,9 +5477,14 @@ LOCAL_FUNCTION lantern_node_event
     mov     x0, x22
     bl      lantern_node_put
     mov     x26, x0
+    mov     x0, x19
+    add     x1, sp, #(L + 40)
     bl      lantern_node_new_block
-    str     x0, [sp, #(L + 40)]
-    mov     x9, x1
+    ldr     x0, [sp, #(L + 40)]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x9, x0, x11, x9
     add     x11, x27, #8
     COPY32  x9, x11
     add     x11, x9, #NodeBlock_parent_root
@@ -5970,9 +6002,14 @@ LOCAL_FUNCTION lantern_node_event
     bl      lantern_node_find_block
     cmn     x0, #1
     b.ne    65f
+    mov     x0, x19
+    add     x1, sp, #(L + 40)
     bl      lantern_node_new_block
-    str     x0, [sp, #(L + 40)]
-    mov     x9, x1
+    ldr     x0, [sp, #(L + 40)]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x9, x0, x11, x9
     add     x11, x21, #NodeEvent_root
     COPY32  x9, x11
     add     x11, x9, #NodeBlock_parent_root
@@ -10376,9 +10413,14 @@ LOCAL_FUNCTION lantern_node_response
     cmp     x22, #REQRESP_DATA_COLUMN_SIDECARS_BY_RANGE
     ccmp    x22, #REQRESP_DATA_COLUMN_SIDECARS_BY_ROOT, #4, ne
     b.eq    63f
-    bl      lantern_node_new_block                  /* a block: its entry, its bytes, the work of its root */
-    mov     x28, x1
-    str     x0, [sp, #(L + 48)]
+    mov     x0, x19
+    add     x1, sp, #(L + 48)
+    bl      lantern_node_new_block
+    ldr     x0, [sp, #(L + 48)]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x28, x0, x11, x9
     ldr     x9, [x26, #(24 + 100)]
     str     x9, [x28, #NodeBlock_slot]
     add     x0, x28, #NodeBlock_parent_root
@@ -10430,8 +10472,8 @@ LOCAL_FUNCTION lantern_node_response
     bl      lantern_node_work
     b       7f
 61: bl      lantern_node_new_blob                   /* a blob sidecar: its entry, its bytes, the work of its checks */
-    mov     x28, x1
     str     x0, [sp, #(L + 48)]
+    mov     x28, x1
     ldr     x9, [x26, #24]                  /* its index, and the slot of its block header */
     str     x9, [x28, #NodeBlob_index]
     LDQ     x9, x26, 24 + NODE_BLOB_HEADER
@@ -10457,8 +10499,8 @@ LOCAL_FUNCTION lantern_node_response
     cmp     x27, #NODE_COLUMN_FIXED
     b.lo    85f
     bl      lantern_node_new_blob                   /* its entry, its bytes, the work of its checks */
-    mov     x28, x1
     str     x0, [sp, #(L + 48)]
+    mov     x28, x1
     ldr     x9, [x26, #24]                  /* its index, and the slot of its block header */
     str     x9, [x28, #NodeBlob_index]
     ldur    x9, [x26, #(24 + NODE_COLUMN_HEADER)]
@@ -10489,8 +10531,8 @@ LOCAL_FUNCTION lantern_node_response
     cbz     x9, 7f
     str     x9, [sp, #(L + 56)]
     bl      lantern_node_new_blob                   /* its entry, its bytes, the work of its checks with that state */
-    mov     x28, x1
     str     x0, [sp, #(L + 48)]
+    mov     x28, x1
     ldr     x9, [x26, #24]
     str     x9, [x28, #NodeBlob_index]
     ldr     x9, [x26, #(24 + NODE_COLUMN_GLOAS_SLOT)]
@@ -13355,7 +13397,7 @@ FUNCTION lantern_node_run
     cmp     x9, #PAYLOAD_STATUS_FULL
     cset    x1, eq
     add     x2, sp, #(L + 96)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_justified_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13363,7 +13405,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 128)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_finalized_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13371,7 +13413,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 160)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     ldp     x9, x10, [x19, #Node_columns]   /* gloas: the custody columns after it */
     stp     x9, x10, [sp, #(L + 192)]
     ldp     x9, x10, [sp, #(L + 96)]        /* a head of no payload: no call */
@@ -13550,7 +13592,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #1
     add     x2, sp, #(L + 96)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_justified_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13558,7 +13600,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 128)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_finalized_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13566,7 +13608,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 160)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     cmp     x28, #FORK_GLOAS
     b.hs    8337f
     /* a parent of no payload: no call */
@@ -13640,7 +13682,7 @@ FUNCTION lantern_node_run
     ldr     x1, [x1, #NodePrepare_full]
     str     x1, [x25, #NodeEvent_checkpoint]
     add     x2, sp, #(L + 96)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     ldp     x9, x10, [sp, #(L + 96)]
     ldp     x11, x12, [sp, #(L + 112)]
     orr     x9, x9, x10

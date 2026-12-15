@@ -18,6 +18,7 @@ import LanternReference.AppHandle
 import LanternReference.AppHexDigit
 import LanternReference.AppIpv4
 import LanternReference.AppLineClear
+import LanternReference.AppLineHex
 import LanternReference.AppLinePath
 import LanternReference.AppLineStart
 import LanternReference.AppLineText
@@ -152,6 +153,7 @@ import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
+import LanternReference.NodeElHash
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period
@@ -169,12 +171,14 @@ import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
+import LanternReference.NodeNewBlock
 import LanternReference.NodeNewCheckpoint
 import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft
 import LanternReference.NodePayloadParent
+import LanternReference.NodePayloadRetry
 import LanternReference.NodePeerRoom
 import LanternReference.NodePeerServes
 import LanternReference.NodePending

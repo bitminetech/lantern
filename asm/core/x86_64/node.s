@@ -2355,28 +2355,45 @@ LOCAL_FUNCTION lantern_node_prepare_go
     LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_prepare_go
 
-/*
- * The execution block hash of the store's BlockNode rdi to the 32 bytes at rdx (node.md,
- * NODE_WORK_FORKCHOICE): for a block of a slot before gloas, its block_hash; gloas: its bid's
- * block_hash with rsi 1 (its payload), else its bid's parent_block_hash. rbx node; r12 the
- * BlockNode, r13 rsi, r14 the out.
+/* In node_run the current-slot workspace is dead at these calls. Save the
+ * BlockNode and full flag there, then replace the pointer with the fork
+ * of this block's own slot. NODE_FORK preserves the output on ARM and RV.
  */
-LOCAL_FUNCTION lantern_node_el_hash
-    ENTER NODE_FORK_LOCALS
-    mov     %rdi, %r12
-    mov     %rsi, %r13
-    mov     %rdx, %r14
-    mov     BlockNode_slot(%r12), %rdi
+.macro NODE_EL_HASH
+    mov     %rdi, (L + 224)(%rsp)
+    mov     %rsi, (L + 232)(%rsp)
+    mov     %rdx, (L + 240)(%rsp)
+    mov     BlockNode_slot(%rdi), %rdi
     lea     Node_config(%rbx), %rsi
-    NODE_FORK L
-    lea     BlockNode_block_hash(%r12), %rsi
-    cmp     $FORK_GLOAS, %rax
-    jb      1f
-    test    %r13, %r13
+    NODE_FORK (L + ((208 + 16) + NODE_CURRENT_SLOT_BYTES))
+    mov     (L + 224)(%rsp), %rdi
+    mov     %rax, (L + 224)(%rsp)
+    lea     (L + 224)(%rsp), %rsi
+    mov     (L + 240)(%rsp), %rdx
+    call    lantern_node_el_hash
+.endm
+
+/* (BlockNode prefix, {fork, full}, hash) -> status. */
+LOCAL_FUNCTION lantern_node_el_hash
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rax
+    mov     8(%rsi), %rcx
+    sub     $FORK_GLOAS, %rax
+    or      %rcx, %rax
+    lea     BlockNode_block_hash(%rdi), %r8
     jnz     1f
-    lea     BlockNode_parent_block_hash(%r12), %rsi
-1:  COPY32  %r14, %rsi
-    LEAVE NODE_FORK_LOCALS
+    lea     BlockNode_parent_block_hash(%rdi), %r8
+1:
+    mov     0(%r8), %rax
+    mov     %rax, 0(%rdx)
+    mov     8(%r8), %rax
+    mov     %rax, 8(%rdx)
+    mov     16(%r8), %rax
+    mov     %rax, 16(%rdx)
+    mov     24(%r8), %rax
+    mov     %rax, 24(%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_el_hash
 
 /*
@@ -2421,6 +2438,12 @@ LOCAL_FUNCTION lantern_node_engine_failed
 2:  cmp     $ENGINE_METHOD_NEW_PAYLOAD, %rax
     jne     9f
     mov     Node_engine_target(%rbx), %rdi
+    PART    %rsi, %rax, %rbx, Node_blocks
+    cmp     %rax, %rdi
+    jae     9f
+    imul    $NodeBlock__mem, %rdi, %rax
+    add     %rax, %rsi
+    lea     (L + 0)(%rsp), %rdi
     call    lantern_node_payload_retry
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
@@ -2520,29 +2543,29 @@ LOCAL_FUNCTION lantern_node_produce_payload
 9:  LEAVE (NODE_FORK_LOCALS + 128)
 END_FUNCTION lantern_node_produce_payload
 
-/*
- * The block of index rdi, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD, or its envelope, if
- * NODE_ENVELOPE_EXECUTING, takes NODE_ENVELOPE_PAYLOAD; with retry the store's slot + 1. r12 the entry.
- */
+/* (current slot, NodeBlock) -> status. Retry the executing block before its envelope. */
 LOCAL_FUNCTION lantern_node_payload_retry
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    PART    %r12, %rax, %rbx, Node_blocks
-    cmp     %rax, %rdi
-    jae     9f
-    imul    $NodeBlock__mem, %rdi, %rax
-    add     %rax, %r12
-    cmpq    $NODE_BLOCK_EXECUTING, NodeBlock_status(%r12)
-    jne     2f
-    movq    $NODE_BLOCK_PAYLOAD, NodeBlock_status(%r12)
-    jmp     3f
-2:  cmpq    $NODE_ENVELOPE_EXECUTING, NodeBlock_envelope_status(%r12)
-    jne     9f
-    movq    $NODE_ENVELOPE_PAYLOAD, NodeBlock_envelope_status(%r12)
-3:  mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    inc     %rax
-    mov     %rax, NodeBlock_retry(%r12)
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     NodeBlock_status(%rsi), %rax
+    sub     $NODE_BLOCK_EXECUTING, %rax
+    jnz     1f
+    mov     $NODE_BLOCK_PAYLOAD, %eax
+    mov     %rax, NodeBlock_status(%rsi)
+    mov     (%rdi), %rax
+    add     $1, %rax
+    mov     %rax, NodeBlock_retry(%rsi)
+    xor     %eax, %eax
+    ret
+1:  mov     NodeBlock_envelope_status(%rsi), %rax
+    sub     $NODE_ENVELOPE_EXECUTING, %rax
+    jnz     2f
+    mov     $NODE_ENVELOPE_PAYLOAD, %eax
+    mov     %rax, NodeBlock_envelope_status(%rsi)
+    mov     (%rdi), %rax
+    add     $1, %rax
+    mov     %rax, NodeBlock_retry(%rsi)
+2:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_payload_retry
 
 /*
@@ -2743,6 +2766,12 @@ LOCAL_FUNCTION lantern_node_engine_read
     cmp     %rax, %rdx
     jbe     22f
     mov     Node_engine_target(%rbx), %rdi  # no candidate: again in a later slot
+    PART    %rsi, %rax, %rbx, Node_blocks
+    cmp     %rax, %rdi
+    jae     9f
+    imul    $NodeBlock__mem, %rdi, %rax
+    add     %rax, %rsi
+    lea     (L + 160)(%rsp), %rdi
     call    lantern_node_payload_retry
     jmp     9f
 22: mov     Node_engine_target(%rbx), %rdi
@@ -2882,25 +2911,28 @@ LOCAL_FUNCTION lantern_node_early
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_early
 
-/* rax = the index, rdi = the zeroed entry, of a NODE_BLOCK_FREE block or a new one at the end. Uses rcx. */
+/* Reserve the first free block or append one. Clear it and publish its index through out. */
 LOCAL_FUNCTION lantern_node_new_block
     UNWIND_END_PROLOGUE
-    PART    %rdi, %rcx, %rbx, Node_blocks
+    mov     Node_blocks(%rdi), %r8
+    add     %rdi, %r8
+    mov     (Node_blocks + 8)(%rdi), %r9
     xor     %eax, %eax
-1:  cmp     %rcx, %rax
-    jae     2f
-    cmpq    $NODE_BLOCK_FREE, NodeBlock_status(%rdi)
+1:  cmp     %r9, %rax
+    je      2f
+    cmpq    $NODE_BLOCK_FREE, NodeBlock_status(%r8)
     je      3f
-    add     $NodeBlock__mem, %rdi
+    add     $NodeBlock__mem, %r8
     inc     %rax
     jmp     1b
-2:  inc     %rcx
-    mov     %rcx, (Node_blocks + 8)(%rbx)
-3:  xor     %ecx, %ecx
-4:  movq    $0, (%rdi,%rcx)
-    add     $8, %rcx
-    cmp     $NodeBlock__mem, %rcx
-    jb      4b
+2:  inc     %r9
+    mov     %r9, (Node_blocks + 8)(%rdi)
+3:  mov     %rax, (%rsi)
+    xor     %eax, %eax
+    mov     %rax, (%r8)
+    .irp    off,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240
+    mov     %rax, \off(%r8)
+    .endr
     ret
 END_FUNCTION lantern_node_new_block
 
@@ -5409,8 +5441,14 @@ LOCAL_FUNCTION lantern_node_event
     mov     %r13, %rdi
     call    lantern_node_put
     mov     %rax, S8(%rsp)
+    mov     %rbx, %rdi
+    lea     (L + 40)(%rsp), %rsi
     call    lantern_node_new_block
-    mov     %rax, (L + 40)(%rsp)
+    mov     (L + 40)(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     mov     S9(%rsp), %rsi
     add     $8, %rsi
     COPY32  %rdi, %rsi
@@ -5931,8 +5969,14 @@ LOCAL_FUNCTION lantern_node_event
     call    lantern_node_find_block
     cmp     $-1, %rax
     jne     65f
+    mov     %rbx, %rdi
+    lea     (L + 40)(%rsp), %rsi
     call    lantern_node_new_block
-    mov     %rax, (L + 40)(%rsp)
+    mov     (L + 40)(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     lea     NodeEvent_root(%r12), %rsi
     COPY32  %rdi, %rsi
     lea     NodeBlock_parent_root(%rdi), %rax
@@ -10511,8 +10555,14 @@ LOCAL_FUNCTION lantern_node_response
     mov     (L + 88)(%rsp), %rdi            # an envelope: it joins its block
     call    lantern_node_envelope_response
     jmp     7f
-65: call    lantern_node_new_block                  # a block: its entry, its bytes, the work of its root
-    mov     %rax, (L + 48)(%rsp)
+65: mov     %rbx, %rdi
+    lea     (L + 48)(%rsp), %rsi
+    call    lantern_node_new_block
+    mov     (L + 48)(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     mov     %rdi, (L + 96)(%rsp)
     mov     (L + 88)(%rsp), %rsi
     mov     (24 + 100)(%rsi), %rax
@@ -13538,7 +13588,7 @@ FUNCTION lantern_node_run
     cmpq    $PAYLOAD_STATUS_FULL, Node_head_status(%rbx)
     sete    %sil
     lea     (L + 96)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13546,7 +13596,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 128)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_finalized_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13554,7 +13604,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 160)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     movdqu  Node_columns(%rbx), %xmm0       # gloas: the custody columns after it
     movdqu  %xmm0, (L + 192)(%rsp)
     mov     (L + 96)(%rsp), %rax            # a head of no payload: no call
@@ -13754,7 +13804,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     mov     $1, %esi
     lea     (L + 96)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13762,7 +13812,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 128)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_finalized_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13770,7 +13820,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 160)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     cmpq    $FORK_GLOAS, S7(%rsp)
     jae     8337f
     mov     (L + 96)(%rsp), %rax            # a parent of no payload: no call
@@ -13837,7 +13887,7 @@ FUNCTION lantern_node_run
     mov     S8(%rsp), %rcx
     mov     %rsi, NodeEvent_checkpoint(%rcx)
     lea     (L + 96)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     mov     (L + 96)(%rsp), %rax
     or      (L + 104)(%rsp), %rax
     or      (L + 112)(%rsp), %rax

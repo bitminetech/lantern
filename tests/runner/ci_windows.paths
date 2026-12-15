@@ -37,6 +37,10 @@ app-line-path.exe
 app-line-to.exe
 node-subnets-want.exe
 node-syncnets-want.exe
+node-el-hash.exe
+node-payload-retry.exe
+node-new-block.exe
+app-line-hex.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -138,6 +142,10 @@ app-line-path-*.bin
 app-line-to-*.bin
 node-subnets-want-*.bin
 node-syncnets-want-*.bin
+node-el-hash-*.bin
+node-payload-retry-*.bin
+node-new-block-*.bin
+app-line-hex-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -253,6 +261,10 @@ app-line-path-bindings.jsonl
 app-line-to-bindings.jsonl
 node-subnets-want-bindings.jsonl
 node-syncnets-want-bindings.jsonl
+node-el-hash-bindings.jsonl
+node-payload-retry-bindings.jsonl
+node-new-block-bindings.jsonl
+app-line-hex-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

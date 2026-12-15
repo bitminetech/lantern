@@ -31,6 +31,10 @@ app-line-path-bindings.jsonl
 app-line-to-bindings.jsonl
 node-subnets-want-bindings.jsonl
 node-syncnets-want-bindings.jsonl
+node-el-hash-bindings.jsonl
+node-payload-retry-bindings.jsonl
+node-new-block-bindings.jsonl
+app-line-hex-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

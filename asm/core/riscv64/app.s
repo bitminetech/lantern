@@ -491,33 +491,44 @@ LOCAL_FUNCTION lantern_app_line_u64
     UNFRAME 32
 END_FUNCTION lantern_app_line_u64
 
-/* The hex digits of the a1 bytes at a0 join the log line. Locals: a0, a1, then 2 digits. */
+/* Append up to slice.digits hexadecimal characters. The shift alternates
+ * between four and zero, advancing the input after each low nibble. */
 LOCAL_FUNCTION lantern_app_line_hex
-    FRAME 32
-    sd      a0, 0(sp)
-    sd      a1, 8(sp)
-1:  ld      a0, 0(sp)
-    ld      a1, 8(sp)
-    beqz    a1, 2f
-    lbu     t0, 0(a0)
-    addi    a0, a0, 1
-    addi    a1, a1, -1
-    sd      a0, 0(sp)
-    sd      a1, 8(sp)
-    ADDRESS t1, app_hex_digits
-    srli    t2, t0, 4
-    add     t2, t1, t2
-    lbu     t2, 0(t2)
-    sb      t2, 16(sp)
-    andi    t2, t0, 15
-    add     t2, t1, t2
-    lbu     t2, 0(t2)
-    sb      t2, 17(sp)
-    addi    a0, sp, 16
-    li      a1, 2
-    APP_LINE_TEXT
-    j       1b
-2:  UNFRAME 32
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 8(a1)
+    ld      t2, 0(a2)
+    li      t1, APP_LINE_MAX
+    sub     t1, t1, t2
+    bgeu    t1, t0, 1f
+    mv      t0, t1
+1:  beqz    t0, 9f
+    ld      t3, 0(a1)
+    add     a0, a0, t3
+    add     t1, t2, t0
+    sd      t1, 0(a2)
+    add     a2, a2, t2
+    li      t4, 4
+2:  lbu     t3, 0(a0)
+    srl     t3, t3, t4
+    andi    t3, t3, 15
+    addi    t1, t3, 6
+    srli    t1, t1, 4
+    li      t2, 39
+    mul     t1, t1, t2
+    add     t3, t3, t1
+    addi    t3, t3, 48
+    sb      t3, 8(a2)
+    xori    t4, t4, 4
+    srli    t1, t4, 2
+    add     a0, a0, t1
+    addi    a2, a2, 1
+    addi    t0, t0, -1
+    bnez    t0, 2b
+9:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_app_line_hex
 
 /*
@@ -1278,7 +1289,11 @@ LOCAL_FUNCTION lantern_app_start
     li      a1, app_m_head_len
     APP_LINE_TEXT
     ADDQ    a0, s1, APP_ANCHOR
-    li      a1, 32
+    ADDQ    a2, s1, APP_LINE + 16
+    li      a1, 64
+    sd      zero, -32(a2)
+    sd      a1, -24(a2)
+    addi    a1, a2, -32
     call    lantern_app_line_hex
     li      a0, APP_LOG_INFO
     call    lantern_app_line_end
@@ -7237,7 +7252,11 @@ LOCAL_FUNCTION lantern_app_loop
     APP_LINE_TEXT
     LDQ     a0, s1, APP_NODE
     ADDQ    a0, a0, Node_head_root
-    li      a1, 8
+    ADDQ    a2, s1, APP_LINE + 16
+    li      a1, 16
+    sd      zero, -32(a2)
+    sd      a1, -24(a2)
+    addi    a1, a2, -32
     call    lantern_app_line_hex
     ADDRESS a0, app_m_finalized
     li      a1, app_m_finalized_len

@@ -5165,37 +5165,53 @@ The execution block hash of a store node for engine_forkchoiceUpdated.
 ### Signature
 
 ```
-lantern_node_el_hash(node, payload, out)
+lantern_node_el_hash(node, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | input | `BlockNode` of the store |
-| `payload` | input | u64 in a register: 1 for the hash of the node's payload |
-| `out` | output | 32 bytes |
+| `node` | input | First 256 bytes of a `BlockNode`, through `parent_block_hash` |
+| `query` | input | Two u64 values in order, the fork number at this block's slot and a full-payload flag |
+| `out` | output | 32-byte execution block hash |
+
+### Returns
+
+- `LANTERN_OK` on completion.
+
+### Caller must
+
+- Provide 8-byte aligned, nonwrapping buffers. Keep the output disjoint from both inputs.
+- For fork choice, `lantern_node_run` uses `lantern_node_fork` on this block's slot. It passes 1 for a full payload, 0 for a missing payload or the safe and finalized hashes. The block fields must encode the corresponding ETHLIB payload or bid hashes.
+- Treat both inputs and the returned hash as public.
 
 ### Function does
 
-- A block of a slot before gloas: its `block_hash`.
-- Gloas: with `payload` 1 its bid's `block_hash`, else its bid's `parent_block_hash` (gloas validator.md, prepare_execution_payload: `head_block_hash`).
+- Copy `parent_block_hash` for Gloas (fork number 7) with flag 0. Otherwise copy `block_hash`, including the bid's hash when the payload is full.
 
 ### Function never
 
-- Makes an OS call.
+- Changes an input, reads the previous output, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_el_hash`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `node`, `payload`, `out`.
+- Argument order: `node`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB execution block hash and Gloas bid fields](../../lean/Reference/LanternReference/NodeElHash.lean)
+
+### Proofs
+
+- `equal` covers all query words and block bytes. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_el_hash/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_el_hash/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_el_hash/Statement.lean).
 
 ## Function `lantern_node_children`
 
@@ -8744,35 +8760,66 @@ lantern_node_new_blob() -> (index, entry)
 
 ## Function `lantern_node_new_block`
 
-Takes a block entry.
+Reserves and clears one block entry.
 
 ### Signature
 
 ```
-lantern_node_new_block() -> (index, entry)
+lantern_node_new_block(node, out) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `node` | state | [Node](#type-node) |
+| `out` | output | u64 index |
+
+### Returns
+
+- `LANTERN_OK` for every admitted reservation.
+
+### Caller must
+
+- Provide an exclusively writable node with an independently established accessible extent. The aligned block part starts at the offset at byte 64, beyond the three header words at 64, 72 and 80. The count at byte 72 fits before the next part offset at byte 80, which is within the extent.
+- Ensure at least one free entry exists or the part has 248 bytes of unused room. A free entry has status `NODE_BLOCK_FREE` (9) at byte 88.
+- Provide a disjoint writable eight-byte index output. Both buffers are eight-byte aligned, fit the address space and remain allocated for the call.
 
 ### Function does
 
-- Returns the index and the zeroed entry of a `NODE_BLOCK_FREE` block, or of a new one at the end.
+- Selects the first free [NodeBlock](#type-nodeblock), or the entry immediately after the counted rows when none is free.
+- Increments the count only on append. Clears all 248 bytes of the selected entry and writes its zero-based index to `out`.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Changes any other bytes, moves a part or retains a pointer.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- No external effects. The caller subsequently initializes the reserved entry.
 
 ### Limits
 
+- With `n` counted entries, at most `8*n + 45` instructions on ARM64 and `7*n + 45` on x86-64 and RISC-V.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_new_block`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x11; rax, rdx, rcx; a0, a1, t1, t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Pass `node`, then `out` by pointer using the core ABI in ARCHITECTURE.md section 6.
+- ARM64 changes x0, x9 to x12 and flags. x86-64 changes rax, r8, r9 and flags. RISC-V changes a0 and t0 to t3. Status returns in x0, rax or a0 respectively.
+
+### Reference
+
+- [`NodeNewBlock.spec`](../../lean/Reference/LanternReference/NodeNewBlock.lean) uses the pinned [ETHLIB byte-order codec](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Proofs/ByteOrder.lean) to decode block statuses. The reservation policy and node cache layout are specific to Lantern.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_new_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_new_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_new_block/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The isolated proof assumes the caller establishes the above conditions and the loader preserves the linked code and target profile. Public block statuses and counts determine the scan and its trace.
+- [Linked checks](../../tests/runner/check_node_new_block_linked.py) bind the two event calls and the response call, the index output slot, each caller’s reconstruction of the row address and RISC-V relocations. [Vectors](../../tests/runner/node_new_block.c) check reuse and append with varied part boundaries, multiple holes and full tables.
 
 ## Function `lantern_node_new_checkpoint`
 
@@ -9495,35 +9542,52 @@ Sends a block whose payload call failed back to wait.
 ### Signature
 
 ```
-lantern_node_payload_retry(index)
+lantern_node_payload_retry(slot, block) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: the block's index |
+| `slot` | input | u64 current store slot |
+| `block` | state | One 248-byte `NodeBlock` |
+
+### Returns
+
+- `LANTERN_OK` on completion, including when neither status needs a retry.
+
+### Caller must
+
+- Supply disjoint, 8-byte aligned, nonwrapping buffers. Both are public.
+- `lantern_node_engine_failed` and `lantern_node_engine_read` check the target index against the block count before selecting an entry. They pass the current slot already obtained from `lantern_node_store_slot`.
 
 ### Function does
 
-- The block, when in `NODE_BLOCK_EXECUTING`, takes `NODE_BLOCK_PAYLOAD` with retry the store's slot + 1.
+- When `status` is `NODE_BLOCK_EXECUTING`, set it to `NODE_BLOCK_PAYLOAD`. Otherwise, when `envelope_status` is `NODE_ENVELOPE_EXECUTING`, set that field to `NODE_ENVELOPE_PAYLOAD`.
+- On either transition, set `retry` to `slot + 1` in u64 arithmetic. Preserve all remaining bytes and leave the entire entry unchanged when neither transition applies.
 
 ### Function never
 
-- Makes an OS call.
+- Changes the input slot, schedules both transitions, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_payload_retry`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `index`.
+- Argument order: `slot`, `block`.
+
+### Reference
+
+- [Lantern retry state and ETHLIB slots](../../lean/Reference/LanternReference/NodePayloadRetry.lean)
+
+### Proofs
+
+- `equal` covers all slot and status words. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_payload_retry/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_payload_retry/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_payload_retry/Statement.lean).
 
 ## Function `lantern_node_peer_custody`
 

@@ -449,27 +449,39 @@ LOCAL_FUNCTION lantern_app_line_u64
     UNFRAME 32
 END_FUNCTION lantern_app_line_u64
 
-/* The hex digits of the x1 bytes at x0 join the log line. Locals: x0, x1, then 2 digits. */
+/* Append up to slice.digits hexadecimal characters. The shift alternates
+ * between four and zero, advancing the input after each low nibble. */
 LOCAL_FUNCTION lantern_app_line_hex
-    FRAME 32
-    stp     x0, x1, [sp, #16]
-1:  ldp     x0, x1, [sp, #16]
-    cbz     x1, 2f
-    ldrb    w9, [x0], #1
-    sub     x1, x1, #1
-    stp     x0, x1, [sp, #16]
-    ADDRESS x10, app_hex_digits
-    lsr     w11, w9, #4
-    ldrb    w11, [x10, x11]
-    strb    w11, [sp, #32]
-    and     w11, w9, #15
-    ldrb    w11, [x10, x11]
-    strb    w11, [sp, #33]
-    add     x0, sp, #32
-    mov     x1, #2
-    APP_LINE_TEXT
-    b       1b
-2:  UNFRAME 32
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #8]
+    ldr     x11, [x2]
+    mov     x10, #APP_LINE_MAX
+    sub     x10, x10, x11
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    cbz     x9, 9f
+    ldr     x12, [x1]
+    add     x0, x0, x12
+    add     x10, x11, x9
+    str     x10, [x2]
+    add     x2, x2, x11
+    mov     x13, #4
+1:  ldrb    w12, [x0]
+    lsr     x12, x12, x13
+    and     x12, x12, #15
+    add     x14, x12, #39
+    cmp     x12, #10
+    csel    x12, x12, x14, lo
+    add     x12, x12, #48
+    strb    w12, [x2, #8]
+    eor     x13, x13, #4
+    lsr     x14, x13, #2
+    add     x0, x0, x14
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_hex
 
 /*
@@ -1191,7 +1203,10 @@ LOCAL_FUNCTION lantern_app_start
     mov     x1, #app_m_head_len
     APP_LINE_TEXT
     add     x0, x19, #APP_ANCHOR
-    mov     x1, #32
+    ADDQ    x2, x19, APP_LINE + 16
+    mov     x1, #64
+    stp     xzr, x1, [x2, #-32]
+    sub     x1, x2, #32
     bl      lantern_app_line_hex
     mov     x0, #APP_LOG_INFO
     bl      lantern_app_line_end
@@ -6972,7 +6987,10 @@ LOCAL_FUNCTION lantern_app_loop
     APP_LINE_TEXT
     ldr     x0, [x19, #APP_NODE]
     add     x0, x0, #Node_head_root
-    mov     x1, #8
+    ADDQ    x2, x19, APP_LINE + 16
+    mov     x1, #16
+    stp     xzr, x1, [x2, #-32]
+    sub     x1, x2, #32
     bl      lantern_app_line_hex
     ADDRESS x0, app_m_finalized
     mov     x1, #app_m_finalized_len
