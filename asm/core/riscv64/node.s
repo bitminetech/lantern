@@ -2723,16 +2723,28 @@ LOCAL_FUNCTION lantern_node_lvh
 9:  LEAVE 32
 END_FUNCTION lantern_node_lvh
 
-/* The first a1 bytes of the ByteList a0 (engine_in) leave it. */
+/* Consume a prefix of engine bytes and slide the remaining bytes forward. */
 LOCAL_FUNCTION lantern_node_engine_consume
-    FRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t1, 0(a1)
     ld      t0, 16(a0)
-    sub     a2, t0, a1
-    sd      a2, 16(a0)
+    sub     t0, t0, t1
+    sd      t0, 16(a0)
+    beqz    t0, 4f
+    addi    a2, a0, 16
     addi    a0, a0, 24
-    add     a1, a0, a1
-    call    lantern_copy
-    UNFRAME 0
+    add     a0, a0, t1
+3:  lbu     t3, 0(a0)
+    sb      t3, 8(a2)
+    addi    a0, a0, 1
+    addi    a2, a2, 1
+    addi    t0, t0, -1
+    bnez    t0, 3b
+4:  li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_engine_consume
 
 /*
@@ -2787,7 +2799,7 @@ LOCAL_FUNCTION lantern_node_engine_read
     ld      t1, (L + 32 + EngineResponse_id)(sp)
     bne     t0, t1, 70f
     mv      a0, s3
-    ld      a1, (L + 8)(sp)
+    addi    a1, sp, (L + 8)
     call    lantern_node_engine_consume
     li      t0, ENGINE_METHOD_ETH_BLOCK     # the eth1 follower's calls: their result, with the body still in scratch
     beq     s4, t0, 43f
@@ -2936,7 +2948,7 @@ LOCAL_FUNCTION lantern_node_engine_read
 6:  sd      s7, 0(s5)                       # part of a response: more bytes
     LEAVE (160 + NODE_CURRENT_SLOT_BYTES)
 70: mv      a0, s3                          # a failed call, its response read
-    ld      a1, (L + 8)(sp)
+    addi    a1, sp, (L + 8)
     call    lantern_node_engine_consume
 7:  sd      s7, 0(s5)
     call    lantern_node_engine_failed
@@ -6481,26 +6493,36 @@ LOCAL_FUNCTION lantern_node_out_handle
 1:  UNFRAME 16
 END_FUNCTION lantern_node_out_handle
 
-/* Drops the first a0 queued libp2p events, which libp2p took. */
+/* Consume a prefix of complete outgoing events and slide the remaining bytes forward. */
 LOCAL_FUNCTION lantern_node_out_consume
-    FRAME 0
-    P2P_OUT t4
-    ld      t1, 16(t4)
-    addi    t0, t4, 24
-    li      t2, 0
-1:  beqz    a0, 2f
-    bgeu    t2, t1, 2f
-    add     t3, t0, t2
-    ld      t3, 0(t3)
-    add     t2, t2, t3
-    addi    a0, a0, -1
-    j       1b
-2:  sub     a2, t1, t2
-    sd      a2, 16(t4)
-    mv      a0, t0
-    add     a1, t0, t2
-    call    lantern_copy
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t2, 0(a1)
+    ld      t0, 16(a0)
+    li      t1, 0
+1:  beqz    t2, 2f
+    beq     t1, t0, 2f
+    add     t3, a0, t1
+    ld      t3, 24(t3)
+    add     t1, t1, t3
+    addi    t2, t2, -1
+    beq     zero, zero, 1b
+2:  sub     t0, t0, t1
+    sd      t0, 16(a0)
+    beqz    t0, 4f
+    addi    a2, a0, 16
+    addi    a0, a0, 24
+    add     a0, a0, t1
+3:  lbu     t3, 0(a0)
+    sb      t3, 8(a2)
+    addi    a0, a0, 1
+    addi    a2, a2, 1
+    addi    t0, t0, -1
+    bnez    t0, 3b
+4:  li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_node_out_consume
 
 /* Find the first matching peer handle in the supplied table. */
@@ -12904,7 +12926,8 @@ FUNCTION lantern_node_step
     ld      t0, 16(s9)                      # the ones left go from the queue's end
     sub     t0, t0, a1
     sd      t0, 16(s9)
-    ld      a0, (L + 88)(sp)                # the ones taken from its front
+    P2P_OUT a0
+    addi    a1, sp, (L + 88)
     call    lantern_node_out_consume
 29: ld      t0, (L + 72)(sp)                # the notices keep the room of the step's events
     ld      t1, 0(s6)
@@ -12986,7 +13009,8 @@ FUNCTION lantern_node_step
     call    lantern_node_p2p_round
     bnez    a0, 40f
     sd      a1, (L + 96)(sp)
-    ld      a0, (L + 88)(sp)
+    P2P_OUT a0
+    addi    a1, sp, (L + 88)
     call    lantern_node_out_consume
     ld      a0, (L + 96)(sp)
     ld      a1, (L + 16)(sp)

@@ -146,6 +146,7 @@ import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_column_countImage
 import LanternModels.X86_64.lantern_node_custodyImage
 import LanternModels.X86_64.lantern_node_el_hashImage
+import LanternModels.X86_64.lantern_node_engine_consumeImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_periodImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
@@ -164,6 +165,7 @@ import LanternModels.X86_64.lantern_node_new_blockImage
 import LanternModels.X86_64.lantern_node_new_checkpointImage
 import LanternModels.X86_64.lantern_node_next_peerImage
 import LanternModels.X86_64.lantern_node_op_forkImage
+import LanternModels.X86_64.lantern_node_out_consumeImage
 import LanternModels.X86_64.lantern_node_out_countImage
 import LanternModels.X86_64.lantern_node_p2p_leftImage
 import LanternModels.X86_64.lantern_node_payload_parentImage
@@ -279,6 +281,8 @@ import LanternProofs.X86_64.NodeBlobsHeld
 import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeCustody
 import LanternProofs.X86_64.NodeElHash
+import LanternProofs.X86_64.NodeEngineConsume
+import LanternProofs.X86_64.NodeEngineConsume.Program
 import LanternProofs.X86_64.NodeEth1Period
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
@@ -286,6 +290,8 @@ import LanternProofs.X86_64.NodeFreeResponses
 import LanternProofs.X86_64.NodeNewBlock
 import LanternProofs.X86_64.NodeNewCheckpoint
 import LanternProofs.X86_64.NodeNextPeer
+import LanternProofs.X86_64.NodeOutConsume
+import LanternProofs.X86_64.NodeOutConsume.Program
 import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodeP2pLeft
 import LanternProofs.X86_64.NodePayloadParent
@@ -626,6 +632,7 @@ import LanternProofs.X86_64.lantern_node_builders.Replay
 import LanternProofs.X86_64.lantern_node_column_count.Equal
 import LanternProofs.X86_64.lantern_node_custody.Equal
 import LanternProofs.X86_64.lantern_node_el_hash.Equal
+import LanternProofs.X86_64.lantern_node_engine_consume.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Execution
@@ -660,6 +667,7 @@ import LanternProofs.X86_64.lantern_node_new_block.Equal
 import LanternProofs.X86_64.lantern_node_new_checkpoint.Equal
 import LanternProofs.X86_64.lantern_node_next_peer.Equal
 import LanternProofs.X86_64.lantern_node_op_fork.Equal
+import LanternProofs.X86_64.lantern_node_out_consume.Equal
 import LanternProofs.X86_64.lantern_node_out_count.Equal
 import LanternProofs.X86_64.lantern_node_p2p_left.Equal
 import LanternProofs.X86_64.lantern_node_payload_parent.Equal

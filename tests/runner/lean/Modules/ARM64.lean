@@ -146,6 +146,7 @@ import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_column_countImage
 import LanternModels.ARM64.lantern_node_custodyImage
 import LanternModels.ARM64.lantern_node_el_hashImage
+import LanternModels.ARM64.lantern_node_engine_consumeImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_periodImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
@@ -164,6 +165,7 @@ import LanternModels.ARM64.lantern_node_new_blockImage
 import LanternModels.ARM64.lantern_node_new_checkpointImage
 import LanternModels.ARM64.lantern_node_next_peerImage
 import LanternModels.ARM64.lantern_node_op_forkImage
+import LanternModels.ARM64.lantern_node_out_consumeImage
 import LanternModels.ARM64.lantern_node_out_countImage
 import LanternModels.ARM64.lantern_node_p2p_leftImage
 import LanternModels.ARM64.lantern_node_payload_parentImage
@@ -272,6 +274,7 @@ import LanternProofs.ARM64.NodeBlobsHeld
 import LanternProofs.ARM64.NodeColumnCount
 import LanternProofs.ARM64.NodeCustody
 import LanternProofs.ARM64.NodeElHash
+import LanternProofs.ARM64.NodeEngineConsume
 import LanternProofs.ARM64.NodeEth1Period
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
@@ -279,6 +282,7 @@ import LanternProofs.ARM64.NodeFreeResponses
 import LanternProofs.ARM64.NodeNewBlock
 import LanternProofs.ARM64.NodeNewCheckpoint
 import LanternProofs.ARM64.NodeNextPeer
+import LanternProofs.ARM64.NodeOutConsume
 import LanternProofs.ARM64.NodeOutCount
 import LanternProofs.ARM64.NodeP2pLeft
 import LanternProofs.ARM64.NodePayloadParent
@@ -624,6 +628,7 @@ import LanternProofs.ARM64.lantern_node_builders.Replay
 import LanternProofs.ARM64.lantern_node_column_count.Equal
 import LanternProofs.ARM64.lantern_node_custody.Equal
 import LanternProofs.ARM64.lantern_node_el_hash.Equal
+import LanternProofs.ARM64.lantern_node_engine_consume.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Body
 import LanternProofs.ARM64.lantern_node_eth1_check.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Execution
@@ -657,6 +662,7 @@ import LanternProofs.ARM64.lantern_node_new_block.Equal
 import LanternProofs.ARM64.lantern_node_new_checkpoint.Equal
 import LanternProofs.ARM64.lantern_node_next_peer.Equal
 import LanternProofs.ARM64.lantern_node_op_fork.Equal
+import LanternProofs.ARM64.lantern_node_out_consume.Equal
 import LanternProofs.ARM64.lantern_node_out_count.Equal
 import LanternProofs.ARM64.lantern_node_p2p_left.Equal
 import LanternProofs.ARM64.lantern_node_payload_parent.Equal

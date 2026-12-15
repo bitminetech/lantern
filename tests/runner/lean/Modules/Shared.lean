@@ -155,6 +155,7 @@ import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
 import LanternReference.NodeElHash
+import LanternReference.NodeEngineConsume
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period
@@ -176,6 +177,7 @@ import LanternReference.NodeNewBlock
 import LanternReference.NodeNewCheckpoint
 import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
+import LanternReference.NodeOutConsume
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft
 import LanternReference.NodePayloadParent

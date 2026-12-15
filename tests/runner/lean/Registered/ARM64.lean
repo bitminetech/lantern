@@ -218,6 +218,10 @@ import Registered.ARM64.lantern_app_line_u64.Statement
 import Registered.ARM64.lantern_app_line_u64.Axioms
 import Registered.ARM64.lantern_produce_copy_bits.Statement
 import Registered.ARM64.lantern_produce_copy_bits.Axioms
+import Registered.ARM64.lantern_node_engine_consume.Statement
+import Registered.ARM64.lantern_node_engine_consume.Axioms
+import Registered.ARM64.lantern_node_out_consume.Statement
+import Registered.ARM64.lantern_node_out_consume.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

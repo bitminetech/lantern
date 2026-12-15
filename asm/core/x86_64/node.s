@@ -2622,16 +2622,24 @@ LOCAL_FUNCTION lantern_node_lvh
 9:  LEAVE 32
 END_FUNCTION lantern_node_lvh
 
-/* The first rsi bytes of the ByteList rdi (engine_in) leave it. */
+/* Consume a prefix of engine bytes and slide the remaining bytes forward. */
 LOCAL_FUNCTION lantern_node_engine_consume
-    FRAME 0
-    mov     16(%rdi), %rdx
-    sub     %rsi, %rdx
-    mov     %rdx, 16(%rdi)
-    add     $24, %rdi
-    add     %rdi, %rsi
-    call    lantern_copy
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r8
+    mov     16(%rdi), %rax
+    sub     %r8, %rax
+    mov     %rax, 16(%rdi)
+    jz      4f
+    lea     16(%rdi), %rdx
+    lea     24(%rdi,%r8), %rdi
+3:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     3b
+4:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_engine_consume
 
 /*
@@ -2687,7 +2695,7 @@ LOCAL_FUNCTION lantern_node_engine_read
     cmp     (L + 32 + EngineResponse_id)(%rsp), %rax
     jne     70f
     mov     %r12, %rdi
-    mov     (L + 8)(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_node_engine_consume
     cmp     $ENGINE_METHOD_ETH_BLOCK, %r13  # the eth1 follower's calls: their result, with the body still in scratch
     je      43f
@@ -2840,7 +2848,7 @@ LOCAL_FUNCTION lantern_node_engine_read
     mov     %rax, (%r14)
     LEAVE (160 + NODE_CURRENT_SLOT_BYTES)
 70: mov     %r12, %rdi                      # a failed call, its response read
-    mov     (L + 8)(%rsp), %rsi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_node_engine_consume
 7:  mov     S7(%rsp), %rax
     mov     %rax, (%r14)
@@ -6374,27 +6382,33 @@ LOCAL_FUNCTION lantern_node_out_handle
 1:  UNFRAME 16
 END_FUNCTION lantern_node_out_handle
 
-/* Drops the first rdi queued libp2p events, which libp2p took. */
+/* Consume a prefix of complete outgoing events and slide the remaining bytes forward. */
 LOCAL_FUNCTION lantern_node_out_consume
-    FRAME 0
-    P2P_OUT %r10
-    lea     24(%r10), %r8
-    mov     16(%r10), %r9
-    xor     %ecx, %ecx
-1:  test    %rdi, %rdi
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rcx
+    mov     16(%rdi), %rax
+    xor     %r8d, %r8d
+1:  test    %rcx, %rcx
     jz      2f
-    cmp     %r9, %rcx
-    jae     2f
-    add     (%r8,%rcx), %rcx
-    dec     %rdi
+    cmp     %rax, %r8
+    je      2f
+    mov     24(%rdi,%r8), %rdx
+    add     %rdx, %r8
+    sub     $1, %rcx
     jmp     1b
-2:  mov     %r9, %rdx
-    sub     %rcx, %rdx
-    mov     %rdx, 16(%r10)
-    lea     (%r8,%rcx), %rsi
-    mov     %r8, %rdi
-    call    lantern_copy
-    UNFRAME 0
+2:  sub     %r8, %rax
+    mov     %rax, 16(%rdi)
+    jz      4f
+    lea     16(%rdi), %rdx
+    lea     24(%rdi,%r8), %rdi
+3:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     3b
+4:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_out_consume
 
 /* Find the first matching peer handle in the supplied table. */
@@ -12752,7 +12766,8 @@ FUNCTION lantern_node_step
     mov     %rax, (L + 32)(%rsp)            # the step ends at the next one
     mov     S9(%rsp), %rax                  # the ones left go from the queue's end
     sub     %rdx, 16(%rax)
-    mov     (L + 88)(%rsp), %rdi            # the ones taken from its front
+    P2P_OUT %rdi
+    lea     (L + 88)(%rsp), %rsi
     call    lantern_node_out_consume
 29: mov     (L + 72)(%rsp), %rax            # the notices keep the room of the step's events
     sub     %rax, (%r15)
@@ -12826,7 +12841,8 @@ FUNCTION lantern_node_step
     test    %rax, %rax
     jnz     40f
     mov     %rdx, (L + 96)(%rsp)
-    mov     (L + 88)(%rsp), %rdi
+    P2P_OUT %rdi
+    lea     (L + 88)(%rsp), %rsi
     call    lantern_node_out_consume
     mov     (L + 96)(%rsp), %rdi
     mov     (L + 16)(%rsp), %rsi
