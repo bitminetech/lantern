@@ -2691,6 +2691,42 @@
           ]
         }
       },
+      "lantern_trie_key": {
+        "contract": "Lantern.Reference.TrieKey",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_trie_key.equal",
+          "step_bound": "Lantern.X86_64.lantern_trie_key.stepBound",
+          "machine": "Lantern.X86_64.lantern_trie_key.machine",
+          "public_trace": "Lantern.X86_64.lantern_trie_key.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_trie_key.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_trie_key.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_trie_key.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_trie_key.equal",
+          "step_bound": "Lantern.ARM64.lantern_trie_key.stepBound",
+          "machine": "Lantern.ARM64.lantern_trie_key.machine",
+          "public_trace": "Lantern.ARM64.lantern_trie_key.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_trie_key.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_trie_key.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_trie_key.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_trie_key.equal",
+          "step_bound": "Lantern.RISCV64.lantern_trie_key.stepBound",
+          "machine": "Lantern.RISCV64.lantern_trie_key.machine",
+          "public_trace": "Lantern.RISCV64.lantern_trie_key.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_trie_key.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_trie_key.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_trie_key.Equal"
+          ]
+        }
+      },
       "lantern_rlp_uint": {
         "contract": "Lantern.Reference.RlpUint",
         "x86_64": {

@@ -224,41 +224,69 @@ END_FUNCTION lantern_sha256_at
 .endm
 
 /*
- * The key at sorted position x0 of a trie with m x1: x0 = rlp(i) from bit 63, x1 = its nibbles, x2 = i.
- * The sorted order is the byte order of the keys: i = 1 to 127, then 0, then 128 and up. A leaf; uses x3, x4.
+ * From (sorted position, min(count,128)) to (left-aligned RLP key,
+ * nibble length, original index). The caller supplies a 32-bit position.
  */
 LOCAL_FUNCTION lantern_trie_key
     UNWIND_END_PROLOGUE
-    sub     x3, x1, #1
-    cmp     x0, x3
-    b.lo    1f
-    b.eq    2f
-    mov     x2, x0                          /* past the keys of one byte: i = p */
-    b       3f
-1:  add     x2, x0, #1                      /* i = p + 1 */
-    b       3f
-2:  mov     x2, #0                          /* rlp(0) = 0x80 */
-    mov     x0, #0x80
-    lsl     x0, x0, #56
-    mov     x1, #2
-    ret
-3:  cmp     x2, #0x80
-    b.hs    4f
-    lsl     x0, x2, #56                     /* below 0x80: the byte itself */
-    mov     x1, #2
-    ret
-4:  clz     x3, x2                          /* 0x80 + n, then the n bytes of i */
-    mov     x4, #71
-    sub     x3, x4, x3
-    lsr     x3, x3, #3
-    add     x4, x3, #0x80
-    lsl     x0, x4, #56
-    mov     x4, #56
-    sub     x4, x4, x3, lsl #3
-    lsl     x4, x2, x4
-    orr     x0, x0, x4
-    add     x1, x3, #1
-    lsl     x1, x1, #1
+    ldr     x10, [x0]
+    ldr     x12, [x0, #8]
+    /* Rotate the one-byte keys so that zero sorts after 1 through m-1. */
+    mov     x11, x10
+    add     x11, x11, #1
+    mov     x13, x11
+    sub     x11, x11, x12
+    sub     x12, x12, x13
+    lsr     x11, x11, #63
+    lsr     x12, x12, #63
+    add     x10, x10, x11
+    mov     x14, #0
+    sub     x14, x14, x11
+    sub     x14, x14, x12
+    and     x10, x10, x14
+    /* Tag bit for zero or a multi-byte encoding. */
+    mov     x12, #127
+    sub     x12, x12, x10
+    lsr     x12, x12, #63
+    mov     x11, x12
+    add     x11, x11, #3
+    mov     x14, x10
+    sub     x14, x14, #1
+    lsr     x14, x14, #63
+    add     x12, x12, x14
+    lsl     x12, x12, #7
+    /* Subtract one for each absent high byte of the 32-bit index. */
+    mov     x14, x10
+    lsr     x14, x14, #8
+    sub     x14, x14, #1
+    lsr     x14, x14, #63
+    sub     x11, x11, x14
+    mov     x14, x10
+    lsr     x14, x14, #16
+    sub     x14, x14, #1
+    lsr     x14, x14, #63
+    sub     x11, x11, x14
+    mov     x14, x10
+    lsr     x14, x14, #24
+    sub     x14, x14, #1
+    lsr     x14, x14, #63
+    sub     x11, x11, x14
+    /* Place the prefix and payload at the high end of the key word. */
+    add     x12, x12, x11
+    lsl     x12, x12, #56
+    mov     x14, x11
+    lsl     x14, x14, #3
+    mov     x13, #56
+    sub     x13, x13, x14
+    mov     x14, x10
+    lsl     x14, x14, x13
+    orr     x12, x12, x14
+    add     x11, x11, #1
+    add     x11, x11, x11
+    str     x12, [x1]
+    str     x11, [x1, #8]
+    str     x10, [x1, #16]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_trie_key
 
@@ -323,7 +351,7 @@ END_FUNCTION lantern_trie_hp
  * (context x0, lo x1, hi x2, depth x3, at x4) -> x0 status, x1 start, x2 length: the RLP of the node of the
  * sorted keys lo to hi - 1, which share their first depth nibbles, written at or after at.
  * x19 context, x20 lo, x21 hi, x22 depth, x23 at, x24 the write position, x25 a key or an index,
- * x26 a nibble or a position, x27 p, x28 v. Locals: L a hash (32).
+ * x26 a nibble or a position, x27 p, x28 v. Locals: L a hash (32), L + 32 temporary RLP or key buffers (48).
  */
 LOCAL_FUNCTION lantern_trie_node
     ENTER 96
@@ -342,7 +370,12 @@ LOCAL_FUNCTION lantern_trie_node
     b.ne    20f
     mov     x0, x20                         /* a leaf: [hex-prefix of the key's nibbles past depth, value] */
     ldr     x1, [x19, #TRIE_CTX_M]
+    stp     x0, x1, [sp, #(L + 32)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 48)
     bl      lantern_trie_key
+    ldp     x0, x1, [sp, #(L + 48)]
+    ldr     x2, [sp, #(L + 64)]
     mov     x25, x2
     mov     x3, x1
     mov     x1, x0
@@ -366,11 +399,21 @@ LOCAL_FUNCTION lantern_trie_node
     b       80f
 20: mov     x0, x20                         /* the nibbles the first and the last key share */
     ldr     x1, [x19, #TRIE_CTX_M]
+    stp     x0, x1, [sp, #(L + 32)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 48)
     bl      lantern_trie_key
+    ldp     x0, x1, [sp, #(L + 48)]
+    ldr     x2, [sp, #(L + 64)]
     mov     x25, x0
     sub     x0, x21, #1
     ldr     x1, [x19, #TRIE_CTX_M]
+    stp     x0, x1, [sp, #(L + 32)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 48)
     bl      lantern_trie_key
+    ldp     x0, x1, [sp, #(L + 48)]
+    ldr     x2, [sp, #(L + 64)]
     eor     x9, x0, x25
     clz     x9, x9
     lsr     x26, x9, #2                     /* the first nibble where they differ: no key is a prefix of another */
@@ -399,7 +442,12 @@ LOCAL_FUNCTION lantern_trie_node
     b.hs    43f
     mov     x0, x26
     ldr     x1, [x19, #TRIE_CTX_M]
+    stp     x0, x1, [sp, #(L + 32)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 48)
     bl      lantern_trie_key
+    ldp     x0, x1, [sp, #(L + 48)]
+    ldr     x2, [sp, #(L + 64)]
     NIBBLE  x9, x0, x22, x10
     cmp     x9, x28
     b.ne    43f

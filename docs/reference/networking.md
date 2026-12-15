@@ -5156,25 +5156,35 @@ The key at a sorted position of the ordered trie: `rlp(i)` for the index i.
 ### Signature
 
 ```
-lantern_trie_key(position, m) -> (key, nibbles, index)
+lantern_trie_key(query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `position` | input | u64 in a register: the position in the byte order of the keys |
-| `m` | input | u64 in a register: min(count, 128), the keys of one byte |
+| `query` | input | two little-endian u64 words holding the sorted position and the number of single-byte keys |
+| `out` | output | three little-endian u64 words holding the key, nibble count and original index |
+
+### Returns
+
+- Status 0 with all three output words set.
+
+### Caller must
+
+- Provide a readable 16-byte query and a disjoint writable 24-byte output, both 8-byte aligned and within the address space.
+- Supply a position below 2^32 and a single-byte key count m from 1 through 128. In a nonempty ordered trie, m is min(count, 128) and the position is below count.
 
 ### Function does
 
-- Returns the key's bytes from bit 63 down, its count of nibbles, and its index i.
+- Maps the sorted position to its original index i. The first m positions name indices 1 through m − 1 and then 0. Every later position is its own index.
+- Writes the ETHLIB RLP scalar encoding of i from bit 63 down, with zero low padding, followed by twice its byte length and i.
 - The byte order of the keys: i from 1 to 127 (each the byte itself), then 0 (`0x80`), then 128 and up (`0x80` + n, then the n big-endian bytes of i).
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Changes the query or writes outside the output.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -5187,8 +5197,11 @@ lantern_trie_key(position, m) -> (key, nibbles, index)
 - Role: L0.
 - Symbol: `lantern_trie_key`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0, x1, x2 on ARM64; rax, rdx, rcx on x86-64; a0, a1, a2 on RISC-V.
-- Argument order: `position`, `m`.
+- Argument order: `query`, `out`.
+
+### Reference
+
+- [TrieKey](../../lean/Reference/LanternReference/TrieKey.lean) uses ETHLIB scalar RLP and big-endian byte decoding.
 
 ## Function `lantern_trie_hp`
 
