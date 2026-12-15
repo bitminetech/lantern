@@ -409,6 +409,33 @@ SPEC_FUNCTION state_cache_init
     UNFRAME 16
 SPEC_END state_cache_init
 
+/*
+ * x0 = the StateCache x0 when its trees are this fork's table, laid out again for its validators
+ * when another fork's table holds them and its size allows, its pool kept; else 0. Locals: sp+16
+ * the cache.
+ */
+LOCAL_FUNCTION lantern_sr_own
+    FRAME 16
+    str     x0, [sp, #16]
+    ldr     x9, [x0, #(StateCache_trees + CacheTree_nodes)]
+    MOVQ    x10, STATE_CACHE_FIXED
+    cmp     x9, x10
+    b.eq    1f                              /* tree 0 starts after this fork's table */
+    ldr     x0, [x0, #StateCache_validators]
+    mov     x1, #0
+    bl      lantern_sr_layout
+    ldr     x1, [sp, #16]
+    ldr     x10, [x1, #StateCache_size]
+    cmp     x10, x0
+    b.lo    2f
+    ldr     x0, [x1, #StateCache_validators]
+    bl      lantern_sr_layout
+1:  ldr     x0, [sp, #16]
+    UNFRAME 16
+2:  mov     x0, #0
+    UNFRAME 16
+END_FUNCTION lantern_sr_own
+
 .if FORK > FORK_PHASE0
 /* SHA-256 of the 32 bytes at x0 and the 32 bytes at x1, to x2, which may be x0 or x1. x23 the area. */
 LOCAL_FUNCTION lantern_sr_hash
@@ -1275,6 +1302,10 @@ LOCAL_FUNCTION lantern_sr_root
     ldr     x27, [x21]
 .if FORK > FORK_PHASE0
     cbz     x20, 90f
+    mov     x0, x20                         /* this fork's table in the cache, else none */
+    bl      lantern_sr_own
+    mov     x20, x0
+    cbz     x20, 90f
     MOVQ    x9, LANTERN_SCRATCH_FIXED
     cmp     x27, x9
     b.lo    99f
@@ -1386,6 +1417,10 @@ SPEC_FUNCTION state_branch
     mov     x9, #((STATE_ROOT_WIDTH + 20) * 2 + 1)  /* finalized_checkpoint (field 20), then its root */
 .endif
 1:  str     x9, [sp, #(L + 8)]
+    cbz     x20, 90f
+    mov     x0, x20                         /* this fork's table in the cache, else none */
+    bl      lantern_sr_own
+    mov     x20, x0
     cbz     x20, 90f
     MOVQ    x9, LANTERN_SCRATCH_FIXED
     cmp     x27, x9

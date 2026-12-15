@@ -236,7 +236,7 @@ lantern_app_main(args) -> status
 
 - Reads the options with lantern_app_options.
 - Reads `config.yaml` of the network directory with lantern_config_parse over the pinned config of the preset, and `genesis.ssz` with lantern_<fork>_node_anchor of the fork of its slot.
-- A `StateCache` ([state.md](state.md#type-statecache)) for the anchor file's bytes / 121 + 65536 validators, from lantern_state_cache_size, lantern_shell_map and lantern_state_cache_init, at `CONFIG_STATE_CACHE` of the config before the store and the node start, so each state root of the node goes through it; with no memory for it, none. A `CommitteeCache` ([block-processing.md](block-processing.md#type-committeecache)) for as many validators, from lantern_committee_cache_size, lantern_shell_map and lantern_committee_cache_init, at `CONFIG_COMMITTEE_CACHE` the same way, and a `PubkeyCache` ([block-processing.md](block-processing.md#type-pubkeycache)) for as many, from lantern_pubkey_cache_size and lantern_pubkey_cache_init, at `CONFIG_PUBKEY_CACHE`. Then the pool of `--threads` (lantern_app_pool): its workers, the `StateCache`'s `pool`, and the anchor state's keys checked into the `PubkeyCache` with jobs on it.
+- A `StateCache` ([state.md](state.md#type-statecache)) for the anchor file's bytes / 121 + 65536 validators, from lantern_state_cache_size (the larger of the anchor's fork's and of gloas's table), lantern_shell_map and lantern_state_cache_init, at `CONFIG_STATE_CACHE` of the config before the store and the node start, so each state root of the node goes through it; with no memory for it, none. A `CommitteeCache` ([block-processing.md](block-processing.md#type-committeecache)) for as many validators, from lantern_committee_cache_size, lantern_shell_map and lantern_committee_cache_init, at `CONFIG_COMMITTEE_CACHE` the same way, and a `PubkeyCache` ([block-processing.md](block-processing.md#type-pubkeycache)) for as many, from lantern_pubkey_cache_size and lantern_pubkey_cache_init, at `CONFIG_PUBKEY_CACHE`. Then the pool of `--threads` (lantern_app_pool): its workers, the `StateCache`'s `pool`, and the anchor state's keys checked into the `PubkeyCache` with jobs on it.
 - The startup caller writes the checked CommitteeCache size into a fresh private mapping and publishes its address only after initialization succeeds. A sizing or mapping failure skips that cache.
 - Makes a new secp256k1 key. Starts the store (lantern_get_forkchoice_store), the node (lantern_node_init, with `NODE_FLAG_ENGINE` and `NODE_FLAG_ETH1` when it has an execution endpoint, `NODE_FLAG_DISCV5`, `NODE_FLAG_FEW_STATES` (a mainnet state is some hundreds of MB, and the blocks past F are some tens), `NODE_FLAG_SUPERNODE` with `--supernode`, `NODE_FLAG_BUILDER` with `--builder` and its text as the anchor's `builder_host`, and the anchor's `node_id`: keccak256 of the key's uncompressed point, x then y, in reverse byte order), the libp2p state with that key, and the discv5 state with the same key, the `ip` of `--enr-address`, and the `udp` and `tcp` of `--port`.
 - Decodes the KZG trusted setup with crypto_kzg_trusted_setup_of_bytes: include/trusted_setup_4096.bin, the compressed points of `presets/<preset>/trusted_setups/trusted_setup_4096.json` of the pinned spec (the same file for both presets): the 4096 of `g1_lagrange`, the 4096 of `g1_monomial`, then the 65 of `g2_monomial`.
@@ -4834,6 +4834,7 @@ lantern_app_state_cache(bytes)
 ### Function does
 
 - Makes a StateCache, a CommitteeCache and a PubkeyCache for `bytes` / 121 + 65536 validators, at `CONFIG_STATE_CACHE` and `CONFIG_COMMITTEE_CACHE` of the app's config.
+- The StateCache has the larger of lantern_state_cache_size of the anchor's fork and of gloas, the last fork, so the table of each later fork fits it (state.md, lantern_sr_own); lantern_state_cache_init of the anchor's fork lays it out.
 - If the CommitteeCache size overflows, skips its allocation and initialization and proceeds with preparing the PubkeyCache.
 - If the PubkeyCache size overflows or its map returns zero, the app continues without a PubkeyCache.
 - For a successful PubkeyCache size and map, writes the exact extent into the new buffer and initializes it with the same validator count. This supplies sufficient capacity. Publishes its address at `CONFIG_PUBKEY_CACHE` after initialization returns successfully.
@@ -4845,7 +4846,7 @@ lantern_app_state_cache(bytes)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
 
 ### ABI
 

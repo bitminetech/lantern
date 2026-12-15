@@ -99,6 +99,9 @@ ABI uint64_t LP(node_anchor)(const void *data, const void *room, void *scratch, 
 ABI uint64_t LP(node_state_bytes)(const void *state, void *scratch, void *out, void *size);
 ABI uint64_t LP(get_forkchoice_store)(const void *anchor_state, const void *anchor_block, const void *config,
                                           const void *room, void *scratch, void *store);
+ABI uint64_t LP(state_cache_size)(const void *validators, void *size);
+ABI uint64_t LP(state_cache_init)(const void *validators, void *cache);
+ABI uint64_t LP(state_root)(const void *state, void *cache, void *scratch, void *out);
 #endif
 #if FORK == FORK_PHASE0
 /* Genesis: docs/reference/genesis.md. */
@@ -1142,9 +1145,17 @@ static void load_config(const char *dir) {
     const char *cname;
     uint64_t clen;
     config_from_map(next_case(&f, &cname, &clen), 0);
-    /* One StateCache for the process (state.md, Test vectors): every call's config names it. */
+    /* One StateCache for the process (state.md, Test vectors): every call's config names it. Its size fits the
+       table of the fork before too, which the fork and transition files hash with it. */
     uint64_t validators = 4096, csize = 0;
     CALL(LF(state_cache_size), &validators, &csize);
+#if FORK > FORK_PHASE0
+    {
+        uint64_t prev = 0;
+        CALL(LP(state_cache_size), &validators, &prev);
+        if (prev > csize) csize = prev;
+    }
+#endif
     state_cache = buffer(csize);
     wr64(state_cache, csize);
     if (CALL(LF(state_cache_init), &validators, state_cache) != 0) {
@@ -1724,6 +1735,33 @@ static uint8_t *upgrade_state(const uint8_t *pre, uint64_t *size, const char **w
     return out;
 }
 
+/*
+ * One StateCache across the upgrade (state.md, Test vectors): laid out by the fork before, lantern_state_root of
+ * pre with it, of the upgraded state with it, then of pre again, each ssz_hash_tree_root of its state.
+ */
+static void fork_cache_check(const uint8_t *pre, const uint8_t *post, const char **why) {
+    const uint8_t *pdesc = type_in(LP(types), "BeaconState"), *desc = type_by_name("BeaconState");
+    uint64_t validators = 4096, a = 0, b = 0, scsize;
+    CALL(LP(state_cache_size), &validators, &a);
+    CALL(LF(state_cache_size), &validators, &b);
+    uint64_t csize = a > b ? a : b;
+    uint8_t *cache = buffer(csize), *pscr = scratch_for(pdesc, &scsize), *scr = scratch_for(desc, &scsize);
+    uint8_t want_pre[32], want_post[32], got[32];
+    wr64(cache, csize);
+    if (CALL(LP(state_cache_init), &validators, cache) != 0) *why = "fork cache: state_cache_init status";
+    else if (ssz_hash_tree_root(pdesc, pre, pscr, want_pre) != 0 || ssz_hash_tree_root(desc, post, scr, want_post) != 0)
+        *why = "fork cache: hash_tree_root status";
+    else if (CALL(LP(state_root), pre, cache, fresh_scratch(), got) != 0 || memcmp(got, want_pre, 32))
+        *why = "fork cache: the root of pre differs";
+    else if (CALL(LF(state_root), post, cache, fresh_scratch(), got) != 0 || memcmp(got, want_post, 32))
+        *why = "fork cache: the root of the upgraded state differs";
+    else if (CALL(LP(state_root), pre, cache, fresh_scratch(), got) != 0 || memcmp(got, want_pre, 32))
+        *why = "fork cache: the root of pre after the upgraded state differs";
+    free(cache);
+    free(pscr);
+    free(scr);
+}
+
 /* fork/fork: the upgrade of pre equals post. */
 static void run_fork(const char *file, case_file *f) {
     for (uint64_t i = 0; i < f->count; i++) {
@@ -1734,7 +1772,7 @@ static void run_fork(const char *file, case_file *f) {
         const uint8_t *want = tv_bytes(tv_get(parts, "post"), &qlen);
         uint8_t *state = load_prev_state(pre, plen, &size, &why), *out = NULL;
         if (state) out = upgrade_state(state, &osize, &why);
-        if (out) state_equals(out, want, qlen, &why);
+        if (out && state_equals(out, want, qlen, &why)) fork_cache_check(state, out, &why);
         free(out);
         free(state);
         report(file, name, len, why == NULL, why);

@@ -417,6 +417,31 @@ SPEC_FUNCTION state_cache_init
     UNFRAME 16
 SPEC_END state_cache_init
 
+/*
+ * a0 = the StateCache a0 when its trees are this fork's table, laid out again for its validators
+ * when another fork's table holds them and its size allows, its pool kept; else 0. Locals: sp+0
+ * the cache.
+ */
+LOCAL_FUNCTION lantern_sr_own
+    FRAME 16
+    sd      a0, 0(sp)
+    ld      t0, (StateCache_trees + CacheTree_nodes)(a0)
+    li      t1, STATE_CACHE_FIXED
+    beq     t0, t1, 1f                      # tree 0 starts after this fork's table
+    ld      a0, StateCache_validators(a0)
+    li      a1, 0
+    call    lantern_sr_layout
+    ld      a1, 0(sp)
+    ld      t0, StateCache_size(a1)
+    bltu    t0, a0, 2f
+    ld      a0, StateCache_validators(a1)
+    call    lantern_sr_layout
+1:  ld      a0, 0(sp)
+    UNFRAME 16
+2:  li      a0, 0
+    UNFRAME 16
+END_FUNCTION lantern_sr_own
+
 .if FORK > FORK_PHASE0
 /* SHA-256 of the 32 bytes at a0 and the 32 bytes at a1, to a2, which may be a0 or a1. s5 the area. */
 LOCAL_FUNCTION lantern_sr_hash
@@ -1377,6 +1402,11 @@ LOCAL_FUNCTION lantern_sr_root
     sd      t0, L(sp)
 .if FORK > FORK_PHASE0
     beqz    s2, 90f
+    mv      a0, s2                          # this fork's table in the cache, else none
+    call    lantern_sr_own
+    mv      s2, a0
+    beqz    s2, 90f
+    ld      t0, L(sp)
     li      t1, LANTERN_SCRATCH_FIXED
     bltu    t0, t1, 99f
     li      t1, STATE_ROOT_AREA
@@ -1499,6 +1529,11 @@ SPEC_FUNCTION state_branch
 .endif
 1:  sd      t1, (L + 16)(sp)
     beqz    s2, 90f
+    mv      a0, s2                          # this fork's table in the cache, else none
+    call    lantern_sr_own
+    mv      s2, a0
+    beqz    s2, 90f
+    ld      t0, L(sp)
     li      t1, LANTERN_SCRATCH_FIXED
     bltu    t0, t1, 99f
     li      t1, STATE_ROOT_AREA

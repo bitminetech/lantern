@@ -130,10 +130,10 @@ END_FUNCTION lantern_app_map
  * A StateCache, a CommitteeCache and a PubkeyCache for x0 / 121 + 65536 validators (x0 the anchor file's
  * bytes), at CONFIG_STATE_CACHE and CONFIG_COMMITTEE_CACHE of the app's config; none with no
  * memory. x19 the app.
- * Locals: sp+16 validators, sp+24 its bytes.
+ * Locals: sp+16 validators, sp+24 its bytes, sp+32 the bytes of gloas's table.
  */
 LOCAL_FUNCTION lantern_app_state_cache
-    FRAME 16
+    FRAME 32
     mov     x9, #121
     udiv    x0, x0, x9
     MOVQ    x9, 65536
@@ -143,6 +143,13 @@ LOCAL_FUNCTION lantern_app_state_cache
     add     x1, sp, #24
     ldr     x15, [x19, #APP_FORK]
     FORK_CALL state_cache_size
+    add     x0, sp, #16                     /* gloas's table too: the cache fits the table of each later fork */
+    add     x1, sp, #32
+    CALL_GLOBAL lantern_gloas_state_cache_size
+    ldp     x9, x10, [sp, #24]
+    cmp     x10, x9
+    csel    x9, x10, x9, hi
+    str     x9, [sp, #24]
     ldr     x0, [sp, #24]
     bl      lantern_app_map
     cbz     x0, 1f
@@ -193,7 +200,7 @@ LOCAL_FUNCTION lantern_app_state_cache
     add     x10, x19, #APP_CONFIG
     str     x9, [x10, #CONFIG_PUBKEY_CACHE]
 3:  mov     x0, #LANTERN_OK
-    UNFRAME 16
+    UNFRAME 32
 END_FUNCTION lantern_app_state_cache
 
 /*
