@@ -3636,35 +3636,57 @@ Copies the log line into a text field of the identity's view.
 ### Signature
 
 ```
-lantern_app_line_to(field, room)
+lantern_app_line_to(line, room, field) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `field` | output | the text field: its length, then its bytes |
-| `room` | input | u64 in a register: the most bytes |
+| `line` | input | u64 length followed by 512 log bytes |
+| `room` | input | u64 field capacity in bytes, excluding the length word |
+| `field` | output | u64 length followed by space for `room` bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion, including an empty or truncated copy.
+
+### Caller must
+
+- Provide 8-byte aligned buffers with nonwrapping ranges. Keep the output disjoint from both inputs.
+- Provide a log length at most 512 and a field capacity of 128 or 512.
 
 ### Function does
 
-- Writes the line's length, then its bytes, at most `room`.
+- Write the smaller of the log length and the field capacity into the field length.
+- Copy that many bytes from the beginning of the log into the field. Leave unused room unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Reads the previous field contents, changes either input or makes an OS call.
+
+### Effects
+
+- Writes only the field length and the copied bytes.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack including the return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_line_to`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `field`, `room`.
+- Argument order: `line`, `room`, `field`.
+
+### Reference
+
+- [AppLineTo.ref](../../lean/Reference/LanternReference/AppLineTo.lean) decodes the log length and capacity with ETHLIB and specifies the bounded copy.
+
+### Proofs
+
+- [`equal`](../../tests/runner/lean/Registered/ARM64/lantern_app_line_to/Statement.lean) covers the complete copy and return on [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_to/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_to/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_to/Statement.lean).
 
 ## Function `lantern_app_line_u64`
 

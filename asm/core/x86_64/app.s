@@ -5305,7 +5305,10 @@ LOCAL_FUNCTION lantern_app_discv5
     call    lantern_app_line_base64url
     mov     APP_IDENTITY(%rbx), %rdi
     add     $(48 + ApiIdentity_enr), %rdi
-    mov     $512, %esi
+    mov     %rdi, %rdx
+    lea     (APP_LINE + 16)(%rbx), %rdi
+    lea     -32(%rdi), %rsi
+    movq    $512, (%rsi)
     call    lantern_app_line_to
     call    lantern_app_identity_put                # the node's identity: the new record
     lea     (APP_LINE + 16)(%rbx), %rdi
@@ -5418,18 +5421,26 @@ LOCAL_FUNCTION lantern_app_line_clear
     ret
 END_FUNCTION lantern_app_line_clear
 
-/* The bytes of the log line go to the text field at rdi of the view (its length, then its bytes, at most rsi). */
+/* Copy the log line into a bounded identity field. The caller provides
+ * the capacity word in APP_TMP[48:56], outside both buffers. */
 LOCAL_FUNCTION lantern_app_line_to
-    FRAME 0
-    mov     (APP_LINE + 16)(%rbx), %rdx
-    cmp     %rsi, %rdx
-    jbe     1f
-    mov     %rsi, %rdx
-1:  mov     %rdx, (%rdi)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     (%rsi), %rcx
+    cmp     %rcx, %rax
+    cmova   %rcx, %rax
+    mov     %rax, (%rdx)
+    test    %rax, %rax
+    jz      9f
     add     $8, %rdi
-    lea     (APP_LINE + 24)(%rbx), %rsi
-    call    lantern_copy
-    UNFRAME 0
+1:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_to
 
 /* The IPv4 address rdi (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: the address, the count. */
@@ -5479,7 +5490,10 @@ LOCAL_FUNCTION lantern_app_multiaddr
     mov     (48 + ApiIdentity_peer_id)(%rax), %rsi
     APP_LINE_TEXT
     mov     8(%rsp), %rdi
-    mov     $128, %esi
+    mov     %rdi, %rdx
+    lea     (APP_LINE + 16)(%rbx), %rdi
+    lea     -32(%rdi), %rsi
+    movq    $128, (%rsi)
     call    lantern_app_line_to
 9:  UNFRAME 16
 END_FUNCTION lantern_app_multiaddr

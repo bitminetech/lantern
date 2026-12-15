@@ -20,6 +20,7 @@ import LanternModels.ARM64.lantern_app_line_clearImage
 import LanternModels.ARM64.lantern_app_line_pathImage
 import LanternModels.ARM64.lantern_app_line_startImage
 import LanternModels.ARM64.lantern_app_line_textImage
+import LanternModels.ARM64.lantern_app_line_toImage
 import LanternModels.ARM64.lantern_app_met_slotImage
 import LanternModels.ARM64.lantern_app_name_isImage
 import LanternModels.ARM64.lantern_app_numberImage
@@ -241,6 +242,7 @@ import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.AppIpv4
 import LanternProofs.ARM64.AppLinePath
 import LanternProofs.ARM64.AppLineText
+import LanternProofs.ARM64.AppLineTo
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppSpace
 import LanternProofs.ARM64.CommitteeFind
@@ -346,6 +348,7 @@ import LanternProofs.ARM64.lantern_app_line_clear.Equal
 import LanternProofs.ARM64.lantern_app_line_path.Equal
 import LanternProofs.ARM64.lantern_app_line_start.Equal
 import LanternProofs.ARM64.lantern_app_line_text.Equal
+import LanternProofs.ARM64.lantern_app_line_to.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
 import LanternProofs.ARM64.lantern_app_name_is.Equal
 import LanternProofs.ARM64.lantern_app_number.Equal

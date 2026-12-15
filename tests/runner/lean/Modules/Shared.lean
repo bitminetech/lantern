@@ -21,6 +21,7 @@ import LanternReference.AppLineClear
 import LanternReference.AppLinePath
 import LanternReference.AppLineStart
 import LanternReference.AppLineText
+import LanternReference.AppLineTo
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber

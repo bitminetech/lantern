@@ -5182,7 +5182,11 @@ LOCAL_FUNCTION lantern_app_discv5
     bl      lantern_app_line_base64url
     ldr     x0, [x19, #APP_IDENTITY]
     add     x0, x0, #(48 + ApiIdentity_enr)
-    mov     x1, #512
+    mov     x2, x0
+    ADDQ    x0, x19, APP_LINE + 16
+    sub     x1, x0, #32
+    mov     x9, #512
+    str     x9, [x1]
     bl      lantern_app_line_to
     bl      lantern_app_identity_put                /* the node's identity: the new record */
     ADDQ    x0, x19, (APP_LINE + 16)
@@ -5291,17 +5295,25 @@ LOCAL_FUNCTION lantern_app_line_clear
     ret
 END_FUNCTION lantern_app_line_clear
 
-/* The bytes of the log line go to the text field at x0 of the view (its length, then its bytes, at most x1). */
+/* Copy the log line into a bounded identity field. The caller provides
+ * the capacity word in APP_TMP[48:56], outside both buffers. */
 LOCAL_FUNCTION lantern_app_line_to
-    FRAME 0
-    ADDQ     x9, x19, APP_LINE
-    ldr     x2, [x9, #16]
-    cmp     x2, x1
-    csel    x2, x2, x1, ls
-    str     x2, [x0], #8
-    add     x1, x9, #24
-    bl      lantern_copy
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x10, [x1]
+    cmp     x9, x10
+    csel    x9, x9, x10, lo
+    str     x9, [x2]
+    cbz     x9, 9f
+    add     x0, x0, #8
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_to
 
 /* The IPv4 address x0 (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: x0, the count. */
@@ -5353,7 +5365,11 @@ LOCAL_FUNCTION lantern_app_multiaddr
     mov     x0, x9
     APP_LINE_TEXT
     ldr     x0, [sp, #24]
-    mov     x1, #128
+    mov     x2, x0
+    ADDQ    x0, x19, APP_LINE + 16
+    sub     x1, x0, #32
+    mov     x9, #128
+    str     x9, [x1]
     bl      lantern_app_line_to
     UNFRAME 16
 END_FUNCTION lantern_app_multiaddr
