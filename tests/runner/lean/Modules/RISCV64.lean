@@ -159,6 +159,7 @@ import LanternModels.RISCV64.lantern_node_store_slotImage
 import LanternModels.RISCV64.lantern_node_stream_listImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_parent_roomImage
+import LanternModels.RISCV64.lantern_produce_bid_partsImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
 import LanternModels.RISCV64.lantern_ptc_atImage
@@ -799,6 +800,15 @@ import LanternProofs.RISCV64.lantern_parent_room.Retire
 import LanternProofs.RISCV64.lantern_parent_room.Steps
 import LanternProofs.RISCV64.lantern_parent_room.Withdrawals
 import LanternProofs.RISCV64.lantern_parent_room.Witness
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Equal
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Execution
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Fetch
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Loop
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Offsets
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Replay
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Retire
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Steps
+import LanternProofs.RISCV64.lantern_produce_bid_parts.Witness
 import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program
