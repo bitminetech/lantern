@@ -214,6 +214,8 @@ import Registered.X86_64.lantern_node_new_block.Statement
 import Registered.X86_64.lantern_node_new_block.Axioms
 import Registered.X86_64.lantern_app_line_hex.Statement
 import Registered.X86_64.lantern_app_line_hex.Axioms
+import Registered.X86_64.lantern_app_line_u64.Statement
+import Registered.X86_64.lantern_app_line_u64.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

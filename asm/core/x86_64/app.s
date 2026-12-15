@@ -481,24 +481,38 @@ LOCAL_FUNCTION lantern_app_line_text
     ret
 END_FUNCTION lantern_app_line_text
 
-/* The decimal digits of rdi join the log line. Locals: 32 digit bytes. */
+/* Count the decimal digits, then write backwards. Skip low digits
+ * that lie beyond the remaining line capacity. */
 LOCAL_FUNCTION lantern_app_line_u64
-    FRAME 32
-    lea     32(%rsp), %rcx                  # the digits, from the end
-    mov     %rdi, %rax
-    mov     $10, %r8d
-1:  xor     %edx, %edx
-    div     %r8
-    add     $0x30, %edx
-    dec     %rcx
-    mov     %dl, (%rcx)
+    UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     (%rsi), %r8
+    mov     $10, %ecx
+    mov     $0, %r9d
+1:  add     $1, %r9
+    xor     %edx, %edx
+    div     %rcx
     test    %rax, %rax
     jnz     1b
-    mov     %rcx, %rdi
-    lea     32(%rsp), %rsi
-    sub     %rcx, %rsi
-    APP_LINE_TEXT
-    UNFRAME 32
+    mov     (%rdi), %rax
+    mov     $512, %edi
+    sub     %r8, %rdi
+    cmp     %r9, %rdi
+    cmova   %r9, %rdi
+    mov     %r8, %rdx
+    add     %rdi, %rdx
+    mov     %rdx, (%rsi)
+    add     %rsi, %r8
+2:  xor     %edx, %edx
+    div     %rcx
+    cmp     %r9, %rdi
+    jb      3f
+    add     $48, %rdx
+    mov     %dl, 7(%r8,%r9)
+3:  sub     $1, %r9
+    jnz     2b
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_u64
 
 /* Append up to slice.digits hexadecimal characters. The shift alternates
@@ -601,11 +615,17 @@ LOCAL_FUNCTION lantern_app_log_work
     mov     $app_m_log_work_len, %esi
     APP_LINE_TEXT
     mov     (%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_log_result
     mov     $app_m_log_result_len, %esi
     APP_LINE_TEXT
     mov     16(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_DEBUG, %edi
     call    lantern_app_line_end
@@ -628,6 +648,9 @@ LOCAL_FUNCTION lantern_app_log_work
     mov     $app_m_log_block_len, %esi
     APP_LINE_TEXT
     mov     24(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     cmpq    $0, 16(%rsp)
     jne     1f
@@ -636,6 +659,9 @@ LOCAL_FUNCTION lantern_app_log_work
     APP_LINE_TEXT
     mov     APP_WORK_EVENT(%rbx), %rax
     mov     NodeEvent_index(%rax), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_log_attestations
     mov     $app_m_log_attestations_len, %esi
@@ -647,6 +673,9 @@ LOCAL_FUNCTION lantern_app_log_work
     mov     $app_m_log_not_len, %esi
     APP_LINE_TEXT
     mov     16(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_WARN, %edi
     call    lantern_app_line_end
@@ -729,6 +758,9 @@ LOCAL_FUNCTION lantern_app_read
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     APP_FILE(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -889,6 +921,9 @@ LOCAL_FUNCTION lantern_app_fail_status
     mov     $app_m_status_len, %esi
     APP_LINE_TEXT
     mov     16(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -944,6 +979,9 @@ LOCAL_FUNCTION lantern_app_start
     mov     $app_m_line_len, %esi
     APP_LINE_TEXT
     mov     L(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     jmp     98f
 1:  movq    $0, S7(%rsp)                    # with a data directory: its anchor.ssz, when there is one
@@ -1198,6 +1236,9 @@ LOCAL_FUNCTION lantern_app_start
     mov     $app_m_checkpoint_len, %esi
     APP_LINE_TEXT
     mov     (APP_ANCHOR + 32)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -1214,6 +1255,9 @@ LOCAL_FUNCTION lantern_app_start
     mov     $app_m_restart_len, %esi
     APP_LINE_TEXT
     mov     (APP_ANCHOR + 32)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -1285,11 +1329,17 @@ LOCAL_FUNCTION lantern_app_start
     mov     $app_m_started_len, %esi
     APP_LINE_TEXT
     mov     (APP_ANCHOR + 32)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_fork
     mov     $app_m_fork_len, %esi
     APP_LINE_TEXT
     mov     APP_FORK(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_head
     mov     $app_m_head_len, %esi
@@ -2273,6 +2323,9 @@ LOCAL_FUNCTION lantern_app_db_custody
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 24)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -2450,6 +2503,9 @@ LOCAL_FUNCTION lantern_app_db_write
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 24)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -3233,6 +3289,9 @@ LOCAL_FUNCTION lantern_app_db_state
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 24)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -3623,6 +3682,9 @@ LOCAL_FUNCTION lantern_app_step
     mov     $app_m_room_len, %esi
     APP_LINE_TEXT
     mov     (APP_RESULT + NodeStepResult_short)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -3789,6 +3851,9 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     $app_m_boot_len, %esi
     APP_LINE_TEXT
     mov     %r14, %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_not_enr
     mov     $app_m_not_enr_len, %esi
@@ -3968,11 +4033,17 @@ LOCAL_FUNCTION lantern_app_net
     mov     $app_m_listen_len, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 64)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -3994,6 +4065,9 @@ LOCAL_FUNCTION lantern_app_net
     mov     $app_m_listening_len, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -5109,11 +5183,17 @@ LOCAL_FUNCTION lantern_app_dv_start
     mov     $app_m_bind_len, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 184 + LIBP2P_BR_ERROR)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -5461,6 +5541,9 @@ LOCAL_FUNCTION lantern_app_line_ip4
     mov     %rdi, (%rsp)
     movq    $0, 8(%rsp)
 1:  movzbl  (%rsp), %edi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     incq    8(%rsp)
     shrq    $8, (%rsp)
@@ -5493,6 +5576,9 @@ LOCAL_FUNCTION lantern_app_multiaddr
     mov     $5, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_t_p2p
     mov     $5, %esi
@@ -5635,6 +5721,9 @@ LOCAL_FUNCTION lantern_app_api_start
     mov     $1, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_http_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_peer_id
     mov     $app_m_peer_id_len, %esi
@@ -5653,11 +5742,17 @@ LOCAL_FUNCTION lantern_app_api_start
     mov     $app_m_listen_len, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_http_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 32)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -6504,6 +6599,9 @@ LOCAL_FUNCTION lantern_app_met_start
     mov     $1, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_metrics_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -6515,11 +6613,17 @@ LOCAL_FUNCTION lantern_app_met_start
     mov     $app_m_listen_len, %esi
     APP_LINE_TEXT
     mov     (APP_OPTIONS + AppOptions_metrics_port)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_error
     mov     $app_m_error_len, %esi
     APP_LINE_TEXT
     mov     (L + 32)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end
@@ -7079,6 +7183,9 @@ LOCAL_FUNCTION lantern_app_loop
     mov     $app_m_slot_len, %esi
     APP_LINE_TEXT
     mov     (L + 8)(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_head
     mov     $app_m_head_len, %esi
@@ -7095,12 +7202,18 @@ LOCAL_FUNCTION lantern_app_loop
     APP_LINE_TEXT
     mov     APP_STORE(%rbx), %rax
     mov     Store_finalized_checkpoint(%rax), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     ADDRESS %rdi, app_m_earliest            # the first slot the node serves blocks and sidecars from: the backfill's
     mov     $app_m_earliest_len, %esi
     APP_LINE_TEXT
     mov     APP_NODE(%rbx), %rax
     mov     Node_earliest_slot(%rax), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -7115,6 +7228,9 @@ LOCAL_FUNCTION lantern_app_loop
     mov     $app_m_peers_len, %esi
     APP_LINE_TEXT
     mov     APP_PEERS(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -7193,6 +7309,9 @@ FUNCTION lantern_app_main
     mov     $app_m_option_len, %esi
     APP_LINE_TEXT
     mov     L(%rsp), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
+    mov     %rdi, -24(%rsi)
+    lea     -24(%rsi), %rdi
     call    lantern_app_line_u64
     mov     $APP_LOG_ERROR, %edi
     call    lantern_app_line_end

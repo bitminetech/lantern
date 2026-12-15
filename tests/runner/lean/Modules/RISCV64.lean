@@ -22,6 +22,7 @@ import LanternModels.RISCV64.lantern_app_line_pathImage
 import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_line_textImage
 import LanternModels.RISCV64.lantern_app_line_toImage
+import LanternModels.RISCV64.lantern_app_line_u64Image
 import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_name_isImage
 import LanternModels.RISCV64.lantern_app_numberImage
@@ -270,6 +271,9 @@ import LanternProofs.RISCV64.AppLineText.Replay
 import LanternProofs.RISCV64.AppLineTo
 import LanternProofs.RISCV64.AppLineTo.Program
 import LanternProofs.RISCV64.AppLineTo.Replay
+import LanternProofs.RISCV64.AppLineU64
+import LanternProofs.RISCV64.AppLineU64.Program
+import LanternProofs.RISCV64.AppLineU64.Replay
 import LanternProofs.RISCV64.AppNameIs
 import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
@@ -524,6 +528,7 @@ import LanternProofs.RISCV64.lantern_app_line_start.Program
 import LanternProofs.RISCV64.lantern_app_line_start.Replay
 import LanternProofs.RISCV64.lantern_app_line_text.Equal
 import LanternProofs.RISCV64.lantern_app_line_to.Equal
+import LanternProofs.RISCV64.lantern_app_line_u64.Equal
 import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_name_is.Equal
 import LanternProofs.RISCV64.lantern_app_number.Equal

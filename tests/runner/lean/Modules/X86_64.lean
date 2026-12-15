@@ -22,6 +22,7 @@ import LanternModels.X86_64.lantern_app_line_pathImage
 import LanternModels.X86_64.lantern_app_line_startImage
 import LanternModels.X86_64.lantern_app_line_textImage
 import LanternModels.X86_64.lantern_app_line_toImage
+import LanternModels.X86_64.lantern_app_line_u64Image
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
@@ -254,6 +255,8 @@ import LanternProofs.X86_64.AppLineText
 import LanternProofs.X86_64.AppLineText.Program
 import LanternProofs.X86_64.AppLineTo
 import LanternProofs.X86_64.AppLineTo.Program
+import LanternProofs.X86_64.AppLineU64
+import LanternProofs.X86_64.AppLineU64.Program
 import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
@@ -373,6 +376,7 @@ import LanternProofs.X86_64.lantern_app_line_path.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
 import LanternProofs.X86_64.lantern_app_line_text.Equal
 import LanternProofs.X86_64.lantern_app_line_to.Equal
+import LanternProofs.X86_64.lantern_app_line_u64.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal
 import LanternProofs.X86_64.lantern_app_number.Equal
