@@ -2953,47 +2953,62 @@ LOCAL_FUNCTION lantern_node_new_checkpoint
     ret
 END_FUNCTION lantern_node_new_checkpoint
 
-/* rax = 1 when a stream that serves lists the BufferId rdi at or after its next, else 0. Uses rcx, rdx, rsi, r8, r9. */
+/* NodeStream table, count and stride view, BufferId word, out flag.
+ * Only SERVE and SERVING own a list of pending IDs. Skip its consumed prefix.
+ * Count starts eight bytes into Node_streams, stride is Node_stream_bytes. */
 LOCAL_FUNCTION lantern_node_serving
     UNWIND_END_PROLOGUE
     xor     %eax, %eax
-    test    %rdi, %rdi
+    mov     (%rdx), %r8
+    test    %r8, %r8
     jz      9f
-    PART    %rsi, %rcx, %rbx, Node_streams
-1:  test    %rcx, %rcx
-    jz      9f
-    mov     NodeStream_state(%rsi), %rdx
-    cmp     $NODE_STREAM_SERVE, %rdx
-    je      2f
-    cmp     $NODE_STREAM_SERVING, %rdx
-    jne     4f
-2:  mov     NodeStream_next(%rsi), %r8
-    mov     (NodeStream_list + 16)(%rsi), %r9
-    shr     $3, %r9
-3:  cmp     %r9, %r8
+1:  cmp     (%rsi), %rax
+    jae     9f
+    mov     NodeStream_state(%rdi), %r9
+    sub     $NODE_STREAM_SERVE, %r9
+    cmp     $2, %r9
     jae     4f
-    cmp     NodeStream_request(%rsi,%r8,8), %rdi
+    mov     NodeStream_next(%rdi), %r9
+    mov     (NodeStream_list + 16)(%rdi), %r10
+    shr     $3, %r10
+3:  cmp     %r10, %r9
+    jae     4f
+    cmp     NodeStream_request(%rdi,%r9,8), %r8
     je      8f
-    inc     %r8
+    add     $1, %r9
     jmp     3b
-4:  add     Node_stream_bytes(%rbx), %rsi
-    dec     %rcx
+4:  add     (Node_stream_bytes - Node_streams - 8)(%rsi), %rdi
+    add     $1, %rax
     jmp     1b
 8:  mov     $1, %eax
-9:  ret
+    jmp     10f
+9:  xor     %eax, %eax
+10: mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_serving
 
 /* rax = 1 when a stream that serves lists the bytes or the envelope of the NodeBlock entry rdi at or after its next, else 0. Uses rcx, rdx, rsi, rdi, r8, r9. */
 LOCAL_FUNCTION lantern_node_entry_serving
     FRAME 16
     mov     %rdi, (%rsp)
-    mov     NodeBlock_data_id(%rdi), %rdi
+    lea     NodeBlock_data_id(%rdi), %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     8(%rsp), %rcx
     call    lantern_node_serving
+    mov     8(%rsp), %rax
     test    %rax, %rax
     jnz     9f
     mov     (%rsp), %rdi
-    mov     NodeBlock_envelope_id(%rdi), %rdi
+    lea     NodeBlock_envelope_id(%rdi), %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     8(%rsp), %rcx
     call    lantern_node_serving
+    mov     8(%rsp), %rax
 9:  UNFRAME 16
 END_FUNCTION lantern_node_entry_serving
 
@@ -3005,7 +3020,7 @@ END_FUNCTION lantern_node_entry_serving
  * a later prune. r12 an entry, r13 the finalized slot, S7 i, S9 the finalized block.
  */
 LOCAL_FUNCTION lantern_node_prune
-    ENTER 0
+    ENTER 16
     mov     Store_finalized_checkpoint(%rbp), %rax
     cmp     Node_pruned_epoch(%rbx), %rax
     jbe     99f
@@ -3150,8 +3165,13 @@ LOCAL_FUNCTION lantern_node_prune
     mov     NodeBlob_slot(%r12), %rax
     cmp     Node_db_next_slot(%rbx), %rax
     jae     29f
-25: mov     NodeBlob_data_id(%r12), %rdi
+25: lea     NodeBlob_data_id(%r12), %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     29f
     mov     $NODE_ACT_BYTES_FREE, %edi
@@ -3195,7 +3215,7 @@ LOCAL_FUNCTION lantern_node_prune
     movq    $0, NodeCheckpoint_state_id(%r12)
 39: incq    S7(%rsp)
     jmp     31b
-99: LEAVE 0
+99: LEAVE 16
 END_FUNCTION lantern_node_prune
 
 /* dst = the DbSlot of slot slot in the node's Db; to fail outside first_slot to end_slot. Uses rax, rcx. */
@@ -4212,8 +4232,13 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     jne     5f
     mov     %rax, Node_backfill_sidecar_end(%rbx)
 5:  mov     (L + 88)(%rsp), %rax            # its bytes and entry go, unless a stream sends them
-    mov     NodeBlob_data_id(%rax), %rdi
+    lea     NodeBlob_data_id(%rax), %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     19f
     mov     $NODE_ACT_BYTES_FREE, %edi
@@ -4465,8 +4490,13 @@ LOCAL_FUNCTION lantern_node_archive
     test    %rax, %rax
     jz      41b
     mov     %rax, (L + 88)(%rsp)
-    mov     NodeBlob_data_id(%rax), %rdi
+    lea     NodeBlob_data_id(%rax), %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     41b
     mov     $NODE_ACT_BYTES_FREE, %edi

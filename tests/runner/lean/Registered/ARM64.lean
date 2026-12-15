@@ -186,6 +186,8 @@ import Registered.ARM64.lantern_node_eth1_period.Statement
 import Registered.ARM64.lantern_node_eth1_period.Axioms
 import Registered.ARM64.lantern_node_blobs_held.Statement
 import Registered.ARM64.lantern_node_blobs_held.Axioms
+import Registered.ARM64.lantern_node_serving.Statement
+import Registered.ARM64.lantern_node_serving.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement

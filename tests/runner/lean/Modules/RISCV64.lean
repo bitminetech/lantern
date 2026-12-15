@@ -158,6 +158,7 @@ import LanternModels.RISCV64.lantern_node_protocolImage
 import LanternModels.RISCV64.lantern_node_recon_countImage
 import LanternModels.RISCV64.lantern_node_reward_entryImage
 import LanternModels.RISCV64.lantern_node_seg_endImage
+import LanternModels.RISCV64.lantern_node_servingImage
 import LanternModels.RISCV64.lantern_node_side_endImage
 import LanternModels.RISCV64.lantern_node_sizeImage
 import LanternModels.RISCV64.lantern_node_store_slotImage
@@ -298,6 +299,9 @@ import LanternProofs.RISCV64.NodeRewardEntry.Replay
 import LanternProofs.RISCV64.NodeSegmentEnd
 import LanternProofs.RISCV64.NodeSegmentEnd.Program
 import LanternProofs.RISCV64.NodeSegmentEnd.Replay
+import LanternProofs.RISCV64.NodeServing
+import LanternProofs.RISCV64.NodeServing.Program
+import LanternProofs.RISCV64.NodeServing.Replay
 import LanternProofs.RISCV64.NodeStreamList
 import LanternProofs.RISCV64.NodeStreamList.Program
 import LanternProofs.RISCV64.NodeStreamList.Replay
@@ -818,6 +822,7 @@ import LanternProofs.RISCV64.lantern_node_protocol.Witness
 import LanternProofs.RISCV64.lantern_node_recon_count.Equal
 import LanternProofs.RISCV64.lantern_node_reward_entry.Equal
 import LanternProofs.RISCV64.lantern_node_seg_end.Equal
+import LanternProofs.RISCV64.lantern_node_serving.Equal
 import LanternProofs.RISCV64.lantern_node_side_end.Equal
 import LanternProofs.RISCV64.lantern_node_size.Accumulate
 import LanternProofs.RISCV64.lantern_node_size.Complete

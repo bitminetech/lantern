@@ -10171,7 +10171,7 @@ lantern_node_prune()
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
@@ -10978,42 +10978,69 @@ lantern_node_serve_slot() -> slot
 
 ## Function `lantern_node_serving`
 
-Whether a stream that serves still lists a BufferId.
+Checks whether a serving stream still has the requested buffer in its queue.
 
 ### Signature
 
 ```
-lantern_node_serving(id) -> flag
+lantern_node_serving(table, layout, key, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `id` | input | u64 in a register |
+| `table` | input | pointer to the first of `n` consecutive stream records of stride `s` |
+| `layout` | input | pointer to 32 bytes with the count at offset 0 and byte stride at offset 24 |
+| `key` | input | pointer to a little-endian u64 BufferId |
+| `out` | output | pointer to one little-endian u64 flag |
+
+### Returns
+
+- `LANTERN_OK` (0). The flag is 1 when the buffer is pending and 0 otherwise.
+
+### Caller must
+
+- Supply readable inputs and a writable output. Align pointers and stride to eight bytes. Supply non-wrapping extents. The layout words must match the table extent of `n*s` bytes. For a nonempty table the stride must be at least 88 bytes. For each serving stream the list byte count plus 88 must fit in the stride.
+- Keep the output disjoint from all inputs, code and constants. Keep all arguments separate from the callee stack. Synchronize conflicting accesses and keep the inputs stable until return. All inputs and addresses are public.
+- The callers `lantern_node_entry_serving`, `lantern_node_prune`, `lantern_node_db_sidecars` and `lantern_node_archive` resolve the table and supply a separate result word.
 
 ### Function does
 
-- Returns 1 when a stream that serves lists `id` at or after its next, else 0.
+- Return flag 0 immediately for BufferId zero. Examine records whose state at offset 32 is SERVE (3) or SERVING (4).
+- Start at the next index at offset 40. Read the byte count at offset 80 and divide by eight, rounding down, to obtain the exclusive upper bound. Scan complete little-endian u64 IDs beginning at offset 88. A cursor at or above the bound leaves no pending IDs.
+- Stop on the first matching pending ID. Return flag 0 after exhausting the streams.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The step bounds are `(16+6*s)*n+10` on x86-64, `(20+7*s)*n+10` on ARM64 and `(16+7*s)*n+9` on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_serving`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x15; rax, rcx, rdx, rsi, r8, r9; a0, t0 to t4.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `id`.
+- Pointers arrive in the order shown in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdi and r8 through r10 on x86-64, x0 and x9 through x14 on ARM64, and a0 and t0 through t4 on RISC-V. The first return register holds the status.
+
+### Reference
+
+- [NodeServing.spec](../../lean/Reference/LanternReference/NodeServing.lean) uses ETHLIB little-endian word decoding for Lantern's stream fields and BufferIds. The `ref_eq`, `more` and `innerMore` theorems relate the pending membership test to the two scans.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_serving/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_serving/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_serving/Statement.lean) cover status, output, frame, stack, return convention, accesses, effects and termination. Separate theorems establish non-vacuity and equality of traces for equal public inputs and placement.
+- The loader must preserve checked code, mappings and ISA profile. [Linked-code checks](../../tests/runner/check_node_serving_linked.py) verify both presets, each available profile and all five call sites. The [vector runner](../../tests/runner/node_serving.c) checks 1,600 cases with protected inputs and guarded output, including consumed entries, inactive streams and nonzero cursors.
 
 ## Function `lantern_node_shed`
 
