@@ -150,6 +150,7 @@ import LanternModels.RISCV64.lantern_node_peer_roomImage
 import LanternModels.RISCV64.lantern_node_peer_servesImage
 import LanternModels.RISCV64.lantern_node_pendingImage
 import LanternModels.RISCV64.lantern_node_pow_blockImage
+import LanternModels.RISCV64.lantern_node_protocolImage
 import LanternModels.RISCV64.lantern_node_recon_countImage
 import LanternModels.RISCV64.lantern_node_seg_endImage
 import LanternModels.RISCV64.lantern_node_side_endImage
@@ -739,6 +740,18 @@ import LanternProofs.RISCV64.lantern_node_pending.Points
 import LanternProofs.RISCV64.lantern_node_pending.Steps
 import LanternProofs.RISCV64.lantern_node_pending.Values
 import LanternProofs.RISCV64.lantern_node_pow_block.Equal
+import LanternProofs.RISCV64.lantern_node_protocol.Early
+import LanternProofs.RISCV64.lantern_node_protocol.Encode
+import LanternProofs.RISCV64.lantern_node_protocol.Equal
+import LanternProofs.RISCV64.lantern_node_protocol.Execution
+import LanternProofs.RISCV64.lantern_node_protocol.Fetch
+import LanternProofs.RISCV64.lantern_node_protocol.Loop
+import LanternProofs.RISCV64.lantern_node_protocol.Method
+import LanternProofs.RISCV64.lantern_node_protocol.Replay
+import LanternProofs.RISCV64.lantern_node_protocol.Retire
+import LanternProofs.RISCV64.lantern_node_protocol.Select
+import LanternProofs.RISCV64.lantern_node_protocol.Steps
+import LanternProofs.RISCV64.lantern_node_protocol.Witness
 import LanternProofs.RISCV64.lantern_node_recon_count.Equal
 import LanternProofs.RISCV64.lantern_node_seg_end.Equal
 import LanternProofs.RISCV64.lantern_node_side_end.Equal

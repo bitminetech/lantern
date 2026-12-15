@@ -6444,36 +6444,65 @@ LOCAL_FUNCTION lantern_node_drop_peer
 END_FUNCTION lantern_node_drop_peer
 
 /*
- * a0 = the method of protocol index a0 of lantern_node_protocols, or 0; a1 = its version.
- * The protocols go by method, then by version. Uses t0-t4.
+ * Read a protocol index. Write its method and version in method order, then
+ * version order, or two zero words for an unrecognized index.
  */
 LOCAL_FUNCTION lantern_node_protocol
     UNWIND_END_PROLOGUE
-    ADDRESS t0, reqresp_names
-    li      t1, 1
-1:  li      t4, REQRESP_METHODS
-    bgtu    t1, t4, 8f
-    ld      t2, 8(t0)
-    srli    t2, t2, 8                       # the mask of its versions
-    li      t3, 1
-2:  li      t4, 8
-    bgeu    t3, t4, 4f
-    srl     t4, t2, t3
-    andi    t4, t4, 1
-    beqz    t4, 3f
-    beqz    a0, 5f
-    addi    a0, a0, -1
-3:  addi    t3, t3, 1
-    j       2b
-4:  addi    t1, t1, 1
-    addi    t0, t0, 16
-    j       1b
-5:  mv      a0, t1
-    mv      a1, t3
+    .option push
+    .option norvc
+    ld      t1, 0(a0)
+    /* Only indices 0 through 21 have a method and version. */
+    li      t6, 21
+    sub     t6, t6, t1
+    or      t6, t6, t1
+    srli    t6, t6, 63
+    li      t4, 1
+    sub     t6, t6, t4
+    and     t1, t1, t6
+    mv      t3, t1
+    addi    t3, t3, 1
+    /* Subtract one for each extra version encountered so far. */
+    li      t4, 0
+    sub     t4, t4, t1
+    srli    t4, t4, 63
+    sub     t3, t3, t4
+    li      t4, 3
+    sub     t4, t4, t1
+    srli    t4, t4, 63
+    sub     t3, t3, t4
+    li      t4, 5
+    sub     t4, t4, t1
+    srli    t4, t4, 63
+    sub     t3, t3, t4
+    li      t4, 8
+    sub     t4, t4, t1
+    srli    t4, t4, 63
+    sub     t3, t3, t4
+    li      t4, 9
+    sub     t4, t4, t1
+    srli    t4, t4, 63
+    sub     t3, t3, t4
+    and     t3, t3, t6
+    mv      t4, t1
+    slli    t4, t4, 1
+    /* Two bits per index encode version minus one (0x241104). */
+    li      t5, 577
+    slli    t5, t5, 12
+    addi    t5, t5, 127
+    addi    t5, t5, 127
+    addi    t5, t5, 6
+    srl     t5, t5, t4
+    li      t4, 3
+    and     t5, t5, t4
+    addi    t5, t5, 1
+    and     t5, t5, t6
+    mv      t2, t5
+    sd      t3, 0(a1)
+    sd      t2, 8(a1)
+    li      a0, 0
     ret
-8:  li      a0, 0
-    li      a1, 0
-    ret
+    .option pop
 END_FUNCTION lantern_node_protocol
 
 /*
@@ -11608,7 +11637,12 @@ LOCAL_FUNCTION lantern_node_notice
 20: li      t1, LIBP2P_ACTION_STREAM_INBOUND
     bne     t0, t1, 30f
     ld      a0, LIBP2P_ACT_SI_PROTOCOL(s3)  # a request stream: its entry, or a reset
+    sd      a0, (L + 16)(sp)
+    addi    a0, sp, L + 16
+    addi    a1, sp, L
     call    lantern_node_protocol
+    ld      a0, L(sp)
+    ld      a1, (L + 8)(sp)
     beqz    a0, 28f
     mv      s7, a0
     mv      s8, a1
@@ -11895,7 +11929,12 @@ FUNCTION lantern_node_protocols
     mv      s2, a1
     li      s3, 0
 1:  mv      a0, s3
+    sd      a0, (L + 16)(sp)
+    addi    a0, sp, L + 16
+    addi    a1, sp, L
     call    lantern_node_protocol
+    ld      a0, L(sp)
+    ld      a1, (L + 8)(sp)
     beqz    a0, 2f
     addi    s3, s3, 1
     j       1b
@@ -11912,9 +11951,10 @@ FUNCTION lantern_node_protocols
     addi    s5, s1, 24
 3:  bgeu    s4, s3, 7f
     mv      a0, s4
+    sd      a0, (L + 16)(sp)
+    addi    a0, sp, L + 16
+    addi    a1, sp, L
     call    lantern_node_protocol
-    sd      a0, L(sp)
-    sd      a1, (L + 8)(sp)
     mv      a0, s5
     li      a1, LIBP2P_PROTO_SIZE
     ZERO_SPAN a0, a1, (88 + 176)

@@ -150,6 +150,7 @@ import LanternModels.ARM64.lantern_node_peer_roomImage
 import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_pow_blockImage
+import LanternModels.ARM64.lantern_node_protocolImage
 import LanternModels.ARM64.lantern_node_recon_countImage
 import LanternModels.ARM64.lantern_node_seg_endImage
 import LanternModels.ARM64.lantern_node_side_endImage
@@ -555,6 +556,16 @@ import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
 import LanternProofs.ARM64.lantern_node_pow_block.Equal
+import LanternProofs.ARM64.lantern_node_protocol.Early
+import LanternProofs.ARM64.lantern_node_protocol.Encode
+import LanternProofs.ARM64.lantern_node_protocol.Equal
+import LanternProofs.ARM64.lantern_node_protocol.Execution
+import LanternProofs.ARM64.lantern_node_protocol.Loop
+import LanternProofs.ARM64.lantern_node_protocol.Method
+import LanternProofs.ARM64.lantern_node_protocol.Replay
+import LanternProofs.ARM64.lantern_node_protocol.Select
+import LanternProofs.ARM64.lantern_node_protocol.Steps
+import LanternProofs.ARM64.lantern_node_protocol.Witness
 import LanternProofs.ARM64.lantern_node_recon_count.Equal
 import LanternProofs.ARM64.lantern_node_seg_end.Equal
 import LanternProofs.ARM64.lantern_node_side_end.Equal

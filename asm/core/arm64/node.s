@@ -6407,34 +6407,61 @@ LOCAL_FUNCTION lantern_node_drop_peer
 END_FUNCTION lantern_node_drop_peer
 
 /*
- * x0 = the method of protocol index x0 of lantern_node_protocols, or 0; x1 = its version.
- * The protocols go by method, then by version. Uses x9-x13.
+ * Read a protocol index. Write its method and version in method order, then
+ * version order, or two zero words for an unrecognized index.
  */
 LOCAL_FUNCTION lantern_node_protocol
     UNWIND_END_PROLOGUE
-    ADDRESS x9, reqresp_names
-    mov     x10, #1
-1:  cmp     x10, #REQRESP_METHODS
-    b.hi    8f
-    ldr     x11, [x9, #8]
-    lsr     x11, x11, #8                    /* the mask of its versions */
-    mov     x12, #1
-2:  cmp     x12, #8
-    b.hs    4f
-    lsr     x13, x11, x12
-    tbz     x13, #0, 3f
-    cbz     x0, 5f
-    sub     x0, x0, #1
-3:  add     x12, x12, #1
-    b       2b
-4:  add     x10, x10, #1
-    add     x9, x9, #16
-    b       1b
-5:  mov     x0, x10
-    mov     x1, x12
-    ret
-8:  mov     x0, #0
-    mov     x1, #0
+    ldr     x10, [x0]
+    /* Only indices 0 through 21 have a method and version. */
+    mov     x15, #21
+    sub     x15, x15, x10
+    orr     x15, x15, x10
+    lsr     x15, x15, #63
+    mov     x13, #1
+    sub     x15, x15, x13
+    and     x10, x10, x15
+    mov     x12, x10
+    add     x12, x12, #1
+    /* Subtract one for each extra version encountered so far. */
+    mov     x13, #0
+    sub     x13, x13, x10
+    lsr     x13, x13, #63
+    sub     x12, x12, x13
+    mov     x13, #3
+    sub     x13, x13, x10
+    lsr     x13, x13, #63
+    sub     x12, x12, x13
+    mov     x13, #5
+    sub     x13, x13, x10
+    lsr     x13, x13, #63
+    sub     x12, x12, x13
+    mov     x13, #8
+    sub     x13, x13, x10
+    lsr     x13, x13, #63
+    sub     x12, x12, x13
+    mov     x13, #9
+    sub     x13, x13, x10
+    lsr     x13, x13, #63
+    sub     x12, x12, x13
+    and     x12, x12, x15
+    mov     x13, x10
+    lsl     x13, x13, #1
+    /* Two bits per index encode version minus one (0x241104). */
+    mov     x14, #577
+    lsl     x14, x14, #12
+    add     x14, x14, #127
+    add     x14, x14, #127
+    add     x14, x14, #6
+    lsr     x14, x14, x13
+    mov     x13, #3
+    and     x14, x14, x13
+    add     x14, x14, #1
+    and     x14, x14, x15
+    mov     x11, x14
+    str     x12, [x1]
+    str     x11, [x1, #8]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_protocol
 
@@ -11410,7 +11437,11 @@ LOCAL_FUNCTION lantern_node_notice
 20: cmp     x9, #LIBP2P_ACTION_STREAM_INBOUND
     b.ne    30f
     ldr     x0, [x21, #LIBP2P_ACT_SI_PROTOCOL]      /* a request stream: its entry, or a reset */
+    str     x0, [sp, #(L + 16)]
+    add     x0, sp, #(L + 16)
+    add     x1, sp, #L
     bl      lantern_node_protocol
+    ldp     x0, x1, [sp, #L]
     cbz     x0, 28f
     mov     x25, x0
     mov     x26, x1
@@ -11689,7 +11720,11 @@ FUNCTION lantern_node_protocols
     mov     x20, x1
     mov     x21, #0
 1:  mov     x0, x21
+    str     x0, [sp, #(L + 16)]
+    add     x0, sp, #(L + 16)
+    add     x1, sp, #L
     bl      lantern_node_protocol
+    ldp     x0, x1, [sp, #L]
     cbz     x0, 2f
     add     x21, x21, #1
     b       1b
@@ -11707,8 +11742,10 @@ FUNCTION lantern_node_protocols
 3:  cmp     x22, x21
     b.hs    7f
     mov     x0, x22
+    str     x0, [sp, #(L + 16)]
+    add     x0, sp, #(L + 16)
+    add     x1, sp, #L
     bl      lantern_node_protocol
-    stp     x0, x1, [sp, #L]
     mov     x0, x23
     mov     x1, #LIBP2P_PROTO_SIZE
     ZERO_SPAN x0, x1, (L + 176)

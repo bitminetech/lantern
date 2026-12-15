@@ -162,6 +162,7 @@ import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodePowBlock
+import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeSegEnd
@@ -230,6 +231,7 @@ import LanternProofs.NodeAggregateStores
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
+import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores

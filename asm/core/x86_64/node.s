@@ -6358,33 +6358,61 @@ LOCAL_FUNCTION lantern_node_drop_peer
 END_FUNCTION lantern_node_drop_peer
 
 /*
- * rax = the method of protocol index rdi of lantern_node_protocols, or 0; rdx = its version.
- * The protocols go by method, then by version. Uses rsi, r8.
+ * Read a protocol index. Write its method and version in method order, then
+ * version order, or two zero words for an unrecognized index.
  */
 LOCAL_FUNCTION lantern_node_protocol
     UNWIND_END_PROLOGUE
-    ADDRESS %rsi, reqresp_names
-    mov     $1, %eax
-1:  cmp     $REQRESP_METHODS, %rax
-    ja      8f
-    mov     8(%rsi), %r8
-    shr     $8, %r8                         # the mask of its versions
-    mov     $1, %edx
-2:  cmp     $8, %rdx
-    jae     4f
-    bt      %rdx, %r8
-    jnc     3f
-    test    %rdi, %rdi
-    jz      5f
-    dec     %rdi
-3:  inc     %rdx
-    jmp     2b
-4:  inc     %rax
-    add     $16, %rsi
-    jmp     1b
-5:  ret
-8:  xor     %eax, %eax
-    xor     %edx, %edx
+    mov     (%rdi), %rax
+    /* Only indices 0 through 21 have a method and version. */
+    mov     $21, %r10d
+    sub     %rax, %r10
+    or      %rax, %r10
+    shr     $63, %r10
+    mov     $1, %ecx
+    sub     %rcx, %r10
+    and     %r10, %rax
+    mov     %rax, %rdx
+    add     $1, %rdx
+    /* Subtract one for each extra version encountered so far. */
+    mov     $0, %ecx
+    sub     %rax, %rcx
+    shr     $63, %rcx
+    sub     %rcx, %rdx
+    mov     $3, %ecx
+    sub     %rax, %rcx
+    shr     $63, %rcx
+    sub     %rcx, %rdx
+    mov     $5, %ecx
+    sub     %rax, %rcx
+    shr     $63, %rcx
+    sub     %rcx, %rdx
+    mov     $8, %ecx
+    sub     %rax, %rcx
+    shr     $63, %rcx
+    sub     %rcx, %rdx
+    mov     $9, %ecx
+    sub     %rax, %rcx
+    shr     $63, %rcx
+    sub     %rcx, %rdx
+    and     %r10, %rdx
+    mov     %rax, %rcx
+    shl     $1, %rcx
+    /* Two bits per index encode version minus one (0x241104). */
+    mov     $577, %r8d
+    shl     $12, %r8
+    add     $127, %r8
+    add     $127, %r8
+    add     $6, %r8
+    shr     %cl, %r8
+    mov     $3, %ecx
+    and     %rcx, %r8
+    add     $1, %r8
+    and     %r10, %r8
+    mov     %r8, %r9
+    mov     %rdx, (%rsi)
+    mov     %r9, 8(%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_protocol
 
@@ -11572,7 +11600,12 @@ LOCAL_FUNCTION lantern_node_notice
 20: cmp     $LIBP2P_ACTION_STREAM_INBOUND, %rax
     jne     30f
     mov     LIBP2P_ACT_SI_PROTOCOL(%r12), %rdi      # a request stream: its entry, or a reset
+    mov     %rdi, (L + 16)(%rsp)
+    lea     (L + 16)(%rsp), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_protocol
+    mov     L(%rsp), %rax
+    mov     (L + 8)(%rsp), %rdx
     test    %rax, %rax
     jz      28f
     mov     %rax, S7(%rsp)
@@ -11854,7 +11887,12 @@ FUNCTION lantern_node_protocols
     mov     %rsi, %rbp
     xor     %r12d, %r12d
 1:  mov     %r12, %rdi
+    mov     %rdi, (L + 16)(%rsp)
+    lea     (L + 16)(%rsp), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_protocol
+    mov     L(%rsp), %rax
+    mov     (L + 8)(%rsp), %rdx
     test    %rax, %rax
     jz      2f
     inc     %r12
@@ -11871,9 +11909,10 @@ FUNCTION lantern_node_protocols
 3:  cmp     %r12, %r13
     jae     7f
     mov     %r13, %rdi
+    mov     %rdi, (L + 16)(%rsp)
+    lea     (L + 16)(%rsp), %rdi
+    lea     L(%rsp), %rsi
     call    lantern_node_protocol
-    mov     %rax, L(%rsp)
-    mov     %rdx, (L + 8)(%rsp)
     mov     %r14, %rdi
     mov     $LIBP2P_PROTO_SIZE, %esi
     ZERO_SPAN %rdi, %rsi, (L + 176)
