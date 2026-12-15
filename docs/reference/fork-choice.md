@@ -2264,31 +2264,37 @@ payload_timeliness or payload_data_availability of a block node: more than half 
 ### Signature
 
 ```
-lantern_payload_vote(node, which, value) -> answer
+lantern_payload_vote(query, answer) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | input | [`BlockNode`](#type-blocknode) |
-| `which` | input | u64 in a register: 0 timeliness, 1 data availability |
-| `value` | input | u64 in a register: 1 timely or available, 0 not |
+| `query` | input | 23 little-endian u64 words, described below |
+| `answer` | output | u64, 0 or 1 |
 
 ### Returns
 
-- The answer: 1 when more than PAYLOAD_TIMELY_THRESHOLD (DATA_AVAILABILITY_TIMELY_THRESHOLD) of the votes, PTC_SIZE / 2, equal `value`, else 0.
+- `LANTERN_OK` on every valid call.
+
+### Caller must
+
+- Supply disjoint, 8-byte aligned buffers of 184 readable and 8 writable bytes.
+- Set the first four words to the alternating masks for groups of 1, 2, 4 and 8 bits, respectively `0x5555555555555555`, `0x3333333333333333`, `0x0f0f0f0f0f0f0f0f` and `0x00ff00ff00ff00ff`.
+- Set word 4 (counting from zero) to zero to ask for the affirmative side, or all ones for the negative side. Set word 5 to the node's verification flag (0 or 1) and word 6 to half the preset PTC size.
+- Starting at word 7, supply eight pairs of presence and value bitmaps of the selected vote, either timeliness or data availability. Each pair covers 64 consecutive committee positions, least significant bit first. Clear presence bits beyond the preset PTC size.
 
 ### Function does
 
-- A node whose payload is not verified counts as not timely and not available: 1 when `value` is 0, else 0.
+- Writes 1 if strictly more than half the committee voted for the requested side, else 0. A missing vote counts for neither side.
+- An unverified payload counts as late and unavailable regardless of the votes. In this case writes 1 only for the negative side.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside `answer`.
 - Makes an OS call.
-- Keeps a pointer after it returns.
 
 ### Limits
 
@@ -2299,7 +2305,7 @@ lantern_payload_vote(node, which, value) -> answer
 - Role: L0.
 - Symbol: `lantern_payload_vote`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `node`, `which`, `value`.
+- Argument order: `query`, `answer`.
 
 ## Function `lantern_ptc_vote`
 
@@ -2377,7 +2383,7 @@ lantern_should_build_on_full(store, head, slot) -> flag
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 
@@ -2419,7 +2425,7 @@ lantern_should_extend_payload(store, node) -> (status, answer)
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
 
 ### ABI
 

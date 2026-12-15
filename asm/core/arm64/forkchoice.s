@@ -398,60 +398,176 @@ LOCAL_FUNCTION lantern_committee_fraction
 END_FUNCTION lantern_committee_fraction
 
 .if FORK >= FORK_GLOAS
+.macro PTC_WORD pair
+    ldr     x12, [x0, #(\pair + 8)]
+    ldr     x13, [x0, #32]
+    eor     x12, x12, x13
+    ldr     x13, [x0, #\pair]
+    and     x12, x12, x13
+    mov     x13, x12
+    lsr     x13, x13, #1
+    ldr     x15, [x0]
+    and     x13, x13, x15
+    and     x12, x12, x15
+    add     x12, x12, x13
+    mov     x13, x12
+    lsr     x13, x13, #2
+    ldr     x15, [x0, #8]
+    and     x13, x13, x15
+    and     x12, x12, x15
+    add     x12, x12, x13
+    mov     x13, x12
+    lsr     x13, x13, #4
+    ldr     x15, [x0, #16]
+    and     x13, x13, x15
+    and     x12, x12, x15
+    add     x12, x12, x13
+    mov     x13, x12
+    lsr     x13, x13, #8
+    ldr     x15, [x0, #24]
+    and     x13, x13, x15
+    and     x12, x12, x15
+    add     x12, x12, x13
+.endm
 /*
- * x0 = 1 when payload_timeliness (x1 0) or payload_data_availability (x1 1) of the BlockNode at x0
- * holds for the value x2 (1 timely or available, 0 not). A leaf; uses x0-x10.
+ * Count votes in parallel lanes. Two adjacent fields merge at each shift,
+ * then eight partial counts accumulate without a carry out of any lane.
  */
 LOCAL_FUNCTION lantern_payload_vote
     UNWIND_END_PROLOGUE
-    ldr     x3, [x0, #BlockNode_payload_verified]
-    cbnz    x3, 1f
-    eor     x0, x2, #1                      /* not verified: not timely, whatever the votes */
-    ret
-1:  add     x3, x0, #BlockNode_timeliness_set
-    mov     x4, #(PTC_SIZE / 4)
-    madd    x3, x1, x4, x3                  /* the bits of the votes */
-    add     x4, x3, #(PTC_SIZE / 8)         /* their values */
-    mov     x5, #0                          /* the votes equal to x2 */
-    mov     x6, #0
-2:  cmp     x6, #PTC_SIZE
-    b.hs    3f
-    lsr     x7, x6, #3
-    ldrb    w8, [x3, x7]
-    ldrb    w9, [x4, x7]
-    and     x10, x6, #7
-    lsr     w8, w8, w10
-    lsr     w9, w9, w10
-    tbz     w8, #0, 21f                     /* None */
-    and     x9, x9, #1
-    cmp     x9, x2
-    cinc    x5, x5, eq
-21: add     x6, x6, #1
-    b       2b
-3:  cmp     x5, #(PTC_SIZE / 2)             /* PAYLOAD_TIMELY_THRESHOLD, DATA_AVAILABILITY_TIMELY_THRESHOLD */
-    cset    x0, hi
+    PTC_WORD 56
+    mov     x10, x12
+    PTC_WORD 72
+    add     x10, x10, x12
+    PTC_WORD 88
+    add     x10, x10, x12
+    PTC_WORD 104
+    add     x10, x10, x12
+    PTC_WORD 120
+    add     x10, x10, x12
+    PTC_WORD 136
+    add     x10, x10, x12
+    PTC_WORD 152
+    add     x10, x10, x12
+    PTC_WORD 168
+    add     x10, x10, x12
+    /* Sum the four 16-bit lanes. */
+    mov     x12, x10
+    lsr     x12, x12, #32
+    add     x10, x10, x12
+    mov     x12, x10
+    lsr     x12, x12, #16
+    add     x10, x10, x12
+    lsl     x10, x10, #48
+    lsr     x10, x10, #48
+    /* Strict majority if verified, the negative side otherwise. */
+    ldr     x12, [x0, #48]
+    sub     x12, x12, x10
+    lsr     x12, x12, #63
+    ldr     x13, [x0, #32]
+    lsr     x13, x13, #63
+    eor     x12, x12, x13
+    ldr     x15, [x0, #40]
+    and     x12, x12, x15
+    eor     x12, x12, x13
+    mov     x10, x12
+    str     x10, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_payload_vote
+
+.macro CHECK_PTC base, votes, side
+    mov     x9, #0x5555555555555555
+    str     x9, [sp, #(\base + 0)]
+    mov     x9, #0x3333333333333333
+    str     x9, [sp, #(\base + 8)]
+    mov     x9, #0x0f0f0f0f0f0f0f0f
+    str     x9, [sp, #(\base + 16)]
+    mov     x9, #0x00ff00ff00ff00ff
+    str     x9, [sp, #(\base + 24)]
+    mov     x9, #(\side - 1)
+    str     x9, [sp, #(\base + 32)]
+    ldr     x9, [x0, #BlockNode_payload_verified]
+    str     x9, [sp, #(\base + 40)]
+    mov     x9, #(PTC_SIZE / 2)
+    str     x9, [sp, #(\base + 48)]
+.if PTC_SIZE == 512
+    ldr     x9, [x0, #(\votes + 0)]
+    str     x9, [sp, #(\base + 56)]
+    ldr     x9, [x0, #(\votes + 64)]
+    str     x9, [sp, #(\base + 64)]
+    ldr     x9, [x0, #(\votes + 8)]
+    str     x9, [sp, #(\base + 72)]
+    ldr     x9, [x0, #(\votes + 72)]
+    str     x9, [sp, #(\base + 80)]
+    ldr     x9, [x0, #(\votes + 16)]
+    str     x9, [sp, #(\base + 88)]
+    ldr     x9, [x0, #(\votes + 80)]
+    str     x9, [sp, #(\base + 96)]
+    ldr     x9, [x0, #(\votes + 24)]
+    str     x9, [sp, #(\base + 104)]
+    ldr     x9, [x0, #(\votes + 88)]
+    str     x9, [sp, #(\base + 112)]
+    ldr     x9, [x0, #(\votes + 32)]
+    str     x9, [sp, #(\base + 120)]
+    ldr     x9, [x0, #(\votes + 96)]
+    str     x9, [sp, #(\base + 128)]
+    ldr     x9, [x0, #(\votes + 40)]
+    str     x9, [sp, #(\base + 136)]
+    ldr     x9, [x0, #(\votes + 104)]
+    str     x9, [sp, #(\base + 144)]
+    ldr     x9, [x0, #(\votes + 48)]
+    str     x9, [sp, #(\base + 152)]
+    ldr     x9, [x0, #(\votes + 112)]
+    str     x9, [sp, #(\base + 160)]
+    ldr     x9, [x0, #(\votes + 56)]
+    str     x9, [sp, #(\base + 168)]
+    ldr     x9, [x0, #(\votes + 120)]
+    str     x9, [sp, #(\base + 176)]
+.elseif PTC_SIZE == 16
+    ldrh    w9, [x0, #(\votes + 0)]
+    str     x9, [sp, #(\base + 56)]
+    ldrh    w9, [x0, #(\votes + 2)]
+    str     x9, [sp, #(\base + 64)]
+    mov     x9, #0
+    str     x9, [sp, #(\base + 72)]
+    str     x9, [sp, #(\base + 80)]
+    str     x9, [sp, #(\base + 88)]
+    str     x9, [sp, #(\base + 96)]
+    str     x9, [sp, #(\base + 104)]
+    str     x9, [sp, #(\base + 112)]
+    str     x9, [sp, #(\base + 120)]
+    str     x9, [sp, #(\base + 128)]
+    str     x9, [sp, #(\base + 136)]
+    str     x9, [sp, #(\base + 144)]
+    str     x9, [sp, #(\base + 152)]
+    str     x9, [sp, #(\base + 160)]
+    str     x9, [sp, #(\base + 168)]
+    str     x9, [sp, #(\base + 176)]
+.else
+.error "unsupported PTC size"
+.endif
+    add     x0, sp, #(\base + 0)
+    add     x1, sp, #(\base + 184)
+    bl      lantern_payload_vote
+    ldr     x0, [sp, #(\base + 184)]
+.endm
 
 /*
  * x0 = status, x1 = should_extend_payload(store x0, node x1), for a node from the previous slot.
  * x19 store, x20 the node, x21 timely and available.
  */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER (0 + 64)
+    ENTER 192
     mov     x19, x0
     NODE    x20, x19, x1
     ldr     x9, [x20, #BlockNode_payload_verified]
     cbz     x9, 60f                         /* not is_payload_verified: False */
     mov     x0, x20                         /* payload_timeliness(store, root, timely=True) */
-    mov     x1, #0
-    mov     x2, #1
-    bl      lantern_payload_vote
+    CHECK_PTC L, BlockNode_timeliness_set, 1
     mov     x21, x0
     mov     x0, x20                         /* payload_data_availability(store, root, available=True) */
-    mov     x1, #1
-    mov     x2, #1
-    bl      lantern_payload_vote
+    CHECK_PTC L, BlockNode_availability_set, 1
     and     x21, x21, x0
     cbnz    x21, 61f
     add     x1, x19, #Store_proposer_boost_root     /* proposer_root == Root() */
@@ -472,15 +588,15 @@ LOCAL_FUNCTION lantern_should_extend_payload
     cmp     x10, #PAYLOAD_STATUS_FULL
     cset    x1, eq
     mov     x0, #LANTERN_OK
-    LEAVE (0 + 64)
+    LEAVE 192
 60: mov     x1, #0
     mov     x0, #LANTERN_OK
-    LEAVE (0 + 64)
+    LEAVE 192
 61: mov     x1, #1
     mov     x0, #LANTERN_OK
-    LEAVE (0 + 64)
+    LEAVE 192
 8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE (0 + 64)
+    LEAVE 192
 END_FUNCTION lantern_should_extend_payload
 
 /*
@@ -488,7 +604,7 @@ END_FUNCTION lantern_should_extend_payload
  * PAYLOAD_STATUS_PENDING. Locals: sp+16 the BlockNode.
  */
 LOCAL_FUNCTION lantern_should_build_on_full
-    FRAME 16
+    FRAME 208
     ldp     x3, x4, [x1]                    /* the node's index and payload status */
     NODE    x5, x0, x3
     ldr     x6, [x5, #BlockNode_slot]       /* store.blocks[head.root].slot + 1 != slot: whether it is full */
@@ -497,24 +613,20 @@ LOCAL_FUNCTION lantern_should_build_on_full
     b.eq    1f
     cmp     x4, #PAYLOAD_STATUS_FULL
     cset    x0, eq
-    UNFRAME 16
+    UNFRAME 208
 1:  cmp     x4, #PAYLOAD_STATUS_EMPTY
     b.eq    8f
     str     x5, [sp, #16]
     mov     x0, x5                          /* payload_timeliness(store, head.root, timely=False) */
-    mov     x1, #0
-    mov     x2, #0
-    bl      lantern_payload_vote
+    CHECK_PTC 32, BlockNode_timeliness_set, 0
     cbnz    x0, 8f
     ldr     x0, [sp, #16]                   /* payload_data_availability(store, head.root, available=False) */
-    mov     x1, #1
-    mov     x2, #0
-    bl      lantern_payload_vote
+    CHECK_PTC 32, BlockNode_availability_set, 0
     cbnz    x0, 8f
     mov     x0, #1
-    UNFRAME 16
+    UNFRAME 208
 8:  mov     x0, #0
-    UNFRAME 16
+    UNFRAME 208
 END_FUNCTION lantern_should_build_on_full
 
 .endif

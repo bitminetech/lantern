@@ -164,6 +164,8 @@ import Registered.ARM64.lantern_produce_bid_parts.Statement
 import Registered.ARM64.lantern_produce_bid_parts.Axioms
 import Registered.ARM64.lantern_block_scratch.Statement
 import Registered.ARM64.lantern_block_scratch.Axioms
+import Registered.ARM64.lantern_payload_vote.Statement
+import Registered.ARM64.lantern_payload_vote.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement
