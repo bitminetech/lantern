@@ -14156,6 +14156,7 @@ FUNCTION lantern_node_run
     addi    a2, sp, (L + 96)
     addi    a3, sp, (L + 104)
     FORK_CALL node_custody
+    bnez    a0, 838b
     ld      t0, (L + 104)(sp)
     sd      t0, NodeEvent_index(s7)
     li      a0, LANTERN_OK

@@ -3119,7 +3119,7 @@ SPEC_FUNCTION node_custody
     jz      3f
     cmp     NodeProposer_until_epoch(%r9), %r8
     jae     2f
-    inc     %r11
+    mov     $1, %r11d
     mov     NodeProposer_validator_index(%r9), %rdx
     cmp     (BeaconState_validators + 8)(%rdi), %rdx
     jae     2f
@@ -3127,6 +3127,7 @@ SPEC_FUNCTION node_custody
     add     BeaconState_validators(%rdi), %rdx
     add     %rdi, %rdx
     add     Validator_effective_balance(%rdx), %rax
+    jc      6f
 2:  add     $NodeProposer__mem, %r9
     dec     %r10
     jmp     1b
@@ -3134,13 +3135,12 @@ SPEC_FUNCTION node_custody
     jz      8f
     mov     (Node_config + CONFIG_NUMBER_OF_CUSTODY_GROUPS)(%rsi), %r10
     mov     (Node_config + CONFIG_BALANCE_PER_ADDITIONAL_CUSTODY_GROUP)(%rsi), %r9
-    mov     %r10, %r11
     test    %r9, %r9
-    jz      4f
+    jz      7f
     xor     %edx, %edx
     div     %r9
     mov     %rax, %r11
-4:  mov     (Node_config + CONFIG_VALIDATOR_CUSTODY_REQUIREMENT)(%rsi), %r9
+    mov     (Node_config + CONFIG_VALIDATOR_CUSTODY_REQUIREMENT)(%rsi), %r9
     cmp     %r9, %r11
     cmovb   %r9, %r11
     cmp     %r10, %r11
@@ -3150,6 +3150,10 @@ SPEC_FUNCTION node_custody
     ret
 8:  movq    $0, (%rcx)
     xor     %eax, %eax
+    ret
+6:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+7:  mov     $LANTERN_INVALID_CONFIG, %eax
     ret
 SPEC_END node_custody
 

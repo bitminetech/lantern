@@ -14080,6 +14080,8 @@ FUNCTION lantern_node_run
     lea     (L + 96)(%rsp), %rdx
     lea     (L + 104)(%rsp), %rcx
     FORK_CALL node_custody
+    test    %rax, %rax
+    jne     838b
     mov     S8(%rsp), %rcx
     mov     (L + 104)(%rsp), %rax
     mov     %rax, NodeEvent_index(%rcx)

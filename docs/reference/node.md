@@ -2689,16 +2689,22 @@ lantern_node_custody(state, node, epoch, count) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `count` holds it.
+- `LANTERN_OK` means `count` holds the number of groups.
+- `LANTERN_INVALID_OVERFLOW` means the balance sum exceeds the u64 limit.
+- `LANTERN_INVALID_CONFIG` means at least one entry is active and `BALANCE_PER_ADDITIONAL_CUSTODY_GROUP` is zero. Overflow takes precedence.
+- On either failure the function leaves `count` unchanged. The node reports the status in the event result.
 
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- The node's proposer array and the state's validator array start at 8-byte aligned offsets after their headers and fit in their respective buffers.
+- All four pointers are 8-byte aligned. The writable 8 bytes of `count` are disjoint from the three input buffers.
 
 ### Function does
 
-- The validators: the `validator_index` of each `NodeProposer` entry of the node whose `until_epoch` is above `epoch`; an index past the state's validators adds no balance.
-- `count`: get_validators_custody_requirement of the state and those validators, with the node's config: min(max(the sum of their `effective_balance` // `BALANCE_PER_ADDITIONAL_CUSTODY_GROUP`, `VALIDATOR_CUSTODY_REQUIREMENT`), `NUMBER_OF_CUSTODY_GROUPS`); 0 with no validator.
+- Select every proposer entry with `until_epoch` greater than `epoch`, preserving order and duplicates. Return zero if the selection is empty.
+- For a nonempty selection, apply ETHLIB's `EthLib.Consensus.getValidatorsCustodyRequirement` to the corresponding validator indices with the node's config. An out-of-range index adds zero to the sum of effective balances.
+- Divide the checked sum by `BALANCE_PER_ADDITIONAL_CUSTODY_GROUP` with integer division. Raise the quotient to at least `VALIDATOR_CUSTODY_REQUIREMENT` and then cap it at `NUMBER_OF_CUSTODY_GROUPS`.
 
 ### Function never
 

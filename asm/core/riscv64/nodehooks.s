@@ -3039,40 +3039,57 @@ SPEC_END node_anchor
  */
 SPEC_FUNCTION node_custody
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     ld      t0, 0(a2)                       # the epoch
-    PART    t1, t2, a1, Node_proposers
-    PART    t3, t4, a0, BeaconState_validators
+    addi    t1, zero, (Node_proposers >> 12)
+    slli    t1, t1, 12
+    add     t1, a1, t1
+    ld      t2, ((Node_proposers & 4095) + 8)(t1)
+    ld      t1, (Node_proposers & 4095)(t1)
+    add     t1, a1, t1
+    addi    t3, zero, (BeaconState_validators >> 12)
+    slli    t3, t3, 12
+    add     t3, a0, t3
+    ld      t4, ((BeaconState_validators & 4095) + 8)(t3)
+    ld      t3, (BeaconState_validators & 4095)(t3)
+    add     t3, a0, t3
     li      t5, 0                           # the balance
     li      t6, 0                           # the validators
 1:  beqz    t2, 3f
     ld      a4, NodeProposer_until_epoch(t1)
     bleu    a4, t0, 2f
-    addi    t6, t6, 1
+    li      t6, 1
     ld      a4, NodeProposer_validator_index(t1)
     bgeu    a4, t4, 2f
     slli    a4, a4, 7
     add     a4, t3, a4
     ld      a4, Validator_effective_balance(a4)
     add     t5, t5, a4
+    bltu    t5, a4, 7f
 2:  addi    t1, t1, NodeProposer__mem
     addi    t2, t2, -1
-    j       1b
+    beq     zero, zero, 1b
 3:  beqz    t6, 8f
     LDQ     a5, a1, Node_config + CONFIG_NUMBER_OF_CUSTODY_GROUPS
     LDQ     a4, a1, Node_config + CONFIG_BALANCE_PER_ADDITIONAL_CUSTODY_GROUP
-    mv      a6, a5
-    beqz    a4, 4f
+    beqz    a4, 9f
     divu    a6, t5, a4
-4:  LDQ     a4, a1, Node_config + CONFIG_VALIDATOR_CUSTODY_REQUIREMENT
+    LDQ     a4, a1, Node_config + CONFIG_VALIDATOR_CUSTODY_REQUIREMENT
     bgeu    a6, a4, 5f
     mv      a6, a4
 5:  bleu    a6, a5, 6f
     mv      a6, a5
 6:  sd      a6, 0(a3)
+    .option pop
     li      a0, LANTERN_OK
     ret
 8:  sd      zero, 0(a3)
     li      a0, LANTERN_OK
+    ret
+7:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+9:  li      a0, LANTERN_INVALID_CONFIG
     ret
 SPEC_END node_custody
 

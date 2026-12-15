@@ -13866,6 +13866,7 @@ FUNCTION lantern_node_run
     add     x2, sp, #(L + 96)
     add     x3, sp, #(L + 104)
     FORK_CALL node_custody
+    cbnz    x0, 838b
     ldr     x9, [sp, #(L + 104)]
     str     x9, [x25, #NodeEvent_index]
     mov     x0, #LANTERN_OK

@@ -143,6 +143,7 @@ import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
+import LanternReference.NodeCustody
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period

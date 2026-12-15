@@ -135,6 +135,7 @@ import LanternModels.ARM64.lantern_node_aggregateImage
 import LanternModels.ARM64.lantern_node_blobs_heldImage
 import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_column_countImage
+import LanternModels.ARM64.lantern_node_custodyImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
 import LanternModels.ARM64.lantern_node_eth1_periodImage
 import LanternModels.ARM64.lantern_node_eth1_reachImage
@@ -236,6 +237,7 @@ import LanternProofs.ARM64.FindNode
 import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.NodeBlobsHeld
 import LanternProofs.ARM64.NodeColumnCount
+import LanternProofs.ARM64.NodeCustody
 import LanternProofs.ARM64.NodeEth1Period
 import LanternProofs.ARM64.NodeFindHandle
 import LanternProofs.ARM64.NodeFindOpening
@@ -565,6 +567,7 @@ import LanternProofs.ARM64.lantern_node_builders.Facts
 import LanternProofs.ARM64.lantern_node_builders.Placement
 import LanternProofs.ARM64.lantern_node_builders.Replay
 import LanternProofs.ARM64.lantern_node_column_count.Equal
+import LanternProofs.ARM64.lantern_node_custody.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Body
 import LanternProofs.ARM64.lantern_node_eth1_check.Equal
 import LanternProofs.ARM64.lantern_node_eth1_check.Execution
