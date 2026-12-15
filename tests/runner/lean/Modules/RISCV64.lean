@@ -10,6 +10,7 @@ import LanternModels.RISCV64.lantern_app_api_slotImage
 import LanternModels.RISCV64.lantern_app_arg_pathImage
 import LanternModels.RISCV64.lantern_app_buf_findImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
+import LanternModels.RISCV64.lantern_app_db_fileImage
 import LanternModels.RISCV64.lantern_app_db_recordImage
 import LanternModels.RISCV64.lantern_app_decimalImage
 import LanternModels.RISCV64.lantern_app_dottedImage
@@ -28,6 +29,7 @@ import LanternModels.RISCV64.lantern_app_line_u64Image
 import LanternModels.RISCV64.lantern_app_met_slotImage
 import LanternModels.RISCV64.lantern_app_name_isImage
 import LanternModels.RISCV64.lantern_app_numberImage
+import LanternModels.RISCV64.lantern_app_pathImage
 import LanternModels.RISCV64.lantern_app_spaceImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_append_address_withdrawalImage
@@ -289,6 +291,9 @@ import LanternProofs.RISCV64.AppLineU64.Replay
 import LanternProofs.RISCV64.AppNameIs
 import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
+import LanternProofs.RISCV64.AppPath
+import LanternProofs.RISCV64.AppPath.Program
+import LanternProofs.RISCV64.AppPath.Replay
 import LanternProofs.RISCV64.AppSpace
 import LanternProofs.RISCV64.AppSpace.Program
 import LanternProofs.RISCV64.AppSpace.Replay
@@ -517,6 +522,7 @@ import LanternProofs.RISCV64.lantern_app_api_slot.Equal
 import LanternProofs.RISCV64.lantern_app_arg_path.Equal
 import LanternProofs.RISCV64.lantern_app_buf_find.Equal
 import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
+import LanternProofs.RISCV64.lantern_app_db_file.Equal
 import LanternProofs.RISCV64.lantern_app_db_record.Body
 import LanternProofs.RISCV64.lantern_app_db_record.Bounds
 import LanternProofs.RISCV64.lantern_app_db_record.Equal
@@ -558,6 +564,7 @@ import LanternProofs.RISCV64.lantern_app_line_u64.Equal
 import LanternProofs.RISCV64.lantern_app_met_slot.Equal
 import LanternProofs.RISCV64.lantern_app_name_is.Equal
 import LanternProofs.RISCV64.lantern_app_number.Equal
+import LanternProofs.RISCV64.lantern_app_path.Equal
 import LanternProofs.RISCV64.lantern_app_space.Equal
 import LanternProofs.RISCV64.lantern_app_store_slot.Body
 import LanternProofs.RISCV64.lantern_app_store_slot.Equal

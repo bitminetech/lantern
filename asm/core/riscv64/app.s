@@ -433,6 +433,76 @@ LOCAL_FUNCTION lantern_app_time_text
     UNFRAME 48
 END_FUNCTION lantern_app_time_text
 
+/* Join a directory span, a slash and a name span. Check each length
+ * against the remaining room before adding the next one. */
+.macro APP_JOIN_PATH
+    .option push
+    .option norvc
+    ld      t0, 8(a1)
+    li      t1, APP_PATH_MAX
+    bgeu    t0, t1, 8f
+    sub     t1, t1, t0
+    ld      t2, 8(a3)
+    bgeu    t2, t1, 8f
+    addi    t2, t2, 1
+    add     t0, t0, t2
+    sd      t0, 0(a4)
+    ld      t3, 0(a1)
+    add     a0, a0, t3
+    ld      t3, 0(a3)
+    add     a2, a2, t3
+1:  beq     t0, t2, 2f
+    lbu     t3, 0(a0)
+    addi    a0, a0, 1
+    beq     zero, zero, 3f
+2:  li      t3, 47
+    mv      a0, a2
+3:  sb      t3, 8(a4)
+    addi    a4, a4, 1
+    addi    t0, t0, -1
+    bnez    t0, 1b
+    li      a0, LANTERN_OK
+    ret
+8:  li      t1, (APP_PATH_MAX + 1)
+    sd      t1, 0(a4)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
+.endm
+
+.macro APP_MAKE_PATH
+    ADDQ    a2, s1, APP_PATH
+    li      t0, (24 + APP_PATH_MAX)
+    sd      t0, 0(a2)
+    li      t0, 24
+    sd      t0, 8(a2)
+    addi    a4, a2, 16
+    ADDQ    a3, s1, (APP_TMP + 48)
+    andi    t0, a0, 7
+    sd      t0, 0(a3)
+    sd      a1, 8(a3)
+    andi    a2, a0, -8
+    ADDQ    a1, s1, (APP_OPTIONS + AppOptions_network_dir)
+    LDQ     a0, s1, APP_ARGS
+    call    lantern_app_path
+.endm
+
+.macro APP_MAKE_DB_FILE
+    li      t0, (24 + APP_PATH_MAX)
+    sd      t0, 0(a2)
+    li      t0, 24
+    sd      t0, 8(a2)
+    addi    a4, a2, 16
+    ADDQ    a3, s1, (APP_TMP + 48)
+    andi    t0, a0, 7
+    sd      t0, 0(a3)
+    sd      a1, 8(a3)
+    andi    a2, a0, -8
+    ADDQ    a1, s1, (APP_OPTIONS + AppOptions_data_dir)
+    LDQ     a0, s1, APP_ARGS
+    call    lantern_app_db_file
+.endm
+
 /* Pass the event span and payload capacity in APP_TMP[40:64].
  * The caller retains the size and offset words of the queue. */
 .macro APP_DV_PUT
@@ -715,36 +785,10 @@ LOCAL_FUNCTION lantern_app_log_work
 9:  UNFRAME 32
 END_FUNCTION lantern_app_log_work
 
-/* The path of the a1 bytes of the name at a0 in the network directory: a ByteList at APP_PATH. s6 the ByteList. */
+/* (args, dir, name, suffix, path) -> status. */
 LOCAL_FUNCTION lantern_app_path
-    ENTER 0
-    mv      s2, a0
-    mv      s3, a1
-    LDQ     s4, s1, (APP_OPTIONS + AppOptions_network_dir)
-    LDQ     s5, s1, (APP_OPTIONS + AppOptions_network_dir + 8)
-    add     t0, s5, s3                      # the directory, /, the name: too long reads as too long
-    addi    t0, t0, 1
-    ADDQ    s6, s1, APP_PATH
-    li      t1, APP_PATH_MAX
-    bgtu    t0, t1, 1f
-    sd      t0, 16(s6)
-    ld      t1, APP_ARGS(s1)
-    add     a1, t1, s4
-    addi    a0, s6, 24
-    mv      a2, s5
-    call    lantern_copy
-    addi    a0, s6, 24
-    add     a0, a0, s5
-    li      t0, 0x2f                        # /
-    sb      t0, 0(a0)
-    addi    a0, a0, 1
-    mv      a1, s2
-    mv      a2, s3
-    call    lantern_copy
-    LEAVE 0
-1:  li      t0, (APP_PATH_MAX + 1)          # a count past the room: the shell gives its error
-    sd      t0, 16(s6)
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    APP_JOIN_PATH
 END_FUNCTION lantern_app_path
 
 /* Append a path directly. Even an overlong path count is first bounded
@@ -1003,7 +1047,7 @@ LOCAL_FUNCTION lantern_app_start
     CALL_GLOBAL lantern_config_parse
     ADDRESS a0, app_config_name
     li      a1, app_config_name_len
-    call    lantern_app_path
+    APP_MAKE_PATH
     call    lantern_app_read
     bnez    a0, 99f
     LDQ     a0, s1, (APP_FILE + 8)
@@ -1033,7 +1077,7 @@ LOCAL_FUNCTION lantern_app_start
     ADDRESS a0, app_anchor_name
     li      a1, app_anchor_name_len
     ADDQ    a2, s1, APP_PATH
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    a0, s1, APP_PATH
     ADDQ    a1, s1, APP_FILE
     CALL_GLOBAL lantern_shell_read_file
@@ -1049,7 +1093,7 @@ LOCAL_FUNCTION lantern_app_start
     j       12f
 111: ADDRESS a0, app_genesis_name           # else genesis.ssz: the fork of its slot
     li      a1, app_genesis_name_len
-    call    lantern_app_path
+    APP_MAKE_PATH
     call    lantern_app_read
     bnez    a0, 99f
 12:
@@ -2246,7 +2290,7 @@ LOCAL_FUNCTION lantern_app_db_start
     ADDRESS a0, app_custody_name            # custody.bin: the anchor's custody_count and custody_slot
     li      a1, app_custody_name_len
     ADDQ    a2, s1, APP_PATH
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    a0, s1, APP_PATH
     addi    a1, s10, AppDb_op
     CALL_GLOBAL lantern_shell_read_file
@@ -2287,7 +2331,7 @@ LOCAL_FUNCTION lantern_app_db_custody
 1:  ADDRESS a0, app_custody_name
     li      a1, app_custody_name_len
     ADDQ    a2, s1, APP_PATH
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     li      t0, 1
     sd      t0, (L + 24)(sp)
     ADDQ    a0, s1, APP_PATH
@@ -2892,40 +2936,10 @@ LOCAL_FUNCTION lantern_app_work_data
 9:  LEAVE 32
 END_FUNCTION lantern_app_work_data
 
-/* <dir>/<the a1 bytes of the name at a0> of the data directory, as a ByteList at a2 of APP_PATH_MAX bytes of room. s2 the name, s3 its length, s4 the ByteList. */
+/* (args, dir, name, suffix, path) -> status. */
 LOCAL_FUNCTION lantern_app_db_file
-    ENTER 0
-    mv      s2, a0
-    mv      s3, a1
-    mv      s4, a2
-    li      t0, 24 + APP_PATH_MAX
-    sd      t0, 0(s4)
-    li      t0, 24
-    sd      t0, 8(s4)
-    LDQ     a2, s1, (APP_OPTIONS + AppOptions_data_dir + 8)
-    add     t0, a2, s3
-    addi    t0, t0, 1
-    li      t1, APP_PATH_MAX
-    bgtu    t0, t1, 8f
-    sd      t0, 16(s4)
-    LDQ     t0, s1, APP_ARGS
-    LDQ     t1, s1, (APP_OPTIONS + AppOptions_data_dir)
-    add     a1, t0, t1
-    addi    a0, s4, 24
-    call    lantern_copy
-    LDQ     t0, s1, (APP_OPTIONS + AppOptions_data_dir + 8)
-    addi    a0, s4, 24
-    add     a0, a0, t0
-    li      t0, 0x2f                        # /
-    sb      t0, 0(a0)
-    addi    a0, a0, 1
-    mv      a1, s2
-    mv      a2, s3
-    call    lantern_copy
-    LEAVE 0
-8:  li      t0, APP_PATH_MAX + 1            # a count past the room: the shell gives its error
-    sd      t0, 16(s4)
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    APP_JOIN_PATH
 END_FUNCTION lantern_app_db_file
 
 /* a0 = 1 when the block segment a0's file is there (it opens to read), else 0. s10 the AppDb. Locals: L the mode. */
@@ -3196,7 +3210,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS a0, app_anchor_tmp_name         # anchor.tmp, cut to 0
     li      a1, app_anchor_tmp_name_len
     ADDQ    a2, s1, APP_PATH
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     li      t0, 1
     sd      t0, (L + 24)(sp)
     ADDQ    a0, s1, APP_PATH
@@ -3287,7 +3301,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS a0, app_anchor_name             # over anchor.ssz, and the directory synced
     li      a1, app_anchor_name_len
     ADDQ    a2, s1, APP_PATH2
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    a0, s1, APP_PATH
     ADDQ    a1, s1, APP_PATH2
     addi    a2, s10, AppDb_op
@@ -3297,7 +3311,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS a0, app_anchor_name
     li      a1, 0
     ADDQ    a2, s1, APP_PATH
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    a0, s1, APP_PATH
     addi    a1, s10, AppDb_op
     CALL_GLOBAL lantern_shell_sync_dir

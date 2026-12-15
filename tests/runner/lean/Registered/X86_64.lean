@@ -228,6 +228,10 @@ import Registered.X86_64.lantern_app_arg_path.Statement
 import Registered.X86_64.lantern_app_arg_path.Axioms
 import Registered.X86_64.lantern_app_dv_put.Statement
 import Registered.X86_64.lantern_app_dv_put.Axioms
+import Registered.X86_64.lantern_app_path.Statement
+import Registered.X86_64.lantern_app_path.Axioms
+import Registered.X86_64.lantern_app_db_file.Statement
+import Registered.X86_64.lantern_app_db_file.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

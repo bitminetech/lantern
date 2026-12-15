@@ -10,6 +10,7 @@ import LanternReference.AppArgPath
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
+import LanternReference.AppDbFile
 import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
 import LanternReference.AppDotted
@@ -29,6 +30,7 @@ import LanternReference.AppLineU64
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber
+import LanternReference.AppPath
 import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
 import LanternReference.AppendAddressWithdrawal

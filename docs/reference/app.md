@@ -1712,41 +1712,61 @@ lantern_app_db_exists(segment) -> flag
 
 ## Function `lantern_app_db_file`
 
-A path in the data directory.
+Forms a path in the data directory.
 
 ### Signature
 
 ```
-lantern_app_db_file(name, length, out)
+lantern_app_db_file(args, dir, name, suffix, path) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `name` | input | `length` bytes |
-| `length` | input | u64 in a register |
-| `out` | output | ByteList of `APP_PATH_MAX` bytes of room |
+| `args` | input | aligned base of the argument bytes |
+| `dir` | input | [Arg](#type-arg), directory offset and byte count |
+| `name` | input | aligned base of the filename bytes |
+| `suffix` | input | filename offset and byte count, two u64 words |
+| `path` | state | u64 length or overflow sentinel followed by 4096 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion. The shell reports an excessive length when it tries to use the path.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. Each descriptor is 16 readable bytes. Both byte spans from their respective offsets are readable, the ranges fit without wrapping and the writable 4104-byte path is separate from all inputs.
+- The caller selects the data directory from AppOptions. It prepares the filename descriptor in `APP_TMP[48:64]`, sets the ByteList size and offset and lends the length word and payload at byte offset 16.
 
 ### Function does
 
-- Writes <dir>/<name> of the data directory.
+- Write the directory, a single slash and the filename, even when either span is empty. Set the length to the combined byte count including the slash, preserving the unused suffix. If the combined count exceeds 4096, set the length to 4097 and preserve the entire payload. Inputs and state are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_db_file`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `name`, `length`, `out`.
+- Registers it changes include x0, x2, x4, x9 to x12 and flags on ARM64, rax, rcx, rdx, rsi, rdi, r8 to r10 and flags on x86-64, and a0, a2, a4 and t0 to t3 on RISC-V.
+- Argument order: `args`, `dir`, `name`, `suffix`, `path`.
+
+### Reference
+
+- [ETHLIB decoding and path construction](../../lean/Reference/LanternReference/AppDbFile.lean)
+
+### Proofs
+
+- `equal` covers the path and length sentinel, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_db_file/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_db_file/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_db_file/Statement.lean).
 
 ## Function `lantern_app_db_fit`
 
@@ -4616,40 +4636,61 @@ lantern_app_p2p_events()
 
 ## Function `lantern_app_path`
 
-A path in the network directory.
+Forms a path in the network directory.
 
 ### Signature
 
 ```
-lantern_app_path(name, length)
+lantern_app_path(args, dir, name, suffix, path) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `name` | input | `length` bytes |
-| `length` | input | u64 in a register |
+| `args` | input | aligned base of the argument bytes |
+| `dir` | input | [Arg](#type-arg), directory offset and byte count |
+| `name` | input | aligned base of the filename bytes |
+| `suffix` | input | filename offset and byte count, two u64 words |
+| `path` | state | u64 length or overflow sentinel followed by 4096 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion. The shell reports an excessive length when it tries to use the path.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. Each descriptor is 16 readable bytes. Both byte spans from their respective offsets are readable, the ranges fit without wrapping and the writable 4104-byte path is separate from all inputs.
+- The caller selects the network directory from AppOptions. It prepares the filename descriptor in `APP_TMP[48:64]`, sets the ByteList size and offset and lends the length word and payload at byte offset 16.
 
 ### Function does
 
-- Writes the path of the name in the network directory as a ByteList at `APP_PATH`.
+- Write the directory, a single slash and the filename, even when either span is empty. Set the length to the combined byte count including the slash, preserving the unused suffix. If the combined count exceeds 4096, set the length to 4097 and preserve the entire payload. Inputs and state are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_path`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `name`, `length`.
+- Registers it changes include x0, x2, x4, x9 to x12 and flags on ARM64, rax, rcx, rdx, rsi, rdi, r8 to r10 and flags on x86-64, and a0, a2, a4 and t0 to t3 on RISC-V.
+- Argument order: `args`, `dir`, `name`, `suffix`, `path`.
+
+### Reference
+
+- [ETHLIB decoding and path construction](../../lean/Reference/LanternReference/AppPath.lean)
+
+### Proofs
+
+- `equal` covers the path and length sentinel, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_path/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_path/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_path/Statement.lean).
 
 ## Function `lantern_app_pool`
 

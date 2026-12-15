@@ -10,6 +10,7 @@ import LanternModels.X86_64.lantern_app_api_slotImage
 import LanternModels.X86_64.lantern_app_arg_pathImage
 import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
+import LanternModels.X86_64.lantern_app_db_fileImage
 import LanternModels.X86_64.lantern_app_db_recordImage
 import LanternModels.X86_64.lantern_app_decimalImage
 import LanternModels.X86_64.lantern_app_dottedImage
@@ -28,6 +29,7 @@ import LanternModels.X86_64.lantern_app_line_u64Image
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
+import LanternModels.X86_64.lantern_app_pathImage
 import LanternModels.X86_64.lantern_app_spaceImage
 import LanternModels.X86_64.lantern_app_store_slotImage
 import LanternModels.X86_64.lantern_append_address_withdrawalImage
@@ -268,6 +270,8 @@ import LanternProofs.X86_64.AppLineTo.Program
 import LanternProofs.X86_64.AppLineU64
 import LanternProofs.X86_64.AppLineU64.Program
 import LanternProofs.X86_64.AppNameIs
+import LanternProofs.X86_64.AppPath
+import LanternProofs.X86_64.AppPath.Program
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
 import LanternProofs.X86_64.CommitteeFraction
@@ -368,6 +372,7 @@ import LanternProofs.X86_64.lantern_app_api_slot.Equal
 import LanternProofs.X86_64.lantern_app_arg_path.Equal
 import LanternProofs.X86_64.lantern_app_buf_find.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
+import LanternProofs.X86_64.lantern_app_db_file.Equal
 import LanternProofs.X86_64.lantern_app_db_record.Body
 import LanternProofs.X86_64.lantern_app_db_record.Bounds
 import LanternProofs.X86_64.lantern_app_db_record.Equal
@@ -400,6 +405,7 @@ import LanternProofs.X86_64.lantern_app_line_u64.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal
 import LanternProofs.X86_64.lantern_app_number.Equal
+import LanternProofs.X86_64.lantern_app_path.Equal
 import LanternProofs.X86_64.lantern_app_space.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Body
 import LanternProofs.X86_64.lantern_app_store_slot.Equal
