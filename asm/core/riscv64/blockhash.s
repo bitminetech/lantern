@@ -251,75 +251,129 @@ END_FUNCTION lantern_sha256_at
 .endm
 
 /*
- * The key at sorted position a0 of a trie with m a1: a0 = rlp(i) from bit 63, a1 = its nibbles, a2 = i.
- * The sorted order is the byte order of the keys: i = 1 to 127, then 0, then 128 and up. A leaf; uses a3, a4, t0.
+ * From (sorted position, min(count,128)) to (left-aligned RLP key,
+ * nibble length, original index). The caller supplies a 32-bit position.
  */
 LOCAL_FUNCTION lantern_trie_key
     UNWIND_END_PROLOGUE
-    addi    a3, a1, -1
-    bltu    a0, a3, 1f
-    beq     a0, a3, 2f
-    mv      a2, a0                          # past the keys of one byte: i = p
-    j       3f
-1:  addi    a2, a0, 1                       # i = p + 1
-    j       3f
-2:  li      a2, 0                           # rlp(0) = 0x80
-    li      a0, 0x80
-    slli    a0, a0, 56
-    li      a1, 2
+    .option push
+    .option norvc
+    ld      t1, 0(a0)
+    ld      t3, 8(a0)
+    /* Rotate the one-byte keys so that zero sorts after 1 through m-1. */
+    mv      t2, t1
+    addi    t2, t2, 1
+    mv      t4, t2
+    sub     t2, t2, t3
+    sub     t3, t3, t4
+    srli    t2, t2, 63
+    srli    t3, t3, 63
+    add     t1, t1, t2
+    li      t5, 0
+    sub     t5, t5, t2
+    sub     t5, t5, t3
+    and     t1, t1, t5
+    /* Tag bit for zero or a multi-byte encoding. */
+    li      t3, 127
+    sub     t3, t3, t1
+    srli    t3, t3, 63
+    mv      t2, t3
+    addi    t2, t2, 3
+    mv      t5, t1
+    addi    t5, t5, -1
+    srli    t5, t5, 63
+    add     t3, t3, t5
+    slli    t3, t3, 7
+    /* Subtract one for each absent high byte of the 32-bit index. */
+    mv      t5, t1
+    srli    t5, t5, 8
+    addi    t5, t5, -1
+    srli    t5, t5, 63
+    sub     t2, t2, t5
+    mv      t5, t1
+    srli    t5, t5, 16
+    addi    t5, t5, -1
+    srli    t5, t5, 63
+    sub     t2, t2, t5
+    mv      t5, t1
+    srli    t5, t5, 24
+    addi    t5, t5, -1
+    srli    t5, t5, 63
+    sub     t2, t2, t5
+    /* Place the prefix and payload at the high end of the key word. */
+    add     t3, t3, t2
+    slli    t3, t3, 56
+    mv      t5, t2
+    slli    t5, t5, 3
+    li      t4, 56
+    sub     t4, t4, t5
+    mv      t5, t1
+    sll     t5, t5, t4
+    or      t3, t3, t5
+    addi    t2, t2, 1
+    add     t2, t2, t2
+    sd      t3, 0(a1)
+    sd      t2, 8(a1)
+    sd      t1, 16(a1)
+    li      a0, 0
     ret
-3:  li      a3, 0x80
-    bgeu    a2, a3, 4f
-    slli    a0, a2, 56                      # below 0x80: the byte itself
-    li      a1, 2
-    ret
-4:  BYTE_COUNT a3, a2, t0               # 0x80 + n, then the n bytes of i
-    addi    a4, a3, 0x80
-    slli    a0, a4, 56
-    slli    a4, a3, 3
-    neg     a4, a4
-    addi    a4, a4, 56
-    sll     a4, a2, a4
-    or      a0, a0, a4
-    addi    a1, a3, 1
-    slli    a1, a1, 1
-    ret
+    .option pop
 END_FUNCTION lantern_trie_key
 
 /*
- * a0 = the end of the RLP of the hex-prefix of nibbles a2 to a3 - 1 of the key a1, written at a0: a4 2 for a
- * leaf, 0 for an extension. A leaf; uses a5, t0-t3.
+ * From (key, first, end, flag) to (RLP word, byte count).
+ * The ordered trie has at most ten nibbles in a key.
  */
 LOCAL_FUNCTION lantern_trie_hp
     UNWIND_END_PROLOGUE
-    sub     a5, a3, a2
-    andi    t0, a5, 1                       # an odd count: the first nibble goes with the flag
-    add     a4, a4, t0
-    srli    t1, a5, 1
-    addi    t1, t1, 1                       # the bytes
-    li      t2, 1
-    beq     t1, t2, 1f                      # one byte, below 0x40: the byte itself
-    addi    t2, t1, 0x80
-    sb      t2, 0(a0)
-    addi    a0, a0, 1
-1:  slli    t2, a4, 4
-    beqz    t0, 2f
-    NIBBLE  t3, a1, a2, a5
-    or      t2, t2, t3
-    addi    a2, a2, 1
-2:  sb      t2, 0(a0)
-    addi    a0, a0, 1
-3:  bgeu    a2, a3, 4f
-    NIBBLE  t2, a1, a2, a5
-    addi    a2, a2, 1
-    NIBBLE  t3, a1, a2, a5
-    addi    a2, a2, 1
+    .option push
+    .option norvc
+    ld      t5, 0(a0)
+    ld      t4, 8(a0)
+    ld      t1, 16(a0)
+    ld      t2, 24(a0)
+    /* Drop the leading nibbles. Split the right shift so an empty range shifts out every bit. */
+    sub     t1, t1, t4
+    slli    t4, t4, 2
+    sll     t5, t5, t4
+    srli    t5, t5, 1
+    mv      t3, t1
+    slli    t3, t3, 2
+    li      t4, 63
+    sub     t4, t4, t3
+    srl     t5, t5, t4
+    mv      t3, t5
+    /* The low bit of the nibble count selects the odd-path flag. */
+    mv      t4, t1
+    srli    t4, t4, 1
+    sub     t1, t1, t4
+    sub     t1, t1, t4
+    add     t2, t2, t1
     slli    t2, t2, 4
-    or      t2, t3, t2
-    sb      t2, 0(a0)
-    addi    a0, a0, 1
-    j       3b
-4:  ret
+    /* A single compact byte has no RLP prefix. Mask the prefix off in that case. */
+    li      t1, 0
+    sub     t1, t1, t4
+    srli    t1, t1, 63
+    li      t6, 0
+    sub     t6, t6, t1
+    mv      t5, t4
+    addi    t5, t5, 1
+    add     t1, t1, t5
+    addi    t5, t5, 127
+    addi    t5, t5, 1
+    and     t5, t5, t6
+    /* Append the path below the RLP prefix and the flag. */
+    slli    t5, t5, 8
+    add     t5, t5, t2
+    slli    t4, t4, 3
+    sll     t5, t5, t4
+    add     t3, t3, t5
+    mv      t2, t1
+    sd      t3, 0(a1)
+    sd      t2, 8(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_trie_hp
 
 /*
@@ -358,7 +412,7 @@ END_FUNCTION lantern_trie_hp
  * (context a0, lo a1, hi a2, depth a3, at a4) -> a0 status, a1 start, a2 length: the RLP of the node of the
  * sorted keys lo to hi - 1, which share their first depth nibbles, written at or after at.
  * s1 context, s2 lo, s3 hi, s4 depth, s5 at, s6 the write position, s7 a key or an index,
- * s8 a nibble or a position, s9 p, s10 v. Locals: L a hash (32).
+ * s8 a nibble or a position, s9 p, s10 v. Locals: L a hash (32), L + 32 temporary RLP or key buffers (48).
  */
 LOCAL_FUNCTION lantern_trie_node
     ENTER 96
@@ -377,15 +431,36 @@ LOCAL_FUNCTION lantern_trie_node
     bne     t0, t1, 20f
     mv      a0, s2                          # a leaf: [hex-prefix of the key's nibbles past depth, value]
     ld      a1, TRIE_CTX_M(s1)
+    sd      a0, (L + 32)(sp)
+    sd      a1, (L + 40)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 48
     call    lantern_trie_key
+    ld      a0, (L + 48)(sp)
+    ld      a1, (L + 56)(sp)
+    ld      a2, (L + 64)(sp)
     mv      s7, a2
     mv      a3, a1
     mv      a1, a0
     mv      a0, s6
     mv      a2, s4
     li      a4, 2
+    sd      a1, (L + 32)(sp)
+    sd      a2, (L + 40)(sp)
+    sd      a3, (L + 48)(sp)
+    sd      a4, (L + 56)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 64
     call    lantern_trie_hp
-    mv      s6, a0
+    ld      t0, (L + 64)(sp)
+    ld      t1, (L + 72)(sp)
+    add     s6, s6, t1
+    mv      t2, s6
+61: addi    t2, t2, -1
+    sb      t0, 0(t2)
+    srli    t0, t0, 8
+    addi    t1, t1, -1
+    bnez    t1, 61b
     ld      t0, TRIE_CTX_ITEMS(s1)
     slli    t1, s7, 4
     add     t0, t0, t1
@@ -403,11 +478,25 @@ LOCAL_FUNCTION lantern_trie_node
     j       80f
 20: mv      a0, s2                          # the nibbles the first and the last key share
     ld      a1, TRIE_CTX_M(s1)
+    sd      a0, (L + 32)(sp)
+    sd      a1, (L + 40)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 48
     call    lantern_trie_key
+    ld      a0, (L + 48)(sp)
+    ld      a1, (L + 56)(sp)
+    ld      a2, (L + 64)(sp)
     mv      s7, a0
     addi    a0, s3, -1
     ld      a1, TRIE_CTX_M(s1)
+    sd      a0, (L + 32)(sp)
+    sd      a1, (L + 40)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 48
     call    lantern_trie_key
+    ld      a0, (L + 48)(sp)
+    ld      a1, (L + 56)(sp)
+    ld      a2, (L + 64)(sp)
     xor     t0, a0, s7                      # the first nibble where they differ: no key is a prefix of another
     li      s8, 0
 21: srli    t1, t0, 60
@@ -421,8 +510,22 @@ LOCAL_FUNCTION lantern_trie_node
     mv      a2, s4
     mv      a3, s8
     li      a4, 0
+    sd      a1, (L + 32)(sp)
+    sd      a2, (L + 40)(sp)
+    sd      a3, (L + 48)(sp)
+    sd      a4, (L + 56)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 64
     call    lantern_trie_hp
-    mv      s6, a0
+    ld      t0, (L + 64)(sp)
+    ld      t1, (L + 72)(sp)
+    add     s6, s6, t1
+    mv      t2, s6
+61: addi    t2, t2, -1
+    sb      t0, 0(t2)
+    srli    t0, t0, 8
+    addi    t1, t1, -1
+    bnez    t1, 61b
     mv      a0, s1
     mv      a1, s2
     mv      a2, s3
@@ -438,7 +541,14 @@ LOCAL_FUNCTION lantern_trie_node
 42: bgeu    s8, s3, 43f
     mv      a0, s8
     ld      a1, TRIE_CTX_M(s1)
+    sd      a0, (L + 32)(sp)
+    sd      a1, (L + 40)(sp)
+    addi    a0, sp, L + 32
+    addi    a1, sp, L + 48
     call    lantern_trie_key
+    ld      a0, (L + 48)(sp)
+    ld      a1, (L + 56)(sp)
+    ld      a2, (L + 64)(sp)
     NIBBLE  t0, a0, s4, t1
     bne     t0, s10, 43f
     addi    s8, s8, 1

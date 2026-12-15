@@ -469,9 +469,11 @@ FUNCTION lantern_eth1_deposit_logs
     tbnz    x25, #3, 70f                    /* removed: no deposit */
     tbnz    x25, #4, 91f
     mov     x27, x0
-    add     x0, sp, #32               /* the contract's encoding: the bytes of e1_abi but the values */
+    add     x0, sp, #32               /* the 576 bytes of event data */
+    add     x1, sp, #0                       /* reuse the topic scratch */
     bl      lantern_e1_abi_check
-    cbz     x0, 91f
+    ldr     x9, [sp]
+    cbz     x9, 91f
     add     x9, x23, #Eth1Deposit__mem
     cmp     x9, x24
     b.hi    92f
@@ -523,45 +525,54 @@ FUNCTION lantern_eth1_deposit_logs
     LEAVE_OUT 0, 608
 END_FUNCTION lantern_eth1_deposit_logs
 
-/*
- * x0 = 1 when the 576 bytes at x0 are e1_abi but in the values (pubkey 192, withdrawal
- * credentials 288, amount 352, signature 416, index 544), else 0. Uses x9-x13.
- */
+/* Check the fixed ABI words and zero padding of a DepositEvent. Each
+ * nonzero difference contributes a set bit. Skip the five value spans. */
 LOCAL_FUNCTION lantern_e1_abi_check
     UNWIND_END_PROLOGUE
-    ADDRESS x10, e1_abi
     mov     x11, #0
-1:  cmp     x11, #576
-    b.hs    8f
-    cmp     x11, #192                       /* the value ranges are skipped */
-    b.lo    3f
-    cmp     x11, #240
-    b.lo    2f
-    cmp     x11, #288
-    b.lo    3f
-    cmp     x11, #320
-    b.lo    2f
-    cmp     x11, #352
-    b.lo    3f
-    cmp     x11, #360
-    b.lo    2f
-    cmp     x11, #416
-    b.lo    3f
-    cmp     x11, #512
-    b.lo    2f
-    cmp     x11, #544
-    b.lo    3f
-    cmp     x11, #552
-    b.lo    2f
-3:  ldrb    w12, [x0, x11]
-    ldrb    w13, [x10, x11]
-    cmp     w12, w13
-    b.ne    9f
-2:  add     x11, x11, #1
-    b       1b
-8:  mov     x0, #1
-    ret
-9:  mov     x0, #0
+.macro E1_CHECK_WORD off, expected=0
+    ldr     x9, [x0, #\off]
+.if \expected
+    movz    x10, #\expected, lsl #48
+    sub     x9, x9, x10
+.endif
+    orr     x11, x11, x9
+.endm
+
+/* The low two bytes of each big-endian word appear in the high
+ * sixteen bits of its last little-endian load. */
+.macro E1_ABI_UINT off, expected
+    E1_CHECK_WORD \off
+    E1_CHECK_WORD (\off + 8)
+    E1_CHECK_WORD (\off + 16)
+    E1_CHECK_WORD (\off + 24), \expected
+.endm
+    E1_ABI_UINT 0, 0xa000
+    E1_ABI_UINT 32, 0x0001
+    E1_ABI_UINT 64, 0x4001
+    E1_ABI_UINT 96, 0x8001
+    E1_ABI_UINT 128, 0x0002
+    E1_ABI_UINT 160, 0x3000
+    E1_CHECK_WORD 240
+    E1_CHECK_WORD 248
+    E1_ABI_UINT 256, 0x2000
+    E1_ABI_UINT 320, 0x0800
+    E1_CHECK_WORD 360
+    E1_CHECK_WORD 368
+    E1_CHECK_WORD 376
+    E1_ABI_UINT 384, 0x6000
+    E1_ABI_UINT 512, 0x0800
+    E1_CHECK_WORD 552
+    E1_CHECK_WORD 560
+    E1_CHECK_WORD 568
+.purgem E1_ABI_UINT
+.purgem E1_CHECK_WORD
+
+    mov     x10, #0
+    cbnz    x11, 1f
+    mov     x10, #1
+1:  str     x10, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_e1_abi_check
 

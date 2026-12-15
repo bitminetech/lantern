@@ -47,7 +47,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_db_fit`](#function-lantern_app_db_fit): grows the Db room to cover the history of a start from anchor.ssz.
 - [`lantern_app_db_history`](#function-lantern_app_db_history): finds the history of a start from anchor.ssz.
 - [`lantern_app_db_path`](#function-lantern_app_db_path): the path of a segment file in the data directory.
-- [`lantern_app_db_record`](#function-lantern_app_db_record): the view entry of a record of a mapped segment.
+- [`lantern_app_db_record`](#function-lantern_app_db_record): the offset of a valid mapped ByteList, or zero.
 - [`lantern_app_db_scan_all`](#function-lantern_app_db_scan_all): scans the segment files there for a start from anchor.ssz.
 - [`lantern_app_db_start`](#function-lantern_app_db_start): sets up the history's files.
 - [`lantern_app_db_state`](#function-lantern_app_db_state): writes anchor.ssz from a NODE_ACT_DB_STATE.
@@ -1832,30 +1832,41 @@ lantern_app_db_path(kind, segment)
 
 ## Function `lantern_app_db_record`
 
-The view entry of a record of a mapped segment.
+Find the ByteList in a mapped DbRecord.
 
 ### Signature
 
 ```
-lantern_app_db_record(offset, segment) -> entry
+lantern_app_db_record(bounds, segment, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `offset` | input | u64 in a register: the record's offset |
-| `segment` | input | the mapped segment |
+| `bounds` | input | two little-endian u64 words holding the record offset and the mapped byte count |
+| `segment` | input | the mapped bytes |
+| `out` | output | one little-endian u64 offset from the start of the segment |
+
+### Caller must
+
+- Provide 8-byte aligned pointers to readable bounds (16 bytes), the readable segment of the stated size and a writable 8-byte output. All extents fit the address space and the output is disjoint from both inputs.
+- Supply an 8-byte aligned record offset below 2^44, as encoded in a database BufferId.
 
 ### Function does
 
-- Returns the AppDb's view entry of the record, its ByteList in place at byte `DbRecord_bytes` of the record.
-- Returns 0 when the record is not all inside the map, or its ByteList header is not of its bytes.
+- Checks that the entire 80-byte header fits before reading its payload length at byte 72.
+- Checks that the payload fits and the ByteList size and data offset at bytes 56 and 64 are respectively the payload length plus 24 and 24.
+- Writes the record offset plus 56 on a hit or zero if any check fails.
+
+### Returns
+
+- Status 0 for both hits and misses.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Reads payload bytes or changes the mapping.
 
 ### Limits
 
@@ -1866,10 +1877,7 @@ lantern_app_db_record(offset, segment) -> entry
 - Role: L0.
 - Symbol: `lantern_app_db_record`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On ARM64 `offset` is in x23, `segment` in x26 and the view entry in x28, the caller's registers; on x86-64 they are rdi, rsi and r10; on RISC-V a0, a1 and t6.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x13, x16; rax, rcx, rdx, r8, r9; a0, a7, t0 to t5.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `offset`, `segment`.
+- Argument order: `bounds`, `segment`, `out`.
 
 ## Function `lantern_app_db_scan_all`
 
@@ -5063,6 +5071,7 @@ lantern_app_work_data(id, view) -> entry
 ### Function does
 
 - Returns the table entry that lantern_app_work_entry gives.
+- Rejects misaligned database offsets and installs the view pointer only after a successful lookup in the cached or remapped segment.
 - For a `NODE_DB_REF`: the AppDb's view entry `view` of its record in the segment, mapped again when the file grew past the map; or 2^64 - 1 when the record is not there.
 
 ### Function never
@@ -5071,7 +5080,7 @@ lantern_app_work_data(id, view) -> entry
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 

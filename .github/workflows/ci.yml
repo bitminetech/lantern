@@ -156,6 +156,9 @@ jobs:
           python3 -I tests/generator/seen_root_room.py "$vectors/seen-root-room.csv"
           python3 -I tests/generator/app_line_clear.py "$vectors/app-line-clear.csv"
           python3 -I tests/generator/app_line_start.py "$vectors/app-line-start.csv"
+          python3 -I tests/generator/trie_hp.py "$vectors/trie-hp.csv"
+          python3 -I tests/generator/trie_key.py "$vectors/trie-key.csv"
+          python3 -I tests/generator/app_db_record.py "$vectors/app-db-record.csv"
           python3 -I tests/generator/node_segment_end.py "$vectors/node-segment-end.csv"
           python3 -I tests/generator/app_handle.py "$vectors/app-handle.csv"
           python3 -I tests/generator/app_connection_slot.py "$vectors/app-connection-slot.csv"
@@ -165,6 +168,7 @@ jobs:
           python3 -I tests/generator/upgrade_builder_count.py "$vectors/upgrade-builder-count.csv"
           python3 -I tests/generator/e1_close.py "$vectors/e1-close.csv"
           python3 -I tests/generator/node_peer_serves.py "$vectors/node-peer-serves.csv"
+          python3 -I tests/generator/e1_abi_check.py "$vectors/e1-abi-check.csv"
           python3 -I tests/generator/e1_qty.py "$vectors/e1-qty.csv"
           python3 -I tests/generator/e1_hex.py "$vectors/e1-hex.csv"
           python3 -I tests/generator/rlp_uint256.py "$vectors/rlp-uint256.csv"
@@ -214,6 +218,9 @@ jobs:
           sh tests/runner/seen_root_room_reference.sh "$vectors/seen-root-room.csv" > "$vectors/seen-root-room-reference.txt"
           sh tests/runner/app_line_clear_reference.sh "$vectors/app-line-clear.csv" > "$vectors/app-line-clear-reference.txt"
           sh tests/runner/app_line_start_reference.sh "$vectors/app-line-start.csv" > "$vectors/app-line-start-reference.txt"
+          sh tests/runner/trie_hp_reference.sh "$vectors/trie-hp.csv" > "$vectors/trie-hp-reference.txt"
+          sh tests/runner/trie_key_reference.sh "$vectors/trie-key.csv" > "$vectors/trie-key-reference.txt"
+          sh tests/runner/app_db_record_reference.sh "$vectors/app-db-record.csv" > "$vectors/app-db-record-reference.txt"
           sh tests/runner/node_segment_end_reference.sh "$vectors/node-segment-end.csv" > "$vectors/node-segment-end-reference.txt"
           sh tests/runner/app_handle_reference.sh "$vectors/app-handle.csv" > "$vectors/app-handle-reference.txt"
           sh tests/runner/app_connection_slot_reference.sh "$vectors/app-connection-slot.csv" > "$vectors/app-connection-slot-reference.txt"
@@ -223,6 +230,7 @@ jobs:
           sh tests/runner/upgrade_builder_count_reference.sh "$vectors/upgrade-builder-count.csv" > "$vectors/upgrade-builder-count-reference.txt"
           sh tests/runner/e1_close_reference.sh "$vectors/e1-close.csv" > "$vectors/e1-close-reference.txt"
           sh tests/runner/node_peer_serves_reference.sh "$vectors/node-peer-serves.csv" > "$vectors/node-peer-serves-reference.txt"
+          sh tests/runner/e1_abi_check_reference.sh "$vectors/e1-abi-check.csv" > "$vectors/e1-abi-check-reference.txt"
           sh tests/runner/e1_qty_reference.sh "$vectors/e1-qty.csv" > "$vectors/e1-qty-reference.txt"
           sh tests/runner/e1_hex_reference.sh "$vectors/e1-hex.csv" > "$vectors/e1-hex-reference.txt"
           sh tests/runner/rlp_uint256_reference.sh "$vectors/rlp-uint256.csv" > "$vectors/rlp-uint256-reference.txt"
@@ -263,8 +271,8 @@ jobs:
           sh tests/runner/node_eth1_reach_reference.sh "$vectors/node-eth1-reach.csv" > "$vectors/node-eth1-reach-reference.txt"
           sh tests/runner/seen_bits_room_reference.sh "$vectors/seen-bits-room.csv" > "$vectors/seen-bits-room-reference.txt"
           sh tests/runner/store_size_reference.sh "$vectors/store-size.csv" > "$vectors/store-size-reference.txt"
-          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt app-handle.csv app-handle-reference.txt app-connection-slot.csv app-connection-slot-reference.txt word-helpers.csv word-helpers-reference.txt node-find-handle.csv node-find-handle-reference.txt node-stream-list.csv node-stream-list-reference.txt upgrade-builder-count.csv upgrade-builder-count-reference.txt e1-close.csv e1-close-reference.txt node-peer-serves.csv node-peer-serves-reference.txt e1-qty.csv e1-qty-reference.txt e1-hex.csv e1-hex-reference.txt rlp-uint256.csv rlp-uint256-reference.txt rlp-uint.csv rlp-uint-reference.txt rlp-header.csv rlp-header-reference.txt node-aggregate.csv node-aggregate-reference.txt node-eth1-snapshot-size.csv node-eth1-snapshot-size-reference.txt seen-floors.csv seen-floors-reference.txt add-deltas.csv add-deltas-reference.txt node-p2p-left.csv node-p2p-left-reference.txt node-new-checkpoint.csv node-new-checkpoint-reference.txt db-insert.csv db-insert-reference.txt seen-add-root.csv seen-add-root-reference.txt append-withdrawal.csv append-withdrawal-reference.txt append-address-withdrawal.csv append-address-withdrawal-reference.txt app-space.csv app-space-reference.txt verify-attestation-payload-status.csv verify-attestation-payload-status-reference.txt node-peer-room.csv node-peer-room-reference.txt committee-fraction.csv committee-fraction-reference.txt app-decimal.csv app-decimal-reference.txt e1v-match.csv e1v-match-reference.txt db-word.csv db-word-reference.txt record-room.csv record-room-reference.txt find-node.csv find-node-reference.txt seen-find-header.csv seen-find-header-reference.txt node-out-count.csv node-out-count-reference.txt app-name-is.csv app-name-is-reference.txt node-recon-count.csv node-recon-count-reference.txt seen-find-root.csv seen-find-root-reference.txt pubkey-lookup.csv pubkey-lookup-reference.txt root-lookup.csv root-lookup-reference.txt node-column-count.csv node-column-count-reference.txt produce-room.csv produce-room-reference.txt consensus-equality.csv consensus-equality-reference.txt gossip-limits.csv gossip-limits-reference.txt node-segment-end.csv node-segment-end-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
-          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/app-handle-reference.txt" "$vectors/app-connection-slot-reference.txt" "$vectors/word-helpers-reference.txt" "$vectors/node-find-handle-reference.txt" "$vectors/node-stream-list-reference.txt" "$vectors/upgrade-builder-count-reference.txt" "$vectors/e1-close-reference.txt" "$vectors/node-peer-serves-reference.txt" "$vectors/e1-qty-reference.txt" "$vectors/e1-hex-reference.txt" "$vectors/rlp-uint256-reference.txt" "$vectors/rlp-uint-reference.txt" "$vectors/rlp-header-reference.txt" "$vectors/node-aggregate-reference.txt" "$vectors/node-eth1-snapshot-size-reference.txt" "$vectors/seen-floors-reference.txt" "$vectors/add-deltas-reference.txt" "$vectors/node-p2p-left-reference.txt" "$vectors/node-new-checkpoint-reference.txt" "$vectors/db-insert-reference.txt" "$vectors/seen-add-root-reference.txt" "$vectors/append-withdrawal-reference.txt" "$vectors/append-address-withdrawal-reference.txt" "$vectors/app-space-reference.txt" "$vectors/verify-attestation-payload-status-reference.txt" "$vectors/node-peer-room-reference.txt" "$vectors/committee-fraction-reference.txt" "$vectors/app-decimal-reference.txt" "$vectors/e1v-match-reference.txt" "$vectors/db-word-reference.txt" "$vectors/record-room-reference.txt" "$vectors/find-node-reference.txt" "$vectors/seen-find-header-reference.txt" "$vectors/node-out-count-reference.txt" "$vectors/app-name-is-reference.txt" "$vectors/node-recon-count-reference.txt" "$vectors/seen-find-root-reference.txt" "$vectors/pubkey-lookup-reference.txt" "$vectors/root-lookup-reference.txt" "$vectors/node-column-count-reference.txt" "$vectors/produce-room-reference.txt" "$vectors/consensus-equality-reference.txt" "$vectors/gossip-limits-reference.txt" "$vectors/node-segment-end-reference.txt" "$vectors/node-eth1-reach-reference.txt"
+          (cd "$vectors" && sha256sum node-builders-vectors-*.bin api-builder-status.bin app-store-slot-*.bin finalized-slot-*.csv finalized-slot-reference.txt seen-key-room.csv seen-key-room-reference.txt seen-bits-room.csv seen-bits-room-reference.txt store-size.csv store-size-reference.txt seen-root-room.csv seen-root-room-reference.txt app-line-clear.csv app-line-clear-reference.txt app-line-start.csv app-line-start-reference.txt trie-hp.csv trie-hp-reference.txt trie-key.csv trie-key-reference.txt app-db-record.csv app-db-record-reference.txt node-request-limit.csv node-request-limit-reference.txt node-fork-limit.csv node-fork-limit-reference.txt app-handle.csv app-handle-reference.txt app-connection-slot.csv app-connection-slot-reference.txt word-helpers.csv word-helpers-reference.txt node-find-handle.csv node-find-handle-reference.txt node-stream-list.csv node-stream-list-reference.txt upgrade-builder-count.csv upgrade-builder-count-reference.txt e1-close.csv e1-close-reference.txt node-peer-serves.csv node-peer-serves-reference.txt e1-abi-check.csv e1-abi-check-reference.txt e1-qty.csv e1-qty-reference.txt e1-hex.csv e1-hex-reference.txt rlp-uint256.csv rlp-uint256-reference.txt rlp-uint.csv rlp-uint-reference.txt rlp-header.csv rlp-header-reference.txt node-aggregate.csv node-aggregate-reference.txt node-eth1-snapshot-size.csv node-eth1-snapshot-size-reference.txt seen-floors.csv seen-floors-reference.txt add-deltas.csv add-deltas-reference.txt node-p2p-left.csv node-p2p-left-reference.txt node-new-checkpoint.csv node-new-checkpoint-reference.txt db-insert.csv db-insert-reference.txt seen-add-root.csv seen-add-root-reference.txt append-withdrawal.csv append-withdrawal-reference.txt append-address-withdrawal.csv append-address-withdrawal-reference.txt app-space.csv app-space-reference.txt verify-attestation-payload-status.csv verify-attestation-payload-status-reference.txt node-peer-room.csv node-peer-room-reference.txt committee-fraction.csv committee-fraction-reference.txt app-decimal.csv app-decimal-reference.txt e1v-match.csv e1v-match-reference.txt db-word.csv db-word-reference.txt record-room.csv record-room-reference.txt find-node.csv find-node-reference.txt seen-find-header.csv seen-find-header-reference.txt node-out-count.csv node-out-count-reference.txt app-name-is.csv app-name-is-reference.txt node-recon-count.csv node-recon-count-reference.txt seen-find-root.csv seen-find-root-reference.txt pubkey-lookup.csv pubkey-lookup-reference.txt root-lookup.csv root-lookup-reference.txt node-column-count.csv node-column-count-reference.txt produce-room.csv produce-room-reference.txt consensus-equality.csv consensus-equality-reference.txt gossip-limits.csv gossip-limits-reference.txt node-segment-end.csv node-segment-end-reference.txt node-eth1-reach.csv node-eth1-reach-reference.txt > SHA256SUMS)
+          cat "$vectors/reference.txt" "$vectors/builder-status-reference.txt" "$vectors/app-store-slot-reference.txt" "$vectors/node-store-slot-reference.txt" "$vectors/finalized-slot-reference.txt" "$vectors/seen-key-room-reference.txt" "$vectors/seen-bits-room-reference.txt" "$vectors/store-size-reference.txt" "$vectors/seen-root-room-reference.txt" "$vectors/app-line-clear-reference.txt" "$vectors/app-line-start-reference.txt" "$vectors/trie-hp-reference.txt" "$vectors/trie-key-reference.txt" "$vectors/app-db-record-reference.txt" "$vectors/node-request-limit-reference.txt" "$vectors/node-fork-limit-reference.txt" "$vectors/app-handle-reference.txt" "$vectors/app-connection-slot-reference.txt" "$vectors/word-helpers-reference.txt" "$vectors/node-find-handle-reference.txt" "$vectors/node-stream-list-reference.txt" "$vectors/upgrade-builder-count-reference.txt" "$vectors/e1-close-reference.txt" "$vectors/node-peer-serves-reference.txt" "$vectors/e1-abi-check-reference.txt" "$vectors/e1-qty-reference.txt" "$vectors/e1-hex-reference.txt" "$vectors/rlp-uint256-reference.txt" "$vectors/rlp-uint-reference.txt" "$vectors/rlp-header-reference.txt" "$vectors/node-aggregate-reference.txt" "$vectors/node-eth1-snapshot-size-reference.txt" "$vectors/seen-floors-reference.txt" "$vectors/add-deltas-reference.txt" "$vectors/node-p2p-left-reference.txt" "$vectors/node-new-checkpoint-reference.txt" "$vectors/db-insert-reference.txt" "$vectors/seen-add-root-reference.txt" "$vectors/append-withdrawal-reference.txt" "$vectors/append-address-withdrawal-reference.txt" "$vectors/app-space-reference.txt" "$vectors/verify-attestation-payload-status-reference.txt" "$vectors/node-peer-room-reference.txt" "$vectors/committee-fraction-reference.txt" "$vectors/app-decimal-reference.txt" "$vectors/e1v-match-reference.txt" "$vectors/db-word-reference.txt" "$vectors/record-room-reference.txt" "$vectors/find-node-reference.txt" "$vectors/seen-find-header-reference.txt" "$vectors/node-out-count-reference.txt" "$vectors/app-name-is-reference.txt" "$vectors/node-recon-count-reference.txt" "$vectors/seen-find-root-reference.txt" "$vectors/pubkey-lookup-reference.txt" "$vectors/root-lookup-reference.txt" "$vectors/node-column-count-reference.txt" "$vectors/produce-room-reference.txt" "$vectors/consensus-equality-reference.txt" "$vectors/gossip-limits-reference.txt" "$vectors/node-segment-end-reference.txt" "$vectors/node-eth1-reach-reference.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: node-builders-vectors
@@ -486,6 +494,9 @@ jobs:
             sh tests/runner/seen_root_room.sh bind "$1" > "$dir/seen-root-room-bindings.jsonl"
             sh tests/runner/app_line_clear.sh bind "$1" > "$dir/app-line-clear-bindings.jsonl"
             sh tests/runner/app_line_start.sh bind "$1" > "$dir/app-line-start-bindings.jsonl"
+            sh tests/runner/trie_hp.sh bind "$1" > "$dir/trie-hp-bindings.jsonl"
+            sh tests/runner/trie_key.sh bind "$1" > "$dir/trie-key-bindings.jsonl"
+            sh tests/runner/app_db_record.sh bind "$1" > "$dir/app-db-record-bindings.jsonl"
             sh tests/runner/node_segment_end.sh bind "$1" > "$dir/node-segment-end-bindings.jsonl"
             sh tests/runner/app_handle.sh bind "$1" > "$dir/app-handle-bindings.jsonl"
             sh tests/runner/app_connection_slot.sh bind "$1" > "$dir/app-connection-slot-bindings.jsonl"
@@ -494,6 +505,7 @@ jobs:
             sh tests/runner/upgrade_builder_count.sh bind "$1" > "$dir/upgrade-builder-count-bindings.jsonl"
             sh tests/runner/e1_close.sh bind "$1" > "$dir/e1-close-bindings.jsonl"
             sh tests/runner/node_peer_serves.sh bind "$1" > "$dir/node-peer-serves-bindings.jsonl"
+            sh tests/runner/e1_abi_check.sh bind "$1" > "$dir/e1-abi-check-bindings.jsonl"
             sh tests/runner/e1_qty.sh bind "$1" > "$dir/e1-qty-bindings.jsonl"
             sh tests/runner/e1_hex.sh bind "$1" > "$dir/e1-hex-bindings.jsonl"
             sh tests/runner/rlp_uint256.sh bind "$1" > "$dir/rlp-uint256-bindings.jsonl"
@@ -539,6 +551,9 @@ jobs:
             sh tests/runner/seen_root_room.sh build "$1"
             sh tests/runner/app_line_clear.sh build "$1"
             sh tests/runner/app_line_start.sh build "$1"
+            sh tests/runner/trie_hp.sh build "$1"
+            sh tests/runner/trie_key.sh build "$1"
+            sh tests/runner/app_db_record.sh build "$1"
             sh tests/runner/node_segment_end.sh build "$1"
             sh tests/runner/app_handle.sh build "$1"
             sh tests/runner/app_connection_slot.sh build "$1"
@@ -548,6 +563,7 @@ jobs:
             sh tests/runner/upgrade_builder_count.sh build "$1"
             sh tests/runner/e1_close.sh build "$1"
             sh tests/runner/node_peer_serves.sh build "$1"
+            sh tests/runner/e1_abi_check.sh build "$1"
             sh tests/runner/e1_qty.sh build "$1"
             sh tests/runner/e1_hex.sh build "$1"
             sh tests/runner/rlp_uint256.sh build "$1"
@@ -662,6 +678,9 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room
             build/linux-${{ matrix.isa }}/app-line-clear
             build/linux-${{ matrix.isa }}/app-line-start
+            build/linux-${{ matrix.isa }}/trie-hp
+            build/linux-${{ matrix.isa }}/trie-key
+            build/linux-${{ matrix.isa }}/app-db-record
             build/linux-${{ matrix.isa }}/node-segment-end
             build/linux-${{ matrix.isa }}/app-handle
             build/linux-${{ matrix.isa }}/app-connection-slot
@@ -671,6 +690,7 @@ jobs:
             build/linux-${{ matrix.isa }}/upgrade-builder-count
             build/linux-${{ matrix.isa }}/e1-close
             build/linux-${{ matrix.isa }}/node-peer-serves
+            build/linux-${{ matrix.isa }}/e1-abi-check
             build/linux-${{ matrix.isa }}/e1-qty
             build/linux-${{ matrix.isa }}/e1-hex
             build/linux-${{ matrix.isa }}/rlp-uint256
@@ -717,6 +737,9 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room.bin
             build/linux-${{ matrix.isa }}/app-line-clear-*.bin
             build/linux-${{ matrix.isa }}/app-line-start-*.bin
+            build/linux-${{ matrix.isa }}/trie-hp-*.bin
+            build/linux-${{ matrix.isa }}/trie-key-*.bin
+            build/linux-${{ matrix.isa }}/app-db-record-*.bin
             build/linux-${{ matrix.isa }}/node-side-end-*.bin
             build/linux-${{ matrix.isa }}/app-builder-handle-*.bin
             build/linux-${{ matrix.isa }}/app-met-slot-*.bin
@@ -736,6 +759,7 @@ jobs:
             build/linux-${{ matrix.isa }}/upgrade-builder-count-*.bin
             build/linux-${{ matrix.isa }}/e1-close-*.bin
             build/linux-${{ matrix.isa }}/node-peer-serves-*.bin
+            build/linux-${{ matrix.isa }}/e1-abi-check-*.bin
             build/linux-${{ matrix.isa }}/e1-qty-*.bin
             build/linux-${{ matrix.isa }}/e1-hex-*.bin
             build/linux-${{ matrix.isa }}/rlp-uint256-*.bin
@@ -787,6 +811,9 @@ jobs:
             build/linux-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/linux-${{ matrix.isa }}/trie-hp-bindings.jsonl
+            build/linux-${{ matrix.isa }}/trie-key-bindings.jsonl
+            build/linux-${{ matrix.isa }}/app-db-record-bindings.jsonl
             build/linux-${{ matrix.isa }}/node-segment-end-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-handle-bindings.jsonl
             build/linux-${{ matrix.isa }}/app-connection-slot-bindings.jsonl
@@ -795,6 +822,7 @@ jobs:
             build/linux-${{ matrix.isa }}/upgrade-builder-count-bindings.jsonl
             build/linux-${{ matrix.isa }}/e1-close-bindings.jsonl
             build/linux-${{ matrix.isa }}/node-peer-serves-bindings.jsonl
+            build/linux-${{ matrix.isa }}/e1-abi-check-bindings.jsonl
             build/linux-${{ matrix.isa }}/e1-qty-bindings.jsonl
             build/linux-${{ matrix.isa }}/e1-hex-bindings.jsonl
             build/linux-${{ matrix.isa }}/rlp-uint256-bindings.jsonl
@@ -900,6 +928,9 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room.exe
             build/windows-${{ matrix.isa }}/app-line-clear.exe
             build/windows-${{ matrix.isa }}/app-line-start.exe
+            build/windows-${{ matrix.isa }}/trie-hp.exe
+            build/windows-${{ matrix.isa }}/trie-key.exe
+            build/windows-${{ matrix.isa }}/app-db-record.exe
             build/windows-${{ matrix.isa }}/node-segment-end.exe
             build/windows-${{ matrix.isa }}/app-handle.exe
             build/windows-${{ matrix.isa }}/app-connection-slot.exe
@@ -909,6 +940,7 @@ jobs:
             build/windows-${{ matrix.isa }}/upgrade-builder-count.exe
             build/windows-${{ matrix.isa }}/e1-close.exe
             build/windows-${{ matrix.isa }}/node-peer-serves.exe
+            build/windows-${{ matrix.isa }}/e1-abi-check.exe
             build/windows-${{ matrix.isa }}/e1-qty.exe
             build/windows-${{ matrix.isa }}/e1-hex.exe
             build/windows-${{ matrix.isa }}/rlp-uint256.exe
@@ -955,6 +987,9 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room.bin
             build/windows-${{ matrix.isa }}/app-line-clear-*.bin
             build/windows-${{ matrix.isa }}/app-line-start-*.bin
+            build/windows-${{ matrix.isa }}/trie-hp-*.bin
+            build/windows-${{ matrix.isa }}/trie-key-*.bin
+            build/windows-${{ matrix.isa }}/app-db-record-*.bin
             build/windows-${{ matrix.isa }}/node-side-end-*.bin
             build/windows-${{ matrix.isa }}/app-builder-handle-*.bin
             build/windows-${{ matrix.isa }}/app-met-slot-*.bin
@@ -974,6 +1009,7 @@ jobs:
             build/windows-${{ matrix.isa }}/upgrade-builder-count-*.bin
             build/windows-${{ matrix.isa }}/e1-close-*.bin
             build/windows-${{ matrix.isa }}/node-peer-serves-*.bin
+            build/windows-${{ matrix.isa }}/e1-abi-check-*.bin
             build/windows-${{ matrix.isa }}/e1-qty-*.bin
             build/windows-${{ matrix.isa }}/e1-hex-*.bin
             build/windows-${{ matrix.isa }}/rlp-uint256-*.bin
@@ -1025,6 +1061,9 @@ jobs:
             build/windows-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/windows-${{ matrix.isa }}/trie-hp-bindings.jsonl
+            build/windows-${{ matrix.isa }}/trie-key-bindings.jsonl
+            build/windows-${{ matrix.isa }}/app-db-record-bindings.jsonl
             build/windows-${{ matrix.isa }}/node-segment-end-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-handle-bindings.jsonl
             build/windows-${{ matrix.isa }}/app-connection-slot-bindings.jsonl
@@ -1033,6 +1072,7 @@ jobs:
             build/windows-${{ matrix.isa }}/upgrade-builder-count-bindings.jsonl
             build/windows-${{ matrix.isa }}/e1-close-bindings.jsonl
             build/windows-${{ matrix.isa }}/node-peer-serves-bindings.jsonl
+            build/windows-${{ matrix.isa }}/e1-abi-check-bindings.jsonl
             build/windows-${{ matrix.isa }}/e1-qty-bindings.jsonl
             build/windows-${{ matrix.isa }}/e1-hex-bindings.jsonl
             build/windows-${{ matrix.isa }}/rlp-uint256-bindings.jsonl
@@ -1402,6 +1442,9 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/trie_hp.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/trie-hp.csv"
+          sh tests/runner/trie_key.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/trie-key.csv"
+          sh tests/runner/app_db_record.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-db-record.csv"
           sh tests/runner/node_segment_end.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-segment-end.csv"
           sh tests/runner/app_handle.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-handle.csv"
           sh tests/runner/app_connection_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-connection-slot.csv"
@@ -1411,6 +1454,7 @@ jobs:
           sh tests/runner/upgrade_builder_count.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/upgrade-builder-count.csv"
           sh tests/runner/e1_close.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-close.csv"
           sh tests/runner/node_peer_serves.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-peer-serves.csv"
+          sh tests/runner/e1_abi_check.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-abi-check.csv"
           sh tests/runner/e1_qty.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-qty.csv"
           sh tests/runner/e1_hex.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-hex.csv"
           sh tests/runner/rlp_uint256.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/rlp-uint256.csv"
@@ -1844,6 +1888,9 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/trie_hp.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/trie-hp.csv"
+          sh tests/runner/trie_key.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/trie-key.csv"
+          sh tests/runner/app_db_record.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-db-record.csv"
           sh tests/runner/node_segment_end.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-segment-end.csv"
           sh tests/runner/app_handle.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-handle.csv"
           sh tests/runner/app_connection_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-connection-slot.csv"
@@ -1853,6 +1900,7 @@ jobs:
           sh tests/runner/upgrade_builder_count.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/upgrade-builder-count.csv"
           sh tests/runner/e1_close.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-close.csv"
           sh tests/runner/node_peer_serves.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-peer-serves.csv"
+          sh tests/runner/e1_abi_check.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-abi-check.csv"
           sh tests/runner/e1_qty.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-qty.csv"
           sh tests/runner/e1_hex.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-hex.csv"
           sh tests/runner/rlp_uint256.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/rlp-uint256.csv"
@@ -2163,6 +2211,9 @@ jobs:
           sh tests/runner/seen_root_room.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/seen-root-room-bindings.jsonl"
           sh tests/runner/app_line_clear.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-clear-bindings.jsonl"
           sh tests/runner/app_line_start.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-line-start-bindings.jsonl"
+          sh tests/runner/trie_hp.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/trie-hp-bindings.jsonl"
+          sh tests/runner/trie_key.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/trie-key-bindings.jsonl"
+          sh tests/runner/app_db_record.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-db-record-bindings.jsonl"
           sh tests/runner/node_segment_end.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-segment-end-bindings.jsonl"
           sh tests/runner/app_handle.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-handle-bindings.jsonl"
           sh tests/runner/app_connection_slot.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/app-connection-slot-bindings.jsonl"
@@ -2171,6 +2222,7 @@ jobs:
           sh tests/runner/upgrade_builder_count.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/upgrade-builder-count-bindings.jsonl"
           sh tests/runner/e1_close.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/e1-close-bindings.jsonl"
           sh tests/runner/node_peer_serves.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/node-peer-serves-bindings.jsonl"
+          sh tests/runner/e1_abi_check.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/e1-abi-check-bindings.jsonl"
           sh tests/runner/e1_qty.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/e1-qty-bindings.jsonl"
           sh tests/runner/e1_hex.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/e1-hex-bindings.jsonl"
           sh tests/runner/rlp_uint256.sh bind "$target" --nm "$(xcrun --find llvm-nm)" > "$dir/rlp-uint256-bindings.jsonl"
@@ -2216,6 +2268,9 @@ jobs:
           sh tests/runner/seen_root_room.sh build "$target"
           sh tests/runner/app_line_clear.sh build "$target"
           sh tests/runner/app_line_start.sh build "$target"
+          sh tests/runner/trie_hp.sh build "$target"
+          sh tests/runner/trie_key.sh build "$target"
+          sh tests/runner/app_db_record.sh build "$target"
           sh tests/runner/node_segment_end.sh build "$target"
           sh tests/runner/app_handle.sh build "$target"
           sh tests/runner/app_connection_slot.sh build "$target"
@@ -2225,6 +2280,7 @@ jobs:
           sh tests/runner/upgrade_builder_count.sh build "$target"
           sh tests/runner/e1_close.sh build "$target"
           sh tests/runner/node_peer_serves.sh build "$target"
+          sh tests/runner/e1_abi_check.sh build "$target"
           sh tests/runner/e1_qty.sh build "$target"
           sh tests/runner/e1_hex.sh build "$target"
           sh tests/runner/rlp_uint256.sh build "$target"
@@ -2279,6 +2335,9 @@ jobs:
           sh tests/runner/seen_root_room.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/seen-root-room.csv"
           sh tests/runner/app_line_clear.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-clear.csv"
           sh tests/runner/app_line_start.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-line-start.csv"
+          sh tests/runner/trie_hp.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/trie-hp.csv"
+          sh tests/runner/trie_key.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/trie-key.csv"
+          sh tests/runner/app_db_record.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-db-record.csv"
           sh tests/runner/node_segment_end.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-segment-end.csv"
           sh tests/runner/app_handle.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-handle.csv"
           sh tests/runner/app_connection_slot.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/app-connection-slot.csv"
@@ -2288,6 +2347,7 @@ jobs:
           sh tests/runner/upgrade_builder_count.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/upgrade-builder-count.csv"
           sh tests/runner/e1_close.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-close.csv"
           sh tests/runner/node_peer_serves.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/node-peer-serves.csv"
+          sh tests/runner/e1_abi_check.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-abi-check.csv"
           sh tests/runner/e1_qty.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-qty.csv"
           sh tests/runner/e1_hex.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/e1-hex.csv"
           sh tests/runner/rlp_uint256.sh run "$target" "$NODE_BUILDERS_VECTOR_DIR/rlp-uint256.csv"
@@ -2351,6 +2411,9 @@ jobs:
             build/macos-${{ matrix.isa }}/seen-root-room-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-clear-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-line-start-bindings.jsonl
+            build/macos-${{ matrix.isa }}/trie-hp-bindings.jsonl
+            build/macos-${{ matrix.isa }}/trie-key-bindings.jsonl
+            build/macos-${{ matrix.isa }}/app-db-record-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-segment-end-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-handle-bindings.jsonl
             build/macos-${{ matrix.isa }}/app-connection-slot-bindings.jsonl
@@ -2359,6 +2422,7 @@ jobs:
             build/macos-${{ matrix.isa }}/upgrade-builder-count-bindings.jsonl
             build/macos-${{ matrix.isa }}/e1-close-bindings.jsonl
             build/macos-${{ matrix.isa }}/node-peer-serves-bindings.jsonl
+            build/macos-${{ matrix.isa }}/e1-abi-check-bindings.jsonl
             build/macos-${{ matrix.isa }}/e1-qty-bindings.jsonl
             build/macos-${{ matrix.isa }}/e1-hex-bindings.jsonl
             build/macos-${{ matrix.isa }}/rlp-uint256-bindings.jsonl

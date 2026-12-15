@@ -5156,25 +5156,35 @@ The key at a sorted position of the ordered trie: `rlp(i)` for the index i.
 ### Signature
 
 ```
-lantern_trie_key(position, m) -> (key, nibbles, index)
+lantern_trie_key(query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `position` | input | u64 in a register: the position in the byte order of the keys |
-| `m` | input | u64 in a register: min(count, 128), the keys of one byte |
+| `query` | input | two little-endian u64 words holding the sorted position and the number of single-byte keys |
+| `out` | output | three little-endian u64 words holding the key, nibble count and original index |
+
+### Returns
+
+- Status 0 with all three output words set.
+
+### Caller must
+
+- Provide a readable 16-byte query and a disjoint writable 24-byte output, both 8-byte aligned and within the address space.
+- Supply a position below 2^32 and a single-byte key count m from 1 through 128. In a nonempty ordered trie, m is min(count, 128) and the position is below count.
 
 ### Function does
 
-- Returns the key's bytes from bit 63 down, its count of nibbles, and its index i.
+- Maps the sorted position to its original index i. The first m positions name indices 1 through m − 1 and then 0. Every later position is its own index.
+- Writes the ETHLIB RLP scalar encoding of i from bit 63 down, with zero low padding, followed by twice its byte length and i.
 - The byte order of the keys: i from 1 to 127 (each the byte itself), then 0 (`0x80`), then 128 and up (`0x80` + n, then the n big-endian bytes of i).
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Changes the query or writes outside the output.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -5187,8 +5197,11 @@ lantern_trie_key(position, m) -> (key, nibbles, index)
 - Role: L0.
 - Symbol: `lantern_trie_key`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns three values: x0, x1, x2 on ARM64; rax, rdx, rcx on x86-64; a0, a1, a2 on RISC-V.
-- Argument order: `position`, `m`.
+- Argument order: `query`, `out`.
+
+### Reference
+
+- [TrieKey](../../lean/Reference/LanternReference/TrieKey.lean) uses ETHLIB scalar RLP and big-endian byte decoding.
 
 ## Function `lantern_trie_hp`
 
@@ -5197,31 +5210,36 @@ The RLP string of the hex-prefix encoding of some nibbles of a key (Ethereum Yel
 ### Signature
 
 ```
-lantern_trie_hp(out, key, first, end, flag) -> end_of_out
+lantern_trie_hp(query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `out` | output | the bytes of the RLP string: 1 + (end - first) / 2 + 1 at most |
-| `key` | input | u64 in a register: the key's bytes from bit 63 down |
-| `first` | input | u64 in a register: the first nibble |
-| `end` | input | u64 in a register: one past the last nibble, at or above `first` |
-| `flag` | input | u64 in a register: 2 for a leaf, 0 for an extension |
+| `query` | input | four little-endian u64 words holding key, first nibble, end nibble and flag |
+| `out` | output | two little-endian u64 words holding the encoded number and its byte count |
+
+### Returns
+
+- Status 0 with the RLP string and its exact length.
+
+### Caller must
+
+- Provide an 8-byte aligned readable 32-byte query and an 8-byte aligned writable 16-byte output. The two buffers are disjoint and fit the address space.
+- Count nibbles from bit 63 of the key. Supply 0 ≤ first ≤ end ≤ 10. The longest key for an ordered trie with fewer than 2^32 entries is five bytes.
+- Set the flag to 2 for a leaf or 0 for an extension.
 
 ### Function does
 
-- An odd count of nibbles puts the first nibble in the low half of the first byte, after the flag + 1.
-- An even count gives a first byte of the flag alone.
-- One byte below `0x40` is its own RLP; more bytes get a `0x80` + n header.
-- Returns the address after the last byte written.
+- Selects the nibbles from first up to but excluding end. An odd path puts its first nibble after flag + 1. An even path puts a zero after the flag.
+- Encodes the compact bytes as an RLP string. A single compact byte encodes itself. Longer strings include the RLP length prefix.
+- Writes the big-endian numeric value of the encoded string and the number of bytes to emit, including any leading zero. The caller writes that many bytes in big-endian order.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but `out`.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Changes the query or writes outside the output.
 - Keeps a pointer after it returns.
 
 ### Limits
@@ -5233,7 +5251,11 @@ lantern_trie_hp(out, key, first, end, flag) -> end_of_out
 - Role: L0.
 - Symbol: `lantern_trie_hp`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `out`, `key`, `first`, `end`, `flag`.
+- Argument order: `query`, `out`.
+
+### Reference
+
+- [TrieHp](../../lean/Reference/LanternReference/TrieHp.lean) uses ETHLIB hex-prefix packing and byte-string RLP.
 
 ## Function `lantern_rlp_head`
 

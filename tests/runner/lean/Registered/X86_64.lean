@@ -150,6 +150,10 @@ import Registered.X86_64.lantern_rlp_head.Statement
 import Registered.X86_64.lantern_rlp_head.Axioms
 import Registered.X86_64.lantern_rlp_prefix.Statement
 import Registered.X86_64.lantern_rlp_prefix.Axioms
+import Registered.X86_64.lantern_trie_hp.Statement
+import Registered.X86_64.lantern_trie_hp.Axioms
+import Registered.X86_64.lantern_trie_key.Statement
+import Registered.X86_64.lantern_trie_key.Axioms
 import Registered.X86_64.lantern_rlp_uint.Statement
 import Registered.X86_64.lantern_rlp_uint.Axioms
 import Registered.X86_64.lantern_rlp_uint256.Statement
@@ -174,6 +178,8 @@ import Registered.X86_64.lantern_compute_columns_for_custody_group.Statement
 import Registered.X86_64.lantern_compute_columns_for_custody_group.Axioms
 import Registered.X86_64.lantern_update_next_withdrawal_validator_index.Statement
 import Registered.X86_64.lantern_update_next_withdrawal_validator_index.Axioms
+import Registered.X86_64.lantern_e1_abi_check.Statement
+import Registered.X86_64.lantern_e1_abi_check.Axioms
 import Registered.X86_64.lantern_e1_close.Statement
 import Registered.X86_64.lantern_e1_close.Axioms
 import Registered.X86_64.lantern_e1_hash2.Statement
@@ -370,6 +376,8 @@ import Registered.X86_64.lantern_app_buf_find.Statement
 import Registered.X86_64.lantern_app_buf_find.Axioms
 import Registered.X86_64.lantern_app_engine_handle.Statement
 import Registered.X86_64.lantern_app_engine_handle.Axioms
+import Registered.X86_64.lantern_app_db_record.Statement
+import Registered.X86_64.lantern_app_db_record.Axioms
 import Registered.X86_64.lantern_app_line_start.Statement
 import Registered.X86_64.lantern_app_line_start.Axioms
 import Registered.X86_64.lantern_app_hex_digit.Statement

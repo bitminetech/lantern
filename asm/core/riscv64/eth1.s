@@ -509,9 +509,11 @@ FUNCTION lantern_eth1_deposit_logs
     andi    t0, s8, 16
     bnez    t0, 91f
     mv      s10, a0
-    addi    a0, sp, (L + 32)                # the contract's encoding: the bytes of e1_abi but the values
+    addi    a0, sp, (L + 32)                # the 576 bytes of event data
+    addi    a1, sp, L                        # reuse the topic scratch
     call    lantern_e1_abi_check
-    beqz    a0, 91f
+    ld      t0, L(sp)
+    beqz    t0, 91f
     addi    t0, s3, Eth1Deposit__mem
     bgtu    t0, s7, 92f
     sd      s9, Eth1Deposit_block_number(s3)
@@ -558,45 +560,61 @@ FUNCTION lantern_eth1_deposit_logs
     LEAVE 624
 END_FUNCTION lantern_eth1_deposit_logs
 
-# a0 = 1 when the 576 bytes at a0 are e1_abi but in the values (pubkey 192, withdrawal
-# credentials 288, amount 352, signature 416, index 544), else 0. Uses t0-t4.
+/* Check the fixed ABI words and zero padding of a DepositEvent. Each
+ * nonzero difference contributes a set bit. Skip the five value spans. */
 LOCAL_FUNCTION lantern_e1_abi_check
     UNWIND_END_PROLOGUE
-    ADDRESS t1, e1_abi
-    li      t0, 0
-1:  li      t2, 576
-    bgeu    t0, t2, 8f
-    li      t2, 192                         # the value ranges are skipped
-    bltu    t0, t2, 3f
-    li      t2, 240
-    bltu    t0, t2, 2f
-    li      t2, 288
-    bltu    t0, t2, 3f
-    li      t2, 320
-    bltu    t0, t2, 2f
-    li      t2, 352
-    bltu    t0, t2, 3f
-    li      t2, 360
-    bltu    t0, t2, 2f
-    li      t2, 416
-    bltu    t0, t2, 3f
-    li      t2, 512
-    bltu    t0, t2, 2f
-    li      t2, 544
-    bltu    t0, t2, 3f
-    li      t2, 552
-    bltu    t0, t2, 2f
-3:  add     t3, a0, t0
-    lbu     t3, 0(t3)
-    add     t4, t1, t0
-    lbu     t4, 0(t4)
-    bne     t3, t4, 9f
-2:  addi    t0, t0, 1
-    j       1b
-8:  li      a0, 1
+    .option push
+    .option norvc
+    li      t2, 0
+.macro E1_CHECK_WORD off, expected=0
+    ld      t0, \off(a0)
+.if \expected
+    addi    t1, zero, (\expected >> 8)
+    slli    t1, t1, 8
+    addi    t1, t1, (\expected & 255)
+    slli    t1, t1, 48
+    sub     t0, t0, t1
+.endif
+    or      t2, t2, t0
+.endm
+
+/* The low two bytes of each big-endian word appear in the high
+ * sixteen bits of its last little-endian load. */
+.macro E1_ABI_UINT off, expected
+    E1_CHECK_WORD \off
+    E1_CHECK_WORD (\off + 8)
+    E1_CHECK_WORD (\off + 16)
+    E1_CHECK_WORD (\off + 24), \expected
+.endm
+    E1_ABI_UINT 0, 0xa000
+    E1_ABI_UINT 32, 0x0001
+    E1_ABI_UINT 64, 0x4001
+    E1_ABI_UINT 96, 0x8001
+    E1_ABI_UINT 128, 0x0002
+    E1_ABI_UINT 160, 0x3000
+    E1_CHECK_WORD 240
+    E1_CHECK_WORD 248
+    E1_ABI_UINT 256, 0x2000
+    E1_ABI_UINT 320, 0x0800
+    E1_CHECK_WORD 360
+    E1_CHECK_WORD 368
+    E1_CHECK_WORD 376
+    E1_ABI_UINT 384, 0x6000
+    E1_ABI_UINT 512, 0x0800
+    E1_CHECK_WORD 552
+    E1_CHECK_WORD 560
+    E1_CHECK_WORD 568
+.purgem E1_ABI_UINT
+.purgem E1_CHECK_WORD
+
+    li      t1, 0
+    bne     t2, zero, 1f
+    li      t1, 1
+1:  sd      t1, 0(a1)
+    li      a0, 0
     ret
-9:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_e1_abi_check
 
 # (tree, out): get_deposit_root. s2 the tree, s3 out, s4 the size, s7 the height. Locals: L the

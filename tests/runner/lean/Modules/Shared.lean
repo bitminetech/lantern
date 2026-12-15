@@ -8,6 +8,7 @@ import LanternReference.AppApiSlot
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
+import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
@@ -55,6 +56,7 @@ import LanternReference.DbSize
 import LanternReference.DbWord
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
+import LanternReference.E1AbiCheck
 import LanternReference.E1Close
 import LanternReference.E1Hash2
 import LanternReference.E1Hex
@@ -195,6 +197,8 @@ import LanternReference.SeenSize
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.StoreSize
+import LanternReference.TrieHp
+import LanternReference.TrieKey
 import LanternReference.U256Lo
 import LanternReference.UpdateCheckpoints
 import LanternReference.UpdateNextWithdrawalBuilderIndex
@@ -210,10 +214,12 @@ import LanternReference.ZeroDeltas
 import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
+import LanternProofs.AppDbRecordStores
 import LanternProofs.Baseline
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
+import LanternProofs.E1AbiCheckStores
 import LanternProofs.E1HexStores
 import LanternProofs.E1QtyStores
 import LanternProofs.GenesisSize.Arithmetic
@@ -233,5 +239,7 @@ import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
+import LanternProofs.TrieHpStores
+import LanternProofs.TrieKeyStores
 
 /-! Modules for Shared. -/

@@ -2606,36 +2606,34 @@ LOCAL_FUNCTION lantern_app_db_drop
     LEAVE 0
 END_FUNCTION lantern_app_db_drop
 
-/*
- * a0 = the AppDb's view entry t6 of the record at offset a0 of the mapped segment a1: its
- * ByteList in place, at byte DbRecord_bytes of the record; 0 when the record is not all inside
- * the map, or its ByteList header is not of its bytes. Uses t0-t5, a7.
- */
+/* Check the record at a 44-bit BufferId offset. Read its ByteList
+ * header only if it fits in the mapping. Publish the ByteList offset,
+ * or zero so the caller can retry with a fresh mapping. */
 LOCAL_FUNCTION lantern_app_db_record
     UNWIND_END_PROLOGUE
-    ld      t0, 8(a1)
-    beqz    t0, 8f
-    ld      t1, 16(a1)
-    addi    t2, a0, DbRecord__mem
-    bltu    t2, a0, 8f
-    bgtu    t2, t1, 8f
-    add     t0, t0, a0                      # the record, its bytes inside
-    ld      t3, DbRecord_length(t0)
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    li      t5, 0
+    addi    t2, t0, DbRecord__mem
+    bltu    t1, t2, 8f
     sub     t1, t1, t2
-    bgtu    t3, t1, 8f
-    addi    t3, t3, 24                      # its ByteList: size 24 + length, offset 24
-    ld      t4, DbRecord_bytes(t0)
-    bne     t3, t4, 8f
-    ld      t4, (DbRecord_bytes + 8)(t0)
-    li      t5, 24
-    bne     t4, t5, 8f
-    mv      t4, t6
-    addi    t0, t0, DbRecord_bytes
-    sd      t0, 8(t4)
-    mv      a0, t4
+    add     a0, a1, t0
+    ld      t3, DbRecord_length(a0)
+    bltu    t1, t3, 8f
+    ld      t1, DbRecord_bytes(a0)
+    ld      t2, (DbRecord_bytes + 8)(a0)
+    sub     t1, t1, t3
+    addi    t1, t1, -24
+    addi    t2, t2, -24
+    or      t1, t1, t2
+    bnez    t1, 8f
+    addi    t5, t0, DbRecord_bytes
+8:  sd      t5, 0(a2)
+    li      a0, 0
     ret
-8:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_app_db_record
 
 /*
@@ -2646,10 +2644,10 @@ END_FUNCTION lantern_app_db_record
  * the view, s10 the AppDb.
  */
 LOCAL_FUNCTION lantern_app_work_data
-    ENTER 0
+    ENTER 32
     bltz    a0, 1f
     call    lantern_app_work_entry
-    LEAVE 0
+    LEAVE 32
 1:  ADDQ    s10, s1, APP_DB
     ADDQ    s7, s1, APP_DB + AppDb_view
     li      t0, 48
@@ -2679,12 +2677,23 @@ LOCAL_FUNCTION lantern_app_work_data
     beq     t0, s5, 3f
     addi    t1, t1, 1
     j       2b
-3:  mv      a0, s4
-    mv      a1, s6
-    mv      t6, s7
+3:  ld      a1, 8(s6)
+    beqz    a1, 6f
+    andi    t0, s4, 7
+    bnez    t0, 8f
+    ld      t0, 16(s6)
+    sd      s4, L(sp)
+    sd      t0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a2, sp, (L + 16)
     call    lantern_app_db_record
-    bnez    a0, 9f
-    j       6f
+    ld      t0, (L + 16)(sp)
+    beqz    t0, 6f
+    ld      t1, 8(s6)
+    add     t0, t0, t1
+    sd      t0, 8(s7)
+    mv      a0, s7
+    j       9f
 5:  ld      t1, AppDb_next_map(s10)         # else the next entry in turn
     addi    t0, t1, 1
     andi    t0, t0, APP_DB_MAP_COUNT - 1
@@ -2716,13 +2725,25 @@ LOCAL_FUNCTION lantern_app_work_data
     sd      t0, 16(s6)
     ld      t0, (AppDb_op + 24)(s10)
     sd      t0, 24(s6)
-    mv      a0, s4
-    mv      a1, s6
-    mv      t6, s7
+    ld      a1, 8(s6)
+    beqz    a1, 8f
+    andi    t0, s4, 7
+    bnez    t0, 8f
+    ld      t0, 16(s6)
+    sd      s4, L(sp)
+    sd      t0, (L + 8)(sp)
+    addi    a0, sp, L
+    addi    a2, sp, (L + 16)
     call    lantern_app_db_record
-    bnez    a0, 9f
+    ld      t0, (L + 16)(sp)
+    beqz    t0, 8f
+    ld      t1, 8(s6)
+    add     t0, t0, t1
+    sd      t0, 8(s7)
+    mv      a0, s7
+    j       9f
 8:  li      a0, -1
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_work_data
 
 /* <dir>/<the a1 bytes of the name at a0> of the data directory, as a ByteList at a2 of APP_PATH_MAX bytes of room. s2 the name, s3 its length, s4 the ByteList. */
