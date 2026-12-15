@@ -532,7 +532,7 @@ END_FUNCTION lantern_node_lc_published
 # bytes and the message's entry go. s1 the node, s2 the store, s6 the actions; s4 the topic, s7
 # the result.
 LOCAL_FUNCTION lantern_node_lc_validated
-    ENTER 0
+    ENTER 32
     ld      s4, NodeAction_arg(s3)
     li      s7, LIBP2P_IGNORE
     ld      t0, NodeEvent_result(s3)
@@ -562,12 +562,10 @@ LOCAL_FUNCTION lantern_node_lc_validated
     li      a2, 0
     call    lantern_node_ids
 2:  ld      a0, NodeAction_target(s3)
-    call    lantern_node_find_message
-    li      t0, -1
-    beq     a0, t0, 9f
+    NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, L, 9f
     mv      a0, a1
     call    lantern_node_drop_message
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_node_lc_validated
 
 # A NODE_WORK_API_EVENT of the topic a0 with the light client store as state_c, when an entry has the topic.
@@ -924,16 +922,14 @@ END_FUNCTION lantern_node_lc_request
 # the stream in a STREAM_WRITE and a STREAM_CLOSE, or a STREAM_RESET; then the stream goes. s1 the
 # node, s6 the actions; s4 the stream, s5 the chunks' bytes, s7 the event's size.
 LOCAL_FUNCTION lantern_node_lc_served
-    ENTER 0
+    ENTER 32
     ld      a1, NodeAction_data(s3)
     beqz    a1, 1f
     li      a0, NODE_ACT_BYTES_FREE
     li      a2, 0
     call    lantern_node_ids
 1:  ld      a0, NodeAction_target(s3)
-    call    lantern_node_find_stream
-    li      t0, -1
-    beq     a0, t0, 9f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, L, 9f
     mv      s4, a1
     ld      t0, NodeEvent_result(s3)
     bnez    t0, 8f
@@ -959,13 +955,13 @@ LOCAL_FUNCTION lantern_node_lc_served
     call    lantern_node_out_handle
     mv      a0, s4
     call    lantern_node_drop_stream
-9:  LEAVE 0
+9:  LEAVE 32
 8:  li      a0, LIBP2P_EVENT_STREAM_RESET
     ld      a1, NodeStream_handle(s4)
     call    lantern_node_out_handle
     mv      a0, s4
     call    lantern_node_drop_stream
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_node_lc_served
 
 # (lc, event) -> a0: the latest update's fields of a light client work at NodeEvent_index and

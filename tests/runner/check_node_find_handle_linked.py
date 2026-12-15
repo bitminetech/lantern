@@ -24,6 +24,8 @@ MESSAGE = "lantern_node_find_message"
 STREAM = "lantern_node_find_stream"
 PEER = "lantern_node_find_peer"
 CALLS = {
+    "lantern_node_lc_validated": (MESSAGE,),
+    "lantern_node_lc_served": (STREAM,),
     "lantern_node_sidecar_ask": (FREE, FREE),
     "lantern_node_event": (MESSAGE, STREAM, MESSAGE),
     "lantern_node_notice": (OPENING, OPENING, PEER, STREAM, LIST, STREAM, STREAM),
@@ -78,7 +80,9 @@ def wrapper(caller, isa, name):
             before = bytes.fromhex("8565 93858573 a695 8861 2695") + slot.rv_stack_address(out, 12)
             after = slot.rv_load(10, out)
         return out, before, after
-    pos = {"lantern_node_sidecar_ask": (128, 192, 96),
+    pos = {"lantern_node_lc_validated": (32, 96, 0),
+           "lantern_node_lc_served": (32, 96, 0),
+           "lantern_node_sidecar_ask": (128, 192, 96),
            "lantern_node_event": (80, 144, 48),
            "lantern_node_notice": (128, 208, 96),
            "lantern_node_message_status": (16, 32, 16),

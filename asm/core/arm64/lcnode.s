@@ -566,7 +566,7 @@ END_FUNCTION lantern_node_lc_published
  * x25 the result.
  */
 LOCAL_FUNCTION lantern_node_lc_validated
-    ENTER 0
+    ENTER 32
     ldr     x22, [x21, #NodeAction_arg]
     mov     x25, #LIBP2P_IGNORE
     ldr     x9, [x21, #NodeEvent_result]
@@ -599,12 +599,10 @@ LOCAL_FUNCTION lantern_node_lc_validated
     mov     x2, #0
     bl      lantern_node_ids
 2:  ldr     x0, [x21, #NodeAction_target]
-    bl      lantern_node_find_message
-    cmn     x0, #1
-    b.eq    9f
+    NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, L, 9f
     mov     x0, x1
     bl      lantern_node_drop_message
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_node_lc_validated
 
 /* A NODE_WORK_API_EVENT of the topic x0 (arg x1) with the light client store as state_c, when an entry has the topic. */
@@ -967,16 +965,14 @@ END_FUNCTION lantern_node_lc_request
  * the node, x24 the actions; x22 the stream, x25 the chunks' bytes. Locals: L the event's size.
  */
 LOCAL_FUNCTION lantern_node_lc_served
-    ENTER 16
+    ENTER 32
     ldr     x1, [x21, #NodeAction_data]
     cbz     x1, 1f
     mov     x0, #NODE_ACT_BYTES_FREE
     mov     x2, #0
     bl      lantern_node_ids
 1:  ldr     x0, [x21, #NodeAction_target]
-    bl      lantern_node_find_stream
-    cmn     x0, #1
-    b.eq    9f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, L, 9f
     mov     x22, x1
     ldr     x9, [x21, #NodeEvent_result]
     cbnz    x9, 8f
@@ -1001,13 +997,13 @@ LOCAL_FUNCTION lantern_node_lc_served
     bl      lantern_node_out_handle
     mov     x0, x22
     bl      lantern_node_drop_stream
-9:  LEAVE 16
+9:  LEAVE 32
 8:  mov     x0, #LIBP2P_EVENT_STREAM_RESET
     ldr     x1, [x22, #NodeStream_handle]
     bl      lantern_node_out_handle
     mov     x0, x22
     bl      lantern_node_drop_stream
-    LEAVE 16
+    LEAVE 32
 END_FUNCTION lantern_node_lc_served
 
 /*

@@ -523,7 +523,7 @@ END_FUNCTION lantern_node_lc_published
 # bytes and the message's entry go. rbx the node, rbp the store, r15 the actions; r13 the topic,
 # S7 the result.
 LOCAL_FUNCTION lantern_node_lc_validated
-    ENTER 0
+    ENTER 32
     mov     NodeAction_arg(%r12), %r13
     movq    $LIBP2P_IGNORE, S7(%rsp)
     cmpq    $0, NodeEvent_result(%r12)
@@ -555,12 +555,10 @@ LOCAL_FUNCTION lantern_node_lc_validated
     xor     %edx, %edx
     call    lantern_node_ids
 2:  mov     NodeAction_target(%r12), %rdi
-    call    lantern_node_find_message
-    cmp     $-1, %rax
-    je      9f
+    NODE_LOOKUP lantern_node_find_message, Node_messages, NodeMessage__mem, L, 9f
     mov     %rdx, %rdi
     call    lantern_node_drop_message
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_node_lc_validated
 
 # A NODE_WORK_API_EVENT of the topic rdi with the light client store as state_c, when an entry has the topic.
@@ -920,7 +918,7 @@ END_FUNCTION lantern_node_lc_request
 # the stream in a STREAM_WRITE and a STREAM_CLOSE, or a STREAM_RESET; then the stream goes. rbx
 # the node, r15 the actions; r13 the stream, r14 the chunks' bytes, rbp the event's size.
 LOCAL_FUNCTION lantern_node_lc_served
-    ENTER 0
+    ENTER 32
     mov     NodeAction_data(%r12), %rsi
     test    %rsi, %rsi
     jz      1f
@@ -928,9 +926,7 @@ LOCAL_FUNCTION lantern_node_lc_served
     xor     %edx, %edx
     call    lantern_node_ids
 1:  mov     NodeAction_target(%r12), %rdi
-    call    lantern_node_find_stream
-    cmp     $-1, %rax
-    je      9f
+    NODE_LOOKUP lantern_node_find_stream, Node_streams, 0, L, 9f
     mov     %rdx, %r13
     cmpq    $0, NodeEvent_result(%r12)
     jne     8f
@@ -957,13 +953,13 @@ LOCAL_FUNCTION lantern_node_lc_served
     call    lantern_node_out_handle
     mov     %r13, %rdi
     call    lantern_node_drop_stream
-9:  LEAVE 0
+9:  LEAVE 32
 8:  mov     $LIBP2P_EVENT_STREAM_RESET, %edi
     mov     NodeStream_handle(%r13), %rsi
     call    lantern_node_out_handle
     mov     %r13, %rdi
     call    lantern_node_drop_stream
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_node_lc_served
 
 # (lc, event) -> rax: the latest update's fields of a light client work at NodeEvent_index and
