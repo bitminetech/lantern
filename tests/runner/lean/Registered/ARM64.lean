@@ -212,6 +212,8 @@ import Registered.ARM64.lantern_node_payload_retry.Statement
 import Registered.ARM64.lantern_node_payload_retry.Axioms
 import Registered.ARM64.lantern_node_new_block.Statement
 import Registered.ARM64.lantern_node_new_block.Axioms
+import Registered.ARM64.lantern_app_line_hex.Statement
+import Registered.ARM64.lantern_app_line_hex.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

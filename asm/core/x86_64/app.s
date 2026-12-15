@@ -501,33 +501,42 @@ LOCAL_FUNCTION lantern_app_line_u64
     UNFRAME 32
 END_FUNCTION lantern_app_line_u64
 
-/* The hex digits of the rsi bytes at rdi join the log line. Locals: rdi, rsi, then 2 digits. */
+/* Append up to slice.digits hexadecimal characters. The shift alternates
+ * between four and zero, advancing the input after each low nibble. */
 LOCAL_FUNCTION lantern_app_line_hex
-    FRAME 32
-    mov     %rdi, (%rsp)
-    mov     %rsi, 8(%rsp)
-1:  mov     8(%rsp), %rsi
-    test    %rsi, %rsi
-    jz      2f
-    mov     (%rsp), %rdi
-    movzbl  (%rdi), %eax
-    inc     %rdi
-    dec     %rsi
-    mov     %rdi, (%rsp)
-    mov     %rsi, 8(%rsp)
-    ADDRESS %rcx, app_hex_digits
-    mov     %eax, %edx
-    shr     $4, %edx
-    movzbl  (%rcx,%rdx), %edx
-    mov     %dl, 16(%rsp)
-    and     $15, %eax
-    movzbl  (%rcx,%rax), %eax
-    mov     %al, 17(%rsp)
-    lea     16(%rsp), %rdi
-    mov     $2, %esi
-    APP_LINE_TEXT
-    jmp     1b
-2:  UNFRAME 32
+    UNWIND_END_PROLOGUE
+    mov     8(%rsi), %rax
+    mov     (%rdx), %r8
+    mov     $APP_LINE_MAX, %ecx
+    sub     %r8, %rcx
+    cmp     %rcx, %rax
+    cmova   %rcx, %rax
+    test    %rax, %rax
+    jz      9f
+    mov     (%rsi), %rcx
+    add     %rcx, %rdi
+    mov     %rax, %rcx
+    add     %r8, %rcx
+    mov     %rcx, (%rdx)
+    add     %r8, %rdx
+    mov     $4, %ecx
+1:  movzbl  (%rdi), %r8d
+    shr     %cl, %r8
+    and     $15, %r8
+    lea     39(%r8), %rsi
+    cmp     $10, %r8
+    cmovae  %rsi, %r8
+    add     $48, %r8
+    mov     %r8b, 8(%rdx)
+    xor     $4, %rcx
+    mov     %rcx, %r8
+    shr     $2, %r8
+    add     %r8, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_hex
 
 /*
@@ -1286,7 +1295,10 @@ LOCAL_FUNCTION lantern_app_start
     mov     $app_m_head_len, %esi
     APP_LINE_TEXT
     lea     APP_ANCHOR(%rbx), %rdi
-    mov     $32, %esi
+    lea     (APP_LINE + 16)(%rbx), %rdx
+    movq    $0, -32(%rdx)
+    movq    $64, -24(%rdx)
+    lea     -32(%rdx), %rsi
     call    lantern_app_line_hex
     mov     $APP_LOG_INFO, %edi
     call    lantern_app_line_end
@@ -7073,7 +7085,10 @@ LOCAL_FUNCTION lantern_app_loop
     APP_LINE_TEXT
     mov     APP_NODE(%rbx), %rdi
     add     $Node_head_root, %rdi
-    mov     $8, %esi
+    lea     (APP_LINE + 16)(%rbx), %rdx
+    movq    $0, -32(%rdx)
+    movq    $16, -24(%rdx)
+    lea     -32(%rdx), %rsi
     call    lantern_app_line_hex
     ADDRESS %rdi, app_m_finalized
     mov     $app_m_finalized_len, %esi
