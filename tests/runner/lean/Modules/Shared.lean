@@ -16,6 +16,7 @@ import LanternReference.AppConnectionSlot
 import LanternReference.AppDbFile
 import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
+import LanternReference.AppDigits
 import LanternReference.AppDotted
 import LanternReference.AppDvPut
 import LanternReference.AppEngineHandle

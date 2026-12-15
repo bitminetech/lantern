@@ -13,6 +13,7 @@ import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_db_fileImage
 import LanternModels.RISCV64.lantern_app_db_recordImage
 import LanternModels.RISCV64.lantern_app_decimalImage
+import LanternModels.RISCV64.lantern_app_digitsImage
 import LanternModels.RISCV64.lantern_app_dottedImage
 import LanternModels.RISCV64.lantern_app_dv_putImage
 import LanternModels.RISCV64.lantern_app_engine_handleImage
@@ -292,6 +293,9 @@ import LanternProofs.RISCV64.AppConnectionSlot.Replay
 import LanternProofs.RISCV64.AppDecimal
 import LanternProofs.RISCV64.AppDecimal.Program
 import LanternProofs.RISCV64.AppDecimal.Replay
+import LanternProofs.RISCV64.AppDigits
+import LanternProofs.RISCV64.AppDigits.Program
+import LanternProofs.RISCV64.AppDigits.Replay
 import LanternProofs.RISCV64.AppDvPut
 import LanternProofs.RISCV64.AppDvPut.Program
 import LanternProofs.RISCV64.AppDvPut.Replay
@@ -592,6 +596,7 @@ import LanternProofs.RISCV64.lantern_app_db_record.Retire
 import LanternProofs.RISCV64.lantern_app_db_record.Steps
 import LanternProofs.RISCV64.lantern_app_db_record.Witness
 import LanternProofs.RISCV64.lantern_app_decimal.Equal
+import LanternProofs.RISCV64.lantern_app_digits.Equal
 import LanternProofs.RISCV64.lantern_app_dotted.Equal
 import LanternProofs.RISCV64.lantern_app_dv_put.Equal
 import LanternProofs.RISCV64.lantern_app_engine_handle.Equal

@@ -284,12 +284,30 @@ LOCAL_FUNCTION lantern_app_line_start
     ret
 END_FUNCTION lantern_app_line_start
 
-/*
- * The UTC time of the Unix milliseconds x0, as YYYY-MM-DD HH:MM:SS.mmm, in the 23 bytes at
- * x1 (civil_from_days of the days since 1970). A leaf; uses x0-x15 and keeps x30 in x7.
- */
-LOCAL_FUNCTION lantern_app_time_text
+/* Write exactly count decimal digits from right to left. */
+LOCAL_FUNCTION lantern_app_digits
     UNWIND_END_PROLOGUE
+    ldr     x9, [x0]
+    ldr     x12, [x1]
+    mov     x10, #10
+1:  udiv    x14, x9, x10
+    msub    x15, x14, x10, x9
+    add     x15, x15, #48
+    sub     x12, x12, #1
+    add     x0, x2, x12
+    strb    w15, [x0]
+    add     x9, x14, #0
+    cbnz    x12, 1b
+    mov     x0, #LANTERN_OK
+    ret
+END_FUNCTION lantern_app_digits
+
+/* UTC time of the Unix milliseconds as YYYY-MM-DD HH:MM:SS.mmm.
+ * Locals hold out, time of day, year, month, day, digit count, value
+ * and an aligned digit buffer. Copy each field to its byte offset. */
+LOCAL_FUNCTION lantern_app_time_text
+    FRAME 64
+    ldr     x0, [x0]
     MOVQ    x2, 86400000
     udiv    x3, x0, x2                      /* days */
     msub    x4, x3, x2, x0                  /* milliseconds of the day */
@@ -346,53 +364,119 @@ LOCAL_FUNCTION lantern_app_time_text
     strb    w8, [x1, #16]
     mov     w8, #0x2e
     strb    w8, [x1, #19]
-    mov     x15, x1
-    mov     x7, x30                         /* the return: the digits below use bl */
-    add     x1, x15, #4                     /* the digits, each field from its end */
-    mov     x2, #4
-    mov     x0, x11
-    bl      3f
-    add     x1, x15, #7
-    mov     x2, #2
-    mov     x0, x13
-    bl      3f
-    add     x1, x15, #10
-    mov     x2, #2
-    mov     x0, x14
-    bl      3f
+    stp     x1, x4, [sp, #16]
+    stp     x11, x13, [sp, #32]
+    str     x14, [sp, #48]
+    /* year */
+    mov     x9, #4
+    str     x9, [sp, #56]
+    add     x0, sp, #32
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #0]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #1]
+    ldrb    w9, [sp, #74]
+    strb    w9, [x1, #2]
+    ldrb    w9, [sp, #75]
+    strb    w9, [x1, #3]
+    /* month */
+    mov     x9, #2
+    str     x9, [sp, #56]
+    add     x0, sp, #40
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #5]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #6]
+    /* day */
+    mov     x9, #2
+    str     x9, [sp, #56]
+    add     x0, sp, #48
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #8]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #9]
+    /* hours */
+    ldr     x4, [sp, #24]
     MOVQ    x8, 3600000
-    udiv    x0, x4, x8                      /* hours */
+    udiv    x0, x4, x8
     msub    x4, x0, x8, x4
-    add     x1, x15, #13
-    mov     x2, #2
-    bl      3f
+    str     x4, [sp, #24]
+    str     x0, [sp, #64]
+    mov     x9, #2
+    str     x9, [sp, #56]
+    add     x0, sp, #64
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #11]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #12]
+    /* minutes */
+    ldr     x4, [sp, #24]
     MOVQ    x8, 60000
-    udiv    x0, x4, x8                      /* minutes */
+    udiv    x0, x4, x8
     msub    x4, x0, x8, x4
-    add     x1, x15, #16
-    mov     x2, #2
-    bl      3f
-    mov     x8, #1000
-    udiv    x0, x4, x8                      /* seconds */
+    str     x4, [sp, #24]
+    str     x0, [sp, #64]
+    mov     x9, #2
+    str     x9, [sp, #56]
+    add     x0, sp, #64
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #14]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #15]
+    /* seconds */
+    ldr     x4, [sp, #24]
+    MOVQ    x8, 1000
+    udiv    x0, x4, x8
     msub    x4, x0, x8, x4
-    add     x1, x15, #19
-    mov     x2, #2
-    bl      3f
-    mov     x0, x4                          /* milliseconds */
-    add     x1, x15, #23
-    mov     x2, #3
-    bl      3f
-    mov     x30, x7
-    ret
-3:  mov     x9, #10                         /* x2 digits of x0 before x1; a leaf of its own, x30 the return */
-4:  udiv    x10, x0, x9
-    msub    x11, x10, x9, x0
-    add     x11, x11, #0x30
-    strb    w11, [x1, #-1]!
-    mov     x0, x10
-    subs    x2, x2, #1
-    b.ne    4b
-    ret
+    str     x4, [sp, #24]
+    str     x0, [sp, #64]
+    mov     x9, #2
+    str     x9, [sp, #56]
+    add     x0, sp, #64
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #17]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #18]
+    /* milliseconds */
+    mov     x9, #3
+    str     x9, [sp, #56]
+    add     x0, sp, #24
+    add     x1, sp, #56
+    add     x2, sp, #72
+    bl      lantern_app_digits
+    ldr     x1, [sp, #16]
+    ldrb    w9, [sp, #72]
+    strb    w9, [x1, #20]
+    ldrb    w9, [sp, #73]
+    strb    w9, [x1, #21]
+    ldrb    w9, [sp, #74]
+    strb    w9, [x1, #22]
+    mov     x0, #LANTERN_OK
+    UNFRAME 64
 END_FUNCTION lantern_app_time_text
 
 /* Join a directory span, a slash and a name span. Check each length
@@ -601,7 +685,7 @@ LOCAL_FUNCTION lantern_app_line_end
     str     x10, [sp, #16]
     add     x0, sp, #24
     CALL_GLOBAL lantern_shell_time_ms
-    ldr     x0, [sp, #24]
+    add     x0, sp, #24
     ADDQ     x1, x19, APP_LINE + 24
     bl      lantern_app_time_text
     ADDQ     x9, x19, APP_LINE + 24

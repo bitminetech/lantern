@@ -13,6 +13,7 @@ import LanternModels.X86_64.lantern_app_builder_handleImage
 import LanternModels.X86_64.lantern_app_db_fileImage
 import LanternModels.X86_64.lantern_app_db_recordImage
 import LanternModels.X86_64.lantern_app_decimalImage
+import LanternModels.X86_64.lantern_app_digitsImage
 import LanternModels.X86_64.lantern_app_dottedImage
 import LanternModels.X86_64.lantern_app_dv_putImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
@@ -277,6 +278,8 @@ import LanternProofs.X86_64.AppArgPath
 import LanternProofs.X86_64.AppArgPath.Program
 import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
+import LanternProofs.X86_64.AppDigits
+import LanternProofs.X86_64.AppDigits.Program
 import LanternProofs.X86_64.AppDvPut
 import LanternProofs.X86_64.AppDvPut.Program
 import LanternProofs.X86_64.AppHandle
@@ -427,6 +430,7 @@ import LanternProofs.X86_64.lantern_app_db_record.Replay
 import LanternProofs.X86_64.lantern_app_db_record.Steps
 import LanternProofs.X86_64.lantern_app_db_record.Witness
 import LanternProofs.X86_64.lantern_app_decimal.Equal
+import LanternProofs.X86_64.lantern_app_digits.Equal
 import LanternProofs.X86_64.lantern_app_dotted.Equal
 import LanternProofs.X86_64.lantern_app_dv_put.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal

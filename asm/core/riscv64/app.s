@@ -298,27 +298,34 @@ LOCAL_FUNCTION lantern_app_line_start
     ret
 END_FUNCTION lantern_app_line_start
 
-/* a2 digits of a0, before the byte at a1. A leaf; uses a0-a2, t0, t1. */
+/* Write exactly count decimal digits from right to left. */
 LOCAL_FUNCTION lantern_app_digits
     UNWIND_END_PROLOGUE
-    li      t0, 10
-1:  remu    t1, a0, t0
-    divu    a0, a0, t0
-    addi    t1, t1, 0x30
-    addi    a1, a1, -1
-    sb      t1, 0(a1)
-    addi    a2, a2, -1
-    bnez    a2, 1b
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t3, 0(a1)
+    li      t1, 10
+1:  divu    t5, t0, t1
+    mul     t6, t5, t1
+    sub     t6, t0, t6
+    addi    t6, t6, 48
+    addi    t3, t3, -1
+    add     a0, a2, t3
+    sb      t6, 0(a0)
+    mv      t0, t5
+    bnez    t3, 1b
+    li      a0, LANTERN_OK
     ret
+    .option pop
 END_FUNCTION lantern_app_digits
 
-/*
- * The UTC time of the Unix milliseconds a0, as YYYY-MM-DD HH:MM:SS.mmm, in the 23 bytes at
- * a1 (civil_from_days of the days since 1970). Locals: sp+0 out, +8 the milliseconds of the day,
- * +16 year, +24 month, +32 day.
- */
+/* UTC time of the Unix milliseconds as YYYY-MM-DD HH:MM:SS.mmm.
+ * Locals hold out, time of day, year, month, day, digit count, value
+ * and an aligned digit buffer. Copy each field to its byte offset. */
 LOCAL_FUNCTION lantern_app_time_text
-    FRAME 48
+    FRAME 64
+    ld      a0, 0(a0)
     sd      a1, 0(sp)
     li      t0, 86400000
     divu    t1, a0, t0                      # days
@@ -384,53 +391,116 @@ LOCAL_FUNCTION lantern_app_time_text
     sb      t0, 16(a1)
     li      t0, 0x2e
     sb      t0, 19(a1)
-    ld      a0, 16(sp)                      # the digits, each field from its end
-    addi    a1, a1, 4
-    li      a2, 4
+    /* year */
+    li      t0, 4
+    sd      t0, 40(sp)
+    addi    a0, sp, 16
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    ld      a0, 24(sp)
     ld      a1, 0(sp)
-    addi    a1, a1, 7
-    li      a2, 2
+    lbu     t0, 56(sp)
+    sb      t0, 0(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 1(a1)
+    lbu     t0, 58(sp)
+    sb      t0, 2(a1)
+    lbu     t0, 59(sp)
+    sb      t0, 3(a1)
+    /* month */
+    li      t0, 2
+    sd      t0, 40(sp)
+    addi    a0, sp, 24
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    ld      a0, 32(sp)
     ld      a1, 0(sp)
-    addi    a1, a1, 10
-    li      a2, 2
+    lbu     t0, 56(sp)
+    sb      t0, 5(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 6(a1)
+    /* day */
+    li      t0, 2
+    sd      t0, 40(sp)
+    addi    a0, sp, 32
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    ld      t2, 8(sp)                       # hours
+    ld      a1, 0(sp)
+    lbu     t0, 56(sp)
+    sb      t0, 8(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 9(a1)
+    /* hours */
+    ld      t2, 8(sp)
     li      t0, 3600000
     divu    a0, t2, t0
     remu    t2, t2, t0
     sd      t2, 8(sp)
-    ld      a1, 0(sp)
-    addi    a1, a1, 13
-    li      a2, 2
+    sd      a0, 48(sp)
+    li      t0, 2
+    sd      t0, 40(sp)
+    addi    a0, sp, 48
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    ld      t2, 8(sp)                       # minutes
+    ld      a1, 0(sp)
+    lbu     t0, 56(sp)
+    sb      t0, 11(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 12(a1)
+    /* minutes */
+    ld      t2, 8(sp)
     li      t0, 60000
     divu    a0, t2, t0
     remu    t2, t2, t0
     sd      t2, 8(sp)
-    ld      a1, 0(sp)
-    addi    a1, a1, 16
-    li      a2, 2
+    sd      a0, 48(sp)
+    li      t0, 2
+    sd      t0, 40(sp)
+    addi    a0, sp, 48
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    ld      t2, 8(sp)                       # seconds
+    ld      a1, 0(sp)
+    lbu     t0, 56(sp)
+    sb      t0, 14(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 15(a1)
+    /* seconds */
+    ld      t2, 8(sp)
     li      t0, 1000
     divu    a0, t2, t0
     remu    t2, t2, t0
     sd      t2, 8(sp)
-    ld      a1, 0(sp)
-    addi    a1, a1, 19
-    li      a2, 2
+    sd      a0, 48(sp)
+    li      t0, 2
+    sd      t0, 40(sp)
+    addi    a0, sp, 48
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    ld      a0, 8(sp)                       # milliseconds
     ld      a1, 0(sp)
-    addi    a1, a1, 23
-    li      a2, 3
+    lbu     t0, 56(sp)
+    sb      t0, 17(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 18(a1)
+    /* milliseconds */
+    li      t0, 3
+    sd      t0, 40(sp)
+    addi    a0, sp, 8
+    addi    a1, sp, 40
+    addi    a2, sp, 56
     call    lantern_app_digits
-    UNFRAME 48
+    ld      a1, 0(sp)
+    lbu     t0, 56(sp)
+    sb      t0, 20(a1)
+    lbu     t0, 57(sp)
+    sb      t0, 21(a1)
+    lbu     t0, 58(sp)
+    sb      t0, 22(a1)
+    li      a0, LANTERN_OK
+    UNFRAME 64
 END_FUNCTION lantern_app_time_text
 
 /* Join a directory span, a slash and a name span. Check each length
@@ -656,7 +726,7 @@ LOCAL_FUNCTION lantern_app_line_end
     sd      t0, 0(sp)
     addi    a0, sp, 8
     CALL_GLOBAL lantern_shell_time_ms
-    ld      a0, 8(sp)
+    addi    a0, sp, 8
     ADDQ    a1, s1, (APP_LINE + 24)
     call    lantern_app_time_text
     ADDQ    a1, s1, (APP_LINE + 24)

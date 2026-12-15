@@ -53,7 +53,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_db_state`](#function-lantern_app_db_state): writes anchor.ssz from a NODE_ACT_DB_STATE.
 - [`lantern_app_db_write`](#function-lantern_app_db_write): writes the record of a NODE_ACT_DB_APPEND at the end of its segment file.
 - [`lantern_app_decimal`](#function-lantern_app_decimal): reads a decimal number of an option.
-- [`lantern_app_digits`](#function-lantern_app_digits): writes a number's decimal digits before a byte.
+- [`lantern_app_digits`](#function-lantern_app_digits): writes a fixed-width unsigned decimal number.
 - [`lantern_app_discv5`](#function-lantern_app_discv5): runs a discv5 step and its actions.
 - [`lantern_app_dotted`](#function-lantern_app_dotted): reads a dotted IPv4 address of an endpoint.
 - [`lantern_app_dup`](#function-lantern_app_dup): copies bytes into new memory.
@@ -2133,43 +2133,53 @@ lantern_app_decimal(text, count, out) -> status
 
 ## Function `lantern_app_digits`
 
-Writes a number's decimal digits before a byte.
+Writes a fixed-width unsigned decimal number.
 
 ### Signature
 
 ```
-lantern_app_digits(value, end, count)
+lantern_app_digits(value, count, digits)
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `value` | input | u64 in a register |
-| `end` | output | the byte after the digits |
-| `count` | input | u64 in a register: the digits |
+| `value` | input | u64 |
+| `count` | input | positive u64 |
+| `digits` | output | `count` bytes |
+
+### Caller must
+
+- Supply a positive count and a nonwrapping output range of that many bytes disjoint from both inputs. Each buffer starts at an eight-byte boundary. The input words may overlap.
 
 ### Function does
 
-- Writes `count` decimal digits of `value`, the last just before `end`.
+- Writes the rightmost `count` decimal digits of `value` in reading order. Pads on the left with ASCII zeros if needed.
+- Returns `LANTERN_OK`.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Appends a terminator, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_app_digits`, local to its object. Only x86-64 and RISC-V have it.
+- Symbol: `lantern_app_digits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Only x86-64 and RISC-V have it.
-- Registers it changes, on x86-64 and RISC-V: rax, rcx, rdx, rsi, r8; a0 to a2, t0, t1.
-- Argument order: `value`, `end`, `count`.
+- Argument order: `value`, `count`, `digits`.
+
+### Reference
+
+- [ETHLIB JSON integer rendering with fixed-width fields](../../lean/Reference/LanternReference/AppDigits.lean)
+
+### Proofs
+
+- `equal` covers zero padding, truncation, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_digits/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_digits/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_digits/Statement.lean).
 
 ## Function `lantern_app_discv5`
 
@@ -5191,28 +5201,26 @@ lantern_app_time_text(ms, out)
 
 | Name | Role | Type |
 |---|---|---|
-| `ms` | input | u64 in a register: Unix milliseconds |
+| `ms` | input | u64 Unix milliseconds |
 | `out` | output | 23 bytes |
 
 ### Function does
 
-- Writes YYYY-MM-DD HH:MM:SS.mmm of the UTC time, with civil_from_days of the days since 1970.
+- Writes YYYY-MM-DD HH:MM:SS.mmm of the UTC time, with civil_from_days of the days since 1970. Calls `lantern_app_digits` for each of the seven fields and returns `LANTERN_OK`.
 
 ### Function never
 
-- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 0 bytes on ARM64, 64 bytes on RISC-V.
+- Stack of its own: 80 bytes on each ISA (return address included on x86-64). The digit calls use an additional 8 bytes on x86-64.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_time_text`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On ARM64 it is a leaf that changes x0 to x15 and keeps x30 in x7.
 - Argument order: `ms`, `out`.
 
 ## Function `lantern_app_unmap`
