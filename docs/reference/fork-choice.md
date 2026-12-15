@@ -463,7 +463,7 @@ lantern_get_ancestor(store, node, slot, out) -> status
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own on each ISA is 64 bytes before Gloas and 16 bytes on Gloas, including the return address on x86-64.
 
 ### ABI
 
@@ -769,7 +769,7 @@ lantern_on_block(store, signed_block, state, options, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own including return address on x86-64 is 480 bytes on x86-64, 416 bytes on ARM64 and 464 bytes on RISC-V before Gloas. For Gloas it is 512 bytes on x86-64, 448 bytes on ARM64 and 496 bytes on RISC-V.
+- Stack of its own including return address on x86-64 is 480 bytes on x86-64, 448 bytes on ARM64 and 464 bytes on RISC-V before Gloas. For Gloas it is 512 bytes on x86-64, 480 bytes on ARM64 and 496 bytes on RISC-V.
 - Scratch: that of lantern_state_transition, and S(2) with n the node count of the store, for get_head; gloas: S(4) for get_head.
 - Gloas: one more list of L(n) at the end, with n the validators of `state` before the block, for the members of the committees; and at least S(4) of them, for lantern_boost_committee. The store has a `StoreValidator` entry for each of those validators.
 
@@ -1560,50 +1560,66 @@ lantern_verify_data_column_sidecar_kzg_proofs(sidecar, bid, settings, scratch, o
 
 ## Function `lantern_ancestor`
 
-get_ancestor of a node, as a node.
+Find the first node on the parent path at or before the requested slot.
 
 ### Signature
 
 ```
-lantern_ancestor(store, node, slot) -> (status, ancestor)
+lantern_ancestor(store, node, slot, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](#type-store) |
-| `node` | input | u64 in a register: a ForkChoiceNode |
-| `slot` | input | u64 in a register |
+| `store` | input | [Store](#type-store) |
+| `node` | input | Two u64 words holding a live node index and payload status |
+| `slot` | input | u64 |
+| `out` | output | Two u64 words holding the ancestor index and payload status |
 
 ### Returns
 
-- `LANTERN_OK`: the second value is the node of get_ancestor(store, node, slot).
-- `LANTERN_INVALID_UNKNOWN_BLOCK`: a parent on the way is not in the store.
+- `LANTERN_OK` when the walk reaches a node at or before the requested slot.
+- `LANTERN_INVALID_UNKNOWN_BLOCK` if a required parent is missing. The output stays unchanged.
+
+### Caller must
+
+- Supply borrowed, readable inputs and a writable output disjoint from all inputs. Each pointer is 8-byte aligned and its range fits in the address space.
+- Supply a Store whose byte extent covers all `n` live entries starting at offset 2224, with the preset's stride. The header gives that extent, offset and count.
+- Use an earlier index for each live parent and the all-ones word for a missing parent.
+- Use status 0, 1 or 2 for the node and each inherited payload. Before Gloas supply 2 (pending) for the node.
 
 ### Function does
 
-- Gloas: takes the node's payload status in x7, r9 or t2 and leaves the ancestor's there: the `parent_payload` of its child on the walk, or the status it took when the node itself is the answer.
+- Follow parent indices while the current slot exceeds the request.
+- Preserve the input status on an immediate hit. Otherwise return the last child's parent payload on Gloas and pending on earlier forks.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Writes outside the output or retains a pointer.
+- Calls a function or the OS.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- For `n` live entries the step bounds are `8*n+9` on x86-64, `8*n+10` on ARM64 and `7*n+11` on RISC-V.
+- The stack uses 8 bytes on x86-64 for the return address and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_ancestor`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64: x0, x1, x3 to x7, x16.
-- Argument order: `store`, `node`, `slot`.
+- The core ABI in section 6 uses four pointers in the order `store`, `node`, `slot`, `out`.
+- The status returns in rax, x0 or a0.
+
+### Reference
+
+- [Ancestor.spec](../../lean/Reference/LanternReference/Ancestor.lean) models the indexed walk. The `corresponds` theorem proves agreement with pinned ETHLIB `Store.getAncestor` for stores satisfying the root, slot and parent correspondence in `Represents`.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_ancestor/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_ancestor/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_ancestor/Statement.lean) cover the result, ABI, frame, accesses, stack, effects and termination. Each registration also checks both traces and non-vacuity.
+- The path depends on public inputs. The loader supplies the linked bytes and the ISA profile.
+- [Linked checks](../../tests/runner/check_ancestor_linked.py) bind the leaf and the public caller's fork-specific adapter. [Vectors](../../tests/runner/ancestor.c) exercise both presets across all forks.
 
 ## Function `lantern_attestation_score`
 
@@ -1785,7 +1801,7 @@ lantern_checkpoint_block(store, node, epoch) -> (status, checkpoint)
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own is 64 bytes on each ISA, including the return address on x86-64.
 
 ### ABI
 

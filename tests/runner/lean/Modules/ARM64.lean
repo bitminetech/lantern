@@ -3,6 +3,7 @@ import LanternModels.ARM64
 import LanternModels.ARM64.lantern_add_deltasImage
 import LanternModels.ARM64.lantern_add_flagImage
 import LanternModels.ARM64.lantern_all_zeroImage
+import LanternModels.ARM64.lantern_ancestorImage
 import LanternModels.ARM64.lantern_api_builder_statusImage
 import LanternModels.ARM64.lantern_api_pending_kindImage
 import LanternModels.ARM64.lantern_app_api_slotImage
@@ -220,6 +221,7 @@ import LanternModels.ARM64.lantern_xorImage
 import LanternModels.ARM64.lantern_zeroImage
 import LanternModels.ARM64.lantern_zero_deltasImage
 import LanternProofs.ARM64.AddDeltas
+import LanternProofs.ARM64.Ancestor
 import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppDecimal
 import LanternProofs.ARM64.AppHandle
@@ -287,6 +289,7 @@ import LanternProofs.ARM64.lantern_add_flag.Equal
 import LanternProofs.ARM64.lantern_all_zero.Equal
 import LanternProofs.ARM64.lantern_all_zero.Execution
 import LanternProofs.ARM64.lantern_all_zero.Replay
+import LanternProofs.ARM64.lantern_ancestor.Equal
 import LanternProofs.ARM64.lantern_api_builder_status.Equal
 import LanternProofs.ARM64.lantern_api_builder_status.Execution
 import LanternProofs.ARM64.lantern_api_builder_status.Placement

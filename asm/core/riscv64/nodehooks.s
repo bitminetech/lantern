@@ -272,8 +272,7 @@ SPEC_FUNCTION node_payload_attributes
     addi    a2, a2, -1
 12: mv      a0, s1
     ld      a1, NodePrepare_head(s2)
-    li      t2, PAYLOAD_STATUS_PENDING
-    call    lantern_ancestor
+    ANCESTOR_AT (L + 128 + PREPARE_REQUESTS_ROOM)
     bnez    a0, 4f                          # an ancestor before the store: no preferences
     NODE    t0, s1, a1
     addi    t5, sp, L + SeenRoot_root

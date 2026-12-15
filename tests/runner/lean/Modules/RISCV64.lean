@@ -3,6 +3,7 @@ import LanternModels.RISCV64
 import LanternModels.RISCV64.lantern_add_deltasImage
 import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
+import LanternModels.RISCV64.lantern_ancestorImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_api_slotImage
@@ -222,6 +223,9 @@ import LanternModels.RISCV64.lantern_zero_deltasImage
 import LanternProofs.RISCV64.AddDeltas
 import LanternProofs.RISCV64.AddDeltas.Program
 import LanternProofs.RISCV64.AddDeltas.Replay
+import LanternProofs.RISCV64.Ancestor
+import LanternProofs.RISCV64.Ancestor.Program
+import LanternProofs.RISCV64.Ancestor.Replay
 import LanternProofs.RISCV64.AppConnectionSlot
 import LanternProofs.RISCV64.AppConnectionSlot.Program
 import LanternProofs.RISCV64.AppConnectionSlot.Replay
@@ -393,6 +397,7 @@ import LanternProofs.RISCV64.lantern_all_zero.Execution
 import LanternProofs.RISCV64.lantern_all_zero.Fetch
 import LanternProofs.RISCV64.lantern_all_zero.Replay
 import LanternProofs.RISCV64.lantern_all_zero.Retire
+import LanternProofs.RISCV64.lantern_ancestor.Equal
 import LanternProofs.RISCV64.lantern_api_builder_status.Equal
 import LanternProofs.RISCV64.lantern_api_builder_status.Execution
 import LanternProofs.RISCV64.lantern_api_builder_status.Fetch

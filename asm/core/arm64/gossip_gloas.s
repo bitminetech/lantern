@@ -610,8 +610,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     csel    x2, x2, xzr, hs
     mov     x0, x20
     mov     x1, x28
-    mov     x7, #PAYLOAD_STATUS_PENDING
-    bl      lantern_ancestor
+    ANCESTOR_AT (L + 352)
     cbnz    x0, 6f
     NODE    x9, x20, x1
     add     x14, sp, #(L + 128 + SeenRoot_root)

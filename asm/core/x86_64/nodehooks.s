@@ -277,8 +277,7 @@ SPEC_FUNCTION node_payload_attributes
     adc     $0, %rdx
     mov     %rbx, %rdi
     mov     NodePrepare_head(%rbp), %rsi
-    mov     $PAYLOAD_STATUS_PENDING, %r9d
-    call    lantern_ancestor
+    ANCESTOR_AT (L + 128 + PREPARE_REQUESTS_ROOM)
     test    %rax, %rax
     jnz     4f                              # an ancestor before the store: no preferences
     NODE    %rcx, %rbx, %rdx

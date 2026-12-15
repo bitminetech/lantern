@@ -266,8 +266,7 @@ SPEC_FUNCTION node_payload_attributes
     csel    x2, x2, xzr, hs
     mov     x0, x19
     ldr     x1, [x20, #NodePrepare_head]
-    mov     x7, #PAYLOAD_STATUS_PENDING
-    bl      lantern_ancestor
+    ANCESTOR_AT (L + 128 + PREPARE_REQUESTS_ROOM + 16)
     cbnz    x0, 4f                          /* an ancestor before the store: no preferences */
     NODE    x9, x19, x1
     add     x14, sp, #(L + SeenRoot_root)

@@ -598,8 +598,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     addi    a2, a2, -1
 13: mv      a0, s2
     mv      a1, s10
-    li      t2, PAYLOAD_STATUS_PENDING
-    call    lantern_ancestor
+    ANCESTOR_AT (L + 352)
     bnez    a0, 6f
     NODE    t0, s2, a1
     addi    t5, sp, L + 128 + SeenRoot_root

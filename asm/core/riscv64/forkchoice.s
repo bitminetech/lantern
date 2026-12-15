@@ -156,40 +156,65 @@ LOCAL_FUNCTION lantern_find_node
     ROOT_LOOKUP
 END_FUNCTION lantern_find_node
 
-/*
- * a0 = status, a1 = get_ancestor(store a0, node a1, slot a2); gloas: t2 the payload status of node a1 in,
- * of the ancestor out (the parent's status is the child's parent_payload). A leaf; uses a3-a5, t0, t1; gloas t2.
- */
+/* An index and payload status occupy two words, including PENDING before Gloas. */
 LOCAL_FUNCTION lantern_ancestor
     UNWIND_END_PROLOGUE
-    ld      a3, Store_blocks(a0)
-    add     a3, a0, a3
+    .option push
+    .option norvc
+    ld      a6, Store_blocks(a0)
+    add     a6, a0, a6
+    ld      t2, 8(a1)
+    ld      a1, 0(a1)
+    ld      a2, 0(a2)
     li      a4, BlockNode__mem
     li      t0, -1
 1:  mul     a5, a1, a4
-    add     a5, a3, a5
+    add     a5, a6, a5
     ld      t1, BlockNode_slot(a5)
     bgeu    a2, t1, 2f
 .if FORK >= FORK_GLOAS
-    ld      t2, BlockNode_parent_payload(a5)        # get_parent_payload_status
+    ld      t2, BlockNode_parent_payload(a5)
+.else
+    li      t2, PAYLOAD_STATUS_PENDING
 .endif
-    ld      a1, BlockNode_parent(a5)        # the parent, when it is in the store
+    ld      a1, BlockNode_parent(a5)
     bne     a1, t0, 1b
     li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
     ret
-2:  li      a0, LANTERN_OK
+2:  sd      a1, 0(a3)
+    sd      t2, 8(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_ancestor
 
-/* a0 = status, a1 = the node of get_checkpoint_block(store a0, node a1, epoch a2). A leaf. */
+/* Use 40 bytes of caller locals for two node values and a slot. */
+
+.macro ANCESTOR_AT base
+    sd      a1, (\base)(sp)
+    li      t2, PAYLOAD_STATUS_PENDING
+    sd      t2, (\base + 8)(sp)
+    sd      a2, (\base + 16)(sp)
+    addi    a1, sp, (\base)
+    addi    a2, sp, (\base + 16)
+    addi    a3, sp, (\base + 24)
+    call    lantern_ancestor
+    bnez    a0, 91f
+    ld      a1, (\base + 24)(sp)
+    ld      t2, (\base + 32)(sp)
+91:
+.endm
+
+/* The checkpoint walk starts at the pending node. */
 LOCAL_FUNCTION lantern_checkpoint_block
-    UNWIND_END_PROLOGUE
+    FRAME 48
     srli    a3, a2, (64 - LOG2_SLOTS_PER_EPOCH)     # compute_start_slot_at_epoch(epoch) fits
     bnez    a3, 9f
     slli    a2, a2, LOG2_SLOTS_PER_EPOCH
-    j       lantern_ancestor
+    ANCESTOR_AT 0
+    j       8f
 9:  li      a0, LANTERN_INVALID_OVERFLOW
-    ret
+8:  UNFRAME 48
 END_FUNCTION lantern_checkpoint_block
 
 SPEC_LEAF get_current_slot
@@ -210,21 +235,21 @@ SPEC_LEAF get_current_store_epoch
 SPEC_END get_current_store_epoch
 
 SPEC_FUNCTION get_ancestor
-    FRAME 16
-    sd      a3, F(sp)
 .if FORK >= FORK_GLOAS
-    ld      t2, 8(a1)                       # the node's payload status
-.endif
+    FRAME 0
+    call    lantern_ancestor
+    UNFRAME 0
+.else
+    FRAME 48
+    sd      a3, 40(sp)
     ld      a1, 0(a1)
     ld      a2, 0(a2)
-    call    lantern_ancestor
+    ANCESTOR_AT 0
     bnez    a0, 1f
-    ld      a3, F(sp)
+    ld      a3, 40(sp)
     sd      a1, 0(a3)
-.if FORK >= FORK_GLOAS
-    sd      t2, 8(a3)
+1:  UNFRAME 48
 .endif
-1:  UNFRAME 16
 SPEC_END get_ancestor
 
 /* Locals: F store, F+8 out, F+16 epoch. */
@@ -863,8 +888,7 @@ LOCAL_FUNCTION lantern_weight
     mv      a1, s5
     NODE    t0, s1, s2
     ld      a2, BlockNode_slot(t0)
-    li      t2, PAYLOAD_STATUS_PENDING
-    call    lantern_ancestor
+    ANCESTOR_AT (L)
     bnez    a0, 7f
     bne     a1, s2, 6f
     li      t0, PAYLOAD_STATUS_PENDING
@@ -917,7 +941,7 @@ LOCAL_FUNCTION lantern_weight
     NODE    t0, s1, s2
     ld      a2, BlockNode_slot(t0)
     mv      a0, s1
-    call    lantern_ancestor
+    ANCESTOR_AT (L)
     bnez    a0, 7f
     bne     a1, s2, 6f
     addi    a0, s1, Store_balances_total
@@ -3218,7 +3242,7 @@ SPEC_FUNCTION on_block
     mv      a0, s1                          # head_dependent_root
     ld      a1, (L + 48)(sp)
     mv      a2, s10
-    call    lantern_ancestor
+    ANCESTOR_AT (L + ON_BLOCK_LOCALS)
     bnez    a0, 6f
     sd      a1, (L + 288)(sp)
     ld      t1, (Store_blocks + 8)(s1)      # block_dependent_root: the new node, or an ancestor of its parent
@@ -3227,7 +3251,7 @@ SPEC_FUNCTION on_block
     mv      a0, s1
     mv      a1, s9
     mv      a2, s10
-    call    lantern_ancestor
+    ANCESTOR_AT (L + ON_BLOCK_LOCALS)
     bnez    a0, 6f
     mv      t1, a1
 41: ld      t0, (L + 288)(sp)

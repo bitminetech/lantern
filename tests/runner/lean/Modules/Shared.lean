@@ -2,6 +2,7 @@
 import LanternReference.AddDeltas
 import LanternReference.AddFlag
 import LanternReference.AllZero
+import LanternReference.Ancestor
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
 import LanternReference.AppApiSlot

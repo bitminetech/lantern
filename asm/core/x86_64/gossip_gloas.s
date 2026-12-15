@@ -629,8 +629,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     adc     $0, %rdx
     mov     %rbp, %rdi
     mov     S10(%rsp), %rsi
-    mov     $PAYLOAD_STATUS_PENDING, %r9d
-    call    lantern_ancestor
+    ANCESTOR_AT (L + 352)
     test    %rax, %rax
     jnz     6f
     NODE    %rcx, %rbp, %rdx
