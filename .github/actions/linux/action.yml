@@ -1,0 +1,160 @@
+name: Lantern linux
+description: Run the linux checks
+inputs:
+  isa:
+    description: Matrix isa
+    required: true
+  fork:
+    description: Matrix fork
+    required: true
+  qemu:
+    description: Matrix qemu
+    required: true
+runs:
+  using: composite
+  steps:
+      - if: inputs.qemu != ''
+        shell: bash --noprofile --norc -e {0}
+        run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - name: Run the shell test
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          chmod +x build/linux-${{ inputs.isa }}/shell-test
+          ${{ inputs.qemu }} build/linux-${{ inputs.isa }}/shell-test "$RUNNER_TEMP"
+      - name: Run the binary
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          chmod +x build/linux-${{ inputs.isa }}/lantern-minimal
+          tests/app/start.sh "${{ inputs.qemu }}" build/linux-${{ inputs.isa }}/lantern-minimal vectors/network
+      - if: inputs.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: app-fork-reference, path: '${{ runner.temp }}/app-fork-reference' }
+      - name: Replay the App fork vectors through the linked leaf
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=linux-${{ inputs.isa }}
+          vectors="$RUNNER_TEMP/app-fork-reference"
+          (cd "$vectors" && sha256sum -c SHA256SUMS)
+          sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
+          chmod +x "build/$target"/lantern-{mainnet,minimal}
+          python3 -I tests/runner/app_fork_start.py "$target"
+      - name: Run direct pubkey cache-size vectors
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/pubkey_cache_size.py run linux-${{ inputs.isa }} --fork ${{ inputs.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/pubkey_cache_init.py run linux-${{ inputs.isa }} --fork ${{ inputs.fork }}
+      - name: Run direct committee cache-size vectors
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/committee_cache_size.py run linux-${{ inputs.isa }} --fork ${{ inputs.fork }}
+      - name: Committee cache-init ABI vectors
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/committee_cache_init.py run linux-${{ inputs.isa }} --fork ${{ inputs.fork }}
+      - name: Run direct pending builder balance vectors
+        if: inputs.fork == 'gloas'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=linux-${{ inputs.isa }}
+          sh tests/runner/pending_builder_balance.sh run "$target"
+          python3 -I tests/runner/check_pending_builder_balance_linked.py "$target" --run-mapped "build/$target/pending-builder-balance-bindings.jsonl"
+      - name: Run Bellatrix all-zero caller and mapped vectors
+        if: inputs.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/all_zero_bellatrix.sh run linux-${{ inputs.isa }}
+      - name: Run the Node slot callers through the Bellatrix producer
+        if: inputs.fork == 'bellatrix'
+        shell: bash
+        run: |
+          chmod +x build/linux-${{ inputs.isa }}/runner-minimal-bellatrix*
+          QEMU="${{ inputs.qemu }}" tests/runner/run.sh build/linux-${{ inputs.isa }} vectors \
+            minimal-bellatrix-node-produce.bin | tee "$RUNNER_TEMP/node-slot-producer.txt"
+          grep -Fx 'FUNCTION lantern_node_run PASS' "$RUNNER_TEMP/node-slot-producer.txt"
+      - name: Run Bellatrix merge-complete mapped vectors
+        if: inputs.fork == 'bellatrix'
+        shell: bash
+        run: sh tests/runner/is_merge_transition_complete.sh run linux-${{ inputs.isa }}
+      - name: Run guarded zero leaf ABI vectors
+        if: inputs.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_leaf.sh run linux-${{ inputs.isa }}
+      - name: Run guarded zero-deltas and scratch rounding vectors
+        if: inputs.fork == 'phase0'
+        shell: bash
+        run: sh tests/runner/zero_deltas.sh run linux-${{ inputs.isa }}
+      - name: Run direct database sizing vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/db_size.py run linux-${{ inputs.isa }}
+      - if: inputs.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Run the database layout body and both native callers
+        if: inputs.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        shell: bash
+        run: |
+          target=linux-${{ inputs.isa }}
+          python3 -I tests/runner/db_layout.py run "$target" \
+            --report "build/$target/db-layout-bindings.jsonl" --bodies "build/$target/db-layout-bodies"
+      - name: Run Seen sizing vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/seen_size.py run linux-${{ inputs.isa }}
+      - name: Run Node sizing vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/node_size.py run linux-${{ inputs.isa }}
+      - if: inputs.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: node-builders-vectors, path: '${{ runner.temp }}/node-builders-reference' }
+      - name: Run direct and mapped Node builder vectors
+        if: inputs.fork == 'phase0'
+        env:
+          NODE_BUILDERS_VECTOR_DIR: ${{ runner.temp }}/node-builders-reference
+        shell: bash
+        run: |
+          target=linux-${{ inputs.isa }}
+          (cd "$NODE_BUILDERS_VECTOR_DIR" && sha256sum -c SHA256SUMS)
+          bash -eo pipefail tests/runner/ci_run.sh "$target"
+      - name: Run direct and mapped Node pending vectors
+        if: inputs.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ inputs.isa }}
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
+      - name: Run guarded histogram observation vectors
+        if: inputs.fork == 'phase0'
+        shell: bash
+        run: |
+          target=linux-${{ inputs.isa }}
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
+      - name: Run direct Gloas builder bid-limit vectors
+        if: inputs.fork == 'gloas'
+        shell: bash
+        run: sh tests/runner/get_builder_bid_limit.sh run linux-${{ inputs.isa }}
+      - name: Run direct Gloas SHA-at vectors
+        if: inputs.fork == 'gloas'
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/sha256_at.py run linux-${{ inputs.isa }}
+      - name: Run direct Phase 0 genesis sizing vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: python3 -I tests/runner/genesis_size.py run linux-${{ inputs.isa }}
+      - name: Run vectors
+        env:
+          LANTERN_FUZZ: 100
+          LANTERN_FUZZ_SEED: ${{ github.run_number }}
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          set -o pipefail
+          chmod +x build/linux-${{ inputs.isa }}/runner-*
+          QEMU="${{ inputs.qemu }}" tests/runner/run.sh build/linux-${{ inputs.isa }} vectors \
+            | tee results-linux-${{ inputs.isa }}-${{ inputs.fork }}.txt

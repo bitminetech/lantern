@@ -1,0 +1,361 @@
+name: Lantern macos
+description: Run the macos checks
+inputs:
+  isa:
+    description: Matrix isa
+    required: true
+  fork:
+    description: Matrix fork
+    required: true
+runs:
+  using: composite
+  steps:
+      - name: Run vectors
+        env:
+          LANTERN_FUZZ: 100
+          LANTERN_FUZZ_SEED: ${{ github.run_number }}
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          set -o pipefail
+          tests/runner/run.sh build/macos-${{ inputs.isa }} vectors | tee results-macos-${{ inputs.isa }}-${{ inputs.fork }}.txt
+      - if: inputs.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: app-fork-reference, path: '${{ runner.temp }}/app-fork-reference' }
+      - name: Replay the App fork vectors through the linked leaf
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          vectors="$RUNNER_TEMP/app-fork-reference"
+          (cd "$vectors" && shasum -a 256 -c SHA256SUMS)
+          sh tests/runner/app_fork.sh bind "$target" --nm "$(xcrun --find llvm-nm)" >"build/$target/app-fork-bindings.jsonl"
+          sh tests/runner/app_fork.sh build "$target"
+          sh tests/runner/node_fork.sh bind "$target" --nm "$(xcrun --find llvm-nm)"
+          sh tests/runner/app_fork.sh run "$target" "$vectors/vectors.txt"
+          sh tests/runner/node_fork.sh run "$target" "$vectors/vectors.txt"
+      - name: Bind the zero leaf and run guarded ABI vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_zero_linked.py "$target" --nm nm --bodies "build/$target" >"build/$target/zero-bindings.jsonl"
+          sh tests/runner/zero_leaf.sh build "$target"
+          sh tests/runner/zero_leaf.sh run "$target"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/zero-bindings.jsonl
+      - name: Bind and run guarded zero-deltas and scratch rounding vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_zero_deltas_linked.py "$target" --nm nm --bodies "build/$target" >"build/$target/zero-deltas-bindings.jsonl"
+          python3 -I tests/runner/check_app_scratch_rounding.py "$target" --nm nm --bodies "build/$target" >"build/$target/app-scratch-bindings.jsonl"
+          sh tests/runner/zero_deltas.sh build "$target"
+          sh tests/runner/zero_deltas.sh run "$target"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: zero-deltas-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/zero-deltas-bindings.jsonl
+            build/macos-${{ inputs.isa }}/app-scratch-bindings.jsonl
+      - name: Bind Bellatrix all-zero code and run caller and mapped vectors
+        if: inputs.fork == 'bellatrix'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_all_zero_linked.py "$target" --nm nm --objdump "$(xcrun --find llvm-objdump)" --bodies "build/$target" >"build/$target/all-zero-bellatrix-bindings.jsonl"
+          sh tests/runner/all_zero_bellatrix.sh build "$target"
+          sh tests/runner/all_zero_bellatrix.sh run "$target"
+      - if: inputs.fork == 'bellatrix'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: all-zero-bellatrix-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/all-zero-bellatrix-bindings.jsonl
+      - name: Bind the Bellatrix merge-complete code and run mapped vectors
+        if: inputs.fork == 'bellatrix'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          out="build/$target/merge-transition-complete"
+          mkdir -p "$out"
+          python3 -I tests/runner/check_is_merge_transition_complete_linked.py "$target" --nm nm \
+            --objdump "$(xcrun --find llvm-objdump)" --bodies "$out" \
+            --placement-proof "$out/placement.lean" >"$out/bindings.jsonl"
+          python3 -I tests/generator/direct/is_merge_transition_complete.py "$out/vectors.txt"
+          sh tests/runner/is_merge_transition_complete.sh build "$target"
+          sh tests/runner/is_merge_transition_complete.sh run "$target"
+      - if: inputs.fork == 'bellatrix'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: merge-transition-complete-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/merge-transition-complete/bindings.jsonl
+            build/macos-${{ inputs.isa }}/merge-transition-complete/placement.lean
+      - name: Bind the Phase 0 genesis sizing code and run direct and mapped vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          bodies="$RUNNER_TEMP/genesis-size-bodies"
+          python3 -I tests/runner/check_genesis_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"build/$target/genesis-size-bindings.jsonl"
+          python3 -I tests/runner/genesis_size.py build "$target"
+          python3 -I tests/runner/genesis_size.py run "$target"
+          python3 -I tests/runner/genesis_size.py mapped "build/$target/genesis-size-bindings.jsonl" "$bodies"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: genesis-size-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/genesis-size-bindings.jsonl
+      - name: Bind the database sizing code and run direct and mapped vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          bodies="$RUNNER_TEMP/db-size-bodies"
+          python3 -I tests/runner/check_db_size_linked.py "$target" --nm nm --runners --bodies "$bodies" >"build/$target/db-size-bindings.jsonl"
+          python3 -I tests/runner/db_size.py build "$target"
+          python3 -I tests/runner/db_size.py run "$target"
+          python3 -I tests/runner/db_size.py mapped "build/$target/db-size-bindings.jsonl" "$bodies"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-size-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/db-size-bindings.jsonl
+      - if: inputs.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: db-layout-reference, path: '${{ runner.temp }}/db-layout-reference' }
+      - name: Bind and run the database layout body and both native callers
+        if: inputs.fork == 'phase0'
+        env:
+          DB_LAYOUT_VECTOR_FILE: ${{ runner.temp }}/db-layout-reference/vectors.csv
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          bodies="$RUNNER_TEMP/db-layout-bodies"
+          report="build/$target/db-layout-bindings.jsonl"
+          python3 -I tests/runner/check_db_layout_linked.py "$target" --nm nm --runners --bodies "$bodies" >"$report"
+          python3 -I tests/runner/db_layout.py build "$target"
+          python3 -I tests/runner/db_layout.py run "$target" --report "$report" --bodies "$bodies"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: db-layout-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/db-layout-bindings.jsonl
+      - name: Bind the Seen sizing code and run direct and mapped vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          bodies="$RUNNER_TEMP/seen-size-bodies"
+          report="build/$target/seen-size-bindings.jsonl"
+          python3 -I tests/runner/check_seen_size_linked.py "$target" --nm nm --runners --bodies "$bodies" \
+            --placement-proof "build/$target/seen-size-placement.lean" >"$report"
+          python3 -I tests/runner/seen_size.py build "$target"
+          python3 -I tests/runner/seen_size.py run "$target"
+          python3 -I tests/runner/seen_size.py mapped "$report" "$bodies"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: seen-size-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/seen-size-bindings.jsonl
+            build/macos-${{ inputs.isa }}/seen-size-placement.lean
+      - name: Bind the Node sizing code and run direct and mapped vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          bodies="$RUNNER_TEMP/node-size-bodies"
+          report="build/$target/node-size-bindings.jsonl"
+          python3 -I tests/runner/check_node_size_linked.py "$target" --nm nm --runners --bodies "$bodies" \
+            --placement-proof "build/$target/node-size-placement.lean" >"$report"
+          python3 -I tests/runner/node_size.py build "$target"
+          python3 -I tests/runner/node_size.py run "$target"
+          python3 -I tests/runner/node_size.py mapped "$report" "$bodies"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-size-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/node-size-bindings.jsonl
+            build/macos-${{ inputs.isa }}/node-size-placement.lean
+      - if: inputs.fork == 'phase0'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with: { name: node-builders-vectors, path: '${{ runner.temp }}/node-builders-reference' }
+      - name: Bind the Node builder view and run direct and mapped vectors
+        if: inputs.fork == 'phase0'
+        env:
+          NODE_BUILDERS_VECTOR_DIR: ${{ runner.temp }}/node-builders-reference
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          bash tests/runner/ci_macos.sh macos-${{ inputs.isa }}
+      - id: files
+        shell: bash --noprofile --norc -e {0}
+        run: bash tests/runner/ci_paths.sh ${{ inputs.isa }} macos
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-builders-bindings-macos-${{ inputs.isa }}
+          path: ${{ steps.files.outputs.macos }}
+      - name: Bind the Node pending view and run direct and mapped vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          dir="build/$target"
+          python3 -I tests/runner/check_node_pending_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/node-pending-bindings.json" --lean "$dir/node-pending-placement.lean" --bodies "$dir"
+          python3 -I tests/runner/check_api_pending_kind_linked.py "$dir" --target "$target" --nm "$(xcrun --find llvm-nm)" \
+            --report "$dir/api-pending-kind-bindings.json" --lean "$dir/api-pending-kind-placement.lean" --bodies "$dir"
+          sh tests/runner/node_pending.sh build "$target"
+          sh tests/runner/node_pending.sh run "$target"
+          sh tests/runner/node_pending.sh mapped "$target"
+          sh tests/runner/node_pending.sh pending-kind "$target"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: node-pending-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/node-pending-bindings.json
+            build/macos-${{ inputs.isa }}/node-pending-placement.lean
+            build/macos-${{ inputs.isa }}/api-pending-kind-bindings.json
+            build/macos-${{ inputs.isa }}/api-pending-kind-placement.lean
+      - name: Bind histogram observation and run guarded vectors
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          sh tests/runner/metrics_observe.sh bind "$target" "$(xcrun --find llvm-nm)"
+          sh tests/runner/metrics_observe.sh build "$target"
+          sh tests/runner/metrics_observe.sh run "$target"
+          sh tests/runner/metrics_observe.sh mapped "$target"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: metrics-observe-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/metrics-observe-bindings.json
+            build/macos-${{ inputs.isa }}/metrics-observe-placement.lean
+      - name: Run SHA-at vectors and bind the linked Gloas SHA
+        if: inputs.fork == 'gloas'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_sha256_at_linked.py "$target" --nm nm >"build/$target/sha256-at-bindings.jsonl"
+          python3 -I tests/runner/sha256_at.py build "$target"
+          python3 -I tests/runner/sha256_at.py run "$target"
+      - name: Run direct pubkey cache-size vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/pubkey_cache_size.py build "$target" --fork ${{ inputs.fork }}
+          python3 -I tests/runner/pubkey_cache_size.py run "$target" --fork ${{ inputs.fork }}
+      - name: Run direct pubkey cache initializer vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/pubkey_cache_init.py build "$target" --fork ${{ inputs.fork }}
+          python3 -I tests/runner/pubkey_cache_init.py run "$target" --fork ${{ inputs.fork }}
+      - name: Bind the pubkey cache initializer to the production image
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_pubkey_cache_init_linked.py "$target" --nm nm \
+            --placement-proof "build/$target/pubkey-cache-init-placement.lean" >"build/$target/pubkey-cache-init-bindings.jsonl"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pubkey-cache-init-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/pubkey-cache-init-bindings.jsonl
+            build/macos-${{ inputs.isa }}/pubkey-cache-init-placement.lean
+      - name: Bind the pubkey cache-size code to the production image
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_pubkey_cache_size_linked.py "$target" --nm nm >"build/$target/pubkey-cache-size-bindings.jsonl"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pubkey-cache-size-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/pubkey-cache-size-bindings.jsonl
+      - name: Run direct committee cache-size vectors
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/committee_cache_size.py build "$target" --fork ${{ inputs.fork }}
+          python3 -I tests/runner/committee_cache_size.py run "$target" --fork ${{ inputs.fork }}
+          python3 -I tests/runner/committee_cache_init.py build "$target" --fork ${{ inputs.fork }}
+          python3 -I tests/runner/committee_cache_init.py run "$target" --fork ${{ inputs.fork }}
+      - name: Bind the Apple-linked builder cover-bid code
+        if: inputs.fork == 'gloas'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          NM=nm sh tests/runner/can_builder_cover_bid_ci.sh bind "$target"
+      - if: inputs.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cover-bid-linked-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/cover-bid-linked.*
+      - name: Bind and run direct pending builder balance vectors
+        if: inputs.fork == 'gloas'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          sh tests/runner/pending_builder_balance.sh build "$target"
+          python3 -I tests/runner/check_pending_builder_balance_linked.py "$target" --nm nm --include-direct >"build/$target/pending-builder-balance-bindings.jsonl"
+          sh tests/runner/pending_builder_balance.sh run "$target"
+      - if: inputs.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pending-builder-balance-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/pending-builder-balance-bindings.jsonl
+      - name: Bind the Gloas builder bid limit and run direct vectors
+        if: inputs.fork == 'gloas'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          sh tests/runner/get_builder_bid_limit.sh build "$target"
+          python3 -I tests/runner/check_get_builder_bid_limit_linked.py "$target" --nm nm --include-direct >"build/$target/get-builder-bid-limit-bindings.jsonl"
+          sh tests/runner/get_builder_bid_limit.sh run "$target"
+      - if: inputs.fork == 'gloas'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: get-builder-bid-limit-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/get-builder-bid-limit-bindings.jsonl
+      - name: Bind the committee cache-size code to the production image
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: |
+          target=macos-${{ inputs.isa }}
+          python3 -I tests/runner/check_committee_cache_size_linked.py "$target" --nm nm >"build/$target/committee-cache-size-bindings.jsonl"
+          python3 -I tests/runner/check_committee_cache_init_linked.py "$target" --nm nm \
+            --placement-proof "build/$target/committee-cache-init-placement.lean" >"build/$target/committee-cache-init-bindings.jsonl"
+      - if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: committee-cache-size-bindings-macos-${{ inputs.isa }}
+          path: build/macos-${{ inputs.isa }}/committee-cache-size-bindings.jsonl
+      - name: Upload the committee cache-init bindings
+        if: inputs.fork == 'phase0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: committee-cache-init-bindings-macos-${{ inputs.isa }}
+          path: |
+            build/macos-${{ inputs.isa }}/committee-cache-init-bindings.jsonl
+            build/macos-${{ inputs.isa }}/committee-cache-init-placement.lean
+      - name: Run the shell test
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: build/macos-${{ inputs.isa }}/shell-test "$RUNNER_TEMP"
+      - name: Run the binary
+        if: inputs.fork == 'phase0'
+        shell: bash --noprofile --norc -e {0}
+        run: tests/app/start.sh "" build/macos-${{ inputs.isa }}/lantern-minimal vectors/network
