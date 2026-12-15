@@ -196,6 +196,8 @@ import Registered.ARM64.lantern_node_next_peer.Statement
 import Registered.ARM64.lantern_node_next_peer.Axioms
 import Registered.ARM64.lantern_db_drop_sidecars.Statement
 import Registered.ARM64.lantern_db_drop_sidecars.Axioms
+import Registered.ARM64.lantern_app_line_text.Statement
+import Registered.ARM64.lantern_app_line_text.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

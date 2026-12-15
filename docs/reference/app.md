@@ -3553,19 +3553,30 @@ Adds bytes to the log line.
 ### Signature
 
 ```
-lantern_app_line_text(bytes, n)
+lantern_app_line_text(bytes, slice, line) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | `n` bytes |
-| `n` | input | u64 in a register |
+| `bytes` | input | aligned base of a byte span |
+| `slice` | input | two u64 words, byte offset and byte count |
+| `line` | state | u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion, including truncation and empty appends.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. All ranges fit without wrapping. The writable 520-byte line is separate from the inputs. Its length is at most 512.
+- Provide a readable 16-byte descriptor with offset 0 through 7. The requested bytes from that offset in `bytes` must be readable. The leading bytes before the slice are never read.
+- The App lends the length and fixed payload of its log ByteList. Callers put the descriptor in the last 16 bytes of `APP_TMP`, outside the line and the source span.
 
 ### Function does
 
-- The bytes join the log line, as far as it has room.
+- Append the first `min(byte count, 512 - length)` bytes of the slice to the line, increasing its length by that amount. Preserve the prior prefix and all bytes beyond the new end. The lengths and offset are public.
 
 ### Function never
 
@@ -3581,9 +3592,8 @@ lantern_app_line_text(bytes, n)
 - Role: L0.
 - Symbol: `lantern_app_line_text`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x12; rax, rcx, rdx, rsi, rdi; a0, a1, a7, t0 to t3.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `bytes`, `n`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12; rax, rcx, rdx, rdi, r8; a0, a2, t0 to t3.
+- Argument order: `bytes`, `slice`, `line`.
 
 ## Function `lantern_app_line_to`
 
