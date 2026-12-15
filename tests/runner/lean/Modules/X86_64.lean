@@ -147,6 +147,7 @@ import LanternModels.X86_64.lantern_node_column_countImage
 import LanternModels.X86_64.lantern_node_custodyImage
 import LanternModels.X86_64.lantern_node_el_hashImage
 import LanternModels.X86_64.lantern_node_engine_consumeImage
+import LanternModels.X86_64.lantern_node_eth1_block_dropImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_periodImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
@@ -283,6 +284,8 @@ import LanternProofs.X86_64.NodeCustody
 import LanternProofs.X86_64.NodeElHash
 import LanternProofs.X86_64.NodeEngineConsume
 import LanternProofs.X86_64.NodeEngineConsume.Program
+import LanternProofs.X86_64.NodeEth1BlockDrop
+import LanternProofs.X86_64.NodeEth1BlockDrop.Program
 import LanternProofs.X86_64.NodeEth1Period
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
@@ -633,6 +636,7 @@ import LanternProofs.X86_64.lantern_node_column_count.Equal
 import LanternProofs.X86_64.lantern_node_custody.Equal
 import LanternProofs.X86_64.lantern_node_el_hash.Equal
 import LanternProofs.X86_64.lantern_node_engine_consume.Equal
+import LanternProofs.X86_64.lantern_node_eth1_block_drop.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Execution

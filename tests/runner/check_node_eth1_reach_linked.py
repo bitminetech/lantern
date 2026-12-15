@@ -42,17 +42,17 @@ def wrapper(name, isa):
         frame = raw("535541544155415641574883ec" + ("68" if first else "78"))
         out = 32 if first else 48
         before = raw("488dbb20070000488d7424") + bytes([out])
-        after = raw("4885c07533488b442420" if first else "4885c0752e")
-        return frame, out, before, after, (56 if first else 51), raw("31c04883c468" if first else "4883c478")
+        after = raw("4885c07533488b442420" if first else "4885c0753f")
+        return frame, out, before, after, (56 if first else 68), raw("31c04883c468" if first else "4883c478")
     if isa == "arm64":
         frame = raw("fd7bb6a9fd030091")
         before = raw("60821c91e1830191")
-        after = raw("400200b5e03340f9" if first else "a00100b5f63340f9")
-        return frame, 96, before, after, (72 if first else 52), raw("000080d2fb7345a9" if first else "fb7345a9")
+        after = raw("400200b5e03340f9" if first else "200200b5f63340f9")
+        return frame, 96, before, after, (72 if first else 68), raw("000080d2fb7345a9" if first else "fb7345a9")
     frame = raw("357186e0" if first else "717186e8")
     before = raw("13850472" + ("8a85" if first else "0c08"))
-    after = raw("05ed0265" if first else "0ded")
-    return frame, (0 if first else 16), before, after, (56 if first else 58), raw("01458660" if first else "c660")
+    after = raw("05ed0265" if first else "29e9")
+    return frame, (0 if first else 16), before, after, (56 if first else 82), raw("01458660" if first else "c660")
 
 
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):

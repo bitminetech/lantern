@@ -156,6 +156,7 @@ import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
+import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period

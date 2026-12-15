@@ -6782,32 +6782,78 @@ lantern_node_eth1_block_add(block)
 
 ## Function `lantern_node_eth1_block_drop`
 
-Drops the lowest of the follower's blocks.
+Remove the oldest block from the follower's Eth1 window.
 
 ### Signature
 
 ```
-lantern_node_eth1_block_drop()
+lantern_node_eth1_block_drop(blocks, length) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `blocks` | state | pointer to the occupied array of 88-byte Eth1Block entries |
+| `length` | state | pointer to the little-endian u64 entry count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0), including when the window is empty.
+
+### Caller must
+
+- Supply separate, synchronized, 8-byte aligned buffers. Keep the occupied array and count
+  readable and writable for the duration of the call. Keep all ranges within the address
+  space and separate writable bytes from code and the return address.
+- Store the blocks in ascending order by number. Addresses and length are public.
+  `lantern_node_eth1_block_add` passes the entries and the count word from `Node.eth1_blocks`.
 
 ### Function does
 
-- The lowest `eth1_blocks` entry goes; each other one moves down.
+- Leave an empty window unchanged. Otherwise decrease the count by one and shift each
+  surviving block down by one record. Preserve the bytes of every retained record and
+  leave the vacated final slot unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function, makes an OS call or retains a pointer.
+- Writes outside the count word and the new occupied portion of the array.
+
+### Effects
+
+- No ownership transfer or external effects.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- The instruction bound is `10 + 55*r` for `r` remaining records.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_eth1_block_drop`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `blocks`, `length`. The status register is x0, rax or a0.
+- Integer registers changed are x0, x9, x10 and x12 on ARM64, rax, rdi and rcx on x86-64
+  and a0, t0, t1 and t3 on RISC-V.
+
+### Reference
+
+- [`NodeEth1BlockDrop.spec`](../../lean/Reference/LanternReference/NodeEth1BlockDrop.lean)
+  uses pinned [ETHLIB readBytes](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Bytes.lean)
+  to select the retained records from the original window. Lantern defines the array layout.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_eth1_block_drop/Statement.lean),
+  [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_eth1_block_drop/Statement.lean) and
+  [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_eth1_block_drop/Statement.lean)
+  cover the result, frame, accesses, trace, return, stack, effects and termination.
+  The caller supplies valid buffers and the loader preserves code and the ISA profile.
+- [Linked checks](../../tests/runner/check_node_eth1_block_drop_linked.py) verify the argument setup at
+  both removal sites. [Vectors](../../tests/runner/node_eth1_block_drop.c) cover empty through 46-entry
+  windows at both page boundaries and at an interior address.
 
 ## Function `lantern_node_eth1_check_due`
 
