@@ -10,9 +10,11 @@ import LanternModels.ARM64.lantern_app_buf_findImage
 import LanternModels.ARM64.lantern_app_builder_handleImage
 import LanternModels.ARM64.lantern_app_db_recordImage
 import LanternModels.ARM64.lantern_app_decimalImage
+import LanternModels.ARM64.lantern_app_dottedImage
 import LanternModels.ARM64.lantern_app_engine_handleImage
 import LanternModels.ARM64.lantern_app_forkImage
 import LanternModels.ARM64.lantern_app_hex_digitImage
+import LanternModels.ARM64.lantern_app_ipv4Image
 import LanternModels.ARM64.lantern_app_line_clearImage
 import LanternModels.ARM64.lantern_app_line_startImage
 import LanternModels.ARM64.lantern_app_met_slotImage
@@ -129,6 +131,7 @@ import LanternModels.ARM64.lantern_max_message_sizeImage
 import LanternModels.ARM64.lantern_merkle_addImage
 import LanternModels.ARM64.lantern_metrics_observeImage
 import LanternModels.ARM64.lantern_node_aggregateImage
+import LanternModels.ARM64.lantern_node_blobs_heldImage
 import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_column_countImage
 import LanternModels.ARM64.lantern_node_eth1_checkImage
@@ -157,6 +160,7 @@ import LanternModels.ARM64.lantern_node_protocolImage
 import LanternModels.ARM64.lantern_node_recon_countImage
 import LanternModels.ARM64.lantern_node_reward_entryImage
 import LanternModels.ARM64.lantern_node_seg_endImage
+import LanternModels.ARM64.lantern_node_servingImage
 import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
 import LanternModels.ARM64.lantern_node_store_slotImage
@@ -215,6 +219,7 @@ import LanternProofs.ARM64.AddDeltas
 import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppDecimal
 import LanternProofs.ARM64.AppHandle
+import LanternProofs.ARM64.AppIpv4
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppSpace
 import LanternProofs.ARM64.CommitteeFind
@@ -226,6 +231,7 @@ import LanternProofs.ARM64.DbWord
 import LanternProofs.ARM64.E1Close
 import LanternProofs.ARM64.FindNode
 import LanternProofs.ARM64.Helpers
+import LanternProofs.ARM64.NodeBlobsHeld
 import LanternProofs.ARM64.NodeColumnCount
 import LanternProofs.ARM64.NodeEth1Period
 import LanternProofs.ARM64.NodeFindHandle
@@ -240,6 +246,7 @@ import LanternProofs.ARM64.NodeReconCount
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeRewardEntry
 import LanternProofs.ARM64.NodeSegmentEnd
+import LanternProofs.ARM64.NodeServing
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.NodeWindow
 import LanternProofs.ARM64.ProduceAttBits
@@ -294,9 +301,11 @@ import LanternProofs.ARM64.lantern_app_db_record.Replay
 import LanternProofs.ARM64.lantern_app_db_record.Steps
 import LanternProofs.ARM64.lantern_app_db_record.Witness
 import LanternProofs.ARM64.lantern_app_decimal.Equal
+import LanternProofs.ARM64.lantern_app_dotted.Equal
 import LanternProofs.ARM64.lantern_app_engine_handle.Equal
 import LanternProofs.ARM64.lantern_app_fork.Equal
 import LanternProofs.ARM64.lantern_app_hex_digit.Equal
+import LanternProofs.ARM64.lantern_app_ipv4.Equal
 import LanternProofs.ARM64.lantern_app_line_clear.Equal
 import LanternProofs.ARM64.lantern_app_line_start.Equal
 import LanternProofs.ARM64.lantern_app_met_slot.Equal
@@ -544,6 +553,7 @@ import LanternProofs.ARM64.lantern_node_aggregate.Execution
 import LanternProofs.ARM64.lantern_node_aggregate.Loop
 import LanternProofs.ARM64.lantern_node_aggregate.Replay
 import LanternProofs.ARM64.lantern_node_aggregate.Witness
+import LanternProofs.ARM64.lantern_node_blobs_held.Equal
 import LanternProofs.ARM64.lantern_node_builders.Equal
 import LanternProofs.ARM64.lantern_node_builders.Execution
 import LanternProofs.ARM64.lantern_node_builders.Facts
@@ -609,6 +619,7 @@ import LanternProofs.ARM64.lantern_node_protocol.Witness
 import LanternProofs.ARM64.lantern_node_recon_count.Equal
 import LanternProofs.ARM64.lantern_node_reward_entry.Equal
 import LanternProofs.ARM64.lantern_node_seg_end.Equal
+import LanternProofs.ARM64.lantern_node_serving.Equal
 import LanternProofs.ARM64.lantern_node_side_end.Equal
 import LanternProofs.ARM64.lantern_node_size.Advance
 import LanternProofs.ARM64.lantern_node_size.Complete

@@ -10,10 +10,12 @@ import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
 import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
+import LanternReference.AppDotted
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
 import LanternReference.AppHexDigit
+import LanternReference.AppIpv4
 import LanternReference.AppLineClear
 import LanternReference.AppLineStart
 import LanternReference.AppMetSlot
@@ -136,6 +138,7 @@ import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
 import LanternReference.NodeAggregate
+import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
@@ -171,6 +174,7 @@ import LanternReference.NodeRequestLimit
 import LanternReference.NodeRewardEntry
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
+import LanternReference.NodeServing
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot

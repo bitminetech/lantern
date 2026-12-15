@@ -2163,43 +2163,68 @@ lantern_app_discv5()
 
 ## Function `lantern_app_dotted`
 
-Reads a dotted IPv4 address of an endpoint.
+Read a dotted IPv4 address from a public endpoint.
 
 ### Signature
 
 ```
-lantern_app_dotted(start, end) -> (status, address)
+lantern_app_dotted(text, count, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `start` | input | the text's first byte |
-| `end` | input | the address after its last byte |
+| `text` | input | Pointer to `n` bytes |
+| `count` | input | Pointer to the little-endian u64 byte count `n` |
+| `out` | output | Pointer to a writable little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) for exactly four decimal octets separated by ASCII dots.
+- `LANTERN_INVALID_OPTION` (61) for any other input. The output is unchanged on failure.
+
+### Caller must
+
+- Provide eight-byte aligned argument buffers with non-wrapping extents. The text must have `n` readable bytes and the count must be readable. No terminator is required.
+- Give the callee exclusive use of the output word, separate from inputs, code, constants and the callee stack. Keep the public text and count stable throughout the call.
+- Each caller rejects text longer than 15 bytes before the call. It copies the remaining candidate into aligned stack space, passes separate length and result words and checks the returned status before loading the result.
 
 ### Function does
 
-- Returns 0 and the address, its 4 bytes in order in the low bytes; else 1.
+- Read one to three ASCII digits per octet, allowing leading zeroes. Reject empty octets, values above 255, extra characters and incorrect dot counts.
+- Write the four octets in input order into the low four bytes of the output word and clear the upper four bytes.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads past the given length, reads the previous output, writes outside the output word, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most `24*n + 22` instructions on x86-64 and `24*n + 20` on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_dotted`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x14; rax, rcx, rdx, rdi, r8 to r11; a0, a1, t0 to t6.
-- Argument order: `start`, `end`.
+- Registers changed include x0, x1 and x9 to x13 on ARM64, rax, rdi, rsi, rcx and r8 to r10 on x86-64, and a0, a1 and t0 to t5 on RISC-V.
+- Argument order: `text`, `count`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppDotted.lean) uses the [shared conversion](../../lean/Reference/LanternReference/AppIpv4.lean) with ETHLIB [decimalValue](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/KeyPath.lean) to accumulate decimal digits. The shared parser inserts completed octets at the upper end of a four-byte word while shifting the earlier octets down by one byte.
+- [Lean](../../tests/runner/lean/AppIpv4Vectors.lean) checks [2,048 vectors](../../tests/generator/app_ipv4.py) including all byte values in a digit position, leading zeroes and invalid octets. The [runner](../../tests/runner/app_ipv4.c) tests both linked routines with protected inputs and guarded outputs.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_dotted/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_dotted/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_dotted/Statement.lean) cover the status, result, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_ipv4_linked.py) checks the identical parser bodies and the length check, bounded copy, argument setup, destination, status test and output load at the three calls. Caller range validation is a separate obligation.
 
 ## Function `lantern_app_dup`
 
@@ -2940,43 +2965,68 @@ lantern_app_identity_put()
 
 ## Function `lantern_app_ipv4`
 
-Reads an IPv4 address of an option.
+Read a dotted IPv4 address from a public command-line option.
 
 ### Signature
 
 ```
-lantern_app_ipv4(start, end) -> (status, address)
+lantern_app_ipv4(text, count, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `start` | input | the text's first byte |
-| `end` | input | the address after its last byte |
+| `text` | input | Pointer to `n` bytes |
+| `count` | input | Pointer to the little-endian u64 byte count `n` |
+| `out` | output | Pointer to a writable little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) for exactly four decimal octets separated by ASCII dots.
+- `LANTERN_INVALID_OPTION` (61) for any other input. The output is unchanged on failure.
+
+### Caller must
+
+- Provide eight-byte aligned argument buffers with non-wrapping extents. The text must have `n` readable bytes and the count must be readable. No terminator is required.
+- Give the callee exclusive use of the output word, separate from inputs, code, constants and the callee stack. Keep the public text and count stable throughout the call.
+- Each caller rejects text longer than 15 bytes before the call. It copies the remaining candidate into aligned stack space, passes separate length and result words and checks the returned status before loading the result.
 
 ### Function does
 
-- Returns 0 and the address of 4 decimal numbers of 0 to 255 with dots between them, its 4 bytes in order in the low bytes; else 1.
+- Read one to three ASCII digits per octet, allowing leading zeroes. Reject empty octets, values above 255, extra characters and incorrect dot counts.
+- Write the four octets in input order into the low four bytes of the output word and clear the upper four bytes.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads past the given length, reads the previous output, writes outside the output word, calls another function or makes an OS call.
+
+### Effects
+
+- No external effects.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 bytes on ARM64 and RISC-V.
+- At most `24*n + 22` instructions on x86-64 and `24*n + 20` on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_ipv4`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x14; rax, rcx, rdx, rdi, r8 to r11; a0, a1, t0 to t6.
-- Argument order: `start`, `end`.
+- Registers changed include x0, x1 and x9 to x13 on ARM64, rax, rdi, rsi, rcx and r8 to r10 on x86-64, and a0, a1 and t0 to t5 on RISC-V.
+- Argument order: `text`, `count`, `out`.
+
+### Reference
+
+- The [reference](../../lean/Reference/LanternReference/AppIpv4.lean) uses the [shared conversion](../../lean/Reference/LanternReference/AppIpv4.lean) with ETHLIB [decimalValue](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/KeyPath.lean) to accumulate decimal digits. The shared parser inserts completed octets at the upper end of a four-byte word while shifting the earlier octets down by one byte.
+- [Lean](../../tests/runner/lean/AppIpv4Vectors.lean) checks [2,048 vectors](../../tests/generator/app_ipv4.py) including all byte values in a digit position, leading zeroes and invalid octets. The [runner](../../tests/runner/app_ipv4.c) tests both linked routines with protected inputs and guarded outputs.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_ipv4/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_ipv4/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_ipv4/Statement.lean) cover the status, result, frame, modeled ABI, instruction bounds and public traces.
+- The [linked checker](../../tests/runner/check_app_ipv4_linked.py) checks the identical parser bodies and the length check, bounded copy, argument setup, destination, status test and output load at the three calls. Caller range validation is a separate obligation.
 
 ## Function `lantern_app_key`
 

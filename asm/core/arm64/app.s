@@ -3821,49 +3821,51 @@ LOCAL_FUNCTION lantern_app_number
     ret
 END_FUNCTION lantern_app_number
 
-/* x0 = 0 and x1 = the IPv4 address of the bytes x0 to x1, its 4 bytes in order in the low bytes; else x0 = 1. Uses x9-x14. */
+/* Parse four decimal octets from an aligned text buffer and its length word.
+ * Write the packed address only on success. Locals in each caller use L for
+ * up to 15 bytes, L+16 for the result and L+24 for the length. */
 LOCAL_FUNCTION lantern_app_dotted
     UNWIND_END_PROLOGUE
+    ldr     x1, [x1]
     mov     x9, #0
     mov     x10, #0
-    mov     x13, #0
 1:  mov     x11, #0
     mov     x12, #0
-2:  cmp     x0, x1
-    b.hs    3f
-    ldrb    w14, [x0]
-    cmp     w14, #0x2e
+2:  cbz     x1, 3f
+    ldrb    w13, [x0]
+    cmp     x13, #46
     b.eq    3f
-    sub     w14, w14, #0x30
-    cmp     w14, #9
-    b.hi    9f
-    add     x12, x12, #1
+    sub     x13, x13, #48
+    cmp     x13, #10
+    b.hs    9f
     cmp     x12, #3
-    b.hi    9f
+    b.hs    9f
     add     x11, x11, x11, lsl #2
     lsl     x11, x11, #1
-    add     x11, x11, x14
+    add     x11, x11, x13
+    add     x12, x12, #1
     add     x0, x0, #1
+    sub     x1, x1, #1
     b       2b
 3:  cbz     x12, 9f
-    cmp     x11, #255
-    b.hi    9f
-    lsl     x11, x11, x13
-    orr     x9, x9, x11
-    add     x13, x13, #8
-    add     x10, x10, #1
-    cmp     x0, x1
-    b.hs    4f
-    add     x0, x0, #1
-    cmp     x10, #4
+    cmp     x11, #256
     b.hs    9f
+    lsr     x9, x9, #8
+    lsl     x11, x11, #24
+    add     x9, x9, x11
+    cbz     x1, 4f
+    cmp     x10, #3
+    b.hs    9f
+    add     x10, x10, #1
+    add     x0, x0, #1
+    sub     x1, x1, #1
     b       1b
-4:  cmp     x10, #4
+4:  cmp     x10, #3
     b.ne    9f
-    mov     x1, x9
-    mov     x0, #0
+    str     x9, [x2]
+    mov     x0, #LANTERN_OK
     ret
-9:  mov     x0, #1
+9:  mov     x0, #LANTERN_INVALID_OPTION
     ret
 END_FUNCTION lantern_app_dotted
 
@@ -3924,8 +3926,24 @@ LOCAL_FUNCTION lantern_app_engine_conf
     cbnz    x0, 2f
     mov     x0, x20
     add     x1, x20, x22
+    sub     x1, x1, x0
+    cmp     x1, #15
+    b.hi    90f
+    add     x9, sp, #L
+    mov     x10, #0
+81: cmp     x10, x1
+    b.hs    82f
+    ldrb    w11, [x0, x10]
+    strb    w11, [x9, x10]
+    add     x10, x10, #1
+    b       81b
+82: mov     x0, x9
+    str     x1, [sp, #(L + 24)]
+    add     x1, sp, #(L + 24)
+    add     x2, sp, #(L + 16)
     bl      lantern_app_dotted
     cbnz    x0, 90f
+    ldr     x1, [sp, #(L + 16)]
 2:  str     w1, [x19, #(APP_ENGINE_ADDR + 16)]
     ldp     x9, x10, [x19, #(APP_OPTIONS + AppOptions_jwt_secret)]  /* the secret's path */
     cbz     x10, 91f
@@ -4377,8 +4395,24 @@ LOCAL_FUNCTION lantern_app_builder_conf
     cbnz    x0, 2f
     mov     x0, x20
     add     x1, x20, x22
+    sub     x1, x1, x0
+    cmp     x1, #15
+    b.hi    90f
+    add     x9, sp, #L
+    mov     x10, #0
+81: cmp     x10, x1
+    b.hs    82f
+    ldrb    w11, [x0, x10]
+    strb    w11, [x9, x10]
+    add     x10, x10, #1
+    b       81b
+82: mov     x0, x9
+    str     x1, [sp, #(L + 24)]
+    add     x1, sp, #(L + 24)
+    add     x2, sp, #(L + 16)
     bl      lantern_app_dotted
     cbnz    x0, 90f
+    ldr     x1, [sp, #(L + 16)]
 2:  ADDQ    x10, x19, APP_BUILDER
     str     w1, [x10, #16]
     ldr     x9, [x19, #APP_FLAGS]

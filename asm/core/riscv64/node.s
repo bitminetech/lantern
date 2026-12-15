@@ -3053,34 +3053,47 @@ LOCAL_FUNCTION lantern_node_new_checkpoint
     ret
 END_FUNCTION lantern_node_new_checkpoint
 
-/* a0 = 1 when a stream that serves lists the BufferId a0 at or after its next, else 0. Uses t0-t4. */
+/* NodeStream table, count and stride view, BufferId word, out flag.
+ * Only SERVE and SERVING own a list of pending IDs. Skip its consumed prefix.
+ * Count starts eight bytes into Node_streams, stride is Node_stream_bytes. */
 LOCAL_FUNCTION lantern_node_serving
     UNWIND_END_PROLOGUE
-    beqz    a0, 9f
-    PART    t0, t1, s1, Node_streams
-1:  beqz    t1, 9f
-    ld      t2, NodeStream_state(t0)
-    li      t3, NODE_STREAM_SERVE
-    beq     t2, t3, 2f
-    li      t3, NODE_STREAM_SERVING
-    bne     t2, t3, 4f
-2:  ld      t2, NodeStream_next(t0)
-    ld      t3, (NodeStream_list + 16)(t0)
-    srli    t3, t3, 3
-3:  bgeu    t2, t3, 4f
-    slli    t4, t2, 3
-    add     t4, t0, t4
-    ld      t4, NodeStream_request(t4)
-    beq     t4, a0, 8f
-    addi    t2, t2, 1
-    j       3b
-4:  ld      t2, Node_stream_bytes(s1)
-    add     t0, t0, t2
-    addi    t1, t1, -1
-    j       1b
-8:  li      a0, 1
+    .option push
+    .option norvc
+    li      t0, 0
+    ld      t1, 0(a2)
+    beqz    t1, 9f
+1:  ld      t2, 0(a1)
+    bgeu    t0, t2, 9f
+    ld      t2, NodeStream_state(a0)
+    addi    t2, t2, -NODE_STREAM_SERVE
+    li      t3, 2
+    bgeu    t2, t3, 4f
+    ld      t3, NodeStream_next(a0)
+    ld      t4, (NodeStream_list + 16)(a0)
+    srli    t4, t4, 3
+3:  bgeu    t3, t4, 4f
+    slli    t2, t3, 3
+    add     t2, a0, t2
+    ld      t2, NodeStream_request(t2)
+    beq     t2, t1, 8f
+    addi    t3, t3, 1
+    bne     t3, zero, 3b
+4:  ld      t2, (Node_stream_bytes - Node_streams - 8)(a1)
+    add     a0, a0, t2
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+9:  li      t0, 0
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
-9:  li      a0, 0
+    .option push
+    .option norvc
+8:  li      t0, 1
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_node_serving
 
@@ -3088,12 +3101,22 @@ END_FUNCTION lantern_node_serving
 LOCAL_FUNCTION lantern_node_entry_serving
     FRAME 16
     sd      a0, F(sp)
-    ld      a0, NodeBlock_data_id(a0)
+    addi    a2, a0, NodeBlock_data_id
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, 8
     call    lantern_node_serving
+    ld      a0, 8(sp)
     bnez    a0, 9f
     ld      a0, F(sp)
-    ld      a0, NodeBlock_envelope_id(a0)
+    addi    a2, a0, NodeBlock_envelope_id
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, 8
     call    lantern_node_serving
+    ld      a0, 8(sp)
 9:  UNFRAME 16
 END_FUNCTION lantern_node_entry_serving
 
@@ -3105,7 +3128,7 @@ END_FUNCTION lantern_node_entry_serving
  * a later prune. s3 the finalized block, s4 its slot, s7 i, s8 an entry.
  */
 LOCAL_FUNCTION lantern_node_prune
-    ENTER 0
+    ENTER 16
     ld      t0, Store_finalized_checkpoint(s2)
     ld      t1, Node_pruned_epoch(s1)
     bleu    t0, t1, 99f
@@ -3249,8 +3272,13 @@ LOCAL_FUNCTION lantern_node_prune
     ld      t0, NodeBlob_slot(s8)
     ld      t1, Node_db_next_slot(s1)
     bgeu    t0, t1, 29f
-25: ld      a0, NodeBlob_data_id(s8)
+25: addi    a2, s8, NodeBlob_data_id
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_serving
+    ld      a0, L(sp)
     bnez    a0, 29f
     li      a0, NODE_ACT_BYTES_FREE
     ld      a1, NodeBlob_data_id(s8)
@@ -3293,7 +3321,7 @@ LOCAL_FUNCTION lantern_node_prune
     sd      zero, NodeCheckpoint_state_id(s8)
 39: addi    s7, s7, 1
     j       31b
-99: LEAVE 0
+99: LEAVE 16
 END_FUNCTION lantern_node_prune
 
 /* dst = the DbSlot of slot slot in the node's Db; to fail outside first_slot to end_slot. Uses t0, t1. */
@@ -4295,8 +4323,13 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     bne     t3, t2, 5f
     sd      t1, Node_backfill_sidecar_end(s1)
 5:  ld      t0, (L + 88)(sp)                # its bytes and entry go, unless a stream sends them
-    ld      a0, NodeBlob_data_id(t0)
+    addi    a2, t0, NodeBlob_data_id
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_serving
+    ld      a0, L(sp)
     bnez    a0, 19f
     li      a0, NODE_ACT_BYTES_FREE
     ld      t0, (L + 88)(sp)
@@ -4543,8 +4576,13 @@ LOCAL_FUNCTION lantern_node_archive
     call    lantern_node_blob_held
     beqz    a0, 41b
     sd      a0, (L + 88)(sp)
-    ld      a0, NodeBlob_data_id(a0)
+    addi    a2, a0, NodeBlob_data_id
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_serving
+    ld      a0, L(sp)
     bnez    a0, 41b
     li      a0, NODE_ACT_BYTES_FREE
     ld      t0, (L + 88)(sp)
@@ -4818,34 +4856,60 @@ LOCAL_FUNCTION lantern_node_blob_held
     ret
 END_FUNCTION lantern_node_blob_held
 
-/*
- * a0 = 1 when the node holds a NODE_BLOB_VALID entry of the root at a0 (8-aligned) for each index
- * below a1 (1 to NODE_BLOB_MAX), else 0. Uses t0-t4, a6, a7.
- */
+/* NodeBlob table, root, {requested count, table length}, out flag.
+ * Accumulate valid indices into a bitmap. Fold the high index bits into the
+ * difference so the ISA's masked shift cannot turn index 64 into index 0.
+ * Only the requested low bits participate in the final comparison. */
 LOCAL_FUNCTION lantern_node_blobs_held
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_blobs
-    li      t4, 0                           # a bit for each index held
-1:  beqz    t1, 3f
-    ld      t2, NodeBlob_status(t0)
-    li      t3, NODE_BLOB_VALID
-    bne     t2, t3, 2f
-    ld      t2, NodeBlob_index(t0)
-    bgeu    t2, a1, 2f
-    NE32    t0, a0, 2f
-    li      t3, 1
-    sll     t3, t3, t2
-    or      t4, t4, t3
-2:  addi    t0, t0, NodeBlob__mem
-    addi    t1, t1, -1
-    j       1b
-3:  li      t2, 64                          # every index below a1
-    sub     t2, t2, a1
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t4, 0
+1:  ld      t1, 8(a2)
+    bltu    t0, t1, 2f
+    ld      t1, 0(a2)
+    li      t2, 64
+    sub     t2, t2, t1
     li      t3, -1
     srl     t3, t3, t2
+    and     t4, t4, t3
     sub     t3, t3, t4
-    seqz    a0, t3
+    seqz    t3, t3
+    sd      t3, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, NodeBlob_status(a0)
+    xori    t2, t2, NODE_BLOB_VALID
+    or      t1, t1, t2
+    ld      t2, NodeBlob_index(a0)
+    srli    t3, t2, 6
+    or      t1, t1, t3
+    seqz    t1, t1
+    sll     t1, t1, t2
+    or      t4, t4, t1
+    addi    a0, a0, NodeBlob__mem
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_blobs_held
 
 /* a0 = 1 when the node s1 samples the column a0, else 0. A leaf; uses t0, t1. */
@@ -5194,9 +5258,14 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     li      t0, SLOTS_PER_EPOCH
     divu    t2, t2, t0
     bltu    t2, a0, 5f
-    mv      a0, s4
-    mv      a1, s7
+    PART    a0, t1, s1, Node_blobs
+    mv      a1, s4
+    sd      s7, L(sp)
+    sd      t1, (L + 8)(sp)
+    addi    a2, sp, L
+    addi    a3, sp, (L + 16)
     call    lantern_node_blobs_held
+    ld      a0, (L + 16)(sp)
     bnez    a0, 5f
 4:  li      a0, 1
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)

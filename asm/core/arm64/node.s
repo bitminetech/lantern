@@ -2582,34 +2582,41 @@ LOCAL_FUNCTION lantern_node_new_checkpoint
     ret
 END_FUNCTION lantern_node_new_checkpoint
 
-/* x0 = 1 when a stream that serves lists the BufferId x0 at or after its next, else 0. Uses x9-x15. */
+/* NodeStream table, count and stride view, BufferId word, out flag.
+ * Only SERVE and SERVING own a list of pending IDs. Skip its consumed prefix.
+ * Count starts eight bytes into Node_streams, stride is Node_stream_bytes. */
 LOCAL_FUNCTION lantern_node_serving
     UNWIND_END_PROLOGUE
-    cbz     x0, 9f
-    PART    x9, x10, x19, Node_streams
-    ldr     x15, [x19, #Node_stream_bytes]
-1:  cbz     x10, 9f
-    ldr     x11, [x9, #NodeStream_state]
-    cmp     x11, #NODE_STREAM_SERVE
-    ccmp    x11, #NODE_STREAM_SERVING, #4, ne
-    b.ne    3f
-    ldr     x12, [x9, #NodeStream_next]
-    ldr     x13, [x9, #(NodeStream_list + 16)]
+    mov     x9, #0
+    ldr     x10, [x2]
+    cbz     x10, 9f
+1:  ldr     x11, [x1]
+    cmp     x9, x11
+    b.hs    9f
+    ldr     x11, [x0, #NodeStream_state]
+    sub     x11, x11, #NODE_STREAM_SERVE
+    cmp     x11, #2
+    b.hs    4f
+    ldr     x12, [x0, #NodeStream_next]
+    ldr     x13, [x0, #(NodeStream_list + 16)]
     lsr     x13, x13, #3
-    add     x14, x9, #NodeStream_request
-2:  cmp     x12, x13
-    b.hs    3f
+    add     x14, x0, #NodeStream_request
+3:  cmp     x12, x13
+    b.hs    4f
     ldr     x11, [x14, x12, lsl #3]
-    cmp     x11, x0
+    cmp     x11, x10
     b.eq    8f
     add     x12, x12, #1
-    b       2b
-3:  add     x9, x9, x15
-    sub     x10, x10, #1
+    b       3b
+4:  ldr     x11, [x1, #(Node_stream_bytes - Node_streams - 8)]
+    add     x0, x0, x11
+    add     x9, x9, #1
     b       1b
-8:  mov     x0, #1
-    ret
-9:  mov     x0, #0
+8:  mov     x9, #1
+    b       10f
+9:  mov     x9, #0
+10: str     x9, [x3]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_serving
 
@@ -2617,12 +2624,22 @@ END_FUNCTION lantern_node_serving
 LOCAL_FUNCTION lantern_node_entry_serving
     FRAME 16
     str     x0, [sp, #16]
-    ldr     x0, [x0, #NodeBlock_data_id]
+    add     x2, x0, #NodeBlock_data_id
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #24
     bl      lantern_node_serving
+    ldr     x0, [sp, #24]
     cbnz    x0, 9f
     ldr     x0, [sp, #16]
-    ldr     x0, [x0, #NodeBlock_envelope_id]
+    add     x2, x0, #NodeBlock_envelope_id
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #24
     bl      lantern_node_serving
+    ldr     x0, [sp, #24]
 9:  UNFRAME 16
 END_FUNCTION lantern_node_entry_serving
 
@@ -2634,7 +2651,7 @@ END_FUNCTION lantern_node_entry_serving
  * stay until a later prune. x21 the finalized block, x22 its slot, x25 i, x26 an entry.
  */
 LOCAL_FUNCTION lantern_node_prune
-    ENTER 0
+    ENTER 16
     ldr     x9, [x20, #Store_finalized_checkpoint]
     ldr     x10, [x19, #Node_pruned_epoch]
     cmp     x9, x10
@@ -2780,8 +2797,13 @@ LOCAL_FUNCTION lantern_node_prune
     ldr     x10, [x19, #Node_db_next_slot]
     cmp     x9, x10
     b.hs    29f
-25: ldr     x0, [x26, #NodeBlob_data_id]
+25: add     x2, x26, #NodeBlob_data_id
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 29f
     mov     x0, #NODE_ACT_BYTES_FREE
     ldr     x1, [x26, #NodeBlob_data_id]
@@ -2822,7 +2844,7 @@ LOCAL_FUNCTION lantern_node_prune
     str     xzr, [x26, #NodeCheckpoint_state_id]
 39: add     x25, x25, #1
     b       31b
-99: LEAVE 0
+99: LEAVE 16
 END_FUNCTION lantern_node_prune
 
 /* dst = the DbSlot of slot slot in the node's Db; to fail outside first_slot to end_slot. Uses x9-x11. */
@@ -3809,8 +3831,13 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     b.ne    2f
     str     x10, [x19, #Node_backfill_sidecar_end]
 2:  ldr     x12, [sp, #(L + 88)]            /* its bytes and entry go, unless a stream sends them */
-    ldr     x0, [x12, #NodeBlob_data_id]
+    add     x2, x12, #NodeBlob_data_id
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
     mov     x0, #NODE_ACT_BYTES_FREE
     ldr     x12, [sp, #(L + 88)]
@@ -4043,8 +4070,13 @@ LOCAL_FUNCTION lantern_node_archive
     add     x27, x27, #1
     cbz     x0, 41b
     str     x0, [sp, #(L + 88)]
-    ldr     x0, [x0, #NodeBlob_data_id]
+    add     x2, x0, #NodeBlob_data_id
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 41b
     mov     x0, #NODE_ACT_BYTES_FREE
     ldr     x12, [sp, #(L + 88)]
@@ -4337,43 +4369,56 @@ LOCAL_FUNCTION lantern_node_blob_held
     ret
 END_FUNCTION lantern_node_blob_held
 
-/*
- * x0 = 1 when the node holds a NODE_BLOB_VALID entry of the root at x0 for each index below
- * x1 (1 to NODE_BLOB_MAX), else 0. Uses x9-x16.
- */
+/* NodeBlob table, root, {requested count, table length}, out flag.
+ * Accumulate valid indices into a bitmap. Fold the high index bits into the
+ * difference so the ISA's masked shift cannot turn index 64 into index 0.
+ * Only the requested low bits participate in the final comparison. */
 LOCAL_FUNCTION lantern_node_blobs_held
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x19, Node_blobs
-    mov     x11, #0                         /* a bit for each index held */
-1:  cbz     x10, 3f
-    ldr     x12, [x9, #NodeBlob_status]
-    cmp     x12, #NODE_BLOB_VALID
-    b.ne    2f
-    ldr     x12, [x9, #NodeBlob_index]
-    cmp     x12, x1
+    mov     x9, #0
+    mov     x14, #0
+1:  ldr     x10, [x2, #8]
+    cmp     x9, x10
     b.hs    2f
-    ldp     x13, x14, [x9]
-    ldp     x15, x16, [x0]
-    cmp     x13, x15
-    ccmp    x14, x16, #0, eq
-    b.ne    2f
-    ldp     x13, x14, [x9, #16]
-    ldp     x15, x16, [x0, #16]
-    cmp     x13, x15
-    ccmp    x14, x16, #0, eq
-    b.ne    2f
-    mov     x13, #1
-    lsl     x13, x13, x12
-    orr     x11, x11, x13
-2:  add     x9, x9, #NodeBlob__mem
-    sub     x10, x10, #1
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #NodeBlob_status]
+    mov     x12, #NODE_BLOB_VALID
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x13, [x0, #NodeBlob_index]
+    lsr     x11, x13, #6
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    cset    x11, eq
+    lsl     x11, x11, x13
+    orr     x14, x14, x11
+    add     x0, x0, #NodeBlob__mem
+    add     x9, x9, #1
     b       1b
-3:  mov     x12, #64                        /* every index below x1 */
-    sub     x12, x12, x1
-    mov     x13, #-1
-    lsr     x13, x13, x12
-    cmp     x11, x13
-    cset    x0, eq
+2:  ldr     x10, [x2]
+    mov     x11, #64
+    sub     x11, x11, x10
+    mov     x12, #-1
+    lsr     x12, x12, x11
+    and     x14, x14, x12
+    cmp     x14, x12
+    cset    x9, eq
+    str     x9, [x3]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_blobs_held
 
@@ -4708,9 +4753,13 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     udiv    x9, x9, x10
     cmp     x9, x0
     b.lo    5f
-    mov     x0, x22
-    mov     x1, x25
+    PART    x0, x10, x19, Node_blobs
+    mov     x1, x22
+    stp     x25, x10, [sp, #L]
+    add     x2, sp, #L
+    add     x3, sp, #(L + 16)
     bl      lantern_node_blobs_held
+    ldr     x0, [sp, #(L + 16)]
     cbnz    x0, 5f
 4:  mov     x0, #1
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)

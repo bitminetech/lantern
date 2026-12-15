@@ -3964,48 +3964,55 @@ LOCAL_FUNCTION lantern_app_number
     ret
 END_FUNCTION lantern_app_number
 
-/* a0 = 0 and a1 = the IPv4 address of the bytes a0 to a1, its 4 bytes in order in the low bytes; else a0 = 1. Uses t0-t6. */
+/* Parse four decimal octets from an aligned text buffer and its length word.
+ * Write the packed address only on success. Locals in each caller use L for
+ * up to 15 bytes, L+16 for the result and L+24 for the length. */
 LOCAL_FUNCTION lantern_app_dotted
     UNWIND_END_PROLOGUE
-    li      t0, 0                           # the address
-    li      t1, 0                           # the numbers
-    li      t2, 0                           # the shift of the next one
-1:  li      t3, 0                           # a number
-    li      t4, 0                           # its digits
-2:  bgeu    a0, a1, 3f
-    lbu     t5, 0(a0)
-    li      t6, 0x2e                        # .
-    beq     t5, t6, 3f
-    addi    t5, t5, -0x30
-    li      t6, 9
-    bgtu    t5, t6, 9f
-    addi    t4, t4, 1
-    li      t6, 3
-    bgtu    t4, t6, 9f
-    slli    t6, t3, 2
-    add     t3, t3, t6
-    slli    t3, t3, 1
-    add     t3, t3, t5
+    .option push
+    .option norvc
+    ld      a1, 0(a1)
+    li      t0, 0
+    li      t1, 0
+1:  li      t2, 0
+    li      t3, 0
+2:  beqz    a1, 3f
+    lbu     t4, 0(a0)
+    li      t5, 46
+    beq     t4, t5, 3f
+    addi    t4, t4, -48
+    li      t5, 10
+    bgeu    t4, t5, 9f
+    li      t5, 3
+    bgeu    t3, t5, 9f
+    slli    t5, t2, 2
+    add     t2, t2, t5
+    slli    t2, t2, 1
+    add     t2, t2, t4
+    addi    t3, t3, 1
     addi    a0, a0, 1
-    j       2b
-3:  beqz    t4, 9f
-    li      t6, 255
-    bgtu    t3, t6, 9f
-    sll     t3, t3, t2
-    or      t0, t0, t3
-    addi    t2, t2, 8
+    addi    a1, a1, -1
+    beq     zero, zero, 2b
+3:  beqz    t3, 9f
+    li      t5, 256
+    bgeu    t2, t5, 9f
+    srli    t0, t0, 8
+    slli    t2, t2, 24
+    add     t0, t0, t2
+    beqz    a1, 4f
+    li      t5, 3
+    bgeu    t1, t5, 9f
     addi    t1, t1, 1
-    bgeu    a0, a1, 4f
-    addi    a0, a0, 1                       # past the dot, to the next number
-    li      t6, 4
-    bgeu    t1, t6, 9f
-    j       1b
-4:  li      t6, 4
-    bne     t1, t6, 9f
-    mv      a1, t0
-    li      a0, 0
+    addi    a0, a0, 1
+    addi    a1, a1, -1
+    beq     zero, zero, 1b
+4:  li      t5, 3
+    bne     t1, t5, 9f
+    sd      t0, 0(a2)
+    li      a0, LANTERN_OK
+    .option pop
     ret
-9:  li      a0, 1
+9:  li      a0, LANTERN_INVALID_OPTION
     ret
 END_FUNCTION lantern_app_dotted
 
@@ -4068,8 +4075,25 @@ LOCAL_FUNCTION lantern_app_engine_conf
     bnez    a0, 2f
     mv      a0, s2
     add     a1, s2, s4
+    sub     a1, a1, a0
+    li      t0, 15
+    bgtu    a1, t0, 90f
+    addi    t0, sp, L
+    li      t1, 0
+81: bgeu    t1, a1, 82f
+    add     t2, a0, t1
+    lbu     t2, 0(t2)
+    add     t3, t0, t1
+    sb      t2, 0(t3)
+    addi    t1, t1, 1
+    j       81b
+82: mv      a0, t0
+    sd      a1, (L + 24)(sp)
+    addi    a1, sp, (L + 24)
+    addi    a2, sp, (L + 16)
     call    lantern_app_dotted
     bnez    a0, 90f
+    ld      a1, (L + 16)(sp)
 2:  ADDQ    t0, s1, (APP_ENGINE_ADDR + 16)
     sw      a1, 0(t0)
     LDQ     t0, s1, (APP_OPTIONS + AppOptions_jwt_secret)  # the secret's path
@@ -4546,8 +4570,25 @@ LOCAL_FUNCTION lantern_app_builder_conf
     bnez    a0, 2f
     mv      a0, s2
     add     a1, s2, s4
+    sub     a1, a1, a0
+    li      t0, 15
+    bgtu    a1, t0, 90f
+    addi    t0, sp, L
+    li      t1, 0
+81: bgeu    t1, a1, 82f
+    add     t2, a0, t1
+    lbu     t2, 0(t2)
+    add     t3, t0, t1
+    sb      t2, 0(t3)
+    addi    t1, t1, 1
+    j       81b
+82: mv      a0, t0
+    sd      a1, (L + 24)(sp)
+    addi    a1, sp, (L + 24)
+    addi    a2, sp, (L + 16)
     call    lantern_app_dotted
     bnez    a0, 90f
+    ld      a1, (L + 16)(sp)
 2:  ADDQ    t0, s1, APP_BUILDER
     sw      a1, 16(t0)
     LDQ     t0, s1, APP_FLAGS

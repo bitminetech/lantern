@@ -13,6 +13,9 @@ seen-key-room.exe
 seen-root-room.exe
 app-line-clear.exe
 app-line-start.exe
+node-serving.exe
+node-blobs-held.exe
+app-ipv4.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -89,6 +92,10 @@ seen-key-room.bin
 seen-root-room.bin
 app-line-clear-*.bin
 app-line-start-*.bin
+node-serving-*.bin
+node-blobs-held-*.bin
+app-ipv4-*.bin
+app-dotted-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -180,6 +187,9 @@ seen-key-room-bindings.jsonl
 seen-root-room-bindings.jsonl
 app-line-clear-bindings.jsonl
 app-line-start-bindings.jsonl
+node-serving-bindings.jsonl
+node-blobs-held-bindings.jsonl
+app-ipv4-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

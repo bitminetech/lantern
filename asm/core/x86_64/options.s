@@ -32,53 +32,54 @@ LOCAL_FUNCTION lantern_app_decimal
     ret
 END_FUNCTION lantern_app_decimal
 
-/*
- * rax = 0 and rdx = the IPv4 address of the bytes rdi to rsi, 4 decimal numbers of 0 to 255 with
- * dots between them, its 4 bytes in order in the low bytes; else rax = 1. Uses rcx, rdi, r8-r11.
- */
+/* Parse four decimal octets from an aligned text buffer and its length word.
+ * Write the packed address only on success. Locals in each caller use L for
+ * up to 15 bytes, L+16 for the result and L+24 for the length. */
 LOCAL_FUNCTION lantern_app_ipv4
     UNWIND_END_PROLOGUE
-    xor     %r8d, %r8d                      # the address
-    xor     %r9d, %r9d                      # the numbers
-    xor     %ecx, %ecx                      # the shift of the next one
-1:  xor     %r10d, %r10d                    # a number
-    xor     %r11d, %r11d                    # its digits
-2:  cmp     %rsi, %rdi
-    jae     3f
-    movzbl  (%rdi), %eax
-    cmp     $0x2e, %eax                     # .
+    mov     (%rsi), %rsi
+    xor     %eax, %eax
+    xor     %r8d, %r8d
+1:  xor     %r9d, %r9d
+    xor     %r10d, %r10d
+2:  test    %rsi, %rsi
+    jz      3f
+    movzbl  (%rdi), %ecx
+    cmp     $46, %rcx
     je      3f
-    sub     $0x30, %eax
-    cmp     $9, %eax
-    ja      9f
-    inc     %r11
-    cmp     $3, %r11
-    ja      9f
-    lea     (%r10,%r10,4), %r10
-    add     %r10, %r10
-    add     %rax, %r10
-    inc     %rdi
-    jmp     2b
-3:  test    %r11, %r11
-    jz      9f
-    cmp     $255, %r10
-    ja      9f
-    shl     %cl, %r10
-    or      %r10, %r8
-    add     $8, %ecx
-    inc     %r9
-    cmp     %rsi, %rdi
-    jae     4f
-    inc     %rdi                            # past the dot, to the next number
-    cmp     $4, %r9
+    sub     $48, %rcx
+    cmp     $10, %rcx
     jae     9f
+    cmp     $3, %r10
+    jae     9f
+    lea     (%r9,%r9,4), %r9
+    add     %r9, %r9
+    add     %rcx, %r9
+    add     $1, %r10
+    add     $1, %rdi
+    sub     $1, %rsi
+    jmp     2b
+3:  test    %r10, %r10
+    jz      9f
+    cmp     $256, %r9
+    jae     9f
+    shr     $8, %rax
+    shl     $24, %r9
+    add     %r9, %rax
+    test    %rsi, %rsi
+    jz      4f
+    cmp     $3, %r8
+    jae     9f
+    add     $1, %r8
+    add     $1, %rdi
+    sub     $1, %rsi
     jmp     1b
-4:  cmp     $4, %r9
+4:  cmp     $3, %r8
     jne     9f
-    mov     %r8, %rdx
+    mov     %rax, (%rdx)
     xor     %eax, %eax
     ret
-9:  mov     $1, %eax
+9:  mov     $LANTERN_INVALID_OPTION, %eax
     ret
 END_FUNCTION lantern_app_ipv4
 
@@ -289,9 +290,25 @@ FUNCTION lantern_app_options
 22: cmp     %rcx, %rdx
     ja      90f
     jmp     23f
-21: call    lantern_app_ipv4
+21: sub     %rdi, %rsi
+    cmp     $15, %rsi
+    ja      90f
+    lea     L(%rsp), %r8
+    xor     %ecx, %ecx
+81: cmp     %rsi, %rcx
+    jae     82f
+    movzbl  (%rdi,%rcx), %eax
+    mov     %al, (%r8,%rcx)
+    add     $1, %rcx
+    jmp     81b
+82: mov     %r8, %rdi
+    mov     %rsi, (L + 24)(%rsp)
+    lea     (L + 24)(%rsp), %rsi
+    lea     (L + 16)(%rsp), %rdx
+    call    lantern_app_ipv4
     test    %rax, %rax
     jnz     90f
+    mov     (L + 16)(%rsp), %rdx
 23: mov     S7(%rsp), %rax
     mov     8(%rax), %rax
     mov     %rdx, (%rbp,%rax)
