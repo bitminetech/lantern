@@ -192,6 +192,8 @@ import Registered.X86_64.lantern_app_ipv4.Statement
 import Registered.X86_64.lantern_app_ipv4.Axioms
 import Registered.X86_64.lantern_app_dotted.Statement
 import Registered.X86_64.lantern_app_dotted.Axioms
+import Registered.X86_64.lantern_node_next_peer.Statement
+import Registered.X86_64.lantern_node_next_peer.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement

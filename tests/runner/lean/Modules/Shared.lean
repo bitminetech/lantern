@@ -160,6 +160,7 @@ import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns
 import LanternReference.NodeMaxPayloads
 import LanternReference.NodeNewCheckpoint
+import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft

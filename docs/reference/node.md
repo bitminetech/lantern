@@ -8791,35 +8791,53 @@ lantern_node_new_id() -> id
 
 ## Function `lantern_node_next_peer`
 
-The next peer that can serve a slot.
+Find the first peer that can serve a slot in circular table order.
 
 ### Signature
 
 ```
-lantern_node_next_peer(from, slot, need) -> (index, entry)
+lantern_node_next_peer(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `from` | input | u64 in a register: an index of the peers part |
-| `slot` | input | u64 in a register |
-| `need` | input | u64 in a register: bit 0 `NODE_PEER_METADATA`, bit 1 an earliest slot |
+| `table` | input | pointer to `n` consecutive 240-byte NodePeer records |
+| `query` | input | pointer to six little-endian u64 words |
+| `out` | output | pointer to one little-endian u64 index |
+
+The query words in order are the peer count `n`, starting index, required flags, padded fork digest, minimum head slot and maximum earliest slot.
+
+### Returns
+
+- Returns `LANTERN_OK` (0) on a match, on a miss and for an empty table.
+
+### Caller must
+
+- Derive the count from the actual table extent. Supply a readable table and query and a writable output word. Keep the output separate from both inputs, code and return information. Synchronize access through return.
+- Use the public peer records and public query. Node callers require Status (1) or Status and MetaData (5), and zero-pad the four-byte fork digest. They pass the requested slot as the minimum head slot. For a range request they use that slot as the maximum earliest slot, otherwise they allow 2^64 - 1.
 
 ### Function does
 
-- Returns the first peer from `from`, in the order of the peers part and around: with a Status of the node's `fork_digest` whose head_slot is at least `slot`; with `NODE_PEER_METADATA` when bit 0 of `need` is set; with an earliest_slot at most `slot` when bit 1 is.
-- Returns its index, or 2^64 - 1, and its entry.
+- For a nonempty table, reduce the starting index modulo `n`. Inspect at most `n` entries, wrapping at the end.
+- A row must contain all required flags at byte 16 and the requested padded digest at byte 24. Its head slot at 104 must reach the minimum and its earliest slot at 112 must be at most the maximum. Both comparisons are unsigned and inclusive.
+- Write the first matching index or 2^64 - 1. The caller converts a matching index to an entry pointer.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
+- Align each buffer to eight bytes. The table, 48-byte query and 8-byte output must fit the address space.
+- The step bounds are `22*n+14` on x86-64, `25*n+11` on ARM64 and `21*n+10` on RISC-V.
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
@@ -8827,10 +8845,19 @@ lantern_node_next_peer(from, slot, need) -> (index, entry)
 - Role: L0.
 - Symbol: `lantern_node_next_peer`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x16; rax, rdx, rcx, rdi, r8 to r11; a0, a1, a7, t0 to t6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `from`, `slot`, `need`.
+- It returns the status in x0, rax or a0.
+- The leaf can change x0 and x9 through x15 on ARM64, rax, rcx, rdx and r8 through r11 on x86-64, and a0 and t0 through t6 on RISC-V.
+- Argument order is `table`, `query`, `out`.
+
+### Reference
+
+- [NodeNextPeer.spec](../../lean/Reference/LanternReference/NodeNextPeer.lean) decodes the Lantern record fields with pinned ETHLIB byte order. The `order_eq` and `ref_eq` theorems relate the modular list search to the circular scan.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_next_peer/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_next_peer/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_next_peer/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
+- The trace depends on the public query and table. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
+- The [linked checks](../../tests/runner/check_node_next_peer_linked.py) bind all four direct calls from sidecar retry, envelope fetch and sync, including the query setup, result reload and entry calculation. [Vectors](../../tests/runner/node_next_peer.c) exercise 1,920 cases including empty tables, wraparound, duplicate matches and unsigned limits.
 
 ## Function `lantern_node_notice`
 
