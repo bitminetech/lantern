@@ -2595,7 +2595,7 @@ lantern_apply_parent_execution_payload(state, requests, config, scratch, result)
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
 - Scratch: S(1).
 - Room: as lantern_parent_room.
 

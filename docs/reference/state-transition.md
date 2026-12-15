@@ -321,7 +321,7 @@ lantern_block_room(state, body) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: at most 224 bytes on x86-64 (return address included), 224 bytes on ARM64 and 224 bytes on RISC-V.
 
 ### ABI
 
@@ -337,15 +337,14 @@ Whether a state has room for the appends of lantern_apply_parent_execution_paylo
 ### Signature
 
 ```
-lantern_parent_room(state, requests) -> status
+lantern_parent_room(query) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `requests` | input | `ExecutionRequests` |
+| `query` | input | 15 little-endian u64 words describing the state lists and request counts |
 
 ### Returns
 
@@ -354,8 +353,10 @@ lantern_parent_room(state, requests) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Provide a readable, 8-byte aligned 120-byte query that fits in the address space.
+- Copy the offset and current count of each part in order from the Gloas state. The five parts are pending deposits, pending partial withdrawals, pending consolidations, builders and builder pending withdrawals. Follow them with the offset of the latest execution payload bid.
+- The offsets are nondecreasing. The current entries fit between consecutive offsets at strides of 192, 24, 16, 96 and 40 bytes respectively.
+- Supply the four parent request counts in order of deposits, withdrawals, consolidations and builder deposits. Each reservation below is less than 2^58 entries, as follows from the space occupied by valid requests.
 
 ### Function does
 
@@ -377,7 +378,11 @@ lantern_parent_room(state, requests) -> status
 - Role: L0.
 - Symbol: `lantern_parent_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `state`, `requests`.
+- Argument order: `query`.
+
+### Reference
+
+- [ParentRoom](../../lean/Reference/LanternReference/ParentRoom.lean) relates the list capacities to ETHLIB Gloas execution request counts.
 
 ## Function `lantern_block_scratch`
 

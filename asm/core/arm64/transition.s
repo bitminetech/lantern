@@ -264,13 +264,65 @@ SPEC_END process_operations
 
 /* ---------------------------------------------------------------- The parent's execution payload */
 
+.if PendingDeposit__mem != 192
+.error "unexpected PendingDeposit stride"
+.endif
+.if PendingPartialWithdrawal__mem != 24
+.error "unexpected PendingPartialWithdrawal stride"
+.endif
+.if PendingConsolidation__mem != 16
+.error "unexpected PendingConsolidation stride"
+.endif
+.if Builder__mem != 96
+.error "unexpected Builder stride"
+.endif
+.if BuilderPendingWithdrawal__mem != 40
+.error "unexpected BuilderPendingWithdrawal stride"
+.endif
+
+/* Copy five consecutive state PartRefs, their final bound and four request counts. */
+.macro PARENT_CAPACITY base
+    LDQ     x9, x0, BeaconState_pending_deposits
+    str     x9, [sp, #(\base + 0)]
+    LDQ     x9, x0, BeaconState_pending_deposits + 8
+    str     x9, [sp, #(\base + 8)]
+    LDQ     x9, x0, BeaconState_pending_partial_withdrawals
+    str     x9, [sp, #(\base + 16)]
+    LDQ     x9, x0, BeaconState_pending_partial_withdrawals + 8
+    str     x9, [sp, #(\base + 24)]
+    LDQ     x9, x0, BeaconState_pending_consolidations
+    str     x9, [sp, #(\base + 32)]
+    LDQ     x9, x0, BeaconState_pending_consolidations + 8
+    str     x9, [sp, #(\base + 40)]
+    LDQ     x9, x0, BeaconState_builders
+    str     x9, [sp, #(\base + 48)]
+    LDQ     x9, x0, BeaconState_builders + 8
+    str     x9, [sp, #(\base + 56)]
+    LDQ     x9, x0, BeaconState_builder_pending_withdrawals
+    str     x9, [sp, #(\base + 64)]
+    LDQ     x9, x0, BeaconState_builder_pending_withdrawals + 8
+    str     x9, [sp, #(\base + 72)]
+    LDQ     x9, x0, BeaconState_latest_execution_payload_bid
+    str     x9, [sp, #(\base + 80)]
+    LDQ     x9, x1, ExecutionRequests_deposits + 8
+    str     x9, [sp, #(\base + 88)]
+    LDQ     x9, x1, ExecutionRequests_withdrawals + 8
+    str     x9, [sp, #(\base + 96)]
+    LDQ     x9, x1, ExecutionRequests_consolidations + 8
+    str     x9, [sp, #(\base + 104)]
+    LDQ     x9, x1, ExecutionRequests_builder_deposits + 8
+    str     x9, [sp, #(\base + 112)]
+    add     x0, sp, #(\base)
+    bl      lantern_parent_room
+.endm
+
 /*
  * (state, requests, config, scratch, result). x19 state, x20 requests, x21 config, x22 scratch,
  * x23 result, x24 scratch size, x25 entry, x26 left, x27 the parent bid, x28 parent_slot.
  * Locals: L payment index, L+16 the BuilderPendingWithdrawal.
  */
 SPEC_FUNCTION apply_parent_execution_payload
-    ENTER 16 + ((BuilderPendingWithdrawal__mem + 15) / 16 * 16)
+    ENTER 192
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -296,7 +348,7 @@ SPEC_FUNCTION apply_parent_execution_payload
     NEED_SCRATCH x22, x19, 1, 9f            /* the scratch and the room of the steps, before any change */
     mov     x0, x19
     mov     x1, x20
-    bl      lantern_parent_room
+    PARENT_CAPACITY (L + 64)
     cbnz    x0, 7f
     lsr     x9, x28, #LOG2_SLOTS_PER_EPOCH  /* parent_epoch */
     LDQ     x10, x19, BeaconState_slot
@@ -356,7 +408,7 @@ SPEC_FUNCTION apply_parent_execution_payload
     COPY32  x0, x1
 8:  mov     x0, #LANTERN_OK
 7:  str     x24, [x22]
-    LEAVE 16 + ((BuilderPendingWithdrawal__mem + 15) / 16 * 16)
+    LEAVE 192
 6:  str     x11, [x23]
     b       8b
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
@@ -495,37 +547,80 @@ SPEC_END process_operations
 .if FORK >= FORK_ELECTRA
 .if FORK >= FORK_GLOAS
 /*
- * x0 = LANTERN_OK when state x0 has room for the appends of apply_parent_execution_payload with
- * the execution requests x1, else LANTERN_BUFFER_TOO_SMALL: a pending deposit for each deposit
- * request and for the excess of each switch to compounding, a pending partial withdrawal for each
- * withdrawal request, a pending consolidation for each consolidation request, a builder for each
- * builder deposit request, and a builder pending withdrawal. A leaf.
+ * Check the storage needed by the parent execution requests, in 8-byte words.
+ * Each deficit sets bit 63. Strides and bounds keep successful differences below it.
  */
 LOCAL_FUNCTION lantern_parent_room
     UNWIND_END_PROLOGUE
-    LDQ     x3, x1, ExecutionRequests_deposits + 8
-    LDQ     x4, x1, ExecutionRequests_withdrawals + 8
-    LDQ     x5, x1, ExecutionRequests_consolidations + 8
-    LDQ     x6, x1, ExecutionRequests_builder_deposits + 8
-    FREE    BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, PendingDeposit__mem
-    add     x7, x3, x5                      /* deposit requests, and the excess of each switch to compounding */
-    cmp     x9, x7
-    b.lt    9f
-    FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
-    cmp     x9, x4
-    b.lt    9f
-    FREE    BeaconState_pending_consolidations, BeaconState_builders, PendingConsolidation__mem
-    cmp     x9, x5
-    b.lt    9f
-    FREE    BeaconState_builders, BeaconState_builder_pending_withdrawals, Builder__mem
-    cmp     x9, x6
-    b.lt    9f
-    FREE    BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid, BuilderPendingWithdrawal__mem
-    cmp     x9, #1
-    b.lt    9f
-    mov     x0, #LANTERN_OK
-    ret
-9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    /* Pending deposits, including switches to compounding. */
+    mov     x10, #0
+    ldr     x13, [x0]
+    ldr     x12, [x0, #16]
+    sub     x12, x12, x13
+    lsr     x12, x12, #3
+    ldr     x14, [x0, #8]
+    ldr     x13, [x0, #88]
+    add     x14, x14, x13
+    ldr     x13, [x0, #104]
+    add     x14, x14, x13
+    mov     x13, x14
+    lsl     x14, x14, #1
+    add     x14, x14, x13
+    lsl     x14, x14, #3
+    sub     x12, x12, x14
+    orr     x10, x10, x12
+    /* Pending partial withdrawals. */
+    ldr     x13, [x0, #16]
+    ldr     x12, [x0, #32]
+    sub     x12, x12, x13
+    lsr     x12, x12, #3
+    ldr     x14, [x0, #24]
+    ldr     x13, [x0, #96]
+    add     x14, x14, x13
+    mov     x13, x14
+    lsl     x14, x14, #1
+    add     x14, x14, x13
+    sub     x12, x12, x14
+    orr     x10, x10, x12
+    /* Pending consolidations. */
+    ldr     x13, [x0, #32]
+    ldr     x12, [x0, #48]
+    sub     x12, x12, x13
+    lsr     x12, x12, #3
+    ldr     x14, [x0, #40]
+    ldr     x13, [x0, #104]
+    add     x14, x14, x13
+    lsl     x14, x14, #1
+    sub     x12, x12, x14
+    orr     x10, x10, x12
+    /* Builders. */
+    ldr     x13, [x0, #48]
+    ldr     x12, [x0, #64]
+    sub     x12, x12, x13
+    lsr     x12, x12, #3
+    ldr     x14, [x0, #56]
+    ldr     x13, [x0, #112]
+    add     x14, x14, x13
+    mov     x13, x14
+    lsl     x14, x14, #1
+    add     x14, x14, x13
+    lsl     x14, x14, #2
+    sub     x12, x12, x14
+    orr     x10, x10, x12
+    /* One pending builder withdrawal. */
+    ldr     x13, [x0, #64]
+    ldr     x12, [x0, #80]
+    sub     x12, x12, x13
+    lsr     x12, x12, #3
+    ldr     x14, [x0, #72]
+    add     x14, x14, #1
+    mov     x13, x14
+    lsl     x14, x14, #2
+    add     x14, x14, x13
+    sub     x12, x12, x14
+    orr     x10, x10, x12
+    lsr     x10, x10, #63
+    mov     x0, x10
     ret
 END_FUNCTION lantern_parent_room
 
@@ -536,14 +631,14 @@ END_FUNCTION lantern_parent_room
  * a copy gives it. x19 state, x20 body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 128
     mov     x19, x0
     mov     x20, x1
     FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
     cmp     x9, #1
     b.lt    9f
     PART    x1, x3, x20, BeaconBlockBody_parent_execution_requests
-    bl      lantern_parent_room
+    PARENT_CAPACITY (L + 0)
     cbnz    x0, 9f
     mov     x0, x19
     PART    x2, x3, x20, BeaconBlockBody_signed_execution_payload_bid
@@ -561,9 +656,9 @@ LOCAL_FUNCTION lantern_block_room
     cmp     x10, x11
     b.lo    9f
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 128
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .else
 /*

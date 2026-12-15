@@ -154,6 +154,8 @@ import Registered.ARM64.lantern_node_protocol.Statement
 import Registered.ARM64.lantern_node_protocol.Axioms
 import Registered.ARM64.lantern_ptc_at.Statement
 import Registered.ARM64.lantern_ptc_at.Axioms
+import Registered.ARM64.lantern_parent_room.Statement
+import Registered.ARM64.lantern_parent_room.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement

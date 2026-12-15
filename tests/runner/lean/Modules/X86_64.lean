@@ -158,6 +158,7 @@ import LanternModels.X86_64.lantern_node_sizeImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
+import LanternModels.X86_64.lantern_parent_roomImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_ptc_atImage
@@ -589,6 +590,17 @@ import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
 import LanternProofs.X86_64.lantern_node_stream_list.Equal
 import LanternProofs.X86_64.lantern_on_tick_per_slot.Equal
+import LanternProofs.X86_64.lantern_parent_room.Builders
+import LanternProofs.X86_64.lantern_parent_room.Consolidations
+import LanternProofs.X86_64.lantern_parent_room.Deposits
+import LanternProofs.X86_64.lantern_parent_room.Equal
+import LanternProofs.X86_64.lantern_parent_room.Execution
+import LanternProofs.X86_64.lantern_parent_room.Loop
+import LanternProofs.X86_64.lantern_parent_room.Pending
+import LanternProofs.X86_64.lantern_parent_room.Replay
+import LanternProofs.X86_64.lantern_parent_room.Steps
+import LanternProofs.X86_64.lantern_parent_room.Withdrawals
+import LanternProofs.X86_64.lantern_parent_room.Witness
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
 import LanternProofs.X86_64.lantern_ptc_at.Encode
