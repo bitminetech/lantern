@@ -10,9 +10,11 @@ import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
 import LanternModels.X86_64.lantern_app_db_recordImage
 import LanternModels.X86_64.lantern_app_decimalImage
+import LanternModels.X86_64.lantern_app_dottedImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_hex_digitImage
+import LanternModels.X86_64.lantern_app_ipv4Image
 import LanternModels.X86_64.lantern_app_line_clearImage
 import LanternModels.X86_64.lantern_app_line_startImage
 import LanternModels.X86_64.lantern_app_met_slotImage
@@ -217,6 +219,7 @@ import LanternProofs.X86_64.AddDeltas
 import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
 import LanternProofs.X86_64.AppHandle
+import LanternProofs.X86_64.AppIpv4
 import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
@@ -297,6 +300,7 @@ import LanternProofs.X86_64.lantern_app_db_record.Replay
 import LanternProofs.X86_64.lantern_app_db_record.Steps
 import LanternProofs.X86_64.lantern_app_db_record.Witness
 import LanternProofs.X86_64.lantern_app_decimal.Equal
+import LanternProofs.X86_64.lantern_app_dotted.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body
 import LanternProofs.X86_64.lantern_app_fork.Equal
@@ -305,6 +309,7 @@ import LanternProofs.X86_64.lantern_app_fork.Loop
 import LanternProofs.X86_64.lantern_app_fork.Program
 import LanternProofs.X86_64.lantern_app_fork.Steps
 import LanternProofs.X86_64.lantern_app_hex_digit.Equal
+import LanternProofs.X86_64.lantern_app_ipv4.Equal
 import LanternProofs.X86_64.lantern_app_line_clear.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal

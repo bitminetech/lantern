@@ -10,9 +10,11 @@ import LanternModels.RISCV64.lantern_app_buf_findImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
 import LanternModels.RISCV64.lantern_app_db_recordImage
 import LanternModels.RISCV64.lantern_app_decimalImage
+import LanternModels.RISCV64.lantern_app_dottedImage
 import LanternModels.RISCV64.lantern_app_engine_handleImage
 import LanternModels.RISCV64.lantern_app_forkImage
 import LanternModels.RISCV64.lantern_app_hex_digitImage
+import LanternModels.RISCV64.lantern_app_ipv4Image
 import LanternModels.RISCV64.lantern_app_line_clearImage
 import LanternModels.RISCV64.lantern_app_line_startImage
 import LanternModels.RISCV64.lantern_app_met_slotImage
@@ -225,6 +227,9 @@ import LanternProofs.RISCV64.AppDecimal.Replay
 import LanternProofs.RISCV64.AppHandle
 import LanternProofs.RISCV64.AppHandle.Program
 import LanternProofs.RISCV64.AppHandle.Replay
+import LanternProofs.RISCV64.AppIpv4
+import LanternProofs.RISCV64.AppIpv4.Program
+import LanternProofs.RISCV64.AppIpv4.Replay
 import LanternProofs.RISCV64.AppNameIs
 import LanternProofs.RISCV64.AppNameIs.Program
 import LanternProofs.RISCV64.AppNameIs.Replay
@@ -401,6 +406,7 @@ import LanternProofs.RISCV64.lantern_app_db_record.Retire
 import LanternProofs.RISCV64.lantern_app_db_record.Steps
 import LanternProofs.RISCV64.lantern_app_db_record.Witness
 import LanternProofs.RISCV64.lantern_app_decimal.Equal
+import LanternProofs.RISCV64.lantern_app_dotted.Equal
 import LanternProofs.RISCV64.lantern_app_engine_handle.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Fetch
@@ -412,6 +418,7 @@ import LanternProofs.RISCV64.lantern_app_fork.Steps
 import LanternProofs.RISCV64.lantern_app_hex_digit.Equal
 import LanternProofs.RISCV64.lantern_app_hex_digit.Program
 import LanternProofs.RISCV64.lantern_app_hex_digit.Replay
+import LanternProofs.RISCV64.lantern_app_ipv4.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Equal
 import LanternProofs.RISCV64.lantern_app_line_clear.Program
 import LanternProofs.RISCV64.lantern_app_line_clear.Replay
