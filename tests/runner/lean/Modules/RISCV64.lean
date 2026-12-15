@@ -162,7 +162,9 @@ import LanternModels.RISCV64.lantern_node_stream_listImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_parent_roomImage
 import LanternModels.RISCV64.lantern_payload_voteImage
+import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
+import LanternModels.RISCV64.lantern_produce_differImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
 import LanternModels.RISCV64.lantern_ptc_atImage
@@ -196,6 +198,8 @@ import LanternModels.RISCV64.lantern_update_next_withdrawal_indexImage
 import LanternModels.RISCV64.lantern_update_next_withdrawal_validator_indexImage
 import LanternModels.RISCV64.lantern_update_unrealized_checkpointsImage
 import LanternModels.RISCV64.lantern_upgrade_builder_countImage
+import LanternModels.RISCV64.lantern_upgrade_deposit_countImage
+import LanternModels.RISCV64.lantern_upgrade_empty_headerImage
 import LanternModels.RISCV64.lantern_validator_roomImage
 import LanternModels.RISCV64.lantern_verify_attestation_payload_statusImage
 import LanternModels.RISCV64.lantern_verify_block_body_operation_limitsImage
@@ -283,6 +287,9 @@ import LanternProofs.RISCV64.NodeSegmentEnd.Replay
 import LanternProofs.RISCV64.NodeStreamList
 import LanternProofs.RISCV64.NodeStreamList.Program
 import LanternProofs.RISCV64.NodeStreamList.Replay
+import LanternProofs.RISCV64.ProduceAttBits
+import LanternProofs.RISCV64.ProduceAttBits.Program
+import LanternProofs.RISCV64.ProduceAttBits.Replay
 import LanternProofs.RISCV64.ProduceRoom
 import LanternProofs.RISCV64.ProduceRoom.Program
 import LanternProofs.RISCV64.ProduceRoom.Replay
@@ -321,6 +328,12 @@ import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.UpgradeBuilderCount
 import LanternProofs.RISCV64.UpgradeBuilderCount.Program
 import LanternProofs.RISCV64.UpgradeBuilderCount.Replay
+import LanternProofs.RISCV64.UpgradeDepositCount
+import LanternProofs.RISCV64.UpgradeDepositCount.Program
+import LanternProofs.RISCV64.UpgradeDepositCount.Replay
+import LanternProofs.RISCV64.UpgradeEmptyHeader
+import LanternProofs.RISCV64.UpgradeEmptyHeader.Program
+import LanternProofs.RISCV64.UpgradeEmptyHeader.Replay
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Program
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Replay
@@ -857,6 +870,7 @@ import LanternProofs.RISCV64.lantern_payload_vote.Steps
 import LanternProofs.RISCV64.lantern_payload_vote.Sum
 import LanternProofs.RISCV64.lantern_payload_vote.Verdict
 import LanternProofs.RISCV64.lantern_payload_vote.Witness
+import LanternProofs.RISCV64.lantern_produce_att_bits.Equal
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Equal
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Execution
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Fetch
@@ -866,6 +880,9 @@ import LanternProofs.RISCV64.lantern_produce_bid_parts.Replay
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Retire
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Steps
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Witness
+import LanternProofs.RISCV64.lantern_produce_differ.Equal
+import LanternProofs.RISCV64.lantern_produce_differ.Program
+import LanternProofs.RISCV64.lantern_produce_differ.Replay
 import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program
@@ -1032,6 +1049,8 @@ import LanternProofs.RISCV64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.RISCV64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.RISCV64.lantern_upgrade_builder_count.Equal
+import LanternProofs.RISCV64.lantern_upgrade_deposit_count.Equal
+import LanternProofs.RISCV64.lantern_upgrade_empty_header.Equal
 import LanternProofs.RISCV64.lantern_validator_room.Balances
 import LanternProofs.RISCV64.lantern_validator_room.Current
 import LanternProofs.RISCV64.lantern_validator_room.Equal

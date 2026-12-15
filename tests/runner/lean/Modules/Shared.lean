@@ -176,7 +176,9 @@ import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote
+import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
+import LanternReference.ProduceDiffer
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PtcAt
@@ -214,6 +216,8 @@ import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
+import LanternReference.UpgradeDepositCount
+import LanternReference.UpgradeEmptyHeader
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.WithdrawalAppend

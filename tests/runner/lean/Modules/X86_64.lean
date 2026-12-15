@@ -162,7 +162,9 @@ import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_parent_roomImage
 import LanternModels.X86_64.lantern_payload_voteImage
+import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
+import LanternModels.X86_64.lantern_produce_differImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_ptc_atImage
@@ -196,6 +198,8 @@ import LanternModels.X86_64.lantern_update_next_withdrawal_indexImage
 import LanternModels.X86_64.lantern_update_next_withdrawal_validator_indexImage
 import LanternModels.X86_64.lantern_update_unrealized_checkpointsImage
 import LanternModels.X86_64.lantern_upgrade_builder_countImage
+import LanternModels.X86_64.lantern_upgrade_deposit_countImage
+import LanternModels.X86_64.lantern_upgrade_empty_headerImage
 import LanternModels.X86_64.lantern_validator_roomImage
 import LanternModels.X86_64.lantern_verify_attestation_payload_statusImage
 import LanternModels.X86_64.lantern_verify_block_body_operation_limitsImage
@@ -231,6 +235,7 @@ import LanternProofs.X86_64.NodeReconCount
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
+import LanternProofs.X86_64.ProduceAttBits
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
@@ -250,6 +255,8 @@ import LanternProofs.X86_64.SeenFindHeader
 import LanternProofs.X86_64.SeenFindRoot
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.UpgradeBuilderCount
+import LanternProofs.X86_64.UpgradeDepositCount
+import LanternProofs.X86_64.UpgradeEmptyHeader
 import LanternProofs.X86_64.VerifyAttestationPayloadStatus
 import LanternProofs.X86_64.WithdrawalAppend
 import LanternProofs.X86_64.lantern_add_deltas.Equal
@@ -655,6 +662,7 @@ import LanternProofs.X86_64.lantern_payload_vote.Steps
 import LanternProofs.X86_64.lantern_payload_vote.Sum
 import LanternProofs.X86_64.lantern_payload_vote.Verdict
 import LanternProofs.X86_64.lantern_payload_vote.Witness
+import LanternProofs.X86_64.lantern_produce_att_bits.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Execution
 import LanternProofs.X86_64.lantern_produce_bid_parts.Loop
@@ -662,6 +670,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Offsets
 import LanternProofs.X86_64.lantern_produce_bid_parts.Replay
 import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
+import LanternProofs.X86_64.lantern_produce_differ.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
 import LanternProofs.X86_64.lantern_ptc_at.Encode
@@ -781,6 +790,8 @@ import LanternProofs.X86_64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.X86_64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.X86_64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.X86_64.lantern_upgrade_builder_count.Equal
+import LanternProofs.X86_64.lantern_upgrade_deposit_count.Equal
+import LanternProofs.X86_64.lantern_upgrade_empty_header.Equal
 import LanternProofs.X86_64.lantern_validator_room.Balances
 import LanternProofs.X86_64.lantern_validator_room.Current
 import LanternProofs.X86_64.lantern_validator_room.Equal

@@ -740,37 +740,55 @@ lantern_sort_by_eligibility(indices, n, validators)
 
 ## Function `lantern_upgrade_deposit_count`
 
-The pending deposits that upgrade_to_electra appends.
+Count pending deposits for the Electra upgrade of a Deneb state.
 
 ### Signature
 
 ```
-lantern_upgrade_deposit_count(pre) -> count
+lantern_upgrade_deposit_count(table, query, balances, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `pre` | input | `BeaconState` of deneb |
+| `table` | input | pointer to the first 128-byte Deneb Validator |
+| `query` | input | pointer to the two-word validators PartRef |
+| `balances` | input | pointer to the first little-endian u64 balance |
+| `out` | output | pointer to a little-endian u64 count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
 
 ### Caller must
 
-- `pre` is a valid `BeaconState` value of the fork before.
-- `out` is apart from `pre`.
+- Resolve the validators and balances offsets relative to the same Deneb
+  state. The second word of `query` gives the number of rows. Establish
+  readable extents of 128 bytes per validator and 8 bytes per balance
+  independently of that count. The two lists have equal length.
+- Align all arguments to 8 bytes. Keep the writable output word apart from
+  every input, code and return address. Keep the inputs stable and the
+  output exclusively writable until return. These fields are public.
 
 ### Function does
 
-- Returns the pending deposits that upgrade_to_electra appends for `pre`.
-- Reads `pre` with the layouts of the fork before: include/types.inc of that fork, each type name under the prefix `PRE_` (include/ssz_types.inc, `SSZ_NAMES`).
+- Counts every validator whose activation epoch is `FAR_FUTURE_EPOCH`.
+  The upgrade queues that balance and resets it to zero.
+- Among the remaining validators, counts those with compounding withdrawal
+  credentials and a balance strictly above `MIN_ACTIVATION_BALANCE`.
+- Writes the sum, including zero for empty lists. The upgrade sizing and
+  transition functions supply the output in their existing stack frame.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Changes `pre`.
+- Calls another function or makes an OS call.
+- Writes outside the output word.
+- Changes the state or retains a pointer after return.
+
+### Effects
+
+- Transfers no ownership.
 
 ### Limits
 
@@ -781,43 +799,60 @@ lantern_upgrade_deposit_count(pre) -> count
 - Role: L0.
 - Symbol: `lantern_upgrade_deposit_count`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x0 to x8.
-- Argument order: `pre`.
+- Registers it changes, on ARM64: x0, x2, x9 to x12 and flags.
+- Argument order: `table`, `query`, `balances`, `out`.
 
 ## Function `lantern_upgrade_empty_header`
 
-An empty ExecutionPayloadHeader.
+Construct the empty Bellatrix execution payload header.
 
 ### Signature
 
 ```
-lantern_upgrade_empty_header(header)
+lantern_upgrade_empty_header(header) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `header` | output | `ExecutionPayloadHeader` of bellatrix |
+| `header` | output | pointer to the fixed 560-byte representation of an empty Bellatrix ExecutionPayloadHeader |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Reserve the 560-byte destination within the new state's header part. Its
+  extent is fixed for this constructor. No initial contents are required.
+- Supply an 8-byte aligned, exclusively writable destination disjoint
+  from code and the return address.
 
 ### Function does
 
-- Writes ExecutionPayloadHeader(): every field zero, and an empty extra_data.
+- Writes the header size and the offset of the empty extra_data part
+  as 560. The count is zero. All remaining fields and padding are zero.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or makes an OS call.
+- Retains a pointer or writes beyond the 560-byte header.
+
+### Effects
+
+- Transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_upgrade_empty_header`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Registers it changes, on ARM64: x0, x9 and x10.
 - Argument order: `header`.
 
 ## Function `lantern_upgrade_header`
