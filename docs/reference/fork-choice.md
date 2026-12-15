@@ -936,7 +936,7 @@ lantern_on_payload_attestation_message(store, ptc_message, is_from_block, state,
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
 - Scratch: `PAM_SCRATCH` bytes: `LANTERN_SCRATCH_FIXED`, the IndexedPayloadAttestation of the one index at the end, and 72 bytes for is_valid_indexed_payload_attestation.
 
 ### ABI
@@ -2196,7 +2196,7 @@ lantern_notify_ptc_messages(store, state, body, write) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 

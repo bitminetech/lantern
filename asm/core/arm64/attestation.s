@@ -2326,56 +2326,92 @@ SPEC_FUNCTION compute_ptc
 SPEC_END compute_ptc
 
 /*
- * x0 = LANTERN_OK and x1 = the address of get_ptc(state x0, slot x1) in state.ptc_window, with the
- * Config x2; else x0 = LANTERN_INVALID_PTC_SLOT. A leaf; uses x9-x12, x16.
+ * Read the state slot, requested slot, Gloas epoch and log2 slots per epoch.
+ * Write the window position and any protocol rejection. The caller owns the window.
  */
 LOCAL_FUNCTION lantern_ptc_at
     UNWIND_END_PROLOGUE
-    lsr     x9, x1, #LOG2_SLOTS_PER_EPOCH   /* epoch = compute_epoch_at_slot(slot) */
-    LDQ     x10, x2, CONFIG_GLOAS_FORK_EPOCH
-    cmp     x9, x10                         /* assert epoch >= GLOAS_FORK_EPOCH */
-    b.lo    9f
-    LDQ     x10, x0, BeaconState_slot
-    lsr     x10, x10, #LOG2_SLOTS_PER_EPOCH /* state_epoch = get_current_epoch(state) */
-    and     x11, x1, #(SLOTS_PER_EPOCH - 1)
-    cmp     x9, x10
-    b.hs    1f
-    add     x12, x9, #1                     /* epoch < state_epoch: assert epoch + 1 == state_epoch */
-    cmp     x12, x10
-    b.ne    9f
-    b       2f                              /* ptc_window[slot % SLOTS_PER_EPOCH] */
-1:  sub     x12, x9, x10
-    cmp     x12, #MIN_SEED_LOOKAHEAD        /* assert epoch <= state_epoch + MIN_SEED_LOOKAHEAD */
-    b.hi    9f
-    add     x12, x12, #1                    /* offset = (epoch - state_epoch + 1) * SLOTS_PER_EPOCH */
-    add     x11, x11, x12, lsl #LOG2_SLOTS_PER_EPOCH
-2:  MOVQ    x12, PayloadTimelinessCommittee__mem
-    mul     x11, x11, x12
-    ADDQ    x1, x0, BeaconState_ptc_window
-    add     x1, x1, x11
-    mov     x0, #LANTERN_OK
-    ret
-9:  mov     x0, #LANTERN_INVALID_PTC_SLOT
+    ldr     x14, [x0]
+    ldr     x12, [x0, #8]
+    ldr     x10, [x0, #16]
+    ldr     x13, [x0, #24]
+    /* Slot minus the start of the current epoch, plus one epoch. */
+    lsr     x14, x14, x13
+    mov     x15, x14
+    lsl     x14, x14, x13
+    mov     x11, x12
+    sub     x12, x12, x14
+    mov     x14, #1
+    lsl     x14, x14, x13
+    add     x12, x12, x14
+    /* Check the unsigned Gloas fork epoch, including the high half of u64. */
+    mov     x14, x11
+    lsr     x14, x14, x13
+    mov     x11, x14
+    sub     x11, x11, x10
+    orr     x11, x11, x10
+    /* The window spans epoch differences -1, 0 and 1. */
+    add     x14, x14, #1
+    sub     x14, x14, x15
+    orr     x11, x11, x14
+    mov     x15, #2
+    sub     x15, x15, x14
+    orr     x11, x11, x15
+    lsr     x11, x11, #63
+    /* Return either the position or the rejection code, with the other word zero. */
+    mov     x10, #0
+    sub     x10, x10, x11
+    mov     x15, #1
+    sub     x11, x11, x15
+    and     x12, x12, x11
+    mov     x13, #71
+    and     x10, x10, x13
+    mov     x11, x10
+    str     x12, [x1]
+    str     x11, [x1, #8]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_ptc_at
 
+/* Caller workspace: query (32), position and rejection (16), saved state (8).
+ * Compute a committee address from the position. Only use it on acceptance. */
+.macro PTC_ADDRESS base
+    str     x0, [sp, #(\base + 48)]
+    LDQ     x9, x0, BeaconState_slot
+    str     x9, [sp, #(\base)]
+    str     x1, [sp, #(\base + 8)]
+    LDQ     x9, x2, CONFIG_GLOAS_FORK_EPOCH
+    str     x9, [sp, #(\base + 16)]
+    mov     x9, #LOG2_SLOTS_PER_EPOCH
+    str     x9, [sp, #(\base + 24)]
+    add     x0, sp, #(\base)
+    add     x1, sp, #(\base + 32)
+    bl      lantern_ptc_at
+    ldr     x9, [sp, #(\base + 48)]
+    ldr     x10, [sp, #(\base + 32)]
+    ldr     x0, [sp, #(\base + 40)]
+    MOVQ    x11, PayloadTimelinessCommittee__mem
+    ADDQ    x1, x9, BeaconState_ptc_window
+    madd    x1, x10, x11, x1
+.endm
+
 /* x19 out. */
 SPEC_FUNCTION get_ptc
-    ENTER 16
+    ENTER 80
     mov     x19, x3
     ldr     x1, [x1]
-    bl      lantern_ptc_at
+    PTC_ADDRESS 112
     cbnz    x0, 7f
     mov     x0, x19
     MOVQ    x2, PayloadTimelinessCommittee__mem
     bl      lantern_copy
     mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 80
 SPEC_END get_ptc
 
 /* x19 payload attestation, x20 out, x21 the committee, x22 index, x23 the cursor of attesting_indices. */
 SPEC_FUNCTION get_indexed_payload_attestation
-    ENTER 16
+    ENTER 80
     mov     x19, x1
     mov     x20, x3
     MOVQ    x9, IndexedPayloadAttestation__fixed + 8 * PTC_SIZE
@@ -2383,7 +2419,7 @@ SPEC_FUNCTION get_indexed_payload_attestation
     cmp     x10, x9
     b.lo    9f
     ldr     x1, [x19, #(PayloadAttestation_data + PayloadAttestationData_slot)]
-    bl      lantern_ptc_at                  /* ptc = get_ptc(state, payload_attestation.data.slot) */
+    PTC_ADDRESS 112
     cbnz    x0, 7f
     mov     x21, x1
     MOVQ    x9, IndexedPayloadAttestation__fixed
@@ -2417,9 +2453,9 @@ SPEC_FUNCTION get_indexed_payload_attestation
     mov     x2, #96
     bl      lantern_copy
     mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 80
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 80
 SPEC_END get_indexed_payload_attestation
 
 /*

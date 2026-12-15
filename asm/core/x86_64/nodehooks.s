@@ -929,10 +929,10 @@ SPEC_END node_attester_duties
  * scratch's size, L+8 the validators, L+64 lantern_node_event_roots's out (128).
  */
 SPEC_FUNCTION node_ptc_duties
-    ENTER (192 + 16)
+    ENTER 272
 .if FORK < FORK_GLOAS
     mov     $LANTERN_INVALID_EVENT, %eax
-    LEAVE (192 + 16)
+    LEAVE 272
 .else
     mov     %rdi, %rbx
     mov     %rsi, %rbp
@@ -994,7 +994,7 @@ SPEC_FUNCTION node_ptc_duties
 3:  mov     %rbx, %rdi                      # each slot of the epoch: its PTC
     mov     S9(%rsp), %rsi
     mov     %rbp, %rdx
-    call    lantern_ptc_at
+    PTC_ADDRESS 240
     test    %rax, %rax
     jnz     98f
     mov     %rsi, S8(%rsp)
@@ -1035,11 +1035,11 @@ SPEC_FUNCTION node_ptc_duties
     xor     %eax, %eax
 98: mov     L(%rsp), %rcx
     mov     %rcx, (%r13)
-99: LEAVE (192 + 16)
+99: LEAVE 272
 95: mov     $LANTERN_INVALID_SLOT, %eax
-    LEAVE (192 + 16)
+    LEAVE 272
 97: mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE (192 + 16)
+    LEAVE 272
 .endif
 SPEC_END node_ptc_duties
 
@@ -4019,22 +4019,24 @@ SPEC_END node_builders
  * get_ptc asserts on, LANTERN_NO_STATE_ANSWER (node.md, lantern_node_ptc). r10 out.
  */
 SPEC_FUNCTION node_ptc
-    FRAME 0
+    FRAME 64
 .if FORK >= FORK_GLOAS
     mov     %rcx, %r10
     mov     %rsi, (%r10)
-    call    lantern_ptc_at                  # a leaf: rdi, rdx and r10 stay
+    mov     %r10, 56(%rsp)
+    PTC_ADDRESS 0
+    mov     56(%rsp), %r10
     test    %rax, %rax
     jnz     8f
     lea     8(%r10), %rdi
     MOVQ    %rdx, PayloadTimelinessCommittee__mem
     call    lantern_copy
     xor     %eax, %eax
-    UNFRAME 0
+    UNFRAME 64
 8:
 .endif
     mov     $LANTERN_NO_STATE_ANSWER, %eax
-    UNFRAME 0
+    UNFRAME 64
 SPEC_END node_ptc
 .if FORK >= FORK_GLOAS
 .if PayloadTimelinessCommittee__mem != 8 * PTC_SIZE
@@ -5341,7 +5343,7 @@ SPEC_END node_payload_result
  * message joined.
  */
 SPEC_FUNCTION node_produce_fold
-    ENTER 96
+    ENTER 160
     mov     %r9, (L + 72)(%rsp)
     mov     %rdi, %rbx
     mov     8(%rsi), %rax
@@ -5440,11 +5442,11 @@ SPEC_FUNCTION node_produce_fold
     mov     %r12, %rdx
     call    lantern_copy
     xor     %eax, %eax
-    LEAVE 96
+    LEAVE 160
 8:  mov     $LANTERN_INVALID_ENCODING, %eax  # left out
-    LEAVE 96
+    LEAVE 160
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 96
+    LEAVE 160
 
     /* An attestation of the fork's type: its data, signature, committee, length and place. */
 100: cmpq   $FORK_ELECTRA, S8(%rsp)
@@ -5603,7 +5605,7 @@ SPEC_FUNCTION node_produce_fold
     mov     S10(%rsp), %rcx
     bts     %rcx, DraftAggregate_bits(%rdi)
     xor     %eax, %eax
-    LEAVE 96
+    LEAVE 160
 
 .if FORK >= FORK_ALTAIR
     /*
@@ -5672,7 +5674,7 @@ SPEC_FUNCTION node_produce_fold
 208: incq   S10(%rsp)
     jmp     201b
 209: xor    %eax, %eax
-    LEAVE 96
+    LEAVE 160
 .endif
 .if FORK >= FORK_GLOAS
     /*
@@ -5711,7 +5713,7 @@ SPEC_FUNCTION node_produce_fold
     mov     %rbx, %rdi                      # get_ptc(state, data.slot)
     mov     40(%rbp), %rsi
     mov     (L + 72)(%rsp), %rdx
-    call    lantern_ptc_at
+    PTC_ADDRESS 128
     test    %rax, %rax
     jnz     8b
     mov     %rsi, S9(%rsp)
@@ -5755,7 +5757,7 @@ SPEC_FUNCTION node_produce_fold
 309: cmpq   $0, (L + 80)(%rsp)
     je      8b
     xor     %eax, %eax
-    LEAVE 96
+    LEAVE 160
 .endif
 SPEC_END node_produce_fold
 

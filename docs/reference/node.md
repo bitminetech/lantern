@@ -1632,7 +1632,7 @@ lantern_node_ptc_duties(state, config, ids, scratch, out) -> status
 - `LANTERN_INVALID_EVENT`: the fork is before gloas.
 - `LANTERN_INVALID_SLOT`: the state's slot is not the first of an epoch.
 - `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than S(2) bytes and a bit for each validator.
-- The statuses of lantern_node_event_roots and lantern_ptc_at.
+- The statuses of lantern_node_event_roots and the slot rejection reported by lantern_ptc_at.
 
 ### Caller must
 
@@ -1649,7 +1649,7 @@ lantern_node_ptc_duties(state, config, ids, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 320 bytes on x86-64 (return address included), 320 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own: 368 bytes on x86-64 (return address included), 368 bytes on ARM64, 352 bytes on RISC-V.
 
 ### ABI
 
@@ -2227,7 +2227,7 @@ lantern_node_ptc(state, slot, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
 
 ### ABI
 
@@ -2613,7 +2613,7 @@ lantern_node_produce_fold(state, entry, draft, arg, scratch, config) -> status
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 
 ### ABI
 
@@ -10046,25 +10046,34 @@ The method and version of a protocol index.
 ### Signature
 
 ```
-lantern_node_protocol(index) -> (method, version)
+lantern_node_protocol(index, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: an index of lantern_node_protocols |
+| `index` | input | one little-endian u64 giving a zero-based protocol index |
+| `out` | output | two little-endian u64 words giving method and version |
+
+### Returns
+
+- Status 0. A missing index yields method 0 and version 0.
+
+### Caller must
+
+- Supply an 8-byte readable index and a 16-byte writable output. Both buffers are 8-byte aligned, disjoint and fit in the address space.
 
 ### Function does
 
-- Returns the method of the protocol, or 0, and its version.
-- The protocols go by method, then by version.
+- Selects one of the 22 entries in the node protocol list, ordered first by numeric method and then by increasing version.
+- Writes the selected pair, or two zero words when the index is at least 22.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Changes the index or writes outside the output.
+- Keeps a pointer after it returns.
 
 ### Limits
 
@@ -10075,9 +10084,12 @@ lantern_node_protocol(index) -> (method, version)
 - Role: L0.
 - Symbol: `lantern_node_protocol`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x13; rax, rdx, rsi, r8; a0, a1, t0 to t4.
-- Argument order: `index`.
+- Argument order: `index`, `out`.
+- Registers it changes on ARM64, x86-64 and RISC-V respectively: x0, x10 to x15; rax, rcx, rdx, r8 to r10; a0, t1 to t6.
+
+### Reference
+
+- [NodeProtocol](../../lean/Reference/LanternReference/NodeProtocol.lean) uses ETHLIB protocol versions through Glamsterdam and the node's method numbers.
 
 ## Function `lantern_node_prune`
 

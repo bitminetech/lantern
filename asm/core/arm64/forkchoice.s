@@ -3241,7 +3241,7 @@ END_FUNCTION lantern_boost_committee
  * x19 store, x20 state, x21 payload attestation, x22 left, x23 write, x24 PTC, x25 the node, x26 k.
  */
 LOCAL_FUNCTION lantern_notify_ptc_messages
-    ENTER (0 + 64)
+    ENTER 128
     mov     x19, x0
     mov     x20, x1
     mov     x23, x3
@@ -3252,7 +3252,7 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     mov     x0, x20                         /* get_indexed_payload_attestation: ptc = get_ptc(state, data.slot) */
     ldr     x1, [x21, #(PayloadAttestation_data + PayloadAttestationData_slot)]
     add     x2, x19, #Store_config
-    bl      lantern_ptc_at
+    PTC_ADDRESS 160
     cbnz    x0, 7f
     mov     x24, x1
     add     x9, x21, #PayloadAttestation_aggregation_bits   /* an attesting index: on_payload_attestation_message */
@@ -3297,9 +3297,9 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     sub     x22, x22, #1
     b       1b
 6:  mov     x0, #LANTERN_OK
-7:  LEAVE (0 + 64)
+7:  LEAVE 128
 8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    LEAVE (0 + 64)
+    LEAVE 128
 END_FUNCTION lantern_notify_ptc_messages
 
 /* The bytes of the IndexedPayloadAttestation of one index that on_payload_attestation_message keeps in scratch. */
@@ -3312,7 +3312,7 @@ END_FUNCTION lantern_notify_ptc_messages
  * x27 the IndexedPayloadAttestation, x28 scratch size. Locals: L valid.
  */
 SPEC_FUNCTION on_payload_attestation_message
-    ENTER (16 + 64)
+    ENTER 144
     mov     x19, x0
     mov     x20, x1
     ldr     x21, [x2]
@@ -3337,7 +3337,7 @@ SPEC_FUNCTION on_payload_attestation_message
     b.ne    8f
     mov     x0, x22                         /* ptc = get_ptc(state, data.slot) */
     add     x2, x19, #Store_config
-    bl      lantern_ptc_at
+    PTC_ADDRESS 176
     mov     x9, x0
     cbnz    x0, 6f
     mov     x26, x1
@@ -3392,12 +3392,12 @@ SPEC_FUNCTION on_payload_attestation_message
     mov     x5, #1
     bl      lantern_ptc_vote
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE (16 + 64)
+7:  LEAVE 144
 6:  str     x9, [x24]
     mov     x0, #LANTERN_OK
-    LEAVE (16 + 64)
+    LEAVE 144
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE (16 + 64)
+    LEAVE 144
 10: mov     x9, #LANTERN_INVALID_OVERFLOW
     b       6b
 SPEC_END on_payload_attestation_message

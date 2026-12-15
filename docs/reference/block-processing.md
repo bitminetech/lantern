@@ -114,7 +114,7 @@ Every block step, for every fork.
 - [`lantern_sync_indices`](#function-lantern_sync_indices): lantern_find_pubkeys, with the SyncIndices of a PubkeyCache.
 - [`lantern_find_pubkeys`](#function-lantern_find_pubkeys): all_pubkeys.index(pubkey) for each key of a sync committee.
 - [`lantern_builder_find`](#function-lantern_builder_find): the index of the builder with a public key, or the builder count.
-- [`lantern_ptc_at`](#function-lantern_ptc_at): the address of the payload timeliness committee of a slot in state.ptc_window.
+- [`lantern_ptc_at`](#function-lantern_ptc_at): the position of a slot in the payload timeliness committee window.
 - [`lantern_append_pending_deposit`](#function-lantern_append_pending_deposit): appends a PendingDeposit to a state.
 - [`lantern_append_withdrawal`](#function-lantern_append_withdrawal): appends a Withdrawal to a Withdrawals value.
 - [`lantern_append_address_withdrawal`](#function-lantern_append_address_withdrawal): appends a Withdrawal with a given 20-byte address to a Withdrawals value.
@@ -2595,7 +2595,7 @@ lantern_apply_parent_execution_payload(state, requests, config, scratch, result)
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
 - Scratch: S(1).
 - Room: as lantern_parent_room.
 
@@ -3985,7 +3985,7 @@ lantern_get_ptc(state, slot, config, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -4031,7 +4031,7 @@ lantern_get_indexed_payload_attestation(state, payload_attestation, config, out)
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -5834,36 +5834,40 @@ lantern_builder_find(table, query, out) -> status
 
 ## Function `lantern_ptc_at`
 
-The address of the payload timeliness committee of a slot in state.ptc_window.
+The position of a slot in the payload timeliness committee window.
 
 ### Signature
 
 ```
-lantern_ptc_at(state, slot, config) -> (status, address)
+lantern_ptc_at(query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
-| `slot` | input | u64 in a register |
-| `config` | input | [`Config`](helpers.md#type-config) |
+| `query` | input | four little-endian u64 words giving the state slot, requested slot, Gloas fork epoch and log2 slots per epoch |
+| `out` | output | two little-endian u64 words giving the zero-based window position and rejection code |
+
+### Returns
+
+- Status 0. The rejection code is zero for a slot in the window. The caller uses the position to locate the committee in its own state.
+- For a slot before Gloas or outside the window, the output is position zero and rejection code `LANTERN_INVALID_PTC_SLOT` (71). The caller handles this outcome before accessing any committee.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Provide a readable 32-byte query and writable 16-byte output, disjoint, 8-byte aligned and within the address space.
+- Supply the preset's log2 slots per epoch, 3 for minimal and 5 for mainnet.
 
 ### Function does
 
-- Returns `LANTERN_OK` and the address of ptc_window[slot % SLOTS_PER_EPOCH] for the previous epoch, else of ptc_window[(epoch - state_epoch + 1) * SLOTS_PER_EPOCH + slot % SLOTS_PER_EPOCH].
-- Returns `LANTERN_INVALID_PTC_SLOT` as lantern_get_ptc does.
+- Checks the requested epoch against the Gloas fork epoch. The window spans the previous, current and following epochs, in that order.
+- Computes the requested slot's offset from the beginning of the window. At genesis the current epoch still occupies the middle of the window.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Changes the query, reads the committee, or writes outside the output.
 - Keeps a pointer after it returns.
 
 ### Limits
@@ -5875,8 +5879,11 @@ lantern_ptc_at(state, slot, config) -> (status, address)
 - Role: L0.
 - Symbol: `lantern_ptc_at`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rsi or a1.
-- Argument order: `state`, `slot`, `config`.
+- Argument order: `query`, `out`.
+
+### Reference
+
+- [PtcAt](../../lean/Reference/LanternReference/PtcAt.lean) uses ETHLIB's `ptcWindowPosition` and proves the result for either preset.
 
 ## Function `lantern_append_pending_deposit`
 

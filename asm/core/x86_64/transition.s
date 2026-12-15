@@ -274,7 +274,58 @@ SPEC_END process_operations
 
 /* ---------------------------------------------------------------- The parent's execution payload */
 
-.set APPLY_LOCALS, 16 + ((BuilderPendingWithdrawal__mem + 15) / 16 * 16)
+
+.if PendingDeposit__mem != 192
+.error "unexpected PendingDeposit stride"
+.endif
+.if PendingPartialWithdrawal__mem != 24
+.error "unexpected PendingPartialWithdrawal stride"
+.endif
+.if PendingConsolidation__mem != 16
+.error "unexpected PendingConsolidation stride"
+.endif
+.if Builder__mem != 96
+.error "unexpected Builder stride"
+.endif
+.if BuilderPendingWithdrawal__mem != 40
+.error "unexpected BuilderPendingWithdrawal stride"
+.endif
+
+/* Copy five consecutive state PartRefs, their final bound and four request counts. */
+.macro PARENT_CAPACITY base
+    mov     (BeaconState_pending_deposits)(%rdi), %rax
+    mov     %rax, (\base + 0)(%rsp)
+    mov     (BeaconState_pending_deposits + 8)(%rdi), %rax
+    mov     %rax, (\base + 8)(%rsp)
+    mov     (BeaconState_pending_partial_withdrawals)(%rdi), %rax
+    mov     %rax, (\base + 16)(%rsp)
+    mov     (BeaconState_pending_partial_withdrawals + 8)(%rdi), %rax
+    mov     %rax, (\base + 24)(%rsp)
+    mov     (BeaconState_pending_consolidations)(%rdi), %rax
+    mov     %rax, (\base + 32)(%rsp)
+    mov     (BeaconState_pending_consolidations + 8)(%rdi), %rax
+    mov     %rax, (\base + 40)(%rsp)
+    mov     (BeaconState_builders)(%rdi), %rax
+    mov     %rax, (\base + 48)(%rsp)
+    mov     (BeaconState_builders + 8)(%rdi), %rax
+    mov     %rax, (\base + 56)(%rsp)
+    mov     (BeaconState_builder_pending_withdrawals)(%rdi), %rax
+    mov     %rax, (\base + 64)(%rsp)
+    mov     (BeaconState_builder_pending_withdrawals + 8)(%rdi), %rax
+    mov     %rax, (\base + 72)(%rsp)
+    mov     (BeaconState_latest_execution_payload_bid)(%rdi), %rax
+    mov     %rax, (\base + 80)(%rsp)
+    mov     (ExecutionRequests_deposits + 8)(%rsi), %rax
+    mov     %rax, (\base + 88)(%rsp)
+    mov     (ExecutionRequests_withdrawals + 8)(%rsi), %rax
+    mov     %rax, (\base + 96)(%rsp)
+    mov     (ExecutionRequests_consolidations + 8)(%rsi), %rax
+    mov     %rax, (\base + 104)(%rsp)
+    mov     (ExecutionRequests_builder_deposits + 8)(%rsi), %rax
+    mov     %rax, (\base + 112)(%rsp)
+    lea     (\base)(%rsp), %rdi
+    call    lantern_parent_room
+.endm
 
 /*
  * (state, requests, config, scratch, result). rbx state, rbp requests, r12 config, r13 scratch,
@@ -282,7 +333,7 @@ SPEC_END process_operations
  * Locals: L payment index, L+16 the BuilderPendingWithdrawal.
  */
 SPEC_FUNCTION apply_parent_execution_payload
-    ENTER APPLY_LOCALS
+    ENTER 192
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -306,7 +357,7 @@ SPEC_FUNCTION apply_parent_execution_payload
     NEED_SCRATCH %r13, %rbx, 1, 9f          # the scratch and the room of the steps, before any change
     mov     %rbx, %rdi
     mov     %rbp, %rsi
-    call    lantern_parent_room
+    PARENT_CAPACITY (L + 64)
     test    %rax, %rax
     jnz     7f
     mov     S10(%rsp), %rax
@@ -366,7 +417,7 @@ SPEC_FUNCTION apply_parent_execution_payload
     COPY32  %rdi, %rsi
 8:  xor     %eax, %eax
 7:  mov     %r15, (%r13)
-    LEAVE APPLY_LOCALS
+    LEAVE 192
 6:  mov     %rcx, (%r14)
     jmp     8b
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
@@ -505,34 +556,79 @@ SPEC_END process_operations
 .if FORK >= FORK_ELECTRA
 .if FORK >= FORK_GLOAS
 /*
- * rax = LANTERN_OK when state rdi has room for the appends of apply_parent_execution_payload with
- * the execution requests rsi, else LANTERN_BUFFER_TOO_SMALL: a pending deposit for each deposit
- * request and for the excess of each switch to compounding, a pending partial withdrawal for each
- * withdrawal request, a pending consolidation for each consolidation request, a builder for each
- * builder deposit request, and a builder pending withdrawal. A leaf; uses rcx, rdx, r8.
+ * Check the storage needed by the parent execution requests, in 8-byte words.
+ * Each deficit sets bit 63. Strides and bounds keep successful differences below it.
  */
 LOCAL_FUNCTION lantern_parent_room
     UNWIND_END_PROLOGUE
-    mov     (ExecutionRequests_deposits + 8)(%rsi), %r8
-    add     (ExecutionRequests_consolidations + 8)(%rsi), %r8
-    FREE    BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, PendingDeposit__mem
-    cmp     %r8, %rax                       # deposit requests, and the excess of each switch to compounding
-    jl      9f
-    FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
-    cmp     (ExecutionRequests_withdrawals + 8)(%rsi), %rax
-    jl      9f
-    FREE    BeaconState_pending_consolidations, BeaconState_builders, PendingConsolidation__mem
-    cmp     (ExecutionRequests_consolidations + 8)(%rsi), %rax
-    jl      9f
-    FREE    BeaconState_builders, BeaconState_builder_pending_withdrawals, Builder__mem
-    cmp     (ExecutionRequests_builder_deposits + 8)(%rsi), %rax
-    jl      9f
-    FREE    BeaconState_builder_pending_withdrawals, BeaconState_latest_execution_payload_bid, BuilderPendingWithdrawal__mem
-    cmp     $1, %rax
-    jl      9f
-    xor     %eax, %eax
-    ret
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    /* Pending deposits, including switches to compounding. */
+    mov     $0, %eax
+    mov     (%rdi), %rcx
+    mov     16(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     8(%rdi), %r8
+    mov     88(%rdi), %rcx
+    add     %rcx, %r8
+    mov     104(%rdi), %rcx
+    add     %rcx, %r8
+    mov     %r8, %rcx
+    shl     $1, %r8
+    add     %rcx, %r8
+    shl     $3, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* Pending partial withdrawals. */
+    mov     16(%rdi), %rcx
+    mov     32(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     24(%rdi), %r8
+    mov     96(%rdi), %rcx
+    add     %rcx, %r8
+    mov     %r8, %rcx
+    shl     $1, %r8
+    add     %rcx, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* Pending consolidations. */
+    mov     32(%rdi), %rcx
+    mov     48(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     40(%rdi), %r8
+    mov     104(%rdi), %rcx
+    add     %rcx, %r8
+    shl     $1, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* Builders. */
+    mov     48(%rdi), %rcx
+    mov     64(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     56(%rdi), %r8
+    mov     112(%rdi), %rcx
+    add     %rcx, %r8
+    mov     %r8, %rcx
+    shl     $1, %r8
+    add     %rcx, %r8
+    shl     $2, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* One pending builder withdrawal. */
+    mov     64(%rdi), %rcx
+    mov     80(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     72(%rdi), %r8
+    add     $1, %r8
+    mov     %r8, %rcx
+    shl     $2, %r8
+    add     %rcx, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    shr     $63, %rax
     ret
 END_FUNCTION lantern_parent_room
 
@@ -543,7 +639,7 @@ END_FUNCTION lantern_parent_room
  * a copy gives it. rbx state, rbp body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
@@ -551,7 +647,7 @@ LOCAL_FUNCTION lantern_block_room
     jl      9f
     mov     %rbx, %rdi
     PART    %rsi, %r8, %rbp, BeaconBlockBody_parent_execution_requests
-    call    lantern_parent_room
+    PARENT_CAPACITY (L + 0)
     test    %rax, %rax
     jnz     9f
     PART    %rsi, %r8, %rbp, BeaconBlockBody_signed_execution_payload_bid
@@ -566,43 +662,123 @@ LOCAL_FUNCTION lantern_block_room
     cmp     $(MAX_WITHDRAWALS_PER_PAYLOAD * Withdrawal__mem), %rcx
     jb      9f
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .else
 /*
- * rax = LANTERN_OK when state rdi has room for the appends of the execution requests of
- * block body rsi and r10 more pending deposits, else LANTERN_BUFFER_TOO_SMALL. A leaf.
+ * Check the storage needed by the block and its execution requests, in 8-byte words.
+ * Each deficit sets bit 63. Strides and bounds keep successful differences below it.
  */
 LOCAL_FUNCTION lantern_requests_room
     UNWIND_END_PROLOGUE
-    PART    %r8, %r9, %rsi, BeaconBlockBody_execution_requests
-    mov     (ExecutionRequests_deposits + 8)(%r8), %rsi
-    mov     (ExecutionRequests_withdrawals + 8)(%r8), %r9
-    mov     (ExecutionRequests_consolidations + 8)(%r8), %r8
-    FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
-    cmp     $1, %rax
-    jl      9f
-    FREE    BeaconState_pending_deposits, BeaconState_pending_partial_withdrawals, PendingDeposit__mem
-    lea     (%r10,%rsi), %rcx               # deposit requests, and the excess of each switch to compounding
-    add     %r8, %rcx
-    cmp     %rcx, %rax
-    jl      9f
-    FREE    BeaconState_pending_partial_withdrawals, BeaconState_pending_consolidations, PendingPartialWithdrawal__mem
-    cmp     %r9, %rax
-    jl      9f
-    mov     (%rdi), %rax                    # the last part ends at the value's end
-    sub     BeaconState_pending_consolidations(%rdi), %rax
-    shr     $4, %rax
-    sub     (BeaconState_pending_consolidations + 8)(%rdi), %rax
-    cmp     %r8, %rax
-    jl      9f
-    xor     %eax, %eax
-    ret
-9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    /* Pending deposits, including switches to compounding. */
+    mov     $0, %eax
+    mov     (%rdi), %rcx
+    mov     16(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     8(%rdi), %r8
+    mov     80(%rdi), %rcx
+    add     %rcx, %r8
+    mov     96(%rdi), %rcx
+    add     %rcx, %r8
+    mov     104(%rdi), %rcx
+    add     %rcx, %r8
+    mov     %r8, %rcx
+    shl     $1, %r8
+    add     %rcx, %r8
+    shl     $3, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* Pending partial withdrawals. */
+    mov     16(%rdi), %rcx
+    mov     32(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     24(%rdi), %r8
+    mov     88(%rdi), %rcx
+    add     %rcx, %r8
+    mov     %r8, %rcx
+    shl     $1, %r8
+    add     %rcx, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* Pending consolidations. */
+    mov     32(%rdi), %rcx
+    mov     48(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     40(%rdi), %r8
+    mov     96(%rdi), %rcx
+    add     %rcx, %r8
+    shl     $1, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    /* One Eth1 data vote. */
+    mov     56(%rdi), %rcx
+    mov     72(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     64(%rdi), %r8
+    add     $1, %r8
+    mov     %r8, %rcx
+    shl     $3, %r8
+    add     %rcx, %r8
+    sub     %r8, %rdx
+    or      %rdx, %rax
+    shr     $63, %rax
     ret
 END_FUNCTION lantern_requests_room
+
+.if PendingDeposit__mem != 192
+.error "unexpected PendingDeposit stride"
+.endif
+.if PendingPartialWithdrawal__mem != 24
+.error "unexpected PendingPartialWithdrawal stride"
+.endif
+.if PendingConsolidation__mem != 16
+.error "unexpected PendingConsolidation stride"
+.endif
+.if Eth1Data__mem != 72
+.error "unexpected Eth1Data stride"
+.endif
+
+/* Copy the pending lists and votes, bounds, request counts and extra Eth1 deposits. */
+.macro REQUEST_CAPACITY base
+    mov     %r10, (\base + 104)(%rsp)
+    mov     BeaconBlockBody_execution_requests(%rsi), %r8
+    add     %rsi, %r8
+    mov     (BeaconState_pending_deposits)(%rdi), %rax
+    mov     %rax, (\base + 0)(%rsp)
+    mov     (BeaconState_pending_deposits + 8)(%rdi), %rax
+    mov     %rax, (\base + 8)(%rsp)
+    mov     (BeaconState_pending_partial_withdrawals)(%rdi), %rax
+    mov     %rax, (\base + 16)(%rsp)
+    mov     (BeaconState_pending_partial_withdrawals + 8)(%rdi), %rax
+    mov     %rax, (\base + 24)(%rsp)
+    mov     (BeaconState_pending_consolidations)(%rdi), %rax
+    mov     %rax, (\base + 32)(%rsp)
+    mov     (BeaconState_pending_consolidations + 8)(%rdi), %rax
+    mov     %rax, (\base + 40)(%rsp)
+    mov     (0)(%rdi), %rax
+    mov     %rax, (\base + 48)(%rsp)
+    mov     (BeaconState_eth1_data_votes)(%rdi), %rax
+    mov     %rax, (\base + 56)(%rsp)
+    mov     (BeaconState_eth1_data_votes + 8)(%rdi), %rax
+    mov     %rax, (\base + 64)(%rsp)
+    mov     (BeaconState_validators)(%rdi), %rax
+    mov     %rax, (\base + 72)(%rsp)
+    mov     (ExecutionRequests_deposits + 8)(%r8), %rax
+    mov     %rax, (\base + 80)(%rsp)
+    mov     (ExecutionRequests_withdrawals + 8)(%r8), %rax
+    mov     %rax, (\base + 88)(%rsp)
+    mov     (ExecutionRequests_consolidations + 8)(%r8), %rax
+    mov     %rax, (\base + 96)(%rsp)
+    lea     (\base)(%rsp), %rdi
+    call    lantern_requests_room
+.endm
 .endif
 
 .if FORK == FORK_ELECTRA
@@ -612,7 +788,7 @@ END_FUNCTION lantern_requests_room
  * appends of the execution requests. rbx state, rbp body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 112
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     call    lantern_validator_room
@@ -621,17 +797,18 @@ LOCAL_FUNCTION lantern_block_room
     jb      9f
     mov     %rbx, %rdi
     mov     %rbp, %rsi
-    call    lantern_requests_room
-    LEAVE 0
+    REQUEST_CAPACITY L
+    LEAVE 112
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 112
 END_FUNCTION lantern_block_room
 .elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
 LOCAL_FUNCTION lantern_block_room
-    UNWIND_END_PROLOGUE
+    ENTER 112
     xor     %r10d, %r10d
-    jmp     lantern_requests_room
+    REQUEST_CAPACITY L
+    LEAVE 112
 END_FUNCTION lantern_block_room
 .endif
 

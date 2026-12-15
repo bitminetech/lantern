@@ -162,6 +162,7 @@ import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodePowBlock
+import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
 import LanternReference.NodeSegEnd
@@ -171,13 +172,16 @@ import LanternReference.NodeSize
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
+import LanternReference.ParentRoom
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
+import LanternReference.PtcAt
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
 import LanternReference.PubkeyLookup
 import LanternReference.RecordRoom
+import LanternReference.RequestsRoom
 import LanternReference.RlpHead
 import LanternReference.RlpHeader
 import LanternReference.RlpPrefix
@@ -230,7 +234,11 @@ import LanternProofs.NodeAggregateStores
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
+import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
+import LanternProofs.ParentRoomMath
+import LanternProofs.PtcAtStores
+import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
