@@ -18,7 +18,7 @@ Deposits from the execution chain.
 - [`lantern_e1_close`](#function-lantern_e1_close): closes a ByteList written from its byte 24 to a cursor.
 - [`lantern_e1_hash2`](#function-lantern_e1_hash2): sHA-256 of two 32-byte nodes.
 - [`lantern_e1_hex`](#function-lantern_e1_hex): writes two lowercase hex digits per input byte.
-- [`lantern_e1_qty`](#function-lantern_e1_qty): writes a QUANTITY at a cursor.
+- [`lantern_e1_qty`](#function-lantern_e1_qty): encodes a u64 as a JSON-RPC quantity.
 - [`lantern_e1_qty_in`](#function-lantern_e1_qty_in): reads a QUANTITY string at a cursor.
 
 ### Types
@@ -70,7 +70,7 @@ lantern_eth_get_block_by_number(number, id, out) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -633,29 +633,38 @@ lantern_e1_hex(size, view, out) -> status
 
 ## Function `lantern_e1_qty`
 
-Writes a QUANTITY at a cursor.
+Encodes a u64 as a JSON-RPC quantity.
 
 ### Signature
 
 ```
-lantern_e1_qty(value, cursor) -> end
+lantern_e1_qty(value, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `value` | input | u64 in a register |
-| `cursor` | output | where the text goes |
+| `value` | input | u64 passed by address |
+| `out` | output | 32 bytes |
+
+### Returns
+
+- `LANTERN_OK` after writing the quantity and its length.
 
 ### Function does
 
-- Writes "0x", then the hex digits of `value` with no leading zero (`0x0` for zero), and returns the cursor after them.
+- Encodes the public value as `0x` followed by lowercase hexadecimal digits without leading zeros, matching ETHLIB's `EthLib.Base.hexNat 0`. Zero encodes as `0x0`.
+- Stores the length in the first eight bytes of `out` and writes the text at the end of the record. A length of `n` places the first character at byte `32 - n`.
+
+### Caller must
+
+- Pass a readable 8-byte input and a writable 32-byte output. Both regions must be 8-byte aligned, non-wrapping and disjoint.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Adds a terminator or writes outside the output record.
+- Calls another function or makes an OS call.
 
 ### Limits
 
@@ -666,9 +675,7 @@ lantern_e1_qty(value, cursor) -> end
 - Role: L0.
 - Symbol: `lantern_e1_qty`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- `value` is in x0, rax, a0 and `cursor` in x1, rdi, a1 on ARM64, x86-64, RISC-V; the end comes back in `cursor`'s register.
-- Registers it changes, on ARM64, x86-64, RISC-V: x1, x9 to x12; rcx, rdx, rdi, r8; a1, t0 to t3.
-- Argument order: `value`, `cursor`.
+- Argument order: `value`, `out`.
 
 ## Function `lantern_e1_qty_in`
 

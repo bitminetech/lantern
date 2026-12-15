@@ -23,9 +23,9 @@ CALLERS = ("lantern_eth_get_block_by_number", "lantern_eth_get_deposit_logs")
 # Compute the cursor offset, store it on the stack and pass the addresses
 # of that word and list + 8. Check the return into the caller epilogue.
 SETUP = {
-    "x86_64": ("4c29f748897c2418488d7c2418498d7608", "4c29ef48897c2418488d7c2418498d7508", "4883c428", "4883c458"),
+    "x86_64": ("4c29f748897c2418488d7c2418498d7608", "4c29ef48897c2418488d7c2418498d7508", "4883c458", "4883c458"),
     "arm64": ("490015cbe93300f9e0830191a1220091", "490017cbe93300f9e0830191e1220091", "fb7345a9", "fb7345a9"),
-    "riscv64": ("b302464116e00a8593058a00", "b302864116e00a8593058c00", "c260e264", "c270e274"),
+    "riscv64": ("b302464116e00a8593058a00", "b302864116e00a8593058c00", "c270e274", "c270e274"),
 }
 
 

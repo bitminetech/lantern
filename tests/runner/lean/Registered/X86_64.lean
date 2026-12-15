@@ -338,6 +338,8 @@ import Registered.X86_64.lantern_node_max_blocks.Statement
 import Registered.X86_64.lantern_node_max_blocks.Axioms
 import Registered.X86_64.lantern_e1_hex.Statement
 import Registered.X86_64.lantern_e1_hex.Axioms
+import Registered.X86_64.lantern_e1_qty.Statement
+import Registered.X86_64.lantern_e1_qty.Axioms
 import Registered.X86_64.lantern_e1v_match.Statement
 import Registered.X86_64.lantern_e1v_match.Axioms
 import Registered.X86_64.lantern_e1v_same.Statement

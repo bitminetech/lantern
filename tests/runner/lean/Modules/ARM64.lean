@@ -54,6 +54,7 @@ import LanternModels.ARM64.lantern_deposit_tree_rootImage
 import LanternModels.ARM64.lantern_e1_closeImage
 import LanternModels.ARM64.lantern_e1_hash2Image
 import LanternModels.ARM64.lantern_e1_hexImage
+import LanternModels.ARM64.lantern_e1_qtyImage
 import LanternModels.ARM64.lantern_e1v_matchImage
 import LanternModels.ARM64.lantern_e1v_sameImage
 import LanternModels.ARM64.lantern_finalized_slotImage
@@ -339,6 +340,17 @@ import LanternProofs.ARM64.lantern_e1_hex.Round
 import LanternProofs.ARM64.lantern_e1_hex.Setup
 import LanternProofs.ARM64.lantern_e1_hex.Steps
 import LanternProofs.ARM64.lantern_e1_hex.Witness
+import LanternProofs.ARM64.lantern_e1_qty.Body
+import LanternProofs.ARM64.lantern_e1_qty.Digit
+import LanternProofs.ARM64.lantern_e1_qty.Equal
+import LanternProofs.ARM64.lantern_e1_qty.Execution
+import LanternProofs.ARM64.lantern_e1_qty.Loop
+import LanternProofs.ARM64.lantern_e1_qty.Replay
+import LanternProofs.ARM64.lantern_e1_qty.Round
+import LanternProofs.ARM64.lantern_e1_qty.Setup
+import LanternProofs.ARM64.lantern_e1_qty.Spread
+import LanternProofs.ARM64.lantern_e1_qty.Steps
+import LanternProofs.ARM64.lantern_e1_qty.Witness
 import LanternProofs.ARM64.lantern_e1v_match.Equal
 import LanternProofs.ARM64.lantern_e1v_same.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal

@@ -7,35 +7,34 @@
 
     RODATA
 .include "eth1_text.inc"
-e1_digits:
-    .ascii  "0123456789abcdef"
 
-/* The QUANTITY of rax to the cursor rdi: "0x", then hex digits with no leading zero; rdi = the end. Uses rcx, rdx, r8. */
+/* Encode the quantity backwards into the last bytes of a 32-byte result.
+ * The first word reports the length, including the 0x prefix. */
 LOCAL_FUNCTION lantern_e1_qty
     UNWIND_END_PROLOGUE
-    movw    $0x7830, (%rdi)                 # "0x"
-    add     $2, %rdi
-    mov     $60, %ecx                       # the highest nibble that is not zero, or the last
-1:  test    %ecx, %ecx
-    jz      2f
-    mov     %rax, %rdx
-    shr     %cl, %rdx
-    and     $15, %edx
-    jnz     2f
-    sub     $4, %ecx
-    jmp     1b
-2:  lea     e1_digits(%rip), %r8
-3:  mov     %rax, %rdx
-    shr     %cl, %rdx
-    and     $15, %edx
-    movzbl  (%r8,%rdx), %edx
-    mov     %dl, (%rdi)
-    inc     %rdi
-    test    %ecx, %ecx
-    jz      4f
-    sub     $4, %ecx
-    jmp     3b
-4:  ret
+    mov     (%rdi), %rax
+    mov     $2, %r8d
+    mov     %rsi, %rcx
+    add     $31, %rcx
+1:  mov     %rax, %rdx
+    and     $15, %rdx
+    cmp     $10, %rdx
+    jb      2f
+    add     $39, %rdx
+2:  add     $48, %rdx
+    mov     %dl, (%rcx)
+    sub     $1, %rcx
+    add     $1, %r8
+    shr     $4, %rax
+    jnz     1b
+    mov     $120, %edx
+    mov     %dl, (%rcx)
+    sub     $1, %rcx
+    mov     $48, %edx
+    mov     %dl, (%rcx)
+    mov     %r8, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_e1_qty
 
 /* Aligned byte count, input span and output span. Each digit adds the
@@ -84,7 +83,7 @@ END_FUNCTION lantern_e1_close
 
 /* (number, id, out): eth_getBlockByNumber. r12 number, r13 id, r14 out. */
 FUNCTION lantern_eth_get_block_by_number
-    ENTER 0
+    ENTER 48
     mov     (%rdi), %r12
     mov     (%rsi), %r13
     mov     %rdx, %r14
@@ -105,8 +104,17 @@ FUNCTION lantern_eth_get_block_by_number
     mov     $e1_latest_len, %ecx
     rep movsb
     jmp     2f
-1:  mov     %r12, %rax
+1:  mov     %rdi, %r15
+    mov     %r12, %rax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_e1_qty
+    mov     (L + 8)(%rsp), %rcx
+    lea     (L + 40)(%rsp), %rsi
+    sub     %rcx, %rsi
+    mov     %r15, %rdi
+    rep movsb
 2:  lea     e1_bclose(%rip), %rsi
     mov     $e1_bclose_len, %ecx
     rep movsb
@@ -115,9 +123,9 @@ FUNCTION lantern_eth_get_block_by_number
     lea     S10(%rsp), %rdi
     lea     8(%r14), %rsi
     call    lantern_e1_close
-    LEAVE 0
+    LEAVE 48
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_eth_get_block_by_number
 
 /* (address, from, to, id, out): eth_getLogs of the DepositEvent logs. r12 address, r13 out, S7 from, S8 to, S9 id. */
@@ -155,13 +163,31 @@ FUNCTION lantern_eth_get_deposit_logs
     lea     e1_topics(%rip), %rsi
     mov     $e1_topics_len, %ecx
     rep movsb
+    mov     %rdi, %r15
     mov     S7(%rsp), %rax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_e1_qty
+    mov     (L + 8)(%rsp), %rcx
+    lea     (L + 40)(%rsp), %rsi
+    sub     %rcx, %rsi
+    mov     %r15, %rdi
+    rep movsb
     lea     e1_to(%rip), %rsi
     mov     $e1_to_len, %ecx
     rep movsb
+    mov     %rdi, %r15
     mov     S8(%rsp), %rax
+    mov     %rax, L(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 8)(%rsp), %rsi
     call    lantern_e1_qty
+    mov     (L + 8)(%rsp), %rcx
+    lea     (L + 40)(%rsp), %rsi
+    sub     %rcx, %rsi
+    mov     %r15, %rdi
+    rep movsb
     lea     e1_lclose(%rip), %rsi
     mov     $e1_lclose_len, %ecx
     rep movsb

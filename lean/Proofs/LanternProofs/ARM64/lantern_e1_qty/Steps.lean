@@ -1,0 +1,53 @@
+import LanternProofs.E1QtyStores
+import LanternProofs.ARM64.lantern_e1_qty.Loop
+
+namespace Lantern.Proofs.ARM64.lantern_e1_qty
+
+open Arm64 Lantern.Models.ARM64
+open Lantern.Reference Lantern.Reference.E1Qty Lantern.Models
+open Lantern.Proofs.ARM64.Contract Lantern.Proofs.ARM64.Helpers Lantern.Proofs.ARM64.Helpers.Mem
+open Lantern.Proofs.StoreSlotDivision
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 400000
+set_option linter.unusedSimpArgs false
+
+open Lantern.Proofs.E1Qty
+variable {e : Env} {m : Lantern.Reference.Memory} {a : Args} {s : State}
+
+
+theorem plusStep (p : Program) (s : State) (d a b : Nat) :
+    p.evalInst (regOp .ADD (r d) (r a) (r b)) s =
+      (put s d (get s a + get s b)).advancePC := by
+  simp [Program.evalInst,execInstWithSvc,evalAddSub,shiftVal,shift64,State.readReg,State.writeReg,addWithCarry64_false_res]
+
+theorem checkStep (p : Program) (s : State) :
+    p.evalInst checkDigit s =
+      (s.setPState (AddWithCarry64 (get s 10) (~~~(10)) true).2).advancePC := by
+  simp [Program.evalInst,execInstWithSvc,evalAddSub,State.readReg,State.writeReg,State.writeReg64]
+  <;> rfl
+
+theorem addImmStep (p : Program) (s : State) (dest src : Nat) (imm : BitVec 12) :
+    p.evalInst (.addSubImm .W64 .ADD (r dest) (r src) imm false) s =
+      (put s dest (get s src + imm.zeroExtend 64)).advancePC := by
+  simp [Program.evalInst, execInstWithSvc, evalAddSub, State.readReg, State.writeReg,
+    addWithCarry64_false_res]
+
+theorem minusOne (p : Program) (s : State) (d : Nat) :
+    p.evalInst (immOp .SUB d d 1) s = (put s d (get s d - 1)).advancePC := by
+  simp [Program.evalInst,execInstWithSvc,evalAddSub,State.readReg,State.writeReg,subResult]
+  rw [show 18446744073709551614#64 = ~~~(1#64) from rfl,subResult]
+
+theorem shiftStep (p : Program) (s : State) :
+    p.evalInst shrink s = (put s 9 (get s 9 >>> (4:Nat))).advancePC := by
+  simp [Program.evalInst, execInstWithSvc, State.readReg, State.writeReg, evalBitfield,
+    show (BitfieldOp.UBFM == BitfieldOp.UBFM) = true from rfl]
+  <;> rfl
+
+theorem repeatStep (p : Program) (s : State) :
+    p.evalInst (.cbz .W64 true (r 9) (-36)) s =
+      (if get s 9 = 0 then s.advancePC else s.setPC (s.pc + (-36))) := by
+  by_cases h : get s 9 = 0 <;>
+    simp [Program.evalInst,execInstWithSvc,State.readReg,h,show s.readReg64 (r 9) = get s 9 from rfl]
+
+end Lantern.Proofs.ARM64.lantern_e1_qty

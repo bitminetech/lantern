@@ -58,6 +58,7 @@ import LanternReference.DepositTreeRoot
 import LanternReference.E1Close
 import LanternReference.E1Hash2
 import LanternReference.E1Hex
+import LanternReference.E1Qty
 import LanternReference.E1vMatch
 import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
@@ -214,6 +215,7 @@ import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
 import LanternProofs.E1HexStores
+import LanternProofs.E1QtyStores
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
