@@ -196,6 +196,7 @@ import LanternModels.RISCV64.lantern_update_next_withdrawal_indexImage
 import LanternModels.RISCV64.lantern_update_next_withdrawal_validator_indexImage
 import LanternModels.RISCV64.lantern_update_unrealized_checkpointsImage
 import LanternModels.RISCV64.lantern_upgrade_builder_countImage
+import LanternModels.RISCV64.lantern_upgrade_deposit_countImage
 import LanternModels.RISCV64.lantern_validator_roomImage
 import LanternModels.RISCV64.lantern_verify_attestation_payload_statusImage
 import LanternModels.RISCV64.lantern_verify_block_body_operation_limitsImage
@@ -321,6 +322,9 @@ import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.UpgradeBuilderCount
 import LanternProofs.RISCV64.UpgradeBuilderCount.Program
 import LanternProofs.RISCV64.UpgradeBuilderCount.Replay
+import LanternProofs.RISCV64.UpgradeDepositCount
+import LanternProofs.RISCV64.UpgradeDepositCount.Program
+import LanternProofs.RISCV64.UpgradeDepositCount.Replay
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Program
 import LanternProofs.RISCV64.VerifyAttestationPayloadStatus.Replay
@@ -1032,6 +1036,7 @@ import LanternProofs.RISCV64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.RISCV64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.RISCV64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.RISCV64.lantern_upgrade_builder_count.Equal
+import LanternProofs.RISCV64.lantern_upgrade_deposit_count.Equal
 import LanternProofs.RISCV64.lantern_validator_room.Balances
 import LanternProofs.RISCV64.lantern_validator_room.Current
 import LanternProofs.RISCV64.lantern_validator_room.Equal

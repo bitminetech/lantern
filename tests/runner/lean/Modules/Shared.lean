@@ -214,6 +214,7 @@ import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
+import LanternReference.UpgradeDepositCount
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.WithdrawalAppend

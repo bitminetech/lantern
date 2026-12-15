@@ -283,29 +283,32 @@ END_FUNCTION lantern_upgrade_header
 .endif
 
 .if FORK == FORK_ELECTRA
-/* x0 = the pending deposits that upgrade_to_electra appends for the state before x0. A leaf; uses x1-x8. */
+/* Electra queue length from Deneb validator and balance arrays. */
 LOCAL_FUNCTION lantern_upgrade_deposit_count
     UNWIND_END_PROLOGUE
-    PART    x1, x2, x0, PRE_BeaconState_validators
-    PART    x3, x4, x0, PRE_BeaconState_balances
-    mov     x0, #0
-    MOVQ    x5, MIN_ACTIVATION_BALANCE
-1:  cbz     x2, 3f
-    ldr     x6, [x1, #Validator_activation_epoch]
-    cmn     x6, #1                          /* activation_epoch == FAR_FUTURE_EPOCH: a pending deposit of its balance */
-    b.eq    2f
-    ldrb    w6, [x1, #Validator_withdrawal_credentials]
-    cmp     w6, #COMPOUNDING_WITHDRAWAL_PREFIX
-    b.ne    25f
-    ldr     x7, [x3]
-    cmp     x7, x5                          /* a compounding validator's excess above MIN_ACTIVATION_BALANCE */
-    b.ls    25f
-2:  add     x0, x0, #1
-25: add     x1, x1, #Validator__mem
-    add     x3, x3, #8
-    sub     x2, x2, #1
+    mov     x9, #0
+    mov     x11, #0
+    MOVQ    x12, MIN_ACTIVATION_BALANCE
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0, #Validator_activation_epoch]
+    add     x10, x10, #1
+    cbz     x10, 4f
+    ldrb    w10, [x0, #Validator_withdrawal_credentials]
+    cmp     x10, #COMPOUNDING_WITHDRAWAL_PREFIX
+    b.ne    3f
+    ldr     x10, [x2]
+    cmp     x12, x10
+    b.hs    3f
+4:  add     x11, x11, #1
+3:  add     x0, x0, #Validator__mem
+    add     x2, x2, #8
+    add     x9, x9, #1
     b       1b
-3:  ret
+2:  str     x11, [x3]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_upgrade_deposit_count
 
 /* Flags: b.hi when the key of validator index a is above that of b; the key is (activation_eligibility_epoch, index). Uses x14, x15. */
@@ -382,8 +385,15 @@ SPEC_FUNCTION upgrade_size
     mov     x20, x1
     mov     x21, x2
 .if FORK == FORK_ELECTRA
+    MOVQ    x1, PRE_BeaconState_validators
+    add     x1, x19, x1
+    ldr     x0, [x1]
+    add     x0, x19, x0
+    LDQ     x2, x19, PRE_BeaconState_balances
+    add     x2, x19, x2
+    add     x3, sp, #L
     bl      lantern_upgrade_deposit_count
-    mov     x26, x0
+    ldr     x26, [sp, #L]
 .elseif FORK == FORK_GLOAS
     MOVQ    x1, PRE_BeaconState_pending_deposits
     add     x1, x19, x1
@@ -787,9 +797,15 @@ SPEC_FUNCTION \name
 .endif
     LDQ     x25, x19, PRE_BeaconState_validators + 8
 .if FORK == FORK_ELECTRA
-    mov     x0, x19
+    MOVQ    x1, PRE_BeaconState_validators
+    add     x1, x19, x1
+    ldr     x0, [x1]
+    add     x0, x19, x0
+    LDQ     x2, x19, PRE_BeaconState_balances
+    add     x2, x19, x2
+    add     x3, sp, #L
     bl      lantern_upgrade_deposit_count
-    mov     x26, x0
+    ldr     x26, [sp, #L]
 .elseif FORK == FORK_GLOAS
     MOVQ    x1, PRE_BeaconState_pending_deposits
     add     x1, x19, x1

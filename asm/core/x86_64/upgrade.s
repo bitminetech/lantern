@@ -282,27 +282,28 @@ END_FUNCTION lantern_upgrade_header
 .endif
 
 .if FORK == FORK_ELECTRA
-/* rax = the pending deposits that upgrade_to_electra appends for the state before rdi. A leaf. */
+/* Electra queue length from Deneb validator and balance arrays. */
 LOCAL_FUNCTION lantern_upgrade_deposit_count
     UNWIND_END_PROLOGUE
-    PART    %rsi, %rcx, %rdi, PRE_BeaconState_validators
-    PART    %rdx, %r8, %rdi, PRE_BeaconState_balances
     xor     %eax, %eax
+    xor     %r8d, %r8d
     MOVQ    %r9, MIN_ACTIVATION_BALANCE
-1:  test    %rcx, %rcx
-    jz      3f
-    cmpq    $-1, Validator_activation_epoch(%rsi)   # activation_epoch == FAR_FUTURE_EPOCH: a pending deposit of its balance
-    je      2f
-    cmpb    $COMPOUNDING_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%rsi)
-    jne     25f
-    cmp     %r9, (%rdx)                     # a compounding validator's excess above MIN_ACTIVATION_BALANCE
-    jbe     25f
-2:  inc     %rax
-25: add     $Validator__mem, %rsi
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    cmpq    $-1, Validator_activation_epoch(%rdi)
+    je      4f
+    cmpb    $COMPOUNDING_WITHDRAWAL_PREFIX, Validator_withdrawal_credentials(%rdi)
+    jne     3f
+    cmp     (%rdx), %r9
+    jae     3f
+4:  add     $1, %r8
+3:  add     $Validator__mem, %rdi
     add     $8, %rdx
-    dec     %rcx
+    add     $1, %rax
     jmp     1b
-3:  ret
+2:  mov     %r8, (%rcx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_upgrade_deposit_count
 
 /* Flags: ja when the key of validator index a is above that of b; the key is (activation_eligibility_epoch, index). Uses r10, r11. */
@@ -382,8 +383,13 @@ SPEC_FUNCTION upgrade_size
     mov     %rsi, %rbp
     mov     %rdx, %r12
 .if FORK == FORK_ELECTRA
+    lea     PRE_BeaconState_validators(%rbx), %rsi
+    mov     (%rsi), %rdi
+    add     %rbx, %rdi
+    mov     PRE_BeaconState_balances(%rbx), %rdx
+    add     %rbx, %rdx
+    lea     S8(%rsp), %rcx
     call    lantern_upgrade_deposit_count
-    mov     %rax, S8(%rsp)
 .elseif FORK == FORK_GLOAS
     lea     PRE_BeaconState_pending_deposits(%rbx), %rsi
     mov     (%rsi), %rdi
@@ -795,9 +801,13 @@ SPEC_FUNCTION \name
     mov     (PRE_BeaconState_validators + 8)(%rbx), %rax
     mov     %rax, S7(%rsp)
 .if FORK == FORK_ELECTRA
-    mov     %rbx, %rdi
+    lea     PRE_BeaconState_validators(%rbx), %rsi
+    mov     (%rsi), %rdi
+    add     %rbx, %rdi
+    mov     PRE_BeaconState_balances(%rbx), %rdx
+    add     %rbx, %rdx
+    lea     S8(%rsp), %rcx
     call    lantern_upgrade_deposit_count
-    mov     %rax, S8(%rsp)
 .elseif FORK == FORK_GLOAS
     lea     PRE_BeaconState_pending_deposits(%rbx), %rsi
     mov     (%rsi), %rdi

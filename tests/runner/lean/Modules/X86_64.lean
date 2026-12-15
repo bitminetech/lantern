@@ -196,6 +196,7 @@ import LanternModels.X86_64.lantern_update_next_withdrawal_indexImage
 import LanternModels.X86_64.lantern_update_next_withdrawal_validator_indexImage
 import LanternModels.X86_64.lantern_update_unrealized_checkpointsImage
 import LanternModels.X86_64.lantern_upgrade_builder_countImage
+import LanternModels.X86_64.lantern_upgrade_deposit_countImage
 import LanternModels.X86_64.lantern_validator_roomImage
 import LanternModels.X86_64.lantern_verify_attestation_payload_statusImage
 import LanternModels.X86_64.lantern_verify_block_body_operation_limitsImage
@@ -250,6 +251,7 @@ import LanternProofs.X86_64.SeenFindHeader
 import LanternProofs.X86_64.SeenFindRoot
 import LanternProofs.X86_64.SszCall
 import LanternProofs.X86_64.UpgradeBuilderCount
+import LanternProofs.X86_64.UpgradeDepositCount
 import LanternProofs.X86_64.VerifyAttestationPayloadStatus
 import LanternProofs.X86_64.WithdrawalAppend
 import LanternProofs.X86_64.lantern_add_deltas.Equal
@@ -781,6 +783,7 @@ import LanternProofs.X86_64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.X86_64.lantern_update_next_withdrawal_validator_index.Equal
 import LanternProofs.X86_64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.X86_64.lantern_upgrade_builder_count.Equal
+import LanternProofs.X86_64.lantern_upgrade_deposit_count.Equal
 import LanternProofs.X86_64.lantern_validator_room.Balances
 import LanternProofs.X86_64.lantern_validator_room.Current
 import LanternProofs.X86_64.lantern_validator_room.Equal

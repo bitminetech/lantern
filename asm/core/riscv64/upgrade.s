@@ -287,28 +287,39 @@ END_FUNCTION lantern_upgrade_header
 .endif
 
 .if FORK == FORK_ELECTRA
-/* a0 = the pending deposits that upgrade_to_electra appends for the state before a0. A leaf. */
+/* Electra queue length from Deneb validator and balance arrays. */
 LOCAL_FUNCTION lantern_upgrade_deposit_count
     UNWIND_END_PROLOGUE
-    PART    a1, a2, a0, PRE_BeaconState_validators
-    PART    a3, a4, a0, PRE_BeaconState_balances
-    li      a0, 0
-    li      a5, MIN_ACTIVATION_BALANCE
-1:  beqz    a2, 3f
-    ld      t0, Validator_activation_epoch(a1)
-    li      t1, -1
-    beq     t0, t1, 2f                      # activation_epoch == FAR_FUTURE_EPOCH: a pending deposit of its balance
-    lbu     t0, Validator_withdrawal_credentials(a1)
-    li      t1, COMPOUNDING_WITHDRAWAL_PREFIX
-    bne     t0, t1, 25f
-    ld      t0, 0(a3)
-    bleu    t0, a5, 25f                     # a compounding validator's excess above MIN_ACTIVATION_BALANCE
-2:  addi    a0, a0, 1
-25: addi    a1, a1, Validator__mem
-    addi    a3, a3, 8
-    addi    a2, a2, -1
-    j       1b
-3:  ret
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t2, 0
+    lui     t3, (MIN_ACTIVATION_BALANCE >> 16)
+    addi    t3, t3, ((MIN_ACTIVATION_BALANCE >> 4) & 4095)
+    slli    t3, t3, 4
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    sd      t2, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, Validator_activation_epoch(a0)
+    addi    t1, t1, 1
+    beq     t1, zero, 4f
+    ld      t1, Validator_withdrawal_credentials(a0)
+    addi    t1, t1, -COMPOUNDING_WITHDRAWAL_PREFIX
+    slli    t1, t1, 56
+    bne     t1, zero, 3f
+    ld      t1, 0(a2)
+    bgeu    t3, t1, 3f
+4:  addi    t2, t2, 1
+3:  addi    a0, a0, Validator__mem
+    addi    a2, a2, 8
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_upgrade_deposit_count
 
 /* dst = 1 when the key of validator index a is above that of b, else 0; the key is (activation_eligibility_epoch, index). Uses t5, t6. */
@@ -395,8 +406,15 @@ SPEC_FUNCTION upgrade_size
     mv      s2, a1
     mv      s3, a2
 .if FORK == FORK_ELECTRA
+    li      a1, PRE_BeaconState_validators
+    add     a1, s1, a1
+    ld      a0, 0(a1)
+    add     a0, s1, a0
+    LDQ     a2, s1, PRE_BeaconState_balances
+    add     a2, s1, a2
+    addi    a3, sp, L
     call    lantern_upgrade_deposit_count
-    mv      s8, a0
+    ld      s8, L(sp)
 .elseif FORK == FORK_GLOAS
     li      a1, PRE_BeaconState_pending_deposits
     add     a1, s1, a1
@@ -807,9 +825,15 @@ SPEC_FUNCTION \name
 .endif
     LDQ     s7, s1, PRE_BeaconState_validators + 8
 .if FORK == FORK_ELECTRA
-    mv      a0, s1
+    li      a1, PRE_BeaconState_validators
+    add     a1, s1, a1
+    ld      a0, 0(a1)
+    add     a0, s1, a0
+    LDQ     a2, s1, PRE_BeaconState_balances
+    add     a2, s1, a2
+    addi    a3, sp, L
     call    lantern_upgrade_deposit_count
-    mv      s8, a0
+    ld      s8, L(sp)
 .elseif FORK == FORK_GLOAS
     li      a1, PRE_BeaconState_pending_deposits
     add     a1, s1, a1
