@@ -194,6 +194,8 @@ import Registered.RISCV64.lantern_app_dotted.Statement
 import Registered.RISCV64.lantern_app_dotted.Axioms
 import Registered.RISCV64.lantern_node_next_peer.Statement
 import Registered.RISCV64.lantern_node_next_peer.Axioms
+import Registered.RISCV64.lantern_db_find.Statement
+import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_trie_hp.Statement
 import Registered.RISCV64.lantern_trie_hp.Axioms
 import Registered.RISCV64.lantern_trie_key.Statement

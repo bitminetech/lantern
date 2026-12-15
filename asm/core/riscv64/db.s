@@ -73,34 +73,48 @@ LOCAL_FUNCTION lantern_db_insert
     ret
 END_FUNCTION lantern_db_insert
 
-# a0 = the entry index (slot - first_slot) of the block of the root at a1 in the Db a0, or 2^64 - 1. Uses t0-t6, a2, a6, a7.
+# Write the zero-based slot index or UINT64_MAX and return LANTERN_OK.
 LOCAL_FUNCTION lantern_db_find
     UNWIND_END_PROLOGUE
-    ld      t0, Db_roots(a0)
-    add     t0, a0, t0
-    ld      t4, (Db_roots + 8)(a0)          # at most the capacity of probes
-    addi    t1, t4, -1
-    ld      t5, Db_slots(a0)
-    add     t5, a0, t5
-    ld      t2, 0(a1)
-    and     t2, t2, t1
-1:  beqz    t4, 3f
-    slli    t3, t2, 3
-    add     t3, t0, t3
-    ld      t3, 0(t3)
-    beqz    t3, 3f
-    addi    t3, t3, -1
-    li      t6, DbSlot__mem
-    mul     a2, t3, t6
-    add     a2, a2, t5
-    NE32    a2, a1, 2f
-    mv      a0, t3
-    ret
-2:  addi    t2, t2, 1
-    and     t2, t2, t1
-    addi    t4, t4, -1
-    j       1b
-3:  li      a0, -1
+    .option push
+    .option norvc
+    ld      t3, Db_roots(a0)
+    add     t3, a0, t3
+    ld      t2, (Db_roots + 8)(a0)
+    addi    t0, t2, -1
+    ld      a3, Db_slots(a0)
+    add     a3, a0, a3
+    ld      t1, 0(a1)
+    and     t1, t1, t0
+1:  slli    t4, t1, 3
+    add     t4, t3, t4
+    ld      a4, 0(t4)
+    beqz    a4, 3f
+    addi    a4, a4, -1
+    li      t4, DbSlot__mem
+    mul     t4, a4, t4
+    add     t4, a3, t4
+    ld      t5, 0(t4)
+    ld      t6, 0(a1)
+    bne     t5, t6, 2f
+    ld      t5, 8(t4)
+    ld      t6, 8(a1)
+    bne     t5, t6, 2f
+    ld      t5, 16(t4)
+    ld      t6, 16(a1)
+    bne     t5, t6, 2f
+    ld      t5, 24(t4)
+    ld      t6, 24(a1)
+    beq     t5, t6, 4f
+2:  addi    t2, t2, -1
+    beqz    t2, 3f
+    addi    t1, t1, 1
+    and     t1, t1, t0
+    beq     zero, zero, 1b
+3:  li      a4, -1
+4:  sd      a4, 0(a2)
+    .option pop
+    li      a0, 0
     ret
 END_FUNCTION lantern_db_find
 
@@ -303,7 +317,9 @@ FUNCTION lantern_db_add
     bnez    t0, 7f
     mv      a0, s1
     addi    a1, s2, DbRecord_root
+    addi    a2, sp, L
     call    lantern_db_find
+    ld      a0, L(sp)
     li      t0, -1
     bne     a0, t0, 7f
     ld      t0, Db_blocks(s1)               # the table at most half full
@@ -445,6 +461,8 @@ FUNCTION lantern_db_find_root
     sd      a0, 0(sp)
     sd      a2, 8(sp)
     call    lantern_db_find
+    ld      t0, 8(sp)
+    ld      a0, 0(t0)
     li      t0, -1
     beq     a0, t0, 1f
     ld      t0, 0(sp)

@@ -65,32 +65,46 @@ LOCAL_FUNCTION lantern_db_insert
     ret
 END_FUNCTION lantern_db_insert
 
-# rax = the entry index (slot - first_slot) of the block of the root at rsi in the Db rdi, or 2^64 - 1. Uses rcx, rdx, rdi, r8-r11, xmm0-xmm2.
+# Write the zero-based slot index or UINT64_MAX and return LANTERN_OK.
 LOCAL_FUNCTION lantern_db_find
     UNWIND_END_PROLOGUE
-    mov     Db_roots(%rdi), %r8
-    add     %rdi, %r8
-    mov     (Db_roots + 8)(%rdi), %r10      # at most the capacity of probes
-    lea     -1(%r10), %r9
-    mov     Db_slots(%rdi), %rdx
-    add     %rdi, %rdx
-    mov     (%rsi), %rcx
-    and     %r9, %rcx
-1:  test    %r10, %r10
-    jz      3f
-    mov     (%r8,%rcx,8), %rax
-    test    %rax, %rax
-    jz      3f
-    dec     %rax
-    imul    $DbSlot__mem, %rax, %rdi
-    add     %rdx, %rdi
-    NE32    %rdi, %rsi, 2f
-    ret
-2:  inc     %rcx
-    and     %r9, %rcx
-    dec     %r10
+    mov     Db_roots(%rdi), %r11
+    add     %rdi, %r11
+    mov     (Db_roots + 8)(%rdi), %rcx
+    mov     %rcx, %r8
+    sub     $1, %r8
+    add     Db_slots(%rdi), %rdi
+    mov     (%rsi), %rax
+    and     %r8, %rax
+1:  mov     (%r11,%rax,8), %r9
+    test    %r9, %r9
+    je      3f
+    sub     $1, %r9
+    imul    $DbSlot__mem, %r9, %r9
+    add     %rdi, %r9
+    mov     0(%r9), %r10
+    cmp     0(%rsi), %r10
+    jne     2f
+    mov     8(%r9), %r10
+    cmp     8(%rsi), %r10
+    jne     2f
+    mov     16(%r9), %r10
+    cmp     16(%rsi), %r10
+    jne     2f
+    mov     24(%r9), %r10
+    cmp     24(%rsi), %r10
+    jne     2f
+    mov     (%r11,%rax,8), %rax
+    sub     $1, %rax
+    jmp     4f
+2:  sub     $1, %rcx
+    je      3f
+    add     $1, %rax
+    and     %r8, %rax
     jmp     1b
 3:  mov     $-1, %rax
+4:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_db_find
 
@@ -283,7 +297,9 @@ FUNCTION lantern_db_add
     jne     7f
     mov     %rbx, %rdi
     lea     DbRecord_root(%rbp), %rsi
+    lea     L(%rsp), %rdx
     call    lantern_db_find
+    mov     L(%rsp), %rax
     cmp     $-1, %rax
     jne     7f
     mov     Db_blocks(%rbx), %rax           # the table at most half full
@@ -430,6 +446,8 @@ FUNCTION lantern_db_find_root
     mov     %rdi, (%rsp)
     mov     %rdx, 8(%rsp)
     call    lantern_db_find
+    mov     8(%rsp), %rcx
+    mov     (%rcx), %rax
     cmp     $-1, %rax
     je      1f
     mov     (%rsp), %rcx
