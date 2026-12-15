@@ -8320,7 +8320,21 @@ LOCAL_FUNCTION lantern_produce_attestations
     slli    t2, t1, 3
     add     t2, s8, t2
     ld      a0, 0(t2)
+    li      t0, DraftAggregate__mem
+    mul     a1, a0, t0
+    add     a1, s3, a1
+.if FORK >= FORK_ELECTRA
+    mv      a0, s3
+    sd      s7, (L + 32)(sp)
+.else
+    mv      a0, a1
+    li      t0, 1
+    sd      t0, (L + 32)(sp)
+.endif
+    addi    a2, sp, (L + 32)
+    addi    a3, sp, (L + 40)
     call    lantern_produce_att_bits
+    ld      a0, (L + 40)(sp)
     addi    a0, a0, 8                 # the bits: (length + 1 end bit) rounded up to bytes
     srli    a0, a0, 3
     addi    a0, a0, PB_ATT_FIXED
@@ -8342,7 +8356,21 @@ LOCAL_FUNCTION lantern_produce_attestations
     li      t0, DraftAggregate__mem
     mul     s6, a0, t0
     add     s6, s3, s6                      # the chosen aggregate
+    li      t0, DraftAggregate__mem
+    mul     a1, a0, t0
+    add     a1, s3, a1
+.if FORK >= FORK_ELECTRA
+    mv      a0, s3
+    sd      s7, (L + 32)(sp)
+.else
+    mv      a0, a1
+    li      t0, 1
+    sd      t0, (L + 32)(sp)
+.endif
+    addi    a2, sp, (L + 32)
+    addi    a3, sp, (L + 40)
     call    lantern_produce_att_bits
+    ld      a0, (L + 40)(sp)
     addi    a0, a0, 8
     srli    a0, a0, 3
     addi    a1, a0, PB_ATT_FIXED
@@ -8368,7 +8396,21 @@ LOCAL_FUNCTION lantern_produce_attestations
     slli    t2, t1, 3
     add     t2, s8, t2
     ld      a0, 0(t2)
+    li      t0, DraftAggregate__mem
+    mul     a1, a0, t0
+    add     a1, s3, a1
+.if FORK >= FORK_ELECTRA
+    mv      a0, s3
+    sd      s7, (L + 32)(sp)
+.else
+    mv      a0, a1
+    li      t0, 1
+    sd      t0, (L + 32)(sp)
+.endif
+    addi    a2, sp, (L + 32)
+    addi    a3, sp, (L + 40)
     call    lantern_produce_att_bits
+    ld      a0, (L + 40)(sp)
     addi    a1, a0, 8
     srli    a1, a1, 3
     addi    a1, a1, PB_ATT_COMMITTEE
@@ -8465,40 +8507,37 @@ LOCAL_FUNCTION lantern_produce_attestations
     LEAVE 48
 END_FUNCTION lantern_produce_attestations
 
-/*
- * (index a0) -> a0: the aggregation bits of the attestation of the draft's aggregate a0, s3
- * the aggregates, s7 their count: its length; from electra the lengths of the aggregates of its
- * data. Uses a1, t0-t5.
- */
+/* Sum aggregation bit lengths for matching AttestationData. Before Electra
+ * the caller supplies just the selected aggregate as a one-row table. */
 LOCAL_FUNCTION lantern_produce_att_bits
     UNWIND_END_PROLOGUE
-    li      t0, DraftAggregate__mem
-    mul     t1, a0, t0
-    add     t1, s3, t1
-.if FORK >= FORK_ELECTRA
-    li      a0, 0
+    .option push
+    .option norvc
+    li      t0, 0
     li      t2, 0
-1:  bgeu    t2, s7, 3f
-    mul     a1, t2, t0
-    add     a1, s3, a1
-    li      t3, 0
-2:  add     t4, t1, t3
-    ld      t4, 0(t4)
-    add     t5, a1, t3
-    ld      t5, 0(t5)
-    bne     t4, t5, 4f
-    addi    t3, t3, 8
-    li      t4, 128
-    bltu    t3, t4, 2b
-    ld      t4, DraftAggregate_length(a1)
-    add     a0, a0, t4
-4:  addi    t2, t2, 1
-    j       1b
-3:  ret
-.else
-    ld      a0, DraftAggregate_length(t1)
+1:  ld      t1, 0(a2)
+    bltu    t0, t1, 2f
+    sd      t2, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
-.endif
+    .option push
+    .option norvc
+2:  li      t4, 0
+3:  add     t1, a0, t4
+    ld      t1, 0(t1)
+    add     t3, a1, t4
+    ld      t3, 0(t3)
+    bne     t1, t3, 4f
+    addi    t4, t4, 8
+    li      t1, 128
+    bltu    t4, t1, 3b
+    ld      t1, DraftAggregate_length(a0)
+    add     t2, t2, t1
+4:  addi    a0, a0, DraftAggregate__mem
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_produce_att_bits
 
 /* (bits a0, aggregate a1, cursor a2) -> a0: the aggregate's length bits set at bit a2 of a0 on; the cursor after them. Uses a3, t0-t4. */

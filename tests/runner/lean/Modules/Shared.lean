@@ -176,6 +176,7 @@ import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote
+import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData

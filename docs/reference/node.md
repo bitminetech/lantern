@@ -12121,29 +12121,53 @@ lantern_produce_add_signature(aggregate, signature, scratch) -> status
 
 ## Function `lantern_produce_att_bits`
 
-The aggregation bits length of a drafted attestation.
+Sum aggregation bit lengths for draft rows with the requested attestation data.
 
 ### Signature
 
 ```
-lantern_produce_att_bits(index) -> bits
+lantern_produce_att_bits(table, query, size, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: a draft aggregate |
+| `table` | input | pointer to 504-byte draft rows |
+| `query` | input | pointer to 128 bytes of AttestationData |
+| `size` | input | pointer to a little-endian u64 row count |
+| `out` | output | pointer to a little-endian u64 bit count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Supply a row count at most MAX_COMMITTEES_PER_SLOT times SLOTS_PER_EPOCH
+  for this preset. Reserve 504 readable bytes per row. The little-endian
+  length at offset 136 must be at most MAX_VALIDATORS_PER_COMMITTEE.
+- Align each pointer to 8 bytes and provide nonwrapping ranges. Keep the
+  inputs stable and the output exclusively writable and disjoint from the
+  inputs, code and return address. The query may point into a row.
+- Pass just the selected row before Electra and the whole draft from
+  Electra onward. All inputs are public.
 
 ### Function does
 
-- Returns its length; from electra, the lengths of the draft's aggregates of its data.
+- Compares the 128-byte AttestationData at the start of each row with
+  the query, including the source and target checkpoints.
+- Adds the bit length of each matching row. Writes zero for an empty
+  table or when no rows match.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Writes outside the output word or retains any pointer.
+
+### Effects
+
+- Transfers no ownership.
 
 ### Limits
 
@@ -12154,9 +12178,8 @@ lantern_produce_att_bits(index) -> bits
 - Role: L0.
 - Symbol: `lantern_produce_att_bits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the aggregates in x21, r12, s3 and their count in x25, rbx, s7, of lantern_produce_attestations.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x4, x13 to x15; rax, rcx, rdx, rsi, r8, r9; a0, a1, t0 to t5.
-- Argument order: `index`.
+- Registers it changes, on ARM64: x0, x13 to x17 and flags.
+- Argument order: `table`, `query`, `size`, `out`.
 
 ## Function `lantern_produce_attestations`
 

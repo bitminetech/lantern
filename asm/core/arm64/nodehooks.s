@@ -7965,7 +7965,20 @@ LOCAL_FUNCTION lantern_produce_attestations
     str     w10, [x27, x11, lsl #2]
     ldr     x12, [x26, x11, lsl #3]
     mov     x0, x12
+    mov     x13, #DraftAggregate__mem
+    madd    x1, x0, x13, x21
+.if FORK >= FORK_ELECTRA
+    mov     x0, x21
+    str     x25, [sp, #(L + 48)]
+.else
+    mov     x0, x1
+    mov     x13, #1
+    str     x13, [sp, #(L + 48)]
+.endif
+    add     x2, sp, #(L + 48)
+    add     x3, sp, #(L + 56)
     bl      lantern_produce_att_bits
+    ldr     x0, [sp, #(L + 56)]
     add     x13, x0, #8               /* the bits: (length + 1 end bit) rounded up to bytes */
     lsr     x13, x13, #3
     add     x10, x10, x13
@@ -7981,7 +7994,20 @@ LOCAL_FUNCTION lantern_produce_attestations
     mov     x13, #DraftAggregate__mem
     madd    x24, x12, x13, x21              /* the chosen aggregate (the caller keeps its own position) */
     mov     x0, x12
+    mov     x13, #DraftAggregate__mem
+    madd    x1, x0, x13, x21
+.if FORK >= FORK_ELECTRA
+    mov     x0, x21
+    str     x25, [sp, #(L + 48)]
+.else
+    mov     x0, x1
+    mov     x13, #1
+    str     x13, [sp, #(L + 48)]
+.endif
+    add     x2, sp, #(L + 48)
+    add     x3, sp, #(L + 56)
     bl      lantern_produce_att_bits
+    ldr     x0, [sp, #(L + 56)]
     add     x13, x0, #8
     lsr     x13, x13, #3
     add     x1, x13, #(PB_ATT_FIXED)
@@ -8005,7 +8031,20 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     x0, x27, #228                   /* from electra the committee bits; the aggregation bits, zero */
     ldr     x0, [sp, #(L + 16)]
     ldr     x0, [x26, x0, lsl #3]
+    mov     x13, #DraftAggregate__mem
+    madd    x1, x0, x13, x21
+.if FORK >= FORK_ELECTRA
+    mov     x0, x21
+    str     x25, [sp, #(L + 48)]
+.else
+    mov     x0, x1
+    mov     x13, #1
+    str     x13, [sp, #(L + 48)]
+.endif
+    add     x2, sp, #(L + 48)
+    add     x3, sp, #(L + 56)
     bl      lantern_produce_att_bits
+    ldr     x0, [sp, #(L + 56)]
     add     x1, x0, #8
     lsr     x1, x1, #3
     add     x1, x1, #(PB_ATT_COMMITTEE)
@@ -8104,38 +8143,31 @@ LOCAL_FUNCTION lantern_produce_attestations
     LEAVE (48 + 16)
 END_FUNCTION lantern_produce_attestations
 
-/*
- * (index x0) -> x0: the aggregation bits of the attestation of the draft's aggregate x0, x21
- * the aggregates, x25 their count: its length; from electra the lengths of the aggregates of its
- * data. Uses x1-x4, x13-x15: its callers keep x9-x12.
- */
+/* Sum aggregation bit lengths for matching AttestationData. Before Electra
+ * the caller supplies just the selected aggregate as a one-row table. */
 LOCAL_FUNCTION lantern_produce_att_bits
     UNWIND_END_PROLOGUE
-    mov     x13, #DraftAggregate__mem
-    madd    x14, x0, x13, x21
-.if FORK >= FORK_ELECTRA
-    mov     x0, #0
+    mov     x13, #0
     mov     x15, #0
-1:  cmp     x15, x25
-    b.hs    3f
-    madd    x1, x15, x13, x21
-    mov     x2, #0
-2:  ldr     x3, [x14, x2]
-    ldr     x4, [x1, x2]
-    cmp     x3, x4
-    b.ne    4f
-    add     x2, x2, #8
-    cmp     x2, #128
+1:  ldr     x14, [x2]
+    cmp     x13, x14
+    b.hs    4f
+    mov     x17, #0
+2:  ldr     x14, [x0, x17]
+    ldr     x16, [x1, x17]
+    cmp     x14, x16
+    b.ne    3f
+    add     x17, x17, #8
+    cmp     x17, #128
     b.lo    2b
-    ldr     x3, [x1, #DraftAggregate_length]
-    add     x0, x0, x3
-4:  add     x15, x15, #1
+    ldr     x14, [x0, #DraftAggregate_length]
+    add     x15, x15, x14
+3:  add     x0, x0, #DraftAggregate__mem
+    add     x13, x13, #1
     b       1b
-3:  ret
-.else
-    ldr     x0, [x14, #DraftAggregate_length]
+4:  str     x15, [x3]
+    mov     x0, #LANTERN_OK
     ret
-.endif
 END_FUNCTION lantern_produce_att_bits
 
 /* (bits x0, aggregate x1, cursor x2) -> x0: the aggregate's length bits set at bit x2 of x0 on; the cursor after them. Uses x9-x15. */

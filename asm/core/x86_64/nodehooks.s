@@ -8403,7 +8403,19 @@ LOCAL_FUNCTION lantern_produce_attestations
     mov     %eax, (%r15,%rcx,4)
     mov     S7(%rsp), %rax
     mov     (%rax,%rcx,8), %rdi
+    imul    $DraftAggregate__mem, %rdi, %rsi
+    add     %r12, %rsi
+.if FORK >= FORK_ELECTRA
+    mov     %r12, %rdi
+    mov     %rbx, (L + 32)(%rsp)
+.else
+    mov     %rsi, %rdi
+    movq    $1, (L + 32)(%rsp)
+.endif
+    lea     (L + 32)(%rsp), %rdx
+    lea     (L + 40)(%rsp), %rcx
     call    lantern_produce_att_bits
+    mov     (L + 40)(%rsp), %rax
     add     $8, %rax                  # the bits: (length + 1 end bit) rounded up to bytes
     shr     $3, %rax
     add     $PB_ATT_FIXED, %rax
@@ -8420,7 +8432,19 @@ LOCAL_FUNCTION lantern_produce_attestations
     imul    $DraftAggregate__mem, %rdi, %rax
     add     %r12, %rax
     mov     %rax, S9(%rsp)                  # the chosen aggregate
+    imul    $DraftAggregate__mem, %rdi, %rsi
+    add     %r12, %rsi
+.if FORK >= FORK_ELECTRA
+    mov     %r12, %rdi
+    mov     %rbx, (L + 32)(%rsp)
+.else
+    mov     %rsi, %rdi
+    movq    $1, (L + 32)(%rsp)
+.endif
+    lea     (L + 32)(%rsp), %rdx
+    lea     (L + 40)(%rsp), %rcx
     call    lantern_produce_att_bits
+    mov     (L + 40)(%rsp), %rax
     add     $8, %rax
     shr     $3, %rax
     add     $PB_ATT_FIXED, %rax
@@ -8447,7 +8471,19 @@ LOCAL_FUNCTION lantern_produce_attestations
     mov     (L + 8)(%rsp), %rcx             # from electra the committee bits; the aggregation bits, zero
     mov     S7(%rsp), %rax
     mov     (%rax,%rcx,8), %rdi
+    imul    $DraftAggregate__mem, %rdi, %rsi
+    add     %r12, %rsi
+.if FORK >= FORK_ELECTRA
+    mov     %r12, %rdi
+    mov     %rbx, (L + 32)(%rsp)
+.else
+    mov     %rsi, %rdi
+    movq    $1, (L + 32)(%rsp)
+.endif
+    lea     (L + 32)(%rsp), %rdx
+    lea     (L + 40)(%rsp), %rcx
     call    lantern_produce_att_bits
+    mov     (L + 40)(%rsp), %rax
     lea     8(%rax), %rsi
     shr     $3, %rsi
     add     $PB_ATT_COMMITTEE, %rsi
@@ -8529,37 +8565,28 @@ LOCAL_FUNCTION lantern_produce_attestations
     LEAVE (32 + 16)
 END_FUNCTION lantern_produce_attestations
 
-/*
- * (index rdi) -> rax: the aggregation bits of the attestation of the draft's aggregate rdi, r12
- * the aggregates, rbx their count: its length; from electra the lengths of the aggregates of its
- * data. Uses rcx, rdx, rsi, r8, r9.
- */
+/* Sum aggregation bit lengths for matching AttestationData. Before Electra
+ * the caller supplies just the selected aggregate as a one-row table. */
 LOCAL_FUNCTION lantern_produce_att_bits
     UNWIND_END_PROLOGUE
-    imul    $DraftAggregate__mem, %rdi, %rsi
-    add     %r12, %rsi
-.if FORK >= FORK_ELECTRA
     xor     %eax, %eax
-    xor     %ecx, %ecx
-1:  cmp     %rbx, %rcx
-    jae     3f
-    imul    $DraftAggregate__mem, %rcx, %r8
-    add     %r12, %r8
-    xor     %edx, %edx
-2:  mov     (%rsi,%rdx), %r9
-    cmp     (%r8,%rdx), %r9
-    jne     4f
-    add     $8, %rdx
-    cmp     $128, %rdx
+    xor     %r8d, %r8d
+1:  cmp     (%rdx), %rax
+    jae     4f
+    xor     %r10d, %r10d
+2:  mov     (%rdi,%r10), %r9
+    cmp     (%rsi,%r10), %r9
+    jne     3f
+    add     $8, %r10
+    cmp     $128, %r10
     jb      2b
-    add     DraftAggregate_length(%r8), %rax
-4:  inc     %rcx
+    add     DraftAggregate_length(%rdi), %r8
+3:  add     $DraftAggregate__mem, %rdi
+    add     $1, %rax
     jmp     1b
-3:  ret
-.else
-    mov     DraftAggregate_length(%rsi), %rax
+4:  mov     %r8, (%rcx)
+    xor     %eax, %eax
     ret
-.endif
 END_FUNCTION lantern_produce_att_bits
 
 /* (bits rdi, aggregate rsi, cursor rdx) -> rax: the aggregate's length bits set at bit rdx of rdi on; the cursor after them. Uses rcx, r8. */

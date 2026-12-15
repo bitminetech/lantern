@@ -170,6 +170,8 @@ import Registered.RISCV64.lantern_committee_find.Statement
 import Registered.RISCV64.lantern_committee_find.Axioms
 import Registered.RISCV64.lantern_upgrade_deposit_count.Statement
 import Registered.RISCV64.lantern_upgrade_deposit_count.Axioms
+import Registered.RISCV64.lantern_produce_att_bits.Statement
+import Registered.RISCV64.lantern_produce_att_bits.Axioms
 import Registered.RISCV64.lantern_trie_hp.Statement
 import Registered.RISCV64.lantern_trie_hp.Axioms
 import Registered.RISCV64.lantern_trie_key.Statement

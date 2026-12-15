@@ -162,6 +162,7 @@ import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_parent_roomImage
 import LanternModels.X86_64.lantern_payload_voteImage
+import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
@@ -232,6 +233,7 @@ import LanternProofs.X86_64.NodeReconCount
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
+import LanternProofs.X86_64.ProduceAttBits
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
@@ -657,6 +659,7 @@ import LanternProofs.X86_64.lantern_payload_vote.Steps
 import LanternProofs.X86_64.lantern_payload_vote.Sum
 import LanternProofs.X86_64.lantern_payload_vote.Verdict
 import LanternProofs.X86_64.lantern_payload_vote.Witness
+import LanternProofs.X86_64.lantern_produce_att_bits.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Execution
 import LanternProofs.X86_64.lantern_produce_bid_parts.Loop
