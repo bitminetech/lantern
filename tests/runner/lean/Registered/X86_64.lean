@@ -242,6 +242,8 @@ import Registered.X86_64.lantern_get_activation_churn_limit.Statement
 import Registered.X86_64.lantern_get_activation_churn_limit.Axioms
 import Registered.X86_64.lantern_app_digits.Statement
 import Registered.X86_64.lantern_app_digits.Axioms
+import Registered.X86_64.lantern_node_enr_pair.Statement
+import Registered.X86_64.lantern_node_enr_pair.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

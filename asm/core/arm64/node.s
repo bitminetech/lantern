@@ -8069,44 +8069,41 @@ LOCAL_FUNCTION lantern_node_enr_entries
 9:  LEAVE 16
 END_FUNCTION lantern_node_enr_entries
 
-/*
- * x0 = the value of the byte string pair whose key is the x3 (at most 8) bytes of x2, little
- * end first, of the Enr x0 of the record bytes at x1, or 0; x1 = its length. Uses x9-x16.
- */
+/* Compare the requested short key with decoded ENR pairs in order.
+ * The result is a record-relative u32 offset and u32 length, or two zeros. */
 LOCAL_FUNCTION lantern_node_enr_pair
     UNWIND_END_PROLOGUE
     ldr     x9, [x0, #DISCV5_ENR_COUNT]
-    add     x10, x0, #DISCV5_ENR_PAIRS
-1:  cbz     x9, 3f
-    ldr     w11, [x10, #DISCV5_PAIR_KEY_LEN]
-    cmp     x11, x3
-    b.ne    2f
-    ldr     w12, [x10, #DISCV5_PAIR_KEY_OFFSET]
-    add     x12, x1, x12
-    mov     x13, #0                         /* the key's bytes as a number */
-    mov     x14, #0
-4:  cmp     x14, x3
-    b.hs    5f
-    ldrb    w15, [x12, x14]
-    lsl     x16, x14, #3
-    lsl     x15, x15, x16
-    orr     x13, x13, x15
-    add     x14, x14, #1
-    b       4b
-5:  cmp     x13, x2
-    b.ne    2f
-    ldr     w11, [x10, #DISCV5_PAIR_VALUE_KIND]
-    cmp     w11, #1
-    b.ne    2f
-    ldr     w12, [x10, #DISCV5_PAIR_VALUE_OFFSET]
-    add     x0, x1, x12
-    ldr     w1, [x10, #DISCV5_PAIR_VALUE_LEN]
-    ret
-2:  add     x10, x10, #DISCV5_PAIR_SIZE
+    add     x0, x0, #DISCV5_ENR_PAIRS
+    ldr     x10, [x2]
+    add     x2, x2, #8
+1:  cbz     x9, 5f
+    ldr     w11, [x0, #DISCV5_PAIR_KEY_LEN]
+    cmp     x11, x10
+    b.ne    4f
+    ldr     w11, [x0, #DISCV5_PAIR_KEY_OFFSET]
+    add     x11, x1, x11
+    add     x12, x10, #0
+2:  cbz     x12, 3f
+    sub     x12, x12, #1
+    add     x13, x11, x12
+    ldrb    w13, [x13]
+    add     x14, x2, x12
+    ldrb    w14, [x14]
+    cmp     x13, x14
+    b.ne    4f
+    b       2b
+3:  ldr     w11, [x0, #DISCV5_PAIR_VALUE_KIND]
+    cmp     x11, #1
+    b.ne    5f
+    ldr     x11, [x0, #DISCV5_PAIR_VALUE_OFFSET]
+    b       6f
+4:  add     x0, x0, #DISCV5_PAIR_SIZE
     sub     x9, x9, #1
     b       1b
-3:  mov     x0, #0
-    mov     x1, #0
+5:  mov     x11, #0
+6:  str     x11, [x3]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_enr_pair
 
@@ -8118,7 +8115,7 @@ END_FUNCTION lantern_node_enr_pair
  * node's Status (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER (144 + 16)
+    ENTER 192
     add     x21, x0, #NodeEvent_bytes
     ldr     x25, [x23]
     MOVQ    x9, DISCV5_ENR_SIZE + DISCV5_ENR_SCRATCH    /* the Enr and its scratch at the end of scratch */
@@ -8140,7 +8137,17 @@ LOCAL_FUNCTION lantern_node_enr
     add     x1, x21, x1
     MOVQ    x2, 0x706374
     mov     x3, #3
+    stp     x3, x2, [sp, #(L + 160)]
+    add     x2, sp, #(L + 160)
+    add     x3, sp, #(L + 176)
     bl      lantern_node_enr_pair
+    ldr     w0, [sp, #(L + 176)]
+    ldr     w1, [sp, #(L + 180)]
+    cbz     x0, 91f
+    ldr     x9, [x21, #8]
+    add     x0, x0, x21
+    add     x0, x0, x9
+91:
     cbz     x0, 9f
     cmp     x1, #1
     b.lo    9f
@@ -8155,7 +8162,17 @@ LOCAL_FUNCTION lantern_node_enr
     add     x1, x21, x1
     MOVQ    x2, 0x32687465
     mov     x3, #4
+    stp     x3, x2, [sp, #(L + 160)]
+    add     x2, sp, #(L + 160)
+    add     x3, sp, #(L + 176)
     bl      lantern_node_enr_pair
+    ldr     w0, [sp, #(L + 176)]
+    ldr     w1, [sp, #(L + 180)]
+    cbz     x0, 91f
+    ldr     x9, [x21, #8]
+    add     x0, x0, x21
+    add     x0, x0, x9
+91:
     cbz     x0, 9f
     cmp     x1, #4
     b.lo    9f
@@ -8217,7 +8234,17 @@ LOCAL_FUNCTION lantern_node_enr
     add     x1, x21, x1
     MOVQ    x2, 0x636763
     mov     x3, #3
+    stp     x3, x2, [sp, #(L + 160)]
+    add     x2, sp, #(L + 160)
+    add     x3, sp, #(L + 176)
     bl      lantern_node_enr_pair
+    ldr     w0, [sp, #(L + 176)]
+    ldr     w1, [sp, #(L + 180)]
+    cbz     x0, 91f
+    ldr     x9, [x21, #8]
+    add     x0, x0, x21
+    add     x0, x0, x9
+91:
     ldr     x9, [x19, #(Node_config + CONFIG_CUSTODY_REQUIREMENT)]
     cbz     x0, 43f
     cmp     x1, #8
@@ -8275,7 +8302,7 @@ LOCAL_FUNCTION lantern_node_enr
     add     x9, x9, #1
     str     x9, [x19, #Node_dialing]
 9:  str     x25, [x23]
-    LEAVE (144 + 16)
+    LEAVE 192
 END_FUNCTION lantern_node_enr
 
 /*

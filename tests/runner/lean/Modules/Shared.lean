@@ -170,6 +170,7 @@ import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
+import LanternReference.NodeEnrPair
 import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
@@ -296,6 +297,7 @@ import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeAggregateStores
+import LanternProofs.NodeEnrPair
 import LanternProofs.NodeEth1Reach.Arithmetic
 import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic

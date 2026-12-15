@@ -8199,42 +8199,43 @@ LOCAL_FUNCTION lantern_node_enr_entries
 9:  LEAVE 16
 END_FUNCTION lantern_node_enr_entries
 
-/*
- * a0 = the value of the byte string pair whose key is the a3 (at most 8) bytes of a2, little end
- * first, of the Enr a0 of the record bytes at a1, or 0; a1 = its length. Uses t0-t6.
- */
+/* Compare the requested short key with decoded ENR pairs in order.
+ * The result is a record-relative u32 offset and u32 length, or two zeros. */
 LOCAL_FUNCTION lantern_node_enr_pair
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
     ld      t0, DISCV5_ENR_COUNT(a0)
-    addi    t1, a0, DISCV5_ENR_PAIRS
-1:  beqz    t0, 3f
-    lwu     t2, DISCV5_PAIR_KEY_LEN(t1)
-    bne     t2, a3, 2f
-    lwu     t3, DISCV5_PAIR_KEY_OFFSET(t1)
-    add     t3, a1, t3
-    li      t4, 0                           # the key's bytes as a number
-    mv      t5, a3
-4:  beqz    t5, 5f
-    addi    t5, t5, -1
-    slli    t4, t4, 8
-    add     t6, t3, t5
-    lbu     t6, 0(t6)
-    or      t4, t4, t6
-    j       4b
-5:  bne     t4, a2, 2f
-    lwu     t2, DISCV5_PAIR_VALUE_KIND(t1)
+    addi    a0, a0, DISCV5_ENR_PAIRS
+    ld      t1, 0(a2)
+    addi    a2, a2, 8
+1:  beqz    t0, 5f
+    lwu     t2, DISCV5_PAIR_KEY_LEN(a0)
+    bne     t2, t1, 4f
+    lwu     t2, DISCV5_PAIR_KEY_OFFSET(a0)
+    add     t2, a1, t2
+    mv      t3, t1
+2:  beqz    t3, 3f
+    addi    t3, t3, -1
+    add     t4, t2, t3
+    lbu     t4, 0(t4)
+    add     t5, a2, t3
+    lbu     t5, 0(t5)
+    bne     t4, t5, 4f
+    j       2b
+3:  lwu     t2, DISCV5_PAIR_VALUE_KIND(a0)
     li      t3, 1
-    bne     t2, t3, 2f
-    lwu     t2, DISCV5_PAIR_VALUE_OFFSET(t1)
-    add     a0, a1, t2
-    lwu     a1, DISCV5_PAIR_VALUE_LEN(t1)
-    ret
-2:  addi    t1, t1, DISCV5_PAIR_SIZE
+    bne     t2, t3, 5f
+    ld      t2, DISCV5_PAIR_VALUE_OFFSET(a0)
+    j       6f
+4:  addi    a0, a0, DISCV5_PAIR_SIZE
     addi    t0, t0, -1
     j       1b
-3:  li      a0, 0
-    li      a1, 0
+5:  li      t2, 0
+6:  sd      t2, 0(a3)
+    li      a0, LANTERN_OK
     ret
+    .option pop
 END_FUNCTION lantern_node_enr_pair
 
 /*
@@ -8245,7 +8246,7 @@ END_FUNCTION lantern_node_enr_pair
  * (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER 144
+    ENTER 192
     addi    s3, a0, NodeEvent_bytes
     ld      s7, 0(s5)
     li      t0, DISCV5_ENR_SIZE + DISCV5_ENR_SCRATCH    # the Enr and its scratch at the end of scratch
@@ -8269,7 +8270,18 @@ LOCAL_FUNCTION lantern_node_enr
     add     a1, s3, a1
     li      a2, 0x706374
     li      a3, 3
+    sd      a3, (L + 160)(sp)
+    sd      a2, (L + 168)(sp)
+    addi    a2, sp, L + 160
+    addi    a3, sp, L + 176
     call    lantern_node_enr_pair
+    lwu     a0, (L + 176)(sp)
+    lwu     a1, (L + 180)(sp)
+    beqz    a0, 91f
+    ld      t0, 8(s3)
+    add     a0, a0, s3
+    add     a0, a0, t0
+91:
     beqz    a0, 9f
     li      t0, 1
     bltu    a1, t0, 9f
@@ -8285,7 +8297,18 @@ LOCAL_FUNCTION lantern_node_enr
     add     a1, s3, a1
     li      a2, 0x32687465
     li      a3, 4
+    sd      a3, (L + 160)(sp)
+    sd      a2, (L + 168)(sp)
+    addi    a2, sp, L + 160
+    addi    a3, sp, L + 176
     call    lantern_node_enr_pair
+    lwu     a0, (L + 176)(sp)
+    lwu     a1, (L + 180)(sp)
+    beqz    a0, 91f
+    ld      t0, 8(s3)
+    add     a0, a0, s3
+    add     a0, a0, t0
+91:
     beqz    a0, 9f
     li      t0, 4
     bltu    a1, t0, 9f
@@ -8346,7 +8369,18 @@ LOCAL_FUNCTION lantern_node_enr
     add     a1, s3, a1
     li      a2, 0x636763
     li      a3, 3
+    sd      a3, (L + 160)(sp)
+    sd      a2, (L + 168)(sp)
+    addi    a2, sp, L + 160
+    addi    a3, sp, L + 176
     call    lantern_node_enr_pair
+    lwu     a0, (L + 176)(sp)
+    lwu     a1, (L + 180)(sp)
+    beqz    a0, 91f
+    ld      t0, 8(s3)
+    add     a0, a0, s3
+    add     a0, a0, t0
+91:
     ld      t2, (Node_config + CONFIG_CUSTODY_REQUIREMENT)(s1)
     beqz    a0, 43f
     li      t0, 8
@@ -8414,7 +8448,7 @@ LOCAL_FUNCTION lantern_node_enr
     addi    t0, t0, 1
     sd      t0, Node_dialing(s1)
 9:  sd      s7, 0(s5)
-    LEAVE 144
+    LEAVE 192
 END_FUNCTION lantern_node_enr
 
 /*

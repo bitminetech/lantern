@@ -8141,43 +8141,39 @@ LOCAL_FUNCTION lantern_node_enr_entries
 9:  LEAVE 16
 END_FUNCTION lantern_node_enr_entries
 
-/*
- * rax = the value of the byte string pair whose key is the rcx (at most 8) bytes of rdx, little
- * end first, of the Enr rdi of the record bytes at rsi, or 0; rdx = its length. Uses rdi, r8-r11.
- */
+/* Compare the requested short key with decoded ENR pairs in order.
+ * The result is a record-relative u32 offset and u32 length, or two zeros. */
 LOCAL_FUNCTION lantern_node_enr_pair
     UNWIND_END_PROLOGUE
     mov     DISCV5_ENR_COUNT(%rdi), %r8
-    lea     DISCV5_ENR_PAIRS(%rdi), %r9
+    add     $DISCV5_ENR_PAIRS, %rdi
+    mov     (%rdx), %r10
 1:  test    %r8, %r8
-    jz      3f
-    mov     DISCV5_PAIR_KEY_LEN(%r9), %eax
-    cmp     %rcx, %rax
-    jne     2f
-    mov     DISCV5_PAIR_KEY_OFFSET(%r9), %eax
-    lea     (%rsi,%rax), %r10
-    xor     %r11d, %r11d                    # the key's bytes as a number
-    mov     %rcx, %rdi
-4:  test    %rdi, %rdi
     jz      5f
-    dec     %rdi
-    shl     $8, %r11
-    movzbl  (%r10,%rdi), %eax
-    or      %rax, %r11
-    jmp     4b
-5:  cmp     %rdx, %r11
-    jne     2f
-    cmpl    $1, DISCV5_PAIR_VALUE_KIND(%r9)
-    jne     2f
-    mov     DISCV5_PAIR_VALUE_OFFSET(%r9), %eax
-    add     %rsi, %rax
-    mov     DISCV5_PAIR_VALUE_LEN(%r9), %edx
-    ret
-2:  add     $DISCV5_PAIR_SIZE, %r9
-    dec     %r8
+    mov     DISCV5_PAIR_KEY_LEN(%rdi), %eax
+    cmp     %r10, %rax
+    jne     4f
+    mov     DISCV5_PAIR_KEY_OFFSET(%rdi), %r9d
+    add     %rsi, %r9
+    mov     %r10, %r11
+2:  test    %r11, %r11
+    jz      3f
+    sub     $1, %r11
+    movzbl  (%r9,%r11), %eax
+    cmp     %al, 8(%rdx,%r11)
+    jne     4f
+    jmp     2b
+3:  mov     DISCV5_PAIR_VALUE_KIND(%rdi), %eax
+    cmp     $1, %rax
+    jne     5f
+    mov     DISCV5_PAIR_VALUE_OFFSET(%rdi), %rax
+    jmp     6f
+4:  add     $DISCV5_PAIR_SIZE, %rdi
+    sub     $1, %r8
     jmp     1b
-3:  xor     %eax, %eax
-    xor     %edx, %edx
+5:  xor     %eax, %eax
+6:  mov     %rax, (%rcx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_enr_pair
 
@@ -8189,7 +8185,7 @@ END_FUNCTION lantern_node_enr_pair
  * (96), whose first 4 bytes are that digest.
  */
 LOCAL_FUNCTION lantern_node_enr
-    ENTER (144 + 16)
+    ENTER 192
     lea     NodeEvent_bytes(%rdi), %r12
     mov     (%r14), %rax
     mov     %rax, S7(%rsp)
@@ -8213,7 +8209,18 @@ LOCAL_FUNCTION lantern_node_enr
     add     %r12, %rsi
     mov     $0x706374, %edx
     mov     $3, %ecx
+    mov     %rcx, (L + 160)(%rsp)
+    mov     %rdx, (L + 168)(%rsp)
+    lea     (L + 160)(%rsp), %rdx
+    lea     (L + 176)(%rsp), %rcx
     call    lantern_node_enr_pair
+    mov     (L + 176)(%rsp), %eax
+    mov     (L + 180)(%rsp), %edx
+    test    %rax, %rax
+    jz      91f
+    add     8(%r12), %rax
+    add     %r12, %rax
+91:
     test    %rax, %rax
     jz      9f
     cmp     $1, %rdx
@@ -8231,7 +8238,18 @@ LOCAL_FUNCTION lantern_node_enr
     add     %r12, %rsi
     mov     $0x32687465, %edx
     mov     $4, %ecx
+    mov     %rcx, (L + 160)(%rsp)
+    mov     %rdx, (L + 168)(%rsp)
+    lea     (L + 160)(%rsp), %rdx
+    lea     (L + 176)(%rsp), %rcx
     call    lantern_node_enr_pair
+    mov     (L + 176)(%rsp), %eax
+    mov     (L + 180)(%rsp), %edx
+    test    %rax, %rax
+    jz      91f
+    add     8(%r12), %rax
+    add     %r12, %rax
+91:
     test    %rax, %rax
     jz      9f
     cmp     $4, %rdx
@@ -8285,7 +8303,18 @@ LOCAL_FUNCTION lantern_node_enr
     add     %r12, %rsi
     mov     $0x636763, %edx
     mov     $3, %ecx
+    mov     %rcx, (L + 160)(%rsp)
+    mov     %rdx, (L + 168)(%rsp)
+    lea     (L + 160)(%rsp), %rdx
+    lea     (L + 176)(%rsp), %rcx
     call    lantern_node_enr_pair
+    mov     (L + 176)(%rsp), %eax
+    mov     (L + 180)(%rsp), %edx
+    test    %rax, %rax
+    jz      91f
+    add     8(%r12), %rax
+    add     %r12, %rax
+91:
     mov     (Node_config + CONFIG_CUSTODY_REQUIREMENT)(%rbx), %rsi
     test    %rax, %rax
     jz      43f
@@ -8355,7 +8384,7 @@ LOCAL_FUNCTION lantern_node_enr
     incq    Node_dialing(%rbx)
 9:  mov     S7(%rsp), %rax
     mov     %rax, (%r14)
-    LEAVE (144 + 16)
+    LEAVE 192
 END_FUNCTION lantern_node_enr
 
 /*
