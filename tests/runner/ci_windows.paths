@@ -28,6 +28,10 @@ process-randao-mixes-reset.exe
 node-state-checkpoints.exe
 node-proposer-lookahead.exe
 node-payload-parent.exe
+update-pending-partial-withdrawals.exe
+update-builder-pending-withdrawals.exe
+concat-withdrawals.exe
+db-drop-sidecars.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -120,6 +124,10 @@ process-randao-mixes-reset-*.bin
 node-state-checkpoints-*.bin
 node-proposer-lookahead-*.bin
 node-payload-parent-*.bin
+update-pending-partial-withdrawals-*.bin
+update-builder-pending-withdrawals-*.bin
+concat-withdrawals-*.bin
+db-drop-sidecars-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -226,6 +234,10 @@ process-randao-mixes-reset-bindings.jsonl
 node-state-checkpoints-bindings.jsonl
 node-proposer-lookahead-bindings.jsonl
 node-payload-parent-bindings.jsonl
+update-pending-partial-withdrawals-bindings.jsonl
+update-builder-pending-withdrawals-bindings.jsonl
+concat-withdrawals-bindings.jsonl
+db-drop-sidecars-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

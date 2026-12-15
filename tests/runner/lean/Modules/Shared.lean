@@ -51,10 +51,12 @@ import LanternReference.ComputeStartSlotAtEpoch
 import LanternReference.ComputeSubnetForBlobSidecar
 import LanternReference.ComputeSubnetForDataColumnSidecar
 import LanternReference.ComputeTimeAtSlot
+import LanternReference.ConcatWithdrawals
 import LanternReference.ConsensusEquality
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbDropSidecars
 import LanternReference.DbFind
 import LanternReference.DbInsert
 import LanternReference.DbLayout
@@ -231,10 +233,12 @@ import LanternReference.StoreSize
 import LanternReference.TrieHp
 import LanternReference.TrieKey
 import LanternReference.U256Lo
+import LanternReference.UpdateBuilderPendingWithdrawals
 import LanternReference.UpdateCheckpoints
 import LanternReference.UpdateNextWithdrawalBuilderIndex
 import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
+import LanternReference.UpdatePendingPartialWithdrawals
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
@@ -242,6 +246,7 @@ import LanternReference.UpgradeEmptyHeader
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.WithdrawalAppend
+import LanternReference.WithdrawalQueue
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas

@@ -168,36 +168,83 @@ SPEC_LEAF get_balance_after_withdrawals
     ret
 SPEC_END get_balance_after_withdrawals
 
-/*
- * The list all = prior + new, for get_balance_after_withdrawals: x0 = all (a Withdrawals value),
- * x1 = prior, x2 = new. Uses x0-x3, x9-x12. A leaf.
- */
+/* Construct all = prior ++ new in a separate WLIST_BYTES buffer.
+ * Copy a complete Withdrawal at a time, including its layout padding. */
 LOCAL_FUNCTION lantern_concat_withdrawals
     UNWIND_END_PROLOGUE
+    mov     x9, #WLIST_BYTES
+    str     x9, [x2, #LIST_SIZE]
     mov     x9, #LIST_FIXED
-    str     x9, [x0, #LIST_OFFSET]
-    ldr     x9, [x1, #LIST_COUNT]
-    ldr     x10, [x2, #LIST_COUNT]
-    add     x11, x9, x10
-    str     x11, [x0, #LIST_COUNT]
-    add     x3, x0, #LIST_FIXED
-    add     x1, x1, #LIST_FIXED
-    mov     x12, #(Withdrawal__mem / 8)
-    mul     x9, x9, x12
-    cbz     x9, 2f
-1:  ldr     x11, [x1], #8
-    str     x11, [x3], #8
-    subs    x9, x9, #1
-    b.ne    1b
-2:  add     x2, x2, #LIST_FIXED
-    mul     x10, x10, x12
-    cbz     x10, 4f
-3:  ldr     x11, [x2], #8
-    str     x11, [x3], #8
-    subs    x10, x10, #1
-    b.ne    3b
-4:  ret
+    str     x9, [x2, #LIST_OFFSET]
+    ldr     x11, [x0, #LIST_COUNT]
+    ldr     x10, [x1, #LIST_COUNT]
+    add     x9, x11, x10
+    str     x9, [x2, #LIST_COUNT]
+    add     x12, x2, #LIST_FIXED
+    add     x13, x0, #LIST_FIXED
+    cbz     x11, 2f
+1:  ldr     x14, [x13, #0]
+    str     x14, [x12, #0]
+    ldr     x14, [x13, #8]
+    str     x14, [x12, #8]
+    ldr     x14, [x13, #16]
+    str     x14, [x12, #16]
+    ldr     x14, [x13, #24]
+    str     x14, [x12, #24]
+    ldr     x14, [x13, #32]
+    str     x14, [x12, #32]
+    ldr     x14, [x13, #40]
+    str     x14, [x12, #40]
+    add     x13, x13, #Withdrawal__mem
+    add     x12, x12, #Withdrawal__mem
+    sub     x11, x11, #1
+    cbnz    x11, 1b
+2:  ldr     x11, [x1, #LIST_COUNT]
+    add     x13, x1, #LIST_FIXED
+    cbz     x11, 4f
+3:  ldr     x14, [x13, #0]
+    str     x14, [x12, #0]
+    ldr     x14, [x13, #8]
+    str     x14, [x12, #8]
+    ldr     x14, [x13, #16]
+    str     x14, [x12, #16]
+    ldr     x14, [x13, #24]
+    str     x14, [x12, #24]
+    ldr     x14, [x13, #32]
+    str     x14, [x12, #32]
+    ldr     x14, [x13, #40]
+    str     x14, [x12, #40]
+    add     x13, x13, #Withdrawal__mem
+    add     x12, x12, #Withdrawal__mem
+    sub     x11, x11, #1
+    cbnz    x11, 3b
+4:  RETURN_OK
 END_FUNCTION lantern_concat_withdrawals
+
+/* The expected list already owns its prefix. Append only the new sweep
+ * instead of passing the same buffer as both input and output. */
+.macro EXTEND_EXPECTED_LIST sweep
+    ldr     x9, [x21, #(16 + LIST_COUNT)]
+    ldr     x10, [\sweep, #(16 + LIST_COUNT)]
+    cbz     x10, 92f
+    add     x11, x9, x10
+    str     x11, [x21, #(16 + LIST_COUNT)]
+    mov     x11, #Withdrawal__mem
+    madd    x12, x9, x11, x21
+    add     x12, x12, #(16 + LIST_FIXED)
+    add     x13, \sweep, #(16 + LIST_FIXED)
+91: ldp     x9, x11, [x13]
+    stp     x9, x11, [x12]
+    ldp     x9, x11, [x13, #16]
+    stp     x9, x11, [x12, #16]
+    ldp     x9, x11, [x13, #32]
+    stp     x9, x11, [x12, #32]
+    add     x13, x13, #Withdrawal__mem
+    add     x12, x12, #Withdrawal__mem
+    subs    x10, x10, #1
+    b.ne    91b
+92:
+.endm
 
 /* Pointers to withdrawals, withdrawal index, validator index, validator and amount.
  * Fail before writing if ETHLIB cannot advance the withdrawal index. */
@@ -385,9 +432,9 @@ SPEC_FUNCTION get_builders_sweep_withdrawals
     mov     x28, #0
     LDQ     x26, x19, BeaconState_next_withdrawal_builder_index
 1:  cbz     x25, 5f
-    mov     x0, x24                         /* all_withdrawals = list(prior_withdrawals) + withdrawals */
-    mov     x1, x21
-    add     x2, x23, #16
+    mov     x0, x21
+    add     x1, x23, #16
+    mov     x2, x24
     bl      lantern_concat_withdrawals
     ldr     x9, [x24, #LIST_COUNT]
     cmp     x9, #(MAX_WITHDRAWALS_PER_PAYLOAD - 1)  /* has_reached_limit */
@@ -485,9 +532,9 @@ SPEC_FUNCTION get_pending_partial_withdrawals
     mov     x28, #0
     PART    x26, x27, x19, BeaconState_pending_partial_withdrawals
 1:  cbz     x27, 5f
-    mov     x0, x24                         /* all_withdrawals = prior_withdrawals + withdrawals */
-    mov     x1, x21
-    add     x2, x23, #16
+    mov     x0, x21
+    add     x1, x23, #16
+    mov     x2, x24
     bl      lantern_concat_withdrawals
     ldr     x9, [x26, #PendingPartialWithdrawal_withdrawable_epoch]
     ldr     x10, [sp, #L]
@@ -590,9 +637,9 @@ SPEC_FUNCTION get_validators_sweep_withdrawals
     mov     x28, #0
     LDQ     x26, x19, BeaconState_next_withdrawal_validator_index
 1:  cbz     x25, 5f
-    mov     x0, x24
-    mov     x1, x21
-    add     x2, x23, #16
+    mov     x0, x21
+    add     x1, x23, #16
+    mov     x2, x24
     bl      lantern_concat_withdrawals
     ldr     x9, [x24, #LIST_COUNT]
     cmp     x9, #MAX_WITHDRAWALS_PER_PAYLOAD    /* has_reached_limit */
@@ -700,10 +747,7 @@ SPEC_FUNCTION get_expected_withdrawals
     cbnz    x0, 7f
     ldr     x9, [x23, #8]
     STQ     x9, x21, EXPECTED_BUILDERS      /* processed_builder_withdrawals_count */
-    add     x0, x21, #16                    /* withdrawals.extend(builder_withdrawals) */
-    add     x1, x21, #16
-    add     x2, x23, #16
-    bl      lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST x23
     MOVQ    x9, 2 * SWEEP_BYTES
     sub     x9, x22, x9
     str     x9, [x20]
@@ -716,10 +760,7 @@ SPEC_FUNCTION get_expected_withdrawals
     cbnz    x0, 7f
     ldr     x9, [x24, #8]
     str     x9, [x21]                       /* processed_partial_withdrawals_count */
-    add     x0, x21, #16
-    add     x1, x21, #16
-    add     x2, x24, #16
-    bl      lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST x24
     MOVQ    x9, 2 * SWEEP_BYTES
     sub     x9, x22, x9
     str     x9, [x20]
@@ -732,10 +773,7 @@ SPEC_FUNCTION get_expected_withdrawals
     cbnz    x0, 7f
     ldr     x9, [x23, #8]
     STQ     x9, x21, EXPECTED_BUILDERS + 8  /* processed_builders_sweep_count */
-    add     x0, x21, #16
-    add     x1, x21, #16
-    add     x2, x23, #16
-    bl      lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST x23
     MOVQ    x9, 2 * SWEEP_BYTES
     sub     x9, x22, x9
     str     x9, [x20]
@@ -748,10 +786,7 @@ SPEC_FUNCTION get_expected_withdrawals
     cbnz    x0, 7f
     ldr     x9, [x24, #8]
     str     x9, [x21, #8]                   /* processed_validators_sweep_count */
-    add     x0, x21, #16
-    add     x1, x21, #16
-    add     x2, x24, #16
-    bl      lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST x24
     mov     x0, #LANTERN_OK
 7:  str     x22, [x20]
     LEAVE 16
@@ -793,10 +828,7 @@ SPEC_FUNCTION get_expected_withdrawals
     mov     x4, x23
     bl      lantern_get_pending_partial_withdrawals
     cbnz    x0, 7f
-    add     x0, x21, #16                    /* withdrawals.extend(partial_withdrawals) */
-    add     x1, x21, #16
-    add     x2, x23, #16
-    bl      lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST x23
 .else
     str     xzr, [x23, #8]                  /* no partial withdrawals before electra */
 .endif
@@ -814,10 +846,7 @@ SPEC_FUNCTION get_expected_withdrawals
     mov     x4, x24
     bl      lantern_get_validators_sweep_withdrawals
     cbnz    x0, 7f
-    add     x0, x21, #16
-    add     x1, x21, #16
-    add     x2, x24, #16
-    bl      lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST x24
     ldr     x9, [x23, #8]
     str     x9, [x21]                       /* processed_partial_withdrawals_count */
     ldr     x9, [x24, #8]
@@ -882,20 +911,34 @@ SPEC_LEAF update_next_withdrawal_index
 SPEC_END update_next_withdrawal_index
 
 .if FORK >= FORK_ELECTRA
-SPEC_FUNCTION update_pending_partial_withdrawals
-    FRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_pending_partial_withdrawals
     ldr     x9, [x1]
-    cbz     x9, 1f
-    PART    x10, x11, x0, BeaconState_pending_partial_withdrawals
+    cbz     x9, 3f
+    add     x10, x0, #(BeaconState_pending_partial_withdrawals >> 12), lsl #12
+    ldr     x11, [x10, #((BeaconState_pending_partial_withdrawals & 4095) + 8)]
+    cmp     x9, x11
+    b.hs    2f
     sub     x11, x11, x9
-    STQ     x11, x0, BeaconState_pending_partial_withdrawals + 8
-    mov     x12, #PendingPartialWithdrawal__mem
-    mov     x0, x10
-    madd    x1, x9, x12, x10
-    mul     x2, x11, x12
-    bl      lantern_copy
-1:  mov     x0, #LANTERN_OK
-    UNFRAME 0
+    str     x11, [x10, #((BeaconState_pending_partial_withdrawals & 4095) + 8)]
+    ldr     x12, [x10, #(BeaconState_pending_partial_withdrawals & 4095)]
+    add     x12, x0, x12
+    mov     x13, #PendingPartialWithdrawal__mem
+    madd    x13, x9, x13, x12
+1:  ldr     x14, [x13, #0]
+    str     x14, [x12, #0]
+    ldr     x14, [x13, #8]
+    str     x14, [x12, #8]
+    ldr     x14, [x13, #16]
+    str     x14, [x12, #16]
+    add     x13, x13, #PendingPartialWithdrawal__mem
+    add     x12, x12, #PendingPartialWithdrawal__mem
+    sub     x11, x11, #1
+    cbnz    x11, 1b
+    RETURN_OK
+2:  str     xzr, [x10, #((BeaconState_pending_partial_withdrawals & 4095) + 8)]
+3:  RETURN_OK
 SPEC_END update_pending_partial_withdrawals
 .endif
 
@@ -923,20 +966,38 @@ SPEC_FUNCTION update_payload_expected_withdrawals
     UNFRAME 0
 SPEC_END update_payload_expected_withdrawals
 
-SPEC_FUNCTION update_builder_pending_withdrawals
-    FRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_builder_pending_withdrawals
     ldr     x9, [x1]
-    cbz     x9, 1f
-    PART    x10, x11, x0, BeaconState_builder_pending_withdrawals
-    sub     x11, x11, x9                    /* state.builder_pending_withdrawals[processed_builder_withdrawals_count:] */
-    STQ     x11, x0, BeaconState_builder_pending_withdrawals + 8
-    mov     x12, #BuilderPendingWithdrawal__mem
-    mov     x0, x10
-    madd    x1, x9, x12, x10
-    mul     x2, x11, x12
-    bl      lantern_copy
-1:  mov     x0, #LANTERN_OK
-    UNFRAME 0
+    cbz     x9, 3f
+    add     x10, x0, #(BeaconState_builder_pending_withdrawals >> 12), lsl #12
+    ldr     x11, [x10, #((BeaconState_builder_pending_withdrawals & 4095) + 8)]
+    cmp     x9, x11
+    b.hs    2f
+    sub     x11, x11, x9
+    str     x11, [x10, #((BeaconState_builder_pending_withdrawals & 4095) + 8)]
+    ldr     x12, [x10, #(BeaconState_builder_pending_withdrawals & 4095)]
+    add     x12, x0, x12
+    mov     x13, #BuilderPendingWithdrawal__mem
+    madd    x13, x9, x13, x12
+1:  ldr     x14, [x13, #0]
+    str     x14, [x12, #0]
+    ldr     x14, [x13, #8]
+    str     x14, [x12, #8]
+    ldr     x14, [x13, #16]
+    str     x14, [x12, #16]
+    ldr     x14, [x13, #24]
+    str     x14, [x12, #24]
+    ldr     x14, [x13, #32]
+    str     x14, [x12, #32]
+    add     x13, x13, #BuilderPendingWithdrawal__mem
+    add     x12, x12, #BuilderPendingWithdrawal__mem
+    sub     x11, x11, #1
+    cbnz    x11, 1b
+    RETURN_OK
+2:  str     xzr, [x10, #((BeaconState_builder_pending_withdrawals & 4095) + 8)]
+3:  RETURN_OK
 SPEC_END update_builder_pending_withdrawals
 
 SPEC_LEAF update_next_withdrawal_builder_index

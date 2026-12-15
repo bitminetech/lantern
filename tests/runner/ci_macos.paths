@@ -22,6 +22,10 @@ process-randao-mixes-reset-bindings.jsonl
 node-state-checkpoints-bindings.jsonl
 node-proposer-lookahead-bindings.jsonl
 node-payload-parent-bindings.jsonl
+update-pending-partial-withdrawals-bindings.jsonl
+update-builder-pending-withdrawals-bindings.jsonl
+concat-withdrawals-bindings.jsonl
+db-drop-sidecars-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

@@ -342,6 +342,8 @@ lantern_get_expected_withdrawals(state, scratch, out) -> status
 
 ### Function does
 
+- Appends each sweep’s entries directly to the accumulated output, leaving the earlier entries in place.
+
 - Capella and deneb: the validator sweep, with processed_partial_withdrawals_count 0.
 - Electra and fulu: the pending partial withdrawals, then the validator sweep.
 - Gloas: lantern_get_builder_withdrawals, the pending partial withdrawals, lantern_get_builders_sweep_withdrawals, then the validator sweep; `out` also holds processed_builder_withdrawals_count and processed_builders_sweep_count.
@@ -659,7 +661,12 @@ lantern_update_pending_partial_withdrawals(state, processed_partial_withdrawals_
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value for the selected fork and preset. Its queue header holds the byte offset from the start of the state and the record count. The array starts after the header and fits within the state allocation.
+- Pass the number to drop by pointer to a separate u64. Both pointers and the queue offset must be aligned to eight bytes. The queue header and request are public.
+
+### Function does
+
+- A zero request leaves the state unchanged. A request at least as large as the count empties the queue. Otherwise, the function copies the retained records forward in order, preserving the offset and all bytes outside the count and the new live array.
 
 ### Function never
 
@@ -668,7 +675,8 @@ lantern_update_pending_partial_withdrawals(state, processed_partial_withdrawals_
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- The x86-64 return address uses eight stack bytes. ARM64 and RISC-V use none.
+- With `n` records remaining, at most 16 + 14 × n instructions on x86-64 and ARM64, or 17 + 14 × n on RISC-V, including return.
 
 ### ABI
 
@@ -676,6 +684,23 @@ lantern_update_pending_partial_withdrawals(state, processed_partial_withdrawals_
 - Symbol: `lantern_<fork>_update_pending_partial_withdrawals` in the object of electra to gloas, with `_` before it on macOS; `lantern_update_pending_partial_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `processed_partial_withdrawals_count`.
+
+### Reference
+
+- [UpdatePendingPartialWithdrawals.spec](../../lean/Reference/LanternReference/UpdatePendingPartialWithdrawals.lean) specializes the shared queue operation. [`partialAgreement`](../../lean/Reference/LanternReference/WithdrawalQueue.lean) proves that the resulting count and all retained records agree with pinned ETHLIB’s `updatePendingPartialWithdrawals`.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_update_pending_partial_withdrawals/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_update_pending_partial_withdrawals/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_update_pending_partial_withdrawals/Statement.lean) cover the result, memory bounds, frame, ABI, effects and termination. Each ISA checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_update_pending_partial_withdrawals_linked.py) bind the public entries to the proved code. [Vectors](../../tests/runner/update_pending_partial_withdrawals.c) cover both presets on Electra, Fulu and Gloas.
+
+### Performance
+
+The section 9 candidate copies one 24-byte record per iteration in the leaf routine. The benchmark compared linked Gloas code from `282b2326` with the candidate. Each trial cycled through queues of one to eight records in a hot buffer, dropping one record per call. The order of the two versions alternated between trials. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call are listed for mainnet and then minimal.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 4.783 to 2.370, 4.810 to 2.382.
+- Apple M5, macOS ARM64, four million calls per trial — 9.741 to 1.875, 9.450 to 1.808.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 60.133 to 32.722, 61.114 to 33.253. These times measure emulation.
 
 ## Function `lantern_update_next_withdrawal_validator_index`
 
@@ -972,7 +997,12 @@ lantern_update_builder_pending_withdrawals(state, processed_builder_withdrawals_
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- `state` is a valid `BeaconState` value for the selected fork and preset. Its queue header holds the byte offset from the start of the state and the record count. The array starts after the header and fits within the state allocation.
+- Pass the number to drop by pointer to a separate u64. Both pointers and the queue offset must be aligned to eight bytes. The queue header and request are public.
+
+### Function does
+
+- A zero request leaves the state unchanged. A request at least as large as the count empties the queue. Otherwise, the function copies the retained records forward in order, preserving the offset and all bytes outside the count and the new live array.
 
 ### Function never
 
@@ -981,7 +1011,8 @@ lantern_update_builder_pending_withdrawals(state, processed_builder_withdrawals_
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- The x86-64 return address uses eight stack bytes. ARM64 and RISC-V use none.
+- With `n` records remaining, at most 16 + 14 × n instructions on x86-64 and ARM64, or 17 + 14 × n on RISC-V, including return.
 
 ### ABI
 
@@ -989,6 +1020,23 @@ lantern_update_builder_pending_withdrawals(state, processed_builder_withdrawals_
 - Symbol: `lantern_<fork>_update_builder_pending_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_update_builder_pending_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `processed_builder_withdrawals_count`.
+
+### Reference
+
+- [UpdateBuilderPendingWithdrawals.spec](../../lean/Reference/LanternReference/UpdateBuilderPendingWithdrawals.lean) specializes the shared queue operation. [`builderAgreement`](../../lean/Reference/LanternReference/WithdrawalQueue.lean) proves that the resulting count and all retained records agree with pinned ETHLIB’s `updateBuilderPendingWithdrawals`.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_update_builder_pending_withdrawals/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_update_builder_pending_withdrawals/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_update_builder_pending_withdrawals/Statement.lean) cover the result, memory bounds, frame, ABI, effects and termination. Each ISA checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_update_builder_pending_withdrawals_linked.py) bind the public entries to the proved code. [Vectors](../../tests/runner/update_builder_pending_withdrawals.c) cover both presets on Gloas.
+
+### Performance
+
+The section 9 candidate copies one 40-byte record per iteration in the leaf routine. The benchmark compared linked Gloas code from `282b2326` with the candidate. Each trial cycled through queues of one to eight records in a hot buffer, dropping one record per call. The order of the two versions alternated between trials. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call are listed for mainnet and then minimal.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 6.722 to 3.269, 6.721 to 3.269.
+- Apple M5, macOS ARM64, four million calls per trial — 9.973 to 2.485, 9.405 to 2.470.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 65.310 to 35.612, 35.590 to 20.669. These times measure emulation.
 
 ## Function `lantern_update_next_withdrawal_builder_index`
 
@@ -6063,24 +6111,33 @@ The list all = prior + new, for get_balance_after_withdrawals.
 ### Signature
 
 ```
-lantern_concat_withdrawals(all, prior, new)
+lantern_concat_withdrawals(prior, new, all) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `all` | output | `Withdrawals` value |
-| `prior` | input | `Withdrawals` value |
-| `new` | input | `Withdrawals` value |
+| `prior` | input | pointer to the first `Withdrawals` value |
+| `new` | input | pointer to the second `Withdrawals` value |
+| `all` | output | pointer to a fixed preset-sized `Withdrawals` buffer |
+
+### Returns
+
+- `LANTERN_OK` (unsigned u64 zero) on every admitted call.
 
 ### Caller must
 
-- `all` has room for the entries of both.
+- Supply 8-byte-aligned, non-wrapping ranges. Each input must be readable for its declared size. Its three little-endian u64 words give the byte size, the data offset (24), and the entry count. All 48-byte entries must fit. The inputs may overlap.
+- The sum of the counts must fit the ETHLIB preset limit `MAX_WITHDRAWALS_PER_PAYLOAD` (16 on mainnet, 4 on minimal).
+- Supply a separate output buffer of 792 bytes on mainnet or 216 bytes on minimal. The header and used entries must be writable. The output has no input capacity field.
+- Supply a core ABI entry frame, with stack separate from borrowed data and code separate from writable data.
 
 ### Function does
 
-- Writes the entries of `prior`, then those of `new`, into `all`.
+- Sets the size to the preset buffer size, the data offset to 24 and the length to the sum of the input counts.
+- Copies all 48 bytes of each entry in order, including padding. The decoded ETHLIB withdrawals are the array append used by the withdrawal sweeps. The unused tail is unchanged.
+- The addresses and control flow depend only on public arguments and counts. The instruction bound is 18 plus 16 per entry on x86-64 and 16 plus 16 per entry on ARM64 and RISC-V.
 
 ### Function never
 
@@ -6097,8 +6154,8 @@ lantern_concat_withdrawals(all, prior, new)
 - Role: L0.
 - Symbol: `lantern_concat_withdrawals`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x3, x9 to x12; rax, rcx, rdi, rsi, r8; a0 to a3, t0 to t3.
-- Argument order: `all`, `prior`, `new`.
+- It changes x0 and x9 through x14 on ARM64, rax, rcx, rdi and r8 on x86-64, and a0, a4, a5, t0, t1 and t2 on RISC-V.
+- Argument order: `prior`, `new`, `all`.
 
 ## Function `lantern_all_zero`
 
