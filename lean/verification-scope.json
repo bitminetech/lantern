@@ -3555,6 +3555,42 @@
           ]
         }
       },
+      "lantern_next_fork_epoch": {
+        "contract": "Lantern.Reference.NextForkEpoch",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_next_fork_epoch.equal",
+          "step_bound": "Lantern.X86_64.lantern_next_fork_epoch.stepBound",
+          "machine": "Lantern.X86_64.lantern_next_fork_epoch.machine",
+          "public_trace": "Lantern.X86_64.lantern_next_fork_epoch.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_next_fork_epoch.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_next_fork_epoch.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_next_fork_epoch.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_next_fork_epoch.equal",
+          "step_bound": "Lantern.ARM64.lantern_next_fork_epoch.stepBound",
+          "machine": "Lantern.ARM64.lantern_next_fork_epoch.machine",
+          "public_trace": "Lantern.ARM64.lantern_next_fork_epoch.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_next_fork_epoch.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_next_fork_epoch.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_next_fork_epoch.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_next_fork_epoch.equal",
+          "step_bound": "Lantern.RISCV64.lantern_next_fork_epoch.stepBound",
+          "machine": "Lantern.RISCV64.lantern_next_fork_epoch.machine",
+          "public_trace": "Lantern.RISCV64.lantern_next_fork_epoch.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_next_fork_epoch.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_next_fork_epoch.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_next_fork_epoch.Equal"
+          ]
+        }
+      },
       "lantern_trie_hp": {
         "contract": "Lantern.Reference.TrieHp",
         "x86_64": {

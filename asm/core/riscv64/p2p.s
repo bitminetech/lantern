@@ -349,43 +349,45 @@ SPEC_LEAF compute_max_request_data_column_sidecars
 SPEC_END compute_max_request_data_column_sidecars
 .endif
 
-/*
- * a0 = next_fork_epoch after epoch a0, config a1: the least fork epoch of altair up to this
- * fork above it, and from fulu on each BLOB_SCHEDULE epoch from FULU_FORK_EPOCH on; else
- * FAR_FUTURE_EPOCH. A leaf; uses a2-a5, t0, t1.
- */
+/* next_fork_epoch(epoch, config, out). Scan eligible blob epochs first, then
+ * the consensus epochs from Altair through the object's fork. Both tables
+ * store the epoch in the first word of each 16-byte record. */
+.if FORK >= FORK_FULU
+.set NEXT_SCHEDULE_CAP, CONFIG_BLOB_SCHEDULE_MAX
+.else
+.set NEXT_SCHEDULE_CAP, 0
+.endif
 LOCAL_FUNCTION lantern_next_fork_epoch
     UNWIND_END_PROLOGUE
-    li      a2, -1
-    li      a3, (16 * FORK)
-1:  beqz    a3, 2f
-    add     a4, a1, a3
-    ld      a4, 0(a4)
-    bgeu    a0, a4, 3f
-    bgeu    a4, a2, 3f
-    mv      a2, a4
-3:  addi    a3, a3, -16
-    j       1b
-2:
-.if FORK >= FORK_FULU
-    LDQ     a5, a1, CONFIG_FULU_FORK_EPOCH
-    LDQ     a3, a1, CONFIG_BLOB_SCHEDULE_COUNT
-    li      t0, CONFIG_BLOB_SCHEDULE_MAX
-    bleu    a3, t0, 4f
-    mv      a3, t0
-4:  addi    t1, a1, CONFIG_BLOB_SCHEDULE
-5:  beqz    a3, 6f
-    ld      a4, 0(t1)
-    addi    t1, t1, 16
-    addi    a3, a3, -1
-    bltu    a4, a5, 5b                      # a BPO fork: from FULU_FORK_EPOCH on
-    bgeu    a0, a4, 5b
-    bgeu    a4, a2, 5b
-    mv      a2, a4
-    j       5b
-6:
-.endif
-    mv      a0, a2
+    .option push
+    .option norvc
+    ld      a0, 0(a0)
+    addi    a3, zero, -1
+    addi    a4, zero, FORK
+    ld      a5, CONFIG_FULU_FORK_EPOCH(a1)
+    ld      a6, CONFIG_BLOB_SCHEDULE_COUNT(a1)
+    addi    t0, zero, NEXT_SCHEDULE_CAP
+    bgeu    t0, a6, 5f
+    addi    a6, t0, 0
+5:  addi    a7, a1, CONFIG_BLOB_SCHEDULE
+1:  beq     a6, zero, 3f
+    ld      t0, 0(a7)
+    bltu    t0, a5, 2f
+    bgeu    a0, t0, 2f
+    bgeu    t0, a3, 2f
+    addi    a3, t0, 0
+2:  addi    a7, a7, 16
+    addi    a6, a6, -1
+    beq     zero, zero, 1b
+3:  beq     a4, zero, 4f
+    addi    a6, a4, 0
+    addi    a4, zero, 0
+    addi    a5, zero, 0
+    addi    a7, a1, CONFIG_ALTAIR_FORK_EPOCH
+    beq     zero, zero, 1b
+4:  sd      a3, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_next_fork_epoch
 
@@ -399,9 +401,11 @@ SPEC_FUNCTION compute_enr_fork_id
     mv      s5, a4
     call    lantern_compute_fork_digest     # fork_digest: the same five arguments
     bnez    a0, 9f
-    ld      a0, 0(s2)
+    mv      a0, s2
     mv      a1, s3
+    addi    a2, sp, L
     call    lantern_next_fork_epoch
+    ld      a0, L(sp)
     sd      a0, 8(s5)                       # next_fork_epoch
     li      t0, -1                          # next_fork_version: at next_fork_epoch, or at current_epoch
     bne     a0, t0, 1f
@@ -409,8 +413,10 @@ SPEC_FUNCTION compute_enr_fork_id
 1:  sd      a0, L(sp)
     addi    a0, sp, L
     mv      a1, s3
-    addi    a2, s5, 4
+    addi    a2, sp, L + 8
     call    lantern_compute_fork_version
+    lw      t0, L + 8(sp)
+    sw      t0, 4(s5)
 9:  LEAVE 16
 SPEC_END compute_enr_fork_id
 
@@ -422,12 +428,13 @@ SPEC_FUNCTION compute_next_fork_digest
     mv      s3, a2
     mv      s4, a3
     mv      s5, a4
-    ld      a0, 0(a1)
+    mv      a0, a1
     mv      a1, s3
+    addi    a2, sp, L
     call    lantern_next_fork_epoch
+    ld      a0, L(sp)
     li      t0, -1
     beq     a0, t0, 1f
-    sd      a0, L(sp)
     mv      a0, s1
     addi    a1, sp, L
     mv      a2, s3
