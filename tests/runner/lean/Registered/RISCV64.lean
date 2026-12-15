@@ -216,6 +216,8 @@ import Registered.RISCV64.lantern_app_line_hex.Statement
 import Registered.RISCV64.lantern_app_line_hex.Axioms
 import Registered.RISCV64.lantern_app_line_u64.Statement
 import Registered.RISCV64.lantern_app_line_u64.Axioms
+import Registered.RISCV64.lantern_produce_copy_bits.Statement
+import Registered.RISCV64.lantern_produce_copy_bits.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement

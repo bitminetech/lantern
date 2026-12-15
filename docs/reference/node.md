@@ -12805,31 +12805,39 @@ lantern_produce_contents(locals) -> flag
 
 ## Function `lantern_produce_copy_bits`
 
-Sets the bits of an aggregate in a bitlist.
+Merge one draft aggregate into the aggregation bits of an attestation.
 
 ### Signature
 
 ```
-lantern_produce_copy_bits(bits, aggregate, cursor) -> cursor
+lantern_produce_copy_bits(aggregate, bits, cursor) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bits` | state | the aggregation bits |
-| `aggregate` | input | a draft aggregate |
-| `cursor` | input | u64 in a register: a bit index |
+| `aggregate` | input | A 504-byte DraftAggregate |
+| `bits` | state | Packed bits, low bit first |
+| `cursor` | state | Pointer to a u64 bit index in `bits` |
+
+### Returns
+
+- `LANTERN_OK` after advancing the cursor by the aggregate length.
+
+### Caller must
+
+- Pass aligned, nonwrapping, pairwise disjoint ranges. Each pointer has 8-byte alignment. Keep the aggregate stable and both state buffers exclusively writable, apart from code and stack.
+- Supply a length at offset 136 of at most MAX_VALIDATORS_PER_COMMITTEE. The packed source begins at offset 152. Reserve at least ceil((cursor + length) / 8) bytes in `bits`.
+- The caller rounds the bitlist address down to an 8-byte boundary and includes the skipped bytes in the cursor. Bound cursor plus length by 56 plus MAX_COMMITTEES_PER_SLOT times MAX_VALIDATORS_PER_COMMITTEE. All inputs are public.
 
 ### Function does
 
-- Sets the aggregate's bits at bit `cursor` of `bits` on.
-- Returns the cursor after them.
+- OR each source bit into its position starting at the given bit index. Preserve every bit outside that interval, including padding and any preceding bytes. An empty aggregate leaves both values unchanged.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Calls another function, makes an OS call or retains a pointer.
 
 ### Limits
 
@@ -12840,8 +12848,16 @@ lantern_produce_copy_bits(bits, aggregate, cursor) -> cursor
 - Role: L0.
 - Symbol: `lantern_produce_copy_bits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x15; rax, rcx, r8; a0, a3, t0 to t4.
-- Argument order: `bits`, `aggregate`, `cursor`.
+- Argument order: `aggregate`, `bits`, `cursor`.
+
+### Reference
+
+- [ETHLIB SSZ bit unpacking](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Ssz/Codec/Deserialize.lean#L58) and the [draft layout and merge rule](../../lean/Reference/LanternReference/ProduceCopyBits.lean).
+
+### Proofs
+
+- The [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_copy_bits/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_copy_bits/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_copy_bits/Statement.lean) statements cover the status, cursor, packed bytes, memory frame, access permissions, ABI, termination and traces.
+- [Linked checks](../../tests/runner/check_produce_copy_bits_linked.py) cover all fork copies and the call from `lantern_produce_attestations`. The [vectors](../../tests/generator/produce_copy_bits.py) exercise partial bytes, overlapping set bits and cursor boundaries.
 
 ## Function `lantern_produce_differ`
 

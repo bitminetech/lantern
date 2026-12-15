@@ -194,6 +194,7 @@ import LanternModels.X86_64.lantern_process_randao_mixes_resetImage
 import LanternModels.X86_64.lantern_process_slashings_resetImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
+import LanternModels.X86_64.lantern_produce_copy_bitsImage
 import LanternModels.X86_64.lantern_produce_differImage
 import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
@@ -306,6 +307,8 @@ import LanternProofs.X86_64.ProcessEth1DataReset
 import LanternProofs.X86_64.ProcessRandaoMixesReset
 import LanternProofs.X86_64.ProcessSlashingsReset
 import LanternProofs.X86_64.ProduceAttBits
+import LanternProofs.X86_64.ProduceCopyBits
+import LanternProofs.X86_64.ProduceCopyBits.Program
 import LanternProofs.X86_64.ProduceInSlashing
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
@@ -774,6 +777,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Offsets
 import LanternProofs.X86_64.lantern_produce_bid_parts.Replay
 import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
+import LanternProofs.X86_64.lantern_produce_copy_bits.Equal
 import LanternProofs.X86_64.lantern_produce_differ.Equal
 import LanternProofs.X86_64.lantern_produce_in_slashing.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal

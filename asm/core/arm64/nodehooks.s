@@ -8117,7 +8117,10 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     x1, x1, #(PB_ATT_COMMITTEE)
     add     x0, x27, #228
     ZERO_SPAN x0, x1, (L + 48)
-    str     xzr, [sp, #(L + 8)]             /* the bits' cursor */
+    add     x9, x27, #PB_ATT_FIXED
+    and     x9, x9, #7                      /* include the prefix before the bitlist in the cursor */
+    lsl     x9, x9, #3
+    str     x9, [sp, #(L + 8)]
 .if FORK >= FORK_ELECTRA
     mov     x11, #0                         /* each committee in order: its aggregate of the data */
 61: cmp     x11, #MAX_COMMITTEES_PER_SLOT
@@ -8162,24 +8165,28 @@ LOCAL_FUNCTION lantern_produce_attestations
     cbnz    x9, 96f
     mov     x13, #DraftAggregate__mem
     madd    x13, x12, x13, x21
-63: add     x0, x27, #(228 + PB_COMMITTEE_BITS)  /* its bits at the cursor */
-    mov     x1, x13
-    ldr     x2, [sp, #(L + 8)]
+63: mov     x0, x13
+    add     x1, x27, #PB_ATT_FIXED
+    and     x1, x1, #-8
+    add     x2, sp, #(L + 8)
     bl      lantern_produce_copy_bits
-    str     x0, [sp, #(L + 8)]
+    ldr     x11, [sp, #(L + 32)]
     b       66f
 65: add     x12, x12, #1
     b       62b
 66: add     x11, x11, #1
     b       61b
 .else
-    add     x0, x27, #228
-    mov     x1, x24
-    mov     x2, #0
+    mov     x0, x24
+    add     x1, x27, #PB_ATT_FIXED
+    and     x1, x1, #-8
+    add     x2, sp, #(L + 8)
     bl      lantern_produce_copy_bits
-    str     x0, [sp, #(L + 8)]
 .endif
 7:  ldr     x9, [sp, #(L + 8)]              /* the end bit */
+    add     x10, x27, #PB_ATT_FIXED
+    and     x10, x10, #7
+    sub     x9, x9, x10, lsl #3
     add     x10, x27, #(PB_ATT_FIXED)
     lsr     x11, x9, #3
     and     x12, x9, #7
@@ -8237,30 +8244,33 @@ LOCAL_FUNCTION lantern_produce_att_bits
     ret
 END_FUNCTION lantern_produce_att_bits
 
-/* (bits x0, aggregate x1, cursor x2) -> x0: the aggregate's length bits set at bit x2 of x0 on; the cursor after them. Uses x9-x15. */
+/* (aggregate, bits, cursor) -> status. OR the declared bits into the
+ * aligned buffer, then advance the bit index by the aggregate length. */
 LOCAL_FUNCTION lantern_produce_copy_bits
     UNWIND_END_PROLOGUE
-    ldr     x9, [x1, #DraftAggregate_length]
-    add     x10, x1, #DraftAggregate_bits
+    ldr     x9, [x0, #DraftAggregate_length]
+    ldr     x10, [x2]
+    add     x0, x0, #DraftAggregate_bits
     mov     x11, #0
 1:  cmp     x11, x9
     b.hs    2f
     lsr     x12, x11, #3
-    ldrb    w12, [x10, x12]
+    ldrb    w12, [x0, x12]
     and     x13, x11, #7
-    lsr     w12, w12, w13
-    tbz     w12, #0, 3f
-    add     x13, x2, x11
+    lsr     x12, x12, x13
+    and     x12, x12, #1
+    add     x13, x10, x11
     lsr     x14, x13, #3
-    and     x15, x13, #7
-    ldrb    w12, [x0, x14]
-    mov     w13, #1
-    lsl     w13, w13, w15
-    orr     w12, w12, w13
-    strb    w12, [x0, x14]
-3:  add     x11, x11, #1
+    and     x13, x13, #7
+    lsl     x12, x12, x13
+    ldrb    w15, [x1, x14]
+    orr     x12, x12, x15
+    strb    w12, [x1, x14]
+    add     x11, x11, #1
     b       1b
-2:  add     x0, x2, x9
+2:  add     x10, x10, x9
+    str     x10, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_produce_copy_bits
 

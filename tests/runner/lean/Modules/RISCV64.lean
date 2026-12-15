@@ -194,6 +194,7 @@ import LanternModels.RISCV64.lantern_process_randao_mixes_resetImage
 import LanternModels.RISCV64.lantern_process_slashings_resetImage
 import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
+import LanternModels.RISCV64.lantern_produce_copy_bitsImage
 import LanternModels.RISCV64.lantern_produce_differImage
 import LanternModels.RISCV64.lantern_produce_in_slashingImage
 import LanternModels.RISCV64.lantern_produce_roomImage
@@ -408,6 +409,9 @@ import LanternProofs.RISCV64.ProcessSlashingsReset.Replay
 import LanternProofs.RISCV64.ProduceAttBits
 import LanternProofs.RISCV64.ProduceAttBits.Program
 import LanternProofs.RISCV64.ProduceAttBits.Replay
+import LanternProofs.RISCV64.ProduceCopyBits
+import LanternProofs.RISCV64.ProduceCopyBits.Program
+import LanternProofs.RISCV64.ProduceCopyBits.Replay
 import LanternProofs.RISCV64.ProduceInSlashing
 import LanternProofs.RISCV64.ProduceInSlashing.Program
 import LanternProofs.RISCV64.ProduceInSlashing.Replay
@@ -1037,6 +1041,7 @@ import LanternProofs.RISCV64.lantern_produce_bid_parts.Replay
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Retire
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Steps
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Witness
+import LanternProofs.RISCV64.lantern_produce_copy_bits.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Program
 import LanternProofs.RISCV64.lantern_produce_differ.Replay

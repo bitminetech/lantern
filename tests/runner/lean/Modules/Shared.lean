@@ -210,6 +210,7 @@ import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
+import LanternReference.ProduceCopyBits
 import LanternReference.ProduceDiffer
 import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
