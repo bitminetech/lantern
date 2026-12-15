@@ -11742,28 +11742,52 @@ The beacon_attestation subnets the node keeps.
 ### Signature
 
 ```
-lantern_node_subnets_want() -> subnets
+lantern_node_subnets_want(expiries, slot, mask) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `expiries` | input | 64 u64 expiry values in subnet order |
+| `slot` | input | u64 current slot |
+| `mask` | state | u64 set of retained subnets |
+
+### Returns
+
+- `LANTERN_OK` on completion.
+
+### Caller must
+
+- Supply 8-byte aligned buffers with nonwrapping ranges. Keep the mask disjoint from both inputs.
+- `lantern_node_subscribe` supplies the store’s current slot and initializes the mask to the node’s `attnets` word.
 
 ### Function does
 
-- Returns the subnets of `attnets`, and each whose `subnet_until` is above the store's slot (an aggregator's subscription), as bits.
+- Set bit `i` for each subnet whose expiry exceeds the current slot. Leave all other bits unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function, changes either input or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_subnets_want`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `expiries`, `slot`, `mask`.
+
+### Reference
+
+- [ETHLIB subnet count, little-endian decoding and membership](../../lean/Reference/LanternReference/NodeSubscriptions.lean)
+
+### Proofs
+
+- `equal` covers every expiry, time and starting mask. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_subnets_want/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_subnets_want/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_subnets_want/Statement.lean).
 
 ## Function `lantern_node_subscribe`
 
@@ -11909,28 +11933,52 @@ The sync_committee subnets the node keeps.
 ### Signature
 
 ```
-lantern_node_syncnets_want() -> subnets
+lantern_node_syncnets_want(expiries, epoch, mask) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `expiries` | input | 4 u64 expiry values in subnet order |
+| `epoch` | input | u64 current epoch |
+| `mask` | state | u64 set of retained subnets |
+
+### Returns
+
+- `LANTERN_OK` on completion.
+
+### Caller must
+
+- Supply 8-byte aligned buffers with nonwrapping ranges. Keep the mask disjoint from both inputs.
+- `lantern_node_subscribe` supplies the store’s current epoch and initializes the mask to zero.
 
 ### Function does
 
-- Returns each subnet whose `sync_until` is above the epoch of the store's slot, as bits.
+- Set bit `i` for each subnet whose expiry exceeds the current epoch. Leave all other bits unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function, changes either input or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_syncnets_want`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Argument order: `expiries`, `epoch`, `mask`.
+
+### Reference
+
+- [ETHLIB subnet count, little-endian decoding and membership](../../lean/Reference/LanternReference/NodeSubscriptions.lean)
+
+### Proofs
+
+- `equal` covers every expiry, time and starting mask. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_syncnets_want/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_syncnets_want/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_syncnets_want/Statement.lean).
 
 ## Function `lantern_node_topics`
 

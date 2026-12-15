@@ -8610,46 +8610,44 @@ LOCAL_FUNCTION lantern_node_subnet_topics
 9:  LEAVE 0
 END_FUNCTION lantern_node_subnet_topics
 
-/*
- * rax = the beacon_attestation subnets the node keeps: those of attnets, and each whose
- * subnet_until is above the store rbp's slot (an aggregator's subscription).
- */
+/* Scan expiry words from high to low, folding one bit per word into
+ * the mask. The current time and the initial mask are caller inputs. */
 LOCAL_FUNCTION lantern_node_subnets_want
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (0)
-    mov     Node_attnets(%rbx), %rdx
-    xor     %ecx, %ecx
-1:  cmp     $ATTESTATION_SUBNET_COUNT, %rcx
-    jae     9f
-    cmp     %rax, Node_subnet_until(%rbx,%rcx,8)
-    jbe     2f
-    bts     %rcx, %rdx
-2:  inc     %rcx
-    jmp     1b
-9:  mov     %rdx, %rax
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r9
+    xor     %eax, %eax
+    mov     $ATTESTATION_SUBNET_COUNT, %ecx
+1:  sub     $1, %rcx
+    mov     (%rdi,%rcx,8), %r8
+    cmp     %r8, %r9
+    adc     %rax, %rax
+    test    %rcx, %rcx
+    jnz     1b
+    mov     (%rdx), %r8
+    or      %r8, %rax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_subnets_want
 
-/* rax = the sync_committee subnets the node keeps: each whose sync_until is above the epoch of the store rbp's slot. */
+/* Scan expiry words from high to low, folding one bit per word into
+ * the mask. The current time and the initial mask are caller inputs. */
 LOCAL_FUNCTION lantern_node_syncnets_want
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (0)
-    xor     %edx, %edx
-    mov     $SLOTS_PER_EPOCH, %ecx
-    div     %rcx
-    xor     %r8d, %r8d
-    xor     %ecx, %ecx
-1:  cmp     $SYNC_COMMITTEE_SUBNET_COUNT, %rcx
-    jae     9f
-    cmp     %rax, Node_sync_until(%rbx,%rcx,8)
-    jbe     2f
-    bts     %rcx, %r8
-2:  inc     %rcx
-    jmp     1b
-9:  mov     %r8, %rax
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r9
+    xor     %eax, %eax
+    mov     $SYNC_COMMITTEE_SUBNET_COUNT, %ecx
+1:  sub     $1, %rcx
+    mov     (%rdi,%rcx,8), %r8
+    cmp     %r8, %r9
+    adc     %rax, %rax
+    test    %rcx, %rcx
+    jnz     1b
+    mov     (%rdx), %r8
+    or      %r8, %rax
+    mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_syncnets_want
 
 /*
@@ -9281,7 +9279,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     orq     $NODE_FLAG_SUBSCRIBED, Node_flags(%rbx)
     mov     %r12, %rdi                      # the subnets of the epoch, then those the node keeps
     call    lantern_node_attnets_set
+    mov     Node_attnets(%rbx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     Node_subnet_until(%rbx), %rdi
+    lea     (L + 32)(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rdx
     call    lantern_node_subnets_want
+    mov     (L + 24)(%rsp), %rax
     mov     %rax, Node_subnets(%rbx)
     lea     L(%rsp), %rdi                   # the record entries of the new digest
     mov     %r13, %rsi
@@ -9333,7 +9337,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     mov     %r13, %rsi
     call    lantern_node_enr_entries
     jmp     9f
-32: call    lantern_node_subnets_want               # the subnets the node keeps, when they changed
+32: mov     Node_attnets(%rbx), %rax
+    mov     %rax, (L + 24)(%rsp)
+    lea     Node_subnet_until(%rbx), %rdi
+    lea     (L + 32)(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rdx
+    call    lantern_node_subnets_want
+    mov     (L + 24)(%rsp), %rax               # the subnets the node keeps, when they changed
     mov     Node_subnets(%rbx), %rcx
     cmp     %rcx, %rax
     je      33f
@@ -9356,7 +9366,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     jmp     9f
 33: cmp     $FORK_ALTAIR, %r13              # the sync subnets the node keeps, when they changed: the MetaData and the record
     jb      34f
+    mov     %r12, (L + 16)(%rsp)
+    movq    $0, (L + 24)(%rsp)
+    lea     Node_sync_until(%rbx), %rdi
+    lea     (L + 16)(%rsp), %rsi
+    lea     (L + 24)(%rsp), %rdx
     call    lantern_node_syncnets_want
+    mov     (L + 24)(%rsp), %rax
     mov     Node_syncnets(%rbx), %rcx
     cmp     %rcx, %rax
     je      34f

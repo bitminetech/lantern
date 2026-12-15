@@ -8519,56 +8519,52 @@ LOCAL_FUNCTION lantern_node_subnet_topics
 9:  LEAVE 0
 END_FUNCTION lantern_node_subnet_topics
 
-/*
- * x0 = the beacon_attestation subnets the node keeps: those of attnets, and each whose
- * subnet_until is above the store x20's slot (an aggregator's subscription). Uses x9-x14.
- */
+/* Scan expiry words from high to low, folding one bit per word into
+ * the mask. The current time and the initial mask are caller inputs. */
 LOCAL_FUNCTION lantern_node_subnets_want
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     x0, x20
-    NODE_CURRENT_SLOT (16 + 0)
-    ldr     x9, [x19, #Node_attnets]
-    ADDQ    x10, x19, Node_subnet_until
-    mov     x11, #0
-1:  cmp     x11, #ATTESTATION_SUBNET_COUNT
-    b.hs    9f
-    ldr     x12, [x10, x11, lsl #3]
-    cmp     x12, x0
-    b.ls    2f
+    UNWIND_END_PROLOGUE
+    ldr     x10, [x1]
+    mov     x9, #0
     mov     x13, #1
-    lsl     x13, x13, x11
-    orr     x9, x9, x13
-2:  add     x11, x11, #1
-    b       1b
-9:  mov     x0, x9
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    mov     x11, #ATTESTATION_SUBNET_COUNT
+1:  sub     x11, x11, #1
+    lsl     x12, x11, #3
+    add     x12, x0, x12
+    ldr     x12, [x12]
+    cmp     x10, x12
+    csel    x12, x13, xzr, lo
+    add     x9, x9, x9
+    add     x9, x9, x12
+    cbnz    x11, 1b
+    ldr     x10, [x2]
+    orr     x9, x9, x10
+    str     x9, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_subnets_want
 
-/*
- * x0 = the sync_committee subnets the node keeps: each whose sync_until is above the epoch of
- * the store x20's slot. Uses x9-x14.
- */
+/* Scan expiry words from high to low, folding one bit per word into
+ * the mask. The current time and the initial mask are caller inputs. */
 LOCAL_FUNCTION lantern_node_syncnets_want
-    FRAME (0 + NODE_CURRENT_SLOT_BYTES)
-    mov     x0, x20
-    NODE_CURRENT_SLOT (16 + 0)
-    mov     x9, #SLOTS_PER_EPOCH
-    udiv    x0, x0, x9
+    UNWIND_END_PROLOGUE
+    ldr     x10, [x1]
     mov     x9, #0
-    ADDQ    x10, x19, Node_sync_until
-    mov     x11, #0
-1:  cmp     x11, #SYNC_COMMITTEE_SUBNET_COUNT
-    b.hs    9f
-    ldr     x12, [x10, x11, lsl #3]
-    cmp     x12, x0
-    b.ls    2f
     mov     x13, #1
-    lsl     x13, x13, x11
-    orr     x9, x9, x13
-2:  add     x11, x11, #1
-    b       1b
-9:  mov     x0, x9
-    UNFRAME (0 + NODE_CURRENT_SLOT_BYTES)
+    mov     x11, #SYNC_COMMITTEE_SUBNET_COUNT
+1:  sub     x11, x11, #1
+    lsl     x12, x11, #3
+    add     x12, x0, x12
+    ldr     x12, [x12]
+    cmp     x10, x12
+    csel    x12, x13, xzr, lo
+    add     x9, x9, x9
+    add     x9, x9, x12
+    cbnz    x11, 1b
+    ldr     x10, [x2]
+    orr     x9, x9, x10
+    str     x9, [x2]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_syncnets_want
 .if ATTESTATION_SUBNET_COUNT > 64 || SYNC_COMMITTEE_SUBNET_COUNT > 8
 .error "node_subnets_want: the subnets fit a u64, the sync subnets the MetaData's syncnets byte"
@@ -9179,7 +9175,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     str     x9, [x19, #Node_flags]
     mov     x0, x21                         /* the subnets of the epoch, then those the node keeps */
     bl      lantern_node_attnets_set
+    ldr     x9, [x19, #Node_attnets]
+    str     x9, [sp, #(L + 24)]
+    ADDQ    x0, x19, Node_subnet_until
+    add     x1, sp, #(L + 32)
+    add     x2, sp, #(L + 24)
     bl      lantern_node_subnets_want
+    ldr     x0, [sp, #(L + 24)]
     STQ     x0, x19, Node_subnets
     add     x0, sp, #L                      /* the record entries of the new digest */
     mov     x1, x22
@@ -9233,7 +9235,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     mov     x1, x22
     bl      lantern_node_enr_entries
     b       9f
-32: bl      lantern_node_subnets_want               /* the subnets the node keeps, when they changed */
+32: ldr     x9, [x19, #Node_attnets]
+    str     x9, [sp, #(L + 24)]
+    ADDQ    x0, x19, Node_subnet_until
+    add     x1, sp, #(L + 32)
+    add     x2, sp, #(L + 24)
+    bl      lantern_node_subnets_want
+    ldr     x0, [sp, #(L + 24)]               /* the subnets the node keeps, when they changed */
     LDQ     x27, x19, Node_subnets
     cmp     x0, x27
     b.eq    33f
@@ -9250,7 +9258,13 @@ LOCAL_FUNCTION lantern_node_subscribe
     b       9f
 33: cmp     x22, #FORK_ALTAIR               /* the sync subnets the node keeps, when they changed: the MetaData and the record */
     b.lo    34f
+    str     x21, [sp, #(L + 16)]
+    str     xzr, [sp, #(L + 24)]
+    ADDQ    x0, x19, Node_sync_until
+    add     x1, sp, #(L + 16)
+    add     x2, sp, #(L + 24)
     bl      lantern_node_syncnets_want
+    ldr     x0, [sp, #(L + 24)]
     LDQ     x27, x19, Node_syncnets
     cmp     x0, x27
     b.eq    34f
