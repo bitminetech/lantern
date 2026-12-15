@@ -208,6 +208,8 @@ import Registered.X86_64.lantern_node_syncnets_want.Statement
 import Registered.X86_64.lantern_node_syncnets_want.Axioms
 import Registered.X86_64.lantern_node_el_hash.Statement
 import Registered.X86_64.lantern_node_el_hash.Axioms
+import Registered.X86_64.lantern_node_payload_retry.Statement
+import Registered.X86_64.lantern_node_payload_retry.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

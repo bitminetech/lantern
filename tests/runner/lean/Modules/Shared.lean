@@ -176,6 +176,7 @@ import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft
 import LanternReference.NodePayloadParent
+import LanternReference.NodePayloadRetry
 import LanternReference.NodePeerRoom
 import LanternReference.NodePeerServes
 import LanternReference.NodePending

@@ -2438,6 +2438,12 @@ LOCAL_FUNCTION lantern_node_engine_failed
 2:  cmp     $ENGINE_METHOD_NEW_PAYLOAD, %rax
     jne     9f
     mov     Node_engine_target(%rbx), %rdi
+    PART    %rsi, %rax, %rbx, Node_blocks
+    cmp     %rax, %rdi
+    jae     9f
+    imul    $NodeBlock__mem, %rdi, %rax
+    add     %rax, %rsi
+    lea     (L + 0)(%rsp), %rdi
     call    lantern_node_payload_retry
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
@@ -2537,29 +2543,29 @@ LOCAL_FUNCTION lantern_node_produce_payload
 9:  LEAVE (NODE_FORK_LOCALS + 128)
 END_FUNCTION lantern_node_produce_payload
 
-/*
- * The block of index rdi, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD, or its envelope, if
- * NODE_ENVELOPE_EXECUTING, takes NODE_ENVELOPE_PAYLOAD; with retry the store's slot + 1. r12 the entry.
- */
+/* (current slot, NodeBlock) -> status. Retry the executing block before its envelope. */
 LOCAL_FUNCTION lantern_node_payload_retry
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    PART    %r12, %rax, %rbx, Node_blocks
-    cmp     %rax, %rdi
-    jae     9f
-    imul    $NodeBlock__mem, %rdi, %rax
-    add     %rax, %r12
-    cmpq    $NODE_BLOCK_EXECUTING, NodeBlock_status(%r12)
-    jne     2f
-    movq    $NODE_BLOCK_PAYLOAD, NodeBlock_status(%r12)
-    jmp     3f
-2:  cmpq    $NODE_ENVELOPE_EXECUTING, NodeBlock_envelope_status(%r12)
-    jne     9f
-    movq    $NODE_ENVELOPE_PAYLOAD, NodeBlock_envelope_status(%r12)
-3:  mov     %rbp, %rdi
-    NODE_CURRENT_SLOT (L + 0)
-    inc     %rax
-    mov     %rax, NodeBlock_retry(%r12)
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    UNWIND_END_PROLOGUE
+    mov     NodeBlock_status(%rsi), %rax
+    sub     $NODE_BLOCK_EXECUTING, %rax
+    jnz     1f
+    mov     $NODE_BLOCK_PAYLOAD, %eax
+    mov     %rax, NodeBlock_status(%rsi)
+    mov     (%rdi), %rax
+    add     $1, %rax
+    mov     %rax, NodeBlock_retry(%rsi)
+    xor     %eax, %eax
+    ret
+1:  mov     NodeBlock_envelope_status(%rsi), %rax
+    sub     $NODE_ENVELOPE_EXECUTING, %rax
+    jnz     2f
+    mov     $NODE_ENVELOPE_PAYLOAD, %eax
+    mov     %rax, NodeBlock_envelope_status(%rsi)
+    mov     (%rdi), %rax
+    add     $1, %rax
+    mov     %rax, NodeBlock_retry(%rsi)
+2:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_payload_retry
 
 /*
@@ -2760,6 +2766,12 @@ LOCAL_FUNCTION lantern_node_engine_read
     cmp     %rax, %rdx
     jbe     22f
     mov     Node_engine_target(%rbx), %rdi  # no candidate: again in a later slot
+    PART    %rsi, %rax, %rbx, Node_blocks
+    cmp     %rax, %rdi
+    jae     9f
+    imul    $NodeBlock__mem, %rdi, %rax
+    add     %rax, %rsi
+    lea     (L + 160)(%rsp), %rdi
     call    lantern_node_payload_retry
     jmp     9f
 22: mov     Node_engine_target(%rbx), %rdi

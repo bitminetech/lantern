@@ -4871,6 +4871,12 @@ LOCAL_FUNCTION lantern_node_engine_failed
 2:  cmp     x9, #ENGINE_METHOD_NEW_PAYLOAD
     b.ne    9f
     ldr     x0, [x19, #Node_engine_target]
+    PART    x1, x9, x19, Node_blocks
+    cmp     x0, x9
+    b.hs    9f
+    mov     x9, #NodeBlock__mem
+    madd    x1, x0, x9, x1
+    add     x0, sp, #(L + 0)
     bl      lantern_node_payload_retry
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
@@ -4973,33 +4979,29 @@ LOCAL_FUNCTION lantern_node_produce_payload
 9:  LEAVE (NODE_FORK_LOCALS + 128)
 END_FUNCTION lantern_node_produce_payload
 
-/*
- * The block of index x0, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD, or its envelope, if
- * NODE_ENVELOPE_EXECUTING, takes NODE_ENVELOPE_PAYLOAD; with retry the store's slot + 1. x21 the entry.
- */
+/* (current slot, NodeBlock) -> status. Retry the executing block before its envelope. */
 LOCAL_FUNCTION lantern_node_payload_retry
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    PART    x21, x9, x19, Node_blocks
-    cmp     x0, x9
-    b.hs    9f
-    mov     x9, #NodeBlock__mem
-    madd    x21, x0, x9, x21
-    ldr     x9, [x21, #NodeBlock_status]
-    cmp     x9, #NODE_BLOCK_EXECUTING
-    b.ne    2f
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #NodeBlock_status]
+    sub     x9, x9, #NODE_BLOCK_EXECUTING
+    cbnz    x9, 1f
     mov     x9, #NODE_BLOCK_PAYLOAD
-    str     x9, [x21, #NodeBlock_status]
-    b       3f
-2:  ldr     x9, [x21, #NodeBlock_envelope_status]
-    cmp     x9, #NODE_ENVELOPE_EXECUTING
-    b.ne    9f
+    str     x9, [x1, #NodeBlock_status]
+    ldr     x9, [x0]
+    add     x9, x9, #1
+    str     x9, [x1, #NodeBlock_retry]
+    mov     x0, #LANTERN_OK
+    ret
+1:  ldr     x9, [x1, #NodeBlock_envelope_status]
+    sub     x9, x9, #NODE_ENVELOPE_EXECUTING
+    cbnz    x9, 2f
     mov     x9, #NODE_ENVELOPE_PAYLOAD
-    str     x9, [x21, #NodeBlock_envelope_status]
-3:  mov     x0, x20
-    NODE_CURRENT_SLOT (L + 0)
-    add     x0, x0, #1
-    str     x0, [x21, #NodeBlock_retry]
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    str     x9, [x1, #NodeBlock_envelope_status]
+    ldr     x9, [x0]
+    add     x9, x9, #1
+    str     x9, [x1, #NodeBlock_retry]
+2:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_payload_retry
 
 /*
@@ -5190,6 +5192,12 @@ LOCAL_FUNCTION lantern_node_engine_read
     cmp     x10, x0
     b.ls    22f
     ldr     x0, [x19, #Node_engine_target]  /* no candidate: again in a later slot */
+    PART    x1, x9, x19, Node_blocks
+    cmp     x0, x9
+    b.hs    9f
+    mov     x9, #NodeBlock__mem
+    madd    x1, x0, x9, x1
+    add     x0, sp, #(L + 160)
     bl      lantern_node_payload_retry
     b       9f
 22: ldr     x0, [x19, #Node_engine_target]

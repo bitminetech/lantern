@@ -2527,6 +2527,12 @@ LOCAL_FUNCTION lantern_node_engine_failed
 2:  li      t1, ENGINE_METHOD_NEW_PAYLOAD
     bne     t0, t1, 9f
     ld      a0, Node_engine_target(s1)
+    PART    a1, t0, s1, Node_blocks
+    bgeu    a0, t0, 9f
+    li      t0, NodeBlock__mem
+    mul     t0, a0, t0
+    add     a1, a1, t0
+    addi    a0, sp, L + 0
     call    lantern_node_payload_retry
 9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_engine_failed
@@ -2633,33 +2639,32 @@ LOCAL_FUNCTION lantern_node_produce_payload
 9:  LEAVE (NODE_FORK_LOCALS + 128)
 END_FUNCTION lantern_node_produce_payload
 
-/*
- * The block of index a0, if NODE_BLOCK_EXECUTING, takes NODE_BLOCK_PAYLOAD, or its envelope, if
- * NODE_ENVELOPE_EXECUTING, takes NODE_ENVELOPE_PAYLOAD; with retry the store's slot + 1. s3 the entry.
- */
+/* (current slot, NodeBlock) -> status. Retry the executing block before its envelope. */
 LOCAL_FUNCTION lantern_node_payload_retry
-    ENTER (0 + NODE_CURRENT_SLOT_BYTES)
-    PART    s3, t0, s1, Node_blocks
-    bgeu    a0, t0, 9f
-    li      t0, NodeBlock__mem
-    mul     t0, a0, t0
-    add     s3, s3, t0
-    ld      t0, NodeBlock_status(s3)
-    li      t1, NODE_BLOCK_EXECUTING
-    bne     t0, t1, 2f
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, NodeBlock_status(a1)
+    addi    t0, t0, -NODE_BLOCK_EXECUTING
+    bnez    t0, 1f
     li      t0, NODE_BLOCK_PAYLOAD
-    sd      t0, NodeBlock_status(s3)
-    j       3f
-2:  ld      t0, NodeBlock_envelope_status(s3)
-    li      t1, NODE_ENVELOPE_EXECUTING
-    bne     t0, t1, 9f
+    sd      t0, NodeBlock_status(a1)
+    ld      t0, 0(a0)
+    addi    t0, t0, 1
+    sd      t0, NodeBlock_retry(a1)
+    li      a0, LANTERN_OK
+    ret
+1:  ld      t0, NodeBlock_envelope_status(a1)
+    addi    t0, t0, -NODE_ENVELOPE_EXECUTING
+    bnez    t0, 2f
     li      t0, NODE_ENVELOPE_PAYLOAD
-    sd      t0, NodeBlock_envelope_status(s3)
-3:  mv      a0, s2
-    NODE_CURRENT_SLOT (L + 0)
-    addi    a0, a0, 1
-    sd      a0, NodeBlock_retry(s3)
-9:  LEAVE (0 + NODE_CURRENT_SLOT_BYTES)
+    sd      t0, NodeBlock_envelope_status(a1)
+    ld      t0, 0(a0)
+    addi    t0, t0, 1
+    sd      t0, NodeBlock_retry(a1)
+2:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_payload_retry
 
 /*
@@ -2860,6 +2865,12 @@ LOCAL_FUNCTION lantern_node_engine_read
     add     t0, t0, t1
     bleu    t0, a0, 22f
     ld      a0, Node_engine_target(s1)      # no candidate: again in a later slot
+    PART    a1, t0, s1, Node_blocks
+    bgeu    a0, t0, 9f
+    li      t0, NodeBlock__mem
+    mul     t0, a0, t0
+    add     a1, a1, t0
+    addi    a0, sp, L + 160
     call    lantern_node_payload_retry
     j       9f
 22: ld      a0, Node_engine_target(s1)

@@ -9511,35 +9511,52 @@ Sends a block whose payload call failed back to wait.
 ### Signature
 
 ```
-lantern_node_payload_retry(index)
+lantern_node_payload_retry(slot, block) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: the block's index |
+| `slot` | input | u64 current store slot |
+| `block` | state | One 248-byte `NodeBlock` |
+
+### Returns
+
+- `LANTERN_OK` on completion, including when neither status needs a retry.
+
+### Caller must
+
+- Supply disjoint, 8-byte aligned, nonwrapping buffers. Both are public.
+- `lantern_node_engine_failed` and `lantern_node_engine_read` check the target index against the block count before selecting an entry. They pass the current slot already obtained from `lantern_node_store_slot`.
 
 ### Function does
 
-- The block, when in `NODE_BLOCK_EXECUTING`, takes `NODE_BLOCK_PAYLOAD` with retry the store's slot + 1.
+- When `status` is `NODE_BLOCK_EXECUTING`, set it to `NODE_BLOCK_PAYLOAD`. Otherwise, when `envelope_status` is `NODE_ENVELOPE_EXECUTING`, set that field to `NODE_ENVELOPE_PAYLOAD`.
+- On either transition, set `retry` to `slot + 1` in u64 arithmetic. Preserve all remaining bytes and leave the entire entry unchanged when neither transition applies.
 
 ### Function never
 
-- Makes an OS call.
+- Changes the input slot, schedules both transitions, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_payload_retry`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `index`.
+- Argument order: `slot`, `block`.
+
+### Reference
+
+- [Lantern retry state and ETHLIB slots](../../lean/Reference/LanternReference/NodePayloadRetry.lean)
+
+### Proofs
+
+- `equal` covers all slot and status words. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_payload_retry/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_payload_retry/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_payload_retry/Statement.lean).
 
 ## Function `lantern_node_peer_custody`
 

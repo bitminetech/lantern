@@ -208,6 +208,8 @@ import Registered.RISCV64.lantern_node_syncnets_want.Statement
 import Registered.RISCV64.lantern_node_syncnets_want.Axioms
 import Registered.RISCV64.lantern_node_el_hash.Statement
 import Registered.RISCV64.lantern_node_el_hash.Axioms
+import Registered.RISCV64.lantern_node_payload_retry.Statement
+import Registered.RISCV64.lantern_node_payload_retry.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement
