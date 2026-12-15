@@ -303,45 +303,55 @@ LOCAL_FUNCTION lantern_trie_key
 END_FUNCTION lantern_trie_key
 
 /*
- * rax = the end of the RLP of the hex-prefix of nibbles rdx to rcx - 1 of the key rsi, written at rdi: r8 2 for a
- * leaf, 0 for an extension. A leaf; uses rcx, rdx, rdi, r8, r9.
+ * From (key, first, end, flag) to (RLP word, byte count).
+ * The ordered trie has at most ten nibbles in a key.
  */
 LOCAL_FUNCTION lantern_trie_hp
     UNWIND_END_PROLOGUE
-    mov     %rcx, %r9
-    mov     %r9, %rax
-    sub     %rdx, %rax
+    mov     (%rdi), %r8
+    mov     8(%rdi), %rcx
+    mov     16(%rdi), %rax
+    mov     24(%rdi), %r9
+    /* Drop the leading nibbles. Split the right shift so an empty range shifts out every bit. */
+    sub     %rcx, %rax
+    shl     $2, %rcx
+    shl     %cl, %r8
+    shr     $1, %r8
+    mov     %rax, %rdx
+    shl     $2, %rdx
+    mov     $63, %ecx
+    sub     %rdx, %rcx
+    shr     %cl, %r8
+    mov     %r8, %rdx
+    /* The low bit of the nibble count selects the odd-path flag. */
     mov     %rax, %rcx
-    and     $1, %ecx                        # an odd count: the first nibble goes with the flag
-    add     %rcx, %r8
-    shr     $1, %rax
-    inc     %rax                            # the bytes
-    cmp     $1, %rax
-    je      1f                              # one byte, below 0x40: the byte itself
-    add     $0x80, %eax
-    mov     %al, (%rdi)
-    inc     %rdi
-1:  shl     $4, %r8
-    test    %ecx, %ecx
-    jz      2f
-    NIBBLE  %rax, %rsi, %rdx
-    or      %rax, %r8
-    inc     %rdx
-2:  mov     %r8b, (%rdi)
-    inc     %rdi
-3:  cmp     %r9, %rdx
-    jae     4f
-    NIBBLE  %rax, %rsi, %rdx
-    inc     %rdx
-    shl     $4, %rax
-    mov     %rax, %r8
-    NIBBLE  %rax, %rsi, %rdx
-    inc     %rdx
-    or      %rax, %r8
-    mov     %r8b, (%rdi)
-    inc     %rdi
-    jmp     3b
-4:  mov     %rdi, %rax
+    shr     $1, %rcx
+    sub     %rcx, %rax
+    sub     %rcx, %rax
+    add     %rax, %r9
+    shl     $4, %r9
+    /* A single compact byte has no RLP prefix. Mask the prefix off in that case. */
+    mov     $0, %eax
+    sub     %rcx, %rax
+    shr     $63, %rax
+    mov     $0, %r10d
+    sub     %rax, %r10
+    mov     %rcx, %r8
+    add     $1, %r8
+    add     %r8, %rax
+    add     $127, %r8
+    add     $1, %r8
+    and     %r10, %r8
+    /* Append the path below the RLP prefix and the flag. */
+    shl     $8, %r8
+    add     %r9, %r8
+    shl     $3, %rcx
+    shl     %cl, %r8
+    add     %r8, %rdx
+    mov     %rax, %r9
+    mov     %rdx, (%rsi)
+    mov     %r9, 8(%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_trie_hp
 
@@ -412,8 +422,22 @@ LOCAL_FUNCTION lantern_trie_node
     mov     %r15, %rdi
     mov     %r13, %rdx
     mov     $2, %r8d
+    mov     %rsi, (L + 32)(%rsp)
+    mov     %rdx, (L + 40)(%rsp)
+    mov     %rcx, (L + 48)(%rsp)
+    mov     %r8, (L + 56)(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_trie_hp
-    mov     %rax, %r15
+    mov     (L + 64)(%rsp), %rax
+    mov     (L + 72)(%rsp), %rcx
+    add     %rcx, %r15
+    mov     %r15, %rdx
+61: dec     %rdx
+    mov     %al, (%rdx)
+    shr     $8, %rax
+    dec     %rcx
+    jnz     61b
     mov     S7(%rsp), %rax
     shl     $4, %rax
     add     TRIE_CTX_ITEMS(%rbx), %rax
@@ -462,8 +486,22 @@ LOCAL_FUNCTION lantern_trie_node
     mov     %r13, %rdx
     mov     S8(%rsp), %rcx
     xor     %r8d, %r8d
+    mov     %rsi, (L + 32)(%rsp)
+    mov     %rdx, (L + 40)(%rsp)
+    mov     %rcx, (L + 48)(%rsp)
+    mov     %r8, (L + 56)(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    lea     (L + 64)(%rsp), %rsi
     call    lantern_trie_hp
-    mov     %rax, %r15
+    mov     (L + 64)(%rsp), %rax
+    mov     (L + 72)(%rsp), %rcx
+    add     %rcx, %r15
+    mov     %r15, %rdx
+61: dec     %rdx
+    mov     %al, (%rdx)
+    shr     $8, %rax
+    dec     %rcx
+    jnz     61b
     mov     %rbx, %rdi
     mov     %rbp, %rsi
     mov     %r12, %rdx

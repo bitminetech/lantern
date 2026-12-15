@@ -291,36 +291,56 @@ LOCAL_FUNCTION lantern_trie_key
 END_FUNCTION lantern_trie_key
 
 /*
- * x0 = the end of the RLP of the hex-prefix of nibbles x2 to x3 - 1 of the key x1, written at x0: x4 2 for a
- * leaf, 0 for an extension. A leaf; uses x5-x9.
+ * From (key, first, end, flag) to (RLP word, byte count).
+ * The ordered trie has at most ten nibbles in a key.
  */
 LOCAL_FUNCTION lantern_trie_hp
     UNWIND_END_PROLOGUE
-    sub     x5, x3, x2
-    and     x6, x5, #1                      /* an odd count: the first nibble goes with the flag */
-    add     x4, x4, x6
-    lsr     x7, x5, #1
-    add     x7, x7, #1                      /* the bytes */
-    cmp     x7, #1
-    b.eq    1f                              /* one byte, below 0x40: the byte itself */
-    add     x8, x7, #0x80
-    strb    w8, [x0], #1
-1:  lsl     x8, x4, #4
-    cbz     x6, 2f
-    NIBBLE  x9, x1, x2, x5
-    orr     x8, x8, x9
-    add     x2, x2, #1
-2:  strb    w8, [x0], #1
-3:  cmp     x2, x3
-    b.hs    4f
-    NIBBLE  x8, x1, x2, x5
-    add     x2, x2, #1
-    NIBBLE  x9, x1, x2, x5
-    add     x2, x2, #1
-    orr     x8, x9, x8, lsl #4
-    strb    w8, [x0], #1
-    b       3b
-4:  ret
+    ldr     x14, [x0]
+    ldr     x13, [x0, #8]
+    ldr     x10, [x0, #16]
+    ldr     x11, [x0, #24]
+    /* Drop the leading nibbles. Split the right shift so an empty range shifts out every bit. */
+    sub     x10, x10, x13
+    lsl     x13, x13, #2
+    lsl     x14, x14, x13
+    lsr     x14, x14, #1
+    mov     x12, x10
+    lsl     x12, x12, #2
+    mov     x13, #63
+    sub     x13, x13, x12
+    lsr     x14, x14, x13
+    mov     x12, x14
+    /* The low bit of the nibble count selects the odd-path flag. */
+    mov     x13, x10
+    lsr     x13, x13, #1
+    sub     x10, x10, x13
+    sub     x10, x10, x13
+    add     x11, x11, x10
+    lsl     x11, x11, #4
+    /* A single compact byte has no RLP prefix. Mask the prefix off in that case. */
+    mov     x10, #0
+    sub     x10, x10, x13
+    lsr     x10, x10, #63
+    mov     x15, #0
+    sub     x15, x15, x10
+    mov     x14, x13
+    add     x14, x14, #1
+    add     x10, x10, x14
+    add     x14, x14, #127
+    add     x14, x14, #1
+    and     x14, x14, x15
+    /* Append the path below the RLP prefix and the flag. */
+    lsl     x14, x14, #8
+    add     x14, x14, x11
+    lsl     x13, x13, #3
+    lsl     x14, x14, x13
+    add     x12, x12, x14
+    mov     x11, x10
+    str     x12, [x1]
+    str     x11, [x1, #8]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_trie_hp
 
 /*
@@ -382,8 +402,18 @@ LOCAL_FUNCTION lantern_trie_node
     mov     x0, x24
     mov     x2, x22
     mov     x4, #2
+    stp     x1, x2, [sp, #(L + 32)]
+    stp     x3, x4, [sp, #(L + 48)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 64)
     bl      lantern_trie_hp
-    mov     x24, x0
+    ldp     x9, x10, [sp, #(L + 64)]
+    add     x24, x24, x10
+    mov     x11, x24
+61: strb    w9, [x11, #-1]!
+    lsr     x9, x9, #8
+    subs    x10, x10, #1
+    b.ne    61b
     ldr     x9, [x19, #TRIE_CTX_ITEMS]
     add     x9, x9, x25, lsl #4
     ldp     x1, x2, [x9]
@@ -424,8 +454,18 @@ LOCAL_FUNCTION lantern_trie_node
     mov     x2, x22
     mov     x3, x26
     mov     x4, #0
+    stp     x1, x2, [sp, #(L + 32)]
+    stp     x3, x4, [sp, #(L + 48)]
+    add     x0, sp, #(L + 32)
+    add     x1, sp, #(L + 64)
     bl      lantern_trie_hp
-    mov     x24, x0
+    ldp     x9, x10, [sp, #(L + 64)]
+    add     x24, x24, x10
+    mov     x11, x24
+61: strb    w9, [x11, #-1]!
+    lsr     x9, x9, #8
+    subs    x10, x10, #1
+    b.ne    61b
     mov     x0, x19
     mov     x1, x20
     mov     x2, x21

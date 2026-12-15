@@ -150,6 +150,8 @@ import Registered.ARM64.lantern_rlp_head.Statement
 import Registered.ARM64.lantern_rlp_head.Axioms
 import Registered.ARM64.lantern_rlp_prefix.Statement
 import Registered.ARM64.lantern_rlp_prefix.Axioms
+import Registered.ARM64.lantern_trie_hp.Statement
+import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement
 import Registered.ARM64.lantern_trie_key.Axioms
 import Registered.ARM64.lantern_rlp_uint.Statement

@@ -179,6 +179,7 @@ import LanternModels.X86_64.lantern_seen_sizeImage
 import LanternModels.X86_64.lantern_sha256_atImage
 import LanternModels.X86_64.lantern_sha256_shortImage
 import LanternModels.X86_64.lantern_store_sizeImage
+import LanternModels.X86_64.lantern_trie_hpImage
 import LanternModels.X86_64.lantern_trie_keyImage
 import LanternModels.X86_64.lantern_u256_loImage
 import LanternModels.X86_64.lantern_update_checkpointsImage
@@ -648,6 +649,16 @@ import LanternProofs.X86_64.lantern_sha256_short.Equal
 import LanternProofs.X86_64.lantern_store_size.Equal
 import LanternProofs.X86_64.lantern_store_size.Execution
 import LanternProofs.X86_64.lantern_store_size.Replay
+import LanternProofs.X86_64.lantern_trie_hp.Encode
+import LanternProofs.X86_64.lantern_trie_hp.Equal
+import LanternProofs.X86_64.lantern_trie_hp.Execution
+import LanternProofs.X86_64.lantern_trie_hp.Header
+import LanternProofs.X86_64.lantern_trie_hp.Loop
+import LanternProofs.X86_64.lantern_trie_hp.Replay
+import LanternProofs.X86_64.lantern_trie_hp.Slice
+import LanternProofs.X86_64.lantern_trie_hp.Steps
+import LanternProofs.X86_64.lantern_trie_hp.Tag
+import LanternProofs.X86_64.lantern_trie_hp.Witness
 import LanternProofs.X86_64.lantern_trie_key.Encode
 import LanternProofs.X86_64.lantern_trie_key.Equal
 import LanternProofs.X86_64.lantern_trie_key.Execution

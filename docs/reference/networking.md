@@ -5210,31 +5210,36 @@ The RLP string of the hex-prefix encoding of some nibbles of a key (Ethereum Yel
 ### Signature
 
 ```
-lantern_trie_hp(out, key, first, end, flag) -> end_of_out
+lantern_trie_hp(query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `out` | output | the bytes of the RLP string: 1 + (end - first) / 2 + 1 at most |
-| `key` | input | u64 in a register: the key's bytes from bit 63 down |
-| `first` | input | u64 in a register: the first nibble |
-| `end` | input | u64 in a register: one past the last nibble, at or above `first` |
-| `flag` | input | u64 in a register: 2 for a leaf, 0 for an extension |
+| `query` | input | four little-endian u64 words holding key, first nibble, end nibble and flag |
+| `out` | output | two little-endian u64 words holding the encoded number and its byte count |
+
+### Returns
+
+- Status 0 with the RLP string and its exact length.
+
+### Caller must
+
+- Provide an 8-byte aligned readable 32-byte query and an 8-byte aligned writable 16-byte output. The two buffers are disjoint and fit the address space.
+- Count nibbles from bit 63 of the key. Supply 0 ≤ first ≤ end ≤ 10. The longest key for an ordered trie with fewer than 2^32 entries is five bytes.
+- Set the flag to 2 for a leaf or 0 for an extension.
 
 ### Function does
 
-- An odd count of nibbles puts the first nibble in the low half of the first byte, after the flag + 1.
-- An even count gives a first byte of the flag alone.
-- One byte below `0x40` is its own RLP; more bytes get a `0x80` + n header.
-- Returns the address after the last byte written.
+- Selects the nibbles from first up to but excluding end. An odd path puts its first nibble after flag + 1. An even path puts a zero after the flag.
+- Encodes the compact bytes as an RLP string. A single compact byte encodes itself. Longer strings include the RLP length prefix.
+- Writes the big-endian numeric value of the encoded string and the number of bytes to emit, including any leading zero. The caller writes that many bytes in big-endian order.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but `out`.
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Changes the query or writes outside the output.
 - Keeps a pointer after it returns.
 
 ### Limits
@@ -5246,7 +5251,11 @@ lantern_trie_hp(out, key, first, end, flag) -> end_of_out
 - Role: L0.
 - Symbol: `lantern_trie_hp`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `out`, `key`, `first`, `end`, `flag`.
+- Argument order: `query`, `out`.
+
+### Reference
+
+- [TrieHp](../../lean/Reference/LanternReference/TrieHp.lean) uses ETHLIB hex-prefix packing and byte-string RLP.
 
 ## Function `lantern_rlp_head`
 
