@@ -1515,26 +1515,44 @@ SPEC_LEAF process_slashings_reset
     RETURN_OK
 SPEC_END process_slashings_reset
 
-SPEC_FUNCTION process_randao_mixes_reset
-    FRAME 32
-    sd      a0, 0(sp)
-    sd      a3, 8(sp)
-    addi    a1, sp, 16
-    call    lantern_get_current_epoch
-    ld      a0, 0(sp)
-    ld      t0, 16(sp)
-    addi    t0, t0, 1                       # randao_mixes[next % EPOCHS_PER_HISTORICAL_VECTOR]
-    li      t1, (EPOCHS_PER_HISTORICAL_VECTOR - 1)
-    and     t0, t0, t1
-    ADDQ    a2, a0, BeaconState_randao_mixes
-    slli    t0, t0, 5
-    add     a2, a2, t0
-    addi    a1, sp, 16
-    call    lantern_get_randao_mix
-    ld      a3, 8(sp)
+/* Section 9. Inline get_current_epoch and get_randao_mix. The two
+ * adjacent entries wrap independently. Load every word before writing. */
+SPEC_LEAF process_randao_mixes_reset
+.if (EPOCHS_PER_HISTORICAL_VECTOR & (EPOCHS_PER_HISTORICAL_VECTOR - 1)) != 0
+    .error "RANDAO ring length must be a power of two"
+.endif
+    .option push
+    .option norvc
+    ld      t0, BeaconState_slot(a0)
+    srli    t0, t0, LOG2_SLOTS_PER_EPOCH
+    addi    t1, t0, 1
+.if EPOCHS_PER_HISTORICAL_VECTOR == 65536
+    slli    t0, t0, 48
+    srli    t0, t0, 43
+    slli    t1, t1, 48
+    srli    t1, t1, 43
+.elseif EPOCHS_PER_HISTORICAL_VECTOR == 64
+    slli    t0, t0, 58
+    srli    t0, t0, 53
+    slli    t1, t1, 58
+    srli    t1, t1, 53
+.else
+    .error "unknown RANDAO ring length"
+.endif
+    ADDQ    t2, a0, BeaconState_randao_mixes
+    add     t0, t2, t0
+    add     t1, t2, t1
+    ld      a4, 0(t0)
+    ld      a5, 8(t0)
+    ld      a6, 16(t0)
+    ld      a7, 24(t0)
+    sd      a4, 0(t1)
+    sd      a5, 8(t1)
+    sd      a6, 16(t1)
+    sd      a7, 24(t1)
     sd      zero, 0(a3)
-    li      a0, LANTERN_OK
-    UNFRAME 32
+    .option pop
+    RETURN_OK
 SPEC_END process_randao_mixes_reset
 
 .if FORK <= FORK_BELLATRIX

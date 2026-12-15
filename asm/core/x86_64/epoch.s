@@ -1574,24 +1574,30 @@ SPEC_LEAF process_slashings_reset
 SPEC_END process_slashings_reset
 
 /* Locals: rsp+0 state, rsp+8 result, rsp+16 epoch. */
-SPEC_FUNCTION process_randao_mixes_reset
-    FRAME 32
-    mov     %rdi, 0(%rsp)
-    mov     %rcx, 8(%rsp)
-    lea     16(%rsp), %rsi
-    call    lantern_get_current_epoch
-    mov     0(%rsp), %rdi
-    mov     16(%rsp), %rax
-    inc     %rax                            # randao_mixes[next % EPOCHS_PER_HISTORICAL_VECTOR]
-    and     $(EPOCHS_PER_HISTORICAL_VECTOR - 1), %eax
+/* Section 9. Inline get_current_epoch and get_randao_mix. The two
+ * adjacent entries wrap independently. Load every word before writing. */
+SPEC_LEAF process_randao_mixes_reset
+.if (EPOCHS_PER_HISTORICAL_VECTOR & (EPOCHS_PER_HISTORICAL_VECTOR - 1)) != 0
+    .error "RANDAO ring length must be a power of two"
+.endif
+
+    mov     BeaconState_slot(%rdi), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    lea     1(%rax), %rdx
     shl     $5, %rax
-    lea     BeaconState_randao_mixes(%rdi,%rax), %rdx
-    lea     16(%rsp), %rsi
-    call    lantern_get_randao_mix
-    mov     8(%rsp), %rcx
+    shl     $5, %rdx
+    and     $((EPOCHS_PER_HISTORICAL_VECTOR - 1) * 32), %rax
+    and     $((EPOCHS_PER_HISTORICAL_VECTOR - 1) * 32), %rdx
+    mov     (BeaconState_randao_mixes + 0)(%rdi,%rax), %r8
+    mov     (BeaconState_randao_mixes + 8)(%rdi,%rax), %r9
+    mov     (BeaconState_randao_mixes + 16)(%rdi,%rax), %r10
+    mov     (BeaconState_randao_mixes + 24)(%rdi,%rax), %r11
+    mov     %r8, (BeaconState_randao_mixes + 0)(%rdi,%rdx)
+    mov     %r9, (BeaconState_randao_mixes + 8)(%rdi,%rdx)
+    mov     %r10, (BeaconState_randao_mixes + 16)(%rdi,%rdx)
+    mov     %r11, (BeaconState_randao_mixes + 24)(%rdi,%rdx)
     movq    $0, (%rcx)
-    xor     %eax, %eax
-    UNFRAME 32
+    RETURN_OK
 SPEC_END process_randao_mixes_reset
 
 .if FORK <= FORK_BELLATRIX

@@ -169,11 +169,13 @@ import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft
+import LanternReference.NodePayloadParent
 import LanternReference.NodePeerRoom
 import LanternReference.NodePeerServes
 import LanternReference.NodePending
 import LanternReference.NodePendingWitness
 import LanternReference.NodePowBlock
+import LanternReference.NodeProposerLookahead
 import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
@@ -183,6 +185,7 @@ import LanternReference.NodeSegmentEnd
 import LanternReference.NodeServing
 import LanternReference.NodeSideEnd
 import LanternReference.NodeSize
+import LanternReference.NodeStateCheckpoints
 import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.NodeWindow
@@ -190,6 +193,7 @@ import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote
 import LanternReference.ProcessEth1DataReset
+import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts

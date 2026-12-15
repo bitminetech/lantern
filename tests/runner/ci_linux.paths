@@ -24,6 +24,10 @@ ancestor
 produce-in-slashing
 process-eth1-data-reset
 process-slashings-reset
+process-randao-mixes-reset
+node-state-checkpoints
+node-proposer-lookahead
+node-payload-parent
 node-eth1-period
 node-window
 sr-clean
@@ -112,6 +116,10 @@ ancestor-*.bin
 produce-in-slashing-*.bin
 process-eth1-data-reset-*.bin
 process-slashings-reset-*.bin
+process-randao-mixes-reset-*.bin
+node-state-checkpoints-*.bin
+node-proposer-lookahead-*.bin
+node-payload-parent-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -214,6 +222,10 @@ ancestor-bindings.jsonl
 produce-in-slashing-bindings.jsonl
 process-eth1-data-reset-bindings.jsonl
 process-slashings-reset-bindings.jsonl
+process-randao-mixes-reset-bindings.jsonl
+node-state-checkpoints-bindings.jsonl
+node-proposer-lookahead-bindings.jsonl
+node-payload-parent-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

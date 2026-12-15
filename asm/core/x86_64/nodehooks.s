@@ -531,15 +531,20 @@ SPEC_FUNCTION node_block_header
 SPEC_END node_block_header
 
 /* (state, out): the previous_justified, current_justified and finalized checkpoints of the state. */
-SPEC_FUNCTION node_state_checkpoints
-    FRAME 0
-    lea     BeaconState_previous_justified_checkpoint(%rdi), %rax
-    mov     %rsi, %rdi
-    mov     %rax, %rsi
-    mov     $(3 * 40), %edx
-    call    lantern_copy
-    xor     %eax, %eax
-    UNFRAME 0
+/* The three adjacent Checkpoints occupy exactly fifteen aligned words.
+ * Inline the fixed-length copy. State and output do not overlap. */
+SPEC_LEAF node_state_checkpoints
+.if (BeaconState_current_justified_checkpoint - BeaconState_previous_justified_checkpoint) != 40
+    .error "non-contiguous justified checkpoints"
+.endif
+.if (BeaconState_finalized_checkpoint - BeaconState_previous_justified_checkpoint) != 80
+    .error "non-contiguous finalized checkpoint"
+.endif
+    .irp    pos, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112
+    mov     (BeaconState_previous_justified_checkpoint + \pos)(%rdi), %rax
+    mov     %rax, \pos(%rsi)
+    .endr
+    RETURN_OK
 SPEC_END node_state_checkpoints
 
 /*
@@ -1046,25 +1051,25 @@ SPEC_END node_ptc_duties
  * (state, out) -> rax: the block number and hash of the state's latest_execution_payload_header
  * (node.md, lantern_node_payload_parent). Gloas states have no such header.
  */
-SPEC_FUNCTION node_payload_parent
-    ENTER 0
+SPEC_LEAF node_payload_parent
 .if FORK < FORK_BELLATRIX || FORK >= FORK_GLOAS
     mov     $LANTERN_INVALID_EVENT, %eax
+    ret
 .else
-    MOVQ    %rax, BeaconState_latest_execution_payload_header   # the header value in its part
-    add     (%rdi,%rax), %rdi
-    MOVQ    %rax, ExecutionPayloadHeader_block_number
-    mov     (%rdi,%rax), %rax
-    mov     %rax, (%rsi)
-    MOVQ    %rax, ExecutionPayloadHeader_block_hash
+    mov     BeaconState_latest_execution_payload_header(%rdi), %rax
     add     %rax, %rdi
-    xchg    %rdi, %rsi
-    add     $8, %rdi
-    mov     $32, %edx
-    call    lantern_copy
-    xor     %eax, %eax
+    mov     ExecutionPayloadHeader_block_number(%rdi), %rax
+    mov     %rax, 0(%rsi)
+    mov     (ExecutionPayloadHeader_block_hash + 0)(%rdi), %rax
+    mov     %rax, 8(%rsi)
+    mov     (ExecutionPayloadHeader_block_hash + 8)(%rdi), %rax
+    mov     %rax, 16(%rsi)
+    mov     (ExecutionPayloadHeader_block_hash + 16)(%rdi), %rax
+    mov     %rax, 24(%rsi)
+    mov     (ExecutionPayloadHeader_block_hash + 24)(%rdi), %rax
+    mov     %rax, 32(%rsi)
+    RETURN_OK
 .endif
-    LEAVE 0
 SPEC_END node_payload_parent
 
 /*
@@ -4072,19 +4077,20 @@ SPEC_END node_ptc
  * (state rdi, out rsi) -> rax: the state's proposer_lookahead, (MIN_SEED_LOOKAHEAD + 1) *
  * SLOTS_PER_EPOCH u64; before fulu LANTERN_NO_STATE_ANSWER (node.md, lantern_node_proposer_lookahead).
  */
-SPEC_FUNCTION node_proposer_lookahead
-    FRAME 0
+/* Fixed-length inline copy with separate code for the two presets. */
+SPEC_LEAF node_proposer_lookahead
 .if FORK >= FORK_FULU
-    mov     %rsi, %rax
-    lea     BeaconState_proposer_lookahead(%rdi), %rsi
-    mov     %rax, %rdi
-    mov     $(8 * API_LOOKAHEAD_SLOTS), %edx
-    call    lantern_copy
-    xor     %eax, %eax
+    .irp    pos, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296, 304, 312, 320, 328, 336, 344, 352, 360, 368, 376, 384, 392, 400, 408, 416, 424, 432, 440, 448, 456, 464, 472, 480, 488, 496, 504
+.if \pos < 8 * API_LOOKAHEAD_SLOTS
+    mov     (BeaconState_proposer_lookahead + \pos)(%rdi), %rax
+    mov     %rax, \pos(%rsi)
+.endif
+    .endr
+    RETURN_OK
 .else
     mov     $LANTERN_NO_STATE_ANSWER, %eax
+    ret
 .endif
-    UNFRAME 0
 SPEC_END node_proposer_lookahead
 
 /*

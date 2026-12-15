@@ -157,10 +157,12 @@ import LanternModels.ARM64.lantern_node_next_peerImage
 import LanternModels.ARM64.lantern_node_op_forkImage
 import LanternModels.ARM64.lantern_node_out_countImage
 import LanternModels.ARM64.lantern_node_p2p_leftImage
+import LanternModels.ARM64.lantern_node_payload_parentImage
 import LanternModels.ARM64.lantern_node_peer_roomImage
 import LanternModels.ARM64.lantern_node_peer_servesImage
 import LanternModels.ARM64.lantern_node_pendingImage
 import LanternModels.ARM64.lantern_node_pow_blockImage
+import LanternModels.ARM64.lantern_node_proposer_lookaheadImage
 import LanternModels.ARM64.lantern_node_protocolImage
 import LanternModels.ARM64.lantern_node_recon_countImage
 import LanternModels.ARM64.lantern_node_reward_entryImage
@@ -168,6 +170,7 @@ import LanternModels.ARM64.lantern_node_seg_endImage
 import LanternModels.ARM64.lantern_node_servingImage
 import LanternModels.ARM64.lantern_node_side_endImage
 import LanternModels.ARM64.lantern_node_sizeImage
+import LanternModels.ARM64.lantern_node_state_checkpointsImage
 import LanternModels.ARM64.lantern_node_store_slotImage
 import LanternModels.ARM64.lantern_node_stream_listImage
 import LanternModels.ARM64.lantern_node_windowImage
@@ -175,6 +178,7 @@ import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
 import LanternModels.ARM64.lantern_payload_voteImage
 import LanternModels.ARM64.lantern_process_eth1_data_resetImage
+import LanternModels.ARM64.lantern_process_randao_mixes_resetImage
 import LanternModels.ARM64.lantern_process_slashings_resetImage
 import LanternModels.ARM64.lantern_produce_att_bitsImage
 import LanternModels.ARM64.lantern_produce_bid_partsImage
@@ -253,16 +257,20 @@ import LanternProofs.ARM64.NodeNewCheckpoint
 import LanternProofs.ARM64.NodeNextPeer
 import LanternProofs.ARM64.NodeOutCount
 import LanternProofs.ARM64.NodeP2pLeft
+import LanternProofs.ARM64.NodePayloadParent
 import LanternProofs.ARM64.NodePeerRoom
 import LanternProofs.ARM64.NodePeerServes
+import LanternProofs.ARM64.NodeProposerLookahead
 import LanternProofs.ARM64.NodeReconCount
 import LanternProofs.ARM64.NodeRequestLimit
 import LanternProofs.ARM64.NodeRewardEntry
 import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeServing
+import LanternProofs.ARM64.NodeStateCheckpoints
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.NodeWindow
 import LanternProofs.ARM64.ProcessEth1DataReset
+import LanternProofs.ARM64.ProcessRandaoMixesReset
 import LanternProofs.ARM64.ProcessSlashingsReset
 import LanternProofs.ARM64.ProduceAttBits
 import LanternProofs.ARM64.ProduceInSlashing
@@ -614,6 +622,7 @@ import LanternProofs.ARM64.lantern_node_next_peer.Equal
 import LanternProofs.ARM64.lantern_node_op_fork.Equal
 import LanternProofs.ARM64.lantern_node_out_count.Equal
 import LanternProofs.ARM64.lantern_node_p2p_left.Equal
+import LanternProofs.ARM64.lantern_node_payload_parent.Equal
 import LanternProofs.ARM64.lantern_node_peer_room.Equal
 import LanternProofs.ARM64.lantern_node_peer_serves.Equal
 import LanternProofs.ARM64.lantern_node_pending.Body
@@ -627,6 +636,7 @@ import LanternProofs.ARM64.lantern_node_pending.Points
 import LanternProofs.ARM64.lantern_node_pending.Route
 import LanternProofs.ARM64.lantern_node_pending.Values
 import LanternProofs.ARM64.lantern_node_pow_block.Equal
+import LanternProofs.ARM64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.ARM64.lantern_node_protocol.Early
 import LanternProofs.ARM64.lantern_node_protocol.Encode
 import LanternProofs.ARM64.lantern_node_protocol.Equal
@@ -659,6 +669,7 @@ import LanternProofs.ARM64.lantern_node_size.Roots
 import LanternProofs.ARM64.lantern_node_size.Steps
 import LanternProofs.ARM64.lantern_node_size.Value
 import LanternProofs.ARM64.lantern_node_size.Widths
+import LanternProofs.ARM64.lantern_node_state_checkpoints.Equal
 import LanternProofs.ARM64.lantern_node_store_slot.Equal
 import LanternProofs.ARM64.lantern_node_store_slot.Model
 import LanternProofs.ARM64.lantern_node_store_slot.Placement
@@ -709,6 +720,7 @@ import LanternProofs.ARM64.lantern_payload_vote.Sum
 import LanternProofs.ARM64.lantern_payload_vote.Verdict
 import LanternProofs.ARM64.lantern_payload_vote.Witness
 import LanternProofs.ARM64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.ARM64.lantern_process_randao_mixes_reset.Equal
 import LanternProofs.ARM64.lantern_process_slashings_reset.Equal
 import LanternProofs.ARM64.lantern_produce_att_bits.Equal
 import LanternProofs.ARM64.lantern_produce_bid_parts.Equal

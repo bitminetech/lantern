@@ -157,10 +157,12 @@ import LanternModels.X86_64.lantern_node_next_peerImage
 import LanternModels.X86_64.lantern_node_op_forkImage
 import LanternModels.X86_64.lantern_node_out_countImage
 import LanternModels.X86_64.lantern_node_p2p_leftImage
+import LanternModels.X86_64.lantern_node_payload_parentImage
 import LanternModels.X86_64.lantern_node_peer_roomImage
 import LanternModels.X86_64.lantern_node_peer_servesImage
 import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_pow_blockImage
+import LanternModels.X86_64.lantern_node_proposer_lookaheadImage
 import LanternModels.X86_64.lantern_node_protocolImage
 import LanternModels.X86_64.lantern_node_recon_countImage
 import LanternModels.X86_64.lantern_node_reward_entryImage
@@ -168,6 +170,7 @@ import LanternModels.X86_64.lantern_node_seg_endImage
 import LanternModels.X86_64.lantern_node_servingImage
 import LanternModels.X86_64.lantern_node_side_endImage
 import LanternModels.X86_64.lantern_node_sizeImage
+import LanternModels.X86_64.lantern_node_state_checkpointsImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_node_windowImage
@@ -175,6 +178,7 @@ import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_parent_roomImage
 import LanternModels.X86_64.lantern_payload_voteImage
 import LanternModels.X86_64.lantern_process_eth1_data_resetImage
+import LanternModels.X86_64.lantern_process_randao_mixes_resetImage
 import LanternModels.X86_64.lantern_process_slashings_resetImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
@@ -253,16 +257,20 @@ import LanternProofs.X86_64.NodeNewCheckpoint
 import LanternProofs.X86_64.NodeNextPeer
 import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodeP2pLeft
+import LanternProofs.X86_64.NodePayloadParent
 import LanternProofs.X86_64.NodePeerRoom
 import LanternProofs.X86_64.NodePeerServes
+import LanternProofs.X86_64.NodeProposerLookahead
 import LanternProofs.X86_64.NodeReconCount
 import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeRewardEntry
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeServing
+import LanternProofs.X86_64.NodeStateCheckpoints
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.NodeWindow
 import LanternProofs.X86_64.ProcessEth1DataReset
+import LanternProofs.X86_64.ProcessRandaoMixesReset
 import LanternProofs.X86_64.ProcessSlashingsReset
 import LanternProofs.X86_64.ProduceAttBits
 import LanternProofs.X86_64.ProduceInSlashing
@@ -607,6 +615,7 @@ import LanternProofs.X86_64.lantern_node_next_peer.Equal
 import LanternProofs.X86_64.lantern_node_op_fork.Equal
 import LanternProofs.X86_64.lantern_node_out_count.Equal
 import LanternProofs.X86_64.lantern_node_p2p_left.Equal
+import LanternProofs.X86_64.lantern_node_payload_parent.Equal
 import LanternProofs.X86_64.lantern_node_peer_room.Equal
 import LanternProofs.X86_64.lantern_node_peer_serves.Equal
 import LanternProofs.X86_64.lantern_node_pending.Body
@@ -621,6 +630,7 @@ import LanternProofs.X86_64.lantern_node_pending.Points
 import LanternProofs.X86_64.lantern_node_pending.Replay
 import LanternProofs.X86_64.lantern_node_pending.Trace
 import LanternProofs.X86_64.lantern_node_pow_block.Equal
+import LanternProofs.X86_64.lantern_node_proposer_lookahead.Equal
 import LanternProofs.X86_64.lantern_node_protocol.Early
 import LanternProofs.X86_64.lantern_node_protocol.Encode
 import LanternProofs.X86_64.lantern_node_protocol.Equal
@@ -656,6 +666,7 @@ import LanternProofs.X86_64.lantern_node_size.Steps
 import LanternProofs.X86_64.lantern_node_size.Value
 import LanternProofs.X86_64.lantern_node_size.Variable
 import LanternProofs.X86_64.lantern_node_size.Widths
+import LanternProofs.X86_64.lantern_node_state_checkpoints.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
@@ -706,6 +717,7 @@ import LanternProofs.X86_64.lantern_payload_vote.Sum
 import LanternProofs.X86_64.lantern_payload_vote.Verdict
 import LanternProofs.X86_64.lantern_payload_vote.Witness
 import LanternProofs.X86_64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.X86_64.lantern_process_randao_mixes_reset.Equal
 import LanternProofs.X86_64.lantern_process_slashings_reset.Equal
 import LanternProofs.X86_64.lantern_produce_att_bits.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Equal

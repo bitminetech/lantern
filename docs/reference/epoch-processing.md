@@ -1308,12 +1308,13 @@ lantern_process_randao_mixes_reset(state, config, scratch, result) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid state and the standard config and scratch arguments. The proof accepts any accessible state with at least the phase0 fixed prefix for its preset.
+- Align each pointer to 8 bytes and separate the state, scratch and result from each other and from the config.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Reads the slot and copies the 32-byte current mix to the next epoch’s position. Both indices wrap at the historical vector length.
+- Writes `LANTERN_VALID` to the result. Neither config nor scratch is accessed. This step appends no entries and requires no variable workspace.
 
 ### Function never
 
@@ -1322,7 +1323,8 @@ lantern_process_randao_mixes_reset(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 18 instructions on x86-64, 19 on ARM64 and 23 on RISC-V, including return.
 
 ### ABI
 
@@ -1330,6 +1332,24 @@ lantern_process_randao_mixes_reset(state, config, scratch, result) -> status
 - Symbol: `lantern_<fork>_process_randao_mixes_reset` in the object of every fork, with `_` before it on macOS; `lantern_process_randao_mixes_reset` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
+
+### Reference
+
+- [ProcessRandaoMixesReset.spec](../../lean/Reference/LanternReference/ProcessRandaoMixesReset.lean) uses the current epoch and modulus from pinned ETHLIB. The `corresponds` theorem in the same file proves agreement with ETHLIB `processRandaoMixesReset` for states with the loaded slot and current mix. The slot and indices are public.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_randao_mixes_reset/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_randao_mixes_reset/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_randao_mixes_reset/Statement.lean) cover the status, result and state writes, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_process_randao_mixes_reset_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/process_randao_mixes_reset.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the epoch and current mix lookups and removes the temporary stack frame. Measurements compare linked Gloas code from `b710a83a` with the candidate. Each trial used sequential slots starting at zero with a hot state buffer, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 4.371 to 1.710 and 3.317 to 1.772.
+- Apple M5, macOS ARM64, four million calls per trial — 1.908 to 0.942 and 1.890 to 0.945.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 66.329 to 17.489 and 66.003 to 18.288. These times measure emulation.
+
 
 ## Function `lantern_process_historical_roots_update`
 

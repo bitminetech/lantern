@@ -1990,6 +1990,11 @@ lantern_node_payload_parent(state, out) -> status
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Align state and output to 8 bytes. Provide a writable 40-byte output disjoint from state. When present, the header offset must be 8-byte aligned and the block hash must fit inside state.
+
+### Function does
+
+- Read the header offset from the state, then copy the number and hash on Bellatrix through Fulu. Phase0, Altair and Gloas return 57 without writing memory.
 
 ### Function never
 
@@ -1997,7 +2002,8 @@ lantern_node_payload_parent(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 14 instructions on x86-64, 15 on ARM64 and 17 on RISC-V, including return.
 
 ### ABI
 
@@ -2005,6 +2011,24 @@ lantern_node_payload_parent(state, out) -> status
 - Symbol: `lantern_<fork>_node_payload_parent` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_payload_parent` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- [NodePayloadParent.spec](../../lean/Reference/LanternReference/NodePayloadParent.lean) uses pinned ETHLIB’s `BeaconState.latestExecutionPayloadHeader`. The `available`, `corresponds` and `unavailable` theorems relate the block number, hash and fork availability to ETHLIB.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_payload_parent/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_payload_parent/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_payload_parent/Statement.lean) cover the status, output number and hash or unchanged memory on failure, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_node_payload_parent_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/node_payload_parent.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the 32-byte hash copy with four 8-byte transfers and removes the temporary stack frame. Measurements compare linked Fulu code from `0c6a28e6` with the candidate. Each trial used a hot state and output buffer with a varying block number, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 2.810 to 1.349 and 2.824 to 1.356.
+- Apple M5, macOS ARM64, four million calls per trial — 9.669 to 0.983 and 9.348 to 0.821.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 31.568 to 14.716 and 31.279 to 14.589. These times measure emulation.
+
 
 ## Function `lantern_node_sidecar_root`
 
@@ -2173,6 +2197,11 @@ lantern_node_proposer_lookahead(state, out) -> status
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Align state and output to 8 bytes. From Fulu onward, provide a disjoint writable output of 512 bytes on mainnet or 128 bytes on minimal.
+
+### Function does
+
+- Copy the schedule in slot order on Fulu and Gloas. Earlier forks return 66 without writing memory.
 
 ### Function never
 
@@ -2180,7 +2209,8 @@ lantern_node_proposer_lookahead(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 130 instructions on x86-64, 36 on ARM64 and 133 on RISC-V, including return.
 
 ### ABI
 
@@ -2188,6 +2218,24 @@ lantern_node_proposer_lookahead(state, out) -> status
 - Symbol: `lantern_<fork>_node_proposer_lookahead` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_proposer_lookahead` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- [NodeProposerLookahead.spec](../../lean/Reference/LanternReference/NodeProposerLookahead.lean) uses pinned ETHLIB’s `BeaconState.proposerLookahead`. The `available`, `corresponds` and `unavailable` theorems relate the schedule length, slot order and fork availability to ETHLIB.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_proposer_lookahead/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_proposer_lookahead/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_proposer_lookahead/Statement.lean) cover the status, output schedule or unchanged memory on failure, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_node_proposer_lookahead_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/node_proposer_lookahead.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the schedule copy with 32-byte SIMD pairs on ARM64 and 8-byte transfers on x86-64 and RISC-V and removes the temporary stack frame. Measurements compare linked Gloas code from `0d26a72e` with the candidate. Each trial used a hot state and output buffer with a varying first validator index, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 10.685 to 6.514 and 9.430 to 1.837.
+- Apple M5, macOS ARM64, four million calls per trial — 5.086 to 4.851 and 2.293 to 2.031.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 49.431 to 26.883 and 32.977 to 17.394. These times measure emulation.
+
 
 ## Function `lantern_node_ptc`
 
@@ -4038,6 +4086,12 @@ lantern_node_state_checkpoints(state, out) -> status
 ### Caller must
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Align state and output to 8 bytes. Provide 120 writable output bytes disjoint from the input state.
+
+### Function does
+
+- Copies the previous justified, current justified and finalized checkpoints to output offsets 0, 40 and 80 respectively. Each copy preserves all 40 bytes.
+- Returns `LANTERN_OK` and leaves the state unchanged.
 
 ### Function never
 
@@ -4045,7 +4099,8 @@ lantern_node_state_checkpoints(state, out) -> status
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 32 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 32 instructions on x86-64, 33 on ARM64 and 35 on RISC-V, including return.
 
 ### ABI
 
@@ -4053,6 +4108,24 @@ lantern_node_state_checkpoints(state, out) -> status
 - Symbol: `lantern_<fork>_node_state_checkpoints` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_node_state_checkpoints` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `out`.
+
+### Reference
+
+- [NodeStateCheckpoints.spec](../../lean/Reference/LanternReference/NodeStateCheckpoints.lean) uses the three checkpoint fields of pinned ETHLIB’s `BeaconState`. The `corresponds` theorem identifies the result with those fields in order. Each checkpoint consists of a little-endian epoch and a 32-byte root.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_state_checkpoints/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_state_checkpoints/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_state_checkpoints/Statement.lean) cover the status, three output checkpoints, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_node_state_checkpoints_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/node_state_checkpoints.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the 120-byte copy in fifteen load/store pairs and removes the temporary stack frame. Measurements compare linked Gloas code from `b62c2c40` with the candidate. Each trial used a hot state and output buffer with a varying first epoch, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 4.297 to 1.874 and 4.061 to 1.842.
+- Apple M5, macOS ARM64, four million calls per trial — 15.088 to 2.101 and 15.051 to 2.110.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 35.927 to 18.122 and 35.493 to 18.012. These times measure emulation.
+
 
 ## Function `lantern_node_new_payload`
 

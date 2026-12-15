@@ -526,15 +526,24 @@ SPEC_FUNCTION node_block_header
 SPEC_END node_block_header
 
 /* (state, out): the previous_justified, current_justified and finalized checkpoints of the state. */
-SPEC_FUNCTION node_state_checkpoints
-    FRAME 0
-    mv      t0, a0
-    mv      a0, a1
-    ADDQ    a1, t0, BeaconState_previous_justified_checkpoint
-    li      a2, 3 * 40
-    call    lantern_copy
-    li      a0, LANTERN_OK
-    UNFRAME 0
+/* The three adjacent Checkpoints occupy exactly fifteen aligned words.
+ * Inline the fixed-length copy. State and output do not overlap. */
+SPEC_LEAF node_state_checkpoints
+.if (BeaconState_current_justified_checkpoint - BeaconState_previous_justified_checkpoint) != 40
+    .error "non-contiguous justified checkpoints"
+.endif
+.if (BeaconState_finalized_checkpoint - BeaconState_previous_justified_checkpoint) != 80
+    .error "non-contiguous finalized checkpoint"
+.endif
+    .option push
+    .option norvc
+    ADDQ    t0, a0, BeaconState_previous_justified_checkpoint
+    .irp    pos, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112
+    ld      t1, \pos(t0)
+    sd      t1, \pos(a1)
+    .endr
+    .option pop
+    RETURN_OK
 SPEC_END node_state_checkpoints
 
 /*
@@ -1056,28 +1065,29 @@ SPEC_END node_ptc_duties
  * (state, out) -> a0: the block number and hash of the state's latest_execution_payload_header
  * (node.md, lantern_node_payload_parent). Gloas states have no such header.
  */
-SPEC_FUNCTION node_payload_parent
-    ENTER 0
+SPEC_LEAF node_payload_parent
 .if FORK < FORK_BELLATRIX || FORK >= FORK_GLOAS
     li      a0, LANTERN_INVALID_EVENT
+    ret
 .else
-    mv      s1, a1
-    li      t0, BeaconState_latest_execution_payload_header    # the header value in its part
-    add     t0, a0, t0
-    ld      t0, 0(t0)
-    add     s2, a0, t0
-    li      t0, ExecutionPayloadHeader_block_number
-    add     t0, s2, t0
+    .option push
+    .option norvc
+    ADDQ    t0, a0, BeaconState_latest_execution_payload_header
     ld      t1, 0(t0)
-    sd      t1, 0(s1)
-    li      t0, ExecutionPayloadHeader_block_hash
-    add     a1, s2, t0
-    addi    a0, s1, 8
-    li      a2, 32
-    call    lantern_copy
-    li      a0, LANTERN_OK
+    add     t0, a0, t1
+    ld      t1, ExecutionPayloadHeader_block_number(t0)
+    sd      t1, 0(a1)
+    ld      t1, (ExecutionPayloadHeader_block_hash + 0)(t0)
+    sd      t1, 8(a1)
+    ld      t1, (ExecutionPayloadHeader_block_hash + 8)(t0)
+    sd      t1, 16(a1)
+    ld      t1, (ExecutionPayloadHeader_block_hash + 16)(t0)
+    sd      t1, 24(a1)
+    ld      t1, (ExecutionPayloadHeader_block_hash + 24)(t0)
+    sd      t1, 32(a1)
+    .option pop
+    RETURN_OK
 .endif
-    LEAVE 0
 SPEC_END node_payload_parent
 
 /*
@@ -3989,19 +3999,24 @@ SPEC_END node_ptc
  * (state a0, out a1) -> a0: the state's proposer_lookahead, (MIN_SEED_LOOKAHEAD + 1) *
  * SLOTS_PER_EPOCH u64; before fulu LANTERN_NO_STATE_ANSWER (node.md, lantern_node_proposer_lookahead).
  */
-SPEC_FUNCTION node_proposer_lookahead
-    FRAME 0
+/* Fixed-length inline copy with separate code for the two presets. */
+SPEC_LEAF node_proposer_lookahead
 .if FORK >= FORK_FULU
-    mv      t0, a1
-    ADDQ    a1, a0, BeaconState_proposer_lookahead
-    mv      a0, t0
-    li      a2, 8 * API_LOOKAHEAD_SLOTS
-    call    lantern_copy
-    li      a0, LANTERN_OK
+    .option push
+    .option norvc
+    ADDQ    t0, a0, BeaconState_proposer_lookahead
+    .irp    pos, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296, 304, 312, 320, 328, 336, 344, 352, 360, 368, 376, 384, 392, 400, 408, 416, 424, 432, 440, 448, 456, 464, 472, 480, 488, 496, 504
+.if \pos < 8 * API_LOOKAHEAD_SLOTS
+    ld      t1, \pos(t0)
+    sd      t1, \pos(a1)
+.endif
+    .endr
+    .option pop
+    RETURN_OK
 .else
     li      a0, LANTERN_NO_STATE_ANSWER
+    ret
 .endif
-    UNFRAME 0
 SPEC_END node_proposer_lookahead
 
 /*
