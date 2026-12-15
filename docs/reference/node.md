@@ -12754,37 +12754,54 @@ Whether an index is in both attestations of a drafted attester slashing.
 ### Signature
 
 ```
-lantern_produce_in_slashing(index, record) -> flag
+lantern_produce_in_slashing(index, record, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register |
-| `record` | input | a draft record |
+| `index` | input | pointer to a u64 validator index |
+| `record` | input | pointer to the 16-byte draft header and its SSZ attester slashing |
+| `out` | output | pointer to a u64 flag, disjoint from both inputs |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- All three pointers are 8-byte aligned. The public record carries the SSZ byte count at offset 8. With `i` and `j` indices, the two attestation offsets are 8 and `236 + 8*i`. Each index list starts at offset 228 within its attestation. The SSZ length is `464 + 8*(i+j)` and fits in 32 bits.
 
 ### Function does
 
-- Returns 1 when the index is in both attestations of the attester slashing whose SSZ bytes follow the record, else 0.
+- Writes 1 if both attestations include the index and 0 otherwise. The scan stops at the first match in each list and skips the second list if the first has no match.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output word or retains a pointer.
+- Calls a function or the OS.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- For `n = i+j`, the step bounds are `7*n+36` on x86-64, `8*n+38` on ARM64 and `10*n+36` on RISC-V.
+- The stack uses 8 bytes on x86-64 for the return address and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_produce_in_slashing`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x7, x9 to x15; rax, rcx, rdx, rsi, r8 to r11; a0 to a5, t0 to t4.
-- Argument order: `index`, `record`.
+- The section 6 core ABI passes the three pointers in the order `index`, `record`, `out`.
+- The status returns in rax, x0 or a0.
+
+### Reference
+
+- [ProduceInSlashing.spec](../../lean/Reference/LanternReference/ProduceInSlashing.lean) models both lists. Its `corresponds` theorem proves agreement with pinned ETHLIB `slashableIndices` for the decoded attesting indices.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_in_slashing/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_in_slashing/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_in_slashing/Statement.lean) cover the result, ABI, frame, accesses, stack, effects and termination. Each registration also checks both traces and non-vacuity.
+- [Linked checks](../../tests/runner/check_produce_in_slashing_linked.py) bind the leaf and the call through `lantern_produce_slashed`. [Vectors](../../tests/runner/produce_in_slashing.c) exercise the linked code.
 
 ## Function `lantern_produce_records`
 
@@ -12989,7 +13006,7 @@ lantern_produce_slashed(index, records, end) -> flag
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 

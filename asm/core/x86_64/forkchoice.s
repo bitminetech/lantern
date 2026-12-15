@@ -162,41 +162,62 @@ LOCAL_FUNCTION lantern_find_node
     ROOT_LOOKUP
 END_FUNCTION lantern_find_node
 
-/*
- * rax = status, rdx = get_ancestor(store rdi, node rsi, slot rdx); gloas: r9 the payload status of node rsi in,
- * of the ancestor out (the parent's status is the child's parent_payload). A leaf; uses rcx, rsi, r8; gloas r9.
- */
+/* An index and payload status occupy two words, including PENDING before Gloas. */
 LOCAL_FUNCTION lantern_ancestor
     UNWIND_END_PROLOGUE
-    mov     Store_blocks(%rdi), %rcx
-    add     %rdi, %rcx
+    mov     Store_blocks(%rdi), %r10
+    add     %rdi, %r10
+    mov     8(%rsi), %r9
+    mov     (%rsi), %rsi
+    mov     (%rdx), %rdx
 1:  imul    $BlockNode__mem, %rsi, %r8
-    add     %rcx, %r8
+    add     %r10, %r8
     cmp     %rdx, BlockNode_slot(%r8)
     jbe     2f
 .if FORK >= FORK_GLOAS
-    mov     BlockNode_parent_payload(%r8), %r9      # get_parent_payload_status
+    mov     BlockNode_parent_payload(%r8), %r9
+.else
+    movq    $PAYLOAD_STATUS_PENDING, %r9
 .endif
-    mov     BlockNode_parent(%r8), %rsi     # the parent, when it is in the store
+    mov     BlockNode_parent(%r8), %rsi
     cmp     $-1, %rsi
     jne     1b
     mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
     ret
-2:  mov     %rsi, %rdx
+2:  mov     %rsi, (%rcx)
+    mov     %r9, 8(%rcx)
     xor     %eax, %eax
     ret
 END_FUNCTION lantern_ancestor
 
-/* rax = status, rdx = the node of get_checkpoint_block(store rdi, node rsi, epoch rdx). A leaf. */
+/* Use 40 bytes of caller locals for two node values and a slot. */
+
+.macro ANCESTOR_AT base
+    mov     %rsi, (\base)(%rsp)
+    movq    $PAYLOAD_STATUS_PENDING, (\base + 8)(%rsp)
+    mov     %rdx, (\base + 16)(%rsp)
+    lea     (\base)(%rsp), %rsi
+    lea     (\base + 16)(%rsp), %rdx
+    lea     (\base + 24)(%rsp), %rcx
+    call    lantern_ancestor
+    test    %rax, %rax
+    jnz     91f
+    mov     (\base + 24)(%rsp), %rdx
+    mov     (\base + 32)(%rsp), %r9
+91:
+.endm
+
+/* The checkpoint walk starts at the pending node. */
 LOCAL_FUNCTION lantern_checkpoint_block
-    UNWIND_END_PROLOGUE
+    FRAME 48
     mov     %rdx, %rax
     shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rax      # compute_start_slot_at_epoch(epoch) fits
     jnz     9f
     shl     $LOG2_SLOTS_PER_EPOCH, %rdx
-    jmp     lantern_ancestor
+    ANCESTOR_AT 0
+    jmp       8f
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    ret
+8:  UNFRAME 48
 END_FUNCTION lantern_checkpoint_block
 
 SPEC_LEAF get_current_slot
@@ -217,22 +238,22 @@ SPEC_LEAF get_current_store_epoch
 SPEC_END get_current_store_epoch
 
 SPEC_FUNCTION get_ancestor
-    FRAME 16
-    mov     %rcx, (%rsp)
 .if FORK >= FORK_GLOAS
-    mov     8(%rsi), %r9                    # the node's payload status
-.endif
+    FRAME 0
+    call    lantern_ancestor
+    UNFRAME 0
+.else
+    FRAME 48
+    mov     %rcx, 40(%rsp)
     mov     (%rsi), %rsi
     mov     (%rdx), %rdx
-    call    lantern_ancestor
+    ANCESTOR_AT 0
     test    %rax, %rax
     jnz     1f
-    mov     (%rsp), %rcx
+    mov     40(%rsp), %rcx
     mov     %rdx, (%rcx)
-.if FORK >= FORK_GLOAS
-    mov     %r9, 8(%rcx)
+1:  UNFRAME 48
 .endif
-1:  UNFRAME 16
 SPEC_END get_ancestor
 
 /* Locals: rsp+0 store, rsp+8 out, rsp+16 epoch. */
@@ -848,8 +869,7 @@ LOCAL_FUNCTION lantern_weight
     mov     %r14, %rsi
     NODE    %rcx, %rbx, %rbp
     mov     BlockNode_slot(%rcx), %rdx
-    mov     $PAYLOAD_STATUS_PENDING, %r9d
-    call    lantern_ancestor
+    ANCESTOR_AT (L)
     test    %rax, %rax
     jnz     7f
     cmp     %rbp, %rdx
@@ -902,7 +922,7 @@ LOCAL_FUNCTION lantern_weight
     NODE    %rcx, %rbx, %rbp
     mov     BlockNode_slot(%rcx), %rdx
     mov     %rbx, %rdi
-    call    lantern_ancestor
+    ANCESTOR_AT (L)
     test    %rax, %rax
     jnz     7f
     cmp     %rbp, %rdx
@@ -3156,7 +3176,7 @@ SPEC_FUNCTION on_block
     mov     %rbx, %rdi                      # head_dependent_root
     mov     (L + 48)(%rsp), %rsi
     mov     %rax, %rdx
-    call    lantern_ancestor
+    ANCESTOR_AT (L + ON_BLOCK_LOCALS + 16)
     test    %rax, %rax
     jnz     6f
     mov     %rdx, (L + 288)(%rsp)
@@ -3168,7 +3188,7 @@ SPEC_FUNCTION on_block
     mov     %rbx, %rdi
     mov     S9(%rsp), %rsi
     mov     S10(%rsp), %rdx
-    call    lantern_ancestor
+    ANCESTOR_AT (L + ON_BLOCK_LOCALS + 16)
     test    %rax, %rax
     jnz     6f
     mov     %rdx, %rcx

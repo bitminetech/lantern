@@ -1075,12 +1075,13 @@ lantern_process_eth1_data_reset(state, config, scratch, result) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid state and the standard config and scratch arguments. The proof accepts any accessible state with at least the phase0 fixed prefix for its preset.
+- Align each pointer to 8 bytes and separate the state, scratch and result from each other and from the config.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Reads the slot and clears the vote count when the next epoch is a multiple of the voting period. The backing storage is unchanged.
+- Writes `LANTERN_VALID` to the result. Neither config nor scratch is accessed. This step appends no entries and requires no variable workspace.
 
 ### Function never
 
@@ -1089,7 +1090,8 @@ lantern_process_eth1_data_reset(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 9 instructions on x86-64, 10 on ARM64 and 12 on RISC-V, including return.
 
 ### ABI
 
@@ -1097,6 +1099,24 @@ lantern_process_eth1_data_reset(state, config, scratch, result) -> status
 - Symbol: `lantern_<fork>_process_eth1_data_reset` in the object of every fork, with `_` before it on macOS; `lantern_process_eth1_data_reset` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
+
+### Reference
+
+- [ProcessEth1DataReset.spec](../../lean/Reference/LanternReference/ProcessEth1DataReset.lean) uses the current epoch and modulus from pinned ETHLIB. [EpochReset.votesCorrespond](../../lean/Reference/LanternReference/EpochReset.lean) proves agreement with ETHLIB `processEth1DataReset` for states with the loaded slot. The slot, index, and whether a reset occurs are public.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_eth1_data_reset/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_eth1_data_reset/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_eth1_data_reset/Statement.lean) cover the status, result and state writes, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_process_eth1_data_reset_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/process_eth1_data_reset.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the slot-to-epoch calculation and removes the temporary stack frame. Measurements compare linked Gloas code from `0e054247` with the candidate. Each trial used sequential slots starting at zero with a hot state buffer, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 2.185 to 1.387 and 2.490 to 1.757.
+- Apple M5, macOS ARM64, four million calls per trial — 1.648 to 0.941 and 1.819 to 0.928.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 41.205 to 14.190 and 41.227 to 14.525. These times measure emulation.
+
 
 ## Function `lantern_process_pending_consolidations`
 
@@ -1220,12 +1240,13 @@ lantern_process_slashings_reset(state, config, scratch, result) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid state and the standard config and scratch arguments. The proof accepts any accessible state with at least the phase0 fixed prefix for its preset.
+- Align each pointer to 8 bytes and separate the state, scratch and result from each other and from the config.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Reads the slot and clears the u64 slashings entry indexed by the next epoch modulo the slashings vector length.
+- Writes `LANTERN_VALID` to the result. Neither config nor scratch is accessed. This step appends no entries and requires no variable workspace.
 
 ### Function never
 
@@ -1234,7 +1255,8 @@ lantern_process_slashings_reset(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 8 instructions on x86-64, 10 on ARM64 and 13 on RISC-V, including return.
 
 ### ABI
 
@@ -1242,6 +1264,24 @@ lantern_process_slashings_reset(state, config, scratch, result) -> status
 - Symbol: `lantern_<fork>_process_slashings_reset` in the object of every fork, with `_` before it on macOS; `lantern_process_slashings_reset` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
+
+### Reference
+
+- [ProcessSlashingsReset.spec](../../lean/Reference/LanternReference/ProcessSlashingsReset.lean) uses the current epoch and modulus from pinned ETHLIB. [EpochReset.slashingsCorrespond](../../lean/Reference/LanternReference/EpochReset.lean) proves agreement with ETHLIB `processSlashingsReset` for states with the loaded slot. The slot, index, and whether a reset occurs are public.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_slashings_reset/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_slashings_reset/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_slashings_reset/Statement.lean) cover the status, result and state writes, frame, ABI, access permissions, stack, effects and termination. Each ISA also checks non-vacuity and both traces.
+- [Linked checks](../../tests/runner/check_process_slashings_reset_linked.py) compare public fork entries with the proved bytes. [Vectors](../../tests/runner/process_slashings_reset.c) check both presets and all eight forks.
+
+### Performance
+
+The section 9 candidate inlines the slot-to-epoch calculation and removes the temporary stack frame. Measurements compare linked Gloas code from `0e054247` with the candidate. Each trial used sequential slots starting at zero with a hot state buffer, alternating the order of the two versions. The candidate was faster in all 15 paired trials per preset. Median nanoseconds per call, mainnet followed by minimal, were as follows.
+
+- AMD EPYC 4345P, Linux x86-64, four million calls per trial — 2.176 to 1.382 and 2.178 to 1.385.
+- Apple M5, macOS ARM64, four million calls per trial — 1.415 to 0.708 and 1.412 to 0.705.
+- QEMU RISC-V on the EPYC host, 450,000 calls per trial — 41.108 to 14.264 and 39.982 to 13.977. These times measure emulation.
+
 
 ## Function `lantern_process_randao_mixes_reset`
 

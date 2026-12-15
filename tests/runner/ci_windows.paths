@@ -20,6 +20,10 @@ node-next-peer.exe
 db-find.exe
 node-custody.exe
 next-fork-epoch.exe
+ancestor.exe
+produce-in-slashing.exe
+process-eth1-data-reset.exe
+process-slashings-reset.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -104,6 +108,10 @@ node-next-peer-*.bin
 db-find-*.bin
 node-custody-*.bin
 next-fork-epoch-*.bin
+ancestor-*.bin
+produce-in-slashing-*.bin
+process-eth1-data-reset-*.bin
+process-slashings-reset-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -202,6 +210,10 @@ node-next-peer-bindings.jsonl
 db-find-bindings.jsonl
 node-custody-bindings.jsonl
 next-fork-epoch-bindings.jsonl
+ancestor-bindings.jsonl
+produce-in-slashing-bindings.jsonl
+process-eth1-data-reset-bindings.jsonl
+process-slashings-reset-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

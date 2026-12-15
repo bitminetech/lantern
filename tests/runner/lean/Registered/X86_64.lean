@@ -200,6 +200,14 @@ import Registered.X86_64.lantern_node_custody.Statement
 import Registered.X86_64.lantern_node_custody.Axioms
 import Registered.X86_64.lantern_next_fork_epoch.Statement
 import Registered.X86_64.lantern_next_fork_epoch.Axioms
+import Registered.X86_64.lantern_ancestor.Statement
+import Registered.X86_64.lantern_ancestor.Axioms
+import Registered.X86_64.lantern_produce_in_slashing.Statement
+import Registered.X86_64.lantern_produce_in_slashing.Axioms
+import Registered.X86_64.lantern_process_eth1_data_reset.Statement
+import Registered.X86_64.lantern_process_eth1_data_reset.Axioms
+import Registered.X86_64.lantern_process_slashings_reset.Statement
+import Registered.X86_64.lantern_process_slashings_reset.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement

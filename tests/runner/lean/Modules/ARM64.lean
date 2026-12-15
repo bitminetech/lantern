@@ -3,6 +3,7 @@ import LanternModels.ARM64
 import LanternModels.ARM64.lantern_add_deltasImage
 import LanternModels.ARM64.lantern_add_flagImage
 import LanternModels.ARM64.lantern_all_zeroImage
+import LanternModels.ARM64.lantern_ancestorImage
 import LanternModels.ARM64.lantern_api_builder_statusImage
 import LanternModels.ARM64.lantern_api_pending_kindImage
 import LanternModels.ARM64.lantern_app_api_slotImage
@@ -173,9 +174,12 @@ import LanternModels.ARM64.lantern_node_windowImage
 import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
 import LanternModels.ARM64.lantern_payload_voteImage
+import LanternModels.ARM64.lantern_process_eth1_data_resetImage
+import LanternModels.ARM64.lantern_process_slashings_resetImage
 import LanternModels.ARM64.lantern_produce_att_bitsImage
 import LanternModels.ARM64.lantern_produce_bid_partsImage
 import LanternModels.ARM64.lantern_produce_differImage
+import LanternModels.ARM64.lantern_produce_in_slashingImage
 import LanternModels.ARM64.lantern_produce_roomImage
 import LanternModels.ARM64.lantern_produce_same_dataImage
 import LanternModels.ARM64.lantern_ptc_atImage
@@ -220,6 +224,7 @@ import LanternModels.ARM64.lantern_xorImage
 import LanternModels.ARM64.lantern_zeroImage
 import LanternModels.ARM64.lantern_zero_deltasImage
 import LanternProofs.ARM64.AddDeltas
+import LanternProofs.ARM64.Ancestor
 import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppDecimal
 import LanternProofs.ARM64.AppHandle
@@ -257,7 +262,10 @@ import LanternProofs.ARM64.NodeSegmentEnd
 import LanternProofs.ARM64.NodeServing
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.NodeWindow
+import LanternProofs.ARM64.ProcessEth1DataReset
+import LanternProofs.ARM64.ProcessSlashingsReset
 import LanternProofs.ARM64.ProduceAttBits
+import LanternProofs.ARM64.ProduceInSlashing
 import LanternProofs.ARM64.ProduceRoom
 import LanternProofs.ARM64.PubkeyLookup
 import LanternProofs.ARM64.RecordRoom
@@ -287,6 +295,7 @@ import LanternProofs.ARM64.lantern_add_flag.Equal
 import LanternProofs.ARM64.lantern_all_zero.Equal
 import LanternProofs.ARM64.lantern_all_zero.Execution
 import LanternProofs.ARM64.lantern_all_zero.Replay
+import LanternProofs.ARM64.lantern_ancestor.Equal
 import LanternProofs.ARM64.lantern_api_builder_status.Equal
 import LanternProofs.ARM64.lantern_api_builder_status.Execution
 import LanternProofs.ARM64.lantern_api_builder_status.Placement
@@ -699,6 +708,8 @@ import LanternProofs.ARM64.lantern_payload_vote.Steps
 import LanternProofs.ARM64.lantern_payload_vote.Sum
 import LanternProofs.ARM64.lantern_payload_vote.Verdict
 import LanternProofs.ARM64.lantern_payload_vote.Witness
+import LanternProofs.ARM64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.ARM64.lantern_process_slashings_reset.Equal
 import LanternProofs.ARM64.lantern_produce_att_bits.Equal
 import LanternProofs.ARM64.lantern_produce_bid_parts.Equal
 import LanternProofs.ARM64.lantern_produce_bid_parts.Execution
@@ -708,6 +719,7 @@ import LanternProofs.ARM64.lantern_produce_bid_parts.Replay
 import LanternProofs.ARM64.lantern_produce_bid_parts.Steps
 import LanternProofs.ARM64.lantern_produce_bid_parts.Witness
 import LanternProofs.ARM64.lantern_produce_differ.Equal
+import LanternProofs.ARM64.lantern_produce_in_slashing.Equal
 import LanternProofs.ARM64.lantern_produce_room.Equal
 import LanternProofs.ARM64.lantern_produce_same_data.Equal
 import LanternProofs.ARM64.lantern_ptc_at.Encode

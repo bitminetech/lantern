@@ -3,6 +3,7 @@ import LanternModels.RISCV64
 import LanternModels.RISCV64.lantern_add_deltasImage
 import LanternModels.RISCV64.lantern_add_flagImage
 import LanternModels.RISCV64.lantern_all_zeroImage
+import LanternModels.RISCV64.lantern_ancestorImage
 import LanternModels.RISCV64.lantern_api_builder_statusImage
 import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_api_slotImage
@@ -173,9 +174,12 @@ import LanternModels.RISCV64.lantern_node_windowImage
 import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_parent_roomImage
 import LanternModels.RISCV64.lantern_payload_voteImage
+import LanternModels.RISCV64.lantern_process_eth1_data_resetImage
+import LanternModels.RISCV64.lantern_process_slashings_resetImage
 import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
 import LanternModels.RISCV64.lantern_produce_differImage
+import LanternModels.RISCV64.lantern_produce_in_slashingImage
 import LanternModels.RISCV64.lantern_produce_roomImage
 import LanternModels.RISCV64.lantern_produce_same_dataImage
 import LanternModels.RISCV64.lantern_ptc_atImage
@@ -222,6 +226,9 @@ import LanternModels.RISCV64.lantern_zero_deltasImage
 import LanternProofs.RISCV64.AddDeltas
 import LanternProofs.RISCV64.AddDeltas.Program
 import LanternProofs.RISCV64.AddDeltas.Replay
+import LanternProofs.RISCV64.Ancestor
+import LanternProofs.RISCV64.Ancestor.Program
+import LanternProofs.RISCV64.Ancestor.Replay
 import LanternProofs.RISCV64.AppConnectionSlot
 import LanternProofs.RISCV64.AppConnectionSlot.Program
 import LanternProofs.RISCV64.AppConnectionSlot.Replay
@@ -329,9 +336,18 @@ import LanternProofs.RISCV64.NodeStreamList.Replay
 import LanternProofs.RISCV64.NodeWindow
 import LanternProofs.RISCV64.NodeWindow.Program
 import LanternProofs.RISCV64.NodeWindow.Replay
+import LanternProofs.RISCV64.ProcessEth1DataReset
+import LanternProofs.RISCV64.ProcessEth1DataReset.Program
+import LanternProofs.RISCV64.ProcessEth1DataReset.Replay
+import LanternProofs.RISCV64.ProcessSlashingsReset
+import LanternProofs.RISCV64.ProcessSlashingsReset.Program
+import LanternProofs.RISCV64.ProcessSlashingsReset.Replay
 import LanternProofs.RISCV64.ProduceAttBits
 import LanternProofs.RISCV64.ProduceAttBits.Program
 import LanternProofs.RISCV64.ProduceAttBits.Replay
+import LanternProofs.RISCV64.ProduceInSlashing
+import LanternProofs.RISCV64.ProduceInSlashing.Program
+import LanternProofs.RISCV64.ProduceInSlashing.Replay
 import LanternProofs.RISCV64.ProduceRoom
 import LanternProofs.RISCV64.ProduceRoom.Program
 import LanternProofs.RISCV64.ProduceRoom.Replay
@@ -393,6 +409,7 @@ import LanternProofs.RISCV64.lantern_all_zero.Execution
 import LanternProofs.RISCV64.lantern_all_zero.Fetch
 import LanternProofs.RISCV64.lantern_all_zero.Replay
 import LanternProofs.RISCV64.lantern_all_zero.Retire
+import LanternProofs.RISCV64.lantern_ancestor.Equal
 import LanternProofs.RISCV64.lantern_api_builder_status.Equal
 import LanternProofs.RISCV64.lantern_api_builder_status.Execution
 import LanternProofs.RISCV64.lantern_api_builder_status.Fetch
@@ -926,6 +943,8 @@ import LanternProofs.RISCV64.lantern_payload_vote.Steps
 import LanternProofs.RISCV64.lantern_payload_vote.Sum
 import LanternProofs.RISCV64.lantern_payload_vote.Verdict
 import LanternProofs.RISCV64.lantern_payload_vote.Witness
+import LanternProofs.RISCV64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.RISCV64.lantern_process_slashings_reset.Equal
 import LanternProofs.RISCV64.lantern_produce_att_bits.Equal
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Equal
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Execution
@@ -939,6 +958,7 @@ import LanternProofs.RISCV64.lantern_produce_bid_parts.Witness
 import LanternProofs.RISCV64.lantern_produce_differ.Equal
 import LanternProofs.RISCV64.lantern_produce_differ.Program
 import LanternProofs.RISCV64.lantern_produce_differ.Replay
+import LanternProofs.RISCV64.lantern_produce_in_slashing.Equal
 import LanternProofs.RISCV64.lantern_produce_room.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Equal
 import LanternProofs.RISCV64.lantern_produce_same_data.Program

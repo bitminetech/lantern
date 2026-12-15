@@ -3,6 +3,7 @@ import LanternModels.X86_64
 import LanternModels.X86_64.lantern_add_deltasImage
 import LanternModels.X86_64.lantern_add_flagImage
 import LanternModels.X86_64.lantern_all_zeroImage
+import LanternModels.X86_64.lantern_ancestorImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
 import LanternModels.X86_64.lantern_app_api_slotImage
@@ -173,9 +174,12 @@ import LanternModels.X86_64.lantern_node_windowImage
 import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_parent_roomImage
 import LanternModels.X86_64.lantern_payload_voteImage
+import LanternModels.X86_64.lantern_process_eth1_data_resetImage
+import LanternModels.X86_64.lantern_process_slashings_resetImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
 import LanternModels.X86_64.lantern_produce_differImage
+import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_ptc_atImage
@@ -220,6 +224,7 @@ import LanternModels.X86_64.lantern_xorImage
 import LanternModels.X86_64.lantern_zeroImage
 import LanternModels.X86_64.lantern_zero_deltasImage
 import LanternProofs.X86_64.AddDeltas
+import LanternProofs.X86_64.Ancestor
 import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
 import LanternProofs.X86_64.AppHandle
@@ -257,7 +262,10 @@ import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeServing
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.NodeWindow
+import LanternProofs.X86_64.ProcessEth1DataReset
+import LanternProofs.X86_64.ProcessSlashingsReset
 import LanternProofs.X86_64.ProduceAttBits
+import LanternProofs.X86_64.ProduceInSlashing
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
@@ -286,6 +294,7 @@ import LanternProofs.X86_64.lantern_add_deltas.Equal
 import LanternProofs.X86_64.lantern_add_flag.Equal
 import LanternProofs.X86_64.lantern_all_zero.Equal
 import LanternProofs.X86_64.lantern_all_zero.Execution
+import LanternProofs.X86_64.lantern_ancestor.Equal
 import LanternProofs.X86_64.lantern_api_builder_status.Equal
 import LanternProofs.X86_64.lantern_api_builder_status.Execution
 import LanternProofs.X86_64.lantern_api_builder_status.Placement
@@ -696,6 +705,8 @@ import LanternProofs.X86_64.lantern_payload_vote.Steps
 import LanternProofs.X86_64.lantern_payload_vote.Sum
 import LanternProofs.X86_64.lantern_payload_vote.Verdict
 import LanternProofs.X86_64.lantern_payload_vote.Witness
+import LanternProofs.X86_64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.X86_64.lantern_process_slashings_reset.Equal
 import LanternProofs.X86_64.lantern_produce_att_bits.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Equal
 import LanternProofs.X86_64.lantern_produce_bid_parts.Execution
@@ -705,6 +716,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Replay
 import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
 import LanternProofs.X86_64.lantern_produce_differ.Equal
+import LanternProofs.X86_64.lantern_produce_in_slashing.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal
 import LanternProofs.X86_64.lantern_produce_same_data.Equal
 import LanternProofs.X86_64.lantern_ptc_at.Encode

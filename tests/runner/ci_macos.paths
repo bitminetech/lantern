@@ -14,6 +14,10 @@ node-next-peer-bindings.jsonl
 db-find-bindings.jsonl
 node-custody-bindings.jsonl
 next-fork-epoch-bindings.jsonl
+ancestor-bindings.jsonl
+produce-in-slashing-bindings.jsonl
+process-eth1-data-reset-bindings.jsonl
+process-slashings-reset-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

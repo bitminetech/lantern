@@ -1323,22 +1323,21 @@ SPEC_END process_slashings
 
 /* ---------------------------------------------------------------- Eth1 data, consolidations */
 
-SPEC_FUNCTION process_eth1_data_reset
-    FRAME 32
-    stp     x0, x3, [sp, #16]
-    add     x1, sp, #32
-    bl      lantern_get_current_epoch
-    ldp     x0, x3, [sp, #16]
-    ldr     x9, [sp, #32]
-    add     x9, x9, #1                      /* next_epoch % EPOCHS_PER_ETH1_VOTING_PERIOD == 0 */
-    mov     x10, #EPOCHS_PER_ETH1_VOTING_PERIOD
-    udiv    x11, x9, x10
-    msub    x11, x11, x10, x9
-    cbnz    x11, 1f
-    STQ     xzr, x0, BeaconState_eth1_data_votes + 8
+/* Section 9. Inline the current epoch from the slot. Both preset
+ * moduli are powers of two, so the low bits give the circular index. */
+SPEC_LEAF process_eth1_data_reset
+.if (EPOCHS_PER_ETH1_VOTING_PERIOD & (EPOCHS_PER_ETH1_VOTING_PERIOD - 1)) != 0
+    .error "epoch reset modulus must be a power of two"
+.endif
+    ldr     x9, [x0, #BeaconState_slot]
+    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
+    add     x9, x9, #1
+    and     x9, x9, #(EPOCHS_PER_ETH1_VOTING_PERIOD - 1)
+    cbnz    x9, 1f
+    add     x10, x0, #((BeaconState_eth1_data_votes + 8) >> 12), lsl #12
+    str     xzr, [x10, #((BeaconState_eth1_data_votes + 8) & 4095)]
 1:  str     xzr, [x3]
-    mov     x0, #LANTERN_OK
-    UNFRAME 32
+    RETURN_OK
 SPEC_END process_eth1_data_reset
 
 .if FORK >= FORK_ELECTRA
@@ -1457,20 +1456,21 @@ SPEC_END process_effective_balance_updates
 
 /* ---------------------------------------------------------------- Resets and rotations */
 
-SPEC_FUNCTION process_slashings_reset
-    FRAME 32
-    stp     x0, x3, [sp, #16]
-    add     x1, sp, #32
-    bl      lantern_get_current_epoch
-    ldp     x0, x3, [sp, #16]
-    ldr     x9, [sp, #32]
+/* Section 9. Inline the current epoch from the slot. Both preset
+ * moduli are powers of two, so the low bits give the circular index. */
+SPEC_LEAF process_slashings_reset
+.if (EPOCHS_PER_SLASHINGS_VECTOR & (EPOCHS_PER_SLASHINGS_VECTOR - 1)) != 0
+    .error "epoch reset modulus must be a power of two"
+.endif
+    ldr     x9, [x0, #BeaconState_slot]
+    lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
     add     x9, x9, #1
     and     x9, x9, #(EPOCHS_PER_SLASHINGS_VECTOR - 1)
-    ADDQ    x10, x0, BeaconState_slashings
-    str     xzr, [x10, x9, lsl #3]
+    add     x10, x0, x9, lsl #3
+    add     x10, x10, #(BeaconState_slashings >> 12), lsl #12
+    str     xzr, [x10, #(BeaconState_slashings & 4095)]
     str     xzr, [x3]
-    mov     x0, #LANTERN_OK
-    UNFRAME 32
+    RETURN_OK
 SPEC_END process_slashings_reset
 
 SPEC_FUNCTION process_randao_mixes_reset

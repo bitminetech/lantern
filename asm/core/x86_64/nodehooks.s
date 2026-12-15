@@ -277,8 +277,7 @@ SPEC_FUNCTION node_payload_attributes
     adc     $0, %rdx
     mov     %rbx, %rdi
     mov     NodePrepare_head(%rbp), %rsi
-    mov     $PAYLOAD_STATUS_PENDING, %r9d
-    call    lantern_ancestor
+    ANCESTOR_AT (L + 128 + PREPARE_REQUESTS_ROOM)
     test    %rax, %rax
     jnz     4f                              # an ancestor before the store: no preferences
     NODE    %rcx, %rbx, %rdx
@@ -8064,26 +8063,25 @@ LOCAL_FUNCTION lantern_produce_room
 1:  ret
 END_FUNCTION lantern_produce_room
 
-/*
- * (index rdi, record rsi) -> rax = 1 when the index is in both attestations of the attester
- * slashing whose SSZ bytes follow the draft record rsi, else 0. Uses rcx, rdx, rsi, r8-r11.
- */
+/* Three pointers: validator index, drafted attester slashing, result flag.
+ * Search both SSZ index lists. Write one exactly when both contain the index. */
 LOCAL_FUNCTION lantern_produce_in_slashing
     UNWIND_END_PROLOGUE
+    mov     (%rdi), %rdi
     mov     8(%rsi), %r8                    # its length
     add     $16, %rsi
     cmp     $8, %r8
     jb      9f
     mov     (%rsi), %ecx                    # the attestations: [o1, o2), then [o2, end)
     mov     4(%rsi), %r10d
-    mov     %r10, %rdx
+    mov     %r10, %r9
     xor     %r11d, %r11d
-1:  cmp     %rdx, %rcx
+1:  cmp     %r9, %rcx
     jae     9f
     mov     (%rsi,%rcx), %eax               # its indices, from its offset
     add     %rcx, %rax
 2:  lea     8(%rax), %rcx
-    cmp     %rdx, %rcx
+    cmp     %r9, %rcx
     ja      9f
     cmp     %rdi, (%rsi,%rax)
     je      3f
@@ -8093,11 +8091,13 @@ LOCAL_FUNCTION lantern_produce_in_slashing
     jnz     4f
     mov     $1, %r11d
     mov     %r10, %rcx
-    mov     %r8, %rdx
+    mov     %r8, %r9
     jmp     1b
 4:  mov     $1, %eax
-    ret
+    jmp     5f
 9:  xor     %eax, %eax
+5:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_produce_in_slashing
 
@@ -8223,7 +8223,7 @@ END_FUNCTION lantern_produce_attester_slashings
  * attestations; else 0. rbx the index, rbp a record, r12 the end.
  */
 LOCAL_FUNCTION lantern_produce_slashed
-    ENTER 0
+    ENTER 16
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -8237,10 +8237,12 @@ LOCAL_FUNCTION lantern_produce_slashed
     jmp     3f
 2:  cmp     $GOSSIP_ATTESTER_SLASHING, %rax
     jne     3f
-    mov     %rbx, %rdi
+    mov     %rbx, L(%rsp)
+    lea     L(%rsp), %rdi
     mov     %rbp, %rsi
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_produce_in_slashing
-    test    %rax, %rax
+    cmpq    $0, (L + 8)(%rsp)
     jnz     9f
 3:  mov     8(%rbp), %rax
     add     $(16 + 7), %rax
@@ -8248,9 +8250,9 @@ LOCAL_FUNCTION lantern_produce_slashed
     add     %rax, %rbp
     jmp     1b
 8:  xor     %eax, %eax
-    LEAVE 0
+    LEAVE 16
 9:  mov     $1, %eax
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_slashed
 
 /*

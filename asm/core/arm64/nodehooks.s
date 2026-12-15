@@ -266,8 +266,7 @@ SPEC_FUNCTION node_payload_attributes
     csel    x2, x2, xzr, hs
     mov     x0, x19
     ldr     x1, [x20, #NodePrepare_head]
-    mov     x7, #PAYLOAD_STATUS_PENDING
-    bl      lantern_ancestor
+    ANCESTOR_AT (L + 128 + PREPARE_REQUESTS_ROOM + 16)
     cbnz    x0, 4f                          /* an ancestor before the store: no preferences */
     NODE    x9, x19, x1
     add     x14, sp, #(L + SeenRoot_root)
@@ -7640,17 +7639,17 @@ LOCAL_FUNCTION lantern_produce_room
 1:  ret
 END_FUNCTION lantern_produce_room
 
-/*
- * (index x0, record x1) -> x0 = 1 when the index is in both attestations of the attester
- * slashing whose SSZ bytes follow the draft record x1, else 0. Uses x7, x9-x15.
- */
+/* Three pointers: validator index, drafted attester slashing, result flag.
+ * Search both SSZ index lists. Write one exactly when both contain the index. */
 LOCAL_FUNCTION lantern_produce_in_slashing
     UNWIND_END_PROLOGUE
+    ldr     x0, [x0]
     ldr     x9, [x1, #8]                    /* its length */
     add     x1, x1, #16
     cmp     x9, #8
     b.lo    9f
-    ldp     w10, w11, [x1]                  /* the attestations: [o1, o2), then [o2, end) */
+    ldr     w10, [x1]
+    ldr     w11, [x1, #4]
     mov     x12, x10
     mov     x13, x11
     mov     x7, #0
@@ -7672,9 +7671,11 @@ LOCAL_FUNCTION lantern_produce_in_slashing
     mov     x12, x11
     mov     x13, x9
     b       1b
-4:  mov     x0, #1
-    ret
-9:  mov     x0, #0
+4:  mov     x9, #1
+    b       5f
+9:  mov     x9, #0
+5:  str     x9, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_produce_in_slashing
 
@@ -7792,7 +7793,7 @@ END_FUNCTION lantern_produce_attester_slashings
  * else 0. x19 the index, x20 a record, x21 the end.
  */
 LOCAL_FUNCTION lantern_produce_slashed
-    ENTER 0
+    ENTER 16
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -7807,19 +7808,22 @@ LOCAL_FUNCTION lantern_produce_slashed
     b       3f
 2:  cmp     x9, #GOSSIP_ATTESTER_SLASHING
     b.ne    3f
-    mov     x0, x19
+    str     x19, [sp, #L]
+    add     x0, sp, #L
     mov     x1, x20
+    add     x2, sp, #(L + 8)
     bl      lantern_produce_in_slashing
-    cbnz    x0, 9f
+    ldr     x9, [sp, #(L + 8)]
+    cbnz    x9, 9f
 3:  ldr     x10, [x20, #8]
     add     x10, x10, #(16 + 7)
     and     x10, x10, #~7
     add     x20, x20, x10
     b       1b
 8:  mov     x0, #0
-    LEAVE 0
+    LEAVE 16
 9:  mov     x0, #1
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_produce_slashed
 
 /*
