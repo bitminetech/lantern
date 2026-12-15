@@ -3843,6 +3843,42 @@
           ]
         }
       },
+      "lantern_node_payload_parent": {
+        "contract": "Lantern.Reference.NodePayloadParent",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_payload_parent.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_payload_parent.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_payload_parent.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_payload_parent.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_payload_parent.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_payload_parent.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_payload_parent.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_payload_parent.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_payload_parent.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_payload_parent.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_payload_parent.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_payload_parent.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_payload_parent.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_payload_parent.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_payload_parent.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_payload_parent.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_payload_parent.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_payload_parent.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_payload_parent.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_payload_parent.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_payload_parent.Equal"
+          ]
+        }
+      },
       "lantern_trie_hp": {
         "contract": "Lantern.Reference.TrieHp",
         "x86_64": {

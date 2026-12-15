@@ -157,6 +157,7 @@ import LanternModels.X86_64.lantern_node_next_peerImage
 import LanternModels.X86_64.lantern_node_op_forkImage
 import LanternModels.X86_64.lantern_node_out_countImage
 import LanternModels.X86_64.lantern_node_p2p_leftImage
+import LanternModels.X86_64.lantern_node_payload_parentImage
 import LanternModels.X86_64.lantern_node_peer_roomImage
 import LanternModels.X86_64.lantern_node_peer_servesImage
 import LanternModels.X86_64.lantern_node_pendingImage
@@ -256,6 +257,7 @@ import LanternProofs.X86_64.NodeNewCheckpoint
 import LanternProofs.X86_64.NodeNextPeer
 import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodeP2pLeft
+import LanternProofs.X86_64.NodePayloadParent
 import LanternProofs.X86_64.NodePeerRoom
 import LanternProofs.X86_64.NodePeerServes
 import LanternProofs.X86_64.NodeProposerLookahead
@@ -613,6 +615,7 @@ import LanternProofs.X86_64.lantern_node_next_peer.Equal
 import LanternProofs.X86_64.lantern_node_op_fork.Equal
 import LanternProofs.X86_64.lantern_node_out_count.Equal
 import LanternProofs.X86_64.lantern_node_p2p_left.Equal
+import LanternProofs.X86_64.lantern_node_payload_parent.Equal
 import LanternProofs.X86_64.lantern_node_peer_room.Equal
 import LanternProofs.X86_64.lantern_node_peer_serves.Equal
 import LanternProofs.X86_64.lantern_node_pending.Body

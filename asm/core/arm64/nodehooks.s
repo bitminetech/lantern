@@ -1032,25 +1032,26 @@ SPEC_END node_ptc_duties
  * (state, out) -> status: the block number and hash of the state's latest_execution_payload_header
  * (node.md, lantern_node_payload_parent). Gloas states have no such header.
  */
-SPEC_FUNCTION node_payload_parent
-    ENTER 0
+SPEC_LEAF node_payload_parent
 .if FORK < FORK_BELLATRIX || FORK >= FORK_GLOAS
     mov     x0, #LANTERN_INVALID_EVENT
+    ret
 .else
-    mov     x9, x1
-    LDQ     x10, x0, BeaconState_latest_execution_payload_header   /* the header value in its part */
-    add     x11, x0, x10
-    MOVQ    x10, ExecutionPayloadHeader_block_number
-    ldr     x10, [x11, x10]
-    str     x10, [x9]
-    MOVQ    x10, ExecutionPayloadHeader_block_hash
-    add     x1, x11, x10
-    add     x0, x9, #8
-    mov     x2, #32
-    bl      lantern_copy
-    mov     x0, #LANTERN_OK
+    add     x10, x0, #(BeaconState_latest_execution_payload_header >> 12), lsl #12
+    ldr     x9, [x10, #(BeaconState_latest_execution_payload_header & 4095)]
+    add     x10, x0, x9
+    ldr     x9, [x10, #ExecutionPayloadHeader_block_number]
+    str     x9, [x1, #0]
+    ldr     x9, [x10, #(ExecutionPayloadHeader_block_hash + 0)]
+    str     x9, [x1, #8]
+    ldr     x9, [x10, #(ExecutionPayloadHeader_block_hash + 8)]
+    str     x9, [x1, #16]
+    ldr     x9, [x10, #(ExecutionPayloadHeader_block_hash + 16)]
+    str     x9, [x1, #24]
+    ldr     x9, [x10, #(ExecutionPayloadHeader_block_hash + 24)]
+    str     x9, [x1, #32]
+    RETURN_OK
 .endif
-    LEAVE 0
 SPEC_END node_payload_parent
 
 /*
