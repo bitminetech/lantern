@@ -6604,7 +6604,7 @@ lantern_node_eth1_block_add(block)
 
 - The block joins `eth1_blocks` after the highest or before the lowest (node.md, the eth1 follower).
 - Its deposit count and root are those of the last `eth1_counts` entry at or below its number.
-- If the follow reach overflows, keep the inserted block and skip pruning the queue.
+- If the voting period timestamp or the follow reach overflows, keep the inserted block and skip pruning the queue.
 
 ### Function never
 
@@ -6612,7 +6612,7 @@ lantern_node_eth1_block_add(block)
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -6693,7 +6693,7 @@ lantern_node_eth1_next() -> sent
 ### Function does
 
 - With `eth1_state` 1: the latest block when its poll is due, else the logs up to the follow head, else a block of the window (node.md, the eth1 follower).
-- Returns 1 when a call went, else 0. If computing the follow reach overflows, return 0 without requesting an older block.
+- Returns 1 when a call went, else 0. If computing the voting period timestamp or the follow reach overflows, return 0 without requesting an older block.
 
 ### Function never
 
@@ -6701,7 +6701,7 @@ lantern_node_eth1_next() -> sent
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 
 ### ABI
 
@@ -6712,35 +6712,67 @@ lantern_node_eth1_next() -> sent
 
 ## Function `lantern_node_eth1_period`
 
-The start of the voting period of the store's slot.
+Computes the start of the store slot’s voting period in whole seconds.
 
 ### Signature
 
 ```
-lantern_node_eth1_period() -> seconds
+lantern_node_eth1_period(slot, duration_ms, genesis_ms, seconds) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `slot` | input | pointer to the current store slot |
+| `duration_ms` | input | pointer to the configured slot duration in milliseconds |
+| `genesis_ms` | input | pointer to the stored genesis timestamp in milliseconds |
+| `seconds` | output | pointer to the voting period start in seconds |
+
+### Returns
+
+- `LANTERN_OK` (0) when the period timestamp in milliseconds fits in 64 bits.
+- `LANTERN_INVALID_OVERFLOW` (4) if the product or the sum overflows. The output remains unchanged.
+
+### Caller must
+
+- Supply a non-wrapping, 8-byte aligned little-endian u64 for each argument. Keep the three inputs readable and the output writable until return. Synchronize conflicting accesses.
+- Keep the output disjoint from all inputs, code and constants. Keep all arguments separate from the callee stack. All addresses, the preset and all inputs are public.
+- Check the status before reading the output. The two follower callers compute the store slot first, then reuse the first restored spill word for the result.
 
 ### Function does
 
-- Returns voting_period_start_time of phase0 for the store's slot, in seconds.
+- Round the slot down to a multiple of 2,048 on mainnet or 32 on minimal. Multiply by the slot duration and add the genesis timestamp with checked unsigned arithmetic. Divide by 1,000, rounding down.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_eth1_period`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x11; rax, rcx, rdx; a0, a7, t0 to t2.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
+- Pointers arrive in the order shown in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rdx, r8 and r9 on x86-64, x0 and x9 through x12 on ARM64, and a0 and t0 through t3 on RISC-V. The first return register holds the status.
+
+### Reference
+
+- [`NodeEth1Period.spec`](../../lean/Reference/LanternReference/NodeEth1Period.lean) uses ETHLIB checked arithmetic and conversion to seconds. The `voting_exact` theorem proves agreement with pinned ETHLIB’s [`votingPeriodStartTime`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/HonestProposer.lean#L136) given its conversion of the state’s genesis time to milliseconds.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_eth1_period/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_eth1_period/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_eth1_period/Statement.lean) cover status, output, frame, stack, return convention, accesses, effects and termination. Separate theorems establish non-vacuity and equality of traces for equal public inputs and placement.
+- The loader must preserve checked code, mappings and ISA profile. [Linked-code checks](../../tests/runner/check_node_eth1_period_linked.py) verify the leaf and both call sites. The [vector runner](../../tests/runner/node_eth1_period.c) checks success and both overflow conditions with protected input and guarded output.
 
 ## Function `lantern_node_eth1_reach`
 

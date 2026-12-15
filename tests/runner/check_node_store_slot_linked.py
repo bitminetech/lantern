@@ -48,7 +48,7 @@ node_attnets node_subnets_want node_syncnets_want
 node_custody_due node_message_bytes node_message_run node_status_refresh
 node_sidecar_retry node_envelope_fetch node_notice node_run_vote node_api_view
 node_api_rewards_state node_api_state node_proposer_put node_registration_put
-node_eth1_check_due node_eth1_period metrics_node
+node_eth1_check_due node_eth1_next node_eth1_block_add metrics_node
 """.split()
 
 
