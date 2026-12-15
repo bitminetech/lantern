@@ -81,6 +81,7 @@ import LanternModels.ARM64.lantern_find_nodeImage
 import LanternModels.ARM64.lantern_find_pubkeyImage
 import LanternModels.ARM64.lantern_get_active_validator_indicesImage
 import LanternModels.ARM64.lantern_get_balance_after_withdrawalsImage
+import LanternModels.ARM64.lantern_get_balance_churn_limitImage
 import LanternModels.ARM64.lantern_get_blob_parametersImage
 import LanternModels.ARM64.lantern_get_block_rootImage
 import LanternModels.ARM64.lantern_get_block_root_at_slotImage
@@ -90,6 +91,7 @@ import LanternModels.ARM64.lantern_get_committee_indicesImage
 import LanternModels.ARM64.lantern_get_current_epochImage
 import LanternModels.ARM64.lantern_get_current_slotImage
 import LanternModels.ARM64.lantern_get_current_store_epochImage
+import LanternModels.ARM64.lantern_get_exit_churn_limitImage
 import LanternModels.ARM64.lantern_get_finality_delayImage
 import LanternModels.ARM64.lantern_get_index_for_new_builderImage
 import LanternModels.ARM64.lantern_get_index_for_new_validatorImage
@@ -265,6 +267,18 @@ import LanternProofs.ARM64.AppLineU64
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppPath
 import LanternProofs.ARM64.AppSpace
+import LanternProofs.ARM64.BalanceChurn.Compute
+import LanternProofs.ARM64.BalanceChurn.Enter
+import LanternProofs.ARM64.BalanceChurn.Epilogue
+import LanternProofs.ARM64.BalanceChurn.Equal
+import LanternProofs.ARM64.BalanceChurn.Invoke
+import LanternProofs.ARM64.BalanceChurn.Load
+import LanternProofs.ARM64.BalanceChurn.Pre
+import LanternProofs.ARM64.BalanceChurn.Program
+import LanternProofs.ARM64.BalanceChurn.Return
+import LanternProofs.ARM64.BalanceChurn.Steps
+import LanternProofs.ARM64.BalanceChurn.Trace
+import LanternProofs.ARM64.BalanceChurn.Witness
 import LanternProofs.ARM64.CommitteeFind
 import LanternProofs.ARM64.CommitteeFraction
 import LanternProofs.ARM64.ConcatWithdrawals
@@ -510,6 +524,7 @@ import LanternProofs.ARM64.lantern_find_node.Equal
 import LanternProofs.ARM64.lantern_find_pubkey.Equal
 import LanternProofs.ARM64.lantern_get_active_validator_indices.Equal
 import LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal
+import LanternProofs.ARM64.lantern_get_balance_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_blob_parameters.Equal
 import LanternProofs.ARM64.lantern_get_block_root.Equal
 import LanternProofs.ARM64.lantern_get_block_root_at_slot.Equal
@@ -519,6 +534,7 @@ import LanternProofs.ARM64.lantern_get_committee_indices.Equal
 import LanternProofs.ARM64.lantern_get_current_epoch.Equal
 import LanternProofs.ARM64.lantern_get_current_slot.Equal
 import LanternProofs.ARM64.lantern_get_current_store_epoch.Equal
+import LanternProofs.ARM64.lantern_get_exit_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_finality_delay.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_builder.Equal
 import LanternProofs.ARM64.lantern_get_index_for_new_validator.Equal
@@ -531,6 +547,7 @@ import LanternProofs.ARM64.lantern_get_randao_mix.Equal
 import LanternProofs.ARM64.lantern_get_seed.Equal
 import LanternProofs.ARM64.lantern_get_seed.Linked
 import LanternProofs.ARM64.lantern_get_set_bit_count.Equal
+import LanternProofs.ARM64.lantern_get_total_active_balance.Control
 import LanternProofs.ARM64.lantern_get_total_active_balance.Equal
 import LanternProofs.ARM64.lantern_get_total_balance.Equal
 import LanternProofs.ARM64.lantern_get_validator_activation_churn_limit.Equal

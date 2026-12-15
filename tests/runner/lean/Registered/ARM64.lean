@@ -232,6 +232,10 @@ import Registered.ARM64.lantern_app_path.Statement
 import Registered.ARM64.lantern_app_path.Axioms
 import Registered.ARM64.lantern_app_db_file.Statement
 import Registered.ARM64.lantern_app_db_file.Axioms
+import Registered.ARM64.lantern_get_balance_churn_limit.Statement
+import Registered.ARM64.lantern_get_balance_churn_limit.Axioms
+import Registered.ARM64.lantern_get_exit_churn_limit.Statement
+import Registered.ARM64.lantern_get_exit_churn_limit.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

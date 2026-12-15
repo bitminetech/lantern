@@ -1,0 +1,72 @@
+import LanternProofs.X86_64.BalanceChurn.Resume
+
+namespace Lantern.Proofs.X86_64.BalanceChurn
+
+open X86
+open Lantern.Models
+open Lantern.Models.X86_64
+open Lantern.Reference
+open Lantern.Reference.BalanceChurn
+open Lantern.Contract
+open Lantern.Proofs.X86_64.Contract
+open Lantern.Proofs.X86_64.Helpers
+open Lantern.Proofs.X86_64.Helpers.Mem
+
+
+variable {k : Kind} {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+    {l : Site} {s t f g : Cpu}
+
+set_option linter.constructorNameAsVariable false in
+set_option maxHeartbeats 400000 in
+theorem invoke (h : Layout k e a l) (v : Valid k e m a) (ent : Entry k m a)
+    (pre : Pre e a l s) : ∃ t tr, Invocation e m a l s t tr := by
+  have inp := inputEq v ent pre
+  have en := inp.enter ent.balance (tmpSlot h v ent)
+  have same : Lantern.Reference.BalanceCall.Inputs m s.mem.read (args e a) :=
+    shifted h v ent (fun p hp =>
+      ((pre.outside p (fun st => (v.stackApart p st).2.1 (.inl hp))).trans (v.memory p)).symm)
+  have link : lantern_get_total_active_balance.LinkedAt (child e l s) (args e a).preset l.epoch l.slot := by
+    change lantern_get_total_active_balance.LinkedAt _ a.preset _ _
+    rw [← h.preset]
+    exact h.link
+  have cp : lantern_get_total_active_balance.HasCalleePreset (child e l s) (args e a).preset :=
+    ⟨rfl,rfl,rfl,l.epoch,l.slot,link⟩
+  have incl : ∀ p, stack (child e l s) p → stack e p := fun p hp => (childStack h v pre.sp p hp).1
+  obtain ⟨t,tr,run,closed,pcs,live,len,res,unch,ret,rd,wr,callsEq,bound,_⟩ :=
+    lantern_get_total_active_balance.evalIn (child e l s) e incl s.mem.read (args e a) (enter h v ent pre) rfl cp en l.epoch l.slot link
+  have write : dataBytes e true (obs s tr) = [] := by
+    refine wr.trans ?_
+    split
+    · rfl
+    · change visible e (addr (tmp e)) = []
+      have eq : addr (tmp e) = rsp e - 24#64 := by
+        simp only [tmp,slot,addr,BitVec.ofNat_toNat,BitVec.setWidth_eq]
+      rw [eq]
+      exact masked h v 24 (by decide)
+  have pcEq := lantern_get_total_active_balance.pcs_congr same l.callee l.epoch l.slot
+  have step : tr.length ≤ lantern_get_total_active_balance.stepBound m a.toBalance := by
+    unfold lantern_get_total_active_balance.stepBound
+    rw [inp.count]
+    change tr.length ≤ 44 + 10 * Lantern.Reference.GetTotalActiveBalance.validatorsCount s.mem.read (args e a) at len
+    exact len
+  with_reducible
+    simp only [Lantern.Reference.GetTotalActiveBalance.spec,args] at res unch
+  have one : (t.regs.get .rax).toNat = Lantern.Reference.BalanceCall.status m a.toBalance ∧
+      ((t.regs.get .rax).toNat = Status.OK → HoldsU64 t.mem.read (tmp e) (Lantern.Reference.GetTotalActiveBalance.expectedTotalActiveBalance m a.toBalance)) := by
+    with_reducible exact inp.returned (f := t.mem.read) (tmp := tmp e) (code := (t.regs.get .rax).toNat) res
+  refine ⟨t,tr,⟨run_mono (subFetch h s) run,rd.trans (readsEq (e := e) same).symm,write,callsEq,liftBound pre bound⟩,
+    closed,pcs.trans pcEq.symm,step,live,?_,ret.2.2.2,?_,?_,?_,?_,?_,?_,one.1,one.2⟩
+  · have retPC : t.rip = s.mem.readSize .q (s.regs.get .rsp) := ret.1
+    rw [retPC,pre.sp,pre.ret]
+  · have sp : t.regs.get .rsp = s.regs.get .rsp + 8 := ret.2.1
+    rw [sp,pre.sp]; bv_omega
+  · exact fun g hg => (ret.2.2.1 g hg).trans (pre.saved g hg)
+  · exact fun p ns => (unch p (fun hp => ns (slotIn h v 24 (by decide) p hp))
+      (fun sc => ns (incl _ sc))).trans (pre.outside _ ns)
+  · exact (restore h v pre (t := t) unch 40 (.inr (.inr rfl))).trans pre.cfg
+  · exact (restore h v pre (t := t) unch 32 (.inr (.inl rfl))).trans pre.out
+  · have rest := restore h v pre (t := t) unch 0 (.inl rfl)
+    rw [show BitVec.ofNat 64 0 = 0#64 from rfl,BitVec.sub_zero] at rest
+    exact rest.trans pre.caller
+
+end Lantern.Proofs.X86_64.BalanceChurn

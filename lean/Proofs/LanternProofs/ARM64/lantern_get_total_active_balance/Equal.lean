@@ -3248,22 +3248,74 @@ def fullReads (m : Lantern.Reference.Memory) (a : Args) : List DataAccess :=
 
 private theorem bv_sub_24_8 (sp : BitVec 64) : sp - 24#64 + 8#64 = sp - 16#64 := by bv_omega
 
+
+theorem observedReads (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env)
+    (hent : spec.entry m a) :
+    ∀ p ∈ ((fullReads m a).flatMap DataAccess.addresses).filter
+      (fun p => !decide (Contract.stack e p) && !decide (image e p)), spec.readable m a p := by
+  have hstate_fit : Fits a.state (beaconStateMinBytes a.preset) := hent.2.1
+  have hfit_part : Fits (a.state + validatorsPartOffset m a) (validatorMemBytes * validatorsCount m a) := hent.2.2.2.2.1
+  have hscr_buf : ScratchBuffer m a.scratch := hent.2.2.2.2.2.1
+  have hfit_scr8 : Fits a.scratch 8 := by
+    have := hscr_buf.2.1; have := hscr_buf.2.2; unfold Fits at *; omega
+  have hprefix_reads_subset : ∀ p ∈
+      (([⟨false, addr (a.state + 48), 8⟩, ⟨false, addr a.scratch, 8⟩,
+         ⟨false, addr (a.state + validatorsOffset a.preset), 8⟩,
+         ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩].flatMap DataAccess.addresses).filter
+        (fun p => !decide (Contract.stack e p) && !decide (image e p))),
+      spec.readable m a p := by
+    intro p hp
+    simp only [List.mem_filter, List.mem_flatMap] at hp
+    rcases hp with ⟨⟨da, hda, hp⟩, _⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hda
+    rcases hda with rfl | rfl | rfl | rfl
+    · simp only [DataAccess.addresses, List.mem_map, List.mem_range] at hp
+      rcases hp with ⟨j, hj, rfl⟩
+      rw [addr_add_uncond a.state 48]
+      exact Or.inl (within_state_field a hstate_fit (state_min_ge_vo_vc a.preset).1 j hj)
+    · simp only [DataAccess.addresses, List.mem_map, List.mem_range] at hp
+      rcases hp with ⟨j, hj, rfl⟩
+      refine Or.inr (Or.inr ?_)
+      unfold Within addr; rw [← BitVec.ofNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hfit_scr8; omega)]; omega
+    · simp only [DataAccess.addresses, List.mem_map, List.mem_range] at hp
+      rcases hp with ⟨j, hj, rfl⟩
+      rw [addr_add_uncond a.state (validatorsOffset a.preset)]
+      exact Or.inl (within_state_field a hstate_fit (state_min_ge_vo_vc a.preset).2.1 j hj)
+    · simp only [DataAccess.addresses, List.mem_map, List.mem_range] at hp
+      rcases hp with ⟨j, hj, rfl⟩
+      rw [addr_add_uncond a.state (validatorsCountOffset a.preset)]
+      exact Or.inl (within_state_field a hstate_fit (state_min_ge_vo_vc a.preset).2.2 j hj)
+
+  intro p hp
+  by_cases hsmall : scratchSize m a < requiredScratchSize m a
+  · simp only [fullReads, hsmall, ite_true, List.append_nil] at hp
+    exact hprefix_reads_subset p hp
+  simp only [fullReads,hsmall,ite_false,List.flatMap_append,List.filter_append,List.mem_append] at hp
+  rcases hp with hp|hp
+  · exact hprefix_reads_subset p hp
+  · simp only [List.mem_filter,List.mem_flatMap] at hp
+    rcases hp with ⟨⟨da,hda,hp⟩,_⟩
+    exact loopReads_reads_subset m a (checkedVisits m a 0 0 (validatorsCount m a)) 0 da
+      (by simp; exact checkedVisits_le m a 0 0 _) hfit_part hda p hp
+
+/- The same execution observed from an enclosing caller's frame. -/
 set_option maxHeartbeats 4200000 in
-theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+theorem evalIn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a)
-    (c1Base c3Base : BitVec 64) (link : LinkedAt e a.preset c1Base c3Base) :
+    (c1Base c3Base : BitVec 64) (link : LinkedAt e a.preset c1Base c3Base)
+    (viewer : Contract.Env) (incl : ∀ p, Contract.stack e p → Contract.stack viewer p) :
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 e.state f evs ∧
       evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
         (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
         (checkedVisits m a 0 0 (validatorsCount m a)) ∧
-      dataBytes e false evs =
+      dataBytes viewer false evs =
         ((fullReads m a).flatMap DataAccess.addresses).filter
-          (fun p => !decide (Contract.stack e p) && !decide (image e p)) ∧
-      dataBytes e true evs =
+          (fun p => !decide (Contract.stack viewer p) && !decide (image viewer p)) ∧
+      dataBytes viewer true evs =
         (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
          else ((DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
-           fun p => !decide (Contract.stack e p) && !decide (image e p))) ∧
+           fun p => !decide (Contract.stack viewer p) && !decide (image viewer p))) ∧
       calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
       evs.length =
         (if scratchSize m a < requiredScratchSize m a then
@@ -3272,7 +3324,9 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
           (match a.preset with | .mainnet => 34 | .minimal => 30) +
             11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9)) ∧
       spec.Guarantees .arm64 stepBound (Contract.stack e) m a (project e f evs) ∧
-      Returned e f := by
+      Returned e f ∧
+      (∀ p, f.mem.perm p = e.state.mem.perm p) ∧
+      (∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false) := by
   rcases hadm with ⟨⟨_, hadm⟩, hPreset, _⟩
   rcases hPreset with ⟨hText, hEo, hMkEv, _⟩
   rcases link with ⟨hProg,
@@ -4296,30 +4350,30 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
   have hevc2_acc : (e.mkEvent sAddReq sc2).accesses = [] := by rw [hMkEv]; rfl
   have hevc3_acc : (e.mkEvent sCmpScr sc3).accesses = [] := by rw [hMkEv]; rfl
   have hevc4_acc : (e.mkEvent sBccSmall sc4).accesses = [] := by rw [hMkEv]; rfl
-  have hin_stk : ∀ (addr : BitVec 64), (∀ j < 8, Contract.stack e (addr + BitVec.ofNat 64 j)) →
-      (DataAccess.addresses ⟨true, addr, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p)) = [] ∧
-      (DataAccess.addresses ⟨false, addr, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p)) = [] := by
+  have hin_stk (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) : ∀ (addr : BitVec 64), (∀ j < 8, Contract.stack e (addr + BitVec.ofNat 64 j)) →
+      (DataAccess.addresses ⟨true, addr, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p)) = [] ∧
+      (DataAccess.addresses ⟨false, addr, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p)) = [] := by
     intro addr haddr
     have hempty : ∀ w : Bool,
-        (DataAccess.addresses ⟨w, addr, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p)) = [] := by
+        (DataAccess.addresses ⟨w, addr, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p)) = [] := by
       intro w; rw [List.filter_eq_nil_iff]; intro p hp
       simp only [DataAccess.addresses, List.mem_map, List.mem_range] at hp
-      rcases hp with ⟨j, hj, rfl⟩; simp [haddr j hj]
+      rcases hp with ⟨j, hj, rfl⟩; simp [cover _ (haddr j hj)]
     exact ⟨hempty true, hempty false⟩
-  have hstk_drop_c1_r :
-      ((DataAccess.addresses ⟨false, s6.sp - 16#64, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p))) = [] ∧
-      ((DataAccess.addresses ⟨false, s6.sp - 8#64, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p))) = [] := by
+  have hstk_drop_c1_r (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) :
+      ((DataAccess.addresses ⟨false, s6.sp - 16#64, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p))) = [] ∧
+      ((DataAccess.addresses ⟨false, s6.sp - 8#64, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p))) = [] := by
     refine ⟨?_, ?_⟩
-    · rw [hs6_sp, bv_sub48_sub16]; exact (hin_stk _ (hstackIn8 64 (by omega) (by omega))).2
-    · rw [hs6_sp, bv_sub48_sub8]; exact (hin_stk _ (hstackIn8 56 (by omega) (by omega))).2
-  have hstk_drop_c1_w :
-      ((DataAccess.addresses ⟨true, s6.sp - 16#64, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p))) = [] ∧
-      ((DataAccess.addresses ⟨true, s6.sp - 8#64, 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p))) = [] ∧
-      ((DataAccess.addresses ⟨true, s6.readReg64 (argReg 1), 8⟩).filter (fun p => !decide (Contract.stack e p) && !decide (image e p))) = [] := by
+    · rw [hs6_sp, bv_sub48_sub16]; exact (hin_stk obs cover _ (hstackIn8 64 (by omega) (by omega))).2
+    · rw [hs6_sp, bv_sub48_sub8]; exact (hin_stk obs cover _ (hstackIn8 56 (by omega) (by omega))).2
+  have hstk_drop_c1_w (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) :
+      ((DataAccess.addresses ⟨true, s6.sp - 16#64, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p))) = [] ∧
+      ((DataAccess.addresses ⟨true, s6.sp - 8#64, 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p))) = [] ∧
+      ((DataAccess.addresses ⟨true, s6.readReg64 (argReg 1), 8⟩).filter (fun p => !decide (Contract.stack obs p) && !decide (image obs p))) = [] := by
     refine ⟨?_, ?_, ?_⟩
-    · rw [hs6_sp, bv_sub48_sub16]; exact (hin_stk _ (hstackIn8 64 (by omega) (by omega))).1
-    · rw [hs6_sp, bv_sub48_sub8]; exact (hin_stk _ (hstackIn8 56 (by omega) (by omega))).1
-    · rw [hs6_x1]; exact (hin_stk _ (hstackIn8 8 (by omega) (by omega))).1
+    · rw [hs6_sp, bv_sub48_sub16]; exact (hin_stk obs cover _ (hstackIn8 64 (by omega) (by omega))).1
+    · rw [hs6_sp, bv_sub48_sub8]; exact (hin_stk obs cover _ (hstackIn8 56 (by omega) (by omega))).1
+    · rw [hs6_x1]; exact (hin_stk obs cover _ (hstackIn8 8 (by omega) (by omega))).1
   have hc1_stk : ∀ ev' ∈ evsC1, (e.state.sp - ev'.low).toNat ≤ 64 := by
     intro ev' hev'
     have hsu16 : Contract.stackUse eC1 evsC1 ≤ 16 := by
@@ -4488,9 +4542,9 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
       dsimp only [evs]
       simp only [List.length_append, List.length_cons, List.length_nil, hc1_len, hlenPre, hlenTail]
       cases a.preset <;> simp <;> omega
-    have hreads : dataBytes e false evs =
+    have hreadsFor (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) : dataBytes obs false evs =
         ((fullReads m a).flatMap DataAccess.addresses).filter
-          (fun p => !decide (Contract.stack e p) && !decide (image e p)) := by
+          (fun p => !decide (Contract.stack obs p) && !decide (image obs p)) := by
       unfold dataBytes; dsimp only [evs]
       simp only [List.flatMap_append, List.filter_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
       have hf5_acc : (e.mkEvent i5 s5).accesses = [] := by rw [hMkEv]; rfl
@@ -4499,11 +4553,11 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
       simp only [List.filter_cons, List.filter_nil, show (true == false) = false from rfl,
         Bool.false_eq_true, beq_self_eq_true, ite_true, ite_false, List.nil_append, List.append_nil,
         List.flatMap_cons, List.flatMap_nil, List.filter_append]
-      rw [hstk_drop_c1_r.1, hstk_drop_c1_r.2,
-        (hin_stk _ (hstackIn8 24 (by omega) (by omega))).2, (hin_stk _ (hstackIn8 16 (by omega) (by omega))).2,
-        (hin_stk _ (hstackIn8 48 (by omega) (by omega))).2, (hin_stk _ (hstackIn8 40 (by omega) (by omega))).2]
+      rw [(hstk_drop_c1_r obs cover).1, (hstk_drop_c1_r obs cover).2,
+        (hin_stk obs cover _ (hstackIn8 24 (by omega) (by omega))).2, (hin_stk obs cover _ (hstackIn8 16 (by omega) (by omega))).2,
+        (hin_stk obs cover _ (hstackIn8 48 (by omega) (by omega))).2, (hin_stk obs cover _ (hstackIn8 40 (by omega) (by omega))).2]
       simp [fullReads, hsmall, List.flatMap_cons]
-    have hwrites : dataBytes e true evs = [] := by
+    have hwritesFor (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) : dataBytes obs true evs = [] := by
       unfold dataBytes; dsimp only [evs]
       simp only [List.flatMap_append, List.filter_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
       have hf5_acc : (e.mkEvent i5 s5).accesses = [] := by rw [hMkEv]; rfl
@@ -4512,10 +4566,12 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
       simp only [List.filter_cons, List.filter_nil, show (false == true) = false from rfl,
         Bool.false_eq_true, beq_self_eq_true, ite_true, ite_false, List.nil_append, List.append_nil,
         List.flatMap_cons, List.flatMap_nil, List.filter_append]
-      rw [(hin_stk _ (hstackIn8 48 (by omega) (by omega))).1, (hin_stk _ (hstackIn8 40 (by omega) (by omega))).1,
-        (hin_stk _ (hstackIn8 32 (by omega) (by omega))).1, (hin_stk _ (hstackIn8 24 (by omega) (by omega))).1,
-        (hin_stk _ (hstackIn8 16 (by omega) (by omega))).1, hstk_drop_c1_w.1, hstk_drop_c1_w.2.1, hstk_drop_c1_w.2.2]
+      rw [(hin_stk obs cover _ (hstackIn8 48 (by omega) (by omega))).1, (hin_stk obs cover _ (hstackIn8 40 (by omega) (by omega))).1,
+        (hin_stk obs cover _ (hstackIn8 32 (by omega) (by omega))).1, (hin_stk obs cover _ (hstackIn8 24 (by omega) (by omega))).1,
+        (hin_stk obs cover _ (hstackIn8 16 (by omega) (by omega))).1, (hstk_drop_c1_w obs cover).1, (hstk_drop_c1_w obs cover).2.1, (hstk_drop_c1_w obs cover).2.2]
       simp
+    have hreads := hreadsFor e (fun _ hp => hp)
+    have hwrites := hwritesFor e (fun _ hp => hp)
     have hcalls : calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] := by
       have hcallsTail' : evsTail.filterMap (fun ev => ev.target.map e.calleeName) = [] := hcallsTail
       unfold calls; dsimp only [evs]
@@ -4554,8 +4610,10 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
         steps := by
           simp only [project, hlen, stepBound]
           cases a.preset <;> simp <;> omega }
-    exact ⟨f, evs, hwalk, hpcs, hreads, by simp [hwrites, hsmall], hcalls, by simp [hlen, hsmall], hG,
-      ⟨hf_pc, hf_sp, hf_cs, hf_x18⟩⟩
+    exact ⟨f, evs, hwalk, hpcs, hreadsFor viewer incl, by simp [hwritesFor viewer incl, hsmall], hcalls, by simp [hlen, hsmall], hG,
+      ⟨hf_pc, hf_sp, hf_cs, hf_x18⟩,
+      by rw [hf_mem,hsc5_mem]; exact hfc1_perm,
+      by rw [hf_mem,hsc5_mem]; exact hfc1_lazy⟩
   · -- Non-error branch: `b.cc +0x6c` NOT taken -> `chkBase a.preset + 5`
     have hlarge : requiredScratchSize m a ≤ scratchSize m a := Nat.le_of_not_lt hsmall
     have hsc5_pc : sc5.pc = e.base + BitVec.ofNat 64 (4 * (chkBase a.preset + 5)) := by
@@ -4754,13 +4812,13 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
           evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
             (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
             (checkedVisits m a 0 0 (validatorsCount m a)) ∧
-          dataBytes e false evs =
+          dataBytes viewer false evs =
             ((fullReads m a).flatMap DataAccess.addresses).filter
-              (fun p => !decide (Contract.stack e p) && !decide (image e p)) ∧
-          dataBytes e true evs =
+              (fun p => !decide (Contract.stack viewer p) && !decide (image viewer p)) ∧
+          dataBytes viewer true evs =
             (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
              else ((DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
-               fun p => !decide (Contract.stack e p) && !decide (image e p))) ∧
+               fun p => !decide (Contract.stack viewer p) && !decide (image viewer p))) ∧
           calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
           evs.length =
             (if scratchSize m a < requiredScratchSize m a then
@@ -4769,7 +4827,9 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
               (match a.preset with | .mainnet => 34 | .minimal => 30) +
             11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9)) ∧
           spec.Guarantees .arm64 stepBound (Contract.stack e) m a (project e f evs) ∧
-          Returned e f := by
+          Returned e f ∧
+      (∀ p, f.mem.perm p = e.state.mem.perm p) ∧
+      (∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false) := by
       intro fFinal evsLoopTail hwLT hlenLT hpcLT hwLT_acc hrLT_acc hcallsLT hstkLT
         hf_mem hf_run hf_pc hf_sp hf_cs hf_x18 hf_x0
       let evsTail := [e.mkEvent sLdrEpoch sc5, e.mkEvent sMovzAcc sc6, e.mkEvent sCbzEmpty sc7] ++ evsLoopTail
@@ -4790,9 +4850,9 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
         dsimp only [evs, evsTail]
         simp only [List.length_append, List.length_cons, List.length_nil, hc1_len, hlenPre, hlenLT]
         cases a.preset <;> simp <;> omega
-      have hreads : dataBytes e false evs =
+      have hreadsFor (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) : dataBytes obs false evs =
           ((fullReads m a).flatMap DataAccess.addresses).filter
-            (fun p => !decide (Contract.stack e p) && !decide (image e p)) := by
+            (fun p => !decide (Contract.stack obs p) && !decide (image obs p)) := by
         unfold dataBytes; dsimp only [evs, evsTail]
         simp only [List.flatMap_append, List.filter_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
         have hf5_acc : (e.mkEvent i5 s5).accesses = [] := by rw [hMkEv]; rfl
@@ -4804,16 +4864,16 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
           simp only [hOv, ↓reduceIte, List.filter_cons, List.filter_nil, show (true == false) = false from rfl,
             Bool.false_eq_true, beq_self_eq_true, List.nil_append, List.append_nil,
             List.flatMap_cons, List.flatMap_nil, List.flatMap_append, List.filter_append]
-          rw [hstk_drop_c1_r.1, hstk_drop_c1_r.2,
-            (hin_stk _ (hstackIn8 24 (by omega) (by omega))).2, (hin_stk _ (hstackIn8 16 (by omega) (by omega))).2,
-            (hin_stk _ (hstackIn8 8 (by omega) (by omega))).2,
-            (hin_stk _ (hstackIn8 48 (by omega) (by omega))).2, (hin_stk _ (hstackIn8 40 (by omega) (by omega))).2]
+          rw [(hstk_drop_c1_r obs cover).1, (hstk_drop_c1_r obs cover).2,
+            (hin_stk obs cover _ (hstackIn8 24 (by omega) (by omega))).2, (hin_stk obs cover _ (hstackIn8 16 (by omega) (by omega))).2,
+            (hin_stk obs cover _ (hstackIn8 8 (by omega) (by omega))).2,
+            (hin_stk obs cover _ (hstackIn8 48 (by omega) (by omega))).2, (hin_stk obs cover _ (hstackIn8 40 (by omega) (by omega))).2]
         · simp [fullReads, hsmall, List.flatMap_cons, List.filter_append]
-        · rw [(hin_stk _ (hstackIn8 32 (by omega) (by omega))).2]
+        · rw [(hin_stk obs cover _ (hstackIn8 32 (by omega) (by omega))).2]
           simp [fullReads, hsmall, List.flatMap_cons, List.filter_append]
-      have hwrites : dataBytes e true evs =
+      have hwritesFor (obs : Contract.Env) (cover : ∀ p, Contract.stack e p → Contract.stack obs p) : dataBytes obs true evs =
           (if overflows m a then [] else ((DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
-            fun p => !decide (Contract.stack e p) && !decide (image e p))) := by
+            fun p => !decide (Contract.stack obs p) && !decide (image obs p))) := by
         unfold dataBytes; dsimp only [evs, evsTail]
         simp only [List.flatMap_append, List.filter_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
         have hf5_acc : (e.mkEvent i5 s5).accesses = [] := by rw [hMkEv]; rfl
@@ -4823,10 +4883,12 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
         simp only [List.filter_cons, List.filter_nil, show (false == true) = false from rfl,
           Bool.false_eq_true, beq_self_eq_true, ite_true, ite_false, List.nil_append, List.append_nil,
           List.flatMap_cons, List.flatMap_nil, List.filter_append]
-        rw [(hin_stk _ (hstackIn8 48 (by omega) (by omega))).1, (hin_stk _ (hstackIn8 40 (by omega) (by omega))).1,
-          (hin_stk _ (hstackIn8 32 (by omega) (by omega))).1, (hin_stk _ (hstackIn8 24 (by omega) (by omega))).1,
-          (hin_stk _ (hstackIn8 16 (by omega) (by omega))).1, hstk_drop_c1_w.1, hstk_drop_c1_w.2.1, hstk_drop_c1_w.2.2]
+        rw [(hin_stk obs cover _ (hstackIn8 48 (by omega) (by omega))).1, (hin_stk obs cover _ (hstackIn8 40 (by omega) (by omega))).1,
+          (hin_stk obs cover _ (hstackIn8 32 (by omega) (by omega))).1, (hin_stk obs cover _ (hstackIn8 24 (by omega) (by omega))).1,
+          (hin_stk obs cover _ (hstackIn8 16 (by omega) (by omega))).1, (hstk_drop_c1_w obs cover).1, (hstk_drop_c1_w obs cover).2.1, (hstk_drop_c1_w obs cover).2.2]
         by_cases hOv : overflows m a <;> simp [hOv]
+      have hreads := hreadsFor e (fun _ hp => hp)
+      have hwrites := hwritesFor e (fun _ hp => hp)
       have hcalls : calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] := by
         have hcallsLT' : evsLoopTail.filterMap (fun ev => ev.target.map e.calleeName) = [] := hcallsLT
         unfold calls; dsimp only [evs, evsTail]
@@ -4903,8 +4965,20 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
             simp only [project, hlen, stepBound]
             have hv := checkedVisits_le m a 0 0 (validatorsCount m a)
             by_cases hOv : overflows m a <;> cases a.preset <;> simp only [hOv, ↓reduceIte] <;> omega }
-      exact ⟨fFinal, evs, hwalk, hpcs, hreads, by simp [hwrites, hsmall], hcalls, by simp [hlen, hsmall], hG,
-        ⟨hf_pc, hf_sp, hf_cs, hf_x18⟩⟩
+      exact ⟨fFinal, evs, hwalk, hpcs, hreadsFor viewer incl, by simp [hwritesFor viewer incl, hsmall], hcalls, by simp [hlen, hsmall], hG,
+        ⟨hf_pc, hf_sp, hf_cs, hf_x18⟩,
+        by
+          intro p
+          rw [hf_mem]
+          split
+          · exact hfc1_perm p
+          · rw [perm_write64]; exact hfc1_perm p,
+        by
+          intro p hp
+          rw [hf_mem]
+          split
+          · exact hfc1_lazy p hp
+          · exact isLazyFree_write64_false _ _ _ _ (hfc1_lazy p hp)⟩
     cases hvc : validatorsCount m a
     · -- `validatorsCount m a = 0`: `cbz` taken -> `chkBase a.preset + 19` -> `tail_ok_eval`
       have hsum0 : sumActiveBalances m a = 0 := by
@@ -4956,6 +5030,33 @@ theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [hvc] at hfin
       exact hfin
 
+
+theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (hadm : machine.admissible e m a)
+    (c1Base c3Base : BitVec 64) (link : LinkedAt e a.preset c1Base c3Base) :
+    ∃ f evs,
+      DWalk e.prog e.mkEvent 0 e.state f evs ∧
+      evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
+        (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
+        (checkedVisits m a 0 0 (validatorsCount m a)) ∧
+      dataBytes e false evs =
+        ((fullReads m a).flatMap DataAccess.addresses).filter
+          (fun p => !decide (Contract.stack e p) && !decide (image e p)) ∧
+      dataBytes e true evs =
+        (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
+         else ((DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
+           fun p => !decide (Contract.stack e p) && !decide (image e p))) ∧
+      calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
+      evs.length =
+        (if scratchSize m a < requiredScratchSize m a then
+          (match a.preset with | .mainnet => 34 | .minimal => 30)
+         else
+          (match a.preset with | .mainnet => 34 | .minimal => 30) +
+            11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9)) ∧
+      spec.Guarantees .arm64 stepBound (Contract.stack e) m a (project e f evs) ∧
+      Returned e f := by
+  obtain ⟨f,tr,w,pc,rd,wr,cs,len,g,ret,_⟩ := evalIn e m a hent hadm c1Base c3Base link e (fun _ hp => hp)
+  exact ⟨f,tr,w,pc,rd,wr,cs,len,g,ret⟩
 
 private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a) :

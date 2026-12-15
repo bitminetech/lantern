@@ -290,9 +290,9 @@ private abbrev iAddSp112 : instruction := .Make_instruction_C (.C_ADDI16SP 0x07#
 private abbrev iSdsp (u6 : BitVec 6) (r : BitVec 5) : instruction := .Make_instruction_C (.C_SDSP (u6, .Regidx r))
 private abbrev iLdsp (u6 : BitVec 6) (r : BitVec 5) : instruction := .Make_instruction_C (.C_LDSP (u6, .Regidx r))
 private abbrev iCmv (rd rs : BitVec 5) : instruction := .Make_instruction_C (.C_MV (.Regidx rd, .Regidx rs))
-private abbrev iAuipc (hi : BitVec 20) : instruction := .Make_instruction_U (.UTYPE (hi, .Regidx 1#5, .AUIPC))
-private abbrev iJalr (lo : BitVec 12) : instruction := .Make_instruction_J (.JALR (lo, .Regidx 1#5, .Regidx 1#5))
-private abbrev iLd (imm12 : BitVec 12) (rs1 rd : BitVec 5) : instruction :=
+abbrev iAuipc (hi : BitVec 20) : instruction := .Make_instruction_U (.UTYPE (hi, .Regidx 1#5, .AUIPC))
+abbrev iJalr (lo : BitVec 12) : instruction := .Make_instruction_J (.JALR (lo, .Regidx 1#5, .Regidx 1#5))
+abbrev iLd (imm12 : BitVec 12) (rs1 rd : BitVec 5) : instruction :=
   .Make_instruction_L (.LOAD (imm12, .Regidx rs1, .Regidx rd, false, 8))
 private abbrev iCaddi (imm6 : BitVec 6) (rd : BitVec 5) : instruction := .Make_instruction_C (.C_ADDI (imm6, .Regidx rd))
 private abbrev iLui (imm20 : BitVec 20) (rd : BitVec 5) : instruction := .Make_instruction_U (.UTYPE (imm20, .Regidx rd, .LUI))
@@ -303,7 +303,7 @@ private abbrev iCadd (rd rs2 : BitVec 5) : instruction := .Make_instruction_C (.
 private abbrev iSlli3 : instruction := .Make_instruction_S (.SHIFTIOP (3#6, .Regidx 11#5, .Regidx 6#5, .SLLI))
 private abbrev iBltu (imm13 : BitVec 13) (rs1 rs2 : BitVec 5) : instruction :=
   .Make_instruction_B (.BTYPE (imm13, .Regidx rs2, .Regidx rs1, .BLTU))
-private abbrev iBgeu (imm13 : BitVec 13) (rs1 rs2 : BitVec 5) : instruction :=
+abbrev iBgeu (imm13 : BitVec 13) (rs1 rs2 : BitVec 5) : instruction :=
   .Make_instruction_B (.BTYPE (imm13, .Regidx rs2, .Regidx rs1, .BGEU))
 private abbrev iCli (imm6 : BitVec 6) (rd : BitVec 5) : instruction := .Make_instruction_C (.C_LI (imm6, .Regidx rd))
 private abbrev iBeqzEmpty : instruction := .Make_instruction_C (.C_BEQZ (0x13#8, .Cregidx 3#3))
@@ -983,7 +983,7 @@ private theorem jalr_op (lo12 : BitVec 12) :
     Sail.BitVec.extractLsb (jalrWord lo12) 6 0 = 0x67#7 := by
   rw [jalr_extract_lt20 lo12 6 0 (by omega) (by omega)]; rfl
 
-private theorem dec_auipc (hi20 : BitVec 20) (s : SailMachine) (b : ScalarBoard s) :
+theorem dec_auipc (hi20 : BitVec 20) (s : SailMachine) (b : ScalarBoard s) :
     (ext_decode (auipcWord hi20)).run s = .ok (iAuipc hi20) s := by
   unfold ext_decode encdec_backwards iAuipc
   simp (config := {decide := true}) only [↓run_bind, ↓run_pure,
@@ -995,7 +995,7 @@ private theorem dec_auipc (hi20 : BitVec 20) (s : SailMachine) (b : ScalarBoard 
 
 set_option maxRecDepth 1000000 in
 set_option maxHeartbeats 40000000 in
-private theorem dec_jalr (lo12 : BitVec 12) (s : SailMachine) (b : ScalarBoard s) :
+theorem dec_jalr (lo12 : BitVec 12) (s : SailMachine) (b : ScalarBoard s) :
     (ext_decode (jalrWord lo12)).run s = .ok (iJalr lo12) s := by
   unfold ext_decode encdec_backwards iJalr
   simp (config := {decide := true}) only [↓run_bind, ↓run_pure,
@@ -1138,6 +1138,19 @@ def cpuStep (s : CPU) : instruction → CPU
       { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 19#5) (s.reg 12#5) }
   | .Make_instruction_C (.C_JR (.Regidx 1#5)) =>
       { s with pc := s.reg 1#5 &&& ~~~(1 : Addr) }
+  -- The two callers use the same Sail walk and architectural projection.
+  | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 4#3, 4#8)) =>
+      cpuPut (cpuAdvance s 2) 12#5 (s.reg 2#5 + 16#64)
+  | .Make_instruction_C (.C_BNEZ (24#8, .Cregidx 2#3)) =>
+      { s with pc := if s.reg 10#5 ≠ 0#64 then s.pc + 48#64 else (cpuAdvance s 2).pc }
+  | .Make_instruction_D (.DIV (.Regidx 6#5, .Regidx 5#5, .Regidx rd, true)) =>
+      cpuPut (cpuAdvance s 4) rd (if s.reg 6#5 = 0#64 then 0xffffffffffffffff#64 else
+        BitVec.ofNat 64 ((s.reg 5#5).toNat / (s.reg 6#5).toNat))
+  | .Make_instruction_M (.MUL (.Regidx 6#5, .Regidx 7#5, .Regidx 5#5,
+        { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed })) =>
+      cpuPut (cpuAdvance s 4) 5#5 (BitVec.ofNat 64 (((s.reg 7#5).toNat * (s.reg 6#5).toNat) % 2^64))
+  | .Make_instruction_S (.STORE (0#12, .Regidx 5#5, .Regidx 13#5, 8)) =>
+      { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 13#5) (s.reg 5#5) }
   | i => _root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.stepCPU i s
 
 def isCall : instruction → Bool
@@ -1148,7 +1161,7 @@ def isRet : instruction → Bool
   | .Make_instruction_C (.C_JR (.Regidx 1#5)) => true
   | _ => false
 
-private theorem isCall_not_isRet {i : instruction} (hc : isCall i = true) : isRet i = false := by
+theorem isCall_not_isRet {i : instruction} (hc : isCall i = true) : isRet i = false := by
   cases i with
   | Make_instruction_J _ => simp [isRet]
   | _ => simp [isCall] at hc
@@ -1564,7 +1577,7 @@ private theorem retire_jalr {canRead : Addr → Nat → Bool}
 
 /-! ## Generic 2-byte and 4-byte Step Helpers -/
 
-private theorem step_rvc_gpr {canRead : Addr → Nat → Bool}
+theorem step_rvc_gpr {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1603,7 +1616,7 @@ private theorem step_rvc_gpr {canRead : Addr → Nat → Bool}
     retire_gpr_expanded m s hAgree hBoard 2 inst exp rd val hexpand hexec
   exact ⟨m', stepScalar_rvc m m' s hAgree hBoard hm2 hWin2 hWin4 (fun _ => hSpan2) hSpan4 hw16 hread hrvc inst hdec hret, hboard', hagree'⟩
 
-private theorem step_rvc_load8 {canRead : Addr → Nat → Bool}
+theorem step_rvc_load8 {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1649,7 +1662,7 @@ private theorem step_rvc_load8 {canRead : Addr → Nat → Bool}
     retire_gpr_expanded m s hAgree hBoard 2 inst exp rd _ hexpand hexec
   exact ⟨m', stepScalar_rvc m m' s hAgree hBoard hm2 hWin2 hWin4 (fun _ => hSpan2) hSpan4 hw16 hread hrvc inst hdec hret, hboard', hagree'⟩
 
-private theorem step_rvc_store8 {canRead : Addr → Nat → Bool}
+theorem step_rvc_store8 {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1690,7 +1703,7 @@ private theorem step_rvc_store8 {canRead : Addr → Nat → Bool}
     retire_store_8_expanded m s hAgree hBoard 2 inst src sbase imm hWinS hAlignS hexpand
   exact ⟨m', stepScalar_rvc m m' s hAgree hBoard hm2 hWin2 hWin4 (fun _ => hSpan2) hSpan4 hw16 hread hrvc inst hdec hret, hboard', hagree'⟩
 
-private theorem step_rvc_jr {canRead : Addr → Nat → Bool}
+theorem step_rvc_jr {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1727,7 +1740,7 @@ private theorem step_rvc_jr {canRead : Addr → Nat → Bool}
   obtain ⟨m', hret, hboard', hagree'⟩ := retire_jump_expanded m s hAgree hBoard 2 iRet exp (s.reg 1#5) hexp hexec
   exact ⟨m', stepScalar_rvc m m' s hAgree hBoard hm2 hWin2 hWin4 (fun _ => hSpan2) hSpan4 0x8082#16 hread (by decide) iRet (dec_ret m hBoard) hret, hboard', hagree'⟩
 
-private theorem step_rvc_jr_win4 {canRead : Addr → Nat → Bool}
+theorem step_rvc_jr_win4 {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1848,7 +1861,7 @@ private theorem step_rvc_bnez_loop {canRead : Addr → Nat → Bool}
   exact ⟨m', stepScalar_rvc m m' s hAgree hBoard hm2 hWin2 hWin4 (fun _ => hSpan2) hSpan4
     0xfdf9#16 hread (by decide) iBnezLoop (dec_bnezLoop m hBoard) hret, hboard', hagree'⟩
 
-private theorem step_base_auipc {canRead : Addr → Nat → Bool}
+theorem step_base_auipc {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1890,7 +1903,7 @@ private theorem step_base_auipc {canRead : Addr → Nat → Bool}
   exact ⟨m', stepScalar_base m m' s hAgree hBoard hm2 hWin4 hSpan4 hSpan2a hSpan2b
     (auipcWord hi20) hread4 hrvc (iAuipc hi20) (dec_auipc hi20 m hBoard) hret, hboard', hagree'⟩
 
-private theorem step_base_jalr {canRead : Addr → Nat → Bool}
+theorem step_base_jalr {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1932,7 +1945,7 @@ private theorem step_base_jalr {canRead : Addr → Nat → Bool}
   exact ⟨m', stepScalar_base m m' s hAgree hBoard hm2 hWin4 hSpan4 hSpan2a hSpan2b
     (jalrWord lo12) hread4 hrvc (iJalr lo12) (dec_jalr lo12 m hBoard) hret, hboard', hagree'⟩
 
-private theorem step_base_gpr {canRead : Addr → Nat → Bool}
+theorem step_base_gpr {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -1976,7 +1989,7 @@ private theorem exec_UTYPE_LUI (m : SailMachine) (imm : BitVec 20) (rd : Reg) :
   simp [executeSupported, executeScalar, execute_UTYPE, sign_extend, Sail.BitVec.signExtend,
     RETIRE_SUCCESS, run_map, run_writeGpr]
 
-private theorem step_base_load8 {canRead : Addr → Nat → Bool}
+theorem step_base_load8 {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -2118,7 +2131,7 @@ private theorem step_base_bltu {canRead : Addr → Nat → Bool}
   exact ⟨m', stepScalar_base m m' s hAgree hBoard hm2 hWin4 hSpan4 hSpan2a hSpan2b
     w32 hread4 (hread2 ▸ hrvc) (iBltu imm13 rs1 rs2) hdec hret, hboard', hagree'⟩
 
-private theorem step_base_bgeu {canRead : Addr → Nat → Bool}
+theorem step_base_bgeu {canRead : Addr → Nat → Bool}
     (m : SailMachine) (s : CPU)
     (hBoard : ScalarBoard m) (hAgree : StateAgrees canRead m s)
     (base : Addr) (textLen : Nat) (byteAt : Nat → BitVec 8)
@@ -4026,7 +4039,7 @@ private def iterSteps (m : Lantern.Reference.Memory) (a : Args) (i : Nat) : Nat 
   else if validatorExitEpoch m a i ≤ ep then 8
   else 11
 
-private def loopSteps (m : Lantern.Reference.Memory) (a : Args) : Nat → Nat → Nat → Nat
+def loopSteps (m : Lantern.Reference.Memory) (a : Args) : Nat → Nat → Nat → Nat
   | _, _, 0 => 0
   | idx, acc, rem + 1 =>
     let next := acc + contribution m a idx
@@ -4059,11 +4072,11 @@ private theorem loopSteps_le (m : Lantern.Reference.Memory) (a : Args) (idx acc 
       have hr := ih (idx + 1) (acc + contribution m a idx)
       omega
 
-private def iterReads (m : Lantern.Reference.Memory) (a : Args) (i : Nat) : List DataAccess :=
+def iterReads (m : Lantern.Reference.Memory) (a : Args) (i : Nat) : List DataAccess :=
   let va := addr (validatorAddr m a i)
   [⟨false, va + 104#64, 8⟩, ⟨false, va + 112#64, 8⟩, ⟨false, va + 80#64, 8⟩]
 
-private def loopReads (m : Lantern.Reference.Memory) (a : Args) (idx rem : Nat) : List DataAccess :=
+def loopReads (m : Lantern.Reference.Memory) (a : Args) (idx rem : Nat) : List DataAccess :=
   match rem with
   | 0 => []
   | rem' + 1 => iterReads m a idx ++ loopReads m a (idx + 1) rem'
@@ -5979,10 +5992,10 @@ private theorem u64At_of_sameBytes (m1 m2 : Lantern.Reference.Memory) (a : Nat)
   have b4 := h 4 (by omega); have b5 := h 5 (by omega); have b6 := h 6 (by omega); have b7 := h 7 (by omega)
   simp only [u64At, readLE, byteAt, addr, Lantern.Reference.addr, Nat.add_assoc, b0, b1, b2, b3, b4, b5, b6, b7]
 
-private abbrev overflows (m : Lantern.Reference.Memory) (a : Args) : Prop :=
+abbrev overflows (m : Lantern.Reference.Memory) (a : Args) : Prop :=
   2 ^ 64 ≤ sumActiveBalances m a
 
-private def balanceTailSteps (m : Lantern.Reference.Memory) (a : Args) : Nat :=
+def balanceTailSteps (m : Lantern.Reference.Memory) (a : Args) : Nat :=
   if overflows m a then 14 else if effectiveBalanceIncrement < sumActiveBalances m a then 18 else 19
 
 def prePCs (base c1Base c3Base : Addr) (p : Preset) : List Addr :=
@@ -6004,7 +6017,7 @@ def controlPCs (base c1Base c3Base : Addr) (m : Lantern.Reference.Memory) (a : A
   else prePCs base c1Base c3Base a.preset ++ [base + BitVec.ofNat 64 (postOff a.preset + 12), base + BitVec.ofNat 64 (postOff a.preset + 14), base + BitVec.ofNat 64 (postOff a.preset + 16)] ++
     loopPCs base a.preset m a 0 0 (validatorsCount m a) ++ tailPCs base m a
 
-private def allReads (m : Lantern.Reference.Memory) (a : Args) : List DataAccess :=
+def allReads (m : Lantern.Reference.Memory) (a : Args) : List DataAccess :=
   [⟨false, addr (a.state + 48), 8⟩,
    ⟨false, addr a.scratch, 8⟩,
    ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩,
@@ -6012,15 +6025,14 @@ private def allReads (m : Lantern.Reference.Memory) (a : Args) : List DataAccess
   (if scratchSize m a < requiredScratchSize m a then []
    else loopReads m a 0 (checkedVisits m a 0 0 (validatorsCount m a)))
 
-private theorem preReadsValid (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+theorem observedReads (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) :
     ∀ q, q ∈ ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) →
-      spec.readable m a q ∨ spec.writable m a q ∨ spec.resourceFootprint m a q := by
+      spec.readable m a q := by
   obtain ⟨_, hstFit, _, _, hvalFit, hscrBuf, _, _, _, _, _, _, _, _⟩ := hent
   intro q hq
   simp only [List.mem_filter, List.mem_flatMap, allReads, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hq
   rcases hq with ⟨⟨da, hda, hqa⟩, _⟩
-  left
   have hda_sub : ∀ (b : Nat) (sz : Nat) (hfit : Fits b sz) (hmem : ∀ p, Within b sz p → spec.readable m a p),
       ∀ p ∈ DataAccess.addresses ⟨false, addr b, sz⟩, spec.readable m a p := fun b sz hfit hmem p hp => by
     obtain ⟨j, hj, rfl⟩ := by simpa [DataAccess.addresses] using hp
@@ -6079,16 +6091,35 @@ private theorem preReadsValid (e : Env) (m : Lantern.Reference.Memory) (a : Args
       · exact hda_off 112 (by unfold validatorMemBytes; omega) h
       · exact hda_off 80 (by unfold validatorMemBytes; omega) h
 
-private theorem epReads_filt_nil (e : Env)
+
+/-- Observe only data accesses from the enclosing frame. CPU, Sail state,
+    instruction count, stack bound and call targets are those of the callee. -/
+def projectFor (e viewer : Env) (f : CPU) (evs : List Event) : Lantern.Contract.Run where
+  status := (f.reg 10).toNat
+  after := f.mem
+  reads := dataBytes viewer false evs
+  writes := dataBytes viewer true evs
+  calls := calls e evs
+  effects := []
+  stack := stackUse e evs
+  steps := evs.length
+
+private theorem preReadsValid (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) :
+    ∀ q, q ∈ ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) →
+      spec.readable m a q ∨ spec.writable m a q ∨ spec.resourceFootprint m a q := by
+  exact fun q hq => Or.inl (observedReads e m a hent q hq)
+
+private theorem epReads_filt_nil (e : Env) (viewer : Env) (incl : ∀ p, stack e p → stack viewer p)
     (hSpFit112 : Fits (e.cpu.reg 2#5 - 112#64).toNat 112)
     (hStackWithin : ∀ d (sz : Nat), d ≤ 128 → sz ≤ d →
       ∀ q, Within (e.cpu.reg 2#5 - BitVec.ofNat 64 d).toNat sz q → stack e q) :
     ∀ spX, spX = e.cpu.reg 2#5 - 112#64 →
-      (((epilogueReads spX).flatMap DataAccess.addresses).filter fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+      (((epilogueReads spX).flatMap DataAccess.addresses).filter fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
   intro spX hspX; subst hspX
   rw [List.filter_eq_nil_iff]; intro q hq
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-  intro ⟨hns, _⟩; apply hns; apply hStackWithin 112 112 (by omega) (by omega)
+  intro ⟨hns, _⟩; apply hns; apply incl; apply hStackWithin 112 112 (by omega) (by omega)
   simp only [epilogueReads, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, DataAccess.addresses,
     List.mem_map, List.mem_range] at hq
   have hst_mem : ∀ (off : Nat), off + 8 ≤ 112 → ∀ q, (∃ j < 8, (e.cpu.reg 2#5 - 112#64) + BitVec.ofNat 64 off + BitVec.ofNat 64 j = q) →
@@ -6112,7 +6143,7 @@ private theorem epReads_filt_nil (e : Env)
   · exact hst_mem 96 (by decide) q hq
 
 set_option maxHeartbeats 1600000 in
-private theorem eval_pre (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_pre (e : Env) (viewer : Env) (incl : ∀ p, stack e p → stack viewer p) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a)
     (c1Base c3Base : Addr) (link : LinkedAt e a.preset c1Base c3Base) :
     ∃ mQ4 sQ4 evsPre hi1 lo1,
@@ -6135,13 +6166,13 @@ private theorem eval_pre (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         calls e (evsPre ++ evsTail) = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"]) ∧
       (∀ ev ∈ evsPre, (e.cpu.reg 2#5 - ev.sp).toNat ≤ 128) ∧
       (((evsPre.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-          (fun q => !decide (stack e q) && !decide (image e q)) =
+          (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
         (([⟨false, addr (a.state + 48), 8⟩, ⟨false, addr a.scratch, 8⟩,
            ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩,
            ⟨false, addr (a.state + validatorsOffset a.preset), 8⟩]).flatMap DataAccess.addresses).filter
-          (fun q => !decide (stack e q) && !decide (image e q)) ∧
+          (fun q => !decide (stack viewer q) && !decide (image viewer q)) ∧
       (((evsPre.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-          (fun q => !decide (stack e q) && !decide (image e q)) = [] ∧
+          (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] ∧
       (scratchSize m a < requiredScratchSize m a → sQ4.pc = e.base + BitVec.ofNat 64 (errOff a.preset)) ∧
       (¬scratchSize m a < requiredScratchSize m a → sQ4.pc = e.base + BitVec.ofNat 64 (postOff a.preset + 0x0c)) ∧
       sQ4.reg 2#5 = e.cpu.reg 2#5 - 112#64 ∧
@@ -6744,19 +6775,19 @@ private theorem eval_pre (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     · exact hSpBd _ (Or.inr (Or.inl ((hsQ2_oth 2#5 (by decide) (by decide)).trans hsL_sp)))
     · exact hSpBd _ (Or.inr (Or.inl ((hsQ3_oth 2#5 (by decide) (by decide)).trans hsL_sp)))
   have hPreRd : (((evsPre.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) =
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
       (([⟨false, addr (a.state + 48), 8⟩, ⟨false, addr a.scratch, 8⟩,
          ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩,
          ⟨false, addr (a.state + validatorsOffset a.preset), 8⟩]).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
     have hc1rd_filt : (((evsC1.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) =
-        (DataAccess.addresses ⟨false, addr (a.state + 48), 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q)) := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
+        (DataAccess.addresses ⟨false, addr (a.state + 48), 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
       rw [hRdC1, hA0P, hA0_0]
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filter_append]
-      have hst0 : (DataAccess.addresses ⟨false, sP.reg 2#5 - 16#64, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+      have hst0 : (DataAccess.addresses ⟨false, sP.reg 2#5 - 16#64, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
         rw [List.filter_eq_nil_iff]; intro q hq; simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-        intro ⟨hns, _⟩; apply hns; apply hStackWithin 128 8 (by omega) (by omega)
+        intro ⟨hns, _⟩; apply hns; apply incl; apply hStackWithin 128 8 (by omega) (by omega)
         obtain ⟨j, hj, rfl⟩ := by simpa [DataAccess.addresses] using hq
         unfold Within; rw [← hSp128_eq]; have hw := hSpWin1.noWrap; unfold Fits at hw
         rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : j < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]; omega
@@ -6775,11 +6806,11 @@ private theorem eval_pre (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     simp only [evsPre, List.flatMap_append, List.filter_append, hRdP, hmid_rd, hRdL, hq_rd, hc1rd_filt]
     simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.nil_append, List.filter_append, List.filter_nil, List.append_assoc]
   have hPreWr : (((evsPre.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
     have hpw_filt : (((evsP.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
       rw [hWrP, List.filter_eq_nil_iff]; intro q hq; simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      intro ⟨hns, _⟩; apply hns; apply hStackWithin 112 112 (by omega) (by omega)
+      intro ⟨hns, _⟩; apply hns; apply incl; apply hStackWithin 112 112 (by omega) (by omega)
       simp only [prologueWrites, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, DataAccess.addresses,
         List.mem_map, List.mem_range] at hq
       have hst_mem : ∀ (off : Nat), off + 8 ≤ 112 → ∀ q, (∃ j < 8, (e.cpu.reg 2#5 - 112#64) + BitVec.ofNat 64 off + BitVec.ofNat 64 j = q) →
@@ -6802,9 +6833,9 @@ private theorem eval_pre (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       · exact hst_mem 88 (by decide) q hq
       · exact hst_mem 96 (by decide) q hq
     have hc1w_filt : (((evsC1.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
       rw [hWrC1, List.filter_eq_nil_iff]; intro q hq; simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      intro ⟨hns, _⟩; apply hns
+      intro ⟨hns, _⟩; apply hns; apply incl
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_append, DataAccess.addresses,
         List.mem_map, List.mem_range] at hq
       rcases hq with ⟨j, hj, rfl⟩ | ⟨j, hj, rfl⟩
@@ -6853,7 +6884,7 @@ private theorem eval_pre (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     hSpFit112, hStackWithin, hSpWin112, hSpAlign112, hSpCR112,
     hSpSlotWin 112 (by omega) 8 (by omega), hA1P ▸ hTmpAlign, hTmpCR, hSpSubSub112⟩
 
-private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_ok_empty (e : Env) (viewer : Env) (incl : ∀ p, stack e p → stack viewer p) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a)
     (mQ7 : SailMachine) (sQ7 : CPU) (evsPre evsMid2 : List Event) (hi1 : BitVec 20) (lo1 : BitVec 12)
     (c1Base c3Base : Addr) (prefixPC : evsPre.map Event.pc = prePCs e.base c1Base c3Base a.preset)
@@ -6877,15 +6908,15 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     (hPreSp : ∀ ev ∈ evsPre, (e.cpu.reg 2#5 - ev.sp).toNat ≤ 128)
     (hMid2Sp : ∀ ev ∈ evsMid2, (e.cpu.reg 2#5 - ev.sp).toNat ≤ 128)
     (hPreRd : (((evsPre.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) =
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
       (([⟨false, addr (a.state + 48), 8⟩, ⟨false, addr a.scratch, 8⟩,
          ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩,
          ⟨false, addr (a.state + validatorsOffset a.preset), 8⟩]).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)))
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)))
     (hMid2Rd : (((evsMid2.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [])
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [])
     (hPreWr : (((evsPre.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [])
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [])
     (hMid2Wr : ((evsMid2.flatMap Event.accesses).filter fun da => da.write == true) = [])
     (hsQ7_pc : sQ7.pc = e.base + BitVec.ofNat 64 (tailOff a.preset))
     (hsQ7_sp : sQ7.reg 2#5 = e.cpu.reg 2#5 - 112#64)
@@ -6906,19 +6937,19 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     ∃ fSail fCpu evs,
       SailDWalk e.canRead 0 e.sail e.cpu fSail fCpu evs ∧
       ScalarBoard fSail ∧ evs.map Event.pc = controlPCs e.base c1Base c3Base m a ∧
-      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (project e fCpu evs) ∧
+      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (projectFor e viewer fCpu evs) ∧
       Returned e ⟨fSail, fCpu⟩ ∧
-      dataBytes e false evs =
-        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) ∧
-      dataBytes e true evs =
+      dataBytes viewer false evs =
+        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) ∧
+      dataBytes viewer true evs =
         (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
-         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) ∧
+         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q))) ∧
       calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
       evs.length =
         (if scratchSize m a < requiredScratchSize m a then 59
          else 48 + loopSteps m a 0 0 (validatorsCount m a) +
            balanceTailSteps m a) := by
-  have hPreReadsValid := preReadsValid e m a hent
+  have hPreReadsValid := preReadsValid viewer m a hent
   obtain ⟨_, _, _, _, _, _, _, houtFit, _, _, _, _, _, _⟩ := hent
   rcases hadm with ⟨⟨_, hBaseAdm⟩, _, _⟩
   have hFoldMax : ∀ (l : List Nat) (acc : Nat), acc ≤ 128 → (∀ x ∈ l, x ≤ 128) → l.foldl max acc ≤ 128 := by
@@ -6928,7 +6959,7 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     | cons x xs ih =>
       intro acc ha hl
       exact ih (max acc x) (Nat.max_le.mpr ⟨ha, hl x List.mem_cons_self⟩) (fun y hy => hl y (List.mem_cons_of_mem x hy))
-  have hEpRdFilt_helper := epReads_filt_nil e hSpFit112 hStackWithin
+  have hEpRdFilt_helper := epReads_filt_nil e viewer incl hSpFit112 hStackWithin
   have hSum0 : sumActiveBalances m a = 0 := by simp [sumActiveBalances, hVc0, sumActiveBalancesRem]
   have hsumLt : sumActiveBalances m a < 2 ^ 64 := by rw [hSum0]; decide
   have hNoOv : ¬ overflows m a := Nat.not_le_of_lt hsumLt
@@ -6941,19 +6972,19 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
       (fun k hk1 hk2 => hsQ7_sp ▸ hSpCR112 k hk1 hk2)
       (by rw [hsQ7_sp]; exact hRaSlotQ7) hBaseAdm.raEven
   have hTlRdFilt : (((evsTl.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
     rw [hRdTl]; exact hEpRdFilt_helper _ rfl
   have hTlWrFilt : (((evsTl.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) =
-      (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q)) := by
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
+      (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
     rw [hWrTl]; rfl
-  have hRdTot : dataBytes e false (evsPre ++ evsMid2 ++ evsTl) =
-      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) := by
+  have hRdTot : dataBytes viewer false (evsPre ++ evsMid2 ++ evsTl) =
+      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
     unfold dataBytes
     simp only [List.append_assoc, List.flatMap_append, List.filter_append, hPreRd, hMid2Rd, hTlRdFilt, List.append_nil]
     simp [allReads, hSmall, hVc0, checkedVisits, loopReads]
-  have hWrTot : dataBytes e true (evsPre ++ evsMid2 ++ evsTl) =
-      (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q)) := by
+  have hWrTot : dataBytes viewer true (evsPre ++ evsMid2 ++ evsTl) =
+      (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
     unfold dataBytes
     simp only [List.append_assoc, List.flatMap_append, List.filter_append, hPreWr, hMid2Wr, hTlWrFilt,
       List.nil_append]
@@ -6990,15 +7021,15 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
   obtain ⟨evsTot, hevsTot⟩ : ∃ l : List Event, l = evsPre ++ evsMid2 ++ evsTl := ⟨_, rfl⟩
   have hWalkTot : SailDWalk e.canRead 0 e.sail e.cpu mF sF evsTot := by
     rw [hevsTot]; exact hLiftPre mF sF evsTl hWalkTl
-  have hRdTot' : dataBytes e false evsTot =
-      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) :=
+  have hRdTot' : dataBytes viewer false evsTot =
+      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) :=
     hevsTot ▸ hRdTot
-  have hWrTot' : dataBytes e true evsTot =
-      (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q)) :=
+  have hWrTot' : dataBytes viewer true evsTot =
+      (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) :=
     hevsTot ▸ hWrTot
-  have hWrTot_eq : dataBytes e true evsTot =
+  have hWrTot_eq : dataBytes viewer true evsTot =
       (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
-       else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) := by
+       else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q))) := by
     simp [hSmall, hNoOv, hWrTot']
   have hCallsTot' : calls e evsTot = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] :=
     hevsTot ▸ hCallsTot
@@ -7006,9 +7037,9 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
   have hLenTot : evsTot.length = 67 := by
     rw [hevsTot]
     simp [hMid2Len, hPreLen, hLenTl, show ¬(effectiveBalanceIncrement < 0) by unfold effectiveBalanceIncrement; decide]
-  have hGuarTot : spec.Guarantees .riscv64 stepBound (stack e) m a (project e sF evsTot) :=
+  have hGuarTot : spec.Guarantees .riscv64 stepBound (stack e) m a (projectFor e viewer sF evsTot) :=
     { result := by
-        dsimp only [project, spec, GetTotalActiveBalance.spec]
+        dsimp only [projectFor, spec, GetTotalActiveBalance.spec]
         rw [GetTotalActiveBalance.result_ok (Nat.le_of_not_lt hSmall) hsumLt, show (sF.reg 10).toNat = 0 from by
           simpa using congrArg BitVec.toNat hA0Tl]
         refine ⟨rfl, UInt64.ofNat (expectedTotalActiveBalance m a),
@@ -7026,17 +7057,17 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
         rw [← hexp, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hexp_lt, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hexp_lt]
         exact ⟨hexp_lt, rfl⟩
       writes := fun p hp => by
-        change p ∈ dataBytes e true evsTot at hp
+        change p ∈ dataBytes viewer true evsTot at hp
         rw [hWrTot'] at hp
         obtain ⟨⟨j, hj, rfl⟩, _⟩ := by simpa [DataAccess.addresses] using hp
         left; change Within a.out 8 _; unfold Within Lantern.Reference.addr; unfold Fits at houtFit
         rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
       reads := fun p hp => by
-        change p ∈ dataBytes e false evsTot at hp
+        change p ∈ dataBytes viewer false evsTot at hp
         rw [hRdTot'] at hp; exact hPreReadsValid p hp
       unchanged := fun q hnw _ hns => by
-        dsimp only [project]; rw [hMemTl]
+        dsimp only [projectFor]; rw [hMemTl]
         have hnw' : ¬Within (addr a.out).toNat 8 q := fun hw => hnw (by
           change Within a.out 8 q; unfold Within at hw ⊢; unfold Fits at houtFit
           rw [Lantern.Reference.addr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hw; exact hw)
@@ -7049,14 +7080,14 @@ private theorem eval_ok_empty (e : Env) (m : Lantern.Reference.Memory) (a : Args
         change c ∈ ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"]; exact hc
       stack := by
         change stackUse e evsTot ≤ 128; exact hStkTot'
-      steps := by dsimp only [project]; rw [hLenTot]; unfold stepBound; omega
+      steps := by dsimp only [projectFor]; rw [hLenTot]; unfold stepBound; omega
       effects := rfl }
   exact ⟨mF, sF, evsTot, hWalkTot, hbTl, by
       rw [hevsTot, List.map_append, List.map_append, prefixPC, midPC, controlPCs, ite_eq_right hSmall, hVc0, loopPCs, List.append_nil, hTailPCs, tailPCs, ite_eq_right (Nat.not_le_of_lt hsumLt), hSum0]; rfl, hGuarTot, hRetTot,
     hRdTot', hWrTot_eq, hCallsTot', by simp [hSmall, hVc0, loopSteps, balanceTailSteps, hSum0, effectiveBalanceIncrement, hLenTot]⟩
 
 set_option maxHeartbeats 1500000 in
-private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem eval_nonempty (e : Env) (viewer : Env) (incl : ∀ p, stack e p → stack viewer p) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a)
     (mQ7 : SailMachine) (sQ7 : CPU) (evsPre evsMid2 : List Event) (hi1 : BitVec 20) (lo1 : BitVec 12)
     (c1Base c3Base : Addr) (prefixPC : evsPre.map Event.pc = prePCs e.base c1Base c3Base a.preset)
@@ -7081,15 +7112,15 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     (hPreSp : ∀ ev ∈ evsPre, (e.cpu.reg 2#5 - ev.sp).toNat ≤ 128)
     (hMid2Sp : ∀ ev ∈ evsMid2, (e.cpu.reg 2#5 - ev.sp).toNat ≤ 128)
     (hPreRd : (((evsPre.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) =
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
       (([⟨false, addr (a.state + 48), 8⟩, ⟨false, addr a.scratch, 8⟩,
          ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩,
          ⟨false, addr (a.state + validatorsOffset a.preset), 8⟩]).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)))
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)))
     (hMid2Rd : (((evsMid2.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [])
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [])
     (hPreWr : (((evsPre.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [])
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [])
     (hMid2Wr : ((evsMid2.flatMap Event.accesses).filter fun da => da.write == true) = [])
     (hsQ7_pc : sQ7.pc = e.base + BitVec.ofNat 64 (loopOff a.preset))
     (hsQ7_sp : sQ7.reg 2#5 = e.cpu.reg 2#5 - 112#64)
@@ -7113,19 +7144,19 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     ∃ fSail fCpu evs,
       SailDWalk e.canRead 0 e.sail e.cpu fSail fCpu evs ∧
       ScalarBoard fSail ∧ evs.map Event.pc = controlPCs e.base c1Base c3Base m a ∧
-      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (project e fCpu evs) ∧
+      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (projectFor e viewer fCpu evs) ∧
       Returned e ⟨fSail, fCpu⟩ ∧
-      dataBytes e false evs =
-        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) ∧
-      dataBytes e true evs =
+      dataBytes viewer false evs =
+        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) ∧
+      dataBytes viewer true evs =
         (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
-         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) ∧
+         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q))) ∧
       calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
       evs.length =
         (if scratchSize m a < requiredScratchSize m a then 59
          else 48 + loopSteps m a 0 0 (validatorsCount m a) +
            balanceTailSteps m a) := by
-  have hPreReadsValid := preReadsValid e m a hent
+  have hPreReadsValid := preReadsValid viewer m a hent
   obtain ⟨_, _, _, hvo8, hvalFit, _, _, houtFit, _, _, _, _, _, _⟩ := hent
   rcases hadm with ⟨⟨_, hBaseAdm⟩, hCP, _⟩
   rcases hCP with ⟨_, _, _, _, _, hram1, _⟩
@@ -7136,7 +7167,7 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     | cons x xs ih =>
       intro acc ha hl
       exact ih (max acc x) (Nat.max_le.mpr ⟨ha, hl x List.mem_cons_self⟩) (fun y hy => hl y (List.mem_cons_of_mem x hy))
-  have hEpRdFilt_helper := epReads_filt_nil e hSpFit112 hStackWithin
+  have hEpRdFilt_helper := epReads_filt_nil e viewer incl hSpFit112 hStackWithin
   have hValAlign : (a.state + validatorsPartOffset m a) % 8 = 0 := by omega
   obtain ⟨mLp, sLp, evsLp, hLiftLp, hbLp, haLp, hLenLp, hLpPcs, hTgtLp, hSpLp, hRdLp, hWrLp, hPcLp, hA2Lp, hOthLp, hMemLp⟩ :=
     eval_loop (validatorsCount m a) 0 0 mQ7 sQ7 a.preset e.base hi1 lo1 m a rfl hvc_pos (Nat.zero_add _)
@@ -7203,27 +7234,27 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
         hTgtTl, hSpTl, hRdTl, hWrTl, hPcTl, hSpFTl, hA0Tl, hMemTl, hPresTl, hOthTl⟩
   obtain ⟨mF, sF, evsTl, hWalkTl, hbTl, hTailPCs, hLenTl, hTgtTl, hSpTl, hRdTl, hWrTl, hPcTl, hSpFTl, hA0Tl, hMemTl, hPresTl, hOthTl⟩ := hTail
   have hLpRdFilt : (((evsLp.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) =
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
       ((loopReads m a 0 (checkedVisits m a 0 0 (validatorsCount m a))).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
     rw [hRdLp]
   have hTlRdFilt : (((evsTl.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
     rw [hRdTl]; exact hEpRdFilt_helper _ rfl
   have hTlWrFilt : (((evsTl.flatMap Event.accesses).filter fun da => da.write == true).flatMap DataAccess.addresses).filter
-      (fun q => !decide (stack e q) && !decide (image e q)) =
+      (fun q => !decide (stack viewer q) && !decide (image viewer q)) =
       (if overflows m a then [] else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
-        (fun q => !decide (stack e q) && !decide (image e q))) := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q))) := by
     rw [hWrTl]
     by_cases hov : overflows m a <;> simp only [hov, ↓reduceIte, List.flatMap_nil, List.filter_nil, List.flatMap_cons, List.append_nil]
-  have hRdTot : dataBytes e false (evsPre ++ evsMid2 ++ evsLp ++ evsTl) =
-      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) := by
+  have hRdTot : dataBytes viewer false (evsPre ++ evsMid2 ++ evsLp ++ evsTl) =
+      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
     unfold dataBytes
     simp only [List.append_assoc, List.flatMap_append, List.filter_append, hPreRd, hMid2Rd, hLpRdFilt, hTlRdFilt, List.append_nil]
     simp [allReads, hSmall]
-  have hWrTot : dataBytes e true (evsPre ++ evsMid2 ++ evsLp ++ evsTl) =
+  have hWrTot : dataBytes viewer true (evsPre ++ evsMid2 ++ evsLp ++ evsTl) =
       (if overflows m a then [] else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
-        (fun q => !decide (stack e q) && !decide (image e q))) := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q))) := by
     unfold dataBytes
     simp only [List.append_assoc, List.flatMap_append, List.filter_append, hPreWr, hMid2Wr, hWrLp, hTlWrFilt,
       List.nil_append]
@@ -7262,16 +7293,16 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
   have hWalkTot : SailDWalk e.canRead 0 e.sail e.cpu mF sF evsTot := by
     rw [hevsTot, List.append_assoc (evsPre ++ evsMid2)]
     exact hLiftPre mF sF _ (hLiftLp mF sF evsTl hWalkTl)
-  have hRdTot' : dataBytes e false evsTot =
-      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) :=
+  have hRdTot' : dataBytes viewer false evsTot =
+      ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) :=
     hevsTot ▸ hRdTot
-  have hWrTot' : dataBytes e true evsTot =
+  have hWrTot' : dataBytes viewer true evsTot =
       (if overflows m a then [] else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
-        (fun q => !decide (stack e q) && !decide (image e q))) :=
+        (fun q => !decide (stack viewer q) && !decide (image viewer q))) :=
     hevsTot ▸ hWrTot
-  have hWrTot_eq : dataBytes e true evsTot =
+  have hWrTot_eq : dataBytes viewer true evsTot =
       (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
-       else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) := by
+       else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q))) := by
     rw [hWrTot']; simp [hSmall]
   have hCallsTot' : calls e evsTot = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] :=
     hevsTot ▸ hCallsTot
@@ -7287,9 +7318,9 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
     split
     · omega
     · split <;> omega
-  have hGuarTot : spec.Guarantees .riscv64 stepBound (stack e) m a (project e sF evsTot) :=
+  have hGuarTot : spec.Guarantees .riscv64 stepBound (stack e) m a (projectFor e viewer sF evsTot) :=
     { result := by
-        dsimp only [project, spec, GetTotalActiveBalance.spec]
+        dsimp only [projectFor, spec, GetTotalActiveBalance.spec]
         by_cases hOv : overflows m a
         · rw [GetTotalActiveBalance.result_overflow (Nat.le_of_not_lt hSmall) hOv,
             show (sF.reg 10).toNat = 4 from by
@@ -7315,7 +7346,7 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
           rw [← hexp, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hexp_lt, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hexp_lt]
           exact ⟨hexp_lt, rfl⟩
       writes := fun p hp => by
-        change p ∈ dataBytes e true evsTot at hp
+        change p ∈ dataBytes viewer true evsTot at hp
         rw [hWrTot'] at hp
         by_cases hov : overflows m a
         · simp [hov] at hp
@@ -7325,10 +7356,10 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
         rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
       reads := fun p hp => by
-        change p ∈ dataBytes e false evsTot at hp
+        change p ∈ dataBytes viewer false evsTot at hp
         rw [hRdTot'] at hp; exact hPreReadsValid p hp
       unchanged := fun q hnw _ hns => by
-        dsimp only [project]; rw [hMemTl]
+        dsimp only [projectFor]; rw [hMemTl]
         by_cases hov : overflows m a
         · rw [ite_eq_left hov, hMemLp]; exact hOutStackQ7 q hns
         rw [ite_eq_right hov, hMemLp]
@@ -7344,37 +7375,37 @@ private theorem eval_nonempty (e : Env) (m : Lantern.Reference.Memory) (a : Args
         change c ∈ ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"]; exact hc
       stack := by
         change stackUse e evsTot ≤ 128; exact hStkTot'
-      steps := by dsimp only [project]; exact hStepBd
+      steps := by dsimp only [projectFor]; exact hStepBd
       effects := rfl }
   exact ⟨mF, sF, evsTot, hWalkTot, hbTl, by
       rw [hevsTot, List.map_append, List.map_append, List.map_append, prefixPC, midPC, hLpPcs, hTailPCs, controlPCs, ite_eq_right hSmall], hGuarTot, hRetTot,
     hRdTot', hWrTot_eq, hCallsTot', by simp [hSmall, hLenTot]⟩
 
-theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+theorem evalIn (e : Env) (viewer : Env) (incl : ∀ p, stack e p → stack viewer p) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a)
     (c1Base c3Base : Addr) (link : LinkedAt e a.preset c1Base c3Base) :
     ∃ fSail fCpu evs,
       SailDWalk e.canRead 0 e.sail e.cpu fSail fCpu evs ∧
       ScalarBoard fSail ∧ evs.map Event.pc = controlPCs e.base c1Base c3Base m a ∧
-      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (project e fCpu evs) ∧
+      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (projectFor e viewer fCpu evs) ∧
       Returned e ⟨fSail, fCpu⟩ ∧
-      dataBytes e false evs =
-        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) ∧
-      dataBytes e true evs =
+      dataBytes viewer false evs =
+        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) ∧
+      dataBytes viewer true evs =
         (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
-         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) ∧
+         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q))) ∧
       calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
       evs.length =
         (if scratchSize m a < requiredScratchSize m a then 59
          else 48 + loopSteps m a 0 0 (validatorsCount m a) +
            balanceTailSteps m a) := by
-  have hPreReadsValid := preReadsValid e m a hent
+  have hPreReadsValid := preReadsValid viewer m a hent
   obtain ⟨mQ4, sQ4, evsPre, hi1, lo1, hLiftPre, hbQ4, haQ4', hWin, hAlign, hCR,
       hCodeQ4, hReadQ4, hOutStackQ4, hRaSlotQ4, hSavedQ4, hEpochSlotQ4,
       hPreLen, prefixPC, hCalls_helper, hPreSp, hPreRd, hPreWr,
       hsQ4_pc_small, hsQ4_pc_ok, hsQ4_sp, hsQ4_a0, hsQ4_a1, hsQ4_s3, hsQ4_pres4,
       hSpFit112, hStackWithin, hSpWin112, hSpAlign112, hSpCR112,
-      hSp0Win, hSp0Align, hSp0CR, hSpSubSub112⟩ := eval_pre e m a hent hadm c1Base c3Base link
+      hSp0Win, hSp0Align, hSp0CR, hSpSubSub112⟩ := eval_pre e viewer incl m a hent hadm c1Base c3Base link
   have ⟨_, _, _, _, _, _, hout8, houtFit, _, _, _, _, _, _⟩ := hent
   have ⟨⟨_, hBaseAdm⟩, hCP, hFull⟩ := hadm
   have ⟨htext, _, _, _, _, hram1, _⟩ := hCP
@@ -7397,7 +7428,7 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     | cons x xs ih =>
       intro acc ha hl
       exact ih (max acc x) (Nat.max_le.mpr ⟨ha, hl x List.mem_cons_self⟩) (fun y hy => hl y (List.mem_cons_of_mem x hy))
-  have hEpRdFilt_helper := epReads_filt_nil e hSpFit112 hStackWithin
+  have hEpRdFilt_helper := epReads_filt_nil e viewer incl hSpFit112 hStackWithin
   by_cases hSmall : scratchSize m a < requiredScratchSize m a
   · -- Error branch
     have hsQ4_pc : sQ4.pc = e.base + BitVec.ofNat 64 (errOff a.preset) := hsQ4_pc_small hSmall
@@ -7408,12 +7439,12 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         (fun k hk1 hk2 => hsQ4_sp ▸ hSpAlign112 k hk1 hk2)
         (fun k hk1 hk2 => hsQ4_sp ▸ hSpCR112 k hk1 hk2)
         (by rw [hsQ4_sp]; exact hRaSlotQ4) hBaseAdm.raEven
-    have hRdTot : dataBytes e false (evsPre ++ evsEp) =
-        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) := by
+    have hRdTot : dataBytes viewer false (evsPre ++ evsEp) =
+        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) := by
       unfold dataBytes; simp only [List.flatMap_append, List.filter_append, hPreRd, hRdEp,
         hEpRdFilt_helper _ rfl, List.append_nil]
       simp only [allReads, hSmall, ite_true, List.append_nil]
-    have hWrTot : dataBytes e true (evsPre ++ evsEp) = [] := by
+    have hWrTot : dataBytes viewer true (evsPre ++ evsEp) = [] := by
       unfold dataBytes; simp only [List.flatMap_append, List.filter_append, hPreWr, hWrEp, List.append_nil]
     have hCallsTot := hCalls_helper evsEp hTgtEp
     have hStkTot : stackUse e (evsPre ++ evsEp) ≤ 128 := by
@@ -7445,29 +7476,29 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       · exact (hOthEp 27 (by decide)).trans (hsQ4_pres4 27 (by decide))
     obtain ⟨evsTot, hevsTot⟩ : ∃ l : List Event, l = evsPre ++ evsEp := ⟨_, rfl⟩
     have hWalkTot : SailDWalk e.canRead 0 e.sail e.cpu mF sF evsTot := hevsTot ▸ hLiftPre mF sF evsEp hWalkEp
-    have hRdTot' : dataBytes e false evsTot =
-        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) :=
+    have hRdTot' : dataBytes viewer false evsTot =
+        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack viewer q) && !decide (image viewer q)) :=
       hevsTot ▸ hRdTot
-    have hWrTot' : dataBytes e true evsTot = [] := hevsTot ▸ hWrTot
-    have hWrTot_eq : dataBytes e true evsTot =
+    have hWrTot' : dataBytes viewer true evsTot = [] := hevsTot ▸ hWrTot
+    have hWrTot_eq : dataBytes viewer true evsTot =
         (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
-         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) := by
+         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack viewer q) && !decide (image viewer q))) := by
       simp [hSmall, hWrTot']
     have hCallsTot' : calls e evsTot = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] :=
       hevsTot ▸ hCallsTot
     have hStkTot' : stackUse e evsTot ≤ 128 := hevsTot ▸ hStkTot
     have hLenTot : evsTot.length = 59 := by rw [hevsTot]; simp [hPreLen, hLenEp]
-    have hGuarTot : spec.Guarantees .riscv64 stepBound (stack e) m a (project e sF evsTot) :=
+    have hGuarTot : spec.Guarantees .riscv64 stepBound (stack e) m a (projectFor e viewer sF evsTot) :=
       { result := by
-          dsimp only [project, spec, GetTotalActiveBalance.spec]
+          dsimp only [projectFor, spec, GetTotalActiveBalance.spec]
           rw [GetTotalActiveBalance.result_tooSmall hSmall, show sF.reg 10 = 1#64 from by simpa [exitImm] using hA0Ep]
           exact ⟨rfl, fun q hq => by
             rw [hMemEp]; exact hOutStackQ4 q (fun hs => (hBaseAdm.stackApart q hs).2.2 hq)⟩
-        writes := fun p hp => by change p ∈ dataBytes e true evsTot at hp; rw [hWrTot'] at hp; simp at hp
+        writes := fun p hp => by change p ∈ dataBytes viewer true evsTot at hp; rw [hWrTot'] at hp; simp at hp
         reads := fun p hp => by
-          change p ∈ dataBytes e false evsTot at hp; rw [hRdTot'] at hp
+          change p ∈ dataBytes viewer false evsTot at hp; rw [hRdTot'] at hp
           exact hPreReadsValid p hp
-        unchanged := fun q _ _ hns => by dsimp only [project]; rw [hMemEp]; exact hOutStackQ4 q hns
+        unchanged := fun q _ _ hns => by dsimp only [projectFor]; rw [hMemEp]; exact hOutStackQ4 q hns
         rollback := fun _ _ hp => False.elim hp
         noFailedEffects := fun _ => rfl
         calls := fun c hc => by
@@ -7475,7 +7506,7 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
           change c ∈ ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"]; exact hc
         stack := by
           change stackUse e evsTot ≤ 128; exact hStkTot'
-        steps := by dsimp only [project]; rw [hLenTot]; unfold stepBound; omega
+        steps := by dsimp only [projectFor]; rw [hLenTot]; unfold stepBound; omega
         effects := rfl }
     exact ⟨mF, sF, evsTot, hWalkTot, hbEp, by
         rw [hevsTot, List.map_append, prefixPC, hEpPCs, controlPCs, ite_eq_left hSmall]; rfl, hGuarTot, hRetTot,
@@ -7567,14 +7598,14 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         SailDWalk.step (by rfl) (by rfl) hmQ6 hsQ6_val haQ6' (
         SailDWalk.step (by rfl) (by rfl) hmQ7 hsQ7_val haQ7' hw)))
     have hMid2Rd : (((evsMid2.flatMap Event.accesses).filter fun da => da.write == false).flatMap DataAccess.addresses).filter
-        (fun q => !decide (stack e q) && !decide (image e q)) = [] := by
+        (fun q => !decide (stack viewer q) && !decide (image viewer q)) = [] := by
       have hld_rd : (([mkEvent sQ4 (iLdsp 0#6 31#5), mkEvent sQ5 (iCli 0#6 12#5), mkEvent sQ6 iBeqzEmpty].flatMap Event.accesses).filter
           fun da => da.write == false) = [⟨false, sQ4.reg 2#5 + 0#64, 8⟩] := by
         dsimp only [mkEvent, dataAccessesAt, _root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.dataAccesses,
           iLdsp, iCli, iBeqzEmpty]; simp
       rw [hld_rd, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filter_eq_nil_iff]
       intro q hq; simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      intro ⟨hns, _⟩; apply hns; apply hStackWithin 112 8 (by omega) (by omega)
+      intro ⟨hns, _⟩; apply hns; apply incl; apply hStackWithin 112 8 (by omega) (by omega)
       obtain ⟨j, hj, rfl⟩ := by simpa [DataAccess.addresses] using hq
       unfold Within; rw [hsQ4_sp]
       have hw := hSp0Win.noWrap; unfold Fits at hw
@@ -7616,7 +7647,7 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rw [hsQ7_def]; simp only [hzero, ite_true]
         rw [hsQ6_pc, BitVec.add_assoc, ← BitVec.ofNat_add, show postOff a.preset + 0x10 + 38 = tailOff a.preset from by
           cases a.preset <;> simp [tailOff, postOff]]
-      exact eval_ok_empty e m a hent ⟨⟨⟨a.preset, hCP⟩, hBaseAdm⟩, hCP, hFull⟩ mQ7 sQ7 evsPre evsMid2 hi1 lo1
+      exact eval_ok_empty e viewer incl m a hent ⟨⟨⟨a.preset, hCP⟩, hBaseAdm⟩, hCP, hFull⟩ mQ7 sQ7 evsPre evsMid2 hi1 lo1
         c1Base c3Base prefixPC (by simp only [evsMid2, List.map_cons, List.map_nil, mkEvent, hsQ4_pc, hsQ5_pc, hsQ6_pc]) hSmall hVc0
         hLiftMid2 hbQ7 haQ7' hWin hAlign hCR (hsQ7_mem ▸ hCodeQ4) (hsQ7_mem ▸ hOutStackQ4)
         (hsQ7_mem ▸ hRaSlotQ4) (fun k r hkr => hsQ7_mem ▸ hSavedQ4 k r hkr)
@@ -7634,13 +7665,33 @@ theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
         rw [hsQ7_def]; simp only [hnz, ite_false]; dsimp only [cpuAdvance]
         rw [hsQ6_pc, BitVec.add_assoc, ← BitVec.ofNat_add, show postOff a.preset + 0x10 + 2 = loopOff a.preset from by
           cases a.preset <;> simp [loopOff, postOff]]
-      exact eval_nonempty e m a hent ⟨⟨⟨a.preset, hCP⟩, hBaseAdm⟩, hCP, hFull⟩ mQ7 sQ7 evsPre evsMid2 hi1 lo1
+      exact eval_nonempty e viewer incl m a hent ⟨⟨⟨a.preset, hCP⟩, hBaseAdm⟩, hCP, hFull⟩ mQ7 sQ7 evsPre evsMid2 hi1 lo1
         c1Base c3Base prefixPC (by simp only [evsMid2, List.map_cons, List.map_nil, mkEvent, hsQ4_pc, hsQ5_pc, hsQ6_pc]) hSmall hvc_pos
         hLiftMid2 hbQ7 haQ7' hWin hAlign hCR (hsQ7_mem ▸ hCodeQ4) (hsQ7_mem ▸ hReadQ4) (hsQ7_mem ▸ hOutStackQ4)
         (hsQ7_mem ▸ hRaSlotQ4) (fun k r hkr => hsQ7_mem ▸ hSavedQ4 k r hkr)
         hPreLen rfl hCalls_helper hMid2Tgt hPreSp hMid2Sp hPreRd hMid2Rd hPreWr hMid2Wr
         hsQ7_pc hsQ7_sp hsQ7_a0 (by rw [hsQ7_def, cpu_with_pc_reg, hsQ7_a1]) hsQ7_a2 hsQ7_t6 hsQ7_s3 hsQ7_pres4
         hSpFit112 hStackWithin hSpWin112 hSpAlign112 hSpCR112 hSpSubSub112 hOutWin hOutAlign hOutDisjCode hOutDisjSp
+
+theorem evalAt (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (hadm : machine.admissible e m a)
+    (c1Base c3Base : Addr) (link : LinkedAt e a.preset c1Base c3Base) :
+    ∃ fSail fCpu evs,
+      SailDWalk e.canRead 0 e.sail e.cpu fSail fCpu evs ∧
+      ScalarBoard fSail ∧ evs.map Event.pc = controlPCs e.base c1Base c3Base m a ∧
+      spec.Guarantees .riscv64 stepBound (machine.stack e) m a (project e fCpu evs) ∧
+      Returned e ⟨fSail, fCpu⟩ ∧
+      dataBytes e false evs =
+        ((allReads m a).flatMap DataAccess.addresses).filter (fun q => !decide (stack e q) && !decide (image e q)) ∧
+      dataBytes e true evs =
+        (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
+         else (DataAccess.addresses ⟨true, addr a.out, 8⟩).filter (fun q => !decide (stack e q) && !decide (image e q))) ∧
+      calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
+      evs.length =
+        (if scratchSize m a < requiredScratchSize m a then 59
+         else 48 + loopSteps m a 0 0 (validatorsCount m a) +
+           balanceTailSteps m a) := by
+  exact evalIn e e (fun _ hp => hp) m a hent hadm c1Base c3Base link
 
 private theorem eval_fn (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hadm : machine.admissible e m a) :

@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Bind both churn limits and the three linked active-balance functions."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import artifact_common as ac
+from check_active_validator_indices_link import executable_mappings, expected_variant
+from check_total_active_balance_link import CHAIN, TARGETS, relocated, encode_immediate
+from check_sha256_short_linked import symbol_addresses
+from check_metrics_observe_linked import mapped_reader
+from check_get_seed_linked import signed_call
+
+
+def root_image(isa, raw, relocs, base, destination):
+    if isa != "x86_64":
+        return relocated(isa, raw, relocs, base, destination, CHAIN[0])
+    ac.require(len(relocs) == 1, "expected a single active balance call")
+    offset, symbol, kind = relocs[0]
+    ac.require(symbol == CHAIN[0] and kind == "rel32" and raw[offset-1] == 0xe8,
+               "expected a rel32 call to total active balance")
+    delta = destination - (base + offset + 4)
+    image = bytearray(raw)
+    struct.pack_into("<I", image, offset, encode_immediate(delta, 32, 1))
+    return bytes(image), [dict(site=base+offset, target=destination, displacement=delta)]
+
+
+def check_target(directory, target, nm, bodies, function):
+    os_name, isa = target.split("-")
+    extension = ".exe" if os_name == "windows" else ""
+    profiles = ("scalar",) if isa == "riscv64" else ("scalar", "lx")
+    forks = ("gloas",) if function == "lantern_get_exit_churn_limit" else ("electra", "fulu", "gloas")
+    chain = (function, *CHAIN)
+    reports = []
+    for preset in ac.PRESETS:
+        path = directory / f"lantern-{preset}{extension}"
+        data = path.read_bytes()
+        mappings = tuple(executable_mappings(data, os_name, isa))
+        read = mapped_reader(data, mappings, path)
+        symbols = symbol_addresses(path, nm)
+
+        def address(name):
+            choices = symbols.get(name, ())
+            ac.require(len(choices) == 1, f"{path}: missing or ambiguous {name}")
+            return next(iter(choices))
+
+        bindings = []
+        for profile in profiles:
+            chunks = {}
+            entries = []
+            for fork in forks:
+                prefix = ("lx_" if profile == "lx" else "") + f"lantern_{fork}_"
+                names = [prefix + symbol.removeprefix("lantern_") for symbol in chain]
+                bases = [address(name) for name in names]
+                entries.append(bases[0])
+                spans, calls = [], []
+                for i, (symbol, base) in enumerate(zip(chain, bases, strict=True)):
+                    raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
+                    if not i:
+                        expected, transfers = root_image(isa, raw, relocs, base, bases[1])
+                        offset, _, _ = next(item for item in relocs if item[1] == CHAIN[0])
+                        dest, _, _ = signed_call(isa, read, base, offset)
+                        ac.require(dest == bases[1], f"{path}: wrong decoded active balance address")
+                    else:
+                        has_callee = i + 1 < len(chain)
+                        expected, transfers = relocated(isa, raw, relocs, base,
+                                                        bases[i+1] if has_callee else None,
+                                                        chain[i+1] if has_callee else None)
+                    mapped = read(base, len(raw) + (2 if isa == "riscv64" else 0))
+                    ac.require(mapped[:len(raw)] == expected, f"{path}: {names[i]} differs from model")
+                    ac.require(isa == "x86_64" or base % 4 == 0, f"{path}: unaligned entry")
+                    ac.require(base not in chunks, f"{path}: duplicate entry")
+                    chunks[base] = mapped
+                    spans.append(dict(symbol=names[i], address=base, code_bytes=len(raw),
+                                      fetch_bytes=len(mapped), sha256=hashlib.sha256(mapped).hexdigest()))
+                    calls.extend(transfers)
+                bindings.append(dict(profile=profile, fork=fork, address=bases[0], code=spans, calls=calls))
+            ranges = sorted((p, p+len(b)) for p,b in chunks.items())
+            ac.require(all(x[1] <= y[0] for x, y in zip(ranges, ranges[1:])), "overlapping code spans")
+            start = ranges[0][0] & ~4095
+            end = ranges[-1][1]
+            ac.require(0 < end-start < 0x10000000, "invalid mapping extent")
+            ac.require(isa != "x86_64" or end < 2**47, "noncanonical image")
+            if isa == "riscv64":
+                slide = 0 if start >= 0x80000000 else 0x80000000-start
+                ac.require(0x80000000 <= start+slide and end+slide <= 0x100000000, "Sail image outside RAM")
+                for entry in bindings:
+                    entry["sail_text_slide"] = slide
+            if bodies:
+                region = bytearray(end-start)
+                for address_, chunk in chunks.items():
+                    region[address_-start:address_-start+len(chunk)] = chunk
+                header = struct.pack("<" + "Q" * (len(entries)+1), len(region), *(p-start for p in entries))
+                stem = function.removeprefix("lantern_").replace("_", "-")
+                (directory / f"{stem}-{preset}-{profile}.bin").write_bytes(header + region)
+        reports.append(dict(target=target, preset=preset, binary=path.name, bindings=bindings,
+                            sha256=hashlib.sha256(data).hexdigest(), executable_mappings=mappings))
+    return reports
+
+
+def main(function):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--target", required=True, choices=TARGETS)
+    parser.add_argument("--nm", default="llvm-nm")
+    parser.add_argument("--write-bodies", action="store_true")
+    args = parser.parse_args()
+    for report in check_target(args.directory, args.target, args.nm, args.write_bodies, function):
+        print(json.dumps(report, sort_keys=True))
