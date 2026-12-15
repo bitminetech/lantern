@@ -395,6 +395,22 @@ LOCAL_FUNCTION lantern_app_time_text
     ret
 END_FUNCTION lantern_app_time_text
 
+/* Pass the event span and payload capacity in APP_TMP[40:64].
+ * The caller retains the size and offset words of the queue. */
+.macro APP_DV_PUT
+    and     x9, x0, #7
+    and     x0, x0, #-8
+    ldr     x2, [x19, #APP_DV_EVENTS]
+    ldr     x10, [x2]
+    sub     x10, x10, #24
+    add     x2, x2, #16
+    ADDQ    x11, x19, (APP_TMP + 40)
+    stp     x9, x1, [x11]
+    str     x10, [x11, #16]
+    mov     x1, x11
+    bl      lantern_app_dv_put
+.endm
+
 /* Borrow APP_TMP[48:64] for the byte offset and length. Pass the aligned
  * source base, this slice descriptor and the line from its length word. */
 .macro APP_LINE_TEXT
@@ -3455,7 +3471,7 @@ LOCAL_FUNCTION lantern_app_actions
     add     x0, x20, #24
     add     x0, x0, x9
     ldr     x1, [x20, #(24 + 16)]
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     b       8f
 7:  cmp     x9, #NODE_ACT_P2P_LIST
     b.ne    71f
@@ -3698,7 +3714,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     str     x9, [x24, #(24 + DISCV5_EV_ADD_LEN)]
     add     x0, x24, #24
     mov     x1, x10
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     b       1b
 7:  ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* boot node <n>: not an enr: record */
@@ -4933,27 +4949,31 @@ LOCAL_FUNCTION lantern_app_line_base64url
 9:  UNFRAME 48
 END_FUNCTION lantern_app_line_base64url
 
-/* The x1 bytes of the event at x0 join the next discv5 step's events, while they have room. Uses x9-x11. */
+/* (bytes, slice, events) -> status. Reject overflow before any write. */
 LOCAL_FUNCTION lantern_app_dv_put
-    FRAME 0
-    ldr     x9, [x19, #APP_DV_EVENTS]
-    ldr     x10, [x9, #16]
-    add     x11, x10, x1
-    add     x11, x11, #24
-    ldr     x12, [x9]
-    cmp     x11, x12
-    b.hi    9f
-    str     x11, [sp, #-16]!
-    mov     x2, x1
-    mov     x1, x0
-    add     x0, x9, #24
-    add     x0, x0, x10
-    bl      lantern_copy
-    ldr     x11, [sp], #16
-    ldr     x9, [x19, #APP_DV_EVENTS]
-    sub     x11, x11, #24
-    str     x11, [x9, #16]
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #8]
+    ldr     x11, [x2]
+    ldr     x10, [x1, #16]
+    sub     x10, x10, x11
+    cmp     x9, x10
+    b.hi    8f
+    cbz     x9, 9f
+    ldr     x12, [x1]
+    add     x0, x0, x12
+    add     x10, x11, x9
+    str     x10, [x2]
+    add     x2, x2, x11
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
+8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 END_FUNCTION lantern_app_dv_put
 
 /*
@@ -5052,7 +5072,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     strh    w9, [sp, #(L + 48)]
     add     x0, sp, #L
     mov     x1, #56
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     mov     x0, #0
     LEAVE (256 + 16)
 95: ADDQ    x0, x19, (APP_LINE + 16)
@@ -5132,11 +5152,11 @@ LOCAL_FUNCTION lantern_app_dv_datagram
     b.hi    9f
     add     x0, sp, #L
     mov     x1, #DISCV5_EV_DG_DATA
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     ldr     x9, [sp, #L]
     sub     x1, x9, #DISCV5_EV_DG_DATA
     add     x0, x20, #LIBP2P_EV_DG_DATA
-    bl      lantern_app_dv_put
+    APP_DV_PUT
 9:  mov     x0, #1
     LEAVE 64
 8:  mov     x0, #0

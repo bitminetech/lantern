@@ -441,6 +441,23 @@ LOCAL_FUNCTION lantern_app_time_text
     UNFRAME 48
 END_FUNCTION lantern_app_time_text
 
+/* Pass the event span and payload capacity in APP_TMP[40:64].
+ * The caller retains the size and offset words of the queue. */
+.macro APP_DV_PUT
+    mov     %rdi, %rax
+    and     $(7), %eax
+    and     $-8, %rdi
+    mov     APP_DV_EVENTS(%rbx), %rdx
+    mov     (%rdx), %rcx
+    sub     $(24), %rcx
+    add     $(16), %rdx
+    mov     %rax, (APP_TMP + 40)(%rbx)
+    mov     %rsi, (APP_TMP + 48)(%rbx)
+    mov     %rcx, (APP_TMP + 56)(%rbx)
+    lea     (APP_TMP + 40)(%rbx), %rsi
+    call    lantern_app_dv_put
+.endm
+
 /* Borrow APP_TMP[48:64] for the byte offset and length. Pass the aligned
  * source base, this slice descriptor and the line from its length word. */
 .macro APP_LINE_TEXT
@@ -3596,7 +3613,7 @@ LOCAL_FUNCTION lantern_app_actions
     mov     (24 + 8)(%rbp), %rax            # DISCV5: its events join discv5's
     lea     24(%rbp,%rax), %rdi
     mov     (24 + 16)(%rbp), %rsi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     jmp     8f
 7:  cmp     $NODE_ACT_P2P_LIST, %rax
     jne     71f
@@ -3853,7 +3870,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     %rax, (24 + DISCV5_EV_ADD_LEN)(%r15)
     lea     24(%r15), %rdi
     mov     %rcx, %rsi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     jmp     1b
 7:  lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # boot node <n>: not an enr: record
@@ -5067,25 +5084,33 @@ LOCAL_FUNCTION lantern_app_line_base64url
 9:  UNFRAME 48
 END_FUNCTION lantern_app_line_base64url
 
-/* The rsi bytes of the event at rdi join the next discv5 step's events, while they have room. Locals: the new count. */
+/* (bytes, slice, events) -> status. Reject overflow before any write. */
 LOCAL_FUNCTION lantern_app_dv_put
-    FRAME 16
-    mov     APP_DV_EVENTS(%rbx), %rax
-    mov     16(%rax), %rcx
-    lea     24(%rcx,%rsi), %rdx
-    cmp     (%rax), %rdx
-    ja      9f
-    mov     %rdx, (%rsp)
-    lea     24(%rax,%rcx), %rax
-    mov     %rsi, %rdx
-    mov     %rdi, %rsi
-    mov     %rax, %rdi
-    call    lantern_copy
-    mov     (%rsp), %rdx
-    sub     $24, %rdx
-    mov     APP_DV_EVENTS(%rbx), %rax
-    mov     %rdx, 16(%rax)
-9:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    mov     8(%rsi), %rax
+    mov     (%rdx), %r8
+    mov     16(%rsi), %rcx
+    sub     %r8, %rcx
+    cmp     %rcx, %rax
+    ja      8f
+    test    %rax, %rax
+    jz      9f
+    mov     (%rsi), %rcx
+    add     %rcx, %rdi
+    mov     %rax, %rcx
+    add     %r8, %rcx
+    mov     %rcx, (%rdx)
+    add     %r8, %rdx
+1:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 END_FUNCTION lantern_app_dv_put
 
 /*
@@ -5184,7 +5209,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     mov     %ax, (L + 48)(%rsp)
     lea     L(%rsp), %rdi
     mov     $56, %esi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     xor     %eax, %eax
     LEAVE 256
 95: lea     (APP_LINE + 16)(%rbx), %rdi
@@ -5256,11 +5281,11 @@ LOCAL_FUNCTION lantern_app_dv_datagram
     ja      9f
     lea     L(%rsp), %rdi
     mov     $DISCV5_EV_DG_DATA, %esi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     mov     L(%rsp), %rsi
     sub     $DISCV5_EV_DG_DATA, %rsi
     lea     LIBP2P_EV_DG_DATA(%rbp), %rdi
-    call    lantern_app_dv_put
+    APP_DV_PUT
 9:  mov     $1, %eax
     LEAVE 64
 8:  xor     %eax, %eax

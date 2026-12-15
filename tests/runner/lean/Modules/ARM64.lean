@@ -13,6 +13,7 @@ import LanternModels.ARM64.lantern_app_builder_handleImage
 import LanternModels.ARM64.lantern_app_db_recordImage
 import LanternModels.ARM64.lantern_app_decimalImage
 import LanternModels.ARM64.lantern_app_dottedImage
+import LanternModels.ARM64.lantern_app_dv_putImage
 import LanternModels.ARM64.lantern_app_engine_handleImage
 import LanternModels.ARM64.lantern_app_forkImage
 import LanternModels.ARM64.lantern_app_hex_digitImage
@@ -251,6 +252,7 @@ import LanternProofs.ARM64.Ancestor
 import LanternProofs.ARM64.AppArgPath
 import LanternProofs.ARM64.AppConnectionSlot
 import LanternProofs.ARM64.AppDecimal
+import LanternProofs.ARM64.AppDvPut
 import LanternProofs.ARM64.AppHandle
 import LanternProofs.ARM64.AppIpv4
 import LanternProofs.ARM64.AppLineHex
@@ -364,6 +366,7 @@ import LanternProofs.ARM64.lantern_app_db_record.Steps
 import LanternProofs.ARM64.lantern_app_db_record.Witness
 import LanternProofs.ARM64.lantern_app_decimal.Equal
 import LanternProofs.ARM64.lantern_app_dotted.Equal
+import LanternProofs.ARM64.lantern_app_dv_put.Equal
 import LanternProofs.ARM64.lantern_app_engine_handle.Equal
 import LanternProofs.ARM64.lantern_app_fork.Equal
 import LanternProofs.ARM64.lantern_app_hex_digit.Equal

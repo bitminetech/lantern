@@ -1,0 +1,750 @@
+import LanternProofs.RISCV64.AppSpace.Program
+import LanternProofs.RISCV64.NodeStreamList.Replay
+import LanternProofs.RISCV64.lantern_initialize_beacon_state_from_eth1_size.Product
+import LanternProofs.RISCV64.AppDvPut.Program
+
+noncomputable section
+
+namespace Lantern.Proofs.RISCV64.AppDvPut
+
+open LeanRV64D LeanRV64D.Functions Sail.ConcurrencyInterfaceV1 Sail.ConcurrencyInterfaceV1.PreSail
+open Lantern.Models Lantern.Models.RISCV64
+open Lantern.Reference Lantern.Reference.AppDvPut
+open Lantern.Proofs.RISCV64.Contract Lantern.Proofs.RISCV64.Helpers
+open Lantern.Proofs.RISCV64.SailData Lantern.Proofs.RISCV64.SailData.Mem
+
+set_option linter.unusedSimpArgs false
+set_option maxRecDepth 16000
+set_option maxHeartbeats 1800000
+
+open lantern_store_size (cStatus returnInst retireStatus retireReturn evenMask)
+open lantern_store_size (bytePermissions shift loadRoom br addi retireLoad retireAddi retireSrl)
+open lantern_store_size (retireBne retireBltu mulOp mulhuOp retireSll retireAdd alu)
+
+theorem advanceAt {s : CPU} {base : Addr} {i : Nat} (h : s.pc = base + addr i) (n : Nat) :
+    (cpuAdvance s n).pc = base + addr (i + n) := by rw [cpuAdvance_pc, h, BitVec.add_assoc, ← BitVec.ofNat_add]
+
+theorem putOther (s : CPU) (bytes : Nat) (rd r : Reg) (v : Addr) (h : r ≠ rd) :
+    (cpuPut (cpuAdvance s bytes) rd v).reg r = s.reg r := by
+  rw [cpuPut_reg]
+  by_cases hr : r = 0
+  · subst r; rfl
+  · have hz : r ≠ 0#5 := hr
+    simp [hz, h]
+
+theorem putSelf (s : CPU) (bytes : Nat) (rd : Reg) (v : Addr) (h : rd ≠ 0) :
+    (cpuPut (cpuAdvance s bytes) rd v).reg rd = v := by
+  have hz : rd ≠ 0#5 := h
+  rw [cpuPut_reg]
+  simp [hz]
+
+def pcAt (e : Env) (i : Nat) : Addr := e.base + addr i
+private theorem toNext {e : Env} {m n : SailMachine} {s t : CPU} {i : instruction}
+    (step : stepScalar.run m = .ok (some i) n) (ag : StateAgrees e.canRead n t)
+    (ht : cpuStep s i = t) (nr : isRetIns i = false) {ev : Event}
+    (obs : (⟨s.pc, s.reg 2, accesses s i, none⟩ : Event) = ev)
+    {mf sf es} (rest : SailWalk e.canRead n t mf sf es) :
+    SailWalk e.canRead m s mf sf (ev :: es) := by
+  rw [← obs]
+  exact .step nr step ht.symm ag rest
+
+private theorem avoid : ∀ k : Fin Lantern.Models.RISCV64.lp64dPreservedRegs.length,
+    BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 10 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 5 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 6 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 7 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 28 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 15 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 17 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 16 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 12 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 30 ∧
+      BitVec.ofNat 5 Lantern.Models.RISCV64.lp64dPreservedRegs[k.val] ≠ 31 := by decide
+
+private theorem loadField {e : Env} {m : Lantern.Reference.Memory} {a : Args}
+    (ha : admitted e m a)
+    {s : CPU} {u : SailMachine} (ag : StateAgrees e.canRead u s) (bd : ScalarBoard u)
+    (base : Reg) (p n off : Nat) (v : Nat) (mem : u64At s.mem (p+off) = v)
+    (hf : Fits p n) (al : (p+off) % 8 = 0) (ram : RAMWindow (addr p) n)
+    (read : ∀ q, Within p n q → contract.readable m a q)
+    (rd : Reg) (ok : off + 8 ≤ n) (imm : BitVec 12)
+    (ptr : s.reg base + imm.signExtend 64 = addr (p + off)) :
+    let i := readAt rd base imm
+    let dest := cpuPut (cpuAdvance s 4) rd (addr v)
+    ∃ v, (retireScalar 4 i).run u = .ok true v ∧ ScalarBoard v ∧ StateAgrees e.canRead v dest ∧
+      SystemRegistersAgree u v ∧ cpuStep s i = dest ∧
+      accesses s i = [⟨false, addr (p + off), 8⟩] := by
+  intro i dest
+  have fit : Fits (p + off) 8 := by
+    unfold Fits at hf ⊢
+    omega
+  have win : RAMWindow (s.reg base + imm.signExtend 64) 8 := by
+    rw [ptr,show addr (p+off) = addr p + addr off from BitVec.ofNat_add ..]
+    exact ram.offset ok
+  have hal : (s.reg base + imm.signExtend 64).toNat % 8 = 0 := by
+    unfold Fits at fit
+    rw [ptr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : p + off < 2^64)]
+    omega
+  have hr : canReadSpan e.canRead (s.reg base + imm.signExtend 64) 8 = true := by
+    rw [ptr]
+    exact bytePermissions (fun _ hj => ha.2.1.readPerm _ (read _ (addr_within_sub hf ok hj)))
+  obtain ⟨u2, rt, bv, av, sys⟩ := NodeForkLimit.retire_load_8 u s ag bd 4 base rd imm win hal hr
+  have val : read64Mem s.mem (s.reg base + imm.signExtend 64) = addr v := by
+    rw [ptr, read64Mem_eq_ofNat_u64At s.mem _ fit,mem]
+  refine ⟨u2, rt, bv, ?_, sys, ?_, ?_⟩
+  · unfold dest
+    rw [← val]
+    exact av
+  · unfold dest
+    rw [← val]
+    rfl
+  · exact congrArg (fun p => [DataAccess.mk false p 8]) ptr
+
+
+private structure Ready (e : Env) (p : Preset) (i : Nat) (u : SailMachine) (s : CPU) : Prop where
+  pc : s.pc = pcAt e i
+  code : Placed p e.canRead e.base s.mem
+  saved : ∀ r, r ≠ 5 → r ≠ 6 → r ≠ 7 → r ≠ 10 → r ≠ 28 → r ≠ 15 → r ≠ 17 → r ≠ 16 → r ≠ 12 → r ≠ 30 → r ≠ 31 → s.reg r = e.cpu.reg r
+  agree : StateAgrees e.canRead u s
+  board : ScalarBoard u
+
+variable {p : Preset}
+
+private theorem Ready.sp {e : Env} {i : Nat} {u : SailMachine} {s : CPU}
+    (h : Ready e p i u s) : s.reg 2 = e.cpu.reg 2 := h.saved 2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+
+def quiet (e : Env) (i : Nat) : Event := ⟨pcAt e i,e.cpu.reg 2,[],none⟩
+
+
+def readLog (e : Env) (i p : Nat) : Event :=
+  ⟨pcAt e i,e.cpu.reg 2,[⟨false,addr p,8⟩],none⟩
+
+private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (u : SailMachine) (s : CPU) (log : List Event) : Prop :=
+  ∃ f : Final, SailWalk e.canRead u s f.sail f.cpu log ∧ Returned e f ∧
+    SystemRegistersAgree u f.sail ∧ Post m a (f.cpu.reg 10).toNat f.cpu.mem
+
+def writeLog (e : Env) (i p : Nat) : Event :=
+  ⟨pcAt e i,e.cpu.reg 2,[⟨true,addr p,8⟩],none⟩
+
+private def Fragment (e : Env) (u : SailMachine) (s : CPU)
+    (v : SailMachine) (t : CPU) (ev : Event) :=
+  (∀ mf sf es, SailWalk e.canRead v t mf sf es → SailWalk e.canRead u s mf sf (ev :: es)) ∧
+    SystemRegistersAgree u v
+
+variable {e : Env} {u v : SailMachine} {s t : CPU} {k : Nat} {ev : Event}
+  {m : Lantern.Reference.Memory} {a : Args}
+
+private theorem Fragment.pre (frag : Fragment e u s v t ev) {log : List Event}
+    (run : Runs e m a v t log) : Runs e m a u s (ev :: log) := by
+  obtain ⟨f,walk,returned,sys,post⟩ := run
+  exact ⟨f,frag.1 _ _ _ walk,returned,frag.2.trans sys,post⟩
+
+private theorem Ready.unchanged (h : Ready e p k u s) (r : Reg)
+    (hr : r ≠ 10 ∧ r ≠ 5 ∧ r ≠ 6 ∧ r ≠ 7 ∧ r ≠ 28 ∧ r ≠ 15 ∧ r ≠ 17 ∧ r ≠ 16 ∧ r ≠ 12 ∧ r ≠ 30 ∧ r ≠ 31) : s.reg r = e.cpu.reg r :=
+  h.saved r hr.2.1 hr.2.2.1 hr.2.2.2.1 hr.1 hr.2.2.2.2.1 hr.2.2.2.2.2.1 hr.2.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.2.2.1 hr.2.2.2.2.2.2.2.2.2.2
+
+private theorem Ready.even (h : Ready e p k u s) (hk : k % 2 = 0) (lim : k+4 ≤ length p) :
+    s.pc.toNat % 2 = 0 := by
+  have hb := h.code.aligned
+  rw [h.pc,pcAt,pcNat h.code (by omega)]
+  omega
+
+private theorem exec32 (h : Ready e p k u s) (even : k%2 = 0) (lim : k+4 ≤ length p)
+    (op : instruction) (wide : isRVC (half p k) = false)
+    (dec : Dec32 p u k op) (rt : Retired e.canRead u s 4 op) (nr : isRetIns op = false)
+    (cpu : cpuStep s op = t) (obs : (⟨s.pc,s.reg 2,accesses s op,none⟩ : Event) = ev)
+    {j : Nat} (pc : t.pc = pcAt e j) (code : Placed p e.canRead e.base t.mem)
+    (saved : ∀ r, r ≠ 5 → r ≠ 6 → r ≠ 7 → r ≠ 10 → r ≠ 28 → r ≠ 15 → r ≠ 17 → r ≠ 16 → r ≠ 12 → r ≠ 30 → r ≠ 31 → t.reg r = e.cpu.reg r) :
+    ∃ v, Fragment e u s v t ev ∧ Ready e p j v t := by
+  obtain ⟨v,retire,board,agree,sys⟩ := rt
+  have step := step32 h.agree h.board h.code k even lim h.pc op wide dec retire
+  rw [cpu] at agree
+  exact ⟨v,⟨fun _ _ _ rest => toNext step agree cpu nr obs rest,sys⟩,pc,code,saved,agree,board⟩
+
+private theorem setReg (h : Ready e p k u s) (even : k%2 = 0) (lim : k+4 ≤ length p)
+    (op : instruction) (wide : isRVC (half p k) = false)
+    (dec : Dec32 p u k op) (rt : Retired e.canRead u s 4 op) (nr : isRetIns op = false)
+    (dst : Reg) (val : Addr) (small : dst = 5 ∨ dst = 6 ∨ dst = 7 ∨ dst = 10 ∨ dst  = 28 ∨ dst = 15 ∨ dst = 17 ∨ dst  = 16 ∨ dst = 12 ∨ dst = 30 ∨ dst = 31)
+    (cpu : cpuStep s op = cpuPut (cpuAdvance s 4) dst val)
+    (obs : (⟨s.pc,s.reg 2,accesses s op,none⟩ : Event) = ev) :
+    let dest := cpuPut (cpuAdvance s 4) dst val
+    ∃ v, Fragment e u s v dest ev ∧ Ready e p (k+4) v dest := by
+  refine exec32 h even lim op wide dec rt nr cpu obs ?_ ?_ ?_
+  · rcases small with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact advanceAt (s := s) (i := k) h.pc 4
+  · rcases small with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact h.code
+  intro r h5 h6 h7 h10 h14 h15 h16 h13 h17 h30 h31
+  have ne : r ≠ dst := by rcases small with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> assumption
+  exact (putOther _ _ _ _ _ ne).trans (h.saved _ h5 h6 h7 h10 h14 h15 h16 h13 h17 h30 h31)
+
+private theorem read (ha : admitted e m a) (h : Ready e a.preset k u s)
+    (even : k%2 = 0) (lim : k+4 ≤ length a.preset)
+    (base : Reg) (p n off : Nat) (v : Nat) (mem : u64At s.mem (p+off) = v)
+    (hf : Fits p n) (al : (p+off) % 8 = 0) (ram : RAMWindow (addr p) n)
+    (allowed : ∀ q, Within p n q → contract.readable m a q)
+    (rd : Reg) (ok : off + 8 ≤ n) (imm : BitVec 12)
+    (ptr : s.reg base + imm.signExtend 64 = addr (p + off))
+    (small : rd = 5 ∨ rd = 6 ∨ rd = 7 ∨ rd = 10 ∨ rd  = 28 ∨ rd = 15 ∨ rd = 17 ∨ rd  = 16 ∨ rd = 12 ∨ rd = 30 ∨ rd = 31)
+    (wide : isRVC (half a.preset k) = false) (dec : Dec32 a.preset u k (readAt rd base imm)) :
+    let dest := cpuPut (cpuAdvance s 4) rd (addr v)
+    ∃ v, Fragment e u s v dest (readLog e k (p+off)) ∧ Ready e a.preset (k+4) v dest := by
+  obtain ⟨v,rt,bd,ag,sys,cpu,acc⟩ := loadField ha h.agree h.board base p n off v mem hf al ram allowed
+    rd ok imm ptr
+  have ret : Retired e.canRead u s 4 (readAt rd base imm) := by
+    exact ⟨v,rt,bd,cpu.symm ▸ ag,sys⟩
+  apply setReg h even lim _ wide dec ret rfl rd _ small cpu
+  exact Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,acc,rfl⟩
+
+private theorem write (ha : admitted e m a) (h : Ready e a.preset k u s)
+    (even : k%2 = 0) (lim : k+4 ≤ length a.preset)
+    (src base : Reg) (off : BitVec 12) (p val : Nat)
+    (ptr : s.reg base + off.signExtend 64 = addr p) (value : s.reg src = addr val)
+    (hf : Fits p 8) (hal : p % 8 = 0) (ram : RAMWindow (addr p) 8) (hv : val < 2^64)
+    (allow : ∀ q, Within p 8 q → Writable a q)
+    (wide : isRVC (half a.preset k) = false) (dec : Dec32 a.preset u k (publish src base off)) :
+    let post := store64Mem s.mem (addr p) (addr val)
+    let dest := { cpuAdvance s 4 with mem := post }
+    ∃ v, Fragment e u s v dest (writeLog e k p) ∧ Ready e a.preset (k+4) v dest ∧ Write s.mem p val post := by
+  intro post dest
+  have aligned : (addr p).toNat % 8 = 0 := by
+    unfold Fits at hf
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : p < 2^64)]
+    exact hal
+  have rt : Retired e.canRead u s 4 (publish src base off) :=
+    NodeForkLimit.retire_store_8 u s h.agree h.board 4 src base off (ptr.symm ▸ ram) (ptr.symm ▸ aligned)
+  have cpu : cpuStep s (publish src base off) = dest := by
+    change { cpuAdvance s 4 with mem := store64Mem s.mem (s.reg base + off.signExtend 64) (s.reg src) } = _
+    rw [ptr,value]
+  have obs : (⟨s.pc,s.reg 2,accesses s (publish src base off),none⟩ : Event) = writeLog e k p :=
+    Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,congrArg (fun x => [DataAccess.mk true x 8]) ptr,rfl⟩
+  have frame : ∀ q, ¬Within p 8 q → post q = s.mem q := store64Mem_outside _ _ _ hf
+  have code : Placed a.preset e.canRead e.base post := by
+    refine ⟨h.code.window,h.code.aligned,?_,h.code.mapped⟩
+    intro j hj
+    have hi : image e (e.base + addr j) := by
+      have hw := h.code.window.noWrap
+      unfold image Within
+      rw [ha.1.size,BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : j < 2^64),
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+    exact (frame _ (fun w => ha.2.1.dataApart _ (allow _ w) hi)).trans (h.code.loaded j hj)
+  obtain ⟨v,frag,rdy⟩ := exec32 h even lim _ wide dec rt rfl cpu obs (j := k+4)
+    (advanceAt (s := s) (i := k) h.pc 4) code h.saved
+  exact ⟨v,frag,rdy,⟨hv,(u64At_store64Mem _ _ _ hf).trans (Nat.mod_eq_of_lt hv)⟩,frame⟩
+
+
+private theorem branch (h : Ready e p k u s) (even : k%2 = 0) (lim : k+4 ≤ length p)
+    (op : instruction) (wide : isRVC (half p k) = false)
+    (dec : Dec32 p u k op) (rt : Retired e.canRead u s 4 op) (nr : isRetIns op = false)
+    (j : Nat) (cpu : cpuStep s op = {s with pc := pcAt e j})
+    (noData : accesses s op = []) :
+    ∃ v, Fragment e u s v {s with pc := pcAt e j} (quiet e k) ∧
+      Ready e p j v {s with pc := pcAt e j} :=
+  exec32 h even lim _ wide dec rt nr cpu
+    (Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,noData,rfl⟩) rfl h.code h.saved
+
+
+
+set_option maxHeartbeats 1800000
+private theorem closeWide (ha : admitted e m a) (h : Ready e p k u s)
+    (ok : Post m a (s.reg 10).toNat s.mem)
+    (evenK : k%2 = 0) (lim : k+4 ≤ length p)
+    (wide : isRVC (half p k) = false) (dec : Dec32 p u k wideRet) :
+    Runs e m a u s [quiet e k] := by
+  have even : (s.reg 1).toNat % 2 = 0 := by
+    rw [h.unchanged 1 (by decide)];exact ha.2.1.raEven
+  obtain ⟨v,rt,_,ag,sys⟩ := retireWide u s h.agree h.board even
+  have step := step32 h.agree h.board h.code k evenK lim h.pc wideRet wide dec rt
+  let final : Final := ⟨v,cpuStep s wideRet⟩
+  have obs : (⟨s.pc,s.reg 2,accesses s wideRet,none⟩ : Event) = quiet e k := by
+    rw [h.pc,h.sp];rfl
+  refine ⟨final,?_,⟨?_,?_⟩,sys,ok⟩
+  · rw [← obs]
+    exact .last rfl step rfl ag
+  · change s.reg 1 &&& ~~~(1#64) = e.cpu.reg 1
+    rw [evenMask _ even,h.unchanged 1 (by decide)]
+  · intro r hr
+    apply h.unchanged
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hr
+    exact avoid ⟨i,hi⟩
+
+
+
+
+
+private theorem window {b p len : Nat} (ram : RAMWindow (addr p) len)
+    (l : p ≤ b) (lim : b+8 ≤ p+len) : RAMWindow (addr b) 8 := by
+  have h := ram.offset (show b-p+8 ≤ len by omega)
+  rw [← BitVec.ofNat_add,show p+(b-p) = b by omega] at h
+  exact h
+
+private theorem finish (ha : admitted e m a) (h : Ready e p k u s) (ok : Post m a 0 s.mem)
+    (even : k%2 = 0) (lim : k+8 ≤ length p) (wide : isRVC (half p k) = false)
+    (wide' : isRVC (half p (k+4)) = false) (zero : Dec32 p u k (addi 10 0 0))
+    (ret : ∀ v, ScalarBoard v → Dec32 p v (k+4) wideRet) :
+    Runs e m a u s [quiet e k,quiet e (k+4)] := by
+  obtain ⟨v,t,hv⟩ := setReg h even (by omega) _ wide zero
+    (retireAddi _ _ h.agree h.board _ _ _) rfl 10 0 (by decide) rfl
+    (ev := quiet e k) (Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,rfl,rfl⟩)
+  exact t.pre (closeWide ha hv (by rw [putSelf _ _ _ _ (by decide)];exact ok)
+    (by omega) lim wide' (ret v hv.board))
+
+
+private theorem shortReturn (ha : admitted e m a) (h : Ready e p k u s) (ok : Post m a 1 s.mem)
+    (even : k%2 = 0) (lim : k+8 ≤ length p) (wide : isRVC (half p k) = false)
+    (wide' : isRVC (half p (k+4)) = false) (zero : Dec32 p u k (addi 10 0 1))
+    (ret : ∀ v, ScalarBoard v → Dec32 p v (k+4) wideRet) :
+    Runs e m a u s [quiet e k,quiet e (k+4)] := by
+  obtain ⟨v,t,hv⟩ := setReg h even (by omega) _ wide zero
+    (retireAddi _ _ h.agree h.board _ _ _) rfl 10 1 (by decide) rfl
+    (ev := quiet e k) (Event.mk.injEq .. |>.mpr ⟨h.pc,h.sp,rfl,rfl⟩)
+  exact t.pre (closeWide ha hv (by rw [putSelf _ _ _ _ (by decide)];exact ok)
+    (by omega) lim wide' (ret v hv.board))
+
+
+def rb (e : Env) (i p : Nat) : Event := ⟨pcAt e i,e.cpu.reg 2,[⟨false,addr p,1⟩],none⟩
+def wb (e : Env) (i p : Nat) : Event := ⟨pcAt e i,e.cpu.reg 2,[⟨true,addr p,1⟩],none⟩
+
+private theorem retireByte {canRead : Addr → Nat → Bool}
+    (m : SailMachine) (s : CPU) (agree : StateAgrees canRead m s) (board : ScalarBoard m)
+    (base src : Reg) (imm : BitVec 12)
+    (win : RAMWindow (s.reg base + imm.signExtend 64) 1) :
+    let a := s.reg base + imm.signExtend 64
+    let v := (s.reg src).setWidth 8
+    ∃ m', (retireScalar 4 (.Make_instruction_S (.STORE (imm, .Regidx src, .Regidx base, 1)))).run m =
+        .ok true m' ∧
+      ScalarBoard m' ∧
+      StateAgrees canRead m' { s with pc := (cpuAdvance s 4).pc, mem := writeMem1 s.mem a v } ∧ SystemRegistersAgree m m' := by
+  intro a v
+  let pc := (cpuAdvance s 4).pc
+  let next := setNextPC m pc
+  have boardNext := board.of_system (SystemRegistersAgree.setNextPC m pc)
+  have regsNext := agree.regs.next pc
+  have ramNext := agree.ram.of_mem_eq (after := next) rfl
+  obtain ⟨hexec, hboard', hram'⟩ :=
+    execute_STORE1_RAM next s base src imm boardNext regsNext ramNext win
+  let written := putByte next a.toNat v
+  refine ⟨setPC written pc, ?_, ?_, ⟨?_, ?_⟩, ?_⟩
+  · dsimp only [next, pc] at hexec
+    simp only [retireScalar, run_bind, run_get_arch_pc m s agree.regs, run_set_next_pc, ← cpuAdvance_pc]
+    simp only [hexec, run_bind, run_pure]
+    dsimp only [written, next, pc]
+    rw [run_tick_pc _ (cpuAdvance s 4).pc (by rw [putByte_regs]; exact lookup_setNextPC m _)]
+  · exact hboard'.of_system (SystemRegistersAgree.setPC written pc)
+  · exact ⟨(regsNext.setPC pc).pc, (regsNext.setPC pc).gprs⟩
+  · exact hram'.of_mem_eq rfl
+
+  · apply (SystemRegistersAgree.setNextPC m pc).trans
+    intro r hr
+    apply (SystemRegistersAgree.setPC written pc r hr).trans
+    exact congrArg (fun regs => regs.get? r) (putByte_regs next a.toNat v)
+
+
+
+private structure Moving (e : Env) (m : Memory) (a : Args)
+    (n left : Nat) (u : SailMachine) (s : CPU) : Prop where
+  ready : Ready e a.preset 52 u s
+  source : s.reg 10 = addr (src a+n)
+  ptr : s.reg 12 = addr (a.line+a.used+n)
+  counter : s.reg 5 = addr left
+  done : Progress m a s.mem n
+
+private theorem copyByte (he : Entry m a) (ha : admitted e m a)
+    {n left : Nat} (h : Moving e m a n left u s) (hi : n < count a) :
+    ∃ w t, Ready e a.preset 60 w t ∧ t.reg 10 = addr (src a+n) ∧
+      t.reg 12 = addr (a.line+a.used+n) ∧ t.reg 5 = addr left ∧ Progress m a t.mem (n+1) ∧
+      ∀ l, Runs e m a w t l → Runs e m a u s (rb e 52 (src a+n) :: wb e 56 (dst a+n) :: l) := by
+  have H := h.ready
+  have b := bounds he
+  let p := addr (src a+n)
+  have loc : s.reg 10 + (0 : BitVec 12).signExtend 64 = p := by
+    rw [h.source];exact BitVec.add_zero _
+  have perm : e.canRead p 1 = true :=
+    ha.2.1.readPerm _ (.inr (.inr (inRange b.2.2.1 (by omega : n < a.size))))
+  have win : RAMWindow (s.reg 10 + (0 : BitVec 12).signExtend 64) 1 :=
+    loc.symm ▸ ha.1.readableRAM _ perm
+  have allowed : canReadSpan e.canRead (s.reg 10 + (0 : BitVec 12).signExtend 64) 1 = true := by
+    rw [loc];simp [canReadSpan,perm]
+  have run := execute_LOAD1_RAM (setNextPC u (cpuAdvance s 4).pc) s 10 28 0 true
+    (H.board.of_system (SystemRegistersAgree.setNextPC u _)) (H.agree.regs.next _)
+    (H.agree.ram.of_mem_eq rfl) win allowed
+  obtain ⟨v,rt,bd,ag,sys⟩ := AppSpace.retireGpr H.agree H.board 4 octet 28 _ run
+  have rd : Retired e.canRead u s 4 octet := ⟨v,rt,bd,ag,sys⟩
+  let t := cpuPut (cpuAdvance s 4) 28 ((s.mem p).zeroExtend 64)
+  obtain ⟨v,f1,V⟩ := setReg H (by decide) (by unfold length;decide) octet
+    (by cases a.preset <;> decide) (decode52 _ _ H.board) rd rfl 28
+    ((s.mem p).zeroExtend 64) (by decide) (by
+      change cpuPut _ 28 ((s.mem (s.reg 10 + (0 : BitVec 12).signExtend 64)).zeroExtend 64) = _
+      rw [loc])
+    (ev := rb e 52 (src a+n)) (Event.mk.injEq .. |>.mpr
+      ⟨H.pc,H.sp,congrArg (fun x => [DataAccess.mk false x 1]) loc,rfl⟩)
+  have ptr : t.reg 12 + (8 : BitVec 12).signExtend 64 = addr (dst a+n) := by
+    rw [show t.reg 12 = s.reg 12 from putOther _ _ _ _ _ (by decide),h.ptr,
+      show (8 : BitVec 12).signExtend 64 = addr 8 by decide,← BitVec.ofNat_add,
+      show a.line+a.used+n+8 = dst a+n by unfold dst;omega]
+  have ram : RAMWindow (t.reg 12 + (8 : BitVec 12).signExtend 64) 1 := by
+    rw [ptr,show dst a+n = a.line+(8+a.used+n) by unfold dst;omega,show addr (a.line+(8+a.used+n)) = addr a.line+addr (8+a.used+n) from BitVec.ofNat_add ..]
+    exact ha.2.2.2.2.offset (k := 8+a.used+n) (by unfold total at b;omega)
+  obtain ⟨w,rw',bw,aw,sys'⟩ := retireByte v t V.agree V.board 12 28 8 ram
+  have st : Retired e.canRead v t 4 emitByte := ⟨w,rw',bw,aw,sys'⟩
+  let post := writeMem1 s.mem (addr (dst a+n)) (s.mem p)
+  let c := {cpuAdvance t 4 with mem := post}
+  have value : t.reg 28 = (s.mem p).zeroExtend 64 := putSelf _ _ _ _ (by decide)
+  have cpu : cpuStep t emitByte = c := by
+    change {cpuAdvance t 4 with mem := writeMem1 t.mem (t.reg 12 + (8 : BitVec 12).signExtend 64) ((t.reg 28).setWidth 8)} = _
+    rw [ptr,value]
+    simp [c,post,t,cpuPut,cpuAdvance]
+  have frame : ∀ q, q ≠ addr (dst a+n) → post q = s.mem q :=
+    fun q hn => by simp [post,writeMem1,hn,Ne.symm hn]
+  have done : Progress m a post (n+1) :=
+    advance he h.done hi (by simp [post,writeMem1,p]) frame
+  have hw : Writable a (addr (dst a+n)) := .inr (inRange (by omega) hi)
+  have code : Placed a.preset e.canRead e.base post := by
+    refine ⟨H.code.window,H.code.aligned,?_,H.code.mapped⟩
+    intro j hj
+    have im : image e (e.base + addr j) := by
+      have hw := H.code.window.noWrap
+      unfold image Within
+      rw [ha.1.size,BitVec.toNat_add,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : j < 2^64),
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+    exact (frame _ (fun eq => ha.2.1.dataApart _ (eq.symm ▸ hw) im)).trans (H.code.loaded j hj)
+  obtain ⟨z,f2,Z⟩ := exec32 (s := t) V (by decide) (by unfold length;decide) emitByte
+    (by cases a.preset <;> decide) (decode56 _ _ V.board) st rfl cpu
+    (ev := wb e 56 (dst a+n)) (Event.mk.injEq .. |>.mpr
+      ⟨V.pc,V.sp,congrArg (fun x => [DataAccess.mk true x 1]) ptr,rfl⟩) (j := 60)
+    (advanceAt (s := t) V.pc 4) code V.saved
+  refine ⟨z,c,Z,?_,?_,?_,done,fun _ rest => f1.pre (f2.pre rest)⟩
+  · exact (putOther s 4 28 _ ((s.mem p).zeroExtend 64) (by decide : (10 : Reg) ≠ 28)).trans h.source
+  · exact (putOther s 4 28 _ ((s.mem p).zeroExtend 64) (by decide : (12 : Reg) ≠ 28)).trans h.ptr
+  · exact (putOther s 4 28 _ ((s.mem p).zeroExtend 64) (by decide : (5 : Reg) ≠ 28)).trans h.counter
+
+def loopLog (e : Env) (a : Args) : Nat → Nat → List Event
+  | _,0 => [quiet e 76,quiet e 80]
+  | n,left+1 => rb e 52 (src a+n) :: wb e 56 (dst a+n) ::
+    quiet e 60 :: quiet e 64 :: quiet e 68 :: quiet e 72 :: loopLog e a (n+1) left
+
+private theorem bump (he : Entry m a) (ha : admitted e m a)
+    {n left : Nat} (H : Ready e a.preset 60 u s)
+    (source : s.reg 10 = addr (src a+n)) (ptr : s.reg 12 = addr (a.line+a.used+n))
+    (counter : s.reg 5 = addr (left+1)) (hc : Progress m a s.mem (n+1))
+    (le : n+(left+1) = count a)
+    (ih : ∀ i, left = i+1 → ∀ {v t}, Moving e m a (n+1) (i+1) v t →
+      Runs e m a v t (loopLog e a (n+1) (i+1))) :
+    Runs e m a u s (quiet e 60 :: quiet e 64 :: quiet e 68 :: quiet e 72 :: loopLog e a (n+1) left) := by
+  obtain ⟨u1,f0,H1⟩ := setReg (s := s) H (by decide) (by unfold length;decide) (addi 10 10 1)
+    (by cases a.preset <;> decide) (decode60 _ _ H.board)
+    (retireAddi _ _ H.agree H.board _ _ _) rfl 10 (addr (src a+(n+1))) (by decide) (by
+      change cpuPut _ 10 (s.reg 10 + (1 : BitVec 12).signExtend 64) = _
+      rw [source,show (1 : BitVec 12).signExtend 64 = addr 1 from rfl,← BitVec.ofNat_add,Nat.add_assoc])
+    (ev := quiet e 60) (Event.mk.injEq .. |>.mpr ⟨H.pc,H.sp,rfl,rfl⟩)
+  let s1 := cpuPut (cpuAdvance s 4) 10 (addr (src a+(n+1)))
+  obtain ⟨u2,f1,H2⟩ := setReg (s := s1) H1 (by decide) (by unfold length;decide) (addi 12 12 1)
+    (by cases a.preset <;> decide) (decode64 _ _ H1.board)
+    (retireAddi _ _ H1.agree H1.board _ _ _) rfl 12 (addr (a.line+a.used+(n+1))) (by decide) (by
+      change cpuPut _ 12 (s1.reg 12 + (1 : BitVec 12).signExtend 64) = _
+      rw [show s1.reg 12 = s.reg 12 by exact putOther _ _ _ _ _ (by decide),ptr,
+        show (1 : BitVec 12).signExtend 64 = addr 1 from rfl,← BitVec.ofNat_add]
+      simp only [Nat.add_assoc])
+    (ev := quiet e 64) (Event.mk.injEq .. |>.mpr ⟨H1.pc,H1.sp,rfl,rfl⟩)
+  let s2 := cpuPut (cpuAdvance s1 4) 12 (addr (a.line+a.used+(n+1)))
+  let s3 := cpuPut (cpuAdvance s2 4) 5 (addr left)
+  obtain ⟨u3,f2,H3⟩ := setReg (s := s2) H2 (by decide) (by unfold length;decide) (addi 5 5 (4095))
+    (by cases a.preset <;> decide) (decode68 _ _ H2.board)
+    (retireAddi _ _ H2.agree H2.board _ _ _) rfl 5 (addr left) (by decide) (by
+      change cpuPut (cpuAdvance s2 4) 5 (s2.reg 5 + ((4095) : BitVec 12).signExtend 64) = _
+      simp (config := {decide := true}) only [s2,s1,putOther,counter]
+      have hh : addr (left+1) + (4095 : BitVec 12).signExtend 64 = addr left := by
+        unfold addr;rw [BitVec.ofNat_add,BitVec.add_assoc];exact BitVec.add_zero _
+      rw [hh])
+    (ev := quiet e 68) (Event.mk.injEq .. |>.mpr ⟨H2.pc,H2.sp,rfl,rfl⟩)
+
+  have cnt : s3.reg 5 = addr left := putSelf _ _ _ _ (by decide)
+  have nz : s3.reg 5 ≠ s3.reg 0 ↔ left ≠ 0 := by
+    rw [cnt]
+    change addr left ≠ 0 ↔ _
+    constructor
+    · intro hh eq;apply hh;rw [eq];rfl
+    · intro hh eq
+      have hnat := congrArg BitVec.toNat eq
+      change left % 2^64 = 0 at hnat
+      have := bounds he
+      omega
+  have taken : s3.pc + (8172 : BitVec 13).signExtend 64 = pcAt e (52) := by
+    rw [H3.pc,pcAt,BitVec.add_assoc]
+    unfold pcAt
+    apply congrArg (fun x => e.base+x)
+    decide
+  let next := if left ≠ 0 then 52 else 76
+  have cpu : cpuStep s3 (br 5 0 8172 .BNE) = {s3 with pc := pcAt e next} := by
+    change (if decide (s3.reg 5 ≠ s3.reg 0) then {s3 with pc := s3.pc + (8172 : BitVec 13).signExtend 64}
+      else cpuAdvance s3 4) = _
+    simp only [decide_eq_true_eq,nz,taken,next]
+    split
+    · rfl
+    · exact congrArg (fun pc => {s3 with pc := pc}) (advanceAt (s := s3) H3.pc 4)
+  obtain ⟨v,f3,H4⟩ := branch (s := s3) H3 (by decide) (by unfold length;decide) (br 5 0 8172 .BNE)
+    (by cases a.preset <;> decide) (decode72 _ _ H3.board)
+    (retireBne _ _ H3.agree H3.board 5 0 8172 (by cases a.preset <;> decide)
+      (H3.even (by decide) (by unfold length;decide))) rfl next cpu rfl
+  apply f0.pre
+  apply f1.pre
+  apply f2.pre
+  apply f3.pre
+  let t := {s3 with pc := pcAt e next}
+  have ht : Ready e a.preset next v t := H4
+
+
+  cases left with
+  | zero =>
+    rw [show n+1 = count a by omega] at hc
+    change Ready e a.preset 76 v t at ht
+    exact finish ha ht (after he hc) (by decide) (by unfold length;decide)
+      (by cases a.preset <;> decide) (by cases a.preset <;> decide) (decode76 _ _ ht.board) (decode80 _)
+  | succ j =>
+    apply ih j rfl
+
+    refine ⟨ht,?_,?_,cnt,hc⟩
+    · change s3.reg 10 = _
+      simp (config := {decide := true}) only [s3,s2,s1,putSelf,putOther]
+    · change s3.reg 12 = _
+      simp (config := {decide := true}) only [s3,s2,putSelf,putOther]
+
+private theorem loop (he : Entry m a) (ha : admitted e m a) {n left : Nat}
+    (h0 : Moving e m a n (left+1) u s) (le : n+(left+1) = count a) :
+    Runs e m a u s (loopLog e a n (left+1)) := by
+  induction left generalizing s u n with
+  | _ =>
+    rw [loopLog]
+    have hi : n < count a := by omega
+
+    obtain ⟨v,t,ready,src,ptr,cnt,hc,pre⟩ := copyByte he ha h0 hi
+    apply pre
+    apply bump he ha ready src ptr cnt hc le
+    first
+    | exact fun _ h => (Nat.succ_ne_zero _ h.symm).elim
+    | rename_i i ih
+      intro j eq b c hc
+      cases eq
+      exact ih hc (by omega)
+
+
+
+def tailLog (e : Env) (a : Args) :=
+  quiet e 28 :: if count a = 0 then [quiet e 76,quiet e 80] else
+    readLog e 32 a.slice :: quiet e 36 :: quiet e 40 :: writeLog e 44 a.line ::
+    quiet e 48 :: loopLog e a 0 (count a)
+
+def footprint (e : Env) (_m : Memory) (a : Args) :=
+  readLog e 0 (a.slice+8) :: readLog e 4 a.line :: readLog e 8 (a.slice+16) ::
+    quiet e 12 :: quiet e 16 ::
+    if a.size ≤ a.cap-a.used then tailLog e a else [quiet e 20,quiet e 24]
+
+private theorem dispatch (he : Entry m a) (ha : admitted e m a) (good : Enough a)
+    (H28 : Ready e a.preset 28 u s) (mem : s.mem = m)
+    (bytes : s.reg 10 = addr a.bytes) (slice : s.reg 11 = addr a.slice)
+    (linePtr : s.reg 12 = addr a.line) (len : s.reg 7 = addr a.used) (cap : s.reg 5 = addr (count a)) :
+    Runs e m a u s (tailLog e a) := by
+  have b := bounds he
+  let next := if count a = 0 then 76 else 32
+  have cpu : cpuStep s (br 5 0 48 .BEQ) = {s with pc := pcAt e next} := by
+    change (if decide (s.reg 5 = s.reg 0) then
+      {s with pc := s.pc + (48 : BitVec 13).signExtend 64} else cpuAdvance s 4) = _
+    have taken : s.pc + (48 : BitVec 13).signExtend 64 = pcAt e 76 := by
+      rw [H28.pc,pcAt,BitVec.add_assoc];rfl
+    have eq : s.reg 5 = s.reg 0 ↔ count a = 0 := by
+      rw [cap];change addr (count a) = 0 ↔ _
+      constructor
+      · intro hh
+        have ht := congrArg BitVec.toNat hh
+        change count a % 2^64 = 0 at ht
+        omega
+      · intro hh;rw [hh];rfl
+    simp only [decide_eq_true_eq,eq,next,taken]
+    split
+    · rfl
+    · exact congrArg (fun pc => {s with pc := pc}) (advanceAt (s := s) H28.pc 4)
+  obtain ⟨u32,f28,H⟩ := branch H28 (by decide) (by unfold length;decide) (br 5 0 48 .BEQ)
+    (by cases a.preset <;> decide) (decode28 _ _ H28.board)
+    (NodeStreamList.retireBeq _ _ H28.agree H28.board 5 0 48 (by decide)
+      (H28.even (by decide) (by unfold length;decide))) rfl next cpu rfl
+  unfold tailLog
+  apply f28.pre
+  let s32 := {s with pc := pcAt e next}
+  have H32 : Ready e a.preset next u32 s32 := H
+  unfold next at H32
+  split
+  next stop =>
+    rw [ite_eq_left stop] at H32
+    have post : Post m a 0 s32.mem := by
+      change Post m a 0 s.mem
+      rw [mem];apply after he;rw [stop];exact empty he good stop
+    exact finish ha H32 post (by decide) (by unfold length;decide)
+      (by cases a.preset <;> decide) (by cases a.preset <;> decide) (decode76 _ _ H32.board) (decode80 _)
+  next nz =>
+    rw [ite_eq_right nz] at H32
+    obtain ⟨u36,f32,H36⟩ := read (s := s32) ha H32 (by decide) (by unfold length;decide)
+      11 a.slice 24 0 a.offset (by change u64At s.mem _ = _;rw [mem];exact he.offsetEq)
+      he.sliceFit he.sliceAligned ha.2.2.2.1 (fun _ hq => .inl hq) 28 (by decide) 0
+      (by change s.reg 11 + 0#64 = _;rw [slice,BitVec.add_zero];rfl) (by decide)
+      (by cases a.preset <;> decide) (decode32 _ _ H32.board)
+    let s36 := cpuPut (cpuAdvance s32 4) 28 (addr a.offset)
+    obtain ⟨u40,f36,H40⟩ := setReg (s := s36) H36 (by decide) (by unfold length;decide) (alu 10 10 28 .ADD)
+      (by cases a.preset <;> decide) (decode36 _ _ H36.board) (retireAdd _ _ H36.agree H36.board _ _ _)
+      rfl 10 (addr (src a)) (by decide) (by
+        change cpuPut _ 10 (s36.reg 10 + s36.reg 28) = _
+        have ptr : s32.reg 10 = addr a.bytes := bytes
+        simp (config := {decide := true}) only [s36,putOther,putSelf,ptr,← BitVec.ofNat_add];rfl)
+      (ev := quiet e 36) (Event.mk.injEq .. |>.mpr ⟨H36.pc,H36.sp,rfl,rfl⟩)
+    let s40 := cpuPut (cpuAdvance s36 4) 10 (addr (src a))
+    have len' : s32.reg 7 = addr a.used := len
+    have cap' : s32.reg 5 = addr (count a) := cap
+    have line' : s32.reg 12 = addr a.line := linePtr
+    obtain ⟨u44,f40,H44⟩ := setReg (s := s40) H40 (by decide) (by unfold length;decide) (alu 6 7 5 .ADD)
+      (by cases a.preset <;> decide) (decode40 _ _ H40.board) (retireAdd _ _ H40.agree H40.board _ _ _)
+      rfl 6 (addr (total a)) (by decide) (by
+        change cpuPut _ 6 (s40.reg 7 + s40.reg 5) = _
+        simp (config := {decide := true}) only [s40,s36,putOther,len',cap',← BitVec.ofNat_add];rfl)
+      (ev := quiet e 40) (Event.mk.injEq .. |>.mpr ⟨H40.pc,H40.sp,rfl,rfl⟩)
+    let s44 := cpuPut (cpuAdvance s40 4) 6 (addr (total a))
+    have ptr : s44.reg 12 = addr a.line := by
+      simp (config := {decide := true}) only [s44,s40,s36,putOther,line']
+    obtain ⟨u48,f44,H48,w⟩ := write (s := s44) ha H44 (by decide) (by unfold length;decide)
+      6 12 0 a.line (total a) (by rw [ptr];exact BitVec.add_zero _) (putSelf _ _ _ _ (by decide))
+      (by unfold Fits;omega) he.lineAligned (window ha.2.2.2.2 (by omega) (by omega))
+      (by omega) (fun _ h => .inl h)
+      (by cases a.preset <;> decide) (decode44 _ _ H44.board)
+    let buf := store64Mem s44.mem (addr a.line) (addr (total a))
+    let s48 := {cpuAdvance s44 4 with mem := buf}
+    have w0 : Write m a.line (total a) buf := by rw [← mem];exact w
+    obtain ⟨u52,f48,H52⟩ := setReg (s := s48) H48 (by decide) (by unfold length;decide) (alu 12 12 7 .ADD)
+      (by cases a.preset <;> decide) (decode48 _ _ H48.board) (retireAdd _ _ H48.agree H48.board _ _ _)
+      rfl 12 (addr (a.line+a.used)) (by decide) (by
+        change cpuPut _ 12 (s44.reg 12 + s44.reg 7) = _
+        rw [ptr]
+        simp (config := {decide := true}) only [s44,s40,s36,putOther,len',← BitVec.ofNat_add])
+      (ev := quiet e 48) (Event.mk.injEq .. |>.mpr ⟨H48.pc,H48.sp,rfl,rfl⟩)
+    let s52 := cpuPut (cpuAdvance s48 4) 12 (addr (a.line+a.used))
+    have moving : Moving e m a 0 (count a) u52 s52 := by
+      refine ⟨H52,?_,putSelf _ _ _ _ (by decide),?_,start good w0⟩
+      · rw [show s52.reg 10 = s48.reg 10 from putOther _ _ _ _ _ (by decide)]
+        change s44.reg 10 = _
+        simp (config := {decide := true}) only [s44,s40,putOther,putSelf,Nat.add_zero]
+      · rw [show s52.reg 5 = s48.reg 5 from putOther _ _ _ _ _ (by decide)]
+        change s44.reg 5 = _
+        simp (config := {decide := true}) only [s44,s40,s36,putOther,cap']
+    apply f32.pre
+    apply f36.pre
+    apply f40.pre
+    apply f44.pre
+    apply f48.pre
+    obtain ⟨i,eq⟩ : ∃ i, count a = i+1 := ⟨count a-1,by omega⟩
+    rw [eq] at moving ⊢
+    exact loop he ha moving (by omega)
+
+structure Replay (e : Env) (m : Lantern.Reference.Memory) (a : Args) where
+  final : Final
+  walk : SailWalk e.canRead e.sail e.cpu final.sail final.cpu (footprint e m a)
+  returnAbi : Returned e final ∧ SystemRegistersAgree e.sail final.sail
+  written : contract.result m a (final.cpu.reg 10).toNat final.cpu.mem
+  frame : ∀ q, ¬contract.writable m a q → final.cpu.mem q = m q
+
+theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
+    (ha : admitted e m a) (he : Entry m a) : Nonempty (Replay e m a) := by
+  have h := ha.2.1
+  let s0 := e.cpu
+  let m0 := e.sail
+  have ag0 : StateAgrees e.canRead m0 s0 := by rw [← ha.1.view]; exact h.view
+  have bd0 : ScalarBoard m0 := ha.1.board ▸ h.board
+  have code : Placed a.preset e.canRead e.base e.cpu.mem := ha.1.placed ▸ h.placed
+  have pc0 : s0.pc = pcAt e 0 := by rw [show s0.pc = _ from h.pc, ha.1.entryOffset]; rfl
+
+  have H0 : Ready e a.preset 0 m0 s0 := ⟨pc0,code,fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl,ag0,bd0⟩
+  have mem : s0.mem = m := funext h.memory
+  have arg0 : s0.reg 10 = addr a.bytes := h.argRegs 0 (by simp [argsList])
+  have arg1 : s0.reg 11 = addr a.slice := h.argRegs 1 (by simp [argsList])
+
+  have arg2 : s0.reg 12 = addr a.line := h.argRegs 2 (by simp [argsList])
+  have b := bounds he
+  have al := he.sliceAligned
+  obtain ⟨u4,f0,H4⟩ := read ha H0 (by decide) (by unfold length;decide)
+    11 a.slice 24 8 a.size (by rw [mem];exact he.sizeEq) he.sliceFit (by omega)
+    ha.2.2.2.1 (fun _ hq => .inl hq) 5 (by decide) 8
+    (by rw [arg1];unfold addr;rw [BitVec.ofNat_add];rfl) (by decide)
+    (by cases a.preset <;> decide) (decode0 _ _ H0.board)
+  let s4 := cpuPut (cpuAdvance s0 4) 5 (addr a.size)
+  obtain ⟨u8,f4,H8⟩ := read (s := s4) ha H4 (by decide) (by unfold length;decide)
+    12 a.line (8+a.cap) 0 a.used (by change u64At s0.mem _ = _;rw [mem];exact he.usedEq)
+    he.lineFit he.lineAligned ha.2.2.2.2 (fun _ hq => .inr (.inl hq)) 7 (by omega) 0 (by
+      rw [show s4.reg 12 = s0.reg 12 from putOther _ _ _ _ _ (by decide),arg2]
+      exact BitVec.add_zero _) (by decide)
+    (by cases a.preset <;> decide) (decode4 _ _ H4.board)
+  let s8 := cpuPut (cpuAdvance s4 4) 7 (addr a.used)
+  obtain ⟨u12,f8,H12⟩ := read (s := s8) ha H8 (by decide) (by unfold length;decide)
+    11 a.slice 24 16 a.cap (by change u64At s0.mem _ = _;rw [mem];exact he.capEq)
+    he.sliceFit (by omega) ha.2.2.2.1 (fun _ hq => .inl hq) 6 (by decide) 16 (by
+      simp (config := {decide := true}) only [s8,s4,putOther,arg1]
+      unfold addr;rw [BitVec.ofNat_add];rfl) (by decide)
+    (by cases a.preset <;> decide) (decode8 _ _ H8.board)
+  let s12 := cpuPut (cpuAdvance s8 4) 6 (addr a.cap)
+  obtain ⟨u16,f12,H16⟩ := setReg (s := s12) H12 (by decide) (by unfold length;decide) (alu 6 6 7 .SUB)
+    (by cases a.preset <;> decide) (decode12 _ _ H12.board) (retireSub _ _ H12.agree H12.board _ _ _)
+    rfl 6 (addr (a.cap-a.used)) (by decide) (by
+      change cpuPut _ 6 (s12.reg 6 - s12.reg 7) = _
+      simp (config := {decide := true}) only [s12,s8,putOther,putSelf]
+      have sub : addr a.cap - addr a.used = addr (a.cap-a.used) := by
+        rw [BitVec.sub_eq_iff_eq_add,← BitVec.ofNat_add,Nat.sub_add_cancel he.room]
+      rw [sub])
+    (ev := quiet e 12) (Event.mk.injEq .. |>.mpr ⟨H12.pc,H12.sp,rfl,rfl⟩)
+  let s16 := cpuPut (cpuAdvance s12 4) 6 (addr (a.cap-a.used))
+  have cutoff : s16.reg 5 = addr a.size := by
+    simp (config := {decide := true}) only [s16,s12,s8,s4,putOther,putSelf,arg0,arg1,arg2]
+  have stop : s16.reg 6 = addr (a.cap-a.used) := by
+    simp (config := {decide := true}) only [s16,s12,s8,s4,putOther,putSelf,arg0,arg1,arg2]
+  have db : s16.reg 10 = addr a.bytes := by
+    simp (config := {decide := true}) only [s16,s12,s8,s4,putOther,putSelf,arg0,arg1,arg2]
+  have slice : s16.reg 11 = addr a.slice := by
+    simp (config := {decide := true}) only [s16,s12,s8,s4,putOther,putSelf,arg0,arg1,arg2]
+  have linePtr : s16.reg 12 = addr a.line := by
+    simp (config := {decide := true}) only [s16,s12,s8,s4,putOther,putSelf,arg0,arg1,arg2]
+  have used : s16.reg 7 = addr a.used := by
+    simp (config := {decide := true}) only [s16,s12,s8,s4,putOther,putSelf,arg0,arg1,arg2]
+  let next := if a.size ≤ (a.cap-a.used) then 28 else 20
+  have cpu : cpuStep s16 (br 6 5 12 .BGEU) = {s16 with pc := pcAt e next} := by
+    change (if decide ((s16.reg 5).toNat ≤ (s16.reg 6).toNat) then
+      {s16 with pc := s16.pc + (12 : BitVec 13).signExtend 64} else cpuAdvance s16 4) = _
+    have taken : s16.pc + (12 : BitVec 13).signExtend 64 = pcAt e 28 := by
+      rw [H16.pc,pcAt,BitVec.add_assoc];rfl
+    simp only [cutoff,stop,BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega : a.size < 2^64),
+      Nat.mod_eq_of_lt (by omega : (a.cap-a.used) < 2^64),decide_eq_true_eq,next,taken]
+    split
+    · rfl
+    · exact congrArg (fun pc => {s16 with pc := pc}) (advanceAt (s := s16) H16.pc 4)
+  obtain ⟨u20,f16,H⟩ := branch (s := s16) H16 (by decide) (by unfold length;decide) (br 6 5 12 .BGEU)
+    (by cases a.preset <;> decide) (decode16 _ _ H16.board)
+    (retireBgeu _ _ H16.agree H16.board 6 5 12 (by decide)
+      (H16.even (by decide) (by unfold length;decide))) rfl next cpu rfl
+  have run : Runs e m a m0 s0 (footprint e m a) := by
+    unfold footprint
+    apply f0.pre
+    apply f4.pre
+    apply f8.pre
+    apply f12.pre
+    apply f16.pre
+    let s20 := {s16 with pc := pcAt e next}
+    have H20 : Ready e a.preset next u20 s20 := H
+    unfold next at H20
+    split
+    next yes =>
+      rw [ite_eq_left yes] at H20
+      exact dispatch he ha yes H20 mem db slice linePtr used (by unfold count;rw [Nat.min_eq_left yes];exact cutoff)
+    next no =>
+      rw [ite_eq_right no] at H20
+      have post : Post m a 1 s20.mem := by
+        change Post m a 1 s0.mem;rw [mem];exact rejected he (Nat.lt_of_not_le no)
+      exact shortReturn ha H20 post (by decide) (by unfold length;decide)
+        (by cases a.preset <;> decide) (by cases a.preset <;> decide) (decode20 _ _ H20.board) (decode24 _)
+  obtain ⟨out,walk,ret,sys,ok⟩ := run
+  exact ⟨⟨out,walk,⟨ret,sys⟩,ok.1,ok.2⟩⟩
+
+end Lantern.Proofs.RISCV64.AppDvPut

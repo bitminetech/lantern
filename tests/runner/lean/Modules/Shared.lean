@@ -13,6 +13,7 @@ import LanternReference.AppConnectionSlot
 import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
 import LanternReference.AppDotted
+import LanternReference.AppDvPut
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle

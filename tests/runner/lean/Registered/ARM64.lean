@@ -226,6 +226,8 @@ import Registered.ARM64.lantern_node_eth1_block_drop.Statement
 import Registered.ARM64.lantern_node_eth1_block_drop.Axioms
 import Registered.ARM64.lantern_app_arg_path.Statement
 import Registered.ARM64.lantern_app_arg_path.Axioms
+import Registered.ARM64.lantern_app_dv_put.Statement
+import Registered.ARM64.lantern_app_dv_put.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

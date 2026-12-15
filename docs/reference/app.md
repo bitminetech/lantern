@@ -2322,42 +2322,61 @@ lantern_app_dv_datagram(event) -> taken
 
 ## Function `lantern_app_dv_put`
 
-Queues an event for the next discv5 step.
+Appends a byte span to the next discv5 step’s event queue.
 
 ### Signature
 
 ```
-lantern_app_dv_put(event, bytes)
+lantern_app_dv_put(bytes, slice, events) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | `bytes` bytes |
-| `bytes` | input | u64 in a register |
+| `bytes` | input | aligned base of a byte span |
+| `slice` | input | three u64 words holding the source offset, byte count and queue payload capacity |
+| `events` | state | u64 used length followed by the queue payload |
+
+### Returns
+
+- `LANTERN_OK` after a complete append, including an empty one.
+- `LANTERN_BUFFER_TOO_SMALL` when the requested count exceeds the remaining room. The queue stays byte-for-byte unchanged.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. The 24-byte descriptor and requested byte span must be readable. The offset is 0 through 7. All ranges fit without wrapping.
+- Provide the actual payload capacity. The writable queue consists of the length word plus that capacity, disjoint from both inputs. The used length must fit.
+- The App lends the length and payload at the event list’s byte offset 16, passing the list size minus 24 as capacity via `APP_TMP[40:64]`. The caller is responsible for record framing. For a datagram it checks the combined space before appending the header and payload separately.
 
 ### Function does
 
-- The event joins the next discv5 step's events while they have room.
+- Compare the requested count with capacity minus used length. When it fits, append exactly that many bytes from the offset, preserving the prefix and unused suffix. All data are public.
 
 ### Function never
 
-- Writes memory but the events and its own stack.
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 16 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_dv_put`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x9 to x11.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `event`, `bytes`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12 and flags, rax, rcx, rdx, rdi, r8 and flags, a0, a2, t0 to t3.
+- Argument order: `bytes`, `slice`, `events`.
+
+### Reference
+
+- [ETHLIB decoding and queue append](../../lean/Reference/LanternReference/AppDvPut.lean)
+
+### Proofs
+
+- `equal` covers the append, capacity failure, rollback, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_dv_put/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_dv_put/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_dv_put/Statement.lean).
 
 ## Function `lantern_app_dv_start`
 
