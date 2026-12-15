@@ -6,6 +6,8 @@
 
 /* Frame of a non-leaf function: locals at sp + 0, then ra and s1-s10. locals: a multiple of 16. */
 .macro ENTER locals
+    .set .Lframe_locals, (\locals)
+    .set .Lframe_padding, (\locals) + 88
     addi    sp, sp, -(\locals + 96)
     UNWIND_ALLOC (\locals + 96)
     sd      ra, (\locals + 0)(sp)
@@ -68,6 +70,8 @@
 
 /* Frame of a small non-leaf function: locals at sp + 0, then ra. locals: a multiple of 16. */
 .macro FRAME locals
+    .set .Lframe_locals, (\locals)
+    .set .Lframe_padding, (\locals) + 8
     addi    sp, sp, -(\locals + 16)
     UNWIND_ALLOC (\locals + 16)
     sd      ra, (\locals)(sp)

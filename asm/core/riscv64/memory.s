@@ -65,8 +65,17 @@ END_FUNCTION lantern_zero
     call    lantern_zero
 .endm
 
+/* Keep the length word in local storage or the final padding word.
+ * The intervening words hold ra and the saved registers. */
+.macro CHECK_ZERO_SLOT slot
+    .if (\slot) < 0 || ((\slot) & 7) || ((\slot) >= .Lframe_locals && (\slot) != .Lframe_padding)
+    .error "zero length word outside locals or frame padding"
+    .endif
+.endm
+
 /* The caller's length word at slot is separate from the aligned destination. */
 .macro ZERO_ALIGNED dst, bytes, slot
+    CHECK_ZERO_SLOT \slot
     sd      \bytes, (\slot)(sp)
     mv      a1, \dst
     addi    a0, sp, (\slot)
@@ -79,6 +88,7 @@ END_FUNCTION lantern_zero
  * uses the aligned frame padding word at slot, separate from the destination.
  */
 .macro ZERO_SPAN dst, bytes, slot
+    CHECK_ZERO_SLOT \slot
 1251:
     andi    a2, \dst, 7
     beqz    a2, 1252f

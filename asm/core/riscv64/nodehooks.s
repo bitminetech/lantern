@@ -235,7 +235,7 @@ SPEC_FUNCTION node_payload_attributes
     bgeu    t0, t1, 1f
     addi    a0, sp, L + 128
     li      a1, PREPARE_REQUESTS_ROOM
-    ZERO_ALIGNED a0, a1, (88 + 128 + PREPARE_REQUESTS_ROOM)
+    ZERO_ALIGNED a0, a1, .Lframe_padding
     li      t0, ExecutionRequests__fixed
     sd      t0, (L + 128)(sp)
     .irp f, deposits, withdrawals, consolidations, builder_deposits, builder_exits
@@ -257,7 +257,7 @@ SPEC_FUNCTION node_payload_attributes
     sd      t0, NodePrepare_full(s2)
 3:  addi    a0, sp, L                       # the preferences for (state.slot, get_shuffling_dependent_root(store, head.root, epoch))
     li      a1, SeenRoot__mem
-    ZERO_ALIGNED a0, a1, (88 + 128 + PREPARE_REQUESTS_ROOM)
+    ZERO_ALIGNED a0, a1, .Lframe_padding
     li      t0, SEEN_ROOT_PREFERENCES
     sd      t0, (L + SeenRoot_kind)(sp)
     LDQ     t0, s3, BeaconState_slot
@@ -965,7 +965,7 @@ SPEC_FUNCTION node_ptc_duties
     addi    a0, s5, 40                      # no assignment yet
     li      t0, 48
     mul     a1, s6, t0
-    ZERO_SPAN a0, a1, (88 + 192)
+    ZERO_SPAN a0, a1, .Lframe_padding
     LDQ     t0, s1, BeaconState_validators + 8  # the bits at the end of scratch, S(2) before them
     sd      t0, (L + 8)(sp)
     addi    t1, t0, 63
@@ -980,7 +980,7 @@ SPEC_FUNCTION node_ptc_duties
     add     s7, s4, t5
     mv      a0, s7
     mv      a1, t1
-    ZERO_SPAN a0, a1, (88 + 192)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, 0                           # a bit for each item's index
 1:  bgeu    t0, s6, 3f
     slli    t1, t0, 6
@@ -6718,7 +6718,7 @@ SPEC_FUNCTION node_produce_block
     bnez    t0, 6f
     addi    a0, s8, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)
     li      a1, 96
-    ZERO_SPAN a0, a1, (88 + 352)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, 0xc0
     sb      t0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(s8)
 6:
@@ -6789,7 +6789,7 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
     mv      a0, s6
     li      a1, 508
-    ZERO_SPAN a0, a1, (88 + 352)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, 508
     SWB     t0, s6, 436, t1
     SWB     t0, s6, 504, t1
@@ -7213,7 +7213,7 @@ SPEC_FUNCTION node_produce_block
     bnez    t0, 6f
     addi    a0, s8, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)
     li      a1, 96
-    ZERO_SPAN a0, a1, (88 + 352)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, 0xc0
     sb      t0, (PB_SYNC + SYNC_COMMITTEE_SIZE / 8)(s8)
 6:  ADDQ    s6, s8, BeaconBlockBody__ssz_at
@@ -7286,7 +7286,7 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
     mv      a0, s6
     li      a1, 100 + ExecutionPayloadBid__ssz_at
-    ZERO_SPAN a0, a1, (88 + 352)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, 100
     sb      t0, 0(s6)
     li      t0, 0xc0
@@ -7424,7 +7424,7 @@ SPEC_FUNCTION node_produce_block
     bnez    a0, 98f
     mv      a0, s6
     li      a1, ExecutionPayloadEnvelope__ssz_at
-    ZERO_SPAN a0, a1, (88 + 352)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, ExecutionPayloadEnvelope__ssz_at
     SWB     t0, s6, ExecutionPayloadEnvelope_payload__ssz, t1
     ld      t2, (L + 32)(sp)

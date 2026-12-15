@@ -1044,7 +1044,7 @@ LOCAL_FUNCTION lantern_filter_tree
     srli    s5, s5, LOG2_SLOTS_PER_EPOCH    # get_current_store_epoch(store)
     mv      a0, s2
     slli    a1, s3, 3
-    ZERO_SPAN a0, a1, (88 + 16)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, BlockNode__mem              # the nodes below (justified, PENDING): parents come first
     mul     t1, s4, t0
     add     t1, s10, t1
@@ -1178,7 +1178,7 @@ LOCAL_FUNCTION lantern_weights
     mv      a0, s5
     li      t0, 24
     mul     a1, s3, t0
-    ZERO_SPAN a0, a1, (88 + 16)
+    ZERO_SPAN a0, a1, .Lframe_padding
     PART    a3, a4, s1, Store_validators    # each counted latest message, on its supported node
     li      a5, BlockNode__mem
 1:  beqz    a4, 3f
@@ -1584,7 +1584,7 @@ LOCAL_FUNCTION lantern_filter_tree
     srli    s5, s5, LOG2_SLOTS_PER_EPOCH    # get_current_store_epoch(store)
     mv      a0, s2
     slli    a1, s3, 3
-    ZERO_SPAN a0, a1, (88 + 16)
+    ZERO_SPAN a0, a1, .Lframe_padding
     li      t0, F_SUBTREE                   # the subtree of the justified node: parents come first
     slli    t1, s4, 3
     add     t1, s2, t1
@@ -1699,7 +1699,7 @@ LOCAL_FUNCTION lantern_weights
     add     s10, s1, s10
     mv      a0, s5
     slli    a1, s3, 3
-    ZERO_SPAN a0, a1, (88 + 16)
+    ZERO_SPAN a0, a1, .Lframe_padding
     PART    t5, t6, s1, Store_validators    # each counted latest message, on its node
     li      t4, BlockNode__mem
 1:  beqz    t6, 3f
@@ -3275,7 +3275,7 @@ SPEC_FUNCTION on_block
     sd      t0, BlockNode_timely(s10)
     addi    a0, s10, BlockNode_gas_limit    # gas_limit 0, payload_timeliness_vote, payload_data_availability_vote: [None] * PTC_SIZE
     li      a1, (8 + PTC_SIZE / 2)
-    ZERO_SPAN a0, a1, (88 + ON_BLOCK_LOCALS)
+    ZERO_SPAN a0, a1, .Lframe_padding
 .if FORK >= FORK_GLOAS
     PART    t0, t1, s7, BeaconBlock_body    # the hashes of its bid: of the payload it commits to, and its parent's
     PART    t2, t1, t0, BeaconBlockBody_signed_execution_payload_bid

@@ -3578,7 +3578,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mv      s9, a0
     addi    a0, sp, L + 16                  # [IGNORE] the first sidecar for (beacon_block_root, index)
     li      a1, SeenRoot__mem
-    ZERO_ALIGNED a0, a1, (88 + 144)
+    ZERO_ALIGNED a0, a1, .Lframe_padding
     li      t0, SEEN_ROOT_COLUMN
     sd      t0, (L + 16 + SeenRoot_kind)(sp)
     ld      t0, DataColumnSidecar_index(s3)

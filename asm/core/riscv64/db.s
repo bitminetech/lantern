@@ -127,7 +127,7 @@ LOCAL_FUNCTION lantern_db_rehash
     add     a0, s1, t0
     ld      a1, (Db_roots + 8)(s1)
     slli    a1, a1, 3
-    ZERO_SPAN a0, a1, (88)
+    ZERO_SPAN a0, a1, .Lframe_padding
     sd      zero, Db_blocks(s1)
     ld      t0, Db_first_slot(s1)
     ld      s4, Db_end_slot(s1)
