@@ -52,6 +52,7 @@ import LanternModels.ARM64.lantern_concat_withdrawalsImage
 import LanternModels.ARM64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
+import LanternModels.ARM64.lantern_db_drop_sidecarsImage
 import LanternModels.ARM64.lantern_db_findImage
 import LanternModels.ARM64.lantern_db_insertImage
 import LanternModels.ARM64.lantern_db_layoutImage
@@ -243,6 +244,7 @@ import LanternProofs.ARM64.CommitteeFraction
 import LanternProofs.ARM64.ConcatWithdrawals
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
+import LanternProofs.ARM64.DbDropSidecars
 import LanternProofs.ARM64.DbFind
 import LanternProofs.ARM64.DbInsert
 import LanternProofs.ARM64.DbWord
@@ -411,6 +413,7 @@ import LanternProofs.ARM64.lantern_concat_withdrawals.Equal
 import LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.ARM64.lantern_copy.Equal
+import LanternProofs.ARM64.lantern_db_drop_sidecars.Equal
 import LanternProofs.ARM64.lantern_db_find.Equal
 import LanternProofs.ARM64.lantern_db_insert.Equal
 import LanternProofs.ARM64.lantern_db_layout.Equal

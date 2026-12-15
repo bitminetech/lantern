@@ -401,6 +401,13 @@ lantern_db_drop_sidecars(db, slot) -> status
 ### Caller must
 
 - Drop whole sidecar segments only: a slot that is a multiple of `DB_SEGMENT_SLOTS`.
+- Pass the slot in a separate, readable 8-byte word. Both pointers must be 8-byte aligned and both ranges must fit in the address space without wrapping.
+- Supply a writable `Db` with its byte capacity in its first word and `first_slot <= end_slot`. The slot array offset must be at least 64 and a multiple of 8. All `end_slot - first_slot` records of 104 bytes each must fit from that offset within the capacity.
+
+### Function does
+
+- Read the public slot bounds and array offset from the header. Starting with `first_slot`, clear bytes 40 through 87 of each record strictly below both `slot` and `end_slot`. A cutoff at or below `first_slot` clears nothing.
+- Preserve all other bytes, including the header. The loop count depends only on the public slot bounds and cutoff.
 
 ### Function never
 
@@ -410,7 +417,7 @@ lantern_db_drop_sidecars(db, slot) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 

@@ -494,35 +494,33 @@ FUNCTION lantern_db_prune
     LEAVE 16
 END_FUNCTION lantern_db_prune
 
-/*
- * (db, slot): the sidecars of the slots from first_slot below the slot and end_slot leave the index:
- * each DbSlot keeps its root and block, and its sidecar fields become 0. rbx db, r12 an entry, r13
- * the entries left.
- */
+/* Clear only the six sidecar words in each expired DbSlot.
+ * The end of the prefix is min(slot, Db_end_slot), exclusive. */
 FUNCTION lantern_db_drop_sidecars
-    ENTER 0
-    mov     %rdi, %rbx
+    UNWIND_END_PROLOGUE
     mov     (%rsi), %rax
-    mov     Db_end_slot(%rbx), %rcx
+    mov     Db_end_slot(%rdi), %rcx
     cmp     %rcx, %rax
     cmova   %rcx, %rax
-    mov     Db_first_slot(%rbx), %rcx
+    mov     Db_first_slot(%rdi), %rcx
     cmp     %rcx, %rax
     jbe     9f
     sub     %rcx, %rax
-    mov     %rax, %r13
-    mov     Db_slots(%rbx), %r12
-    add     %rbx, %r12
-1:  test    %r13, %r13
-    jz      9f
-    lea     DbSlot_sidecars(%r12), %rdi
-    mov     $(DbSlot_state - DbSlot_sidecars), %esi
-    ZERO_ALIGNED %rdi, %rsi, (L)
-    add     $DbSlot__mem, %r12
-    dec     %r13
-    jmp     1b
+    mov     Db_slots(%rdi), %r8
+    add     %rdi, %r8
+    mov     %rax, %rcx
+    xor     %eax, %eax
+1:  mov     %rax, DbSlot_sidecars(%r8)
+    mov     %rax, DbSlot_sidecar_count(%r8)
+    mov     %rax, DbSlot_sidecar_end(%r8)
+    mov     %rax, DbSlot_sidecar_last(%r8)
+    mov     %rax, DbSlot_indices(%r8)
+    mov     %rax, (DbSlot_indices + 8)(%r8)
+    add     $DbSlot__mem, %r8
+    sub     $1, %rcx
+    jnz     1b
 9:  xor     %eax, %eax
-    LEAVE 0
+    ret
 END_FUNCTION lantern_db_drop_sidecars
 
 /* bytes, signed count, out. Decode at most eight bytes without reading padding. */

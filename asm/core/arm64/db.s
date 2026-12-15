@@ -499,32 +499,31 @@ FUNCTION lantern_db_prune
     LEAVE 16
 END_FUNCTION lantern_db_prune
 
-/*
- * (db, slot): the sidecars of the slots from first_slot below the slot and end_slot leave the index:
- * each DbSlot keeps its root and block, and its sidecar fields become 0. x19 db, x20 an entry, x21
- * the entries left.
- */
+/* Clear only the six sidecar words in each expired DbSlot.
+ * The end of the prefix is min(slot, Db_end_slot), exclusive. */
 FUNCTION lantern_db_drop_sidecars
-    ENTER 16
-    mov     x19, x0
+    UNWIND_END_PROLOGUE
     ldr     x9, [x1]
-    ldp     x10, x11, [x19, #Db_first_slot]
-    cmp     x9, x11
-    csel    x9, x9, x11, lo
+    ldr     x10, [x0, #Db_end_slot]
     cmp     x9, x10
+    csel    x9, x9, x10, lo
+    ldr     x11, [x0, #Db_first_slot]
+    cmp     x9, x11
     b.ls    9f
-    sub     x21, x9, x10
-    ldr     x20, [x19, #Db_slots]
-    add     x20, x19, x20
-1:  cbz     x21, 9f
-    add     x0, x20, #DbSlot_sidecars
-    mov     x1, #(DbSlot_state - DbSlot_sidecars)
-    ZERO_ALIGNED x0, x1, (L)
-    add     x20, x20, #DbSlot__mem
-    sub     x21, x21, #1
-    b       1b
+    sub     x11, x9, x11
+    ldr     x12, [x0, #Db_slots]
+    add     x12, x0, x12
+1:  str     xzr, [x12, #DbSlot_sidecars]
+    str     xzr, [x12, #DbSlot_sidecar_count]
+    str     xzr, [x12, #DbSlot_sidecar_end]
+    str     xzr, [x12, #DbSlot_sidecar_last]
+    str     xzr, [x12, #DbSlot_indices]
+    str     xzr, [x12, #(DbSlot_indices + 8)]
+    add     x12, x12, #DbSlot__mem
+    sub     x11, x11, #1
+    cbnz    x11, 1b
 9:  mov     x0, #LANTERN_OK
-    LEAVE 16
+    ret
 END_FUNCTION lantern_db_drop_sidecars
 
 /* bytes, signed count, out. Decode at most eight bytes without reading padding. */
