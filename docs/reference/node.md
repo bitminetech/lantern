@@ -4860,43 +4860,68 @@ lantern_node_blob_held(root, index) -> entry
 
 ## Function `lantern_node_blobs_held`
 
-Whether the node holds every blob of a root.
+Checks whether the cache contains every requested blob for one block root.
 
 ### Signature
 
 ```
-lantern_node_blobs_held(root, count) -> flag
+lantern_node_blobs_held(table, root, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32 |
-| `count` | input | u64 in a register: 1 to `NODE_BLOB_MAX` |
+| `table` | input | pointer to the first of `n` consecutive 72-byte NodeBlob records |
+| `root` | input | pointer to the 32-byte block root |
+| `query` | input | pointer to a pair of little-endian u64 words, requested count followed by table length `n` |
+| `out` | output | pointer to one little-endian u64 flag |
+
+### Returns
+
+- `LANTERN_OK` (0). The flag is 1 for complete coverage and 0 otherwise.
+
+### Caller must
+
+- Provide readable inputs and a writable output. Align each argument to eight bytes and supply non-wrapping extents. The requested count must be in 1 through 64. The second query word must match the accessible record count.
+- Keep the output disjoint from all inputs, code and constants. Keep all arguments separate from the callee stack. Synchronize conflicting accesses and keep the inputs stable until return. All inputs and addresses are public.
+- The caller `lantern_node_lacks_sidecars` resolves the node's blob table reference and supplies the two query words and a separate result word on its stack.
 
 ### Function does
 
-- Returns 1 when the node holds a `NODE_BLOB_VALID` entry of the root for each index below `count`, else 0.
+- For each index below the requested count, check for a record with that index, the full block root and status `NODE_BLOB_VALID` (2). Read the index at byte offset 32 and the status at offset 56.
+- Accumulate the matching indices in a 64-bit bitmap. Ignore indices at least 64 before testing the requested low bits. Order and duplicate records do not affect the flag. An empty table returns flag 0.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the original output or writes outside the output word.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- Retains no pointer and transfers no ownership.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- For `n` records the step bounds are `28*n+16` on x86-64, `32*n+16` on ARM64 and `29*n+15` on RISC-V.
+- Stack use is 8 bytes on x86-64 including the return address, and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_blobs_held`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x16; rax, rcx, rdx, r8, r9, r11, xmm0 to xmm2; a0, a6, a7, t0 to t4.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`, `count`.
+- Pointers arrive in the order shown in rdi, rsi, rdx and rcx on x86-64, x0 through x3 on ARM64, and a0 through a3 on RISC-V.
+- The leaf changes rax, rcx, rdi and r8 through r11 on x86-64, x0 and x9 through x14 on ARM64, and a0 and t0 through t4 on RISC-V. The first return register holds the status.
+
+### Reference
+
+- [NodeBlobsHeld.spec](../../lean/Reference/LanternReference/NodeBlobsHeld.lean) tests membership by equality of ETHLIB [BlobIdentifier](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/DataAvailability/Blob.lean) values. The node cache records prior validation. The `ref_eq` theorem proves that the bitmap implements this membership test.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_blobs_held/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_blobs_held/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_blobs_held/Statement.lean) cover status, output, frame, stack, return convention, accesses, effects and termination. Separate theorems establish non-vacuity and equality of traces for equal public inputs and placement.
+- The loader must preserve checked code, mappings and ISA profile. [Linked-code checks](../../tests/runner/check_node_blobs_held_linked.py) verify both presets, each available profile and the call from `lantern_node_lacks_sidecars`. The [vector runner](../../tests/runner/node_blobs_held.c) checks 264 cases with protected inputs and guarded output, including duplicate indices, high indices, incomplete coverage and a full 64-bit mask.
 
 ## Function `lantern_node_block_entry`
 

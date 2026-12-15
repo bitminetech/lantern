@@ -184,6 +184,8 @@ import Registered.X86_64.lantern_node_window.Statement
 import Registered.X86_64.lantern_node_window.Axioms
 import Registered.X86_64.lantern_node_eth1_period.Statement
 import Registered.X86_64.lantern_node_eth1_period.Axioms
+import Registered.X86_64.lantern_node_blobs_held.Statement
+import Registered.X86_64.lantern_node_blobs_held.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement

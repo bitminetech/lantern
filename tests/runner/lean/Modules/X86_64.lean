@@ -129,6 +129,7 @@ import LanternModels.X86_64.lantern_max_message_sizeImage
 import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_metrics_observeImage
 import LanternModels.X86_64.lantern_node_aggregateImage
+import LanternModels.X86_64.lantern_node_blobs_heldImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_column_countImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
@@ -226,6 +227,7 @@ import LanternProofs.X86_64.DbWord
 import LanternProofs.X86_64.E1Close
 import LanternProofs.X86_64.FindNode
 import LanternProofs.X86_64.Helpers
+import LanternProofs.X86_64.NodeBlobsHeld
 import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeEth1Period
 import LanternProofs.X86_64.NodeFindHandle
@@ -536,6 +538,7 @@ import LanternProofs.X86_64.lantern_node_aggregate.Execution
 import LanternProofs.X86_64.lantern_node_aggregate.Loop
 import LanternProofs.X86_64.lantern_node_aggregate.Replay
 import LanternProofs.X86_64.lantern_node_aggregate.Witness
+import LanternProofs.X86_64.lantern_node_blobs_held.Equal
 import LanternProofs.X86_64.lantern_node_builders.Equal
 import LanternProofs.X86_64.lantern_node_builders.Execution
 import LanternProofs.X86_64.lantern_node_builders.Facts

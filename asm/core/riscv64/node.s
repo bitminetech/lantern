@@ -4818,34 +4818,60 @@ LOCAL_FUNCTION lantern_node_blob_held
     ret
 END_FUNCTION lantern_node_blob_held
 
-/*
- * a0 = 1 when the node holds a NODE_BLOB_VALID entry of the root at a0 (8-aligned) for each index
- * below a1 (1 to NODE_BLOB_MAX), else 0. Uses t0-t4, a6, a7.
- */
+/* NodeBlob table, root, {requested count, table length}, out flag.
+ * Accumulate valid indices into a bitmap. Fold the high index bits into the
+ * difference so the ISA's masked shift cannot turn index 64 into index 0.
+ * Only the requested low bits participate in the final comparison. */
 LOCAL_FUNCTION lantern_node_blobs_held
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_blobs
-    li      t4, 0                           # a bit for each index held
-1:  beqz    t1, 3f
-    ld      t2, NodeBlob_status(t0)
-    li      t3, NODE_BLOB_VALID
-    bne     t2, t3, 2f
-    ld      t2, NodeBlob_index(t0)
-    bgeu    t2, a1, 2f
-    NE32    t0, a0, 2f
-    li      t3, 1
-    sll     t3, t3, t2
-    or      t4, t4, t3
-2:  addi    t0, t0, NodeBlob__mem
-    addi    t1, t1, -1
-    j       1b
-3:  li      t2, 64                          # every index below a1
-    sub     t2, t2, a1
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t4, 0
+1:  ld      t1, 8(a2)
+    bltu    t0, t1, 2f
+    ld      t1, 0(a2)
+    li      t2, 64
+    sub     t2, t2, t1
     li      t3, -1
     srl     t3, t3, t2
+    and     t4, t4, t3
     sub     t3, t3, t4
-    seqz    a0, t3
+    seqz    t3, t3
+    sd      t3, 0(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, NodeBlob_status(a0)
+    xori    t2, t2, NODE_BLOB_VALID
+    or      t1, t1, t2
+    ld      t2, NodeBlob_index(a0)
+    srli    t3, t2, 6
+    or      t1, t1, t3
+    seqz    t1, t1
+    sll     t1, t1, t2
+    or      t4, t4, t1
+    addi    a0, a0, NodeBlob__mem
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_blobs_held
 
 /* a0 = 1 when the node s1 samples the column a0, else 0. A leaf; uses t0, t1. */
@@ -5194,9 +5220,14 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     li      t0, SLOTS_PER_EPOCH
     divu    t2, t2, t0
     bltu    t2, a0, 5f
-    mv      a0, s4
-    mv      a1, s7
+    PART    a0, t1, s1, Node_blobs
+    mv      a1, s4
+    sd      s7, L(sp)
+    sd      t1, (L + 8)(sp)
+    addi    a2, sp, L
+    addi    a3, sp, (L + 16)
     call    lantern_node_blobs_held
+    ld      a0, (L + 16)(sp)
     bnez    a0, 5f
 4:  li      a0, 1
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)

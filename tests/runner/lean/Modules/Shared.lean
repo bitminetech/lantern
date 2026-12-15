@@ -136,6 +136,7 @@ import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
 import LanternReference.NodeAggregate
+import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount

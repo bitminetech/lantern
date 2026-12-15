@@ -4743,33 +4743,53 @@ LOCAL_FUNCTION lantern_node_blob_held
     ret
 END_FUNCTION lantern_node_blob_held
 
-/*
- * rax = 1 when the node holds a NODE_BLOB_VALID entry of the root at rdi for each index below rsi
- * (1 to NODE_BLOB_MAX), else 0. Uses rcx, rdx, r8, r9, r11, xmm0-xmm2.
- */
+/* NodeBlob table, root, {requested count, table length}, out flag.
+ * Accumulate valid indices into a bitmap. Fold the high index bits into the
+ * difference so the ISA's masked shift cannot turn index 64 into index 0.
+ * Only the requested low bits participate in the final comparison. */
 LOCAL_FUNCTION lantern_node_blobs_held
     UNWIND_END_PROLOGUE
-    PART    %rdx, %r8, %rbx, Node_blobs
-    xor     %r9d, %r9d                      # a bit for each index held
-1:  test    %r8, %r8
-    jz      3f
-    cmpq    $NODE_BLOB_VALID, NodeBlob_status(%rdx)
-    jne     2f
-    mov     NodeBlob_index(%rdx), %rcx
-    cmp     %rsi, %rcx
+    mov     %rcx, %r11
+    xor     %eax, %eax
+    xor     %r10d, %r10d
+1:  cmp     8(%rdx), %rax
     jae     2f
-    NE32    %rdx, %rdi, 2f
-    bts     %rcx, %r9
-2:  add     $NodeBlob__mem, %rdx
-    dec     %r8
+    mov     (%rdi), %r9
+    xor     (%rsi), %r9
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %r9
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %r9
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %r9
+    mov     NodeBlob_status(%rdi), %r8
+    xor     $NODE_BLOB_VALID, %r8
+    or      %r8, %r9
+    mov     NodeBlob_index(%rdi), %rcx
+    mov     %rcx, %r8
+    shr     $6, %r8
+    or      %r8, %r9
+    xor     %r8d, %r8d
+    test    %r9, %r9
+    sete    %r8b
+    shl     %cl, %r8
+    or      %r8, %r10
+    add     $NodeBlob__mem, %rdi
+    add     $1, %rax
     jmp     1b
-3:  mov     $64, %ecx                       # every index below rsi
-    sub     %rsi, %rcx
-    mov     $-1, %rax
-    shr     %cl, %rax
-    cmp     %rax, %r9
+2:  mov     $64, %ecx
+    sub     (%rdx), %rcx
+    mov     $-1, %r8
+    shr     %cl, %r8
+    and     %r8, %r10
+    xor     %eax, %eax
+    cmp     %r8, %r10
     sete    %al
-    movzbl  %al, %eax
+    mov     %rax, (%r11)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_blobs_held
 
@@ -5118,9 +5138,15 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     div     %rcx
     cmp     S8(%rsp), %rax
     jb      5f
-    mov     %r13, %rdi
-    mov     S7(%rsp), %rsi
+    PART    %rdi, %r10, %rbx, Node_blobs
+    mov     %r13, %rsi
+    mov     S7(%rsp), %rax
+    mov     %rax, L(%rsp)
+    mov     %r10, (L + 8)(%rsp)
+    lea     L(%rsp), %rdx
+    lea     (L + 16)(%rsp), %rcx
     call    lantern_node_blobs_held
+    mov     (L + 16)(%rsp), %rax
     test    %rax, %rax
     jnz     5f
 4:  mov     $1, %eax
