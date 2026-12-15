@@ -2597,37 +2597,35 @@ LOCAL_FUNCTION lantern_app_db_drop
     LEAVE 0
 END_FUNCTION lantern_app_db_drop
 
-/*
- * rax = the AppDb's view entry r10 of the record at offset rdi of the mapped segment rsi: its
- * ByteList in place, at byte DbRecord_bytes of the record; 0 when the record is not all inside
- * the map, or its ByteList header is not of its bytes. Uses rcx, rdx, r8, r9.
- */
+/* Check the record at a 44-bit BufferId offset. Read its ByteList
+ * header only if it fits in the mapping. Publish the ByteList offset,
+ * or zero so the caller can retry with a fresh mapping. */
 LOCAL_FUNCTION lantern_app_db_record
     UNWIND_END_PROLOGUE
-    mov     8(%rsi), %r8
-    test    %r8, %r8
-    jz      8f
-    mov     16(%rsi), %rdx
-    lea     DbRecord__mem(%rdi), %rcx
-    cmp     %rdi, %rcx
+    mov     (%rdi), %r8
+    mov     8(%rdi), %r9
+    xor     %ecx, %ecx
+    mov     %r8, %rax
+    add     $DbRecord__mem, %rax
+    cmp     %rax, %r9
     jb      8f
-    cmp     %rdx, %rcx
-    ja      8f
-    add     %rdi, %r8                       # the record, its bytes inside
-    mov     DbRecord_length(%r8), %r9
-    sub     %rcx, %rdx
-    cmp     %rdx, %r9
-    ja      8f
-    lea     24(%r9), %rcx                   # its ByteList: size 24 + length, offset 24
-    cmp     %rcx, DbRecord_bytes(%r8)
+    sub     %rax, %r9
+    mov     %rsi, %rax
+    add     %r8, %rax
+    mov     DbRecord_length(%rax), %r10
+    cmp     %r10, %r9
+    jb      8f
+    mov     DbRecord_bytes(%rax), %r9
+    mov     (DbRecord_bytes + 8)(%rax), %r11
+    sub     %r10, %r9
+    sub     $24, %r9
+    sub     $24, %r11
+    or      %r11, %r9
     jne     8f
-    cmpq    $24, (DbRecord_bytes + 8)(%r8)
-    jne     8f
-    mov     %r10, %rax
-    lea     DbRecord_bytes(%r8), %rcx
-    mov     %rcx, 8(%rax)
-    ret
-8:  xor     %eax, %eax
+    mov     %r8, %rcx
+    add     $DbRecord_bytes, %rcx
+8:  mov     %rcx, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_db_record
 
@@ -2639,11 +2637,11 @@ END_FUNCTION lantern_app_db_record
  * the map's key, S8 the view.
  */
 LOCAL_FUNCTION lantern_app_work_data
-    ENTER 0
+    ENTER 32
     bt      $63, %rdi
     jc      1f
     call    lantern_app_work_entry
-    LEAVE 0
+    LEAVE 32
 1:  lea     APP_DB(%rbx), %r15
     lea     (APP_DB + AppDb_view)(%rbx), %rax
     imul    $48, %rsi, %rsi
@@ -2677,13 +2675,24 @@ LOCAL_FUNCTION lantern_app_work_data
     je      3f
     inc     %rcx
     jmp     2b
-3:  mov     %r13, %rdi
-    mov     %r14, %rsi
-    mov     S8(%rsp), %r10
+3:  mov     8(%r14), %rsi
+    test    %rsi, %rsi
+    jz      6f
+    test    $7, %r13
+    jnz     8f
+    mov     16(%r14), %rax
+    mov     %r13, L(%rsp)
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_app_db_record
-    test    %rax, %rax
-    jnz     9f
-    jmp     6f
+    mov     (L + 16)(%rsp), %rcx
+    test    %rcx, %rcx
+    jz      6f
+    add     8(%r14), %rcx
+    mov     S8(%rsp), %rax
+    mov     %rcx, 8(%rax)
+    jmp     9f
 5:  mov     AppDb_next_map(%r15), %rcx      # else the next entry in turn
     lea     1(%rcx), %rax
     and     $(APP_DB_MAP_COUNT - 1), %eax
@@ -2715,14 +2724,26 @@ LOCAL_FUNCTION lantern_app_work_data
     mov     %rax, 16(%r14)
     mov     (AppDb_op + 24)(%r15), %rax
     mov     %rax, 24(%r14)
-    mov     %r13, %rdi
-    mov     %r14, %rsi
-    mov     S8(%rsp), %r10
+    mov     8(%r14), %rsi
+    test    %rsi, %rsi
+    jz      8f
+    test    $7, %r13
+    jnz     8f
+    mov     16(%r14), %rax
+    mov     %r13, L(%rsp)
+    mov     %rax, (L + 8)(%rsp)
+    lea     L(%rsp), %rdi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_app_db_record
-    test    %rax, %rax
-    jnz     9f
+    mov     (L + 16)(%rsp), %rcx
+    test    %rcx, %rcx
+    jz      8f
+    add     8(%r14), %rcx
+    mov     S8(%rsp), %rax
+    mov     %rcx, 8(%rax)
+    jmp     9f
 8:  mov     $-1, %rax
-9:  LEAVE 0
+9:  LEAVE 32
 END_FUNCTION lantern_app_work_data
 
 /* <dir>/<the rsi bytes of the name at rdi> of the data directory, as a ByteList at rdx of APP_PATH_MAX bytes of room. rbp the name, r12 its length, r13 the ByteList. */

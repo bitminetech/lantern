@@ -8,6 +8,7 @@ import LanternModels.ARM64.lantern_api_pending_kindImage
 import LanternModels.ARM64.lantern_app_api_slotImage
 import LanternModels.ARM64.lantern_app_buf_findImage
 import LanternModels.ARM64.lantern_app_builder_handleImage
+import LanternModels.ARM64.lantern_app_db_recordImage
 import LanternModels.ARM64.lantern_app_decimalImage
 import LanternModels.ARM64.lantern_app_engine_handleImage
 import LanternModels.ARM64.lantern_app_forkImage
@@ -255,6 +256,16 @@ import LanternProofs.ARM64.lantern_api_pending_kind.Replay
 import LanternProofs.ARM64.lantern_app_api_slot.Equal
 import LanternProofs.ARM64.lantern_app_buf_find.Equal
 import LanternProofs.ARM64.lantern_app_builder_handle.Equal
+import LanternProofs.ARM64.lantern_app_db_record.Body
+import LanternProofs.ARM64.lantern_app_db_record.Bounds
+import LanternProofs.ARM64.lantern_app_db_record.Equal
+import LanternProofs.ARM64.lantern_app_db_record.Execution
+import LanternProofs.ARM64.lantern_app_db_record.Fields
+import LanternProofs.ARM64.lantern_app_db_record.Length
+import LanternProofs.ARM64.lantern_app_db_record.Loop
+import LanternProofs.ARM64.lantern_app_db_record.Replay
+import LanternProofs.ARM64.lantern_app_db_record.Steps
+import LanternProofs.ARM64.lantern_app_db_record.Witness
 import LanternProofs.ARM64.lantern_app_decimal.Equal
 import LanternProofs.ARM64.lantern_app_engine_handle.Equal
 import LanternProofs.ARM64.lantern_app_fork.Equal

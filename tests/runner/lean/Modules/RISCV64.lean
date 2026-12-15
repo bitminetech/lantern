@@ -8,6 +8,7 @@ import LanternModels.RISCV64.lantern_api_pending_kindImage
 import LanternModels.RISCV64.lantern_app_api_slotImage
 import LanternModels.RISCV64.lantern_app_buf_findImage
 import LanternModels.RISCV64.lantern_app_builder_handleImage
+import LanternModels.RISCV64.lantern_app_db_recordImage
 import LanternModels.RISCV64.lantern_app_decimalImage
 import LanternModels.RISCV64.lantern_app_engine_handleImage
 import LanternModels.RISCV64.lantern_app_forkImage
@@ -336,6 +337,18 @@ import LanternProofs.RISCV64.lantern_api_pending_kind.Steps
 import LanternProofs.RISCV64.lantern_app_api_slot.Equal
 import LanternProofs.RISCV64.lantern_app_buf_find.Equal
 import LanternProofs.RISCV64.lantern_app_builder_handle.Equal
+import LanternProofs.RISCV64.lantern_app_db_record.Body
+import LanternProofs.RISCV64.lantern_app_db_record.Bounds
+import LanternProofs.RISCV64.lantern_app_db_record.Equal
+import LanternProofs.RISCV64.lantern_app_db_record.Execution
+import LanternProofs.RISCV64.lantern_app_db_record.Fetch
+import LanternProofs.RISCV64.lantern_app_db_record.Fields
+import LanternProofs.RISCV64.lantern_app_db_record.Length
+import LanternProofs.RISCV64.lantern_app_db_record.Loop
+import LanternProofs.RISCV64.lantern_app_db_record.Replay
+import LanternProofs.RISCV64.lantern_app_db_record.Retire
+import LanternProofs.RISCV64.lantern_app_db_record.Steps
+import LanternProofs.RISCV64.lantern_app_db_record.Witness
 import LanternProofs.RISCV64.lantern_app_decimal.Equal
 import LanternProofs.RISCV64.lantern_app_engine_handle.Equal
 import LanternProofs.RISCV64.lantern_app_fork.Equal

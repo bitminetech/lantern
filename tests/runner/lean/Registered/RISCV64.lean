@@ -372,6 +372,8 @@ import Registered.RISCV64.lantern_app_buf_find.Statement
 import Registered.RISCV64.lantern_app_buf_find.Axioms
 import Registered.RISCV64.lantern_app_engine_handle.Statement
 import Registered.RISCV64.lantern_app_engine_handle.Axioms
+import Registered.RISCV64.lantern_app_db_record.Statement
+import Registered.RISCV64.lantern_app_db_record.Axioms
 import Registered.RISCV64.lantern_app_line_start.Statement
 import Registered.RISCV64.lantern_app_line_start.Axioms
 import Registered.RISCV64.lantern_app_hex_digit.Statement

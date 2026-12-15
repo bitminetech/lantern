@@ -8,6 +8,7 @@ import LanternReference.AppApiSlot
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
+import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
@@ -211,6 +212,7 @@ import LanternReference.ZeroDeltas
 import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
+import LanternProofs.AppDbRecordStores
 import LanternProofs.Baseline
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
