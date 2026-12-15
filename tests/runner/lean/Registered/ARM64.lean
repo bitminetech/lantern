@@ -178,6 +178,8 @@ import Registered.ARM64.lantern_upgrade_empty_header.Statement
 import Registered.ARM64.lantern_upgrade_empty_header.Axioms
 import Registered.ARM64.lantern_node_reward_entry.Statement
 import Registered.ARM64.lantern_node_reward_entry.Axioms
+import Registered.ARM64.lantern_sr_clean.Statement
+import Registered.ARM64.lantern_sr_clean.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement

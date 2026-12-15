@@ -594,7 +594,11 @@ LOCAL_FUNCTION lantern_sr_tree
     jne     72f
     incq    S10(%rsp)
     jmp     71b
-72: mov     %rbx, %rdi                      # a failed job: the tree alone, from no leaves
+72: mov     SrCtx_tree(%rbx), %rdi
+    lea     CacheTree_count(%rdi), %rsi
+    lea     SrCtx_old(%rbx), %rdx
+    mov     CacheTree_dirty(%rdi), %rcx
+    add     SrCtx_cache(%rbx), %rcx
     call    lantern_sr_clean
     mov     SrCtx_front(%rbx), %rax
     mov     %rax, (%r12)
@@ -611,7 +615,11 @@ LOCAL_FUNCTION lantern_sr_tree
     test    %rax, %rax
     jz      51f
     mov     %rax, SrCtx_status(%rbx)        # a failure: the tree holds nothing
-    mov     %rbx, %rdi
+    mov     SrCtx_tree(%rbx), %rdi
+    lea     CacheTree_count(%rdi), %rsi
+    lea     SrCtx_old(%rbx), %rdx
+    mov     CacheTree_dirty(%rdi), %rcx
+    add     SrCtx_cache(%rbx), %rcx
     call    lantern_sr_clean
     mov     SrCtx_status(%rbx), %rax
     LEAVE (SrCtx__mem + 32)
@@ -948,30 +956,30 @@ LOCAL_FUNCTION lantern_sr_post
     LEAVE 0
 END_FUNCTION lantern_sr_post
 
-# After a failure: the tree of the SrCtx rdi holds nothing, every dirty bit of each level 0. A leaf; uses rcx, r8-r11.
+/* Reset after a failure. Pointers to capacity, count, old and the dirty words.
+ * Sum all rounded level spans before clearing the contiguous bitmaps. */
 LOCAL_FUNCTION lantern_sr_clean
     UNWIND_END_PROLOGUE
-    mov     SrCtx_tree(%rdi), %r8
-    mov     SrCtx_cache(%rdi), %r9
-    movq    $0, CacheTree_count(%r8)
-    movq    $0, SrCtx_old(%rdi)
-    mov     CacheTree_dirty(%r8), %r10
-    add     %r9, %r10
-    mov     CacheTree_capacity(%r8), %r11
-1:  lea     63(%r11), %rcx
-    shr     $6, %rcx
-2:  test    %rcx, %rcx
-    jz      3f
-    movq    $0, (%r10)
-    add     $8, %r10
-    dec     %rcx
-    jmp     2b
-3:  cmp     $1, %r11
-    jbe     9f
-    inc     %r11
-    shr     $1, %r11
+    mov     (%rdi), %r8
+    xor     %eax, %eax
+1:  cmp     $1, %r8
+    jbe     2f
+    lea     63(%r8), %r9
+    shr     $6, %r9
+    add     %r9, %rax
+    add     $1, %r8
+    shr     $1, %r8
     jmp     1b
-9:  ret
+2:  add     %r8, %rax
+    movq    $0, (%rsi)
+    movq    $0, (%rdx)
+3:  test    %rax, %rax
+    jz      4f
+    movq    $0, (%rcx)
+    add     $8, %rcx
+    sub     $1, %rax
+    jmp     3b
+4:  ret
 END_FUNCTION lantern_sr_clean
 .endif
 

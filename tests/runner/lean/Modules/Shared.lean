@@ -207,6 +207,7 @@ import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
+import LanternReference.SrClean
 import LanternReference.StoreSize
 import LanternReference.TrieHp
 import LanternReference.TrieKey

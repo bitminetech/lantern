@@ -189,6 +189,7 @@ import LanternModels.ARM64.lantern_seen_root_roomImage
 import LanternModels.ARM64.lantern_seen_sizeImage
 import LanternModels.ARM64.lantern_sha256_atImage
 import LanternModels.ARM64.lantern_sha256_shortImage
+import LanternModels.ARM64.lantern_sr_cleanImage
 import LanternModels.ARM64.lantern_store_sizeImage
 import LanternModels.ARM64.lantern_trie_hpImage
 import LanternModels.ARM64.lantern_trie_keyImage
@@ -255,6 +256,7 @@ import LanternProofs.ARM64.RootLookup
 import LanternProofs.ARM64.SeenAddRoot
 import LanternProofs.ARM64.SeenFindHeader
 import LanternProofs.ARM64.SeenFindRoot
+import LanternProofs.ARM64.SrClean
 import LanternProofs.ARM64.SszCall
 import LanternProofs.ARM64.UpgradeBuilderCount
 import LanternProofs.ARM64.UpgradeDepositCount
@@ -769,6 +771,7 @@ import LanternProofs.ARM64.lantern_sha256_at.Guards
 import LanternProofs.ARM64.lantern_sha256_at.Linked
 import LanternProofs.ARM64.lantern_sha256_at.Prepare
 import LanternProofs.ARM64.lantern_sha256_short.Equal
+import LanternProofs.ARM64.lantern_sr_clean.Equal
 import LanternProofs.ARM64.lantern_store_size.Equal
 import LanternProofs.ARM64.lantern_store_size.Execution
 import LanternProofs.ARM64.lantern_store_size.Replay

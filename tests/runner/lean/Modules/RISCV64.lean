@@ -189,6 +189,7 @@ import LanternModels.RISCV64.lantern_seen_root_roomImage
 import LanternModels.RISCV64.lantern_seen_sizeImage
 import LanternModels.RISCV64.lantern_sha256_atImage
 import LanternModels.RISCV64.lantern_sha256_shortImage
+import LanternModels.RISCV64.lantern_sr_cleanImage
 import LanternModels.RISCV64.lantern_store_sizeImage
 import LanternModels.RISCV64.lantern_trie_hpImage
 import LanternModels.RISCV64.lantern_trie_keyImage
@@ -328,6 +329,9 @@ import LanternProofs.RISCV64.SeenFindHeader.Replay
 import LanternProofs.RISCV64.SeenFindRoot
 import LanternProofs.RISCV64.SeenFindRoot.Program
 import LanternProofs.RISCV64.SeenFindRoot.Replay
+import LanternProofs.RISCV64.SrClean
+import LanternProofs.RISCV64.SrClean.Program
+import LanternProofs.RISCV64.SrClean.Replay
 import LanternProofs.RISCV64.SszCall
 import LanternProofs.RISCV64.UpgradeBuilderCount
 import LanternProofs.RISCV64.UpgradeBuilderCount.Program
@@ -1017,6 +1021,7 @@ import LanternProofs.RISCV64.lantern_sha256_at.Observations
 import LanternProofs.RISCV64.lantern_sha256_at.Steps
 import LanternProofs.RISCV64.lantern_sha256_at.Trace
 import LanternProofs.RISCV64.lantern_sha256_short.Equal
+import LanternProofs.RISCV64.lantern_sr_clean.Equal
 import LanternProofs.RISCV64.lantern_store_size.Decode
 import LanternProofs.RISCV64.lantern_store_size.Equal
 import LanternProofs.RISCV64.lantern_store_size.Execution

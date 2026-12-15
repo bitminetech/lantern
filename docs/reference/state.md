@@ -868,27 +868,39 @@ lantern_sr_post(context) -> nothing
 
 ## Function `lantern_sr_clean`
 
-Empties a CacheTree after a failure.
+Empty a CacheTree after a failure.
 
 ### Signature
 
 ```
-lantern_sr_clean(context) -> nothing
+lantern_sr_clean(capacity, count, old, dirty) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `context` | state | [`SrCtx`](#type-srctx) |
+| `capacity` | input | u64, the leaf capacity of the CacheTree |
+| `count` | state | u64, the tree's previous leaf count |
+| `old` | state | u64, the SrCtx's saved count |
+| `dirty` | state | Borrowed dirty words of the tree, contiguous in level order |
+
+### Returns
+
+- `LANTERN_OK` (0), always.
+
+### Caller must
+
+- Establish the extent of the dirty words from a valid StateCache allocation. Start with the leaf capacity, take one u64 for each group of up to 64 nodes, and round up to halve the node count at each level. Include the single node at the top. Zero capacity uses no words.
+- Supply a capacity no larger than the ETHLIB validator registry limit and four aligned, disjoint ranges outside the code and stack. All data is public and every prior value in the three writable ranges is allowed.
 
 ### Function does
 
-- The tree's `count` and the SrCtx's `old` take 0, and every word of dirty bits of each level takes 0.
+- Set both counts to zero and clear every dirty word, including the unused bits of each level's last word.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
 
 ### Limits
 
@@ -897,10 +909,13 @@ lantern_sr_clean(context) -> nothing
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_sr_clean`, local to its object.
+- Symbol: `lantern_sr_clean`, local to its object from Altair through Gloas.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- A leaf.
-- Argument order: `context`.
+- Argument order: `capacity`, `count`, `old`, `dirty`.
+
+### Reference
+
+- `Lantern.Reference.SrClean` uses ETHLIB's validator bound and the StateCache layout above.
 
 ## Function `lantern_sr_zeros`
 
