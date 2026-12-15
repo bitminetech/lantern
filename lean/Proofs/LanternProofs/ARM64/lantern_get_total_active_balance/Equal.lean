@@ -1,3 +1,4 @@
+import LanternReference.ActiveInputs
 import LanternReference.ComputeEpochAtSlot
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetTotalActiveBalance
@@ -70,11 +71,7 @@ abbrev c1CallImm := callImm
 abbrev c1CallReach := CallReach
 abbrev c3Words (p : Preset) := Lantern.ARM64.lantern_compute_epoch_at_slot.presetWords p
 
-def HasCalleePreset (e : Contract.Env) (p : Preset) : Prop :=
-  e.textBytes = 4 * (presetWords p).size ∧
-  e.entryOffset = 0 ∧
-  e.mkEvent = mkEvent ∧
-  ∃ c1Base c3Base : BitVec 64,
+def LinkedAt (e : Contract.Env) (p : Preset) (c1Base c3Base : BitVec 64) : Prop :=
     e.prog = Arm64.Program.ofWords e.base (linkedWords p e.base c1Base) ∧
     CallReach (e.base + 20#64) c1Base ∧
     c1CallReach (c1Base + 12#64) c3Base ∧
@@ -88,6 +85,12 @@ def HasCalleePreset (e : Contract.Env) (p : Preset) : Prop :=
     Apart e.base.toNat e.textBytes c1Base.toNat 24 ∧
     Apart e.base.toNat e.textBytes c3Base.toNat 20 ∧
     Apart c1Base.toNat 24 c3Base.toNat 20
+
+def HasCalleePreset (e : Contract.Env) (p : Preset) : Prop :=
+  e.textBytes = 4 * (presetWords p).size ∧
+  e.entryOffset = 0 ∧
+  e.mkEvent = mkEvent ∧
+  ∃ c1Base c3Base : BitVec 64, LinkedAt e p c1Base c3Base
 
 def fixEnv (e : Contract.Env) : Prop :=
   ∃ p : Preset, HasCalleePreset e p
@@ -1087,6 +1090,80 @@ private theorem cmp_cc_flag (x y : BitVec 64) :
 
 /-! ### Callee Trace Extraction (`c1`: `lantern_get_current_epoch`) -/
 
+
+/-- The concrete instruction addresses of both calls and all branch paths. -/
+def epochPCs (u v : BitVec 64) : List (BitVec 64) :=
+  [u, u + 4#64, u + 8#64, u + 12#64] ++ [v, v + 4#64, v + 8#64, v + 12#64, v + 16#64] ++ [u + 16#64, u + 20#64]
+
+def fieldsPCs (b : BitVec 64) : Preset → List (BitVec 64)
+  | .mainnet => [b + 36#64, b + 40#64, b + 44#64, b + 48#64, b + 52#64, b + 56#64]
+  | .minimal => [b + 36#64, b + 40#64]
+
+def shortPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 31)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 32)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 33))]
+
+def overflowPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 28)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 29)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 30))]
+
+def okPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 19)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 20)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 21)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 22)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 23)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 24)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 25)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 26)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 27))]
+
+def bodyPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 8)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 9)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 10)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 11)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 12)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 13)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 14)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 15))]
+
+def backPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 16)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 17)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 18))]
+
+def testPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 0)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 1)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 2)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 3)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 4))]
+
+def enterPCs (b : BitVec 64) (p : Preset) : List (BitVec 64) :=
+  [b + BitVec.ofNat 64 (4 * (chkBase p + 5)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 6)),
+    b + BitVec.ofNat 64 (4 * (chkBase p + 7))]
+
+/-- Each full iteration visits eleven instructions. An overflow branches out
+    after eight and visits the three-instruction error return. -/
+def iterationPCs (b : BitVec 64) (p : Preset) (ov : Bool) : Nat → List (BitVec 64)
+  | 0 => okPCs b p
+  | n+1 => bodyPCs b p ++
+      (if ov && n == 0 then overflowPCs b p else backPCs b p ++ iterationPCs b p ov n)
+
+theorem iterationPCs_more (b : BitVec 64) (p : Preset) (ov : Bool) {n : Nat} (hn : 0 < n) :
+    iterationPCs b p ov (1+n) = bodyPCs b p ++ (backPCs b p ++ iterationPCs b p ov n) := by
+  rw [Nat.add_comm, iterationPCs]
+  simp [Nat.ne_of_gt hn]
+
+def controlPCs (b u v : BitVec 64) (p : Preset) (short ov : Bool) (visits : Nat) : List (BitVec 64) :=
+  [b,b+4#64,b+8#64,b+12#64,b+16#64,b+20#64] ++
+    (epochPCs u v ++ ([b+24#64,b+28#64,b+32#64] ++ fieldsPCs b p ++ testPCs b p ++
+      (if short then shortPCs b p else enterPCs b p ++ iterationPCs b p ov visits)))
+
 set_option maxHeartbeats 800000 in
 private theorem callee1_trace_info (p : Preset) {c1Base c3Base : BitVec 64}
     {s f : Arm64.State} {evs : List Event}
@@ -1099,6 +1176,7 @@ private theorem callee1_trace_info (p : Preset) {c1Base c3Base : BitVec 64}
     (∀ q, f.mem.perm q = s.mem.perm q) ∧
     (∀ q, s.mem.isLazyFree q = false → f.mem.isLazyFree q = false) ∧
     evs.length = 11 ∧
+    evs.map Event.pc = epochPCs c1Base c3Base ∧
     evs.map Event.target =
       [none, none, none, some c3Base, none, none, none, none, none, none, none] ∧
     (evs.flatMap Event.accesses).filter (fun da => da.write == false) =
@@ -1401,7 +1479,7 @@ private theorem callee1_trace_info (p : Preset) {c1Base c3Base : BitVec 64}
                                 rw [hs10_mem]; simpa [prog1, c1Arr] using fetch_word_at c1Base c1Arr s7.mem hs7_l1 ⟨5, by rw [hc1Arr_sz]; omega⟩
                               rcases hw10 with ⟨_, hfetch10, _, _⟩ | ⟨_, hfetch10, hinner10, _⟩
                               · rw [hs10_pc, hf5, hdec5] at hfetch10; cases hfetch10
-                                refine ⟨?_, ?_, rfl, ?_, ?_, ?_⟩
+                                refine ⟨?_, ?_, rfl, ?_, ?_, ?_, ?_⟩
                                 · intro q
                                   change (prog1.evalInst ci5 s10).mem.perm q = s.mem.perm q
                                   rw [show (prog1.evalInst ci5 s10).mem = s10.mem from rfl, hs10_mem]
@@ -1410,6 +1488,16 @@ private theorem callee1_trace_info (p : Preset) {c1Base c3Base : BitVec 64}
                                   change (prog1.evalInst ci5 s10).mem.isLazyFree q = false
                                   rw [show (prog1.evalInst ci5 s10).mem = s10.mem from rfl, hs10_mem]
                                   exact hs7_lazy q (hs1_lazy q hq)
+                                · let mkEv := Lantern.Proofs.ARM64.lantern_get_current_epoch.mkEvent
+                                  change List.map Event.pc
+                                    [mkEv ci0 s, mkEv ci1 s1, mkEv ci2 s2, mkEv ci3 s3,
+                                     mkEv c3i0 s4, mkEv c3i1 s5, mkEv c3i2 s6, mkEv c3i3 s7, mkEv c3i4 s8,
+                                     mkEv ci4 s9, mkEv ci5 s10] =
+                                    epochPCs c1Base c3Base
+                                  simp only [List.map_cons, List.map_nil, mkEv,
+                                    Lantern.Proofs.ARM64.lantern_get_current_epoch.mkEvent, hpc,
+                                    hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc, hs7_pc, hs8_pc,
+                                    hs9_pc, hs10_pc, epochPCs, List.cons_append, List.nil_append]
                                 · let mkEv := Lantern.Proofs.ARM64.lantern_get_current_epoch.mkEvent
                                   change List.map Event.target
                                     [mkEv ci0 s, mkEv ci1 s1, mkEv ci2 s2, mkEv ci3 s3,
@@ -1561,6 +1649,7 @@ private theorem tail_err_eval (e : Contract.Env) (_m : Lantern.Reference.Memory)
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 s f evs ∧
       evs.length = 3 ∧
+      evs.map Event.pc = shortPCs e.base a.preset ∧
       (evs.flatMap Event.accesses).filter (fun da => da.write == true) = [] ∧
       (evs.flatMap Event.accesses).filter (fun da => da.write == false) =
         [{ write := false, address := e.state.sp - 48#64, bytes := 8 },
@@ -1673,7 +1762,8 @@ private theorem tail_err_eval (e : Contract.Env) (_m : Lantern.Reference.Memory)
       hs1_sp, bv_sub48_add_8, Bool.false_eq_true, ↓reduceIte]
   have hev2 : e.mkEvent sRet s2 = ⟨s2.pc, e.state.sp, [], none⟩ := by
     rw [hmk]; dsimp only [mkEvent, sRet, dataAccesses]; rw [hs2_sp]
-  refine ⟨s3, _, hwalk, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨s3, _, hwalk, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [List.map_cons, List.map_nil, hmk, mkEvent, shortPCs, hpc, hs1_pc, hs2_pc]
   · simp [hev0, hev1, hev2]
   · simp [hev0, hev1, hev2]
   · simp [calls, hev0, hev1, hev2]
@@ -1716,6 +1806,7 @@ private theorem tail_ov_eval (e : Contract.Env) (_m : Lantern.Reference.Memory) 
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 s f evs ∧
       evs.length = 3 ∧
+      evs.map Event.pc = overflowPCs e.base a.preset ∧
       (evs.flatMap Event.accesses).filter (fun da => da.write == true) = [] ∧
       (evs.flatMap Event.accesses).filter (fun da => da.write == false) =
         [{ write := false, address := e.state.sp - 48#64, bytes := 8 },
@@ -1828,7 +1919,8 @@ private theorem tail_ov_eval (e : Contract.Env) (_m : Lantern.Reference.Memory) 
       hs1_sp, bv_sub48_add_8, Bool.false_eq_true, ↓reduceIte]
   have hev2 : e.mkEvent sRet s2 = ⟨s2.pc, e.state.sp, [], none⟩ := by
     rw [hmk]; dsimp only [mkEvent, sRet, dataAccesses]; rw [hs2_sp]
-  refine ⟨s3, _, hwalk, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨s3, _, hwalk, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [List.map_cons, List.map_nil, hmk, mkEvent, overflowPCs, hpc, hs1_pc, hs2_pc]
   · simp [hev0, hev1, hev2]
   · simp [hev0, hev1, hev2]
   · simp [calls, hev0, hev1, hev2]
@@ -1879,6 +1971,7 @@ private theorem tail_ok_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 s f evs ∧
       evs.length = 9 ∧
+      evs.map Event.pc = okPCs e.base a.preset ∧
       (evs.flatMap Event.accesses).filter (fun da => da.write == true) = [⟨true, addr a.out, 8⟩] ∧
       (evs.flatMap Event.accesses).filter (fun da => da.write == false) =
         [{ write := false, address := e.state.sp - 32#64, bytes := 8 },
@@ -2156,7 +2249,8 @@ private theorem tail_ok_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (
     simp only [mkEvent, dataAccesses, evalAddrMode, State.readReg64,
       hs7_sp, bv_sub48_add_8, Bool.false_eq_true, ↓reduceIte]
   have hev8 : e.mkEvent sRet s8 = ⟨s8.pc, e.state.sp, [], none⟩ := by rw [hmk]; dsimp only [mkEvent, sRet, dataAccesses]; rw [hs8_sp]
-  refine ⟨s9, _, hwalk, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨s9, _, hwalk, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [List.map_cons, List.map_nil, hmk, mkEvent, okPCs, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hs6_pc, hs7_pc, hs8_pc]
   · simp [hev0, hev1, hev2, hev3, hev4, hev5, hev6, hev7, hev8]
   · simp [hev0, hev1, hev2, hev3, hev4, hev5, hev6, hev7, hev8]
   · simp [calls, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hev7, hev8]
@@ -2187,13 +2281,20 @@ private theorem tail_ok_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (
 
 set_option maxHeartbeats 800000 in
 
-private def overflows (m : Lantern.Reference.Memory) (a : Args) : Prop :=
+def overflows (m : Lantern.Reference.Memory) (a : Args) : Prop :=
   2 ^ 64 ≤ sumActiveBalances m a
 
-private instance (m : Lantern.Reference.Memory) (a : Args) : Decidable (overflows m a) := by
+instance (m : Lantern.Reference.Memory) (a : Args) : Decidable (overflows m a) := by
   unfold overflows
   infer_instance
 
+private theorem visit_pos (m : Lantern.Reference.Memory) (a : Args) (i acc n : Nat) :
+    0 < checkedVisits m a i acc (n+1) := by
+  have aux (next : Nat) : 0 < (if 2^64 ≤ next then 1 else 1 + checkedVisits m a (i+1) next n) := by
+    split <;> omega
+  exact aux (acc + if isActiveAt m a i then validatorEffectiveBalance m a i else 0)
+
+set_option maxHeartbeats 1800000 in
 private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (c1Base : BitVec 64)
     (himg : e.prog = Arm64.Program.ofWords e.base (linkedWords a.preset e.base c1Base))
@@ -2218,6 +2319,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       ∃ fFinal evsTail,
         DWalk e.prog e.mkEvent 0 st fFinal evsTail ∧
         evsTail.length = 9 ∧
+        evsTail.map Event.pc = okPCs e.base a.preset ∧
         (evsTail.flatMap Event.accesses).filter (fun da => da.write == true) = [⟨true, addr a.out, 8⟩] ∧
         (evsTail.flatMap Event.accesses).filter (fun da => da.write == false) =
           [{ write := false, address := e.state.sp - 32#64, bytes := 8 },
@@ -2240,6 +2342,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       ∃ fFinal evsTail,
         DWalk e.prog e.mkEvent 0 st fFinal evsTail ∧
         evsTail.length = 3 ∧
+        evsTail.map Event.pc = overflowPCs e.base a.preset ∧
         (evsTail.flatMap Event.accesses).filter (fun da => da.write == true) = [] ∧
         (evsTail.flatMap Event.accesses).filter (fun da => da.write == false) =
           [{ write := false, address := e.state.sp - 48#64, bytes := 8 },
@@ -2268,6 +2371,8 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       ∃ fFinal evs,
         DWalk e.prog e.mkEvent 0 s fFinal evs ∧
         evs.length = 11 * checkedVisits m a idx acc (rem + 1) + (if overflows m a then 0 else 9) ∧
+        evs.map Event.pc = iterationPCs e.base a.preset (decide (overflows m a))
+          (checkedVisits m a idx acc (rem + 1)) ∧
         (evs.flatMap Event.accesses).filter (fun da => da.write == true) =
           (if overflows m a then [] else [⟨true, addr a.out, 8⟩]) ∧
         (evs.flatMap Event.accesses).filter (fun da => da.write == false) =
@@ -2505,7 +2610,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
           (hne 11 (by omega))).trans (hcs k hk1 hk2)
       have hs7_x18 : s7.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) :=
         (hs7_keep 18#5 (by decide) (by decide) (by decide) (by decide)).trans hx18
-      obtain ⟨fFinal, evsTail, hwalk_tl, hlen_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
+      obtain ⟨fFinal, evsTail, hwalk_tl, hlen_tl, hpc_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
           hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
         hoverflowTail s7 hs7_run hs7_pc hs7_mem hs7_sp hs7_cs hs7_x18
       have hwalk : DWalk e.prog e.mkEvent 0 s fFinal
@@ -2521,8 +2626,11 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         (dwalk_dual_step hs6_run hf14 rfl rfl rfl
         (dwalk_dual_step ha_run hfCarry rfl rfl rfl hwalk_tl)))))))
       simp only [hv, hOv, ↓reduceIte, Nat.add_zero]
-      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
+      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
       · simp only [List.length_cons, hlen_tl]
+      · simp only [List.map_cons, hmk, mkEvent, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc,
+          hs6_pc, ha_pc, hpc_tl, bodyPCs, List.cons_append, List.nil_append, iterationPCs, decide_true]
+        rfl
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hevCarry,
           List.filter_append, List.filter_cons, List.filter_nil, show (false == true) = false from rfl,
           Bool.false_eq_true, ite_false, List.nil_append, hw_tl]
@@ -2616,7 +2724,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         unfold overflows
         rw [sumActiveBalancesRem, sumActiveBalancesRem, Nat.add_zero] at hsum
         exact hsum ▸ hOvNext
-      obtain ⟨fFinal, evsTail, hwalk_tl, hlen_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
+      obtain ⟨fFinal, evsTail, hwalk_tl, hlen_tl, hpc_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
           hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
         htail hOv s10 hs10_run hs10_pc hs10_mem hs10_sp hs10_x7 hs10_cs hs10_x18
       have hwalk : DWalk e.prog e.mkEvent 0 s fFinal
@@ -2641,8 +2749,12 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       have hv : checkedVisits m a idx acc 1 = 1 := by
         rw [checkedVisits, ite_eq_right hOvNext, checkedVisits]
       simp only [hv, hOv, ↓reduceIte]
-      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
+      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
       · simp only [List.length_cons, hlen_tl]
+      · simp only [List.map_cons, hmk, mkEvent, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc,
+          hs6_pc, ha_pc, hpc_tl, bodyPCs, List.cons_append, List.nil_append, iterationPCs, decide_false,
+          hs7_pc, hs8_pc, hs9_pc, backPCs]
+        rfl
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hevCarry, hev7, hev8, hev9,
           List.filter_append, List.filter_cons, List.filter_nil, show (false == true) = false from rfl,
           Bool.false_eq_true, ite_false, List.nil_append, hw_tl]
@@ -2887,7 +2999,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
           (hne 11 (by omega))).trans (hcs k hk1 hk2)
       have hs7_x18 : s7.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) :=
         (hs7_keep 18#5 (by decide) (by decide) (by decide) (by decide)).trans hx18
-      obtain ⟨fFinal, evsTail, hwalk_tl, hlen_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
+      obtain ⟨fFinal, evsTail, hwalk_tl, hlen_tl, hpc_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
           hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
         hoverflowTail s7 hs7_run hs7_pc hs7_mem hs7_sp hs7_cs hs7_x18
       have hwalk : DWalk e.prog e.mkEvent 0 s fFinal
@@ -2903,8 +3015,11 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         (dwalk_dual_step hs6_run hf14 rfl rfl rfl
         (dwalk_dual_step ha_run hfCarry rfl rfl rfl hwalk_tl)))))))
       simp only [hv, hOv, ↓reduceIte, Nat.add_zero]
-      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
+      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
       · simp only [List.length_cons, hlen_tl]
+      · simp only [List.map_cons, hmk, mkEvent, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc,
+          hs6_pc, ha_pc, hpc_tl, bodyPCs, List.cons_append, List.nil_append, iterationPCs, decide_true]
+        rfl
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hevCarry,
           List.filter_append, List.filter_cons, List.filter_nil, show (false == true) = false from rfl,
           Bool.false_eq_true, ite_false, List.nil_append, hw_tl]
@@ -3020,7 +3135,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         (hreg_pre9 18#5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans hx18
       have hsum' : acc' + sumActiveBalancesRem m a (rem' + 1) (idx + 1) = sumActiveBalances m a := by
         dsimp only [acc']; rw [sumActiveBalancesRem] at hsum; omega
-      obtain ⟨fFinal, evs_tl, hwalk_tl, hlen_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
+      obtain ⟨fFinal, evs_tl, hwalk_tl, hlen_tl, hpc_tl, hw_tl, hr_tl, hcalls_tl, hstk_tl,
           hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
         ih (idx + 1) acc' s10 (by omega) hsum' (Nat.lt_of_not_ge hOvNext) hs10_run hs10_pc hs10_mem hs10_sp
           hs10_x3 hs10_x4 hs10_x7 hs10_x8 hs10_cs hs10_x18
@@ -3047,8 +3162,14 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
           1 + checkedVisits m a (idx + 1) acc' (rem' + 1) := by
         rw [checkedVisits, ite_eq_right hOvNext]
       rw [hv]
-      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
+      refine ⟨fFinal, _, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩
       · simp only [List.length_cons, hlen_tl]; omega
+      · have hvpos : 0 < checkedVisits m a (idx + 1) acc' (rem' + 1) := by
+          exact visit_pos _ _ _ _ _
+        rw [iterationPCs_more _ _ _ hvpos]
+        simp only [List.map_cons, hmk, mkEvent, hpc, hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc,
+          hs6_pc, ha_pc, hpc_tl, bodyPCs, List.cons_append, List.nil_append,
+          hs7_pc, hs8_pc, hs9_pc, backPCs]
       · simp only [List.flatMap_cons, hev0, hev1, hev2, hev3, hev4, hev5, hev6, hevCarry, hev7, hev8, hev9,
           List.filter_append, List.filter_cons, List.filter_nil, show (false == true) = false from rfl,
           Bool.false_eq_true, ite_false, List.nil_append, hw_tl]
@@ -3127,11 +3248,15 @@ def fullReads (m : Lantern.Reference.Memory) (a : Args) : List DataAccess :=
 
 private theorem bv_sub_24_8 (sp : BitVec 64) : sp - 24#64 + 8#64 = sp - 16#64 := by bv_omega
 
-set_option maxHeartbeats 3200000 in
-private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
-    (hent : spec.entry m a) (hadm : machine.admissible e m a) :
+set_option maxHeartbeats 4200000 in
+theorem evalAt (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (hadm : machine.admissible e m a)
+    (c1Base c3Base : BitVec 64) (link : LinkedAt e a.preset c1Base c3Base) :
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 e.state f evs ∧
+      evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
+        (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
+        (checkedVisits m a 0 0 (validatorsCount m a)) ∧
       dataBytes e false evs =
         ((fullReads m a).flatMap DataAccess.addresses).filter
           (fun p => !decide (Contract.stack e p) && !decide (image e p)) ∧
@@ -3149,7 +3274,8 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       spec.Guarantees .arm64 stepBound (Contract.stack e) m a (project e f evs) ∧
       Returned e f := by
   rcases hadm with ⟨⟨_, hadm⟩, hPreset, _⟩
-  rcases hPreset with ⟨hText, hEo, hMkEv, c1Base, c3Base, hProg,
+  rcases hPreset with ⟨hText, hEo, hMkEv, _⟩
+  rcases link with ⟨hProg,
     hReach1, hReach3, hName1, hName3, hc1Load, hc3Load, hc1NotStk, hc3NotStk, _⟩
   let s0 := e.state
   have hrun0 : s0.status = .Running := hadm.running
@@ -3561,7 +3687,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
     have htmp_eq : addr tmpAddr.toNat = tmpAddr := by unfold addr; simp [BitVec.ofNat_toNat]
     rw [← htmp_eq, read64_toNat_eq_u64At fc1.mem fc1.mem.read8 (fun _ => rfl) tmpAddr.toNat,
       hhold.2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hhold.1]
-  obtain ⟨hc1_perm, hc1_lazy, hc1_len, hc1_tgts, hc1_reads, hc1_writes⟩ :=
+  obtain ⟨hc1_perm, hc1_lazy, hc1_len, hc1_pcs, hc1_tgts, hc1_reads, hc1_writes⟩ :=
     callee1_trace_info a.preset hc1Load_s6 hc3Load_s6 hReach3 hs6_pc hwalkC1
   change Arm64.State at fc1
   have hfc1_run : fc1.status = .Running := hwalkC1.alive
@@ -3781,6 +3907,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       (∀ fFinal evsRest, DWalk e.prog e.mkEvent 0 sPre fFinal evsRest →
         DWalk e.prog e.mkEvent 0 s9 fFinal (evsPre ++ evsRest)) ∧
       evsPre.length = (match a.preset with | .mainnet => 6 | .minimal => 2) ∧
+      evsPre.map Event.pc = fieldsPCs e.base a.preset ∧
       (evsPre.flatMap Event.accesses).filter (fun da => da.write == true) = [] ∧
       (evsPre.flatMap Event.accesses).filter (fun da => da.write == false) =
         [⟨false, addr (a.state + validatorsOffset a.preset), 8⟩,
@@ -3917,7 +4044,8 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       have hev14 : e.mkEvent im14 sm5 = ⟨sm5.pc, s0.sp - 48#64, [⟨false, addr (a.state + 0x80130), 8⟩], none⟩ := by
         rw [hMkEv]; dsimp only [hMkEv, mkEvent, im14, dataAccesses, evalAddrMode, extendVal, MemWidth.bytes]
         rw [hsp_all.2.2.2.2.1, BitVec.shiftLeft_zero, hea_m14]
-      refine ⟨sm6, _, hwalk, by simp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hsp_all.2.2.2.2.2, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨sm6, _, hwalk, by simp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hsp_all.2.2.2.2.2, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · simp only [List.map_cons, List.map_nil, hMkEv, mkEvent, fieldsPCs, hs9_pc, hsm1_pc, hsm2_pc, hsm3_pc, hsm4_pc, hsm5_pc]
       · simp [hev9, hev10, hev11, hev12, hev13, hev14]
       · simp [hev9, hev10, hev11, hev12, hev13, hev14, validatorsOffset, validatorsCountOffset]
       · simp [calls, hev9, hev10, hev11, hev12, hev13, hev14]
@@ -4001,7 +4129,8 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         rw [hMkEv]; dsimp only [mkEvent, in9, dataAccesses, evalAddrMode, MemWidth.bytes]; rw [hs9_sp, hea_n9]
       have hev10 : e.mkEvent in10 sn1 = ⟨sn1.pc, s0.sp - 48#64, [⟨false, addr (a.state + 0x1130), 8⟩], none⟩ := by
         rw [hMkEv]; dsimp only [mkEvent, in10, dataAccesses, evalAddrMode, MemWidth.bytes]; rw [hsp1, hea_n10]
-      refine ⟨sn2, _, hwalk, by simp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hsp2, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨sn2, _, hwalk, by simp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hsp2, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · simp only [List.map_cons, List.map_nil, hMkEv, mkEvent, fieldsPCs, hs9_pc, hsn1_pc]
       · simp [hev9, hev10]
       · simp [hev9, hev10, validatorsOffset, validatorsCountOffset]
       · simp [calls, hev9, hev10]
@@ -4028,7 +4157,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         exact hs9_cs k hk1 hk2
       · dsimp only [argReg]
         rw [hsn2.2.2.2.2.2.2 18#5 (by decide), hsn1.2.2.2.2.2.2 18#5 (by decide)]; exact hs9_x18
-  rcases hpre with ⟨sPre, evsPre, hwalkPre, hlenPre, hwPre, hrPre, hcallsPre, hstkPre,
+  rcases hpre with ⟨sPre, evsPre, hwalkPre, hlenPre, hpcPre, hwPre, hrPre, hcallsPre, hstkPre,
     hpre_run, hpre_pc, hpre_mem, hpre_sp, hpre_x0, hpre_x3, hpre_x4, hpre_x9, hpre_cs, hpre_x18⟩
   -- Shared check block: `chkBase a.preset + 0 .. +4`
   have hk_lt : ∀ j, j ≤ 7 → chkBase a.preset + j < (presetWords a.preset).size := fun j hj => by
@@ -4338,7 +4467,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       rw [hsc5.1, hsc4_cc, decide_eq_true hsmall]; simp only [↓reduceIte]
       rw [hsc4_pc, show (108#64 : BitVec 64) = BitVec.ofNat 64 (4 * 27) from rfl]
       exact pc_jump e.base (chkBase a.preset + 4) 27
-    obtain ⟨f, evsTail, hwTail, hlenTail, hwTail_acc, hrTail_acc, hcallsTail, hstkTail,
+    obtain ⟨f, evsTail, hwTail, hlenTail, hpcTail, hwTail_acc, hrTail_acc, hcallsTail, hstkTail,
         hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
       tail_err_eval e m a c1Base hProg hMkEv sc5 (hsc5_mem ▸ hload_fc1) hsc5_run hsc5_pc hsc5_sp
         hsp16 hsp64 (hsc5_mem ▸ hfc1_canR 48 (by omega) (by omega)) (hsc5_mem ▸ hfc1_canR 40 (by omega) (by omega))
@@ -4348,6 +4477,13 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         [e.mkEvent sAddBase sPre, e.mkEvent sUbfmReq sc1, e.mkEvent sAddReq sc2,
          e.mkEvent sCmpScr sc3, e.mkEvent sBccSmall sc4] ++ evsTail))
     have hwalk := hbuild_full_walk f evsTail hwTail
+    have hpcs : evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
+          (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
+          (checkedVisits m a 0 0 (validatorsCount m a)) := by
+        simp only [evs, controlPCs, hsmall, decide_true, ↓reduceIte,
+          List.map_append, List.map_cons, List.map_nil, hMkEv, mkEvent, hpc0,
+          hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hc1_pcs, hfc1_pc, hs7_pc, hs8_pc, hpcPre,
+          Nat.add_zero, hpre_pc, hsc1_pc, hsc2_pc, hsc3_pc, hsc4_pc, testPCs, hpcTail]
     have hlen : evs.length = (match a.preset with | .mainnet => 34 | .minimal => 30) := by
       dsimp only [evs]
       simp only [List.length_append, List.length_cons, List.length_nil, hc1_len, hlenPre, hlenTail]
@@ -4418,7 +4554,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         steps := by
           simp only [project, hlen, stepBound]
           cases a.preset <;> simp <;> omega }
-    exact ⟨f, evs, hwalk, hreads, by simp [hwrites, hsmall], hcalls, by simp [hlen, hsmall], hG,
+    exact ⟨f, evs, hwalk, hpcs, hreads, by simp [hwrites, hsmall], hcalls, by simp [hlen, hsmall], hG,
       ⟨hf_pc, hf_sp, hf_cs, hf_x18⟩⟩
   · -- Non-error branch: `b.cc +0x6c` NOT taken -> `chkBase a.preset + 5`
     have hlarge : requiredScratchSize m a ≤ scratchSize m a := Nat.le_of_not_lt hsmall
@@ -4532,6 +4668,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         ∃ fFinal evsTail,
           DWalk e.prog e.mkEvent 0 st fFinal evsTail ∧
           evsTail.length = 9 ∧
+          evsTail.map Event.pc = okPCs e.base a.preset ∧
           (evsTail.flatMap Event.accesses).filter (fun da => da.write == true) = [⟨true, addr a.out, 8⟩] ∧
           (evsTail.flatMap Event.accesses).filter (fun da => da.write == false) =
             [{ write := false, address := s0.sp - 32#64, bytes := 8 },
@@ -4544,7 +4681,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
           (∀ k : Nat, 19 ≤ k → k ≤ 29 → fFinal.readReg64 (argReg k) = s0.readReg64 (argReg k)) ∧
           fFinal.readReg64 (argReg 18) = s0.readReg64 (argReg 18) ∧
           fFinal.readReg64 (argReg 0) = 0#64 := fun hnoOv st hr hpc hmem hsp hx7 hcs hx18 => by
-      obtain ⟨fFinal, evsTail, hw, hl, hwt, hrf, hc, hsu, hfmem, rest⟩ :=
+      obtain ⟨fFinal, evsTail, hw, hl, hpct, hwt, hrf, hc, hsu, hfmem, rest⟩ :=
         tail_ok_eval e m a c1Base hProg hMkEv (fun p hp hst => (hadm.stackApart p hst).2.2 hp)
           hfit_out hsb (Nat.lt_of_not_ge hnoOv) st (by rw [hmem]; exact hload_fc1) hr hpc (by rw [hsp, hs0_sp])
           (hs0_sp ▸ hsp16) (hs0_sp ▸ hsp64) hx7
@@ -4559,7 +4696,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
           hx18
       rw [hmem] at hfmem
       rw [← hs0_sp] at hrf rest
-      exact ⟨fFinal, evsTail, hw, hl, hwt, hrf, hc, hsu, hfmem, rest⟩
+      exact ⟨fFinal, evsTail, hw, hl, hpct, hwt, hrf, hc, hsu, hfmem, rest⟩
     have hoverflowTail : ∀ st,
       st.status = .Running →
       st.pc = e.base + BitVec.ofNat 64 (4 * (chkBase a.preset + 28)) →
@@ -4570,6 +4707,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       ∃ fFinal evsTail,
         DWalk e.prog e.mkEvent 0 st fFinal evsTail ∧
         evsTail.length = 3 ∧
+        evsTail.map Event.pc = overflowPCs e.base a.preset ∧
         (evsTail.flatMap Event.accesses).filter (fun da => da.write == true) = [] ∧
         (evsTail.flatMap Event.accesses).filter (fun da => da.write == false) =
           [{ write := false, address := e.state.sp - 48#64, bytes := 8 },
@@ -4582,7 +4720,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         fFinal.readReg64 (argReg 18) = e.state.readReg64 (argReg 18) ∧
         fFinal.readReg64 (argReg 0) = BitVec.ofNat 64 Status.INVALID_OVERFLOW := by
       intro st hr hpc hmem hsp hcs hx18
-      obtain ⟨f, evs, hwalk, hlen, hw, hreads, hc, hstk, hm, rest⟩ :=
+      obtain ⟨f, evs, hwalk, hlen, hpct, hw, hreads, hc, hstk, hm, rest⟩ :=
         tail_ov_eval e m a c1Base hProg hMkEv st (hmem ▸ hload_fc1) hr hpc hsp
           hsp16 hsp64
           (by rw [hmem, ← hs0_sp]; exact hfc1_canR 48 (by omega) (by omega))
@@ -4590,10 +4728,12 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
           (by rw [hmem, ← hs0_sp]; exact hfc1_saved29)
           (by rw [hmem, ← hs0_sp]; exact hfc1_saved30)
           hcs hx18
-      exact ⟨f, evs, hwalk, hlen, hw, hreads, hc, hstk, hm.trans hmem, rest⟩
+      exact ⟨f, evs, hwalk, hlen, hpct, hw, hreads, hc, hstk, hm.trans hmem, rest⟩
     have hfinish : ∀ (fFinal : Arm64.State) (evsLoopTail : List Event)
         (hwLT : DWalk e.prog e.mkEvent 0 sc8 fFinal evsLoopTail)
         (hlenLT : evsLoopTail.length = 11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9))
+        (hpcLT : evsLoopTail.map Event.pc = iterationPCs e.base a.preset (decide (overflows m a))
+          (checkedVisits m a 0 0 (validatorsCount m a)))
         (hwLT_acc : (evsLoopTail.flatMap Event.accesses).filter (fun da => da.write == true) =
           (if overflows m a then [] else [⟨true, addr a.out, 8⟩]))
         (hrLT_acc : (evsLoopTail.flatMap Event.accesses).filter (fun da => da.write == false) =
@@ -4611,6 +4751,9 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         (hf_x0 : fFinal.readReg64 (argReg 0) = (if overflows m a then BitVec.ofNat 64 Status.INVALID_OVERFLOW else 0#64)),
         ∃ f evs,
           DWalk e.prog e.mkEvent 0 e.state f evs ∧
+          evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
+            (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
+            (checkedVisits m a 0 0 (validatorsCount m a)) ∧
           dataBytes e false evs =
             ((fullReads m a).flatMap DataAccess.addresses).filter
               (fun p => !decide (Contract.stack e p) && !decide (image e p)) ∧
@@ -4627,7 +4770,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
             11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9)) ∧
           spec.Guarantees .arm64 stepBound (Contract.stack e) m a (project e f evs) ∧
           Returned e f := by
-      intro fFinal evsLoopTail hwLT hlenLT hwLT_acc hrLT_acc hcallsLT hstkLT
+      intro fFinal evsLoopTail hwLT hlenLT hpcLT hwLT_acc hrLT_acc hcallsLT hstkLT
         hf_mem hf_run hf_pc hf_sp hf_cs hf_x18 hf_x0
       let evsTail := [e.mkEvent sLdrEpoch sc5, e.mkEvent sMovzAcc sc6, e.mkEvent sCbzEmpty sc7] ++ evsLoopTail
       let evs := [e.mkEvent i0 s0, e.mkEvent i1 s1, e.mkEvent i2 s2, e.mkEvent i3 s3, e.mkEvent i4 s4, e.mkEvent i5 s5] ++
@@ -4635,6 +4778,13 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
           [e.mkEvent sAddBase sPre, e.mkEvent sUbfmReq sc1, e.mkEvent sAddReq sc2,
            e.mkEvent sCmpScr sc3, e.mkEvent sBccSmall sc4] ++ evsTail))
       have hwalk := hbuild_full_walk fFinal evsTail (hsc8_walk_from_sc5 fFinal evsLoopTail hwLT)
+      have hpcs : evs.map Event.pc = controlPCs e.base c1Base c3Base a.preset
+            (decide (scratchSize m a < requiredScratchSize m a)) (decide (overflows m a))
+            (checkedVisits m a 0 0 (validatorsCount m a)) := by
+          simp only [evs, controlPCs, hsmall, decide_false, Bool.false_eq_true, ↓reduceIte,
+            List.map_append, List.map_cons, List.map_nil, hMkEv, mkEvent, hpc0,
+            hs1_pc, hs2_pc, hs3_pc, hs4_pc, hs5_pc, hc1_pcs, hfc1_pc, hs7_pc, hs8_pc, hpcPre,
+            Nat.add_zero, hpre_pc, hsc1_pc, hsc2_pc, hsc3_pc, hsc4_pc, testPCs, evsTail, hsc5_pc, hsc6_pc, hsc7_pc, hpcLT, enterPCs]
       have hlen : evs.length = (match a.preset with | .mainnet => 34 | .minimal => 30) +
             11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9) := by
         dsimp only [evs, evsTail]
@@ -4753,7 +4903,7 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
             simp only [project, hlen, stepBound]
             have hv := checkedVisits_le m a 0 0 (validatorsCount m a)
             by_cases hOv : overflows m a <;> cases a.preset <;> simp only [hOv, ↓reduceIte] <;> omega }
-      exact ⟨fFinal, evs, hwalk, hreads, by simp [hwrites, hsmall], hcalls, by simp [hlen, hsmall], hG,
+      exact ⟨fFinal, evs, hwalk, hpcs, hreads, by simp [hwrites, hsmall], hcalls, by simp [hlen, hsmall], hG,
         ⟨hf_pc, hf_sp, hf_cs, hf_x18⟩⟩
     cases hvc : validatorsCount m a
     · -- `validatorsCount m a = 0`: `cbz` taken -> `chkBase a.preset + 19` -> `tail_ok_eval`
@@ -4767,10 +4917,11 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       have hx7_eq : sc8.readReg64 (.gpr 7#5) = BitVec.ofNat 64 (sumActiveBalances m a) := by
         rw [hsc8_x7, hsum0]
       have hOv : ¬ overflows m a := by unfold overflows; rw [hsum0]; decide
-      obtain ⟨fFinal, evsTail, hwTail, hlenTail, hwTail_acc, hrTail_acc, hcallsTail, hstkTail,
+      obtain ⟨fFinal, evsTail, hwTail, hlenTail, hpcTail, hwTail_acc, hrTail_acc, hcallsTail, hstkTail,
           hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
         htail_from_st hOv sc8 hsc8_run hsc8_pc hsc8_mem hsc8_sp hx7_eq hsc8_cs hsc8_x18
       have hfin := hfinish fFinal evsTail hwTail (by simpa [hvc, checkedVisits, hOv] using hlenTail)
+        (by simpa [hvc, checkedVisits, iterationPCs] using hpcTail)
         (by simpa [hOv] using hwTail_acc) (by simpa [hvc, checkedVisits, hOv, loopReads] using hrTail_acc)
         hcallsTail hstkTail (by simpa [hOv] using hf_mem) hf_run hf_pc hf_sp hf_cs hf_x18
         (by simpa [hOv] using hf_x0)
@@ -4795,17 +4946,54 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
         hadm.readPerm p (Or.inr (Or.inl hp))
       have hsum_rem : 0 + sumActiveBalancesRem m a (rem + 1) 0 = sumActiveBalances m a := by
         unfold sumActiveBalances; rw [hvc, Nat.zero_add]
-      obtain ⟨fFinal, evsLT, hwLT, hlenLT, hwLT_acc, hrLT_acc, hcallsLT, hstkLT,
+      obtain ⟨fFinal, evsLT, hwLT, hlenLT, hpcLT, hwLT_acc, hrLT_acc, hcallsLT, hstkLT,
           hf_mem, hf_run, hf_pc, hf_sp, hf_cs, hf_x18, hf_x0⟩ :=
         loop_eval e m a c1Base hProg hMkEv hfit_part hcanR_val fc1.mem hload_fc1 hfc1_perm hfc1_lazy hfc1_val
           htail_from_st hoverflowTail rem 0 0 sc8 (by omega) hsum_rem (by decide) hsc8_run hsc8_pc hsc8_mem hsc8_sp
           hsc8_x3 (by rw [hsc8_x4, hvc]) hsc8_x7 hsc8_x8 hsc8_cs hsc8_x18
-      have hfin := hfinish fFinal evsLT hwLT (by simp [hlenLT, hvc]) hwLT_acc
+      have hfin := hfinish fFinal evsLT hwLT (by simp [hlenLT, hvc]) (by rw [hvc]; exact hpcLT) hwLT_acc
         (by rw [hvc]; exact hrLT_acc) hcallsLT hstkLT hf_mem hf_run hf_pc hf_sp hf_cs hf_x18 hf_x0
       rw [hvc] at hfin
       exact hfin
 
+
+private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (hadm : machine.admissible e m a) :
+    ∃ f evs,
+      DWalk e.prog e.mkEvent 0 e.state f evs ∧
+      dataBytes e false evs =
+        ((fullReads m a).flatMap DataAccess.addresses).filter
+          (fun p => !decide (Contract.stack e p) && !decide (image e p)) ∧
+      dataBytes e true evs =
+        (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
+         else ((DataAccess.addresses ⟨true, addr a.out, 8⟩).filter
+           fun p => !decide (Contract.stack e p) && !decide (image e p))) ∧
+      calls e evs = ["lantern_get_current_epoch", "lantern_compute_epoch_at_slot"] ∧
+      evs.length =
+        (if scratchSize m a < requiredScratchSize m a then
+          (match a.preset with | .mainnet => 34 | .minimal => 30)
+         else
+          (match a.preset with | .mainnet => 34 | .minimal => 30) +
+            11 * checkedVisits m a 0 0 (validatorsCount m a) + (if overflows m a then 0 else 9)) ∧
+      spec.Guarantees .arm64 stepBound (Contract.stack e) m a (project e f evs) ∧
+      Returned e f := by
+  obtain ⟨_, _, _, u, v, link⟩ := hadm.2.1
+  obtain ⟨f, evs, hw, _, rest⟩ := evalAt e m a hent hadm u v link
+  exact ⟨f, evs, hw, rest⟩
+
 /-! ### Contract Theorems (`equal`, `publicTrace`, `nonVacuity`) -/
+
+/-- A caller may change private stack bytes or ordinary output data without
+    changing any instruction address observed during the active balance call. -/
+theorem pcs_congr {m n : Lantern.Reference.Memory} {a : Args}
+    (h : BalanceCall.Inputs m n a) (b u v : BitVec 64) :
+
+    controlPCs b u v a.preset (decide (scratchSize m a < requiredScratchSize m a))
+      (decide (overflows m a)) (checkedVisits m a 0 0 (validatorsCount m a)) =
+    controlPCs b u v a.preset (decide (scratchSize n a < requiredScratchSize n a))
+      (decide (overflows n a)) (checkedVisits n a 0 0 (validatorsCount n a)) := by
+  have ov : overflows m a ↔ overflows n a := by unfold overflows; rw [h.total]
+  rw [h.scratch, h.required, h.visits, show decide (overflows m a) = decide (overflows n a) by rw [decide_eq_decide]; exact ov]
 
 theorem equal : spec.Equal .arm64 stepBound machine := by
   intro e m a ent adm

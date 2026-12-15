@@ -5054,31 +5054,37 @@
         "x86_64": {
           "theorem": "Lantern.X86_64.lantern_get_total_active_balance.equal",
           "step_bound": "Lantern.X86_64.lantern_get_total_active_balance.stepBound",
-          "machine": "Lantern.X86_64.lantern_get_total_active_balance.machine",
-          "public_trace": "Lantern.X86_64.lantern_get_total_active_balance.publicTrace",
+          "machine": "Lantern.X86_64.lantern_get_total_active_balance.linkedMachine",
+          "public_trace": "Lantern.X86_64.lantern_get_total_active_balance.linkedPublicTrace",
+          "control_trace": "Lantern.X86_64.lantern_get_total_active_balance.controlTrace",
           "non_vacuity": "Lantern.X86_64.lantern_get_total_active_balance.nonVacuity",
           "modules": [
-            "LanternProofs.X86_64.lantern_get_total_active_balance.Equal"
+            "LanternProofs.X86_64.lantern_get_total_active_balance.Equal",
+            "LanternProofs.X86_64.lantern_get_total_active_balance.Control"
           ]
         },
         "arm64": {
           "theorem": "Lantern.ARM64.lantern_get_total_active_balance.equal",
           "step_bound": "Lantern.ARM64.lantern_get_total_active_balance.stepBound",
-          "machine": "Lantern.ARM64.lantern_get_total_active_balance.machine",
-          "public_trace": "Lantern.ARM64.lantern_get_total_active_balance.publicTrace",
+          "machine": "Lantern.ARM64.lantern_get_total_active_balance.linkedMachine",
+          "public_trace": "Lantern.ARM64.lantern_get_total_active_balance.linkedPublicTrace",
+          "control_trace": "Lantern.ARM64.lantern_get_total_active_balance.controlTrace",
           "non_vacuity": "Lantern.ARM64.lantern_get_total_active_balance.nonVacuity",
           "modules": [
-            "LanternProofs.ARM64.lantern_get_total_active_balance.Equal"
+            "LanternProofs.ARM64.lantern_get_total_active_balance.Equal",
+            "LanternProofs.ARM64.lantern_get_total_active_balance.Control"
           ]
         },
         "riscv64": {
           "theorem": "Lantern.RISCV64.lantern_get_total_active_balance.equal",
           "step_bound": "Lantern.RISCV64.lantern_get_total_active_balance.stepBound",
-          "machine": "Lantern.RISCV64.lantern_get_total_active_balance.machine",
-          "public_trace": "Lantern.RISCV64.lantern_get_total_active_balance.publicTrace",
+          "machine": "Lantern.RISCV64.lantern_get_total_active_balance.linkedMachine",
+          "public_trace": "Lantern.RISCV64.lantern_get_total_active_balance.linkedPublicTrace",
+          "control_trace": "Lantern.RISCV64.lantern_get_total_active_balance.controlTrace",
           "non_vacuity": "Lantern.RISCV64.lantern_get_total_active_balance.nonVacuity",
           "modules": [
-            "LanternProofs.RISCV64.lantern_get_total_active_balance.Equal"
+            "LanternProofs.RISCV64.lantern_get_total_active_balance.Equal",
+            "LanternProofs.RISCV64.lantern_get_total_active_balance.Control"
           ]
         }
       },

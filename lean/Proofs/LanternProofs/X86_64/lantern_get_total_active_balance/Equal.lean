@@ -1,3 +1,4 @@
+import LanternReference.ActiveInputs
 import X86.Theorems
 import X86.Effects
 import LanternReference.ComputeEpochAtSlot
@@ -200,11 +201,7 @@ def combinedFetch (disp1 disp3 base c1Base c3Base : Val) (p : Preset) (s : Cpu) 
   | some i => some i
   | none => c1Fetch disp3 c1Base c3Base p s
 
-def HasCalleePreset (e : Contract.Env) (p : Preset) : Prop :=
-  e.textSize = bytes0.size ∧
-  e.entryOffset = 0 ∧
-  e.valid = True ∧
-  ∃ c1Base c3Base : Val,
+def LinkedAt (e : Contract.Env) (p : Preset) (c1Base c3Base : Val) : Prop :=
     let disp1 := c1Base - (e.base + 33#64)
     let disp3 := c3Base - (c1Base + 9#64)
     disp1 = (disp1.setWidth 32).signExtend 64 ∧
@@ -226,6 +223,12 @@ def HasCalleePreset (e : Contract.Env) (p : Preset) : Prop :=
       bytesLoaded (linkedBytes disp1 p) e.base mem ∧
       bytesLoaded (c1LinkedBytes disp3) c1Base mem ∧
       Lantern.X86_64.lantern_compute_epoch_at_slot.ImageLoaded c3Base (c3Bytes p) mem)
+
+def HasCalleePreset (e : Contract.Env) (p : Preset) : Prop :=
+  e.textSize = bytes0.size ∧
+  e.entryOffset = 0 ∧
+  e.valid = True ∧
+  ∃ c1Base c3Base : Val, LinkedAt e p c1Base c3Base
 
 def fixEnv (e : Contract.Env) : Prop :=
   ∃ p : Preset, HasCalleePreset e p
@@ -838,6 +841,7 @@ private theorem gce_trace_info {c1Base c3Base disp3 : Val} {p : Preset} {tmpAddr
     (hcl : closes 0 tr = true) :
     f.ms = none ∧
     tr.length = 7 ∧
+    tr.map Prod.fst = [c1Base, c1Base + 4#64] ++ [c3Base, c3Base + 3#64, c3Base + 7#64, c3Base + 10#64, c3Base + 12#64] ∧
     (accessList (observe s (tr.map Prod.snd))).filter (·.write == false) =
       [⟨false, s.regs.get .rdi + 48#64, 8⟩, ⟨false, s.regs.get .rsp, 8⟩] ∧
     (accessList (observe s (tr.map Prod.snd))).filter (·.write == true) =
@@ -1073,7 +1077,10 @@ private theorem gce_trace_info {c1Base c3Base disp3 : Val} {p : Preset} {tmpAddr
                   dsimp only [ce4, Lantern.X86_64.lantern_compute_epoch_at_slot.inst4]
                   have h := step_ret_taken (s := s6) (len := 1) hlive6 hcanon_ret6
                   simpa [Cpu.readMem] using h
-                refine ⟨by rw [hf_eq]; exact hlive6, rfl, ?_, ?_, ?_, ?_⟩
+                refine ⟨by rw [hf_eq]; exact hlive6, rfl, ?_, ?_, ?_, ?_, ?_⟩
+                · change [s.rip, s1.rip, s2.rip, s3.rip, s4.rip, s5.rip, s6.rip] = _
+                  rw [hpc, hrip1, hrip2, hrip3, hrip4, hrip5, hrip6]
+                  rfl
                 · simp only [observe, List.map_cons, List.map_nil]
                   have hobs1 : X86.step g0 s = s1 := rfl
                   have hobs2 : X86.step g4 s1 = s2 := rfl
@@ -1179,6 +1186,19 @@ private def iterPrefix (m : Lantern.Reference.Memory) (a : Args) (idx : Nat) : L
     else if validatorExitEpoch m a idx ≤ currentEpoch m a then [i92, i96]
     else [i92, i96, i98, i102])
 
+def prefixPCs (b : Val) (m : Memory) (a : Args) (idx : Nat) : List Val :=
+  [b + 83#64, b + 87#64, b + 90#64] ++
+    (if currentEpoch m a < validatorActivationEpoch m a idx then []
+    else if validatorExitEpoch m a idx ≤ currentEpoch m a then [b + 92#64, b + 96#64]
+    else [b + 92#64, b + 96#64, b + 98#64, b + 102#64])
+
+def loopPCs (b : Val) (m : Memory) (a : Args) : Nat → Nat → Nat → List Val
+  | _, _, 0 => []
+  | idx, acc, k + 1 =>
+    let sum := acc + contribution m a idx
+    prefixPCs b m a idx ++ if 2 ^ 64 ≤ sum then []
+    else [b + 104#64, b + 111#64, b + 114#64] ++ loopPCs b m a (idx + 1) sum k
+
 private def iterReads (m : Lantern.Reference.Memory) (a : Args) (idx : Nat) : List DataAccess :=
   let rAct : DataAccess := ⟨false, addr (validatorAddr m a idx + validatorActivationEpochOffset), 8⟩
   if currentEpoch m a < validatorActivationEpoch m a idx then
@@ -1216,6 +1236,7 @@ private theorem eval_validator_prefix (e : Env) (m : Lantern.Reference.Memory) (
     (hrax : s.regs.get .rax = BitVec.ofNat 64 acc) :
     ∃ sf, sf = (iterPrefix m a idx).foldl (fun st i => X86.step i st) s ∧
       Run e.fetch s ((observe s (iterPrefix m a idx)).map fun x => (x.1.rip, x.2)) sf ∧
+      (observe s (iterPrefix m a idx)).map (fun z => z.1.rip) = prefixPCs e.base m a idx ∧
       sf.ms = none ∧
       sf.rip = e.base + (if 2 ^ 64 ≤ acc + contribution m a idx then 151#64 else 104#64) ∧
       sf.mem = s.mem ∧ sf.flags.df = false ∧
@@ -1322,10 +1343,12 @@ private theorem eval_validator_prefix (e : Env) (m : Lantern.Reference.Memory) (
         exact hacc
       have hli : iterPrefix m a idx = [i83, i87, i90] := by simp [iterPrefix, hlt_act]
       rw [hli, ite_eq_right hcarry]
-      refine ⟨s3, ?_, ?_, hs3_live, hs3_pc, hs3_mem, hs3_df, ?_, ?_, ?_, ?_⟩
+      refine ⟨s3, ?_, ?_, ?_, hs3_live, hs3_pc, hs3_mem, hs3_df, ?_, ?_, ?_, ?_⟩
       · simp [← hs1_raw, ← hs2_raw, ← hs3_raw]
       · simp only [observe, ← hs1_raw, ← hs2_raw, List.map_cons, List.map_nil]
         exact .step hlive hf83 (hs1_raw ▸ .step hs1_live hf87 (hs2_raw ▸ .step hs2_live hf90 (hs3_raw ▸ .nil _)))
+      · simp [observe, prefixPCs, hlt_act, hrip, ← hs1_raw, ← hs2_raw,
+          hs1_rip, hs2_rip]
       · rw [hs3_reg, hs1_reg .rax (by decide), hrax]; simp [contribution, hact_f]
       · intro g hg; rw [hs3_reg, hs1_reg g hg.2]
       · simp only [observe, List.mem_cons, List.not_mem_nil, or_false, ← hs1_raw, ← hs2_raw]
@@ -1396,11 +1419,13 @@ private theorem eval_validator_prefix (e : Env) (m : Lantern.Reference.Memory) (
           simpa [contribution, hact_f] using Nat.not_le_of_lt hacc
         have hli : iterPrefix m a idx = [i83, i87, i90, i92, i96] := by simp [iterPrefix, hlt_act, hle_exit]
         rw [hli, ite_eq_right hcarry]
-        refine ⟨s5, ?_, ?_, hs5_live, hs5_pc, hs5_mem, hs5_df, ?_, ?_, ?_, ?_⟩
+        refine ⟨s5, ?_, ?_, ?_, hs5_live, hs5_pc, hs5_mem, hs5_df, ?_, ?_, ?_, ?_⟩
         · simp [← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw, ← hs5_raw]
         · simp only [observe, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw, List.map_cons, List.map_nil]
           exact .step hlive hf83 (hs1_raw ▸ .step hs1_live hf87 (hs2_raw ▸ .step hs2_live hf90
             (hs3_raw ▸ .step hs3_live hf92 (hs4_raw ▸ .step hs4_live hf96 (hs5_raw ▸ .nil _)))))
+        · simp [observe, prefixPCs, hlt_act, hle_exit, hrip, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw,
+          hs1_rip, hs2_rip, hs3_rip, hs4_rip]
         · rw [hs5_reg, hs1_reg .rax (by decide), hrax]; simp [contribution, hact_f]
         · intro g hg; rw [hs5_reg, hs1_reg g hg.2]
         · simp only [observe, List.mem_cons, List.not_mem_nil, or_false, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw]
@@ -1471,12 +1496,14 @@ private theorem eval_validator_prefix (e : Env) (m : Lantern.Reference.Memory) (
         have hli : iterPrefix m a idx = [i83, i87, i90, i92, i96, i98, i102] := by
           simp [iterPrefix, hlt_act, hle_exit]
         rw [hli]
-        refine ⟨s7, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        refine ⟨s7, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
         · simp [s7, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw, ← hs5_raw, ← hs6_raw]
         · simp only [observe, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw, ← hs5_raw, ← hs6_raw, List.map_cons, List.map_nil]
           exact .step hlive hf83 (hs1_raw ▸ .step hs1_live hf87 (hs2_raw ▸ .step hs2_live hf90
             (hs3_raw ▸ .step hs3_live hf92 (hs4_raw ▸ .step hs4_live hf96 (hs5_raw ▸ .step hs5_live hf98
               (hs6_raw ▸ .step hs6_live hf102 (.nil _)))))))
+        · simp [observe, prefixPCs, hlt_act, hle_exit, hrip, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw, ← hs5_raw, ← hs6_raw,
+          hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_pc]
         · dsimp only [s7, i102]; rw [hs7]; exact hs6_live
         · dsimp only [s7]; rw [hs6_raw, hcarry]; simp [contribution, hact_t]
         · dsimp only [s7, i102]; rw [hs7]; exact hs6_mem
@@ -1572,6 +1599,7 @@ private theorem eval_validator_tail (e : Env) (m : Memory) (a : Args) (disp1 : V
     (hst_rsp : st.regs.get .rsp = e.cpu.regs.get .rsp - 104#64) :
     ∃ sf, sf = iterTail.foldl (fun st i => X86.step i st) st ∧
       Run e.fetch st ((observe st iterTail).map fun x => (x.1.rip, x.2)) sf ∧
+      (observe st iterTail).map (fun z => z.1.rip) = [e.base + 104#64, e.base + 111#64, e.base + 114#64] ∧
       sf.ms = none ∧ sf.rip = e.base + (if rem = 0 then 116#64 else 83#64) ∧
       sf.mem = st.mem ∧ sf.flags.df = false ∧
       sf.regs.get .rcx = addr (validatorAddr m a (idx + 1)) ∧ sf.regs.get .rdx = BitVec.ofNat 64 rem ∧
@@ -1657,7 +1685,8 @@ private theorem eval_validator_tail (e : Env) (m : Memory) (a : Args) (disp1 : V
       dataAccesses, operandAccess, i104, i111, i114]
     rfl
 
-  refine ⟨st3, h3_fold.symm, h3_run, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h3_acc⟩
+  refine ⟨st3, h3_fold.symm, h3_run, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h3_acc⟩
+  · simp only [iterTail, observe, ← hst1_raw, ← hst2_raw, List.map_cons, List.map_nil, hst_rip, hst1_rip, hst2_rip]
   · rw [hst3]; exact hst2_live
   · rw [hst3]
   · rw [hst3, hst2_mem]
@@ -1725,6 +1754,7 @@ private theorem loop_eval (e : Env) (m : Memory) (a : Args) (disp1 : Val) (baseM
       (∀ g ∈ ([.r13, .r14, .r15] : List GPR), s.regs.get g = e.cpu.regs.get g) →
       ∃ sf, sf = (loopInstrs m a idx acc k).foldl (fun st i => X86.step i st) s ∧
         Run e.fetch s ((observe s (loopInstrs m a idx acc k)).map fun x => (x.1.rip, x.2)) sf ∧
+        (observe s (loopInstrs m a idx acc k)).map (fun z => z.1.rip) = loopPCs e.base m a idx acc k ∧
         sf.ms = none ∧
         sf.rip = e.base + (if 2 ^ 64 ≤ acc + sumActiveBalancesRem m a k idx then 151#64 else 116#64) ∧
         sf.mem = s.mem ∧ sf.flags.df = false ∧
@@ -1746,7 +1776,7 @@ private theorem loop_eval (e : Env) (m : Memory) (a : Args) (disp1 : Val) (baseM
       have hc : validatorsCount m a < 2 ^ 64 := Mem.u64At_lt m _
       omega
     have hload : bytesLoaded (linkedBytes disp1 a.preset) e.base s.mem := hmem.symm ▸ hload0
-    obtain ⟨sp, hpeq, hprun, hplive, hppc, hpmem, hpdf, hprax, hpregs, hpobs, hpacc⟩ :=
+    obtain ⟨sp, hpeq, hprun, hppcs, hplive, hppc, hpmem, hpdf, hprax, hpregs, hpobs, hpacc⟩ :=
       eval_validator_prefix e m a disp1 hfetch hfit_part hcpu_mem idx acc s hidx hacc hlive hrip hload hread hdf hrcx hrsi hrax
     have hpobs' : ∀ z ∈ observe s (iterPrefix m a idx),
         z.1.regs.get .rsp = e.cpu.regs.get .rsp - 104#64 ∧ isCall z.2 = false ∧ isReturn z.2 = false := by
@@ -1766,14 +1796,14 @@ private theorem loop_eval (e : Env) (m : Memory) (a : Args) (disp1 : Val) (baseM
       rw [loopInstrs, ite_eq_left hov, List.append_nil, checkedVisits]
       rw [ite_eq_left hov] at hppc
       rw [ite_eq_left hfull]
-      refine ⟨sp, hpeq, hprun, hplive, hppc, hpmem, hpdf, fun hh => False.elim (Nat.not_lt_of_ge hfull hh),
+      refine ⟨sp, hpeq, hprun, by simpa only [loopPCs, hov, ↓reduceIte, List.append_nil] using hppcs, hplive, hppc, hpmem, hpdf, fun hh => False.elim (Nat.not_lt_of_ge hfull hh),
         hpr12, hprsp, hpcs, hpobs', ?_⟩
       change _ = loopReads m a idx (if 2 ^ 64 ≤ acc + contribution m a idx then 1 else _)
       rw [ite_eq_left hov, loopReads, loopReads, List.append_nil]
       exact hpacc
     · have hbound := Nat.lt_of_not_ge hov
       rw [ite_eq_right hov] at hppc
-      obtain ⟨st, hteq, htrun, htlive, htpc, htmem, htdf, htcx, htdx, htregs, htobs, htacc⟩ :=
+      obtain ⟨st, hteq, htrun, htpcs, htlive, htpc, htmem, htdf, htcx, htdx, htregs, htobs, htacc⟩ :=
         eval_validator_tail e m a disp1 hfetch hfit_part idx k sp hidx hk hplive hppc
           (hpmem.symm ▸ hload) hpdf (by rw [hpregs .rcx (by decide), hrcx])
           (by rw [hpregs .rdx (by decide), hrdx]) hprsp
@@ -1798,6 +1828,8 @@ private theorem loop_eval (e : Env) (m : Memory) (a : Args) (disp1 : Val) (baseM
       have hrest :
           ∃ sf, sf = (loopInstrs m a (idx + 1) (acc + contribution m a idx) k).foldl (fun st i => X86.step i st) st ∧
           Run e.fetch st ((observe st (loopInstrs m a (idx + 1) (acc + contribution m a idx) k)).map fun x => (x.1.rip, x.2)) sf ∧
+          (observe st (loopInstrs m a (idx + 1) (acc + contribution m a idx) k)).map (fun z => z.1.rip) =
+            loopPCs e.base m a (idx + 1) (acc + contribution m a idx) k ∧
           sf.ms = none ∧
           sf.rip = e.base + (if 2 ^ 64 ≤ acc + sumActiveBalancesRem m a (k + 1) idx then 151#64 else 116#64) ∧
           sf.mem = s.mem ∧ sf.flags.df = false ∧
@@ -1812,23 +1844,25 @@ private theorem loop_eval (e : Env) (m : Memory) (a : Args) (disp1 : Val) (baseM
         by_cases hzero : k = 0
         · subst k
           simp only [loopInstrs, List.foldl_nil, observe, List.map_nil, checkedVisits, loopReads]
-          rw [hnext, sumActiveBalancesRem, Nat.add_zero, ite_eq_right hov]
-          exact ⟨st, rfl, .nil _, htlive, by simpa using htpc, htmem.trans hpmem, htdf,
+          rw [hnext, sumActiveBalancesRem, Nat.add_zero (acc + contribution m a idx), ite_eq_right hov]
+          exact ⟨st, rfl, .nil _, rfl, htlive, by simpa using htpc, htmem.trans hpmem, htdf,
             fun _ => htcarries, htr12, htrsp, htcs, fun _ hz => False.elim (List.not_mem_nil hz), rfl⟩
-        · obtain ⟨sf, hf, hrun, hl, hpc, hm, hd, hr, hr12, hrs, hcs, hobs, hacc⟩ :=
+        · obtain ⟨sf, hf, hrun, rpcs, hl, hpc, hm, hd, hr, hr12, hrs, hcs, hobs, hacc⟩ :=
             ih (idx + 1) (acc + contribution m a idx) st (Nat.pos_of_ne_zero hzero) (by omega)
               hbound htlive (by simpa only [hzero, ↓reduceIte] using htpc)
               (htmem.trans (hpmem.trans hmem)) (fun q hq => by rw [htmem, hpmem]; exact hread q hq)
               htdf htcx htdx (by rw [htregs .rsi (by decide) (by decide), hpregs .rsi (by decide), hrsi])
               htcarries htr12 htrsp htcs
-          exact ⟨sf, hf, hrun, hl, by rw [hnext]; exact hpc, hm.trans (htmem.trans hpmem), hd,
+          exact ⟨sf, hf, hrun, rpcs, hl, by rw [hnext]; exact hpc, hm.trans (htmem.trans hpmem), hd,
             by rw [hnext]; exact hr, hr12, hrs, hcs, hobs, hacc⟩
-      obtain ⟨sf, hf, hrun, hl, hpc, hm, hd, hr, hr12, hrs, hcs, hobs, hac⟩ := hrest
+      obtain ⟨sf, hf, hrun, rpcs, hl, hpc, hm, hd, hr, hr12, hrs, hcs, hobs, hac⟩ := hrest
       rw [hloop, hv]
-      refine ⟨sf, ?_, ?_, hl, hpc, hm, hd, hr, hr12, hrs, hcs, ?_, ?_⟩
+      refine ⟨sf, ?_, ?_, ?_, hl, hpc, hm, hd, hr, hr12, hrs, hcs, ?_, ?_⟩
       · rw [List.foldl_append, ← hpeq, List.foldl_append, ← hteq]; exact hf
       · rw [observe_append, ← hpeq, observe_append, ← hteq, List.map_append, List.map_append]
         exact run_append hprun (run_append htrun hrun)
+      · rw [observe_append, ← hpeq, observe_append, ← hteq, List.map_append, List.map_append,
+          hppcs, htpcs, rpcs, loopPCs, ite_eq_right hov]
       · intro z hz
         rw [observe_append, ← hpeq, observe_append, ← hteq, List.mem_append, List.mem_append] at hz
         rcases hz with hz | hz | hz
@@ -1893,6 +1927,10 @@ private theorem bv_ea_24_8 (n : Nat) :
     0 + BitVec.ofNat 64 n * 8#64 + 0x18#64 = BitVec.ofNat 64 (24 + 8 * n) := by
   rw [bv_zero_plus, BitVec.add_comm]; exact bv_ofNat_24_8 n
 
+
+def popPCs (b : Val) (off : Nat) : List Val :=
+  [b + BitVec.ofNat 64 (off), b + BitVec.ofNat 64 (off + 4), b + BitVec.ofNat 64 (off + 6), b + BitVec.ofNat 64 (off + 8), b + BitVec.ofNat 64 (off + 10), b + BitVec.ofNat 64 (off + 12), b + BitVec.ofNat 64 (off + 13), b + BitVec.ofNat 64 (off + 14)]
+
 set_option maxHeartbeats 600000 in
 private theorem eval_pop_epilogue (e : Env) (disp1 : Val) (p : Preset)
     (hfetch : ∀ (st : Cpu) (off : Nat) (ins : Instr),
@@ -1923,6 +1961,7 @@ private theorem eval_pop_epilogue (e : Env) (disp1 : Val) (p : Preset)
     (hs_ret_mem : s.mem.readSize .q (e.cpu.regs.get .rsp) = e.cpu.mem.readSize .q (e.cpu.regs.get .rsp)) :
     ∃ sf,
       Run e.fetch s ((observe s epilInstrs).map fun x => (x.1.rip, x.2)) sf ∧
+      (observe s epilInstrs).map (fun z => z.1.rip) = popPCs e.base off ∧
       sf.ms = none ∧
       sf.mem = s.mem ∧
       sf.rip = e.cpu.mem.readSize .q (e.cpu.regs.get .rsp) ∧
@@ -2075,13 +2114,14 @@ private theorem eval_pop_epilogue (e : Env) (disp1 : Val) (p : Preset)
   have hobs_eq : observe s epilInstrs =
       [(s, i136), (s1, i140), (s2, i142), (s3, i144), (s4, i146), (s5, i148), (s6, i149), (s7, i150)] := by
     simp only [epilInstrs, observe, ← hs1_raw, ← hs2_raw, ← hs3_raw, ← hs4_raw, ← hs5_raw, ← hs6_raw, ← hs7_raw]
-  refine ⟨s8, ?_, by rw [hs8_eq]; exact hs7_live, by rw [hs8_eq]; exact hs7_mem,
+  refine ⟨s8, ?_, ?_, by rw [hs8_eq]; exact hs7_live, by rw [hs8_eq]; exact hs7_mem,
     by rw [hs8_eq, hs7_mem, hs7_rsp, hs_ret_mem], by rw [hs8_eq]; exact hs7_df, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hobs_eq]
     exact .step hs_live hf0 (hs1_raw ▸ .step hs1_live hf1 (hs2_raw ▸ .step hs2_live hf2
       (hs3_raw ▸ .step hs3_live hf3 (hs4_raw ▸ .step hs4_live hf4
         (hs5_raw ▸ .step hs5_live hf5 (hs6_raw ▸ .step hs6_live hf6
           (hs7_raw ▸ .step hs7_live hf7 (hs8_raw ▸ .nil _))))))))
+  · simp only [hobs_eq, List.map_cons, List.map_nil, popPCs, hs_rip, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hs7_rip]
   · rw [hs8_eq, Cpu.setReg]
     rw [Regs.get_set_ne _ _ _ _ (by decide : GPR.rsp ≠ .rax)]
     rw [hs7_reg .rax (by decide) (by decide), hs6_reg .rax (by decide) (by decide),
@@ -2160,16 +2200,32 @@ private theorem list_filter_congr {α : Type} {f g : α → Bool} (h : ∀ x, f 
 private abbrev overflows (m : Memory) (a : Args) : Prop :=
   2 ^ 64 ≤ sumActiveBalances m a
 
+def midPCs (b : Val) (m : Memory) (a : Args) : List Val :=
+  [b + 69#64, b + 71#64, b + 76#64, b + 78#64, b + 81#64] ++ loopPCs b m a 0 0 (validatorsCount m a)
+
+def tailPCs (b : Val) (m : Memory) (a : Args) : List Val :=
+  if overflows m a then [b + 151#64] ++ popPCs b 156
+  else [b + 116#64, b + 123#64, b + 126#64, b + 130#64, b + 134#64] ++ popPCs b 136
+
+def controlPCs (b c1Base c3Base : Val) (m : Memory) (a : Args) : List Val :=
+  [b, b + 1#64, b + 2#64, b + 4#64, b + 6#64, b + 8#64, b + 10#64, b + 14#64, b + 17#64, b + 20#64, b + 23#64, b + 28#64] ++
+    ([c1Base, c1Base + 4#64] ++ [c3Base, c3Base + 3#64, c3Base + 7#64, c3Base + 10#64, c3Base + 12#64]) ++
+    [b + 33#64, b + 37#64, b + 41#64, b + 48#64, b + 55#64, b + 58#64, b + 66#64] ++
+    (if scratchSize m a < requiredScratchSize m a then [b+69#64,b+171#64] ++ popPCs b 176
+     else midPCs b m a ++ tailPCs b m a)
+
 set_option linter.constructorNameAsVariable false in
-set_option maxHeartbeats 1600000 in
-private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
+set_option maxHeartbeats 2400000 in
+theorem evalAt (e : Contract.Env) (m : Memory) (a : Args)
     (hBaseAdm : Lantern.Proofs.X86_64.Contract.Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
     (hbound : e.bound = spec.stackBound .x86_64 m a)
     (hCalleePreset : HasCalleePreset e a.preset)
-    (hentry : spec.entry m a) :
+    (hentry : spec.entry m a) (c1Base c3Base : Val)
+    (link : LinkedAt e a.preset c1Base c3Base) :
     ∃ f trace,
       Run e.fetch e.cpu trace f ∧
       closes 0 trace = true ∧
+      trace.map Prod.fst = controlPCs e.base c1Base c3Base m a ∧
       trace.length ≤ stepBound m a ∧
       spec.result m a (f.regs.get .rax).toNat f.mem.read ∧
       (∀ p, ¬spec.writable m a p → ¬stack e p → f.mem.read p = m p) ∧
@@ -2191,7 +2247,8 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
       trace.length =
         if scratchSize m a < requiredScratchSize m a then 36
         else 31 + (loopInstrs m a 0 0 (validatorsCount m a)).length + (if overflows m a then 9 else 13) := by
-  rcases hCalleePreset with ⟨htext, heo, hval, c1Base, c3Base,
+  rcases hCalleePreset with ⟨htext, heo, hval, _⟩
+  rcases link with ⟨
     hdisp1, hdisp3, hC1Canon, hC3Canon, hC1Fit, hC3Valid, hC1Name,
     hC1Auth, hC3Auth, hDisj01, hDisj03, hDisj13, hfetch, hload⟩
   let disp1 := c1Base - (e.base + 33#64)
@@ -2767,7 +2824,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
       dsimp only [tmpAddr]
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [show (72#64 : Val).toNat = 72 from rfl]; omega))]; rfl
     omega
-  obtain ⟨hfc1_live, hlenC1, hreadsC1, hwritesC1, hnocallC1, hrspC1⟩ :=
+  obtain ⟨hfc1_live, hlenC1, hpcsC1, hreadsC1, hwritesC1, hnocallC1, hrspC1⟩ :=
     gce_trace_info hc1Load_s12.2.1 hc1Load_s12.2.2 hC3Valid
       (by dsimp only [disp3]; exact bv_call_target1 (c1Base + 9#64) c3Base) hC3Canon hDisj13 hs12_live hs12_rip
       (by rw [hs12_reg .rsi (by decide)]; exact hs11_rsi) htmp_fit hdisj3_tmp hdisjStack_tmp hc1RetCanon
@@ -3207,6 +3264,14 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
   have hc1_calls : calls e (observe s12 (trC1.map Prod.snd)) = [] :=
     calls_eq_nil_of_no_call e _ hnocallC1
   -- Case split on buffer capacity
+  have hheadpcs :
+      ((observe e.cpu preCaller1).map (fun z => z.1.rip) ++ trC1.map Prod.fst ++
+        (observe fc1 preCaller2).map (fun z => z.1.rip)) =
+      [e.base, e.base + 1#64, e.base + 2#64, e.base + 4#64, e.base + 6#64, e.base + 8#64, e.base + 10#64, e.base + 14#64, e.base + 17#64, e.base + 20#64, e.base + 23#64, e.base + 28#64] ++
+      ([c1Base, c1Base + 4#64] ++ [c3Base, c3Base + 3#64, c3Base + 7#64, c3Base + 10#64, c3Base + 12#64]) ++
+      [e.base + 33#64, e.base + 37#64, e.base + 41#64, e.base + 48#64, e.base + 55#64, e.base + 58#64, e.base + 66#64] := by
+    simp only [hpre1_obs, hpre2_obs, List.map_cons, List.map_nil, hpc0, hs1_rip, hs2_rip, hs3_rip, hs4_rip, hs5_rip, hs6_rip, hs7_rip, hs8_rip, hs9_rip, hs10_rip, hs11_rip, hpcsC1, hfc1Cpu, hfc1_rip, hs13_rip, hs14_rip, hs15_rip, hs16_rip, hs17_rip, hs18_rip]
+    rw [BitVec.add_zero]
   by_cases hsmall : scratchSize m a < requiredScratchSize m a
   · -- Branch A: BUFFER_TOO_SMALL
     have hcc69_t : Cc.eval .b s19.flags = true := by rw [hcc69, decide_eq_true hsmall]
@@ -3253,7 +3318,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
       rw [hs21_reg .r15 (by decide), hs20_reg .r15, hs18_reg .r15 (by decide),
         hs17_reg .r15 (by decide), hs16_reg .r15 (by decide), hs15_reg .r15 (by decide),
         hs14_reg .r15 (by decide), hs13_reg .r15 (by decide)]; exact hfc1_r15
-    obtain ⟨fFinal, hepil_run, hf_live, hf_mem, hf_rip, hf_df, hf_rax, hf_rsp, hf_cs,
+    obtain ⟨fFinal, hepil_run, hpop, hf_live, hf_mem, hf_rip, hf_df, hf_rax, hf_rsp, hf_cs,
       hepil_obs, hepil_dataR, hepil_dataW⟩ :=
       eval_pop_epilogue e disp1 a.preset hCallerFetch hb120 hBaseAdm.stackFits hBaseAdm.returnCanonical
         176 (Or.inr (Or.inr rfl)) s21 hs21_live hs21_rip (hs21_mem ▸ hload_fc1.1) hs21_df hs21_rsp
@@ -3332,7 +3397,10 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
       simp only [trace, trPre1, trPre2, trMid, trEpil, List.length_append, List.length_map,
         hpre1_obs, hpre2_obs, hmid_obs, hlenC1]
       simp [epilInstrs, observe]
-    refine ⟨fFinal, trace, hrun_full, hcl_full, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨fFinal, trace, hrun_full, hcl_full, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · simp only [trace, trPre1, trPre2, trEpil, trMid, List.map_append, List.map_map, Function.comp_def, hheadpcs, controlPCs]
+      rw [ite_eq_left hsmall, List.append_assoc, hmid_obs, hpop]
+      simp only [List.map_cons, List.map_nil, hs19_rip, hs20_rip]
     · rw [hlen_eq]; unfold stepBound; omega
     · dsimp only [spec]; rw [result_tooSmall hsmall, hf_rax, hs21_rax]
       exact ⟨rfl, fun q hq => by
@@ -3475,9 +3543,12 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           isCall z.2 = false ∧ isReturn z.2 = false) →
         calls e obsMidLoop = [] →
         trMidLoop.length = 5 + (loopInstrs m a 0 0 (validatorsCount m a)).length →
+        trMidLoop.map Prod.fst = midPCs e.base m a →
         ∀ (tailOk : List Instr) (u5 fFinal : Cpu),
           Run e.fetch st ((observe st tailOk).map fun x => (x.1.rip, x.2)) u5 →
           Run e.fetch u5 ((observe u5 epilInstrs).map fun x => (x.1.rip, x.2)) fFinal →
+          (observe st tailOk).map (fun x => x.1.rip) ++
+            (observe u5 epilInstrs).map (fun x => x.1.rip) = tailPCs e.base m a →
           (∀ tr : List (Val × Instr), closes 0 tr = true →
             closes 0 (((observe st tailOk).map fun x => (x.1.rip, x.2)) ++ tr) = true) →
           tailOk.length = (if overflows m a then 1 else 5) →
@@ -3500,6 +3571,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         ∃ f trace,
           Run e.fetch e.cpu trace f ∧
           closes 0 trace = true ∧
+          trace.map Prod.fst = controlPCs e.base c1Base c3Base m a ∧
           trace.length ≤ stepBound m a ∧
           spec.result m a (f.regs.get .rax).toNat f.mem.read ∧
           (∀ p, ¬spec.writable m a p → ¬stack e p → f.mem.read p = m p) ∧
@@ -3521,8 +3593,8 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           trace.length =
             if scratchSize m a < requiredScratchSize m a then 36
             else 31 + (loopInstrs m a 0 0 (validatorsCount m a)).length + (if overflows m a then 9 else 13) := by
-      intro st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml
-        tailOk u5 fFinal htok_run hepil_run htail_closes htail_len htail_read htail_write htail_calls htail_stack
+      intro st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml hmidpcs
+        tailOk u5 fFinal htok_run hepil_run htailpcs htail_closes htail_len htail_read htail_write htail_calls htail_stack
         hepil_obs hepil_dataR hepil_dataW hf_rip hf_rsp hf_cs hf_df hresult hframe
       let trPre1 := (observe e.cpu preCaller1).map fun x => (x.1.rip, x.2)
       let trPre2 := (observe fc1 preCaller2).map fun x => (x.1.rip, x.2)
@@ -3618,7 +3690,9 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         have hh : epilInstrs.length = 8 := rfl
         rw [hh]
         by_cases h : overflows m a <;> simp only [h, ↓reduceIte] <;> omega
-      refine ⟨fFinal, trace, hrun_full, hcl_full, ?_, hresult, hframe, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨fFinal, trace, hrun_full, hcl_full, ?_, ?_, hresult, hframe, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · simp only [trace, trPre1, trPre2, trEpil, trTok, List.map_append, List.map_map, Function.comp_def, hheadpcs, controlPCs]
+        rw [ite_eq_right hsmall, hmidpcs, List.append_assoc _ _ ((observe u5 epilInstrs).map _), htailpcs, List.append_assoc]
       · rw [hlen_eq]
         have hll := loopInstrs_length_le m a 0 0 (validatorsCount m a)
         unfold stepBound
@@ -3670,6 +3744,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           isCall z.2 = false ∧ isReturn z.2 = false) →
         calls e obsMidLoop = [] →
         trMidLoop.length = 5 + (loopInstrs m a 0 0 (validatorsCount m a)).length →
+        trMidLoop.map Prod.fst = midPCs e.base m a →
         st.ms = none →
         st.rip = e.base + 116#64 →
         st.mem = fc1.mem →
@@ -3681,6 +3756,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         ∃ f trace,
           Run e.fetch e.cpu trace f ∧
           closes 0 trace = true ∧
+          trace.map Prod.fst = controlPCs e.base c1Base c3Base m a ∧
           trace.length ≤ stepBound m a ∧
           spec.result m a (f.regs.get .rax).toNat f.mem.read ∧
           (∀ p, ¬spec.writable m a p → ¬stack e p → f.mem.read p = m p) ∧
@@ -3702,7 +3778,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           trace.length =
             if scratchSize m a < requiredScratchSize m a then 36
             else 31 + (loopInstrs m a 0 0 (validatorsCount m a)).length + (if overflows m a then 9 else 13) := by
-      intro hNoOv st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml
+      intro hNoOv st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml hmidpcs
         hst_live hst_rip hst_mem hst_df hst_rax hst_r12 hst_rsp hst_cs
       have hld_st : bytesLoaded (linkedBytes disp1 a.preset) e.base st.mem := by rw [hst_mem]; exact hload_fc1.1
       -- i116: mov $0x3b9aca00, %r8 (116 -> 123)
@@ -3819,7 +3895,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
             omega
           exact (hBaseAdm.stackApart _ hstk).2.2 hw
         rw [writeN_readSize_outside_within _ _ a.out hfit_out _ hdisj_ret]; exact hfc1_ret_mem
-      obtain ⟨fFinal, hepil_run, hf_live, hf_mem, hf_rip, hf_df, hf_rax, hf_rsp, hf_cs,
+      obtain ⟨fFinal, hepil_run, hpop, hf_live, hf_mem, hf_rip, hf_df, hf_rax, hf_rsp, hf_cs,
         hepil_obs, hepil_dataR, hepil_dataW⟩ :=
         eval_pop_epilogue e disp1 a.preset hCallerFetch hb120 hBaseAdm.stackFits hBaseAdm.returnCanonical
           136 (Or.inl rfl) u5 hu5_live
@@ -3835,9 +3911,10 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         rw [htok_obs]
         exact .step hst_live hf24 (hu1_raw ▸ .step hu1_live hf25 (hu2_raw ▸ .step hu2_live hf26
           (hu3_raw ▸ .step hu3_live hf27 (hu4_raw ▸ .step hu4_live hf28 (hu5_raw ▸ .nil _)))))
-      refine hfinish st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml
-        tailOk u5 fFinal htok_run hepil_run ?_ (by simp [tailOk, hNoOv]) ?_ ?_ ?_ ?_
+      refine hfinish st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml hmidpcs
+        tailOk u5 fFinal htok_run hepil_run ?_ ?_ (by simp [tailOk, hNoOv]) ?_ ?_ ?_ ?_
         hepil_obs hepil_dataR hepil_dataW hf_rip hf_rsp hf_cs hf_df ?_ ?_
+      · simp only [htok_obs, List.map_cons, List.map_nil, hst_rip, hu1_rip, hu2_rip, hu3_rip, hu4_rip, hpop, tailPCs, ite_eq_right hNoOv]
       · intro tr ht
         simp only [htok_obs, List.map_cons, List.map_nil, List.cons_append, List.nil_append]
         rw [closes_prefix_noncall_nonret rfl rfl, closes_prefix_noncall_nonret rfl rfl,
@@ -3885,6 +3962,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           isCall z.2 = false ∧ isReturn z.2 = false) →
         calls e obsMidLoop = [] →
         trMidLoop.length = 5 + (loopInstrs m a 0 0 (validatorsCount m a)).length →
+        trMidLoop.map Prod.fst = midPCs e.base m a →
         st.ms = none →
         st.rip = e.base + 151#64 →
         st.mem = fc1.mem →
@@ -3894,6 +3972,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         ∃ f trace,
           Run e.fetch e.cpu trace f ∧
           closes 0 trace = true ∧
+          trace.map Prod.fst = controlPCs e.base c1Base c3Base m a ∧
           trace.length ≤ stepBound m a ∧
           spec.result m a (f.regs.get .rax).toNat f.mem.read ∧
           (∀ p, ¬spec.writable m a p → ¬stack e p → f.mem.read p = m p) ∧
@@ -3915,7 +3994,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           trace.length =
             if scratchSize m a < requiredScratchSize m a then 36
             else 31 + (loopInstrs m a 0 0 (validatorsCount m a)).length + (if overflows m a then 9 else 13) := by
-      intro hOv st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml
+      intro hOv st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml hmidpcs
         hst_live hst_rip hst_mem hst_df hst_rsp hst_cs
 
       have hload_st : bytesLoaded (linkedBytes disp1 a.preset) e.base st.mem := hst_mem.symm ▸ hload_fc1.1
@@ -3930,7 +4009,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
       have hu5_reg : ∀ g, g ≠ .rax → u5.regs.get g = st.regs.get g := by
         intro g hg; rw [hu5_raw]; exact hu5_st.2.2.2.2.2 g hg
       have hu5_rsp : u5.regs.get .rsp = e.cpu.regs.get .rsp - 104#64 := by rw [hu5_reg .rsp (by decide), hst_rsp]
-      obtain ⟨fFinal, hepil_run, hf_live, hf_mem, hf_rip, hf_df, hf_rax, hf_rsp, hf_cs,
+      obtain ⟨fFinal, hepil_run, hpop, hf_live, hf_mem, hf_rip, hf_df, hf_rax, hf_rsp, hf_cs,
         hepil_obs, hepil_dataR, hepil_dataW⟩ :=
         eval_pop_epilogue e disp1 a.preset hCallerFetch hb120 hBaseAdm.stackFits hBaseAdm.returnCanonical
           156 (Or.inr (Or.inl rfl)) u5 hu5_live hu5_rip (hu5_mem ▸ hload_fc1.1) hu5_df hu5_rsp
@@ -3940,9 +4019,10 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
           (hu5_mem ▸ hfc1_saved_mem) (hu5_mem ▸ hfc1_ret_mem)
       have htok_run : Run e.fetch st ((observe st [i151]).map fun x => (x.1.rip, x.2)) u5 :=
         .step hst_live hfetch151 (hu5_raw ▸ .nil _)
-      refine hfinish st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml
-        [i151] u5 fFinal htok_run hepil_run ?_ (by simp [hOv]) ?_ ?_ ?_ ?_
+      refine hfinish st trMidLoop obsMidLoop hrun_ml hmap_ml hobs_ml hdataR_ml hdataW_ml hobs_props hcalls_ml hlen_eq_ml hmidpcs
+        [i151] u5 fFinal htok_run hepil_run ?_ ?_ (by simp [hOv]) ?_ ?_ ?_ ?_
         hepil_obs hepil_dataR hepil_dataW hf_rip hf_rsp hf_cs hf_df ?_ ?_
+      · simp only [observe, List.map_cons, List.map_nil, hst_rip, hpop, tailPCs, ite_eq_left hOv]
       · intro tr ht
         change closes 0 ((st.rip, i151) :: tr) = true
         rw [closes_prefix_noncall_nonret (ins := i151) rfl rfl]
@@ -4031,6 +4111,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         (by rw [hmid_obs]; exact hmid_tmp_obs_props)
         (by rw [hmid_obs]; exact hmid_tmp_calls)
         (by rw [hmid_obs, hvc0]; simp [loopInstrs])
+        (by simp [hmid_obs, midPCs, hvc0, loopPCs, hs19_rip, hs20_rip, hs21_rip, hs22_rip, hs23_rip])
         (by rw [hs24]; exact hs23_live) (by rw [hs24]) (by rw [hs24]; exact hs23_mem) (by rw [hs24]; exact hs23_df)
         (by rw [h24_reg, hs22_rax, hsum0]) (by rw [h24_reg]; exact hs22_r12)
         (by rw [h24_reg]; exact h22_rsp)
@@ -4101,7 +4182,7 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
         (fun p hp => by rw [hs24, hs23_mem]; exact hfc1_m p hp) (by rw [hs24]; exact hs23_df)
         h24_rcx h24_rdx h24_rsi (by rw [h24_reg]; exact hs22_rax) h24_r12
         (by rw [h24_reg]; exact h22_rsp) h24_cs
-      rcases hloop with ⟨sf, hsf_eq, hloop_run, hsf_live, hsf_rip, hsf_mem, hsf_df, hsf_rax,
+      rcases hloop with ⟨sf, hsf_eq, hloop_run, hloop_pcs, hsf_live, hsf_rip, hsf_mem, hsf_df, hsf_rax,
         hsf_r12, hsf_rsp, hsf_cs, hloop_obs_props, hloop_acc⟩
       let obsML := observe s19 (mid0 ++ loopInstrs m a 0 0 (k + 1))
       let trML := obsML.map fun x => (x.1.rip, x.2)
@@ -4200,17 +4281,76 @@ private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
       have hmlLen : trML.length = 5 + (loopInstrs m a 0 0 (validatorsCount m a)).length := by
         simp only [trML, List.length_map, hobsML_eq, List.length_append, hmid_obs,
           List.length_cons, List.length_nil, observe_length, hvc_succ]
+      have hmidpcs : trML.map Prod.fst = midPCs e.base m a := by
+        simp only [trML, hobsML_eq, List.map_append, List.map_map, Function.comp_def, hmid_obs,
+          List.map_cons, List.map_nil, midPCs, hvc_succ, hloop_pcs, hs19_rip, hs20_rip, hs21_rip, hs22_rip, hs23_rip]
       have hsf_mem' : sf.mem = fc1.mem := by rw [hsf_mem, hs24]; exact hs23_mem
       rw [Nat.zero_add, hsums] at hsf_rip hsf_rax
       by_cases hOv : overflows m a
       · rw [ite_eq_left hOv] at hsf_rip
-        exact htail_overflow hOv sf trML obsML hrunML rfl hobs_back hmlR hmlW hmlObs hmlCalls hmlLen
+        exact htail_overflow hOv sf trML obsML hrunML rfl hobs_back hmlR hmlW hmlObs hmlCalls hmlLen hmidpcs
           hsf_live hsf_rip hsf_mem' hsf_df hsf_rsp hsf_cs
       · rw [ite_eq_right hOv] at hsf_rip
-        exact htail_ok hOv sf trML obsML hrunML rfl hobs_back hmlR hmlW hmlObs hmlCalls hmlLen
+        exact htail_ok hOv sf trML obsML hrunML rfl hobs_back hmlR hmlW hmlObs hmlCalls hmlLen hmidpcs
           hsf_live hsf_rip hsf_mem' hsf_df (hsf_rax (Nat.lt_of_not_ge hOv)) hsf_r12 hsf_rsp hsf_cs
 
+
+private theorem eval_fn (e : Contract.Env) (m : Memory) (a : Args)
+    (hBaseAdm : Lantern.Proofs.X86_64.Contract.Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
+    (hbound : e.bound = spec.stackBound .x86_64 m a)
+    (hCalleePreset : HasCalleePreset e a.preset)
+    (hentry : spec.entry m a) :
+    ∃ f trace,
+      Run e.fetch e.cpu trace f ∧
+      closes 0 trace = true ∧
+      trace.length ≤ stepBound m a ∧
+      spec.result m a (f.regs.get .rax).toNat f.mem.read ∧
+      (∀ p, ¬spec.writable m a p → ¬stack e p → f.mem.read p = m p) ∧
+      Returned e f ∧
+      dataBytes e false (observe e.cpu (trace.map Prod.snd)) =
+        ((((⟨false, addr (a.state + 48), 8⟩ ::
+            ⟨false, addr a.scratch, 8⟩ ::
+            ⟨false, addr (a.state + validatorsCountOffset a.preset), 8⟩ ::
+            ⟨false, addr (a.state + validatorsOffset a.preset), 8⟩ ::
+            (if scratchSize m a < requiredScratchSize m a then []
+             else loopReads m a 0 (checkedVisits m a 0 0 (validatorsCount m a)))).flatMap DataAccess.addresses)).filter
+          fun p => !decide (stack e p) && !decide (code e p)) ∧
+      dataBytes e true (observe e.cpu (trace.map Prod.snd)) =
+        (if scratchSize m a < requiredScratchSize m a ∨ overflows m a then []
+         else ((List.range 8).map fun k => addr a.out + BitVec.ofNat 64 k).filter
+           fun p => !decide (stack e p) && !decide (code e p)) ∧
+      calls e (observe e.cpu (trace.map Prod.snd)) = ["lantern_get_current_epoch"] ∧
+      stackUse e (observe e.cpu (trace.map Prod.snd)) ≤ 120 ∧
+      trace.length =
+        if scratchSize m a < requiredScratchSize m a then 36
+        else 31 + (loopInstrs m a 0 0 (validatorsCount m a)).length + (if overflows m a then 9 else 13) := by
+  obtain ⟨u, v, link⟩ := hCalleePreset.2.2.2
+  obtain ⟨f, tr, hw, hc, _, rest⟩ := evalAt e m a hBaseAdm hbound hCalleePreset hentry u v link
+  exact ⟨f, tr, hw, hc, rest⟩
+
 /-! ### Exported Contract Theorems (`equal`, `publicTrace`, `nonVacuity`) -/
+
+/-- A caller may change private stack bytes or ordinary output data without
+    changing any instruction address observed during the active balance call. -/
+theorem pcs_congr {m n : Lantern.Reference.Memory} {a : Args}
+    (h : BalanceCall.Inputs m n a) (b u v : BitVec 64) :
+    controlPCs b u v m a = controlPCs b u v n a := by
+  have loop : ∀ k i acc, i + k ≤ validatorsCount m a →
+      loopPCs b m a i acc k = loopPCs b n a i acc k := by
+    intro k
+    induction k with
+    | zero => intro _ _ _; rfl
+    | succ k ih =>
+      intro i acc bound
+      have hi : i < validatorsCount m a := by omega
+      have c : contribution m a i = contribution n a i := by
+        unfold contribution
+        rw [h.active i hi, h.effective i hi]
+      rw [loopPCs, loopPCs]
+      simp only [prefixPCs, c, h.epoch, h.activation i hi, h.exitEpoch i hi,
+        ih (i+1) (acc + contribution n a i) (by omega)]
+  unfold controlPCs midPCs tailPCs overflows
+  rw [h.scratch, h.required, h.total, ← h.count, loop _ 0 0 (by omega)]
 
 set_option linter.constructorNameAsVariable false in
 set_option maxHeartbeats 1200000 in
