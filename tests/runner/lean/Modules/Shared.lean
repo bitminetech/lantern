@@ -25,11 +25,13 @@ import LanternReference.AppendAddressWithdrawal
 import LanternReference.AppendWithdrawal
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
+import LanternReference.BlockScratch
 import LanternReference.BuilderFind
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
+import LanternReference.CommitteeFind
 import LanternReference.CommitteeFraction
 import LanternReference.Common
 import LanternReference.CompressedLen
@@ -173,6 +175,8 @@ import LanternReference.NodeStoreSlot
 import LanternReference.NodeStreamList
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
+import LanternReference.PayloadVote
+import LanternReference.ProduceBidParts
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PtcAt
@@ -210,6 +214,7 @@ import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
+import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.WithdrawalAppend
 import LanternReference.Xor
@@ -220,6 +225,7 @@ import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.AppDbRecordStores
 import LanternProofs.Baseline
+import LanternProofs.BlockScratchStores
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
@@ -237,6 +243,8 @@ import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.ParentRoomMath
+import LanternProofs.PayloadVoteStores
+import LanternProofs.ProduceBidPartsStores
 import LanternProofs.PtcAtStores
 import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
@@ -249,5 +257,6 @@ import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
+import LanternProofs.ValidatorRoomStores
 
 /-! Modules for Shared. -/

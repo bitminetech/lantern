@@ -6078,10 +6078,10 @@ SPEC_END node_produce_bid
 .set PBL_MESSAGE, 120                           /* its message's bytes */
 .set PBL_HEADER, 128                            /* its header's bytes and their count */
 .set PBL_HEADER_LEN, 136
-.set PBL_COMMITMENTS, 152                       /* its commitments' bytes and their count (deneb) */
-.set PBL_COMMITMENTS_LEN, 160
-.set PBL_REQUESTS, 168                          /* its requests' bytes and their count (electra) */
-.set PBL_REQUESTS_LEN, 176
+.set PBL_COMMITMENTS, 144                       /* its commitments' bytes and their count (deneb) */
+.set PBL_COMMITMENTS_LEN, 152
+.set PBL_REQUESTS, 160                          /* its requests' bytes and their count (electra) */
+.set PBL_REQUESTS_LEN, 168
 .if FORK >= FORK_CAPELLA && FORK <= FORK_FULU
 .set PB_STANDIN_ROOM, (EPP_FIXED + MAX_EXTRA_DATA_BYTES + 44 * MAX_WITHDRAWALS_PER_PAYLOAD + 7) & ~7
 .set PB_SWEEP, SWEEP_BYTES                      /* the ExpectedWithdrawals, and the scratch of get_expected_withdrawals */
@@ -6184,48 +6184,33 @@ LOCAL_FUNCTION lantern_produce_choice
 END_FUNCTION lantern_produce_choice
 
 /*
- * The parts of the winning bid at PBL_BID of the locals rdi: its message, header, from deneb
- * its commitments, from electra its requests (lantern_node_produce_bid checked its offsets).
- * Uses rax, rcx, rdx, rsi, r8, r9.
+ * Split a validated SignedBuilderBid. Absent fields start at the end of
+ * the message. All returned offsets are relative to the signed bid.
  */
 LOCAL_FUNCTION lantern_produce_bid_parts
     UNWIND_END_PROLOGUE
-    mov     PBL_BID(%rdi), %rax
-    mov     8(%rax), %rcx
-    add     %rax, %rcx                      # the bid's bytes and their end
-    mov     16(%rax), %rdx
-    add     %rcx, %rdx
-    mov     (%rcx), %eax
-    add     %rax, %rcx                      # the message
-    mov     %rcx, PBL_MESSAGE(%rdi)
-    mov     (%rcx), %eax
-    lea     (%rcx,%rax), %rsi               # the header: to the commitments, else to the end
-.if FORK >= FORK_DENEB
-    mov     4(%rcx), %eax
-    lea     (%rcx,%rax), %r8
-.if FORK >= FORK_ELECTRA
-    mov     8(%rcx), %eax
-    lea     (%rcx,%rax), %r9
-.else
-    mov     %rdx, %r9
-.endif
-    mov     %r8, PBL_COMMITMENTS(%rdi)
-    mov     %r9, %rax
-    sub     %r8, %rax
-    mov     %rax, PBL_COMMITMENTS_LEN(%rdi)
-.if FORK >= FORK_ELECTRA
-    mov     %r9, PBL_REQUESTS(%rdi)
-    mov     %rdx, %rax
-    sub     %r9, %rax
-    mov     %rax, PBL_REQUESTS_LEN(%rdi)
-.endif
-    mov     %r8, %rax
-.else
-    mov     %rdx, %rax
-.endif
-    sub     %rsi, %rax
-    mov     %rsi, PBL_HEADER(%rdi)
-    mov     %rax, PBL_HEADER_LEN(%rdi)
+    /* Message and variable fields relative to the signed bid. */
+    mov     (%rdi), %rdx
+    mov     8(%rdi), %r9
+    mov     16(%rdi), %r8
+    mov     24(%rdi), %rcx
+    mov     32(%rdi), %rax
+    mov     %r8, %r10
+    sub     %r9, %r10
+    mov     %rcx, %r11
+    sub     %r8, %r11
+    add     %rdx, %r9
+    add     %rdx, %r8
+    add     %rdx, %rcx
+    sub     %rcx, %rax
+    mov     %rdx, 0(%rsi)
+    mov     %r9, 8(%rsi)
+    mov     %r10, 16(%rsi)
+    mov     %r8, 24(%rsi)
+    mov     %r11, 32(%rsi)
+    mov     %rcx, 40(%rsi)
+    mov     %rax, 48(%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_produce_bid_parts
 
@@ -6598,8 +6583,39 @@ SPEC_FUNCTION node_produce_block
     jz      51f
     mov     40(%r12), %rax
     mov     %rax, (L + PBL_BID)(%rsp)
-    lea     L(%rsp), %rdi
+    /* Expand the checked SSZ offsets at L+184 and save the byte base at L+224. */
+    mov     8(%rax), %rcx
+    add     %rax, %rcx
+    mov     %rcx, (L + 224)(%rsp)
+    mov     16(%rax), %rdx
+    mov     %rdx, (L + 216)(%rsp)
+    mov     (%rcx), %eax
+    mov     %rax, (L + 184)(%rsp)
+    add     %rax, %rcx
+    sub     %rax, %rdx
+    mov     0(%rcx), %eax
+    mov     %rax, (L + 192)(%rsp)
+.if FORK >= FORK_DENEB
+    mov     4(%rcx), %eax
+    mov     %rax, (L + 200)(%rsp)
+.else
+    mov     %rdx, (L + 200)(%rsp)
+.endif
+.if FORK >= FORK_ELECTRA
+    mov     8(%rcx), %eax
+    mov     %rax, (L + 208)(%rsp)
+.else
+    mov     %rdx, (L + 208)(%rsp)
+.endif
+    lea     (L + 184)(%rsp), %rdi
+    lea     (L + PBL_MESSAGE)(%rsp), %rsi
     call    lantern_produce_bid_parts
+    /* Only this caller turns relative offsets into stack-local pointers. */
+    mov     (L + 224)(%rsp), %rcx
+    add     %rcx, (L + PBL_MESSAGE)(%rsp)
+    add     %rcx, (L + PBL_HEADER)(%rsp)
+    add     %rcx, (L + PBL_COMMITMENTS)(%rsp)
+    add     %rcx, (L + PBL_REQUESTS)(%rsp)
     lea     L(%rsp), %rdi
     call    lantern_produce_standin
     cmp     $LANTERN_BUFFER_TOO_SMALL, %rax

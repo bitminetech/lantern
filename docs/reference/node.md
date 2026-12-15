@@ -12253,22 +12253,31 @@ The parts of the winning bid.
 ### Signature
 
 ```
-lantern_produce_bid_parts(locals)
+lantern_produce_bid_parts(query, parts) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `locals` | state | the locals of lantern_node_produce_block |
+| `query` | input | Five little-endian u64 words |
+| `parts` | output | Seven little-endian u64 words |
+
+### Returns
+
+- `LANTERN_OK` on all valid calls.
 
 ### Caller must
 
-- lantern_node_produce_bid checked the bid's offsets.
+- Supply disjoint 8-byte aligned regions of 40 readable and 56 writable bytes, respectively. The offsets, lengths and status are public.
+- Use the checked offsets of the winning signed bid. Supply the message offset in the bid, then the header, commitments and requests offsets within the message, then the signed bid length.
+- From Bellatrix through Capella the commitments and requests start at the end of the message. In Deneb only the requests are absent. Set each absent field offset to the message length.
+- The message starts within the bid. Within the message the header, commitments, requests and end offsets are nondecreasing.
 
 ### Function does
 
-- Writes into the locals the parts of the bid at `PBL_BID`: its message, header, from deneb its commitments, from electra its requests.
+- Writes the message offset followed by three (offset, length) pairs for the header, commitments and requests. All output offsets count bytes from the start of the signed bid.
+- Gives absent fields zero length. The caller adds its own byte base to each returned offset.
 
 ### Function never
 
@@ -12284,8 +12293,11 @@ lantern_produce_bid_parts(locals)
 - Role: L0.
 - Symbol: `lantern_produce_bid_parts`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x9 to x14; rax, rcx, rdx, rsi, r8, r9; a1 to a3, t0 to t4.
-- Argument order: `locals`.
+- Argument order: `query`, `parts`.
+
+### Reference
+
+- [ProduceBidParts](../../lean/Reference/LanternReference/ProduceBidParts.lean) uses ETHLIB SSZ `offsetSpans` for the signed bid and its message.
 
 ## Function `lantern_produce_blind`
 

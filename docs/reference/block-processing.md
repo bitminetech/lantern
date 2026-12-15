@@ -193,7 +193,7 @@ lantern_process_block(state, block, execution_valid, config, scratch, result) ->
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(10), or the more bytes lantern_block_scratch names.
 
 ### ABI
@@ -2812,7 +2812,7 @@ lantern_process_deposit(state, deposit, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 
@@ -2863,7 +2863,7 @@ lantern_apply_deposit(state, data, config, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 384 bytes on x86-64 (return address included), 384 bytes on ARM64, 384 bytes on RISC-V. This maximum applies to Electra. Earlier forks use 192 bytes on each ISA.
+- Stack of its own: 384 bytes on x86-64 (return address included), 384 bytes on ARM64, 384 bytes on RISC-V. This maximum applies to Electra. Earlier forks use 224 bytes on each ISA.
 
 ### ABI
 
@@ -4431,7 +4431,7 @@ lantern_get_committee_count_per_slot(state, epoch, cache, scratch, out) -> statu
 
 ### Limits
 
-- Stack of its own: 192 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
 - Scratch: S(1).
 
 ### ABI
@@ -4532,7 +4532,7 @@ lantern_get_beacon_committee(state, slot, index, cache, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 272 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
+- Stack of its own: 416 bytes on x86-64 (return address included), 416 bytes on ARM64, 416 bytes on RISC-V.
 - Scratch: S(2).
 
 ### ABI
@@ -5400,7 +5400,7 @@ lantern_attestation_key_sum(state, attestation, committees, cache, out, message,
 
 ### Limits
 
-- Stack of its own: 928 bytes on x86-64 (return address included), 896 bytes on ARM64, 928 bytes on RISC-V.
+- Stack of its own: 1072 bytes on x86-64 (return address included), 1040 bytes on ARM64, 1072 bytes on RISC-V.
 
 ### ABI
 
@@ -5508,25 +5508,37 @@ The entry of a CommitteeCache for an epoch and a key.
 ### Signature
 
 ```
-lantern_committee_find(cache, epoch, key) -> entry
+lantern_committee_find(entries, query, index) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `cache` | input | [`CommitteeCache`](#type-committeecache) |
-| `epoch` | input | u64 |
-| `key` | input | 96 bytes: as lantern_committee_key gives |
+| `entries` | input | the rows of a [CommitteeCache](#type-committeecache) |
+| `query` | input | 128 bytes with the fields below |
+| `index` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK` on every valid call.
+
+### Caller must
+
+- Supply aligned buffers. The 8-byte output must be separate from both inputs.
+- Supply an independently established table extent of row count times stride bytes. The stride is a multiple of 8 and covers at least 120 bytes in every row of a nonempty table.
+- Set the u64 words at offsets 0, 8 and 16 in `query` to 1, the requested epoch and the number of rows. Copy the 96 bytes from lantern_committee_key to offset 24. Set the u64 at offset 120 to the stride.
+- The three callers scan the four cache entries with their list storage included in the stride.
 
 ### Function does
 
-- Returns the valid [`CommitteeEntry`](#type-committeeentry) of `epoch` whose 96 bytes from `seed` equal `key`, or 0.
+- Writes the first zero-based row index whose valid flag is 1 and whose epoch, seed, decision root and genesis validators root match, or `2^64 - 1` on a miss. The active validator count is not part of this comparison.
+- The caller translates a matching index to an entry pointer and a miss to zero.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside `index`.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -5539,7 +5551,7 @@ lantern_committee_find(cache, epoch, key) -> entry
 - Role: L0.
 - Symbol: `lantern_committee_find`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `cache`, `epoch`, `key`.
+- Argument order: `entries`, `query`, `index`.
 
 ## Function `lantern_committee_key`
 
@@ -6351,27 +6363,35 @@ The fewest free entries in the validator lists of a state.
 ### Signature
 
 ```
-lantern_validator_room(state) -> entries
+lantern_validator_room(query, entries) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
+| `query` | input | Five little-endian (start offset, current count, end offset) triples of u64 |
+| `entries` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK` on all valid calls.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Provide disjoint 8-byte aligned regions of 120 readable bytes for the query and 8 writable bytes for the output. The fields and result are public.
+- Copy the triples for validators, balances, previous epoch participation, current epoch participation and inactivity scores, in that order. Use the state length for a final list without a successor.
+- Each start is at most its end and the entries fit at strides of 128, 8, 1, 1 and 8 bytes respectively.
+- For Phase 0 repeat the validator triple in the last three positions.
 
 ### Function does
 
-- Returns the fewest free entries among the validator lists of `state`.
+- Writes the fewest additional whole entries that fit in the five lists. The Phase 0 padding cannot lower the minimum for the two actual lists.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -6384,7 +6404,11 @@ lantern_validator_room(state) -> entries
 - Role: L0.
 - Symbol: `lantern_validator_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `state`.
+- Argument order: `query`, `entries`.
+
+### Reference
+
+- [ValidatorRoom](../../lean/Reference/LanternReference/ValidatorRoom.lean) relates the free count to the ETHLIB validator registry and the portable list strides.
 
 ## Function `lantern_verify_root_signature`
 

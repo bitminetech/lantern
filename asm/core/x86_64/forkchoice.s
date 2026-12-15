@@ -410,58 +410,176 @@ LOCAL_FUNCTION lantern_committee_fraction
 END_FUNCTION lantern_committee_fraction
 
 .if FORK >= FORK_GLOAS
+.macro PTC_WORD pair
+    mov     (\pair + 8)(%rdi), %rdx
+    mov     32(%rdi), %rcx
+    xor     %rcx, %rdx
+    mov     \pair(%rdi), %rcx
+    and     %rcx, %rdx
+    mov     %rdx, %rcx
+    shr     $1, %rcx
+    mov     (%rdi), %r10
+    and     %r10, %rcx
+    and     %r10, %rdx
+    add     %rcx, %rdx
+    mov     %rdx, %rcx
+    shr     $2, %rcx
+    mov     8(%rdi), %r10
+    and     %r10, %rcx
+    and     %r10, %rdx
+    add     %rcx, %rdx
+    mov     %rdx, %rcx
+    shr     $4, %rcx
+    mov     16(%rdi), %r10
+    and     %r10, %rcx
+    and     %r10, %rdx
+    add     %rcx, %rdx
+    mov     %rdx, %rcx
+    shr     $8, %rcx
+    mov     24(%rdi), %r10
+    and     %r10, %rcx
+    and     %r10, %rdx
+    add     %rcx, %rdx
+.endm
 /*
- * rax = 1 when payload_timeliness (rsi 0) or payload_data_availability (rsi 1) of the BlockNode at rdi
- * holds for the value rdx (1 timely or available, 0 not). A leaf; uses rcx, rsi, r8, r9.
+ * Count votes in parallel lanes. Two adjacent fields merge at each shift,
+ * then eight partial counts accumulate without a carry out of any lane.
  */
 LOCAL_FUNCTION lantern_payload_vote
     UNWIND_END_PROLOGUE
-    cmpq    $0, BlockNode_payload_verified(%rdi)
-    jne     1f
+    PTC_WORD 56
     mov     %rdx, %rax
-    xor     $1, %rax                        # not verified: not timely, whatever the votes
-    ret
-1:  imul    $(PTC_SIZE / 4), %rsi, %rsi
-    lea     BlockNode_timeliness_set(%rdi,%rsi), %rsi   # the bits of the votes, then their values
-    xor     %r8d, %r8d                      # the votes equal to rdx
-    xor     %ecx, %ecx
-2:  cmp     $PTC_SIZE, %rcx
-    jae     3f
-    bt      %rcx, (%rsi)                    # None
-    jnc     21f
-    bt      %rcx, (PTC_SIZE / 8)(%rsi)
-    setc    %r9b
-    movzbl  %r9b, %r9d
-    cmp     %rdx, %r9
-    jne     21f
-    inc     %r8
-21: inc     %rcx
-    jmp     2b
-3:  xor     %eax, %eax
-    cmp     $(PTC_SIZE / 2), %r8            # PAYLOAD_TIMELY_THRESHOLD, DATA_AVAILABILITY_TIMELY_THRESHOLD
-    seta    %al
+    PTC_WORD 72
+    add     %rdx, %rax
+    PTC_WORD 88
+    add     %rdx, %rax
+    PTC_WORD 104
+    add     %rdx, %rax
+    PTC_WORD 120
+    add     %rdx, %rax
+    PTC_WORD 136
+    add     %rdx, %rax
+    PTC_WORD 152
+    add     %rdx, %rax
+    PTC_WORD 168
+    add     %rdx, %rax
+    /* Sum the four 16-bit lanes. */
+    mov     %rax, %rdx
+    shr     $32, %rdx
+    add     %rdx, %rax
+    mov     %rax, %rdx
+    shr     $16, %rdx
+    add     %rdx, %rax
+    shl     $48, %rax
+    shr     $48, %rax
+    /* Strict majority if verified, the negative side otherwise. */
+    mov     48(%rdi), %rdx
+    sub     %rax, %rdx
+    shr     $63, %rdx
+    mov     32(%rdi), %rcx
+    shr     $63, %rcx
+    xor     %rcx, %rdx
+    mov     40(%rdi), %r10
+    and     %r10, %rdx
+    xor     %rcx, %rdx
+    mov     %rdx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_payload_vote
+
+.macro CHECK_PTC base, votes, side
+    mov     $0x5555555555555555, %rax
+    mov     %rax, (\base + 0)(%rsp)
+    mov     $0x3333333333333333, %rax
+    mov     %rax, (\base + 8)(%rsp)
+    mov     $0x0f0f0f0f0f0f0f0f, %rax
+    mov     %rax, (\base + 16)(%rsp)
+    mov     $0x00ff00ff00ff00ff, %rax
+    mov     %rax, (\base + 24)(%rsp)
+    mov     $(\side - 1), %rax
+    mov     %rax, (\base + 32)(%rsp)
+    mov     BlockNode_payload_verified(%rdi), %rax
+    mov     %rax, (\base + 40)(%rsp)
+    mov     $(PTC_SIZE / 2), %rax
+    mov     %rax, (\base + 48)(%rsp)
+.if PTC_SIZE == 512
+    mov     (\votes + 0)(%rdi), %rax
+    mov     %rax, (\base + 56)(%rsp)
+    mov     (\votes + 64)(%rdi), %rax
+    mov     %rax, (\base + 64)(%rsp)
+    mov     (\votes + 8)(%rdi), %rax
+    mov     %rax, (\base + 72)(%rsp)
+    mov     (\votes + 72)(%rdi), %rax
+    mov     %rax, (\base + 80)(%rsp)
+    mov     (\votes + 16)(%rdi), %rax
+    mov     %rax, (\base + 88)(%rsp)
+    mov     (\votes + 80)(%rdi), %rax
+    mov     %rax, (\base + 96)(%rsp)
+    mov     (\votes + 24)(%rdi), %rax
+    mov     %rax, (\base + 104)(%rsp)
+    mov     (\votes + 88)(%rdi), %rax
+    mov     %rax, (\base + 112)(%rsp)
+    mov     (\votes + 32)(%rdi), %rax
+    mov     %rax, (\base + 120)(%rsp)
+    mov     (\votes + 96)(%rdi), %rax
+    mov     %rax, (\base + 128)(%rsp)
+    mov     (\votes + 40)(%rdi), %rax
+    mov     %rax, (\base + 136)(%rsp)
+    mov     (\votes + 104)(%rdi), %rax
+    mov     %rax, (\base + 144)(%rsp)
+    mov     (\votes + 48)(%rdi), %rax
+    mov     %rax, (\base + 152)(%rsp)
+    mov     (\votes + 112)(%rdi), %rax
+    mov     %rax, (\base + 160)(%rsp)
+    mov     (\votes + 56)(%rdi), %rax
+    mov     %rax, (\base + 168)(%rsp)
+    mov     (\votes + 120)(%rdi), %rax
+    mov     %rax, (\base + 176)(%rsp)
+.elseif PTC_SIZE == 16
+    movzwq  (\votes + 0)(%rdi), %rax
+    mov     %rax, (\base + 56)(%rsp)
+    movzwq  (\votes + 2)(%rdi), %rax
+    mov     %rax, (\base + 64)(%rsp)
+    mov     $0, %rax
+    mov     %rax, (\base + 72)(%rsp)
+    mov     %rax, (\base + 80)(%rsp)
+    mov     %rax, (\base + 88)(%rsp)
+    mov     %rax, (\base + 96)(%rsp)
+    mov     %rax, (\base + 104)(%rsp)
+    mov     %rax, (\base + 112)(%rsp)
+    mov     %rax, (\base + 120)(%rsp)
+    mov     %rax, (\base + 128)(%rsp)
+    mov     %rax, (\base + 136)(%rsp)
+    mov     %rax, (\base + 144)(%rsp)
+    mov     %rax, (\base + 152)(%rsp)
+    mov     %rax, (\base + 160)(%rsp)
+    mov     %rax, (\base + 168)(%rsp)
+    mov     %rax, (\base + 176)(%rsp)
+.else
+.error "unsupported PTC size"
+.endif
+    lea     (\base + 0)(%rsp), %rdi
+    lea     (\base + 184)(%rsp), %rsi
+    call    lantern_payload_vote
+    mov     (\base + 184)(%rsp), %rax
+.endm
 
 /*
  * rax = status, rdx = should_extend_payload(store rdi, node rsi), for a node from the previous slot.
  * rbx store, rbp the node, r12 timely and available.
  */
 LOCAL_FUNCTION lantern_should_extend_payload
-    ENTER (0 + 64)
+    ENTER 192
     mov     %rdi, %rbx
     NODE    %rbp, %rbx, %rsi
     cmpq    $0, BlockNode_payload_verified(%rbp)
     je      60f                             # not is_payload_verified: False
     mov     %rbp, %rdi                      # payload_timeliness(store, root, timely=True)
-    xor     %esi, %esi
-    mov     $1, %edx
-    call    lantern_payload_vote
+    CHECK_PTC L, BlockNode_timeliness_set, 1
     mov     %rax, %r12
     mov     %rbp, %rdi                      # payload_data_availability(store, root, available=True)
-    mov     $1, %esi
-    mov     $1, %edx
-    call    lantern_payload_vote
+    CHECK_PTC L, BlockNode_availability_set, 1
     and     %rax, %r12
     jnz     61f
     lea     Store_proposer_boost_root(%rbx), %rsi   # proposer_root == Root()
@@ -481,15 +599,15 @@ LOCAL_FUNCTION lantern_should_extend_payload
     cmpq    $PAYLOAD_STATUS_FULL, BlockNode_parent_payload(%rcx)
     sete    %dl
     xor     %eax, %eax
-    LEAVE (0 + 64)
+    LEAVE 192
 60: xor     %edx, %edx
     xor     %eax, %eax
-    LEAVE (0 + 64)
+    LEAVE 192
 61: mov     $1, %edx
     xor     %eax, %eax
-    LEAVE (0 + 64)
+    LEAVE 192
 8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    LEAVE (0 + 64)
+    LEAVE 192
 END_FUNCTION lantern_should_extend_payload
 
 /*
@@ -497,7 +615,7 @@ END_FUNCTION lantern_should_extend_payload
  * PAYLOAD_STATUS_PENDING. Locals: rsp+0 the BlockNode.
  */
 LOCAL_FUNCTION lantern_should_build_on_full
-    FRAME 16
+    FRAME 208
     mov     (%rsi), %rcx                    # the node's index and payload status
     mov     8(%rsi), %r8
     NODE    %r9, %rdi, %rcx
@@ -508,26 +626,22 @@ LOCAL_FUNCTION lantern_should_build_on_full
     xor     %eax, %eax
     cmp     $PAYLOAD_STATUS_FULL, %r8
     sete    %al
-    UNFRAME 16
+    UNFRAME 208
 1:  cmp     $PAYLOAD_STATUS_EMPTY, %r8
     je      8f
     mov     %r9, (%rsp)
     mov     %r9, %rdi                       # payload_timeliness(store, head.root, timely=False)
-    xor     %esi, %esi
-    xor     %edx, %edx
-    call    lantern_payload_vote
+    CHECK_PTC 16, BlockNode_timeliness_set, 0
     test    %rax, %rax
     jnz     8f
     mov     (%rsp), %rdi                    # payload_data_availability(store, head.root, available=False)
-    mov     $1, %esi
-    xor     %edx, %edx
-    call    lantern_payload_vote
+    CHECK_PTC 16, BlockNode_availability_set, 0
     test    %rax, %rax
     jnz     8f
     mov     $1, %eax
-    UNFRAME 16
+    UNFRAME 208
 8:  xor     %eax, %eax
-    UNFRAME 16
+    UNFRAME 208
 END_FUNCTION lantern_should_build_on_full
 
 .endif

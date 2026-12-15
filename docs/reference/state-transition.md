@@ -70,7 +70,7 @@ lantern_state_transition(state, signed_block, options, config, scratch, result) 
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: the most of lantern_process_slots and lantern_process_block.
 
 ### ABI
@@ -391,29 +391,35 @@ The scratch that lantern_process_block needs for a block body.
 ### Signature
 
 ```
-lantern_block_scratch(body, validators) -> bytes
+lantern_block_scratch(query, size) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `body` | input | `BeaconBlockBody` |
-| `validators` | input | u64 in a register: the validators of the state |
+| `query` | input | seven little-endian u64 words |
+| `size` | output | u64, bytes including the size field |
+
+### Returns
+
+- `LANTERN_OK` on every valid call.
 
 ### Caller must
 
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Supply disjoint, 8-byte aligned buffers of 56 readable and 8 writable bytes.
+- In order, supply the validator count bound n, attestation base A, sync base S, withdrawals space W, payload attestation space P, transaction bytes T and transaction base B. Set unused fields to zero.
+- Use n below 2^57, A and S below 2^32 and T + B below 2^64. From Bellatrix through Fulu the callers check the transaction sum before the call and return `LANTERN_BUFFER_TOO_SMALL` on overflow.
+- Use the current count in lantern_process_block. In lantern_state_transition add the maximum pending deposits per epoch times the epochs crossed from Electra onward.
 
 ### Function does
 
-- Returns the bytes of scratch, its `size` field included.
-- Gloas: at least the scratch of lantern_process_withdrawals and of lantern_process_payload_attestation.
+- Writes the maximum of A + 80n, S + 8n, W, P and T + B. The ten attestation lists and the sync list each reserve eight bytes per validator. Sequential steps reuse the same buffer.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside `size`.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -426,7 +432,7 @@ lantern_block_scratch(body, validators) -> bytes
 - Role: L0.
 - Symbol: `lantern_block_scratch`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `body`, `validators`.
+- Argument order: `query`, `size`.
 
 ## Function `lantern_requests_room`
 

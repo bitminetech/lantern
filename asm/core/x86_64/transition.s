@@ -788,19 +788,19 @@ END_FUNCTION lantern_requests_room
  * appends of the execution requests. rbx state, rbp body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 112
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     mov     (BeaconBlockBody_deposits + 8)(%rbp), %r10
     cmp     %r10, %rax
     jb      9f
     mov     %rbx, %rdi
     mov     %rbp, %rsi
     REQUEST_CAPACITY L
-    LEAVE 112
+    LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 112
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
@@ -839,14 +839,14 @@ END_FUNCTION lantern_block_room
  * rbx state, rbp body, r12 the bytes the attestations may add to one list.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
     cmp     $1, %rax
     jl      9f
     mov     %rbx, %rdi
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     cmp     (BeaconBlockBody_deposits + 8)(%rbp), %rax
     jb      9f
 .if FORK == FORK_PHASE0
@@ -861,43 +861,141 @@ LOCAL_FUNCTION lantern_block_room
     jb      9f
 .endif
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .endif
 
 /*
- * rax = the scratch that lantern_process_block needs for body rsi, with rdx validators.
- * A leaf.
+ * Scratch size in bytes for a block. Each unsigned maximum selects the
+ * difference exactly when the subtraction has no borrow.
  */
 LOCAL_FUNCTION lantern_block_scratch
     UNWIND_END_PROLOGUE
-    lea     LIST_FIXED(,%rdx,8), %rcx       # L(n)
-    imul    $10, %rcx, %rax                 # attestations: S(10) + ATTEST_EXTRA
-    add     $(LANTERN_SCRATCH_FIXED + ATTEST_EXTRA), %rax
-.if FORK >= FORK_ALTAIR
-    lea     (LANTERN_SCRATCH_FIXED + SYNC_AGG_EXTRA)(%rcx), %rdx    # sync aggregate: S(1) + SYNC_AGG_EXTRA
-    cmp     %rax, %rdx
-    cmova   %rdx, %rax
-.endif
-.if FORK >= FORK_GLOAS
-    MOVQ    %rdx, (LANTERN_SCRATCH_FIXED + EXPECTED_SCRATCH + EXPECTED_BYTES)   # withdrawals
-    cmp     %rax, %rdx
-    cmova   %rdx, %rax
-    MOVQ    %rdx, (LANTERN_SCRATCH_FIXED + PAYLOAD_INDEXED_BYTES + PAYLOAD_KEYS_BYTES)  # payload attestations
-    cmp     %rax, %rdx
-    cmova   %rdx, %rax
-.endif
-.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
-    PART    %r8, %r9, %rsi, BeaconBlockBody_execution_payload     # the payload: its header and transactions
-    TX_BYTES %rdx, %r8
-    add     $(LANTERN_SCRATCH_FIXED + HEADER_ROOM + 24 + PAYLOAD_WLIST_BYTES), %rdx
-    cmp     %rax, %rdx
-    cmova   %rdx, %rax
-.endif
+    /* Attestations and sync aggregate. */
+    mov     (%rdi), %rdx
+    shl     $3, %rdx
+    mov     %rdx, %rax
+    shl     $2, %rax
+    add     %rdx, %rax
+    shl     $1, %rax
+    mov     8(%rdi), %rcx
+    add     %rcx, %rax
+    mov     16(%rdi), %rcx
+    add     %rcx, %rdx
+    mov     %rdx, %rcx
+    sub     %rax, %rcx
+    mov     $0, %r10d
+    sub     $1, %r10
+    sub     %rdx, %r10
+    mov     %rax, %rdx
+    or      %r10, %rdx
+    and     %rcx, %rdx
+    and     %rax, %r10
+    or      %r10, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    add     %rcx, %rax
+    /* Withdrawals. */
+    mov     24(%rdi), %rdx
+    mov     %rdx, %rcx
+    sub     %rax, %rcx
+    mov     $0, %r10d
+    sub     $1, %r10
+    sub     %rdx, %r10
+    mov     %rax, %rdx
+    or      %r10, %rdx
+    and     %rcx, %rdx
+    and     %rax, %r10
+    or      %r10, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    add     %rcx, %rax
+    /* Payload attestations. */
+    mov     32(%rdi), %rdx
+    mov     %rdx, %rcx
+    sub     %rax, %rcx
+    mov     $0, %r10d
+    sub     $1, %r10
+    sub     %rdx, %r10
+    mov     %rax, %rdx
+    or      %r10, %rdx
+    and     %rcx, %rdx
+    and     %rax, %r10
+    or      %r10, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    add     %rcx, %rax
+    /* Execution payload and transactions. */
+    mov     40(%rdi), %rdx
+    mov     48(%rdi), %rcx
+    add     %rcx, %rdx
+    mov     %rdx, %rcx
+    sub     %rax, %rcx
+    mov     $0, %r10d
+    sub     $1, %r10
+    sub     %rdx, %r10
+    mov     %rax, %rdx
+    or      %r10, %rdx
+    and     %rcx, %rdx
+    and     %rax, %r10
+    or      %r10, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    add     %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_block_scratch
+
+/* Query words occupy L..L+55, followed by the scratch size. */
+.macro BLOCK_SCRATCH_SIZE
+    mov     %rdx, (L + 0)(%rsp)
+    mov     $(LANTERN_SCRATCH_FIXED + 10 * LIST_FIXED + ATTEST_EXTRA), %eax
+    mov     %rax, (L + 8)(%rsp)
+.if FORK >= FORK_ALTAIR
+    mov     $(LANTERN_SCRATCH_FIXED + LIST_FIXED + SYNC_AGG_EXTRA), %eax
+    mov     %rax, (L + 16)(%rsp)
+.else
+    mov     $(0), %eax
+    mov     %rax, (L + 16)(%rsp)
+.endif
+.if FORK >= FORK_GLOAS
+    mov     $(LANTERN_SCRATCH_FIXED + EXPECTED_SCRATCH + EXPECTED_BYTES), %eax
+    mov     %rax, (L + 24)(%rsp)
+    mov     $(LANTERN_SCRATCH_FIXED + PAYLOAD_INDEXED_BYTES + PAYLOAD_KEYS_BYTES), %eax
+    mov     %rax, (L + 32)(%rsp)
+.else
+    mov     $(0), %eax
+    mov     %rax, (L + 24)(%rsp)
+    mov     $(0), %eax
+    mov     %rax, (L + 32)(%rsp)
+.endif
+.if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
+    mov     BeaconBlockBody_execution_payload(%rsi), %r8
+    add     %rsi, %r8
+    TX_BYTES %rdx, %r8
+    mov     %rdx, (L + 40)(%rsp)
+    mov     $(LANTERN_SCRATCH_FIXED + HEADER_ROOM + 24 + PAYLOAD_WLIST_BYTES), %eax
+    mov     %rax, (L + 48)(%rsp)
+    add     %rdx, %rax
+    jc      9f
+.else
+    mov     $(0), %eax
+    mov     %rax, (L + 40)(%rsp)
+    mov     $(0), %eax
+    mov     %rax, (L + 48)(%rsp)
+.endif
+    lea     L(%rsp), %rdi
+    lea     (L + 56)(%rsp), %rsi
+    call    lantern_block_scratch
+    mov     (L + 56)(%rsp), %rax
+.endm
 
 /* One block step: stop at a failed status or a failed check. */
 .macro BLOCK_STEP
@@ -918,7 +1016,7 @@ END_FUNCTION lantern_block_scratch
  * Locals: L execution enabled, or gloas's parent_slot.
  */
 SPEC_FUNCTION process_block
-    ENTER 16
+    ENTER 64
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, S7(%rsp)
@@ -933,7 +1031,7 @@ SPEC_FUNCTION process_block
     jnz     7f
     mov     %r15, %rsi
     mov     (BeaconState_validators + 8)(%rbx), %rdx
-    call    lantern_block_scratch
+    BLOCK_SCRATCH_SIZE
     mov     (%r13), %rcx
     mov     %rcx, S8(%rsp)
     cmp     %rax, %rcx
@@ -1057,9 +1155,9 @@ SPEC_FUNCTION process_block
     BLOCK_STEP
 .endif
 8:  xor     %eax, %eax
-7:  LEAVE 16
+7:  LEAVE 64
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 16
+    LEAVE 64
 SPEC_END process_block
 
 /* ---------------------------------------------------------------- Slots */
@@ -1331,7 +1429,7 @@ SPEC_END verify_block_signature
  * S7 block, S8 scratch size. Locals: L valid, L+8 state root (32).
  */
 SPEC_FUNCTION state_transition
-    ENTER 48
+    ENTER 64
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1356,11 +1454,15 @@ SPEC_FUNCTION state_transition
     call    lantern_slots_room
     test    %rax, %rax
     jnz     7f
+.if FORK >= FORK_ELECTRA
     imul    $MAX_PENDING_DEPOSITS_PER_EPOCH, %rdx, %rdx # the block's scratch, with every validator they may add
     add     (BeaconState_validators + 8)(%rbx), %rdx
+.else
+    mov     (BeaconState_validators + 8)(%rbx), %rdx
+.endif
     mov     S7(%rsp), %rax
     PART    %rsi, %rcx, %rax, BeaconBlock_body
-    call    lantern_block_scratch
+    BLOCK_SCRATCH_SIZE
     cmp     %rax, (%r14)
     jb      9f
     cmpq    $0, 16(%r12)                    # slots_done and a state at the block's slot: no process_slots
@@ -1442,7 +1544,7 @@ SPEC_FUNCTION state_transition
     jmp     8f
 2:  movq    $LANTERN_INVALID_STATE_ROOT, (%r15)
 8:  xor     %eax, %eax
-7:  LEAVE 48
+7:  LEAVE 64
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 48
+    LEAVE 64
 SPEC_END state_transition

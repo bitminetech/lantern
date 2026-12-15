@@ -5765,10 +5765,10 @@ SPEC_END node_produce_bid
 .set PBL_MESSAGE, 120                           /* its message's bytes */
 .set PBL_HEADER, 128                            /* its header's bytes and their count */
 .set PBL_HEADER_LEN, 136
-.set PBL_COMMITMENTS, 152                       /* its commitments' bytes and their count (deneb) */
-.set PBL_COMMITMENTS_LEN, 160
-.set PBL_REQUESTS, 168                          /* its requests' bytes and their count (electra) */
-.set PBL_REQUESTS_LEN, 176
+.set PBL_COMMITMENTS, 144                       /* its commitments' bytes and their count (deneb) */
+.set PBL_COMMITMENTS_LEN, 152
+.set PBL_REQUESTS, 160                          /* its requests' bytes and their count (electra) */
+.set PBL_REQUESTS_LEN, 168
 .if FORK >= FORK_CAPELLA && FORK <= FORK_FULU
 .set PB_STANDIN_ROOM, (EPP_FIXED + MAX_EXTRA_DATA_BYTES + 44 * MAX_WITHDRAWALS_PER_PAYLOAD + 7) & ~7
 .set PB_SWEEP, SWEEP_BYTES                      /* the ExpectedWithdrawals, and the scratch of get_expected_withdrawals */
@@ -5865,42 +5865,33 @@ LOCAL_FUNCTION lantern_produce_choice
 END_FUNCTION lantern_produce_choice
 
 /*
- * The parts of the winning bid at PBL_BID of the locals x0: its message, header, from deneb
- * its commitments, from electra its requests (lantern_node_produce_bid checked its offsets).
- * Uses x9-x14.
+ * Split a validated SignedBuilderBid. Absent fields start at the end of
+ * the message. All returned offsets are relative to the signed bid.
  */
 LOCAL_FUNCTION lantern_produce_bid_parts
     UNWIND_END_PROLOGUE
-    ldr     x9, [x0, #PBL_BID]
-    ldr     x10, [x9, #8]
-    add     x10, x9, x10                    /* the bid's bytes and their end */
-    ldr     x11, [x9, #16]
-    add     x11, x10, x11
-    ldr     w12, [x10]
-    add     x10, x10, x12                   /* the message */
-    str     x10, [x0, #PBL_MESSAGE]
-    ldr     w12, [x10]
-    add     x12, x10, x12                   /* the header: to the commitments, else to the end */
-.if FORK >= FORK_DENEB
-    ldr     w13, [x10, #4]
-    add     x13, x10, x13
-.if FORK >= FORK_ELECTRA
-    ldr     w14, [x10, #8]
-    add     x14, x10, x14
-.else
-    mov     x14, x11
-.endif
-    sub     x9, x14, x13
-    stp     x13, x9, [x0, #PBL_COMMITMENTS]
-.if FORK >= FORK_ELECTRA
-    sub     x9, x11, x14
-    stp     x14, x9, [x0, #PBL_REQUESTS]
-.endif
-    sub     x9, x13, x12
-.else
-    sub     x9, x11, x12
-.endif
-    stp     x12, x9, [x0, #PBL_HEADER]
+    /* Message and variable fields relative to the signed bid. */
+    ldr     x12, [x0]
+    ldr     x11, [x0, #8]
+    ldr     x14, [x0, #16]
+    ldr     x13, [x0, #24]
+    ldr     x10, [x0, #32]
+    mov     x15, x14
+    sub     x15, x15, x11
+    mov     x9, x13
+    sub     x9, x9, x14
+    add     x11, x11, x12
+    add     x14, x14, x12
+    add     x13, x13, x12
+    sub     x10, x10, x13
+    str     x12, [x1, #0]
+    str     x11, [x1, #8]
+    str     x15, [x1, #16]
+    str     x14, [x1, #24]
+    str     x9, [x1, #32]
+    str     x13, [x1, #40]
+    str     x10, [x1, #48]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_produce_bid_parts
 
@@ -6258,8 +6249,47 @@ SPEC_FUNCTION node_produce_block
     cbz     x0, 51f
     ldr     x9, [x21, #40]
     str     x9, [sp, #(L + PBL_BID)]
-    add     x0, sp, #L
+    /* Expand the checked SSZ offsets at L+184 and save the byte base at L+224. */
+    ldr     x10, [x9, #8]
+    add     x10, x9, x10
+    str     x10, [sp, #(L + 224)]
+    ldr     x11, [x9, #16]
+    str     x11, [sp, #(L + 216)]
+    ldr     w12, [x10]
+    str     x12, [sp, #(L + 184)]
+    add     x10, x10, x12
+    sub     x11, x11, x12
+    ldr     w12, [x10, #0]
+    str     x12, [sp, #(L + 192)]
+.if FORK >= FORK_DENEB
+    ldr     w12, [x10, #4]
+    str     x12, [sp, #(L + 200)]
+.else
+    str     x11, [sp, #(L + 200)]
+.endif
+.if FORK >= FORK_ELECTRA
+    ldr     w12, [x10, #8]
+    str     x12, [sp, #(L + 208)]
+.else
+    str     x11, [sp, #(L + 208)]
+.endif
+    add     x0, sp, #(L + 184)
+    add     x1, sp, #(L + PBL_MESSAGE)
     bl      lantern_produce_bid_parts
+    /* Only this caller turns relative offsets into stack-local pointers. */
+    ldr     x10, [sp, #(L + 224)]
+    ldr     x9, [sp, #(L + PBL_MESSAGE)]
+    add     x9, x9, x10
+    str     x9, [sp, #(L + PBL_MESSAGE)]
+    ldr     x9, [sp, #(L + PBL_HEADER)]
+    add     x9, x9, x10
+    str     x9, [sp, #(L + PBL_HEADER)]
+    ldr     x9, [sp, #(L + PBL_COMMITMENTS)]
+    add     x9, x9, x10
+    str     x9, [sp, #(L + PBL_COMMITMENTS)]
+    ldr     x9, [sp, #(L + PBL_REQUESTS)]
+    add     x9, x9, x10
+    str     x9, [sp, #(L + PBL_REQUESTS)]
     add     x0, sp, #L
     bl      lantern_produce_standin
     cmp     x0, #LANTERN_BUFFER_TOO_SMALL
