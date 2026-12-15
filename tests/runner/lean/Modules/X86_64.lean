@@ -51,6 +51,7 @@ import LanternModels.X86_64.lantern_db_sizeImage
 import LanternModels.X86_64.lantern_db_wordImage
 import LanternModels.X86_64.lantern_decrease_balanceImage
 import LanternModels.X86_64.lantern_deposit_tree_rootImage
+import LanternModels.X86_64.lantern_e1_abi_checkImage
 import LanternModels.X86_64.lantern_e1_closeImage
 import LanternModels.X86_64.lantern_e1_hash2Image
 import LanternModels.X86_64.lantern_e1_hexImage
@@ -327,6 +328,15 @@ import LanternProofs.X86_64.lantern_db_size.Replay
 import LanternProofs.X86_64.lantern_db_word.Equal
 import LanternProofs.X86_64.lantern_decrease_balance.Equal
 import LanternProofs.X86_64.lantern_deposit_tree_root.Equal
+import LanternProofs.X86_64.lantern_e1_abi_check.Body
+import LanternProofs.X86_64.lantern_e1_abi_check.Equal
+import LanternProofs.X86_64.lantern_e1_abi_check.Execution
+import LanternProofs.X86_64.lantern_e1_abi_check.Groups
+import LanternProofs.X86_64.lantern_e1_abi_check.Loop
+import LanternProofs.X86_64.lantern_e1_abi_check.Replay
+import LanternProofs.X86_64.lantern_e1_abi_check.Setup
+import LanternProofs.X86_64.lantern_e1_abi_check.Steps
+import LanternProofs.X86_64.lantern_e1_abi_check.Witness
 import LanternProofs.X86_64.lantern_e1_close.Equal
 import LanternProofs.X86_64.lantern_e1_hash2.Equal
 import LanternProofs.X86_64.lantern_e1_hex.Body

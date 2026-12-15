@@ -51,6 +51,7 @@ import LanternModels.RISCV64.lantern_db_sizeImage
 import LanternModels.RISCV64.lantern_db_wordImage
 import LanternModels.RISCV64.lantern_decrease_balanceImage
 import LanternModels.RISCV64.lantern_deposit_tree_rootImage
+import LanternModels.RISCV64.lantern_e1_abi_checkImage
 import LanternModels.RISCV64.lantern_e1_closeImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
 import LanternModels.RISCV64.lantern_e1_hexImage
@@ -454,6 +455,17 @@ import LanternProofs.RISCV64.lantern_deposit_tree_root.Copy
 import LanternProofs.RISCV64.lantern_deposit_tree_root.E1Call
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Equal
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Steps
+import LanternProofs.RISCV64.lantern_e1_abi_check.Body
+import LanternProofs.RISCV64.lantern_e1_abi_check.Equal
+import LanternProofs.RISCV64.lantern_e1_abi_check.Execution
+import LanternProofs.RISCV64.lantern_e1_abi_check.Fetch
+import LanternProofs.RISCV64.lantern_e1_abi_check.Groups
+import LanternProofs.RISCV64.lantern_e1_abi_check.Loop
+import LanternProofs.RISCV64.lantern_e1_abi_check.Replay
+import LanternProofs.RISCV64.lantern_e1_abi_check.Retire
+import LanternProofs.RISCV64.lantern_e1_abi_check.Setup
+import LanternProofs.RISCV64.lantern_e1_abi_check.Steps
+import LanternProofs.RISCV64.lantern_e1_abi_check.Witness
 import LanternProofs.RISCV64.lantern_e1_close.Equal
 import LanternProofs.RISCV64.lantern_e1_hash2.Equal
 import LanternProofs.RISCV64.lantern_e1_hex.Body

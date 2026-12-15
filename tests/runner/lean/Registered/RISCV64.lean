@@ -174,6 +174,8 @@ import Registered.RISCV64.lantern_compute_columns_for_custody_group.Statement
 import Registered.RISCV64.lantern_compute_columns_for_custody_group.Axioms
 import Registered.RISCV64.lantern_update_next_withdrawal_validator_index.Statement
 import Registered.RISCV64.lantern_update_next_withdrawal_validator_index.Axioms
+import Registered.RISCV64.lantern_e1_abi_check.Statement
+import Registered.RISCV64.lantern_e1_abi_check.Axioms
 import Registered.RISCV64.lantern_e1_close.Statement
 import Registered.RISCV64.lantern_e1_close.Axioms
 import Registered.RISCV64.lantern_e1_hash2.Statement

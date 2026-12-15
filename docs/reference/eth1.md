@@ -426,24 +426,33 @@ Whether 576 bytes of a DepositEvent's data have the ABI layout of its five byte 
 ### Signature
 
 ```
-lantern_e1_abi_check(data) -> flag
+lantern_e1_abi_check(data, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `data` | input | 576 bytes: the log's data |
+| `data` | input | 576 bytes of public event data |
+| `out` | output | u64 passed by address |
+
+### Returns
+
+- `LANTERN_OK` after writing the result, including when the event is malformed.
 
 ### Function does
 
-- Returns 1 when the bytes match the expected ABI words but in the values (pubkey at 192, withdrawal credentials at 288, amount at 352, signature at 416, index at 544), else 0.
+- Checks the five big-endian ABI offsets and field lengths defined by ETHLIB's `DEPOSIT_EVENT_FIELDS`. Requires zero padding after the public key, amount and index.
+- Writes 1 when these checks pass and 0 otherwise. The five values begin at offsets 192, 288, 352, 416 and 544 respectively.
+
+### Caller must
+
+- Provide 576 readable bytes at `data` and 8 writable bytes at `out`. Both regions must be 8-byte aligned, non-wrapping and disjoint.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Inspects the five field values or writes outside `out`.
+- Calls another function or makes an OS call.
 
 ### Limits
 
@@ -454,8 +463,7 @@ lantern_e1_abi_check(data) -> flag
 - Role: L0.
 - Symbol: `lantern_e1_abi_check`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x13; rax, rcx, rdx, r8; a0, t0 to t4.
-- Argument order: `data`.
+- Argument order: `data`, `out`.
 
 ## Function `lantern_e1_close`
 

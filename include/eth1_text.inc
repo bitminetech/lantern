@@ -108,37 +108,6 @@ e1_n_data_end:
 .if e1_n_data_end - e1_n_data != e1_n_data_len
 .error "the length of e1_n_data is wrong"
 .endif
-/* The 576 bytes of the deposit contract's DepositEvent data: the five offsets and lengths, the values zero. */
-e1_abi:
-    .space  31
-    .byte   0xa0
-    .space  30
-    .byte   0x01, 0x00
-    .space  30
-    .byte   0x01, 0x40
-    .space  30
-    .byte   0x01, 0x80
-    .space  30
-    .byte   0x02, 0x00
-    .space  31
-    .byte   0x30
-    .space  64
-    .space  31
-    .byte   0x20
-    .space  32
-    .space  31
-    .byte   0x08
-    .space  32
-    .space  31
-    .byte   0x60
-    .space  96
-    .space  31
-    .byte   0x08
-    .space  32
-e1_abi_end:
-.if e1_abi_end - e1_abi != 576
-.error "the length of e1_abi is wrong"
-.endif
 /* The DepositEvent topic: keccak256 of DepositEvent(bytes,bytes,bytes,bytes,bytes). */
 e1_topic:
     .byte   0x64, 0x9b, 0xbc, 0x62, 0xd0, 0xe3, 0x13, 0x42, 0xaf, 0xea, 0x4e, 0x5c, 0xd8, 0x2d, 0x40, 0x49

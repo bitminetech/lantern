@@ -494,9 +494,10 @@ FUNCTION lantern_eth1_deposit_logs
     test    $16, %r15
     jnz     91f
     mov     %rdi, S8(%rsp)
-    lea     (L + 32)(%rsp), %rdi            # the contract's encoding: the bytes of e1_abi but the values
+    lea     (L + 32)(%rsp), %rdi            # the 576 bytes of event data
+    lea     L(%rsp), %rsi                   # the topic scratch is dead
     call    lantern_e1_abi_check
-    test    %eax, %eax
+    cmpq    $0, L(%rsp)
     jz      91f
     lea     Eth1Deposit__mem(%r13), %rax
     cmp     %r14, %rax
@@ -548,44 +549,55 @@ FUNCTION lantern_eth1_deposit_logs
     LEAVE 608
 END_FUNCTION lantern_eth1_deposit_logs
 
-/*
- * eax = 1 when the 576 bytes at rdi are e1_abi but in the values (pubkey 192, withdrawal
- * credentials 288, amount 352, signature 416, index 544), else 0. Uses rcx, rdx, r8.
- */
+/* Check the fixed ABI words and zero padding of a DepositEvent. Each
+ * nonzero difference contributes a set bit. Skip the five value spans. */
 LOCAL_FUNCTION lantern_e1_abi_check
     UNWIND_END_PROLOGUE
-    lea     e1_abi(%rip), %r8
     xor     %ecx, %ecx
-1:  cmp     $576, %ecx
-    jae     8f
-    cmp     $192, %ecx                      # the value ranges are skipped
-    jb      3f
-    cmp     $240, %ecx
-    jb      2f
-    cmp     $288, %ecx
-    jb      3f
-    cmp     $320, %ecx
-    jb      2f
-    cmp     $352, %ecx
-    jb      3f
-    cmp     $360, %ecx
-    jb      2f
-    cmp     $416, %ecx
-    jb      3f
-    cmp     $512, %ecx
-    jb      2f
-    cmp     $544, %ecx
-    jb      3f
-    cmp     $552, %ecx
-    jb      2f
-3:  movzbl  (%rdi,%rcx), %edx
-    cmp     (%r8,%rcx), %dl
-    jne     9f
-2:  inc     %ecx
-    jmp     1b
-8:  mov     $1, %eax
-    ret
-9:  xor     %eax, %eax
+.macro E1_CHECK_WORD off, expected=0
+    mov     \off(%rdi), %rax
+.if \expected
+    movabs  $(\expected << 48), %rdx
+    sub     %rdx, %rax
+.endif
+    or      %rax, %rcx
+.endm
+
+/* The low two bytes of each big-endian word appear in the high
+ * sixteen bits of its last little-endian load. */
+.macro E1_ABI_UINT off, expected
+    E1_CHECK_WORD \off
+    E1_CHECK_WORD (\off + 8)
+    E1_CHECK_WORD (\off + 16)
+    E1_CHECK_WORD (\off + 24), \expected
+.endm
+    E1_ABI_UINT 0, 0xa000
+    E1_ABI_UINT 32, 0x0001
+    E1_ABI_UINT 64, 0x4001
+    E1_ABI_UINT 96, 0x8001
+    E1_ABI_UINT 128, 0x0002
+    E1_ABI_UINT 160, 0x3000
+    E1_CHECK_WORD 240
+    E1_CHECK_WORD 248
+    E1_ABI_UINT 256, 0x2000
+    E1_ABI_UINT 320, 0x0800
+    E1_CHECK_WORD 360
+    E1_CHECK_WORD 368
+    E1_CHECK_WORD 376
+    E1_ABI_UINT 384, 0x6000
+    E1_ABI_UINT 512, 0x0800
+    E1_CHECK_WORD 552
+    E1_CHECK_WORD 560
+    E1_CHECK_WORD 568
+.purgem E1_ABI_UINT
+.purgem E1_CHECK_WORD
+
+    xor     %edx, %edx
+    cmp     $0, %rcx
+    jne     1f
+    add     $1, %rdx
+1:  mov     %rdx, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_e1_abi_check
 

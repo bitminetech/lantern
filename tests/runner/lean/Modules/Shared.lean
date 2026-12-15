@@ -55,6 +55,7 @@ import LanternReference.DbSize
 import LanternReference.DbWord
 import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
+import LanternReference.E1AbiCheck
 import LanternReference.E1Close
 import LanternReference.E1Hash2
 import LanternReference.E1Hex
@@ -214,6 +215,7 @@ import LanternProofs.Baseline
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
+import LanternProofs.E1AbiCheckStores
 import LanternProofs.E1HexStores
 import LanternProofs.E1QtyStores
 import LanternProofs.GenesisSize.Arithmetic
