@@ -41,6 +41,10 @@ node-el-hash.exe
 node-payload-retry.exe
 node-new-block.exe
 app-line-hex.exe
+app-line-u64.exe
+produce-copy-bits.exe
+node-engine-consume.exe
+node-out-consume.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -146,6 +150,10 @@ node-el-hash-*.bin
 node-payload-retry-*.bin
 node-new-block-*.bin
 app-line-hex-*.bin
+app-line-u64-*.bin
+produce-copy-bits-*.bin
+node-engine-consume-*.bin
+node-out-consume-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -265,6 +273,10 @@ node-el-hash-bindings.jsonl
 node-payload-retry-bindings.jsonl
 node-new-block-bindings.jsonl
 app-line-hex-bindings.jsonl
+app-line-u64-bindings.jsonl
+produce-copy-bits-bindings.jsonl
+node-engine-consume-bindings.jsonl
+node-out-consume-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

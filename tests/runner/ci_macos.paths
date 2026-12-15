@@ -35,6 +35,10 @@ node-el-hash-bindings.jsonl
 node-payload-retry-bindings.jsonl
 node-new-block-bindings.jsonl
 app-line-hex-bindings.jsonl
+app-line-u64-bindings.jsonl
+produce-copy-bits-bindings.jsonl
+node-engine-consume-bindings.jsonl
+node-out-consume-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

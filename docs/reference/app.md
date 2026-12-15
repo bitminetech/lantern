@@ -3715,34 +3715,54 @@ Adds a decimal number to the log line.
 ### Signature
 
 ```
-lantern_app_line_u64(value)
+lantern_app_line_u64(value, line) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `value` | input | u64 in a register |
+| `value` | input | pointer to a u64 |
+| `line` | state | u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` even when the decimal text is truncated or the line is full.
+
+### Caller must
+
+- Pass separate, 8-byte aligned, nonwrapping ranges of 8 readable bytes and 520 readable and writable bytes. The current length must be at most 512.
+- The App lends its log ByteList from the length word and stores the input in the last word of `APP_TMP`. Both values and all addresses are public.
 
 ### Function does
 
-- The decimal digits of `value` join the log line.
+- Append the longest prefix of the unsigned decimal representation that fits in the remaining payload. Zero prints as `0`. All other numbers have no leading zeros.
+- Update the length and preserve every payload byte outside the append.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- At most 20 decimal digits.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_line_u64`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `value`.
+- Registers it changes include x0, x9 to x15 and flags on ARM64, rax, rcx, rdx, rdi, r8, r9 and flags on x86-64, and a0 and t0 to t6 on RISC-V.
+- Argument order: `value`, `line`.
+
+### Reference
+
+- [ETHLIB JSON integer rendering and bounded append](../../lean/Reference/LanternReference/AppLineU64.lean)
+
+### Proofs
+
+- `equal` covers the append, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_u64/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_u64/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_u64/Statement.lean).
 
 ## Function `lantern_app_log_work`
 

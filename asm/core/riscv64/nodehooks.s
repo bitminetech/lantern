@@ -8559,7 +8559,10 @@ LOCAL_FUNCTION lantern_produce_attestations
     addi    a1, a1, PB_ATT_COMMITTEE
     addi    a0, s9, 228
     ZERO_SPAN a0, a1, (L + 32)
-    sd      zero, (L + 16)(sp)              # the bits' cursor
+    addi    t0, s9, PB_ATT_FIXED
+    andi    t0, t0, 7                      # include the prefix before the bitlist in the cursor
+    slli    t0, t0, 3
+    sd      t0, (L + 16)(sp)
 .if FORK >= FORK_ELECTRA
     sd      zero, (L + 24)(sp)              # each committee in order: its aggregate of the data
 61: ld      t0, (L + 24)(sp)
@@ -8601,10 +8604,11 @@ LOCAL_FUNCTION lantern_produce_attestations
     beq     a0, t0, 97f
     bnez    a0, 96f
     mv      a1, s1
-63: addi    a0, s9, (228 + PB_COMMITTEE_BITS)  # its bits at the cursor
-    ld      a2, (L + 16)(sp)
+63: mv      a0, a1
+    addi    a1, s9, PB_ATT_FIXED
+    andi    a1, a1, -8
+    addi    a2, sp, (L + 16)
     call    lantern_produce_copy_bits
-    sd      a0, (L + 16)(sp)
     j       66f
 65: addi    s1, s1, 1
     j       62b
@@ -8613,13 +8617,17 @@ LOCAL_FUNCTION lantern_produce_attestations
     sd      t0, (L + 24)(sp)
     j       61b
 .else
-    addi    a0, s9, 228
-    mv      a1, s6
-    li      a2, 0
+    mv      a0, s6
+    addi    a1, s9, PB_ATT_FIXED
+    andi    a1, a1, -8
+    addi    a2, sp, (L + 16)
     call    lantern_produce_copy_bits
-    sd      a0, (L + 16)(sp)
 .endif
 7:  ld      t0, (L + 16)(sp)                # the end bit
+    addi    t1, s9, PB_ATT_FIXED
+    andi    t1, t1, 7
+    slli    t1, t1, 3
+    sub     t0, t0, t1
     addi    t1, s9, PB_ATT_FIXED
     srli    t2, t0, 3
     add     t2, t1, t2
@@ -8683,33 +8691,38 @@ LOCAL_FUNCTION lantern_produce_att_bits
     .option pop
 END_FUNCTION lantern_produce_att_bits
 
-/* (bits a0, aggregate a1, cursor a2) -> a0: the aggregate's length bits set at bit a2 of a0 on; the cursor after them. Uses a3, t0-t4. */
+/* (aggregate, bits, cursor) -> status. OR the declared bits into the
+ * aligned buffer, then advance the bit index by the aggregate length. */
 LOCAL_FUNCTION lantern_produce_copy_bits
     UNWIND_END_PROLOGUE
-    ld      t0, DraftAggregate_length(a1)
-    addi    t1, a1, DraftAggregate_bits
+    .option push
+    .option norvc
+    ld      t0, DraftAggregate_length(a0)
+    ld      t1, 0(a2)
+    addi    a0, a0, DraftAggregate_bits
     li      t2, 0
 1:  bgeu    t2, t0, 2f
     srli    t3, t2, 3
-    add     t3, t1, t3
+    add     t3, a0, t3
     lbu     t3, 0(t3)
     andi    t4, t2, 7
     srl     t3, t3, t4
     andi    t3, t3, 1
-    beqz    t3, 3f
-    add     t3, a2, t2                      # its bit at the cursor
-    srli    t4, t3, 3
-    add     t4, a0, t4
-    andi    t3, t3, 7
-    li      a3, 1
-    sll     a3, a3, t3
-    lbu     t3, 0(t4)
-    or      t3, t3, a3
-    sb      t3, 0(t4)
-3:  addi    t2, t2, 1
-    j       1b
-2:  add     a0, a2, t0
+    add     t4, t1, t2
+    srli    t5, t4, 3
+    add     t5, a1, t5
+    andi    t4, t4, 7
+    sll     t3, t3, t4
+    lbu     t4, 0(t5)
+    or      t3, t3, t4
+    sb      t3, 0(t5)
+    addi    t2, t2, 1
+    bne     t2, zero, 1b
+2:  add     t1, t1, t0
+    sd      t1, 0(a2)
+    li      a0, LANTERN_OK
     ret
+    .option pop
 END_FUNCTION lantern_produce_copy_bits
 
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU

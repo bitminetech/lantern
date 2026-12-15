@@ -23,6 +23,7 @@ import LanternReference.AppLinePath
 import LanternReference.AppLineStart
 import LanternReference.AppLineText
 import LanternReference.AppLineTo
+import LanternReference.AppLineU64
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber
@@ -154,6 +155,7 @@ import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
 import LanternReference.NodeElHash
+import LanternReference.NodeEngineConsume
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period
@@ -175,6 +177,7 @@ import LanternReference.NodeNewBlock
 import LanternReference.NodeNewCheckpoint
 import LanternReference.NodeNextPeer
 import LanternReference.NodeOpFork
+import LanternReference.NodeOutConsume
 import LanternReference.NodeOutCount
 import LanternReference.NodeP2pLeft
 import LanternReference.NodePayloadParent
@@ -209,6 +212,7 @@ import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts
+import LanternReference.ProduceCopyBits
 import LanternReference.ProduceDiffer
 import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom

@@ -6051,40 +6051,78 @@ lantern_node_end_stream(entry)
 
 ## Function `lantern_node_engine_consume`
 
-Drops bytes from the front of engine_in.
+Remove the consumed response bytes from the engine input queue.
 
 ### Signature
 
 ```
-lantern_node_engine_consume(list, n)
+lantern_node_engine_consume(list, amount) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `list` | state | ByteList: `engine_in` |
-| `n` | input | u64 in a register |
+| `list` | state | pointer to the `engine_in` ByteList |
+| `amount` | input | pointer to a little-endian u64 byte count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Keep both buffers valid, separate, synchronized and 8-byte aligned. The amount is readable.
+  The queue header and occupied payload are readable and writable. Both ranges must fit in
+  the address space. Keep writable bytes separate from code and the return address.
+- The byte count must be at most the current payload length.
+- The addresses, payload length and requested count are public. `lantern_node_engine_read` passes the
+  address of the count on its stack.
 
 ### Function does
 
-- The first `n` bytes leave the ByteList.
+- Drop exactly the requested number of bytes from the beginning of the payload.
+- Store the remaining byte count at offset 16. Move the retained suffix to offset 24
+  in increasing address order, preserving the original suffix even when the ranges overlap.
+  The first 16 bytes of the header and all bytes beyond the new logical end stay unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Retains a pointer or writes outside the length word and retained payload.
+
+### Effects
+
+- No ownership transfer or external effects.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- The instruction bound is `16 + 6*r` for `r` retained bytes.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_engine_consume`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `list`, `n`.
+- Argument order: `list`, `amount`. The status register is x0, rax or a0.
+- Integer registers changed are x0, x2, x9, x10, x12 on ARM64, rax, rcx, rdx, rdi, r8 on x86-64 and a0, a2, t0, t1, t3 on RISC-V.
+
+### Reference
+
+- [`NodeEngineConsume.spec`](../../lean/Reference/LanternReference/NodeEngineConsume.lean) uses pinned
+  [ETHLIB readBytes](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Bytes.lean)
+  for the suffix and ETHLIB little-endian decoding for lengths. Lantern defines the queue layout.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_engine_consume/Statement.lean),
+  [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_engine_consume/Statement.lean) and
+  [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_engine_consume/Statement.lean)
+  cover status, return, memory, trace, stack, effects and termination. The loader supplies the
+  linked instructions and ISA profile. The caller establishes the buffer invariants.
+- [Linked checks](../../tests/runner/check_node_engine_consume_linked.py) verify both calls and argument setups.
+  [Vectors](../../tests/runner/node_engine_consume.c) cover empty, partial, complete and overlapping moves at byte lengths up to 2,048.
 
 ## Function `lantern_node_engine_failed`
 
@@ -9169,39 +9207,81 @@ lantern_node_out(bytes) -> event
 
 ## Function `lantern_node_out_consume`
 
-Drops the queued libp2p events that libp2p took.
+Remove the prefix of outgoing events taken by libp2p.
 
 ### Signature
 
 ```
-lantern_node_out_consume(count)
+lantern_node_out_consume(list, amount) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `count` | input | u64 in a register |
+| `list` | state | pointer to the `p2p_out` ByteList |
+| `amount` | input | pointer to a little-endian u64 event count |
+
+### Returns
+
+- Returns `LANTERN_OK` (0).
+
+### Caller must
+
+- Keep both buffers valid, separate, synchronized and 8-byte aligned. The amount is readable.
+  The queue header and occupied payload are readable and writable. Both ranges must fit in
+  the address space. Keep writable bytes separate from code and the return address.
+- The payload consists of complete events. Each event starts at an aligned address
+  and includes at least its eight-byte length word. Event lengths are public.
+- The addresses, payload length and requested count are public. `lantern_node_step` passes the
+  address of the count on its stack.
 
 ### Function does
 
-- Drops the first `count` queued libp2p events; the rest move to the front.
+- Read the inclusive little-endian length word of each event up to the requested
+  count or the end of the queue, whichever comes first. A request larger than the
+  event count empties the queue.
+- Store the remaining byte count at offset 16. Move the retained suffix to offset 24
+  in increasing address order, preserving the original suffix even when the ranges overlap.
+  The first 16 bytes of the header and all bytes beyond the new logical end stay unchanged.
 
 ### Function never
 
-- Makes an OS call.
+- Calls another function or makes an OS call.
+- Retains a pointer or writes outside the length word and retained payload.
+
+### Effects
+
+- No ownership transfer or external effects.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 32 bytes on ARM64, 16 bytes on RISC-V.
+- The instruction bound is `16 + 9*t + 6*r` for `r` retained bytes and `t` the number of events removed.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_out_consume`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `count`.
+- Argument order: `list`, `amount`. The status register is x0, rax or a0.
+- Integer registers changed are x0, x2, x9 to x12 on ARM64, rax, rcx, rdx, rdi, r8 on x86-64 and a0, a2, t0 to t3 on RISC-V.
+
+### Reference
+
+- [`NodeOutConsume.spec`](../../lean/Reference/LanternReference/NodeOutConsume.lean) uses pinned
+  [ETHLIB readBytes](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Bytes.lean)
+  for the suffix and ETHLIB little-endian decoding for lengths. Lantern defines the queue layout.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_out_consume/Statement.lean),
+  [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_out_consume/Statement.lean) and
+  [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_out_consume/Statement.lean)
+  cover status, return, memory, trace, stack, effects and termination. The loader supplies the
+  linked instructions and ISA profile. The caller establishes the buffer invariants.
+- [Linked checks](../../tests/runner/check_node_out_consume_linked.py) verify both calls and argument setups.
+  [Vectors](../../tests/runner/node_out_consume.c) cover zero to 32 varying-size events, partial and complete drains and requests up to the maximum u64.
 
 ## Function `lantern_node_out_count`
 
@@ -12805,31 +12885,39 @@ lantern_produce_contents(locals) -> flag
 
 ## Function `lantern_produce_copy_bits`
 
-Sets the bits of an aggregate in a bitlist.
+Merge one draft aggregate into the aggregation bits of an attestation.
 
 ### Signature
 
 ```
-lantern_produce_copy_bits(bits, aggregate, cursor) -> cursor
+lantern_produce_copy_bits(aggregate, bits, cursor) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bits` | state | the aggregation bits |
-| `aggregate` | input | a draft aggregate |
-| `cursor` | input | u64 in a register: a bit index |
+| `aggregate` | input | A 504-byte DraftAggregate |
+| `bits` | state | Packed bits, low bit first |
+| `cursor` | state | Pointer to a u64 bit index in `bits` |
+
+### Returns
+
+- `LANTERN_OK` after advancing the cursor by the aggregate length.
+
+### Caller must
+
+- Pass aligned, nonwrapping, pairwise disjoint ranges. Each pointer has 8-byte alignment. Keep the aggregate stable and both state buffers exclusively writable, apart from code and stack.
+- Supply a length at offset 136 of at most MAX_VALIDATORS_PER_COMMITTEE. The packed source begins at offset 152. Reserve at least ceil((cursor + length) / 8) bytes in `bits`.
+- The caller rounds the bitlist address down to an 8-byte boundary and includes the skipped bytes in the cursor. Bound cursor plus length by 56 plus MAX_COMMITTEES_PER_SLOT times MAX_VALIDATORS_PER_COMMITTEE. All inputs are public.
 
 ### Function does
 
-- Sets the aggregate's bits at bit `cursor` of `bits` on.
-- Returns the cursor after them.
+- OR each source bit into its position starting at the given bit index. Preserve every bit outside that interval, including padding and any preceding bytes. An empty aggregate leaves both values unchanged.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Calls another function, makes an OS call or retains a pointer.
 
 ### Limits
 
@@ -12840,8 +12928,16 @@ lantern_produce_copy_bits(bits, aggregate, cursor) -> cursor
 - Role: L0.
 - Symbol: `lantern_produce_copy_bits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x15; rax, rcx, r8; a0, a3, t0 to t4.
-- Argument order: `bits`, `aggregate`, `cursor`.
+- Argument order: `aggregate`, `bits`, `cursor`.
+
+### Reference
+
+- [ETHLIB SSZ bit unpacking](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Ssz/Codec/Deserialize.lean#L58) and the [draft layout and merge rule](../../lean/Reference/LanternReference/ProduceCopyBits.lean).
+
+### Proofs
+
+- The [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_produce_copy_bits/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_produce_copy_bits/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_produce_copy_bits/Statement.lean) statements cover the status, cursor, packed bytes, memory frame, access permissions, ABI, termination and traces.
+- [Linked checks](../../tests/runner/check_produce_copy_bits_linked.py) cover all fork copies and the call from `lantern_produce_attestations`. The [vectors](../../tests/generator/produce_copy_bits.py) exercise partial bytes, overlapping set bits and cursor boundaries.
 
 ## Function `lantern_produce_differ`
 

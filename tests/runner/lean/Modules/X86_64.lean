@@ -22,6 +22,7 @@ import LanternModels.X86_64.lantern_app_line_pathImage
 import LanternModels.X86_64.lantern_app_line_startImage
 import LanternModels.X86_64.lantern_app_line_textImage
 import LanternModels.X86_64.lantern_app_line_toImage
+import LanternModels.X86_64.lantern_app_line_u64Image
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
@@ -145,6 +146,7 @@ import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_column_countImage
 import LanternModels.X86_64.lantern_node_custodyImage
 import LanternModels.X86_64.lantern_node_el_hashImage
+import LanternModels.X86_64.lantern_node_engine_consumeImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_periodImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
@@ -163,6 +165,7 @@ import LanternModels.X86_64.lantern_node_new_blockImage
 import LanternModels.X86_64.lantern_node_new_checkpointImage
 import LanternModels.X86_64.lantern_node_next_peerImage
 import LanternModels.X86_64.lantern_node_op_forkImage
+import LanternModels.X86_64.lantern_node_out_consumeImage
 import LanternModels.X86_64.lantern_node_out_countImage
 import LanternModels.X86_64.lantern_node_p2p_leftImage
 import LanternModels.X86_64.lantern_node_payload_parentImage
@@ -193,6 +196,7 @@ import LanternModels.X86_64.lantern_process_randao_mixes_resetImage
 import LanternModels.X86_64.lantern_process_slashings_resetImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
 import LanternModels.X86_64.lantern_produce_bid_partsImage
+import LanternModels.X86_64.lantern_produce_copy_bitsImage
 import LanternModels.X86_64.lantern_produce_differImage
 import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
@@ -254,6 +258,8 @@ import LanternProofs.X86_64.AppLineText
 import LanternProofs.X86_64.AppLineText.Program
 import LanternProofs.X86_64.AppLineTo
 import LanternProofs.X86_64.AppLineTo.Program
+import LanternProofs.X86_64.AppLineU64
+import LanternProofs.X86_64.AppLineU64.Program
 import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
@@ -275,6 +281,8 @@ import LanternProofs.X86_64.NodeBlobsHeld
 import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeCustody
 import LanternProofs.X86_64.NodeElHash
+import LanternProofs.X86_64.NodeEngineConsume
+import LanternProofs.X86_64.NodeEngineConsume.Program
 import LanternProofs.X86_64.NodeEth1Period
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
@@ -282,6 +290,8 @@ import LanternProofs.X86_64.NodeFreeResponses
 import LanternProofs.X86_64.NodeNewBlock
 import LanternProofs.X86_64.NodeNewCheckpoint
 import LanternProofs.X86_64.NodeNextPeer
+import LanternProofs.X86_64.NodeOutConsume
+import LanternProofs.X86_64.NodeOutConsume.Program
 import LanternProofs.X86_64.NodeOutCount
 import LanternProofs.X86_64.NodeP2pLeft
 import LanternProofs.X86_64.NodePayloadParent
@@ -303,6 +313,8 @@ import LanternProofs.X86_64.ProcessEth1DataReset
 import LanternProofs.X86_64.ProcessRandaoMixesReset
 import LanternProofs.X86_64.ProcessSlashingsReset
 import LanternProofs.X86_64.ProduceAttBits
+import LanternProofs.X86_64.ProduceCopyBits
+import LanternProofs.X86_64.ProduceCopyBits.Program
 import LanternProofs.X86_64.ProduceInSlashing
 import LanternProofs.X86_64.ProduceRoom
 import LanternProofs.X86_64.PubkeyLookup
@@ -373,6 +385,7 @@ import LanternProofs.X86_64.lantern_app_line_path.Equal
 import LanternProofs.X86_64.lantern_app_line_start.Equal
 import LanternProofs.X86_64.lantern_app_line_text.Equal
 import LanternProofs.X86_64.lantern_app_line_to.Equal
+import LanternProofs.X86_64.lantern_app_line_u64.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal
 import LanternProofs.X86_64.lantern_app_number.Equal
@@ -619,6 +632,7 @@ import LanternProofs.X86_64.lantern_node_builders.Replay
 import LanternProofs.X86_64.lantern_node_column_count.Equal
 import LanternProofs.X86_64.lantern_node_custody.Equal
 import LanternProofs.X86_64.lantern_node_el_hash.Equal
+import LanternProofs.X86_64.lantern_node_engine_consume.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Execution
@@ -653,6 +667,7 @@ import LanternProofs.X86_64.lantern_node_new_block.Equal
 import LanternProofs.X86_64.lantern_node_new_checkpoint.Equal
 import LanternProofs.X86_64.lantern_node_next_peer.Equal
 import LanternProofs.X86_64.lantern_node_op_fork.Equal
+import LanternProofs.X86_64.lantern_node_out_consume.Equal
 import LanternProofs.X86_64.lantern_node_out_count.Equal
 import LanternProofs.X86_64.lantern_node_p2p_left.Equal
 import LanternProofs.X86_64.lantern_node_payload_parent.Equal
@@ -770,6 +785,7 @@ import LanternProofs.X86_64.lantern_produce_bid_parts.Offsets
 import LanternProofs.X86_64.lantern_produce_bid_parts.Replay
 import LanternProofs.X86_64.lantern_produce_bid_parts.Steps
 import LanternProofs.X86_64.lantern_produce_bid_parts.Witness
+import LanternProofs.X86_64.lantern_produce_copy_bits.Equal
 import LanternProofs.X86_64.lantern_produce_differ.Equal
 import LanternProofs.X86_64.lantern_produce_in_slashing.Equal
 import LanternProofs.X86_64.lantern_produce_room.Equal

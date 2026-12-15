@@ -8550,7 +8550,10 @@ LOCAL_FUNCTION lantern_produce_attestations
     add     $PB_ATT_COMMITTEE, %rsi
     lea     228(%r15), %rdi
     ZERO_SPAN %rdi, %rsi, (L + 32)
-    movq    $0, (L + 16)(%rsp)              # the bits' cursor
+    lea     PB_ATT_FIXED(%r15), %rax
+    and     $7, %eax                        # include the prefix before the bitlist in the cursor
+    shl     $3, %rax
+    mov     %rax, (L + 16)(%rsp)
 .if FORK >= FORK_ELECTRA
     movq    $0, (L + 24)(%rsp)              # each committee in order: its aggregate of the data
 61: cmpq    $MAX_COMMITTEES_PER_SLOT, (L + 24)(%rsp)
@@ -8587,26 +8590,36 @@ LOCAL_FUNCTION lantern_produce_attestations
     test    %rax, %rax
     jnz     96f
     mov     S10(%rsp), %rsi
-63: lea     (228 + PB_COMMITTEE_BITS)(%r15), %rdi  # its bits at the cursor
-    mov     (L + 16)(%rsp), %rdx
+63: mov     %rsi, %rdi
+    lea     PB_ATT_FIXED(%r15), %rsi
+    and     $-8, %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_produce_copy_bits
-    mov     %rax, (L + 16)(%rsp)
     jmp     66f
 65: incq    S10(%rsp)
     jmp     62b
 66: incq    (L + 24)(%rsp)
     jmp     61b
 .else
-    lea     228(%r15), %rdi
-    mov     S9(%rsp), %rsi
-    xor     %edx, %edx
+    mov     S9(%rsp), %rdi
+    lea     PB_ATT_FIXED(%r15), %rsi
+    and     $-8, %rsi
+    lea     (L + 16)(%rsp), %rdx
     call    lantern_produce_copy_bits
-    mov     %rax, (L + 16)(%rsp)
 .endif
 7:  mov     (L + 16)(%rsp), %rcx            # the end bit
     lea     PB_ATT_FIXED(%r15), %rdi
-    bts     %rcx, (%rdi)
-    shr     $3, %rcx
+    mov     %edi, %eax
+    and     $7, %eax
+    shl     $3, %rax
+    sub     %rax, %rcx
+    mov     %rcx, %rax
+    shr     $3, %rax
+    and     $7, %ecx
+    mov     $1, %edx
+    shl     %cl, %edx
+    or      %dl, (%rdi,%rax)
+    mov     %rax, %rcx
     lea     1(%rdi,%rcx), %r15
     incq    (L + 8)(%rsp)
     jmp     6b
@@ -8650,20 +8663,33 @@ LOCAL_FUNCTION lantern_produce_att_bits
     ret
 END_FUNCTION lantern_produce_att_bits
 
-/* (bits rdi, aggregate rsi, cursor rdx) -> rax: the aggregate's length bits set at bit rdx of rdi on; the cursor after them. Uses rcx, r8. */
+/* (aggregate, bits, cursor) -> status. OR the declared bits into the
+ * aligned buffer, then advance the bit index by the aggregate length. */
 LOCAL_FUNCTION lantern_produce_copy_bits
     UNWIND_END_PROLOGUE
-    mov     DraftAggregate_length(%rsi), %r8
-    xor     %ecx, %ecx
-1:  cmp     %r8, %rcx
+    mov     DraftAggregate_length(%rdi), %r8
+    mov     (%rdx), %r9
+    xor     %r10d, %r10d
+1:  cmp     %r8, %r10
     jae     2f
-    bt      %rcx, DraftAggregate_bits(%rsi)
-    jnc     3f
-    lea     (%rdx,%rcx), %rax
-    bts     %rax, (%rdi)
-3:  inc     %rcx
+    mov     %r10, %rax
+    shr     $3, %rax
+    movzbq  DraftAggregate_bits(%rdi,%rax), %rax
+    mov     %r10, %rcx
+    and     $7, %rcx
+    shr     %cl, %rax
+    and     $1, %rax
+    lea     (%r9,%r10), %rcx
+    mov     %rcx, %r11
+    shr     $3, %r11
+    and     $7, %rcx
+    shl     %cl, %rax
+    or      %al, (%rsi,%r11)
+    add     $1, %r10
     jmp     1b
-2:  lea     (%rdx,%r8), %rax
+2:  add     %r8, %r9
+    mov     %r9, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_produce_copy_bits
 

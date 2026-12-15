@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
+from check_app_line_u64_linked import SETUP as DECIMAL_SETUP
 from check_active_validator_indices_link import executable_mappings
 from check_get_seed_linked import function_image, sign_extend, signed_call
 from check_seen_size_linked import archive_object
@@ -77,6 +78,7 @@ def checked_caller(isa, read, caller, extent, leaf, log_u64, expected_skip):
     raw = read(caller, extent)
     before, after, update, log_arg = (bytes.fromhex(table[isa]) for table in
                                       (ARGUMENTS, RESUME, UPDATE, LOG_ARGUMENT))
+    log_arg += bytes.fromhex(DECIMAL_SETUP[isa])
     ac.require(raw.count(before) == 1, "expected one complete Store view and stack output setup")
     site = caller + raw.index(before) + len(before)
     resume = site + CALL_SIZE[isa]
