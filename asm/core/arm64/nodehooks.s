@@ -507,16 +507,21 @@ SPEC_FUNCTION node_block_header
 SPEC_END node_block_header
 
 /* (state, out): the previous_justified, current_justified and finalized checkpoints of the state. */
-SPEC_FUNCTION node_state_checkpoints
-    FRAME 16
-    str     x1, [sp, #16]
-    mov     x2, #(3 * 40)
-    mov     x9, x0
-    mov     x0, x1
-    ADDQ    x1, x9, BeaconState_previous_justified_checkpoint
-    bl      lantern_copy
-    mov     x0, #LANTERN_OK
-    UNFRAME 16
+/* The three adjacent Checkpoints occupy exactly fifteen aligned words.
+ * Inline the fixed-length copy. State and output do not overlap. */
+SPEC_LEAF node_state_checkpoints
+.if (BeaconState_current_justified_checkpoint - BeaconState_previous_justified_checkpoint) != 40
+    .error "non-contiguous justified checkpoints"
+.endif
+.if (BeaconState_finalized_checkpoint - BeaconState_previous_justified_checkpoint) != 80
+    .error "non-contiguous finalized checkpoint"
+.endif
+    add     x10, x0, #(BeaconState_previous_justified_checkpoint >> 12), lsl #12
+    .irp    pos, 0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112
+    ldr     x9, [x10, #((BeaconState_previous_justified_checkpoint & 4095) + \pos)]
+    str     x9, [x1, #\pos]
+    .endr
+    RETURN_OK
 SPEC_END node_state_checkpoints
 
 /*

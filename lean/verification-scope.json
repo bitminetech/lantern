@@ -3771,6 +3771,42 @@
           ]
         }
       },
+      "lantern_node_state_checkpoints": {
+        "contract": "Lantern.Reference.NodeStateCheckpoints",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_state_checkpoints.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_state_checkpoints.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_state_checkpoints.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_state_checkpoints.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_state_checkpoints.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_state_checkpoints.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_state_checkpoints.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_state_checkpoints.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_state_checkpoints.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_state_checkpoints.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_state_checkpoints.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_state_checkpoints.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_state_checkpoints.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_state_checkpoints.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_state_checkpoints.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_state_checkpoints.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_state_checkpoints.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_state_checkpoints.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_state_checkpoints.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_state_checkpoints.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_state_checkpoints.Equal"
+          ]
+        }
+      },
       "lantern_trie_hp": {
         "contract": "Lantern.Reference.TrieHp",
         "x86_64": {

@@ -168,6 +168,7 @@ import LanternModels.X86_64.lantern_node_seg_endImage
 import LanternModels.X86_64.lantern_node_servingImage
 import LanternModels.X86_64.lantern_node_side_endImage
 import LanternModels.X86_64.lantern_node_sizeImage
+import LanternModels.X86_64.lantern_node_state_checkpointsImage
 import LanternModels.X86_64.lantern_node_store_slotImage
 import LanternModels.X86_64.lantern_node_stream_listImage
 import LanternModels.X86_64.lantern_node_windowImage
@@ -261,6 +262,7 @@ import LanternProofs.X86_64.NodeRequestLimit
 import LanternProofs.X86_64.NodeRewardEntry
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeServing
+import LanternProofs.X86_64.NodeStateCheckpoints
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.NodeWindow
 import LanternProofs.X86_64.ProcessEth1DataReset
@@ -658,6 +660,7 @@ import LanternProofs.X86_64.lantern_node_size.Steps
 import LanternProofs.X86_64.lantern_node_size.Value
 import LanternProofs.X86_64.lantern_node_size.Variable
 import LanternProofs.X86_64.lantern_node_size.Widths
+import LanternProofs.X86_64.lantern_node_state_checkpoints.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Equal
 import LanternProofs.X86_64.lantern_node_store_slot.Model
 import LanternProofs.X86_64.lantern_node_store_slot.Placement
