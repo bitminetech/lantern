@@ -342,6 +342,8 @@ lantern_get_expected_withdrawals(state, scratch, out) -> status
 
 ### Function does
 
+- Appends each sweep’s entries directly to the accumulated output, leaving the earlier entries in place.
+
 - Capella and deneb: the validator sweep, with processed_partial_withdrawals_count 0.
 - Electra and fulu: the pending partial withdrawals, then the validator sweep.
 - Gloas: lantern_get_builder_withdrawals, the pending partial withdrawals, lantern_get_builders_sweep_withdrawals, then the validator sweep; `out` also holds processed_builder_withdrawals_count and processed_builders_sweep_count.
@@ -6109,24 +6111,33 @@ The list all = prior + new, for get_balance_after_withdrawals.
 ### Signature
 
 ```
-lantern_concat_withdrawals(all, prior, new)
+lantern_concat_withdrawals(prior, new, all) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `all` | output | `Withdrawals` value |
-| `prior` | input | `Withdrawals` value |
-| `new` | input | `Withdrawals` value |
+| `prior` | input | pointer to the first `Withdrawals` value |
+| `new` | input | pointer to the second `Withdrawals` value |
+| `all` | output | pointer to a fixed preset-sized `Withdrawals` buffer |
+
+### Returns
+
+- `LANTERN_OK` (unsigned u64 zero) on every admitted call.
 
 ### Caller must
 
-- `all` has room for the entries of both.
+- Supply 8-byte-aligned, non-wrapping ranges. Each input must be readable for its declared size. Its three little-endian u64 words give the byte size, the data offset (24), and the entry count. All 48-byte entries must fit. The inputs may overlap.
+- The sum of the counts must fit the ETHLIB preset limit `MAX_WITHDRAWALS_PER_PAYLOAD` (16 on mainnet, 4 on minimal).
+- Supply a separate output buffer of 792 bytes on mainnet or 216 bytes on minimal. The header and used entries must be writable. The output has no input capacity field.
+- Supply a core ABI entry frame, with stack separate from borrowed data and code separate from writable data.
 
 ### Function does
 
-- Writes the entries of `prior`, then those of `new`, into `all`.
+- Sets the size to the preset buffer size, the data offset to 24 and the length to the sum of the input counts.
+- Copies all 48 bytes of each entry in order, including padding. The decoded ETHLIB withdrawals are the array append used by the withdrawal sweeps. The unused tail is unchanged.
+- The addresses and control flow depend only on public arguments and counts. The instruction bound is 18 plus 16 per entry on x86-64 and 16 plus 16 per entry on ARM64 and RISC-V.
 
 ### Function never
 
@@ -6143,8 +6154,8 @@ lantern_concat_withdrawals(all, prior, new)
 - Role: L0.
 - Symbol: `lantern_concat_withdrawals`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x3, x9 to x12; rax, rcx, rdi, rsi, r8; a0 to a3, t0 to t3.
-- Argument order: `all`, `prior`, `new`.
+- It changes x0 and x9 through x14 on ARM64, rax, rcx, rdi and r8 on x86-64, and a0, a4, a5, t0, t1 and t2 on RISC-V.
+- Argument order: `prior`, `new`, `all`.
 
 ## Function `lantern_all_zero`
 

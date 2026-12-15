@@ -48,6 +48,7 @@ import LanternModels.RISCV64.lantern_compute_start_slot_at_epochImage
 import LanternModels.RISCV64.lantern_compute_subnet_for_blob_sidecarImage
 import LanternModels.RISCV64.lantern_compute_subnet_for_data_column_sidecarImage
 import LanternModels.RISCV64.lantern_compute_time_at_slotImage
+import LanternModels.RISCV64.lantern_concat_withdrawalsImage
 import LanternModels.RISCV64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.RISCV64.lantern_copyImage
@@ -259,6 +260,9 @@ import LanternProofs.RISCV64.CommitteeFind.Replay
 import LanternProofs.RISCV64.CommitteeFraction
 import LanternProofs.RISCV64.CommitteeFraction.Program
 import LanternProofs.RISCV64.CommitteeFraction.Replay
+import LanternProofs.RISCV64.ConcatWithdrawals
+import LanternProofs.RISCV64.ConcatWithdrawals.Program
+import LanternProofs.RISCV64.ConcatWithdrawals.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
 import LanternProofs.RISCV64.DbFind
@@ -575,6 +579,7 @@ import LanternProofs.RISCV64.lantern_compute_start_slot_at_epoch.Equal
 import LanternProofs.RISCV64.lantern_compute_subnet_for_blob_sidecar.Equal
 import LanternProofs.RISCV64.lantern_compute_subnet_for_data_column_sidecar.Equal
 import LanternProofs.RISCV64.lantern_compute_time_at_slot.Equal
+import LanternProofs.RISCV64.lantern_concat_withdrawals.Equal
 import LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.RISCV64.lantern_copy.Equal

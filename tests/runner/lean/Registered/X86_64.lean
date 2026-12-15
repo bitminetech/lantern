@@ -220,6 +220,8 @@ import Registered.X86_64.lantern_update_pending_partial_withdrawals.Statement
 import Registered.X86_64.lantern_update_pending_partial_withdrawals.Axioms
 import Registered.X86_64.lantern_update_builder_pending_withdrawals.Statement
 import Registered.X86_64.lantern_update_builder_pending_withdrawals.Axioms
+import Registered.X86_64.lantern_concat_withdrawals.Statement
+import Registered.X86_64.lantern_concat_withdrawals.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement

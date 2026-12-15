@@ -177,26 +177,73 @@ SPEC_LEAF get_balance_after_withdrawals
     ret
 SPEC_END get_balance_after_withdrawals
 
-/*
- * The list all = prior + new, for get_balance_after_withdrawals: rdi = all (a Withdrawals value),
- * rsi = prior, rdx = new. Uses rax, rcx, rdi, rsi, r8. A leaf.
- */
+/* Construct all = prior ++ new in a separate WLIST_BYTES buffer.
+ * Copy a complete Withdrawal at a time, including its layout padding. */
 LOCAL_FUNCTION lantern_concat_withdrawals
     UNWIND_END_PROLOGUE
-    movq    $LIST_FIXED, LIST_OFFSET(%rdi)
+    movq    $WLIST_BYTES, LIST_SIZE(%rdx)
+    movq    $LIST_FIXED, LIST_OFFSET(%rdx)
+    mov     LIST_COUNT(%rdi), %rcx
     mov     LIST_COUNT(%rsi), %rax
-    mov     LIST_COUNT(%rdx), %r8
-    lea     (%rax,%r8), %rcx
-    mov     %rcx, LIST_COUNT(%rdi)
+    add     %rcx, %rax
+    mov     %rax, LIST_COUNT(%rdx)
+    mov     %rdx, %r8
+    add     $LIST_FIXED, %r8
     add     $LIST_FIXED, %rdi
-    add     $LIST_FIXED, %rsi
-    imul    $(Withdrawal__mem / 8), %rax, %rcx
-    rep movsq
-    lea     LIST_FIXED(%rdx), %rsi
-    imul    $(Withdrawal__mem / 8), %r8, %rcx
-    rep movsq
-    ret
+    test    %rcx, %rcx
+    jz      2f
+1:  mov     0(%rdi), %rax
+    mov     %rax, 0(%r8)
+    mov     8(%rdi), %rax
+    mov     %rax, 8(%r8)
+    mov     16(%rdi), %rax
+    mov     %rax, 16(%r8)
+    mov     24(%rdi), %rax
+    mov     %rax, 24(%r8)
+    mov     32(%rdi), %rax
+    mov     %rax, 32(%r8)
+    mov     40(%rdi), %rax
+    mov     %rax, 40(%r8)
+    add     $Withdrawal__mem, %rdi
+    add     $Withdrawal__mem, %r8
+    sub     $1, %rcx
+    jne     1b
+2:  mov     LIST_COUNT(%rsi), %rcx
+    mov     %rsi, %rdi
+    add     $LIST_FIXED, %rdi
+    test    %rcx, %rcx
+    jz      4f
+3:  mov     0(%rdi), %rax
+    mov     %rax, 0(%r8)
+    mov     8(%rdi), %rax
+    mov     %rax, 8(%r8)
+    mov     16(%rdi), %rax
+    mov     %rax, 16(%r8)
+    mov     24(%rdi), %rax
+    mov     %rax, 24(%r8)
+    mov     32(%rdi), %rax
+    mov     %rax, 32(%r8)
+    mov     40(%rdi), %rax
+    mov     %rax, 40(%r8)
+    add     $Withdrawal__mem, %rdi
+    add     $Withdrawal__mem, %r8
+    sub     $1, %rcx
+    jne     3b
+4:  RETURN_OK
 END_FUNCTION lantern_concat_withdrawals
+
+/* The expected list already owns its prefix. Append only the new sweep
+ * instead of passing the same buffer as both input and output. */
+.macro EXTEND_EXPECTED_LIST sweep
+    mov     (16 + LIST_COUNT)(%r12), %rax
+    mov     (16 + LIST_COUNT)(\sweep), %rcx
+    add     %rcx, (16 + LIST_COUNT)(%r12)
+    imul    $Withdrawal__mem, %rax, %rdi
+    lea     (16 + LIST_FIXED)(%r12,%rdi), %rdi
+    lea     (16 + LIST_FIXED)(\sweep), %rsi
+    imul    $(Withdrawal__mem / 8), %rcx, %rcx
+    rep movsq
+.endm
 
 /* Pointers to withdrawals, withdrawal index, validator index, validator and amount.
  * Fail before writing if ETHLIB cannot advance the withdrawal index. */
@@ -381,9 +428,9 @@ SPEC_FUNCTION get_builders_sweep_withdrawals
     mov     BeaconState_next_withdrawal_builder_index(%rbx), %r14
 1:  test    %r15, %r15
     jz      5f
-    mov     S7(%rsp), %rdi                  # all_withdrawals = list(prior_withdrawals) + withdrawals
-    mov     %r12, %rsi
-    lea     16(%r13), %rdx
+    mov     %r12, %rdi
+    lea     16(%r13), %rsi
+    mov     S7(%rsp), %rdx
     call    lantern_concat_withdrawals
     mov     S7(%rsp), %rax
     cmpq    $(MAX_WITHDRAWALS_PER_PAYLOAD - 1), LIST_COUNT(%rax)    # has_reached_limit
@@ -482,9 +529,9 @@ SPEC_FUNCTION get_pending_partial_withdrawals
     PART    %r14, %r15, %rbx, BeaconState_pending_partial_withdrawals
 2:  test    %r15, %r15
     jz      5f
-    mov     S7(%rsp), %rdi                  # all_withdrawals = prior_withdrawals + withdrawals
-    mov     %r12, %rsi
-    lea     16(%r13), %rdx
+    mov     %r12, %rdi
+    lea     16(%r13), %rsi
+    mov     S7(%rsp), %rdx
     call    lantern_concat_withdrawals
     mov     PendingPartialWithdrawal_withdrawable_epoch(%r14), %rax
     cmp     L(%rsp), %rax                   # not is_withdrawable
@@ -582,9 +629,9 @@ SPEC_FUNCTION get_validators_sweep_withdrawals
     mov     BeaconState_next_withdrawal_validator_index(%rbx), %r14
 2:  test    %r15, %r15
     jz      5f
-    mov     S7(%rsp), %rdi
-    mov     %r12, %rsi
-    lea     16(%r13), %rdx
+    mov     %r12, %rdi
+    lea     16(%r13), %rsi
+    mov     S7(%rsp), %rdx
     call    lantern_concat_withdrawals
     mov     S7(%rsp), %rax
     cmpq    $MAX_WITHDRAWALS_PER_PAYLOAD, LIST_COUNT(%rax)  # has_reached_limit
@@ -692,10 +739,7 @@ SPEC_FUNCTION get_expected_withdrawals
     jnz     7f
     mov     8(%r14), %rax
     mov     %rax, EXPECTED_BUILDERS(%r12)   # processed_builder_withdrawals_count
-    lea     16(%r12), %rdi                  # withdrawals.extend(builder_withdrawals)
-    lea     16(%r12), %rsi
-    lea     16(%r14), %rdx
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST %r14
     lea     -(2 * SWEEP_BYTES)(%r13), %rax
     mov     %rax, (%rbp)
     mov     %rbx, %rdi                      # get_pending_partial_withdrawals(state, withdrawal_index, withdrawals)
@@ -708,10 +752,7 @@ SPEC_FUNCTION get_expected_withdrawals
     jnz     7f
     mov     8(%r15), %rax
     mov     %rax, (%r12)                    # processed_partial_withdrawals_count
-    lea     16(%r12), %rdi
-    lea     16(%r12), %rsi
-    lea     16(%r15), %rdx
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST %r15
     lea     -(2 * SWEEP_BYTES)(%r13), %rax
     mov     %rax, (%rbp)
     mov     %rbx, %rdi                      # get_builders_sweep_withdrawals(state, withdrawal_index, withdrawals)
@@ -724,10 +765,7 @@ SPEC_FUNCTION get_expected_withdrawals
     jnz     7f
     mov     8(%r14), %rax
     mov     %rax, (EXPECTED_BUILDERS + 8)(%r12) # processed_builders_sweep_count
-    lea     16(%r12), %rdi
-    lea     16(%r12), %rsi
-    lea     16(%r14), %rdx
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST %r14
     lea     -(2 * SWEEP_BYTES)(%r13), %rax
     mov     %rax, (%rbp)
     mov     %rbx, %rdi                      # get_validators_sweep_withdrawals(state, withdrawal_index, withdrawals)
@@ -740,10 +778,7 @@ SPEC_FUNCTION get_expected_withdrawals
     jnz     7f
     mov     8(%r15), %rax
     mov     %rax, 8(%r12)                   # processed_validators_sweep_count
-    lea     16(%r12), %rdi
-    lea     16(%r12), %rsi
-    lea     16(%r15), %rdx
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST %r15
     xor     %eax, %eax
 7:  mov     %r13, (%rbp)
     LEAVE 16
@@ -781,10 +816,7 @@ SPEC_FUNCTION get_expected_withdrawals
     call    lantern_get_pending_partial_withdrawals
     test    %rax, %rax
     jnz     7f
-    lea     16(%r12), %rdi                  # withdrawals.extend(partial_withdrawals)
-    lea     16(%r12), %rsi
-    lea     16(%r14), %rdx
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST %r14
 .else
     movq    $0, 8(%r14)                     # no partial withdrawals before electra
 .endif
@@ -802,10 +834,7 @@ SPEC_FUNCTION get_expected_withdrawals
     call    lantern_get_validators_sweep_withdrawals
     test    %rax, %rax
     jnz     7f
-    lea     16(%r12), %rdi
-    lea     16(%r12), %rsi
-    lea     16(%r15), %rdx
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST %r15
     mov     8(%r14), %rax
     mov     %rax, (%r12)                    # processed_partial_withdrawals_count
     mov     8(%r15), %rax

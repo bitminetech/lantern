@@ -48,6 +48,7 @@ import LanternModels.X86_64.lantern_compute_start_slot_at_epochImage
 import LanternModels.X86_64.lantern_compute_subnet_for_blob_sidecarImage
 import LanternModels.X86_64.lantern_compute_subnet_for_data_column_sidecarImage
 import LanternModels.X86_64.lantern_compute_time_at_slotImage
+import LanternModels.X86_64.lantern_concat_withdrawalsImage
 import LanternModels.X86_64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.X86_64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.X86_64.lantern_copyImage
@@ -239,6 +240,8 @@ import LanternProofs.X86_64.AppNameIs
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
 import LanternProofs.X86_64.CommitteeFraction
+import LanternProofs.X86_64.ConcatWithdrawals
+import LanternProofs.X86_64.ConcatWithdrawals.Program
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
 import LanternProofs.X86_64.DbFind
@@ -406,6 +409,7 @@ import LanternProofs.X86_64.lantern_compute_start_slot_at_epoch.Equal
 import LanternProofs.X86_64.lantern_compute_subnet_for_blob_sidecar.Equal
 import LanternProofs.X86_64.lantern_compute_subnet_for_data_column_sidecar.Equal
 import LanternProofs.X86_64.lantern_compute_time_at_slot.Equal
+import LanternProofs.X86_64.lantern_concat_withdrawals.Equal
 import LanternProofs.X86_64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.X86_64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.X86_64.lantern_copy.Equal

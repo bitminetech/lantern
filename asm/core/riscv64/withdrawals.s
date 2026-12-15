@@ -182,40 +182,94 @@ SPEC_LEAF get_balance_after_withdrawals
     ret
 SPEC_END get_balance_after_withdrawals
 
-/*
- * The list all = prior + new, for get_balance_after_withdrawals: a0 = all (a Withdrawals value),
- * a1 = prior, a2 = new. Uses a0-a3, t0-t3. A leaf.
- */
+/* Construct all = prior ++ new in a separate WLIST_BYTES buffer.
+ * Copy a complete Withdrawal at a time, including its layout padding. */
 LOCAL_FUNCTION lantern_concat_withdrawals
     UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, WLIST_BYTES
+    sd      t0, LIST_SIZE(a2)
     li      t0, LIST_FIXED
-    sd      t0, LIST_OFFSET(a0)
-    ld      t0, LIST_COUNT(a1)
-    ld      t1, LIST_COUNT(a2)
-    add     t2, t0, t1
-    sd      t2, LIST_COUNT(a0)
-    addi    a3, a0, LIST_FIXED
-    addi    a1, a1, LIST_FIXED
-    li      t3, (Withdrawal__mem / 8)
-    mul     t0, t0, t3
-    beqz    t0, 2f
-1:  ld      t2, 0(a1)
-    addi    a1, a1, 8
-    sd      t2, 0(a3)
-    addi    a3, a3, 8
-    addi    t0, t0, -1
-    bnez    t0, 1b
-2:  addi    a2, a2, LIST_FIXED
-    mul     t1, t1, t3
-    beqz    t1, 4f
-3:  ld      t2, 0(a2)
-    addi    a2, a2, 8
-    sd      t2, 0(a3)
-    addi    a3, a3, 8
-    addi    t1, t1, -1
-    bnez    t1, 3b
-4:  ret
+    sd      t0, LIST_OFFSET(a2)
+    ld      t2, LIST_COUNT(a0)
+    ld      t1, LIST_COUNT(a1)
+    add     t0, t2, t1
+    sd      t0, LIST_COUNT(a2)
+    addi    a4, a2, LIST_FIXED
+    addi    a5, a0, LIST_FIXED
+    beqz    t2, 2f
+1:  ld      t1, 0(a5)
+    sd      t1, 0(a4)
+    ld      t1, 8(a5)
+    sd      t1, 8(a4)
+    ld      t1, 16(a5)
+    sd      t1, 16(a4)
+    ld      t1, 24(a5)
+    sd      t1, 24(a4)
+    ld      t1, 32(a5)
+    sd      t1, 32(a4)
+    ld      t1, 40(a5)
+    sd      t1, 40(a4)
+    addi    a5, a5, Withdrawal__mem
+    addi    a4, a4, Withdrawal__mem
+    addi    t2, t2, -1
+    bnez    t2, 1b
+2:  ld      t2, LIST_COUNT(a1)
+    addi    a5, a1, LIST_FIXED
+    beqz    t2, 4f
+3:  ld      t1, 0(a5)
+    sd      t1, 0(a4)
+    ld      t1, 8(a5)
+    sd      t1, 8(a4)
+    ld      t1, 16(a5)
+    sd      t1, 16(a4)
+    ld      t1, 24(a5)
+    sd      t1, 24(a4)
+    ld      t1, 32(a5)
+    sd      t1, 32(a4)
+    ld      t1, 40(a5)
+    sd      t1, 40(a4)
+    addi    a5, a5, Withdrawal__mem
+    addi    a4, a4, Withdrawal__mem
+    addi    t2, t2, -1
+    bnez    t2, 3b
+4:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_concat_withdrawals
+
+/* The expected list already owns its prefix. Append only the new sweep
+ * instead of passing the same buffer as both input and output. */
+.macro EXTEND_EXPECTED_LIST sweep
+    ld      t0, (16 + LIST_COUNT)(s3)
+    ld      t1, (16 + LIST_COUNT)(\sweep)
+    beqz    t1, 92f
+    add     t2, t0, t1
+    sd      t2, (16 + LIST_COUNT)(s3)
+    li      t2, Withdrawal__mem
+    mul     t0, t0, t2
+    add     t0, t0, s3
+    addi    t0, t0, (16 + LIST_FIXED)
+    addi    t2, \sweep, (16 + LIST_FIXED)
+91: ld      t3, 0(t2)
+    sd      t3, 0(t0)
+    ld      t3, 8(t2)
+    sd      t3, 8(t0)
+    ld      t3, 16(t2)
+    sd      t3, 16(t0)
+    ld      t3, 24(t2)
+    sd      t3, 24(t0)
+    ld      t3, 32(t2)
+    sd      t3, 32(t0)
+    ld      t3, 40(t2)
+    sd      t3, 40(t0)
+    addi    t2, t2, Withdrawal__mem
+    addi    t0, t0, Withdrawal__mem
+    addi    t1, t1, -1
+    bnez    t1, 91b
+92:
+.endm
 
 /* Pointers to withdrawals, withdrawal index, validator index, validator and amount.
  * Fail before writing if ETHLIB cannot advance the withdrawal index. */
@@ -410,9 +464,9 @@ SPEC_FUNCTION get_builders_sweep_withdrawals
     li      s10, 0
     LDQ     s8, s1, BeaconState_next_withdrawal_builder_index
 2:  beqz    s7, 5f
-    mv      a0, s6                          # all_withdrawals = list(prior_withdrawals) + withdrawals
-    mv      a1, s3
-    addi    a2, s5, 16
+    mv      a0, s3
+    addi    a1, s5, 16
+    mv      a2, s6
     call    lantern_concat_withdrawals
     ld      t0, LIST_COUNT(s6)
     li      t1, (MAX_WITHDRAWALS_PER_PAYLOAD - 1)
@@ -507,9 +561,9 @@ SPEC_FUNCTION get_pending_partial_withdrawals
     li      s10, 0
     PART    s8, s9, s1, BeaconState_pending_partial_withdrawals
 2:  beqz    s9, 5f
-    mv      a0, s6                          # all_withdrawals = prior_withdrawals + withdrawals
-    mv      a1, s3
-    addi    a2, s5, 16
+    mv      a0, s3
+    addi    a1, s5, 16
+    mv      a2, s6
     call    lantern_concat_withdrawals
     ld      t0, PendingPartialWithdrawal_withdrawable_epoch(s8)
     ld      t1, L(sp)
@@ -611,9 +665,9 @@ SPEC_FUNCTION get_validators_sweep_withdrawals
     li      s10, 0
     LDQ     s8, s1, BeaconState_next_withdrawal_validator_index
 2:  beqz    s7, 5f
-    mv      a0, s6
-    mv      a1, s3
-    addi    a2, s5, 16
+    mv      a0, s3
+    addi    a1, s5, 16
+    mv      a2, s6
     call    lantern_concat_withdrawals
     ld      t0, LIST_COUNT(s6)
     li      t1, MAX_WITHDRAWALS_PER_PAYLOAD
@@ -723,10 +777,7 @@ SPEC_FUNCTION get_expected_withdrawals
     bnez    a0, 7f
     ld      t0, 8(s5)
     STQ     t0, s3, EXPECTED_BUILDERS       # processed_builder_withdrawals_count
-    addi    a0, s3, 16                      # withdrawals.extend(builder_withdrawals)
-    addi    a1, s3, 16
-    addi    a2, s5, 16
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST s5
     li      t0, 2 * SWEEP_BYTES
     sub     t0, s4, t0
     sd      t0, 0(s2)
@@ -739,10 +790,7 @@ SPEC_FUNCTION get_expected_withdrawals
     bnez    a0, 7f
     ld      t0, 8(s6)
     sd      t0, 0(s3)                       # processed_partial_withdrawals_count
-    addi    a0, s3, 16
-    addi    a1, s3, 16
-    addi    a2, s6, 16
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST s6
     li      t0, 2 * SWEEP_BYTES
     sub     t0, s4, t0
     sd      t0, 0(s2)
@@ -755,10 +803,7 @@ SPEC_FUNCTION get_expected_withdrawals
     bnez    a0, 7f
     ld      t0, 8(s5)
     STQ     t0, s3, EXPECTED_BUILDERS + 8   # processed_builders_sweep_count
-    addi    a0, s3, 16
-    addi    a1, s3, 16
-    addi    a2, s5, 16
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST s5
     li      t0, 2 * SWEEP_BYTES
     sub     t0, s4, t0
     sd      t0, 0(s2)
@@ -771,10 +816,7 @@ SPEC_FUNCTION get_expected_withdrawals
     bnez    a0, 7f
     ld      t0, 8(s6)
     sd      t0, 8(s3)                       # processed_validators_sweep_count
-    addi    a0, s3, 16
-    addi    a1, s3, 16
-    addi    a2, s6, 16
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST s6
     li      a0, LANTERN_OK
 7:  sd      s4, 0(s2)
     LEAVE 16
@@ -815,10 +857,7 @@ SPEC_FUNCTION get_expected_withdrawals
     mv      a4, s5
     call    lantern_get_pending_partial_withdrawals
     bnez    a0, 7f
-    addi    a0, s3, 16                      # withdrawals.extend(partial_withdrawals)
-    addi    a1, s3, 16
-    addi    a2, s5, 16
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST s5
 .else
     sd      zero, 8(s5)                     # no partial withdrawals before electra
 .endif
@@ -836,10 +875,7 @@ SPEC_FUNCTION get_expected_withdrawals
     mv      a4, s6
     call    lantern_get_validators_sweep_withdrawals
     bnez    a0, 7f
-    addi    a0, s3, 16
-    addi    a1, s3, 16
-    addi    a2, s6, 16
-    call    lantern_concat_withdrawals
+    EXTEND_EXPECTED_LIST s6
     ld      t0, 8(s5)
     sd      t0, 0(s3)                       # processed_partial_withdrawals_count
     ld      t0, 8(s6)
