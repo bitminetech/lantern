@@ -390,7 +390,7 @@ LOCAL_FUNCTION lantern_sr_layout
 END_FUNCTION lantern_sr_layout
 
 /* Locals: rsp+0 size. */
-SPEC_FUNCTION state_cache_size
+SPEC_FUNCTION state_table_size
     FRAME 16
     mov     %rsi, (%rsp)
     mov     (%rdi), %rdi
@@ -400,6 +400,28 @@ SPEC_FUNCTION state_cache_size
     mov     %rax, (%rsi)
     xor     %eax, %eax
     UNFRAME 16
+SPEC_END state_table_size
+
+/*
+ * The larger of the bytes of fulu's table (that of every fork before gloas) and of gloas's, so a cache of
+ * any fork holds the table of each. Locals: rsp+0 validators, rsp+8 size, rsp+16 the bytes of fulu's table.
+ */
+SPEC_FUNCTION state_cache_size
+    FRAME 32
+    mov     %rdi, (%rsp)
+    mov     %rsi, 8(%rsp)
+    lea     16(%rsp), %rsi
+    CALL_GLOBAL lantern_fulu_state_table_size
+    mov     (%rsp), %rdi
+    mov     8(%rsp), %rsi
+    CALL_GLOBAL lantern_gloas_state_table_size
+    mov     8(%rsp), %rsi
+    mov     16(%rsp), %rax
+    cmp     (%rsi), %rax
+    jbe     1f
+    mov     %rax, (%rsi)
+1:  xor     %eax, %eax
+    UNFRAME 32
 SPEC_END state_cache_size
 
 /* Locals: rsp+0 cache, rsp+8 validators. */
@@ -422,6 +444,30 @@ SPEC_FUNCTION state_cache_init
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     UNFRAME 16
 SPEC_END state_cache_init
+
+/*
+ * rax = the StateCache rdi when its trees are this fork's table, laid out again for its validators
+ * when another fork's table holds them and its size allows, its pool kept; else 0. Locals: rsp+0
+ * the cache.
+ */
+LOCAL_FUNCTION lantern_sr_own
+    FRAME 16
+    mov     %rdi, (%rsp)
+    cmpq    $STATE_CACHE_FIXED, (StateCache_trees + CacheTree_nodes)(%rdi)
+    je      1f                              # tree 0 starts after this fork's table
+    mov     StateCache_validators(%rdi), %rdi
+    xor     %esi, %esi
+    call    lantern_sr_layout
+    mov     (%rsp), %rsi
+    cmp     %rax, StateCache_size(%rsi)
+    jb      2f
+    mov     StateCache_validators(%rsi), %rdi
+    call    lantern_sr_layout
+1:  mov     (%rsp), %rax
+    UNFRAME 16
+2:  xor     %eax, %eax
+    UNFRAME 16
+END_FUNCTION lantern_sr_own
 
 .if FORK > FORK_PHASE0
 /* SHA-256 of the 32 bytes at rdi and the 32 bytes at rsi, to rdx, which may be rdi or rsi. r14 the area. */
@@ -1363,6 +1409,12 @@ LOCAL_FUNCTION lantern_sr_root
 .if FORK > FORK_PHASE0
     test    %rbp, %rbp
     jz      90f
+    mov     %rbp, %rdi                      # this fork's table in the cache, else none
+    call    lantern_sr_own
+    mov     %rax, %rbp
+    test    %rax, %rax
+    jz      90f
+    mov     S9(%rsp), %rax
     cmp     $LANTERN_SCRATCH_FIXED, %rax
     jb      99f
     sub     $STATE_ROOT_AREA, %rax
@@ -1471,6 +1523,12 @@ SPEC_FUNCTION state_branch
 1:  mov     %rcx, (L + 8)(%rsp)
     test    %rbp, %rbp
     jz      90f
+    mov     %rbp, %rdi                      # this fork's table in the cache, else none
+    call    lantern_sr_own
+    mov     %rax, %rbp
+    test    %rax, %rax
+    jz      90f
+    mov     S9(%rsp), %rax
     cmp     $LANTERN_SCRATCH_FIXED, %rax
     jb      99f
     sub     $STATE_ROOT_AREA, %rax
