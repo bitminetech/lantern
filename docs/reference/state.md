@@ -9,13 +9,15 @@ Copies of states, and their hash caches.
 - [`lantern_beacon_state_copy_size`](#function-lantern_beacon_state_copy_size): the buffer size of a copy of a state with room.
 - [`lantern_beacon_state_copy`](#function-lantern_beacon_state_copy): copies a state into a new buffer with room in its lists.
 - [`lantern_copy`](#function-lantern_copy): copies bytes.
-- [`lantern_state_cache_size`](#function-lantern_state_cache_size): the bytes of a hash cache for a number of validators.
+- [`lantern_state_cache_size`](#function-lantern_state_cache_size): the bytes of a hash cache for a number of validators, for the table of every fork.
+- [`lantern_state_table_size`](#function-lantern_state_table_size): the bytes of a hash cache with this fork's table for a number of validators.
 - [`lantern_state_cache_init`](#function-lantern_state_cache_init): lays out an empty hash cache.
 - [`lantern_state_root`](#function-lantern_state_root): the hash tree root of a state, from a hash cache it brings up to date.
 - [`lantern_state_root_pool`](#function-lantern_state_root_pool): lantern_state_root, with the large trees hashed by jobs on a pool of threads.
 - [`lantern_sr_root`](#function-lantern_sr_root): lantern_state_root with a pool or none.
 - [`lantern_sr_hash`](#function-lantern_sr_hash): sHA-256 of two 32-byte nodes.
 - [`lantern_sr_layout`](#function-lantern_sr_layout): lays out the trees of a StateCache for a number of validators.
+- [`lantern_sr_own`](#function-lantern_sr_own): a StateCache with this fork's table of trees, laid out again when another fork's table holds it.
 - [`lantern_sr_tree`](#function-lantern_sr_tree): the root of one field of a state, from its CacheTree.
 - [`lantern_sr_spine`](#function-lantern_sr_spine): the root of a progressive list from its spine of CacheTrees, one for each level.
 - [`lantern_sr_top`](#function-lantern_sr_top): the root of a BeaconState, a progressive container, from the roots of its fields in the work area.
@@ -195,7 +197,7 @@ lantern_copy(dst, src, n) -> nothing
 
 ## Function `lantern_state_cache_size`
 
-The bytes of a `StateCache` for a number of validators.
+The bytes of a `StateCache` for a number of validators, for the table of every fork.
 
 ### Signature
 
@@ -216,7 +218,48 @@ lantern_state_cache_size(validators, size) -> status
 
 ### Function does
 
-- The header, then for each tree of the [`StateCache`](#type-statecache) table in order: its nodes, 32 bytes for each of ceil(capacity / 2^k) nodes at each level k from 0 up to the level of one node; its dirty bits, ceil(nodes of the level / 64) u64 at each level; and its copies, `copy` bytes for each of `capacity` leaves.
+- The larger of lantern_fulu_state_table_size and lantern_gloas_state_table_size of `validators`: fulu's table is that of every fork before gloas, so a cache of this size holds the table of each fork (lantern_sr_own).
+- The same in the object of every fork.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_<fork>_state_cache_size` in the object of every fork, with `_` before it on macOS; `lantern_state_cache_size` inside the object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `validators`, `size`.
+
+## Function `lantern_state_table_size`
+
+The bytes of a `StateCache` with this fork's table for a number of validators.
+
+### Signature
+
+```
+lantern_state_table_size(validators, size) -> status
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `validators` | input | u64 |
+| `size` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK`, always.
+
+### Function does
+
+- The header, then for each tree of the [`StateCache`](#type-statecache) table of this fork in order: its nodes, 32 bytes for each of ceil(capacity / 2^k) nodes at each level k from 0 up to the level of one node; its dirty bits, ceil(nodes of the level / 64) u64 at each level; and its copies, `copy` bytes for each of `capacity` leaves.
 
 ### Function never
 
@@ -229,7 +272,7 @@ lantern_state_cache_size(validators, size) -> status
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_<fork>_state_cache_size` in the object of every fork, with `_` before it on macOS; `lantern_state_cache_size` inside the object.
+- Symbol: `lantern_<fork>_state_table_size` in the object of every fork, with `_` before it on macOS; `lantern_state_table_size` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `size`.
 
@@ -253,7 +296,7 @@ lantern_state_cache_init(validators, cache) -> status
 ### Returns
 
 - `LANTERN_OK`: `cache` is empty.
-- `LANTERN_BUFFER_TOO_SMALL`: the `size` of `cache` is below what lantern_state_cache_size gives.
+- `LANTERN_BUFFER_TOO_SMALL`: the `size` of `cache` is below what lantern_state_table_size gives.
 
 ### Function does
 
@@ -301,12 +344,13 @@ lantern_state_root(state, cache, scratch, out) -> status
 ### Caller must
 
 - Pass a valid `BeaconState` value in `state`.
-- Pass a `cache` that lantern_state_cache_init laid out, with the same preset.
+- Pass a `cache` that lantern_state_cache_init of any fork laid out, with the same preset.
 - Keep `cache` apart from `state`, `scratch` and `out`.
 
 ### Function does
 
 - lantern_sr_root with the cache's `pool`, or with none when `cache` is 0: with a pool, the jobs of lantern_state_root_pool, and the same root.
+- With a cache, after phase0: lantern_sr_own first, so a cache that another fork's table holds is laid out again for its validators; with none back (its `size` below this fork's table), as with `cache` 0.
 - With `cache` 0, in phase0, when a field of a tree has more leaves than the tree's capacity, or in gloas when a progressive list needs more than `SR_SPINE_LEVELS` levels: ssz_hash_tree_root of the state, with the cache left as it is.
 - Else, before gloas, merkleize of the roots of the state's fields:
   - A field of a tree: its leaves are its chunks for a list or vector of basic values, the last padded with zeros, or the hash tree root of each element for a list of containers. With n leaves, a leaf at an index of at least `count`, or whose chunk or element bytes (`copy` bytes) differ from the tree's, takes the new chunk or root, its copy takes the element's bytes, and it is dirty; with n below `count`, leaf n - 1 is dirty too. Level by level, each node with a dirty child takes the hash of its two children, a child past the ceil(n / 2^k) nodes of level k being the zero hash of depth k, and is dirty; the child's bit clears. The node at level ceil(log2(n)), hashed with the zero hash of each depth up to the depth of the field's limit, is the root of a vector; a list's is mixed with its length. With n 0, the zero hash of the limit's depth. `count` takes n.
@@ -500,6 +544,47 @@ lantern_sr_layout(validators, cache) -> bytes
 - Symbol: `lantern_sr_layout`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `validators`, `cache`.
+
+## Function `lantern_sr_own`
+
+A StateCache with this fork's table of trees, laid out again when another fork's table holds it.
+
+### Signature
+
+```
+lantern_sr_own(cache) -> cache or 0
+```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `cache` | state | [`StateCache`](#type-statecache) |
+
+### Caller must
+
+- Pass a `cache` that lantern_state_cache_init of any fork laid out, with the same preset.
+
+### Function does
+
+- Returns `cache` when the `nodes` of its tree 0 is `STATE_CACHE_FIXED` of this fork: its trees are this fork's table.
+- Else (lantern_state_cache_init of a fork with another table laid it out: the forks before gloas share one table, gloas has its own), when its `size` is at least lantern_sr_layout of its `validators`: lantern_sr_layout of its `validators` into it, every tree empty and its `size`, `validators` and `pool` kept; returns `cache`.
+- Else returns 0 and leaves `cache` as it is.
+
+### Function never
+
+- Makes an OS call.
+
+### Limits
+
+- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_sr_own`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Argument order: `cache`.
 
 ## Function `lantern_sr_tree`
 
@@ -1095,6 +1180,7 @@ The Merkle trees of the large fields of the last state that lantern_state_root h
   - Spine 10, payload_expected_withdrawals: Withdrawal roots, copies of `Withdrawal__mem` bytes; capacity MAX_WITHDRAWALS_PER_PAYLOAD.
 - 24 + 48 * `STATE_CACHE_TREES` bytes of header, then the bytes of each tree.
 - lantern_state_cache_init sets `pool` to 0; its owner may set it to a pool it started.
+- The table of the forks before gloas and that of gloas differ. lantern_state_root and lantern_state_branch of a fork lay out again, with lantern_sr_own, a cache that the other table holds; a cache of lantern_state_cache_size has room for both.
 - A tree of a field that the state's fork does not hold keeps its `count`.
 
 ## Type `CacheTree`
@@ -1153,7 +1239,8 @@ The work of lantern_sr_tree on one tree, or of one job on a range of it.
 
 ## Test vectors
 
-- Each runner process keeps one `StateCache` of lantern_state_cache_size(4096) from lantern_state_cache_init, and the config of every call names it at `CONFIG_STATE_CACHE`, so each state transition of the vectors hashes through it.
+- Each runner process keeps one `StateCache` of lantern_state_cache_size(4096) from lantern_state_cache_init, and the config of every call names it at `CONFIG_STATE_CACHE`, so each state transition of the vectors hashes through it, the fork and transition files in both forks.
+- Each fork file case, after the upgrade equals `post`: lantern_state_cache_size(4096) of both forks must be alike and at least lantern_state_table_size of each; a cache of that size laid out by the fork before, lantern_state_root of `pre` with it, of the upgraded state with it, then of `pre` again, must each give ssz_hash_tree_root of its state.
 - The state of each case that the runner compares with a `post` state: lantern_state_root with that cache, and with 0, must give ssz_hash_tree_root of the state. The runner counts them in a NOTE.
 - Once a process, the first such state grown to 3 x 4096 + 100 validators: lantern_state_root_pool with a pool of 4 threads and a cache of its own must give ssz_hash_tree_root with the cache empty, unchanged, after changes in each grown list, and with 50 validators fewer; then lantern_state_root with that pool as the cache's `pool`, with 10 balances fewer.
 
