@@ -2355,28 +2355,45 @@ LOCAL_FUNCTION lantern_node_prepare_go
     LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_prepare_go
 
-/*
- * The execution block hash of the store's BlockNode rdi to the 32 bytes at rdx (node.md,
- * NODE_WORK_FORKCHOICE): for a block of a slot before gloas, its block_hash; gloas: its bid's
- * block_hash with rsi 1 (its payload), else its bid's parent_block_hash. rbx node; r12 the
- * BlockNode, r13 rsi, r14 the out.
+/* In node_run the current-slot workspace is dead at these calls. Save the
+ * BlockNode and full flag there, then replace the pointer with the fork
+ * of this block's own slot. NODE_FORK preserves the output on ARM and RV.
  */
-LOCAL_FUNCTION lantern_node_el_hash
-    ENTER NODE_FORK_LOCALS
-    mov     %rdi, %r12
-    mov     %rsi, %r13
-    mov     %rdx, %r14
-    mov     BlockNode_slot(%r12), %rdi
+.macro NODE_EL_HASH
+    mov     %rdi, (L + 224)(%rsp)
+    mov     %rsi, (L + 232)(%rsp)
+    mov     %rdx, (L + 240)(%rsp)
+    mov     BlockNode_slot(%rdi), %rdi
     lea     Node_config(%rbx), %rsi
-    NODE_FORK L
-    lea     BlockNode_block_hash(%r12), %rsi
-    cmp     $FORK_GLOAS, %rax
-    jb      1f
-    test    %r13, %r13
+    NODE_FORK (L + ((208 + 16) + NODE_CURRENT_SLOT_BYTES))
+    mov     (L + 224)(%rsp), %rdi
+    mov     %rax, (L + 224)(%rsp)
+    lea     (L + 224)(%rsp), %rsi
+    mov     (L + 240)(%rsp), %rdx
+    call    lantern_node_el_hash
+.endm
+
+/* (BlockNode prefix, {fork, full}, hash) -> status. */
+LOCAL_FUNCTION lantern_node_el_hash
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rax
+    mov     8(%rsi), %rcx
+    sub     $FORK_GLOAS, %rax
+    or      %rcx, %rax
+    lea     BlockNode_block_hash(%rdi), %r8
     jnz     1f
-    lea     BlockNode_parent_block_hash(%r12), %rsi
-1:  COPY32  %r14, %rsi
-    LEAVE NODE_FORK_LOCALS
+    lea     BlockNode_parent_block_hash(%rdi), %r8
+1:
+    mov     0(%r8), %rax
+    mov     %rax, 0(%rdx)
+    mov     8(%r8), %rax
+    mov     %rax, 8(%rdx)
+    mov     16(%r8), %rax
+    mov     %rax, 16(%rdx)
+    mov     24(%r8), %rax
+    mov     %rax, 24(%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_el_hash
 
 /*
@@ -13538,7 +13555,7 @@ FUNCTION lantern_node_run
     cmpq    $PAYLOAD_STATUS_FULL, Node_head_status(%rbx)
     sete    %sil
     lea     (L + 96)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13546,7 +13563,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 128)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_finalized_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13554,7 +13571,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 160)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     movdqu  Node_columns(%rbx), %xmm0       # gloas: the custody columns after it
     movdqu  %xmm0, (L + 192)(%rsp)
     mov     (L + 96)(%rsp), %rax            # a head of no payload: no call
@@ -13754,7 +13771,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     mov     $1, %esi
     lea     (L + 96)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_justified_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13762,7 +13779,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 128)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     lea     (Store_finalized_checkpoint + 8)(%rbp), %rdi
     call    lantern_node_store_find
     cmp     $-1, %rax
@@ -13770,7 +13787,7 @@ FUNCTION lantern_node_run
     mov     %rdx, %rdi
     xor     %esi, %esi
     lea     (L + 160)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     cmpq    $FORK_GLOAS, S7(%rsp)
     jae     8337f
     mov     (L + 96)(%rsp), %rax            # a parent of no payload: no call
@@ -13837,7 +13854,7 @@ FUNCTION lantern_node_run
     mov     S8(%rsp), %rcx
     mov     %rsi, NodeEvent_checkpoint(%rcx)
     lea     (L + 96)(%rsp), %rdx
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     mov     (L + 96)(%rsp), %rax
     or      (L + 104)(%rsp), %rax
     or      (L + 112)(%rsp), %rax

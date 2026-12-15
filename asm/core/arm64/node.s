@@ -2417,26 +2417,43 @@ LOCAL_FUNCTION lantern_node_prepare_go
     LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_prepare_go
 
-/*
- * The execution block hash of the store's BlockNode x0 to the 32 bytes at x2 (node.md,
- * NODE_WORK_FORKCHOICE): for a block of a slot before gloas, its block_hash; gloas: its bid's
- * block_hash with x1 1 (its payload), else its bid's parent_block_hash. x19 node.
+/* In node_run the current-slot workspace is dead at these calls. Save the
+ * BlockNode and full flag there, then replace the pointer with the fork
+ * of this block's own slot. NODE_FORK preserves the output on ARM and RV.
  */
-LOCAL_FUNCTION lantern_node_el_hash
-    ENTER NODE_FORK_LOCALS
-    mov     x20, x0
-    mov     x21, x1
-    mov     x22, x2
-    ldr     x0, [x20, #BlockNode_slot]
+.macro NODE_EL_HASH
+    stp     x0, x1, [sp, #(L + 224)]
+    ldr     x0, [x0, #BlockNode_slot]
     add     x1, x19, #Node_config
-    NODE_FORK L
-    add     x10, x20, #BlockNode_block_hash
-    cmp     x0, #FORK_GLOAS
-    b.lo    1f
-    cbnz    x21, 1f
-    add     x10, x20, #BlockNode_parent_block_hash
-1:  COPY32  x22, x10
-    LEAVE NODE_FORK_LOCALS
+    NODE_FORK (L + ((208 + 16) + NODE_CURRENT_SLOT_BYTES))
+    ldr     x9, [sp, #(L + 224)]
+    str     x0, [sp, #(L + 224)]
+    mov     x0, x9
+    add     x1, sp, #(L + 224)
+    bl      lantern_node_el_hash
+.endm
+
+/* (BlockNode prefix, {fork, full}, hash) -> status. */
+LOCAL_FUNCTION lantern_node_el_hash
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1]
+    ldr     x10, [x1, #8]
+    sub     x9, x9, #FORK_GLOAS
+    orr     x9, x9, x10
+    add     x11, x0, #BlockNode_block_hash
+    cbnz    x9, 1f
+    add     x11, x0, #BlockNode_parent_block_hash
+1:
+    ldr     x9, [x11, #0]
+    str     x9, [x2, #0]
+    ldr     x9, [x11, #8]
+    str     x9, [x2, #8]
+    ldr     x9, [x11, #16]
+    str     x9, [x2, #16]
+    ldr     x9, [x11, #24]
+    str     x9, [x2, #24]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_el_hash
 
 /*
@@ -13355,7 +13372,7 @@ FUNCTION lantern_node_run
     cmp     x9, #PAYLOAD_STATUS_FULL
     cset    x1, eq
     add     x2, sp, #(L + 96)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_justified_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13363,7 +13380,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 128)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_finalized_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13371,7 +13388,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 160)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     ldp     x9, x10, [x19, #Node_columns]   /* gloas: the custody columns after it */
     stp     x9, x10, [sp, #(L + 192)]
     ldp     x9, x10, [sp, #(L + 96)]        /* a head of no payload: no call */
@@ -13550,7 +13567,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #1
     add     x2, sp, #(L + 96)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_justified_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13558,7 +13575,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 128)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     add     x0, x20, #(Store_finalized_checkpoint + 8)
     bl      lantern_node_store_find
     cmn     x0, #1
@@ -13566,7 +13583,7 @@ FUNCTION lantern_node_run
     mov     x0, x1
     mov     x1, #0
     add     x2, sp, #(L + 160)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     cmp     x28, #FORK_GLOAS
     b.hs    8337f
     /* a parent of no payload: no call */
@@ -13640,7 +13657,7 @@ FUNCTION lantern_node_run
     ldr     x1, [x1, #NodePrepare_full]
     str     x1, [x25, #NodeEvent_checkpoint]
     add     x2, sp, #(L + 96)
-    bl      lantern_node_el_hash
+    NODE_EL_HASH
     ldp     x9, x10, [sp, #(L + 96)]
     ldp     x11, x12, [sp, #(L + 112)]
     orr     x9, x9, x10

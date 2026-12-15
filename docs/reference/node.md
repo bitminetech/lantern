@@ -5165,37 +5165,53 @@ The execution block hash of a store node for engine_forkchoiceUpdated.
 ### Signature
 
 ```
-lantern_node_el_hash(node, payload, out)
+lantern_node_el_hash(node, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | input | `BlockNode` of the store |
-| `payload` | input | u64 in a register: 1 for the hash of the node's payload |
-| `out` | output | 32 bytes |
+| `node` | input | First 256 bytes of a `BlockNode`, through `parent_block_hash` |
+| `query` | input | Two u64 values in order, the fork number at this block's slot and a full-payload flag |
+| `out` | output | 32-byte execution block hash |
+
+### Returns
+
+- `LANTERN_OK` on completion.
+
+### Caller must
+
+- Provide 8-byte aligned, nonwrapping buffers. Keep the output disjoint from both inputs.
+- For fork choice, `lantern_node_run` uses `lantern_node_fork` on this block's slot. It passes 1 for a full payload, 0 for a missing payload or the safe and finalized hashes. The block fields must encode the corresponding ETHLIB payload or bid hashes.
+- Treat both inputs and the returned hash as public.
 
 ### Function does
 
-- A block of a slot before gloas: its `block_hash`.
-- Gloas: with `payload` 1 its bid's `block_hash`, else its bid's `parent_block_hash` (gloas validator.md, prepare_execution_payload: `head_block_hash`).
+- Copy `parent_block_hash` for Gloas (fork number 7) with flag 0. Otherwise copy `block_hash`, including the bid's hash when the payload is full.
 
 ### Function never
 
-- Makes an OS call.
+- Changes an input, reads the previous output, calls another function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, 0 on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_el_hash`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `node`, `payload`, `out`.
+- Argument order: `node`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB execution block hash and Gloas bid fields](../../lean/Reference/LanternReference/NodeElHash.lean)
+
+### Proofs
+
+- `equal` covers all query words and block bytes. Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_el_hash/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_el_hash/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_el_hash/Statement.lean).
 
 ## Function `lantern_node_children`
 

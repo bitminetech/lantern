@@ -206,6 +206,8 @@ import Registered.ARM64.lantern_node_subnets_want.Statement
 import Registered.ARM64.lantern_node_subnets_want.Axioms
 import Registered.ARM64.lantern_node_syncnets_want.Statement
 import Registered.ARM64.lantern_node_syncnets_want.Axioms
+import Registered.ARM64.lantern_node_el_hash.Statement
+import Registered.ARM64.lantern_node_el_hash.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

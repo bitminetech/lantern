@@ -143,6 +143,7 @@ import LanternModels.RISCV64.lantern_node_blobs_heldImage
 import LanternModels.RISCV64.lantern_node_buildersImage
 import LanternModels.RISCV64.lantern_node_column_countImage
 import LanternModels.RISCV64.lantern_node_custodyImage
+import LanternModels.RISCV64.lantern_node_el_hashImage
 import LanternModels.RISCV64.lantern_node_eth1_checkImage
 import LanternModels.RISCV64.lantern_node_eth1_periodImage
 import LanternModels.RISCV64.lantern_node_eth1_reachImage
@@ -311,6 +312,9 @@ import LanternProofs.RISCV64.NodeColumnCount.Replay
 import LanternProofs.RISCV64.NodeCustody
 import LanternProofs.RISCV64.NodeCustody.Program
 import LanternProofs.RISCV64.NodeCustody.Replay
+import LanternProofs.RISCV64.NodeElHash
+import LanternProofs.RISCV64.NodeElHash.Program
+import LanternProofs.RISCV64.NodeElHash.Replay
 import LanternProofs.RISCV64.NodeEth1Period
 import LanternProofs.RISCV64.NodeEth1Period.Program
 import LanternProofs.RISCV64.NodeEth1Period.Replay
@@ -840,6 +844,7 @@ import LanternProofs.RISCV64.lantern_node_builders.Steps
 import LanternProofs.RISCV64.lantern_node_builders.Transitions
 import LanternProofs.RISCV64.lantern_node_column_count.Equal
 import LanternProofs.RISCV64.lantern_node_custody.Equal
+import LanternProofs.RISCV64.lantern_node_el_hash.Equal
 import LanternProofs.RISCV64.lantern_node_eth1_check.Body
 import LanternProofs.RISCV64.lantern_node_eth1_check.Decode
 import LanternProofs.RISCV64.lantern_node_eth1_check.Equal

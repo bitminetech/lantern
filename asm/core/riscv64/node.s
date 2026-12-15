@@ -2439,27 +2439,47 @@ LOCAL_FUNCTION lantern_node_prepare_go
     LEAVE NODE_FORK_LOCALS
 END_FUNCTION lantern_node_prepare_go
 
-/*
- * The execution block hash of the store's BlockNode a0 to the 32 bytes at a2 (node.md,
- * NODE_WORK_FORKCHOICE): for a block of a slot before gloas, its block_hash; gloas: its bid's
- * block_hash with a1 1 (its payload), else its bid's parent_block_hash. s1 node; s2 the
- * BlockNode, s3 a1, s4 the out.
+/* In node_run the current-slot workspace is dead at these calls. Save the
+ * BlockNode and full flag there, then replace the pointer with the fork
+ * of this block's own slot. NODE_FORK preserves the output on ARM and RV.
  */
-LOCAL_FUNCTION lantern_node_el_hash
-    ENTER NODE_FORK_LOCALS
-    mv      s2, a0
-    mv      s3, a1
-    mv      s4, a2
-    ld      a0, BlockNode_slot(s2)
+.macro NODE_EL_HASH
+    sd      a0, (L + 208)(sp)
+    sd      a1, (L + 216)(sp)
+    ld      a0, BlockNode_slot(a0)
     addi    a1, s1, Node_config
-    NODE_FORK L
-    addi    t1, s2, BlockNode_block_hash
-    li      t0, FORK_GLOAS
-    bltu    a0, t0, 1f
-    bnez    s3, 1f
-    addi    t1, s2, BlockNode_parent_block_hash
-1:  COPY32  s4, t1
-    LEAVE NODE_FORK_LOCALS
+    NODE_FORK (L + (208 + NODE_CURRENT_SLOT_BYTES))
+    ld      t0, (L + 208)(sp)
+    sd      a0, (L + 208)(sp)
+    mv      a0, t0
+    addi    a1, sp, L + 208
+    call    lantern_node_el_hash
+.endm
+
+/* (BlockNode prefix, {fork, full}, hash) -> status. */
+LOCAL_FUNCTION lantern_node_el_hash
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a1)
+    ld      t1, 8(a1)
+    addi    t0, t0, -FORK_GLOAS
+    or      t0, t0, t1
+    addi    t2, a0, BlockNode_block_hash
+    bnez    t0, 1f
+    addi    t2, a0, BlockNode_parent_block_hash
+1:
+    ld      t0, 0(t2)
+    sd      t0, 0(a2)
+    ld      t0, 8(t2)
+    sd      t0, 8(a2)
+    ld      t0, 16(t2)
+    sd      t0, 16(a2)
+    ld      t0, 24(t2)
+    sd      t0, 24(a2)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_node_el_hash
 
 /*
@@ -13643,7 +13663,7 @@ FUNCTION lantern_node_run
     addi    t0, t0, -PAYLOAD_STATUS_FULL
     seqz    a1, t0
     addi    a2, sp, L + 96
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     addi    a0, s2, Store_justified_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
@@ -13651,7 +13671,7 @@ FUNCTION lantern_node_run
     mv      a0, a1
     li      a1, 0
     addi    a2, sp, L + 128
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     addi    a0, s2, Store_finalized_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
@@ -13659,7 +13679,7 @@ FUNCTION lantern_node_run
     mv      a0, a1
     li      a1, 0
     addi    a2, sp, L + 160
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     LDQ     t0, s1, Node_columns            # gloas: the custody columns after it
     LDQ     t1, s1, Node_columns + 8
     sd      t0, (L + 192)(sp)
@@ -13848,7 +13868,7 @@ FUNCTION lantern_node_run
     mv      a0, a1
     li      a1, 1
     addi    a2, sp, L + 96
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     addi    a0, s2, Store_justified_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
@@ -13856,7 +13876,7 @@ FUNCTION lantern_node_run
     mv      a0, a1
     li      a1, 0
     addi    a2, sp, L + 128
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     addi    a0, s2, Store_finalized_checkpoint + 8
     call    lantern_node_store_find
     li      t0, -1
@@ -13864,7 +13884,7 @@ FUNCTION lantern_node_run
     mv      a0, a1
     li      a1, 0
     addi    a2, sp, L + 160
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     li      t0, FORK_GLOAS
     bgeu    s10, t0, 8337f
     ld      t0, (L + 96)(sp)                # a parent of no payload: no call
@@ -13936,7 +13956,7 @@ FUNCTION lantern_node_run
     ld      a1, NodePrepare_full(a1)
     sd      a1, NodeEvent_checkpoint(s7)
     addi    a2, sp, L + 96
-    call    lantern_node_el_hash
+    NODE_EL_HASH
     ld      t0, (L + 96)(sp)
     ld      t1, (L + 104)(sp)
     or      t0, t0, t1
