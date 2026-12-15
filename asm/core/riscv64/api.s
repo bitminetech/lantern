@@ -7020,8 +7020,15 @@ LOCAL_FUNCTION lantern_node_publish_done
     beqz    a0, 99f
     mv      a1, a0
     j       90f
-25: call    lantern_node_new_block                  # CHECK: the block's NodeBlock, before the publish
-    sd      a0, L(sp)
+25: mv      a0, s1                          # CHECK: reserve the published block at the index in L
+    addi    a1, sp, L
+    call    lantern_node_new_block
+    ld      a0, L(sp)
+    ld      t0, Node_blocks(s1)
+    add     t0, t0, s1
+    li      t1, NodeBlock__mem
+    mul     t1, t1, a0
+    add     t0, t0, t1
     mv      s7, t0
     addi    a0, s7, NodeBlock_root
     addi    a1, s4, NodeApi_root

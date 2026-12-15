@@ -7252,8 +7252,14 @@ LOCAL_FUNCTION lantern_node_publish_done
     jz      99f
     mov     %rax, %rsi
     jmp     90f
-25: call    lantern_node_new_block                  # CHECK: the block's NodeBlock, before the publish
-    mov     %rax, S7(%rsp)
+25: mov     %rbx, %rdi                      # CHECK: reserve the published block at the index in S7
+    lea     S7(%rsp), %rsi
+    call    lantern_node_new_block
+    mov     S7(%rsp), %rax
+    mov     Node_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    imul    $NodeBlock__mem, %rax, %rcx
+    add     %rcx, %rdi
     mov     %rdi, %rdx
     lea     NodeBlock_root(%rdx), %rdi
     lea     NodeApi_root(%r13), %rsi

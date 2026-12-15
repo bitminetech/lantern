@@ -8903,7 +8903,7 @@ lantern_node_new_block(node, out) -> status
 
 - The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_new_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_new_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_new_block/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
 - The isolated proof assumes the caller establishes the above conditions and the loader preserves the linked code and target profile. Public block statuses and counts determine the scan and its trace.
-- [Linked checks](../../tests/runner/check_node_new_block_linked.py) bind the two event calls and the response call, the index output slot, each caller’s reconstruction of the row address and RISC-V relocations. [Vectors](../../tests/runner/node_new_block.c) check reuse and append with varied part boundaries, multiple holes and full tables.
+- [Linked checks](../../tests/runner/check_node_new_block_linked.py) bind both event calls, the response call and the publish completion call, the index output slot, each caller’s reconstruction of the row address and RISC-V relocations. [Vectors](../../tests/runner/node_new_block.c) check reuse and append with varied part boundaries, multiple holes and full tables.
 
 ## Function `lantern_node_new_checkpoint`
 

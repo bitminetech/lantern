@@ -7785,8 +7785,14 @@ LOCAL_FUNCTION lantern_node_publish_done
     cbz     x0, 99f
     mov     x1, x0
     b       90f
-25: bl      lantern_node_new_block                  /* CHECK: the block's NodeBlock, before the publish */
-    str     x0, [sp, #L]
+25: mov     x0, x19                         /* CHECK: reserve the published block at the index in L */
+    add     x1, sp, #L
+    bl      lantern_node_new_block
+    ldr     x0, [sp, #L]
+    ldr     x9, [x19, #Node_blocks]
+    add     x9, x19, x9
+    mov     x11, #NodeBlock__mem
+    madd    x1, x0, x11, x9
     add     x0, x1, #NodeBlock_root
     add     x9, x22, #NodeApi_root
     COPY32  x0, x9

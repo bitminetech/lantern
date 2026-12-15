@@ -19,7 +19,7 @@ from check_sha256_short_linked import symbol_addresses
 
 
 ROOT = "lantern_node_new_block"
-CALLERS = {"lantern_node_event": 2, "lantern_node_response": 1}
+CALLERS = {"lantern_node_event": 2, "lantern_node_response": 1, "lantern_node_publish_done": 1}
 
 
 @cache
@@ -43,7 +43,18 @@ def image(target, preset, name):
     return bytes(data)
 
 
-def wrapper(isa, response):
+def wrapper(isa, caller):
+    # The publish path reuses its existing index slot at S7 (x86) or L.
+    if caller == "lantern_node_publish_done":
+        if isa == "x86_64":
+            return (bytes.fromhex("4889df 488d3424"),
+                    bytes.fromhex("488b0424 488b7b40 4801df 4869c8f8000000 4801cf 4889fa"))
+        if isa == "arm64":
+            return (struct.pack("<II", 0xaa1303e0, 0x910183e1),
+                    struct.pack("<5I", 0xf94033e0, 0xf9402269, 0x8b090269, 0xd2801f0b, 0x9b0b2401))
+        return (struct.pack("<HH", 0x8526, 0x858a),
+                struct.pack("<HIHIIHH", 0x6502, 0x0404b283, 0x92a6, 0x0f800313, 0x02a30333, 0x929a, 0x8b96))
+    response = caller == "lantern_node_response"
     # The two event paths use L+40 and the response path uses L+48.
     # Reconstruct node + node.blocks.offset + index * 248 before use.
     if isa == "x86_64":
@@ -97,7 +108,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 text = read(start, obj.functions[caller].size)
                 positions = slot.decoded_calls(isa, text, start, leaf)
                 ac.require(len(positions) == CALLERS[caller], f"{path}: wrong {caller} sites {positions}")
-                before, after = wrapper(isa, caller == "lantern_node_response")
+                before, after = wrapper(isa, caller)
                 for off in positions:
                     site = start + off
                     resume = site + slot.CALL_BYTES[isa]
