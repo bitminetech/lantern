@@ -216,6 +216,10 @@ import Registered.X86_64.lantern_node_proposer_lookahead.Statement
 import Registered.X86_64.lantern_node_proposer_lookahead.Axioms
 import Registered.X86_64.lantern_node_payload_parent.Statement
 import Registered.X86_64.lantern_node_payload_parent.Axioms
+import Registered.X86_64.lantern_update_pending_partial_withdrawals.Statement
+import Registered.X86_64.lantern_update_pending_partial_withdrawals.Axioms
+import Registered.X86_64.lantern_update_builder_pending_withdrawals.Statement
+import Registered.X86_64.lantern_update_builder_pending_withdrawals.Axioms
 import Registered.X86_64.lantern_trie_hp.Statement
 import Registered.X86_64.lantern_trie_hp.Axioms
 import Registered.X86_64.lantern_trie_key.Statement

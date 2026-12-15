@@ -882,20 +882,34 @@ SPEC_LEAF update_next_withdrawal_index
 SPEC_END update_next_withdrawal_index
 
 .if FORK >= FORK_ELECTRA
-SPEC_FUNCTION update_pending_partial_withdrawals
-    FRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_pending_partial_withdrawals
     ldr     x9, [x1]
-    cbz     x9, 1f
-    PART    x10, x11, x0, BeaconState_pending_partial_withdrawals
+    cbz     x9, 3f
+    add     x10, x0, #(BeaconState_pending_partial_withdrawals >> 12), lsl #12
+    ldr     x11, [x10, #((BeaconState_pending_partial_withdrawals & 4095) + 8)]
+    cmp     x9, x11
+    b.hs    2f
     sub     x11, x11, x9
-    STQ     x11, x0, BeaconState_pending_partial_withdrawals + 8
-    mov     x12, #PendingPartialWithdrawal__mem
-    mov     x0, x10
-    madd    x1, x9, x12, x10
-    mul     x2, x11, x12
-    bl      lantern_copy
-1:  mov     x0, #LANTERN_OK
-    UNFRAME 0
+    str     x11, [x10, #((BeaconState_pending_partial_withdrawals & 4095) + 8)]
+    ldr     x12, [x10, #(BeaconState_pending_partial_withdrawals & 4095)]
+    add     x12, x0, x12
+    mov     x13, #PendingPartialWithdrawal__mem
+    madd    x13, x9, x13, x12
+1:  ldr     x14, [x13, #0]
+    str     x14, [x12, #0]
+    ldr     x14, [x13, #8]
+    str     x14, [x12, #8]
+    ldr     x14, [x13, #16]
+    str     x14, [x12, #16]
+    add     x13, x13, #PendingPartialWithdrawal__mem
+    add     x12, x12, #PendingPartialWithdrawal__mem
+    sub     x11, x11, #1
+    cbnz    x11, 1b
+    RETURN_OK
+2:  str     xzr, [x10, #((BeaconState_pending_partial_withdrawals & 4095) + 8)]
+3:  RETURN_OK
 SPEC_END update_pending_partial_withdrawals
 .endif
 
@@ -923,20 +937,38 @@ SPEC_FUNCTION update_payload_expected_withdrawals
     UNFRAME 0
 SPEC_END update_payload_expected_withdrawals
 
-SPEC_FUNCTION update_builder_pending_withdrawals
-    FRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_builder_pending_withdrawals
     ldr     x9, [x1]
-    cbz     x9, 1f
-    PART    x10, x11, x0, BeaconState_builder_pending_withdrawals
-    sub     x11, x11, x9                    /* state.builder_pending_withdrawals[processed_builder_withdrawals_count:] */
-    STQ     x11, x0, BeaconState_builder_pending_withdrawals + 8
-    mov     x12, #BuilderPendingWithdrawal__mem
-    mov     x0, x10
-    madd    x1, x9, x12, x10
-    mul     x2, x11, x12
-    bl      lantern_copy
-1:  mov     x0, #LANTERN_OK
-    UNFRAME 0
+    cbz     x9, 3f
+    add     x10, x0, #(BeaconState_builder_pending_withdrawals >> 12), lsl #12
+    ldr     x11, [x10, #((BeaconState_builder_pending_withdrawals & 4095) + 8)]
+    cmp     x9, x11
+    b.hs    2f
+    sub     x11, x11, x9
+    str     x11, [x10, #((BeaconState_builder_pending_withdrawals & 4095) + 8)]
+    ldr     x12, [x10, #(BeaconState_builder_pending_withdrawals & 4095)]
+    add     x12, x0, x12
+    mov     x13, #BuilderPendingWithdrawal__mem
+    madd    x13, x9, x13, x12
+1:  ldr     x14, [x13, #0]
+    str     x14, [x12, #0]
+    ldr     x14, [x13, #8]
+    str     x14, [x12, #8]
+    ldr     x14, [x13, #16]
+    str     x14, [x12, #16]
+    ldr     x14, [x13, #24]
+    str     x14, [x12, #24]
+    ldr     x14, [x13, #32]
+    str     x14, [x12, #32]
+    add     x13, x13, #BuilderPendingWithdrawal__mem
+    add     x12, x12, #BuilderPendingWithdrawal__mem
+    sub     x11, x11, #1
+    cbnz    x11, 1b
+    RETURN_OK
+2:  str     xzr, [x10, #((BeaconState_builder_pending_withdrawals & 4095) + 8)]
+3:  RETURN_OK
 SPEC_END update_builder_pending_withdrawals
 
 SPEC_LEAF update_next_withdrawal_builder_index

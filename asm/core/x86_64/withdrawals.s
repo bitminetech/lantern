@@ -870,19 +870,34 @@ SPEC_LEAF update_next_withdrawal_index
 SPEC_END update_next_withdrawal_index
 
 .if FORK >= FORK_ELECTRA
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
 SPEC_LEAF update_pending_partial_withdrawals
     mov     (%rsi), %rax
     test    %rax, %rax
-    jz      1f
-    PART    %r8, %rcx, %rdi, BeaconState_pending_partial_withdrawals
+    jz      3f
+    mov     (BeaconState_pending_partial_withdrawals + 8)(%rdi), %rcx
+    cmp     %rcx, %rax
+    jae     2f
     sub     %rax, %rcx
     mov     %rcx, (BeaconState_pending_partial_withdrawals + 8)(%rdi)
+    mov     BeaconState_pending_partial_withdrawals(%rdi), %r8
+    add     %rdi, %r8
     imul    $PendingPartialWithdrawal__mem, %rax, %rsi
     add     %r8, %rsi
-    imul    $PendingPartialWithdrawal__mem, %rcx, %rdx
-    mov     %r8, %rdi
-    jmp     lantern_copy
-1:  RETURN_OK
+1:  mov     0(%rsi), %rax
+    mov     %rax, 0(%r8)
+    mov     8(%rsi), %rax
+    mov     %rax, 8(%r8)
+    mov     16(%rsi), %rax
+    mov     %rax, 16(%r8)
+    add     $PendingPartialWithdrawal__mem, %rsi
+    add     $PendingPartialWithdrawal__mem, %r8
+    sub     $1, %rcx
+    jne     1b
+    RETURN_OK
+2:  movq    $0, (BeaconState_pending_partial_withdrawals + 8)(%rdi)
+3:  RETURN_OK
 SPEC_END update_pending_partial_withdrawals
 .endif
 
@@ -906,21 +921,38 @@ SPEC_FUNCTION update_payload_expected_withdrawals
     UNFRAME 0
 SPEC_END update_payload_expected_withdrawals
 
-SPEC_FUNCTION update_builder_pending_withdrawals
-    FRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_builder_pending_withdrawals
     mov     (%rsi), %rax
     test    %rax, %rax
-    jz      1f
-    PART    %r8, %rcx, %rdi, BeaconState_builder_pending_withdrawals
-    sub     %rax, %rcx                      # state.builder_pending_withdrawals[processed_builder_withdrawals_count:]
+    jz      3f
+    mov     (BeaconState_builder_pending_withdrawals + 8)(%rdi), %rcx
+    cmp     %rcx, %rax
+    jae     2f
+    sub     %rax, %rcx
     mov     %rcx, (BeaconState_builder_pending_withdrawals + 8)(%rdi)
+    mov     BeaconState_builder_pending_withdrawals(%rdi), %r8
+    add     %rdi, %r8
     imul    $BuilderPendingWithdrawal__mem, %rax, %rsi
     add     %r8, %rsi
-    imul    $BuilderPendingWithdrawal__mem, %rcx, %rdx
-    mov     %r8, %rdi
-    call    lantern_copy
-1:  xor     %eax, %eax
-    UNFRAME 0
+1:  mov     0(%rsi), %rax
+    mov     %rax, 0(%r8)
+    mov     8(%rsi), %rax
+    mov     %rax, 8(%r8)
+    mov     16(%rsi), %rax
+    mov     %rax, 16(%r8)
+    mov     24(%rsi), %rax
+    mov     %rax, 24(%r8)
+    mov     32(%rsi), %rax
+    mov     %rax, 32(%r8)
+    add     $BuilderPendingWithdrawal__mem, %rsi
+    add     $BuilderPendingWithdrawal__mem, %r8
+    sub     $1, %rcx
+    jne     1b
+    RETURN_OK
+2:  movq    $0, (BeaconState_builder_pending_withdrawals + 8)(%rdi)
+3:  RETURN_OK
 SPEC_END update_builder_pending_withdrawals
 
 SPEC_LEAF update_next_withdrawal_builder_index

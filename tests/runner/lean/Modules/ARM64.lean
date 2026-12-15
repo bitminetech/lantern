@@ -212,10 +212,12 @@ import LanternModels.ARM64.lantern_store_sizeImage
 import LanternModels.ARM64.lantern_trie_hpImage
 import LanternModels.ARM64.lantern_trie_keyImage
 import LanternModels.ARM64.lantern_u256_loImage
+import LanternModels.ARM64.lantern_update_builder_pending_withdrawalsImage
 import LanternModels.ARM64.lantern_update_checkpointsImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_builder_indexImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_indexImage
 import LanternModels.ARM64.lantern_update_next_withdrawal_validator_indexImage
+import LanternModels.ARM64.lantern_update_pending_partial_withdrawalsImage
 import LanternModels.ARM64.lantern_update_unrealized_checkpointsImage
 import LanternModels.ARM64.lantern_upgrade_builder_countImage
 import LanternModels.ARM64.lantern_upgrade_deposit_countImage
@@ -298,6 +300,7 @@ import LanternProofs.ARM64.UpgradeDepositCount
 import LanternProofs.ARM64.UpgradeEmptyHeader
 import LanternProofs.ARM64.VerifyAttestationPayloadStatus
 import LanternProofs.ARM64.WithdrawalAppend
+import LanternProofs.ARM64.WithdrawalQueue
 import LanternProofs.ARM64.lantern_add_deltas.Equal
 import LanternProofs.ARM64.lantern_add_flag.Equal
 import LanternProofs.ARM64.lantern_all_zero.Equal
@@ -849,10 +852,12 @@ import LanternProofs.ARM64.lantern_trie_key.Steps
 import LanternProofs.ARM64.lantern_trie_key.Width
 import LanternProofs.ARM64.lantern_trie_key.Witness
 import LanternProofs.ARM64.lantern_u256_lo.Equal
+import LanternProofs.ARM64.lantern_update_builder_pending_withdrawals.Equal
 import LanternProofs.ARM64.lantern_update_checkpoints.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_builder_index.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_index.Equal
 import LanternProofs.ARM64.lantern_update_next_withdrawal_validator_index.Equal
+import LanternProofs.ARM64.lantern_update_pending_partial_withdrawals.Equal
 import LanternProofs.ARM64.lantern_update_unrealized_checkpoints.Equal
 import LanternProofs.ARM64.lantern_upgrade_builder_count.Equal
 import LanternProofs.ARM64.lantern_upgrade_deposit_count.Equal

@@ -231,10 +231,12 @@ import LanternReference.StoreSize
 import LanternReference.TrieHp
 import LanternReference.TrieKey
 import LanternReference.U256Lo
+import LanternReference.UpdateBuilderPendingWithdrawals
 import LanternReference.UpdateCheckpoints
 import LanternReference.UpdateNextWithdrawalBuilderIndex
 import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
+import LanternReference.UpdatePendingPartialWithdrawals
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
@@ -242,6 +244,7 @@ import LanternReference.UpgradeEmptyHeader
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.WithdrawalAppend
+import LanternReference.WithdrawalQueue
 import LanternReference.Xor
 import LanternReference.Zero
 import LanternReference.ZeroDeltas

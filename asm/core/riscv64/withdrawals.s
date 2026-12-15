@@ -908,21 +908,39 @@ SPEC_LEAF update_next_withdrawal_index
 SPEC_END update_next_withdrawal_index
 
 .if FORK >= FORK_ELECTRA
-SPEC_FUNCTION update_pending_partial_withdrawals
-    FRAME 0
-    ld      t0, 0(a1)
-    beqz    t0, 1f
-    PART    t1, t2, a0, BeaconState_pending_partial_withdrawals
-    sub     t2, t2, t0
-    STQ     t2, a0, BeaconState_pending_partial_withdrawals + 8
-    li      t3, PendingPartialWithdrawal__mem
-    mv      a0, t1
-    mul     a1, t0, t3
-    add     a1, a1, t1
-    mul     a2, t2, t3
-    call    lantern_copy
-1:  li      a0, LANTERN_OK
-    UNFRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_pending_partial_withdrawals
+    .option push
+    .option norvc
+    ld      t1, 0(a1)
+    beqz    t1, 3f
+    ADDQ    t0, a0, BeaconState_pending_partial_withdrawals
+    ld      t2, 8(t0)
+    bgeu    t1, t2, 2f
+    sub     t2, t2, t1
+    sd      t2, 8(t0)
+    ld      a4, 0(t0)
+    add     a4, a0, a4
+    li      a5, PendingPartialWithdrawal__mem
+    mul     a5, t1, a5
+    add     a5, a4, a5
+1:  ld      t1, 0(a5)
+    sd      t1, 0(a4)
+    ld      t1, 8(a5)
+    sd      t1, 8(a4)
+    ld      t1, 16(a5)
+    sd      t1, 16(a4)
+    addi    a5, a5, PendingPartialWithdrawal__mem
+    addi    a4, a4, PendingPartialWithdrawal__mem
+    addi    t2, t2, -1
+    bnez    t2, 1b
+    li      a0, LANTERN_OK
+    ret
+2:  sd      zero, 8(t0)
+3:  li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END update_pending_partial_withdrawals
 .endif
 
@@ -949,21 +967,43 @@ SPEC_FUNCTION update_payload_expected_withdrawals
     UNFRAME 0
 SPEC_END update_payload_expected_withdrawals
 
-SPEC_FUNCTION update_builder_pending_withdrawals
-    FRAME 0
-    ld      t0, 0(a1)
-    beqz    t0, 1f
-    PART    t1, t2, a0, BeaconState_builder_pending_withdrawals
-    sub     t2, t2, t0                      # state.builder_pending_withdrawals[processed_builder_withdrawals_count:]
-    STQ     t2, a0, BeaconState_builder_pending_withdrawals + 8
-    li      t3, BuilderPendingWithdrawal__mem
-    mv      a0, t1
-    mul     a1, t0, t3
-    add     a1, a1, t1
-    mul     a2, t2, t3
-    call    lantern_copy
-1:  li      a0, LANTERN_OK
-    UNFRAME 0
+/* Drop at most the live count, exactly as ETHLIB Array.extract does.
+ * The suffix moves left, so reading in increasing address order is safe. */
+SPEC_LEAF update_builder_pending_withdrawals
+    .option push
+    .option norvc
+    ld      t1, 0(a1)
+    beqz    t1, 3f
+    ADDQ    t0, a0, BeaconState_builder_pending_withdrawals
+    ld      t2, 8(t0)
+    bgeu    t1, t2, 2f
+    sub     t2, t2, t1
+    sd      t2, 8(t0)
+    ld      a4, 0(t0)
+    add     a4, a0, a4
+    li      a5, BuilderPendingWithdrawal__mem
+    mul     a5, t1, a5
+    add     a5, a4, a5
+1:  ld      t1, 0(a5)
+    sd      t1, 0(a4)
+    ld      t1, 8(a5)
+    sd      t1, 8(a4)
+    ld      t1, 16(a5)
+    sd      t1, 16(a4)
+    ld      t1, 24(a5)
+    sd      t1, 24(a4)
+    ld      t1, 32(a5)
+    sd      t1, 32(a4)
+    addi    a5, a5, BuilderPendingWithdrawal__mem
+    addi    a4, a4, BuilderPendingWithdrawal__mem
+    addi    t2, t2, -1
+    bnez    t2, 1b
+    li      a0, LANTERN_OK
+    ret
+2:  sd      zero, 8(t0)
+3:  li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END update_builder_pending_withdrawals
 
 SPEC_LEAF update_next_withdrawal_builder_index
