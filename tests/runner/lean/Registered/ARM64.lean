@@ -176,6 +176,8 @@ import Registered.ARM64.lantern_produce_differ.Statement
 import Registered.ARM64.lantern_produce_differ.Axioms
 import Registered.ARM64.lantern_upgrade_empty_header.Statement
 import Registered.ARM64.lantern_upgrade_empty_header.Axioms
+import Registered.ARM64.lantern_node_reward_entry.Statement
+import Registered.ARM64.lantern_node_reward_entry.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement

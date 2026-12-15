@@ -167,6 +167,7 @@ import LanternReference.NodePowBlock
 import LanternReference.NodeProtocol
 import LanternReference.NodeReconCount
 import LanternReference.NodeRequestLimit
+import LanternReference.NodeRewardEntry
 import LanternReference.NodeSegEnd
 import LanternReference.NodeSegmentEnd
 import LanternReference.NodeSideEnd

@@ -154,6 +154,7 @@ import LanternModels.X86_64.lantern_node_pendingImage
 import LanternModels.X86_64.lantern_node_pow_blockImage
 import LanternModels.X86_64.lantern_node_protocolImage
 import LanternModels.X86_64.lantern_node_recon_countImage
+import LanternModels.X86_64.lantern_node_reward_entryImage
 import LanternModels.X86_64.lantern_node_seg_endImage
 import LanternModels.X86_64.lantern_node_side_endImage
 import LanternModels.X86_64.lantern_node_sizeImage
@@ -233,6 +234,7 @@ import LanternProofs.X86_64.NodePeerRoom
 import LanternProofs.X86_64.NodePeerServes
 import LanternProofs.X86_64.NodeReconCount
 import LanternProofs.X86_64.NodeRequestLimit
+import LanternProofs.X86_64.NodeRewardEntry
 import LanternProofs.X86_64.NodeSegmentEnd
 import LanternProofs.X86_64.NodeStreamList
 import LanternProofs.X86_64.ProduceAttBits
@@ -592,6 +594,7 @@ import LanternProofs.X86_64.lantern_node_protocol.Select
 import LanternProofs.X86_64.lantern_node_protocol.Steps
 import LanternProofs.X86_64.lantern_node_protocol.Witness
 import LanternProofs.X86_64.lantern_node_recon_count.Equal
+import LanternProofs.X86_64.lantern_node_reward_entry.Equal
 import LanternProofs.X86_64.lantern_node_seg_end.Equal
 import LanternProofs.X86_64.lantern_node_side_end.Equal
 import LanternProofs.X86_64.lantern_node_size.Complete

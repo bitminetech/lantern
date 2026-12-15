@@ -1810,7 +1810,7 @@ lantern_node_sync_rewards(pre, block, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 112 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(1), then at its end, before the decoded block, 8 * `SYNC_COMMITTEE_SIZE` bytes for the places and `SYNC_TABLE_BYTES` + 24 for the hash table of process_sync_aggregate's committee_indices, where the entries go after it.
 
 ### ABI
@@ -10501,37 +10501,42 @@ lantern_node_response(entry) -> flag
 
 ## Function `lantern_node_reward_entry`
 
-The reward entry of a validator.
+Find or initialize the reward entry of a validator.
 
 ### Signature
 
 ```
-lantern_node_reward_entry(index, entries, count, state) -> (entry, count)
+lantern_node_reward_entry(entries, query, balances, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `index` | input | u64 in a register: the validator index |
-| `entries` | state | `count` entries of 24 bytes: index, balance, member |
-| `count` | input | u64 in a register |
-| `state` | input | `BeaconState` |
+| `entries` | state | Fixed array of `SYNC_COMMITTEE_SIZE + 2` triples of u64 (validator index, running balance in Gwei, member word) |
+| `query` | input | Three u64 words (requested validator index, balance count, entry count) |
+| `balances` | input | Borrowed balances part of the pre-state, one u64 Gwei per validator |
+| `out` | output | Two u64 words (zero-based ordinal, resulting entry count) |
+
+### Returns
+
+- `LANTERN_OK` (0) on success.
+- `LANTERN_INVALID_ENCODING` (56) if there is no matching entry and the requested index is outside the balances part.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Establish the extent of the balances part independently and supply its actual count. The entry count is at most `SYNC_COMMITTEE_SIZE + 1` (the committee and proposer). The fixed array has one additional slot so even that prefix admits an append.
+- Supply aligned accessible buffers with each writable buffer disjoint from every other buffer, stack and code. All words are public. Unused rows and output bytes may be arbitrary.
 
 ### Function does
 
-- Returns the entry of the validator; with none, a new one with its balance in `state` and member 0.
-- Returns the count of entries.
-- Returns 0 for an index past the validators.
+- Select the first matching validator index in the counted prefix, preserving every row and the count.
+- On a miss, check the index against the balance count. On success initialize just the next row with the index, pre-state balance and member word zero and increase the count by one.
+- Publish the ordinal and count on success. Leave all buffers unchanged on failure.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Calls another function or makes an OS call.
 
 ### Limits
 
@@ -10540,11 +10545,13 @@ lantern_node_reward_entry(index, entries, count, state) -> (entry, count)
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_reward_entry`, local to its object.
+- Symbol: `lantern_node_reward_entry`, local to the object of Altair through Gloas.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns the count in x2, rdx, a2.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x4 to x7, x16; rax, rdx, r8 to r10; a0, a2, a4 to a7, t0.
-- Argument order: `index`, `entries`, `count`, `state`.
+- Argument order: `entries`, `query`, `balances`, `out`.
+
+### Reference
+
+- `Lantern.Reference.NodeRewardEntry` models Lantern's staging table using ETHLIB's preset, ValidatorIndex and Gwei.
 
 ## Function `lantern_node_room`
 

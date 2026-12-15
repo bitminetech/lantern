@@ -1812,38 +1812,47 @@ SPEC_FUNCTION node_block_rewards
 SPEC_END node_block_rewards
 
 .if FORK >= FORK_ALTAIR
-/*
- * a0 = the entry of the validator a0 among the a2 entries of 24 bytes at a1 (index, balance,
- * member), a new one with its balance in the state a3 and member 0 when there is none, a2 = the
- * count; a0 = 0 for an index past the validators. Uses a4-a7, t0.
- */
+/* (entries, query, balances, out) -> status. Publish ordinal and count.
+ * The table includes one append slot beyond the committee and proposer. */
 LOCAL_FUNCTION lantern_node_reward_entry
     UNWIND_END_PROLOGUE
-    mv      a4, a1
-    mv      a5, a2
-1:  beqz    a5, 2f
-    ld      a6, 0(a4)
-    beq     a6, a0, 3f
-    addi    a4, a4, 24
-    addi    a5, a5, -1
-    j       1b
-2:  PART    a6, t0, a3, BeaconState_balances
-    bgeu    a0, t0, 4f
-    slli    t0, a0, 3
-    add     t0, a6, t0
-    ld      t0, 0(t0)
-    sd      a0, 0(a4)
-    sd      t0, 8(a4)
-    sd      zero, 16(a4)
-    addi    a2, a2, 1
-3:  mv      a0, a4
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 16(a1)
+    bltu    t0, t1, 2f
+    ld      t2, 0(a1)
+    ld      t3, 8(a1)
+    bltu    t2, t3, 3f
+    li      a0, LANTERN_INVALID_ENCODING
+    .option pop
     ret
-4:  li      a0, 0
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    beq     t1, t2, 4f
+    addi    a0, a0, 24
+    addi    t0, t0, 1
+    beq     zero, zero, 1b
+3:  slli    t3, t2, 3
+    add     t3, a2, t3
+    ld      t3, 0(t3)
+    sd      t2, 0(a0)
+    sd      t3, 8(a0)
+    sd      zero, 16(a0)
+    addi    t1, t0, 1
+    beq     zero, zero, 5f
+4:  ld      t1, 16(a1)
+5:  sd      t0, 0(a3)
+    sd      t1, 8(a3)
+    li      a0, 0
+    .option pop
     ret
 END_FUNCTION lantern_node_reward_entry
 
 .set SYNC_REWARD_EXTRA, 8 * SYNC_COMMITTEE_SIZE + SYNC_TABLE_BYTES + 24   /* the places, the table of lantern_find_pubkeys and its 3 words */
-.if 24 * (SYNC_COMMITTEE_SIZE + 1) > SYNC_TABLE_BYTES
+.if 24 * (SYNC_COMMITTEE_SIZE + 2) > SYNC_TABLE_BYTES
 .error "lantern_node_sync_rewards keeps its entries where the table of find_pubkeys was"
 .endif
 
@@ -1856,7 +1865,7 @@ END_FUNCTION lantern_node_reward_entry
  * it took, 16 the place.
  */
 SPEC_FUNCTION node_sync_rewards
-    ENTER 32
+    ENTER 64
     mv      s1, a0
     mv      s4, a2
     mv      s3, a3
@@ -1910,12 +1919,21 @@ SPEC_FUNCTION node_sync_rewards
     slli    t1, t0, 3
     add     t1, s5, t1
     ld      a0, 0(t1)
-    mv      a1, s6
-    mv      a2, s7
-    mv      a3, s1
+    sd      a0, 24(sp)
+    PART    a2, t0, s1, BeaconState_balances
+    sd      t0, 32(sp)
+    sd      s7, 40(sp)
+    mv      a0, s6
+    addi    a1, sp, 24
+    addi    a3, sp, 48
     call    lantern_node_reward_entry
-    mv      s7, a2
-    beqz    a0, 96f
+    bnez    a0, 96f
+    ld      s7, 56(sp)
+    ld      a0, 48(sp)
+    slli    t0, a0, 1
+    add     a0, a0, t0
+    slli    a0, a0, 3
+    add     a0, s6, a0
     li      t0, 1
     sd      t0, 16(a0)                      # a member
     ld      t0, 16(sp)
@@ -1930,12 +1948,21 @@ SPEC_FUNCTION node_sync_rewards
     add     t0, t0, s8
     sd      t0, 8(a0)
     mv      a0, s10
-    mv      a1, s6
-    mv      a2, s7
-    mv      a3, s1
+    sd      a0, 24(sp)
+    PART    a2, t0, s1, BeaconState_balances
+    sd      t0, 32(sp)
+    sd      s7, 40(sp)
+    mv      a0, s6
+    addi    a1, sp, 24
+    addi    a3, sp, 48
     call    lantern_node_reward_entry
-    mv      s7, a2
-    beqz    a0, 96f
+    bnez    a0, 96f
+    ld      s7, 56(sp)
+    ld      a0, 48(sp)
+    slli    t0, a0, 1
+    add     a0, a0, t0
+    slli    a0, a0, 3
+    add     a0, s6, a0
     ld      t0, 8(a0)
     add     t0, t0, s9
     sd      t0, 8(a0)
@@ -1996,7 +2023,7 @@ SPEC_FUNCTION node_sync_rewards
     li      a0, LANTERN_OK
 99: ld      t0, 0(sp)
     sd      t0, 0(s4)
-    LEAVE 32
+    LEAVE 64
 95: li      a0, LANTERN_INVALID_SLOT
     j       99b
 96: li      a0, LANTERN_INVALID_ENCODING
