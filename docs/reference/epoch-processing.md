@@ -1793,23 +1793,31 @@ lantern_get_balance_churn_limit(state, config, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the limit.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` (`0`) with the rounded limit in `out`.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch extent is below `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if scratch is sufficient and the sum of active effective balances exceeds the largest `u64`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Use the linked fork (Electra, Fulu and Gloas) and preset. Supply `state` and `scratch` as required by [the active balance helper](helpers.md#function-lantern_get_total_active_balance). Their headers must match independently established accessible extents. Scratch of at least eight bytes is accepted, including insufficient capacities.
+- Supply an aligned, readable 1,928-byte `Config` with positive `CHURN_LIMIT_QUOTIENT`, and an aligned, writable eight-byte output. All spans start at multiples of eight and fit without wrapping. Separate each writable span from all other arguments, code, constants and stack. Keep every input outside the stack.
+- Maintain the core calling convention, memory permissions and exclusive access to writable spans through return. Concurrent callers may share read-only inputs. Exclude concurrent mutation of all inputs.
+- Treat public code placement, stack and pointer geometry, scratch capacity, configuration and the active balance helper's public fields as disclosable. The instruction path, accessed addresses, status and output may reveal those values. The caller controls preparation, invocation timing and disclosure of the result.
+
+### Function does
+
+- Calls `lantern_get_total_active_balance` with a private stack result. Propagates either failure without changing any output byte.
+- On success, divides the total by `CHURN_LIMIT_QUOTIENT` using unsigned integer division. Takes the larger of this quotient and `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, then rounds down to a multiple of `EFFECTIVE_BALANCE_INCREMENT` (1,000,000,000 Gwei).
+- Preserves the state, config and scratch. Neither prior output contents nor scratch bytes beyond the header influence the result.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call, retains a pointer or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
-- Scratch: S(1).
+- Uses 48 bytes of its own stack on all three ISAs, including the x86-64 return address. Peak bounds including callees are 168 bytes on x86-64, 112 on ARM64 and 176 on RISC-V.
+- Scratch capacity `S(1)` rules out a short-buffer return.
 
 ### ABI
 
@@ -1817,6 +1825,18 @@ lantern_get_balance_churn_limit(state, config, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_balance_churn_limit` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_balance_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
+
+### Reference
+
+- [`Lantern.Reference.GetBalanceChurnLimit`](../../lean/Reference/LanternReference/GetBalanceChurnLimit.lean) uses the [shared churn adapter](../../lean/Reference/LanternReference/BalanceChurn.lean) for ETHLIB `EthLib.Consensus.getBalanceChurnLimit`. The adapter connects the appropriate divisor and minimum to the pinned consensus config.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_balance_churn_limit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_balance_churn_limit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_balance_churn_limit/Statement.lean) cover the status, rounded limit, failure rollback, frame, calls, public traces, effects, termination and non-vacuity.
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_get_balance_churn_limit/Equal.lean) adds at most 24 instructions to the active balance helper’s bound.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_get_balance_churn_limit/Equal.lean) adds at most 22 instructions to the active balance helper’s bound.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_balance_churn_limit/Equal.lean) adds at most 26 instructions to the active balance helper’s bound.
+- The proofs follow the call through the active balance helper to the current epoch and epoch-at-slot computations. They include stack restoration, error propagation, visible data accesses and the sequence of instruction addresses.
 
 ## Function `lantern_get_activation_exit_churn_limit`
 
@@ -1839,23 +1859,31 @@ lantern_get_activation_exit_churn_limit(state, config, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the limit.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` (`0`) with the capped limit in `out`.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch extent is below `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if scratch is sufficient and the sum of active effective balances exceeds the largest `u64`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Use the linked fork (Electra, Fulu and Gloas) and preset. Supply `state` and `scratch` as required by [the active balance helper](helpers.md#function-lantern_get_total_active_balance). Their headers must match independently established accessible extents. Scratch of at least eight bytes is accepted, including insufficient capacities.
+- Supply an aligned, readable 1,928-byte `Config` with positive `CHURN_LIMIT_QUOTIENT`, and an aligned, writable eight-byte output. All spans start at multiples of eight and fit without wrapping. Separate each writable span from all other arguments, code, constants and stack. Keep every input outside the stack.
+- Maintain the core calling convention, memory permissions and exclusive access to writable spans through return. Concurrent callers may share read-only inputs. Exclude concurrent mutation of all inputs.
+- Treat public code placement, stack and pointer geometry, scratch capacity, configuration and the active balance helper's public fields as disclosable. The instruction path, accessed addresses, status and output may reveal those values. The caller controls preparation, invocation timing and disclosure of the result.
+
+### Function does
+
+- Calls [`lantern_get_balance_churn_limit`](#function-lantern_get_balance_churn_limit) with a temporary output on its own stack. Propagates either failure and leaves all eight output bytes unchanged.
+- On success, writes the smaller of the rounded churn limit and `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` to `out`. Applies the cap after rounding, including when the cap is zero or between increments.
+- Preserves the input state, configuration and scratch. Prior output bytes and scratch contents beyond the header have no effect.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call, retains a pointer or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
-- Scratch: S(1).
+- Uses 48 bytes of its own stack on all three ISAs, including the x86-64 return address. Peak bounds including callees are 216 bytes on x86-64, 160 on ARM64 and 224 on RISC-V.
+- Scratch capacity `S(1)` rules out a short-buffer return.
 
 ### ABI
 
@@ -1863,6 +1891,17 @@ lantern_get_activation_exit_churn_limit(state, config, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_activation_exit_churn_limit` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_activation_exit_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
+
+### Reference
+
+- [`Lantern.Reference.GetActivationExitChurnLimit`](../../lean/Reference/LanternReference/GetActivationExitChurnLimit.lean) uses the [activation adapter](../../lean/Reference/LanternReference/ActivationChurn.lean) to connect the configuration fields and state to ETHLIB `EthLib.Consensus.getActivationExitChurnLimit`.
+
+### Proofs
+
+- The [x86-64 `equal` statement](../../tests/runner/lean/Registered/X86_64/lantern_get_activation_exit_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/X86_64/lantern_get_activation_exit_churn_limit/Equal.lean) bound this wrapper to at most 17 instructions beyond its callee.
+- The [ARM64 `equal` statement](../../tests/runner/lean/Registered/ARM64/lantern_get_activation_exit_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/ARM64/lantern_get_activation_exit_churn_limit/Equal.lean) bound this wrapper to at most 17 instructions beyond its callee.
+- The [RISC-V `equal` statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_activation_exit_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_activation_exit_churn_limit/Equal.lean) bound this wrapper to at most 20 instructions beyond its callee.
+- The proofs cover status, output, preservation on failure, the linked call chain, frame restoration, effects, termination, public memory and control traces, and a non-vacuous entry state.
 
 ## Function `lantern_get_consolidation_churn_limit`
 
@@ -1931,23 +1970,31 @@ lantern_get_exit_churn_limit(state, config, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the limit.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` (`0`) with the rounded limit in `out`.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch extent is below `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if scratch is sufficient and the sum of active effective balances exceeds the largest `u64`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Use the linked fork (Gloas) and preset. Supply `state` and `scratch` as required by [the active balance helper](helpers.md#function-lantern_get_total_active_balance). Their headers must match independently established accessible extents. Scratch of at least eight bytes is accepted, including insufficient capacities.
+- Supply an aligned, readable 1,928-byte `Config` with positive `CHURN_LIMIT_QUOTIENT_GLOAS`, and an aligned, writable eight-byte output. All spans start at multiples of eight and fit without wrapping. Separate each writable span from all other arguments, code, constants and stack. Keep every input outside the stack.
+- Maintain the core calling convention, memory permissions and exclusive access to writable spans through return. Concurrent callers may share read-only inputs. Exclude concurrent mutation of all inputs.
+- Treat public code placement, stack and pointer geometry, scratch capacity, configuration and the active balance helper's public fields as disclosable. The instruction path, accessed addresses, status and output may reveal those values. The caller controls preparation, invocation timing and disclosure of the result.
+
+### Function does
+
+- Calls `lantern_get_total_active_balance` with a private stack result. Propagates either failure without changing any output byte.
+- On success, divides the total by `CHURN_LIMIT_QUOTIENT_GLOAS` using unsigned integer division. Takes the larger of this quotient and `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, then rounds down to a multiple of `EFFECTIVE_BALANCE_INCREMENT` (1,000,000,000 Gwei).
+- Preserves the state, config and scratch. Neither prior output contents nor scratch bytes beyond the header influence the result.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call, retains a pointer or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
-- Scratch: S(1).
+- Uses 48 bytes of its own stack on all three ISAs, including the x86-64 return address. Peak bounds including callees are 168 bytes on x86-64, 112 on ARM64 and 176 on RISC-V.
+- Scratch capacity `S(1)` rules out a short-buffer return.
 
 ### ABI
 
@@ -1955,6 +2002,18 @@ lantern_get_exit_churn_limit(state, config, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_exit_churn_limit` in the object of gloas, with `_` before it on macOS; `lantern_get_exit_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
+
+### Reference
+
+- [`Lantern.Reference.GetExitChurnLimit`](../../lean/Reference/LanternReference/GetExitChurnLimit.lean) uses the [shared churn adapter](../../lean/Reference/LanternReference/BalanceChurn.lean) for ETHLIB `EthLib.Consensus.getExitChurnLimit`. The adapter connects the appropriate divisor and minimum to the pinned consensus config.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_exit_churn_limit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_exit_churn_limit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_exit_churn_limit/Statement.lean) cover the status, rounded limit, failure rollback, frame, calls, public traces, effects, termination and non-vacuity.
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_get_exit_churn_limit/Equal.lean) adds at most 24 instructions to the active balance helper’s bound.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_get_exit_churn_limit/Equal.lean) adds at most 22 instructions to the active balance helper’s bound.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_exit_churn_limit/Equal.lean) adds at most 26 instructions to the active balance helper’s bound.
+- The proofs follow the call through the active balance helper to the current epoch and epoch-at-slot computations. They include stack restoration, error propagation, visible data accesses and the sequence of instruction addresses.
 
 ## Function `lantern_get_activation_churn_limit`
 
@@ -1977,27 +2036,31 @@ lantern_get_activation_churn_limit(state, config, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the limit.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` (`0`) with the capped limit in `out`.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch extent is below `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if scratch is sufficient and the sum of active effective balances exceeds the largest `u64`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Use the linked fork (Gloas) and preset. Supply `state` and `scratch` as required by [the active balance helper](helpers.md#function-lantern_get_total_active_balance). Their headers must match independently established accessible extents. Scratch of at least eight bytes is accepted, including insufficient capacities.
+- Supply an aligned, readable 1,928-byte `Config` with positive `CHURN_LIMIT_QUOTIENT_GLOAS`, and an aligned, writable eight-byte output. All spans start at multiples of eight and fit without wrapping. Separate each writable span from all other arguments, code, constants and stack. Keep every input outside the stack.
+- Maintain the core calling convention, memory permissions and exclusive access to writable spans through return. Concurrent callers may share read-only inputs. Exclude concurrent mutation of all inputs.
+- Treat public code placement, stack and pointer geometry, scratch capacity, configuration and the active balance helper's public fields as disclosable. The instruction path, accessed addresses, status and output may reveal those values. The caller controls preparation, invocation timing and disclosure of the result.
 
 ### Function does
 
-- The spec rounds the same churn down to EFFECTIVE_BALANCE_INCREMENT before the cap, so the exit churn limit is that churn.
+- Calls [`lantern_get_exit_churn_limit`](#function-lantern_get_exit_churn_limit) with a temporary output on its own stack. Propagates either failure and leaves all eight output bytes unchanged.
+- On success, writes the smaller of the rounded churn limit and `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` to `out`. Applies the cap after rounding, including when the cap is zero or between increments.
+- Preserves the input state, configuration and scratch. Prior output bytes and scratch contents beyond the header have no effect.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call, retains a pointer or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
-- Scratch: S(1).
+- Uses 48 bytes of its own stack on all three ISAs, including the x86-64 return address. Peak bounds including callees are 216 bytes on x86-64, 160 on ARM64 and 224 on RISC-V.
+- Scratch capacity `S(1)` rules out a short-buffer return.
 
 ### ABI
 
@@ -2005,6 +2068,17 @@ lantern_get_activation_churn_limit(state, config, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_activation_churn_limit` in the object of gloas, with `_` before it on macOS; `lantern_get_activation_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
+
+### Reference
+
+- [`Lantern.Reference.GetActivationChurnLimit`](../../lean/Reference/LanternReference/GetActivationChurnLimit.lean) uses the [activation adapter](../../lean/Reference/LanternReference/ActivationChurn.lean) to connect the configuration fields and state to ETHLIB `EthLib.Consensus.getActivationChurnLimit`.
+
+### Proofs
+
+- The [x86-64 `equal` statement](../../tests/runner/lean/Registered/X86_64/lantern_get_activation_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/X86_64/lantern_get_activation_churn_limit/Equal.lean) bound this wrapper to at most 17 instructions beyond its callee.
+- The [ARM64 `equal` statement](../../tests/runner/lean/Registered/ARM64/lantern_get_activation_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/ARM64/lantern_get_activation_churn_limit/Equal.lean) bound this wrapper to at most 17 instructions beyond its callee.
+- The [RISC-V `equal` statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_activation_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_activation_churn_limit/Equal.lean) bound this wrapper to at most 20 instructions beyond its callee.
+- The proofs cover status, output, preservation on failure, the linked call chain, frame restoration, effects, termination, public memory and control traces, and a non-vacuous entry state.
 
 ## Function `lantern_process_pending_deposits`
 

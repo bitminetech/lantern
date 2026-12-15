@@ -50,6 +50,10 @@ app-arg-path.exe
 app-dv-put.exe
 app-path.exe
 app-db-file.exe
+get-balance-churn-limit.exe
+get-exit-churn-limit.exe
+get-activation-exit-churn-limit.exe
+get-activation-churn-limit.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -164,6 +168,10 @@ app-arg-path-*.bin
 app-dv-put-*.bin
 app-path-*.bin
 app-db-file-*.bin
+get-balance-churn-limit-*.bin
+get-exit-churn-limit-*.bin
+get-activation-exit-churn-limit-*.bin
+get-activation-churn-limit-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -292,6 +300,10 @@ app-arg-path-bindings.jsonl
 app-dv-put-bindings.jsonl
 app-path-bindings.jsonl
 app-db-file-bindings.jsonl
+get-balance-churn-limit-bindings.jsonl
+get-exit-churn-limit-bindings.jsonl
+get-activation-exit-churn-limit-bindings.jsonl
+get-activation-churn-limit-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl
