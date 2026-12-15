@@ -175,6 +175,7 @@ import LanternModels.ARM64.lantern_on_tick_per_slotImage
 import LanternModels.ARM64.lantern_parent_roomImage
 import LanternModels.ARM64.lantern_payload_voteImage
 import LanternModels.ARM64.lantern_process_eth1_data_resetImage
+import LanternModels.ARM64.lantern_process_randao_mixes_resetImage
 import LanternModels.ARM64.lantern_process_slashings_resetImage
 import LanternModels.ARM64.lantern_produce_att_bitsImage
 import LanternModels.ARM64.lantern_produce_bid_partsImage
@@ -263,6 +264,7 @@ import LanternProofs.ARM64.NodeServing
 import LanternProofs.ARM64.NodeStreamList
 import LanternProofs.ARM64.NodeWindow
 import LanternProofs.ARM64.ProcessEth1DataReset
+import LanternProofs.ARM64.ProcessRandaoMixesReset
 import LanternProofs.ARM64.ProcessSlashingsReset
 import LanternProofs.ARM64.ProduceAttBits
 import LanternProofs.ARM64.ProduceInSlashing
@@ -709,6 +711,7 @@ import LanternProofs.ARM64.lantern_payload_vote.Sum
 import LanternProofs.ARM64.lantern_payload_vote.Verdict
 import LanternProofs.ARM64.lantern_payload_vote.Witness
 import LanternProofs.ARM64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.ARM64.lantern_process_randao_mixes_reset.Equal
 import LanternProofs.ARM64.lantern_process_slashings_reset.Equal
 import LanternProofs.ARM64.lantern_produce_att_bits.Equal
 import LanternProofs.ARM64.lantern_produce_bid_parts.Equal

@@ -208,6 +208,8 @@ import Registered.RISCV64.lantern_process_eth1_data_reset.Statement
 import Registered.RISCV64.lantern_process_eth1_data_reset.Axioms
 import Registered.RISCV64.lantern_process_slashings_reset.Statement
 import Registered.RISCV64.lantern_process_slashings_reset.Axioms
+import Registered.RISCV64.lantern_process_randao_mixes_reset.Statement
+import Registered.RISCV64.lantern_process_randao_mixes_reset.Axioms
 import Registered.RISCV64.lantern_trie_hp.Statement
 import Registered.RISCV64.lantern_trie_hp.Axioms
 import Registered.RISCV64.lantern_trie_key.Statement

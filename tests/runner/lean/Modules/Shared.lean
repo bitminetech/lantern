@@ -190,6 +190,7 @@ import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.PayloadVote
 import LanternReference.ProcessEth1DataReset
+import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
 import LanternReference.ProduceAttBits
 import LanternReference.ProduceBidParts

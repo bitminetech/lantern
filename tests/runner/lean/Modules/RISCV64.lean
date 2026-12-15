@@ -175,6 +175,7 @@ import LanternModels.RISCV64.lantern_on_tick_per_slotImage
 import LanternModels.RISCV64.lantern_parent_roomImage
 import LanternModels.RISCV64.lantern_payload_voteImage
 import LanternModels.RISCV64.lantern_process_eth1_data_resetImage
+import LanternModels.RISCV64.lantern_process_randao_mixes_resetImage
 import LanternModels.RISCV64.lantern_process_slashings_resetImage
 import LanternModels.RISCV64.lantern_produce_att_bitsImage
 import LanternModels.RISCV64.lantern_produce_bid_partsImage
@@ -339,6 +340,9 @@ import LanternProofs.RISCV64.NodeWindow.Replay
 import LanternProofs.RISCV64.ProcessEth1DataReset
 import LanternProofs.RISCV64.ProcessEth1DataReset.Program
 import LanternProofs.RISCV64.ProcessEth1DataReset.Replay
+import LanternProofs.RISCV64.ProcessRandaoMixesReset
+import LanternProofs.RISCV64.ProcessRandaoMixesReset.Program
+import LanternProofs.RISCV64.ProcessRandaoMixesReset.Replay
 import LanternProofs.RISCV64.ProcessSlashingsReset
 import LanternProofs.RISCV64.ProcessSlashingsReset.Program
 import LanternProofs.RISCV64.ProcessSlashingsReset.Replay
@@ -944,6 +948,7 @@ import LanternProofs.RISCV64.lantern_payload_vote.Sum
 import LanternProofs.RISCV64.lantern_payload_vote.Verdict
 import LanternProofs.RISCV64.lantern_payload_vote.Witness
 import LanternProofs.RISCV64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.RISCV64.lantern_process_randao_mixes_reset.Equal
 import LanternProofs.RISCV64.lantern_process_slashings_reset.Equal
 import LanternProofs.RISCV64.lantern_produce_att_bits.Equal
 import LanternProofs.RISCV64.lantern_produce_bid_parts.Equal

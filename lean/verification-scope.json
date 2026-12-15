@@ -3735,6 +3735,42 @@
           ]
         }
       },
+      "lantern_process_randao_mixes_reset": {
+        "contract": "Lantern.Reference.ProcessRandaoMixesReset",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_randao_mixes_reset.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_randao_mixes_reset.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_randao_mixes_reset.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_randao_mixes_reset.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_randao_mixes_reset.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_randao_mixes_reset.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_randao_mixes_reset.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_randao_mixes_reset.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_randao_mixes_reset.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_randao_mixes_reset.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_randao_mixes_reset.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_randao_mixes_reset.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_randao_mixes_reset.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_randao_mixes_reset.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_randao_mixes_reset.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_randao_mixes_reset.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_randao_mixes_reset.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_randao_mixes_reset.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_randao_mixes_reset.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_randao_mixes_reset.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_randao_mixes_reset.Equal"
+          ]
+        }
+      },
       "lantern_trie_hp": {
         "contract": "Lantern.Reference.TrieHp",
         "x86_64": {
