@@ -484,6 +484,9 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
 5:  mov     S8(%rsp), %rax                  # after the highest; no room: the lowest goes first
     cmp     S9(%rsp), %rax
     jb      51f
+    mov     Node_eth1_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_eth1_blocks + 8)(%rbx), %rsi
     call    lantern_node_eth1_block_drop
 51: PART    %rdi, %rcx, %rbx, Node_eth1_blocks
     imul    $Eth1Block__mem, %rcx, %rax
@@ -506,30 +509,31 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     add     (L + 16)(%rsp), %rax
     cmp     (L + 8)(%rsp), %rax
     jae     9f
+    mov     Node_eth1_blocks(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_eth1_blocks + 8)(%rbx), %rsi
     call    lantern_node_eth1_block_drop
     jmp     7b
 9:  LEAVE (32 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_block_add
 
-/* The lowest eth1_blocks entry goes: each other one down. r12 the entries, r13 the index, S7 the count. */
+/* Drop the oldest 88-byte block, compacting the retained entries by word. */
 LOCAL_FUNCTION lantern_node_eth1_block_drop
-    ENTER 0
-    PART    %r12, %rax, %rbx, Node_eth1_blocks
-    mov     %rax, S7(%rsp)
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %rax
     test    %rax, %rax
-    jz      9f
-    mov     $1, %r13d
-1:  cmp     S7(%rsp), %r13
-    jae     2f
-    imul    $Eth1Block__mem, %r13, %rsi
-    add     %r12, %rsi
-    lea     -Eth1Block__mem(%rsi), %rdi
-    mov     $Eth1Block__mem, %edx
-    call    lantern_copy
-    inc     %r13
-    jmp     1b
-2:  decq    (Node_eth1_blocks + 8)(%rbx)
-9:  LEAVE 0
+    jz      2f
+    sub     $1, %rax
+    mov     %rax, (%rsi)
+    jz      2f
+    imul    $(Eth1Block__mem / 8), %rax, %rax
+1:  mov     Eth1Block__mem(%rdi), %rcx
+    mov     %rcx, (%rdi)
+    add     $8, %rdi
+    sub     $1, %rax
+    jnz     1b
+2:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_node_eth1_block_drop
 
 /* (eth1_state view, out) -> status. Publish the byte count, block count, pending

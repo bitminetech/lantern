@@ -441,6 +441,93 @@ LOCAL_FUNCTION lantern_app_time_text
     UNFRAME 48
 END_FUNCTION lantern_app_time_text
 
+/* Join a directory span, a slash and a name span. Check each length
+ * against the remaining room before adding the next one. */
+.macro APP_JOIN_PATH
+    mov     8(%rsi), %rax
+    mov     $APP_PATH_MAX, %r9d
+    cmp     %rax, %r9
+    jbe     8f
+    sub     %rax, %r9
+    mov     8(%rcx), %r10
+    cmp     %r10, %r9
+    jbe     8f
+    add     $(1), %r10
+    add     %r10, %rax
+    mov     %rax, (%r8)
+    mov     (%rsi), %rsi
+    add     %rsi, %rdi
+    mov     (%rcx), %rcx
+    add     %rcx, %rdx
+1:  cmp     %r10, %rax
+    je      2f
+    movzbl  (%rdi), %ecx
+    add     $(1), %rdi
+    jmp     3f
+2:  mov     $(47), %ecx
+    mov     %rdx, %rdi
+3:  mov     %cl, 8(%r8)
+    add     $(1), %r8
+    sub     $(1), %rax
+    jnz     1b
+    xor     %eax, %eax
+    ret
+8:  mov     $(APP_PATH_MAX + 1), %eax
+    mov     %rax, (%r8)
+    xor     %eax, %eax
+    ret
+.endm
+
+.macro APP_MAKE_PATH
+    lea     APP_PATH(%rbx), %rdx
+    movq    $(24 + APP_PATH_MAX), (%rdx)
+    movq    $(24), 8(%rdx)
+    lea     16(%rdx), %r8
+    lea     (APP_TMP + 48)(%rbx), %rcx
+    mov     %rdi, %rax
+    and     $(7), %eax
+    mov     %rax, (%rcx)
+    mov     %rsi, 8(%rcx)
+    mov     %rdi, %rdx
+    and     $-8, %rdx
+    lea     (APP_OPTIONS + AppOptions_network_dir)(%rbx), %rsi
+    mov     APP_ARGS(%rbx), %rdi
+    call    lantern_app_path
+.endm
+
+.macro APP_MAKE_DB_FILE
+    movq    $(24 + APP_PATH_MAX), (%rdx)
+    movq    $(24), 8(%rdx)
+    lea     16(%rdx), %r8
+    lea     (APP_TMP + 48)(%rbx), %rcx
+    mov     %rdi, %rax
+    and     $(7), %eax
+    mov     %rax, (%rcx)
+    mov     %rsi, 8(%rcx)
+    mov     %rdi, %rdx
+    and     $-8, %rdx
+    lea     (APP_OPTIONS + AppOptions_data_dir)(%rbx), %rsi
+    mov     APP_ARGS(%rbx), %rdi
+    call    lantern_app_db_file
+.endm
+
+/* Pass the event span and payload capacity in APP_TMP[40:64].
+ * The caller retains the size and offset words of the queue. */
+.macro APP_DV_PUT
+    mov     %rdi, %rax
+    and     $(7), %eax
+    and     $-8, %rdi
+    mov     APP_DV_EVENTS(%rbx), %rdx
+    mov     (%rdx), %rcx
+    sub     $(24), %rcx
+    add     $(16), %rdx
+    mov     %rax, (APP_TMP + 40)(%rbx)
+    mov     %rsi, (APP_TMP + 48)(%rbx)
+    mov     %rcx, (APP_TMP + 56)(%rbx)
+    lea     (APP_TMP + 40)(%rbx), %rsi
+    call    lantern_app_dv_put
+.endm
+
 /* Borrow APP_TMP[48:64] for the byte offset and length. Pass the aligned
  * source base, this slice descriptor and the line from its length word. */
 .macro APP_LINE_TEXT
@@ -682,32 +769,10 @@ LOCAL_FUNCTION lantern_app_log_work
 9:  UNFRAME 32
 END_FUNCTION lantern_app_log_work
 
-/* The path of the rsi bytes of the name at rdi in the network directory: a ByteList at APP_PATH. */
+/* (args, dir, name, suffix, path) -> status. */
 LOCAL_FUNCTION lantern_app_path
-    ENTER 0
-    mov     %rdi, %rbp
-    mov     %rsi, %r12
-    mov     (APP_OPTIONS + AppOptions_network_dir)(%rbx), %r13
-    mov     (APP_OPTIONS + AppOptions_network_dir + 8)(%rbx), %r14
-    lea     1(%r14,%r12), %rax              # the directory, /, the name: too long reads as too long
-    lea     APP_PATH(%rbx), %r15
-    cmp     $APP_PATH_MAX, %rax
-    ja      1f
-    mov     %rax, 16(%r15)
-    mov     APP_ARGS(%rbx), %rsi
-    add     %r13, %rsi
-    lea     24(%r15), %rdi
-    mov     %r14, %rdx
-    call    lantern_copy
-    lea     24(%r15,%r14), %rdi
-    movb    $0x2f, (%rdi)                   # /
-    inc     %rdi
-    mov     %rbp, %rsi
-    mov     %r12, %rdx
-    call    lantern_copy
-    LEAVE 0
-1:  movq    $(APP_PATH_MAX + 1), 16(%r15)   # a count past the room: the shell gives its error
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    APP_JOIN_PATH
 END_FUNCTION lantern_app_path
 
 /* Append a path directly. Even an overlong path count is first bounded
@@ -770,23 +835,29 @@ LOCAL_FUNCTION lantern_app_read
     UNFRAME 0
 END_FUNCTION lantern_app_read
 
-/*
- * APP_PATH holds the path of the Arg at rdi, or a count past its room when the path does not
- * fit, so the shell gives its error.
- */
+/* (args, arg, path) -> status. Store an excessive length for the shell on overflow. */
 LOCAL_FUNCTION lantern_app_arg_path
-    FRAME 0
-    mov     (%rdi), %rsi
-    mov     8(%rdi), %rdx
-    cmp     $APP_PATH_MAX, %rdx
-    ja      1f
-    mov     %rdx, (APP_PATH + 16)(%rbx)
-    lea     (APP_PATH + 24)(%rbx), %rdi
-    add     APP_ARGS(%rbx), %rsi
-    call    lantern_copy
-    UNFRAME 0
-1:  movq    $(APP_PATH_MAX + 1), (APP_PATH + 16)(%rbx)
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     8(%rsi), %rax
+    mov     $(APP_PATH_MAX + 1), %ecx
+    xor     %r8d, %r8d
+    cmp     %rax, %rcx
+    cmova   %rax, %rcx
+    cmova   %rax, %r8
+    mov     %rcx, (%rdx)
+    mov     %r8, %rax
+    test    %rax, %rax
+    jz      9f
+    mov     (%rsi), %rcx
+    add     %rcx, %rdi
+1:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_arg_path
 
 /*
@@ -798,7 +869,9 @@ END_FUNCTION lantern_app_arg_path
  */
 LOCAL_FUNCTION lantern_app_checkpoint
     ENTER 16
-    lea     (APP_OPTIONS + AppOptions_checkpoint_block)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_checkpoint_block)(%rbx), %rsi
+    mov     APP_ARGS(%rbx), %rdi
+    lea     (APP_PATH + 16)(%rbx), %rdx
     call    lantern_app_arg_path
     call    lantern_app_read
     test    %rax, %rax
@@ -811,7 +884,9 @@ LOCAL_FUNCTION lantern_app_checkpoint
     mov     (APP_FILE + 24)(%rbx), %rax
     mov     %rax, (L + 8)(%rsp)
     movq    $0, (APP_FILE + 8)(%rbx)
-    lea     (APP_OPTIONS + AppOptions_checkpoint_state)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_checkpoint_state)(%rbx), %rsi
+    mov     APP_ARGS(%rbx), %rdi
+    lea     (APP_PATH + 16)(%rbx), %rdx
     call    lantern_app_arg_path
     call    lantern_app_read
     test    %rax, %rax
@@ -958,7 +1033,7 @@ LOCAL_FUNCTION lantern_app_start
     CALL_GLOBAL lantern_config_parse
     ADDRESS %rdi, app_config_name
     mov     $app_config_name_len, %esi
-    call    lantern_app_path
+    APP_MAKE_PATH
     call    lantern_app_read
     test    %rax, %rax
     jnz     99f
@@ -990,7 +1065,7 @@ LOCAL_FUNCTION lantern_app_start
     ADDRESS %rdi, app_anchor_name
     mov     $app_anchor_name_len, %esi
     lea     APP_PATH(%rbx), %rdx
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     lea     APP_PATH(%rbx), %rdi
     lea     APP_FILE(%rbx), %rsi
     CALL_GLOBAL lantern_shell_read_file
@@ -1007,7 +1082,7 @@ LOCAL_FUNCTION lantern_app_start
     jmp     12f
 111: ADDRESS %rdi, app_genesis_name         # else genesis.ssz: the fork of its slot
     mov     $app_genesis_name_len, %esi
-    call    lantern_app_path
+    APP_MAKE_PATH
     call    lantern_app_read
     test    %rax, %rax
     jnz     99f
@@ -2221,7 +2296,7 @@ LOCAL_FUNCTION lantern_app_db_start
     ADDRESS %rdi, app_custody_name          # custody.bin: the anchor's custody_count and custody_slot
     mov     $app_custody_name_len, %esi
     lea     APP_PATH(%rbx), %rdx
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     lea     APP_PATH(%rbx), %rdi
     lea     AppDb_op(%r15), %rsi
     CALL_GLOBAL lantern_shell_read_file
@@ -2261,7 +2336,7 @@ LOCAL_FUNCTION lantern_app_db_custody
 1:  ADDRESS %rdi, app_custody_name
     mov     $app_custody_name_len, %esi
     lea     APP_PATH(%rbx), %rdx
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     movq    $1, (L + 24)(%rsp)
     lea     APP_PATH(%rbx), %rdi
     lea     (L + 24)(%rsp), %rsi
@@ -2857,33 +2932,10 @@ LOCAL_FUNCTION lantern_app_work_data
 9:  LEAVE 32
 END_FUNCTION lantern_app_work_data
 
-/* <dir>/<the rsi bytes of the name at rdi> of the data directory, as a ByteList at rdx of APP_PATH_MAX bytes of room. rbp the name, r12 its length, r13 the ByteList. */
+/* (args, dir, name, suffix, path) -> status. */
 LOCAL_FUNCTION lantern_app_db_file
-    ENTER 0
-    mov     %rdi, %rbp
-    mov     %rsi, %r12
-    mov     %rdx, %r13
-    movq    $(24 + APP_PATH_MAX), (%r13)
-    movq    $24, 8(%r13)
-    mov     (APP_OPTIONS + AppOptions_data_dir + 8)(%rbx), %rdx
-    lea     1(%rdx,%r12), %rax
-    cmp     $APP_PATH_MAX, %rax
-    ja      8f
-    mov     %rax, 16(%r13)
-    mov     APP_ARGS(%rbx), %rsi
-    add     (APP_OPTIONS + AppOptions_data_dir)(%rbx), %rsi
-    lea     24(%r13), %rdi
-    call    lantern_copy
-    mov     (APP_OPTIONS + AppOptions_data_dir + 8)(%rbx), %rax
-    lea     24(%r13,%rax), %rdi
-    movb    $0x2f, (%rdi)                   # /
-    inc     %rdi
-    mov     %rbp, %rsi
-    mov     %r12, %rdx
-    call    lantern_copy
-    LEAVE 0
-8:  movq    $(APP_PATH_MAX + 1), 16(%r13)   # a count past the room: the shell gives its error
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    APP_JOIN_PATH
 END_FUNCTION lantern_app_db_file
 
 /* rax = 1 when the block segment rdi's file is there (it opens to read), else 0. r15 the AppDb. Locals: L the mode. */
@@ -3162,7 +3214,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS %rdi, app_anchor_tmp_name       # anchor.tmp, cut to 0
     mov     $app_anchor_tmp_name_len, %esi
     lea     APP_PATH(%rbx), %rdx
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     movq    $1, (L + 24)(%rsp)
     lea     APP_PATH(%rbx), %rdi
     lea     (L + 24)(%rsp), %rsi
@@ -3248,7 +3300,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS %rdi, app_anchor_name           # over anchor.ssz, and the directory synced
     mov     $app_anchor_name_len, %esi
     lea     APP_PATH2(%rbx), %rdx
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     lea     APP_PATH(%rbx), %rdi
     lea     APP_PATH2(%rbx), %rsi
     lea     AppDb_op(%r15), %rdx
@@ -3258,7 +3310,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS %rdi, app_anchor_name
     xor     %esi, %esi
     lea     APP_PATH(%rbx), %rdx
-    call    lantern_app_db_file
+    APP_MAKE_DB_FILE
     lea     APP_PATH(%rbx), %rdi
     lea     AppDb_op(%r15), %rsi
     CALL_GLOBAL lantern_shell_sync_dir
@@ -3586,7 +3638,7 @@ LOCAL_FUNCTION lantern_app_actions
     mov     (24 + 8)(%rbp), %rax            # DISCV5: its events join discv5's
     lea     24(%rbp,%rax), %rdi
     mov     (24 + 16)(%rbp), %rsi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     jmp     8f
 7:  cmp     $NODE_ACT_P2P_LIST, %rax
     jne     71f
@@ -3843,7 +3895,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     mov     %rax, (24 + DISCV5_EV_ADD_LEN)(%r15)
     lea     24(%r15), %rdi
     mov     %rcx, %rsi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     jmp     1b
 7:  lea     (APP_LINE + 16)(%rbx), %rdi
     call    lantern_app_line_start                  # boot node <n>: not an enr: record
@@ -5057,25 +5109,33 @@ LOCAL_FUNCTION lantern_app_line_base64url
 9:  UNFRAME 48
 END_FUNCTION lantern_app_line_base64url
 
-/* The rsi bytes of the event at rdi join the next discv5 step's events, while they have room. Locals: the new count. */
+/* (bytes, slice, events) -> status. Reject overflow before any write. */
 LOCAL_FUNCTION lantern_app_dv_put
-    FRAME 16
-    mov     APP_DV_EVENTS(%rbx), %rax
-    mov     16(%rax), %rcx
-    lea     24(%rcx,%rsi), %rdx
-    cmp     (%rax), %rdx
-    ja      9f
-    mov     %rdx, (%rsp)
-    lea     24(%rax,%rcx), %rax
-    mov     %rsi, %rdx
-    mov     %rdi, %rsi
-    mov     %rax, %rdi
-    call    lantern_copy
-    mov     (%rsp), %rdx
-    sub     $24, %rdx
-    mov     APP_DV_EVENTS(%rbx), %rax
-    mov     %rdx, 16(%rax)
-9:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    mov     8(%rsi), %rax
+    mov     (%rdx), %r8
+    mov     16(%rsi), %rcx
+    sub     %r8, %rcx
+    cmp     %rcx, %rax
+    ja      8f
+    test    %rax, %rax
+    jz      9f
+    mov     (%rsi), %rcx
+    add     %rcx, %rdi
+    mov     %rax, %rcx
+    add     %r8, %rcx
+    mov     %rcx, (%rdx)
+    add     %r8, %rdx
+1:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
+8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 END_FUNCTION lantern_app_dv_put
 
 /*
@@ -5174,7 +5234,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     mov     %ax, (L + 48)(%rsp)
     lea     L(%rsp), %rdi
     mov     $56, %esi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     xor     %eax, %eax
     LEAVE 256
 95: lea     (APP_LINE + 16)(%rbx), %rdi
@@ -5246,11 +5306,11 @@ LOCAL_FUNCTION lantern_app_dv_datagram
     ja      9f
     lea     L(%rsp), %rdi
     mov     $DISCV5_EV_DG_DATA, %esi
-    call    lantern_app_dv_put
+    APP_DV_PUT
     mov     L(%rsp), %rsi
     sub     $DISCV5_EV_DG_DATA, %rsi
     lea     LIBP2P_EV_DG_DATA(%rbp), %rdi
-    call    lantern_app_dv_put
+    APP_DV_PUT
 9:  mov     $1, %eax
     LEAVE 64
 8:  xor     %eax, %eax

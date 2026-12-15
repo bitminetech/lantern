@@ -395,6 +395,88 @@ LOCAL_FUNCTION lantern_app_time_text
     ret
 END_FUNCTION lantern_app_time_text
 
+/* Join a directory span, a slash and a name span. Check each length
+ * against the remaining room before adding the next one. */
+.macro APP_JOIN_PATH
+    ldr     x9, [x1, #8]
+    mov     x10, #APP_PATH_MAX
+    cmp     x9, x10
+    b.hs    8f
+    sub     x10, x10, x9
+    ldr     x11, [x3, #8]
+    cmp     x11, x10
+    b.hs    8f
+    add     x11, x11, #1
+    add     x9, x9, x11
+    str     x9, [x4]
+    ldr     x12, [x1]
+    add     x0, x0, x12
+    ldr     x12, [x3]
+    add     x2, x2, x12
+1:  cmp     x9, x11
+    b.eq    2f
+    ldrb    w12, [x0]
+    add     x0, x0, #1
+    b       3f
+2:  mov     w12, #47
+    mov     x0, x2
+3:  strb    w12, [x4, #8]
+    add     x4, x4, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+    mov     x0, #LANTERN_OK
+    ret
+8:  mov     x10, #(APP_PATH_MAX + 1)
+    str     x10, [x4]
+    mov     x0, #LANTERN_OK
+    ret
+.endm
+
+.macro APP_MAKE_PATH
+    ADDQ    x2, x19, APP_PATH
+    MOVQ    x9, 24 + APP_PATH_MAX
+    mov     x10, #24
+    stp     x9, x10, [x2]
+    add     x4, x2, #16
+    ADDQ    x3, x19, (APP_TMP + 48)
+    and     x9, x0, #7
+    stp     x9, x1, [x3]
+    and     x2, x0, #-8
+    add     x1, x19, #(APP_OPTIONS + AppOptions_network_dir)
+    ldr     x0, [x19, #APP_ARGS]
+    bl      lantern_app_path
+.endm
+
+.macro APP_MAKE_DB_FILE
+    MOVQ    x9, 24 + APP_PATH_MAX
+    mov     x10, #24
+    stp     x9, x10, [x2]
+    add     x4, x2, #16
+    ADDQ    x3, x19, (APP_TMP + 48)
+    and     x9, x0, #7
+    stp     x9, x1, [x3]
+    and     x2, x0, #-8
+    add     x1, x19, #(APP_OPTIONS + AppOptions_data_dir)
+    ldr     x0, [x19, #APP_ARGS]
+    bl      lantern_app_db_file
+.endm
+
+/* Pass the event span and payload capacity in APP_TMP[40:64].
+ * The caller retains the size and offset words of the queue. */
+.macro APP_DV_PUT
+    and     x9, x0, #7
+    and     x0, x0, #-8
+    ldr     x2, [x19, #APP_DV_EVENTS]
+    ldr     x10, [x2]
+    sub     x10, x10, #24
+    add     x2, x2, #16
+    ADDQ    x11, x19, (APP_TMP + 40)
+    stp     x9, x1, [x11]
+    str     x10, [x11, #16]
+    mov     x1, x11
+    bl      lantern_app_dv_put
+.endm
+
 /* Borrow APP_TMP[48:64] for the byte offset and length. Pass the aligned
  * source base, this slice descriptor and the line from its length word. */
 .macro APP_LINE_TEXT
@@ -630,35 +712,10 @@ LOCAL_FUNCTION lantern_app_log_work
 9:  UNFRAME 16
 END_FUNCTION lantern_app_log_work
 
-/* The path of the x1 bytes of the name at x0 in the network directory: a ByteList at APP_PATH. */
+/* (args, dir, name, suffix, path) -> status. */
 LOCAL_FUNCTION lantern_app_path
-    ENTER 0
-    mov     x20, x0
-    mov     x21, x1
-    ldp     x22, x23, [x19, #(APP_OPTIONS + AppOptions_network_dir)]
-    add     x9, x23, x21                    /* the directory, /, the name: too long reads as too long */
-    add     x9, x9, #1
-    ADDQ    x10, x19, APP_PATH
-    cmp     x9, #APP_PATH_MAX
-    b.hi    1f
-    str     x9, [x10, #16]
-    ldr     x11, [x19, #APP_ARGS]
-    add     x1, x11, x22
-    add     x0, x10, #24
-    mov     x2, x23
-    bl      lantern_copy
-    ADDQ    x10, x19, APP_PATH
-    add     x0, x10, #24
-    add     x0, x0, x23
-    mov     w9, #0x2f                       /* / */
-    strb    w9, [x0], #1
-    mov     x1, x20
-    mov     x2, x21
-    bl      lantern_copy
-    LEAVE 0
-1:  mov     x9, #(APP_PATH_MAX + 1)         /* a count past the room: the shell gives its error */
-    str     x9, [x10, #16]
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    APP_JOIN_PATH
 END_FUNCTION lantern_app_path
 
 /* Append a path directly. Even an overlong path count is first bounded
@@ -719,27 +776,26 @@ LOCAL_FUNCTION lantern_app_read
     UNFRAME 0
 END_FUNCTION lantern_app_read
 
-/*
- * APP_PATH holds the path of the Arg at x0, or a count past its room when the path does not
- * fit, so the shell gives its error.
- */
+/* (args, arg, path) -> status. Store an excessive length for the shell on overflow. */
 LOCAL_FUNCTION lantern_app_arg_path
-    FRAME 0
-    ldp     x9, x10, [x0]
-    ADDQ    x11, x19, APP_PATH
-    mov     x12, #APP_PATH_MAX
-    cmp     x10, x12
-    b.hi    1f
-    str     x10, [x11, #16]
-    add     x0, x11, #24
-    ldr     x12, [x19, #APP_ARGS]
-    add     x1, x12, x9
-    mov     x2, x10
-    bl      lantern_copy
-    UNFRAME 0
-1:  mov     x9, #(APP_PATH_MAX + 1)
-    str     x9, [x11, #16]
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #8]
+    mov     x10, #(APP_PATH_MAX + 1)
+    cmp     x9, x10
+    csel    x11, x9, x10, lo
+    csel    x9, x9, xzr, lo
+    str     x11, [x2]
+    cbz     x9, 9f
+    ldr     x12, [x1]
+    add     x0, x0, x12
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_arg_path
 
 /*
@@ -751,7 +807,9 @@ END_FUNCTION lantern_app_arg_path
  */
 LOCAL_FUNCTION lantern_app_checkpoint
     ENTER 16
-    add     x0, x19, #(APP_OPTIONS + AppOptions_checkpoint_block)
+    add     x1, x19, #(APP_OPTIONS + AppOptions_checkpoint_block)
+    ldr     x0, [x19, #APP_ARGS]
+    ADDQ    x2, x19, (APP_PATH + 16)
     bl      lantern_app_arg_path
     bl      lantern_app_read
     cbnz    x0, 99f
@@ -762,7 +820,9 @@ LOCAL_FUNCTION lantern_app_checkpoint
     ldr     x9, [x19, #(APP_FILE + 24)]
     stp     x20, x9, [sp, #L]
     str     xzr, [x19, #(APP_FILE + 8)]
-    add     x0, x19, #(APP_OPTIONS + AppOptions_checkpoint_state)
+    add     x1, x19, #(APP_OPTIONS + AppOptions_checkpoint_state)
+    ldr     x0, [x19, #APP_ARGS]
+    ADDQ    x2, x19, (APP_PATH + 16)
     bl      lantern_app_arg_path
     bl      lantern_app_read
     cbnz    x0, 98f
@@ -889,7 +949,7 @@ LOCAL_FUNCTION lantern_app_start
     CALL_GLOBAL lantern_config_parse
     ADDRESS x0, app_config_name
     mov     x1, #app_config_name_len
-    bl      lantern_app_path
+    APP_MAKE_PATH
     bl      lantern_app_read
     cbnz    x0, 99f
     ldr     x0, [x19, #(APP_FILE + 8)]
@@ -919,7 +979,7 @@ LOCAL_FUNCTION lantern_app_start
     ADDRESS x0, app_anchor_name
     mov     x1, #app_anchor_name_len
     ADDQ    x2, x19, APP_PATH
-    bl      lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    x0, x19, APP_PATH
     add     x1, x19, #APP_FILE
     CALL_GLOBAL lantern_shell_read_file
@@ -935,7 +995,7 @@ LOCAL_FUNCTION lantern_app_start
     b       12f
 111: ADDRESS x0, app_genesis_name           /* else genesis.ssz: the fork of its slot */
     mov     x1, #app_genesis_name_len
-    bl      lantern_app_path
+    APP_MAKE_PATH
     bl      lantern_app_read
     cbnz    x0, 99f
 12:
@@ -2102,7 +2162,7 @@ LOCAL_FUNCTION lantern_app_db_start
     ADDRESS x0, app_custody_name            /* custody.bin: the anchor's custody_count and custody_slot */
     mov     x1, #app_custody_name_len
     ADDQ    x2, x19, APP_PATH
-    bl      lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    x0, x19, APP_PATH
     add     x1, x27, #AppDb_op
     CALL_GLOBAL lantern_shell_read_file
@@ -2140,7 +2200,7 @@ LOCAL_FUNCTION lantern_app_db_custody
     ADDRESS x0, app_custody_name
     mov     x1, #app_custody_name_len
     ADDQ    x2, x19, APP_PATH
-    bl      lantern_app_db_file
+    APP_MAKE_DB_FILE
     mov     x9, #1
     str     x9, [sp, #(L + 24)]
     ADDQ    x0, x19, APP_PATH
@@ -2721,38 +2781,10 @@ LOCAL_FUNCTION lantern_app_work_data
 9:  LEAVE 32
 END_FUNCTION lantern_app_work_data
 
-/* <dir>/<the x1 bytes of the name at x0> of the data directory, as a ByteList at x2 of APP_PATH_MAX bytes of room. x20 the name, x21 its length, x22 the ByteList. */
+/* (args, dir, name, suffix, path) -> status. */
 LOCAL_FUNCTION lantern_app_db_file
-    ENTER 0
-    mov     x20, x0
-    mov     x21, x1
-    mov     x22, x2
-    MOVQ    x9, 24 + APP_PATH_MAX
-    mov     x10, #24
-    stp     x9, x10, [x22]
-    ldr     x2, [x19, #(APP_OPTIONS + AppOptions_data_dir + 8)]
-    add     x9, x2, x21
-    add     x9, x9, #1
-    cmp     x9, #APP_PATH_MAX
-    b.hi    8f
-    str     x9, [x22, #16]
-    ldr     x9, [x19, #(APP_OPTIONS + AppOptions_data_dir)]
-    ldr     x10, [x19, #APP_ARGS]
-    add     x1, x10, x9
-    add     x0, x22, #24
-    bl      lantern_copy
-    ldr     x9, [x19, #(APP_OPTIONS + AppOptions_data_dir + 8)]
-    add     x0, x22, #24
-    add     x0, x0, x9
-    mov     w9, #0x2f                       /* / */
-    strb    w9, [x0], #1
-    mov     x1, x20
-    mov     x2, x21
-    bl      lantern_copy
-    LEAVE 0
-8:  mov     x9, #(APP_PATH_MAX + 1)         /* a count past the room: the shell gives its error */
-    str     x9, [x22, #16]
-    LEAVE 0
+    UNWIND_END_PROLOGUE
+    APP_JOIN_PATH
 END_FUNCTION lantern_app_db_file
 
 /* x0 = 1 when the block segment x0's file is there (it opens to read), else 0. x27 the AppDb. Locals: L the mode. */
@@ -3032,7 +3064,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS x0, app_anchor_tmp_name
     mov     x1, #app_anchor_tmp_name_len
     ADDQ    x2, x19, APP_PATH
-    bl      lantern_app_db_file
+    APP_MAKE_DB_FILE
     mov     x9, #1
     str     x9, [sp, #(L + 24)]
     ADDQ    x0, x19, APP_PATH
@@ -3119,7 +3151,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS x0, app_anchor_name
     mov     x1, #app_anchor_name_len
     ADDQ    x2, x19, APP_PATH2
-    bl      lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    x0, x19, APP_PATH
     ADDQ    x1, x19, APP_PATH2
     add     x2, x27, #AppDb_op
@@ -3129,7 +3161,7 @@ LOCAL_FUNCTION lantern_app_db_state
     ADDRESS x0, app_anchor_name
     mov     x1, #0
     ADDQ    x2, x19, APP_PATH
-    bl      lantern_app_db_file
+    APP_MAKE_DB_FILE
     ADDQ    x0, x19, APP_PATH
     add     x1, x27, #AppDb_op
     CALL_GLOBAL lantern_shell_sync_dir
@@ -3452,7 +3484,7 @@ LOCAL_FUNCTION lantern_app_actions
     add     x0, x20, #24
     add     x0, x0, x9
     ldr     x1, [x20, #(24 + 16)]
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     b       8f
 7:  cmp     x9, #NODE_ACT_P2P_LIST
     b.ne    71f
@@ -3695,7 +3727,7 @@ LOCAL_FUNCTION lantern_app_boot_nodes
     str     x9, [x24, #(24 + DISCV5_EV_ADD_LEN)]
     add     x0, x24, #24
     mov     x1, x10
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     b       1b
 7:  ADDQ    x0, x19, (APP_LINE + 16)
     bl      lantern_app_line_start                  /* boot node <n>: not an enr: record */
@@ -4930,27 +4962,31 @@ LOCAL_FUNCTION lantern_app_line_base64url
 9:  UNFRAME 48
 END_FUNCTION lantern_app_line_base64url
 
-/* The x1 bytes of the event at x0 join the next discv5 step's events, while they have room. Uses x9-x11. */
+/* (bytes, slice, events) -> status. Reject overflow before any write. */
 LOCAL_FUNCTION lantern_app_dv_put
-    FRAME 0
-    ldr     x9, [x19, #APP_DV_EVENTS]
-    ldr     x10, [x9, #16]
-    add     x11, x10, x1
-    add     x11, x11, #24
-    ldr     x12, [x9]
-    cmp     x11, x12
-    b.hi    9f
-    str     x11, [sp, #-16]!
-    mov     x2, x1
-    mov     x1, x0
-    add     x0, x9, #24
-    add     x0, x0, x10
-    bl      lantern_copy
-    ldr     x11, [sp], #16
-    ldr     x9, [x19, #APP_DV_EVENTS]
-    sub     x11, x11, #24
-    str     x11, [x9, #16]
-9:  UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #8]
+    ldr     x11, [x2]
+    ldr     x10, [x1, #16]
+    sub     x10, x10, x11
+    cmp     x9, x10
+    b.hi    8f
+    cbz     x9, 9f
+    ldr     x12, [x1]
+    add     x0, x0, x12
+    add     x10, x11, x9
+    str     x10, [x2]
+    add     x2, x2, x11
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
+8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 END_FUNCTION lantern_app_dv_put
 
 /*
@@ -5049,7 +5085,7 @@ LOCAL_FUNCTION lantern_app_dv_start
     strh    w9, [sp, #(L + 48)]
     add     x0, sp, #L
     mov     x1, #56
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     mov     x0, #0
     LEAVE (256 + 16)
 95: ADDQ    x0, x19, (APP_LINE + 16)
@@ -5129,11 +5165,11 @@ LOCAL_FUNCTION lantern_app_dv_datagram
     b.hi    9f
     add     x0, sp, #L
     mov     x1, #DISCV5_EV_DG_DATA
-    bl      lantern_app_dv_put
+    APP_DV_PUT
     ldr     x9, [sp, #L]
     sub     x1, x9, #DISCV5_EV_DG_DATA
     add     x0, x20, #LIBP2P_EV_DG_DATA
-    bl      lantern_app_dv_put
+    APP_DV_PUT
 9:  mov     x0, #1
     LEAVE 64
 8:  mov     x0, #0

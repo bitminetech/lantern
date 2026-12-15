@@ -465,6 +465,9 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     b       6f
 5:  cmp     x26, x27                        /* after the highest; no room: the lowest goes first */
     b.lo    51f
+    ldr     x0, [x19, #Node_eth1_blocks]
+    add     x0, x19, x0
+    ADDQ    x1, x19, Node_eth1_blocks + 8
     bl      lantern_node_eth1_block_drop
     PART    x25, x26, x19, Node_eth1_blocks
 51: mov     x10, #Eth1Block__mem
@@ -488,29 +491,31 @@ LOCAL_FUNCTION lantern_node_eth1_block_add
     add     x9, x9, x22
     cmp     x9, x21
     b.hs    9f
+    ldr     x0, [x19, #Node_eth1_blocks]
+    add     x0, x19, x0
+    ADDQ    x1, x19, Node_eth1_blocks + 8
     bl      lantern_node_eth1_block_drop
     b       7b
 9:  LEAVE (16 + NODE_CURRENT_SLOT_BYTES)
 END_FUNCTION lantern_node_eth1_block_add
 
-/* The lowest eth1_blocks entry goes: each other one down. x21 the entries, x22 the count, x25 the index. */
+/* Drop the oldest 88-byte block, compacting the retained entries by word. */
 LOCAL_FUNCTION lantern_node_eth1_block_drop
-    ENTER 0
-    PART    x21, x22, x19, Node_eth1_blocks
-    cbz     x22, 9f
-    mov     x25, #1
-1:  cmp     x25, x22
-    b.hs    2f
-    mov     x10, #Eth1Block__mem
-    madd    x1, x25, x10, x21
-    sub     x0, x1, #Eth1Block__mem
-    mov     x2, #Eth1Block__mem
-    bl      lantern_copy
-    add     x25, x25, #1
-    b       1b
-2:  sub     x22, x22, #1
-    str     x22, [x19, #(Node_eth1_blocks + 8)]
-9:  LEAVE 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1]
+    cbz     x9, 2f
+    sub     x9, x9, #1
+    str     x9, [x1]
+    cbz     x9, 2f
+    mov     x10, #(Eth1Block__mem / 8)
+    mul     x9, x9, x10
+1:  ldr     x12, [x0, #Eth1Block__mem]
+    str     x12, [x0]
+    add     x0, x0, #8
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+2:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_node_eth1_block_drop
 
 /* (eth1_state view, out) -> status. Publish the byte count, block count, pending

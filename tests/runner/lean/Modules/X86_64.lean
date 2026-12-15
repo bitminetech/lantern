@@ -7,11 +7,14 @@ import LanternModels.X86_64.lantern_ancestorImage
 import LanternModels.X86_64.lantern_api_builder_statusImage
 import LanternModels.X86_64.lantern_api_pending_kindImage
 import LanternModels.X86_64.lantern_app_api_slotImage
+import LanternModels.X86_64.lantern_app_arg_pathImage
 import LanternModels.X86_64.lantern_app_buf_findImage
 import LanternModels.X86_64.lantern_app_builder_handleImage
+import LanternModels.X86_64.lantern_app_db_fileImage
 import LanternModels.X86_64.lantern_app_db_recordImage
 import LanternModels.X86_64.lantern_app_decimalImage
 import LanternModels.X86_64.lantern_app_dottedImage
+import LanternModels.X86_64.lantern_app_dv_putImage
 import LanternModels.X86_64.lantern_app_engine_handleImage
 import LanternModels.X86_64.lantern_app_forkImage
 import LanternModels.X86_64.lantern_app_hex_digitImage
@@ -26,6 +29,7 @@ import LanternModels.X86_64.lantern_app_line_u64Image
 import LanternModels.X86_64.lantern_app_met_slotImage
 import LanternModels.X86_64.lantern_app_name_isImage
 import LanternModels.X86_64.lantern_app_numberImage
+import LanternModels.X86_64.lantern_app_pathImage
 import LanternModels.X86_64.lantern_app_spaceImage
 import LanternModels.X86_64.lantern_app_store_slotImage
 import LanternModels.X86_64.lantern_append_address_withdrawalImage
@@ -147,6 +151,7 @@ import LanternModels.X86_64.lantern_node_column_countImage
 import LanternModels.X86_64.lantern_node_custodyImage
 import LanternModels.X86_64.lantern_node_el_hashImage
 import LanternModels.X86_64.lantern_node_engine_consumeImage
+import LanternModels.X86_64.lantern_node_eth1_block_dropImage
 import LanternModels.X86_64.lantern_node_eth1_checkImage
 import LanternModels.X86_64.lantern_node_eth1_periodImage
 import LanternModels.X86_64.lantern_node_eth1_reachImage
@@ -246,8 +251,12 @@ import LanternModels.X86_64.lantern_zeroImage
 import LanternModels.X86_64.lantern_zero_deltasImage
 import LanternProofs.X86_64.AddDeltas
 import LanternProofs.X86_64.Ancestor
+import LanternProofs.X86_64.AppArgPath
+import LanternProofs.X86_64.AppArgPath.Program
 import LanternProofs.X86_64.AppConnectionSlot
 import LanternProofs.X86_64.AppDecimal
+import LanternProofs.X86_64.AppDvPut
+import LanternProofs.X86_64.AppDvPut.Program
 import LanternProofs.X86_64.AppHandle
 import LanternProofs.X86_64.AppIpv4
 import LanternProofs.X86_64.AppLineHex
@@ -261,6 +270,8 @@ import LanternProofs.X86_64.AppLineTo.Program
 import LanternProofs.X86_64.AppLineU64
 import LanternProofs.X86_64.AppLineU64.Program
 import LanternProofs.X86_64.AppNameIs
+import LanternProofs.X86_64.AppPath
+import LanternProofs.X86_64.AppPath.Program
 import LanternProofs.X86_64.AppSpace
 import LanternProofs.X86_64.CommitteeFind
 import LanternProofs.X86_64.CommitteeFraction
@@ -283,6 +294,8 @@ import LanternProofs.X86_64.NodeCustody
 import LanternProofs.X86_64.NodeElHash
 import LanternProofs.X86_64.NodeEngineConsume
 import LanternProofs.X86_64.NodeEngineConsume.Program
+import LanternProofs.X86_64.NodeEth1BlockDrop
+import LanternProofs.X86_64.NodeEth1BlockDrop.Program
 import LanternProofs.X86_64.NodeEth1Period
 import LanternProofs.X86_64.NodeFindHandle
 import LanternProofs.X86_64.NodeFindOpening
@@ -356,8 +369,10 @@ import LanternProofs.X86_64.lantern_api_pending_kind.Equal
 import LanternProofs.X86_64.lantern_api_pending_kind.Execution
 import LanternProofs.X86_64.lantern_api_pending_kind.Replay
 import LanternProofs.X86_64.lantern_app_api_slot.Equal
+import LanternProofs.X86_64.lantern_app_arg_path.Equal
 import LanternProofs.X86_64.lantern_app_buf_find.Equal
 import LanternProofs.X86_64.lantern_app_builder_handle.Equal
+import LanternProofs.X86_64.lantern_app_db_file.Equal
 import LanternProofs.X86_64.lantern_app_db_record.Body
 import LanternProofs.X86_64.lantern_app_db_record.Bounds
 import LanternProofs.X86_64.lantern_app_db_record.Equal
@@ -370,6 +385,7 @@ import LanternProofs.X86_64.lantern_app_db_record.Steps
 import LanternProofs.X86_64.lantern_app_db_record.Witness
 import LanternProofs.X86_64.lantern_app_decimal.Equal
 import LanternProofs.X86_64.lantern_app_dotted.Equal
+import LanternProofs.X86_64.lantern_app_dv_put.Equal
 import LanternProofs.X86_64.lantern_app_engine_handle.Equal
 import LanternProofs.X86_64.lantern_app_fork.Body
 import LanternProofs.X86_64.lantern_app_fork.Equal
@@ -389,6 +405,7 @@ import LanternProofs.X86_64.lantern_app_line_u64.Equal
 import LanternProofs.X86_64.lantern_app_met_slot.Equal
 import LanternProofs.X86_64.lantern_app_name_is.Equal
 import LanternProofs.X86_64.lantern_app_number.Equal
+import LanternProofs.X86_64.lantern_app_path.Equal
 import LanternProofs.X86_64.lantern_app_space.Equal
 import LanternProofs.X86_64.lantern_app_store_slot.Body
 import LanternProofs.X86_64.lantern_app_store_slot.Equal
@@ -633,6 +650,7 @@ import LanternProofs.X86_64.lantern_node_column_count.Equal
 import LanternProofs.X86_64.lantern_node_custody.Equal
 import LanternProofs.X86_64.lantern_node_el_hash.Equal
 import LanternProofs.X86_64.lantern_node_engine_consume.Equal
+import LanternProofs.X86_64.lantern_node_eth1_block_drop.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Body
 import LanternProofs.X86_64.lantern_node_eth1_check.Equal
 import LanternProofs.X86_64.lantern_node_eth1_check.Execution

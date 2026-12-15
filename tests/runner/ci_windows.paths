@@ -45,6 +45,11 @@ app-line-u64.exe
 produce-copy-bits.exe
 node-engine-consume.exe
 node-out-consume.exe
+node-eth1-block-drop.exe
+app-arg-path.exe
+app-dv-put.exe
+app-path.exe
+app-db-file.exe
 node-eth1-period.exe
 node-window.exe
 sr-clean.exe
@@ -154,6 +159,11 @@ app-line-u64-*.bin
 produce-copy-bits-*.bin
 node-engine-consume-*.bin
 node-out-consume-*.bin
+node-eth1-block-drop-*.bin
+app-arg-path-*.bin
+app-dv-put-*.bin
+app-path-*.bin
+app-db-file-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -277,6 +287,11 @@ app-line-u64-bindings.jsonl
 produce-copy-bits-bindings.jsonl
 node-engine-consume-bindings.jsonl
 node-out-consume-bindings.jsonl
+node-eth1-block-drop-bindings.jsonl
+app-arg-path-bindings.jsonl
+app-dv-put-bindings.jsonl
+app-path-bindings.jsonl
+app-db-file-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

@@ -766,39 +766,59 @@ lantern_app_api_start() -> status
 
 ## Function `lantern_app_arg_path`
 
-Holds the path of an argument in APP_PATH.
+Prepares a checkpoint path for the shell.
 
 ### Signature
 
 ```
-lantern_app_arg_path(arg)
+lantern_app_arg_path(args, arg, path) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `arg` | input | [`Arg`](#type-arg) |
+| `args` | input | aligned base of the argument bytes, normally an [ArgList](#type-arglist) |
+| `arg` | input | [Arg](#type-arg), an offset from that base and a length |
+| `path` | state | u64 length followed by 4096 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion. The shell reports an excessive length when it tries to use the path.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. The 16-byte argument descriptor must be readable. If the length is at most 4096, the indicated bytes must be readable. The ranges fit without wrapping. The writable 4104-byte path is separate from the descriptor and the source through the end of the requested slice.
+- The App lends the length and payload at `APP_PATH + 16` and retains the ByteList header.
 
 ### Function does
 
-- Writes the path into `APP_PATH`, or a count past its room when the path does not fit, so the shell gives its error.
+- Set the length and replace that many payload bytes from the argument, preserving the remaining bytes. If the length exceeds 4096, store 4097 instead and preserve the entire payload. All inputs and state are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_arg_path`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `arg`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12 and flags, rax, rcx, rdx, rdi, r8 and flags, a0, a2, t0 to t3.
+- Argument order: `args`, `arg`, `path`.
+
+### Reference
+
+- [ETHLIB decoding and path copy](../../lean/Reference/LanternReference/AppArgPath.lean)
+
+### Proofs
+
+- `equal` covers the path copy and overflow sentinel, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_arg_path/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_arg_path/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_arg_path/Statement.lean).
 
 ## Function `lantern_app_base58`
 
@@ -1692,41 +1712,61 @@ lantern_app_db_exists(segment) -> flag
 
 ## Function `lantern_app_db_file`
 
-A path in the data directory.
+Forms a path in the data directory.
 
 ### Signature
 
 ```
-lantern_app_db_file(name, length, out)
+lantern_app_db_file(args, dir, name, suffix, path) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `name` | input | `length` bytes |
-| `length` | input | u64 in a register |
-| `out` | output | ByteList of `APP_PATH_MAX` bytes of room |
+| `args` | input | aligned base of the argument bytes |
+| `dir` | input | [Arg](#type-arg), directory offset and byte count |
+| `name` | input | aligned base of the filename bytes |
+| `suffix` | input | filename offset and byte count, two u64 words |
+| `path` | state | u64 length or overflow sentinel followed by 4096 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion. The shell reports an excessive length when it tries to use the path.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. Each descriptor is 16 readable bytes. Both byte spans from their respective offsets are readable, the ranges fit without wrapping and the writable 4104-byte path is separate from all inputs.
+- The caller selects the data directory from AppOptions. It prepares the filename descriptor in `APP_TMP[48:64]`, sets the ByteList size and offset and lends the length word and payload at byte offset 16.
 
 ### Function does
 
-- Writes <dir>/<name> of the data directory.
+- Write the directory, a single slash and the filename, even when either span is empty. Set the length to the combined byte count including the slash, preserving the unused suffix. If the combined count exceeds 4096, set the length to 4097 and preserve the entire payload. Inputs and state are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_db_file`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `name`, `length`, `out`.
+- Registers it changes include x0, x2, x4, x9 to x12 and flags on ARM64, rax, rcx, rdx, rsi, rdi, r8 to r10 and flags on x86-64, and a0, a2, a4 and t0 to t3 on RISC-V.
+- Argument order: `args`, `dir`, `name`, `suffix`, `path`.
+
+### Reference
+
+- [ETHLIB decoding and path construction](../../lean/Reference/LanternReference/AppDbFile.lean)
+
+### Proofs
+
+- `equal` covers the path and length sentinel, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_db_file/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_db_file/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_db_file/Statement.lean).
 
 ## Function `lantern_app_db_fit`
 
@@ -2302,42 +2342,61 @@ lantern_app_dv_datagram(event) -> taken
 
 ## Function `lantern_app_dv_put`
 
-Queues an event for the next discv5 step.
+Appends a byte span to the next discv5 step’s event queue.
 
 ### Signature
 
 ```
-lantern_app_dv_put(event, bytes)
+lantern_app_dv_put(bytes, slice, events) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `event` | input | `bytes` bytes |
-| `bytes` | input | u64 in a register |
+| `bytes` | input | aligned base of a byte span |
+| `slice` | input | three u64 words holding the source offset, byte count and queue payload capacity |
+| `events` | state | u64 used length followed by the queue payload |
+
+### Returns
+
+- `LANTERN_OK` after a complete append, including an empty one.
+- `LANTERN_BUFFER_TOO_SMALL` when the requested count exceeds the remaining room. The queue stays byte-for-byte unchanged.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. The 24-byte descriptor and requested byte span must be readable. The offset is 0 through 7. All ranges fit without wrapping.
+- Provide the actual payload capacity. The writable queue consists of the length word plus that capacity, disjoint from both inputs. The used length must fit.
+- The App lends the length and payload at the event list’s byte offset 16, passing the list size minus 24 as capacity via `APP_TMP[40:64]`. The caller is responsible for record framing. For a datagram it checks the combined space before appending the header and payload separately.
 
 ### Function does
 
-- The event joins the next discv5 step's events while they have room.
+- Compare the requested count with capacity minus used length. When it fits, append exactly that many bytes from the offset, preserving the prefix and unused suffix. All data are public.
 
 ### Function never
 
-- Writes memory but the events and its own stack.
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 16 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_dv_put`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x9 to x11.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `event`, `bytes`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12 and flags, rax, rcx, rdx, rdi, r8 and flags, a0, a2, t0 to t3.
+- Argument order: `bytes`, `slice`, `events`.
+
+### Reference
+
+- [ETHLIB decoding and queue append](../../lean/Reference/LanternReference/AppDvPut.lean)
+
+### Proofs
+
+- `equal` covers the append, capacity failure, rollback, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_dv_put/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_dv_put/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_dv_put/Statement.lean).
 
 ## Function `lantern_app_dv_start`
 
@@ -4577,40 +4636,61 @@ lantern_app_p2p_events()
 
 ## Function `lantern_app_path`
 
-A path in the network directory.
+Forms a path in the network directory.
 
 ### Signature
 
 ```
-lantern_app_path(name, length)
+lantern_app_path(args, dir, name, suffix, path) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `name` | input | `length` bytes |
-| `length` | input | u64 in a register |
+| `args` | input | aligned base of the argument bytes |
+| `dir` | input | [Arg](#type-arg), directory offset and byte count |
+| `name` | input | aligned base of the filename bytes |
+| `suffix` | input | filename offset and byte count, two u64 words |
+| `path` | state | u64 length or overflow sentinel followed by 4096 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion. The shell reports an excessive length when it tries to use the path.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. Each descriptor is 16 readable bytes. Both byte spans from their respective offsets are readable, the ranges fit without wrapping and the writable 4104-byte path is separate from all inputs.
+- The caller selects the network directory from AppOptions. It prepares the filename descriptor in `APP_TMP[48:64]`, sets the ByteList size and offset and lends the length word and payload at byte offset 16.
 
 ### Function does
 
-- Writes the path of the name in the network directory as a ByteList at `APP_PATH`.
+- Write the directory, a single slash and the filename, even when either span is empty. Set the length to the combined byte count including the slash, preserving the unused suffix. If the combined count exceeds 4096, set the length to 4097 and preserve the entire payload. Inputs and state are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_path`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `name`, `length`.
+- Registers it changes include x0, x2, x4, x9 to x12 and flags on ARM64, rax, rcx, rdx, rsi, rdi, r8 to r10 and flags on x86-64, and a0, a2, a4 and t0 to t3 on RISC-V.
+- Argument order: `args`, `dir`, `name`, `suffix`, `path`.
+
+### Reference
+
+- [ETHLIB decoding and path construction](../../lean/Reference/LanternReference/AppPath.lean)
+
+### Proofs
+
+- `equal` covers the path and length sentinel, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_path/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_path/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_path/Statement.lean).
 
 ## Function `lantern_app_pool`
 

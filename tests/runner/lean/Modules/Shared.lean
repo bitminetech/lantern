@@ -6,12 +6,15 @@ import LanternReference.Ancestor
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
 import LanternReference.AppApiSlot
+import LanternReference.AppArgPath
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot
+import LanternReference.AppDbFile
 import LanternReference.AppDbRecord
 import LanternReference.AppDecimal
 import LanternReference.AppDotted
+import LanternReference.AppDvPut
 import LanternReference.AppEngineHandle
 import LanternReference.AppFork
 import LanternReference.AppHandle
@@ -27,6 +30,7 @@ import LanternReference.AppLineU64
 import LanternReference.AppMetSlot
 import LanternReference.AppNameIs
 import LanternReference.AppNumber
+import LanternReference.AppPath
 import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
 import LanternReference.AppendAddressWithdrawal
@@ -156,6 +160,7 @@ import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
+import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
 import LanternReference.NodeEth1Period
