@@ -53,6 +53,7 @@ import LanternModels.RISCV64.lantern_decrease_balanceImage
 import LanternModels.RISCV64.lantern_deposit_tree_rootImage
 import LanternModels.RISCV64.lantern_e1_closeImage
 import LanternModels.RISCV64.lantern_e1_hash2Image
+import LanternModels.RISCV64.lantern_e1_hexImage
 import LanternModels.RISCV64.lantern_e1v_matchImage
 import LanternModels.RISCV64.lantern_e1v_sameImage
 import LanternModels.RISCV64.lantern_finalized_slotImage
@@ -454,6 +455,19 @@ import LanternProofs.RISCV64.lantern_deposit_tree_root.Equal
 import LanternProofs.RISCV64.lantern_deposit_tree_root.Steps
 import LanternProofs.RISCV64.lantern_e1_close.Equal
 import LanternProofs.RISCV64.lantern_e1_hash2.Equal
+import LanternProofs.RISCV64.lantern_e1_hex.Body
+import LanternProofs.RISCV64.lantern_e1_hex.Digit
+import LanternProofs.RISCV64.lantern_e1_hex.Equal
+import LanternProofs.RISCV64.lantern_e1_hex.Execution
+import LanternProofs.RISCV64.lantern_e1_hex.Fetch
+import LanternProofs.RISCV64.lantern_e1_hex.Loop
+import LanternProofs.RISCV64.lantern_e1_hex.Read
+import LanternProofs.RISCV64.lantern_e1_hex.Replay
+import LanternProofs.RISCV64.lantern_e1_hex.Retire
+import LanternProofs.RISCV64.lantern_e1_hex.Round
+import LanternProofs.RISCV64.lantern_e1_hex.Setup
+import LanternProofs.RISCV64.lantern_e1_hex.Steps
+import LanternProofs.RISCV64.lantern_e1_hex.Witness
 import LanternProofs.RISCV64.lantern_e1v_match.Equal
 import LanternProofs.RISCV64.lantern_e1v_same.Equal
 import LanternProofs.RISCV64.lantern_e1v_same.Program

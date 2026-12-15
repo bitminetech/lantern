@@ -38,25 +38,37 @@ LOCAL_FUNCTION lantern_e1_qty
 4:  ret
 END_FUNCTION lantern_e1_qty
 
-/* The rdx bytes at rsi as lowercase hex to the cursor rdi; rdi = the end. Uses rax, rcx, r8. */
+/* Aligned byte count, input span and output span. Each digit adds the
+ * ASCII zero offset and the extra 39 for the letters a through f. */
 LOCAL_FUNCTION lantern_e1_hex
     UNWIND_END_PROLOGUE
-    lea     e1_digits(%rip), %r8
-1:  test    %rdx, %rdx
-    jz      2f
-    movzbl  (%rsi), %eax
-    inc     %rsi
-    mov     %eax, %ecx
-    shr     $4, %ecx
-    movzbl  (%r8,%rcx), %ecx
-    mov     %cl, (%rdi)
-    and     $15, %eax
-    movzbl  (%r8,%rax), %eax
-    mov     %al, 1(%rdi)
-    add     $2, %rdi
-    dec     %rdx
-    jmp     1b
-2:  ret
+    mov     (%rdi), %r10
+    mov     %rsi, %r9
+    mov     %rdx, %rcx
+    cmp     $0, %r10
+    je      4f
+1:  movzbl  (%r9), %eax
+    mov     %rax, %rdx
+    shr     $4, %rdx
+    cmp     $10, %rdx
+    jb      2f
+    add     $39, %rdx
+2:  add     $48, %rdx
+    mov     %dl, (%rcx)
+    add     $1, %rcx
+    mov     %rax, %rdx
+    and     $15, %rdx
+    cmp     $10, %rdx
+    jb      3f
+    add     $39, %rdx
+3:  add     $48, %rdx
+    mov     %dl, (%rcx)
+    add     $1, %rcx
+    add     $1, %r9
+    sub     $1, %r10
+    jne     1b
+4:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_e1_hex
 
 /* The end offset from the start of the ByteList and its output PartRef. */
@@ -110,7 +122,7 @@ END_FUNCTION lantern_eth_get_block_by_number
 
 /* (address, from, to, id, out): eth_getLogs of the DepositEvent logs. r12 address, r13 out, S7 from, S8 to, S9 id. */
 FUNCTION lantern_eth_get_deposit_logs
-    ENTER 0
+    ENTER 48
     mov     %rdi, %r12
     mov     (%rsi), %rax
     mov     %rax, S7(%rsp)
@@ -130,9 +142,16 @@ FUNCTION lantern_eth_get_deposit_logs
     lea     e1_logs(%rip), %rsi
     mov     $e1_logs_len, %ecx
     rep movsb
+    mov     %rdi, %r14
+    movq    $20, L(%rsp)
+    lea     L(%rsp), %rdi
     mov     %r12, %rsi
-    mov     $20, %edx
+    lea     (L + 8)(%rsp), %rdx
     call    lantern_e1_hex
+    lea     (L + 8)(%rsp), %rsi
+    mov     %r14, %rdi
+    mov     $40, %ecx
+    rep movsb
     lea     e1_topics(%rip), %rsi
     mov     $e1_topics_len, %ecx
     rep movsb
@@ -151,9 +170,9 @@ FUNCTION lantern_eth_get_deposit_logs
     lea     S10(%rsp), %rdi
     lea     8(%r13), %rsi
     call    lantern_e1_close
-    LEAVE 0
+    LEAVE 48
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_eth_get_deposit_logs
 
 /*

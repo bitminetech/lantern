@@ -1,0 +1,238 @@
+import LanternProofs.ARM64.lantern_e1_hex.Execution
+
+namespace Lantern.Proofs.ARM64.lantern_e1_hex
+
+open Arm64 Lantern.Models.ARM64
+open Lantern.Reference Lantern.Reference.E1Hex Lantern.Models
+open Lantern.Proofs.E1Hex
+open Lantern.Proofs.ARM64.Contract Lantern.Proofs.ARM64.Helpers Lantern.Proofs.ARM64.Helpers.Mem
+open Lantern.Proofs.StoreSlotDivision
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 4000000
+set_option linter.unusedSimpArgs false
+
+
+abbrev kept (k : Nat) : Prop := k = 1 ∨ (18 ≤ k ∧ k ≤ 30)
+
+private theorem canRead_of_perm_mono {m1 m2 : Arm64.Memory}
+    (hp : ∀ p, m2.perm p = m1.perm p)
+    (hl : ∀ p, m1.isLazyFree p = false → m2.isLazyFree p = false)
+    (a : BitVec 64) (n : Nat) :
+    m1.canRead a n = true → m2.canRead a n = true := by
+  have hall : ∀ (f : Option Perm → Bool) (base : BitVec 64) (k : Nat),
+      m2.allPerm f base k = m1.allPerm f base k := by
+    intro f base k; induction k generalizing base with
+    | zero => rfl
+    | succ k ih => simp [Arm64.Memory.allPerm, hp, ih]
+  have hallL : ∀ (base : BitVec 64) (k : Nat),
+      m1.allNoLazyFree base k = true → m2.allNoLazyFree base k = true := by
+    intro base k h1; induction k generalizing base with
+    | zero => rfl
+    | succ k ih =>
+      simp only [Arm64.Memory.allNoLazyFree, Bool.and_eq_true, Bool.not_eq_true'] at h1 ⊢
+      exact ⟨hl base h1.1, ih (base + 1#64) h1.2⟩
+  intro h1; simp only [Arm64.Memory.canRead, Bool.and_eq_true] at h1 ⊢
+  exact ⟨(hall _ _ _).trans h1.1, hallL a n h1.2⟩
+
+structure CoreFrame (e : Env) (s : State) : Prop where
+  code : e.prog.CodeLoaded s.mem
+  write : ∀ q, e.state.mem.canWrite q 1 = true → s.mem.canWrite q 1 = true
+  read : ∀ q, e.state.mem.canRead q 1 = true → s.mem.canRead q 1 = true
+  stack : s.sp = e.state.sp
+  running : s.status = e.state.status
+  float : floatingState s = floatingState e.state
+  regs : ∀ k, kept k → get s k = get e.state k
+
+@[simp] theorem getPutSame (s : State) (k : Nat) (v : Word)
+    (h : BitVec.ofNat 5 k ≠ 31#5) : get (put s k v) k = v :=
+  writeReg64_readReg64_same _ _ h _
+
+@[simp] theorem getPutOther (s : State) (k l : Nat) (v : Word)
+    (h : BitVec.ofNat 5 k ≠ BitVec.ofNat 5 l) : get (put s l v) k = get s k :=
+  writeReg64_readReg64_diff _ _ _ _ h
+
+@[simp] theorem getNext (s : State) (k : Nat) : get s.advancePC k = get s k := by
+  unfold get r State.advancePC
+  rfl
+@[simp] theorem getPc (s : State) (k : Nat) (pc : Word) : get (s.setPC pc) k = get s k := by
+  unfold get r State.setPC
+  rfl
+@[simp] theorem getFlags (s : State) (k : Nat) (ps : PState) :
+    get (s.setPState ps) k = get s k := by
+  unfold get r State.setPState
+  rfl
+
+namespace CoreFrame
+
+theorem put {e : Env} {s : State} (h : CoreFrame e s) {d : Nat} (hd : d ≠ 1 ∧ d < 18) (value : Word) :
+    CoreFrame e (lantern_e1_hex.put s d value) := by
+  refine ⟨h.code, h.write, h.read, h.stack, h.running, h.float, ?_⟩
+  intro k saved
+  rw [getPutOther, h.regs _ saved]
+  intro equal
+  have x := congrArg BitVec.toNat equal
+  simp only [BitVec.toNat_ofNat] at x
+  rw [Nat.mod_eq_of_lt (by unfold kept at saved; omega),
+    Nat.mod_eq_of_lt (by omega)] at x
+  unfold kept at saved
+  omega
+
+theorem next {e : Env} {s : State} (h : CoreFrame e s) : CoreFrame e s.advancePC :=
+  ⟨h.code, h.write, h.read, h.stack, h.running, h.float, h.regs⟩
+
+theorem flags {e : Env} {s : State} (h : CoreFrame e s) (p : PState) :
+    CoreFrame e (s.setPState p) :=
+  ⟨h.code, h.write, h.read, h.stack, h.running, h.float, h.regs⟩
+
+theorem jump {e : Env} {s : State} (h : CoreFrame e s) (pc : Word) :
+    CoreFrame e (s.setPC pc) :=
+  ⟨h.code, h.write, h.read, h.stack, h.running, h.float, h.regs⟩
+
+end CoreFrame
+
+def pcAt (e : Env) (i : Nat) : Word := e.base + addr (4 * i)
+
+def quietEvent (e : Env) (i : Nat) : Event :=
+  ⟨pcAt e i, e.state.sp, [], none⟩
+
+def Fragment (e : Env) (s t : State) (log : List Event) : Prop :=
+  ∀ f tail, DWalk e.prog e.mkEvent 0 t f tail → DWalk e.prog e.mkEvent 0 s f (log ++ tail)
+
+theorem fragmentEmpty (e : Env) (s : State) : Fragment e s s [] :=
+  fun _ _ suffix => suffix
+
+theorem fragmentAppend {e : Env} {s t u : State} {a b : List Event}
+    (pre : Fragment e s t a) (post : Fragment e t u b) : Fragment e s u (a ++ b) := by
+  intro f tail rest
+  simpa only [List.append_assoc] using pre _ _ (post _ _ rest)
+
+theorem fragmentStep {e : Env} {s t : State} {i : Fin 24} {ev : Event}
+    (hm : Match e) (loaded : e.prog.CodeLoaded s.mem) (running : s.status = .Running)
+    (pc : s.pc = pcAt e i.val) (ret : isReturn (instrs)[i.val]! = false)
+    (call : isCall (instrs)[i.val]! = false)
+    (sem : eval e.prog i.val s = t) (observe : event (instrs)[i.val]! s = ev) :
+    Fragment e s t [ev] := by
+  intro f tail rest
+  have one := dwalk_flat_step (prog := e.prog) (mkEv := e.mkEvent) (t := f) (evs := tail)
+    running (fetch hm loaded pc) ret call
+  change e.prog.evalInst (instrs)[i.val]! s = t at sem
+  rw [sem] at one
+  have recording : e.mkEvent (instrs)[i.val]! s = ev := by rw [hm.event, observe]
+  rw [recording] at one
+  exact one rest
+
+theorem quietStep {e : Env} {m : Lantern.Reference.Memory} {a : Args} {s t : State} {i : Fin 24}
+    (ha : admitted e m a) (frame : CoreFrame e s) (pc : s.pc = pcAt e i.val)
+    (ret : isReturn (instrs)[i.val]! = false) (call : isCall (instrs)[i.val]! = false)
+    (sem : eval e.prog i.val s = t)
+    (obs : (event (instrs)[i.val]! s).accesses = [] ∧ (event (instrs)[i.val]! s).target = none) :
+    Fragment e s t [quietEvent e i.val] := by
+  apply fragmentStep ha.1 frame.code
+    (frame.running.trans ha.2.running) pc ret call sem
+  exact Event.mk.injEq .. |>.mpr ⟨pc, frame.stack, obs⟩
+
+theorem advancePcAt {e : Env} {i : Nat} {s : State} (pc : s.pc = pcAt e i) :
+    s.advancePC.pc = pcAt e (i + 1) := by
+  simp only [State.advancePC, pc, pcAt, Nat.mul_add]
+  change e.base + addr (4 * i) + addr 4 = e.base + addr (4 * i + 4)
+  rw [show addr (4 * i + 4) = addr (4 * i) + addr 4 from BitVec.ofNat_add .., BitVec.add_assoc]
+
+theorem pcForward {e : Env} {i j : Nat} {s : State}
+    (hpc : s.pc = pcAt e i) (off : Word)
+    (distance : addr (4*i) + off = addr (4*j)) :
+    (s.setPC (s.pc + off)).pc = pcAt e j := by
+  simp only [State.setPC, hpc, pcAt, BitVec.add_assoc, distance]
+
+structure At (e : Env) (s : State) (idx : Nat) : Prop where
+  frame : CoreFrame e s
+  pc : s.pc = pcAt e idx
+
+namespace At
+
+theorem next {e : Env} {s : State} {i : Nat} (a : At e s i) : At e s.advancePC (i+1) :=
+  ⟨a.frame.next, advancePcAt a.pc⟩
+
+theorem write {e : Env} {s : State} {i d : Nat} (a : At e s i) (hd : d ≠ 1 ∧ d < 18) (v : Word) :
+    At e (put s d v) i := ⟨a.frame.put hd v, a.pc⟩
+
+theorem flags {e : Env} {s : State} {i : Nat} (a : At e s i) (ps : PState) :
+    At e (s.setPState ps) i := ⟨a.frame.flags ps, a.pc⟩
+
+theorem movePc {e : Env} {s : State} {i j : Nat} (a : At e s i) (d : Word)
+    (delta : addr (4*i) + d = addr (4*j)) :
+    At e (s.setPC (s.pc + d)) j := ⟨a.frame.jump _, pcForward a.pc d delta⟩
+
+end At
+
+def readEvent (e : Env) (i p : Nat) : Event :=
+  ⟨pcAt e i, e.state.sp, [⟨false, addr p, 1⟩], none⟩
+
+private theorem codeAfterByte {e : Env} (h : Match e) {mem : Arm64.Memory} {out : Nat}
+    (v : BitVec 8) (apart : ¬image e (addr out))
+    (hc : e.prog.CodeLoaded mem) : e.prog.CodeLoaded (mem.write8 (addr out) v) := by
+  rw [Program.CodeLoaded] at hc ⊢
+  obtain ⟨hal, hfit, hcells⟩ := hc
+  refine ⟨hal, hfit, fun i hi => ?_⟩
+  obtain ⟨hread, hp, hl⟩ := hcells i hi
+  have hsize : e.prog.code.length = 96 := by
+    rw [h.program, program, ofWords_code_length]
+    decide
+  have hbase : e.prog.base = e.base := by rw [h.program, program]; rfl
+  have hout : e.prog.base + addr i ≠ addr out := fun hw => by
+    apply apart
+    rw [← hw]
+    rw [hbase, hsize] at hfit
+    have hi' : i < 96 := hsize ▸ hi
+    unfold image Within
+    rw [h.size, hbase, BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : i < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
+    omega
+  refine ⟨?_, ?_, ?_⟩
+  · rwa [read8_write8_ne _ v hout]
+  · rwa [perm_write8]
+  · exact isLazyFree_write8_false _ _ _ _ hl
+
+def byteEvent (e : Env) (i p : Nat) : Event := ⟨pcAt e i,e.state.sp,[⟨true,addr p,1⟩],none⟩
+
+theorem storeByteStep (p : Program) (s : State) (src : Nat)
+    (hc : s.mem.canWrite (get s 12) 1 = true) :
+    p.evalInst (storeByte src) s =
+      (s.setMem (s.mem.write8 (get s 12) ((get s src).setWidth 8))).advancePC := by
+  change s.mem.canWrite (s.readReg64 (.gpr 12#5)) 1 = true at hc
+  simp [Program.evalInst, execInstWithSvc, execStr, checkAddrSPAligned, checkRegSPAligned,
+    evalAddrMode, AddrMode.baseReg, MemWidth.bytes, Memory.writeSized, argReg, hc]
+  <;> rfl
+
+theorem saveByte (he : Entry m a) (ha : admitted e m a) {i : Fin 24}
+    (h : At e s i.val) (src : Nat) (op : (instrs)[i.val]! = storeByte src)
+    {j : Nat} {v : Lantern.Reference.Address} (le : j < 2*a.count) (ptr : get s 12 = addr (a.out+j)) (val : get s src = v) :
+    ∃ t, At e t (i.val+1) ∧ (∀ k, get t k = get s k) ∧
+      ByteStore s.mem.read8 t.mem.read8 (a.out+j) v ∧
+      Fragment e s t [byteEvent e i.val (a.out+j)] := by
+  have hw := inPort he le
+  have perm : s.mem.canWrite (get s 12) 1 = true := by
+    rw [ptr];exact h.frame.write _ (ha.2.writePerm _ hw).2
+  let x := v.setWidth 8
+  let post := s.mem.write8 (addr (a.out+j)) x
+  let t := (s.setMem post).advancePC
+  have step : eval e.prog i.val s = t := by
+    unfold eval
+    rw [op,storeByteStep _ _ _ perm,ptr,val]
+  have obs : event (instrs)[i.val]! s = byteEvent e i.val (a.out+j) := by
+    rw [op]
+    refine Event.mk.injEq .. |>.mpr ⟨h.pc,h.frame.stack,?_,rfl⟩
+    change [DataAccess.mk true (get s 12 + 0#64) 1] = _
+    rw [BitVec.add_zero,ptr]
+  refine ⟨t,⟨⟨codeAfterByte ha.1 x (ha.2.dataApart _ hw) h.frame.code,?_,(fun q hq => canRead_of_perm_mono (m1 := s.mem) (m2 := post)
+        (fun p => perm_write8 ..) (fun p => isLazyFree_write8_false _ _ _ _) q 1 (h.frame.read q hq)),h.frame.stack,
+    h.frame.running,h.frame.float,h.frame.regs⟩,advancePcAt (s := s.setMem post) h.pc⟩,
+    fun _ => rfl,⟨read8_write8_eq ..,fun _ hn => read8_write8_ne _ _ hn⟩,
+    fragmentStep (i := i) ha.1 h.frame.code (h.frame.running.trans ha.2.running) h.pc
+      (by rw [op];rfl) (by rw [op];rfl) step obs⟩
+  intro q ok
+  change post.canWrite q 1 = true
+  simpa only [post,Arm64.Memory.canWrite,Arm64.Memory.allPerm,perm_write8] using h.frame.write q ok
+
+
+end Lantern.Proofs.ARM64.lantern_e1_hex

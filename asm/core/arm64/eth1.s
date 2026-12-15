@@ -34,21 +34,34 @@ LOCAL_FUNCTION lantern_e1_qty
 4:  ret
 END_FUNCTION lantern_e1_qty
 
-/* The x2 bytes at x0 as lowercase hex to the cursor x1; x1 = the end. Uses x9-x12. */
+/* Aligned byte count, input span and output span. Each digit adds the
+ * ASCII zero offset and the extra 39 for the letters a through f. */
 LOCAL_FUNCTION lantern_e1_hex
     UNWIND_END_PROLOGUE
-    ADDRESS x11, e1_digits
-1:  cbz     x2, 2f
-    ldrb    w9, [x0], #1
-    lsr     w10, w9, #4
-    ldrb    w12, [x11, x10]
-    strb    w12, [x1], #1
-    and     w10, w9, #15
-    ldrb    w12, [x11, x10]
-    strb    w12, [x1], #1
-    sub     x2, x2, #1
-    b       1b
-2:  ret
+    ldr     x14, [x0]
+    add     x13, x1, #0
+    add     x12, x2, #0
+    cbz     x14, 4f
+1:  ldrb    w9, [x13]
+    lsr     x10, x9, #4
+    cmp     x10, #10
+    b.lo    2f
+    add     x10, x10, #39
+2:  add     x10, x10, #48
+    strb    w10, [x12]
+    add     x12, x12, #1
+    and     x10, x9, #15
+    cmp     x10, #10
+    b.lo    3f
+    add     x10, x10, #39
+3:  add     x10, x10, #48
+    strb    w10, [x12]
+    add     x12, x12, #1
+    add     x13, x13, #1
+    sub     x14, x14, #1
+    cbnz    x14, 1b
+4:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_e1_hex
 
 /* The end offset from the start of the ByteList and its output PartRef. */
@@ -108,7 +121,7 @@ END_FUNCTION lantern_eth_get_block_by_number
 
 /* (address, from, to, id, out): eth_getLogs of the DepositEvent logs. x19 address, x20 from, x21 to, x22 id, x23 out. */
 FUNCTION lantern_eth_get_deposit_logs
-    ENTER 16
+    ENTER 48
     mov     x19, x0
     ldr     x20, [x1]
     ldr     x21, [x2]
@@ -128,11 +141,20 @@ FUNCTION lantern_eth_get_deposit_logs
     ADDRESS x0, e1_logs
     mov     x1, #e1_logs_len
     bl      lantern_put_bytes
-    mov     x1, x2
-    mov     x0, x19
-    mov     x2, #20
+    mov     x24, x2
+    mov     x9, #20
+    str     x9, [sp, #L]
+    add     x0, sp, #L
+    mov     x1, x19
+    add     x2, sp, #(L + 8)
     bl      lantern_e1_hex
-    mov     x2, x1
+    add     x9, sp, #(L + 8)
+    mov     x2, x24
+    mov     x10, #40
+1:  ldrb    w11, [x9], #1
+    strb    w11, [x2], #1
+    subs    x10, x10, #1
+    b.ne    1b
     ADDRESS x0, e1_topics
     mov     x1, #e1_topics_len
     bl      lantern_put_bytes
@@ -155,9 +177,9 @@ FUNCTION lantern_eth_get_deposit_logs
     add     x0, sp, #L
     add     x1, x23, #8
     bl      lantern_e1_close
-    LEAVE 16
+    LEAVE 48
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 48
 END_FUNCTION lantern_eth_get_deposit_logs
 
 /*

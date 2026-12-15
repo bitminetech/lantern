@@ -17,7 +17,7 @@ Deposits from the execution chain.
 - [`lantern_e1_abi_check`](#function-lantern_e1_abi_check): whether 576 bytes of a DepositEvent's data have the ABI layout of its five byte strings.
 - [`lantern_e1_close`](#function-lantern_e1_close): closes a ByteList written from its byte 24 to a cursor.
 - [`lantern_e1_hash2`](#function-lantern_e1_hash2): sHA-256 of two 32-byte nodes.
-- [`lantern_e1_hex`](#function-lantern_e1_hex): writes bytes as lowercase hex at a cursor.
+- [`lantern_e1_hex`](#function-lantern_e1_hex): writes two lowercase hex digits per input byte.
 - [`lantern_e1_qty`](#function-lantern_e1_qty): writes a QUANTITY at a cursor.
 - [`lantern_e1_qty_in`](#function-lantern_e1_qty_in): reads a QUANTITY string at a cursor.
 
@@ -106,6 +106,7 @@ lantern_eth_get_deposit_logs(address, from, to, id, out) -> status
 
 ### Function does
 
+- Formats the address with `lantern_e1_hex` in aligned scratch storage and copies its 40 digits into the request.
 - Writes JSON compact, with no spaces, in the field order of the spec's lists: a `QUANTITY` is lowercase hex with no leading zeros, `0x0` for zero; `DATA` is lowercase hex, two digits a byte.
 
 ### Function never
@@ -115,7 +116,7 @@ lantern_eth_get_deposit_logs(address, from, to, id, out) -> status
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 
 ### ABI
 
@@ -582,30 +583,42 @@ lantern_e1_hash2(left, right, out)
 
 ## Function `lantern_e1_hex`
 
-Writes bytes as lowercase hex at a cursor.
+Writes two lowercase hex digits per input byte.
 
 ### Signature
 
 ```
-lantern_e1_hex(bytes, cursor, n) -> end
+lantern_e1_hex(size, view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `bytes` | input | `n` bytes |
-| `cursor` | output | where the text goes |
-| `n` | input | u64 in a register |
+| `size` | input | u64 byte count, passed by address |
+| `view` | input | `size` bytes |
+| `out` | output | room for twice `size` bytes |
+
+### Returns
+
+- `LANTERN_OK` after writing the digits in input order.
 
 ### Function does
 
-- Writes two lowercase hex digits for each byte and returns the cursor after them.
+- Encodes the high nibble before the low nibble, matching ETHLIB's `EthLib.Base.byteHexDigits`.
+- Treats the input bytes as public.
+
+### Caller must
+
+- Pass three 8-byte aligned addresses with non-wrapping spans.
+- Provide 8 readable bytes at `size`, the specified count of readable bytes at `view`, and twice the count in writable bytes at `out`.
+- Keep the output span disjoint from both input spans.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
+- Adds a prefix or terminator.
+- Reads the input bytes or writes output when the count is zero.
+- Calls another function or makes an OS call.
 
 ### Limits
 
@@ -616,9 +629,7 @@ lantern_e1_hex(bytes, cursor, n) -> end
 - Role: L0.
 - Symbol: `lantern_e1_hex`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On x86-64 `cursor` is in rdi, `bytes` in rsi and the end comes back in rdi; on ARM64 and RISC-V the end comes back in x1 and a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x1, x9 to x12; rax, rcx, rdi, r8; a1, t0 to t3.
-- Argument order: `bytes`, `cursor`, `n`.
+- Argument order: `size`, `view`, `out`.
 
 ## Function `lantern_e1_qty`
 
