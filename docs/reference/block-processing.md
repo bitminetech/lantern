@@ -193,7 +193,7 @@ lantern_process_block(state, block, execution_valid, config, scratch, result) ->
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(10), or the more bytes lantern_block_scratch names.
 
 ### ABI

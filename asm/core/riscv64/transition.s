@@ -865,45 +865,137 @@ END_FUNCTION lantern_block_room
 .endif
 
 /*
- * a0 = the scratch that lantern_process_block needs for body a1, with a2 validators.
- * A leaf.
+ * Scratch size in bytes for a block. Each unsigned maximum selects the
+ * difference exactly when the subtraction has no borrow.
  */
 LOCAL_FUNCTION lantern_block_scratch
     UNWIND_END_PROLOGUE
-    slli    t0, a2, 3
-    addi    t0, t0, LIST_FIXED              # L(n)
-    li      t1, 10                          # attestations: S(10) + ATTEST_EXTRA
-    mul     t1, t0, t1
-    li      t2, LANTERN_SCRATCH_FIXED + ATTEST_EXTRA
-    add     t1, t1, t2
+    .option push
+    .option norvc
+    /* Attestations and sync aggregate. */
+    ld      t3, 0(a0)
+    slli    t3, t3, 3
+    mv      t1, t3
+    slli    t1, t1, 2
+    add     t1, t1, t3
+    slli    t1, t1, 1
+    ld      t4, 8(a0)
+    add     t1, t1, t4
+    ld      t4, 16(a0)
+    add     t3, t3, t4
+    mv      t4, t3
+    sub     t4, t4, t1
+    li      t6, 0
+    addi    t6, t6, -1
+    sub     t6, t6, t3
+    mv      t3, t1
+    or      t3, t3, t6
+    and     t3, t3, t4
+    and     t6, t6, t1
+    or      t3, t3, t6
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    add     t1, t1, t4
+    /* Withdrawals. */
+    ld      t3, 24(a0)
+    mv      t4, t3
+    sub     t4, t4, t1
+    li      t6, 0
+    addi    t6, t6, -1
+    sub     t6, t6, t3
+    mv      t3, t1
+    or      t3, t3, t6
+    and     t3, t3, t4
+    and     t6, t6, t1
+    or      t3, t3, t6
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    add     t1, t1, t4
+    /* Payload attestations. */
+    ld      t3, 32(a0)
+    mv      t4, t3
+    sub     t4, t4, t1
+    li      t6, 0
+    addi    t6, t6, -1
+    sub     t6, t6, t3
+    mv      t3, t1
+    or      t3, t3, t6
+    and     t3, t3, t4
+    and     t6, t6, t1
+    or      t3, t3, t6
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    add     t1, t1, t4
+    /* Execution payload and transactions. */
+    ld      t3, 40(a0)
+    ld      t4, 48(a0)
+    add     t3, t3, t4
+    mv      t4, t3
+    sub     t4, t4, t1
+    li      t6, 0
+    addi    t6, t6, -1
+    sub     t6, t6, t3
+    mv      t3, t1
+    or      t3, t3, t6
+    and     t3, t3, t4
+    and     t6, t6, t1
+    or      t3, t3, t6
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    add     t1, t1, t4
+    sd      t1, 0(a1)
+    li      a0, 0
+    ret
+    .option pop
+END_FUNCTION lantern_block_scratch
+
+/* Query words occupy L..L+55, followed by the scratch size. */
+.macro BLOCK_SCRATCH_SIZE
+    sd      a2, (L + 0)(sp)
+    li      t0, LANTERN_SCRATCH_FIXED + 10 * LIST_FIXED + ATTEST_EXTRA
+    sd      t0, (L + 8)(sp)
 .if FORK >= FORK_ALTAIR
-    li      t2, LANTERN_SCRATCH_FIXED + SYNC_AGG_EXTRA     # sync aggregate: S(1) + SYNC_AGG_EXTRA
-    add     t2, t2, t0
-    bleu    t2, t1, 1f
-    mv      t1, t2
-1:
+    li      t0, LANTERN_SCRATCH_FIXED + LIST_FIXED + SYNC_AGG_EXTRA
+    sd      t0, (L + 16)(sp)
+.else
+    li      t0, 0
+    sd      t0, (L + 16)(sp)
 .endif
 .if FORK >= FORK_GLOAS
-    li      t2, LANTERN_SCRATCH_FIXED + EXPECTED_SCRATCH + EXPECTED_BYTES  # withdrawals
-    bleu    t2, t1, 3f
-    mv      t1, t2
-3:  li      t2, LANTERN_SCRATCH_FIXED + PAYLOAD_INDEXED_BYTES + PAYLOAD_KEYS_BYTES  # payload attestations
-    bleu    t2, t1, 4f
-    mv      t1, t2
-4:
+    li      t0, LANTERN_SCRATCH_FIXED + EXPECTED_SCRATCH + EXPECTED_BYTES
+    sd      t0, (L + 24)(sp)
+    li      t0, LANTERN_SCRATCH_FIXED + PAYLOAD_INDEXED_BYTES + PAYLOAD_KEYS_BYTES
+    sd      t0, (L + 32)(sp)
+.else
+    li      t0, 0
+    sd      t0, (L + 24)(sp)
+    li      t0, 0
+    sd      t0, (L + 32)(sp)
 .endif
 .if FORK >= FORK_BELLATRIX && FORK <= FORK_FULU
-    PART    t3, t4, a1, BeaconBlockBody_execution_payload  # the payload: its header and transactions
+    LDQ     t3, a1, BeaconBlockBody_execution_payload
+    add     t3, a1, t3
     TX_BYTES t4, t3, t5
-    li      t2, LANTERN_SCRATCH_FIXED + HEADER_ROOM + 24 + PAYLOAD_WLIST_BYTES
-    add     t2, t2, t4
-    bleu    t2, t1, 2f
-    mv      t1, t2
-2:
+    sd      t4, (L + 40)(sp)
+    li      t0, LANTERN_SCRATCH_FIXED + HEADER_ROOM + 24 + PAYLOAD_WLIST_BYTES
+    sd      t0, (L + 48)(sp)
+    add     t0, t0, t4
+    bltu    t0, t4, 9f
+.else
+    li      t0, 0
+    sd      t0, (L + 40)(sp)
+    li      t0, 0
+    sd      t0, (L + 48)(sp)
 .endif
-    mv      a0, t1
-    ret
-END_FUNCTION lantern_block_scratch
+    addi    a0, sp, L
+    addi    a1, sp, (L + 56)
+    call    lantern_block_scratch
+    ld      a0, (L + 56)(sp)
+.endm
 
 /* One block step: stop at a failed status or a failed check. */
 .macro BLOCK_STEP
@@ -917,7 +1009,7 @@ END_FUNCTION lantern_block_scratch
  * Locals: L execution enabled, or gloas's parent_slot.
  */
 SPEC_FUNCTION process_block
-    ENTER 16
+    ENTER 64
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -931,7 +1023,7 @@ SPEC_FUNCTION process_block
     bnez    a0, 7f
     mv      a1, s7
     LDQ     a2, s1, BeaconState_validators + 8
-    call    lantern_block_scratch
+    BLOCK_SCRATCH_SIZE
     ld      s8, 0(s5)
     bltu    s8, a0, 9f
     sd      zero, 0(s6)
@@ -1052,9 +1144,9 @@ SPEC_FUNCTION process_block
     BLOCK_STEP
 .endif
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 64
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 64
 SPEC_END process_block
 
 /* ---------------------------------------------------------------- Slots */
@@ -1325,7 +1417,7 @@ SPEC_END verify_block_signature
  * s8 scratch size. Locals: L valid, L+8 state root (32).
  */
 SPEC_FUNCTION state_transition
-    ENTER 48
+    ENTER 64
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1345,12 +1437,16 @@ SPEC_FUNCTION state_transition
     li      a3, 0
     call    lantern_slots_room
     bnez    a0, 7f
+.if FORK >= FORK_ELECTRA
     li      t0, MAX_PENDING_DEPOSITS_PER_EPOCH  # the block's scratch, with every validator they may add
     mul     t0, a1, t0
     LDQ     a2, s1, BeaconState_validators + 8
     add     a2, a2, t0
+.else
+    LDQ     a2, s1, BeaconState_validators + 8
+.endif
     PART    a1, t0, s7, BeaconBlock_body
-    call    lantern_block_scratch
+    BLOCK_SCRATCH_SIZE
     ld      t0, 0(s5)
     bltu    t0, a0, 9f
     ld      t0, 16(s3)                      # slots_done and a state at the block's slot: no process_slots
@@ -1422,7 +1518,7 @@ SPEC_FUNCTION state_transition
 2:  li      t0, LANTERN_INVALID_STATE_ROOT
     sd      t0, 0(s6)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 48
+7:  LEAVE 64
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 64
 SPEC_END state_transition

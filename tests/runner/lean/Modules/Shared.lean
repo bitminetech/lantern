@@ -25,6 +25,7 @@ import LanternReference.AppendAddressWithdrawal
 import LanternReference.AppendWithdrawal
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
+import LanternReference.BlockScratch
 import LanternReference.BuilderFind
 import LanternReference.CanBuilderCoverBid
 import LanternReference.ChunkBound
@@ -222,6 +223,7 @@ import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.AppDbRecordStores
 import LanternProofs.Baseline
+import LanternProofs.BlockScratchStores
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
