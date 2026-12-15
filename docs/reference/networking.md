@@ -109,7 +109,8 @@ Gossip rules, subnets, custody, topics.
 ### Types
 
 - [`RlpHeaderRequest`](#type-rlpheaderrequest) supplies the length and payload kind.
-- [`RlpHeaderOutput`](#type-rlpheaderoutput) holds a cursor and the encoded header.
+- [`RlpUint256Output`](#type-rlpuint256output) holds a length and the encoded base fee.
+- [`RlpHeaderOutput`](#type-rlpheaderoutput) holds a cursor and the encoded header or integer.
 
 - [`NodeID`](#type-nodeid): the discv5 node ID as a number.
 - [`GossipTopic`](#type-gossiptopic): a gossip topic: its fork digest, name and subnet.
@@ -5361,40 +5362,58 @@ The RLP of an integer.
 ### Signature
 
 ```
-lantern_rlp_uint(out, value) -> end_of_out
+lantern_rlp_uint(value, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `out` | output | 9 bytes at most |
-| `value` | input | u64 in a register |
+| `value` | input | Pointer to one little-endian u64 |
+| `out` | output | `RlpHeaderOutput` |
+
+### Returns
+
+- `LANTERN_OK` for every input value.
+
+### Caller must
+
+- Supply an initialized eight-byte input and a disjoint, exclusively writable 24-byte output, both aligned to eight bytes. Both buffers are public.
 
 ### Function does
 
-- 0: the empty string `0x80`.
-- 1 to 127: the byte itself.
-- Larger: `0x80` + n, then the n big-endian bytes with no leading zero byte.
-- Returns the address after the last byte written.
+- Encode zero as the empty string `0x80` and values from 1 through 127 as a single byte.
+- For larger values, write `0x80` plus the minimal byte width followed by the value in big-endian order with no leading zero.
+- End the encoding at byte 23 of `out` and set the cursor to its byte count. The block hash caller appends these bytes to its execution header.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but `out`.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old output, calls another function, retains pointers or performs an OS operation.
+
+### Effects
+
+- Only the byte count and encoded bytes change. The function uses no scratch buffer or persistent state.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most nine encoded bytes and 64 modeled instructions.
+- The stack including the return address uses eight bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_rlp_uint`, local to its object.
+- Symbol: `lantern_rlp_uint`, local to the Gloas object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `out`, `value`.
+- Argument order: `value`, `out`.
+
+### Reference
+
+- The [contract](../../lean/Reference/LanternReference/RlpUint.lean) applies [ETHLIB RLP encoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Rlp/Encode.lean) to `Item.scalar` of the input word.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_rlp_uint/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_rlp_uint/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_rlp_uint/Statement.lean) cover the result, frame, access bounds, ABI, effects, termination, public trace and non-vacuity.
+- The caller supplies the memory guarantees. The [binding check](../../tests/runner/check_rlp_uint_linked.py) checks caller instructions and linked bodies. The isolated proof assumes the core execution environment and loaded image.
 
 ## Function `lantern_rlp_uint256`
 
@@ -5403,38 +5422,58 @@ The RLP of a 256-bit integer.
 ### Signature
 
 ```
-lantern_rlp_uint256(out, value) -> end_of_out
+lantern_rlp_uint256(value, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `out` | output | 33 bytes at most |
-| `value` | input | Uint256: 32 bytes, little-endian |
+| `value` | input | Pointer to a little-endian Uint256 |
+| `out` | output | `RlpUint256Output` |
+
+### Returns
+
+- `LANTERN_OK` for every input value.
+
+### Caller must
+
+- Supply an initialized 32-byte input and a disjoint, exclusively writable 48-byte output, both aligned to eight bytes. Both buffers are public.
 
 ### Function does
 
-- The rules of lantern_rlp_uint for an integer of up to 32 bytes.
-- Returns the address after the last byte written.
+- Encode zero as the empty string `0x80` and values from 1 through 127 as a single byte.
+- For larger values, write `0x80` plus the minimal byte width followed by the value in big-endian order with no leading zero.
+- End the encoding at byte 47 of `out` and set the cursor to its byte count. The block hash caller appends these bytes to its execution header.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but `out`.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads the old output, calls another function, retains pointers or performs an OS operation.
+
+### Effects
+
+- Only the byte count and encoded bytes change. The function uses no scratch buffer or persistent state.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- At most 33 encoded bytes and 560 modeled instructions.
+- The stack including the return address uses eight bytes on x86-64 and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_rlp_uint256`, local to its object.
+- Symbol: `lantern_rlp_uint256`, local to the Gloas object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `out`, `value`.
+- Argument order: `value`, `out`.
+
+### Reference
+
+- The [contract](../../lean/Reference/LanternReference/RlpUint256.lean) applies [ETHLIB RLP encoding](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Rlp/Encode.lean) to `Item.scalar` of the 32-byte input decoded by ETHLIB `ofLE`.
+
+### Proofs
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_rlp_uint256/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_rlp_uint256/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_rlp_uint256/Statement.lean) cover the result, frame, access bounds, ABI, effects, termination, public trace and non-vacuity.
+- The caller supplies the memory guarantees. The [binding check](../../tests/runner/check_rlp_uint256_linked.py) checks caller instructions and linked bodies. The isolated proof assumes the core execution environment and loaded image.
 
 ## Function `lantern_rlp_string`
 
@@ -5611,7 +5650,17 @@ A fixed 24-byte buffer aligned to eight bytes holds an unsigned little-endian 64
 
 ### Rules
 
-The prefix occupies the last one to nine bytes. Only these bytes and the cursor are observable. The cursor is the size for `lantern_rlp_head` and the start offset for `lantern_rlp_prefix`. Callers must exclude padding and unused leading bytes when copying or hashing.
+The encoding occupies the last one to nine bytes. Only these bytes and the cursor are observable. The cursor is the size for `lantern_rlp_head` and `lantern_rlp_uint` and the start offset for `lantern_rlp_prefix`. Callers must exclude padding and unused leading bytes when copying or hashing.
+
+## Type `RlpUint256Output`
+
+### Layout
+
+A 48-byte buffer aligned to eight bytes stores the little-endian u64 encoded length at offset zero, seven padding bytes, and 33 bytes of storage at offsets 15 through 47.
+
+### Rules
+
+The length is between 1 and 33 inclusive. The block hash caller copies exactly that many bytes ending at byte 47. It excludes the length, padding and unused leading bytes.
 
 ## Type `NodeID`
 

@@ -150,6 +150,10 @@ import Registered.ARM64.lantern_rlp_head.Statement
 import Registered.ARM64.lantern_rlp_head.Axioms
 import Registered.ARM64.lantern_rlp_prefix.Statement
 import Registered.ARM64.lantern_rlp_prefix.Axioms
+import Registered.ARM64.lantern_rlp_uint.Statement
+import Registered.ARM64.lantern_rlp_uint.Axioms
+import Registered.ARM64.lantern_rlp_uint256.Statement
+import Registered.ARM64.lantern_rlp_uint256.Axioms
 import Registered.ARM64.lantern_sha256_at.Statement
 import Registered.ARM64.lantern_sha256_at.Axioms
 import Registered.ARM64.lantern_sha256_short.Statement
@@ -332,6 +336,10 @@ import Registered.ARM64.lantern_node_max_blobs.Statement
 import Registered.ARM64.lantern_node_max_blobs.Axioms
 import Registered.ARM64.lantern_node_max_blocks.Statement
 import Registered.ARM64.lantern_node_max_blocks.Axioms
+import Registered.ARM64.lantern_e1_hex.Statement
+import Registered.ARM64.lantern_e1_hex.Axioms
+import Registered.ARM64.lantern_e1_qty.Statement
+import Registered.ARM64.lantern_e1_qty.Axioms
 import Registered.ARM64.lantern_e1v_match.Statement
 import Registered.ARM64.lantern_e1v_match.Axioms
 import Registered.ARM64.lantern_e1v_same.Statement

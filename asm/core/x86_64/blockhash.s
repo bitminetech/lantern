@@ -51,66 +51,85 @@ LOCAL_FUNCTION lantern_rlp_prefix
     RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
-/* rax = the end of the RLP of the integer rsi, written at rdi: big-endian with no leading zero byte. A leaf; uses rcx, rdx, rsi. */
+/* Encode a uint64 in the fixed header output. Zero denotes the empty
+ * string, and integers 1 through 127 are already their own encodings. */
 LOCAL_FUNCTION lantern_rlp_uint
     UNWIND_END_PROLOGUE
-    test    %rsi, %rsi
-    jz      1f
-    cmp     $0x80, %rsi
+    mov     (%rdi), %rax
+    mov     $128, %edx
+    mov     $1, %r8d
+    mov     %rsi, %rcx
+    add     $23, %rcx
+    cmp     $128, %rax
     jae     2f
-    mov     %sil, (%rdi)                    # below 0x80: the byte itself
-    lea     1(%rdi), %rax
-    ret
-1:  movb    $0x80, (%rdi)                   # 0: the empty string
-    lea     1(%rdi), %rax
-    ret
-2:  mov     %rsi, %rax                      # n: the bytes of the integer
-    xor     %ecx, %ecx
-3:  inc     %ecx
-    shr     $8, %rax
-    jnz     3b
-    lea     0x80(%rcx), %eax
-    mov     %al, (%rdi)
-    lea     1(%rdi,%rcx), %rax
+    cmp     $0, %rax
+    je      3f
     mov     %rax, %rdx
-4:  dec     %rdx                            # the bytes, big-endian, from the last
-    mov     %sil, (%rdx)
-    shr     $8, %rsi
-    dec     %ecx
-    jnz     4b
+    jmp     3f
+2:  mov     %al, (%rcx)
+    sub     $1, %rcx
+    add     $1, %r8
+    add     $1, %rdx
+    shr     $8, %rax
+    jnz     2b
+3:  mov     %dl, (%rcx)
+    mov     %r8, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_rlp_uint
 
-/* rax = the end of the RLP of the little-endian Uint256 at rsi, written at rdi. A leaf; uses rcx, rdi. */
+/* Reuse the execution header's request, result and saved cursor slots. */
+.macro APPEND_RLP_UINT
+    mov     %rsi, (L + 160)(%rsp)
+    mov     %rdi, (L + 160 + 40)(%rsp)
+    lea     (L + 160)(%rsp), %rdi
+    lea     (L + 160 + 16)(%rsp), %rsi
+    call    lantern_rlp_uint
+    mov     (L + 160 + 16)(%rsp), %rcx
+    mov     (L + 160 + 40)(%rsp), %rdi
+    lea     (L + 160 + 40)(%rsp), %rsi
+    sub     %rcx, %rsi
+    rep movsb
+    mov     %rdi, %rax
+.endm
+
+/* Little-endian Uint256 to a 48-byte output. Find the highest nonzero
+ * byte, then write the minimal RLP suffix and publish its length. */
 LOCAL_FUNCTION lantern_rlp_uint256
     UNWIND_END_PROLOGUE
-    mov     $32, %ecx                       # rcx: the bytes up to the highest one that is not 0
-1:  test    %ecx, %ecx
-    jz      2f
-    movzbl  -1(%rsi,%rcx), %eax
-    test    %eax, %eax
-    jnz     3f
-    dec     %ecx
+    mov     $128, %edx
+    mov     $1, %r8d
+    mov     %rsi, %rcx
+    add     $47, %rcx
+    mov     %rdi, %r9
+    add     $31, %r9
+    mov     $32, %r10d
+1:  movzbl  (%r9), %eax
+    cmp     $1, %r10
+    je      2f
+    cmp     $0, %rax
+    jne     3f
+    sub     $1, %r9
+    sub     $1, %r10
     jmp     1b
-2:  movb    $0x80, (%rdi)                   # 0: the empty string
-    lea     1(%rdi), %rax
-    ret
-3:  cmp     $1, %ecx
-    jne     4f
-    cmp     $0x80, %eax
-    jae     4f
-    mov     %al, (%rdi)                     # below 0x80: the byte itself
-    lea     1(%rdi), %rax
-    ret
-4:  lea     0x80(%rcx), %eax
-    mov     %al, (%rdi)
-    inc     %rdi
-5:  movzbl  -1(%rsi,%rcx), %eax             # the bytes, big-endian
-    mov     %al, (%rdi)
-    inc     %rdi
-    dec     %ecx
-    jnz     5b
-    mov     %rdi, %rax
+2:  cmp     $128, %rax
+    jae     3f
+    cmp     $0, %rax
+    je      5f
+    mov     %rax, %rdx
+    jmp     5f
+3:  mov     %rdi, %r9
+4:  movzbl  (%r9), %eax
+    mov     %al, (%rcx)
+    sub     $1, %rcx
+    add     $1, %r8
+    add     $1, %rdx
+    add     $1, %r9
+    sub     $1, %r10
+    jne     4b
+5:  mov     %dl, (%rcx)
+    mov     %r8, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_rlp_uint256
 
@@ -538,7 +557,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
 .macro RLP_U64 off
     mov     %rbp, %rdi
     mov     (\off)(%rbx), %rsi
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     %rax, %rbp
 .endm
 
@@ -631,11 +650,11 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     %rbp, %rdi
     mov     (L + 64)(%rsp), %rax
     mov     Withdrawal_index(%rax), %rsi
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     %rax, %rdi
     mov     (L + 64)(%rsp), %rax
     mov     Withdrawal_validator_index(%rax), %rsi
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     %rax, %rdi
     mov     (L + 64)(%rsp), %rsi
     add     $Withdrawal_address, %rsi
@@ -644,7 +663,7 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     %rax, %rdi
     mov     (L + 64)(%rsp), %rax
     mov     Withdrawal_amount(%rax), %rsi
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     %rax, (L + 80)(%rsp)
     mov     %rbp, %rdi
     mov     %rax, %rsi
@@ -783,7 +802,7 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     call    lantern_rlp_string
     mov     %rax, %rdi                      # difficulty 0
     xor     %esi, %esi
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     %rax, %rbp
     RLP_U64 ExecutionPayload_block_number
     RLP_U64 ExecutionPayload_gas_limit
@@ -798,9 +817,16 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     movb    $0x88, (%rbp)                   # nonce: Bytes8()
     movq    $0, 1(%rbp)
     add     $9, %rbp
-    mov     %rbp, %rdi                      # base_fee_per_gas
-    lea     ExecutionPayload_base_fee_per_gas(%rbx), %rsi
+    lea     ExecutionPayload_base_fee_per_gas(%rbx), %rdi
+    mov     %rbp, (L + 160 + 48)(%rsp)
+    lea     (L + 160)(%rsp), %rsi
     call    lantern_rlp_uint256
+    mov     (L + 160)(%rsp), %rcx
+    mov     (L + 160 + 48)(%rsp), %rdi
+    lea     (L + 160 + 48)(%rsp), %rsi
+    sub     %rcx, %rsi
+    rep movsb
+    mov     %rdi, %rax
     mov     %rax, %rbp
     lea     (L + 64)(%rsp), %rax
     RLP_B32 %rax

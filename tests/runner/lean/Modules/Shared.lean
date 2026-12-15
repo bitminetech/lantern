@@ -57,6 +57,8 @@ import LanternReference.DecreaseBalance
 import LanternReference.DepositTreeRoot
 import LanternReference.E1Close
 import LanternReference.E1Hash2
+import LanternReference.E1Hex
+import LanternReference.E1Qty
 import LanternReference.E1vMatch
 import LanternReference.E1vSame
 import LanternReference.ExecutionRequestsLimits
@@ -177,6 +179,8 @@ import LanternReference.RecordRoom
 import LanternReference.RlpHead
 import LanternReference.RlpHeader
 import LanternReference.RlpPrefix
+import LanternReference.RlpUint
+import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenAddRoot
@@ -210,6 +214,8 @@ import LanternProofs.Baseline
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic
+import LanternProofs.E1HexStores
+import LanternProofs.E1QtyStores
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.MetricsObserve.Linked
@@ -220,6 +226,8 @@ import LanternProofs.NodeEth1SnapshotSizeStores
 import LanternProofs.NodeForkLimit.Arithmetic
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.RlpHeaderStores
+import LanternProofs.RlpUint256Stores
+import LanternProofs.RlpUintStores
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck

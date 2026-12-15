@@ -62,64 +62,90 @@ LOCAL_FUNCTION lantern_rlp_prefix
     RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
-/* a0 = the end of the RLP of the integer a1, written at a0: big-endian with no leading zero byte. A leaf; uses a2-a4. */
+/* Encode a uint64 in the fixed header output. Zero denotes the empty
+ * string, and integers 1 through 127 are already their own encodings. */
 LOCAL_FUNCTION lantern_rlp_uint
     UNWIND_END_PROLOGUE
-    beqz    a1, 1f
-    li      a2, 0x80
-    bgeu    a1, a2, 2f
-    sb      a1, 0(a0)                       # below 0x80: the byte itself
-    addi    a0, a0, 1
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    li      t1, 128
+    li      t2, 1
+    addi    t3, a1, 23
+    li      t4, 128
+    bgeu    t0, t4, 2f
+    beq     t0, zero, 3f
+    addi    t1, t0, 0
+    beq     zero, zero, 3f
+2:  sb      t0, 0(t3)
+    addi    t3, t3, -1
+    addi    t2, t2, 1
+    addi    t1, t1, 1
+    srli    t0, t0, 8
+    bne     t0, zero, 2b
+3:  sb      t1, 0(t3)
+    sd      t2, 0(a1)
+    li      a0, 0
     ret
-1:  li      a2, 0x80                        # 0: the empty string
-    sb      a2, 0(a0)
-    addi    a0, a0, 1
-    ret
-2:  BYTE_COUNT a2, a1, a3               # n: the bytes of the integer
-    addi    a3, a2, 0x80
-    sb      a3, 0(a0)
-    addi    a0, a0, 1
-3:  addi    a2, a2, -1
-    slli    a3, a2, 3
-    srl     a4, a1, a3
-    sb      a4, 0(a0)
-    addi    a0, a0, 1
-    bnez    a2, 3b
-    ret
+    .option pop
 END_FUNCTION lantern_rlp_uint
 
-/* a0 = the end of the RLP of the little-endian Uint256 at a1, written at a0. A leaf; uses a2-a4. */
+/* Reuse the execution header's request, result and saved cursor slots. */
+.macro APPEND_RLP_UINT
+    sd      a1, (L + 160)(sp)
+    sd      a0, (L + 160 + 40)(sp)
+    addi    a0, sp, L + 160
+    addi    a1, sp, L + 160 + 16
+    call    lantern_rlp_uint
+    ld      t0, (L + 160 + 16)(sp)
+    ld      a0, (L + 160 + 40)(sp)
+    addi    t1, sp, L + 160 + 40
+    sub     t1, t1, t0
+    mv      t2, a0
+91: lbu     t3, 0(t1)
+    sb      t3, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    addi    t0, t0, -1
+    bnez    t0, 91b
+    mv      a0, t2
+.endm
+
+/* Little-endian Uint256 to a 48-byte output. Find the highest nonzero
+ * byte, then write the minimal RLP suffix and publish its length. */
 LOCAL_FUNCTION lantern_rlp_uint256
     UNWIND_END_PROLOGUE
-    li      a2, 32                          # a2: the bytes up to the highest one that is not 0
-1:  beqz    a2, 2f
-    addi    a3, a2, -1
-    add     a4, a1, a3
-    lbu     a4, 0(a4)
-    bnez    a4, 3f
-    mv      a2, a3
-    j       1b
-2:  li      a3, 0x80                        # 0: the empty string
-    sb      a3, 0(a0)
-    addi    a0, a0, 1
+    .option push
+    .option norvc
+    li      t1, 128
+    li      t2, 1
+    addi    t3, a1, 47
+    addi    t4, a0, 31
+    li      t5, 32
+1:  lbu     t0, 0(t4)
+    beq     t5, t2, 2f
+    bne     t0, zero, 3f
+    addi    t4, t4, -1
+    addi    t5, t5, -1
+    beq     zero, zero, 1b
+2:  bgeu    t0, t1, 3f
+    beq     t0, zero, 5f
+    addi    t1, t0, 0
+    beq     zero, zero, 5f
+3:  addi    t4, a0, 0
+4:  lbu     t0, 0(t4)
+    sb      t0, 0(t3)
+    addi    t3, t3, -1
+    addi    t2, t2, 1
+    addi    t1, t1, 1
+    addi    t4, t4, 1
+    addi    t5, t5, -1
+    bne     t5, zero, 4b
+5:  sb      t1, 0(t3)
+    sd      t2, 0(a1)
+    li      a0, 0
     ret
-3:  li      a3, 1
-    bne     a2, a3, 4f
-    li      a3, 0x80
-    bgeu    a4, a3, 4f
-    sb      a4, 0(a0)                       # below 0x80: the byte itself
-    addi    a0, a0, 1
-    ret
-4:  addi    a3, a2, 0x80
-    sb      a3, 0(a0)
-    addi    a0, a0, 1
-5:  addi    a2, a2, -1                      # the bytes, big-endian
-    add     a3, a1, a2
-    lbu     a3, 0(a3)
-    sb      a3, 0(a0)
-    addi    a0, a0, 1
-    bnez    a2, 5b
-    ret
+    .option pop
 END_FUNCTION lantern_rlp_uint256
 
 /* a0 = the end of the RLP of the string of a2 bytes at a1, written at a0. Locals: sp+0 the source, sp+8 the length. */
@@ -529,7 +555,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
 .macro RLP_U64 off
     mv      a0, s9
     LDQ     a1, s1, \off
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mv      s9, a0
 .endm
 
@@ -614,17 +640,17 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     addi    s9, s9, 1                       # rlp_encode([index, validator_index, address, amount])
     mv      a0, s9
     ld      a1, Withdrawal_index(t0)
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     ld      t0, (L + 64)(sp)
     ld      a1, Withdrawal_validator_index(t0)
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     ld      t0, (L + 64)(sp)
     addi    a1, t0, Withdrawal_address
     li      a2, 20
     call    lantern_rlp_string
     ld      t0, (L + 64)(sp)
     ld      a1, Withdrawal_amount(t0)
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mv      t3, a0
     mv      a0, s9
     sub     a1, t3, s9
@@ -772,7 +798,7 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     li      a2, 256
     call    lantern_rlp_string
     li      a1, 0                           # difficulty 0
-    call    lantern_rlp_uint
+    APPEND_RLP_UINT
     mv      s9, a0
     RLP_U64 ExecutionPayload_block_number
     RLP_U64 ExecutionPayload_gas_limit
@@ -795,9 +821,22 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     sb      zero, 7(s9)
     sb      zero, 8(s9)
     addi    s9, s9, 9
-    mv      a0, s9                          # base_fee_per_gas
-    addi    a1, s1, ExecutionPayload_base_fee_per_gas
+    addi    a0, s1, ExecutionPayload_base_fee_per_gas
+    sd      s9, (L + 160 + 48)(sp)
+    addi    a1, sp, L + 160
     call    lantern_rlp_uint256
+    ld      t0, (L + 160)(sp)
+    ld      a0, (L + 160 + 48)(sp)
+    addi    t1, sp, L + 160 + 48
+    sub     t1, t1, t0
+    mv      t2, a0
+91: lbu     t3, 0(t1)
+    sb      t3, 0(t2)
+    addi    t1, t1, 1
+    addi    t2, t2, 1
+    addi    t0, t0, -1
+    bnez    t0, 91b
+    mv      a0, t2
     mv      s9, a0
     addi    t0, sp, L + 64
     RLP_B32 t0

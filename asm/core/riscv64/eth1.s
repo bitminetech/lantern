@@ -7,56 +7,67 @@
 
     RODATA
 .include "eth1_text.inc"
-e1_digits:
-    .ascii  "0123456789abcdef"
 
-# The QUANTITY of a0 to the cursor a1: "0x", then hex digits with no leading zero; a1 = the end. Uses t0-t3.
+/* Encode the quantity backwards into the last bytes of a 32-byte result.
+ * The first word reports the length, including the 0x prefix. */
 LOCAL_FUNCTION lantern_e1_qty
     UNWIND_END_PROLOGUE
-    li      t0, '0'
-    sb      t0, 0(a1)
-    li      t0, 'x'
-    sb      t0, 1(a1)
-    addi    a1, a1, 2
-    li      t0, 60                          # the highest nibble that is not zero, or the last
-1:  beqz    t0, 2f
-    srl     t1, a0, t0
-    andi    t1, t1, 15
-    bnez    t1, 2f
-    addi    t0, t0, -4
-    j       1b
-2:  ADDRESS t2, e1_digits
-3:  srl     t1, a0, t0
-    andi    t1, t1, 15
-    add     t1, t2, t1
-    lbu     t3, 0(t1)
-    sb      t3, 0(a1)
-    addi    a1, a1, 1
-    beqz    t0, 4f
-    addi    t0, t0, -4
-    j       3b
-4:  ret
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    li      t2, 2
+    addi    t3, a1, 31
+    li      t4, 10
+1:  andi    t1, t0, 15
+    bltu    t1, t4, 2f
+    addi    t1, t1, 39
+2:  addi    t1, t1, 48
+    sb      t1, 0(t3)
+    addi    t3, t3, -1
+    addi    t2, t2, 1
+    srli    t0, t0, 4
+    bne     t0, zero, 1b
+    li      t1, 120
+    sb      t1, 0(t3)
+    addi    t3, t3, -1
+    li      t1, 48
+    sb      t1, 0(t3)
+    sd      t2, 0(a1)
+    li      a0, 0
+    ret
+    .option pop
 END_FUNCTION lantern_e1_qty
 
-# The a2 bytes at a0 as lowercase hex to the cursor a1; a1 = the end. Uses t0-t3.
+/* Aligned byte count, input span and output span. Each digit adds the
+ * ASCII zero offset and the extra 39 for the letters a through f. */
 LOCAL_FUNCTION lantern_e1_hex
     UNWIND_END_PROLOGUE
-    ADDRESS t2, e1_digits
-1:  beqz    a2, 2f
-    lbu     t0, 0(a0)
-    addi    a0, a0, 1
+    .option push
+    .option norvc
+    ld      t5, 0(a0)
+    addi    t4, a1, 0
+    addi    t3, a2, 0
+    li      t2, 10
+    beq     t5, zero, 4f
+1:  lbu     t0, 0(t4)
     srli    t1, t0, 4
-    add     t1, t2, t1
-    lbu     t3, 0(t1)
-    sb      t3, 0(a1)
+    bltu    t1, t2, 2f
+    addi    t1, t1, 39
+2:  addi    t1, t1, 48
+    sb      t1, 0(t3)
+    addi    t3, t3, 1
     andi    t1, t0, 15
-    add     t1, t2, t1
-    lbu     t3, 0(t1)
-    sb      t3, 1(a1)
-    addi    a1, a1, 2
-    addi    a2, a2, -1
-    j       1b
-2:  ret
+    bltu    t1, t2, 3f
+    addi    t1, t1, 39
+3:  addi    t1, t1, 48
+    sb      t1, 0(t3)
+    addi    t3, t3, 1
+    addi    t4, t4, 1
+    addi    t5, t5, -1
+    bne     t5, zero, 1b
+4:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_e1_hex
 
 /* The end offset from the start of the ByteList and its output PartRef. */
@@ -76,7 +87,7 @@ END_FUNCTION lantern_e1_close
 
 # (number, id, out): eth_getBlockByNumber. s2 number, s3 id, s4 out.
 FUNCTION lantern_eth_get_block_by_number
-    ENTER 16
+    ENTER 48
     ld      s2, 0(a0)
     ld      s3, 0(a1)
     mv      s4, a2
@@ -100,10 +111,21 @@ FUNCTION lantern_eth_get_block_by_number
     li      a1, e1_latest_len
     call    lantern_put_bytes
     j       2f
-1:  mv      a0, s2
-    mv      a1, a2
+1:  mv      s9, a2
+    sd      s2, L(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 8
     call    lantern_e1_qty
-    mv      a2, a1
+    ld      t1, L + 8(sp)
+    addi    t0, sp, L + 40
+    sub     t0, t0, t1
+    mv      a2, s9
+7:  lbu     t2, 0(t0)
+    sb      t2, 0(a2)
+    addi    t0, t0, 1
+    addi    a2, a2, 1
+    addi    t1, t1, -1
+    bnez    t1, 7b
 2:  ADDRESS a0, e1_bclose
     li      a1, e1_bclose_len
     call    lantern_put_bytes
@@ -112,14 +134,14 @@ FUNCTION lantern_eth_get_block_by_number
     addi    a0, sp, L
     addi    a1, s4, 8
     call    lantern_e1_close
-    LEAVE 16
+    LEAVE 48
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 48
 END_FUNCTION lantern_eth_get_block_by_number
 
 # (address, from, to, id, out): eth_getLogs of the DepositEvent logs. s2 address, s3 from, s4 to, s7 id, s8 out.
 FUNCTION lantern_eth_get_deposit_logs
-    ENTER 16
+    ENTER 48
     mv      s2, a0
     ld      s3, 0(a1)
     ld      s4, 0(a2)
@@ -139,25 +161,58 @@ FUNCTION lantern_eth_get_deposit_logs
     ADDRESS a0, e1_logs
     li      a1, e1_logs_len
     call    lantern_put_bytes
-    mv      a1, a2
-    mv      a0, s2
-    li      a2, 20
+    mv      s9, a2
+    li      t0, 20
+    sd      t0, L(sp)
+    addi    a0, sp, L
+    mv      a1, s2
+    addi    a2, sp, L + 8
     call    lantern_e1_hex
-    mv      a2, a1
+    addi    t0, sp, L + 8
+    mv      a2, s9
+    li      t1, 40
+1:  lbu     t2, 0(t0)
+    sb      t2, 0(a2)
+    addi    t0, t0, 1
+    addi    a2, a2, 1
+    addi    t1, t1, -1
+    bnez    t1, 1b
     ADDRESS a0, e1_topics
     li      a1, e1_topics_len
     call    lantern_put_bytes
-    mv      a0, s3
-    mv      a1, a2
+    mv      s9, a2
+    sd      s3, L(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 8
     call    lantern_e1_qty
-    mv      a2, a1
+    ld      t1, L + 8(sp)
+    addi    t0, sp, L + 40
+    sub     t0, t0, t1
+    mv      a2, s9
+7:  lbu     t2, 0(t0)
+    sb      t2, 0(a2)
+    addi    t0, t0, 1
+    addi    a2, a2, 1
+    addi    t1, t1, -1
+    bnez    t1, 7b
     ADDRESS a0, e1_to
     li      a1, e1_to_len
     call    lantern_put_bytes
-    mv      a0, s4
-    mv      a1, a2
+    mv      s9, a2
+    sd      s4, L(sp)
+    addi    a0, sp, L
+    addi    a1, sp, L + 8
     call    lantern_e1_qty
-    mv      a2, a1
+    ld      t1, L + 8(sp)
+    addi    t0, sp, L + 40
+    sub     t0, t0, t1
+    mv      a2, s9
+7:  lbu     t2, 0(t0)
+    sb      t2, 0(a2)
+    addi    t0, t0, 1
+    addi    a2, a2, 1
+    addi    t1, t1, -1
+    bnez    t1, 7b
     ADDRESS a0, e1_lclose
     li      a1, e1_lclose_len
     call    lantern_put_bytes
@@ -166,9 +221,9 @@ FUNCTION lantern_eth_get_deposit_logs
     addi    a0, sp, L
     addi    a1, s8, 8
     call    lantern_e1_close
-    LEAVE 16
+    LEAVE 48
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 48
 END_FUNCTION lantern_eth_get_deposit_logs
 
 # A QUANTITY string at the cursor a0: a0 = the cursor after it and a1 its value, or a0 = 0 for

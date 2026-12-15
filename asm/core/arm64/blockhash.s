@@ -50,56 +50,83 @@ LOCAL_FUNCTION lantern_rlp_prefix
     RLP_HEADER 0
 END_FUNCTION lantern_rlp_prefix
 
-/* x0 = the end of the RLP of the integer x1, written at x0: big-endian with no leading zero byte. A leaf; uses x2-x4. */
+/* Encode a uint64 in the fixed header output. Zero denotes the empty
+ * string, and integers 1 through 127 are already their own encodings. */
 LOCAL_FUNCTION lantern_rlp_uint
     UNWIND_END_PROLOGUE
-    cbz     x1, 1f
-    cmp     x1, #0x80
+    ldr     x9, [x0]
+    mov     x10, #128
+    mov     x11, #1
+    add     x12, x1, #23
+    cmp     x9, #128
     b.hs    2f
-    strb    w1, [x0], #1                    /* below 0x80: the byte itself */
-    ret
-1:  mov     w2, #0x80                       /* 0: the empty string */
-    strb    w2, [x0], #1
-    ret
-2:  clz     x2, x1                          /* n: the bytes of the integer */
-    mov     x3, #71
-    sub     x2, x3, x2
-    lsr     x2, x2, #3
-    add     x3, x2, #0x80
-    strb    w3, [x0], #1
-3:  sub     x2, x2, #1
-    lsl     x3, x2, #3
-    lsr     x4, x1, x3
-    strb    w4, [x0], #1
-    cbnz    x2, 3b
+    cbz     x9, 3f
+    add     x10, x9, xzr
+    b       3f
+2:  strb    w9, [x12]
+    sub     x12, x12, #1
+    add     x11, x11, #1
+    add     x10, x10, #1
+    lsr     x9, x9, #8
+    cbnz    x9, 2b
+3:  strb    w10, [x12]
+    str     x11, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_rlp_uint
 
-/* x0 = the end of the RLP of the little-endian Uint256 at x1, written at x0. A leaf; uses x2-x4. */
+/* Reuse the execution header's request, result and saved cursor slots. */
+.macro APPEND_RLP_UINT
+    str     x1, [sp, #(L + 160)]
+    str     x0, [sp, #(L + 160 + 40)]
+    add     x0, sp, #(L + 160)
+    add     x1, sp, #(L + 160 + 16)
+    bl      lantern_rlp_uint
+    ldr     x9, [sp, #(L + 160 + 16)]
+    ldr     x0, [sp, #(L + 160 + 40)]
+    add     x10, sp, #(L + 160 + 40)
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
+    mov     x0, x11
+.endm
+
+/* Little-endian Uint256 to a 48-byte output. Find the highest nonzero
+ * byte, then write the minimal RLP suffix and publish its length. */
 LOCAL_FUNCTION lantern_rlp_uint256
     UNWIND_END_PROLOGUE
-    mov     x2, #32                         /* x2: the bytes up to the highest one that is not 0 */
-1:  cbz     x2, 2f
-    sub     x3, x2, #1
-    ldrb    w4, [x1, x3]
-    cbnz    w4, 3f
-    mov     x2, x3
+    mov     x10, #128
+    mov     x11, #1
+    add     x12, x1, #47
+    add     x13, x0, #31
+    mov     x14, #32
+1:  ldrb    w9, [x13]
+    cmp     x14, #1
+    b.eq    2f
+    cbnz    x9, 3f
+    sub     x13, x13, #1
+    sub     x14, x14, #1
     b       1b
-2:  mov     w3, #0x80                       /* 0: the empty string */
-    strb    w3, [x0], #1
-    ret
-3:  cmp     x2, #1
-    b.ne    4f
-    cmp     w4, #0x80
-    b.hs    4f
-    strb    w4, [x0], #1                    /* below 0x80: the byte itself */
-    ret
-4:  add     x3, x2, #0x80
-    strb    w3, [x0], #1
-5:  sub     x2, x2, #1                      /* the bytes, big-endian */
-    ldrb    w3, [x1, x2]
-    strb    w3, [x0], #1
-    cbnz    x2, 5b
+2:  cmp     x9, #128
+    b.hs    3f
+    cbz     x9, 5f
+    add     x10, x9, xzr
+    b       5f
+3:  add     x13, x0, #0
+4:  ldrb    w9, [x13]
+    strb    w9, [x12]
+    sub     x12, x12, #1
+    add     x11, x11, #1
+    add     x10, x10, #1
+    add     x13, x13, #1
+    sub     x14, x14, #1
+    cbnz    x14, 4b
+5:  strb    w10, [x12]
+    str     x11, [x1]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_rlp_uint256
 
@@ -484,7 +511,7 @@ END_FUNCTION lantern_compute_ordered_trie_root
 .macro RLP_U64 off
     mov     x0, x27
     ldr     x1, [x19, #(\off)]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     x27, x0
 .endm
 
@@ -565,17 +592,17 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     add     x27, x27, #1                    /* rlp_encode([index, validator_index, address, amount]) */
     mov     x0, x27
     ldr     x1, [x9, #Withdrawal_index]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     ldp     x9, x10, [sp, #(L + 64)]
     ldr     x1, [x9, #Withdrawal_validator_index]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     ldp     x9, x10, [sp, #(L + 64)]
     add     x1, x9, #Withdrawal_address
     mov     x2, #20
     bl      lantern_rlp_string
     ldp     x9, x10, [sp, #(L + 64)]
     ldr     x1, [x9, #Withdrawal_amount]
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     x14, x0
     mov     x0, x27
     sub     x1, x14, x27
@@ -705,7 +732,7 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     x2, #256
     bl      lantern_rlp_string
     mov     x1, #0                          /* difficulty 0 */
-    bl      lantern_rlp_uint
+    APPEND_RLP_UINT
     mov     x27, x0
     RLP_U64 ExecutionPayload_block_number
     RLP_U64 ExecutionPayload_gas_limit
@@ -720,9 +747,20 @@ LOCAL_FUNCTION lantern_compute_execution_block_hash
     mov     w9, #0x88                       /* nonce: Bytes8() */
     strb    w9, [x27], #1
     str     xzr, [x27], #8
-    mov     x0, x27                         /* base_fee_per_gas */
-    add     x1, x19, #ExecutionPayload_base_fee_per_gas
+    add     x0, x19, #ExecutionPayload_base_fee_per_gas
+    str     x27, [sp, #(L + 160 + 48)]
+    add     x1, sp, #(L + 160)
     bl      lantern_rlp_uint256
+    ldr     x9, [sp, #(L + 160)]
+    ldr     x0, [sp, #(L + 160 + 48)]
+    add     x10, sp, #(L + 160 + 48)
+    sub     x10, x10, x9
+    mov     x11, x0
+91: ldrb    w12, [x10], #1
+    strb    w12, [x11], #1
+    subs    x9, x9, #1
+    b.ne    91b
+    mov     x0, x11
     mov     x27, x0
     add     x9, sp, #(L + 64)
     RLP_B32 x9
