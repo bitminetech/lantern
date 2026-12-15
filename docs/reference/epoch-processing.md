@@ -2688,7 +2688,7 @@ lantern_process_epoch(state, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 - Scratch: the most of its steps.
 
 ### ABI

@@ -1732,7 +1732,7 @@ SPEC_END process_ptc_window
 
 /* x19 state, x20 config, x21 scratch, x22 result, x23 scratch size. Locals: L epoch. */
 SPEC_FUNCTION process_epoch
-    ENTER 16
+    ENTER 128
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1740,7 +1740,7 @@ SPEC_FUNCTION process_epoch
     NEED_SCRATCH_B x21, x19, EPOCH_LISTS, EPOCH_EXTRA, 9f
 .if FORK >= FORK_ELECTRA
     mov     x0, x19                         /* room for the deposits of the epoch */
-    bl      lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     cmp     x0, #MAX_PENDING_DEPOSITS_PER_EPOCH
     b.lo    9f
 .endif
@@ -1825,7 +1825,7 @@ SPEC_FUNCTION process_epoch
     EPOCH_STEP lantern_process_ptc_window
 .endif
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 128
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 128
 SPEC_END process_epoch

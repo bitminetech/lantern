@@ -2812,7 +2812,7 @@ lantern_process_deposit(state, deposit, config, scratch, result) -> status
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 
 ### ABI
 
@@ -2863,7 +2863,7 @@ lantern_apply_deposit(state, data, config, scratch) -> status
 
 ### Limits
 
-- Stack of its own: 384 bytes on x86-64 (return address included), 384 bytes on ARM64, 384 bytes on RISC-V. This maximum applies to Electra. Earlier forks use 192 bytes on each ISA.
+- Stack of its own: 384 bytes on x86-64 (return address included), 384 bytes on ARM64, 384 bytes on RISC-V. This maximum applies to Electra. Earlier forks use 224 bytes on each ISA.
 
 ### ABI
 
@@ -6351,27 +6351,35 @@ The fewest free entries in the validator lists of a state.
 ### Signature
 
 ```
-lantern_validator_room(state) -> entries
+lantern_validator_room(query, entries) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `state` | input | `BeaconState` |
+| `query` | input | Five little-endian (start offset, current count, end offset) triples of u64 |
+| `entries` | output | u64 |
+
+### Returns
+
+- `LANTERN_OK` on all valid calls.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+- Provide disjoint 8-byte aligned regions of 120 readable bytes for the query and 8 writable bytes for the output. The fields and result are public.
+- Copy the triples for validators, balances, previous epoch participation, current epoch participation and inactivity scores, in that order. Use the state length for a final list without a successor.
+- Each start is at most its end and the entries fit at strides of 128, 8, 1, 1 and 8 bytes respectively.
+- For Phase 0 repeat the validator triple in the last three positions.
 
 ### Function does
 
-- Returns the fewest free entries among the validator lists of `state`.
+- Writes the fewest additional whole entries that fit in the five lists. The Phase 0 padding cannot lower the minimum for the two actual lists.
 
 ### Function never
 
 - Calls another function.
-- Writes memory.
+- Writes outside the output word.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
@@ -6384,7 +6392,11 @@ lantern_validator_room(state) -> entries
 - Role: L0.
 - Symbol: `lantern_validator_room`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `state`.
+- Argument order: `query`, `entries`.
+
+### Reference
+
+- [ValidatorRoom](../../lean/Reference/LanternReference/ValidatorRoom.lean) relates the free count to the ETHLIB validator registry and the portable list strides.
 
 ## Function `lantern_verify_root_signature`
 

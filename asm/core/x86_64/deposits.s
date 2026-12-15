@@ -62,14 +62,149 @@ VALIDATOR_LISTS PART_SPEC
     cmovb   %rax, %r9
 .endm
 
-/* rax = the fewest free entries in the validator lists of state rdi. */
+/*
+ * Minimum number of free entries. The running minimum is below 2^57.
+ * Subtract the difference only if neither the candidate nor the difference
+ * has bit 63 set. This also handles participation spans above 2^63.
+ */
 LOCAL_FUNCTION lantern_validator_room
     UNWIND_END_PROLOGUE
-    mov     $-1, %r9
-    VALIDATOR_LISTS LIST_ROOM
-    mov     %r9, %rax
+    /* Validators. */
+    mov     (%rdi), %rcx
+    mov     16(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $7, %rdx
+    mov     8(%rdi), %rcx
+    sub     %rcx, %rdx
+    mov     %rdx, %rax
+    /* Balances. */
+    mov     24(%rdi), %rcx
+    mov     40(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     32(%rdi), %rcx
+    sub     %rcx, %rdx
+    mov     %rax, %rcx
+    sub     %rdx, %rcx
+    or      %rcx, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    sub     %rcx, %rax
+    /* Previous participation. */
+    mov     48(%rdi), %rcx
+    mov     64(%rdi), %rdx
+    sub     %rcx, %rdx
+    mov     56(%rdi), %rcx
+    sub     %rcx, %rdx
+    mov     %rax, %rcx
+    sub     %rdx, %rcx
+    or      %rcx, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    sub     %rcx, %rax
+    /* Current participation. */
+    mov     72(%rdi), %rcx
+    mov     88(%rdi), %rdx
+    sub     %rcx, %rdx
+    mov     80(%rdi), %rcx
+    sub     %rcx, %rdx
+    mov     %rax, %rcx
+    sub     %rdx, %rcx
+    or      %rcx, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    sub     %rcx, %rax
+    /* Inactivity scores. */
+    mov     96(%rdi), %rcx
+    mov     112(%rdi), %rdx
+    sub     %rcx, %rdx
+    shr     $3, %rdx
+    mov     104(%rdi), %rcx
+    sub     %rcx, %rdx
+    mov     %rax, %rcx
+    sub     %rdx, %rcx
+    or      %rcx, %rdx
+    shr     $63, %rdx
+    sub     $1, %rdx
+    and     %rdx, %rcx
+    sub     %rcx, %rax
+    mov     %rax, (%rsi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_validator_room
+
+.if Validator__mem != 128
+.error "unexpected Validator stride"
+.endif
+
+/* Five (offset, count, end) triples and one output word. In Phase 0 the
+ * repeated validator span at smaller strides cannot lower the minimum. */
+.macro VALIDATOR_CAPACITY base
+    mov     (BeaconState_validators)(%rdi), %rax
+    mov     %rax, (\base + 0)(%rsp)
+    mov     (BeaconState_validators + 8)(%rdi), %rax
+    mov     %rax, (\base + 8)(%rsp)
+    mov     (BeaconState_balances)(%rdi), %rax
+    mov     %rax, (\base + 16)(%rsp)
+.if FORK == FORK_PHASE0
+    mov     (BeaconState_balances)(%rdi), %rax
+    mov     %rax, (\base + 24)(%rsp)
+    mov     (BeaconState_balances + 8)(%rdi), %rax
+    mov     %rax, (\base + 32)(%rsp)
+    mov     (BeaconState_previous_epoch_attestations)(%rdi), %rax
+    mov     %rax, (\base + 40)(%rsp)
+    mov     (BeaconState_validators)(%rdi), %rax
+    mov     %rax, (\base + 48)(%rsp)
+    mov     (BeaconState_validators + 8)(%rdi), %rax
+    mov     %rax, (\base + 56)(%rsp)
+    mov     (BeaconState_balances)(%rdi), %rax
+    mov     %rax, (\base + 64)(%rsp)
+    mov     (BeaconState_validators)(%rdi), %rax
+    mov     %rax, (\base + 72)(%rsp)
+    mov     (BeaconState_validators + 8)(%rdi), %rax
+    mov     %rax, (\base + 80)(%rsp)
+    mov     (BeaconState_balances)(%rdi), %rax
+    mov     %rax, (\base + 88)(%rsp)
+    mov     (BeaconState_validators)(%rdi), %rax
+    mov     %rax, (\base + 96)(%rsp)
+    mov     (BeaconState_validators + 8)(%rdi), %rax
+    mov     %rax, (\base + 104)(%rsp)
+    mov     (BeaconState_balances)(%rdi), %rax
+    mov     %rax, (\base + 112)(%rsp)
+.else
+    mov     (BeaconState_balances)(%rdi), %rax
+    mov     %rax, (\base + 24)(%rsp)
+    mov     (BeaconState_balances + 8)(%rdi), %rax
+    mov     %rax, (\base + 32)(%rsp)
+    mov     (BeaconState_previous_epoch_participation)(%rdi), %rax
+    mov     %rax, (\base + 40)(%rsp)
+    mov     (BeaconState_previous_epoch_participation)(%rdi), %rax
+    mov     %rax, (\base + 48)(%rsp)
+    mov     (BeaconState_previous_epoch_participation + 8)(%rdi), %rax
+    mov     %rax, (\base + 56)(%rsp)
+    mov     (BeaconState_current_epoch_participation)(%rdi), %rax
+    mov     %rax, (\base + 64)(%rsp)
+    mov     (BeaconState_current_epoch_participation)(%rdi), %rax
+    mov     %rax, (\base + 72)(%rsp)
+    mov     (BeaconState_current_epoch_participation + 8)(%rdi), %rax
+    mov     %rax, (\base + 80)(%rsp)
+    mov     (BeaconState_inactivity_scores)(%rdi), %rax
+    mov     %rax, (\base + 88)(%rsp)
+    mov     (BeaconState_inactivity_scores)(%rdi), %rax
+    mov     %rax, (\base + 96)(%rsp)
+    mov     (BeaconState_inactivity_scores + 8)(%rdi), %rax
+    mov     %rax, (\base + 104)(%rsp)
+    mov     (INACTIVITY_SCORES_NEXT)(%rdi), %rax
+    mov     %rax, (\base + 112)(%rsp)
+.endif
+    lea     (\base)(%rsp), %rdi
+    lea     (\base + 120)(%rsp), %rsi
+    call    lantern_validator_room
+    mov     (\base + 120)(%rsp), %rax
+.endm
 
 /* Public-key rows, aligned query and output index. */
 LOCAL_FUNCTION lantern_find_pubkey
@@ -218,7 +353,7 @@ SPEC_FUNCTION add_validator_to_registry
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     %rcx, %r13
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     test    %rax, %rax
     jz      9f
     mov     %rbx, %rdi
@@ -290,7 +425,7 @@ SPEC_FUNCTION apply_deposit
     cmp     $-1, %rax
     jne     5f
     mov     %rbx, %rdi                      # room for the validator, before any change
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     test    %rax, %rax
     jz      9f
     mov     %rbp, %rdi
@@ -333,7 +468,7 @@ SPEC_END apply_deposit
  * DepositData at rsi. rbx state, rbp data, r12 config, r13 scratch. Locals: L index, L+8 valid.
  */
 SPEC_FUNCTION apply_deposit
-    ENTER 96
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -343,7 +478,7 @@ SPEC_FUNCTION apply_deposit
     cmp     $-1, %rax
     jne     5f
     mov     %rbx, %rdi                      # room for the validator, before any change
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     test    %rax, %rax
     jz      9f
     mov     %rbp, %rdi
@@ -367,9 +502,9 @@ SPEC_FUNCTION apply_deposit
     lea     DepositData_amount(%rbp), %rdx
     call    lantern_increase_balance
 8:  xor     %eax, %eax
-7:  LEAVE 96
+7:  LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 96
+    LEAVE 128
 SPEC_END apply_deposit
 .endif
 
@@ -378,7 +513,7 @@ SPEC_END apply_deposit
  * Locals: L leaf (32), L+32 depth, L+40 index, L+48 valid.
  */
 SPEC_FUNCTION process_deposit
-    ENTER 64
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -387,7 +522,7 @@ SPEC_FUNCTION process_deposit
     movq    $0, (%r14)
     mov     (%r13), %r15
     mov     %rbx, %rdi                      # room for a new validator, before any change
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     test    %rax, %rax
     jz      9f
     ADDRESS %rdi, lantern_type_DepositData  # leaf = hash_tree_root(deposit.data)
@@ -423,12 +558,12 @@ SPEC_FUNCTION process_deposit
     mov     %r12, %rdx
     mov     %r13, %rcx
     call    lantern_apply_deposit
-7:  LEAVE 64
+7:  LEAVE 128
 6:  mov     %rax, (%r14)
     xor     %eax, %eax
-    LEAVE 64
+    LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 64
+    LEAVE 128
 SPEC_END process_deposit
 .endif
 
@@ -488,7 +623,7 @@ SPEC_FUNCTION process_pending_deposits
     mov     %rcx, %r13
     NEED_SCRATCH_B %r12, %rbx, 1, POSTPONE_BYTES, 9f
     mov     %rbx, %rdi
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     cmp     $MAX_PENDING_DEPOSITS_PER_EPOCH, %rax
     jb      9f
     movq    $0, (%r13)

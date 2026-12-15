@@ -210,6 +210,7 @@ import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
+import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.WithdrawalAppend
 import LanternReference.Xor
@@ -249,5 +250,6 @@ import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
+import LanternProofs.ValidatorRoomStores
 
 /-! Modules for Shared. -/

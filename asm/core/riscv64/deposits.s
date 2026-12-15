@@ -64,14 +64,152 @@ VALIDATOR_LISTS PART_SPEC
 1:
 .endm
 
-/* a0 = the fewest free entries in the validator lists of state a0. */
+/*
+ * Minimum number of free entries. The running minimum is below 2^57.
+ * Subtract the difference only if neither the candidate nor the difference
+ * has bit 63 set. This also handles participation spans above 2^63.
+ */
 LOCAL_FUNCTION lantern_validator_room
     UNWIND_END_PROLOGUE
-    li      t0, -1
-    VALIDATOR_LISTS LIST_ROOM
-    mv      a0, t0
+    .option push
+    .option norvc
+    /* Validators. */
+    ld      t4, 0(a0)
+    ld      t3, 16(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 7
+    ld      t4, 8(a0)
+    sub     t3, t3, t4
+    mv      t1, t3
+    /* Balances. */
+    ld      t4, 24(a0)
+    ld      t3, 40(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 3
+    ld      t4, 32(a0)
+    sub     t3, t3, t4
+    mv      t4, t1
+    sub     t4, t4, t3
+    or      t3, t3, t4
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    sub     t1, t1, t4
+    /* Previous participation. */
+    ld      t4, 48(a0)
+    ld      t3, 64(a0)
+    sub     t3, t3, t4
+    ld      t4, 56(a0)
+    sub     t3, t3, t4
+    mv      t4, t1
+    sub     t4, t4, t3
+    or      t3, t3, t4
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    sub     t1, t1, t4
+    /* Current participation. */
+    ld      t4, 72(a0)
+    ld      t3, 88(a0)
+    sub     t3, t3, t4
+    ld      t4, 80(a0)
+    sub     t3, t3, t4
+    mv      t4, t1
+    sub     t4, t4, t3
+    or      t3, t3, t4
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    sub     t1, t1, t4
+    /* Inactivity scores. */
+    ld      t4, 96(a0)
+    ld      t3, 112(a0)
+    sub     t3, t3, t4
+    srli    t3, t3, 3
+    ld      t4, 104(a0)
+    sub     t3, t3, t4
+    mv      t4, t1
+    sub     t4, t4, t3
+    or      t3, t3, t4
+    srli    t3, t3, 63
+    addi    t3, t3, -1
+    and     t4, t4, t3
+    sub     t1, t1, t4
+    sd      t1, 0(a1)
+    li      a0, 0
     ret
+    .option pop
 END_FUNCTION lantern_validator_room
+
+.if Validator__mem != 128
+.error "unexpected Validator stride"
+.endif
+
+/* Five (offset, count, end) triples and one output word. In Phase 0 the
+ * repeated validator span at smaller strides cannot lower the minimum. */
+.macro VALIDATOR_CAPACITY base
+    LDQ     t0, a0, BeaconState_validators
+    sd      t0, (\base + 0)(sp)
+    LDQ     t0, a0, BeaconState_validators + 8
+    sd      t0, (\base + 8)(sp)
+    LDQ     t0, a0, BeaconState_balances
+    sd      t0, (\base + 16)(sp)
+.if FORK == FORK_PHASE0
+    LDQ     t0, a0, BeaconState_balances
+    sd      t0, (\base + 24)(sp)
+    LDQ     t0, a0, BeaconState_balances + 8
+    sd      t0, (\base + 32)(sp)
+    LDQ     t0, a0, BeaconState_previous_epoch_attestations
+    sd      t0, (\base + 40)(sp)
+    LDQ     t0, a0, BeaconState_validators
+    sd      t0, (\base + 48)(sp)
+    LDQ     t0, a0, BeaconState_validators + 8
+    sd      t0, (\base + 56)(sp)
+    LDQ     t0, a0, BeaconState_balances
+    sd      t0, (\base + 64)(sp)
+    LDQ     t0, a0, BeaconState_validators
+    sd      t0, (\base + 72)(sp)
+    LDQ     t0, a0, BeaconState_validators + 8
+    sd      t0, (\base + 80)(sp)
+    LDQ     t0, a0, BeaconState_balances
+    sd      t0, (\base + 88)(sp)
+    LDQ     t0, a0, BeaconState_validators
+    sd      t0, (\base + 96)(sp)
+    LDQ     t0, a0, BeaconState_validators + 8
+    sd      t0, (\base + 104)(sp)
+    LDQ     t0, a0, BeaconState_balances
+    sd      t0, (\base + 112)(sp)
+.else
+    LDQ     t0, a0, BeaconState_balances
+    sd      t0, (\base + 24)(sp)
+    LDQ     t0, a0, BeaconState_balances + 8
+    sd      t0, (\base + 32)(sp)
+    LDQ     t0, a0, BeaconState_previous_epoch_participation
+    sd      t0, (\base + 40)(sp)
+    LDQ     t0, a0, BeaconState_previous_epoch_participation
+    sd      t0, (\base + 48)(sp)
+    LDQ     t0, a0, BeaconState_previous_epoch_participation + 8
+    sd      t0, (\base + 56)(sp)
+    LDQ     t0, a0, BeaconState_current_epoch_participation
+    sd      t0, (\base + 64)(sp)
+    LDQ     t0, a0, BeaconState_current_epoch_participation
+    sd      t0, (\base + 72)(sp)
+    LDQ     t0, a0, BeaconState_current_epoch_participation + 8
+    sd      t0, (\base + 80)(sp)
+    LDQ     t0, a0, BeaconState_inactivity_scores
+    sd      t0, (\base + 88)(sp)
+    LDQ     t0, a0, BeaconState_inactivity_scores
+    sd      t0, (\base + 96)(sp)
+    LDQ     t0, a0, BeaconState_inactivity_scores + 8
+    sd      t0, (\base + 104)(sp)
+    LDQ     t0, a0, INACTIVITY_SCORES_NEXT
+    sd      t0, (\base + 112)(sp)
+.endif
+    addi    a0, sp, (\base)
+    addi    a1, sp, (\base + 120)
+    call    lantern_validator_room
+    ld      a0, (\base + 120)(sp)
+.endm
 
 /* Public-key rows, aligned query and output index. */
 LOCAL_FUNCTION lantern_find_pubkey
@@ -219,7 +357,7 @@ SPEC_FUNCTION add_validator_to_registry
     mv      s3, a2
     mv      s4, a3
     mv      a0, s1
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     beqz    a0, 9f
     mv      a0, s1
     addi    a1, sp, (L + 128)
@@ -290,7 +428,7 @@ SPEC_FUNCTION apply_deposit
     li      t0, -1
     bne     a0, t0, 5f
     mv      a0, s1                          # room for the validator, before any change
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     beqz    a0, 9f
     mv      a0, s2
     mv      a1, s3
@@ -330,7 +468,7 @@ SPEC_END apply_deposit
  * DepositData at a1. s1 state, s2 data, s3 config, s4 scratch. Locals: L index, L+8 valid.
  */
 SPEC_FUNCTION apply_deposit
-    ENTER 96
+    ENTER 128
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -340,7 +478,7 @@ SPEC_FUNCTION apply_deposit
     li      t0, -1
     bne     a0, t0, 5f
     mv      a0, s1                          # room for the validator, before any change
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     beqz    a0, 9f
     mv      a0, s2
     mv      a1, s3
@@ -362,9 +500,9 @@ SPEC_FUNCTION apply_deposit
     addi    a2, s2, DepositData_amount
     call    lantern_increase_balance
 8:  li      a0, LANTERN_OK
-7:  LEAVE 96
+7:  LEAVE 128
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 96
+    LEAVE 128
 SPEC_END apply_deposit
 .endif
 
@@ -373,7 +511,7 @@ SPEC_END apply_deposit
  * Locals: L leaf (32), L+32 depth, L+40 index, L+48 valid.
  */
 SPEC_FUNCTION process_deposit
-    ENTER 64
+    ENTER 128
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -382,7 +520,7 @@ SPEC_FUNCTION process_deposit
     sd      zero, 0(s5)
     ld      s6, 0(s4)
     mv      a0, s1                          # room for a new validator, before any change
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     beqz    a0, 9f
     ADDRESS a0, lantern_type_DepositData    # leaf = hash_tree_root(deposit.data)
     ADDQ    a1, s2, Deposit_data
@@ -416,12 +554,12 @@ SPEC_FUNCTION process_deposit
     mv      a2, s3
     mv      a3, s4
     call    lantern_apply_deposit
-7:  LEAVE 64
+7:  LEAVE 128
 6:  sd      a0, 0(s5)
     li      a0, LANTERN_OK
-    LEAVE 64
+    LEAVE 128
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 128
 SPEC_END process_deposit
 .endif
 
@@ -481,7 +619,7 @@ SPEC_FUNCTION process_pending_deposits
     mv      s4, a3
     NEED_SCRATCH_B s3, s1, 1, POSTPONE_BYTES, 9f
     mv      a0, s1
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     li      t0, MAX_PENDING_DEPOSITS_PER_EPOCH
     bltu    a0, t0, 9f
     sd      zero, 0(s4)

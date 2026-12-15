@@ -783,19 +783,19 @@ END_FUNCTION lantern_requests_room
  * appends of the execution requests. x19 state, x20 body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 112
+    ENTER 128
     mov     x19, x0
     mov     x20, x1
-    bl      lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     LDQ     x6, x20, BeaconBlockBody_deposits + 8
     cmp     x0, x6
     b.lo    9f
     mov     x0, x19
     mov     x1, x20
     REQUEST_CAPACITY L
-    LEAVE 112
+    LEAVE 128
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 112
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
@@ -831,14 +831,14 @@ END_FUNCTION lantern_block_room
  * x19 state, x20 body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 128
     mov     x19, x0
     mov     x20, x1
     FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
     cmp     x9, #1
     b.lt    9f
     mov     x0, x19
-    bl      lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     LDQ     x9, x20, BeaconBlockBody_deposits + 8
     cmp     x0, x9
     b.lo    9f
@@ -857,9 +857,9 @@ LOCAL_FUNCTION lantern_block_room
     b.lo    9f
 .endif
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 128
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .endif
 

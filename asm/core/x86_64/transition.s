@@ -788,19 +788,19 @@ END_FUNCTION lantern_requests_room
  * appends of the execution requests. rbx state, rbp body.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 112
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     mov     (BeaconBlockBody_deposits + 8)(%rbp), %r10
     cmp     %r10, %rax
     jb      9f
     mov     %rbx, %rdi
     mov     %rbp, %rsi
     REQUEST_CAPACITY L
-    LEAVE 112
+    LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 112
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .elseif FORK == FORK_FULU
 /* lantern_requests_room with no deposits. */
@@ -839,14 +839,14 @@ END_FUNCTION lantern_block_room
  * rbx state, rbp body, r12 the bytes the attestations may add to one list.
  */
 LOCAL_FUNCTION lantern_block_room
-    ENTER 0
+    ENTER 128
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     FREE    BeaconState_eth1_data_votes, BeaconState_validators, Eth1Data__mem
     cmp     $1, %rax
     jl      9f
     mov     %rbx, %rdi
-    call    lantern_validator_room
+    VALIDATOR_CAPACITY (L + 0)
     cmp     (BeaconBlockBody_deposits + 8)(%rbp), %rax
     jb      9f
 .if FORK == FORK_PHASE0
@@ -861,9 +861,9 @@ LOCAL_FUNCTION lantern_block_room
     jb      9f
 .endif
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 128
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 0
+    LEAVE 128
 END_FUNCTION lantern_block_room
 .endif
 

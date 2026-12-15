@@ -158,6 +158,8 @@ import Registered.ARM64.lantern_parent_room.Statement
 import Registered.ARM64.lantern_parent_room.Axioms
 import Registered.ARM64.lantern_requests_room.Statement
 import Registered.ARM64.lantern_requests_room.Axioms
+import Registered.ARM64.lantern_validator_room.Statement
+import Registered.ARM64.lantern_validator_room.Axioms
 import Registered.ARM64.lantern_trie_hp.Statement
 import Registered.ARM64.lantern_trie_hp.Axioms
 import Registered.ARM64.lantern_trie_key.Statement
