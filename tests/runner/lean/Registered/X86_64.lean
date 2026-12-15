@@ -224,6 +224,8 @@ import Registered.X86_64.lantern_node_out_consume.Statement
 import Registered.X86_64.lantern_node_out_consume.Axioms
 import Registered.X86_64.lantern_node_eth1_block_drop.Statement
 import Registered.X86_64.lantern_node_eth1_block_drop.Axioms
+import Registered.X86_64.lantern_app_arg_path.Statement
+import Registered.X86_64.lantern_app_arg_path.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

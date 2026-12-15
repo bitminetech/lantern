@@ -770,23 +770,29 @@ LOCAL_FUNCTION lantern_app_read
     UNFRAME 0
 END_FUNCTION lantern_app_read
 
-/*
- * APP_PATH holds the path of the Arg at rdi, or a count past its room when the path does not
- * fit, so the shell gives its error.
- */
+/* (args, arg, path) -> status. Store an excessive length for the shell on overflow. */
 LOCAL_FUNCTION lantern_app_arg_path
-    FRAME 0
-    mov     (%rdi), %rsi
-    mov     8(%rdi), %rdx
-    cmp     $APP_PATH_MAX, %rdx
-    ja      1f
-    mov     %rdx, (APP_PATH + 16)(%rbx)
-    lea     (APP_PATH + 24)(%rbx), %rdi
-    add     APP_ARGS(%rbx), %rsi
-    call    lantern_copy
-    UNFRAME 0
-1:  movq    $(APP_PATH_MAX + 1), (APP_PATH + 16)(%rbx)
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    mov     8(%rsi), %rax
+    mov     $(APP_PATH_MAX + 1), %ecx
+    xor     %r8d, %r8d
+    cmp     %rax, %rcx
+    cmova   %rax, %rcx
+    cmova   %rax, %r8
+    mov     %rcx, (%rdx)
+    mov     %r8, %rax
+    test    %rax, %rax
+    jz      9f
+    mov     (%rsi), %rcx
+    add     %rcx, %rdi
+1:  movzbl  (%rdi), %ecx
+    mov     %cl, 8(%rdx)
+    add     $1, %rdi
+    add     $1, %rdx
+    sub     $1, %rax
+    jnz     1b
+9:  xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_arg_path
 
 /*
@@ -798,7 +804,9 @@ END_FUNCTION lantern_app_arg_path
  */
 LOCAL_FUNCTION lantern_app_checkpoint
     ENTER 16
-    lea     (APP_OPTIONS + AppOptions_checkpoint_block)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_checkpoint_block)(%rbx), %rsi
+    mov     APP_ARGS(%rbx), %rdi
+    lea     (APP_PATH + 16)(%rbx), %rdx
     call    lantern_app_arg_path
     call    lantern_app_read
     test    %rax, %rax
@@ -811,7 +819,9 @@ LOCAL_FUNCTION lantern_app_checkpoint
     mov     (APP_FILE + 24)(%rbx), %rax
     mov     %rax, (L + 8)(%rsp)
     movq    $0, (APP_FILE + 8)(%rbx)
-    lea     (APP_OPTIONS + AppOptions_checkpoint_state)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_checkpoint_state)(%rbx), %rsi
+    mov     APP_ARGS(%rbx), %rdi
+    lea     (APP_PATH + 16)(%rbx), %rdx
     call    lantern_app_arg_path
     call    lantern_app_read
     test    %rax, %rax

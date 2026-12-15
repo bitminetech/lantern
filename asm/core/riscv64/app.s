@@ -791,25 +791,30 @@ LOCAL_FUNCTION lantern_app_read
     UNFRAME 0
 END_FUNCTION lantern_app_read
 
-/*
- * APP_PATH holds the path of the Arg at a0, or a count past its room when the path does not
- * fit, so the shell gives its error.
- */
+/* (args, arg, path) -> status. Store an excessive length for the shell on overflow. */
 LOCAL_FUNCTION lantern_app_arg_path
-    FRAME 0
-    ld      a1, 0(a0)
-    ld      a2, 8(a0)
-    li      t0, APP_PATH_MAX
-    bgtu    a2, t0, 1f
-    STQ     a2, s1, (APP_PATH + 16)
-    ADDQ    a0, s1, (APP_PATH + 24)
-    LDQ     t0, s1, APP_ARGS
-    add     a1, t0, a1
-    call    lantern_copy
-    UNFRAME 0
-1:  li      t0, (APP_PATH_MAX + 1)
-    STQ     t0, s1, (APP_PATH + 16)
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 8(a1)
+    li      t1, APP_PATH_MAX
+    mv      t2, t0
+    bgeu    t1, t0, 1f
+    addi    t2, t1, 1
+    li      t0, 0
+1:  sd      t2, 0(a2)
+    beqz    t0, 9f
+    ld      t3, 0(a1)
+    add     a0, a0, t3
+2:  lbu     t3, 0(a0)
+    sb      t3, 8(a2)
+    addi    a0, a0, 1
+    addi    a2, a2, 1
+    addi    t0, t0, -1
+    bnez    t0, 2b
+9:  li      a0, LANTERN_OK
+    ret
+    .option pop
 END_FUNCTION lantern_app_arg_path
 
 /*
@@ -821,7 +826,9 @@ END_FUNCTION lantern_app_arg_path
  */
 LOCAL_FUNCTION lantern_app_checkpoint
     ENTER 16
-    ADDQ    a0, s1, (APP_OPTIONS + AppOptions_checkpoint_block)
+    ADDQ    a1, s1, (APP_OPTIONS + AppOptions_checkpoint_block)
+    LDQ     a0, s1, APP_ARGS
+    ADDQ    a2, s1, (APP_PATH + 16)
     call    lantern_app_arg_path
     call    lantern_app_read
     bnez    a0, 99f
@@ -833,7 +840,9 @@ LOCAL_FUNCTION lantern_app_checkpoint
     sd      s2, L(sp)
     sd      t0, (L + 8)(sp)
     STQ     zero, s1, (APP_FILE + 8)
-    ADDQ    a0, s1, (APP_OPTIONS + AppOptions_checkpoint_state)
+    ADDQ    a1, s1, (APP_OPTIONS + AppOptions_checkpoint_state)
+    LDQ     a0, s1, APP_ARGS
+    ADDQ    a2, s1, (APP_PATH + 16)
     call    lantern_app_arg_path
     call    lantern_app_read
     bnez    a0, 98f

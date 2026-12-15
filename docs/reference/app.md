@@ -766,39 +766,59 @@ lantern_app_api_start() -> status
 
 ## Function `lantern_app_arg_path`
 
-Holds the path of an argument in APP_PATH.
+Prepares a checkpoint path for the shell.
 
 ### Signature
 
 ```
-lantern_app_arg_path(arg)
+lantern_app_arg_path(args, arg, path) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `arg` | input | [`Arg`](#type-arg) |
+| `args` | input | aligned base of the argument bytes, normally an [ArgList](#type-arglist) |
+| `arg` | input | [Arg](#type-arg), an offset from that base and a length |
+| `path` | state | u64 length followed by 4096 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` on completion. The shell reports an excessive length when it tries to use the path.
+
+### Caller must
+
+- Pass 8-byte aligned pointers. The 16-byte argument descriptor must be readable. If the length is at most 4096, the indicated bytes must be readable. The ranges fit without wrapping. The writable 4104-byte path is separate from the descriptor and the source through the end of the requested slice.
+- The App lends the length and payload at `APP_PATH + 16` and retains the ByteList header.
 
 ### Function does
 
-- Writes the path into `APP_PATH`, or a count past its room when the path does not fit, so the shell gives its error.
+- Set the length and replace that many payload bytes from the argument, preserving the remaining bytes. If the length exceeds 4096, store 4097 instead and preserve the entire payload. All inputs and state are public.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_arg_path`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `arg`.
+- Registers it changes, on ARM64, x86-64, RISC-V: x0, x2, x9 to x12 and flags, rax, rcx, rdx, rdi, r8 and flags, a0, a2, t0 to t3.
+- Argument order: `args`, `arg`, `path`.
+
+### Reference
+
+- [ETHLIB decoding and path copy](../../lean/Reference/LanternReference/AppArgPath.lean)
+
+### Proofs
+
+- `equal` covers the path copy and overflow sentinel, the unchanged bytes and the return status. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_arg_path/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_arg_path/Statement.lean), [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_arg_path/Statement.lean).
 
 ## Function `lantern_app_base58`
 

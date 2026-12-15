@@ -6,6 +6,7 @@ import LanternReference.Ancestor
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
 import LanternReference.AppApiSlot
+import LanternReference.AppArgPath
 import LanternReference.AppBufFind
 import LanternReference.AppBuilderHandle
 import LanternReference.AppConnectionSlot

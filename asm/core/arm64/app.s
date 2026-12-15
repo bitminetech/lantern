@@ -719,27 +719,26 @@ LOCAL_FUNCTION lantern_app_read
     UNFRAME 0
 END_FUNCTION lantern_app_read
 
-/*
- * APP_PATH holds the path of the Arg at x0, or a count past its room when the path does not
- * fit, so the shell gives its error.
- */
+/* (args, arg, path) -> status. Store an excessive length for the shell on overflow. */
 LOCAL_FUNCTION lantern_app_arg_path
-    FRAME 0
-    ldp     x9, x10, [x0]
-    ADDQ    x11, x19, APP_PATH
-    mov     x12, #APP_PATH_MAX
-    cmp     x10, x12
-    b.hi    1f
-    str     x10, [x11, #16]
-    add     x0, x11, #24
-    ldr     x12, [x19, #APP_ARGS]
-    add     x1, x12, x9
-    mov     x2, x10
-    bl      lantern_copy
-    UNFRAME 0
-1:  mov     x9, #(APP_PATH_MAX + 1)
-    str     x9, [x11, #16]
-    UNFRAME 0
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x1, #8]
+    mov     x10, #(APP_PATH_MAX + 1)
+    cmp     x9, x10
+    csel    x11, x9, x10, lo
+    csel    x9, x9, xzr, lo
+    str     x11, [x2]
+    cbz     x9, 9f
+    ldr     x12, [x1]
+    add     x0, x0, x12
+1:  ldrb    w12, [x0]
+    strb    w12, [x2, #8]
+    add     x0, x0, #1
+    add     x2, x2, #1
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+9:  mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_arg_path
 
 /*
@@ -751,7 +750,9 @@ END_FUNCTION lantern_app_arg_path
  */
 LOCAL_FUNCTION lantern_app_checkpoint
     ENTER 16
-    add     x0, x19, #(APP_OPTIONS + AppOptions_checkpoint_block)
+    add     x1, x19, #(APP_OPTIONS + AppOptions_checkpoint_block)
+    ldr     x0, [x19, #APP_ARGS]
+    ADDQ    x2, x19, (APP_PATH + 16)
     bl      lantern_app_arg_path
     bl      lantern_app_read
     cbnz    x0, 99f
@@ -762,7 +763,9 @@ LOCAL_FUNCTION lantern_app_checkpoint
     ldr     x9, [x19, #(APP_FILE + 24)]
     stp     x20, x9, [sp, #L]
     str     xzr, [x19, #(APP_FILE + 8)]
-    add     x0, x19, #(APP_OPTIONS + AppOptions_checkpoint_state)
+    add     x1, x19, #(APP_OPTIONS + AppOptions_checkpoint_state)
+    ldr     x0, [x19, #APP_ARGS]
+    ADDQ    x2, x19, (APP_PATH + 16)
     bl      lantern_app_arg_path
     bl      lantern_app_read
     cbnz    x0, 98f
