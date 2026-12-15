@@ -11,6 +11,7 @@ Enforces:
 6. Built-code binding (`check_<isa>_artifacts.py` when present)
 
 Usage, from repo root with Lean v4.36.0 on PATH:
+  python3 -I tests/runner/check_proofs.py ci-shard GROUP
   python3 -I tests/runner/check_proofs.py check [--skip STEP,...] [--function FN,...] [GROUP ...]
 """
 
@@ -439,7 +440,10 @@ def check_base(skip, sources, deps_ok, prebuilt_modules_ok=None, lean_path=None)
 
 
 def main(argv):
-    if argv[:1] != ["check"]:
+    shard = argv[:1] == ["ci-shard"]
+    if shard and (len(argv) != 2 or argv[1] not in ("base", *reg_mod.ISAS)):
+        sys.exit(__doc__)
+    if not shard and argv[:1] != ["check"]:
         sys.exit(__doc__)
     argv, skip, only_functions = argv[1:], set(), set()
     while argv and argv[0].startswith("--"):
@@ -484,8 +488,12 @@ def main(argv):
 
     base_modules_ok = None
     if "base" in groups and "modules" not in skip:
+        # In CI, Modules.Shared and the three Modules.<ISA> imports cover
+        # every child of LanternProofs. Build the umbrella itself here too.
+        # ci_proof_reports.py requires the full partition before publication.
+        target = "+LanternProofs" if shard else "LanternProofs"
         base_modules_ok, _ = run(
-            ["lake", "build", "ImportedEthLib", "LanternModels", "LanternReference", "LanternProofs", "Modules.Shared"],
+            ["lake", "build", "ImportedEthLib", "LanternModels", "LanternReference", target, "Modules.Shared"],
             "base/modules.log",
         )
 
@@ -546,6 +554,12 @@ def main(argv):
     for group in groups:
         res = results[group]
         res["steps"]["generated"] = gen_ok
+        if shard:
+            ns = "Shared" if group == "base" else reg_mod.NAMESPACE[group]
+            imports = (gen.LEAN / "Modules" / f"{ns}.lean").read_text().splitlines()
+            res["proof_modules"] = [line.split()[1] for line in imports if line.startswith("import LanternProofs.")]
+            if group == "base":
+                res["proof_modules"].append("LanternProofs")
         if fn_filter and group != "base":
             suffix = next(iter(fn_filter)) if len(fn_filter) == 1 else "subset"
             out_name = f"proofs-{group}-{suffix}.json"

@@ -1,5 +1,9 @@
 name: Lantern proofs
 description: Run the proofs checks
+inputs:
+  group:
+    description: Shared checks or one complete ISA
+    required: true
 runs:
   using: composite
   steps:
@@ -46,8 +50,10 @@ runs:
           python3 -I tests/runner/prepare_bridge.py
           lake env lean --version
           python3 -I tests/runner/check_ethlib.py
-      - name: Build the full Lean dependency graph with live diagnostics
+      - name: Build and replay the proof group with live diagnostics
         shell: bash
+        env:
+          GROUP: ${{ inputs.group }}
         run: |
           # The cold build can take longer than an hour. Keep the live Lake
           # output and report resource usage even during a single long module.
@@ -61,28 +67,25 @@ runs:
           ) &
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
-          # Serialize the large ISA dependency graphs to limit peak memory.
+          case "$GROUP" in
+            base) ns=Shared ;;
+            x86_64) ns=X86_64 ;;
+            arm64) ns=ARM64 ;;
+            riscv64) ns=RISCV64 ;;
+            *) exit 2 ;;
+          esac
           lake build ImportedEthLib LanternReference
           lake build LanternModels
-          for isa in X86_64 ARM64 RISCV64; do
-            lake build "Modules.$isa"
-          done
-      - name: Check all base modules and replay the smoke theorem
-        shell: bash --noprofile --norc -e {0}
-        run: python3 -I tests/runner/check_proofs.py check base
-      - name: Replay all registered proofs against every supported OS
-        shell: bash --noprofile --norc -e {0}
-        run: |
-          # Run one fresh kernel at a time to bound peak memory.
-          for isa in x86_64 arm64 riscv64; do
-            python3 -I tests/runner/check_proofs.py check "$isa"
-            test -s "build/verification/$isa/artifacts.json"
-            test -s "build/verification/proofs-$isa.json"
-          done
+          lake build "Modules.$ns"
+          python3 -I tests/runner/check_proofs.py ci-shard "$GROUP"
+          test -s "build/verification/proofs-$GROUP.json"
+          if [ "$GROUP" != base ]; then
+            test -s "build/verification/$GROUP/artifacts.json"
+          fi
           sha256sum --quiet -c build/verification/build.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: equal-reports
+          name: equal-reports-${{ inputs.group }}
           path: |
             build/verification/revision
             build/verification/build.sha256
