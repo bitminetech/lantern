@@ -34,6 +34,7 @@ import LanternModels.ARM64.lantern_app_pathImage
 import LanternModels.ARM64.lantern_app_spaceImage
 import LanternModels.ARM64.lantern_app_store_slotImage
 import LanternModels.ARM64.lantern_append_address_withdrawalImage
+import LanternModels.ARM64.lantern_append_pending_depositImage
 import LanternModels.ARM64.lantern_append_withdrawalImage
 import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_block_scratchImage
@@ -307,6 +308,17 @@ import LanternProofs.ARM64.AppLineU64
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppPath
 import LanternProofs.ARM64.AppSpace
+import LanternProofs.ARM64.AppendPendingDeposit.Arithmetic
+import LanternProofs.ARM64.AppendPendingDeposit.Audit
+import LanternProofs.ARM64.AppendPendingDeposit.Capacity
+import LanternProofs.ARM64.AppendPendingDeposit.Commit
+import LanternProofs.ARM64.AppendPendingDeposit.Copy
+import LanternProofs.ARM64.AppendPendingDeposit.Equal
+import LanternProofs.ARM64.AppendPendingDeposit.Execute
+import LanternProofs.ARM64.AppendPendingDeposit.Program
+import LanternProofs.ARM64.AppendPendingDeposit.Ready
+import LanternProofs.ARM64.AppendPendingDeposit.Steps
+import LanternProofs.ARM64.AppendPendingDeposit.Witness
 import LanternProofs.ARM64.BalanceChurn.Compute
 import LanternProofs.ARM64.BalanceChurn.Enter
 import LanternProofs.ARM64.BalanceChurn.Epilogue
@@ -730,6 +742,7 @@ import LanternProofs.ARM64.lantern_app_store_slot.Loop
 import LanternProofs.ARM64.lantern_app_store_slot.Replay
 import LanternProofs.ARM64.lantern_app_store_slot.Witness
 import LanternProofs.ARM64.lantern_append_address_withdrawal.Equal
+import LanternProofs.ARM64.lantern_append_pending_deposit.Equal
 import LanternProofs.ARM64.lantern_append_withdrawal.Equal
 import LanternProofs.ARM64.lantern_base64url.Decode
 import LanternProofs.ARM64.lantern_base64url.Equal

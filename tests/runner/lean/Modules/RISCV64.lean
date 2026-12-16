@@ -34,6 +34,7 @@ import LanternModels.RISCV64.lantern_app_pathImage
 import LanternModels.RISCV64.lantern_app_spaceImage
 import LanternModels.RISCV64.lantern_app_store_slotImage
 import LanternModels.RISCV64.lantern_append_address_withdrawalImage
+import LanternModels.RISCV64.lantern_append_pending_depositImage
 import LanternModels.RISCV64.lantern_append_withdrawalImage
 import LanternModels.RISCV64.lantern_base64urlImage
 import LanternModels.RISCV64.lantern_block_scratchImage
@@ -348,6 +349,16 @@ import LanternProofs.RISCV64.AppPath.Replay
 import LanternProofs.RISCV64.AppSpace
 import LanternProofs.RISCV64.AppSpace.Program
 import LanternProofs.RISCV64.AppSpace.Replay
+import LanternProofs.RISCV64.AppendPendingDeposit.Audit
+import LanternProofs.RISCV64.AppendPendingDeposit.Capacity
+import LanternProofs.RISCV64.AppendPendingDeposit.Commit
+import LanternProofs.RISCV64.AppendPendingDeposit.Copy
+import LanternProofs.RISCV64.AppendPendingDeposit.Equal
+import LanternProofs.RISCV64.AppendPendingDeposit.Execute
+import LanternProofs.RISCV64.AppendPendingDeposit.Program
+import LanternProofs.RISCV64.AppendPendingDeposit.Ready
+import LanternProofs.RISCV64.AppendPendingDeposit.Steps
+import LanternProofs.RISCV64.AppendPendingDeposit.Witness
 import LanternProofs.RISCV64.BalanceChurn.Arithmetic
 import LanternProofs.RISCV64.BalanceChurn.Body
 import LanternProofs.RISCV64.BalanceChurn.Branches
@@ -1088,6 +1099,7 @@ import LanternProofs.RISCV64.lantern_app_store_slot.Replay
 import LanternProofs.RISCV64.lantern_app_store_slot.Retire
 import LanternProofs.RISCV64.lantern_app_store_slot.Witness
 import LanternProofs.RISCV64.lantern_append_address_withdrawal.Equal
+import LanternProofs.RISCV64.lantern_append_pending_deposit.Equal
 import LanternProofs.RISCV64.lantern_append_withdrawal.Equal
 import LanternProofs.RISCV64.lantern_base64url.Decode
 import LanternProofs.RISCV64.lantern_base64url.Equal

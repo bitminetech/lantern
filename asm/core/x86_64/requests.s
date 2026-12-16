@@ -4,23 +4,32 @@
  */
 
 .if FORK >= FORK_ELECTRA
-/* Append the PendingDeposit at rsi to state rdi; rax = LANTERN_BUFFER_TOO_SMALL when it has no room. */
+/* The live entries fit on entry. Subtract the occupied bytes before testing for a
+ * complete free slot so the size of a hypothetical larger list cannot wrap. */
+.if (PendingDeposit__mem != 192) || (BeaconState_pending_partial_withdrawals != BeaconState_pending_deposits + 16)
+.error "pending deposit layout"
+.endif
 LOCAL_FUNCTION lantern_append_pending_deposit
     UNWIND_END_PROLOGUE
     mov     BeaconState_pending_deposits(%rdi), %rax
     mov     (BeaconState_pending_deposits + 8)(%rdi), %rcx
     mov     BeaconState_pending_partial_withdrawals(%rdi), %rdx
+.if FORK < FORK_GLOAS
+    cmp     $PENDING_DEPOSITS_LIMIT, %rcx
+    jae     9f
+.endif
+    imul    $PendingDeposit__mem, %rcx, %r8
+    add     %r8, %rax
     sub     %rax, %rdx
-    lea     1(%rcx), %r8
-    imul    $PendingDeposit__mem, %r8, %r9
-    cmp     %rdx, %r9
-    ja      9f
-    mov     %r8, (BeaconState_pending_deposits + 8)(%rdi)
-    imul    $PendingDeposit__mem, %rcx, %rcx
-    add     %rcx, %rax
+    cmp     $PendingDeposit__mem, %rdx
+    jb      9f
+    add     $1, %rcx
+    mov     %rcx, (BeaconState_pending_deposits + 8)(%rdi)
     add     %rax, %rdi
-    mov     $PendingDeposit__mem, %edx
-    jmp     lantern_copy
+    mov     $PendingDeposit__mem, %ecx
+    rep movsb
+    xor     %eax, %eax
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
     ret
 END_FUNCTION lantern_append_pending_deposit
@@ -487,10 +496,14 @@ SPEC_FUNCTION queue_excess_active_balance
     mov     (BeaconState_pending_deposits + 8)(%rbx), %r9
     mov     BeaconState_pending_partial_withdrawals(%rbx), %rsi
     sub     %r8, %rsi
-    inc     %r9
+.if FORK < FORK_GLOAS
+    cmp     $PENDING_DEPOSITS_LIMIT, %r9
+    jae     9f
+.endif
     imul    $PendingDeposit__mem, %r9, %r9
-    cmp     %rsi, %r9
-    ja      9f
+    sub     %r9, %rsi
+    cmp     $PendingDeposit__mem, %rsi
+    jb      9f
     sub     %rdx, %rax                      # excess_balance
     mov     %rax, (L + PendingDeposit_amount)(%rsp)
     mov     %rdx, (%rcx)                    # balances[index] = MIN_ACTIVATION_BALANCE

@@ -4929,6 +4929,42 @@
           ]
         }
       },
+      "lantern_append_pending_deposit": {
+        "contract": "Lantern.Reference.AppendPendingDeposit",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_append_pending_deposit.equal",
+          "step_bound": "Lantern.X86_64.lantern_append_pending_deposit.stepBound",
+          "machine": "Lantern.X86_64.lantern_append_pending_deposit.machine",
+          "public_trace": "Lantern.X86_64.lantern_append_pending_deposit.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_append_pending_deposit.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_append_pending_deposit.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_append_pending_deposit.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_append_pending_deposit.equal",
+          "step_bound": "Lantern.ARM64.lantern_append_pending_deposit.stepBound",
+          "machine": "Lantern.ARM64.lantern_append_pending_deposit.machine",
+          "public_trace": "Lantern.ARM64.lantern_append_pending_deposit.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_append_pending_deposit.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_append_pending_deposit.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_append_pending_deposit.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_append_pending_deposit.equal",
+          "step_bound": "Lantern.RISCV64.lantern_append_pending_deposit.stepBound",
+          "machine": "Lantern.RISCV64.lantern_append_pending_deposit.machine",
+          "public_trace": "Lantern.RISCV64.lantern_append_pending_deposit.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_append_pending_deposit.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_append_pending_deposit.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_append_pending_deposit.Equal"
+          ]
+        }
+      },
       "lantern_db_find_root": {
         "contract": "Lantern.Reference.DbFindRoot",
         "x86_64": {

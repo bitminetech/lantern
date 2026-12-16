@@ -274,6 +274,8 @@ import Registered.X86_64.lantern_get_proposer_reward.Statement
 import Registered.X86_64.lantern_get_proposer_reward.Axioms
 import Registered.X86_64.lantern_node_db_append.Statement
 import Registered.X86_64.lantern_node_db_append.Axioms
+import Registered.X86_64.lantern_append_pending_deposit.Statement
+import Registered.X86_64.lantern_append_pending_deposit.Axioms
 import Registered.X86_64.lantern_db_find_root.Statement
 import Registered.X86_64.lantern_db_find_root.Axioms
 import Registered.X86_64.lantern_node_entry_serving.Statement

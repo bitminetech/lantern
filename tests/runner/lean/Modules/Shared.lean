@@ -39,6 +39,7 @@ import LanternReference.AppPath
 import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
 import LanternReference.AppendAddressWithdrawal
+import LanternReference.AppendPendingDeposit
 import LanternReference.AppendWithdrawal
 import LanternReference.BalanceCall
 import LanternReference.BalanceChurn

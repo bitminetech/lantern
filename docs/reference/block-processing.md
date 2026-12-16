@@ -5964,24 +5964,30 @@ lantern_append_pending_deposit(state, deposit) -> status
 | `state` | state | `BeaconState` |
 | `deposit` | input | `PendingDeposit` |
 
-### Returns
-
-- `LANTERN_OK`: `state.pending_deposits` holds the deposit at its end.
-- `LANTERN_BUFFER_TOO_SMALL`: `pending_deposits` has no room; `state` is unchanged.
-
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
+- Supply an exclusively owned, well-formed Electra, Fulu or Gloas state with independently established accessible extent and an accurate size header. Each part starts at an aligned offset and fits before the next part. The live count must fit both the physical space and the fork's list type.
+- Supply a separate readable 192-byte deposit in the field order of `PendingDeposit` in [types.inc](../../include/types.inc). Both pointers are eight-byte aligned. Neither region wraps or overlaps the stack. State writes must be separate from executable code. Keep the inputs stable throughout the call.
+- Treat the selected fork, preset, addresses, counts and extents as public. No validation of the deposit signature occurs here.
+
+### Function does
+
+- Append one record after the last live entry, as in ETHLIB's `addPendingDeposit`. Keep all previous entries, the part offsets and every other state byte outside the new record and its count unchanged.
+- Count complete 192-byte slots before `pending_partial_withdrawals`. Electra and Fulu cap this capacity at `PENDING_DEPOSITS_LIMIT`. Gloas uses a progressive list without this cap.
+
+### Returns
+
+- `LANTERN_OK` when a slot is available. The count increases by one.
+- `LANTERN_BUFFER_TOO_SMALL` when there is no logical slot left. The state remains byte-for-byte unchanged. A larger allocation cannot increase the fork's type limit.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Moves a part, reads unused room or changes a byte on failure.
+- Makes an OS call or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- The complete stack bound is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -5989,6 +5995,16 @@ lantern_append_pending_deposit(state, deposit) -> status
 - Symbol: `lantern_append_pending_deposit`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `state`, `deposit`.
+- Both arguments are pointers. The status is returned in rax, x0 or a0.
+
+### Reference
+
+- The [Lean reference](../../lean/Reference/LanternReference/AppendPendingDeposit.lean) relates the appended SSZ record and the new count to ETHLIB’s `addPendingDeposit`. The caller establishes the state layout, access permissions and ownership, and controls preparation and invocation timing. The deposit, state contents, capacity decision and result are public.
+
+### Proofs
+
+- The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_append_pending_deposit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_append_pending_deposit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_append_pending_deposit/Statement.lean) cover the count, copied bytes, failure rollback, memory access, termination, public traces and ABI return. The bounds are 210, 115 and 162 modeled steps respectively.
+- The [linked checker](../../tests/runner/check_append_pending_deposit_linked.py) validates the selected preset and fork body, local branches and incoming calls. RISC-V requires a readable two-byte fetch margin after the body. The [vectors](../../tests/generator/append_pending_deposit.py) check [ETHLIB behavior](../../tests/runner/lean/AppendPendingDepositVectors.lean) and [guarded binary execution](../../tests/runner/append_pending_deposit.c).
 
 ## Function `lantern_append_withdrawal`
 

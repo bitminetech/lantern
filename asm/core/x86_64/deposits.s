@@ -415,10 +415,12 @@ SPEC_FUNCTION apply_deposit
     mov     (BeaconState_pending_deposits + 8)(%rbx), %rcx
     mov     BeaconState_pending_partial_withdrawals(%rbx), %rdx
     sub     %rax, %rdx
-    inc     %rcx
+    cmp     $PENDING_DEPOSITS_LIMIT, %rcx
+    jae     9f
     imul    $PendingDeposit__mem, %rcx, %rcx
-    cmp     %rdx, %rcx
-    ja      9f
+    sub     %rcx, %rdx
+    cmp     $PendingDeposit__mem, %rdx
+    jb      9f
     mov     %rbx, %rdi
     lea     DepositData_pubkey(%rbp), %rsi  # if pubkey not in validator_pubkeys
     FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 208)

@@ -414,11 +414,14 @@ SPEC_FUNCTION apply_deposit
     LDQ     x11, x19, BeaconState_pending_deposits + 8
     LDQ     x12, x19, BeaconState_pending_partial_withdrawals
     sub     x12, x12, x10
-    add     x13, x11, #1
+    mov     x14, #PENDING_DEPOSITS_LIMIT
+    cmp     x11, x14
+    b.hs    9f
     mov     x14, #PendingDeposit__mem
-    mul     x13, x13, x14
-    cmp     x13, x12
-    b.hi    9f
+    mul     x11, x11, x14
+    sub     x12, x12, x11
+    cmp     x12, #PendingDeposit__mem
+    b.lo    9f
     mov     x0, x19                         /* if pubkey not in validator_pubkeys */
     add     x1, x20, #DepositData_pubkey
     FIND_PUBKEY_INDEX lantern_find_pubkey, BeaconState_validators, Validator__mem, (L + 208)
