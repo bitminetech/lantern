@@ -120,7 +120,8 @@ private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (u : SailMachine) (s : CPU) (log : List Event) : Prop :=
   ∃ f : Final, SailWalk e.canRead u s f.sail f.cpu log ∧ Returned e f ∧
     SystemRegistersAgree u f.sail ∧ contract.result m a (f.cpu.reg 10).toNat f.cpu.mem ∧
-    (∀ q, ¬contract.writable m a q → f.cpu.mem q = m q)
+    (∀ q, ¬contract.writable m a q → f.cpu.mem q = m q) ∧
+    ScalarBoard f.sail ∧ StateAgrees e.canRead f.sail f.cpu
 
 def writeLog (e : Env) (i p : Nat) : Event :=
   ⟨pcAt e i,e.cpu.reg 2,[⟨true,addr p,8⟩],none⟩
@@ -199,12 +200,12 @@ private theorem close (ha : admitted e m a) (h : Ready e k u s)
     Runs e m a u s [quiet e k] := by
   have even : (s.reg 1).toNat % 2 = 0 := by
     rw [h.unchanged 1 (by decide)];exact ha.2.1.raEven
-  obtain ⟨v,rt,_,ag,sys⟩ := retireReturn u s h.agree h.board even
+  obtain ⟨v,rt,bd,ag,sys⟩ := retireReturn u s h.agree h.board even
   have step := step16 h.agree h.board h.code k evenK lim h.pc room returnInst wide dec rt
   let final : Final := ⟨v,cpuStep s returnInst⟩
   have obs : (⟨s.pc,s.reg 2,accesses s returnInst,none⟩ : Event) = quiet e k := by
     rw [h.pc,h.sp];rfl
-  refine ⟨final,?_,⟨?_,?_⟩,sys,ok⟩
+  refine ⟨final,?_,⟨?_,?_⟩,sys,ok.1,ok.2,bd,ag⟩
   · rw [← obs]
     exact .last rfl step rfl ag
   · change s.reg 1 &&& ~~~(1#64) = e.cpu.reg 1
@@ -786,6 +787,8 @@ structure Replay (e : Env) (m : Lantern.Reference.Memory) (a : Args) where
   returnAbi : Returned e final ∧ SystemRegistersAgree e.sail final.sail
   written : contract.result m a (final.cpu.reg 10).toNat final.cpu.mem
   frame : ∀ q, ¬contract.writable m a q → final.cpu.mem q = m q
+  board : ScalarBoard final.sail
+  agreement : StateAgrees e.canRead final.sail final.cpu
 
 theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (ha : admitted e m a) (he : Entry m a) : Nonempty (Replay e m a) := by
@@ -846,7 +849,7 @@ theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     have last := loop ha he a.count 0 (Nat.zero_add _) H12 mem ix ptr id (by rw [ref_eq,ite_eq_right zero])
     exact step0.pre (step4.pre (step8.pre (last)))
 
-  obtain ⟨f,hw,ret,sys,w,frame⟩ := run
-  exact ⟨⟨f,hw,⟨ret,sys⟩,w,frame⟩⟩
+  obtain ⟨f,hw,ret,sys,w,frame,bd,ag⟩ := run
+  exact ⟨⟨f,hw,⟨ret,sys⟩,w,frame,bd,ag⟩⟩
 
 end Lantern.Proofs.RISCV64.NodeServing

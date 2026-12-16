@@ -184,6 +184,7 @@ import LanternReference.NodeDbAppend
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
 import LanternReference.NodeEnrPair
+import LanternReference.NodeEntryServing
 import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness

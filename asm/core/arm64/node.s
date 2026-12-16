@@ -2639,27 +2639,25 @@ LOCAL_FUNCTION lantern_node_serving
     ret
 END_FUNCTION lantern_node_serving
 
-/* x0 = 1 when a stream that serves lists the bytes or the envelope of the NodeBlock entry x0 at or after its next, else 0. Uses x9-x15. */
+/* (table, layout, entry, out) -> status. Test the data ID before the envelope ID.
+ * Both searches complete with LANTERN_OK and initialize the entire output word. */
 LOCAL_FUNCTION lantern_node_entry_serving
-    FRAME 16
+    FRAME 32
     str     x0, [sp, #16]
-    add     x2, x0, #NodeBlock_data_id
-    ldr     x0, [x19, #Node_streams]
-    add     x0, x19, x0
-    add     x1, x19, #(Node_streams + 8)
-    add     x3, sp, #24
+    str     x1, [sp, #24]
+    str     x2, [sp, #32]
+    str     x3, [sp, #40]
+    add     x2, x2, #NodeBlock_data_id
     bl      lantern_node_serving
-    ldr     x0, [sp, #24]
-    cbnz    x0, 9f
+    ldr     x3, [sp, #40]
+    ldr     x9, [x3]
+    cbnz    x9, 9f
     ldr     x0, [sp, #16]
-    add     x2, x0, #NodeBlock_envelope_id
-    ldr     x0, [x19, #Node_streams]
-    add     x0, x19, x0
-    add     x1, x19, #(Node_streams + 8)
-    add     x3, sp, #24
+    ldr     x1, [sp, #24]
+    ldr     x2, [sp, #32]
+    add     x2, x2, #NodeBlock_envelope_id
     bl      lantern_node_serving
-    ldr     x0, [sp, #24]
-9:  UNFRAME 16
+9:  UNFRAME 32
 END_FUNCTION lantern_node_entry_serving
 
 /*
@@ -2739,7 +2737,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmp     x9, x10
     b.hs    19f
     mov     x0, x26
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
     b       15f
 12: mov     x0, x26
@@ -2747,7 +2751,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmn     x0, #1
     b.ne    19f
     mov     x0, x26                         /* another branch: its state and bytes go */
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
     ldr     x1, [x26, #NodeBlock_state_id]
     cbz     x1, 15f
@@ -2767,7 +2777,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmp     x9, x22
     b.hi    19f
     mov     x0, x26
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
 15: ldr     x1, [x26, #NodeBlock_data_id]   /* the bytes go, and the entry is free */
     cbz     x1, 16f
@@ -4080,7 +4096,13 @@ LOCAL_FUNCTION lantern_node_archive
     mov     x1, x28
     bl      lantern_node_archive_queue
 21: mov     x0, x26                         /* the block's bytes go, unless a stream sends them or its envelope */
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 30f
     mov     x0, #NODE_ACT_BYTES_FREE
     ldr     x1, [x26, #NodeBlock_data_id]

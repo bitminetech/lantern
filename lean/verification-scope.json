@@ -4965,6 +4965,42 @@
           ]
         }
       },
+      "lantern_node_entry_serving": {
+        "contract": "Lantern.Reference.NodeEntryServing",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_entry_serving.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_entry_serving.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_entry_serving.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_entry_serving.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_entry_serving.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_entry_serving.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_entry_serving.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_entry_serving.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_entry_serving.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_entry_serving.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_entry_serving.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_entry_serving.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_entry_serving.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_entry_serving.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_entry_serving.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_entry_serving.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_entry_serving.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_entry_serving.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_entry_serving.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_entry_serving.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_entry_serving.Equal"
+          ]
+        }
+      },
       "lantern_seen_add_block": {
         "contract": "Lantern.Reference.SeenAddBlock",
         "x86_64": {

@@ -3144,27 +3144,25 @@ LOCAL_FUNCTION lantern_node_serving
     ret
 END_FUNCTION lantern_node_serving
 
-/* a0 = 1 when a stream that serves lists the bytes or the envelope of the NodeBlock entry a0 at or after its next, else 0. Uses t0-t4. */
+/* (table, layout, entry, out) -> status. Test the data ID before the envelope ID.
+ * Both searches complete with LANTERN_OK and initialize the entire output word. */
 LOCAL_FUNCTION lantern_node_entry_serving
-    FRAME 16
-    sd      a0, F(sp)
-    addi    a2, a0, NodeBlock_data_id
-    ld      a0, Node_streams(s1)
-    add     a0, s1, a0
-    addi    a1, s1, (Node_streams + 8)
-    addi    a3, sp, 8
+    FRAME 32
+    sd      a0, 0(sp)
+    sd      a1, 8(sp)
+    sd      a2, 16(sp)
+    sd      a3, 24(sp)
+    addi    a2, a2, NodeBlock_data_id
     call    lantern_node_serving
-    ld      a0, 8(sp)
-    bnez    a0, 9f
-    ld      a0, F(sp)
-    addi    a2, a0, NodeBlock_envelope_id
-    ld      a0, Node_streams(s1)
-    add     a0, s1, a0
-    addi    a1, s1, (Node_streams + 8)
-    addi    a3, sp, 8
+    ld      a3, 24(sp)
+    ld      t0, 0(a3)
+    bnez    t0, 9f
+    ld      a0, 0(sp)
+    ld      a1, 8(sp)
+    ld      a2, 16(sp)
+    addi    a2, a2, NodeBlock_envelope_id
     call    lantern_node_serving
-    ld      a0, 8(sp)
-9:  UNFRAME 16
+9:  UNFRAME 32
 END_FUNCTION lantern_node_entry_serving
 
 /*
@@ -3240,7 +3238,13 @@ LOCAL_FUNCTION lantern_node_prune
     ld      t1, Node_db_next_slot(s1)
     bgeu    t0, t1, 19f
     mv      a0, s8
+    mv      a2, a0
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_entry_serving
+    ld      a0, L(sp)
     bnez    a0, 19f
     j       15f
 12: mv      a0, s8
@@ -3248,7 +3252,13 @@ LOCAL_FUNCTION lantern_node_prune
     li      t0, -1
     bne     a0, t0, 19f
     mv      a0, s8                          # another branch: its state and bytes go
+    mv      a2, a0
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_entry_serving
+    ld      a0, L(sp)
     bnez    a0, 19f
     ld      a1, NodeBlock_state_id(s8)
     beqz    a1, 15f
@@ -3267,7 +3277,13 @@ LOCAL_FUNCTION lantern_node_prune
 11: ld      t0, NodeBlock_slot(s8)
     bgtu    t0, s4, 19f
     mv      a0, s8
+    mv      a2, a0
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_entry_serving
+    ld      a0, L(sp)
     bnez    a0, 19f
 15: ld      a1, NodeBlock_data_id(s8)       # the bytes go, and the entry is free
     beqz    a1, 16f
@@ -4611,7 +4627,13 @@ LOCAL_FUNCTION lantern_node_archive
     mv      a1, s10
     call    lantern_node_archive_queue
 21: mv      a0, s8                          # the block's bytes go, unless a stream sends them or its envelope
+    mv      a2, a0
+    ld      a0, Node_streams(s1)
+    add     a0, s1, a0
+    addi    a1, s1, (Node_streams + 8)
+    addi    a3, sp, L
     call    lantern_node_entry_serving
+    ld      a0, L(sp)
     bnez    a0, 30f
     li      a0, NODE_ACT_BYTES_FREE
     ld      a1, NodeBlock_data_id(s8)
