@@ -229,6 +229,7 @@ import LanternModels.X86_64.lantern_on_tick_per_slotImage
 import LanternModels.X86_64.lantern_parent_roomImage
 import LanternModels.X86_64.lantern_payload_voteImage
 import LanternModels.X86_64.lantern_process_eth1_data_resetImage
+import LanternModels.X86_64.lantern_process_participation_flag_updatesImage
 import LanternModels.X86_64.lantern_process_randao_mixes_resetImage
 import LanternModels.X86_64.lantern_process_slashings_resetImage
 import LanternModels.X86_64.lantern_produce_att_bitsImage
@@ -1294,6 +1295,7 @@ import LanternProofs.X86_64.lantern_payload_vote.Sum
 import LanternProofs.X86_64.lantern_payload_vote.Verdict
 import LanternProofs.X86_64.lantern_payload_vote.Witness
 import LanternProofs.X86_64.lantern_process_eth1_data_reset.Equal
+import LanternProofs.X86_64.lantern_process_participation_flag_updates.Equal
 import LanternProofs.X86_64.lantern_process_randao_mixes_reset.Equal
 import LanternProofs.X86_64.lantern_process_slashings_reset.Equal
 import LanternProofs.X86_64.lantern_produce_att_bits.Equal

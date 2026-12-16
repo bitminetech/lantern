@@ -1480,23 +1480,29 @@ lantern_process_participation_flag_updates(state, config, scratch, result) -> st
 
 - `LANTERN_OK`: `result` is `LANTERN_VALID`.
 
+- `LANTERN_BUFFER_TOO_SMALL` if the previous list cannot hold all current flags or the current list cannot hold one byte per validator. All buffers remain unchanged.
+
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid Altair or later state. The previous participation, current participation and inactivity scores offsets are aligned to 8 bytes, ordered, in bounds and beyond the fixed fields. The current flags fit in their existing part.
+- Supply disjoint, 8-byte-aligned ranges for state, config, scratch and the 8-byte result. The state is readable and writable. Config and scratch are unused.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Check both list capacities before any write. Copy the current flags into the previous list, set the current flags to zero and update both counts. The two counts need not agree at entry.
+- On ARM64 and RISC-V, copy and clear whole words up to the next 8-byte boundary. Unused padding in those final words can change. On x86-64, copy and clear exactly the logical lengths.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function or the OS, retains a pointer, or allocates scratch space.
+
+### Effects
+
+- Only the result word, the two count words and the described list spans can change. All state inputs are public. The old contents of the result and scratch do not affect execution.
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -1504,6 +1510,24 @@ lantern_process_participation_flag_updates(state, config, scratch, result) -> st
 - Symbol: `lantern_<fork>_process_participation_flag_updates` in the object of altair to gloas, with `_` before it on macOS; `lantern_process_participation_flag_updates` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
+
+### Reference
+
+[ParticipationFlagUpdates](../../lean/Reference/LanternReference/ParticipationFlagUpdates.lean) proves the two lists agree with [ETHLIB processParticipationFlagUpdates](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochParticipation.lean#L79) for every represented state from Altair onward and both presets.
+
+### Proofs
+
+- `equal` covers the status, result, counts, flags, memory frame, rollback, return ABI, stack and instruction bound. `publicTrace` and `controlTrace` cover public observations and instruction paths. `nonVacuity` supplies an admissible entry.
+- Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_participation_flag_updates/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_participation_flag_updates/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_participation_flag_updates/Statement.lean).
+- The [linked check](../../tests/runner/check_process_participation_flag_updates_linked.py) checks the leaf bytes, the `lantern_process_epoch` argument setup, call destination and both continuation tests on each applicable fork. RISC-V uses a common address displacement into Sail RAM.
+
+### Test vectors
+
+[The generator](../../tests/generator/process_participation_flag_updates.py) covers 1,296 combinations of lengths and capacities, including zero, partial words, exact fits and shortages. [ETHLIB replay](../../tests/runner/process_participation_flag_updates_reference.sh) checks the outputs on both presets. The [mapped harness](../../tests/runner/process_participation_flag_updates.c) checks both lists and counts, result, status, canaries, rollback and ABI at three placements.
+
+### Performance
+
+The leaf inlines the two traversals to remove the stack frame and calls. This duplicates the copy and clear logic. On Linux x86-64 mainnet pinned to logical CPU 12 of an AMD EPYC 4345P, the previous and new linked bodies took 5.26 and 4.00 ns per empty update, 19.77 and 18.57 ns for 256 flags, and 24.70 and 23.64 ns for 1,024 flags. These are medians of ten alternating pairs of one million successful calls after one warm-up pair. The timings cover this processor and workload only.
 
 ## Function `lantern_process_participation_record_updates`
 
@@ -2840,7 +2864,7 @@ lantern_process_epoch(state, config, scratch, result) -> status
 ### Returns
 
 - `LANTERN_OK`: `result` is `LANTERN_VALID`, or the failed check of a step; on a failed check the later steps do not run.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or the state lacks the room of a step: MAX_PENDING_DEPOSITS_PER_EPOCH new validators, one historical summary when one is due, and in gloas SLOTS_PER_EPOCH builder pending withdrawals. Checked before any step runs.
+- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short, or the state lacks the room of a step: MAX_PENDING_DEPOSITS_PER_EPOCH new validators, one historical summary when one is due, and in gloas SLOTS_PER_EPOCH builder pending withdrawals. Checked before any step runs. From Altair the preflight also reserves room for the current flags in the previous list and one current flag per validator. From Electra both reservations include MAX_PENDING_DEPOSITS_PER_EPOCH extra bytes for possible additions.
 
 ### Caller must
 

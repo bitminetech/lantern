@@ -1619,6 +1619,15 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                             if binding["name"] == fn_name]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_process_participation_flag_updates":
+            from check_process_participation_flag_updates_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]
+                            if binding["name"] == fn_name]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_get_ptc":
             from check_get_ptc_linked import check_target
 

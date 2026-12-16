@@ -1607,24 +1607,66 @@ SPEC_END process_historical_summaries_update
 .endif
 
 .if FORK >= FORK_ALTAIR
-/* x19 state, x20 result. previous_epoch_participation = current; current = zeros, one per validator. */
-SPEC_FUNCTION process_participation_flag_updates
-    ENTER (16 + 16)
-    mov     x19, x0
-    mov     x20, x3
-    PART    x1, x9, x19, BeaconState_current_epoch_participation
-    PART    x0, x10, x19, BeaconState_previous_epoch_participation
-    STQ     x9, x19, BeaconState_previous_epoch_participation + 8
-    mov     x2, x9
-    bl      lantern_copy
-    LDQ     x9, x19, BeaconState_validators + 8
-    STQ     x9, x19, BeaconState_current_epoch_participation + 8
-    PART    x0, x10, x19, BeaconState_current_epoch_participation
-    mov     x1, x9
-    ZERO_SPAN x0, x1, (L + 16)
-    str     xzr, [x20]
+/* Check both destinations against the next part before storing either count.
+ * Epoch processing reserves space for validators added by pending deposits.
+ * An aligned part ends at an aligned offset, so each final word fits. */
+.if BeaconState_current_epoch_participation != BeaconState_previous_epoch_participation + 16 || BeaconState_inactivity_scores != BeaconState_previous_epoch_participation + 160
+.error "unexpected participation layout"
+.endif
+.macro PARTICIPATION_ROOM state, extra, fail
+    add     x4, \state, #(BeaconState_previous_epoch_participation >> 12), lsl #12
+    ldr     x5, [x4, #(BeaconState_previous_epoch_participation & 4095)]
+    ldr     x6, [x4, #(BeaconState_current_epoch_participation & 4095)]
+    ldr     x7, [x4, #((BeaconState_current_epoch_participation+8) & 4095)]
+    sub     x8, x6, x5
+.if \extra
+    add     x9, x7, #\extra
+    cmp     x8, x9
+.else
+    cmp     x8, x7
+.endif
+    b.lo    \fail
+    add     x9, \state, #((BeaconState_validators+8) >> 12), lsl #12
+    ldr     x9, [x9, #((BeaconState_validators+8) & 4095)]
+    ldr     x8, [x4, #(BeaconState_inactivity_scores & 4095)]
+    sub     x8, x8, x6
+.if \extra
+    add     x10, x9, #\extra
+    cmp     x8, x10
+.else
+    cmp     x8, x9
+.endif
+    b.lo    \fail
+.endm
+
+SPEC_LEAF process_participation_flag_updates
+    PARTICIPATION_ROOM x0, 0, 9f
+    str     x7, [x4, #((BeaconState_previous_epoch_participation+8) & 4095)]
+    str     x9, [x4, #((BeaconState_current_epoch_participation+8) & 4095)]
+    add     x5, x0, x5
+    add     x6, x0, x6
+    add     x7, x7, #7
+    lsr     x7, x7, #3
+    mov     x8, x6
+    cbz     x7, 2f
+1:  ldr     x10, [x8]
+    str     x10, [x5]
+    add     x5, x5, #8
+    add     x8, x8, #8
+    sub     x7, x7, #1
+    cbnz    x7, 1b
+2:  add     x9, x9, #7
+    lsr     x9, x9, #3
+    cbz     x9, 4f
+3:  str     xzr, [x6]
+    add     x6, x6, #8
+    sub     x9, x9, #1
+    cbnz    x9, 3b
+4:  str     xzr, [x3]
     mov     x0, #LANTERN_OK
-    LEAVE (16 + 16)
+    ret
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END process_participation_flag_updates
 .endif
 
@@ -1745,6 +1787,11 @@ SPEC_FUNCTION process_epoch
     mov     x21, x2
     mov     x22, x3
     NEED_SCRATCH_B x21, x19, EPOCH_LISTS, EPOCH_EXTRA, 9f
+.if FORK >= FORK_ELECTRA
+    PARTICIPATION_ROOM x19, MAX_PENDING_DEPOSITS_PER_EPOCH, 9f
+.elseif FORK >= FORK_ALTAIR
+    PARTICIPATION_ROOM x19, 0, 9f
+.endif
 .if FORK >= FORK_ELECTRA
     mov     x0, x19                         /* room for the deposits of the epoch */
     VALIDATOR_CAPACITY (L + 0)

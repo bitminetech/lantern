@@ -1654,24 +1654,70 @@ SPEC_END process_historical_summaries_update
 .endif
 
 .if FORK >= FORK_ALTAIR
-/* s1 state, s2 result. previous_epoch_participation = current; current = zeros, one per validator. */
-SPEC_FUNCTION process_participation_flag_updates
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a3
-    PART    a1, t0, s1, BeaconState_current_epoch_participation
-    PART    a0, t1, s1, BeaconState_previous_epoch_participation
-    STQ     t0, s1, BeaconState_previous_epoch_participation + 8
-    mv      a2, t0
-    call    lantern_copy
-    LDQ     t0, s1, BeaconState_validators + 8
-    STQ     t0, s1, BeaconState_current_epoch_participation + 8
-    PART    a0, t1, s1, BeaconState_current_epoch_participation
-    mv      a1, t0
-    ZERO_SPAN a0, a1, (88 + 16)
-    sd      zero, 0(s2)
+/* Check both destinations against the next part before storing either count.
+ * Epoch processing reserves space for validators added by pending deposits.
+ * An aligned part ends at an aligned offset, so each final word fits. */
+.if BeaconState_current_epoch_participation != BeaconState_previous_epoch_participation + 16 || BeaconState_inactivity_scores != BeaconState_previous_epoch_participation + 160
+.error "unexpected participation layout"
+.endif
+.macro PARTICIPATION_ROOM state, extra, fail
+    lui     a4, ((BeaconState_previous_epoch_participation + 2048) >> 12)
+    add     a4, \state, a4
+    ld      a5, PP_PREV(a4)
+    ld      a6, PP_PREV+16(a4)
+    ld      a7, PP_PREV+24(a4)
+    sub     t0, a6, a5
+.if \extra
+    addi    t1, a7, \extra
+    bltu    t0, t1, \fail
+.else
+    bltu    t0, a7, \fail
+.endif
+    lui     t1, ((BeaconState_validators+8) >> 12)
+    add     t1, \state, t1
+    ld      t1, ((BeaconState_validators+8) & 4095)(t1)
+    ld      t0, PP_PREV+160(a4)
+    sub     t0, t0, a6
+.if \extra
+    addi    t2, t1, \extra
+    bltu    t0, t2, \fail
+.else
+    bltu    t0, t1, \fail
+.endif
+.endm
+.set PP_PREV, ((BeaconState_previous_epoch_participation + 2048) & 4095) - 2048
+
+SPEC_LEAF process_participation_flag_updates
+    .option push
+    .option norvc
+    PARTICIPATION_ROOM a0, 0, 9f
+    sd      a7, PP_PREV+8(a4)
+    sd      t1, PP_PREV+24(a4)
+    add     a5, a0, a5
+    add     a6, a0, a6
+    addi    a7, a7, 7
+    srli    a7, a7, 3
+    mv      t0, a6
+    beqz    a7, 2f
+1:  ld      t2, 0(t0)
+    sd      t2, 0(a5)
+    addi    a5, a5, 8
+    addi    t0, t0, 8
+    addi    a7, a7, -1
+    bnez    a7, 1b
+2:  addi    t1, t1, 7
+    srli    t1, t1, 3
+    beqz    t1, 4f
+3:  sd      zero, 0(a6)
+    addi    a6, a6, 8
+    addi    t1, t1, -1
+    bnez    t1, 3b
+4:  sd      zero, 0(a3)
     li      a0, LANTERN_OK
-    LEAVE 16
+    ret
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 SPEC_END process_participation_flag_updates
 .endif
 
@@ -1792,6 +1838,11 @@ SPEC_FUNCTION process_epoch
     mv      s3, a2
     mv      s4, a3
     NEED_SCRATCH_B s3, s1, EPOCH_LISTS, EPOCH_EXTRA, 9f
+.if FORK >= FORK_ELECTRA
+    PARTICIPATION_ROOM s1, MAX_PENDING_DEPOSITS_PER_EPOCH, 9f
+.elseif FORK >= FORK_ALTAIR
+    PARTICIPATION_ROOM s1, 0, 9f
+.endif
 .if FORK >= FORK_ELECTRA
     mv      a0, s1                          # room for the deposits of the epoch
     VALIDATOR_CAPACITY (L + 0)
