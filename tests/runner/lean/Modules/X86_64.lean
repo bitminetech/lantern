@@ -64,6 +64,7 @@ import LanternModels.X86_64.lantern_concat_withdrawalsImage
 import LanternModels.X86_64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.X86_64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.X86_64.lantern_copyImage
+import LanternModels.X86_64.lantern_db_differImage
 import LanternModels.X86_64.lantern_db_drop_sidecarsImage
 import LanternModels.X86_64.lantern_db_findImage
 import LanternModels.X86_64.lantern_db_find_rootImage
@@ -410,6 +411,19 @@ import LanternProofs.X86_64.ConcatWithdrawals
 import LanternProofs.X86_64.ConcatWithdrawals.Program
 import LanternProofs.X86_64.Contract
 import LanternProofs.X86_64.CryptoCall
+import LanternProofs.X86_64.DbDiffer.Audit
+import LanternProofs.X86_64.DbDiffer.Choose
+import LanternProofs.X86_64.DbDiffer.Equal
+import LanternProofs.X86_64.DbDiffer.Execute
+import LanternProofs.X86_64.DbDiffer.Fast
+import LanternProofs.X86_64.DbDiffer.Loop
+import LanternProofs.X86_64.DbDiffer.Merge
+import LanternProofs.X86_64.DbDiffer.Ops
+import LanternProofs.X86_64.DbDiffer.Program
+import LanternProofs.X86_64.DbDiffer.Publish
+import LanternProofs.X86_64.DbDiffer.Ready
+import LanternProofs.X86_64.DbDiffer.Round
+import LanternProofs.X86_64.DbDiffer.Steps
 import LanternProofs.X86_64.DbDropSidecars
 import LanternProofs.X86_64.DbDropSidecars.Program
 import LanternProofs.X86_64.DbFind
@@ -881,6 +895,7 @@ import LanternProofs.X86_64.lantern_concat_withdrawals.Equal
 import LanternProofs.X86_64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.X86_64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.X86_64.lantern_copy.Equal
+import LanternProofs.X86_64.lantern_db_differ.Equal
 import LanternProofs.X86_64.lantern_db_drop_sidecars.Equal
 import LanternProofs.X86_64.lantern_db_find.Equal
 import LanternProofs.X86_64.lantern_db_find_root.Equal

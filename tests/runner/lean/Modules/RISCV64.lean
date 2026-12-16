@@ -64,6 +64,7 @@ import LanternModels.RISCV64.lantern_concat_withdrawalsImage
 import LanternModels.RISCV64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.RISCV64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.RISCV64.lantern_copyImage
+import LanternModels.RISCV64.lantern_db_differImage
 import LanternModels.RISCV64.lantern_db_drop_sidecarsImage
 import LanternModels.RISCV64.lantern_db_findImage
 import LanternModels.RISCV64.lantern_db_find_rootImage
@@ -468,6 +469,19 @@ import LanternProofs.RISCV64.ConcatWithdrawals.Program
 import LanternProofs.RISCV64.ConcatWithdrawals.Replay
 import LanternProofs.RISCV64.Contract
 import LanternProofs.RISCV64.CryptoCall
+import LanternProofs.RISCV64.DbDiffer.Audit
+import LanternProofs.RISCV64.DbDiffer.Choose
+import LanternProofs.RISCV64.DbDiffer.Equal
+import LanternProofs.RISCV64.DbDiffer.Execute
+import LanternProofs.RISCV64.DbDiffer.Fast
+import LanternProofs.RISCV64.DbDiffer.Loop
+import LanternProofs.RISCV64.DbDiffer.Merge
+import LanternProofs.RISCV64.DbDiffer.Ops
+import LanternProofs.RISCV64.DbDiffer.Program
+import LanternProofs.RISCV64.DbDiffer.Publish
+import LanternProofs.RISCV64.DbDiffer.Ready
+import LanternProofs.RISCV64.DbDiffer.Round
+import LanternProofs.RISCV64.DbDiffer.Steps
 import LanternProofs.RISCV64.DbDropSidecars
 import LanternProofs.RISCV64.DbDropSidecars.Program
 import LanternProofs.RISCV64.DbDropSidecars.Replay
@@ -1188,6 +1202,7 @@ import LanternProofs.RISCV64.lantern_concat_withdrawals.Equal
 import LanternProofs.RISCV64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.RISCV64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.RISCV64.lantern_copy.Equal
+import LanternProofs.RISCV64.lantern_db_differ.Equal
 import LanternProofs.RISCV64.lantern_db_drop_sidecars.Equal
 import LanternProofs.RISCV64.lantern_db_find.Equal
 import LanternProofs.RISCV64.lantern_db_find_root.Equal

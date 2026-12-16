@@ -64,6 +64,7 @@ import LanternModels.ARM64.lantern_concat_withdrawalsImage
 import LanternModels.ARM64.lantern_convert_builder_index_to_validator_indexImage
 import LanternModels.ARM64.lantern_convert_validator_index_to_builder_indexImage
 import LanternModels.ARM64.lantern_copyImage
+import LanternModels.ARM64.lantern_db_differImage
 import LanternModels.ARM64.lantern_db_drop_sidecarsImage
 import LanternModels.ARM64.lantern_db_findImage
 import LanternModels.ARM64.lantern_db_find_rootImage
@@ -378,6 +379,19 @@ import LanternProofs.ARM64.CommitteeFraction
 import LanternProofs.ARM64.ConcatWithdrawals
 import LanternProofs.ARM64.Contract
 import LanternProofs.ARM64.CryptoCall
+import LanternProofs.ARM64.DbDiffer.Audit
+import LanternProofs.ARM64.DbDiffer.Choose
+import LanternProofs.ARM64.DbDiffer.Equal
+import LanternProofs.ARM64.DbDiffer.Execute
+import LanternProofs.ARM64.DbDiffer.Fast
+import LanternProofs.ARM64.DbDiffer.Loop
+import LanternProofs.ARM64.DbDiffer.Merge
+import LanternProofs.ARM64.DbDiffer.Ops
+import LanternProofs.ARM64.DbDiffer.Program
+import LanternProofs.ARM64.DbDiffer.Publish
+import LanternProofs.ARM64.DbDiffer.Ready
+import LanternProofs.ARM64.DbDiffer.Round
+import LanternProofs.ARM64.DbDiffer.Steps
 import LanternProofs.ARM64.DbDropSidecars
 import LanternProofs.ARM64.DbFind
 import LanternProofs.ARM64.DbFindRoot.Bounds
@@ -806,6 +820,7 @@ import LanternProofs.ARM64.lantern_concat_withdrawals.Equal
 import LanternProofs.ARM64.lantern_convert_builder_index_to_validator_index.Equal
 import LanternProofs.ARM64.lantern_convert_validator_index_to_builder_index.Equal
 import LanternProofs.ARM64.lantern_copy.Equal
+import LanternProofs.ARM64.lantern_db_differ.Equal
 import LanternProofs.ARM64.lantern_db_drop_sidecars.Equal
 import LanternProofs.ARM64.lantern_db_find.Equal
 import LanternProofs.ARM64.lantern_db_find_root.Equal

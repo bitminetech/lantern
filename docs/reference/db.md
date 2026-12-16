@@ -473,7 +473,7 @@ lantern_db_state_diff(base, state, out, size) -> status
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 
 ### ABI
 
@@ -530,44 +530,61 @@ lantern_db_state_patch(base, diff, out, size) -> status
 
 ## Function `lantern_db_differ`
 
-Whether a word of a state differs from the start of the patch.
+Compare a word of a state with the corresponding word at the start of its patch.
 
 ### Signature
 
 ```
-lantern_db_differ(word) -> flag
+lantern_db_differ(base, state, range, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `word` | input | u64 in a register: the word's index |
+| `base` | input | Bytes from the base up to the shorter length |
+| `state` | input | The state's SSZ bytes |
+| `range` | input | Three little-endian u64s at offsets 0, 8 and 16 giving the shorter length, the state length and the word index |
+| `out` | output | u64 difference flag |
+
+### Caller must
+
+- Supply eight-byte aligned pointers and independently establish readable extents for both byte sequences and the 24-byte range. Both lengths count bytes. The shorter length is the minimum of the base and state lengths. The state length is at most 2^64 − 8 and the word starts strictly before the end of the state.
+- Keep inputs stable and disjoint from the stack. Give the call exclusive access to the eight-byte output, separate from inputs, code and stack. No byte range wraps. Contents need no SSZ validation.
+- Treat addresses, lengths and word index as public. The comparison discloses only the difference flag. The caller controls preparation, invocation timing and use of the flag.
+
+### Returns
+
+- `LANTERN_OK` with 1 in `out` if the words differ and 0 otherwise.
 
 ### Function does
 
-- Returns 1 when word `word` of the state differs from the same word of the patch's start (the first part of `base`, then zero bytes), else 0 ([`DbStateDiff`](#type-dbstatediff)).
+- Compare the little-endian words at eight times the index, independently zero-extending each to eight bytes. The patch starts with the base truncated to the length of the state or extended with zero bytes as specified by [DbStateDiff](#type-dbstatediff).
 
 ### Function never
 
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-- Reads a file.
+- Reads either byte sequence beyond the given length or changes an input.
+- Branches on byte contents, calls the OS or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- The complete stack bound is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_db_differ`, local to its object.
+- Symbol: `lantern_db_differ`, local to the common object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On ARM64 `word` is in x1; on x86-64 in rdi; on RISC-V in a0.
-- Registers it reads, on ARM64, x86-64, RISC-V: the base's bytes in x19, rbx, s1; min(the base's count, the state's) in x20, rbp, s2; the state's bytes in x21, r12, s3; the state's count in x22, r13, s4.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x2, x9 to x14; rax, rcx, rdx, rsi, rdi, r8 to r11; a0, a1, t0 to t6.
-- Argument order: `word`.
+- Argument order: `base`, `state`, `range`, `out`. Each is a pointer. The status is returned in rax, x0 or a0.
+
+### Reference
+
+- The [Lean reference](../../lean/Reference/LanternReference/DbDiffer.lean) uses ETHLIB’s little-endian decoder for the range and each truncated word. The run format is local to Lantern.
+
+### Proof
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_db_differ/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_db_differ/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_db_differ/Statement.lean) cover both the aligned word comparison and the loop over partial words. The invariant relates the accumulated difference and the two unread suffixes to the reference flag.
+- The public and control trace proofs use only public pointers, offsets and lengths. The [linked checks](../../tests/runner/check_db_differ_linked.py) cover all three call sites in `lantern_db_state_diff`, including the range fields and flag reloads. The [vectors](../../tests/runner/db_differ.c) check differences at each byte, both page edges and zero padding.
 
 ## Function `lantern_db_find`
 
@@ -877,7 +894,7 @@ lantern_db_word(bytes, count, out) -> status
 
 - The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_db_word/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_db_word/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_db_word/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
 - The trace depends on addresses and the public count, independently of the data bytes. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
-- The [linked checks](../../tests/runner/check_db_word_linked.py) cover all three direct calls, the three-pointer setup and the word reloads. [Vectors](../../tests/runner/db_word.c) exercise all partial lengths, full words, both signed extremes and unaligned reads.
+- The [linked checks](../../tests/runner/check_db_word_linked.py) cover the direct call from `lantern_db_state_diff`, its three-pointer setup and the word reload. [Vectors](../../tests/runner/db_word.c) exercise all partial lengths, full words, both signed extremes and unaligned reads.
 
 ## Type `Db`
 
