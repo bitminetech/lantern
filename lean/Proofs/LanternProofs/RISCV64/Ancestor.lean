@@ -18,7 +18,7 @@ set_option linter.unusedSimpArgs false
 
 
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.sp = e.cpu.reg 2
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -101,7 +101,7 @@ private theorem safe (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : E
     · simp only [row,Nat.add_assoc]
       exact (((((((tail.skip 52).store 48 (offset a i+80) (by omega)).skip 44).skip 40).store 36 (offset a i+64) (by omega)).skip 32).skip 28).raise (by omega)
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) := by
   have fit := bounds he he.current
   unfold offset start at fit
@@ -122,6 +122,32 @@ private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (he :
   · exact Or.inl (addr_within_sub he.storeFit hd (List.mem_range.mp hj))
   · exact Or.inr (Or.inl (addr_within_sub he.nodeFit hd (List.mem_range.mp hj)))
   · exact Or.inr (Or.inr (addr_within_sub he.slotFit hd (List.mem_range.mp hj)))
+
+theorem pathByWords {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hb : e₁.base = e₂.base) (hs : e₁.cpu.reg 2 = e₂.cpu.reg 2)
+    (st : ∀ d, d+8 ≤ a.extent → u64At m₁ (a.store+d) = u64At m₂ (a.store+d))
+    (tgt : target m₁ a = target m₂ a) (idx : index m₁ a = index m₂ a) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a := by
+  have aux (fuel i : Nat) (live : i < a.size) :
+      walkLog e₁ m₁ a fuel i = walkLog e₂ m₂ a fuel i := by
+    induction fuel generalizing i with
+    | zero => rfl
+    | succ fuel ih =>
+      have fit := bounds he live
+      have hgt : height m₁ a i = height m₂ a i := by
+        unfold height row
+        rw [Nat.add_assoc]
+        exact st _ (by omega)
+      have par : parent m₁ a i = parent m₂ a i := by
+        unfold parent row
+        rw [Nat.add_assoc]
+        exact st _ (by omega)
+      by_cases lost : parent m₁ a i = missing
+      · simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_left lost,missLog,finishLog,readLog,writeLog,quiet,pcAt,hb,hs]
+      have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
+      simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_right lost,step,missLog,finishLog,readLog,writeLog,quiet,pcAt,hb,hs]
+  have first := aux a.size _ he.current
+  simp only [footprint,← idx,first,missLog,finishLog,readLog,writeLog,quiet,pcAt,hb,hs]
 
 private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
@@ -150,26 +176,7 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
     exact Or.inr (Or.inr (addr_within_sub he.slotFit hd hj))
   have tgt : target m₁ a = target m₂ a := sl 0 (by decide)
   have idx : index m₁ a = index m₂ a := nd 0 (by decide)
-  have aux (fuel i : Nat) (live : i < a.size) :
-      walkLog e₁ m₁ a fuel i = walkLog e₂ m₂ a fuel i := by
-    induction fuel generalizing i with
-    | zero => rfl
-    | succ fuel ih =>
-      have fit := bounds he live
-      have hgt : height m₁ a i = height m₂ a i := by
-        unfold height row
-        rw [Nat.add_assoc]
-        exact st _ (by omega)
-      have par : parent m₁ a i = parent m₂ a i := by
-        unfold parent row
-        rw [Nat.add_assoc]
-        exact st _ (by omega)
-      by_cases lost : parent m₁ a i = missing
-      · simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_left lost,missLog,finishLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.2.1]
-      have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
-      simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_right lost,step,missLog,finishLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.2.1]
-  have first := aux a.size _ he.current
-  simp only [footprint,← idx,first,missLog,finishLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+  exact pathByWords he hp.1 hp.2.2.2.2.2.2.1 st tgt idx
 
 private theorem stackZero (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) : stackUse e (footprint e m a) = 0 := by
   have allSp := (safety e m a he).sp

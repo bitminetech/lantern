@@ -83,6 +83,7 @@ import LanternModels.ARM64.lantern_find_pubkeyImage
 import LanternModels.ARM64.lantern_get_activation_churn_limitImage
 import LanternModels.ARM64.lantern_get_activation_exit_churn_limitImage
 import LanternModels.ARM64.lantern_get_active_validator_indicesImage
+import LanternModels.ARM64.lantern_get_ancestorImage
 import LanternModels.ARM64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.ARM64.lantern_get_balance_churn_limitImage
 import LanternModels.ARM64.lantern_get_blob_parametersImage
@@ -327,6 +328,20 @@ import LanternProofs.ARM64.DbInsert
 import LanternProofs.ARM64.DbWord
 import LanternProofs.ARM64.E1Close
 import LanternProofs.ARM64.FindNode
+import LanternProofs.ARM64.GetAncestor.Cases
+import LanternProofs.ARM64.GetAncestor.Enter
+import LanternProofs.ARM64.GetAncestor.Equal
+import LanternProofs.ARM64.GetAncestor.Execution
+import LanternProofs.ARM64.GetAncestor.Finish
+import LanternProofs.ARM64.GetAncestor.Frame
+import LanternProofs.ARM64.GetAncestor.Output
+import LanternProofs.ARM64.GetAncestor.Pre
+import LanternProofs.ARM64.GetAncestor.Prepared
+import LanternProofs.ARM64.GetAncestor.Program
+import LanternProofs.ARM64.GetAncestor.Resume
+import LanternProofs.ARM64.GetAncestor.Safety
+import LanternProofs.ARM64.GetAncestor.Steps
+import LanternProofs.ARM64.GetAncestor.Witness
 import LanternProofs.ARM64.Helpers
 import LanternProofs.ARM64.NextForkEpoch
 import LanternProofs.ARM64.NodeBlobsHeld
@@ -564,6 +579,7 @@ import LanternProofs.ARM64.lantern_find_pubkey.Equal
 import LanternProofs.ARM64.lantern_get_activation_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_activation_exit_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_active_validator_indices.Equal
+import LanternProofs.ARM64.lantern_get_ancestor.Equal
 import LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.ARM64.lantern_get_balance_churn_limit.Equal
 import LanternProofs.ARM64.lantern_get_blob_parameters.Equal

@@ -83,6 +83,7 @@ import LanternModels.X86_64.lantern_find_pubkeyImage
 import LanternModels.X86_64.lantern_get_activation_churn_limitImage
 import LanternModels.X86_64.lantern_get_activation_exit_churn_limitImage
 import LanternModels.X86_64.lantern_get_active_validator_indicesImage
+import LanternModels.X86_64.lantern_get_ancestorImage
 import LanternModels.X86_64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.X86_64.lantern_get_balance_churn_limitImage
 import LanternModels.X86_64.lantern_get_blob_parametersImage
@@ -354,6 +355,21 @@ import LanternProofs.X86_64.DbInsert
 import LanternProofs.X86_64.DbWord
 import LanternProofs.X86_64.E1Close
 import LanternProofs.X86_64.FindNode
+import LanternProofs.X86_64.GetAncestor.Before
+import LanternProofs.X86_64.GetAncestor.Branch
+import LanternProofs.X86_64.GetAncestor.Chunk
+import LanternProofs.X86_64.GetAncestor.Enter
+import LanternProofs.X86_64.GetAncestor.Equal
+import LanternProofs.X86_64.GetAncestor.Execution
+import LanternProofs.X86_64.GetAncestor.Finish
+import LanternProofs.X86_64.GetAncestor.Frame
+import LanternProofs.X86_64.GetAncestor.Invoke
+import LanternProofs.X86_64.GetAncestor.Pre
+import LanternProofs.X86_64.GetAncestor.Prepared
+import LanternProofs.X86_64.GetAncestor.Program
+import LanternProofs.X86_64.GetAncestor.Safety
+import LanternProofs.X86_64.GetAncestor.Steps
+import LanternProofs.X86_64.GetAncestor.Witness
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NextForkEpoch
 import LanternProofs.X86_64.NodeBlobsHeld
@@ -597,6 +613,7 @@ import LanternProofs.X86_64.lantern_find_pubkey.Equal
 import LanternProofs.X86_64.lantern_get_activation_churn_limit.Equal
 import LanternProofs.X86_64.lantern_get_activation_exit_churn_limit.Equal
 import LanternProofs.X86_64.lantern_get_active_validator_indices.Equal
+import LanternProofs.X86_64.lantern_get_ancestor.Equal
 import LanternProofs.X86_64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.X86_64.lantern_get_balance_churn_limit.Equal
 import LanternProofs.X86_64.lantern_get_blob_parameters.Equal

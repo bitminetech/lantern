@@ -246,6 +246,8 @@ import Registered.RISCV64.lantern_node_enr_pair.Statement
 import Registered.RISCV64.lantern_node_enr_pair.Axioms
 import Registered.RISCV64.lantern_get_builder_payment_quorum_threshold.Statement
 import Registered.RISCV64.lantern_get_builder_payment_quorum_threshold.Axioms
+import Registered.RISCV64.lantern_get_ancestor.Statement
+import Registered.RISCV64.lantern_get_ancestor.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement

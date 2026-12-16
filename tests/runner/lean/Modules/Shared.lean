@@ -6,6 +6,7 @@ import LanternReference.AddDeltas
 import LanternReference.AddFlag
 import LanternReference.AllZero
 import LanternReference.Ancestor
+import LanternReference.AncestorCall
 import LanternReference.ApiBuilderStatus
 import LanternReference.ApiPendingKind
 import LanternReference.AppApiSlot
@@ -97,6 +98,7 @@ import LanternReference.GenesisSize
 import LanternReference.GetActivationChurnLimit
 import LanternReference.GetActivationExitChurnLimit
 import LanternReference.GetActiveValidatorIndices
+import LanternReference.GetAncestor
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBalanceChurnLimit
 import LanternReference.GetBlobParameters

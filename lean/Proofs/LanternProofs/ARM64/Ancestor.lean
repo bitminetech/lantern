@@ -155,9 +155,11 @@ def writeLog (e : Env) (i p : Nat) : Event :=
 def finishLog (e : Env) (a : Args) : List Event :=
   [writeLog e 16 a.out,writeLog e 17 (a.out+8),quiet e 18,quiet e 19]
 
-private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
+def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
     (log : List Event) : Prop :=
-  ∃ f, DWalk e.prog e.mkEvent 0 s f log ∧ machine.returned e f ∧
+  ∃ f, DWalk e.prog e.mkEvent 0 s f log ∧ (machine.returned e f ∧ f.status = .Running ∧
+      (∀ x, f.mem.perm x = e.state.mem.perm x) ∧
+      (∀ x, e.state.mem.isLazyFree x = false → f.mem.isLazyFree x = false)) ∧
     Post m a (get f 0).toNat f.mem.read8
 
 private theorem apartReg {k j : Nat} (lo : 18 ≤ k) (hi : k ≤ 30) (small : j < 18) :
@@ -325,10 +327,13 @@ private theorem miss {e : Env} {a : Args} {m : Lantern.Reference.Memory}
   have third : Fragment e b d (quiet e 14) :=
     one (s := b) (i := ⟨14,by decide⟩) ha.1 loaded h.running pc rfl rfl
       (movZStep e.prog b 0 33) (Event.mk.injEq .. |>.mpr ⟨pc,h.sp,rfl,rfl⟩)
-  refine ⟨f,third _ _ done,⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_⟩
+  refine ⟨f,third _ _ done,⟨⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,h.running,?_,?_⟩,?_⟩
   · intro j lo up
     exact saved j (by omega) (by omega)
   · exact saved 18 (by decide) (by decide)
+  · change ∀ x, b.mem.perm x = e.state.mem.perm x; rw [h.mem]; exact fun _ => rfl
+  · change ∀ x, e.state.mem.isLazyFree x = false → b.mem.isLazyFree x = false
+    rw [h.mem]; exact fun _ hx => hx
   · simp only [f,d,getPc,getNext,getPutSame _ 0 _ (by decide)]
     have mem : b.mem.read8 = m := by rw [h.mem];exact funext ha.2.memory
     change Post m a 33 b.mem.read8
@@ -382,10 +387,17 @@ private theorem finish {e : Env} {a : Args} {m : Lantern.Reference.Memory}
   have third : Fragment e c d (quiet e 18) :=
     one (s := c) (i := ⟨18,by decide⟩) ha.1 loaded2 h.running pc rfl rfl
       (movZStep e.prog c 0 0) (Event.mk.injEq .. |>.mpr ⟨pc,h.sp,rfl,rfl⟩)
-  refine ⟨f,st1 _ _ (st2 _ _ (third _ _ done)),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_⟩
+  refine ⟨f,st1 _ _ (st2 _ _ (third _ _ done)),⟨⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,h.running,?_,?_⟩,?_⟩
   · intro j lo up
     exact saved j (by omega) (by omega)
   · exact saved 18 (by decide) (by decide)
+  · intro x
+    change ((b.mem.write64 (addr a.out) (addr i)).write64 (addr (a.out+8)) (addr p)).perm x = _
+    rw [perm_write64,perm_write64,h.mem]
+  · intro x hx
+    change ((b.mem.write64 (addr a.out) (addr i)).write64 (addr (a.out+8)) (addr p)).isLazyFree x = _
+    rw [h.mem]
+    exact isLazyFree_write64_false _ _ _ _ (isLazyFree_write64_false _ _ _ _ hx)
   · simp only [f,d,getPc,getNext,getPutSame _ 0 _ (by decide)]
     have mem : b.mem.read8 = m := by rw [h.mem];exact funext ha.2.memory
     rw [mem] at w
@@ -647,7 +659,7 @@ theorem execution (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       (by simp (config := {decide := true}) only [s6, s5, s4, s3, s2, s1, getPc, getPS, getNext, getPutSame, getPutOther, target, payload, index] <;> rfl)
   exact ⟨f,step0 _ _ (step1 _ _ (step2 _ _ (step3 _ _ (step4 _ _ (step5 _ _ (walk)))))),post⟩
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.low = e.state.sp
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -730,7 +742,7 @@ private theorem safe (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : E
     · simp only [row,Nat.add_assoc]
       exact ((((((((tail.skip 13).skip 12).store 11 (offset a i+80) (by omega)).skip 10).skip 9).skip 8).store 7 (offset a i+64) (by omega)).skip 6).raise (by omega)
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) := by
   have fit := bounds he he.current
   unfold offset start at fit
@@ -764,13 +776,39 @@ theorem equal : spec.Equal .arm64 stepBound machine := by
   obtain ⟨rfl,rfl⟩ := DWalk.unique hw walk
   refine ⟨⟨out, fun q hq => Or.inl (access (e := e) he hs true q hq),
     fun q hq => Or.inl (access (e := e) he hs false q hq), fun q hq _ _ => frame q hq,
-    fun _ _ h => h.elim, fun _ => rfl, ?_, ?_, hs.steps, rfl⟩, retOk⟩
+    fun _ _ h => h.elim, fun _ => rfl, ?_, ?_, hs.steps, rfl⟩, retOk.1⟩
   · intro c hc
     change c ∈ calls e trace at hc
     rw [hs.silent] at hc
     exact (List.not_mem_nil hc).elim
   · exact Nat.le_of_eq (stackUse_eq_zero_of_sp e _ hs.sp)
 
+
+theorem pathByWords {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hb : e₁.base = e₂.base) (hs : e₁.state.sp = e₂.state.sp)
+    (st : ∀ d, d+8 ≤ a.extent → u64At m₁ (a.store+d) = u64At m₂ (a.store+d))
+    (tgt : target m₁ a = target m₂ a) (idx : index m₁ a = index m₂ a) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a := by
+  have aux (fuel i : Nat) (live : i < a.size) :
+      walkLog e₁ m₁ a fuel i = walkLog e₂ m₂ a fuel i := by
+    induction fuel generalizing i with
+    | zero => rfl
+    | succ fuel ih =>
+      have fit := bounds he live
+      have hgt : height m₁ a i = height m₂ a i := by
+        unfold height row
+        rw [Nat.add_assoc]
+        exact st _ (by omega)
+      have par : parent m₁ a i = parent m₂ a i := by
+        unfold parent row
+        rw [Nat.add_assoc]
+        exact st _ (by omega)
+      by_cases lost : parent m₁ a i = missing
+      · simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_left lost,missLog,finishLog,readLog,writeLog,quiet,pcAt,hb,hs]
+      have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
+      simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_right lost,step,missLog,finishLog,readLog,writeLog,quiet,pcAt,hb,hs]
+  have first := aux a.size _ he.current
+  simp only [footprint,← idx,first,missLog,finishLog,readLog,writeLog,quiet,pcAt,hb,hs]
 
 private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
     (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
@@ -799,26 +837,7 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
     exact Or.inr (Or.inr (addr_within_sub he.slotFit hd hj))
   have tgt : target m₁ a = target m₂ a := sl 0 (by decide)
   have idx : index m₁ a = index m₂ a := nd 0 (by decide)
-  have aux (fuel i : Nat) (live : i < a.size) :
-      walkLog e₁ m₁ a fuel i = walkLog e₂ m₂ a fuel i := by
-    induction fuel generalizing i with
-    | zero => rfl
-    | succ fuel ih =>
-      have fit := bounds he live
-      have hgt : height m₁ a i = height m₂ a i := by
-        unfold height row
-        rw [Nat.add_assoc]
-        exact st _ (by omega)
-      have par : parent m₁ a i = parent m₂ a i := by
-        unfold parent row
-        rw [Nat.add_assoc]
-        exact st _ (by omega)
-      by_cases lost : parent m₁ a i = missing
-      · simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_left lost,missLog,finishLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.1]
-      have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
-      simp only [walkLog,walkLogRest,← par,hgt,tgt,ite_eq_right lost,step,missLog,finishLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.1]
-  have first := aux a.size _ he.current
-  simp only [footprint,← idx,first,missLog,finishLog,readLog,writeLog,quiet,pcAt,hp.1,hp.2.2.2.2.2.1]
+  exact pathByWords he hp.1 hp.2.2.2.2.2.1 st tgt idx
 
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ run₁ run₂ he₁ he₂ ha₁ ha₂ hp hm ex₁ ex₂

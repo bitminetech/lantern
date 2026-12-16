@@ -146,10 +146,10 @@ private theorem codeRetAddr (e : Env) {p : Shape} (h : Image e p) (j : Nat) (hj 
 
 abbrev Log := List (Val × Instr)
 
-private def Runs (e : Env) (m : Memory) (a : Args) (s : Cpu) (tr : Log) (acc : List DataAccess) : Prop :=
+def Runs (e : Env) (m : Memory) (a : Args) (s : Cpu) (tr : Log) (acc : List DataAccess) : Prop :=
   ∃ f, Run e.fetch s tr f ∧ closes 0 tr = true ∧
     Post m a (f.regs.get .rax).toNat f.mem.read ∧
-    machine.returned e f ∧ accessList (observe s (tr.map Prod.snd)) = acc ∧
+    (machine.returned e f ∧ f.ms = none) ∧ accessList (observe s (tr.map Prod.snd)) = acc ∧
     calls e (observe s (tr.map Prod.snd)) = [] ∧
     (∀ x ∈ observe s (tr.map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp)
 
@@ -224,7 +224,7 @@ private theorem done {e : Env} {m : Memory} {a : Args} (_he : Entry m a) (ha : a
     rw [ok.2 _ (ha.2.stackApart _ (codeRetAddr e ha.1 j hj)).2.2,ha.2.memory]
   have can : canonical (s.mem.readSize .q (s.regs.get .rsp)) = true := mem.symm ▸ ha.2.returnCanonical
   let f := step returnInstr s
-  obtain ⟨_,mf,pcf,dff,spf,gf⟩ := Lantern.Proofs.X86_64.lantern_app_fork.step_i36 s p.live can
+  obtain ⟨live,mf,pcf,dff,spf,gf⟩ := Lantern.Proofs.X86_64.lantern_app_fork.step_i36 s p.live can
   have preserved : Returned e f := by
     refine ⟨pcf.trans mem,spf.trans (congrArg (· + 8) p.sp),?_,dff.trans p.direction⟩
     intro g hg
@@ -235,7 +235,7 @@ private theorem done {e : Env} {m : Memory} {a : Args} (_he : Entry m a) (ha : a
   have post : Post m a (f.regs.get .rax).toNat f.mem.read := by
     rw [show f.regs.get .rax = _ from gf .rax (by decide),show f.mem = _ from mf.trans p.memory]
     exact ok
-  refine ⟨f,?_,rfl,post,⟨preserved,(returnFP p.live can).trans p.fp⟩,?_,rfl,?_⟩
+  refine ⟨f,?_,rfl,post,⟨⟨preserved,(returnFP p.live can).trans p.fp⟩,live⟩,?_,rfl,?_⟩
   · rw [← p.pc]
     exact .step p.live (encodedFetch ha.1 (p.memory.symm ▸ bytes) p.pc op
       (by rw [bodySize]; exact bound)) (.nil _)
@@ -909,13 +909,13 @@ private theorem fieldWithin {p n off i : Nat} (hf : Fits p n) (ho : off + 8 ≤ 
   have hin : off + i < n := by omega
   simpa only [← BitVec.ofNat_add, Nat.add_assoc] using within_of_add hf hin
 
-private def okAccess (e : Env) (a : Args) (x : DataAccess) : Prop :=
+def okAccess (e : Env) (a : Args) (x : DataAccess) : Prop :=
     x = ⟨false,e.cpu.regs.get .rsp,8⟩ ∨ (∃ d, d+8 ≤ 16 ∧ x = ⟨true,addr (a.out+d),8⟩) ∨
       (∃ d, d+8 ≤ a.extent ∧ x = ⟨false,addr (a.store+d),8⟩) ∨
       (∃ d, d+8 ≤ 16 ∧ x = ⟨false,addr (a.node+d),8⟩) ∨
       (∃ d, d+8 ≤ 8 ∧ x = ⟨false,addr (a.slot+d),8⟩)
 
-private theorem allowed (e : Env) (m : Memory) (a : Args) (he : Entry m a) (x : DataAccess)
+theorem allowed (e : Env) (m : Memory) (a : Args) (he : Entry m a) (x : DataAccess)
     (h : x ∈ accesses e m a) : okAccess e a x := by
   have ret (hx : x ∈ returnData e) : okAccess e a x := Or.inl (by simpa [returnData] using hx)
   have exit (hx : x ∈ exitData e a) : okAccess e a x := by
@@ -1007,7 +1007,7 @@ private theorem stackExact {e : Env} {obs : List (Cpu × Instr)}
     rfl
   · exact hn
 
-private theorem short (e : Env) (m : Memory) (a : Args) :
+theorem short (e : Env) (m : Memory) (a : Args) :
     (trace e m a).length ≤ stepBound m a ∧ observe e.cpu ((trace e m a).map Prod.snd) ≠ [] := by
   constructor
   · have h := pathSize e m a a.size (index m a)
@@ -1031,7 +1031,7 @@ private theorem contractAt (e : Env) (m : Memory) (a : Args) (he : Entry m a) (h
   have r := dataAllowed ha.1 he hacc false
   have hh := stackExact hsp hn
   refine ⟨⟨?_,fun q hq => Or.inl (w q hq),fun q hq => Or.inl (r q hq),
-    fun q hq _ _ => hs.2 q hq, fun _ _ hh => hh.elim, fun _ => rfl, ?_, Nat.le_of_eq hh, hlen,rfl⟩,habi⟩
+    fun q hq _ _ => hs.2 q hq, fun _ _ hh => hh.elim, fun _ => rfl, ?_, Nat.le_of_eq hh, hlen,rfl⟩,habi.1⟩
   · change result m a (f.regs.get .rax).toNat f.mem.read
     exact hs.1
   · intro c hmem
@@ -1052,6 +1052,53 @@ private theorem sameData {e₁ e₂ : Env} {l₁ l₂ : List (Cpu × Instr)}
   rw [hacc]
   simp only [stack, stackLow, Lantern.Proofs.X86_64.Contract.code, base, text, bound, sp]
   rfl
+theorem pathByWords {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
+    (he : Entry m₁ a) (hb : e₁.base = e₂.base) (hs : e₁.cpu.regs.get .rsp = e₂.cpu.regs.get .rsp)
+    (st : ∀ d, d+8 ≤ a.extent → u64At m₁ (a.store+d) = u64At m₂ (a.store+d))
+    (tgt : target m₁ a = target m₂ a) (idx : index m₁ a = index m₂ a) :
+    trace e₁ m₁ a = trace e₂ m₂ a ∧ accesses e₁ m₁ a = accesses e₂ m₂ a := by
+  constructor
+  · have aux (fuel i : Nat) (live : i < a.size) :
+        path e₁ m₁ a fuel i = path e₂ m₂ a fuel i := by
+      induction fuel generalizing i with
+      | zero => rfl
+      | succ fuel ih =>
+        have fit := bounds he live
+        have hgt : height m₁ a i = height m₂ a i := by
+          unfold height row
+          rw [Nat.add_assoc]
+          exact st _ (by omega)
+        have par : parent m₁ a i = parent m₂ a i := by
+          unfold parent row
+          rw [Nat.add_assoc]
+          exact st _ (by omega)
+        by_cases lost : parent m₁ a i = missing
+        · simp only [path,pathRest,← par,hgt,tgt,ite_eq_left lost,missLog,finishLog,hb]
+        have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
+        simp only [path,pathRest,← par,hgt,tgt,ite_eq_right lost,step,missLog,finishLog,hb]
+    have first := aux a.size _ he.current
+    simp only [trace,← idx,first,missLog,finishLog,hb]
+  · have aux (fuel i : Nat) (live : i < a.size) :
+        items e₁ m₁ a fuel i = items e₂ m₂ a fuel i := by
+      induction fuel generalizing i with
+      | zero => rfl
+      | succ fuel ih =>
+        have fit := bounds he live
+        have hgt : height m₁ a i = height m₂ a i := by
+          unfold height row
+          rw [Nat.add_assoc]
+          exact st _ (by omega)
+        have par : parent m₁ a i = parent m₂ a i := by
+          unfold parent row
+          rw [Nat.add_assoc]
+          exact st _ (by omega)
+        by_cases lost : parent m₁ a i = missing
+        · simp only [items,itemsRest,← par,hgt,tgt,ite_eq_left lost,returnData,exitData,hs]
+        have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
+        simp only [items,itemsRest,← par,hgt,tgt,ite_eq_right lost,step,returnData,exitData,hs]
+    have first := aux a.size _ he.current
+    simp only [accesses,← idx,first,returnData,exitData,hs]
+
 private theorem samePath {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
     (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
@@ -1079,47 +1126,7 @@ private theorem samePath {e₁ e₂ : Env} {m₁ m₂ : Memory} {a : Args}
     exact Or.inr (Or.inr (by simpa only [← BitVec.ofNat_add,Nat.add_assoc] using within_of_add he.slotFit (by omega : d+j < 8)))
   have tgt : target m₁ a = target m₂ a := sl 0 (by decide)
   have idx : index m₁ a = index m₂ a := nd 0 (by decide)
-  constructor
-  · have aux (fuel i : Nat) (live : i < a.size) :
-        path e₁ m₁ a fuel i = path e₂ m₂ a fuel i := by
-      induction fuel generalizing i with
-      | zero => rfl
-      | succ fuel ih =>
-        have fit := bounds he live
-        have hgt : height m₁ a i = height m₂ a i := by
-          unfold height row
-          rw [Nat.add_assoc]
-          exact st _ (by omega)
-        have par : parent m₁ a i = parent m₂ a i := by
-          unfold parent row
-          rw [Nat.add_assoc]
-          exact st _ (by omega)
-        by_cases lost : parent m₁ a i = missing
-        · simp only [path,pathRest,← par,hgt,tgt,ite_eq_left lost,missLog,finishLog,hp.1]
-        have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
-        simp only [path,pathRest,← par,hgt,tgt,ite_eq_right lost,step,missLog,finishLog,hp.1]
-    have first := aux a.size _ he.current
-    simp only [trace,← idx,first,missLog,finishLog,hp.1]
-  · have aux (fuel i : Nat) (live : i < a.size) :
-        items e₁ m₁ a fuel i = items e₂ m₂ a fuel i := by
-      induction fuel generalizing i with
-      | zero => rfl
-      | succ fuel ih =>
-        have fit := bounds he live
-        have hgt : height m₁ a i = height m₂ a i := by
-          unfold height row
-          rw [Nat.add_assoc]
-          exact st _ (by omega)
-        have par : parent m₁ a i = parent m₂ a i := by
-          unfold parent row
-          rw [Nat.add_assoc]
-          exact st _ (by omega)
-        by_cases lost : parent m₁ a i = missing
-        · simp only [items,itemsRest,← par,hgt,tgt,ite_eq_left lost,returnData,exitData,hp.2.2.2.2.2.1]
-        have step := ih _ (Nat.lt_trans ((he.order i live).resolve_left lost) live)
-        simp only [items,itemsRest,← par,hgt,tgt,ite_eq_right lost,step,returnData,exitData,hp.2.2.2.2.2.1]
-    have first := aux a.size _ he.current
-    simp only [accesses,← idx,first,returnData,exitData,hp.2.2.2.2.2.1]
+  exact pathByWords he hp.1 hp.2.2.2.2.2.1 st tgt idx
 
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ he₁ he₂ ha₁ ha₂ hpub hm hx₁ hx₂

@@ -445,25 +445,29 @@ lantern_get_ancestor(store, node, slot, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the node.
-- `LANTERN_INVALID_UNKNOWN_BLOCK`: the walk reaches a block whose parent is not in the store.
+- `LANTERN_OK` (0) with the ancestor in `out`.
+- `LANTERN_INVALID_UNKNOWN_BLOCK` (33) if the walk needs a missing parent. All output bytes retain their original values.
 
 ### Caller must
 
-- Pass a node of the store.
+- Use the linked fork and preset. Supply a valid store and a node of that store. The header must give the accessible store extent, the block table offset (2224) and a count that fits the extent at the preset's row stride.
+- Supply an in-range starting index. Each parent index must be strictly smaller than its child index or the missing-parent sentinel (all bits set). On Gloas use valid payload codes (0 to 2) for the node and each available parent.
+- Provide an eight-byte slot and readable node and writable output spans of eight bytes before Gloas or sixteen bytes on Gloas. Align arguments to eight bytes, keep spans in the address space and outside the stack, and separate writable spans from all other arguments, code and constants.
+- Maintain the core calling convention and stable readable inputs through return. Give the call exclusive access to the output. Other calls may share immutable inputs.
+- Treat addresses, stack geometry, the store, node and requested slot as public. The instruction path, memory accesses, result and status can reveal the walk. The caller controls invocation timing and disclosure.
 
 ### Function does
 
-- Gloas: the ancestor's payload status is get_parent_payload_status of its child on the walk (the child's `parent_payload`), or the node's own status when the node itself is the answer.
+- Calls [`lantern_ancestor`](#function-lantern_ancestor) once. Returns the first node whose slot is at most the requested slot. Before Gloas the wrapper expands the index into a temporary node with pending status and copies the returned index only on success.
+- On Gloas, returns the starting status if the node itself qualifies. Otherwise it returns the parent payload status recorded by the child on the final edge.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Modifies the store, node or slot, retains a pointer, or makes an OS call.
 
 ### Limits
 
-- Stack of its own on each ISA is 64 bytes before Gloas and 16 bytes on Gloas, including the return address on x86-64.
+- Visits at most the store's block count. The wrapper uses 64 bytes of stack before Gloas and 16 bytes on Gloas. Including the callee, the peak is 72 or 24 bytes on x86-64 and 64 or 16 bytes on ARM64 and RISC-V.
 
 ### ABI
 
@@ -471,6 +475,13 @@ lantern_get_ancestor(store, node, slot, out) -> status
 - Symbol: `lantern_<fork>_get_ancestor` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_ancestor` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `node`, `slot`, `out`.
+
+### Proofs
+
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_get_ancestor/Equal.lean) takes at most `36 + 8 * count` instructions including the walk.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_get_ancestor/Equal.lean) takes at most `32 + 8 * count` instructions including the walk.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_ancestor/Equal.lean) takes at most `40 + 7 * count` instructions including the walk.
+- The [reference](../../lean/Reference/LanternReference/GetAncestor.lean) proves agreement with ETHLIB’s `Store.getAncestor` for represented stores. The machine proofs cover both node layouts, the linked callee, status, memory effects, stack restoration and instruction addresses.
 
 ## Function `lantern_get_checkpoint_block`
 
