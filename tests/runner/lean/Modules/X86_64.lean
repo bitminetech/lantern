@@ -989,6 +989,7 @@ import LanternProofs.X86_64.lantern_e1_qty.Steps
 import LanternProofs.X86_64.lantern_e1_qty.Witness
 import LanternProofs.X86_64.lantern_e1v_match.Equal
 import LanternProofs.X86_64.lantern_e1v_same.Equal
+import LanternProofs.X86_64.lantern_finalized_is_ancestor.Equal
 import LanternProofs.X86_64.lantern_finalized_slot.Equal
 import LanternProofs.X86_64.lantern_finalized_slot.Execution
 import LanternProofs.X86_64.lantern_finalized_slot.Replay

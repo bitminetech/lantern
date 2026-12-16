@@ -508,6 +508,8 @@ import Registered.RISCV64.lantern_sidecar_time.Statement
 import Registered.RISCV64.lantern_sidecar_time.Axioms
 import Registered.RISCV64.lantern_checkpoint_is.Statement
 import Registered.RISCV64.lantern_checkpoint_is.Axioms
+import Registered.RISCV64.lantern_finalized_is_ancestor.Statement
+import Registered.RISCV64.lantern_finalized_is_ancestor.Axioms
 import Registered.RISCV64.lantern_app_work_entry.Statement
 import Registered.RISCV64.lantern_app_work_entry.Axioms
 import Registered.RISCV64.lantern_node_columns_held.Statement

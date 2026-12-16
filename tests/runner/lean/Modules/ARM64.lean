@@ -914,6 +914,7 @@ import LanternProofs.ARM64.lantern_e1_qty.Steps
 import LanternProofs.ARM64.lantern_e1_qty.Witness
 import LanternProofs.ARM64.lantern_e1v_match.Equal
 import LanternProofs.ARM64.lantern_e1v_same.Equal
+import LanternProofs.ARM64.lantern_finalized_is_ancestor.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Equal
 import LanternProofs.ARM64.lantern_finalized_slot.Execution
 import LanternProofs.ARM64.lantern_finalized_slot.Replay

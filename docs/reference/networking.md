@@ -2981,28 +2981,6 @@ lantern_checkpoint_is(store, node, checkpoint, out) -> status
 ### Reference
 
 - ETHLIB `EthLib.Consensus.Store.getCheckpointBlock` and equality of the resulting root with the attestation target's root.
-
-## Function does
-
-- Reads the config values of the store's copy.
-
-### Function never
-
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-
-### Limits
-
-- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
-
-### ABI
-
-- Role: L0.
-- Symbol: `lantern_checkpoint_is`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `store`, `node`, `epoch`, `root`.
 - [CheckpointIs.agrees](../../lean/Reference/LanternReference/CheckpointIs.lean) relates the checked walk to ETHLIB. The [vectors](../../tests/generator/checkpoint_is.py) cover both presets, missing parents, slot gaps, overflow and a mismatch in each root byte.
 - The [linked-code check](../../tests/runner/check_checkpoint_is_linked.py) checks the leaf, the two gossip call sites and their status-gated flag loads. The enclosing validations remain separate proof obligations.
 
@@ -3117,29 +3095,16 @@ lantern_finalized_is_ancestor(store, node, checkpoint, out) -> status
 
 ### Reference
 
-- ETHLIB `EthLib.Consensus.Store.getCheckpointBlock` and equality of the resulting root with the finalized checkpoint of the store's root.
+- ETHLIB `EthLib.Consensus.Store.getCheckpointBlock` and equality of the resulting root with the root of the store's finalized checkpoint.
+- [FinalizedIsAncestor.agrees](../../lean/Reference/LanternReference/FinalizedIsAncestor.lean) specializes the checked checkpoint walk to the finalized checkpoint of ETHLIB's store.
+- The [shared vectors](../../tests/generator/checkpoint_is.py) supply the checkpoint in the store. The [linked-code check](../../tests/runner/check_finalized_is_ancestor_linked.py) checks each caller's arguments, status test and flag load. The enclosing validations remain separate proof obligations.
 
-## Function does
+### Proofs
 
-- Reads the config values of the store's copy.
-
-### Function never
-
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
-
-### Limits
-
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
-
-### ABI
-
-- Role: L0.
-- Symbol: `lantern_finalized_is_ancestor`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `store`, `node`.
+- `equal` proves the finalized checkpoint comparison, error rollback, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_finalized_is_ancestor/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_finalized_is_ancestor/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_finalized_is_ancestor/Statement.lean).
 
 ## Function `lantern_finalized_slot`
 

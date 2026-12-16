@@ -101,6 +101,7 @@ import LanternReference.EarlierConsolidation
 import LanternReference.EpochReset
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
+import LanternReference.FinalizedIsAncestor
 import LanternReference.FinalizedSlot
 import LanternReference.FindNode
 import LanternReference.FindPubkey

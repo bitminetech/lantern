@@ -1325,6 +1325,7 @@ import LanternProofs.RISCV64.lantern_e1v_match.Equal
 import LanternProofs.RISCV64.lantern_e1v_same.Equal
 import LanternProofs.RISCV64.lantern_e1v_same.Program
 import LanternProofs.RISCV64.lantern_e1v_same.Replay
+import LanternProofs.RISCV64.lantern_finalized_is_ancestor.Equal
 import LanternProofs.RISCV64.lantern_finalized_slot.Decode
 import LanternProofs.RISCV64.lantern_finalized_slot.Equal
 import LanternProofs.RISCV64.lantern_finalized_slot.Execution
