@@ -579,6 +579,14 @@ private theorem step_i63 (s : Cpu) (hlive : s.ms = none)
 
 /-! ### Common Epilogue & Newton Loop -/
 
+def loopPCs (base : Val) : Nat → List Val
+  | 0 => [base+38,base+41,base+65,base+68,base+70]
+  | i+1 => [base+38,base+41,base+43,base+46,base+49,base+51,base+54,base+57,base+60,base+63] ++ loopPCs base i
+
+def pcs (base : Val) (n : Nat) :=
+  if n = 2^64-1 then [base,base+3,base+7,base+9,base+19,base+22,base+24]
+  else [base,base+3,base+7,base+25,base+28,base+31,base+35] ++ loopPCs base (newtonCount n n ((n+1)/2))
+
 private theorem eval_write_ret (e : Contract.Env) (s : Cpu) (a : Args) (resVal : Val)
     (offStore offXor offRet : Nat) (iStore iXor iRet : Instr) (r : GPR)
     (hfix : fixEnv e) (hload : bytesLoaded bytes0 e.base s.mem)
@@ -602,6 +610,7 @@ private theorem eval_write_ret (e : Contract.Env) (s : Cpu) (a : Args) (resVal :
     ∃ f tr,
       Run e.fetch s tr f ∧
       closes 0 tr = true ∧
+      f.ms = none ∧ tr.map Prod.fst = [e.base + BitVec.ofNat 64 offStore,e.base + BitVec.ofNat 64 offXor,e.base + BitVec.ofNat 64 offRet] ∧
       tr.length = 3 ∧
       (∀ p ∈ tr, isCall p.2 = false) ∧
       dataBytes e false (observe s (tr.map Prod.snd)) = [] ∧
@@ -665,8 +674,11 @@ private theorem eval_write_ret (e : Contract.Env) (s : Cpu) (a : Args) (resVal :
     dsimp only [tr]
     simp only [List.map_cons, List.map_nil, observe]
     rw [← hs1_eq, ← hs2_eq]
-  refine ⟨f, tr, hrun, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨f, tr, hrun, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [tr, closes, isReturn, isCall]
+  · rw [hf_eq, step_ret_taken (len := 1) hs2_live (by simpa [Cpu.readMem] using hs2_retcan)]
+    exact hs2_live
+  · simp only [tr,List.map_cons,List.map_nil,hrip,hs1_rip,hs2_rip]
   · intro p hp
     simp only [tr, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl <;> rfl
@@ -736,6 +748,7 @@ private theorem eval_loop (e : Contract.Env) (a : Args) (n : Val)
     ∃ f tr,
       Run e.fetch s tr f ∧
       closes 0 tr = true ∧
+      f.ms = none ∧ tr.map Prod.fst = loopPCs e.base (newtonCount n.toNat x.toNat y.toNat) ∧
       tr.length = 5 + 10 * newtonCount n.toNat x.toNat y.toNat ∧
       (∀ p ∈ tr, isCall p.2 = false) ∧
       dataBytes e false (observe s (tr.map Prod.snd)) = [] ∧
@@ -893,7 +906,7 @@ private theorem eval_loop (e : Contract.Env) (a : Args) (n : Val)
         intro hlt'
         have hn_nz : n.toNat ≠ 0 := fun h => by have := hn0_zero h; omega
         exact Nat.le_trans (sqrt_pos_of_pos (Nat.pos_of_ne_zero hn_nz)) hy'_lo
-      obtain ⟨f, tr_rest, hrun_rest, hclos_rest, hlen_rest, hcall_rest, hdr_rest, hdw_rest, hrsp_rest,
+      obtain ⟨f, tr_rest, hrun_rest, hclos_rest, live_rest, pcs_rest, hlen_rest, hcall_rest, hdr_rest, hdw_rest, hrsp_rest,
         hmem_rest, hrax_rest, hret_rest⟩ :=
         eval_loop e a n hfix' hload_init hn_lt hfit hdisj hbound hfits_rsp hretcan hstackApart_out
           y.toNat s10 y y' rfl hs10_live hs10_mem_eq hs10_rip hs10_df_eq hs10_rsi hs10_rsp
@@ -949,7 +962,8 @@ private theorem eval_loop (e : Contract.Env) (a : Args) (n : Val)
         · rw [hs7_keep .rsp (by decide), hs6_keep .rsp (by decide) (by decide), hs5_keep .rsp (by decide), hs4_keep .rsp (by decide), hs3_keep .rsp (by decide), hs2_keep .rsp, hs1_keep .rsp, hrsp]
         · rw [hs8_keep .rsp (by decide), hs7_keep .rsp (by decide), hs6_keep .rsp (by decide) (by decide), hs5_keep .rsp (by decide), hs4_keep .rsp (by decide), hs3_keep .rsp (by decide), hs2_keep .rsp, hs1_keep .rsp, hrsp]
         · rw [hs9_keep .rsp (by decide), hs8_keep .rsp (by decide), hs7_keep .rsp (by decide), hs6_keep .rsp (by decide) (by decide), hs5_keep .rsp (by decide), hs4_keep .rsp (by decide), hs3_keep .rsp (by decide), hs2_keep .rsp, hs1_keep .rsp, hrsp]
-      refine ⟨f, tr10 ++ tr_rest, htr_full, hclos_full, ?_, ?_, ?_, ?_, ?_, ?_, hrax_rest, hret_rest⟩
+      refine ⟨f, tr10 ++ tr_rest, htr_full, hclos_full, live_rest, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrax_rest, hret_rest⟩
+      · simp only [List.map_append,pcs_rest,tr10,List.map_cons,List.map_nil,hrip,hs1_rip,hs2_rip,hs3_rip,hs4_rip,hs5_rip,hs6_rip,hs7_rip,hs8_rip,hs9_rip,hcount_eq,Nat.add_comm 1,loopPCs] <;> rfl
       · simp only [List.length_append, hlen_rest, hcount_eq]; change 10 + (5 + 10 * _) = _; omega
       · intro p hp
         rcases List.mem_append.mp hp with hp1 | hp2
@@ -985,7 +999,7 @@ private theorem eval_loop (e : Contract.Env) (a : Args) (n : Val)
       have hs2_df_eq : s2.flags.df = false := by rw [hs2_df, hs1_df, hdf]
       have hs2_retcan : canonical (s2.mem.readSize .q (e.cpu.regs.get .rsp)) = true := by
         rw [hs2_mem_eq]; exact hretcan
-      obtain ⟨f, tr_ep, hrun_ep, hclos_ep, hlen_ep, hcall_ep, hdr_ep, hdw_ep, hrsp_ep,
+      obtain ⟨f, tr_ep, hrun_ep, hclos_ep, live_ep, pcs_ep, hlen_ep, hcall_ep, hdr_ep, hdw_ep, hrsp_ep,
         hmem_ep, hrax_ep, hret_ep⟩ :=
         eval_write_ret e s2 a x 65 68 70 i65 i68 i70 .rcx hfix' hload2 hs2_live hs2_rip hs2_df_eq
           hs2_rsi hs2_rcx hs2_rsp hs2_saved hs2_mem_eq hfit hdisj hbound hfits_rsp hs2_retcan hstackApart_out
@@ -1017,7 +1031,8 @@ private theorem eval_loop (e : Contract.Env) (a : Args) (n : Val)
         rcases hz with rfl | rfl
         · exact hrsp
         · rw [hs1_keep .rsp, hrsp]
-      refine ⟨f, tr2 ++ tr_ep, htr_full, hclos_full, ?_, ?_, ?_, ?_, ?_, ?_, hrax_ep, hret_ep⟩
+      refine ⟨f, tr2 ++ tr_ep, htr_full, hclos_full, live_ep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrax_ep, hret_ep⟩
+      · simp only [List.map_append,pcs_ep,tr2,List.map_cons,List.map_nil,hrip,hs1_rip,hcount0,loopPCs] <;> rfl
       · simp only [List.length_append, hlen_ep, hcount0]; rfl
       · intro p hp
         rcases List.mem_append.mp hp with hp1 | hp2
@@ -1035,13 +1050,14 @@ private theorem eval_loop (e : Contract.Env) (a : Args) (n : Val)
 termination_by xNat
 decreasing_by exact Nat.lt_of_lt_of_eq hlt hx_eq
 
-private theorem eval_squareroot (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+theorem eval_squareroot (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (hfix : fixEnv e)
     (hadm : Contract.Admissible (argList a) (spec.readable m a) (spec.writable m a) e m)
     (hbound : e.bound = spec.stackBound .x86_64 m a) :
     ∃ f tr,
       Run e.fetch e.cpu tr f ∧
       closes 0 tr = true ∧
+      f.ms = none ∧ tr.map Prod.fst = pcs e.base (u64At m a.n) ∧
       tr.length = (if u64At m a.n = 2 ^ 64 - 1 then 7 else 12 + 10 * newtonCount (u64At m a.n) (u64At m a.n) ((u64At m a.n + 1) / 2)) ∧
       (∀ p ∈ tr, isCall p.2 = false) ∧
       dataBytes e false (observe e.cpu (tr.map Prod.snd)) =
@@ -1135,7 +1151,7 @@ private theorem eval_squareroot (e : Contract.Env) (m : Lantern.Reference.Memory
     have hs4_df_eq : s4.flags.df = false := by rw [hs4_df, hs3_df, hs2_df, hs1_df, hdf]
     have hs4_retcan : canonical (s4.mem.readSize .q (e.cpu.regs.get .rsp)) = true := by
       rw [hs4_mem_eq]; exact hretcan
-    obtain ⟨f, tr_ep, hrun_ep, hclos_ep, hlen_ep, hcall_ep, hdr_ep, hdw_ep, hrsp_ep,
+    obtain ⟨f, tr_ep, hrun_ep, hclos_ep, live_ep, pcs_ep, hlen_ep, hcall_ep, hdr_ep, hdw_ep, hrsp_ep,
       hmem_ep, hrax_ep, hret_ep⟩ :=
       eval_write_ret e s4 a 0xffffffff#64 19 22 24 i19 i22 i24 .rax hfix' hload4 hs4_live hs4_rip hs4_df_eq
         hs4_rsi hs4_rax hs4_rsp hs4_saved hs4_mem_eq hfit_out hdisj_out hbound8 hfits_rsp hs4_retcan hstackApart_out
@@ -1173,7 +1189,8 @@ private theorem eval_squareroot (e : Contract.Env) (m : Lantern.Reference.Memory
       · rw [hs3_keep .rsp, hs2_keep .rsp, hs1_keep .rsp (by decide)]
     have hmax_bv : BitVec.ofNat 64 (ref (u64At m a.n)) = 0xffffffff#64 := by
       rw [hmax, ref_max]
-    refine ⟨f, tr4 ++ tr_ep, htr_full, hclos_full, ?_, ?_, ?_, ?_, ?_, ?_, hrax_ep, hret_ep⟩
+    refine ⟨f, tr4 ++ tr_ep, htr_full, hclos_full, live_ep, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrax_ep, hret_ep⟩
+    · simp only [List.map_append,pcs_ep,tr4,List.map_cons,List.map_nil,hrip0,BitVec.add_zero,hs1_rip,hs2_rip,hs3_rip,pcs,ite_eq_left hmax] <;> rfl
     · simp [tr4, hlen_ep, hmax]
     · intro p hp
       rcases List.mem_append.mp hp with h1 | h2
@@ -1278,7 +1295,7 @@ private theorem eval_squareroot (e : Contract.Env) (m : Lantern.Reference.Memory
       intro hlt0
       rw [hy0_nat] at hlt0 ⊢
       omega
-    obtain ⟨f, tr_loop, hrun_loop, hclos_loop, hlen_loop, hcall_loop, hdr_loop, hdw_loop, hrsp_loop,
+    obtain ⟨f, tr_loop, hrun_loop, hclos_loop, live_loop, pcs_loop, hlen_loop, hcall_loop, hdr_loop, hdw_loop, hrsp_loop,
       hmem_loop, hrax_loop, hret_loop⟩ :=
       eval_loop e a nVal hfix' hload hn_lt hfit_out hdisj_out hbound8 hfits_rsp hretcan hstackApart_out
         nVal.toNat s7 nVal y0 rfl hs7_live hs7_mem_eq hs7_rip hs7_df_eq hs7_rsi hs7_rsp
@@ -1327,7 +1344,8 @@ private theorem eval_squareroot (e : Contract.Env) (m : Lantern.Reference.Memory
     have href_eq : BitVec.ofNat 64 (newtonRun nVal.toNat nVal.toNat y0.toNat) =
         BitVec.ofNat 64 (ref (u64At m a.n)) := by
       rw [hy0_nat, newtonRun_eq_sqrt, hnVal_nat, ref_eq_sqrt _ (by rw [← hnVal_nat]; exact nVal.isLt)]
-    refine ⟨f, tr7 ++ tr_loop, htr_full, hclos_full, ?_, ?_, ?_, ?_, ?_, ?_, hrax_loop, hret_loop⟩
+    refine ⟨f, tr7 ++ tr_loop, htr_full, hclos_full, live_loop, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrax_loop, hret_loop⟩
+    · simp only [List.map_append,pcs_loop,tr7,List.map_cons,List.map_nil,hrip0,BitVec.add_zero,hs1_rip,hs2_rip,hs3_rip,hs4_rip,hs5_rip,hs6_rip,pcs,ite_eq_right hmax,hy0_nat,hnVal_nat] <;> rfl
     · simp only [List.length_append, hlen_loop, hy0_nat, hnVal_nat, hmax, ↓reduceIte]
       change 7 + (5 + 10 * _) = _; omega
     · intro p hp
@@ -1358,7 +1376,7 @@ private theorem addresses_within {wr : Bool} {base : Nat} (hfit : Fits base 8) :
 
 theorem equal : spec.Equal .x86_64 stepBound machine := by
   intro e m a hent ⟨hfix, hadm, hbound⟩
-  obtain ⟨f, tr, hrun, hclos, hlen, hnocall, hdr, hdw, hrsp, hfmem, hfrax, hfret⟩ :=
+  obtain ⟨f, tr, hrun, hclos, _, _, hlen, hnocall, hdr, hdw, hrsp, hfmem, hfrax, hfret⟩ :=
     eval_squareroot e m a hent hfix hadm hbound
   refine ⟨⟨f, Contract.project e f tr, ⟨tr, hrun, hclos, rfl⟩⟩, ?_⟩
   intro f' r hex'
@@ -1413,14 +1431,56 @@ theorem equal : spec.Equal .x86_64 stepBound machine := by
       steps := hsteps
       effects := rfl }
 
+def controlExecution (e : Contract.Env) (f : Cpu) (pcs : List Val) : Prop :=
+  ∃ tr, Run e.fetch e.cpu tr f ∧ closes 0 tr = true ∧ pcs = tr.map Prod.fst
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      spec.entry m a → spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, spec.readable m a p → ¬spec.secret m a p → m p = n p) →
+      controlExecution e f xs → controlExecution d g ys → xs = ys := by
+  intro e1 e2 m1 m2 a f1 f2 x y hent1 _ ⟨hfix1, hadm1, hb1⟩ ⟨hfix2, hadm2, hb2⟩ hsame hpub hex1 hex2
+  rcases hex1 with ⟨tr1, hrun1, hclos1, rfl⟩
+  rcases hex2 with ⟨tr2, hrun2, hclos2, rfl⟩
+  obtain ⟨_, _, hw1, hc1, _, hp1, _⟩ := eval_squareroot e1 m1 a hent1 hfix1 hadm1 hb1
+  obtain ⟨_, _, hw2, hc2, _, hp2, _⟩ := eval_squareroot e2 m2 a hent1 hfix2 hadm2 hb2
+  obtain ⟨rfl,rfl⟩ := closes_unique hw1 hc1 hrun1 hclos1
+  obtain ⟨rfl,rfl⟩ := closes_unique hw2 hc2 hrun2 hclos2
+  have hn_eq : u64At m1 a.n = u64At m2 a.n := by
+    have hbyte : ∀ k < 8, m1 (addr (a.n + k)) = m2 (addr (a.n + k)) := by
+      intro k hk
+      apply hpub
+      · change Within a.n 8 (addr (a.n + k))
+        unfold Within addr
+        have hfit := hent1.2.2.1
+        have hlt : a.n + k < 2 ^ 64 := by unfold Fits at hfit; omega
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+        omega
+      · simp [spec]
+    have hrl : ∀ w k, k + w ≤ 8 → readLE m1 (a.n + k) w = readLE m2 (a.n + k) w := by
+      intro w
+      induction w with
+      | zero => intro k _; rfl
+      | succ w ih =>
+        intro k hkw
+        simp only [readLE, byteAt]
+        rw [hbyte k (by omega)]
+        have ih' := ih (k + 1) (by omega)
+        rw [show a.n + (k + 1) = a.n + k + 1 by omega] at ih'
+        rw [ih']
+    simpa [u64At] using hrl 8 0 (by omega)
+  rw [hp1,hp2,hn_eq,hsame.1]
+
 theorem publicTrace : spec.PublicTrace machine := by
   intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨hfix1, hadm1, hb1⟩ ⟨hfix2, hadm2, hb2⟩
     hsame hpub hex1 hex2
   rcases hex1 with ⟨tr1, hrun1, hclos1, rfl⟩
   rcases hex2 with ⟨tr2, hrun2, hclos2, rfl⟩
-  obtain ⟨f1', tr1', hrun1', hclos1', hlen1, hnc1, hdr1, hdw1, _⟩ :=
+  obtain ⟨f1', tr1', hrun1', hclos1', _, _, hlen1, hnc1, hdr1, hdw1, _⟩ :=
     eval_squareroot e1 m1 a hent1 hfix1 hadm1 hb1
-  obtain ⟨f2', tr2', hrun2', hclos2', hlen2, hnc2, hdr2, hdw2, _⟩ :=
+  obtain ⟨f2', tr2', hrun2', hclos2', _, _, hlen2, hnc2, hdr2, hdw2, _⟩ :=
     eval_squareroot e2 m2 a hent2 hfix2 hadm2 hb2
   obtain ⟨rfl, rfl⟩ := closes_unique hrun1' hclos1' hrun1 hclos1
   obtain ⟨rfl, rfl⟩ := closes_unique hrun2' hclos2' hrun2 hclos2
@@ -1583,5 +1643,14 @@ theorem publicTrace : Lantern.Reference.IntegerSquareroot.spec.PublicTrace machi
 theorem nonVacuity :
     ∃ e m a, Lantern.Reference.IntegerSquareroot.spec.entry m a ∧ machine.admissible e m a :=
   Lantern.Proofs.X86_64.lantern_integer_squareroot.nonVacuity
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Lantern.Reference.IntegerSquareroot.Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      Lantern.Reference.IntegerSquareroot.spec.entry m a → Lantern.Reference.IntegerSquareroot.spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, Lantern.Reference.IntegerSquareroot.spec.readable m a p → ¬Lantern.Reference.IntegerSquareroot.spec.secret m a p → m p = n p) →
+      Lantern.Proofs.X86_64.lantern_integer_squareroot.controlExecution e f xs → Lantern.Proofs.X86_64.lantern_integer_squareroot.controlExecution d g ys → xs = ys :=
+  Lantern.Proofs.X86_64.lantern_integer_squareroot.controlTrace
 
 end Lantern.X86_64.lantern_integer_squareroot

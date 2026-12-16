@@ -1,3 +1,4 @@
+import LanternProofs.RISCV64.lantern_get_total_active_balance.Control
 import LanternModels.RISCV64
 import LanternModels.RISCV64.lantern_integer_squarerootImage
 import LanternProofs.RISCV64.Contract
@@ -1184,6 +1185,10 @@ private theorem access_pc_even {base : Addr} {off : Nat}
     Sail.BitVec.access (base + BitVec.ofNat 64 off) 0 = 0#1 :=
   pc_access_even base 52 off hba hin hoff heven
 
+
+abbrev rootStep := _root_.Lantern.RISCV64.lantern_get_total_active_balance.cpuStep
+abbrev RootWalk := _root_.Lantern.RISCV64.lantern_get_total_active_balance.SailDWalk
+
 private theorem step_00 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr → Nat → Bool)
     (hagree : RegistersAgree m s) (hboard : Board base cr cw m) (hload : Loaded base m)
     (hram : RAMReadAgrees cr s.mem m)
@@ -1193,6 +1198,7 @@ private theorem step_00 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hcr : ∀ k < 8, cr (s.reg 10 + BitVec.ofNat 64 k) 1 = true) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_LD (0#5, ⟨2#3⟩, ⟨4#3⟩)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_LD (0#5, ⟨2#3⟩, ⟨4#3⟩))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + 2#64 ∧
@@ -1219,14 +1225,16 @@ private theorem step_00 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     hboard.toSailBoard hcl hpc (by decide) (by decide) (fun _ => by decide) (lh_00 b50 b51)
     (by decide) (dec_6110 m hboard.bare) hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr 12#5 val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 12#5 val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, by
+    change _ = {writeRegCpu s 12#5 (memRead64 s.mem (s.reg 10 + 0#64)) with pc := s.pc + 2#64}
+    rw [BitVec.add_zero], system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc]
   · exact reg_writeRegCpu_self s (by decide) val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1241,6 +1249,7 @@ private theorem step_c_li (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Add
     (hdec : (encdec_compressed_backwards hw16).run m = .ok (.Make_instruction_C (.C_LI (imm, .Regidx rd))) m) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_LI (imm, .Regidx rd)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_LI (imm, .Regidx rd))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + BitVec.ofNat 64 (off + 2) ∧
@@ -1268,14 +1277,14 @@ private theorem step_c_li (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Add
   have hstep := stepScalar_of_rvc m m' s base 52 (paddedByte b50 b51) off hw16 ins hagree
     hboard.toSailBoard hcl hpc (by omega) heven (fun _ => hoff4) (hw b50 b51) hrvc hdec hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr rd val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 rd val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, by simp [rootStep, _root_.Lantern.RISCV64.lantern_get_total_active_balance.cpuStep, SailData.cpuPut, SailData.cpuAdvance, s', writeRegCpu, hrd0, val], system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 off 2 hboard.inRange (by omega)]
   · exact reg_writeRegCpu_self s hrd0 val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1291,6 +1300,7 @@ private theorem step_c_srli (m : SailMachine) (s : CPU) (base : Addr) (cr cw : A
     (hdec : (encdec_compressed_backwards hw16).run m = .ok (.Make_instruction_C (.C_SRLI (sh, rsd))) m) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_SRLI (sh, rsd)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_SRLI (sh, rsd))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + BitVec.ofNat 64 (off + 2) ∧
@@ -1312,14 +1322,14 @@ private theorem step_c_srli (m : SailMachine) (s : CPU) (base : Addr) (cr cw : A
   have hstep := stepScalar_of_rvc m m' s base 52 (paddedByte b50 b51) off hw16 ins hagree
     hboard.toSailBoard hcl hpc (by omega) heven (fun _ => hoff4) (hw b50 b51) hrvc hdec hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr rd val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 rd val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, by change _ = { writeRegCpu s (_root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.cregReg rsd) (s.reg (_root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.cregReg rsd) >>> sh.toNat) with pc := s.pc + 2#64 }; simp only [_root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.cregReg,hcreg];rfl, system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 off 2 hboard.inRange (by omega)]
   · exact reg_writeRegCpu_self s hrd0 val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1334,6 +1344,7 @@ private theorem step_c_mv (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Add
     (hdec : (encdec_compressed_backwards hw16).run m = .ok (.Make_instruction_C (.C_MV (.Regidx rd, .Regidx rs2))) m) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_MV (.Regidx rd, .Regidx rs2)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_MV (.Regidx rd, .Regidx rs2))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + BitVec.ofNat 64 (off + 2) ∧
@@ -1358,14 +1369,14 @@ private theorem step_c_mv (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Add
   have hstep := stepScalar_of_rvc m m' s base 52 (paddedByte b50 b51) off hw16 ins hagree
     hboard.toSailBoard hcl hpc (by omega) heven (fun _ => hoff4) (hw b50 b51) hrvc hdec hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr rd val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 rd val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, by simp [rootStep, _root_.Lantern.RISCV64.lantern_get_total_active_balance.cpuStep, SailData.cpuPut, SailData.cpuAdvance, s', writeRegCpu, hrd0, val], system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 off 2 hboard.inRange (by omega)]
   · exact reg_writeRegCpu_self s hrd0 val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1382,6 +1393,7 @@ private theorem step_c_sd_a3_a1 (m : SailMachine) (s : CPU) (base : Addr) (cr cw
       base + BitVec.ofNat 64 i ≠ s.reg 11 + BitVec.ofNat 64 k) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_SD (0#5, ⟨3#3⟩, ⟨5#3⟩)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_SD (0#5, ⟨3#3⟩, ⟨5#3⟩))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = (putByteList m (storeBytes (s.reg 11) (n := 8) (s.reg 13))).mem ∧
@@ -1414,6 +1426,7 @@ private theorem step_c_sd_a3_a1 (m : SailMachine) (s : CPU) (base : Addr) (cr cw
     have hag2 : RegistersAgree m2 { s with mem := memWrite64 s.mem (s.reg 11) (s.reg 13) } := by
       refine ⟨h1ag.pc, h1ag.gprs⟩
     exact hag2.setPC (s.pc + 2#64)
+  have system : SystemRegistersAgree m m' := sysRegs_trans (sysRegs_setNextPC m (s.pc + 2#64)) (sysRegs_setPC m2 _)
   have hb' : Board base cr cw m' :=
     board_pres_sys (board_putByteList hb1) (sysRegs_setPC _ _)
   have hload' : Loaded base m' := by
@@ -1422,7 +1435,9 @@ private theorem step_c_sd_a3_a1 (m : SailMachine) (s : CPU) (base : Addr) (cr cw
     exact ⟨b50', b51', hcl'⟩
   have hram' : RAMReadAgrees cr s'.mem m' :=
     ramReadAgrees_setPC (storeBytes_agrees s.mem m1 (s.reg 11) (s.reg 13) hwin (ramReadAgrees_setNextPC hram))
-  refine ⟨m', s', hstep, hag', hb', hload', hram', by rfl, by rfl, ?_, fun _ => rfl⟩
+  refine ⟨m', s', hstep, by
+    change _ = {s with pc := s.pc + 2#64, mem := memWrite64 s.mem (s.reg 11 + 0#64) (s.reg 13)}
+    rw [BitVec.add_zero], system, hag', hb', hload', hram', by rfl, by rfl, ?_, fun _ => rfl⟩
   simp [s', hpc, pc_add_eq base 52 off 2 hboard.inRange (by omega)]
 
 private theorem step_04 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr → Nat → Bool)
@@ -1430,6 +1445,7 @@ private theorem step_04 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 4#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_B (.BTYPE (14#13, .Regidx 13#5, .Regidx 12#5, .BNE)))) m' ∧
+      s' = rootStep s (.Make_instruction_B (.BTYPE (14#13, .Regidx 13#5, .Regidx 12#5, .BNE))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧
@@ -1468,14 +1484,14 @@ private theorem step_04 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     dsimp only [m2]; split
     · exact sysRegs_setNextPC m1 tgt
     · exact fun _ _ => rfl
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _) (sysRegs_trans hsys2 (sysRegs_setPC _ _)))
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _) (sysRegs_trans hsys2 (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hmem' : m'.mem = m.mem := by
     dsimp only [m', m2, m1]; split <;> rfl
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hmem']; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by
     intro p hp; rw [hmem']; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hmem', rfl, ?_, fun _ => rfl⟩
+  refine ⟨m', s', hstep, rfl, system, hag', hb', hload', hram', hmem', rfl, ?_, fun _ => rfl⟩
   dsimp only [s', nextpc]; split
   · exact htgt
   · rw [hpc]; exact pc_add_eq base 52 4 4 hboard.inRange (by decide)
@@ -1485,6 +1501,7 @@ private theorem step_14 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 20#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_I (.ITYPE (1#12, .Regidx 12#5, .Regidx 14#5, .ADDI)))) m' ∧
+      s' = rootStep s (.Make_instruction_I (.ITYPE (1#12, .Regidx 12#5, .Regidx 14#5, .ADDI))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + 24#64 ∧
@@ -1502,14 +1519,14 @@ private theorem step_14 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     hboard.toSailBoard hcl hpc (by decide) (by decide) (lw_14 b50 b51) (by simp [halfAt, paddedByte]; decide)
     (dec_00160713 m hboard.bare) hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr 14#5 val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 14#5 val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, rfl, system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 20 4 hboard.inRange (by decide)]
   · exact reg_writeRegCpu_self s (by decide) val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1519,6 +1536,7 @@ private theorem step_1a (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 26#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_B (.BTYPE (18#13, .Regidx 13#5, .Regidx 14#5, .BGEU)))) m' ∧
+      s' = rootStep s (.Make_instruction_B (.BTYPE (18#13, .Regidx 13#5, .Regidx 14#5, .BGEU))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧
@@ -1557,14 +1575,14 @@ private theorem step_1a (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     dsimp only [m2]; split
     · exact sysRegs_setNextPC m1 tgt
     · exact fun _ _ => rfl
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _) (sysRegs_trans hsys2 (sysRegs_setPC _ _)))
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _) (sysRegs_trans hsys2 (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hmem' : m'.mem = m.mem := by
     dsimp only [m', m2, m1]; split <;> rfl
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hmem']; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by
     intro p hp; rw [hmem']; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hmem', rfl, ?_, fun _ => rfl⟩
+  refine ⟨m', s', hstep, rfl, system, hag', hb', hload', hram', hmem', rfl, ?_, fun _ => rfl⟩
   dsimp only [s', nextpc]; split
   · exact htgt
   · rw [hpc]; exact pc_add_eq base 52 26 4 hboard.inRange (by decide)
@@ -1574,6 +1592,7 @@ private theorem step_20 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 32#64) (ha3 : s.reg 13 ≠ 0#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_D (.DIV (.Regidx 13#5, .Regidx 12#5, .Regidx 15#5, true)))) m' ∧
+      s' = rootStep s (.Make_instruction_D (.DIV (.Regidx 13#5, .Regidx 12#5, .Regidx 15#5, true))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + 36#64 ∧
@@ -1591,14 +1610,14 @@ private theorem step_20 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     hboard.toSailBoard hcl hpc (by decide) (by decide) (lw_20 b50 b51) (by simp [halfAt, paddedByte]; decide)
     (dec_02d657b3 m hboard.bare hboard.misaM) hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr 15#5 val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 15#5 val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, by simp only [rootStep, _root_.Lantern.RISCV64.lantern_get_total_active_balance.cpuStep, ite_eq_right (show s.reg 13#5 ≠ 0#64 from ha3)];rfl, system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 32 4 hboard.inRange (by decide)]
   · exact reg_writeRegCpu_self s (by decide) val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1608,6 +1627,7 @@ private theorem step_24 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 36#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_ADD (.Regidx 15#5, .Regidx 13#5)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_ADD (.Regidx 15#5, .Regidx 13#5))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + 38#64 ∧
@@ -1628,14 +1648,14 @@ private theorem step_24 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     hboard.toSailBoard hcl hpc (by decide) (by decide) (fun _ => by decide) (lh_24 b50 b51)
     (by decide) (dec_97b6 m hboard.bare) hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr 15#5 val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 15#5 val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, rfl, system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 36 2 hboard.inRange (by decide)]
   · exact reg_writeRegCpu_self s (by decide) val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1645,6 +1665,7 @@ private theorem step_26 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 38#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_S (.SHIFTIOP (1#6, .Regidx 15#5, .Regidx 14#5, .SRLI)))) m' ∧
+      s' = rootStep s (.Make_instruction_S (.SHIFTIOP (1#6, .Regidx 15#5, .Regidx 14#5, .SRLI))) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + 42#64 ∧
@@ -1662,14 +1683,14 @@ private theorem step_26 (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     hboard.toSailBoard hcl hpc (by decide) (by decide) (lw_26 b50 b51) (by simp [halfAt, paddedByte]; decide)
     (dec_0017d713 m hboard.bare) hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).writeGpr 14#5 val).setPC _
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m _)
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m _)
       (sysRegs_trans (sysRegs_writeGpr m1 14#5 val) (sysRegs_setPC _ _)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hm_eq : m'.mem = m.mem := by first | rfl | (dsimp [m', m1, setPC, writeGpr, setNextPC]; split <;> rfl)
   have hs_eq : s'.mem = s.mem := by first | rfl | (dsimp [s', writeRegCpu]; split <;> rfl)
   have hload' : Loaded base m' := ⟨b50, b51, by intro i hi; rw [hm_eq]; exact hcl i hi⟩
   have hram' : RAMReadAgrees cr s'.mem m' := by intro p hp; rw [hm_eq, hs_eq]; exact hram p hp
-  refine ⟨m', s', hstep, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
+  refine ⟨m', s', hstep, rfl, system, hag', hb', hload', hram', hm_eq, hs_eq, ?_, ?_, ?_⟩
   · simp [s', hpc, pc_add_eq base 52 38 4 hboard.inRange (by decide)]
   · exact reg_writeRegCpu_self s (by decide) val
   · intro r hr; exact reg_writeRegCpu_other s hr val
@@ -1679,6 +1700,7 @@ private theorem step_2a (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     (hram : RAMReadAgrees cr s.mem m) (hpc : s.pc = base + 42#64) :
     ∃ (m' : SailMachine) (s' : CPU),
       stepScalar.run m = .ok (some (.Make_instruction_C (.C_J 0x7f8#11))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_J 0x7f8#11)) ∧ SystemRegistersAgree m m' ∧
       RegistersAgree m' s' ∧ Board base cr cw m' ∧ Loaded base m' ∧
       RAMReadAgrees cr s'.mem m' ∧
       m'.mem = m.mem ∧ s'.mem = s.mem ∧ s'.pc = base + 26#64 ∧
@@ -1706,15 +1728,15 @@ private theorem step_2a (m : SailMachine) (s : CPU) (base : Addr) (cr cw : Addr 
     hboard.toSailBoard hcl hpc (by decide) (by decide) (fun _ => by decide) (lh_2a b50 b51)
     (by decide) (dec_bfc5 m hboard.bare) hret
   have hag' : RegistersAgree m' s' := ((hagree.next _).next tgt).setPC tgt
-  have hb' : Board base cr cw m' :=
-    board_pres_sys hboard (sysRegs_trans (sysRegs_setNextPC m (s.pc + 2#64))
+  have system : SystemRegistersAgree m m' := (sysRegs_trans (sysRegs_setNextPC m (s.pc + 2#64))
       (sysRegs_trans (sysRegs_setNextPC m1 tgt) (sysRegs_setPC m2 tgt)))
+  have hb' : Board base cr cw m' := board_pres_sys hboard system
   have hram' : RAMReadAgrees cr s'.mem m' :=
     ramReadAgrees_setPC (ramReadAgrees_setNextPC (ramReadAgrees_setNextPC hram))
   have hm_eq : m'.mem = m.mem := rfl
   have hs_eq : s'.mem = s.mem := rfl
   have hreg_eq : ∀ r : Reg, s'.reg r = s.reg r := fun r => by simp [s', CPU.reg]
-  exact ⟨m', s', hstep, hag', hb', ⟨b50, b51, hcl⟩, hram', hm_eq, hs_eq, htgt, hreg_eq⟩
+  exact ⟨m', s', hstep, rfl, system, hag', hb', ⟨b50, b51, hcl⟩, hram', hm_eq, hs_eq, htgt, hreg_eq⟩
 
 /-! ### Contract Spec Verification (`eval_sd_li_ret`, `eval_loop`, `eval_entry`, `equal`, `publicTrace`, `nonVacuity`) -/
 
@@ -2035,6 +2057,111 @@ private theorem stackUse_eq_zero_of_events (e : Env) (evs : List Event)
   unfold Contract.stackUse
   exact hzeros evs 0 rfl hsp
 
+private theorem and_not1_of_even {x : Addr} (hx : x.toNat % 2 = 0) : x &&& ~~~(1 : Addr) = x := by
+  have hmask : ~~~(1 : Addr) = 18446744073709551614#64 := by decide
+  rw [hmask]; apply BitVec.eq_of_getElem_eq; intro i hi
+  rw [BitVec.getElem_and]
+  cases i with
+  | zero =>
+    have hx0 : x[0] = false := by rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_zero]; simp [hx]
+    have hm0 : (18446744073709551614#64 : BitVec 64)[0] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat]; decide
+    rw [hx0, hm0]; rfl
+  | succ k =>
+    have hm : (18446744073709551614#64 : BitVec 64)[k + 1] = true := by
+      rw [← hmask, BitVec.getElem_not, BitVec.getElem_eq_testBit_toNat]
+      simp [Nat.testBit_succ]
+    rw [hm, Bool.and_true]
+
+private theorem mask_not0_bit :
+    ∀ j : Fin 64, j.val ≠ 0 → (18446744073709551614#64 : BitVec 64)[j.val] = true := by
+  decide
+
+private theorem dec_c_jr_ra (m : SailMachine) (hb : BareMachine m) :
+    (encdec_compressed_backwards 0x8082#16).run m =
+      .ok (.Make_instruction_C (.C_JR (.Regidx 1#5))) m := by
+  simp (config := {decide := true}) [encdec_compressed_backwards, bne_regidx,
+    run_andM, run_encdec_reg_ok, zreg, zero_extend, Sail.BitVec.zeroExtend,
+    Functions.xlen, run_zca_ok m hb, Sail.BitVec.extractLsb, BitVec.extractLsb]
+
+/-- Generic `c.jr ra` (`ret`, `0x8082`) step at any compressed return offset `off`. -/
+private theorem returnStep (m : SailMachine) (s : CPU) (base : Addr) (textBytes : Nat)
+    (byteAt : Nat → BitVec 8) (off : Nat)
+    (hagree : RegistersAgree m s) (hboard : SailBoard base textBytes m)
+    (hload : CodeLoaded base textBytes byteAt m)
+    (hpc : s.pc = base + BitVec.ofNat 64 off) (hoff : off + 2 ≤ textBytes) (heven : off % 2 = 0)
+    (h4 : is_aligned_vaddr (.Virtaddr s.pc) 4 = true → off + 4 ≤ textBytes)
+    (hw : halfAt byteAt off = 0x8082#16)
+    (hra : (s.reg 1).toNat % 2 = 0) :
+    ∃ m' s', stepScalar.run m = .ok (some (.Make_instruction_C (.C_JR (.Regidx 1#5)))) m' ∧
+      s' = rootStep s (.Make_instruction_C (.C_JR (.Regidx 1#5))) ∧ SystemRegistersAgree m m' ∧
+      RegistersAgree m' s' ∧ m'.mem = m.mem ∧ s'.mem = s.mem ∧
+      s'.pc = s.reg 1 ∧
+      (∀ r, s'.reg r = s.reg r) := by
+  let ins := instruction.Make_instruction_C (.C_JR (.Regidx 1#5))
+  let exp := instruction.Make_instruction_J (.JALR (0#12, .Regidx 1#5, zreg))
+  let m1 := setNextPC m (s.pc + BitVec.ofNat 64 2)
+  let m2 := setNextPC m1 (s.reg 1)
+  let m' := setPC m2 (s.reg 1)
+  let s' := { s with pc := s.reg 1 }
+  have haligned : Sail.BitVec.access (s.reg 1) 0 = 0#1 := by
+    have hx0 : (s.reg 1#5)[0] = false := by
+      change (s.reg 1)[0] = false
+      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_zero]
+      exact decide_eq_false (by omega)
+    simp [Sail.BitVec.access, hx0]
+  have hupd : Sail.BitVec.update (s.reg 1) 0 0#1 = s.reg 1 := by
+    have hx0 : (s.reg 1#5)[0] = false := by
+      change (s.reg 1)[0] = false
+      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_zero]
+      exact decide_eq_false (by omega)
+    simp only [Sail.BitVec.update, Sail.BitVec.updateSubrange']
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    by_cases hi0 : i = 0
+    · subst hi0; simp [hx0]
+    · simp [BitVec.getLsbD_eq_getElem hi, mask_not0_bit ⟨i, hi⟩ hi0]
+  have hzreg : zreg = .Regidx 0#5 := rfl
+  have hexpand : (executeSupported ins).run m1 = .ok (.ExecuteAs exp) m1 := by
+    simp [executeSupported, executeScalar, ins, exp, zeros]
+  have hb1 : BareMachine m1 := bare_of_sys hboard.bare (SystemRegistersAgree.setNextPC m _)
+  have h1agree := hagree.next (s.pc + BitVec.ofNat 64 2)
+  have hexec : (executeSupported exp).run m1 = .ok (.Retire_Success ()) m2 := by
+    have hnext : (setNextPC m (s.pc + BitVec.ofNat 64 2)).regs.get? .nextPC = some (s.pc + BitVec.ofNat 64 2) :=
+      lookup_setNextPC m _
+    have hupd' : Sail.BitVec.update (s.reg 1#5) 0 0#1 = s.reg 1#5 := hupd
+    have haligned' : Sail.BitVec.access (s.reg 1#5) 0 = 0#1 := haligned
+    simp [executeSupported, executeScalar, execute_JALR, exp, update_elp_state,
+      run_zicfilp_off m1 hb1, get_next_pc, run_readRegister m1 hnext,
+      run_readGpr m1 s h1agree 1#5, sign_extend, Sail.BitVec.signExtend, hupd',
+      run_jump_to m1 (s.reg 1#5) hb1 haligned', run_map, run_writeGpr (setNextPC m1 (s.reg 1#5)) 0#5 _,
+      hzreg, writeGpr, m2]
+  have hnpc : m2.regs.get? .nextPC = some (s.reg 1) := lookup_setNextPC m1 (s.reg 1)
+  have hret : (retireScalar 2 ins).run m = .ok true m' := by
+    dsimp only [m']
+    simp only [retireScalar, run_bind, run_get_arch_pc m s hagree, run_set_next_pc,
+      show (executeSupported ins).run (setNextPC m (s.pc + BitVec.ofNat 64 2)) =
+        .ok (.ExecuteAs exp) m1 from hexpand,
+      show (executeSupported exp).run m1 = .ok (.Retire_Success ()) m2 from hexec,
+      run_pure, run_tick_pc _ _ hnpc]
+  have hstep := stepScalar_of_rvc m m' s base textBytes byteAt off 0x8082#16 ins hagree hboard hload hpc
+    hoff heven h4 hw (by decide) (dec_c_jr_ra m hboard.bare) hret
+  have hag' : RegistersAgree m' s' := ((hagree.next _).next (s.reg 1)).setPC (s.reg 1)
+  have system : SystemRegistersAgree m m' :=
+    sysRegs_trans (sysRegs_setNextPC m (s.pc + BitVec.ofNat 64 2))
+      (sysRegs_trans (sysRegs_setNextPC m1 (s.reg 1)) (sysRegs_setPC m2 (s.reg 1)))
+  refine ⟨m', s', hstep, ?_, system, hag', rfl, rfl, rfl, fun _ => rfl⟩
+  change {s with pc := s.reg 1#5} = {s with pc := s.reg 1#5 &&& ~~~(1 : Addr)}
+  rw [and_not1_of_even (show (s.reg 1#5).toNat % 2 = 0 from hra)]
+
+def loopPCs (base : Addr) : Nat → List Addr
+  | 0 => [base+26,base+44,base+46,base+48]
+  | n+1 => [base+26,base+30,base+32,base+36,base+38,base+42] ++ loopPCs base n
+
+def pcs (base : Addr) (n : Nat) : List Addr :=
+  if n = 2^64-1 then [base,base+2,base+4,base+8,base+10,base+12,base+14,base+16]
+  else [base,base+2,base+4,base+18,base+20,base+24] ++ loopPCs base (newtonCount n n ((n+1)/2))
+
 private theorem eval_sd_li_ret (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     (m : SailMachine) (s : CPU) (off : Nat) (hoff : off = 12 ∨ off = 44)
     (resVal : Nat) (_hresVal : resVal < 2 ^ 64)
@@ -2055,6 +2182,9 @@ private theorem eval_sd_li_ret (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
       e.base + BitVec.ofNat 64 i ≠ BitVec.ofNat 64 a.out + BitVec.ofNat 64 k) :
     ∃ (mf : SailMachine) (sf : CPU) (evs : List Event),
       FnRun e.canRead m s mf sf evs ∧
+      RootWalk e.canRead 0 m s mf sf evs ∧
+      SystemRegistersAgree m mf ∧
+      evs.map Event.pc = [e.base + BitVec.ofNat 64 off,e.base + BitVec.ofNat 64 (off+2),e.base + BitVec.ofNat 64 (off+4)] ∧
       evs.length = 3 ∧
       evs.flatMap Event.accesses = [{ write := true, address := BitVec.ofNat 64 a.out, bytes := 8 }] ∧
       (∀ ev ∈ evs, ev.sp = e.cpu.reg 2 ∧ ev.target = none) ∧
@@ -2087,14 +2217,14 @@ private theorem eval_sd_li_ret (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
     rw [ha1]; exact hcr_out
   have hdisj' : ∀ i k, i < 50 → k < 8 → e.base + BitVec.ofNat 64 i ≠ s.reg 11 + BitVec.ofNat 64 k := by
     rw [ha1]; exact hdisj
-  obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, hram1, hmm1, hsm1, hpc1, hreg1⟩ :=
+  obtain ⟨m1, s1, hst1, eq1, sys1, hag1, hbd1, hld1, hram1, hmm1, hsm1, hpc1, hreg1⟩ :=
     step_c_sd_a3_a1 m s e.base e.canRead e.canWrite off hagree hboard hload hram hpc
       hoff4 heven hw_sd hout_win hout_mod8 hcw' hdisj'
   have hms1 : MemStep e.canRead m m1 s s1 :=
     memStep_sd (s.reg 11) (s.reg 13) hout_win hmm1 hsm1 hram hcr' hram1
   have hoff4_li : (off + 2) + 4 ≤ 52 := by rcases hoff with rfl | rfl <;> decide
   have heven_li : (off + 2) % 2 = 0 := by rcases hoff with rfl | rfl <;> decide
-  obtain ⟨m2, s2, hst2, hag2, hbd2, hld2, hram2, hmm2, hsm2, hpc2, ha0_2, hkeep2⟩ :=
+  obtain ⟨m2, s2, hst2, eq2, sys2, hag2, hbd2, hld2, hram2, hmm2, hsm2, hpc2, ha0_2, hkeep2⟩ :=
     step_c_li m1 s1 e.base e.canRead e.canWrite (off + 2) 0x4501#16 0#6 10#5 (by decide)
       hag1 hbd1 hld1 hram1 hpc1 hoff4_li heven_li hw_li (by decide) (dec_4501 m1 hbd1.bare)
   have hms2 : MemStep e.canRead m1 m2 s1 s2 := memStep_of_eq hmm2 hsm2 hram2
@@ -2104,8 +2234,8 @@ private theorem eval_sd_li_ret (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
   have heven_ret : (off + 4) % 2 = 0 := by rcases hoff with rfl | rfl <;> decide
   have hra2 : (s2.reg 1).toNat % 2 = 0 := by
     rw [hkeep2 1 (by decide), hreg1 1]; exact hra
-  obtain ⟨mf, sf, hst3, hagf, hmmf, hsmf, hpcf, hkeepf⟩ :=
-    step_ret_ra m2 s2 e.base 52 (paddedByte b50 b51) (off + 4) hag2 hbd2.toSailBoard hcl2
+  obtain ⟨mf, sf, hst3, eq3, sys3, hagf, hmmf, hsmf, hpcf, hkeepf⟩ :=
+    returnStep m2 s2 e.base 52 (paddedByte b50 b51) (off + 4) hag2 hbd2.toSailBoard hcl2
       hpc2 hoff2_ret heven_ret (fun _ => hoff4_ret) (hw_ret b50 b51) hra2
   have hramf : RAMReadAgrees e.canRead sf.mem mf := by
     intro p hp; rw [hmmf, hsmf]; exact hram2 p hp
@@ -2117,7 +2247,12 @@ private theorem eval_sd_li_ret (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
     .step (by decide) hst1 hag1 hms1
       (.step (by decide) hst2 hag2 hms2
         (.ret (by decide) hst3 hagf hmsf))
-  refine ⟨mf, sf, _, hrun, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨mf, sf, _, hrun, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · refine .step rfl rfl hst1 eq1 ⟨hag1,hram1⟩ ?_
+    refine .step rfl rfl hst2 eq2 ⟨hag2,hram2⟩ ?_
+    exact .done rfl hst3 eq3 ⟨hagf,hramf⟩
+  · exact sysRegs_trans sys1 (sysRegs_trans sys2 (sys3))
+  · simp only [List.map_cons,List.map_nil,hpc,hpc1,hpc2] <;> rfl
   · simp [dataAccesses, cregReg_3, zero_extend, Sail.BitVec.zeroExtend, show s.reg 11#5 = BitVec.ofNat 64 a.out from ha1]
   · intro ev hev
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hev
@@ -2188,7 +2323,7 @@ private theorem eval_sd_li_ret_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
     rw [ha1]; exact hcr_out
   have hdisj' : ∀ i k, i < 50 → k < 8 → e.base + BitVec.ofNat 64 i ≠ s.reg 11 + BitVec.ofNat 64 k := by
     rw [ha1]; exact hdisj
-  obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, hram1, hmm1, hsm1, hpc1, hreg1⟩ :=
+  obtain ⟨m1, s1, hst1, _, _, hag1, hbd1, hld1, hram1, hmm1, hsm1, hpc1, hreg1⟩ :=
     step_c_sd_a3_a1 m s e.base e.canRead e.canWrite off hagree hboard hload hram hpc
       hoff4 heven hw_sd hout_win hout_mod8 hcw' hdisj'
   obtain ⟨s1', evs1, hevs1, hag1', hms1', htail1⟩ := fnRun_step_inv (by decide) hst1 hrun
@@ -2209,7 +2344,7 @@ private theorem eval_sd_li_ret_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
   have hs1'_sp : s1'.reg 2 = e.cpu.reg 2 := by rw [h1eq.2 2, hreg1 2, hsp]
   have hoff4_li : (off + 2) + 4 ≤ 52 := by rcases hoff with rfl | rfl <;> decide
   have heven_li : (off + 2) % 2 = 0 := by rcases hoff with rfl | rfl <;> decide
-  obtain ⟨m2, s2, hst2, hag2, hbd2, hld2, _, hmm2, hsm2, hpc2, ha0_2, hkeep2⟩ :=
+  obtain ⟨m2, s2, hst2, _, _, hag2, hbd2, hld2, _, hmm2, hsm2, hpc2, ha0_2, hkeep2⟩ :=
     step_c_li m1 s1 e.base e.canRead e.canWrite (off + 2) 0x4501#16 0#6 10#5 (by decide)
       hag1 hbd1 hld1 hram1 hpc1 hoff4_li heven_li hw_li (by decide) (dec_4501 m1 hbd1.bare)
   obtain ⟨s2', evs2, hevs2, hag2', hms2', htail2⟩ := fnRun_step_inv (by decide) hst2 htail1
@@ -2284,6 +2419,9 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       e.base + BitVec.ofNat 64 i ≠ BitVec.ofNat 64 a.out + BitVec.ofNat 64 k) :
     ∃ (mf : SailMachine) (sf : CPU) (evs : List Event),
       FnRun e.canRead m s mf sf evs ∧
+      RootWalk e.canRead 0 m s mf sf evs ∧
+      SystemRegistersAgree m mf ∧
+      evs.map Event.pc = loopPCs e.base (newtonCount nVal xNat yNat) ∧
       evs.length = 6 * newtonCount nVal xNat yNat + 4 ∧
       evs.flatMap Event.accesses = [{ write := true, address := BitVec.ofNat 64 a.out, bytes := 8 }] ∧
       (∀ ev ∈ evs, ev.sp = e.cpu.reg 2 ∧ ev.target = none) ∧
@@ -2301,13 +2439,13 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     rw [ha3, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx_lt64]
   have ha4_nat : (s.reg 14).toNat = yNat := by
     rw [ha4, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hy_lt64]
-  obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, hram1, hmm1, hsm1, hpc1, hreg1⟩ :=
+  obtain ⟨m1, s1, hst1, eq1, sys1, hag1, hbd1, hld1, hram1, hmm1, hsm1, hpc1, hreg1⟩ :=
     step_1a m s e.base e.canRead e.canWrite hagree hboard hload hram hpc
   have hms1 : MemStep e.canRead m m1 s s1 := memStep_of_eq hmm1 hsm1 hram1
   by_cases hlt : yNat < xNat
   · have hge_false : ¬ ((s.reg 13).toNat ≤ (s.reg 14).toNat) := by rw [ha3_nat, ha4_nat]; omega
     have hpc1' : s1.pc = e.base + 30#64 := by rw [hpc1]; split; { next h => exfalso; exact hge_false (by simpa using h) }; { rfl }
-    obtain ⟨m2, s2, hst2, hag2, hbd2, hld2, hram2, hmm2, hsm2, hpc2, ha3_2, hkeep2⟩ :=
+    obtain ⟨m2, s2, hst2, eq2, sys2, hag2, hbd2, hld2, hram2, hmm2, hsm2, hpc2, ha3_2, hkeep2⟩ :=
       step_c_mv m1 s1 e.base e.canRead e.canWrite 30 0x86ba#16 13#5 14#5 (by decide)
         hag1 hbd1 hld1 hram1 hpc1' (by decide) (by decide) lh_1e (by decide) (dec_86ba m1 hbd1.bare)
     have hms2 : MemStep e.canRead m1 m2 s1 s2 := memStep_of_eq hmm2 hsm2 hram2
@@ -2317,14 +2455,14 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       have := congrArg BitVec.toNat hz
       rw [ha3_2_val, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hy_lt64, show (0#64 : Addr).toNat = 0 from rfl] at this
       omega
-    obtain ⟨m3, s3, hst3, hag3, hbd3, hld3, hram3, hmm3, hsm3, hpc3, ha5_3, hkeep3⟩ :=
+    obtain ⟨m3, s3, hst3, eq3, sys3, hag3, hbd3, hld3, hram3, hmm3, hsm3, hpc3, ha5_3, hkeep3⟩ :=
       step_20 m2 s2 e.base e.canRead e.canWrite hag2 hbd2 hld2 hram2 hpc2 ha3_2_nz
     have hms3 : MemStep e.canRead m2 m3 s2 s3 := memStep_of_eq hmm3 hsm3 hram3
     have ha2_2 : s2.reg 12 = BitVec.ofNat 64 nVal := by rw [hkeep2 12 (by decide), hreg1 12, ha2]
     have ha5_3_val : s3.reg 15 = BitVec.ofNat 64 (nVal / yNat) := by
       rw [ha5_3, ha2_2, ha3_2_val, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : nVal < 2 ^ 64), Nat.mod_eq_of_lt hy_lt64]
-    obtain ⟨m4, s4, hst4, hag4, hbd4, hld4, hram4, hmm4, hsm4, hpc4, ha5_4, hkeep4⟩ :=
+    obtain ⟨m4, s4, hst4, eq4, sys4, hag4, hbd4, hld4, hram4, hmm4, hsm4, hpc4, ha5_4, hkeep4⟩ :=
       step_24 m3 s3 e.base e.canRead e.canWrite hag3 hbd3 hld3 hram3 hpc3
     have hms4 : MemStep e.canRead m3 m4 s3 s4 := memStep_of_eq hmm4 hsm4 hram4
     have ha3_3 : s3.reg 13 = BitVec.ofNat 64 yNat := by rw [hkeep3 13 (by decide), ha3_2_val]
@@ -2336,7 +2474,7 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : nVal / yNat < 2 ^ 64), Nat.mod_eq_of_lt hy_lt64,
         Nat.mod_eq_of_lt (by omega : nVal / yNat + yNat < 2 ^ 64)]
-    obtain ⟨m5, s5, hst5, hag5, hbd5, hld5, hram5, hmm5, hsm5, hpc5, ha4_5, hkeep5⟩ :=
+    obtain ⟨m5, s5, hst5, eq5, sys5, hag5, hbd5, hld5, hram5, hmm5, hsm5, hpc5, ha4_5, hkeep5⟩ :=
       step_26 m4 s4 e.base e.canRead e.canWrite hag4 hbd4 hld4 hram4 hpc4
     have hms5 : MemStep e.canRead m4 m5 s4 s5 := memStep_of_eq hmm5 hsm5 hram5
     have ha4_5_val : s5.reg 14 = BitVec.ofNat 64 (newtonStep nVal yNat) := by
@@ -2348,7 +2486,7 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       unfold newtonStep
       rw [show nVal / yNat + yNat = yNat + nVal / yNat from Nat.add_comm _ _,
         show (2 : Nat) ^ 1 = 2 from rfl, Nat.mod_eq_of_lt hlt_ns]
-    obtain ⟨m6, s6, hst6, hag6, hbd6, hld6, hram6, hmm6, hsm6, hpc6, hkeep6⟩ :=
+    obtain ⟨m6, s6, hst6, eq6, sys6, hag6, hbd6, hld6, hram6, hmm6, hsm6, hpc6, hkeep6⟩ :=
       step_2a m5 s5 e.base e.canRead e.canWrite hag5 hbd5 hld5 hram5 hpc5
     have hms6 : MemStep e.canRead m5 m6 s5 s6 := memStep_of_eq hmm6 hsm6 hram6
     have hy_next_lo : nVal.sqrt ≤ newtonStep nVal yNat := newtonStep_ge_sqrt nVal yNat hy_pos
@@ -2387,7 +2525,7 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       exact hpres r hr
     have hmem6 : ∀ p, s6.mem p = m0 p := by
       intro p; rw [hsm6, hsm5, hsm4, hsm3, hsm2, hsm1]; exact hmem p
-    obtain ⟨mf, sf, evs', htail, hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
+    obtain ⟨mf, sf, evs', htail, walk', system', pcs', hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
       ih yNat hlt m6 s6 (newtonStep nVal yNat) hag6 hbd6 hld6 hram6 hpc6
         hy_lo (by omega) hy_pos hy_next_lo hy_next_hi hy_next_pos (fun _ => Or.inl rfl)
         ha2_6 ha3_6 ha4_6 ha1_6 hra6 hra_eq6 hsp6 hpres6 hmem6
@@ -2405,7 +2543,18 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
             (.step (by decide) hst4 hag4 hms4
               (.step (by decide) hst5 hag5 hms5
                 (.step (by decide) hst6 hag6 hms6 htail)))))
-    refine ⟨mf, sf, _, hrun, ?_, ?_, ?_, hret', ha0', ?_⟩
+    refine ⟨mf, sf, _, hrun, ?_, ?_, ?_, ?_, ?_, ?_, hret', ha0', ?_⟩
+    · refine .step rfl rfl hst1 eq1 ⟨hag1,hram1⟩ ?_
+      refine .step rfl rfl hst2 eq2 ⟨hag2,hram2⟩ ?_
+      refine .step rfl rfl hst3 eq3 ⟨hag3,hram3⟩ ?_
+      refine .step rfl rfl hst4 eq4 ⟨hag4,hram4⟩ ?_
+      refine .step rfl rfl hst5 eq5 ⟨hag5,hram5⟩ ?_
+      refine .step rfl rfl hst6 eq6 ⟨hag6,hram6⟩ ?_
+      exact walk'
+    · exact sysRegs_trans sys1 (sysRegs_trans sys2 (sysRegs_trans sys3 (sysRegs_trans sys4 (sysRegs_trans sys5 (sysRegs_trans sys6 (system'))))))
+    · have hnc : newtonCount nVal xNat yNat = 1 + newtonCount nVal yNat (newtonStep nVal yNat) := by
+        rw [newtonCount]; split; { rfl }; { next h => exact False.elim (h hlt) }
+      simp only [List.map_cons,pcs',hpc,hpc1',hpc2,hpc3,hpc4,hpc5,hnc,Nat.add_comm 1,loopPCs] <;> rfl
     · simp only [List.length_cons, hlen']
       have hnc : newtonCount nVal xNat yNat = 1 + newtonCount nVal yNat (newtonStep nVal yNat) := by
         rw [newtonCount]; split; { rfl }; { next h => exact False.elim (h hlt) }
@@ -2435,14 +2584,19 @@ private theorem eval_loop (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     have hpres1 : ∀ r ∈ lp64dPreservedRegs, s1.reg (BitVec.ofNat 5 r) = e.cpu.reg (BitVec.ofNat 5 r) := by
       intro r hr; rw [hreg1 _]; exact hpres r hr
     have hmem1 : ∀ p, s1.mem p = m0 p := fun p => by rw [hsm1]; exact hmem p
-    obtain ⟨mf, sf, evs', htail, hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
+    obtain ⟨mf, sf, evs', htail, walk', system', pcs', hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
       eval_sd_li_ret e m0 a m1 s1 44 (Or.inr rfl) xNat hx_lt64 hag1 hbd1 hld1 hram1 hpc1'
         ha3_1 ha1_1 hra1 hra_eq1 hsp1 hpres1 hmem1 hout_align hout_fit hcr_out hcw_out hdisj
     have hrun : FnRun e.canRead m s mf sf
         ( { pc := s.pc, sp := s.reg 2, accesses := dataAccesses s (.Make_instruction_B (.BTYPE (18#13, .Regidx 13#5, .Regidx 14#5, .BGEU))), target := none }
         :: evs' ) :=
       .step (by decide) hst1 hag1 hms1 htail
-    refine ⟨mf, sf, _, hrun, ?_, ?_, ?_, hret', ha0', ?_⟩
+    refine ⟨mf, sf, _, hrun, ?_, ?_, ?_, ?_, ?_, ?_, hret', ha0', ?_⟩
+    · refine .step rfl rfl hst1 eq1 ⟨hag1,hram1⟩ ?_
+      exact walk'
+    · exact sysRegs_trans sys1 (system')
+    · have hnc : newtonCount nVal xNat yNat = 0 := by rw [newtonCount]; split; { next h => exact False.elim (hlt h) }; { rfl }
+      simp only [List.map_cons,hpc,hnc,pcs'] <;> rfl
     · simp only [List.length_cons, hlen']
       have hnc : newtonCount nVal xNat yNat = 0 := by rw [newtonCount]; split; { next h => exact False.elim (hlt h) }; { rfl }
       rw [hnc]
@@ -2508,7 +2662,7 @@ private theorem eval_loop_step_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
     rw [ha3, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx_lt64]
   have ha4_nat : (s.reg 14).toNat = yNat := by
     rw [ha4, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hy_lt64]
-  obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, hram1, hmm1, _, hpc1, hreg1⟩ :=
+  obtain ⟨m1, s1, hst1, eq1, sys1, hag1, hbd1, hld1, hram1, hmm1, _, hpc1, hreg1⟩ :=
     step_1a m s e.base e.canRead e.canWrite hagree hboard hload hram hpc
   obtain ⟨s1', evs1, hevs1, hag1', hms1', htail1⟩ := fnRun_step_inv (by decide) hst1 hrun
   have h1eq := registersAgree_unique hag1' hag1
@@ -2518,7 +2672,7 @@ private theorem eval_loop_step_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
   have hge_false : ¬ ((s.reg 13).toNat ≤ (s.reg 14).toNat) := by rw [ha3_nat, ha4_nat]; omega
   have hpc1' : s1.pc = e.base + 30#64 := by
     rw [hpc1]; split; { next h => exfalso; exact hge_false (by simpa using h) }; { rfl }
-  obtain ⟨m2, s2, hst2, hag2, hbd2, hld2, hram2, hmm2, _, hpc2, ha3_2, hkeep2⟩ :=
+  obtain ⟨m2, s2, hst2, eq2, sys2, hag2, hbd2, hld2, hram2, hmm2, _, hpc2, ha3_2, hkeep2⟩ :=
     step_c_mv m1 s1 e.base e.canRead e.canWrite 30 0x86ba#16 13#5 14#5 (by decide)
       hag1 hbd1 hld1 hram1 hpc1' (by decide) (by decide) lh_1e (by decide) (dec_86ba m1 hbd1.bare)
   obtain ⟨s2', evs2, hevs2, hag2', hms2', htail2⟩ := fnRun_step_inv (by decide) hst2 htail1
@@ -2530,7 +2684,7 @@ private theorem eval_loop_step_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
     have := congrArg BitVec.toNat hz
     rw [ha3_2_val, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hy_lt64, show (0#64 : Addr).toNat = 0 from rfl] at this
     omega
-  obtain ⟨m3, s3, hst3, hag3, hbd3, hld3, hram3, hmm3, _, hpc3, ha5_3, hkeep3⟩ :=
+  obtain ⟨m3, s3, hst3, eq3, sys3, hag3, hbd3, hld3, hram3, hmm3, _, hpc3, ha5_3, hkeep3⟩ :=
     step_20 m2 s2 e.base e.canRead e.canWrite hag2 hbd2 hld2 hram2 hpc2 ha3_2_nz
   obtain ⟨s3', evs3, hevs3, hag3', hms3', htail3⟩ := fnRun_step_inv (by decide) hst3 htail2
   have h3eq := registersAgree_unique hag3' hag3
@@ -2538,7 +2692,7 @@ private theorem eval_loop_step_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
   have ha5_3_val : s3.reg 15 = BitVec.ofNat 64 (nVal / yNat) := by
     rw [ha5_3, ha2_2, ha3_2_val, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : nVal < 2 ^ 64), Nat.mod_eq_of_lt hy_lt64]
-  obtain ⟨m4, s4, hst4, hag4, hbd4, hld4, hram4, hmm4, _, hpc4, ha5_4, hkeep4⟩ :=
+  obtain ⟨m4, s4, hst4, eq4, sys4, hag4, hbd4, hld4, hram4, hmm4, _, hpc4, ha5_4, hkeep4⟩ :=
     step_24 m3 s3 e.base e.canRead e.canWrite hag3 hbd3 hld3 hram3 hpc3
   obtain ⟨s4', evs4, hevs4, hag4', hms4', htail4⟩ := fnRun_step_inv (by decide) hst4 htail3
   have h4eq := registersAgree_unique hag4' hag4
@@ -2551,7 +2705,7 @@ private theorem eval_loop_step_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : nVal / yNat < 2 ^ 64), Nat.mod_eq_of_lt hy_lt64,
       Nat.mod_eq_of_lt (by omega : nVal / yNat + yNat < 2 ^ 64)]
-  obtain ⟨m5, s5, hst5, hag5, hbd5, hld5, hram5, hmm5, _, hpc5, ha4_5, hkeep5⟩ :=
+  obtain ⟨m5, s5, hst5, eq5, sys5, hag5, hbd5, hld5, hram5, hmm5, _, hpc5, ha4_5, hkeep5⟩ :=
     step_26 m4 s4 e.base e.canRead e.canWrite hag4 hbd4 hld4 hram4 hpc4
   obtain ⟨s5', evs5, hevs5, hag5', hms5', htail5⟩ := fnRun_step_inv (by decide) hst5 htail4
   have h5eq := registersAgree_unique hag5' hag5
@@ -2564,7 +2718,7 @@ private theorem eval_loop_step_det (e : Env) (m0 : Lantern.Reference.Memory) (a 
     unfold newtonStep
     rw [show nVal / yNat + yNat = yNat + nVal / yNat from Nat.add_comm _ _,
       show (2 : Nat) ^ 1 = 2 from rfl, Nat.mod_eq_of_lt hlt_ns]
-  obtain ⟨m6, s6, hst6, hag6, hbd6, hld6, _, hmm6, _, hpc6, hkeep6⟩ :=
+  obtain ⟨m6, s6, hst6, eq6, sys6, hag6, hbd6, hld6, _, hmm6, _, hpc6, hkeep6⟩ :=
     step_2a m5 s5 e.base e.canRead e.canWrite hag5 hbd5 hld5 hram5 hpc5
   obtain ⟨s6', evs6, hevs6, hag6', hms6', htail6⟩ := fnRun_step_inv (by decide) hst6 htail5
   have h6eq := registersAgree_unique hag6' hag6
@@ -2709,7 +2863,7 @@ private theorem eval_loop_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Arg
       rw [ha3, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx_lt64]
     have ha4_nat : (s.reg 14).toNat = yNat := by
       rw [ha4, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hy_lt64]
-    obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, _, hmm1, _, hpc1, hreg1⟩ :=
+    obtain ⟨m1, s1, hst1, _, _, hag1, hbd1, hld1, _, hmm1, _, hpc1, hreg1⟩ :=
       step_1a m s e.base e.canRead e.canWrite hagree hboard hload hram hpc
     obtain ⟨s1', evs1, hevs1, hag1', hms1', htail1⟩ := fnRun_step_inv (by decide) hst1 hrun
     have h1eq := registersAgree_unique hag1' hag1
@@ -2743,12 +2897,15 @@ private theorem eval_loop_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Arg
       have hnr : newtonRun nVal xNat yNat = xNat := by rw [newtonRun]; split; { next h => exact False.elim (hlt h) }; { rfl }
       rw [hnr]; exact hmem' p
 
-private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
+theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     (hfix : fixEnv e) (hadm : Contract.Admissible (argList a) (spec.stackBound .riscv64 m0 a)
       (spec.readable m0 a) (spec.writable m0 a) e m0)
     (hentry : spec.entry m0 a) :
     ∃ (f : Final) (evs : List Event),
       e.execRun e.sail e.cpu f.sail f.cpu evs ∧
+      RootWalk e.canRead 0 e.sail e.cpu f.sail f.cpu evs ∧
+      SystemRegistersAgree e.sail f.sail ∧
+      evs.map Event.pc = pcs e.base (u64At m0 a.n) ∧
       evs.length = (if u64At m0 a.n = 2 ^ 64 - 1 then 8
         else 6 + 6 * newtonCount (u64At m0 a.n) (u64At m0 a.n) ((u64At m0 a.n + 1) / 2) + 4) ∧
       evs.flatMap Event.accesses =
@@ -2781,7 +2938,7 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     rw [Nat.mod_eq_of_lt (by omega : a.n < 2 ^ 64)]; exact hn_align
   have hcr_n' : ∀ k < 8, e.canRead (e.cpu.reg 10 + BitVec.ofNat 64 k) 1 = true := by
     rw [ha0]; exact hcr_n
-  obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, hram1, _, hsm1, hpc1, ha2_1, hkeep1⟩ :=
+  obtain ⟨m1, s1, hst1, eq1, sys1, hag1, hbd1, hld1, hram1, _, hsm1, hpc1, ha2_1, hkeep1⟩ :=
     step_00 e.sail e.cpu e.base e.canRead e.canWrite hagree0 hboard0 hload0 hram0 hpc0
       hn_win hn_mod8 hcr_n'
   have hms1 : MemStep e.canRead e.sail m1 e.cpu s1 := memStep_of_eq ‹_› hsm1 hram1
@@ -2793,14 +2950,14 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     apply BitVec.eq_of_toNat_eq
     have hn8 : a.n + 8 ≤ 2 ^ 64 := hn_fit
     rw [read64_eq_u64At m0 a.n hn8, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u64At_lt m0 a.n)]
-  obtain ⟨m2, s2, hst2, hag2, hbd2, hld2, hram2, hmm2, hsm2, hpc2, ha3_2, hkeep2⟩ :=
+  obtain ⟨m2, s2, hst2, eq2, sys2, hag2, hbd2, hld2, hram2, hmm2, hsm2, hpc2, ha3_2, hkeep2⟩ :=
     step_c_li m1 s1 e.base e.canRead e.canWrite 2 0x56fd#16 0x3f#6 13#5 (by decide)
       hag1 hbd1 hld1 hram1 hpc1 (by decide) (by decide) lh_02 (by decide) (dec_56fd m1 hbd1.bare)
   have hms2 : MemStep e.canRead m1 m2 s1 s2 := memStep_of_eq hmm2 hsm2 hram2
   have ha3_2_val : s2.reg 13 = 0xffffffffffffffff#64 := by rw [show (13 : Reg) = 13#5 from rfl, ha3_2]; rfl
   have ha2_2 : s2.reg 12 = BitVec.ofNat 64 (u64At m0 a.n) := by
     rw [hkeep2 12 (by decide), ha2_1_val]
-  obtain ⟨m3, s3, hst3, hag3, hbd3, hld3, hram3, hmm3, hsm3, hpc3, hkeep3⟩ :=
+  obtain ⟨m3, s3, hst3, eq3, sys3, hag3, hbd3, hld3, hram3, hmm3, hsm3, hpc3, hkeep3⟩ :=
     step_04 m2 s2 e.base e.canRead e.canWrite hag2 hbd2 hld2 hram2 hpc2
   have hms3 : MemStep e.canRead m2 m3 s2 s3 := memStep_of_eq hmm3 hsm3 hram3
   have hn_lt64 := u64At_lt m0 a.n
@@ -2816,11 +2973,11 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
   by_cases hmax : u64At m0 a.n = 2 ^ 64 - 1
   · have hne_false : ¬ (s2.reg 12 ≠ s2.reg 13) := by rw [hmax_iff]; exact not_not_intro hmax
     have hpc3' : s3.pc = e.base + 8#64 := by rw [hpc3]; split; { next h => exfalso; exact hne_false (by simpa using h) }; { rfl }
-    obtain ⟨m4, s4, hst4, hag4, hbd4, hld4, hram4, hmm4, hsm4, hpc4, ha3_4, hkeep4⟩ :=
+    obtain ⟨m4, s4, hst4, eq4, sys4, hag4, hbd4, hld4, hram4, hmm4, hsm4, hpc4, ha3_4, hkeep4⟩ :=
       step_c_li m3 s3 e.base e.canRead e.canWrite 8 0x56fd#16 0x3f#6 13#5 (by decide)
         hag3 hbd3 hld3 hram3 hpc3' (by decide) (by decide) lh_08 (by decide) (dec_56fd m3 hbd3.bare)
     have hms4 : MemStep e.canRead m3 m4 s3 s4 := memStep_of_eq hmm4 hsm4 hram4
-    obtain ⟨m5, s5, hst5, hag5, hbd5, hld5, hram5, hmm5, hsm5, hpc5, ha3_5, hkeep5⟩ :=
+    obtain ⟨m5, s5, hst5, eq5, sys5, hag5, hbd5, hld5, hram5, hmm5, hsm5, hpc5, ha3_5, hkeep5⟩ :=
       step_c_srli m4 s4 e.base e.canRead e.canWrite 10 0x9281#16 32#6 ⟨5#3⟩ 13#5 (by decide) creg5_eq
         hag4 hbd4 hld4 hram4 hpc4 (by decide) (by decide) lh_0a (by decide) (dec_9281 m4 hbd4.bare)
     have hms5 : MemStep e.canRead m4 m5 s4 s5 := memStep_of_eq hmm5 hsm5 hram5
@@ -2843,7 +3000,7 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       rw [hkeep5 _ hne13, hkeep4 _ hne13, hkeep3 _, hkeep2 _ hne13, hkeep1 _ hne12]
     have hmem5 : ∀ p, s5.mem p = m0 p := fun p => by
       rw [hsm5, hsm4, hsm3, hsm2, hsm1]; exact hadm.memory p
-    obtain ⟨mf, sf, evs', htail, hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
+    obtain ⟨mf, sf, evs', htail, walk', system', pcs', hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
       eval_sd_li_ret e m0 a m5 s5 12 (Or.inl rfl) (ref (2 ^ 64 - 1)) (ref_lt _ (by decide))
         hag5 hbd5 hld5 hram5 hpc5 ha3_5_val ha1_5 hra5 hra_eq5 hsp5 hpres5' hmem5
         hout_align hout_fit hcr_out hcw_out hdisj
@@ -2865,8 +3022,16 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
         :: { pc := s2.pc, sp := s2.reg 2, accesses := dataAccesses s2 (.Make_instruction_B (.BTYPE (14#13, .Regidx 13#5, .Regidx 12#5, .BNE))), target := none }
         :: { pc := s3.pc, sp := s3.reg 2, accesses := dataAccesses s3 (.Make_instruction_C (.C_LI (0x3f#6, .Regidx 13#5))), target := none }
         :: { pc := s4.pc, sp := s4.reg 2, accesses := dataAccesses s4 (.Make_instruction_C (.C_SRLI (32#6, ⟨5#3⟩))), target := none }
-        :: evs' ), ?_, ?_, ?_, ?_, hret', ha0', ?_, ?_⟩
+        :: evs' ), ?_, ?_, ?_, ?_, ?_, ?_, ?_, hret', ha0', ?_, ?_⟩
     · rw [hexec]; exact hrun
+    · refine .step rfl rfl hst1 eq1 ⟨hag1,hram1⟩ ?_
+      refine .step rfl rfl hst2 eq2 ⟨hag2,hram2⟩ ?_
+      refine .step rfl rfl hst3 eq3 ⟨hag3,hram3⟩ ?_
+      refine .step rfl rfl hst4 eq4 ⟨hag4,hram4⟩ ?_
+      refine .step rfl rfl hst5 eq5 ⟨hag5,hram5⟩ ?_
+      exact walk'
+    · exact sysRegs_trans sys1 (sysRegs_trans sys2 (sysRegs_trans sys3 (sysRegs_trans sys4 (sysRegs_trans sys5 (system')))))
+    · simp only [List.map_cons,pcs',hpc0,hpc1,hpc2,hpc3',hpc4,pcs,ite_eq_left hmax,BitVec.add_zero] <;> rfl
     · simp only [List.length_cons, hlen', hmax, ↓reduceIte]
     · simp only [List.flatMap_cons, dataAccesses, cregReg_2, zero_extend, Sail.BitVec.zeroExtend,
         show e.cpu.reg 10#5 = BitVec.ofNat 64 a.n from ha0]
@@ -2898,13 +3063,13 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
   · have hn_lt : u64At m0 a.n < 2 ^ 64 - 1 := by omega
     have hne_true : s2.reg 12 ≠ s2.reg 13 := by rw [hmax_iff]; exact hmax
     have hpc3' : s3.pc = e.base + 18#64 := by rw [hpc3]; split; { rfl }; { next h => exfalso; exact h (by simpa using hne_true) }
-    obtain ⟨m4, s4, hst4, hag4, hbd4, hld4, hram4, hmm4, hsm4, hpc4, ha3_4, hkeep4⟩ :=
+    obtain ⟨m4, s4, hst4, eq4, sys4, hag4, hbd4, hld4, hram4, hmm4, hsm4, hpc4, ha3_4, hkeep4⟩ :=
       step_c_mv m3 s3 e.base e.canRead e.canWrite 18 0x86b2#16 13#5 12#5 (by decide)
         hag3 hbd3 hld3 hram3 hpc3' (by decide) (by decide) lh_12 (by decide) (dec_86b2 m3 hbd3.bare)
     have hms4 : MemStep e.canRead m3 m4 s3 s4 := memStep_of_eq hmm4 hsm4 hram4
     have ha2_3 : s3.reg 12 = BitVec.ofNat 64 (u64At m0 a.n) := by rw [hkeep3 12, ha2_2]
     have ha3_4_val : s4.reg 13 = BitVec.ofNat 64 (u64At m0 a.n) := by rw [show (13 : Reg) = 13#5 from rfl, ha3_4, show (12#5 : Reg) = 12 from rfl, ha2_3]
-    obtain ⟨m5, s5, hst5, hag5, hbd5, hld5, hram5, hmm5, hsm5, hpc5, ha4_5, hkeep5⟩ :=
+    obtain ⟨m5, s5, hst5, eq5, sys5, hag5, hbd5, hld5, hram5, hmm5, hsm5, hpc5, ha4_5, hkeep5⟩ :=
       step_14 m4 s4 e.base e.canRead e.canWrite hag4 hbd4 hld4 hram4 hpc4
     have hms5 : MemStep e.canRead m4 m5 s4 s5 := memStep_of_eq hmm5 hsm5 hram5
     have ha2_4 : s4.reg 12 = BitVec.ofNat 64 (u64At m0 a.n) := by rw [hkeep4 12 (by decide), ha2_3]
@@ -2914,7 +3079,7 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : u64At m0 a.n < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : u64At m0 a.n + 1 < 2 ^ 64)]
-    obtain ⟨m6, s6, hst6, hag6, hbd6, hld6, hram6, hmm6, hsm6, hpc6, ha4_6, hkeep6⟩ :=
+    obtain ⟨m6, s6, hst6, eq6, sys6, hag6, hbd6, hld6, hram6, hmm6, hsm6, hpc6, ha4_6, hkeep6⟩ :=
       step_c_srli m5 s5 e.base e.canRead e.canWrite 24 0x8305#16 1#6 ⟨6#3⟩ 14#5 (by decide) creg6_eq
         hag5 hbd5 hld5 hram5 hpc5 (by decide) (by decide) lh_18 (by decide) (dec_8305 m5 hbd5.bare)
     have hms6 : MemStep e.canRead m5 m6 s5 s6 := memStep_of_eq hmm6 hsm6 hram6
@@ -2949,7 +3114,7 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
     · -- Wait: when n = 0, xNat = 0 and yNat = 0, so bgeu at 0x1a exits immediately (yNat = xNat = 0)!
       have ha3_0 : s6.reg 13 = BitVec.ofNat 64 0 := by rw [ha3_6, hn0]
       have ha4_0 : s6.reg 14 = BitVec.ofNat 64 0 := by rw [ha4_6_val, hn0]
-      obtain ⟨m7, s7, hst7, hag7, hbd7, hld7, hram7, hmm7, hsm7, hpc7, hreg7⟩ :=
+      obtain ⟨m7, s7, hst7, eq7, sys7, hag7, hbd7, hld7, hram7, hmm7, hsm7, hpc7, hreg7⟩ :=
         step_1a m6 s6 e.base e.canRead e.canWrite hag6 hbd6 hld6 hram6 hpc6
       have hms7 : MemStep e.canRead m6 m7 s6 s7 := memStep_of_eq hmm7 hsm7 hram7
       have hge0 : (s6.reg 13).toNat ≤ (s6.reg 14).toNat := by rw [ha3_0, ha4_0]; decide
@@ -2962,7 +3127,7 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
       have hpres7 : ∀ r ∈ lp64dPreservedRegs, s7.reg (BitVec.ofNat 5 r) = e.cpu.reg (BitVec.ofNat 5 r) := by
         intro r hr; rw [hreg7 _]; exact hpres6 r hr
       have hmem7 : ∀ p, s7.mem p = m0 p := fun p => by rw [hsm7]; exact hmem6 p
-      obtain ⟨mf, sf, evs', htail, hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
+      obtain ⟨mf, sf, evs', htail, walk', system', pcs', hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
         eval_sd_li_ret e m0 a m7 s7 44 (Or.inr rfl) 0 (by decide) hag7 hbd7 hld7 hram7 hpc7'
           ha3_7 ha1_7 hra7 hra_eq7 hsp7 hpres7 hmem7 hout_align hout_fit hcr_out hcw_out hdisj
       have hrun : FnRun e.canRead e.sail e.cpu mf sf
@@ -2989,8 +3154,20 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
           :: { pc := s4.pc, sp := s4.reg 2, accesses := dataAccesses s4 (.Make_instruction_I (.ITYPE (1#12, .Regidx 12#5, .Regidx 14#5, .ADDI))), target := none }
           :: { pc := s5.pc, sp := s5.reg 2, accesses := dataAccesses s5 (.Make_instruction_C (.C_SRLI (1#6, ⟨6#3⟩))), target := none }
           :: { pc := s6.pc, sp := s6.reg 2, accesses := dataAccesses s6 (.Make_instruction_B (.BTYPE (18#13, .Regidx 13#5, .Regidx 14#5, .BGEU))), target := none }
-          :: evs' ), ?_, ?_, ?_, ?_, hret', ha0', ?_, ?_⟩
+          :: evs' ), ?_, ?_, ?_, ?_, ?_, ?_, ?_, hret', ha0', ?_, ?_⟩
       · rw [hexec]; exact hrun
+      · refine .step rfl rfl hst1 eq1 ⟨hag1,hram1⟩ ?_
+        refine .step rfl rfl hst2 eq2 ⟨hag2,hram2⟩ ?_
+        refine .step rfl rfl hst3 eq3 ⟨hag3,hram3⟩ ?_
+        refine .step rfl rfl hst4 eq4 ⟨hag4,hram4⟩ ?_
+        refine .step rfl rfl hst5 eq5 ⟨hag5,hram5⟩ ?_
+        refine .step rfl rfl hst6 eq6 ⟨hag6,hram6⟩ ?_
+        refine .step rfl rfl hst7 eq7 ⟨hag7,hram7⟩ ?_
+        exact walk'
+      · exact sysRegs_trans sys1 (sysRegs_trans sys2 (sysRegs_trans sys3 (sysRegs_trans sys4 (sysRegs_trans sys5 (sysRegs_trans sys6 (sysRegs_trans sys7 (system')))))))
+      · have hnc0 : newtonCount 0 0 ((0 + 1) / 2) = 0 := by rw [newtonCount]; split; { next h => exfalso; revert h; decide }; { rfl }
+        simp only [List.map_cons,pcs',hpc0,hpc1,hpc2,hpc3',hpc4,hpc5,hpc6,pcs,ite_eq_right hmax,BitVec.add_zero]
+        rw [hn0,hnc0] <;> rfl
       · have hnc0 : newtonCount 0 0 ((0 + 1) / 2) = 0 := by rw [newtonCount]; split; { next h => exfalso; revert h; decide }; { rfl }
         have h0ne : (0 = 2 ^ 64 - 1) = False := by decide
         simp only [List.length_cons, hlen', hn0, hnc0, h0ne, ↓reduceIte]
@@ -3026,7 +3203,7 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
             Nat.mod_eq_of_lt ha_lt, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by unfold Fits at hout_fit; omega)]
         rw [hpn]; exact ⟨by omega, by omega⟩
     · have hn1 : 1 ≤ u64At m0 a.n := by omega
-      obtain ⟨mf, sf, evs', htail, hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
+      obtain ⟨mf, sf, evs', htail, walk', system', pcs', hlen', hacc', hevs', hret', ha0', hmem'⟩ :=
         eval_loop e m0 a (u64At m0 a.n) hn_lt m6 s6 (u64At m0 a.n) ((u64At m0 a.n + 1) / 2)
           hag6 hbd6 hld6 hram6 hpc6 (sqrt_le_self _) (Nat.le_refl _) hn1
           (sqrt_le_succ_div_two _) (Nat.le_refl _) (by omega) (fun _ => Or.inr ⟨rfl, rfl⟩)
@@ -3053,8 +3230,17 @@ private theorem eval_entry (e : Env) (m0 : Lantern.Reference.Memory) (a : Args)
           :: { pc := s3.pc, sp := s3.reg 2, accesses := dataAccesses s3 (.Make_instruction_C (.C_MV (.Regidx 13#5, .Regidx 12#5))), target := none }
           :: { pc := s4.pc, sp := s4.reg 2, accesses := dataAccesses s4 (.Make_instruction_I (.ITYPE (1#12, .Regidx 12#5, .Regidx 14#5, .ADDI))), target := none }
           :: { pc := s5.pc, sp := s5.reg 2, accesses := dataAccesses s5 (.Make_instruction_C (.C_SRLI (1#6, ⟨6#3⟩))), target := none }
-          :: evs' ), ?_, ?_, ?_, ?_, hret', ha0', ?_, ?_⟩
+          :: evs' ), ?_, ?_, ?_, ?_, ?_, ?_, ?_, hret', ha0', ?_, ?_⟩
       · rw [hexec]; exact hrun
+      · refine .step rfl rfl hst1 eq1 ⟨hag1,hram1⟩ ?_
+        refine .step rfl rfl hst2 eq2 ⟨hag2,hram2⟩ ?_
+        refine .step rfl rfl hst3 eq3 ⟨hag3,hram3⟩ ?_
+        refine .step rfl rfl hst4 eq4 ⟨hag4,hram4⟩ ?_
+        refine .step rfl rfl hst5 eq5 ⟨hag5,hram5⟩ ?_
+        refine .step rfl rfl hst6 eq6 ⟨hag6,hram6⟩ ?_
+        exact walk'
+      · exact sysRegs_trans sys1 (sysRegs_trans sys2 (sysRegs_trans sys3 (sysRegs_trans sys4 (sysRegs_trans sys5 (sysRegs_trans sys6 (system'))))))
+      · simp only [List.map_cons,pcs',hpc0,hpc1,hpc2,hpc3',hpc4,hpc5,pcs,ite_eq_right hmax,BitVec.add_zero] <;> rfl
       · have hmax_f : (u64At m0 a.n = 2 ^ 64 - 1) = False := propext ⟨fun h => hmax h, False.elim⟩
         simp only [List.length_cons, hlen', hmax_f, ↓reduceIte]; omega
       · simp only [List.flatMap_cons, dataAccesses, cregReg_2, zero_extend, Sail.BitVec.zeroExtend,
@@ -3128,7 +3314,7 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
     rw [Nat.mod_eq_of_lt (by omega : a.n < 2 ^ 64)]; exact hn_align
   have hcr_n' : ∀ k < 8, e.canRead (e.cpu.reg 10 + BitVec.ofNat 64 k) 1 = true := by
     rw [ha0]; exact hcr_n
-  obtain ⟨m1, s1, hst1, hag1, hbd1, hld1, hram1, hmm1, _, hpc1, ha2_1, hkeep1⟩ :=
+  obtain ⟨m1, s1, hst1, _, _, hag1, hbd1, hld1, hram1, hmm1, _, hpc1, ha2_1, hkeep1⟩ :=
     step_00 e.sail e.cpu e.base e.canRead e.canWrite hagree0 hboard0 hload0 hram0 hpc0
       hn_win hn_mod8 hcr_n'
   obtain ⟨s1', evs1, hevs1, hag1', hms1', htail1⟩ := fnRun_step_inv (by decide) hst1 hrun
@@ -3142,7 +3328,7 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
     rw [hm_c]
     apply BitVec.eq_of_toNat_eq
     rw [read64_eq_u64At m0 a.n hn_fit, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u64At_lt m0 a.n)]
-  obtain ⟨m2, s2, hst2, hag2, hbd2, hld2, hram2, hmm2, _, hpc2, ha3_2, hkeep2⟩ :=
+  obtain ⟨m2, s2, hst2, _, _, hag2, hbd2, hld2, hram2, hmm2, _, hpc2, ha3_2, hkeep2⟩ :=
     step_c_li m1 s1 e.base e.canRead e.canWrite 2 0x56fd#16 0x3f#6 13#5 (by decide)
       hag1 hbd1 hld1 hram1 hpc1 (by decide) (by decide) lh_02 (by decide) (dec_56fd m1 hbd1.bare)
   obtain ⟨s2', evs2, hevs2, hag2', hms2', htail2⟩ := fnRun_step_inv (by decide) hst2 htail1
@@ -3150,7 +3336,7 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
   have ha3_2_val : s2.reg 13 = 0xffffffffffffffff#64 := by rw [show (13 : Reg) = 13#5 from rfl, ha3_2]; rfl
   have ha2_2 : s2.reg 12 = BitVec.ofNat 64 (u64At m0 a.n) := by
     rw [hkeep2 12 (by decide), ha2_1_val]
-  obtain ⟨m3, s3, hst3, hag3, hbd3, hld3, hram3, hmm3, _, hpc3, hkeep3⟩ :=
+  obtain ⟨m3, s3, hst3, _, _, hag3, hbd3, hld3, hram3, hmm3, _, hpc3, hkeep3⟩ :=
     step_04 m2 s2 e.base e.canRead e.canWrite hag2 hbd2 hld2 hram2 hpc2
   obtain ⟨s3', evs3, hevs3, hag3', hms3', htail3⟩ := fnRun_step_inv (by decide) hst3 htail2
   have h3eq := registersAgree_unique hag3' hag3
@@ -3167,12 +3353,12 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
   by_cases hmax : u64At m0 a.n = 2 ^ 64 - 1
   · have hne_false : ¬ (s2.reg 12 ≠ s2.reg 13) := by rw [hmax_iff]; exact not_not_intro hmax
     have hpc3' : s3.pc = e.base + 8#64 := by rw [hpc3]; split; { next h => exfalso; exact hne_false (by simpa using h) }; { rfl }
-    obtain ⟨m4, s4, hst4, hag4, hbd4, hld4, hram4, hmm4, _, hpc4, ha3_4, hkeep4⟩ :=
+    obtain ⟨m4, s4, hst4, _, _, hag4, hbd4, hld4, hram4, hmm4, _, hpc4, ha3_4, hkeep4⟩ :=
       step_c_li m3 s3 e.base e.canRead e.canWrite 8 0x56fd#16 0x3f#6 13#5 (by decide)
         hag3 hbd3 hld3 hram3 hpc3' (by decide) (by decide) lh_08 (by decide) (dec_56fd m3 hbd3.bare)
     obtain ⟨s4', evs4, hevs4, hag4', hms4', htail4⟩ := fnRun_step_inv (by decide) hst4 htail3
     have h4eq := registersAgree_unique hag4' hag4
-    obtain ⟨m5, s5, hst5, hag5, hbd5, hld5, _, hmm5, _, hpc5, ha3_5, hkeep5⟩ :=
+    obtain ⟨m5, s5, hst5, _, _, hag5, hbd5, hld5, _, hmm5, _, hpc5, ha3_5, hkeep5⟩ :=
       step_c_srli m4 s4 e.base e.canRead e.canWrite 10 0x9281#16 32#6 ⟨5#3⟩ 13#5 (by decide) creg5_eq
         hag4 hbd4 hld4 hram4 hpc4 (by decide) (by decide) lh_0a (by decide) (dec_9281 m4 hbd4.bare)
     obtain ⟨s5', evs5, hevs5, hag5', hms5', htail5⟩ := fnRun_step_inv (by decide) hst5 htail4
@@ -3246,14 +3432,14 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
   · have hn_lt : u64At m0 a.n < 2 ^ 64 - 1 := by omega
     have hne_true : s2.reg 12 ≠ s2.reg 13 := by rw [hmax_iff]; exact hmax
     have hpc3' : s3.pc = e.base + 18#64 := by rw [hpc3]; split; { rfl }; { next h => exfalso; exact h (by simpa using hne_true) }
-    obtain ⟨m4, s4, hst4, hag4, hbd4, hld4, hram4, hmm4, _, hpc4, ha3_4, hkeep4⟩ :=
+    obtain ⟨m4, s4, hst4, _, _, hag4, hbd4, hld4, hram4, hmm4, _, hpc4, ha3_4, hkeep4⟩ :=
       step_c_mv m3 s3 e.base e.canRead e.canWrite 18 0x86b2#16 13#5 12#5 (by decide)
         hag3 hbd3 hld3 hram3 hpc3' (by decide) (by decide) lh_12 (by decide) (dec_86b2 m3 hbd3.bare)
     obtain ⟨s4', evs4, hevs4, hag4', hms4', htail4⟩ := fnRun_step_inv (by decide) hst4 htail3
     have h4eq := registersAgree_unique hag4' hag4
     have ha2_3 : s3.reg 12 = BitVec.ofNat 64 (u64At m0 a.n) := by rw [hkeep3 12, ha2_2]
     have ha3_4_val : s4.reg 13 = BitVec.ofNat 64 (u64At m0 a.n) := by rw [show (13 : Reg) = 13#5 from rfl, ha3_4, show (12#5 : Reg) = 12 from rfl, ha2_3]
-    obtain ⟨m5, s5, hst5, hag5, hbd5, hld5, hram5, hmm5, _, hpc5, ha4_5, hkeep5⟩ :=
+    obtain ⟨m5, s5, hst5, _, _, hag5, hbd5, hld5, hram5, hmm5, _, hpc5, ha4_5, hkeep5⟩ :=
       step_14 m4 s4 e.base e.canRead e.canWrite hag4 hbd4 hld4 hram4 hpc4
     obtain ⟨s5', evs5, hevs5, hag5', hms5', htail5⟩ := fnRun_step_inv (by decide) hst5 htail4
     have h5eq := registersAgree_unique hag5' hag5
@@ -3264,7 +3450,7 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : u64At m0 a.n < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : u64At m0 a.n + 1 < 2 ^ 64)]
-    obtain ⟨m6, s6, hst6, hag6, hbd6, hld6, _, hmm6, _, hpc6, ha4_6, hkeep6⟩ :=
+    obtain ⟨m6, s6, hst6, _, _, hag6, hbd6, hld6, _, hmm6, _, hpc6, ha4_6, hkeep6⟩ :=
       step_c_srli m5 s5 e.base e.canRead e.canWrite 24 0x8305#16 1#6 ⟨6#3⟩ 14#5 (by decide) creg6_eq
         hag5 hbd5 hld5 hram5 hpc5 (by decide) (by decide) lh_18 (by decide) (dec_8305 m5 hbd5.bare)
     obtain ⟨s6', evs6, hevs6, hag6', hms6', htail6⟩ := fnRun_step_inv (by decide) hst6 htail5
@@ -3307,7 +3493,7 @@ private theorem eval_entry_det (e : Env) (m0 : Lantern.Reference.Memory) (a : Ar
     by_cases hn0 : u64At m0 a.n = 0
     · have ha3_0 : s6'.reg 13 = BitVec.ofNat 64 0 := by rw [ha3_6', hn0]
       have ha4_0 : s6'.reg 14 = BitVec.ofNat 64 0 := by rw [ha4_6', hn0]
-      obtain ⟨m7, s7, hst7, hag7, hbd7, hld7, _, hmm7, _, hpc7, hreg7⟩ :=
+      obtain ⟨m7, s7, hst7, _, _, hag7, hbd7, hld7, _, hmm7, _, hpc7, hreg7⟩ :=
         step_1a m6 s6' e.base e.canRead e.canWrite hag6' hbd6 hld6 hms6'.2 hpc6'
       obtain ⟨s7', evs7, hevs7, hag7', hms7', htail7⟩ := fnRun_step_inv (by decide) hst7 htail6
       have h7eq := registersAgree_unique hag7' hag7
@@ -3488,6 +3674,62 @@ theorem equal : spec.Equal .riscv64 stepBound machine := by
       stack := by simp [Contract.project, hstack]
       steps := by simp [Contract.project]; exact hsteps
       effects := rfl }
+
+private theorem samePCs {cr : Addr → Nat → Bool} {m u : SailMachine}
+    {s f : CPU} {xs : List Event} (h : FnRun cr m s u f xs)
+    {v : SailMachine} {t g : CPU} {ys : List Event}
+    (h' : FnRun cr m t v g ys) (pc : s.pc = t.pc) :
+    xs.map Event.pc = ys.map Event.pc := by
+  induction h generalizing t ys with
+  | ret hr st _ _ =>
+    obtain ⟨_,rfl,_,_⟩ := fnRun_ret_inv hr st h'
+    simp only [List.map_cons,List.map_nil,pc]
+  | step hn st ag _ _ ih =>
+    obtain ⟨_,_,rfl,ag',_,tail⟩ := fnRun_step_inv hn st h'
+    have eq := Option.some.inj (ag.pc.symm.trans ag'.pc)
+    simp only [List.map_cons,pc,ih tail eq]
+
+def controlExecution (e : Contract.Env) (f : Contract.Final) (pcs : List (BitVec 64)) : Prop :=
+  ∃ tr, e.execRun e.sail e.cpu f.sail f.cpu tr ∧ pcs = tr.map Event.pc
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      spec.entry m a → spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, spec.readable m a p → ¬spec.secret m a p → m p = n p) →
+      controlExecution e f xs → controlExecution d g ys → xs = ys := by
+  intro e1 e2 m1 m2 a f1 f2 x y hent1 hent2 ⟨hfix1, hadm1⟩ ⟨hfix2, hadm2⟩ hsp hpub hex1 hex2
+  obtain ⟨evs1,hr1,rfl⟩ := hex1
+  obtain ⟨evs2,hr2,rfl⟩ := hex2
+  obtain ⟨_,_,hrun1,_,_,pc1,_⟩ := eval_entry e1 m1 a hfix1 hadm1 hent1
+  obtain ⟨_,_,hrun2,_,_,pc2,_⟩ := eval_entry e2 m2 a hfix2 hadm2 hent2
+  rw [hfix1.2.2.2.2.2.2] at hrun1 hr1
+  rw [hfix2.2.2.2.2.2.2] at hrun2 hr2
+  have hu64_eq : u64At m1 a.n = u64At m2 a.n := by
+    rcases hent1 with ⟨_, _, hn_fit, _, _⟩
+    unfold u64At
+    simp only [readLE]
+    have hbyte : ∀ k < 8, m1 (addr (a.n + k)) = m2 (addr (a.n + k)) := by
+      intro k hk
+      apply hpub
+      · unfold spec; unfold Fits at hn_fit
+        simp only [Lantern.Contract.bytes, Within, addr]
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : a.n + k < 2 ^ 64)]
+        exact ⟨by omega, by omega⟩
+      · unfold spec; simp
+    have hb : ∀ k < 8, (byteAt m1 (a.n + k)).toNat = (byteAt m2 (a.n + k)).toNat := by
+      intro k hk; simp only [byteAt, hbyte k hk]
+    rw [show a.n + 1 + 1 = a.n + 2 from rfl,
+        show a.n + 2 + 1 = a.n + 3 from rfl,
+        show a.n + 3 + 1 = a.n + 4 from rfl,
+        show a.n + 4 + 1 = a.n + 5 from rfl,
+        show a.n + 5 + 1 = a.n + 6 from rfl,
+        show a.n + 6 + 1 = a.n + 7 from rfl,
+        show (byteAt m1 a.n).toNat = (byteAt m2 a.n).toNat from hb 0 (by decide),
+        hb 1 (by decide), hb 2 (by decide), hb 3 (by decide),
+        hb 4 (by decide), hb 5 (by decide), hb 6 (by decide), hb 7 (by decide)]
+  rw [← samePCs hrun1 hr1 rfl,← samePCs hrun2 hr2 rfl,pc1,pc2,hu64_eq,hsp.1]
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e1 e2 m1 m2 a f1 f2 r1 r2 hent1 hent2 ⟨hfix1, hadm1⟩ ⟨hfix2, hadm2⟩ hsp hpub hex1 hex2
@@ -3955,6 +4197,15 @@ theorem publicTrace : Lantern.Reference.IntegerSquareroot.spec.PublicTrace machi
 theorem nonVacuity :
     ∃ e m a, Lantern.Reference.IntegerSquareroot.spec.entry m a ∧ machine.admissible e m a :=
   Lantern.Proofs.RISCV64.lantern_integer_squareroot.nonVacuity
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Lantern.Reference.IntegerSquareroot.Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      Lantern.Reference.IntegerSquareroot.spec.entry m a → Lantern.Reference.IntegerSquareroot.spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, Lantern.Reference.IntegerSquareroot.spec.readable m a p → ¬Lantern.Reference.IntegerSquareroot.spec.secret m a p → m p = n p) →
+      Lantern.Proofs.RISCV64.lantern_integer_squareroot.controlExecution e f xs → Lantern.Proofs.RISCV64.lantern_integer_squareroot.controlExecution d g ys → xs = ys :=
+  Lantern.Proofs.RISCV64.lantern_integer_squareroot.controlTrace
 
 end Lantern.RISCV64.lantern_integer_squareroot
 end

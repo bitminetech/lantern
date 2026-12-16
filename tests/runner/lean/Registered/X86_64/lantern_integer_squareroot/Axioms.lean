@@ -9,7 +9,8 @@ run_cmd do
   let names := #[
       ``Lantern.X86_64.lantern_integer_squareroot.equal,
       ``Lantern.X86_64.lantern_integer_squareroot.publicTrace,
-      ``Lantern.X86_64.lantern_integer_squareroot.nonVacuity]
+      ``Lantern.X86_64.lantern_integer_squareroot.nonVacuity,
+      ``Lantern.X86_64.lantern_integer_squareroot.controlTrace]
   for name in names do
     let axioms ← collectAxioms name
     let forbidden := axioms.filter fun a => !allowed.contains a

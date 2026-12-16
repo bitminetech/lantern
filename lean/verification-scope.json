@@ -899,6 +899,7 @@
           "machine": "Lantern.X86_64.lantern_integer_squareroot.machine",
           "public_trace": "Lantern.X86_64.lantern_integer_squareroot.publicTrace",
           "non_vacuity": "Lantern.X86_64.lantern_integer_squareroot.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_integer_squareroot.controlTrace",
           "modules": [
             "LanternProofs.X86_64.lantern_integer_squareroot.Equal"
           ]
@@ -909,6 +910,7 @@
           "machine": "Lantern.ARM64.lantern_integer_squareroot.machine",
           "public_trace": "Lantern.ARM64.lantern_integer_squareroot.publicTrace",
           "non_vacuity": "Lantern.ARM64.lantern_integer_squareroot.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_integer_squareroot.controlTrace",
           "modules": [
             "LanternProofs.ARM64.lantern_integer_squareroot.Equal"
           ]
@@ -919,6 +921,7 @@
           "machine": "Lantern.RISCV64.lantern_integer_squareroot.machine",
           "public_trace": "Lantern.RISCV64.lantern_integer_squareroot.publicTrace",
           "non_vacuity": "Lantern.RISCV64.lantern_integer_squareroot.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_integer_squareroot.controlTrace",
           "modules": [
             "LanternProofs.RISCV64.lantern_integer_squareroot.Equal"
           ]

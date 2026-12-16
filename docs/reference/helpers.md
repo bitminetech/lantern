@@ -116,9 +116,11 @@ lantern_integer_squareroot(n, out) -> status
 
 ### Proofs
 
-- x86-64: `Lantern.X86_64.lantern_integer_squareroot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.X86_64.lantern_integer_squareroot.Equal`).
-- ARM64: `Lantern.ARM64.lantern_integer_squareroot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.ARM64.lantern_integer_squareroot.Equal`).
-- RISC-V: `Lantern.RISCV64.lantern_integer_squareroot.equal`, `publicTrace`, `nonVacuity` (`LanternProofs.RISCV64.lantern_integer_squareroot.Equal`).
+The proofs cover the maximum input separately. For every other input they trace each Newton iteration, including the final comparison. The public input determines the full sequence of instruction addresses.
+
+- The [x86-64 statements](../../tests/runner/lean/Registered/X86_64/lantern_integer_squareroot/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/X86_64/lantern_integer_squareroot/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with a bound of 652 instructions.
+- The [ARM64 statements](../../tests/runner/lean/Registered/ARM64/lantern_integer_squareroot/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/ARM64/lantern_integer_squareroot/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with a bound of 459 instructions.
+- The [RISC-V statements](../../tests/runner/lean/Registered/RISCV64/lantern_integer_squareroot/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/RISCV64/lantern_integer_squareroot/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with a bound of 394 instructions.
 
 ## Function `lantern_saturating_sub`
 

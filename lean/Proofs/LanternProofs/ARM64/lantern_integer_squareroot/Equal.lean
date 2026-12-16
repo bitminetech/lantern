@@ -25,7 +25,7 @@ def stepBound (_m : Lantern.Reference.Memory) (_a : Args) : Nat := 459
 
 def callTarget (i : Arm64.Instr) (s : Arm64.State) : Option (BitVec 64) :=
   match i with
-  | .bl imm => some (s.pc + (imm.signExtend 64 <<< 2))
+  | .bl imm => some (s.pc + imm)
   | .blr rn => some (s.readReg64 rn)
   | _ => none
 
@@ -536,6 +536,23 @@ private theorem evalBitfield_ubfm_1_63 (dst src : BitVec 64) :
     evalBitfield .W64 .UBFM dst src 1 63 = src >>> 1 := by
   simp [evalBitfield, show (Arm64.BitfieldOp.UBFM == Arm64.BitfieldOp.UBFM) = true from rfl]
 
+
+def flatEvent (e : Env) (i : Nat) (xs : List DataAccess := []) : Event :=
+  ⟨e.base + BitVec.ofNat 64 (4*i),e.state.sp,xs,none⟩
+
+def finalEvents (e : Env) (a : Args) (i : Nat) : List Event :=
+  [flatEvent e i [⟨true,addr a.out,8⟩],flatEvent e (i+1),flatEvent e (i+2)]
+
+def loopEvents (e : Env) (a : Args) : Nat → List Event
+  | 0 => [flatEvent e 10,flatEvent e 11] ++ finalEvents e a 17
+  | n+1 => [flatEvent e 10,flatEvent e 11,flatEvent e 12,flatEvent e 13,
+      flatEvent e 14,flatEvent e 15,flatEvent e 16] ++ loopEvents e a n
+
+def rootEvents (e : Env) (a : Args) (n : Nat) : List Event :=
+  [flatEvent e 0 [⟨false,addr a.n,8⟩],flatEvent e 1,flatEvent e 2] ++
+  if n = 2^64-1 then [flatEvent e 3] ++ finalEvents e a 4
+  else [flatEvent e 7,flatEvent e 8,flatEvent e 9] ++ loopEvents e a (newtonCount n n ((n+1)/2))
+
 private theorem eval_str_ret (e : Env) (s : Arm64.State) (a : Args) (resVal : BitVec 64)
     (offStr : Nat) (hoff_lt : offStr + 2 < 20)
     (himg : e.prog.base = e.base ∧
@@ -559,6 +576,7 @@ private theorem eval_str_ret (e : Env) (s : Arm64.State) (a : Args) (resVal : Bi
     (hapartOut : ∀ p, Within a.out 8 p → ¬image e p) :
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 s f evs ∧
+      evs = finalEvents e a offStr ∧
       evs.length = 3 ∧
       dataBytes e false evs = [] ∧
       dataBytes e true evs =
@@ -657,7 +675,8 @@ private theorem eval_str_ret (e : Env) (s : Arm64.State) (a : Args) (resVal : Bi
     rw [hmk]; simp [mkEv, inst5, Lantern.Models.ARM64.dataAccesses, callTarget, hs1_sp]
   have hev2 : e.mkEvent inst6 s2 = Event.mk s2.pc e.state.sp [] none := by
     rw [hmk]; simp [mkEv, inst6, Lantern.Models.ARM64.dataAccesses, callTarget, hs2_sp]
-  refine ⟨f, evs, hwalk, rfl, ?_, ?_, ?_, ?_, hf_mem, hf_pc, hf_sp, hf_saved, hf_x18, hf_x0⟩
+  refine ⟨f, evs, hwalk, ?_, rfl, ?_, ?_, ?_, ?_, hf_mem, hf_pc, hf_sp, hf_saved, hf_x18, hf_x0⟩
+  · simp only [evs,hev0,hev1,hev2,hpc,hs1_pc,hs2_pc]; rfl
   · simp [dataBytes, evs, hev0, hev1, hev2]
   · simp [dataBytes, evs, hev0, hev1, hev2]
   · simp [calls, evs, hev0, hev1, hev2]
@@ -692,6 +711,7 @@ private theorem eval_loop (e : Env) (a : Args) (n : BitVec 64)
     (hy_pos : y.toNat < x.toNat → 1 ≤ y.toNat) :
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 s f evs ∧
+      evs = loopEvents e a (newtonCount n.toNat x.toNat y.toNat) ∧
       evs.length = 5 + 7 * newtonCount n.toNat x.toNat y.toNat ∧
       dataBytes e false evs = [] ∧
       dataBytes e true evs =
@@ -912,7 +932,7 @@ private theorem eval_loop (e : Env) (a : Args) (n : BitVec 64)
       intro _
       have hn_nz : n.toNat ≠ 0 := fun h => by have := hn0_zero h; omega
       exact Nat.le_trans (sqrt_pos_of_pos (Nat.pos_of_ne_zero hn_nz)) hy'_lo
-    obtain ⟨f, evs_rest, hwalk_rest, hlen_rest, hdr_rest, hdw_rest, hcalls_rest, hstk_rest,
+    obtain ⟨f, evs_rest, hwalk_rest, events_rest, hlen_rest, hdr_rest, hdw_rest, hcalls_rest, hstk_rest,
       hmem_rest, hpc_rest, hsp_rest, hsaved_rest, hx18_rest, hx0_rest⟩ :=
       eval_loop e a n himg htb hmk hn_lt hfitOut hapartOut y.toNat s7 y y' rfl
         hs7_run hs7_loaded hs7_mem_eq hs7_pc hs7_sp hs7_x1 hs7_x2 hs7_x3 hs7_x4
@@ -947,7 +967,8 @@ private theorem eval_loop (e : Env) (a : Args) (n : BitVec 64)
     have hrun_eq : newtonRun n.toNat x.toNat y.toNat = newtonRun n.toNat y.toNat y'.toNat := by
       conv => lhs; unfold newtonRun
       simp only [hlt, ↓reduceDIte, hy'_nat]
-    refine ⟨f, evs7 ++ evs_rest, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, hpc_rest, hsp_rest, hsaved_rest, hx18_rest, hx0_rest⟩
+    refine ⟨f, evs7 ++ evs_rest, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpc_rest, hsp_rest, hsaved_rest, hx18_rest, hx0_rest⟩
+    · simp only [events_rest,evs7,hev10,hev11,hev12,hev13,hev14,hev15,hev16,hpc,hs1_pc,hs2_pc,hs3_pc,hs4_pc,hs5_pc,hs6_pc,hcount_eq,Nat.add_comm 1,loopEvents] <;> rfl
     · simp only [List.length_append, hlen_rest, hcount_eq]; change 7 + (5 + 7 * _) = _; omega
     · simp only [dataBytes, evs7, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
         hev10, hev11, hev12, hev13, hev14, hev15, hev16, List.append_nil, List.filter_append]
@@ -980,7 +1001,7 @@ private theorem eval_loop (e : Env) (a : Args) (n : BitVec 64)
     have hs2_loaded : e.prog.CodeLoaded s2.mem := hs2_mem ▸ hlod
     have hs2_saved : ∀ k, 19 ≤ k → k ≤ 29 → s2.readReg64 (argReg k) = e.state.readReg64 (argReg k) := fun k hk1 hk2 => by
       rw [hs2_reg]; exact hsaved k hk1 hk2
-    obtain ⟨f, evs_ep, hwalk_ep, hlen_ep, hdr_ep, hdw_ep, hcalls_ep, hstk_ep,
+    obtain ⟨f, evs_ep, hwalk_ep, events_ep, hlen_ep, hdr_ep, hdw_ep, hcalls_ep, hstk_ep,
       hmem_ep, hpc_ep, hsp_ep, hsaved_ep, hx18_ep, hx0_ep⟩ :=
       eval_str_ret e s2 a x 17 (by omega) himg htb hmk rfl rfl rfl
         hs2_run hs2_loaded hs2_pc hs2_sp (by rw [hs2_reg, hx1]) (by rw [hs2_reg, hx3])
@@ -998,7 +1019,8 @@ private theorem eval_loop (e : Env) (a : Args) (n : BitVec 64)
       unfold newtonRun; rw [dite_eq_right (fun h => absurd h hlt)]
     have hbv_x : BitVec.ofNat 64 (newtonRun n.toNat x.toNat y.toNat) = x := by
       rw [hrun0]; simp
-    refine ⟨f, evs2 ++ evs_ep, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, hpc_ep, hsp_ep, hsaved_ep, hx18_ep, hx0_ep⟩
+    refine ⟨f, evs2 ++ evs_ep, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpc_ep, hsp_ep, hsaved_ep, hx18_ep, hx0_ep⟩
+    · simp only [events_ep,evs2,hev10,hev11,hpc,hs1_pc,hcount0,loopEvents] <;> rfl
     · simp only [List.length_append, hlen_ep, hcount0]; rfl
     · simp only [dataBytes, evs2, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
         hev10, hev11, List.append_nil, List.filter_append]
@@ -1018,10 +1040,11 @@ decreasing_by exact Nat.lt_of_lt_of_eq hlt hx_eq
 
 /-! ## Top-level execution proof -/
 
-private theorem exec_run {e : Env} {m : Lantern.Reference.Memory} {a : Args}
+theorem exec_run {e : Env} {m : Lantern.Reference.Memory} {a : Args}
     (ent : spec.entry m a) (adm : machine.admissible e m a) :
     ∃ f evs,
       DWalk e.prog e.mkEvent 0 e.state f evs ∧
+      evs = rootEvents e a (u64At m a.n) ∧
       evs.length ≤ 459 ∧
       evs.length = (if u64At m a.n = 2 ^ 64 - 1 then 7 else 11 + 7 * newtonCount (u64At m a.n) (u64At m a.n) ((u64At m a.n + 1) / 2)) ∧
       dataBytes e false evs =
@@ -1185,7 +1208,7 @@ private theorem exec_run {e : Env} {m : Lantern.Reference.Memory} {a : Args}
       rw [hs4_ne 18#5 (by decide), hs3_reg, hs2_reg, hs1_ne 18#5 (by decide)]
     have hs4_x30 : s4.readReg64 (.gpr 30#5) = ret e := by
       rw [hs4_ne 30#5 (by decide), hs3_reg, hs2_reg, hs1_ne 30#5 (by decide)]; rfl
-    obtain ⟨f, evs_ep, hwalk_ep, hlen_ep, hdr_ep, hdw_ep, hcalls_ep, hstk_ep,
+    obtain ⟨f, evs_ep, hwalk_ep, events_ep, hlen_ep, hdr_ep, hdw_ep, hcalls_ep, hstk_ep,
       hmem_ep, hpc_ep, hsp_ep, hsaved_ep, hx18_ep, hx0_ep⟩ :=
       eval_str_ret e s4 a 0xffffffff#64 4 (by omega) himg htb hmk rfl rfl rfl
         hs4_run hs4_loaded hs4_pc hs4_sp hs4_x1 hs4_x3 hs4_saved hs4_x18 hs4_x30
@@ -1199,7 +1222,8 @@ private theorem exec_run {e : Env} {m : Lantern.Reference.Memory} {a : Args}
     have hev3 : e.mkEvent inst3 s3 = Event.mk s3.pc e.state.sp [] none := by
       rw [hmk]; simp [mkEv, inst3, Lantern.Models.ARM64.dataAccesses, callTarget, hs3_sp]
     have hmax_bv' : BitVec.ofNat 64 (ref (u64At m a.n)) = 0xffffffff#64 := by rw [hmax, ref_max]
-    refine ⟨f, evs4 ++ evs_ep, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpc_ep, hsp_ep, hsaved_ep, hx18_ep, hx0_ep⟩
+    refine ⟨f, evs4 ++ evs_ep, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpc_ep, hsp_ep, hsaved_ep, hx18_ep, hx0_ep⟩
+    · simp only [events_ep,evs4,hev0,hev1,hev2,hev3,hpc0,hs1_pc,hs2_pc,hs3_pc,rootEvents,ite_eq_left hmax] <;> rfl
     · simp [evs4, hlen_ep]
     · simp [evs4, hlen_ep, hmax]
     · simp only [dataBytes, evs4, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
@@ -1346,7 +1370,7 @@ private theorem exec_run {e : Env} {m : Lantern.Reference.Memory} {a : Args}
     have hy0_lo : nVal.toNat.sqrt ≤ y0.toNat := by rw [hy0_nat]; exact sqrt_le_succ_div_two nVal.toNat
     have hy0_hi : y0.toNat ≤ 2 ^ 63 - 1 := by rw [hy0_nat]; omega
     have hy0_pos : y0.toNat < nVal.toNat → 1 ≤ y0.toNat := by intro hlt0; rw [hy0_nat] at hlt0 ⊢; omega
-    obtain ⟨f, evs_loop, hwalk_loop, hlen_loop, hdr_loop, hdw_loop, hcalls_loop, hstk_loop,
+    obtain ⟨f, evs_loop, hwalk_loop, events_loop, hlen_loop, hdr_loop, hdw_loop, hcalls_loop, hstk_loop,
       hmem_loop, hpc_loop, hsp_loop, hsaved_loop, hx18_loop, hx0_loop⟩ :=
       eval_loop e a nVal himg htb hmk hn_lt hfitOut (fun p hp => hadm.dataApart p hp)
         nVal.toNat s6 nVal y0 rfl hs6_run hs6_loaded hs6_mem hs6_pc hs6_sp hs6_x1 hs6_x2 hs6_x3 hs6_x4'
@@ -1372,7 +1396,8 @@ private theorem exec_run {e : Env} {m : Lantern.Reference.Memory} {a : Args}
     have href_eq : BitVec.ofNat 64 (newtonRun nVal.toNat nVal.toNat y0.toNat) =
         BitVec.ofNat 64 (ref (u64At m a.n)) := by
       rw [hy0_nat, newtonRun_eq_sqrt, hnVal_nat, ref_eq_sqrt _ (by rw [← hnVal_nat]; exact nVal.isLt)]
-    refine ⟨f, evs6 ++ evs_loop, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpc_loop, hsp_loop, hsaved_loop, hx18_loop, hx0_loop⟩
+    refine ⟨f, evs6 ++ evs_loop, hwalk, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpc_loop, hsp_loop, hsaved_loop, hx18_loop, hx0_loop⟩
+    · simp only [events_loop,evs6,hev0,hev1,hev2,hev3,hev4,hev5,hpc0,hs1_pc,hs2_pc,hs3_pc,hs4_pc,hs5_pc,rootEvents,ite_eq_right hmax,hy0_nat,hnVal_nat] <;> rfl
     · simp only [List.length_append, hlen_loop]; exact hbound
     · simp only [List.length_append, hlen_loop, hy0_nat, hnVal_nat, hmax, ↓reduceIte]
       change 6 + (5 + 7 * _) = _; omega
@@ -1407,7 +1432,7 @@ private theorem within_of_mem_addresses {base : Nat} (hfit : Fits base 8) :
 
 theorem equal : spec.Equal .arm64 stepBound machine := by
   intro e m a ent adm
-  obtain ⟨f, evs, hwalk, hbound, _, hdr, hdw, hcalls, hstk, hmem, hpc, hsp, hsaved, hx18, hx0⟩ :=
+  obtain ⟨f, evs, hwalk, _, hbound, _, hdr, hdw, hcalls, hstk, hmem, hpc, hsp, hsaved, hx18, hx0⟩ :=
     exec_run ent adm
   refine ⟨⟨f, project e f evs, ⟨evs, hwalk, rfl⟩⟩, ?_⟩
   intro f' run hexec
@@ -1476,11 +1501,41 @@ private theorem u64At_eq_of_readable {m1 m2 : Lantern.Reference.Memory} {a : Arg
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Fits at hfit; omega)]
   omega
 
+private theorem rootEvents_agree {e d : Env} (a : Args) (n : Nat)
+    (hb : e.base = d.base) (hs : e.state.sp = d.state.sp) : rootEvents e a n = rootEvents d a n := by
+  have same : ∀ k, loopEvents e a k = loopEvents d a k := by
+    intro k
+    induction k with
+    | zero => simp only [loopEvents, finalEvents, flatEvent,hb,hs]
+    | succ k ih => simp only [loopEvents,flatEvent,hb,hs,ih]
+  simp only [rootEvents,finalEvents,flatEvent,hb,hs,same]
+
+def controlExecution (e : Env) (f : Arm64.State) (pcs : List (BitVec 64)) : Prop :=
+  ∃ tr, DWalk e.prog e.mkEvent 0 e.state f tr ∧ pcs = tr.map Event.pc
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      spec.entry m a → spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, spec.readable m a p → ¬spec.secret m a p → m p = n p) →
+      controlExecution e f xs → controlExecution d g ys → xs = ys := by
+  intro (e1 : Env) (e2 : Env) m1 m2 a f1 f2 x y ent1 ent2 adm1 adm2 hpub hmem hexec1 hexec2
+  obtain ⟨_, _, hwalk1, events1, _⟩ := exec_run ent1 adm1
+  obtain ⟨_, _, hwalk2, events2, _⟩ := exec_run ent2 adm2
+  rcases hexec1 with ⟨_, hevs1, rfl⟩
+  rcases hexec2 with ⟨_, hevs2, rfl⟩
+  obtain ⟨rfl,rfl⟩ := DWalk.unique hwalk1 hevs1
+  obtain ⟨rfl,rfl⟩ := DWalk.unique hwalk2 hevs2
+  have hn : u64At m1 a.n = u64At m2 a.n :=
+    u64At_eq_of_readable ent1.2.2.1 (fun p hp => hmem p hp False.elim)
+  rw [events1,events2,hn,rootEvents_agree a _ hpub.1 hpub.2.2.2.2.2.1]
+
 theorem publicTrace : spec.PublicTrace machine := by
   intro (e1 : Env) (e2 : Env) m1 m2 a (f1 : Arm64.State) (f2 : Arm64.State) r1 r2 ent1 ent2 adm1 adm2 hpub hmem hexec1 hexec2
-  obtain ⟨f1', evs1, hwalk1, _, hlen1, hdr1, hdw1, hcalls1, hstk1, _, _, _, _, _, _⟩ :=
+  obtain ⟨f1', evs1, hwalk1, _, _, hlen1, hdr1, hdw1, hcalls1, hstk1, _, _, _, _, _, _⟩ :=
     exec_run ent1 adm1
-  obtain ⟨f2', evs2, hwalk2, _, hlen2, hdr2, hdw2, hcalls2, hstk2, _, _, _, _, _, _⟩ :=
+  obtain ⟨f2', evs2, hwalk2, _, _, hlen2, hdr2, hdw2, hcalls2, hstk2, _, _, _, _, _, _⟩ :=
     exec_run ent2 adm2
   rcases hexec1 with ⟨evs1', hevs1', rfl⟩
   rcases hexec2 with ⟨evs2', hevs2', rfl⟩

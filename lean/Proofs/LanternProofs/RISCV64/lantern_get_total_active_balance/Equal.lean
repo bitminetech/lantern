@@ -1176,6 +1176,29 @@ def cpuStep (s : CPU) : instruction → CPU
       { s with pc := if s.reg 7#5 ≠ 0#64 then s.pc + imm13.signExtend 64 else (cpuAdvance s 4).pc }
   | .Make_instruction_S (.STORE (0#12, .Regidx 5#5, .Regidx 9#5, 8)) =>
       { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 9#5) (s.reg 5#5) }
+  -- Base reward and the Newton square-root loop.
+  | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 4#3, 2#8)) =>
+      cpuPut (cpuAdvance s 2) 12#5 (s.reg 2#5 + 8#64)
+  | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 2#3, 2#8)) =>
+      cpuPut (cpuAdvance s 2) 10#5 (s.reg 2#5 + 8#64)
+  | .Make_instruction_C (.C_ADDI4SPN (.Cregidx 3#3, 4#8)) =>
+      cpuPut (cpuAdvance s 2) 11#5 (s.reg 2#5 + 16#64)
+  | .Make_instruction_C (.C_SLLI (15#6, .Regidx 6#5)) =>
+      cpuPut (cpuAdvance s 2) 6#5 (s.reg 6#5 <<< 15)
+  | .Make_instruction_D (.DIV (.Regidx 5#5, .Regidx 6#5, .Regidx 6#5, true)) =>
+      cpuPut (cpuAdvance s 4) 6#5 (if s.reg 5#5 = 0#64 then 0xffffffffffffffff#64 else
+        BitVec.ofNat 64 ((s.reg 6#5).toNat / (s.reg 5#5).toNat))
+  | .Make_instruction_S (.STORE (0#12, .Regidx 6#5, .Regidx 7#5, 8)) =>
+      { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 7#5) (s.reg 6#5) }
+  | .Make_instruction_B (.BTYPE (14#13, .Regidx 13#5, .Regidx 12#5, .BNE)) =>
+      { s with pc := if s.reg 12#5 ≠ s.reg 13#5 then s.pc + 14#64 else s.pc + 4#64 }
+  | .Make_instruction_D (.DIV (.Regidx 13#5, .Regidx 12#5, .Regidx 15#5, true)) =>
+      cpuPut (cpuAdvance s 4) 15#5 (if s.reg 13#5 = 0#64 then 0xffffffffffffffff#64 else
+        BitVec.ofNat 64 ((s.reg 12#5).toNat / (s.reg 13#5).toNat))
+  | .Make_instruction_S (.SHIFTIOP (1#6, .Regidx 15#5, .Regidx 14#5, .SRLI)) =>
+      cpuPut (cpuAdvance s 4) 14#5 (s.reg 15#5 >>> 1)
+  | .Make_instruction_C (.C_J 0x7f8#11) =>
+      { s with pc := s.pc + (-16#21 : BitVec 21).signExtend 64 }
   | i => _root_.Lantern.RISCV64.lantern_compute_epoch_at_slot.stepCPU i s
 
 def isCall : instruction → Bool
