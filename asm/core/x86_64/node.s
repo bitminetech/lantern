@@ -15,6 +15,25 @@
 .error "Node_columns and NodePeer_custody hold 128 columns"
 .endif
 
+/* tmp is a 16-byte output. Retry consumes both words directly.
+ * The other callers test whether the combined missing mask is zero. */
+.macro NODE_COLUMNS_LOOKUP tmp, flag
+    mov     %rdi, %rsi
+    mov     Node_blobs(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     Node_blobs(%rbx), %rdx
+    lea     \tmp(%rsp), %rcx
+    call    lantern_node_columns_held
+    mov     \tmp(%rsp), %r9
+    mov     (\tmp + 8)(%rsp), %rsi
+    .if \flag
+    mov     %r9, %rax
+    or      %rsi, %rax
+    sete    %al
+    movzbl  %al, %eax
+    .endif
+.endm
+
 /* Reuse 64 bytes of caller workspace for the 56-byte query and output.
  * Resolve a nonzero row number against the borrowed NodeBlob array. */
 .macro NODE_BLOB_LOOKUP tmp
@@ -1836,7 +1855,7 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
     cmpq    $0, NodeBlock_blobs(%r13)
     je      1f
     mov     (L + 16)(%rsp), %rdi
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP L, 1
     test    %rax, %rax
     jnz     1f
     movq    $0, NodeBlock_data_available(%r13)
@@ -4999,42 +5018,54 @@ LOCAL_FUNCTION lantern_node_column_count
     ret
 END_FUNCTION lantern_node_column_count
 
-/*
- * rax = 1 when the node holds a NODE_BLOB_VALID entry of the root at rdi for each column it
- * samples, else 0; r9 and rsi = the columns it samples and lacks, below 64 and from 64. A leaf;
- * uses rcx, rdx, rsi, r8, r9, r11, xmm0-xmm2.
- */
+/* Return the two words of the node's sample mask missing valid sidecars.
+ * Inputs are the NodeBlob array, block root and Node slice starting at Node_blobs. */
 LOCAL_FUNCTION lantern_node_columns_held
     UNWIND_END_PROLOGUE
-    PART    %rdx, %r8, %rbx, Node_blobs
-    xor     %r9d, %r9d                      # a bit for each column held: r9 below 64, rsi from 64
-    xor     %esi, %esi
-1:  test    %r8, %r8
-    jz      3f
-    cmpq    $NODE_BLOB_VALID, NodeBlob_status(%rdx)
-    jne     2f
-    mov     NodeBlob_index(%rdx), %rcx
-    cmp     $128, %rcx
+    mov     %rcx, %r11
+    xor     %eax, %eax
+    xor     %r10d, %r10d
+    xor     %r9d, %r9d
+1:  cmp     8(%rdx), %rax
     jae     2f
-    NE32    %rdx, %rdi, 2f
+    mov     (%rdi), %rcx
+    xor     (%rsi), %rcx
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %rcx
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %rcx
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %rcx
+    mov     NodeBlob_status(%rdi), %r8
+    xor     $NODE_BLOB_VALID, %r8
+    or      %r8, %rcx
+    mov     NodeBlob_index(%rdi), %rcx
+    mov     $-1, %r8
+    cmovne  %r8, %rcx
+    xor     %r8d, %r8d
     cmp     $64, %rcx
-    jae     21f
-    bts     %rcx, %r9
-    jmp     2f
-21: bts     %rcx, %rsi
-2:  add     $NodeBlob__mem, %rdx
-    dec     %r8
+    setb    %r8b
+    shl     %cl, %r8
+    or      %r8, %r10
+    sub     $64, %rcx
+    xor     %r8d, %r8d
+    cmp     $64, %rcx
+    setb    %r8b
+    shl     %cl, %r8
+    or      %r8, %r9
+    add     $NodeBlob__mem, %rdi
+    add     $1, %rax
     jmp     1b
-3:  mov     Node_columns(%rbx), %rax        # each sampled column held
-    not     %r9
-    and     %rax, %r9
-    mov     (Node_columns + 8)(%rbx), %rcx
-    not     %rsi
-    and     %rcx, %rsi
-    mov     %r9, %rax
-    or      %rsi, %rax
-    sete    %al
-    movzbl  %al, %eax
+2:  xor     $-1, %r10
+    xor     $-1, %r9
+    and     (Node_columns - Node_blobs)(%rdx), %r10
+    and     (Node_columns - Node_blobs + 8)(%rdx), %r9
+    mov     %r10, (%r11)
+    mov     %r9, 8(%r11)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_columns_held
 
@@ -5327,7 +5358,7 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     cmp     S8(%rsp), %rax
     jb      5f
     mov     %r13, %rdi
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP L, 1
     test    %rax, %rax
     jz      4b
 5:  xor     %eax, %eax
@@ -5385,16 +5416,16 @@ LOCAL_FUNCTION lantern_node_blob_added
     jmp     9f
 1:  cmpq    $NODE_ENVELOPE_BLOBS, NodeBlock_envelope_status(%rdx)
     jne     9f
-    mov     %rax, 8(%rsp)
-    mov     %rdx, 16(%rsp)
+    mov     %rax, 16(%rsp)
+    mov     %rdx, 24(%rsp)
     mov     (%rsp), %rdi
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP 0, 1
     test    %rax, %rax
     jz      9f
-    mov     16(%rsp), %rdx
+    mov     24(%rsp), %rdx
     movq    $1, NodeBlock_data_available(%rdx)
     movq    $NODE_ENVELOPE_WAITING, NodeBlock_envelope_status(%rdx)
-    mov     8(%rsp), %rdi
+    mov     16(%rsp), %rdi
     call    lantern_node_envelope_go
 9:  UNFRAME 32
 END_FUNCTION lantern_node_blob_added
@@ -11230,7 +11261,7 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     cmp     S8(%rsp), %rax
     jae     71f
     mov     %r12, %rdi
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP (L + 16), 0
     or      %r9, L(%rsp)
     or      %rsi, (L + 8)(%rsp)
 71: add     $NodeBlock__mem, %r12
@@ -11448,7 +11479,7 @@ LOCAL_FUNCTION lantern_node_envelope_response
     cmpq    $0, NodeBlock_blobs(%r13)
     je      2f
     mov     %r13, %rdi                      # the root
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP L, 1
     test    %rax, %rax
     jnz     2f
     movq    $0, NodeBlock_data_available(%r13)

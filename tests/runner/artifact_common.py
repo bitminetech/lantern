@@ -2231,6 +2231,15 @@ def verify_isa_artifacts(isa, build_dir=None, only_fn=None, root=ROOT):
                             if binding["name"] == fn_name]
                 record.setdefault("linked_bodies", {})[target] = len(bindings)
                 record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
+        if fn_name == "lantern_node_columns_held":
+            from check_node_columns_held_linked import check_target
+
+            for target in targets:
+                linked = check_target(build_dir / target, target, _find_llvm_nm())
+                bindings = [binding for row in linked for binding in row["bindings"]
+                            if binding["name"] == fn_name]
+                record.setdefault("linked_bodies", {})[target] = len(bindings)
+                record.setdefault("linked_calls", {})[target] = sum(len(binding["calls"]) for binding in bindings)
         if fn_name == "lantern_record_room":
             from check_record_room_linked import check_target
 

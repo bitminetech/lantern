@@ -165,6 +165,7 @@ import LanternModels.X86_64.lantern_node_blob_heldImage
 import LanternModels.X86_64.lantern_node_blobs_heldImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_column_countImage
+import LanternModels.X86_64.lantern_node_columns_heldImage
 import LanternModels.X86_64.lantern_node_custodyImage
 import LanternModels.X86_64.lantern_node_db_appendImage
 import LanternModels.X86_64.lantern_node_db_envelopeImage
@@ -526,6 +527,7 @@ import LanternProofs.X86_64.NextForkEpoch
 import LanternProofs.X86_64.NodeBlobHeld
 import LanternProofs.X86_64.NodeBlobsHeld
 import LanternProofs.X86_64.NodeColumnCount
+import LanternProofs.X86_64.NodeColumnsHeld
 import LanternProofs.X86_64.NodeCustody
 import LanternProofs.X86_64.NodeDbAppend
 import LanternProofs.X86_64.NodeDbEnvelope.Audit
@@ -1114,6 +1116,7 @@ import LanternProofs.X86_64.lantern_node_builders.Facts
 import LanternProofs.X86_64.lantern_node_builders.Placement
 import LanternProofs.X86_64.lantern_node_builders.Replay
 import LanternProofs.X86_64.lantern_node_column_count.Equal
+import LanternProofs.X86_64.lantern_node_columns_held.Equal
 import LanternProofs.X86_64.lantern_node_custody.Equal
 import LanternProofs.X86_64.lantern_node_db_append.Equal
 import LanternProofs.X86_64.lantern_node_db_envelope.Equal

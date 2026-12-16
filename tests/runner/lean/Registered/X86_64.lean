@@ -498,6 +498,8 @@ import Registered.X86_64.lantern_node_db_envelope.Statement
 import Registered.X86_64.lantern_node_db_envelope.Axioms
 import Registered.X86_64.lantern_node_blob_held.Statement
 import Registered.X86_64.lantern_node_blob_held.Axioms
+import Registered.X86_64.lantern_node_columns_held.Statement
+import Registered.X86_64.lantern_node_columns_held.Axioms
 import Registered.X86_64.lantern_app_space.Statement
 import Registered.X86_64.lantern_app_space.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement

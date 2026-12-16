@@ -3,6 +3,23 @@
  */
 
 .set NODE_ROOT_ENTRY, 120               /* lantern_node_step: a flag, then the root of a BLOCK event, its bid's NODE_BID_BYTES and commitments' count (gloas) */
+/* tmp is a 16-byte output. Retry consumes both words directly.
+ * The other callers test whether the combined missing mask is zero. */
+.macro NODE_COLUMNS_LOOKUP tmp, flag
+    mov     x1, x0
+    ldr     x0, [x19, #Node_blobs]
+    add     x0, x19, x0
+    add     x2, x19, #Node_blobs
+    add     x3, sp, #\tmp
+    bl      lantern_node_columns_held
+    ldp     x11, x17, [sp, #\tmp]
+    .if \flag
+    orr     x0, x11, x17
+    cmp     x0, #0
+    cset    x0, eq
+    .endif
+.endm
+
 /* Reuse 64 bytes of caller workspace for the 56-byte query and output.
  * Resolve a nonzero row number against the borrowed NodeBlob array. */
 .macro NODE_BLOB_LOOKUP tmp
@@ -1825,7 +1842,7 @@ END_FUNCTION lantern_node_envelope_event
  * bytes, x26 their length, x27 the root.
  */
 LOCAL_FUNCTION lantern_node_envelope_gossip
-    ENTER 0
+    ENTER 16
     mov     x25, x1
     mov     x26, x2
     mov     x27, x0
@@ -1850,7 +1867,7 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
     ldr     x9, [x22, #NodeBlock_blobs]
     cbz     x9, 1f
     mov     x0, x27
-    bl      lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP L, 1
     cbnz    x0, 1f
     str     xzr, [x22, #NodeBlock_data_available]
     mov     x9, #NODE_ENVELOPE_BLOBS
@@ -1859,9 +1876,9 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
 1:  mov     x0, x21
     bl      lantern_node_envelope_go
 2:  mov     x0, #1
-    LEAVE 0
+    LEAVE 16
 8:  mov     x0, #0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_envelope_gossip
 
 /*
@@ -4578,50 +4595,62 @@ LOCAL_FUNCTION lantern_node_column_count
     ret
 END_FUNCTION lantern_node_column_count
 
-/*
- * x0 = 1 when the node holds a NODE_BLOB_VALID entry of the root at x0 for each column it
- * samples, else 0; x11 and x17 = the columns it samples and lacks, below 64 and from 64. A leaf;
- * uses x9-x17.
- */
+/* Return the two words of the node's sample mask missing valid sidecars.
+ * Inputs are the NodeBlob array, block root and Node slice starting at Node_blobs. */
 LOCAL_FUNCTION lantern_node_columns_held
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x19, Node_blobs
-    mov     x11, #0                         /* a bit for each column held: x11 below 64, x17 from 64 */
-    mov     x17, #0
-1:  cbz     x10, 3f
-    ldr     x12, [x9, #NodeBlob_status]
-    cmp     x12, #NODE_BLOB_VALID
-    b.ne    2f
-    ldr     x12, [x9, #NodeBlob_index]
-    cmp     x12, #128
+    mov     x9, #0
+    mov     x14, #0
+    mov     x15, #0
+1:  ldr     x10, [x2, #8]
+    cmp     x9, x10
     b.hs    2f
-    ldp     x13, x14, [x9]
-    ldp     x15, x16, [x0]
-    cmp     x13, x15
-    ccmp    x14, x16, #0, eq
-    b.ne    2f
-    ldp     x13, x14, [x9, #16]
-    ldp     x15, x16, [x0, #16]
-    cmp     x13, x15
-    ccmp    x14, x16, #0, eq
-    b.ne    2f
-    mov     x13, #1
-    lsl     x13, x13, x12
-    cmp     x12, #64
-    b.hs    21f
-    orr     x11, x11, x13
-    b       2f
-21: orr     x17, x17, x13
-2:  add     x9, x9, #NodeBlob__mem
-    sub     x10, x10, #1
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #NodeBlob_status]
+    mov     x12, #NODE_BLOB_VALID
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x13, [x0, #NodeBlob_index]
+    lsr     x11, x13, #6
+    orr     x12, x10, x11
+    cmp     x12, xzr
+    cset    x12, eq
+    lsl     x12, x12, x13
+    orr     x14, x14, x12
+    mov     x12, #1
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    cset    x11, eq
+    lsl     x11, x11, x13
+    orr     x15, x15, x11
+    add     x0, x0, #NodeBlob__mem
+    add     x9, x9, #1
     b       1b
-3:  ldr     x12, [x19, #Node_columns]       /* each sampled column held */
-    bic     x11, x12, x11
-    ldr     x13, [x19, #(Node_columns + 8)]
-    bic     x17, x13, x17
-    orr     x12, x11, x17
-    cmp     x12, #0
-    cset    x0, eq
+2:  ldr     x10, [x2, #(Node_columns - Node_blobs)]
+    ldr     x11, [x2, #(Node_columns - Node_blobs + 8)]
+    mov     x12, #-1
+    eor     x14, x14, x12
+    eor     x15, x15, x12
+    and     x14, x14, x10
+    and     x15, x15, x11
+    str     x14, [x3]
+    str     x15, [x3, #8]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_columns_held
 
@@ -4889,7 +4918,7 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     cmp     x9, x0
     b.lo    5f
     mov     x0, x22
-    bl      lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP L, 1
     cbz     x0, 4b
 5:  mov     x0, #0
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
@@ -5417,16 +5446,16 @@ LOCAL_FUNCTION lantern_node_blob_added
 1:  ldr     x9, [x1, #NodeBlock_envelope_status]
     cmp     x9, #NODE_ENVELOPE_BLOBS
     b.ne    9f
-    stp     x0, x1, [sp, #24]
+    stp     x0, x1, [sp, #32]
     ldr     x0, [sp, #16]
-    bl      lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP 16, 1
     cbz     x0, 9f
-    ldr     x1, [sp, #32]
+    ldr     x1, [sp, #40]
     mov     x9, #1
     str     x9, [x1, #NodeBlock_data_available]
     mov     x9, #NODE_ENVELOPE_WAITING
     str     x9, [x1, #NodeBlock_envelope_status]
-    ldr     x0, [sp, #24]
+    ldr     x0, [sp, #32]
     bl      lantern_node_envelope_go
 9:  UNFRAME 32
 END_FUNCTION lantern_node_blob_added
@@ -11070,7 +11099,7 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     cmp     x9, x26
     b.hs    71f
     mov     x0, x21
-    bl      lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP (L + 16), 0
     ldp     x9, x10, [sp, #L]
     orr     x9, x9, x11
     orr     x10, x10, x17
@@ -11285,7 +11314,7 @@ LOCAL_FUNCTION lantern_node_envelope_response
     ldr     x9, [x22, #NodeBlock_blobs]
     cbz     x9, 1f
     mov     x0, x22                         /* the root */
-    bl      lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP L, 1
     cbnz    x0, 1f
     str     xzr, [x22, #NodeBlock_data_available]
     mov     x9, #NODE_ENVELOPE_BLOBS

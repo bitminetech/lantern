@@ -5383,43 +5383,63 @@ lantern_node_column_raise_topics(before)
 
 ## Function `lantern_node_columns_held`
 
-Whether the node holds every column it samples of a root.
+Finds the sampled columns missing from the cache for a block root.
 
 ### Signature
 
 ```
-lantern_node_columns_held(root) -> flag
+lantern_node_columns_held(table, root, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
+| `table` | input | Array of 72-byte `NodeBlob` records |
 | `root` | input | Bytes32 |
+| `query` | input | 200 bytes starting at `Node_blobs`, with the record count at 8 and the two `Node_columns` words at 184 and 192 |
+| `out` | output | Two u64 words in increasing column order |
+
+### Returns
+
+- `OK` for every valid call.
+
+### Caller must
+
+- Supply 8-byte aligned buffers with independently established accessible extents and a separate writable output. The table covers the entire count of records in the query.
+- Keep the public inputs stable throughout the call and grant exclusive access to the output. The caller establishes the table address from the node and its validated part offset.
 
 ### Function does
 
-- Returns 1 when the node holds a `NODE_BLOB_VALID` entry of the root for each column it samples, else 0.
-- Also gives the columns it samples and lacks, below 64 and from 64: in x11 and x17 on ARM64.
+- Sets bit `i % 64` of output word `i / 64` for each sampled column `i` with no valid record of that root and index. A valid record has `NODE_BLOB_VALID` at offset 56, the complete block root at 0 and the column index at 32.
+- Ignores duplicate hits and indices outside 0 through 127. The retry path accumulates both words. The other callers test whether their bitwise OR is zero, meaning every sampled column is held.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or the OS.
+- Writes outside the 16-byte output.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Uses 8 bytes of stack on x86-64 for the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_columns_held`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x17; rax, rcx, rdx, rsi, r8, r9, r11, xmm0 to xmm2; a0, a6, a7, t0 to t6.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`.
+- Convention: section 6 core ABI.
+- Takes `table`, `root`, `query` and `out` in that order.
+
+### Reference
+
+- [NodeColumnsHeld.spec](../../lean/Reference/LanternReference/NodeColumnsHeld.lean) uses ETHLIB block roots, column indices and little-endian decoding to test cache membership for each sampled column.
+
+### Proofs
+
+- `equal` proves both missing masks, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_columns_held/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_columns_held/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_columns_held/Statement.lean).
 
 ## Function `lantern_node_cross`
 
@@ -6666,7 +6686,7 @@ lantern_node_envelope_gossip(root, id, length) -> flag
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
 
 ### ABI
 
