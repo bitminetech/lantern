@@ -284,6 +284,7 @@ import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
 import LanternReference.SeenIndex
 import LanternReference.SeenKeyRoom
+import LanternReference.SeenKnown
 import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize

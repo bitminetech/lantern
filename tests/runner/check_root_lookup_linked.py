@@ -21,7 +21,6 @@ from check_sha256_short_linked import symbol_addresses
 SEEN = "lantern_seen_find_block"
 POW = "lantern_node_pow_block"
 ADD = "lantern_seen_add_block"
-KNOWN = "lantern_seen_known"
 LOOKUP = "lantern_block_lookup"
 IMPORT = "lantern_bellatrix_node_import"
 
@@ -29,10 +28,6 @@ IMPORT = "lantern_bellatrix_node_import"
 # of the result index to a nullable row pointer. The offsets are relative to
 # post-prologue SP. LOOKUP and ADD have identical search frames.
 SETUP = {
-    ("arm64", KNOWN): (64,
-        "09a842a90000098b0b0680d2e24300914a2c02a9401c00f9292840a9492800a9292841a9492801a9"
-        "e10302aa42c00091",
-        "e92b44a90b0680d23f0500b120290b9be003809a"),
     ("arm64", ADD): (96,
         "09a842a90000098b0b0680d2e2c300914a2c02a9401c00f9292840a9492800a9292841a9492801a9"
         "e10302aa42c00091",
@@ -41,10 +36,6 @@ SETUP = {
         "092846a90000098b0b0c80d2e24305914a2c02a9401c00f9292840a9492800a9292841a9492801a9"
         "e10302aa42c00091",
         "e92b58a90b0c80d23f0500b120290b9be003809a"),
-    ("x86_64", KNOWN): (48,
-        "488b4728488b4f304801c748897c243848894c242048c744242830000000488b0648890424488b46"
-        "084889442408488b46104889442410488b46184889442418488d3424488d542430",
-        "488b4424304883f8ff740b486bc0304803442438eb0231c0"),
     ("x86_64", ADD): (80,
         "488b4728488b4f304801c748897c245848894c244048c744244830000000488b064889442420488b"
         "46084889442428488b46104889442430488b46184889442438488d742420488d542450",
@@ -54,10 +45,6 @@ SETUP = {
         "8b064889842410010000488b46084889842418010000488b46104889842420010000488b46184889"
         "842428010000488db42410010000488d942440010000",
         "488b8424400100004883f8ff740e486bc0604803842448010000eb0231c0"),
-    ("riscv64", KNOWN): (48,
-        "83328502033305031695930300030a86233066022334760208fe83b2050003b38500233056002334"
-        "660083b2050103b3850123385600233c6600b28513060603",
-        "c2726273fd5301456388720093030003b382720233055300"),
     ("riscv64", ADD): (80,
         "83328502033305031695930300031010233066022334760208fe83b2050003b38500233056002334"
         "660083b2050103b3850123385600233c6600b28513060603",
@@ -140,7 +127,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         return values[fork_bases.index(base)]
                     return named(name)
 
-                groups = {SEEN: (ADD, KNOWN) if common else (LOOKUP,)}
+                groups = {SEEN: (ADD,) if common else (LOOKUP,)}
                 if member == "bellatrix":
                     groups[POW] = (IMPORT,)
                 for name, callers in groups.items():

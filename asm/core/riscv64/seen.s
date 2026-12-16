@@ -269,7 +269,7 @@ END_FUNCTION lantern_seen_floors
  * the finalized slot; t3 the entry read, a2 the entry written, t4 the entries left; for roots s7, s9, s8.
  */
 FUNCTION lantern_seen_prune
-    ENTER 32
+    ENTER 80
     mv      s1, a0
     mv      s2, a1
     addi    a0, s2, Store_time_ms
@@ -378,11 +378,34 @@ FUNCTION lantern_seen_prune
     bltu    t1, s5, 36f                     # a bid count, best bid or preferences: kept from s - 1
     j       35f
 31: bgeu    t1, s6, 35f                     # a column, envelope or payload: kept from f,
-    mv      a0, s2                          # and below while the store knows its root or hash
-    mv      a1, s1
-    mv      a2, s7
+    PART    a0, a4, s2, Store_blocks
+    mv      a1, sp
+    li      a5, BlockNode__mem
+    sd      a4, 48(a1)
+    sd      a5, 40(a1)
+    beq     t0, t2, 32f
+    PART    a2, a6, s1, Seen_blocks
+    addi    a7, s7, SeenRoot_root
+    li      a5, SeenBlock__mem
+    j       33f
+32: addi    a2, a0, BlockNode_parent_block_hash
+    addi    a0, a0, BlockNode_block_hash
+    mv      a6, a4
+    addi    a7, s7, SeenRoot_hash
+33: bnez    a4, 38f
+    mv      a0, a2
+38: add     a4, a4, a6
+    sd      a4, 32(a1)
+    sd      a5, 56(a1)
+    .irp    off, 0, 8, 16, 24
+    ld      t1, \off(a7)
+    sd      t1, \off(a1)
+    .endr
+    addi    a3, a1, 64
     call    lantern_seen_known
-    beqz    a0, 36f
+    ld      t1, 64(sp)
+    li      t2, -1
+    beq     t1, t2, 36f
 35: beq     s7, s9, 37f
     li      t5, 0
 34: add     t0, s7, t5
@@ -409,47 +432,61 @@ FUNCTION lantern_seen_prune
     mv      a0, s9
     ZERO_SPAN a0, a1, (88)
     li      a0, LANTERN_OK
-    LEAVE 32
+    LEAVE 80
 END_FUNCTION lantern_seen_prune
 
-/*
- * a0 = nonzero when store a0 or seen a1 knows the SeenRoot at a2: for a column or an envelope, its root is
- * the root of a node or of a block of seen; for a payload, its hash is the block_hash or parent_block_hash
- * of a node. Uses a3-a7, t0-t3.
- */
+/* Search the two strided root views selected by prune. The query holds
+ * the key, total count, first stride, split index and second stride.
+ * The first argument points to row zero even when the first view is empty. */
 LOCAL_FUNCTION lantern_seen_known
-    FRAME 64
-    PART    a3, a4, a0, Store_blocks
-    ld      t0, SeenRoot_kind(a2)
-    li      t1, SEEN_ROOT_PAYLOAD
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 32(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  addi    t0, t0, 1
+    ld      t1, 48(a1)
+    bltu    t0, t1, 4f
     beq     t0, t1, 5f
-    addi    a5, a2, SeenRoot_root
-1:  beqz    a4, 3f                          # the nodes' roots
-    addi    t0, a3, BlockNode_root
-    NE32    t0, a5, 2f
-    j       9f
-2:  addi    a3, a3, BlockNode__mem
-    addi    a4, a4, -1
-    j       1b
-3:  mv      a0, a1                          # the roots of seen's blocks
-    mv      a1, a5
-    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 0
-    UNFRAME 64
-5:  addi    a5, a2, SeenRoot_hash
-6:  beqz    a4, 8f                          # the nodes' block hashes and parent block hashes
-    addi    t0, a3, BlockNode_block_hash
-    NE32    t0, a5, 7f
-    j       9f
-7:  addi    t0, a3, BlockNode_parent_block_hash
-    NE32    t0, a5, 71f
-    j       9f
-71: addi    a3, a3, BlockNode__mem
-    addi    a4, a4, -1
-    j       6b
-8:  li      a0, 0
-    UNFRAME 64
-9:  li      a0, 1
-    UNFRAME 64
+    ld      t1, 56(a1)
+    add     a0, a0, t1
+    bne     t0, zero, 1b
+4:  ld      t1, 40(a1)
+    add     a0, a0, t1
+    bne     t0, zero, 1b
+5:  addi    a0, a2, 0
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen s1 takes the count at s2 + at; zero the bytes of the entries past it, of size bytes each. */

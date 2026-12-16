@@ -269,7 +269,7 @@ END_FUNCTION lantern_seen_floors
  * entry read, r13 the entries left, S7 the entry written.
  */
 FUNCTION lantern_seen_prune
-    ENTER 32
+    ENTER 80
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     lea     Store_time_ms(%rbp), %rdi
@@ -381,12 +381,33 @@ FUNCTION lantern_seen_prune
     jmp     35f
 31: cmp     %r15, %rax                      # a column, envelope or payload: kept from f,
     jae     35f
-    mov     %rbp, %rdi                      # and below while the store knows its root or hash
-    mov     %rbx, %rsi
-    mov     %r12, %rdx
+    PART    %rdi, %r8, %rbp, Store_blocks
+    lea     L(%rsp), %rsi
+    mov     %r8, 48(%rsi)
+    movq    $BlockNode__mem, 40(%rsi)
+    cmpq    $SEEN_ROOT_PAYLOAD, SeenRoot_kind(%r12)
+    je      32f
+    PART    %rdx, %r9, %rbx, Seen_blocks
+    lea     SeenRoot_root(%r12), %r10
+    movq    $SeenBlock__mem, 56(%rsi)
+    jmp     33f
+32: lea     BlockNode_parent_block_hash(%rdi), %rdx
+    add     $BlockNode_block_hash, %rdi
+    mov     %r8, %r9
+    lea     SeenRoot_hash(%r12), %r10
+    movq    $BlockNode__mem, 56(%rsi)
+33: test    %r8, %r8
+    cmovz   %rdx, %rdi
+    add     %r9, %r8
+    mov     %r8, 32(%rsi)
+    .irp    off, 0, 8, 16, 24
+    mov     \off(%r10), %rax
+    mov     %rax, \off(%rsi)
+    .endr
+    lea     64(%rsi), %rcx
     call    lantern_seen_known
-    test    %rax, %rax
-    jz      36f
+    cmpq    $-1, (L + 64)(%rsp)
+    je      36f
 35: mov     S7(%rsp), %rdx
     cmp     %r12, %rdx
     je      37f
@@ -412,48 +433,43 @@ FUNCTION lantern_seen_prune
     shl     $7, %rsi
     ZERO_SPAN %rdi, %rsi, (L)
     xor     %eax, %eax
-    LEAVE 32
+    LEAVE 80
 END_FUNCTION lantern_seen_prune
 
-/*
- * rax = nonzero when store rdi or seen rsi knows the SeenRoot at rdx: for a column or an envelope, its root is
- * the root of a node or of a block of seen; for a payload, its hash is the block_hash or parent_block_hash
- * of a node. Uses rcx, rsi, rdi, r8, r9, r11, xmm0-xmm2.
- */
+/* Search the two strided root views selected by prune. The query holds
+ * the key, total count, first stride, split index and second stride.
+ * The first argument points to row zero even when the first view is empty. */
 LOCAL_FUNCTION lantern_seen_known
-    FRAME 64
-    PART    %r8, %rcx, %rdi, Store_blocks
-    cmpq    $SEEN_ROOT_PAYLOAD, SeenRoot_kind(%rdx)
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     32(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %r9
+    xor     (%rsi), %r9
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %r9
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %r9
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %r9
+    je      3f
+    add     $(1), %rax
+    cmp     48(%rsi), %rax
+    jb      4f
     je      5f
-    lea     SeenRoot_root(%rdx), %r9
-1:  test    %rcx, %rcx                      # the nodes' roots
-    jz      3f
-    lea     BlockNode_root(%r8), %rax
-    NE32    %rax, %r9, 2f
-    jmp     9f
-2:  add     $BlockNode__mem, %r8
-    dec     %rcx
+    add     56(%rsi), %rdi
     jmp     1b
-3:  mov     %rsi, %rdi                      # the roots of seen's blocks
-    mov     %r9, %rsi
-    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 0
-    UNFRAME 64
-5:  lea     SeenRoot_hash(%rdx), %r9
-6:  test    %rcx, %rcx                      # the nodes' block hashes and parent block hashes
-    jz      8f
-    lea     BlockNode_block_hash(%r8), %rax
-    NE32    %rax, %r9, 7f
-    jmp     9f
-7:  lea     BlockNode_parent_block_hash(%r8), %rax
-    NE32    %rax, %r9, 71f
-    jmp     9f
-71: add     $BlockNode__mem, %r8
-    dec     %rcx
-    jmp     6b
-8:  xor     %eax, %eax
-    UNFRAME 64
-9:  mov     $1, %eax
-    UNFRAME 64
+4:  add     40(%rsi), %rdi
+    jmp     1b
+5:  mov     %rdx, %rdi
+    jmp     1b
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen rbx takes the count at rbp + at; zero the bytes of the entries past it, of size bytes each. */

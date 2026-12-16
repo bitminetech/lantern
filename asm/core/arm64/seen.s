@@ -250,7 +250,7 @@ END_FUNCTION lantern_seen_floors
  * x24 the finalized slot; x4 the entry read, x6 the entry written, x5 the entries left; for roots x25, x27, x26.
  */
 FUNCTION lantern_seen_prune
-    ENTER 32
+    ENTER 80
     mov     x19, x0
     mov     x20, x1
     add     x0, x20, #Store_time_ms
@@ -361,11 +361,35 @@ FUNCTION lantern_seen_prune
     b       35f
 31: cmp     x12, x24                        /* a column, envelope or payload: kept from f, */
     b.hs    35f
-    mov     x0, x20                         /* and below while the store knows its root or hash */
-    mov     x1, x19
-    mov     x2, x25
+    PART    x0, x8, x20, Store_blocks
+    add     x1, sp, #L
+    mov     x9, #BlockNode__mem
+    str     x8, [x1, #48]
+    str     x9, [x1, #40]
+    cmp     x11, #SEEN_ROOT_PAYLOAD
+    b.eq    32f
+    PART    x2, x10, x19, Seen_blocks
+    add     x12, x25, #SeenRoot_root
+    mov     x9, #SeenBlock__mem
+    b       33f
+32: add     x2, x0, #BlockNode_parent_block_hash
+    add     x0, x0, #BlockNode_block_hash
+    mov     x10, x8
+    add     x12, x25, #SeenRoot_hash
+33: cmp     x8, #0
+    csel    x0, x2, x0, eq
+    add     x8, x8, x10
+    str     x8, [x1, #32]
+    str     x9, [x1, #56]
+    ldp     x9, x10, [x12]
+    stp     x9, x10, [x1]
+    ldp     x9, x10, [x12, #16]
+    stp     x9, x10, [x1, #16]
+    add     x3, x1, #64
     bl      lantern_seen_known
-    cbz     x0, 36f
+    ldr     x9, [sp, #(L + 64)]
+    cmn     x9, #1
+    b.eq    36f
 35: cmp     x25, x27
     b.eq    37f
     mov     x7, #0
@@ -391,61 +415,52 @@ FUNCTION lantern_seen_prune
     mov     x0, x27
     ZERO_SPAN x0, x1, (L)
     mov     x0, #LANTERN_OK
-    LEAVE 32
+    LEAVE 80
 END_FUNCTION lantern_seen_prune
 
-/*
- * x0 = nonzero when store x0 or seen x1 knows the SeenRoot at x2: for a column or an envelope, its root is
- * the root of a node or of a block of seen; for a payload, its hash is the block_hash or parent_block_hash
- * of a node. Uses x3-x12.
- */
+/* Search the two strided root views selected by prune. The query holds
+ * the key, total count, first stride, split index and second stride.
+ * The first argument points to row zero even when the first view is empty. */
 LOCAL_FUNCTION lantern_seen_known
-    FRAME 64
-    PART    x3, x4, x0, Store_blocks
-    ldr     x5, [x2, #SeenRoot_kind]
-    cmp     x5, #SEEN_ROOT_PAYLOAD
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    add     x9, x9, #1
+    ldr     x10, [x1, #48]
+    cmp     x9, x10
+    b.lo    4f
     b.eq    5f
-    ldp     x5, x6, [x2, #SeenRoot_root]
-    ldp     x7, x8, [x2, #(SeenRoot_root + 16)]
-1:  cbz     x4, 3f                          /* the nodes' roots */
-    ldp     x9, x10, [x3, #BlockNode_root]
-    cmp     x9, x5
-    ccmp    x10, x6, #0, eq
-    b.ne    2f
-    ldp     x9, x10, [x3, #(BlockNode_root + 16)]
-    cmp     x9, x7
-    ccmp    x10, x8, #0, eq
-    b.eq    9f
-2:  add     x3, x3, #BlockNode__mem
-    sub     x4, x4, #1
+    ldr     x10, [x1, #56]
+    add     x0, x0, x10
     b       1b
-3:  mov     x0, x1                          /* the roots of seen's blocks */
-    add     x1, x2, #SeenRoot_root
-    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 16
-    UNFRAME 64
-5:  ldp     x5, x6, [x2, #SeenRoot_hash]
-    ldp     x7, x8, [x2, #(SeenRoot_hash + 16)]
-6:  cbz     x4, 8f                          /* the nodes' block hashes and parent block hashes */
-    mov     x11, #BlockNode_block_hash
-7:  add     x12, x3, x11
-    ldp     x9, x10, [x12]
-    cmp     x9, x5
-    ccmp    x10, x6, #0, eq
-    b.ne    71f
-    ldp     x9, x10, [x12, #16]
-    cmp     x9, x7
-    ccmp    x10, x8, #0, eq
-    b.eq    9f
-71: cmp     x11, #BlockNode_parent_block_hash
-    mov     x11, #BlockNode_parent_block_hash
-    b.ne    7b
-    add     x3, x3, #BlockNode__mem
-    sub     x4, x4, #1
-    b       6b
-8:  mov     x0, #0
-    UNFRAME 64
-9:  mov     x0, #1
-    UNFRAME 64
+4:  ldr     x10, [x1, #40]
+    add     x0, x0, x10
+    b       1b
+5:  add     x0, x2, #0
+    b       1b
+2:  mov     x9, #-1
+3:  str     x9, [x3]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen x19 takes the count at x20 + at; zero the bytes of the entries past it, of size bytes each. */

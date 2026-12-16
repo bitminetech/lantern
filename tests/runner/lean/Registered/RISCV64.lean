@@ -498,6 +498,8 @@ import Registered.RISCV64.lantern_node_db_envelope.Statement
 import Registered.RISCV64.lantern_node_db_envelope.Axioms
 import Registered.RISCV64.lantern_node_blob_held.Statement
 import Registered.RISCV64.lantern_node_blob_held.Axioms
+import Registered.RISCV64.lantern_seen_known.Statement
+import Registered.RISCV64.lantern_seen_known.Axioms
 import Registered.RISCV64.lantern_app_work_entry.Statement
 import Registered.RISCV64.lantern_app_work_entry.Axioms
 import Registered.RISCV64.lantern_node_columns_held.Statement
