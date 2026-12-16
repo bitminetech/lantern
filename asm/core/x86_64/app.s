@@ -1518,6 +1518,28 @@ END_FUNCTION lantern_app_start
 887:
 .endm
 
+/* Resolve a one-based work reference using a 24-byte query and 8-byte
+ * output in caller locals. Preserve both sentinels. */
+.macro APP_WORK_LOOKUP slot
+    mov     %rdi, (\slot)(%rsp)
+    mov     (APP_BUFS + 8)(%rbx), %rax
+    mov     APP_BUFS(%rbx), %rdi
+    mov     %rax, (\slot + 8)(%rsp)
+    movq    $APP_BUF_ENTRY, (\slot + 16)(%rsp)
+    lea     (\slot)(%rsp), %rsi
+    lea     (\slot + 24)(%rsp), %rdx
+    call    lantern_app_work_entry
+    mov     (\slot + 24)(%rsp), %rax
+    test    %rax, %rax
+    jz      887f
+    cmp     $-1, %rax
+    je      887f
+    dec     %rax
+    imul    $APP_BUF_ENTRY, %rax, %rax
+    add     APP_BUFS(%rbx), %rax
+887:
+.endm
+
 /* First matching BufferId index, or UINT64_MAX. Table, query and output pointers. */
 LOCAL_FUNCTION lantern_app_buf_find
     UNWIND_END_PROLOGUE
@@ -2024,13 +2046,13 @@ END_FUNCTION lantern_app_lc_grow
  * state_a, state_b, state_c and data (or 0), S7 the tries, S8 the kind, S9 a size.
  */
 LOCAL_FUNCTION lantern_app_work
-    ENTER 0
+    ENTER 32
     mov     %rdi, %rbp
     mov     NodeAction_work_kind(%rbp), %rax
     mov     %rax, S8(%rsp)
     movq    $0, S7(%rsp)
     mov     NodeAction_state_a(%rbp), %rdi
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP L
     mov     %rax, %r12
     mov     NodeAction_state_b(%rbp), %rdi
     mov     $1, %esi                        # ARCHIVE_LOAD: state_b a NODE_DB_REF too
@@ -2038,10 +2060,10 @@ LOCAL_FUNCTION lantern_app_work
     jne     101f
     call    lantern_app_work_data
     jmp     102f
-101: call   lantern_app_work_entry
+101: APP_WORK_LOOKUP L
 102: mov    %rax, %r13
     mov     NodeAction_state_c(%rbp), %rdi
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP L
     mov     %rax, %r14
     mov     NodeAction_data(%rbp), %rdi
     xor     %esi, %esi
@@ -2284,17 +2306,17 @@ LOCAL_FUNCTION lantern_app_work
     mov     APP_WORK_EVENT(%rbx), %rdi      # the WORK_DONE event
     mov     (%rdi), %rsi
     call    lantern_app_event_put
-    LEAVE 0
+    LEAVE 32
 90: ADDRESS %rdi, app_m_buffer              # an action's BufferId: status 0
     mov     $app_m_buffer_len, %esi
     xor     %edx, %edx
     call    lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 91: mov     %rax, %rdx                      # a work: status <n>
     ADDRESS %rdi, app_m_work
     mov     $app_m_work_len, %esi
     call    lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_work
 
 /*
@@ -2878,7 +2900,7 @@ LOCAL_FUNCTION lantern_app_work_data
     ENTER 32
     bt      $63, %rdi
     jc      1f
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP L
     LEAVE 32
 1:  lea     APP_DB(%rbx), %r15
     lea     (APP_DB + AppDb_view)(%rbx), %rax
@@ -3410,17 +3432,26 @@ LOCAL_FUNCTION lantern_app_db_state
 99: LEAVE 128
 END_FUNCTION lantern_app_db_state
 
-/* rax = the table entry of the BufferId rdi, 0 for id 0, or 2^64 - 1 when no entry has it. */
+/* Work references distinguish an absent id (zero), a missing id (-1)
+ * and a live buffer (one plus its record index). */
 LOCAL_FUNCTION lantern_app_work_entry
-    FRAME 32
+    UNWIND_END_PROLOGUE
     xor     %eax, %eax
-    test    %rdi, %rdi
-    jz      9f
-    APP_FIND_BUF (0 + 0)
-    test    %rax, %rax
-    jnz     9f
-    mov     $-1, %rax
-9:  UNFRAME 32
+    cmpq    $0, (%rsi)
+    je      4f
+1:  cmp     8(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %rcx
+    cmp     (%rsi), %rcx
+    je      3f
+    add     16(%rsi), %rdi
+    add     $(1), %rax
+    jmp     1b
+2:  mov     $-2, %rax
+3:  add     $1, %rax
+4:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_work_entry
 
 /*
@@ -3471,7 +3502,7 @@ LOCAL_FUNCTION lantern_app_sigs
     jmp     2b
 31: lea     24(%rcx), %r13
     mov     NodeAction_state_a(%rbp), %rdi  # the head
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP (L + 16)
     cmp     $-1, %rax
     je      4f
     test    %rax, %rax
@@ -5647,25 +5678,39 @@ LOCAL_FUNCTION lantern_app_line_to
     ret
 END_FUNCTION lantern_app_line_to
 
-/* The IPv4 address rdi (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: the address, the count. */
+/* Append four low-order address bytes to the line, in memory order. Pack
+ * each octet's decimal digits and optional dot in a register, low byte first.
+ * Stop at the line limit even in the middle of a group. */
 LOCAL_FUNCTION lantern_app_line_ip4
-    FRAME 16
-    mov     %rdi, (%rsp)
-    movq    $0, 8(%rsp)
-1:  movzbl  (%rsp), %edi
-    lea     (APP_LINE + 16)(%rbx), %rsi
-    mov     %rdi, -24(%rsi)
-    lea     -24(%rsi), %rdi
-    call    lantern_app_line_u64
-    incq    8(%rsp)
-    shrq    $8, (%rsp)
-    cmpq    $4, 8(%rsp)
-    jae     2f
-    ADDRESS %rdi, app_t_dot
-    mov     $1, %esi
-    APP_LINE_TEXT
-    jmp     1b
-2:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r8
+    mov     $10, %ecx
+    mov     $0, %r9d
+1:  movzbl  (%rdi,%r9), %eax
+    add     $1, %r9
+    mov     $0, %r10d
+    cmp     $4, %r9
+    je      2f
+    mov     $46, %r10d
+2:  xor     %edx, %edx
+    div     %rcx
+    add     $48, %rdx
+    shl     $8, %r10
+    add     %rdx, %r10
+    test    %rax, %rax
+    jnz     2b
+3:  cmp     $512, %r8
+    jae     4f
+    mov     %r10b, 8(%rsi,%r8)
+    add     $1, %r8
+    shr     $8, %r10
+    test    %r10, %r10
+    jnz     3b
+    cmp     $4, %r9
+    jb      1b
+4:  mov     %r8, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_ip4
 
 /* A multiaddr /ip4/<--enr-address>/<rdi: tcp or udp text>/<--port>/p2p/<peer id> to the view's field at rsi, or length 0 with no --enr-address. Locals: rdi, rsi. */
@@ -5682,7 +5727,8 @@ LOCAL_FUNCTION lantern_app_multiaddr
     ADDRESS %rdi, app_t_ip4
     mov     $5, %esi
     APP_LINE_TEXT
-    mov     (APP_OPTIONS + AppOptions_enr_address)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_enr_address)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_ip4
     mov     (%rsp), %rdi
     mov     $5, %esi
@@ -5827,7 +5873,8 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS %rdi, app_m_api
     mov     $app_m_api_len, %esi
     APP_LINE_TEXT
-    mov     (APP_OPTIONS + AppOptions_http_address)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_http_address)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_ip4
     ADDRESS %rdi, app_t_colon
     mov     $1, %esi
@@ -6705,7 +6752,8 @@ LOCAL_FUNCTION lantern_app_met_start
     ADDRESS %rdi, app_m_metrics
     mov     $app_m_metrics_len, %esi
     APP_LINE_TEXT
-    mov     (APP_OPTIONS + AppOptions_metrics_address)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_metrics_address)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_ip4
     ADDRESS %rdi, app_t_colon
     mov     $1, %esi

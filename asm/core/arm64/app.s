@@ -1449,6 +1449,29 @@ END_FUNCTION lantern_app_start
 887:
 .endm
 
+/* Resolve a one-based work reference using a 24-byte query and 8-byte
+ * output in caller locals. Preserve both sentinels. */
+.macro APP_WORK_LOOKUP slot
+    str     x0, [sp, #(\slot)]
+    ldr     x9, [x19, #(APP_BUFS + 8)]
+    ldr     x0, [x19, #APP_BUFS]
+    mov     x10, #APP_BUF_ENTRY
+    str     x9, [sp, #(\slot + 8)]
+    str     x10, [sp, #(\slot + 16)]
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      lantern_app_work_entry
+    ldr     x0, [sp, #(\slot + 24)]
+    cbz     x0, 887f
+    cmn     x0, #1
+    b.eq    887f
+    sub     x9, x0, #1
+    ldr     x0, [x19, #APP_BUFS]
+    mov     x10, #APP_BUF_ENTRY
+    madd    x0, x9, x10, x0
+887:
+.endm
+
 /* First matching BufferId index, or UINT64_MAX. Table, query and output pointers. */
 LOCAL_FUNCTION lantern_app_buf_find
     UNWIND_END_PROLOGUE
@@ -1949,12 +1972,12 @@ END_FUNCTION lantern_app_lc_grow
  * state_a, state_b, state_c and data (or 0), x25 the tries, x26 the kind.
  */
 LOCAL_FUNCTION lantern_app_work
-    ENTER 0
+    ENTER 32
     mov     x20, x0
     ldr     x26, [x20, #NodeAction_work_kind]
     mov     x25, #0
     ldr     x0, [x20, #NodeAction_state_a]
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     mov     x21, x0
     ldr     x0, [x20, #NodeAction_state_b]
     mov     x1, #1                          /* ARCHIVE_LOAD: state_b a NODE_DB_REF too */
@@ -1962,10 +1985,10 @@ LOCAL_FUNCTION lantern_app_work
     b.ne    101f
     bl      lantern_app_work_data
     b       102f
-101: bl     lantern_app_work_entry
+101: APP_WORK_LOOKUP L
 102: mov    x22, x0
     ldr     x0, [x20, #NodeAction_state_c]
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     mov     x23, x0
     ldr     x0, [x20, #NodeAction_data]
     mov     x1, #0
@@ -2179,17 +2202,17 @@ LOCAL_FUNCTION lantern_app_work
     ldr     x0, [x19, #APP_WORK_EVENT]      /* the WORK_DONE event */
     ldr     x1, [x0]
     bl      lantern_app_event_put
-    LEAVE 0
+    LEAVE 32
 90: ADDRESS x0, app_m_buffer                /* an action's BufferId: status 0 */
     mov     x1, #app_m_buffer_len
     mov     x2, #0
     bl      lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 91: mov     x2, x0                          /* a work: status <n> */
     ADDRESS x0, app_m_work
     mov     x1, #app_m_work_len
     bl      lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_work
 
 /*
@@ -2773,7 +2796,7 @@ END_FUNCTION lantern_app_db_record
 LOCAL_FUNCTION lantern_app_work_data
     ENTER 32
     tbnz    x0, #63, 1f
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     LEAVE 32
 1:  mov     x20, x0
     ADDQ    x27, x19, APP_DB
@@ -3291,14 +3314,29 @@ LOCAL_FUNCTION lantern_app_db_state
 99: LEAVE 128
 END_FUNCTION lantern_app_db_state
 
-/* x0 = the table entry of the BufferId x0, 0 for id 0, or 2^64 - 1 when no entry has it. Uses x9-x12, x13. */
+/* Work references distinguish an absent id (zero), a missing id (-1)
+ * and a live buffer (one plus its record index). */
 LOCAL_FUNCTION lantern_app_work_entry
-    FRAME 32
-    cbz     x0, 9f
-    APP_FIND_BUF (16 + 0)
-    cbnz    x0, 9f
-    mov     x0, #-1
-9:  UNFRAME 32
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+    ldr     x10, [x1]
+    cbz     x10, 4f
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
+    b       1b
+2:  mov     x9, #-2
+3:  add     x9, x9, #1
+4:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_work_entry
 
 /*
@@ -3353,7 +3391,7 @@ LOCAL_FUNCTION lantern_app_sigs
     b       2b
 31: add     x22, x23, #24
     ldr     x0, [x20, #NodeAction_state_a]  /* the head */
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     cmn     x0, #1
     b.eq    4f
     cbz     x0, 4f
@@ -5532,27 +5570,40 @@ LOCAL_FUNCTION lantern_app_line_to
     ret
 END_FUNCTION lantern_app_line_to
 
-/* The IPv4 address x0 (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: x0, the count. */
+/* Append four low-order address bytes to the line, in memory order. Pack
+ * each octet's decimal digits and optional dot in a register, low byte first.
+ * Stop at the line limit even in the middle of a group. */
 LOCAL_FUNCTION lantern_app_line_ip4
-    FRAME 16
-    stp     x0, xzr, [sp, #16]
-1:  ldp     x0, x9, [sp, #16]
-    and     x0, x0, #0xff
-    ADDQ    x1, x19, APP_LINE + 16
-    str     x0, [x1, #-24]
-    sub     x0, x1, #24
-    bl      lantern_app_line_u64
-    ldp     x0, x9, [sp, #16]
-    add     x9, x9, #1
-    lsr     x0, x0, #8
-    stp     x0, x9, [sp, #16]
-    cmp     x9, #4
-    b.hs    2f
-    ADDRESS x0, app_t_dot
-    mov     x1, #1
-    APP_LINE_TEXT
-    b       1b
-2:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    ldr     x11, [x1]
+    mov     x10, #10
+    mov     x12, #0
+1:  add     x13, x0, x12
+    ldrb    w9, [x13]
+    add     x12, x12, #1
+    mov     x13, #0
+    cmp     x12, #4
+    b.eq    2f
+    mov     x13, #46
+2:  udiv    x14, x9, x10
+    msub    x15, x14, x10, x9
+    add     x15, x15, #48
+    lsl     x13, x13, #8
+    add     x13, x13, x15
+    add     x9, x14, #0
+    cbnz    x9, 2b
+3:  cmp     x11, #512
+    b.hs    4f
+    add     x14, x1, x11
+    strb    w13, [x14, #8]
+    add     x11, x11, #1
+    lsr     x13, x13, #8
+    cbnz    x13, 3b
+    cmp     x12, #4
+    b.lo    1b
+4:  str     x11, [x1]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_ip4
 
 /* A multiaddr /ip4/<--enr-address>/<x0: tcp or udp text>/<--port>/p2p/<peer id> to the view's field at x1, or length 0 with no --enr-address. Locals: x0, x1. */
@@ -5568,7 +5619,8 @@ LOCAL_FUNCTION lantern_app_multiaddr
     ADDRESS x0, app_t_ip4
     mov     x1, #5
     APP_LINE_TEXT
-    ldr     x0, [x19, #(APP_OPTIONS + AppOptions_enr_address)]
+    ADDQ    x0, x19, APP_OPTIONS + AppOptions_enr_address
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_ip4
     ldr     x0, [sp, #16]
     mov     x1, #5
@@ -5710,7 +5762,8 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS x0, app_m_api
     mov     x1, #app_m_api_len
     APP_LINE_TEXT
-    ldr     x0, [x19, #(APP_OPTIONS + AppOptions_http_address)]
+    ADDQ    x0, x19, APP_OPTIONS + AppOptions_http_address
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_ip4
     ADDRESS x0, app_t_colon
     mov     x1, #1
@@ -6600,7 +6653,8 @@ LOCAL_FUNCTION lantern_app_met_start
     ADDRESS x0, app_m_metrics
     mov     x1, #app_m_metrics_len
     APP_LINE_TEXT
-    LDQ     x0, x19, APP_OPTIONS + AppOptions_metrics_address
+    ADDQ    x0, x19, APP_OPTIONS + AppOptions_metrics_address
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_ip4
     ADDRESS x0, app_t_colon
     mov     x1, #1

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the database word decoder and all three count and result adapters."""
+"""Bind the database word decoder and its state diff adapter."""
 import argparse
 from functools import cache
 import hashlib
@@ -43,18 +43,11 @@ def image(target, preset, name):
     return bytes(data)
 
 
-def wrapper(isa, diff):
-    # Each caller saves the signed byte count, passes its address and
-    # the following output slot, then reloads the complete padded word.
+def wrapper(isa):
     if isa == "x86_64":
-        if diff:
-            return bytes.fromhex("48893424 488d3424 488d5608"), bytes.fromhex("488b442408")
         return bytes.fromhex("4889742440 488d742440 488d5608"), bytes.fromhex("488b442448")
     if isa == "arm64":
-        fields = (0xf9000be2, 0x910043e1, 0xf9400fe0) if diff else (0xf90043e2, 0x910203e1, 0xf94047e0)
-        return struct.pack("<4I", 0xaa0103e0, *fields[:2], 0x91002022), struct.pack("<I", fields[2])
-    if diff:
-        return struct.pack("<HHI", 0xe02e, 0x858a, 0x00858613), struct.pack("<H", 0x6522)
+        return struct.pack("<4I", 0xaa0103e0, 0xf90043e2, 0x910203e1, 0x91002022), struct.pack("<I", 0xf94047e0)
     return struct.pack("<HHI", 0xf02e, 0x100c, 0x00858613), struct.pack("<H", 0x7522)
 
 
@@ -91,12 +84,12 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
 
             leaf = address(name)
             sites = []
-            for caller, count in zip(CALLERS, (1, 2)):
+            for caller, count in zip(CALLERS, (1, 0)):
                 start = address(caller)
                 text = read(start, obj.functions[caller].size)
                 positions = slot.decoded_calls(isa, text, start, leaf)
                 ac.require(len(positions) == count, f"{path}: wrong {caller} sites {positions}")
-                before, after = wrapper(isa, caller == CALLERS[1])
+                before, after = wrapper(isa)
                 for off in positions:
                     site = start + off
                     resume = site + slot.CALL_BYTES[isa]

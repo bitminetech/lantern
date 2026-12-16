@@ -60,6 +60,14 @@ seen-index-bindings.jsonl
 seen-superset-bindings.jsonl
 seen-add-bits-bindings.jsonl
 get-consolidation-churn-limit-bindings.jsonl
+append-pending-deposit-bindings.jsonl
+db-differ-bindings.jsonl
+app-line-ip4-bindings.jsonl
+node-db-envelope-bindings.jsonl
+node-blob-held-bindings.jsonl
+node-columns-held-bindings.jsonl
+app-work-entry-bindings.jsonl
+seen-known-bindings.jsonl
 get-base-reward-per-increment-bindings.jsonl
 verify-data-column-sidecar-bindings.jsonl
 get-base-reward-bindings.jsonl

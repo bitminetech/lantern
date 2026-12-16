@@ -548,40 +548,43 @@ LOCAL_FUNCTION lantern_db_word
     ret
 END_FUNCTION lantern_db_word
 
-/*
- * x0 = 1 when word x1 of the state differs from the patch's start, else 0 (db.md, the state
- * diffs). Reads x19 the base's bytes, x20 min(its count, the state's), x21 the state's bytes, x22
- * their count. Uses x1, x2, x9-x14.
- */
+/* Compare the selected little-endian word of the state with the zero-extended
+ * base. The range contains the shared byte count, state length and word index.
+ * Both the fast path and the partial loop branch only on public lengths. */
 LOCAL_FUNCTION lantern_db_differ
-    FRAME 16
-    lsl     x13, x1, #3
-    add     x12, x13, #8
-    cmp     x12, x20
-    b.hi    1f
-    ldr     x0, [x21, x13]
-    ldr     x14, [x19, x13]
-    b       2f
-1:  add     x1, x21, x13
-    sub     x2, x22, x13
-    mov     x0, x1
-    str     x2, [sp, #16]
-    add     x1, sp, #16
-    add     x2, x1, #8
-    bl      lantern_db_word
-    ldr     x0, [sp, #(16 + 8)]
-    mov     x14, x0
-    add     x1, x19, x13
-    sub     x2, x20, x13
-    mov     x0, x1
-    str     x2, [sp, #16]
-    add     x1, sp, #16
-    add     x2, x1, #8
-    bl      lantern_db_word
-    ldr     x0, [sp, #(16 + 8)]
-2:  cmp     x0, x14
-    cset    x0, ne
-    UNFRAME 16
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x2]
+    ldr     x10, [x2, #8]
+    ldr     x11, [x2, #16]
+    lsl     x11, x11, #3
+    add     x12, x11, #8
+    cmp     x9, x12
+    b.lo    1f
+    add     x13, x1, x11
+    ldr     x13, [x13]
+    add     x14, x0, x11
+    ldr     x14, [x14]
+    eor     x13, x13, x14
+    b       4f
+1:  mov     x13, #0
+2:  add     x14, x1, x11
+    ldrb    w14, [x14]
+    cmp     x11, x9
+    b.hs    3f
+    add     x15, x0, x11
+    ldrb    w15, [x15]
+    eor     x14, x14, x15
+3:  orr     x13, x13, x14
+    add     x11, x11, #1
+    cmp     x11, x10
+    b.hs    4f
+    cmp     x11, x12
+    b.lo    2b
+4:  cmp     x13, #0
+    cset    x13, ne
+    str     x13, [x3]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_db_differ
 
 /*
@@ -592,7 +595,7 @@ END_FUNCTION lantern_db_differ
  * Locals: L out, L+8 size, L+16 the first equal word after a group.
  */
 FUNCTION lantern_db_state_diff
-    ENTER 48
+    ENTER 80
     stp     x2, x3, [sp, #L]
     ldp     x9, x10, [x0, #8]
     add     x19, x0, x9
@@ -602,6 +605,7 @@ FUNCTION lantern_db_state_diff
     mov     x22, x10
     cmp     x20, x22
     csel    x20, x20, x22, lo
+    stp     x20, x22, [sp, #(L + 48)]
     add     x23, x22, #7
     lsr     x23, x23, #3
     mov     x24, #0
@@ -611,8 +615,13 @@ FUNCTION lantern_db_state_diff
 11: mov     x26, #0
 12: cmp     x26, x23
     b.hs    30f
-    mov     x1, x26
+    str     x26, [sp, #(L + 64)]
+    mov     x0, x19
+    mov     x1, x21
+    add     x2, sp, #(L + 48)
+    add     x3, x2, #24
     bl      lantern_db_differ
+    ldr     x0, [sp, #(L + 72)]
     cbnz    x0, 13f
     add     x26, x26, #1
     b       12b
@@ -621,8 +630,13 @@ FUNCTION lantern_db_state_diff
     add     x26, x26, #1
 14: cmp     x26, x23
     b.hs    20f
-    mov     x1, x26
+    str     x26, [sp, #(L + 64)]
+    mov     x0, x19
+    mov     x1, x21
+    add     x2, sp, #(L + 48)
+    add     x3, x2, #24
     bl      lantern_db_differ
+    ldr     x0, [sp, #(L + 72)]
     cbz     x0, 15f
     mov     x28, x26
     add     x26, x26, #1
@@ -631,8 +645,13 @@ FUNCTION lantern_db_state_diff
 16: add     x26, x26, #1
     cmp     x26, x23
     b.hs    20f
-    mov     x1, x26
+    str     x26, [sp, #(L + 64)]
+    mov     x0, x19
+    mov     x1, x21
+    add     x2, sp, #(L + 48)
+    add     x3, x2, #24
     bl      lantern_db_differ
+    ldr     x0, [sp, #(L + 72)]
     cbz     x0, 16b
     ldr     x9, [sp, #(L + 16)]             /* at most 2 equal words between: the group goes on */
     sub     x9, x26, x9
@@ -681,9 +700,9 @@ FUNCTION lantern_db_state_diff
     add     x24, x2, #24
     b       10b
 9:  mov     x0, #LANTERN_OK
-    LEAVE 48
+    LEAVE 80
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 80
 END_FUNCTION lantern_db_state_diff
 
 /*

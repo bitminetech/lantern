@@ -4,28 +4,39 @@
  */
 
 .if FORK >= FORK_ELECTRA
-/* Append the PendingDeposit at x1 to state x0; x0 = LANTERN_BUFFER_TOO_SMALL when it has no room. A non-leaf. */
+/* The live entries fit on entry. Subtract the occupied bytes before testing for a
+ * complete free slot so the size of a hypothetical larger list cannot wrap. */
+.if (PendingDeposit__mem != 192) || (BeaconState_pending_partial_withdrawals != BeaconState_pending_deposits + 16)
+.error "pending deposit layout"
+.endif
 LOCAL_FUNCTION lantern_append_pending_deposit
-    FRAME 16
-    mov     x9, x0
-    LDQ     x10, x9, BeaconState_pending_deposits
-    LDQ     x11, x9, BeaconState_pending_deposits + 8
-    LDQ     x12, x9, BeaconState_pending_partial_withdrawals
-    sub     x12, x12, x10
-    add     x13, x11, #1
+    movz    x9, #(BeaconState_pending_deposits & 0xffff)
+    movk    x9, #(BeaconState_pending_deposits >> 16), lsl #16
+    add     x9, x0, x9
+    ldr     x10, [x9]
+    ldr     x11, [x9, #8]
+    ldr     x12, [x9, #16]
+.if FORK < FORK_GLOAS
+    mov     x13, #PENDING_DEPOSITS_LIMIT
+    cmp     x11, x13
+    b.hs    9f
+.endif
     mov     x14, #PendingDeposit__mem
-    mul     x15, x13, x14
-    cmp     x15, x12
-    b.hi    9f
-    STQ     x13, x9, BeaconState_pending_deposits + 8
-    madd    x0, x11, x14, x10
-    add     x0, x9, x0
-    mov     x2, #PendingDeposit__mem
-    bl      lantern_copy
+    madd    x10, x11, x14, x10
+    sub     x12, x12, x10
+    cmp     x12, #PendingDeposit__mem
+    b.lo    9f
+    add     x11, x11, #1
+    str     x11, [x9, #8]
+    add     x10, x0, x10
+1:  ldr     x13, [x1], #8
+    str     x13, [x10], #8
+    subs    x14, x14, #8
+    b.ne    1b
     mov     x0, #LANTERN_OK
-    UNFRAME 16
+    ret
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 16
+    ret
 END_FUNCTION lantern_append_pending_deposit
 .endif
 
@@ -492,11 +503,16 @@ SPEC_FUNCTION queue_excess_active_balance
     LDQ     x14, x19, BeaconState_pending_deposits + 8
     LDQ     x15, x19, BeaconState_pending_partial_withdrawals
     sub     x15, x15, x13
-    add     x14, x14, #1
+.if FORK < FORK_GLOAS
+    mov     x13, #PENDING_DEPOSITS_LIMIT
+    cmp     x14, x13
+    b.hs    9f
+.endif
     mov     x13, #PendingDeposit__mem
     mul     x14, x14, x13
-    cmp     x14, x15
-    b.hi    9f
+    sub     x15, x15, x14
+    cmp     x15, #PendingDeposit__mem
+    b.lo    9f
     sub     x13, x11, x12                   /* excess_balance */
     str     x13, [sp, #(L + PendingDeposit_amount)]
     str     x12, [x9, x20, lsl #3]          /* balances[index] = MIN_ACTIVATION_BALANCE */

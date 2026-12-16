@@ -1720,7 +1720,7 @@ lantern_seen_prune(seen, store) -> status
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 - Time: the entries of `keys`, `bits` and `roots`, then the `index`; a `roots` entry below f, the nodes of the store and the entries of `blocks`.
 
 ### ABI
@@ -1794,51 +1794,65 @@ lantern_seen_floors(time_view, out) -> status
 
 ## Function `lantern_seen_known`
 
-Whether the store or seen knows the root or hash of a `SeenRoot` below the finalized slot.
+Searches the two sets of roots or hashes used to keep a [SeenRoot](#type-seenroot) below the finalized slot.
 
 ### Signature
 
 ```
-lantern_seen_known(store, seen, entry) -> known
+lantern_seen_known(table, query, second, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
-| `seen` | input | [`Seen`](#type-seen) |
-| `entry` | input | [`SeenRoot`](#type-seenroot) |
+| `table` | input | First 32-byte key in the combined search, equal to `second` if the first range is empty |
+| `query` | input | A 32-byte key followed by four u64 words giving total row count, first stride, split index and second stride |
+| `second` | input | First 32-byte key of the second range |
+| `out` | output | One u64 index |
 
 ### Returns
 
-- Nonzero when known, else 0.
+- `OK` for every valid call.
+
+### Caller must
+
+- Supply 8-byte aligned buffers. The split index is the first range's count and cannot exceed the total count. Each stride is a multiple of eight and at least 32 for a nonempty range.
+- Establish the readable extent of the query and every 32-byte key independently. Keep them stable and separate from the writable output during the call.
 
 ### Function does
 
-- `SEEN_ROOT_COLUMN` and `SEEN_ROOT_ENVELOPE`: known when `root` is the `root` of a node of the store or the root of a [`SeenBlock`](#type-seenblock) of seen (lantern_seen_find_block).
-- `SEEN_ROOT_PAYLOAD`: known when `hash` is the `block_hash` or the `parent_block_hash` of a node of the store.
-- Other kinds: as `SEEN_ROOT_COLUMN`; lantern_seen_prune asks only for the three kinds above.
+- Writes the first matching index across both ranges starting at zero, or 2^64 − 1 for no match. A match in either range means the entry is known.
+- For a column or envelope, `lantern_seen_prune` supplies the root and the root fields of the store nodes followed by those of the [SeenBlock](#type-seenblock) entries.
+- For a payload, the caller supplies the hash and the `block_hash` fields of the store nodes followed by their `parent_block_hash` fields.
 
 ### Function never
 
-- Writes memory outside its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Writes outside the output word.
+- Calls another function or the OS.
 
 ### Limits
 
-- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
-- Time: the nodes of the store, then the entries of `blocks`.
+- Uses 8 bytes of stack on x86-64 for the return address and none on ARM64 or RISC-V.
+- Reads at most the total number of keys.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_known`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Calls lantern_seen_find_block for a root absent from the store.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0 to x12; rax, rcx, rdx, rsi, rdi, r8, r9, r11, xmm0 to xmm2; a0 to a7 and t0 to t3.
-- Argument order: `store`, `seen`, `entry`.
+- Convention: section 6 core ABI.
+- Takes `table`, `query`, `second` and `out` in that order.
+
+### Reference
+
+- [SeenKnown.spec](../../lean/Reference/LanternReference/SeenKnown.lean) compares the ETHLIB roots in the two public ranges in order.
+
+### Proofs
+
+- `equal` proves the lookup, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_known/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_known/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_known/Statement.lean).
 
 ## Function `lantern_validate_beacon_block_gossip`
 

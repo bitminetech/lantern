@@ -23,7 +23,7 @@ BRANCHES = [(40, 48), (64, 88), (96, 60)]
 def callers(isa):
     counts = dict(log_work=5, start=5, loop=4, net=3, api_start=3, met_start=3,
                   dv_start=2, read=1, fail_status=1, db_custody=1, db_write=1,
-                  db_state=1, step=1, boot_nodes=1, line_ip4=1, multiaddr=1, main=1)
+                  db_state=1, step=1, boot_nodes=1, multiaddr=1, main=1)
     return {"lantern_app_" + k: v for k, v in counts.items()}
 
 

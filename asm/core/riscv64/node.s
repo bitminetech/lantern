@@ -6,6 +6,52 @@
 
 .set NODE_ROOT_ENTRY, 120               # lantern_node_step: a flag, then the root of a BLOCK event, its bid's NODE_BID_BYTES and commitments' count (gloas)
 
+/* tmp is a 16-byte output. Retry consumes both words directly.
+ * The other callers test whether the combined missing mask is zero. */
+.macro NODE_COLUMNS_LOOKUP tmp, flag
+    mv      a1, a0
+    ld      a0, Node_blobs(s1)
+    add     a0, s1, a0
+    addi    a2, s1, Node_blobs
+    addi    a3, sp, \tmp
+    call    lantern_node_columns_held
+    ld      t4, \tmp(sp)
+    ld      t5, (\tmp + 8)(sp)
+    .if \flag
+    or      a0, t4, t5
+    seqz    a0, a0
+    .endif
+.endm
+
+/* Reuse 64 bytes of caller workspace for the 56-byte query and output.
+ * Resolve a nonzero row number against the borrowed NodeBlob array. */
+.macro NODE_BLOB_LOOKUP tmp
+    .irp offset, 0, 8, 16, 24
+    ld      t0, \offset(a0)
+    sd      t0, (\tmp + \offset)(sp)
+    .endr
+    sd      a1, (\tmp + 48)(sp)
+    ld      t0, (Node_blobs + 8)(s1)
+    sd      t0, (\tmp + 32)(sp)
+    li      t0, NodeBlob__mem
+    sd      t0, (\tmp + 40)(sp)
+    ld      a0, Node_blobs(s1)
+    add     a0, s1, a0
+    addi    a1, sp, \tmp
+    addi    a2, sp, (\tmp + 56)
+    call    lantern_node_blob_held
+    ld      a0, (\tmp + 56)(sp)
+    addi    t0, a0, -1
+    li      t1, NodeBlob__mem
+    mul     t0, t0, t1
+    ld      t1, Node_blobs(s1)
+    add     t0, t0, t1
+    add     t0, s1, t0
+    snez    a0, a0
+    neg     a0, a0
+    and     a0, a0, t0
+.endm
+
 /* reg = the node s1's ByteList of the libp2p events it queued. */
 .macro P2P_OUT reg
     ld      \reg, Node_p2p_out(s1)
@@ -1848,7 +1894,7 @@ END_FUNCTION lantern_node_envelope_event
  * the bytes, s8 their length, s9 the root.
  */
 LOCAL_FUNCTION lantern_node_envelope_gossip
-    ENTER 0
+    ENTER 16
     mv      s7, a1
     mv      s8, a2
     mv      s9, a0
@@ -1873,7 +1919,7 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
     ld      t0, NodeBlock_blobs(s4)
     beqz    t0, 1f
     mv      a0, s9
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP 0, 1
     bnez    a0, 1f
     sd      zero, NodeBlock_data_available(s4)
     li      t0, NODE_ENVELOPE_BLOBS
@@ -1882,9 +1928,9 @@ LOCAL_FUNCTION lantern_node_envelope_gossip
 1:  mv      a0, s3
     call    lantern_node_envelope_go
 2:  li      a0, 1
-    LEAVE 0
+    LEAVE 16
 8:  li      a0, 0
-    LEAVE 0
+    LEAVE 16
 END_FUNCTION lantern_node_envelope_gossip
 
 /*
@@ -3433,22 +3479,36 @@ LOCAL_FUNCTION lantern_node_db_block
     ret
 END_FUNCTION lantern_node_db_block
 
-/* a0 = the NODE_DB_REF of the Db record of the envelope of slot a0 (gloas), or 0. Uses t0-t3. */
+/* (db, slot, out) writes the Gloas envelope record ID, or zero for a miss. */
 LOCAL_FUNCTION lantern_node_db_envelope
     UNWIND_END_PROLOGUE
-    DB_SLOT t2, a0, 9f
-    ld      t3, DbSlot_envelope(t2)
-    beqz    t3, 9f
-    addi    t3, t3, -1
-    srli    t0, a0, DB_SEGMENT_SHIFT
-    slli    t0, t0, NODE_DB_SEGMENT_SHIFT
-    or      a0, t3, t0
-    li      t0, 1
-    slli    t0, t0, 63
-    or      a0, a0, t0
+    .option push
+    .option norvc
+    li      t0, 0
+    ld      t1, 0(a1)
+    ld      t2, Db_first_slot(a0)
+    bltu    t1, t2, 9f
+    ld      t3, Db_end_slot(a0)
+    bgeu    t1, t3, 9f
+    sub     t3, t1, t2
+    li      t4, DbSlot__mem
+    mul     t3, t3, t4
+    ld      t2, Db_slots(a0)
+    add     t2, a0, t2
+    add     t2, t2, t3
+    ld      t0, DbSlot_envelope(t2)
+    beqz    t0, 9f
+    addi    t0, t0, -1
+    srli    t1, t1, DB_SEGMENT_SHIFT
+    slli    t1, t1, NODE_DB_SEGMENT_SHIFT
+    or      t0, t0, t1
+    li      t2, 1
+    slli    t2, t2, 63
+    or      t0, t0, t2
+9:  sd      t0, 0(a2)
+    li      a0, 0
     ret
-9:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_node_db_envelope
 
 /*
@@ -4348,7 +4408,7 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     bgeu    s9, t0, 9f
     mv      a0, s8
     mv      a1, s9
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP 0
     beqz    a0, 19f
     sd      a0, (L + 88)(sp)
     mv      a0, s10                         # a column sidecar from fulu on, else a blob sidecar
@@ -4665,7 +4725,7 @@ LOCAL_FUNCTION lantern_node_archive
     mv      a0, s8
     mv      a1, s9
     addi    s9, s9, 1
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP 0
     beqz    a0, 41b
     sd      a0, (L + 88)(sp)
     addi    a2, a0, NodeBlob_data_id
@@ -4930,24 +4990,52 @@ LOCAL_FUNCTION lantern_node_put
     LEAVE 0
 END_FUNCTION lantern_node_put
 
-/* a0 = the node's NODE_BLOB_VALID entry of the root at a0 (8-aligned) and the index a1, or 0. Uses t0-t3, a6, a7. */
+/* Search the valid blob rows by block root and index. The result is
+ * one plus the matching row number, or zero for a missing sidecar. */
 LOCAL_FUNCTION lantern_node_blob_held
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_blobs
-1:  beqz    t1, 3f
-    ld      t2, NodeBlob_status(t0)
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t4, 0
+1:  ld      t1, 32(a1)
+    bltu    t0, t1, 2f
+    sd      t4, 0(a2)
+    .option pop
+    li      a0, LANTERN_OK
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, NodeBlob_index(a0)
+    ld      t3, 48(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, NodeBlob_status(a0)
     li      t3, NODE_BLOB_VALID
-    bne     t2, t3, 2f
-    ld      t2, NodeBlob_index(t0)
-    bne     t2, a1, 2f
-    NE32    t0, a0, 2f
-    mv      a0, t0
-    ret
-2:  addi    t0, t0, NodeBlob__mem
-    addi    t1, t1, -1
-    j       1b
-3:  li      a0, 0
-    ret
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    addi    t4, t0, 1
+3:  ld      t1, 40(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_blob_held
 
 /* NodeBlob table, root, {requested count, table length}, out flag.
@@ -5049,43 +5137,63 @@ LOCAL_FUNCTION lantern_node_column_count
     .option pop
 END_FUNCTION lantern_node_column_count
 
-/*
- * a0 = 1 when the node holds a NODE_BLOB_VALID entry of the root at a0 for each column it
- * samples, else 0; t4 and t5 = the columns it samples and lacks, below 64 and from 64. A leaf;
- * uses t0-t6, a6, a7.
- */
+/* Return the two words of the node's sample mask missing valid sidecars.
+ * Inputs are the NodeBlob array, block root and Node slice starting at Node_blobs. */
 LOCAL_FUNCTION lantern_node_columns_held
     UNWIND_END_PROLOGUE
-    PART    t0, t1, s1, Node_blobs
-    li      t4, 0                           # a bit for each column held: t4 below 64, t5 from 64
+    .option push
+    .option norvc
+    li      t0, 0
+    li      t4, 0
     li      t5, 0
-1:  beqz    t1, 3f
-    ld      t2, NodeBlob_status(t0)
-    li      t3, NODE_BLOB_VALID
-    bne     t2, t3, 2f
-    ld      t2, NodeBlob_index(t0)
-    li      t3, 128
-    bgeu    t2, t3, 2f
-    NE32    t0, a0, 2f
-    li      t3, 1
-    sll     t3, t3, t2
-    li      t6, 64
-    bgeu    t2, t6, 21f
-    or      t4, t4, t3
-    j       2f
-21: or      t5, t5, t3
-2:  addi    t0, t0, NodeBlob__mem
-    addi    t1, t1, -1
-    j       1b
-3:  ld      t2, Node_columns(s1)            # each sampled column held
-    not     t4, t4
-    and     t4, t2, t4
-    ld      t3, (Node_columns + 8)(s1)
-    not     t5, t5
-    and     t5, t3, t5
-    or      t2, t4, t5
-    seqz    a0, t2
+1:  ld      t1, 8(a2)
+    bltu    t0, t1, 2f
+    ld      t1, (Node_columns - Node_blobs)(a2)
+    ld      t2, (Node_columns - Node_blobs + 8)(a2)
+    xori    t4, t4, -1
+    xori    t5, t5, -1
+    and     t4, t4, t1
+    and     t5, t5, t2
+    sd      t4, 0(a3)
+    sd      t5, 8(a3)
+    .option pop
+    li      a0, LANTERN_OK
     ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, NodeBlob_status(a0)
+    xori    t2, t2, NODE_BLOB_VALID
+    or      t1, t1, t2
+    ld      t2, NodeBlob_index(a0)
+    srli    t3, t2, 6
+    or      t6, t1, t3
+    seqz    t6, t6
+    sll     t6, t6, t2
+    or      t4, t4, t6
+    xori    t3, t3, 1
+    or      t1, t1, t3
+    seqz    t1, t1
+    sll     t1, t1, t2
+    or      t5, t5, t1
+    addi    a0, a0, NodeBlob__mem
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_node_columns_held
 
 /* Read the current slot, window length and fork epoch. Store the first epoch. */
@@ -5369,7 +5477,7 @@ LOCAL_FUNCTION lantern_node_lacks_sidecars
     divu    t2, t2, t0
     bltu    t2, a0, 5f
     mv      a0, s4
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP 0, 1
     beqz    a0, 4b
 5:  li      a0, 0
     LEAVE (NODE_FORK_LOCALS + NODE_CURRENT_SLOT_BYTES)
@@ -5430,17 +5538,17 @@ LOCAL_FUNCTION lantern_node_blob_added
 1:  ld      t0, NodeBlock_envelope_status(a1)
     li      t1, NODE_ENVELOPE_BLOBS
     bne     t0, t1, 9f
-    sd      a0, 8(sp)
-    sd      a1, 16(sp)
+    sd      a0, 16(sp)
+    sd      a1, 24(sp)
     ld      a0, 0(sp)
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP 0, 1
     beqz    a0, 9f
-    ld      a1, 16(sp)
+    ld      a1, 24(sp)
     li      t0, 1
     sd      t0, NodeBlock_data_available(a1)
     li      t0, NODE_ENVELOPE_WAITING
     sd      t0, NodeBlock_envelope_status(a1)
-    ld      a0, 8(sp)
+    ld      a0, 16(sp)
     call    lantern_node_envelope_go
 9:  UNFRAME 32
 END_FUNCTION lantern_node_blob_added
@@ -6180,7 +6288,7 @@ LOCAL_FUNCTION lantern_node_event
     beqz    a0, 65f
 643: addi   a0, s3, NodeEvent_root
     ld      a1, NodeEvent_index(s3)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (48)
     bnez    a0, 65f
     call    lantern_node_new_blob
     addi    t2, s3, NodeEvent_root
@@ -6287,7 +6395,7 @@ LOCAL_FUNCTION lantern_node_event
     beqz    a0, 78f
 771: addi   a0, s3, NodeEvent_root          # valid, and not held yet: the entry takes the root
     ld      a1, NodeBlob_index(s4)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (48)
     bnez    a0, 78f
     addi    t0, s3, NodeEvent_root
     COPY32  s4, t0
@@ -7269,7 +7377,7 @@ LOCAL_FUNCTION lantern_node_request
     addi    a1, a1, -1
     sd      a1, (L + 80)(sp)
     ld      a0, (L + 64)(sp)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (208)
     beqz    a0, 167b
     ld      t1, NodeBlob_data_id(a0)
     slli    t2, s8, 3
@@ -7285,7 +7393,7 @@ LOCAL_FUNCTION lantern_node_request
     ld      a1, 32(s9)
     addi    s9, s9, 40
     addi    s7, s7, -1
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (208)
     beqz    a0, 1762f
     sd      a0, (L + 72)(sp)
     ld      t0, NodeBlob_data_id(a0)
@@ -7472,7 +7580,13 @@ LOCAL_FUNCTION lantern_node_request
     bgeu    a0, s10, 584f
     addi    t0, a0, 1
     sd      t0, (L + 144)(sp)
+    sd      a0, (L + 208)(sp)
+    ld      a0, Node_db(s1)
+    add     a0, s1, a0
+    addi    a1, sp, L + 208
+    addi    a2, sp, L + 216
     call    lantern_node_db_envelope
+    ld      a0, (L + 216)(sp)
     beqz    a0, 583b
     slli    t2, s8, 3
     add     t2, t2, s3
@@ -7539,7 +7653,13 @@ LOCAL_FUNCTION lantern_node_request
     ld      a0, (L + 160)(sp)
     li      t0, -1
     beq     a0, t0, 590b
+    sd      a0, (L + 208)(sp)
+    ld      a0, Node_db(s1)
+    add     a0, s1, a0
+    addi    a1, sp, L + 208
+    addi    a2, sp, L + 216
     call    lantern_node_db_envelope
+    ld      a0, (L + 216)(sp)
     beqz    a0, 590b
     mv      t1, a0
 592: slli   t2, s8, 3
@@ -7679,7 +7799,7 @@ LOCAL_FUNCTION lantern_node_request
     andi    t0, t0, 1
     beqz    t0, 851b
     ld      a0, (L + 64)(sp)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (208)
     beqz    a0, 851b
     ld      t1, NodeBlob_data_id(a0)
     slli    t2, s8, 3
@@ -7780,7 +7900,7 @@ LOCAL_FUNCTION lantern_node_request
     sd      t4, (L + 104)(sp)
     sd      a1, (L + 168)(sp)
     ld      a0, (L + 64)(sp)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (208)
     beqz    a0, 892f
     sd      a0, (L + 120)(sp)
     ld      a0, NodeBlob_slot(a0)           # a sidecar of fulu or later
@@ -9071,7 +9191,7 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     bgeu    s9, t0, 22f
     addi    a0, s8, NodeBlob_block_root
     mv      a1, s9
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (NODE_FORK_LOCALS + 16)
     beqz    a0, 23f
     ld      t0, 8(sp)
     bgeu    t0, s7, 23f
@@ -9122,7 +9242,7 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     bgeu    s9, t0, 59f
     ADDQ    a0, s1, Node_recon_root
     mv      a1, s9
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP (NODE_FORK_LOCALS + 16)
     beqz    a0, 52f
     addi    s9, s9, 1
     j       51b
@@ -11241,7 +11361,7 @@ LOCAL_FUNCTION lantern_node_sidecar_retry
     sub     t0, t0, s7
     bgeu    t0, s8, 71f
     mv      a0, s3
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP (0 + 16), 0
     ld      t0, L(sp)
     or      t0, t0, t4
     sd      t0, L(sp)
@@ -11466,7 +11586,7 @@ LOCAL_FUNCTION lantern_node_envelope_response
     ld      t0, NodeBlock_blobs(s4)
     beqz    t0, 2f
     mv      a0, s4                          # the root
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP 0, 1
     bnez    a0, 2f
     sd      zero, NodeBlock_data_available(s4)
     li      t0, NODE_ENVELOPE_BLOBS

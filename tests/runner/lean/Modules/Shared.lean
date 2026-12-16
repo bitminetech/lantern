@@ -27,6 +27,7 @@ import LanternReference.AppHexDigit
 import LanternReference.AppIpv4
 import LanternReference.AppLineClear
 import LanternReference.AppLineHex
+import LanternReference.AppLineIp4
 import LanternReference.AppLinePath
 import LanternReference.AppLineStart
 import LanternReference.AppLineText
@@ -38,7 +39,9 @@ import LanternReference.AppNumber
 import LanternReference.AppPath
 import LanternReference.AppSpace
 import LanternReference.AppStoreSlot
+import LanternReference.AppWorkEntry
 import LanternReference.AppendAddressWithdrawal
+import LanternReference.AppendPendingDeposit
 import LanternReference.AppendWithdrawal
 import LanternReference.BalanceCall
 import LanternReference.BalanceChurn
@@ -75,6 +78,7 @@ import LanternReference.ConsensusEquality
 import LanternReference.ConvertBuilderIndexToValidatorIndex
 import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
+import LanternReference.DbDiffer
 import LanternReference.DbDropSidecars
 import LanternReference.DbFind
 import LanternReference.DbFindRoot
@@ -175,12 +179,15 @@ import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
 import LanternReference.NextForkEpoch
 import LanternReference.NodeAggregate
+import LanternReference.NodeBlobHeld
 import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
+import LanternReference.NodeColumnsHeld
 import LanternReference.NodeCustody
 import LanternReference.NodeDbAppend
+import LanternReference.NodeDbEnvelope
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
 import LanternReference.NodeEnrPair
@@ -277,6 +284,7 @@ import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
 import LanternReference.SeenIndex
 import LanternReference.SeenKeyRoom
+import LanternReference.SeenKnown
 import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize

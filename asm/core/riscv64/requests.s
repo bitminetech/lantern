@@ -5,28 +5,39 @@
  */
 
 .if FORK >= FORK_ELECTRA
-/* Append the PendingDeposit at a1 to state a0; a0 = LANTERN_BUFFER_TOO_SMALL when it has no room. A non-leaf. */
+/* The live entries fit on entry. Subtract the occupied bytes before testing for a
+ * complete free slot so the size of a hypothetical larger list cannot wrap. */
+.if (PendingDeposit__mem != 192) || (BeaconState_pending_partial_withdrawals != BeaconState_pending_deposits + 16)
+.error "pending deposit layout"
+.endif
 LOCAL_FUNCTION lantern_append_pending_deposit
-    FRAME 16
-    mv      t0, a0
-    LDQ     t1, t0, BeaconState_pending_deposits
-    LDQ     t2, t0, BeaconState_pending_deposits + 8
-    LDQ     t3, t0, BeaconState_pending_partial_withdrawals
-    sub     t3, t3, t1
-    addi    t4, t2, 1
+    li      t0, BeaconState_pending_deposits
+    add     t0, a0, t0
+    ld      t1, 0(t0)
+    ld      t2, 8(t0)
+    ld      t3, 16(t0)
+.if FORK < FORK_GLOAS
+    li      t4, PENDING_DEPOSITS_LIMIT
+    bgeu    t2, t4, 9f
+.endif
     li      t5, PendingDeposit__mem
-    mul     t6, t4, t5
-    bgtu    t6, t3, 9f
-    STQ     t4, t0, BeaconState_pending_deposits + 8
-    mul     a0, t2, t5
-    add     a0, a0, t1
-    add     a0, t0, a0
-    li      a2, PendingDeposit__mem
-    call    lantern_copy
+    mul     t4, t2, t5
+    add     t1, t1, t4
+    sub     t3, t3, t1
+    bltu    t3, t5, 9f
+    addi    t2, t2, 1
+    sd      t2, 8(t0)
+    add     t1, a0, t1
+1:  ld      t4, 0(a1)
+    sd      t4, 0(t1)
+    addi    a1, a1, 8
+    addi    t1, t1, 8
+    addi    t5, t5, -8
+    bnez    t5, 1b
     li      a0, LANTERN_OK
-    UNFRAME 16
+    ret
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    UNFRAME 16
+    ret
 END_FUNCTION lantern_append_pending_deposit
 .endif
 
@@ -481,10 +492,14 @@ SPEC_FUNCTION queue_excess_active_balance
     LDQ     t5, s1, BeaconState_pending_deposits + 8
     LDQ     t6, s1, BeaconState_pending_partial_withdrawals
     sub     t6, t6, t4
-    addi    t5, t5, 1
+.if FORK < FORK_GLOAS
+    li      t4, PENDING_DEPOSITS_LIMIT
+    bgeu    t5, t4, 9f
+.endif
     li      t4, PendingDeposit__mem
     mul     t5, t5, t4
-    bgtu    t5, t6, 9f
+    sub     t6, t6, t5
+    bltu    t6, t4, 9f
     sub     t4, t2, t3                      # excess_balance
     sd      t4, (L + PendingDeposit_amount)(sp)
     sd      t3, 0(t0)                       # balances[index] = MIN_ACTIVATION_BALANCE

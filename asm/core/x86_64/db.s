@@ -545,41 +545,38 @@ LOCAL_FUNCTION lantern_db_word
     ret
 END_FUNCTION lantern_db_word
 
-# rax = 1 when word rdi of the state differs from the patch's start, else 0 (db.md, the state
-# diffs). Reads rbx the base's bytes, rbp min(their count, the state's), r12 the state's bytes, r13
-# their count. Uses rcx, rdx, rsi, rdi, r8-r11.
+/* Compare the selected little-endian word of the state with the zero-extended
+ * base. The range contains the shared byte count, state length and word index.
+ * Both the fast path and the partial loop branch only on public lengths. */
 LOCAL_FUNCTION lantern_db_differ
-    FRAME 16
-    lea     0(,%rdi,8), %r9
-    lea     8(%r9), %rax
-    cmp     %rbp, %rax
-    ja      1f
-    mov     (%r12,%r9), %rax
-    mov     (%rbx,%r9), %r10
-    jmp     2f
-1:  lea     (%r12,%r9), %rdi
-    mov     %r13, %rsi
-    sub     %r9, %rsi
-    mov     %rsi, 0(%rsp)
-    lea     0(%rsp), %rsi
-    lea     8(%rsi), %rdx
-    call    lantern_db_word
-    mov     (0 + 8)(%rsp), %rax
-    mov     %rax, %r11
-    lea     (%rbx,%r9), %rdi
-    mov     %rbp, %rsi
-    sub     %r9, %rsi
-    mov     %rsi, 0(%rsp)
-    lea     0(%rsp), %rsi
-    lea     8(%rsi), %rdx
-    call    lantern_db_word
-    mov     (0 + 8)(%rsp), %rax
-    mov     %rax, %r10
-    mov     %r11, %rax
-2:  cmp     %r10, %rax
+    UNWIND_END_PROLOGUE
+    mov     (%rdx), %r8
+    mov     8(%rdx), %r9
+    mov     16(%rdx), %rdx
+    shl     $3, %rdx
+    lea     8(%rdx), %r10
+    cmp     %r10, %r8
+    jb      1f
+    mov     (%rsi,%rdx), %rax
+    xor     (%rdi,%rdx), %rax
+    jmp     4f
+1:  xor     %eax, %eax
+2:  movzbl  (%rsi,%rdx), %r11d
+    cmp     %r8, %rdx
+    jae     3f
+    xor     (%rdi,%rdx), %r11b
+3:  or      %r11, %rax
+    add     $1, %rdx
+    cmp     %r9, %rdx
+    jae     4f
+    cmp     %r10, %rdx
+    jb      2b
+4:  test    %rax, %rax
     setne   %al
     movzbl  %al, %eax
-    UNFRAME 16
+    mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_db_differ
 
 # (base, state, out, size): the diff of the state's bytes against the base's (db.md, the state
@@ -588,7 +585,7 @@ END_FUNCTION lantern_db_differ
 # counting), S7 the diff's length so far, S8 the word, S9 a run's first word, S10 its last.
 # Locals: L out, L+8 size, L+16 the first equal word after a group, then a word, L+24 a place.
 FUNCTION lantern_db_state_diff
-    ENTER 48
+    ENTER 80
     mov     %rdx, L(%rsp)
     mov     %rcx, (L + 8)(%rsp)
     mov     8(%rdi), %rax
@@ -599,6 +596,8 @@ FUNCTION lantern_db_state_diff
     mov     16(%rsi), %r13
     cmp     %r13, %rbp
     cmova   %r13, %rbp
+    mov     %rbp, (L + 48)(%rsp)
+    mov     %r13, (L + 56)(%rsp)
     lea     7(%r13), %r14
     shr     $3, %r14
     xor     %r15d, %r15d
@@ -610,8 +609,13 @@ FUNCTION lantern_db_state_diff
 12: mov     S8(%rsp), %rdi
     cmp     %r14, %rdi
     jae     30f
+    mov     %rdi, (L + 64)(%rsp)
+    mov     %rbx, %rdi
+    mov     %r12, %rsi
+    lea     (L + 48)(%rsp), %rdx
+    lea     24(%rdx), %rcx
     call    lantern_db_differ
-    test    %rax, %rax
+    cmpq    $0, (L + 72)(%rsp)
     jnz     13f
     incq    S8(%rsp)
     jmp     12b
@@ -623,8 +627,13 @@ FUNCTION lantern_db_state_diff
 14: mov     S8(%rsp), %rdi
     cmp     %r14, %rdi
     jae     20f
+    mov     %rdi, (L + 64)(%rsp)
+    mov     %rbx, %rdi
+    mov     %r12, %rsi
+    lea     (L + 48)(%rsp), %rdx
+    lea     24(%rdx), %rcx
     call    lantern_db_differ
-    test    %rax, %rax
+    cmpq    $0, (L + 72)(%rsp)
     jz      15f
     mov     S8(%rsp), %rax
     mov     %rax, S10(%rsp)
@@ -636,8 +645,13 @@ FUNCTION lantern_db_state_diff
     mov     S8(%rsp), %rdi
     cmp     %r14, %rdi
     jae     20f
+    mov     %rdi, (L + 64)(%rsp)
+    mov     %rbx, %rdi
+    mov     %r12, %rsi
+    lea     (L + 48)(%rsp), %rdx
+    lea     24(%rdx), %rcx
     call    lantern_db_differ
-    test    %rax, %rax
+    cmpq    $0, (L + 72)(%rsp)
     jz      16b
     mov     S8(%rsp), %rax                  # at most 2 equal words between: the group goes on
     sub     (L + 16)(%rsp), %rax
@@ -701,9 +715,9 @@ FUNCTION lantern_db_state_diff
     lea     24(%rdx), %r15
     jmp     10b
 9:  xor     %eax, %eax
-    LEAVE 48
+    LEAVE 80
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    LEAVE 48
+    LEAVE 80
 END_FUNCTION lantern_db_state_diff
 
 # (base, diff, out, size): the state's bytes from the base's and the diff (db.md, the state

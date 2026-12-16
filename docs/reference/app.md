@@ -126,7 +126,7 @@ The binary: options, startup and the loop.
 - [`lantern_app_unmap`](#function-lantern_app_unmap): gives a pair of the App back to the OS.
 - [`lantern_app_work`](#function-lantern_app_work): does a WORK action.
 - [`lantern_app_work_data`](#function-lantern_app_work_data): the table entry of a work's data.
-- [`lantern_app_work_entry`](#function-lantern_app_work_entry): the table entry of a BufferId.
+- [`lantern_app_work_entry`](#function-lantern_app_work_entry): the one-based row of an optional BufferId.
 
 ### Types
 
@@ -3489,39 +3489,62 @@ lantern_app_line_hex(bytes, slice, line) -> status
 
 ## Function `lantern_app_line_ip4`
 
-Adds an IPv4 address to the log line.
+Appends an IPv4 address to the log line.
 
 ### Signature
 
 ```
-lantern_app_line_ip4(address)
+lantern_app_line_ip4(address, line) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `address` | input | u64 in a register: its bytes in order in the low bytes |
+| `address` | input | pointer to a u64 with the four octets in memory order in its first four bytes |
+| `line` | state | pointer to a u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` even when the line is full or the address is truncated.
+
+### Caller must
+
+- Pass disjoint, 8-byte aligned ranges that fit in the address space. Provide 8 readable bytes for the address and 520 readable and writable bytes for the line.
+- Set the current length to a value from 0 through 512. Both pointers, the address and the line are public.
 
 ### Function does
 
-- The address joins the line in dotted decimal.
+- Print each octet in unsigned decimal without leading zeros. Separate adjacent octets with one dot. For example, the bytes `c0 00 02 01` produce `192.0.2.1`.
+- Append the longest prefix that fits and increase the length by the number of bytes appended.
 
 ### Function never
 
-- Makes an OS call.
+- Adds a terminator, modifies the existing prefix or changes unused bytes after the new end.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- The caller retains ownership of both ranges. The function writes only the length and appended bytes.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Four octets produce at most 15 bytes.
+- The stack uses 8 bytes on x86-64 including the return address, and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_line_ip4`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `address`.
+- Role L0. The symbol `lantern_app_line_ip4` is local to the App object.
+- The core ABI in section 6 passes `address` first and `line` second. The callers lend the address at App offset 80, 160 or 216 and the line at offset 4192.
+
+### Reference
+
+- The [Lean reference](../../lean/Reference/LanternReference/AppLineIp4.lean) uses ETHLIB integer rendering for each octet and Lantern’s line capacity.
+
+### Proofs
+
+- `equal` covers the status, length, appended bytes and unchanged memory. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_ip4/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_ip4/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_ip4/Statement.lean).
+- The trace proofs cover the decimal loop, dot placement and truncation. The [linked checks](../../tests/runner/check_app_line_ip4_linked.py) cover all three call sites. The [vectors](../../tests/generator/app_line_ip4.py) cover every octet value in every position and every possible truncation length.
 
 ## Function `lantern_app_line_path`
 
@@ -5285,7 +5308,7 @@ lantern_app_work(action)
 
 ### Limits
 
-- Stack of its own: 96 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 
@@ -5314,7 +5337,7 @@ lantern_app_work_data(id, view) -> entry
 
 ### Function does
 
-- Returns the table entry that lantern_app_work_entry gives.
+- For an ordinary BufferId, resolves a live row from `lantern_app_work_entry` to its table address. Passes through the absent and missing sentinels.
 - Rejects misaligned database offsets and installs the view pointer only after a successful lookup in the cached or remapped segment.
 - For a `NODE_DB_REF`: the AppDb's view entry `view` of its record in the segment, mapped again when the file grew past the map; or 2^64 - 1 when the record is not there.
 
@@ -5336,41 +5359,63 @@ lantern_app_work_data(id, view) -> entry
 
 ## Function `lantern_app_work_entry`
 
-The table entry of a BufferId.
+Looks up an optional BufferId in the work buffer table.
 
 ### Signature
 
 ```
-lantern_app_work_entry(id) -> entry
+lantern_app_work_entry(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `id` | input | u64 in a register |
+| `table` | input | Records starting with a u64 BufferId |
+| `query` | input | Three u64 words giving the BufferId, record count and byte stride |
+| `out` | output | One u64 result |
+
+### Returns
+
+- `OK` for every valid call.
+
+### Caller must
+
+- Provide 8-byte aligned buffers with accessible, non-wrapping extents. The table spans count times stride bytes. The stride is divisible by eight and at least eight for a nonempty table.
+- Keep the public inputs stable and the writable output separate from both inputs throughout the call.
 
 ### Function does
 
-- Returns the entry, 0 for id 0, or 2^64 - 1 when no entry has it.
+- Writes zero for BufferId zero without reading any record.
+- For any other BufferId, writes the first matching row numbered from one, or 2^64 − 1 if the table contains no match.
+- The work, work-data and signature callers use 24-byte records. They preserve both sentinels and convert each live result to the address of the matching record.
 
 ### Function never
 
-- Writes memory.
-- Makes an OS call.
+- Writes outside the output word.
+- Calls another function or the OS.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- Uses 8 bytes of stack on x86-64 for the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_app_work_entry`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64: x0, x9 to x13.
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `id`.
+- Convention: section 6 core ABI.
+- Takes `table`, `query` and `out` in that order.
+
+### Reference
+
+- [AppWorkEntry.spec](../../lean/Reference/LanternReference/AppWorkEntry.lean) uses ETHLIB little-endian decoding for the local BufferId lookup.
+
+### Proofs
+
+- `equal` proves the lookup, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_work_entry/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_work_entry/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_work_entry/Statement.lean).
 
 ## Type `ArgList`
 

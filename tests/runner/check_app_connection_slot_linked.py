@@ -24,10 +24,15 @@ BUFFER_FRAMES = {
     "lantern_app_db_append": (16, 32, 16, 1),
     "lantern_app_db_archive": (336, 400, 304, 1),
     "lantern_app_db_state": (128, 192, 96, 2),
-    "lantern_app_work_entry": (0, 16, 0, 1),
     "lantern_app_actions": (32, 96, 0, 2),
     "lantern_app_state_bytes": (80, 144, 48, 1),
     "lantern_app_met_sources": (64, 128, 32, 2),
+}
+WORK = "lantern_app_work_entry"
+WORK_FRAMES = {
+    "lantern_app_work": (32, 96, 0, 3),
+    "lantern_app_work_data": (32, 96, 0, 1),
+    "lantern_app_sigs": (48, 96, 0, 1),
 }
 API = "lantern_app_api_slot"
 ANCHOR = "lantern_app_main"
@@ -35,8 +40,9 @@ MET = "lantern_app_met_slot"
 
 
 def callers(function):
-    if function == BUFFER:
-        return {name: info[-1] for name, info in BUFFER_FRAMES.items()}
+    if function in (BUFFER, WORK):
+        frames = WORK_FRAMES if function == WORK else BUFFER_FRAMES
+        return {name: info[-1] for name, info in frames.items()}
     if function == API:
         return {"lantern_app_api_close": 1, "lantern_app_api_action": 1, "lantern_app_api_poll": 2}
     ac.require(function == MET, f"unknown connection helper {function}")
@@ -50,8 +56,9 @@ CALL_SIZE = slot.CALL_BYTES
 def wrapper(isa, name, function):
     # Offsets from the frame base of the three-word query. The result follows.
     index = ("x86_64", "arm64", "riscv64").index(isa)
-    if function == BUFFER:
-        pos = BUFFER_FRAMES[name][index]
+    if function in (BUFFER, WORK):
+        frames = WORK_FRAMES if function == WORK else BUFFER_FRAMES
+        pos = frames[name][index]
         if isa == "x86_64":
             enc = slot.x86_stack
             setup = enc(0x89, 7, pos) + bytes.fromhex("488b8300100000 488bbbf80f0000")
@@ -72,6 +79,17 @@ def wrapper(isa, name, function):
             setup += slot.rv_stack_address(pos, 11) + slot.rv_stack_address(pos + 24, 12)
             reload_word = slot.rv_load(5, pos + 24)
             reload_word += bytes.fromhex("7d53 638b6200 6143 b3826202 8568 e118 a698 03b50800 1695")
+        if function == WORK:
+            # Preserve both sentinels, otherwise resolve the one-based row in App.Bufs.
+            if isa == "x86_64":
+                reload_word = slot.x86_stack(0x8b, 0, pos + 24)
+                reload_word += bytes.fromhex("4885c0 7414 4883f8ff 740e 48ffc8 486bc018 480383f80f0000")
+            elif isa == "arm64":
+                reload_word = slot.arm_stack(0xf9400000, 0, pos + 24)
+                reload_word += bytes.fromhex("e00000b4 1f0400b1 a0000054 090400d1 60fe47f9 0a0380d2 20010a9b")
+            else:
+                reload_word = slot.rv_load(10, pos + 24)
+                reload_word += bytes.fromhex("19cd fd52 630d5500 9302f5ff 6143 b3826202 8568 e118 a698 03b50800 1695")
         return setup, reload_word
     pos = {"lantern_app_api_close": (16, 32, 16),
            "lantern_app_api_action": (32, 96, 0),
@@ -108,6 +126,16 @@ def model_bytes(target, preset, function):
         return image(target, preset, function)
     body, relocations = function_image(target, preset, None, function)
     if target == "linux-riscv64":
+        if function == WORK:
+            from check_sha256_at_linked import patch_local
+            sites = ((8, 24), (16, 32), (40, 56), (68, 12))
+            ac.require(relocations == [(off, f".local+0x{dst:x}", "R_RISCV_BRANCH") for off, dst in sites],
+                       f"{function}: unexpected lookup branches")
+            data = bytearray(body)
+            for off, dst in sites:
+                patch_local(data, off, "R_RISCV_BRANCH", dst)
+            ac.check_riscv_instruction_boundaries(data)
+            return bytes(data)
         ac.require(relocations == [(16, ".local+0x20", "R_RISCV_BRANCH"),
                                    (64, ".local+0x48", "R_RISCV_BRANCH")],
                    f"{function}: unexpected RISC-V branches")
@@ -224,8 +252,9 @@ def main():
     parser.add_argument("--nm", default="llvm-nm")
     parser.add_argument("--write-bodies", action="store_true")
     parser.add_argument("--buffer", action="store_true")
+    parser.add_argument("--work-entry", action="store_true")
     args = parser.parse_args()
-    for function in ((BUFFER,) if args.buffer else (API, MET)):
+    for function in ((WORK,) if args.work_entry else (BUFFER,) if args.buffer else (API, MET)):
         for report in check_target(args.directory, args.target, args.nm, args.write_bodies, function):
             print(json.dumps(report, sort_keys=True))
 
