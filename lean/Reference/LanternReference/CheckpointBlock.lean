@@ -61,7 +61,7 @@ def spec : Spec Args where
   effects := fun _ _ _ es => es = []
   stackBound isa m a := 32 + Ancestor.spec.stackBound isa m a
 
-private def Traversal (m : Memory) (a : Args) (st : View a) (atSlot : UInt64) (i p : Nat) (answer : Answer) : Prop :=
+def Traversal (m : Memory) (a : Args) (st : View a) (atSlot : UInt64) (i p : Nat) (answer : Answer) : Prop :=
   let actual := st.getAncestor (asNode m a i p) atSlot
   match answer with
   | some (j,q) => actual = .ok (asNode m a j q)
@@ -91,7 +91,7 @@ private theorem step {a : Args} (st : View a) (n : ForkChoiceNode) (slot : UInt6
 
 set_option maxRecDepth 6000 in
 set_option maxHeartbeats 1200000 in
-private theorem correspondsAt {m : Memory} {a : Args}
+theorem correspondsAt {m : Memory} {a : Args}
     (order : ∀ i, i < a.size → parent m a i = missing ∨ parent m a i < i) (st : View a) (hs : Represents m a st)
     (atSlot : UInt64) (fuel i p : Nat) (live : i < a.size) (enough : i < fuel) :
     Traversal m a st atSlot i p (visit m a atSlot fuel i p) := by

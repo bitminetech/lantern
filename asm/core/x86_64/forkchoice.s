@@ -273,28 +273,57 @@ SPEC_FUNCTION get_ancestor
 .endif
 SPEC_END get_ancestor
 
-/* Locals: rsp+0 store, rsp+8 out, rsp+16 epoch. */
+/* ETHLIB checks the epoch before looking up the root. Search newest first,
+ * follow parent indices, then publish all four root words on success. */
 SPEC_FUNCTION get_checkpoint_block
-    FRAME (32 + 64)
-    mov     %rdi, (%rsp)
-    mov     %rcx, 8(%rsp)
-    mov     (%rdx), %rdx
-    mov     %rdx, 16(%rsp)
-    FIND_STORE_NODE (32)
-    cmp     $-1, %rax
-    je      8f
-    mov     %rax, %rsi
-    mov     (%rsp), %rdi
-    mov     16(%rsp), %rdx
-    CHECKPOINT_AT 32, 7f
-    mov     (%rsp), %rdi
-    NODE    %rsi, %rdi, %rdx
-    mov     8(%rsp), %rcx
-    COPY32  %rcx, %rsi
+    UNWIND_END_PROLOGUE
+    mov     (%rdx), %r9
+    mov     %r9, %rax
+    shl     $LOG2_SLOTS_PER_EPOCH, %r9
+    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rax
+    jnz     4f
+    mov     Store_blocks(%rdi), %r10
+    add     %rdi, %r10
+    mov     %rsi, %r11
+    mov     (Store_blocks + 8)(%rdi), %rsi
+5:  test    %rsi, %rsi
+    jz      3f
+    dec     %rsi
+    imul    $BlockNode__mem, %rsi, %r8
+    add     %r10, %r8
+    mov     (%r8), %rdx
+    xor     (%r11), %rdx
+    mov     8(%r8), %rdi
+    xor     8(%r11), %rdi
+    or      %rdi, %rdx
+    mov     16(%r8), %rdi
+    xor     16(%r11), %rdi
+    or      %rdi, %rdx
+    mov     24(%r8), %rdi
+    xor     24(%r11), %rdi
+    or      %rdi, %rdx
+    jne     5b
+1:  imul    $BlockNode__mem, %rsi, %r8
+    add     %r10, %r8
+    cmp     %r9, BlockNode_slot(%r8)
+    jbe     2f
+    mov     BlockNode_parent(%r8), %rsi
+    cmp     $-1, %rsi
+    jne     1b
+3:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    ret
+4:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+2:  mov     (%r8), %rsi
+    mov     8(%r8), %rdi
+    mov     16(%r8), %rdx
+    mov     24(%r8), %r9
+    mov     %rsi, (%rcx)
+    mov     %rdi, 8(%rcx)
+    mov     %rdx, 16(%rcx)
+    mov     %r9, 24(%rcx)
     xor     %eax, %eax
-7:  UNFRAME (32 + 64)
-8:  mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
-    UNFRAME (32 + 64)
+    ret
 SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */

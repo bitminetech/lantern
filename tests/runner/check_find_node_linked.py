@@ -23,9 +23,7 @@ def callers(fork, isa):
     # Query offset from SP and number of calls per caller.
     arm, rv = isa == "arm64", isa == "riscv64"
     local = 96 if arm else 0 if rv else 32
-    small = 16 if arm else 0
     result = {
-        "get_checkpoint_block": (small + 32, 1),
         "weight": (local, 1),
         "filter_tree": (local + (16 if rv else 32), 1),
         "weights": (local + (16 if rv else 32), 1),

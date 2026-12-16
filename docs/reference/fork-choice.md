@@ -485,7 +485,7 @@ lantern_get_ancestor(store, node, slot, out) -> status
 
 ## Function `lantern_get_checkpoint_block`
 
-The root of get_ancestor(root, compute_start_slot_at_epoch(epoch)).
+Compute the start slot of `epoch`, find the newest row matching `root`, then follow parents until a block at or before that slot is reached. Return that block's root. All inputs and the traversal are public.
 
 ### Signature
 
@@ -502,11 +502,23 @@ lantern_get_checkpoint_block(store, root, epoch, out) -> status
 | `epoch` | input | u64 |
 | `out` | output | Bytes32 |
 
+### Caller must
+
+- Supply 8-byte-aligned, non-wrapping ranges for the entire store, the 32-byte root, the 8-byte epoch and the 32-byte writable result. Keep the result disjoint from every input.
+- The store header records its byte extent at offset 0, block table offset 2224 at offset 264 and live count at offset 272. The live rows must fit. Each row is 576 bytes on mainnet and 328 on minimal. Its root, slot and parent index begin at offsets 0, 64 and 80. Each parent is either the all-ones sentinel or an earlier row.
+- To compare with ETHLIB, the table and the ETHLIB store must represent the same blocks and parent links as defined by `Represents`.
+
 ### Returns
 
 - `LANTERN_OK`: `out` holds the Root.
 - `LANTERN_INVALID_UNKNOWN_BLOCK`: root is not in the store, or the walk leaves it.
-- `LANTERN_INVALID_OVERFLOW`: the start slot of epoch does not fit.
+- `LANTERN_INVALID_OVERFLOW`: the start slot of epoch does not fit. This check precedes root lookup, including for an empty store.
+- Either error leaves the output untouched. Success writes exactly 32 bytes.
+
+### Function does
+
+- Read the epoch first, scan the live roots from newest to oldest and follow strictly decreasing parent indices to a block at or before the computed start slot.
+- Publish the selected root only after the entire lookup succeeds.
 
 ### Function never
 
@@ -515,7 +527,8 @@ lantern_get_checkpoint_block(store, root, epoch, out) -> status
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero on ARM64 and RISC-V. There are no callees.
+- For a live count of `n`, at most `24*n+22` steps on x86-64, `28*n+22` on ARM64 and `29*n+24` on RISC-V.
 
 ### ABI
 
@@ -523,6 +536,12 @@ lantern_get_checkpoint_block(store, root, epoch, out) -> status
 - Symbol: `lantern_<fork>_get_checkpoint_block` in the object of phase0 to gloas, with `_` before it on macOS; `lantern_get_checkpoint_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `store`, `root`, `epoch`, `out`.
+
+### Proofs
+
+- [GetCheckpointBlock.agrees](../../lean/Reference/LanternReference/GetCheckpointBlock.lean) proves agreement with `EthLib.Consensus.Store.getCheckpointBlock`. The [vectors](../../tests/generator/get_checkpoint_block.py) cover both presets and all forks.
+- The registered statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_checkpoint_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_checkpoint_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_checkpoint_block/Statement.lean) cover the result, memory, ABI, step bounds and public traces. The [linked checker](../../tests/runner/check_get_checkpoint_block_linked.py) checks each public entry and resolves local RISC-V branches.
+- The environment supplies mapped memory. The RISC-V model uses scalar Sail RAM. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
 
 ## Function `lantern_get_weight`
 

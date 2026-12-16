@@ -269,28 +269,63 @@ SPEC_FUNCTION get_ancestor
 .endif
 SPEC_END get_ancestor
 
-/* Locals: F store, F+8 out, F+16 epoch. */
+/* ETHLIB checks the epoch before looking up the root. Search newest first,
+ * follow parent indices, then publish all four root words on success. */
 SPEC_FUNCTION get_checkpoint_block
-    FRAME (32 + 64)
-    sd      a0, F(sp)
-    sd      a3, (F + 8)(sp)
-    ld      a2, 0(a2)
-    sd      a2, (F + 16)(sp)
-    FIND_STORE_NODE (32)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t3, 0(a2)
+    slli    t4, t3, LOG2_SLOTS_PER_EPOCH
+    srli    t3, t3, (64 - LOG2_SLOTS_PER_EPOCH)
+    bnez    t3, 4f
+    ld      a6, Store_blocks(a0)
+    add     a6, a0, a6
+    li      a4, BlockNode__mem
     li      t0, -1
-    beq     a0, t0, 8f
-    mv      a1, a0
-    ld      a0, F(sp)
-    ld      a2, (F + 16)(sp)
-    CHECKPOINT_AT 32, 7f
-    ld      a0, F(sp)
-    ld      a3, (F + 8)(sp)
-    NODE    a1, a0, a1
-    COPY32  a3, a1
+    ld      a7, (Store_blocks + 8)(a0)
+5:  beqz    a7, 3f
+    addi    a7, a7, -1
+    mul     a5, a7, a4
+    add     a5, a6, a5
+    ld      t3, 0(a5)
+    ld      t1, 0(a1)
+    xor     t3, t3, t1
+    ld      t2, 8(a5)
+    ld      t1, 8(a1)
+    xor     t2, t2, t1
+    or      t3, t3, t2
+    ld      t2, 16(a5)
+    ld      t1, 16(a1)
+    xor     t2, t2, t1
+    or      t3, t3, t2
+    ld      t2, 24(a5)
+    ld      t1, 24(a1)
+    xor     t2, t2, t1
+    or      t3, t3, t2
+    bnez    t3, 5b
+    mv      a1, a7
+1:  mul     a5, a1, a4
+    add     a5, a6, a5
+    ld      t1, BlockNode_slot(a5)
+    bgeu    t4, t1, 2f
+    ld      a1, BlockNode_parent(a5)
+    bne     a1, t0, 1b
+3:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+4:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+2:  ld      a4, 0(a5)
+    ld      t1, 8(a5)
+    ld      t2, 16(a5)
+    ld      t3, 24(a5)
+    sd      a4, 0(a3)
+    sd      t1, 8(a3)
+    sd      t2, 16(a3)
+    sd      t3, 24(a3)
+    .option pop
     li      a0, LANTERN_OK
-7:  UNFRAME (32 + 64)
-8:  li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
-    UNFRAME (32 + 64)
+    ret
 SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */

@@ -119,6 +119,7 @@ import LanternReference.GetBlockRoot
 import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetBuilderBidLimit
+import LanternReference.GetCheckpointBlock
 import LanternReference.GetCommitteeIndices
 import LanternReference.GetConsolidationChurnLimit
 import LanternReference.GetCurrentEpoch
@@ -336,6 +337,7 @@ import LanternProofs.E1HexStores
 import LanternProofs.E1QtyStores
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
+import LanternProofs.GetCheckpointBlock
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeAggregateStores

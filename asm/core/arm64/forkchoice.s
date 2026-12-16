@@ -268,26 +268,59 @@ SPEC_FUNCTION get_ancestor
 .endif
 SPEC_END get_ancestor
 
-/* Locals: sp+16 store, sp+24 out, sp+32 epoch. */
+/* ETHLIB checks the epoch before looking up the root. Search newest first,
+ * follow parent indices, then publish all four root words on success. */
 SPEC_FUNCTION get_checkpoint_block
-    FRAME (32 + 64)
-    stp     x0, x3, [sp, #16]
-    ldr     x2, [x2]
-    str     x2, [sp, #32]
-    FIND_STORE_NODE (16 + 32)
-    cmn     x0, #1
-    b.eq    8f
-    mov     x1, x0
-    ldr     x0, [sp, #16]
-    ldr     x2, [sp, #32]
-    CHECKPOINT_AT (16 + 32), 7f
-    ldp     x0, x3, [sp, #16]
-    NODE    x1, x0, x1
-    COPY32  x3, x1
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x2]
+    lsl     x10, x9, #LOG2_SLOTS_PER_EPOCH
+    lsr     x9, x9, #(64 - LOG2_SLOTS_PER_EPOCH)
+    cbnz    x9, 4f
+    ldr     x4, [x0, #Store_blocks]
+    add     x4, x0, x4
+    mov     x8, #BlockNode__mem
+    ldr     x11, [x0, #(Store_blocks + 8)]
+5:  cbz     x11, 3f
+    sub     x11, x11, #1
+    madd    x5, x11, x8, x4
+    ldr     x9, [x5]
+    ldr     x6, [x1]
+    eor     x9, x9, x6
+    ldr     x7, [x5, #8]
+    ldr     x6, [x1, #8]
+    eor     x7, x7, x6
+    orr     x9, x9, x7
+    ldr     x7, [x5, #16]
+    ldr     x6, [x1, #16]
+    eor     x7, x7, x6
+    orr     x9, x9, x7
+    ldr     x7, [x5, #24]
+    ldr     x6, [x1, #24]
+    eor     x7, x7, x6
+    orr     x9, x9, x7
+    cbnz    x9, 5b
+    mov     x1, x11
+1:  madd    x5, x1, x8, x4
+    ldr     x6, [x5, #BlockNode_slot]
+    cmp     x6, x10
+    b.ls    2f
+    ldr     x1, [x5, #BlockNode_parent]
+    cmn     x1, #1
+    b.ne    1b
+3:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+4:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+2:  ldr     x4, [x5]
+    ldr     x6, [x5, #8]
+    ldr     x7, [x5, #16]
+    ldr     x8, [x5, #24]
+    str     x4, [x3]
+    str     x6, [x3, #8]
+    str     x7, [x3, #16]
+    str     x8, [x3, #24]
     mov     x0, #LANTERN_OK
-7:  UNFRAME (32 + 64)
-8:  mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
-    UNFRAME (32 + 64)
+    ret
 SPEC_END get_checkpoint_block
 
 /* ---------------------------------------------------------------- Weights */

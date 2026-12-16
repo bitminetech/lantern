@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Trace the public checkpoint call into the epoch check and the ancestor walk."""
+"""Trace the public on_block call into the epoch check and the ancestor walk."""
 import argparse
+from functools import cache
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
 import check_node_store_slot_linked as slot
+from check_seen_size_linked import archive_object
 from check_ancestor_linked import LEAF, image
 from check_balance_churn_linked import root_image
 from check_get_seed_linked import function_image, profiles, signed_call
@@ -21,6 +23,7 @@ ROOT = "lantern_checkpoint_block"
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
     os_name, isa = target.split("-")
     reports = []
+    get_object = cache(archive_object)
     for path, preset, accelerated in profiles(directory, target):
         app = path.name.startswith("lantern-")
         if not app and not all_binaries:
@@ -41,10 +44,23 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
             for level, fork in enumerate(ac.FORKS):
                 calls = []
                 body = image(target, preset, fork, LEAF)
-                caller = f"{prefix}lantern_{fork}_get_checkpoint_block"
+                caller = f"{prefix}lantern_{fork}_on_block"
                 public = named(caller)
-                outer = {"x86_64": 180, "arm64": 160, "riscv64": 144}[isa]
-                start, outer_disp, _ = signed_call(isa, read, public, outer)
+                obj = get_object(directory, preset, "", fork, os_name, isa)
+                anchor = obj.functions[f"lantern_{fork}_on_block"]
+                if isa == "riscv64":
+                    # RV relaxation changes the distance between symbols.
+                    owners = sorted(named(f"lantern_{f}_on_block") for f in ac.FORKS)
+                    sites = sorted(syms[ROOT])
+                    ac.require(len(sites) == len(owners), f"{path}: wrong checkpoint multiplicity")
+                    start = sites[owners.index(public)]
+                else:
+                    start = public + obj.functions[ROOT].offset - anchor.offset
+                offsets = slot.decoded_calls(isa, read(public, anchor.size), public, start)
+                ac.require(len(offsets) == 1, f"{path}: wrong {caller} checkpoint calls {offsets}")
+                outer = offsets[0] + int(isa == "x86_64")
+                dest, outer_disp, _ = signed_call(isa, read, public, outer)
+                ac.require(dest == start, f"{path}: wrong checkpoint destination")
                 ac.require(isa != "riscv64" or (public + outer + outer_disp) % 2 == 0,
                            f"{path}: odd JALR target")
                 raw_root, relocs = function_image(target, preset, fork, ROOT)
