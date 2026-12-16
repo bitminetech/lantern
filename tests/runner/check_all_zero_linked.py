@@ -21,7 +21,7 @@ from check_sha256_short_linked import symbol_addresses
 
 SYMBOL = "lantern_all_zero"
 CALLERS = (("is_merge_transition_complete", "is_merge_transition_block", 4),
-           ("is_merge_transition_block", "is_execution_enabled", 3))
+           ("is_merge_transition_block", "is_execution_enabled", 0))
 TARGETS = [f"{os_name}-{isa}" for isa, oses in ac.OSES.items() for os_name in oses]
 
 

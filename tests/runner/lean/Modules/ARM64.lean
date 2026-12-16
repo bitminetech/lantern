@@ -150,6 +150,7 @@ import LanternModels.ARM64.lantern_is_future_epochImage
 import LanternModels.ARM64.lantern_is_future_slotImage
 import LanternModels.ARM64.lantern_is_gas_limit_target_compatibleImage
 import LanternModels.ARM64.lantern_is_in_inactivity_leakImage
+import LanternModels.ARM64.lantern_is_merge_transition_blockImage
 import LanternModels.ARM64.lantern_is_merge_transition_completeImage
 import LanternModels.ARM64.lantern_is_partially_withdrawable_validatorImage
 import LanternModels.ARM64.lantern_is_past_slotImage
@@ -999,6 +1000,7 @@ import LanternProofs.ARM64.lantern_is_future_epoch.Equal
 import LanternProofs.ARM64.lantern_is_future_slot.Equal
 import LanternProofs.ARM64.lantern_is_gas_limit_target_compatible.Equal
 import LanternProofs.ARM64.lantern_is_in_inactivity_leak.Equal
+import LanternProofs.ARM64.lantern_is_merge_transition_block.Equal
 import LanternProofs.ARM64.lantern_is_merge_transition_complete.Calls
 import LanternProofs.ARM64.lantern_is_merge_transition_complete.Core
 import LanternProofs.ARM64.lantern_is_merge_transition_complete.Enter

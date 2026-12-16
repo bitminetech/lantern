@@ -170,25 +170,78 @@ SPEC_FUNCTION is_merge_transition_complete
     LEAVE 32
 SPEC_END is_merge_transition_complete
 
-/* s1 the payload, s2 out, s3 body. Locals: L complete. */
-SPEC_FUNCTION is_merge_transition_block
-    ENTER 32
-    mv      s3, a1
-    mv      s2, a2
-    addi    a1, sp, L
-    call    lantern_is_merge_transition_complete
-    ld      t0, L(sp)
+/* Pass 0 tests the latest header. Only an empty header needs pass 1
+ * over the payload. The shared scan skips ExtraData's offset, discards
+ * the four padding bytes after prev_randao and reads the word at 536
+ * as a transactions-root limb or the payload's transaction count. */
+.if (ExecutionPayload_parent_hash != 8) || (ExecutionPayload_prev_randao != 380) || (ExecutionPayload_block_number != 416) || (ExecutionPayload_extra_data != 448) || (ExecutionPayload_base_fee_per_gas != 464) || (ExecutionPayload_transactions != 528)
+.error "unexpected Bellatrix payload layout"
+.endif
+.if (ExecutionPayloadHeader_parent_hash != 8) || (ExecutionPayloadHeader_prev_randao != 380) || (ExecutionPayloadHeader_block_number != 416) || (ExecutionPayloadHeader_extra_data != 448) || (ExecutionPayloadHeader_base_fee_per_gas != 464) || (ExecutionPayloadHeader_transactions_root != 528)
+.error "unexpected Bellatrix header layout"
+.endif
+SPEC_LEAF is_merge_transition_block
+    .option push
+    .option norvc
+    li      t0, BeaconState_latest_execution_payload_header
+    add     t0, a0, t0
+    ld      t0, 0(t0)
+    add     t0, a0, t0
+    li      a4, 0
+    ld      t1, ExecutionPayloadHeader_transactions_root(t0)
+    ld      t2, (ExecutionPayloadHeader_transactions_root + 16)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayloadHeader_transactions_root + 24)(t0)
+    or      t1, t1, t2
+1:  ld      t2, (ExecutionPayload_prev_randao + 28)(t0)
+    slli    t2, t2, 32
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_block_number + 0)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_block_number + 8)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_block_number + 16)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_block_number + 24)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_extra_data + 8)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 0)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 8)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 16)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 24)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 32)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 40)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 48)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_base_fee_per_gas + 56)(t0)
+    or      t1, t1, t2
+    ld      t2, (ExecutionPayload_transactions + 8)(t0)
+    or      t1, t1, t2
+    li      a5, 50
+2:  ld      t2, 8(t0)
+    or      t1, t1, t2
+    addi    t0, t0, 8
+    addi    a5, a5, -1
+    bnez    a5, 2b
+    bnez    t1, 4f
+    bnez    a4, 3f
+    ld      t0, BeaconBlockBody_execution_payload(a1)
+    add     t0, a1, t0
+    li      a4, 1
+    li      t1, 0
+    beq     zero, zero, 1b
+3:  li      a4, 0
+4:  sd      a4, 0(a2)
     li      a0, 0
-    bnez    t0, 7f                          # not is_merge_transition_complete(state)
-    PART    a0, t0, s3, BeaconBlockBody_execution_payload    # and body.execution_payload != ExecutionPayload.empty()
-    EMPTY_SHARED_FIELDS ExecutionPayload
-    beqz    a0, 1f
-    LDQ     t0, s1, ExecutionPayload_transactions + 8
-    seqz    a0, t0
-1:  xori    a0, a0, 1
-7:  sd      a0, 0(s2)
-    li      a0, LANTERN_OK
-    LEAVE 32
+    ret
+    .option pop
 SPEC_END is_merge_transition_block
 
 /* s1 state, s2 body, s3 out. Locals: L block, L+8 complete. */

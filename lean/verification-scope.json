@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_is_merge_transition_block": {
+        "contract": "Lantern.Reference.MergeTransitionBlock",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_is_merge_transition_block.equal",
+          "step_bound": "Lantern.X86_64.lantern_is_merge_transition_block.stepBound",
+          "machine": "Lantern.X86_64.lantern_is_merge_transition_block.machine",
+          "public_trace": "Lantern.X86_64.lantern_is_merge_transition_block.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_is_merge_transition_block.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_is_merge_transition_block.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_is_merge_transition_block.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_is_merge_transition_block.equal",
+          "step_bound": "Lantern.ARM64.lantern_is_merge_transition_block.stepBound",
+          "machine": "Lantern.ARM64.lantern_is_merge_transition_block.machine",
+          "public_trace": "Lantern.ARM64.lantern_is_merge_transition_block.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_is_merge_transition_block.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_is_merge_transition_block.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_is_merge_transition_block.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_is_merge_transition_block.equal",
+          "step_bound": "Lantern.RISCV64.lantern_is_merge_transition_block.stepBound",
+          "machine": "Lantern.RISCV64.lantern_is_merge_transition_block.machine",
+          "public_trace": "Lantern.RISCV64.lantern_is_merge_transition_block.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_is_merge_transition_block.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_is_merge_transition_block.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_is_merge_transition_block.Equal"
+          ]
+        }
+      },
       "lantern_is_attestation_same_slot": {
         "contract": "Lantern.Reference.AttestationSameSlot",
         "x86_64": {

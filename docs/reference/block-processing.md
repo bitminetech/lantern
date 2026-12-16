@@ -2100,7 +2100,7 @@ The reference reconstructs the Bellatrix payload header and projects the pinned 
 ### Proofs
 
 - `equal` proves the exact eight-byte result, success status, output and frame boundaries, ABI restoration, and return. `publicTrace` and `controlTrace` prove equality of public observations and ordered control flow for executions with equal declared public bytes and calling layout. [x86-64 statement](../../tests/runner/lean/Registered/X86_64/lantern_is_merge_transition_complete/Statement.lean), [ARM64 statement](../../tests/runner/lean/Registered/ARM64/lantern_is_merge_transition_complete/Statement.lean), [RISC-V statement](../../tests/runner/lean/Registered/RISCV64/lantern_is_merge_transition_complete/Statement.lean).
-- The linked-image check binds all four calls to the verified aligned `lantern_all_zero` pointer ABI and their real return sites. It binds the incoming calls from `lantern_is_merge_transition_block`, `lantern_is_execution_enabled` and `lantern_process_execution_payload` in each supported executable profile. The RV64 witness uniformly translates the exact ELF addresses into Sail RAM. [Linked-image check](../../tests/runner/check_is_merge_transition_complete_linked.py).
+- The linked-image check binds all four calls to the verified aligned `lantern_all_zero` pointer ABI and their real return sites. It binds the incoming calls from `lantern_is_execution_enabled` and `lantern_process_execution_payload` in each supported executable profile. The RV64 witness uniformly translates the exact ELF addresses into Sail RAM. [Linked-image check](../../tests/runner/check_is_merge_transition_complete_linked.py).
 
 ### Test vectors
 
@@ -2108,7 +2108,7 @@ The direct fixtures exercise every fixed field, the four packed-header padding b
 
 ## Function `lantern_is_merge_transition_block`
 
-Whether the body holds the first payload: the merge is not complete and body.execution_payload differs from the empty payload.
+Identify the first Bellatrix block whose execution payload differs from the empty payload.
 
 ### Signature
 
@@ -2133,14 +2133,28 @@ lantern_is_merge_transition_block(state, body, out) -> status
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - Each block, body and operation argument is a valid asm-ssz Value of its type.
 
+- Supply readable, non-wrapping state and body ranges and a disjoint writable output word, all 8-byte aligned. The inputs may overlap.
+- The latest execution header and payload have aligned singleton parts with at least 560 and 544 bytes respectively. Use the Bellatrix bounds for extra data and transaction counts.
+
+### Function does
+
+- Return success and write 1 exactly when the latest execution header is empty and the body payload is nonempty. Otherwise write 0.
+- Compare packed fields and list lengths. Ignore padding, allocation capacity and storage offsets when deciding emptiness.
+
 ### Function never
+
+- Writes outside the result word or reads transaction contents.
 
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
+### Effects
+
+- The output word is the only change visible to the caller. All input fields and branch decisions are public.
+
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- The x86-64 return address occupies 8 bytes. ARM64 and RISC-V use no stack space.
 
 ### ABI
 
@@ -2148,6 +2162,24 @@ lantern_is_merge_transition_block(state, body, out) -> status
 - Symbol: `lantern_<fork>_is_merge_transition_block` in the object of bellatrix, with `_` before it on macOS; `lantern_is_merge_transition_block` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `body`, `out`.
+
+### Reference
+
+[The reference](../../lean/Reference/LanternReference/MergeTransitionBlock.lean) reconstructs the Bellatrix fields and proves agreement with [EthLib `isMergeTransitionBlock`](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Execution.lean) for any represented state and body, including arbitrary transaction lists of the represented length.
+
+### Proofs
+
+- `equal` covers the result, return status, ABI, memory footprint, termination and stack bound. `publicTrace` and `controlTrace` compare observations and instruction paths for equal public inputs. `nonVacuity` supplies a concrete entry and machine witness.
+- Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_is_merge_transition_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_is_merge_transition_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_is_merge_transition_block/Statement.lean).
+- The [linked check](../../tests/runner/check_is_merge_transition_block_linked.py) binds both presets and the incoming calls from `lantern_is_execution_enabled` and `lantern_on_block`, including the argument setup and continuation. The leaf has no callees. The RV64 placement shifts linked addresses together into Sail RAM.
+
+### Test vectors
+
+[The generator](../../tests/generator/is_merge_transition_block.py) varies each field, padding, lengths and part placement. [EthLib replay](../../tests/runner/is_merge_transition_block_reference.sh) checks both presets. The [mapped harness](../../tests/runner/is_merge_transition_block.c) checks the output, input preservation and ABI at guard pages.
+
+### Performance
+
+Inlining combines the aligned scans into a shared 50-word loop and fixed field loads. It removes helper calls and stack storage at the cost of duplicating part of the header comparison. On Linux x86-64 mainnet, pinned to logical CPU 12 of an AMD EPYC 4345P, the previous and new linked bodies took 406.1 and 32.1 ns per call for two empty values, 291.3 and 20.4 ns for a nonempty payload, and 109.8 and 9.9 ns for a nonempty header. These are medians of ten alternating pairs of 100,000 calls after one warm-up pair. In each case the slowest new sample beat the fastest old sample. These measurements cover this CPU and workload only.
 
 ## Function `lantern_is_execution_enabled`
 
@@ -6251,7 +6283,7 @@ lantern_all_zero(bytes, length, out) -> status
 
 The Lean contract uses the pinned EthLib operation `tailAllZero` starting at index zero for arbitrary input lengths. It proves that a zero 32-byte chunk is exactly `ZERO_HASH`, as used in the Bellatrix merge predicates. [Lean reference contract](../../lean/Reference/LanternReference/AllZero.lean), [EthLib predicate](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Cryptography/Bls/Compress.lean#L50), [ZERO_HASH](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Base/Hash32.lean#L36), [Bellatrix merge predicates](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Execution.lean#L83)
 
-The guarded vectors and the Bellatrix complete, block and enabled cases share one fixture generator. The Lean replay checks the leaf's unsigned status, full output word and preserved memory, including overlapping reads and empty aliases. It also evaluates the pinned predicate on the packed spans used by the three callers. The replay covers 4, 16 and 64 KiB page layouts. The native guard selects the host layout and checks the mapped code, page protections and ABI. [Vector generator](../../tests/generator/all_zero_vectors.py), [reference replay](../../tests/runner/all_zero_reference.sh)
+The guarded vectors and the Bellatrix complete, block and enabled cases share one fixture generator. The Lean replay checks the leaf's unsigned status, full output word and preserved memory, including overlapping reads and empty aliases. It also evaluates the pinned predicate on the packed spans used by the Bellatrix predicates. The replay covers 4, 16 and 64 KiB page layouts. The native guard selects the host layout and checks the mapped code, page protections and ABI. [Vector generator](../../tests/generator/all_zero_vectors.py), [reference replay](../../tests/runner/all_zero_reference.sh)
 
 ### Proofs
 

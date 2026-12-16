@@ -438,6 +438,8 @@ import Registered.RISCV64.lantern_node_stream_list.Statement
 import Registered.RISCV64.lantern_node_stream_list.Axioms
 import Registered.RISCV64.lantern_node_column_count.Statement
 import Registered.RISCV64.lantern_node_column_count.Axioms
+import Registered.RISCV64.lantern_is_merge_transition_block.Statement
+import Registered.RISCV64.lantern_is_merge_transition_block.Axioms
 import Registered.RISCV64.lantern_is_attestation_same_slot.Statement
 import Registered.RISCV64.lantern_is_attestation_same_slot.Axioms
 import Registered.RISCV64.lantern_viable_leaf.Statement

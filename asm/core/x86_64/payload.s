@@ -167,27 +167,58 @@ SPEC_FUNCTION is_merge_transition_complete
     LEAVE 32
 SPEC_END is_merge_transition_complete
 
-/* rbx the payload, rbp body, r12 out. Locals: L complete. */
-SPEC_FUNCTION is_merge_transition_block
-    ENTER 32
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    lea     L(%rsp), %rsi
-    call    lantern_is_merge_transition_complete
+/* Pass 0 tests the latest header. Only an empty header needs pass 1
+ * over the payload. The shared scan skips ExtraData's offset, discards
+ * the four padding bytes after prev_randao and reads the word at 536
+ * as a transactions-root limb or the payload's transaction count. */
+.if (ExecutionPayload_parent_hash != 8) || (ExecutionPayload_prev_randao != 380) || (ExecutionPayload_block_number != 416) || (ExecutionPayload_extra_data != 448) || (ExecutionPayload_base_fee_per_gas != 464) || (ExecutionPayload_transactions != 528)
+.error "unexpected Bellatrix payload layout"
+.endif
+.if (ExecutionPayloadHeader_parent_hash != 8) || (ExecutionPayloadHeader_prev_randao != 380) || (ExecutionPayloadHeader_block_number != 416) || (ExecutionPayloadHeader_extra_data != 448) || (ExecutionPayloadHeader_base_fee_per_gas != 464) || (ExecutionPayloadHeader_transactions_root != 528)
+.error "unexpected Bellatrix header layout"
+.endif
+SPEC_LEAF is_merge_transition_block
+    mov     BeaconState_latest_execution_payload_header(%rdi), %r8
+    add     %rdi, %r8
     xor     %eax, %eax
-    cmpq    $0, L(%rsp)
-    jne     7f                              # not is_merge_transition_complete(state)
-    PART    %rdi, %rax, %rbp, BeaconBlockBody_execution_payload   # and body.execution_payload != ExecutionPayload.empty()
-    EMPTY_SHARED_FIELDS ExecutionPayload
+    mov     (ExecutionPayloadHeader_transactions_root + 0)(%r8), %r9
+    or      (ExecutionPayloadHeader_transactions_root + 16)(%r8), %r9
+    or      (ExecutionPayloadHeader_transactions_root + 24)(%r8), %r9
+1:  mov     (ExecutionPayload_prev_randao + 28)(%r8), %r10
+    shl     $32, %r10
+    or      %r10, %r9
+    or      (ExecutionPayload_block_number + 0)(%r8), %r9
+    or      (ExecutionPayload_block_number + 8)(%r8), %r9
+    or      (ExecutionPayload_block_number + 16)(%r8), %r9
+    or      (ExecutionPayload_block_number + 24)(%r8), %r9
+    or      (ExecutionPayload_extra_data + 8)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 0)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 8)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 16)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 24)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 32)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 40)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 48)(%r8), %r9
+    or      (ExecutionPayload_base_fee_per_gas + 56)(%r8), %r9
+    or      (ExecutionPayload_transactions + 8)(%r8), %r9
+    mov     $50, %ecx
+2:  or      8(%r8), %r9
+    add     $8, %r8
+    sub     $1, %rcx
+    jnz     2b
+    test    %r9, %r9
+    jnz     4f
     test    %rax, %rax
-    jz      1f
+    jnz     3f
+    mov     BeaconBlockBody_execution_payload(%rsi), %r8
+    add     %rsi, %r8
+    mov     $1, %eax
+    xor     %r9d, %r9d
+    jmp     1b
+3:  xor     %eax, %eax
+4:  mov     %rax, (%rdx)
     xor     %eax, %eax
-    cmpq    $0, (ExecutionPayload_transactions + 8)(%rbx)
-    sete    %al
-1:  xor     $1, %eax
-7:  mov     %rax, (%r12)
-    xor     %eax, %eax
-    LEAVE 32
+    ret
 SPEC_END is_merge_transition_block
 
 /* rbx state, rbp body, r12 out. Locals: L block, L+8 complete. */

@@ -164,26 +164,76 @@ SPEC_FUNCTION is_merge_transition_complete
     LEAVE 32
 SPEC_END is_merge_transition_complete
 
-/* x19 the payload, x20 out, x21 body. Locals: L complete. */
-SPEC_FUNCTION is_merge_transition_block
-    ENTER 32
-    mov     x21, x1
-    mov     x20, x2
-    add     x1, sp, #L
-    bl      lantern_is_merge_transition_complete
-    ldr     x9, [sp, #L]
+/* Pass 0 tests the latest header. Only an empty header needs pass 1
+ * over the payload. The shared scan skips ExtraData's offset, discards
+ * the four padding bytes after prev_randao and reads the word at 536
+ * as a transactions-root limb or the payload's transaction count. */
+.if (ExecutionPayload_parent_hash != 8) || (ExecutionPayload_prev_randao != 380) || (ExecutionPayload_block_number != 416) || (ExecutionPayload_extra_data != 448) || (ExecutionPayload_base_fee_per_gas != 464) || (ExecutionPayload_transactions != 528)
+.error "unexpected Bellatrix payload layout"
+.endif
+.if (ExecutionPayloadHeader_parent_hash != 8) || (ExecutionPayloadHeader_prev_randao != 380) || (ExecutionPayloadHeader_block_number != 416) || (ExecutionPayloadHeader_extra_data != 448) || (ExecutionPayloadHeader_base_fee_per_gas != 464) || (ExecutionPayloadHeader_transactions_root != 528)
+.error "unexpected Bellatrix header layout"
+.endif
+SPEC_LEAF is_merge_transition_block
+    movz    x5, #(BeaconState_latest_execution_payload_header & 65535)
+    movk    x5, #(BeaconState_latest_execution_payload_header >> 16), lsl #16
+    add     x5, x0, x5
+    ldr     x5, [x5]
+    add     x5, x0, x5
+    mov     x4, #0
+    ldr     x6, [x5, #ExecutionPayloadHeader_transactions_root]
+    ldr     x7, [x5, #(ExecutionPayloadHeader_transactions_root + 16)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayloadHeader_transactions_root + 24)]
+    orr     x6, x6, x7
+1:  ldr     x7, [x5, #(ExecutionPayload_prev_randao + 28)]
+    lsl     x7, x7, #32
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_block_number + 0)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_block_number + 8)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_block_number + 16)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_block_number + 24)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_extra_data + 8)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 0)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 8)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 16)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 24)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 32)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 40)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 48)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_base_fee_per_gas + 56)]
+    orr     x6, x6, x7
+    ldr     x7, [x5, #(ExecutionPayload_transactions + 8)]
+    orr     x6, x6, x7
+    mov     x8, #50
+2:  ldr     x7, [x5, #8]
+    orr     x6, x6, x7
+    add     x5, x5, #8
+    sub     x8, x8, #1
+    cbnz    x8, 2b
+    cbnz    x6, 4f
+    cbnz    x4, 3f
+    ldr     x5, [x1, #BeaconBlockBody_execution_payload]
+    add     x5, x1, x5
+    mov     x4, #1
+    mov     x6, #0
+    b       1b
+3:  mov     x4, #0
+4:  str     x4, [x2]
     mov     x0, #0
-    cbnz    x9, 7f                          /* not is_merge_transition_complete(state) */
-    PART    x0, x9, x21, BeaconBlockBody_execution_payload    /* and body.execution_payload != ExecutionPayload.empty() */
-    EMPTY_SHARED_FIELDS ExecutionPayload
-    cbz     x0, 1f
-    LDQ     x9, x19, ExecutionPayload_transactions + 8
-    cmp     x9, #0
-    cset    x0, eq
-1:  eor     x0, x0, #1
-7:  str     x0, [x20]
-    mov     x0, #LANTERN_OK
-    LEAVE 32
+    ret
 SPEC_END is_merge_transition_block
 
 /* x19 state, x20 body, x21 out. Locals: L block, L+8 complete. */

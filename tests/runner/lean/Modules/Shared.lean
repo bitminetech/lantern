@@ -179,6 +179,7 @@ import LanternReference.IsWithinSlotRange
 import LanternReference.KzgCommitmentToVersionedHash
 import LanternReference.MaxCompressedLen
 import LanternReference.MaxMessageSize
+import LanternReference.MergeTransitionBlock
 import LanternReference.MerkleAdd
 import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
@@ -342,6 +343,7 @@ import LanternProofs.E1QtyStores
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock
+import LanternProofs.MergeTransitionBlock
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes
 import LanternProofs.NodeAggregateStores
