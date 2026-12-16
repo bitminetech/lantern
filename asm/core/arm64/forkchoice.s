@@ -204,16 +204,33 @@ END_FUNCTION lantern_ancestor
 91:
 .endm
 
-/* The checkpoint walk starts at the pending node. */
+/* Caller locals at base hold the pending node, epoch and two-word checkpoint. */
+.macro CHECKPOINT_AT base, fail
+    mov     x7, #PAYLOAD_STATUS_PENDING
+    str     x1, [sp, #(\base)]
+    str     x7, [sp, #(\base + 8)]
+    str     x2, [sp, #(\base + 16)]
+    add     x1, sp, #(\base)
+    add     x2, sp, #(\base + 16)
+    add     x3, sp, #(\base + 24)
+    bl      lantern_checkpoint_block
+    cbnz    x0, \fail
+    ldr     x1, [sp, #(\base + 24)]
+.endm
+
+/* Compute the epoch's first slot in a local word. The walk writes the result directly. */
 LOCAL_FUNCTION lantern_checkpoint_block
-    FRAME 48
-    lsr     x3, x2, #(64 - LOG2_SLOTS_PER_EPOCH)    /* compute_start_slot_at_epoch(epoch) fits */
-    cbnz    x3, 9f
+    FRAME 16
+    ldr     x2, [x2]
+    lsr     x4, x2, #(64 - LOG2_SLOTS_PER_EPOCH)
+    cbnz    x4, 9f
     lsl     x2, x2, #LOG2_SLOTS_PER_EPOCH
-    ANCESTOR_AT 16
-    b       8f
+    str     x2, [sp, #16]
+    add     x2, sp, #16
+    bl      lantern_ancestor
+    UNFRAME 16
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
-8:  UNFRAME 48
+    UNFRAME 16
 END_FUNCTION lantern_checkpoint_block
 
 SPEC_LEAF get_current_slot
@@ -263,8 +280,7 @@ SPEC_FUNCTION get_checkpoint_block
     mov     x1, x0
     ldr     x0, [sp, #16]
     ldr     x2, [sp, #32]
-    bl      lantern_checkpoint_block
-    cbnz    x0, 7f
+    CHECKPOINT_AT (16 + 32), 7f
     ldp     x0, x3, [sp, #16]
     NODE    x1, x0, x1
     COPY32  x3, x1
@@ -983,7 +999,7 @@ SPEC_END get_weight
  * (filter_node_tree), with current epoch x2. x19 store, x20 node, x21 epoch, x22 correct_justified.
  */
 LOCAL_FUNCTION lantern_viable_leaf
-    ENTER 0
+    ENTER 48
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1008,8 +1024,7 @@ LOCAL_FUNCTION lantern_viable_leaf
 1:  mov     x0, x19                         /* finalized_checkpoint_block */
     mov     x1, x20
     ldr     x2, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    bl      lantern_checkpoint_block
-    cbnz    x0, 7f
+    CHECKPOINT_AT L, 7f
     ldr     x9, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
     cbz     x9, 2f                          /* correct_finalized */
     NODE    x14, x19, x1
@@ -1017,12 +1032,12 @@ LOCAL_FUNCTION lantern_viable_leaf
     NE32    x14, x15, 3f
 2:  mov     x1, x22
     mov     x0, #LANTERN_OK
-    LEAVE 0
+    LEAVE 48
 3:  mov     x1, #0
     mov     x0, #LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 48
 9:  mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_viable_leaf
 
 /*
@@ -1586,8 +1601,7 @@ LOCAL_FUNCTION lantern_filter_tree
 34: mov     x0, x19                         /* finalized_checkpoint_block */
     mov     x1, x24
     ldr     x2, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    bl      lantern_checkpoint_block
-    cbnz    x0, 7f
+    CHECKPOINT_AT (L + 32), 7f
     ldr     x9, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
     cbz     x9, 35f                         /* correct_finalized */
     NODE    x14, x19, x1
@@ -2246,8 +2260,7 @@ LOCAL_FUNCTION lantern_validate_attestation
     mov     x0, x19                         /* target.root == get_checkpoint_block(beacon_block_root, target.epoch) */
     mov     x1, x22
     ldr     x2, [x20, #(AttestationData_target + Checkpoint_epoch)]
-    bl      lantern_checkpoint_block
-    cbnz    x0, 7f
+    CHECKPOINT_AT L, 7f
     cmp     x1, x21
     b.ne    6f
     ldr     x10, [x20, #AttestationData_slot]       /* get_current_slot(store) >= slot + 1 */
@@ -2909,8 +2922,7 @@ SPEC_FUNCTION on_block
     mov     x0, x19                         /* finalized_checkpoint_block of the parent */
     mov     x1, x27
     mov     x2, x9
-    bl      lantern_checkpoint_block
-    cbnz    x0, 6f
+    CHECKPOINT_AT (L + ON_BLOCK_LOCALS), 6f
     NODE    x14, x19, x1
     add     x15, x19, #(Store_finalized_checkpoint + Checkpoint_root)
     mov     x0, #LANTERN_INVALID_NOT_FINALIZED

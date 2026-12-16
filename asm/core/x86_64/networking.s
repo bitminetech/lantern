@@ -460,19 +460,17 @@ END_FUNCTION lantern_finalized_slot
  * Locals: rsp+0 store, rsp+8 root.
  */
 LOCAL_FUNCTION lantern_checkpoint_is
-    FRAME 16
+    FRAME 64
     mov     %rdi, 0(%rsp)
     mov     %rcx, 8(%rsp)
-    call    lantern_checkpoint_block
-    test    %rax, %rax
-    jnz     7f
+    CHECKPOINT_AT 16, 7f
     mov     0(%rsp), %rdi
     mov     8(%rsp), %rcx
     NODE    %rsi, %rdi, %rdx
     xor     %edx, %edx
     NE32    %rsi, %rcx, 7f
     mov     $1, %edx
-7:  UNFRAME 16
+7:  UNFRAME 64
 END_FUNCTION lantern_checkpoint_is
 
 /* lantern_checkpoint_is of the store's finalized checkpoint for node rsi of store rdi. */

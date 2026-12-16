@@ -39,6 +39,7 @@ import LanternModels.X86_64.lantern_base64urlImage
 import LanternModels.X86_64.lantern_block_scratchImage
 import LanternModels.X86_64.lantern_builder_findImage
 import LanternModels.X86_64.lantern_can_builder_cover_bidImage
+import LanternModels.X86_64.lantern_checkpoint_blockImage
 import LanternModels.X86_64.lantern_chunk_boundImage
 import LanternModels.X86_64.lantern_committee_cache_initImage
 import LanternModels.X86_64.lantern_committee_cache_sizeImage
@@ -342,6 +343,21 @@ import LanternProofs.X86_64.BuilderPaymentQuorum.Sample
 import LanternProofs.X86_64.BuilderPaymentQuorum.Steps
 import LanternProofs.X86_64.BuilderPaymentQuorum.Store
 import LanternProofs.X86_64.BuilderPaymentQuorum.Witness
+import LanternProofs.X86_64.CheckpointBlock.Before
+import LanternProofs.X86_64.CheckpointBlock.Chunk
+import LanternProofs.X86_64.CheckpointBlock.Enter
+import LanternProofs.X86_64.CheckpointBlock.Equal
+import LanternProofs.X86_64.CheckpointBlock.Execution
+import LanternProofs.X86_64.CheckpointBlock.Finish
+import LanternProofs.X86_64.CheckpointBlock.Frame
+import LanternProofs.X86_64.CheckpointBlock.Invoke
+import LanternProofs.X86_64.CheckpointBlock.Pre
+import LanternProofs.X86_64.CheckpointBlock.Prepared
+import LanternProofs.X86_64.CheckpointBlock.Program
+import LanternProofs.X86_64.CheckpointBlock.Safety
+import LanternProofs.X86_64.CheckpointBlock.Scale
+import LanternProofs.X86_64.CheckpointBlock.Steps
+import LanternProofs.X86_64.CheckpointBlock.Witness
 import LanternProofs.X86_64.CommitteeFind
 import LanternProofs.X86_64.CommitteeFraction
 import LanternProofs.X86_64.ConcatWithdrawals
@@ -523,6 +539,7 @@ import LanternProofs.X86_64.lantern_builder_find.Equal
 import LanternProofs.X86_64.lantern_can_builder_cover_bid.ABI
 import LanternProofs.X86_64.lantern_can_builder_cover_bid.CalleeTrace
 import LanternProofs.X86_64.lantern_can_builder_cover_bid.Equal
+import LanternProofs.X86_64.lantern_checkpoint_block.Equal
 import LanternProofs.X86_64.lantern_chunk_bound.Equal
 import LanternProofs.X86_64.lantern_committee_cache_init.Capacity
 import LanternProofs.X86_64.lantern_committee_cache_init.Equal

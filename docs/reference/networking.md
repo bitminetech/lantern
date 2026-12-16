@@ -2910,7 +2910,7 @@ lantern_checkpoint_is(store, node, epoch, root) -> (status, flag)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
 
 ### ABI
 

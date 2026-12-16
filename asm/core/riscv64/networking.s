@@ -518,11 +518,10 @@ END_FUNCTION lantern_finalized_slot
  * Locals: sp+0 store, sp+8 root.
  */
 LOCAL_FUNCTION lantern_checkpoint_is
-    FRAME 16
+    FRAME 64
     sd      a0, 0(sp)
     sd      a3, 8(sp)
-    call    lantern_checkpoint_block
-    bnez    a0, 7f
+    CHECKPOINT_AT 16, 7f
     ld      a0, 0(sp)
     ld      a3, 8(sp)
     NODE    t0, a0, a1
@@ -530,7 +529,7 @@ LOCAL_FUNCTION lantern_checkpoint_is
     NE32    t0, a3, 6f
     li      a1, 1
 6:  li      a0, LANTERN_OK
-7:  UNFRAME 16
+7:  UNFRAME 64
 END_FUNCTION lantern_checkpoint_is
 
 /* lantern_checkpoint_is of the store's finalized checkpoint for node a1 of store a0. */

@@ -48,6 +48,8 @@ import LanternReference.BlockScratch
 import LanternReference.BuilderFind
 import LanternReference.BuilderPaymentQuorum
 import LanternReference.CanBuilderCoverBid
+import LanternReference.CheckpointBlock
+import LanternReference.CheckpointCall
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize

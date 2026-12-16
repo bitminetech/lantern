@@ -205,16 +205,33 @@ END_FUNCTION lantern_ancestor
 91:
 .endm
 
-/* The checkpoint walk starts at the pending node. */
+/* Caller locals at base hold the pending node, epoch and two-word checkpoint. */
+.macro CHECKPOINT_AT base, fail
+    sd      a1, (\base)(sp)
+    li      t2, PAYLOAD_STATUS_PENDING
+    sd      t2, (\base + 8)(sp)
+    sd      a2, (\base + 16)(sp)
+    addi    a1, sp, (\base)
+    addi    a2, sp, (\base + 16)
+    addi    a3, sp, (\base + 24)
+    call    lantern_checkpoint_block
+    bnez    a0, \fail
+    ld      a1, (\base + 24)(sp)
+.endm
+
+/* Compute the epoch's first slot in a local word. The walk writes the result directly. */
 LOCAL_FUNCTION lantern_checkpoint_block
-    FRAME 48
-    srli    a3, a2, (64 - LOG2_SLOTS_PER_EPOCH)     # compute_start_slot_at_epoch(epoch) fits
-    bnez    a3, 9f
+    FRAME 16
+    ld      a2, 0(a2)
+    srli    a4, a2, (64 - LOG2_SLOTS_PER_EPOCH)
+    bnez    a4, 9f
     slli    a2, a2, LOG2_SLOTS_PER_EPOCH
-    ANCESTOR_AT 0
-    j       8f
+    sd      a2, 0(sp)
+    mv      a2, sp
+    call    lantern_ancestor
+    UNFRAME 16
 9:  li      a0, LANTERN_INVALID_OVERFLOW
-8:  UNFRAME 48
+    UNFRAME 16
 END_FUNCTION lantern_checkpoint_block
 
 SPEC_LEAF get_current_slot
@@ -265,8 +282,7 @@ SPEC_FUNCTION get_checkpoint_block
     mv      a1, a0
     ld      a0, F(sp)
     ld      a2, (F + 16)(sp)
-    call    lantern_checkpoint_block
-    bnez    a0, 7f
+    CHECKPOINT_AT 32, 7f
     ld      a0, F(sp)
     ld      a3, (F + 8)(sp)
     NODE    a1, a0, a1
@@ -998,7 +1014,7 @@ SPEC_END get_weight
  * (filter_node_tree), with current epoch a2. s1 store, s2 node, s3 epoch, s4 correct_justified.
  */
 LOCAL_FUNCTION lantern_viable_leaf
-    ENTER 0
+    ENTER 48
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1020,8 +1036,7 @@ LOCAL_FUNCTION lantern_viable_leaf
 1:  mv      a0, s1                          # finalized_checkpoint_block
     mv      a1, s2
     ld      a2, (Store_finalized_checkpoint + Checkpoint_epoch)(s1)
-    call    lantern_checkpoint_block
-    bnez    a0, 7f
+    CHECKPOINT_AT L, 7f
     ld      t0, (Store_finalized_checkpoint + Checkpoint_epoch)(s1)
     beqz    t0, 2f                          # correct_finalized
     NODE    t1, s1, a1
@@ -1029,12 +1044,12 @@ LOCAL_FUNCTION lantern_viable_leaf
     NE32    t1, t2, 3f
 2:  mv      a1, s4
     li      a0, LANTERN_OK
-    LEAVE 0
+    LEAVE 48
 3:  li      a1, 0
     li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 48
 9:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_viable_leaf
 
 /*
@@ -1669,8 +1684,7 @@ LOCAL_FUNCTION lantern_filter_tree
 34: mv      a0, s1                          # finalized_checkpoint_block
     mv      a1, s6
     ld      a2, (Store_finalized_checkpoint + Checkpoint_epoch)(s1)
-    call    lantern_checkpoint_block
-    bnez    a0, 7f
+    CHECKPOINT_AT (L + 16), 7f
     ld      t0, (Store_finalized_checkpoint + Checkpoint_epoch)(s1)
     beqz    t0, 35f                         # correct_finalized
     NODE    t5, s1, a1
@@ -2365,8 +2379,7 @@ LOCAL_FUNCTION lantern_validate_attestation
     mv      a0, s1                          # target.root == get_checkpoint_block(beacon_block_root, target.epoch)
     mv      a1, s4
     ld      a2, (AttestationData_target + Checkpoint_epoch)(s2)
-    call    lantern_checkpoint_block
-    bnez    a0, 7f
+    CHECKPOINT_AT L, 7f
     bne     a1, s3, 6f
     ld      t1, AttestationData_slot(s2)    # get_current_slot(store) >= slot + 1
     addi    t1, t1, 1
@@ -3033,8 +3046,7 @@ SPEC_FUNCTION on_block
     mv      a0, s1                          # finalized_checkpoint_block of the parent
     mv      a1, s9
     mv      a2, t0
-    call    lantern_checkpoint_block
-    bnez    a0, 6f
+    CHECKPOINT_AT (L + ON_BLOCK_LOCALS), 6f
     NODE    t5, s1, a1
     addi    t6, s1, (Store_finalized_checkpoint + Checkpoint_root)
     li      a0, LANTERN_INVALID_NOT_FINALIZED

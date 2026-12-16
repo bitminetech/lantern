@@ -39,6 +39,7 @@ import LanternModels.ARM64.lantern_base64urlImage
 import LanternModels.ARM64.lantern_block_scratchImage
 import LanternModels.ARM64.lantern_builder_findImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
+import LanternModels.ARM64.lantern_checkpoint_blockImage
 import LanternModels.ARM64.lantern_chunk_boundImage
 import LanternModels.ARM64.lantern_committee_cache_initImage
 import LanternModels.ARM64.lantern_committee_cache_sizeImage
@@ -317,6 +318,19 @@ import LanternProofs.ARM64.BuilderPaymentQuorum.Return
 import LanternProofs.ARM64.BuilderPaymentQuorum.Steps
 import LanternProofs.ARM64.BuilderPaymentQuorum.Trace
 import LanternProofs.ARM64.BuilderPaymentQuorum.Witness
+import LanternProofs.ARM64.CheckpointBlock.Enter
+import LanternProofs.ARM64.CheckpointBlock.Equal
+import LanternProofs.ARM64.CheckpointBlock.Execution
+import LanternProofs.ARM64.CheckpointBlock.Finish
+import LanternProofs.ARM64.CheckpointBlock.Frame
+import LanternProofs.ARM64.CheckpointBlock.Pre
+import LanternProofs.ARM64.CheckpointBlock.Prepared
+import LanternProofs.ARM64.CheckpointBlock.Program
+import LanternProofs.ARM64.CheckpointBlock.Resume
+import LanternProofs.ARM64.CheckpointBlock.Safety
+import LanternProofs.ARM64.CheckpointBlock.Scale
+import LanternProofs.ARM64.CheckpointBlock.Steps
+import LanternProofs.ARM64.CheckpointBlock.Witness
 import LanternProofs.ARM64.CommitteeFind
 import LanternProofs.ARM64.CommitteeFraction
 import LanternProofs.ARM64.ConcatWithdrawals
@@ -485,6 +499,7 @@ import LanternProofs.ARM64.lantern_builder_find.Equal
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.CalleeTrace
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.Equal
+import LanternProofs.ARM64.lantern_checkpoint_block.Equal
 import LanternProofs.ARM64.lantern_chunk_bound.Equal
 import LanternProofs.ARM64.lantern_committee_cache_init.Capacity
 import LanternProofs.ARM64.lantern_committee_cache_init.Equal
