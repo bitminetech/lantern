@@ -178,6 +178,7 @@ import LanternReference.MerkleAddEthLib
 import LanternReference.MetricsObserve
 import LanternReference.NextForkEpoch
 import LanternReference.NodeAggregate
+import LanternReference.NodeBlobHeld
 import LanternReference.NodeBlobsHeld
 import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness

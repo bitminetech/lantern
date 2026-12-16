@@ -4899,43 +4899,68 @@ lantern_node_blob_added(root)
 
 ## Function `lantern_node_blob_held`
 
-The node's valid entry of a sidecar.
+Finds a valid cached sidecar by block root and index.
 
 ### Signature
 
 ```
-lantern_node_blob_held(root, index) -> entry
+lantern_node_blob_held(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32 |
-| `index` | input | u64 in a register |
+| `table` | input | Array of sidecar rows |
+| `query` | input | 56 bytes with the block root at 0 and u64 count, stride and index at 32, 40 and 48 |
+| `out` | output | u64 row number |
+
+### Returns
+
+- `OK` for every valid call.
+
+### Caller must
+
+- Supply 8-byte aligned buffers with independently established accessible extents.
+- Provide a table of at least `count * stride` bytes. The stride must be a multiple of 8 and at least 64 for nonempty tables.
+- Keep the table and query readable and stable during the call.
+- Supply a writable result word disjoint from the inputs, code and callee stack.
 
 ### Function does
 
-- Returns the node's `NODE_BLOB_VALID` entry of the root and index, or 0.
+- Reads the 32-byte root, u64 index at byte 32 and u64 status at byte 56 of each row.
+- Writes the one-based row number for a matching root and index with status `NODE_BLOB_VALID` (2).
+- Writes zero if the table contains no match.
+- Selects the last match if given duplicates. A well-formed node has at most one valid match.
+- The ten calls in `lantern_node_db_sidecars`, `lantern_node_archive`, `lantern_node_event`, `lantern_node_request` and `lantern_node_reconstruct_due` use the 72-byte `NodeBlob` stride. Each uses 64 bytes of its existing frame for the query and result, then resolves a nonzero result against the table.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or the OS.
+- Writes outside the result word.
+- Stores a native address in the output.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 for the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_blob_held`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x15; rax, rcx, rdx, r11, xmm0 to xmm2; a0, a6, a7, t0 to t3.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `root`, `index`.
+- Convention: section 6 core ABI.
+- Takes `table`, `query` and `out` in that order.
+
+### Reference
+
+- [NodeBlobHeld.spec](../../lean/Reference/LanternReference/NodeBlobHeld.lean) uses ETHLIB root equality and little-endian decoding for the local cache lookup.
+
+### Proofs
+
+- `equal` proves the lookup, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_blob_held/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_blob_held/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_blob_held/Statement.lean).
 
 ## Function `lantern_node_blobs_held`
 

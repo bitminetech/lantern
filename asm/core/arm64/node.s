@@ -3,6 +3,31 @@
  */
 
 .set NODE_ROOT_ENTRY, 120               /* lantern_node_step: a flag, then the root of a BLOCK event, its bid's NODE_BID_BYTES and commitments' count (gloas) */
+/* Reuse 64 bytes of caller workspace for the 56-byte query and output.
+ * Resolve a nonzero row number against the borrowed NodeBlob array. */
+.macro NODE_BLOB_LOOKUP tmp
+    ldp     x9, x10, [x0]
+    stp     x9, x10, [sp, #\tmp]
+    ldp     x9, x10, [x0, #16]
+    stp     x9, x10, [sp, #(\tmp + 16)]
+    str     x1, [sp, #(\tmp + 48)]
+    ldp     x0, x9, [x19, #Node_blobs]
+    mov     x10, #NodeBlob__mem
+    stp     x9, x10, [sp, #(\tmp + 32)]
+    add     x0, x19, x0
+    add     x1, sp, #\tmp
+    add     x2, sp, #(\tmp + 56)
+    bl      lantern_node_blob_held
+    ldr     x0, [sp, #(\tmp + 56)]
+    ldr     x9, [x19, #Node_blobs]
+    mov     x10, #NodeBlob__mem
+    sub     x11, x0, #1
+    madd    x9, x11, x10, x9
+    cmp     x0, #0
+    add     x9, x19, x9
+    csel    x0, x9, xzr, ne
+.endm
+
 /* reg = the node x19's ByteList of the libp2p events it queued. */
 .macro P2P_OUT reg
     ldr     \reg, [x19, #Node_p2p_out]
@@ -3842,7 +3867,7 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     b.hs    9f
     mov     x0, x26
     mov     x1, x27
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     cbz     x0, 19f
     str     x0, [sp, #(L + 88)]
     mov     x0, x28                         /* a column sidecar from fulu on, else a blob sidecar */
@@ -4145,7 +4170,7 @@ LOCAL_FUNCTION lantern_node_archive
     b.hs    20b
     mov     x0, x26
     mov     x1, x27
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     add     x27, x27, #1
     cbz     x0, 41b
     str     x0, [sp, #(L + 88)]
@@ -4420,33 +4445,46 @@ LOCAL_FUNCTION lantern_node_put
     LEAVE 0
 END_FUNCTION lantern_node_put
 
-/* x0 = the node's NODE_BLOB_VALID entry of the root at x0 and the index x1, or 0. Uses x9-x15. */
+/* Search the valid blob rows by block root and index. The result is
+ * one plus the matching row number, or zero for a missing sidecar. */
 LOCAL_FUNCTION lantern_node_blob_held
     UNWIND_END_PROLOGUE
-    PART    x9, x10, x19, Node_blobs
-1:  cbz     x10, 3f
-    ldr     x11, [x9, #NodeBlob_status]
-    cmp     x11, #NODE_BLOB_VALID
-    b.ne    2f
-    ldr     x11, [x9, #NodeBlob_index]
-    cmp     x11, x1
-    b.ne    2f
-    ldp     x12, x13, [x9]
-    ldp     x14, x15, [x0]
-    cmp     x12, x14
-    ccmp    x13, x15, #0, eq
-    b.ne    2f
-    ldp     x12, x13, [x9, #16]
-    ldp     x14, x15, [x0, #16]
-    cmp     x12, x14
-    ccmp    x13, x15, #0, eq
-    b.ne    2f
-    mov     x0, x9
-    ret
-2:  add     x9, x9, #NodeBlob__mem
-    sub     x10, x10, #1
+    mov     x9, #0
+    mov     x13, #0
+1:  ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #NodeBlob_index]
+    ldr     x12, [x1, #48]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #56]
+    mov     x12, #NODE_BLOB_VALID
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cbnz    x10, 3f
+    add     x13, x9, #1
+3:  ldr     x10, [x1, #40]
+    add     x0, x0, x10
+    add     x9, x9, #1
     b       1b
-3:  mov     x0, #0
+2:  str     x13, [x2]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_node_blob_held
 
@@ -6126,7 +6164,7 @@ LOCAL_FUNCTION lantern_node_event
     cbz     x0, 65f
 643: add    x0, x21, #NodeEvent_root
     ldr     x1, [x21, #NodeEvent_index]
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + 48)
     cbnz    x0, 65f
     bl      lantern_node_new_blob
     mov     x9, x1
@@ -6234,7 +6272,7 @@ LOCAL_FUNCTION lantern_node_event
     cbz     x0, 78f
 771: add    x0, x21, #NodeEvent_root           /* valid, and not held yet: the entry takes the root */
     ldr     x1, [x22, #NodeBlob_index]
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + 48)
     cbnz    x0, 78f
     add     x9, x21, #NodeEvent_root
     COPY32  x22, x9
@@ -7189,7 +7227,7 @@ LOCAL_FUNCTION lantern_node_request
     sub     x1, x1, #1
     str     x1, [sp, #(L + 80)]
     ldr     x0, [sp, #(L + 64)]
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + 176)
     cbz     x0, 67b
     ldr     x9, [x0, #NodeBlob_data_id]
     add     x10, x21, #NodeStream_request
@@ -7204,7 +7242,7 @@ LOCAL_FUNCTION lantern_node_request
     ldr     x1, [x27, #32]
     add     x27, x27, #40
     sub     x26, x26, #1
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + 176)
     cbz     x0, 761f
     str     x0, [sp, #(L + 72)]
     ldr     x9, [x0, #NodeBlob_data_id]
@@ -7599,7 +7637,7 @@ LOCAL_FUNCTION lantern_node_request
     lsr     x9, x9, x1
     tbz     x9, #0, 851b
     ldr     x0, [sp, #(L + 64)]
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + 176)
     cbz     x0, 851b
     ldr     x9, [x0, #NodeBlob_data_id]
     add     x10, x21, #NodeStream_request
@@ -7689,7 +7727,7 @@ LOCAL_FUNCTION lantern_node_request
     str     x15, [sp, #(L + 104)]
     str     x1, [sp, #(L + 152)]
     ldr     x0, [sp, #(L + 64)]
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + 176)
     cbz     x0, 892f
     str     x0, [sp, #(L + 120)]
     ldr     x0, [x0, #NodeBlob_slot]        /* a sidecar of fulu or later */
@@ -8926,7 +8964,7 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     b.hs    22f
     add     x0, x26, #NodeBlob_block_root
     mov     x1, x27
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + NODE_FORK_LOCALS + 16)
     cbz     x0, 23f
     ldr     x9, [sp, #(L + 8)]
     cmp     x9, x25
@@ -8976,7 +9014,7 @@ LOCAL_FUNCTION lantern_node_reconstruct_due
     b.hs    59f
     ADDQ    x0, x19, Node_recon_root
     mov     x1, x27
-    bl      lantern_node_blob_held
+    NODE_BLOB_LOOKUP (L + NODE_FORK_LOCALS + 16)
     cbz     x0, 52f
     add     x27, x27, #1
     b       51b

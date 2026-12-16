@@ -161,6 +161,7 @@ import LanternModels.X86_64.lantern_merkle_addImage
 import LanternModels.X86_64.lantern_metrics_observeImage
 import LanternModels.X86_64.lantern_next_fork_epochImage
 import LanternModels.X86_64.lantern_node_aggregateImage
+import LanternModels.X86_64.lantern_node_blob_heldImage
 import LanternModels.X86_64.lantern_node_blobs_heldImage
 import LanternModels.X86_64.lantern_node_buildersImage
 import LanternModels.X86_64.lantern_node_column_countImage
@@ -522,6 +523,7 @@ import LanternProofs.X86_64.GloasConsolidation.Store
 import LanternProofs.X86_64.GloasConsolidation.Witness
 import LanternProofs.X86_64.Helpers
 import LanternProofs.X86_64.NextForkEpoch
+import LanternProofs.X86_64.NodeBlobHeld
 import LanternProofs.X86_64.NodeBlobsHeld
 import LanternProofs.X86_64.NodeColumnCount
 import LanternProofs.X86_64.NodeCustody
@@ -1104,6 +1106,7 @@ import LanternProofs.X86_64.lantern_node_aggregate.Execution
 import LanternProofs.X86_64.lantern_node_aggregate.Loop
 import LanternProofs.X86_64.lantern_node_aggregate.Replay
 import LanternProofs.X86_64.lantern_node_aggregate.Witness
+import LanternProofs.X86_64.lantern_node_blob_held.Equal
 import LanternProofs.X86_64.lantern_node_blobs_held.Equal
 import LanternProofs.X86_64.lantern_node_builders.Equal
 import LanternProofs.X86_64.lantern_node_builders.Execution
