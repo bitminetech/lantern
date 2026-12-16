@@ -3534,7 +3534,7 @@ lantern_app_line_ip4(address, line) -> status
 
 ### ABI
 
-- Role L0. The symbol `lantern_app_line_ip4` is local to the App object.
+- Role: L0. The symbol `lantern_app_line_ip4` is local to the App object.
 - The core ABI in section 6 passes `address` first and `line` second. The callers lend the address at App offset 80, 160 or 216 and the line at offset 4192.
 
 ### Reference

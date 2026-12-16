@@ -3171,7 +3171,7 @@ lantern_sidecar_time(view, out) -> status
 
 ### ABI
 
-- Role L0. The symbol is local to the fork object and uses the section 6 core ABI in signature order.
+- Role: L0. The symbol is local to the fork object and uses the section 6 core ABI in signature order.
 
 ### Reference
 
