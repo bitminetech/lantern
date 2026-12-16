@@ -1905,7 +1905,7 @@ lantern_get_activation_exit_churn_limit(state, config, scratch, out) -> status
 
 ## Function `lantern_get_consolidation_churn_limit`
 
-The balance churn limit minus the activation and exit churn limit; gloas: the total active balance // CONSOLIDATION_CHURN_LIMIT_QUOTIENT, rounded down to EFFECTIVE_BALANCE_INCREMENT.
+Compute how much stake can be consolidated in one epoch.
 
 ### Signature
 
@@ -1924,23 +1924,33 @@ lantern_get_consolidation_churn_limit(state, config, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the limit.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` is short.
+- `LANTERN_OK` (`0`) with the consolidation limit in `out`.
+- `LANTERN_BUFFER_TOO_SMALL` (`1`) if the scratch extent is below `32 + 8 * state.validators.count`.
+- `LANTERN_INVALID_OVERFLOW` (`4`) if scratch is sufficient and the sum of active effective balances exceeds the largest `u64`.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Use the linked fork (Electra, Fulu and Gloas) and preset. Supply `state` and `scratch` as required by [the active balance helper](helpers.md#function-lantern_get_total_active_balance). Their headers must match independently established accessible extents. Scratch of at least eight bytes is accepted, including insufficient capacities.
+- Supply an aligned, readable 1,928-byte `Config` with positive `CHURN_LIMIT_QUOTIENT` for Electra and Fulu or positive `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` for Gloas, and an aligned, writable eight-byte output. All spans start at multiples of eight and fit without wrapping. Separate each writable span from all other arguments, code, constants and stack. Keep every input outside the stack.
+- Maintain the core calling convention, memory permissions and exclusive access to writable spans through return. Concurrent callers may share read-only inputs. Exclude concurrent mutation of all inputs.
+- Treat public code placement, stack and pointer geometry, scratch capacity, configuration and the active balance helper's public fields as disclosable. The instruction path, accessed addresses, status and output may reveal those values. The caller controls preparation, invocation timing and disclosure of the result.
+
+### Function does
+
+- On Electra and Fulu, subtracts the [activation and exit limit](#function-lantern_get_activation_exit_churn_limit) from the [balance churn limit](#function-lantern_get_balance_churn_limit). The cap applies after rounding.
+- On Gloas, divides total active balance by `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` and rounds down to a multiple of `EFFECTIVE_BALANCE_INCREMENT`.
+- Preserves all eight output bytes on failure and checks scratch capacity before testing for overflow.
+- Preserves state, configuration and scratch. The old output and scratch contents after the header have no effect on the result.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes an OS call, retains a pointer or leaves pending work.
 
 ### Limits
 
-- Stack of its own: 64 bytes on x86-64 (return address included), 64 bytes on ARM64, 64 bytes on RISC-V; gloas: 48 bytes on each.
-- Scratch: S(1).
+- Electra and Fulu allow at most 64 bytes of local stack including the x86-64 return address. Bounds including callees are 280 bytes on x86-64, 224 on ARM64 and 288 on RISC-V.
+- Gloas uses 48 bytes of local stack. Bounds including callees are 168 bytes on x86-64, 112 on ARM64 and 176 on RISC-V.
+- Scratch capacity `S(1)` rules out a short-buffer return.
 
 ### ABI
 
@@ -1948,6 +1958,10 @@ lantern_get_consolidation_churn_limit(state, config, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_consolidation_churn_limit` in the object of electra to gloas, with `_` before it on macOS; `lantern_get_consolidation_churn_limit` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `out`.
+
+### Reference
+
+- [The reference](../../lean/Reference/LanternReference/GetConsolidationChurnLimit.lean) uses ETHLIB `EthLib.Consensus.getConsolidationChurnLimit`. For earlier forks, `earlier_eq` relates the two churn helpers to that operation on any state with the same active balance result.
 
 ## Function `lantern_get_exit_churn_limit`
 
