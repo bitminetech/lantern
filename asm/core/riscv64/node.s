@@ -8436,7 +8436,7 @@ LOCAL_FUNCTION lantern_node_enr
     sd      t0, LIBP2P_EV_DIAL_ID_LEN(s9)
     addi    a0, s9, LIBP2P_EV_DIAL_ID
     li      a1, 48
-    ZERO_SPAN a0, a1, (88 + 144)
+    ZERO_SPAN a0, a1, (L + 144)
     addi    a0, s9, LIBP2P_EV_DIAL_ID
     addi    a1, sp, L
     li      a2, 39
