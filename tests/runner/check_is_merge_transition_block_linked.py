@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the Bellatrix merge-block predicate and the two calls to its linked entry."""
+"""Bind the Bellatrix merge-block predicate and the call to its linked entry."""
 import argparse
 from functools import cache
 import hashlib
@@ -20,7 +20,7 @@ from check_sha256_short_linked import symbol_addresses
 
 
 ROOT = "lantern_is_merge_transition_block"
-CALLERS = {ROOT: ("lantern_is_execution_enabled", "lantern_on_block")}
+CALLERS = {ROOT: ("lantern_on_block",)}
 
 
 @cache
@@ -40,20 +40,13 @@ def image(target, preset, name):
 
 
 
-def wrapper(isa, which):
-    # The leaf always succeeds. Bind the argument register setup and continuation.
-    if which == 0:
-        before, after = {
-            "arm64": ("f30300aaf40301aaf50302aae2830191", "e00313aae1a30191"),
-            "riscv64": ("aa842e89b2890a86", "26852c00"),
-            "x86_64": ("4889fb4889f54989d4488d542420", "4889df488d742428"),
-        }[isa]
-    else:
-        before, after = {
-            "arm64": ("e00315aa212f40f9293340f92103018be2230691", "290080d2ca0240f9"),
-            "riscv64": ("4e8583b20b0683b58b05de953012", "854216f0"),
-            "x86_64": ("4c89e7488b0424488b4860488b70584801c6488d942448010000", "48c744244001000000"),
-        }[isa]
+def wrapper(isa):
+    # The only remaining call is in on_block.
+    before, after = {
+        "arm64": ("e00315aa212f40f9293340f92103018be2230691", "290080d2ca0240f9"),
+        "riscv64": ("4e8583b20b0683b58b05de953012", "854216f0"),
+        "x86_64": ("4c89e7488b0424488b4860488b70584801c6488d942448010000", "48c744244001000000"),
+    }[isa]
     return bytes.fromhex(before), bytes.fromhex(after)
 
 
@@ -86,13 +79,13 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
             for name in CALLERS:
                 leaf = address(name)
                 sites = []
-                for which, caller in enumerate(CALLERS[name]):
+                for caller in CALLERS[name]:
                     start = address(caller)
                     text = read(start, obj.functions[caller].size)
                     positions = slot.decoded_calls(isa, text, start, leaf)
                     ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
                     for off in positions:
-                        before, after = wrapper(isa, which)
+                        before, after = wrapper(isa)
                         site = start + off
                         resume = site + slot.CALL_BYTES[isa]
                         dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))

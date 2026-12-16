@@ -438,6 +438,8 @@ import Registered.ARM64.lantern_node_stream_list.Statement
 import Registered.ARM64.lantern_node_stream_list.Axioms
 import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
+import Registered.ARM64.lantern_is_execution_enabled.Statement
+import Registered.ARM64.lantern_is_execution_enabled.Axioms
 import Registered.ARM64.lantern_is_merge_transition_block.Statement
 import Registered.ARM64.lantern_is_merge_transition_block.Axioms
 import Registered.ARM64.lantern_is_attestation_same_slot.Statement

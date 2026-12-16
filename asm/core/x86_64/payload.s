@@ -177,7 +177,7 @@ SPEC_END is_merge_transition_complete
 .if (ExecutionPayloadHeader_parent_hash != 8) || (ExecutionPayloadHeader_prev_randao != 380) || (ExecutionPayloadHeader_block_number != 416) || (ExecutionPayloadHeader_extra_data != 448) || (ExecutionPayloadHeader_base_fee_per_gas != 464) || (ExecutionPayloadHeader_transactions_root != 528)
 .error "unexpected Bellatrix header layout"
 .endif
-SPEC_LEAF is_merge_transition_block
+.macro BELLATRIX_SCAN enabled
     mov     BeaconState_latest_execution_payload_header(%rdi), %r8
     add     %rdi, %r8
     xor     %eax, %eax
@@ -216,27 +216,26 @@ SPEC_LEAF is_merge_transition_block
     xor     %r9d, %r9d
     jmp     1b
 3:  xor     %eax, %eax
-4:  mov     %rax, (%rdx)
+.if \enabled
+    jmp     5f
+4:  mov     $1, %eax
+5:
+.else
+4:
+.endif
+    mov     %rax, (%rdx)
     xor     %eax, %eax
     ret
+.endm
+
+SPEC_LEAF is_merge_transition_block
+    BELLATRIX_SCAN 0
 SPEC_END is_merge_transition_block
 
-/* rbx state, rbp body, r12 out. Locals: L block, L+8 complete. */
-SPEC_FUNCTION is_execution_enabled
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    lea     L(%rsp), %rdx
-    call    lantern_is_merge_transition_block
-    mov     %rbx, %rdi
-    lea     (L + 8)(%rsp), %rsi
-    call    lantern_is_merge_transition_complete
-    mov     L(%rsp), %rax                   # is_merge_transition_block(state, body) or is_merge_transition_complete(state)
-    or      (L + 8)(%rsp), %rax
-    mov     %rax, (%r12)
-    xor     %eax, %eax
-    LEAVE 16
+/* An occupied header also enables execution. The second pass runs
+ * only when the header is empty, just as for the transition test. */
+SPEC_LEAF is_execution_enabled
+    BELLATRIX_SCAN 1
 SPEC_END is_execution_enabled
 .endif
 

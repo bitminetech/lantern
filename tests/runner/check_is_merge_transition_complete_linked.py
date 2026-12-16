@@ -124,7 +124,7 @@ def bind_product(path, target, preset, nm, objdump, required):
             begin, end = address(prefix + caller), address(prefix + boundary)
             transfers = [(site, dest, ins) for site, dest, ins in call_targets(path, isa, begin, end, read, objdump)
                          if dest == entry]
-            if caller == "is_merge_transition_block":
+            if caller in ("is_merge_transition_block", "is_execution_enabled"):
                 ac.require(not transfers, f"{path}: unexpected call from the inlined {prefix + caller}")
                 continue
             ac.require(len(transfers) == 1, f"{path}: expected one transfer from {prefix + caller}")

@@ -100,6 +100,7 @@ import LanternReference.E1vMatch
 import LanternReference.E1vSame
 import LanternReference.EarlierConsolidation
 import LanternReference.EpochReset
+import LanternReference.ExecutionEnabled
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
 import LanternReference.FinalizedIsAncestor
@@ -340,6 +341,7 @@ import LanternProofs.DbSize.Arithmetic
 import LanternProofs.E1AbiCheckStores
 import LanternProofs.E1HexStores
 import LanternProofs.E1QtyStores
+import LanternProofs.ExecutionEnabled
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock
