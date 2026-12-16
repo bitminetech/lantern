@@ -1033,50 +1033,73 @@ SPEC_END get_weight
 .endm
 
 /*
- * rax = status, rdx = 1 when the leaf node rsi of store rdi has correct_justified and correct_finalized
- * (filter_node_tree), with current epoch rdx. rbx store, rbp node, r12 epoch, r13 correct_justified.
+ * (store, node index, current epoch, answer) -> status. Select the voting source
+ * and check its epoch before walking to the finalized checkpoint. Even a failed
+ * justification must propagate errors from the checkpoint walk.
  */
 LOCAL_FUNCTION lantern_viable_leaf
-    ENTER 48
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    NODE    %rcx, %rbx, %rbp
-    mov     BlockNode_slot(%rcx), %rdx      # voting_source = get_voting_source(store, node.root)
-    shr     $LOG2_SLOTS_PER_EPOCH, %rdx
-    lea     BlockNode_justified_checkpoint(%rcx), %rsi
-    lea     BlockNode_unrealized_justified_checkpoint(%rcx), %rdi
-    cmp     %rdx, %r12                      # current_epoch > block_epoch: the pulled up source
-    cmova   %rdi, %rsi
-    mov     Checkpoint_epoch(%rsi), %rsi
-    mov     $1, %r13d                       # correct_justified
-    mov     (Store_justified_checkpoint + Checkpoint_epoch)(%rbx), %rdx
-    test    %rdx, %rdx                      # store.justified_checkpoint.epoch == GENESIS_EPOCH
-    jz      1f
-    cmp     %rdx, %rsi
-    je      1f
-    add     $2, %rsi                        # voting_source.epoch + 2 >= current_epoch
-    jc      9f
-    cmp     %r12, %rsi
-    jae     1f
-    xor     %r13d, %r13d
-1:  mov     %rbx, %rdi                      # finalized_checkpoint_block
-    mov     %rbp, %rsi
-    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rdx
-    CHECKPOINT_AT L, 7f
-    cmpq    $0, (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx)
-    je      2f                              # correct_finalized
-    NODE    %rcx, %rbx, %rdx
-    lea     (Store_finalized_checkpoint + Checkpoint_root)(%rbx), %rsi
-    NE32    %rcx, %rsi, 3f
-2:  mov     %r13, %rdx
+    UNWIND_END_PROLOGUE
+    mov     (%rdx), %r8
+    mov     (%rsi), %r9
+    imul    $BlockNode__mem, %r9, %r9
+    mov     Store_blocks(%rdi), %r10
+    add     %rdi, %r10
+    add     %r10, %r9
+    mov     BlockNode_slot(%r9), %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    mov     BlockNode_justified_checkpoint(%r9), %r10
+    mov     BlockNode_unrealized_justified_checkpoint(%r9), %r9
+    cmp     %rax, %r8
+    cmova   %r9, %r10
+    mov     $1, %r11d
+    mov     Store_justified_checkpoint(%rdi), %rax
+    test    %rax, %rax
+    jz      3f
+    cmp     %rax, %r10
+    je      3f
+    add     $2, %r10
+    jc      4f
+    cmp     %r8, %r10
+    jae     3f
+    xor     %r11d, %r11d
+3:  lea     Store_finalized_checkpoint(%rdi), %rdx
+    mov     (%rdx), %r9
+    mov     %r9, %rax
+    shl     $LOG2_SLOTS_PER_EPOCH, %r9
+    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rax
+    jnz     4f
+    mov     Store_blocks(%rdi), %r10
+    add     %rdi, %r10
+    mov     (%rsi), %rsi
+1:  imul    $BlockNode__mem, %rsi, %r8
+    add     %r10, %r8
+    cmp     %r9, BlockNode_slot(%r8)
+    jbe     2f
+    mov     BlockNode_parent(%r8), %rsi
+    cmp     $-1, %rsi
+    jne     1b
+    mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    ret
+4:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+2:  mov     (%r8), %rsi
+    xor     8(%rdx), %rsi
+    mov     8(%r8), %rdi
+    xor     16(%rdx), %rdi
+    or      %rdi, %rsi
+    mov     16(%r8), %rdi
+    xor     24(%rdx), %rdi
+    or      %rdi, %rsi
+    mov     24(%r8), %rdi
+    xor     32(%rdx), %rdi
+    or      %rdi, %rsi
+    sete    %al
+    cmpq    $0, (%rdx)
+    cmove   %r11, %rax
+    and     %r11, %rax
+    mov     %rax, (%rcx)
     xor     %eax, %eax
-    LEAVE 48
-3:  xor     %edx, %edx
-    xor     %eax, %eax
-7:  LEAVE 48
-9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 48
+    ret
 END_FUNCTION lantern_viable_leaf
 
 /*
@@ -1156,12 +1179,14 @@ LOCAL_FUNCTION lantern_filter_tree
     jz      33f
     jmp     32f
 31: mov     %rbx, %rdi
-    mov     %r14, %rsi
-    mov     S8(%rsp), %rdx
+    mov     %r14, L(%rsp)
+    lea     L(%rsp), %rsi
+    lea     S8(%rsp), %rdx
+    lea     (L + 8)(%rsp), %rcx
     call    lantern_viable_leaf
     test    %rax, %rax
     jnz     7f
-    mov     %rdx, %r15
+    mov     (L + 8)(%rsp), %r15
     mov     (%rbp,%r14,8), %rax
     test    %r15, %r15
     jz      33f
@@ -1177,12 +1202,14 @@ LOCAL_FUNCTION lantern_filter_tree
     jne     341f
     mov     %rax, (%rbp,%r14,8)
     mov     %rbx, %rdi
-    mov     %r14, %rsi
-    mov     S8(%rsp), %rdx
+    mov     %r14, L(%rsp)
+    lea     L(%rsp), %rsi
+    lea     S8(%rsp), %rdx
+    lea     (L + 8)(%rsp), %rcx
     call    lantern_viable_leaf
     test    %rax, %rax
     jnz     7f
-    mov     %rdx, %r15
+    mov     (L + 8)(%rsp), %r15
     mov     (%rbp,%r14,8), %rax
 341: test   %r15, %r15
     jz      36f

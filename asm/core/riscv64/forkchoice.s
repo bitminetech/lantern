@@ -1051,46 +1051,78 @@ SPEC_END get_weight
 .endm
 
 /*
- * a0 = status, a1 = 1 when the leaf node a1 of store a0 has correct_justified and correct_finalized
- * (filter_node_tree), with current epoch a2. s1 store, s2 node, s3 epoch, s4 correct_justified.
+ * (store, node index, current epoch, answer) -> status. Select the voting source
+ * and check its epoch before walking to the finalized checkpoint. Even a failed
+ * justification must propagate errors from the checkpoint walk.
  */
 LOCAL_FUNCTION lantern_viable_leaf
-    ENTER 48
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    NODE    t0, s1, s2
-    ld      t1, BlockNode_slot(t0)          # voting_source = get_voting_source(store, node.root)
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t3, 0(a2)
+    ld      t0, 0(a1)
+    ld      a6, Store_blocks(a0)
+    add     a6, a0, a6
+    li      a4, BlockNode__mem
+    mul     a5, t0, a4
+    add     a5, a6, a5
+    ld      t1, BlockNode_slot(a5)
     srli    t1, t1, LOG2_SLOTS_PER_EPOCH
-    addi    t2, t0, BlockNode_justified_checkpoint
-    bgeu    t1, s3, 11f                     # current_epoch > block_epoch: the pulled up source
-    addi    t2, t0, BlockNode_unrealized_justified_checkpoint
-11: ld      t2, Checkpoint_epoch(t2)
-    li      s4, 1                           # correct_justified
-    ld      t3, (Store_justified_checkpoint + Checkpoint_epoch)(s1)
-    beqz    t3, 1f                          # store.justified_checkpoint.epoch == GENESIS_EPOCH
-    beq     t2, t3, 1f
-    addi    t4, t2, 2                       # voting_source.epoch + 2 >= current_epoch
-    bltu    t4, t2, 9f
-    bgeu    t4, s3, 1f
-    li      s4, 0
-1:  mv      a0, s1                          # finalized_checkpoint_block
-    mv      a1, s2
-    ld      a2, (Store_finalized_checkpoint + Checkpoint_epoch)(s1)
-    CHECKPOINT_AT L, 7f
-    ld      t0, (Store_finalized_checkpoint + Checkpoint_epoch)(s1)
-    beqz    t0, 2f                          # correct_finalized
-    NODE    t1, s1, a1
-    addi    t2, s1, (Store_finalized_checkpoint + Checkpoint_root)
-    NE32    t1, t2, 3f
-2:  mv      a1, s4
+    ld      t2, BlockNode_justified_checkpoint(a5)
+    bgeu    t1, t3, 5f
+    ld      t2, BlockNode_unrealized_justified_checkpoint(a5)
+5:  li      a7, 1
+    ld      t1, Store_justified_checkpoint(a0)
+    beqz    t1, 3f
+    beq     t2, t1, 3f
+    addi    t1, t2, 2
+    bltu    t1, t2, 4f
+    bgeu    t1, t3, 3f
+    li      a7, 0
+3:  addi    a2, a0, Store_finalized_checkpoint
+    ld      t3, 0(a2)
+    slli    t4, t3, LOG2_SLOTS_PER_EPOCH
+    srli    t3, t3, (64 - LOG2_SLOTS_PER_EPOCH)
+    bnez    t3, 4f
+    ld      a6, Store_blocks(a0)
+    add     a6, a0, a6
+    ld      a1, 0(a1)
+    li      a4, BlockNode__mem
+    li      t0, -1
+1:  mul     a5, a1, a4
+    add     a5, a6, a5
+    ld      t1, BlockNode_slot(a5)
+    bgeu    t4, t1, 2f
+    ld      a1, BlockNode_parent(a5)
+    bne     a1, t0, 1b
+    li      a0, LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+4:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+2:  ld      a4, 0(a5)
+    ld      t1, 8(a2)
+    xor     a4, a4, t1
+    ld      t2, 8(a5)
+    ld      t1, 16(a2)
+    xor     t2, t2, t1
+    or      a4, a4, t2
+    ld      t2, 16(a5)
+    ld      t1, 24(a2)
+    xor     t2, t2, t1
+    or      a4, a4, t2
+    ld      t2, 24(a5)
+    ld      t1, 32(a2)
+    xor     t2, t2, t1
+    or      a4, a4, t2
+    sltiu   a4, a4, 1
+    ld      t1, 0(a2)
+    sltiu   t1, t1, 1
+    or      a4, a4, t1
+    and     a4, a4, a7
+    sd      a4, 0(a3)
+    .option pop
     li      a0, LANTERN_OK
-    LEAVE 48
-3:  li      a1, 0
-    li      a0, LANTERN_OK
-7:  LEAVE 48
-9:  li      a0, LANTERN_INVALID_OVERFLOW
-    LEAVE 48
+    ret
 END_FUNCTION lantern_viable_leaf
 
 /*
@@ -1176,11 +1208,14 @@ LOCAL_FUNCTION lantern_filter_tree
     beqz    t5, 33f
     j       32f
 31: mv      a0, s1
-    mv      a1, s6
-    mv      a2, s5
+    sd      s6, 0(sp)
+    sd      s5, 8(sp)
+    mv      a1, sp
+    addi    a2, sp, 8
+    addi    a3, sp, 16
     call    lantern_viable_leaf
     bnez    a0, 7f
-    mv      s7, a1
+    ld      s7, 16(sp)
     slli    t3, s6, 3
     add     t3, s2, t3
     ld      t4, 0(t3)
@@ -1197,11 +1232,14 @@ LOCAL_FUNCTION lantern_filter_tree
     bne     s7, t5, 341f
     sd      t4, 0(t3)
     mv      a0, s1
-    mv      a1, s6
-    mv      a2, s5
+    sd      s6, 0(sp)
+    sd      s5, 8(sp)
+    mv      a1, sp
+    addi    a2, sp, 8
+    addi    a3, sp, 16
     call    lantern_viable_leaf
     bnez    a0, 7f
-    mv      s7, a1
+    ld      s7, 16(sp)
     slli    t3, s6, 3
     add     t3, s2, t3
     ld      t4, 0(t3)

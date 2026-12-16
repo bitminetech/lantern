@@ -438,6 +438,8 @@ import Registered.RISCV64.lantern_node_stream_list.Statement
 import Registered.RISCV64.lantern_node_stream_list.Axioms
 import Registered.RISCV64.lantern_node_column_count.Statement
 import Registered.RISCV64.lantern_node_column_count.Axioms
+import Registered.RISCV64.lantern_viable_leaf.Statement
+import Registered.RISCV64.lantern_viable_leaf.Axioms
 import Registered.RISCV64.lantern_store_payload_status.Statement
 import Registered.RISCV64.lantern_store_payload_status.Axioms
 import Registered.RISCV64.lantern_committee_fraction.Statement

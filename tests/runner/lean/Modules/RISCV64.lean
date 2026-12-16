@@ -285,6 +285,7 @@ import LanternModels.RISCV64.lantern_verify_attestation_payload_statusImage
 import LanternModels.RISCV64.lantern_verify_block_body_operation_limitsImage
 import LanternModels.RISCV64.lantern_verify_data_column_sidecarImage
 import LanternModels.RISCV64.lantern_verify_execution_requests_limitsImage
+import LanternModels.RISCV64.lantern_viable_leafImage
 import LanternModels.RISCV64.lantern_xorImage
 import LanternModels.RISCV64.lantern_zeroImage
 import LanternModels.RISCV64.lantern_zero_deltasImage
@@ -1909,6 +1910,9 @@ import LanternProofs.RISCV64.lantern_verify_data_column_sidecar.Equal
 import LanternProofs.RISCV64.lantern_verify_execution_requests_limits.Equal
 import LanternProofs.RISCV64.lantern_verify_execution_requests_limits.Program
 import LanternProofs.RISCV64.lantern_verify_execution_requests_limits.Replay
+import LanternProofs.RISCV64.lantern_viable_leaf.Equal
+import LanternProofs.RISCV64.lantern_viable_leaf.Program
+import LanternProofs.RISCV64.lantern_viable_leaf.Replay
 import LanternProofs.RISCV64.lantern_xor.Equal
 import LanternProofs.RISCV64.lantern_zero.Equal
 import LanternProofs.RISCV64.lantern_zero_deltas.Call

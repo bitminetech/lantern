@@ -285,6 +285,7 @@ import LanternModels.X86_64.lantern_verify_attestation_payload_statusImage
 import LanternModels.X86_64.lantern_verify_block_body_operation_limitsImage
 import LanternModels.X86_64.lantern_verify_data_column_sidecarImage
 import LanternModels.X86_64.lantern_verify_execution_requests_limitsImage
+import LanternModels.X86_64.lantern_viable_leafImage
 import LanternModels.X86_64.lantern_xorImage
 import LanternModels.X86_64.lantern_zeroImage
 import LanternModels.X86_64.lantern_zero_deltasImage
@@ -1452,6 +1453,7 @@ import LanternProofs.X86_64.lantern_verify_attestation_payload_status.Equal
 import LanternProofs.X86_64.lantern_verify_block_body_operation_limits.Equal
 import LanternProofs.X86_64.lantern_verify_data_column_sidecar.Equal
 import LanternProofs.X86_64.lantern_verify_execution_requests_limits.Equal
+import LanternProofs.X86_64.lantern_viable_leaf.Equal
 import LanternProofs.X86_64.lantern_xor.Equal
 import LanternProofs.X86_64.lantern_zero.Equal
 import LanternProofs.X86_64.lantern_zero_deltas.Bridge

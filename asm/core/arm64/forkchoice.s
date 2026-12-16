@@ -1034,49 +1034,78 @@ SPEC_END get_weight
 .endm
 
 /*
- * x0 = status, x1 = 1 when the leaf node x1 of store x0 has correct_justified and correct_finalized
- * (filter_node_tree), with current epoch x2. x19 store, x20 node, x21 epoch, x22 correct_justified.
+ * (store, node index, current epoch, answer) -> status. Select the voting source
+ * and check its epoch before walking to the finalized checkpoint. Even a failed
+ * justification must propagate errors from the checkpoint walk.
  */
 LOCAL_FUNCTION lantern_viable_leaf
-    ENTER 48
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    NODE    x13, x19, x20
-    ldr     x10, [x13, #BlockNode_slot]     /* voting_source = get_voting_source(store, node.root) */
-    lsr     x10, x10, #LOG2_SLOTS_PER_EPOCH
-    add     x14, x13, #BlockNode_justified_checkpoint
-    add     x15, x13, #BlockNode_unrealized_justified_checkpoint
-    cmp     x21, x10                        /* current_epoch > block_epoch: the pulled up source */
-    csel    x14, x15, x14, hi
-    ldr     x14, [x14, #Checkpoint_epoch]
-    mov     x22, #1                         /* correct_justified */
-    ldr     x15, [x19, #(Store_justified_checkpoint + Checkpoint_epoch)]
-    cbz     x15, 1f                         /* store.justified_checkpoint.epoch == GENESIS_EPOCH */
-    cmp     x14, x15
-    b.eq    1f
-    adds    x14, x14, #2                    /* voting_source.epoch + 2 >= current_epoch */
-    b.cs    9f
-    cmp     x14, x21
-    b.hs    1f
-    mov     x22, #0
-1:  mov     x0, x19                         /* finalized_checkpoint_block */
-    mov     x1, x20
-    ldr     x2, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    CHECKPOINT_AT L, 7f
-    ldr     x9, [x19, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    cbz     x9, 2f                          /* correct_finalized */
-    NODE    x14, x19, x1
-    add     x15, x19, #(Store_finalized_checkpoint + Checkpoint_root)
-    NE32    x14, x15, 3f
-2:  mov     x1, x22
+    UNWIND_END_PROLOGUE
+    ldr     x12, [x2]
+    ldr     x5, [x1]
+    ldr     x4, [x0, #Store_blocks]
+    add     x4, x0, x4
+    mov     x8, #BlockNode__mem
+    madd    x5, x5, x8, x4
+    ldr     x6, [x5, #BlockNode_slot]
+    lsr     x6, x6, #LOG2_SLOTS_PER_EPOCH
+    ldr     x7, [x5, #BlockNode_justified_checkpoint]
+    ldr     x9, [x5, #BlockNode_unrealized_justified_checkpoint]
+    cmp     x12, x6
+    csel    x7, x9, x7, hi
+    mov     x11, #1
+    ldr     x6, [x0, #Store_justified_checkpoint]
+    cbz     x6, 3f
+    cmp     x7, x6
+    b.eq    3f
+    adds    x7, x7, #2
+    b.cs    4f
+    cmp     x7, x12
+    b.cs    3f
+    mov     x11, #0
+3:  add     x2, x0, #Store_finalized_checkpoint
+    ldr     x9, [x2]
+    lsl     x10, x9, #LOG2_SLOTS_PER_EPOCH
+    lsr     x9, x9, #(64 - LOG2_SLOTS_PER_EPOCH)
+    cbnz    x9, 4f
+    ldr     x4, [x0, #Store_blocks]
+    add     x4, x0, x4
+    ldr     x1, [x1]
+    mov     x8, #BlockNode__mem
+1:  madd    x5, x1, x8, x4
+    ldr     x6, [x5, #BlockNode_slot]
+    cmp     x6, x10
+    b.ls    2f
+    ldr     x1, [x5, #BlockNode_parent]
+    cmn     x1, #1
+    b.ne    1b
+    mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+4:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+2:  ldr     x4, [x5]
+    ldr     x6, [x2, #8]
+    eor     x4, x4, x6
+    ldr     x7, [x5, #8]
+    ldr     x6, [x2, #16]
+    eor     x7, x7, x6
+    orr     x4, x4, x7
+    ldr     x7, [x5, #16]
+    ldr     x6, [x2, #24]
+    eor     x7, x7, x6
+    orr     x4, x4, x7
+    ldr     x7, [x5, #24]
+    ldr     x6, [x2, #32]
+    eor     x7, x7, x6
+    orr     x4, x4, x7
+    cmp     x4, #0
+    cset    x4, eq
+    ldr     x6, [x2]
+    cmp     x6, #0
+    csel    x4, x11, x4, eq
+    and     x4, x4, x11
+    str     x4, [x3]
     mov     x0, #LANTERN_OK
-    LEAVE 48
-3:  mov     x1, #0
-    mov     x0, #LANTERN_OK
-7:  LEAVE 48
-9:  mov     x0, #LANTERN_INVALID_OVERFLOW
-    LEAVE 48
+    ret
 END_FUNCTION lantern_viable_leaf
 
 /*
@@ -1149,11 +1178,14 @@ LOCAL_FUNCTION lantern_filter_tree
     tbz     x12, #3, 33f
     b       32f
 31: mov     x0, x19
-    mov     x1, x24
-    mov     x2, x23
+    str     x24, [sp, #L]
+    str     x23, [sp, #(L + 8)]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
+    add     x3, sp, #(L + 16)
     bl      lantern_viable_leaf
     cbnz    x0, 7f
-    mov     x25, x1
+    ldr     x25, [sp, #(L + 16)]
     ldr     x12, [x20, x24, lsl #3]
     cbz     x25, 33f
 32: orr     x12, x12, #F_VIABLE_E
@@ -1165,11 +1197,14 @@ LOCAL_FUNCTION lantern_filter_tree
     b.ne    341f
     str     x12, [x20, x24, lsl #3]
     mov     x0, x19
-    mov     x1, x24
-    mov     x2, x23
+    str     x24, [sp, #L]
+    str     x23, [sp, #(L + 8)]
+    add     x1, sp, #L
+    add     x2, sp, #(L + 8)
+    add     x3, sp, #(L + 16)
     bl      lantern_viable_leaf
     cbnz    x0, 7f
-    mov     x25, x1
+    ldr     x25, [sp, #(L + 16)]
     ldr     x12, [x20, x24, lsl #3]
 341: cbz    x25, 36f
 35: orr     x12, x12, #F_VIABLE_F

@@ -2755,7 +2755,7 @@ The leaf check of filter_node_tree: correct_justified and correct_finalized of a
 ### Signature
 
 ```
-lantern_viable_leaf(store, node, epoch) -> (status, answer)
+lantern_viable_leaf(store, node, epoch, answer) -> status
 ```
 
 ### Arguments
@@ -2763,13 +2763,20 @@ lantern_viable_leaf(store, node, epoch) -> (status, answer)
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](#type-store) |
-| `node` | input | u64 in a register: the index of a node |
-| `epoch` | input | u64 in a register: get_current_store_epoch |
+| `node` | input | pointer to the u64 index of a live node |
+| `epoch` | input | pointer to the u64 current store epoch |
+| `answer` | output | pointer to a u64 boolean |
+
+### Caller must
+
+- Pass aligned, non-wrapping ranges on a Gloas build. Each pointer has 8-byte alignment. The store and the two input words are readable and may overlap. The writable 8-byte answer is disjoint from all three.
+- Supply the store extent at byte 0, the block table offset of 2224 at byte 264 and the live count at byte 272. The table must fit in the extent. Rows occupy 576 bytes on mainnet and 328 on minimal. A parent at row offset 80 is the all-ones sentinel or an earlier index.
+- For ETHLIB agreement, the store must represent the finalized tree, the realized and unrealized justified epochs must match the corresponding ETHLIB entries, and the supplied epoch must equal the current store epoch. The machine and frame guarantees hold for every valid entry.
 
 ### Returns
 
-- `LANTERN_OK`: the second value is 1 when both hold, else 0.
-- `LANTERN_INVALID_OVERFLOW` or `LANTERN_INVALID_UNKNOWN_BLOCK`: a spec failure of get_checkpoint_block or of a sum.
+- `LANTERN_OK`: writes 1 to `answer` when both checks hold and 0 otherwise.
+- `LANTERN_INVALID_OVERFLOW` or `LANTERN_INVALID_UNKNOWN_BLOCK`: leaves the output unchanged on arithmetic overflow or a missing checkpoint block. The checked addition runs only when the justified epoch is nonzero and differs from the voting source. Its error takes precedence over a checkpoint lookup failure.
 
 ### Function does
 
@@ -2784,15 +2791,22 @@ lantern_viable_leaf(store, node, epoch) -> (status, answer)
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 including the return address, zero on ARM64 and RISC-V.
+- For `n` live rows the bounds are `7*n+50` instructions on x86-64, `8*n+55` on ARM64 and `7*n+53` on RISC-V. The trace depends only on public inputs. There are no callees.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_viable_leaf`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Argument order: `store`, `node`, `epoch`.
+- Returns the status in rax, x0 or a0.
+- Argument order: `store`, `node`, `epoch`, `answer`.
+
+### Proofs
+
+- [ViableLeaf.agrees](../../lean/Reference/LanternReference/ViableLeaf.lean) relates the store layout and current epoch to ETHLIB’s `Store.isViableLeaf`. The [vectors](../../tests/generator/viable_leaf.py) cover both presets, voting source selection, overflow and missing ancestors.
+- Registered statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_viable_leaf/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_viable_leaf/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_viable_leaf/Statement.lean) cover the result, frame, ABI, step bound and public traces. The [linked checker](../../tests/runner/check_viable_leaf_linked.py) binds the leaf and both calls from `lantern_filter_tree`.
+- The environment supplies mapped memory. The RISC-V model uses scalar Sail RAM. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
 
 ## Function `lantern_weight`
 

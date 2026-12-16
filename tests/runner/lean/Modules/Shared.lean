@@ -318,6 +318,7 @@ import LanternReference.ValidatorRewardCall
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.VerifyDataColumnSidecar
+import LanternReference.ViableLeaf
 import LanternReference.WithdrawalAppend
 import LanternReference.WithdrawalQueue
 import LanternReference.Xor
@@ -371,5 +372,6 @@ import LanternProofs.StoreSlotDivision
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
 import LanternProofs.ValidatorRoomStores
+import LanternProofs.ViableLeaf
 
 /-! Modules for Shared. -/
