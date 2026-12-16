@@ -3129,50 +3129,61 @@ lantern_finalized_slot(epoch, out) -> status
 
 ## Function `lantern_sidecar_time`
 
-The time checks of a sidecar, before its seen check.
+Checks a sidecar header's slot before the caller consults Seen.
 
 ### Signature
 
 ```
-lantern_sidecar_time(header) -> flag
+lantern_sidecar_time(view, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `header` | input | `BeaconBlockHeader`: the message of the sidecar's `signed_block_header` |
+| `view` | input | Seven little-endian u64 words |
+| `out` | output | One writable little-endian u64 flag |
 
 ### Returns
 
-- 1 when the header's slot is a future slot (lantern_is_future_slot) or the first slot of the store's finalized epoch or below (lantern_finalized_slot): the sidecar gets [IGNORE]; else 0.
+- Returns `LANTERN_OK` after writing either 1 for early IGNORE or 0 to continue validation.
+
+### Caller must
+
+- Supply the header slot, slot duration in milliseconds, genesis time in milliseconds, current time in milliseconds, maximum gossip clock disparity in milliseconds, finalized epoch and `SLOTS_PER_EPOCH` in order. The last word must be 32 for mainnet or 8 for minimal.
+- Establish the readable 56-byte view and writable eight-byte output independently. Align both to eight bytes and keep their extents within the address space. Separate the output from the input, code, constants and callee stack.
+- Keep the input stable and retain exclusive write access to the output through return. Provide a valid core ABI entry and return path. The arguments, preset, clock, slot and result are public.
+- Continue to the ordered header checks when validation requires them. These checks handle finalized-slot overflow.
 
 ### Function does
 
-- Runs the early future-slot and finalized-slot pruning checks
-  (`lantern_seen_prune`). A future slot or a successfully computed finalized
-  slot at or above the header slot still produces [IGNORE] ahead of Seen.
-- A finalized-slot multiplication overflow returns 0 here. The caller's
-  ordered header check publishes the exception if earlier protocol checks
-  permit reaching the finalized-slot check.
+- Compares the latest acceptable time (current time plus disparity) with the slot start (slot times duration plus genesis time). Both times saturate at `UINT64_MAX`.
+- Writes 1 if the slot start is later, or if the finalized epoch times `SLOTS_PER_EPOCH` fits in a u64 and is at least the header slot. Otherwise writes 0. Overflow in the finalized slot alone therefore leaves the decision to the ordered header checks.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Writes outside the output word or retains either pointer.
+- Calls another function or the OS.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Uses eight stack bytes on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_sidecar_time`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the store in x20, rbp, s2; current_time_ms in x22, r13, s4. It changes none of them.
-- It takes `header` in x0, rax, a0.
-- Argument order: `header`.
+- Role L0. The symbol is local to the fork object and uses the section 6 core ABI in signature order.
+
+### Reference
+
+- [SidecarTime.futureAgreement and finalRule](../../lean/Reference/LanternReference/SidecarTime.lean) connect the clock comparison to ETHLIB's checked future-slot operation on its defined inputs and the finalized comparison to the checked epoch calculation. Outside the checked clock domain both time expressions use Lantern's saturating arithmetic.
+- The [vectors](../../tests/generator/sidecar_time.py) cover both presets, equality, clock saturation and finalized-slot overflow. The [linked-code check](../../tests/runner/check_sidecar_time_linked.py) checks the leaf and the call sites in blob and data column gossip validation. It leaves the full enclosing operations for their own proofs.
+
+### Proofs
+
+- `equal` proves the early IGNORE decision, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sidecar_time/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sidecar_time/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sidecar_time/Statement.lean).
 
 ## Function `lantern_header_checks`
 

@@ -2968,31 +2968,42 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 .endif
 
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU
-/*
- * The time checks of a sidecar before its Seen check (networking.md): a0 = 1 when the BeaconBlockHeader at a0
- * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes s2 store, s4
- * current_time_ms. Locals: sp+0 the header slot, sp+8 the finalized slot.
- */
+/* Compare saturated start and latest times. Only a representable
+ * finalized slot can prune early. header_checks handles overflow. */
 LOCAL_FUNCTION lantern_sidecar_time
-    FRAME 16
-    ld      a1, BeaconBlockHeader_slot(a0)
-    sd      a1, 0(sp)
-    mv      a0, s2
-    mv      a2, s4
-    call    lantern_is_future_slot
-    bnez    a0, 1f
-    addi    a0, s2, (Store_finalized_checkpoint + Checkpoint_epoch)
-    addi    a1, sp, 8
-    call    lantern_finalized_slot
-    ld      a0, 8(sp)
-    addi    t1, a0, 1
-    beqz    t1, 2f                          # defer overflow to lantern_header_checks
-    ld      t0, 0(sp)
-    sltu    a0, a0, t0
-    xori    a0, a0, 1
-    j       1f
-2:  li      a0, 0
-1:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    ld      t0, 0(a0)
+    ld      t1, 8(a0)
+    mulhu   t2, t0, t1
+    mul     t3, t0, t1
+    ld      t4, 16(a0)
+    add     t5, t3, t4
+    sltu    t4, t5, t3
+    or      t2, t2, t4
+    sltu    t2, zero, t2
+    sub     t2, zero, t2
+    or      t5, t5, t2
+    ld      t1, 24(a0)
+    ld      t2, 32(a0)
+    add     t3, t1, t2
+    sltu    t2, t3, t1
+    sub     t2, zero, t2
+    or      t3, t3, t2
+    sltu    t5, t3, t5
+    ld      t1, 40(a0)
+    ld      t2, 48(a0)
+    mulhu   t3, t1, t2
+    mul     t4, t1, t2
+    sltu    t4, t4, t0
+    or      t3, t3, t4
+    sltiu   t3, t3, 1
+    or      t5, t5, t3
+    sd      t5, 0(a1)
+    .option pop
+    li      a0, 0
+    ret
 END_FUNCTION lantern_sidecar_time
 
 /*
@@ -3160,9 +3171,24 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     NEED_SCRATCH s7, s6, 2, 9f              # get_beacon_proposer_index of the proposer state takes S(2)
     ld      s10, 0(s7)
     ADDQ    s9, s3, BlobSidecar_signed_block_header + SignedBeaconBlockHeader_message
-    mv      a0, s9                          # the time checks first (networking.md)
+    addi    a0, sp, (L + 16)
+    ld      t0, BeaconBlockHeader_slot(s9)
+    sd      t0, 0(a0)
+    ld      t0, (Store_config + CONFIG_SLOT_DURATION_MS)(s2)
+    sd      t0, 8(a0)
+    ld      t0, Store_genesis_time_ms(s2)
+    sd      t0, 16(a0)
+    sd      s4, 24(a0)
+    ld      t0, (Store_config + CONFIG_MAXIMUM_GOSSIP_CLOCK_DISPARITY)(s2)
+    sd      t0, 32(a0)
+    ld      t0, (Store_finalized_checkpoint + Checkpoint_epoch)(s2)
+    sd      t0, 40(a0)
+    li      t0, SLOTS_PER_EPOCH
+    sd      t0, 48(a0)
+    addi    a1, a0, 56
     call    lantern_sidecar_time
-    bnez    a0, 4f
+    ld      t0, (L + 72)(sp)
+    bnez    t0, 4f
     mv      a0, s1                          # [IGNORE] the first sidecar for (slot, proposer, index)
     li      a1, SEEN_BLOB_SIDECAR
     ld      a2, BeaconBlockHeader_slot(s9)
@@ -3261,9 +3287,24 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     sd      zero, 0(s8)
     NEED_SCRATCH s7, s5, 0, 9f
     addi    s9, s3, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message
-    mv      a0, s9                          # the time checks first (networking.md)
+    addi    a0, sp, (L + 16)
+    ld      t0, BeaconBlockHeader_slot(s9)
+    sd      t0, 0(a0)
+    ld      t0, (Store_config + CONFIG_SLOT_DURATION_MS)(s2)
+    sd      t0, 8(a0)
+    ld      t0, Store_genesis_time_ms(s2)
+    sd      t0, 16(a0)
+    sd      s4, 24(a0)
+    ld      t0, (Store_config + CONFIG_MAXIMUM_GOSSIP_CLOCK_DISPARITY)(s2)
+    sd      t0, 32(a0)
+    ld      t0, (Store_finalized_checkpoint + Checkpoint_epoch)(s2)
+    sd      t0, 40(a0)
+    li      t0, SLOTS_PER_EPOCH
+    sd      t0, 48(a0)
+    addi    a1, a0, 56
     call    lantern_sidecar_time
-    bnez    a0, 4f
+    ld      t0, (L + 72)(sp)
+    bnez    t0, 4f
     mv      a0, s1                          # [IGNORE] the first sidecar for (slot, proposer, index)
     li      a1, SEEN_DATA_COLUMN
     ld      a2, BeaconBlockHeader_slot(s9)

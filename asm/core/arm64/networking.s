@@ -2955,31 +2955,40 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 .endif
 
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU
-/*
- * The time checks of a sidecar before its Seen check (networking.md): x0 = 1 when the BeaconBlockHeader at x0
- * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes x20 store, x22
- * current_time_ms. Locals: sp+16 the header slot, sp+24 the finalized slot.
- */
+/* Compare saturated start and latest times. Only a representable
+ * finalized slot can prune early. header_checks handles overflow. */
 LOCAL_FUNCTION lantern_sidecar_time
-    FRAME 16
-    ldr     x1, [x0, #BeaconBlockHeader_slot]
-    str     x1, [sp, #16]
-    mov     x0, x20
-    mov     x2, x22
-    bl      lantern_is_future_slot
-    cbnz    x0, 1f
-    add     x0, x20, #(Store_finalized_checkpoint + Checkpoint_epoch)
-    add     x1, sp, #24
-    bl      lantern_finalized_slot
-    ldr     x0, [sp, #24]
-    cmn     x0, #1
-    b.eq    2f                              /* defer overflow to lantern_header_checks */
-    ldr     x1, [sp, #16]
-    cmp     x1, x0
-    cset    x0, ls
-    b       1f
-2:  mov     x0, #0
-1:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    mov     x8, #-1
+    ldr     x9, [x0]
+    ldr     x10, [x0, #8]
+    mul     x11, x9, x10
+    umulh   x12, x9, x10
+    cmp     x12, xzr
+    csel    x11, x11, x8, eq
+    ldr     x10, [x0, #16]
+    adds    x11, x11, x10
+    csel    x11, x8, x11, hs
+    ldr     x10, [x0, #24]
+    ldr     x12, [x0, #32]
+    adds    x10, x10, x12
+    csel    x10, x8, x10, hs
+    cmp     x10, x11
+    cset    x13, lo
+    ldr     x10, [x0, #40]
+    ldr     x11, [x0, #48]
+    mul     x12, x10, x11
+    umulh   x10, x10, x11
+    cmp     x10, xzr
+    csel    x12, x12, x8, eq
+    cmp     x12, x9
+    csel    x12, x8, x12, lo
+    cmp     x12, x8
+    cset    x10, ne
+    orr     x13, x13, x10
+    str     x13, [x1]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_sidecar_time
 
 /*
@@ -3150,9 +3159,21 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     NEED_SCRATCH x25, x24, 2, 9f            /* get_beacon_proposer_index of the proposer state takes S(2) */
     ldr     x28, [x25]
     ADDQ    x27, x21, BlobSidecar_signed_block_header + SignedBeaconBlockHeader_message
-    mov     x0, x27                         /* the time checks first (networking.md) */
+    add     x0, sp, #(L + 16)
+    ldr     x9, [x27, #BeaconBlockHeader_slot]
+    ldr     x10, [x20, #(Store_config + CONFIG_SLOT_DURATION_MS)]
+    stp     x9, x10, [x0]
+    ldr     x9, [x20, #Store_genesis_time_ms]
+    stp     x9, x22, [x0, #16]
+    ldr     x9, [x20, #(Store_config + CONFIG_MAXIMUM_GOSSIP_CLOCK_DISPARITY)]
+    ldr     x10, [x20, #(Store_finalized_checkpoint + Checkpoint_epoch)]
+    stp     x9, x10, [x0, #32]
+    mov     x9, #SLOTS_PER_EPOCH
+    str     x9, [x0, #48]
+    add     x1, x0, #56
     bl      lantern_sidecar_time
-    cbnz    x0, 4f
+    ldr     x9, [sp, #(L + 72)]
+    cbnz    x9, 4f
     mov     x0, x19                         /* [IGNORE] the first sidecar for (slot, proposer, index) */
     mov     x1, #SEEN_BLOB_SIDECAR
     ldr     x2, [x27, #BeaconBlockHeader_slot]
@@ -3254,9 +3275,21 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     str     xzr, [x26]
     NEED_SCRATCH x25, x23, 0, 9f
     add     x27, x21, #(DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)
-    mov     x0, x27                         /* the time checks first (networking.md) */
+    add     x0, sp, #(L + 16)
+    ldr     x9, [x27, #BeaconBlockHeader_slot]
+    ldr     x10, [x20, #(Store_config + CONFIG_SLOT_DURATION_MS)]
+    stp     x9, x10, [x0]
+    ldr     x9, [x20, #Store_genesis_time_ms]
+    stp     x9, x22, [x0, #16]
+    ldr     x9, [x20, #(Store_config + CONFIG_MAXIMUM_GOSSIP_CLOCK_DISPARITY)]
+    ldr     x10, [x20, #(Store_finalized_checkpoint + Checkpoint_epoch)]
+    stp     x9, x10, [x0, #32]
+    mov     x9, #SLOTS_PER_EPOCH
+    str     x9, [x0, #48]
+    add     x1, x0, #56
     bl      lantern_sidecar_time
-    cbnz    x0, 4f
+    ldr     x9, [sp, #(L + 72)]
+    cbnz    x9, 4f
     mov     x0, x19                         /* [IGNORE] the first sidecar for (slot, proposer, index) */
     mov     x1, #SEEN_DATA_COLUMN
     ldr     x2, [x27, #BeaconBlockHeader_slot]

@@ -21,7 +21,7 @@ SETUP = {"x86_64": bytes.fromhex("488d7d40"),
          "arm64": bytes.fromhex("80020191"),
          "riscv64": bytes.fromhex("13050904")}
 CALL_BYTES = {"x86_64": 5, "arm64": 4, "riscv64": 8}
-CALLS_PER_FORK = dict(zip(ac.FORKS, (1, 1, 2, 2, 4, 4, 5, 2)))
+CALLS_PER_FORK = dict(zip(ac.FORKS, (1, 1, 2, 2, 3, 3, 4, 2)))
 
 
 def occurrences(data, pattern):
@@ -139,7 +139,7 @@ def bind(path, target, body, multiplicity, nm):
     wanted = Counter(CALLS_PER_FORK.values())
     ac.require(Counter(counts.values()) == Counter({n: count * multiplicity for n, count in wanted.items()}),
                f"{path}: missing or extra finalized-slot calls, got {sorted(counts.values())}")
-    ac.require(sum(c["defers_overflow"] for c in calls) == 3 * multiplicity,
+    ac.require(sum(c["defers_overflow"] for c in calls) == 0,
                f"{path}: unexpected early-pruning overflow branches")
     return dict(target=target, binary=path.name, sha256=hashlib.sha256(data).hexdigest(),
                 entries=sorted(entries), body_sha256=hashlib.sha256(body).hexdigest(), calls=calls)

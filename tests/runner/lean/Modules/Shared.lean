@@ -294,6 +294,7 @@ import LanternReference.SeenSuperset
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.SidecarCall
+import LanternReference.SidecarTime
 import LanternReference.SrClean
 import LanternReference.StoreSize
 import LanternReference.TrieHp
@@ -356,6 +357,7 @@ import LanternProofs.SeenInsert
 import LanternProofs.SeenRebuild
 import LanternProofs.SeenRows
 import LanternProofs.SeenSize.Arithmetic
+import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision

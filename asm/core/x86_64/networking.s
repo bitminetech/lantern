@@ -3003,32 +3003,33 @@ SPEC_END verify_partial_data_column_sidecar_kzg_proofs
 .endif
 
 .if FORK >= FORK_DENEB && FORK <= FORK_FULU
-/*
- * The time checks of a sidecar before its Seen check (networking.md): rax = 1 when the BeaconBlockHeader at rax
- * is from a future slot or at or below the finalized slot ([IGNORE]), else 0. Takes rbp store, r13
- * current_time_ms. Locals: rsp+0 the header slot, rsp+8 the finalized slot.
- */
+/* Compare saturated start and latest times. Only a representable
+ * finalized slot can prune early. header_checks handles overflow. */
 LOCAL_FUNCTION lantern_sidecar_time
-    FRAME 16
-    mov     BeaconBlockHeader_slot(%rax), %rsi
-    mov     %rsi, 0(%rsp)
-    mov     %rbp, %rdi
-    mov     %r13, %rdx
-    call    lantern_is_future_slot
-    test    %rax, %rax
-    jnz     1f
-    lea     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rdi
-    lea     8(%rsp), %rsi
-    call    lantern_finalized_slot
-    mov     8(%rsp), %rax
-    cmp     $-1, %rax
-    je      2f                              # defer overflow to lantern_header_checks
-    cmp     %rax, 0(%rsp)
-    setbe   %al
-    movzx   %al, %eax
-    jmp     1f
-2:  xor     %eax, %eax
-1:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    mov     $-1, %r8
+    mov     (%rdi), %rax
+    mulq    8(%rdi)
+    cmovb   %r8, %rax
+    add     16(%rdi), %rax
+    cmovb   %r8, %rax
+    mov     24(%rdi), %rcx
+    add     32(%rdi), %rcx
+    cmovb   %r8, %rcx
+    xor     %r9d, %r9d
+    mov     $1, %r10d
+    cmp     %rax, %rcx
+    cmovb   %r10, %r9
+    mov     40(%rdi), %rax
+    mulq    48(%rdi)
+    cmovb   %r8, %rax
+    cmp     (%rdi), %rax
+    cmovb   %r8, %rax
+    cmp     %r8, %rax
+    cmovne  %r10, %r9
+    mov     %r9, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_sidecar_time
 
 /*
@@ -3211,9 +3212,23 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     mov     %rax, S10(%rsp)
     lea     (BlobSidecar_signed_block_header + SignedBeaconBlockHeader_message)(%r12), %rax
     mov     %rax, S9(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    mov     BeaconBlockHeader_slot(%rax), %rcx
+    mov     %rcx, (%rdi)
+    mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rbp), %rcx
+    mov     %rcx, 8(%rdi)
+    mov     Store_genesis_time_ms(%rbp), %rcx
+    mov     %rcx, 16(%rdi)
+    mov     %r13, 24(%rdi)
+    mov     (Store_config + CONFIG_MAXIMUM_GOSSIP_CLOCK_DISPARITY)(%rbp), %rcx
+    mov     %rcx, 32(%rdi)
+    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rcx
+    mov     %rcx, 40(%rdi)
+    movq    $SLOTS_PER_EPOCH, 48(%rdi)
+    lea     56(%rdi), %rsi
     call    lantern_sidecar_time
-    test    %rax, %rax
-    jnz     4f
+    cmpq    $0, (L + 88)(%rsp)
+    jne     4f
     mov     S9(%rsp), %rax
     mov     %rbx, %rdi                      # [IGNORE] the first sidecar for (slot, proposer, index)
     mov     $SEEN_BLOB_SIDECAR, %esi
@@ -3320,9 +3335,23 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     NEED_SCRATCH %r15, %r14, 0, 9f
     lea     (DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message)(%r12), %rax
     mov     %rax, S9(%rsp)
+    lea     (L + 32)(%rsp), %rdi
+    mov     BeaconBlockHeader_slot(%rax), %rcx
+    mov     %rcx, (%rdi)
+    mov     (Store_config + CONFIG_SLOT_DURATION_MS)(%rbp), %rcx
+    mov     %rcx, 8(%rdi)
+    mov     Store_genesis_time_ms(%rbp), %rcx
+    mov     %rcx, 16(%rdi)
+    mov     %r13, 24(%rdi)
+    mov     (Store_config + CONFIG_MAXIMUM_GOSSIP_CLOCK_DISPARITY)(%rbp), %rcx
+    mov     %rcx, 32(%rdi)
+    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbp), %rcx
+    mov     %rcx, 40(%rdi)
+    movq    $SLOTS_PER_EPOCH, 48(%rdi)
+    lea     56(%rdi), %rsi
     call    lantern_sidecar_time
-    test    %rax, %rax
-    jnz     4f
+    cmpq    $0, (L + 88)(%rsp)
+    jne     4f
     mov     S9(%rsp), %rax
     mov     %rbx, %rdi                      # [IGNORE] the first sidecar for (slot, proposer, index)
     mov     $SEEN_DATA_COLUMN, %esi

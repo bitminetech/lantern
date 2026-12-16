@@ -260,6 +260,7 @@ import LanternModels.X86_64.lantern_seen_sizeImage
 import LanternModels.X86_64.lantern_seen_supersetImage
 import LanternModels.X86_64.lantern_sha256_atImage
 import LanternModels.X86_64.lantern_sha256_shortImage
+import LanternModels.X86_64.lantern_sidecar_timeImage
 import LanternModels.X86_64.lantern_sr_cleanImage
 import LanternModels.X86_64.lantern_store_sizeImage
 import LanternModels.X86_64.lantern_trie_hpImage
@@ -1387,6 +1388,12 @@ import LanternProofs.X86_64.lantern_sha256_at.Equal
 import LanternProofs.X86_64.lantern_sha256_at.Guards
 import LanternProofs.X86_64.lantern_sha256_at.Linked
 import LanternProofs.X86_64.lantern_sha256_short.Equal
+import LanternProofs.X86_64.lantern_sidecar_time.Equal
+import LanternProofs.X86_64.lantern_sidecar_time.Execution
+import LanternProofs.X86_64.lantern_sidecar_time.Ops
+import LanternProofs.X86_64.lantern_sidecar_time.Replay
+import LanternProofs.X86_64.lantern_sidecar_time.Steps
+import LanternProofs.X86_64.lantern_sidecar_time.Witness
 import LanternProofs.X86_64.lantern_sr_clean.Equal
 import LanternProofs.X86_64.lantern_store_size.Equal
 import LanternProofs.X86_64.lantern_store_size.Execution
