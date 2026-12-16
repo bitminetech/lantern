@@ -494,30 +494,52 @@ LOCAL_FUNCTION lantern_finalized_slot
     ret
 END_FUNCTION lantern_finalized_slot
 
-/*
- * rax = status, rdx = 1 when get_checkpoint_block(store rdi, node rsi, epoch rdx) is the root at rcx, else 0.
- * Locals: rsp+0 store, rsp+8 root.
- */
+/* Store, index, Checkpoint, flag. The finalized form borrows Store.finalized_checkpoint.
+ * Only the root is observed, so parent payload status does not enter the walk. */
+.macro CHECKPOINT_TEST
+    UNWIND_END_PROLOGUE
+    mov     (%rdx), %r9
+    mov     %r9, %rax
+    shl     $LOG2_SLOTS_PER_EPOCH, %r9
+    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rax
+    jnz     4f
+    mov     Store_blocks(%rdi), %r10
+    add     %rdi, %r10
+    mov     (%rsi), %rsi
+1:  imul    $BlockNode__mem, %rsi, %r8
+    add     %r10, %r8
+    cmp     %r9, BlockNode_slot(%r8)
+    jbe     2f
+    mov     BlockNode_parent(%r8), %rsi
+    cmp     $-1, %rsi
+    jne     1b
+    mov     $LANTERN_INVALID_UNKNOWN_BLOCK, %eax
+    ret
+4:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
+2:  mov     (%r8), %rsi
+    xor     8(%rdx), %rsi
+    mov     8(%r8), %rdi
+    xor     16(%rdx), %rdi
+    or      %rdi, %rsi
+    mov     16(%r8), %rdi
+    xor     24(%rdx), %rdi
+    or      %rdi, %rsi
+    mov     24(%r8), %rdi
+    xor     32(%rdx), %rdi
+    or      %rdi, %rsi
+    sete    %al
+    mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
+.endm
+
 LOCAL_FUNCTION lantern_checkpoint_is
-    FRAME 64
-    mov     %rdi, 0(%rsp)
-    mov     %rcx, 8(%rsp)
-    CHECKPOINT_AT 16, 7f
-    mov     0(%rsp), %rdi
-    mov     8(%rsp), %rcx
-    NODE    %rsi, %rdi, %rdx
-    xor     %edx, %edx
-    NE32    %rsi, %rcx, 7f
-    mov     $1, %edx
-7:  UNFRAME 64
+    CHECKPOINT_TEST
 END_FUNCTION lantern_checkpoint_is
 
-/* lantern_checkpoint_is of the store's finalized checkpoint for node rsi of store rdi. */
 LOCAL_FUNCTION lantern_finalized_is_ancestor
-    UNWIND_END_PROLOGUE
-    mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rdi), %rdx
-    lea     (Store_finalized_checkpoint + Checkpoint_root)(%rdi), %rcx
-    jmp     lantern_checkpoint_is
+    CHECKPOINT_TEST
 END_FUNCTION lantern_finalized_is_ancestor
 
 /*
@@ -1137,17 +1159,21 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     test    %rdx, %rdx
     jz      5f
     mov     %rbp, %rdi                      # [REJECT] the target block is an ancestor of the LMD vote block
-    mov     (L + 32)(%rsp), %rsi
-    mov     (SingleAttestation_data + AttestationData_target + Checkpoint_epoch)(%r12), %rdx
-    lea     (SingleAttestation_data + AttestationData_target + Checkpoint_root)(%r12), %rcx
+    lea     (L + 32)(%rsp), %rsi
+    lea     (SingleAttestation_data + AttestationData_target)(%r12), %rdx
+    lea     128(%rsp), %rcx
     call    lantern_checkpoint_is
     CHECK_RESULT L, 7f, 8f
+    mov     128(%rsp), %rdx
     test    %rdx, %rdx
     jz      5f
     mov     %rbp, %rdi                      # [IGNORE] the finalized checkpoint is an ancestor of the block
-    mov     (L + 32)(%rsp), %rsi
+    lea     (L + 32)(%rsp), %rsi
+    lea     Store_finalized_checkpoint(%rbp), %rdx
+    lea     128(%rsp), %rcx
     call    lantern_finalized_is_ancestor
     CHECK_RESULT L, 7f, 8f
+    mov     128(%rsp), %rdx
     test    %rdx, %rdx
     jz      4f
 .if FORK >= FORK_GLOAS
@@ -1317,17 +1343,21 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     test    %rdx, %rdx
     jz      5f
     mov     %rbp, %rdi                      # [REJECT] the target block is an ancestor of the LMD vote block
-    mov     (L + 32)(%rsp), %rsi
-    mov     (Attestation_data + AttestationData_target + Checkpoint_epoch)(%r12), %rdx
-    lea     (Attestation_data + AttestationData_target + Checkpoint_root)(%r12), %rcx
+    lea     (L + 32)(%rsp), %rsi
+    lea     (Attestation_data + AttestationData_target)(%r12), %rdx
+    lea     144(%rsp), %rcx
     call    lantern_checkpoint_is
     CHECK_RESULT L, 7f, 8f
+    mov     144(%rsp), %rdx
     test    %rdx, %rdx
     jz      5f
     mov     %rbp, %rdi                      # [IGNORE] the finalized checkpoint is an ancestor of the block
-    mov     (L + 32)(%rsp), %rsi
+    lea     (L + 32)(%rsp), %rsi
+    lea     Store_finalized_checkpoint(%rbp), %rdx
+    lea     144(%rsp), %rcx
     call    lantern_finalized_is_ancestor
     CHECK_RESULT L, 7f, 8f
+    mov     144(%rsp), %rdx
     test    %rdx, %rdx
     jz      4f
     lea     Seen_keys(%rbx), %rdi           # seen.attestation_validator_epochs.add(...)
@@ -1614,18 +1644,22 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     cmpq    $0, (L + 96)(%rsp)
     je      5f
     mov     %rbp, %rdi                      # [REJECT] the target block is an ancestor of the LMD vote block
-    mov     (L + 56)(%rsp), %rsi
-    mov     (L + 136)(%rsp), %rdx
-    mov     S9(%rsp), %rcx
-    add     $(Attestation_data + AttestationData_target + Checkpoint_root), %rcx
+    lea     (L + 56)(%rsp), %rsi
+    mov     S9(%rsp), %rdx
+    add     $(Attestation_data + AttestationData_target), %rdx
+    lea     240(%rsp), %rcx
     call    lantern_checkpoint_is
     CHECK_RESULT L, 7f, 8f
+    mov     240(%rsp), %rdx
     test    %rdx, %rdx
     jz      5f
     mov     %rbp, %rdi                      # [IGNORE] the finalized checkpoint is an ancestor of the block
-    mov     (L + 56)(%rsp), %rsi
+    lea     (L + 56)(%rsp), %rsi
+    lea     Store_finalized_checkpoint(%rbp), %rdx
+    lea     240(%rsp), %rcx
     call    lantern_finalized_is_ancestor
     CHECK_RESULT L, 7f, 8f
+    mov     240(%rsp), %rdx
     test    %rdx, %rdx
     jz      4f
 .if FORK >= FORK_GLOAS
@@ -2446,9 +2480,12 @@ SPEC_FUNCTION \name
     cmp     %rax, BeaconBlock_slot(%r15)
     jbe     5f
     mov     %rbp, %rdi                      # [REJECT] the finalized checkpoint is an ancestor
-    mov     S10(%rsp), %rsi
+    lea     S10(%rsp), %rsi
+    lea     Store_finalized_checkpoint(%rbp), %rdx
+    lea     160(%rsp), %rcx
     call    lantern_finalized_is_ancestor
     CHECK_RESULT L, 7f, 8f
+    mov     160(%rsp), %rdx
     test    %rdx, %rdx
     jz      5f
 .if FORK >= FORK_FULU
@@ -2609,9 +2646,12 @@ SPEC_FUNCTION validate_beacon_block_gossip
     cmp     %rax, BeaconBlock_slot(%r15)
     jbe     5f
     mov     %rbp, %rdi                      # [REJECT] the finalized checkpoint is an ancestor
-    mov     S10(%rsp), %rsi
+    lea     S10(%rsp), %rsi
+    lea     Store_finalized_checkpoint(%rbp), %rdx
+    lea     144(%rsp), %rcx
     call    lantern_finalized_is_ancestor
     CHECK_RESULT L, 7f, 8f
+    mov     144(%rsp), %rdx
     test    %rdx, %rdx
     jz      5f
     mov     BeaconBlock_slot(%r15), %rax    # [REJECT] the bid has at most max_blobs_per_block commitments
@@ -3100,10 +3140,13 @@ LOCAL_FUNCTION lantern_header_checks
     cmp     %rax, (SignedBeaconBlockHeader_message + BeaconBlockHeader_slot)(%rcx)
     jbe     5f
     mov     %rbp, %rdi                      # [REJECT] the finalized checkpoint is an ancestor
-    mov     24(%rsp), %rsi
+    lea     24(%rsp), %rsi
+    lea     Store_finalized_checkpoint(%rbp), %rdx
+    lea     32(%rsp), %rcx
     call    lantern_finalized_is_ancestor
     test    %rax, %rax
     jnz     6f
+    mov     32(%rsp), %rdx
     test    %rdx, %rdx
     jz      5f
     mov     $LANTERN_VALID, %edx

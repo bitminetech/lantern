@@ -514,29 +514,57 @@ LOCAL_FUNCTION lantern_finalized_slot
     ret
 END_FUNCTION lantern_finalized_slot
 
-/*
- * x0 = status, x1 = 1 when get_checkpoint_block(store x0, node x1, epoch x2) is the root at x3, else 0.
- * Locals: sp+16 store, sp+24 root.
- */
+/* Store, index, Checkpoint, flag. The finalized form borrows Store.finalized_checkpoint.
+ * Only the root is observed, so parent payload status does not enter the walk. */
+.macro CHECKPOINT_TEST
+    UNWIND_END_PROLOGUE
+    ldr     x9, [x2]
+    lsl     x10, x9, #LOG2_SLOTS_PER_EPOCH
+    lsr     x9, x9, #(64 - LOG2_SLOTS_PER_EPOCH)
+    cbnz    x9, 4f
+    ldr     x4, [x0, #Store_blocks]
+    add     x4, x0, x4
+    ldr     x1, [x1]
+    mov     x8, #BlockNode__mem
+1:  madd    x5, x1, x8, x4
+    ldr     x6, [x5, #BlockNode_slot]
+    cmp     x6, x10
+    b.ls    2f
+    ldr     x1, [x5, #BlockNode_parent]
+    cmn     x1, #1
+    b.ne    1b
+    mov     x0, #LANTERN_INVALID_UNKNOWN_BLOCK
+    ret
+4:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
+2:  ldr     x4, [x5]
+    ldr     x6, [x2, #8]
+    eor     x4, x4, x6
+    ldr     x7, [x5, #8]
+    ldr     x6, [x2, #16]
+    eor     x7, x7, x6
+    orr     x4, x4, x7
+    ldr     x7, [x5, #16]
+    ldr     x6, [x2, #24]
+    eor     x7, x7, x6
+    orr     x4, x4, x7
+    ldr     x7, [x5, #24]
+    ldr     x6, [x2, #32]
+    eor     x7, x7, x6
+    orr     x4, x4, x7
+    cmp     x4, #0
+    cset    x4, eq
+    str     x4, [x3]
+    mov     x0, #LANTERN_OK
+    ret
+.endm
+
 LOCAL_FUNCTION lantern_checkpoint_is
-    FRAME 64
-    stp     x0, x3, [sp, #16]
-    CHECKPOINT_AT 32, 7f
-    ldp     x0, x3, [sp, #16]
-    NODE    x14, x0, x1
-    mov     x1, #0
-    NE32    x14, x3, 6f
-    mov     x1, #1
-6:  mov     x0, #LANTERN_OK
-7:  UNFRAME 64
+    CHECKPOINT_TEST
 END_FUNCTION lantern_checkpoint_is
 
-/* lantern_checkpoint_is of the store's finalized checkpoint for node x1 of store x0. */
 LOCAL_FUNCTION lantern_finalized_is_ancestor
-    UNWIND_END_PROLOGUE
-    ldr     x2, [x0, #(Store_finalized_checkpoint + Checkpoint_epoch)]
-    add     x3, x0, #(Store_finalized_checkpoint + Checkpoint_root)
-    b       lantern_checkpoint_is
+    CHECKPOINT_TEST
 END_FUNCTION lantern_finalized_is_ancestor
 
 /*
@@ -1122,16 +1150,20 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     cbnz    x0, 7f
     cbz     x1, 5f
     mov     x0, x20                         /* [REJECT] the target block is an ancestor of the LMD vote block */
-    ldr     x1, [sp, #(L + 16)]
-    ldr     x2, [x21, #(SingleAttestation_data + AttestationData_target + Checkpoint_epoch)]
-    add     x3, x21, #(SingleAttestation_data + AttestationData_target + Checkpoint_root)
+    add     x1, sp, #(L + 16)
+    add     x2, x21, #(SingleAttestation_data + AttestationData_target)
+    add     x3, sp, #176
     bl      lantern_checkpoint_is
     CHECK_STATUS x25, 7f, 8f
+    ldr     x1, [sp, #176]
     cbz     x1, 5f
     mov     x0, x20                         /* [IGNORE] the finalized checkpoint is an ancestor of the block */
-    ldr     x1, [sp, #(L + 16)]
+    add     x1, sp, #(L + 16)
+    add     x2, x20, #Store_finalized_checkpoint
+    add     x3, sp, #176
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x25, 7f, 8f
+    ldr     x1, [sp, #176]
     cbz     x1, 4f
 .if FORK >= FORK_GLOAS
     mov     x0, x20                         /* verify_attestation_payload_status(store, data, block_payload_statuses) */
@@ -1294,16 +1326,20 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     cbnz    x0, 7f
     cbz     x1, 5f
     mov     x0, x20                         /* [REJECT] the target block is an ancestor of the LMD vote block */
-    ldr     x1, [sp, #(L + 16)]
-    ldr     x2, [x21, #(Attestation_data + AttestationData_target + Checkpoint_epoch)]
-    add     x3, x21, #(Attestation_data + AttestationData_target + Checkpoint_root)
+    add     x1, sp, #(L + 16)
+    add     x2, x21, #(Attestation_data + AttestationData_target)
+    add     x3, sp, #192
     bl      lantern_checkpoint_is
     CHECK_STATUS x25, 7f, 8f
+    ldr     x1, [sp, #192]
     cbz     x1, 5f
     mov     x0, x20                         /* [IGNORE] the finalized checkpoint is an ancestor of the block */
-    ldr     x1, [sp, #(L + 16)]
+    add     x1, sp, #(L + 16)
+    add     x2, x20, #Store_finalized_checkpoint
+    add     x3, sp, #192
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x25, 7f, 8f
+    ldr     x1, [sp, #192]
     cbz     x1, 4f
     add     x0, x19, #Seen_keys            /* seen.attestation_validator_epochs.add(...) */
     add     x1, sp, #(L + 8)
@@ -1576,16 +1612,20 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     ldr     x9, [sp, #(L + 88)]
     cbz     x9, 5f
     mov     x0, x20                         /* [REJECT] the target block is an ancestor of the LMD vote block */
-    ldr     x1, [sp, #(L + 48)]
-    ldr     x2, [sp, #(L + 136)]
-    add     x3, x26, #(Attestation_data + AttestationData_target + Checkpoint_root)
+    add     x1, sp, #(L + 48)
+    add     x2, x26, #(Attestation_data + AttestationData_target)
+    add     x3, sp, #288
     bl      lantern_checkpoint_is
     CHECK_STATUS x25, 7f, 8f
+    ldr     x1, [sp, #288]
     cbz     x1, 5f
     mov     x0, x20                         /* [IGNORE] the finalized checkpoint is an ancestor of the block */
-    ldr     x1, [sp, #(L + 48)]
+    add     x1, sp, #(L + 48)
+    add     x2, x20, #Store_finalized_checkpoint
+    add     x3, sp, #288
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x25, 7f, 8f
+    ldr     x1, [sp, #288]
     cbz     x1, 4f
 .if FORK >= FORK_GLOAS
     mov     x0, x20                         /* verify_attestation_payload_status(store, data, block_payload_statuses) */
@@ -2400,9 +2440,13 @@ SPEC_FUNCTION \name
     cmp     x10, x9
     b.ls    5f
     mov     x0, x20                         /* [REJECT] the finalized checkpoint is an ancestor */
-    mov     x1, x28
+    str     x28, [sp, #216]
+    add     x1, sp, #216
+    add     x2, x20, #Store_finalized_checkpoint
+    add     x3, sp, #208
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x26, 7f, 8f
+    ldr     x1, [sp, #208]
     cbz     x1, 5f
 .if FORK >= FORK_FULU
     ldr     x9, [x27, #BeaconBlock_slot]    /* [REJECT] at most max_blobs_per_block commitments */
@@ -2557,9 +2601,13 @@ SPEC_FUNCTION validate_beacon_block_gossip
     cmp     x10, x9
     b.ls    5f
     mov     x0, x20                         /* [REJECT] the finalized checkpoint is an ancestor */
-    mov     x1, x28
+    str     x28, [sp, #200]
+    add     x1, sp, #200
+    add     x2, x20, #Store_finalized_checkpoint
+    add     x3, sp, #192
     bl      lantern_finalized_is_ancestor
     CHECK_STATUS x26, 7f, 8f
+    ldr     x1, [sp, #192]
     cbz     x1, 5f
     ldr     x9, [x27, #BeaconBlock_slot]    /* [REJECT] the bid has at most max_blobs_per_block commitments */
     lsr     x9, x9, #LOG2_SLOTS_PER_EPOCH
@@ -3055,9 +3103,12 @@ LOCAL_FUNCTION lantern_header_checks
     cmp     x10, x9
     b.ls    5f
     mov     x0, x20                         /* [REJECT] the finalized checkpoint is an ancestor */
-    ldr     x1, [sp, #24]
+    add     x1, sp, #24
+    add     x2, x20, #Store_finalized_checkpoint
+    add     x3, sp, #32
     bl      lantern_finalized_is_ancestor
     cbnz    x0, 6f
+    ldr     x1, [sp, #32]
     cbz     x1, 5f
     mov     x1, #LANTERN_VALID
     b       8f

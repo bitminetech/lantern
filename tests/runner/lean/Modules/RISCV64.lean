@@ -44,6 +44,7 @@ import LanternModels.RISCV64.lantern_block_scratchImage
 import LanternModels.RISCV64.lantern_builder_findImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
 import LanternModels.RISCV64.lantern_checkpoint_blockImage
+import LanternModels.RISCV64.lantern_checkpoint_isImage
 import LanternModels.RISCV64.lantern_chunk_boundImage
 import LanternModels.RISCV64.lantern_committee_cache_initImage
 import LanternModels.RISCV64.lantern_committee_cache_sizeImage
@@ -84,6 +85,7 @@ import LanternModels.RISCV64.lantern_e1_hexImage
 import LanternModels.RISCV64.lantern_e1_qtyImage
 import LanternModels.RISCV64.lantern_e1v_matchImage
 import LanternModels.RISCV64.lantern_e1v_sameImage
+import LanternModels.RISCV64.lantern_finalized_is_ancestorImage
 import LanternModels.RISCV64.lantern_finalized_slotImage
 import LanternModels.RISCV64.lantern_find_nodeImage
 import LanternModels.RISCV64.lantern_find_pubkeyImage
@@ -1213,6 +1215,9 @@ import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Sites
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.System
 import LanternProofs.RISCV64.lantern_can_builder_cover_bid.Witness
 import LanternProofs.RISCV64.lantern_checkpoint_block.Equal
+import LanternProofs.RISCV64.lantern_checkpoint_is.Equal
+import LanternProofs.RISCV64.lantern_checkpoint_is.Program
+import LanternProofs.RISCV64.lantern_checkpoint_is.Replay
 import LanternProofs.RISCV64.lantern_chunk_bound.Equal
 import LanternProofs.RISCV64.lantern_committee_cache_init.Body
 import LanternProofs.RISCV64.lantern_committee_cache_init.Capacity

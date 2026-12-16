@@ -54,6 +54,7 @@ import LanternReference.BuilderPaymentQuorum
 import LanternReference.CanBuilderCoverBid
 import LanternReference.CheckpointBlock
 import LanternReference.CheckpointCall
+import LanternReference.CheckpointIs
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
@@ -325,6 +326,7 @@ import LanternModels.SailElab
 import LanternProofs.AppDbRecordStores
 import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
+import LanternProofs.CheckpointIs
 import LanternProofs.CommitteeCacheInitWrites
 import LanternProofs.DbLayout.Memory
 import LanternProofs.DbSize.Arithmetic

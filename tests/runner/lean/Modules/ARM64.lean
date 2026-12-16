@@ -44,6 +44,7 @@ import LanternModels.ARM64.lantern_block_scratchImage
 import LanternModels.ARM64.lantern_builder_findImage
 import LanternModels.ARM64.lantern_can_builder_cover_bidImage
 import LanternModels.ARM64.lantern_checkpoint_blockImage
+import LanternModels.ARM64.lantern_checkpoint_isImage
 import LanternModels.ARM64.lantern_chunk_boundImage
 import LanternModels.ARM64.lantern_committee_cache_initImage
 import LanternModels.ARM64.lantern_committee_cache_sizeImage
@@ -84,6 +85,7 @@ import LanternModels.ARM64.lantern_e1_hexImage
 import LanternModels.ARM64.lantern_e1_qtyImage
 import LanternModels.ARM64.lantern_e1v_matchImage
 import LanternModels.ARM64.lantern_e1v_sameImage
+import LanternModels.ARM64.lantern_finalized_is_ancestorImage
 import LanternModels.ARM64.lantern_finalized_slotImage
 import LanternModels.ARM64.lantern_find_nodeImage
 import LanternModels.ARM64.lantern_find_pubkeyImage
@@ -823,6 +825,7 @@ import LanternProofs.ARM64.lantern_can_builder_cover_bid.ABI
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.CalleeTrace
 import LanternProofs.ARM64.lantern_can_builder_cover_bid.Equal
 import LanternProofs.ARM64.lantern_checkpoint_block.Equal
+import LanternProofs.ARM64.lantern_checkpoint_is.Equal
 import LanternProofs.ARM64.lantern_chunk_bound.Equal
 import LanternProofs.ARM64.lantern_committee_cache_init.Capacity
 import LanternProofs.ARM64.lantern_committee_cache_init.Equal

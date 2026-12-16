@@ -124,7 +124,9 @@ private theorem correspondsAt {m : Memory} {a : Args}
 
 
 
-theorem agrees {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs : Represents m a st) :
+theorem agreesOrdered {m : Memory} {a : Args}
+    (order : ∀ i, i < a.size → parent m a i = missing ∨ parent m a i < i)
+    (current : index m a < a.size) (st : View a) (hs : Represents m a st) :
     Agrees m a st := by
   unfold Agrees ref
   dsimp only
@@ -134,7 +136,7 @@ theorem agrees {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs : Repr
       (UInt64.ofNat (target m a)) with
   | error err => rfl
   | ok slot =>
-    have out := correspondsAt he.order st hs slot a.size _ 2 he.current he.current
+    have out := correspondsAt order st hs slot a.size _ 2 current current
     unfold Traversal at out
     dsimp only at out
     cases hv : visit m a slot a.size (index m a) 2 with
@@ -149,6 +151,9 @@ theorem agrees {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs : Repr
       rw [hv] at out
       simp only [Except.map,Except.mapError,bind,Except.bind,pure,Except.pure,hv]
       erw [out] <;> rfl
+
+theorem agrees {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs : Represents m a st) :
+    Agrees m a st := agreesOrdered he.order he.current st hs
 
 theorem capacity : spec.CapacityRulesOutTooSmall := by
   intro m a s f _ _ h

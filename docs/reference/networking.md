@@ -2925,12 +2925,12 @@ lantern_block_lookup(newest, query, seen, out) -> status
 
 ## Function `lantern_checkpoint_is`
 
-Whether get_checkpoint_block of a node is a root.
+Checks whether the checkpoint block of a node matches the attestation target.
 
 ### Signature
 
 ```
-lantern_checkpoint_is(store, node, epoch, root) -> (status, flag)
+lantern_checkpoint_is(store, node, checkpoint, out) -> status
 ```
 
 ### Arguments
@@ -2938,16 +2938,51 @@ lantern_checkpoint_is(store, node, epoch, root) -> (status, flag)
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](fork-choice.md#type-store) |
-| `node` | input | u64 in a register: a [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode) |
-| `epoch` | input | u64 in a register |
-| `root` | input | Bytes32 |
+| `node` | input | u64 live block index |
+| `checkpoint` | input | u64 epoch followed by a 32-byte root |
+| `out` | output | u64 flag |
 
 ### Returns
 
-- `LANTERN_OK`: the second value is 1 when get_checkpoint_block(store, node, epoch) is `root`, else 0.
-- The statuses of lantern_checkpoint_block.
+- Returns `LANTERN_OK` with 1 for a match and 0 for a mismatch.
+- Returns `LANTERN_INVALID_OVERFLOW` if the epoch start exceeds u64, or `LANTERN_INVALID_UNKNOWN_BLOCK` if the walk needs a missing parent.
+
+### Caller must
+
+- Supply aligned, accessible, stable public inputs and a separate writable, aligned 8-byte output. All four pointers have 8-byte alignment.
+- Establish the store extent independently. Its header gives that extent, block offset 2224 and the live count. All live rows fit, with stride 576 on mainnet and 328 on minimal.
+- Pass an index below the live count. Every parent is missing (all bits set) or has a smaller index. For the ETHLIB view, each row represents its block and the parent links, slots and payload statuses agree with the store.
 
 ### Function does
+
+- Computes the epoch start for the preset and follows parents to the first slot at or before it, starting with the supplied block.
+- Compares the whole root and writes the flag only on success.
+
+### Function never
+
+- Changes an input, writes outside `out`, or changes `out` on failure.
+- Calls another function, retains a pointer or makes an OS call.
+
+### Effects
+
+- None.
+
+### Limits
+
+- At most one visit per live block. No scratch buffer. Stack use including the return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_checkpoint_is`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Pass pointers to `store`, `node`, `checkpoint` and `out` in that order. Return the status in the integer return register.
+
+### Reference
+
+- ETHLIB `EthLib.Consensus.Store.getCheckpointBlock` and equality of the resulting root with the attestation target's root.
+
+## Function does
 
 - Reads the config values of the store's copy.
 
@@ -2968,6 +3003,15 @@ lantern_checkpoint_is(store, node, epoch, root) -> (status, flag)
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - It returns two values: x0, rax or a0, then x1, rdx or a1.
 - Argument order: `store`, `node`, `epoch`, `root`.
+- [CheckpointIs.agrees](../../lean/Reference/LanternReference/CheckpointIs.lean) relates the checked walk to ETHLIB. The [vectors](../../tests/generator/checkpoint_is.py) cover both presets, missing parents, slot gaps, overflow and a mismatch in each root byte.
+- The [linked-code check](../../tests/runner/check_checkpoint_is_linked.py) checks the leaf, the two gossip call sites and their status-gated flag loads. The enclosing validations remain separate proof obligations.
+
+### Proofs
+
+- `equal` proves the checkpoint comparison, error rollback, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_checkpoint_is/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_checkpoint_is/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_checkpoint_is/Statement.lean).
 
 ## Function `lantern_commitments_in_body`
 
@@ -3017,12 +3061,12 @@ lantern_commitments_in_body(scratch, commitments, count, branch, root) -> (statu
 
 ## Function `lantern_finalized_is_ancestor`
 
-Whether the store's finalized checkpoint is the checkpoint block of a node.
+Checks whether the checkpoint block of a node matches the finalized checkpoint of the store.
 
 ### Signature
 
 ```
-lantern_finalized_is_ancestor(store, node) -> (status, flag)
+lantern_finalized_is_ancestor(store, node, checkpoint, out) -> status
 ```
 
 ### Arguments
@@ -3030,13 +3074,52 @@ lantern_finalized_is_ancestor(store, node) -> (status, flag)
 | Name | Role | Type |
 |---|---|---|
 | `store` | input | [`Store`](fork-choice.md#type-store) |
-| `node` | input | u64 in a register: a [`ForkChoiceNode`](fork-choice.md#type-forkchoicenode) |
+| `node` | input | u64 live block index |
+| `checkpoint` | input | u64 epoch followed by a 32-byte root |
+| `out` | output | u64 flag |
 
 ### Returns
 
-- As lantern_checkpoint_is, with the store's finalized epoch and root.
+- Returns `LANTERN_OK` with 1 for a match and 0 for a mismatch.
+- Returns `LANTERN_INVALID_OVERFLOW` if the epoch start exceeds u64, or `LANTERN_INVALID_UNKNOWN_BLOCK` if the walk needs a missing parent.
+
+### Caller must
+
+- Supply aligned, accessible, stable public inputs and a separate writable, aligned 8-byte output. All four pointers have 8-byte alignment.
+- Establish the store extent independently. Its header gives that extent, block offset 2224 and the live count. All live rows fit, with stride 576 on mainnet and 328 on minimal.
+- Pass an index below the live count. Every parent is missing (all bits set) or has a smaller index. For the ETHLIB view, each row represents its block and the parent links, slots and payload statuses agree with the store.
+- Pass `store + 64` as `checkpoint`, the address of the finalized checkpoint.
 
 ### Function does
+
+- Computes the epoch start for the preset and follows parents to the first slot at or before it, starting with the supplied block.
+- Compares the whole root and writes the flag only on success.
+
+### Function never
+
+- Changes an input, writes outside `out`, or changes `out` on failure.
+- Calls another function, retains a pointer or makes an OS call.
+
+### Effects
+
+- None.
+
+### Limits
+
+- At most one visit per live block. No scratch buffer. Stack use including the return address is 8 bytes on x86-64 and zero on ARM64 and RISC-V.
+
+### ABI
+
+- Role: L0.
+- Symbol: `lantern_finalized_is_ancestor`, local to its object.
+- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
+- Pass pointers to `store`, `node`, `checkpoint` and `out` in that order. Return the status in the integer return register.
+
+### Reference
+
+- ETHLIB `EthLib.Consensus.Store.getCheckpointBlock` and equality of the resulting root with the finalized checkpoint of the store's root.
+
+## Function does
 
 - Reads the config values of the store's copy.
 
