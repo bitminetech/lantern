@@ -5600,42 +5600,65 @@ lantern_node_db_block(slot) -> ref
 
 ## Function `lantern_node_db_envelope`
 
-The NODE_DB_REF of a slot's envelope in the Db.
+Looks up the envelope record for a slot in the node's database.
 
 ### Signature
 
 ```
-lantern_node_db_envelope(slot) -> ref
+lantern_node_db_envelope(db, slot, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `slot` | input | u64 in a register |
+| `db` | input | pointer to the database header and slot index |
+| `slot` | input | pointer to a u64 slot number |
+| `out` | output | pointer to a u64 record reference |
+
+### Returns
+
+- `OK` for every valid call.
+
+### Caller must
+
+- Supply 8-byte aligned pointers and a readable slot word.
+- Provide a readable database with at least 64 header bytes and room for all 104-byte slot rows at the aligned offset in `Db_slots`.
+- Supply a writable result word disjoint from both inputs, the code and the callee stack.
+- Keep inputs stable throughout the call. The external caller establishes these conditions.
 
 ### Function does
 
-- Gloas: returns the `NODE_DB_REF` of the Db record of the envelope of `slot`, or 0.
+- Writes zero if the requested slot is before `Db_first_slot`, at or beyond `Db_end_slot`, or has a zero `DbSlot_envelope` word.
+- Otherwise subtracts one from the stored word, combines it with the segment number (`slot >> 13`) shifted left by 44 bits, and sets bit 63 to form the `NODE_DB_REF`. All three operations use 64-bit words.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function or the OS.
+- Writes outside the output word.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Uses 8 stack bytes on x86-64 for the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_db_envelope`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x9 to x13; rax, rcx, rsi; a0, t0 to t3.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `slot`.
+- Convention: section 6 core ABI.
+- Changes x0 and x9 through x13 on ARM64, rax and r8 through r10 on x86-64, and a0 and t0 through t4 on RISC-V.
+- Takes `db`, `slot`, and `out` in that order.
+
+### Reference
+
+- [NodeDbEnvelope.spec](../../lean/Reference/LanternReference/NodeDbEnvelope.lean) uses the pinned ETHLIB little-endian reader for Lantern's local database fields. The public descriptors, slot and selected word determine the access and control traces.
+
+### Proofs
+
+- `equal` proves the lookup, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_db_envelope/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_db_envelope/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_db_envelope/Statement.lean).
 
 ## Function `lantern_node_db_envelope_put`
 
@@ -10788,6 +10811,7 @@ lantern_node_request(entry)
 
 - When the request's bytes are all there: Status, Ping and MetaData get their answer, Goodbye a close, the served methods their serving; other methods get ResourceUnavailable (node.md).
 - Builds the request-limit record in its existing stack workspace at each of the three block and two blob limit calls. It obtains the store slot and fork first, copies the stream stride and any needed blob limits, and reads the result from a separate word.
+- At both envelope lookups, passes the database address and separate slot and result words in the existing stack workspace. Reads the record reference from the result word.
 - Leaves the size of the scratch as it came.
 
 ### Function never

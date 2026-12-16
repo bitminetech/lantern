@@ -166,6 +166,7 @@ import LanternModels.ARM64.lantern_node_buildersImage
 import LanternModels.ARM64.lantern_node_column_countImage
 import LanternModels.ARM64.lantern_node_custodyImage
 import LanternModels.ARM64.lantern_node_db_appendImage
+import LanternModels.ARM64.lantern_node_db_envelopeImage
 import LanternModels.ARM64.lantern_node_el_hashImage
 import LanternModels.ARM64.lantern_node_engine_consumeImage
 import LanternModels.ARM64.lantern_node_enr_pairImage
@@ -476,6 +477,15 @@ import LanternProofs.ARM64.NodeBlobsHeld
 import LanternProofs.ARM64.NodeColumnCount
 import LanternProofs.ARM64.NodeCustody
 import LanternProofs.ARM64.NodeDbAppend
+import LanternProofs.ARM64.NodeDbEnvelope.Audit
+import LanternProofs.ARM64.NodeDbEnvelope.Equal
+import LanternProofs.ARM64.NodeDbEnvelope.Execute
+import LanternProofs.ARM64.NodeDbEnvelope.Ops
+import LanternProofs.ARM64.NodeDbEnvelope.Program
+import LanternProofs.ARM64.NodeDbEnvelope.Row
+import LanternProofs.ARM64.NodeDbEnvelope.Steps
+import LanternProofs.ARM64.NodeDbEnvelope.Tag
+import LanternProofs.ARM64.NodeDbEnvelope.Word
 import LanternProofs.ARM64.NodeElHash
 import LanternProofs.ARM64.NodeEngineConsume
 import LanternProofs.ARM64.NodeEnrPair
@@ -1036,6 +1046,7 @@ import LanternProofs.ARM64.lantern_node_builders.Replay
 import LanternProofs.ARM64.lantern_node_column_count.Equal
 import LanternProofs.ARM64.lantern_node_custody.Equal
 import LanternProofs.ARM64.lantern_node_db_append.Equal
+import LanternProofs.ARM64.lantern_node_db_envelope.Equal
 import LanternProofs.ARM64.lantern_node_el_hash.Equal
 import LanternProofs.ARM64.lantern_node_engine_consume.Equal
 import LanternProofs.ARM64.lantern_node_enr_pair.Equal

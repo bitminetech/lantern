@@ -2927,19 +2927,34 @@ LOCAL_FUNCTION lantern_node_db_block
     ret
 END_FUNCTION lantern_node_db_block
 
-/* x0 = the NODE_DB_REF of the Db record of the envelope of slot x0 (gloas), or 0. Uses x9-x13. */
+/* (db, slot, out) writes the Gloas envelope record ID, or zero for a miss. */
 LOCAL_FUNCTION lantern_node_db_envelope
     UNWIND_END_PROLOGUE
-    mov     x12, x0
-    DB_SLOT x13, x12, 9f
-    ldr     x9, [x13, #DbSlot_envelope]
+    mov     x9, #0
+    ldr     x10, [x1]
+    ldr     x11, [x0, #Db_first_slot]
+    cmp     x10, x11
+    b.lo    9f
+    ldr     x12, [x0, #Db_end_slot]
+    cmp     x10, x12
+    b.hs    9f
+    sub     x12, x10, x11
+    mov     x13, #DbSlot__mem
+    mul     x12, x12, x13
+    ldr     x11, [x0, #Db_slots]
+    add     x11, x0, x11
+    add     x11, x11, x12
+    ldr     x9, [x11, #DbSlot_envelope]
     cbz     x9, 9f
     sub     x9, x9, #1
-    lsr     x10, x12, #DB_SEGMENT_SHIFT
-    orr     x0, x9, x10, lsl #NODE_DB_SEGMENT_SHIFT
-    orr     x0, x0, #NODE_DB_REF
-    ret
-9:  mov     x0, #0
+    lsr     x10, x10, #DB_SEGMENT_SHIFT
+    lsl     x10, x10, #NODE_DB_SEGMENT_SHIFT
+    orr     x9, x9, x10
+    mov     x11, #1
+    lsl     x11, x11, #63
+    orr     x9, x9, x11
+9:  str     x9, [x2]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_node_db_envelope
 
@@ -7370,7 +7385,13 @@ LOCAL_FUNCTION lantern_node_request
     cmp     x27, x26
     b.hs    581f
     mov     x0, x27
+    str     x0, [sp, #(L + 176)]
+    ldr     x0, [x19, #Node_db]
+    add     x0, x19, x0
+    add     x1, sp, #(L + 176)
+    add     x2, sp, #(L + 184)
     bl      lantern_node_db_envelope
+    ldr     x0, [sp, #(L + 184)]
     add     x27, x27, #1
     cbz     x0, 580b
     add     x10, x21, #NodeStream_request
@@ -7440,7 +7461,13 @@ LOCAL_FUNCTION lantern_node_request
     ldr     x0, [sp, #(L + 136)]
     cmn     x0, #1
     b.eq    590b
+    str     x0, [sp, #(L + 176)]
+    ldr     x0, [x19, #Node_db]
+    add     x0, x19, x0
+    add     x1, sp, #(L + 176)
+    add     x2, sp, #(L + 184)
     bl      lantern_node_db_envelope
+    ldr     x0, [sp, #(L + 184)]
     cbz     x0, 590b
     mov     x9, x0
 592: add    x10, x21, #NodeStream_request

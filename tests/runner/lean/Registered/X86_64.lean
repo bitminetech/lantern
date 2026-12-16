@@ -494,6 +494,8 @@ import Registered.X86_64.lantern_db_word.Statement
 import Registered.X86_64.lantern_db_word.Axioms
 import Registered.X86_64.lantern_db_differ.Statement
 import Registered.X86_64.lantern_db_differ.Axioms
+import Registered.X86_64.lantern_node_db_envelope.Statement
+import Registered.X86_64.lantern_node_db_envelope.Axioms
 import Registered.X86_64.lantern_app_space.Statement
 import Registered.X86_64.lantern_app_space.Axioms
 import Registered.X86_64.lantern_node_find_peer.Statement

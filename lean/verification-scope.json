@@ -8787,6 +8787,42 @@
           ]
         }
       },
+      "lantern_node_db_envelope": {
+        "contract": "Lantern.Reference.NodeDbEnvelope",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_node_db_envelope.equal",
+          "step_bound": "Lantern.X86_64.lantern_node_db_envelope.stepBound",
+          "machine": "Lantern.X86_64.lantern_node_db_envelope.machine",
+          "public_trace": "Lantern.X86_64.lantern_node_db_envelope.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_node_db_envelope.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_node_db_envelope.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_node_db_envelope.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_node_db_envelope.equal",
+          "step_bound": "Lantern.ARM64.lantern_node_db_envelope.stepBound",
+          "machine": "Lantern.ARM64.lantern_node_db_envelope.machine",
+          "public_trace": "Lantern.ARM64.lantern_node_db_envelope.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_node_db_envelope.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_node_db_envelope.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_node_db_envelope.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_node_db_envelope.equal",
+          "step_bound": "Lantern.RISCV64.lantern_node_db_envelope.stepBound",
+          "machine": "Lantern.RISCV64.lantern_node_db_envelope.machine",
+          "public_trace": "Lantern.RISCV64.lantern_node_db_envelope.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_node_db_envelope.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_node_db_envelope.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_node_db_envelope.Equal"
+          ]
+        }
+      },
       "lantern_app_space": {
         "contract": "Lantern.Reference.AppSpace",
         "x86_64": {

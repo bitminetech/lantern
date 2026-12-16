@@ -3318,21 +3318,35 @@ LOCAL_FUNCTION lantern_node_db_block
     ret
 END_FUNCTION lantern_node_db_block
 
-/* rax = the NODE_DB_REF of the Db record of the envelope of slot rdi (gloas), or 0. Uses rcx, rsi. */
+/* (db, slot, out) writes the Gloas envelope record ID, or zero for a miss. */
 LOCAL_FUNCTION lantern_node_db_envelope
     UNWIND_END_PROLOGUE
-    DB_SLOT %rsi, %rdi, 9f
-    mov     DbSlot_envelope(%rsi), %rax
+    mov     $0, %eax
+    mov     (%rsi), %r8
+    mov     Db_first_slot(%rdi), %r9
+    cmp     %r9, %r8
+    jb      9f
+    mov     Db_end_slot(%rdi), %r10
+    cmp     %r10, %r8
+    jae     9f
+    mov     %r8, %r10
+    sub     %r9, %r10
+    imul    $DbSlot__mem, %r10, %r10
+    mov     Db_slots(%rdi), %r9
+    add     %rdi, %r9
+    add     %r10, %r9
+    mov     DbSlot_envelope(%r9), %rax
     test    %rax, %rax
     jz      9f
-    dec     %rax
-    mov     %rdi, %rcx
-    shr     $DB_SEGMENT_SHIFT, %rcx
-    shl     $NODE_DB_SEGMENT_SHIFT, %rcx
-    or      %rcx, %rax
-    bts     $63, %rax
-    ret
-9:  xor     %eax, %eax
+    sub     $1, %rax
+    shr     $DB_SEGMENT_SHIFT, %r8
+    shl     $NODE_DB_SEGMENT_SHIFT, %r8
+    or      %r8, %rax
+    mov     $1, %r9d
+    shl     $63, %r9
+    or      %r9, %rax
+9:  mov     %rax, (%rdx)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_db_envelope
 
@@ -7407,7 +7421,13 @@ LOCAL_FUNCTION lantern_node_request
     cmp     S10(%rsp), %rdi
     jae     581f
     incq    (L + 144)(%rsp)
+    mov     %rdi, (L + 176)(%rsp)
+    mov     Node_db(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (L + 176)(%rsp), %rsi
+    lea     (L + 184)(%rsp), %rdx
     call    lantern_node_db_envelope
+    mov     (L + 184)(%rsp), %rax
     test    %rax, %rax
     jz      580b
     mov     (L + 160)(%rsp), %rcx
@@ -7479,7 +7499,13 @@ LOCAL_FUNCTION lantern_node_request
     mov     (L + 136)(%rsp), %rdi
     cmp     $-1, %rdi
     je      590b
+    mov     %rdi, (L + 176)(%rsp)
+    mov     Node_db(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (L + 176)(%rsp), %rsi
+    lea     (L + 184)(%rsp), %rdx
     call    lantern_node_db_envelope
+    mov     (L + 184)(%rsp), %rax
     test    %rax, %rax
     jz      590b
 592: mov    S10(%rsp), %rcx

@@ -3433,22 +3433,36 @@ LOCAL_FUNCTION lantern_node_db_block
     ret
 END_FUNCTION lantern_node_db_block
 
-/* a0 = the NODE_DB_REF of the Db record of the envelope of slot a0 (gloas), or 0. Uses t0-t3. */
+/* (db, slot, out) writes the Gloas envelope record ID, or zero for a miss. */
 LOCAL_FUNCTION lantern_node_db_envelope
     UNWIND_END_PROLOGUE
-    DB_SLOT t2, a0, 9f
-    ld      t3, DbSlot_envelope(t2)
-    beqz    t3, 9f
-    addi    t3, t3, -1
-    srli    t0, a0, DB_SEGMENT_SHIFT
-    slli    t0, t0, NODE_DB_SEGMENT_SHIFT
-    or      a0, t3, t0
-    li      t0, 1
-    slli    t0, t0, 63
-    or      a0, a0, t0
+    .option push
+    .option norvc
+    li      t0, 0
+    ld      t1, 0(a1)
+    ld      t2, Db_first_slot(a0)
+    bltu    t1, t2, 9f
+    ld      t3, Db_end_slot(a0)
+    bgeu    t1, t3, 9f
+    sub     t3, t1, t2
+    li      t4, DbSlot__mem
+    mul     t3, t3, t4
+    ld      t2, Db_slots(a0)
+    add     t2, a0, t2
+    add     t2, t2, t3
+    ld      t0, DbSlot_envelope(t2)
+    beqz    t0, 9f
+    addi    t0, t0, -1
+    srli    t1, t1, DB_SEGMENT_SHIFT
+    slli    t1, t1, NODE_DB_SEGMENT_SHIFT
+    or      t0, t0, t1
+    li      t2, 1
+    slli    t2, t2, 63
+    or      t0, t0, t2
+9:  sd      t0, 0(a2)
+    li      a0, 0
     ret
-9:  li      a0, 0
-    ret
+    .option pop
 END_FUNCTION lantern_node_db_envelope
 
 /*
@@ -7472,7 +7486,13 @@ LOCAL_FUNCTION lantern_node_request
     bgeu    a0, s10, 584f
     addi    t0, a0, 1
     sd      t0, (L + 144)(sp)
+    sd      a0, (L + 208)(sp)
+    ld      a0, Node_db(s1)
+    add     a0, s1, a0
+    addi    a1, sp, L + 208
+    addi    a2, sp, L + 216
     call    lantern_node_db_envelope
+    ld      a0, (L + 216)(sp)
     beqz    a0, 583b
     slli    t2, s8, 3
     add     t2, t2, s3
@@ -7539,7 +7559,13 @@ LOCAL_FUNCTION lantern_node_request
     ld      a0, (L + 160)(sp)
     li      t0, -1
     beq     a0, t0, 590b
+    sd      a0, (L + 208)(sp)
+    ld      a0, Node_db(s1)
+    add     a0, s1, a0
+    addi    a1, sp, L + 208
+    addi    a2, sp, L + 216
     call    lantern_node_db_envelope
+    ld      a0, (L + 216)(sp)
     beqz    a0, 590b
     mv      t1, a0
 592: slli   t2, s8, 3
