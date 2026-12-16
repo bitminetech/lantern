@@ -1,0 +1,89 @@
+import LanternProofs.X86_64.EarlierConsolidation.Store
+import LanternProofs.X86_64.EarlierConsolidation.Calculate
+import LanternProofs.X86_64.EarlierConsolidation.Leave
+
+namespace Lantern.Proofs.X86_64.EarlierConsolidation
+
+open X86
+open Lantern.Proofs.X86_64.BalanceChurn (closes_call_compose)
+open Lantern.Models
+open Lantern.Models.X86_64
+open Lantern.Reference
+open Lantern.Reference.EarlierConsolidation
+open Lantern.Contract
+open Lantern.Proofs.X86_64.Contract
+open Lantern.Proofs.X86_64.Helpers
+open Lantern.Proofs.X86_64.Helpers.Mem
+
+
+variable {e d : Contract.Env} {m n : Lantern.Reference.Memory} {a : Args}
+    {l : Site} {s t f g : Cpu}
+
+
+def tailTrace (e : Contract.Env) (m : Memory) (a : Args) :=
+  branchTrace e ++ (if good m a then
+    loadTrace e ++ calcTrace e ++ storeTrace e else []) ++ lastTrace e
+
+def added (e : Contract.Env) (m : Memory) (a : Args) :=
+  if good m a then extraReads e a else []
+
+def stores (e : Contract.Env) (m : Memory) (a : Args) :=
+  if good m a then visible e (addr a.out) else []
+
+set_option linter.constructorNameAsVariable false in
+structure Exit (e : Contract.Env) (m : Memory) (a : Args) (t f : Cpu) : Prop where
+  part : Chunk e t f (tailTrace e m a) (added e m a) (stores e m a) []
+  ret : Returned e f
+  stable : Stable e m a f
+  result : result m a (f.regs.get .rax).toNat f.mem.read
+
+set_option linter.constructorNameAsVariable false in
+theorem complete (h : Layout e a l) (v : Valid e m a) (ent : Entry m a)
+    (r : Resume e m a t) : ∃ f, Exit e m a t f := by
+  obtain ⟨u,b,ready,mem,regs⟩ := branch h v t r
+  by_cases ok : good m a
+  · rw [ite_eq_left ok] at ready
+    obtain ⟨p,ld,readyP,mp,cfg,total⟩ := load h v r ok u ready mem
+    obtain ⟨q,cp,readyQ,mq,value⟩ := compute h v ent r p readyP mp cfg total
+    obtain ⟨y,store,readyY,code,stable,caller,held⟩ :=
+      write h v ent r q readyQ mq value
+    obtain ⟨f,ep,ret,mf,cf⟩ := leave h v y readyY caller
+    refine ⟨f,?_,ret,?_,?_⟩
+    · simpa only [tailTrace,added,stores,ok,↓reduceIte,List.append_nil,List.nil_append,List.append_assoc]
+        using (b.join ((ld.join cp).join store)).join ep
+    · unfold Stable; rw [mf]; exact stable
+    · rw [mf,cf]
+      unfold good at ok
+      with_reducible refine Lantern.Reference.EarlierConsolidation.finish (f := y.mem.read) (code.trans (Eq.symm ok)) ent ?_ ?_
+      · exact fun no => (no code).elim
+      · exact fun _ => held
+  · rw [ite_eq_right ok] at ready
+    obtain ⟨f,ep,ret,mf,cf⟩ := leave h v u ready (by rw [mem,r.caller])
+    have same : Outside e f.mem := by rw [mf,mem]; exact r.outside
+    have status : (f.regs.get .rax).toNat = Lantern.Reference.BalanceCall.status m a.toBalance := by
+      rw [cf,regs,r.status]
+    refine ⟨f,?_,ret,fun p _ ns => (same p ns).trans (v.memory p),?_⟩
+    · simpa only [tailTrace,added,stores,ok,↓reduceIte,List.append_nil] using b.join ep
+    · with_reducible refine Lantern.Reference.EarlierConsolidation.finish (f := f.mem.read) status ent ?_ ?_
+      · intro _ p hp
+        exact (same p (fun hs => (v.stackApart p hs).2.2 hp)).trans (v.memory p)
+      · exact fun zero => (ok (status.symm.trans zero)).elim
+
+theorem fullClose {xs : Trace} (e : Contract.Env) (l : Site) (m : Memory)
+    (a : Args) (closed : closes 0 xs = true) :
+    closes 0 (firstTrace e l ++ (xs ++ tailTrace e m a)) = true := by
+  have post : closes 0 (tailTrace e m a) = true := by
+    unfold tailTrace
+    split <;> rfl
+  let before : Trace := [(e.base + 0#64, i0),
+    (e.base + 4#64, i4),
+    (e.base + 8#64, i8),
+    (e.base + 13#64, i13)]
+  let call := (e.base + 18#64,i18 (disp e l))
+  have no : ∀ x ∈ before, isCall x.2 = false ∧ isReturn x.2 = false := by
+    intro x hx
+    simp only [before,List.mem_cons,List.not_mem_nil,or_false] at hx
+    rcases hx with rfl|rfl|rfl|rfl|rfl <;> exact ⟨rfl,rfl⟩
+  exact closes_call_compose (tC := xs) (tPost := tailTrace e m a) (pCall := call) no rfl rfl closed post
+
+end Lantern.Proofs.X86_64.EarlierConsolidation

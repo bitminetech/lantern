@@ -1223,23 +1223,23 @@ SPEC_FUNCTION get_consolidation_churn_limit
 SPEC_END get_consolidation_churn_limit
 .elseif FORK >= FORK_ELECTRA
 SPEC_FUNCTION get_consolidation_churn_limit
-    FRAME 48
+    /* Reuse the full limit to subtract min(limit, cap) without rescanning validators. */
+    FRAME 32
     stp     x0, x1, [sp, #16]
-    stp     x2, x3, [sp, #32]
-    add     x3, sp, #48
+    str     x3, [sp, #32]
+    add     x3, sp, #40
     bl      lantern_get_balance_churn_limit
     cbnz    x0, 1f
     ldp     x0, x1, [sp, #16]
-    ldr     x2, [sp, #32]
-    add     x3, sp, #56
-    bl      lantern_get_activation_exit_churn_limit
-    cbnz    x0, 1f
-    ldp     x9, x10, [sp, #48]
+    ldr     x9, [sp, #40]
+    ldr     x10, [x1, #CONFIG_MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT]
+    cmp     x9, x10
+    csel    x10, x9, x10, lo
     sub     x9, x9, x10
-    ldr     x3, [sp, #40]
+    ldr     x3, [sp, #32]
     str     x9, [x3]
     mov     x0, #LANTERN_OK
-1:  UNFRAME 48
+1:  UNFRAME 32
 SPEC_END get_consolidation_churn_limit
 .endif
 

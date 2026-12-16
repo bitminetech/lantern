@@ -60,29 +60,16 @@ def check_target(directory, target, nm, bodies, function):
             for fork in forks:
                 prefix = ("lx_" if profile == "lx" else "") + f"lantern_{fork}_"
                 if function == "lantern_get_consolidation_churn_limit":
-                    previous = ("lantern_get_activation_exit_churn_limit", "lantern_get_balance_churn_limit")
-                    chain = (function,) + (() if fork == "gloas" else previous) + tuple(CHAIN)
+                    # Electra and Fulu subtract the cap locally. Gloas divides the active balance directly.
+                    previous = ("lantern_get_balance_churn_limit",) if fork != "gloas" else ()
+                    chain = (function,) + previous + tuple(CHAIN)
                 names = [prefix + symbol.removeprefix("lantern_") for symbol in chain]
                 bases = [address(name) for name in names]
                 entries.append(bases[0])
                 spans, calls = [], []
                 for i, (symbol, base) in enumerate(zip(chain, bases, strict=True)):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
-                    if function == "lantern_get_consolidation_churn_limit" and symbol not in CHAIN:
-                        # Electra and Fulu call the balance helper, then the capped helper.
-                        # The latter calls the same balance code a second time.
-                        indices = [2, 1] if i == 0 and fork != "gloas" else [i + 1]
-                        extern = [r for r in relocs if not r[1].startswith(".local+")]
-                        ac.require([r[1] for r in extern] == [chain[j] for j in indices],
-                                   f"{path}: wrong consolidation call sequence")
-                        local = [r for r in relocs if r[1].startswith(".local+")]
-                        expected, transfers = relocated(isa, raw, local, base, None, None)
-                        for call, j in zip(extern, indices, strict=True):
-                            expected, patch = root_image(isa, expected, [call], base, bases[j], chain[j])
-                            transfers.extend(patch)
-                            dest, _, _ = signed_call(isa, read, base, call[0])
-                            ac.require(dest == bases[j], f"{path}: wrong decoded {symbol} target")
-                    elif symbol in (function, helper):
+                    if symbol not in CHAIN:
                         symbol_name = chain[i + 1]
                         expected, transfers = root_image(isa, raw, relocs, base, bases[i + 1], symbol_name)
                         offset, _, _ = next(item for item in relocs if item[1] == symbol_name)

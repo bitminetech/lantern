@@ -14,3 +14,20 @@
 - Use `tests/runner/get_consolidation_churn_limit.sh bind linux-ISA` on both revisions. Keep each resulting `get-consolidation-churn-limit-mainnet-scalar.bin` with its revision. Only use trusted images from the binding check.
 - In that image run `taskset -c CPU sh bench/consolidation.sh ISA BASELINE.bin CANDIDATE.bin`. [The benchmark](consolidation.c) times the Fulu entry with 20,000 and 80,000 active validators of 32 ETH each, quotient 65,536, minimum 128 ETH, cap 64 ETH and exactly sufficient scratch. It checks status and output after each call.
 - Discard one warmup pair. Alternate call order over 15 measured pairs, each processing two million validators per version. Report process CPU nanoseconds per call. Require the slowest candidate sample to beat the fastest baseline sample at both sizes. QEMU measurements describe only those emulated workloads.
+
+### One validator scan on Electra and Fulu
+
+The baseline at `4130b7996fc5a839daa5a3dd885838f3ebb28811` calls both churn helpers. Each scans the validators. The candidate calls the balance helper once and applies the same cap to its rounded output. The caller now computes the minimum and subtracts it, with an additional conditional branch on RISC-V. The result, error handling, scratch requirement and public inputs stay the same. The local frame drops from 64 to 48 bytes, and the deepest path uses 64 fewer bytes including callees. Gloas code is unchanged.
+
+The table reports minimum / median / maximum nanoseconds per call across 15 pairs with Clang 23.1.5 and QEMU 10.0.13 where indicated.
+
+| Linux target | Validators | Baseline | Single scan |
+|---|---:|---:|---:|
+| x86-64 native | 20,000 | 23177.6 / 24128.5 / 24309.4 | 11624.0 / 12120.6 / 12309.1 |
+| x86-64 native | 80,000 | 100058.5 / 101512.9 / 102380.5 | 49601.3 / 50643.6 / 51203.1 |
+| ARM64 QEMU | 20,000 | 199763.0 / 203520.4 / 208084.9 | 100253.0 / 101719.8 / 103812.9 |
+| ARM64 QEMU | 80,000 | 789389.2 / 793474.1 / 799783.9 | 393875.1 / 396690.8 / 399097.7 |
+| RISC-V QEMU | 20,000 | 70746.6 / 71516.7 / 72444.0 | 35267.0 / 35570.5 / 36200.7 |
+| RISC-V QEMU | 80,000 | 284307.1 / 284568.0 / 285046.1 | 142025.1 / 142252.4 / 142593.8 |
+
+The slowest candidate beat the fastest baseline in all six comparisons. Native x86-64 median time fell by about half at both sizes.

@@ -262,6 +262,8 @@ import Registered.X86_64.lantern_seen_superset.Statement
 import Registered.X86_64.lantern_seen_superset.Axioms
 import Registered.X86_64.lantern_seen_add_bits.Statement
 import Registered.X86_64.lantern_seen_add_bits.Axioms
+import Registered.X86_64.lantern_get_consolidation_churn_limit.Statement
+import Registered.X86_64.lantern_get_consolidation_churn_limit.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

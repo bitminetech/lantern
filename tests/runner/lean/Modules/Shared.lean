@@ -90,6 +90,7 @@ import LanternReference.E1Hex
 import LanternReference.E1Qty
 import LanternReference.E1vMatch
 import LanternReference.E1vSame
+import LanternReference.EarlierConsolidation
 import LanternReference.EpochReset
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
@@ -109,6 +110,7 @@ import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetBuilderBidLimit
 import LanternReference.GetCommitteeIndices
+import LanternReference.GetConsolidationChurnLimit
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
@@ -128,6 +130,7 @@ import LanternReference.GetTotalActiveBalance
 import LanternReference.GetTotalBalance
 import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit
+import LanternReference.GloasConsolidation
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
 import LanternReference.HasExecutionWithdrawalCredential

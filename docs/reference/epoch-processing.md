@@ -1963,6 +1963,14 @@ lantern_get_consolidation_churn_limit(state, config, scratch, out) -> status
 
 - [The reference](../../lean/Reference/LanternReference/GetConsolidationChurnLimit.lean) uses ETHLIB `EthLib.Consensus.getConsolidationChurnLimit`. For earlier forks, `earlier_eq` relates the two churn helpers to that operation on any state with the same active balance result.
 
+### Proofs
+
+Electra and Fulu [apply the cap locally](../../bench/README.md#one-validator-scan-on-electra-and-fulu) after one balance scan. They use 48 bytes locally. The proved peaks of 216 bytes on x86-64, 160 on ARM64 and 224 on RISC-V fit the published bounds. The proof uses the balance helper on those forks and the total active balance helper on Gloas.
+
+- The [x86-64 `equal` statement](../../tests/runner/lean/Registered/X86_64/lantern_get_consolidation_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/X86_64/lantern_get_consolidation_churn_limit/Equal.lean) bound the wrapper to 18 instructions beyond its callee on Electra and Fulu and 21 on Gloas.
+- The [ARM64 `equal` statement](../../tests/runner/lean/Registered/ARM64/lantern_get_consolidation_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/ARM64/lantern_get_consolidation_churn_limit/Equal.lean) bound the wrapper to 18 instructions beyond its callee on Electra and Fulu and 19 on Gloas.
+- The [RISC-V `equal` statement](../../tests/runner/lean/Registered/RISCV64/lantern_get_consolidation_churn_limit/Statement.lean) and [proof](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_consolidation_churn_limit/Equal.lean) bound the wrapper to 21 instructions beyond its callee on Electra and Fulu and 26 on Gloas.
+
 ## Function `lantern_get_exit_churn_limit`
 
 The larger of MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA and the total active balance // CHURN_LIMIT_QUOTIENT_GLOAS, rounded down to EFFECTIVE_BALANCE_INCREMENT.
