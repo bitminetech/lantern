@@ -316,6 +316,7 @@ import LanternReference.UpdateCheckpoints
 import LanternReference.UpdateNextWithdrawalBuilderIndex
 import LanternReference.UpdateNextWithdrawalIndex
 import LanternReference.UpdateNextWithdrawalValidatorIndex
+import LanternReference.UpdatePayloadExpectedWithdrawals
 import LanternReference.UpdatePendingPartialWithdrawals
 import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
@@ -384,6 +385,7 @@ import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
 import LanternProofs.TrieHpStores
 import LanternProofs.TrieKeyStores
+import LanternProofs.UpdatePayloadExpectedWithdrawals
 import LanternProofs.ValidatorRoomStores
 import LanternProofs.ViableLeaf
 

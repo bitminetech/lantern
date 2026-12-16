@@ -951,21 +951,26 @@ lantern_update_payload_expected_withdrawals(state, withdrawals) -> status
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
+- Supply two disjoint, eight-byte-aligned regions that fit in the address space. The Gloas state is writable and the withdrawal list is readable.
+- Provide a valid state whose last part starts at an aligned offset after the fixed fields and at or before the declared end. The declared size fits in the independently established state extent.
+- Provide a valid list of at most `MAX_WITHDRAWALS_PER_PAYLOAD` withdrawals. Its 24-byte header and all 48-byte entries fit in the input region.
 
 ### Function does
 
-- payload_expected_withdrawals is the last part of the state: its room runs to the end of the value.
+- Compare the space from the last part's offset to the declared end of state against 48 times the list count. On shortage, return `LANTERN_BUFFER_TOO_SMALL` before any write.
+- On success, replace the count and copy the entries in order, including their padding.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Calls another function, makes an OS call or retains a pointer.
+
+### Effects
+
+- All inputs are public. Only the count word and the copied entries of `state.payload_expected_withdrawals` may change. On error every byte is unchanged.
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
-- Room: the entries of `withdrawals` in state.payload_expected_withdrawals; a copy gives it MAX_WITHDRAWALS_PER_PAYLOAD (state.md).
+- Stack of its own is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V. No scratch space is required.
 
 ### ABI
 
@@ -973,6 +978,23 @@ lantern_update_payload_expected_withdrawals(state, withdrawals) -> status
 - Symbol: `lantern_<fork>_update_payload_expected_withdrawals` in the object of gloas, with `_` before it on macOS; `lantern_update_payload_expected_withdrawals` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `withdrawals`.
+
+### Reference
+
+[UpdatePayloadExpectedWithdrawals](../../lean/Reference/LanternReference/UpdatePayloadExpectedWithdrawals.lean) decodes each withdrawal and uses [ETHLIB updatePayloadExpectedWithdrawals](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Withdrawals.lean). The [shared proof](../../lean/Proofs/LanternProofs/UpdatePayloadExpectedWithdrawals.lean) shows that the copied bytes represent exactly the ETHLIB list for every initial Gloas state.
+
+### Proofs
+
+- [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_update_payload_expected_withdrawals/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_update_payload_expected_withdrawals/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_update_payload_expected_withdrawals/Statement.lean) cover both presets.
+- The [linked check](../../tests/runner/check_update_payload_expected_withdrawals_linked.py) verifies the leaf bytes, the argument setup in `lantern_process_withdrawals`, the call destination and the branch on nonzero status. RISC-V uses a common address displacement into Sail RAM.
+
+### Test vectors
+
+[The generator](../../tests/generator/update_payload_expected_withdrawals.py) covers every permitted list length, zero space, one word short, exact fits and spare capacity. [ETHLIB replay](../../tests/runner/update_payload_expected_withdrawals_reference.sh) checks the typed withdrawals and room decision for both presets. [The harness](../../tests/runner/update_payload_expected_withdrawals.c) checks status, count, padding, canaries and ABI with a read-only input.
+
+### Performance
+
+Inlining the copy eliminates a call and stack frame. ARM64 and RISC-V copy six words per withdrawal. On Linux x86-64 mainnet, pinned to logical CPU 12 of an AMD EPYC 4345P, median times for zero, one and sixteen entries fell from 2.71, 2.67 and 11.55 ns to 2.43, 2.41 and 11.25 ns. Ten alternating pairs of one million calls followed a warm-up pair. The ranges were disjoint in all three cases. These measurements cover only this workload and processor.
 
 ## Function `lantern_update_builder_pending_withdrawals`
 

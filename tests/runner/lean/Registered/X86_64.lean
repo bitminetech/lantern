@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_update_payload_expected_withdrawals.Statement
+import Registered.X86_64.lantern_update_payload_expected_withdrawals.Axioms
 import Registered.X86_64.lantern_process_participation_record_updates.Statement
 import Registered.X86_64.lantern_process_participation_record_updates.Axioms
 import Registered.X86_64.lantern_sr_levels_used.Statement

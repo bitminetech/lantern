@@ -932,22 +932,22 @@ SPEC_END update_pending_partial_withdrawals
 
 .if FORK >= FORK_GLOAS
 /* rax = LANTERN_BUFFER_TOO_SMALL when the state's part has no room for the withdrawals. */
-SPEC_FUNCTION update_payload_expected_withdrawals
-    FRAME 0
-    mov     LIST_COUNT(%rsi), %rcx
-    imul    $Withdrawal__mem, %rcx, %rdx
-    mov     (%rdi), %rax                    # the last part ends at the end of the value
-    sub     BeaconState_payload_expected_withdrawals(%rdi), %rax
-    cmp     %rax, %rdx
-    ja      9f
-    mov     %rcx, (BeaconState_payload_expected_withdrawals + 8)(%rdi)
-    add     BeaconState_payload_expected_withdrawals(%rdi), %rdi    # state.payload_expected_withdrawals = Withdrawals(data=withdrawals)
+SPEC_LEAF update_payload_expected_withdrawals
+    mov     LIST_COUNT(%rsi), %r9
+    mov     BeaconState_payload_expected_withdrawals(%rdi), %r8
+    mov     (%rdi), %rdx
+    sub     %r8, %rdx
+    imul    $Withdrawal__mem, %r9, %rcx
+    cmp     %rcx, %rdx
+    jb      9f
+    mov     %r9, (BeaconState_payload_expected_withdrawals+8)(%rdi)
+    add     %r8, %rdi
     add     $LIST_FIXED, %rsi
-    call    lantern_copy
+    rep movsb
     xor     %eax, %eax
-    UNFRAME 0
+    ret
 9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
-    UNFRAME 0
+    ret
 SPEC_END update_payload_expected_withdrawals
 
 /* Drop at most the live count, exactly as ETHLIB Array.extract does.
