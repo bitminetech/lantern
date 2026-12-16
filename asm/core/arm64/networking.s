@@ -219,32 +219,53 @@ END_FUNCTION lantern_seen_superset
     ldr     x0, [sp, #(L + \off + 32)]
 .endm
 
-/* Append the SeenBits of key (x1 kind, root at x2, x3 a, x4 b) and the x6 bits at x5 to seen x0, which has room. */
+/* Append one record from (seen, selector, root, packed bits). The caller reserves a row. */
 LOCAL_FUNCTION lantern_seen_add_bits
-    FRAME (32 + 16)
+    UNWIND_END_PROLOGUE
     PART    x7, x8, x0, Seen_bits
     mov     x9, #SeenBits__mem
     madd    x7, x8, x9, x7
     add     x8, x8, #1
     str     x8, [x0, #(Seen_bits + 8)]
-    str     x1, [x7, #SeenBits_kind]
-    add     x9, x7, #SeenBits_root
-    COPY32  x9, x2
-    stp     x3, x4, [x7, #SeenBits_a]
-    str     x6, [x7, #SeenBits_length]
-    str     x7, [sp, #16]
-    stp     x5, x6, [sp, #24]
-    add     x0, x7, #SeenBits_bits
-    mov     x1, #SEEN_BITS_BYTES
-    ZERO_ALIGNED x0, x1, (16 + 32)
-    ldr     x0, [sp, #16]
-    add     x0, x0, #SeenBits_bits
-    ldp     x1, x2, [sp, #24]
-    add     x2, x2, #7
-    lsr     x2, x2, #3
-    bl      lantern_copy
-    UNFRAME (32 + 16)
+    ldr     x9, [x1, #0]
+    str     x9, [x7, #SeenBits_kind]
+    ldr     x9, [x2, #0]
+    str     x9, [x7, #SeenBits_root]
+    ldr     x9, [x2, #8]
+    str     x9, [x7, #(SeenBits_root + 8)]
+    ldr     x9, [x2, #16]
+    str     x9, [x7, #(SeenBits_root + 16)]
+    ldr     x9, [x2, #24]
+    str     x9, [x7, #(SeenBits_root + 24)]
+    ldr     x9, [x1, #8]
+    str     x9, [x7, #SeenBits_a]
+    ldr     x9, [x1, #16]
+    str     x9, [x7, #SeenBits_b]
+    ldr     x9, [x1, #24]
+    str     x9, [x7, #SeenBits_length]
+    add     x9, x9, #7
+    lsr     x9, x9, #3
+    add     x7, x7, #SeenBits_bits
+    mov     x8, #0
+1:  mov     w10, #0
+    cmp     x8, x9
+    b.hs    2f
+    ldrb    w10, [x3, x8]
+2:  strb    w10, [x7, x8]
+    add     x8, x8, #1
+    cmp     x8, #SEEN_BITS_BYTES
+    b.lo    1b
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_seen_add_bits
+
+.macro SEEN_ADD_BITS off
+    stp     x1, x3, [sp, #(L + \off)]
+    stp     x4, x6, [sp, #(L + \off + 16)]
+    add     x1, sp, #(L + \off)
+    mov     x3, x5
+    bl      lantern_seen_add_bits
+.endm
 
 /* table, query (block root and used bytes), out (byte offset or UINT64_MAX). */
 LOCAL_FUNCTION lantern_seen_find_header
@@ -1632,7 +1653,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     x3, #0
 .endif
     ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_prune */
-    bl      lantern_seen_add_bits
+    SEEN_ADD_BITS 144
     b       8f
 4:  mov     x0, #LANTERN_GOSSIP_IGNORE
     b       6f
@@ -1974,7 +1995,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ldr     x4, [x26, #SyncCommitteeContribution_subcommittee_index]
     add     x5, x26, #SyncCommitteeContribution_aggregation_bits
     mov     x6, #SYNC_SUBCOMMITTEE_SIZE
-    bl      lantern_seen_add_bits
+    SEEN_ADD_BITS 176
     b       8f
 4:  mov     x0, #LANTERN_GOSSIP_IGNORE
     b       6f

@@ -223,46 +223,56 @@ END_FUNCTION lantern_seen_superset
     ld      a0, (L + \off + 32)(sp)
 .endm
 
-/*
- * Append the SeenBits of key (a1 kind, root at a2, a3 a, a4 b) and the a6 bits at a5 to seen a0,
- * which has room. Locals: sp+0 entry, sp+8 bits, sp+16 length.
- */
+/* Append one record from (seen, selector, root, packed bits). The caller reserves a row. */
 LOCAL_FUNCTION lantern_seen_add_bits
-    FRAME 32
+    UNWIND_END_PROLOGUE
     PART    t0, t1, a0, Seen_bits
     li      t2, SeenBits__mem
     mul     t2, t1, t2
     add     t0, t0, t2
     addi    t1, t1, 1
     sd      t1, (Seen_bits + 8)(a0)
-    sd      a1, SeenBits_kind(t0)
-    li      t3, 0                           # the root, 4 bytes at a time
-1:  li      t4, 32
-    bgeu    t3, t4, 2f
-    add     t4, a2, t3
-    lwu     t4, 0(t4)
-    add     t5, t0, t3
-    sw      t4, SeenBits_root(t5)
-    addi    t3, t3, 4
-    j       1b
-2:  sd      a3, SeenBits_a(t0)
-    sd      a4, SeenBits_b(t0)
-    sd      a6, SeenBits_length(t0)
-    sd      t0, 0(sp)
-    sd      a5, 8(sp)
-    sd      a6, 16(sp)
-    addi    a0, t0, SeenBits_bits
-    li      a1, SEEN_BITS_BYTES
-    ZERO_ALIGNED a0, a1, (8 + 32)
-    ld      a0, 0(sp)
-    addi    a0, a0, SeenBits_bits
-    ld      a1, 8(sp)
-    ld      a2, 16(sp)
-    addi    a2, a2, 7
-    srli    a2, a2, 3
-    call    lantern_copy
-    UNFRAME 32
+    ld      t2, 0(a1)
+    sd      t2, SeenBits_kind(t0)
+    ld      t2, 0(a2)
+    sd      t2, SeenBits_root(t0)
+    ld      t2, 8(a2)
+    sd      t2, (SeenBits_root + 8)(t0)
+    ld      t2, 16(a2)
+    sd      t2, (SeenBits_root + 16)(t0)
+    ld      t2, 24(a2)
+    sd      t2, (SeenBits_root + 24)(t0)
+    ld      t2, 8(a1)
+    sd      t2, SeenBits_a(t0)
+    ld      t2, 16(a1)
+    sd      t2, SeenBits_b(t0)
+    ld      t2, 24(a1)
+    sd      t2, SeenBits_length(t0)
+    addi    t2, t2, 7
+    srli    t2, t2, 3
+    li      t1, 0
+    li      t5, SEEN_BITS_BYTES
+1:  li      t3, 0
+    bgeu    t1, t2, 2f
+    add     t4, a3, t1
+    lbu     t3, 0(t4)
+2:  add     t4, t0, t1
+    sb      t3, SeenBits_bits(t4)
+    addi    t1, t1, 1
+    bltu    t1, t5, 1b
+    li      a0, 0
+    ret
 END_FUNCTION lantern_seen_add_bits
+
+.macro SEEN_ADD_BITS off
+    sd      a1, (L + \off)(sp)
+    sd      a3, (L + \off + 8)(sp)
+    sd      a4, (L + \off + 16)(sp)
+    sd      a6, (L + \off + 24)(sp)
+    addi    a1, sp, (L + \off)
+    mv      a3, a5
+    call    lantern_seen_add_bits
+.endm
 
 /* table, query (block root and used bytes), out (byte offset or UINT64_MAX). */
 LOCAL_FUNCTION lantern_seen_find_header
@@ -1668,7 +1678,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     li      a3, 0                           # the key: the data root
 .endif
     ld      a4, (L + 136)(sp)               # b: the target epoch, for lantern_seen_prune
-    call    lantern_seen_add_bits
+    SEEN_ADD_BITS 144
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
@@ -1993,7 +2003,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ld      a4, SyncCommitteeContribution_subcommittee_index(s8)
     addi    a5, s8, SyncCommitteeContribution_aggregation_bits
     li      a6, SYNC_SUBCOMMITTEE_SIZE
-    call    lantern_seen_add_bits
+    SEEN_ADD_BITS 176
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f

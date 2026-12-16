@@ -254,6 +254,7 @@ import LanternReference.RlpUint
 import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
+import LanternReference.SeenAddBits
 import LanternReference.SeenAddKey
 import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
@@ -323,6 +324,7 @@ import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
+import LanternProofs.SeenAppend
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenInsert
 import LanternProofs.SeenRebuild

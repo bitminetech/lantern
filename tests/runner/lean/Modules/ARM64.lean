@@ -226,6 +226,7 @@ import LanternModels.ARM64.lantern_rlp_prefixImage
 import LanternModels.ARM64.lantern_rlp_uint256Image
 import LanternModels.ARM64.lantern_rlp_uintImage
 import LanternModels.ARM64.lantern_saturating_subImage
+import LanternModels.ARM64.lantern_seen_add_bitsImage
 import LanternModels.ARM64.lantern_seen_add_keyImage
 import LanternModels.ARM64.lantern_seen_add_rootImage
 import LanternModels.ARM64.lantern_seen_bits_roomImage
@@ -424,6 +425,20 @@ import LanternProofs.ARM64.RlpHeader.Spread
 import LanternProofs.ARM64.RlpHeader.Steps
 import LanternProofs.ARM64.RlpHeader.Witness
 import LanternProofs.ARM64.RootLookup
+import LanternProofs.ARM64.SeenAddBits
+import LanternProofs.ARM64.SeenAddBits.Access
+import LanternProofs.ARM64.SeenAddBits.Advance
+import LanternProofs.ARM64.SeenAddBits.Agreement
+import LanternProofs.ARM64.SeenAddBits.Bounds
+import LanternProofs.ARM64.SeenAddBits.Byte
+import LanternProofs.ARM64.SeenAddBits.Copy
+import LanternProofs.ARM64.SeenAddBits.Exit
+import LanternProofs.ARM64.SeenAddBits.Loop
+import LanternProofs.ARM64.SeenAddBits.Prepare
+import LanternProofs.ARM64.SeenAddBits.Program
+import LanternProofs.ARM64.SeenAddBits.Safety
+import LanternProofs.ARM64.SeenAddBits.Steps
+import LanternProofs.ARM64.SeenAddBits.Store
 import LanternProofs.ARM64.SeenAddKey
 import LanternProofs.ARM64.SeenAddKey.Advance
 import LanternProofs.ARM64.SeenAddKey.Agreement
@@ -1020,6 +1035,7 @@ import LanternProofs.ARM64.lantern_rlp_uint256.Spread
 import LanternProofs.ARM64.lantern_rlp_uint256.Steps
 import LanternProofs.ARM64.lantern_rlp_uint256.Witness
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
+import LanternProofs.ARM64.lantern_seen_add_bits.Equal
 import LanternProofs.ARM64.lantern_seen_add_key.Equal
 import LanternProofs.ARM64.lantern_seen_add_root.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal

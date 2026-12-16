@@ -210,37 +210,54 @@ END_FUNCTION lantern_seen_superset
     mov     (L + \off + 32)(%rsp), %rax
 .endm
 
-/*
- * Append the SeenBits of key (rsi kind, root at rdx, rcx a, r8 b) and the rax bits at r9 to seen rdi,
- * which has room. Locals: rsp+0 entry, rsp+8 bits, rsp+16 length.
- */
+/* Append one record from (seen, selector, root, packed bits). The caller reserves a row. */
 LOCAL_FUNCTION lantern_seen_add_bits
-    FRAME 32
-    mov     %rax, 16(%rsp)
-    mov     %r9, 8(%rsp)
-    PART    %r10, %r11, %rdi, Seen_bits
-    imul    $SeenBits__mem, %r11, %r9
-    add     %r9, %r10
-    incq    (Seen_bits + 8)(%rdi)
-    mov     %rsi, SeenBits_kind(%r10)
-    lea     SeenBits_root(%r10), %r9
-    COPY32  %r9, %rdx
-    mov     %rcx, SeenBits_a(%r10)
-    mov     %r8, SeenBits_b(%r10)
-    mov     %rax, SeenBits_length(%r10)
-    mov     %r10, 0(%rsp)
-    lea     SeenBits_bits(%r10), %rdi
-    mov     $SEEN_BITS_BYTES, %esi
-    ZERO_ALIGNED %rdi, %rsi, (32)
-    mov     0(%rsp), %rdi
-    add     $SeenBits_bits, %rdi
-    mov     8(%rsp), %rsi
-    mov     16(%rsp), %rdx
-    add     $7, %rdx
-    shr     $3, %rdx
-    call    lantern_copy
-    UNFRAME 32
+    UNWIND_END_PROLOGUE
+    PART    %r9, %r10, %rdi, Seen_bits
+    imul    $SeenBits__mem, %r10, %r11
+    add     %r11, %r9
+    inc     %r10
+    mov     %r10, (Seen_bits + 8)(%rdi)
+    mov     0(%rsi), %r11
+    mov     %r11, SeenBits_kind(%r9)
+    mov     0(%rdx), %r11
+    mov     %r11, SeenBits_root(%r9)
+    mov     8(%rdx), %r11
+    mov     %r11, (SeenBits_root + 8)(%r9)
+    mov     16(%rdx), %r11
+    mov     %r11, (SeenBits_root + 16)(%r9)
+    mov     24(%rdx), %r11
+    mov     %r11, (SeenBits_root + 24)(%r9)
+    mov     8(%rsi), %r11
+    mov     %r11, SeenBits_a(%r9)
+    mov     16(%rsi), %r11
+    mov     %r11, SeenBits_b(%r9)
+    mov     24(%rsi), %r11
+    mov     %r11, SeenBits_length(%r9)
+    add     $7, %r11
+    shr     $3, %r11
+    xor     %r10d, %r10d
+1:  xor     %eax, %eax
+    cmp     %r11, %r10
+    jae     2f
+    movzbl  (%rcx,%r10), %eax
+2:  mov     %al, SeenBits_bits(%r9,%r10)
+    inc     %r10
+    cmp     $SEEN_BITS_BYTES, %r10
+    jb      1b
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_seen_add_bits
+
+.macro SEEN_ADD_BITS off
+    mov     %rsi, (L + \off)(%rsp)
+    mov     %rcx, (L + \off + 8)(%rsp)
+    mov     %r8, (L + \off + 16)(%rsp)
+    mov     %rax, (L + \off + 24)(%rsp)
+    lea     (L + \off)(%rsp), %rsi
+    mov     %r9, %rcx
+    call    lantern_seen_add_bits
+.endm
 
 /* table, query (block root and used bytes), out (byte offset or UINT64_MAX). */
 LOCAL_FUNCTION lantern_seen_find_header
@@ -1685,7 +1702,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     xor     %ecx, %ecx                      # the key: the data root
 .endif
     mov     (L + 136)(%rsp), %r8            # b: the target epoch, for lantern_seen_prune
-    call    lantern_seen_add_bits
+    SEEN_ADD_BITS 160
     jmp     8f
     GOSSIP_TAIL L, 208
 SPEC_END validate_beacon_aggregate_and_proof_gossip
@@ -2028,7 +2045,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     mov     SyncCommitteeContribution_subcommittee_index(%r13), %r8
     lea     SyncCommitteeContribution_aggregation_bits(%r13), %r9
     mov     $SYNC_SUBCOMMITTEE_SIZE, %eax
-    call    lantern_seen_add_bits
+    SEEN_ADD_BITS 208
     jmp     8f
     GOSSIP_TAIL L, 256
 SPEC_END validate_sync_committee_contribution_and_proof_gossip
