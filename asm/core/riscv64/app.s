@@ -1532,6 +1532,30 @@ END_FUNCTION lantern_app_start
 887:
 .endm
 
+/* Resolve a one-based work reference using a 24-byte query and 8-byte
+ * output in caller locals. Preserve both sentinels. */
+.macro APP_WORK_LOOKUP slot
+    sd      a0, (\slot)(sp)
+    LDQ     t0, s1, (APP_BUFS + 8)
+    LDQ     a0, s1, APP_BUFS
+    li      t1, APP_BUF_ENTRY
+    sd      t0, (\slot + 8)(sp)
+    sd      t1, (\slot + 16)(sp)
+    addi    a1, sp, (\slot)
+    addi    a2, sp, (\slot + 24)
+    call    lantern_app_work_entry
+    ld      a0, (\slot + 24)(sp)
+    beqz    a0, 887f
+    li      t0, -1
+    beq     a0, t0, 887f
+    addi    t0, a0, -1
+    li      t1, APP_BUF_ENTRY
+    mul     t0, t0, t1
+    LDQ     a0, s1, APP_BUFS
+    add     a0, a0, t0
+887:
+.endm
+
 /* First matching BufferId index, or UINT64_MAX. Table, query and output pointers. */
 LOCAL_FUNCTION lantern_app_buf_find
     UNWIND_END_PROLOGUE
@@ -2061,12 +2085,12 @@ END_FUNCTION lantern_app_lc_grow
  * state_a, state_b, state_c and data (or 0), s7 the tries, s8 the kind, s9 a size.
  */
 LOCAL_FUNCTION lantern_app_work
-    ENTER 0
+    ENTER 32
     mv      s2, a0
     LDQ     s8, s2, NodeAction_work_kind
     li      s7, 0
     LDQ     a0, s2, NodeAction_state_a
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP 0
     mv      s3, a0
     LDQ     a0, s2, NodeAction_state_b
     li      a1, 1                           # ARCHIVE_LOAD: state_b a NODE_DB_REF too
@@ -2074,10 +2098,10 @@ LOCAL_FUNCTION lantern_app_work
     bne     s8, t0, 101f
     call    lantern_app_work_data
     j       102f
-101: call   lantern_app_work_entry
+101: APP_WORK_LOOKUP 0
 102: mv     s4, a0
     LDQ     a0, s2, NodeAction_state_c
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP 0
     mv      s5, a0
     LDQ     a0, s2, NodeAction_data
     li      a1, 0
@@ -2290,17 +2314,17 @@ LOCAL_FUNCTION lantern_app_work
     LDQ     a0, s1, APP_WORK_EVENT          # the WORK_DONE event
     ld      a1, 0(a0)
     call    lantern_app_event_put
-    LEAVE 0
+    LEAVE 32
 90: ADDRESS a0, app_m_buffer                # an action's BufferId: status 0
     li      a1, app_m_buffer_len
     li      a2, 0
     call    lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 91: mv      a2, a0                          # a work: status <n>
     ADDRESS a0, app_m_work
     li      a1, app_m_work_len
     call    lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_work
 
 /*
@@ -2906,7 +2930,7 @@ END_FUNCTION lantern_app_db_record
 LOCAL_FUNCTION lantern_app_work_data
     ENTER 32
     bltz    a0, 1f
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP 0
     LEAVE 32
 1:  ADDQ    s10, s1, APP_DB
     ADDQ    s7, s1, APP_DB + AppDb_view
@@ -3427,14 +3451,39 @@ LOCAL_FUNCTION lantern_app_db_state
 99: LEAVE 128
 END_FUNCTION lantern_app_db_state
 
-/* a0 = the table entry of the BufferId a0, 0 for id 0, or 2^64 - 1 when no entry has it. */
+/* Work references distinguish an absent id (zero), a missing id (-1)
+ * and a live buffer (one plus its record index). */
 LOCAL_FUNCTION lantern_app_work_entry
-    FRAME 32
-    beqz    a0, 9f
-    APP_FIND_BUF (0 + 0)
-    bnez    a0, 9f
-    li      a0, -1
-9:  UNFRAME 32
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+    ld      t1, 0(a1)
+    beq     t1, zero, 4f
+1:  ld      t1, 8(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+4:  sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    bne     t1, t2, 3f
+    addi    t0, t0, 1
+    sd      t0, 0(a2)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  ld      t1, 16(a1)
+    add     a0, a0, t1
+    addi    t0, t0, 1
+    bne     t0, zero, 1b
+    .option pop
 END_FUNCTION lantern_app_work_entry
 
 # Before the actions of a step (app.md): the beacon_attestation messages of its GOSSIP works, their
@@ -3483,7 +3532,7 @@ LOCAL_FUNCTION lantern_app_sigs
     j       2b
 31: addi    s4, t2, 24
     ld      a0, NodeAction_state_a(s2)      # the head
-    call    lantern_app_work_entry
+    APP_WORK_LOOKUP 0
     li      t0, -1
     beq     a0, t0, 4f
     beqz    a0, 4f

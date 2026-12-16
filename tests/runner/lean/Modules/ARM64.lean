@@ -34,6 +34,7 @@ import LanternModels.ARM64.lantern_app_numberImage
 import LanternModels.ARM64.lantern_app_pathImage
 import LanternModels.ARM64.lantern_app_spaceImage
 import LanternModels.ARM64.lantern_app_store_slotImage
+import LanternModels.ARM64.lantern_app_work_entryImage
 import LanternModels.ARM64.lantern_append_address_withdrawalImage
 import LanternModels.ARM64.lantern_append_pending_depositImage
 import LanternModels.ARM64.lantern_append_withdrawalImage
@@ -329,6 +330,7 @@ import LanternProofs.ARM64.AppLineU64
 import LanternProofs.ARM64.AppNameIs
 import LanternProofs.ARM64.AppPath
 import LanternProofs.ARM64.AppSpace
+import LanternProofs.ARM64.AppWorkEntry
 import LanternProofs.ARM64.AppendPendingDeposit.Arithmetic
 import LanternProofs.ARM64.AppendPendingDeposit.Audit
 import LanternProofs.ARM64.AppendPendingDeposit.Capacity
@@ -787,6 +789,7 @@ import LanternProofs.ARM64.lantern_app_store_slot.Execution
 import LanternProofs.ARM64.lantern_app_store_slot.Loop
 import LanternProofs.ARM64.lantern_app_store_slot.Replay
 import LanternProofs.ARM64.lantern_app_store_slot.Witness
+import LanternProofs.ARM64.lantern_app_work_entry.Equal
 import LanternProofs.ARM64.lantern_append_address_withdrawal.Equal
 import LanternProofs.ARM64.lantern_append_pending_deposit.Equal
 import LanternProofs.ARM64.lantern_append_withdrawal.Equal

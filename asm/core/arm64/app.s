@@ -1449,6 +1449,29 @@ END_FUNCTION lantern_app_start
 887:
 .endm
 
+/* Resolve a one-based work reference using a 24-byte query and 8-byte
+ * output in caller locals. Preserve both sentinels. */
+.macro APP_WORK_LOOKUP slot
+    str     x0, [sp, #(\slot)]
+    ldr     x9, [x19, #(APP_BUFS + 8)]
+    ldr     x0, [x19, #APP_BUFS]
+    mov     x10, #APP_BUF_ENTRY
+    str     x9, [sp, #(\slot + 8)]
+    str     x10, [sp, #(\slot + 16)]
+    add     x1, sp, #(\slot)
+    add     x2, sp, #(\slot + 24)
+    bl      lantern_app_work_entry
+    ldr     x0, [sp, #(\slot + 24)]
+    cbz     x0, 887f
+    cmn     x0, #1
+    b.eq    887f
+    sub     x9, x0, #1
+    ldr     x0, [x19, #APP_BUFS]
+    mov     x10, #APP_BUF_ENTRY
+    madd    x0, x9, x10, x0
+887:
+.endm
+
 /* First matching BufferId index, or UINT64_MAX. Table, query and output pointers. */
 LOCAL_FUNCTION lantern_app_buf_find
     UNWIND_END_PROLOGUE
@@ -1949,12 +1972,12 @@ END_FUNCTION lantern_app_lc_grow
  * state_a, state_b, state_c and data (or 0), x25 the tries, x26 the kind.
  */
 LOCAL_FUNCTION lantern_app_work
-    ENTER 0
+    ENTER 32
     mov     x20, x0
     ldr     x26, [x20, #NodeAction_work_kind]
     mov     x25, #0
     ldr     x0, [x20, #NodeAction_state_a]
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     mov     x21, x0
     ldr     x0, [x20, #NodeAction_state_b]
     mov     x1, #1                          /* ARCHIVE_LOAD: state_b a NODE_DB_REF too */
@@ -1962,10 +1985,10 @@ LOCAL_FUNCTION lantern_app_work
     b.ne    101f
     bl      lantern_app_work_data
     b       102f
-101: bl     lantern_app_work_entry
+101: APP_WORK_LOOKUP L
 102: mov    x22, x0
     ldr     x0, [x20, #NodeAction_state_c]
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     mov     x23, x0
     ldr     x0, [x20, #NodeAction_data]
     mov     x1, #0
@@ -2179,17 +2202,17 @@ LOCAL_FUNCTION lantern_app_work
     ldr     x0, [x19, #APP_WORK_EVENT]      /* the WORK_DONE event */
     ldr     x1, [x0]
     bl      lantern_app_event_put
-    LEAVE 0
+    LEAVE 32
 90: ADDRESS x0, app_m_buffer                /* an action's BufferId: status 0 */
     mov     x1, #app_m_buffer_len
     mov     x2, #0
     bl      lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 91: mov     x2, x0                          /* a work: status <n> */
     ADDRESS x0, app_m_work
     mov     x1, #app_m_work_len
     bl      lantern_app_fail_status
-    LEAVE 0
+    LEAVE 32
 END_FUNCTION lantern_app_work
 
 /*
@@ -2773,7 +2796,7 @@ END_FUNCTION lantern_app_db_record
 LOCAL_FUNCTION lantern_app_work_data
     ENTER 32
     tbnz    x0, #63, 1f
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     LEAVE 32
 1:  mov     x20, x0
     ADDQ    x27, x19, APP_DB
@@ -3291,14 +3314,29 @@ LOCAL_FUNCTION lantern_app_db_state
 99: LEAVE 128
 END_FUNCTION lantern_app_db_state
 
-/* x0 = the table entry of the BufferId x0, 0 for id 0, or 2^64 - 1 when no entry has it. Uses x9-x12, x13. */
+/* Work references distinguish an absent id (zero), a missing id (-1)
+ * and a live buffer (one plus its record index). */
 LOCAL_FUNCTION lantern_app_work_entry
-    FRAME 32
-    cbz     x0, 9f
-    APP_FIND_BUF (16 + 0)
-    cbnz    x0, 9f
-    mov     x0, #-1
-9:  UNFRAME 32
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+    ldr     x10, [x1]
+    cbz     x10, 4f
+1:  ldr     x10, [x1, #8]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    cmp     x10, x11
+    b.eq    3f
+    ldr     x10, [x1, #16]
+    add     x0, x0, x10
+    add     x9, x9, #1
+    b       1b
+2:  mov     x9, #-2
+3:  add     x9, x9, #1
+4:  str     x9, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_app_work_entry
 
 /*
@@ -3353,7 +3391,7 @@ LOCAL_FUNCTION lantern_app_sigs
     b       2b
 31: add     x22, x23, #24
     ldr     x0, [x20, #NodeAction_state_a]  /* the head */
-    bl      lantern_app_work_entry
+    APP_WORK_LOOKUP L
     cmn     x0, #1
     b.eq    4f
     cbz     x0, 4f
