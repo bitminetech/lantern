@@ -3028,28 +3028,26 @@ LOCAL_FUNCTION lantern_node_serving
     ret
 END_FUNCTION lantern_node_serving
 
-/* rax = 1 when a stream that serves lists the bytes or the envelope of the NodeBlock entry rdi at or after its next, else 0. Uses rcx, rdx, rsi, rdi, r8, r9. */
+/* (table, layout, entry, out) -> status. Test the data ID before the envelope ID.
+ * Both searches complete with LANTERN_OK and initialize the entire output word. */
 LOCAL_FUNCTION lantern_node_entry_serving
-    FRAME 16
+    FRAME 32
     mov     %rdi, (%rsp)
-    lea     NodeBlock_data_id(%rdi), %rdx
-    mov     Node_streams(%rbx), %rdi
-    add     %rbx, %rdi
-    lea     (Node_streams + 8)(%rbx), %rsi
-    lea     8(%rsp), %rcx
+    mov     %rsi, 8(%rsp)
+    mov     %rdx, 16(%rsp)
+    mov     %rcx, 24(%rsp)
+    add     $NodeBlock_data_id, %rdx
     call    lantern_node_serving
-    mov     8(%rsp), %rax
-    test    %rax, %rax
+    mov     24(%rsp), %rcx
+    mov     (%rcx), %r8
+    test    %r8, %r8
     jnz     9f
     mov     (%rsp), %rdi
-    lea     NodeBlock_envelope_id(%rdi), %rdx
-    mov     Node_streams(%rbx), %rdi
-    add     %rbx, %rdi
-    lea     (Node_streams + 8)(%rbx), %rsi
-    lea     8(%rsp), %rcx
+    mov     8(%rsp), %rsi
+    mov     16(%rsp), %rdx
+    add     $NodeBlock_envelope_id, %rdx
     call    lantern_node_serving
-    mov     8(%rsp), %rax
-9:  UNFRAME 16
+9:  UNFRAME 32
 END_FUNCTION lantern_node_entry_serving
 
 /*
@@ -3125,7 +3123,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmp     Node_db_next_slot(%rbx), %rax
     jae     19f
     mov     %r12, %rdi
+    mov     %rdi, %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_entry_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     19f
     jmp     15f
@@ -3134,7 +3138,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmp     $-1, %rax
     jne     19f
     mov     %r12, %rdi                      # another branch: its state and bytes go
+    mov     %rdi, %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_entry_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     19f
     mov     NodeBlock_state_id(%r12), %rsi
@@ -3155,7 +3165,13 @@ LOCAL_FUNCTION lantern_node_prune
 11: cmp     %r13, NodeBlock_slot(%r12)
     ja      19f
     mov     %r12, %rdi
+    mov     %rdi, %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_entry_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     19f
 15: mov     NodeBlock_data_id(%r12), %rsi   # the bytes go, and the entry is free
@@ -3590,31 +3606,47 @@ LOCAL_FUNCTION lantern_node_run_archive
     LEAVE (NODE_FORK_LOCALS + 16)
 END_FUNCTION lantern_node_run_archive
 
-/* A DB_APPEND action: sidecars rdi, BufferId rsi, segment rdx, offset rcx, the DbRecord at r8. Uses rax, r10, xmm0. */
+/* Append a 128-byte DB_APPEND to the action list. The caller reserves
+ * the space and lends five inputs (id, segment, sidecars, offset, record). */
 LOCAL_FUNCTION lantern_node_db_append
     UNWIND_END_PROLOGUE
-    mov     8(%r15), %rax
-    add     %r15, %rax
-    mov     16(%r15), %r10
+    mov     8(%rdi), %rax
+    add     %rdi, %rax
+    mov     16(%rdi), %r10
     add     %r10, %rax
     add     $NODE_ACT_DB_APPEND_SIZE, %r10
-    mov     %r10, 16(%r15)
+    mov     %r10, 16(%rdi)
     movq    $NODE_ACT_DB_APPEND_SIZE, (%rax)
     movq    $NODE_ACT_DB_APPEND, 8(%rax)
-    mov     %rsi, 16(%rax)
-    mov     %rdx, 24(%rax)
-    mov     %rdi, 32(%rax)
-    mov     %rcx, 40(%rax)
-    movdqu  (%r8), %xmm0
-    movdqu  %xmm0, 48(%rax)
-    movdqu  16(%r8), %xmm0
-    movdqu  %xmm0, 64(%rax)
-    movdqu  32(%r8), %xmm0
-    movdqu  %xmm0, 80(%rax)
-    movdqu  48(%r8), %xmm0
-    movdqu  %xmm0, 96(%rax)
-    movdqu  64(%r8), %xmm0
-    movdqu  %xmm0, 112(%rax)
+    mov     0(%rsi), %r10
+    mov     %r10, 16(%rax)
+    mov     0(%rdx), %r10
+    mov     %r10, 24(%rax)
+    mov     0(%rcx), %r10
+    mov     %r10, 32(%rax)
+    mov     0(%r8), %r10
+    mov     %r10, 40(%rax)
+    mov     0(%r9), %r10
+    mov     %r10, 48(%rax)
+    mov     8(%r9), %r10
+    mov     %r10, 56(%rax)
+    mov     16(%r9), %r10
+    mov     %r10, 64(%rax)
+    mov     24(%r9), %r10
+    mov     %r10, 72(%rax)
+    mov     32(%r9), %r10
+    mov     %r10, 80(%rax)
+    mov     40(%r9), %r10
+    mov     %r10, 88(%rax)
+    mov     48(%r9), %r10
+    mov     %r10, 96(%rax)
+    mov     56(%r9), %r10
+    mov     %r10, 104(%rax)
+    mov     64(%r9), %r10
+    mov     %r10, 112(%rax)
+    mov     72(%r9), %r10
+    mov     %r10, 120(%rax)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_node_db_append
 
@@ -3736,11 +3768,13 @@ LOCAL_FUNCTION lantern_node_backfill_link
     call    lantern_db_add
     test    %rax, %rax
     jnz     99f                             # no room, or refused: until the next step
-    xor     %edi, %edi
-    mov     NodeBlock_data_id(%r12), %rsi
-    mov     S7(%rsp), %rdx
-    mov     (L + 80)(%rsp), %rcx
-    lea     L(%rsp), %r8
+    movq    $0, (L + 104)(%rsp)
+    mov     %r15, %rdi
+    lea     NodeBlock_data_id(%r12), %rsi
+    lea     (L + 96)(%rsp), %rdx
+    lea     (L + 104)(%rsp), %rcx
+    lea     (L + 80)(%rsp), %r8
+    lea     L(%rsp), %r9
     call    lantern_node_db_append
     mov     (L + 72)(%rsp), %rax            # the segment's new end, for each writer of it
     add     $(DbRecord__mem + 7), %rax
@@ -4248,12 +4282,14 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     call    lantern_db_add
     test    %rax, %rax
     jnz     19f                             # refused: the entry stays for the prune
-    mov     $1, %edi
+    movq    $1, (L + 112)(%rsp)
+    mov     %r15, %rdi
     mov     (L + 88)(%rsp), %rax
-    mov     NodeBlob_data_id(%rax), %rsi
-    mov     (L + 104)(%rsp), %rdx
-    mov     (L + 80)(%rsp), %rcx
-    lea     L(%rsp), %r8
+    lea     NodeBlob_data_id(%rax), %rsi
+    lea     (L + 104)(%rsp), %rdx
+    lea     (L + 112)(%rsp), %rcx
+    lea     (L + 80)(%rsp), %r8
+    lea     L(%rsp), %r9
     call    lantern_node_db_append
     mov     (L + 72)(%rsp), %rax            # the segment's new end: the writer's segment, each end of it
     add     $(DbRecord__mem + 7), %rax
@@ -4490,7 +4526,13 @@ LOCAL_FUNCTION lantern_node_archive
     mov     S10(%rsp), %rsi
     call    lantern_node_archive_queue
 21: mov     S8(%rsp), %rdi                  # the block's bytes go, unless a stream sends them or its envelope
+    mov     %rdi, %rdx
+    mov     Node_streams(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     (Node_streams + 8)(%rbx), %rsi
+    lea     L(%rsp), %rcx
     call    lantern_node_entry_serving
+    mov     L(%rsp), %rax
     test    %rax, %rax
     jnz     30f
     mov     $NODE_ACT_BYTES_FREE, %edi
@@ -4599,11 +4641,13 @@ LOCAL_FUNCTION lantern_node_db_put
     call    lantern_db_add
     test    %rax, %rax
     jnz     9f
-    xor     %edi, %edi
-    mov     (L + 88)(%rsp), %rsi
-    mov     Node_db_block_segment(%rbx), %rdx
-    mov     (L + 80)(%rsp), %rcx
-    lea     L(%rsp), %r8
+    movq    $0, (L + 104)(%rsp)
+    mov     %r15, %rdi
+    lea     (L + 88)(%rsp), %rsi
+    lea     Node_db_block_segment(%rbx), %rdx
+    lea     (L + 104)(%rsp), %rcx
+    lea     (L + 80)(%rsp), %r8
+    lea     L(%rsp), %r9
     call    lantern_node_db_append
     mov     (L + 72)(%rsp), %rax
     add     $(DbRecord__mem + 7), %rax

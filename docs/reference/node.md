@@ -5516,40 +5516,48 @@ Queues a DB_APPEND action.
 ### Signature
 
 ```
-lantern_node_db_append(sidecars, id, segment, offset, record)
+lantern_node_db_append(actions, id, segment, sidecars, offset, record)
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `sidecars` | input | u64 in a register: 1 for a sidecar segment |
-| `id` | input | u64 in a register: the bytes' BufferId |
-| `segment` | input | u64 in a register |
-| `offset` | input | u64 in a register |
-| `record` | input | [`DbRecord`](db.md#type-dbrecord) |
+| `actions` | state | [`NodeActions`](#type-nodeactions) |
+| `id` | input | Pointer to the bytes' `BufferId` (u64) |
+| `segment` | input | Pointer to the segment number (u64) |
+| `sidecars` | input | Pointer to a u64, 1 for a sidecar segment, 0 for a block segment |
+| `offset` | input | Pointer to the byte offset in the segment (u64) |
+| `record` | input | Pointer to the 80-byte [`DbRecord`](db.md#type-dbrecord) header |
 
 ### Function does
 
-- Appends a DB_APPEND action of the record at `offset` of the segment.
+- Appends one 128-byte action at `actions.offset + actions.count` from the start of the buffer. The first six little-endian u64 words hold 128, `NODE_ACT_DB_APPEND` (9), `id`, `segment`, `sidecars` and `offset`. The final 80 bytes copy the record header.
+- Increases `actions.count` by 128. All other bytes outside the new action stay unchanged.
+
+### Returns
+
+- Returns `LANTERN_OK`.
+
+### Caller must
+
+- Supply a writable `NodeActions` buffer with its byte extent in `size` and 128 bytes reserved after the used bytes. Its offset is at least 24. Both offset and count are multiples of 8.
+- Align every pointer to 8 bytes. Keep each input readable and disjoint from the actions buffer.
 
 ### Function never
 
-- Makes an OS call.
+- Makes an OS call or reads the record payload.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 64 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_db_append`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it changes, on x86-64 and RISC-V: rax, r10, xmm0; t0 to t3.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `sidecars`, `id`, `segment`, `offset`, `record`.
+- Argument order: `actions`, `id`, `segment`, `sidecars`, `offset`, `record`.
 
 ## Function `lantern_node_db_block`
 
@@ -6344,39 +6352,58 @@ lantern_node_enr_pair(enr, bytes, query, out) -> status
 
 ## Function `lantern_node_entry_serving`
 
-Whether a stream that serves still lists the bytes or the envelope of a block entry.
+Whether a serving stream still lists a block's bytes or its envelope.
 
 ### Signature
 
 ```
-lantern_node_entry_serving(entry) -> flag
+lantern_node_entry_serving(table, layout, entry, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `entry` | input | the `NodeBlock` entry |
+| `table` | input | array of stream records |
+| `layout` | input | 32 bytes giving the count at offset 0 and stride at offset 24 |
+| `entry` | input | 248-byte `NodeBlock` |
+| `out` | output | u64 flag |
+
+### Caller must
+
+- Establish the readable table and layout bounds required by [the stream lookup](#function-lantern_node_serving). The count times the stride must fit. Each nonempty table has stride at least 88, with room in each active record for the indicated bytes.
+- Supply a readable entry and a separate writable output word. Align all arguments and the stride to eight bytes. Establish accessible, non-wrapping extents independently of the stored sizes.
+- Keep the inputs stable, the output exclusively owned, and all buffers separate from the stack and the output separate from executable code. All inputs are public. The caller controls invocation timing and use of the result.
 
 ### Function does
 
-- Returns 1 when a stream that serves lists the `data_id` or the `envelope_id` of `entry` at or after its next (lantern_node_serving), else 0.
+- Check `entry.data_id` with `lantern_node_serving`. If absent, check `entry.envelope_id` in the same table.
+- Write 1 if either nonzero ID occurs in a pending suffix of a serving stream. Write 0 otherwise.
+
+### Returns
+
+- `LANTERN_OK` on every admitted call.
 
 ### Function never
 
-- Makes an OS call.
+- Uses the incoming contents of the output word.
+- Changes the inputs, makes an OS call or retains pointers.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Its own stack takes 48 bytes on all three ISAs. The full bound including the lookup is 56 bytes on x86-64 and 48 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_entry_serving`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `entry`.
+- Argument order: `table`, `layout`, `entry`, `out`.
+
+### Verification
+
+- The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_entry_serving/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_entry_serving/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_entry_serving/Statement.lean) cover both lookup paths. The second lookup runs only when the first result is zero. The initial contents of the output word do not affect the trace.
+- The proof assumes the stated caller conditions and the linked code and machine profiles in the statements. [Linked checks](../../tests/runner/check_node_serving_linked.py) verify both calls to the lookup and the four calls from pruning and archiving. [Guarded vectors](../../tests/runner/node_entry_serving.c) check both ID fields, the returned status and the output word.
 
 ## Function `lantern_node_envelope_done`
 
@@ -11310,7 +11337,7 @@ lantern_node_serving(table, layout, key, out) -> status
 
 - Supply readable inputs and a writable output. Align pointers and stride to eight bytes. Supply non-wrapping extents. The layout words must match the table extent of `n*s` bytes. For a nonempty table the stride must be at least 88 bytes. For each serving stream the list byte count plus 88 must fit in the stride.
 - Keep the output disjoint from all inputs, code and constants. Keep all arguments separate from the callee stack. Synchronize conflicting accesses and keep the inputs stable until return. All inputs and addresses are public.
-- The callers `lantern_node_entry_serving`, `lantern_node_prune`, `lantern_node_db_sidecars` and `lantern_node_archive` resolve the table and supply a separate result word.
+- The callers `lantern_node_prune`, `lantern_node_db_sidecars` and `lantern_node_archive` resolve the table and supply a separate result word. `lantern_node_entry_serving` forwards the table, layout and output supplied by its caller.
 
 ### Function does
 

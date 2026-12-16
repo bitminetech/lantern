@@ -633,13 +633,19 @@ lantern_get_proposer_reward(state, attesting_index, scratch, out) -> status
 
 ### Returns
 
-- `LANTERN_OK`: `out` holds the reward.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than S(1) bytes.
+- On `LANTERN_OK`, `out` holds the Phase 0 base reward divided by 8, rounded down.
+- The function returns `LANTERN_BUFFER_TOO_SMALL` if the scratch capacity is below `32 + 8 * validator_count` bytes.
+- With sufficient scratch, it returns `LANTERN_INVALID_OVERFLOW` if the active balance sum exceeds the range of a u64.
+- Both errors preserve the output.
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid Phase 0 `BeaconState` with every PartRef in range and an attesting index below the validator count. The selected effective balance multiplied by 64 must fit in a u64.
+- Align all four pointers to 8 bytes. Keep scratch and output disjoint from each other and from both inputs. Store the capacity in bytes in the scratch header.
+
+### Function does
+
+- Calls [`lantern_get_base_reward`](helpers.md#function-lantern_get_base_reward) for the attesting validator. It propagates any failure and writes the quotient only on success.
 
 ### Function never
 
@@ -648,7 +654,7 @@ lantern_get_proposer_reward(state, attesting_index, scratch, out) -> status
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- The function uses 32 bytes of stack on each ISA, including the x86-64 return address. Including callees, the bounds are 216 bytes on x86-64, 160 bytes on ARM64 and 224 bytes on RISC-V.
 
 ### ABI
 

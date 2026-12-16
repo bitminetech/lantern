@@ -77,6 +77,7 @@ import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
 import LanternReference.DbDropSidecars
 import LanternReference.DbFind
+import LanternReference.DbFindRoot
 import LanternReference.DbInsert
 import LanternReference.DbLayout
 import LanternReference.DbSize
@@ -104,6 +105,8 @@ import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetAncestor
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBalanceChurnLimit
+import LanternReference.GetBaseReward
+import LanternReference.GetBaseRewardPerIncrement
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRoot
 import LanternReference.GetBlockRootAtSlot
@@ -123,6 +126,7 @@ import LanternReference.GetMaxPayloadGasLimit
 import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetPendingBalanceToWithdrawForBuilder
 import LanternReference.GetPreviousEpoch
+import LanternReference.GetProposerReward
 import LanternReference.GetRandaoMix
 import LanternReference.GetSeed
 import LanternReference.GetSetBitCount
@@ -176,9 +180,11 @@ import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
+import LanternReference.NodeDbAppend
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
 import LanternReference.NodeEnrPair
+import LanternReference.NodeEntryServing
 import LanternReference.NodeEth1BlockDrop
 import LanternReference.NodeEth1Check
 import LanternReference.NodeEth1CheckWitness
@@ -241,6 +247,7 @@ import LanternReference.ProduceDiffer
 import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
+import LanternReference.ProposerRewardCall
 import LanternReference.PtcAt
 import LanternReference.PtcVote
 import LanternReference.PubkeyCacheInit
@@ -250,6 +257,7 @@ import LanternReference.PubkeyLookup
 import LanternReference.QuorumCall
 import LanternReference.RecordRoom
 import LanternReference.RequestsRoom
+import LanternReference.RewardCall
 import LanternReference.RlpHead
 import LanternReference.RlpHeader
 import LanternReference.RlpPrefix
@@ -258,6 +266,7 @@ import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
 import LanternReference.SeenAddBits
+import LanternReference.SeenAddBlock
 import LanternReference.SeenAddKey
 import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
@@ -274,6 +283,7 @@ import LanternReference.SeenSize
 import LanternReference.SeenSuperset
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
+import LanternReference.SidecarCall
 import LanternReference.SrClean
 import LanternReference.StoreSize
 import LanternReference.TrieHp
@@ -289,8 +299,10 @@ import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
 import LanternReference.UpgradeEmptyHeader
+import LanternReference.ValidatorRewardCall
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
+import LanternReference.VerifyDataColumnSidecar
 import LanternReference.WithdrawalAppend
 import LanternReference.WithdrawalQueue
 import LanternReference.Xor
@@ -327,6 +339,7 @@ import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
+import LanternProofs.SeenAddBlockStores
 import LanternProofs.SeenAppend
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenInsert

@@ -18,7 +18,7 @@ set_option linter.unusedSimpArgs false
 
 
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.sp = e.cpu.reg 2
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -118,7 +118,7 @@ private theorem safe (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       · exact (((((((tail.skip 72).query 68 0 (by decide)).row 64 (a.slots+ index m a i*104+0) (by omega)).skip 60).skip 56).skip 52).skip 48).raise (by omega)
     exact ((((ok0.skip 44).row 40 _ (fitBucket he lt)).skip 36).skip 32).raise (by omega)
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) := by
   have := he.headerFit
   have h := safe e m a he a.count (start m a) (fun lt => Nat.mod_lt _ lt)
@@ -137,8 +137,8 @@ private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (he :
   · exact Or.inl (addr_within_sub he.tableFit hd (List.mem_range.mp hj))
   · exact Or.inr (addr_within_sub he.queryFit hd (List.mem_range.mp hj))
 
-private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+theorem sameLogAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (baseEq : e₁.base = e₂.base) (spEq : e₁.cpu.reg 2 = e₂.cpu.reg 2)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     footprint e₁ m₁ a = footprint e₂ m₂ a := by
 
@@ -164,7 +164,7 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
   have aux (n i : Nat) (lt : i < a.count) :
       scan e₁ m₁ a i n = scan e₂ m₂ a i n := by
     induction n generalizing i with
-    | zero => simp only [scan,readLog,quiet,finishLog,writeLog,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+    | zero => simp only [scan,readLog,quiet,finishLog,writeLog,pcAt,baseEq,spEq]
     | succ n ih =>
       have same := ih ((i+1)%a.count) (Nat.mod_lt _ he.positive)
       have hb : stored m₁ a i = stored m₂ a i := by
@@ -173,7 +173,7 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
         exact hd _ (fitBucket he lt)
       rw [scan,scan,← hb]
       by_cases nz : stored m₁ a i = 0
-      · simp only [ite_eq_left nz,readLog,quiet,finishLog,writeLog,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+      · simp only [ite_eq_left nz,readLog,quiet,finishLog,writeLog,pcAt,baseEq,spEq]
       have hr : rowBase m₂ a i = rowBase m₁ a i := by rw [rowBase,rowBase,index,index,hb]
       have ht (j : Nat) (hj : j+8 ≤ 32) :
           u64At m₁ (rowBase m₁ a i+j) = u64At m₂ (rowBase m₁ a i+j) := by
@@ -181,12 +181,19 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
         unfold rowBase slot
         simp only [Nat.add_assoc]
         exact hd _ (by omega)
-      simp only [ite_eq_right nz,scanTest0,scanTest1,scanTest2,scanTest3,scanAdvance,readLog,quiet,finishLog,writeLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,same,hr,
+      simp only [ite_eq_right nz,scanTest0,scanTest1,scanTest2,scanTest3,scanAdvance,readLog,quiet,finishLog,writeLog,pcAt,baseEq,spEq,same,hr,
         hq 0 (by decide),hq 8 (by decide),hq 16 (by decide),hq 24 (by decide),
         ht 0 (by decide),ht 8 (by decide),ht 16 (by decide),ht 24 (by decide)]
   have all := aux a.count (start m₁ a) (Nat.mod_lt _ he.positive)
   rw [startEq] at all
-  simp only [footprint,startEq,all,readLog,quiet,finishLog,writeLog,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+  simp only [footprint,startEq,all,readLog,quiet,finishLog,writeLog,pcAt,baseEq,spEq]
+
+theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+    (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a :=
+  sameLogAt he hp.1 hp.2.2.2.2.2.2.1 hm
+
 
 private theorem stackZero (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) : stackUse e (footprint e m a) = 0 := by
   have allSp := (safety e m a he).sp

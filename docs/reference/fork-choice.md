@@ -1492,11 +1492,21 @@ lantern_verify_data_column_sidecar(sidecar, bid, out) -> status      (gloas)
 | `bid` | input | `ExecutionPayloadBid`: its `blob_kzg_commitments` are the spec's `kzg_commitments`; gloas only |
 | `out` | output | u64: 1 or 0 |
 
+### Function does
+
+- Writes zero if the index is at least 128.
+- For Fulu, requires a nonempty commitment list within the blob limit at the sidecar's epoch.
+- Writes one if the checks pass and the column and proof counts both match the commitment count. Otherwise writes zero. Gloas uses the bid's commitments.
+
 ### Returns
 
 - `LANTERN_OK`: `out` holds 1 or 0.
 
 ### Caller must
+
+- Align each pointer to eight bytes and keep the eight writable output bytes separate from both inputs.
+- Supply a sidecar header of 72 bytes for Fulu or 48 bytes for Gloas. Column, commitment and proof counts must each fit the 4,096-element limit.
+- Supply 1,928 bytes of configuration for Fulu, with at most 32 schedule entries in strictly increasing epoch order. For Gloas, supply the 216-byte bid header.
 
 - `config` is the store's copy, made by lantern_get_forkchoice_store (fulu).
 
@@ -1516,6 +1526,14 @@ lantern_verify_data_column_sidecar(sidecar, bid, out) -> status      (gloas)
 - Symbol: `lantern_<fork>_verify_data_column_sidecar` in the object of fulu and gloas, with `_` before it on macOS; `lantern_verify_data_column_sidecar` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `sidecar`, `config`, `out` in fulu; `sidecar`, `bid`, `out` in gloas.
+
+### Proofs
+
+The [reference](../../lean/Reference/LanternReference/VerifyDataColumnSidecar.lean) relates the header fields to ETHLIB's `verifyDataColumnSidecar`. Fulu uses the header slot and the preset to select the epoch and calls `lantern_get_blob_parameters` after the index and nonempty checks. Gloas compares the column and proof counts with the bid's commitment count. The Fulu bounds below include the callee and its return address. The x86-64 peak stack use is 72 bytes.
+
+- The [x86-64 statements](../../tests/runner/lean/Registered/X86_64/lantern_verify_data_column_sidecar/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/X86_64/lantern_verify_data_column_sidecar/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with at most 293 instructions on Fulu and 13 on Gloas.
+- The [ARM64 statements](../../tests/runner/lean/Registered/ARM64/lantern_verify_data_column_sidecar/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/ARM64/lantern_verify_data_column_sidecar/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with at most 244 instructions on Fulu and 16 on Gloas.
+- The [RISC-V statements](../../tests/runner/lean/Registered/RISCV64/lantern_verify_data_column_sidecar/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/RISCV64/lantern_verify_data_column_sidecar/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with at most 254 instructions on Fulu and 14 on Gloas.
 
 ## Function `lantern_verify_data_column_sidecar_kzg_proofs`
 

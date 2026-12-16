@@ -1586,10 +1586,21 @@ lantern_seen_add_block(seen, root, payload_status, slot) -> status
 | `payload_status` | input | u64: `PAYLOAD_STATUS_*`; `NOT_VALIDATED` when the execution engine has given no answer |
 | `slot` | input | u64: the block's slot |
 
+### Caller must
+
+- Supply eight-byte-aligned pointers. Keep the 32-byte root and the two input words readable and separate from the entire `Seen` allocation.
+- Supply a readable `Seen` with aligned block and root offsets. The block region starts at or after the 112-byte header and ends at the root offset within the allocation. Its live count must fit in complete 48-byte rows.
+- Allow writes to the payload and slot of the matching row. For an insertion, allow writes to the new row and block count.
+
+### Function does
+
+- Looks up all 32 root bytes with `lantern_seen_find_block`. On a hit, updates only the payload and slot, even if the region is full.
+- On a miss, appends a row and increments the count if at least 48 bytes remain. A partial row supplies no capacity.
+
 ### Returns
 
 - `LANTERN_OK`: root is in `seen.blocks` with payload_status and slot; a root already there takes the new status and slot.
-- `LANTERN_BUFFER_TOO_SMALL`: `blocks` is full. Nothing is changed.
+- `LANTERN_BUFFER_TOO_SMALL`: the root is absent and `blocks` is full. Nothing is changed.
 
 ### Function never
 
@@ -1606,6 +1617,12 @@ lantern_seen_add_block(seen, root, payload_status, slot) -> status
 - Symbol: `lantern_seen_add_block`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `seen`, `root`, `payload_status`, `slot`.
+
+### Proofs
+
+The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_add_block/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_add_block/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_add_block/Statement.lean) cover the [update and insertion rules](../../lean/Reference/LanternReference/SeenAddBlock.lean), rollback and the call to `lantern_seen_find_block`. The full stack bounds including the lookup are 120, 112 and 112 bytes respectively.
+
+The caller establishes the allocation bounds and permissions above and keeps the state exclusively writable during the call. The lookup inputs are public. The trace claims compare data accesses and instruction addresses under the registered public input conditions. The caller controls invocation timing and disclosure of results.
 
 ## Function `lantern_seen_restore`
 

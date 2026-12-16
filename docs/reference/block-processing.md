@@ -2245,9 +2245,11 @@ lantern_get_blob_parameters(epoch, config, out) -> status
 
 ### Proofs
 
-- **x86-64** (`LanternProofs.X86_64.lantern_get_blob_parameters.Equal`): `Lantern.X86_64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 266`, `stackBound = 8`).
-- **ARM64** (`LanternProofs.ARM64.lantern_get_blob_parameters.Equal`): `Lantern.ARM64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 201`, `stackBound = 0`).
-- **RISC-V** (`LanternProofs.RISCV64.lantern_get_blob_parameters.Equal`): `Lantern.RISCV64.lantern_get_blob_parameters.{equal, publicTrace, nonVacuity, stepBound, machine}` (`stepBound = 202`, `stackBound = 0`).
+The proofs trace each comparison during the reverse schedule scan. They cover the first matching entry and the Electra fallback, including the empty schedule.
+
+- The [x86-64 statements](../../tests/runner/lean/Registered/X86_64/lantern_get_blob_parameters/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/X86_64/lantern_get_blob_parameters/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with a bound of 266 instructions.
+- The [ARM64 statements](../../tests/runner/lean/Registered/ARM64/lantern_get_blob_parameters/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/ARM64/lantern_get_blob_parameters/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with a bound of 201 instructions.
+- The [RISC-V statements](../../tests/runner/lean/Registered/RISCV64/lantern_get_blob_parameters/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_blob_parameters/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with a bound of 202 instructions.
 
 ## Function `lantern_kzg_commitment_to_versioned_hash`
 

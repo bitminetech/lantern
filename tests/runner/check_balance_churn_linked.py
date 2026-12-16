@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind churn limits, the builder quorum and their complete chains through the active-balance helpers."""
+"""Bind churn limits, the builder quorum, base reward and their complete chains through the active-balance helpers."""
 
 import argparse
 import hashlib
@@ -30,6 +30,24 @@ def root_image(isa, raw, relocs, base, destination, symbol_name):
     return bytes(image), [dict(site=base+offset, target=destination, displacement=delta)]
 
 
+def reward_image(isa, raw, relocs, read, base, destinations):
+    targets = [symbol for _, symbol, _ in relocs if not symbol.startswith(".local+")]
+    ac.require(targets == list(destinations), "unexpected reward call order")
+    transfers = []
+    image = raw
+    for item in relocs:
+        offset, symbol, _ = item
+        if symbol.startswith(".local+"):
+            image, _ = relocated(isa, image, [item], base, None, None)
+            continue
+        target = destinations[symbol]
+        image, calls = root_image(isa, image, [item], base, target, symbol)
+        dest, _, _ = signed_call(isa, read, base, offset)
+        ac.require(dest == target, f"wrong decoded destination for {symbol}")
+        transfers.extend(calls)
+    return image, transfers
+
+
 def check_target(directory, target, nm, bodies, function):
     os_name, isa = target.split("-")
     extension = ".exe" if os_name == "windows" else ""
@@ -40,6 +58,20 @@ def check_target(directory, target, nm, bodies, function):
     forks = ("gloas",) if helper in ("lantern_get_exit_churn_limit",
                                               "lantern_get_builder_payment_quorum_threshold") else ("electra", "fulu", "gloas")
     chain = ((function, helper) if function in nested else (function,)) + tuple(CHAIN)
+    reward = function == "lantern_get_base_reward_per_increment"
+    if reward:
+        forks = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+        chain = (function, "lantern_integer_squareroot") + tuple(CHAIN)
+    proposer = function == "lantern_get_proposer_reward"
+    if proposer:
+        forks = ("phase0",)
+        chain = (function, "lantern_get_base_reward", "lantern_integer_squareroot") + tuple(CHAIN)
+    validator_reward = function == "lantern_get_base_reward"
+    if validator_reward:
+        forks = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
+    sidecar = function == "lantern_verify_data_column_sidecar"
+    if sidecar:
+        forks = ("fulu", "gloas")
     reports = []
     for preset in ac.PRESETS:
         path = directory / f"lantern-{preset}{extension}"
@@ -63,13 +95,27 @@ def check_target(directory, target, nm, bodies, function):
                     # Electra and Fulu subtract the cap locally. Gloas divides the active balance directly.
                     previous = ("lantern_get_balance_churn_limit",) if fork != "gloas" else ()
                     chain = (function,) + previous + tuple(CHAIN)
+                if validator_reward:
+                    prefix_calls = () if fork == "phase0" else ("lantern_get_base_reward_per_increment",)
+                    chain = (function,) + prefix_calls + ("lantern_integer_squareroot",) + tuple(CHAIN)
+                if sidecar:
+                    chain = (function, "lantern_get_blob_parameters") if fork == "fulu" else (function,)
                 names = [prefix + symbol.removeprefix("lantern_") for symbol in chain]
                 bases = [address(name) for name in names]
                 entries.append(bases[0])
                 spans, calls = [], []
                 for i, (symbol, base) in enumerate(zip(chain, bases, strict=True)):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
-                    if symbol not in CHAIN:
+                    if sidecar and i + 1 == len(chain):
+                        expected, transfers = relocated(isa, raw, relocs, base, None, None)
+                    elif (proposer or (validator_reward and fork != "phase0")) and i == 0:
+                        expected, transfers = reward_image(isa, raw, relocs, read, base, {chain[1]: bases[1]})
+                    elif (reward or validator_reward or proposer) and symbol in ("lantern_get_base_reward", "lantern_get_base_reward_per_increment"):
+                        destinations = {CHAIN[0]: bases[i+2], "lantern_integer_squareroot": bases[i+1]}
+                        expected, transfers = reward_image(isa, raw, relocs, read, base, destinations)
+                    elif (reward or validator_reward or proposer) and symbol == "lantern_integer_squareroot":
+                        expected, transfers = relocated(isa, raw, relocs, base, None, None)
+                    elif symbol not in CHAIN:
                         symbol_name = chain[i + 1]
                         expected, transfers = root_image(isa, raw, relocs, base, bases[i + 1], symbol_name)
                         offset, _, _ = next(item for item in relocs if item[1] == symbol_name)

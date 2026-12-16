@@ -138,7 +138,8 @@ private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (u : SailMachine) (s : CPU) (n : Nat) (log : List Event) : Prop :=
   ∃ f : Final, SailWalk e.canRead u s f.sail f.cpu log ∧ Returned e f ∧
     SystemRegistersAgree u f.sail ∧ (f.cpu.reg 10).toNat = Status.OK ∧
-    HoldsU64 f.cpu.mem a.out n ∧ (∀ q, ¬contract.writable m a q → f.cpu.mem q = m q)
+    HoldsU64 f.cpu.mem a.out n ∧ (∀ q, ¬contract.writable m a q → f.cpu.mem q = m q) ∧
+    ScalarBoard f.sail ∧ StateAgrees e.canRead f.sail f.cpu
 
 
 private theorem found {e : Env} {m : Lantern.Reference.Memory} {a : Args}
@@ -194,7 +195,7 @@ private theorem found {e : Env} {m : Lantern.Reference.Memory} {a : Args}
   have saved (r : Reg) (hr : r ≠ 10 ∧ r ≠ 5 ∧ r ≠ 6 ∧ r ≠ 7 ∧ r ≠ 28) : s2.reg r = e.cpu.reg r :=
     (putOther s1 2 10 r 0 hr.1).trans (keep r hr)
   have even : (s2.reg 1).toNat % 2 = 0 := by rw [saved 1 (by decide)]; exact h.raEven
-  obtain ⟨mf,rt2,_,ag3,sys2⟩ := retireReturn m2 s2 ag2 bd2 even
+  obtain ⟨mf,rt2,bd3,ag3,sys2⟩ := retireReturn m2 s2 ag2 bd2 even
   have step2 := step16 ag2 bd2 updated 94 (by decide) (by decide) pc2 (by decide)
     returnInst (by decide) (decode94 m2 bd2) rt2
   let final : Final := ⟨mf, cpuStep s2 returnInst⟩
@@ -209,7 +210,7 @@ private theorem found {e : Env} {m : Lantern.Reference.Memory} {a : Args}
     exact .last rfl step2 rfl ag3
   have tail := toNext (e := e) step0 ag1 cpu0 rfl obs0
     (toNext (e := e) step1 ag2 cpu1 rfl obs1 last)
-  refine ⟨final,tail,⟨?_,?_⟩,sys0.trans (sys1.trans sys2),?_,?_,?_⟩
+  refine ⟨final,tail,⟨?_,?_⟩,sys0.trans (sys1.trans sys2),?_,?_,?_,bd3,ag3⟩
   · change s2.reg 1 &&& ~~~(1#64) = e.cpu.reg 1
     rw [evenMask _ even, saved 1 (by decide)]
   · intro r hr
@@ -278,7 +279,7 @@ private theorem miss {e : Env} {m : Lantern.Reference.Memory} {a : Args}
   have saved (r : Reg) (hr : r ≠ 10 ∧ r ≠ 5 ∧ r ≠ 6 ∧ r ≠ 7 ∧ r ≠ 28) : s2.reg r = e.cpu.reg r :=
     (putOther s1 2 10 r 0 hr.1).trans (keep r hr)
   have even : (s2.reg 1).toNat % 2 = 0 := by rw [saved 1 (by decide)]; exact h.raEven
-  obtain ⟨mf,rt2,_,ag3,sys2⟩ := retireReturn m2 s2 ag2 bd2 even
+  obtain ⟨mf,rt2,bd3,ag3,sys2⟩ := retireReturn m2 s2 ag2 bd2 even
   have step2 := step16 ag2 bd2 updated 22 (by decide) (by decide) pc2 (by decide)
     returnInst (by decide) (decode22 m2 bd2) rt2
   let final : Final := ⟨mf, cpuStep s2 returnInst⟩
@@ -293,7 +294,7 @@ private theorem miss {e : Env} {m : Lantern.Reference.Memory} {a : Args}
     exact .last rfl step2 rfl ag3
   have tail := toNext (e := e) step0 ag1 cpu0 rfl obs0
     (toNext (e := e) step1 ag2 cpu1 rfl obs1 last)
-  refine ⟨final,tail,⟨?_,?_⟩,sys0.trans (sys1.trans sys2),?_,?_,?_⟩
+  refine ⟨final,tail,⟨?_,?_⟩,sys0.trans (sys1.trans sys2),?_,?_,?_,bd3,ag3⟩
   · change s2.reg 1 &&& ~~~(1#64) = e.cpu.reg 1
     rw [evenMask _ even, saved 1 (by decide)]
   · intro r hr
@@ -897,6 +898,8 @@ structure Replay (e : Env) (m : Lantern.Reference.Memory) (a : Args) where
   returnAbi : Returned e final ∧ SystemRegistersAgree e.sail final.sail
   written : contract.result m a (final.cpu.reg 10).toNat final.cpu.mem
   frame : ∀ q, ¬contract.writable m a q → final.cpu.mem q = m q
+  board : ScalarBoard final.sail
+  agreement : StateAgrees e.canRead final.sail final.cpu
 
 theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
     (ha : admitted e m a) (he : Entry m a) : Nonempty (Replay e m a) := by
@@ -921,9 +924,9 @@ theorem replay (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   have ptr : s.reg 10 = addr (atIndex a 0) := by
     simp only [atIndex,Nat.zero_mul,Nat.add_zero]
     exact (putOther s0 4 5 10 0 (by decide)).trans (h.argRegs 0 (by simp [argsList]))
-  obtain ⟨f,hw,ret,sys',status,val,frame⟩ := loop ha he a.count 0 (Nat.zero_add _) u s ready
+  obtain ⟨f,hw,ret,sys',status,val,frame,board,agf⟩ := loop ha he a.count 0 (Nat.zero_add _) u s ready
     (putSelf s0 4 5 0 (by decide)) ptr
-  refine ⟨⟨f,toNext (e := e) st ag cpu rfl obs hw,⟨ret,sys.trans sys'⟩,⟨status,?_⟩,frame⟩⟩
+  refine ⟨⟨f,toNext (e := e) st ag cpu rfl obs hw,⟨ret,sys.trans sys'⟩,⟨status,?_⟩,frame,board,agf⟩⟩
   rw [ref_eq]
   exact val
 

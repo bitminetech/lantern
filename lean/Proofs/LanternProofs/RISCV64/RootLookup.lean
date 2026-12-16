@@ -18,7 +18,7 @@ set_option linter.unusedSimpArgs false
 
 
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.sp = e.cpu.reg 2
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -90,7 +90,7 @@ private theorem safe (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [show 22*(k+1)+6 = 22*k+6+22 by omega]
       exact extend ((((tail.skip 108).skip 104).skip 100).query 96 40 (by decide))
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) :=
   (safe e m a he 0 a.count (by omega)).skip 0
 
@@ -107,8 +107,8 @@ private theorem access {e : Env} {m : Lantern.Reference.Memory} {a : Args} (he :
   · exact Or.inl (addr_within_sub he.tableFit hd (List.mem_range.mp hj))
   · exact Or.inr (addr_within_sub he.queryFit hd (List.mem_range.mp hj))
 
-private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+theorem sameLogAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (baseEq : e₁.base = e₂.base) (spEq : e₁.cpu.reg 2 = e₂.cpu.reg 2)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     footprint e₁ m₁ a = footprint e₂ m₂ a := by
 
@@ -137,13 +137,20 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
   have aux (k d : Nat) (fit : d+k ≤ a.count) :
       scan e₁ m₁ a d k = scan e₂ m₂ a d k := by
     induction k generalizing d with
-    | zero => simp only [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+    | zero => simp only [scan,readLog,quiet,finishLog,pcAt,baseEq,spEq]
     | succ k ih =>
       have same := ih (d+1) (by omega)
       have eq := agree d (by omega)
-      simp only [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.2.1,eq,same]
+      simp only [scan,readLog,quiet,finishLog,pcAt,baseEq,spEq,eq,same]
   have all := aux a.count 0 (by omega)
-  simp only [footprint,all,quiet,pcAt,hp.1,hp.2.2.2.2.2.2.1]
+  simp only [footprint,all,quiet,pcAt,baseEq,spEq]
+
+
+theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+    (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a :=
+  sameLogAt he hp.1 hp.2.2.2.2.2.2.1 hm
 
 private theorem stackZero (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) : stackUse e (footprint e m a) = 0 := by
   have allSp := (safety e m a he).sp

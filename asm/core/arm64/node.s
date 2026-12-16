@@ -2639,27 +2639,25 @@ LOCAL_FUNCTION lantern_node_serving
     ret
 END_FUNCTION lantern_node_serving
 
-/* x0 = 1 when a stream that serves lists the bytes or the envelope of the NodeBlock entry x0 at or after its next, else 0. Uses x9-x15. */
+/* (table, layout, entry, out) -> status. Test the data ID before the envelope ID.
+ * Both searches complete with LANTERN_OK and initialize the entire output word. */
 LOCAL_FUNCTION lantern_node_entry_serving
-    FRAME 16
+    FRAME 32
     str     x0, [sp, #16]
-    add     x2, x0, #NodeBlock_data_id
-    ldr     x0, [x19, #Node_streams]
-    add     x0, x19, x0
-    add     x1, x19, #(Node_streams + 8)
-    add     x3, sp, #24
+    str     x1, [sp, #24]
+    str     x2, [sp, #32]
+    str     x3, [sp, #40]
+    add     x2, x2, #NodeBlock_data_id
     bl      lantern_node_serving
-    ldr     x0, [sp, #24]
-    cbnz    x0, 9f
+    ldr     x3, [sp, #40]
+    ldr     x9, [x3]
+    cbnz    x9, 9f
     ldr     x0, [sp, #16]
-    add     x2, x0, #NodeBlock_envelope_id
-    ldr     x0, [x19, #Node_streams]
-    add     x0, x19, x0
-    add     x1, x19, #(Node_streams + 8)
-    add     x3, sp, #24
+    ldr     x1, [sp, #24]
+    ldr     x2, [sp, #32]
+    add     x2, x2, #NodeBlock_envelope_id
     bl      lantern_node_serving
-    ldr     x0, [sp, #24]
-9:  UNFRAME 16
+9:  UNFRAME 32
 END_FUNCTION lantern_node_entry_serving
 
 /*
@@ -2739,7 +2737,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmp     x9, x10
     b.hs    19f
     mov     x0, x26
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
     b       15f
 12: mov     x0, x26
@@ -2747,7 +2751,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmn     x0, #1
     b.ne    19f
     mov     x0, x26                         /* another branch: its state and bytes go */
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
     ldr     x1, [x26, #NodeBlock_state_id]
     cbz     x1, 15f
@@ -2767,7 +2777,13 @@ LOCAL_FUNCTION lantern_node_prune
     cmp     x9, x22
     b.hi    19f
     mov     x0, x26
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 19f
 15: ldr     x1, [x26, #NodeBlock_data_id]   /* the bytes go, and the entry is free */
     cbz     x1, 16f
@@ -3179,32 +3195,50 @@ LOCAL_FUNCTION lantern_node_run_archive
     LEAVE (NODE_FORK_LOCALS + 16)
 END_FUNCTION lantern_node_run_archive
 
-/* A DB_APPEND action: sidecars x0, BufferId x1, segment x2, offset x3, the DbRecord at x4. */
+/* Append a 128-byte DB_APPEND to the action list. The caller reserves
+ * the space and lends five inputs (id, segment, sidecars, offset, record). */
 LOCAL_FUNCTION lantern_node_db_append
-    FRAME 48
-    stp     x0, x1, [sp, #16]
-    stp     x2, x3, [sp, #32]
-    str     x4, [sp, #48]
-    mov     x0, #NODE_ACT_DB_APPEND
-    mov     x1, #NODE_ACT_DB_APPEND_SIZE
-    bl      lantern_node_act
-    ldp     x9, x10, [sp, #16]
+    UNWIND_END_PROLOGUE
+    ldr     x11, [x0, #8]
+    add     x11, x0, x11
+    ldr     x10, [x0, #16]
+    add     x11, x11, x10
+    add     x10, x10, #NODE_ACT_DB_APPEND_SIZE
     str     x10, [x0, #16]
-    ldp     x11, x12, [sp, #32]
-    stp     x11, x9, [x0, #24]
-    str     x12, [x0, #40]
-    ldr     x13, [sp, #48]
-    ldp     x9, x10, [x13]
-    stp     x9, x10, [x0, #48]
-    ldp     x9, x10, [x13, #16]
-    stp     x9, x10, [x0, #64]
-    ldp     x9, x10, [x13, #32]
-    stp     x9, x10, [x0, #80]
-    ldp     x9, x10, [x13, #48]
-    stp     x9, x10, [x0, #96]
-    ldp     x9, x10, [x13, #64]
-    stp     x9, x10, [x0, #112]
-    UNFRAME 48
+    mov     x9, #NODE_ACT_DB_APPEND_SIZE
+    str     x9, [x11]
+    mov     x9, #NODE_ACT_DB_APPEND
+    str     x9, [x11, #8]
+    ldr     x9, [x1, #0]
+    str     x9, [x11, #16]
+    ldr     x9, [x2, #0]
+    str     x9, [x11, #24]
+    ldr     x9, [x3, #0]
+    str     x9, [x11, #32]
+    ldr     x9, [x4, #0]
+    str     x9, [x11, #40]
+    ldr     x9, [x5, #0]
+    str     x9, [x11, #48]
+    ldr     x9, [x5, #8]
+    str     x9, [x11, #56]
+    ldr     x9, [x5, #16]
+    str     x9, [x11, #64]
+    ldr     x9, [x5, #24]
+    str     x9, [x11, #72]
+    ldr     x9, [x5, #32]
+    str     x9, [x11, #80]
+    ldr     x9, [x5, #40]
+    str     x9, [x11, #88]
+    ldr     x9, [x5, #48]
+    str     x9, [x11, #96]
+    ldr     x9, [x5, #56]
+    str     x9, [x11, #104]
+    ldr     x9, [x5, #64]
+    str     x9, [x11, #112]
+    ldr     x9, [x5, #72]
+    str     x9, [x11, #120]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_node_db_append
 
 /* Look up the block segment's end. Pointers in order give the requested
@@ -3322,11 +3356,13 @@ LOCAL_FUNCTION lantern_node_backfill_link
     add     x2, sp, #(L + 80)
     bl      lantern_db_add
     cbnz    x0, 99f                         /* no room, or refused: until the next step */
-    mov     x0, #0
-    ldr     x1, [x26, #NodeBlock_data_id]
-    mov     x2, x27
-    ldr     x3, [sp, #(L + 80)]
-    add     x4, sp, #L
+    str     xzr, [sp, #(L + 104)]
+    mov     x0, x24
+    add     x1, x26, #NodeBlock_data_id
+    add     x2, sp, #(L + 96)
+    add     x3, sp, #(L + 104)
+    add     x4, sp, #(L + 80)
+    add     x5, sp, #L
     bl      lantern_node_db_append
     ldr     x9, [sp, #(L + 72)]             /* the segment's new end, for each writer of it */
     add     x9, x9, #(DbRecord__mem + 7)
@@ -3822,12 +3858,15 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     add     x2, sp, #(L + 80)
     bl      lantern_db_add
     cbnz    x0, 19f                         /* refused: the entry stays for the prune */
-    mov     x0, #1
+    mov     x9, #1
+    str     x9, [sp, #(L + 112)]
+    mov     x0, x24
     ldr     x12, [sp, #(L + 88)]
-    ldr     x1, [x12, #NodeBlob_data_id]
-    ldr     x2, [sp, #(L + 104)]
-    ldr     x3, [sp, #(L + 80)]
-    add     x4, sp, #L
+    add     x1, x12, #NodeBlob_data_id
+    add     x2, sp, #(L + 104)
+    add     x3, sp, #(L + 112)
+    add     x4, sp, #(L + 80)
+    add     x5, sp, #L
     bl      lantern_node_db_append
     ldr     x9, [sp, #(L + 72)]             /* the segment's new end: the writer's segment, each end of it */
     add     x9, x9, #(DbRecord__mem + 7)
@@ -4057,7 +4096,13 @@ LOCAL_FUNCTION lantern_node_archive
     mov     x1, x28
     bl      lantern_node_archive_queue
 21: mov     x0, x26                         /* the block's bytes go, unless a stream sends them or its envelope */
+    mov     x2, x0
+    ldr     x0, [x19, #Node_streams]
+    add     x0, x19, x0
+    add     x1, x19, #(Node_streams + 8)
+    add     x3, sp, #L
     bl      lantern_node_entry_serving
+    ldr     x0, [sp, #L]
     cbnz    x0, 30f
     mov     x0, #NODE_ACT_BYTES_FREE
     ldr     x1, [x26, #NodeBlock_data_id]
@@ -4154,11 +4199,13 @@ LOCAL_FUNCTION lantern_node_db_put
     add     x2, sp, #(L + 80)
     bl      lantern_db_add
     cbnz    x0, 9f
-    mov     x0, #0
-    ldr     x1, [sp, #(L + 88)]
-    ldr     x2, [x19, #Node_db_block_segment]
-    ldr     x3, [sp, #(L + 80)]
-    add     x4, sp, #L
+    str     xzr, [sp, #(L + 104)]
+    mov     x0, x24
+    add     x1, sp, #(L + 88)
+    add     x2, x19, #Node_db_block_segment
+    add     x3, sp, #(L + 104)
+    add     x4, sp, #(L + 80)
+    add     x5, sp, #L
     bl      lantern_node_db_append
     ldr     x9, [sp, #(L + 72)]
     add     x9, x9, #(DbRecord__mem + 7)

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import struct
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifact_common as ac
@@ -17,6 +18,7 @@ from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
 LEAF = "lantern_node_serving"
+ENTRY = "lantern_node_entry_serving"
 CALLS = {"lantern_node_entry_serving": (LEAF, LEAF),
          "lantern_node_prune": (LEAF,), "lantern_node_db_sidecars": (LEAF,),
          "lantern_node_archive": (LEAF,)}
@@ -63,6 +65,57 @@ def wrapper(isa, caller):
     return raw(frame), out, [raw(source + setup) for source in ids], raw(after)
 
 
+def check_entry(target, preset, isa, read, entry, lookup):
+    raw, relocs = function_image(target, preset, None, ENTRY)
+    code = bytearray(raw)
+    offsets, kind = {"x86_64": ((28, 67), "rel32"), "arm64": ((28, 60), "call"),
+                     "riscv64": ((16, 44), "R_RISCV_CALL_PLT")}[isa]
+    expected = [(off, LEAF, kind) for off in offsets]
+    if isa == "riscv64":
+        expected.insert(1, (30, ".local+0x34", "R_RISCV_BRANCH"))
+        patch_local(code, 30, "R_RISCV_BRANCH", 52)
+    ac.require(relocs == expected, f"{ENTRY}: unexpected relocations {relocs}")
+    ac.require(entry - lookup == (96 if isa == "x86_64" else 128),
+               f"{ENTRY}: unexpected distance to stream search {entry - lookup}")
+    calls = []
+    for off in offsets:
+        dest, disp, operand = signed_call(isa, read, entry, off)
+        site = entry + off - int(isa == "x86_64")
+        ac.require(dest == lookup, f"{ENTRY}: wrong search address")
+        ac.require(isa != "riscv64" or (site + disp) % 2 == 0, "odd JALR address")
+        code[off:off + len(operand)] = operand
+        calls.append(dict(caller=ENTRY, entry=entry, site=site, resume=site + slot.CALL_BYTES[isa],
+                          displacement=disp, operand=operand.hex(), output="forwarded"))
+    if isa == "riscv64":
+        ac.check_riscv_instruction_boundaries(code)
+    ac.require(read(entry, len(code)) == code, f"{ENTRY}: linked bytes differ")
+    ac.require(slot.decoded_calls(isa, code, entry, lookup) ==
+               [off - int(isa == "x86_64") for off in offsets], f"{ENTRY}: extra call")
+    return bytes(code), calls
+
+
+def inbound(isa, caller, start, raw, addr):
+    before, after, out = {
+        "x86_64": (("4c89e7" if caller == "lantern_node_prune" else "488b7c2408") +
+                   "4889fa488bbb880000004801df488db390000000488d4c2420", "488b4424204885c0", 32),
+        "arm64": ("e0031aaae20300aa604640f96002008b61420291e3830191", "e03340f9", 96),
+        "riscv64": ("62852a86c8642695938504098a86", "0265", 0)
+    }[isa]
+    sites = slot.locate(raw, bytes.fromhex(before), 1)
+    ac.require(len(sites) == (3 if caller == "lantern_node_prune" else 1) and
+               sites == slot.decoded_calls(isa, raw, start, addr),
+               f"{caller}: changed entry-search calls or setup at {sites}")
+    for off in sites:
+        site = start + off
+        resume = off + slot.CALL_BYTES[isa]
+        dest, disp, operand = signed_call(isa, lambda p, n: raw[p-start:p-start+n], site, int(isa == "x86_64"))
+        ac.require(dest == addr and raw[resume:].startswith(bytes.fromhex(after)),
+                   f"{caller}: wrong destination or result reload")
+        ac.require(isa != "riscv64" or (site + disp) % 2 == 0, "odd JALR address")
+        yield dict(caller=caller, entry=start, site=site, resume=start + resume,
+                   displacement=disp, operand=operand.hex(), output_offset=out)
+
+
 def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=False):
     os_name, isa = target.split("-")
     reports = []
@@ -92,13 +145,20 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 return base + obj.functions[name].offset
 
             leaves = {name: entry(name) for name in (LEAF,)}
-            verified = {name: [] for name in leaves}
+            parent = entry(ENTRY)
+            pair, outgoing = check_entry(target, preset, isa, read, parent, leaves[LEAF])
+            verified = {LEAF: outgoing}
+            incoming = []
             for caller, expected in CALLS.items():
+                if caller == ENTRY:
+                    continue
                 symbol = obj.functions[caller]
                 start = entry(caller)
                 frame, out, setups, after = wrapper(isa, caller)
                 text = read(start, symbol.size)
                 ac.require(text.startswith(frame), f"{path}: {caller} frame changed")
+                if caller in ("lantern_node_prune", "lantern_node_archive"):
+                    incoming.extend(inbound(isa, caller, start, text, parent))
                 sites = [off for setup in setups for off in slot.locate(text, setup, 1)]
                 ac.require(len(sites) == len(expected), f"{path}: {caller} setups at {sites}, output {out}")
                 for name, leaf in leaves.items():
@@ -127,14 +187,23 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     ac.require(leaf % 4 == 0, f"{path}: unaligned code")
                 if isa == "x86_64":
                     ac.require(0 < leaf < 2**47 - len(body), f"{path}: noncanonical entry")
+                if isa == "riscv64":
+                    ac.require(parent + bias + len(pair) + 2 <= 0x100000000, "entry outside Sail RAM")
+                elif isa == "x86_64":
+                    ac.require(parent + len(pair) < 2**47, "noncanonical entry")
                 if bodies and app:
+                    gap = parent - leaf
+                    mapped = struct.pack("<Q", gap) + body + bytes(gap - len(body)) + pair
+                    (directory / f"node-entry-serving-{preset}-{profile}.bin").write_bytes(mapped)
                     stem = name.removeprefix("lantern_").replace("_", "-")
                     (directory / f"{stem}-{preset}-{profile}.bin").write_bytes(body)
+                entries.append(dict(name=ENTRY, profile=profile, address=parent, bias=bias, calls=incoming,
+                                    lookup=leaf, body_sha256=hashlib.sha256(pair).hexdigest()))
                 entries.append(dict(name=name, profile=profile, address=leaf, bias=bias, calls=verified[name],
                                     body_sha256=hashlib.sha256(body).hexdigest()))
-        for name in (LEAF,):
+        for name in (LEAF, ENTRY):
             if name in syms:
-                ac.require({x["address"] for x in entries if x["name"] == name} == syms[name],
+                ac.require({x["address"] for x in entries if x["name"] == name} == (syms[name] | syms.get("lx_" + name, set())),
                            f"{path}: unbound {name}")
         reports.append(dict(binary=path.name, sha256=hashlib.sha256(raw).hexdigest(), target=target,
                             preset=preset, bindings=entries))
