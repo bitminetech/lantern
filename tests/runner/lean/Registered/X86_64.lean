@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_store_payload_status.Statement
+import Registered.X86_64.lantern_store_payload_status.Axioms
 import Registered.X86_64.lantern_committee_fraction.Statement
 import Registered.X86_64.lantern_committee_fraction.Axioms
 import Registered.X86_64.lantern_node_peer_room.Statement

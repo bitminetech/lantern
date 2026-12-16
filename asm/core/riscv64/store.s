@@ -91,7 +91,8 @@ END_FUNCTION lantern_store_copy
  * t0 node count, t1 nodes, t2 BlockNode__mem, t3 the node.
  */
 LEAF lantern_store_payload_status
-    sd      zero, 0(a3)
+    .option push
+    .option norvc
     ld      a4, 0(a1)
     ld      a5, 0(a2)
     ld      t0, (Store_blocks + 8)(a0)
@@ -123,7 +124,7 @@ LEAF lantern_store_payload_status
     bne     t4, t6, 2f
     sd      t5, BlockNode_payload_status(t3)
 2:  addi    a4, a4, 1
-    j       1b
+    beq     zero, zero, 1b
 3:  sd      zero, BlockNode_payload_status(t3)  # VALID: the payload and the NOT_VALIDATED payloads it builds on
     ld      a4, BlockNode_payload_parent(t3)
     li      a6, -1
@@ -132,10 +133,12 @@ LEAF lantern_store_payload_status
     add     t3, t1, t3
     ld      t4, BlockNode_payload_status(t3)
     beq     t4, t6, 3b
-6:  li      a0, LANTERN_OK
+6:  sd      zero, 0(a3)
+    li      a0, LANTERN_OK
     ret
 8:  li      t0, LANTERN_INVALID_UNKNOWN_BLOCK
     sd      t0, 0(a3)
+    .option pop
     li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_store_payload_status

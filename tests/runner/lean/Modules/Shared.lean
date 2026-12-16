@@ -299,6 +299,7 @@ import LanternReference.Sha256Short
 import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SrClean
+import LanternReference.StorePayloadStatus
 import LanternReference.StoreSize
 import LanternReference.TrieHp
 import LanternReference.TrieKey
@@ -364,6 +365,7 @@ import LanternProofs.SeenRows
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SidecarTime.Arithmetic
 import LanternProofs.SmokeCheck
+import LanternProofs.StorePayloadStatus
 import LanternProofs.StoreSize.Arithmetic
 import LanternProofs.StoreSlotDivision
 import LanternProofs.TrieHpStores

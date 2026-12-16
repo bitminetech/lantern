@@ -89,7 +89,6 @@ END_FUNCTION lantern_store_copy
  * r8 node count, r9 nodes, rax the node.
  */
 LEAF lantern_store_payload_status
-    movq    $0, (%rcx)
     mov     (%rsi), %rsi
     mov     (%rdx), %rdx
     mov     (Store_blocks + 8)(%rdi), %r8
@@ -131,6 +130,7 @@ LEAF lantern_store_payload_status
     cmpq    $PAYLOAD_STATUS_NOT_VALIDATED, BlockNode_payload_status(%rax)
     je      3b
 6:  xor     %eax, %eax
+    mov     %rax, (%rcx)
     ret
 8:  movq    $LANTERN_INVALID_UNKNOWN_BLOCK, (%rcx)
     xor     %eax, %eax

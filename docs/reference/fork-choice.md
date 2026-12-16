@@ -1358,6 +1358,12 @@ lantern_store_payload_status(store, node, payload_status, result) -> status
 | `payload_status` | input | u64: `PAYLOAD_STATUS_VALID` or `PAYLOAD_STATUS_INVALIDATED` |
 | `result` | output | `Result` |
 
+### Caller must
+
+- Pass 8-byte-aligned pointers to non-wrapping ranges. The store is readable throughout its recorded extent, with writable payload status words on live rows. The other arguments point to 8-byte words. Keep the store separate from the inputs and the result separate from all three. The two inputs may alias.
+- The header records the extent at byte 0, the block table offset of 2224 at byte 264 and the live count at byte 272. Live rows must fit. Each row is 576 bytes on mainnet and 328 on minimal. The payload status is at byte 208 and the payload parent at byte 264. A parent is either the all-ones sentinel or a strictly earlier row.
+- For comparison with ETHLIB, supply an optimistic store that represents the pending roots and payload chains as defined by `Projection`. A pending row cannot have an already invalidated payload parent. The machine result and frame guarantees apply independently of this projection.
+
 ### Returns
 
 - `LANTERN_OK`: `result` is `LANTERN_VALID`, or `LANTERN_INVALID_UNKNOWN_BLOCK` when node is not below the node count; then the store is unchanged.
@@ -1380,12 +1386,20 @@ lantern_store_payload_status(store, node, payload_status, result) -> status
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
+- At most `20*n+32` instructions on each ISA for a live count of `n`. The inputs, store contents and traversal are public. There are no callees.
+
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_store_payload_status`, with `_` before it on macOS.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `store`, `node`, `payload_status`, `result`.
+
+### Proofs
+
+- [StorePayloadStatus.agrees](../../lean/Reference/LanternReference/StorePayloadStatus.lean) proves agreement with the optimistic roots after ETHLIB's `onValidPayload` and `onInvalidatedPayload` operations. The [vectors](../../tests/generator/store_payload_status.py) exercise both presets, including absent nodes, decided rows, branches and disconnected payload chains.
+- Registered statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_store_payload_status/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_store_payload_status/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_store_payload_status/Statement.lean) cover the result, store, frame, ABI, step bound and public traces. The [linked checker](../../tests/runner/check_store_payload_status_linked.py) binds the entry and the calls from `lantern_node_lvh` and `lantern_node_engine_read`.
+- The environment supplies mapped memory. The RISC-V model uses scalar Sail RAM. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
 
 ## Function `lantern_store_prune`
 

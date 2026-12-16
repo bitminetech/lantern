@@ -86,7 +86,6 @@ END_FUNCTION lantern_store_copy
  * x7 nodes, x8 BlockNode__mem, x9 the node.
  */
 LEAF lantern_store_payload_status
-    str     xzr, [x3]
     ldr     x4, [x1]
     ldr     x5, [x2]
     LDQ     x6, x0, Store_blocks + 8
@@ -132,7 +131,8 @@ LEAF lantern_store_payload_status
     ldr     x11, [x9, #BlockNode_payload_status]
     cmp     x11, #PAYLOAD_STATUS_NOT_VALIDATED
     b.eq    4b
-6:  RETURN_OK
+6:  str     xzr, [x3]
+    RETURN_OK
 8:  mov     x9, #LANTERN_INVALID_UNKNOWN_BLOCK
     str     x9, [x3]
     RETURN_OK
