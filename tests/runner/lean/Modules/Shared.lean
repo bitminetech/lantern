@@ -104,6 +104,7 @@ import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetAncestor
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBalanceChurnLimit
+import LanternReference.GetBaseRewardPerIncrement
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRoot
 import LanternReference.GetBlockRootAtSlot
@@ -250,6 +251,7 @@ import LanternReference.PubkeyLookup
 import LanternReference.QuorumCall
 import LanternReference.RecordRoom
 import LanternReference.RequestsRoom
+import LanternReference.RewardCall
 import LanternReference.RlpHead
 import LanternReference.RlpHeader
 import LanternReference.RlpPrefix

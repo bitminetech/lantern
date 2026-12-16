@@ -1753,11 +1753,21 @@ lantern_get_base_reward_per_increment(state, scratch, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds the reward.
-- `LANTERN_BUFFER_TOO_SMALL`: `scratch` has fewer than S(1) bytes.
+- The function returns `LANTERN_BUFFER_TOO_SMALL` if `scratch` has fewer than `32 + 8 * validator_count` bytes.
+- The function returns `LANTERN_INVALID_OVERFLOW` if the active balance sum exceeds the range of a u64.
+- Both errors leave `out` unchanged.
 
 ### Caller must
 
+- Use an Altair or later state and the corresponding preset.
+- Supply three 8-byte aligned pointers with disjoint state, scratch and output ranges. The scratch header records its capacity. Provide eight writable bytes for the result.
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
+
+### Function does
+
+- Read the total active balance for the current epoch, with a minimum of one effective balance increment.
+- On success, divide 64,000,000,000 by the integer square root of that balance, rounding down. Write the quotient to `out`.
+- Propagate a capacity or overflow error from the balance calculation before calling the square root function.
 
 ### Function never
 
@@ -1774,6 +1784,14 @@ lantern_get_base_reward_per_increment(state, scratch, out) -> status
 - Symbol: `lantern_<fork>_get_base_reward_per_increment` in the object of altair to gloas, with `_` before it on macOS; `lantern_get_base_reward_per_increment` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer: a Uint64 argument points at a u64, and a Boolean output is a u64 of 0 or 1.
 - Argument order: `state`, `scratch`, `out`.
+
+### Proofs
+
+The [reference](../../lean/Reference/LanternReference/GetBaseRewardPerIncrement.lean) uses ETHLIB to compute the total active balance and base reward per increment. The implementation calls `lantern_get_total_active_balance` with a stack destination. On success, it calls `lantern_integer_squareroot` and divides 64,000,000,000 by the positive result. The proof bounds below add to the instruction bound for total active balance.
+
+- The [x86-64 statements](../../tests/runner/lean/Registered/X86_64/lantern_get_base_reward_per_increment/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/X86_64/lantern_get_base_reward_per_increment/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with at most 669 additional instructions.
+- The [ARM64 statements](../../tests/runner/lean/Registered/ARM64/lantern_get_base_reward_per_increment/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/ARM64/lantern_get_base_reward_per_increment/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with at most 478 additional instructions.
+- The [RISC-V statements](../../tests/runner/lean/Registered/RISCV64/lantern_get_base_reward_per_increment/Statement.lean) and [proofs](../../lean/Proofs/LanternProofs/RISCV64/lantern_get_base_reward_per_increment/Equal.lean) cover `equal`, `publicTrace`, `controlTrace` and `nonVacuity` with at most 416 additional instructions.
 
 ## Function `lantern_get_base_reward`
 

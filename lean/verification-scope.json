@@ -4746,6 +4746,42 @@
           ]
         }
       },
+      "lantern_get_base_reward_per_increment": {
+        "contract": "Lantern.Reference.GetBaseRewardPerIncrement",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_base_reward_per_increment.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_base_reward_per_increment.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_base_reward_per_increment.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_base_reward_per_increment.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_base_reward_per_increment.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_base_reward_per_increment.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_base_reward_per_increment.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_base_reward_per_increment.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_base_reward_per_increment.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_base_reward_per_increment.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_base_reward_per_increment.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_base_reward_per_increment.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_base_reward_per_increment.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_base_reward_per_increment.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_base_reward_per_increment.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_base_reward_per_increment.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_base_reward_per_increment.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_base_reward_per_increment.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_base_reward_per_increment.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_base_reward_per_increment.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_base_reward_per_increment.Equal"
+          ]
+        }
+      },
       "lantern_db_find": {
         "contract": "Lantern.Reference.DbFind",
         "x86_64": {

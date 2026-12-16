@@ -87,6 +87,7 @@ import LanternModels.ARM64.lantern_get_active_validator_indicesImage
 import LanternModels.ARM64.lantern_get_ancestorImage
 import LanternModels.ARM64.lantern_get_balance_after_withdrawalsImage
 import LanternModels.ARM64.lantern_get_balance_churn_limitImage
+import LanternModels.ARM64.lantern_get_base_reward_per_incrementImage
 import LanternModels.ARM64.lantern_get_blob_parametersImage
 import LanternModels.ARM64.lantern_get_block_rootImage
 import LanternModels.ARM64.lantern_get_block_root_at_slotImage
@@ -311,6 +312,21 @@ import LanternProofs.ARM64.BalanceChurn.Return
 import LanternProofs.ARM64.BalanceChurn.Steps
 import LanternProofs.ARM64.BalanceChurn.Trace
 import LanternProofs.ARM64.BalanceChurn.Witness
+import LanternProofs.ARM64.BaseReward.Compute
+import LanternProofs.ARM64.BaseReward.Enter
+import LanternProofs.ARM64.BaseReward.Epilogue
+import LanternProofs.ARM64.BaseReward.Equal
+import LanternProofs.ARM64.BaseReward.Invoke
+import LanternProofs.ARM64.BaseReward.Load
+import LanternProofs.ARM64.BaseReward.Pre
+import LanternProofs.ARM64.BaseReward.Program
+import LanternProofs.ARM64.BaseReward.Return
+import LanternProofs.ARM64.BaseReward.Root
+import LanternProofs.ARM64.BaseReward.RootEnter
+import LanternProofs.ARM64.BaseReward.RootRun
+import LanternProofs.ARM64.BaseReward.Steps
+import LanternProofs.ARM64.BaseReward.Trace
+import LanternProofs.ARM64.BaseReward.Witness
 import LanternProofs.ARM64.BuilderPaymentQuorum.Compute
 import LanternProofs.ARM64.BuilderPaymentQuorum.Enter
 import LanternProofs.ARM64.BuilderPaymentQuorum.Epilogue
@@ -708,6 +724,7 @@ import LanternProofs.ARM64.lantern_get_active_validator_indices.Equal
 import LanternProofs.ARM64.lantern_get_ancestor.Equal
 import LanternProofs.ARM64.lantern_get_balance_after_withdrawals.Equal
 import LanternProofs.ARM64.lantern_get_balance_churn_limit.Equal
+import LanternProofs.ARM64.lantern_get_base_reward_per_increment.Equal
 import LanternProofs.ARM64.lantern_get_blob_parameters.Equal
 import LanternProofs.ARM64.lantern_get_block_root.Equal
 import LanternProofs.ARM64.lantern_get_block_root_at_slot.Equal
