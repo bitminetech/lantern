@@ -162,11 +162,12 @@ def quiet (e : Env) (i : Nat) : Event := ⟨pcAt e i, e.state.sp, [], none⟩
 def finishLog (e : Env) (a : Args) : List Event :=
   [⟨pcAt e 26,e.state.sp,[⟨true,addr a.out,8⟩],none⟩, quiet e 27, quiet e 28]
 
-private def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
+def Runs (e : Env) (m : Lantern.Reference.Memory) (a : Args) (s : State)
     (n : Nat) (log : List Event) : Prop :=
   ∃ f, DWalk e.prog e.mkEvent 0 s f log ∧ machine.returned e f ∧
     (get f 0).toNat = Status.OK ∧ HoldsU64 f.mem.read8 a.out n ∧
-    (∀ p, ¬contract.writable m a p → f.mem.read8 p = m p)
+    (∀ p, ¬contract.writable m a p → f.mem.read8 p = m p) ∧
+    f.mem = e.state.mem.write64 (addr a.out) (addr n)
 
 private theorem apartReg {k j : Nat} (lo : 18 ≤ k) (hi : k ≤ 30) (small : j < 18) :
     BitVec.ofNat 5 k ≠ BitVec.ofNat 5 j := by
@@ -227,7 +228,7 @@ private theorem finish {e : Env} {m : Lantern.Reference.Memory} {a : Args}
   have third : Fragment e c d (quiet e 27) :=
     one (s := c) (i := ⟨27,by decide⟩) ha.1 loaded' h.running pc rfl rfl
       (movZStep e.prog c 0 0) (Event.mk.injEq .. |>.mpr ⟨pc,h.sp,rfl,rfl⟩)
-  refine ⟨f,second _ _ (third _ _ done),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_,?_,?_⟩
+  refine ⟨f,second _ _ (third _ _ done),⟨⟨rfl,h.sp,?_,?_⟩,h.fp⟩,?_,?_,?_,rfl⟩
   · intro j lo up
     exact saved j (by omega) (by omega)
   · exact saved 18 (by decide) (by decide)
@@ -698,7 +699,7 @@ theorem execution (e : Env) (m : Lantern.Reference.Memory) (a : Args)
   rw [ref_eq]
   exact ⟨f,first _ _ walk,post⟩
 
-private structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
+structure Safe (e : Env) (a : Args) (l : List Event) (fuel : Nat) : Prop where
   sp : ∀ ev ∈ l, ev.low = e.state.sp
   silent : calls e l = []
   accesses : ∀ x ∈ l.flatMap Event.accesses,
@@ -770,7 +771,7 @@ private theorem safe (e : Env) (m : Lantern.Reference.Memory) (a : Args)
       rw [show 24*(k+1)+7 = 24*k+7+24 by omega]
       exact extend ((((tail.skip 24).skip 23).skip 22).query 21 40 (by decide))
 
-private theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
+theorem safety (e : Env) (m : Lantern.Reference.Memory) (a : Args) (he : Entry m a) :
     Safe e a (footprint e m a) (stepBound m a) :=
   (safe e m a he 0 a.count (by omega)).skip 0
 
@@ -792,7 +793,7 @@ theorem equal (kind : Kind) : (spec kind).Equal .arm64 stepBound machine := by
   have hs := safety e m a he
   have runOK := execution e m a he ha
   generalize footprint e m a = l at hs runOK
-  obtain ⟨t,walk,retOk,status,out,frame⟩ := runOK
+  obtain ⟨t,walk,retOk,status,out,frame,_⟩ := runOK
   refine ⟨⟨t, project e t l, l, walk, rfl⟩, ?_⟩
   intro f run ex
   obtain ⟨trace, hw, rfl⟩ := ex
@@ -807,8 +808,8 @@ theorem equal (kind : Kind) : (spec kind).Equal .arm64 stepBound machine := by
   · exact Nat.le_of_eq (stackUse_eq_zero_of_sp e _ hs.sp)
 
 
-private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
-    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+theorem sameLogAt {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (baseEq : e₁.base = e₂.base) (spEq : e₁.state.sp = e₂.state.sp)
     (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
     footprint e₁ m₁ a = footprint e₂ m₂ a := by
 
@@ -837,13 +838,20 @@ private theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory}
   have aux (k d : Nat) (fit : d+k ≤ a.count) :
       scan e₁ m₁ a d k = scan e₂ m₂ a d k := by
     induction k generalizing d with
-    | zero => simp [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1]
+    | zero => simp [scan,readLog,quiet,finishLog,pcAt,baseEq,spEq]
     | succ k ih =>
       have same := ih (d+1) (by omega)
       have eq := agree d (by omega)
-      simp only [scan,readLog,quiet,finishLog,pcAt,hp.1,hp.2.2.2.2.2.1,eq,same]
+      simp only [scan,readLog,quiet,finishLog,pcAt,baseEq,spEq,eq,same]
   have all := aux a.count 0 (by omega)
-  simp only [footprint,all,quiet,pcAt,hp.1,hp.2.2.2.2.2.1]
+  simp only [footprint,all,quiet,pcAt,baseEq,spEq]
+
+
+theorem sameLog {e₁ e₂ : Env} {m₁ m₂ : Lantern.Reference.Memory} {a : Args}
+    (he : Entry m₁ a) (hp : SamePublic e₁ e₂)
+    (hm : ∀ p, contract.readable m₁ a p → ¬contract.secret m₁ a p → m₁ p = m₂ p) :
+    footprint e₁ m₁ a = footprint e₂ m₂ a :=
+  sameLogAt he hp.1 hp.2.2.2.2.2.1 hm
 
 theorem publicTrace : contract.PublicTrace (machine) := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ run₁ run₂ he₁ he₂ ha₁ ha₂ hp hm ex₁ ex₂
