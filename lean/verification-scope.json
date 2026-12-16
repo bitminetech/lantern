@@ -2198,6 +2198,7 @@
           "machine": "Lantern.X86_64.lantern_get_blob_parameters.machine",
           "public_trace": "Lantern.X86_64.lantern_get_blob_parameters.publicTrace",
           "non_vacuity": "Lantern.X86_64.lantern_get_blob_parameters.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_blob_parameters.controlTrace",
           "modules": [
             "LanternProofs.X86_64.lantern_get_blob_parameters.Equal"
           ]
@@ -2208,6 +2209,7 @@
           "machine": "Lantern.ARM64.lantern_get_blob_parameters.machine",
           "public_trace": "Lantern.ARM64.lantern_get_blob_parameters.publicTrace",
           "non_vacuity": "Lantern.ARM64.lantern_get_blob_parameters.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_blob_parameters.controlTrace",
           "modules": [
             "LanternProofs.ARM64.lantern_get_blob_parameters.Equal"
           ]
@@ -2218,6 +2220,7 @@
           "machine": "Lantern.RISCV64.lantern_get_blob_parameters.machine",
           "public_trace": "Lantern.RISCV64.lantern_get_blob_parameters.publicTrace",
           "non_vacuity": "Lantern.RISCV64.lantern_get_blob_parameters.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_blob_parameters.controlTrace",
           "modules": [
             "LanternProofs.RISCV64.lantern_get_blob_parameters.Equal"
           ]

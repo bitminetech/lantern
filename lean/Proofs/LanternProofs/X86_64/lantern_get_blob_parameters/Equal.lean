@@ -438,13 +438,13 @@ private theorem step_ret (s : Cpu) (hlive : s.ms = none)
 
 /-! ### Traces, Execution & Observation -/
 
-private def epilogueTrace (e : Contract.Env) (off : Nat) : List (Val × Instr) :=
+def epilogueTrace (e : Contract.Env) (off : Nat) : List (Val × Instr) :=
   [(e.base + BitVec.ofNat 64 off, i46),
    (e.base + BitVec.ofNat 64 (off + 3), i49),
    (e.base + BitVec.ofNat 64 (off + 7), i53),
    (e.base + BitVec.ofNat 64 (off + 9), i55)]
 
-private def loopTrace (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env) :
+def loopTrace (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env) :
     Nat → List (Val × Instr)
   | 0 =>
     [(e.base + 10#64, i10), (e.base + 13#64, i13), (e.base + 56#64, i56),
@@ -460,7 +460,7 @@ private def loopTrace (m : Lantern.Reference.Memory) (a : Args) (e : Contract.En
        (e.base + 18#64, i18), (e.base + 21#64, i21), (e.base + 25#64, i25),
        (e.base + 33#64, i33), (e.base + 36#64, i36)] ++ loopTrace m a e k
 
-private def runTrace (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env) :
+def runTrace (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env) :
     List (Val × Instr) :=
   [(e.base, i0), (e.base + 3#64, i3)] ++ loopTrace m a e (blobScheduleCount m a.config)
 
@@ -480,11 +480,11 @@ private theorem runTrace_length (m : Lantern.Reference.Memory) (a : Args) (e : C
   unfold runTrace stepBound blobScheduleMax at *
   simp; omega
 
-private noncomputable def filtAddr (e : Contract.Env) (acc : DataAccess) : List Val :=
+noncomputable def filtAddr (e : Contract.Env) (acc : DataAccess) : List Val :=
   (DataAccess.addresses acc).filter fun p =>
     !(decide (Contract.stack e p)) && !(decide (Contract.code e p))
 
-private noncomputable def loopReads (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env) :
+noncomputable def loopReads (m : Lantern.Reference.Memory) (a : Args) (e : Contract.Env) :
     Nat → List Val
   | 0 =>
     filtAddr e ⟨false, addr (a.config + electraForkEpochOffset), 8⟩ ++
@@ -550,7 +550,8 @@ private theorem rstep {fetch : Cpu → Option Instr} {s : Cpu} {pc : Val} {i : I
     X86_64.Run fetch s ((pc, i) :: tr) f := by
   rw [← hrip]; exact X86_64.Run.step hlive hfetch hrest
 
-private theorem epilogue_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem epilogue_eval (e viewer : Contract.Env) (incl : ∀ p, Contract.stack e p → Contract.stack viewer p)
+    (m : Lantern.Reference.Memory) (a : Args)
     (off : Nat) (hoff : off = 46 ∨ off = 67)
     (himg : HasImage e) (hfit_o : Fits a.out 16)
     (hdataApart : ∀ p, spec.writable m a p → ¬Contract.code e p)
@@ -574,9 +575,9 @@ private theorem epilogue_eval (e : Contract.Env) (m : Lantern.Reference.Memory) 
       HoldsU64 f.mem.read a.out v0 ∧
       HoldsU64 f.mem.read (a.out + 8) v1 ∧
       (∀ p, ¬Within a.out 16 p → f.mem.read p = m p) ∧
-      dataBytes e false (observe s ((epilogueTrace e off).map Prod.snd)) = [] ∧
-      dataBytes e true (observe s ((epilogueTrace e off).map Prod.snd)) =
-        filtAddr e ⟨true, addr a.out, 8⟩ ++ filtAddr e ⟨true, addr (a.out + 8), 8⟩ ∧
+      dataBytes viewer false (observe s ((epilogueTrace e off).map Prod.snd)) = [] ∧
+      dataBytes viewer true (observe s ((epilogueTrace e off).map Prod.snd)) =
+        filtAddr viewer ⟨true, addr a.out, 8⟩ ++ filtAddr viewer ⟨true, addr (a.out + 8), 8⟩ ∧
       calls e (observe s ((epilogueTrace e off).map Prod.snd)) = [] ∧
       (∀ x ∈ observe s ((epilogueTrace e off).map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
       Returned e f := by
@@ -692,7 +693,6 @@ private theorem epilogue_eval (e : Contract.Env) (m : Lantern.Reference.Memory) 
     exact hmem_m p
   · simp only [epilogueTrace, List.map_cons, List.map_nil]
     have hobs : observe s [i46, i49, i53, i55] = [(s, i46), (s1, i49), (s2, i53), (s3, i55)] := rfl
-    have hret := ret_accesses_filtered e s3 i55 rfl hbound_ge8 hbound_lt hrsp3
     have h46 : accessOf i46 s = [⟨true, addr a.out, 8⟩] := by
       simp [accessOf, dataAccesses, operandAccess, i46, Ea.addr, Ea.offset, hrdx]
     have h49 : accessOf i49 s1 = [⟨true, addr (a.out + 8), 8⟩] := by
@@ -700,7 +700,19 @@ private theorem epilogue_eval (e : Contract.Env) (m : Lantern.Reference.Memory) 
     have h53 : accessOf i53 s2 = [] := by
       simp [accessOf, dataAccesses, operandAccess, i53]
     rw [hobs]
-    simpa [dataBytes, accessList, h46, h49, h53] using hret.1
+    have h55 : accessOf i55 s3 = [⟨false,s3.regs.get .rsp,8⟩] := rfl
+    simp only [dataBytes,accessList,List.flatMap_cons,List.flatMap_nil,List.append_nil,h46,h49,h53,h55,
+      List.filter_cons,beq_self_eq_true,↓reduceIte,List.filter_nil,DataAccess.addresses,List.filter_eq_nil_iff,
+      List.mem_map,List.mem_range,List.cons_append,List.nil_append,show (true == false) = false from rfl,
+      Bool.false_eq_true]
+    rintro p ⟨j,hj,rfl⟩
+    have stk : Contract.stack e (s3.regs.get .rsp + BitVec.ofNat 64 j) := by
+      unfold Contract.stack Contract.stackLow
+      rw [hrsp3]
+      have h1 := hrsp_fit.1; have h2 := hrsp_fit.2
+      have hsp_lt : (e.cpu.regs.get .rsp).toNat < 2 ^ 64 := (e.cpu.regs.get .rsp).isLt
+      bv_omega
+    simp [incl _ stk]
   · simp only [epilogueTrace, List.map_cons, List.map_nil]
     have hobs : observe s [i46, i49, i53, i55] = [(s, i46), (s1, i49), (s2, i53), (s3, i55)] := rfl
     have h46 : accessOf i46 s = [⟨true, addr a.out, 8⟩] := by
@@ -738,7 +750,8 @@ private theorem epilogue_eval (e : Contract.Env) (m : Lantern.Reference.Memory) 
       exact hsaved g hg
     · rw [hdf4, hdf3, hdf2, hdf1, hdf]
 
-private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+private theorem loop_eval (e viewer : Contract.Env) (incl : ∀ p, Contract.stack e p → Contract.stack viewer p)
+    (m : Lantern.Reference.Memory) (a : Args)
     (himg : HasImage e)
     (hfit_c : Fits a.config configSize) (hfit_o : Fits a.out 16)
     (hdataApart : ∀ p, spec.writable m a p → ¬Contract.code e p)
@@ -765,9 +778,9 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         HoldsU64 f.mem.read a.out (scanSchedule m a.config (u64At m a.epoch) k).1 ∧
         HoldsU64 f.mem.read (a.out + 8) (scanSchedule m a.config (u64At m a.epoch) k).2 ∧
         (∀ p, ¬Within a.out 16 p → f.mem.read p = m p) ∧
-        dataBytes e false (observe s ((loopTrace m a e k).map Prod.snd)) = loopReads m a e k ∧
-        dataBytes e true (observe s ((loopTrace m a e k).map Prod.snd)) =
-          filtAddr e ⟨true, addr a.out, 8⟩ ++ filtAddr e ⟨true, addr (a.out + 8), 8⟩ ∧
+        dataBytes viewer false (observe s ((loopTrace m a e k).map Prod.snd)) = loopReads m a viewer k ∧
+        dataBytes viewer true (observe s ((loopTrace m a e k).map Prod.snd)) =
+          filtAddr viewer ⟨true, addr a.out, 8⟩ ++ filtAddr viewer ⟨true, addr (a.out + 8), 8⟩ ∧
         calls e (observe s ((loopTrace m a e k).map Prod.snd)) = [] ∧
         (∀ x ∈ observe s ((loopTrace m a e k).map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
         Returned e f
@@ -831,7 +844,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       rw [hreg4 g hg8, hreg3 g hg9, hreg2 g, hreg1 g]
       exact hsaved g hg
     obtain ⟨f, hrun_ep, hcl_ep, hrax_f, ho0_f, ho8_f, hunc_f, hdr_ep, hdw_ep, hca_ep, hst_ep, hret_f⟩ :=
-      epilogue_eval e m a 67 (Or.inr rfl) himg hfit_o hdataApart hretCan hrsp_fit hbound_ge8 hbound_lt hst_apart
+      epilogue_eval e viewer incl m a 67 (Or.inr rfl) himg hfit_o hdataApart hretCan hrsp_fit hbound_ge8 hbound_lt hst_apart
         s4 _ _ (GetBlobParameters.u64At_lt m _) (GetBlobParameters.u64At_lt m _) hl4 hrip4 hm4_eq (by rw [hdf4, hdf3, hdf2, hdf1, hdf])
         hrdx4 hr9_4 hr8_4' hrsp4 hsaved4 hload4 hm4_m
     refine ⟨f, ?_, ?_, hrax_f, ho0_f, ho8_f, hunc_f, ?_, ?_, ?_, ?_, hret_f⟩
@@ -1006,7 +1019,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
         rw [hreg9 g hg8, hreg8 g]
         exact hsaved7 g hg
       obtain ⟨f, hrun_ep, hcl_ep, hrax_f, ho0_f, ho8_f, hunc_f, hdr_ep, hdw_ep, hca_ep, hst_ep, hret_f⟩ :=
-        epilogue_eval e m a 46 (Or.inl rfl) himg hfit_o hdataApart hretCan hrsp_fit hbound_ge8 hbound_lt hst_apart
+        epilogue_eval e viewer incl m a 46 (Or.inl rfl) himg hfit_o hdataApart hretCan hrsp_fit hbound_ge8 hbound_lt hst_apart
           s9 _ _ (GetBlobParameters.u64At_lt m _) (GetBlobParameters.u64At_lt m _) hl9 hrip9 hm9_eq (by rw [hdf9, hdf8, hdf7_val])
           hrdx9 hr9_9_val hr8_9_val hrsp9 hsaved9 hload9 hm9_m
       have hscan : scanSchedule m a.config (u64At m a.epoch) (k + 1) =
@@ -1077,7 +1090,7 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
       have hload8 : bytesLoaded bytes0 e.base s8.mem := by rw [hm8, hmem7]; exact hload
       have hm8_m : ∀ p, s8.mem.read p = m p := by intro p; rw [hm8, hmem7]; exact hm p
       obtain ⟨f, hrun_rec, hcl_rec, hrax_f, ho0_f, ho8_f, hunc_f, hdr_rec, hdw_rec, hca_rec, hst_rec, hret_f⟩ :=
-        loop_eval e m a himg hfit_c hfit_o hdataApart hretCan hrsp_fit hbound_ge8 hbound_lt hst_apart
+        loop_eval e viewer incl m a himg hfit_c hfit_o hdataApart hretCan hrsp_fit hbound_ge8 hbound_lt hst_apart
           k (by omega) s8 hl8 hrip8 hm8_eq hdf8_val hrax8 hrsi8 hrdx8 hrcx8 hrsp8 hsaved8 hload8 hm8_m
       have hscan : scanSchedule m a.config (u64At m a.epoch) (k + 1) =
           scanSchedule m a.config (u64At m a.epoch) k := by
@@ -1125,19 +1138,24 @@ private theorem loop_eval (e : Contract.Env) (m : Lantern.Reference.Memory) (a :
           · exact hrsp7
         · exact hst_rec x hpost
 
-private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+theorem evalIn (e viewer : Contract.Env) (incl : ∀ p, Contract.stack e p → Contract.stack viewer p)
+    (m : Lantern.Reference.Memory) (a : Args)
     (hent : spec.entry m a) (himg : HasImage e)
     (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
     (hbound : e.bound = spec.stackBound .x86_64 m a) :
     ∃ f, Run e.fetch e.cpu (runTrace m a e) f ∧ closes 0 (runTrace m a e) = true ∧
-      spec.Guarantees .x86_64 stepBound (stack e) m a (project e f (runTrace m a e)) ∧
+        (f.regs.get .rax).toNat = Status.OK ∧
+        HoldsU64 f.mem.read a.out (scanSchedule m a.config (u64At m a.epoch) (blobScheduleCount m a.config)).1 ∧
+        HoldsU64 f.mem.read (a.out + 8) (scanSchedule m a.config (u64At m a.epoch) (blobScheduleCount m a.config)).2 ∧
+        (∀ p, ¬Within a.out 16 p → f.mem.read p = m p) ∧
+      (∀ x ∈ observe e.cpu ((runTrace m a e).map Prod.snd), x.1.regs.get .rsp = e.cpu.regs.get .rsp) ∧
       Returned e f ∧
-      dataBytes e false (observe e.cpu ((runTrace m a e).map Prod.snd)) =
-        filtAddr e ⟨false, addr a.epoch, 8⟩ ++
-        filtAddr e ⟨false, addr (a.config + blobScheduleCountOffset), 8⟩ ++
-        loopReads m a e (blobScheduleCount m a.config) ∧
-      dataBytes e true (observe e.cpu ((runTrace m a e).map Prod.snd)) =
-        filtAddr e ⟨true, addr a.out, 8⟩ ++ filtAddr e ⟨true, addr (a.out + 8), 8⟩ ∧
+      dataBytes viewer false (observe e.cpu ((runTrace m a e).map Prod.snd)) =
+        filtAddr viewer ⟨false, addr a.epoch, 8⟩ ++
+        filtAddr viewer ⟨false, addr (a.config + blobScheduleCountOffset), 8⟩ ++
+        loopReads m a viewer (blobScheduleCount m a.config) ∧
+      dataBytes viewer true (observe e.cpu ((runTrace m a e).map Prod.snd)) =
+        filtAddr viewer ⟨true, addr a.out, 8⟩ ++ filtAddr viewer ⟨true, addr (a.out + 8), 8⟩ ∧
       calls e (observe e.cpu ((runTrace m a e).map Prod.snd)) = [] := by
   obtain ⟨_, hfit_e, _, hfit_c, _, hfit_o, _, _, hcnt, hasc⟩ := hent
   have ⟨_hts, hoff, hfetch, hload_prop, _hvalid⟩ := himg
@@ -1183,21 +1201,21 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
       rcases hg with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     rw [hreg2 g hne.2, hreg1 g hne.1]
   obtain ⟨f, hrun_lp, hcl_lp, hrax_f, ho0_f, ho8_f, hunc_f, hdr_lp, hdw_lp, hca_lp, hst_lp, hret_f⟩ :=
-    loop_eval e m a himg hfit_c hfit_o hadm.dataApart hadm.returnCanonical hadm.stackFits hbound_ge8 hbound_lt hadm.stackApart
+    loop_eval e viewer incl m a himg hfit_c hfit_o hadm.dataApart hadm.returnCanonical hadm.stackFits hbound_ge8 hbound_lt hadm.stackApart
       (blobScheduleCount m a.config) hcnt s2 hl2 hrip2 (by rw [hm2, hm1]) (by rw [hdf2, hdf1, hadm.direction])
       hrax2 hrsi2 hrdx2 hrcx2_val hrsp2 hsaved2 (by rw [hm2, hm1]; exact hload) (by intro p; rw [hm2, hm1]; exact hadm.memory p)
   have hfold2 : List.foldl (fun st i => X86.step i st) e.cpu [i0, i3] = s2 := rfl
   have hobs2 : observe e.cpu [i0, i3] = [(e.cpu, i0), (s1, i3)] := rfl
-  have hdr_tot : dataBytes e false (observe e.cpu ((runTrace m a e).map Prod.snd)) =
-      filtAddr e ⟨false, addr a.epoch, 8⟩ ++
-      filtAddr e ⟨false, addr (a.config + blobScheduleCountOffset), 8⟩ ++
-      loopReads m a e (blobScheduleCount m a.config) := by
+  have hdr_tot : dataBytes viewer false (observe e.cpu ((runTrace m a e).map Prod.snd)) =
+      filtAddr viewer ⟨false, addr a.epoch, 8⟩ ++
+      filtAddr viewer ⟨false, addr (a.config + blobScheduleCountOffset), 8⟩ ++
+      loopReads m a viewer (blobScheduleCount m a.config) := by
     simp only [runTrace, List.map_append, List.map_cons, List.map_nil]
     rw [observe_append, hfold2, hobs2, dataBytes_append, hdr_lp]
     simp [dataBytes, accessList, accessOf, dataAccesses, operandAccess, i0, i3,
       Ea.addr, Ea.offset, hrdi, hrsi1, haddr_cnt, filtAddr, List.append_assoc]
-  have hdw_tot : dataBytes e true (observe e.cpu ((runTrace m a e).map Prod.snd)) =
-      filtAddr e ⟨true, addr a.out, 8⟩ ++ filtAddr e ⟨true, addr (a.out + 8), 8⟩ := by
+  have hdw_tot : dataBytes viewer true (observe e.cpu ((runTrace m a e).map Prod.snd)) =
+      filtAddr viewer ⟨true, addr a.out, 8⟩ ++ filtAddr viewer ⟨true, addr (a.out + 8), 8⟩ := by
     simp only [runTrace, List.map_append, List.map_cons, List.map_nil]
     rw [observe_append, hfold2, hobs2, dataBytes_append, hdw_lp]
     simp [dataBytes, accessList, accessOf, dataAccesses, operandAccess, i0, i3]
@@ -1207,11 +1225,40 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
     have hfold : List.foldl (fun st i => X86.step i st) e.cpu [i0, i3] = s2 := rfl
     rw [hfold, hca_lp]
     simp [observe, calls, callName, i0, i3]
-  refine ⟨f, ?_, ?_, ?_, hret_f, hdr_tot, hdw_tot, hca_tot⟩
+  refine ⟨f, ?_, ?_, hrax_f,ho0_f,ho8_f,hunc_f,?_, hret_f, hdr_tot, hdw_tot, hca_tot⟩
   · dsimp only [runTrace, List.cons_append, List.nil_append]
     exact rstep hadm.live hrip0' hf0 (rstep hl1 hrip1 hf3 hrun_lp)
   · simp only [runTrace, List.cons_append, List.nil_append]
     simpa [closes, isReturn, isCall, i0, i3] using hcl_lp
+
+  · intro x hx
+    simp only [runTrace,List.map_append,List.map_cons,List.map_nil] at hx
+    rw [observe_append,hfold2,hobs2] at hx
+    rcases List.mem_append.mp hx with pre|post
+    · simp only [List.mem_cons,List.not_mem_nil,or_false] at pre
+      rcases pre with rfl|rfl
+      · rfl
+      · exact hreg1 .rsp (by decide)
+    · exact hst_lp _ post
+
+theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : Args)
+    (hent : spec.entry m a) (himg : HasImage e)
+    (hadm : Admissible (argsList a) (spec.readable m a) (spec.writable m a) e m)
+    (hbound : e.bound = spec.stackBound .x86_64 m a) :
+    ∃ f, Run e.fetch e.cpu (runTrace m a e) f ∧ closes 0 (runTrace m a e) = true ∧
+      spec.Guarantees .x86_64 stepBound (stack e) m a (project e f (runTrace m a e)) ∧
+      Returned e f ∧
+      dataBytes e false (observe e.cpu ((runTrace m a e).map Prod.snd)) =
+        filtAddr e ⟨false, addr a.epoch, 8⟩ ++
+        filtAddr e ⟨false, addr (a.config + blobScheduleCountOffset), 8⟩ ++
+        loopReads m a e (blobScheduleCount m a.config) ∧
+      dataBytes e true (observe e.cpu ((runTrace m a e).map Prod.snd)) =
+        filtAddr e ⟨true, addr a.out, 8⟩ ++ filtAddr e ⟨true, addr (a.out + 8), 8⟩ ∧
+      calls e (observe e.cpu ((runTrace m a e).map Prod.snd)) = [] := by
+  have ⟨_,hfit_e,_,hfit_c,_,hfit_o,_,_,hcnt,hasc⟩ := hent
+  obtain ⟨f,run,cl,hrax_f,ho0_f,ho8_f,hunc_f,stk,ret,hdr_tot,hdw_tot,hca_tot⟩ :=
+    evalIn e e (fun _ h => h) m a hent himg hadm hbound
+  refine ⟨f,run,cl,?_,ret,hdr_tot,hdw_tot,hca_tot⟩
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · dsimp only [project]
       change GetBlobParameters.result m a (f.regs.get .rax).toNat f.mem.read
@@ -1269,15 +1316,8 @@ private theorem eval_fn (e : Contract.Env) (m : Lantern.Reference.Memory) (a : A
     · dsimp only [project]
       change stackUse e (observe e.cpu ((runTrace m a e).map Prod.snd)) ≤ 8
       refine stackUse_le_of_all e _ 8 fun x hmem_obs => ?_
-      simp only [runTrace, List.map_append, List.map_cons, List.map_nil] at hmem_obs
-      rw [observe_append] at hmem_obs
-      have hsp_mem : (e.cpu.regs.get .rsp + 8 - e.cpu.regs.get .rsp).toNat ≤ 8 := by bv_omega
-      rcases List.mem_append.mp hmem_obs with hpre | hpost
-      · simp only [observe_cons, observe_nil, List.mem_cons, List.not_mem_nil, or_false] at hpre
-        rcases hpre with rfl | rfl
-        · exact hsp_mem
-        · rw [hreg1 .rsp (by decide)]; exact hsp_mem
-      · rw [hst_lp x hpost]; exact hsp_mem
+      rw [stk _ hmem_obs]
+      bv_omega
     · exact runTrace_length m a e hcnt
     · rfl
 
@@ -1333,6 +1373,65 @@ private theorem u64At_eq_of_within {m₁ m₂ : Lantern.Reference.Memory} {base 
   change base ≤ (BitVec.ofNat 64 (a + j)).toNat ∧ (BitVec.ofNat 64 (a + j)).toNat < base + n
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   omega
+
+def controlExecution (e : Contract.Env) (f : Cpu) (pcs : List Val) : Prop :=
+  ∃ tr, Run e.fetch e.cpu tr f ∧ closes 0 tr = true ∧ pcs = tr.map Prod.fst
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      spec.entry m a → spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, spec.readable m a p → ¬spec.secret m a p → m p = n p) →
+      controlExecution e f xs → controlExecution d g ys → xs = ys := by
+  intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2 ⟨hfix1, hadm1, hb1⟩ ⟨hfix2, hadm2, hb2⟩
+    hpub hnonsec ⟨tr₁, hrun₁, hcl₁, hproj₁⟩ ⟨tr₂, hrun₂, hcl₂, hproj₂⟩
+  subst r₁ r₂
+  obtain ⟨f₁', hrun₁', hcl₁', _, _, hdr₁, hdw₁, hca₁⟩ := eval_fn e₁ m₁ a hent1 hfix1 hadm1 hb1
+  obtain ⟨f₂', hrun₂', hcl₂', _, _, hdr₂, hdw₂, hca₂⟩ := eval_fn e₂ m₂ a hent2 hfix2 hadm2 hb2
+  obtain ⟨rfl, rfl⟩ := closes_unique hrun₁ hcl₁ hrun₁' hcl₁'
+  obtain ⟨rfl, rfl⟩ := closes_unique hrun₂ hcl₂ hrun₂' hcl₂'
+  have hm_eq : ∀ p, spec.readable m₁ a p → m₁ p = m₂ p := fun p hp => hnonsec p hp (fun hc => hc)
+  have hfit_e := hent1.2.1
+  have hfit_c := hent1.2.2.2.1
+  have hep_eq : u64At m₁ a.epoch = u64At m₂ a.epoch :=
+    u64At_eq_of_within hfit_e ⟨Nat.le_refl _, Nat.le_refl _⟩ fun p hp => hm_eq p (Or.inl hp)
+  have hcnt_eq : blobScheduleCount m₁ a.config = blobScheduleCount m₂ a.config :=
+    u64At_eq_of_within hfit_c
+      ⟨by unfold blobScheduleCountOffset; omega, by unfold blobScheduleCountOffset configSize; omega⟩
+      fun p hp => hm_eq p (Or.inr hp)
+  have hbase : e₁.base = e₂.base := hpub.1
+  have hentry_eq : ∀ i, i < blobScheduleCount m₁ a.config →
+      blobEntryEpoch m₁ a.config i = blobEntryEpoch m₂ a.config i := fun i hi => by
+    have hcnt1 := hent1.2.2.2.2.2.2.2.2.1
+    exact u64At_eq_of_within hfit_c
+      ⟨by unfold blobScheduleOffset; omega,
+       by unfold blobScheduleOffset blobScheduleMax configSize at *; omega⟩
+      fun p hp => hm_eq p (Or.inr hp)
+  have hloop_eq : ∀ k, k ≤ blobScheduleCount m₁ a.config →
+      loopTrace m₁ a e₁ k = loopTrace m₂ a e₂ k ∧
+      loopReads m₁ a e₁ k = loopReads m₂ a e₂ k := by
+    intro k
+    induction k with
+    | zero =>
+      intro _
+      refine ⟨?_, ?_⟩
+      · simp [loopTrace, epilogueTrace, hbase]
+      · simp [loopReads, same_filtAddr hpub]
+    | succ k ihk =>
+      intro hk
+      have ih := ihk (by omega)
+      have he_k := hentry_eq k hk
+      simp only [loopTrace, loopReads, hep_eq, he_k, hbase, same_filtAddr hpub]
+      split
+      · simp [epilogueTrace, hbase]
+      · rw [ih.1, ih.2]; exact ⟨rfl, rfl⟩
+  have hlt := hloop_eq (blobScheduleCount m₁ a.config) (Nat.le_refl _)
+  have htr_eq : runTrace m₁ a e₁ = runTrace m₂ a e₂ := by
+    unfold runTrace
+    rw [hcnt_eq] at hlt ⊢
+    rw [hbase, hlt.1]
+  rw [htr_eq]
 
 theorem publicTrace : spec.PublicTrace machine := by
   intro e₁ e₂ m₁ m₂ a f₁ f₂ r₁ r₂ hent1 hent2 ⟨hfix1, hadm1, hb1⟩ ⟨hfix2, hadm2, hb2⟩
@@ -1486,5 +1585,14 @@ theorem publicTrace :
 theorem nonVacuity :
     ∃ e m a, Lantern.Reference.GetBlobParameters.spec.entry m a ∧ machine.admissible e m a :=
   Lantern.Proofs.X86_64.lantern_get_blob_parameters.nonVacuity
+
+theorem controlTrace :
+    ∀ (e d : machine.Env) (m n : Lantern.Reference.Memory) (a : Lantern.Reference.GetBlobParameters.Args)
+      (f g : machine.Final) (xs ys : List Lantern.Reference.Address),
+      Lantern.Reference.GetBlobParameters.spec.entry m a → Lantern.Reference.GetBlobParameters.spec.entry n a →
+      machine.admissible e m a → machine.admissible d n a → machine.samePublic e d →
+      (∀ p, Lantern.Reference.GetBlobParameters.spec.readable m a p → ¬Lantern.Reference.GetBlobParameters.spec.secret m a p → m p = n p) →
+      Lantern.Proofs.X86_64.lantern_get_blob_parameters.controlExecution e f xs → Lantern.Proofs.X86_64.lantern_get_blob_parameters.controlExecution d g ys → xs = ys :=
+  Lantern.Proofs.X86_64.lantern_get_blob_parameters.controlTrace
 
 end Lantern.X86_64.lantern_get_blob_parameters
