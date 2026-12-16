@@ -4083,7 +4083,7 @@ lantern_compute_ptc(state, slot, cache, scratch, out) -> status
 
 ## Function `lantern_get_ptc`
 
-The payload timeliness committee of a slot from state.ptc_window.
+Look up the payload timeliness committee for a slot in `state.ptc_window`.
 
 ### Signature
 
@@ -4109,14 +4109,25 @@ lantern_get_ptc(state, slot, config, out) -> status
 
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 
+- All arguments point to 8-byte-aligned ranges that fit in the address space. Supply readable state through the end of the window, a readable slot word and readable config through the Gloas fork epoch. The output spans 8 × PTC_SIZE writable bytes disjoint from the inputs.
+
+### Function does
+
+- Reject a slot before the fork or outside the three-epoch window. At genesis the current epoch occupies the middle third of the window.
+- Copy all validator indices in order on success. Leave the output unchanged on error.
+
 ### Function never
 
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
+### Effects
+
+- Only the output committee can change. The pointer arguments, slots and fork epoch determine the read addresses and branch decisions. All inputs are public.
+
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
@@ -4124,6 +4135,24 @@ lantern_get_ptc(state, slot, config, out) -> status
 - Symbol: `lantern_<fork>_get_ptc` in the object of gloas, with `_` before it on macOS; `lantern_get_ptc` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `slot`, `config`, `out`.
+
+### Reference
+
+[GetPtc](../../lean/Reference/LanternReference/GetPtc.lean) proves agreement with [ETHLIB getPtc](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/PayloadTimeliness.lean#L174) for every represented Gloas state and config on both presets.
+
+### Proofs
+
+- `equal` proves the status, each output word, memory frame, return ABI, stack use and step bound. `publicTrace` and `controlTrace` compare observations and executed instruction paths for equal public inputs. `nonVacuity` supplies an admissible machine and entry.
+- Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_get_ptc/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_get_ptc/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_get_ptc/Statement.lean).
+- The [linked check](../../tests/runner/check_get_ptc_linked.py) checks both presets and the argument setup, call destination and continuation in `lantern_validate_payload_attestation_message_gossip`. The leaf has no callees. RISC-V uses a common address displacement into Sail RAM.
+
+### Test vectors
+
+[The generator](../../tests/generator/get_ptc.py) covers every window position, genesis, fork boundaries and slots near the u64 limit. [ETHLIB replay](../../tests/runner/get_ptc_reference.sh) checks both presets. The [mapped harness](../../tests/runner/get_ptc.c) checks every output word, status, canaries and ABI with read-only inputs at both page edges and an interior offset.
+
+### Performance
+
+Inlining the window calculation and copy removes two calls and the stack frame. The cost is a separate implementation of the position check and the copy loop. On Linux x86-64 mainnet, pinned to logical CPU 12 of an AMD EPYC 4345P, the previous and new linked bodies took 22.78 and 21.49 ns per successful 4096-byte lookup, 2.65 and 1.33 ns per window rejection, and 2.66 and 1.33 ns per pre-fork rejection. These are medians of ten alternating pairs of 100,000 calls after one warm-up pair. Each new sample was faster than all previous-body samples for its case. The timings cover this processor and workload only.
 
 ## Function `lantern_get_indexed_payload_attestation`
 

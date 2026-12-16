@@ -119,6 +119,7 @@ import LanternModels.RISCV64.lantern_get_pending_balance_to_withdrawImage
 import LanternModels.RISCV64.lantern_get_pending_balance_to_withdraw_for_builderImage
 import LanternModels.RISCV64.lantern_get_previous_epochImage
 import LanternModels.RISCV64.lantern_get_proposer_rewardImage
+import LanternModels.RISCV64.lantern_get_ptcImage
 import LanternModels.RISCV64.lantern_get_randao_mixImage
 import LanternModels.RISCV64.lantern_get_seedImage
 import LanternModels.RISCV64.lantern_get_set_bit_countImage
@@ -1372,6 +1373,9 @@ import LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw.Equal
 import LanternProofs.RISCV64.lantern_get_pending_balance_to_withdraw_for_builder.Equal
 import LanternProofs.RISCV64.lantern_get_previous_epoch.Equal
 import LanternProofs.RISCV64.lantern_get_proposer_reward.Equal
+import LanternProofs.RISCV64.lantern_get_ptc.Equal
+import LanternProofs.RISCV64.lantern_get_ptc.Program
+import LanternProofs.RISCV64.lantern_get_ptc.Replay
 import LanternProofs.RISCV64.lantern_get_randao_mix.Equal
 import LanternProofs.RISCV64.lantern_get_seed.Equal
 import LanternProofs.RISCV64.lantern_get_seed.Linked

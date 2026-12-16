@@ -137,6 +137,7 @@ import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetPendingBalanceToWithdrawForBuilder
 import LanternReference.GetPreviousEpoch
 import LanternReference.GetProposerReward
+import LanternReference.GetPtc
 import LanternReference.GetRandaoMix
 import LanternReference.GetSeed
 import LanternReference.GetSetBitCount
@@ -345,6 +346,7 @@ import LanternProofs.ExecutionEnabled
 import LanternProofs.GenesisSize.Arithmetic
 import LanternProofs.GenesisSize.Public
 import LanternProofs.GetCheckpointBlock
+import LanternProofs.GetPtc
 import LanternProofs.MergeTransitionBlock
 import LanternProofs.MetricsObserve.Linked
 import LanternProofs.MetricsObserve.WitnessBytes

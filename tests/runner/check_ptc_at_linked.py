@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the Gloas PTC window lookup and all seven caller workspaces."""
+"""Bind the Gloas PTC window lookup and six caller workspaces and exclude the inlined accessor."""
 import argparse
 from functools import cache
 import hashlib
@@ -125,6 +125,9 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     start = address(caller)
                     text = read(start, obj.functions[caller].size)
                     positions = slot.decoded_calls(isa, text, start, leaf)
+                    if caller == "lantern_get_ptc":
+                        ac.require(not positions, f"{path}: unexpected PTC call in inlined accessor")
+                        continue
                     ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
                     for off in sorted(positions):
                         before, after = wrapper(isa, preset, caller)

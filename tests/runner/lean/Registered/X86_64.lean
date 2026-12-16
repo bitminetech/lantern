@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_get_ptc.Statement
+import Registered.X86_64.lantern_get_ptc.Axioms
 import Registered.X86_64.lantern_is_execution_enabled.Statement
 import Registered.X86_64.lantern_is_execution_enabled.Axioms
 import Registered.X86_64.lantern_is_merge_transition_block.Statement

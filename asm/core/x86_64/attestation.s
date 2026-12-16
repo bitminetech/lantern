@@ -2454,19 +2454,43 @@ END_FUNCTION lantern_ptc_at
     lea     BeaconState_ptc_window(%rdi,%rsi), %rsi
 .endm
 
-/* rbx out. */
-SPEC_FUNCTION get_ptc
-    ENTER 80
-    mov     %rcx, %rbx
-    mov     (%rsi), %rsi
-    PTC_ADDRESS 48
-    test    %rax, %rax
-    jnz     7f
-    mov     %rbx, %rdi
-    MOVQ    %rdx, PayloadTimelinessCommittee__mem
-    call    lantern_copy
+/* The unsigned epoch difference plus one selects one of three rows
+ * of slots. An earlier epoch wraps above the upper bound. */
+.if PTC_SIZE == 512
+.set PTC_ROW_SHIFT, 12
+.else
+.set PTC_ROW_SHIFT, 7
+.endif
+.if PayloadTimelinessCommittee__mem != (1 << PTC_ROW_SHIFT) || MIN_SEED_LOOKAHEAD != 1
+.error "unexpected PTC window geometry"
+.endif
+SPEC_LEAF get_ptc
+    mov     (%rsi), %r8
+    mov     BeaconState_slot(%rdi), %r9
+    mov     CONFIG_GLOAS_FORK_EPOCH(%rdx), %r10
+    mov     %r8, %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %rax
+    shr     $LOG2_SLOTS_PER_EPOCH, %r9
+    cmp     %r10, %rax
+    jb      9f
+    add     $1, %rax
+    sub     %r9, %rax
+    cmp     $3, %rax
+    jae     9f
+    shl     $LOG2_SLOTS_PER_EPOCH, %rax
+    and     $(SLOTS_PER_EPOCH - 1), %r8
+    add     %r8, %rax
+    shl     $PTC_ROW_SHIFT, %rax
+    add     %rdi, %rax
+    add     $BeaconState_ptc_window, %rax
+    mov     %rax, %rsi
+    mov     %rcx, %rdi
+    mov     $PayloadTimelinessCommittee__mem, %ecx
+    rep movsb
     xor     %eax, %eax
-7:  LEAVE 80
+    ret
+9:  mov     $LANTERN_INVALID_PTC_SLOT, %eax
+    ret
 SPEC_END get_ptc
 
 /* rbx payload attestation, rbp out, r12 the committee, r13 index, r14 the cursor of attesting_indices. */
