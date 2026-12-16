@@ -24,89 +24,137 @@ END_FUNCTION lantern_seen_find_block
     xor     \dst, \dst, \t
 .endm
 
-/*
- * a0 = 1 when seen a0 holds the SeenKey (a1 kind, a2 a, a3 b, a4 c), else 0. Uses a5, t0, t1. a5 a slot,
- * t1 the mask, t2 the slots, t3 the keys less 32. Locals: sp+0 t2, t3, t4.
- */
+/* Seen and SeenKey pointers, then output flag pointer. Returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_find_key
-    FRAME 32
-    sd      t2, 0(sp)
-    sd      t3, 8(sp)
-    sd      t4, 16(sp)
+    UNWIND_END_PROLOGUE
     li      t0, SEEN_HASH_M
-    SEEN_HASH a5, a1, a2, a3, a4, t0, t1
-    ld      t1, (Seen_index + 8)(a0)        # the mask of the slots
-    addi    t1, t1, -1
-    ld      t2, Seen_index(a0)
-    add     t2, a0, t2
-    ld      t3, Seen_keys(a0)
-    add     t3, a0, t3
-    addi    t3, t3, -SeenKey__mem
-1:  and     a5, a5, t1
-    slli    t4, a5, 2                       # an empty slot: not held
-    add     t4, t2, t4
-    lwu     t4, 0(t4)
-    beqz    t4, 3f
-    slli    t4, t4, 5                       # the key of position + 1
-    add     t4, t3, t4
-    ld      t0, 0(t4)
-    bne     t0, a1, 2f
-    ld      t0, 8(t4)
-    bne     t0, a2, 2f
-    ld      t0, 16(t4)
-    bne     t0, a3, 2f
-    ld      t0, 24(t4)
-    beq     t0, a4, 4f
-2:  addi    a5, a5, 1
-    j       1b
-3:  li      a0, 0
-    j       5f
-4:  li      a0, 1
-5:  ld      t2, 0(sp)
-    ld      t3, 8(sp)
-    ld      t4, 16(sp)
-    UNFRAME 32
-END_FUNCTION lantern_seen_find_key
-
-/*
- * Append the SeenKey (a1 kind, a2 a, a3 b, a4 c) to seen a0, which has room, and its position + 1 to the
- * first empty slot from its hash. Uses a5, t0. Locals: sp+0 t1, t2, t3.
- */
-LOCAL_FUNCTION lantern_seen_add_key
-    FRAME 32
-    sd      t1, 0(sp)
-    sd      t2, 8(sp)
-    sd      t3, 16(sp)
-    PART    a5, t0, a0, Seen_keys
-    slli    t1, t0, 5
-    add     a5, a5, t1
-    sd      a1, 0(a5)
-    sd      a2, 8(a5)
-    sd      a3, 16(a5)
-    sd      a4, 24(a5)
-    addi    t3, t0, 1
-    sd      t3, (Seen_keys + 8)(a0)
-    li      t0, SEEN_HASH_M
-    SEEN_HASH a5, a1, a2, a3, a4, t0, t1
+    ld      a5, 0(a1)
+    mul     a5, a5, t0
+    ld      a3, 24(a1)
+    add     a5, a5, a3
+    mul     a5, a5, t0
+    ld      a3, 16(a1)
+    add     a5, a5, a3
+    mul     a5, a5, t0
+    ld      a3, 8(a1)
+    add     a5, a5, a3
+    srli    t1, a5, 29
+    xor     a5, a5, t1
     ld      t1, (Seen_index + 8)(a0)
     addi    t1, t1, -1
-    ld      t2, Seen_index(a0)
-    add     t2, a0, t2
+    ld      a3, Seen_index(a0)
+    add     a3, a0, a3
+    ld      a4, Seen_keys(a0)
+    add     a0, a0, a4
+    addi    a0, a0, -SeenKey__mem
 1:  and     a5, a5, t1
-    slli    t0, a5, 2
-    add     t0, t2, t0
-    lwu     t0, 0(t0)
-    beqz    t0, 2f
-    addi    a5, a5, 1
+    slli    a4, a5, 2
+    add     a4, a3, a4
+    lwu     t0, 0(a4)
+    beqz    t0, 3f
+    slli    a4, t0, 5
+    add     a4, a0, a4
+    ld      t0, 0(a1)
+    ld      a6, 0(a4)
+    bne     t0, a6, 2f
+    ld      t0, 8(a1)
+    ld      a6, 8(a4)
+    bne     t0, a6, 2f
+    ld      t0, 16(a1)
+    ld      a6, 16(a4)
+    bne     t0, a6, 2f
+    ld      t0, 24(a1)
+    ld      a6, 24(a4)
+    beq     t0, a6, 4f
+2:  addi    a5, a5, 1
     j       1b
-2:  slli    t0, a5, 2
-    add     t0, t2, t0
-    sw      t3, 0(t0)
-    ld      t1, 0(sp)
-    ld      t2, 8(sp)
-    ld      t3, 16(sp)
-    UNFRAME 32
+3:  li      a3, 0
+    j       5f
+4:  li      a3, 1
+5:  sd      a3, 0(a2)
+    li      a0, 0
+    ret
+END_FUNCTION lantern_seen_find_key
+
+/* Seen and SeenKey pointers. Returns LANTERN_OK. */
+LOCAL_FUNCTION lantern_seen_add_key
+    UNWIND_END_PROLOGUE
+    li      t0, SEEN_HASH_M
+    ld      a5, 0(a1)
+    mul     a5, a5, t0
+    ld      a3, 24(a1)
+    add     a5, a5, a3
+    mul     a5, a5, t0
+    ld      a3, 16(a1)
+    add     a5, a5, a3
+    mul     a5, a5, t0
+    ld      a3, 8(a1)
+    add     a5, a5, a3
+    srli    t1, a5, 29
+    xor     a5, a5, t1
+    ld      t1, (Seen_index + 8)(a0)
+    addi    t1, t1, -1
+    ld      a3, Seen_index(a0)
+    add     a3, a0, a3
+1:  and     a5, a5, t1
+    slli    a4, a5, 2
+    add     a4, a3, a4
+    lwu     t0, 0(a4)
+    beqz    t0, 3f
+2:  addi    a5, a5, 1
+    j       1b
+3:  ld      t1, (Seen_keys + 8)(a0)
+    ld      a3, Seen_keys(a0)
+    add     a3, a0, a3
+    slli    a5, t1, 5
+    add     a3, a3, a5
+    ld      t0, 0(a1)
+    sd      t0, 0(a3)
+    ld      t0, 8(a1)
+    sd      t0, 8(a3)
+    ld      t0, 16(a1)
+    sd      t0, 16(a3)
+    ld      t0, 24(a1)
+    sd      t0, 24(a3)
+    addi    t1, t1, 1
+    sd      t1, (Seen_keys + 8)(a0)
+    sw      t1, 0(a4)
+    li      a0, 0
+    ret
 END_FUNCTION lantern_seen_add_key
+
+/* The caller reserves 48 bytes for the key, result and live registers. */
+.macro SEEN_FIND_KEY off
+    sd      a1, (L + \off + 0)(sp)
+    sd      a2, (L + \off + 8)(sp)
+    sd      a3, (L + \off + 16)(sp)
+    sd      a4, (L + \off + 24)(sp)
+    sd      a6, (L + \off + 32)(sp)
+    addi    a1, sp, (L + \off)
+    addi    a2, a1, 40
+    call    lantern_seen_find_key
+    ld      a1, (L + \off + 0)(sp)
+    ld      a2, (L + \off + 8)(sp)
+    ld      a3, (L + \off + 16)(sp)
+    ld      a4, (L + \off + 24)(sp)
+    ld      a6, (L + \off + 32)(sp)
+    ld      a0, (L + \off + 40)(sp)
+.endm
+
+.macro SEEN_ADD_KEY off
+    sd      a1, (L + \off + 0)(sp)
+    sd      a2, (L + \off + 8)(sp)
+    sd      a3, (L + \off + 16)(sp)
+    sd      a4, (L + \off + 24)(sp)
+    sd      t1, (L + \off + 32)(sp)
+    addi    a1, sp, (L + \off)
+    call    lantern_seen_add_key
+    ld      a1, (L + \off + 0)(sp)
+    ld      a2, (L + \off + 8)(sp)
+    ld      a3, (L + \off + 16)(sp)
+    ld      a4, (L + \off + 24)(sp)
+    ld      t1, (L + \off + 32)(sp)
+.endm
 
 /*
  * The index of seen a0 from its keys: every slot empty, then each key's position + 1, in key order, at the

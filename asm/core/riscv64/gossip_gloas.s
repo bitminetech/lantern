@@ -402,7 +402,7 @@ SPEC_END validate_execution_payload_envelope_gossip
  * s8 data, s9 validator index, s10 data.slot. Locals: L the epoch.
  */
 SPEC_FUNCTION validate_payload_attestation_message_gossip
-    ENTER 16
+    ENTER 64
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -424,7 +424,7 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     mv      a2, s10
     mv      a3, s9
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 16
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] is_current_slot
     mv      a1, s10
@@ -478,16 +478,16 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     mv      a2, s10
     mv      a3, s9
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 16
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 64
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 64
 SPEC_END validate_payload_attestation_message_gossip
 
 /* ---------------------------------------------------------------- Gossip: execution_payload_bid */

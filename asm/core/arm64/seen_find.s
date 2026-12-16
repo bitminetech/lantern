@@ -26,16 +26,19 @@ END_FUNCTION lantern_seen_find_block
     eor     \dst, \dst, \dst, lsr #29
 .endm
 
-/*
- * x0 = 1 when seen x0 holds the SeenKey (x1 kind, x2 a, x3 b, x4 c), else 0. Uses x5-x8. x5 a slot, x6 the
- * mask, x7 the slots, x0 the keys less 32. Locals: sp+16 x9, x10.
- */
+/* Seen and SeenKey pointers, then output flag pointer. Returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_find_key
-    FRAME 16
-    stp     x9, x10, [sp, #16]
+    UNWIND_END_PROLOGUE
     SEEN_HASH_MUL x8
-    SEEN_HASH x5, x1, x2, x3, x4, x8
-    ldr     x6, [x0, #(Seen_index + 8)]     /* the mask of the slots */
+    ldr     x5, [x1]
+    ldr     x3, [x1, #24]
+    madd    x5, x5, x8, x3
+    ldr     x3, [x1, #16]
+    madd    x5, x5, x8, x3
+    ldr     x3, [x1, #8]
+    madd    x5, x5, x8, x3
+    eor     x5, x5, x5, lsr #29
+    ldr     x6, [x0, #(Seen_index + 8)]
     sub     x6, x6, #1
     ldr     x7, [x0, #Seen_index]
     add     x7, x0, x7
@@ -43,56 +46,97 @@ LOCAL_FUNCTION lantern_seen_find_key
     add     x0, x0, x8
     sub     x0, x0, #SeenKey__mem
 1:  and     x5, x5, x6
-    ldr     w8, [x7, x5, lsl #2]            /* an empty slot: not held */
+    ldr     w8, [x7, x5, lsl #2]
     cbz     w8, 3f
-    add     x8, x0, x8, lsl #5              /* the key of position + 1 */
-    ldp     x9, x10, [x8]
-    cmp     x9, x1
-    ccmp    x10, x2, #0, eq
+    add     x8, x0, x8, lsl #5
+    ldr     x3, [x1, #0]
+    ldr     x4, [x8, #0]
+    cmp     x3, x4
     b.ne    2f
-    ldp     x9, x10, [x8, #16]
-    cmp     x9, x3
-    ccmp    x10, x4, #0, eq
+    ldr     x3, [x1, #8]
+    ldr     x4, [x8, #8]
+    cmp     x3, x4
+    b.ne    2f
+    ldr     x3, [x1, #16]
+    ldr     x4, [x8, #16]
+    cmp     x3, x4
+    b.ne    2f
+    ldr     x3, [x1, #24]
+    ldr     x4, [x8, #24]
+    cmp     x3, x4
     b.eq    4f
 2:  add     x5, x5, #1
     b       1b
-3:  mov     x0, #0
+3:  mov     x3, #0
     b       5f
-4:  mov     x0, #1
-5:  ldp     x9, x10, [sp, #16]
-    UNFRAME 16
+4:  mov     x3, #1
+5:  str     x3, [x2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_seen_find_key
 
-/*
- * Append the SeenKey (x1 kind, x2 a, x3 b, x4 c) to seen x0, which has room, and its position + 1 to the
- * first empty slot from its hash. Uses x5, x6. Locals: sp+16 x7, x8, x9.
- */
+/* Seen and SeenKey pointers. Returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_add_key
-    FRAME 32
-    stp     x7, x8, [sp, #16]
-    str     x9, [sp, #32]
-    PART    x5, x6, x0, Seen_keys
-    add     x5, x5, x6, lsl #5
-    stp     x1, x2, [x5]
-    stp     x3, x4, [x5, #16]
-    add     x9, x6, #1
-    str     x9, [x0, #(Seen_keys + 8)]
+    UNWIND_END_PROLOGUE
     SEEN_HASH_MUL x8
-    SEEN_HASH x5, x1, x2, x3, x4, x8
+    ldr     x5, [x1]
+    ldr     x3, [x1, #24]
+    madd    x5, x5, x8, x3
+    ldr     x3, [x1, #16]
+    madd    x5, x5, x8, x3
+    ldr     x3, [x1, #8]
+    madd    x5, x5, x8, x3
+    eor     x5, x5, x5, lsr #29
     ldr     x6, [x0, #(Seen_index + 8)]
     sub     x6, x6, #1
     ldr     x7, [x0, #Seen_index]
     add     x7, x0, x7
 1:  and     x5, x5, x6
     ldr     w8, [x7, x5, lsl #2]
-    cbz     w8, 2f
-    add     x5, x5, #1
+    cbz     w8, 3f
+2:  add     x5, x5, #1
     b       1b
-2:  str     w9, [x7, x5, lsl #2]
-    ldp     x7, x8, [sp, #16]
-    ldr     x9, [sp, #32]
-    UNFRAME 32
+3:  ldr     x6, [x0, #(Seen_keys + 8)]
+    ldr     x8, [x0, #Seen_keys]
+    add     x8, x0, x8
+    add     x8, x8, x6, lsl #5
+    ldr     x3, [x1, #0]
+    str     x3, [x8, #0]
+    ldr     x3, [x1, #8]
+    str     x3, [x8, #8]
+    ldr     x3, [x1, #16]
+    str     x3, [x8, #16]
+    ldr     x3, [x1, #24]
+    str     x3, [x8, #24]
+    add     x6, x6, #1
+    str     x6, [x0, #(Seen_keys + 8)]
+    str     w6, [x7, x5, lsl #2]
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_seen_add_key
+
+/* The caller reserves 48 bytes for the key, result and live registers. */
+.macro SEEN_FIND_KEY off
+    stp     x1, x2, [sp, #(L + \off + 0)]
+    stp     x3, x4, [sp, #(L + \off + 16)]
+    add     x1, sp, #(L + \off)
+    add     x2, x1, #32
+    bl      lantern_seen_find_key
+    ldp     x1, x2, [sp, #(L + \off + 0)]
+    ldp     x3, x4, [sp, #(L + \off + 16)]
+    ldr     x0, [sp, #(L + \off + 32)]
+.endm
+
+.macro SEEN_ADD_KEY off
+    stp     x1, x2, [sp, #(L + \off + 0)]
+    stp     x3, x4, [sp, #(L + \off + 16)]
+    stp     x7, x8, [sp, #(L + \off + 32)]
+    add     x1, sp, #(L + \off)
+    bl      lantern_seen_add_key
+    ldp     x1, x2, [sp, #(L + \off + 0)]
+    ldp     x3, x4, [sp, #(L + \off + 16)]
+    ldp     x7, x8, [sp, #(L + \off + 32)]
+.endm
 
 /*
  * The index of seen x0 from its keys: every slot empty, then each key's position + 1, in key order, at the

@@ -7,7 +7,7 @@ target=$2
 os=${target%-*}
 isa=${target#*-}
 build=build/$target
-binary=$build/ptc_vote
+binary=$build/ptc-vote
 case $target in
     linux-x86_64) triple=x86_64-linux-gnu; arch=-march=x86-64; cc=clang ;;
     linux-arm64) triple=aarch64-linux-gnu; arch=-march=armv8-a; cc=clang ;;

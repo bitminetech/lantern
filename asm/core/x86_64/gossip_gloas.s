@@ -422,14 +422,14 @@ SPEC_END validate_execution_payload_envelope_gossip
  * S10 data.slot. Locals: L the epoch.
  */
 SPEC_FUNCTION validate_payload_attestation_message_gossip
-    ENTER 16
+    ENTER 64
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, %r14
     mov     %r9, %r15
-    mov     (16 + 96)(%rsp), %rax           # the seventh argument
+    mov     (64 + 96)(%rsp), %rax           # the seventh argument
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     NEED_SCRATCH %r15, %r14, 0, 9f
@@ -444,7 +444,7 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     mov     S10(%rsp), %rdx
     mov     PayloadAttestationMessage_validator_index(%r12), %rcx
     xor     %r8d, %r8d
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 16
     test    %rax, %rax
     jnz     4f
     mov     %rbp, %rdi                      # [IGNORE] is_current_slot
@@ -509,9 +509,9 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     mov     S10(%rsp), %rdx
     mov     PayloadAttestationMessage_validator_index(%r12), %rcx
     xor     %r8d, %r8d
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 16
     jmp     8f
-    GOSSIP_TAIL S9, 16
+    GOSSIP_TAIL S9, 64
 SPEC_END validate_payload_attestation_message_gossip
 
 /* ---------------------------------------------------------------- Gossip: execution_payload_bid */

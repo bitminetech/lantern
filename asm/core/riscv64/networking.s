@@ -755,7 +755,7 @@ END_FUNCTION lantern_block_lookup
  * s8 validator, s9 validator index. Locals: L current epoch, L+8 predicate, L+16 domain type, L+24 domain (32).
  */
 SPEC_FUNCTION validate_voluntary_exit_gossip
-    ENTER 64
+    ENTER 112
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -771,7 +771,7 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
     mv      a2, s9
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 64
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] the exit epoch is not in the future
     ld      a1, (SignedVoluntaryExit_message + VoluntaryExit_epoch)(s3)
@@ -847,7 +847,7 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
     mv      a2, s9
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 64
     j       8f
 3:  li      a0, LANTERN_INVALID_OVERFLOW
     j       6f
@@ -856,9 +856,9 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 64
+7:  LEAVE 112
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 112
 SPEC_END validate_voluntary_exit_gossip
 
 /*
@@ -866,7 +866,7 @@ SPEC_END validate_voluntary_exit_gossip
  * s9 proposer index, s10 signed header. Locals: L current epoch, L+8 predicate.
  */
 SPEC_FUNCTION validate_proposer_slashing_gossip
-    ENTER 16
+    ENTER 64
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -881,7 +881,7 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     mv      a2, s9
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 16
     bnez    a0, 4f
     addi    t0, s3, ProposerSlashing_signed_header_1 + SignedBeaconBlockHeader_message
     addi    t1, s3, ProposerSlashing_signed_header_2 + SignedBeaconBlockHeader_message
@@ -938,16 +938,16 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     mv      a2, s9
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 16
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 64
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 16
+    LEAVE 64
 SPEC_END validate_proposer_slashing_gossip
 
 .if FORK >= FORK_CAPELLA
@@ -956,7 +956,7 @@ SPEC_END validate_proposer_slashing_gossip
  * s8 validator, s9 validator index. Locals: L digest (32), L+32 domain type, L+40 domain (32).
  */
 SPEC_FUNCTION validate_bls_to_execution_change_gossip
-    ENTER 80
+    ENTER 128
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -972,7 +972,7 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     mv      a2, s9
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 80
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] the current epoch is at or after CAPELLA_FORK_EPOCH
     ld      a1, (Store_config + CONFIG_CAPELLA_FORK_EPOCH)(s2)
@@ -1020,16 +1020,16 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     mv      a2, s9
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 80
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 80
+7:  LEAVE 128
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE 128
 SPEC_END validate_bls_to_execution_change_gossip
 .endif
 
@@ -1042,7 +1042,7 @@ SPEC_END validate_bls_to_execution_change_gossip
  * Locals: L committees_per_slot, L+8 committee list, L+16 block node.
  */
 SPEC_FUNCTION validate_beacon_attestation_gossip
-    ENTER 32
+    ENTER 80
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1071,7 +1071,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     ld      a2, (SingleAttestation_data + AttestationData_target + Checkpoint_epoch)(s3)
     ld      a3, SingleAttestation_attester_index(s3)
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 32
     bnez    a0, 4f
     ld      t0, (SingleAttestation_data + AttestationData_index)(s3)
 .if FORK >= FORK_GLOAS
@@ -1176,16 +1176,16 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     ld      a2, (SingleAttestation_data + AttestationData_target + Checkpoint_epoch)(s3)
     ld      a3, SingleAttestation_attester_index(s3)
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 32
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 80
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 80
 SPEC_END validate_beacon_attestation_gossip
 .else
 /*
@@ -1194,7 +1194,7 @@ SPEC_END validate_beacon_attestation_gossip
  * Locals: L committees_per_slot, L+8 committee list, L+16 block node, L+24 participant index, L+32 bit length.
  */
 SPEC_FUNCTION validate_beacon_attestation_gossip
-    ENTER 48
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1299,7 +1299,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     ld      a2, (Attestation_data + AttestationData_target + Checkpoint_epoch)(s3)
     mv      a3, t3
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 48
     bnez    a0, 4f
     ld      t2, (L + 24)(sp)                # [REJECT] the signature: is_valid_indexed_attestation of the one attester
     VALIDATOR_AT t0, s5, t2, 5f
@@ -1338,7 +1338,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     ld      a2, (Attestation_data + AttestationData_target + Checkpoint_epoch)(s3)
     ld      a3, (L + 24)(sp)
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 48
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
@@ -1346,9 +1346,9 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
 7:  sd      s9, 0(s6)
-    LEAVE 48
+    LEAVE 96
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 96
 SPEC_END validate_beacon_attestation_gossip
 .endif
 
@@ -1360,7 +1360,7 @@ SPEC_END validate_beacon_attestation_gossip
  * L+128 aggregate and proof, L+136 target epoch.
  */
 SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
-    ENTER 144
+    ENTER 192
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1471,7 +1471,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     ld      a3, (L + 128)(sp)
     ld      a3, AggregateAndProof_aggregator_index(a3)
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 144
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] the block voted for has been seen; [REJECT] it passed validation
     mv      a1, s1
@@ -1635,7 +1635,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     ld      a3, (L + 128)(sp)
     ld      a3, AggregateAndProof_aggregator_index(a3)
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 144
     PART    a5, a6, s8, Attestation_aggregation_bits
     mv      a0, s1
     li      a1, SEEN_AGGREGATE
@@ -1653,9 +1653,9 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 144
+7:  LEAVE 192
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 144
+    LEAVE 192
 SPEC_END validate_beacon_aggregate_and_proof_gossip
 
 /* ---------------------------------------------------------------- Gossip: sync committee */
@@ -1694,7 +1694,7 @@ SPEC_END validate_beacon_aggregate_and_proof_gossip
  * s8 subnet_id, s9 validator, s10 i.
  */
 SPEC_FUNCTION validate_sync_committee_message_gossip
-    ENTER 0
+    ENTER 48
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1710,7 +1710,7 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     ld      a2, SyncCommitteeMessage_slot(s3)
     ld      a3, SyncCommitteeMessage_validator_index(s3)
     mv      a4, s8
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 0
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] is_current_slot
     ld      a1, SyncCommitteeMessage_slot(s3)
@@ -1758,16 +1758,16 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     ld      a2, SyncCommitteeMessage_slot(s3)
     ld      a3, SyncCommitteeMessage_validator_index(s3)
     mv      a4, s8
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 0
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 0
+7:  LEAVE 48
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 0
+    LEAVE 48
 SPEC_END validate_sync_committee_message_gossip
 
 /*
@@ -1777,7 +1777,7 @@ SPEC_END validate_sync_committee_message_gossip
  * L+72 epoch, L+80 domain (32), L+112 the signing root buffer (56), L+168 valid.
  */
 SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
-    ENTER 176
+    ENTER 224
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -1813,7 +1813,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ld      a2, SyncCommitteeContribution_slot(s8)
     ld      a3, (SignedContributionAndProof_message + ContributionAndProof_aggregator_index)(s3)
     ld      a4, SyncCommitteeContribution_subcommittee_index(s8)
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 176
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] is_current_slot
     ld      a1, SyncCommitteeContribution_slot(s8)
@@ -1963,7 +1963,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ld      a2, SyncCommitteeContribution_slot(s8)
     ld      a3, (SignedContributionAndProof_message + ContributionAndProof_aggregator_index)(s3)
     ld      a4, SyncCommitteeContribution_subcommittee_index(s8)
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 176
     mv      a0, s1
     li      a1, SEEN_CONTRIBUTION
     addi    a2, s8, SyncCommitteeContribution_beacon_block_root
@@ -1978,9 +1978,9 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 176
+7:  LEAVE 224
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 176
+    LEAVE 224
 SPEC_END validate_sync_committee_contribution_and_proof_gossip
 .endif
 
@@ -2067,7 +2067,7 @@ SPEC_END node_sync_positions
  * Locals: L front size, L+8 list 1, L+16 list 2, L+24 new indices, L+32 current epoch, L+40 predicate.
  */
 SPEC_FUNCTION validate_attester_slashing_gossip
-    ENTER 48
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -2176,7 +2176,7 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ld      a2, LIST_FIXED(a2)
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 48
     ld      t0, (L + 24)(sp)
     seqz    a0, a0
     add     t0, t0, a0
@@ -2246,7 +2246,7 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ld      a2, LIST_FIXED(a2)
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 48
     bnez    a0, 28f
     mv      a0, s1
     li      a1, SEEN_ATTESTER_SLASHING
@@ -2255,7 +2255,7 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     ld      a2, LIST_FIXED(a2)
     li      a3, 0
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 48
 28: addi    s4, s4, 1
     j       27b
 4:  li      a0, LANTERN_GOSSIP_IGNORE
@@ -2263,9 +2263,9 @@ SPEC_FUNCTION validate_attester_slashing_gossip
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s7)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 48
+7:  LEAVE 96
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 96
 SPEC_END validate_attester_slashing_gossip
 
 /* ---------------------------------------------------------------- Gossip: blocks and columns */
@@ -2278,7 +2278,7 @@ SPEC_END validate_attester_slashing_gossip
  */
 .macro BEACON_BLOCK_GOSSIP name, blinded, msg, sig, type, payload, timestamp, commitments
 SPEC_FUNCTION \name
-    ENTER 64
+    ENTER 112
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -2288,7 +2288,7 @@ SPEC_FUNCTION \name
 .if FORK == FORK_BELLATRIX
     sd      a6, (L + 56)(sp)                # bellatrix: (seen, store, block, now, head, proposer, justified state, scratch, result)
     mv      s7, a7
-    ld      s8, (64 + 96)(sp)               # the ninth argument
+    ld      s8, (112 + 96)(sp)               # the ninth argument
 .else
     mv      s7, a6
     mv      s8, a7
@@ -2305,7 +2305,7 @@ SPEC_FUNCTION \name
     ld      a2, BeaconBlock_slot(s9)
     ld      a3, BeaconBlock_proposer_index(s9)
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 64
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] not from a future slot
     ld      a1, BeaconBlock_slot(s9)
@@ -2451,16 +2451,16 @@ SPEC_FUNCTION \name
     ld      a2, BeaconBlock_slot(s9)
     ld      a3, BeaconBlock_proposer_index(s9)
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 64
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 64
+7:  LEAVE 112
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 112
 SPEC_END \name
 .endm
 
@@ -2475,7 +2475,7 @@ BEACON_BLOCK_GOSSIP validate_beacon_block_gossip, 0, SignedBeaconBlock_message, 
  * Locals: L blob parameters (16), L+16 expected proposer, L+24 epoch, L+32 bid, L+40 is_parent_node_full.
  */
 SPEC_FUNCTION validate_beacon_block_gossip
-    ENTER 48
+    ENTER 96
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -2496,7 +2496,7 @@ SPEC_FUNCTION validate_beacon_block_gossip
     ld      a2, BeaconBlock_slot(s9)
     ld      a3, BeaconBlock_proposer_index(s9)
     li      a4, 0
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 48
     bnez    a0, 4f
     mv      a0, s2                          # [IGNORE] not from a future slot
     ld      a1, BeaconBlock_slot(s9)
@@ -2601,16 +2601,16 @@ SPEC_FUNCTION validate_beacon_block_gossip
     ld      a2, BeaconBlock_slot(s9)
     ld      a3, BeaconBlock_proposer_index(s9)
     li      a4, 0
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 48
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 48
+7:  LEAVE 96
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 48
+    LEAVE 96
 SPEC_END validate_beacon_block_gossip
 
 /* Branch to fail when the count of the list at PartRef field of base is above limit. Uses t0, t1, a7. */
@@ -3143,7 +3143,7 @@ SPEC_END verify_blob_sidecar_inclusion_proof
  * Locals: L subnet_id, L+8 settings, L+16 out, L+24 expected proposer.
  */
 SPEC_FUNCTION validate_blob_sidecar_gossip
-    ENTER 32
+    ENTER 80
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -3153,8 +3153,8 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     mv      s5, a5
     mv      s6, a6
     sd      a7, (L + 8)(sp)
-    ld      s7, (32 + 96)(sp)               # the ninth and tenth arguments
-    ld      s8, (32 + 96 + 8)(sp)
+    ld      s7, (80 + 96)(sp)               # the ninth and tenth arguments
+    ld      s8, (80 + 96 + 8)(sp)
     sd      zero, 0(s8)
     NEED_SCRATCH s7, s6, 2, 9f              # get_beacon_proposer_index of the proposer state takes S(2)
     ld      s10, 0(s7)
@@ -3167,7 +3167,7 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ld      a2, BeaconBlockHeader_slot(s9)
     ld      a3, BeaconBlockHeader_proposer_index(s9)
     ld      a4, BlobSidecar_index(s3)
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 32
     bnez    a0, 4f
     ld      t0, BlobSidecar_index(s3)       # [REJECT] the index is below the blob limit
     LDQ     t1, s2, Store_config + BLOB_LIMIT
@@ -3224,16 +3224,16 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ld      a2, BeaconBlockHeader_slot(s9)
     ld      a3, BeaconBlockHeader_proposer_index(s9)
     ld      a4, BlobSidecar_index(s3)
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 32
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 80
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 80
 SPEC_END validate_blob_sidecar_gossip
 .endif
 
@@ -3245,7 +3245,7 @@ SPEC_END validate_blob_sidecar_gossip
  * Locals: L subnet_id, L+8 settings, L+16 out, L+24 expected proposer.
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER 32
+    ENTER 80
     mv      s1, a0
     mv      s2, a1
     mv      s3, a2
@@ -3255,8 +3255,8 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mv      s5, a5
     mv      s6, a6
     sd      a7, (L + 8)(sp)
-    ld      s7, (32 + 96)(sp)               # the ninth and tenth arguments
-    ld      s8, (32 + 96 + 8)(sp)
+    ld      s7, (80 + 96)(sp)               # the ninth and tenth arguments
+    ld      s8, (80 + 96 + 8)(sp)
     sd      zero, 0(s8)
     NEED_SCRATCH s7, s5, 0, 9f
     addi    s9, s3, DataColumnSidecar_signed_block_header + SignedBeaconBlockHeader_message
@@ -3268,7 +3268,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ld      a2, BeaconBlockHeader_slot(s9)
     ld      a3, BeaconBlockHeader_proposer_index(s9)
     ld      a4, DataColumnSidecar_index(s3)
-    call    lantern_seen_find_key
+    SEEN_FIND_KEY 32
     bnez    a0, 4f
     mv      a0, s3                          # [REJECT] verify_data_column_sidecar
     addi    a1, s2, Store_config
@@ -3324,16 +3324,16 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ld      a2, BeaconBlockHeader_slot(s9)
     ld      a3, BeaconBlockHeader_proposer_index(s9)
     ld      a4, DataColumnSidecar_index(s3)
-    call    lantern_seen_add_key
+    SEEN_ADD_KEY 32
     j       8f
 4:  li      a0, LANTERN_GOSSIP_IGNORE
     j       6f
 5:  li      a0, LANTERN_GOSSIP_REJECT
 6:  sd      a0, 0(s8)
 8:  li      a0, LANTERN_OK
-7:  LEAVE 32
+7:  LEAVE 80
 9:  li      a0, LANTERN_BUFFER_TOO_SMALL
-    LEAVE 32
+    LEAVE 80
 SPEC_END validate_data_column_sidecar_gossip
 
 /*

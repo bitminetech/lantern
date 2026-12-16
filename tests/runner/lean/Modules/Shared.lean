@@ -254,13 +254,16 @@ import LanternReference.RlpUint
 import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
+import LanternReference.SeenAddKey
 import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
 import LanternReference.SeenFindHeader
+import LanternReference.SeenFindKey
 import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
 import LanternReference.SeenKeyRoom
+import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
 import LanternReference.Sha256At
