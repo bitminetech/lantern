@@ -262,6 +262,7 @@ import LanternReference.SeenFindHeader
 import LanternReference.SeenFindKey
 import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
+import LanternReference.SeenIndex
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
@@ -323,6 +324,8 @@ import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenInsert
+import LanternProofs.SeenRebuild
+import LanternProofs.SeenRows
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic

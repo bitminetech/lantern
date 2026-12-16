@@ -4338,9 +4338,14 @@ lantern_seen_index(seen) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Supply the aligned Seen extent with its documented offsets, lengths and key capacity. The index slots may contain arbitrary bytes.
+
 ### Function does
 
 - Empties every slot of the `index`, then writes the position + 1 of each key, in key order, to the first empty slot of its hash (Rules of `Seen`).
+- Preserves all keys, lengths and bytes outside the index slots, including alignment padding.
 
 ### Function never
 
@@ -4351,7 +4356,7 @@ lantern_seen_index(seen) -> status
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
-- Time: the slots, then one probe sequence a key.
+- Time: the slots, then one probe sequence per key, each visiting at most the number of slots.
 
 ### ABI
 

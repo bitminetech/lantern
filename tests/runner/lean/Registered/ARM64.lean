@@ -256,6 +256,8 @@ import Registered.ARM64.lantern_seen_find_key.Statement
 import Registered.ARM64.lantern_seen_find_key.Axioms
 import Registered.ARM64.lantern_seen_add_key.Statement
 import Registered.ARM64.lantern_seen_add_key.Axioms
+import Registered.ARM64.lantern_seen_index.Statement
+import Registered.ARM64.lantern_seen_index.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement
