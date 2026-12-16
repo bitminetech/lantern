@@ -153,7 +153,8 @@ private theorem step {a : Args} (st : View a) (n : ForkChoiceNode) (slot : UInt6
 
 set_option maxRecDepth 6000 in
 set_option maxHeartbeats 1200000 in
-theorem corresponds {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs : Represents m a st)
+theorem correspondsOrdered {m : Memory} {a : Args}
+    (order : ∀ i, i < a.size → parent m a i = missing ∨ parent m a i < i) (st : View a) (hs : Represents m a st)
     (fuel i p : Nat) (live : i < a.size) (enough : i < fuel) :
     Agrees m a st i p (walk m a fuel i p) := by
   induction fuel generalizing i p with
@@ -178,13 +179,18 @@ theorem corresponds {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs :
     · simp only [ite_eq_left gone,lost gone]; exact ⟨_,rfl⟩
     have key := (edge gone).1
     obtain ⟨prev,found,lower,hp⟩ := (edge gone).2
-    have lt := (he.order i live).resolve_left gone
+    have lt := (order i live).resolve_left gone
     have next := ih (parent m a i) (inherited m a i) (by omega) (by omega)
     rw [ite_eq_right gone, found]
     simp only [lower,↓reduceIte,hp]
     rw [key]
     exact next
 
+
+theorem corresponds {m : Memory} {a : Args} (he : Entry m a) (st : View a) (hs : Represents m a st)
+    (fuel i p : Nat) (live : i < a.size) (enough : i < fuel) :
+    Agrees m a st i p (walk m a fuel i p) :=
+  correspondsOrdered he.order st hs fuel i p live enough
 
 theorem bounds {m : Memory} {a : Args} (he : Entry m a) {i : Nat} (hi : i < a.size) :
     offset a i + 264 ≤ a.extent := by
@@ -226,6 +232,7 @@ def result (m : Memory) (a : Args) (status : Nat) (f : Memory) : Prop :=
   status = code (ref m a) ∧
     (∀ j q, ref m a = some (j,q) → j < a.size ∧ q ≤ 2 ∧
       HoldsU64 f a.out j ∧ HoldsU64 f (a.out+8) q) ∧
+    (ref m a = none → f = m) ∧
     ∀ st : View a, Represents m a st → Agrees m a st (index m a) (payload m a) (ref m a)
 
 structure Write (m : Memory) (p v : Nat) (f : Memory) : Prop where
@@ -239,7 +246,7 @@ def Post (m : Memory) (a : Args) (status : Nat) (f : Memory) :=
 
 theorem postMiss {m : Memory} {a : Args} (he : Entry m a) (h : ref m a = none) :
     Post m a 33 m := by
-  refine ⟨⟨by rw [h];rfl,?_,fun st hs => corresponds he st hs _ _ _ he.current he.current⟩,fun _ _ => rfl⟩
+  refine ⟨⟨by rw [h];rfl,?_,fun _ => rfl,fun st hs => corresponds he st hs _ _ _ he.current he.current⟩,fun _ _ => rfl⟩
   intro j q eq
   rw [h] at eq
   contradiction
@@ -247,7 +254,7 @@ theorem postMiss {m : Memory} {a : Args} (he : Entry m a) (h : ref m a = none) :
 theorem postHit {m g f : Memory} {a : Args} {i p : Nat} (he : Entry m a)
     (h : ref m a = some (i,p)) (w : Write m a.out i g) (v : Write g (a.out+8) p f) :
     Post m a 0 f := by
-  refine ⟨⟨by rw [h];rfl,?_,fun st hs => corresponds he st hs _ _ _ he.current he.current⟩,?_⟩
+  refine ⟨⟨by rw [h];rfl,?_,by rw [h]; simp,fun st hs => corresponds he st hs _ _ _ he.current he.current⟩,?_⟩
   · intro j q eq
     rw [h] at eq
     cases eq

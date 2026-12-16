@@ -6232,6 +6232,7 @@ lantern_node_enr(event)
 
 ### Function does
 
+- Passes the three short keys `tcp`, `eth2` and `cgc` in an aligned query buffer and reconstructs the payload address from the returned record offset.
 - Passes the node header and an aligned local result to `lantern_node_peer_room`. Reads capacity, open room and usage from that result.
 - Queues a DIAL of its TCP address when the record has an ip, a tcp pair of 1 or 2 bytes, an eth2 pair of compute_fork_digest at the store's epoch, a peer ID no NodePeer has, and there is room for a peer.
 - Leaves the size of the scratch as it came.
@@ -6242,7 +6243,7 @@ lantern_node_enr(event)
 
 ### Limits
 
-- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 288 bytes on each ISA (return address included on x86-64).
 
 ### ABI
 
@@ -6291,45 +6292,55 @@ lantern_node_enr_entries(epoch, fork)
 
 ## Function `lantern_node_enr_pair`
 
-The value of a byte string pair of a record.
+Finds the byte string for a short key in a decoded Ethereum node record.
 
 ### Signature
 
 ```
-lantern_node_enr_pair(enr, bytes, key, key_length) -> (value, length)
+lantern_node_enr_pair(enr, bytes, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `enr` | input | the decoded `Enr` |
-| `bytes` | input | the record's bytes |
-| `key` | input | u64 in a register: up to 8 key bytes, little end first |
-| `key_length` | input | u64 in a register: at most 8 |
+| `enr` | input | 3208-byte decoded Discv5 ENR |
+| `bytes` | input | the encoded record, at most 300 bytes |
+| `query` | input | u64 length followed by eight bytes, key first |
+| `out` | output | u32 record offset followed by u32 length |
+
+### Caller must
+
+- Align all buffers to eight bytes and keep the output disjoint from every input. Provide the record corresponding to the decoded ENR and a key length of at most eight.
+- Supply at most 128 pairs. Each 24-byte entry at byte 136 has a key offset, key length, value offset, value length and kind as little-endian u32 fields. The pair count occupies the u64 at byte 128. Both spans must fit the record and each value offset must be positive.
 
 ### Function does
 
-- Returns the value of the pair whose key is `key`, and its length; 0 when there is none.
+- Selects the first exact key match in record order. For a byte string (kind 1), writes the value offset and length, including a positive offset for an empty value. For a missing key or a list, writes two zeros.
+- Returns `LANTERN_OK`.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Calls another function, makes an OS call or retains a pointer.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_enr_pair`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns two values: x0, rax or a0, then x1, rdx or a1.
-- Registers it changes, on ARM64, x86-64, RISC-V: x0, x1, x9 to x16; rax, rdx, rdi, r8 to r11; a0, a1, t0 to t6.
-- Argument order: `enr`, `bytes`, `key`, `key_length`.
+- Argument order: `enr`, `bytes`, `query`, `out`.
+
+### Reference
+
+- [ETHLIB Enr.get and the record-relative span](../../lean/Reference/LanternReference/NodeEnrPair.lean)
+
+### Proofs
+
+- Expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_enr_pair/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_enr_pair/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_enr_pair/Statement.lean).
 
 ## Function `lantern_node_entry_serving`
 

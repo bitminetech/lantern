@@ -290,31 +290,30 @@ LOCAL_FUNCTION lantern_app_line_start
     ret
 END_FUNCTION lantern_app_line_start
 
-/* rdx digits of rdi, before the byte at rsi. A leaf; uses rax, rcx, rdx, rsi, r8. */
+/* Write exactly count decimal digits from right to left. */
 LOCAL_FUNCTION lantern_app_digits
     UNWIND_END_PROLOGUE
+    mov     (%rdi), %rax
+    mov     (%rsi), %r9
     mov     %rdx, %r8
-    mov     %rdi, %rax
     mov     $10, %ecx
 1:  xor     %edx, %edx
     div     %rcx
-    add     $0x30, %dl
-    dec     %rsi
-    mov     %dl, (%rsi)
-    dec     %r8
+    add     $48, %rdx
+    mov     %dl, -1(%r8,%r9)
+    sub     $1, %r9
     jnz     1b
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_app_digits
 
-/*
- * The UTC time of the Unix milliseconds rdi, as YYYY-MM-DD HH:MM:SS.mmm, in the 23 bytes at
- * rsi (civil_from_days of the days since 1970). Locals: rsp+0 out, +8 the milliseconds of the
- * day, +16 year, +24 month, +32 day.
- */
+/* UTC time of the Unix milliseconds as YYYY-MM-DD HH:MM:SS.mmm.
+ * Locals hold out, time of day, year, month, day, digit count, value
+ * and an aligned digit buffer. Copy each field to its byte offset. */
 LOCAL_FUNCTION lantern_app_time_text
-    FRAME 48
+    FRAME 64
     mov     %rsi, (%rsp)
-    mov     %rdi, %rax
+    mov     (%rdi), %rax
     xor     %edx, %edx
     mov     $86400000, %ecx
     div     %rcx                            # days, and the milliseconds of the day
@@ -389,56 +388,109 @@ LOCAL_FUNCTION lantern_app_time_text
     movb    $0x3a, 13(%rsi)
     movb    $0x3a, 16(%rsi)
     movb    $0x2e, 19(%rsi)
-    mov     16(%rsp), %rdi                  # the digits, each field from its end
-    add     $4, %rsi
-    mov     $4, %edx
+    /* year */
+    movq    $4, 40(%rsp)
+    lea     16(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    mov     24(%rsp), %rdi
     mov     (%rsp), %rsi
-    add     $7, %rsi
-    mov     $2, %edx
+    mov     56(%rsp), %al
+    mov     %al, 0(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 1(%rsi)
+    mov     58(%rsp), %al
+    mov     %al, 2(%rsi)
+    mov     59(%rsp), %al
+    mov     %al, 3(%rsi)
+    /* month */
+    movq    $2, 40(%rsp)
+    lea     24(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    mov     32(%rsp), %rdi
     mov     (%rsp), %rsi
-    add     $10, %rsi
-    mov     $2, %edx
+    mov     56(%rsp), %al
+    mov     %al, 5(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 6(%rsi)
+    /* day */
+    movq    $2, 40(%rsp)
+    lea     32(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    mov     8(%rsp), %rax                   # hours
+    mov     (%rsp), %rsi
+    mov     56(%rsp), %al
+    mov     %al, 8(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 9(%rsi)
+    /* hours */
+    mov     8(%rsp), %rax
     xor     %edx, %edx
     mov     $3600000, %ecx
     div     %rcx
     mov     %rdx, 8(%rsp)
-    mov     %rax, %rdi
-    mov     (%rsp), %rsi
-    add     $13, %rsi
-    mov     $2, %edx
+    mov     %rax, 48(%rsp)
+    movq    $2, 40(%rsp)
+    lea     48(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    mov     8(%rsp), %rax                   # minutes
+    mov     (%rsp), %rsi
+    mov     56(%rsp), %al
+    mov     %al, 11(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 12(%rsi)
+    /* minutes */
+    mov     8(%rsp), %rax
     xor     %edx, %edx
     mov     $60000, %ecx
     div     %rcx
     mov     %rdx, 8(%rsp)
-    mov     %rax, %rdi
-    mov     (%rsp), %rsi
-    add     $16, %rsi
-    mov     $2, %edx
+    mov     %rax, 48(%rsp)
+    movq    $2, 40(%rsp)
+    lea     48(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    mov     8(%rsp), %rax                   # seconds
+    mov     (%rsp), %rsi
+    mov     56(%rsp), %al
+    mov     %al, 14(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 15(%rsi)
+    /* seconds */
+    mov     8(%rsp), %rax
     xor     %edx, %edx
     mov     $1000, %ecx
     div     %rcx
     mov     %rdx, 8(%rsp)
-    mov     %rax, %rdi
-    mov     (%rsp), %rsi
-    add     $19, %rsi
-    mov     $2, %edx
+    mov     %rax, 48(%rsp)
+    movq    $2, 40(%rsp)
+    lea     48(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    mov     8(%rsp), %rdi                   # milliseconds
     mov     (%rsp), %rsi
-    add     $23, %rsi
-    mov     $3, %edx
+    mov     56(%rsp), %al
+    mov     %al, 17(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 18(%rsi)
+    /* milliseconds */
+    movq    $3, 40(%rsp)
+    lea     8(%rsp), %rdi
+    lea     40(%rsp), %rsi
+    lea     56(%rsp), %rdx
     call    lantern_app_digits
-    UNFRAME 48
+    mov     (%rsp), %rsi
+    mov     56(%rsp), %al
+    mov     %al, 20(%rsi)
+    mov     57(%rsp), %al
+    mov     %al, 21(%rsi)
+    mov     58(%rsp), %al
+    mov     %al, 22(%rsi)
+    xor     %eax, %eax
+    UNFRAME 64
 END_FUNCTION lantern_app_time_text
 
 /* Join a directory span, a slash and a name span. Check each length
@@ -659,7 +711,7 @@ LOCAL_FUNCTION lantern_app_line_end
     mov     %rax, (%rsp)
     lea     8(%rsp), %rdi
     CALL_GLOBAL lantern_shell_time_ms
-    mov     8(%rsp), %rdi
+    lea     8(%rsp), %rdi
     lea     (APP_LINE + 24)(%rbx), %rsi
     call    lantern_app_time_text
     lea     (APP_LINE + 24)(%rbx), %rdi

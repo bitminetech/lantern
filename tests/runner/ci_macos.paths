@@ -48,6 +48,10 @@ get-balance-churn-limit-bindings.jsonl
 get-exit-churn-limit-bindings.jsonl
 get-activation-exit-churn-limit-bindings.jsonl
 get-activation-churn-limit-bindings.jsonl
+app-digits-bindings.jsonl
+node-enr-pair-bindings.jsonl
+get-builder-payment-quorum-threshold-bindings.jsonl
+get-ancestor-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

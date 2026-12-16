@@ -54,6 +54,10 @@ get-balance-churn-limit
 get-exit-churn-limit
 get-activation-exit-churn-limit
 get-activation-churn-limit
+app-digits
+node-enr-pair
+get-builder-payment-quorum-threshold
+get-ancestor
 node-eth1-period
 node-window
 sr-clean
@@ -172,6 +176,10 @@ get-balance-churn-limit-*.bin
 get-exit-churn-limit-*.bin
 get-activation-exit-churn-limit-*.bin
 get-activation-churn-limit-*.bin
+app-digits-*.bin
+node-enr-pair-*.bin
+get-builder-payment-quorum-threshold-*.bin
+get-ancestor-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -304,6 +312,10 @@ get-balance-churn-limit-bindings.jsonl
 get-exit-churn-limit-bindings.jsonl
 get-activation-exit-churn-limit-bindings.jsonl
 get-activation-churn-limit-bindings.jsonl
+app-digits-bindings.jsonl
+node-enr-pair-bindings.jsonl
+get-builder-payment-quorum-threshold-bindings.jsonl
+get-ancestor-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

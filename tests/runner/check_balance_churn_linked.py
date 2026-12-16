@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind churn limits and their complete chains through the active-balance helpers."""
+"""Bind churn limits, the builder quorum and their complete chains through the active-balance helpers."""
 
 import argparse
 import hashlib
@@ -20,7 +20,7 @@ from check_get_seed_linked import signed_call
 def root_image(isa, raw, relocs, base, destination, symbol_name):
     if isa != "x86_64":
         return relocated(isa, raw, relocs, base, destination, symbol_name)
-    ac.require(len(relocs) == 1, "expected a single churn helper call")
+    ac.require(len(relocs) == 1, "expected a single helper call")
     offset, symbol, kind = relocs[0]
     ac.require(symbol == symbol_name and kind == "rel32" and raw[offset-1] == 0xe8,
                "expected a rel32 call to the declared callee")
@@ -37,7 +37,8 @@ def check_target(directory, target, nm, bodies, function):
     nested = {"lantern_get_activation_exit_churn_limit": "lantern_get_balance_churn_limit",
               "lantern_get_activation_churn_limit": "lantern_get_exit_churn_limit"}
     helper = nested.get(function, function)
-    forks = ("gloas",) if helper == "lantern_get_exit_churn_limit" else ("electra", "fulu", "gloas")
+    forks = ("gloas",) if helper in ("lantern_get_exit_churn_limit",
+                                              "lantern_get_builder_payment_quorum_threshold") else ("electra", "fulu", "gloas")
     chain = ((function, helper) if function in nested else (function,)) + tuple(CHAIN)
     reports = []
     for preset in ac.PRESETS:
