@@ -14,15 +14,17 @@ from check_metrics_observe_linked import mapped_reader
 from check_node_store_slot_linked import (
     CALL_BYTES, arm_stack, decoded_calls, rv_load, rv_stack_address, u32, x86_stack,
 )
+from check_seen_key_room_linked import rv_room_frame
 from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
 LEAF = "lantern_seen_bits_room"
 # Stack offsets for the output word. The ARM64 entry also records the size
-# of the local area following the 96 bytes of saved registers.
+# of the local area following the 96 bytes of saved registers. RV64 uses
+# the last eight bytes of the frame, after ra and s1 through s10.
 SLOTS = {
-    "beacon_aggregate_and_proof": (192, 152, 232, 144),
-    "sync_committee_contribution_and_proof": (240, 264, 264, 176),
+    "beacon_aggregate_and_proof": (192, 152, 280, 144),
+    "sync_committee_contribution_and_proof": (240, 264, 312, 176),
 }
 
 
@@ -67,6 +69,8 @@ def sites(directory, target, preset, fork, prefix):
         ac.require(len(local) == 1, f"{target}: expected one call in {label}, got {local}")
         site = local[0]
         slot, before, after = wrapper(isa, fork, name)
+        if isa == "riscv64":
+            ac.require(obj.text.startswith(rv_room_frame(slot), pos), f"{label}: invalid Seen output frame")
         resume = site + CALL_BYTES[isa]
         ac.require(obj.text[site-len(before):site] == before and
                    obj.text[resume:resume+len(after)] == after, f"{target}: wrong pointer or reload in {label}")
@@ -89,7 +93,11 @@ def bind(binary, target, preset, app, nm):
             for label, delta, slot, before, after in locations:
                 named = names.get(label, ())
                 ac.require(len(named) == 1, f"{binary}: missing or ambiguous {label}")
-                site = next(iter(named)) + delta
+                entry = next(iter(named))
+                if isa == "riscv64":
+                    frame = rv_room_frame(slot)
+                    ac.require(read(entry, len(frame)) == frame, f"{binary}: wrong frame for {label}")
+                site = entry + delta
                 resume = site + CALL_BYTES[isa]
                 ac.require(read(site - len(before), len(before)) == before and
                            read(resume, len(after)) == after, f"{binary}: wrong pointer ABI at {site:#x}")

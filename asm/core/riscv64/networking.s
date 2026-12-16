@@ -870,9 +870,9 @@ SPEC_FUNCTION validate_voluntary_exit_gossip
     bnez    a0, 7f
     beqz    a1, 5f
     addi    a0, s1, Seen_keys              # seen.voluntary_exit_indices.add(validator_index)
-    addi    a1, sp, 152
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 152(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_VOLUNTARY_EXIT
@@ -961,9 +961,9 @@ SPEC_FUNCTION validate_proposer_slashing_gossip
     mv      s10, t0
     j       21b
 22: addi    a0, s1, Seen_keys              # seen.proposer_slashing_indices.add(proposer_index)
-    addi    a1, sp, 104
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 104(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLASHING
@@ -1043,9 +1043,9 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
     bnez    a0, 7f
     beqz    a1, 5f
     addi    a0, s1, Seen_keys              # seen.bls_to_execution_change_indices.add(validator_index)
-    addi    a1, sp, 168
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 168(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_BLS_CHANGE
@@ -1199,9 +1199,9 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     bnez    a0, 6f
 .endif
     addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
-    addi    a1, sp, 120
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 120(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_ATTESTATION
@@ -1361,9 +1361,9 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     CHECK_STATUS s7, 7f, 8f
     beqz    a1, 4f
     addi    a0, s1, Seen_keys              # seen.attestation_validator_epochs.add(...)
-    addi    a1, sp, 136
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 136(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_ATTESTATION
@@ -1652,14 +1652,14 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     bnez    a0, 6f
 .endif
     addi    a0, s1, Seen_keys              # seen: the aggregator epoch and the bits of the data root
-    addi    a1, sp, 232
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 232(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     addi    a0, s1, Seen_bits
-    addi    a1, sp, 232
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_bits_room
-    ld      a0, 232(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_AGGREGATOR_EPOCH
@@ -1781,9 +1781,9 @@ SPEC_FUNCTION validate_sync_committee_message_gossip
     bnez    a0, 7f
     beqz    a1, 5f
     addi    a0, s1, Seen_keys              # seen.sync_message_validator_slots.add(...)
-    addi    a1, sp, 88
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 88(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_SYNC_MESSAGE
@@ -1981,14 +1981,14 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ld      t0, (L + 168)(sp)
     beqz    t0, 5f
     addi    a0, s1, Seen_keys              # seen: the aggregator slot and the bits of the contribution
-    addi    a1, sp, 264
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 264(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     addi    a0, s1, Seen_bits
-    addi    a1, sp, 264
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_bits_room
-    ld      a0, 264(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_SYNC_CONTRIBUTION
@@ -2263,9 +2263,9 @@ SPEC_FUNCTION validate_attester_slashing_gossip
     addi    s4, s4, 1
     beqz    t0, 26b
     addi    a0, s1, Seen_keys              # seen.attester_slashing_indices.update(slashable_indices)
-    addi    a1, sp, 136
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 136(sp)
+    ld      a0, .Lframe_padding(sp)
     ld      t0, (L + 24)(sp)
     bltu    a0, t0, 9f
     li      s4, 0
@@ -2474,9 +2474,9 @@ SPEC_FUNCTION \name
     ld      t1, BeaconBlock_proposer_index(s9)
     bne     t0, t1, 5f
     addi    a0, s1, Seen_keys              # seen.proposer_slots.add(...)
-    addi    a1, sp, 152
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 152(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLOT
@@ -2624,9 +2624,9 @@ SPEC_FUNCTION validate_beacon_block_gossip
     ADDQ    t6, s6, BeaconState_latest_block_hash
     NE32    t5, t6, 5f
 2:  addi    a0, s1, Seen_keys              # seen.proposer_slots.add(...)
-    addi    a1, sp, 136
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 136(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_PROPOSER_SLOT
@@ -3247,9 +3247,9 @@ SPEC_FUNCTION validate_blob_sidecar_gossip
     ld      t1, BeaconBlockHeader_proposer_index(s9)
     bne     t0, t1, 5f
     addi    a0, s1, Seen_keys              # seen.blob_sidecar_tuples.add(...)
-    addi    a1, sp, 120
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 120(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_BLOB_SIDECAR
@@ -3347,9 +3347,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     ld      t1, BeaconBlockHeader_proposer_index(s9)
     bne     t0, t1, 5f
     addi    a0, s1, Seen_keys              # seen.data_column_sidecar_tuples.add(...)
-    addi    a1, sp, 120
+    addi    a1, sp, .Lframe_padding
     call    lantern_seen_key_room
-    ld      a0, 120(sp)
+    ld      a0, .Lframe_padding(sp)
     beqz    a0, 9f
     mv      a0, s1
     li      a1, SEEN_DATA_COLUMN
