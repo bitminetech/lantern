@@ -104,6 +104,7 @@ import LanternReference.GetActiveValidatorIndices
 import LanternReference.GetAncestor
 import LanternReference.GetBalanceAfterWithdrawals
 import LanternReference.GetBalanceChurnLimit
+import LanternReference.GetBaseReward
 import LanternReference.GetBaseRewardPerIncrement
 import LanternReference.GetBlobParameters
 import LanternReference.GetBlockRoot
@@ -292,6 +293,7 @@ import LanternReference.UpdateUnrealizedCheckpoints
 import LanternReference.UpgradeBuilderCount
 import LanternReference.UpgradeDepositCount
 import LanternReference.UpgradeEmptyHeader
+import LanternReference.ValidatorRewardCall
 import LanternReference.ValidatorRoom
 import LanternReference.VerifyAttestationPayloadStatus
 import LanternReference.VerifyDataColumnSidecar

@@ -268,6 +268,8 @@ import Registered.RISCV64.lantern_get_base_reward_per_increment.Statement
 import Registered.RISCV64.lantern_get_base_reward_per_increment.Axioms
 import Registered.RISCV64.lantern_verify_data_column_sidecar.Statement
 import Registered.RISCV64.lantern_verify_data_column_sidecar.Axioms
+import Registered.RISCV64.lantern_get_base_reward.Statement
+import Registered.RISCV64.lantern_get_base_reward.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement

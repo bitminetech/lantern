@@ -32,7 +32,7 @@ def root_image(isa, raw, relocs, base, destination, symbol_name):
 
 def reward_image(isa, raw, relocs, read, base, destinations):
     targets = [symbol for _, symbol, _ in relocs if not symbol.startswith(".local+")]
-    ac.require(targets == list(destinations), "expected active balance then integer square root")
+    ac.require(targets == list(destinations), "unexpected reward call order")
     transfers = []
     image = raw
     for item in relocs:
@@ -62,6 +62,9 @@ def check_target(directory, target, nm, bodies, function):
     if reward:
         forks = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
         chain = (function, "lantern_integer_squareroot") + tuple(CHAIN)
+    validator_reward = function == "lantern_get_base_reward"
+    if validator_reward:
+        forks = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
     sidecar = function == "lantern_verify_data_column_sidecar"
     if sidecar:
         forks = ("fulu", "gloas")
@@ -88,6 +91,9 @@ def check_target(directory, target, nm, bodies, function):
                     # Electra and Fulu subtract the cap locally. Gloas divides the active balance directly.
                     previous = ("lantern_get_balance_churn_limit",) if fork != "gloas" else ()
                     chain = (function,) + previous + tuple(CHAIN)
+                if validator_reward:
+                    prefix_calls = () if fork == "phase0" else ("lantern_get_base_reward_per_increment",)
+                    chain = (function,) + prefix_calls + ("lantern_integer_squareroot",) + tuple(CHAIN)
                 if sidecar:
                     chain = (function, "lantern_get_blob_parameters") if fork == "fulu" else (function,)
                 names = [prefix + symbol.removeprefix("lantern_") for symbol in chain]
@@ -98,10 +104,12 @@ def check_target(directory, target, nm, bodies, function):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
                     if sidecar and i + 1 == len(chain):
                         expected, transfers = relocated(isa, raw, relocs, base, None, None)
-                    elif reward and i == 0:
-                        destinations = {CHAIN[0]: bases[2], "lantern_integer_squareroot": bases[1]}
+                    elif validator_reward and i == 0 and fork != "phase0":
+                        expected, transfers = reward_image(isa, raw, relocs, read, base, {chain[1]: bases[1]})
+                    elif (reward or validator_reward) and symbol in (function, "lantern_get_base_reward_per_increment"):
+                        destinations = {CHAIN[0]: bases[i+2], "lantern_integer_squareroot": bases[i+1]}
                         expected, transfers = reward_image(isa, raw, relocs, read, base, destinations)
-                    elif reward and i == 1:
+                    elif (reward or validator_reward) and symbol == "lantern_integer_squareroot":
                         expected, transfers = relocated(isa, raw, relocs, base, None, None)
                     elif symbol not in CHAIN:
                         symbol_name = chain[i + 1]
