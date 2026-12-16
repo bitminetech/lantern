@@ -77,6 +77,7 @@ import LanternReference.ConvertValidatorIndexToBuilderIndex
 import LanternReference.Copy
 import LanternReference.DbDropSidecars
 import LanternReference.DbFind
+import LanternReference.DbFindRoot
 import LanternReference.DbInsert
 import LanternReference.DbLayout
 import LanternReference.DbSize

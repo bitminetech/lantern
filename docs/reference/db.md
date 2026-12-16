@@ -314,6 +314,17 @@ lantern_db_find_root(db, root, slot) -> status
 | `root` | input | Root |
 | `slot` | output | u64: the slot, or 2^64 - 1 for none |
 
+### Caller must
+
+- Supply eight-byte-aligned pointers to the database, a readable 32-byte root and a writable slot word.
+- Keep the output word disjoint from both input ranges. The initial output value is unrestricted.
+- Supply a valid root index as required by `lantern_db_find`. For each occupied bucket, adding its zero-based row index to the first slot must give a slot below the exclusive end slot.
+
+### Function does
+
+- Calls `lantern_db_find` to look up the root, using the output word for the relative row index.
+- Adds the first slot to a matching row index. For a missing root, leaves the all-ones sentinel unchanged.
+
 ### Returns
 
 - `LANTERN_OK`: `slot` is written.
