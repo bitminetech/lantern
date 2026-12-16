@@ -787,12 +787,17 @@ LOCAL_FUNCTION lantern_boost_applies
 END_FUNCTION lantern_boost_applies
 
 /*
- * The positions of validator a2 in the PTC at a1 (PTC_SIZE u64): a0 = their number; with a5 1, each
- * takes the vote of a3 (payload_present) and a4 (blob_data_available) in the BlockNode at a0.
- * A leaf; uses a0-a6, t0-t6.
+ * (node, ptc, vote, count). The vote supplies four u64 words in order,
+ * validator index, payload present, blob data available, write flag.
+ * Count every occurrence, including repeats. Record both votes if requested.
  */
 LOCAL_FUNCTION lantern_ptc_vote
     UNWIND_END_PROLOGUE
+    mv      a7, a3
+    ld      a3, 8(a2)
+    ld      a4, 16(a2)
+    ld      a5, 24(a2)
+    ld      a2, 0(a2)
     li      t0, 0
     li      t1, 0
 1:  li      t2, PTC_SIZE
@@ -829,7 +834,8 @@ LOCAL_FUNCTION lantern_ptc_vote
     sb      t5, BlockNode_availability_value(t2)
 3:  addi    t0, t0, 1
     j       1b
-9:  mv      a0, t1
+9:  sd      t1, 0(a7)
+    li      a0, LANTERN_OK
     ret
 END_FUNCTION lantern_ptc_vote
 
@@ -3566,6 +3572,12 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     lbu     a3, (PayloadAttestation_data + PayloadAttestationData_payload_present)(s3)
     lbu     a4, (PayloadAttestation_data + PayloadAttestationData_blob_data_available)(s3)
     li      a5, 1
+    sd      a2, (L + 16)(sp)
+    sd      a3, (L + 24)(sp)
+    sd      a4, (L + 32)(sp)
+    sd      a5, (L + 40)(sp)
+    addi    a2, sp, (L + 16)
+    addi    a3, sp, (L + 48)
     call    lantern_ptc_vote
 3:  addi    s8, s8, 1
     li      t0, PTC_SIZE
@@ -3620,10 +3632,19 @@ SPEC_FUNCTION on_payload_attestation_message
     mv      a0, s7                          # assert len(ptc_indices) > 0
     mv      a1, s8
     ld      a2, PayloadAttestationMessage_validator_index(s2)
+    li      a3, 0
+    li      a4, 0
     li      a5, 0
+    sd      a2, (L + 16)(sp)
+    sd      a3, (L + 24)(sp)
+    sd      a4, (L + 32)(sp)
+    sd      a5, (L + 40)(sp)
+    addi    a2, sp, (L + 16)
+    addi    a3, sp, (L + 48)
     call    lantern_ptc_vote
     li      t1, LANTERN_INVALID_PAYLOAD_ATTESTATION
-    beqz    a0, 6f
+    ld      t0, (L + 48)(sp)
+    beqz    t0, 6f
     bnez    s3, 5f
     STORE_SLOT t0, s1, 10f                  # not from a block: assert data.slot == get_current_slot(store)
     ld      t2, (PayloadAttestationMessage_data + PayloadAttestationData_slot)(s2)
@@ -3666,6 +3687,12 @@ SPEC_FUNCTION on_payload_attestation_message
     lbu     a3, (PayloadAttestationMessage_data + PayloadAttestationData_payload_present)(s2)
     lbu     a4, (PayloadAttestationMessage_data + PayloadAttestationData_blob_data_available)(s2)
     li      a5, 1
+    sd      a2, (L + 16)(sp)
+    sd      a3, (L + 24)(sp)
+    sd      a4, (L + 32)(sp)
+    sd      a5, (L + 40)(sp)
+    addi    a2, sp, (L + 16)
+    addi    a3, sp, (L + 48)
     call    lantern_ptc_vote
 8:  li      a0, LANTERN_OK
 7:  LEAVE 144

@@ -239,6 +239,7 @@ import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PtcAt
+import LanternReference.PtcVote
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize

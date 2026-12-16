@@ -216,6 +216,7 @@ import LanternModels.X86_64.lantern_produce_in_slashingImage
 import LanternModels.X86_64.lantern_produce_roomImage
 import LanternModels.X86_64.lantern_produce_same_dataImage
 import LanternModels.X86_64.lantern_ptc_atImage
+import LanternModels.X86_64.lantern_ptc_voteImage
 import LanternModels.X86_64.lantern_pubkey_cache_initImage
 import LanternModels.X86_64.lantern_pubkey_cache_sizeImage
 import LanternModels.X86_64.lantern_record_roomImage
@@ -431,6 +432,16 @@ import LanternProofs.X86_64.ProduceCopyBits
 import LanternProofs.X86_64.ProduceCopyBits.Program
 import LanternProofs.X86_64.ProduceInSlashing
 import LanternProofs.X86_64.ProduceRoom
+import LanternProofs.X86_64.PtcVote
+import LanternProofs.X86_64.PtcVote.Advance
+import LanternProofs.X86_64.PtcVote.Bit
+import LanternProofs.X86_64.PtcVote.Edits
+import LanternProofs.X86_64.PtcVote.Loop
+import LanternProofs.X86_64.PtcVote.Member
+import LanternProofs.X86_64.PtcVote.Program
+import LanternProofs.X86_64.PtcVote.Ready
+import LanternProofs.X86_64.PtcVote.Scalar
+import LanternProofs.X86_64.PtcVote.Steps
 import LanternProofs.X86_64.PubkeyLookup
 import LanternProofs.X86_64.RecordRoom
 import LanternProofs.X86_64.RlpHeader.Body
@@ -929,6 +940,7 @@ import LanternProofs.X86_64.lantern_ptc_at.Slice
 import LanternProofs.X86_64.lantern_ptc_at.Steps
 import LanternProofs.X86_64.lantern_ptc_at.Tag
 import LanternProofs.X86_64.lantern_ptc_at.Witness
+import LanternProofs.X86_64.lantern_ptc_vote.Equal
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Complete
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Control
 import LanternProofs.X86_64.lantern_pubkey_cache_init.Equal

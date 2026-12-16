@@ -774,12 +774,17 @@ LOCAL_FUNCTION lantern_boost_applies
 END_FUNCTION lantern_boost_applies
 
 /*
- * The positions of validator x2 in the PTC at x1 (PTC_SIZE u64): x0 = their number; with x5 1, each
- * takes the vote of x3 (payload_present) and x4 (blob_data_available) in the BlockNode at x0.
- * A leaf; uses x0-x14.
+ * (node, ptc, vote, count). The vote supplies four u64 words in order,
+ * validator index, payload present, blob data available, write flag.
+ * Count every occurrence, including repeats. Record both votes if requested.
  */
 LOCAL_FUNCTION lantern_ptc_vote
     UNWIND_END_PROLOGUE
+    mov     x15, x3
+    ldr     x3, [x2, #8]
+    ldr     x4, [x2, #16]
+    ldr     x5, [x2, #24]
+    ldr     x2, [x2]
     mov     x6, #0
     mov     x7, #0
 1:  cmp     x6, #PTC_SIZE
@@ -814,7 +819,8 @@ LOCAL_FUNCTION lantern_ptc_vote
     strb    w13, [x12, #BlockNode_availability_value]
 3:  add     x6, x6, #1
     b       1b
-9:  mov     x0, x7
+9:  str     x7, [x15]
+    mov     x0, #LANTERN_OK
     ret
 END_FUNCTION lantern_ptc_vote
 
@@ -3435,6 +3441,10 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     ldrb    w3, [x21, #(PayloadAttestation_data + PayloadAttestationData_payload_present)]
     ldrb    w4, [x21, #(PayloadAttestation_data + PayloadAttestationData_blob_data_available)]
     mov     x5, #1
+    stp     x2, x3, [sp, #(L + 16)]
+    stp     x4, x5, [sp, #(L + 32)]
+    add     x2, sp, #(L + 16)
+    add     x3, sp, #(L + 48)
     bl      lantern_ptc_vote
 3:  add     x26, x26, #1
     cmp     x26, #PTC_SIZE
@@ -3491,10 +3501,17 @@ SPEC_FUNCTION on_payload_attestation_message
     mov     x0, x25                         /* assert len(ptc_indices) > 0 */
     mov     x1, x26
     ldr     x2, [x20, #PayloadAttestationMessage_validator_index]
+    mov     x3, #0
+    mov     x4, #0
     mov     x5, #0
+    stp     x2, x3, [sp, #(L + 16)]
+    stp     x4, x5, [sp, #(L + 32)]
+    add     x2, sp, #(L + 16)
+    add     x3, sp, #(L + 48)
     bl      lantern_ptc_vote
     mov     x9, #LANTERN_INVALID_PAYLOAD_ATTESTATION
-    cbz     x0, 6f
+    ldr     x10, [sp, #(L + 48)]
+    cbz     x10, 6f
     cbnz    x21, 5f
     STORE_SLOT x10, x19, 10f                /* not from a block: assert data.slot == get_current_slot(store) */
     ldr     x11, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_slot)]
@@ -3537,6 +3554,10 @@ SPEC_FUNCTION on_payload_attestation_message
     ldrb    w3, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_payload_present)]
     ldrb    w4, [x20, #(PayloadAttestationMessage_data + PayloadAttestationData_blob_data_available)]
     mov     x5, #1
+    stp     x2, x3, [sp, #(L + 16)]
+    stp     x4, x5, [sp, #(L + 32)]
+    add     x2, sp, #(L + 16)
+    add     x3, sp, #(L + 48)
     bl      lantern_ptc_vote
 8:  mov     x0, #LANTERN_OK
 7:  LEAVE 144

@@ -2350,49 +2350,59 @@ lantern_payload_vote(query, answer) -> status
 
 ## Function `lantern_ptc_vote`
 
-The positions of a validator in a PTC; when asked, each takes the validator's vote.
+Count the positions of a validator in a Gloas payload timeliness committee and optionally record the vote at every matching position.
 
 ### Signature
 
 ```
-lantern_ptc_vote(node, ptc, index, payload_present, blob_data_available, write) -> count
+lantern_ptc_vote(node, ptc, vote, count) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `node` | state | [`BlockNode`](#type-blocknode) |
-| `ptc` | input | PTC_SIZE u64: get_ptc of the slot |
-| `index` | input | u64 in a register: a validator index |
-| `payload_present` | input | u64 in a register: 1 or 0 |
-| `blob_data_available` | input | u64 in a register: 1 or 0 |
-| `write` | input | u64 in a register: 1 to record |
+| `node` | state | One [BlockNode](#type-blocknode), 328 bytes on minimal or 576 on mainnet |
+| `ptc` | input | The slot committee, PTC_SIZE consecutive u64 validator indices |
+| `vote` | input | Four u64 words in order, validator index, payload present, blob data available and record |
+| `count` | output | One u64 match count |
 
 ### Returns
 
-- The number of positions of `index` in `ptc`.
+- `LANTERN_OK` (0) after writing the count, including zero for a nonmember.
+
+### Caller must
+
+- Pass borrowed, eight-byte aligned pointers. Keep both inputs stable and readable. Give the function exclusive read and write access to the node and count, disjoint from each other, the inputs, code, constants and stack. All spans must fit the address space and use canonical addresses on x86-64.
+- Supply 16 committee entries on minimal or 512 on mainnet. Encode the last three vote words as zero or one.
+- Treat all arguments, data, stack geometry and results as public. Branches and addresses can reveal the matching positions and vote flags.
 
 ### Function does
 
-- With `write` 1, each position k sets bit k of `timeliness_set` and `availability_set`, and bit k of `timeliness_value` and `availability_value` to `payload_present` and `blob_data_available`.
+- Inspect every committee position, counting repeated indices separately even when recording is disabled.
+- When recording is enabled, set the timeliness and availability presence bits at each matching position. Replace the corresponding values with the two vote flags. The four consecutive bitfields begin at byte 288 and each occupies PTC_SIZE / 8 bytes, in timeliness set, timeliness value, availability set and availability value order.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes any other node bits, mutates inputs, keeps pointers after return, invokes a callee or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- The scan takes PTC_SIZE iterations. Stack use is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_ptc_vote`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Argument order: `node`, `ptc`, `index`, `payload_present`, `blob_data_available`, `write`.
+- Argument order: `node`, `ptc`, `vote`, `count`.
+
+### Proofs
+
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_ptc_vote/Equal.lean) takes at most `12 + 19 * PTC_SIZE` instructions.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_ptc_vote/Equal.lean) takes at most `12 + 32 * PTC_SIZE` instructions.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_ptc_vote/Equal.lean) takes at most `13 + 34 * PTC_SIZE` instructions.
+- The [reference](../../lean/Reference/LanternReference/PtcVote.lean) uses pinned ETHLIB `ptcPositions` and `setPtcVotes` for both presets and specifies each physical bit, including values under unset presence bits.
 
 ## Function `lantern_should_build_on_full`
 

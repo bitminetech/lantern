@@ -784,12 +784,17 @@ LOCAL_FUNCTION lantern_boost_applies
 END_FUNCTION lantern_boost_applies
 
 /*
- * The positions of validator rdx in the PTC at rsi (PTC_SIZE u64): rax = their number; with r9 1, each
- * takes the vote of rcx (payload_present) and r8 (blob_data_available) in the BlockNode at rdi.
- * A leaf; uses r10.
+ * (node, ptc, vote, count). The vote supplies four u64 words in order,
+ * validator index, payload present, blob data available, write flag.
+ * Count every occurrence, including repeats. Record both votes if requested.
  */
 LOCAL_FUNCTION lantern_ptc_vote
     UNWIND_END_PROLOGUE
+    mov     %rcx, %r11
+    mov     8(%rdx), %rcx
+    mov     16(%rdx), %r8
+    mov     24(%rdx), %r9
+    mov     (%rdx), %rdx
     xor     %eax, %eax
     xor     %r10d, %r10d
 1:  cmp     $PTC_SIZE, %r10
@@ -811,7 +816,9 @@ LOCAL_FUNCTION lantern_ptc_vote
     bts     %r10, BlockNode_availability_value(%rdi)
 3:  inc     %r10
     jmp     1b
-9:  ret
+9:  mov     %rax, (%r11)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_ptc_vote
 
 /*
@@ -3495,6 +3502,12 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     movzbl  (PayloadAttestation_data + PayloadAttestationData_payload_present)(%r12), %ecx
     movzbl  (PayloadAttestation_data + PayloadAttestationData_blob_data_available)(%r12), %r8d
     mov     $1, %r9d
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+    mov     %r8, (L + 32)(%rsp)
+    mov     %r9, (L + 40)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_ptc_vote
 3:  incq    S8(%rsp)
     cmpq    $PTC_SIZE, S8(%rsp)
@@ -3551,11 +3564,19 @@ SPEC_FUNCTION on_payload_attestation_message
     mov     %rsi, S8(%rsp)
     mov     S7(%rsp), %rdi                  # assert len(ptc_indices) > 0
     mov     PayloadAttestationMessage_validator_index(%rbp), %rdx
+    xor     %ecx, %ecx
+    xor     %r8d, %r8d
     xor     %r9d, %r9d
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+    mov     %r8, (L + 32)(%rsp)
+    mov     %r9, (L + 40)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_ptc_vote
     mov     $LANTERN_INVALID_PAYLOAD_ATTESTATION, %ecx
-    test    %rax, %rax
-    jz      6f
+    cmpq    $0, (L + 48)(%rsp)
+    je      6f
     test    %r12, %r12
     jnz     5f
     STORE_SLOT %rbx, 10f                    # not from a block: assert data.slot == get_current_slot(store)
@@ -3599,6 +3620,12 @@ SPEC_FUNCTION on_payload_attestation_message
     movzbl  (PayloadAttestationMessage_data + PayloadAttestationData_payload_present)(%rbp), %ecx
     movzbl  (PayloadAttestationMessage_data + PayloadAttestationData_blob_data_available)(%rbp), %r8d
     mov     $1, %r9d
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+    mov     %r8, (L + 32)(%rsp)
+    mov     %r9, (L + 40)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_ptc_vote
 8:  xor     %eax, %eax
 7:  LEAVE 144
