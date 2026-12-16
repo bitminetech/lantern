@@ -438,6 +438,8 @@ import Registered.ARM64.lantern_node_stream_list.Statement
 import Registered.ARM64.lantern_node_stream_list.Axioms
 import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
+import Registered.ARM64.lantern_process_deposit_request.Statement
+import Registered.ARM64.lantern_process_deposit_request.Axioms
 import Registered.ARM64.lantern_update_payload_expected_withdrawals.Statement
 import Registered.ARM64.lantern_update_payload_expected_withdrawals.Axioms
 import Registered.ARM64.lantern_process_participation_record_updates.Statement

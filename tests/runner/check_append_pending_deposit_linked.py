@@ -64,8 +64,8 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                     ac.check_riscv_instruction_boundaries(body)
                 if isa == "riscv64":
                     # R_RISCV_ALIGN changes distances between functions at link time.
-                    anchor = named(stem + "process_deposit_request")
-                    span = obj.functions["lantern_process_deposit_request"].size
+                    anchor = named(stem + "queue_excess_active_balance")
+                    span = obj.functions["lantern_queue_excess_active_balance"].size
                     text = read(anchor, span)
                     hits = [addr for addr in syms[APPEND] if slot.decoded_calls(isa, text, anchor, addr)]
                     ac.require(len(hits) == 1, f"{path}: ambiguous RISC-V append target {hits}")
@@ -88,6 +88,9 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                                f"{path}: caller placement {stem}{name}")
                     caller = read(start, fn.size)
                     sites = slot.decoded_calls(isa, caller, start, leaf)
+                    if name == "process_deposit_request":
+                        ac.require(not sites, f"{path}: unexpected append call in {stem}{name}")
+                        continue
                     ac.require(len(sites) == 1, f"{path}: {stem}{name} calls at {sites}")
                     site = start + sites[0]
                     dest, disp, operand = signed_call(isa, read, site, int(isa == "x86_64"))

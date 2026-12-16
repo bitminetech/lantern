@@ -3300,29 +3300,33 @@ lantern_process_deposit_request(state, deposit_request, config, scratch, result)
 | `scratch` | scratch | [`Scratch`](helpers.md#type-scratch) |
 | `result` | output | [`Result`](helpers.md#type-result) |
 
-### Returns
-
-- `LANTERN_BUFFER_TOO_SMALL`: pending_deposits has no room.
-
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
-- Each block, body and operation argument is a valid asm-ssz Value of its type.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply a valid Electra, Fulu or Gloas state with an accurate size header, aligned part offsets, a live pending deposit queue within its physical and type bounds, and an independently established accessible extent.
+- Provide a 192-byte request. All five pointers are eight-byte aligned. The state, scratch and eight-byte result are mutually disjoint and separate from the inputs, stack and executable code. All regions fit in the address space.
+- Provide a valid scratch header. No scratch payload is needed. Keep inputs stable throughout the call.
 
 ### Function does
 
-- Electra: also sets deposit_requests_start_index to the request's index while it is UNSET_DEPOSIT_REQUESTS_START_INDEX.
-- Checks the scratch and the room of `state` before any change to `state`.
+- Check the list bound and available bytes before writing. Append the first 184 request bytes and the state's slot as a pending deposit, then expose the incremented count on return.
+- On Electra only, set `deposit_requests_start_index` to the request index if the old value is `UNSET_DEPOSIT_REQUESTS_START_INDEX`.
+
+### Returns
+
+- `LANTERN_OK` and a zero result word on success.
+- `LANTERN_BUFFER_TOO_SMALL` if the list bound or remaining room prevents appending one 192-byte entry. Every byte is unchanged on failure.
+
+### Effects
+
+- The arguments and data are public. Only the result, the count, the appended entry and the conditional index may change.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Makes calls, retains pointers or reads unused queue space.
 
 ### Limits
 
-- Stack of its own: 288 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- The stack bound is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
@@ -3330,6 +3334,23 @@ lantern_process_deposit_request(state, deposit_request, config, scratch, result)
 - Symbol: `lantern_<fork>_process_deposit_request` in the object of electra to gloas, with `_` before it on macOS; `lantern_process_deposit_request` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `deposit_request`, `config`, `scratch`, `result`.
+
+### Reference
+
+The [Lean reference](../../lean/Reference/LanternReference/ProcessDepositRequest.lean) decodes the request and relates the resulting queue and starting index to [ETHLIB processDepositRequest](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/Operations.lean). The [shared proof](../../lean/Proofs/LanternProofs/ProcessDepositRequest.lean) establishes the capacity decision, preservation of all other bytes and agreement with the typed transition.
+
+### Proofs
+
+- The expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_deposit_request/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_deposit_request/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_deposit_request/Statement.lean) cover both presets from Electra through Gloas.
+- The [linked checker](../../tests/runner/check_process_deposit_request_linked.py) checks the body, argument setup, call destination and continuation in `lantern_process_operations` for Electra and Fulu and `lantern_apply_parent_execution_payload` for Gloas.
+
+### Test vectors
+
+[Generated requests](../../tests/generator/process_deposit_request.py) exercise exact fits, shortages, spare capacity, set and unset starting indices, and varying request contents. [ETHLIB replay](../../tests/runner/process_deposit_request_reference.sh) checks the typed transition. The [binary harness](../../tests/runner/process_deposit_request.c) checks the returned status, result, state, guards and ABI.
+
+### Performance
+
+Writing the pending deposit directly removes an intermediate stack copy and the call to `lantern_append_pending_deposit`. For mainnet Electra on Linux x86-64, median times for queues with 0, 1 and 31 live entries fell from 18.72, 18.90 and 18.90 ns to 10.65, 10.63 and 10.57 ns respectively. Each measurement used ten alternating pairs of one million calls after one warm-up pair, pinned to logical CPU 12 on an AMD EPYC 4345P. Each iteration restored the count and starting index, which was unset for the empty queue. The ranges were disjoint in all three cases. These measurements cover only this workload and processor.
 
 ## Function `lantern_process_withdrawal_request`
 
@@ -6136,7 +6157,7 @@ lantern_append_pending_deposit(state, deposit) -> status
 ### Proofs
 
 - The expected `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_append_pending_deposit/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_append_pending_deposit/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_append_pending_deposit/Statement.lean) cover the count, copied bytes, failure rollback, memory access, termination, public traces and ABI return. The bounds are 210, 115 and 162 modeled steps respectively.
-- The [linked checker](../../tests/runner/check_append_pending_deposit_linked.py) validates the selected preset and fork body, local branches and incoming calls. RISC-V requires a readable two-byte fetch margin after the body. The [vectors](../../tests/generator/append_pending_deposit.py) check [ETHLIB behavior](../../tests/runner/lean/AppendPendingDepositVectors.lean) and [guarded binary execution](../../tests/runner/append_pending_deposit.c).
+- The [linked checker](../../tests/runner/check_append_pending_deposit_linked.py) validates the selected preset and fork body, local branches and calls from `lantern_queue_excess_active_balance` and, on Electra, `lantern_apply_deposit` and `lantern_upgrade_to_electra`. The deposit request path now writes its own entry. RISC-V requires a readable two-byte fetch margin after the body. The [vectors](../../tests/generator/append_pending_deposit.py) check [ETHLIB behavior](../../tests/runner/lean/AppendPendingDepositVectors.lean) and [guarded binary execution](../../tests/runner/append_pending_deposit.c).
 
 ## Function `lantern_append_withdrawal`
 

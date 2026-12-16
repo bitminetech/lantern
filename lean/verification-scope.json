@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_process_deposit_request": {
+        "contract": "Lantern.Reference.ProcessDepositRequest",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_process_deposit_request.equal",
+          "step_bound": "Lantern.X86_64.lantern_process_deposit_request.stepBound",
+          "machine": "Lantern.X86_64.lantern_process_deposit_request.machine",
+          "public_trace": "Lantern.X86_64.lantern_process_deposit_request.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_process_deposit_request.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_process_deposit_request.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_process_deposit_request.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_process_deposit_request.equal",
+          "step_bound": "Lantern.ARM64.lantern_process_deposit_request.stepBound",
+          "machine": "Lantern.ARM64.lantern_process_deposit_request.machine",
+          "public_trace": "Lantern.ARM64.lantern_process_deposit_request.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_process_deposit_request.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_process_deposit_request.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_process_deposit_request.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_process_deposit_request.equal",
+          "step_bound": "Lantern.RISCV64.lantern_process_deposit_request.stepBound",
+          "machine": "Lantern.RISCV64.lantern_process_deposit_request.machine",
+          "public_trace": "Lantern.RISCV64.lantern_process_deposit_request.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_process_deposit_request.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_process_deposit_request.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_process_deposit_request.Equal"
+          ]
+        }
+      },
       "lantern_update_payload_expected_withdrawals": {
         "contract": "Lantern.Reference.UpdatePayloadExpectedWithdrawals",
         "x86_64": {

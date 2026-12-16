@@ -255,6 +255,7 @@ import LanternReference.ParentRoom
 import LanternReference.ParticipationFlagUpdates
 import LanternReference.ParticipationRecordUpdates
 import LanternReference.PayloadVote
+import LanternReference.ProcessDepositRequest
 import LanternReference.ProcessEth1DataReset
 import LanternReference.ProcessRandaoMixesReset
 import LanternReference.ProcessSlashingsReset
@@ -365,6 +366,7 @@ import LanternProofs.ParentRoomMath
 import LanternProofs.ParticipationFlagUpdates
 import LanternProofs.ParticipationRecordUpdates
 import LanternProofs.PayloadVoteStores
+import LanternProofs.ProcessDepositRequest
 import LanternProofs.ProduceBidPartsStores
 import LanternProofs.PtcAtStores
 import LanternProofs.RequestsRoomMath

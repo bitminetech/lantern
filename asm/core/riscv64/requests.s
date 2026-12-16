@@ -245,31 +245,58 @@ SPEC_END process_bls_to_execution_change
 
 .if FORK >= FORK_ELECTRA
 /* s1 state, s2 request, s3 result. Locals: L the PendingDeposit. */
-SPEC_FUNCTION process_deposit_request
-    ENTER 192
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a4
-    addi    a0, sp, L                       # PendingDeposit(pubkey, withdrawal_credentials, amount, signature, slot=state.slot)
-    mv      a1, s2
-    li      a2, (DepositRequest_signature + 96)
-    call    lantern_copy
-    LDQ     t0, s1, BeaconState_slot
-    sd      t0, (L + PendingDeposit_slot)(sp)
-    mv      a0, s1
-    addi    a1, sp, L
-    call    lantern_append_pending_deposit
-    bnez    a0, 7f
-.if FORK == FORK_ELECTRA
-    LDQ     t0, s1, BeaconState_deposit_requests_start_index
-    li      t1, -1                          # == UNSET_DEPOSIT_REQUESTS_START_INDEX: set it
-    bne     t0, t1, 1f
-    LDQ     t0, s2, DepositRequest_index
-    STQ     t0, s1, BeaconState_deposit_requests_start_index
-1:
+/* One destination pass. The live list fits on entry, so even a progressive
+ * list cannot have bit 63 set in the count. Check both limits before writing. */
+.if (PENDING_DEPOSITS_LIMIT != (1 << 27)) || (BeaconState_pending_deposits - BeaconState_deposit_requests_start_index != 48) || (DepositRequest_index != 184)
+.error "deposit request layout"
 .endif
-    sd      zero, 0(s3)
-7:  LEAVE 192
+.if FORK < FORK_GLOAS
+    .set DR_SHIFT, 27
+.else
+    .set DR_SHIFT, 63
+.endif
+SPEC_LEAF process_deposit_request
+    .option push
+    .option norvc
+    .set DR_PART, ((BeaconState_pending_deposits + 2048) & 4095) - 2048
+    lui     t3, ((BeaconState_pending_deposits + 2048) >> 12)
+    add     t3, a0, t3
+    ld      a5, DR_PART(t3)
+    ld      t1, DR_PART+8(t3)
+    ld      a6, DR_PART+16(t3)
+    srli    t0, t1, DR_SHIFT
+    bnez    t0, 9f
+    li      a7, PendingDeposit__mem
+    mul     t0, t1, a7
+    add     a5, a5, t0
+    sub     a6, a6, a5
+    bgeu    a6, a7, 1f
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+1:  addi    t1, t1, 1
+    sd      t1, DR_PART+8(t3)
+    add     a5, a0, a5
+    addi    t0, a1, 0
+    li      a7, PendingDeposit_slot / 8
+2:  ld      t2, 0(t0)
+    sd      t2, 0(a5)
+    addi    a5, a5, 8
+    addi    t0, t0, 8
+    addi    a7, a7, -1
+    bnez    a7, 2b
+    ld      t2, BeaconState_slot(a0)
+    sd      t2, 0(a5)
+.if FORK == FORK_ELECTRA
+    ld      t2, DR_PART-48(t3)
+    addi    t2, t2, 1
+    bnez    t2, 3f
+    ld      t2, 0(t0)
+    sd      t2, DR_PART-48(t3)
+.endif
+3:  sd      zero, 0(a4)
+    li      a0, LANTERN_OK
+    ret
+    .option pop
 SPEC_END process_deposit_request
 .endif
 

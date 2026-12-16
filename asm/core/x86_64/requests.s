@@ -236,30 +236,47 @@ SPEC_END process_bls_to_execution_change
 
 .if FORK >= FORK_ELECTRA
 /* rbx state, rbp result. Locals: L the PendingDeposit. */
-SPEC_FUNCTION process_deposit_request
-    ENTER 192
-    mov     %rdi, %rbx
-    mov     %rsi, %r12
-    mov     %r8, %rbp
-    lea     L(%rsp), %rdi                   # PendingDeposit(pubkey, withdrawal_credentials, amount, signature, slot=state.slot)
-    mov     $(DepositRequest_signature + 96), %edx
-    call    lantern_copy
-    mov     BeaconState_slot(%rbx), %rax
-    mov     %rax, (L + PendingDeposit_slot)(%rsp)
-    mov     %rbx, %rdi
-    lea     L(%rsp), %rsi
-    call    lantern_append_pending_deposit
-    test    %rax, %rax
-    jnz     7f
-.if FORK == FORK_ELECTRA
-    cmpq    $-1, BeaconState_deposit_requests_start_index(%rbx)    # == UNSET_DEPOSIT_REQUESTS_START_INDEX: set it
-    jne     1f
-    mov     DepositRequest_index(%r12), %rcx
-    mov     %rcx, BeaconState_deposit_requests_start_index(%rbx)
-1:
+/* One destination pass. The live list fits on entry, so even a progressive
+ * list cannot have bit 63 set in the count. Check both limits before writing. */
+.if (PENDING_DEPOSITS_LIMIT != (1 << 27)) || (BeaconState_pending_deposits - BeaconState_deposit_requests_start_index != 48) || (DepositRequest_index != 184)
+.error "deposit request layout"
 .endif
-    movq    $0, (%rbp)
-7:  LEAVE 192
+.if FORK < FORK_GLOAS
+    .set DR_SHIFT, 27
+.else
+    .set DR_SHIFT, 63
+.endif
+SPEC_LEAF process_deposit_request
+    mov     BeaconState_pending_deposits(%rdi), %rax
+    mov     (BeaconState_pending_deposits+8)(%rdi), %rcx
+    mov     BeaconState_pending_partial_withdrawals(%rdi), %rdx
+    mov     %rcx, %r10
+    shr     $DR_SHIFT, %r10
+    jnz     9f
+    imul    $PendingDeposit__mem, %rcx, %r10
+    add     %r10, %rax
+    sub     %rax, %rdx
+    cmp     $PendingDeposit__mem, %rdx
+    jae     1f
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
+1:  add     $1, %rcx
+    mov     %rcx, (BeaconState_pending_deposits+8)(%rdi)
+    mov     BeaconState_slot(%rdi), %r11
+.if FORK == FORK_ELECTRA
+    mov     BeaconState_deposit_requests_start_index(%rdi), %rdx
+    add     $1, %rdx
+    jnz     2f
+    mov     DepositRequest_index(%rsi), %rdx
+    mov     %rdx, BeaconState_deposit_requests_start_index(%rdi)
+.endif
+2:  add     %rax, %rdi
+    mov     $PendingDeposit_slot, %ecx
+    rep movsb
+    mov     %r11, (%rdi)
+    xor     %eax, %eax
+    mov     %rax, (%r8)
+    ret
 SPEC_END process_deposit_request
 .endif
 
