@@ -1467,40 +1467,66 @@ LOCAL_FUNCTION lantern_attestation_key_sum
 END_FUNCTION lantern_attestation_key_sum
 
 .if FORK >= FORK_GLOAS
-/* rbx state, rbp data, r12 out. Locals: L data.slot - 1, L+8 its block root (32), L+40 the root at data.slot (32). */
-SPEC_FUNCTION is_attestation_same_slot
-    ENTER 80
-    mov     %rdi, %rbx
-    mov     %rsi, %rbp
-    mov     %rdx, %r12
-    movq    $1, (%r12)
-    mov     AttestationData_slot(%rbp), %rax
-    test    %rax, %rax                      # data.slot == 0: True
-    jz      8f
-    dec     %rax
-    mov     %rax, L(%rsp)
-    mov     %rbx, %rdi                      # slot_blockroot = get_block_root_at_slot(state, data.slot)
-    lea     AttestationData_slot(%rbp), %rsi
-    lea     (L + 40)(%rsp), %rdx
-    call    lantern_get_block_root_at_slot
-    test    %rax, %rax
-    jnz     7f
-    mov     %rbx, %rdi                      # prev_blockroot = get_block_root_at_slot(state, data.slot - 1)
-    lea     L(%rsp), %rsi
-    lea     (L + 8)(%rsp), %rdx
-    call    lantern_get_block_root_at_slot
-    test    %rax, %rax
-    jnz     7f
-    movq    $0, (%r12)
-    lea     AttestationData_beacon_block_root(%rbp), %rax
-    lea     (L + 40)(%rsp), %rcx
-    NE32    %rax, %rcx, 8f                  # blockroot == slot_blockroot
-    lea     (L + 8)(%rsp), %rcx
-    NE32    %rax, %rcx, 6f                  # and blockroot != prev_blockroot
-    jmp     8f
-6:  movq    $1, (%r12)
-8:  xor     %eax, %eax
-7:  LEAVE 80
+/* Slot zero succeeds immediately. Otherwise the two checked root lookups
+ * share a strict upper bound: state.slot < data.slot + history length.
+ * Compare the four words of each root directly in the circular buffer. */
+SPEC_LEAF is_attestation_same_slot
+    mov     AttestationData_slot(%rsi), %r9
+    mov     $1, %eax
+    test    %r9, %r9
+    jz      7f
+    mov     BeaconState_slot(%rdi), %r8
+    cmp     %r8, %r9
+    jae     8f
+    mov     %r9, %r10
+    mov     $SLOTS_PER_HISTORICAL_ROOT, %ecx
+    add     %rcx, %r10
+    jc      9f
+    cmp     %r8, %r10
+    jbe     8f
+    mov     %r9, %r10
+    sub     $1, %r10
+    mov     $(SLOTS_PER_HISTORICAL_ROOT - 1), %ecx
+    and     %rcx, %r9
+    and     %rcx, %r10
+    shl     $5, %r9
+    shl     $5, %r10
+    add     %rdi, %r9
+    add     %rdi, %r10
+    xor     %eax, %eax
+    xor     %r11d, %r11d
+    mov     (BeaconState_block_roots + 0)(%r9), %rcx
+    xor     (AttestationData_beacon_block_root + 0)(%rsi), %rcx
+    mov     (BeaconState_block_roots + 8)(%r9), %rdi
+    xor     (AttestationData_beacon_block_root + 8)(%rsi), %rdi
+    or      %rdi, %rcx
+    mov     (BeaconState_block_roots + 16)(%r9), %rdi
+    xor     (AttestationData_beacon_block_root + 16)(%rsi), %rdi
+    or      %rdi, %rcx
+    mov     (BeaconState_block_roots + 24)(%r9), %rdi
+    xor     (AttestationData_beacon_block_root + 24)(%rsi), %rdi
+    or      %rdi, %rcx
+    sete    %al
+    mov     (BeaconState_block_roots + 0)(%r10), %rcx
+    xor     (AttestationData_beacon_block_root + 0)(%rsi), %rcx
+    mov     (BeaconState_block_roots + 8)(%r10), %rdi
+    xor     (AttestationData_beacon_block_root + 8)(%rsi), %rdi
+    or      %rdi, %rcx
+    mov     (BeaconState_block_roots + 16)(%r10), %rdi
+    xor     (AttestationData_beacon_block_root + 16)(%rsi), %rdi
+    or      %rdi, %rcx
+    mov     (BeaconState_block_roots + 24)(%r10), %rdi
+    xor     (AttestationData_beacon_block_root + 24)(%rsi), %rdi
+    or      %rdi, %rcx
+    setne   %r11b
+    and     %r11, %rax
+7:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
+8:  mov     $LANTERN_INVALID_BLOCK_ROOT_SLOT, %eax
+    ret
+9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
+    ret
 SPEC_END is_attestation_same_slot
 .endif
 

@@ -43,6 +43,7 @@ import LanternReference.AppWorkEntry
 import LanternReference.AppendAddressWithdrawal
 import LanternReference.AppendPendingDeposit
 import LanternReference.AppendWithdrawal
+import LanternReference.AttestationSameSlot
 import LanternReference.BalanceCall
 import LanternReference.BalanceChurn
 import LanternReference.Base64Url
@@ -328,6 +329,7 @@ import LanternModels.Image
 import LanternModels.OS
 import LanternModels.SailElab
 import LanternProofs.AppDbRecordStores
+import LanternProofs.AttestationSameSlot
 import LanternProofs.Baseline
 import LanternProofs.BlockScratchStores
 import LanternProofs.CheckpointIs

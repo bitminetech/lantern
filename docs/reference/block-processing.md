@@ -3904,7 +3904,7 @@ lantern_process_sync_aggregate(state, sync_aggregate, config, scratch, result) -
 
 ## Function `lantern_is_attestation_same_slot`
 
-Whether an attestation votes for the block proposed at its slot: slot 0, or the slot's block root differs from the slot before's.
+Slot zero always qualifies. At other slots the vote must match the root at its slot and differ from the preceding root.
 
 ### Signature
 
@@ -3923,12 +3923,22 @@ lantern_is_attestation_same_slot(state, data, out) -> status
 ### Returns
 
 - `LANTERN_OK`: `out` holds 1 or 0.
-- A `LANTERN_INVALID_*` code: lantern_get_block_root_at_slot failed.
+- `LANTERN_INVALID_BLOCK_ROOT_SLOT` if either lookup is outside the retained history.
+- `LANTERN_INVALID_OVERFLOW` if the vote precedes the state slot but adding the historical window to the vote slot overflows a u64.
+- On either error the function leaves `out` unchanged.
 
 ### Caller must
 
+- Supply 8-byte aligned, non-wrapping ranges. The readable state includes the slot at offset 48 and the circular block roots at offset 184. Its minimum size is 0x2901e8 bytes on mainnet and 0x1be8 on minimal.
+- Supply 128 readable bytes for the attestation data and an 8-byte writable result disjoint from both inputs. The inputs may overlap.
 - `state` is a valid `BeaconState` value (include/types.inc) with every PartRef in range.
 - Each block, body and operation argument is a valid asm-ssz Value of its type.
+
+### Function does
+
+- Reads the vote slot and immediately writes 1 for slot zero.
+- For a nonzero slot, checks that both the slot and its predecessor are available using checked u64 addition. The window is 8192 slots on mainnet and 64 on minimal.
+- On success, compares the 32-byte vote root with both history entries and writes the resulting boolean.
 
 ### Function never
 
@@ -3937,7 +3947,8 @@ lantern_is_attestation_same_slot(state, data, out) -> status
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), zero bytes on ARM64 and RISC-V.
+- The instruction bounds are 55 on x86-64, 60 on ARM64 and 56 on RISC-V. All inputs are public and there are no callees.
 
 ### ABI
 
@@ -3945,6 +3956,12 @@ lantern_is_attestation_same_slot(state, data, out) -> status
 - Symbol: `lantern_<fork>_is_attestation_same_slot` in the object of gloas, with `_` before it on macOS; `lantern_is_attestation_same_slot` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `data`, `out`.
+
+### Proofs
+
+- [AttestationSameSlot.agrees](../../lean/Reference/LanternReference/AttestationSameSlot.lean) proves agreement with ETHLIB’s `isAttestationSameSlot` for every represented state and vote. The [vectors](../../tests/generator/is_attestation_same_slot.py) cover both presets, wraparound, error precedence and all 32 root bytes.
+- Registered statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_is_attestation_same_slot/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_is_attestation_same_slot/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_is_attestation_same_slot/Statement.lean) cover the result, frame, ABI, step bound and public traces. The [linked checker](../../tests/runner/check_is_attestation_same_slot_linked.py) binds the leaf and both calls from `lantern_attestation_flags` and `lantern_attestation_memo`.
+- The environment supplies mapped memory. The RISC-V model uses scalar Sail RAM. The x86-64 and ARM64 models omit the x87 control word and FPCR respectively.
 
 ## Function `lantern_compute_ptc`
 

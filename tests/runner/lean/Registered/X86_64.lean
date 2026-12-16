@@ -438,6 +438,8 @@ import Registered.X86_64.lantern_node_stream_list.Statement
 import Registered.X86_64.lantern_node_stream_list.Axioms
 import Registered.X86_64.lantern_node_column_count.Statement
 import Registered.X86_64.lantern_node_column_count.Axioms
+import Registered.X86_64.lantern_is_attestation_same_slot.Statement
+import Registered.X86_64.lantern_is_attestation_same_slot.Axioms
 import Registered.X86_64.lantern_viable_leaf.Statement
 import Registered.X86_64.lantern_viable_leaf.Axioms
 import Registered.X86_64.lantern_store_payload_status.Statement

@@ -1515,39 +1515,70 @@ LOCAL_FUNCTION lantern_attestation_key_sum
 END_FUNCTION lantern_attestation_key_sum
 
 .if FORK >= FORK_GLOAS
-/* x19 state, x20 data, x21 out. Locals: L data.slot - 1, L+8 its block root (32), L+40 the root at data.slot (32). */
-SPEC_FUNCTION is_attestation_same_slot
-    ENTER 80
-    mov     x19, x0
-    mov     x20, x1
-    mov     x21, x2
-    mov     x9, #1
-    str     x9, [x21]
-    ldr     x9, [x20, #AttestationData_slot]
-    cbz     x9, 8f                          /* data.slot == 0: True */
-    sub     x9, x9, #1
-    str     x9, [sp, #L]
-    mov     x0, x19                         /* slot_blockroot = get_block_root_at_slot(state, data.slot) */
-    add     x1, x20, #AttestationData_slot
-    add     x2, sp, #(L + 40)
-    bl      lantern_get_block_root_at_slot
-    cbnz    x0, 7f
-    mov     x0, x19                         /* prev_blockroot = get_block_root_at_slot(state, data.slot - 1) */
-    add     x1, sp, #L
-    add     x2, sp, #(L + 8)
-    bl      lantern_get_block_root_at_slot
-    cbnz    x0, 7f
-    str     xzr, [x21]
-    add     x14, x20, #AttestationData_beacon_block_root
-    add     x15, sp, #(L + 40)
-    NE32    x14, x15, 8f                    /* blockroot == slot_blockroot */
-    add     x15, sp, #(L + 8)
-    NE32    x14, x15, 6f                    /* and blockroot != prev_blockroot */
-    b       8f
-6:  mov     x9, #1
-    str     x9, [x21]
-8:  mov     x0, #LANTERN_OK
-7:  LEAVE 80
+/* Slot zero succeeds immediately. Otherwise the two checked root lookups
+ * share a strict upper bound: state.slot < data.slot + history length.
+ * Compare the four words of each root directly in the circular buffer. */
+SPEC_LEAF is_attestation_same_slot
+    ldr     x5, [x1, #AttestationData_slot]
+    mov     x4, #1
+    cbz     x5, 7f
+    ldr     x6, [x0, #BeaconState_slot]
+    cmp     x5, x6
+    b.hs    8f
+    mov     x7, #SLOTS_PER_HISTORICAL_ROOT
+    adds    x7, x5, x7
+    b.cs    9f
+    cmp     x7, x6
+    b.ls    8f
+    sub     x6, x5, #1
+    and     x5, x5, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    and     x6, x6, #(SLOTS_PER_HISTORICAL_ROOT - 1)
+    lsl     x5, x5, #5
+    lsl     x6, x6, #5
+    add     x5, x0, x5
+    add     x6, x0, x6
+    ldr     x7, [x5, #(BeaconState_block_roots + 0)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 0)]
+    eor     x7, x7, x9
+    ldr     x8, [x5, #(BeaconState_block_roots + 8)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 8)]
+    eor     x8, x8, x9
+    orr     x7, x7, x8
+    ldr     x8, [x5, #(BeaconState_block_roots + 16)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 16)]
+    eor     x8, x8, x9
+    orr     x7, x7, x8
+    ldr     x8, [x5, #(BeaconState_block_roots + 24)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 24)]
+    eor     x8, x8, x9
+    orr     x7, x7, x8
+    cmp     x7, #0
+    cset    x4, eq
+    ldr     x7, [x6, #(BeaconState_block_roots + 0)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 0)]
+    eor     x7, x7, x9
+    ldr     x8, [x6, #(BeaconState_block_roots + 8)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 8)]
+    eor     x8, x8, x9
+    orr     x7, x7, x8
+    ldr     x8, [x6, #(BeaconState_block_roots + 16)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 16)]
+    eor     x8, x8, x9
+    orr     x7, x7, x8
+    ldr     x8, [x6, #(BeaconState_block_roots + 24)]
+    ldr     x9, [x1, #(AttestationData_beacon_block_root + 24)]
+    eor     x8, x8, x9
+    orr     x7, x7, x8
+    cmp     x7, #0
+    cset    x10, ne
+    and     x4, x4, x10
+7:  str     x4, [x2]
+    mov     x0, #0
+    ret
+8:  mov     x0, #LANTERN_INVALID_BLOCK_ROOT_SLOT
+    ret
+9:  mov     x0, #LANTERN_INVALID_OVERFLOW
+    ret
 SPEC_END is_attestation_same_slot
 .endif
 

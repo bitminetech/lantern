@@ -1511,39 +1511,78 @@ LOCAL_FUNCTION lantern_attestation_key_sum
 END_FUNCTION lantern_attestation_key_sum
 
 .if FORK >= FORK_GLOAS
-/* s1 state, s2 data, s3 out. Locals: L data.slot - 1, L+8 its block root (32), L+40 the root at data.slot (32). */
-SPEC_FUNCTION is_attestation_same_slot
-    ENTER 80
-    mv      s1, a0
-    mv      s2, a1
-    mv      s3, a2
-    li      t0, 1
-    sd      t0, 0(s3)
-    ld      t0, AttestationData_slot(s2)
-    beqz    t0, 8f                          # data.slot == 0: True
-    addi    t0, t0, -1
-    sd      t0, L(sp)
-    mv      a0, s1                          # slot_blockroot = get_block_root_at_slot(state, data.slot)
-    addi    a1, s2, AttestationData_slot
-    addi    a2, sp, (L + 40)
-    call    lantern_get_block_root_at_slot
-    bnez    a0, 7f
-    mv      a0, s1                          # prev_blockroot = get_block_root_at_slot(state, data.slot - 1)
-    addi    a1, sp, L
-    addi    a2, sp, (L + 8)
-    call    lantern_get_block_root_at_slot
-    bnez    a0, 7f
-    sd      zero, 0(s3)
-    addi    t0, s2, AttestationData_beacon_block_root
-    addi    t1, sp, (L + 40)
-    NE32    t0, t1, 8f                      # blockroot == slot_blockroot
-    addi    t1, sp, (L + 8)
-    NE32    t0, t1, 6f                      # and blockroot != prev_blockroot
-    j       8f
-6:  li      t0, 1
-    sd      t0, 0(s3)
-8:  li      a0, LANTERN_OK
-7:  LEAVE 80
+/* Slot zero succeeds immediately. Otherwise the two checked root lookups
+ * share a strict upper bound: state.slot < data.slot + history length.
+ * Compare the four words of each root directly in the circular buffer. */
+SPEC_LEAF is_attestation_same_slot
+    .option push
+    .option norvc
+    ld      t0, AttestationData_slot(a1)
+    li      a4, 1
+    beqz    t0, 7f
+    ld      t1, BeaconState_slot(a0)
+    bgeu    t0, t1, 8f
+    li      t2, SLOTS_PER_HISTORICAL_ROOT
+    add     t2, t0, t2
+    bltu    t2, t0, 9f
+    bgeu    t1, t2, 8f
+    addi    t1, t0, -1
+.if SLOTS_PER_HISTORICAL_ROOT == 8192
+    slli    t0, t0, 51
+    slli    t1, t1, 51
+    srli    t0, t0, 46
+    srli    t1, t1, 46
+.elseif SLOTS_PER_HISTORICAL_ROOT == 64
+    slli    t0, t0, 58
+    slli    t1, t1, 58
+    srli    t0, t0, 53
+    srli    t1, t1, 53
+.else
+.error "unsupported historical window"
+.endif
+    add     t0, a0, t0
+    add     t1, a0, t1
+    ld      t2, (BeaconState_block_roots + 0)(t0)
+    ld      t4, (AttestationData_beacon_block_root + 0)(a1)
+    xor     t2, t2, t4
+    ld      t3, (BeaconState_block_roots + 8)(t0)
+    ld      t4, (AttestationData_beacon_block_root + 8)(a1)
+    xor     t3, t3, t4
+    or      t2, t2, t3
+    ld      t3, (BeaconState_block_roots + 16)(t0)
+    ld      t4, (AttestationData_beacon_block_root + 16)(a1)
+    xor     t3, t3, t4
+    or      t2, t2, t3
+    ld      t3, (BeaconState_block_roots + 24)(t0)
+    ld      t4, (AttestationData_beacon_block_root + 24)(a1)
+    xor     t3, t3, t4
+    or      t2, t2, t3
+    seqz    a4, t2
+    ld      t2, (BeaconState_block_roots + 0)(t1)
+    ld      t4, (AttestationData_beacon_block_root + 0)(a1)
+    xor     t2, t2, t4
+    ld      t3, (BeaconState_block_roots + 8)(t1)
+    ld      t4, (AttestationData_beacon_block_root + 8)(a1)
+    xor     t3, t3, t4
+    or      t2, t2, t3
+    ld      t3, (BeaconState_block_roots + 16)(t1)
+    ld      t4, (AttestationData_beacon_block_root + 16)(a1)
+    xor     t3, t3, t4
+    or      t2, t2, t3
+    ld      t3, (BeaconState_block_roots + 24)(t1)
+    ld      t4, (AttestationData_beacon_block_root + 24)(a1)
+    xor     t3, t3, t4
+    or      t2, t2, t3
+    snez    a5, t2
+    and     a4, a4, a5
+7:  sd      a4, 0(a2)
+    addi    a0, zero, 0
+    ret
+8:  li      a0, LANTERN_INVALID_BLOCK_ROOT_SLOT
+    ret
+9:  li      a0, LANTERN_INVALID_OVERFLOW
+    ret
+    .option pop
 SPEC_END is_attestation_same_slot
 .endif
 
