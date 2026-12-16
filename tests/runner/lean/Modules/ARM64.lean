@@ -422,6 +422,19 @@ import LanternProofs.ARM64.RlpHeader.Spread
 import LanternProofs.ARM64.RlpHeader.Steps
 import LanternProofs.ARM64.RlpHeader.Witness
 import LanternProofs.ARM64.RootLookup
+import LanternProofs.ARM64.SeenAddKey
+import LanternProofs.ARM64.SeenAddKey.Advance
+import LanternProofs.ARM64.SeenAddKey.Agreement
+import LanternProofs.ARM64.SeenAddKey.Append
+import LanternProofs.ARM64.SeenAddKey.Copy
+import LanternProofs.ARM64.SeenAddKey.Loop
+import LanternProofs.ARM64.SeenAddKey.Prepare
+import LanternProofs.ARM64.SeenAddKey.Probe
+import LanternProofs.ARM64.SeenAddKey.Program
+import LanternProofs.ARM64.SeenAddKey.Publish
+import LanternProofs.ARM64.SeenAddKey.Safety
+import LanternProofs.ARM64.SeenAddKey.Steps
+import LanternProofs.ARM64.SeenAddKey.Store
 import LanternProofs.ARM64.SeenAddRoot
 import LanternProofs.ARM64.SeenFindHeader
 import LanternProofs.ARM64.SeenFindKey
@@ -973,6 +986,7 @@ import LanternProofs.ARM64.lantern_rlp_uint256.Spread
 import LanternProofs.ARM64.lantern_rlp_uint256.Steps
 import LanternProofs.ARM64.lantern_rlp_uint256.Witness
 import LanternProofs.ARM64.lantern_saturating_sub.Equal
+import LanternProofs.ARM64.lantern_seen_add_key.Equal
 import LanternProofs.ARM64.lantern_seen_add_root.Equal
 import LanternProofs.ARM64.lantern_seen_bits_room.Equal
 import LanternProofs.ARM64.lantern_seen_find_block.Equal

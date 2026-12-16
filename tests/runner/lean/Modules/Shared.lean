@@ -322,6 +322,7 @@ import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
 import LanternProofs.SeenFloorsStores
+import LanternProofs.SeenInsert
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic

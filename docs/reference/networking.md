@@ -4018,6 +4018,13 @@ lantern_seen_add_key(seen, key) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Argument order: `seen`, `key`.
 
+### Proofs
+
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_seen_add_key/Equal.lean) takes at most `24 + 24 * index_slots` instructions.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_seen_add_key/Equal.lean) takes at most `24 + 24 * index_slots` instructions.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_seen_add_key/Equal.lean) takes at most `32 + 24 * index_slots` instructions.
+- The [reference](../../lean/Reference/LanternReference/SeenProbe.lean) relates the appended key to pinned ETHLIB gossip set membership. Only the new row, key count and first empty slot can change.
+
 ## Function `lantern_seen_bits_room`
 
 Compute how many further 320-byte SeenBits records fit before the block region.

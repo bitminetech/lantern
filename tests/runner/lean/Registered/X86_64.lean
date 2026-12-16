@@ -254,6 +254,8 @@ import Registered.X86_64.lantern_ptc_vote.Statement
 import Registered.X86_64.lantern_ptc_vote.Axioms
 import Registered.X86_64.lantern_seen_find_key.Statement
 import Registered.X86_64.lantern_seen_find_key.Axioms
+import Registered.X86_64.lantern_seen_add_key.Statement
+import Registered.X86_64.lantern_seen_add_key.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement
