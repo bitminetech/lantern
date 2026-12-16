@@ -16,16 +16,17 @@ variable {e : Env} {m : Lantern.Reference.Memory} {a : Args} {l : Site} {s t : S
 
 set_option linter.constructorNameAsVariable false
 
-theorem invokeBalance (h : Layout e a l) (v : Admit e m a) (ent : Entry m a)
-    (pre : Pre e m a l s) (old : early a = true) :
-    ∃ t tr, Invocation e m a l t tr := by
+theorem invokeBalanceIn (h : Layout e a l) (v : Admit e m a) (ent : Entry m a)
+    (pre : Pre e m a l s) (old : early a = true)
+    (viewer : Env) (incl : ∀ p, stack e p → stack viewer p) :
+    ∃ t tr, InvocationIn e viewer m a l t tr := by
   obtain ⟨ce,ca,lk⟩ := enterBalance h v ent pre old
   let c := child e l s
   let b := args e a
   have inp := inputEq v ent pre
   obtain ⟨t,tr,walk,pc,rd,wr,cls,_,ok,ret,pe,la⟩ :=
-    lantern_get_total_active_balance.evalIn c s.mem.read8 b ce ca l.epoch l.slot lk e
-      (stackSub (c:=c) v pre (childBound a))
+    lantern_get_total_active_balance.evalIn c s.mem.read8 b ce ca l.epoch l.slot lk viewer
+      (fun p hp => incl p (stackSub (c:=c) v pre (childBound a) p hp))
   have post : Resume e m a t := by
     refine resumed v (c:=c) pre (childBound a) walk.alive ret
       (fun p hp hs => ok.unchanged p hp (fun hz => hz) hs) pe la ?_
@@ -40,7 +41,12 @@ theorem invokeBalance (h : Layout e a l) (v : Admit e m a) (ent : Entry m a)
     exact rd
   · rw [wr];split
     · rfl
-    · exact invisible v
+    · apply List.filter_eq_nil_iff.mpr
+      intro p hp
+      obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hp
+      have hs := incl _ (tmpIn v _ (BaseReward.within_of_add (slotFits v (k:=40) (by decide)) (List.mem_range.mp hj)))
+      simp [BaseReward.visible]
+      exact fun bad => (bad hs).elim
   · rw [helperCalls,ite_eq_left old];exact cls
   · exact stackLift v pre (childBound a)
       (BaseReward.mem_stackUse_le_of_foldl (e:=c) (evs:=tr) (bound:=64) ok.stack)
@@ -101,6 +107,6 @@ theorem invoke (h : Layout e a l) (v : Admit e m a) (ent : Entry m a) :
   obtain ⟨s,p⟩ := beginCall h v
   cases k : early a with
   | false => exact invokeInc h v ent p k
-  | true => exact invokeBalance h v ent p k
+  | true => exact invokeBalanceIn h v ent p k e (fun _ st => st)
 
 end Lantern.Proofs.ARM64.ValidatorReward

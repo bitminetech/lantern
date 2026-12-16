@@ -30,6 +30,9 @@ structure Completed (e : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Sit
   result : GetBaseReward.result m a (f.readReg64 (argReg 0)).toNat f.mem.read8
   unchanged : ∀ p, ¬Within a.out 8 p → ¬stack e p → f.mem.read8 p = m p
 
+  perm : ∀ p, f.mem.perm p = e.state.mem.perm p
+  lazy : ∀ p, e.state.mem.isLazyFree p = false → f.mem.isLazyFree p = false
+
 theorem complete (h : Layout e a l) (v : Admit e m a) (ent : Entry m a)
     (r : Resume e m a t) : ∃ f, Completed e m a l t f := by
   let br := i7 (early a) a.preset
@@ -65,7 +68,7 @@ theorem complete (h : Layout e a l) (v : Admit e m a) (ent : Entry m a)
     have cont : Prefix e t.advancePC z (middle e m a l) :=
       Prefix.append lift (Prefix.append path (Prefix.append math wr))
     have walk := BaseReward.dwalk_flat_step_state r.run fetch rfl rfl step (cont _ _ w)
-    refine ⟨f,fun _ => len,?_,ret,?_,?_⟩
+    refine ⟨f,fun _ => len,?_,ret,?_,?_,by rw [mem];exact ex.perm,by rw [mem];exact ex.lazy⟩
     · rw [event] at walk
       rw [suffixTrace,ite_eq_left cfg]
       exact walk
@@ -91,7 +94,7 @@ theorem complete (h : Layout e a l) (v : Admit e m a) (ent : Entry m a)
     have st : (f.readReg64 (argReg 0)).toNat = code m a := (congrArg BitVec.toNat out).trans r.st
     have unchanged : ∀ p, ¬stack e p → f.mem.read8 p = m p :=
       fun p hp => by rw [mem];exact r.frame.preserved p hp
-    refine ⟨f,fun eq => (cfg eq).elim,?_,ret,?_,fun p _ => unchanged p⟩
+    refine ⟨f,fun eq => (cfg eq).elim,?_,ret,?_,fun p _ => unchanged p,by rw [mem];exact ex.perm,by rw [mem];exact ex.lazy⟩
     · rw [event] at walk
       rw [suffixTrace,ite_eq_right cfg]
       exact walk

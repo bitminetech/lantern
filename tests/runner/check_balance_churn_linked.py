@@ -62,6 +62,10 @@ def check_target(directory, target, nm, bodies, function):
     if reward:
         forks = ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
         chain = (function, "lantern_integer_squareroot") + tuple(CHAIN)
+    proposer = function == "lantern_get_proposer_reward"
+    if proposer:
+        forks = ("phase0",)
+        chain = (function, "lantern_get_base_reward", "lantern_integer_squareroot") + tuple(CHAIN)
     validator_reward = function == "lantern_get_base_reward"
     if validator_reward:
         forks = ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas")
@@ -104,12 +108,12 @@ def check_target(directory, target, nm, bodies, function):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
                     if sidecar and i + 1 == len(chain):
                         expected, transfers = relocated(isa, raw, relocs, base, None, None)
-                    elif validator_reward and i == 0 and fork != "phase0":
+                    elif (proposer or (validator_reward and fork != "phase0")) and i == 0:
                         expected, transfers = reward_image(isa, raw, relocs, read, base, {chain[1]: bases[1]})
-                    elif (reward or validator_reward) and symbol in (function, "lantern_get_base_reward_per_increment"):
+                    elif (reward or validator_reward or proposer) and symbol in ("lantern_get_base_reward", "lantern_get_base_reward_per_increment"):
                         destinations = {CHAIN[0]: bases[i+2], "lantern_integer_squareroot": bases[i+1]}
                         expected, transfers = reward_image(isa, raw, relocs, read, base, destinations)
-                    elif (reward or validator_reward) and symbol == "lantern_integer_squareroot":
+                    elif (reward or validator_reward or proposer) and symbol == "lantern_integer_squareroot":
                         expected, transfers = relocated(isa, raw, relocs, base, None, None)
                     elif symbol not in CHAIN:
                         symbol_name = chain[i + 1]

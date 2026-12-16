@@ -4857,6 +4857,42 @@
           ]
         }
       },
+      "lantern_get_proposer_reward": {
+        "contract": "Lantern.Reference.GetProposerReward",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_get_proposer_reward.equal",
+          "step_bound": "Lantern.X86_64.lantern_get_proposer_reward.stepBound",
+          "machine": "Lantern.X86_64.lantern_get_proposer_reward.machine",
+          "public_trace": "Lantern.X86_64.lantern_get_proposer_reward.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_get_proposer_reward.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_get_proposer_reward.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_get_proposer_reward.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_get_proposer_reward.equal",
+          "step_bound": "Lantern.ARM64.lantern_get_proposer_reward.stepBound",
+          "machine": "Lantern.ARM64.lantern_get_proposer_reward.machine",
+          "public_trace": "Lantern.ARM64.lantern_get_proposer_reward.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_get_proposer_reward.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_get_proposer_reward.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_get_proposer_reward.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_get_proposer_reward.equal",
+          "step_bound": "Lantern.RISCV64.lantern_get_proposer_reward.stepBound",
+          "machine": "Lantern.RISCV64.lantern_get_proposer_reward.machine",
+          "public_trace": "Lantern.RISCV64.lantern_get_proposer_reward.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_get_proposer_reward.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_get_proposer_reward.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_get_proposer_reward.Equal"
+          ]
+        }
+      },
       "lantern_db_find": {
         "contract": "Lantern.Reference.DbFind",
         "x86_64": {

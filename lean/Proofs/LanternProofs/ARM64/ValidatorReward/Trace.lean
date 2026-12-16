@@ -83,15 +83,18 @@ theorem slotEmpty (v : Admit e m a) (k : Nat) (hk : k + 8 ≤ 48) :
     span8 e (addr (frameBase e a+k)) = [] :=
   spanEmpty e (slotFits v hk) (slotInside v hk)
 
-theorem visibleTrace (v : Admit e m a) (inv : Invocation e m a l t tr) :
-    dataBytes e false (trace e m a l tr) = accesses e m a ∧
-    dataBytes e true (trace e m a l tr) = stores e m a := by
-  have b0 : span8 e (addr (frameBase e a)) = [] := slotEmpty v 0 (by decide)
-  have b8 := slotEmpty v 8 (by decide)
-  have b16 := slotEmpty v 16 (by decide)
-  have b24 := slotEmpty v 24 (by decide)
-  have b32 := slotEmpty v 32 (by decide)
-  have b40 := slotEmpty v 40 (by decide)
+theorem visibleTraceIn {viewer : Env} (incl : ∀ p, stack e p → stack viewer p)
+    (v : Admit e m a) (inv : InvocationIn e viewer m a l t tr) :
+    dataBytes viewer false (trace e m a l tr) = accesses viewer m a ∧
+    dataBytes viewer true (trace e m a l tr) = stores viewer m a := by
+  have empty (k : Nat) (hk : k+8 ≤ 48) : span8 viewer (addr (frameBase e a+k)) = [] :=
+    spanEmpty viewer (slotFits v hk) (fun p hp => incl p (slotInside v hk p hp))
+  have b0 : span8 viewer (addr (frameBase e a)) = [] := empty 0 (by decide)
+  have b8 := empty 8 (by decide)
+  have b16 := empty 16 (by decide)
+  have b24 := empty 24 (by decide)
+  have b32 := empty 32 (by decide)
+  have b40 := empty 40 (by decide)
 
 
   simp only [trace,dataAppend,inv.reads,inv.writes,stores,accesses,suffixTrace]
@@ -106,9 +109,15 @@ theorem visibleTrace (v : Admit e m a) (inv : Invocation e m a l t tr) :
     List.filter_append,List.nil_append,List.append_nil,show (true == false) = false from rfl,
     show (false == true) = false from rfl,beq_self_eq_true,Bool.false_eq_true,ite_false,ite_true]
   all_goals unfold span8 visible at b0 b8 b16 b24 b32 b40
-  all_goals try (have b48 := spanEmpty e (rootFit v k) (rootIn v k); unfold span8 visible at b48; simp only [DataAccess.addresses,span8,visible,b48] )
+  all_goals try (have b48 := spanEmpty viewer (rootFit v k) (fun p hp => incl p (rootIn v k p hp)); unfold span8 visible at b48; simp only [DataAccess.addresses,span8,visible,b48] )
   all_goals simp only [DataAccess.addresses,span8,visible,tmp,b0,b8,b16,b24,b32,b40,
     List.nil_append,List.append_nil,true_and,List.append_assoc]
   all_goals exact ⟨rfl,rfl⟩
+
+
+theorem visibleTrace (v : Admit e m a) (inv : Invocation e m a l t tr) :
+    dataBytes e false (trace e m a l tr) = accesses e m a ∧
+    dataBytes e true (trace e m a l tr) = stores e m a :=
+  visibleTraceIn (fun _ st => st) v inv
 
 end Lantern.Proofs.ARM64.ValidatorReward

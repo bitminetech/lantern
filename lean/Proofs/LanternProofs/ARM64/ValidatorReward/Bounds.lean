@@ -19,7 +19,7 @@ open GetTotalActiveBalance (validatorsPartOffset validatorsOffset validatorsCoun
 variable {tr : List Event}
 open BaseReward (span8 visible dataAppend)
 
-theorem callTrace (h : Layout e a l) (inv : Invocation e m a l t tr) :
+theorem callTrace (h : Layout e a l) {viewer : Env} (inv : InvocationIn e viewer m a l t tr) :
     calls e (trace e m a l tr) = names m a := by
   have cl := inv.calls
   unfold calls at cl
@@ -33,7 +33,7 @@ theorem callTrace (h : Layout e a l) (inv : Invocation e m a l t tr) :
   · by_cases hp : a.preset = .mainnet <;> by_cases ok : BalanceCall.status m a.toArgs = Status.OK <;>
       simp [names,helperCalls,target,suffixTrace,preTrace,saveTrace,reserveEvent,savedArgs,middle,extra,rootTrace,readTrace,argTrace,headerTrace,calcTrace,writeTrace,epilogue,atStep,row,BaseReward.names,code,h.name,h.rootName,hk,hp,ok,r]
 
-theorem stackTrace (v : Admit e m a) (inv : Invocation e m a l t tr) :
+theorem stackTrace (v : Admit e m a) {viewer : Env} (inv : InvocationIn e viewer m a l t tr) :
     stackUse e (trace e m a l tr) ≤ bound a := by
   have rm := room v
   have diff : (e.state.sp - addr (frameBase e a)).toNat ≤ bound a := by
@@ -59,7 +59,7 @@ theorem stackTrace (v : Admit e m a) (inv : Invocation e m a l t tr) :
       simp only [suffixTrace,preTrace,saveTrace,reserveEvent,savedArgs,middle,extra,rootTrace,readTrace,argTrace,headerTrace,calcTrace,writeTrace,epilogue,atStep,row,parts,List.forall_mem_cons,List.not_mem_nil,false_implies,true_and,and_true,
         implies_true,diff,same,and_self,k,hp,ok,Bool.false_eq_true,ite_true,ite_false,root] <;> first | exact root | skip
 
-theorem boundTrace (inv : Invocation e m a l t tr)
+theorem boundTrace {viewer : Env} (inv : InvocationIn e viewer m a l t tr)
     (limit : code m a = Status.OK → (extra e m a l).length ≤ 462) :
     (trace e m a l tr).length ≤ stepBound m a := by
   have le := inv.steps

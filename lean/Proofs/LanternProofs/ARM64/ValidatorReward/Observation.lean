@@ -25,17 +25,19 @@ def helperCalls (m : Lantern.Reference.Memory) (a : Args) :=
   if early a then ["lantern_get_current_epoch","lantern_compute_epoch_at_slot"]
   else BaseReward.names m a.toArgs
 
-structure Invocation (e : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
+structure InvocationIn (e viewer : Env) (m : Lantern.Reference.Memory) (a : Args) (l : Site)
     (t : State) (tr : List Event) : Prop where
   post : Resume e m a t
-  reads : dataBytes e false tr = BaseReward.readTrace e m a.toArgs
-  writes : dataBytes e true tr = []
+  reads : dataBytes viewer false tr = BaseReward.readTrace viewer m a.toArgs
+  writes : dataBytes viewer true tr = []
   calls : Contract.calls e tr = helperCalls m a
   stack : stackUse e tr ≤ bound a
   steps : tr.length ≤ BaseReward.stepBound m a.toArgs
   pc : tr.map Event.pc = helperPC e m a l
   lift : ∀ f ev, DWalk e.prog e.mkEvent 0 t f ev →
     DWalk e.prog e.mkEvent 0 e.state f (preTrace e a l ++ (tr ++ ev))
+
+abbrev Invocation (e : Env) := InvocationIn e e
 
 variable {n : Lantern.Reference.Memory}
 

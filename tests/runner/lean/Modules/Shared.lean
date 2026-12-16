@@ -125,6 +125,7 @@ import LanternReference.GetMaxPayloadGasLimit
 import LanternReference.GetPendingBalanceToWithdraw
 import LanternReference.GetPendingBalanceToWithdrawForBuilder
 import LanternReference.GetPreviousEpoch
+import LanternReference.GetProposerReward
 import LanternReference.GetRandaoMix
 import LanternReference.GetSeed
 import LanternReference.GetSetBitCount
@@ -243,6 +244,7 @@ import LanternReference.ProduceDiffer
 import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
+import LanternReference.ProposerRewardCall
 import LanternReference.PtcAt
 import LanternReference.PtcVote
 import LanternReference.PubkeyCacheInit
