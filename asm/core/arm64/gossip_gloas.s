@@ -211,7 +211,7 @@ END_FUNCTION lantern_is_bid_compatible_with_head
  * L+176 a root (32), L+208 out, L+216 the block's node.
  */
 SPEC_FUNCTION validate_execution_payload_envelope_gossip
-    ENTER (224 + 48)
+    ENTER 368
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -238,7 +238,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     mov     x0, x20                         /* [IGNORE] the block has been seen; [REJECT] it passes validation */
     mov     x1, x19
     add     x2, x25, #ExecutionPayloadEnvelope_beacon_block_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 368
     cbz     x1, 4f
     cmp     x1, #2
     b.ne    5f
@@ -397,9 +397,9 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x24]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE (224 + 48)
+7:  LEAVE 368
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE (224 + 48)
+    LEAVE 368
 SPEC_END validate_execution_payload_envelope_gossip
 
 /* ---------------------------------------------------------------- Gossip: payload_attestation_message */
@@ -409,7 +409,7 @@ SPEC_END validate_execution_payload_envelope_gossip
  * x26 data, x27 validator index, x28 data.slot. Locals: L the epoch.
  */
 SPEC_FUNCTION validate_payload_attestation_message_gossip
-    ENTER 64
+    ENTER 160
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -443,7 +443,7 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     mov     x0, x20                         /* [IGNORE] the block has been seen; [REJECT] it passes validation */
     mov     x1, x19
     add     x2, x26, #PayloadAttestationData_beacon_block_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 160
     cbz     x1, 4f
     cmp     x1, #2
     b.ne    5f
@@ -495,9 +495,9 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x25]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 64
+7:  LEAVE 160
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 64
+    LEAVE 160
 SPEC_END validate_payload_attestation_message_gossip
 
 /* ---------------------------------------------------------------- Gossip: execution_payload_bid */
@@ -584,7 +584,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     mov     x0, x20                         /* [IGNORE] the parent block is known */
     mov     x1, x19
     add     x2, x27, #ExecutionPayloadBid_parent_block_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 400
     cbz     x1, 4f
     ldr     x9, [x27, #ExecutionPayloadBid_slot]    /* [REJECT] bid.slot > the parent's slot */
     cmp     x9, x3
@@ -809,7 +809,7 @@ SPEC_END validate_execution_payload_bid_gossip
  * L+176 the domain type, L+184 the dependent node.
  */
 SPEC_FUNCTION validate_proposer_preferences_gossip
-    ENTER (192 + 48)
+    ENTER 336
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -855,7 +855,7 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     mov     x0, x20                         /* [IGNORE] the dependent block has been seen and passes validation */
     mov     x1, x19
     add     x2, x28, #ProposerPreferences_dependent_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 336
     cmp     x1, #2
     b.ne    4f
     str     x0, [sp, #(L + 184)]
@@ -927,9 +927,9 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE (192 + 48)
+7:  LEAVE 336
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE (192 + 48)
+    LEAVE 336
 SPEC_END validate_proposer_preferences_gossip
 .endif
 

@@ -440,36 +440,7 @@ END_FUNCTION lantern_seen_prune
  * the key, total count, first stride, split index and second stride.
  * The first argument points to row zero even when the first view is empty. */
 LOCAL_FUNCTION lantern_seen_known
-    UNWIND_END_PROLOGUE
-    xor     %eax, %eax
-1:  cmp     32(%rsi), %rax
-    jae     2f
-    mov     (%rdi), %r9
-    xor     (%rsi), %r9
-    mov     8(%rdi), %r8
-    xor     8(%rsi), %r8
-    or      %r8, %r9
-    mov     16(%rdi), %r8
-    xor     16(%rsi), %r8
-    or      %r8, %r9
-    mov     24(%rdi), %r8
-    xor     24(%rsi), %r8
-    or      %r8, %r9
-    je      3f
-    add     $(1), %rax
-    cmp     48(%rsi), %rax
-    jb      4f
-    je      5f
-    add     56(%rsi), %rdi
-    jmp     1b
-4:  add     40(%rsi), %rdi
-    jmp     1b
-5:  mov     %rdx, %rdi
-    jmp     1b
-2:  mov     $-1, %rax
-3:  mov     %rax, (%rcx)
-    xor     %eax, %eax
-    ret
+    SEARCH_ROOT_VIEWS
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen rbx takes the count at rbp + at; zero the bytes of the entries past it, of size bytes each. */

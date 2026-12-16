@@ -1003,38 +1003,9 @@ SPEC_FUNCTION validate_bls_to_execution_change_gossip
 SPEC_END validate_bls_to_execution_change_gossip
 .endif
 
-/*
- * The block of the root at x2, from store x0 and seen x1: x0 = its node or NODE_NONE, x1 = 2 for a node
- * of the store, 1 for a block of seen, 0 when unknown, x2 = its payload status, x3 = its slot (0 when
- * unknown). Locals: store, seen, root.
- */
+/* Newest Store block first, then the Seen block cache in insertion order. */
 LOCAL_FUNCTION lantern_block_lookup
-    FRAME (96 + 64)
-    stp     x0, x1, [sp, #16]
-    str     x2, [sp, #32]
-    mov     x1, x2
-    FIND_STORE_NODE (16 + 96)
-    cmn     x0, #1
-    b.eq    1f
-    ldr     x9, [sp, #16]
-    NODE    x10, x9, x0
-    ldr     x2, [x10, #BlockNode_payload_status]
-    ldr     x3, [x10, #BlockNode_slot]
-    mov     x1, #2
-    UNFRAME (96 + 64)
-1:  ldr     x0, [sp, #24]
-    ldr     x1, [sp, #32]
-    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 48
-    cbz     x0, 2f
-    ldp     x2, x3, [x0, #SeenBlock_payload_status]
-    mov     x0, #-1
-    mov     x1, #1
-    UNFRAME (96 + 64)
-2:  mov     x0, #-1
-    mov     x1, #0
-    mov     x2, #PAYLOAD_STATUS_NOT_VALIDATED
-    mov     x3, #0
-    UNFRAME (96 + 64)
+    SEARCH_ROOT_VIEWS
 END_FUNCTION lantern_block_lookup
 
 /* ---------------------------------------------------------------- Gossip: attestations */
@@ -1046,7 +1017,7 @@ END_FUNCTION lantern_block_lookup
  * Locals: L committees_per_slot, L+8 committee list, L+16 block node.
  */
 SPEC_FUNCTION validate_beacon_attestation_gossip
-    ENTER 80
+    ENTER 176
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1087,7 +1058,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     x0, x20                         /* [IGNORE] the block voted for has been seen; [REJECT] it passed validation */
     mov     x1, x19
     add     x2, x21, #(SingleAttestation_data + AttestationData_beacon_block_root)
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 176
     cbz     x1, 4f
     cmp     x1, #2
     b.ne    5f
@@ -1189,9 +1160,9 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x25]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 80
+7:  LEAVE 176
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 80
+    LEAVE 176
 SPEC_END validate_beacon_attestation_gossip
 .else
 /*
@@ -1200,7 +1171,7 @@ SPEC_END validate_beacon_attestation_gossip
  * Locals: L committees_per_slot, L+8 committee list, L+16 block node, L+24 participant index, L+32 bit length.
  */
 SPEC_FUNCTION validate_beacon_attestation_gossip
-    ENTER 96
+    ENTER 192
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1216,7 +1187,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     x0, x20                         /* [IGNORE] the block voted for has been seen; [REJECT] it passed validation */
     mov     x1, x19
     add     x2, x21, #(Attestation_data + AttestationData_beacon_block_root)
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 192
     cbz     x1, 4f
     cmp     x1, #2
     b.ne    5f
@@ -1352,9 +1323,9 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
 6:  str     x0, [x25]
 8:  mov     x0, #LANTERN_OK
 7:  str     x27, [x24]
-    LEAVE 96
+    LEAVE 192
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 96
+    LEAVE 192
 SPEC_END validate_beacon_attestation_gossip
 .endif
 
@@ -1366,7 +1337,7 @@ SPEC_END validate_beacon_attestation_gossip
  * L+128 aggregate and proof, L+136 target epoch.
  */
 SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
-    ENTER 192
+    ENTER 288
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -1480,7 +1451,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     x0, x20                         /* [IGNORE] the block voted for has been seen; [REJECT] it passed validation */
     mov     x1, x19
     add     x2, x26, #(Attestation_data + AttestationData_beacon_block_root)
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 288
     cbz     x1, 4f
     cmp     x1, #2
     b.ne    5f
@@ -1660,9 +1631,9 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x25]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 192
+7:  LEAVE 288
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 192
+    LEAVE 288
 SPEC_END validate_beacon_aggregate_and_proof_gossip
 
 /* ---------------------------------------------------------------- Gossip: sync committee */
@@ -2298,7 +2269,7 @@ SPEC_END validate_attester_slashing_gossip
  */
 .macro BEACON_BLOCK_GOSSIP name, blinded, msg, sig, type, payload, timestamp, commitments
 SPEC_FUNCTION \name
-    ENTER 112
+    ENTER 208
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -2308,7 +2279,7 @@ SPEC_FUNCTION \name
 .if FORK == FORK_BELLATRIX
     str     x6, [sp, #(L + 56)]             /* bellatrix: (seen, store, block, now, head, proposer, justified state, scratch, result) */
     mov     x25, x7
-    ldr     x26, [sp, #(96 + 112)]           /* the ninth argument */
+    ldr     x26, [sp, #(96 + 208)]           /* the ninth argument */
 .else
     mov     x25, x6
     mov     x26, x7
@@ -2348,7 +2319,7 @@ SPEC_FUNCTION \name
     mov     x0, x20                         /* [IGNORE] the parent has been seen */
     mov     x1, x19
     add     x2, x27, #BeaconBlock_parent_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 208
     cbz     x1, 4f
     mov     x28, x0
     cmp     x1, #2
@@ -2483,9 +2454,9 @@ SPEC_FUNCTION \name
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 112
+7:  LEAVE 208
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 112
+    LEAVE 208
 SPEC_END \name
 .endm
 
@@ -2500,7 +2471,7 @@ BEACON_BLOCK_GOSSIP validate_beacon_block_gossip, 0, SignedBeaconBlock_message, 
  * Locals: L blob parameters (16), L+16 expected proposer, L+24 epoch, L+32 bid, L+40 is_parent_node_full.
  */
 SPEC_FUNCTION validate_beacon_block_gossip
-    ENTER 96
+    ENTER 192
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -2551,7 +2522,7 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mov     x0, x20                         /* [IGNORE] the parent has been seen; [REJECT] it passed validation */
     mov     x1, x19
     add     x2, x27, #BeaconBlock_parent_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 192
     cbz     x1, 4f
     mov     x28, x0
     cmp     x1, #2
@@ -2637,9 +2608,9 @@ SPEC_FUNCTION validate_beacon_block_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 96
+7:  LEAVE 192
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE 96
+    LEAVE 192
 SPEC_END validate_beacon_block_gossip
 
 /* x0 = 0 when the operation counts of the gloas BeaconBlockBody x0 are within their limits, else LANTERN_GOSSIP_REJECT. A leaf. */
@@ -3018,7 +2989,7 @@ END_FUNCTION lantern_sidecar_time
  * x19-x28 are the caller's and stay unchanged. Locals: sp+16 header, sp+24 parent node.
  */
 LOCAL_FUNCTION lantern_header_checks
-    FRAME 16
+    FRAME 112
     str     x0, [sp, #16]
     mov     x0, x20                         /* [IGNORE] not from a future slot */
     ldr     x9, [sp, #16]
@@ -3046,7 +3017,7 @@ LOCAL_FUNCTION lantern_header_checks
     mov     x1, x19
     ldr     x2, [sp, #16]
     add     x2, x2, #(SignedBeaconBlockHeader_message + BeaconBlockHeader_parent_root)
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 32
     cbz     x1, 4f
     cmp     x1, #2
     b.ne    5f
@@ -3086,7 +3057,7 @@ LOCAL_FUNCTION lantern_header_checks
 5:  mov     x1, #LANTERN_GOSSIP_REJECT
 8:  ldr     x2, [sp, #24]
     mov     x0, #LANTERN_OK
-7:  UNFRAME 16
+7:  UNFRAME 112
 6:  cmp     x0, #LANTERN_BUFFER_TOO_SMALL   /* a spec failure: its code as the outcome */
     b.eq    7b
     mov     x1, x0
@@ -3584,7 +3555,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER ((144 + 16) + 48)
+    ENTER 304
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3594,12 +3565,12 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     x23, x5
     mov     x24, x6
     mov     x25, x7
-    ldr     x26, [sp, #(96 + 208)]          /* the ninth argument */
+    ldr     x26, [sp, #(96 + 304)]          /* the ninth argument */
     str     xzr, [x26]
     mov     x0, x20                         /* the block first (networking.md): [IGNORE] it has been seen */
     mov     x1, x19
     add     x2, x21, #DataColumnSidecar_beacon_block_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 304
     cbz     x1, 4f
     cmp     x1, #2                          /* [REJECT] it passes validation */
     b.ne    5f
@@ -3670,9 +3641,9 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE ((144 + 16) + 48)
+7:  LEAVE 304
 9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
-    LEAVE ((144 + 16) + 48)
+    LEAVE 304
 SPEC_END validate_data_column_sidecar_gossip
 
 /*
@@ -3680,7 +3651,7 @@ SPEC_END validate_data_column_sidecar_gossip
  * x26 result, x27 settings, x28 the cells present, x9 then the bid. Locals: L out.
  */
 SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
-    ENTER 16
+    ENTER 112
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
@@ -3689,7 +3660,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mov     x24, x5
     mov     x27, x6
     mov     x25, x7
-    ldr     x26, [sp, #(96 + 16)]           /* the ninth argument */
+    ldr     x26, [sp, #(96 + 112)]           /* the ninth argument */
     str     xzr, [x26]
     BIT_COUNT x28, x21, PartialDataColumnSidecar_cells_present_bitmap
     cbz     x28, 5f                         /* [REJECT] at least one cell */
@@ -3702,7 +3673,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mov     x0, x20                         /* [IGNORE] the group ID's block has been seen */
     mov     x1, x19
     add     x2, x22, #PartialDataColumnGroupID_beacon_block_root
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 112
     cbz     x1, 4f
     cmp     x1, #2                          /* [REJECT] it passes validation */
     b.ne    5f
@@ -3732,6 +3703,6 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
 5:  mov     x0, #LANTERN_GOSSIP_REJECT
 6:  str     x0, [x26]
 8:  mov     x0, #LANTERN_OK
-7:  LEAVE 16
+7:  LEAVE 112
 SPEC_END validate_partial_data_column_sidecar_gossip
 .endif

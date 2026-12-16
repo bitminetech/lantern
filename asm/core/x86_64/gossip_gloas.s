@@ -217,7 +217,7 @@ END_FUNCTION lantern_is_bid_compatible_with_head
  * L+176 a root (32), L+208 out, L+216 the block's node.
  */
 SPEC_FUNCTION validate_execution_payload_envelope_gossip
-    ENTER (224 + 48)
+    ENTER 368
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -249,7 +249,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     mov     %rbx, %rsi
     mov     S7(%rsp), %rdx
     add     $ExecutionPayloadEnvelope_beacon_block_root, %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 304
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx
@@ -412,7 +412,7 @@ SPEC_FUNCTION validate_execution_payload_envelope_gossip
     lea     L(%rsp), %rsi
     call    lantern_seen_add_root
     jmp     8f
-    GOSSIP_TAIL S9, 272
+    GOSSIP_TAIL S9, 368
 SPEC_END validate_execution_payload_envelope_gossip
 
 /* ---------------------------------------------------------------- Gossip: payload_attestation_message */
@@ -422,14 +422,14 @@ SPEC_END validate_execution_payload_envelope_gossip
  * S10 data.slot. Locals: L the epoch.
  */
 SPEC_FUNCTION validate_payload_attestation_message_gossip
-    ENTER 64
+    ENTER 160
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, %r14
     mov     %r9, %r15
-    mov     (64 + 96)(%rsp), %rax           # the seventh argument
+    mov     (160 + 96)(%rsp), %rax           # the seventh argument
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     NEED_SCRATCH %r15, %r14, 0, 9f
@@ -457,7 +457,7 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     mov     %rbp, %rdi                      # [IGNORE] the block has been seen; [REJECT] it passes validation
     mov     %rbx, %rsi
     lea     (PayloadAttestationMessage_data + PayloadAttestationData_beacon_block_root)(%r12), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 96
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx
@@ -511,7 +511,7 @@ SPEC_FUNCTION validate_payload_attestation_message_gossip
     xor     %r8d, %r8d
     SEEN_ADD_KEY 16
     jmp     8f
-    GOSSIP_TAIL S9, 64
+    GOSSIP_TAIL S9, 160
 SPEC_END validate_payload_attestation_message_gossip
 
 /* ---------------------------------------------------------------- Gossip: execution_payload_bid */
@@ -603,7 +603,7 @@ SPEC_FUNCTION validate_execution_payload_bid_gossip
     mov     %rbp, %rdi                      # [IGNORE] the parent block is known
     mov     %rbx, %rsi
     lea     ExecutionPayloadBid_parent_block_root(%r15), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 336
     test    %rdx, %rdx
     jz      4f
     cmp     %r8, ExecutionPayloadBid_slot(%r15)     # [REJECT] bid.slot > the parent's slot
@@ -833,16 +833,16 @@ SPEC_END validate_execution_payload_bid_gossip
  * L+176 the domain type, L+184 the dependent node.
  */
 SPEC_FUNCTION validate_proposer_preferences_gossip
-    ENTER (192 + 48)
+    ENTER 336
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, S7(%rsp)
     mov     %r9, %r14
-    mov     (240 + 96)(%rsp), %rax          # the seventh and eighth arguments
+    mov     (336 + 96)(%rsp), %rax          # the seventh and eighth arguments
     mov     %rax, S8(%rsp)
-    mov     (240 + 96 + 8)(%rsp), %rax
+    mov     (336 + 96 + 8)(%rsp), %rax
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     mov     S8(%rsp), %rax
@@ -886,7 +886,7 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     mov     %rbp, %rdi                      # [IGNORE] the dependent block has been seen and passes validation
     mov     %rbx, %rsi
     lea     ProposerPreferences_dependent_root(%r15), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 272
     cmp     $2, %rdx
     jne     4f
     mov     %rax, (L + 184)(%rsp)
@@ -957,7 +957,7 @@ SPEC_FUNCTION validate_proposer_preferences_gossip
     lea     L(%rsp), %rsi
     call    lantern_seen_add_root
     jmp     8f
-    GOSSIP_TAIL S9, 240
+    GOSSIP_TAIL S9, 336
 SPEC_END validate_proposer_preferences_gossip
 .endif
 

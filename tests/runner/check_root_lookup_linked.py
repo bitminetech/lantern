@@ -26,7 +26,7 @@ IMPORT = "lantern_bellatrix_node_import"
 
 # Owner part, copied root, count and stride, output pointer, then conversion
 # of the result index to a nullable row pointer. The offsets are relative to
-# post-prologue SP. LOOKUP and ADD have identical search frames.
+# post-prologue SP. Only ADD still calls SEEN. Bind every fork copy as well.
 SETUP = {
     ("arm64", ADD): (96,
         "09a842a90000098b0b0680d2e2c300914a2c02a9401c00f9292840a9492800a9292841a9492801a9"
@@ -78,7 +78,7 @@ def image(target, preset, name):
 
 
 def wrapper(caller, isa):
-    offset, before, after = SETUP[isa, ADD if caller == LOOKUP else caller]
+    offset, before, after = SETUP[isa, caller]
     return offset, bytes.fromhex(before), bytes.fromhex(after)
 
 
@@ -127,7 +127,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                         return values[fork_bases.index(base)]
                     return named(name)
 
-                groups = {SEEN: (ADD,) if common else (LOOKUP,)}
+                groups = {SEEN: (ADD,) if common else ()}
                 if member == "bellatrix":
                     groups[POW] = (IMPORT,)
                 for name, callers in groups.items():

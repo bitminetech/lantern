@@ -552,3 +552,100 @@
     add     x0, x10, x9, lsl #7
     csel    x0, xzr, x0, eq
 .endm
+
+/* Search table, query, second, out. Each stride is the signed byte
+ * distance to the next row in its view. Return the combined index. */
+.macro SEARCH_ROOT_VIEWS
+    UNWIND_END_PROLOGUE
+    mov     x9, #0
+1:  ldr     x10, [x1, #32]
+    cmp     x9, x10
+    b.hs    2f
+    ldr     x10, [x0]
+    ldr     x11, [x1]
+    eor     x10, x10, x11
+    ldr     x11, [x0, #8]
+    ldr     x12, [x1, #8]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #16]
+    ldr     x12, [x1, #16]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    ldr     x11, [x0, #24]
+    ldr     x12, [x1, #24]
+    eor     x11, x11, x12
+    orr     x10, x10, x11
+    cmp     x10, xzr
+    b.eq    3f
+    add     x9, x9, #1
+    ldr     x10, [x1, #48]
+    cmp     x9, x10
+    b.lo    4f
+    b.eq    5f
+    ldr     x10, [x1, #56]
+    add     x0, x0, x10
+    b       1b
+4:  ldr     x10, [x1, #40]
+    add     x0, x0, x10
+    b       1b
+5:  add     x0, x2, #0
+    b       1b
+2:  mov     x9, #-1
+3:  str     x9, [x3]
+    mov     x0, #0
+    ret
+.endm
+
+/* Store, Seen, root in the first three argument registers. q is an
+ * 88-byte temporary at a fixed stack offset. Decode the index into
+ * node, source, payload status and slot before reusing the temporary. */
+.macro LOOKUP_BLOCK q
+    add     x3, sp, #\q
+    COPY32  x3, x2
+    ldp     x8, x9, [x0, #Store_blocks]
+    add     x0, x0, x8
+    ldp     x10, x11, [x1, #Seen_blocks]
+    add     x2, x1, x10
+    stp     x0, x2, [x3, #72]
+    add     x11, x9, x11
+    mov     x12, #BlockNode__mem
+    neg     x8, x12
+    mov     x10, #SeenBlock__mem
+    stp     x11, x8, [x3, #32]
+    stp     x9, x10, [x3, #48]
+    subs    x9, x9, #1
+    madd    x0, x9, x12, x0
+    csel    x0, x0, x2, hs
+    mov     x1, x3
+    add     x3, x3, #64
+    bl      lantern_block_lookup
+    add     x8, sp, #\q
+    ldr     x0, [x8, #64]
+    cmn     x0, #1
+    b.eq    92f
+    ldr     x9, [x8, #48]
+    cmp     x0, x9
+    b.hs    91f
+    sub     x9, x9, #1
+    sub     x0, x9, x0
+    mov     x10, #BlockNode__mem
+    ldr     x9, [x8, #72]
+    madd    x9, x0, x10, x9
+    ldr     x2, [x9, #BlockNode_payload_status]
+    ldr     x3, [x9, #BlockNode_slot]
+    mov     x1, #2
+    b       93f
+91: sub     x9, x0, x9
+    mov     x10, #SeenBlock__mem
+    ldr     x8, [x8, #80]
+    madd    x9, x9, x10, x8
+    ldp     x2, x3, [x9, #SeenBlock_payload_status]
+    mov     x0, #-1
+    mov     x1, #1
+    b       93f
+92: mov     x1, #0
+    mov     x2, #PAYLOAD_STATUS_NOT_VALIDATED
+    mov     x3, #0
+93:
+.endm

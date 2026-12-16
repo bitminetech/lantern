@@ -465,3 +465,92 @@
     xor     %eax, %eax
 988:
 .endm
+
+/* Search table, query, second, out. Each stride is the signed byte
+ * distance to the next row in its view. Return the combined index. */
+.macro SEARCH_ROOT_VIEWS
+    UNWIND_END_PROLOGUE
+    xor     %eax, %eax
+1:  cmp     32(%rsi), %rax
+    jae     2f
+    mov     (%rdi), %r9
+    xor     (%rsi), %r9
+    mov     8(%rdi), %r8
+    xor     8(%rsi), %r8
+    or      %r8, %r9
+    mov     16(%rdi), %r8
+    xor     16(%rsi), %r8
+    or      %r8, %r9
+    mov     24(%rdi), %r8
+    xor     24(%rsi), %r8
+    or      %r8, %r9
+    je      3f
+    add     $(1), %rax
+    cmp     48(%rsi), %rax
+    jb      4f
+    je      5f
+    add     56(%rsi), %rdi
+    jmp     1b
+4:  add     40(%rsi), %rdi
+    jmp     1b
+5:  mov     %rdx, %rdi
+    jmp     1b
+2:  mov     $-1, %rax
+3:  mov     %rax, (%rcx)
+    xor     %eax, %eax
+    ret
+.endm
+
+/* Store, Seen, root in the first three argument registers. q is an
+ * 88-byte temporary at a fixed stack offset. Decode the index into
+ * node, source, payload status and slot before reusing the temporary. */
+.macro LOOKUP_BLOCK q
+    lea     \q(%rsp), %rcx
+    COPY32  %rcx, %rdx
+    mov     (Store_blocks + 8)(%rdi), %r8
+    add     Store_blocks(%rdi), %rdi
+    PART    %rdx, %r9, %rsi, Seen_blocks
+    mov     %rdi, 72(%rcx)
+    mov     %rdx, 80(%rcx)
+    mov     %r8, 48(%rcx)
+    add     %r8, %r9
+    mov     %r9, 32(%rcx)
+    movq    $(-BlockNode__mem), 40(%rcx)
+    movq    $SeenBlock__mem, 56(%rcx)
+    dec     %r8
+    imul    $BlockNode__mem, %r8, %r8
+    add     %r8, %rdi
+    cmpq    $0, 48(%rcx)
+    cmovz   %rdx, %rdi
+    mov     %rcx, %rsi
+    add     $64, %rcx
+    call    lantern_block_lookup
+    lea     \q(%rsp), %rsi
+    mov     64(%rsi), %rax
+    cmp     $-1, %rax
+    je      92f
+    mov     48(%rsi), %r9
+    cmp     %r9, %rax
+    jae     91f
+    dec     %r9
+    sub     %rax, %r9
+    mov     %r9, %rax
+    imul    $BlockNode__mem, %r9, %r9
+    add     72(%rsi), %r9
+    mov     BlockNode_payload_status(%r9), %rcx
+    mov     BlockNode_slot(%r9), %r8
+    mov     $2, %edx
+    jmp     93f
+91: sub     %r9, %rax
+    imul    $SeenBlock__mem, %rax, %rax
+    add     80(%rsi), %rax
+    mov     SeenBlock_payload_status(%rax), %rcx
+    mov     SeenBlock_slot(%rax), %r8
+    mov     $-1, %rax
+    mov     $1, %edx
+    jmp     93f
+92: xor     %edx, %edx
+    mov     $PAYLOAD_STATUS_NOT_VALIDATED, %ecx
+    xor     %r8d, %r8d
+93:
+.endm

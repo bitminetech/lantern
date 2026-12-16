@@ -3472,7 +3472,7 @@ lantern_node_gossip(seen, store, gossip, head, proposer, justified, settings, co
 
 ### Limits
 
-- Stack of its own: 240 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
 
 ### ABI
 
@@ -8028,7 +8028,7 @@ lantern_node_gossip_held(root, state) -> flag
 
 ### Limits
 
-- Stack of its own: 16 bytes on x86-64 (return address included), 16 bytes on ARM64, 16 bytes on RISC-V.
+- Stack of its own: 112 bytes on x86-64 including the return address, 192 bytes on ARM64 and 112 bytes on RISC-V.
 
 ### ABI
 

@@ -39,6 +39,7 @@ import LanternModels.RISCV64.lantern_append_address_withdrawalImage
 import LanternModels.RISCV64.lantern_append_pending_depositImage
 import LanternModels.RISCV64.lantern_append_withdrawalImage
 import LanternModels.RISCV64.lantern_base64urlImage
+import LanternModels.RISCV64.lantern_block_lookupImage
 import LanternModels.RISCV64.lantern_block_scratchImage
 import LanternModels.RISCV64.lantern_builder_findImage
 import LanternModels.RISCV64.lantern_can_builder_cover_bidImage
@@ -440,6 +441,9 @@ import LanternProofs.RISCV64.BaseReward.Test
 import LanternProofs.RISCV64.BaseReward.Trace
 import LanternProofs.RISCV64.BaseReward.Transfers
 import LanternProofs.RISCV64.BaseReward.Witness
+import LanternProofs.RISCV64.BlockLookup
+import LanternProofs.RISCV64.BlockLookup.Program
+import LanternProofs.RISCV64.BlockLookup.Replay
 import LanternProofs.RISCV64.BuilderPaymentQuorum.Arithmetic
 import LanternProofs.RISCV64.BuilderPaymentQuorum.Body
 import LanternProofs.RISCV64.BuilderPaymentQuorum.Branches
@@ -1166,6 +1170,7 @@ import LanternProofs.RISCV64.lantern_base64url.Loop
 import LanternProofs.RISCV64.lantern_base64url.SailExec
 import LanternProofs.RISCV64.lantern_base64url.SailStep
 import LanternProofs.RISCV64.lantern_base64url.Steps
+import LanternProofs.RISCV64.lantern_block_lookup.Equal
 import LanternProofs.RISCV64.lantern_block_scratch.Attest
 import LanternProofs.RISCV64.lantern_block_scratch.Equal
 import LanternProofs.RISCV64.lantern_block_scratch.Execution

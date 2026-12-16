@@ -690,41 +690,9 @@ END_FUNCTION lantern_verify_signed_cached
     VALIDATOR \dst, \st, \idx
 .endm
 
-/*
- * The block of the root at rdx, from store rdi and seen rsi: rax = its node or NODE_NONE, rdx = 2 for a node
- * of the store, 1 for a block of seen, 0 when unknown, rcx = its payload status, r8 = its slot (0 when
- * unknown). Locals: store, seen, root.
- */
+/* Newest Store block first, then the Seen block cache in insertion order. */
 LOCAL_FUNCTION lantern_block_lookup
-    FRAME (96 + 64)
-    mov     %rdi, 0(%rsp)
-    mov     %rsi, 8(%rsp)
-    mov     %rdx, 16(%rsp)
-    mov     %rdx, %rsi
-    FIND_STORE_NODE (96)
-    cmp     $-1, %rax
-    je      1f
-    mov     0(%rsp), %rdi
-    NODE    %rsi, %rdi, %rax
-    mov     BlockNode_payload_status(%rsi), %rcx
-    mov     BlockNode_slot(%rsi), %r8
-    mov     $2, %edx
-    UNFRAME (96 + 64)
-1:  mov     8(%rsp), %rdi
-    mov     16(%rsp), %rsi
-    FIND_ROOT_ROW lantern_seen_find_block, Seen_blocks, SeenBlock__mem, 32
-    test    %rax, %rax
-    jz      2f
-    mov     SeenBlock_payload_status(%rax), %rcx
-    mov     SeenBlock_slot(%rax), %r8
-    mov     $-1, %rax
-    mov     $1, %edx
-    UNFRAME (96 + 64)
-2:  mov     $-1, %rax
-    xor     %edx, %edx
-    mov     $PAYLOAD_STATUS_NOT_VALIDATED, %ecx
-    xor     %r8d, %r8d
-    UNFRAME (96 + 64)
+    SEARCH_ROOT_VIEWS
 END_FUNCTION lantern_block_lookup
 
 /* The gossip results: rax into the Result whose pointer is in local slot off. Uses rcx. */
@@ -1047,7 +1015,7 @@ SPEC_END validate_bls_to_execution_change_gossip
  * L+24 committee list, L+32 block node.
  */
 SPEC_FUNCTION validate_beacon_attestation_gossip
-    ENTER 96
+    ENTER 192
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1055,8 +1023,8 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     (%r8), %rax
     mov     %rax, (L + 8)(%rsp)
     mov     %r9, %r14
-    mov     (96 + 96)(%rsp), %r15           # the seventh and eighth arguments
-    mov     (96 + 96 + 8)(%rsp), %rax
+    mov     (192 + 96)(%rsp), %r15           # the seventh and eighth arguments
+    mov     (192 + 96 + 8)(%rsp), %rax
     mov     %rax, L(%rsp)
     movq    $0, (%rax)
     NEED_SCRATCH %r15, %r14, 3, 9f
@@ -1095,7 +1063,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     %rbp, %rdi                      # [IGNORE] the block voted for has been seen; [REJECT] it passed validation
     mov     %rbx, %rsi
     lea     (SingleAttestation_data + AttestationData_beacon_block_root)(%r12), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 128
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx
@@ -1206,7 +1174,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     xor     %r8d, %r8d
     SEEN_ADD_KEY 48
     jmp     8f
-    GOSSIP_TAIL L, 96
+    GOSSIP_TAIL L, 192
 SPEC_END validate_beacon_attestation_gossip
 .else
 /*
@@ -1215,7 +1183,7 @@ SPEC_END validate_beacon_attestation_gossip
  * L+24 committee list, L+32 block node, L+40 participant index, L+48 bit length, L+56 bit count.
  */
 SPEC_FUNCTION validate_beacon_attestation_gossip
-    ENTER 112
+    ENTER 208
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1223,8 +1191,8 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     (%r8), %rax
     mov     %rax, (L + 8)(%rsp)
     mov     %r9, %r14
-    mov     (112 + 96)(%rsp), %r15           # the seventh and eighth arguments
-    mov     (112 + 96 + 8)(%rsp), %rax
+    mov     (208 + 96)(%rsp), %r15           # the seventh and eighth arguments
+    mov     (208 + 96 + 8)(%rsp), %rax
     mov     %rax, L(%rsp)
     movq    $0, (%rax)
     NEED_SCRATCH %r15, %r14, 3, 9f
@@ -1235,7 +1203,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     mov     %rbp, %rdi                      # [IGNORE] the block voted for has been seen; [REJECT] it passed validation
     mov     %rbx, %rsi
     lea     (Attestation_data + AttestationData_beacon_block_root)(%r12), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 144
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx
@@ -1375,7 +1343,7 @@ SPEC_FUNCTION validate_beacon_attestation_gossip
     xor     %r8d, %r8d
     SEEN_ADD_KEY 64
     jmp     8f
-    GOSSIP_TAIL L, 112
+    GOSSIP_TAIL L, 208
 SPEC_END validate_beacon_attestation_gossip
 .endif
 
@@ -1386,14 +1354,14 @@ SPEC_END validate_beacon_attestation_gossip
  * L+88 front size, L+96 valid, L+104 digest (32), L+136 target epoch, L+144 aggregator.
  */
 SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
-    ENTER 208
+    ENTER 304
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, %r14
     mov     %r9, %r15
-    mov     (208 + 96)(%rsp), %rax          # the seventh argument
+    mov     (304 + 96)(%rsp), %rax          # the seventh argument
     mov     %rax, L(%rsp)
     movq    $0, (%rax)
     NEED_SCRATCH_B %r15, %r14, 10, IndexedAttestation__fixed + 8, 9f
@@ -1510,7 +1478,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     %rbx, %rsi
     mov     S9(%rsp), %rdx
     add     $(Attestation_data + AttestationData_beacon_block_root), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 240
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx
@@ -1704,7 +1672,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     (L + 136)(%rsp), %r8            # b: the target epoch, for lantern_seen_prune
     SEEN_ADD_BITS 160
     jmp     8f
-    GOSSIP_TAIL L, 208
+    GOSSIP_TAIL L, 304
 SPEC_END validate_beacon_aggregate_and_proof_gossip
 
 /* ---------------------------------------------------------------- Gossip: sync committee */
@@ -2338,7 +2306,7 @@ SPEC_END validate_attester_slashing_gossip
  */
 .macro BEACON_BLOCK_GOSSIP name, blinded, msg, sig, type, payload, timestamp, commitments
 SPEC_FUNCTION \name
-    ENTER 128
+    ENTER 224
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -2346,15 +2314,15 @@ SPEC_FUNCTION \name
     mov     %r8, %r14
     mov     %r9, S9(%rsp)
 .if FORK == FORK_BELLATRIX
-    mov     (128 + 96)(%rsp), %rax           # bellatrix: the seventh to ninth arguments, the justified state first
+    mov     (224 + 96)(%rsp), %rax           # bellatrix: the seventh to ninth arguments, the justified state first
     mov     %rax, (L + 72)(%rsp)
-    mov     (128 + 96 + 8)(%rsp), %rax
+    mov     (224 + 96 + 8)(%rsp), %rax
     mov     %rax, (L + 8)(%rsp)
-    mov     (128 + 96 + 16)(%rsp), %rax
+    mov     (224 + 96 + 16)(%rsp), %rax
 .else
-    mov     (128 + 96)(%rsp), %rax           # the seventh and eighth arguments
+    mov     (224 + 96)(%rsp), %rax           # the seventh and eighth arguments
     mov     %rax, (L + 8)(%rsp)
-    mov     (128 + 96 + 8)(%rsp), %rax
+    mov     (224 + 96 + 8)(%rsp), %rax
 .endif
     mov     %rax, L(%rsp)
     movq    $(0), (%rax)
@@ -2395,7 +2363,7 @@ SPEC_FUNCTION \name
     mov     %rbp, %rdi                      # [IGNORE] the parent has been seen
     mov     %rbx, %rsi
     lea     BeaconBlock_parent_root(%r15), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 160
     test    %rdx, %rdx
     jz      4f
     mov     %rax, S10(%rsp)
@@ -2529,7 +2497,7 @@ SPEC_FUNCTION \name
     xor     %r8d, %r8d
     SEEN_ADD_KEY 80
     jmp     8f
-    GOSSIP_TAIL L, 128
+    GOSSIP_TAIL L, 224
 SPEC_END \name
 .endm
 
@@ -2544,16 +2512,16 @@ BEACON_BLOCK_GOSSIP validate_beacon_block_gossip, 0, SignedBeaconBlock_message, 
  * L+8 scratch, L+16 blob parameters (16), L+32 expected proposer, L+40 epoch, L+48 bid, L+56 is_parent_node_full.
  */
 SPEC_FUNCTION validate_beacon_block_gossip
-    ENTER 112
+    ENTER 208
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     (%rcx), %r13
     mov     %r8, %r14
     mov     %r9, S9(%rsp)
-    mov     (112 + 96)(%rsp), %rax           # the seventh and eighth arguments
+    mov     (208 + 96)(%rsp), %rax           # the seventh and eighth arguments
     mov     %rax, (L + 8)(%rsp)
-    mov     (112 + 96 + 8)(%rsp), %rax
+    mov     (208 + 96 + 8)(%rsp), %rax
     mov     %rax, L(%rsp)
     movq    $0, (%rax)
     mov     (L + 8)(%rsp), %rax
@@ -2601,7 +2569,7 @@ SPEC_FUNCTION validate_beacon_block_gossip
     mov     %rbp, %rdi                      # [IGNORE] the parent has been seen; [REJECT] it passed validation
     mov     %rbx, %rsi
     lea     BeaconBlock_parent_root(%r15), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 144
     test    %rdx, %rdx
     jz      4f
     mov     %rax, S10(%rsp)
@@ -2688,7 +2656,7 @@ SPEC_FUNCTION validate_beacon_block_gossip
     xor     %r8d, %r8d
     SEEN_ADD_KEY 64
     jmp     8f
-    GOSSIP_TAIL L, 112
+    GOSSIP_TAIL L, 208
 SPEC_END validate_beacon_block_gossip
 
 /* Branch to fail when the count of the list at PartRef field of base is above limit. Uses rcx. */
@@ -3071,7 +3039,7 @@ END_FUNCTION lantern_sidecar_time
  * rsp+16 header, rsp+24 parent node.
  */
 LOCAL_FUNCTION lantern_header_checks
-    FRAME 32
+    FRAME 128
     mov     %rdi, 16(%rsp)
     mov     %rbp, %rdi                      # [IGNORE] not from a future slot
     mov     16(%rsp), %rax
@@ -3099,7 +3067,7 @@ LOCAL_FUNCTION lantern_header_checks
     mov     %rbx, %rsi
     mov     16(%rsp), %rdx
     add     $(SignedBeaconBlockHeader_message + BeaconBlockHeader_parent_root), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 32
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx
@@ -3144,7 +3112,7 @@ LOCAL_FUNCTION lantern_header_checks
 5:  mov     $LANTERN_GOSSIP_REJECT, %edx
 8:  mov     24(%rsp), %rcx
     xor     %eax, %eax
-7:  UNFRAME 32
+7:  UNFRAME 128
 6:  cmp     $LANTERN_BUFFER_TOO_SMALL, %rax # a spec failure: its code as the outcome
     je      7b
     mov     %rax, %rdx
@@ -3658,7 +3626,7 @@ SPEC_END validate_partial_data_column_sidecar_gossip
  * S7 settings, S8 scratch, S9 result. Locals: L subnet_id, L+8 out, L+16 the SeenRoot of the sidecar key (128).
  */
 SPEC_FUNCTION validate_data_column_sidecar_gossip
-    ENTER (144 + 48)
+    ENTER 288
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -3666,17 +3634,17 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     mov     (%r8), %rax
     mov     %rax, L(%rsp)
     mov     %r9, %r14
-    mov     (192 + 96)(%rsp), %rax          # the seventh to ninth arguments
+    mov     (288 + 96)(%rsp), %rax          # the seventh to ninth arguments
     mov     %rax, S7(%rsp)
-    mov     (192 + 96 + 8)(%rsp), %rax
+    mov     (288 + 96 + 8)(%rsp), %rax
     mov     %rax, S8(%rsp)
-    mov     (192 + 96 + 16)(%rsp), %rax
+    mov     (288 + 96 + 16)(%rsp), %rax
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     mov     %rbp, %rdi                      # the block first (networking.md): [IGNORE] it has been seen
     mov     %rbx, %rsi
     lea     DataColumnSidecar_beacon_block_root(%r12), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 224
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx                        # [REJECT] it passes validation
@@ -3745,7 +3713,7 @@ SPEC_FUNCTION validate_data_column_sidecar_gossip
     lea     (L + 16)(%rsp), %rsi
     call    lantern_seen_add_root
     jmp     8f
-    GOSSIP_TAIL S9, 192
+    GOSSIP_TAIL S9, 288
 SPEC_END validate_data_column_sidecar_gossip
 
 /*
@@ -3753,18 +3721,18 @@ SPEC_END validate_data_column_sidecar_gossip
  * S9 result. Locals: L out.
  */
 SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
-    ENTER 16
+    ENTER 112
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
     mov     %rcx, %r13
     mov     %r8, %r14
     mov     %r9, %r15
-    mov     (16 + 96)(%rsp), %rax           # the seventh to ninth arguments
+    mov     (112 + 96)(%rsp), %rax           # the seventh to ninth arguments
     mov     %rax, S7(%rsp)
-    mov     (16 + 96 + 8)(%rsp), %rax
+    mov     (112 + 96 + 8)(%rsp), %rax
     mov     %rax, S8(%rsp)
-    mov     (16 + 96 + 16)(%rsp), %rax
+    mov     (112 + 96 + 16)(%rsp), %rax
     mov     %rax, S9(%rsp)
     movq    $0, (%rax)
     BIT_COUNT %r8, %r12, PartialDataColumnSidecar_cells_present_bitmap
@@ -3777,7 +3745,7 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     mov     %rbp, %rdi                      # [IGNORE] the group ID's block has been seen
     mov     %rbx, %rsi
     lea     PartialDataColumnGroupID_beacon_block_root(%r13), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 48
     test    %rdx, %rdx
     jz      4f
     cmp     $2, %rdx                        # [REJECT] it passes validation
@@ -3801,6 +3769,6 @@ SPEC_FUNCTION validate_partial_data_column_sidecar_gossip
     cmpq    $0, L(%rsp)
     je      5f
     jmp     8f
-    GOSSIP_TAIL S9, 16
+    GOSSIP_TAIL S9, 112
 SPEC_END validate_partial_data_column_sidecar_gossip
 .endif

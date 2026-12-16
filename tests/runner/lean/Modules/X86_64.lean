@@ -39,6 +39,7 @@ import LanternModels.X86_64.lantern_append_address_withdrawalImage
 import LanternModels.X86_64.lantern_append_pending_depositImage
 import LanternModels.X86_64.lantern_append_withdrawalImage
 import LanternModels.X86_64.lantern_base64urlImage
+import LanternModels.X86_64.lantern_block_lookupImage
 import LanternModels.X86_64.lantern_block_scratchImage
 import LanternModels.X86_64.lantern_builder_findImage
 import LanternModels.X86_64.lantern_can_builder_cover_bidImage
@@ -393,6 +394,7 @@ import LanternProofs.X86_64.BaseReward.RootRun
 import LanternProofs.X86_64.BaseReward.Sample
 import LanternProofs.X86_64.BaseReward.Store
 import LanternProofs.X86_64.BaseReward.Witness
+import LanternProofs.X86_64.BlockLookup
 import LanternProofs.X86_64.BuilderPaymentQuorum.Arithmetic
 import LanternProofs.X86_64.BuilderPaymentQuorum.Branch
 import LanternProofs.X86_64.BuilderPaymentQuorum.Calculate
@@ -878,6 +880,7 @@ import LanternProofs.X86_64.lantern_base64url.Decode
 import LanternProofs.X86_64.lantern_base64url.Equal
 import LanternProofs.X86_64.lantern_base64url.Loop
 import LanternProofs.X86_64.lantern_base64url.Steps
+import LanternProofs.X86_64.lantern_block_lookup.Equal
 import LanternProofs.X86_64.lantern_block_scratch.Attest
 import LanternProofs.X86_64.lantern_block_scratch.Equal
 import LanternProofs.X86_64.lantern_block_scratch.Execution

@@ -1904,8 +1904,8 @@ lantern_validate_beacon_block_gossip(seen, store, signed_beacon_block, current_t
 
 ### Limits
 
-- Stack of its own, phase0 to fulu: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
-- Stack of its own, gloas: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own, phase0 to fulu: 320 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
+- Stack of its own, gloas: 304 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
 - Scratch, fulu and gloas: S(0), with n the validator count of head_state.
 - Scratch, phase0 to electra: S(2), with n the validator count of proposer_state: get_beacon_proposer_index.
 
@@ -1968,7 +1968,7 @@ lantern_validate_blinded_block_gossip(seen, store, signed_blinded_beacon_block, 
 
 ### Limits
 
-- Stack of its own: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own: 320 bytes on x86-64 (return address included), 304 bytes on ARM64, 304 bytes on RISC-V.
 - Scratch, fulu: S(0), with n the validator count of head_state.
 - Scratch, phase0 to electra: S(2), with n the validator count of proposer_state: get_beacon_proposer_index.
 
@@ -2031,7 +2031,7 @@ lantern_validate_beacon_aggregate_and_proof_gossip(seen, store, signed_aggregate
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own: 400 bytes on x86-64 (return address included), 384 bytes on ARM64, 384 bytes on RISC-V.
 - Scratch: S(10) + `IndexedAttestation__fixed` + 8, with n the validator count of head_state.
 
 ### ABI
@@ -2091,8 +2091,8 @@ lantern_validate_beacon_attestation_gossip(seen, store, attestation, current_tim
 
 ### Limits
 
-- Stack of its own, phase0 to deneb: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
-- Stack of its own, electra to gloas: 192 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own, phase0 to deneb: 304 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own, electra to gloas: 288 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
 - Scratch: S(3), with n the validator count of head_state.
 
 ### ABI
@@ -2548,7 +2548,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 ### Limits
 
 - Stack of its own, fulu: 192 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
-- Stack of its own, gloas: 288 bytes on x86-64 (return address included), 304 bytes on ARM64, 288 bytes on RISC-V.
+- Stack of its own, gloas: 384 bytes on x86-64 (return address included), 400 bytes on ARM64, 384 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
 
@@ -2614,7 +2614,7 @@ lantern_validate_partial_data_column_sidecar_gossip(seen, store, sidecar, group_
 ### Limits
 
 - Stack of its own, fulu: 272 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
-- Stack of its own, gloas: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own, gloas: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
 
@@ -2672,7 +2672,7 @@ lantern_validate_execution_payload_envelope_gossip(seen, store, signed_execution
 
 ### Limits
 
-- Stack of its own: 368 bytes on x86-64 (return address included), 368 bytes on ARM64, 368 bytes on RISC-V.
+- Stack of its own: 464 bytes on x86-64 (return address included), 464 bytes on ARM64, 464 bytes on RISC-V.
 - Scratch: the larger of `LANTERN_SCRATCH_FIXED` + 24 + `Withdrawal__mem` × the count of the longer of `payload.withdrawals` and `block_state.payload_expected_withdrawals`, and what lantern_compute_execution_block_hash needs for the payload.
 
 ### ABI
@@ -2728,7 +2728,7 @@ lantern_validate_payload_attestation_message_gossip(seen, store, payload_attesta
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 256 bytes on x86-64 (return address included), 256 bytes on ARM64, 256 bytes on RISC-V.
 - Scratch: S(0), with n the validator count of head_state.
 
 ### ABI
@@ -2850,7 +2850,7 @@ lantern_validate_proposer_preferences_gossip(seen, store, signed_proposer_prefer
 
 ### Limits
 
-- Stack of its own: 336 bytes on x86-64 (return address included), 336 bytes on ARM64, 336 bytes on RISC-V.
+- Stack of its own: 432 bytes on x86-64 (return address included), 432 bytes on ARM64, 432 bytes on RISC-V.
 - Scratch: `LANTERN_SCRATCH_FIXED` bytes.
 
 ### ABI
@@ -2863,47 +2863,65 @@ lantern_validate_proposer_preferences_gossip(seen, store, signed_proposer_prefer
 
 ## Function `lantern_block_lookup`
 
-Where a block root is known: as a node of the store, as a block of seen, or not at all.
+Locates the block for a root. Store nodes take precedence over [SeenBlock](#type-seenblock) entries.
 
 ### Signature
 
 ```
-lantern_block_lookup(store, seen, root) -> (node, where, payload_status, slot)
+lantern_block_lookup(newest, query, seen, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `store` | input | [`Store`](fork-choice.md#type-store) |
-| `seen` | input | [`Seen`](#type-seen) |
-| `root` | input | Bytes32 |
+| `newest` | input | Newest Store node root, or `seen` when the Store has no nodes |
+| `query` | input | 64 bytes holding the root, total row count, negated Store stride modulo 2^64, Store row count and Seen stride |
+| `seen` | input | Root at the start of the first SeenBlock, unused when that range is empty |
+| `out` | output | One u64 rank |
+
+### Returns
+
+- `OK` for every valid call, including an unknown root.
+
+### Caller must
+
+- Supply stable public views and an independent writable output. Use 8-byte aligned pointers. Establish the readable extent of the query and the 32 root bytes at every row from the owning tables.
+- Supply the actual row counts with a representable sum. Each occupied range has an 8-byte aligned stride of at least 32 bytes. The backwards walk cannot cross address zero.
+- Prepare the views, call and use the result only when the root, ranges and search order may be disclosed.
 
 ### Function does
 
-- Returns the node of the root, or `NODE_NONE`.
-- Returns as its second value 2 for a node of the store, 1 for a block of seen, 0 when the root is unknown.
-- Returns as its third value the block's payload status.
-- Returns as its fourth value the block's slot: the node's slot, or the `slot` of the block of seen.
-- Reads the config values of the store's copy.
+- Searches the Store from newest to oldest, followed by Seen from first to last. It compares all 32 root bytes and writes the zero-based rank of the first match. It writes 2^64 − 1 when neither range contains the root.
+- For rank `r` below the Store count `n`, the caller reads node `n − 1 − r` and reports source 2. Otherwise a hit selects Seen row `r − n`, node `NODE_NONE` and source 1. The selected row supplies the payload status and slot.
+- The caller decodes a miss as `NODE_NONE`, source 0, `PAYLOAD_STATUS_NOT_VALIDATED` and slot 0.
 
 ### Function never
 
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads payloads or slots, writes outside the output word or retains a pointer.
+- Calls another function or the OS.
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Reads at most the total row count in keys. Uses 8 bytes of stack on x86-64 for the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_block_lookup`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- It returns four values: x0, x1, x2, x3 on ARM64; rax, rdx, rcx, r8 on x86-64; a0, a1, a2, a3 on RISC-V.
-- Argument order: `store`, `seen`, `root`.
+- Symbol: `lantern_block_lookup`, local to each fork object.
+- Uses the section 6 core ABI in signature order. The caller reserves 88 bytes for the query, output and two local table addresses.
+
+### Reference
+
+- [BlockLookup.ref and agreement](../../lean/Reference/LanternReference/BlockLookup.lean) use ETHLIB roots and prove that the decoded rank selects the same row as [FindNode](../../lean/Reference/LanternReference/FindNode.lean) followed on a miss by [RootLookup](../../lean/Reference/LanternReference/RootLookup.lean).
+- [Vectors](../../tests/generator/block_lookup.py) cover the empty ranges, duplicate hits, both preset strides, every split through six rows and all 256 single-bit differences. The [binding check](../../tests/runner/check_block_lookup_linked.py) checks the caller setup and metadata reads in each fork.
+
+### Proofs
+
+- `equal` proves the lookup, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_block_lookup/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_block_lookup/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_block_lookup/Statement.lean).
 
 ## Function `lantern_checkpoint_is`
 
@@ -3190,7 +3208,7 @@ lantern_header_checks(header) -> (status, result, parent)
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
 
 ### ABI
 

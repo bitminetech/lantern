@@ -422,45 +422,7 @@ END_FUNCTION lantern_seen_prune
  * the key, total count, first stride, split index and second stride.
  * The first argument points to row zero even when the first view is empty. */
 LOCAL_FUNCTION lantern_seen_known
-    UNWIND_END_PROLOGUE
-    mov     x9, #0
-1:  ldr     x10, [x1, #32]
-    cmp     x9, x10
-    b.hs    2f
-    ldr     x10, [x0]
-    ldr     x11, [x1]
-    eor     x10, x10, x11
-    ldr     x11, [x0, #8]
-    ldr     x12, [x1, #8]
-    eor     x11, x11, x12
-    orr     x10, x10, x11
-    ldr     x11, [x0, #16]
-    ldr     x12, [x1, #16]
-    eor     x11, x11, x12
-    orr     x10, x10, x11
-    ldr     x11, [x0, #24]
-    ldr     x12, [x1, #24]
-    eor     x11, x11, x12
-    orr     x10, x10, x11
-    cmp     x10, xzr
-    b.eq    3f
-    add     x9, x9, #1
-    ldr     x10, [x1, #48]
-    cmp     x9, x10
-    b.lo    4f
-    b.eq    5f
-    ldr     x10, [x1, #56]
-    add     x0, x0, x10
-    b       1b
-4:  ldr     x10, [x1, #40]
-    add     x0, x0, x10
-    b       1b
-5:  add     x0, x2, #0
-    b       1b
-2:  mov     x9, #-1
-3:  str     x9, [x3]
-    mov     x0, #0
-    ret
+    SEARCH_ROOT_VIEWS
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen x19 takes the count at x20 + at; zero the bytes of the entries past it, of size bytes each. */

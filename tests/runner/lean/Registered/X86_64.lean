@@ -500,6 +500,8 @@ import Registered.X86_64.lantern_node_blob_held.Statement
 import Registered.X86_64.lantern_node_blob_held.Axioms
 import Registered.X86_64.lantern_seen_known.Statement
 import Registered.X86_64.lantern_seen_known.Axioms
+import Registered.X86_64.lantern_block_lookup.Statement
+import Registered.X86_64.lantern_block_lookup.Axioms
 import Registered.X86_64.lantern_app_work_entry.Statement
 import Registered.X86_64.lantern_app_work_entry.Axioms
 import Registered.X86_64.lantern_node_columns_held.Statement

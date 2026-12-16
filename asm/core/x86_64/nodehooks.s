@@ -4173,7 +4173,7 @@ END_FUNCTION lantern_node_gossip_member
  * inputs, in a table of its own (a NodeGossip, in rbx).
  */
 SPEC_FUNCTION node_gossip
-    ENTER 144
+    ENTER 240
     lea     (L + 48)(%rsp), %rbx            # its inputs, in a table of its own
     mov     %rdi, NodeGossip_seen(%rbx)
     mov     %rsi, NodeGossip_store(%rbx)
@@ -4206,15 +4206,15 @@ SPEC_FUNCTION node_gossip
     mov     %rcx, NodeGossip_head(%rbx)
     mov     %r8, NodeGossip_proposer(%rbx)
     mov     %r9, NodeGossip_justified(%rbx)
-    mov     (144 + 96)(%rsp), %rax          # the seventh and eighth arguments: settings, config
+    mov     (240 + 96)(%rsp), %rax          # the seventh and eighth arguments: settings, config
     mov     %rax, NodeGossip_settings(%rbx)
-    mov     (144 + 96 + 8)(%rsp), %rax
+    mov     (240 + 96 + 8)(%rsp), %rax
     mov     %rax, NodeGossip_config(%rbx)
-    mov     (144 + 96 + 16)(%rsp), %rbp     # data, scratch, result, root, index
-    mov     (144 + 96 + 24)(%rsp), %r12
-    mov     (144 + 96 + 32)(%rsp), %r13
-    mov     (144 + 96 + 40)(%rsp), %r14
-    mov     (144 + 96 + 48)(%rsp), %r9
+    mov     (240 + 96 + 16)(%rsp), %rbp     # data, scratch, result, root, index
+    mov     (240 + 96 + 24)(%rsp), %r12
+    mov     (240 + 96 + 32)(%rsp), %r13
+    mov     (240 + 96 + 40)(%rsp), %r14
+    mov     (240 + 96 + 48)(%rsp), %r9
     mov     %r9, (L + 32)(%rsp)
     movq    $0, (%r9)
     pxor    %xmm0, %xmm0                    # the bid fields after index: zero but for a valid gloas block
@@ -4691,7 +4691,7 @@ SPEC_FUNCTION node_gossip
     mov     NodeGossip_store(%rbx), %rdi    # none: IGNORE when the spec reads it (a node at or below the dependent slot)
     mov     NodeGossip_seen(%rbx), %rsi
     lea     (SignedProposerPreferences_message + ProposerPreferences_dependent_root)(%rbp), %rdx
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 176
     cmp     $2, %rdx
     jne     441f
     mov     (SignedProposerPreferences_message + ProposerPreferences_proposal_slot)(%rbp), %rax
@@ -4739,7 +4739,7 @@ SPEC_FUNCTION node_gossip
 8:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
 99: mov     (L + 24)(%rsp), %rcx
     mov     %rcx, (%r12)
-    LEAVE 144
+    LEAVE 240
 SPEC_END node_gossip
 
 .if FORK >= FORK_GLOAS
@@ -4750,20 +4750,20 @@ SPEC_END node_gossip
  * inputs of node_gossip, r13 its result.
  */
 LOCAL_FUNCTION lantern_node_gossip_held
-    FRAME 0
+    FRAME 96
     test    %rsi, %rsi
     jnz     1f
     mov     %rdi, %rdx
     mov     NodeGossip_store(%rbx), %rdi
     mov     NodeGossip_seen(%rbx), %rsi
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 0
     cmp     $2, %rdx
     jne     1f
     movq    $LANTERN_GOSSIP_IGNORE, (%r13)
     mov     $1, %eax
-    UNFRAME 0
+    UNFRAME 96
 1:  xor     %eax, %eax
-    UNFRAME 0
+    UNFRAME 96
 END_FUNCTION lantern_node_gossip_held
 .endif
 

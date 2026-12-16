@@ -4100,7 +4100,7 @@ END_FUNCTION lantern_node_gossip_member
  * table of its own (a NodeGossip, in s1).
  */
 SPEC_FUNCTION node_gossip
-    ENTER 144
+    ENTER 240
     addi    s1, sp, L + 32                  # its inputs, in a table of its own
     sd      a0, NodeGossip_seen(s1)
     sd      a1, NodeGossip_store(s1)
@@ -4135,11 +4135,11 @@ SPEC_FUNCTION node_gossip
     sd      a5, NodeGossip_justified(s1)
     sd      a6, NodeGossip_settings(s1)
     sd      a7, NodeGossip_config(s1)
-    ld      s2, (144 + 96)(sp)              # the ninth to thirteenth arguments: data, scratch, result, root, index
-    ld      s3, (144 + 96 + 8)(sp)
-    ld      s4, (144 + 96 + 16)(sp)
-    ld      s5, (144 + 96 + 24)(sp)
-    ld      s9, (144 + 96 + 32)(sp)
+    ld      s2, (240 + 96)(sp)              # the ninth to thirteenth arguments: data, scratch, result, root, index
+    ld      s3, (240 + 96 + 8)(sp)
+    ld      s4, (240 + 96 + 16)(sp)
+    ld      s5, (240 + 96 + 24)(sp)
+    ld      s9, (240 + 96 + 32)(sp)
     ld      s10, 0(s3)
     sd      zero, 0(s4)
     sd      zero, 0(s9)
@@ -4592,7 +4592,7 @@ SPEC_FUNCTION node_gossip
     ld      a0, NodeGossip_store(s1)        # none: IGNORE when the spec reads it (a node at or below the dependent slot)
     ld      a1, NodeGossip_seen(s1)
     addi    a2, s2, SignedProposerPreferences_message + ProposerPreferences_dependent_root
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 144
     li      t0, 2
     bne     a1, t0, 441f
     ld      t0, (SignedProposerPreferences_message + ProposerPreferences_proposal_slot)(s2)
@@ -4639,7 +4639,7 @@ SPEC_FUNCTION node_gossip
     j       99f
 8:  li      a0, LANTERN_BUFFER_TOO_SMALL
 99: sd      s10, 0(s3)
-    LEAVE 144
+    LEAVE 240
 SPEC_END node_gossip
 
 .if FORK >= FORK_GLOAS
@@ -4650,20 +4650,20 @@ SPEC_END node_gossip
  * of node_gossip, s4 its result.
  */
 LOCAL_FUNCTION lantern_node_gossip_held
-    FRAME 0
+    FRAME 96
     bnez    a1, 1f
     mv      a2, a0
     ld      a0, NodeGossip_store(s1)
     ld      a1, NodeGossip_seen(s1)
-    call    lantern_block_lookup
+    LOOKUP_BLOCK 0
     li      t0, 2
     bne     a1, t0, 1f
     li      t0, LANTERN_GOSSIP_IGNORE
     sd      t0, 0(s4)
     li      a0, 1
-    UNFRAME 0
+    UNFRAME 96
 1:  li      a0, 0
-    UNFRAME 0
+    UNFRAME 96
 END_FUNCTION lantern_node_gossip_held
 .endif
 

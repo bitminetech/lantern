@@ -605,3 +605,120 @@
     add     a0, t0, t1
 988:
 .endm
+
+/* Search table, query, second, out. Each stride is the signed byte
+ * distance to the next row in its view. Return the combined index. */
+.macro SEARCH_ROOT_VIEWS
+    UNWIND_END_PROLOGUE
+    .option push
+    .option norvc
+    li      t0, 0
+1:  ld      t1, 32(a1)
+    bltu    t0, t1, 2f
+    li      t0, -1
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+2:  ld      t1, 0(a0)
+    ld      t2, 0(a1)
+    xor     t1, t1, t2
+    ld      t2, 8(a0)
+    ld      t3, 8(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 16(a0)
+    ld      t3, 16(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    ld      t2, 24(a0)
+    ld      t3, 24(a1)
+    xor     t2, t2, t3
+    or      t1, t1, t2
+    bne     t1, zero, 3f
+    sd      t0, 0(a3)
+    .option pop
+    li      a0, 0
+    ret
+    .option push
+    .option norvc
+3:  addi    t0, t0, 1
+    ld      t1, 48(a1)
+    bltu    t0, t1, 4f
+    beq     t0, t1, 5f
+    ld      t1, 56(a1)
+    add     a0, a0, t1
+    bne     t0, zero, 1b
+4:  ld      t1, 40(a1)
+    add     a0, a0, t1
+    bne     t0, zero, 1b
+5:  addi    a0, a2, 0
+    bne     t0, zero, 1b
+    .option pop
+.endm
+
+/* Store, Seen, root in the first three argument registers. q is an
+ * 88-byte temporary at a fixed stack offset. Decode the index into
+ * node, source, payload status and slot before reusing the temporary. */
+.macro LOOKUP_BLOCK q
+    .option push
+    .option norvc
+    addi    a3, sp, \q
+    COPY32  a3, a2
+    ld      t0, Store_blocks(a0)
+    ld      t1, (Store_blocks + 8)(a0)
+    add     a0, a0, t0
+    ld      t2, Seen_blocks(a1)
+    ld      t3, (Seen_blocks + 8)(a1)
+    add     a2, a1, t2
+    sd      a0, 72(a3)
+    sd      a2, 80(a3)
+    sd      t1, 48(a3)
+    add     t3, t1, t3
+    sd      t3, 32(a3)
+    li      t0, -BlockNode__mem
+    sd      t0, 40(a3)
+    li      t2, SeenBlock__mem
+    sd      t2, 56(a3)
+    bnez    t1, 90f
+    mv      a0, a2
+    j       94f
+90: addi    t1, t1, -1
+    mul     t1, t0, t1
+    sub     a0, a0, t1
+94: mv      a1, a3
+    addi    a3, a3, 64
+    call    lantern_block_lookup
+    addi    t0, sp, \q
+    ld      a0, 64(t0)
+    li      t1, -1
+    beq     a0, t1, 92f
+    ld      t1, 48(t0)
+    bgeu    a0, t1, 91f
+    addi    t1, t1, -1
+    sub     a0, t1, a0
+    li      t2, BlockNode__mem
+    ld      t1, 72(t0)
+    mul     t2, a0, t2
+    add     t1, t1, t2
+    ld      a2, BlockNode_payload_status(t1)
+    ld      a3, BlockNode_slot(t1)
+    li      a1, 2
+    j       93f
+91: sub     t1, a0, t1
+    li      t2, SeenBlock__mem
+    ld      t0, 80(t0)
+    mul     t2, t1, t2
+    add     t1, t0, t2
+    ld      a2, SeenBlock_payload_status(t1)
+    ld      a3, SeenBlock_slot(t1)
+    li      a0, -1
+    li      a1, 1
+    j       93f
+92: li      a1, 0
+    li      a2, PAYLOAD_STATUS_NOT_VALIDATED
+    li      a3, 0
+93: .option pop
+.endm

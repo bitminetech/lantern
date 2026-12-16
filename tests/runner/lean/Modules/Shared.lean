@@ -47,6 +47,7 @@ import LanternReference.BalanceCall
 import LanternReference.BalanceChurn
 import LanternReference.Base64Url
 import LanternReference.BlockBodyOperationLimits
+import LanternReference.BlockLookup
 import LanternReference.BlockScratch
 import LanternReference.BuilderFind
 import LanternReference.BuilderPaymentQuorum

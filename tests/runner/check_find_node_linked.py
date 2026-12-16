@@ -26,7 +26,6 @@ def callers(fork, isa):
     small = 16 if arm else 0
     result = {
         "get_checkpoint_block": (small + 32, 1),
-        "block_lookup": (small + 96, 1),
         "weight": (local, 1),
         "filter_tree": (local + (16 if rv else 32), 1),
         "weights": (local + (16 if rv else 32), 1),

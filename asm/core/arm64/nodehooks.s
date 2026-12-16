@@ -3950,7 +3950,7 @@ END_FUNCTION lantern_node_gossip_member
  * eighth of its calls go at sp.
  */
 SPEC_FUNCTION node_gossip
-    ENTER_OUT 128, 16
+    ENTER_OUT 224, 16
     add     x19, sp, #(16 + L + 16)         /* its inputs, in a table of its own */
     stp     x0, x1, [x19, #NodeGossip_seen]
     ldp     x9, x10, [x2]                   /* the values: time_ms, topic, subnet */
@@ -3974,9 +3974,9 @@ SPEC_FUNCTION node_gossip
     stp     x3, x4, [x19, #NodeGossip_head]
     stp     x5, x6, [x19, #NodeGossip_justified]
     str     x7, [x19, #NodeGossip_config]
-    ldp     x20, x21, [sp, #(16 + 128 + 96)] /* the ninth to thirteenth arguments: data, scratch, result, root, index */
-    ldp     x22, x23, [sp, #(16 + 128 + 96 + 16)]
-    ldr     x27, [sp, #(16 + 128 + 96 + 32)]
+    ldp     x20, x21, [sp, #(16 + 224 + 96)] /* the ninth to thirteenth arguments: data, scratch, result, root, index */
+    ldp     x22, x23, [sp, #(16 + 224 + 96 + 16)]
+    ldr     x27, [sp, #(16 + 224 + 96 + 32)]
     ldr     x28, [x21]
     str     xzr, [x22]
     str     xzr, [x27]
@@ -4420,7 +4420,7 @@ SPEC_FUNCTION node_gossip
     ldr     x0, [x19, #NodeGossip_store]    /* none: IGNORE when the spec reads it (a node at or below the dependent slot) */
     ldr     x1, [x19, #NodeGossip_seen]
     add     x2, x20, #(SignedProposerPreferences_message + ProposerPreferences_dependent_root)
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 240
     cmp     x1, #2
     b.ne    441f
     ldr     x9, [x20, #(SignedProposerPreferences_message + ProposerPreferences_proposal_slot)]
@@ -4465,7 +4465,7 @@ SPEC_FUNCTION node_gossip
     b       99f
 8:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
 99: str     x28, [x21]
-    LEAVE_OUT 128, 16
+    LEAVE_OUT 224, 16
 SPEC_END node_gossip
 
 .if FORK >= FORK_GLOAS
@@ -4476,20 +4476,20 @@ SPEC_END node_gossip
  * inputs of node_gossip, x22 its result.
  */
 LOCAL_FUNCTION lantern_node_gossip_held
-    ENTER 0
+    ENTER 96
     cbnz    x9, 1f
     mov     x2, x0
     ldr     x0, [x19, #NodeGossip_store]
     ldr     x1, [x19, #NodeGossip_seen]
-    bl      lantern_block_lookup
+    LOOKUP_BLOCK 96
     cmp     x1, #2
     b.ne    1f
     mov     x9, #LANTERN_GOSSIP_IGNORE
     str     x9, [x22]
     mov     x0, #1
-    LEAVE 0
+    LEAVE 96
 1:  mov     x0, #0
-    LEAVE 0
+    LEAVE 96
 END_FUNCTION lantern_node_gossip_held
 .endif
 

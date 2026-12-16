@@ -439,54 +439,7 @@ END_FUNCTION lantern_seen_prune
  * the key, total count, first stride, split index and second stride.
  * The first argument points to row zero even when the first view is empty. */
 LOCAL_FUNCTION lantern_seen_known
-    UNWIND_END_PROLOGUE
-    .option push
-    .option norvc
-    li      t0, 0
-1:  ld      t1, 32(a1)
-    bltu    t0, t1, 2f
-    li      t0, -1
-    sd      t0, 0(a3)
-    .option pop
-    li      a0, 0
-    ret
-    .option push
-    .option norvc
-2:  ld      t1, 0(a0)
-    ld      t2, 0(a1)
-    xor     t1, t1, t2
-    ld      t2, 8(a0)
-    ld      t3, 8(a1)
-    xor     t2, t2, t3
-    or      t1, t1, t2
-    ld      t2, 16(a0)
-    ld      t3, 16(a1)
-    xor     t2, t2, t3
-    or      t1, t1, t2
-    ld      t2, 24(a0)
-    ld      t3, 24(a1)
-    xor     t2, t2, t3
-    or      t1, t1, t2
-    bne     t1, zero, 3f
-    sd      t0, 0(a3)
-    .option pop
-    li      a0, 0
-    ret
-    .option push
-    .option norvc
-3:  addi    t0, t0, 1
-    ld      t1, 48(a1)
-    bltu    t0, t1, 4f
-    beq     t0, t1, 5f
-    ld      t1, 56(a1)
-    add     a0, a0, t1
-    bne     t0, zero, 1b
-4:  ld      t1, 40(a1)
-    add     a0, a0, t1
-    bne     t0, zero, 1b
-5:  addi    a0, a2, 0
-    bne     t0, zero, 1b
-    .option pop
+    SEARCH_ROOT_VIEWS
 END_FUNCTION lantern_seen_known
 
 /* Part ref of seen s1 takes the count at s2 + at; zero the bytes of the entries past it, of size bytes each. */
