@@ -26,68 +26,108 @@ END_FUNCTION lantern_seen_find_block
     xor     \tmp, \dst
 .endm
 
-/* rax = 1 when seen rdi holds the SeenKey (rsi kind, rdx a, rcx b, r8 c), else 0. A leaf; uses r9-r11. */
+/* Seen and SeenKey pointers, then output flag pointer. Returns LANTERN_OK. */
 LOCAL_FUNCTION lantern_seen_find_key
     UNWIND_END_PROLOGUE
-    SEEN_HASH %r9, %rsi, %rdx, %rcx, %r8, %rax
-    mov     (Seen_index + 8)(%rdi), %r10    # the mask of the slots
-    dec     %r10
-    mov     Seen_index(%rdi), %r11
-    add     %rdi, %r11
-1:  and     %r10, %r9
-    mov     (%r11,%r9,4), %eax              # an empty slot: not held
-    test    %eax, %eax
-    jz      3f
-    shl     $5, %rax                        # the key of position + 1, at its end
-    add     Seen_keys(%rdi), %rax
-    cmp     %rsi, -32(%rdi,%rax)
-    jne     2f
-    cmp     %rdx, -24(%rdi,%rax)
-    jne     2f
-    cmp     %rcx, -16(%rdi,%rax)
-    jne     2f
-    cmp     %r8, -8(%rdi,%rax)
-    je      4f
-2:  inc     %r9
-    jmp     1b
-3:  xor     %eax, %eax
-    ret
-4:  mov     $1, %eax
-    ret
-END_FUNCTION lantern_seen_find_key
-
-/*
- * Append the SeenKey (rsi kind, rdx a, rcx b, r8 c) to seen rdi, which has room, and its position + 1 to the
- * first empty slot from its hash. Uses r9, r10. Locals: rsp+0 rax, rsp+8 r11.
- */
-LOCAL_FUNCTION lantern_seen_add_key
-    FRAME 16
-    mov     %rax, 0(%rsp)
-    mov     %r11, 8(%rsp)
-    PART    %r9, %r10, %rdi, Seen_keys
-    shl     $5, %r10
-    add     %r10, %r9
-    mov     %rsi, 0(%r9)
-    mov     %rdx, 8(%r9)
-    mov     %rcx, 16(%r9)
-    mov     %r8, 24(%r9)
-    incq    (Seen_keys + 8)(%rdi)
-    SEEN_HASH %r9, %rsi, %rdx, %rcx, %r8, %rax
+    SEEN_HASH %r9, 0(%rsi), 8(%rsi), 16(%rsi), 24(%rsi), %rax
     mov     (Seen_index + 8)(%rdi), %r10
     dec     %r10
     mov     Seen_index(%rdi), %r11
     add     %rdi, %r11
 1:  and     %r10, %r9
-    cmpl    $0, (%r11,%r9,4)
-    je      2f
-    inc     %r9
+    mov     (%r11,%r9,4), %eax
+    test    %eax, %eax
+    jz      3f
+    shl     $5, %rax
+    add     Seen_keys(%rdi), %rax
+    mov     0(%rsi), %rcx
+    cmp     %rcx, -32(%rdi,%rax)
+    jne     2f
+    mov     8(%rsi), %rcx
+    cmp     %rcx, -24(%rdi,%rax)
+    jne     2f
+    mov     16(%rsi), %rcx
+    cmp     %rcx, -16(%rdi,%rax)
+    jne     2f
+    mov     24(%rsi), %rcx
+    cmp     %rcx, -8(%rdi,%rax)
+    je      4f
+2:  inc     %r9
     jmp     1b
-2:  mov     (Seen_keys + 8)(%rdi), %rax
+3:  xor     %eax, %eax
+    jmp     5f
+4:  mov     $1, %eax
+5:  mov     %rax, (%rdx)
+    xor     %eax, %eax
+    ret
+END_FUNCTION lantern_seen_find_key
+
+/* Seen and SeenKey pointers. Returns LANTERN_OK. */
+LOCAL_FUNCTION lantern_seen_add_key
+    UNWIND_END_PROLOGUE
+    SEEN_HASH %r9, 0(%rsi), 8(%rsi), 16(%rsi), 24(%rsi), %rax
+    mov     (Seen_index + 8)(%rdi), %r10
+    dec     %r10
+    mov     Seen_index(%rdi), %r11
+    add     %rdi, %r11
+1:  and     %r10, %r9
+    mov     (%r11,%r9,4), %eax
+    test    %eax, %eax
+    jz      3f
+2:  inc     %r9
+    jmp     1b
+3:  mov     (Seen_keys + 8)(%rdi), %rax
+    mov     %rax, %r10
+    shl     $5, %r10
+    add     Seen_keys(%rdi), %r10
+    add     %rdi, %r10
+    mov     0(%rsi), %rcx
+    mov     %rcx, 0(%r10)
+    mov     8(%rsi), %rcx
+    mov     %rcx, 8(%r10)
+    mov     16(%rsi), %rcx
+    mov     %rcx, 16(%r10)
+    mov     24(%rsi), %rcx
+    mov     %rcx, 24(%r10)
+    inc     %rax
+    mov     %rax, (Seen_keys + 8)(%rdi)
     mov     %eax, (%r11,%r9,4)
-    mov     0(%rsp), %rax
-    mov     8(%rsp), %r11
-    UNFRAME 16
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_seen_add_key
+
+/* The caller reserves 48 bytes for the key, result and live registers. */
+.macro SEEN_FIND_KEY off
+    mov     %rsi, (L + \off + 0)(%rsp)
+    mov     %rdx, (L + \off + 8)(%rsp)
+    mov     %rcx, (L + \off + 16)(%rsp)
+    mov     %r8, (L + \off + 24)(%rsp)
+    lea     (L + \off + 0)(%rsp), %rsi
+    lea     (L + \off + 32)(%rsp), %rdx
+    call    lantern_seen_find_key
+    mov     (L + \off + 0)(%rsp), %rsi
+    mov     (L + \off + 8)(%rsp), %rdx
+    mov     (L + \off + 16)(%rsp), %rcx
+    mov     (L + \off + 24)(%rsp), %r8
+    mov     (L + \off + 32)(%rsp), %rax
+.endm
+
+.macro SEEN_ADD_KEY off
+    mov     %rsi, (L + \off + 0)(%rsp)
+    mov     %rdx, (L + \off + 8)(%rsp)
+    mov     %rcx, (L + \off + 16)(%rsp)
+    mov     %r8, (L + \off + 24)(%rsp)
+    mov     %rax, (L + \off + 32)(%rsp)
+    mov     %r11, (L + \off + 40)(%rsp)
+    lea     (L + \off + 0)(%rsp), %rsi
+    call    lantern_seen_add_key
+    mov     (L + \off + 0)(%rsp), %rsi
+    mov     (L + \off + 8)(%rsp), %rdx
+    mov     (L + \off + 16)(%rsp), %rcx
+    mov     (L + \off + 24)(%rsp), %r8
+    mov     (L + \off + 32)(%rsp), %rax
+    mov     (L + \off + 40)(%rsp), %r11
+.endm
 
 /*
  * The index of seen rdi from its keys: every slot empty, then each key's position + 1, in key order, at the

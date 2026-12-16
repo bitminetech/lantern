@@ -52,6 +52,10 @@ app-digits-bindings.jsonl
 node-enr-pair-bindings.jsonl
 get-builder-payment-quorum-threshold-bindings.jsonl
 get-ancestor-bindings.jsonl
+checkpoint-block-bindings.jsonl
+ptc-vote-bindings.jsonl
+seen-find-key-bindings.jsonl
+seen-add-key-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

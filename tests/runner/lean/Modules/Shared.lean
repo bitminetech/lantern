@@ -48,6 +48,8 @@ import LanternReference.BlockScratch
 import LanternReference.BuilderFind
 import LanternReference.BuilderPaymentQuorum
 import LanternReference.CanBuilderCoverBid
+import LanternReference.CheckpointBlock
+import LanternReference.CheckpointCall
 import LanternReference.ChunkBound
 import LanternReference.CommitteeCacheInit
 import LanternReference.CommitteeCacheSize
@@ -237,6 +239,7 @@ import LanternReference.ProduceInSlashing
 import LanternReference.ProduceRoom
 import LanternReference.ProduceSameData
 import LanternReference.PtcAt
+import LanternReference.PtcVote
 import LanternReference.PubkeyCacheInit
 import LanternReference.PubkeyCacheInitCaller
 import LanternReference.PubkeyCacheSize
@@ -251,13 +254,16 @@ import LanternReference.RlpUint
 import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
+import LanternReference.SeenAddKey
 import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
 import LanternReference.SeenFindBlock
 import LanternReference.SeenFindHeader
+import LanternReference.SeenFindKey
 import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
 import LanternReference.SeenKeyRoom
+import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
 import LanternReference.Sha256At
@@ -316,6 +322,7 @@ import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
 import LanternProofs.SeenFloorsStores
+import LanternProofs.SeenInsert
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic

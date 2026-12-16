@@ -248,6 +248,14 @@ import Registered.ARM64.lantern_get_builder_payment_quorum_threshold.Statement
 import Registered.ARM64.lantern_get_builder_payment_quorum_threshold.Axioms
 import Registered.ARM64.lantern_get_ancestor.Statement
 import Registered.ARM64.lantern_get_ancestor.Axioms
+import Registered.ARM64.lantern_checkpoint_block.Statement
+import Registered.ARM64.lantern_checkpoint_block.Axioms
+import Registered.ARM64.lantern_ptc_vote.Statement
+import Registered.ARM64.lantern_ptc_vote.Axioms
+import Registered.ARM64.lantern_seen_find_key.Statement
+import Registered.ARM64.lantern_seen_find_key.Axioms
+import Registered.ARM64.lantern_seen_add_key.Statement
+import Registered.ARM64.lantern_seen_add_key.Axioms
 import Registered.ARM64.lantern_db_find.Statement
 import Registered.ARM64.lantern_db_find.Axioms
 import Registered.ARM64.lantern_node_custody.Statement

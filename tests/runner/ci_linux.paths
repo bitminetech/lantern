@@ -58,6 +58,10 @@ app-digits
 node-enr-pair
 get-builder-payment-quorum-threshold
 get-ancestor
+checkpoint-block
+ptc-vote
+seen-find-key
+seen-add-key
 node-eth1-period
 node-window
 sr-clean
@@ -180,6 +184,10 @@ app-digits-*.bin
 node-enr-pair-*.bin
 get-builder-payment-quorum-threshold-*.bin
 get-ancestor-*.bin
+checkpoint-block-*.bin
+ptc-vote-*.bin
+seen-find-key-*.bin
+seen-add-key-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -316,6 +324,10 @@ app-digits-bindings.jsonl
 node-enr-pair-bindings.jsonl
 get-builder-payment-quorum-threshold-bindings.jsonl
 get-ancestor-bindings.jsonl
+checkpoint-block-bindings.jsonl
+ptc-vote-bindings.jsonl
+seen-find-key-bindings.jsonl
+seen-add-key-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

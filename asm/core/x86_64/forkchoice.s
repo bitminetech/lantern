@@ -207,17 +207,34 @@ END_FUNCTION lantern_ancestor
 91:
 .endm
 
-/* The checkpoint walk starts at the pending node. */
+/* Caller locals at base hold the pending node, epoch and two-word checkpoint. */
+.macro CHECKPOINT_AT base, fail
+    mov     %rsi, (\base)(%rsp)
+    movq    $PAYLOAD_STATUS_PENDING, (\base + 8)(%rsp)
+    mov     %rdx, (\base + 16)(%rsp)
+    lea     (\base)(%rsp), %rsi
+    lea     (\base + 16)(%rsp), %rdx
+    lea     (\base + 24)(%rsp), %rcx
+    call    lantern_checkpoint_block
+    test    %rax, %rax
+    jnz     \fail
+    mov     (\base + 24)(%rsp), %rdx
+.endm
+
+/* Compute the epoch's first slot in a local word. The walk writes the result directly. */
 LOCAL_FUNCTION lantern_checkpoint_block
-    FRAME 48
+    FRAME 16
+    mov     (%rdx), %rdx
     mov     %rdx, %rax
-    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rax      # compute_start_slot_at_epoch(epoch) fits
+    shr     $(64 - LOG2_SLOTS_PER_EPOCH), %rax
     jnz     9f
     shl     $LOG2_SLOTS_PER_EPOCH, %rdx
-    ANCESTOR_AT 0
-    jmp       8f
+    mov     %rdx, (%rsp)
+    mov     %rsp, %rdx
+    call    lantern_ancestor
+    UNFRAME 16
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-8:  UNFRAME 48
+    UNFRAME 16
 END_FUNCTION lantern_checkpoint_block
 
 SPEC_LEAF get_current_slot
@@ -269,9 +286,7 @@ SPEC_FUNCTION get_checkpoint_block
     mov     %rax, %rsi
     mov     (%rsp), %rdi
     mov     16(%rsp), %rdx
-    call    lantern_checkpoint_block
-    test    %rax, %rax
-    jnz     7f
+    CHECKPOINT_AT 32, 7f
     mov     (%rsp), %rdi
     NODE    %rsi, %rdi, %rdx
     mov     8(%rsp), %rcx
@@ -769,12 +784,17 @@ LOCAL_FUNCTION lantern_boost_applies
 END_FUNCTION lantern_boost_applies
 
 /*
- * The positions of validator rdx in the PTC at rsi (PTC_SIZE u64): rax = their number; with r9 1, each
- * takes the vote of rcx (payload_present) and r8 (blob_data_available) in the BlockNode at rdi.
- * A leaf; uses r10.
+ * (node, ptc, vote, count). The vote supplies four u64 words in order,
+ * validator index, payload present, blob data available, write flag.
+ * Count every occurrence, including repeats. Record both votes if requested.
  */
 LOCAL_FUNCTION lantern_ptc_vote
     UNWIND_END_PROLOGUE
+    mov     %rcx, %r11
+    mov     8(%rdx), %rcx
+    mov     16(%rdx), %r8
+    mov     24(%rdx), %r9
+    mov     (%rdx), %rdx
     xor     %eax, %eax
     xor     %r10d, %r10d
 1:  cmp     $PTC_SIZE, %r10
@@ -796,7 +816,9 @@ LOCAL_FUNCTION lantern_ptc_vote
     bts     %r10, BlockNode_availability_value(%rdi)
 3:  inc     %r10
     jmp     1b
-9:  ret
+9:  mov     %rax, (%r11)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_ptc_vote
 
 /*
@@ -986,7 +1008,7 @@ SPEC_END get_weight
  * (filter_node_tree), with current epoch rdx. rbx store, rbp node, r12 epoch, r13 correct_justified.
  */
 LOCAL_FUNCTION lantern_viable_leaf
-    ENTER 0
+    ENTER 48
     mov     %rdi, %rbx
     mov     %rsi, %rbp
     mov     %rdx, %r12
@@ -1012,9 +1034,7 @@ LOCAL_FUNCTION lantern_viable_leaf
 1:  mov     %rbx, %rdi                      # finalized_checkpoint_block
     mov     %rbp, %rsi
     mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rdx
-    call    lantern_checkpoint_block
-    test    %rax, %rax
-    jnz     7f
+    CHECKPOINT_AT L, 7f
     cmpq    $0, (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx)
     je      2f                              # correct_finalized
     NODE    %rcx, %rbx, %rdx
@@ -1022,12 +1042,12 @@ LOCAL_FUNCTION lantern_viable_leaf
     NE32    %rcx, %rsi, 3f
 2:  mov     %r13, %rdx
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 48
 3:  xor     %edx, %edx
     xor     %eax, %eax
-7:  LEAVE 0
+7:  LEAVE 48
 9:  mov     $LANTERN_INVALID_OVERFLOW, %eax
-    LEAVE 0
+    LEAVE 48
 END_FUNCTION lantern_viable_leaf
 
 /*
@@ -1577,9 +1597,7 @@ LOCAL_FUNCTION lantern_filter_tree
 34: mov     %rbx, %rdi                      # finalized_checkpoint_block
     mov     %r14, %rsi
     mov     (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx), %rdx
-    call    lantern_checkpoint_block
-    test    %rax, %rax
-    jnz     7f
+    CHECKPOINT_AT (L + 32), 7f
     cmpq    $0, (Store_finalized_checkpoint + Checkpoint_epoch)(%rbx)
     je      35f                             # correct_finalized
     NODE    %rcx, %rbx, %rdx
@@ -2248,9 +2266,7 @@ LOCAL_FUNCTION lantern_validate_attestation
     mov     %rbx, %rdi                      # target.root == get_checkpoint_block(beacon_block_root, target.epoch)
     mov     %r13, %rsi
     mov     (AttestationData_target + Checkpoint_epoch)(%rbp), %rdx
-    call    lantern_checkpoint_block
-    test    %rax, %rax
-    jnz     7f
+    CHECKPOINT_AT L, 7f
     cmp     %r12, %rdx
     jne     6f
     mov     AttestationData_slot(%rbp), %rcx        # get_current_slot(store) >= slot + 1
@@ -2958,9 +2974,7 @@ SPEC_FUNCTION on_block
     jbe     6f
     mov     %rbx, %rdi                      # finalized_checkpoint_block of the parent
     mov     S9(%rsp), %rsi
-    call    lantern_checkpoint_block
-    test    %rax, %rax
-    jnz     6f
+    CHECKPOINT_AT (L + ON_BLOCK_LOCALS + 16), 6f
     NODE    %rcx, %rbx, %rdx
     lea     (Store_finalized_checkpoint + Checkpoint_root)(%rbx), %rsi
     mov     $LANTERN_INVALID_NOT_FINALIZED, %eax
@@ -3488,6 +3502,12 @@ LOCAL_FUNCTION lantern_notify_ptc_messages
     movzbl  (PayloadAttestation_data + PayloadAttestationData_payload_present)(%r12), %ecx
     movzbl  (PayloadAttestation_data + PayloadAttestationData_blob_data_available)(%r12), %r8d
     mov     $1, %r9d
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+    mov     %r8, (L + 32)(%rsp)
+    mov     %r9, (L + 40)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_ptc_vote
 3:  incq    S8(%rsp)
     cmpq    $PTC_SIZE, S8(%rsp)
@@ -3544,11 +3564,19 @@ SPEC_FUNCTION on_payload_attestation_message
     mov     %rsi, S8(%rsp)
     mov     S7(%rsp), %rdi                  # assert len(ptc_indices) > 0
     mov     PayloadAttestationMessage_validator_index(%rbp), %rdx
+    xor     %ecx, %ecx
+    xor     %r8d, %r8d
     xor     %r9d, %r9d
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+    mov     %r8, (L + 32)(%rsp)
+    mov     %r9, (L + 40)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_ptc_vote
     mov     $LANTERN_INVALID_PAYLOAD_ATTESTATION, %ecx
-    test    %rax, %rax
-    jz      6f
+    cmpq    $0, (L + 48)(%rsp)
+    je      6f
     test    %r12, %r12
     jnz     5f
     STORE_SLOT %rbx, 10f                    # not from a block: assert data.slot == get_current_slot(store)
@@ -3592,6 +3620,12 @@ SPEC_FUNCTION on_payload_attestation_message
     movzbl  (PayloadAttestationMessage_data + PayloadAttestationData_payload_present)(%rbp), %ecx
     movzbl  (PayloadAttestationMessage_data + PayloadAttestationData_blob_data_available)(%rbp), %r8d
     mov     $1, %r9d
+    mov     %rdx, (L + 16)(%rsp)
+    mov     %rcx, (L + 24)(%rsp)
+    mov     %r8, (L + 32)(%rsp)
+    mov     %r9, (L + 40)(%rsp)
+    lea     (L + 16)(%rsp), %rdx
+    lea     (L + 48)(%rsp), %rcx
     call    lantern_ptc_vote
 8:  xor     %eax, %eax
 7:  LEAVE 144

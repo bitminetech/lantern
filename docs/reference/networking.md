@@ -1873,8 +1873,8 @@ lantern_validate_beacon_block_gossip(seen, store, signed_beacon_block, current_t
 
 ### Limits
 
-- Stack of its own, phase0 to fulu: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
-- Stack of its own, gloas: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own, phase0 to fulu: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
+- Stack of its own, gloas: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 - Scratch, fulu and gloas: S(0), with n the validator count of head_state.
 - Scratch, phase0 to electra: S(2), with n the validator count of proposer_state: get_beacon_proposer_index.
 
@@ -1937,7 +1937,7 @@ lantern_validate_blinded_block_gossip(seen, store, signed_blinded_beacon_block, 
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 - Scratch, fulu: S(0), with n the validator count of head_state.
 - Scratch, phase0 to electra: S(2), with n the validator count of proposer_state: get_beacon_proposer_index.
 
@@ -2000,7 +2000,7 @@ lantern_validate_beacon_aggregate_and_proof_gossip(seen, store, signed_aggregate
 
 ### Limits
 
-- Stack of its own: 256 bytes on x86-64 (return address included), 240 bytes on ARM64, 240 bytes on RISC-V.
+- Stack of its own: 304 bytes on x86-64 (return address included), 288 bytes on ARM64, 288 bytes on RISC-V.
 - Scratch: S(10) + `IndexedAttestation__fixed` + 8, with n the validator count of head_state.
 
 ### ABI
@@ -2060,8 +2060,8 @@ lantern_validate_beacon_attestation_gossip(seen, store, attestation, current_tim
 
 ### Limits
 
-- Stack of its own, phase0 to deneb: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
-- Stack of its own, electra to gloas: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own, phase0 to deneb: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
+- Stack of its own, electra to gloas: 192 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 - Scratch: S(3), with n the validator count of head_state.
 
 ### ABI
@@ -2118,7 +2118,7 @@ lantern_validate_voluntary_exit_gossip(seen, store, signed_voluntary_exit, curre
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 208 bytes on ARM64, 208 bytes on RISC-V.
 - Scratch: S(0), with n the validator count of head_state.
 
 ### ABI
@@ -2171,7 +2171,7 @@ lantern_validate_proposer_slashing_gossip(seen, store, proposer_slashing, head_s
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(0), with n the validator count of head_state.
 
 ### ABI
@@ -2224,7 +2224,7 @@ lantern_validate_attester_slashing_gossip(seen, store, attester_slashing, head_s
 
 ### Limits
 
-- Stack of its own: 160 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
+- Stack of its own: 208 bytes on x86-64 (return address included), 192 bytes on ARM64, 192 bytes on RISC-V.
 - Scratch: S(7) + 72 + 8 * (a + b + min(a, b)), a and b the index counts of its two attestations, with n the validator count of head_state.
 
 ### ABI
@@ -2280,7 +2280,7 @@ lantern_validate_sync_committee_contribution_and_proof_gossip(seen, store, signe
 
 ### Limits
 
-- Stack of its own: 304 bytes on x86-64 (return address included), 272 bytes on ARM64, 272 bytes on RISC-V.
+- Stack of its own: 352 bytes on x86-64 (return address included), 320 bytes on ARM64, 320 bytes on RISC-V.
 - Scratch: S(1) + 24 + 48 * `SYNC_COMMITTEE_SIZE` / `SYNC_COMMITTEE_SUBNET_COUNT`, with n the validator count of head_state.
 
 ### ABI
@@ -2336,7 +2336,7 @@ lantern_validate_sync_committee_message_gossip(seen, store, sync_committee_messa
 
 ### Limits
 
-- Stack of its own: 128 bytes on x86-64 (return address included), 96 bytes on ARM64, 96 bytes on RISC-V.
+- Stack of its own: 176 bytes on x86-64 (return address included), 144 bytes on ARM64, 144 bytes on RISC-V.
 - Scratch: S(0), with n the validator count of head_state.
 
 ### ABI
@@ -2391,7 +2391,7 @@ lantern_validate_bls_to_execution_change_gossip(seen, store, signed_bls_to_execu
 
 ### Limits
 
-- Stack of its own: 176 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
+- Stack of its own: 224 bytes on x86-64 (return address included), 224 bytes on ARM64, 224 bytes on RISC-V.
 - Scratch: S(0), with n the validator count of head_state.
 
 ### ABI
@@ -2453,7 +2453,7 @@ lantern_validate_blob_sidecar_gossip(seen, store, blob_sidecar, current_time_ms,
 
 ### Limits
 
-- Stack of its own: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own: 192 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 - Scratch: S(2), with n the validator count of proposer_state, and at least `CRYPTO_KZG_SCRATCH` of asm-crypto, with n the validator count of head_state.
 
 ### ABI
@@ -2516,7 +2516,7 @@ lantern_validate_data_column_sidecar_gossip(seen, store, sidecar, current_time_m
 
 ### Limits
 
-- Stack of its own, fulu: 144 bytes on x86-64 (return address included), 128 bytes on ARM64, 128 bytes on RISC-V.
+- Stack of its own, fulu: 192 bytes on x86-64 (return address included), 176 bytes on ARM64, 176 bytes on RISC-V.
 - Stack of its own, gloas: 288 bytes on x86-64 (return address included), 304 bytes on ARM64, 288 bytes on RISC-V.
 - Scratch, fulu: S(0), and what the inclusion proof and the KZG check of the sidecar need, with n the validator count of head_state.
 - Scratch, gloas: what the KZG check of the sidecar needs.
@@ -2697,7 +2697,7 @@ lantern_validate_payload_attestation_message_gossip(seen, store, payload_attesta
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own: 160 bytes on x86-64 (return address included), 160 bytes on ARM64, 160 bytes on RISC-V.
 - Scratch: S(0), with n the validator count of head_state.
 
 ### ABI
@@ -2910,7 +2910,7 @@ lantern_checkpoint_is(store, node, epoch, root) -> (status, flag)
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Stack of its own: 80 bytes on x86-64 (return address included), 80 bytes on ARM64, 80 bytes on RISC-V.
 
 ### ABI
 
@@ -3973,50 +3973,57 @@ lantern_seen_add_bits(seen, kind, root, a, b, bits, length)
 
 ## Function `lantern_seen_add_key`
 
-Appends a SeenKey entry to seen.
+Append a four-word numeric gossip key in the Seen table.
 
 ### Signature
 
 ```
-lantern_seen_add_key(seen, kind, a, b, c)
+lantern_seen_add_key(seen, key) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | state | [`Seen`](#type-seen) |
-| `kind` | input | u64 in a register |
-| `a` | input | u64 in a register |
-| `b` | input | u64 in a register |
-| `c` | input | u64 in a register |
+| `seen` | state | One [Seen](#type-seen) including its backing storage |
+| `key` | input | One [SeenKey](#type-seenkey) with four consecutive u64 fields |
+
+### Returns
+
+- `LANTERN_OK` (0) on completion.
 
 ### Caller must
 
-- `seen` has room for one more SeenKey entry.
+- Supply borrowed, eight-byte aligned pointers and stable readable inputs. All spans must fit the address space and be canonical on x86-64. Give the function exclusive access to writable storage, disjoint from all inputs, code, constants and stack.
+- Supply a valid Seen layout. Every occupied index slot holds a one-based position in the key array. Every key is reachable from its home slot by linear probing before an empty slot. Each probe reaches an empty slot within the index length.
+- Reserve space for another 32-byte key.
+- All inputs and accesses are public. Probes reveal the collision chain.
 
 ### Function does
 
-- Appends the SeenKey (`kind`, `a`, `b`, `c`).
-- Writes its position + 1 to the first empty slot of its hash in the `index` (Rules of `Seen`).
+- Append the four words, increment the key count and write the new one-based position to the first empty slot in the probe chain. The caller handles duplicate suppression.
 
 ### Function never
 
-- Calls another function.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes any other bytes, retains a pointer, calls a function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 48 bytes on ARM64, 48 bytes on RISC-V.
+- At most one pass over the index. Stack use is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_add_key`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and x86-64: x5, x6; r9, r10.
-- Argument order: `seen`, `kind`, `a`, `b`, `c`.
+- Argument order: `seen`, `key`.
+
+### Proofs
+
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_seen_add_key/Equal.lean) takes at most `24 + 24 * index_slots` instructions.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_seen_add_key/Equal.lean) takes at most `24 + 24 * index_slots` instructions.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_seen_add_key/Equal.lean) takes at most `32 + 24 * index_slots` instructions.
+- The [reference](../../lean/Reference/LanternReference/SeenProbe.lean) relates the appended key to pinned ETHLIB gossip set membership. Only the new row, key count and first empty slot can change.
 
 ## Function `lantern_seen_bits_room`
 
@@ -4259,48 +4266,57 @@ lantern_seen_find_header(table, query, out) -> status
 
 ## Function `lantern_seen_find_key`
 
-Whether seen holds a SeenKey.
+Look up a four-word numeric gossip key in the Seen table.
 
 ### Signature
 
 ```
-lantern_seen_find_key(seen, kind, a, b, c) -> flag
+lantern_seen_find_key(seen, key, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `seen` | input | [`Seen`](#type-seen) |
-| `kind` | input | u64 in a register |
-| `a` | input | u64 in a register |
-| `b` | input | u64 in a register |
-| `c` | input | u64 in a register |
+| `seen` | input | One [Seen](#type-seen) including its backing storage |
+| `key` | input | One [SeenKey](#type-seenkey) with four consecutive u64 fields |
+| `out` | output | One u64 flag |
+
+### Returns
+
+- `LANTERN_OK` (0) on completion.
+
+### Caller must
+
+- Supply borrowed, eight-byte aligned pointers and stable readable inputs. All spans must fit the address space and be canonical on x86-64. Give the function exclusive access to writable storage, disjoint from all inputs, code, constants and stack.
+- Supply a valid Seen layout. Every occupied index slot holds a one-based position in the key array. Every key is reachable from its home slot by linear probing before an empty slot. Each probe reaches an empty slot within the index length.
+- All inputs and accesses are public. Probes reveal the collision chain and the matching prefix of each candidate.
 
 ### Function does
 
-- Returns 1 when `seen` holds the SeenKey (`kind`, `a`, `b`, `c`), else 0.
-- Reads the slots of the key's hash in the `index` up to the first empty one, and compares the key each names (Rules of `Seen`).
+- Probe from the key hash, wrapping at the index length. Write one when all four words of a candidate match and zero at the first empty slot.
 
 ### Function never
 
-- Calls another function.
-- Writes memory but its own stack.
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Changes any other bytes, retains a pointer, calls a function or makes an OS call.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 32 bytes on ARM64, 48 bytes on RISC-V.
-- Time: one probe sequence of the `index`, not a pass over `keys`.
+- At most one pass over the index. Stack use is eight bytes on x86-64 including the return address and zero on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_find_key`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it changes, on ARM64 and x86-64: x0, x5 to x8; rax, r9 to r11.
-- Argument order: `seen`, `kind`, `a`, `b`, `c`.
+- Argument order: `seen`, `key`, `out`.
+
+### Proofs
+
+- [x86_64](../../lean/Proofs/LanternProofs/X86_64/lantern_seen_find_key/Equal.lean) takes at most `24 + 24 * index_slots` instructions.
+- [arm64](../../lean/Proofs/LanternProofs/ARM64/lantern_seen_find_key/Equal.lean) takes at most `24 + 24 * index_slots` instructions.
+- [riscv64](../../lean/Proofs/LanternProofs/RISCV64/lantern_seen_find_key/Equal.lean) takes at most `32 + 24 * index_slots` instructions.
+- The [reference](../../lean/Reference/LanternReference/SeenProbe.lean) decodes the key words with pinned ETHLIB byte order and relates membership to ETHLIB’s numeric gossip sets.
 
 ## Function `lantern_seen_index`
 
