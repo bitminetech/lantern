@@ -3489,39 +3489,62 @@ lantern_app_line_hex(bytes, slice, line) -> status
 
 ## Function `lantern_app_line_ip4`
 
-Adds an IPv4 address to the log line.
+Appends an IPv4 address to the log line.
 
 ### Signature
 
 ```
-lantern_app_line_ip4(address)
+lantern_app_line_ip4(address, line) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `address` | input | u64 in a register: its bytes in order in the low bytes |
+| `address` | input | pointer to a u64 with the four octets in memory order in its first four bytes |
+| `line` | state | pointer to a u64 length followed by 512 payload bytes |
+
+### Returns
+
+- `LANTERN_OK` even when the line is full or the address is truncated.
+
+### Caller must
+
+- Pass disjoint, 8-byte aligned ranges that fit in the address space. Provide 8 readable bytes for the address and 520 readable and writable bytes for the line.
+- Set the current length to a value from 0 through 512. Both pointers, the address and the line are public.
 
 ### Function does
 
-- The address joins the line in dotted decimal.
+- Print each octet in unsigned decimal without leading zeros. Separate adjacent octets with one dot. For example, the bytes `c0 00 02 01` produce `192.0.2.1`.
+- Append the longest prefix that fits and increase the length by the number of bytes appended.
 
 ### Function never
 
-- Makes an OS call.
+- Adds a terminator, modifies the existing prefix or changes unused bytes after the new end.
+- Calls another function or makes an OS call.
+
+### Effects
+
+- The caller retains ownership of both ranges. The function writes only the length and appended bytes.
 
 ### Limits
 
-- Stack of its own: 32 bytes on x86-64 (return address included), 32 bytes on ARM64, 32 bytes on RISC-V.
+- Four octets produce at most 15 bytes.
+- The stack uses 8 bytes on x86-64 including the return address, and zero bytes on ARM64 and RISC-V.
 
 ### ABI
 
-- Role: L0.
-- Symbol: `lantern_app_line_ip4`, local to its object.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the App in x19, rbx, s1.
-- Argument order: `address`.
+- Role L0. The symbol `lantern_app_line_ip4` is local to the App object.
+- The core ABI in section 6 passes `address` first and `line` second. The callers lend the address at App offset 80, 160 or 216 and the line at offset 4192.
+
+### Reference
+
+- The [Lean reference](../../lean/Reference/LanternReference/AppLineIp4.lean) uses ETHLIB integer rendering for each octet and Lantern’s line capacity.
+
+### Proofs
+
+- `equal` covers the status, length, appended bytes and unchanged memory. See the expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_app_line_ip4/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_app_line_ip4/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_app_line_ip4/Statement.lean).
+- The trace proofs cover the decimal loop, dot placement and truncation. The [linked checks](../../tests/runner/check_app_line_ip4_linked.py) cover all three call sites. The [vectors](../../tests/generator/app_line_ip4.py) cover every octet value in every position and every possible truncation length.
 
 ## Function `lantern_app_line_path`
 

@@ -216,6 +216,8 @@ import Registered.ARM64.lantern_app_line_hex.Statement
 import Registered.ARM64.lantern_app_line_hex.Axioms
 import Registered.ARM64.lantern_app_line_u64.Statement
 import Registered.ARM64.lantern_app_line_u64.Axioms
+import Registered.ARM64.lantern_app_line_ip4.Statement
+import Registered.ARM64.lantern_app_line_ip4.Axioms
 import Registered.ARM64.lantern_produce_copy_bits.Statement
 import Registered.ARM64.lantern_produce_copy_bits.Axioms
 import Registered.ARM64.lantern_node_engine_consume.Statement

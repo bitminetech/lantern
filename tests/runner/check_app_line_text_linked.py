@@ -24,7 +24,7 @@ def callers(isa):
     counts = dict(line_end=1, log_work=6, read=2,
                   checkpoint=2, fail_status=2, no_memory=1, start=7, db_custody=2, db_write=2,
                   db_state=2, step=2, boot_nodes=2, net=3, engine_conf=3, builder_conf=1,
-                  line_base64url=1, dv_start=2, discv5=2, line_ip4=1, multiaddr=4,
+                  line_base64url=1, dv_start=2, discv5=2, multiaddr=4,
                   api_start=6, met_start=4, loop=5, main=1)
     if isa == "arm64":
         del counts["no_memory"]

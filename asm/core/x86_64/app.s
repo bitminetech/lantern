@@ -5647,25 +5647,39 @@ LOCAL_FUNCTION lantern_app_line_to
     ret
 END_FUNCTION lantern_app_line_to
 
-/* The IPv4 address rdi (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: the address, the count. */
+/* Append four low-order address bytes to the line, in memory order. Pack
+ * each octet's decimal digits and optional dot in a register, low byte first.
+ * Stop at the line limit even in the middle of a group. */
 LOCAL_FUNCTION lantern_app_line_ip4
-    FRAME 16
-    mov     %rdi, (%rsp)
-    movq    $0, 8(%rsp)
-1:  movzbl  (%rsp), %edi
-    lea     (APP_LINE + 16)(%rbx), %rsi
-    mov     %rdi, -24(%rsi)
-    lea     -24(%rsi), %rdi
-    call    lantern_app_line_u64
-    incq    8(%rsp)
-    shrq    $8, (%rsp)
-    cmpq    $4, 8(%rsp)
-    jae     2f
-    ADDRESS %rdi, app_t_dot
-    mov     $1, %esi
-    APP_LINE_TEXT
-    jmp     1b
-2:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    mov     (%rsi), %r8
+    mov     $10, %ecx
+    mov     $0, %r9d
+1:  movzbl  (%rdi,%r9), %eax
+    add     $1, %r9
+    mov     $0, %r10d
+    cmp     $4, %r9
+    je      2f
+    mov     $46, %r10d
+2:  xor     %edx, %edx
+    div     %rcx
+    add     $48, %rdx
+    shl     $8, %r10
+    add     %rdx, %r10
+    test    %rax, %rax
+    jnz     2b
+3:  cmp     $512, %r8
+    jae     4f
+    mov     %r10b, 8(%rsi,%r8)
+    add     $1, %r8
+    shr     $8, %r10
+    test    %r10, %r10
+    jnz     3b
+    cmp     $4, %r9
+    jb      1b
+4:  mov     %r8, (%rsi)
+    xor     %eax, %eax
+    ret
 END_FUNCTION lantern_app_line_ip4
 
 /* A multiaddr /ip4/<--enr-address>/<rdi: tcp or udp text>/<--port>/p2p/<peer id> to the view's field at rsi, or length 0 with no --enr-address. Locals: rdi, rsi. */
@@ -5682,7 +5696,8 @@ LOCAL_FUNCTION lantern_app_multiaddr
     ADDRESS %rdi, app_t_ip4
     mov     $5, %esi
     APP_LINE_TEXT
-    mov     (APP_OPTIONS + AppOptions_enr_address)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_enr_address)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_ip4
     mov     (%rsp), %rdi
     mov     $5, %esi
@@ -5827,7 +5842,8 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS %rdi, app_m_api
     mov     $app_m_api_len, %esi
     APP_LINE_TEXT
-    mov     (APP_OPTIONS + AppOptions_http_address)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_http_address)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_ip4
     ADDRESS %rdi, app_t_colon
     mov     $1, %esi
@@ -6705,7 +6721,8 @@ LOCAL_FUNCTION lantern_app_met_start
     ADDRESS %rdi, app_m_metrics
     mov     $app_m_metrics_len, %esi
     APP_LINE_TEXT
-    mov     (APP_OPTIONS + AppOptions_metrics_address)(%rbx), %rdi
+    lea     (APP_OPTIONS + AppOptions_metrics_address)(%rbx), %rdi
+    lea     (APP_LINE + 16)(%rbx), %rsi
     call    lantern_app_line_ip4
     ADDRESS %rdi, app_t_colon
     mov     $1, %esi

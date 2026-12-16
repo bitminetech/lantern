@@ -27,6 +27,7 @@ import LanternReference.AppHexDigit
 import LanternReference.AppIpv4
 import LanternReference.AppLineClear
 import LanternReference.AppLineHex
+import LanternReference.AppLineIp4
 import LanternReference.AppLinePath
 import LanternReference.AppLineStart
 import LanternReference.AppLineText

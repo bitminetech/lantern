@@ -5532,27 +5532,40 @@ LOCAL_FUNCTION lantern_app_line_to
     ret
 END_FUNCTION lantern_app_line_to
 
-/* The IPv4 address x0 (its bytes in order in the low bytes) joins the line in dotted decimal. Locals: x0, the count. */
+/* Append four low-order address bytes to the line, in memory order. Pack
+ * each octet's decimal digits and optional dot in a register, low byte first.
+ * Stop at the line limit even in the middle of a group. */
 LOCAL_FUNCTION lantern_app_line_ip4
-    FRAME 16
-    stp     x0, xzr, [sp, #16]
-1:  ldp     x0, x9, [sp, #16]
-    and     x0, x0, #0xff
-    ADDQ    x1, x19, APP_LINE + 16
-    str     x0, [x1, #-24]
-    sub     x0, x1, #24
-    bl      lantern_app_line_u64
-    ldp     x0, x9, [sp, #16]
-    add     x9, x9, #1
-    lsr     x0, x0, #8
-    stp     x0, x9, [sp, #16]
-    cmp     x9, #4
-    b.hs    2f
-    ADDRESS x0, app_t_dot
-    mov     x1, #1
-    APP_LINE_TEXT
-    b       1b
-2:  UNFRAME 16
+    UNWIND_END_PROLOGUE
+    ldr     x11, [x1]
+    mov     x10, #10
+    mov     x12, #0
+1:  add     x13, x0, x12
+    ldrb    w9, [x13]
+    add     x12, x12, #1
+    mov     x13, #0
+    cmp     x12, #4
+    b.eq    2f
+    mov     x13, #46
+2:  udiv    x14, x9, x10
+    msub    x15, x14, x10, x9
+    add     x15, x15, #48
+    lsl     x13, x13, #8
+    add     x13, x13, x15
+    add     x9, x14, #0
+    cbnz    x9, 2b
+3:  cmp     x11, #512
+    b.hs    4f
+    add     x14, x1, x11
+    strb    w13, [x14, #8]
+    add     x11, x11, #1
+    lsr     x13, x13, #8
+    cbnz    x13, 3b
+    cmp     x12, #4
+    b.lo    1b
+4:  str     x11, [x1]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_app_line_ip4
 
 /* A multiaddr /ip4/<--enr-address>/<x0: tcp or udp text>/<--port>/p2p/<peer id> to the view's field at x1, or length 0 with no --enr-address. Locals: x0, x1. */
@@ -5568,7 +5581,8 @@ LOCAL_FUNCTION lantern_app_multiaddr
     ADDRESS x0, app_t_ip4
     mov     x1, #5
     APP_LINE_TEXT
-    ldr     x0, [x19, #(APP_OPTIONS + AppOptions_enr_address)]
+    ADDQ    x0, x19, APP_OPTIONS + AppOptions_enr_address
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_ip4
     ldr     x0, [sp, #16]
     mov     x1, #5
@@ -5710,7 +5724,8 @@ LOCAL_FUNCTION lantern_app_api_start
     ADDRESS x0, app_m_api
     mov     x1, #app_m_api_len
     APP_LINE_TEXT
-    ldr     x0, [x19, #(APP_OPTIONS + AppOptions_http_address)]
+    ADDQ    x0, x19, APP_OPTIONS + AppOptions_http_address
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_ip4
     ADDRESS x0, app_t_colon
     mov     x1, #1
@@ -6600,7 +6615,8 @@ LOCAL_FUNCTION lantern_app_met_start
     ADDRESS x0, app_m_metrics
     mov     x1, #app_m_metrics_len
     APP_LINE_TEXT
-    LDQ     x0, x19, APP_OPTIONS + AppOptions_metrics_address
+    ADDQ    x0, x19, APP_OPTIONS + AppOptions_metrics_address
+    ADDQ    x1, x19, APP_LINE + 16
     bl      lantern_app_line_ip4
     ADDRESS x0, app_t_colon
     mov     x1, #1
