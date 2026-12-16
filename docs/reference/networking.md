@@ -3931,7 +3931,7 @@ Appends a SeenBits entry to seen.
 ### Signature
 
 ```
-lantern_seen_add_bits(seen, kind, root, a, b, bits, length)
+lantern_seen_add_bits(seen, selector, root, bits) -> status
 ```
 
 ### Arguments
@@ -3939,37 +3939,42 @@ lantern_seen_add_bits(seen, kind, root, a, b, bits, length)
 | Name | Role | Type |
 |---|---|---|
 | `seen` | state | [`Seen`](#type-seen) |
-| `kind` | input | u64 in a register: the key's kind |
+| `selector` | input | Four consecutive u64 words holding kind, a, b and bit length |
 | `root` | input | Bytes32 |
-| `a` | input | u64 in a register |
-| `b` | input | u64 in a register |
-| `bits` | input | `length` bits |
-| `length` | input | u64 in a register |
+| `bits` | input | Packed SSZ bits, excluding the delimiter |
 
 ### Caller must
 
-- `seen` has room for one more SeenBits entry.
+- Supply a valid Seen with room for another SeenBits record.
+- Provide at most 2048 packed bits in little-endian bit order, rounding the byte length up and clearing unused high bits in the last byte.
+- Align all pointers to 8 bytes and keep seen disjoint from the inputs.
 
 ### Function does
 
-- Appends the SeenBits entry of the key (`kind`, `root`, `a`, `b`) with the bits.
+- Appends kind, root, a, b, length and the packed bits to the SeenBits table. Clears the rest of the 256-byte payload.
+- Increments the bit record count and preserves all other bytes of seen outside the new record.
+- Returns `LANTERN_OK`.
 
 ### Function never
 
+- Calls another function.
 - Makes an OS call.
 - Keeps a pointer after it returns.
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 64 bytes on ARM64, 48 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_add_bits`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On x86-64, `bits` is in r9 and `length` in rax.
-- Argument order: `seen`, `kind`, `root`, `a`, `b`, `bits`, `length`.
+- Argument order: `seen`, `selector`, `root`, `bits`.
+
+### Proofs
+
+The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_add_bits/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_add_bits/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_add_bits/Statement.lean).
 
 ## Function `lantern_seen_add_key`
 
@@ -4338,9 +4343,14 @@ lantern_seen_index(seen) -> status
 
 - `LANTERN_OK`, always.
 
+### Caller must
+
+- Supply the aligned Seen extent with its documented offsets, lengths and key capacity. The index slots may contain arbitrary bytes.
+
 ### Function does
 
 - Empties every slot of the `index`, then writes the position + 1 of each key, in key order, to the first empty slot of its hash (Rules of `Seen`).
+- Preserves all keys, lengths and bytes outside the index slots, including alignment padding.
 
 ### Function never
 
@@ -4351,7 +4361,7 @@ lantern_seen_index(seen) -> status
 ### Limits
 
 - Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
-- Time: the slots, then one probe sequence a key.
+- Time: the slots, then one probe sequence per key, each visiting at most the number of slots.
 
 ### ABI
 
@@ -4360,6 +4370,10 @@ lantern_seen_index(seen) -> status
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
 - Registers it changes, on ARM64 and x86-64: x0 to x9; rax, rcx, rdx, rsi, r8 to r11.
 - Argument order: `seen`.
+
+### Proofs
+
+The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_index/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_index/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_index/Statement.lean).
 
 ## Function `lantern_seen_key_room`
 
@@ -4457,7 +4471,7 @@ is_non_strict_superset of the SeenBits of a key, for some bits.
 ### Signature
 
 ```
-lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
+lantern_seen_superset(seen, selector, root, bits, out) -> status
 ```
 
 ### Arguments
@@ -4465,17 +4479,22 @@ lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
 | Name | Role | Type |
 |---|---|---|
 | `seen` | input | [`Seen`](#type-seen) |
-| `kind` | input | u64 in a register |
+| `selector` | input | Four consecutive u64 words holding kind, a, b and bit length |
 | `root` | input | Bytes32 |
-| `a` | input | u64 in a register |
-| `b` | input | u64 in a register |
-| `bits` | input | `length` bits |
-| `length` | input | u64 in a register |
+| `bits` | input | Packed SSZ bits, excluding the delimiter |
+| `out` | output | u64 inclusion flag |
+
+### Caller must
+
+- Supply a valid Seen with each stored bit length at most 2048.
+- Provide the query bits in little-endian bit order, rounding the byte length up and clearing unused high bits in the last byte. A longer query is allowed.
+- Align every pointer to 8 bytes and keep the output disjoint from all inputs.
 
 ### Function does
 
-- Returns 1 when one of the key's SeenBits entries has every bit of `bits` set, else 0.
-- Skips an entry whose bits have another length, where the spec's `zip(strict=True)` raises.
+- Tests the prior bit lists for the same kind, root, a and b using ETHLIB's `isNonStrictSuperset` rule.
+- Writes 1 when an equal-length prior list includes every set query bit, or 0 otherwise. Rows of another length are skipped.
+- Returns `LANTERN_OK`.
 
 ### Function never
 
@@ -4485,16 +4504,18 @@ lantern_seen_superset(seen, kind, root, a, b, bits, length) -> flag
 
 ### Limits
 
-- Stack of its own: 48 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64, 0 bytes on RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_seen_superset`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On x86-64, `bits` is in r9 and `length` in rax.
-- Registers it changes, on ARM64 and x86-64: x0, x7 to x13; rax, rdi, r10, r11, xmm0 to xmm2.
-- Argument order: `seen`, `kind`, `root`, `a`, `b`, `bits`, `length`.
+- Argument order: `seen`, `selector`, `root`, `bits`, `out`.
+
+### Proofs
+
+The registered `equal` statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_seen_superset/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_seen_superset/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_seen_superset/Statement.lean).
 
 ## Function `lantern_seen_find_root`
 

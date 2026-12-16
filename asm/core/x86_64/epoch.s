@@ -1304,28 +1304,24 @@ SPEC_END get_consolidation_churn_limit
 .elseif FORK >= FORK_ELECTRA
 /* Locals: rsp+0 state, rsp+8 config, rsp+16 scratch, rsp+24 out, rsp+32 balance churn, rsp+40 activation exit churn. */
 SPEC_FUNCTION get_consolidation_churn_limit
-    FRAME 48
-    mov     %rdi, 0(%rsp)
-    mov     %rsi, 8(%rsp)
-    mov     %rdx, 16(%rsp)
-    mov     %rcx, 24(%rsp)
-    lea     32(%rsp), %rcx
+    /* Reuse the full limit to subtract min(limit, cap) without rescanning validators. */
+    FRAME 32
+    mov     %rsi, 0(%rsp)
+    mov     %rcx, 8(%rsp)
+    lea     16(%rsp), %rcx
     call    lantern_get_balance_churn_limit
     test    %rax, %rax
     jnz     1f
-    mov     0(%rsp), %rdi
-    mov     8(%rsp), %rsi
-    mov     16(%rsp), %rdx
-    lea     40(%rsp), %rcx
-    call    lantern_get_activation_exit_churn_limit
-    test    %rax, %rax
-    jnz     1f
-    mov     32(%rsp), %rax
-    sub     40(%rsp), %rax
-    mov     24(%rsp), %rcx
+    mov     0(%rsp), %rsi
+    mov     16(%rsp), %rax
+    mov     CONFIG_MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT(%rsi), %rcx
+    cmp     %rcx, %rax
+    cmovb   %rax, %rcx
+    sub     %rcx, %rax
+    mov     8(%rsp), %rcx
     mov     %rax, (%rcx)
     xor     %eax, %eax
-1:  UNFRAME 48
+1:  UNFRAME 32
 SPEC_END get_consolidation_churn_limit
 .endif
 

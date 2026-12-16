@@ -59,13 +59,17 @@ def check_target(directory, target, nm, bodies, function):
             entries = []
             for fork in forks:
                 prefix = ("lx_" if profile == "lx" else "") + f"lantern_{fork}_"
+                if function == "lantern_get_consolidation_churn_limit":
+                    # Electra and Fulu subtract the cap locally. Gloas divides the active balance directly.
+                    previous = ("lantern_get_balance_churn_limit",) if fork != "gloas" else ()
+                    chain = (function,) + previous + tuple(CHAIN)
                 names = [prefix + symbol.removeprefix("lantern_") for symbol in chain]
                 bases = [address(name) for name in names]
                 entries.append(bases[0])
                 spans, calls = [], []
                 for i, (symbol, base) in enumerate(zip(chain, bases, strict=True)):
                     raw, relocs = expected_variant(isa, symbol, os_name, preset, fork)
-                    if symbol in (function, helper):
+                    if symbol not in CHAIN:
                         symbol_name = chain[i + 1]
                         expected, transfers = root_image(isa, raw, relocs, base, bases[i + 1], symbol_name)
                         offset, _, _ = next(item for item in relocs if item[1] == symbol_name)

@@ -56,6 +56,10 @@ checkpoint-block-bindings.jsonl
 ptc-vote-bindings.jsonl
 seen-find-key-bindings.jsonl
 seen-add-key-bindings.jsonl
+seen-index-bindings.jsonl
+seen-superset-bindings.jsonl
+seen-add-bits-bindings.jsonl
+get-consolidation-churn-limit-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

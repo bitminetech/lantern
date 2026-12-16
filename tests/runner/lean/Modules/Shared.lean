@@ -90,6 +90,7 @@ import LanternReference.E1Hex
 import LanternReference.E1Qty
 import LanternReference.E1vMatch
 import LanternReference.E1vSame
+import LanternReference.EarlierConsolidation
 import LanternReference.EpochReset
 import LanternReference.ExecutionRequestsLimits
 import LanternReference.ExternalBridge
@@ -109,6 +110,7 @@ import LanternReference.GetBlockRootAtSlot
 import LanternReference.GetBuilderBalanceAfterWithdrawals
 import LanternReference.GetBuilderBidLimit
 import LanternReference.GetCommitteeIndices
+import LanternReference.GetConsolidationChurnLimit
 import LanternReference.GetCurrentEpoch
 import LanternReference.GetCurrentSlot
 import LanternReference.GetCurrentStoreEpoch
@@ -128,6 +130,7 @@ import LanternReference.GetTotalActiveBalance
 import LanternReference.GetTotalBalance
 import LanternReference.GetValidatorActivationChurnLimit
 import LanternReference.GetValidatorChurnLimit
+import LanternReference.GloasConsolidation
 import LanternReference.HasCompoundingWithdrawalCredential
 import LanternReference.HasEth1WithdrawalCredential
 import LanternReference.HasExecutionWithdrawalCredential
@@ -254,6 +257,7 @@ import LanternReference.RlpUint
 import LanternReference.RlpUint256
 import LanternReference.RootLookup
 import LanternReference.SaturatingSub
+import LanternReference.SeenAddBits
 import LanternReference.SeenAddKey
 import LanternReference.SeenAddRoot
 import LanternReference.SeenBitsRoom
@@ -262,10 +266,12 @@ import LanternReference.SeenFindHeader
 import LanternReference.SeenFindKey
 import LanternReference.SeenFindRoot
 import LanternReference.SeenFloors
+import LanternReference.SeenIndex
 import LanternReference.SeenKeyRoom
 import LanternReference.SeenProbe
 import LanternReference.SeenRootRoom
 import LanternReference.SeenSize
+import LanternReference.SeenSuperset
 import LanternReference.Sha256At
 import LanternReference.Sha256Short
 import LanternReference.SrClean
@@ -321,8 +327,11 @@ import LanternProofs.RequestsRoomMath
 import LanternProofs.RlpHeaderStores
 import LanternProofs.RlpUint256Stores
 import LanternProofs.RlpUintStores
+import LanternProofs.SeenAppend
 import LanternProofs.SeenFloorsStores
 import LanternProofs.SeenInsert
+import LanternProofs.SeenRebuild
+import LanternProofs.SeenRows
 import LanternProofs.SeenSize.Arithmetic
 import LanternProofs.SmokeCheck
 import LanternProofs.StoreSize.Arithmetic

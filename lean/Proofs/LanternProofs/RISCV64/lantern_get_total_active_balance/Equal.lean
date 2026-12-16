@@ -1157,6 +1157,13 @@ def cpuStep (s : CPU) : instruction → CPU
       cpuPut (cpuAdvance s 4) 5#5 (BitVec.ofNat 64 (((s.reg 7#5).toNat * (s.reg 6#5).toNat) % 2^64))
   | .Make_instruction_S (.STORE (0#12, .Regidx 5#5, .Regidx 13#5, 8)) =>
       { cpuAdvance s 4 with mem := memWrite64 s.mem (s.reg 13#5) (s.reg 5#5) }
+  -- Consolidation churn callers.
+  | .Make_instruction_C (.C_BNEZ (19#8, .Cregidx 2#3)) =>
+      { s with pc := if s.reg 10#5 ≠ 0#64 then s.pc + 38#64 else (cpuAdvance s 2).pc }
+  | .Make_instruction_C (.C_BNEZ (14#8, .Cregidx 2#3)) =>
+      { s with pc := if s.reg 10#5 ≠ 0#64 then s.pc + 28#64 else (cpuAdvance s 2).pc }
+  | .Make_instruction_R (.RTYPE (.Regidx 6#5, .Regidx 5#5, .Regidx 5#5, .SUB)) =>
+      cpuPut (cpuAdvance s 4) 5#5 (s.reg 5#5 - s.reg 6#5)
   -- Instructions in the Gloas builder quorum caller.
   | .Make_instruction_C (.C_BNEZ (17#8, .Cregidx 2#3)) =>
       { s with pc := if s.reg 10#5 ≠ 0#64 then s.pc + 34#64 else (cpuAdvance s 2).pc }

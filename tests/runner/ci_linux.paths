@@ -62,6 +62,10 @@ checkpoint-block
 ptc-vote
 seen-find-key
 seen-add-key
+seen-index
+seen-superset
+seen-add-bits
+get-consolidation-churn-limit
 node-eth1-period
 node-window
 sr-clean
@@ -188,6 +192,10 @@ checkpoint-block-*.bin
 ptc-vote-*.bin
 seen-find-key-*.bin
 seen-add-key-*.bin
+seen-index-*.bin
+seen-superset-*.bin
+seen-add-bits-*.bin
+get-consolidation-churn-limit-*.bin
 node-eth1-period-*.bin
 node-window-*.bin
 sr-clean-*.bin
@@ -328,6 +336,10 @@ checkpoint-block-bindings.jsonl
 ptc-vote-bindings.jsonl
 seen-find-key-bindings.jsonl
 seen-add-key-bindings.jsonl
+seen-index-bindings.jsonl
+seen-superset-bindings.jsonl
+seen-add-bits-bindings.jsonl
+get-consolidation-churn-limit-bindings.jsonl
 node-eth1-period-bindings.jsonl
 node-window-bindings.jsonl
 sr-clean-bindings.jsonl

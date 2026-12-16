@@ -145,80 +145,127 @@ LOCAL_FUNCTION lantern_seen_bits_room
 END_FUNCTION lantern_seen_bits_room
 
 /*
- * is_non_strict_superset of the SeenBits of key (x1 kind, root at x2, x3 a, x4 b) in seen x0,
- * for the x6 bits at x5: x0 = 1 when one of them has every bit of x5 set. A leaf; uses x7-x13.
+ * Seen, selector (kind, a, b, bit length), root, packed bits, output flag.
+ * Compare only rows with the same selector and root. Return status zero.
  */
 LOCAL_FUNCTION lantern_seen_superset
     UNWIND_END_PROLOGUE
     PART    x7, x8, x0, Seen_bits
-    add     x9, x6, #7
-    lsr     x9, x9, #3                      /* bytes of the bits */
 1:  cbz     x8, 8f
     ldr     x10, [x7, #SeenBits_kind]
-    cmp     x10, x1
+    ldr     x11, [x1, #0]
+    cmp     x10, x11
     b.ne    5f
-    ldp     x10, x11, [x7, #SeenBits_a]
-    cmp     x10, x3
-    ccmp    x11, x4, #0, eq
+    ldr     x10, [x7, #SeenBits_a]
+    ldr     x11, [x1, #8]
+    cmp     x10, x11
     b.ne    5f
-    ldr     x10, [x7, #SeenBits_length]     /* a bitfield of another length: skipped */
-    cmp     x10, x6
+    ldr     x10, [x7, #SeenBits_b]
+    ldr     x11, [x1, #16]
+    cmp     x10, x11
     b.ne    5f
-    ldp     x10, x11, [x7, #SeenBits_root]
-    ldp     x12, x13, [x2]
-    cmp     x10, x12
-    ccmp    x11, x13, #0, eq
+    ldr     x10, [x7, #SeenBits_length]
+    ldr     x11, [x1, #24]
+    cmp     x10, x11
     b.ne    5f
-    ldp     x10, x11, [x7, #(SeenBits_root + 16)]
-    ldp     x12, x13, [x2, #16]
-    cmp     x10, x12
-    ccmp    x11, x13, #0, eq
+    ldr     x10, [x7, #SeenBits_root]
+    ldr     x11, [x2, #0]
+    cmp     x10, x11
     b.ne    5f
+    ldr     x10, [x7, #(SeenBits_root + 8)]
+    ldr     x11, [x2, #8]
+    cmp     x10, x11
+    b.ne    5f
+    ldr     x10, [x7, #(SeenBits_root + 16)]
+    ldr     x11, [x2, #16]
+    cmp     x10, x11
+    b.ne    5f
+    ldr     x10, [x7, #(SeenBits_root + 24)]
+    ldr     x11, [x2, #24]
+    cmp     x10, x11
+    b.ne    5f
+    ldr     x9, [x1, #24]
+    add     x9, x9, #7
+    lsr     x9, x9, #3
     mov     x10, #0
 2:  cmp     x10, x9
     b.hs    9f
     add     x11, x7, #SeenBits_bits
     ldrb    w12, [x11, x10]
-    ldrb    w13, [x5, x10]
-    bics    wzr, w13, w12                   /* a bit of the new bits outside the prior */
-    b.ne    5f
+    ldrb    w13, [x3, x10]
+    bic     w13, w13, w12
+    cbnz    w13, 5f
     add     x10, x10, #1
     b       2b
 5:  add     x7, x7, #SeenBits__mem
     sub     x8, x8, #1
     b       1b
-8:  mov     x0, #0
+8:  str     xzr, [x4]
+    mov     x0, #0
     ret
-9:  mov     x0, #1
+9:  mov     x10, #1
+    str     x10, [x4]
+    mov     x0, #0
     ret
 END_FUNCTION lantern_seen_superset
 
-/* Append the SeenBits of key (x1 kind, root at x2, x3 a, x4 b) and the x6 bits at x5 to seen x0, which has room. */
+.macro SEEN_SUPERSET off
+    stp     x1, x3, [sp, #(L + \off)]
+    stp     x4, x6, [sp, #(L + \off + 16)]
+    add     x1, sp, #(L + \off)
+    mov     x3, x5
+    add     x4, x1, #32
+    bl      lantern_seen_superset
+    ldr     x0, [sp, #(L + \off + 32)]
+.endm
+
+/* Append one record from (seen, selector, root, packed bits). The caller reserves a row. */
 LOCAL_FUNCTION lantern_seen_add_bits
-    FRAME (32 + 16)
+    UNWIND_END_PROLOGUE
     PART    x7, x8, x0, Seen_bits
     mov     x9, #SeenBits__mem
     madd    x7, x8, x9, x7
     add     x8, x8, #1
     str     x8, [x0, #(Seen_bits + 8)]
-    str     x1, [x7, #SeenBits_kind]
-    add     x9, x7, #SeenBits_root
-    COPY32  x9, x2
-    stp     x3, x4, [x7, #SeenBits_a]
-    str     x6, [x7, #SeenBits_length]
-    str     x7, [sp, #16]
-    stp     x5, x6, [sp, #24]
-    add     x0, x7, #SeenBits_bits
-    mov     x1, #SEEN_BITS_BYTES
-    ZERO_ALIGNED x0, x1, (16 + 32)
-    ldr     x0, [sp, #16]
-    add     x0, x0, #SeenBits_bits
-    ldp     x1, x2, [sp, #24]
-    add     x2, x2, #7
-    lsr     x2, x2, #3
-    bl      lantern_copy
-    UNFRAME (32 + 16)
+    ldr     x9, [x1, #0]
+    str     x9, [x7, #SeenBits_kind]
+    ldr     x9, [x2, #0]
+    str     x9, [x7, #SeenBits_root]
+    ldr     x9, [x2, #8]
+    str     x9, [x7, #(SeenBits_root + 8)]
+    ldr     x9, [x2, #16]
+    str     x9, [x7, #(SeenBits_root + 16)]
+    ldr     x9, [x2, #24]
+    str     x9, [x7, #(SeenBits_root + 24)]
+    ldr     x9, [x1, #8]
+    str     x9, [x7, #SeenBits_a]
+    ldr     x9, [x1, #16]
+    str     x9, [x7, #SeenBits_b]
+    ldr     x9, [x1, #24]
+    str     x9, [x7, #SeenBits_length]
+    add     x9, x9, #7
+    lsr     x9, x9, #3
+    add     x7, x7, #SeenBits_bits
+    mov     x8, #0
+1:  mov     w10, #0
+    cmp     x8, x9
+    b.hs    2f
+    ldrb    w10, [x3, x8]
+2:  strb    w10, [x7, x8]
+    add     x8, x8, #1
+    cmp     x8, #SEEN_BITS_BYTES
+    b.lo    1b
+    mov     x0, #0
+    ret
 END_FUNCTION lantern_seen_add_bits
+
+.macro SEEN_ADD_BITS off
+    stp     x1, x3, [sp, #(L + \off)]
+    stp     x4, x6, [sp, #(L + \off + 16)]
+    add     x1, sp, #(L + \off)
+    mov     x3, x5
+    bl      lantern_seen_add_bits
+.endm
 
 /* table, query (block root and used bytes), out (byte offset or UINT64_MAX). */
 LOCAL_FUNCTION lantern_seen_find_header
@@ -1420,7 +1467,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     x3, #0                          /* the key: the data root */
 .endif
     ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_prune */
-    bl      lantern_seen_superset
+    SEEN_SUPERSET 144
     cbnz    x0, 4f
     mov     x0, x19                         /* [IGNORE] the first valid aggregate for (target epoch, aggregator) */
     mov     x1, #SEEN_AGGREGATOR_EPOCH
@@ -1606,7 +1653,7 @@ SPEC_FUNCTION validate_beacon_aggregate_and_proof_gossip
     mov     x3, #0
 .endif
     ldr     x4, [sp, #(L + 136)]            /* b: the target epoch, for lantern_seen_prune */
-    bl      lantern_seen_add_bits
+    SEEN_ADD_BITS 144
     b       8f
 4:  mov     x0, #LANTERN_GOSSIP_IGNORE
     b       6f
@@ -1788,7 +1835,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ldr     x4, [x26, #SyncCommitteeContribution_subcommittee_index]
     add     x5, x26, #SyncCommitteeContribution_aggregation_bits
     mov     x6, #SYNC_SUBCOMMITTEE_SIZE
-    bl      lantern_seen_superset
+    SEEN_SUPERSET 176
     cbnz    x0, 4f
     mov     x0, x19                         /* [IGNORE] the first valid contribution of (slot, aggregator, subcommittee) */
     mov     x1, #SEEN_SYNC_CONTRIBUTION
@@ -1948,7 +1995,7 @@ SPEC_FUNCTION validate_sync_committee_contribution_and_proof_gossip
     ldr     x4, [x26, #SyncCommitteeContribution_subcommittee_index]
     add     x5, x26, #SyncCommitteeContribution_aggregation_bits
     mov     x6, #SYNC_SUBCOMMITTEE_SIZE
-    bl      lantern_seen_add_bits
+    SEEN_ADD_BITS 176
     b       8f
 4:  mov     x0, #LANTERN_GOSSIP_IGNORE
     b       6f
