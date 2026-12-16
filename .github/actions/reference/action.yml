@@ -76,6 +76,11 @@ runs:
           name: all-zero-reference
           path: ${{ runner.temp }}/all-zero-reference/
           if-no-files-found: error
+      - name: Stage the pinned crypto and SSZ imports for SeenAddBlock via GetSeed
+        shell: bash
+        run: |
+          platform/deps.sh
+          python3 -I tests/runner/prepare_bridge.py
       - name: Generate and replay the Node builder vectors against Lean
         shell: bash --noprofile --norc -e {0}
         run: |
