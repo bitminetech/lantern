@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the Phase 0 capacity test and both state-to-layout adapters."""
+"""Bind the Phase 0 capacity test and its epoch adapter."""
 import argparse
 from functools import cache
 import hashlib
@@ -94,6 +94,9 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 start = named(prefix + caller)
                 text = read(start, obj.functions[caller].size)
                 positions = slot.decoded_calls(isa, text, start, leaf)
+                if caller == CALLERS[1]:
+                    ac.require(not positions, f"{path}: the rotation leaf no longer calls {name}")
+                    continue
                 ac.require(len(positions) == 1, f"{path}: wrong {caller} sites {positions}")
                 off = positions[0]
                 before = wrapper(isa, preset)
@@ -112,7 +115,7 @@ def check_target(directory, target, nm="llvm-nm", bodies=False, all_binaries=Fal
                 elif isa == "arm64":
                     ok = op & 0xff00001f == 0xb5000000
                 else:
-                    ok = (op & 0x01fff07f == 0x51063 if caller == CALLERS[0] else op & 0xe383 == 0xe101)
+                    ok = (op & 0x01fff07f == 0x51063)
                 ac.require(ok, f"{path}: {caller} does not check the status")
                 sites.append(dict(caller=caller, entry=start, site=site, resume=resume,
                                   displacement=disp, operand=operand.hex()))

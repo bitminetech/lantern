@@ -438,6 +438,8 @@ import Registered.ARM64.lantern_node_stream_list.Statement
 import Registered.ARM64.lantern_node_stream_list.Axioms
 import Registered.ARM64.lantern_node_column_count.Statement
 import Registered.ARM64.lantern_node_column_count.Axioms
+import Registered.ARM64.lantern_process_participation_record_updates.Statement
+import Registered.ARM64.lantern_process_participation_record_updates.Axioms
 import Registered.ARM64.lantern_sr_levels_used.Statement
 import Registered.ARM64.lantern_sr_levels_used.Axioms
 import Registered.ARM64.lantern_process_participation_flag_updates.Statement

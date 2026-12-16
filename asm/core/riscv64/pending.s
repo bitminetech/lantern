@@ -970,30 +970,48 @@ LOCAL_FUNCTION lantern_record_room
 3:  ret
 END_FUNCTION lantern_record_room
 
-/* s1 state, s2 result. */
-SPEC_FUNCTION process_participation_record_updates
-    ENTER 16
-    mv      s1, a0
-    mv      s2, a3
-    CHECK_RECORD_ROOM
-    bnez    a0, 7f
-    LDQ     t0, s1, BeaconState_current_epoch_attestations
-    LDQ     t1, s1, BeaconState_current_epoch_attestations + 8
-    add     a1, s1, t0
-    li      a2, 0
-1:  beqz    t1, 2f
-    add     t2, a1, a2
-    ld      t2, 0(t2)
-    add     a2, a2, t2
+/* Scan the aligned inclusive sizes once. The current list begins just
+ * after the previous list's capacity. Commit only after the room check. */
+.if BeaconState_current_epoch_attestations != BeaconState_previous_epoch_attestations + 16
+.error "unexpected pending attestation layout"
+.endif
+SPEC_LEAF process_participation_record_updates
+    .option push
+    .option norvc
+    .set PR_PREV, ((BeaconState_previous_epoch_attestations + 2048) & 4095) - 2048
+    lui     a4, ((BeaconState_previous_epoch_attestations + 2048) >> 12)
+    add     a4, a0, a4
+    ld      a5, PR_PREV(a4)
+    ld      a6, PR_PREV+16(a4)
+    ld      a7, PR_PREV+24(a4)
+    sub     t0, a6, a5
+    add     a6, a0, a6
+    mv      t3, a6
+    mv      t1, a7
+    li      t4, 0
+    beqz    t1, 2f
+1:  ld      t2, 0(t3)
+    add     t3, t3, t2
+    add     t4, t4, t2
     addi    t1, t1, -1
-    j       1b
-2:  LDQ     a0, s1, BeaconState_previous_epoch_attestations
-    add     a0, s1, a0
-    call    lantern_copy                    # the previous list starts before the current one
-    LDQ     t0, s1, BeaconState_current_epoch_attestations + 8
-    STQ     t0, s1, BeaconState_previous_epoch_attestations + 8
-    STQ     zero, s1, BeaconState_current_epoch_attestations + 8   # current_epoch_attestations = []
-    sd      zero, 0(s2)
+    bnez    t1, 1b
+2:  bltu    t0, t4, 9f
+    sd      a7, PR_PREV+8(a4)
+    sd      zero, PR_PREV+24(a4)
+    add     a5, a0, a5
+    srli    a7, t4, 3
+    mv      t0, a6
+    beqz    a7, 4f
+3:  ld      t2, 0(t0)
+    sd      t2, 0(a5)
+    addi    a5, a5, 8
+    addi    t0, t0, 8
+    addi    a7, a7, -1
+    bnez    a7, 3b
+4:  sd      zero, 0(a3)
     li      a0, LANTERN_OK
-7:  LEAVE 16
+    ret
+9:  li      a0, LANTERN_BUFFER_TOO_SMALL
+    ret
+    .option pop
 SPEC_END process_participation_record_updates

@@ -943,25 +943,44 @@ LOCAL_FUNCTION lantern_record_room
 3:  ret
 END_FUNCTION lantern_record_room
 
-/* x19 state, x20 result. */
-SPEC_FUNCTION process_participation_record_updates
-    ENTER 16
-    mov     x19, x0
-    mov     x20, x3
-    CHECK_RECORD_ROOM
-    cbnz    x0, 7f
-    mov     x0, x19
-    MOVQ    x1, BeaconState_current_epoch_attestations
-    PENDING_BYTES
-    LDQ     x0, x19, BeaconState_previous_epoch_attestations
-    add     x0, x19, x0
-    mov     x1, x10
-    mov     x2, x9
-    bl      lantern_copy                    /* the previous list starts before the current one */
-    LDQ     x9, x19, BeaconState_current_epoch_attestations + 8
-    STQ     x9, x19, BeaconState_previous_epoch_attestations + 8
-    STQ     xzr, x19, BeaconState_current_epoch_attestations + 8   /* current_epoch_attestations = [] */
-    str     xzr, [x20]
+/* Scan the aligned inclusive sizes once. The current list begins just
+ * after the previous list's capacity. Commit only after the room check. */
+.if BeaconState_current_epoch_attestations != BeaconState_previous_epoch_attestations + 16
+.error "unexpected pending attestation layout"
+.endif
+SPEC_LEAF process_participation_record_updates
+    add     x4, x0, #(BeaconState_previous_epoch_attestations >> 12), lsl #12
+    ldr     x5, [x4, #(BeaconState_previous_epoch_attestations & 4095)]
+    ldr     x6, [x4, #(BeaconState_current_epoch_attestations & 4095)]
+    ldr     x7, [x4, #((BeaconState_current_epoch_attestations+8) & 4095)]
+    sub     x8, x6, x5
+    add     x6, x0, x6
+    mov     x11, x6
+    mov     x9, x7
+    mov     x12, #0
+    cbz     x9, 2f
+1:  ldr     x10, [x11]
+    add     x11, x11, x10
+    add     x12, x12, x10
+    sub     x9, x9, #1
+    cbnz    x9, 1b
+2:  cmp     x8, x12
+    b.lo    9f
+    str     x7, [x4, #((BeaconState_previous_epoch_attestations+8) & 4095)]
+    str     xzr, [x4, #((BeaconState_current_epoch_attestations+8) & 4095)]
+    add     x5, x0, x5
+    lsr     x7, x12, #3
+    mov     x8, x6
+    cbz     x7, 4f
+3:  ldr     x10, [x8]
+    str     x10, [x5]
+    add     x5, x5, #8
+    add     x8, x8, #8
+    sub     x7, x7, #1
+    cbnz    x7, 3b
+4:  str     xzr, [x3]
     mov     x0, #LANTERN_OK
-7:  LEAVE 16
+    ret
+9:  mov     x0, #LANTERN_BUFFER_TOO_SMALL
+    ret
 SPEC_END process_participation_record_updates

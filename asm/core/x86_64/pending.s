@@ -1011,31 +1011,40 @@ LOCAL_FUNCTION lantern_record_room
 3:  ret
 END_FUNCTION lantern_record_room
 
-/* rbx state, rbp result. */
-SPEC_FUNCTION process_participation_record_updates
-    ENTER 16
-    mov     %rdi, %rbx
-    mov     %rcx, %rbp
-    CHECK_RECORD_ROOM
-    test    %rax, %rax
-    jnz     7f
-    mov     BeaconState_current_epoch_attestations(%rbx), %rcx
-    mov     (BeaconState_current_epoch_attestations + 8)(%rbx), %rdx
-    lea     (%rbx,%rcx), %rsi
+/* Scan the aligned inclusive sizes once. The current list begins just
+ * after the previous list's capacity. Commit only after the room check. */
+.if BeaconState_current_epoch_attestations != BeaconState_previous_epoch_attestations + 16
+.error "unexpected pending attestation layout"
+.endif
+SPEC_LEAF process_participation_record_updates
+    mov     %rcx, %r10
+    mov     BeaconState_previous_epoch_attestations(%rdi), %r8
+    mov     BeaconState_current_epoch_attestations(%rdi), %r9
+    mov     (BeaconState_current_epoch_attestations+8)(%rdi), %rcx
+    mov     %r9, %rdx
+    sub     %r8, %rdx
+    add     %rdi, %r9
+    mov     %r9, %rsi
     xor     %eax, %eax
-1:  test    %rdx, %rdx
+    test    %rcx, %rcx
     jz      2f
-    add     (%rsi,%rax), %rax
-    dec     %rdx
-    jmp     1b
-2:  mov     BeaconState_previous_epoch_attestations(%rbx), %rdi
-    add     %rbx, %rdi
-    mov     %rax, %rdx
-    call    lantern_copy                    # the previous list starts before the current one
-    mov     (BeaconState_current_epoch_attestations + 8)(%rbx), %rax
-    mov     %rax, (BeaconState_previous_epoch_attestations + 8)(%rbx)
-    movq    $0, (BeaconState_current_epoch_attestations + 8)(%rbx)  # current_epoch_attestations = []
-    movq    $0, (%rbp)
+1:  mov     (%rsi), %r11
+    add     %r11, %rsi
+    add     %r11, %rax
+    sub     $1, %rcx
+    jnz     1b
+2:  cmp     %rax, %rdx
+    jb      9f
+    mov     (BeaconState_current_epoch_attestations+8)(%rdi), %r11
+    mov     %r11, (BeaconState_previous_epoch_attestations+8)(%rdi)
+    mov     %rcx, (BeaconState_current_epoch_attestations+8)(%rdi)
+    add     %r8, %rdi
+    mov     %r9, %rsi
+    mov     %rax, %rcx
+    rep movsb
     xor     %eax, %eax
-7:  LEAVE 16
+    mov     %rax, (%r10)
+    ret
+9:  mov     $LANTERN_BUFFER_TOO_SMALL, %eax
+    ret
 SPEC_END process_participation_record_updates

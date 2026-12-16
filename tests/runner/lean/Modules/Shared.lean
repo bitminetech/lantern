@@ -253,6 +253,7 @@ import LanternReference.NodeWindow
 import LanternReference.OnTickPerSlot
 import LanternReference.ParentRoom
 import LanternReference.ParticipationFlagUpdates
+import LanternReference.ParticipationRecordUpdates
 import LanternReference.PayloadVote
 import LanternReference.ProcessEth1DataReset
 import LanternReference.ProcessRandaoMixesReset
@@ -361,6 +362,7 @@ import LanternProofs.NodeProtocolStores
 import LanternProofs.NodeSize.Arithmetic
 import LanternProofs.ParentRoomMath
 import LanternProofs.ParticipationFlagUpdates
+import LanternProofs.ParticipationRecordUpdates
 import LanternProofs.PayloadVoteStores
 import LanternProofs.ProduceBidPartsStores
 import LanternProofs.PtcAtStores

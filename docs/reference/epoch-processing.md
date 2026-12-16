@@ -1555,21 +1555,26 @@ lantern_process_participation_record_updates(state, config, scratch, result) -> 
 
 ### Caller must
 
-- `state` is a valid `BeaconState` value (include/types.inc) whose parts have the room named under Limits.
-- `scratch` is S(k) of [Type Scratch](helpers.md#type-scratch), with k under Limits.
+- Supply four disjoint, eight-byte-aligned regions that fit in the address space. The Phase 0 state and the result word are writable. The config and scratch pointers follow the epoch interface.
+- Provide a valid Phase 0 BeaconState. The previous and current list offsets are aligned and ordered after the fixed fields. Each current record has an aligned inclusive byte length of at least eight, and the complete current list fits in the independently established state extent.
 
 ### Function does
 
-- Checks the scratch, and the room of each list it may append to, before it changes `state`; when either is short, returns `LANTERN_BUFFER_TOO_SMALL` with `state` unchanged.
+- Sum the inclusive record lengths. The difference between the two list offsets gives the previous list's capacity. On shortage, return `LANTERN_BUFFER_TOO_SMALL` with all memory unchanged.
+- Otherwise copy each current record, including its padding, to the previous list in order. Set the previous count to the current count, set the current count to zero and write `LANTERN_VALID` to the result.
 
 ### Function never
 
-- Makes an OS call.
-- Keeps a pointer after it returns.
+- Reads config, scratch or prior result contents.
+- Calls another function, makes an OS call or retains a pointer.
+
+### Effects
+
+- Only the result word, both count words and the copied bytes in the previous list can change. All state inputs are public. The scan reads one length per record. On success the copy reads and writes exactly the occupied span.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 (return address included), 112 bytes on ARM64, 112 bytes on RISC-V.
+- Stack of its own is 8 bytes on x86-64 including the return address and zero on ARM64 and RISC-V. No scratch bytes are required.
 
 ### ABI
 
@@ -1577,6 +1582,24 @@ lantern_process_participation_record_updates(state, config, scratch, result) -> 
 - Symbol: `lantern_<fork>_process_participation_record_updates` in the object of phase0, with `_` before it on macOS; `lantern_process_participation_record_updates` inside the object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6); each argument is a pointer, and numbers are u64.
 - Argument order: `state`, `config`, `scratch`, `result`.
+
+### Reference
+
+[ParticipationRecordUpdates](../../lean/Reference/LanternReference/ParticipationRecordUpdates.lean) uses [ETHLIB processParticipationRecordUpdates](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Consensus/Transition/EpochUpdates.lean#L364). The agreement theorem covers every represented Phase 0 state and every encoding of the current list, including arbitrary record padding.
+
+### Proofs
+
+- `equal` proves the capacity decision, complete byte copy, both new counts, result, rollback, frame, ABI, stack and step bound. `publicTrace` and `controlTrace` compare observations and instruction paths for equal public inputs. `nonVacuity` supplies an admissible entry.
+- Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_process_participation_record_updates/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_process_participation_record_updates/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_process_participation_record_updates/Statement.lean).
+- The [linked check](../../tests/runner/check_process_participation_record_updates_linked.py) checks the leaf bytes, the `lantern_process_epoch` argument setup, call destination and both continuation tests. The caller still invokes [record room](#function-lantern_record_room) before mutating state. RISC-V uses a common address displacement into Sail RAM.
+
+### Test vectors
+
+[The generator](../../tests/generator/process_participation_record_updates.py) covers empty and mixed-length lists, zero space, one word short, exact fits and spare capacity. [ETHLIB replay](../../tests/runner/process_participation_record_updates_reference.sh) checks 680 cases for both presets. [The harness](../../tests/runner/process_participation_record_updates.c) checks status, both counts, payload bytes, canaries and ABI with read-only config and scratch.
+
+### Performance
+
+Combining the two size scans and inlining the copy removes the stack frame and two calls. This duplicates the record traversal in the epoch preflight and the leaf. On Linux x86-64 mainnet, pinned to logical CPU 12 of an AMD EPYC 4345P, median times for zero, one and twenty 192-byte records fell from 3.72, 12.72 and 45.34 ns to 2.81, 11.44 and 40.64 ns. Ten alternating pairs of one million calls followed a warm-up pair. Each iteration restored the count. The sample ranges were disjoint for every case. The measurements cover only this workload and processor.
 
 ## Function `lantern_initiate_validator_exit`
 
@@ -3032,7 +3055,7 @@ lantern_record_room(records, layout) -> status
 
 - The registered `equal` statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_record_room/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_record_room/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_record_room/Statement.lean) cover the result, return convention, frame, accesses, stack, effects, termination and non-vacuity.
 - The trace depends on the public table layout and record lengths. The caller establishes the memory and lifetime conditions. The loader preserves the linked instructions and ISA profile.
-- The [linked checks](../../tests/runner/check_record_room_linked.py) cover both Phase 0 call sites, their two-pointer argument setup and their status checks. [Vectors](../../tests/runner/record_room.c) exercise zero to 32 records of varying lengths, exact and insufficient space, and maximum capacity.
+- The [linked checks](../../tests/runner/check_record_room_linked.py) verify the Phase 0 epoch preflight, its two-pointer argument setup and status check, and the absence of the old second call in the rotation leaf. [Vectors](../../tests/runner/record_room.c) exercise zero to 32 records of varying lengths, exact and insufficient space, and maximum capacity.
 
 ## Function `lantern_zero_deltas`
 
