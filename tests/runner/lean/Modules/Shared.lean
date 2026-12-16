@@ -207,6 +207,7 @@ import LanternReference.NodeFindStream
 import LanternReference.NodeFork
 import LanternReference.NodeForkLimit
 import LanternReference.NodeFreeResponses
+import LanternReference.NodeGossipHeld
 import LanternReference.NodeMaxBlobs
 import LanternReference.NodeMaxBlocks
 import LanternReference.NodeMaxColumns

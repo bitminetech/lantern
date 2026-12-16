@@ -186,6 +186,7 @@ import LanternModels.ARM64.lantern_node_find_peerImage
 import LanternModels.ARM64.lantern_node_find_streamImage
 import LanternModels.ARM64.lantern_node_forkImage
 import LanternModels.ARM64.lantern_node_free_responsesImage
+import LanternModels.ARM64.lantern_node_gossip_heldImage
 import LanternModels.ARM64.lantern_node_max_blobsImage
 import LanternModels.ARM64.lantern_node_max_blocksImage
 import LanternModels.ARM64.lantern_node_max_columnsImage
@@ -1091,6 +1092,7 @@ import LanternProofs.ARM64.lantern_node_fork.Equal
 import LanternProofs.ARM64.lantern_node_fork.Model
 import LanternProofs.ARM64.lantern_node_fork.Placement
 import LanternProofs.ARM64.lantern_node_free_responses.Equal
+import LanternProofs.ARM64.lantern_node_gossip_held.Equal
 import LanternProofs.ARM64.lantern_node_max_blobs.Equal
 import LanternProofs.ARM64.lantern_node_max_blocks.Equal
 import LanternProofs.ARM64.lantern_node_max_columns.Equal

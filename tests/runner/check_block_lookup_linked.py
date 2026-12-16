@@ -39,7 +39,7 @@ def callers(fork, isa):
     if fork in ("fulu", "gloas"):
         result.update(node_gossip=base+144, validate_proposer_preferences_gossip=base+240)
     if fork == "gloas":
-        result.update(node_gossip_held=96 if arm else 0, validate_data_column_sidecar_gossip=base+(208 if arm else 192),
+        result.update(validate_data_column_sidecar_gossip=base+(208 if arm else 192),
                       validate_partial_data_column_sidecar_gossip=base+16,
                       validate_execution_payload_envelope_gossip=base+272,
                       validate_payload_attestation_message_gossip=base+64,

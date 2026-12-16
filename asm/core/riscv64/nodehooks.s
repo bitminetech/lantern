@@ -4084,6 +4084,36 @@ LOCAL_FUNCTION lantern_node_gossip_member
     LEAVE 16
 END_FUNCTION lantern_node_gossip_member
 
+/* Reuse the block lookup temporary in node_gossip. Select the full
+ * Store view if the state is absent, otherwise an empty view. Only
+ * a match writes IGNORE and takes the caller's success exit. */
+.macro GOSSIP_HELD
+    .option push
+    .option norvc
+    addi    a2, sp, 144
+    COPY32  a2, a0
+    ld      a0, NodeGossip_store(s1)
+    ld      t0, Store_blocks(a0)
+    ld      t1, (Store_blocks + 8)(a0)
+    add     a0, a0, t0
+    seqz    t0, a1
+    neg     t0, t0
+    and     t1, t1, t0
+    sd      t1, 32(a2)
+    li      t0, BlockNode__mem
+    sd      t0, 40(a2)
+    mv      a1, a2
+    addi    a2, a2, 48
+    call    lantern_node_gossip_held
+    ld      t0, 192(sp)
+    li      t1, -1
+    beq     t0, t1, 96f
+    li      t0, LANTERN_GOSSIP_IGNORE
+    sd      t0, 0(s4)
+    j       97f
+96: .option pop
+.endm
+
 /*
  * (seen, store, gossip, head, proposer, justified, settings, config, data, scratch, result, root,
  * index): the gossip validation of the topic gossip.topic for
@@ -4472,8 +4502,7 @@ SPEC_FUNCTION node_gossip
     bne     s6, t0, 40f
     addi    a0, s2, DataColumnSidecar_beacon_block_root
     ld      a1, NodeGossip_justified(s1)
-    call    lantern_node_gossip_held
-    bnez    a0, 97f
+    GOSSIP_HELD
     ld      a0, NodeGossip_seen(s1)
     ld      a1, NodeGossip_store(s1)
     mv      a2, s2
@@ -4498,8 +4527,7 @@ SPEC_FUNCTION node_gossip
     PART    s8, t1, s2, SignedExecutionPayloadEnvelope_message
     addi    a0, s8, ExecutionPayloadEnvelope_beacon_block_root
     ld      a1, NodeGossip_justified(s1)
-    call    lantern_node_gossip_held
-    bnez    a0, 97f
+    GOSSIP_HELD
     ld      a0, NodeGossip_seen(s1)
     ld      a1, NodeGossip_store(s1)
     mv      a2, s2
@@ -4529,8 +4557,7 @@ SPEC_FUNCTION node_gossip
     ld      t0, NodeGossip_proposer(s1)
     beqz    t0, 421f
     ld      a1, NodeGossip_head(s1)
-421: call   lantern_node_gossip_held
-    bnez    a0, 97f
+421: GOSSIP_HELD
     li      s8, 0                           # the envelope, decoded
     ld      a1, NodeGossip_envelope(s1)
     beqz    a1, 43f
@@ -4643,27 +4670,11 @@ SPEC_FUNCTION node_gossip
 SPEC_END node_gossip
 
 .if FORK >= FORK_GLOAS
-/*
- * a0 = 0 when the gloas check of the root at a0 may run with the state a1: a1 is not 0, or the
- * root is no node of the store (the spec reads the state of a node only); else
- * LANTERN_GOSSIP_IGNORE in the result s4 and a0 = 1 (node.md, lantern_node_gossip). s1 the inputs
- * of node_gossip, s4 its result.
- */
+/* Locate a Store node requiring unavailable state. An available state
+ * gives an empty candidate view. The output is a row or UINT64_MAX. */
 LOCAL_FUNCTION lantern_node_gossip_held
-    FRAME 96
-    bnez    a1, 1f
-    mv      a2, a0
-    ld      a0, NodeGossip_store(s1)
-    ld      a1, NodeGossip_seen(s1)
-    LOOKUP_BLOCK 0
-    li      t0, 2
-    bne     a1, t0, 1f
-    li      t0, LANTERN_GOSSIP_IGNORE
-    sd      t0, 0(s4)
-    li      a0, 1
-    UNFRAME 96
-1:  li      a0, 0
-    UNFRAME 96
+    UNWIND_END_PROLOGUE
+    ROOT_LOOKUP
 END_FUNCTION lantern_node_gossip_held
 .endif
 

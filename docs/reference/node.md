@@ -8002,42 +8002,63 @@ lantern_node_free_responses(table, query, out) -> status
 
 ## Function `lantern_node_gossip_held`
 
-The IGNORE of a gloas gossip check whose state the node does not hold, for lantern_node_gossip.
+Finds a Store block whose missing state requires the Gloas gossip check to return IGNORE.
 
 ### Signature
 
 ```
-lantern_node_gossip_held(root, state) -> flag
+lantern_node_gossip_held(table, query, out) -> status
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `root` | input | Bytes32: the root whose state the check reads |
-| `state` | input | u64 in a register: that state, or 0 |
+| `table` | input | Candidate Store nodes in insertion order |
+| `query` | input | 48 bytes holding the 32-byte root, candidate count and u64 row stride |
+| `out` | output | One u64 node index or `NODE_NONE` |
+
+### Returns
+
+- `OK` on every valid call.
+
+### Caller must
+
+- Pass the full Store node view when the state is absent, and an empty view when it is held. For sidecars and envelopes use the block state. For a bid both the proposer and head states must be present.
+- Establish readable, stable query and table extents independently of the query words. Align all buffers and the stride to 8 bytes. Each occupied row starts with a root and spans at least 32 bytes. Separate the output word from the inputs.
+- Treat availability, the root, the table, the call and the result as public.
 
 ### Function does
 
-- Returns 0 when the check may run: `state` is not 0, or lantern_block_lookup does not find `root` in the store.
-- Else `LANTERN_GOSSIP_IGNORE` in lantern_node_gossip's `result`, and returns 1: the spec reads the state of a block the store holds, and the node holds none of the fork.
+- Compares the root with each candidate in order. Writes the first matching index or 2^64 − 1 when no candidate matches.
+- On a match `lantern_node_gossip` writes `LANTERN_GOSSIP_IGNORE` and takes its success exit. A missing block leaves the decision to the gossip validator.
 
 ### Function never
 
-- Makes an OS call.
+- Writes outside the output word or retains a pointer.
+- Calls another function or the OS.
 
 ### Limits
 
-- Stack of its own: 112 bytes on x86-64 including the return address, 192 bytes on ARM64 and 112 bytes on RISC-V.
+- Checks at most the candidate count in keys. Uses 8 bytes of stack on x86-64 including the return address and none on ARM64 or RISC-V.
 
 ### ABI
 
 - Role: L0.
-- Symbol: `lantern_node_gossip_held`, local to the object of gloas.
-- Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- On ARM64 `state` is in x9.
-- Registers it reads, on ARM64, x86-64, RISC-V: the inputs of lantern_node_gossip, a `NodeGossip`, in x19, rbx, s1; its `result` in x22, r13, s4.
-- Argument order: `root`, `state`.
+- Symbol: `lantern_node_gossip_held`, local to the Gloas object.
+- Uses the section 6 core ABI in signature order.
+
+### Reference
+
+- [NodeGossipHeld.ignore_iff](../../lean/Reference/LanternReference/NodeGossipHeld.lean) proves that a hit requires a known block and a missing state, and that these conditions suffice. The search uses [ETHLIB root equality](../../lean/Reference/LanternReference/RootLookup.lean).
+- [Vectors](../../tests/generator/node_gossip_held.py) exercise both state conditions, duplicate and missing roots, empty views and all single-bit mismatches. The [caller check](../../tests/runner/check_node_gossip_held_linked.py) binds the three query choices, the result comparison and the common IGNORE exit.
+
+### Proofs
+
+- `equal` proves the lookup, memory access bounds, return convention and step bound.
+- `publicTrace` and `controlTrace` prove the public observations and instruction path agree for equal public inputs.
+- `nonVacuity` exhibits an admissible call.
+- The expected statements cover [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_node_gossip_held/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_node_gossip_held/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_node_gossip_held/Statement.lean).
 
 ## Function `lantern_node_gossip_member`
 
