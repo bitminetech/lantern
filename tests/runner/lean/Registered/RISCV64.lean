@@ -272,6 +272,8 @@ import Registered.RISCV64.lantern_get_base_reward.Statement
 import Registered.RISCV64.lantern_get_base_reward.Axioms
 import Registered.RISCV64.lantern_get_proposer_reward.Statement
 import Registered.RISCV64.lantern_get_proposer_reward.Axioms
+import Registered.RISCV64.lantern_node_db_append.Statement
+import Registered.RISCV64.lantern_node_db_append.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement

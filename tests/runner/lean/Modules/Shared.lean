@@ -179,6 +179,7 @@ import LanternReference.NodeBuilders
 import LanternReference.NodeBuildersWitness
 import LanternReference.NodeColumnCount
 import LanternReference.NodeCustody
+import LanternReference.NodeDbAppend
 import LanternReference.NodeElHash
 import LanternReference.NodeEngineConsume
 import LanternReference.NodeEnrPair

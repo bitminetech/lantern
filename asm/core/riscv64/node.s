@@ -3688,31 +3688,49 @@ LOCAL_FUNCTION lantern_node_run_archive
     LEAVE (NODE_FORK_LOCALS + 16)
 END_FUNCTION lantern_node_run_archive
 
-/* A DB_APPEND action: sidecars a0, BufferId a1, segment a2, offset a3, the DbRecord at a4 (8-aligned). Uses t0-t3. */
+/* Append a 128-byte DB_APPEND to the action list. The caller reserves
+ * the space and lends five inputs (id, segment, sidecars, offset, record). */
 LOCAL_FUNCTION lantern_node_db_append
     UNWIND_END_PROLOGUE
-    ld      t0, 8(s6)
-    ld      t1, 16(s6)
-    add     t2, s6, t0
+    ld      t0, 8(a0)
+    ld      t1, 16(a0)
+    add     t2, a0, t0
     add     t2, t2, t1
     addi    t1, t1, NODE_ACT_DB_APPEND_SIZE
-    sd      t1, 16(s6)
+    sd      t1, 16(a0)
     li      t0, NODE_ACT_DB_APPEND_SIZE
     sd      t0, 0(t2)
     li      t0, NODE_ACT_DB_APPEND
     sd      t0, 8(t2)
-    sd      a1, 16(t2)
-    sd      a2, 24(t2)
-    sd      a0, 32(t2)
-    sd      a3, 40(t2)
-    li      t1, 0
-1:  add     t0, a4, t1
-    ld      t0, 0(t0)
-    add     t3, t2, t1
-    sd      t0, 48(t3)
-    addi    t1, t1, 8
-    li      t0, DbRecord__mem
-    bltu    t1, t0, 1b
+    ld      t0, 0(a1)
+    sd      t0, 16(t2)
+    ld      t0, 0(a2)
+    sd      t0, 24(t2)
+    ld      t0, 0(a3)
+    sd      t0, 32(t2)
+    ld      t0, 0(a4)
+    sd      t0, 40(t2)
+    ld      t0, 0(a5)
+    sd      t0, 48(t2)
+    ld      t0, 8(a5)
+    sd      t0, 56(t2)
+    ld      t0, 16(a5)
+    sd      t0, 64(t2)
+    ld      t0, 24(a5)
+    sd      t0, 72(t2)
+    ld      t0, 32(a5)
+    sd      t0, 80(t2)
+    ld      t0, 40(a5)
+    sd      t0, 88(t2)
+    ld      t0, 48(a5)
+    sd      t0, 96(t2)
+    ld      t0, 56(a5)
+    sd      t0, 104(t2)
+    ld      t0, 64(a5)
+    sd      t0, 112(t2)
+    ld      t0, 72(a5)
+    sd      t0, 120(t2)
+    li      a0, 0
     ret
 END_FUNCTION lantern_node_db_append
 
@@ -3839,11 +3857,13 @@ LOCAL_FUNCTION lantern_node_backfill_link
     addi    a2, sp, L + 80
     call    lantern_db_add
     bnez    a0, 99f                         # no room, or refused: until the next step
-    li      a0, 0
-    ld      a1, NodeBlock_data_id(s3)
-    mv      a2, s7
-    ld      a3, (L + 80)(sp)
-    addi    a4, sp, L
+    sd      zero, (L + 104)(sp)
+    mv      a0, s6
+    addi    a1, s3, NodeBlock_data_id
+    addi    a2, sp, L + 96
+    addi    a3, sp, L + 104
+    addi    a4, sp, L + 80
+    addi    a5, sp, L
     call    lantern_node_db_append
     ld      t0, (L + 72)(sp)                # the segment's new end, for each writer of it
     addi    t0, t0, DbRecord__mem + 7
@@ -4345,12 +4365,15 @@ LOCAL_FUNCTION lantern_node_db_sidecars
     addi    a2, sp, L + 80
     call    lantern_db_add
     bnez    a0, 19f                         # refused: the entry stays for the prune
-    li      a0, 1
+    li      t0, 1
+    sd      t0, (L + 112)(sp)
+    mv      a0, s6
     ld      t0, (L + 88)(sp)
-    ld      a1, NodeBlob_data_id(t0)
-    ld      a2, (L + 104)(sp)
-    ld      a3, (L + 80)(sp)
-    addi    a4, sp, L
+    addi    a1, t0, NodeBlob_data_id
+    addi    a2, sp, L + 104
+    addi    a3, sp, L + 112
+    addi    a4, sp, L + 80
+    addi    a5, sp, L
     call    lantern_node_db_append
     ld      t0, (L + 72)(sp)                # the segment's new end: the writer's segment, each end of it
     addi    t0, t0, DbRecord__mem + 7
@@ -4691,11 +4714,13 @@ LOCAL_FUNCTION lantern_node_db_put
     addi    a2, sp, L + 80
     call    lantern_db_add
     bnez    a0, 9f
-    li      a0, 0
-    ld      a1, (L + 88)(sp)
-    ld      a2, Node_db_block_segment(s1)
-    ld      a3, (L + 80)(sp)
-    addi    a4, sp, L
+    sd      zero, (L + 104)(sp)
+    mv      a0, s6
+    addi    a1, sp, L + 88
+    addi    a2, s1, Node_db_block_segment
+    addi    a3, sp, L + 104
+    addi    a4, sp, L + 80
+    addi    a5, sp, L
     call    lantern_node_db_append
     ld      t0, (L + 72)(sp)
     addi    t0, t0, DbRecord__mem + 7

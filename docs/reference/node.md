@@ -5516,40 +5516,48 @@ Queues a DB_APPEND action.
 ### Signature
 
 ```
-lantern_node_db_append(sidecars, id, segment, offset, record)
+lantern_node_db_append(actions, id, segment, sidecars, offset, record)
 ```
 
 ### Arguments
 
 | Name | Role | Type |
 |---|---|---|
-| `sidecars` | input | u64 in a register: 1 for a sidecar segment |
-| `id` | input | u64 in a register: the bytes' BufferId |
-| `segment` | input | u64 in a register |
-| `offset` | input | u64 in a register |
-| `record` | input | [`DbRecord`](db.md#type-dbrecord) |
+| `actions` | state | [`NodeActions`](#type-nodeactions) |
+| `id` | input | Pointer to the bytes' `BufferId` (u64) |
+| `segment` | input | Pointer to the segment number (u64) |
+| `sidecars` | input | Pointer to a u64, 1 for a sidecar segment, 0 for a block segment |
+| `offset` | input | Pointer to the byte offset in the segment (u64) |
+| `record` | input | Pointer to the 80-byte [`DbRecord`](db.md#type-dbrecord) header |
 
 ### Function does
 
-- Appends a DB_APPEND action of the record at `offset` of the segment.
+- Appends one 128-byte action at `actions.offset + actions.count` from the start of the buffer. The first six little-endian u64 words hold 128, `NODE_ACT_DB_APPEND` (9), `id`, `segment`, `sidecars` and `offset`. The final 80 bytes copy the record header.
+- Increases `actions.count` by 128. All other bytes outside the new action stay unchanged.
+
+### Returns
+
+- Returns `LANTERN_OK`.
+
+### Caller must
+
+- Supply a writable `NodeActions` buffer with its byte extent in `size` and 128 bytes reserved after the used bytes. Its offset is at least 24. Both offset and count are multiples of 8.
+- Align every pointer to 8 bytes. Keep each input readable and disjoint from the actions buffer.
 
 ### Function never
 
-- Makes an OS call.
+- Makes an OS call or reads the record payload.
 
 ### Limits
 
-- Stack of its own: 8 bytes on x86-64 (return address included), 64 bytes on ARM64, 0 bytes on RISC-V.
+- Stack of its own: 8 bytes on x86-64 (return address included), 0 bytes on ARM64 and RISC-V.
 
 ### ABI
 
 - Role: L0.
 - Symbol: `lantern_node_db_append`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it reads, on ARM64, x86-64, RISC-V: the actions in x24, r15, s6.
-- Registers it changes, on x86-64 and RISC-V: rax, r10, xmm0; t0 to t3.
-- Registers it reads, on ARM64, x86-64, RISC-V: the node in x19, rbx, s1.
-- Argument order: `sidecars`, `id`, `segment`, `offset`, `record`.
+- Argument order: `actions`, `id`, `segment`, `sidecars`, `offset`, `record`.
 
 ## Function `lantern_node_db_block`
 

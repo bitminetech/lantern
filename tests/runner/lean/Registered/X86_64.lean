@@ -272,6 +272,8 @@ import Registered.X86_64.lantern_get_base_reward.Statement
 import Registered.X86_64.lantern_get_base_reward.Axioms
 import Registered.X86_64.lantern_get_proposer_reward.Statement
 import Registered.X86_64.lantern_get_proposer_reward.Axioms
+import Registered.X86_64.lantern_node_db_append.Statement
+import Registered.X86_64.lantern_node_db_append.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement
