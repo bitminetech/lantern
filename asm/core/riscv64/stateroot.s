@@ -1162,21 +1162,17 @@ LOCAL_FUNCTION lantern_sr_level
     LEAVE 0
 END_FUNCTION lantern_sr_level
 
-# a0 = the levels of the state's spine that hold fields. A leaf; uses t0-t2.
+/* Four progressive windows cover fields 0 through 84. The first three cover 0 through 20. */
+.if SR_COUNT != 46
+.error "recheck Gloas progressive windows against the field table"
+.endif
+.set SR_USED_LEVELS, 4
 LOCAL_FUNCTION lantern_sr_levels_used
     UNWIND_END_PROLOGUE
-    li      a0, 0
-1:  slli    t0, a0, 1
-    li      t1, 1
-    sll     t1, t1, t0
-    addi    t1, t1, -1
-    li      t2, 3
-    divu    t1, t1, t2
-    li      t2, SR_COUNT
-    bgeu    t1, t2, 2f
-    addi    a0, a0, 1
-    j       1b
-2:  ret
+    li      a2, SR_USED_LEVELS
+    sd      a2, 0(a0)
+    li      a0, LANTERN_OK
+    ret
 END_FUNCTION lantern_sr_levels_used
 
 /*
@@ -1189,12 +1185,12 @@ END_FUNCTION lantern_sr_levels_used
 LOCAL_FUNCTION lantern_sr_top
     ENTER 0
     mv      s1, a0
+    call    lantern_sr_levels_used
+    ld      s2, 0(s1)
     sd      zero, 0(s1)
     sd      zero, 8(s1)
     sd      zero, 16(s1)
     sd      zero, 24(s1)
-    call    lantern_sr_levels_used
-    mv      s2, a0
 1:  beqz    s2, 8f                          # each level, the last first
     addi    s2, s2, -1
     mv      a0, s2
@@ -1534,8 +1530,9 @@ SPEC_FUNCTION state_branch
     bltu    s6, t3, 4f
     addi    s7, s7, 1
     j       3b
-4:  call    lantern_sr_levels_used          # each level hashed to its root, level k with the siblings on the field's path
-    mv      s2, a0
+4:  addi    a0, sp, L + 8
+    call    lantern_sr_levels_used
+    ld      s2, (L + 8)(sp)
 5:  beqz    s2, 6f
     addi    s2, s2, -1
     li      a1, -1
@@ -1551,8 +1548,9 @@ SPEC_FUNCTION state_branch
     sd      zero, 8(s9)
     sd      zero, 16(s9)
     sd      zero, 24(s9)
+    addi    a0, sp, L + 8
     call    lantern_sr_levels_used
-    mv      s2, a0
+    ld      s2, (L + 8)(sp)
 61: addi    s2, s2, -1
     bleu    s2, s7, 62f
     SR_LEVEL_FIRST t3, s2

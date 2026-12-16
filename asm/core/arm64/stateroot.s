@@ -1067,21 +1067,17 @@ LOCAL_FUNCTION lantern_sr_level
     LEAVE 0
 END_FUNCTION lantern_sr_level
 
-/* x0 = the levels of the state's spine that hold fields. Uses x9-x12. */
+/* Four progressive windows cover fields 0 through 84. The first three cover 0 through 20. */
+.if SR_COUNT != 46
+.error "recheck Gloas progressive windows against the field table"
+.endif
+.set SR_USED_LEVELS, 4
 LOCAL_FUNCTION lantern_sr_levels_used
     UNWIND_END_PROLOGUE
-    mov     x0, #0
-1:  lsl     x10, x0, #1
-    mov     x11, #1
-    lsl     x11, x11, x10
-    sub     x11, x11, #1
-    mov     x12, #3
-    udiv    x11, x11, x12
-    cmp     x11, #SR_COUNT
-    b.hs    2f
-    add     x0, x0, #1
-    b       1b
-2:  ret
+    mov     x9, #SR_USED_LEVELS
+    str     x9, [x0]
+    mov     x0, #LANTERN_OK
+    ret
 END_FUNCTION lantern_sr_levels_used
 
 /*
@@ -1094,10 +1090,10 @@ END_FUNCTION lantern_sr_levels_used
 LOCAL_FUNCTION lantern_sr_top
     ENTER 0
     mov     x19, x0
+    bl      lantern_sr_levels_used
+    ldr     x20, [x19]
     stp     xzr, xzr, [x19]
     stp     xzr, xzr, [x19, #16]
-    bl      lantern_sr_levels_used
-    mov     x20, x0
 1:  cbz     x20, 8f                         /* each level, the last first */
     sub     x20, x20, #1
     mov     x0, x20
@@ -1418,8 +1414,9 @@ SPEC_FUNCTION state_branch
     b.lo    4f
     add     x25, x25, #1
     b       3b
-4:  bl      lantern_sr_levels_used          /* each level hashed to its root, level k with the siblings on the field's path */
-    mov     x20, x0
+4:  add     x0, sp, #L
+    bl      lantern_sr_levels_used
+    ldr     x20, [sp, #L]
 5:  cbz     x20, 6f
     sub     x20, x20, #1
     mov     x1, #-1
@@ -1434,8 +1431,9 @@ SPEC_FUNCTION state_branch
     b       5b
 6:  stp     xzr, xzr, [x26]                 /* the rest of the spine after level k, from the last level down */
     stp     xzr, xzr, [x26, #16]
+    add     x0, sp, #L
     bl      lantern_sr_levels_used
-    mov     x20, x0
+    ldr     x20, [sp, #L]
 61: sub     x20, x20, #1
     cmp     x20, x25
     b.ls    62f

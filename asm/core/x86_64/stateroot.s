@@ -1167,16 +1167,16 @@ LOCAL_FUNCTION lantern_sr_level
     LEAVE 0
 END_FUNCTION lantern_sr_level
 
-/* rax = the levels of the state's spine that hold fields. Uses rcx, rdx, rdi. */
+/* Four progressive windows cover fields 0 through 84. The first three cover 0 through 20. */
+.if SR_COUNT != 46
+.error "recheck Gloas progressive windows against the field table"
+.endif
+.set SR_USED_LEVELS, 4
 LOCAL_FUNCTION lantern_sr_levels_used
     UNWIND_END_PROLOGUE
-    xor     %edi, %edi
-1:  SPINE_LEVEL %rdi
-    cmp     $SR_COUNT, %rdx
-    jae     2f
-    inc     %rdi
-    jmp     1b
-2:  mov     %rdi, %rax
+    mov     $SR_USED_LEVELS, %eax
+    mov     %rax, (%rdi)
+    xor     %eax, %eax
     ret
 END_FUNCTION lantern_sr_levels_used
 
@@ -1190,11 +1190,11 @@ END_FUNCTION lantern_sr_levels_used
 LOCAL_FUNCTION lantern_sr_top
     ENTER 0
     mov     %rdi, %rbx
+    call    lantern_sr_levels_used
+    mov     (%rbx), %rbp
     pxor    %xmm0, %xmm0
     movdqu  %xmm0, (%rbx)
     movdqu  %xmm0, 16(%rbx)
-    call    lantern_sr_levels_used
-    mov     %rax, %rbp
 1:  test    %rbp, %rbp                      # each level, the last first
     jz      8f
     dec     %rbp
@@ -1502,8 +1502,9 @@ SPEC_FUNCTION state_branch
     inc     %rbp
     jmp     3b
 4:  mov     %rbp, S7(%rsp)
-    call    lantern_sr_levels_used          # each level hashed to its root, level k with the siblings on the field's path
-    mov     %rax, %rbp
+    lea     L(%rsp), %rdi
+    call    lantern_sr_levels_used
+    mov     L(%rsp), %rbp
 5:  test    %rbp, %rbp
     jz      6f
     dec     %rbp
@@ -1522,8 +1523,9 @@ SPEC_FUNCTION state_branch
     pxor    %xmm0, %xmm0
     movdqu  %xmm0, (%rdi)
     movdqu  %xmm0, 16(%rdi)
+    lea     L(%rsp), %rdi
     call    lantern_sr_levels_used
-    mov     %rax, %rbp
+    mov     L(%rsp), %rbp
 61: dec     %rbp
     cmp     S7(%rsp), %rbp
     jbe     62f

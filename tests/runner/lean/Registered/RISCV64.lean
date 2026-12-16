@@ -438,6 +438,8 @@ import Registered.RISCV64.lantern_node_stream_list.Statement
 import Registered.RISCV64.lantern_node_stream_list.Axioms
 import Registered.RISCV64.lantern_node_column_count.Statement
 import Registered.RISCV64.lantern_node_column_count.Axioms
+import Registered.RISCV64.lantern_sr_levels_used.Statement
+import Registered.RISCV64.lantern_sr_levels_used.Axioms
 import Registered.RISCV64.lantern_process_participation_flag_updates.Statement
 import Registered.RISCV64.lantern_process_participation_flag_updates.Axioms
 import Registered.RISCV64.lantern_get_ptc.Statement

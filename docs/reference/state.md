@@ -690,23 +690,39 @@ lantern_sr_level(k, leaf, out) -> (cursor, root)
 
 ## Function `lantern_sr_levels_used`
 
-The levels of the spine of a BeaconState that hold fields.
+Count the progressive windows occupied by Gloas BeaconState fields.
 
 ### Signature
 
 ```
-lantern_sr_levels_used() -> count
+lantern_sr_levels_used(count) -> status
 ```
+
+### Arguments
+
+| Name | Role | Type |
+|---|---|---|
+| `count` | output | Pointer to one writable little-endian u64 |
+
+### Returns
+
+- `LANTERN_OK` (0) on every admitted call.
+
+### Caller must
+
+- Supply a public eight-byte-aligned address for eight writable bytes that fit in the address space and are disjoint from code, constants and the callee stack. The previous contents may be arbitrary.
 
 ### Function does
 
-- Returns the least n with (4^n - 1) / 3 at least `SR_COUNT`: level k holds the fields from (4^k - 1) / 3 on.
+- Write 4. Window sizes 1, 4, 16 and 64 cover all 46 fields. An assembly guard rejects a change to `SR_COUNT` until the specialization is reviewed.
 
 ### Function never
 
-- Calls another function.
-- Writes memory.
-- Makes an OS call.
+- Reads the previous value, calls another function or makes an OS call.
+
+### Effects
+
+- Only the output word changes in caller memory. The instruction path is fixed.
 
 ### Limits
 
@@ -717,7 +733,25 @@ lantern_sr_levels_used() -> count
 - Role: L0.
 - Symbol: `lantern_sr_levels_used`, local to its object.
 - Convention: the core ABI for each ISA (ARCHITECTURE.md section 6).
-- Registers it uses besides the return value: x9 to x12 on ARM64; rcx, rdx and rdi on x86-64; t0 to t2 on RISC-V.
+- Registers it uses besides the status register and the output argument register: x9 on ARM64, a2 on RISC-V, none on x86-64.
+
+### Reference
+
+[SrLevelsUsed](../../lean/Reference/LanternReference/SrLevelsUsed.lean) proves the count agrees with [ETHLIB progressiveWindows](https://github.com/ethereum/EthLib/blob/1db5572e8a2fe0b0404741f619511cb9f2a496ef/EthLib/Serialization/Ssz/Merkle/Merkleize.lean#L135) for every list of 46 field roots.
+
+### Proofs
+
+- `equal` proves the status, output word, frame, return ABI, stack use and step bound. `publicTrace` and `controlTrace` compare observations and instruction paths for equal public inputs. `nonVacuity` gives an admissible entry.
+- Expected statements for [x86-64](../../tests/runner/lean/Registered/X86_64/lantern_sr_levels_used/Statement.lean), [ARM64](../../tests/runner/lean/Registered/ARM64/lantern_sr_levels_used/Statement.lean) and [RISC-V](../../tests/runner/lean/Registered/RISCV64/lantern_sr_levels_used/Statement.lean).
+- The [linked check](../../tests/runner/check_sr_levels_used_linked.py) verifies both presets, the output argument, call destination and reload in `lantern_sr_top` and both paths in `lantern_state_branch`. The former reuses the output before clearing the root. The latter reuses a local slot after reading the selector. The leaf has no callees.
+
+### Test vectors
+
+[The generator](../../tests/generator/sr_levels_used.py) covers 568 initial words including all single bits and the maximum u64. [ETHLIB replay](../../tests/runner/sr_levels_used_reference.sh) checks the count. [The harness](../../tests/runner/sr_levels_used.c) checks status, output, ABI and canaries at both page edges and an interior address.
+
+### Performance
+
+Specializing the count eliminates the window loop at the cost of coupling the constant to the Gloas field count. On Linux x86-64 mainnet on logical CPU 12 of an AMD EPYC 4345P, the median time to obtain the count fell from 2.21 to 1.31 ns including the new output reload. Ten alternating pairs of five million calls followed one warm-up pair. Samples ranged from 2.08 to 2.25 ns before and 1.31 to 1.32 ns after specialization. These measurements apply to this workload and processor.
 
 ## Function `lantern_sr_job`
 

@@ -304,6 +304,7 @@ import LanternReference.Sha256Short
 import LanternReference.SidecarCall
 import LanternReference.SidecarTime
 import LanternReference.SrClean
+import LanternReference.SrLevelsUsed
 import LanternReference.StorePayloadStatus
 import LanternReference.StoreSize
 import LanternReference.TrieHp

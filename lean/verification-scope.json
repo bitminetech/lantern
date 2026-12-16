@@ -7779,6 +7779,42 @@
           ]
         }
       },
+      "lantern_sr_levels_used": {
+        "contract": "Lantern.Reference.SrLevelsUsed",
+        "x86_64": {
+          "theorem": "Lantern.X86_64.lantern_sr_levels_used.equal",
+          "step_bound": "Lantern.X86_64.lantern_sr_levels_used.stepBound",
+          "machine": "Lantern.X86_64.lantern_sr_levels_used.machine",
+          "public_trace": "Lantern.X86_64.lantern_sr_levels_used.publicTrace",
+          "non_vacuity": "Lantern.X86_64.lantern_sr_levels_used.nonVacuity",
+          "control_trace": "Lantern.X86_64.lantern_sr_levels_used.controlTrace",
+          "modules": [
+            "LanternProofs.X86_64.lantern_sr_levels_used.Equal"
+          ]
+        },
+        "arm64": {
+          "theorem": "Lantern.ARM64.lantern_sr_levels_used.equal",
+          "step_bound": "Lantern.ARM64.lantern_sr_levels_used.stepBound",
+          "machine": "Lantern.ARM64.lantern_sr_levels_used.machine",
+          "public_trace": "Lantern.ARM64.lantern_sr_levels_used.publicTrace",
+          "non_vacuity": "Lantern.ARM64.lantern_sr_levels_used.nonVacuity",
+          "control_trace": "Lantern.ARM64.lantern_sr_levels_used.controlTrace",
+          "modules": [
+            "LanternProofs.ARM64.lantern_sr_levels_used.Equal"
+          ]
+        },
+        "riscv64": {
+          "theorem": "Lantern.RISCV64.lantern_sr_levels_used.equal",
+          "step_bound": "Lantern.RISCV64.lantern_sr_levels_used.stepBound",
+          "machine": "Lantern.RISCV64.lantern_sr_levels_used.machine",
+          "public_trace": "Lantern.RISCV64.lantern_sr_levels_used.publicTrace",
+          "non_vacuity": "Lantern.RISCV64.lantern_sr_levels_used.nonVacuity",
+          "control_trace": "Lantern.RISCV64.lantern_sr_levels_used.controlTrace",
+          "modules": [
+            "LanternProofs.RISCV64.lantern_sr_levels_used.Equal"
+          ]
+        }
+      },
       "lantern_process_participation_flag_updates": {
         "contract": "Lantern.Reference.ParticipationFlagUpdates",
         "x86_64": {
