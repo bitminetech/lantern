@@ -18,6 +18,7 @@ from check_sha256_short_linked import symbol_addresses
 LOOKUP = "lantern_node_columns_held"
 # Bytes of SP allocation on x86/Arm, RISC-V stack adjustment and RA save.
 LAYOUT = {
+    "lantern_node_api_event": (120, 192, "317186f0"),
     "lantern_node_envelope_gossip": (72, 112, "597106e8"),
     "lantern_node_lacks_sidecars": (104, 176, "717186e8"),
     "lantern_node_blob_added": (40, 48, "797106f0"),
@@ -47,17 +48,19 @@ def wrapper(raw, name, isa):
     x86, arm, rv = LAYOUT[name]
     short = name == "lantern_node_blob_added"
     retry = name == "lantern_node_sidecar_retry"
+    # API reuses the inactive current-slot scratch after its two live locals.
+    shifted = retry or name == "lantern_node_api_event"
     # The node slice starts at Node_blobs (256). The root is the original
     # first argument. Retry consumes both words directly, all others test zero.
     if isa == "x86_64":
-        tmp = 0 if short else 48 if retry else 32
+        tmp = 0 if short else 48 if shifted else 32
         frame = b"" if short else bytes.fromhex("53554154415541564157")
         frame += bytes.fromhex("4883ec") + bytes([x86])
         before = bytes.fromhex("4889fe 488bbb00010000 4801df 488d9300010000") + slot.x86_stack(0x8d, 1, tmp)
         after = slot.x86_stack(0x8b, 9, tmp) + slot.x86_stack(0x8b, 6, tmp + 8)
         after += bytes.fromhex("4c094c2420 4809742428" if retry else "4c89c8 4809f0 0f94c0 0fb6c0")
     elif isa == "arm64":
-        tmp = 16 if short else 112 if retry else 96
+        tmp = 16 if short else 112 if shifted else 96
         frame = slot.u32(0xa9807bfd | ((-arm // 8 & 127) << 15)) + bytes.fromhex("fd030091")
         if not short:
             frame += bytes.fromhex("f35301a9 f55b02a9 f76303a9 f96b04a9 fb7305a9")
@@ -65,7 +68,7 @@ def wrapper(raw, name, isa):
         after = slot.u32(0xa94047eb | ((tmp // 8) << 15))
         after += bytes.fromhex("e92b46a9 29010baa 4a0111aa e92b06a9" if retry else "600111aa 1f0000f1 e0179f9a")
     else:
-        tmp = 16 if retry else 0
+        tmp = 16 if shifted else 0
         frame = bytes.fromhex(rv)
         before = bytes.fromhex("aa85 03b50410 2695 13860410") + slot.rv_stack_address(tmp, 13)
         after = slot.rv_load(29, tmp) + slot.rv_load(30, tmp + 8)

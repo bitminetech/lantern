@@ -4270,7 +4270,7 @@ LOCAL_FUNCTION lantern_node_api_event
     cmpq    $0, NodeBlock_blobs(%rsi)
     je      588f
     mov     %rsi, %rdi
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP (L + 16), 1
 588: mov    S8(%rsp), %rdi
     mov     %al, (ApiView_att + 41)(%rdi)
     orq     $API_R_VERSION, S10(%rsp)
@@ -5788,7 +5788,7 @@ END_FUNCTION lantern_node_api_block
 # NodeBlock (look_index) in NODE_ENVELOPE_IMPORTED, else with NODE_FLAG_DB the Db's envelope record
 # of its root. rax = 0, or 404 for none. Locals: the view, the Db's slot.
 LOCAL_FUNCTION lantern_node_api_envelope
-    FRAME 16
+    FRAME 32
     mov     %rdi, (%rsp)
     mov     ApiView_look_index(%rdi), %rax
     cmp     $-1, %rax
@@ -5803,7 +5803,7 @@ LOCAL_FUNCTION lantern_node_api_envelope
     jz      1f
     mov     %rax, ApiView_look_data(%rdi)
     xor     %eax, %eax
-    UNFRAME 16
+    UNFRAME 32
 1:  testq   $NODE_FLAG_DB, Node_flags(%rbx) # the Db's
     jz      8f
     mov     Node_db(%rbx), %rdi
@@ -5815,15 +5815,20 @@ LOCAL_FUNCTION lantern_node_api_envelope
     mov     8(%rsp), %rdi
     cmp     $-1, %rdi
     je      8f
+    mov     Node_db(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     8(%rsp), %rsi
+    lea     16(%rsp), %rdx
     call    lantern_node_db_envelope
+    mov     16(%rsp), %rax
     test    %rax, %rax
     jz      8f
     mov     (%rsp), %rdi
     mov     %rax, ApiView_look_data(%rdi)
     xor     %eax, %eax
-    UNFRAME 16
+    UNFRAME 32
 8:  mov     $404, %eax
-    UNFRAME 16
+    UNFRAME 32
 END_FUNCTION lantern_node_api_envelope
 
 /*
@@ -7436,14 +7441,14 @@ END_FUNCTION lantern_node_publish_sidecar_work
  * sidecar's id.
  */
 LOCAL_FUNCTION lantern_node_recon_sidecar_done
-    ENTER 0
+    ENTER 64
     mov     %rdi, %r13
     movq    $2, Node_recon_state(%rbx)
     cmpq    $0, NodeEvent_result(%r13)
     jne     9f
     lea     NodeEvent_root(%r13), %rdi
     mov     NodeEvent_index(%r13), %rsi
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     test    %rax, %rax
     jnz     3f
     lea     NodeEvent_chunk(%r13), %rdi
@@ -7484,7 +7489,7 @@ LOCAL_FUNCTION lantern_node_recon_sidecar_done
     mov     $GOSSIP_DATA_COLUMN_SIDECAR, %edi
     lea     NodeEvent_chunk(%r13), %rsi
     call    lantern_node_publish
-9:  LEAVE 0
+9:  LEAVE 64
 END_FUNCTION lantern_node_recon_sidecar_done
 
 /*
@@ -7494,7 +7499,7 @@ END_FUNCTION lantern_node_recon_sidecar_done
  * event; S7 the sidecar's id. Step code keeps r14 and r15.
  */
 LOCAL_FUNCTION lantern_node_publish_sidecar_done
-    ENTER 0
+    ENTER 64
     mov     %rdi, %r12
     mov     %rsi, %r13
     movq    $0, S7(%rsp)
@@ -7506,7 +7511,7 @@ LOCAL_FUNCTION lantern_node_publish_sidecar_done
     jz      3f
 1:  lea     NodeEvent_root(%r13), %rdi      # one the node does not hold yet
     mov     NodeEvent_index(%r13), %rsi
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     test    %rax, %rax
     jnz     3f
     lea     NodeEvent_chunk(%r13), %rdi
@@ -7592,9 +7597,9 @@ LOCAL_FUNCTION lantern_node_publish_sidecar_done
     cmp     %rcx, %rax
     jae     5f
     call    lantern_node_publish_sidecar_work
-    LEAVE 0
+    LEAVE 64
 5:  call    lantern_node_publish_drop
-    LEAVE 0
+    LEAVE 64
 END_FUNCTION lantern_node_publish_sidecar_done
 
 /*
@@ -12050,23 +12055,23 @@ END_FUNCTION lantern_node_api_headers_stream
 # sidecar stream finds it (node.md): the NODE_BLOB_VALID entry's bytes, else with NODE_FLAG_DB the
 # NODE_DB_REF of the Db's record; 0 with none. rbx the node. Locals: the slot, the index.
 LOCAL_FUNCTION lantern_node_sidecar_of
-    FRAME 16
+    FRAME 80
     mov     %rsi, (%rsp)
     mov     %rdx, 8(%rsp)
     mov     %rdx, %rsi
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP 16
     test    %rax, %rax
     jz      1f
     mov     NodeBlob_data_id(%rax), %rax
-    UNFRAME 16
+    UNFRAME 80
 1:  testq   $NODE_FLAG_DB, Node_flags(%rbx)
     jz      9f
     mov     (%rsp), %rdi
     mov     8(%rsp), %rsi
     call    lantern_node_db_sidecar
-    UNFRAME 16
+    UNFRAME 80
 9:  xor     %eax, %eax
-    UNFRAME 16
+    UNFRAME 80
 END_FUNCTION lantern_node_sidecar_of
 
 # (connection rdi, route rsi, flags rdx, view rcx) -> rax: the blob stream of the block of the view
@@ -12446,7 +12451,7 @@ END_FUNCTION lantern_api_blob_body
  * the node. r12 the entry, r13 the index.
  */
 LOCAL_FUNCTION lantern_node_sidecar_next
-    ENTER 0
+    ENTER 64
     mov     %rdi, %r12
     mov     %rsi, %r13
 1:  cmp     $128, %r13
@@ -12462,7 +12467,7 @@ LOCAL_FUNCTION lantern_node_sidecar_next
     jz      7f
     lea     NodeApi_root(%r12), %rdi        # the node's NODE_BLOB_VALID entry, else the Db's record
     mov     %r13, %rsi
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     test    %rax, %rax
     jz      3f
     mov     NodeBlob_data_id(%rax), %rax
@@ -12481,12 +12486,12 @@ LOCAL_FUNCTION lantern_node_sidecar_next
     mov     $JSON_CURSOR_SIZE, %esi
     ZERO_ALIGNED %rdi, %rsi, (L)
     mov     $1, %eax
-    LEAVE 0
+    LEAVE 64
 7:  inc     %r13
     jmp     1b
 8:  movq    $0, NodeApi_data(%r12)
     xor     %eax, %eax
-    LEAVE 0
+    LEAVE 64
 END_FUNCTION lantern_node_sidecar_next
 
 /*

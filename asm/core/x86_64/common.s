@@ -20,6 +20,49 @@
 .include "api_routes.inc"
 .include "macros.s"
 
+/* tmp is a 16-byte output. Retry consumes both words directly.
+ * The other callers test whether the combined missing mask is zero. */
+.macro NODE_COLUMNS_LOOKUP tmp, flag
+    mov     %rdi, %rsi
+    mov     Node_blobs(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     Node_blobs(%rbx), %rdx
+    lea     \tmp(%rsp), %rcx
+    call    lantern_node_columns_held
+    mov     \tmp(%rsp), %r9
+    mov     (\tmp + 8)(%rsp), %rsi
+    .if \flag
+    mov     %r9, %rax
+    or      %rsi, %rax
+    sete    %al
+    movzbl  %al, %eax
+    .endif
+.endm
+
+/* Reuse 64 bytes of caller workspace for the 56-byte query and output.
+ * Resolve a nonzero row number against the borrowed NodeBlob array. */
+.macro NODE_BLOB_LOOKUP tmp
+    .irp offset, 0, 8, 16, 24
+    mov     \offset(%rdi), %rax
+    mov     %rax, (\tmp + \offset)(%rsp)
+    .endr
+    mov     %rsi, (\tmp + 48)(%rsp)
+    mov     (Node_blobs + 8)(%rbx), %rax
+    mov     %rax, (\tmp + 32)(%rsp)
+    movq    $NodeBlob__mem, (\tmp + 40)(%rsp)
+    mov     Node_blobs(%rbx), %rdi
+    add     %rbx, %rdi
+    lea     \tmp(%rsp), %rsi
+    lea     (\tmp + 56)(%rsp), %rdx
+    call    lantern_node_blob_held
+    mov     (\tmp + 56)(%rsp), %rax
+    imul    $NodeBlob__mem, %rax, %rcx
+    add     Node_blobs(%rbx), %rcx
+    lea     -NodeBlob__mem(%rbx,%rcx), %rcx
+    test    %rax, %rax
+    cmovnz  %rcx, %rax
+.endm
+
 /* ---------------------------------------------------------------- Functions */
 
 .include "memory.s"

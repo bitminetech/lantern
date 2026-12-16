@@ -16,7 +16,7 @@ from check_seen_size_linked import archive_object
 from check_sha256_short_linked import symbol_addresses
 
 LOOKUP = "lantern_node_db_envelope"
-CALLS = {"lantern_node_request": (LOOKUP, LOOKUP)}
+CALLS = {"lantern_node_request": (LOOKUP, LOOKUP), "lantern_node_api_envelope": (LOOKUP,)}
 
 
 def image(target, preset, name):
@@ -36,6 +36,16 @@ def image(target, preset, name):
 
 
 def wrapper(raw, name, isa):
+    if name == "lantern_node_api_envelope":
+        # FRAME 32 keeps the view, db_find_root slot and result in separate words.
+        # Arm has a 16-byte frame record below the locals.
+        frame, offset, before, after = {
+            "x86_64": ("4883ec28", 8, "488bbbd0010000 4801df 488d742408 488d542410", "488b442410"),
+            "arm64": ("fd7bbda9 fd030091", 24, "60ea40f9 6002008b e1630091 e2830091", "e01340f9"),
+            "riscv64": ("7971 06f0", 8, "03b5041d 2695 2c00 1008", "4265"),
+        }[isa]
+        ac.require(raw.startswith(bytes.fromhex(frame)), f"{name}: unexpected API frame")
+        return bytes.fromhex(frame), offset, bytes.fromhex(before), bytes.fromhex(after)
     shape = {"arm64": slot.arm_wrapper, "x86_64": slot.x86_wrapper, "riscv64": slot.rv_wrapper}[isa]
     prologue, local, _, _, _ = shape(raw, name)
     # Save the slot, form node + Node_db, pass slot and output in two

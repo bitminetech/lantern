@@ -19,6 +19,10 @@ LOOKUP = "lantern_node_blob_held"
 # Each entry gives the call count and the aligned start of the 64-byte
 # lookup area relative to SP in the x86, Arm and RISC-V frames.
 LAYOUT = {
+    "lantern_node_recon_sidecar_done": (1, 32, 96, 0),
+    "lantern_node_publish_sidecar_done": (1, 32, 96, 0),
+    "lantern_node_sidecar_next": (1, 32, 96, 0),
+    "lantern_node_sidecar_of": (1, 16, 32, 16),
     "lantern_node_db_sidecars": (1, 32, 96, 0),
     "lantern_node_archive": (1, 32, 96, 0),
     "lantern_node_event": (2, 80, 144, 48),
@@ -52,6 +56,10 @@ def wrapper(raw, name, isa):
     tmp = LAYOUT[name][{"x86_64": 1, "arm64": 2, "riscv64": 3}[isa]]
     extra = slot.NODE_FORK_LOCALS[isa] if name in slot.NODE_FORK_CALLERS else 0
     floor = {"x86_64": 32, "arm64": 96, "riscv64": 0}[isa]
+    if name == "lantern_node_sidecar_of":
+        # FRAME saves no general registers. Preserve both DB fallback words
+        # and, on Arm, the frame chain below them.
+        floor = 32 if isa == "arm64" else 16
     ac.require(tmp >= floor and tmp + 64 <= local + 48 + extra, f"{name}: bad lookup frame")
     # Copy all four root words and the full index, count and stride. Resolve
     # only nonzero results, with Node_blobs at 256 and a row stride of 72.

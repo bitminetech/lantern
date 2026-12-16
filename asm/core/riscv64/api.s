@@ -4337,7 +4337,7 @@ LOCAL_FUNCTION lantern_node_api_event
     ld      t0, NodeBlock_blobs(s3)
     beqz    t0, 588f
     mv      a0, s3
-    call    lantern_node_columns_held
+    NODE_COLUMNS_LOOKUP (L + 16), 1
     mv      t3, a0
 588: ADDQ   t0, s8, ApiView_att + 41
     sb      t3, 0(t0)
@@ -5844,7 +5844,7 @@ END_FUNCTION lantern_node_api_block
  * of its root. a0 = 0, or 404 for none. Locals: the view, the Db's slot.
  */
 LOCAL_FUNCTION lantern_node_api_envelope
-    FRAME 16
+    FRAME 32
     sd      a0, 0(sp)
     ld      t0, ApiView_look_index(a0)
     li      t1, -1
@@ -5860,7 +5860,7 @@ LOCAL_FUNCTION lantern_node_api_envelope
     beqz    t1, 1f
     sd      t1, ApiView_look_data(a0)
     li      a0, 0
-    UNFRAME 16
+    UNFRAME 32
 1:  ld      t0, Node_flags(s1)              # the Db's
     andi    t0, t0, NODE_FLAG_DB
     beqz    t0, 8f
@@ -5873,14 +5873,19 @@ LOCAL_FUNCTION lantern_node_api_envelope
     ld      a0, 8(sp)
     li      t0, -1
     beq     a0, t0, 8f
+    ld      a0, Node_db(s1)
+    add     a0, s1, a0
+    addi    a1, sp, 8
+    addi    a2, sp, 16
     call    lantern_node_db_envelope
+    ld      a0, 16(sp)
     beqz    a0, 8f
     ld      t0, 0(sp)
     sd      a0, ApiView_look_data(t0)
     li      a0, 0
-    UNFRAME 16
+    UNFRAME 32
 8:  li      a0, 404
-    UNFRAME 16
+    UNFRAME 32
 END_FUNCTION lantern_node_api_envelope
 
 /*
@@ -7208,7 +7213,7 @@ END_FUNCTION lantern_node_publish_sidecar_work
  * sidecar's ByteList, s8 its id.
  */
 LOCAL_FUNCTION lantern_node_recon_sidecar_done
-    ENTER 0
+    ENTER 64
     mv      s4, a0
     li      t0, 2
     STQ     t0, s1, Node_recon_state
@@ -7217,7 +7222,7 @@ LOCAL_FUNCTION lantern_node_recon_sidecar_done
     addi    s7, s4, NodeEvent_chunk
     addi    a0, s4, NodeEvent_root
     ld      a1, NodeEvent_index(s4)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     bnez    a0, 3f
     mv      a0, s7
     call    lantern_node_put
@@ -7255,7 +7260,7 @@ LOCAL_FUNCTION lantern_node_recon_sidecar_done
     li      a0, GOSSIP_DATA_COLUMN_SIDECAR
     mv      a1, s7
     call    lantern_node_publish
-9:  LEAVE 0
+9:  LEAVE 64
 END_FUNCTION lantern_node_recon_sidecar_done
 
 /*
@@ -7265,7 +7270,7 @@ END_FUNCTION lantern_node_recon_sidecar_done
  * event, s7 the sidecar's ByteList, s8 its id. Step code keeps s5 and s6.
  */
 LOCAL_FUNCTION lantern_node_publish_sidecar_done
-    ENTER 0
+    ENTER 64
     mv      s3, a0
     mv      s4, a1
     li      s8, 0
@@ -7278,7 +7283,7 @@ LOCAL_FUNCTION lantern_node_publish_sidecar_done
     beqz    a0, 3f
 1:  addi    a0, s4, NodeEvent_root          # one the node does not hold yet
     ld      a1, NodeEvent_index(s4)
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     bnez    a0, 3f
     mv      a0, s7
     call    lantern_node_put
@@ -7356,9 +7361,9 @@ LOCAL_FUNCTION lantern_node_publish_sidecar_done
 41: mv      a0, s3
     bgeu    t0, t1, 5f
     call    lantern_node_publish_sidecar_work
-    LEAVE 0
+    LEAVE 64
 5:  call    lantern_node_publish_drop
-    LEAVE 0
+    LEAVE 64
 END_FUNCTION lantern_node_publish_sidecar_done
 
 /*
@@ -12149,23 +12154,23 @@ END_FUNCTION lantern_node_api_headers_stream
  * NODE_DB_REF of the Db's record; 0 with none. s1 the node. Locals: the slot, the index.
  */
 LOCAL_FUNCTION lantern_node_sidecar_of
-    FRAME 16
+    FRAME 80
     sd      a1, 0(sp)
     sd      a2, 8(sp)
     mv      a1, a2
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP 16
     beqz    a0, 1f
     ld      a0, NodeBlob_data_id(a0)
-    UNFRAME 16
+    UNFRAME 80
 1:  ld      t0, Node_flags(s1)
     andi    t0, t0, NODE_FLAG_DB
     beqz    t0, 9f
     ld      a0, 0(sp)
     ld      a1, 8(sp)
     call    lantern_node_db_sidecar
-    UNFRAME 16
+    UNFRAME 80
 9:  li      a0, 0
-    UNFRAME 16
+    UNFRAME 80
 END_FUNCTION lantern_node_sidecar_of
 
 /*
@@ -12567,7 +12572,7 @@ END_FUNCTION lantern_api_blob_body
  * node. s9 the entry, s3 the index.
  */
 LOCAL_FUNCTION lantern_node_sidecar_next
-    ENTER 0
+    ENTER 64
     mv      s9, a0
     mv      s3, a1
 1:  li      t0, 128
@@ -12583,7 +12588,7 @@ LOCAL_FUNCTION lantern_node_sidecar_next
     beqz    t0, 7f
     addi    a0, s9, NodeApi_root            # the node's NODE_BLOB_VALID entry, else the Db's record
     mv      a1, s3
-    call    lantern_node_blob_held
+    NODE_BLOB_LOOKUP L
     beqz    a0, 3f
     ld      a0, NodeBlob_data_id(a0)
     j       5f
@@ -12599,14 +12604,14 @@ LOCAL_FUNCTION lantern_node_sidecar_next
     sd      zero, NodeApi_sent(s9)
     addi    a0, s9, NodeApi_cursor
     li      a1, JSON_CURSOR_SIZE
-    ZERO_ALIGNED a0, a1, (88)
+    ZERO_ALIGNED a0, a1, (L)
     li      a0, 1
-    LEAVE 0
+    LEAVE 64
 7:  addi    s3, s3, 1
     j       1b
 8:  sd      zero, NodeApi_data(s9)
     li      a0, 0
-    LEAVE 0
+    LEAVE 64
 END_FUNCTION lantern_node_sidecar_next
 
 /*
