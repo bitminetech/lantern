@@ -276,6 +276,8 @@ import Registered.X86_64.lantern_node_db_append.Statement
 import Registered.X86_64.lantern_node_db_append.Axioms
 import Registered.X86_64.lantern_db_find_root.Statement
 import Registered.X86_64.lantern_db_find_root.Axioms
+import Registered.X86_64.lantern_seen_add_block.Statement
+import Registered.X86_64.lantern_seen_add_block.Axioms
 import Registered.X86_64.lantern_db_find.Statement
 import Registered.X86_64.lantern_db_find.Axioms
 import Registered.X86_64.lantern_node_custody.Statement

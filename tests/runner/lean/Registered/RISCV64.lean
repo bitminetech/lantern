@@ -276,6 +276,8 @@ import Registered.RISCV64.lantern_node_db_append.Statement
 import Registered.RISCV64.lantern_node_db_append.Axioms
 import Registered.RISCV64.lantern_db_find_root.Statement
 import Registered.RISCV64.lantern_db_find_root.Axioms
+import Registered.RISCV64.lantern_seen_add_block.Statement
+import Registered.RISCV64.lantern_seen_add_block.Axioms
 import Registered.RISCV64.lantern_db_find.Statement
 import Registered.RISCV64.lantern_db_find.Axioms
 import Registered.RISCV64.lantern_node_custody.Statement
